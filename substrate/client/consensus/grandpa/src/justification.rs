@@ -188,8 +188,6 @@ impl<Block: BlockT> GrandpaJustification<Block> {
 	where
 		NumberFor<Block>: finality_grandpa::BlockNumberOps,
 	{
-		use finality_grandpa::Chain;
-
 		// Every voter at most twice. A round's own commit carries both votes of every
 		// equivocator, so it can exceed the `total + f` that `check_compact_commit` allows for
 		// gossiped commits, and both end up stored as justifications.
@@ -230,7 +228,45 @@ impl<Block: BlockT> GrandpaJustification<Block> {
 			}
 		}
 
-		let ancestry_chain = AncestryChain::<Block>::new(&self.justification.votes_ancestries);
+		// we pick the precommit for the lowest block as the base that
+		// should serve as the root block for populating ancestry (i.e.
+		// collect all headers from all precommit blocks to the base).
+		// `validate_commit` picks the same one: all precommits are from voters.
+		let Some(base_hash) = self
+			.justification
+			.commit
+			.precommits
+			.iter()
+			.map(|signed| &signed.precommit)
+			.min_by_key(|precommit| precommit.target_number)
+			.map(|precommit| precommit.target_hash)
+		else {
+			return Err(ClientError::BadJustification(
+				"invalid commit in grandpa justification".to_string(),
+			));
+		};
+
+		let Some(ancestry_chain) = AncestryChain::<Block>::new(
+			&self.justification.votes_ancestries,
+			base_hash,
+			self.justification
+				.commit
+				.precommits
+				.iter()
+				.map(|signed| signed.precommit.target_hash),
+		) else {
+			return Err(ClientError::BadJustification(
+				"invalid precommit ancestry proof in grandpa justification".to_string(),
+			));
+		};
+		// Every header in `descendants` was found in the ancestry, so this also rules out
+		// duplicate and unused headers.
+		if ancestry_chain.descendants.len() != self.justification.votes_ancestries.len() {
+			return Err(ClientError::BadJustification(
+				"invalid precommit ancestries in grandpa justification with unused headers"
+					.to_string(),
+			));
+		}
 
 		match finality_grandpa::validate_commit(&self.justification.commit, voters, &ancestry_chain)
 		{
@@ -239,61 +275,6 @@ impl<Block: BlockT> GrandpaJustification<Block> {
 				let msg = "invalid commit in grandpa justification".to_string();
 				return Err(ClientError::BadJustification(msg));
 			},
-		}
-
-		// we pick the precommit for the lowest block as the base that
-		// should serve as the root block for populating ancestry (i.e.
-		// collect all headers from all precommit blocks to the base)
-		let base_hash = self
-			.justification
-			.commit
-			.precommits
-			.iter()
-			.map(|signed| &signed.precommit)
-			.min_by_key(|precommit| precommit.target_number)
-			.map(|precommit| precommit.target_hash)
-			.expect(
-				"can only fail if precommits is empty; \
-				 commit has been validated above; \
-				 valid commits must include precommits; \
-				 qed.",
-			);
-
-		let mut visited_hashes = HashSet::new();
-		for signed in self.justification.commit.precommits.iter() {
-			if base_hash == signed.precommit.target_hash {
-				continue;
-			}
-
-			match ancestry_chain.ancestry(base_hash, signed.precommit.target_hash) {
-				Ok(route) => {
-					// ancestry starts from parent hash but the precommit target hash has been
-					// visited
-					visited_hashes.insert(signed.precommit.target_hash);
-					for hash in route {
-						visited_hashes.insert(hash);
-					}
-				},
-				_ => {
-					return Err(ClientError::BadJustification(
-						"invalid precommit ancestry proof in grandpa justification".to_string(),
-					))
-				},
-			}
-		}
-
-		let ancestry_hashes: HashSet<_> = self
-			.justification
-			.votes_ancestries
-			.iter()
-			.map(|h: &Block::Header| h.hash())
-			.collect();
-
-		if visited_hashes != ancestry_hashes {
-			return Err(ClientError::BadJustification(
-				"invalid precommit ancestries in grandpa justification with unused headers"
-					.to_string(),
-			));
 		}
 
 		Ok(())
@@ -310,14 +291,32 @@ impl<Block: BlockT> GrandpaJustification<Block> {
 /// verify a valid ancestry route to the target commit block.
 struct AncestryChain<Block: BlockT> {
 	ancestry: HashMap<Block::Hash, Block::Header>,
+	base: Block::Hash,
+	/// Every hash on the routes from the targets down to `base`, `base` excluded.
+	descendants: HashSet<Block::Hash>,
 }
 
 impl<Block: BlockT> AncestryChain<Block> {
-	fn new(ancestry: &[Block::Header]) -> AncestryChain<Block> {
+	/// Returns `None` if a target is neither `base` nor a descendant of it through `ancestry`.
+	///
+	/// Each header is walked at most once: a walk stops at the first hash an earlier,
+	/// successful walk already reached.
+	fn new(
+		ancestry: &[Block::Header],
+		base: Block::Hash,
+		targets: impl IntoIterator<Item = Block::Hash>,
+	) -> Option<AncestryChain<Block>> {
 		let ancestry: HashMap<_, _> =
 			ancestry.iter().cloned().map(|h: Block::Header| (h.hash(), h)).collect();
 
-		AncestryChain { ancestry }
+		let mut descendants = HashSet::new();
+		for mut current_hash in targets {
+			while current_hash != base && descendants.insert(current_hash) {
+				current_hash = *ancestry.get(&current_hash)?.parent_hash();
+			}
+		}
+
+		Some(AncestryChain { ancestry, base, descendants })
 	}
 }
 
@@ -325,6 +324,12 @@ impl<Block: BlockT> finality_grandpa::Chain<Block::Hash, NumberFor<Block>> for A
 where
 	NumberFor<Block>: finality_grandpa::BlockNumberOps,
 {
+	fn is_equal_or_descendent_of(&self, base: Block::Hash, block: Block::Hash) -> bool {
+		base == block ||
+			(base == self.base && self.descendants.contains(&block)) ||
+			self.ancestry(base, block).is_ok()
+	}
+
 	fn ancestry(
 		&self,
 		base: Block::Hash,
