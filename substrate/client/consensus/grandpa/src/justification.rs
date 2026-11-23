@@ -190,6 +190,46 @@ impl<Block: BlockT> GrandpaJustification<Block> {
 	{
 		use finality_grandpa::Chain;
 
+		// Every voter at most twice. A round's own commit carries both votes of every
+		// equivocator, so it can exceed the `total + f` that `check_compact_commit` allows for
+		// gossiped commits, and both end up stored as justifications.
+		let max_weight = voters.total_weight().get().saturating_mul(2);
+		let mut weight = 0u64;
+		let mut buf = Vec::new();
+		for signed in self.justification.commit.precommits.iter() {
+			let signature_result = sp_consensus_grandpa::check_message_signature_with_buffer(
+				&finality_grandpa::Message::Precommit(signed.precommit.clone()),
+				&signed.id,
+				&signed.signature,
+				self.justification.round,
+				set_id,
+				&mut buf,
+			);
+			match signature_result {
+				sp_consensus_grandpa::SignatureResult::Invalid => {
+					return Err(ClientError::BadJustification(
+						"invalid signature for precommit in grandpa justification".to_string(),
+					))
+				},
+				sp_consensus_grandpa::SignatureResult::OutdatedSet => {
+					return Err(ClientError::OutdatedJustification)
+				},
+				sp_consensus_grandpa::SignatureResult::Valid => {},
+			}
+
+			let Some(voter) = voters.get(&signed.id) else {
+				return Err(ClientError::BadJustification(
+					"precommit from unknown voter in grandpa justification".to_string(),
+				));
+			};
+			weight = weight.saturating_add(voter.weight().get());
+			if weight > max_weight {
+				return Err(ClientError::BadJustification(
+					"too much precommit weight in grandpa justification".to_string(),
+				));
+			}
+		}
+
 		let ancestry_chain = AncestryChain::<Block>::new(&self.justification.votes_ancestries);
 
 		match finality_grandpa::validate_commit(&self.justification.commit, voters, &ancestry_chain)
@@ -219,29 +259,8 @@ impl<Block: BlockT> GrandpaJustification<Block> {
 				 qed.",
 			);
 
-		let mut buf = Vec::new();
 		let mut visited_hashes = HashSet::new();
 		for signed in self.justification.commit.precommits.iter() {
-			let signature_result = sp_consensus_grandpa::check_message_signature_with_buffer(
-				&finality_grandpa::Message::Precommit(signed.precommit.clone()),
-				&signed.id,
-				&signed.signature,
-				self.justification.round,
-				set_id,
-				&mut buf,
-			);
-			match signature_result {
-				sp_consensus_grandpa::SignatureResult::Invalid => {
-					return Err(ClientError::BadJustification(
-						"invalid signature for precommit in grandpa justification".to_string(),
-					))
-				},
-				sp_consensus_grandpa::SignatureResult::OutdatedSet => {
-					return Err(ClientError::OutdatedJustification)
-				},
-				sp_consensus_grandpa::SignatureResult::Valid => {},
-			}
-
 			if base_hash == signed.precommit.target_hash {
 				continue;
 			}
