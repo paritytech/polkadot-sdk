@@ -75,7 +75,7 @@
 
 extern crate alloc;
 
-use codec::{Decode, Encode, MaxEncodedLen};
+use codec::{Decode, Encode, EncodeLike, MaxEncodedLen};
 
 use serde::{Deserialize, Serialize};
 
@@ -272,7 +272,6 @@ pub mod pallet {
 	/// operation and data integrity. The storage cost is borne by the blockchain as part of the
 	/// oracle infrastructure.
 	#[pallet::storage]
-	#[pallet::getter(fn raw_values)]
 	pub type RawValues<T: Config<I>, I: 'static = ()> = StorageDoubleMap<
 		_,
 		Twox64Concat,
@@ -286,7 +285,6 @@ pub mod pallet {
 	///
 	/// Maps `OracleKey` to `TimestampedValue`.
 	#[pallet::storage]
-	#[pallet::getter(fn values)]
 	pub type Values<T: Config<I>, I: 'static = ()> =
 		StorageMap<_, Twox64Concat, <T as Config<I>>::OracleKey, TimestampedValueOf<T, I>>;
 
@@ -389,6 +387,17 @@ pub mod pallet {
 impl<T: Config<I>, I: 'static> Pallet<T, I> {
 	fn get_pallet_account() -> T::AccountId {
 		T::PalletId::get().into_account_truncating()
+	}
+
+	pub fn raw_values(
+		who: impl EncodeLike<T::AccountId>,
+		key: impl EncodeLike<T::OracleKey>,
+	) -> Option<TimestampedValueOf<T, I>> {
+		RawValues::<T, I>::get(who, key)
+	}
+
+	pub fn values(key: impl EncodeLike<T::OracleKey>) -> Option<TimestampedValueOf<T, I>> {
+		Values::<T, I>::get(key)
 	}
 
 	/// Reads the raw values for a given key from all oracle members.
