@@ -17,6 +17,7 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 use schnellru::{Limiter, LruMap};
+use sp_additional_data::AdditionalData;
 use sp_runtime::{traits::Block as BlockT, Justifications};
 
 const LOG_TARGET: &str = "db::pin";
@@ -32,11 +33,14 @@ struct PinnedBlockCacheEntry<Block: BlockT> {
 
 	/// Cached body for this block
 	pub body: Option<Option<Vec<Block::Extrinsic>>>,
+
+	/// Cached additional data for this block
+	pub additional_data: Option<Option<AdditionalData>>,
 }
 
 impl<Block: BlockT> Default for PinnedBlockCacheEntry<Block> {
 	fn default() -> Self {
-		Self { ref_count: 0, justifications: None, body: None }
+		Self { ref_count: 0, justifications: None, body: None, additional_data: None }
 	}
 }
 
@@ -126,7 +130,7 @@ impl<Block: BlockT> Limiter<Block::Hash, PinnedBlockCacheEntry<Block>> for Loggi
 	}
 }
 
-/// Reference counted cache for pinned block bodies and justifications.
+/// Reference counted cache for pinned block bodies, justifications and additional data.
 pub struct PinnedBlocksCache<Block: BlockT> {
 	cache: LruMap<Block::Hash, PinnedBlockCacheEntry<Block>, LoggingByLengthLimiter>,
 }
@@ -209,6 +213,26 @@ impl<Block: BlockT> PinnedBlocksCache<Block> {
 		}
 	}
 
+	/// Attach additional data to an existing cache item
+	pub fn insert_additional_data(&mut self, hash: Block::Hash, data: Option<AdditionalData>) {
+		match self.cache.peek_mut(&hash) {
+			Some(entry) => {
+				entry.additional_data = Some(data);
+				log::trace!(
+					target: LOG_TARGET,
+					"Cached additional data. hash = {}, num_entries = {}",
+					hash,
+					self.cache.len()
+				);
+			},
+			None => log::warn!(
+				target: LOG_TARGET,
+				"Unable to insert additional data for uncached item. hash = {}",
+				hash
+			),
+		}
+	}
+
 	/// Decreases reference count of an item.
 	/// If the count hits 0, the item is removed.
 	pub fn unpin(&mut self, hash: Block::Hash) {
@@ -228,5 +252,10 @@ impl<Block: BlockT> PinnedBlocksCache<Block> {
 	/// Get body for cached block
 	pub fn body(&self, hash: &Block::Hash) -> Option<&Option<Vec<Block::Extrinsic>>> {
 		self.cache.peek(hash).and_then(|entry| entry.body.as_ref())
+	}
+
+	/// Get additional data for cached block
+	pub fn additional_data(&self, hash: &Block::Hash) -> Option<&Option<AdditionalData>> {
+		self.cache.peek(hash).and_then(|entry| entry.additional_data.as_ref())
 	}
 }
