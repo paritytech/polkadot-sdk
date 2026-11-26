@@ -7077,7 +7077,11 @@ mod benchmarks {
 
 		v1::old::ContractInfoOf::<T>::insert(addr, contract_info.clone());
 		let mut meter = WeightMeter::new();
-		assert_eq!(AccountInfo::<T>::load_contract(&addr), None);
+		let migrated = || {
+			v1::new::AccountInfoOf::<T>::get(addr)
+				.and_then(|account| account.account_type.contract_info())
+		};
+		assert_eq!(migrated(), None);
 
 		#[block]
 		{
@@ -7085,7 +7089,7 @@ mod benchmarks {
 		}
 
 		assert_eq!(v1::old::ContractInfoOf::<T>::get(&addr), None);
-		assert_eq!(AccountInfo::<T>::load_contract(&addr).unwrap(), contract_info);
+		assert_eq!(migrated().unwrap(), contract_info);
 
 		// uses twice the weight once for migration and then for checking if there is another key.
 		assert_eq!(meter.consumed(), <T as Config>::WeightInfo::v1_migration_step() * 2);

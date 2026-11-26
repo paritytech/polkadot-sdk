@@ -22,12 +22,13 @@
 extern crate alloc;
 
 use super::PALLET_MIGRATIONS_ID;
-use crate::{AccountInfo, AccountInfoOf, Config, H160, weights::WeightInfo};
+use crate::{AccountInfo, Config, H160, weights::WeightInfo};
 use frame_support::{
 	migrations::{MigrationId, SteppedMigration, SteppedMigrationError},
 	pallet_prelude::PhantomData,
 	weights::WeightMeter,
 };
+use new::AccountInfoOf;
 
 #[cfg(feature = "try-runtime")]
 use alloc::collections::btree_map::BTreeMap;
@@ -46,7 +47,18 @@ pub mod old {
 	pub type ContractInfoOf<T: Config> = StorageMap<Pallet<T>, Identity, H160, ContractInfo<T>>;
 }
 
-/// Migrates the items of the [`old::ContractInfoOf`] map into [`crate::AccountInfoOf`].
+/// Module containing the storage item that is migrated to.
+pub mod new {
+	use super::Config;
+	use crate::{AccountInfo, H160, pallet::Pallet};
+	use frame_support::{Identity, storage_alias};
+
+	/// The storage item that is being migrated to.
+	#[storage_alias]
+	pub type AccountInfoOf<T: Config> = StorageMap<Pallet<T>, Identity, H160, AccountInfo<T>>;
+}
+
+/// Migrates the items of the [`old::ContractInfoOf`] map into [`new::AccountInfoOf`].
 pub struct Migration<T: Config>(PhantomData<T>);
 
 impl<T: Config> SteppedMigration for Migration<T> {
@@ -117,7 +129,8 @@ impl<T: Config> SteppedMigration for Migration<T> {
 		);
 
 		for (key, value) in prev_map {
-			let new_value = AccountInfo::<T>::load_contract(&key);
+			let new_value = AccountInfoOf::<T>::get(key)
+				.and_then(|account| account.account_type.contract_info());
 			assert_eq!(
 				Some(value),
 				new_value,
