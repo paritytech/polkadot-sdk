@@ -62,7 +62,7 @@
 //! that account on native. `pre_upgrade` rejects a missing PGAS asset and `post_upgrade` rejects
 //! any account left on native, so `try-runtime` catches both before the runtime ships.
 
-use super::PALLET_MIGRATIONS_ID;
+use super::{UncheckedSteppedMigration, VersionedSteppedMigration};
 use crate::{
 	AccountInfoOf, BalanceOf, CodeInfoOf, Config, DeletionQueue, HoldReason, LOG_TARGET,
 	NativeDepositOf, Pallet, TrieId,
@@ -74,10 +74,7 @@ use crate::{
 use codec::{Decode, DecodeAll, Encode, MaxEncodedLen};
 use core::marker::PhantomData;
 use frame_support::{
-	Twox64Concat,
-	migrations::{MigrationId, SteppedMigration, SteppedMigrationError},
-	storage_alias,
-	weights::WeightMeter,
+	Twox64Concat, migrations::SteppedMigrationError, storage_alias, weights::WeightMeter,
 };
 use scale_info::TypeInfo;
 use sp_core::{H160, H256};
@@ -136,16 +133,14 @@ pub enum Cursor<AccountId, Balance> {
 /// The [`Cursor`] for a runtime's account id and balance.
 pub type CursorOf<T> = Cursor<<T as frame_system::Config>::AccountId, BalanceOf<T>>;
 
-/// Switches native storage deposits over to PGAS.
-pub struct Migration<T>(PhantomData<T>);
+/// Switches native storage deposits over to PGAS, at any on-chain storage version below 4.
+pub type Migration<T> = VersionedSteppedMigration<0, 4, Unchecked<T>, T>;
 
-impl<T: Config> SteppedMigration for Migration<T> {
+/// The logic of [`Migration`], without the storage version check and write.
+pub struct Unchecked<T>(PhantomData<T>);
+
+impl<T: Config> UncheckedSteppedMigration for Unchecked<T> {
 	type Cursor = CursorOf<T>;
-	type Identifier = MigrationId<17>;
-
-	fn id() -> Self::Identifier {
-		MigrationId { pallet_id: *PALLET_MIGRATIONS_ID, version_from: 3, version_to: 4 }
-	}
 
 	fn step(
 		mut cursor: Option<Self::Cursor>,
@@ -265,7 +260,7 @@ pub(crate) mod old {
 	pub(crate) type DeletionQueue<T: Config> = StorageMap<Pallet<T>, Twox64Concat, u32, TrieId>;
 }
 
-impl<T: Config> Migration<T> {
+impl<T: Config> Unchecked<T> {
 	/// The weight of the most expensive iteration, which a block must have room for.
 	fn required_weight() -> frame_support::weights::Weight {
 		let first = Self::iteration_weight(&None);
@@ -633,12 +628,12 @@ impl<T: Config> Migration<T> {
 }
 
 #[cfg(any(feature = "runtime-benchmarks", feature = "try-runtime", test))]
-impl<T: Config> Migration<T> {
+impl<T: Config> Unchecked<T> {
 	/// Drive the migration to completion. Test/benchmark helper.
 	pub fn run_to_completion() {
 		let mut cursor: Option<CursorOf<T>> = None;
 		let mut meter = WeightMeter::new();
-		while let Ok(Some(next)) = <Self as SteppedMigration>::step(cursor, &mut meter) {
+		while let Ok(Some(next)) = <Self as UncheckedSteppedMigration>::step(cursor, &mut meter) {
 			cursor = Some(next);
 		}
 	}
@@ -661,7 +656,7 @@ mod tests {
 	};
 	use sp_runtime::AccountId32;
 
-	type V4 = Migration<Test>;
+	type V4 = Unchecked<Test>;
 
 	fn seed_code_upload(hash: H256, owner: AccountId32, deposit: u128) {
 		let pallet_account = Pallet::<Test>::account_id();

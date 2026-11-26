@@ -7172,14 +7172,14 @@ mod benchmarks {
 			CodeInfo::<T>::new_with_deposit(owner.clone(), deposit),
 		);
 
-		let first = match v4::Migration::<T>::step_1_code_upload(None) {
+		let first = match v4::Unchecked::<T>::step_1_code_upload(None) {
 			Some(v4::Cursor::CodeUpload(h)) => h,
 			other => panic!("expected CodeUpload cursor, got {other:?}"),
 		};
 
 		#[block]
 		{
-			let _ = v4::Migration::<T>::step_1_code_upload(Some(first));
+			let _ = v4::Unchecked::<T>::step_1_code_upload(Some(first));
 		}
 
 		assert_eq!(
@@ -7213,7 +7213,7 @@ mod benchmarks {
 			);
 		}
 
-		let first = match v4::Migration::<T>::step_2_account(None) {
+		let first = match v4::Unchecked::<T>::step_2_account(None) {
 			v4::Cursor::ContractRows(addr, _) => addr,
 			other => panic!("expected ContractRows cursor, got {other:?}"),
 		};
@@ -7221,7 +7221,7 @@ mod benchmarks {
 		let next;
 		#[block]
 		{
-			next = v4::Migration::<T>::step_2_account(Some(first));
+			next = v4::Unchecked::<T>::step_2_account(Some(first));
 		}
 
 		assert!(matches!(next, v4::Cursor::ContractRows(..)), "second contract reached");
@@ -7242,13 +7242,13 @@ mod benchmarks {
 			NativeDepositOf::<T>::insert(&holder, account::<T::AccountId>("payer", i, 0), amount);
 		}
 
-		let sum = v4::Migration::<T>::reconcile_once(reason, &holder, v4::RowSum::new())
+		let sum = v4::Unchecked::<T>::reconcile_once(reason, &holder, v4::RowSum::new())
 			.expect("a row is left to sum");
 
 		let next;
 		#[block]
 		{
-			next = v4::Migration::<T>::reconcile_once(reason, &holder, sum);
+			next = v4::Unchecked::<T>::reconcile_once(reason, &holder, sum);
 		}
 
 		assert!(next.is_some(), "the swap is still to come");
@@ -7270,7 +7270,7 @@ mod benchmarks {
 
 		#[block]
 		{
-			v4::Migration::<T>::swap_unrecorded_native(
+			v4::Unchecked::<T>::swap_unrecorded_native(
 				HoldReason::StorageDepositReserve,
 				&contract_account,
 				Zero::zero(),
@@ -7307,11 +7307,11 @@ mod benchmarks {
 		v4::old::DeletionQueue::<T>::insert(0u32, trie_a);
 		v4::old::DeletionQueue::<T>::insert(1u32, trie_b);
 
-		let first = v4::Migration::<T>::step_3_deletion_queue(None).expect("a legacy entry");
+		let first = v4::Unchecked::<T>::step_3_deletion_queue(None).expect("a legacy entry");
 
 		#[block]
 		{
-			let _ = v4::Migration::<T>::step_3_deletion_queue(Some(first));
+			let _ = v4::Unchecked::<T>::step_3_deletion_queue(Some(first));
 		}
 
 		assert!(

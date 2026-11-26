@@ -134,6 +134,29 @@ Regenerate affected weights when the measured work changes. Follow the [weight-g
 procedure](../../../docs/contributor/weight-generation.md). Do not claim existing weights cover a
 changed benchmark merely because the tests pass.
 
+## Migrations
+
+The pallet's on-chain storage version records which multi-block migrations have run: a migration
+that is already applied is skipped, and one listed before its predecessor fails instead of being
+recorded as executed. A new migration is a `VersionedSteppedMigration` around an
+`UncheckedSteppedMigration`, and the change that adds it bumps `STORAGE_VERSION` to the version it
+produces. The wrapper owns the version check and the version write, so a migration author
+implements only the inner trait, including its `try-runtime` checks. The
+[migrations module](src/migrations.rs) documents the scheme and why v1 to v3 are outside it.
+
+A migration declares the storage items it touches with its own `#[storage_alias]` and its own copies
+of the value types it decodes or encodes, as they are at the version it starts from. It does not
+use the pallet's live storage items or stored types. A migration that borrows live types changes
+meaning when those types change later, without a compile error. Config projections and behavior
+(`T::Currency`, `T::Deposit`, `T::AddressMapper`, hold reasons, weights) cannot be redeclared and
+stay live. Behavior a migration calls can itself read this pallet's storage: `AccountId32Mapper`
+reads `OriginalAccount`. A migration names such a dependency in its module docs, and a change to
+the layout of that storage accounts for every migration that can still run, because they reach it
+through live code.
+
+When a stored type gains a compatible addition without a storage version bump, update the copies of
+that type in every migration that can still run, so they decode and encode what the chain stores.
+
 ## Documentation and review
 
 Explain contracts and non-obvious invariants, not a history of how the change was developed. Follow
@@ -184,6 +207,8 @@ Check the change against these rules and record the relevant results:
   and preserve interoperability across versions.
 - Feature combinations preserve defaults; new contract behavior has Solidity coverage across
   backends, including relevant failure cases.
+- A new migration goes through the versioned wrapper with a `STORAGE_VERSION` bump, implements
+  both `try-runtime` checks, and uses its own storage aliases and value type copies.
 - The applicable checks ran with the required fixtures and configurations. Missing coverage or
   blocked checks are identified, and performance claims have measurements.
 - Documentation and affected weights are current. The PR has the required component label and a
