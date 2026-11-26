@@ -492,9 +492,43 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Minimum execution time: 155_441_000 picoseconds.
 		Weight::from_parts(161_052_843, 10433)
 			// Standard Error: 186_361
-			.saturating_add(Weight::from_parts(512_470, 0).saturating_mul(b.into()))
+			.saturating_add(Weight::from_parts(512_470, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads(9_u64))
 			.saturating_add(T::DbWeight::get().writes(2_u64))
+	}
+	/// Storage: `Revive::AccountInfoOf` (r:2 w:1)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Storage: `Revive::OriginalAccount` (r:2 w:0)
+	/// Proof: `Revive::OriginalAccount` (`max_values`: None, `max_size`: Some(52), added: 2527, mode: `Measured`)
+	/// Storage: `Revive::CodeInfoOf` (r:1 w:0)
+	/// Proof: `Revive::CodeInfoOf` (`max_values`: None, `max_size`: Some(97), added: 2572, mode: `Measured`)
+	/// Storage: `Revive::PristineCode` (r:1 w:0)
+	/// Proof: `Revive::PristineCode` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `Timestamp::Now` (r:1 w:0)
+	/// Proof: `Timestamp::Now` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `Measured`)
+	/// Storage: `System::Account` (r:1 w:1)
+	/// Proof: `System::Account` (`max_values`: None, `max_size`: Some(128), added: 2603, mode: `Measured`)
+	/// The range of component `b` is `[0, 16000]`.
+	fn interpreter_compile_per_block(b: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `55002`
+		//  Estimated: `60935`
+		// Minimum execution time: 189_525_000 picoseconds.
+		Weight::from_parts(212_026_520, 60935)
+			// Standard Error: 199
+			.saturating_add(Weight::from_parts(178_836, 0).saturating_mul(b.into()))
+			.saturating_add(T::DbWeight::get().reads(8_u64))
+			.saturating_add(T::DbWeight::get().writes(2_u64))
+	}
+	/// The range of component `c` is `[0, 520192]`.
+	fn interpreter_code_map_per_byte(c: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 3_094_000 picoseconds.
+		Weight::from_parts(2_814_528, 0)
+			// Standard Error: 0
+			.saturating_add(Weight::from_parts(520, 0).saturating_mul(c.into()))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:2 w:1)
 	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
@@ -1089,7 +1123,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Storage: `System::Account` (r:1 w:0)
 	/// Proof: `System::Account` (`max_values`: None, `max_size`: Some(128), added: 2603, mode: `Measured`)
 	/// The range of component `r` is `[0, 1]`.
-	fn seal_terminate(_r: u32, ) -> Weight {
+	fn seal_terminate(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `488`
 		//  Estimated: `6428`
@@ -2554,6 +2588,76 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 			// Standard Error: 11
 			.saturating_add(Weight::from_parts(38_844, 0).saturating_mul(r.into()))
 	}
+	/// The range of component `r` is `[1, 20]`.
+	fn instr_load_chain_2(r: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 65_173_000 picoseconds.
+		Weight::from_parts(59_818_504, 0)
+			// Standard Error: 9_812
+			.saturating_add(Weight::from_parts(7_725_204, 0).saturating_mul(r.into()))
+	}
+	/// The range of component `r` is `[1, 20]`.
+	fn instr_load_chain_3(r: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 65_070_000 picoseconds.
+		Weight::from_parts(59_262_220, 0)
+			// Standard Error: 9_459
+			.saturating_add(Weight::from_parts(7_749_625, 0).saturating_mul(r.into()))
+	}
+	/// The range of component `r` is `[1, 20]`.
+	fn instr_load_chain_4(r: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 64_928_000 picoseconds.
+		Weight::from_parts(59_431_746, 0)
+			// Standard Error: 11_139
+			.saturating_add(Weight::from_parts(7_732_250, 0).saturating_mul(r.into()))
+	}
+	/// The range of component `r` is `[1, 20]`.
+	fn instr_load_chain_5(r: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 64_932_000 picoseconds.
+		Weight::from_parts(60_090_766, 0)
+			// Standard Error: 11_821
+			.saturating_add(Weight::from_parts(7_638_075, 0).saturating_mul(r.into()))
+	}
+	/// The range of component `r` is `[1, 20]`.
+	fn instr_load_chain_6(r: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 64_877_000 picoseconds.
+		Weight::from_parts(58_976_182, 0)
+			// Standard Error: 8_795
+			.saturating_add(Weight::from_parts(7_750_935, 0).saturating_mul(r.into()))
+	}
+	/// The range of component `r` is `[1, 20]`.
+	fn instr_load_chain_7(r: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 64_893_000 picoseconds.
+		Weight::from_parts(59_817_072, 0)
+			// Standard Error: 9_088
+			.saturating_add(Weight::from_parts(7_813_805, 0).saturating_mul(r.into()))
+	}
+	/// The range of component `r` is `[1, 133]`.
+	fn instr_indirect_jump(r: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 723_787_000 picoseconds.
+		Weight::from_parts(640_443_734, 0)
+			// Standard Error: 45_510
+			.saturating_add(Weight::from_parts(107_677_068, 0).saturating_mul(r.into()))
+	}
 	/// Storage: `Revive::AccountInfoOf` (r:1 w:0)
 	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
 	/// Storage: `Revive::CodeInfoOf` (r:1 w:0)
@@ -3060,9 +3164,43 @@ impl WeightInfo for () {
 		// Minimum execution time: 155_441_000 picoseconds.
 		Weight::from_parts(161_052_843, 10433)
 			// Standard Error: 186_361
-			.saturating_add(Weight::from_parts(512_470, 0).saturating_mul(b.into()))
+			.saturating_add(Weight::from_parts(512_470, 0).saturating_mul(n.into()))
 			.saturating_add(RocksDbWeight::get().reads(9_u64))
 			.saturating_add(RocksDbWeight::get().writes(2_u64))
+	}
+	/// Storage: `Revive::AccountInfoOf` (r:2 w:1)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Storage: `Revive::OriginalAccount` (r:2 w:0)
+	/// Proof: `Revive::OriginalAccount` (`max_values`: None, `max_size`: Some(52), added: 2527, mode: `Measured`)
+	/// Storage: `Revive::CodeInfoOf` (r:1 w:0)
+	/// Proof: `Revive::CodeInfoOf` (`max_values`: None, `max_size`: Some(97), added: 2572, mode: `Measured`)
+	/// Storage: `Revive::PristineCode` (r:1 w:0)
+	/// Proof: `Revive::PristineCode` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `Timestamp::Now` (r:1 w:0)
+	/// Proof: `Timestamp::Now` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `Measured`)
+	/// Storage: `System::Account` (r:1 w:1)
+	/// Proof: `System::Account` (`max_values`: None, `max_size`: Some(128), added: 2603, mode: `Measured`)
+	/// The range of component `b` is `[0, 16000]`.
+	fn interpreter_compile_per_block(b: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `55002`
+		//  Estimated: `60935`
+		// Minimum execution time: 189_525_000 picoseconds.
+		Weight::from_parts(212_026_520, 60935)
+			// Standard Error: 199
+			.saturating_add(Weight::from_parts(178_836, 0).saturating_mul(b.into()))
+			.saturating_add(RocksDbWeight::get().reads(8_u64))
+			.saturating_add(RocksDbWeight::get().writes(2_u64))
+	}
+	/// The range of component `c` is `[0, 520192]`.
+	fn interpreter_code_map_per_byte(c: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 3_094_000 picoseconds.
+		Weight::from_parts(2_814_528, 0)
+			// Standard Error: 0
+			.saturating_add(Weight::from_parts(520, 0).saturating_mul(c.into()))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:2 w:1)
 	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
@@ -3657,7 +3795,7 @@ impl WeightInfo for () {
 	/// Storage: `System::Account` (r:1 w:0)
 	/// Proof: `System::Account` (`max_values`: None, `max_size`: Some(128), added: 2603, mode: `Measured`)
 	/// The range of component `r` is `[0, 1]`.
-	fn seal_terminate(_r: u32, ) -> Weight {
+	fn seal_terminate(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `488`
 		//  Estimated: `6428`
@@ -5121,6 +5259,76 @@ impl WeightInfo for () {
 		Weight::from_parts(3_071_833, 0)
 			// Standard Error: 11
 			.saturating_add(Weight::from_parts(38_844, 0).saturating_mul(r.into()))
+	}
+	/// The range of component `r` is `[1, 20]`.
+	fn instr_load_chain_2(r: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 65_173_000 picoseconds.
+		Weight::from_parts(59_818_504, 0)
+			// Standard Error: 9_812
+			.saturating_add(Weight::from_parts(7_725_204, 0).saturating_mul(r.into()))
+	}
+	/// The range of component `r` is `[1, 20]`.
+	fn instr_load_chain_3(r: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 65_070_000 picoseconds.
+		Weight::from_parts(59_262_220, 0)
+			// Standard Error: 9_459
+			.saturating_add(Weight::from_parts(7_749_625, 0).saturating_mul(r.into()))
+	}
+	/// The range of component `r` is `[1, 20]`.
+	fn instr_load_chain_4(r: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 64_928_000 picoseconds.
+		Weight::from_parts(59_431_746, 0)
+			// Standard Error: 11_139
+			.saturating_add(Weight::from_parts(7_732_250, 0).saturating_mul(r.into()))
+	}
+	/// The range of component `r` is `[1, 20]`.
+	fn instr_load_chain_5(r: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 64_932_000 picoseconds.
+		Weight::from_parts(60_090_766, 0)
+			// Standard Error: 11_821
+			.saturating_add(Weight::from_parts(7_638_075, 0).saturating_mul(r.into()))
+	}
+	/// The range of component `r` is `[1, 20]`.
+	fn instr_load_chain_6(r: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 64_877_000 picoseconds.
+		Weight::from_parts(58_976_182, 0)
+			// Standard Error: 8_795
+			.saturating_add(Weight::from_parts(7_750_935, 0).saturating_mul(r.into()))
+	}
+	/// The range of component `r` is `[1, 20]`.
+	fn instr_load_chain_7(r: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 64_893_000 picoseconds.
+		Weight::from_parts(59_817_072, 0)
+			// Standard Error: 9_088
+			.saturating_add(Weight::from_parts(7_813_805, 0).saturating_mul(r.into()))
+	}
+	/// The range of component `r` is `[1, 133]`.
+	fn instr_indirect_jump(r: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 723_787_000 picoseconds.
+		Weight::from_parts(640_443_734, 0)
+			// Standard Error: 45_510
+			.saturating_add(Weight::from_parts(107_677_068, 0).saturating_mul(r.into()))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:1 w:0)
 	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)

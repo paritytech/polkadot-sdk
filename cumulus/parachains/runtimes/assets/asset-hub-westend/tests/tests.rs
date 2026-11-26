@@ -3374,6 +3374,7 @@ mod remote_test {
 	/// SNAP=<PATH> cargo test -r -p asset-hub-westend-runtime --features try-runtime \
 	///   --test tests revive_v4_on_live_state -- --ignored --nocapture
 	/// ```
+	#[cfg(feature = "try-runtime")]
 	#[tokio::test]
 	#[ignore]
 	async fn revive_v4_on_live_state() {
