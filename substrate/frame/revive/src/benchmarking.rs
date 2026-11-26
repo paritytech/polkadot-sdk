@@ -7152,7 +7152,7 @@ mod benchmarks {
 	fn v4_code_upload_step() {
 		use crate::migrations::v4;
 
-		let _ = CodeInfoOf::<T>::clear(u32::MAX, None);
+		v4::Unchecked::<T>::clear_code_infos();
 
 		let owner: T::AccountId = whitelisted_caller();
 		let deposit: BalanceOf<T> = 1_000u32.into();
@@ -7163,14 +7163,8 @@ mod benchmarks {
 		T::Currency::hold(&HoldReason::CodeUploadDepositReserve.into(), &pallet_account, deposit)
 			.unwrap();
 
-		CodeInfoOf::<T>::insert(
-			H256::from([1u8; 32]),
-			CodeInfo::<T>::new_with_deposit(owner.clone(), deposit),
-		);
-		CodeInfoOf::<T>::insert(
-			H256::from([2u8; 32]),
-			CodeInfo::<T>::new_with_deposit(owner.clone(), deposit),
-		);
+		v4::Unchecked::<T>::insert_code_info(H256::from([1u8; 32]), owner.clone(), deposit);
+		v4::Unchecked::<T>::insert_code_info(H256::from([2u8; 32]), owner.clone(), deposit);
 
 		let first = match v4::Unchecked::<T>::step_1_code_upload(None) {
 			Some(v4::Cursor::CodeUpload(h)) => h,
@@ -7183,7 +7177,7 @@ mod benchmarks {
 		}
 
 		assert_eq!(
-			NativeDepositOf::<T>::get(&pallet_account, &owner),
+			v4::Unchecked::<T>::native_deposit(&pallet_account, &owner),
 			deposit + deposit,
 			"both code uploads credited to owner",
 		);
@@ -7197,20 +7191,11 @@ mod benchmarks {
 	fn v4_account_step() {
 		use crate::migrations::v4;
 
-		let _ = AccountInfoOf::<T>::clear(u32::MAX, None);
+		v4::Unchecked::<T>::clear_accounts();
 
 		let code_hash = H256::from([0u8; 32]);
 		for byte in [0x41u8, 0x42u8] {
-			let addr = H160::from([byte; 20]);
-			let info =
-				ContractInfo::<T>::new(&addr, 1u32.into(), code_hash).expect("fresh contract info");
-			AccountInfoOf::<T>::insert(
-				addr,
-				crate::storage::AccountInfo::<T> {
-					account_type: crate::storage::AccountType::Contract(info),
-					dust: 0,
-				},
-			);
+			v4::Unchecked::<T>::insert_contract(H160::from([byte; 20]), code_hash);
 		}
 
 		let first = match v4::Unchecked::<T>::step_2_account(None) {
@@ -7239,7 +7224,7 @@ mod benchmarks {
 		let reason = HoldReason::StorageDepositReserve;
 		let amount: BalanceOf<T> = 5u32.into();
 		for i in 0..2 {
-			NativeDepositOf::<T>::insert(&holder, account::<T::AccountId>("payer", i, 0), amount);
+			v4::Unchecked::<T>::insert_native_deposit(&holder, &account("payer", i, 0), amount);
 		}
 
 		let sum = v4::Unchecked::<T>::reconcile_once(reason, &holder, v4::RowSum::new())
@@ -7252,7 +7237,12 @@ mod benchmarks {
 		}
 
 		assert!(next.is_some(), "the swap is still to come");
-		assert_eq!(NativeDepositOf::<T>::iter_prefix(&holder).count(), 2);
+		for i in 0..2 {
+			assert_eq!(
+				v4::Unchecked::<T>::native_deposit(&holder, &account("payer", i, 0)),
+				amount
+			);
+		}
 	}
 
 	/// The v4 swap once the rows are summed: burn the unrecorded native hold, mint and hold PGAS.
@@ -7315,7 +7305,8 @@ mod benchmarks {
 		}
 
 		assert!(
-			DeletionQueue::<T>::get(0u32).is_some() && DeletionQueue::<T>::get(1u32).is_some(),
+			v4::Unchecked::<T>::has_deletion_queue_item(0) &&
+				v4::Unchecked::<T>::has_deletion_queue_item(1),
 			"both legacy entries rewritten into the new format",
 		);
 	}

@@ -48,7 +48,7 @@
 //! refuses state changes while migrations run, so the rows cannot change between iterations.
 //!
 //! Phase 3 rewrites the [`crate::DeletionQueue`] entries from their old `TrieId` value into the
-//! new [`crate::storage::DeletionQueueItem`] format. Entries already in the new format, queued by
+//! new `DeletionQueueItem` format. Entries already in the new format, queued by
 //! contracts terminated after the runtime upgrade but before this migration ran, are left as
 //! they are: they name the real contract account whose [`crate::NativeDepositOf`] rows the
 //! deletion processor must clear.
@@ -61,20 +61,24 @@
 //! fails (for example because the PGAS asset is not registered) rolls back, is logged, and leaves
 //! that account on native. `pre_upgrade` rejects a missing PGAS asset and `post_upgrade` rejects
 //! any account left on native, so `try-runtime` catches both before the runtime ships.
+//!
+//! v4 declares the storage items of this pallet it reads and writes itself. It also reads
+//! `OriginalAccount` through `T::AddressMapper`, which maps the address of every contract and
+//! delegated account it visits to the account that holds the deposit.
 
 use super::{UncheckedSteppedMigration, VersionedSteppedMigration};
 use crate::{
-	AccountInfoOf, BalanceOf, CodeInfoOf, Config, DeletionQueue, HoldReason, LOG_TARGET,
-	NativeDepositOf, Pallet, TrieId,
-	address::AddressMapper,
-	deposit_payment::Deposit,
-	storage::{AccountType, DeletionQueueItem},
-	weights::WeightInfo,
+	BalanceOf, Config, HoldReason, LOG_TARGET, Pallet, address::AddressMapper,
+	deposit_payment::Deposit, weights::WeightInfo,
 };
 use codec::{Decode, DecodeAll, Encode, MaxEncodedLen};
 use core::marker::PhantomData;
 use frame_support::{
 	Twox64Concat, migrations::SteppedMigrationError, storage_alias, weights::WeightMeter,
+};
+use layout::{
+	AccountInfoOf, AccountType, CodeInfoOf, DeletionQueue, DeletionQueueItem, NativeDepositOf,
+	TrieId,
 };
 use scale_info::TypeInfo;
 use sp_core::{H160, H256};
@@ -184,8 +188,8 @@ impl<T: Config> UncheckedSteppedMigration for Unchecked<T> {
 				per_owner = NativeDepositOf::<T>::iter_prefix(&pallet_account).collect();
 			} else {
 				for (_hash, info) in CodeInfoOf::<T>::iter() {
-					let entry = per_owner.entry(info.owner().clone()).or_default();
-					*entry = entry.saturating_add(info.deposit());
+					let entry = per_owner.entry(info.owner).or_default();
+					*entry = entry.saturating_add(info.deposit);
 				}
 			}
 		}
@@ -255,9 +259,116 @@ pub(crate) mod old {
 	use super::*;
 
 	/// Pre-v4 layout: a single [`TrieId`] per slot, no associated contract account. We only
-	/// iterate it; new entries are written via the live [`crate::DeletionQueue`].
+	/// iterate it; new entries are written via [`super::layout::DeletionQueue`].
 	#[storage_alias]
 	pub(crate) type DeletionQueue<T: Config> = StorageMap<Pallet<T>, Twox64Concat, u32, TrieId>;
+}
+
+/// The storage items v4 reads or writes and the layouts of their values, as the chain holds them
+/// when v4 runs. [`old`] has the legacy layout of `DeletionQueue`.
+mod layout {
+	use crate::{AccountIdOf, BalanceOf, Config, Pallet};
+	use codec::{Decode, Encode};
+	use frame_support::{
+		BoundedVec, DebugNoBound, Identity, PartialEqNoBound, Twox64Concat,
+		pallet_prelude::{ConstU32, ValueQuery},
+		storage_alias,
+	};
+	use sp_core::{H160, H256};
+
+	/// Code hash to the data about the uploaded code.
+	#[storage_alias]
+	pub type CodeInfoOf<T: Config> = StorageMap<Pallet<T>, Identity, H256, CodeInfo<T>>;
+
+	/// Address to the data of a contract or an externally owned account.
+	#[storage_alias]
+	pub type AccountInfoOf<T: Config> = StorageMap<Pallet<T>, Identity, H160, AccountInfo<T>>;
+
+	/// `(holder, payer)` to the native deposit `payer` paid into a hold on `holder`.
+	#[storage_alias]
+	pub type NativeDepositOf<T: Config> = StorageDoubleMap<
+		Pallet<T>,
+		Identity,
+		AccountIdOf<T>,
+		Identity,
+		AccountIdOf<T>,
+		BalanceOf<T>,
+		ValueQuery,
+	>;
+
+	/// Terminated contracts that await cleanup, in the layout v4 writes.
+	#[storage_alias]
+	pub type DeletionQueue<T: Config> =
+		StorageMap<Pallet<T>, Twox64Concat, u32, DeletionQueueItem<T>>;
+
+	/// The id of a contract's child trie.
+	pub type TrieId = BoundedVec<u8, ConstU32<128>>;
+
+	/// Whether code is PVM or EVM bytecode.
+	#[derive(Encode, Decode)]
+	pub enum BytecodeType {
+		Pvm,
+		Evm,
+	}
+
+	/// The value of [`CodeInfoOf`].
+	#[derive(Encode, Decode)]
+	pub struct CodeInfo<T: Config> {
+		pub owner: AccountIdOf<T>,
+		#[codec(compact)]
+		pub deposit: BalanceOf<T>,
+		#[codec(compact)]
+		pub refcount: u64,
+		pub code_len: u32,
+		pub code_type: BytecodeType,
+		pub behaviour_version: u32,
+	}
+
+	/// The value of [`AccountInfoOf`].
+	#[derive(Encode, Decode)]
+	pub struct AccountInfo<T: Config> {
+		pub account_type: AccountType<T>,
+		pub dust: u32,
+	}
+
+	/// What kind of account an [`AccountInfo`] describes.
+	#[derive(Encode, Decode)]
+	pub enum AccountType<T: Config> {
+		Contract(ContractInfo<T>),
+		EOA,
+		DelegatedEOA {
+			delegate_target: Option<H160>,
+			contract_info: ContractInfo<T>,
+			payer: Option<AccountIdOf<T>>,
+		},
+	}
+
+	/// The contract data inside an [`AccountType`].
+	#[derive(Encode, Decode)]
+	pub struct ContractInfo<T: Config> {
+		pub trie_id: TrieId,
+		pub code_hash: H256,
+		pub storage_bytes: u32,
+		pub storage_items: u32,
+		pub storage_byte_deposit: BalanceOf<T>,
+		pub storage_item_deposit: BalanceOf<T>,
+		pub storage_base_deposit: BalanceOf<T>,
+		pub immutable_data_len: u32,
+	}
+
+	/// The value of [`DeletionQueue`].
+	#[derive(Encode, Decode, PartialEqNoBound, DebugNoBound)]
+	pub struct DeletionQueueItem<T: Config> {
+		pub trie_id: TrieId,
+		pub account_id: AccountIdOf<T>,
+	}
+
+	impl<T: Config> DeletionQueueItem<T> {
+		/// The item for `trie_id` and `account_id`.
+		pub fn new(trie_id: TrieId, account_id: AccountIdOf<T>) -> Self {
+			Self { trie_id, account_id }
+		}
+	}
 }
 
 impl<T: Config> Unchecked<T> {
@@ -553,8 +664,8 @@ impl<T: Config> Unchecked<T> {
 		let Some((hash, info)) = iter.next() else { return Some(Cursor::Contract(None)) };
 
 		let pallet_account = Pallet::<T>::account_id();
-		NativeDepositOf::<T>::mutate(&pallet_account, info.owner(), |entitlement| {
-			*entitlement = entitlement.saturating_add(info.deposit());
+		NativeDepositOf::<T>::mutate(&pallet_account, &info.owner, |entitlement| {
+			*entitlement = entitlement.saturating_add(info.deposit);
 		});
 		Some(Cursor::CodeUpload(hash))
 	}
@@ -639,12 +750,90 @@ impl<T: Config> Unchecked<T> {
 	}
 }
 
+#[cfg(any(feature = "runtime-benchmarks", test))]
+impl<T: Config> Unchecked<T> {
+	/// Remove every code entry v4 would visit. Test/benchmark helper.
+	pub fn clear_code_infos() {
+		let _ = CodeInfoOf::<T>::clear(u32::MAX, None);
+	}
+
+	/// Store unused PVM code of `owner` that paid `deposit`, as v4 finds it. Test/benchmark
+	/// helper.
+	pub fn insert_code_info(code_hash: H256, owner: T::AccountId, deposit: BalanceOf<T>) {
+		CodeInfoOf::<T>::insert(
+			code_hash,
+			layout::CodeInfo {
+				owner,
+				deposit,
+				refcount: 0,
+				code_len: 0,
+				code_type: layout::BytecodeType::Pvm,
+				behaviour_version: 0,
+			},
+		);
+	}
+
+	/// Remove every account v4 would visit. Test/benchmark helper.
+	pub fn clear_accounts() {
+		let _ = AccountInfoOf::<T>::clear(u32::MAX, None);
+	}
+
+	/// Store a contract at `address` running `code_hash` with no storage, as v4 finds it.
+	/// Test/benchmark helper.
+	pub fn insert_contract(address: H160, code_hash: H256) {
+		AccountInfoOf::<T>::insert(
+			address,
+			layout::AccountInfo {
+				account_type: AccountType::Contract(Self::empty_contract_info(code_hash)),
+				dust: 0,
+			},
+		);
+	}
+
+	/// Contract data of a contract running `code_hash` with no storage. The trie id has the
+	/// length of a real one.
+	fn empty_contract_info(code_hash: H256) -> layout::ContractInfo<T> {
+		layout::ContractInfo {
+			trie_id: TrieId::truncate_from(alloc::vec![0; 32]),
+			code_hash,
+			storage_bytes: 0,
+			storage_items: 0,
+			storage_byte_deposit: Zero::zero(),
+			storage_item_deposit: Zero::zero(),
+			storage_base_deposit: Zero::zero(),
+			immutable_data_len: 0,
+		}
+	}
+
+	/// Record that `payer` paid `amount` in native into a hold on `holder`. Test/benchmark helper.
+	pub fn insert_native_deposit(
+		holder: &T::AccountId,
+		payer: &T::AccountId,
+		amount: BalanceOf<T>,
+	) {
+		NativeDepositOf::<T>::insert(holder, payer, amount);
+	}
+
+	/// The native `payer` paid into a hold on `holder`. Test/benchmark helper.
+	pub fn native_deposit(holder: &T::AccountId, payer: &T::AccountId) -> BalanceOf<T> {
+		NativeDepositOf::<T>::get(holder, payer)
+	}
+
+	/// Whether the deletion-queue slot `key` holds an item in the layout v4 writes.
+	/// Test/benchmark helper.
+	pub fn has_deletion_queue_item(key: u32) -> bool {
+		DeletionQueue::<T>::get(key).is_some()
+	}
+}
+
+#[cfg(test)]
+mod layout_tests;
+
 #[cfg(test)]
 mod tests {
 	use super::*;
 	use crate::{
-		CodeInfo, FreezeReason,
-		storage::{AccountInfo, ContractInfo},
+		FreezeReason,
 		tests::{
 			Assets, AssetsFreezer, AssetsHolder, ExtBuilder, PGasAssetId, RuntimeOrigin, Test,
 		},
@@ -654,6 +843,7 @@ mod tests {
 		traits::fungible::{Inspect as _, InspectHold as _, Mutate as _, MutateHold as _},
 		weights::Weight,
 	};
+	use layout::AccountInfo;
 	use sp_runtime::AccountId32;
 
 	type V4 = Unchecked<Test>;
@@ -669,16 +859,12 @@ mod tests {
 			deposit,
 		)
 		.unwrap();
-		CodeInfoOf::<Test>::insert(hash, CodeInfo::<Test>::new_with_deposit(owner, deposit));
+		V4::insert_code_info(hash, owner, deposit);
 	}
 
 	fn seed_contract(address: H160, code_hash: H256, storage_deposit: u128) {
 		let contract_account = <Test as Config>::AddressMapper::to_account_id(&address);
-		let info = ContractInfo::<Test>::new(&address, 0u32.into(), code_hash).unwrap();
-		AccountInfoOf::<Test>::insert(
-			address,
-			AccountInfo::<Test> { account_type: AccountType::Contract(info), dust: 0 },
-		);
+		V4::insert_contract(address, code_hash);
 
 		let ed = <Test as Config>::Currency::minimum_balance();
 		<Test as Config>::Currency::mint_into(&contract_account, ed).unwrap();
@@ -717,10 +903,7 @@ mod tests {
 			400,
 		)
 		.unwrap();
-		CodeInfoOf::<Test>::insert(
-			H256::repeat_byte(0xBB),
-			CodeInfo::<Test>::new_with_deposit(pgas_owner.clone(), 400),
-		);
+		V4::insert_code_info(H256::repeat_byte(0xBB), pgas_owner.clone(), 400);
 	}
 
 	/// `CodeInfoOf` cannot tell code paid in PGAS from code paid in native before the switch, so
@@ -964,7 +1147,6 @@ mod tests {
 		payer: &AccountId32,
 		pgas_payer: &AccountId32,
 	) -> (AccountId32, HoldReason) {
-		use crate::storage::ContractInfo;
 		use frame_support::traits::tokens::fungibles::{
 			Inspect as _, Mutate as _, MutateHold as _,
 		};
@@ -993,10 +1175,7 @@ mod tests {
 					AccountInfo::<Test> {
 						account_type: AccountType::DelegatedEOA {
 							delegate_target: Some(H160::repeat_byte(0x31)),
-							contract_info: ContractInfo::<Test>::new_for_delegation(
-								&address,
-								H256::zero(),
-							),
+							contract_info: V4::empty_contract_info(H256::zero()),
 							payer: Some(legacy.clone()),
 						},
 						dust: 0,
@@ -1022,10 +1201,7 @@ mod tests {
 			Assets::mint_into(PGasAssetId::get(), &account, pgas_ed + PGAS).unwrap();
 			AssetsHolder::hold(PGasAssetId::get(), &reason.into(), &account, PGAS).unwrap();
 			if matches!(holder, Holder::Code) {
-				CodeInfoOf::<Test>::insert(
-					H256::repeat_byte(0xBB),
-					CodeInfo::<Test>::new_with_deposit(pgas_payer.clone(), PGAS),
-				);
+				V4::insert_code_info(H256::repeat_byte(0xBB), pgas_payer.clone(), PGAS);
 			}
 		}
 		(account, reason)
@@ -1267,10 +1443,7 @@ mod tests {
 
 	#[test]
 	fn phase_three_rewrites_legacy_deletion_queue_entries() {
-		use crate::{
-			DeletionQueueCounter,
-			storage::{DeletionQueueItem, DeletionQueueManager},
-		};
+		use crate::{DeletionQueueCounter, storage::DeletionQueueManager};
 
 		ExtBuilder::default().genesis_config(None).build().execute_with(|| {
 			let trie_a: TrieId = vec![0xAA; 16].try_into().unwrap();
@@ -1300,18 +1473,15 @@ mod tests {
 	/// rows are never cleared and its address can never be instantiated again.
 	#[test]
 	fn phase_three_keeps_new_format_deletion_queue_entries() {
-		use crate::{
-			DeletionQueueCounter,
-			storage::{DeletionQueueItem, DeletionQueueManager},
-		};
+		use crate::{DeletionQueueCounter, storage::DeletionQueueManager};
 
 		ExtBuilder::default().genesis_config(None).build().execute_with(|| {
 			let legacy: TrieId = vec![0xAA; 16].try_into().unwrap();
 			let fresh: TrieId = vec![0xBB; 24].try_into().unwrap();
 			let contract = AccountId32::new([7; 32]);
-			let fresh_item = DeletionQueueItem::<Test>::new(fresh, contract.clone());
+			let fresh_item = || DeletionQueueItem::<Test>::new(fresh.clone(), contract.clone());
 			old::DeletionQueue::<Test>::insert(0u32, legacy.clone());
-			DeletionQueue::<Test>::insert(1u32, fresh_item.clone());
+			DeletionQueue::<Test>::insert(1u32, fresh_item());
 			NativeDepositOf::<Test>::insert(&contract, AccountId32::new([8; 32]), 100);
 			DeletionQueueCounter::<Test>::set(DeletionQueueManager::<Test>::from_test_values(2, 0));
 
@@ -1321,7 +1491,7 @@ mod tests {
 				DeletionQueue::<Test>::get(0u32),
 				Some(DeletionQueueItem::<Test>::new(legacy, AccountId32::new([0u8; 32]))),
 			);
-			assert_eq!(DeletionQueue::<Test>::get(1u32), Some(fresh_item));
+			assert_eq!(DeletionQueue::<Test>::get(1u32), Some(fresh_item()));
 			assert!(NativeDepositOf::<Test>::iter_prefix(&contract).next().is_some());
 		});
 	}
