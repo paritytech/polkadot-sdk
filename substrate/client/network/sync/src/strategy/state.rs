@@ -37,6 +37,7 @@ use sc_consensus::{BlockImportError, BlockImportStatus, IncomingBlock};
 use sc_network::{IfDisconnected, ProtocolName};
 use sc_network_common::sync::message::BlockAnnounce;
 use sc_network_types::PeerId;
+use sp_additional_data::AdditionalData;
 use sp_consensus::BlockOrigin;
 use sp_runtime::{
 	traits::{Block as BlockT, Header, NumberFor},
@@ -90,6 +91,7 @@ impl<B: BlockT> StateStrategy<B> {
 		target_header: B::Header,
 		target_body: Option<Vec<B::Extrinsic>>,
 		target_justifications: Option<Justifications>,
+		target_additional_data: Option<AdditionalData>,
 		skip_proof: bool,
 		initial_peers: impl Iterator<Item = (PeerId, NumberFor<B>)>,
 		protocol_name: ProtocolName,
@@ -108,6 +110,7 @@ impl<B: BlockT> StateStrategy<B> {
 				target_header,
 				target_body,
 				target_justifications,
+				target_additional_data,
 				skip_proof,
 			)),
 			peers,
@@ -217,7 +220,7 @@ impl<B: BlockT> StateStrategy<B> {
 		);
 
 		match self.state_sync.import(response) {
-			ImportResult::Import(hash, header, state, body, justifications) => {
+			ImportResult::Import(hash, header, state, body, justifications, additional_data) => {
 				let origin = BlockOrigin::NetworkInitialSync;
 				let block = IncomingBlock {
 					hash,
@@ -229,7 +232,7 @@ impl<B: BlockT> StateStrategy<B> {
 					import_existing: true,
 					skip_execution: true,
 					state: Some(state),
-					additional_data: None,
+					additional_data,
 				};
 				debug!(target: LOG_TARGET, "State download is complete. Import is queued");
 				self.actions.push(SyncingAction::ImportBlocks { origin, blocks: vec![block] });
@@ -439,6 +442,7 @@ mod test {
 			target_header,
 			None,
 			None,
+			None,
 			false,
 			std::iter::empty(),
 			ProtocolName::Static(""),
@@ -470,6 +474,7 @@ mod test {
 			let mut state_strategy = StateStrategy::new(
 				client.clone(),
 				target_block.header().clone(),
+				None,
 				None,
 				None,
 				false,
@@ -506,6 +511,7 @@ mod test {
 				target_block.header().clone(),
 				None,
 				None,
+				None,
 				false,
 				initial_peers,
 				ProtocolName::Static(""),
@@ -538,6 +544,7 @@ mod test {
 		let mut state_strategy = StateStrategy::new(
 			client.clone(),
 			target_block.header().clone(),
+			None,
 			None,
 			None,
 			false,
@@ -590,6 +597,7 @@ mod test {
 			target_block.header().clone(),
 			None,
 			None,
+			None,
 			false,
 			initial_peers,
 			ProtocolName::Static(""),
@@ -618,6 +626,7 @@ mod test {
 		let mut state_strategy = StateStrategy::new(
 			client.clone(),
 			target_block.header().clone(),
+			None,
 			None,
 			None,
 			false,
@@ -686,7 +695,7 @@ mod test {
 			.unwrap()
 			.block;
 		let mut state_sync =
-			StateSync::new(client, target_block.header().clone(), None, None, true);
+			StateSync::new(client, target_block.header().clone(), None, None, None, true);
 
 		let response = StateResponse { entries: Vec::new(), proof: vec![1] };
 
@@ -708,6 +717,7 @@ mod test {
 		let mut state_strategy = StateStrategy::new(
 			client,
 			target_block.header().clone(),
+			None,
 			None,
 			None,
 			true,
@@ -771,6 +781,7 @@ mod test {
 			state.clone(),
 			body.clone(),
 			justifications.clone(),
+			None,
 		);
 		state_sync_provider.expect_import().return_once(move |_| import);
 

@@ -784,6 +784,10 @@ pub struct FullPeerConfig {
 	pub force_genesis: bool,
 	/// If true, the import queue will not handle justification imports.
 	pub disable_justification_import: bool,
+	/// If true, block requests are only served on `/sync/2`, as by nodes predating `/sync/3`.
+	///
+	/// Such a peer cannot download blocks itself, so it can only serve as a sync source.
+	pub block_request_v2_only: bool,
 }
 
 #[async_trait::async_trait]
@@ -1038,8 +1042,14 @@ pub trait TestNetFactory: Default + Sized + Send {
 		for config in config.request_response_protocols {
 			full_net_config.add_request_response_protocol(config);
 		}
+		let block_request_v2_only = config.block_request_v2_only;
+		for protocol in block_relay_params.request_response_configs {
+			if block_request_v2_only && protocol.name.ends_with("/sync/3") {
+				continue;
+			}
+			full_net_config.add_request_response_protocol(protocol);
+		}
 		for config in [
-			block_relay_params.request_response_config,
 			state_request_protocol_config,
 			light_client_request_protocol_config,
 			warp_protocol_config,

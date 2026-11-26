@@ -56,6 +56,7 @@ pub enum ToServiceCommand {
 		PeerId,
 		ProtocolName,
 		Vec<u8>,
+		Option<(Vec<u8>, ProtocolName)>,
 		oneshot::Sender<Result<(Vec<u8>, ProtocolName), RequestFailure>>,
 		IfDisconnected,
 	),
@@ -93,9 +94,28 @@ impl NetworkServiceHandle {
 		tx: oneshot::Sender<Result<(Vec<u8>, ProtocolName), RequestFailure>>,
 		connect: IfDisconnected,
 	) {
-		let _ = self
-			.tx
-			.unbounded_send(ToServiceCommand::StartRequest(who, protocol, request, tx, connect));
+		self.start_request_with_fallback(who, protocol, request, None, tx, connect)
+	}
+
+	/// Send request to peer, falling back to `fallback_request` if the peer does not support
+	/// `protocol`.
+	pub fn start_request_with_fallback(
+		&self,
+		who: PeerId,
+		protocol: ProtocolName,
+		request: Vec<u8>,
+		fallback_request: Option<(Vec<u8>, ProtocolName)>,
+		tx: oneshot::Sender<Result<(Vec<u8>, ProtocolName), RequestFailure>>,
+		connect: IfDisconnected,
+	) {
+		let _ = self.tx.unbounded_send(ToServiceCommand::StartRequest(
+			who,
+			protocol,
+			request,
+			fallback_request,
+			tx,
+			connect,
+		));
 	}
 }
 
@@ -125,8 +145,8 @@ impl NetworkServiceProvider {
 				ToServiceCommand::ReportPeer(peer, reputation_change) => {
 					service.report_peer(peer, reputation_change)
 				},
-				ToServiceCommand::StartRequest(peer, protocol, request, tx, connect) => {
-					service.start_request(peer, protocol, request, None, tx, connect)
+				ToServiceCommand::StartRequest(peer, protocol, request, fallback, tx, connect) => {
+					service.start_request(peer, protocol, request, fallback, tx, connect)
 				},
 			}
 		}

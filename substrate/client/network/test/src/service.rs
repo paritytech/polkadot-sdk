@@ -260,11 +260,10 @@ impl TestNetworkBuilder {
 			Some(handle)
 		};
 
-		for config in [
-			block_relay_params.request_response_config,
-			state_request_protocol_config,
-			light_client_request_protocol_config,
-		] {
+		for config in block_relay_params.request_response_configs {
+			full_net_config.add_request_response_protocol(config);
+		}
+		for config in [state_request_protocol_config, light_client_request_protocol_config] {
 			full_net_config.add_request_response_protocol(config);
 		}
 

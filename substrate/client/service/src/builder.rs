@@ -1078,9 +1078,11 @@ where
 
 	let block_downloader = match block_relay {
 		Some(params) => {
-			let BlockRelayParams { mut server, downloader, request_response_config } = params;
+			let BlockRelayParams { mut server, downloader, request_response_configs } = params;
 
-			net_config.add_request_response_protocol(request_response_config);
+			for config in request_response_configs {
+				net_config.add_request_response_protocol(config);
+			}
 
 			spawn_handle.spawn("block-request-handler", Some("networking"), async move {
 				server.run().await;
@@ -1526,7 +1528,7 @@ where
 {
 	// Custom protocol was not specified, use the default block handler.
 	// Allow both outgoing and incoming requests.
-	let BlockRelayParams { mut server, downloader, request_response_config } =
+	let BlockRelayParams { mut server, downloader, request_response_configs } =
 		BlockRequestHandler::new::<Net>(
 			network_service_handle,
 			&protocol_id,
@@ -1539,7 +1541,9 @@ where
 		server.run().await;
 	});
 
-	net_config.add_request_response_protocol(request_response_config);
+	for config in request_response_configs {
+		net_config.add_request_response_protocol(config);
+	}
 
 	downloader
 }

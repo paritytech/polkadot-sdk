@@ -72,5 +72,6 @@ pub enum BlockResponseError {
 pub struct BlockRelayParams<Block: BlockT, N: NetworkBackend<Block, <Block as BlockT>::Hash>> {
 	pub server: Box<dyn BlockServer<Block>>,
 	pub downloader: Arc<dyn BlockDownloader<Block>>,
-	pub request_response_config: N::RequestResponseProtocolConfig,
+	/// The request-response protocols to register, all served by `server`.
+	pub request_response_configs: Vec<N::RequestResponseProtocolConfig>,
 }

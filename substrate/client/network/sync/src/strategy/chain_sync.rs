@@ -322,8 +322,15 @@ pub enum ChainSyncMode {
 
 /// Returns the base block attributes required for chain sync.
 fn required_block_attributes() -> BlockAttributes {
-	BlockAttributes::HEADER | BlockAttributes::JUSTIFICATION | BlockAttributes::BODY
+	BlockAttributes::HEADER |
+		BlockAttributes::JUSTIFICATION |
+		BlockAttributes::BODY |
+		BlockAttributes::ADDITIONAL_DATA
 }
+
+/// Additional data travels with the body, so it is only requested together with it.
+const BODY_AND_ADDITIONAL_DATA: BlockAttributes =
+	BlockAttributes::BODY.union(BlockAttributes::ADDITIONAL_DATA);
 
 /// Which block bodies gap sync downloads while backfilling the block history below a
 /// warp-synced block.
@@ -1490,7 +1497,7 @@ where
 										import_existing: true,
 										skip_execution: true,
 										state: None,
-										additional_data: None,
+										additional_data: block_data.block.additional_data,
 									}
 								})
 								.collect();
@@ -1540,7 +1547,7 @@ where
 									import_existing: self.import_existing,
 									skip_execution: self.skip_execution(),
 									state: None,
-									additional_data: None,
+									additional_data: b.additional_data,
 								}
 							})
 							.collect()
@@ -1682,7 +1689,7 @@ where
 							import_existing: false,
 							skip_execution: true,
 							state: None,
-							additional_data: None,
+							additional_data: b.additional_data,
 						}
 					})
 					.collect()
@@ -2065,7 +2072,7 @@ where
 					import_existing: self.import_existing,
 					skip_execution: self.skip_execution(),
 					state: None,
-					additional_data: None,
+					additional_data: block_data.block.additional_data,
 				}
 			})
 			.collect()
@@ -2107,7 +2114,7 @@ where
 	) -> (BlockAttributes, Option<NumberFor<B>>) {
 		let attrs = required_block_attributes();
 		match self.gap_sync_body_policy {
-			GapSyncBodyPolicy::HeadersOnly => (attrs & !BlockAttributes::BODY, None),
+			GapSyncBodyPolicy::HeadersOnly => (attrs - BODY_AND_ADDITIONAL_DATA, None),
 			GapSyncBodyPolicy::All => (attrs, None),
 			GapSyncBodyPolicy::BodiesWithinWindow(window) => {
 				// The gap is created by importing a finalized block right above it,
@@ -2339,7 +2346,7 @@ where
 		};
 
 		match import_result {
-			ImportResult::Import(hash, header, state, body, justifications) => {
+			ImportResult::Import(hash, header, state, body, justifications, additional_data) => {
 				let origin = BlockOrigin::NetworkInitialSync;
 				let block = IncomingBlock {
 					hash,
@@ -2351,7 +2358,7 @@ where
 					import_existing: true,
 					skip_execution: self.skip_execution(),
 					state: Some(state),
-					additional_data: None,
+					additional_data,
 				};
 				debug!(target: LOG_TARGET, "State download is complete. Import is queued");
 				self.actions.push(SyncingAction::ImportBlocks { origin, blocks: vec![block] });
@@ -2380,8 +2387,14 @@ where
 					target: LOG_TARGET,
 					"Starting state sync for #{finalized_number} ({finalized_hash})",
 				);
-				self.state_sync =
-					Some(StateSync::new(self.client.clone(), header, None, None, skip_proofs));
+				self.state_sync = Some(StateSync::new(
+					self.client.clone(),
+					header,
+					None,
+					None,
+					None,
+					skip_proofs,
+				));
 				self.allowed_requests.set_all();
 			} else {
 				log::error!(
@@ -2585,7 +2598,7 @@ fn peer_gap_block_request<B: BlockT>(
 			if let Some(metrics) = metrics {
 				metrics.gap_header_only_downgrades.inc();
 			}
-			attrs & !BlockAttributes::BODY
+			attrs - BODY_AND_ADDITIONAL_DATA
 		},
 		_ => attrs,
 	};

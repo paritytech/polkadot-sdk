@@ -39,6 +39,7 @@ use sc_network_common::sync::message::{
 	BlockAnnounce, BlockAttributes, BlockData, BlockRequest, Direction, FromBlock,
 };
 use sc_network_types::PeerId;
+use sp_additional_data::AdditionalData;
 use sp_blockchain::HeaderBackend;
 use sp_runtime::{
 	traits::{Block as BlockT, Header, NumberFor, Zero},
@@ -203,6 +204,7 @@ pub struct WarpSyncResult<B: BlockT> {
 	pub target_header: B::Header,
 	pub target_body: Option<Vec<B::Extrinsic>>,
 	pub target_justifications: Option<Justifications>,
+	pub target_additional_data: Option<AdditionalData>,
 }
 
 /// Warp sync state machine. Accumulates warp proofs and state.
@@ -548,6 +550,7 @@ where
 			target_header: header.clone(),
 			target_body: block.body,
 			target_justifications: block.justifications,
+			target_additional_data: block.additional_data,
 		});
 		self.phase = Phase::Complete;
 		self.actions.push(SyncingAction::Finished);
@@ -646,7 +649,8 @@ where
 				id: 0,
 				fields: BlockAttributes::HEADER |
 					BlockAttributes::BODY |
-					BlockAttributes::JUSTIFICATION,
+					BlockAttributes::JUSTIFICATION |
+					BlockAttributes::ADDITIONAL_DATA,
 				from: FromBlock::Hash(target_hash),
 				direction: Direction::Ascending,
 				max: Some(1),
@@ -1443,7 +1447,7 @@ mod test {
 		};
 		assert_eq!(request_peer_id, peer_id);
 		pending.insert(request_peer_id, key, request);
-		let ToServiceCommand::StartRequest(_, protocol, _, response_tx, _) =
+		let ToServiceCommand::StartRequest(_, protocol, _, _, response_tx, _) =
 			block_on(rx.next()).unwrap()
 		else {
 			panic!("Expected network request.");
@@ -1566,7 +1570,10 @@ mod test {
 		assert_eq!(request.from, FromBlock::Hash(target_block.header().hash()));
 		assert_eq!(
 			request.fields,
-			BlockAttributes::HEADER | BlockAttributes::BODY | BlockAttributes::JUSTIFICATION
+			BlockAttributes::HEADER |
+				BlockAttributes::BODY |
+				BlockAttributes::JUSTIFICATION |
+				BlockAttributes::ADDITIONAL_DATA
 		);
 		assert_eq!(request.max, Some(1));
 	}
@@ -1598,7 +1605,10 @@ mod test {
 		assert_eq!(request.from, FromBlock::Hash(target_block.header().hash()));
 		assert_eq!(
 			request.fields,
-			BlockAttributes::HEADER | BlockAttributes::BODY | BlockAttributes::JUSTIFICATION
+			BlockAttributes::HEADER |
+				BlockAttributes::BODY |
+				BlockAttributes::JUSTIFICATION |
+				BlockAttributes::ADDITIONAL_DATA
 		);
 		assert_eq!(request.max, Some(1));
 	}
@@ -1745,6 +1755,7 @@ mod test {
 				message_queue: None,
 				justification: None,
 				justifications: None,
+				additional_data: None,
 			},
 			BlockData::<Block> {
 				hash: extra_block.header().hash(),
@@ -1754,6 +1765,7 @@ mod test {
 				message_queue: None,
 				justification: None,
 				justifications: None,
+				additional_data: None,
 			},
 		];
 		// Peer is dropped.
@@ -1821,6 +1833,7 @@ mod test {
 			message_queue: None,
 			justification: None,
 			justifications: None,
+			additional_data: None,
 		}];
 		// Peer is dropped.
 		assert!(matches!(
@@ -1877,6 +1890,7 @@ mod test {
 			message_queue: None,
 			justification: None,
 			justifications: justifications.clone(),
+			additional_data: None,
 		}];
 
 		assert!(warp_sync.on_block_response_inner(peer_id, request, response).is_ok());
