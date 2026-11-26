@@ -848,6 +848,19 @@ mod tests {
 
 	type V4 = Unchecked<Test>;
 
+	/// Run v5 to completion, as a chain does after v4, so that the pallet's live code finds the
+	/// rows v4 left.
+	fn run_v5_to_completion() {
+		use crate::migrations::v5;
+
+		let mut cursor = None;
+		while let Some(next) =
+			v5::Unchecked::<Test>::step(cursor, &mut WeightMeter::new()).expect("v5 completes")
+		{
+			cursor = Some(next);
+		}
+	}
+
 	fn seed_code_upload(hash: H256, owner: AccountId32, deposit: u128) {
 		let pallet_account = Pallet::<Test>::account_id();
 		let ed = <Test as Config>::Currency::minimum_balance();
@@ -936,6 +949,7 @@ mod tests {
 				AssetsHolder::balance_on_hold(PGasAssetId::get(), &reason.into(), &pallet_account),
 				1_400,
 			);
+			run_v5_to_completion();
 
 			// Every owner can remove their code; the native owner is refunded in native.
 			let free_before = <Test as Config>::Currency::balance(&native_owner);
@@ -1270,6 +1284,7 @@ mod tests {
 					);
 					let pgas_ed = Assets::minimum_balance(PGasAssetId::get());
 					assert_eq!(frozen, if rebuilt { 0 } else { pgas_ed }, "{case}: frozen ED");
+					run_v5_to_completion();
 
 					// Refund every payer.
 					let refund = |who: &AccountId32, amount: u128| {
@@ -1366,6 +1381,7 @@ mod tests {
 				),
 				1_000 - u128::from(payers) * 5,
 			);
+			run_v5_to_completion();
 			// Every recorded payer can still be refunded in native.
 			let payer = AccountId32::new([10; 32]);
 			let free_before = <Test as Config>::Currency::balance(&payer);

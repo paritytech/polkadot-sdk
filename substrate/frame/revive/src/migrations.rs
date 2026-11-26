@@ -60,6 +60,9 @@ pub mod v3;
 /// Switch storage deposits from native currency to PGAS.
 pub mod v4;
 
+/// Key `AccountInfoOf` and `NativeDepositOf` with `Blake2_128Concat`.
+pub mod v5;
+
 #[cfg(test)]
 mod tests;
 

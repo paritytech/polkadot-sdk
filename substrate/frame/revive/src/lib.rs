@@ -180,7 +180,7 @@ pub mod pallet {
 	use sp_runtime::Perbill;
 
 	/// The in-code storage version.
-	pub(crate) const STORAGE_VERSION: StorageVersion = StorageVersion::new(4);
+	pub(crate) const STORAGE_VERSION: StorageVersion = StorageVersion::new(5);
 
 	#[pallet::pallet]
 	#[pallet::storage_version(STORAGE_VERSION)]
@@ -744,7 +744,8 @@ pub mod pallet {
 
 	/// The data associated to a contract or externally owned account.
 	#[pallet::storage]
-	pub(crate) type AccountInfoOf<T: Config> = StorageMap<_, Identity, H160, AccountInfo<T>>;
+	pub(crate) type AccountInfoOf<T: Config> =
+		StorageMap<_, Blake2_128Concat, H160, AccountInfo<T>>;
 
 	/// Native currency storage deposit contributed by a user into a contract.
 	///
@@ -759,9 +760,9 @@ pub mod pallet {
 	#[pallet::storage]
 	pub(crate) type NativeDepositOf<T: Config> = StorageDoubleMap<
 		_,
-		Identity,
+		Blake2_128Concat,
 		T::AccountId,
-		Identity,
+		Blake2_128Concat,
 		T::AccountId,
 		BalanceOf<T>,
 		ValueQuery,

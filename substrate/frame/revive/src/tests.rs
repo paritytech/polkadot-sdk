@@ -25,6 +25,7 @@ mod precompiles;
 mod pvm;
 mod sol;
 mod stipends;
+mod storage_layout;
 
 use std::collections::HashMap;
 

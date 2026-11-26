@@ -7315,6 +7315,66 @@ mod benchmarks {
 		);
 	}
 
+	/// One iteration of v5 phase 1: move one `AccountInfoOf` row to its `Blake2_128Concat` key.
+	///
+	/// Seeds two rows of the largest encoded size and primes the cursor with the first, so the
+	/// benched iteration takes the `next_key` path from a cursor.
+	#[benchmark]
+	fn v5_account_info_step() {
+		use crate::migrations::v5;
+
+		v5::Unchecked::<T>::clear();
+		let value = vec![0u8; AccountInfo::<T>::max_encoded_len()];
+		for byte in [0x41u8, 0x42u8] {
+			v5::Unchecked::<T>::insert_account_info_before(H160::from([byte; 20]), &value);
+		}
+		let first = v5::Unchecked::<T>::step_once(None)
+			.expect("the first key fits the cursor")
+			.expect("a row is left to move");
+
+		#[block]
+		{
+			let _ = v5::Unchecked::<T>::step_once(Some(first));
+		}
+
+		for byte in [0x41u8, 0x42u8] {
+			assert!(v5::Unchecked::<T>::account_info_is_moved(H160::from([byte; 20])), "row moved");
+		}
+	}
+
+	/// One iteration of v5 phase 2: move one `NativeDepositOf` row to its `Blake2_128Concat` key.
+	///
+	/// Seeds two rows of one holder and primes the cursor with the first, so the benched iteration
+	/// takes the `next_key` path from a cursor.
+	#[benchmark]
+	fn v5_native_deposit_step() {
+		use crate::migrations::v5;
+
+		v5::Unchecked::<T>::clear();
+		let holder: T::AccountId = account("holder", 0, 0);
+		let value = vec![0u8; BalanceOf::<T>::max_encoded_len()];
+		for i in 0..2 {
+			v5::Unchecked::<T>::insert_native_deposit_before(
+				&holder,
+				&account("payer", i, 0),
+				&value,
+			);
+		}
+		let first = v5::Unchecked::<T>::step_once(Some(v5::Cursor::NativeDeposit(None)))
+			.expect("the first key fits the cursor")
+			.expect("a row is left to move");
+
+		#[block]
+		{
+			let _ = v5::Unchecked::<T>::step_once(Some(first));
+		}
+
+		for i in 0..2 {
+			let payer: T::AccountId = account("payer", i, 0);
+			assert!(v5::Unchecked::<T>::native_deposit_is_moved(&holder, &payer), "row moved");
+		}
+	}
+
 	/// Helper function to create a test signer for finalize_block benchmark
 	fn create_test_signer<T: Config>() -> (T::AccountId, SigningKey, H160) {
 		use hex_literal::hex;

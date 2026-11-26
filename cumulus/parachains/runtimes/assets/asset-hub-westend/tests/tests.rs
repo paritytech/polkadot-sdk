@@ -3649,6 +3649,17 @@ mod remote_test {
 			);
 			println!("DeletionQueue (legacy, new): {:?}", deletion_queue());
 
+			type V5 = pallet_revive::migrations::v5::Migration<Runtime>;
+			let v5_state = V5::pre_upgrade().expect("v5 pre_upgrade");
+			let mut cursor = None;
+			while let Some(next) =
+				V5::transactional_step(cursor, &mut WeightMeter::with_limit(limit))
+					.expect("v5 step")
+			{
+				cursor = Some(next);
+			}
+			V5::post_upgrade(v5_state).expect("v5 post_upgrade");
+
 			// Remove code uploaded before the switch and see how its owner is refunded.
 			let Some((hash, owner, deposit)) = legacy else {
 				println!("no unused code without a native row to remove");
