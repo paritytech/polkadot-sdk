@@ -1,107 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795907176458,
+  "lastUpdate": 1795909863545,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "approval-voting-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "tim@sparse.tech",
-            "name": "Tim Nieradzik",
-            "username": "tindzk"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "2f6033f32cdfe20629189c223459d39fe8278b68",
-          "message": "frame-benchmarking: allow 2-point slope fits in `min_squares_iqr` (#12075)\n\n# Description\n\na33b7c2e36 short-circuits `min_squares_iqr` to `median_value` whenever\n`r.len() <= 2` to avoid OLS panics on `--steps=1 --repeats=1`. That\nfallback also catches the case where two samples sit at different\nx-values, where the slope is exactly determined. However, benchmarks\nwhose valid sample set is narrowed to two values (e.g. by\n`BenchmarkError::Skip` filtering a `Linear<lo, hi>` parameter) lose\ntheir linear component.\n\nRoute the `r.len() <= 2` fallback through `median_slopes` instead, which\nfits a slope exactly from two samples at different x-values. The\ndegenerate \"all samples share one x\" case now surfaces an explicit error\nfrom `median_slopes`'s own check.\n\n## Integration\n\nNo API or storage changes. Downstream runtimes do not need to update\ncode.\n\nRegenerating weights may produce different values for benchmarks whose\nvalid sample set is exactly 2 points at distinct x-values. The resulting\nweight expression will now include a linear component fitted via\n`median_slopes` instead of falling back to the constant median.\n\nBenchmarks whose 2 remaining samples share an x-value will now fail with\nan explicit `median_slopes` error rather than returning the median. If\nyou see this, broaden the parameter range or increase\n`--steps`/`--repeats` so more than one distinct x-value is sampled.\n\n## Review Notes\n\n`min_squares_iqr` had a single guard combining two unrelated\nshort-circuits:\n\n```rust\nif r[0].components.is_empty() || r.len() <= 2 {\n    return Self::median_value(r, selector);\n}\n```\n\nThe `components.is_empty()` branch is correct: a benchmark with no\nparameters has no slope to fit, so a constant median should be returned.\nThe `r.len() <= 2` branch was a workaround for `linregress`'s OLS fit,\nwhich is under-determined with two samples and one intercept + one slope\nvariable. Both cases fell through to the same `median_value` call, which\ndrops slopes entirely.\n\nThe no-components fallback is kept on `median_value`, while `r.len() <=\n2` is routed to `median_slopes` instead. `median_slopes` is well-suited:\nit forms the pairwise slope list `(y_i - y_j) / (x_i - x_j)` over\nsamples with distinct x-values, takes the median, then derives the\nintercept from per-sample offsets. With exactly two distinct-x samples\nthe slope list has length 1, so the median is the exact slope. No\nregression is needed.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Shawn Tabrizi <shawntabrizi@gmail.com>\nCo-authored-by: Guillaume Thiolliere <gui.thiolliere@gmail.com>",
-          "timestamp": "2026-05-20T07:28:31Z",
-          "tree_id": "f0a202d9205ec75ca43087a77b05b3780f5d9650",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/2f6033f32cdfe20629189c223459d39fe8278b68"
-        },
-        "date": 1779268184033,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 63630.82000000001,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 52942,
-            "unit": "KiB"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
-            "value": 0.8639783772599332,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-gather-signatures",
-            "value": 0.005054105719999996,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting",
-            "value": 0.00001665071,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 4.3633489107426,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-1",
-            "value": 2.7756187925499995,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-0",
-            "value": 2.84352492003,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-3",
-            "value": 2.7796743364700007,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-db",
-            "value": 2.435752009310004,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution",
-            "value": 0.00002851847,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel",
-            "value": 14.557782284909939,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting/test-environment",
-            "value": 0.00001665071,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution/test-environment",
-            "value": 0.00002851847,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-2",
-            "value": 2.854179743570001,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -49499,6 +49400,105 @@ window.BENCHMARK_DATA = {
           {
             "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
             "value": 0.8002427669499644,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "alexandre.balde@parity.io",
+            "name": "Alexandre R. Baldé",
+            "username": "rockbmb"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "91105011e4532ce99153e3b93fc85d74aadf3324",
+          "message": "pallet-recovery: fix try_state check 5b for zero security deposit (#14038)\n\n#14029, but against master. The `stable2611` backport was merged first,\nincorrectly.\n\nCloses: https://github.com/paritytech/polkadot-sdk/issues/14024\n\n## Summary\n\nCheck 5b in `do_try_state` required a nonzero `SecurityDeposit` hold\nunconditionally. `MigrateV0ToV1` deliberately stores zero when it cannot\nhold the deposit for the rescuer. The check now compares the hold\nagainst the stored deposit instead of against zero.\n\nAsset Hub Kusama: 9 of 14 `Attempt` entries have a zero stored deposit\nand no hold, all consistent, all were failing the check. PAH has no\nrecovery pallet; WAH has zero attempts.\n\n---------\n\nCo-authored-by: Bastian Köcher <git@kchr.de>",
+          "timestamp": "2026-11-28T22:14:54Z",
+          "tree_id": "f2c6bce7e6e342dbb1a642692b3a6a7b0ef6388f",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/91105011e4532ce99153e3b93fc85d74aadf3324"
+        },
+        "date": 1795909831533,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 52942.40000000001,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 63573.82000000001,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 4.452416475332901,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution/test-environment",
+            "value": 0.000023568600000000003,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-gather-signatures",
+            "value": 0.005567868959999999,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-0",
+            "value": 2.725728491520001,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting",
+            "value": 0.00001823874,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-2",
+            "value": 2.7308421409699983,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-3",
+            "value": 2.694991072839999,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
+            "value": 0.8243540705499679,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting/test-environment",
+            "value": 0.00001823874,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution",
+            "value": 0.000023568600000000003,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-1",
+            "value": 2.6779394317499983,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-db",
+            "value": 2.355138512489991,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel",
+            "value": 14.014561589079957,
             "unit": "seconds"
           }
         ]
