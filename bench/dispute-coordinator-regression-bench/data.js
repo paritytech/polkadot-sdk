@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795907279407,
+  "lastUpdate": 1795909976111,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "paolo@parity.io",
-            "name": "Paolo La Camera",
-            "username": "sigurpol"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "a46d804b9d219c242da648da872eab278c496101",
-          "message": "staking-async / WAH: use div_ceil for VoterSnapshotPerBlock (#12100)\n\nFloor division could undersize the paged voter snapshot relative to\n`MaxElectingVoters`. Switched to `div_ceil` so `VoterSnapshotPerBlock *\nPages >= MaxElectingVoters` holds for any configured values, and added\ninvariant tests for both fake presets.\n\nAligned AH-Westend and the fake DOT/KSM presets with PAH and KAH in the\nruntimes repo, which already use `div_ceil`.\n\n\nExample in staking-async testnet configuration: floor division\nundersized the paged voter snapshot by 4 voters:\n* DOT: floor(22_500 / 32) = 703 → 703 * 32 = 22_496 (4 short)\n* KSM: floor(12_500 / 16) = 781 → 781 * 16 = 12_496 (4 short)\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-19T10:08:30Z",
-          "tree_id": "8222959a63e270e0d3e50b1bbe25edb4d8de9668",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/a46d804b9d219c242da648da872eab278c496101"
-        },
-        "date": 1779198163348,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.002662408170000001,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009398321639999988,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010380655009999995,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.01209840629000001,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "alexandre.balde@parity.io",
+            "name": "Alexandre R. Baldé",
+            "username": "rockbmb"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "91105011e4532ce99153e3b93fc85d74aadf3324",
+          "message": "pallet-recovery: fix try_state check 5b for zero security deposit (#14038)\n\n#14029, but against master. The `stable2611` backport was merged first,\nincorrectly.\n\nCloses: https://github.com/paritytech/polkadot-sdk/issues/14024\n\n## Summary\n\nCheck 5b in `do_try_state` required a nonzero `SecurityDeposit` hold\nunconditionally. `MigrateV0ToV1` deliberately stores zero when it cannot\nhold the deposit for the rescuer. The check now compares the hold\nagainst the stored deposit instead of against zero.\n\nAsset Hub Kusama: 9 of 14 `Attempt` entries have a zero stored deposit\nand no hold, all consistent, all were failing the check. PAH has no\nrecovery pallet; WAH has zero attempts.\n\n---------\n\nCo-authored-by: Bastian Köcher <git@kchr.de>",
+          "timestamp": "2026-11-28T22:14:54Z",
+          "tree_id": "f2c6bce7e6e342dbb1a642692b3a6a7b0ef6388f",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/91105011e4532ce99153e3b93fc85d74aadf3324"
+        },
+        "date": 1795909943670,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.00263566981,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009823226659999977,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.011583541580000006,
             "unit": "seconds"
           }
         ]
