@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795906296260,
+  "lastUpdate": 1795909054762,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -152279,6 +152279,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2841333500,
             "range": "± 21507258",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "alexandre.balde@parity.io",
+            "name": "Alexandre R. Baldé",
+            "username": "rockbmb"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "91105011e4532ce99153e3b93fc85d74aadf3324",
+          "message": "pallet-recovery: fix try_state check 5b for zero security deposit (#14038)\n\n#14029, but against master. The `stable2611` backport was merged first,\nincorrectly.\n\nCloses: https://github.com/paritytech/polkadot-sdk/issues/14024\n\n## Summary\n\nCheck 5b in `do_try_state` required a nonzero `SecurityDeposit` hold\nunconditionally. `MigrateV0ToV1` deliberately stores zero when it cannot\nhold the deposit for the rescuer. The check now compares the hold\nagainst the stored deposit instead of against zero.\n\nAsset Hub Kusama: 9 of 14 `Attempt` entries have a zero stored deposit\nand no hold, all consistent, all were failing the check. PAH has no\nrecovery pallet; WAH has zero attempts.\n\n---------\n\nCo-authored-by: Bastian Köcher <git@kchr.de>",
+          "timestamp": "2026-11-28T22:14:54Z",
+          "tree_id": "f2c6bce7e6e342dbb1a642692b3a6a7b0ef6388f",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/91105011e4532ce99153e3b93fc85d74aadf3324"
+        },
+        "date": 1795909013482,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 20994270,
+            "range": "± 407987",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 21217672,
+            "range": "± 322721",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 22552448,
+            "range": "± 351530",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 26975885,
+            "range": "± 213765",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 59768856,
+            "range": "± 990656",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 352490282,
+            "range": "± 4665928",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2897133925,
+            "range": "± 45928819",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17995260,
+            "range": "± 246778",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 18221563,
+            "range": "± 213249",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 18985751,
+            "range": "± 201847",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 24002469,
+            "range": "± 125625",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 63715553,
+            "range": "± 879744",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 366782474,
+            "range": "± 3382589",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2821081807,
+            "range": "± 27358732",
             "unit": "ns/iter"
           }
         ]
