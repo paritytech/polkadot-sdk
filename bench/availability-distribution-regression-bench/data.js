@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795814292909,
+  "lastUpdate": 1795907125198,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "oliver.tale-yazdi@parity.io",
-            "name": "Oliver Tale-Yazdi",
-            "username": "ggwpez"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "0773274dcb8f32bb6a1c6fdce48d44709ac071e1",
-          "message": "Fix migrations for recovery & parachain-system pallets (#12123)\n\nChanges:\n- pallet-recovery: be more lenient towards broken accounts to keep their\nrecovery config and write storage version 🤦\n- parachain-system: clear old storage value to prevent decoding error,\nsee discussion\n[here](https://github.com/paritytech/polkadot-sdk/pull/10477#discussion_r3264157119)\n- pallet-assets: fix logs in migration\n\n---------\n\nSigned-off-by: Oliver Tale-Yazdi <oliver.tale-yazdi@parity.io>",
-          "timestamp": "2026-05-20T13:16:27Z",
-          "tree_id": "6b459a0a1c84efeacbe18fdfc2d4cc0f868eb1f7",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/0773274dcb8f32bb6a1c6fdce48d44709ac071e1"
-        },
-        "date": 1779294517805,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.00752655164,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.02348717002,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14239859488000006,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010093788926666633,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-store",
             "value": 0.14610530122666668,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "alex.theissen@me.com",
+            "name": "Alexander Theißen",
+            "username": "athei"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "9a78998a6d5c52deb36e9238151f818fe155f5c5",
+          "message": "pallet-revive: remove migration v1 (#14004)\n\npallet-revive: remove migration v1\n\nMigration v1 is not future proof: it reads and writes `AccountInfoOf`\nthrough the pallet's live storage and value declarations, so it changes\nmeaning whenever those types change. The other migrations are being made\nself-contained, each declaring its own storage aliases and value copies;\nfor v1 that is a larger change than it is worth, and no runtime in this\nrepository or in the fellowship runtimes still lists it. Remove it\ninstead.\n\n## Changes\n\n- Delete `migrations/v1.rs` and `pub mod v1` in `migrations.rs`.\n- Remove the `v1_migration_step` benchmark, and\n`WeightInfo::v1_migration_step` from the trait, the generated\n`weights.rs`, and the asset-hub-westend weight file.\n\n## Downstream runtimes\n\nA runtime with its own `pallet_revive::WeightInfo` impl stops compiling\nuntil `v1_migration_step` is deleted from it. Runtimes that list neither\nthe migration nor the weight method need no change. The prdoc lists the\nsteps, including how to confirm v1 has completed before upgrading.\n\n## Validation\n\n- `cargo test -p pallet-revive migrations`\n- `SKIP_WASM_BUILD=1 cargo check -p asset-hub-westend-runtime --features\nruntime-benchmarks`",
+          "timestamp": "2026-11-28T21:13:28Z",
+          "tree_id": "abf33ea58781dbd2dd43401f5305115f206efe38",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/9a78998a6d5c52deb36e9238151f818fe155f5c5"
+        },
+        "date": 1795907097521,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007473605740000003,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.009975036306666645,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.024020253759999992,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14435409658666676,
             "unit": "seconds"
           }
         ]
