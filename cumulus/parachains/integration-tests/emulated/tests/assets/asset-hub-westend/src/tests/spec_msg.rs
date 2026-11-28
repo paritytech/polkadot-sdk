@@ -16,7 +16,10 @@
 //! XCM between PenpalA and PenpalB over Speculative Messaging instead of HRMP.
 
 use crate::imports::*;
-use cumulus_pallet_spec_messaging::OutChannels;
+use cumulus_pallet_spec_messaging::{Config, DeliveryFeeFactor, InChannels, OutChannels};
+use cumulus_primitives_core::{AggregateMessageOrigin, InChannelId};
+use frame_support::traits::{Get, QueueFootprintQuery};
+use penpal_runtime::{Runtime, RuntimeOrigin, SpecMessaging};
 use westend_system_emulated_network::penpal_emulated_chain::{
 	penpal_runtime, PARA_ID_A, PARA_ID_B,
 };
@@ -334,7 +337,6 @@ fn a_reserve_transfer_back_home_is_the_same_over_hrmp_and_spec_msg() {
 
 fn queued_on_b() -> Vec<(&'static str, u64)> {
 	PenpalB::execute_with(|| {
-		use frame_support::traits::QueueFootprintQuery;
 		pallet_message_queue::BookStateFor::<penpal_runtime::Runtime>::iter_keys()
 			.map(|origin| {
 				let count = penpal_runtime::MessageQueue::footprint(origin.clone()).storage.count;
@@ -355,8 +357,7 @@ fn queued_on_b() -> Vec<(&'static str, u64)> {
 
 #[test]
 fn a_replacement_lane_waits_for_queued_xcm_and_delivers_on_its_own_origin() {
-	use cumulus_primitives_core::{AggregateMessageOrigin, InChannelId};
-	use penpal_runtime::{Runtime, RuntimeOrigin, SpecMessaging, XcmpQueue};
+	use penpal_runtime::XcmpQueue;
 	let root = RuntimeOrigin::root;
 	open_xcm_channel_a_to_b(0);
 	PenpalB::execute_with(|| {
@@ -366,7 +367,7 @@ fn a_replacement_lane_waits_for_queued_xcm_and_delivers_on_its_own_origin() {
 	PenpalA::execute_with(|| {
 		assert_ok!(SpecMessaging::close_channel(root(), PARA_ID_B.into(), 0, 0));
 	});
-	let old = InChannelId { sender: PARA_ID_A.into(), domain: 0, num: 0 };
+	let old = lane_on_b(0);
 	assert!(matches!(queued_on_b().as_slice(), [("SpecMsg", count)] if *count > 0));
 	PenpalB::execute_with(|| {
 		assert!(!SpecMessaging::consumed_streams().channels.contains_key(&old));
@@ -379,6 +380,10 @@ fn a_replacement_lane_waits_for_queued_xcm_and_delivers_on_its_own_origin() {
 	assert!(queued_on_b().is_empty());
 	open_xcm_channel_a_to_b(1);
 	send_a_to_b(Xcm(vec![UnsubscribeVersion]));
+	assert_processed_on_b(1);
+}
+
+fn assert_processed_on_b(num: u16) {
 	let origins: Vec<_> = events_on_b()
 		.into_iter()
 		.filter_map(|event| match event {
@@ -388,7 +393,280 @@ fn a_replacement_lane_waits_for_queued_xcm_and_delivers_on_its_own_origin() {
 			_ => None,
 		})
 		.collect();
-	assert_eq!(origins, vec![AggregateMessageOrigin::SpecMsg(InChannelId { num: 1, ..old })]);
+	assert_eq!(origins, vec![AggregateMessageOrigin::SpecMsg(lane_on_b(num))]);
+}
+
+fn lane_on_b(num: u16) -> InChannelId {
+	InChannelId { sender: PARA_ID_A.into(), domain: 0, num }
+}
+
+#[test]
+fn two_way_xcm_advances_each_senders_own_ack() {
+	let to_a = Location::new(1, [Parachain(PARA_ID_A)]);
+	let to_b = Location::new(1, [Parachain(PARA_ID_B)]);
+	PenpalA::force_xcm_version(to_b.clone(), XCM_VERSION);
+	PenpalB::force_xcm_version(to_a.clone(), XCM_VERSION);
+	open_xcm_channel_a_to_b(0);
+	let root = RuntimeOrigin::root;
+	PenpalA::execute_with(|| {
+		assert_ok!(SpecMessaging::accept_open_channel(root(), PARA_ID_B.into(), 0, 0));
+	});
+	PenpalB::execute_with(|| {
+		assert_ok!(SpecMessaging::open_channel(root(), PARA_ID_A.into(), 0, 0));
+	});
+	PenpalB::execute_with(|| {
+		assert!(xcm_channel_open(PARA_ID_A));
+		assert_ok!(SpecMessaging::set_hrmp_closing(root(), PARA_ID_A.into()));
+	});
+
+	let send = |dest, topic| {
+		let xcm = Xcm(vec![UnsubscribeVersion, SetTopic(topic)]);
+		assert_ok!(send_xcm::<penpal_runtime::xcm_config::XcmRouter>(dest, xcm));
+	};
+	let processed = |events: Vec<penpal_runtime::RuntimeEvent>| {
+		events
+			.into_iter()
+			.filter_map(|event| match event {
+				penpal_runtime::RuntimeEvent::MessageQueue(
+					pallet_message_queue::Event::Processed { id, origin, success: true, .. },
+				) => Some((id.to_fixed_bytes(), origin)),
+				_ => None,
+			})
+			.collect::<Vec<_>>()
+	};
+	let ack = |peer: u32| {
+		SpecMessaging::outbound_up_to()[&SpecMessaging::outbound_xcm_lane(peer.into())].0
+	};
+	PenpalA::execute_with(|| send(to_b, [1; 32]));
+	PenpalB::execute_with(|| {
+		send(to_a.clone(), [2; 32]);
+		send(to_a, [3; 32]);
+		assert_eq!(ack(PARA_ID_A), 0);
+		assert_eq!(
+			processed(PenpalB::events()),
+			vec![([1; 32], AggregateMessageOrigin::SpecMsg(lane_on_b(0)))]
+		);
+	});
+	PenpalA::ext_wrapper(|| assert_eq!(ack(PARA_ID_B), 0));
+	PenpalA::execute_with(|| {
+		let from_b = AggregateMessageOrigin::SpecMsg(InChannelId {
+			sender: PARA_ID_B.into(),
+			domain: 0,
+			num: 0,
+		});
+		assert_eq!(
+			processed(PenpalA::events()),
+			vec![([2; 32], from_b.clone()), ([3; 32], from_b)]
+		);
+		assert_eq!(ack(PARA_ID_B), 1);
+	});
+	PenpalB::execute_with(|| assert_eq!(ack(PARA_ID_A), 2));
+}
+
+fn route_to_b(message: Xcm<()>) -> Result<(), SendError> {
+	send_xcm::<penpal_runtime::xcm_config::XcmRouter>(
+		Location::new(1, [Parachain(PARA_ID_B)]),
+		message,
+	)
+	.map(|_| ())
+}
+
+fn send_messages_to_b(count: u32, message: Xcm<()>) {
+	for _ in 0..count {
+		PenpalA::execute_with(|| {
+			assert_ok!(route_to_b(message.clone()));
+		});
+	}
+}
+
+fn sent_on_lane_zero() -> u64 {
+	let lane = SpecMessaging::outbound_xcm_lane(PARA_ID_B.into());
+	assert_eq!(lane.num, 0);
+	let stream = lane.data_stream();
+	SpecMessaging::outbound_frontiers()
+		.into_iter()
+		.find_map(|(id, frontier)| (id == stream).then(|| frontier.leaf_count()))
+		.unwrap_or(0)
+}
+
+fn advance_b_to(count: u64) {
+	for _ in 0..=count {
+		let consumed = PenpalB::execute_with(|| {
+			InChannels::<Runtime>::get(lane_on_b(0))
+				.expect("inbound lane")
+				.frontier
+				.leaf_count()
+		});
+		if consumed == count {
+			return;
+		}
+	}
+	panic!("PenpalB did not consume {count} leaves");
+}
+
+#[test]
+fn a_paused_lane_exhausts_credit_and_recovers_after_b_resumes() {
+	PenpalA::force_xcm_version(Location::new(1, [Parachain(PARA_ID_B)]), XCM_VERSION);
+	open_xcm_channel_a_to_b(0);
+	let old = lane_on_b(0);
+	PenpalB::execute_with(|| {
+		assert_ok!(SpecMessaging::pause_inbound_channel(RuntimeOrigin::root(), old.sender, 0, 0));
+	});
+	let pages = <Runtime as Config>::MaxQueueFootprint::get();
+	let window = <Runtime as Config>::MaxInFlight::get();
+	let peer = PARA_ID_B.into();
+	let initial_factor = PenpalA::execute_with(|| DeliveryFeeFactor::<Runtime>::get(peer));
+
+	// Two of these remarks cannot fit on one queue page.
+	let page_size: u32 = <Runtime as pallet_message_queue::Config>::HeapSize::get();
+	let remark = penpal_runtime::RuntimeCall::System(frame_system::Call::remark {
+		remark: vec![0; page_size as usize / 2],
+	});
+	send_messages_to_b(
+		pages,
+		Xcm(vec![Transact {
+			origin_kind: OriginKind::SovereignAccount,
+			fallback_max_weight: None,
+			call: remark.encode().into(),
+		}]),
+	);
+	advance_b_to(u64::from(pages));
+	PenpalB::ext_wrapper(|| {
+		let footprint =
+			penpal_runtime::MessageQueue::footprint(AggregateMessageOrigin::SpecMsg(old));
+		assert_eq!(footprint.ready_pages, pages);
+		assert!(!SpecMessaging::consumed_streams().channels.contains_key(&old));
+	});
+
+	let small = Xcm(vec![UnsubscribeVersion]);
+	send_messages_to_b(window, small.clone());
+	PenpalB::execute_with(|| {
+		assert_eq!(
+			InChannels::<Runtime>::get(old).expect("paused lane").frontier.leaf_count(),
+			u64::from(pages)
+		);
+	});
+	let lane = PenpalA::ext_wrapper(|| SpecMessaging::outbound_xcm_lane(peer));
+	let high_factor = PenpalA::execute_with(|| {
+		assert_eq!(SpecMessaging::outbound_up_to()[&lane].0, u64::from(pages));
+		assert_eq!(sent_on_lane_zero() - u64::from(pages), u64::from(window));
+		assert_eq!(
+			route_to_b(small.clone()),
+			Err(SendError::Transport("spec-msg XCM channel has no capacity"))
+		);
+		DeliveryFeeFactor::<Runtime>::get(peer)
+	});
+	assert!(high_factor > initial_factor);
+
+	PenpalB::execute_with(|| {
+		assert_ok!(SpecMessaging::resume_inbound_channel(RuntimeOrigin::root(), old.sender, 0, 0));
+	});
+	let sent = u64::from(pages + window);
+	advance_b_to(sent);
+	assert!(queued_on_b().is_empty(), "B should drain the queue after resuming");
+	PenpalA::execute_with(|| {
+		assert_eq!(SpecMessaging::outbound_up_to()[&lane].0, sent);
+		assert_eq!(DeliveryFeeFactor::<Runtime>::get(peer), high_factor);
+		assert_ok!(route_to_b(small));
+		assert!(DeliveryFeeFactor::<Runtime>::get(peer) < high_factor);
+	});
+}
+
+fn assert_close_acknowledged(frontier: u64) {
+	let old = lane_on_b(0);
+	let closed = PenpalB::ext_wrapper(|| {
+		let state = InChannels::<Runtime>::get(old).expect("closed lane");
+		assert_eq!(state.frontier.leaf_count(), frontier);
+		assert!(!SpecMessaging::consumed_streams().channels.contains_key(&old));
+		state.published.expect("B published the final register")
+	});
+	PenpalA::execute_with(|| {
+		let lane = SpecMessaging::outbound_xcm_lane(PARA_ID_B.into());
+		let state = OutChannels::<Runtime>::get(lane).expect("closed lane");
+		assert_eq!(state.register.expect("A applied the final register").register, closed);
+		assert_eq!(closed.status.encode(), [2], "B must publish Closed");
+		assert_eq!(closed.up_to.0, frontier);
+		assert!(!state.want_open);
+		assert!(!SpecMessaging::consumed_streams().registers.contains_key(&lane));
+	});
+}
+
+#[test]
+fn a_closes_a_lane_at_full_credit() {
+	PenpalA::force_xcm_version(Location::new(1, [Parachain(PARA_ID_B)]), XCM_VERSION);
+	open_xcm_channel_a_to_b(0);
+	let window = <Runtime as Config>::MaxInFlight::get();
+	let small = Xcm(vec![UnsubscribeVersion]);
+	send_messages_to_b(window, small.clone());
+	PenpalA::execute_with(|| {
+		assert_eq!(sent_on_lane_zero(), u64::from(window));
+		assert_eq!(
+			route_to_b(small),
+			Err(SendError::Transport("spec-msg XCM channel has no capacity"))
+		);
+		assert_ok!(SpecMessaging::close_channel(RuntimeOrigin::root(), PARA_ID_B.into(), 0, 0));
+		assert_eq!(sent_on_lane_zero(), u64::from(window) + 1);
+	});
+	advance_b_to(u64::from(window) + 1);
+	assert_close_acknowledged(u64::from(window) + 1);
+}
+
+#[test]
+fn b_requests_a_close_marker_and_acknowledges_it() {
+	open_xcm_channel_a_to_b(0);
+	let old = lane_on_b(0);
+	PenpalB::execute_with(|| {
+		assert_ok!(SpecMessaging::close_inbound_channel(RuntimeOrigin::root(), old.sender, 0, 0));
+	});
+	let closing = PenpalB::ext_wrapper(|| {
+		assert!(SpecMessaging::consumed_streams().channels.contains_key(&old));
+		InChannels::<Runtime>::get(old)
+			.expect("closing lane")
+			.published
+			.expect("closing register")
+	});
+	assert_eq!(closing.status.encode(), [1], "B must publish Closing");
+	PenpalA::execute_with(|| {
+		let lane = SpecMessaging::outbound_xcm_lane(PARA_ID_B.into());
+		let state = OutChannels::<Runtime>::get(lane).expect("closing lane");
+		assert_eq!(state.register.expect("A applied B's request").register, closing);
+		assert!(!state.want_open);
+		assert_eq!(sent_on_lane_zero(), 1);
+	});
+	advance_b_to(1);
+	assert_close_acknowledged(1);
+	PenpalA::ext_wrapper(|| assert_eq!(sent_on_lane_zero(), 1));
+}
+
+#[test]
+fn a_force_closed_lane_abandons_its_tail_and_lane_one_delivers() {
+	open_xcm_channel_a_to_b(0);
+	let old = lane_on_b(0);
+	PenpalB::execute_with(|| {
+		assert_ok!(SpecMessaging::pause_inbound_channel(RuntimeOrigin::root(), old.sender, 0, 0));
+	});
+	let batch: u32 = <Runtime as Config>::MaxInboundMessagesPerItem::get();
+	send_messages_to_b(batch + 1, Xcm(vec![UnsubscribeVersion]));
+	let sent = PenpalA::ext_wrapper(sent_on_lane_zero);
+	let frontier = PenpalB::execute_with(|| {
+		let consumed = InChannels::<Runtime>::get(old).expect("open lane").frontier.leaf_count();
+		let queued = penpal_runtime::MessageQueue::footprint(AggregateMessageOrigin::SpecMsg(old));
+		assert_eq!(queued.storage.count, consumed);
+		assert!(0 < consumed && consumed < sent);
+		assert_ok!(SpecMessaging::force_close_inbound(RuntimeOrigin::root(), old.sender, 0, 0));
+		consumed
+	});
+	assert_close_acknowledged(frontier);
+	PenpalA::ext_wrapper(|| assert_eq!(sent_on_lane_zero(), sent));
+	open_xcm_channel_a_to_b(1);
+	send_a_to_b(Xcm(vec![UnsubscribeVersion]));
+	assert_processed_on_b(1);
+	PenpalB::ext_wrapper(|| {
+		assert_eq!(
+			InChannels::<Runtime>::get(old).expect("abandoned lane").frontier.leaf_count(),
+			frontier
+		);
+	});
 }
 
 #[test]
