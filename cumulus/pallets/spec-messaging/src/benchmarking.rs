@@ -32,10 +32,16 @@ fn sibling<T: Config>(index: u32) -> ParaId {
 
 /// The most peaks a frontier can hold and still take one item's payloads; appending a leaf merges
 /// them all.
-fn wide_frontier() -> MmrFrontier {
+fn wide_frontier(peak: Hash) -> MmrFrontier {
 	const LEAVES: u64 = (1 << 47) - 1;
-	MmrFrontier::from_parts(vec![Hash::repeat_byte(1); LEAVES.count_ones() as usize], LEAVES)
+	MmrFrontier::from_parts(vec![peak; LEAVES.count_ones() as usize], LEAVES)
 		.expect("one peak per set bit, below the leaf cap; qed")
+}
+
+/// Distinct values keep the storage proof from sharing one frontier across streams.
+fn set_outbound_frontier<T: Config>(stream: StreamId) {
+	let peak = sp_io::hashing::blake2_256(&stream.to_bytes()).into();
+	OutboundFrontier::<T>::insert(stream, wide_frontier(peak));
 }
 
 /// The block's roll-over has run, as `on_initialize` does before anything else touches the block.
@@ -103,18 +109,6 @@ fn build_deep_tree<T: Config>(streams: &[StreamId]) {
 	}
 }
 
-/// Fold neighbours of `stream`, but not `stream`, so inserting it walks a path one node short of
-/// 64, less the `CHANNEL_KIND_LOSS` for a channel or ack stream.
-fn build_tree_around<T: Config>(stream: StreamId) {
-	let depth = STREAM_ID_LEN as u32 * 8;
-	let touched = neighbours(stream, &[])
-		.into_iter()
-		.map(|other| (other, Hash::repeat_byte(3)))
-		.collect();
-	Pallet::<T>::fold_into_tree(&touched).expect("an empty cache folds; qed");
-	assert!(longest_path::<T>(touched.keys()) + 1 >= depth - CHANNEL_KIND_LOSS);
-}
-
 /// The most proof steps among `streams` in the node cache.
 fn longest_path<'a, T: Config>(streams: impl Iterator<Item = &'a StreamId>) -> u32 {
 	let (entry, nodes) = (TreeRoot::<T>::get(), TreeNodeOverlay::<T>::default());
@@ -136,10 +130,11 @@ fn queue_send<T: Config>(stream: StreamId) {
 
 /// An inbound channel that is open and consuming, with a wide frontier.
 fn open_inbound<T: Config>(channel: InChannelId) {
+	let peak = sp_io::hashing::blake2_256(&channel.ack_stream().to_bytes()).into();
 	InChannels::<T>::insert(
 		channel,
 		InChannelState {
-			frontier: wide_frontier(),
+			frontier: wide_frontier(peak),
 			status: InboundStatus::Open,
 			published: Some(Register {
 				up_to: MessagePosition(0),
@@ -268,7 +263,6 @@ mod benchmarks {
 			state.as_mut().unwrap().status = InboundStatus::Closed
 		});
 		let channel = InChannelId { num: 1, ..channel };
-		build_tree_around::<T>(channel.ack_stream());
 
 		#[extrinsic_call]
 		_(origin as T::RuntimeOrigin, channel.sender, channel.domain, channel.num);
@@ -287,6 +281,7 @@ mod benchmarks {
 			.map_err(|_| BenchmarkError::Weightless)?;
 		let channel = OutChannelId { recipient: sibling::<T>(0), domain: 0, num: 0 };
 		open_outbound::<T>(channel);
+		set_outbound_frontier::<T>(channel.data_stream());
 		mark_rolled_over::<T>();
 
 		#[extrinsic_call]
@@ -402,11 +397,15 @@ mod benchmarks {
 		let mut data = MessagingInherentData::default();
 		for j in 0..r {
 			let channel = OutChannelId { recipient: sibling::<T>(j), domain: 0, num: 0 };
+			set_outbound_frontier::<T>(channel.data_stream());
 			OutChannels::<T>::insert(
 				channel,
 				OutChannelState { want_open: true, ..Default::default() },
 			);
-			let read = LossyRead { frontier: wide_frontier(), payloads: vec![register.encode()] };
+			let read = LossyRead {
+				frontier: wide_frontier(Hash::repeat_byte(1)),
+				payloads: vec![register.encode()],
+			};
 			data.registers.insert(channel, read);
 		}
 		mark_rolled_over::<T>();
@@ -424,7 +423,7 @@ mod benchmarks {
 	fn on_initialize(d: Linear<0, { T::MaxSendsPerBlock::get() }>) {
 		for i in 0..d {
 			let stream = deep_stream(i);
-			OutboundFrontier::<T>::insert(stream, wide_frontier());
+			set_outbound_frontier::<T>(stream);
 			queue_send::<T>(stream);
 		}
 		mark_rolled_over::<T>();
@@ -448,7 +447,7 @@ mod benchmarks {
 		let sends: Vec<StreamId> = (0..k).map(deep_stream).collect();
 		build_deep_tree::<T>(&sends);
 		for stream in &sends {
-			OutboundFrontier::<T>::insert(*stream, wide_frontier());
+			set_outbound_frontier::<T>(*stream);
 			queue_send::<T>(*stream);
 		}
 		mark_rolled_over::<T>();
@@ -478,7 +477,7 @@ mod benchmarks {
 					state.published = None;
 				}
 			});
-			OutboundFrontier::<T>::insert(*ack, wide_frontier());
+			set_outbound_frontier::<T>(*ack);
 			PendingRegisterPublishes::<T>::mutate(|set| set.insert(*channel));
 		}
 		mark_rolled_over::<T>();
@@ -497,7 +496,7 @@ mod benchmarks {
 	fn send(b: Linear<0, { T::MaxMsgLen::get().saturating_sub(8) }>) {
 		let channel = OutChannelId { recipient: sibling::<T>(0), domain: 0, num: 0 };
 		open_outbound::<T>(channel);
-		OutboundFrontier::<T>::insert(channel.data_stream(), wide_frontier());
+		set_outbound_frontier::<T>(channel.data_stream());
 		OutChannels::<T>::mutate(channel, |state| {
 			if let Some(AppliedRegister { register, .. }) =
 				state.as_mut().and_then(|s| s.register.as_mut())
