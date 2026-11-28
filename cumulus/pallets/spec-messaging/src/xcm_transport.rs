@@ -14,10 +14,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! XCM over Speculative Messaging, on one channel per peer, `(domain 0, num 0)`, whose `Data`
-//! payload is the SCALE-encoded `VersionedXcm`. Inbound, [`EnqueueToXcmQueue`] queues it in the
-//! channel's own message queue; outbound, [`SpecMsgRouter`] sends to a sibling with no HRMP
-//! channel.
+//! XCM over Speculative Messaging, on the peer's latest lane in domain 0, whose `Data` payload is
+//! the SCALE-encoded `VersionedXcm`. Inbound, [`EnqueueToXcmQueue`] queues it in the channel's own
+//! message queue; outbound, [`SpecMsgRouter`] sends to a sibling with no HRMP channel.
 
 use crate::{
 	channel_policy::OutChannelPolicy, BlockStreamsRoot, Config, DeliveryFeeFactor, Error,
