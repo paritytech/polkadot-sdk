@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795907229756,
+  "lastUpdate": 1795909919943,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "49718502+alexggh@users.noreply.github.com",
-            "name": "Alexandru Gheorghe",
-            "username": "alexggh"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "0d98056f335694d823786748d234867449fd6eac",
-          "message": "statement-store: remove statement-latency-bench crate (#12102)\n\nThe benchmarking tooling has moved to its own repository at\nhttps://github.com/paritytech/statement-store-tools.",
-          "timestamp": "2026-05-19T13:20:47Z",
-          "tree_id": "3ddaffd6bb47c126f6361a6b211cc70bd6540c9f",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/0d98056f335694d823786748d234867449fd6eac"
-        },
-        "date": 1779204743129,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 128.11399999999998,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.038486036488000024,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08213830316999995,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.08986050925799992,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "alexandre.balde@parity.io",
+            "name": "Alexandre R. Baldé",
+            "username": "rockbmb"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "91105011e4532ce99153e3b93fc85d74aadf3324",
+          "message": "pallet-recovery: fix try_state check 5b for zero security deposit (#14038)\n\n#14029, but against master. The `stable2611` backport was merged first,\nincorrectly.\n\nCloses: https://github.com/paritytech/polkadot-sdk/issues/14024\n\n## Summary\n\nCheck 5b in `do_try_state` required a nonzero `SecurityDeposit` hold\nunconditionally. `MigrateV0ToV1` deliberately stores zero when it cannot\nhold the deposit for the rescuer. The check now compares the hold\nagainst the stored deposit instead of against zero.\n\nAsset Hub Kusama: 9 of 14 `Attempt` entries have a zero stored deposit\nand no hold, all consistent, all were failing the check. PAH has no\nrecovery pallet; WAH has zero attempts.\n\n---------\n\nCo-authored-by: Bastian Köcher <git@kchr.de>",
+          "timestamp": "2026-11-28T22:14:54Z",
+          "tree_id": "f2c6bce7e6e342dbb1a642692b3a6a7b0ef6388f",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/91105011e4532ce99153e3b93fc85d74aadf3324"
+        },
+        "date": 1795909887191,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.13599999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08985703406799994,
+            "unit": "seconds"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.03882193152000001,
             "unit": "seconds"
           }
         ]
