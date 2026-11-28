@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795814403022,
+  "lastUpdate": 1795907229756,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "paolo@parity.io",
-            "name": "Paolo La Camera",
-            "username": "sigurpol"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "a46d804b9d219c242da648da872eab278c496101",
-          "message": "staking-async / WAH: use div_ceil for VoterSnapshotPerBlock (#12100)\n\nFloor division could undersize the paged voter snapshot relative to\n`MaxElectingVoters`. Switched to `div_ceil` so `VoterSnapshotPerBlock *\nPages >= MaxElectingVoters` holds for any configured values, and added\ninvariant tests for both fake presets.\n\nAligned AH-Westend and the fake DOT/KSM presets with PAH and KAH in the\nruntimes repo, which already use `div_ceil`.\n\n\nExample in staking-async testnet configuration: floor division\nundersized the paged voter snapshot by 4 voters:\n* DOT: floor(22_500 / 32) = 703 → 703 * 32 = 22_496 (4 short)\n* KSM: floor(12_500 / 16) = 781 → 781 * 16 = 12_496 (4 short)\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-19T10:08:30Z",
-          "tree_id": "8222959a63e270e0d3e50b1bbe25edb4d8de9668",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/a46d804b9d219c242da648da872eab278c496101"
-        },
-        "date": 1779198133183,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 128.10799999999998,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03888801482400002,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08997862939799994,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "statement-distribution",
             "value": 0.038680234118000006,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "alex.theissen@me.com",
+            "name": "Alexander Theißen",
+            "username": "athei"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "9a78998a6d5c52deb36e9238151f818fe155f5c5",
+          "message": "pallet-revive: remove migration v1 (#14004)\n\npallet-revive: remove migration v1\n\nMigration v1 is not future proof: it reads and writes `AccountInfoOf`\nthrough the pallet's live storage and value declarations, so it changes\nmeaning whenever those types change. The other migrations are being made\nself-contained, each declaring its own storage aliases and value copies;\nfor v1 that is a larger change than it is worth, and no runtime in this\nrepository or in the fellowship runtimes still lists it. Remove it\ninstead.\n\n## Changes\n\n- Delete `migrations/v1.rs` and `pub mod v1` in `migrations.rs`.\n- Remove the `v1_migration_step` benchmark, and\n`WeightInfo::v1_migration_step` from the trait, the generated\n`weights.rs`, and the asset-hub-westend weight file.\n\n## Downstream runtimes\n\nA runtime with its own `pallet_revive::WeightInfo` impl stops compiling\nuntil `v1_migration_step` is deleted from it. Runtimes that list neither\nthe migration nor the weight method need no change. The prdoc lists the\nsteps, including how to confirm v1 has completed before upgrading.\n\n## Validation\n\n- `cargo test -p pallet-revive migrations`\n- `SKIP_WASM_BUILD=1 cargo check -p asset-hub-westend-runtime --features\nruntime-benchmarks`",
+          "timestamp": "2026-11-28T21:13:28Z",
+          "tree_id": "abf33ea58781dbd2dd43401f5305115f206efe38",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/9a78998a6d5c52deb36e9238151f818fe155f5c5"
+        },
+        "date": 1795907201933,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 128.07999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.039155202072,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08986050925799992,
             "unit": "seconds"
           }
         ]
