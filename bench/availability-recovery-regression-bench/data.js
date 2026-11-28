@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795907075019,
+  "lastUpdate": 1795909749135,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "oliver.tale-yazdi@parity.io",
-            "name": "Oliver Tale-Yazdi",
-            "username": "ggwpez"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "ae8c85544bc369d512268f3984fa9fd67340371f",
-          "message": "revive automap: batch map accounts for free (#12135)\n\nChanges:\n- Add TX to pallet revive to allow anyone to map accounts\n\nThe new TX `batch_map_accounts`:\n- Maps a batch of accounts without taking a deposit\n- Releases existing mapping deposits of accounts\n- Is free to send when at least 90% of accounts were not already mapped\n\n---------\n\nSigned-off-by: Oliver Tale-Yazdi <oliver.tale-yazdi@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Paolo La Camera <paolo@parity.io>",
-          "timestamp": "2026-05-21T08:53:27Z",
-          "tree_id": "9c46f0436cb3cd5e2a23887198726082599a3237",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/ae8c85544bc369d512268f3984fa9fd67340371f"
-        },
-        "date": 1779359724094,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.13490347726666665,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.74950466276667,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-recovery",
             "value": 10.886084296500005,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "alexandre.balde@parity.io",
+            "name": "Alexandre R. Baldé",
+            "username": "rockbmb"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "91105011e4532ce99153e3b93fc85d74aadf3324",
+          "message": "pallet-recovery: fix try_state check 5b for zero security deposit (#14038)\n\n#14029, but against master. The `stable2611` backport was merged first,\nincorrectly.\n\nCloses: https://github.com/paritytech/polkadot-sdk/issues/14024\n\n## Summary\n\nCheck 5b in `do_try_state` required a nonzero `SecurityDeposit` hold\nunconditionally. `MigrateV0ToV1` deliberately stores zero when it cannot\nhold the deposit for the rescuer. The check now compares the hold\nagainst the stored deposit instead of against zero.\n\nAsset Hub Kusama: 9 of 14 `Attempt` entries have a zero stored deposit\nand no hold, all consistent, all were failing the check. PAH has no\nrecovery pallet; WAH has zero attempts.\n\n---------\n\nCo-authored-by: Bastian Köcher <git@kchr.de>",
+          "timestamp": "2026-11-28T22:14:54Z",
+          "tree_id": "f2c6bce7e6e342dbb1a642692b3a6a7b0ef6388f",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/91105011e4532ce99153e3b93fc85d74aadf3324"
+        },
+        "date": 1795909716721,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 10.759508149,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.12833029843333332,
             "unit": "seconds"
           }
         ]
