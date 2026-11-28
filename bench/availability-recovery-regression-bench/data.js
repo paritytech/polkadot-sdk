@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795814236551,
+  "lastUpdate": 1795907075019,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "marian@parity.io",
-            "name": "Marian Radu",
-            "username": "marian-radu"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "5f453ce659941cc092c4aa3eda8eebc310f39bfd",
-          "message": "pallet-revive: recalibrate `contains_storage` benchmark (#12115)\n\nThe `contains_storage` benchmark now exercises the persistent storage\npath, matching how `WeightInfo::contains_storage` is dispatched from the\nprecompile. The transient path remains benchmarked separately as\n`seal_contains_transient_storage`.\nAlso the `clear_storage`, `contains_storage`, `take_storage` and the\ntransient `clear/contains` benchmarks now size their pre-existing value\nby n.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Robert van Eerdewijk <robertvaneerdewijk@gmail.com>",
-          "timestamp": "2026-05-21T05:18:48Z",
-          "tree_id": "fdd97da20073fbf5305ee9a0d10044b65911093a",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/5f453ce659941cc092c4aa3eda8eebc310f39bfd"
-        },
-        "date": 1779345978981,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.13900041873333338,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.690155047533333,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-recovery",
             "value": 10.965854045566669,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "alex.theissen@me.com",
+            "name": "Alexander Theißen",
+            "username": "athei"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "9a78998a6d5c52deb36e9238151f818fe155f5c5",
+          "message": "pallet-revive: remove migration v1 (#14004)\n\npallet-revive: remove migration v1\n\nMigration v1 is not future proof: it reads and writes `AccountInfoOf`\nthrough the pallet's live storage and value declarations, so it changes\nmeaning whenever those types change. The other migrations are being made\nself-contained, each declaring its own storage aliases and value copies;\nfor v1 that is a larger change than it is worth, and no runtime in this\nrepository or in the fellowship runtimes still lists it. Remove it\ninstead.\n\n## Changes\n\n- Delete `migrations/v1.rs` and `pub mod v1` in `migrations.rs`.\n- Remove the `v1_migration_step` benchmark, and\n`WeightInfo::v1_migration_step` from the trait, the generated\n`weights.rs`, and the asset-hub-westend weight file.\n\n## Downstream runtimes\n\nA runtime with its own `pallet_revive::WeightInfo` impl stops compiling\nuntil `v1_migration_step` is deleted from it. Runtimes that list neither\nthe migration nor the weight method need no change. The prdoc lists the\nsteps, including how to confirm v1 has completed before upgrading.\n\n## Validation\n\n- `cargo test -p pallet-revive migrations`\n- `SKIP_WASM_BUILD=1 cargo check -p asset-hub-westend-runtime --features\nruntime-benchmarks`",
+          "timestamp": "2026-11-28T21:13:28Z",
+          "tree_id": "abf33ea58781dbd2dd43401f5305115f206efe38",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/9a78998a6d5c52deb36e9238151f818fe155f5c5"
+        },
+        "date": 1795907047226,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.12675552613333335,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 10.886084296500005,
             "unit": "seconds"
           }
         ]
