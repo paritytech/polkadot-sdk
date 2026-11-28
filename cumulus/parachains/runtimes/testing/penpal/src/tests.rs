@@ -305,6 +305,83 @@ fn junk_and_overweight_xcm_do_not_hold_up_the_channel() {
 	});
 }
 
+#[test]
+fn messaging_inherent_leaves_room_for_the_encoded_validation_data() {
+	use codec::Encode;
+	use cumulus_primitives_core::{InboundDownwardMessage, InboundHrmpMessage};
+	use cumulus_primitives_parachain_inherent as para;
+	use cumulus_primitives_spec_messaging::{MessagingInherentData, INHERENT_IDENTIFIER};
+	use frame_support::{
+		dispatch::DispatchClass,
+		inherent::{InherentData, ProvideInherent},
+		traits::InherentBuilder,
+	};
+
+	new_test_ext().execute_with(|| {
+		let lane = InChannelId { sender: SIBLING.into(), domain: 0, num: 0 };
+		assert_ok!(SpecMessaging::accept_open_channel(RuntimeOrigin::root(), lane.sender, 0, 0));
+		let first = ChannelMessage::Data(vec![1]).encode();
+		let both = MessagingInherentData {
+			channels: [(lane, vec![first, ChannelMessage::Data(vec![2; 8192]).encode()])].into(),
+			..Default::default()
+		};
+		let xt_len = |call| crate::UncheckedExtrinsic::new_inherent(call).encoded_size() as u32;
+		let full_len = xt_len(
+			cumulus_pallet_spec_messaging::Call::<Runtime>::enact_messages { data: both.clone() }
+				.into(),
+		);
+		let limit = *crate::RuntimeBlockLength::get().max.get(DispatchClass::Mandatory);
+		let mut legacy = para::v0::ParachainInherentData {
+			validation_data: Default::default(),
+			relay_chain_state: sp_api::StorageProof::empty(),
+			downward_messages: vec![],
+			horizontal_messages: [(
+				lane.sender,
+				(1..=64).map(|sent_at| InboundHrmpMessage { sent_at, data: vec![1] }).collect(),
+			)]
+			.into(),
+		};
+		let mut hrmp = InherentData::new();
+		let current: para::ParachainInherentData = legacy.clone().into();
+		hrmp.put_data(para::INHERENT_IDENTIFIER, &current).unwrap();
+		legacy.horizontal_messages.clear();
+		// Fill the DMP byte budget so the remaining tiny messages are encoded as hashes.
+		let dmp_budget = crate::RuntimeBlockWeights::get().max_block.proof_size() as usize / 6;
+		legacy
+			.downward_messages
+			.push(InboundDownwardMessage { sent_at: 1, msg: vec![0; dmp_budget] });
+		legacy
+			.downward_messages
+			.extend((2..=64).map(|sent_at| InboundDownwardMessage { sent_at, msg: vec![1] }));
+		let mut dmp = InherentData::new();
+		dmp.put_data(para::PARACHAIN_INHERENT_IDENTIFIER_V0, &legacy).unwrap();
+
+		for (mut inputs, expect_hashed_dmp) in [(hrmp, false), (dmp, true)] {
+			inputs.put_data(INHERENT_IDENTIFIER, &both).unwrap();
+			let validation = crate::ParachainSystem::create_inherent(&inputs).unwrap();
+			let cumulus_pallet_parachain_system::Call::set_validation_data {
+				inbound_messages_data,
+				..
+			} = &validation
+			else {
+				panic!("expected validation data")
+			};
+			let (_, hashed) = inbound_messages_data.downward_messages.messages();
+			assert_eq!(!hashed.is_empty(), expect_hashed_dmp);
+			let validation_len = xt_len(validation.into());
+			// Both spec-msg payloads would exceed FRAME's length limit by one byte.
+			let used = limit - validation_len - full_len + 1;
+			frame_system::BlockSize::<Runtime>::put(used);
+			let selected = SpecMessaging::create_inherent(&inputs).unwrap();
+			let cumulus_pallet_spec_messaging::Call::enact_messages { data } = &selected else {
+				panic!("expected the messaging inherent");
+			};
+			assert_eq!(data.channels[&lane].len(), 1);
+			assert!(used + validation_len + xt_len(selected.into()) <= limit);
+		}
+	});
+}
+
 fn next_block() {
 	use frame_support::traits::Hooks;
 	let number = frame_system::Pallet::<Runtime>::block_number();

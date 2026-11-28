@@ -1142,6 +1142,66 @@ fn create_inherent_trims_to_the_remaining_ref_time() {
 }
 
 #[test]
+fn create_inherent_trims_to_the_remaining_block_length() {
+	use frame_support::dispatch::GetDispatchInfo;
+	use frame_system::{mocking::MockUncheckedExtrinsic, CheckWeight};
+	use sp_runtime::{traits::TransactionExtension, transaction_validity::InvalidTransaction};
+
+	new_test_ext().execute_with(|| {
+		let ch = in_channel();
+		accept(ch);
+		let first = channel_item(ch, vec![data(&[1; 64])]);
+		let both = channel_item(ch, vec![data(&[1; 64]), data(b"second")]);
+		let bare = |data| {
+			MockUncheckedExtrinsic::<Test>::new_bare(Call::<Test>::enact_messages { data }.into())
+		};
+		let check = |xt: MockUncheckedExtrinsic<Test>| {
+			CheckWeight::<Test>::bare_validate_and_prepare(
+				&xt.function,
+				&xt.get_dispatch_info(),
+				xt.encoded_size(),
+			)
+		};
+		let limits: frame_system::limits::BlockLength =
+			<Test as frame_system::Config>::BlockLength::get();
+		let limit = *limits.max.get(DispatchClass::Mandatory);
+		let room = bare(first.clone()).encoded_size() as u32;
+		frame_system::BlockSize::<Test>::put(limit - room);
+
+		assert_eq!(check(bare(both.clone())), Err(InvalidTransaction::ExhaustsResources.into()));
+		let selected = created(&both).expect("the first message fits");
+		assert_eq!(selected, first);
+		assert_ok!(check(bare(selected)));
+		assert_eq!(System::block_size(), limit);
+		frame_system::BlockSize::<Test>::put(limit - room + 1);
+		assert!(created(&both).is_none());
+
+		want_open(out_channel());
+		let read = register_read(0);
+		let mut mixed = first;
+		mixed.registers.clone_from(&read.registers);
+		let mixed_len = bare(mixed.clone()).encoded_size() as u32;
+		frame_system::BlockSize::<Test>::put(limit - mixed_len + 1);
+		assert_eq!(created(&mixed), Some(read.clone()));
+
+		let mut inputs = InherentData::new();
+		inputs.put_data(INHERENT_IDENTIFIER, &read).unwrap();
+		let other = [0u8; 32];
+		inputs.put_data(*b"other123", &other).unwrap();
+		inputs.put_data(*b"other456", &()).unwrap();
+		// Even an empty inherent input needs room for its extrinsic framing.
+		let used = limit - bare(read.clone()).encoded_size() as u32 - other.len() as u32 - 2 * 32;
+		frame_system::BlockSize::<Test>::put(used + 1);
+		assert!(SpecMessaging::create_inherent(&inputs).is_none());
+		frame_system::BlockSize::<Test>::put(used);
+		assert_eq!(
+			SpecMessaging::create_inherent(&inputs),
+			Some(Call::enact_messages { data: read })
+		);
+	});
+}
+
+#[test]
 fn integrity_bound_covers_encoded_channel_and_register_items() {
 	use cumulus_primitives_spec_messaging::mmr::MAX_MMR_LEAF_COUNT;
 

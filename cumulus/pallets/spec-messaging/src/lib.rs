@@ -775,16 +775,23 @@ pub mod pallet {
 
 			let us = T::SelfParaId::get();
 			let mut budget = BundleBudget::load::<T>();
-			let overhead = inherent_overhead::<T>();
-			let mut remaining =
-				Self::proof_budget(inherent_data).saturating_sub(overhead.proof_size());
-			// The call is mandatory, so nothing refuses it past the block's ref time or proof size:
-			// keep within both, counting the storage proof the call is charged for.
-			let ref_time = T::BlockWeights::get()
+			// FRAME rejects an overlength mandatory call but leaves both weight limits to the
+			// author.
+			let (other_data, other_overhead) = Self::other_inherent_bytes(inherent_data);
+			let weight_left = T::BlockWeights::get()
 				.max_block
-				.ref_time()
-				.saturating_sub(frame_system::Pallet::<T>::block_weight().total().ref_time())
-				.saturating_sub(overhead.ref_time());
+				.saturating_sub(frame_system::Pallet::<T>::block_weight().total())
+				.saturating_sub(inherent_overhead::<T>());
+			let mut remaining_proof = weight_left.proof_size().saturating_sub(other_data);
+			let length_limit = u64::from(
+				T::BlockLength::get()
+					.max
+					.get(DispatchClass::Mandatory)
+					.saturating_sub(frame_system::Pallet::<T>::block_size()),
+			)
+			.saturating_sub(other_data)
+			.saturating_sub(other_overhead);
+			let mut entry_bytes = 0;
 			let mut tally = EnactTally::default();
 			// Register reads go first: they carry our flow-control grants, and a channel backlog
 			// that fills the block's ref time would otherwise drop them in every block. They leave
@@ -817,15 +824,18 @@ pub mod pallet {
 				let Ok(bytes) = Self::lift_reservation(&budget, stream, skip) else {
 					continue;
 				};
-				let cost = bytes.saturating_add((channel_id, &lossy).encoded_size() as u64);
+				let entry = (channel_id, &lossy).encoded_size() as u64;
+				let cost = bytes.saturating_add(entry);
 				let item = EnactTally { registers: tally.registers.saturating_add(1), ..tally };
 				let weight = item.weight::<T>();
-				if cost.saturating_add(weight.proof_size()) > remaining ||
-					weight.ref_time() > ref_time
+				if cost.saturating_add(weight.proof_size()) > remaining_proof ||
+					weight.ref_time() > weight_left.ref_time() ||
+					item.bare_extrinsic_len(entry_bytes + entry) > length_limit
 				{
 					continue;
 				}
-				remaining -= cost;
+				remaining_proof -= cost;
+				entry_bytes += entry;
 				tally = item;
 				budget.record(stream, bytes);
 				filtered_registers.insert(channel_id, lossy);
@@ -848,22 +858,24 @@ pub mod pallet {
 					continue;
 				};
 				// Any prefix of an admitted prefix is admitted, so trimming to the budget is safe.
-				let mut cost = bytes
-					.saturating_add(channel_id.encoded_size() as u64)
-					.saturating_add(Compact::<u32>::max_encoded_len() as u64);
+				let proof_overhead = bytes + Compact::<u32>::max_encoded_len() as u64;
+				let mut key_and_payloads = channel_id.encoded_size() as u64;
 				let mut item = EnactTally { channels: tally.channels.saturating_add(1), ..tally };
 				let mut keep = 0;
 				for payload in &admitted.payloads {
-					let next = cost.saturating_add(payload.encoded_size() as u64);
+					let next = key_and_payloads + payload.encoded_size() as u64;
+					let entries =
+						entry_bytes + next + Compact(keep as u32 + 1).encoded_size() as u64;
 					let mut next_item = item;
 					next_item.add_payload::<T>(payload);
 					let weight = next_item.weight::<T>();
-					if next.saturating_add(weight.proof_size()) > remaining ||
-						weight.ref_time() > ref_time
+					if (proof_overhead + next).saturating_add(weight.proof_size()) > remaining_proof ||
+						weight.ref_time() > weight_left.ref_time() ||
+						next_item.bare_extrinsic_len(entries) > length_limit
 					{
 						break;
 					}
-					cost = next;
+					key_and_payloads = next;
 					item = next_item;
 					keep += 1;
 				}
@@ -871,7 +883,8 @@ pub mod pallet {
 					continue;
 				}
 				admitted.payloads.truncate(keep);
-				remaining -= cost;
+				remaining_proof -= proof_overhead + key_and_payloads;
+				entry_bytes += key_and_payloads + Compact(keep as u32).encoded_size() as u64;
 				tally = item;
 				budget.record(stream, bytes);
 				filtered_channels.insert(channel_id, admitted.payloads);
@@ -999,6 +1012,13 @@ struct EnactTally {
 }
 
 impl EnactTally {
+	/// Wire length including the bare version, pallet and call indices, and the empty events map.
+	fn bare_extrinsic_len(&self, entry_bytes: u64) -> u64 {
+		let maps = (Compact(self.channels), Compact(self.registers)).encoded_size() as u64;
+		let body = entry_bytes + maps + 4;
+		body + Compact(body).encoded_size() as u64
+	}
+
 	fn add_payload<T: Config>(&mut self, payload: &Payload) {
 		let len = payload.len() as u32;
 		self.payloads = self.payloads.saturating_add(1);
@@ -1410,18 +1430,38 @@ impl<T: Config> Pallet<T> {
 		Ok(bytes as u64)
 	}
 
-	/// Proof size left for the messaging inherent: the block's remaining proof budget, less the
-	/// raw data of the other inherents, which are applied after this one is created.
-	fn proof_budget(inherent_data: &InherentData) -> u64 {
-		let max = T::BlockWeights::get().max_block.proof_size();
-		let used = frame_system::Pallet::<T>::block_weight().total().proof_size();
-		let others: u64 = inherent_data
+	fn other_inherent_bytes(inherent_data: &InherentData) -> (u64, u64) {
+		use cumulus_primitives_parachain_inherent as para;
+
+		// Allow for the extrinsic wrapper and collection prefixes beyond the raw input.
+		const FRAMING_ALLOWANCE: u64 = 32;
+		// Parachain-system can flatten HRMP senders and replace even a tiny message with a hash.
+		const BYTES_PER_INBOUND_MESSAGE: u64 = 40;
+		let validation = inherent_data
+			.get_data::<para::ParachainInherentData>(&para::INHERENT_IDENTIFIER)
+			.ok()
+			.flatten()
+			.or_else(|| {
+				inherent_data
+					.get_data::<para::v0::ParachainInherentData>(
+						&para::PARACHAIN_INHERENT_IDENTIFIER_V0,
+					)
+					.ok()
+					.flatten()
+					.map(Into::into)
+			});
+		let message_overhead = validation.map_or(0, |data| {
+			let messages = data.downward_messages.len() +
+				data.horizontal_messages.values().map(Vec::len).sum::<usize>();
+			messages as u64 * BYTES_PER_INBOUND_MESSAGE
+		});
+		inherent_data
 			.identifiers()
 			.filter(|id| **id != INHERENT_IDENTIFIER)
 			.filter_map(|id| inherent_data.get_data::<EncodedLen>(id).ok().flatten())
-			.map(|len| len.0 as u64)
-			.fold(0, u64::saturating_add);
-		max.saturating_sub(used).saturating_sub(others)
+			.fold((0u64, message_overhead), |(data, overhead), len| {
+				(data.saturating_add(len.0 as u64), overhead.saturating_add(FRAMING_ALLOWANCE))
+			})
 	}
 
 	/// Queue capacity is checked once per item, so the last admitted item can take the queue
