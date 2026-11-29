@@ -163,9 +163,8 @@ pub mod pallet {
 		#[pallet::constant]
 		type MaxInFlight: Get<u32>;
 
-		/// Per-block cap on sends across all streams, so the end-of-block fold and the next
-		/// block's drain are bounded. [`Config::MaxTouchedStreams`] of it is kept for the sends the
-		/// inherent causes, so earlier sends in the block cannot make the inherent fail.
+		/// Per-block cap on ordinary sends. Inherent Close signals and register publications
+		/// are charged to the operation that requires them.
 		#[pallet::constant]
 		type MaxSendsPerBlock: Get<u32>;
 
@@ -242,7 +241,7 @@ pub mod pallet {
 		ValueQuery,
 	>;
 
-	/// Sends this block, across all streams.
+	/// Ordinary sends this block, across all streams.
 	#[pallet::storage]
 	pub type SendsThisBlock<T: Config> = StorageValue<_, u32, ValueQuery>;
 
@@ -324,8 +323,7 @@ pub mod pallet {
 	pub type BundleStreams<T: Config> =
 		StorageValue<_, BoundedBTreeSet<(ParaId, StreamId), T::MaxBundleStreams>, ValueQuery>;
 
-	/// Inbound channels whose register may have changed; published at block end, and kept for the
-	/// next block if the publish fails.
+	/// Inbound channels whose latest register must be checked for publication at block end.
 	#[pallet::storage]
 	#[pallet::unbounded]
 	pub type PendingRegisterPublishes<T: Config> =
@@ -362,7 +360,7 @@ pub mod pallet {
 		MessageTooBig,
 		/// Stream over [`Config::MaxMessagesPerBlock`] this block.
 		TooManyMessages,
-		/// The block's sends reached [`Pallet::send_limit`], or [`Config::MaxSendsPerBlock`].
+		/// Ordinary sends reached [`Config::MaxSendsPerBlock`].
 		TooManySends,
 		/// Wrong stream kind for the item, or addressed to another chain.
 		UnknownStream,
@@ -414,18 +412,10 @@ pub mod pallet {
 	impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
 		fn on_initialize(_n: BlockNumberFor<T>) -> Weight {
 			let drained = Self::roll_over();
-			// The calls and the inherent charge the end-of-block commit; this charges the idle one,
-			// and the publishes the last block could not make, which no call of this block charges.
-			let mut weight = T::WeightInfo::on_initialize(drained)
+			T::WeightInfo::on_initialize(drained)
 				.saturating_add(T::WeightInfo::idle_commit())
-				.saturating_add(T::DbWeight::get().reads(1))
 				// PreInherents reads the block weight and migration status and writes the budget.
-				.saturating_add(T::DbWeight::get().reads_writes(2, 1));
-			let carried = PendingRegisterPublishes::<T>::get().len() as u32;
-			if carried > 0 {
-				weight = weight.saturating_add(commit_weight::<T>(0, carried));
-			}
-			weight
+				.saturating_add(T::DbWeight::get().reads_writes(2, 1))
 		}
 
 		#[cfg(feature = "try-runtime")]
@@ -453,10 +443,6 @@ pub mod pallet {
 			assert!(
 				T::MaxTouchedStreams::get() <= MAX_COMMITMENT_ENTRIES,
 				"`MaxTouchedStreams` must not exceed `MAX_COMMITMENT_ENTRIES`",
-			);
-			assert!(
-				T::MaxTouchedStreams::get() < T::MaxSendsPerBlock::get(),
-				"`MaxTouchedStreams` must be below `MaxSendsPerBlock`",
 			);
 			assert!(
 				T::MaxBundleStreams::get() as u64 * lift_len() as u64 >=
@@ -1235,40 +1221,30 @@ impl<T: Config> Pallet<T> {
 		drained
 	}
 
-	/// The block's send cap outside the inherent's room.
-	pub fn send_limit() -> u32 {
-		T::MaxSendsPerBlock::get().saturating_sub(T::MaxTouchedStreams::get())
-	}
-
-	/// Append `payload` to `stream`'s outbound MMR within [`Self::send_limit`], returning its
-	/// position.
+	/// Append an ordinary send and return its position.
 	pub(crate) fn append_to_stream(
 		stream: StreamId,
 		payload: Vec<u8>,
 	) -> Result<MessagePosition, Error<T>> {
-		Self::append_within(stream, payload, Self::send_limit())
+		Self::roll_over();
+		let sends = SendsThisBlock::<T>::get();
+		ensure!(sends < T::MaxSendsPerBlock::get(), Error::<T>::TooManySends);
+		let position = Self::append_leaf(stream, payload)?;
+		SendsThisBlock::<T>::put(sends + 1);
+		Ok(position)
 	}
 
-	/// [`Self::append_to_stream`] with the block's sends capped at `limit`.
-	fn append_within(
-		stream: StreamId,
-		payload: Vec<u8>,
-		limit: u32,
-	) -> Result<MessagePosition, Error<T>> {
+	fn append_leaf(stream: StreamId, payload: Vec<u8>) -> Result<MessagePosition, Error<T>> {
 		let payload: BoundedVec<u8, T::MaxMsgLen> =
 			payload.try_into().map_err(|_| Error::<T>::MessageTooBig)?;
 
-		Self::roll_over();
 		ensure!(!BlockStreamsRoot::<T>::exists(), Error::<T>::RootCommitted);
-		let sends = SendsThisBlock::<T>::get();
-		ensure!(sends < limit, Error::<T>::TooManySends);
 		let hash = leaf_hash_with_version(LEAF_VERSION, &payload);
 		let index = OutboundMessages::<T>::decode_len(stream).unwrap_or(0) as u64;
 		OutboundMessages::<T>::try_append(stream, payload)
 			.map_err(|()| Error::<T>::TooManyMessages)?;
 		OutboundLeafHashes::<T>::try_append(stream, hash)
 			.map_err(|()| Error::<T>::TooManyMessages)?;
-		SendsThisBlock::<T>::put(sends + 1);
 
 		Ok(MessagePosition(OutboundFrontier::<T>::get(stream).leaf_count() + index))
 	}
@@ -1344,8 +1320,7 @@ impl<T: Config> Pallet<T> {
 
 	/// Publish any pending ack registers for channels modified this block.
 	fn publish_pending_registers() {
-		let pending = PendingRegisterPublishes::<T>::take();
-		for channel in pending {
+		for channel in PendingRegisterPublishes::<T>::take() {
 			if let Some(mut state) = InChannels::<T>::get(channel) {
 				let current = Register {
 					up_to: MessagePosition(state.frontier.leaf_count()),
@@ -1353,21 +1328,15 @@ impl<T: Config> Pallet<T> {
 				};
 				if state.published.as_ref() != Some(&current) {
 					let stream = channel.ack_stream();
-					if Self::append_within(stream, current.encode(), T::MaxSendsPerBlock::get())
-						.is_ok()
-					{
-						state.published = Some(current);
-						InChannels::<T>::insert(channel, state);
-						Self::deposit_event(Event::RegisterPublished {
-							channel,
-							up_to: current.up_to,
-							status: current.status,
-						});
-					} else {
-						PendingRegisterPublishes::<T>::mutate(|p| {
-							p.insert(channel);
-						});
-					}
+					Self::append_leaf(stream, current.encode())
+						.expect("one bounded register per ACK stream before root commitment; qed");
+					state.published = Some(current);
+					InChannels::<T>::insert(channel, state);
+					Self::deposit_event(Event::RegisterPublished {
+						channel,
+						up_to: current.up_to,
+						status: current.status,
+					});
 				}
 			}
 		}
@@ -1422,7 +1391,10 @@ impl<T: Config> Pallet<T> {
 		if rolled_over {
 			let queued = OutboundMessages::<T>::decode_len(stream).unwrap_or(0);
 			ensure!(queued < T::MaxMessagesPerBlock::get() as usize, Error::<T>::TooManyMessages);
-			ensure!(SendsThisBlock::<T>::get() < Self::send_limit(), Error::<T>::TooManySends);
+			ensure!(
+				SendsThisBlock::<T>::get() < T::MaxSendsPerBlock::get(),
+				Error::<T>::TooManySends
+			);
 		}
 		Ok(())
 	}
@@ -1512,8 +1484,7 @@ impl<T: Config> Pallet<T> {
 			})
 	}
 
-	/// Queue capacity is checked once per item, so the last admitted item can take the queue
-	/// past the page threshold.
+	/// A watched channel is consumed while its queue is below [`Config::MaxQueueFootprint`].
 	fn is_consumed(channel: &InChannelId, state: &InChannelState) -> bool {
 		state.is_watched() && T::QueueFootprint::ready_pages(channel) < T::MaxQueueFootprint::get()
 	}
@@ -1528,9 +1499,12 @@ impl<T: Config> Pallet<T> {
 		payloads: &[Payload],
 	) -> Option<AdmittedChannelItem> {
 		let mut state = InChannels::<T>::get(channel_id)?;
-		if !Self::is_consumed(&channel_id, &state) {
+		let ready_pages = T::QueueFootprint::ready_pages(&channel_id);
+		if !state.is_watched() || ready_pages >= T::MaxQueueFootprint::get() {
 			return None;
 		}
+		// One message adds at most one page.
+		let data_room = (T::MaxQueueFootprint::get() - ready_pages) as usize;
 		let start = state.frontier.root();
 		let start_leaf_count = state.frontier.leaf_count();
 		let max_item_msgs = T::MaxInboundMessagesPerItem::get() as usize;
@@ -1548,7 +1522,9 @@ impl<T: Config> Pallet<T> {
 
 			let pending_data = match msg {
 				ChannelMessage::Data(data) => {
-					if payload.len() > state.max_message_size as usize {
+					if payload.len() > state.max_message_size as usize ||
+						data_messages.len() >= data_room
+					{
 						break;
 					}
 					Some(data)
@@ -1674,12 +1650,8 @@ impl<T: Config> Pallet<T> {
 		state.register = Some(AppliedRegister { position: read_pos, register });
 		match register.status {
 			RegisterStatus::Closing if state.want_open => {
-				// The credit gate leaves a stream slot, and the inherent has reserved block slots.
-				Self::append_within(
-					channel_id.data_stream(),
-					ChannelMessage::Close.encode(),
-					T::MaxSendsPerBlock::get(),
-				)?;
+				// The credit gate leaves a stream slot for the Close.
+				Self::append_leaf(channel_id.data_stream(), ChannelMessage::Close.encode())?;
 				state.want_open = false;
 			},
 			RegisterStatus::Closed => state.want_open = false,

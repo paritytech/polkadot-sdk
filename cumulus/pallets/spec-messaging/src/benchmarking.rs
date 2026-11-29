@@ -351,7 +351,16 @@ mod benchmarks {
 
 	/// One channel consumed with `n` messages beyond the first.
 	#[benchmark(pov_mode = Measured)]
-	fn enact_payloads(n: Linear<0, { T::MaxInboundMessagesPerItem::get().saturating_sub(1) }>) {
+	fn enact_payloads(
+		n: Linear<
+			0,
+			{
+				T::MaxInboundMessagesPerItem::get()
+					.min(T::MaxQueueFootprint::get())
+					.saturating_sub(1)
+			},
+		>,
+	) {
 		let channel = InChannelId { sender: sibling::<T>(0), domain: 0, num: 0 };
 		open_inbound::<T>(channel);
 		let payloads = (0..=n).map(|_| ChannelMessage::Data(Vec::new()).encode()).collect();
@@ -415,7 +424,7 @@ mod benchmarks {
 		#[extrinsic_call]
 		enact_messages(RawOrigin::None, data);
 
-		assert_eq!(SendsThisBlock::<T>::get(), r);
+		assert_eq!(OutboundMessages::<T>::iter_keys().count(), r as usize);
 		assert_bundle_full::<T>();
 	}
 

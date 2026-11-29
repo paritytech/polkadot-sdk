@@ -199,12 +199,12 @@ fn caps_are_enforced() {
 }
 
 #[test]
-fn sends_stop_at_the_send_limit_but_register_publishes_keep_their_room() {
+fn ordinary_sends_stop_at_the_block_cap() {
 	new_test_ext().execute_with(|| {
 		let ch = in_channel();
 		accept(ch);
 		let per_stream = MaxMessagesPerBlock::get();
-		for i in 0..SpecMessaging::send_limit() {
+		for i in 0..MaxSendsPerBlock::get() {
 			assert_ok!(SpecMessaging::append_to_stream(
 				stream((i / per_stream) as u16),
 				b"x".to_vec()
@@ -1834,49 +1834,112 @@ fn enact_and_commit_weights_charge_the_fixed_cost_once() {
 }
 
 #[test]
-fn register_publishes_carried_over_are_charged_next_block() {
-	use crate::weights::WeightInfo;
-	use frame_support::{traits::Get, weights::RuntimeDbWeight};
-	type W = ();
+fn the_queue_cap_cuts_the_admitted_payloads_after_each_item() {
 	new_test_ext().execute_with(|| {
-		let per_stream = MaxMessagesPerBlock::get();
-		for i in 0..SpecMessaging::send_limit() {
-			assert_ok!(SpecMessaging::append_to_stream(
-				stream((i / per_stream) as u16),
-				b"x".to_vec()
-			));
-		}
-		// One more acceptance than the room kept for publishes, so one register waits.
-		let room = MaxSendsPerBlock::get() - SpecMessaging::send_limit();
-		for sender in 0..=room {
-			accept(InChannelId { sender: ParaId::from(3000 + sender), domain: 0, num: 0 });
-		}
-		SpecMessaging::commit_streams_root();
-		assert_eq!(PendingRegisterPublishes::<Test>::get().len(), 1);
+		let ch = in_channel();
+		accept(ch);
+		let payloads = vec![data(b"a"), data(b"b"), data(b"c"), data(b"d")];
+		let item = channel_item(ch, payloads.clone());
 
-		// The calls charged the publish in this block; the next block's commit does it.
-		let n = System::block_number();
-		SpecMessaging::on_finalize(n);
-		System::initialize(&(n + 1), &Default::default(), &Default::default());
-		let charged = SpecMessaging::on_initialize(n + 1);
-		let drained = RolledOver::<Test>::get().unwrap().1;
-		let read = <<Test as frame_system::Config>::DbWeight as Get<RuntimeDbWeight>>::get()
-			.reads_writes(3, 1);
+		for j in 1..MaxQueueFootprint::get() {
+			READY_PAGES.with(|p| p.set(MaxQueueFootprint::get() - j));
+			let kept = created(&item).unwrap().channels.remove(&ch).unwrap();
+			assert_eq!(kept, payloads[..j as usize]);
+			assert_err!(
+				SpecMessaging::enact_messages(RuntimeOrigin::none(), item.clone()),
+				Error::<Test>::NotAdmitted
+			);
+			assert_ok!(SpecMessaging::enact_messages(
+				RuntimeOrigin::none(),
+				channel_item(ch, kept)
+			));
+			roll_one_block();
+		}
+	});
+}
+
+fn check_saturated_block(ordinary_first: bool) {
+	new_test_ext().execute_with(|| {
+		let mut inherent = MessagingInherentData::default();
+		let mut leaves = BTreeMap::<StreamId, Vec<Vec<u8>>>::new();
+		let open = RegisterStatus::Open { max_message_size: MaxMessageSize::get() };
+		let closing = Register { up_to: MessagePosition(0), status: RegisterStatus::Closing };
+		for i in 0..MaxTouchedStreams::get() / 2 {
+			let out = OutChannelId { recipient: ParaId::from(4000 + i), ..out_channel() };
+			want_open(out);
+			let read = LossyRead { frontier: MmrFrontier::new(), payloads: vec![closing.encode()] };
+			inherent.registers.insert(out, read);
+			leaves.insert(out.data_stream(), vec![ChannelMessage::Close.encode()]);
+
+			let ch = InChannelId { sender: ParaId::from(3000 + i), ..in_channel() };
+			accept(ch);
+			inherent.channels.insert(ch, vec![data(b"m")]);
+			leaves.insert(
+				ch.ack_stream(),
+				vec![Register { up_to: MessagePosition(1), status: open }.encode()],
+			);
+		}
+		for i in 0..=MaxSendsPerBlock::get() {
+			let ch = InChannelId { sender: ParaId::from(5000 + i), ..in_channel() };
+			accept(ch);
+			leaves.insert(
+				ch.ack_stream(),
+				vec![Register { up_to: MessagePosition(0), status: open }.encode()],
+			);
+		}
+
+		let mut fill_ordinary = || {
+			for i in 0..MaxSendsPerBlock::get() {
+				let stream = stream((i / MaxMessagesPerBlock::get()) as u16);
+				let payload = i.encode();
+				assert_ok!(SpecMessaging::append_to_stream(stream, payload.clone()));
+				leaves.entry(stream).or_default().push(payload);
+			}
+		};
+		if ordinary_first {
+			fill_ordinary();
+		}
+		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), inherent));
+		if !ordinary_first {
+			assert_eq!(SendsThisBlock::<Test>::get(), 0);
+			fill_ordinary();
+		}
+		let out = out_channel();
+		want_open(out);
+		assert_err!(
+			SpecMessaging::close_channel(RuntimeOrigin::root(), out.recipient, out.domain, out.num),
+			Error::<Test>::TooManySends
+		);
+		SpecMessaging::commit_streams_root();
+		assert_eq!(SendsThisBlock::<Test>::get(), MaxSendsPerBlock::get());
+		assert!(PendingRegisterPublishes::<Test>::get().is_empty());
 		assert_eq!(
-			charged,
-			<W as WeightInfo>::on_initialize(drained) +
-				W::idle_commit() +
-				read + commit_weight::<Test>(0, 1)
+			SpecMessaging::outbound_messages(),
+			leaves.clone().into_iter().collect::<Vec<_>>()
 		);
 
-		SpecMessaging::on_finalize(n + 1);
-		assert!(PendingRegisterPublishes::<Test>::get().is_empty());
-		// Nothing carried: only the read.
-		System::initialize(&(n + 2), &Default::default(), &Default::default());
-		let charged = SpecMessaging::on_initialize(n + 2);
-		let drained = RolledOver::<Test>::get().unwrap().1;
-		assert_eq!(charged, <W as WeightInfo>::on_initialize(drained) + W::idle_commit() + read);
+		roll_one_block();
+		let drained: usize = leaves.values().map(Vec::len).sum();
+		assert_eq!(RolledOver::<Test>::get(), Some((System::block_number(), drained as u32)));
+		assert_eq!(SendsThisBlock::<Test>::get(), 0);
+		for (stream, payloads) in leaves {
+			let mut frontier = MmrFrontier::new();
+			for payload in payloads {
+				frontier.append(leaf_hash_with_version(LEAF_VERSION, &payload));
+			}
+			assert_eq!(OutboundFrontier::<Test>::get(stream), frontier);
+		}
 	});
+}
+
+#[test]
+fn a_full_ordinary_quota_still_publishes_closes_and_registers() {
+	check_saturated_block(true);
+}
+
+#[test]
+fn inherent_closes_leave_the_full_ordinary_quota_available() {
+	check_saturated_block(false);
 }
 
 mod xcm_layer {
@@ -2343,7 +2406,7 @@ mod xcm_layer {
 		new_test_ext().execute_with(|| {
 			open_xcm_channel();
 			let per_stream = MaxMessagesPerBlock::get();
-			for i in 0..SpecMessaging::send_limit() {
+			for i in 0..MaxSendsPerBlock::get() {
 				assert_ok!(SpecMessaging::append_to_stream(
 					stream((i / per_stream) as u16),
 					b"x".to_vec()
