@@ -774,7 +774,6 @@ pub mod pallet {
 			}
 
 			let us = T::SelfParaId::get();
-			let mut budget = BundleBudget::load::<T>();
 			// FRAME rejects an overlength mandatory call but leaves both weight limits to the
 			// author.
 			let (other_data, other_overhead) = Self::other_inherent_bytes(inherent_data);
@@ -782,7 +781,7 @@ pub mod pallet {
 				.max_block
 				.saturating_sub(frame_system::Pallet::<T>::block_weight().total())
 				.saturating_sub(inherent_overhead::<T>());
-			let mut remaining_proof = weight_left.proof_size().saturating_sub(other_data);
+			let remaining_proof = weight_left.proof_size().saturating_sub(other_data);
 			let length_limit = u64::from(
 				T::BlockLength::get()
 					.max
@@ -791,111 +790,46 @@ pub mod pallet {
 			)
 			.saturating_sub(other_data)
 			.saturating_sub(other_overhead);
-			let mut entry_bytes = 0;
-			let mut tally = EnactTally::default();
-			// Register reads go first: they carry our flow-control grants, and a channel backlog
-			// that fills the block's ref time would otherwise drop them in every block. They leave
-			// one stream slot for channel items, or as many fresh registers as the cap would keep
-			// every inbound message out.
-			let register_slots = if data.channels.is_empty() {
-				T::MaxTouchedStreams::get()
-			} else {
-				T::MaxTouchedStreams::get().saturating_sub(1)
+			let mut trim = InherentTrim {
+				bundle: BundleBudget::load::<T>(),
+				weight_left,
+				remaining_proof,
+				length_limit,
+				entry_bytes: 0,
+				tally: EnactTally::default(),
 			};
-			let mut filtered_registers = BTreeMap::new();
-			for (channel_id, lossy) in data.registers {
-				if budget.touched >= register_slots {
+			let number = frame_system::Pallet::<T>::block_number().saturated_into::<u64>();
+			let mut filtered = MessagingInherentData::default();
+			let mut deferred = Vec::new();
+
+			// Give ACKs first use of half the stream slots and half the bundle's free source slots.
+			let register_slots = T::MaxTouchedStreams::get() / 2;
+			let used_sources = trim.bundle.sources.len();
+			let first_pass_sources =
+				used_sources + (MAX_COMMITMENT_ENTRIES as usize - used_sources) / 2;
+			for (id, read) in rotated_items(data.registers, number) {
+				if trim.bundle.touched >= register_slots ||
+					(trim.bundle.sources.len() >= first_pass_sources &&
+						!trim.bundle.sources.contains(&id.recipient))
+				{
+					deferred.push((id, read));
+				} else if trim.take_register::<T>(us, id, &read) {
+					filtered.registers.insert(id, read);
+				}
+			}
+			for (id, payloads) in rotated_items(data.channels, number) {
+				if let Some(prefix) = trim.channel_prefix::<T>(us, id, &payloads) {
+					filtered.channels.insert(id, prefix);
+				}
+			}
+			for (id, read) in deferred {
+				if trim.bundle.touched >= T::MaxTouchedStreams::get() {
 					break;
 				}
-				let stream = channel_id.peer_ack_stream(us);
-				// One read per register per bundle; a newer register waits for the next bundle.
-				// A second read can skip leaves, and the PoV then needs an advance over them,
-				// which the node fetches only after importing the block: usually after the
-				// collation is built. A read that skips none waits too, so no two reads of a
-				// register are ever stitched.
-				if budget.streams.contains(&stream) {
-					continue;
+				if trim.take_register::<T>(us, id, &read) {
+					filtered.registers.insert(id, read);
 				}
-				let Ok(AdmittedRegisterRead { skip, .. }) =
-					Self::admit_register_read(channel_id, &lossy)
-				else {
-					continue;
-				};
-				let Ok(bytes) = Self::lift_reservation(&budget, stream, skip) else {
-					continue;
-				};
-				let entry = (channel_id, &lossy).encoded_size() as u64;
-				let cost = bytes.saturating_add(entry);
-				let item = EnactTally { registers: tally.registers.saturating_add(1), ..tally };
-				let weight = item.weight::<T>();
-				if cost.saturating_add(weight.proof_size()) > remaining_proof ||
-					weight.ref_time() > weight_left.ref_time() ||
-					item.bare_extrinsic_len(entry_bytes + entry) > length_limit
-				{
-					continue;
-				}
-				remaining_proof -= cost;
-				entry_bytes += entry;
-				tally = item;
-				budget.record(stream, bytes);
-				filtered_registers.insert(channel_id, lossy);
 			}
-
-			let mut filtered_channels = BTreeMap::new();
-			// Channel items follow from a start that moves every block: when the block cannot hold
-			// them all, the cut does not always fall on the channels last in key order.
-			let mut channels: Vec<_> = data.channels.into_iter().collect();
-			let number = frame_system::Pallet::<T>::block_number().saturated_into::<u64>();
-			let start = trim_start(number, channels.len());
-			channels.rotate_left(start);
-
-			for (channel_id, payloads) in channels {
-				let Some(mut admitted) = Self::admit_channel_item(channel_id, &payloads) else {
-					continue;
-				};
-				let stream = channel_id.sender_data_stream(us);
-				let Ok(bytes) = Self::lift_reservation(&budget, stream, None) else {
-					continue;
-				};
-				// Any prefix of an admitted prefix is admitted, so trimming to the budget is safe.
-				let proof_overhead = bytes + Compact::<u32>::max_encoded_len() as u64;
-				let mut key_and_payloads = channel_id.encoded_size() as u64;
-				let mut item = EnactTally { channels: tally.channels.saturating_add(1), ..tally };
-				let mut keep = 0;
-				for payload in &admitted.payloads {
-					let next = key_and_payloads + payload.encoded_size() as u64;
-					let entries =
-						entry_bytes + next + Compact(keep as u32 + 1).encoded_size() as u64;
-					let mut next_item = item;
-					next_item.add_payload::<T>(payload);
-					let weight = next_item.weight::<T>();
-					if (proof_overhead + next).saturating_add(weight.proof_size()) > remaining_proof ||
-						weight.ref_time() > weight_left.ref_time() ||
-						next_item.bare_extrinsic_len(entries) > length_limit
-					{
-						break;
-					}
-					key_and_payloads = next;
-					item = next_item;
-					keep += 1;
-				}
-				if keep == 0 {
-					continue;
-				}
-				admitted.payloads.truncate(keep);
-				remaining_proof -= proof_overhead + key_and_payloads;
-				entry_bytes += key_and_payloads + Compact(keep as u32).encoded_size() as u64;
-				tally = item;
-				budget.record(stream, bytes);
-				filtered_channels.insert(channel_id, admitted.payloads);
-			}
-
-			let filtered = MessagingInherentData {
-				channels: filtered_channels,
-				registers: filtered_registers,
-				events: BTreeMap::new(),
-			};
-
 			if filtered.is_empty() {
 				None
 			} else {
@@ -909,14 +843,102 @@ pub mod pallet {
 	}
 }
 
-/// Where `create_inherent` starts trimming `len` channel items in block `number`. Scrambled, so
-/// it never runs in step with the node's own rotation and skips the same channels every time.
-fn trim_start(number: u64, len: usize) -> usize {
-	if len == 0 {
-		return 0;
+struct InherentTrim {
+	bundle: BundleBudget,
+	tally: EnactTally,
+	entry_bytes: u64,
+	remaining_proof: u64,
+	weight_left: Weight,
+	length_limit: u64,
+}
+
+impl InherentTrim {
+	fn fits<T: Config>(&self, tally: &EnactTally, proof: u64, entry: u64) -> bool {
+		let weight = tally.weight::<T>();
+		proof.saturating_add(weight.proof_size()) <= self.remaining_proof &&
+			weight.ref_time() <= self.weight_left.ref_time() &&
+			tally.bare_extrinsic_len(self.entry_bytes + entry) <= self.length_limit
 	}
-	let mixed = number.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-	((mixed ^ (mixed >> 29)) % len as u64) as usize
+
+	fn take_register<T: Config>(
+		&mut self,
+		us: ParaId,
+		channel_id: OutChannelId,
+		lossy: &LossyRead,
+	) -> bool {
+		let stream = channel_id.peer_ack_stream(us);
+		// Read a register once per bundle: the node may lack the advance proof for a second read.
+		if self.bundle.streams.contains(&stream) {
+			return false;
+		}
+		let Ok(AdmittedRegisterRead { skip, .. }) =
+			Pallet::<T>::admit_register_read(channel_id, lossy)
+		else {
+			return false;
+		};
+		let Ok(bytes) = Pallet::<T>::lift_reservation(&self.bundle, stream, skip) else {
+			return false;
+		};
+		let entry = (channel_id, lossy).encoded_size() as u64;
+		let cost = bytes.saturating_add(entry);
+		let item = EnactTally { registers: self.tally.registers.saturating_add(1), ..self.tally };
+		if !self.fits::<T>(&item, cost, entry) {
+			return false;
+		}
+		self.remaining_proof -= cost;
+		self.entry_bytes += entry;
+		self.tally = item;
+		self.bundle.record(stream, bytes);
+		true
+	}
+
+	fn channel_prefix<T: Config>(
+		&mut self,
+		us: ParaId,
+		channel_id: InChannelId,
+		payloads: &[Payload],
+	) -> Option<Vec<Payload>> {
+		let mut admitted = Pallet::<T>::admit_channel_item(channel_id, payloads)?;
+		let stream = channel_id.sender_data_stream(us);
+		let bytes = Pallet::<T>::lift_reservation(&self.bundle, stream, None).ok()?;
+		// Any prefix of an admitted prefix is admitted, so trimming to the budget is safe.
+		let proof_overhead = bytes + Compact::<u32>::max_encoded_len() as u64;
+		let mut key_and_payloads = channel_id.encoded_size() as u64;
+		let mut item = EnactTally { channels: self.tally.channels.saturating_add(1), ..self.tally };
+		let mut keep = 0;
+		for payload in &admitted.payloads {
+			let next = key_and_payloads + payload.encoded_size() as u64;
+			let entry = next + Compact(keep as u32 + 1).encoded_size() as u64;
+			let mut next_item = item;
+			next_item.add_payload::<T>(payload);
+			if !self.fits::<T>(&next_item, proof_overhead + next, entry) {
+				break;
+			}
+			key_and_payloads = next;
+			item = next_item;
+			keep += 1;
+		}
+		if keep == 0 {
+			return None;
+		}
+		admitted.payloads.truncate(keep);
+		self.remaining_proof -= proof_overhead + key_and_payloads;
+		self.entry_bytes += key_and_payloads + Compact(keep as u32).encoded_size() as u64;
+		self.tally = item;
+		self.bundle.record(stream, bytes);
+		Some(admitted.payloads)
+	}
+}
+
+/// Scramble the starting key so runtime trimming does not rotate in step with the node's offers.
+fn rotated_items<K, V>(items: BTreeMap<K, V>, number: u64) -> Vec<(K, V)> {
+	let mut items: Vec<_> = items.into_iter().collect();
+	if !items.is_empty() {
+		let mixed = number.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+		let start = ((mixed ^ (mixed >> 29)) % items.len() as u64) as usize;
+		items.rotate_left(start);
+	}
+	items
 }
 
 /// The end-of-block work for `sends` sends and `publishes` register publishes. Both benchmarks'

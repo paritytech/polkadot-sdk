@@ -1335,21 +1335,58 @@ fn a_channel_item_that_fills_the_ref_time_leaves_room_for_the_register_read() {
 }
 
 #[test]
-fn register_reads_leave_a_stream_slot_for_channel_items() {
+fn register_reads_share_slots_with_channels_and_reclaim_unused_slots() {
 	new_test_ext().execute_with(|| {
-		let ch = in_channel();
-		accept(ch);
 		let read = register_read(0).registers.into_values().next().unwrap();
-		let cap = <Test as Config>::MaxTouchedStreams::get();
-		let mut offered = channel_item(ch, vec![data(&[1]), data(b"a")]);
+		let cap = MaxTouchedStreams::get() as usize;
+		let mut offered = MessagingInherentData::default();
 		for num in 0..cap as u16 {
 			let out = OutChannelId { num, ..out_channel() };
 			want_open(out);
 			offered.registers.insert(out, read.clone());
+			let ch = InChannelId { sender: ParaId::from(3000 + u32::from(num)), ..in_channel() };
+			accept(ch);
+			offered.channels.insert(ch, vec![data(&[1])]);
 		}
-		let data = created(&offered).expect("something fits");
-		assert_eq!(data.registers.len(), cap as usize - 1);
-		assert_eq!(data.channels.len(), 1, "the channel item keeps its slot");
+		let mut read_channels = BTreeSet::new();
+		for number in 1..=cap {
+			System::set_block_number(number as u64);
+			let selected = created(&offered).unwrap();
+			assert_eq!(selected.registers.len(), cap / 2);
+			assert_eq!(selected.channels.len(), cap - cap / 2);
+			read_channels.extend(selected.registers.into_keys());
+		}
+		assert_eq!(read_channels.len(), cap, "registers rotate across blocks");
+
+		offered.channels = BTreeMap::from([offered.channels.pop_first().unwrap()]);
+		let selected = created(&offered).unwrap();
+		assert_eq!(selected.channels, offered.channels);
+		assert_eq!(selected.registers.len(), cap - 1);
+	});
+}
+
+#[test]
+fn registers_leave_a_new_source_slot_for_channels_in_a_nearly_full_bundle() {
+	new_test_ext().execute_with(|| {
+		let ch = InChannelId { sender: 3000u32.into(), ..in_channel() };
+		accept(ch);
+		fill_bundle_streams(MAX_COMMITMENT_ENTRIES - 1, |i| {
+			(ParaId::from(5000 + i), StreamId::Broadcast { domain: 0, subdomain: 0, num: 0 })
+		});
+		let new = out_channel();
+		let existing = OutChannelId { recipient: 5000u32.into(), ..new };
+		let read = register_read(0).registers.into_values().next().unwrap();
+		let mut offered = channel_item(ch, vec![data(&[1])]);
+		for id in [new, existing] {
+			want_open(id);
+			offered.registers.insert(id, read.clone());
+		}
+		let selected = created(&offered).unwrap();
+		assert_eq!(selected.registers.into_keys().collect::<Vec<_>>(), vec![existing]);
+		assert_eq!(selected.channels, offered.channels);
+
+		offered.channels.clear();
+		assert_eq!(created(&offered).unwrap().registers, offered.registers);
 	});
 }
 
