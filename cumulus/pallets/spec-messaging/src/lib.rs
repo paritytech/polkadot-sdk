@@ -392,7 +392,7 @@ pub mod pallet {
 		AlreadyClosed,
 		/// Send attempted before pallet initialization (e.g. during runtime upgrade).
 		NotInitialized,
-		/// Only the next unused lane number can be allocated.
+		/// The lane number must exceed the last allocated number.
 		UnexpectedLaneNumber,
 		/// The previous XCM lane is still open or its execution queue has messages.
 		LaneBusy,
@@ -544,10 +544,7 @@ pub mod pallet {
 			ensure!(recipient != T::SelfParaId::get(), Error::<T>::ChannelToSelf);
 			let channel = OutChannelId { recipient, domain, num };
 			let last = LastOutboundLane::<T>::get((recipient, domain));
-			ensure!(
-				Some(num) == last.map_or(Some(0), |n| n.checked_add(1)),
-				Error::<T>::UnexpectedLaneNumber
-			);
+			ensure!(last.is_none_or(|n| num > n), Error::<T>::UnexpectedLaneNumber);
 			if let Some(last) = last.filter(|_| domain == XCM_CHANNEL_DOMAIN) {
 				ensure!(
 					!OutChannels::<T>::get(OutChannelId { num: last, ..channel })
@@ -579,10 +576,7 @@ pub mod pallet {
 			ensure!(T::DataHandler::handles(domain, num), Error::<T>::UnsupportedLane);
 			let channel = InChannelId { sender, domain, num };
 			let last = LastInboundLane::<T>::get((sender, domain));
-			ensure!(
-				Some(num) == last.map_or(Some(0), |n| n.checked_add(1)),
-				Error::<T>::UnexpectedLaneNumber
-			);
+			ensure!(last.is_none_or(|n| num > n), Error::<T>::UnexpectedLaneNumber);
 			if let Some(last) = last.filter(|_| domain == XCM_CHANNEL_DOMAIN) {
 				let previous = InChannelId { num: last, ..channel };
 				let previous_status = InChannels::<T>::get(previous).map(|lane| lane.status);

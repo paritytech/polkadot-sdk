@@ -673,6 +673,43 @@ fn orderly_handover_waits_for_the_marker_and_the_execution_queue() {
 }
 
 #[test]
+fn either_peer_can_resume_on_a_higher_lane_after_state_loss() {
+	let peer = src();
+	let open = |num| SpecMessaging::open_channel(RuntimeOrigin::root(), peer, 0, num);
+	let accept = |num| SpecMessaging::accept_open_channel(RuntimeOrigin::root(), peer, 0, num);
+
+	for sender_reset in [true, false] {
+		let mut sender = new_test_ext();
+		let mut receiver = new_test_ext();
+		if sender_reset {
+			receiver.execute_with(|| {
+				assert_ok!(accept(7));
+				assert_err!(accept(12), Error::<Test>::LaneBusy);
+				assert_ok!(SpecMessaging::force_close_inbound(RuntimeOrigin::root(), peer, 0, 7));
+			});
+		} else {
+			sender.execute_with(|| {
+				assert_ok!(open(7));
+				assert_err!(open(12), Error::<Test>::LaneBusy);
+				assert_ok!(SpecMessaging::close_channel(RuntimeOrigin::root(), peer, 0, 7));
+			});
+		}
+		sender.execute_with(|| {
+			assert_ok!(open(12));
+			for old in [12, 11] {
+				assert_err!(open(old), Error::<Test>::UnexpectedLaneNumber);
+			}
+		});
+		receiver.execute_with(|| {
+			assert_ok!(accept(12));
+			for old in [12, 11] {
+				assert_err!(accept(old), Error::<Test>::UnexpectedLaneNumber);
+			}
+		});
+	}
+}
+
+#[test]
 fn lane_numbers_are_not_reused_after_cleanup_or_exhaustion() {
 	new_test_ext().execute_with(|| {
 		let peer = src();

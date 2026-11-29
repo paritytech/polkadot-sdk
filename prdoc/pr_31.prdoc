@@ -12,8 +12,9 @@ doc:
     Reserve weight for other inherents and the migrator's `MaxServiceWeight` while a migration
     is active.
 
-    Domain 0 carries XCM on single-use lanes numbered from zero.
-    Open the next lane number after the previous lane closes and its queue drains.
+    Domain 0 carries XCM on single-use lanes.
+    After the previous lane closes and its queue drains, choose a higher lane number.
+    If a peer loses state, choose a number above the last one used by either peer.
     Force-closing abandons the unconsumed tail and releases the ordering guarantee.
 
     Place `SpecMsgRouter` before `XcmpQueue`. HRMP keeps priority until marked as closing.
