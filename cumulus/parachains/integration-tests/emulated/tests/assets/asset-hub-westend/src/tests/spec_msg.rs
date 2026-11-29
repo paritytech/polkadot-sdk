@@ -18,7 +18,7 @@
 use crate::imports::*;
 use cumulus_pallet_spec_messaging::{Config, DeliveryFeeFactor, InChannels, OutChannels};
 use cumulus_primitives_core::{AggregateMessageOrigin, InChannelId};
-use frame_support::traits::{Get, QueueFootprintQuery};
+use frame_support::traits::{Get, ProcessMessageError, QueueFootprintQuery};
 use penpal_runtime::{Runtime, RuntimeOrigin, SpecMessaging};
 use westend_system_emulated_network::penpal_emulated_chain::{
 	penpal_runtime, PARA_ID_A, PARA_ID_B,
@@ -749,4 +749,100 @@ fn a_version_subscription_is_the_same_over_hrmp_and_spec_msg() {
 		assert!(!settled.is_empty(), "no unsubscribe over {transport}");
 		assert!(settled.iter().all(|s| *s == (transport, true)), "over {transport}: {settled:?}");
 	}
+}
+
+#[test]
+fn malformed_xcm_is_consumed_and_does_not_block_following_xcm() {
+	let sovereign = sovereign_of_a_on_b();
+	PenpalB::fund_accounts(vec![(sovereign.clone(), 10 * penpal_runtime::UNIT)]);
+	open_xcm_channel_a_to_b(0);
+
+	let lane = PenpalA::execute_with(|| {
+		let lane = SpecMessaging::outbound_xcm_lane(PARA_ID_B.into());
+		assert_ok!(SpecMessaging::send(lane, vec![0xff; 4]));
+		assert_ok!(route_to_b(paid_remark()));
+		lane
+	});
+
+	let events = events_on_b();
+	PenpalB::ext_wrapper(|| {
+		assert_eq!(
+			InChannels::<Runtime>::get(lane_on_b(0))
+				.expect("open lane")
+				.frontier
+				.leaf_count(),
+			2
+		);
+	});
+	let expected_origin = AggregateMessageOrigin::SpecMsg(lane_on_b(0));
+	assert!(events.iter().any(|event| matches!(
+		event,
+		penpal_runtime::RuntimeEvent::MessageQueue(
+			pallet_message_queue::Event::ProcessingFailed {
+				origin,
+				error: ProcessMessageError::Corrupt,
+				..
+			}
+		) if *origin == expected_origin
+	)));
+	assert!(events.iter().any(|event| matches!(
+		event,
+		penpal_runtime::RuntimeEvent::MessageQueue(
+			pallet_message_queue::Event::Processed { origin, success: true, .. }
+		) if *origin == expected_origin
+	)));
+	assert!(events.iter().any(|event| matches!(
+		event,
+		penpal_runtime::RuntimeEvent::System(frame_system::Event::Remarked { sender, .. })
+			if *sender == sovereign
+	)));
+
+	PenpalA::execute_with(|| {
+		assert_eq!(SpecMessaging::outbound_up_to()[&lane].0, 2);
+	});
+}
+
+#[test]
+fn xcm_batch_executes_in_fifo_order_across_blocks_on_one_lane() {
+	PenpalA::force_xcm_version(Location::new(1, [Parachain(PARA_ID_B)]), XCM_VERSION);
+	open_xcm_channel_a_to_b(0);
+	let per_item: u32 = <Runtime as Config>::MaxInboundMessagesPerItem::get();
+	let count = per_item + 4;
+	let lane = PenpalA::execute_with(|| {
+		for i in 0..count {
+			assert_ok!(route_to_b(Xcm(vec![UnsubscribeVersion, SetTopic([i as u8; 32])])));
+		}
+		SpecMessaging::outbound_xcm_lane(PARA_ID_B.into())
+	});
+
+	let expected_origin = AggregateMessageOrigin::SpecMsg(lane_on_b(0));
+	let mut received = Vec::new();
+	let mut blocks_used = 0u32;
+	for _ in 0..=count {
+		let mut batch = Vec::new();
+		for event in events_on_b() {
+			if let penpal_runtime::RuntimeEvent::MessageQueue(
+				pallet_message_queue::Event::Processed { id, origin, success, .. },
+			) = event
+			{
+				assert_eq!(origin, expected_origin);
+				assert!(success);
+				batch.push(id.to_fixed_bytes());
+			}
+		}
+		if !batch.is_empty() {
+			blocks_used += 1;
+			received.extend(batch);
+		}
+		if received.len() == count as usize {
+			break;
+		}
+	}
+
+	assert!(blocks_used >= 2, "batch of {count} should span multiple blocks");
+	let expected: Vec<_> = (0..count).map(|i| [i as u8; 32]).collect();
+	assert_eq!(received, expected);
+	PenpalA::execute_with(|| {
+		assert_eq!(SpecMessaging::outbound_up_to()[&lane].0, u64::from(count));
+	});
 }
