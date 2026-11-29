@@ -527,7 +527,7 @@ pub trait PrecompileExt: sealing::Sealed {
 	/// The amount is removed from the total issuance.
 	/// This is supposed to be used by `burn` on the `System` pre-compile.
 	///
-	/// This function will fail if called via delegate call.
+	/// This function will fail if called via delegate call or if the caller is the root origin.
 	fn burn_from_caller(&mut self, value: U256) -> Result<(), DispatchError>;
 
 	/// Returns the effective gas price of this transaction.
@@ -2801,12 +2801,12 @@ where
 	}
 
 	fn burn_from_caller(&mut self, value: U256) -> Result<(), DispatchError> {
-		// under a delegate call the caller is the caller of the delegating contract
 		ensure!(self.top_frame().delegate.is_none(), Error::<T>::PrecompileDelegateDenied);
+		let caller = self.caller();
+		let from = caller.account_id()?;
 		let value = BalanceWithDust::<BalanceOf<T>>::from_value::<T>(value)
 			.map_err(|_| Error::<T>::BalanceConversionFailed)?;
-		let caller = self.caller();
-		burn_with_dust::<T>(caller.account_id()?, value, BurnKind::Issuance)
+		burn_with_dust::<T>(from, value, BurnKind::Issuance)
 	}
 
 	fn effective_gas_price(&self) -> U256 {

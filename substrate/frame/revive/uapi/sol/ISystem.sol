@@ -88,7 +88,7 @@ interface ISystem {
 	/// - the spendable balance of the caller is lower than `amount`
 	/// - `amount` is larger than the balance type of the chain can hold
 	/// - `msg.value` is not zero
-	/// - called from static context
 	/// - called from delegate context
+	/// Called from static context, it fails without revert data.
 	function burn(uint256 amount) external;
 }

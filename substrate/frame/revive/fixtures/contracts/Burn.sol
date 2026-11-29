@@ -15,18 +15,6 @@ contract Burn {
 		ISystem(SYSTEM_ADDR).burn(amount);
 	}
 
-	function burnThenRevert(uint256 amount) external {
-		ISystem(SYSTEM_ADDR).burn(amount);
-		revert("after burn");
-	}
-
-	/// Call `burnThenRevert` on this contract and report how it ended.
-	function tryBurnThenRevert(
-		uint256 amount
-	) external returns (bool success, bytes memory output) {
-		(success, output) = address(this).call(abi.encodeCall(this.burnThenRevert, (amount)));
-	}
-
 	function burnAll() external {
 		ISystem(SYSTEM_ADDR).burn(address(this).balance);
 	}

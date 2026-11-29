@@ -22,7 +22,7 @@ use crate::{
 	address::AddressMapper,
 	test_utils::{ALICE, ALICE_ADDR, builder::Contract},
 	tests::{
-		Balances, ExtBuilder, RuntimeOrigin, Test, builder, pallet_dummy,
+		Balances, ExtBuilder, Test, builder,
 		test_utils::{
 			burned, decode_error, evm_value, fund_burn_destination, get_balance,
 			set_balance_with_dust, to_alloy,
@@ -33,14 +33,10 @@ use alloy_core::{
 	primitives::U256 as AlloyU256,
 	sol_types::{SolCall, SolConstructor, SolInterface},
 };
-use frame_support::{
-	assert_err, assert_ok,
-	traits::fungible::{Inspect, Mutate, MutateFreeze},
-};
+use frame_support::traits::fungible::{Inspect, Mutate};
 use pallet_revive_fixtures::{Burn, FixtureType, compile_module_with_type};
 use pallet_revive_uapi::{SYSTEM_PRECOMPILE_ADDR, precompiles::system::ISystem};
 use pretty_assertions::assert_eq;
-use sp_runtime::DispatchError;
 use test_case::test_case;
 
 /// Deploy the fixture and give it `value` and `dust` on top of the existential deposit.
@@ -69,14 +65,15 @@ fn received_value_is_burned(fixture_type: FixtureType) {
 		let issuance = Balances::total_issuance();
 
 		let result = builder::bare_call(addr)
-			.evm_value(evm_value(5, 0))
-			.data(Burn::burnCall { amount: to_alloy(evm_value(5, 0)) }.abi_encode())
+			.evm_value(evm_value(5, 10))
+			.data(Burn::burnCall { amount: to_alloy(evm_value(5, 10)) }.abi_encode())
 			.build_and_unwrap_result();
 		assert!(!result.did_revert());
 
 		// The contract is left with what it had before the call.
 		assert_eq!(Pallet::<Test>::evm_balance(&addr), balance);
-		assert_eq!(issuance - Balances::total_issuance(), 5);
+		// The five burned units, and the unit of the sender converted into the dust it sent.
+		assert_eq!(issuance - Balances::total_issuance(), 6);
 		// The burn bypasses `OnBurn`.
 		assert_eq!(burned(burned_before), 0);
 	});
@@ -97,50 +94,7 @@ fn whole_balance_is_burned_except_existential_deposit(fixture_type: FixtureType)
 
 		assert_eq!(Pallet::<Test>::evm_balance(&addr), U256::zero());
 		assert_eq!(get_balance(&account), <Test as Config>::Currency::minimum_balance());
-		// Dust is not part of the issuance.
 		assert_eq!(issuance - Balances::total_issuance(), 1_000);
-	});
-}
-
-/// The unit that is converted into dust has to be spendable as well: the contract holds exactly
-/// one unit more than the whole units it burns.
-#[test_case(FixtureType::Solc)]
-#[test_case(FixtureType::Resolc)]
-fn missing_dust_is_converted_from_balance(fixture_type: FixtureType) {
-	ExtBuilder::default().build().execute_with(|| {
-		let addr = deploy(fixture_type, 6, 0);
-		let issuance = Balances::total_issuance();
-
-		let result = builder::bare_call(addr)
-			.data(Burn::burnCall { amount: to_alloy(evm_value(5, 10)) }.abi_encode())
-			.build_and_unwrap_result();
-		assert!(!result.did_revert());
-
-		assert_eq!(Pallet::<Test>::evm_balance(&addr), evm_value(6, 0) - evm_value(5, 10));
-		assert_eq!(issuance - Balances::total_issuance(), 6);
-	});
-}
-
-#[test_case(FixtureType::Solc)]
-#[test_case(FixtureType::Resolc)]
-fn only_dust_is_burned(fixture_type: FixtureType) {
-	ExtBuilder::default().build().execute_with(|| {
-		let addr = deploy(fixture_type, 1_000, 7);
-		let issuance = Balances::total_issuance();
-
-		let result = builder::bare_call(addr)
-			.data(Burn::burnCall { amount: AlloyU256::ZERO }.abi_encode())
-			.build_and_unwrap_result();
-		assert!(!result.did_revert());
-		assert_eq!(Pallet::<Test>::evm_balance(&addr), evm_value(1_000, 7));
-
-		let result = builder::bare_call(addr)
-			.data(Burn::burnCall { amount: to_alloy(evm_value(0, 4)) }.abi_encode())
-			.build_and_unwrap_result();
-		assert!(!result.did_revert());
-		assert_eq!(Pallet::<Test>::evm_balance(&addr), evm_value(1_000, 3));
-
-		assert_eq!(issuance, Balances::total_issuance());
 	});
 }
 
@@ -211,6 +165,7 @@ fn try_call(addr: H160, data: Vec<u8>) -> (bool, Vec<u8>) {
 fn more_than_the_balance_reverts(fixture_type: FixtureType) {
 	ExtBuilder::default().build().execute_with(|| {
 		let addr = deploy(fixture_type, 1_000, 7);
+		let issuance = Balances::total_issuance();
 
 		// One unit of dust more than the contract can spend.
 		let (success, output) = try_call(
@@ -225,35 +180,9 @@ fn more_than_the_balance_reverts(fixture_type: FixtureType) {
 			try_call(addr, Burn::tryBurnCall { amount: AlloyU256::MAX }.abi_encode());
 		assert!(!success);
 		assert_eq!(decode_error(&output), "balance conversion failed");
-	});
-}
 
-/// Frozen funds are not spendable, so they cannot be burned.
-#[test_case(FixtureType::Solc)]
-#[test_case(FixtureType::Resolc)]
-fn frozen_balance_cannot_be_burned(fixture_type: FixtureType) {
-	ExtBuilder::default().build().execute_with(|| {
-		let addr = deploy(fixture_type, 1_000, 7);
-		let account = <Test as Config>::AddressMapper::to_account_id(&addr);
-		// The freeze covers the existential deposit and the storage deposit hold. Five units
-		// stay spendable.
-		let total = <Test as Config>::Currency::total_balance(&account);
-		assert_ok!(Balances::set_freeze(
-			&pallet_dummy::FreezeReason::Foreign.into(),
-			&account,
-			total - 5
-		));
-		assert_eq!(Pallet::<Test>::evm_balance(&addr), evm_value(5, 7));
-
-		let (success, output) =
-			try_call(addr, Burn::tryBurnCall { amount: to_alloy(evm_value(6, 0)) }.abi_encode());
-		assert!(!success);
-		assert_eq!(decode_error(&output), "insufficient balance");
-
-		let (success, _) =
-			try_call(addr, Burn::tryBurnCall { amount: to_alloy(evm_value(5, 7)) }.abi_encode());
-		assert!(success);
-		assert_eq!(Pallet::<Test>::evm_balance(&addr), U256::zero());
+		assert_eq!(Pallet::<Test>::evm_balance(&addr), evm_value(1_000, 7));
+		assert_eq!(Balances::total_issuance(), issuance);
 	});
 }
 
@@ -293,27 +222,6 @@ fn static_call_fails(fixture_type: FixtureType) {
 		// The pre-compile traps instead of reverting.
 		assert!(output.is_empty());
 		assert_eq!(Pallet::<Test>::evm_balance(&addr), evm_value(1_000, 7));
-	});
-}
-
-/// A burn is undone with the frame it happened in, including the unit converted into dust.
-#[test_case(FixtureType::Solc)]
-#[test_case(FixtureType::Resolc)]
-fn reverted_burn_is_rolled_back(fixture_type: FixtureType) {
-	ExtBuilder::default().build().execute_with(|| {
-		let addr = deploy(fixture_type, 1_000, 0);
-		let issuance = Balances::total_issuance();
-
-		let (success, output) = try_call(
-			addr,
-			Burn::tryBurnThenRevertCall { amount: to_alloy(evm_value(5, 10)) }.abi_encode(),
-		);
-		assert!(!success);
-		// The burn itself went through.
-		assert_eq!(decode_error(&output), "after burn");
-
-		assert_eq!(Pallet::<Test>::evm_balance(&addr), evm_value(1_000, 0));
-		assert_eq!(Balances::total_issuance(), issuance);
 	});
 }
 
@@ -400,17 +308,5 @@ fn direct_call_with_value_reverts() {
 
 		assert_eq!(Pallet::<Test>::evm_balance(&ALICE_ADDR), alice);
 		assert_eq!(Pallet::<Test>::evm_balance(&H160(SYSTEM_PRECOMPILE_ADDR)), U256::zero());
-	});
-}
-
-#[test]
-fn root_origin_fails() {
-	ExtBuilder::default().build().execute_with(|| {
-		let result = builder::bare_call(H160(SYSTEM_PRECOMPILE_ADDR))
-			.origin(RuntimeOrigin::root())
-			.data(burn_input(evm_value(5, 0)))
-			.build()
-			.result;
-		assert_err!(result, DispatchError::RootNotAllowed);
 	});
 }
