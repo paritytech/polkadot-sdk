@@ -526,6 +526,64 @@ fn knowledge_insert_expands_all_candidates_after_duplicate() {
 	}
 }
 
+#[test]
+fn approval_is_noted_in_all_overlapping_assignments() {
+	let hash = Hash::zero();
+	let validator = ValidatorIndex(0);
+	let mut entry = BlockEntry {
+		known_by: HashMap::new(),
+		number: 1,
+		parent_hash: hash,
+		knowledge: Knowledge::default(),
+		candidates: vec![CandidateEntry::default(), CandidateEntry::default()],
+		candidates_metadata: Vec::new(),
+		session: 1,
+		approval_entries: HashMap::new(),
+		vrf_story: RelayVRFStory(Default::default()),
+		slot: 1.into(),
+		last_resent_at_block_number: None,
+	};
+
+	let delay_peer = PeerId::random();
+	let compact_peer = PeerId::random();
+	let delay: CandidateBitfield = vec![1 as CandidateIndex].try_into().unwrap();
+	let compact: CandidateBitfield =
+		vec![0 as CandidateIndex, 1 as CandidateIndex].try_into().unwrap();
+
+	for (claimed, peer) in [(&delay, delay_peer), (&compact, compact_peer)] {
+		let cores = vec![CoreIndex(0), CoreIndex(1)].try_into().unwrap();
+		entry.insert_approval_entry(ApprovalEntry::new(
+			fake_assignment_cert_v2(hash, validator, cores),
+			claimed.clone(),
+			ApprovalRouting {
+				required_routing: RequiredRouting::None,
+				local: false,
+				random_routing: Default::default(),
+				peers_randomly_routed: vec![peer],
+			},
+		));
+	}
+
+	// Only covers the candidate claimed by both assignments.
+	let approval = IndirectSignedApprovalVoteV2 {
+		block_hash: hash,
+		candidate_indices: delay.clone(),
+		validator,
+		signature: dummy_signature(),
+	};
+	let (_, peers) = entry.note_approval(approval.clone()).unwrap();
+
+	assert_eq!(peers, HashSet::from([delay_peer, compact_peer]));
+	for claimed in [delay, compact] {
+		assert_eq!(
+			entry.approval_entries[&(validator, claimed)].approvals(),
+			vec![approval.clone()]
+		);
+	}
+	assert_eq!(entry.approval_votes(1), vec![approval]);
+	assert!(entry.approval_votes(0).is_empty());
+}
+
 /// import an assignment
 /// connect a new peer
 /// the new peer sends us the same assignment
