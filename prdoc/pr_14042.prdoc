@@ -1,0 +1,10 @@
+title: Remove pallet::getter usage from pallet-oracle
+doc:
+- audience: Runtime Dev
+  description: |-
+    Replaces the `#[pallet::getter]` attributes of `pallet-oracle` with explicit public functions
+    on `Pallet<T, I>`. `raw_values()` and `values()` keep their signatures, so no changes are
+    needed downstream.
+crates:
+- name: pallet-oracle
+  bump: minor
