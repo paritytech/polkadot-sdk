@@ -389,14 +389,18 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 		T::PalletId::get().into_account_truncating()
 	}
 
-	pub fn raw_values(
-		who: impl EncodeLike<T::AccountId>,
-		key: impl EncodeLike<T::OracleKey>,
-	) -> Option<TimestampedValueOf<T, I>> {
+	pub fn raw_values<KArg1, KArg2>(who: KArg1, key: KArg2) -> Option<TimestampedValueOf<T, I>>
+	where
+		KArg1: EncodeLike<T::AccountId>,
+		KArg2: EncodeLike<T::OracleKey>,
+	{
 		RawValues::<T, I>::get(who, key)
 	}
 
-	pub fn values(key: impl EncodeLike<T::OracleKey>) -> Option<TimestampedValueOf<T, I>> {
+	pub fn values<KArg>(key: KArg) -> Option<TimestampedValueOf<T, I>>
+	where
+		KArg: EncodeLike<T::OracleKey>,
+	{
 		Values::<T, I>::get(key)
 	}
 
