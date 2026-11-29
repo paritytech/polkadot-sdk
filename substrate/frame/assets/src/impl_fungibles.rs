@@ -20,11 +20,12 @@
 use alloc::vec::Vec;
 use frame_support::{
 	defensive,
+	storage::with_storage_layer,
 	traits::tokens::{
 		Fortitude,
 		Precision::{self, BestEffort},
 		Preservation::{self, Expendable},
-		Provenance::{self, Minted},
+		Provenance::{self, Extant, Minted},
 	},
 };
 
@@ -143,6 +144,44 @@ impl<T: Config<I>, I: 'static> fungibles::Mutate<<T as SystemConfig>::AccountId>
 			amount,
 		});
 		T::CallbackHandle::transferred(&asset_id, source, dest, amount);
+	}
+
+	/// Same semantics as the trait's default, but the credit moves units the supply already counts
+	/// instead of requiring room to mint `amount` more, which the default does and which rejects a
+	/// transfer whenever the supply already fills the balance type.
+	fn transfer(
+		asset: Self::AssetId,
+		source: &<T as SystemConfig>::AccountId,
+		dest: &<T as SystemConfig>::AccountId,
+		amount: Self::Balance,
+		preservation: Preservation,
+	) -> Result<Self::Balance, DispatchError> {
+		let _extra = <Self as fungibles::Inspect<_>>::can_withdraw(asset.clone(), source, amount)
+			.into_result(preservation != Expendable)?;
+		<Self as fungibles::Inspect<_>>::can_deposit(asset.clone(), dest, amount, Extant)
+			.into_result()?;
+		if source == dest || amount.is_zero() {
+			return Ok(amount);
+		}
+
+		// The debit writes the source balance, may kill the source and then runs its death hooks;
+		// the credit validates the destination again afterwards. A refused credit must therefore
+		// undo the debit as well: one storage layer keeps source, destination and supply whole.
+		with_storage_layer(|| {
+			let actual = <Self as fungibles::Unbalanced<_>>::decrease_balance(
+				asset.clone(),
+				source,
+				amount,
+				Precision::Exact,
+				preservation,
+				Fortitude::Polite,
+			)?;
+			// `actual` includes any dust swept from `source`; it is debited here, so it must be
+			// the amount the destination is checked and credited with.
+			Self::credit_existing(asset.clone(), dest, actual)?;
+			Self::done_transfer(asset, source, dest, actual);
+			Ok(actual)
+		})
 	}
 }
 
