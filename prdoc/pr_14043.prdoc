@@ -1,0 +1,9 @@
+title: 'pallet-asset-rewards: add try_state hook'
+doc:
+- audience: Runtime Dev
+  description: |-
+    Adds a `try_state` hook to `pallet-asset-rewards`, which checks the consistency of pools,
+    stakers, creation costs and frozen balances. Runtime behaviour and storage are unchanged.
+crates:
+- name: pallet-asset-rewards
+  bump: patch
