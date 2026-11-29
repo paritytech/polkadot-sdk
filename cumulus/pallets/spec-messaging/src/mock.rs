@@ -45,6 +45,8 @@ impl frame_system::Config for Test {
 	type Block = Block;
 	type BlockWeights = MockBlockWeights;
 	type DbWeight = MockDbWeight;
+	type PreInherents = SpecMessaging;
+	type MultiBlockMigrator = MockMigrator;
 }
 
 parameter_types! {
@@ -57,9 +59,22 @@ parameter_types! {
 		);
 }
 
+pub struct MockMigrator;
+impl frame_support::migrations::MultiStepMigrator for MockMigrator {
+	fn ongoing() -> bool {
+		Migrating::get()
+	}
+	fn step() -> Weight {
+		MigrationWeight::get()
+	}
+}
+
 pub const SELF_PARA: u32 = 2000;
 
 parameter_types! {
+	pub static Migrating: bool = false;
+	pub static OtherInherentsWeight: Weight = Weight::zero();
+	pub static MigrationWeight: Weight = Weight::zero();
 	pub static MaxMsgLen: u32 = 1024;
 	pub static MaxMessagesPerBlock: u32 = 16;
 	pub const MaxInFlight: u32 = 4;
@@ -74,6 +89,8 @@ parameter_types! {
 
 impl cumulus_pallet_spec_messaging::Config for Test {
 	type SelfParaId = SelfParaId;
+	type OtherInherentsWeight = OtherInherentsWeight;
+	type MigrationServiceWeight = MigrationWeight;
 	type MaxMsgLen = MaxMsgLen;
 	type MaxMessagesPerBlock = MaxMessagesPerBlock;
 	type MaxInFlight = MaxInFlight;
@@ -214,6 +231,7 @@ pub fn new_test_ext() -> sp_io::TestExternalities {
 		frame_system::GenesisConfig::<Test>::default().build_storage().unwrap().into();
 	ext.execute_with(|| {
 		System::initialize(&1, &Default::default(), &Default::default());
+		<SpecMessaging as frame_support::traits::PreInherents>::pre_inherents();
 	});
 	ext
 }

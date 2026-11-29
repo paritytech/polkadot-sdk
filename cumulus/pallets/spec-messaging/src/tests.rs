@@ -72,6 +72,7 @@ fn roll_one_block() {
 	let next = n + 1;
 	System::initialize(&next, &Default::default(), &Default::default());
 	SpecMessaging::on_initialize(next);
+	SpecMessaging::pre_inherents();
 }
 
 fn expected_root(entries: &[(StreamId, &[&[u8]])]) -> StreamsRoot {
@@ -936,6 +937,7 @@ fn roll_in_bundle(index: u8) {
 	digest.push(CumulusDigestItem::BlockBundleInfo(info).to_digest_item());
 	System::initialize(&(n + 1), &Default::default(), &digest);
 	SpecMessaging::on_initialize(n + 1);
+	SpecMessaging::pre_inherents();
 }
 
 fn reserved_proof() -> u64 {
@@ -1128,6 +1130,7 @@ fn create_inherent_trims_to_the_remaining_ref_time() {
 				Weight::from_parts(max - left, 0),
 				DispatchClass::Mandatory,
 			);
+			SpecMessaging::pre_inherents();
 			created(&offered).map_or((0, false), |data| {
 				(data.channels.get(&ch).map_or(0, Vec::len), !data.registers.is_empty())
 			})
@@ -1139,6 +1142,60 @@ fn create_inherent_trims_to_the_remaining_ref_time() {
 		assert_eq!(kept(weight(3, false) - 1), (2, false));
 		assert_eq!(kept(weight(1, false) - 1), (0, false));
 	});
+}
+
+#[test]
+fn authoring_and_import_share_the_budget_captured_before_inherents() {
+	for ref_time in [true, false] {
+		new_test_ext().execute_with(|| {
+			let ch = in_channel();
+			accept(ch);
+			let first = channel_item(ch, vec![data(b"first")]);
+			let both = channel_item(ch, vec![data(b"first"), data(b"second")]);
+			let booked = |data: &MessagingInherentData| {
+				use frame_support::dispatch::GetDispatchInfo;
+				let xt = frame_system::mocking::MockUncheckedExtrinsic::<Test>::new_bare(
+					Call::<Test>::enact_messages { data: data.clone() }.into(),
+				);
+				frame_system::calculate_consumed_extrinsic_weight::<RuntimeCall>(
+					&MockBlockWeights::get(),
+					&xt.get_dispatch_info(),
+					xt.encoded_size(),
+				)
+				.saturating_add_proof_size(first_lift_bytes())
+			};
+			let max = MockBlockWeights::get().max_block;
+			let migration = booked(&both) - booked(&first);
+			MigrationWeight::set(migration);
+			OtherInherentsWeight::set(Weight::from_parts(20_000, 64));
+			let busy = max - booked(&both) - OtherInherentsWeight::get();
+			let used = if ref_time {
+				Weight::from_parts(busy.ref_time(), 0)
+			} else {
+				Weight::from_parts(0, busy.proof_size())
+			};
+			System::register_extra_weight_unchecked(used, DispatchClass::Mandatory);
+			SpecMessaging::pre_inherents();
+			assert_eq!(created(&both), Some(both.clone()));
+
+			Migrating::set(true);
+			SpecMessaging::pre_inherents();
+			let selected = created(&both).expect("one message fits exactly");
+			assert_eq!(selected, first);
+			System::register_extra_weight_unchecked(
+				OtherInherentsWeight::get(),
+				DispatchClass::Mandatory,
+			);
+			assert_err!(
+				SpecMessaging::enact_messages(RuntimeOrigin::none(), both),
+				Error::<Test>::InherentOverweight
+			);
+			assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), selected));
+			Migrating::set(false);
+			MigrationWeight::set(Weight::zero());
+			OtherInherentsWeight::set(Weight::zero());
+		});
+	}
 }
 
 #[test]
@@ -1251,6 +1308,7 @@ fn mixed_inherent_fits_the_weight_booked_for_its_bare_extrinsic() {
 				weights.max_block - needed + short,
 				DispatchClass::Mandatory,
 			);
+			SpecMessaging::pre_inherents();
 			created(&offered) != Some(offered.clone())
 		});
 		assert_eq!(trimmed, [true, true], "trim when ref time or proof size is one unit short");
@@ -1269,23 +1327,10 @@ fn create_inherent_counts_its_own_proof_size() {
 		// What `data` takes of the block's proof: its lifts and encoded items, and the storage
 		// proof the inherent is charged for.
 		let needs = |data: &MessagingInherentData| {
-			let channels: u64 = data
-				.channels
-				.iter()
-				.map(|(ch, payloads)| {
-					first_lift_bytes() +
-						ch.encoded_size() as u64 +
-						Compact::<u32>::max_encoded_len() as u64 +
-						payloads.iter().map(|p| p.encoded_size() as u64).sum::<u64>()
-				})
-				.sum();
-			let registers: u64 = data
-				.registers
-				.iter()
-				.map(|r| first_lift_bytes() + r.encoded_size() as u64)
-				.sum();
-			channels +
-				registers + (inherent_overhead::<Test>() + enact_weight::<Test>(data)).proof_size()
+			let streams = data.channels.len() + data.registers.len();
+			enact_weight::<Test>(data).proof_size() +
+				bare_extrinsic_len(data.encoded_size() as u64) +
+				streams as u64 * first_lift_bytes()
 		};
 		let kept = |offered: &MessagingInherentData, left: u64| {
 			frame_system::BlockWeight::<Test>::kill();
@@ -1293,6 +1338,7 @@ fn create_inherent_counts_its_own_proof_size() {
 				Weight::from_parts(0, max - left),
 				DispatchClass::Mandatory,
 			);
+			SpecMessaging::pre_inherents();
 			created(offered).unwrap_or_default()
 		};
 
@@ -1327,6 +1373,7 @@ fn a_channel_item_that_fills_the_ref_time_leaves_room_for_the_register_read() {
 			),
 			DispatchClass::Mandatory,
 		);
+		SpecMessaging::pre_inherents();
 		let data = created(&offered).expect("something fits");
 		// The register carries our flow-control grant: the sender stalls without it.
 		assert!(!data.registers.is_empty(), "the register read is kept");
@@ -1412,6 +1459,7 @@ fn a_ref_time_trim_does_not_always_cut_the_same_channels() {
 				Weight::from_parts(max - (inherent_overhead::<Test>() + one).ref_time(), 0),
 				DispatchClass::Mandatory,
 			);
+			SpecMessaging::pre_inherents();
 			let data = created(&offered).expect("one channel item fits");
 			assert_eq!(data.channels.len(), 1);
 			served.extend(data.channels.keys().copied());
@@ -1812,8 +1860,8 @@ fn register_publishes_carried_over_are_charged_next_block() {
 		System::initialize(&(n + 1), &Default::default(), &Default::default());
 		let charged = SpecMessaging::on_initialize(n + 1);
 		let drained = RolledOver::<Test>::get().unwrap().1;
-		let read =
-			<<Test as frame_system::Config>::DbWeight as Get<RuntimeDbWeight>>::get().reads(1);
+		let read = <<Test as frame_system::Config>::DbWeight as Get<RuntimeDbWeight>>::get()
+			.reads_writes(3, 1);
 		assert_eq!(
 			charged,
 			<W as WeightInfo>::on_initialize(drained) +
@@ -2272,6 +2320,7 @@ mod xcm_layer {
 					} else {
 						System::initialize(&(n + 1), &Default::default(), &Default::default());
 						SpecMessaging::on_initialize(n + 1);
+						SpecMessaging::pre_inherents();
 						System::note_finished_initialize();
 					}
 					assert!(Router::get_messages().is_empty());

@@ -50,7 +50,7 @@ use frame_support::{
 	ensure,
 	inherent::InherentData,
 	pallet_prelude::Weight,
-	traits::{EnsureOrigin, Get},
+	traits::{EnsureOrigin, Get, PreInherents},
 	BoundedBTreeSet, BoundedVec,
 };
 use polkadot_core_primitives::Hash;
@@ -196,6 +196,12 @@ pub mod pallet {
 		/// Sink for consumed `Data` payloads.
 		type DataHandler: OnSpecMsgData;
 
+		/// Fixed block weight set aside for the runtime's other inherents.
+		type OtherInherentsWeight: Get<Weight>;
+
+		/// The migrator's `MaxServiceWeight`, reserved only while a migration is running.
+		type MigrationServiceWeight: Get<Weight>;
+
 		/// Weight information for the calls and hooks.
 		type WeightInfo: WeightInfo;
 
@@ -300,9 +306,9 @@ pub mod pallet {
 		polkadot_runtime_parachains::GetMinFeeFactor<Pallet<T>>,
 	>;
 
-	/// Whether `enact_messages` ran this block; cleared next block.
+	/// Captured after block initialization and consumed by the block's only messaging inherent.
 	#[pallet::storage]
-	pub type Enacted<T: Config> = StorageValue<_, (), OptionQuery>;
+	pub type InherentBudget<T: Config> = StorageValue<_, Weight, OptionQuery>;
 
 	/// This block's consumption intervals; grouped/sorted by [`Pallet::consumption_record`],
 	/// cleared next block. Bounded by [`Config::MaxTouchedStreams`].
@@ -400,6 +406,8 @@ pub mod pallet {
 		MaxCommitmentEntriesExceeded,
 		/// The data handler does not serve this inbound lane.
 		UnsupportedLane,
+		/// The messaging inherent exceeds this block's remaining weight allocation.
+		InherentOverweight,
 	}
 
 	#[pallet::hooks]
@@ -410,7 +418,9 @@ pub mod pallet {
 			// and the publishes the last block could not make, which no call of this block charges.
 			let mut weight = T::WeightInfo::on_initialize(drained)
 				.saturating_add(T::WeightInfo::idle_commit())
-				.saturating_add(T::DbWeight::get().reads(1));
+				.saturating_add(T::DbWeight::get().reads(1))
+				// PreInherents reads the block weight and migration status and writes the budget.
+				.saturating_add(T::DbWeight::get().reads_writes(2, 1));
 			let carried = PendingRegisterPublishes::<T>::get().len() as u32;
 			if carried > 0 {
 				weight = weight.saturating_add(commit_weight::<T>(0, carried));
@@ -453,8 +463,7 @@ pub mod pallet {
 					T::BlockWeights::get().max_block.proof_size(),
 				"`MaxBundleStreams` lifts must cover the block proof size",
 			);
-			// Dispatch never refuses the mandatory inherent for weight, and a block author need
-			// not use `create_inherent`: what the caps allow must fit the block.
+			// The stream caps must also be usable in a block with no competing work.
 			let (inherent, block) = (max_inherent_weight::<T>(), T::BlockWeights::get().max_block);
 			assert!(
 				inherent.all_lte(block),
@@ -489,8 +498,9 @@ pub mod pallet {
 		pub fn enact_messages(origin: OriginFor<T>, data: MessagingInherentData) -> DispatchResult {
 			ensure_none(origin)?;
 			Self::roll_over();
-			ensure!(!Enacted::<T>::exists(), Error::<T>::AlreadyEnacted);
-			Enacted::<T>::put(());
+			let limit = InherentBudget::<T>::take().ok_or(Error::<T>::AlreadyEnacted)?;
+			let weight = enact_weight::<T>(&data)
+				.saturating_add_proof_size(bare_extrinsic_len(data.encoded_size() as u64));
 
 			let us = T::SelfParaId::get();
 			let mut budget = BundleBudget::load::<T>();
@@ -517,6 +527,10 @@ pub mod pallet {
 			// Broadcast subscriptions are not supported yet.
 			ensure!(data.events.is_empty(), Error::<T>::NotAdmitted);
 
+			ensure!(
+				weight.saturating_add_proof_size(budget.reserved).all_lte(limit),
+				Error::<T>::InherentOverweight
+			);
 			BundleStreams::<T>::put(
 				BoundedBTreeSet::try_from(budget.streams)
 					.map_err(|_| Error::<T>::TooManyStreams)?,
@@ -774,14 +788,11 @@ pub mod pallet {
 			}
 
 			let us = T::SelfParaId::get();
-			// FRAME rejects an overlength mandatory call but leaves both weight limits to the
-			// author.
 			let (other_data, other_overhead) = Self::other_inherent_bytes(inherent_data);
-			let weight_left = T::BlockWeights::get()
-				.max_block
-				.saturating_sub(frame_system::Pallet::<T>::block_weight().total())
-				.saturating_sub(inherent_overhead::<T>());
-			let remaining_proof = weight_left.proof_size().saturating_sub(other_data);
+			let mut weight_left = InherentBudget::<T>::get()?;
+			// Large author-side inputs can exceed the fixed reserve, even before framing.
+			let excess = other_data.saturating_sub(T::OtherInherentsWeight::get().proof_size());
+			weight_left = weight_left.saturating_sub(Weight::from_parts(0, excess));
 			let length_limit = u64::from(
 				T::BlockLength::get()
 					.max
@@ -793,7 +804,6 @@ pub mod pallet {
 			let mut trim = InherentTrim {
 				bundle: BundleBudget::load::<T>(),
 				weight_left,
-				remaining_proof,
 				length_limit,
 				entry_bytes: 0,
 				tally: EnactTally::default(),
@@ -843,21 +853,43 @@ pub mod pallet {
 	}
 }
 
+impl<T: Config> PreInherents for Pallet<T> {
+	fn pre_inherents() {
+		use frame_support::migrations::MultiStepMigrator;
+		let weights = T::BlockWeights::get();
+		let mut available = weights
+			.max_block
+			.saturating_sub(frame_system::Pallet::<T>::block_weight().total())
+			.saturating_sub(T::OtherInherentsWeight::get())
+			.saturating_sub(
+				weights.get(frame_support::dispatch::DispatchClass::Mandatory).base_extrinsic,
+			);
+		if T::MultiBlockMigrator::ongoing() {
+			available = available.saturating_sub(T::MigrationServiceWeight::get());
+		}
+		InherentBudget::<T>::put(available);
+	}
+}
+
+fn bare_extrinsic_len(data_len: u64) -> u64 {
+	let body = data_len + 3;
+	body + Compact(body).encoded_size() as u64
+}
+
 struct InherentTrim {
 	bundle: BundleBudget,
 	tally: EnactTally,
 	entry_bytes: u64,
-	remaining_proof: u64,
 	weight_left: Weight,
 	length_limit: u64,
 }
 
 impl InherentTrim {
 	fn fits<T: Config>(&self, tally: &EnactTally, proof: u64, entry: u64) -> bool {
-		let weight = tally.weight::<T>();
-		proof.saturating_add(weight.proof_size()) <= self.remaining_proof &&
-			weight.ref_time() <= self.weight_left.ref_time() &&
-			tally.bare_extrinsic_len(self.entry_bytes + entry) <= self.length_limit
+		let len = tally.bare_extrinsic_len(self.entry_bytes + entry);
+		let proof = self.bundle.reserved.saturating_add(proof).saturating_add(len);
+		tally.weight::<T>().saturating_add_proof_size(proof).all_lte(self.weight_left) &&
+			len <= self.length_limit
 	}
 
 	fn take_register<T: Config>(
@@ -880,12 +912,10 @@ impl InherentTrim {
 			return false;
 		};
 		let entry = (channel_id, lossy).encoded_size() as u64;
-		let cost = bytes.saturating_add(entry);
 		let item = EnactTally { registers: self.tally.registers.saturating_add(1), ..self.tally };
-		if !self.fits::<T>(&item, cost, entry) {
+		if !self.fits::<T>(&item, bytes, entry) {
 			return false;
 		}
-		self.remaining_proof -= cost;
 		self.entry_bytes += entry;
 		self.tally = item;
 		self.bundle.record(stream, bytes);
@@ -902,7 +932,6 @@ impl InherentTrim {
 		let stream = channel_id.sender_data_stream(us);
 		let bytes = Pallet::<T>::lift_reservation(&self.bundle, stream, None).ok()?;
 		// Any prefix of an admitted prefix is admitted, so trimming to the budget is safe.
-		let proof_overhead = bytes + Compact::<u32>::max_encoded_len() as u64;
 		let mut key_and_payloads = channel_id.encoded_size() as u64;
 		let mut item = EnactTally { channels: self.tally.channels.saturating_add(1), ..self.tally };
 		let mut keep = 0;
@@ -911,7 +940,7 @@ impl InherentTrim {
 			let entry = next + Compact(keep as u32 + 1).encoded_size() as u64;
 			let mut next_item = item;
 			next_item.add_payload::<T>(payload);
-			if !self.fits::<T>(&next_item, proof_overhead + next, entry) {
+			if !self.fits::<T>(&next_item, bytes, entry) {
 				break;
 			}
 			key_and_payloads = next;
@@ -922,7 +951,6 @@ impl InherentTrim {
 			return None;
 		}
 		admitted.payloads.truncate(keep);
-		self.remaining_proof -= proof_overhead + key_and_payloads;
 		self.entry_bytes += key_and_payloads + Compact(keep as u32).encoded_size() as u64;
 		self.tally = item;
 		self.bundle.record(stream, bytes);
@@ -1037,8 +1065,7 @@ impl EnactTally {
 	/// Wire length including the bare version, pallet and call indices, and the empty events map.
 	fn bare_extrinsic_len(&self, entry_bytes: u64) -> u64 {
 		let maps = (Compact(self.channels), Compact(self.registers)).encoded_size() as u64;
-		let body = entry_bytes + maps + 4;
-		body + Compact(body).encoded_size() as u64
+		bare_extrinsic_len(entry_bytes + maps + 1)
 	}
 
 	fn add_payload<T: Config>(&mut self, payload: &Payload) {
@@ -1180,7 +1207,6 @@ impl<T: Config> Pallet<T> {
 
 		BlockStreamsRoot::<T>::kill();
 		ConsumptionOutbox::<T>::kill();
-		Enacted::<T>::kill();
 
 		let is_first =
 			CumulusDigestItem::find_block_bundle_info(&frame_system::Pallet::<T>::digest())

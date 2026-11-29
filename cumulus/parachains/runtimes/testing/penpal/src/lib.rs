@@ -394,6 +394,7 @@ impl frame_system::Config for Runtime {
 	type SystemWeightInfo = ();
 	/// Block & extrinsics weights: base values and limits.
 	type BlockWeights = RuntimeBlockWeights;
+	type PreInherents = SpecMessaging;
 	/// The maximum length of a block (in bytes).
 	type BlockLength = RuntimeBlockLength;
 	/// This is used as an identifier of the chain. 42 is the generic substrate prefix.
@@ -590,6 +591,7 @@ impl pallet_asset_conversion::Config for Runtime {
 parameter_types! {
 	pub const ReservedXcmpWeight: Weight = MAXIMUM_BLOCK_WEIGHT.saturating_div(4);
 	pub const ReservedDmpWeight: Weight = MAXIMUM_BLOCK_WEIGHT.saturating_div(4);
+	pub OtherInherentsWeight: Weight = ReservedDmpWeight::get() + ReservedXcmpWeight::get();
 	pub const RelayOrigin: AggregateMessageOrigin = AggregateMessageOrigin::Parent;
 }
 
@@ -715,6 +717,8 @@ impl sp_runtime::traits::Convert<u32, Weight> for SpecMsgEnqueueWeight {
 
 impl cumulus_pallet_spec_messaging::Config for Runtime {
 	type SelfParaId = ParachainInfo;
+	type OtherInherentsWeight = OtherInherentsWeight;
+	type MigrationServiceWeight = ();
 	type MaxMsgLen = ConstU32<102400>;
 	type MaxMessagesPerBlock = ConstU32<256>;
 	type MaxInFlight = ConstU32<128>;

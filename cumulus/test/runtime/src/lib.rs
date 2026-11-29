@@ -227,10 +227,13 @@ impl frame_system::Config for Runtime {
 	type SS58Prefix = SS58Prefix;
 	type OnSetCode = cumulus_pallet_parachain_system::ParachainSetCode<Self>;
 	type MaxConsumers = frame_support::traits::ConstU32<16>;
-	type PreInherents = cumulus_pallet_parachain_system::block_weight::DynamicMaxBlockWeightHooks<
-		Runtime,
-		ConstU32<{ block_processing_velocity() }>,
-	>;
+	type PreInherents = (
+		cumulus_pallet_parachain_system::block_weight::DynamicMaxBlockWeightHooks<
+			Runtime,
+			ConstU32<{ block_processing_velocity() }>,
+		>,
+		SpecMessaging,
+	);
 	type SingleBlockMigrations = SingleBlockMigrations;
 }
 
@@ -358,8 +361,14 @@ impl cumulus_pallet_parachain_system::Config for Runtime {
 	type ConsumptionRecordSource = SpecMessaging;
 }
 
+parameter_types! {
+	pub TestInherentReserve: Weight = Perbill::from_percent(10) * MaximumBlockWeight::get();
+}
+
 impl cumulus_pallet_spec_messaging::Config for Runtime {
 	type SelfParaId = ParachainInfo;
+	type OtherInherentsWeight = TestInherentReserve;
+	type MigrationServiceWeight = ();
 	type MaxMsgLen = ConstU32<{ 100 * 1024 }>;
 	type MaxMessagesPerBlock = ConstU32<256>;
 	type MaxInFlight = ConstU32<128>;

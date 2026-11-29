@@ -54,6 +54,7 @@ fn mark_rolled_over<T: Config>() {
 /// Fills the bundle's touched streams to the bound, leaving `room` for the benchmark's own. The
 /// fillers are unrelated keys, so the benchmarked streams are still first touches.
 fn fill_bundle_streams<T: Config>(room: u32) {
+	Pallet::<T>::pre_inherents();
 	let filler = ParaId::from(u32::MAX);
 	let streams: BTreeSet<_> = (0..T::MaxBundleStreams::get().saturating_sub(room))
 		.map(|i| (filler, deep_stream(i)))

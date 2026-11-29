@@ -46,6 +46,7 @@ fn new_test_ext() -> sp_io::TestExternalities {
 		.into();
 	ext.execute_with(|| {
 		frame_system::Pallet::<Runtime>::initialize(&1, &Default::default(), &Default::default());
+		<SpecMessaging as frame_support::traits::PreInherents>::pre_inherents();
 		// Both transports wrap the XCM for the destination, which needs a default version.
 		assert_ok!(PolkadotXcm::force_default_xcm_version(
 			RuntimeOrigin::root(),
@@ -392,6 +393,7 @@ fn next_block() {
 		&Default::default(),
 	);
 	<SpecMessaging as Hooks<_>>::on_initialize(number + 1);
+	<SpecMessaging as frame_support::traits::PreInherents>::pre_inherents();
 	frame_system::Pallet::<Runtime>::note_finished_initialize();
 }
 

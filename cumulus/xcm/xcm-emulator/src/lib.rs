@@ -45,7 +45,7 @@ pub use frame_support::{
 	},
 	traits::{
 		EnqueueMessage, ExecuteOverweightError, Get, Hooks, OnFinalize, OnIdle, OnInitialize,
-		OriginTrait, ProcessMessage, ProcessMessageError, ServiceQueues,
+		OriginTrait, PreInherents, ProcessMessage, ProcessMessageError, ServiceQueues,
 	},
 	weights::{Weight, WeightMeter},
 };
@@ -776,6 +776,8 @@ macro_rules! decl_test_parachains {
 					// This must run BEFORE timestamp::set because pallet_aura's OnTimestampSet implementation
 					// checks that the timestamp slot matches CurrentSlot, and CurrentSlot is updated in on_initialize.
 					let _ = $runtime::AllPalletsWithoutSystem::on_initialize(block_number);
+
+					<<<Self as $crate::Chain>::Runtime as $crate::SystemConfig>::PreInherents as $crate::PreInherents>::pre_inherents();
 
 					// Process parachain inherents:
 
