@@ -82,6 +82,9 @@
 
 pub use pallet::*;
 
+#[cfg(any(feature = "try-runtime", test))]
+extern crate alloc;
+
 use codec::{Codec, Decode, Encode, MaxEncodedLen};
 use frame_support::{
 	ensure,
@@ -418,6 +421,11 @@ pub mod pallet {
 
 	#[pallet::hooks]
 	impl<T: Config> Hooks<SystemBlockNumberFor<T>> for Pallet<T> {
+		#[cfg(feature = "try-runtime")]
+		fn try_state(_n: SystemBlockNumberFor<T>) -> Result<(), sp_runtime::TryRuntimeError> {
+			Self::do_try_state()
+		}
+
 		fn integrity_test() {
 			// The AccountId is at least 16 bytes to contain the unique PalletId.
 			let pool_id: PoolId = 1;
@@ -832,6 +840,107 @@ pub mod pallet {
 				pool_expiry_block
 			}
 		}
+	}
+}
+
+#[cfg(any(feature = "try-runtime", test))]
+impl<T: Config> Pallet<T> {
+	/// Checks the invariants of the pallet's storage. All of them are hard errors.
+	///
+	/// 1. Every pool ID is lower than [`NextPoolId`]: IDs are only assigned by incrementing it.
+	/// 2. [`Pools`] and [`PoolCost`] have the same keys: both are written when a pool is created
+	///    and removed when it is cleaned up.
+	/// 3. Every [`PoolStakers`] entry belongs to an existing pool: a pool with stakers cannot be
+	///    cleaned up.
+	/// 4. The stakes in a pool add up to its `total_tokens_staked`: staking and unstaking change
+	///    both by the same amount.
+	/// 5. For every staker and staked asset, the amount frozen under [`FreezeReason::Staked`]
+	///    equals the sum of their stakes across all pools of that asset. Freezes of accounts
+	///    without any [`PoolStakers`] entry are not visited.
+	/// 6. A staker's `reward_per_token_paid` does not exceed the pool's current reward per token,
+	///    which never decreases. The value is computed rather than read from the pool, because
+	///    `harvest_rewards` used to leave the stored one behind. Skipped for a pool whose reward
+	///    per token cannot be computed.
+	/// 7. No pool was updated in the future: the block number provider is monotonic.
+	///
+	/// The following may look like invariants, but do not hold:
+	///
+	/// - A staker entry has a stake or unclaimed rewards: `stake` with a zero amount creates an
+	///   empty one.
+	/// - `last_update_block <= expiry_block`: staking in an expired pool breaks it.
+	/// - A pool account holds enough tokens for the unclaimed rewards: funding is not enforced.
+	/// - The reward per token can always be computed: a large enough reward rate overflows it.
+	/// - The pool account is derived from [`Config::PalletId`]: it is stored at creation, so it
+	///   differs if the ID is changed later.
+	pub(crate) fn do_try_state() -> Result<(), sp_runtime::TryRuntimeError> {
+		use alloc::{collections::btree_map::BTreeMap, vec::Vec};
+		use frame_support::{ensure, traits::fungibles::InspectFreeze};
+		use sp_runtime::traits::{EnsureAddAssign, Zero};
+
+		let next_pool_id = NextPoolId::<T>::get();
+		let mut pool_stakes = BTreeMap::<PoolId, T::Balance>::new();
+		// Keyed by the encoded asset ID, as `AssetId` is not `Ord`.
+		let mut account_stakes =
+			BTreeMap::<(Vec<u8>, T::AccountId), (T::AssetId, T::Balance)>::new();
+
+		for (pool_id, staker, staker_info) in PoolStakers::<T>::iter() {
+			// 3.
+			let pool_info =
+				Pools::<T>::get(pool_id).ok_or("Staker entry without a matching pool")?;
+
+			// 6.
+			if let Ok(reward_per_token) = Self::reward_per_token(&pool_info) {
+				ensure!(
+					staker_info.reward_per_token_paid <= reward_per_token,
+					"Staker was paid more per token than the pool accumulated"
+				);
+			}
+
+			pool_stakes
+				.entry(pool_id)
+				.or_insert_with(Zero::zero)
+				.ensure_add_assign(staker_info.amount)?;
+
+			let asset_id = pool_info.staked_asset_id;
+			account_stakes
+				.entry((asset_id.encode(), staker))
+				.or_insert_with(|| (asset_id, Zero::zero()))
+				.1
+				.ensure_add_assign(staker_info.amount)?;
+		}
+
+		let now = T::BlockNumberProvider::current_block_number();
+		for (pool_id, pool_info) in Pools::<T>::iter() {
+			// 1.
+			ensure!(pool_id < next_pool_id, "Pool ID is not lower than NextPoolId");
+			// 2.
+			ensure!(PoolCost::<T>::contains_key(pool_id), "Pool without a creation cost entry");
+			// 4.
+			ensure!(
+				pool_stakes.get(&pool_id).copied().unwrap_or_else(Zero::zero) ==
+					pool_info.total_tokens_staked,
+				"Sum of stakes differs from the pool's total"
+			);
+			// 7.
+			ensure!(pool_info.last_update_block <= now, "Pool was updated in the future");
+		}
+
+		// 2.
+		ensure!(
+			PoolCost::<T>::iter_keys().all(Pools::<T>::contains_key),
+			"Creation cost entry without a matching pool"
+		);
+
+		// 5.
+		for ((_, staker), (asset_id, staked)) in account_stakes {
+			ensure!(
+				T::AssetsFreezer::balance_frozen(asset_id, &FreezeReason::Staked.into(), &staker) ==
+					staked,
+				"Frozen balance differs from the staked amount"
+			);
+		}
+
+		Ok(())
 	}
 }
 
