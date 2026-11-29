@@ -1336,7 +1336,7 @@ impl<T: Config> Pallet<T> {
 		}
 	}
 
-	/// Weight of [`Self::send`] for `data_len` bytes on `channel`, with the end-of-block work it
+	/// Weight of `send` for `data_len` bytes on `channel`, with the end-of-block work it
 	/// causes. Callers charge it before the send: `send` is not a call. The commit folds a stream
 	/// once per block, so only the stream's first send of the block pays for the fold.
 	pub fn send_weight(channel: OutChannelId, data_len: u32) -> Weight {
@@ -1354,7 +1354,7 @@ impl<T: Config> Pallet<T> {
 		T::WeightInfo::send(data_len).saturating_add(commit)
 	}
 
-	/// Whether [`Self::send`] would accept `data_len` bytes on `channel` now: the block is
+	/// Whether `send` would accept `data_len` bytes on `channel` now: the block is
 	/// initialized and its root not committed, the encoded `Data` leaf fits [`Config::MaxMsgLen`]
 	/// and the lane's `max_message_size`, the channel is open with credit left, and the stream
 	/// and the block have room. No side effects: before this block's [`Self::roll_over`], the
@@ -1394,7 +1394,7 @@ impl<T: Config> Pallet<T> {
 	}
 
 	/// Send `data` on an outbound channel.
-	pub fn send(channel: OutChannelId, data: Vec<u8>) -> Result<MessagePosition, Error<T>> {
+	pub(crate) fn send(channel: OutChannelId, data: Vec<u8>) -> Result<MessagePosition, Error<T>> {
 		Self::can_send(channel, data.len())?;
 		Self::append_to_stream(channel.data_stream(), ChannelMessage::Data(data).encode())
 	}

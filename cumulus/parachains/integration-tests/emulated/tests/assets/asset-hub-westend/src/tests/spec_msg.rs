@@ -759,7 +759,17 @@ fn malformed_xcm_is_consumed_and_does_not_block_following_xcm() {
 
 	let lane = PenpalA::execute_with(|| {
 		let lane = SpecMessaging::outbound_xcm_lane(PARA_ID_B.into());
-		assert_ok!(SpecMessaging::send(lane, vec![0xff; 4]));
+		assert_ok!(route_to_b(Xcm(vec![UnsubscribeVersion])));
+		// Model a faulty sender that commits an undecodable XCM as its first data leaf.
+		let stream = lane.data_stream();
+		let leaf = cumulus_primitives_spec_messaging::ChannelMessage::Data(vec![0xff; 4]).encode();
+		let hash = cumulus_primitives_spec_messaging::leaf_hash(&leaf);
+		cumulus_pallet_spec_messaging::OutboundMessages::<Runtime>::mutate(stream, |batch| {
+			batch[0] = leaf.try_into().expect("test leaf fits");
+		});
+		cumulus_pallet_spec_messaging::OutboundLeafHashes::<Runtime>::mutate(stream, |hashes| {
+			hashes[0] = hash;
+		});
 		assert_ok!(route_to_b(paid_remark()));
 		lane
 	});

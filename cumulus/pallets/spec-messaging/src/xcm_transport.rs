@@ -145,6 +145,9 @@ pub struct SpecMsgRouter<T, ChannelInfo, VersionWrapper, Price>(
 	PhantomData<(T, ChannelInfo, VersionWrapper, Price)>,
 );
 
+/// Only the router can construct a ticket for delivery.
+pub struct DeliveryTicket(OutChannelId, Vec<u8>);
+
 impl<T, ChannelInfo, VersionWrapper, Price> SendXcm
 	for SpecMsgRouter<T, ChannelInfo, VersionWrapper, Price>
 where
@@ -153,7 +156,7 @@ where
 	VersionWrapper: WrapVersion,
 	Price: PriceForMessageDelivery<Id = ParaId>,
 {
-	type Ticket = (OutChannelId, Vec<u8>);
+	type Ticket = DeliveryTicket;
 
 	fn validate(
 		dest: &mut Option<Location>,
@@ -212,10 +215,10 @@ where
 				return Err(SendError::Transport("block has no room for the spec-msg send"));
 			}
 		}
-		Ok(((channel, encoded), price))
+		Ok((DeliveryTicket(channel, encoded), price))
 	}
 
-	fn deliver((channel, encoded): Self::Ticket) -> Result<XcmHash, SendError> {
+	fn deliver(DeliveryTicket(channel, encoded): Self::Ticket) -> Result<XcmHash, SendError> {
 		let hash = sp_io::hashing::blake2_256(&encoded);
 		let len = encoded.len();
 		let weight = delivery_weight::<T>(channel, len as u32);

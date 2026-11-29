@@ -46,4 +46,5 @@ parachains-common = { workspace = true, default-features = true }
 westend-system-emulated-network = { workspace = true }
 
 [dev-dependencies]
+cumulus-primitives-spec-messaging = { workspace = true }
 sp-tracing = { workspace = true, default-features = true }

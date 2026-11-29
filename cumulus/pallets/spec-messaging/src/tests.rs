@@ -2012,7 +2012,7 @@ mod xcm_layer {
 	/// `validate` declined: it says `NotApplicable` and hands both arguments back.
 	fn declines(dest: Location) {
 		let (mut d, mut m) = (Some(dest.clone()), Some(xcm()));
-		assert_eq!(Router::validate(&mut d, &mut m), Err(SendError::NotApplicable));
+		assert!(matches!(Router::validate(&mut d, &mut m), Err(SendError::NotApplicable)));
 		assert_eq!((d, m), (Some(dest), Some(xcm())));
 	}
 

@@ -1944,6 +1944,7 @@ dependencies = [
  "cumulus-pallet-spec-messaging",
  "cumulus-pallet-xcmp-queue",
  "cumulus-primitives-core",
+ "cumulus-primitives-spec-messaging",
  "emulated-integration-tests-common",
  "frame-support",
  "frame-system",
