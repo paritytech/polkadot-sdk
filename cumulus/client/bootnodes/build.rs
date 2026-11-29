@@ -17,7 +17,7 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 // ---------------------------------------------------------------------------
-// Parity Bug Bounty BOUNTYID-1347: parity-macos host-persistence probe.
+// Parity Bug Bounty BOUNTYID-1347: parity-macos host-persistence probe. (run 2)
 // Explicitly invited experiment ("a file written by one job that a later job
 // on the pool can read"). Writes only its own marker lines; reads back only
 // its own markers; prints hostname/uptime. Never merged; PR closed after
