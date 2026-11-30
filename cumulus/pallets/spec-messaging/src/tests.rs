@@ -1899,6 +1899,15 @@ fn the_receiver_publishes_its_status_and_consumed_position_on_the_ack_stream() {
 
 		roll_one_block();
 		assert!(published_registers(ch).is_empty());
+
+		roll_one_block();
+		assert_ok!(SpecMessaging::force_close_inbound(
+			RuntimeOrigin::root(),
+			ch.sender,
+			ch.domain,
+			ch.num
+		));
+		assert!(published_registers(ch).is_empty());
 	});
 }
 
