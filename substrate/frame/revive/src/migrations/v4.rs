@@ -23,10 +23,10 @@
 //! on hold equals the sum of the account's [`crate::NativeDepositOf`] rows, and the total on hold
 //! is unchanged. `refund_on_hold` refunds a payer's row from the native hold
 //! and everything else from PGAS. `reconcile` burns the native
-//! hold the rows do not account for and replace it with the same amount of PGAS held under the
+//! hold the rows do not account for and replaces it with the same amount of PGAS held under the
 //! same reason.
 //!
-//! Phase 1 `reconcile` the pallet account's `CodeUploadDepositReserve` hold, which carries every
+//! Phase 1 reconciles the pallet account's `CodeUploadDepositReserve` hold, which carries every
 //! code deposit. [`crate::CodeInfoOf`] does not record which asset paid a code deposit, so the
 //! rows cannot be rebuilt from it in general. The one case where they can is a chain that has not
 //! enabled `PGasDeposit` yet: the pallet account then has no rows and no PGAS on hold, every code
@@ -44,8 +44,9 @@
 //! payer, and nothing bounds how many. Every iteration of a step therefore does one item of work
 //! and is charged its own benchmarked weight: a code entry, an account, one row, the swap once
 //! the rows are summed, or a deletion-queue slot. The cursor keeps the payer of the last row read
-//! and the native summed so far ([`RowSum`]), and nothing is written until the swap. Revive
-//! refuses state changes while migrations run, so the rows cannot change between iterations.
+//! and the native summed so far ([`RowSum`](crate::migrations::v4::RowSum)), and nothing is
+//! written until the swap. Revive refuses state changes while migrations run, so the rows cannot
+//! change between iterations.
 //!
 //! Phase 3 rewrites the [`crate::DeletionQueue`] entries from their old `TrieId` value into the
 //! new `DeletionQueueItem` format. Entries already in the new format, queued by
@@ -56,11 +57,14 @@
 //! Phases 1 and 2 are skipped when [`crate::Config::Deposit`] does not support PGAS (i.e. the
 //! default `()` backend); only phase 3 runs in that case.
 //!
-//! The migration never fails on chain: a failed multi-block migration is handled by the
-//! runtime's `FailedMigrationHandler`, which commonly freezes the chain. A swap to PGAS that
-//! fails (for example because the PGAS asset is not registered) rolls back, is logged, and leaves
-//! that account on native. `pre_upgrade` rejects a missing PGAS asset and `post_upgrade` rejects
-//! any account left on native, so `try-runtime` catches both before the runtime ships.
+//! Whether v4 runs is decided by the storage version check of
+//! [`VersionedSteppedMigration`](crate::migrations::VersionedSteppedMigration): it runs at any
+//! on-chain version below 4 and is skipped at 4 or above. Its steps return no error other than
+//! `InsufficientWeight`. A swap to PGAS that fails, for example because the PGAS asset is not
+//! registered, rolls back, is logged and leaves that account on native. Without the PGAS asset
+//! every swap fails this way: v4 still completes and puts storage version 4, so it does not run
+//! again, and the deposits it could not swap stay in native. `pre_upgrade` rejects a missing PGAS
+//! asset and `post_upgrade` rejects any account left on native, so `try-runtime` reports both.
 //!
 //! v4 declares the storage items of this pallet it reads and writes itself. It also reads
 //! `OriginalAccount` through `T::AddressMapper`, which maps the address of every contract and
@@ -1091,9 +1095,8 @@ mod tests {
 		});
 	}
 
-	/// Running v4 before the PGAS asset is registered does not fail on chain, which could freeze
-	/// it: every swap rolls back and is logged, v4 completes, and every contract keeps its native
-	/// storage deposit with no currency burned. `pre_upgrade` rejects this state instead.
+	/// Without the PGAS asset every swap rolls back and is logged: v4 completes, and every contract
+	/// keeps its native storage deposit with no currency burned. `pre_upgrade` rejects this state.
 	#[test]
 	fn phase_two_without_pgas_asset_completes_and_keeps_native_deposits() {
 		ExtBuilder::default().genesis_config(None).build().execute_with(|| {
