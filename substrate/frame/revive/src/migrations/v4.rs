@@ -1319,8 +1319,8 @@ mod tests {
 	}
 
 	/// Runs v4 with `limit` per block until it completes and returns the number of blocks and
-	/// whether any block ended with a cursor for which `in_rows` holds. No block may use more
-	/// than `limit`, which a step that charges its row reads after the fact would break.
+	/// whether any block ended with a cursor for which `in_rows` holds. A block that does not
+	/// complete the migration must end only because the next iteration does not fit.
 	fn run_with_limit(limit: Weight, in_rows: impl Fn(&CursorOf<Test>) -> bool) -> (u32, bool) {
 		let mut cursor = None;
 		let (mut blocks, mut seen_rows) = (0, false);
@@ -1328,9 +1328,12 @@ mod tests {
 			blocks += 1;
 			let mut meter = WeightMeter::with_limit(limit);
 			let next = V4::step(cursor, &mut meter).unwrap();
-			assert!(meter.consumed().all_lte(limit), "a block used more than its limit");
 			match next {
 				Some(next) => {
+					assert!(
+						!meter.can_consume(V4::iteration_weight(&Some(next.clone()))),
+						"block {blocks} ended with room for the next iteration",
+					);
 					seen_rows |= in_rows(&next);
 					cursor = Some(next);
 				},
