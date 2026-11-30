@@ -7259,8 +7259,8 @@ mod benchmarks {
 		}
 	}
 
-	/// One iteration of v4 phase 3: rewrite a legacy [`v4::old::DeletionQueue`] entry into the
-	/// new [`DeletionQueue`] format.
+	/// One iteration of v4 phase 3: rewrite a deletion-queue entry in the layout before v4 into
+	/// the [`DeletionQueue`] format.
 	///
 	/// Seeds two legacy entries and primes the cursor with the first stored entry so the benched
 	/// iteration exercises the `iter_from` path.
@@ -7268,12 +7268,12 @@ mod benchmarks {
 	fn v4_deletion_queue_step() {
 		use crate::migrations::v4;
 
-		let _ = v4::old::DeletionQueue::<T>::clear(u32::MAX, None);
+		v4::Unchecked::<T>::clear_deletion_queue();
 
 		let trie_a: TrieId = vec![0xAAu8; 16].try_into().unwrap();
 		let trie_b: TrieId = vec![0xBBu8; 24].try_into().unwrap();
-		v4::old::DeletionQueue::<T>::insert(0u32, trie_a);
-		v4::old::DeletionQueue::<T>::insert(1u32, trie_b);
+		v4::Unchecked::<T>::insert_legacy_deletion_queue_item(0, trie_a);
+		v4::Unchecked::<T>::insert_legacy_deletion_queue_item(1, trie_b);
 
 		let first = v4::Unchecked::<T>::step_3_deletion_queue(None).expect("a legacy entry");
 

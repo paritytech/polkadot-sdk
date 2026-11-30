@@ -631,8 +631,8 @@ fn phase_three_rewrites_legacy_deletion_queue_entries() {
 	ExtBuilder::default().genesis_config(None).build().execute_with(|| {
 		let trie_a: TrieId = vec![0xAA; 16].try_into().unwrap();
 		let trie_b: TrieId = vec![0xBB; 24].try_into().unwrap();
-		old::DeletionQueue::<Test>::insert(0u32, trie_a.clone());
-		old::DeletionQueue::<Test>::insert(1u32, trie_b.clone());
+		V4::insert_legacy_deletion_queue_item(0, trie_a.clone());
+		V4::insert_legacy_deletion_queue_item(1, trie_b.clone());
 		let mut q = DeletionQueueManager::<Test>::from_test_values(2, 0);
 		DeletionQueueCounter::<Test>::set(q.clone());
 		let _ = &mut q;
@@ -663,7 +663,7 @@ fn phase_three_keeps_new_format_deletion_queue_entries() {
 		let fresh: TrieId = vec![0xBB; 24].try_into().unwrap();
 		let contract = AccountId32::new([7; 32]);
 		let fresh_item = || DeletionQueueItem::<Test>::new(fresh.clone(), contract.clone());
-		old::DeletionQueue::<Test>::insert(0u32, legacy.clone());
+		V4::insert_legacy_deletion_queue_item(0, legacy.clone());
 		DeletionQueue::<Test>::insert(1u32, fresh_item());
 		NativeDepositOf::<Test>::insert(&contract, AccountId32::new([8; 32]), 100);
 		DeletionQueueCounter::<Test>::set(DeletionQueueManager::<Test>::from_test_values(2, 0));
@@ -733,7 +733,7 @@ fn try_runtime_checks_pass_on_late_switch_and_catch_extra_row() {
 		NativeDepositOf::<Test>::insert(&contract, &payer, 300);
 		// A legacy queue slot and one queued in the new format after the switch.
 		let legacy: TrieId = vec![0xAA; 16].try_into().unwrap();
-		old::DeletionQueue::<Test>::insert(0u32, legacy);
+		V4::insert_legacy_deletion_queue_item(0, legacy);
 		DeletionQueue::<Test>::insert(
 			1u32,
 			DeletionQueueItem::<Test>::new(

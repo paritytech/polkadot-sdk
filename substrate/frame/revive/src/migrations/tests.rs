@@ -252,7 +252,7 @@ fn v4_runs_below_version_four_and_is_skipped_at_version_four() {
 	let trie_id: TrieId = vec![0xAA; 16].try_into().expect("16 bytes fit a TrieId; qed");
 	ExtBuilder::default().genesis_config(None).build().execute_with(|| {
 		put_version(0);
-		v4::old::DeletionQueue::<Test>::insert(0u32, trie_id.clone());
+		v4::Unchecked::<Test>::insert_legacy_deletion_queue_item(0, trie_id.clone());
 		let mut cursor = None;
 		while let Some(next) =
 			v4::Migration::<Test>::step(cursor, &mut WeightMeter::new()).expect("v4 completes")
@@ -267,10 +267,10 @@ fn v4_runs_below_version_four_and_is_skipped_at_version_four() {
 	});
 	ExtBuilder::default().genesis_config(None).build().execute_with(|| {
 		put_version(4);
-		v4::old::DeletionQueue::<Test>::insert(0u32, trie_id.clone());
+		v4::Unchecked::<Test>::insert_legacy_deletion_queue_item(0, trie_id.clone());
 		let _guard = StorageNoopGuard::new();
 		assert_eq!(v4::Migration::<Test>::step(None, &mut WeightMeter::new()), Ok(None));
-		assert_eq!(v4::old::DeletionQueue::<Test>::get(0u32), Some(trie_id));
+		assert_eq!(v4::Unchecked::<Test>::legacy_deletion_queue_item(0), Some(trie_id));
 	});
 }
 

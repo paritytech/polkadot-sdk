@@ -77,12 +77,10 @@ use crate::{
 };
 use codec::{Decode, DecodeAll, Encode, MaxEncodedLen};
 use core::marker::PhantomData;
-use frame_support::{
-	Twox64Concat, migrations::SteppedMigrationError, storage_alias, weights::WeightMeter,
-};
+use frame_support::{migrations::SteppedMigrationError, weights::WeightMeter};
 use layout::{
 	AccountInfoOf, AccountType, CodeInfoOf, DeletionQueue, DeletionQueueItem, NativeDepositOf,
-	TrieId,
+	TrieId, legacy,
 };
 use scale_info::TypeInfo;
 use sp_core::{H160, H256};
@@ -213,7 +211,7 @@ impl<T: Config> UncheckedSteppedMigration for Unchecked<T> {
 		// Per slot: the item expected after phase 3. Legacy slots get the zero placeholder;
 		// slots already in the new format must keep their contract account.
 		let deletion_queue: BTreeMap<u32, DeletionQueueItem<T>> =
-			old::DeletionQueue::<T>::iter_keys()
+			legacy::DeletionQueue::<T>::iter_keys()
 				.filter_map(|key| match Self::legacy_trie_id(key) {
 					Some(trie_id) => {
 						Some((key, DeletionQueueItem::new(trie_id, Self::zero_account())))
@@ -258,18 +256,8 @@ impl<T: Config> UncheckedSteppedMigration for Unchecked<T> {
 	}
 }
 
-/// Pre-v4 storage layouts.
-pub(crate) mod old {
-	use super::*;
-
-	/// Pre-v4 layout: a single [`TrieId`] per slot, no associated contract account. We only
-	/// iterate it; new entries are written via [`super::layout::DeletionQueue`].
-	#[storage_alias]
-	pub(crate) type DeletionQueue<T: Config> = StorageMap<Pallet<T>, Twox64Concat, u32, TrieId>;
-}
-
 /// The storage items v4 reads or writes and the layouts of their values, as the chain holds them
-/// when v4 runs. [`old`] has the legacy layout of `DeletionQueue`.
+/// when v4 runs. [`legacy`](layout::legacy) has the layout of `DeletionQueue` before v4.
 mod layout {
 	use crate::{AccountIdOf, BalanceOf, Config, Pallet};
 	use codec::{Decode, Encode};
@@ -372,6 +360,18 @@ mod layout {
 		pub fn new(trie_id: TrieId, account_id: AccountIdOf<T>) -> Self {
 			Self { trie_id, account_id }
 		}
+	}
+
+	/// `DeletionQueue` in the layout before v4.
+	pub mod legacy {
+		use super::TrieId;
+		use crate::{Config, Pallet};
+		use frame_support::{Twox64Concat, storage_alias};
+
+		/// The slots of [`super::DeletionQueue`] in the layout before v4: a bare [`TrieId`] with
+		/// no contract account. Phase 3 rewrites each slot in the layout v4 writes.
+		#[storage_alias]
+		pub type DeletionQueue<T: Config> = StorageMap<Pallet<T>, Twox64Concat, u32, TrieId>;
 	}
 }
 
@@ -697,15 +697,15 @@ impl<T: Config> Unchecked<T> {
 	/// unchanged. Returns `None` when phase 3 finishes.
 	pub fn step_3_deletion_queue(last: Option<u32>) -> Option<u32> {
 		let mut keys = match last {
-			Some(last) => old::DeletionQueue::<T>::iter_keys_from(
-				old::DeletionQueue::<T>::hashed_key_for(last),
+			Some(last) => legacy::DeletionQueue::<T>::iter_keys_from(
+				legacy::DeletionQueue::<T>::hashed_key_for(last),
 			),
-			None => old::DeletionQueue::<T>::iter_keys(),
+			None => legacy::DeletionQueue::<T>::iter_keys(),
 		};
 
 		let key = keys.next()?;
 		if let Some(trie_id) = Self::legacy_trie_id(key) {
-			// Same physical slot as `old::DeletionQueue`; the insert overwrites the legacy value
+			// Same physical slot as `legacy::DeletionQueue`; the insert overwrites the legacy value
 			// with the new encoding.
 			DeletionQueue::<T>::insert(
 				key,
@@ -827,6 +827,23 @@ impl<T: Config> Unchecked<T> {
 	/// Test/benchmark helper.
 	pub fn has_deletion_queue_item(key: u32) -> bool {
 		DeletionQueue::<T>::get(key).is_some()
+	}
+
+	/// Remove every deletion-queue slot, in either layout. Test/benchmark helper.
+	pub fn clear_deletion_queue() {
+		let _ = legacy::DeletionQueue::<T>::clear(u32::MAX, None);
+	}
+
+	/// Store `trie_id` at deletion-queue slot `key` in the layout before v4. Test/benchmark
+	/// helper.
+	pub fn insert_legacy_deletion_queue_item(key: u32, trie_id: TrieId) {
+		legacy::DeletionQueue::<T>::insert(key, trie_id);
+	}
+
+	/// The trie id at deletion-queue slot `key` if the slot decodes in the layout before v4.
+	/// Test/benchmark helper.
+	pub fn legacy_deletion_queue_item(key: u32) -> Option<TrieId> {
+		legacy::DeletionQueue::<T>::get(key)
 	}
 }
 
