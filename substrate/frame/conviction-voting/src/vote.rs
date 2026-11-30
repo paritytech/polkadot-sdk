@@ -179,6 +179,11 @@ impl<BlockNumber: Ord + Copy + Zero, Balance: Ord + Copy + Zero> PriorLock<Block
 		self.1
 	}
 
+	/// Whether there is no prior lock.
+	pub fn is_zero(&self) -> bool {
+		self.0.is_zero() && self.1.is_zero()
+	}
+
 	pub fn rejig(&mut self, now: BlockNumber) {
 		if now >= self.0 {
 			self.0 = Zero::zero();
@@ -256,25 +261,6 @@ where
 	}
 }
 
-impl<Balance: Default + PartialEq, AccountId, BlockNumber: Zero, PollIndex, MaxVotes>
-	Voting<Balance, AccountId, BlockNumber, PollIndex, MaxVotes>
-where
-	MaxVotes: Get<u32>,
-{
-	/// Whether this value equals the voting state returned for an absent storage entry.
-	pub fn is_default(&self) -> bool {
-		match self {
-			Self::Casting(Casting { votes, delegations, prior: PriorLock(until, balance) }) => {
-				votes.is_empty() &&
-					*delegations == Delegations::default() &&
-					until.is_zero() &&
-					*balance == Balance::default()
-			},
-			Self::Delegating(_) => false,
-		}
-	}
-}
-
 impl<Balance, AccountId, BlockNumber, PollIndex, MaxVotes> AsMut<PriorLock<BlockNumber, Balance>>
 	for Voting<Balance, AccountId, BlockNumber, PollIndex, MaxVotes>
 where
@@ -309,6 +295,19 @@ where
 				votes.iter().map(|i| i.1.balance()).fold(prior.locked(), |a, i| a.max(i))
 			},
 			Voting::Delegating(Delegating { balance, prior, .. }) => *balance.max(&prior.locked()),
+		}
+	}
+
+	/// Whether nothing is recorded: the account is not delegating, has no votes, holds no
+	/// delegated voting power and has no prior lock.
+	///
+	/// An absent storage entry reads as such a value, so it does not need to be stored.
+	pub fn is_zero(&self) -> bool {
+		match self {
+			Voting::Casting(Casting { votes, delegations, prior }) => {
+				votes.is_empty() && delegations.is_zero() && prior.is_zero()
+			},
+			Voting::Delegating(_) => false,
 		}
 	}
 

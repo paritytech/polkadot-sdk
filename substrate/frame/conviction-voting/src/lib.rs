@@ -234,6 +234,8 @@ pub mod pallet {
 		ClassNeeded,
 		/// The class ID supplied is invalid.
 		BadClass,
+		/// A balance of zero cannot be delegated.
+		ZeroBalance,
 	}
 
 	#[pallet::call]
@@ -275,7 +277,7 @@ pub mod pallet {
 		/// - `conviction`: The conviction that will be attached to the delegated votes. When the
 		///   account is undelegated, the funds will be locked for the corresponding period.
 		/// - `balance`: The amount of the account's balance to be used in delegating. This must not
-		///   be more than the account's current balance.
+		///   be zero and must not be more than the account's current balance.
 		///
 		/// Emits `Delegated`.
 		///
@@ -569,31 +571,25 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 		class: &ClassOf<T, I>,
 		amount: Delegations<BalanceOf<T, I>>,
 	) -> u32 {
-		VotingFor::<T, I>::mutate_exists(who, class, |maybe_voting| {
-			let mut voting = maybe_voting.take().unwrap_or_default();
-			let votes = match &mut voting {
-				Voting::Delegating(Delegating { delegations, .. }) => {
-					// We don't support second level delegating, so we don't need to do anything
-					// more.
-					*delegations = delegations.saturating_add(amount);
-					1
-				},
-				Voting::Casting(Casting { votes, delegations, .. }) => {
-					*delegations = delegations.saturating_add(amount);
-					for &(poll_index, account_vote) in votes.iter() {
-						if let AccountVote::Standard { vote, .. } = account_vote {
-							T::Polls::access_poll(poll_index, |poll_status| {
-								if let PollStatus::Ongoing(tally, _) = poll_status {
-									tally.increase(vote.aye, amount);
-								}
-							});
-						}
+		VotingFor::<T, I>::mutate(who, class, |voting| match voting {
+			Voting::Delegating(Delegating { delegations, .. }) => {
+				// We don't support second level delegating, so we don't need to do anything more.
+				*delegations = delegations.saturating_add(amount);
+				1
+			},
+			Voting::Casting(Casting { votes, delegations, .. }) => {
+				*delegations = delegations.saturating_add(amount);
+				for &(poll_index, account_vote) in votes.iter() {
+					if let AccountVote::Standard { vote, .. } = account_vote {
+						T::Polls::access_poll(poll_index, |poll_status| {
+							if let PollStatus::Ongoing(tally, _) = poll_status {
+								tally.increase(vote.aye, amount);
+							}
+						});
 					}
-					votes.len() as u32
-				},
-			};
-			*maybe_voting = (!voting.is_default()).then_some(voting);
-			votes
+				}
+				votes.len() as u32
+			},
 		})
 	}
 
@@ -626,7 +622,7 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 					votes.len() as u32
 				},
 			};
-			*maybe_voting = (!voting.is_default()).then_some(voting);
+			*maybe_voting = (!voting.is_zero()).then_some(voting);
 			votes
 		})
 	}
@@ -643,6 +639,7 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 	) -> Result<u32, DispatchError> {
 		ensure!(who != target, Error::<T, I>::Nonsense);
 		T::Polls::classes().binary_search(&class).map_err(|_| Error::<T, I>::BadClass)?;
+		ensure!(!balance.is_zero(), Error::<T, I>::ZeroBalance);
 		ensure!(balance <= T::Currency::total_balance(&who), Error::<T, I>::InsufficientFunds);
 		let votes =
 			VotingFor::<T, I>::try_mutate(&who, &class, |voting| -> Result<u32, DispatchError> {
@@ -747,7 +744,7 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 			let mut voting = maybe_voting.take().unwrap_or_default();
 			voting.rejig(T::BlockNumberProvider::current_block_number());
 			let locked_balance = voting.locked_balance();
-			*maybe_voting = (!voting.is_default()).then_some(voting);
+			*maybe_voting = (!voting.is_zero()).then_some(voting);
 			locked_balance
 		});
 		let lock_needed = ClassLocksFor::<T, I>::mutate_exists(who, |maybe_locks| {
