@@ -2814,6 +2814,7 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:3 w:2)
 	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `MaxEncodedLen`)
+	/// Placeholder, not measured: the benchmark run replaces it.
 	fn v5_account_info_step() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `237`
@@ -2826,6 +2827,7 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	}
 	/// Storage: `Revive::NativeDepositOf` (r:3 w:2)
 	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(80), added: 2555, mode: `MaxEncodedLen`)
+	/// Placeholder, not measured: the benchmark run replaces it.
 	fn v5_native_deposit_step() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `127`
