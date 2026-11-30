@@ -1,107 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796043197966,
+  "lastUpdate": 1796052339737,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "approval-voting-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "oliver.tale-yazdi@parity.io",
-            "name": "Oliver Tale-Yazdi",
-            "username": "ggwpez"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "ae8c85544bc369d512268f3984fa9fd67340371f",
-          "message": "revive automap: batch map accounts for free (#12135)\n\nChanges:\n- Add TX to pallet revive to allow anyone to map accounts\n\nThe new TX `batch_map_accounts`:\n- Maps a batch of accounts without taking a deposit\n- Releases existing mapping deposits of accounts\n- Is free to send when at least 90% of accounts were not already mapped\n\n---------\n\nSigned-off-by: Oliver Tale-Yazdi <oliver.tale-yazdi@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Paolo La Camera <paolo@parity.io>",
-          "timestamp": "2026-05-21T08:53:27Z",
-          "tree_id": "9c46f0436cb3cd5e2a23887198726082599a3237",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/ae8c85544bc369d512268f3984fa9fd67340371f"
-        },
-        "date": 1779359785132,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 52941.40000000001,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 63629.9,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 4.531668668562712,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution/test-environment",
-            "value": 0.0000238633,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-2",
-            "value": 2.8619602222900005,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-3",
-            "value": 2.7857777004300006,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-db",
-            "value": 2.462390228880004,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel",
-            "value": 14.588627023129934,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-gather-signatures",
-            "value": 0.005301444440000001,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-0",
-            "value": 2.8003100190699985,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution",
-            "value": 0.0000238633,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-1",
-            "value": 2.806684894329999,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting/test-environment",
-            "value": 0.00002233683,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting",
-            "value": 0.00002233683,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
-            "value": 0.8662025136899324,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -49499,6 +49400,105 @@ window.BENCHMARK_DATA = {
           {
             "name": "approval-voting-parallel/approval-voting-parallel-db",
             "value": 2.362169576960002,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@novami.cz",
+            "name": "Michal Novák",
+            "username": "novami"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "59570a7ccc9fa5fa7d6769f1acc0bf88f236f7a1",
+          "message": "grandpa: stop persisting concluded rounds (#14045)\n\n# Description\n\n`Environment::concluded` writes a `grandpa_concluded_rounds` aux record\nfor every concluded round. Nothing prunes these records, and the only\nreader in this repository is the unit test of the write function.\n\nThe keys contain the round number but not the set id, and round numbers\nrestart with every authority set. The number of records is therefore\nbounded by the longest set, which means unbounded growth on chains whose\nauthority set rarely or never changes. With large signatures this\nbecomes noticeable quickly.\n\nThe record is also redundant: it is a copy of the completed round which\n`concluded` persists right after as part of the voter set state\n(`write_voter_set_state`). This PR stops writing it.\n\nFixes #13287\n\n## Integration\n\nNode operators do not have to do anything. The node no longer writes\n`grandpa_concluded_rounds` aux records. External tooling reading them\ndirectly from the database would not see new ones.\n\n## Review Notes\n\n- The voter set state keeps only the last two completed rounds, so the\nolder history is no longer available on disk. It was added in\nparitytech/substrate#4203 with a TODO to maybe answer queries on top of\nit, and I could not find such a consumer.\n- Records which are already stored are left in place. `AuxStore` cannot\niterate over keys, so removing them means constructing the keys. I can\nadd this if it is wanted.\n- The alternative is to keep a bounded number of recent records and\nprune the rest. I preferred removing the write, as it needs no\nadditional state for data without a reader.",
+          "timestamp": "2026-11-30T13:51:24Z",
+          "tree_id": "e9dfeae69e35c8863c34550f050ff1193af27aaa",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/59570a7ccc9fa5fa7d6769f1acc0bf88f236f7a1"
+        },
+        "date": 1796052310229,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 52942.7,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 63566.18999999999,
+            "unit": "KiB"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-db",
+            "value": 2.347836132949985,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
+            "value": 0.8460086391399798,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 4.571806514022886,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-gather-signatures",
+            "value": 0.005773614370000003,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-0",
+            "value": 2.7059397016000006,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution/test-environment",
+            "value": 0.00002384356,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel",
+            "value": 14.006359025459963,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting",
+            "value": 0.000022352000000000002,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-1",
+            "value": 2.677405950970001,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution",
+            "value": 0.00002384356,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting/test-environment",
+            "value": 0.000022352000000000002,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-3",
+            "value": 2.6970509692699975,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-2",
+            "value": 2.7263440171599997,
             "unit": "seconds"
           }
         ]
