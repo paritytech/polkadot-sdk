@@ -3538,11 +3538,7 @@ mod remote_test {
 				|| <Assets as fungibles::Inspect<AccountId>>::asset_exists(PGASAssetId::get());
 
 			println!("== CreatePGASAsset");
-			println!(
-				"PGAS asset registered: {}; Assets::NextAssetId {:?}",
-				asset_exists(),
-				pallet_assets::NextAssetId::<Runtime, TrustBackedAssetsInstance>::get(),
-			);
+			println!("PGAS asset registered: {}", asset_exists());
 			let created = CreatePGASAsset::on_runtime_upgrade();
 			let created_post = CreatePGASAsset::post_upgrade(Vec::new());
 			println!("weight {created:?}; post_upgrade: {created_post:?}");
