@@ -141,9 +141,8 @@ exists in the source parachain's settlement ring at accumulation time.
 
 ```rust
 enum ChannelMessage {
-    Hello { session: u32, version: u8 }, // index 0
-    CloseChannel { session: u32 },       // index 1
-    Data(Vec<u8>),                       // index 2 (only payload type in channel v1)
+    Data(Vec<u8>), // index 0
+    Close,         // index 1
 }
 
 struct Register {
@@ -152,102 +151,83 @@ struct Register {
 }
 
 enum RegisterStatus {
-    Accepting { session: u32, min: u8, max: u8, max_message_size: u32 },
-    Opened,
-    Closed { session: u32 },
+    Open { max_message_size: u32 }, // index 0
+    Closing,                        // index 1
+    Closed,                         // index 2
 }
 ```
 
-- Channel leaves are SCALE-encoded `ChannelMessage` values and register leaves are SCALE-encoded
-  `Register` values. Trailing bytes are forbidden.
-- `up_to` indicates that receiver B has consumed all channel leaves strictly below that position.
-- Encoded leaves cannot exceed 102,400 bytes.
-- Positions, cursors and session numbers only move forward, except when a chain is forced to reset.
-- If a chain loses channel state (e.g., it restarts from a new genesis), it must never reopen or
-  accept the old `num`. Its peer closes the stale channel and both sides migrate to a new `num`.
+Channel and register leaves are SCALE-encoded. Trailing bytes are forbidden. The 102,400-byte
+limit applies to the whole encoded leaf. B's `up_to` is the number of channel leaves it has
+consumed, including the terminal `Close`. A queue may still hold messages below this watermark.
 
-### XCM Binding on Domain 0
+### Lanes
 
-- Only `domain 0` channels execute payloads as XCM. On sender A, only the XCM router writes to
-  `domain 0`.
-- Sender A routes XCM to receiver B over the `domain 0` channel with the highest `num` that meets:
-  1. A wants the channel open.
-  2. The most recent register A has applied is `Opened`.
-  3. A has not sent `CloseChannel` for the current session.
-- Each `ChannelMessage::Data` leaf holds one SCALE-encoded `VersionedXcm<()>`. A encodes it with its
-  `SafeXcmVersion` until version discovery (requiring a return route from B to A) negotiates B's
-  supported version.
-- Receiver B executes every `Data` leaf received on any accepted `domain 0` channel with origin
-  `(1, Parachain(A))`. B doesn't parse the XCM when admitting the inherent, so malformed XCM is
-  still consumed and dealt with at execution.
-- XCM message order is guaranteed within a single channel `num`.
+A lane is single-use. Its `domain` identifies the channel protocol. Domain 0 identifies the XCM
+channel protocol specified here. An incompatible channel protocol needs a newly assigned domain.
+Within a domain, `num` identifies a lane. Replacing a stuck lane uses the same protocol on a
+fresh number. Both ends therefore know the wire format before opening the lane.
 
-### Lifecycle
-
-```
-            accept               Hello{s,v}                close_inbound()
-  (none) ──────────▶ Accepting ─────────────▶ Opened ────────────────────▶ Draining
-                      │  ▲  ↺ accept                │                          │
-     close_inbound()  │  │ accept     CloseChannel{s}            CloseChannel{s}
-                      │  │                          │         or close_inbound()
-                      ▼  │                          ▼                          ▼
-                     Closed ◀───────────────────────┴──────────────────────────┘
-```
-
-All channel management extrinsics require a runtime-configured privileged origin. Channel state
-entries are never deleted from storage.
+Channel management calls require a runtime-configured privileged origin. Each end keeps the
+highest number it has allocated per peer, direction and domain, even after it prunes lane state.
+Opening on A and accepting on B each require a number greater than the local last number. Gaps
+are allowed. Numbers never wrap. After a state reset, the peers must agree on a number unused by
+both and above their previous allocations. If no such number remains, no further lane can open in
+that domain for that direction and peer.
 
 ### Receiver State Transitions
 
-Here `s` is B's current session. A new `accept_open_channel` bumps it to `s + 1`. Older means any
-session below `s`.
+B accepts only a domain and lane it can handle. Acceptance fixes the maximum encoded message size
+for the life of the lane. A receiver upgrade must keep supporting that protocol and size while
+the lane is open or closing, so B can consume leaves A already sent.
 
-| Current State | Event / Leaf | Condition | Next State | Effect |
-|---|---|---|---|---|
-| `none`, `Accepting`, `Closed` | `accept_open_channel` call | — | `Accepting { s + 1 }` | Publishes updated register |
-| `Accepting` | `Hello { s, v }` | `v ∈ min..=max` | `Opened(v)` | Publishes `Opened` register |
-| `Accepting` | `Data` | Any size | `Accepting` | Consumed and ignored |
-| `Accepting` | `close_inbound` call | — | `Closed { s }` | Publishes `Closed { s }` register |
-| `Opened` | `close_inbound` call | — | `Draining` | Publishes a `Closed { s }` register and keeps consuming until A closes |
-| `Draining` | `close_inbound` call | — | `Closed { s }` | Drops any `Data` from session `s` that hasn't been consumed yet |
-| `Opened`, `Draining` | `Data` | `len <= max_message_size` | Unchanged | Consumed and queued for execution |
-| `Opened`, `Draining` | `CloseChannel { s }` | — | `Closed { s }` | Stops consuming. Any later leaves in the same inherent item are inadmissible|
-| Any watched | Older `Hello` or `CloseChannel` | Session `< s` | Unchanged | Consumed and ignored |
-| Any watched | Any other leaf | — | Unchanged | **Protocol violation.** The leaf is inadmissible and the channel halts until B upgrades |
-| Any | Any other call | — |
+| B's state | Call or next leaf | New state | Effect |
+|---|---|---|---|
+| No lane | `accept_open_channel` | Open | Start at position 0 and advertise `Open { max_message_size }`. |
+| Open | `close_inbound` | Closing | Publish `Closing` and keep consuming in order. |
+| Open or Closing | `Data` within the advertised limit | Unchanged | Consume the leaf and enqueue its data. |
+| Open or Closing | `Close` | Closed | Consume the marker, publish `Closed` and stop watching. Later leaves in the same item are inadmissible. |
+| Open or Closing | Any other leaf | Unchanged | The leaf is inadmissible. B cannot skip it, so the lane halts until B can process it or force-closes the lane. |
+| Open, Closing or Closed | `force_close_inbound` | ForceClosed | Stop watching at the current cursor. The register status is `Closed`. |
 
-- B lists a channel in `consumed_streams()` whenever the channel is `Accepting`, `Opened` or
-  `Draining` and its inbound queue is under `MaxQueueFootprint`.
-- Every time B's register state changes, B publishes
-  `Register { up_to: frontier.leaf_count, status }`.
+B lists an Open or Closing lane in `consumed_streams()` while its queue is below
+`MaxQueueFootprint`. B publishes the latest register when its status or watermark changes. Force-close
+abandons the unconsumed suffix and leaves already queued messages in place. Only B needs to distinguish ForceClosed from Closed.
 
 ### Sender
 
-- A wants a channel from the moment it calls `open()` until it calls `close()`, reading B's
-  register. After `close()`, A keeps tracking `outbound_up_to()` until `up_to == sent`.
-- A's current session `s` is the session from the latest `Accepting` or `Closed` register it applied
-  (or `0` if none).
-- `sent` is the total number of leaves A has appended to a channel.
-- A applies a `Register` leaf if it decodes and satisfies the following:
-  1. `up_to` does not decrease and `up_to <= sent`.
-  2. An `Accepting` register has `min <= max`, and either its session is newer than A's `s` or it
-     matches the `Accepting` parameters A already has stored.
-  3. A `Closed` register has a session `>= s`.
-  4. An `Opened` register only comes after A has sent `Hello { s, .. }`.
-- A stops sending `Hello` or `Data` when `sent - up_to >= MaxInFlight`. The `CloseChannel` isn't
-  held back by this rule.
-- A sends `Hello { s, v }` once per session when it calls `open()`, when it applies a register, and
-  when a runtime upgrade changes the versions it supports provided the following:
-  - A wants the channel
-  - The latest applied register is `Accepting { s }`
-  - A has not yet sent `Hello { s, .. }`
-  - Both sides share at least one supported version
-  - The sending has capacity
-- A can only send `Data` when the latest register it applied is `Opened`, it hasn't sent
-  `CloseChannel { s }`, and the encoded leaf is no bigger than `min(max_message_size, 102,400)`
-  bytes
-- When A calls `close()` or applies `Closed { s }`, if A's last handshake was `Hello { s, .. }`, A
-  sends `CloseChannel { s }` once.
+- Opening a fresh lane starts A watching B's register. Register reads may skip intermediate
+  updates. A may first see `Open`, `Closing` or `Closed`.
+- A applies a register at or above its read cursor only if the leaf decodes, `up_to` does not
+  decrease, and `up_to <= sent`, where `sent` counts all leaves appended on the lane. A applies
+  `Open` only as its first register or when its last applied register had the same
+  `Open { max_message_size }` status.
+- A may send `Data` while it wants the lane open, its latest applied register is `Open`,
+  `sent - up_to < MaxInFlight`, and the encoded leaf fits both size limits.
+- When A closes locally or applies `Closing` while it still wants the lane open, it appends one
+  final `Close` and stops sending. The credit limit does not block this marker. Applying `Closed`
+  stops sending immediately, without appending a marker.
+- After A stops sending, it continues reading B's register until `up_to == sent` or it applies
+  `Closed`. B can force-close with a partial watermark. The remaining leaves stay unacknowledged.
+
+### XCM Binding on Domain 0
+
+Only domain 0 carries XCM under this binding. Only A's XCM router writes to it. The router uses
+the latest allocated lane once A wants it open and has applied B's `Open`. A cannot open a
+replacement while it still wants the previous XCM lane open.
+
+Each `Data` carries one SCALE-encoded `VersionedXcm<()>`. XCM version discovery is independent of
+the channel protocol. A uses `SafeXcmVersion` until it learns B's supported XCM version over a
+return route. B admits the data without parsing the XCM and queues it for execution in lane order
+with origin `(1, Parachain(A))`. Malformed XCM is consumed and handled at execution.
+
+- **Orderly handover.** On domain 0, A appends `Close` on lane 0. B consumes all earlier data
+  before the marker.
+  Even after publishing `Closed`, B waits for lane 0's execution queue to empty before accepting
+  lane 1. A can then send on lane 1 once it reads B's new `Open`. This preserves execution order.
+- **Forced handover.** If a leaf on lane 0 is unavailable, or the lane is already Closed with a
+  stuck execution queue, B can force-close it and accept lane 1 immediately. Lane 1 can execute
+  before messages still queued on lane 0. Data that B never consumed on lane 0 is abandoned.
 
 ## 5. Parachain Runtime
 
@@ -290,7 +270,7 @@ struct Interval {
 
 | Constant | Meaning |
 |---|---|
-| `MaxInFlight` | Maximum unacknowledged leaves (`sent - up_to`) per outbound channel. |
+| `MaxInFlight` | Unacknowledged leaves (`sent - up_to`) at which A stops sending `Data`. |
 | `MaxQueueFootprint` | Maximum ready pages in an inbound channel's message queue. |
 | `MaxTouchedStreams` | Maximum streams a single block's inherent may read. |
 | `MaxInboundMessagesPerItem` | Maximum payloads allowed in a single inherent stream entry. |
@@ -495,7 +475,7 @@ authenticity under `under`.
 | Missing lift or unprovable anchor on resubmission | Collator | Drop block and its descendants | Latency |
 | Declared `TargetRoot` missing from source's ring | Accumulate | Reject candidate and descendants | Latency |
 | Source parachain deregistered | Collator | Stop consuming; drop unlifted blocks | Unconsumed tail messages lost |
-| Invalid channel leaf sequence/format | Receiver runtime | Reject leaf as inadmissible; stop channel | Channel halts until B upgrades |
+| Invalid channel leaf sequence/format | Receiver runtime | Reject leaf as inadmissible; stop channel | Lane halts until B can process the leaf or force-closes the lane |
 | Host call misuse or invalid lift proof | Refine | Panic (misuse logged in `parachain_log`) | Candidate rejected |
 
 
@@ -515,10 +495,10 @@ authenticity under `under`.
 - **Dead receivers:** If B stops consuming permanently, messages remain undelivered and A's channel
   eventually stalls at `MaxInFlight`.
 - **Lost archives:** If all sender archive nodes lose unconsumed payloads, those messages are
-  unrecoverable. B must call `close_inbound` until `Closed` and coordinate a new channel `num`.
+  unrecoverable. B can force-close the lane and coordinate a fresh number with A.
 - **Forced head resets:** `ParachainSetHead` preserves the settlement ring. If B accumulates
   consumption past A's reset point (or if A's runtime rewrites a stream), the channel halts once the
-  histories diverge. Recovery requires closing the channel and opening a new `num`.
+  histories diverge. B can force-close the stale lane and the peers can resume on a fresh number.
 - **ParaId Reuse:** Coretime must never reassign a deregistered `ParaId` (to prevent inheriting
   stale channels/XCM origins) and must never assign IDs below `2000` to non-system chains.
 
