@@ -587,8 +587,12 @@ fn best_effort_release_below_ed_does_not_lose_funds() {
 		assert_eq!(Balances::balance_on_hold(&TestId::Foo, &1), 4);
 		assert_eq!(Balances::total_issuance(), 4);
 
-		// Only 4 are held, which is below ED, so nothing can be released.
-		assert_noop!(Balances::release(&TestId::Foo, &1, 10, BestEffort), TokenError::CannotCreate);
+		// Only 4 are held, which `release` correctly caps the request (10) down to. The
+		// account's provider reference means it isn't new, so crediting those 4 back to free
+		// succeeds even though the result (4) stays below ED.
+		assert_eq!(Balances::release(&TestId::Foo, &1, 10, BestEffort), Ok(4));
+		assert_eq!(Balances::balance(&1), 4);
+		assert_eq!(Balances::balance_on_hold(&TestId::Foo, &1), 0);
 		assert_eq!(Balances::total_balance(&1), Balances::total_issuance());
 	});
 }
