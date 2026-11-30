@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796058456343,
+  "lastUpdate": 1796063278732,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -273023,6 +273023,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 2445556308,
             "range": "± 27400485",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "1728078+michalkucharczyk@users.noreply.github.com",
+            "name": "Michal Kucharczyk",
+            "username": "michalkucharczyk"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "5f89c5a7fe6f704220576adaad12ef63fbe54e04",
+          "message": "fatxpool: fix dropped watcher leaking entries (#14035)\n\nI found this problem while analyzing logs from an Asset Hub collator:\n3.37 million `reason=Viewless` lines (about a quarter of the log) for\njust 49 transactions, none of which were still in the pool.\n\nOne of them, replaced by a higher-priority transaction (lines trimmed):\n\n```\n13:01:59.617 dropped_watcher: handle_event: event:(0xf462…caba7, Ready) from:0x464e…90bb ready_views:None\n13:02:00.167 dropped_watcher: handle_event: event:(0xf462…caba7, Usurped(0xa050…9850)) from:0x464e…90bb ready_views:Some({0x464e…90bb})\n13:02:00.167 fatp::dropped notification, removing tx_hash=0xf462…caba7 reason=Usurped(0xa050…9850)\n13:02:00.167 mempool::remove_transaction tx_hash=0xf462…caba7\n13:02:03.461 [0xf462…caba7] dropped_watcher: Command::RemoveView ready views: {0x464e…90bb}\n13:02:36.178 fatp::dropped notification, removing tx_hash=0xf462…caba7 reason=Viewless\n13:02:36.178 [0xf462…caba7] dropped_watcher: Command::RemoveView ready views: {}\n13:02:36.178 fatp::dropped notification, removing tx_hash=0xf462…caba7 reason=Viewless\n13:02:36.178 [0xf462…caba7] dropped_watcher: Command::RemoveView ready views: {}\n13:02:36.178 fatp::dropped notification, removing tx_hash=0xf462…caba7 reason=Viewless\n… 80,888 times, until the node was restarted two days later\n```\n\n#### Problem\n\nThe dropped watcher only forgets a transaction on\n`Command::RemoveTransactions`, which is sent on finalization, finality\ntimeout and mempool revalidation. It is not sent when a transaction is\nusurped, dropped by limits, invalid, or removed through\n`report_invalid`. Such a transaction leaves the mempool but its entry\nstays in the watcher.\n\nSince #11731 the watcher emits `Viewless` on every view removal for each\nready entry with no views. A leaked entry has no views for good, so it\nis re-emitted until restart. The events are ignored (the transaction is\nnot in the mempool), so nothing is lost, but the map only grows.\n\n#### Fix\n\n- `dropped_monitor_task` and `report_invalid` now remove the transaction\nfrom the dropped watcher when they remove it from the mempool.\n- A `Viewless` event for a transaction that is not in the mempool\nremoves it from the dropped watcher and is logged at debug level.",
+          "timestamp": "2026-11-30T17:09:00Z",
+          "tree_id": "4a7050e2b7e56c2b46b4df8e9f70b9d58ce6a42a",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/5f89c5a7fe6f704220576adaad12ef63fbe54e04"
+        },
+        "date": 1796063245536,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 4442387,
+            "range": "± 72088",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 317376,
+            "range": "± 2756",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 4203467,
+            "range": "± 48079",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 395905,
+            "range": "± 6329",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 5133645,
+            "range": "± 81338",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 953356,
+            "range": "± 12227",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 10993816,
+            "range": "± 95867",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 5216169,
+            "range": "± 78606",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 47950339,
+            "range": "± 668500",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 40242696,
+            "range": "± 569272",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 394049029,
+            "range": "± 4163014",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 313408870,
+            "range": "± 2087064",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 2648396222,
+            "range": "± 13368094",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 2372318564,
+            "range": "± 12357744",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 3698085,
+            "range": "± 37490",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 2028588,
+            "range": "± 13080",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 3832570,
+            "range": "± 45835",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 2123139,
+            "range": "± 22554",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 4627258,
+            "range": "± 52577",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2494688,
+            "range": "± 14080",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 8947569,
+            "range": "± 145256",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 6018905,
+            "range": "± 98482",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 45043201,
+            "range": "± 407923",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 39045350,
+            "range": "± 368793",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 336653542,
+            "range": "± 3505565",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 302062810,
+            "range": "± 1966587",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 2784499384,
+            "range": "± 54392997",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 2460317812,
+            "range": "± 11344820",
             "unit": "ns/iter"
           }
         ]
