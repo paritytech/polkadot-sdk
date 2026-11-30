@@ -5,7 +5,8 @@ doc:
     The pallet's multi-block migrations now run in storage version order. Migration v4 is fixed
     for runtimes that enabled `PGasDeposit` before running it. `AccountInfoOf` and
     `NativeDepositOf` use `Blake2_128Concat`, like `System::Account`, and the new migration v5
-    moves their rows. While a multi-block migration runs, the pallet refuses state changes.
+    moves their rows. While a multi-block migration runs, the pallet refuses calls,
+    instantiations, code upload and removal, and `set_code`.
 
     Storage version and migration order
 
@@ -27,6 +28,17 @@ doc:
     ```
 
     asset-hub-westend lists both after v3.
+
+    Asset Hub Westend
+
+    asset-hub-westend gets the single-block migration `CreatePGASAsset`. It creates the PGAS
+    asset (`PGASAssetId`) when the asset does not exist, with the parameters of the genesis
+    preset: owner, issuer, admin and freezer `PGASAssetOwner`, sufficient, minimum balance 1. It
+    uses `force_create` from the root origin, which takes no deposit. As with any `force_create`,
+    a set `Assets::NextAssetId` at or below the PGAS id moves past it. An existing asset is left
+    unchanged. Single-block migrations run before the multi-block migrations start, so v4 finds
+    the asset. Under `try-runtime`, its `post_upgrade` fails when the asset is missing or has
+    another owner.
 
     A chain that completed v4 before this change has the v4 migration id in the `Historic` set
     of `pallet_migrations`. v4 is then skipped and does not put version 4. Such a runtime puts
@@ -66,8 +78,9 @@ doc:
       swap or a queue slot) at its own benchmarked weight.
 
     Before scheduling v4:
-    - Register the PGAS asset. Without it every swap fails, is logged and is skipped. v4 still
-      completes and puts version 4, so it does not run again and those deposits stay in native.
+    - Register the PGAS asset, in the same upgrade at the latest. Without it every swap with
+      native to convert fails, is logged and is skipped. v4 still completes and puts version 4,
+      so it does not run again and those deposits stay in native.
     - Run the `try-runtime` checks: `pre_upgrade` rejects a missing PGAS asset and
       `post_upgrade` rejects an account left on native.
     - `migrations::v4::Cursor` is now generic (use `CursorOf<T>`) and has new variants.
@@ -120,8 +133,11 @@ doc:
     of calls and instantiations are still served. Until v5 has moved a row, dry runs and
     runtime API reads look the row up under its new key, so an account or a native deposit can
     read as absent until the migration completes.
+
+    On Asset Hub Westend the upgrade creates the PGAS asset (id 80716583) if it does not exist,
+    before the multi-block migrations start.
 crates:
 - name: pallet-revive
   bump: major
 - name: asset-hub-westend-runtime
-  bump: patch
+  bump: minor
