@@ -270,7 +270,7 @@ impl PeersTopology {
 		if !self.connected.contains(key, peer) {
 			return false;
 		}
-		
+
 		let local = (self.local_key, self.local_peer);
 		let k = self.config.replication_factor.get();
 		if is_peer_topic_affine(&self.discovered_index, local, (key, *peer), k, topic) {
@@ -280,7 +280,7 @@ impl PeersTopology {
 		if xor_distance(*topic, key) >= xor_distance(*topic, self.local_key) {
 			return false;
 		}
-		
+
 		self.routing_targets(topic).contains(peer)
 	}
 
@@ -1119,8 +1119,8 @@ mod tests {
 					.filter(|q| **q != peer)
 					.filter(|q| cmp_distance_then_peer(topic, q, &peer) == Ordering::Less)
 					.count() + usize::from(
-						cmp_distance_then_peer(topic, &local, &peer) == Ordering::Less,
-					);
+					cmp_distance_then_peer(topic, &local, &peer) == Ordering::Less,
+				);
 				if closer_entries < 5 {
 					expected.push(peer);
 				} else if distance_to(topic, &peer) < local_distance {
