@@ -27,4 +27,4 @@ doc:
     exactly once. Minting such an asset is still rejected.
 crates:
 - name: pallet-assets
-  bump: patch
+  bump: minor
