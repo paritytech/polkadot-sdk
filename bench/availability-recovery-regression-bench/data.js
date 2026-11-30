@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796000090518,
+  "lastUpdate": 1796033270634,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "60601340+lexnv@users.noreply.github.com",
-            "name": "Alexandru Vasile",
-            "username": "lexnv"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "4efb36878825839d3a4da381ac95073d6f6300d8",
-          "message": "net: Update litep2p to v0.14.0 (#12049)\n\nThis PR updates litep2p to the latest release.\n\n- multihash needs a new const generic \n- multihash erorr is opaque without public variants\n- litep2p re exports no longer have the `Identity` variant, which is\nhandled via a local constant\n\nLitep2pProtocol and Libp2pProtocol now are deduced to the same type,\ntherefore the LiteP2pProtocol to/from Protocol is no longer needed.\nSmall other changes revolve around the fact that Protocol::p2p now\ncontains a peerID rather than a multihash.\n\n## Next Steps\n\n- [x] local node testing\n\n## [0.14.0] - 2026-05-11\n\nThis release updates several core dependencies, aligns clippy rules with\nthe latest Rust version, and enhances observability for notification\nprotocols.\n\nNotably, this version introduces a breaking change to error handling:\nthe `PeerId::from_bytes` method now returns a specialized `ParseError`\ninstead of a `multihash::Error`.\n\n### Changed\n\n- deps: upgrade multiaddr 0.18, multihash 0.19, libp2p 0.56\n([#564](https://github.com/paritytech/litep2p/pull/564))\n\n### Fixed\n\n- fix clippy errors and warnings\n([#565](https://github.com/paritytech/litep2p/pull/565))\n\n### Added\n\n- notification: Expose protocol name through trace logs\n([#563](https://github.com/paritytech/litep2p/pull/563))\n\n---------\n\nSigned-off-by: Alexandru Vasile <alexandru.vasile@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-22T10:07:30Z",
-          "tree_id": "f813b01796dc65697064be5379dc7cc67d390115",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/4efb36878825839d3a4da381ac95073d6f6300d8"
-        },
-        "date": 1779451385375,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.1425934253,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.972202377233334,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-recovery",
             "value": 11.828516148233335,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "git@kchr.de",
+            "name": "Bastian Köcher",
+            "username": "bkchr"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "066955d9baae96705f2bcf651d79a008cb180d10",
+          "message": "rpc-v2: `chainHead` use `RuntimeUpgraded` digest to determine if the runtime changed (#13962)\n\nBefore we were comparing the `spec_version` of the block against the\nparent block. Using the `RuntimeUpgraded` digest was exactly introduced\nfor this reason, so we can directly use it here.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-11-30T08:03:16Z",
+          "tree_id": "0d52afd6a96ed1864ce892b390220e5f603ecfdf",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/066955d9baae96705f2bcf651d79a008cb180d10"
+        },
+        "date": 1796033232590,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 11.646853475000002,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.13002637843333337,
             "unit": "seconds"
           }
         ]
