@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796066820378,
+  "lastUpdate": 1796073428521,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "tim@sparse.tech",
-            "name": "Tim Nieradzik",
-            "username": "tindzk"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "2f6033f32cdfe20629189c223459d39fe8278b68",
-          "message": "frame-benchmarking: allow 2-point slope fits in `min_squares_iqr` (#12075)\n\n# Description\n\na33b7c2e36 short-circuits `min_squares_iqr` to `median_value` whenever\n`r.len() <= 2` to avoid OLS panics on `--steps=1 --repeats=1`. That\nfallback also catches the case where two samples sit at different\nx-values, where the slope is exactly determined. However, benchmarks\nwhose valid sample set is narrowed to two values (e.g. by\n`BenchmarkError::Skip` filtering a `Linear<lo, hi>` parameter) lose\ntheir linear component.\n\nRoute the `r.len() <= 2` fallback through `median_slopes` instead, which\nfits a slope exactly from two samples at different x-values. The\ndegenerate \"all samples share one x\" case now surfaces an explicit error\nfrom `median_slopes`'s own check.\n\n## Integration\n\nNo API or storage changes. Downstream runtimes do not need to update\ncode.\n\nRegenerating weights may produce different values for benchmarks whose\nvalid sample set is exactly 2 points at distinct x-values. The resulting\nweight expression will now include a linear component fitted via\n`median_slopes` instead of falling back to the constant median.\n\nBenchmarks whose 2 remaining samples share an x-value will now fail with\nan explicit `median_slopes` error rather than returning the median. If\nyou see this, broaden the parameter range or increase\n`--steps`/`--repeats` so more than one distinct x-value is sampled.\n\n## Review Notes\n\n`min_squares_iqr` had a single guard combining two unrelated\nshort-circuits:\n\n```rust\nif r[0].components.is_empty() || r.len() <= 2 {\n    return Self::median_value(r, selector);\n}\n```\n\nThe `components.is_empty()` branch is correct: a benchmark with no\nparameters has no slope to fit, so a constant median should be returned.\nThe `r.len() <= 2` branch was a workaround for `linregress`'s OLS fit,\nwhich is under-determined with two samples and one intercept + one slope\nvariable. Both cases fell through to the same `median_value` call, which\ndrops slopes entirely.\n\nThe no-components fallback is kept on `median_value`, while `r.len() <=\n2` is routed to `median_slopes` instead. `median_slopes` is well-suited:\nit forms the pairwise slope list `(y_i - y_j) / (x_i - x_j)` over\nsamples with distinct x-values, takes the median, then derives the\nintercept from per-sample offsets. With exactly two distinct-x samples\nthe slope list has length 1, so the median is the exact slope. No\nregression is needed.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Shawn Tabrizi <shawntabrizi@gmail.com>\nCo-authored-by: Guillaume Thiolliere <gui.thiolliere@gmail.com>",
-          "timestamp": "2026-05-20T07:28:31Z",
-          "tree_id": "f0a202d9205ec75ca43087a77b05b3780f5d9650",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/2f6033f32cdfe20629189c223459d39fe8278b68"
-        },
-        "date": 1779268237914,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010770799089999991,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009605728449999986,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.0026095796699999994,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-coordinator",
             "value": 0.002607326669999999,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "alex.theissen@me.com",
+            "name": "Alexander Theißen",
+            "username": "athei"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "e5e0ca2974f320320fd8ba3dfd2abfa977075c67",
+          "message": "pallet-revive: count instantiation cost in the storage size integrity check (#13992)\n\nCloses #13883.\n\n`integrity_test` bounded immutable data by dividing the block weight by\nthe `set_immutable_data` charge alone. That left the check within a few\npercent of its limit, so the normal difference between benchmark\nmachines decided whether it passed. The benchmark is not particularly\nnoisy; the headroom was very tight.\n\n`set_immutable_data` works only in a constructor and stores under the\ncontract's own address, so each stored value also costs one\ninstantiation. Counting it lowers the immutable data term on\nasset-hub-westend from 169.9 MB to 11.6 MB. The check also counts\nruntime code stored by EVM contract creation. The upper bound goes from\n179.9 MB to 70.4 MB of the 201.3 MB budget, and the headroom from 21 MB\nto 131 MB.\n\n## Changes\n\n- The immutable term divides by `SetImmutableData(IMMUTABLE_BYTES)` plus\nthe cheapest instantiation (nested `instantiate` or one of the\ninstantiate extrinsics).\n- Bytes per instantiation include the real `ImmutableDataOf` key (52\nbytes, was 32) and the `AccountInfoOf`, `frame_system::Account` and\n`NativeDepositOf` entries it creates. Entries of the currency and asset\npallets are not counted.\n- The `set_storage` term multiplied the item size into the divisor. It\nnow multiplies the number of writes, and prices a write as the cheapest\nsequence that stores a new item (a cold write, or a cold touch of the\nempty slot followed by a hot write).\n- EVM runtime code is counted: each `CREATE`, `CREATE2` or instantiate\nextrinsic with EVM code stores up to `MAX_CODE_SIZE` (24,576) bytes plus\nits `CodeInfoOf` entry and the contract account. The term divides by the\ncheapest of the `CREATE` charge and the instantiate extrinsics, and is 0\nwhen `AllowEVMBytecode` is false.\n- All terms (events, storage, immutable data, EVM code) divide by\nref_time only. Storage weight reclaim replaces the charged proof size\nwith the measured one, so the benchmarked proof size does not bound the\ncount.\n\nNo change to weights, benchmarks or the charge of any syscall. Actual\nmemory use is unchanged: the old bound assumed about 41,000 immutable\nvalues per block, where 2,448 instantiations fit.\n\n## Result\n\nThe check computes an upper bound on the bytes of new storage one block\ncan write: the number of writes its ref_time pays for, times the bytes\nper write. It asserts that the sum fits the storage budget, `(PVFMemory\n- RuntimeMemory) / 2`.\n\nasset-hub-westend, in bytes:\n\n| | Before | After |\n|---|---|---|\n| Contract storage: items per block × bytes per item | 1 | 15,039 × 560\n= 8,421,840 |\n| Immutable data: values per block × bytes per value | 41,154 × 4,128 =\n169,883,712 | 2,448 × 4,753 = 11,635,344 |\n| EVM runtime code: creates per block × bytes per create | not counted |\n1,589 × 25,378 = 40,325,642 |\n| Ethereum block builder (fixed size) | 10,027,842 | 10,027,842 |\n| **Upper bound** (sum of the four) | 179,911,555 | 70,410,668 |\n| **Storage budget** (512 MiB − 128 MiB) / 2 | 201,326,592 | 201,326,592\n|\n| **Headroom** (budget − upper bound) | 21,415,037 | 130,915,924 |\n\n- Contract storage was 1 before because the item size was multiplied\ninto the divisor.\n- Bytes per item: 416 value + 144 key. Bytes per immutable value: 4,096\nvalue + 52 key + 605 for the entries the instantiation creates (before:\n4,096 + 32).\n- Bytes per create: 24,576 code + 4 length prefix + 128 keys + 65\n`CodeInfo` + 605 for the instantiation entries.\n- Immutable values per block drop from 41,154 to 2,448 because each one\nnow pays for an instantiation.\n\nkitchensink after the change: upper bound 79,150,404 of 201,326,592.\nEvents are checked on their own against the same budget and are\nunchanged (5,515,776 on asset-hub-westend, 7,026,048 on kitchensink).\n\nThe headroom is what limits bounded by this check can use:\n`IMMUTABLE_BYTES`, `STORAGE_BYTES`, the block ref_time, or a lower\n`PVFMemory`.\n\n## Why no minimum weight\n\nThe issue proposes a floor on the `seal_set_immutable_data` weight. It\nis not needed.\n\n- The slope's standard error is 0 to 1 ps. Results group by machine: 345\nto 453 ps per byte on the i9, 411 to 594 on QEMU.\n- The benchmarked part is 3 to 5 us of a 34 to 36 us charge; the rest is\nthe DB write. A 1.5 us machine difference moved the old bound by 4%,\nwhich was more than its headroom.\n- With the instantiation counted, the same difference moves the bound by\nless than 0.3% of an 11.6 MB term.\n\n## Validation\n\n- With base and slope of `seal_set_immutable_data` set to 0 in the\nasset-hub-westend weights, `runtime_integrity_tests` fails on master\n(208,390,627 > 201,326,592) and passes with this change.\n- `runtime_integrity_tests` pass for asset-hub-westend, kitchensink,\nrevive-dev-runtime, penpal, pallet-revive and the precompile crates that\nmock it.",
+          "timestamp": "2026-11-30T19:37:07Z",
+          "tree_id": "54aa6fa3266ae0c0bc1f085cfac9337e98aedf29",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/e5e0ca2974f320320fd8ba3dfd2abfa977075c67"
+        },
+        "date": 1796073394737,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.009653606130000004,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.0025527389400000003,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009272834099999988,
             "unit": "seconds"
           }
         ]
