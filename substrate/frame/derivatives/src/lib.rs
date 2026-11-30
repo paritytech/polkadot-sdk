@@ -423,8 +423,7 @@ where
 /// and can't be computed from one another.
 pub struct StoreMapping<CreateOp>(PhantomData<CreateOp>);
 impl<CreateOp, Original, Derivative>
-	Create<DeriveAndReportId<Original, Option<SaveMappingTo<Derivative>>>>
-	for StoreMapping<CreateOp>
+	Create<DeriveAndReportId<Original, Option<SaveMappingTo<Derivative>>>> for StoreMapping<CreateOp>
 where
 	CreateOp: Create<DeriveAndReportId<Original, Derivative>>,
 {
