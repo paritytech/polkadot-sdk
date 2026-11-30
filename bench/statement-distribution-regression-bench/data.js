@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796000258764,
+  "lastUpdate": 1796033435611,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "48632512+s0me0ne-unkn0wn@users.noreply.github.com",
-            "name": "s0me0ne-unkn0wn",
-            "username": "s0me0ne-unkn0wn"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "a809dd9d76250af2778744f77dc52ccc6627e589",
-          "message": "Refactor statement store index locking: stage 1 (#11480)\n\nImplements stage 1 changes from #10910.\n\nThe single `Index` struct with one `RwLock` was split into two\nindependent structures with separate locks:\n\n`ReadIndex` (topic/key-based filtering):\n- `by_topic` - topic to statement hash mapping\n- `by_dec_key` - decryption key to statement hash mapping  \n- `topics_and_keys` - reverse mapping for cleanup\n\n`WriteIndex` (constraint checking, entries, accounts):\n- `entries`, `expired`, `accounts`,\n`accounts_to_check_for_expiry_stmts`, `recent`, `options`, `total_size`\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Alexandru Gheorghe <49718502+alexggh@users.noreply.github.com>",
-          "timestamp": "2026-05-19T19:44:03Z",
-          "tree_id": "c23f20e315507fe42199988e96945dd5c57f0a9a",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/a809dd9d76250af2778744f77dc52ccc6627e589"
-        },
-        "date": 1779227491681,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.07999999999998,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.09210158845799997,
-            "unit": "seconds"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.039086327806,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.09289274478399996,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "git@kchr.de",
+            "name": "Bastian Köcher",
+            "username": "bkchr"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "066955d9baae96705f2bcf651d79a008cb180d10",
+          "message": "rpc-v2: `chainHead` use `RuntimeUpgraded` digest to determine if the runtime changed (#13962)\n\nBefore we were comparing the `spec_version` of the block against the\nparent block. Using the `RuntimeUpgraded` digest was exactly introduced\nfor this reason, so we can directly use it here.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-11-30T08:03:16Z",
+          "tree_id": "0d52afd6a96ed1864ce892b390220e5f603ecfdf",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/066955d9baae96705f2bcf651d79a008cb180d10"
+        },
+        "date": 1796033398277,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 128.18,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.09122183899599992,
+            "unit": "seconds"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.03911809947600003,
             "unit": "seconds"
           }
         ]
