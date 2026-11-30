@@ -30,7 +30,7 @@
 //!   it runs.
 //! - The change that adds a migration bumps the pallet's in-code `STORAGE_VERSION` to the version
 //!   the migration produces.
-//! - v1 to v3 predate this scheme and neither read nor write the storage version. Every chain is
+//! - v2 and v3 predate this scheme and neither read nor write the storage version. Every chain is
 //!   assumed to have run them. They cannot be brought under it: every chain is at version 0
 //!   whichever of them it ran, and a migration that wrote a lower version on a chain already past
 //!   it would move the version backwards.

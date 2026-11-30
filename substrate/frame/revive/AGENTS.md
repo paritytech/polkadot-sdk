@@ -142,7 +142,7 @@ recorded as executed. A new migration is a `VersionedSteppedMigration` around an
 `UncheckedSteppedMigration`, and the change that adds it bumps `STORAGE_VERSION` to the version it
 produces. The wrapper owns the version check and the version write, so a migration author
 implements only the inner trait, including its `try-runtime` checks. The
-[migrations module](src/migrations.rs) documents the scheme and why v1 to v3 are outside it.
+[migrations module](src/migrations.rs) documents the scheme and why v2 and v3 are outside it.
 
 A migration declares the storage items it touches with its own `#[storage_alias]` and its own copies
 of the value types it decodes or encodes, as they are at the version it starts from. It does not
