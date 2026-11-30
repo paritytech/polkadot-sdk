@@ -264,6 +264,26 @@ impl PeersTopology {
 		targets
 	}
 
+	/// Whether `peer` is one of `routing_targets(topic)`.
+	pub fn is_routing_target(&self, topic: Topic, peer: &PeerId) -> bool {
+		let Some(key) = self.discovered.get(peer).map(|info| info.key) else { return false };
+		if !self.connected.contains(key, peer) {
+			return false;
+		}
+		
+		let local = (self.local_key, self.local_peer);
+		let k = self.config.replication_factor.get();
+		if is_peer_topic_affine(&self.discovered_index, local, (key, *peer), k, topic) {
+			return true;
+		}
+
+		if xor_distance(*topic, key) >= xor_distance(*topic, self.local_key) {
+			return false;
+		}
+		
+		self.routing_targets(topic).contains(peer)
+	}
+
 	/// The connected peers, farthest from the local node first.
 	pub fn connected_farthest_first(&self) -> Vec<PeerId> {
 		// The peer farthest from a key is the one closest to the key's complement.
@@ -538,6 +558,7 @@ impl DhtAffinity {
 mod tests {
 	use super::*;
 	use crate::test_helpers::{peer, statement_on, topic, topology_config};
+	use rand::{rngs::StdRng, Rng, SeedableRng};
 	use std::cmp::Ordering;
 
 	fn distance_to(topic: Topic, peer: &PeerId) -> [u8; 32] {
@@ -1098,8 +1119,8 @@ mod tests {
 					.filter(|q| **q != peer)
 					.filter(|q| cmp_distance_then_peer(topic, q, &peer) == Ordering::Less)
 					.count() + usize::from(
-					cmp_distance_then_peer(topic, &local, &peer) == Ordering::Less,
-				);
+						cmp_distance_then_peer(topic, &local, &peer) == Ordering::Less,
+					);
 				if closer_entries < 5 {
 					expected.push(peer);
 				} else if distance_to(topic, &peer) < local_distance {
@@ -1112,7 +1133,80 @@ mod tests {
 				}
 			}
 			assert_eq!(topology.routing_targets(topic), expected);
+			for (peer, ..) in &records {
+				assert_eq!(topology.is_routing_target(topic, peer), expected.contains(peer));
+			}
+			assert!(!topology.is_routing_target(topic, &local));
 		}
+	}
+
+	#[test]
+	fn is_routing_target_matches_routing_targets() {
+		fn random_peer(rng: &mut StdRng) -> PeerId {
+			let mut bytes = [0u8; 34];
+			bytes[1] = 32;
+			rng.fill(&mut bytes[2..]);
+			PeerId::from_bytes(&bytes).expect("identity multihash peer id")
+		}
+
+		let mut rng = StdRng::seed_from_u64(13980);
+		let (mut as_replica, mut as_non_replica) = (0, 0);
+		let (mut targets, mut non_targets) = (0, 0);
+		let mut beyond_gossip_target = 0;
+
+		for _ in 0..200 {
+			let local = random_peer(&mut rng);
+			let config = topology_config(rng.gen_range(1..=6), rng.gen_range(1..=4));
+			let mut topology = PeersTopology::new(local, config);
+			let peers: Vec<PeerId> =
+				(0..rng.gen_range(0..60)).map(|_| random_peer(&mut rng)).collect();
+
+			for peer in &peers {
+				for _ in 0..rng.gen_range(1..=4) {
+					match rng.gen_range(0..7) {
+						0 => topology.on_peers_discovered([*peer]),
+						1 => topology.on_peer_identified(*peer, true),
+						2 => topology.on_peer_identified(*peer, false),
+						3 => topology.on_substream_opened(*peer),
+						4 => topology.on_substream_closed(*peer),
+						5 => topology.on_peer_without_dht(*peer),
+						_ => {
+							topology.on_light_peer(*peer);
+						},
+					}
+				}
+			}
+
+			for _ in 0..16 {
+				let topic = Topic(rng.gen());
+				let expected = topology.routing_targets(topic);
+				if topology.is_replica_for(topic) {
+					as_replica += 1;
+				} else {
+					as_non_replica += 1;
+				}
+				let local_distance = distance_to(topic, &local);
+				for peer in peers.iter().chain([&local]) {
+					let is_target = expected.contains(peer);
+					assert_eq!(topology.is_routing_target(topic, peer), is_target);
+					if is_target {
+						targets += 1;
+					} else {
+						non_targets += 1;
+						if topology.connected_peers().any(|connected| connected == *peer) &&
+							distance_to(topic, peer) < local_distance
+						{
+							beyond_gossip_target += 1;
+						}
+					}
+				}
+				assert!(!topology.is_routing_target(topic, &random_peer(&mut rng)));
+			}
+		}
+
+		assert!(as_replica > 100 && as_non_replica > 100, "{as_replica} {as_non_replica}");
+		assert!(targets > 1000 && non_targets > 1000, "{targets} {non_targets}");
+		assert!(beyond_gossip_target > 100, "{beyond_gossip_target}");
 	}
 
 	#[test]
