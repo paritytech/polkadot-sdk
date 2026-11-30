@@ -44,9 +44,9 @@
 //! payer, and nothing bounds how many. Every iteration of a step therefore does one item of work
 //! and is charged its own benchmarked weight: a code entry, an account, one row, the swap once
 //! the rows are summed, or a deletion-queue slot. The cursor keeps the payer of the last row read
-//! and the native summed so far ([`RowSum`](crate::migrations::v4::RowSum)), and nothing is
-//! written until the swap. Revive refuses state changes while migrations run, so the rows cannot
-//! change between iterations.
+//! and the native summed so far ([`crate::migrations::v4::RowSum`]), and nothing is written until
+//! the swap. Revive refuses state changes while migrations run, so the rows cannot change between
+//! iterations.
 //!
 //! Phase 3 rewrites the [`crate::DeletionQueue`] entries from their old `TrieId` value into the
 //! new `DeletionQueueItem` format. Entries already in the new format, queued by
@@ -58,13 +58,13 @@
 //! default `()` backend); only phase 3 runs in that case.
 //!
 //! Whether v4 runs is decided by the storage version check of
-//! [`VersionedSteppedMigration`](crate::migrations::VersionedSteppedMigration): it runs at any
-//! on-chain version below 4 and is skipped at 4 or above. Its steps return no error other than
-//! `InsufficientWeight`. A swap to PGAS that fails, for example because the PGAS asset is not
-//! registered, rolls back, is logged and leaves that account on native. Without the PGAS asset
-//! every swap fails this way: v4 still completes and puts storage version 4, so it does not run
-//! again, and the deposits it could not swap stay in native. `pre_upgrade` rejects a missing PGAS
-//! asset and `post_upgrade` rejects any account left on native, so `try-runtime` reports both.
+//! [`crate::migrations::VersionedSteppedMigration`]: it runs at any on-chain version below 4 and
+//! is skipped at 4 or above. Its steps return no error other than `InsufficientWeight`. A swap to
+//! PGAS that fails, for example because the PGAS asset is not registered, rolls back, is logged
+//! and leaves that account on native. Without the PGAS asset every swap fails this way: v4 still
+//! completes and puts storage version 4, so it does not run again, and the deposits it could not
+//! swap stay in native. `pre_upgrade` rejects a missing PGAS asset and `post_upgrade` rejects any
+//! account left on native, so `try-runtime` reports both.
 //!
 //! v4 declares the storage items of this pallet it reads and writes itself. It also reads
 //! `OriginalAccount` through `T::AddressMapper`, which maps the address of every contract and
