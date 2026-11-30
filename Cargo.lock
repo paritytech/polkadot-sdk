@@ -5925,6 +5925,7 @@ dependencies = [
  "pallet-transaction-payment",
  "parity-scale-codec",
  "polkadot-cli",
+ "polkadot-node-primitives",
  "polkadot-node-subsystem",
  "polkadot-overseer",
  "polkadot-primitives",
