@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796052828595,
+  "lastUpdate": 1796058456343,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -272831,6 +272831,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 2407452655,
             "range": "± 33294863",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "blakebyrnes@gmail.com",
+            "name": "Blake Byrnes",
+            "username": "blakebyrnes"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "86d6e9a81b60053dc8ea19cd2939b824b0f5446c",
+          "message": "fix(grandpa): prevent finality sync stalls on restart when headers are synced past best (#13848)\n\n# Description\n\nNode finality sync can stall after restart when an authority change\ntakes effect in headers stored past the recorded best block. GRANDPA\nskips the required justification request because the effective block\nnumber exceeds best, leaving finality sync waiting for the authority\nhandoff.\n\nThis fix restores startup requests for those stored blocks without\nwaiting for best to catch up.\n\n## Integration\n\nUpdate `sc-consensus-grandpa` in the node. No runtime upgrade or storage\nmigration is required.\n\nBackport requested for stable2603; the same failure and fix were\nverified on `polkadot-stable2603-8`.\n\n## Review Notes\n\nDelayed changes still use the configured finality-target selector, and\nrequests still require a stored header at the exact effective height.\n\nThe regression covers immediate and delayed changes. It recreates\nGRANDPA import components from persisted pending changes and imports a\nvalid signed justification to verify that finality and the authority set\nadvance.",
+          "timestamp": "2026-11-30T15:49:33Z",
+          "tree_id": "15e84a311bb7ae13b8107dbda7e805df53274bd6",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/86d6e9a81b60053dc8ea19cd2939b824b0f5446c"
+        },
+        "date": 1796058423046,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 4267083,
+            "range": "± 22602",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 308042,
+            "range": "± 2488",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 4377382,
+            "range": "± 44520",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 410885,
+            "range": "± 87910",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 9207507,
+            "range": "± 473078",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 1226867,
+            "range": "± 29022",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 14938523,
+            "range": "± 415041",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 7342321,
+            "range": "± 135051",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 86316004,
+            "range": "± 1681249",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 55921778,
+            "range": "± 1590781",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 562595129,
+            "range": "± 6891840",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 444177645,
+            "range": "± 10208355",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 3853066458,
+            "range": "± 96990625",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 3143558992,
+            "range": "± 191673283",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 5750880,
+            "range": "± 146691",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 2346360,
+            "range": "± 57072",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 4971254,
+            "range": "± 124928",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 2162080,
+            "range": "± 55441",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 4281232,
+            "range": "± 13784",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2321211,
+            "range": "± 6163",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 8046574,
+            "range": "± 50621",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 5643772,
+            "range": "± 58458",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 40031933,
+            "range": "± 401221",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 39909327,
+            "range": "± 825712",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 335523964,
+            "range": "± 3002039",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 295834548,
+            "range": "± 6385981",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 3193751252,
+            "range": "± 428986750",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 2445556308,
+            "range": "± 27400485",
             "unit": "ns/iter"
           }
         ]
