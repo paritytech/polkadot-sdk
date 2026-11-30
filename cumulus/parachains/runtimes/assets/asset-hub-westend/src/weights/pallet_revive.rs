@@ -2806,8 +2806,8 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `67`
 		//  Estimated: `6288`
-		// Minimum execution time: 10_266_000 picoseconds.
-		Weight::from_parts(11_316_000, 0)
+		// Minimum execution time: 11_251_000 picoseconds.
+		Weight::from_parts(12_374_000, 0)
 			.saturating_add(Weight::from_parts(0, 6288))
 			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().writes(1))
