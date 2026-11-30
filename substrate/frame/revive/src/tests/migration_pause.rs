@@ -15,7 +15,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The pallet refuses to change state while a multi-block migration is running.
+//! The pallet refuses calls, instantiations, code upload and removal and `set_code` while a
+//! multi-block migration is running.
 
 use crate::{
 	AccountInfoOf, Code, CodeInfoOf, Config, Error, ExecConfig,

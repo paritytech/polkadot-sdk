@@ -103,7 +103,8 @@ pub trait UncheckedSteppedMigration {
 /// Runs `Inner` at on-chain storage versions `LOWEST..TO` and puts `TO` once it completes.
 ///
 /// `LOWEST` is the lowest on-chain version the migration runs at and `TO` the version it produces.
-/// A migration to version N is instantiated with `LOWEST = N - 1`. `LOWEST` must be below `TO`:
+/// A migration to version N is instantiated with `LOWEST = N - 1`. v4 is the exception: as the
+/// first migration under this scheme it uses `LOWEST = 0`. `LOWEST` must be below `TO`:
 /// code that steps or identifies an instantiation with `LOWEST >= TO` does not build.
 ///
 /// The identifier is derived from `TO`, with `version_from: TO - 1` and `version_to: TO`, so it

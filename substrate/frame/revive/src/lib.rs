@@ -694,8 +694,9 @@ pub mod pallet {
 		ReceiptTooLarge = 0x45,
 		/// A multi-block migration is running.
 		///
-		/// The pallet refuses to change state until it is done, because a migration reads and
-		/// rewrites deposits over several blocks and expects them to stay as it found them.
+		/// Calls, instantiations, code upload and removal and `set_code` are refused until it is
+		/// done, because a migration reads and rewrites deposits over several blocks and expects
+		/// them to stay as it found them.
 		MigrationsOngoing = 0x46,
 		/// Benchmarking only error.
 		#[cfg(feature = "runtime-benchmarks")]
