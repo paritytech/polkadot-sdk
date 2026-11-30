@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795909919943,
+  "lastUpdate": 1796000258764,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "15388928+DenzelPenzel@users.noreply.github.com",
-            "name": "DenzelPenzel",
-            "username": "DenzelPenzel"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "e3893c2c768456bf1f4081fb3bd3acd26744dd5b",
-          "message": "fix(statement-network): split peer metric by kind (#12080)\n\nImpl #12060 \n\n## Summary\n\n- Change `substrate_sync_statement_peers_connected` from a plain gauge\nto a `GaugeVec` labelled by `kind`\n- Report statement protocol peers as `kind=\"full\"` or `kind=\"light\"`\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-19T18:49:44Z",
-          "tree_id": "292fb4423d0171b7f2af463bded9f4cef9c1ce19",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/e3893c2c768456bf1f4081fb3bd3acd26744dd5b"
-        },
-        "date": 1779224653010,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 128.12400000000002,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08436939698399987,
-            "unit": "seconds"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.038893158186,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "statement-distribution",
             "value": 0.03882193152000001,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "1728078+michalkucharczyk@users.noreply.github.com",
+            "name": "Michal Kucharczyk",
+            "username": "michalkucharczyk"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "c522683f5a7c6315ac24fb4615f8d114bb2f6eca",
+          "message": "bump: trie-db to 0.33, hash-db to 0.17 and criterion to 0.8 (#13971)\n\nMoves the sdk to the [new trie\ncrates](https://github.com/paritytech/trie/releases/tag/trie-db-v0.33.0):\n`trie-db` 0.33.0, `hash-db` 0.17.0, `memory-db` 0.35.0, `trie-root`\n0.19.0, `trie-bench` 0.43.0, `trie-standardmap` 0.17.0.\n\n`criterion` goes to 0.8 because `trie-bench` 0.43 uses it; two benches\nswitch from the deprecated `criterion::black_box` to\n`std::hint::black_box`. No other code changes.\n\n#### Consensus change: removing an absent prefix key\n\n`trie-db` 0.33.0 fixes\n[paritytech/trie#249](https://github.com/paritytech/trie/pull/249).\nRemoving a key that is not in the trie but is a strict prefix of a\nstored key (remove `0xec` while `0xecb6` and `0xecb601` exist) must\nchange nothing. `trie-db` 0.32.0 instead panics or deletes `0xecb6`,\ndepending on the trie shape.\n\nA bug-free runtime cannot reach this: _FRAME storage_ never removes such\na key. It takes a removal of raw keys chosen by hand, e.g.\n`system.kill_storage` by root. Still, a block that ever did this gets a\ndifferent storage root with the new node, and fails to import.\n\n**Recommendation:** sync the chain from genesis with the new node before\nupgrading. All system chains were synced from genesis with this change.\n\n#### Other changes in the release\n\n- hash-db: `HashDB` and `PlainDB` no longer require `Send + Sync`\n([trie#214](https://github.com/paritytech/trie/pull/214)).\n- trie-db: `TrieDBMut` writes the root only in `commit`\n([trie#250](https://github.com/paritytech/trie/pull/250)).\n- trie-db: new `TransactionalTrieDBMut`\n([trie#240](https://github.com/paritytech/trie/pull/240)), used later by\n#10215.",
+          "timestamp": "2026-11-29T22:53:42Z",
+          "tree_id": "1faea8572984d9d0b0d70e1a096ba1c81de9dac2",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/c522683f5a7c6315ac24fb4615f8d114bb2f6eca"
+        },
+        "date": 1796000220444,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.172,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.03900498309000002,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.09289274478399996,
             "unit": "seconds"
           }
         ]
