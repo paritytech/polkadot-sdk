@@ -1,0 +1,10 @@
+title: 'statement-store: check one peer as a routing target in the initial sync'
+doc:
+- audience: Node Dev
+  description: |-
+    The initial sync built the full target list of every topic to see whether the peer is a DHT routing target. 
+    Now there is PeersTopology::is_routing_target which can say that with one scan of the peer index, and goes 
+    to slow-path of building the list only for a non-replica peer closer to topic than local node.
+crates:
+- name: sc-network-statement
+  bump: patch
