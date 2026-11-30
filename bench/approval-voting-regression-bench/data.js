@@ -1,107 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795909863545,
+  "lastUpdate": 1796000203718,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "approval-voting-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "oliver.tale-yazdi@parity.io",
-            "name": "Oliver Tale-Yazdi",
-            "username": "ggwpez"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "0773274dcb8f32bb6a1c6fdce48d44709ac071e1",
-          "message": "Fix migrations for recovery & parachain-system pallets (#12123)\n\nChanges:\n- pallet-recovery: be more lenient towards broken accounts to keep their\nrecovery config and write storage version 🤦\n- parachain-system: clear old storage value to prevent decoding error,\nsee discussion\n[here](https://github.com/paritytech/polkadot-sdk/pull/10477#discussion_r3264157119)\n- pallet-assets: fix logs in migration\n\n---------\n\nSigned-off-by: Oliver Tale-Yazdi <oliver.tale-yazdi@parity.io>",
-          "timestamp": "2026-05-20T13:16:27Z",
-          "tree_id": "6b459a0a1c84efeacbe18fdfc2d4cc0f868eb1f7",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/0773274dcb8f32bb6a1c6fdce48d44709ac071e1"
-        },
-        "date": 1779294547727,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 52941.7,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 63629.3,
-            "unit": "KiB"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-2",
-            "value": 2.865215747130001,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution",
-            "value": 0.00002399101,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution/test-environment",
-            "value": 0.00002399101,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-3",
-            "value": 2.7771282437599996,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-db",
-            "value": 2.4339116586400005,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 4.316471897782754,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-1",
-            "value": 2.76779578155,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
-            "value": 0.8075907161499414,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting",
-            "value": 0.000021069740000000002,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting/test-environment",
-            "value": 0.000021069740000000002,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-gather-signatures",
-            "value": 0.00521289136,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-0",
-            "value": 2.8225385804299994,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel",
-            "value": 14.47939361901994,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -49499,6 +49400,105 @@ window.BENCHMARK_DATA = {
           {
             "name": "approval-voting-parallel",
             "value": 14.014561589079957,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "1728078+michalkucharczyk@users.noreply.github.com",
+            "name": "Michal Kucharczyk",
+            "username": "michalkucharczyk"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "c522683f5a7c6315ac24fb4615f8d114bb2f6eca",
+          "message": "bump: trie-db to 0.33, hash-db to 0.17 and criterion to 0.8 (#13971)\n\nMoves the sdk to the [new trie\ncrates](https://github.com/paritytech/trie/releases/tag/trie-db-v0.33.0):\n`trie-db` 0.33.0, `hash-db` 0.17.0, `memory-db` 0.35.0, `trie-root`\n0.19.0, `trie-bench` 0.43.0, `trie-standardmap` 0.17.0.\n\n`criterion` goes to 0.8 because `trie-bench` 0.43 uses it; two benches\nswitch from the deprecated `criterion::black_box` to\n`std::hint::black_box`. No other code changes.\n\n#### Consensus change: removing an absent prefix key\n\n`trie-db` 0.33.0 fixes\n[paritytech/trie#249](https://github.com/paritytech/trie/pull/249).\nRemoving a key that is not in the trie but is a strict prefix of a\nstored key (remove `0xec` while `0xecb6` and `0xecb601` exist) must\nchange nothing. `trie-db` 0.32.0 instead panics or deletes `0xecb6`,\ndepending on the trie shape.\n\nA bug-free runtime cannot reach this: _FRAME storage_ never removes such\na key. It takes a removal of raw keys chosen by hand, e.g.\n`system.kill_storage` by root. Still, a block that ever did this gets a\ndifferent storage root with the new node, and fails to import.\n\n**Recommendation:** sync the chain from genesis with the new node before\nupgrading. All system chains were synced from genesis with this change.\n\n#### Other changes in the release\n\n- hash-db: `HashDB` and `PlainDB` no longer require `Send + Sync`\n([trie#214](https://github.com/paritytech/trie/pull/214)).\n- trie-db: `TrieDBMut` writes the root only in `commit`\n([trie#250](https://github.com/paritytech/trie/pull/250)).\n- trie-db: new `TransactionalTrieDBMut`\n([trie#240](https://github.com/paritytech/trie/pull/240)), used later by\n#10215.",
+          "timestamp": "2026-11-29T22:53:42Z",
+          "tree_id": "1faea8572984d9d0b0d70e1a096ba1c81de9dac2",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/c522683f5a7c6315ac24fb4615f8d114bb2f6eca"
+        },
+        "date": 1796000165405,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 63570.27999999999,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 52945.8,
+            "unit": "KiB"
+          },
+          {
+            "name": "approval-voting-parallel",
+            "value": 13.94194087680998,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting",
+            "value": 0.00001945361,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-db",
+            "value": 2.3704235702800096,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 4.47197662936287,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution",
+            "value": 0.000021784860000000003,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
+            "value": 0.787917600969967,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution/test-environment",
+            "value": 0.000021784860000000003,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-2",
+            "value": 2.7087404602999996,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-gather-signatures",
+            "value": 0.005879844339999997,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-1",
+            "value": 2.66682850312,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-3",
+            "value": 2.6930394238999993,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting/test-environment",
+            "value": 0.00001945361,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-0",
+            "value": 2.709111473900001,
             "unit": "seconds"
           }
         ]
