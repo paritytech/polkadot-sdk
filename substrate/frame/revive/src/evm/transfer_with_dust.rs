@@ -151,7 +151,10 @@ fn burn<T: Config>(from: &AccountIdOf<T>, value: BalanceOf<T>, kind: BurnKind) -
 				Fortitude::Polite,
 			)
 			.map_err(|err| {
-				log::debug!(target: LOG_TARGET, "Withdrawing {value:?} from {from:?} failed. Err: {err:?}");
+				log::debug!(
+					target: LOG_TARGET,
+					"Withdrawing {value:?} from {from:?} failed. Err: {err:?}"
+				);
 				Error::<T>::TransferFailed
 			})?;
 			T::OnBurn::on_unbalanced(credit);
@@ -165,7 +168,10 @@ fn burn<T: Config>(from: &AccountIdOf<T>, value: BalanceOf<T>, kind: BurnKind) -
 				Fortitude::Polite,
 			)
 			.map_err(|err| {
-				log::debug!(target: LOG_TARGET, "Burning {value:?} from {from:?} failed. Err: {err:?}");
+				log::debug!(
+					target: LOG_TARGET,
+					"Burning {value:?} from {from:?} failed. Err: {err:?}"
+				);
 				Error::<T>::TransferFailed
 			})?;
 		},

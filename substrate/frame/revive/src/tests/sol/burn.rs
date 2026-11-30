@@ -27,20 +27,12 @@ use crate::{
 		},
 	},
 };
-use alloy_core::{
-	primitives::U256 as AlloyU256,
-	sol_types::{SolCall, SolConstructor, SolInterface},
-};
+use alloy_core::sol_types::{SolCall, SolConstructor, SolInterface};
 use frame_support::traits::fungible::{Inspect, Mutate};
 use pallet_revive_fixtures::{Burn, FixtureType, compile_module_with_type};
 use pallet_revive_uapi::{SYSTEM_PRECOMPILE_ADDR, precompiles::system::ISystem};
 use pretty_assertions::assert_eq;
 use test_case::test_case;
-
-/// `value` as the `uint256` type of the Solidity bindings.
-fn to_alloy(value: U256) -> AlloyU256 {
-	AlloyU256::from_limbs(value.0)
-}
 
 /// Deploy the fixture and give it `value` and `dust` on top of the existential deposit.
 fn deploy(fixture_type: FixtureType, value: u128, dust: u32) -> H160 {
@@ -51,7 +43,9 @@ fn deploy_with_salt(fixture_type: FixtureType, value: u128, dust: u32, salt: u8)
 	let (code, _) = compile_module_with_type("Burn", fixture_type).unwrap();
 	let _ = <Test as Config>::Currency::set_balance(&ALICE, 100_000_000_000);
 	let Contract { addr, .. } = builder::bare_instantiate(Code::Upload(code))
-		.constructor_data(Burn::constructorCall { amount: AlloyU256::ZERO }.abi_encode())
+		.constructor_data(
+			Burn::constructorCall { amount: alloy_core::primitives::U256::ZERO }.abi_encode(),
+		)
 		.salt(Some([salt; 32]))
 		.build_and_unwrap_contract();
 	set_balance_with_dust(&addr, BalanceWithDust::new_unchecked::<Test>(value, dust));
@@ -67,14 +61,19 @@ fn contract_burns_its_balance(fixture_type: FixtureType) {
 		let issuance = Balances::total_issuance();
 
 		let result = builder::bare_call(addr)
-			.data(Burn::burnCall { amount: to_alloy(evm_value(5, 10)) }.abi_encode())
+			.data(
+				Burn::burnCall {
+					amount: alloy_core::primitives::U256::from_limbs(evm_value(5, 10).0),
+				}
+				.abi_encode(),
+			)
 			.build_and_unwrap_result();
 		assert!(!result.did_revert());
 
-		// The contract is left with what it had before the call.
-		assert_eq!(Pallet::<Test>::evm_balance(&addr), balance);
-		// The five burned units, and the unit of the sender converted into the dust it sent.
+		assert_eq!(Pallet::<Test>::evm_balance(&addr), evm_value(1_000, 7) - evm_value(5, 10));
+		// Five units and the unit converted into dust.
 		assert_eq!(issuance - Balances::total_issuance(), 6);
+		// The burn bypasses `OnBurn`.
 		assert_eq!(burned(burned_before), 0);
 	});
 }
@@ -91,7 +90,10 @@ fn constructor_burns_received_value(fixture_type: FixtureType) {
 
 		let Contract { addr, .. } = builder::bare_instantiate(Code::Upload(code))
 			.constructor_data(
-				Burn::constructorCall { amount: to_alloy(evm_value(2, 3)) }.abi_encode(),
+				Burn::constructorCall {
+					amount: alloy_core::primitives::U256::from_limbs(evm_value(2, 3).0),
+				}
+				.abi_encode(),
 			)
 			.evm_value(evm_value(5, 0))
 			.build_and_unwrap_contract();
@@ -121,7 +123,12 @@ fn delegated_account_burns_its_own_balance(fixture_type: FixtureType) {
 		let issuance = Balances::total_issuance();
 
 		let result = builder::bare_call(delegator)
-			.data(Burn::burnCall { amount: to_alloy(evm_value(5, 10)) }.abi_encode())
+			.data(
+				Burn::burnCall {
+					amount: alloy_core::primitives::U256::from_limbs(evm_value(5, 10).0),
+				}
+				.abi_encode(),
+			)
 			.build_and_unwrap_result();
 		assert!(!result.did_revert());
 
@@ -151,14 +158,19 @@ fn more_than_the_balance_reverts(fixture_type: FixtureType) {
 		// One unit of dust more than the contract can spend.
 		let (success, output) = try_call(
 			addr,
-			Burn::tryBurnCall { amount: to_alloy(evm_value(1_000, 8)) }.abi_encode(),
+			Burn::tryBurnCall {
+				amount: alloy_core::primitives::U256::from_limbs(evm_value(1_000, 8).0),
+			}
+			.abi_encode(),
 		);
 		assert!(!success);
 		assert_eq!(decode_error(&output), "insufficient balance");
 
 		// An amount that does not fit the balance type.
-		let (success, output) =
-			try_call(addr, Burn::tryBurnCall { amount: AlloyU256::MAX }.abi_encode());
+		let (success, output) = try_call(
+			addr,
+			Burn::tryBurnCall { amount: alloy_core::primitives::U256::MAX }.abi_encode(),
+		);
 		assert!(!success);
 		assert_eq!(decode_error(&output), "balance conversion failed");
 
@@ -176,8 +188,8 @@ fn sending_value_reverts(fixture_type: FixtureType) {
 		let (success, output) = try_call(
 			addr,
 			Burn::tryBurnWithValueCall {
-				amount: to_alloy(evm_value(5, 0)),
-				value: to_alloy(evm_value(2, 0)),
+				amount: alloy_core::primitives::U256::from_limbs(evm_value(5, 0).0),
+				value: alloy_core::primitives::U256::from_limbs(evm_value(2, 0).0),
 			}
 			.abi_encode(),
 		);
@@ -197,7 +209,10 @@ fn static_call_fails(fixture_type: FixtureType) {
 
 		let (success, output) = try_call(
 			addr,
-			Burn::tryBurnStaticCall { amount: to_alloy(evm_value(5, 0)) }.abi_encode(),
+			Burn::tryBurnStaticCall {
+				amount: alloy_core::primitives::U256::from_limbs(evm_value(5, 0).0),
+			}
+			.abi_encode(),
 		);
 		assert!(!success);
 		// The pre-compile traps instead of reverting.
@@ -216,7 +231,10 @@ fn delegate_call_to_precompile_reverts(fixture_type: FixtureType) {
 
 		let (success, output) = try_call(
 			addr,
-			Burn::tryBurnDelegateCall { amount: to_alloy(evm_value(5, 0)) }.abi_encode(),
+			Burn::tryBurnDelegateCall {
+				amount: alloy_core::primitives::U256::from_limbs(evm_value(5, 0).0),
+			}
+			.abi_encode(),
 		);
 		assert!(!success);
 		assert_eq!(decode_error(&output), "illegal to call this pre-compile via delegate call");
@@ -238,7 +256,7 @@ fn proxy_burns_its_own_balance(fixture_type: FixtureType) {
 			.data(
 				Burn::burnAsProxyCall {
 					implementation: implementation.0.into(),
-					amount: to_alloy(evm_value(5, 0)),
+					amount: alloy_core::primitives::U256::from_limbs(evm_value(5, 0).0),
 				}
 				.abi_encode(),
 			)
@@ -252,7 +270,10 @@ fn proxy_burns_its_own_balance(fixture_type: FixtureType) {
 }
 
 fn burn_input(amount: U256) -> Vec<u8> {
-	ISystem::ISystemCalls::burn(ISystem::burnCall { amount: to_alloy(amount) }).abi_encode()
+	ISystem::ISystemCalls::burn(ISystem::burnCall {
+		amount: alloy_core::primitives::U256::from_limbs(amount.0),
+	})
+	.abi_encode()
 }
 
 /// An account that is no contract burns from its own balance.
