@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796033489783,
+  "lastUpdate": 1796043318590,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "48632512+s0me0ne-unkn0wn@users.noreply.github.com",
-            "name": "s0me0ne-unkn0wn",
-            "username": "s0me0ne-unkn0wn"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "a809dd9d76250af2778744f77dc52ccc6627e589",
-          "message": "Refactor statement store index locking: stage 1 (#11480)\n\nImplements stage 1 changes from #10910.\n\nThe single `Index` struct with one `RwLock` was split into two\nindependent structures with separate locks:\n\n`ReadIndex` (topic/key-based filtering):\n- `by_topic` - topic to statement hash mapping\n- `by_dec_key` - decryption key to statement hash mapping  \n- `topics_and_keys` - reverse mapping for cleanup\n\n`WriteIndex` (constraint checking, entries, accounts):\n- `entries`, `expired`, `accounts`,\n`accounts_to_check_for_expiry_stmts`, `recent`, `options`, `total_size`\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Alexandru Gheorghe <49718502+alexggh@users.noreply.github.com>",
-          "timestamp": "2026-05-19T19:44:03Z",
-          "tree_id": "c23f20e315507fe42199988e96945dd5c57f0a9a",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/a809dd9d76250af2778744f77dc52ccc6627e589"
-        },
-        "date": 1779227523313,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.00270054639,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.011301892670000004,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009674446539999985,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-distribution",
             "value": 0.009532694979999994,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "git@kchr.de",
+            "name": "Bastian Köcher",
+            "username": "bkchr"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "ede6302a020fbd18fc807fc7172c0ef07254a96a",
+          "message": "Remove `frame/honzon` as it was superseded (#14047)\n\nCo-authored-by: Alexandre Baldé <alexandre.balde@parity.io>",
+          "timestamp": "2026-11-30T11:19:18Z",
+          "tree_id": "898dd24048339d45bbae91e684e5fb1261931ced",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/ede6302a020fbd18fc807fc7172c0ef07254a96a"
+        },
+        "date": 1796043286456,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.00918531058,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.009795163640000002,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.0025140760100000005,
             "unit": "seconds"
           }
         ]
