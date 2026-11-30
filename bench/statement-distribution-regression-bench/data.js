@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796052394795,
+  "lastUpdate": 1796066758239,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "tim@sparse.tech",
-            "name": "Tim Nieradzik",
-            "username": "tindzk"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "2f6033f32cdfe20629189c223459d39fe8278b68",
-          "message": "frame-benchmarking: allow 2-point slope fits in `min_squares_iqr` (#12075)\n\n# Description\n\na33b7c2e36 short-circuits `min_squares_iqr` to `median_value` whenever\n`r.len() <= 2` to avoid OLS panics on `--steps=1 --repeats=1`. That\nfallback also catches the case where two samples sit at different\nx-values, where the slope is exactly determined. However, benchmarks\nwhose valid sample set is narrowed to two values (e.g. by\n`BenchmarkError::Skip` filtering a `Linear<lo, hi>` parameter) lose\ntheir linear component.\n\nRoute the `r.len() <= 2` fallback through `median_slopes` instead, which\nfits a slope exactly from two samples at different x-values. The\ndegenerate \"all samples share one x\" case now surfaces an explicit error\nfrom `median_slopes`'s own check.\n\n## Integration\n\nNo API or storage changes. Downstream runtimes do not need to update\ncode.\n\nRegenerating weights may produce different values for benchmarks whose\nvalid sample set is exactly 2 points at distinct x-values. The resulting\nweight expression will now include a linear component fitted via\n`median_slopes` instead of falling back to the constant median.\n\nBenchmarks whose 2 remaining samples share an x-value will now fail with\nan explicit `median_slopes` error rather than returning the median. If\nyou see this, broaden the parameter range or increase\n`--steps`/`--repeats` so more than one distinct x-value is sampled.\n\n## Review Notes\n\n`min_squares_iqr` had a single guard combining two unrelated\nshort-circuits:\n\n```rust\nif r[0].components.is_empty() || r.len() <= 2 {\n    return Self::median_value(r, selector);\n}\n```\n\nThe `components.is_empty()` branch is correct: a benchmark with no\nparameters has no slope to fit, so a constant median should be returned.\nThe `r.len() <= 2` branch was a workaround for `linregress`'s OLS fit,\nwhich is under-determined with two samples and one intercept + one slope\nvariable. Both cases fell through to the same `median_value` call, which\ndrops slopes entirely.\n\nThe no-components fallback is kept on `median_value`, while `r.len() <=\n2` is routed to `median_slopes` instead. `median_slopes` is well-suited:\nit forms the pairwise slope list `(y_i - y_j) / (x_i - x_j)` over\nsamples with distinct x-values, takes the median, then derives the\nintercept from per-sample offsets. With exactly two distinct-x samples\nthe slope list has length 1, so the median is the exact slope. No\nregression is needed.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Shawn Tabrizi <shawntabrizi@gmail.com>\nCo-authored-by: Guillaume Thiolliere <gui.thiolliere@gmail.com>",
-          "timestamp": "2026-05-20T07:28:31Z",
-          "tree_id": "f0a202d9205ec75ca43087a77b05b3780f5d9650",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/2f6033f32cdfe20629189c223459d39fe8278b68"
-        },
-        "date": 1779268211143,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.08599999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03849695567799999,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08129992192199997,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.0881709424859999,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@novami.cz",
+            "name": "Michal Novák",
+            "username": "novami"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "ba0c73c068b3f7125cc89c2732d4e68f8c12c128",
+          "message": "Remove sp-std from asset-rewards, meta-tx and derivatives (#13850)\n\n# Description\n\nRemoves the `sp-std` dependency from `pallet-asset-rewards`,\n`pallet-meta-tx` and\n`pallet-derivatives`, using `alloc` directly instead.\n`pallet-derivatives` declared the dependency\nwithout using it.\n\nAdvances #2101\n\n## Integration\n\nNo action needed. The public API of the affected crates is unchanged.\n\n## Review Notes\n\nThe `pallet-oracle-runtime-api` change was dropped when merging\n`master`, because #14047 removed\n`frame/honzon`.\n\n# Checklist\n\n* [x] My PR includes a detailed description as outlined in the\n\"Description\" and its two subsections above.\n* [x] My PR follows the [labeling requirements](\n\nhttps://github.com/paritytech/polkadot-sdk/blob/master/docs/contributor/CONTRIBUTING.md#Process\n) of this project (at minimum one label for `T` required)\n* [x] I have made corresponding changes to the documentation (if\napplicable)\n* [x] I have added tests that prove my fix is effective or that my\nfeature works (if applicable)\n\n---------\n\nCo-authored-by: Guillaume Thiolliere <gui.thiolliere@gmail.com>",
+          "timestamp": "2026-11-30T17:43:09Z",
+          "tree_id": "0f009f629add7ce4e9b7f9563c32a2b6dbe4d8d5",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/ba0c73c068b3f7125cc89c2732d4e68f8c12c128"
+        },
+        "date": 1796066725153,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.132,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.038981474068000004,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08819765588999989,
             "unit": "seconds"
           }
         ]
