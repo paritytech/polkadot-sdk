@@ -1,0 +1,127 @@
+title: 'pallet-revive: ordered migrations, v4 fixes and Blake2_128Concat account maps'
+doc:
+- audience: Runtime Dev
+  description: |-
+    The pallet's multi-block migrations now run in storage version order. Migration v4 is fixed
+    for runtimes that enabled `PGasDeposit` before running it. `AccountInfoOf` and
+    `NativeDepositOf` use `Blake2_128Concat`, like `System::Account`, and the new migration v5
+    moves their rows. While a multi-block migration runs, the pallet refuses state changes.
+
+    Storage version and migration order
+
+    - The pallet storage version is now 5. v4 puts 4 and v5 puts 5 when they complete.
+    - v4 runs at any on-chain version below 4. v5 runs at version 4.
+    - A migration whose version is already reached is skipped without doing any work.
+    - A migration listed before its predecessor fails with `SteppedMigrationError::Failed` and
+      writes nothing. The runtime's `FailedMigrationHandler` decides what happens next.
+    - v2, v4 and v5 declare the storage items and value types they read and write themselves.
+      Later changes to the pallet's storage types do not change what they do.
+
+    Runtime integration
+
+    List the migrations in version order in `pallet_migrations::Config::Migrations`:
+
+    ```rust
+    pallet_revive::migrations::v4::Migration<Runtime>,
+    pallet_revive::migrations::v5::Migration<Runtime>,
+    ```
+
+    asset-hub-westend lists both after v3.
+
+    A chain that completed v4 before this change has the v4 migration id in the `Historic` set
+    of `pallet_migrations`. v4 is then skipped and does not put version 4. Such a runtime puts
+    version 4 itself, in the same upgrade and before v5 runs:
+
+    ```rust
+    pub struct SetReviveStorageVersionToFour;
+    impl frame_support::traits::OnRuntimeUpgrade for SetReviveStorageVersionToFour {
+        fn on_runtime_upgrade() -> frame_support::weights::Weight {
+            frame_support::traits::StorageVersion::new(4)
+                .put::<pallet_revive::Pallet<Runtime>>();
+            <Runtime as frame_system::Config>::DbWeight::get().writes(1)
+        }
+    }
+    ```
+
+    Migration v4
+
+    After v4, every account holding a deposit holds exactly the native recorded in its
+    `NativeDepositOf` rows. Native with no row was paid before `PGasDeposit` was enabled: v4
+    burns it and mints and holds the same amount of PGAS under the same reason. When that
+    storage is freed, the payer gets `RefundPercent` of it back in PGAS and the rest is burned.
+    Native paid after the switch keeps its row and is still refunded in native. Each reconciled
+    account gets the PGAS existential deposit, frozen, as a new contract does.
+
+    v4 rebuilds the code deposit rows from `CodeInfoOf` only when the pallet account has no rows
+    and no PGAS on hold, that is, when every code deposit was paid in native.
+
+    Fixed in v4:
+    - Code deposits were credited twice when rows already existed.
+    - The recorded native of contracts was swapped, so refunds to those payers failed with
+      `StorageRefundLocked`.
+    - A failed swap burned native without minting PGAS. It now rolls back and is logged.
+    - The deposits of delegated accounts were not migrated.
+    - `DeletionQueue` entries already in the new layout were overwritten with a zero account.
+    - Each iteration of a step now does one item of work (a code entry, an account, a row, a
+      swap or a queue slot) at its own benchmarked weight.
+
+    Before scheduling v4:
+    - Register the PGAS asset. Without it every swap fails, is logged and is skipped. v4 still
+      completes and puts version 4, so it does not run again and those deposits stay in native.
+    - Run the `try-runtime` checks: `pre_upgrade` rejects a missing PGAS asset and
+      `post_upgrade` rejects an account left on native.
+    - `migrations::v4::Cursor` is now generic (use `CursorOf<T>`) and has new variants.
+
+    Migration v5 and the new key layouts
+
+    With `prefix` the storage prefix of the map and `h(x)` short for `blake2_128(x) ++ x`:
+
+    - `AccountInfoOf`: the key was `prefix ++ address`, it is now `prefix ++ h(address)`.
+    - `NativeDepositOf`: the key was `prefix ++ holder ++ payer`, it is now
+      `prefix ++ h(holder) ++ h(payer)`, with `holder` and `payer` the SCALE-encoded account ids.
+
+    Reads through the generated storage types or the runtime API need no change. Code that reads
+    these maps by a hand-built raw key must rebuild the key for the new layout.
+
+    v5 requires `T::AccountId` to encode to exactly its `MaxEncodedLen` bytes, as `AccountId32`
+    does. It fails instead of skipping a key it cannot classify.
+
+    Calls during migrations
+
+    While a multi-block migration runs, the pallet refuses `call`, `instantiate`,
+    `instantiate_with_code`, `eth_call`, `eth_instantiate_with_code`, `upload_code`,
+    `remove_code` and `set_code` with `Error::MigrationsOngoing`. This covers XCM and scheduled
+    calls, which the executive does not pause. XCM that calls into revive fails during that time
+    unless the runtime pauses `MessageQueue`.
+
+    Dry runs of calls and instantiations are still served, including those of the `call`,
+    `instantiate` and Ethereum dry-run runtime APIs. The `upload_code` runtime API is refused.
+
+    WeightInfo
+
+    `pallet_revive::WeightInfo` changes. A runtime with its own implementation updates it:
+    - Removed: `v4_contract_step`.
+    - Added: `v4_account_step`, `v4_row_step`, `v4_swap_step`, `v5_account_info_step`,
+      `v5_native_deposit_step`.
+- audience: Runtime User
+  description: |-
+    `AccountInfoOf` and `NativeDepositOf` change their storage key layout, and migration v5
+    moves the existing rows to the new keys over several blocks. Both maps use
+    `Blake2_128Concat`, like `System::Account`.
+
+    With `prefix` the storage prefix of the map and `h(x)` short for `blake2_128(x) ++ x`, an
+    `AccountInfoOf` row is now stored under `prefix ++ h(address)`, and a `NativeDepositOf` row
+    under `prefix ++ h(holder) ++ h(payer)`, with `holder` and `payer` the SCALE-encoded account
+    ids. Reads through the pallet's storage types and the runtime API need no change. A reader
+    that builds a raw key for these maps by hand must rebuild it for the new layout.
+
+    While the multi-block migrations run, the pallet refuses calls, instantiations, code upload
+    and removal, and `set_code` with `MigrationsOngoing`, including those sent by XCM. Dry runs
+    of calls and instantiations are still served. Until v5 has moved a row, dry runs and
+    runtime API reads look the row up under its new key, so an account or a native deposit can
+    read as absent until the migration completes.
+crates:
+- name: pallet-revive
+  bump: major
+- name: asset-hub-westend-runtime
+  bump: patch
