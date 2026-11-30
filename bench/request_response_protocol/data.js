@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795909054762,
+  "lastUpdate": 1795999208505,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -152387,6 +152387,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2821081807,
             "range": "± 27358732",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "1728078+michalkucharczyk@users.noreply.github.com",
+            "name": "Michal Kucharczyk",
+            "username": "michalkucharczyk"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "c522683f5a7c6315ac24fb4615f8d114bb2f6eca",
+          "message": "bump: trie-db to 0.33, hash-db to 0.17 and criterion to 0.8 (#13971)\n\nMoves the sdk to the [new trie\ncrates](https://github.com/paritytech/trie/releases/tag/trie-db-v0.33.0):\n`trie-db` 0.33.0, `hash-db` 0.17.0, `memory-db` 0.35.0, `trie-root`\n0.19.0, `trie-bench` 0.43.0, `trie-standardmap` 0.17.0.\n\n`criterion` goes to 0.8 because `trie-bench` 0.43 uses it; two benches\nswitch from the deprecated `criterion::black_box` to\n`std::hint::black_box`. No other code changes.\n\n#### Consensus change: removing an absent prefix key\n\n`trie-db` 0.33.0 fixes\n[paritytech/trie#249](https://github.com/paritytech/trie/pull/249).\nRemoving a key that is not in the trie but is a strict prefix of a\nstored key (remove `0xec` while `0xecb6` and `0xecb601` exist) must\nchange nothing. `trie-db` 0.32.0 instead panics or deletes `0xecb6`,\ndepending on the trie shape.\n\nA bug-free runtime cannot reach this: _FRAME storage_ never removes such\na key. It takes a removal of raw keys chosen by hand, e.g.\n`system.kill_storage` by root. Still, a block that ever did this gets a\ndifferent storage root with the new node, and fails to import.\n\n**Recommendation:** sync the chain from genesis with the new node before\nupgrading. All system chains were synced from genesis with this change.\n\n#### Other changes in the release\n\n- hash-db: `HashDB` and `PlainDB` no longer require `Send + Sync`\n([trie#214](https://github.com/paritytech/trie/pull/214)).\n- trie-db: `TrieDBMut` writes the root only in `commit`\n([trie#250](https://github.com/paritytech/trie/pull/250)).\n- trie-db: new `TransactionalTrieDBMut`\n([trie#240](https://github.com/paritytech/trie/pull/240)), used later by\n#10215.",
+          "timestamp": "2026-11-29T22:53:42Z",
+          "tree_id": "1faea8572984d9d0b0d70e1a096ba1c81de9dac2",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/c522683f5a7c6315ac24fb4615f8d114bb2f6eca"
+        },
+        "date": 1795999174465,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19638122,
+            "range": "± 139646",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20306807,
+            "range": "± 110494",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21538263,
+            "range": "± 119769",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 25792302,
+            "range": "± 135833",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 58270316,
+            "range": "± 637644",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 351467285,
+            "range": "± 6987834",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2621239965,
+            "range": "± 44373924",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17328299,
+            "range": "± 155732",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17452724,
+            "range": "± 233656",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 18176920,
+            "range": "± 350982",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22560636,
+            "range": "± 70996",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 63010510,
+            "range": "± 716780",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 371736408,
+            "range": "± 5528159",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2865246146,
+            "range": "± 20058282",
             "unit": "ns/iter"
           }
         ]
