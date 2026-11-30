@@ -46,8 +46,9 @@
 //! and is charged its own benchmarked weight: a code entry, an account, one row, the swap once
 //! the rows are summed, or a deletion-queue slot. The cursor keeps the payer of the last row read
 //! and the native summed so far ([`crate::migrations::v4::RowSum`]), and nothing is written until
-//! the swap. While migrations run the pallet refuses the calls that charge or refund deposits
-//! ([`crate::Error::MigrationsOngoing`]), so the rows cannot change between iterations.
+//! the swap. While migrations run the pallet refuses the calls that charge or refund storage and
+//! code deposits ([`crate::Error::MigrationsOngoing`]), so the rows cannot change between
+//! iterations.
 //!
 //! Phase 3 rewrites the [`crate::DeletionQueue`] entries from their old `TrieId` value into the
 //! new `DeletionQueueItem` format. Entries already in the new format, queued by
@@ -851,8 +852,10 @@ impl<T: Config> Unchecked<T> {
 		legacy::DeletionQueue::<T>::insert(key, trie_id);
 	}
 
-	/// The trie id at deletion-queue slot `key` if the slot decodes in the layout before v4.
-	/// Test/benchmark helper.
+	/// The value at deletion-queue slot `key` decoded as a bare trie id. Test/benchmark helper.
+	///
+	/// The decode is not exhaustive: a slot in the layout v4 writes also returns `Some`, with the
+	/// account bytes dropped. Callers use it on slots in the layout before v4 only.
 	pub fn legacy_deletion_queue_item(key: u32) -> Option<TrieId> {
 		legacy::DeletionQueue::<T>::get(key)
 	}

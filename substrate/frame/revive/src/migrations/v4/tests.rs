@@ -141,7 +141,7 @@ fn phase_one_swaps_unrecorded_code_deposits_when_some_were_paid_in_pgas() {
 			assert_ok!(Pallet::<Test>::remove_code(RuntimeOrigin::signed(owner.clone()), hash));
 		}
 		assert_eq!(<Test as Config>::Currency::balance(&native_owner), free_before + 500);
-		assert_eq!(<Test as Config>::Currency::balance_on_hold(&reason.into(), &pallet_account), 0,);
+		assert_eq!(<Test as Config>::Currency::balance_on_hold(&reason.into(), &pallet_account), 0);
 		assert_eq!(
 			AssetsHolder::balance_on_hold(PGasAssetId::get(), &reason.into(), &pallet_account),
 			0,
