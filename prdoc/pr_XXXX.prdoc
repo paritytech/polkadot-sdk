@@ -32,16 +32,20 @@ doc:
 
     Asset Hub Westend
 
-    asset-hub-westend gets the single-block migration `CreatePGASAsset`. It creates the PGAS
-    asset (`PGASAssetId`) when the asset does not exist, with the parameters of the genesis
-    preset: owner, issuer, admin and freezer `PGASAssetOwner`, sufficient, minimum balance 1. It
-    uses `force_create` from the root origin, which takes no deposit. When the asset exists with
-    other parameters, they are reset to those of the genesis preset with `force_asset_status`,
-    and a frozen asset becomes live. Balances and supply stay as they are. An asset that is being
-    destroyed cannot be reset and is left as it is. Single-block migrations run before the
-    multi-block migrations start, so v4 finds the asset. Under `try-runtime`, its `post_upgrade`
-    fails when the asset is missing, is not live, or differs in owner, issuer, admin, freezer,
-    sufficiency or minimum balance.
+    asset-hub-westend gets the single-block migration `CreatePGASAsset`. It runs while the
+    `pallet_revive` storage version is below 4 and does nothing from version 4 on. Single-block
+    migrations run before the multi-block migrations start, so v4 finds the asset.
+
+    - A missing PGAS asset (`PGASAssetId`) is created with the parameters of the genesis preset:
+      owner, issuer, admin and freezer `PGASAssetOwner`, sufficient, minimum balance 1. It uses
+      `force_create` from the root origin, which takes no deposit.
+    - An existing asset with other parameters is reset to those of the genesis preset with
+      `force_asset_status`, and a frozen asset becomes live. The accounts of the asset are not
+      changed: balances, supply and frozen or blocked accounts stay as they are.
+    - An asset that is being destroyed cannot be reset and is left as it is.
+    - Under `try-runtime`, `post_upgrade` fails when the asset is missing, is not live, differs
+      in owner, issuer, admin, freezer, sufficiency or minimum balance, or was reset with
+      existing accounts or supply.
 
     A chain that completed v4 before this change has the v4 migration id in the `Historic` set
     of `pallet_migrations`. v4 is then skipped and does not put version 4. Such a runtime puts
@@ -86,7 +90,9 @@ doc:
       so it does not run again and those deposits stay in native.
     - Configure `PGasDeposit` as `Deposit` in the same upgrade at the latest. With `Deposit = ()`
       v4 converts no deposits, puts storage version 4 and does not run again, so it does not
-      convert the deposits paid before a later switch to `PGasDeposit`.
+      convert the deposits paid before a later switch to `PGasDeposit`. After that switch these
+      deposits have no `NativeDepositOf` row and no PGAS on hold, so freeing that storage
+      refunds nothing; terminating the contract still releases its native hold.
     - Run the `try-runtime` checks: `pre_upgrade` rejects a missing PGAS asset and
       `post_upgrade` rejects an account left on native.
     - `migrations::v4::Cursor` is now generic (use `CursorOf<T>`) and has new variants.
@@ -142,7 +148,8 @@ doc:
 
     On Asset Hub Westend the upgrade creates the PGAS asset (id 80716583) if it does not exist,
     before the multi-block migrations start. An existing PGAS asset with other parameters is
-    reset to those of the genesis preset; balances and supply stay as they are.
+    reset to those of the genesis preset; its accounts, balances and supply stay as they are.
+    Once `pallet_revive` is at storage version 4 or above, the upgrade does not touch the asset.
 crates:
 - name: pallet-revive
   bump: major
