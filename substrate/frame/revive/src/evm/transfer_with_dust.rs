@@ -130,11 +130,12 @@ pub(crate) fn transfer_with_dust<T: Config>(
 	Ok(())
 }
 
-/// What happens to the whole units removed by [`burn_with_dust`].
+/// How [`burn_with_dust`] disposes of the burned balance.
+/// A unit converted into dust is always removed from the total issuance.
 pub enum BurnKind {
-	/// The units are withdrawn and forwarded to [`Config::OnBurn`].
+	/// The balance is withdrawn and forwarded to [`Config::OnBurn`].
 	OnBurn,
-	/// The units are removed from the total issuance.
+	/// The balance is removed from the total issuance.
 	Issuance,
 }
 
@@ -205,7 +206,7 @@ pub(crate) fn burn_with_dust<T: Config>(
 mod tests {
 	use super::*;
 	use crate::{
-		Config, Error, H160, Pallet,
+		Config, Error, H160, Pallet, U256,
 		test_utils::{ALICE, ALICE_ADDR, BOB_ADDR},
 		tests::{BurnDestination, ExtBuilder, Test, builder, test_utils::set_balance_with_dust},
 	};
@@ -514,6 +515,56 @@ mod tests {
 				);
 			});
 		}
+	}
+
+	#[test]
+	fn burn_with_dust_removes_from_issuance() {
+		let plank: u32 = <Test as Config>::NativeToEthRatio::get();
+		let burn_dest = BurnDestination::get();
+
+		ExtBuilder::default().build().execute_with(|| {
+			set_balance_with_dust(&ALICE_ADDR, BalanceWithDust::new_unchecked::<Test>(100, 0));
+			let ed = <Test as Config>::Currency::minimum_balance();
+			<Test as Config>::Currency::set_balance(&burn_dest, ed);
+			let issuance_before = <Test as Config>::Currency::total_issuance();
+
+			assert_ok!(burn_with_dust::<Test>(
+				&ALICE,
+				BalanceWithDust::new_unchecked::<Test>(3, 10),
+				BurnKind::Issuance
+			));
+
+			assert_eq!(
+				Pallet::<Test>::evm_balance(&ALICE_ADDR),
+				Pallet::<Test>::convert_native_to_evm(BalanceWithDust::new_unchecked::<Test>(
+					96,
+					plank - 10
+				)),
+			);
+			assert_eq!(<Test as Config>::Currency::balance(&burn_dest), ed);
+			assert_eq!(issuance_before - <Test as Config>::Currency::total_issuance(), 4);
+		});
+	}
+
+	#[test]
+	fn burn_with_dust_keeps_existential_deposit() {
+		ExtBuilder::default().build().execute_with(|| {
+			set_balance_with_dust(&ALICE_ADDR, BalanceWithDust::new_unchecked::<Test>(1_000, 7));
+			let issuance_before = <Test as Config>::Currency::total_issuance();
+
+			assert_ok!(burn_with_dust::<Test>(
+				&ALICE,
+				AccountInfo::<Test>::balance_of(ALICE_ADDR.into()),
+				BurnKind::Issuance
+			));
+
+			assert_eq!(Pallet::<Test>::evm_balance(&ALICE_ADDR), U256::zero());
+			assert_eq!(
+				<Test as Config>::Currency::balance(&ALICE),
+				<Test as Config>::Currency::minimum_balance()
+			);
+			assert_eq!(issuance_before - <Test as Config>::Currency::total_issuance(), 1_000);
+		});
 	}
 
 	#[test]

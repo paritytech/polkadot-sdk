@@ -182,10 +182,6 @@ pub mod test_utils {
 	pub fn evm_value(value: u128, dust: u32) -> U256 {
 		Contracts::convert_native_to_evm(BalanceWithDust::new_unchecked::<Test>(value, dust))
 	}
-	/// `value` as the `uint256` type of the Solidity bindings.
-	pub fn to_alloy(value: U256) -> alloy_core::primitives::U256 {
-		alloy_core::primitives::U256::from_limbs(value.0)
-	}
 	/// Fund the account `OnBurn` resolves to, so that burned amounts below the ED reach it as
 	/// well, and return its balance.
 	pub fn fund_burn_destination() -> u128 {

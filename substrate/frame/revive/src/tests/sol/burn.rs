@@ -19,13 +19,11 @@
 
 use crate::{
 	AccountInfo, BalanceWithDust, Code, Config, H160, Pallet, U256,
-	address::AddressMapper,
 	test_utils::{ALICE, ALICE_ADDR, builder::Contract},
 	tests::{
 		Balances, ExtBuilder, Test, builder,
 		test_utils::{
-			burned, decode_error, evm_value, fund_burn_destination, get_balance,
-			set_balance_with_dust, to_alloy,
+			burned, decode_error, evm_value, fund_burn_destination, set_balance_with_dust,
 		},
 	},
 };
@@ -38,6 +36,11 @@ use pallet_revive_fixtures::{Burn, FixtureType, compile_module_with_type};
 use pallet_revive_uapi::{SYSTEM_PRECOMPILE_ADDR, precompiles::system::ISystem};
 use pretty_assertions::assert_eq;
 use test_case::test_case;
+
+/// `value` as the `uint256` type of the Solidity bindings.
+fn to_alloy(value: U256) -> AlloyU256 {
+	AlloyU256::from_limbs(value.0)
+}
 
 /// Deploy the fixture and give it `value` and `dust` on top of the existential deposit.
 fn deploy(fixture_type: FixtureType, value: u128, dust: u32) -> H160 {
@@ -57,15 +60,13 @@ fn deploy_with_salt(fixture_type: FixtureType, value: u128, dust: u32, salt: u8)
 
 #[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
-fn received_value_is_burned(fixture_type: FixtureType) {
+fn contract_burns_its_balance(fixture_type: FixtureType) {
 	ExtBuilder::default().build().execute_with(|| {
-		let addr = deploy(fixture_type, 1_000, 3);
-		let balance = Pallet::<Test>::evm_balance(&addr);
+		let addr = deploy(fixture_type, 1_000, 7);
 		let burned_before = fund_burn_destination();
 		let issuance = Balances::total_issuance();
 
 		let result = builder::bare_call(addr)
-			.evm_value(evm_value(5, 10))
 			.data(Burn::burnCall { amount: to_alloy(evm_value(5, 10)) }.abi_encode())
 			.build_and_unwrap_result();
 		assert!(!result.did_revert());
@@ -74,27 +75,7 @@ fn received_value_is_burned(fixture_type: FixtureType) {
 		assert_eq!(Pallet::<Test>::evm_balance(&addr), balance);
 		// The five burned units, and the unit of the sender converted into the dust it sent.
 		assert_eq!(issuance - Balances::total_issuance(), 6);
-		// The burn bypasses `OnBurn`.
 		assert_eq!(burned(burned_before), 0);
-	});
-}
-
-#[test_case(FixtureType::Solc)]
-#[test_case(FixtureType::Resolc)]
-fn whole_balance_is_burned_except_existential_deposit(fixture_type: FixtureType) {
-	ExtBuilder::default().build().execute_with(|| {
-		let addr = deploy(fixture_type, 1_000, 7);
-		let account = <Test as Config>::AddressMapper::to_account_id(&addr);
-		let issuance = Balances::total_issuance();
-
-		let result = builder::bare_call(addr)
-			.data(Burn::burnAllCall {}.abi_encode())
-			.build_and_unwrap_result();
-		assert!(!result.did_revert());
-
-		assert_eq!(Pallet::<Test>::evm_balance(&addr), U256::zero());
-		assert_eq!(get_balance(&account), <Test as Config>::Currency::minimum_balance());
-		assert_eq!(issuance - Balances::total_issuance(), 1_000);
 	});
 }
 

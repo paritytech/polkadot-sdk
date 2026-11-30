@@ -6,17 +6,11 @@ import "@revive/ISystem.sol";
 contract Burn {
 	/// Burn `amount` while being deployed.
 	constructor(uint256 amount) payable {
-		if (amount != 0) {
-			ISystem(SYSTEM_ADDR).burn(amount);
-		}
-	}
-
-	function burn(uint256 amount) external payable {
 		ISystem(SYSTEM_ADDR).burn(amount);
 	}
 
-	function burnAll() external {
-		ISystem(SYSTEM_ADDR).burn(address(this).balance);
+	function burn(uint256 amount) external {
+		ISystem(SYSTEM_ADDR).burn(amount);
 	}
 
 	function tryBurn(uint256 amount) external returns (bool success, bytes memory output) {

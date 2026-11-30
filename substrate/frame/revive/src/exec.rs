@@ -524,7 +524,7 @@ pub trait PrecompileExt: sealing::Sealed {
 	fn terminate_caller(&mut self, beneficiary: &H160) -> Result<(), DispatchError>;
 
 	/// Burn `value` from the balance of the caller of the current contract.
-	/// The amount is removed from the total issuance.
+	/// `value` has EVM decimals. The amount is removed from the total issuance.
 	/// This is supposed to be used by `burn` on the `System` pre-compile.
 	///
 	/// This function will fail if called via delegate call or if the caller is the root origin.

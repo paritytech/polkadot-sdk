@@ -15,8 +15,10 @@ doc:
 - audience: Runtime Dev
   description: |-
     Contracts can now reduce the total issuance. `System.burn` bypasses `Config::OnBurn`, which
-    keeps receiving the gas rounding only, and a runtime cannot disable the function. No
-    migration is needed.
+    keeps receiving the gas rounding only, and a runtime cannot disable the function.
+
+    `WeightInfo` gains `fn burn(d: u32) -> Weight`. A runtime with its own weight file for
+    `pallet_revive` has to regenerate it. No storage migration is needed.
 crates:
 - name: pallet-revive
   bump: major
