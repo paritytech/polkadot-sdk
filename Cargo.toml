@@ -393,8 +393,6 @@ members = [
 	"substrate/frame/fast-unstake",
 	"substrate/frame/glutton",
 	"substrate/frame/grandpa",
-	"substrate/frame/honzon/oracle",
-	"substrate/frame/honzon/oracle/runtime-api",
 	"substrate/frame/hrmp/para",
 	"substrate/frame/hrmp/primitives",
 	"substrate/frame/hrmp/relay",
