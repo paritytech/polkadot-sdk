@@ -67,7 +67,7 @@ Peak bagging `bag(peaks)`
 - One peak: The peak hash itself.
 - Multiple peaks: Initialize `acc` to the lowest peak, then iterate upward through each higher peak
   `P` via `acc = H(0x03 ‖ acc ‖ P)`. Note that `acc` (the right side) comes first. This reverses the
-  usual `left ‖ right` order on purpose to match `bagging_peaks_hashes` in `mmr_lib` v0.8.3.
+  usual `left ‖ right` order on purpose to match `bagging_peaks_hashes` in `mmr_lib` v0.8.4.
 
 ### Stream Identifiers
 
@@ -109,7 +109,7 @@ open a channel to itself.
   - If `n2 == n1`, `connecting_nodes` must be empty. This is the identity proof.
   - It is invalid if `n2 < n1`, or if `n2 == n1` but there are nodes, or if `n2 > 2^48`.
   - When `n1 == 0`, `connecting_nodes` is just the MMR peaks at `n2` highest first. Otherwise it
-    follows the ancestry proof from `mmr_lib` 0.8.3, with the peaks to the right of the old frontier
+    follows the ancestry proof from `mmr_lib` 0.8.4, with the peaks to the right of the old frontier
     bagged into a single node (see `MmrExtensionProof::calculate_root`).
 
 ## 3. JAM Parachain Service Integration
@@ -191,8 +191,9 @@ the lane is open or closing, so B can consume leaves A already sent.
 | Open, Closing or Closed | `force_close_inbound` | ForceClosed | Stop watching at the current cursor. The register status is `Closed`. |
 
 B lists an Open or Closing lane in `consumed_streams()` while its queue is below
-`MaxQueueFootprint`. B publishes the latest register when its status or watermark changes. Force-close
-abandons the unconsumed suffix and leaves already queued messages in place. Only B needs to distinguish ForceClosed from Closed.
+`MaxQueueFootprint`. B publishes the latest register when its status or watermark changes.
+Force-close abandons the unconsumed suffix and leaves already queued messages in place. Only B
+needs to distinguish ForceClosed from Closed.
 
 ### Sender
 
@@ -222,9 +223,9 @@ return route. B admits the data without parsing the XCM and queues it for execut
 with origin `(1, Parachain(A))`. Malformed XCM is consumed and handled at execution.
 
 - **Orderly handover.** On domain 0, A appends `Close` on lane 0. B consumes all earlier data
-  before the marker.
-  Even after publishing `Closed`, B waits for lane 0's execution queue to empty before accepting
-  lane 1. A can then send on lane 1 once it reads B's new `Open`. This preserves execution order.
+  before the marker. Even after publishing `Closed`, B waits for lane 0's execution queue to empty
+  before accepting lane 1. A can then send on lane 1 once it reads B's new `Open`. This preserves
+  execution order.
 - **Forced handover.** If a leaf on lane 0 is unavailable, or the lane is already Closed with a
   stuck execution queue, B can force-close it and accept lane 1 immediately. Lane 1 can execute
   before messages still queued on lane 0. Data that B never consumed on lane 0 is abandoned.
