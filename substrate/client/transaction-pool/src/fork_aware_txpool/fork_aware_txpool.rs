@@ -386,7 +386,9 @@ where
 							?tx_hash,
 							"dropped_monitor_task: viewless transaction not in mempool, removing from dropped watcher"
 						);
-						view_store.dropped_stream_controller.remove_transactions([tx_hash]);
+						view_store
+							.dropped_stream_controller
+							.remove_viewless_transactions([tx_hash]);
 					}
 					continue;
 				},
@@ -394,7 +396,6 @@ where
 
 			mempool.remove_transactions(&[tx_hash]).await;
 			import_notification_sink.clean_notified_items(&[tx_hash]);
-			view_store.dropped_stream_controller.remove_transactions([tx_hash]);
 			view_store.listener.transaction_dropped(dropped);
 			insert_and_log_throttled!(
 				Level::DEBUG,
