@@ -1,107 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796066698218,
+  "lastUpdate": 1796073312199,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "approval-voting-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "60601340+lexnv@users.noreply.github.com",
-            "name": "Alexandru Vasile",
-            "username": "lexnv"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "4efb36878825839d3a4da381ac95073d6f6300d8",
-          "message": "net: Update litep2p to v0.14.0 (#12049)\n\nThis PR updates litep2p to the latest release.\n\n- multihash needs a new const generic \n- multihash erorr is opaque without public variants\n- litep2p re exports no longer have the `Identity` variant, which is\nhandled via a local constant\n\nLitep2pProtocol and Libp2pProtocol now are deduced to the same type,\ntherefore the LiteP2pProtocol to/from Protocol is no longer needed.\nSmall other changes revolve around the fact that Protocol::p2p now\ncontains a peerID rather than a multihash.\n\n## Next Steps\n\n- [x] local node testing\n\n## [0.14.0] - 2026-05-11\n\nThis release updates several core dependencies, aligns clippy rules with\nthe latest Rust version, and enhances observability for notification\nprotocols.\n\nNotably, this version introduces a breaking change to error handling:\nthe `PeerId::from_bytes` method now returns a specialized `ParseError`\ninstead of a `multihash::Error`.\n\n### Changed\n\n- deps: upgrade multiaddr 0.18, multihash 0.19, libp2p 0.56\n([#564](https://github.com/paritytech/litep2p/pull/564))\n\n### Fixed\n\n- fix clippy errors and warnings\n([#565](https://github.com/paritytech/litep2p/pull/565))\n\n### Added\n\n- notification: Expose protocol name through trace logs\n([#563](https://github.com/paritytech/litep2p/pull/563))\n\n---------\n\nSigned-off-by: Alexandru Vasile <alexandru.vasile@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-22T10:07:30Z",
-          "tree_id": "f813b01796dc65697064be5379dc7cc67d390115",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/4efb36878825839d3a4da381ac95073d6f6300d8"
-        },
-        "date": 1779451449742,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 52943.2,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 63630.77999999999,
-            "unit": "KiB"
-          },
-          {
-            "name": "approval-voting/test-environment",
-            "value": 0.000019965289999999996,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting",
-            "value": 0.000019965289999999996,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution",
-            "value": 0.00001942747,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-1",
-            "value": 2.79141784108,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-db",
-            "value": 2.4399082682099964,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
-            "value": 0.8405945520299524,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel",
-            "value": 14.577288952989946,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-2",
-            "value": 2.8292446180499997,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution/test-environment",
-            "value": 0.00001942747,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-0",
-            "value": 2.87927756882,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-3",
-            "value": 2.790803853799999,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 4.426263317402762,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-gather-signatures",
-            "value": 0.006042251000000003,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -49499,6 +49400,105 @@ window.BENCHMARK_DATA = {
           {
             "name": "approval-voting-parallel/approval-voting-gather-signatures",
             "value": 0.005085115680000002,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "alex.theissen@me.com",
+            "name": "Alexander Theißen",
+            "username": "athei"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "e5e0ca2974f320320fd8ba3dfd2abfa977075c67",
+          "message": "pallet-revive: count instantiation cost in the storage size integrity check (#13992)\n\nCloses #13883.\n\n`integrity_test` bounded immutable data by dividing the block weight by\nthe `set_immutable_data` charge alone. That left the check within a few\npercent of its limit, so the normal difference between benchmark\nmachines decided whether it passed. The benchmark is not particularly\nnoisy; the headroom was very tight.\n\n`set_immutable_data` works only in a constructor and stores under the\ncontract's own address, so each stored value also costs one\ninstantiation. Counting it lowers the immutable data term on\nasset-hub-westend from 169.9 MB to 11.6 MB. The check also counts\nruntime code stored by EVM contract creation. The upper bound goes from\n179.9 MB to 70.4 MB of the 201.3 MB budget, and the headroom from 21 MB\nto 131 MB.\n\n## Changes\n\n- The immutable term divides by `SetImmutableData(IMMUTABLE_BYTES)` plus\nthe cheapest instantiation (nested `instantiate` or one of the\ninstantiate extrinsics).\n- Bytes per instantiation include the real `ImmutableDataOf` key (52\nbytes, was 32) and the `AccountInfoOf`, `frame_system::Account` and\n`NativeDepositOf` entries it creates. Entries of the currency and asset\npallets are not counted.\n- The `set_storage` term multiplied the item size into the divisor. It\nnow multiplies the number of writes, and prices a write as the cheapest\nsequence that stores a new item (a cold write, or a cold touch of the\nempty slot followed by a hot write).\n- EVM runtime code is counted: each `CREATE`, `CREATE2` or instantiate\nextrinsic with EVM code stores up to `MAX_CODE_SIZE` (24,576) bytes plus\nits `CodeInfoOf` entry and the contract account. The term divides by the\ncheapest of the `CREATE` charge and the instantiate extrinsics, and is 0\nwhen `AllowEVMBytecode` is false.\n- All terms (events, storage, immutable data, EVM code) divide by\nref_time only. Storage weight reclaim replaces the charged proof size\nwith the measured one, so the benchmarked proof size does not bound the\ncount.\n\nNo change to weights, benchmarks or the charge of any syscall. Actual\nmemory use is unchanged: the old bound assumed about 41,000 immutable\nvalues per block, where 2,448 instantiations fit.\n\n## Result\n\nThe check computes an upper bound on the bytes of new storage one block\ncan write: the number of writes its ref_time pays for, times the bytes\nper write. It asserts that the sum fits the storage budget, `(PVFMemory\n- RuntimeMemory) / 2`.\n\nasset-hub-westend, in bytes:\n\n| | Before | After |\n|---|---|---|\n| Contract storage: items per block × bytes per item | 1 | 15,039 × 560\n= 8,421,840 |\n| Immutable data: values per block × bytes per value | 41,154 × 4,128 =\n169,883,712 | 2,448 × 4,753 = 11,635,344 |\n| EVM runtime code: creates per block × bytes per create | not counted |\n1,589 × 25,378 = 40,325,642 |\n| Ethereum block builder (fixed size) | 10,027,842 | 10,027,842 |\n| **Upper bound** (sum of the four) | 179,911,555 | 70,410,668 |\n| **Storage budget** (512 MiB − 128 MiB) / 2 | 201,326,592 | 201,326,592\n|\n| **Headroom** (budget − upper bound) | 21,415,037 | 130,915,924 |\n\n- Contract storage was 1 before because the item size was multiplied\ninto the divisor.\n- Bytes per item: 416 value + 144 key. Bytes per immutable value: 4,096\nvalue + 52 key + 605 for the entries the instantiation creates (before:\n4,096 + 32).\n- Bytes per create: 24,576 code + 4 length prefix + 128 keys + 65\n`CodeInfo` + 605 for the instantiation entries.\n- Immutable values per block drop from 41,154 to 2,448 because each one\nnow pays for an instantiation.\n\nkitchensink after the change: upper bound 79,150,404 of 201,326,592.\nEvents are checked on their own against the same budget and are\nunchanged (5,515,776 on asset-hub-westend, 7,026,048 on kitchensink).\n\nThe headroom is what limits bounded by this check can use:\n`IMMUTABLE_BYTES`, `STORAGE_BYTES`, the block ref_time, or a lower\n`PVFMemory`.\n\n## Why no minimum weight\n\nThe issue proposes a floor on the `seal_set_immutable_data` weight. It\nis not needed.\n\n- The slope's standard error is 0 to 1 ps. Results group by machine: 345\nto 453 ps per byte on the i9, 411 to 594 on QEMU.\n- The benchmarked part is 3 to 5 us of a 34 to 36 us charge; the rest is\nthe DB write. A 1.5 us machine difference moved the old bound by 4%,\nwhich was more than its headroom.\n- With the instantiation counted, the same difference moves the bound by\nless than 0.3% of an 11.6 MB term.\n\n## Validation\n\n- With base and slope of `seal_set_immutable_data` set to 0 in the\nasset-hub-westend weights, `runtime_integrity_tests` fails on master\n(208,390,627 > 201,326,592) and passes with this change.\n- `runtime_integrity_tests` pass for asset-hub-westend, kitchensink,\nrevive-dev-runtime, penpal, pallet-revive and the precompile crates that\nmock it.",
+          "timestamp": "2026-11-30T19:37:07Z",
+          "tree_id": "54aa6fa3266ae0c0bc1f085cfac9337e98aedf29",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/e5e0ca2974f320320fd8ba3dfd2abfa977075c67"
+        },
+        "date": 1796073279233,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 52933.09999999999,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 63560.81,
+            "unit": "KiB"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-db",
+            "value": 2.3771731654500017,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
+            "value": 0.8199819829399498,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel",
+            "value": 14.058911638139946,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 4.601465688722768,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-3",
+            "value": 2.7043591845199986,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution/test-environment",
+            "value": 0.000020790090000000002,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting/test-environment",
+            "value": 0.000021561290000000002,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-gather-signatures",
+            "value": 0.005713733670000003,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-0",
+            "value": 2.7241629392199993,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-1",
+            "value": 2.6902975703900003,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting",
+            "value": 0.000021561290000000002,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-2",
+            "value": 2.737223061949998,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution",
+            "value": 0.000020790090000000002,
             "unit": "seconds"
           }
         ]
