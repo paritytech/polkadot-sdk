@@ -325,10 +325,7 @@ fn validate_block_works() {
 
 #[test]
 fn validate_block_rejects_lifts_for_unconsumed_sources() {
-	use cumulus_primitives_spec_messaging::{
-		LiftsBySource, MmrExtensionProof, RequiresLift, StreamProof,
-	};
-	use std::collections::BTreeMap;
+	use cumulus_primitives_spec_messaging::StreamProof;
 
 	sp_tracing::try_init_simple();
 	let (client, parent_head) = create_test_client();

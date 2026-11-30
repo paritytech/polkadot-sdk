@@ -135,10 +135,7 @@ impl OnSpecMsgData for () {
 #[frame_support::pallet]
 pub mod pallet {
 	use super::*;
-	use frame_support::{
-		inherent::{InherentData, InherentIdentifier, MakeFatalError, ProvideInherent},
-		pallet_prelude::*,
-	};
+	use frame_support::pallet_prelude::*;
 	use frame_system::pallet_prelude::*;
 
 	#[pallet::pallet]
@@ -362,10 +359,6 @@ pub mod pallet {
 		TooManyMessages,
 		/// Ordinary sends reached [`Config::MaxSendsPerBlock`].
 		TooManySends,
-		/// Wrong stream kind for the item, or addressed to another chain.
-		UnknownStream,
-		/// A second item for the same stream.
-		DuplicateStream,
 		/// A consume item with no payloads.
 		EmptyItem,
 		/// [`Config::MaxTouchedStreams`] exhausted.
@@ -378,8 +371,6 @@ pub mod pallet {
 		AlreadyEnacted,
 		/// A channel to this chain itself.
 		ChannelToSelf,
-		/// The inbound channel is already accepted.
-		AlreadyAccepted,
 		/// The channel is not open for sending.
 		NotOpen,
 		/// The send would exceed the `MaxInFlight` credit gate.
