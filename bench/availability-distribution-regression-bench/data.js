@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795909807858,
+  "lastUpdate": 1796000146563,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "marian@parity.io",
-            "name": "Marian Radu",
-            "username": "marian-radu"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "5f453ce659941cc092c4aa3eda8eebc310f39bfd",
-          "message": "pallet-revive: recalibrate `contains_storage` benchmark (#12115)\n\nThe `contains_storage` benchmark now exercises the persistent storage\npath, matching how `WeightInfo::contains_storage` is dispatched from the\nprecompile. The transient path remains benchmarked separately as\n`seal_contains_transient_storage`.\nAlso the `clear_storage`, `contains_storage`, `take_storage` and the\ntransient `clear/contains` benchmarks now size their pre-existing value\nby n.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Robert van Eerdewijk <robertvaneerdewijk@gmail.com>",
-          "timestamp": "2026-05-21T05:18:48Z",
-          "tree_id": "fdd97da20073fbf5305ee9a0d10044b65911093a",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/5f453ce659941cc092c4aa3eda8eebc310f39bfd"
-        },
-        "date": 1779346005504,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14171630029333332,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.02344891308,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.0075521454133333325,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.009839286873333308,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-store",
             "value": 0.1471605018066667,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "1728078+michalkucharczyk@users.noreply.github.com",
+            "name": "Michal Kucharczyk",
+            "username": "michalkucharczyk"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "c522683f5a7c6315ac24fb4615f8d114bb2f6eca",
+          "message": "bump: trie-db to 0.33, hash-db to 0.17 and criterion to 0.8 (#13971)\n\nMoves the sdk to the [new trie\ncrates](https://github.com/paritytech/trie/releases/tag/trie-db-v0.33.0):\n`trie-db` 0.33.0, `hash-db` 0.17.0, `memory-db` 0.35.0, `trie-root`\n0.19.0, `trie-bench` 0.43.0, `trie-standardmap` 0.17.0.\n\n`criterion` goes to 0.8 because `trie-bench` 0.43 uses it; two benches\nswitch from the deprecated `criterion::black_box` to\n`std::hint::black_box`. No other code changes.\n\n#### Consensus change: removing an absent prefix key\n\n`trie-db` 0.33.0 fixes\n[paritytech/trie#249](https://github.com/paritytech/trie/pull/249).\nRemoving a key that is not in the trie but is a strict prefix of a\nstored key (remove `0xec` while `0xecb6` and `0xecb601` exist) must\nchange nothing. `trie-db` 0.32.0 instead panics or deletes `0xecb6`,\ndepending on the trie shape.\n\nA bug-free runtime cannot reach this: _FRAME storage_ never removes such\na key. It takes a removal of raw keys chosen by hand, e.g.\n`system.kill_storage` by root. Still, a block that ever did this gets a\ndifferent storage root with the new node, and fails to import.\n\n**Recommendation:** sync the chain from genesis with the new node before\nupgrading. All system chains were synced from genesis with this change.\n\n#### Other changes in the release\n\n- hash-db: `HashDB` and `PlainDB` no longer require `Send + Sync`\n([trie#214](https://github.com/paritytech/trie/pull/214)).\n- trie-db: `TrieDBMut` writes the root only in `commit`\n([trie#250](https://github.com/paritytech/trie/pull/250)).\n- trie-db: new `TransactionalTrieDBMut`\n([trie#240](https://github.com/paritytech/trie/pull/240)), used later by\n#10215.",
+          "timestamp": "2026-11-29T22:53:42Z",
+          "tree_id": "1faea8572984d9d0b0d70e1a096ba1c81de9dac2",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/c522683f5a7c6315ac24fb4615f8d114bb2f6eca"
+        },
+        "date": 1796000108217,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.02487401232666667,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.00788761304,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.009998691119999984,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14442158584666676,
             "unit": "seconds"
           }
         ]
