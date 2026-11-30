@@ -420,11 +420,16 @@ pub mod pallet {
 
 		#[cfg(feature = "try-runtime")]
 		fn pre_upgrade() -> Result<Vec<u8>, sp_runtime::TryRuntimeError> {
-			for state in InChannels::<T>::iter_values() {
+			for (channel, state) in InChannels::<T>::iter() {
 				if state.is_watched() {
 					ensure!(
 						state.max_message_size <= T::MaxMsgLen::get(),
 						"spec-msg: MaxMsgLen is below the advertised inbound message size"
+					);
+					// An unhandled lane's payloads would be dropped and still acknowledged.
+					ensure!(
+						T::DataHandler::handles(channel.domain, channel.num),
+						"spec-msg: DataHandler does not handle a watched inbound lane"
 					);
 				}
 			}

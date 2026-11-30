@@ -2714,6 +2714,26 @@ fn upgrade_preserves_the_inbound_size_until_the_lane_drains() {
 	});
 }
 
+#[cfg(feature = "try-runtime")]
+#[test]
+fn upgrade_keeps_a_handler_for_every_watched_lane() {
+	new_test_ext().execute_with(|| {
+		let ch = in_channel();
+		accept(ch);
+		// A lane accepted under an older handler that this runtime's handler drops.
+		let unhandled = InChannelId { domain: 1, ..ch };
+		InChannels::<Test>::insert(unhandled, InChannels::<Test>::get(ch).unwrap());
+		assert!(SpecMessaging::pre_upgrade().is_err());
+		assert_ok!(SpecMessaging::force_close_inbound(
+			RuntimeOrigin::root(),
+			unhandled.sender,
+			unhandled.domain,
+			unhandled.num
+		));
+		assert_ok!(SpecMessaging::pre_upgrade());
+	});
+}
+
 #[test]
 fn reserved_proof_bytes_cover_a_serialized_bundle_at_the_pov_limit() {
 	use cumulus_primitives_core::ParachainBlockData;
