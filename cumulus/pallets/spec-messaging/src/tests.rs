@@ -456,6 +456,7 @@ fn outbound_up_to_tracks_a_closed_lane_until_its_final_ack() {
 		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
 		assert_eq!(SpecMessaging::outbound_up_to()[&ch], MessagePosition(1));
 		assert!(sent_on(ch.data_stream()).is_empty());
+		assert_eq!(SpecMessaging::sent_count(ch.data_stream()), 2);
 		assert_eq!(SpecMessaging::consumed_streams().registers[&ch], MessagePosition(2));
 
 		roll_one_block();
@@ -464,6 +465,29 @@ fn outbound_up_to_tracks_a_closed_lane_until_its_final_ack() {
 		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
 		assert_eq!(SpecMessaging::outbound_up_to()[&ch], MessagePosition(2));
 		assert!(!SpecMessaging::consumed_streams().registers.contains_key(&ch));
+	});
+}
+
+#[test]
+fn a_peer_force_close_releases_a_wanted_lane_without_sending_a_close_marker() {
+	new_test_ext().execute_with(|| {
+		let ch = out_channel();
+		let open =
+			|num| SpecMessaging::open_channel(RuntimeOrigin::root(), ch.recipient, ch.domain, num);
+		assert_ok!(open(ch.num));
+		let mut frontier = MmrFrontier::new();
+		let read = next_register(ch, &mut frontier, open_register());
+		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
+		assert_ok!(SpecMessaging::send(ch, vec![1]));
+		assert_err!(open(ch.num + 1), Error::<Test>::LaneBusy);
+
+		roll_one_block();
+		let closed = Register { status: RegisterStatus::Closed, up_to: MessagePosition(0) };
+		let read = next_register(ch, &mut frontier, closed);
+		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
+		assert!(sent_on(ch.data_stream()).is_empty());
+		assert_err!(SpecMessaging::send(ch, vec![2]), Error::<Test>::NotOpen);
+		assert_ok!(open(ch.num + 1));
 	});
 }
 
@@ -1828,6 +1852,81 @@ fn a_data_leaf_at_max_msg_len_is_the_largest_sendable() {
 	});
 }
 
+fn published_registers(ch: InChannelId) -> Vec<Register> {
+	SpecMessaging::commit_streams_root();
+	sent_on(ch.ack_stream())
+		.iter()
+		.map(|leaf| Register::decode_all(&mut &leaf[..]).expect("ACK leaf encodes a register"))
+		.collect()
+}
+
+#[test]
+fn the_receiver_publishes_its_status_and_consumed_position_on_the_ack_stream() {
+	new_test_ext().execute_with(|| {
+		let ch = in_channel();
+		let open = RegisterStatus::Open { max_message_size: MaxMessageSize::get() };
+		accept(ch);
+		assert_eq!(published_registers(ch), [Register { status: open, up_to: MessagePosition(0) }]);
+
+		roll_one_block();
+		assert_ok!(SpecMessaging::enact_messages(
+			RuntimeOrigin::none(),
+			channel_item(ch, vec![data(b"first")])
+		));
+		assert_eq!(published_registers(ch), [Register { status: open, up_to: MessagePosition(1) }]);
+
+		roll_one_block();
+		assert_ok!(SpecMessaging::close_inbound_channel(
+			RuntimeOrigin::root(),
+			ch.sender,
+			ch.domain,
+			ch.num
+		));
+		assert_eq!(
+			published_registers(ch),
+			[Register { status: RegisterStatus::Closing, up_to: MessagePosition(1) }]
+		);
+
+		roll_one_block();
+		assert_ok!(SpecMessaging::enact_messages(
+			RuntimeOrigin::none(),
+			channel_item(ch, vec![ChannelMessage::Close.encode()])
+		));
+		assert_eq!(
+			published_registers(ch),
+			[Register { status: RegisterStatus::Closed, up_to: MessagePosition(2) }]
+		);
+
+		roll_one_block();
+		assert!(published_registers(ch).is_empty());
+	});
+}
+
+#[test]
+fn force_close_publishes_only_the_consumed_prefix() {
+	new_test_ext().execute_with(|| {
+		let ch = in_channel();
+		accept(ch);
+		let first = data(b"consumed");
+		let offered = channel_item(ch, vec![first.clone(), data(b"unread")]);
+		READY_PAGES.with(|pages| pages.set(MaxQueueFootprint::get() - 1));
+		let admitted = created(&offered).expect("one leaf fits the queue");
+		assert_eq!(admitted, channel_item(ch, vec![first]));
+		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), admitted));
+		roll_one_block();
+		assert_ok!(SpecMessaging::force_close_inbound(
+			RuntimeOrigin::root(),
+			ch.sender,
+			ch.domain,
+			ch.num
+		));
+		assert_eq!(
+			published_registers(ch),
+			[Register { status: RegisterStatus::Closed, up_to: MessagePosition(1) }]
+		);
+	});
+}
+
 #[test]
 fn a_closing_register_requests_one_close_marker() {
 	new_test_ext().execute_with(|| {
@@ -1839,6 +1938,10 @@ fn a_closing_register_requests_one_close_marker() {
 			RuntimeOrigin::none(),
 			registers(ch, read.clone())
 		));
+		assert_err!(
+			SpecMessaging::close_channel(RuntimeOrigin::root(), ch.recipient, ch.domain, ch.num),
+			Error::<Test>::AlreadyClosed
+		);
 		assert_eq!(sent_on(ch.data_stream()), vec![ChannelMessage::Close.encode()]);
 		roll_one_block();
 		assert_err!(
