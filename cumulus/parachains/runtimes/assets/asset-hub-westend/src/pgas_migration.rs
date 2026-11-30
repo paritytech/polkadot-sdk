@@ -39,7 +39,8 @@ type PGASAsset = pallet_assets::Asset<Runtime, TrustBackedAssetsInstance>;
 type PGASAssetDetails =
 	AssetDetails<Balance, AccountId, DepositBalanceOf<Runtime, TrustBackedAssetsInstance>>;
 
-/// Whether the on-chain storage version of `pallet_revive` is below 4, so v4 has not run yet.
+/// Whether the on-chain storage version of `pallet_revive` is below 4, the versions at which v4
+/// runs.
 fn revive_before_v4() -> bool {
 	Revive::on_chain_storage_version() < 4
 }

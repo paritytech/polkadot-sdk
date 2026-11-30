@@ -90,9 +90,11 @@ doc:
       so it does not run again and those deposits stay in native.
     - Configure `PGasDeposit` as `Deposit` in the same upgrade at the latest. With `Deposit = ()`
       v4 converts no deposits, puts storage version 4 and does not run again, so it does not
-      convert the deposits paid before a later switch to `PGasDeposit`. After that switch these
-      deposits have no `NativeDepositOf` row and no PGAS on hold, so freeing that storage
-      refunds nothing; terminating the contract still releases its native hold.
+      convert the deposits paid before a later switch to `PGasDeposit`. These deposits have no
+      `NativeDepositOf` row, so freeing that storage is refunded from the PGAS the holder has on
+      hold under that reason, which they did not pay into, and nothing is refunded when it holds
+      none. Terminating a contract still refunds the native it holds for storage deposits, as
+      far as its freezes allow.
     - Run the `try-runtime` checks: `pre_upgrade` rejects a missing PGAS asset and
       `post_upgrade` rejects an account left on native.
     - `migrations::v4::Cursor` is now generic (use `CursorOf<T>`) and has new variants.

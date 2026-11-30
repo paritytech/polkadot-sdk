@@ -4451,13 +4451,23 @@ mod pgas_asset_migration {
 		}
 	}
 
-	/// With the asset present as the genesis preset creates it, the migration writes nothing,
-	/// emits no event, logs nothing and charges two reads.
+	/// With the asset present as the genesis preset creates it, with an account and supply, the
+	/// migration writes nothing, emits no event, logs nothing and charges two reads. Under
+	/// `try-runtime`, `post_upgrade` accepts the asset.
 	#[test]
 	fn leaves_the_asset_the_preset_creates_alone() {
 		ext_with_asset(Some(preset())).execute_with(|| {
 			System::set_block_number(1);
+			let holder = AccountId::from(ALICE);
+			let minted: Balance = 1_000;
+			assert_ok!(Assets::mint(
+				RuntimeOrigin::signed(PGASAssetOwner::get()),
+				PGASAssetId::get().into(),
+				holder.clone().into(),
+				minted,
+			));
 			let before = details();
+			assert_eq!((before.accounts, before.supply), (1, minted));
 			#[cfg(feature = "try-runtime")]
 			let state = CreatePGASAsset::pre_upgrade().expect("pre_upgrade succeeds");
 			let logs = capture_test_logs!({
@@ -4466,6 +4476,7 @@ mod pgas_asset_migration {
 			});
 			assert!(!logs.contains("PGAS asset"));
 			assert_eq!(details(), before);
+			assert_eq!(Assets::balance(PGASAssetId::get(), &holder), minted);
 			assert!(!status_changed());
 			#[cfg(feature = "try-runtime")]
 			assert_ok!(CreatePGASAsset::post_upgrade(state));
