@@ -51,7 +51,7 @@ use frame_support::{
 	traits::IsType,
 	DefaultNoBound,
 };
-use pallet_transaction_payment::{ChargeTransactionPayment, OnChargeTransaction};
+use pallet_transaction_payment::{ChargeTransactionPayment, OnChargeTransaction, TransactionTip};
 use scale_info::TypeInfo;
 use sp_runtime::{
 	traits::{
@@ -238,6 +238,12 @@ where
 			)
 			.map_err(|_| -> TransactionValidityError { InvalidTransaction::Payment.into() })
 		}
+	}
+}
+
+impl<T: Config> TransactionTip<BalanceOf<T>> for ChargeAssetTxPayment<T> {
+	fn transaction_tip(&self) -> BalanceOf<T> {
+		self.tip
 	}
 }
 
