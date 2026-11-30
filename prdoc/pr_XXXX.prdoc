@@ -36,9 +36,10 @@ doc:
     preset: owner, issuer, admin and freezer `PGASAssetOwner`, sufficient, minimum balance 1. It
     uses `force_create` from the root origin, which takes no deposit. As with any `force_create`,
     a set `Assets::NextAssetId` at or below the PGAS id moves past it. An existing asset is left
-    unchanged. Single-block migrations run before the multi-block migrations start, so v4 finds
-    the asset. Under `try-runtime`, its `post_upgrade` fails when the asset is missing or has
-    another owner.
+    unchanged; an owner other than `PGASAssetOwner` is logged as an error. Single-block migrations
+    run before the multi-block migrations start, so v4 finds the asset. Under `try-runtime`, its
+    `post_upgrade` fails when the asset is missing, is not live, or differs in owner, issuer,
+    admin, freezer, sufficiency or minimum balance.
 
     A chain that completed v4 before this change has the v4 migration id in the `Historic` set
     of `pallet_migrations`. v4 is then skipped and does not put version 4. Such a runtime puts
