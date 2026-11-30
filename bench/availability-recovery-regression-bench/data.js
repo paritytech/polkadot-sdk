@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796043076496,
+  "lastUpdate": 1796052226148,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "363911+pepoviola@users.noreply.github.com",
-            "name": "Javier Viola",
-            "username": "pepoviola"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "ce0a83d000be64be455a8b58e5ce5b33c196cfdc",
-          "message": "fix zombienet flaky tests  (#12139)\n\nAdjustment in flaky tests\n\n<img width=\"1034\" height=\"170\" alt=\"image\"\nsrc=\"https://github.com/user-attachments/assets/bbee5bba-9f35-45ef-bc01-51d057bc234d\"\n/>\n\n- adjust range.\n\n<img width=\"1021\" height=\"176\" alt=\"image\"\nsrc=\"https://github.com/user-attachments/assets/8ab76bf5-dbc7-467f-beae-8777867880d0\"\n/>\n\n- flip metrics check.",
-          "timestamp": "2026-05-22T11:35:06Z",
-          "tree_id": "41a4db71ba7cec0dd55f2e3d621fa5a93183e2a5",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/ce0a83d000be64be455a8b58e5ce5b33c196cfdc"
-        },
-        "date": 1779460381176,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.12918608359999997,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.92066588203333,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-recovery",
             "value": 11.6980883232,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@novami.cz",
+            "name": "Michal Novák",
+            "username": "novami"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "59570a7ccc9fa5fa7d6769f1acc0bf88f236f7a1",
+          "message": "grandpa: stop persisting concluded rounds (#14045)\n\n# Description\n\n`Environment::concluded` writes a `grandpa_concluded_rounds` aux record\nfor every concluded round. Nothing prunes these records, and the only\nreader in this repository is the unit test of the write function.\n\nThe keys contain the round number but not the set id, and round numbers\nrestart with every authority set. The number of records is therefore\nbounded by the longest set, which means unbounded growth on chains whose\nauthority set rarely or never changes. With large signatures this\nbecomes noticeable quickly.\n\nThe record is also redundant: it is a copy of the completed round which\n`concluded` persists right after as part of the voter set state\n(`write_voter_set_state`). This PR stops writing it.\n\nFixes #13287\n\n## Integration\n\nNode operators do not have to do anything. The node no longer writes\n`grandpa_concluded_rounds` aux records. External tooling reading them\ndirectly from the database would not see new ones.\n\n## Review Notes\n\n- The voter set state keeps only the last two completed rounds, so the\nolder history is no longer available on disk. It was added in\nparitytech/substrate#4203 with a TODO to maybe answer queries on top of\nit, and I could not find such a consumer.\n- Records which are already stored are left in place. `AuxStore` cannot\niterate over keys, so removing them means constructing the keys. I can\nadd this if it is wanted.\n- The alternative is to keep a bounded number of recent records and\nprune the rest. I preferred removing the write, as it needs no\nadditional state for data without a reader.",
+          "timestamp": "2026-11-30T13:51:24Z",
+          "tree_id": "e9dfeae69e35c8863c34550f050ff1193af27aaa",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/59570a7ccc9fa5fa7d6769f1acc0bf88f236f7a1"
+        },
+        "date": 1796052196509,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.12684362130000001,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 11.749068455033333,
             "unit": "seconds"
           }
         ]
