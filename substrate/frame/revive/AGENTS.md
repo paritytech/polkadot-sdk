@@ -146,13 +146,13 @@ implements only the inner trait, including its `try-runtime` checks. The
 
 A migration declares the storage items it touches with its own `#[storage_alias]`, or works on raw
 keys it builds itself, and keeps its own copies of the value types it decodes or encodes, as they
-are at the version it starts from. It does not use the pallet's live storage items or stored types. A migration that borrows live types changes
-meaning when those types change later, without a compile error. Config projections and behavior
-(`T::Currency`, `T::Deposit`, `T::AddressMapper`, hold reasons, weights) cannot be redeclared and
-stay live. Behavior a migration calls can itself read this pallet's storage: `AccountId32Mapper`
-reads `OriginalAccount`. A migration names such a dependency in its module docs, and a change to
-the layout of that storage accounts for every migration that can still run, because they reach it
-through live code.
+are at the version it starts from. It does not use the pallet's live storage items or stored types.
+A migration that borrows live types changes meaning when those types change later, without a
+compile error. Config projections and behavior (`T::Currency`, `T::Deposit`, `T::AddressMapper`,
+hold reasons, weights) cannot be redeclared and stay live. Behavior a migration calls can itself
+read this pallet's storage: `AccountId32Mapper` reads `OriginalAccount`. A migration names such a
+dependency in its module docs, and a change to the layout of that storage accounts for every
+migration that can still run, because they reach it through live code.
 
 When a stored type gains a compatible addition without a storage version bump, update the copies of
 that type in every migration that can still run, so they decode and encode what the chain stores.
