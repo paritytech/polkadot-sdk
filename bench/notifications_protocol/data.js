@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796041996057,
+  "lastUpdate": 1796052828595,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -272639,6 +272639,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 2371156839,
             "range": "± 21316075",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@novami.cz",
+            "name": "Michal Novák",
+            "username": "novami"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "59570a7ccc9fa5fa7d6769f1acc0bf88f236f7a1",
+          "message": "grandpa: stop persisting concluded rounds (#14045)\n\n# Description\n\n`Environment::concluded` writes a `grandpa_concluded_rounds` aux record\nfor every concluded round. Nothing prunes these records, and the only\nreader in this repository is the unit test of the write function.\n\nThe keys contain the round number but not the set id, and round numbers\nrestart with every authority set. The number of records is therefore\nbounded by the longest set, which means unbounded growth on chains whose\nauthority set rarely or never changes. With large signatures this\nbecomes noticeable quickly.\n\nThe record is also redundant: it is a copy of the completed round which\n`concluded` persists right after as part of the voter set state\n(`write_voter_set_state`). This PR stops writing it.\n\nFixes #13287\n\n## Integration\n\nNode operators do not have to do anything. The node no longer writes\n`grandpa_concluded_rounds` aux records. External tooling reading them\ndirectly from the database would not see new ones.\n\n## Review Notes\n\n- The voter set state keeps only the last two completed rounds, so the\nolder history is no longer available on disk. It was added in\nparitytech/substrate#4203 with a TODO to maybe answer queries on top of\nit, and I could not find such a consumer.\n- Records which are already stored are left in place. `AuxStore` cannot\niterate over keys, so removing them means constructing the keys. I can\nadd this if it is wanted.\n- The alternative is to keep a bounded number of recent records and\nprune the rest. I preferred removing the write, as it needs no\nadditional state for data without a reader.",
+          "timestamp": "2026-11-30T13:51:24Z",
+          "tree_id": "e9dfeae69e35c8863c34550f050ff1193af27aaa",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/59570a7ccc9fa5fa7d6769f1acc0bf88f236f7a1"
+        },
+        "date": 1796052795274,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 4130608,
+            "range": "± 17933",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 305139,
+            "range": "± 3327",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 4273375,
+            "range": "± 59190",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 384399,
+            "range": "± 8136",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 4891002,
+            "range": "± 49145",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 921255,
+            "range": "± 5059",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 10988251,
+            "range": "± 130239",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 5217696,
+            "range": "± 59496",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 48646728,
+            "range": "± 518449",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 41635395,
+            "range": "± 817776",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 382872382,
+            "range": "± 5877830",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 312457305,
+            "range": "± 4720994",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 2707853180,
+            "range": "± 55035567",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 2490226460,
+            "range": "± 42215207",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 3885818,
+            "range": "± 105450",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 2004020,
+            "range": "± 19638",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 3976058,
+            "range": "± 41405",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 2057765,
+            "range": "± 17235",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 4452963,
+            "range": "± 93867",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2418893,
+            "range": "± 37355",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 8760900,
+            "range": "± 94609",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 5998835,
+            "range": "± 189263",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 40300693,
+            "range": "± 689466",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 39006656,
+            "range": "± 426507",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 338453115,
+            "range": "± 4094659",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 289545485,
+            "range": "± 2813554",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 2595181185,
+            "range": "± 48619627",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 2407452655,
+            "range": "± 33294863",
             "unit": "ns/iter"
           }
         ]
