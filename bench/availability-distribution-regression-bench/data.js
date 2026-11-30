@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796043136477,
+  "lastUpdate": 1796052283616,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "60601340+lexnv@users.noreply.github.com",
-            "name": "Alexandru Vasile",
-            "username": "lexnv"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "4efb36878825839d3a4da381ac95073d6f6300d8",
-          "message": "net: Update litep2p to v0.14.0 (#12049)\n\nThis PR updates litep2p to the latest release.\n\n- multihash needs a new const generic \n- multihash erorr is opaque without public variants\n- litep2p re exports no longer have the `Identity` variant, which is\nhandled via a local constant\n\nLitep2pProtocol and Libp2pProtocol now are deduced to the same type,\ntherefore the LiteP2pProtocol to/from Protocol is no longer needed.\nSmall other changes revolve around the fact that Protocol::p2p now\ncontains a peerID rather than a multihash.\n\n## Next Steps\n\n- [x] local node testing\n\n## [0.14.0] - 2026-05-11\n\nThis release updates several core dependencies, aligns clippy rules with\nthe latest Rust version, and enhances observability for notification\nprotocols.\n\nNotably, this version introduces a breaking change to error handling:\nthe `PeerId::from_bytes` method now returns a specialized `ParseError`\ninstead of a `multihash::Error`.\n\n### Changed\n\n- deps: upgrade multiaddr 0.18, multihash 0.19, libp2p 0.56\n([#564](https://github.com/paritytech/litep2p/pull/564))\n\n### Fixed\n\n- fix clippy errors and warnings\n([#565](https://github.com/paritytech/litep2p/pull/565))\n\n### Added\n\n- notification: Expose protocol name through trace logs\n([#563](https://github.com/paritytech/litep2p/pull/563))\n\n---------\n\nSigned-off-by: Alexandru Vasile <alexandru.vasile@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-22T10:07:30Z",
-          "tree_id": "f813b01796dc65697064be5379dc7cc67d390115",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/4efb36878825839d3a4da381ac95073d6f6300d8"
-        },
-        "date": 1779451418270,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010221109319999977,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14759399170000007,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007824990326666668,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.024167518613333324,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.0100279305933333,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@novami.cz",
+            "name": "Michal Novák",
+            "username": "novami"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "59570a7ccc9fa5fa7d6769f1acc0bf88f236f7a1",
+          "message": "grandpa: stop persisting concluded rounds (#14045)\n\n# Description\n\n`Environment::concluded` writes a `grandpa_concluded_rounds` aux record\nfor every concluded round. Nothing prunes these records, and the only\nreader in this repository is the unit test of the write function.\n\nThe keys contain the round number but not the set id, and round numbers\nrestart with every authority set. The number of records is therefore\nbounded by the longest set, which means unbounded growth on chains whose\nauthority set rarely or never changes. With large signatures this\nbecomes noticeable quickly.\n\nThe record is also redundant: it is a copy of the completed round which\n`concluded` persists right after as part of the voter set state\n(`write_voter_set_state`). This PR stops writing it.\n\nFixes #13287\n\n## Integration\n\nNode operators do not have to do anything. The node no longer writes\n`grandpa_concluded_rounds` aux records. External tooling reading them\ndirectly from the database would not see new ones.\n\n## Review Notes\n\n- The voter set state keeps only the last two completed rounds, so the\nolder history is no longer available on disk. It was added in\nparitytech/substrate#4203 with a TODO to maybe answer queries on top of\nit, and I could not find such a consumer.\n- Records which are already stored are left in place. `AuxStore` cannot\niterate over keys, so removing them means constructing the keys. I can\nadd this if it is wanted.\n- The alternative is to keep a bounded number of recent records and\nprune the rest. I preferred removing the write, as it needs no\nadditional state for data without a reader.",
+          "timestamp": "2026-11-30T13:51:24Z",
+          "tree_id": "e9dfeae69e35c8863c34550f050ff1193af27aaa",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/59570a7ccc9fa5fa7d6769f1acc0bf88f236f7a1"
+        },
+        "date": 1796052253220,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.00978436055999999,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.025014958926666667,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007271731646666665,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14480924677333337,
             "unit": "seconds"
           }
         ]
