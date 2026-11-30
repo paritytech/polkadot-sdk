@@ -3361,25 +3361,32 @@ fn pure_proxy_stash_can_delegate_to_staking_operator() {
 mod remote_test {
 	use super::*;
 
-	/// Runs the revive v4 multi-block migration on live Westend Asset Hub state the way
-	/// `pallet-migrations` does: in transactional steps of at most `MbmServiceWeight` each,
-	/// between the migration's own `pre_upgrade` and `post_upgrade` checks. Prints the state the
-	/// migration finds and leaves, then removes one code blob uploaded before `PGasDeposit` was
-	/// enabled and reports how its owner is refunded.
+	/// Runs the revive migrations v4 and v5 on live Westend Asset Hub state, after the runtime's
+	/// `CreatePGASAsset` single-block migration, the way an upgrade runs them.
 	///
-	/// Only the pallets v4 touches are scraped, without child tries. `SNAP` names a snapshot
-	/// file: it is written on the first run and read on later ones.
+	/// - `CreatePGASAsset` creates the PGAS asset if the state lacks it, as the upgrade does before
+	///   the multi-block migrations start.
+	/// - v4 and then v5 run as `pallet-migrations` runs them: in transactional steps of at most
+	///   `MbmServiceWeight` each, between their own `pre_upgrade` and `post_upgrade` checks.
+	/// - The test prints the state v4 finds and leaves, the blocks each migration takes and the
+	///   number of holders whose native deposit v4 swapped to PGAS.
+	/// - It then removes one code blob uploaded before `PGasDeposit` was enabled and reports how
+	///   its owner is refunded.
+	///
+	/// Only the pallets the migrations touch are scraped, without child tries. `SNAP` names a
+	/// snapshot file: it is written on the first run and read on later ones. `WS` overrides the
+	/// RPC endpoint of the first run.
 	///
 	/// ```bash
 	/// SNAP=<PATH> cargo test -r -p asset-hub-westend-runtime --features try-runtime \
-	///   --test tests revive_v4_on_live_state -- --ignored --nocapture
+	///   --test tests revive_v4_and_v5_on_live_state -- --ignored --nocapture
 	/// ```
 	#[cfg(feature = "try-runtime")]
 	#[tokio::test]
 	#[ignore]
-	async fn revive_v4_on_live_state() {
+	async fn revive_v4_and_v5_on_live_state() {
 		use asset_hub_westend_runtime::{
-			AssetsHolder, MbmServiceWeight, PGASAssetId, RuntimeHoldReason,
+			AssetsHolder, CreatePGASAsset, MbmServiceWeight, PGASAssetId, RuntimeHoldReason,
 		};
 		use frame_support::{
 			migrations::SteppedMigration,
@@ -3388,7 +3395,7 @@ mod remote_test {
 			storage_alias,
 			traits::{
 				fungible::{Inspect as _, InspectHold as _},
-				fungibles,
+				fungibles, OnRuntimeUpgrade,
 			},
 			weights::{Weight, WeightMeter},
 			Identity,
@@ -3526,8 +3533,20 @@ mod remote_test {
 			           f: fn(HoldReason, &AccountId) -> Balance,
 			           who: &[AccountId]|
 			 -> Balance { who.iter().map(|w| f(reason, w)).sum() };
+			let asset_exists =
+				|| <Assets as fungibles::Inspect<AccountId>>::asset_exists(PGASAssetId::get());
 
-			// The state v4 starts from.
+			println!("== CreatePGASAsset");
+			println!(
+				"PGAS asset registered: {}; Assets::NextAssetId {:?}",
+				asset_exists(),
+				pallet_assets::NextAssetId::<Runtime, TrustBackedAssetsInstance>::get(),
+			);
+			let created = CreatePGASAsset::on_runtime_upgrade();
+			let created_post = CreatePGASAsset::post_upgrade(Vec::new());
+			println!("weight {created:?}; post_upgrade: {created_post:?}");
+			created_post.expect("CreatePGASAsset post_upgrade");
+
 			let rows = rows_by_holder();
 			let code_infos: Vec<(H256, CodeInfoHead)> = CodeInfoOf::iter().collect();
 			let issuance_before = Balances::total_issuance();
@@ -3535,11 +3554,14 @@ mod remote_test {
 				<Assets as fungibles::Inspect<AccountId>>::total_issuance(PGASAssetId::get());
 			let code_native_before = native(code, &pallet_account);
 			let code_pgas_before = pgas(code, &pallet_account);
+			let holders: Vec<(HoldReason, AccountId)> =
+				core::iter::once((code, pallet_account.clone()))
+					.chain(contracts.iter().chain(&delegated).map(|who| (storage, who.clone())))
+					.collect();
+			let native_holds_before: Vec<Balance> =
+				holders.iter().map(|(reason, who)| native(*reason, who)).collect();
 			println!("== before v4");
-			println!(
-				"PGAS asset registered: {}",
-				<Assets as fungibles::Inspect<AccountId>>::asset_exists(PGASAssetId::get())
-			);
+			println!("PGAS asset registered: {}", asset_exists());
 			println!(
 				"pallet account: code native {code_native_before}, code PGAS {code_pgas_before}, \
 				 rows {:?}; CodeInfoOf {} entries, deposits {}",
@@ -3578,7 +3600,6 @@ mod remote_test {
 			println!("contracts whose rows already exceed their native hold: {over}");
 			println!("DeletionQueue (legacy, new): {:?}", deletion_queue());
 
-			// An unused, deposit-backed code blob whose owner has no native row yet.
 			let legacy = code_infos
 				.iter()
 				.find(|(_, info)| {
@@ -3587,7 +3608,6 @@ mod remote_test {
 				})
 				.map(|(hash, info)| (*hash, info.owner.clone(), info.deposit));
 
-			// The migration, block by block.
 			let state = V4::pre_upgrade();
 			println!("== v4\npre_upgrade: {:?}", state.as_ref().map(|_| ()));
 			let state = state.expect("pre_upgrade");
@@ -3615,9 +3635,14 @@ mod remote_test {
 			let post = V4::post_upgrade(state);
 			println!("post_upgrade: {post:?}");
 
-			// The state v4 leaves.
 			let rows_after = rows_by_holder();
+			let swaps = holders
+				.iter()
+				.zip(&native_holds_before)
+				.filter(|((reason, who), before)| native(*reason, who) < **before)
+				.count();
 			println!("== after v4");
+			println!("native deposits swapped to PGAS: {swaps} of {} holders", holders.len());
 			println!(
 				"native issuance {issuance_before} -> {} (burned {}); PGAS issuance {} -> {}",
 				Balances::total_issuance(),
@@ -3650,17 +3675,23 @@ mod remote_test {
 			println!("DeletionQueue (legacy, new): {:?}", deletion_queue());
 
 			type V5 = pallet_revive::migrations::v5::Migration<Runtime>;
-			let v5_state = V5::pre_upgrade().expect("v5 pre_upgrade");
+			let v5_state = V5::pre_upgrade();
+			println!("== v5\npre_upgrade: {:?}", v5_state.as_ref().map(|_| ()));
+			let v5_state = v5_state.expect("v5 pre_upgrade");
 			let mut cursor = None;
+			let mut blocks = 1u32;
 			while let Some(next) =
 				V5::transactional_step(cursor, &mut WeightMeter::with_limit(limit))
 					.expect("v5 step")
 			{
+				blocks += 1;
 				cursor = Some(next);
 			}
-			V5::post_upgrade(v5_state).expect("v5 post_upgrade");
+			println!("{blocks} blocks");
+			let v5_post = V5::post_upgrade(v5_state);
+			println!("post_upgrade: {v5_post:?}");
+			v5_post.expect("v5 post_upgrade");
 
-			// Remove code uploaded before the switch and see how its owner is refunded.
 			let Some((hash, owner, deposit)) = legacy else {
 				println!("no unused code without a native row to remove");
 				post.expect("post_upgrade");
@@ -4085,6 +4116,104 @@ mod pgas_allowance {
 			let native_after = <Balances as Inspect<_>>::balance(&sender);
 			assert!(native_after < native_before, "native charged");
 			assert_eq!(pgas_fee_paid_event(&sender), None);
+		});
+	}
+}
+
+/// `CreatePGASAsset` creates the PGAS asset as the genesis preset does, and leaves an existing
+/// asset alone.
+mod pgas_asset_migration {
+	use super::*;
+	use asset_hub_westend_runtime::{
+		CreatePGASAsset, PGASAssetId, PGASAssetIsSufficient, PGASAssetMinBalance, PGASAssetOwner,
+	};
+	use frame_support::{traits::OnRuntimeUpgrade, StorageNoopGuard};
+	use pallet_assets::{Asset, AssetDetails, AssetStatus, WeightInfo as _};
+	use sp_runtime::BuildStorage;
+
+	type PGASAsset = Asset<Runtime, TrustBackedAssetsInstance>;
+	type AssetsWeights = <Runtime as pallet_assets::Config<TrustBackedAssetsInstance>>::WeightInfo;
+
+	/// Externalities with the PGAS asset created at genesis by `owner`, or without it.
+	fn ext_with_asset(owner: Option<AccountId>) -> sp_io::TestExternalities {
+		let mut storage =
+			frame_system::GenesisConfig::<Runtime>::default().build_storage().unwrap();
+		pallet_assets::GenesisConfig::<Runtime, TrustBackedAssetsInstance> {
+			assets: owner
+				.into_iter()
+				.map(|owner| {
+					(
+						PGASAssetId::get(),
+						owner,
+						PGASAssetIsSufficient::get(),
+						PGASAssetMinBalance::get(),
+					)
+				})
+				.collect(),
+			..Default::default()
+		}
+		.assimilate_storage(&mut storage)
+		.unwrap();
+		storage.into()
+	}
+
+	fn read() -> Weight {
+		<Runtime as frame_system::Config>::DbWeight::get().reads(1)
+	}
+
+	/// Without the asset, the migration creates it with the details the genesis preset gives it
+	/// and returns the weight of the lookup and of `force_create`.
+	#[test]
+	fn creates_the_missing_asset_as_genesis_does() {
+		let at_genesis = ext_with_asset(Some(PGASAssetOwner::get()))
+			.execute_with(|| PGASAsset::get(PGASAssetId::get()))
+			.expect("the genesis config creates the asset");
+		assert_eq!(
+			at_genesis,
+			AssetDetails {
+				owner: PGASAssetOwner::get(),
+				issuer: PGASAssetOwner::get(),
+				admin: PGASAssetOwner::get(),
+				freezer: PGASAssetOwner::get(),
+				supply: 0,
+				deposit: 0,
+				min_balance: 1,
+				is_sufficient: true,
+				accounts: 0,
+				sufficients: 0,
+				approvals: 0,
+				status: AssetStatus::Live,
+			},
+		);
+
+		ext_with_asset(None).execute_with(|| {
+			assert_eq!(PGASAsset::get(PGASAssetId::get()), None);
+
+			let weight = CreatePGASAsset::on_runtime_upgrade();
+
+			assert_eq!(PGASAsset::get(PGASAssetId::get()), Some(at_genesis));
+			assert_eq!(weight, read() + AssetsWeights::force_create());
+			#[cfg(feature = "try-runtime")]
+			assert_ok!(CreatePGASAsset::post_upgrade(Vec::new()));
+		});
+	}
+
+	/// With the asset present, the migration changes nothing and charges one read. Under
+	/// `try-runtime`, `post_upgrade` rejects an asset with another owner.
+	#[test]
+	fn leaves_an_existing_asset_untouched() {
+		ext_with_asset(Some(AccountId::from(ALICE))).execute_with(|| {
+			let before = PGASAsset::get(PGASAssetId::get());
+			{
+				let _guard = StorageNoopGuard::new();
+				assert_eq!(CreatePGASAsset::on_runtime_upgrade(), read());
+			}
+			assert_eq!(PGASAsset::get(PGASAssetId::get()), before);
+			#[cfg(feature = "try-runtime")]
+			assert_eq!(
+				CreatePGASAsset::post_upgrade(Vec::new()),
+				Err("the PGAS asset has another owner".into()),
+			);
 		});
 	}
 }
