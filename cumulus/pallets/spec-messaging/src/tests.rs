@@ -690,6 +690,33 @@ fn orderly_handover_waits_for_the_marker_and_the_execution_queue() {
 }
 
 #[test]
+fn a_replacement_waits_for_the_offboarded_lanes_queue_to_drain() {
+	new_test_ext().execute_with(|| {
+		let old = in_channel();
+		accept(old);
+		READY_PAGES.with(|pages| pages.set(1));
+		assert_ok!(SpecMessaging::clean_offboarded_peer(
+			RuntimeOrigin::root(),
+			old.sender,
+			vec![(old.domain, old.num)].try_into().expect("one lane fits; qed")
+		));
+		assert!(!InChannels::<Test>::contains_key(old));
+
+		let replacement = || {
+			SpecMessaging::accept_open_channel(
+				RuntimeOrigin::root(),
+				old.sender,
+				old.domain,
+				old.num + 1,
+			)
+		};
+		assert_err!(replacement(), Error::<Test>::LaneBusy);
+		READY_PAGES.with(|pages| pages.set(0));
+		assert_ok!(replacement());
+	});
+}
+
+#[test]
 fn either_peer_can_resume_on_a_higher_lane_after_state_loss() {
 	let peer = src();
 	let open = |num| SpecMessaging::open_channel(RuntimeOrigin::root(), peer, 0, num);
@@ -1819,6 +1846,31 @@ fn a_closing_register_requests_one_close_marker() {
 			Error::<Test>::NotAdmitted
 		);
 		assert_err!(SpecMessaging::send(ch, vec![0]), Error::<Test>::NotOpen);
+	});
+}
+
+#[test]
+fn a_closing_lane_rejects_an_open_register_and_still_accepts_its_final_ack() {
+	new_test_ext().execute_with(|| {
+		let ch = out_channel();
+		want_open(ch);
+		let mut frontier = MmrFrontier::new();
+		let closing = Register { status: RegisterStatus::Closing, up_to: MessagePosition(0) };
+		let read = next_register(ch, &mut frontier, closing);
+		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
+		assert_eq!(sent_on(ch.data_stream()), vec![ChannelMessage::Close.encode()]);
+
+		roll_one_block();
+		let reopened = next_register(ch, &mut frontier.clone(), open_register());
+		assert_err!(
+			SpecMessaging::enact_messages(RuntimeOrigin::none(), reopened),
+			Error::<Test>::BadRegister
+		);
+		let closed = Register { status: RegisterStatus::Closed, up_to: MessagePosition(1) };
+		let final_ack = next_register(ch, &mut frontier, closed);
+		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), final_ack));
+		assert_eq!(SpecMessaging::outbound_up_to()[&ch], closed.up_to);
+		assert!(!SpecMessaging::consumed_streams().registers.contains_key(&ch));
 	});
 }
 
