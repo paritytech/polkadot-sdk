@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795908987702,
+  "lastUpdate": 1795999163280,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -272063,6 +272063,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 2340728661,
             "range": "± 19117531",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "1728078+michalkucharczyk@users.noreply.github.com",
+            "name": "Michal Kucharczyk",
+            "username": "michalkucharczyk"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "c522683f5a7c6315ac24fb4615f8d114bb2f6eca",
+          "message": "bump: trie-db to 0.33, hash-db to 0.17 and criterion to 0.8 (#13971)\n\nMoves the sdk to the [new trie\ncrates](https://github.com/paritytech/trie/releases/tag/trie-db-v0.33.0):\n`trie-db` 0.33.0, `hash-db` 0.17.0, `memory-db` 0.35.0, `trie-root`\n0.19.0, `trie-bench` 0.43.0, `trie-standardmap` 0.17.0.\n\n`criterion` goes to 0.8 because `trie-bench` 0.43 uses it; two benches\nswitch from the deprecated `criterion::black_box` to\n`std::hint::black_box`. No other code changes.\n\n#### Consensus change: removing an absent prefix key\n\n`trie-db` 0.33.0 fixes\n[paritytech/trie#249](https://github.com/paritytech/trie/pull/249).\nRemoving a key that is not in the trie but is a strict prefix of a\nstored key (remove `0xec` while `0xecb6` and `0xecb601` exist) must\nchange nothing. `trie-db` 0.32.0 instead panics or deletes `0xecb6`,\ndepending on the trie shape.\n\nA bug-free runtime cannot reach this: _FRAME storage_ never removes such\na key. It takes a removal of raw keys chosen by hand, e.g.\n`system.kill_storage` by root. Still, a block that ever did this gets a\ndifferent storage root with the new node, and fails to import.\n\n**Recommendation:** sync the chain from genesis with the new node before\nupgrading. All system chains were synced from genesis with this change.\n\n#### Other changes in the release\n\n- hash-db: `HashDB` and `PlainDB` no longer require `Send + Sync`\n([trie#214](https://github.com/paritytech/trie/pull/214)).\n- trie-db: `TrieDBMut` writes the root only in `commit`\n([trie#250](https://github.com/paritytech/trie/pull/250)).\n- trie-db: new `TransactionalTrieDBMut`\n([trie#240](https://github.com/paritytech/trie/pull/240)), used later by\n#10215.",
+          "timestamp": "2026-11-29T22:53:42Z",
+          "tree_id": "1faea8572984d9d0b0d70e1a096ba1c81de9dac2",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/c522683f5a7c6315ac24fb4615f8d114bb2f6eca"
+        },
+        "date": 1795999129464,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 4119223,
+            "range": "± 30358",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 301383,
+            "range": "± 4546",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 4225561,
+            "range": "± 25045",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 373899,
+            "range": "± 2511",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 4704608,
+            "range": "± 25729",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 892488,
+            "range": "± 7726",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 10454927,
+            "range": "± 111243",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 4819542,
+            "range": "± 64769",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 44767736,
+            "range": "± 656385",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 37725304,
+            "range": "± 743701",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 348278727,
+            "range": "± 5021078",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 296442588,
+            "range": "± 2303033",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 2553510163,
+            "range": "± 19076819",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 2347361197,
+            "range": "± 21726856",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 3543755,
+            "range": "± 29174",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 1966725,
+            "range": "± 6408",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 3644117,
+            "range": "± 53248",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 2034582,
+            "range": "± 11629",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 4466498,
+            "range": "± 24550",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2362280,
+            "range": "± 16410",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 8139805,
+            "range": "± 109793",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 5605419,
+            "range": "± 58826",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 40079342,
+            "range": "± 530441",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 38299480,
+            "range": "± 491226",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 325912334,
+            "range": "± 2087203",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 294258455,
+            "range": "± 4197760",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 2746341776,
+            "range": "± 46206674",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 2445207728,
+            "range": "± 19528554",
             "unit": "ns/iter"
           }
         ]
