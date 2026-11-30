@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796066572465,
+  "lastUpdate": 1796073193545,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "nasihudeen04@gmail.com",
-            "name": "Nasihudeen Jimoh",
-            "username": "Kanasjnr"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "7ffe2bf0840e351298695317311c8a19f55ed436",
-          "message": "Remove deprecated ToStakingPot from parachains-common (#12131)\n\n# Description\n\nRemoves deprecated `parachains_common::ToStakingPot` as part of #11561.\n\n`ToStakingPot` was deprecated in March 2024 in favor of `ResolveTo`. It\nhas no remaining usage in this repository; `DealWithFees` already routes\nfees via `ResolveTo<StakingPotAccountId<Runtime>, Balances>`.\n\nDoes not close #11561 further deprecations will be removed in separate,\none-item PRs per review feedback.\n\n## Integration\n\nDownstream runtimes that still use `ToStakingPot` must migrate before\nupgrading `parachains-common`:\n\n```diff\n- type OnChargeTransaction = ToStakingPot<Runtime>;\n+ type OnChargeTransaction = ResolveTo<StakingPotAccountId<Runtime>, Balances>;\n```\n## Review Notes\n\n- Single-file change: `cumulus/parachains/common/src/impls.rs`\n- Verified no in-repo references to `ToStakingPot` before removal\n- DealWithFees behavior unchanged\n\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
-          "timestamp": "2026-05-22T14:16:45Z",
-          "tree_id": "92e38e3487bf9c8aa21e4fed89234361b18ec24a",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/7ffe2bf0840e351298695317311c8a19f55ed436"
-        },
-        "date": 1779467934437,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.1421484791,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.80829424526667,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.13095302316666663,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "alex.theissen@me.com",
+            "name": "Alexander Theißen",
+            "username": "athei"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "e5e0ca2974f320320fd8ba3dfd2abfa977075c67",
+          "message": "pallet-revive: count instantiation cost in the storage size integrity check (#13992)\n\nCloses #13883.\n\n`integrity_test` bounded immutable data by dividing the block weight by\nthe `set_immutable_data` charge alone. That left the check within a few\npercent of its limit, so the normal difference between benchmark\nmachines decided whether it passed. The benchmark is not particularly\nnoisy; the headroom was very tight.\n\n`set_immutable_data` works only in a constructor and stores under the\ncontract's own address, so each stored value also costs one\ninstantiation. Counting it lowers the immutable data term on\nasset-hub-westend from 169.9 MB to 11.6 MB. The check also counts\nruntime code stored by EVM contract creation. The upper bound goes from\n179.9 MB to 70.4 MB of the 201.3 MB budget, and the headroom from 21 MB\nto 131 MB.\n\n## Changes\n\n- The immutable term divides by `SetImmutableData(IMMUTABLE_BYTES)` plus\nthe cheapest instantiation (nested `instantiate` or one of the\ninstantiate extrinsics).\n- Bytes per instantiation include the real `ImmutableDataOf` key (52\nbytes, was 32) and the `AccountInfoOf`, `frame_system::Account` and\n`NativeDepositOf` entries it creates. Entries of the currency and asset\npallets are not counted.\n- The `set_storage` term multiplied the item size into the divisor. It\nnow multiplies the number of writes, and prices a write as the cheapest\nsequence that stores a new item (a cold write, or a cold touch of the\nempty slot followed by a hot write).\n- EVM runtime code is counted: each `CREATE`, `CREATE2` or instantiate\nextrinsic with EVM code stores up to `MAX_CODE_SIZE` (24,576) bytes plus\nits `CodeInfoOf` entry and the contract account. The term divides by the\ncheapest of the `CREATE` charge and the instantiate extrinsics, and is 0\nwhen `AllowEVMBytecode` is false.\n- All terms (events, storage, immutable data, EVM code) divide by\nref_time only. Storage weight reclaim replaces the charged proof size\nwith the measured one, so the benchmarked proof size does not bound the\ncount.\n\nNo change to weights, benchmarks or the charge of any syscall. Actual\nmemory use is unchanged: the old bound assumed about 41,000 immutable\nvalues per block, where 2,448 instantiations fit.\n\n## Result\n\nThe check computes an upper bound on the bytes of new storage one block\ncan write: the number of writes its ref_time pays for, times the bytes\nper write. It asserts that the sum fits the storage budget, `(PVFMemory\n- RuntimeMemory) / 2`.\n\nasset-hub-westend, in bytes:\n\n| | Before | After |\n|---|---|---|\n| Contract storage: items per block × bytes per item | 1 | 15,039 × 560\n= 8,421,840 |\n| Immutable data: values per block × bytes per value | 41,154 × 4,128 =\n169,883,712 | 2,448 × 4,753 = 11,635,344 |\n| EVM runtime code: creates per block × bytes per create | not counted |\n1,589 × 25,378 = 40,325,642 |\n| Ethereum block builder (fixed size) | 10,027,842 | 10,027,842 |\n| **Upper bound** (sum of the four) | 179,911,555 | 70,410,668 |\n| **Storage budget** (512 MiB − 128 MiB) / 2 | 201,326,592 | 201,326,592\n|\n| **Headroom** (budget − upper bound) | 21,415,037 | 130,915,924 |\n\n- Contract storage was 1 before because the item size was multiplied\ninto the divisor.\n- Bytes per item: 416 value + 144 key. Bytes per immutable value: 4,096\nvalue + 52 key + 605 for the entries the instantiation creates (before:\n4,096 + 32).\n- Bytes per create: 24,576 code + 4 length prefix + 128 keys + 65\n`CodeInfo` + 605 for the instantiation entries.\n- Immutable values per block drop from 41,154 to 2,448 because each one\nnow pays for an instantiation.\n\nkitchensink after the change: upper bound 79,150,404 of 201,326,592.\nEvents are checked on their own against the same budget and are\nunchanged (5,515,776 on asset-hub-westend, 7,026,048 on kitchensink).\n\nThe headroom is what limits bounded by this check can use:\n`IMMUTABLE_BYTES`, `STORAGE_BYTES`, the block ref_time, or a lower\n`PVFMemory`.\n\n## Why no minimum weight\n\nThe issue proposes a floor on the `seal_set_immutable_data` weight. It\nis not needed.\n\n- The slope's standard error is 0 to 1 ps. Results group by machine: 345\nto 453 ps per byte on the i9, 411 to 594 on QEMU.\n- The benchmarked part is 3 to 5 us of a 34 to 36 us charge; the rest is\nthe DB write. A 1.5 us machine difference moved the old bound by 4%,\nwhich was more than its headroom.\n- With the instantiation counted, the same difference moves the bound by\nless than 0.3% of an 11.6 MB term.\n\n## Validation\n\n- With base and slope of `seal_set_immutable_data` set to 0 in the\nasset-hub-westend weights, `runtime_integrity_tests` fails on master\n(208,390,627 > 201,326,592) and passes with this change.\n- `runtime_integrity_tests` pass for asset-hub-westend, kitchensink,\nrevive-dev-runtime, penpal, pallet-revive and the precompile crates that\nmock it.",
+          "timestamp": "2026-11-30T19:37:07Z",
+          "tree_id": "54aa6fa3266ae0c0bc1f085cfac9337e98aedf29",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/e5e0ca2974f320320fd8ba3dfd2abfa977075c67"
+        },
+        "date": 1796073160926,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 11.491728864233338,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.12379126913333334,
             "unit": "seconds"
           }
         ]
