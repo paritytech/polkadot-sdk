@@ -101,7 +101,8 @@ fn seed_code_uploads_paid_in_both(
 
 /// `CodeInfoOf` cannot tell code paid in PGAS from code paid in native before the switch, so
 /// rebuilding the rows would credit PGAS-paid code as native. Instead v4 keeps the existing
-/// rows and swaps the unrecorded native to PGAS, and every owner can remove their code.
+/// rows and swaps the unrecorded native to PGAS, and every owner can remove their code. The
+/// owner whose upload has a row is refunded in native.
 #[test]
 fn phase_one_swaps_unrecorded_code_deposits_when_some_were_paid_in_pgas() {
 	use frame_support::traits::tokens::fungibles::InspectHold;
@@ -131,7 +132,6 @@ fn phase_one_swaps_unrecorded_code_deposits_when_some_were_paid_in_pgas() {
 		);
 		run_v5_to_completion();
 
-		// Every owner can remove their code; the native owner is refunded in native.
 		let free_before = <Test as Config>::Currency::balance(&native_owner);
 		for (owner, hash) in [
 			(&legacy_owner, H256::repeat_byte(0xAA)),
@@ -393,7 +393,7 @@ fn seed_holder(
 /// the same total, and every payer can then be refunded: native for a row, `RefundPercent` in
 /// PGAS for anything else. The one exception is code on a chain that never enabled
 /// `PGasDeposit` (no rows, no PGAS), whose rows are rebuilt from `CodeInfoOf` so uploaders
-/// keep a native refund.
+/// keep a native refund. Every other holder gets the frozen PGAS ED its PGAS hold needs.
 ///
 /// Refunds go through `Deposit::refund_on_hold`, which `remove_code`, contract termination and
 /// clearing a delegation all use.
@@ -428,7 +428,6 @@ fn reconcile_by_holder_and_history() {
 
 				V4::run_to_completion();
 
-				// Only code on a chain that never enabled `PGasDeposit` is rebuilt.
 				let rebuilt =
 					matches!(holder, Holder::Code) && !history.native_after && !history.pgas_after;
 				let native = if history.native_after { NATIVE } else { 0 };
@@ -441,7 +440,6 @@ fn reconcile_by_holder_and_history() {
 					swapped,
 					"{case}: native burned",
 				);
-				// A reconciled holder gets the frozen PGAS ED its PGAS hold needs.
 				let frozen = AssetsFreezer::balance_frozen(
 					PGasAssetId::get(),
 					&FreezeReason::PGasMinBalance.into(),
@@ -451,7 +449,6 @@ fn reconcile_by_holder_and_history() {
 				assert_eq!(frozen, if rebuilt { 0 } else { pgas_ed }, "{case}: frozen ED");
 				run_v5_to_completion();
 
-				// Refund every payer.
 				let refund = |who: &AccountId32, amount: u128| {
 					let native = <Test as Config>::Currency::balance(who);
 					let pgas = Assets::balance(PGasAssetId::get(), who);
@@ -506,7 +503,7 @@ fn run_with_limit(limit: Weight, in_rows: impl Fn(&CursorOf<Test>) -> bool) -> (
 
 /// A contract with many payers has a row per payer. They are summed across blocks, so no
 /// block reads more rows than its weight pays for, and the swap still leaves exactly the
-/// recorded native.
+/// recorded native. A recorded payer is then still refunded in native.
 #[test]
 fn phase_two_sums_many_payers_across_blocks() {
 	use crate::deposit_payment::Funds;
@@ -550,7 +547,6 @@ fn phase_two_sums_many_payers_across_blocks() {
 			1_000 - u128::from(payers) * 5,
 		);
 		run_v5_to_completion();
-		// Every recorded payer can still be refunded in native.
 		let payer = AccountId32::new([10; 32]);
 		let free_before = <Test as Config>::Currency::balance(&payer);
 		assert_ok!(<Test as Config>::Deposit::refund_on_hold(
@@ -712,7 +708,11 @@ fn eoa_accounts_are_skipped() {
 
 /// `pre_upgrade` and `post_upgrade` pass on a chain that enabled `PGasDeposit` before v4, and
 /// `post_upgrade` rejects a pallet-account row that was not there before and rows on an
-/// account v4 did not visit.
+/// account that v4 neither visited nor finds queued for deletion.
+///
+/// The chain has code uploaded before and after the switch, the later upload with its row, a
+/// contract whose deposit was partly paid in native after the switch, a legacy deletion-queue
+/// slot and a slot queued in the new format after the switch.
 #[cfg(feature = "try-runtime")]
 #[test]
 fn try_runtime_checks_pass_on_late_switch_and_catch_extra_row() {
@@ -721,17 +721,14 @@ fn try_runtime_checks_pass_on_late_switch_and_catch_extra_row() {
 		let owner = AccountId32::new([1; 32]);
 		let payer = AccountId32::new([2; 32]);
 
-		// Code uploaded before and after the switch; the latter already has its row.
 		let hash = H256::repeat_byte(0xAA);
 		seed_code_upload(hash, owner.clone(), 1_000);
 		seed_code_upload(H256::repeat_byte(0xAB), owner.clone(), 500);
 		NativeDepositOf::<Test>::insert(&pallet_account, &owner, 500);
-		// A contract whose deposit was partly paid in native after the switch.
 		let address = H160::repeat_byte(0x10);
 		seed_contract(address, hash, 700);
 		let contract = <Test as Config>::AddressMapper::to_account_id(&address);
 		NativeDepositOf::<Test>::insert(&contract, &payer, 300);
-		// A legacy queue slot and one queued in the new format after the switch.
 		let legacy: TrieId = vec![0xAA; 16].try_into().unwrap();
 		V4::insert_legacy_deletion_queue_item(0, legacy);
 		DeletionQueue::<Test>::insert(
@@ -754,7 +751,6 @@ fn try_runtime_checks_pass_on_late_switch_and_catch_extra_row() {
 		);
 		NativeDepositOf::<Test>::remove(&pallet_account, &extra);
 
-		// Rows on an account that is neither visited nor queued for deletion.
 		NativeDepositOf::<Test>::insert(AccountId32::new([9; 32]), &payer, 100);
 		assert_eq!(
 			V4::post_upgrade(state),
@@ -765,6 +761,9 @@ fn try_runtime_checks_pass_on_late_switch_and_catch_extra_row() {
 
 /// `pre_upgrade` and `post_upgrade` pass when the pallet account already holds PGAS code
 /// deposits, and `post_upgrade` rejects native code deposits beyond what the rows owe.
+///
+/// The extra native is 100 of the PGAS hold turned back into native, as a skipped swap would
+/// leave it: the total is unchanged, but the native hold is more than the rows owe.
 #[cfg(feature = "try-runtime")]
 #[test]
 fn try_runtime_checks_pass_with_pgas_code_deposits_and_catch_extra_native() {
@@ -782,8 +781,6 @@ fn try_runtime_checks_pass_with_pgas_code_deposits_and_catch_extra_native() {
 		V4::run_to_completion();
 		assert_ok!(V4::post_upgrade(state.clone()));
 
-		// Turn 100 of the PGAS hold back into native, as a skipped swap would leave it: the
-		// total is unchanged, but the native hold is more than the rows owe.
 		let reason = HoldReason::CodeUploadDepositReserve;
 		AssetsHolder::burn_held(
 			PGasAssetId::get(),

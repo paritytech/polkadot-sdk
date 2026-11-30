@@ -7224,6 +7224,9 @@ mod benchmarks {
 	}
 
 	/// The v4 swap once the rows are summed: burn the unrecorded native hold, mint and hold PGAS.
+	///
+	/// `migrate_native_to_pgas` does nothing for `Deposit = ()`, so the hold only clears on
+	/// PGAS-backed runtimes. On other runtimes the benchmark measures the call.
 	#[benchmark]
 	fn v4_swap_step() {
 		use crate::migrations::v4;
@@ -7245,8 +7248,6 @@ mod benchmarks {
 			);
 		}
 
-		// `migrate_native_to_pgas` is a no-op for `Deposit = ()`, so the hold only clears on
-		// PGAS-backed runtimes. On non-PGAS runtimes the benchmark still measures the call.
 		if T::Deposit::SUPPORTS_PGAS {
 			assert_eq!(
 				T::Currency::balance_on_hold(

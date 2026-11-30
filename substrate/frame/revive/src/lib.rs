@@ -1727,7 +1727,6 @@ pub mod pallet {
 			let signer = Self::ensure_eth_signed(origin)?;
 			let origin = OriginFor::<T>::signed(signer.clone());
 
-			// Before the authorizations, which change state outside of `bare_call`.
 			Self::ensure_no_migration_ongoing()?;
 			Self::ensure_non_contract_if_signed(&origin)?;
 			let mut call = Call::<T>::eth_call {
@@ -3303,6 +3302,9 @@ impl<T: Config> Pallet<T> {
 	}
 
 	/// Fail with [`Error::MigrationsOngoing`] while a multi-block migration is running.
+	///
+	/// A dispatchable calls it before any other state change, such as the authorizations
+	/// `eth_call` processes before it calls `bare_call`.
 	fn ensure_no_migration_ongoing() -> DispatchResult {
 		ensure!(!Self::migrations_ongoing(), <Error<T>>::MigrationsOngoing);
 		Ok(())

@@ -169,12 +169,18 @@ impl<T: Config> UncheckedSteppedMigration for Unchecked<T> {
 		Ok(cursor)
 	}
 
+	/// Records the state `post_upgrade` checks against.
+	///
+	/// - The pallet account's rows expected after phase 1, whether phase 1 swaps its unrecorded
+	///   native instead of rebuilding the rows, and its code-deposit hold.
+	/// - Per contract and delegated account, the total deposit on hold and the native its rows owe.
+	///   Without PGAS support phase 2 does not run and nothing is recorded.
+	/// - Per deletion-queue slot, the item expected after phase 3. A legacy slot gets the zero
+	///   placeholder, a slot already in the new format keeps its contract account.
 	#[cfg(feature = "try-runtime")]
 	fn pre_upgrade() -> Result<Vec<u8>, sp_runtime::TryRuntimeError> {
 		use crate::deposit_payment::Deposit;
 
-		// The pallet account's rows expected after phase 1, whether phase 1 swaps its unrecorded
-		// native instead of rebuilding them, and its code-deposit hold.
 		let pallet_account = Pallet::<T>::account_id();
 		let code_hold =
 			T::Deposit::total_on_hold(HoldReason::CodeUploadDepositReserve, &pallet_account);
@@ -196,8 +202,6 @@ impl<T: Config> UncheckedSteppedMigration for Unchecked<T> {
 			}
 		}
 
-		// Per contract and delegated account: total deposit on hold and the native amount owed by
-		// its rows. Without PGAS support phase 2 does not run and there is nothing to check.
 		let mut per_contract: BTreeMap<H160, (BalanceOf<T>, BalanceOf<T>)> = BTreeMap::new();
 		for (addr, info) in AccountInfoOf::<T>::iter() {
 			if !T::Deposit::SUPPORTS_PGAS || matches!(info.account_type, AccountType::EOA) {
@@ -208,8 +212,6 @@ impl<T: Config> UncheckedSteppedMigration for Unchecked<T> {
 			per_contract.insert(addr, (total, Self::recorded_native(&contract)));
 		}
 
-		// Per slot: the item expected after phase 3. Legacy slots get the zero placeholder;
-		// slots already in the new format must keep their contract account.
 		let deletion_queue: BTreeMap<u32, DeletionQueueItem<T>> =
 			legacy::DeletionQueue::<T>::iter_keys()
 				.filter_map(|key| match Self::legacy_trie_id(key) {
@@ -223,6 +225,9 @@ impl<T: Config> UncheckedSteppedMigration for Unchecked<T> {
 		Ok((per_owner, swap_code, code_hold, per_contract, deletion_queue).encode())
 	}
 
+	/// Checks the deposits and every recorded deletion-queue slot.
+	///
+	/// Without PGAS support phases 1 and 2 do not run, so only the slots are checked.
 	#[cfg(feature = "try-runtime")]
 	fn post_upgrade(prev: Vec<u8>) -> Result<(), sp_runtime::TryRuntimeError> {
 		use crate::deposit_payment::Deposit;
@@ -237,7 +242,6 @@ impl<T: Config> UncheckedSteppedMigration for Unchecked<T> {
 			)>::decode(&mut &prev[..])
 			.expect("Failed to decode pre_upgrade state");
 
-		// Without PGAS support phases 1 and 2 do not run, so only phase 3 is checked.
 		if T::Deposit::SUPPORTS_PGAS {
 			Self::check_deposits(per_owner, swap_code, code_hold, per_contract)?;
 		}
@@ -390,9 +394,11 @@ impl<T: Config> Unchecked<T> {
 	}
 
 	/// The weight of the next iteration from `cursor`.
+	///
+	/// The first iteration also decides between rebuilding and reconciling the code deposits,
+	/// which takes three reads, before it does the first code entry.
 	fn iteration_weight(cursor: &Option<CursorOf<T>>) -> frame_support::weights::Weight {
 		match cursor {
-			// Decides between rebuilding and reconciling, then does the first code entry.
 			None => <T as Config>::WeightInfo::v4_code_upload_step()
 				.saturating_add(T::DbWeight::get().reads(3)),
 			Some(Cursor::CodeUpload(_)) => <T as Config>::WeightInfo::v4_code_upload_step(),
@@ -417,6 +423,17 @@ impl<T: Config> Unchecked<T> {
 
 	/// The deposit half of `post_upgrade`: every holder v4 visited holds exactly the native its
 	/// rows owe and the same total as before, and no holder was left unvisited.
+	///
+	/// - The pallet account's rows are those phase 1 rebuilt from [`CodeInfoOf`] alone or, when it
+	///   swapped the unrecorded native, the rows it found.
+	/// - `remove_code` refunds the pallet account's rows from the native hold with
+	///   `Precision::Exact`. After a swap the native hold is exactly the rows; a skipped swap
+	///   leaves more.
+	/// - Only the unrecorded part of a contract's deposit is swapped, so the native that stays is
+	///   what its rows owe. A skipped swap leaves more.
+	/// - Every account that can hold a storage deposit was visited.
+	/// - Rows exist only on holders v4 visited, the pallet account, and terminated contracts
+	///   awaiting deletion.
 	#[cfg(feature = "try-runtime")]
 	fn check_deposits(
 		per_owner: BTreeMap<T::AccountId, BalanceOf<T>>,
@@ -424,8 +441,6 @@ impl<T: Config> Unchecked<T> {
 		code_hold: BalanceOf<T>,
 		per_contract: BTreeMap<H160, (BalanceOf<T>, BalanceOf<T>)>,
 	) -> Result<(), sp_runtime::TryRuntimeError> {
-		// Phase 1 either rebuilds the pallet account's rows from `CodeInfoOf` alone or, when it
-		// swaps the unrecorded native, keeps the rows it found.
 		let pallet_account = Pallet::<T>::account_id();
 		for (owner, got) in NativeDepositOf::<T>::iter_prefix(&pallet_account) {
 			if !per_owner.contains_key(&owner) {
@@ -458,8 +473,6 @@ impl<T: Config> Unchecked<T> {
 				);
 				return Err("v4: pallet account code deposits changed".into());
 			}
-			// `remove_code` refunds these rows from the native hold with `Precision::Exact`.
-			// After a swap the native hold is exactly the rows; a skipped swap leaves more.
 			let credited = Self::recorded_native(&pallet_account);
 			let native = T::Currency::balance_on_hold(&reason.into(), &pallet_account);
 			if credited > native || (swap_code && credited != native) {
@@ -492,8 +505,6 @@ impl<T: Config> Unchecked<T> {
 				);
 				return Err("v4: contract NativeDepositOf rows changed".into());
 			}
-			// Only the unrecorded part is swapped, so what stays native is exactly what the
-			// rows say is owed in native. A skipped swap leaves more native than that.
 			let native =
 				T::Currency::balance_on_hold(&HoldReason::StorageDepositReserve.into(), &contract);
 			if native != owed_native {
@@ -507,14 +518,12 @@ impl<T: Config> Unchecked<T> {
 			}
 		}
 
-		// Every account that can hold a storage deposit was visited.
 		for (addr, info) in AccountInfoOf::<T>::iter() {
 			if !matches!(info.account_type, AccountType::EOA) && !per_contract.contains_key(&addr) {
 				log::error!(target: LOG_TARGET, "v4: account {addr:?} was not visited");
 				return Err("v4: account with a storage deposit was not visited".into());
 			}
 		}
-		// Rows only exist on holders v4 visited, or on terminated contracts awaiting deletion.
 		let visited: BTreeSet<T::AccountId> = per_contract
 			.keys()
 			.map(T::AddressMapper::to_account_id)
@@ -695,6 +704,9 @@ impl<T: Config> Unchecked<T> {
 	/// rows, so the recorded `account_id` is a zero placeholder; phase 1 of the deletion
 	/// processor will clear an empty prefix on it. Slots already in the new format are left
 	/// unchanged. Returns `None` when phase 3 finishes.
+	///
+	/// The legacy and the new layout share their slots: the insert overwrites the legacy value
+	/// with the new encoding.
 	pub fn step_3_deletion_queue(last: Option<u32>) -> Option<u32> {
 		let mut keys = match last {
 			Some(last) => legacy::DeletionQueue::<T>::iter_keys_from(
@@ -705,8 +717,6 @@ impl<T: Config> Unchecked<T> {
 
 		let key = keys.next()?;
 		if let Some(trie_id) = Self::legacy_trie_id(key) {
-			// Same physical slot as `legacy::DeletionQueue`; the insert overwrites the legacy value
-			// with the new encoding.
 			DeletionQueue::<T>::insert(
 				key,
 				DeletionQueueItem::<T>::new(trie_id, Self::zero_account()),
