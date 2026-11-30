@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796043318590,
+  "lastUpdate": 1796052449925,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "41779041+alvicsam@users.noreply.github.com",
-            "name": "Alexander Samusev",
-            "username": "alvicsam"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "f4c1d929947b81fe2adee06f55eaaf9403f7eff7",
-          "message": "Update DOCKER_IMAGES_VERSION with timestamp (#12109)\n\nAppend timestamp to DOCKER_IMAGES_VERSION for better versioning.\n\ncc @EgorPopelyaev",
-          "timestamp": "2026-05-19T19:47:55Z",
-          "tree_id": "e4d1fb884fc410a67ea02ee1f4319b6928dafd88",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/f4c1d929947b81fe2adee06f55eaaf9403f7eff7"
-        },
-        "date": 1779230305558,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.00258732402,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009294010259999989,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.009620150949999996,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-coordinator",
             "value": 0.0025140760100000005,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@novami.cz",
+            "name": "Michal Novák",
+            "username": "novami"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "59570a7ccc9fa5fa7d6769f1acc0bf88f236f7a1",
+          "message": "grandpa: stop persisting concluded rounds (#14045)\n\n# Description\n\n`Environment::concluded` writes a `grandpa_concluded_rounds` aux record\nfor every concluded round. Nothing prunes these records, and the only\nreader in this repository is the unit test of the write function.\n\nThe keys contain the round number but not the set id, and round numbers\nrestart with every authority set. The number of records is therefore\nbounded by the longest set, which means unbounded growth on chains whose\nauthority set rarely or never changes. With large signatures this\nbecomes noticeable quickly.\n\nThe record is also redundant: it is a copy of the completed round which\n`concluded` persists right after as part of the voter set state\n(`write_voter_set_state`). This PR stops writing it.\n\nFixes #13287\n\n## Integration\n\nNode operators do not have to do anything. The node no longer writes\n`grandpa_concluded_rounds` aux records. External tooling reading them\ndirectly from the database would not see new ones.\n\n## Review Notes\n\n- The voter set state keeps only the last two completed rounds, so the\nolder history is no longer available on disk. It was added in\nparitytech/substrate#4203 with a TODO to maybe answer queries on top of\nit, and I could not find such a consumer.\n- Records which are already stored are left in place. `AuxStore` cannot\niterate over keys, so removing them means constructing the keys. I can\nadd this if it is wanted.\n- The alternative is to keep a bounded number of recent records and\nprune the rest. I preferred removing the write, as it needs no\nadditional state for data without a reader.",
+          "timestamp": "2026-11-30T13:51:24Z",
+          "tree_id": "e9dfeae69e35c8863c34550f050ff1193af27aaa",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/59570a7ccc9fa5fa7d6769f1acc0bf88f236f7a1"
+        },
+        "date": 1796052420263,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009608719609999976,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.011424440260000002,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.002645972919999999,
             "unit": "seconds"
           }
         ]
