@@ -525,33 +525,50 @@ fn register_validation_rejects_up_to_greater_than_sent() {
 fn register_validation_rejects_up_to_less_than_prev_up_to() {
 	new_test_ext().execute_with(|| {
 		let ch = out_channel();
-		assert_ok!(SpecMessaging::open_channel(
-			RuntimeOrigin::root(),
-			ch.recipient,
-			ch.domain,
-			ch.num
-		));
-		let mut st = OutChannels::<Test>::get(ch).unwrap();
-		st.register = Some(AppliedRegister {
-			position: MessagePosition(0),
-			register: Register {
-				up_to: MessagePosition(5),
-				status: RegisterStatus::Open { max_message_size: 1024 },
-			},
-		});
-		OutChannels::<Test>::insert(ch, st);
+		want_open(ch);
+		let mut frontier = MmrFrontier::new();
+		let open = open_register();
+		let read = next_register(ch, &mut frontier, open);
+		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
+		for i in 0..3 {
+			assert_ok!(SpecMessaging::send(ch, vec![i]));
+		}
 
-		// Regressing watermark: up_to = 4 < prev 5:
-		let reg = Register {
-			up_to: MessagePosition(4),
-			status: RegisterStatus::Open { max_message_size: 1024 },
-		};
-		let mut data = MessagingInherentData::default();
-		data.registers
-			.insert(ch, LossyRead { frontier: MmrFrontier::new(), payloads: vec![reg.encode()] });
+		roll_one_block();
+		let ack = Register { up_to: MessagePosition(2), ..open };
+		let read = next_register(ch, &mut frontier, ack);
+		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
+
+		roll_one_block();
+		let read = next_register(ch, &mut frontier, Register { up_to: MessagePosition(1), ..ack });
 		assert_err!(
-			SpecMessaging::enact_messages(RuntimeOrigin::none(), data),
+			SpecMessaging::enact_messages(RuntimeOrigin::none(), read),
 			Error::<Test>::NotAdmitted
+		);
+		assert_eq!(SpecMessaging::outbound_up_to()[&ch], ack.up_to);
+	});
+}
+
+#[test]
+fn an_open_register_cannot_change_the_advertised_size() {
+	new_test_ext().execute_with(|| {
+		let ch = out_channel();
+		want_open(ch);
+		let mut frontier = MmrFrontier::new();
+		let open = open_register();
+		let read = next_register(ch, &mut frontier, open);
+		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
+
+		roll_one_block();
+		let changed = Register { status: RegisterStatus::Open { max_message_size: 10 }, ..open };
+		let read = next_register(ch, &mut frontier, changed);
+		assert_err!(
+			SpecMessaging::enact_messages(RuntimeOrigin::none(), read),
+			Error::<Test>::BadRegister
+		);
+		assert_eq!(
+			OutChannels::<Test>::get(ch).and_then(|state| state.register),
+			Some(AppliedRegister { position: MessagePosition(0), register: open })
 		);
 	});
 }
@@ -1730,6 +1747,32 @@ fn a_stream_already_in_a_full_bundle_is_still_accepted() {
 			channel_item(ch, vec![data(&[1])])
 		));
 		assert_eq!(BundleStreams::<Test>::get().len() as u32, MaxBundleStreams::get());
+	});
+}
+
+#[test]
+fn inbound_data_must_fit_the_size_advertised_at_acceptance() {
+	new_test_ext().execute_with(|| {
+		let ch = in_channel();
+		let at_limit = data(&[0; 8]);
+		let over_limit = data(&[0; 9]);
+		let default_size = MaxMessageSize::get();
+		MaxMessageSize::set(at_limit.len() as u32);
+		accept(ch);
+		MaxMessageSize::set(default_size);
+
+		let offered = channel_item(ch, vec![at_limit.clone(), over_limit]);
+		let admitted = channel_item(ch, vec![at_limit]);
+		assert_eq!(created(&offered), Some(admitted.clone()));
+		assert_err!(
+			SpecMessaging::enact_messages(RuntimeOrigin::none(), offered),
+			Error::<Test>::NotAdmitted
+		);
+		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), admitted));
+		assert_eq!(
+			InChannels::<Test>::get(ch).expect("accepted lane; qed").frontier.leaf_count(),
+			1
+		);
 	});
 }
 
