@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796052226148,
+  "lastUpdate": 1796066572465,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "egor@parity.io",
-            "name": "Egor_P",
-            "username": "EgorPopelyaev"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "21db4b68e769b4bd9654a76e328c741a33c21d5c",
-          "message": "Bump spec_version (#12165)\n\nThis PR backports bumped spec_version of Westend runtimes after the\nlatest upgrade",
-          "timestamp": "2026-05-22T13:47:59Z",
-          "tree_id": "b176ac327741d51f1c15836351d6afaf40858591",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/21db4b68e769b4bd9654a76e328c741a33c21d5c"
-        },
-        "date": 1779465684105,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.14529759006666665,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.817510985766665,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-recovery",
             "value": 11.749068455033333,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@novami.cz",
+            "name": "Michal Novák",
+            "username": "novami"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "ba0c73c068b3f7125cc89c2732d4e68f8c12c128",
+          "message": "Remove sp-std from asset-rewards, meta-tx and derivatives (#13850)\n\n# Description\n\nRemoves the `sp-std` dependency from `pallet-asset-rewards`,\n`pallet-meta-tx` and\n`pallet-derivatives`, using `alloc` directly instead.\n`pallet-derivatives` declared the dependency\nwithout using it.\n\nAdvances #2101\n\n## Integration\n\nNo action needed. The public API of the affected crates is unchanged.\n\n## Review Notes\n\nThe `pallet-oracle-runtime-api` change was dropped when merging\n`master`, because #14047 removed\n`frame/honzon`.\n\n# Checklist\n\n* [x] My PR includes a detailed description as outlined in the\n\"Description\" and its two subsections above.\n* [x] My PR follows the [labeling requirements](\n\nhttps://github.com/paritytech/polkadot-sdk/blob/master/docs/contributor/CONTRIBUTING.md#Process\n) of this project (at minimum one label for `T` required)\n* [x] I have made corresponding changes to the documentation (if\napplicable)\n* [x] I have added tests that prove my fix is effective or that my\nfeature works (if applicable)\n\n---------\n\nCo-authored-by: Guillaume Thiolliere <gui.thiolliere@gmail.com>",
+          "timestamp": "2026-11-30T17:43:09Z",
+          "tree_id": "0f009f629add7ce4e9b7f9563c32a2b6dbe4d8d5",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/ba0c73c068b3f7125cc89c2732d4e68f8c12c128"
+        },
+        "date": 1796066538476,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 11.642934422766666,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.13095302316666663,
             "unit": "seconds"
           }
         ]
