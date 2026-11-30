@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796000313487,
+  "lastUpdate": 1796033489783,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "15388928+DenzelPenzel@users.noreply.github.com",
-            "name": "DenzelPenzel",
-            "username": "DenzelPenzel"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "e3893c2c768456bf1f4081fb3bd3acd26744dd5b",
-          "message": "fix(statement-network): split peer metric by kind (#12080)\n\nImpl #12060 \n\n## Summary\n\n- Change `substrate_sync_statement_peers_connected` from a plain gauge\nto a `GaugeVec` labelled by `kind`\n- Report statement protocol peers as `kind=\"full\"` or `kind=\"light\"`\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-19T18:49:44Z",
-          "tree_id": "292fb4423d0171b7f2af463bded9f4cef9c1ce19",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/e3893c2c768456bf1f4081fb3bd3acd26744dd5b"
-        },
-        "date": 1779224683457,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010996959219999991,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.0026650179699999996,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009491673849999983,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.009962565580000016,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "git@kchr.de",
+            "name": "Bastian Köcher",
+            "username": "bkchr"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "066955d9baae96705f2bcf651d79a008cb180d10",
+          "message": "rpc-v2: `chainHead` use `RuntimeUpgraded` digest to determine if the runtime changed (#13962)\n\nBefore we were comparing the `spec_version` of the block against the\nparent block. Using the `RuntimeUpgraded` digest was exactly introduced\nfor this reason, so we can directly use it here.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-11-30T08:03:16Z",
+          "tree_id": "0d52afd6a96ed1864ce892b390220e5f603ecfdf",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/066955d9baae96705f2bcf651d79a008cb180d10"
+        },
+        "date": 1796033452061,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010351446509999992,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.0025382187700000005,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009532694979999994,
             "unit": "seconds"
           }
         ]
