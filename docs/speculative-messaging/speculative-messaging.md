@@ -163,10 +163,11 @@ consumed, including the terminal `Close`. A queue may still hold messages below 
 
 ### Lanes
 
-A lane is single-use. Its `domain` identifies the channel protocol. Domain 0 identifies the XCM
-channel protocol specified here. An incompatible channel protocol needs a newly assigned domain.
-Within a domain, `num` identifies a lane. Replacing a stuck lane uses the same protocol on a
-fresh number. Both ends therefore know the wire format before opening the lane.
+A lane is a single-use channel from A to B, identified by `(domain, num)` for that direction. Its
+`domain` identifies the channel protocol. Domain 0 identifies the XCM channel protocol specified
+here. An incompatible channel protocol needs a newly assigned domain. Within a domain, `num`
+identifies a lane. Replacing a stuck lane uses the same protocol on a fresh number. Both ends
+therefore know the wire format before opening the lane.
 
 Channel management calls require a runtime-configured privileged origin. Each end keeps the
 highest number it has allocated per peer, direction and domain, even after it prunes lane state.
@@ -177,9 +178,9 @@ that domain for that direction and peer.
 
 ### Receiver State Transitions
 
-B accepts only a domain and lane it can handle. Acceptance fixes the maximum encoded message size
-for the life of the lane. A receiver upgrade must keep supporting that protocol and size while
-the lane is open or closing, so B can consume leaves A already sent.
+B accepts `(domain, num)` only if its handler supports that lane. Acceptance fixes the maximum
+encoded message size for the life of the lane. A receiver upgrade must keep supporting that lane
+and its advertised size while the lane is open or closing, so B can consume leaves A already sent.
 
 | B's state | Call or next leaf | New state | Effect |
 |---|---|---|---|
@@ -215,17 +216,18 @@ needs to distinguish ForceClosed from Closed.
 
 Only domain 0 carries XCM under this binding. Only A's XCM router writes to it. The router uses
 the latest allocated lane once A wants it open and has applied B's `Open`. A cannot open a
-replacement while it still wants the previous XCM lane open.
+replacement while it still wants the previous XCM lane open. On B, `accept_open_channel` on domain
+0 fails while A's previous lane is Open or Closing, or its execution queue is not empty, unless B
+force-closed it. Pruning the previous lane's state does not waive the queue check.
 
 Each `Data` carries one SCALE-encoded `VersionedXcm<()>`. XCM version discovery is independent of
 the channel protocol. A uses `SafeXcmVersion` until it learns B's supported XCM version over a
 return route. B admits the data without parsing the XCM and queues it for execution in lane order
 with origin `(1, Parachain(A))`. Malformed XCM is consumed and handled at execution.
 
-- **Orderly handover.** On domain 0, A appends `Close` on lane 0. B consumes all earlier data
-  before the marker. Even after publishing `Closed`, B waits for lane 0's execution queue to empty
-  before accepting lane 1. A can then send on lane 1 once it reads B's new `Open`. This preserves
-  execution order.
+- **Orderly handover.** On domain 0, A appends `Close` on lane 0. B consumes `Close` after all
+  earlier data and accepts lane 1 once lane 0's execution queue is empty. A can then send on lane 1
+  once it reads B's new `Open`. This preserves execution order.
 - **Forced handover.** If a leaf on lane 0 is unavailable, or the lane is already Closed with a
   stuck execution queue, B can force-close it and accept lane 1 immediately. Lane 1 can execute
   before messages still queued on lane 0. Data that B never consumed on lane 0 is abandoned.
