@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796058515784,
+  "lastUpdate": 1796063338996,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -152927,6 +152927,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2841765796,
             "range": "± 27007239",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "1728078+michalkucharczyk@users.noreply.github.com",
+            "name": "Michal Kucharczyk",
+            "username": "michalkucharczyk"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "5f89c5a7fe6f704220576adaad12ef63fbe54e04",
+          "message": "fatxpool: fix dropped watcher leaking entries (#14035)\n\nI found this problem while analyzing logs from an Asset Hub collator:\n3.37 million `reason=Viewless` lines (about a quarter of the log) for\njust 49 transactions, none of which were still in the pool.\n\nOne of them, replaced by a higher-priority transaction (lines trimmed):\n\n```\n13:01:59.617 dropped_watcher: handle_event: event:(0xf462…caba7, Ready) from:0x464e…90bb ready_views:None\n13:02:00.167 dropped_watcher: handle_event: event:(0xf462…caba7, Usurped(0xa050…9850)) from:0x464e…90bb ready_views:Some({0x464e…90bb})\n13:02:00.167 fatp::dropped notification, removing tx_hash=0xf462…caba7 reason=Usurped(0xa050…9850)\n13:02:00.167 mempool::remove_transaction tx_hash=0xf462…caba7\n13:02:03.461 [0xf462…caba7] dropped_watcher: Command::RemoveView ready views: {0x464e…90bb}\n13:02:36.178 fatp::dropped notification, removing tx_hash=0xf462…caba7 reason=Viewless\n13:02:36.178 [0xf462…caba7] dropped_watcher: Command::RemoveView ready views: {}\n13:02:36.178 fatp::dropped notification, removing tx_hash=0xf462…caba7 reason=Viewless\n13:02:36.178 [0xf462…caba7] dropped_watcher: Command::RemoveView ready views: {}\n13:02:36.178 fatp::dropped notification, removing tx_hash=0xf462…caba7 reason=Viewless\n… 80,888 times, until the node was restarted two days later\n```\n\n#### Problem\n\nThe dropped watcher only forgets a transaction on\n`Command::RemoveTransactions`, which is sent on finalization, finality\ntimeout and mempool revalidation. It is not sent when a transaction is\nusurped, dropped by limits, invalid, or removed through\n`report_invalid`. Such a transaction leaves the mempool but its entry\nstays in the watcher.\n\nSince #11731 the watcher emits `Viewless` on every view removal for each\nready entry with no views. A leaked entry has no views for good, so it\nis re-emitted until restart. The events are ignored (the transaction is\nnot in the mempool), so nothing is lost, but the map only grows.\n\n#### Fix\n\n- `dropped_monitor_task` and `report_invalid` now remove the transaction\nfrom the dropped watcher when they remove it from the mempool.\n- A `Viewless` event for a transaction that is not in the mempool\nremoves it from the dropped watcher and is logged at debug level.",
+          "timestamp": "2026-11-30T17:09:00Z",
+          "tree_id": "4a7050e2b7e56c2b46b4df8e9f70b9d58ce6a42a",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/5f89c5a7fe6f704220576adaad12ef63fbe54e04"
+        },
+        "date": 1796063305275,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 20678179,
+            "range": "± 196113",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 21028338,
+            "range": "± 264677",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 22360329,
+            "range": "± 211997",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 26866545,
+            "range": "± 183959",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 62102256,
+            "range": "± 408802",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 377853376,
+            "range": "± 7689066",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2768961338,
+            "range": "± 148779388",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17821601,
+            "range": "± 104832",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17865353,
+            "range": "± 141986",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 18619129,
+            "range": "± 108133",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 23309909,
+            "range": "± 231650",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 63852021,
+            "range": "± 638615",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 387245110,
+            "range": "± 2553968",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2857370850,
+            "range": "± 17348620",
             "unit": "ns/iter"
           }
         ]
