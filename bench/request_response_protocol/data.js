@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796052887795,
+  "lastUpdate": 1796058515784,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -152819,6 +152819,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2820087330,
             "range": "± 14771906",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "blakebyrnes@gmail.com",
+            "name": "Blake Byrnes",
+            "username": "blakebyrnes"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "86d6e9a81b60053dc8ea19cd2939b824b0f5446c",
+          "message": "fix(grandpa): prevent finality sync stalls on restart when headers are synced past best (#13848)\n\n# Description\n\nNode finality sync can stall after restart when an authority change\ntakes effect in headers stored past the recorded best block. GRANDPA\nskips the required justification request because the effective block\nnumber exceeds best, leaving finality sync waiting for the authority\nhandoff.\n\nThis fix restores startup requests for those stored blocks without\nwaiting for best to catch up.\n\n## Integration\n\nUpdate `sc-consensus-grandpa` in the node. No runtime upgrade or storage\nmigration is required.\n\nBackport requested for stable2603; the same failure and fix were\nverified on `polkadot-stable2603-8`.\n\n## Review Notes\n\nDelayed changes still use the configured finality-target selector, and\nrequests still require a stored header at the exact effective height.\n\nThe regression covers immediate and delayed changes. It recreates\nGRANDPA import components from persisted pending changes and imports a\nvalid signed justification to verify that finality and the authority set\nadvance.",
+          "timestamp": "2026-11-30T15:49:33Z",
+          "tree_id": "15e84a311bb7ae13b8107dbda7e805df53274bd6",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/86d6e9a81b60053dc8ea19cd2939b824b0f5446c"
+        },
+        "date": 1796058482640,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 20429132,
+            "range": "± 209926",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 21102287,
+            "range": "± 180151",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 22433009,
+            "range": "± 176220",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 26632210,
+            "range": "± 231103",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 61390559,
+            "range": "± 656608",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 379345859,
+            "range": "± 5147411",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 3060414116,
+            "range": "± 295990466",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17823996,
+            "range": "± 130351",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17833854,
+            "range": "± 304683",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 18496159,
+            "range": "± 207198",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 23337314,
+            "range": "± 195741",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 64217750,
+            "range": "± 515813",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 385274637,
+            "range": "± 5290308",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2841765796,
+            "range": "± 27007239",
             "unit": "ns/iter"
           }
         ]
