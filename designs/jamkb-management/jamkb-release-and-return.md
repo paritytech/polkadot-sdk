@@ -36,11 +36,11 @@ return.
 
 The DAO distributes JAMKB, but not on JAM directly. JAM has no user accounts
 or transactions, and a service balance moves only through the service's own
-code. So JAMKB is 1:1 represented on Asset Hub. There, the DAO can distribute it
-by referendum or through contracts that automate distribution. The managing
-pallet is exposed to contracts through a precompile, which also lets
-them redeem. That allows a secondary market to form around the
-asset. The scenarios:
+code. So JAMKB is represented 1:1 on Asset Hub. There, the DAO can distribute
+it by referendum or through contracts that automate distribution. The
+managing pallet is exposed to contracts through a precompile, which also lets
+them redeem. That allows a secondary market to form around the asset. The
+scenarios:
 
 - The DOT DAO deploys an adapter contract that sells JAMKB into private
   ownership; the revenue is burned per Referendum 1926.
@@ -75,12 +75,12 @@ back the service's state footprint. The service can transfer its regular
 balance, but the supervisor balance can be transferred only by the effective
 supervisor.
 
-At JAM genesis, the Parachain Service is expected to hold all JAMKB units.
-Asset Hub manages distribution on behalf of the DAO.
+At JAM genesis, the Parachain Service is the only service and holds all
+JAMKB units. Asset Hub manages distribution on behalf of the DAO.
 
 Units sent to JAM are burned on Asset Hub; units that come back are minted.
 Once every operation has settled and every recorded incoming transfer is
-delivered, this holds:
+delivered and booked, this holds:
 
 ```
 PS regular balance = Asset Hub supply + Σ Unclaimed
@@ -91,9 +91,8 @@ PS regular balance = Asset Hub supply + Σ Unclaimed
 The equation can drift in three cases:
 
 - The Parachain Service does not record an incoming transfer: it cannot pay
-  for its queue entry, or its processing fails. Or Asset Hub ignores it
-  before `attest` (§3.2). The funds stay on the Parachain Service and Asset
-  Hub does not see them.
+  for its queue entry, or its processing fails. The funds stay on the
+  Parachain Service and Asset Hub does not see them.
 - A failure entry is lost before Asset Hub reads it, because it was evicted
   from `parachain_log`. Asset Hub settles a transfer that never happened.
 - A holder burns units on Asset Hub with the `pallet-assets` call `refund`.
@@ -104,11 +103,11 @@ balance with the Asset Hub supply plus `Unclaimed`, and fixed by governance
 with `force_mint`; the second is prevented by the log bound (§3.4).
 
 A deferred transfer is discarded if its destination was ejected before it
-was accumulated. The units are burnt on JAM. The equation still holds; the
+was accumulated. The units are burned on JAM. The equation still holds; the
 units are gone.
 
-Example flow for governance permanent release, from enactment through
-settlement.
+Example flow of a governance permanent release, from enactment through
+settlement:
 
 ```
 ━━ Asset Hub block B: execution ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -158,10 +157,12 @@ balance unit, so 1 JAMKB is 1000 units. `CAP` equals 21_000_000 JAMKB
 This asset is managed by `pallet-jamkb`, which holds the four privileged
 roles (Owner, Issuer, Admin, Freezer).
 
-Before the pallet is used, the runtime creates the asset with these roles
-and its metadata (symbol `JAMKB`, decimals 3), and configures the pallet
-with its id. It takes a provider reference on the custody account and maps
-it in pallet-revive without a deposit.
+Governance creates the asset before `pallet-jamkb` deployment, with custody
+(§3.2) holding the four roles, and its metadata. It sends custody the DOT
+existential deposit and mints `CAP` into it. The deposit creates the
+account, so it can receive the asset, and pallet-revive maps it
+automatically. Each call that needs a role is dispatched as custody. When
+the pallet is deployed, the runtime configures it with the asset id.
 
 Parachain state footprint is backed by the Parachain Service balance; the
 Coretime chain sets each parachain's quota. JAMKB moves to the Coretime chain
@@ -179,12 +180,13 @@ It keeps the DAO's undistributed units in one keyless account derived from
 its `PalletId`, `py/jamkb`: `custody`, `into_account_truncating()`.
 
 A call that records a transfer to JAM burns the units it sends. Units that
-come back to the Parachain Service are minted (§4.2).
-A mint can fail, for example into an account with no JAMKB account and no
-native balance to create one. The pallet books the amount of a failed mint
-as `Unclaimed` for that account (`UnclaimedBooked`), minted later by
-`claim`. Every cross-system operation is asynchronous and is finalized by
-settlement in `on_poll`. On failure the pallet undoes what the call did.
+come back to the Parachain Service are minted (§4.2). A mint can fail, for
+example into an account with no JAMKB account and no native balance to
+create one. The pallet books the amount of a failed mint as `Unclaimed` for
+that account (`UnclaimedBooked`), minted later by `claim`. A return below
+`MIN_UNCLAIMED` whose mint fails is minted to custody instead. Every
+cross-system operation is asynchronous and is finalized by settlement. On
+failure the pallet undoes what the call did.
 
 To resolve operations, the pallet receives each operation's outcome from the
 messaging pallet (§3.4): its `parachain_log` entries. A failure entry
@@ -194,18 +196,21 @@ most `MAX_UNSETTLED_OPERATIONS` operations are unsettled; past the limit a
 call that records one is rejected with `TooManyOperations`.
 
 For voluntary return (§4.2) it receives each `incoming_transfers` bucket
-and books it.
+and stores its transfers, in order. `on_poll` books them after settlement,
+oldest first, within `RETURN_WEIGHT`. A booking cannot fail, and a stored
+return is never dropped. At most `MAX_PENDING_RETURNS` transfers are stored;
+the pallet takes a bucket only while there is room for
+`MAX_TRANSFERS_PER_BUCKET` (Parachain Service design §3.1) more, and the
+others wait on the Parachain Service. The bound, `RETURN_WEIGHT` and the
+per-block limit (§3.4) are sized so that in normal operation the Parachain
+Service queue stays below `MAX_INCOMING_TRANSFERS`.
 
-The pallet starts inactive. Governance reads the Parachain Service's regular
-balance from public JAM state at a defined block whose `incoming_transfers`
-queue is empty. It records it with `attest(anchor, released)`, where
-`released` is `CAP` minus that balance, 0 when everything is on the Parachain
-Service; the pallet stores the anchor and mints `CAP − released` into
-custody. Until attested, every call except `attest` is rejected, and every
-`incoming_transfers` bucket is ignored. Its units count in `CAP − released`
-if they reached the Parachain Service before the anchor, and are a drift
-(§2) otherwise. A return before the anchor therefore goes to custody, not
-to its beneficiary.
+After JAM launch, governance checks that the Parachain Service's regular
+balance, read from public JAM state at a defined block, equals the Asset Hub
+supply (§3.1), and records that block with `attest(anchor)`. The pallet
+stores the anchor. Until attested, every call tied to JAM state (`release`,
+`redeem`, `force_resolve`, `force_mint`) is rejected with `NotAttested`.
+`grant` works before `attest`.
 
 ```rust
 /// The header hash of the JAM block whose state the balances were checked
@@ -236,6 +241,21 @@ const SETTLEMENT_WEIGHT: Weight;
 /// `on_poll` does not run. Everything in flight can be resolved and wait;
 /// the bound covers it.
 const MAX_UNSETTLED_OPERATIONS: u32;
+
+/// The weight `on_poll` spends per block booking returns, after settlement
+/// (§3.2). At least the bookings of the transfers one block can deliver
+/// (§3.4).
+const RETURN_WEIGHT: Weight;
+
+/// The most returns stored at once (§3.2): a bound on storage. At least
+/// `MAX_TRANSFERS_PER_BUCKET`. During a multi-block migration `on_poll`
+/// does not run; stored returns wait, and further buckets wait on the
+/// Parachain Service.
+const MAX_PENDING_RETURNS: u32;
+
+/// The least a return whose mint failed must carry to be booked as
+/// `Unclaimed` (§3.2); a smaller one is minted to custody.
+const MIN_UNCLAIMED: Balance;
 
 /// The id a message is sent with, returned by the messaging pallet (§3.4).
 /// It identifies the operation the message belongs to.
@@ -295,7 +315,8 @@ enum OperationState {
 enum ReturnClass {
     Credited(AccountId),  // minted to the beneficiary
     Unclaimed(AccountId), // the beneficiary cannot receive a mint; `claim`
-    Custody,              // owner unknown; minted to custody
+    Custody,              // owner unknown, or a failed mint below
+                          // `MIN_UNCLAIMED`; minted to custody
 }
 
 /// Errors.
@@ -304,7 +325,6 @@ enum Error {
     TargetIsParachainService,
     TooManyOperations, Transport, UnknownOperation, WrongState,
     InsufficientBalance, NothingToClaim,
-    ReleasedAboveCap,
     AlreadyAttested,
 }
 ```
@@ -314,7 +334,7 @@ Typed events:
 ```rust
 enum Event {
     /// The genesis attestation is recorded.
-    Attested { anchor: Anchor, released: Balance },
+    Attested { anchor: Anchor },
     /// Emitted for every operation recorded.
     OperationRequested { id: MessageId, kind: OperationKind },
     OperationConfirmed { id: MessageId },
@@ -344,9 +364,9 @@ enum OperationKind {
 ```
 
 Every call returns `DispatchResult`. The message ids of new operations are
-reported in the events. A signed call that records an
-operation pays the delivery fee of its message (§3.4) in DOT; through the
-precompile the calling contract pays it. A governance call pays no fee.
+reported in the events. A signed call that records an operation pays the
+delivery fee of its message (§3.4) in DOT; through the precompile the
+calling contract pays it. A governance call pays no fee.
 
 The common errors are listed in `Error`; a call's doc names only the errors
 specific to it.
@@ -355,11 +375,10 @@ specific to it.
 // ── Setup and control ──────────────────────────────────────────────────────
 
 /// Records the genesis attestation against JAM state. Origin: governance
-/// (Root). `released` is `CAP` minus the Parachain Service's regular balance
-/// at `anchor` (§3.2); `CAP − released` is minted into custody. Enables
-/// operations. Rejected with `ReleasedAboveCap` when `released` is above
-/// `CAP`, and with `AlreadyAttested` when called again.
-fn attest(anchor: Anchor, released: Balance);
+/// (Root). At `anchor` the Parachain Service's regular balance equals the
+/// Asset Hub supply (§3.2). Mints nothing. Enables operations. Rejected with
+/// `AlreadyAttested` when called again.
+fn attest(anchor: Anchor);
 
 /// Sets the pallet pause flag. Origin: governance (Root). While set, a call
 /// that records an operation or distributes units from custody is rejected.
@@ -370,9 +389,9 @@ fn pause();
 fn resume();
 
 /// Corrects the Asset Hub supply (§2): an unrecorded return or a holder's
-/// burn. Origin: governance (Root). Mints `amount` to
-/// `beneficiary`. `anchor` is the JAM block whose balances show the
-/// difference; it is reported in `ForceMinted`.
+/// burn. Origin: governance (Root). Mints `amount` to `beneficiary`.
+/// `anchor` is the JAM block whose balances show the difference; it is
+/// reported in `ForceMinted`.
 fn force_mint(anchor: Anchor, beneficiary: AccountId, amount: Balance);
 
 /// Resolves an operation whose outcome will never arrive, for example after
@@ -468,10 +487,9 @@ interface IJamkb {
 
 `pallet-assets` holds JAMKB. `pallet-jamkb` administers it through the
 runtime-internal fungibles traits: `transfer`, `burn_from` and `mint_into`.
-Every transfer or burn from custody uses
-`Preserve`, so custody keeps `min_balance` and its asset account is never
-removed. Policy adapters move their JAMKB balances through the ERC20
-precompile.
+Every transfer or burn from custody uses `Preserve`, so custody keeps
+`min_balance` and its asset account is never removed. Policy adapters move
+their JAMKB balances through the ERC20 precompile.
 
 ### 3.4 The Generic AH→JAM Transport
 
@@ -481,39 +499,42 @@ that is still to be designed.
 #### The messaging pallet requirements
 
 The design of that pallet is outside the scope of this document. The
-requirements below are what the pallet needs from it to operate. The
+requirements below are what `pallet-jamkb` needs from it to operate. The
 interface is proposed in
 [parachain-service#66](https://github.com/paritytech/parachain-service/issues/66).
 
-`pallet-jamkb` queues messages in the messaging pallet. The
-messaging pallet reports each operation's outcome to pallet-jamkb. The
-`incoming_transfers` buckets are delivered to pallet-jamkb through a hook.
+`pallet-jamkb` queues messages in the messaging pallet, which reports each
+operation's outcome to `pallet-jamkb` and delivers the `incoming_transfers`
+buckets to it through a hook.
 
 The messaging pallet provides:
 
-- the outcome of each operation: once, in send order, in the first block
-  whose anchor has the sending block accumulated, with its `AccumulateLog`
-  events from the log entries past the parent's anchor;
-- `incoming_transfers` delivered as whole buckets, each once;
-- `CleanUpBucketsUpTo` sent after the processed `incoming_transfers` buckets;
-- a send queue within 1024 messages and 40 KiB per block, FIFO, with a
-  maximum queued size and a sharing policy between pallets; a pallet's
-  share fits any single operation;
-- a delivery fee factor that grows geometrically with the queued size, as
-  `UpwardDeliveryFeeFactor` does for upward messages; the fee of a message
-  is nonzero when the queue is empty; every sending pallet
-  charges the fee to its signed caller;
-- gas accounting for the send queue messages: the base cost and the
-  messages of one block fit the accumulate gas its work item declares,
-  shared between pallets; a block over it is skipped whole. Each message
-  costs its replay; a `TransferOut` adds `C_gasT` (Gray Paper), plus the
-  memo gas if deferred. The limit is large enough for any single operation,
-  so every queued message is sent; messages that do not fit in this block
-  are sent in a later one;
-- a bound on the log entries not yet pruned: each message counts the
+- **Outcomes:** the outcome of each operation, once and in send order, in
+  the first block whose anchor has the sending block accumulated, with its
+  `AccumulateLog` events from the log entries past the parent's anchor.
+- **Returns:** the `incoming_transfers` buckets, delivered whole, each once,
+  in order, only while `pallet-jamkb` has room (§3.2), and within a
+  per-block limit. A bucket not delivered stays in the Parachain Service
+  state.
+- **Clean-up:** `CleanUpBucketsUpTo`, sent after the delivered
+  `incoming_transfers` buckets.
+- **Send queue:** FIFO, within 1024 messages and 40 KiB per block, with a
+  maximum queued size and a sharing policy between pallets. A pallet's
+  share fits any single operation.
+- **Delivery fee:** a fee factor that grows geometrically with the queued
+  size, as `UpwardDeliveryFeeFactor` does for upward messages. The fee of a
+  message is nonzero even when the queue is empty. Every sending pallet
+  charges the fee to its signed caller.
+- **Gas:** the base cost and the messages of one block fit the accumulate
+  gas its work item declares, shared between pallets; a block over it is
+  skipped whole. Each message costs its replay; a `TransferOut` adds
+  `C_gasT` (Gray Paper), plus the memo gas if deferred. The limit is large
+  enough for any single operation, so every queued message is sent;
+  messages that do not fit in one block are sent in a later one.
+- **Log bound:** on the log entries not yet pruned. Each message counts the
   largest `AccumulateLog` event it can cause, and each block its
   `LogEntry::Accumulate`, until an Asset Hub block whose anchor is past
-  them is accepted; the total stays within the 64 KiB log, so no entry is
+  them is accepted. The total stays within the 64 KiB log, so no entry is
   evicted before Asset Hub reads it.
 
 ---
@@ -542,7 +563,7 @@ Governance releases units from DAO custody.
 ```
 Phase 1: Release      `release(target, amount, memo)` starts delivery to the
                       target's regular balance.
-Phase 2: Confirm      The operation settles, the outcome:
+Phase 2: Confirm      The operation settles with one of two outcomes:
                       Confirmed: the credit sits on the target's regular
                       balance, outside DAO control.
                       Failed: JAM rejected the transfer; the units are minted
@@ -557,7 +578,7 @@ bypassing governance:
 ```
 Phase 1: Redeem       `redeem(target, amount, memo)` starts delivery to
                       the target's regular balance.
-Phase 2: Confirm      The operation settles, the outcome:
+Phase 2: Confirm      The operation settles with one of two outcomes:
                       Confirmed: the credit sits on the target's regular
                       balance.
                       Failed: JAM rejected the transfer; the units are minted
@@ -573,7 +594,8 @@ Service.
 Phase 1: Submit       A service sends a deferred transfer to the Parachain
                       Service (memo names the beneficiary, §5.2); the
                       Parachain Service queues it in `incoming_transfers`.
-Phase 2: Book         pallet-jamkb mints the amount:
+Phase 2: Book         pallet-jamkb stores the transfer and later mints
+                      the amount:
                       Valid memo: to the beneficiary's Asset Hub account.
                       Any other memo: to custody (§5.2).
 ```
@@ -585,33 +607,31 @@ Phase 2: Book         pallet-jamkb mints the amount:
 ### 5.1 Operations, Correlation
 
 An operation is identified by the `MessageId` of its message, unique and
-never reused.
-An operation is resolved when the messaging pallet reports its outcome and
-its log entries (§3.4).
+never reused. An operation is resolved when the messaging pallet reports its
+outcome and its log entries (§3.4).
 
-A `Release` or `Redemption` sends one
-`TransferOut` with `TransferAmount::Exact`. A `TransferFailed`
-entry in its outcome means it failed.
+A `Release` or `Redemption` sends one `TransferOut` with
+`TransferAmount::Exact`. A `TransferFailed` entry in its outcome means it
+failed.
 
 ### 5.2 Memo Requirements
 
 JAM transfer memos are 128 octets. A redemption and a release carry the
-memo their caller supplies, in a format the destination service
-defines. Every deferred `TransferOut` carries `MEMO_GAS`. A service that
+memo their caller supplies, in a format the destination service defines.
+Every deferred `TransferOut` carries `MEMO_GAS`. A service that
 receives JAMKB from Asset Hub keeps its `min_memo_gas` at or below
 `MEMO_GAS`; a transfer to a service above it is refused and undone.
 
 The memo of a transfer to the Parachain Service is a SCALE-encoded
 `MemoReason`
 ([parachain-service#63](https://github.com/paritytech/parachain-service/issues/63)),
-the rest zero. Any other memo is malformed. A memo of
-all zero bytes is missing. A voluntary return carries
-`MemoReason::Transfer { target }`, with the beneficiary account as `target`;
-an H160 beneficiary is encoded as in §3.2.1. The amount of any other
-transfer is minted to custody. This covers a missing or malformed memo,
-another `MemoReason` variant, whose amount is normally 0, and a transfer to
-the supervisor balance of the Parachain Service, which arrives with its memo
-dropped.
+the rest zero. Any other memo is malformed. A memo of all zero bytes is
+missing. A voluntary return carries `MemoReason::Transfer { target }`, with
+the beneficiary account as `target`; an H160 beneficiary is encoded as in
+§3.2.1. The amount of any other transfer is minted to custody. This covers
+a missing or malformed memo, another `MemoReason` variant, whose amount is
+normally 0, and a transfer to the supervisor balance of the Parachain
+Service, which arrives with its memo dropped.
 
 ---
 
@@ -648,6 +668,3 @@ dropped.
    call that returns units to Asset Hub after lowering the quota. The
    Coretime sovereign account on Asset Hub and each parachain sovereign
    account on Coretime need a DOT balance before the first deposit.
-4. **Unbounded `Unclaimed`.** A return to an account that cannot receive the
-   mint is booked in `Unclaimed` with no bound and no deposit, so a JAM
-   service can add rows for the cost of the transfer. How to bound this is open.
