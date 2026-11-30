@@ -163,11 +163,9 @@ consumed, including the terminal `Close`. A queue may still hold messages below 
 
 ### Lanes
 
-A lane is a single-use channel from A to B, identified by `(domain, num)` for that direction. Its
-`domain` identifies the channel protocol. Domain 0 identifies the XCM channel protocol specified
-here. An incompatible channel protocol needs a newly assigned domain. Within a domain, `num`
-identifies a lane. Replacing a stuck lane uses the same protocol on a fresh number. Both ends
-therefore know the wire format before opening the lane.
+A lane is a single-use channel from A to B, identified by `(domain, num)` for that direction.
+The `domain` identifies the application namespace. Domain 0 is reserved for the XCM binding
+specified here. To replace a stuck lane, the peers use a higher `num` in the same domain.
 
 Channel management calls require a runtime-configured privileged origin. Each end keeps the
 highest number it has allocated per peer, direction and domain, even after it prunes lane state.
