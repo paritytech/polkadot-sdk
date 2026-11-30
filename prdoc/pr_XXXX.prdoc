@@ -15,8 +15,9 @@ doc:
     - A migration whose version is already reached is skipped without doing any work.
     - A migration listed before its predecessor fails with `SteppedMigrationError::Failed` and
       writes nothing. The runtime's `FailedMigrationHandler` decides what happens next.
-    - v2, v4 and v5 declare the storage items and value types they read and write themselves.
-      Later changes to the pallet's storage types do not change what they do.
+    - v2 and v4 declare the storage items and value types they read and write themselves. v5
+      builds the raw keys itself and moves value bytes without decoding them. Later changes to the
+      pallet's storage types do not change what any of the three does.
 
     Runtime integration
 
@@ -34,8 +35,7 @@ doc:
     asset-hub-westend gets the single-block migration `CreatePGASAsset`. It creates the PGAS
     asset (`PGASAssetId`) when the asset does not exist, with the parameters of the genesis
     preset: owner, issuer, admin and freezer `PGASAssetOwner`, sufficient, minimum balance 1. It
-    uses `force_create` from the root origin, which takes no deposit. As with any `force_create`,
-    a set `Assets::NextAssetId` at or below the PGAS id moves past it. An existing asset is left
+    uses `force_create` from the root origin, which takes no deposit. An existing asset is left
     unchanged; an owner other than `PGASAssetOwner` is logged as an error. Single-block migrations
     run before the multi-block migrations start, so v4 finds the asset. Under `try-runtime`, its
     `post_upgrade` fails when the asset is missing, is not live, or differs in owner, issuer,

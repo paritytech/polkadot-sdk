@@ -144,9 +144,9 @@ produces. The wrapper owns the version check and the version write, so a migrati
 implements only the inner trait, including its `try-runtime` checks. The
 [migrations module](src/migrations.rs) documents the scheme and why v2 and v3 are outside it.
 
-A migration declares the storage items it touches with its own `#[storage_alias]` and its own copies
-of the value types it decodes or encodes, as they are at the version it starts from. It does not
-use the pallet's live storage items or stored types. A migration that borrows live types changes
+A migration declares the storage items it touches with its own `#[storage_alias]`, or works on raw
+keys it builds itself, and keeps its own copies of the value types it decodes or encodes, as they
+are at the version it starts from. It does not use the pallet's live storage items or stored types. A migration that borrows live types changes
 meaning when those types change later, without a compile error. Config projections and behavior
 (`T::Currency`, `T::Deposit`, `T::AddressMapper`, hold reasons, weights) cannot be redeclared and
 stay live. Behavior a migration calls can itself read this pallet's storage: `AccountId32Mapper`
@@ -208,7 +208,8 @@ Check the change against these rules and record the relevant results:
 - Feature combinations preserve defaults; new contract behavior has Solidity coverage across
   backends, including relevant failure cases.
 - A new migration goes through the versioned wrapper with a `STORAGE_VERSION` bump, implements
-  both `try-runtime` checks, and uses its own storage aliases and value type copies.
+  both `try-runtime` checks, and uses its own storage aliases or raw keys and its own value type
+  copies.
 - The applicable checks ran with the required fixtures and configurations. Missing coverage or
   blocked checks are identified, and performance claims have measurements.
 - Documentation and affected weights are current. The PR has the required component label and a
