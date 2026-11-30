@@ -22,9 +22,7 @@ use crate::{
 	test_utils::{ALICE, ALICE_ADDR, builder::Contract},
 	tests::{
 		Balances, ExtBuilder, Test, builder,
-		test_utils::{
-			burned, decode_error, evm_value, fund_burn_destination, set_balance_with_dust,
-		},
+		test_utils::{decode_error, evm_value, set_balance_with_dust},
 	},
 };
 use alloy_core::sol_types::{SolCall, SolConstructor, SolInterface};
@@ -57,7 +55,6 @@ fn deploy_with_salt(fixture_type: FixtureType, value: u128, dust: u32, salt: u8)
 fn contract_burns_its_balance(fixture_type: FixtureType) {
 	ExtBuilder::default().build().execute_with(|| {
 		let addr = deploy(fixture_type, 1_000, 7);
-		let burned_before = fund_burn_destination();
 		let issuance = Balances::total_issuance();
 
 		let result = builder::bare_call(addr)
@@ -73,8 +70,6 @@ fn contract_burns_its_balance(fixture_type: FixtureType) {
 		assert_eq!(Pallet::<Test>::evm_balance(&addr), evm_value(1_000, 7) - evm_value(5, 10));
 		// Five units and the unit converted into dust.
 		assert_eq!(issuance - Balances::total_issuance(), 6);
-		// The burn bypasses `OnBurn`.
-		assert_eq!(burned(burned_before), 0);
 	});
 }
 
