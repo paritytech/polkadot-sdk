@@ -7126,7 +7126,9 @@ mod benchmarks {
 	/// bucket.
 	///
 	/// Seeds two codes and primes the cursor with the first stored entry so the benched
-	/// iteration exercises the `iter_from` path that dominates phase 1 in production.
+	/// iteration exercises the `iter_from` path that dominates phase 1 in production. The owner
+	/// is a contract running other code, so the iteration reads a stored `AccountInfoOf` entry
+	/// and still credits the deposit.
 	///
 	/// The benchmarks of `native_to_pgas` call its iterations directly, not its first step, so
 	/// they also run on runtimes whose `Deposit` does not support PGAS.
@@ -7151,6 +7153,20 @@ mod benchmarks {
 				CodeInfo::<T>::new_with_deposit(owner.clone(), deposit),
 			);
 		}
+		let owner_contract = ContractInfo::<T> {
+			trie_id: TrieId::truncate_from(vec![0u8; 32]),
+			code_hash: H256::zero(),
+			storage_bytes: 0,
+			storage_items: 0,
+			storage_byte_deposit: Zero::zero(),
+			storage_item_deposit: Zero::zero(),
+			storage_base_deposit: Zero::zero(),
+			immutable_data_len: 0,
+		};
+		AccountInfoOf::<T>::insert(
+			T::AddressMapper::to_address(&owner),
+			AccountInfo { account_type: AccountType::Contract(owner_contract), dust: 0 },
+		);
 
 		let first = match native_to_pgas::Migration::<T>::step_1_code_upload(None) {
 			Some(native_to_pgas::Cursor::CodeUpload(h)) => h,

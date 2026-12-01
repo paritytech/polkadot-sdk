@@ -33,7 +33,10 @@
 //! code deposit. [`crate::CodeInfoOf`] does not record which asset paid a code deposit, so the
 //! rows cannot be rebuilt from it in general. The one case where they can is a pallet account
 //! with no rows and no PGAS on hold: every code deposit was then paid in native, and phase 1
-//! first records the uploader's deposit under [`crate::NativeDepositOf`] for each code. It then
+//! first records the uploader's deposit under [`crate::NativeDepositOf`] for each code. A code
+//! deposit is charged to the transaction origin, and neither the pallet account nor a contract
+//! signs transactions, so the deposits the genesis build records for the code of the contracts it
+//! places, owned by the pallet account or by the contract itself, get no row. Phase 1 then
 //! reconciles the pallet account against the rows it wrote, which leaves the native hold in place.
 //!
 //! Phase 2 iterates [`crate::AccountInfoOf`] and reconciles the `StorageDepositReserve` hold of
@@ -242,9 +245,11 @@ impl<T: Config> SteppedMigration for Migration<T> {
 		if swap_code {
 			per_owner = NativeDepositOf::<T>::iter_prefix(&pallet_account).collect();
 		} else {
-			for (_hash, info) in CodeInfoOf::<T>::iter() {
-				let entry = per_owner.entry(info.owner().clone()).or_default();
-				*entry = entry.saturating_add(info.deposit());
+			for (hash, info) in CodeInfoOf::<T>::iter() {
+				if Self::credits_code_deposit(&hash, info.owner()) {
+					let entry = per_owner.entry(info.owner().clone()).or_default();
+					*entry = entry.saturating_add(info.deposit());
+				}
 			}
 		}
 
@@ -643,9 +648,10 @@ impl<T: Config> Migration<T> {
 		}
 	}
 
-	/// Phase 1 without rows: credit the next `CodeInfoOf` entry's owner in [`NativeDepositOf`].
+	/// Phase 1 without rows: credit the deposit of the next `CodeInfoOf` entry to its owner in
+	/// [`NativeDepositOf`], unless [`Self::credits_code_deposit`] rules it out.
 	///
-	/// Once every entry is credited, continues by reconciling the rows it wrote, as a pallet
+	/// Once every entry is visited, continues by reconciling the rows it wrote, as a pallet
 	/// account that already had rows is reconciled. That swap finds nothing to convert when the
 	/// native hold is what the rows record and gives the pallet account its PGAS existential
 	/// deposit, so a later run finds the state it leaves.
@@ -659,11 +665,36 @@ impl<T: Config> Migration<T> {
 			return Some(Cursor::CodeRows(RowSum::new()));
 		};
 
-		let pallet_account = Pallet::<T>::account_id();
-		NativeDepositOf::<T>::mutate(&pallet_account, info.owner(), |entitlement| {
-			*entitlement = entitlement.saturating_add(info.deposit());
-		});
+		if Self::credits_code_deposit(&hash, info.owner()) {
+			let pallet_account = Pallet::<T>::account_id();
+			NativeDepositOf::<T>::mutate(&pallet_account, info.owner(), |entitlement| {
+				*entitlement = entitlement.saturating_add(info.deposit());
+			});
+		}
 		Some(Cursor::CodeUpload(hash))
+	}
+
+	/// Whether rebuilding the rows credits the deposit of the code at `hash` to its `owner`.
+	///
+	/// A code deposit is charged to the transaction origin. The genesis build records a deposit
+	/// without charging one, with the pallet account as owner of PVM code and the contract itself
+	/// as owner of EVM code. Such an entry gets no row:
+	///
+	/// - The owner is the pallet account.
+	/// - The owner is a contract whose own code is the code at `hash`.
+	///
+	/// A deposit the pallet account did pay as a signed origin, which only a root-dispatched call
+	/// such as `dispatch_as` can make it do, has no row after the rebuild either. The reconcile
+	/// that follows swaps it to PGAS like any native that no row covers.
+	fn credits_code_deposit(hash: &H256, owner: &T::AccountId) -> bool {
+		if *owner == Pallet::<T>::account_id() {
+			return false;
+		}
+		let owner_runs_this_code =
+			AccountInfoOf::<T>::get(T::AddressMapper::to_address(owner)).is_some_and(|info| {
+				matches!(info.account_type, AccountType::Contract(contract) if contract.code_hash == *hash)
+			});
+		!owner_runs_this_code
 	}
 
 	/// Phase 2: move to the next account after `last`. A contract or delegated account continues

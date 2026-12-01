@@ -1040,3 +1040,133 @@ fn post_upgrade_requires_equal_storage_deposits_where_try_state_does_not() {
 		assert_ok!(try_state());
 	});
 }
+
+/// EVM runtime code that returns nothing.
+const EVM_CODE: [u8; 5] = [0x60, 0x00, 0x60, 0x00, 0xf3];
+
+/// A genesis account at `address` running `code`, with no storage.
+fn genesis_contract(address: H160, code: Vec<u8>) -> crate::genesis::Account<Test> {
+	crate::genesis::Account {
+		address,
+		balance: Default::default(),
+		nonce: 0,
+		contract_data: Some(crate::genesis::ContractData {
+			code: code.into(),
+			storage: Default::default(),
+		}),
+	}
+}
+
+/// A test externality whose genesis config places `contracts`, at the in-code storage version.
+fn new_test_ext_with_genesis_contracts(
+	contracts: Vec<crate::genesis::Account<Test>>,
+) -> sp_io::TestExternalities {
+	let config = crate::GenesisConfig::<Test> { accounts: contracts, ..Default::default() };
+	ExtBuilder::default().genesis_config(Some(config)).build()
+}
+
+/// The code deposit the genesis build records for the contract at `address`, with its code hash
+/// and owner.
+fn genesis_code_info(address: H160) -> (H256, AccountId32, u128) {
+	let account = AccountInfoOf::<Test>::get(address).expect("the genesis build stores it");
+	let AccountType::Contract(contract) = account.account_type else {
+		panic!("the genesis build stores a contract at {address:?}");
+	};
+	let info = CodeInfoOf::<Test>::get(contract.code_hash).expect("the genesis build stores it");
+	(contract.code_hash, info.owner().clone(), info.deposit())
+}
+
+/// On a chain whose genesis config placed a PVM and an EVM contract, the genesis build recorded a
+/// code deposit for each without charging one. The rows are rebuilt for the code a signed account
+/// uploaded and paid in native only. The `try-runtime` checks and `try_state` pass, and a second
+/// run writes nothing.
+#[cfg(feature = "try-runtime")]
+#[test]
+fn rebuild_skips_code_deposits_the_genesis_build_recorded() {
+	use pallet_revive_fixtures::compile_module;
+	use sp_runtime::StateVersion;
+
+	let pvm = H160::repeat_byte(0x42);
+	let evm = H160::repeat_byte(0x43);
+	let contracts = vec![
+		genesis_contract(pvm, compile_module("dummy").unwrap().0),
+		genesis_contract(evm, EVM_CODE.to_vec()),
+	];
+	new_test_ext_with_genesis_contracts(contracts).execute_with(|| {
+		let pallet_account = Pallet::<Test>::account_id();
+		let reason = HoldReason::CodeUploadDepositReserve;
+		let (_, pvm_owner, pvm_deposit) = genesis_code_info(pvm);
+		let (_, evm_owner, evm_deposit) = genesis_code_info(evm);
+		assert_eq!(pvm_owner, pallet_account);
+		assert_eq!(evm_owner, <Test as Config>::AddressMapper::to_account_id(&evm));
+		assert!(pvm_deposit > 0 && evm_deposit > 0);
+		let uploader = AccountId32::new([1; 32]);
+		seed_code_upload(H256::repeat_byte(0xAA), uploader.clone(), 1_000);
+		let native_hold =
+			<Test as Config>::Currency::balance_on_hold(&reason.into(), &pallet_account);
+		assert_eq!(native_hold, 1_000);
+		assert!(NativeDepositOf::<Test>::iter_prefix(&pallet_account).next().is_none());
+
+		let state = Conversion::pre_upgrade().unwrap();
+		run_to_completion();
+		assert_ok!(Conversion::post_upgrade(state));
+		assert_ok!(try_state());
+
+		assert_eq!(
+			NativeDepositOf::<Test>::iter_prefix(&pallet_account).collect::<Vec<_>>(),
+			vec![(uploader, 1_000)],
+		);
+		assert_eq!(
+			<Test as Config>::Currency::balance_on_hold(&reason.into(), &pallet_account),
+			native_hold,
+		);
+
+		let root = sp_io::storage::root(StateVersion::V1);
+		run_to_completion();
+		assert_eq!(sp_io::storage::root(StateVersion::V1), root);
+	});
+}
+
+/// The rebuild credits a contract that owns code other than its own, and skips a contract that
+/// owns its own code.
+#[test]
+fn rebuild_skips_a_contract_only_for_its_own_code() {
+	new_test_ext().execute_with(|| {
+		let pallet_account = Pallet::<Test>::account_id();
+		let own_code = H256::repeat_byte(0xCC);
+		let other_code = H256::repeat_byte(0xDD);
+		let address = H160::repeat_byte(0x10);
+		let contract = <Test as Config>::AddressMapper::to_account_id(&address);
+		insert_account(address, AccountType::Contract(empty_contract_info(own_code)));
+		seed_code_upload(own_code, contract.clone(), 300);
+		seed_code_upload(other_code, contract.clone(), 500);
+
+		run_to_completion();
+
+		assert_eq!(
+			NativeDepositOf::<Test>::iter_prefix(&pallet_account).collect::<Vec<_>>(),
+			vec![(contract, 500)],
+		);
+	});
+}
+
+/// Two contracts the genesis config places with the same EVM code share one `CodeInfoOf` entry,
+/// owned by the contract inserted last. The rebuild gives it no row.
+#[test]
+fn rebuild_skips_evm_code_shared_by_genesis_contracts() {
+	let first = H160::repeat_byte(0x43);
+	let last = H160::repeat_byte(0x44);
+	let contracts =
+		vec![genesis_contract(first, EVM_CODE.to_vec()), genesis_contract(last, EVM_CODE.to_vec())];
+	new_test_ext_with_genesis_contracts(contracts).execute_with(|| {
+		let pallet_account = Pallet::<Test>::account_id();
+		let (hash, owner, _) = genesis_code_info(last);
+		assert_eq!(genesis_code_info(first).0, hash);
+		assert_eq!(CodeInfoOf::<Test>::iter().count(), 1);
+		assert_eq!(owner, <Test as Config>::AddressMapper::to_account_id(&last));
+
+		run_to_completion();
+
+		assert!(NativeDepositOf::<Test>::iter_prefix(&pallet_account).next().is_none());
+	});
+}
