@@ -115,6 +115,8 @@ pub(crate) struct ReplayBatch {
 	pub(crate) done: bool,
 }
 
+type FilterResultReceiver = async_channel::Receiver<std::result::Result<(), AddFilterError>>;
+
 /// A handle that attaches, removes, and inspects filters for one multi-filter subscription
 #[derive(Clone)]
 pub struct SubscriptionHandle {
@@ -137,10 +139,26 @@ impl SubscriptionHandleInner {
 
 impl SubscriptionHandle {
 	/// Attaches a filter and returns its id
-	pub fn add_filter(
+	pub async fn add_filter(
 		&self,
 		filter: OptimizedTopicFilter,
 	) -> std::result::Result<FilterId, AddFilterError> {
+		let (filter_id, result_rx) = self.enqueue_filter(filter)?;
+		// The matcher may be busy replaying another subscription, so wait without blocking the
+		// thread or holding the lock.
+		let result = result_rx.recv().await.unwrap_or(Err(AddFilterError::Stopped));
+		if result.is_err() {
+			self.inner.lock().active_filter_ids.remove(&filter_id);
+		}
+		result.map(|()| filter_id)
+	}
+
+	/// Sends the filter to the matcher and reserves its id, which counts towards the limit while
+	/// the matcher's answer is pending.
+	fn enqueue_filter(
+		&self,
+		filter: OptimizedTopicFilter,
+	) -> std::result::Result<(FilterId, FilterResultReceiver), AddFilterError> {
 		let mut inner = self.inner.lock();
 		if inner.active_filter_ids.len() >= MAX_FILTERS_PER_SUBSCRIPTION {
 			return Err(AddFilterError::LimitReached);
@@ -173,13 +191,9 @@ impl SubscriptionHandle {
 		else {
 			return Err(AddFilterError::Stopped);
 		};
-		match result_rx.recv_blocking() {
-			Ok(result) => result?,
-			Err(_) => return Err(AddFilterError::Stopped),
-		}
 		inner.next_filter_id = inner.next_filter_id.wrapping_add(1);
 		inner.active_filter_ids.insert(filter_id);
-		Ok(filter_id)
+		Ok((filter_id, result_rx))
 	}
 
 	/// Removes a filter from this subscription
@@ -1169,6 +1183,7 @@ mod tests {
 	use crate::tests::signed_statement;
 
 	use super::*;
+	use futures::FutureExt;
 	use sp_core::Decode;
 	use sp_statement_store::Topic;
 	use std::{
@@ -1348,7 +1363,9 @@ mod tests {
 			snapshot_provider: provider,
 		};
 
-		let add_filter = thread::spawn(move || handle.add_filter(OptimizedTopicFilter::Any));
+		let add_filter = thread::spawn(move || {
+			futures::executor::block_on(handle.add_filter(OptimizedTopicFilter::Any))
+		});
 		scan_started_rx.recv().expect("snapshot scan starts");
 
 		// Both post-watermark live events wait behind replay.
@@ -1402,7 +1419,7 @@ mod tests {
 		let (result_tx, result_rx) = mpsc::sync_channel(1);
 		let add_filter = thread::spawn(move || {
 			result_tx
-				.send(handle.add_filter(OptimizedTopicFilter::Any))
+				.send(futures::executor::block_on(handle.add_filter(OptimizedTopicFilter::Any)))
 				.expect("test receiver remains open");
 		});
 
@@ -1411,6 +1428,38 @@ mod tests {
 		continue_load_tx.send(()).expect("replay load is still waiting");
 		add_filter.join().expect("add-filter thread does not panic");
 		assert_eq!(result, Ok(Ok(FilterId::new(0))));
+	}
+
+	#[test]
+	fn add_filter_does_not_block_while_matcher_is_busy() {
+		let subscriptions =
+			SubscriptionsHandle::new(Box::new(sp_core::testing::TaskExecutor::new()), 1);
+		let (load_started_tx, load_started_rx) = mpsc::sync_channel(2);
+		let (continue_load_tx, continue_load_rx) = mpsc::sync_channel(2);
+		let provider = Arc::new(ReplayLoadBlockingProvider {
+			body: signed_statement(43).encode(),
+			load_started: load_started_tx,
+			continue_load: StdMutex::new(continue_load_rx),
+		});
+		let (sub_id, _stream) = subscriptions.subscribe_empty(provider.clone());
+		let handle = SubscriptionHandle {
+			sub_id,
+			inner: Arc::new(Mutex::new(SubscriptionHandleInner::new())),
+			matchers: subscriptions.matchers(),
+			snapshot_provider: provider,
+		};
+		let first = futures::executor::block_on(handle.add_filter(OptimizedTopicFilter::Any));
+		load_started_rx.recv().expect("matcher starts loading replay");
+
+		let mut second = Box::pin(handle.add_filter(OptimizedTopicFilter::Any));
+		assert!(second.as_mut().now_or_never().is_none());
+		// The pending call must not keep the subscription locked.
+		assert!(handle.remove_filter(first.expect("first filter attaches")));
+
+		continue_load_tx.send(()).expect("replay load is still waiting");
+		// Unblocks the replay of the second filter.
+		continue_load_tx.send(()).expect("test receiver remains open");
+		assert_eq!(futures::executor::block_on(second), Ok(FilterId::new(1)));
 	}
 
 	#[test]
