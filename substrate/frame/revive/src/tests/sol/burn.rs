@@ -19,18 +19,25 @@
 
 use crate::{
 	AccountInfo, BalanceWithDust, Code, Config, H160, Pallet, U256,
+	address::AddressMapper,
 	test_utils::{ALICE, ALICE_ADDR, builder::Contract},
 	tests::{
-		Balances, ExtBuilder, Test, builder,
+		Balances, ExtBuilder, Test, builder, pallet_dummy,
 		test_utils::{decode_error, evm_value, set_balance_with_dust},
 	},
 };
 use alloy_core::sol_types::{SolCall, SolConstructor, SolInterface};
-use frame_support::traits::fungible::{Inspect, Mutate};
+use frame_support::{
+	assert_ok,
+	traits::{
+		LockableCurrency, WithdrawReasons,
+		fungible::{Inspect, InspectHold, Mutate, MutateFreeze, MutateHold},
+	},
+};
 use pallet_revive_fixtures::{Burn, FixtureType, compile_module_with_type};
 use pallet_revive_uapi::{SYSTEM_PRECOMPILE_ADDR, precompiles::system::ISystem};
 use pretty_assertions::assert_eq;
-use test_case::test_case;
+use test_case::{test_case, test_matrix};
 
 /// Deploy the fixture and give it `value` and `dust` on top of the existential deposit.
 fn deploy(fixture_type: FixtureType, value: u128, dust: u32) -> H160 {
@@ -171,6 +178,81 @@ fn more_than_the_balance_reverts(fixture_type: FixtureType) {
 
 		assert_eq!(Pallet::<Test>::evm_balance(&addr), evm_value(1_000, 7));
 		assert_eq!(Balances::total_issuance(), issuance);
+	});
+}
+
+/// Funds of the contract that another pallet restricts.
+enum Encumbrance {
+	None,
+	Lock(u128),
+	Freeze(u128),
+	Hold(u128),
+}
+
+/// The contract burns its free balance and nothing that is locked, frozen or held.
+#[test_matrix(
+	[FixtureType::Solc, FixtureType::Resolc],
+	[
+		Encumbrance::None,
+		Encumbrance::Lock(500),
+		Encumbrance::Lock(1_000_000),
+		Encumbrance::Freeze(500),
+		Encumbrance::Freeze(1_000_000),
+		Encumbrance::Hold(500),
+	]
+)]
+fn encumbered_balance_is_not_burned(fixture_type: FixtureType, encumbrance: Encumbrance) {
+	ExtBuilder::default().build().execute_with(|| {
+		let spendable = 1_000;
+		let addr = deploy(fixture_type, spendable, 7);
+		let account = <Test as Config>::AddressMapper::to_account_id(&addr);
+		let ed = <Test as Config>::Currency::minimum_balance();
+		let deposit = Balances::total_balance_on_hold(&account);
+		let burnable = match encumbrance {
+			Encumbrance::None => spendable,
+			Encumbrance::Lock(amount) => {
+				Balances::set_lock(
+					*b"foreign ",
+					&account,
+					deposit + amount,
+					WithdrawReasons::all(),
+				);
+				(ed + spendable).saturating_sub(amount.max(ed))
+			},
+			Encumbrance::Freeze(amount) => {
+				assert_ok!(Balances::set_freeze(
+					&pallet_dummy::FreezeReason::Foreign.into(),
+					&account,
+					deposit + amount
+				));
+				(ed + spendable).saturating_sub(amount.max(ed))
+			},
+			Encumbrance::Hold(amount) => {
+				assert_ok!(Balances::hold(
+					&pallet_dummy::HoldReason::Foreign.into(),
+					&account,
+					amount
+				));
+				spendable - amount
+			},
+		};
+		let on_hold = Balances::total_balance_on_hold(&account);
+		let issuance = Balances::total_issuance();
+		let try_burn = |dust| {
+			let amount = alloy_core::primitives::U256::from_limbs(evm_value(burnable, dust).0);
+			try_call(addr, Burn::tryBurnCall { amount }.abi_encode())
+		};
+
+		let (success, output) = try_burn(8);
+		assert!(!success);
+		assert_eq!(decode_error(&output), "insufficient balance");
+
+		let (success, _) = try_burn(7);
+		assert!(success);
+
+		assert_eq!(Pallet::<Test>::evm_balance(&addr), U256::zero());
+		assert_eq!(Balances::total_balance_on_hold(&account), on_hold);
+		assert_eq!(issuance - Balances::total_issuance(), burnable);
 	});
 }
 
