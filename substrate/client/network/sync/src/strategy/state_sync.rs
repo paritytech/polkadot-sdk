@@ -26,7 +26,7 @@ use codec::{Decode, Encode};
 use futures::channel::oneshot;
 use log::{debug, error, info, warn};
 use sc_client_api::{
-	partial_state::{PartialStateFor, PartialStateTarget, ResumablePartialState},
+	partial_state::{PartialStateTarget, ResumablePartialState, StateSyncChunkFor},
 	CompactProof, PartialStateImport, ProofProvider,
 };
 use sc_consensus::{ImportedState, IncomingBlock};
@@ -370,7 +370,7 @@ where
 
 		// Write the chunk before moving the cursor. The chunk carries the range it proves, and its
 		// end becomes the cursor a restart continues from.
-		let chunk = PartialStateFor::<B> {
+		let chunk = StateSyncChunkFor::<B> {
 			block_hash: self.metadata.target_hash(),
 			state_root: self.metadata.target_root(),
 			nodes,

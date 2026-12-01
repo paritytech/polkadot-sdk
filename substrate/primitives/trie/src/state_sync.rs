@@ -32,7 +32,7 @@ use trie_db::{
 /// Keys are in nested sync order: top trie keys in order, with a child trie's keys right after
 /// the child's own top trie key. A cursor in that order is a top trie key, optionally followed by
 /// a key inside that child trie.
-pub struct PartialState<H: Hasher> {
+pub struct StateSyncChunk<H: Hasher> {
 	/// The block whose state is being synced.
 	pub block_hash: H::Out,
 	/// Root of that block's state trie. Every chunk contains it, since a range proof carries all
@@ -71,7 +71,7 @@ pub struct PrefixedTrieNode<H: Hasher> {
 /// exactly once, which a database that counts references relies on. Nodes come from the chunk
 /// itself, or from `storage` for a child trie that is a copy of one an earlier chunk wrote.
 pub fn chunk_nodes<H: Hasher>(
-	chunk: &PartialState<H>,
+	chunk: &StateSyncChunk<H>,
 	mut storage: impl FnMut(&H::Out, Prefix) -> Option<Vec<u8>>,
 ) -> Result<Vec<PrefixedTrieNode<H>>, Error> {
 	let copies: HashMap<&[u8], &Vec<u8>> = chunk
@@ -334,7 +334,7 @@ mod tests {
 	use std::collections::BTreeSet;
 
 	type Hash = <Blake2Hasher as Hasher>::Out;
-	type Chunk = PartialState<Blake2Hasher>;
+	type Chunk = StateSyncChunk<Blake2Hasher>;
 
 	/// Two child tries with the same content. Their top trie leaves are distinct nodes, one-letter
 	/// names would give two identical leaves with a single hash.
@@ -439,7 +439,7 @@ mod tests {
 			db.insert(EMPTY_PREFIX, &encoded);
 		}
 		let cursor = |keys: &[&[u8]]| keys.iter().map(|key| key.to_vec()).collect();
-		PartialState {
+		StateSyncChunk {
 			block_hash: root,
 			state_root: root,
 			nodes: db,

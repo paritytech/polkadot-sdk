@@ -29,7 +29,7 @@ use sp_runtime::{
 
 /// The state sync chunk of a block, the verified nodes of one range of its state and the range
 /// they cover, over the block's hashing.
-pub type PartialStateFor<Block> = sp_trie::partial_state::PartialState<HashingFor<Block>>;
+pub type StateSyncChunkFor<Block> = sp_trie::state_sync::StateSyncChunk<HashingFor<Block>>;
 
 /// The block a state sync downloads the state of. Enough to import the block once its state is
 /// complete, and to resume the download after a restart.
@@ -62,7 +62,7 @@ pub struct ResumablePartialState<Block: BlockT> {
 /// import operation as carrying it
 /// ([`BlockImportOperation::mark_state_synced`](crate::backend::BlockImportOperation::mark_state_synced)).
 /// Until then `state_at` cannot see the nodes. A chunk is the nodes of one verified range proof
-/// plus the range it covers, see `sp_trie::partial_state`.
+/// plus the range it covers, see [`StateSyncChunkFor`].
 ///
 /// The client implements this on top of the [`PartialStateStore`] its backend hands out, adding
 /// the import lock. A backend without a store cannot state-sync, and every method fails.
@@ -86,10 +86,7 @@ pub trait PartialStateImport<Block: BlockT> {
 	/// A chunk with no end marks the download complete. On `Err` nothing was written and the
 	/// cursor did not move. A chunk for another block or state root, one not starting at the
 	/// cursor, one whose end is not after its start, or one after the final chunk is refused.
-	fn import_partial_state(
-		&self,
-		partial_state: &PartialStateFor<Block>,
-	) -> sp_blockchain::Result<()>;
+	fn import_partial_state(&self, chunk: &StateSyncChunkFor<Block>) -> sp_blockchain::Result<()>;
 
 	/// The sync recorded by `begin_partial_state` and not completed, with its cursor. `None` if
 	/// nothing is recorded, or while an earlier sync is still being discarded.
@@ -124,7 +121,7 @@ pub trait PartialStateStore<Block: BlockT>: Send + Sync {
 	/// node must be written once per position, or reference counting breaks, and a range written
 	/// over a hole would never complete. The cursor is kept in the database alone, so a restart
 	/// continues from it.
-	fn import(&self, chunk: &PartialStateFor<Block>) -> sp_blockchain::Result<()>;
+	fn import(&self, chunk: &StateSyncChunkFor<Block>) -> sp_blockchain::Result<()>;
 
 	/// The recorded state sync that was not completed. `None` if nothing is recorded, or while an
 	/// earlier sync is still being discarded.

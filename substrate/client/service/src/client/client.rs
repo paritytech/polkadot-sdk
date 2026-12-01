@@ -1411,11 +1411,11 @@ where
 
 	fn import_partial_state(
 		&self,
-		partial_state: &sc_client_api::partial_state::PartialStateFor<Block>,
+		chunk: &sc_client_api::partial_state::StateSyncChunkFor<Block>,
 	) -> sp_blockchain::Result<()> {
 		let store = partial_state_store(&*self.backend)?;
 		let _import_lock = self.backend.get_import_lock().write();
-		store.import(partial_state)
+		store.import(chunk)
 	}
 
 	fn resumable_partial_state(

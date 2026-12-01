@@ -30,14 +30,14 @@ use hash_db::EMPTY_PREFIX;
 use log::{info, warn};
 use parking_lot::{Mutex, MutexGuard, RwLock};
 use sc_client_api::partial_state::{
-	PartialStateFor, PartialStateStore, PartialStateTarget, ResumablePartialState,
+	PartialStateStore, PartialStateTarget, ResumablePartialState, StateSyncChunkFor,
 };
 use sp_blockchain::{Error as ClientError, Result as ClientResult};
 use sp_core::storage::{ChildInfo, ChildType, PrefixedStorageKey};
 use sp_database::Transaction;
 use sp_runtime::traits::{Block as BlockT, HashingFor, Header as HeaderT, NumberFor};
 use sp_state_machine::{Backend as StateBackend, IterArgs};
-use sp_trie::partial_state::{chunk_nodes, TrieNodeInfo};
+use sp_trie::state_sync::{chunk_nodes, TrieNodeInfo};
 use std::sync::Arc;
 
 /// Keys in `STATE_META` that track a state sync in progress. `DbPartialState` writes them.
@@ -361,7 +361,7 @@ impl<Block: BlockT> DbPartialState<Block> {
 	/// It goes away with the parity-db update, see
 	/// <https://github.com/paritytech/polkadot-sdk/issues/13946>.
 	fn remove_nodes(&self, state_root: Block::Hash) -> ClientResult<u64> {
-		let walk_err = |e: sp_trie::partial_state::Error| {
+		let walk_err = |e: sp_trie::state_sync::Error| {
 			ClientError::Backend(format!(
 				"Cannot discard the partial state of state root {state_root:?}: {e}"
 			))
@@ -479,8 +479,8 @@ impl<Block: BlockT> PartialStateStore<Block> for DbPartialState<Block> {
 		Ok(())
 	}
 
-	fn import(&self, partial_state: &PartialStateFor<Block>) -> ClientResult<()> {
-		let block_hash = partial_state.block_hash;
+	fn import(&self, chunk: &StateSyncChunkFor<Block>) -> ClientResult<()> {
+		let block_hash = chunk.block_hash;
 		let refused = |what: String| {
 			sp_blockchain::Error::Storage(format!("state chunk of {block_hash:?} {what}"))
 		};
@@ -502,10 +502,10 @@ impl<Block: BlockT> PartialStateStore<Block> for DbPartialState<Block> {
 				return Err(refused("arrives while no state sync is recorded".into()))
 			},
 		};
-		if partial_state.state_root != state_root {
+		if chunk.state_root != state_root {
 			return Err(refused(format!(
 				"is for state root {:?} while the recorded target's is {state_root:?}",
-				partial_state.state_root
+				chunk.state_root
 			)));
 		}
 		// We only accept the next range in order. Writing a position twice would raise its
@@ -515,10 +515,10 @@ impl<Block: BlockT> PartialStateStore<Block> for DbPartialState<Block> {
 		if progress.complete {
 			return Err(refused("arrives after the final chunk: the download is complete".into()));
 		}
-		if progress.cursor != partial_state.start {
+		if progress.cursor != chunk.start {
 			return Err(refused(format!(
 				"starts at {:?} while the recorded cursor is {:?}",
-				partial_state.start, progress.cursor
+				chunk.start, progress.cursor
 			)));
 		}
 		// The end becomes the cursor, so it must come after the start, or the next chunks would
@@ -533,8 +533,8 @@ impl<Block: BlockT> PartialStateStore<Block> for DbPartialState<Block> {
 		// [A]  <  [K, c1]  <  [K, c2]  <  [K, c3]  <  [K]  <  [Z]
 		//
 		// In `order`, `past_child_trie` is what puts `[K, c3]` before `[K]`.
-		if let Some(end) = &partial_state.end {
-			let start = &partial_state.start;
+		if let Some(end) = &chunk.end {
+			let start = &chunk.start;
 			let order = |cursor: &[Vec<u8>]| {
 				let (top_key, child_key) = (cursor.first().cloned(), cursor.get(1).cloned());
 				let past_child_trie = child_key.is_none();
@@ -547,7 +547,7 @@ impl<Block: BlockT> PartialStateStore<Block> for DbPartialState<Block> {
 		// The nodes go straight into `STATE`, bypassing state-db. They belong to no block until
 		// the target block is imported with the state complete. They are keyed exactly as
 		// `StorageDb::get` looks nodes up, so reads find them.
-		let nodes = chunk_nodes(partial_state, |hash, prefix| {
+		let nodes = chunk_nodes(chunk, |hash, prefix| {
 			self.storage.db.get(columns::STATE, &self.storage.state_key(hash, prefix))
 		})
 		.map_err(|e| {
@@ -567,7 +567,7 @@ impl<Block: BlockT> PartialStateStore<Block> for DbPartialState<Block> {
 		// The cursor is committed together with the nodes, so after a restart the download
 		// continues exactly where the last committed chunk ended. The final chunk has no end and
 		// sets the downloaded marker instead, so its range is not fetched again.
-		match &partial_state.end {
+		match &chunk.end {
 			Some(end) => {
 				transaction.set_from_vec(columns::STATE_META, state_sync_keys::CURSOR, end.encode())
 			},
@@ -630,7 +630,7 @@ mod tests {
 	};
 	use sp_database::Database;
 	use sp_runtime::{testing::Header, StateVersion, Storage};
-	use sp_trie::{partial_state::PartialState, LayoutV0, MemoryDB, TrieDBMutBuilder, TrieMut};
+	use sp_trie::{state_sync::StateSyncChunk, LayoutV0, MemoryDB, TrieDBMutBuilder, TrieMut};
 
 	/// A backend on a fresh in-memory database that records every write to `STATE`.
 	fn test_backend() -> (Backend<Block>, Arc<RecordingDb>) {
@@ -763,7 +763,7 @@ mod tests {
 			copies += values.child_trie_copies().len();
 			backend
 				.partial_state
-				.import(&PartialState {
+				.import(&StateSyncChunk {
 					block_hash: header.hash(),
 					state_root: root,
 					nodes: proof.into_memory_db(),
@@ -1050,8 +1050,8 @@ mod tests {
 	/// them.
 	fn chunk_keys(
 		backend: &Backend<Block>,
-		chunk: PartialState<HashingFor<Block>>,
-	) -> Result<Vec<Vec<u8>>, sp_trie::partial_state::Error> {
+		chunk: StateSyncChunk<HashingFor<Block>>,
+	) -> Result<Vec<Vec<u8>>, sp_trie::state_sync::Error> {
 		Ok(chunk_nodes(&chunk, |_, _| None)?
 			.into_iter()
 			.map(|node| backend.storage.state_key(&node.hash, node.prefix.as_prefix()).into_owned())
@@ -1208,8 +1208,8 @@ mod tests {
 	}
 
 	/// A chunk of the whole state of `header`: from the start, with no range end and no copies.
-	fn chunk(header: &Header, nodes: MemoryDB<HashingFor<Block>>) -> PartialStateFor<Block> {
-		PartialState {
+	fn chunk(header: &Header, nodes: MemoryDB<HashingFor<Block>>) -> StateSyncChunkFor<Block> {
+		StateSyncChunk {
 			block_hash: header.hash(),
 			state_root: header.state_root,
 			nodes,
@@ -1221,9 +1221,9 @@ mod tests {
 
 	/// `chunk` with `end` as the cursor its range ends with.
 	fn with_end(
-		mut chunk: PartialState<HashingFor<Block>>,
+		mut chunk: StateSyncChunk<HashingFor<Block>>,
 		end: &[Vec<u8>],
-	) -> PartialState<HashingFor<Block>> {
+	) -> StateSyncChunk<HashingFor<Block>> {
 		chunk.end = Some(end.to_vec());
 		chunk
 	}

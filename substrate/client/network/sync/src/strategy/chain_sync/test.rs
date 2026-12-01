@@ -26,7 +26,7 @@ use crate::{
 use futures::{channel::oneshot::Canceled, executor::block_on};
 use rstest::rstest;
 use sc_block_builder::BlockBuilderBuilder;
-use sc_client_api::partial_state::{PartialStateFor, PartialStateTarget};
+use sc_client_api::partial_state::{PartialStateTarget, StateSyncChunkFor};
 use sc_consensus::{
 	BlockImport, BlockImportParams, ForkChoiceStrategy, ImportedState, StateAction, StorageChanges,
 };
@@ -1752,7 +1752,7 @@ fn record_complete_state(
 			"the state did not fit in one chunk, the range read stopped at depth {completed}"
 		)));
 	}
-	client.import_partial_state(&PartialStateFor::<Block> {
+	client.import_partial_state(&StateSyncChunkFor::<Block> {
 		block_hash: header.hash(),
 		state_root: *header.state_root(),
 		nodes,
