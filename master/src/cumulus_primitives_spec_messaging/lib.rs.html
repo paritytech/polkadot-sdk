@@ -217,39 +217,61 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#67 id=67 data-nosnippet>67</a>	TreeError, TreeRootEntry,
 <a href=#68 id=68 data-nosnippet>68</a>};
 <a href=#69 id=69 data-nosnippet>69</a>
-<a href=#70 id=70 data-nosnippet>70</a><span class="doccomment">/// The hash function for all of speculative messaging: leaves, MMR merges, stream and
-<a href=#71 id=71 data-nosnippet>71</a>/// commitment-tree roots. A protocol constant. Changing it is a consensus break, so nothing here
-<a href=#72 id=72 data-nosnippet>72</a>/// is generic over it.
-<a href=#73 id=73 data-nosnippet>73</a></span><span class="kw">pub type </span>SpecHasher = sp_runtime::traits::BlakeTwo256;
-<a href=#74 id=74 data-nosnippet>74</a>
-<a href=#75 id=75 data-nosnippet>75</a><span class="comment">// Domain tags. Each hash preimage starts with one, so a node in one role can never collide with a
-<a href=#76 id=76 data-nosnippet>76</a>// node in another.
+<a href=#70 id=70 data-nosnippet>70</a><span class="doccomment">/// How `parachain-system` reads a block's consumption record without depending on the messaging
+<a href=#71 id=71 data-nosnippet>71</a>/// pallet. `()` records nothing and rejects V3 PoVs.
+<a href=#72 id=72 data-nosnippet>72</a></span><span class="kw">pub trait </span>ProvideConsumptionRecord {
+<a href=#73 id=73 data-nosnippet>73</a>	<span class="doccomment">/// Whether the parachain accepts V3 PoVs carrying speculative-messaging lifts.
+<a href=#74 id=74 data-nosnippet>74</a>	/// If a candidate records consumption, its collator must supply matching lifts in a V3 PoV.
+<a href=#75 id=75 data-nosnippet>75</a>	/// `validate_block` rejects the candidate if those lifts are missing or invalid.
+<a href=#76 id=76 data-nosnippet>76</a>	</span><span class="kw">const </span>ENABLED: bool;
 <a href=#77 id=77 data-nosnippet>77</a>
-<a href=#78 id=78 data-nosnippet>78</a></span><span class="doccomment">/// MMR leaf.
-<a href=#79 id=79 data-nosnippet>79</a></span><span class="kw">pub const </span>LEAF_TAG: u8 = <span class="number">0x1</span>;
-<a href=#80 id=80 data-nosnippet>80</a>
-<a href=#81 id=81 data-nosnippet>81</a><span class="doccomment">/// MMR inner node.
-<a href=#82 id=82 data-nosnippet>82</a></span><span class="kw">pub const </span>INNER_TAG: u8 = <span class="number">0x2</span>;
+<a href=#78 id=78 data-nosnippet>78</a>	<span class="doccomment">/// The block's consumption record: what the messaging inherent did. The `validate_block`
+<a href=#79 id=79 data-nosnippet>79</a>	/// wrapper calls it after executing each block of a bundle. It must read only storage the
+<a href=#80 id=80 data-nosnippet>80</a>	/// block wrote, since the PoV holds no other proof nodes.
+<a href=#81 id=81 data-nosnippet>81</a>	</span><span class="kw">fn </span>consumption_record() -&gt; ConsumptionRecord;
+<a href=#82 id=82 data-nosnippet>82</a>}
 <a href=#83 id=83 data-nosnippet>83</a>
-<a href=#84 id=84 data-nosnippet>84</a><span class="doccomment">/// MMR peak bagging.
-<a href=#85 id=85 data-nosnippet>85</a></span><span class="kw">pub const </span>PEAK_TAG: u8 = <span class="number">0x3</span>;
+<a href=#84 id=84 data-nosnippet>84</a><span class="kw">impl </span>ProvideConsumptionRecord <span class="kw">for </span>() {
+<a href=#85 id=85 data-nosnippet>85</a>	<span class="kw">const </span>ENABLED: bool = <span class="bool-val">false</span>;
 <a href=#86 id=86 data-nosnippet>86</a>
-<a href=#87 id=87 data-nosnippet>87</a><span class="doccomment">/// Stream root ([`mmr::MmrRoot::from_bag`]).
-<a href=#88 id=88 data-nosnippet>88</a></span><span class="kw">pub const </span>ROOT_TAG: u8 = <span class="number">0x4</span>;
-<a href=#89 id=89 data-nosnippet>89</a>
-<a href=#90 id=90 data-nosnippet>90</a><span class="doccomment">/// Commitment-tree leaf. It binds the full `StreamId` key.
-<a href=#91 id=91 data-nosnippet>91</a></span><span class="kw">pub const </span>TREE_LEAF_TAG: u8 = <span class="number">0x5</span>;
-<a href=#92 id=92 data-nosnippet>92</a>
-<a href=#93 id=93 data-nosnippet>93</a><span class="doccomment">/// Commitment-tree inner node. It binds its split bit.
-<a href=#94 id=94 data-nosnippet>94</a></span><span class="kw">pub const </span>TREE_INNER_TAG: u8 = <span class="number">0x6</span>;
-<a href=#95 id=95 data-nosnippet>95</a>
-<a href=#96 id=96 data-nosnippet>96</a><span class="doccomment">/// Leaf preimage version. Versions are hash-disjoint, so the layout can change without old leaves
-<a href=#97 id=97 data-nosnippet>97</a>/// colliding with new ones.
-<a href=#98 id=98 data-nosnippet>98</a></span><span class="kw">pub const </span>LEAF_VERSION: u8 = <span class="number">0x0</span>;
+<a href=#87 id=87 data-nosnippet>87</a>	<span class="kw">fn </span>consumption_record() -&gt; ConsumptionRecord {
+<a href=#88 id=88 data-nosnippet>88</a>		ConsumptionRecord::default()
+<a href=#89 id=89 data-nosnippet>89</a>	}
+<a href=#90 id=90 data-nosnippet>90</a>}
+<a href=#91 id=91 data-nosnippet>91</a>
+<a href=#92 id=92 data-nosnippet>92</a><span class="doccomment">/// The hash function for all of speculative messaging: leaves, MMR merges, stream and
+<a href=#93 id=93 data-nosnippet>93</a>/// commitment-tree roots. A protocol constant. Changing it is a consensus break, so nothing here
+<a href=#94 id=94 data-nosnippet>94</a>/// is generic over it.
+<a href=#95 id=95 data-nosnippet>95</a></span><span class="kw">pub type </span>SpecHasher = sp_runtime::traits::BlakeTwo256;
+<a href=#96 id=96 data-nosnippet>96</a>
+<a href=#97 id=97 data-nosnippet>97</a><span class="comment">// Domain tags. Each hash preimage starts with one, so a node in one role can never collide with a
+<a href=#98 id=98 data-nosnippet>98</a>// node in another.
 <a href=#99 id=99 data-nosnippet>99</a>
-<a href=#100 id=100 data-nosnippet>100</a><span class="doccomment">/// Engine id of the header digest carrying a block's `StreamsRoot`, deposited only by blocks that
-<a href=#101 id=101 data-nosnippet>101</a>/// send.
-<a href=#102 id=102 data-nosnippet>102</a></span><span class="kw">pub const </span>SPMS_ENGINE_ID: sp_runtime::ConsensusEngineId = <span class="kw-2">*</span><span class="string">b"SPMS"</span>;
+<a href=#100 id=100 data-nosnippet>100</a></span><span class="doccomment">/// MMR leaf.
+<a href=#101 id=101 data-nosnippet>101</a></span><span class="kw">pub const </span>LEAF_TAG: u8 = <span class="number">0x1</span>;
+<a href=#102 id=102 data-nosnippet>102</a>
+<a href=#103 id=103 data-nosnippet>103</a><span class="doccomment">/// MMR inner node.
+<a href=#104 id=104 data-nosnippet>104</a></span><span class="kw">pub const </span>INNER_TAG: u8 = <span class="number">0x2</span>;
+<a href=#105 id=105 data-nosnippet>105</a>
+<a href=#106 id=106 data-nosnippet>106</a><span class="doccomment">/// MMR peak bagging.
+<a href=#107 id=107 data-nosnippet>107</a></span><span class="kw">pub const </span>PEAK_TAG: u8 = <span class="number">0x3</span>;
+<a href=#108 id=108 data-nosnippet>108</a>
+<a href=#109 id=109 data-nosnippet>109</a><span class="doccomment">/// Stream root ([`mmr::MmrRoot::from_bag`]).
+<a href=#110 id=110 data-nosnippet>110</a></span><span class="kw">pub const </span>ROOT_TAG: u8 = <span class="number">0x4</span>;
+<a href=#111 id=111 data-nosnippet>111</a>
+<a href=#112 id=112 data-nosnippet>112</a><span class="doccomment">/// Commitment-tree leaf. It binds the full `StreamId` key.
+<a href=#113 id=113 data-nosnippet>113</a></span><span class="kw">pub const </span>TREE_LEAF_TAG: u8 = <span class="number">0x5</span>;
+<a href=#114 id=114 data-nosnippet>114</a>
+<a href=#115 id=115 data-nosnippet>115</a><span class="doccomment">/// Commitment-tree inner node. It binds its split bit.
+<a href=#116 id=116 data-nosnippet>116</a></span><span class="kw">pub const </span>TREE_INNER_TAG: u8 = <span class="number">0x6</span>;
+<a href=#117 id=117 data-nosnippet>117</a>
+<a href=#118 id=118 data-nosnippet>118</a><span class="doccomment">/// Leaf preimage version. Versions are hash-disjoint, so the layout can change without old leaves
+<a href=#119 id=119 data-nosnippet>119</a>/// colliding with new ones.
+<a href=#120 id=120 data-nosnippet>120</a></span><span class="kw">pub const </span>LEAF_VERSION: u8 = <span class="number">0x0</span>;
+<a href=#121 id=121 data-nosnippet>121</a>
+<a href=#122 id=122 data-nosnippet>122</a><span class="doccomment">/// Engine id of the header digest carrying a block's `StreamsRoot`, deposited only by blocks that
+<a href=#123 id=123 data-nosnippet>123</a>/// send.
+<a href=#124 id=124 data-nosnippet>124</a></span><span class="kw">pub const </span>SPMS_ENGINE_ID: sp_runtime::ConsensusEngineId = <span class="kw-2">*</span><span class="string">b"SPMS"</span>;
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

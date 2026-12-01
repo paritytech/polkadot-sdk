@@ -368,13 +368,13 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../../
 <a href=#218 id=218 data-nosnippet>218</a>		<span class="kw">match </span>std::mem::replace(<span class="kw-2">&amp;mut </span><span class="self">self</span>.state, ConnectionState::Empty) {
 <a href=#219 id=219 data-nosnippet>219</a>			ConnectionState::Reserved(reserved) =&gt; {
 <a href=#220 id=220 data-nosnippet>220</a>				<span class="kw">let </span>registered_token = reserved.register(sub_id.clone())<span class="question-mark">?</span>;
-<a href=#221 id=221 data-nosnippet>221</a>				<span class="self">self</span>.state = ConnectionState::Registered {
-<a href=#222 id=222 data-nosnippet>222</a>					_unregister_on_drop: registered_token,
-<a href=#223 id=223 data-nosnippet>223</a>					sub_id: sub_id.clone(),
-<a href=#224 id=224 data-nosnippet>224</a>				};
-<a href=#225 id=225 data-nosnippet>225</a>
-<a href=#226 id=226 data-nosnippet>226</a>				<span class="kw">let </span><span class="kw-2">mut </span>inner = <span class="self">self</span>.inner.write();
-<a href=#227 id=227 data-nosnippet>227</a>				inner.insert_subscription(sub_id, runtime_updates)
+<a href=#221 id=221 data-nosnippet>221</a>				<span class="kw">let </span><span class="kw-2">mut </span>inner = <span class="self">self</span>.inner.write();
+<a href=#222 id=222 data-nosnippet>222</a>				<span class="kw">let </span>subscription = inner.insert_subscription(sub_id.clone(), runtime_updates)<span class="question-mark">?</span>;
+<a href=#223 id=223 data-nosnippet>223</a>				<span class="comment">// The guard owns cleanup only after the shared entry has been inserted.
+<a href=#224 id=224 data-nosnippet>224</a>				</span><span class="self">self</span>.state =
+<a href=#225 id=225 data-nosnippet>225</a>					ConnectionState::Registered { _unregister_on_drop: registered_token, sub_id };
+<a href=#226 id=226 data-nosnippet>226</a>
+<a href=#227 id=227 data-nosnippet>227</a>				<span class="prelude-val">Some</span>(subscription)
 <a href=#228 id=228 data-nosnippet>228</a>			},
 <a href=#229 id=229 data-nosnippet>229</a>			<span class="comment">// Cannot insert multiple subscriptions into one single reserved space.
 <a href=#230 id=230 data-nosnippet>230</a>			</span>ConnectionState::Registered { .. } | ConnectionState::Empty =&gt; {
