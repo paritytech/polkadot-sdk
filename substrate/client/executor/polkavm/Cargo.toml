@@ -22,3 +22,6 @@ polkavm = { workspace = true }
 sc-executor-common = { workspace = true, default-features = true }
 sp-runtime-interface = { workspace = true, default-features = true }
 sp-wasm-interface = { workspace = true, default-features = true }
+
+[dev-dependencies]
+polkavm-common = { features = ["alloc"], workspace = true }

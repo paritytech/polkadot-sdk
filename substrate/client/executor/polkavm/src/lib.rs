@@ -198,27 +198,30 @@ impl<'r, 'a> FunctionContext for Context<'r, 'a> {
 
 fn call_host_function(caller: &mut Caller<()>, function: &dyn Function) -> Result<(), String> {
 	let mut args = [Value::I64(0); Reg::ARG_REGS.len()];
-	let mut nth_reg = 0;
+	let mut arg_regs = Reg::ARG_REGS.into_iter();
+	let mut next_arg_reg = || {
+		arg_regs.next().map(|reg| caller.instance.reg(reg)).ok_or_else(|| {
+			format!(
+				"host function '{}' exceeds the {} argument registers",
+				function.name(),
+				Reg::ARG_REGS.len(),
+			)
+		})
+	};
 	for (nth_arg, kind) in function.signature().args.iter().enumerate() {
 		match kind {
 			ValueType::I32 => {
-				args[nth_arg] = Value::I32(caller.instance.reg(Reg::ARG_REGS[nth_reg]) as i32);
-				nth_reg += 1;
+				args[nth_arg] = Value::I32(next_arg_reg()? as i32);
 			},
 			ValueType::F32 => {
-				args[nth_arg] = Value::F32(caller.instance.reg(Reg::ARG_REGS[nth_reg]) as u32);
-				nth_reg += 1;
+				args[nth_arg] = Value::F32(next_arg_reg()? as u32);
 			},
 			ValueType::I64 => {
 				if caller.instance.is_64_bit() {
-					args[nth_arg] = Value::I64(caller.instance.reg(Reg::ARG_REGS[nth_reg]) as i64);
-					nth_reg += 1;
+					args[nth_arg] = Value::I64(next_arg_reg()? as i64);
 				} else {
-					let value_lo = caller.instance.reg(Reg::ARG_REGS[nth_reg]);
-					nth_reg += 1;
-
-					let value_hi = caller.instance.reg(Reg::ARG_REGS[nth_reg]);
-					nth_reg += 1;
+					let value_lo = next_arg_reg()?;
+					let value_hi = next_arg_reg()?;
 
 					args[nth_arg] =
 						Value::I64((u64::from(value_lo) | (u64::from(value_hi) << 32)) as i64);
@@ -226,14 +229,10 @@ fn call_host_function(caller: &mut Caller<()>, function: &dyn Function) -> Resul
 			},
 			ValueType::F64 => {
 				if caller.instance.is_64_bit() {
-					args[nth_arg] = Value::F64(caller.instance.reg(Reg::ARG_REGS[nth_reg]));
-					nth_reg += 1;
+					args[nth_arg] = Value::F64(next_arg_reg()?);
 				} else {
-					let value_lo = caller.instance.reg(Reg::ARG_REGS[nth_reg]);
-					nth_reg += 1;
-
-					let value_hi = caller.instance.reg(Reg::ARG_REGS[nth_reg]);
-					nth_reg += 1;
+					let value_lo = next_arg_reg()?;
+					let value_hi = next_arg_reg()?;
 
 					args[nth_arg] = Value::F64(u64::from(value_lo) | (u64::from(value_hi) << 32));
 				}
@@ -318,4 +317,67 @@ where
 	}
 	let instance_pre = linker.instantiate_pre(&module)?;
 	Ok(InstancePre(instance_pre))
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use polkavm_common::{
+		program::{asm, InstructionSetKind},
+		writer::ProgramBlobBuilder,
+	};
+	use sc_executor_common::wasm_runtime::DEFAULT_HEAP_ALLOC_STRATEGY;
+	use sp_wasm_interface::Signature;
+
+	struct TenArgs;
+
+	impl Function for TenArgs {
+		fn name(&self) -> &str {
+			"ten_args"
+		}
+
+		fn signature(&self) -> Signature {
+			Signature::new(vec![ValueType::I32; 10], None)
+		}
+
+		fn execute(
+			&self,
+			_context: &mut dyn FunctionContext,
+			_args: &mut dyn Iterator<Item = Value>,
+		) -> sp_wasm_interface::Result<Option<Value>> {
+			Ok(None)
+		}
+	}
+
+	impl HostFunctions for TenArgs {
+		fn host_functions() -> Vec<&'static dyn Function> {
+			vec![&TenArgs]
+		}
+
+		sp_wasm_interface::if_wasmtime_is_enabled! {
+			fn register_static<T>(_registry: &mut T) -> Result<(), T::Error>
+			where
+				T: sp_wasm_interface::HostFunctionRegistry,
+			{
+				unimplemented!("only used by the wasmtime executor")
+			}
+		}
+	}
+
+	#[test]
+	fn host_function_with_too_many_arguments_returns_error() {
+		let mut builder = ProgramBlobBuilder::new(InstructionSetKind::Latest64);
+		builder.add_import(b"ten_args");
+		builder.add_export_by_basic_block(0, b"main");
+		builder.set_code(&[asm::ecalli(0), asm::ret()], &[]);
+		let blob = polkavm::ProgramBlob::parse(builder.into_vec().unwrap().into()).unwrap();
+
+		let mut instance = create_runtime::<TenArgs>(&blob)
+			.unwrap()
+			.new_instance(DEFAULT_HEAP_ALLOC_STRATEGY)
+			.unwrap();
+		let error = instance.call_with_allocation_stats("main", &[]).0.unwrap_err();
+
+		assert!(error.to_string().contains("exceeds the 9 argument registers"), "{error}");
+	}
 }
