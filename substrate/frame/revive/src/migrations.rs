@@ -47,7 +47,7 @@
 //!   every versioned migration;
 //! - fails instead of completing when the runtime's configuration does not need it, because
 //!   `pallet_migrations` does not run a completed migration again;
-//! - changes nothing when it runs again;
+//! - is safe to run again: on the state a completed run leaves, it writes nothing;
 //! - comes with a check in the pallet's `try_state` hook that fails on a runtime that needs the
 //!   migration and did not run it.
 

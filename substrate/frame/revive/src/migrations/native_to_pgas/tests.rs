@@ -552,10 +552,10 @@ fn reconcile_by_holder_and_history() {
 	}
 }
 
-/// A second run changes no storage, whatever each holder's history: it converts only the native
-/// no row covers, and the first run left none.
+/// On the state a completed run leaves, a second run writes nothing, whatever each holder's
+/// history.
 #[test]
-fn second_run_changes_nothing() {
+fn second_run_on_the_state_a_run_left_writes_nothing() {
 	use sp_runtime::StateVersion;
 
 	for holder in [Holder::Code, Holder::Contract, Holder::Delegated] {
@@ -907,29 +907,47 @@ fn try_state_requires_the_conversion() {
 	}
 }
 
-/// With the pallet account reconciled, `try_state` passes while a contract or delegated account
-/// holds native that no row records, as a freeze can leave it when an earlier contract at the
-/// address was terminated.
+/// Seeds `holder` with native paid before and after the switch, the later part with a row, and a
+/// pallet account whose native code deposit its row covers. Returns `try_state`.
+#[cfg(feature = "try-runtime")]
+fn try_state_with_unrecorded_native_on(holder: Holder) -> Result<(), sp_runtime::TryRuntimeError> {
+	let history = History { native_after: true, pgas_after: false };
+	let (legacy, payer, pgas_payer) =
+		(AccountId32::new([1; 32]), AccountId32::new([2; 32]), AccountId32::new([3; 32]));
+	let (account, reason) = seed_holder(holder, history, &legacy, &payer, &pgas_payer);
+	let pallet_account = Pallet::<Test>::account_id();
+	seed_code_upload(H256::repeat_byte(0xCC), legacy.clone(), 300);
+	NativeDepositOf::<Test>::insert(&pallet_account, &legacy, 300);
+	assert!(
+		<Test as Config>::Currency::balance_on_hold(&reason.into(), &account) >
+			Conversion::recorded_native(&account),
+	);
+	try_state()
+}
+
+/// With the pallet account reconciled, `try_state` passes while a contract holds native that no
+/// row records, as a freeze can leave it when an earlier contract at the address was terminated.
 #[cfg(feature = "try-runtime")]
 #[test]
-fn try_state_accepts_native_without_a_row_outside_the_pallet_account() {
-	for holder in [Holder::Contract, Holder::Delegated] {
-		new_test_ext().execute_with(|| {
-			let history = History { native_after: true, pgas_after: false };
-			let (legacy, payer, pgas_payer) =
-				(AccountId32::new([1; 32]), AccountId32::new([2; 32]), AccountId32::new([3; 32]));
-			let (account, reason) = seed_holder(holder, history, &legacy, &payer, &pgas_payer);
-			let pallet_account = Pallet::<Test>::account_id();
-			seed_code_upload(H256::repeat_byte(0xCC), legacy.clone(), 300);
-			NativeDepositOf::<Test>::insert(&pallet_account, &legacy, 300);
-			assert!(
-				<Test as Config>::Currency::balance_on_hold(&reason.into(), &account) >
-					Conversion::recorded_native(&account),
-			);
+fn try_state_accepts_native_without_a_row_on_a_contract() {
+	new_test_ext().execute_with(|| {
+		assert_ok!(try_state_with_unrecorded_native_on(Holder::Contract));
+	});
+}
 
-			assert_ok!(try_state());
-		});
-	}
+/// With the pallet account reconciled, `try_state` fails while a delegated account holds native
+/// that no row records.
+#[cfg(feature = "try-runtime")]
+#[test]
+fn try_state_rejects_native_without_a_row_on_a_delegated_account() {
+	new_test_ext().execute_with(|| {
+		assert_eq!(
+			try_state_with_unrecorded_native_on(Holder::Delegated),
+			Err("native_to_pgas: native storage deposit of a delegated account does not match \
+			     its NativeDepositOf rows"
+				.into()),
+		);
+	});
 }
 
 /// `try_state` fails when the rows of a contract owe more native than it holds.
@@ -944,7 +962,39 @@ fn try_state_rejects_rows_above_the_native_hold() {
 
 		assert_eq!(
 			try_state(),
-			Err("native_to_pgas: native storage deposit is below its NativeDepositOf rows".into()),
+			Err("native_to_pgas: native storage deposit of a contract is below its \
+			     NativeDepositOf rows"
+				.into()),
+		);
+	});
+}
+
+/// `pre_upgrade` and `post_upgrade` pass when phase 1 rebuilds the pallet account's rows from
+/// `CodeInfoOf` (no rows and no PGAS on hold), and `post_upgrade` rejects a rebuilt row that does
+/// not match the code deposits.
+#[cfg(feature = "try-runtime")]
+#[test]
+fn try_runtime_checks_pass_when_the_code_rows_are_rebuilt() {
+	new_test_ext().execute_with(|| {
+		let pallet_account = Pallet::<Test>::account_id();
+		let owner_a = AccountId32::new([1; 32]);
+		let owner_b = AccountId32::new([2; 32]);
+		seed_code_upload(H256::repeat_byte(0xAA), owner_a.clone(), 1_000);
+		seed_code_upload(H256::repeat_byte(0xAB), owner_a.clone(), 500);
+		seed_code_upload(H256::repeat_byte(0xBB), owner_b.clone(), 2_000);
+		seed_contract(H160::repeat_byte(0x10), H256::repeat_byte(0xAA), 700);
+		assert!(NativeDepositOf::<Test>::iter_prefix(&pallet_account).next().is_none());
+
+		let state = Conversion::pre_upgrade().unwrap();
+		run_to_completion();
+		assert_ok!(Conversion::post_upgrade(state.clone()));
+		assert_eq!(NativeDepositOf::<Test>::get(&pallet_account, &owner_a), 1_500);
+		assert_eq!(NativeDepositOf::<Test>::get(&pallet_account, &owner_b), 2_000);
+
+		NativeDepositOf::<Test>::insert(&pallet_account, &owner_b, 1_900);
+		assert_eq!(
+			Conversion::post_upgrade(state),
+			Err("native_to_pgas: pallet-account NativeDepositOf row does not match".into()),
 		);
 	});
 }

@@ -1271,18 +1271,20 @@ pub mod pallet {
 		///
 		/// - the native the pallet account holds under `CodeUploadDepositReserve` equals the sum of
 		///   its rows;
-		/// - the native every contract and delegated account holds under `StorageDepositReserve` is
-		///   at least the sum of its rows.
+		/// - the native every delegated account holds under `StorageDepositReserve` equals the sum
+		///   of its rows;
+		/// - the native every contract holds under `StorageDepositReserve` is at least the sum of
+		///   its rows.
 		///
-		/// A contract or delegated account is not held to equality, because native that a freeze
-		/// kept on hold when an earlier contract at its address was terminated has no row.
+		/// A contract is not held to equality, because native that a freeze kept on hold when an
+		/// earlier contract at its address was terminated has no row.
 		///
-		/// On a chain with code uploaded before a PGAS `Deposit` is configured, the check fails
-		/// from that moment until [`migrations::native_to_pgas`] has completed, also when
-		/// `try_state` runs while the conversion is pending or in progress, for example with
-		/// try-runtime's `--disable-mbm-checks` or on a block in the middle of the migration. It
-		/// is skipped while the on-chain storage version is not the in-code one, since the
-		/// pallet's storage declarations only read the maps at that version.
+		/// At the in-code storage version, on a chain with code uploaded or delegations set before
+		/// a PGAS `Deposit` is configured, the check fails from the moment it is configured until
+		/// [`migrations::native_to_pgas`] has completed, also when `try_state` runs while the
+		/// conversion is in progress, for example on a block in the middle of the migration. At
+		/// any other on-chain storage version it is skipped, since the pallet's storage
+		/// declarations only read the maps at the in-code one.
 		#[cfg(feature = "try-runtime")]
 		fn try_state(_n: BlockNumberFor<T>) -> Result<(), sp_runtime::TryRuntimeError> {
 			use frame_support::traits::GetStorageVersion;

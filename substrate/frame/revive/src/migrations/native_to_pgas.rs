@@ -66,20 +66,19 @@
 //! then on, and it does not record a failed one. Its id ([`Migration::id`]) is a fixed byte string
 //! whose encoding is longer than the ids of the versioned migrations, so it cannot equal one.
 //!
-//! Running the migration again changes nothing: the first run leaves every reconciled account
-//! with rows that cover its native hold and with the frozen PGAS existential deposit, so a second
-//! run swaps nothing and writes nothing. It converts only native on hold that no row covers. To
-//! run it again after it completed, remove its id from `Historic` with the root call
-//! `pallet_migrations::clear_historic` and start the multi-block migrations again, for example
-//! with a runtime upgrade that lists it.
+//! The migration is safe to run again. A later run converts only native on hold that no row
+//! covers and adds the frozen PGAS existential deposit where it is missing. On the state a
+//! completed run leaves, it writes nothing. To run it again after it completed, remove its id from
+//! `Historic` with the root call `pallet_migrations::clear_historic` and start the multi-block
+//! migrations again, for example with a runtime upgrade that lists it.
 //!
 //! A swap that fails for one account rolls back, is logged and leaves that account on native, and
 //! the migration completes. `pre_upgrade` rejects a missing PGAS asset and `post_upgrade` rejects
 //! any account left on native, so `try-runtime` reports both. The pallet's `try_state` hook runs
 //! `Migration::check_native_deposits` at the in-code storage version: it fails while the pallet
-//! account holds native code deposits that no row records, which is the case from the moment a
-//! PGAS `Deposit` is configured on a chain with code uploaded before until this migration has
-//! completed.
+//! account or a delegated account holds native that no row records, which is the case from the
+//! moment a PGAS `Deposit` is configured on a chain with code uploaded or delegations set before
+//! until this migration has completed.
 //!
 //! The migration also reads `OriginalAccount` through `T::AddressMapper`, which maps the address of
 //! every contract and delegated account it visits to the account that holds the deposit.
@@ -154,6 +153,32 @@ pub enum Cursor<AccountId, Balance> {
 
 /// The [`Cursor`] for a runtime's account id and balance.
 pub type CursorOf<T> = Cursor<<T as frame_system::Config>::AccountId, BalanceOf<T>>;
+
+/// The native storage deposit of a contract or delegated account and the sum of its
+/// [`NativeDepositOf`] rows, as the `try-runtime` checks compare them.
+#[cfg(feature = "try-runtime")]
+struct StorageDepositRows<Balance> {
+	address: H160,
+	delegated: bool,
+	native: Balance,
+	rows: Balance,
+}
+
+#[cfg(feature = "try-runtime")]
+impl<Balance: core::fmt::Debug> StorageDepositRows<Balance> {
+	/// Logs the account, its native storage deposit and what its rows owe, as a failed check.
+	fn log_mismatch(&self) {
+		log::error!(
+			target: LOG_TARGET,
+			"native_to_pgas: {:?} (delegated: {}) holds {:?} native storage deposit, its rows owe \
+			 {:?}",
+			self.address,
+			self.delegated,
+			self.native,
+			self.rows,
+		);
+	}
+}
 
 /// Converts the native deposits that no [`NativeDepositOf`] row records to PGAS.
 pub struct Migration<T>(PhantomData<T>);
@@ -250,13 +275,9 @@ impl<T: Config> SteppedMigration for Migration<T> {
 		.map_err(|_| "native_to_pgas: pre_upgrade state does not decode")?;
 		Self::check_deposits(per_owner, swap_code, code_hold, per_contract)?;
 		Self::check_code_deposits()?;
-		for (addr, native, rows) in Self::storage_deposits() {
-			if native != rows {
-				log::error!(
-					target: LOG_TARGET,
-					"native_to_pgas: {addr:?} holds {native:?} native storage deposit, its rows \
-					 owe {rows:?}",
-				);
+		for deposit in Self::storage_deposits() {
+			if deposit.native != deposit.rows {
+				deposit.log_mismatch();
 				return Err("native_to_pgas: native storage deposit does not match its \
 				            NativeDepositOf rows"
 					.into());
@@ -336,25 +357,29 @@ impl<T: Config> Migration<T> {
 	///
 	/// - The native the pallet account holds under `CodeUploadDepositReserve` equals the sum of its
 	///   [`NativeDepositOf`] rows ([`Self::check_code_deposits`]).
-	/// - The native every contract and delegated account holds under `StorageDepositReserve` is at
-	///   least the sum of its rows.
+	/// - The native every delegated account holds under `StorageDepositReserve` equals the sum of
+	///   its rows.
+	/// - The native every contract holds under `StorageDepositReserve` is at least the sum of its
+	///   rows.
 	///
-	/// Native code deposits that no row covers were paid before `PGasDeposit` was configured: a
-	/// runtime with `PGasDeposit` converts them with this migration. A contract or delegated
-	/// account is not held to equality, because native that a freeze kept on hold when an earlier
-	/// contract at its address was terminated has no row.
+	/// Native that no row covers was paid before `PGasDeposit` was configured: a runtime with
+	/// `PGasDeposit` converts it with this migration. A contract is not held to equality, because
+	/// native that a freeze kept on hold when an earlier contract at its address was terminated has
+	/// no row.
 	#[cfg(feature = "try-runtime")]
 	pub fn check_native_deposits() -> Result<(), sp_runtime::TryRuntimeError> {
 		Self::check_code_deposits()?;
-		for (addr, native, rows) in Self::storage_deposits() {
-			if native < rows {
-				log::error!(
-					target: LOG_TARGET,
-					"native_to_pgas: {addr:?} holds {native:?} native storage deposit, its rows \
-					 owe {rows:?}",
-				);
-				return Err("native_to_pgas: native storage deposit is below its NativeDepositOf \
-				            rows"
+		for deposit in Self::storage_deposits() {
+			if deposit.delegated && deposit.native != deposit.rows {
+				deposit.log_mismatch();
+				return Err("native_to_pgas: native storage deposit of a delegated account does \
+				            not match its NativeDepositOf rows"
+					.into());
+			}
+			if deposit.native < deposit.rows {
+				deposit.log_mismatch();
+				return Err("native_to_pgas: native storage deposit of a contract is below its \
+				            NativeDepositOf rows"
 					.into());
 			}
 		}
@@ -382,20 +407,25 @@ impl<T: Config> Migration<T> {
 		Ok(())
 	}
 
-	/// `(address, native on hold, sum of rows)` under `StorageDepositReserve` of every contract
-	/// and delegated account.
+	/// The storage deposit of every contract and delegated account.
 	#[cfg(feature = "try-runtime")]
-	fn storage_deposits() -> impl Iterator<Item = (H160, BalanceOf<T>, BalanceOf<T>)> {
-		AccountInfoOf::<T>::iter()
-			.filter(|(_, info)| !matches!(info.account_type, AccountType::EOA))
-			.map(|(addr, _)| {
-				let holder = T::AddressMapper::to_account_id(&addr);
-				let native = T::Currency::balance_on_hold(
-					&HoldReason::StorageDepositReserve.into(),
-					&holder,
-				);
-				(addr, native, Self::recorded_native(&holder))
+	fn storage_deposits() -> impl Iterator<Item = StorageDepositRows<BalanceOf<T>>> {
+		AccountInfoOf::<T>::iter().filter_map(|(address, info)| {
+			let delegated = match info.account_type {
+				AccountType::EOA => return None,
+				AccountType::Contract(_) => false,
+				AccountType::DelegatedEOA { .. } => true,
+			};
+			let holder = T::AddressMapper::to_account_id(&address);
+			let native =
+				T::Currency::balance_on_hold(&HoldReason::StorageDepositReserve.into(), &holder);
+			Some(StorageDepositRows {
+				address,
+				delegated,
+				native,
+				rows: Self::recorded_native(&holder),
 			})
+		})
 	}
 
 	/// The part of `post_upgrade` that compares with the state `pre_upgrade` recorded: every
