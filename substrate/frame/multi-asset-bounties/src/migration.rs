@@ -19,21 +19,9 @@
 //!
 //! ## `v1` -> `v2`: single-asset bounty -> multi-asset basket
 //!
-//! In `v1` each bounty/child-bounty held exactly **one** asset, stored inline on the bounty
-//! struct (`asset_kind`, `value`) together with a single payment status baked into the
-//! `BountyStatus` enum. The per-parent child allocation guard was a scalar map
-//! `ChildBountiesValuePerParent: BountyIndex -> Balance`.
-//!
-//! In `v2` a bounty holds a *basket* of assets. The value/payment-state of each asset moved out
-//! of the bounty struct into per-asset rows (`BountyAssets` / `ChildBountyAssets`), the
-//! `BountyStatus` enum was reshaped to a coarse lifecycle (payment progress now lives per-asset
-//! in [`AssetEntry::payment_state`]), and the scalar allocation guard became the per-asset
-//! `ChildValuePerParentAsset` double map.
-//!
-//! This migration rewrites every legacy bounty/child-bounty into the new struct, seeds exactly
-//! one asset row per bounty from the old inline `(asset_kind, value)`, derives that row's
-//! `payment_state` from the old status, ports the scalar allocation guard into the per-asset
-//! double map, and drains the now-removed `ChildBountiesValuePerParent` storage.
+//! Moves each bounty's and child-bounty's inline `(asset_kind, value)` into one row of
+//! `BountyAssets` / `ChildBountyAssets`, with its `payment_state` derived from the old status, and
+//! ports `ChildBountiesValuePerParent` into the per-asset `ChildValuePerParentAsset`.
 
 use super::*;
 use frame_support::{

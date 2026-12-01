@@ -169,14 +169,10 @@ pub struct ChildBounty<AccountId, Hash, Beneficiary> {
 	pub status: BountyStatus<AccountId, Beneficiary>,
 }
 
-/// The status of a child-/bounty proposal.
+/// The status of a child-/bounty proposal. It advances only once every asset's payment has
+/// settled.
 ///
-/// The per-asset payment progress is tracked separately in each asset's
-/// [`AssetEntry::payment_state`]; this status only advances once *every* asset in the basket has
-/// reached the relevant terminal payment state.
-///
-/// The variant order keeps the encoding indices of the `v1` status: index 0 is the funding phase,
-/// index 4 the refund phase and index 5 the payout phase.
+/// The variant order keeps the `v1` encoding indices (0 funding, 4 refund, 5 payout).
 #[derive(Encode, Decode, Clone, PartialEq, Eq, Debug, TypeInfo, MaxEncodedLen)]
 pub enum BountyStatus<AccountId, Beneficiary> {
 	/// Funding initiated for every asset in the basket; advances to `Funded` once all asset
@@ -254,21 +250,12 @@ impl<Id: Clone> PaymentState<Id> {
 	}
 }
 
-/// One asset held by a child-/bounty: its committed `value` and the state of the payment
-/// settling that value (funding into, or refund/payout out of, the child-/bounty account).
+/// One asset held by a child-/bounty: its committed `value` and the state of the payment (leg)
+/// that moves it.
 ///
-/// A child-/bounty holds one `AssetEntry` per `asset_kind`. Each asset's payment (a *leg*) is
-/// tracked on its own row:
-/// - Funding is all-or-nothing: if the `Paymaster` rejects any funding leg, the whole funding call
-///   reverts.
-/// - Payouts and refunds isolate legs: a leg the `Paymaster` rejects is marked
-///   [`PaymentState::Failed`] while the other legs go ahead, and `retry_payment` re-attempts it.
-///   The call only reverts if every leg that had something to pay was rejected.
-/// - With an asynchronous `Paymaster`, a leg can also fail after the call; `check_status` then
-///   marks that row `Failed`.
-///
-/// The shared child-/bounty lifecycle ([`BountyStatus`]) only advances once *every* `AssetEntry`
-/// has reached the relevant terminal payment state.
+/// Funding is all-or-nothing. A payout or refund leg the `Paymaster` rejects is marked
+/// [`PaymentState::Failed`] for `retry_payment` while the other legs go ahead; the call reverts
+/// only if every leg was rejected.
 #[derive(Encode, Decode, Clone, PartialEq, Eq, Debug, TypeInfo, MaxEncodedLen)]
 pub struct AssetEntry<Balance, PaymentId> {
 	/// The amount of this asset committed to the child-/bounty.
@@ -325,10 +312,6 @@ pub mod pallet {
 		type MaxActiveChildBountyCount: Get<u32>;
 
 		/// Maximum number of distinct asset kinds a single child-/bounty may hold.
-		///
-		/// Bounds the basket size accepted by `fund_bounty_with_assets` and
-		/// `fund_child_bounty_with_assets`, and the per-asset iteration performed by
-		/// `award_bounty` and `close_bounty`.
 		#[pallet::constant]
 		type MaxAssetsPerBounty: Get<u32>;
 
@@ -598,9 +581,6 @@ pub mod pallet {
 
 	/// The per-asset ledger of a child-bounty.
 	///
-	/// One row per `(parent_bounty_id, child_bounty_id, asset_kind)`. Three separate keys, so both
-	/// the rows of all children of a parent and the rows of one child can be iterated by prefix.
-	///
 	/// Indexed by `(parent_bounty_id, child_bounty_id, asset_kind)`.
 	#[pallet::storage]
 	pub type ChildBountyAssets<T: Config<I>, I: 'static = ()> = StorageNMap<
@@ -616,10 +596,7 @@ pub mod pallet {
 	/// The cumulative value allocated to child bounties for each `(parent_bounty_id, asset_kind)`.
 	/// Subtracted, per asset, from the parent bounty payout and refund.
 	///
-	/// This is the per-asset over-allocation guard. For each asset `a`:
-	/// `sum(live child value in a) <= ChildValuePerParentAsset[(p, a)] <= parent value in a`.
-	/// It grows when a child is funded and shrinks only when a child's refund settles, so it keeps
-	/// the value of children that were paid out.
+	/// It grows when a child is funded and shrinks only when a child's refund settles.
 	///
 	/// Indexed by `(parent_bounty_id, asset_kind)`.
 	#[pallet::storage]
@@ -989,16 +966,11 @@ pub mod pallet {
 		///
 		/// - The child-/bounty must be in the `Active` state.
 		/// - if awarding a parent bounty it must not have active or funded child bounties.
-		/// - Initiates one payout payment per asset from the child-/bounty to the beneficiary
-		///   account/location. For a parent bounty, each payment is the asset's value minus what
-		///   was allocated to child bounties in that asset; a payment of zero settles without
-		///   calling the `Paymaster`.
-		/// - If the `Paymaster` rejects one asset's payment, that asset is marked failed and the
-		///   others go ahead. The call fails only if every payment was rejected.
+		/// - Initiates one payout payment per asset to the beneficiary. For a parent bounty, each
+		///   is the asset's value minus what was allocated to child bounties in that asset.
 		/// - If successful the child-/bounty status is updated to `Awarding`.
-		/// - A payment the `Paymaster` rejects inside the call is marked failed at once and can be
-		///   retried with `retry_payment`. A payment that fails later, with an asynchronous
-		///   `Paymaster`, is marked failed by `check_status` first.
+		/// - A rejected payment is marked failed and can be retried with `retry_payment` (see
+		///   [`AssetEntry`]).
 		///
 		/// ### Parameters
 		/// - `parent_bounty_id`: Index of parent bounty.
@@ -1074,11 +1046,8 @@ pub mod pallet {
 		///   succeeded are refunded; the others never arrived. It fails with `FundingInconclusive`
 		///   while any funding payment is still in flight.
 		/// - If the child-/bounty is in the payout or refund phase, it cannot be canceled.
-		/// - If the `Paymaster` rejects one asset's refund, that asset is marked failed and the
-		///   others go ahead. The call fails only if every refund was rejected.
-		/// - A refund the `Paymaster` rejects inside the call is marked failed at once and can be
-		///   retried with `retry_payment`. A refund that fails later, with an asynchronous
-		///   `Paymaster`, is marked failed by `check_status` first.
+		/// - A rejected refund is marked failed and can be retried with `retry_payment` (see
+		///   [`AssetEntry`]).
 		///
 		/// ### Parameters
 		/// - `parent_bounty_id`: Index of parent bounty.
@@ -1320,17 +1289,14 @@ pub mod pallet {
 		///
 		/// ## Details
 		///
-		/// - Re-initiates the payment of every asset whose payment is `Pending` or `Failed`. Assets
-		///   whose payment succeeded or is still in flight are left as they are, so a repeated call
-		///   is a no-op.
+		/// - Re-initiates every asset payment that is `Pending` or `Failed`; others are left as
+		///   they are.
 		/// - If the child-/bounty status is `Funding`, it retries the funding payments from the
 		///   funding source to the child-/bounty account/location.
 		/// - If the child-/bounty status is `Closing`, it retries the refund payments from the
 		///   child-/bounty account/location to the funding source.
 		/// - If the child-/bounty status is `Awarding`, it retries the payout payments from the
 		///   child-/bounty account/location to the beneficiary account/location.
-		/// - If the `Paymaster` rejects one asset's payment again, that asset stays failed and the
-		///   others go ahead. The call fails only if every retried payment was rejected.
 		///
 		/// ### Parameters
 		/// - `parent_bounty_id`: Index of parent bounty.
@@ -1497,20 +1463,10 @@ pub mod pallet {
 		///
 		/// ## Details
 		///
-		/// - The bounty must be in the `Active` state and must already hold `asset_kind`; assets
-		///   cannot be added to the basket after funding.
-		/// - Raises the recorded `value` of that asset row by `amount`. This is used to register
-		///   funds that were transferred into the bounty account out-of-band (e.g. recurring
-		///   external top-ups), so they become available to award or to allocate to child bounties.
-		///   It must be greater than 0.
-		/// - The curator deposit is re-evaluated for the new summed native value of the whole
-		///   basket and any additional deposit is collected from the curator.
-		/// - The value can only be increased, never decreased, so the per-asset invariant that the
-		///   sum of child-bounty values never exceeds the parent value is preserved.
-		/// - This call does **not** check that the bounty account holds the new value; it only
-		///   updates the recorded value. Payouts stay bounded by the account's real balance at
-		///   settlement, so increasing the value beyond the available funds simply makes a later
-		///   payout fail — no funds are moved by this call.
+		/// - The bounty must be in the `Active` state and already hold `asset_kind`.
+		/// - Raises the recorded `value` of that asset by `amount` (greater than 0), e.g. to
+		///   register an out-of-band top-up, and collects any additional curator deposit.
+		/// - It does not check the bounty account's balance; a later payout beyond it fails.
 		/// - Only a parent bounty's value can be increased via this call.
 		///
 		/// ### Parameters
@@ -2169,12 +2125,8 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 		T::Preimages::unrequest(&metadata);
 	}
 
-	/// The source, the destination and the amount of one leg.
-	///
-	/// - Funding moves the asset's value from the funding source (or, for a child-bounty, the
-	///   parent bounty) into the child-/bounty account.
-	/// - Refund and payout move what the account holds in that asset (see
-	///   [`Self::calculate_payout`]) back to where it came from, or to the beneficiary.
+	/// The source, the destination and the amount of one leg. Refund and payout move what the
+	/// account holds in that asset (see [`Self::calculate_payout`]).
 	fn leg_route(
 		parent_bounty_id: BountyIndex,
 		child_bounty_id: Option<BountyIndex>,
@@ -2257,12 +2209,7 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 	}
 
 	/// Initiates one leg per row, each isolated from the others, and writes every row's new
-	/// payment state.
-	///
-	/// A leg the `Paymaster` rejects is marked [`PaymentState::Failed`] and reported with
-	/// [`Event::PaymentFailed`]; the other legs go ahead. If every leg that had something to pay
-	/// was rejected, the leg's error is returned instead, so the call reverts and the
-	/// child-/bounty keeps its state. A single-asset child-/bounty therefore behaves as before.
+	/// payment state. Errors only if every leg that had something to pay was rejected.
 	fn initiate_legs(
 		parent_bounty_id: BountyIndex,
 		child_bounty_id: Option<BountyIndex>,
