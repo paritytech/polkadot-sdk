@@ -73,11 +73,12 @@ doc:
     migration burns it and mints and holds the same amount of PGAS under the same reason. When
     that storage is freed, the payer gets `RefundPercent` of it back in PGAS and the rest is
     burned. Native paid after the switch keeps its row and is still refunded in native. Each
-    account that holds PGAS after its swap gets the PGAS existential deposit, frozen, as a new
-    contract does.
+    reconciled account, the pallet account included, gets the PGAS existential deposit, frozen,
+    as a new contract does.
 
     It rebuilds the code deposit rows from `CodeInfoOf` only when the pallet account has no rows
-    and no PGAS on hold, that is, when every code deposit was paid in native.
+    and no PGAS on hold, that is, when every code deposit was paid in native, and then reconciles
+    the pallet account against them.
 
     - It is not a versioned migration: it neither reads a version range nor writes a storage
       version. Its id is the fixed 32 bytes `pallet-revive-mbm-native-to-pgas`.
