@@ -854,6 +854,7 @@ pub mod pallet {
 			let mint_to = T::Lookup::lookup(mint_to)?;
 			let item_config =
 				ItemConfig { settings: Self::get_default_item_settings(&collection)? };
+			let mut claimed_from = None;
 
 			Self::do_mint(
 				collection,
@@ -911,6 +912,7 @@ pub mod pallet {
 									AttributeDeposit { account: None, amount: Zero::zero() },
 								),
 							);
+							claimed_from = Some(collection_id);
 							Self::deposit_event(Event::PalletAttributeSet {
 								collection: collection_id,
 								item: Some(owned_item),
@@ -936,7 +938,19 @@ pub mod pallet {
 
 					Ok(())
 				},
-			)
+			)?;
+
+			// Must happen after `do_mint`, which would overwrite this change if both collections
+			// are the same.
+			if let Some(claimed_from) = claimed_from {
+				Collection::<T, I>::try_mutate(claimed_from, |maybe_details| -> DispatchResult {
+					let details = maybe_details.as_mut().ok_or(Error::<T, I>::UnknownCollection)?;
+					details.attributes.saturating_inc();
+					Ok(())
+				})?;
+			}
+
+			Ok(())
 		}
 
 		/// Mint an item of a particular collection from a privileged origin.
