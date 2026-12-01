@@ -838,7 +838,7 @@ mod reporting {
 			assert_eq!(take_sent(), vec![deregister_report(PARA_A, Ok(()))]);
 			assert_eq!(
 				registrar_events(),
-				vec![Event::ReportSent { para_id: PARA_A, message_id: DEREGISTER_ID }]
+				vec![Event::DeferredReportSent { para_id: PARA_A, message_id: DEREGISTER_ID }]
 			);
 			assert!(FailedReports::<Test>::get().is_empty());
 		});

@@ -359,7 +359,7 @@ pub mod pallet {
 		/// The transport refused a report, kept in [`FailedReports`] to be retried.
 		ReportDeferred { para_id: ParaId, message_id: u64 },
 		/// A report from [`FailedReports`] was sent.
-		ReportSent { para_id: ParaId, message_id: u64 },
+		DeferredReportSent { para_id: ParaId, message_id: u64 },
 		/// The parachain was told that a para produced its first head.
 		HeadNoted { para_id: ParaId },
 		/// A para's first head could not be reported to the parachain.
@@ -903,7 +903,7 @@ pub mod pallet {
 				{
 					break;
 				}
-				Self::deposit_event(Event::ReportSent {
+				Self::deposit_event(Event::DeferredReportSent {
 					para_id: report.para_id,
 					message_id: report.message_id,
 				});
