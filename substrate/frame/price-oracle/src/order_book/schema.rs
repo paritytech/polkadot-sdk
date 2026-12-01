@@ -235,9 +235,13 @@ fn read_level(row: &Value, layout: &LevelLayout) -> Result<Option<Level>, Respon
 }
 
 /// A non-negative decimal given as a JSON number or as a string.
+///
+/// A JSON number is read as its text in the response and never as a float, so no digit is lost.
+/// This relies on the `arbitrary_precision` feature of `serde_json`, which keeps a number as text;
+/// without the feature [`serde_json::Number::as_str`] does not exist.
 fn read_number(value: &Value) -> Result<Price, ResponseSchemaError> {
 	let text = match value {
-		Value::Number(n) => n.as_str(), // TODO: should never be parsed as a number
+		Value::Number(n) => n.as_str(),
 		Value::String(s) => s.as_str(),
 		_ => return Err(ResponseSchemaError::MalformedLevel),
 	};
@@ -343,6 +347,21 @@ mod tests {
 		assert_eq!(book.bids[0], Level { price: p("4.00"), amount: p("10") });
 		assert_eq!(book.bids[1].price, p("3.99"));
 		assert_eq!(book.asks[0], Level { price: p("4.01"), amount: p("8") });
+	}
+
+	#[test]
+	fn json_numbers_keep_every_digit() {
+		// 18 decimal places and 19 significant digits: more than a float holds.
+		let body =
+			br#"{"bids":[[4.123456789012345678,1e-18]],"asks":[[4.2e0,12345678901234567.5]]}"#;
+		let Parsed::OrderBook(book) = binance_book().read(body).unwrap() else { panic!() };
+		assert_eq!(book.bids[0].price.into_inner(), 4_123_456_789_012_345_678);
+		assert_eq!(book.bids[0].amount.into_inner(), 1);
+		assert_eq!(book.asks[0].price, p("4.2"));
+		assert_eq!(
+			book.asks[0].amount.into_inner(),
+			12_345_678_901_234_567_500_000_000_000_000_000,
+		);
 	}
 
 	#[test]
