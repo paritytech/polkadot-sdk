@@ -185,7 +185,7 @@ fn a_send_after_the_root_is_committed_is_rejected() {
 fn caps_are_enforced() {
 	new_test_ext().execute_with(|| {
 		let s = stream(0);
-		let big = vec![0u8; MaxMsgLen::get() as usize + 1];
+		let big = vec![0u8; MaxEncodedLeafSize::get() as usize + 1];
 		assert_err!(SpecMessaging::append_to_stream(s, big), Error::<Test>::MessageTooBig);
 
 		for _ in 0..MaxMessagesPerBlock::get() {
@@ -1365,8 +1365,10 @@ fn create_inherent_trims_to_the_remaining_block_length() {
 fn integrity_bound_covers_encoded_channel_and_register_items() {
 	use cumulus_primitives_spec_messaging::mmr::MAX_MMR_LEAF_COUNT;
 
-	let payloads =
-		vec![vec![0u8; MaxMsgLen::get() as usize]; MaxInboundMessagesPerItem::get() as usize];
+	let payloads = vec![
+		vec![0u8; MaxEncodedLeafSize::get() as usize];
+		MaxInboundMessagesPerItem::get() as usize
+	];
 	let channel = (in_channel(), payloads);
 	let leaves = MAX_MMR_LEAF_COUNT - 1;
 	let frontier =
@@ -1796,10 +1798,10 @@ fn inbound_data_must_fit_the_size_advertised_at_acceptance() {
 		let ch = in_channel();
 		let at_limit = data(&[0; 8]);
 		let over_limit = data(&[0; 9]);
-		let default_size = MaxMessageSize::get();
-		MaxMessageSize::set(at_limit.len() as u32);
+		let default_size = AdvertisedMaxMessageSize::get();
+		AdvertisedMaxMessageSize::set(at_limit.len() as u32);
 		accept(ch);
-		MaxMessageSize::set(default_size);
+		AdvertisedMaxMessageSize::set(default_size);
 
 		let offered = channel_item(ch, vec![at_limit.clone(), over_limit]);
 		let admitted = channel_item(ch, vec![at_limit]);
@@ -1831,11 +1833,11 @@ fn a_send_over_the_peers_max_message_size_is_refused() {
 fn a_data_leaf_at_max_msg_len_is_the_largest_sendable() {
 	new_test_ext().execute_with(|| {
 		let ch = out_channel();
-		// A peer limit past `MaxMsgLen`, so the pallet's own bound decides.
-		opened(ch, 4 * MaxMsgLen::get());
+		// A peer limit past `MaxEncodedLeafSize`, so the pallet's own bound decides.
+		opened(ch, 4 * MaxEncodedLeafSize::get());
 		// The bound is on the encoded leaf: at this size, a variant byte and a 2-byte compact
 		// length.
-		let max = MaxMsgLen::get() as usize;
+		let max = MaxEncodedLeafSize::get() as usize;
 		assert_err!(SpecMessaging::send(ch, vec![0; max - 2]), Error::<Test>::MessageTooBig);
 		assert_ok!(SpecMessaging::send(ch, vec![0; max - 3]));
 	});
@@ -1853,7 +1855,7 @@ fn published_registers(ch: InChannelId) -> Vec<Register> {
 fn the_receiver_publishes_its_status_and_consumed_position_on_the_ack_stream() {
 	new_test_ext().execute_with(|| {
 		let ch = in_channel();
-		let open = RegisterStatus::Open { max_message_size: MaxMessageSize::get() };
+		let open = RegisterStatus::Open { max_message_size: AdvertisedMaxMessageSize::get() };
 		accept(ch);
 		assert_eq!(published_registers(ch), [Register { status: open, up_to: MessagePosition(0) }]);
 
@@ -2095,7 +2097,7 @@ fn check_saturated_block(ordinary_first: bool) {
 	new_test_ext().execute_with(|| {
 		let mut inherent = MessagingInherentData::default();
 		let mut leaves = BTreeMap::<StreamId, Vec<Vec<u8>>>::new();
-		let open = RegisterStatus::Open { max_message_size: MaxMessageSize::get() };
+		let open = RegisterStatus::Open { max_message_size: AdvertisedMaxMessageSize::get() };
 		let closing = Register { up_to: MessagePosition(0), status: RegisterStatus::Closing };
 		for i in 0..MaxTouchedStreams::get() / 2 {
 			let out = OutChannelId { recipient: ParaId::from(4000 + i), ..out_channel() };
@@ -2253,7 +2255,7 @@ mod xcm_layer {
 		new_test_ext().execute_with(|| {
 			let ch = xcm_in();
 			accept(ch);
-			// Within the pallet's `MaxMsgLen`, over the queue's `MaxMessageLen`.
+			// Within the pallet's `MaxEncodedLeafSize`, over the queue's `MaxMessageLen`.
 			QueueMaxLen::set(512);
 			assert_ok!(SpecMessaging::enact_messages(
 				RuntimeOrigin::none(),
@@ -2302,7 +2304,7 @@ mod xcm_layer {
 	#[test]
 	fn integrity_rejects_a_data_handler_smaller_than_max_msg_len() {
 		new_test_ext().execute_with(|| {
-			QueueMaxLen::set(MaxMsgLen::get());
+			QueueMaxLen::set(MaxEncodedLeafSize::get());
 			<SpecMessaging as frame_support::traits::Hooks<u64>>::integrity_test();
 		});
 	}
@@ -2311,7 +2313,7 @@ mod xcm_layer {
 	#[should_panic(expected = "data handler's `max_len`")]
 	fn integrity_fails_when_the_queue_cannot_hold_max_msg_len() {
 		new_test_ext().execute_with(|| {
-			QueueMaxLen::set(MaxMsgLen::get() - 1);
+			QueueMaxLen::set(MaxEncodedLeafSize::get() - 1);
 			<SpecMessaging as frame_support::traits::Hooks<u64>>::integrity_test();
 		});
 	}
@@ -2881,12 +2883,12 @@ mod xcm_layer {
 fn upgrade_preserves_the_inbound_size_until_the_lane_drains() {
 	new_test_ext().execute_with(|| {
 		let ch = in_channel();
-		let promised = MaxMessageSize::get();
+		let promised = AdvertisedMaxMessageSize::get();
 		accept(ch);
-		MaxMessageSize::set(promised - 1);
+		AdvertisedMaxMessageSize::set(promised - 1);
 		assert_ok!(SpecMessaging::pre_upgrade());
 
-		MaxMsgLen::set(promised - 1);
+		MaxEncodedLeafSize::set(promised - 1);
 		assert!(SpecMessaging::pre_upgrade().is_err());
 		assert_ok!(SpecMessaging::enact_messages(
 			RuntimeOrigin::none(),

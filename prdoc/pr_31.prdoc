@@ -5,7 +5,7 @@ doc:
     Penpal uses the new messaging pallet to send sibling XCM. To enable it in another runtime,
     configure the pallet as the parachain system's `ConsumptionRecordSource`, implement
     `SpecMsgApi` for collators, and use `EnqueueToXcmQueue` for the XCM lane. Run try-runtime
-    before reducing `MaxMsgLen` or changing `DataHandler` for live lanes.
+    before reducing `MaxEncodedLeafSize` or changing `DataHandler` for live lanes.
 
     Run the pallet last in `PreInherents`. Without this hook, the pallet creates no messaging
     inherent. Authoring and import use the same weight budget after initialization.

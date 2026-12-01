@@ -122,7 +122,8 @@ fn longest_path<'a, T: Config>(streams: impl Iterator<Item = &'a StreamId>) -> u
 
 /// Queue one send on `stream` directly: payload, leaf hash and the block's send count.
 fn queue_send<T: Config>(stream: StreamId) {
-	let payload: BoundedVec<u8, T::MaxMsgLen> = vec![0u8].try_into().expect("1 byte fits; qed");
+	let payload: BoundedVec<u8, T::MaxEncodedLeafSize> =
+		vec![0u8].try_into().expect("1 byte fits; qed");
 	let hash = leaf_hash_with_version(LEAF_VERSION, &payload);
 	OutboundMessages::<T>::set(stream, vec![payload].try_into().expect("one message fits; qed"));
 	OutboundLeafHashes::<T>::set(stream, vec![hash].try_into().expect("one hash fits; qed"));
@@ -139,9 +140,9 @@ fn open_inbound<T: Config>(channel: InChannelId) {
 			status: InboundStatus::Open,
 			published: Some(Register {
 				up_to: MessagePosition(0),
-				status: RegisterStatus::Open { max_message_size: T::MaxMsgLen::get() },
+				status: RegisterStatus::Open { max_message_size: T::MaxEncodedLeafSize::get() },
 			}),
-			max_message_size: T::MaxMsgLen::get(),
+			max_message_size: T::MaxEncodedLeafSize::get(),
 		},
 	);
 }
@@ -166,7 +167,7 @@ fn open_outbound<T: Config>(channel: OutChannelId) {
 				position: MessagePosition(0),
 				register: Register {
 					up_to: MessagePosition(0),
-					status: RegisterStatus::Open { max_message_size: T::MaxMsgLen::get() },
+					status: RegisterStatus::Open { max_message_size: T::MaxEncodedLeafSize::get() },
 				},
 			}),
 		},
@@ -380,7 +381,7 @@ mod benchmarks {
 
 	/// One channel consumed with a `b`-byte message.
 	#[benchmark(pov_mode = Measured)]
-	fn enact_bytes(b: Linear<0, { T::MaxMsgLen::get().saturating_sub(8) }>) {
+	fn enact_bytes(b: Linear<0, { T::MaxEncodedLeafSize::get().saturating_sub(8) }>) {
 		let channel = InChannelId { sender: sibling::<T>(0), domain: 0, num: 0 };
 		open_inbound::<T>(channel);
 		let data = MessagingInherentData {
@@ -503,7 +504,7 @@ mod benchmarks {
 	/// One send of `b` bytes on a stream of an open channel one message short of the in-flight
 	/// cap, with a wide frontier.
 	#[benchmark]
-	fn send(b: Linear<0, { T::MaxMsgLen::get().saturating_sub(8) }>) {
+	fn send(b: Linear<0, { T::MaxEncodedLeafSize::get().saturating_sub(8) }>) {
 		let channel = OutChannelId { recipient: sibling::<T>(0), domain: 0, num: 0 };
 		open_outbound::<T>(channel);
 		set_outbound_frontier::<T>(channel.data_stream());

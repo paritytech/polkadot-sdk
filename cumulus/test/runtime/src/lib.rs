@@ -369,7 +369,7 @@ impl cumulus_pallet_spec_messaging::Config for Runtime {
 	type SelfParaId = ParachainInfo;
 	type OtherInherentsWeight = TestInherentReserve;
 	type MigrationServiceWeight = ();
-	type MaxMsgLen = ConstU32<{ 100 * 1024 }>;
+	type MaxEncodedLeafSize = ConstU32<{ 100 * 1024 }>;
 	type MaxMessagesPerBlock = ConstU32<256>;
 	type MaxInFlight = ConstU32<128>;
 	type MaxSendsPerBlock = ConstU32<1024>;
@@ -377,7 +377,7 @@ impl cumulus_pallet_spec_messaging::Config for Runtime {
 	type MaxBundleStreams = ConstU32<3000>;
 	// A full inherent of 100 KiB messages, with its worst-case commit, must fit the 10 MiB PoV.
 	type MaxInboundMessagesPerItem = ConstU32<4>;
-	type MaxMessageSize = ConstU32<{ 100 * 1024 }>;
+	type AdvertisedMaxMessageSize = ConstU32<{ 100 * 1024 }>;
 	type MaxQueueFootprint = ConstU32<48>;
 	type QueueFootprint = ();
 	type DataHandler = ();

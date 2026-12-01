@@ -75,14 +75,14 @@ parameter_types! {
 	pub static Migrating: bool = false;
 	pub static OtherInherentsWeight: Weight = Weight::zero();
 	pub static MigrationWeight: Weight = Weight::zero();
-	pub static MaxMsgLen: u32 = 1024;
+	pub static MaxEncodedLeafSize: u32 = 1024;
 	pub static MaxMessagesPerBlock: u32 = 16;
 	pub const MaxInFlight: u32 = 4;
 	pub const MaxSendsPerBlock: u32 = 32;
 	pub const MaxTouchedStreams: u32 = 8;
 	pub const MaxBundleStreams: u32 = 1024;
 	pub const MaxInboundMessagesPerItem: u32 = 16;
-	pub static MaxMessageSize: u32 = 1024;
+	pub static AdvertisedMaxMessageSize: u32 = 1024;
 	pub const MaxQueueFootprint: u32 = 4;
 	pub SelfParaId: ParaId = ParaId::from(SELF_PARA);
 }
@@ -91,14 +91,14 @@ impl cumulus_pallet_spec_messaging::Config for Test {
 	type SelfParaId = SelfParaId;
 	type OtherInherentsWeight = OtherInherentsWeight;
 	type MigrationServiceWeight = MigrationWeight;
-	type MaxMsgLen = MaxMsgLen;
+	type MaxEncodedLeafSize = MaxEncodedLeafSize;
 	type MaxMessagesPerBlock = MaxMessagesPerBlock;
 	type MaxInFlight = MaxInFlight;
 	type MaxSendsPerBlock = MaxSendsPerBlock;
 	type MaxTouchedStreams = MaxTouchedStreams;
 	type MaxBundleStreams = MaxBundleStreams;
 	type MaxInboundMessagesPerItem = MaxInboundMessagesPerItem;
-	type MaxMessageSize = MaxMessageSize;
+	type AdvertisedMaxMessageSize = AdvertisedMaxMessageSize;
 	type MaxQueueFootprint = MaxQueueFootprint;
 	type QueueFootprint = MockQueueFootprint;
 	type DataHandler = crate::EnqueueToXcmQueue<RecordingQueue, EnqueueWeight>;
@@ -111,7 +111,7 @@ impl cumulus_pallet_spec_messaging::Config for Test {
 parameter_types! {
 	/// Messages [`RecordingQueue`] received: `(channel, message)`.
 	pub static Enqueued: Vec<(InChannelId, Vec<u8>)> = Vec::new();
-	/// [`RecordingQueue`]'s `MaxMessageLen`: above the pallet's `MaxMsgLen` by default, so every
+	/// [`RecordingQueue`]'s `MaxMessageLen`: above the pallet's `MaxEncodedLeafSize` by default, so every
 	/// consumed payload fits. The oversize test lowers it.
 	pub static QueueMaxLen: u32 = 2048;
 	/// HRMP channel state [`MockHrmp`] reports for every sibling.

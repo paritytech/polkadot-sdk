@@ -719,7 +719,7 @@ impl cumulus_pallet_spec_messaging::Config for Runtime {
 	type SelfParaId = ParachainInfo;
 	type OtherInherentsWeight = OtherInherentsWeight;
 	type MigrationServiceWeight = ();
-	type MaxMsgLen = ConstU32<102400>;
+	type MaxEncodedLeafSize = ConstU32<102400>;
 	type MaxMessagesPerBlock = ConstU32<256>;
 	type MaxInFlight = ConstU32<128>;
 	// Bound the work from hook-driven sends, which can run without a block-room check.
@@ -728,7 +728,7 @@ impl cumulus_pallet_spec_messaging::Config for Runtime {
 	type MaxBundleStreams = ConstU32<3000>;
 	// Stay below `MaxInFlight` to exercise partial consumption across blocks.
 	type MaxInboundMessagesPerItem = ConstU32<8>;
-	type MaxMessageSize = ConstU32<102400>;
+	type AdvertisedMaxMessageSize = ConstU32<102400>;
 	type MaxQueueFootprint = ConstU32<48>;
 	type QueueFootprint = cumulus_pallet_spec_messaging::QueueFootprintOf<
 		TransformOrigin<MessageQueue, AggregateMessageOrigin, InChannelId, ChannelToSpecMsg>,

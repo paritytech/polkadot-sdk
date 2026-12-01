@@ -158,8 +158,8 @@ fn a_closing_hrmp_channel_diverts_new_xcm_while_it_drains() {
 fn consumed_payloads_fit_the_message_queue() {
 	assert!(
 		pallet_message_queue::MaxMessageLenOf::<Runtime>::get() >=
-			<Runtime as cumulus_pallet_spec_messaging::Config>::MaxMsgLen::get(),
-		"the message queue's `HeapSize` is too small for the pallet's `MaxMsgLen`",
+			<Runtime as cumulus_pallet_spec_messaging::Config>::MaxEncodedLeafSize::get(),
+		"the message queue's `HeapSize` is too small for the pallet's `MaxEncodedLeafSize`",
 	);
 }
 

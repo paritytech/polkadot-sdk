@@ -59,7 +59,7 @@ pub const XCM_CHANNEL_DOMAIN: u8 = 0;
 ///
 /// `EnqueueWeight` maps a payload length to the weight of enqueueing it. Other channels are never
 /// executed as XCM, since XCM runs with the sibling origin; they are dropped. The pallet's
-/// `integrity_test` keeps `MaxMsgLen` within the queue's `MaxMessageLen`.
+/// `integrity_test` keeps `MaxEncodedLeafSize` within the queue's `MaxMessageLen`.
 pub struct EnqueueToXcmQueue<Queue, EnqueueWeight>(PhantomData<(Queue, EnqueueWeight)>);
 
 impl<Queue: EnqueueMessage<InChannelId>, EnqueueWeight: Convert<u32, Weight>> OnSpecMsgData
@@ -77,7 +77,7 @@ impl<Queue: EnqueueMessage<InChannelId>, EnqueueWeight: Convert<u32, Weight>> On
 		let Ok(message) = BoundedSlice::try_from(&data[..]) else {
 			frame_support::defensive!(
 				"spec-msg XCM payload exceeds the queue's `MaxMessageLen`; dropped \
-				 (`MaxMessageLen` must be at least `MaxMsgLen`)"
+				 (`MaxMessageLen` must be at least `MaxEncodedLeafSize`)"
 			);
 			return;
 		};
