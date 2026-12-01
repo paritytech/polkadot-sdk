@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796138293108,
+  "lastUpdate": 1796150909326,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "robertvaneerdewijk@gmail.com",
-            "name": "0xRVE",
-            "username": "0xRVE"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "313647ce0acbfcefea301f05bba4ffec9c9e2bc0",
-          "message": "pallet-revive: fix execution tracer reporting zero gas for plain transfers (#12069)\n\nFixes\n[paritytech/contract-issues#278](https://github.com/paritytech/contract-issues/issues/278).\n\n`Stack::run_call`'s no-code branch was passing `Default::default()` to\n`exit_child_span`, so the execution tracer reported `gas: 0` for any\ntransaction whose destination has no contract code (plain EOA\ntransfers),\neven when the meter had charged an existential deposit. The\ncontract-call\nbranch already reads `frame_meter.total_consumed_gas()` /\n`frame_meter.weight_consumed()` and forwards them — this PR does the\nsame\nat the transaction-meter level for the no-code branch.\n\n## Tests\n\n- New regression test\n`execution_tracing_records_consumption_for_plain_transfer`\n  in `tests/pvm.rs`: transfers to an unfunded account, asserts\n  `trace.gas > 0`. Fails on `master`, passes here.\n- Updated `tracing_works_for_transfers`, which previously asserted the\nbuggy zero via `..Default::default()`, to compare against the\n`bare_call`\n  result's `gas_consumed`.\n\nEnd-to-end: 1500 transfers via `manual-seal-6000` then\n`debug_traceBlockByNumber` → before: every trace `gas: 0`; after: every\ntrace `gas: 200000` (the ED charge).\nhttps://github.com/0xRVE/contract-issue-278\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-22T16:42:18Z",
-          "tree_id": "0cca72a61fa5a2d625f7e65b1a56300a16237006",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/313647ce0acbfcefea301f05bba4ffec9c9e2bc0"
-        },
-        "date": 1779473540315,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.02395864411333332,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007668286880000002,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010360911366666645,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14668506675333334,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "bitfield-distribution",
             "value": 0.025228940819999997,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "luka.ciric2106@gmail.com",
+            "name": "Luka Ciric",
+            "username": "cirko33"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "503f3c4fb5e67a277c1e9e65725c77e9fe7e8889",
+          "message": "accumulate-and-forward: make send_native benchmark measure a successful forward (#13851)\n\nCloses #13129\n\n## What's added\n\n- `send_native` asserts the forward succeeded and the accumulation\naccount is back at ED, so a rolled-back forward fails the benchmark\ninstead of producing the reads-only weight.\n- `BenchmarkHelper` config item on `pallet-accumulate-and-forward`\n(benchmarks only), called before the measured block. `()` is a no-op.\n- `xcm_builder::TeleportForwarderBenchmarkHelper<DeliveryHelper, Dest>`:\nruns `EnsureDelivery` from the source account to `Dest` so the forward's\nsend goes through.\n- Wired into Westend relay, Bridge Hub, Collectives, Coretime and People\nWestend, with the same Asset Hub destination as each runtime's\n`Forwarder`.\n\n## Decisions\n\n- Delivery setup reuses `EnsureDelivery` / `ToParachainDeliveryHelper`,\nthe same path `pallet_xcm`'s `DeliveryHelper` uses, instead of\npallet-specific channel setup.\n- The helper sits in xcm-builder next to\n`TeleportForwarderForAccountId32` and uses the same `AccountId32 {\nnetwork: None }` origin and `FeeReason::InitiateTransfer` as the\nforward.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-01T14:51:54Z",
+          "tree_id": "331d5533919a91934d7779b827a61cac2ff25466",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/503f3c4fb5e67a277c1e9e65725c77e9fe7e8889"
+        },
+        "date": 1796150877156,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007465053306666668,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.02486235374,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14329602982666684,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.009883343026666635,
             "unit": "seconds"
           }
         ]
