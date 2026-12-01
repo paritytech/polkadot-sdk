@@ -100,7 +100,9 @@ The equation can drift in three cases:
 
 The first and the third are detected by comparing the Parachain Service
 balance with the Asset Hub supply plus `Unclaimed`, and fixed by governance
-with `force_mint`; the second is prevented by the log bound (§3.4).
+with the `pallet-assets` call `mint`, dispatched as custody (§3.1); the
+second is prevented by the log bound (§3.4). A difference in the other
+direction is fixed the same way with `burn`.
 
 A deferred transfer is discarded if its destination was ejected before it
 was accumulated. The units are burned on JAM. The equation still holds; the
@@ -209,8 +211,8 @@ After JAM launch, governance checks that the Parachain Service's regular
 balance, read from public JAM state at a defined block, equals the Asset Hub
 supply (§3.1), and records that block with `attest(anchor)`. The pallet
 stores the anchor. Until attested, every call tied to JAM state (`release`,
-`redeem`, `force_resolve`, `force_mint`) is rejected with `NotAttested`.
-`grant` works before `attest`.
+`redeem`, `force_resolve`) is rejected with `NotAttested`. `grant` works
+before `attest`.
 
 ```rust
 /// The header hash of the JAM block whose state the balances were checked
@@ -350,7 +352,6 @@ enum Event {
     /// A beneficiary's unclaimed balance was claimed.
     Claimed { beneficiary: AccountId, amount: Balance },
     BudgetGranted { beneficiary: AccountId, amount: Balance },
-    ForceMinted { anchor: Anchor, beneficiary: AccountId, amount: Balance },
     Paused,
     Resumed,
 }
@@ -387,12 +388,6 @@ fn pause();
 
 /// Clears the pallet pause flag. Origin: governance (Root).
 fn resume();
-
-/// Corrects the Asset Hub supply (§2): an unrecorded return or a holder's
-/// burn. Origin: governance (Root). Mints `amount` to `beneficiary`.
-/// `anchor` is the JAM block whose balances show the difference; it is
-/// reported in `ForceMinted`.
-fn force_mint(anchor: Anchor, beneficiary: AccountId, amount: Balance);
 
 /// Resolves an operation whose outcome will never arrive, for example after
 /// a forced head (§7). Origin: governance (Root). Sets it to `Confirmed`
