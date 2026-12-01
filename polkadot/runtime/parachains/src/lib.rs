@@ -52,7 +52,7 @@ mod ump_tests;
 
 extern crate alloc;
 
-pub use origin::{ensure_parachain, Origin};
+pub use origin::{ensure_parachain, EnsureParachain, Origin};
 pub use paras::{ParaLifecycle, UpgradeStrategy};
 use polkadot_primitives::{HeadData, Id as ParaId, ValidationCode};
 use sp_arithmetic::traits::Saturating;

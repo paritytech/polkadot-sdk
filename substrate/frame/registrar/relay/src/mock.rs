@@ -217,7 +217,7 @@ impl pallet_registrar_relay::Config for Test {
 	type MaxPendingRegistrations = ConstU32<MAX_PENDING>;
 	type CodeUpgradeValidPeriod = ConstU32<CODE_UPGRADE_VALID_PERIOD>;
 	type UnsignedPriority = ConstU64<100>;
-	type RelayOrigin = pallet_registrar_relay::EnsureParachain<RuntimeOrigin>;
+	type RelayOrigin = polkadot_runtime_parachains::EnsureParachain<RuntimeOrigin>;
 	type MaxRequestsPerWindow = ConstU32<MAX_REQUESTS_PER_WINDOW>;
 	type RequestWindow = ConstU32<REQUEST_WINDOW>;
 	type WeightInfo = ();
