@@ -220,7 +220,8 @@ impl<T: Config> Origin<T> {
 /// call.
 #[derive(DebugNoBound)]
 pub enum CallResources<T: Config> {
-	/// Resources are not limited
+	/// The caller sets no limit, so the callee gets as much of the caller's remaining resources as
+	/// the EIP-150 63/64 rule allows.
 	NoLimits,
 	/// Resources encoded using their actual values.
 	WeightDeposit { weight: Weight, deposit_limit: BalanceOf<T> },
@@ -285,7 +286,9 @@ pub trait Ext: PrecompileWithInfoExt {
 
 	/// Set the immutable data of the current contract.
 	///
-	/// Returns `Err(InvalidImmutableAccess)` if not called from a constructor.
+	/// Returns `Err(InvalidImmutableAccess)` if not called from a constructor. The value is
+	/// stored under the address of the contract being constructed and a later call overwrites
+	/// it, so an instantiation stores at most one value.
 	///
 	/// Note: Requires &mut self to access the contract info.
 	fn set_immutable_data(&mut self, data: ImmutableData) -> Result<(), DispatchError>;
@@ -1137,8 +1140,7 @@ where
 						if let Some(info) = info {
 							CachedContract::Cached(info)
 						} else {
-							let info = ContractInfo::new(&address, 0u32.into(), H256::zero())?;
-							CachedContract::Cached(info)
+							CachedContract::Cached(ContractInfo::new_for_precompile(&address))
 						}
 					},
 					// A precompile address can never be delegated: skip the `code_address`
@@ -1212,11 +1214,7 @@ where
 						},
 					)
 				};
-				let contract = ContractInfo::new(
-					&address,
-					<System<T>>::account_nonce(&sender),
-					*executable.code_hash(),
-				)?;
+				let contract = ContractInfo::new(&address, account_nonce, *executable.code_hash())?;
 				(
 					T::AddressMapper::to_fallback_account_id(&address),
 					CachedContract::Cached(contract),
