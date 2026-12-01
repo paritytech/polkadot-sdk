@@ -31,7 +31,8 @@ doc:
     `AdditionalInherentCode::on_finalize_block`.
 
     `ConsumedStreams` and `MessagingInherentData` drop the reserved broadcast `events` maps, and
-    `BroadcastId` is removed. They return with broadcast support.
+    `BroadcastId` is removed. Only `StreamId::Channel` and `StreamId::Ack` decode on the wire
+    and as commitment-tree keys.
 crates:
 - name: cumulus-pallet-spec-messaging
   bump: minor

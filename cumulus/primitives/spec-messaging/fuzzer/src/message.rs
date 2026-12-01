@@ -58,7 +58,7 @@ pub fn stream_id(s: usize) -> StreamId {
 	match s {
 		0 => StreamId::Channel { recipient, domain: 0, num: 0 },
 		1 => StreamId::Channel { recipient, domain: 0, num: 1 },
-		2 => StreamId::Broadcast { domain: 0, subdomain: 0, num: 0 },
+		2 => StreamId::Ack { recipient, domain: 0, num: 0 },
 		_ => StreamId::Channel { recipient, domain: 0, num: 2 },
 	}
 }

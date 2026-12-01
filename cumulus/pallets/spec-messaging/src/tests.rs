@@ -1523,7 +1523,10 @@ fn registers_leave_a_new_source_slot_for_channels_in_a_nearly_full_bundle() {
 		let ch = InChannelId { sender: 3000u32.into(), ..in_channel() };
 		accept(ch);
 		fill_bundle_streams(MAX_COMMITMENT_ENTRIES - 1, |i| {
-			(ParaId::from(5000 + i), StreamId::Broadcast { domain: 0, subdomain: 0, num: 0 })
+			(
+				ParaId::from(5000 + i),
+				StreamId::Channel { recipient: SelfParaId::get(), domain: 0, num: 0 },
+			)
 		});
 		let new = out_channel();
 		let existing = OutChannelId { recipient: 5000u32.into(), ..new };
@@ -1725,7 +1728,10 @@ fn a_new_source_over_the_commitment_cap_is_rejected() {
 		accept(ch);
 		SpecMessaging::roll_over();
 		fill_bundle_streams(polkadot_primitives::v9::MAX_COMMITMENT_ENTRIES, |i| {
-			(ParaId::from(5000 + i), StreamId::Broadcast { domain: 0, subdomain: 0, num: 0 })
+			(
+				ParaId::from(5000 + i),
+				StreamId::Channel { recipient: SelfParaId::get(), domain: 0, num: 0 },
+			)
 		});
 
 		let mut inherent = InherentData::new();

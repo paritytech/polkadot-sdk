@@ -19,7 +19,7 @@
 use super::*;
 use alloc::vec;
 use cumulus_primitives_spec_messaging::{
-	streams_root::gen_stream_proof_from_nodes, PrivateKind, StreamsTree, STREAM_ID_LEN,
+	streams_root::gen_stream_proof_from_nodes, StreamsTree, STREAM_ID_LEN,
 };
 use frame_benchmarking::v2::*;
 use frame_support::traits::{EnsureOrigin, Hooks};
@@ -66,15 +66,10 @@ fn assert_bundle_full<T: Config>() {
 	assert_eq!(BundleStreams::<T>::get().len() as u32, T::MaxBundleStreams::get());
 }
 
-/// A private stream, with `index` spread over the high bits so streams share few tree nodes.
+/// Spread recipients over the high bits so the benchmarked streams share few tree nodes.
 fn deep_stream(index: u32) -> StreamId {
-	let mut body = [0u8; 7];
-	body[..4].copy_from_slice(&index.reverse_bits().to_be_bytes());
-	StreamId::Private { kind: PrivateKind::new(0x80).expect("in range; qed"), body }
+	StreamId::Channel { recipient: index.reverse_bits().into(), domain: 0, num: 0 }
 }
-
-/// Path depth a channel or ack stream loses to kind-byte flips that make an invalid key.
-const CHANNEL_KIND_LOSS: u32 = 6;
 
 /// The valid keys one bit away from `stream`, skipping the bits in `skip`. Each splits `stream`'s
 /// path at its own bit.
@@ -90,10 +85,10 @@ fn neighbours(stream: StreamId, skip: &[u8]) -> Vec<StreamId> {
 		.collect()
 }
 
-/// Fold `streams` into the node cache, each with neighbours so its path is 64 nodes deep, less
-/// the `CHANNEL_KIND_LOSS` for a channel or ack stream.
+/// Give every benchmarked stream a neighbour at each bit where valid keys can differ.
 fn build_deep_tree<T: Config>(streams: &[StreamId]) {
-	let depth = STREAM_ID_LEN as u32 * 8;
+	// Channel and Ack share the first seven bits of the kind byte.
+	let depth = STREAM_ID_LEN as u32 * 8 - 7;
 	let shape = StreamsTree::from_entries(&streams.iter().map(|s| (*s, Hash::zero())).collect());
 	let mut touched = BTreeMap::new();
 	for stream in streams {
@@ -106,7 +101,7 @@ fn build_deep_tree<T: Config>(streams: &[StreamId]) {
 	}
 	if !touched.is_empty() {
 		Pallet::<T>::fold_into_tree(&touched).expect("an empty cache folds; qed");
-		assert!(longest_path::<T>(touched.keys()) >= depth - CHANNEL_KIND_LOSS);
+		assert_eq!(longest_path::<T>(touched.keys()), depth);
 	}
 }
 
@@ -452,7 +447,7 @@ mod benchmarks {
 	}
 
 	/// The end-of-block work for `k` streams with one send each. Every frontier is wide, and every
-	/// stream's path in the tree is 64 deep.
+	/// stream has a maximum-depth path.
 	#[benchmark(pov_mode = Measured)]
 	fn commit_sends(k: Linear<0, 16>) {
 		let sends: Vec<StreamId> = (0..k).map(deep_stream).collect();
@@ -471,8 +466,7 @@ mod benchmarks {
 		assert_eq!(Pallet::<T>::current_streams_root().is_some(), k > 0);
 	}
 
-	/// The end-of-block work for `p` register publishes, each on its own stream, with a path
-	/// 64 deep.
+	/// The end-of-block work for `p` register publishes, each on its own maximum-depth path.
 	#[benchmark(pov_mode = Measured)]
 	fn commit_publishes(p: Linear<0, 16>) {
 		let channels: Vec<InChannelId> = (0..p)

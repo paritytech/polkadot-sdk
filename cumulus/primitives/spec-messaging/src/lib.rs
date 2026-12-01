@@ -63,7 +63,7 @@ pub use mmr::{
 	leaf_hash, leaf_hash_with_version, FrontierFull, MessagePosition, MmrExtensionProof,
 	MmrFrontier, MmrRoot, ProofError,
 };
-pub use stream::{PrivateKind, StreamId, STREAM_ID_LEN};
+pub use stream::{StreamId, STREAM_ID_LEN};
 pub use streams_root::{
 	InnerNode, NodeKey, NodeLookup, NodeStore, StreamProof, StreamsRoot, StreamsTree, TreeChild,
 	TreeError, TreeRootEntry,
