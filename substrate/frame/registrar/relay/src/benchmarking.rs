@@ -265,7 +265,8 @@ mod benchmarks {
 		Ok(())
 	}
 
-	/// Relaying a para's request. Dominated by the head data it carries.
+	/// Relaying a para's request. Setting the head is the worst case: it carries the head data and
+	/// is the only request with a check of its own.
 	#[benchmark]
 	fn relay(h: Linear<0, { T::MaxHeadDataSize::get() }>) -> Result<(), BenchmarkError> {
 		let origin =
