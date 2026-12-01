@@ -563,7 +563,8 @@ pub trait DefaultChildStorage {
 	///
 	/// Returns a `Vec<u8>` that holds the SCALE encoded hash.
 	///
-	/// Unlike version 2, it never writes the child root into the main storage. It also returns the
+	/// Unlike version 2, it takes no state version: the trie layout follows the runtime's state
+	/// version. It never writes the child root into the main storage. It also returns the
 	/// current root after a mid-block `storage::root`, where version 2 returns a stale one. See
 	/// [`sp_externalities::Externalities::child_storage_root_v3`].
 	///
@@ -575,10 +576,9 @@ pub trait DefaultChildStorage {
 	fn root(
 		&mut self,
 		storage_key: PassFatPointerAndRead<&[u8]>,
-		version: PassAs<StateVersion, u8>,
 	) -> AllocateAndReturnFatPointer<Vec<u8>> {
 		let child_info = ChildInfo::new_default(storage_key);
-		self.child_storage_root_v3(&child_info, version)
+		self.child_storage_root_v3(&child_info)
 	}
 
 	/// Child storage key iteration.

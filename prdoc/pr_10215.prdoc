@@ -24,7 +24,7 @@ doc:
       Version 1 keeps it, so the block's root and storage transaction can miss the append.
     - default_child_storage::root version 3 never writes the child root into the main
       storage overlay and does not return a stale root after a mid-block storage::root.
-      Version 2 does both.
+      Version 2 does both. Version 3 takes no state version; it uses the runtime's.
     - storage_proof_size version 2 adds the estimation.
 
     The bodies of the old and the new versions are separate, callable items:

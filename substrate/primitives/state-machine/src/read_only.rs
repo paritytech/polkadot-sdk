@@ -200,11 +200,7 @@ where
 		unimplemented!("child_storage_root_with_version is not supported in ReadOnlyExternalities")
 	}
 
-	fn child_storage_root_v3(
-		&mut self,
-		_child_info: &ChildInfo,
-		_state_version: StateVersion,
-	) -> Vec<u8> {
+	fn child_storage_root_v3(&mut self, _child_info: &ChildInfo) -> Vec<u8> {
 		unimplemented!("child_storage_root_v3 is not supported in ReadOnlyExternalities")
 	}
 

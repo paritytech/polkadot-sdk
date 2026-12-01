@@ -390,8 +390,7 @@ impl Ctx {
 				);
 			},
 			Op::ChildRoot(c) => {
-				let _ =
-					with_ext(|ext| ext.child_storage_root_v3(&child_info(*c), self.root_version));
+				let _ = with_ext(|ext| ext.child_storage_root_v3(&child_info(*c)));
 			},
 			Op::Tx(ops, outcome) => {
 				storage::start_transaction();

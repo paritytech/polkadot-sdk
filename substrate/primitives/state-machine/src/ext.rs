@@ -560,16 +560,12 @@ where
 		root.encode()
 	}
 
-	fn child_storage_root_v3(
-		&mut self,
-		child_info: &ChildInfo,
-		state_version: StateVersion,
-	) -> Vec<u8> {
+	fn child_storage_root_v3(&mut self, child_info: &ChildInfo) -> Vec<u8> {
 		let _guard = guard();
 
 		let (root, _cached) = self
 			.overlay
-			.child_storage_root_without_overlay_write(child_info, self.backend, state_version)
+			.child_storage_root_without_overlay_write(child_info, self.backend, self.state_version)
 			.expect(EXT_NOT_ALLOWED_TO_FAIL);
 
 		trace!(
@@ -1600,7 +1596,7 @@ mod tests {
 				state_version,
 				|ext, _| {
 					let _ = ext.kill_child_storage(&child_info, None, None);
-					ext.child_storage_root_v3(&child_info, state_version);
+					ext.child_storage_root_v3(&child_info);
 					ext.place_child_storage(&child_info, vec![0x77], Some(vec![7u8; 64]));
 				},
 			);
@@ -1623,7 +1619,7 @@ mod tests {
 						start_host_transaction(ext, recorder);
 						rollback_host_transaction(ext, recorder);
 					}
-					ext.child_storage_root_v3(&child_info, StateVersion::V1);
+					ext.child_storage_root_v3(&child_info);
 				},
 			)
 		});
@@ -1649,7 +1645,7 @@ mod tests {
 						start_host_transaction(ext, recorder);
 						rollback_host_transaction(ext, recorder);
 					}
-					ext.child_storage_root_v3(&child_info, StateVersion::V1);
+					ext.child_storage_root_v3(&child_info);
 				},
 			)
 		});
@@ -1872,6 +1868,23 @@ mod tests {
 		.as_ref()
 		.to_vec();
 		assert_eq!(root_v0, expected_v0);
+	}
+
+	#[test]
+	fn child_storage_root_v3_follows_configured_state_version() {
+		let backend = TestBackend::default();
+		let child_info = ChildInfo::new_default(b"Child1");
+		let value = vec![0x42; sp_core::storage::TRIE_VALUE_NODE_THRESHOLD as usize + 1];
+
+		let [root_v0, root_v1] = [StateVersion::V0, StateVersion::V1].map(|state_version| {
+			let mut overlay = OverlayedChanges::default();
+			let mut ext = TestExt::new(&mut overlay, &backend, None, state_version);
+			ext.place_child_storage(&child_info, b"key".to_vec(), Some(value.clone()));
+			let root = ext.child_storage_root_v3(&child_info);
+			assert_eq!(root, ext.child_storage_root_with_version(&child_info, state_version));
+			root
+		});
+		assert_ne!(root_v0, root_v1);
 	}
 
 	mod estimation_panic {
