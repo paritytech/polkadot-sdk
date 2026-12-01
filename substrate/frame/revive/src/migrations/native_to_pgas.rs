@@ -34,10 +34,10 @@
 //! rows cannot be rebuilt from it in general. The one case where they can is a pallet account
 //! with no rows and no PGAS on hold: every code deposit was then paid in native, and phase 1
 //! first records the uploader's deposit under [`crate::NativeDepositOf`] for each code. A code
-//! deposit is charged to the transaction origin, and neither the pallet account nor a contract
-//! signs transactions, so the deposits the genesis build records for the code of the contracts it
-//! places, owned by the pallet account or by the contract itself, get no row. Phase 1 then
-//! reconciles the pallet account against the rows it wrote, which leaves the native hold in place.
+//! deposit is charged to the transaction origin, and code placed by the genesis config holds no
+//! code deposit, so code owned by the pallet account, or by a contract that runs it, gets no row.
+//! Phase 1 then reconciles the pallet account against the rows it wrote, which leaves the native
+//! hold in place.
 //!
 //! Phase 2 iterates [`crate::AccountInfoOf`] and reconciles the `StorageDepositReserve` hold of
 //! every contract and of every EIP-7702 delegated account. A deposit that has no row was paid in
@@ -676,9 +676,9 @@ impl<T: Config> Migration<T> {
 
 	/// Whether rebuilding the rows credits the deposit of the code at `hash` to its `owner`.
 	///
-	/// A code deposit is charged to the transaction origin. The genesis build records a deposit
-	/// without charging one, with the pallet account as owner of PVM code and the contract itself
-	/// as owner of EVM code. Such an entry gets no row:
+	/// A code deposit is charged to the transaction origin. Code placed by the genesis config
+	/// holds no code deposit. Its owner is the pallet account for PVM code and the contract itself
+	/// for EVM code. Such an entry gets no row:
 	///
 	/// - The owner is the pallet account.
 	/// - The owner is a contract whose own code is the code at `hash`.
@@ -690,9 +690,10 @@ impl<T: Config> Migration<T> {
 		if *owner == Pallet::<T>::account_id() {
 			return false;
 		}
-		let owner_runs_this_code =
-			AccountInfoOf::<T>::get(T::AddressMapper::to_address(owner)).is_some_and(|info| {
-				matches!(info.account_type, AccountType::Contract(contract) if contract.code_hash == *hash)
+		let owner_runs_this_code = AccountInfoOf::<T>::get(T::AddressMapper::to_address(owner))
+			.is_some_and(|info| match info.account_type {
+				AccountType::Contract(contract) => contract.code_hash == *hash,
+				_ => false,
 			});
 		!owner_runs_this_code
 	}

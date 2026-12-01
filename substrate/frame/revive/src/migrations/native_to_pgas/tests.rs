@@ -1065,8 +1065,7 @@ fn new_test_ext_with_genesis_contracts(
 	ExtBuilder::default().genesis_config(Some(config)).build()
 }
 
-/// The code deposit the genesis build records for the contract at `address`, with its code hash
-/// and owner.
+/// The code hash of the contract at `address` and the owner and deposit of its `CodeInfoOf` entry.
 fn genesis_code_info(address: H160) -> (H256, AccountId32, u128) {
 	let account = AccountInfoOf::<Test>::get(address).expect("the genesis build stores it");
 	let AccountType::Contract(contract) = account.account_type else {
@@ -1076,13 +1075,12 @@ fn genesis_code_info(address: H160) -> (H256, AccountId32, u128) {
 	(contract.code_hash, info.owner().clone(), info.deposit())
 }
 
-/// On a chain whose genesis config placed a PVM and an EVM contract, the genesis build recorded a
-/// code deposit for each without charging one. The rows are rebuilt for the code a signed account
-/// uploaded and paid in native only. The `try-runtime` checks and `try_state` pass, and a second
-/// run writes nothing.
+/// On a chain whose genesis config placed a PVM and an EVM contract, whose code holds no code
+/// deposit, the rows are rebuilt only for the code a signed account uploaded and paid in native.
+/// The `try-runtime` checks and `try_state` pass, and a second run writes nothing.
 #[cfg(feature = "try-runtime")]
 #[test]
-fn rebuild_skips_code_deposits_the_genesis_build_recorded() {
+fn rebuild_skips_code_placed_by_the_genesis_config() {
 	use pallet_revive_fixtures::compile_module;
 	use sp_runtime::StateVersion;
 
