@@ -1,0 +1,9 @@
+title: 'sc-executor-polkavm: return an error for host functions with too many arguments'
+doc:
+- audience: Node Dev
+  description: |-
+    Calling a host function which needs more argument registers than PolkaVM provides now fails
+    with an error instead of panicking.
+crates:
+- name: sc-executor-polkavm
+  bump: patch
