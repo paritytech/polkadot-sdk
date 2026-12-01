@@ -67,9 +67,9 @@ fn check_genesis_parameters(details: &PGASAssetDetails) -> Result<(), &'static s
 
 /// Creates the PGAS asset with the parameters of the genesis preset when it does not exist.
 ///
-/// The v4 migration of `pallet_revive` converts native storage deposits into this asset and its
-/// `pre_upgrade` requires the asset. The single-block migrations of an upgrade run before the
-/// multi-block migrations start, so the asset exists when v4 runs.
+/// The multi-block migration `native_to_pgas` of `pallet_revive` converts native storage deposits
+/// into this asset and fails without it. The single-block migrations of an upgrade run before the
+/// multi-block migrations start, so the asset exists when `native_to_pgas` runs.
 ///
 /// The asset is created with `force_create` from the root origin, which takes no deposit, in its
 /// own storage layer, so a failed creation leaves nothing behind. Its owner, issuer, admin and

@@ -1599,6 +1599,9 @@ impl pallet_migrations::Config for Runtime {
 		pallet_revive::migrations::v3::Migration<Runtime>,
 		pallet_revive::migrations::v4::Migration<Runtime>,
 		pallet_revive::migrations::v5::Migration<Runtime>,
+		// After every versioned revive migration: converts the native deposits paid before
+		// `PGasDeposit` was configured.
+		pallet_revive::migrations::native_to_pgas::Migration<Runtime>,
 	);
 	// Benchmarks need mocked migrations to guarantee that they succeed.
 	#[cfg(feature = "runtime-benchmarks")]
@@ -2008,8 +2011,8 @@ pub type Migrations = (
 	// Moves `MaxCollators` to `CollatorDraw` and draws the collators again under the default cap.
 	pallet_validator_collators::migrations::v1::MigrateV0ToV1<Runtime>,
 	// unreleased
-	// Creates the PGAS asset if it does not exist, before `pallet_revive`'s v4 multi-block
-	// migration converts deposits into it.
+	// Creates the PGAS asset if it does not exist, before `pallet_revive`'s multi-block migration
+	// `native_to_pgas` converts deposits into it.
 	CreatePGASAsset,
 );
 
