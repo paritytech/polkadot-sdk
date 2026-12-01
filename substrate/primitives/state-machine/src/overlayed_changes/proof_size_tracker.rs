@@ -93,7 +93,8 @@ pub type DeltaKeys<K> = HashMap<K, DeltaKeyOp, KeyHashBuilder>;
 /// that later removals depend on. The trie therefore accumulates removals across size estimation
 /// calls.
 ///
-/// The nodes only a transaction's snapshot kept alive are freed when the transaction ends.
+/// A transaction snapshots the estimation trie, if there is one, so a rollback can restore it.
+/// When the transaction ends, the nodes kept only for that snapshot are freed.
 pub struct ProofSizeTracker<K, H: Hasher> {
 	/// Stack of parent transaction layers (outermost first).
 	layers: Vec<TransactionLayer<K, H>>,

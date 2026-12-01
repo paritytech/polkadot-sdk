@@ -240,7 +240,7 @@ struct StorageTransactionCache<H: Hasher> {
 	transaction_storage_root: H::Out,
 	/// The state version that was used to compute the transaction and the root.
 	state_version: StateVersion,
-	/// The root of every child trie with changes, keyed by its storage key.
+	/// The root of every changed child trie, keyed by its storage key.
 	child_roots: BTreeMap<StorageKey, H::Out>,
 }
 

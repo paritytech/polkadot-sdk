@@ -185,14 +185,13 @@ pub struct StorageParams {
 	#[arg(long)]
 	pub random_seed: Option<u64>,
 
-	/// Number of record_proof_for_dirty_keys calls per batch.
+	/// How many times per batch to run the PoV size estimation that storage weight reclaim runs
+	/// after each extrinsic. Its time is included in the measured write time.
 	///
-	/// If set to 0, compute calls are disabled. If set to a value N > 0, the compute will be
-	/// called up to N times per batch_size, distributing the calls evenly across the batch.
-	/// For example, with batch_size=100 and estimation_batch_size=4, the compute will be called
-	/// every 25 writes.
+	/// 0 disables it. N > 0 runs it N times per batch, spread evenly over the batch's writes:
+	/// with `--batch-size 100` and `--estimation-batch-size 4` it runs after every 25 writes.
 	///
-	/// Must be 0 or <= batch_size.
+	/// Must be at most `--batch-size`.
 	#[arg(long, default_value_t = 0)]
 	pub estimation_batch_size: usize,
 }
