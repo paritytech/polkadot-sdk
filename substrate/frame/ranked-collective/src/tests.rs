@@ -20,7 +20,9 @@
 use std::collections::BTreeMap;
 
 use frame_support::{
-	assert_noop, assert_ok, derive_impl, parameter_types,
+	assert_noop, assert_ok, derive_impl,
+	dispatch::Pays,
+	parameter_types,
 	traits::{ConstU16, EitherOf, MapSuccess, Polling},
 };
 use sp_core::Get;
@@ -711,4 +713,62 @@ fn tally_approval_does_not_overflow() {
 	// `ayes` and `nays` accrue saturatingly, so their sum can exceed `Votes`.
 	let tally: TallyOf<Test> = Tally::from_parts(1, Votes::MAX, Votes::MAX);
 	assert_eq!(tally.approval(0), Perbill::from_rational(1u32, 2));
+}
+
+#[test]
+fn try_state_index_detects_missing_index_to_id_entry() {
+	ExtBuilder::default().build_and_execute(|| {
+		assert_ok!(Club::add_member(RuntimeOrigin::root(), 1));
+		assert_ok!(Club::do_try_state());
+
+		// Corrupt the pair: `IdToIndex` points at a member index that `IndexToId` no
+		// longer contains. `do_try_state` must report the broken invariant instead of
+		// panicking.
+		let index = IdToIndex::<Test>::get(0, 1).expect("member has an index");
+		IndexToId::<Test>::remove(0, index);
+		assert!(Club::do_try_state().is_err());
+		IndexToId::<Test>::insert(0, index, 1u64);
+	});
+}
+
+#[test]
+fn vote_fee_semantics_and_completed_poll() {
+	ExtBuilder::default().build_and_execute(|| {
+		assert_ok!(Club::add_member(RuntimeOrigin::root(), 1));
+		assert_ok!(Club::promote_member(RuntimeOrigin::root(), 1));
+
+		// First vote on a poll is free; changing it pays.
+		let info = Club::vote(RuntimeOrigin::signed(1), 3, true).unwrap();
+		assert_eq!(info.pays_fee, Pays::No);
+		let info = Club::vote(RuntimeOrigin::signed(1), 3, false).unwrap();
+		assert_eq!(info.pays_fee, Pays::Yes);
+
+		// Poll 1 is completed.
+		assert_noop!(Club::vote(RuntimeOrigin::signed(1), 1, true), Error::<Test>::NotPolling);
+	});
+}
+
+#[test]
+fn cleanup_poll_removes_votes_and_waives_fee_when_empty() {
+	ExtBuilder::default().build_and_execute(|| {
+		for who in [1, 2, 3] {
+			assert_ok!(Club::add_member(RuntimeOrigin::root(), who));
+			assert_ok!(Club::promote_member(RuntimeOrigin::root(), who));
+		}
+		assert_ok!(Club::vote(RuntimeOrigin::signed(1), 3, true));
+		assert_ok!(Club::vote(RuntimeOrigin::signed(2), 3, false));
+		assert_ok!(Club::vote(RuntimeOrigin::signed(3), 3, true));
+		Polls::set(
+			vec![(1, Completed(1, true)), (2, Completed(2, false)), (3, Completed(3, true))]
+				.into_iter()
+				.collect(),
+		);
+
+		assert_ok!(Club::cleanup_poll(RuntimeOrigin::signed(4), 3, 10));
+		assert_eq!(Voting::<Test>::iter_prefix(3).count(), 0);
+
+		// Nothing left to remove: the fee is waived.
+		let info = Club::cleanup_poll(RuntimeOrigin::signed(4), 3, 10).unwrap();
+		assert_eq!(info.pays_fee, Pays::Yes);
+	});
 }
