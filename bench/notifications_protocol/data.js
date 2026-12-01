@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796160562636,
+  "lastUpdate": 1796165114934,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -274367,6 +274367,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 2515545604,
             "range": "± 20156647",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "alex.theissen@me.com",
+            "name": "Alexander Theißen",
+            "username": "athei"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "acdc1abcb11a13dc375eaa99ea5f524dc47149f8",
+          "message": "[pallet-revive] Charge the eth revert event explicitly instead of a benchmark-only deposit (#13836)\n\nWith `runtime-benchmarks` enabled, every successful eth transaction\ndeposits a dummy `EthExtrinsicRevert { BenchmarkingError }` event (since\n#10120), so that the `eth_*` benchmarks measure the revert event their\nweights pre-charge. The feature changes what a transaction does, which\nbreaks the pallet's rule that [Cargo features are purely\nadditive](https://github.com/paritytech/polkadot-sdk/blob/ba0c73c068b3f7125cc89c2732d4e68f8c12c128/substrate/frame/revive/AGENTS.md#L31-L37).\n\n## Motivation\n\n- On a runtime built with `runtime-benchmarks`, eth-rpc reports every\nsuccessful eth transaction as failed. It marks a transaction as reverted\nwhen its extrinsic has an `EthExtrinsicRevert` event.\n- Tests cannot assert on the events of a successful eth transaction\nwithout a workaround:\n- `test_utils::eth_extrinsic_revert()` filters the dummy event out under\n`runtime-benchmarks`.\n- `rolled_back_batch_all_keeps_a_mirrored_transfer_off_the_receipt` on\nasset-hub-westend is compiled out under the feature.\n- Without the filter, 24 of the 49 `emitter_logs` and\n`receipt_size_limit` tests fail on master with `--features\nruntime-benchmarks`.\n- The cost of the revert event is hidden in the benchmarked base of the\n`eth_*` calls. With an explicit `deposit_eth_extrinsic_revert_event()`\nterm, the pre-charge and its refund are visible in the weight\nannotation.\n\n## Changes\n\n- Remove the dummy deposit from `with_ethereum_context`.\n- `eth_call`, `eth_instantiate_with_code` and `eth_substrate_call`\ncharge `deposit_eth_extrinsic_revert_event()` explicitly in their weight\nannotation and refund it on success.\n- `eth_substrate_call` used to keep the event weight on success. It now\nrefunds it like the other two.\n- Remove the dummy event filter from\n`test_utils::eth_extrinsic_revert()` and the `runtime-benchmarks` gate\non the asset-hub-westend test\n`rolled_back_batch_all_keeps_a_mirrored_transfer_off_the_receipt`.\n- New tests: `eth_instantiate_with_code_charges_revert_event_on_revert`\n(Solc, Resolc) and `eth_substrate_call_charges_revert_event_on_failure`.\n- `eth_substrate_call` has regenerated weights: 3.5 us lower on dev, 4.1\nus lower on asset-hub-westend.\n- `eth_call` and `eth_instantiate_with_code` keep master's weights.\nThose include the event in their base, so they overcharge by one event\n(about 3.2 us on dev, 3.6 us on asset-hub-westend) until they are\nbenchmarked again.\n\n## Validation\n\n`cargo nextest run -p pallet-revive --retries 0 --no-fail-fast`, real\nfixture build:\n\n| Run | master | this PR |\n|---|---|---|\n| `--features runtime-benchmarks`, `emitter_logs` +\n`receipt_size_limit`, filter removed | 24 of 49 fail | 49 pass |\n| `--features runtime-benchmarks`, full suite | | 1457 pass |\n| default features, full suite | | 1222 pass |\n\n`rolled_back_batch_all_keeps_a_mirrored_transfer_off_the_receipt` passes\nwith `--features runtime-benchmarks`.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-01T18:55:26Z",
+          "tree_id": "1ecdee2219a997bc10eeb7db6f514fa5aba6a4aa",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/acdc1abcb11a13dc375eaa99ea5f524dc47149f8"
+        },
+        "date": 1796165075995,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 4109615,
+            "range": "± 25274",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 301792,
+            "range": "± 2871",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 4191278,
+            "range": "± 33576",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 375579,
+            "range": "± 1755",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 4882719,
+            "range": "± 19226",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 889078,
+            "range": "± 8104",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 10363665,
+            "range": "± 35267",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 4850065,
+            "range": "± 80605",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 43601757,
+            "range": "± 707749",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 37781234,
+            "range": "± 375454",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 343375994,
+            "range": "± 5022815",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 293102207,
+            "range": "± 2066131",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 2511174956,
+            "range": "± 10542261",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 2278698429,
+            "range": "± 15644425",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 3384375,
+            "range": "± 19542",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 1874459,
+            "range": "± 17567",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 3476818,
+            "range": "± 16957",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 1962645,
+            "range": "± 10065",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 4106621,
+            "range": "± 18858",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2256069,
+            "range": "± 10579",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 7786474,
+            "range": "± 55899",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 5244646,
+            "range": "± 29920",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 38305696,
+            "range": "± 301671",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 37011566,
+            "range": "± 614778",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 321051058,
+            "range": "± 3227241",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 286084395,
+            "range": "± 1918824",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 2597943403,
+            "range": "± 48942646",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 2304346266,
+            "range": "± 24955922",
             "unit": "ns/iter"
           }
         ]
