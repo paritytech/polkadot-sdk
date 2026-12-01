@@ -3422,7 +3422,6 @@ mod remote_test {
 		type CodeInfoOf = StorageMap<Revive, Identity, H256, CodeInfoHead>;
 		/// `NativeDepositOf` before v5.
 		mod before {
-			use asset_hub_westend_runtime::Revive;
 			use frame_support::{pallet_prelude::ValueQuery, storage_alias, Identity};
 			use parachains_common::{AccountId, Balance};
 
