@@ -39,7 +39,8 @@ const DEFAULT_BAN_TIME_SECS: u64 = 30 * 60;
 /// Reason why a transaction was banned by the pool rotator.
 ///
 /// The ban reason determines whether a ban can be automatically lifted by mempool revalidation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Reasons are ordered by strength: re-banning never replaces a reason with a weaker one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BanReason {
 	/// Transaction was banned because it failed runtime validation (e.g., `InvalidTransaction`).
 	///
@@ -107,6 +108,7 @@ impl<Hash: hash::Hash + Eq + Clone> PoolRotator<Hash> {
 		let mut banned = self.banned_until.write();
 
 		for hash in hashes {
+			let reason = banned.get(&hash).map_or(reason, |(_, existing)| reason.max(*existing));
 			banned.insert(hash, (*now + self.ban_time, reason));
 		}
 
@@ -314,6 +316,54 @@ mod tests {
 		assert!(!rotator.is_banned(&1u64));
 		assert!(!rotator.is_banned(&2u64));
 		assert!(rotator.is_banned(&3u64));
+	}
+
+	#[test]
+	fn validation_ban_does_not_downgrade_limits_enforced_ban_on_clear() {
+		let rotator = rotator();
+		let now = Instant::now();
+		rotator.ban(&now, iter::once(1u64), BanReason::LimitsEnforced);
+		rotator.ban(&now, iter::once(1u64), BanReason::Validation);
+
+		rotator.clear_validation_bans();
+
+		assert!(rotator.is_banned(&1u64));
+	}
+
+	#[test]
+	fn validation_ban_does_not_downgrade_limits_enforced_ban_on_unban() {
+		let rotator = rotator();
+		let now = Instant::now();
+		rotator.ban(&now, iter::once(1u64), BanReason::LimitsEnforced);
+		rotator.ban(&now, iter::once(1u64), BanReason::Validation);
+
+		assert!(!rotator.unban_if_validation(&1u64));
+		assert!(rotator.is_banned(&1u64));
+	}
+
+	#[test]
+	fn limits_enforced_ban_upgrades_validation_ban() {
+		let rotator = rotator();
+		let now = Instant::now();
+		rotator.ban(&now, iter::once(1u64), BanReason::Validation);
+		rotator.ban(&now, iter::once(1u64), BanReason::LimitsEnforced);
+
+		rotator.clear_validation_bans();
+
+		assert!(rotator.is_banned(&1u64));
+	}
+
+	#[test]
+	fn reban_refreshes_expiry_of_limits_enforced_ban() {
+		let rotator = rotator();
+		let now = Instant::now();
+		rotator.ban(&now, iter::once(1u64), BanReason::LimitsEnforced);
+		let later = now + rotator.ban_time;
+		rotator.ban(&later, iter::once(1u64), BanReason::Validation);
+
+		rotator.clear_timeouts(&(now + rotator.ban_time + rotator.ban_time / 2));
+
+		assert!(rotator.is_banned(&1u64));
 	}
 
 	#[test]

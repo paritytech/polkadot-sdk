@@ -830,3 +830,43 @@ fn fatp_limits_watcher_future_transactions_are_droped_when_view_is_dropped() {
 		assert_eq!(x_status, vec![TransactionStatus::Future]);
 	}
 }
+
+/// A peer resending a transaction evicted by limits gets it rejected as banned. That rejection
+/// must not turn the eviction into a validation ban, which a reorg lifts: the evicted transaction
+/// would then re-enter the pool before its ban expires.
+#[test]
+fn fatp_limits_ban_survives_resend_and_reorg() {
+	sp_tracing::try_init_simple();
+
+	let builder = TestPoolBuilder::new();
+	let (pool, api, _) = builder.with_mempool_count_limit(3).with_ready_count(2).build();
+	api.set_nonce(api.genesis_hash(), Charlie.into(), 500);
+
+	let header01 = api.push_block(1, vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, None, header01.hash())));
+
+	let xt0 = uxt(Charlie, 500);
+	let xt1 = uxt(Alice, 200);
+	let xt2 = uxt(Alice, 201);
+
+	let results = block_on(pool.submit_at(
+		header01.hash(),
+		SOURCE,
+		vec![xt0.clone(), xt1.clone(), xt2.clone()],
+	))
+	.unwrap();
+	assert!(matches!(results[0].as_ref().unwrap_err().0, TxPoolError::ImmediatelyDropped));
+
+	let header02a = api.push_block_with_parent(header01.hash(), vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header01.hash()), header02a.hash())));
+
+	let resend = block_on(pool.submit_one(header02a.hash(), SOURCE, xt0.clone()));
+	assert!(matches!(resend.unwrap_err().0, TxPoolError::TemporarilyBanned));
+
+	let header02b = api.push_block_with_parent(header01.hash(), vec![xt1, xt2], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header02a.hash()), header02b.hash())));
+
+	let resend = block_on(pool.submit_one(header02b.hash(), SOURCE, xt0));
+	assert!(matches!(resend.unwrap_err().0, TxPoolError::TemporarilyBanned));
+	assert_pool_status!(header02b.hash(), &pool, 0, 0);
+}
