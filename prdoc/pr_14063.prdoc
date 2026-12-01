@@ -39,7 +39,7 @@ doc:
       owner, issuer, admin and freezer `PGASAssetOwner`, sufficient, minimum balance 1. It uses
       `force_create` from the root origin, which takes no deposit.
     - An existing asset is left unchanged. If it differs from these parameters or is not live,
-      the difference is logged as an error.
+      the first parameter that differs is logged as an error.
     - Under `try-runtime`, `post_upgrade` fails when the asset is missing, is not live, or
       differs in owner, issuer, admin, freezer, sufficiency or minimum balance.
 
@@ -84,6 +84,19 @@ doc:
     - Register the PGAS asset, in the same upgrade at the latest. Without it every swap with
       native to convert fails, is logged and is skipped. v4 still completes and puts version 4,
       so it does not run again and those deposits stay in native.
+      - Create it with `force_create` from root. Asset Hub Westend uses a sufficient asset with
+        minimum balance 1. A signed `create` always makes a non-sufficient asset.
+      - Give its owner, issuer, admin and freezer to an account only governance controls.
+        `PGasDeposit` needs none of these roles: it mints, holds and freezes through the
+        `fungibles` traits. The roles can mint PGAS, freeze or block accounts and destroy the
+        asset.
+      - Keep it live. v4's `pre_upgrade` checks only that the asset exists. With a frozen asset
+        or one being destroyed, every swap fails and v4 still puts version 4.
+      - `PGasDeposit` mints the minimum balance into every contract and every account v4
+        converts, and freezes it there.
+      - Configure `PGasDeposit` with the `pallet_assets` instance that holds the asset as
+        `Mutator`, and that instance's `Holder` and `Freezer` as `Holder` and `Freezer`.
+        `pallet_assets` counts only the holds and freezes of those two in `reducible_balance`.
     - Configure `PGasDeposit` as `Deposit` in the same upgrade at the latest. With `Deposit = ()`
       v4 converts no deposits, puts storage version 4 and does not run again, so it does not
       convert the deposits paid before a later switch to `PGasDeposit`. These deposits have no
