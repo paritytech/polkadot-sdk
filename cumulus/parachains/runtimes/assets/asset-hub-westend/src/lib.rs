@@ -1599,8 +1599,7 @@ impl pallet_migrations::Config for Runtime {
 		pallet_revive::migrations::v3::Migration<Runtime>,
 		pallet_revive::migrations::v4::Migration<Runtime>,
 		pallet_revive::migrations::v5::Migration<Runtime>,
-		// After every versioned revive migration: converts the native deposits paid before
-		// `PGasDeposit` was configured.
+		// Fails unless `pallet_revive` is at its in-code storage version, so it follows v5.
 		pallet_revive::migrations::native_to_pgas::Migration<Runtime>,
 	);
 	// Benchmarks need mocked migrations to guarantee that they succeed.
