@@ -165,9 +165,10 @@ and does not read or write the storage version. It uses the pallet's live storag
 because it runs at the current layout by definition, and its first step fails unless the on-chain
 storage version equals `STORAGE_VERSION`, so a runtime lists it after the versioned migrations. It
 fails instead of completing as a no-op when the configuration does not need it or a prerequisite is
-missing: `pallet_migrations` records a completed migration and does not run it again. Running it
-again changes nothing. It comes with a check in the pallet's `try_state` hook that fails on a
-runtime that needs the migration and has not completed it.
+missing: `pallet_migrations` records a completed migration and does not run it again. It is safe to
+run again, and on the state a completed run leaves it writes nothing. It comes with a check in the
+pallet's `try_state` hook that fails on a runtime that needs the migration and has not completed
+it.
 
 ## Documentation and review
 
