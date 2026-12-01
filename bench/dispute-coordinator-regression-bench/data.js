@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796124985617,
+  "lastUpdate": 1796138460160,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "41779041+alvicsam@users.noreply.github.com",
-            "name": "Alexander Samusev",
-            "username": "alvicsam"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "b5c7f2ddf8a5ccc8ae82b9b582142089a8162185",
-          "message": "ci: fix docs publishing (#12128)\n\ncc https://github.com/paritytech/devops/issues/5306",
-          "timestamp": "2026-05-20T18:50:40Z",
-          "tree_id": "80fab8ff2710477a0b25bb94f9f9b3103bada86c",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/b5c7f2ddf8a5ccc8ae82b9b582142089a8162185"
-        },
-        "date": 1779315012584,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.01120199335,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009516396379999983,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.0026470601399999996,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.010658381850000002,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "xlchen1291@gmail.com",
+            "name": "Xiliang Chen",
+            "username": "xlc"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "4bc88a24f0777e1047ca42a6c32ba5c3d85dfb05",
+          "message": "chainHead RPC: clean up only successfully registered subscriptions (#13929)\n\nGive a chainHead subscription guard ownership of the shared entry only\nafter insertion succeeds. If insertion fails, the guard releases its\nconnection reservation without modifying the shared subscription\nregistry.\n\nThere are no RPC API changes or storage migrations.\n\n---------\n\nCo-authored-by: Alexandru Vasile <60601340+lexnv@users.noreply.github.com>",
+          "timestamp": "2026-12-01T12:24:32Z",
+          "tree_id": "d0421149342f8e02ddedac2f3e7fd8f184e1c2f2",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/4bc88a24f0777e1047ca42a6c32ba5c3d85dfb05"
+        },
+        "date": 1796138421762,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.00259488862,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010694170329999999,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009536110839999987,
             "unit": "seconds"
           }
         ]
