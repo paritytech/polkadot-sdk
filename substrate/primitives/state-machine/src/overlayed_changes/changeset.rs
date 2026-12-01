@@ -795,7 +795,7 @@ impl<K: Ord + Hash + Clone + core::fmt::Debug, V, H: Hasher> OverlayedMap<K, V, 
 	fn proof_size_tracker_mut(&mut self) -> &mut ProofSizeTracker<K, H> {
 		self.proof_size_tracker
 			.as_mut()
-			.expect("Overlays used for PoV size estimation are created with a tracker; qed")
+			.expect("PoV size estimation can be called only on a map with a proof size tracker")
 	}
 }
 
