@@ -66,15 +66,17 @@ doc:
     A runtime that configures `PGasDeposit` lists `migrations::native_to_pgas::Migration` after
     the versioned migrations, in the upgrade that configures `PGasDeposit` or a later one. This
     also applies to a chain that completed the earlier v4, which converted deposits: it converts
-    what is left.
+    what is left. When `PGasDeposit` was configured before that v4 ran, `native_to_pgas` does not
+    change what that v4 converted, and its `post_upgrade` and the `try_state` check fail on a
+    holder whose rows exceed its native on hold, as that v4 leaves them.
 
     After it, every account holding a deposit holds exactly the native recorded in its
     `NativeDepositOf` rows. Native with no row was paid before `PGasDeposit` was configured: the
     migration burns it and mints and holds the same amount of PGAS under the same reason. When
     that storage is freed, the payer gets `RefundPercent` of it back in PGAS and the rest is
     burned. Native paid after the switch keeps its row and is still refunded in native. Each
-    reconciled account, the pallet account included, gets the PGAS existential deposit, frozen,
-    as a new contract does.
+    reconciled account, the pallet account included, has the PGAS existential deposit frozen,
+    as a new contract does. It is minted first when the account's PGAS balance is below it.
 
     It rebuilds the code deposit rows from `CodeInfoOf` only when the pallet account has no rows
     and no PGAS on hold, that is, when every code deposit was paid in native, and then reconciles
@@ -91,8 +93,10 @@ doc:
       `pallet_migrations::force_set_cursor`.
     - A swap that fails for one account rolls back, is logged and leaves that account on native.
       The migration still completes.
-    - Running it again changes nothing. `pallet_migrations` records a completed migration in
-      `Historic` and skips it from then on. To run it again, remove its id with the root call
+    - It is safe to run again. A later run converts only native that no row covers and freezes
+      the PGAS existential deposit where it is missing. On the state a completed run leaves, it
+      writes nothing. `pallet_migrations` records a completed migration in `Historic` and skips
+      it from then on. To run it again, remove its id with the root call
       `pallet_migrations::clear_historic` and start the multi-block migrations again, for example
       with a runtime upgrade that lists it.
     - Each iteration of a step does one item of work (a code entry, an account, a row or a swap)
@@ -113,8 +117,9 @@ doc:
       - Keep it live. The migration checks only that the asset exists. With a frozen asset or
         one being destroyed, every swap fails and the migration completes with those deposits
         in native.
-      - `PGasDeposit` mints the minimum balance into every contract and every account the
-        migration converts, and freezes it there.
+      - `PGasDeposit` mints and freezes the minimum balance in every new contract. The migration
+        freezes it in every account it reconciles that has no such freeze, and mints it first
+        only when the account's PGAS balance is below it.
       - Configure `PGasDeposit` with the `pallet_assets` instance that holds the asset as
         `Mutator`, and that instance's `Holder` and `Freezer` as `Holder` and `Freezer`.
         `pallet_assets` counts only the holds and freezes of those two in `reducible_balance`.
@@ -130,15 +135,18 @@ doc:
     against their `NativeDepositOf` rows:
     - The native the pallet account holds under `CodeUploadDepositReserve` equals the sum of its
       rows.
-    - The native every contract and delegated account holds under `StorageDepositReserve` is at
-      least the sum of its rows. Native that a freeze kept on hold when an earlier contract at
-      the address was terminated has no row.
+    - The native every delegated account holds under `StorageDepositReserve` equals the sum of
+      its rows.
+    - The native every contract holds under `StorageDepositReserve` is at least the sum of its
+      rows. Native that a freeze kept on hold when an earlier contract at the address was
+      terminated has no row.
 
-    On a chain with code uploaded before `PGasDeposit` was configured, the check fails from that
-    moment until `native_to_pgas` has completed, also while the conversion is pending or in
-    progress, for example with try-runtime's `--disable-mbm-checks`. It is skipped at an
-    on-chain storage version other than the in-code one. A failure names `native_to_pgas`.
-    `native_to_pgas::post_upgrade` requires equality for every holder.
+    At the in-code storage version, on a chain with code uploaded or delegations set before
+    `PGasDeposit` was configured, the check fails from the moment `PGasDeposit` is configured
+    until `native_to_pgas` has completed, also while the conversion is pending or in progress,
+    for example with try-runtime's `--disable-mbm-checks`. At any other on-chain storage version
+    it is skipped. A failure names `native_to_pgas`. `native_to_pgas::post_upgrade` requires
+    equality for every holder.
 
     Migration v5 and the new key layouts
 
