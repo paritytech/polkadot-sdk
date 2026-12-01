@@ -1,0 +1,10 @@
+title: 'pallet-nfts: count HolderOf claim markers in collection attributes'
+doc:
+- audience: Runtime User
+  description: |-
+    Minting with `MintType::HolderOf` stores a claim marker attribute under the holding
+    collection. It is now included in that collection's `attributes` counter, and therefore in
+    its destroy witness. Markers created before this change stay uncounted.
+crates:
+- name: pallet-nfts
+  bump: patch
