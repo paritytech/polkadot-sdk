@@ -47,8 +47,8 @@ scenarios:
 - A JAM service team buys JAMKB with DOT and redeems it to its service's
   regular balance. After reducing the service's footprint, the team may
   return the units and sell them.
-- A parachain team buys JAMKB to back its parachain's state. After
-  freeing the state, the team may sell the units.
+- A parachain team buys JAMKB to back its parachain's state. After freeing
+  the state, the team may sell the units.
 - A holder keeps and trades JAMKB in ordinary Asset Hub wallets and DEXes.
 
 ### Scope
@@ -95,14 +95,14 @@ The equation can drift in three cases:
   Parachain Service and Asset Hub does not see them.
 - A failure entry is lost before Asset Hub reads it, because it was evicted
   from `parachain_log`. Asset Hub settles a transfer that never happened.
-- A holder burns units on Asset Hub with the `pallet-assets` call `refund`.
-  The units stay on the Parachain Service.
+- A holder burns units on Asset Hub, for example with the `pallet-assets`
+  call `refund` or the XCM instruction `BurnAsset`. The units stay on the
+  Parachain Service.
 
 The first and the third are detected by comparing the Parachain Service
 balance with the Asset Hub supply plus `Unclaimed`, and fixed by governance
 with the `pallet-assets` call `mint`, dispatched as custody (§3.1); the
-second is prevented by the log bound (§3.4). A difference in the other
-direction is fixed the same way with `burn`.
+second is prevented by the log bound (§3.4).
 
 A deferred transfer is discarded if its destination was ejected before it
 was accumulated. The units are burned on JAM. The equation still holds; the
@@ -156,15 +156,15 @@ balance on the Parachain Service. JAMKB has 3 decimals. One plank is one JAM
 balance unit, so 1 JAMKB is 1000 units. `CAP` equals 21_000_000 JAMKB
 (21 * 10^9 planks). The asset is non-sufficient with `min_balance` 1 plank.
 
-This asset is managed by `pallet-jamkb`, which holds the four privileged
-roles (Owner, Issuer, Admin, Freezer).
+This asset is managed by `pallet-jamkb`. Its custody account (§3.2) holds the
+four privileged roles (Owner, Issuer, Admin, Freezer).
 
-Governance creates the asset before `pallet-jamkb` deployment, with custody
-(§3.2) holding the four roles, and its metadata. It sends custody the DOT
-existential deposit and mints `CAP` into it. The deposit creates the
-account, so it can receive the asset, and pallet-revive maps it
-automatically. Each call that needs a role is dispatched as custody. When
-the pallet is deployed, the runtime configures it with the asset id.
+Governance creates the asset before `pallet-jamkb` deployment, with its
+metadata. It sends custody the DOT existential deposit and mints `CAP` into
+it. The deposit creates the account, so it can receive the asset, and
+pallet-revive maps it automatically. Each call that needs a role is
+dispatched as custody. When the pallet is deployed, the runtime configures
+it with the asset id.
 
 Parachain state footprint is backed by the Parachain Service balance; the
 Coretime chain sets each parachain's quota. JAMKB moves to the Coretime chain
@@ -191,21 +191,21 @@ cross-system operation is asynchronous and is finalized by settlement. On
 failure the pallet undoes what the call did.
 
 To resolve operations, the pallet receives each operation's outcome from the
-messaging pallet (§3.4): its `parachain_log` entries. A failure entry
-marks it `Failed`, otherwise it is `Confirmed` (§5.1). The operations are
-settled in `on_poll` within its weight budget. A settlement cannot fail. At
-most `MAX_UNSETTLED_OPERATIONS` operations are unsettled; past the limit a
-call that records one is rejected with `TooManyOperations`.
+messaging pallet (§3.4): its `parachain_log` entries. A failure entry marks
+it `Failed`, otherwise it is `Confirmed` (§5.1). The operations are settled
+in `on_poll` within its weight budget. A settlement cannot fail. At most
+`MAX_UNSETTLED_OPERATIONS` operations are unsettled; past the limit a call
+that records one is rejected with `TooManyOperations`.
 
-For voluntary return (§4.2) it receives each `incoming_transfers` bucket
-and stores its transfers, in order. `on_poll` books them after settlement,
-oldest first, within `RETURN_WEIGHT`. A booking cannot fail, and a stored
-return is never dropped. At most `MAX_PENDING_RETURNS` transfers are stored;
-the pallet takes a bucket only while there is room for
-`MAX_TRANSFERS_PER_BUCKET` (Parachain Service design §3.1) more, and the
-others wait on the Parachain Service. The bound, `RETURN_WEIGHT` and the
-per-block limit (§3.4) are sized so that in normal operation the Parachain
-Service queue stays below `MAX_INCOMING_TRANSFERS`.
+For voluntary return (§4.2) it receives each `incoming_transfers` bucket and
+stores its transfers, in order. `on_poll` books them, oldest first, within
+`RETURN_WEIGHT`. A booking cannot fail, and a stored return is never
+dropped. At most `MAX_PENDING_RETURNS` transfers are stored; the pallet
+takes a bucket only while there is room for `MAX_TRANSFERS_PER_BUCKET`
+(Parachain Service design §3.1) more, and the others wait on the Parachain
+Service. The bound, `RETURN_WEIGHT` and the per-block limit (§3.4) are sized
+so that in normal operation the Parachain Service queue stays below
+`MAX_INCOMING_TRANSFERS`.
 
 After JAM launch, governance checks that the Parachain Service's regular
 balance, read from public JAM state at a defined block, equals the Asset Hub
@@ -425,11 +425,10 @@ fn redeem(target: ServiceId, amount: Balance, memo: [u8; 128]);
 
 // ── Returns ────────────────────────────────────────────────────────────────
 
-/// Claims the unclaimed balance to `beneficiary`'s account (§3.2).
-/// Origin: any signed account. Mints `Unclaimed[beneficiary]` to
-/// `beneficiary`. Rejected with `NothingToClaim` when it is zero, and with
-/// the mint's error when the mint fails (§3.2); the unclaimed balance stays
-/// booked.
+/// Claims the unclaimed balance to `beneficiary`'s account (§3.2). Origin:
+/// any signed account. Mints `Unclaimed[beneficiary]` to `beneficiary`.
+/// Rejected with `NothingToClaim` when it is zero, and with the mint's
+/// error when the mint fails (§3.2); the unclaimed balance stays booked.
 fn claim(beneficiary: AccountId);
 ```
 
@@ -488,8 +487,8 @@ their JAMKB balances through the ERC20 precompile.
 
 ### 3.4 The Generic AH→JAM Transport
 
-`pallet-jamkb` reaches the Parachain Service through a messaging pallet
-that is still to be designed.
+`pallet-jamkb` reaches the Parachain Service through a messaging pallet that
+is still to be designed.
 
 #### The messaging pallet requirements
 
@@ -514,8 +513,8 @@ The messaging pallet provides:
 - **Clean-up:** `CleanUpBucketsUpTo`, sent after the delivered
   `incoming_transfers` buckets.
 - **Send queue:** FIFO, within 1024 messages and 40 KiB per block, with a
-  maximum queued size and a sharing policy between pallets. A pallet's
-  share fits any single operation.
+  maximum queued size and a sharing policy between pallets. A pallet's share
+  fits any single operation.
 - **Delivery fee:** a fee factor that grows geometrically with the queued
   size, as `UpwardDeliveryFeeFactor` does for upward messages. The fee of a
   message is nonzero even when the queue is empty. Every sending pallet
@@ -524,23 +523,22 @@ The messaging pallet provides:
   gas its work item declares, shared between pallets; a block over it is
   skipped whole. Each message costs its replay; a `TransferOut` adds
   `C_gasT` (Gray Paper), plus the memo gas if deferred. The limit is large
-  enough for any single operation, so every queued message is sent;
-  messages that do not fit in one block are sent in a later one.
+  enough for any single operation, so every queued message is sent; messages
+  that do not fit in one block are sent in a later one.
 - **Log bound:** on the log entries not yet pruned. Each message counts the
   largest `AccumulateLog` event it can cause, and each block its
-  `LogEntry::Accumulate`, until an Asset Hub block whose anchor is past
-  them is accepted. The total stays within the 64 KiB log, so no entry is
-  evicted before Asset Hub reads it.
+  `LogEntry::Accumulate`, until an Asset Hub block whose anchor is past them
+  is accepted. The total stays within the 64 KiB log, so no entry is evicted
+  before Asset Hub reads it.
 
 ---
 
 ## 4. Protocols
 
 This section shows the end-to-end protocol only. Origins, validity rules and
-immediate local effects are defined in the call reference in §3.2.
-Unless stated otherwise, once a call records an operation, the messaging
-pallet (§3.4) later sends the queued message and the operation settles
-(§3.2).
+immediate local effects are defined in the call reference in §3.2. Unless
+stated otherwise, once a call records an operation, the messaging pallet
+(§3.4) later sends the queued message and the operation settles (§3.2).
 
 ### 4.1 Permanent Release
 
@@ -611,11 +609,11 @@ failed.
 
 ### 5.2 Memo Requirements
 
-JAM transfer memos are 128 octets. A redemption and a release carry the
-memo their caller supplies, in a format the destination service defines.
-Every deferred `TransferOut` carries `MEMO_GAS`. A service that
-receives JAMKB from Asset Hub keeps its `min_memo_gas` at or below
-`MEMO_GAS`; a transfer to a service above it is refused and undone.
+JAM transfer memos are 128 octets. A redemption and a release carry the memo
+their caller supplies, in a format the destination service defines. Every
+deferred `TransferOut` carries `MEMO_GAS`. A service that receives JAMKB
+from Asset Hub keeps its `min_memo_gas` at or below `MEMO_GAS`; a transfer
+to a service above it is refused and undone.
 
 The memo of a transfer to the Parachain Service is a SCALE-encoded
 `MemoReason`
@@ -623,8 +621,8 @@ The memo of a transfer to the Parachain Service is a SCALE-encoded
 the rest zero. Any other memo is malformed. A memo of all zero bytes is
 missing. A voluntary return carries `MemoReason::Transfer { target }`, with
 the beneficiary account as `target`; an H160 beneficiary is encoded as in
-§3.2.1. The amount of any other transfer is minted to custody. This covers
-a missing or malformed memo, another `MemoReason` variant, whose amount is
+§3.2.1. The amount of any other transfer is minted to custody. This covers a
+missing or malformed memo, another `MemoReason` variant, whose amount is
 normally 0, and a transfer to the supervisor balance of the Parachain
 Service, which arrives with its memo dropped.
 
