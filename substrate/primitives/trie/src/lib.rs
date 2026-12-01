@@ -759,6 +759,7 @@ mod tests {
 	use codec::{Compact, Decode, Encode};
 	use hash_db::{HashDB, Hasher};
 	use sp_core::Blake2Hasher;
+	use std::collections::BTreeSet;
 	use trie_db::{DBValue, NodeCodec as NodeCodecT, Trie, TrieMut};
 	use trie_standardmap::{Alphabet, StandardMap, ValueMode};
 
@@ -1267,5 +1268,99 @@ mod tests {
 			Some(trie_db::node::Value::Inline(b"value"[..].into())),
 		);
 		assert!(NodeCodec::<Blake2Hasher>::decode(branch.as_slice()).is_err());
+	}
+
+	const FIRST_SIBLING: &[u8] = &[0xaa, 0x01];
+	const SECOND_SIBLING: &[u8] = &[0xaa, 0x02];
+	const LAST_SIBLING: &[u8] = &[0xaa, 0x03];
+	const UNRELATED_KEY: &[u8] = &[0xbb];
+	const ALL_KEYS: [&[u8]; 4] = [FIRST_SIBLING, SECOND_SIBLING, LAST_SIBLING, UNRELATED_KEY];
+
+	// Distinct and too big to inline, so every leaf is a separate node in the recorded proof.
+	fn long_value(key: &[u8]) -> Vec<u8> {
+		key.repeat(40)
+	}
+
+	fn removal_test_trie<L: TrieConfiguration<Hash = Blake2Hasher>>(
+	) -> (MemoryDB<Blake2Hasher>, TrieHash<L>) {
+		let values = ALL_KEYS.map(long_value);
+		let data: Vec<(&[u8], &[u8])> = ALL_KEYS
+			.into_iter()
+			.zip(&values)
+			.map(|(key, value)| (key, &value[..]))
+			.collect();
+		create_trie::<L>(&data)
+	}
+
+	fn record_removals<L: TrieConfiguration<Hash = Blake2Hasher>>(
+		removal_calls: &[&[&[u8]]],
+	) -> BTreeSet<Vec<u8>> {
+		let (db, root) = removal_test_trie::<L>();
+		let recorder = recorder::Recorder::<Blake2Hasher>::default();
+		let mut trie = DetachedTrieDBMut::<L>::new(root);
+		for keys in removal_calls {
+			remove_trie_keys_from_delta::<L, _, _, _>(
+				&db,
+				keys.iter().copied(),
+				&mut trie,
+				Some(&mut recorder.as_trie_recorder(root)),
+				None,
+			)
+			.unwrap();
+		}
+		recorder.drain_storage_proof().into_nodes()
+	}
+
+	/// The size estimation removes keys one extrinsic at a time, while the storage root
+	/// computation removes them all at once. The second removal collapses the branch and loads
+	/// `LAST_SIBLING`, which only happens if the first removal is remembered.
+	#[test]
+	fn removals_split_over_calls_record_the_same_nodes_as_one_call() {
+		assert_eq!(
+			record_removals::<LayoutV0>(&[&[FIRST_SIBLING], &[SECOND_SIBLING]]),
+			record_removals::<LayoutV0>(&[&[FIRST_SIBLING, SECOND_SIBLING]]),
+		);
+		assert_eq!(
+			record_removals::<LayoutV1>(&[&[FIRST_SIBLING], &[SECOND_SIBLING]]),
+			record_removals::<LayoutV1>(&[&[FIRST_SIBLING, SECOND_SIBLING]]),
+		);
+	}
+
+	/// The storage root computation reads the empty root node before it inserts into an emptied
+	/// trie, so the estimation must record it too.
+	#[test]
+	fn removing_every_key_records_the_empty_root_node() {
+		let empty_node = NodeCodec::<Blake2Hasher>::empty_node();
+		assert!(record_removals::<LayoutV0>(&[&ALL_KEYS]).contains(empty_node));
+		assert!(record_removals::<LayoutV1>(&[&ALL_KEYS]).contains(empty_node));
+	}
+
+	#[test]
+	fn removing_some_keys_does_not_record_the_empty_root_node() {
+		let empty_node = NodeCodec::<Blake2Hasher>::empty_node();
+		assert!(!record_removals::<LayoutV0>(&[&ALL_KEYS[1..]]).contains(empty_node));
+		assert!(!record_removals::<LayoutV1>(&[&ALL_KEYS[1..]]).contains(empty_node));
+	}
+
+	/// The runtime may delete keys that were never set.
+	#[test]
+	fn removing_an_absent_key_keeps_the_stored_keys() {
+		let (db, root) = removal_test_trie::<LayoutV1>();
+		let mut trie = DetachedTrieDBMut::<LayoutV1>::new(root);
+		let absent_sibling: &[u8] = &[0xaa, 0x04];
+
+		remove_trie_keys_from_delta::<LayoutV1, _, _, _>(
+			&db,
+			[absent_sibling],
+			&mut trie,
+			None,
+			None,
+		)
+		.unwrap();
+
+		let trie = TransactionalTrieDBMutBuilder::<LayoutV1>::from_detached(&db, &mut trie).build();
+		for key in ALL_KEYS {
+			assert_eq!(trie.get(key).unwrap(), Some(long_value(key)));
+		}
 	}
 }
