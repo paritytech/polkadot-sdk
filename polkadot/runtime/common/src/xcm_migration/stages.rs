@@ -18,17 +18,23 @@
 
 #[cfg(feature = "try-runtime")]
 use super::{check_upgraded, count_upgradable, is_latest};
+use super::{
+	legacy::LegacyTrap, step_over_map, MigrationStage, RawKey, UpgradeToLatest, Upgraded,
+	WeightInfo, LOG_TARGET,
+};
 #[cfg(feature = "runtime-benchmarks")]
 use super::{old_key, worst_case_stored};
-use super::{
-	step_over_map, MigrationStage, RawKey, UpgradeToLatest, Upgraded, WeightInfo, LOG_TARGET,
-};
-#[cfg(feature = "try-runtime")]
 use alloc::vec::Vec;
+use codec::{Decode, Encode};
 use core::marker::PhantomData;
 use frame_support::{
-	migrations::SteppedMigrationError, storage::unhashed, traits::tokens::Pay, weights::WeightMeter,
+	migrations::SteppedMigrationError,
+	storage::{types::ValueQuery, unhashed},
+	traits::{tokens::Pay, Get, PalletInfoAccess},
+	weights::WeightMeter,
+	Identity,
 };
+use sp_core::H256;
 use sp_runtime::FixedU128;
 
 /// `pallet_treasury::SpendStatus` as stored before the upgrade.
@@ -341,6 +347,157 @@ where
 				|_, bounty| is_latest::<AssetKindUpgrade, _>(&bounty.asset_kind),
 			)?;
 		frame_support::ensure!(after == upgradable, "Bounties lost entries that could be upgraded");
+		Ok(())
+	}
+}
+
+/// `pallet_xcm::AssetTraps`, of the `pallet_xcm` instance `XcmPallet`.
+#[frame_support::storage_alias]
+pub(crate) type AssetTraps<XcmPallet: PalletInfoAccess> =
+	StorageMap<XcmPallet, Identity, H256, u32, ValueQuery>;
+
+/// Moves the asset traps listed by `Traps` from `pallet_xcm::AssetTraps` of the pallet
+/// `XcmPallet` to the key of the same claimer and assets in the latest XCM version.
+///
+/// Asset traps are keyed by a hash of their claimer and assets in the XCM version they were
+/// trapped with, so they can't be upgraded from storage alone: `Traps` gives their preimages, as
+/// [`LegacyTrap`]s. A listed trap that isn't in storage, e.g. because it was already claimed or
+/// moved, or because the list is wrong, is skipped. The number of times assets were trapped is
+/// added to any existing trap at the new key.
+///
+/// The cursor of this stage is the index in `Traps` of the next trap to move, not a storage key.
+///
+/// Every step reads `Traps`, so a runtime should benchmark it with a short list, as the benchmarks
+/// go through the whole list in a single step.
+pub struct AssetTrapsStage<XcmPallet, Traps, W>(PhantomData<(XcmPallet, Traps, W)>);
+
+impl<XcmPallet, Traps, W> AssetTrapsStage<XcmPallet, Traps, W>
+where
+	XcmPallet: PalletInfoAccess,
+{
+	/// Moves the asset trap `trap`, if it's in storage.
+	fn move_trap(trap: &LegacyTrap) {
+		let old_hash = trap.hash();
+		let count = AssetTraps::<XcmPallet>::get(old_hash);
+		if count == 0 {
+			log::debug!(target: LOG_TARGET, "Asset trap {:?} not found, skipping it", old_hash);
+			return;
+		}
+		let Some(new_hash) = trap.latest_hash() else {
+			log::error!(
+				target: LOG_TARGET,
+				"Cannot upgrade asset trap {:?}, leaving it as it is: {:?}",
+				old_hash,
+				trap,
+			);
+			return;
+		};
+		AssetTraps::<XcmPallet>::remove(old_hash);
+		AssetTraps::<XcmPallet>::mutate(new_hash, |existing| {
+			*existing = existing.saturating_add(count)
+		});
+		log::debug!(target: LOG_TARGET, "Moved asset trap {:?} to {:?}", old_hash, new_hash);
+	}
+}
+
+impl<XcmPallet, Traps, W> MigrationStage for AssetTrapsStage<XcmPallet, Traps, W>
+where
+	XcmPallet: PalletInfoAccess,
+	Traps: Get<Vec<LegacyTrap>>,
+	W: WeightInfo,
+{
+	fn step(
+		last_key: Option<RawKey>,
+		meter: &mut WeightMeter,
+	) -> Result<Option<RawKey>, SteppedMigrationError> {
+		let base = W::step_base();
+		let item = W::step_item();
+		let required = base.saturating_add(item);
+		if meter.remaining().any_lt(required) {
+			return Err(SteppedMigrationError::InsufficientWeight { required });
+		}
+		meter.consume(base);
+
+		let mut next = match last_key {
+			None => 0,
+			Some(key) => u32::decode(&mut &key[..]).map_err(|_| {
+				log::error!(target: LOG_TARGET, "Invalid asset traps cursor: {:?}", key);
+				SteppedMigrationError::Failed
+			})?,
+		};
+		let traps = Traps::get();
+		while let Some(trap) = traps.get(next as usize) {
+			if meter.try_consume(item).is_err() {
+				// At least one trap was moved, as `meter` was checked to fit one.
+				return RawKey::try_from(next.encode()).map(Some).map_err(|_| {
+					log::error!(target: LOG_TARGET, "Asset traps cursor exceeds MAX_RAW_KEY_LEN");
+					SteppedMigrationError::Failed
+				});
+			}
+			Self::move_trap(trap);
+			next = next.saturating_add(1);
+		}
+		Ok(None)
+	}
+
+	#[cfg(feature = "runtime-benchmarks")]
+	fn setup_worst_case_entry() {
+		// Moving a trap onto an existing one is the most costly.
+		if let Some(trap) = Traps::get().first() {
+			AssetTraps::<XcmPallet>::insert(trap.hash(), 1);
+			if let Some(new_hash) = trap.latest_hash() {
+				AssetTraps::<XcmPallet>::insert(new_hash, 1);
+			}
+		}
+	}
+
+	#[cfg(feature = "try-runtime")]
+	fn pre_upgrade() -> Result<Vec<u8>, sp_runtime::TryRuntimeError> {
+		use alloc::collections::{BTreeMap, BTreeSet};
+
+		// The count of every new key after the upgrade, and the old keys that must be gone.
+		let mut expected = BTreeMap::<H256, u32>::new();
+		let mut moved = BTreeSet::<H256>::new();
+		for trap in Traps::get() {
+			let old_hash = trap.hash();
+			let count = AssetTraps::<XcmPallet>::get(old_hash);
+			let Some(new_hash) = trap.latest_hash() else { continue };
+			if count == 0 || !moved.insert(old_hash) {
+				continue;
+			}
+			let new_count = expected
+				.entry(new_hash)
+				.or_insert_with(|| AssetTraps::<XcmPallet>::get(new_hash));
+			*new_count = new_count.saturating_add(count);
+		}
+		let expected: Vec<(H256, u32)> = expected.into_iter().collect();
+		let moved: Vec<H256> = moved.into_iter().collect();
+		Ok((expected, moved).encode())
+	}
+
+	#[cfg(feature = "try-runtime")]
+	fn post_upgrade(state: Vec<u8>) -> Result<(), sp_runtime::TryRuntimeError> {
+		let (expected, moved) = <(Vec<(H256, u32)>, Vec<H256>)>::decode(&mut &state[..])
+			.map_err(|_| "invalid state")?;
+		for old_hash in moved {
+			if AssetTraps::<XcmPallet>::contains_key(old_hash) {
+				log::error!(target: LOG_TARGET, "Asset trap {:?} wasn't moved", old_hash);
+				return Err("an asset trap wasn't moved".into());
+			}
+		}
+		for (new_hash, count) in expected {
+			let actual = AssetTraps::<XcmPallet>::get(new_hash);
+			if actual != count {
+				log::error!(
+					target: LOG_TARGET,
+					"Asset trap {:?} has count {}, expected {}",
+					new_hash,
+					actual,
+					count,
+				);
+				return Err("an asset trap has the wrong count".into());
+			}
+		}
 		Ok(())
 	}
 }

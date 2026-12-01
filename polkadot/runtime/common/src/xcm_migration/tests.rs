@@ -595,3 +595,293 @@ fn try_runtime_post_upgrade_fails_on_leftovers() {
 		assert!(Migration::post_upgrade(state).is_err());
 	});
 }
+
+/// Tests of [`AssetTrapsStage`], with asset traps taken from Polkadot.
+mod asset_traps {
+	use super::*;
+	use frame_support::traits::{CrateVersion, PalletInfoAccess};
+	use hex_literal::hex;
+	use sp_core::H256;
+	use sp_runtime::traits::{BlakeTwo256, Hash};
+	use stages::AssetTraps;
+	use xcm::v3::{
+		AssetId as V3AssetId, Fungibility as V3Fungibility, Junction as V3Junction,
+		Location as V3Location, MultiAsset as V3Asset, NetworkId as V3NetworkId,
+	};
+
+	/// Stands in for the `pallet_xcm` instance holding the asset traps.
+	pub struct XcmPallet;
+	impl PalletInfoAccess for XcmPallet {
+		fn index() -> usize {
+			99
+		}
+		fn name() -> &'static str {
+			"XcmPallet"
+		}
+		fn name_hash() -> [u8; 16] {
+			sp_io::hashing::twox_128(Self::name().as_bytes())
+		}
+		fn module_name() -> &'static str {
+			"pallet_xcm"
+		}
+		fn crate_version() -> CrateVersion {
+			CrateVersion::new(1, 0, 0)
+		}
+	}
+
+	const RELAY_ACCOUNT: [u8; 32] =
+		hex!("b6a4eea9cde6e8ece0a6da0f19a467b7451d9a8951c95c9dc7c9c40f16339556");
+
+	fn v3_native_assets(amount: u128) -> xcm::v3::MultiAssets {
+		vec![V3Asset::from((V3Location::here(), amount))].into()
+	}
+
+	/// An XCM v1 trap of a parachain, Polkadot trap
+	/// `0xc48a34abfb48775d99e53666b3911dad9e72e8c2ed71e51dae40a3aed10b3efe`.
+	fn v1_parachain_trap() -> LegacyTrap {
+		LegacyTrap {
+			claimer: V3Location::new(0, V3Junction::Parachain(2030)),
+			assets: legacy::VersionedAssets::V1(v3_native_assets(999_612_730_602)),
+		}
+	}
+
+	/// An XCM v3 trap of a parachain, Polkadot trap
+	/// `0xe07e3efa2a79bbe5060c5919af00cb6e94c50c808595912d2868c5d464dbd52e`.
+	fn v3_parachain_trap() -> LegacyTrap {
+		LegacyTrap {
+			claimer: V3Location::new(0, V3Junction::Parachain(2037)),
+			assets: legacy::VersionedAssets::V3(v3_native_assets(99_988_406_760)),
+		}
+	}
+
+	/// An XCM v3 trap of a relay chain account, Polkadot trap
+	/// `0x4f809373513e43e8b923c21bc417e03ef7f6a2597f69a1135d036f04753c49e6`.
+	fn v3_account_trap() -> LegacyTrap {
+		LegacyTrap {
+			claimer: V3Location::new(
+				0,
+				V3Junction::AccountId32 { network: Some(V3NetworkId::Polkadot), id: RELAY_ACCOUNT },
+			),
+			assets: legacy::VersionedAssets::V3(v3_native_assets(1_270_000_000_000)),
+		}
+	}
+
+	/// A trap of an abstract asset, which the latest XCM version can't represent.
+	fn abstract_trap() -> LegacyTrap {
+		LegacyTrap {
+			claimer: V3Location::new(0, V3Junction::Parachain(2000)),
+			assets: legacy::VersionedAssets::V3(
+				vec![V3Asset { id: V3AssetId::Abstract([1; 32]), fun: V3Fungibility::Fungible(1) }]
+					.into(),
+			),
+		}
+	}
+
+	parameter_types! {
+		pub TestTraps: Vec<LegacyTrap> =
+			vec![v1_parachain_trap(), v3_parachain_trap(), v3_account_trap(), abstract_trap()];
+	}
+
+	type TrapsMigration = AssetTrapsStage<XcmPallet, TestTraps, TestWeights>;
+	type Migration = MigrateXcmToLatest<(TrapsMigration,)>;
+
+	fn run(meter_limit: Weight) -> u32 {
+		let mut cursor = None;
+		let mut steps = 0;
+		loop {
+			let mut meter = WeightMeter::with_limit(meter_limit);
+			cursor = Migration::step(cursor, &mut meter).unwrap();
+			steps += 1;
+			if cursor.is_none() {
+				return steps;
+			}
+			assert!(steps < 100, "migration doesn't terminate");
+		}
+	}
+
+	fn run_all() {
+		run(Weight::MAX);
+	}
+
+	fn count(hash: H256) -> u32 {
+		AssetTraps::<XcmPallet>::get(hash)
+	}
+
+	fn latest_hash(trap: &LegacyTrap) -> H256 {
+		trap.latest_hash().unwrap()
+	}
+
+	/// Traps 2 v1 traps, 1 v3 parachain trap on top of 3 existing ones in the latest version, and 1
+	/// abstract trap. The relay account trap isn't in storage.
+	fn setup() -> impl Fn() {
+		AssetTraps::<XcmPallet>::insert(v1_parachain_trap().hash(), 2);
+		AssetTraps::<XcmPallet>::insert(v3_parachain_trap().hash(), 1);
+		AssetTraps::<XcmPallet>::insert(latest_hash(&v3_parachain_trap()), 3);
+		AssetTraps::<XcmPallet>::insert(abstract_trap().hash(), 1);
+
+		|| {
+			assert_eq!(count(v1_parachain_trap().hash()), 0);
+			assert_eq!(count(latest_hash(&v1_parachain_trap())), 2);
+			assert_eq!(count(v3_parachain_trap().hash()), 0);
+			assert_eq!(count(latest_hash(&v3_parachain_trap())), 4);
+			assert_eq!(count(v3_account_trap().hash()), 0);
+			assert_eq!(count(latest_hash(&v3_account_trap())), 0);
+			// Left as it is, as it can't be upgraded.
+			assert_eq!(count(abstract_trap().hash()), 1);
+			assert_eq!(AssetTraps::<XcmPallet>::iter().count(), 3);
+		}
+	}
+
+	#[test]
+	fn legacy_traps_have_the_keys_of_polkadot() {
+		let cases = [
+			(
+				v1_parachain_trap(),
+				&hex!("000100b91f01040000000007eacc8fbde8")[..],
+				hex!("c48a34abfb48775d99e53666b3911dad9e72e8c2ed71e51dae40a3aed10b3efe"),
+			),
+			(
+				v3_parachain_trap(),
+				&hex!("000100d51f03040000000007e801c64717")[..],
+				hex!("e07e3efa2a79bbe5060c5919af00cb6e94c50c808595912d2868c5d464dbd52e"),
+			),
+			(
+				v3_account_trap(),
+				&hex!(
+					"0001010102b6a4eea9cde6e8ece0a6da0f19a467b7451d9a8951c95c9dc7c9c40f163395560304"
+					"000000000b001ce6b12701"
+				)[..],
+				hex!("4f809373513e43e8b923c21bc417e03ef7f6a2597f69a1135d036f04753c49e6"),
+			),
+		];
+		for (trap, preimage, hash) in cases {
+			assert_eq!(trap.encode(), preimage);
+			assert_eq!(LegacyTrap::decode(&mut &preimage[..]).unwrap(), trap);
+			assert_eq!(trap.hash(), H256(hash));
+		}
+	}
+
+	#[test]
+	fn latest_hash_is_the_key_pallet_xcm_claims_from() {
+		// As `pallet_xcm::Pallet::claim_assets` hashes a claim of these assets by this origin.
+		let claim_hash = |origin: Location, amount: u128| {
+			let assets: Assets = vec![Asset::from((Location::here(), amount))].into();
+			BlakeTwo256::hash_of(&(origin, xcm::VersionedAssets::from(assets)))
+		};
+		assert_eq!(
+			v1_parachain_trap().latest_hash(),
+			Some(claim_hash(Location::new(0, [Parachain(2030)]), 999_612_730_602))
+		);
+		assert_eq!(
+			v3_parachain_trap().latest_hash(),
+			Some(claim_hash(Location::new(0, [Parachain(2037)]), 99_988_406_760))
+		);
+		let account = AccountId32 { network: Some(NetworkId::Polkadot), id: RELAY_ACCOUNT };
+		assert_eq!(
+			v3_account_trap().latest_hash(),
+			Some(claim_hash(Location::new(0, [account]), 1_270_000_000_000))
+		);
+		assert_eq!(abstract_trap().latest_hash(), None);
+	}
+
+	#[test]
+	fn moves_traps_to_their_latest_keys() {
+		new_test_ext().execute_with(|| {
+			let check = setup();
+			run_all();
+			check();
+
+			// Running it again changes nothing.
+			run_all();
+			check();
+		});
+	}
+
+	#[test]
+	fn stepped_moves_one_trap_per_step() {
+		new_test_ext().execute_with(|| {
+			let check = setup();
+			// One step per trap, plus one to end the migration.
+			assert_eq!(run(Weight::from_parts(110, 110)), 5);
+			check();
+		});
+	}
+
+	#[test]
+	fn step_size_does_not_change_the_result() {
+		let state_root = || sp_io::storage::root(sp_runtime::StateVersion::V1);
+		let small_steps = new_test_ext().execute_with(|| {
+			let _ = setup();
+			run(Weight::from_parts(210, 210));
+			state_root()
+		});
+		let one_go = new_test_ext().execute_with(|| {
+			let _ = setup();
+			run_all();
+			state_root()
+		});
+		assert_eq!(small_steps, one_go);
+	}
+
+	#[test]
+	fn step_needs_room_for_one_trap() {
+		new_test_ext().execute_with(|| {
+			let _ = setup();
+			let mut meter = WeightMeter::with_limit(Weight::from_parts(109, 109));
+			assert_eq!(
+				TrapsMigration::step(None, &mut meter),
+				Err(SteppedMigrationError::InsufficientWeight {
+					required: Weight::from_parts(110, 110)
+				})
+			);
+			assert_eq!(meter.consumed(), Weight::zero());
+		});
+	}
+
+	#[test]
+	fn invalid_cursor_fails() {
+		new_test_ext().execute_with(|| {
+			let mut meter = WeightMeter::new();
+			let cursor = RawKey::try_from(vec![1]).unwrap();
+			assert_eq!(
+				TrapsMigration::step(Some(cursor), &mut meter),
+				Err(SteppedMigrationError::Failed)
+			);
+		});
+	}
+
+	#[cfg(feature = "runtime-benchmarks")]
+	#[test]
+	fn worst_case_entry_is_moved() {
+		new_test_ext().execute_with(|| {
+			TrapsMigration::setup_worst_case_entry();
+			let trap = v1_parachain_trap();
+			assert_eq!(count(trap.hash()), 1);
+			assert_eq!(count(latest_hash(&trap)), 1);
+			run_all();
+			assert_eq!(count(trap.hash()), 0);
+			assert_eq!(count(latest_hash(&trap)), 2);
+		});
+	}
+
+	#[cfg(feature = "try-runtime")]
+	#[test]
+	fn try_runtime_checks_pass() {
+		new_test_ext().execute_with(|| {
+			let _ = setup();
+			let state = Migration::pre_upgrade().unwrap();
+			run_all();
+			Migration::post_upgrade(state).unwrap();
+		});
+	}
+
+	#[cfg(feature = "try-runtime")]
+	#[test]
+	fn try_runtime_post_upgrade_fails_on_leftovers() {
+		new_test_ext().execute_with(|| {
+			let _ = setup();
+			let state = Migration::pre_upgrade().unwrap();
+			assert!(Migration::post_upgrade(state).is_err());
+		});
+	}
+}

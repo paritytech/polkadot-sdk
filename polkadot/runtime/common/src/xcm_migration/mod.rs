@@ -21,6 +21,8 @@
 //! - [`AssetRateStage`] re-keys `pallet_asset_rate::ConversionRateToNative`.
 //! - [`TreasurySpendsStage`] upgrades the asset kind and beneficiary of `pallet_treasury::Spends`.
 //! - [`BountiesStage`] upgrades the asset kind of `pallet_multi_asset_bounties::Bounties`.
+//! - [`AssetTrapsStage`] moves the asset traps of `pallet_xcm::AssetTraps` created before XCM v4,
+//!   listed by the runtime as [`LegacyTrap`]s, to their key in the latest XCM version.
 //!
 //! It's a multi-block migration, to add to `pallet_migrations::Config::Migrations`:
 //!
@@ -36,6 +38,7 @@
 //! 				VersionedLocationToLatest,
 //! 				TreasuryWeights,
 //! 			>,
+//! 			AssetTrapsStage<XcmPallet, LegacyAssetTraps, AssetTrapsWeights>,
 //! 		),
 //! 	>,
 //! );
@@ -73,7 +76,8 @@ mod stages;
 mod tests;
 pub mod weights;
 
-pub use stages::{AssetRateStage, BountiesStage, TreasurySpendsStage};
+pub use legacy::LegacyTrap;
+pub use stages::{AssetRateStage, AssetTrapsStage, BountiesStage, TreasurySpendsStage};
 pub use weights::WeightInfo;
 
 /// The log target of this migration.
