@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796138404728,
+  "lastUpdate": 1796151028824,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "oliver.tale-yazdi@parity.io",
-            "name": "Oliver Tale-Yazdi",
-            "username": "ggwpez"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "ae8c85544bc369d512268f3984fa9fd67340371f",
-          "message": "revive automap: batch map accounts for free (#12135)\n\nChanges:\n- Add TX to pallet revive to allow anyone to map accounts\n\nThe new TX `batch_map_accounts`:\n- Maps a batch of accounts without taking a deposit\n- Releases existing mapping deposits of accounts\n- Is free to send when at least 90% of accounts were not already mapped\n\n---------\n\nSigned-off-by: Oliver Tale-Yazdi <oliver.tale-yazdi@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Paolo La Camera <paolo@parity.io>",
-          "timestamp": "2026-05-21T08:53:27Z",
-          "tree_id": "9c46f0436cb3cd5e2a23887198726082599a3237",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/ae8c85544bc369d512268f3984fa9fd67340371f"
-        },
-        "date": 1779359816017,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.144,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08494738645399989,
-            "unit": "seconds"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03901703922599999,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "statement-distribution",
             "value": 0.03886136400999999,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "luka.ciric2106@gmail.com",
+            "name": "Luka Ciric",
+            "username": "cirko33"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "503f3c4fb5e67a277c1e9e65725c77e9fe7e8889",
+          "message": "accumulate-and-forward: make send_native benchmark measure a successful forward (#13851)\n\nCloses #13129\n\n## What's added\n\n- `send_native` asserts the forward succeeded and the accumulation\naccount is back at ED, so a rolled-back forward fails the benchmark\ninstead of producing the reads-only weight.\n- `BenchmarkHelper` config item on `pallet-accumulate-and-forward`\n(benchmarks only), called before the measured block. `()` is a no-op.\n- `xcm_builder::TeleportForwarderBenchmarkHelper<DeliveryHelper, Dest>`:\nruns `EnsureDelivery` from the source account to `Dest` so the forward's\nsend goes through.\n- Wired into Westend relay, Bridge Hub, Collectives, Coretime and People\nWestend, with the same Asset Hub destination as each runtime's\n`Forwarder`.\n\n## Decisions\n\n- Delivery setup reuses `EnsureDelivery` / `ToParachainDeliveryHelper`,\nthe same path `pallet_xcm`'s `DeliveryHelper` uses, instead of\npallet-specific channel setup.\n- The helper sits in xcm-builder next to\n`TeleportForwarderForAccountId32` and uses the same `AccountId32 {\nnetwork: None }` origin and `FeeReason::InitiateTransfer` as the\nforward.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-01T14:51:54Z",
+          "tree_id": "331d5533919a91934d7779b827a61cac2ff25466",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/503f3c4fb5e67a277c1e9e65725c77e9fe7e8889"
+        },
+        "date": 1796150995891,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.15399999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.03824609663,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08699214115999991,
             "unit": "seconds"
           }
         ]
