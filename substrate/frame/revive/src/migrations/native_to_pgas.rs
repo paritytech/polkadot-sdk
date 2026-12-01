@@ -1,0 +1,613 @@
+// This file is part of Substrate.
+
+// Copyright (C) Parity Technologies (UK) Ltd.
+// SPDX-License-Identifier: Apache-2.0
+
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// 	http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! # Multi-block migration `native_to_pgas`
+//!
+//! Converts the native storage and code deposits that no [`crate::NativeDepositOf`] row records
+//! to PGAS. A runtime that configures [`crate::PGasDeposit`] as [`crate::Config::Deposit`] lists
+//! [`Migration`] in `pallet_migrations::Config::Migrations` after every versioned migration of
+//! this pallet, in the upgrade that configures `PGasDeposit` or a later one.
+//!
+//! After the migration, for every account holding a deposit and its hold reason, the native part
+//! on hold equals the sum of the account's [`crate::NativeDepositOf`] rows, and the total on hold
+//! is unchanged. `refund_on_hold` refunds a payer's row from the native hold and everything else
+//! from PGAS. To reconcile a holder, the migration sums its rows, one per iteration, with
+//! [`Migration::reconcile_once`]. Then [`Migration::swap_unrecorded_native`] burns the native hold
+//! the rows do not account for and holds the same amount of PGAS under the same reason.
+//!
+//! Phase 1 reconciles the pallet account's `CodeUploadDepositReserve` hold, which carries every
+//! code deposit. [`crate::CodeInfoOf`] does not record which asset paid a code deposit, so the
+//! rows cannot be rebuilt from it in general. The one case where they can is a pallet account
+//! with no rows and no PGAS on hold: every code deposit was then paid in native, and phase 1
+//! records the uploader's deposit under [`crate::NativeDepositOf`] for each code instead, leaving
+//! the native hold in place.
+//!
+//! Phase 2 iterates [`crate::AccountInfoOf`] and reconciles the `StorageDepositReserve` hold of
+//! every contract and of every EIP-7702 delegated account. A deposit that has no row was paid in
+//! native before `PGasDeposit` was configured and is refunded in PGAS from then on.
+//!
+//! A PGAS hold needs the PGAS existential deposit free beside it, so every account that holds
+//! PGAS under the reason after its swap is given one, frozen, as a new contract is.
+//!
+//! A contract, or the pallet account for code deposits, has one [`crate::NativeDepositOf`] row per
+//! payer, and nothing bounds how many. Every iteration of a step therefore does one item of work
+//! and is charged its own benchmarked weight: a code entry, an account, one row, or the swap once
+//! the rows are summed. The cursor keeps the payer of the last row read and the native summed so
+//! far ([`RowSum`]), and nothing is written until the swap. While migrations run the pallet
+//! refuses the calls that charge or refund storage and code deposits
+//! ([`crate::Error::MigrationsOngoing`]), so the rows cannot change between iterations.
+//!
+//! ## Outside the storage version sequence
+//!
+//! Whether a chain needs the conversion depends on its `Deposit`, not on its storage version, so
+//! the migration neither reads a version range nor writes a version. It uses the pallet's live
+//! storage items and value types, and its first step fails with
+//! [`SteppedMigrationError::Failed`], converting nothing, unless:
+//!
+//! - the on-chain storage version equals the pallet's in-code storage version,
+//! - `Deposit` supports PGAS,
+//! - the PGAS asset exists.
+//!
+//! `pallet_migrations` records a completed migration's id in its `Historic` set and skips it from
+//! then on, and it does not record a failed one. Its id ([`Migration::id`]) is a fixed byte string
+//! whose encoding is longer than the ids of the versioned migrations, so it cannot equal one.
+//!
+//! Running the migration again changes nothing: the native that rows cover is not swapped, and an
+//! account that holds no native beyond its rows and no PGAS is left as it is. To run it again
+//! after it completed, remove its id from `Historic` with the root call
+//! `pallet_migrations::clear_historic` and start the multi-block migrations again, for example
+//! with a runtime upgrade that lists it.
+//!
+//! A swap that fails for one account rolls back, is logged and leaves that account on native, and
+//! the migration completes. `pre_upgrade` rejects a missing PGAS asset and `post_upgrade` rejects
+//! any account left on native, so `try-runtime` reports both. The pallet's `try_state` hook runs
+//! [`Migration::check_native_deposits`] at the in-code storage version: it fails from the moment
+//! a PGAS `Deposit` is configured until this migration has completed.
+//!
+//! The migration also reads `OriginalAccount` through `T::AddressMapper`, which maps the address of
+//! every contract and delegated account it visits to the account that holds the deposit.
+
+use crate::{
+	AccountInfoOf, BalanceOf, CodeInfoOf, Config, HoldReason, LOG_TARGET, NativeDepositOf, Pallet,
+	address::AddressMapper, deposit_payment::Deposit, storage::AccountType, weights::WeightInfo,
+};
+use codec::{Decode, Encode, MaxEncodedLen};
+use core::marker::PhantomData;
+use frame_support::{
+	migrations::{SteppedMigration, SteppedMigrationError},
+	traits::{GetStorageVersion, fungible::InspectHold},
+	weights::{Weight, WeightMeter},
+};
+use scale_info::TypeInfo;
+use sp_core::{H160, H256};
+use sp_runtime::traits::{Get, Saturating, Zero};
+
+extern crate alloc;
+
+#[cfg(feature = "try-runtime")]
+use alloc::{
+	collections::{btree_map::BTreeMap, btree_set::BTreeSet},
+	vec::Vec,
+};
+
+/// The [`NativeDepositOf`] rows of one account that a swap has summed so far.
+///
+/// An account can have one row per payer, so the sum is carried across steps instead of reading
+/// every row in one.
+#[derive(Clone, Encode, Decode, MaxEncodedLen, TypeInfo, PartialEq, Eq, Debug)]
+pub struct RowSum<AccountId, Balance> {
+	/// Payer of the last row summed. The next step resumes after it.
+	last_payer: Option<AccountId>,
+	/// Native owed by the rows summed so far.
+	owed: Balance,
+	/// Whether no rows are left, so the next iteration swaps.
+	complete: bool,
+}
+
+impl<AccountId, Balance: Zero> RowSum<AccountId, Balance> {
+	/// A sum that has read no rows yet.
+	pub fn new() -> Self {
+		Self { last_payer: None, owed: Zero::zero(), complete: false }
+	}
+}
+
+/// Cursor: code deposits, then contracts and delegated accounts.
+#[derive(Clone, Encode, Decode, MaxEncodedLen, TypeInfo, PartialEq, Eq, Debug)]
+pub enum Cursor<AccountId, Balance> {
+	/// Last code hash processed in phase 1 (`CodeInfoOf` iteration).
+	CodeUpload(H256),
+	/// Last account address processed in phase 2 (`AccountInfoOf` iteration).
+	///
+	/// `None` is the transition sentinel from phase 1 to phase 2.
+	Contract(Option<H160>),
+	/// Summing the pallet account's [`NativeDepositOf`] rows in phase 1, before swapping its
+	/// unrecorded native code deposits.
+	CodeRows(RowSum<AccountId, Balance>),
+	/// Summing the [`NativeDepositOf`] rows of the account at this address in phase 2, before
+	/// swapping its unrecorded native storage deposit.
+	ContractRows(H160, RowSum<AccountId, Balance>),
+}
+
+/// The [`Cursor`] for a runtime's account id and balance.
+pub type CursorOf<T> = Cursor<<T as frame_system::Config>::AccountId, BalanceOf<T>>;
+
+/// Converts the native deposits that no [`NativeDepositOf`] row records to PGAS.
+pub struct Migration<T>(PhantomData<T>);
+
+impl<T: Config> SteppedMigration for Migration<T> {
+	type Cursor = CursorOf<T>;
+	type Identifier = [u8; 32];
+
+	/// `b"pallet-revive-mbm-native-to-pgas"`.
+	///
+	/// The ids of the versioned migrations encode to 19 bytes, this one to 32.
+	fn id() -> Self::Identifier {
+		*b"pallet-revive-mbm-native-to-pgas"
+	}
+
+	/// The first step reads the on-chain storage version and fails, writing nothing, when the
+	/// migration cannot run (see the module docs).
+	fn step(
+		mut cursor: Option<Self::Cursor>,
+		meter: &mut WeightMeter,
+	) -> Result<Option<Self::Cursor>, SteppedMigrationError> {
+		let required = Self::required_weight();
+		if !meter.can_consume(required) {
+			return Err(SteppedMigrationError::InsufficientWeight { required });
+		}
+		if cursor.is_none() {
+			meter.consume(T::DbWeight::get().reads(1));
+			if let Err(reason) = Self::ensure_runnable() {
+				log::error!(target: LOG_TARGET, "native_to_pgas: {reason}");
+				return Err(SteppedMigrationError::Failed);
+			}
+		}
+
+		loop {
+			if meter.try_consume(Self::iteration_weight(&cursor)).is_err() {
+				break;
+			}
+			cursor = Self::step_once(cursor);
+			if cursor.is_none() {
+				break;
+			}
+		}
+		Ok(cursor)
+	}
+
+	/// Fails when the first step would fail. Otherwise records the state `post_upgrade` checks
+	/// against.
+	///
+	/// - The pallet account's rows expected after phase 1, whether phase 1 swaps its unrecorded
+	///   native instead of rebuilding the rows, and its code-deposit hold.
+	/// - Per contract and delegated account, the total deposit on hold and the native its rows owe.
+	#[cfg(feature = "try-runtime")]
+	fn pre_upgrade() -> Result<Vec<u8>, sp_runtime::TryRuntimeError> {
+		Self::ensure_runnable()?;
+
+		let pallet_account = Pallet::<T>::account_id();
+		let code_hold =
+			T::Deposit::total_on_hold(HoldReason::CodeUploadDepositReserve, &pallet_account);
+		let swap_code = Self::code_deposits_need_reconcile();
+		let mut per_owner: BTreeMap<T::AccountId, BalanceOf<T>> = BTreeMap::new();
+		if swap_code {
+			per_owner = NativeDepositOf::<T>::iter_prefix(&pallet_account).collect();
+		} else {
+			for (_hash, info) in CodeInfoOf::<T>::iter() {
+				let entry = per_owner.entry(info.owner().clone()).or_default();
+				*entry = entry.saturating_add(info.deposit());
+			}
+		}
+
+		let mut per_contract: BTreeMap<H160, (BalanceOf<T>, BalanceOf<T>)> = BTreeMap::new();
+		for (addr, info) in AccountInfoOf::<T>::iter() {
+			if matches!(info.account_type, AccountType::EOA) {
+				continue;
+			}
+			let contract = T::AddressMapper::to_account_id(&addr);
+			let total = T::Deposit::total_on_hold(HoldReason::StorageDepositReserve, &contract);
+			per_contract.insert(addr, (total, Self::recorded_native(&contract)));
+		}
+
+		Ok((per_owner, swap_code, code_hold, per_contract).encode())
+	}
+
+	/// Checks the deposits against the state `pre_upgrade` recorded, and that every holder holds
+	/// exactly the native its rows owe ([`Self::check_native_deposits`]).
+	#[cfg(feature = "try-runtime")]
+	fn post_upgrade(prev: Vec<u8>) -> Result<(), sp_runtime::TryRuntimeError> {
+		let (per_owner, swap_code, code_hold, per_contract) = <(
+			BTreeMap<T::AccountId, BalanceOf<T>>,
+			bool,
+			BalanceOf<T>,
+			BTreeMap<H160, (BalanceOf<T>, BalanceOf<T>)>,
+		)>::decode(&mut &prev[..])
+		.map_err(|_| "native_to_pgas: pre_upgrade state does not decode")?;
+		Self::check_deposits(per_owner, swap_code, code_hold, per_contract)?;
+		Self::check_native_deposits()
+	}
+}
+
+impl<T: Config> Migration<T> {
+	/// Why the migration cannot run on the current state, if it cannot.
+	///
+	/// It runs only at the in-code storage version, with a `Deposit` that supports PGAS, and when
+	/// the PGAS asset exists.
+	fn ensure_runnable() -> Result<(), &'static str> {
+		let on_chain = Pallet::<T>::on_chain_storage_version();
+		let in_code = Pallet::<T>::in_code_storage_version();
+		if on_chain != in_code {
+			log::error!(
+				target: LOG_TARGET,
+				"native_to_pgas: on-chain storage version {on_chain:?}, in-code {in_code:?}",
+			);
+			return Err("the on-chain storage version is not the in-code storage version");
+		}
+		if !T::Deposit::SUPPORTS_PGAS {
+			return Err("`Config::Deposit` does not support PGAS");
+		}
+		if !T::Deposit::pgas_asset_exists() {
+			return Err("the PGAS asset is not registered");
+		}
+		Ok(())
+	}
+
+	/// The weight of the most expensive iteration, which a block must have room for. The first
+	/// iteration includes the storage version read of the first step.
+	fn required_weight() -> Weight {
+		let first = Self::iteration_weight(&None).saturating_add(T::DbWeight::get().reads(1));
+		[
+			<T as Config>::WeightInfo::native_to_pgas_account_step(),
+			<T as Config>::WeightInfo::native_to_pgas_row_step(),
+			<T as Config>::WeightInfo::native_to_pgas_swap_step(),
+		]
+		.into_iter()
+		.fold(first, |max, weight| max.max(weight))
+	}
+
+	/// The weight of the next iteration from `cursor`.
+	///
+	/// The first iteration also decides between rebuilding and reconciling the code deposits,
+	/// which takes three reads, before it does the first code entry. The PGAS asset check of the
+	/// first step takes one more.
+	fn iteration_weight(cursor: &Option<CursorOf<T>>) -> Weight {
+		match cursor {
+			None => <T as Config>::WeightInfo::native_to_pgas_code_step()
+				.saturating_add(T::DbWeight::get().reads(4)),
+			Some(Cursor::CodeUpload(_)) => <T as Config>::WeightInfo::native_to_pgas_code_step(),
+			Some(Cursor::Contract(_)) => <T as Config>::WeightInfo::native_to_pgas_account_step(),
+			Some(Cursor::CodeRows(sum)) | Some(Cursor::ContractRows(_, sum)) if sum.complete => {
+				<T as Config>::WeightInfo::native_to_pgas_swap_step()
+			},
+			Some(Cursor::CodeRows(_)) | Some(Cursor::ContractRows(..)) => {
+				<T as Config>::WeightInfo::native_to_pgas_row_step()
+			},
+		}
+	}
+
+	/// Sum of the [`NativeDepositOf`] rows recorded against `holder`. Reads every row, so it is
+	/// only for `try-runtime` checks and tests, never for a migration step.
+	#[cfg(any(feature = "try-runtime", test))]
+	fn recorded_native(holder: &T::AccountId) -> BalanceOf<T> {
+		NativeDepositOf::<T>::iter_prefix_values(holder)
+			.fold(BalanceOf::<T>::zero(), |sum, v| sum.saturating_add(v))
+	}
+
+	/// Checks that every holder of a deposit holds exactly the native its rows owe.
+	///
+	/// - The native the pallet account holds under `CodeUploadDepositReserve` equals the sum of its
+	///   [`NativeDepositOf`] rows.
+	/// - The native every contract and delegated account holds under `StorageDepositReserve` equals
+	///   the sum of its rows.
+	///
+	/// Native on hold that no row covers was paid before `PGasDeposit` was configured: a runtime
+	/// with `PGasDeposit` converts it with this migration. The pallet's `try_state` hook runs this
+	/// check with a `Deposit` that supports PGAS, at the in-code storage version.
+	#[cfg(feature = "try-runtime")]
+	pub fn check_native_deposits() -> Result<(), sp_runtime::TryRuntimeError> {
+		let pallet_account = Pallet::<T>::account_id();
+		let reason = HoldReason::CodeUploadDepositReserve;
+		let credited = Self::recorded_native(&pallet_account);
+		let native = T::Currency::balance_on_hold(&reason.into(), &pallet_account);
+		if credited != native {
+			log::error!(
+				target: LOG_TARGET,
+				"native_to_pgas: pallet account credits {credited:?} native code deposits but \
+				 holds {native:?}",
+			);
+			return Err("native_to_pgas: pallet account native code deposits do not match its \
+			            NativeDepositOf rows"
+				.into());
+		}
+
+		let reason = HoldReason::StorageDepositReserve;
+		for (addr, info) in AccountInfoOf::<T>::iter() {
+			if matches!(info.account_type, AccountType::EOA) {
+				continue;
+			}
+			let holder = T::AddressMapper::to_account_id(&addr);
+			let rows = Self::recorded_native(&holder);
+			let native = T::Currency::balance_on_hold(&reason.into(), &holder);
+			if native != rows {
+				log::error!(
+					target: LOG_TARGET,
+					"native_to_pgas: {addr:?} holds {native:?} native storage deposit, its rows \
+					 owe {rows:?}",
+				);
+				return Err("native_to_pgas: native storage deposit does not match its \
+				            NativeDepositOf rows"
+					.into());
+			}
+		}
+		Ok(())
+	}
+
+	/// The part of `post_upgrade` that compares with the state `pre_upgrade` recorded: every
+	/// holder kept its total on hold and its rows, and no holder was left unvisited.
+	///
+	/// - The pallet account's rows are those phase 1 rebuilt from [`CodeInfoOf`] alone or, when it
+	///   swapped the unrecorded native, the rows it found.
+	/// - Only the unrecorded part of a contract's deposit is swapped, so its rows are unchanged.
+	/// - Every account that can hold a storage deposit was visited.
+	/// - Rows exist only on holders the migration visited, the pallet account, and terminated
+	///   contracts awaiting deletion.
+	#[cfg(feature = "try-runtime")]
+	fn check_deposits(
+		per_owner: BTreeMap<T::AccountId, BalanceOf<T>>,
+		swap_code: bool,
+		code_hold: BalanceOf<T>,
+		per_contract: BTreeMap<H160, (BalanceOf<T>, BalanceOf<T>)>,
+	) -> Result<(), sp_runtime::TryRuntimeError> {
+		let pallet_account = Pallet::<T>::account_id();
+		for (owner, got) in NativeDepositOf::<T>::iter_prefix(&pallet_account) {
+			if !per_owner.contains_key(&owner) {
+				log::error!(
+					target: LOG_TARGET,
+					"native_to_pgas: NativeDepositOf[pallet][{owner:?}] = {got:?} is not expected \
+					 (rows rebuilt: {})",
+					!swap_code,
+				);
+				return Err(
+					"native_to_pgas: pallet-account NativeDepositOf row left without code".into()
+				);
+			}
+		}
+		for (owner, expected) in per_owner {
+			let got = NativeDepositOf::<T>::get(&pallet_account, &owner);
+			if got != expected {
+				log::error!(
+					target: LOG_TARGET,
+					"native_to_pgas: NativeDepositOf[pallet][{owner:?}] = {got:?}, expected \
+					 {expected:?}",
+				);
+				return Err(
+					"native_to_pgas: pallet-account NativeDepositOf row does not match".into()
+				);
+			}
+		}
+		let total =
+			T::Deposit::total_on_hold(HoldReason::CodeUploadDepositReserve, &pallet_account);
+		if total != code_hold {
+			log::error!(
+				target: LOG_TARGET,
+				"native_to_pgas: pallet account code deposits changed: {total:?} != {code_hold:?}",
+			);
+			return Err("native_to_pgas: pallet account code deposits changed".into());
+		}
+
+		for (addr, (expected, owed_native)) in &per_contract {
+			let contract = T::AddressMapper::to_account_id(addr);
+			let total = T::Deposit::total_on_hold(HoldReason::StorageDepositReserve, &contract);
+			if total != *expected {
+				log::error!(
+					target: LOG_TARGET,
+					"native_to_pgas: contract {addr:?} total_on_hold changed: {total:?} != \
+					 {expected:?}",
+				);
+				return Err("native_to_pgas: contract total_on_hold changed".into());
+			}
+			let rows = Self::recorded_native(&contract);
+			if rows != *owed_native {
+				log::error!(
+					target: LOG_TARGET,
+					"native_to_pgas: contract {addr:?} NativeDepositOf rows changed: {rows:?} != \
+					 {owed_native:?}",
+				);
+				return Err("native_to_pgas: contract NativeDepositOf rows changed".into());
+			}
+		}
+
+		for (addr, info) in AccountInfoOf::<T>::iter() {
+			if !matches!(info.account_type, AccountType::EOA) && !per_contract.contains_key(&addr) {
+				log::error!(target: LOG_TARGET, "native_to_pgas: account {addr:?} was not visited");
+				return Err("native_to_pgas: account with a storage deposit was not visited".into());
+			}
+		}
+		let visited: BTreeSet<T::AccountId> = per_contract
+			.keys()
+			.map(T::AddressMapper::to_account_id)
+			.chain(crate::DeletionQueue::<T>::iter_values().map(|item| item.account_id))
+			.chain(core::iter::once(pallet_account))
+			.collect();
+		for (holder, _, _) in NativeDepositOf::<T>::iter() {
+			if !visited.contains(&holder) {
+				log::error!(
+					target: LOG_TARGET,
+					"native_to_pgas: NativeDepositOf rows on unvisited {holder:?}",
+				);
+				return Err(
+					"native_to_pgas: NativeDepositOf rows on an account it did not visit".into()
+				);
+			}
+		}
+		Ok(())
+	}
+
+	/// PGAS the pallet account holds under `CodeUploadDepositReserve`, i.e. code deposits that
+	/// were paid in PGAS.
+	fn pgas_code_deposits() -> BalanceOf<T> {
+		let reason = HoldReason::CodeUploadDepositReserve;
+		let pallet_account = Pallet::<T>::account_id();
+		let native = T::Currency::balance_on_hold(&reason.into(), &pallet_account);
+		T::Deposit::total_on_hold(reason, &pallet_account).saturating_sub(native)
+	}
+
+	/// Whether phase 1 has to reconcile the pallet account's code deposits instead of rebuilding
+	/// their rows from [`CodeInfoOf`].
+	///
+	/// Rebuilding is only right when every code deposit was paid in native and none has a row yet,
+	/// which is the case until `PGasDeposit` is configured.
+	fn code_deposits_need_reconcile() -> bool {
+		!Self::pgas_code_deposits().is_zero() ||
+			NativeDepositOf::<T>::iter_key_prefix(&Pallet::<T>::account_id())
+				.next()
+				.is_some()
+	}
+
+	/// Run a single iteration of the migration's inner loop, returning the next cursor or
+	/// `None` if the migration is complete.
+	fn step_once(cursor: Option<CursorOf<T>>) -> Option<CursorOf<T>> {
+		match cursor {
+			None if Self::code_deposits_need_reconcile() => Some(Cursor::CodeRows(RowSum::new())),
+			None => Self::step_1_code_upload(None),
+			Some(Cursor::CodeUpload(last)) => Self::step_1_code_upload(Some(last)),
+			Some(Cursor::CodeRows(sum)) => Some(
+				match Self::reconcile_once(
+					HoldReason::CodeUploadDepositReserve,
+					&Pallet::<T>::account_id(),
+					sum,
+				) {
+					Some(sum) => Cursor::CodeRows(sum),
+					None => Cursor::Contract(None),
+				},
+			),
+			Some(Cursor::Contract(last)) => Self::step_2_account(last),
+			Some(Cursor::ContractRows(address, sum)) => Some(
+				match Self::reconcile_once(
+					HoldReason::StorageDepositReserve,
+					&T::AddressMapper::to_account_id(&address),
+					sum,
+				) {
+					Some(sum) => Cursor::ContractRows(address, sum),
+					None => Cursor::Contract(Some(address)),
+				},
+			),
+		}
+	}
+
+	/// One reconcile iteration for `who`'s `reason` hold: sum the next [`NativeDepositOf`] row
+	/// into `sum`, or once none is left, swap. Returns the sum to continue with, or `None` once
+	/// the swap is done.
+	pub fn reconcile_once(
+		reason: HoldReason,
+		who: &T::AccountId,
+		mut sum: RowSum<T::AccountId, BalanceOf<T>>,
+	) -> Option<RowSum<T::AccountId, BalanceOf<T>>> {
+		if sum.complete {
+			Self::swap_unrecorded_native(reason, who, sum.owed);
+			return None;
+		}
+
+		let mut rows = match &sum.last_payer {
+			Some(last) => NativeDepositOf::<T>::iter_prefix_from(
+				who,
+				NativeDepositOf::<T>::hashed_key_for(who, last),
+			),
+			None => NativeDepositOf::<T>::iter_prefix(who),
+		};
+		match rows.next() {
+			Some((payer, amount)) => {
+				sum.owed = sum.owed.saturating_add(amount);
+				sum.last_payer = Some(payer);
+			},
+			None => sum.complete = true,
+		}
+		Some(sum)
+	}
+
+	/// Swap the part of `who`'s native hold under `reason` that `owed_native`, the sum of its
+	/// [`NativeDepositOf`] rows, does not account for to PGAS.
+	///
+	/// The rows were written by `PGasDeposit` for native paid after it was configured, and
+	/// `refund_on_hold` refunds them from the native hold with `Precision::Exact`; swapping that
+	/// native would leave those payers unable to be refunded. A failed swap rolls back and is
+	/// logged, leaving `who` on native; `post_upgrade` reports it.
+	///
+	/// An account with no native to swap and no PGAS on hold under `reason` is left as it is: it
+	/// needs no PGAS existential deposit.
+	pub fn swap_unrecorded_native(
+		reason: HoldReason,
+		who: &T::AccountId,
+		owed_native: BalanceOf<T>,
+	) {
+		let held = T::Currency::balance_on_hold(&reason.into(), who);
+		if owed_native > held {
+			log::warn!(
+				target: LOG_TARGET,
+				"native_to_pgas: {who:?} records {owed_native:?} native owed under {reason:?} but \
+				 holds {held:?}",
+			);
+		}
+		let to_swap = held.saturating_sub(owed_native);
+		if to_swap.is_zero() && T::Deposit::total_on_hold(reason, who) == held {
+			return;
+		}
+		if let Err(err) = T::Deposit::migrate_native_to_pgas(reason, who, to_swap) {
+			log::error!(
+				target: LOG_TARGET,
+				"native_to_pgas: failed to migrate native -> PGAS {reason:?} deposit of {who:?}: \
+				 {err:?}",
+			);
+		}
+	}
+
+	/// Phase 1: credit the next `CodeInfoOf` entry's owner in [`NativeDepositOf`]. Returns
+	/// `Some(Cursor::Contract(None))` when phase 1 is exhausted.
+	pub fn step_1_code_upload(last: Option<H256>) -> Option<CursorOf<T>> {
+		let mut iter = match last {
+			Some(last) => CodeInfoOf::<T>::iter_from(CodeInfoOf::<T>::hashed_key_for(last)),
+			None => CodeInfoOf::<T>::iter(),
+		};
+
+		let Some((hash, info)) = iter.next() else { return Some(Cursor::Contract(None)) };
+
+		let pallet_account = Pallet::<T>::account_id();
+		NativeDepositOf::<T>::mutate(&pallet_account, info.owner(), |entitlement| {
+			*entitlement = entitlement.saturating_add(info.deposit());
+		});
+		Some(Cursor::CodeUpload(hash))
+	}
+
+	/// Phase 2: move to the next account after `last`. A contract or delegated account continues
+	/// with its rows, anything else is skipped. Returns `None` once there are no accounts left.
+	pub fn step_2_account(last: Option<H160>) -> Option<CursorOf<T>> {
+		let mut iter = match last {
+			Some(last) => AccountInfoOf::<T>::iter_from(AccountInfoOf::<T>::hashed_key_for(last)),
+			None => AccountInfoOf::<T>::iter(),
+		};
+
+		let (addr, info) = iter.next()?;
+		Some(if matches!(info.account_type, AccountType::EOA) {
+			Cursor::Contract(Some(addr))
+		} else {
+			Cursor::ContractRows(addr, RowSum::new())
+		})
+	}
+}
+
+#[cfg(test)]
+mod tests;

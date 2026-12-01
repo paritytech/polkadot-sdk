@@ -273,10 +273,10 @@ pub trait WeightInfo {
 	fn extcodecopy(n: u32, ) -> Weight;
 	fn v2_migration_step() -> Weight;
 	fn v3_migration_step() -> Weight;
-	fn v4_code_upload_step() -> Weight;
-	fn v4_account_step() -> Weight;
-	fn v4_row_step() -> Weight;
-	fn v4_swap_step() -> Weight;
+	fn native_to_pgas_code_step() -> Weight;
+	fn native_to_pgas_account_step() -> Weight;
+	fn native_to_pgas_row_step() -> Weight;
+	fn native_to_pgas_swap_step() -> Weight;
 	fn v4_deletion_queue_step() -> Weight;
 	fn v5_account_info_step() -> Weight;
 	fn v5_native_deposit_step() -> Weight;
@@ -2685,7 +2685,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `Revive::CodeInfoOf` (`max_values`: None, `max_size`: Some(97), added: 2572, mode: `MaxEncodedLen`)
 	/// Storage: `Revive::NativeDepositOf` (r:1 w:1)
 	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(80), added: 2555, mode: `MaxEncodedLen`)
-	fn v4_code_upload_step() -> Weight {
+	fn native_to_pgas_code_step() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `206`
 		//  Estimated: `6134`
@@ -2696,7 +2696,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:2 w:0)
 	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `MaxEncodedLen`)
-	fn v4_account_step() -> Weight {
+	fn native_to_pgas_account_step() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `237`
 		//  Estimated: `6542`
@@ -2706,7 +2706,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	}
 	/// Storage: `Revive::NativeDepositOf` (r:2 w:0)
 	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(80), added: 2555, mode: `MaxEncodedLen`)
-	fn v4_row_step() -> Weight {
+	fn native_to_pgas_row_step() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `127`
 		//  Estimated: `6100`
@@ -2716,7 +2716,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	}
 	/// Storage: `Balances::Holds` (r:1 w:0)
 	/// Proof: `Balances::Holds` (`max_values`: None, `max_size`: Some(607), added: 3082, mode: `MaxEncodedLen`)
-	fn v4_swap_step() -> Weight {
+	fn native_to_pgas_swap_step() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `93`
 		//  Estimated: `4072`
@@ -5342,7 +5342,7 @@ impl WeightInfo for () {
 	/// Proof: `Revive::CodeInfoOf` (`max_values`: None, `max_size`: Some(97), added: 2572, mode: `MaxEncodedLen`)
 	/// Storage: `Revive::NativeDepositOf` (r:1 w:1)
 	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(80), added: 2555, mode: `MaxEncodedLen`)
-	fn v4_code_upload_step() -> Weight {
+	fn native_to_pgas_code_step() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `206`
 		//  Estimated: `6134`
@@ -5353,7 +5353,7 @@ impl WeightInfo for () {
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:2 w:0)
 	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `MaxEncodedLen`)
-	fn v4_account_step() -> Weight {
+	fn native_to_pgas_account_step() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `237`
 		//  Estimated: `6542`
@@ -5363,7 +5363,7 @@ impl WeightInfo for () {
 	}
 	/// Storage: `Revive::NativeDepositOf` (r:2 w:0)
 	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(80), added: 2555, mode: `MaxEncodedLen`)
-	fn v4_row_step() -> Weight {
+	fn native_to_pgas_row_step() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `127`
 		//  Estimated: `6100`
@@ -5373,7 +5373,7 @@ impl WeightInfo for () {
 	}
 	/// Storage: `Balances::Holds` (r:1 w:0)
 	/// Proof: `Balances::Holds` (`max_values`: None, `max_size`: Some(607), added: 3082, mode: `MaxEncodedLen`)
-	fn v4_swap_step() -> Weight {
+	fn native_to_pgas_swap_step() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `93`
 		//  Estimated: `4072`

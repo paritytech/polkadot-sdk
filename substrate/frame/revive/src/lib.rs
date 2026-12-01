@@ -1265,6 +1265,28 @@ pub mod pallet {
 			Self::finalize_eth_block(block_number);
 		}
 
+		/// With a `Deposit` that supports PGAS, requires every holder of a deposit to hold exactly
+		/// the native its `NativeDepositOf` rows owe
+		/// ([`migrations::native_to_pgas::Migration::check_native_deposits`]).
+		///
+		/// The check fails from the moment a PGAS `Deposit` is configured until
+		/// [`migrations::native_to_pgas`] has completed, also when `try_state` runs while the
+		/// conversion is pending or in progress, for example with try-runtime's
+		/// `--disable-mbm-checks` or on a block in the middle of the migration. It is skipped
+		/// while the on-chain storage version is not the in-code one, since the pallet's storage
+		/// declarations only read the maps at that version.
+		#[cfg(feature = "try-runtime")]
+		fn try_state(_n: BlockNumberFor<T>) -> Result<(), sp_runtime::TryRuntimeError> {
+			use frame_support::traits::GetStorageVersion;
+
+			if !<T::Deposit as deposit_payment::Deposit<T>>::SUPPORTS_PGAS ||
+				Self::on_chain_storage_version() != Self::in_code_storage_version()
+			{
+				return Ok(());
+			}
+			migrations::native_to_pgas::Migration::<T>::check_native_deposits()
+		}
+
 		fn integrity_test() {
 			assert!(T::ChainId::get() > 0, "ChainId must be greater than 0");
 

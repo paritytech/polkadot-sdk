@@ -67,14 +67,14 @@ pub enum Funds<'a, AccountId> {
 pub trait Deposit<T: Config>: sealed::Sealed {
 	/// Whether this backend supports PGAS.
 	///
-	/// When `false`, the v4 multi-block migration's PGAS-related phases (steps 1 and 2)
-	/// are no-ops, since there is no PGAS asset to migrate native deposits over to.
+	/// When `false`, [`crate::migrations::native_to_pgas`] fails and the pallet's `try_state`
+	/// skips its deposit check, since there is no PGAS asset to convert native deposits to.
 	const SUPPORTS_PGAS: bool;
 
 	/// Whether the PGAS asset is registered. Always `true` for backends without PGAS support.
 	///
-	/// Checked by the v4 migration's `pre_upgrade`, so `try-runtime` rejects a runtime that would
-	/// run v4 with nothing to convert to.
+	/// [`crate::migrations::native_to_pgas`] fails without it, and its `pre_upgrade` rejects a
+	/// state without it.
 	fn pgas_asset_exists() -> bool {
 		true
 	}
@@ -144,7 +144,7 @@ pub trait Deposit<T: Config>: sealed::Sealed {
 	/// Burn the native currency held on `contract` under `reason` and replace it with the same
 	/// amount of PGAS, minted into `contract` and placed on hold under the same reason.
 	///
-	/// Only used by the v4 multi-block migration (see [`crate::migrations::v4`]) to move
+	/// Only used by the multi-block migration [`crate::migrations::native_to_pgas`] to move
 	/// pre-existing native storage deposits over to PGAS. Not part of the regular charge/refund
 	/// flow.
 	///
@@ -284,6 +284,11 @@ impl<T: Config> Deposit<T> for () {
 /// PGAS-backed payment backend. Charges prefer PGAS and fall back to the native currency;
 /// refunds return native first (capped by [`NativeDepositOf`]) then `RefundPercent` of the
 /// PGAS portion, burning the rest.
+///
+/// A runtime that configures it lists [`crate::migrations::native_to_pgas::Migration`] in
+/// `pallet_migrations::Config::Migrations`, after the versioned migrations of this pallet, in the
+/// upgrade that configures it or a later one. The migration converts the native deposits paid
+/// before, which have no [`NativeDepositOf`] row, to PGAS.
 pub struct PGasDeposit<T, Mutator, Holder, Freezer, Id, RefundPercent>(
 	PhantomData<(T, Mutator, Holder, Freezer, Id, RefundPercent)>,
 );
@@ -462,8 +467,9 @@ where
 	/// mint and freeze the PGAS ED if missing, then burn the native hold under `reason` and
 	/// replace it with the same amount of PGAS held on `contract`.
 	///
-	/// Runs in its own storage layer: phase 2 of the v4 migration only logs a failure, so a
-	/// partial swap (native burned, PGAS never minted) must roll back instead of being committed.
+	/// Runs in its own storage layer: [`crate::migrations::native_to_pgas`] only logs a failure,
+	/// so a partial swap (native burned, PGAS never minted) must roll back instead of being
+	/// committed.
 	fn migrate_native_to_pgas(
 		reason: HoldReason,
 		contract: &T::AccountId,

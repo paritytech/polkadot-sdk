@@ -19,7 +19,7 @@
 //!
 //! The pallet's on-chain storage version records which multi-block migrations have run:
 //!
-//! - Every migration from v4 on is a [`VersionedSteppedMigration`] around an
+//! - Every versioned migration from v4 on is a [`VersionedSteppedMigration`] around an
 //!   [`UncheckedSteppedMigration`]. A migration to version N runs only at on-chain version N-1 and
 //!   puts N when it completes. A migration that is already applied is skipped. A migration listed
 //!   before its predecessor fails instead of being recorded as executed.
@@ -34,6 +34,22 @@
 //!   assumed to have run them. They cannot be brought under it: every chain is at version 0
 //!   whichever of them it ran, and a migration that wrote a lower version on a chain already past
 //!   it would move the version backwards.
+//!
+//! A migration that converts state because a runtime switches a `Config` option is outside the
+//! version sequence: whether a chain needs it depends on its configuration, not on its storage
+//! version, and a chain can switch the option in any upgrade. [`native_to_pgas`] is one, for a
+//! runtime that configures [`crate::PGasDeposit`]. Such a migration:
+//!
+//! - implements [`SteppedMigration`] directly, with a fixed identifier that cannot equal the
+//!   identifier of a versioned migration, and neither reads a version range nor writes a version;
+//! - uses the pallet's live storage items and value types, and its first step fails unless the
+//!   on-chain storage version equals the in-code `STORAGE_VERSION`, so a runtime lists it after
+//!   every versioned migration;
+//! - fails instead of completing when the runtime's configuration does not need it, because
+//!   `pallet_migrations` does not run a completed migration again;
+//! - changes nothing when it runs again;
+//! - comes with a check in the pallet's `try_state` hook that fails on a runtime that needs the
+//!   migration and did not run it.
 
 use crate::{Config, LOG_TARGET, Pallet};
 use core::marker::PhantomData;
@@ -54,11 +70,14 @@ pub mod v2;
 /// Auto-map all existing accounts
 pub mod v3;
 
-/// Switch storage deposits from native currency to PGAS.
+/// Rewrite the `DeletionQueue` entries into the layout that names the contract account.
 pub mod v4;
 
 /// Key `AccountInfoOf` and `NativeDepositOf` with `Blake2_128Concat`.
 pub mod v5;
+
+/// Convert native storage and code deposits that no row records to PGAS.
+pub mod native_to_pgas;
 
 #[cfg(test)]
 mod tests;
