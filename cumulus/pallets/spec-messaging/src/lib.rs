@@ -506,9 +506,6 @@ pub mod pallet {
 				budget.record(stream, bytes);
 			}
 
-			// Broadcast subscriptions are not supported yet.
-			ensure!(data.events.is_empty(), Error::<T>::NotAdmitted);
-
 			ensure!(
 				weight.saturating_add_proof_size(budget.reserved).all_lte(limit),
 				Error::<T>::InherentOverweight
@@ -1038,10 +1035,10 @@ struct EnactTally {
 }
 
 impl EnactTally {
-	/// Wire length including the bare version, pallet and call indices, and the empty events map.
+	/// Wire length including the bare version, pallet and call indices.
 	fn bare_extrinsic_len(&self, entry_bytes: u64) -> u64 {
 		let maps = (Compact(self.channels), Compact(self.registers)).encoded_size() as u64;
-		bare_extrinsic_len(entry_bytes + maps + 1)
+		bare_extrinsic_len(entry_bytes + maps)
 	}
 
 	fn add_payload<T: Config>(&mut self, payload: &Payload) {

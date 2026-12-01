@@ -811,7 +811,6 @@ fn consuming_block(
 	let data = MessagingInherentData {
 		channels: BTreeMap::from([(channel, payloads)]),
 		registers: BTreeMap::new(),
-		events: BTreeMap::new(),
 	};
 	let inherent = UncheckedExtrinsic::new_bare(
 		test_runtime::SpecMessagingCall::enact_messages { data }.into(),

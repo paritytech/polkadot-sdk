@@ -28,9 +28,9 @@
 //!
 //! # Local state
 //!
-//! Distinct ID types per direction and kind ([`OutChannelId`], [`InChannelId`], [`BroadcastId`])
-//! prevent an outbound channel ID from indexing inbound state, and let the runtime API and
-//! inherent maps fix each entry's discipline by type.
+//! Distinct ID types per direction ([`OutChannelId`], [`InChannelId`]) prevent an outbound
+//! channel ID from indexing inbound state, and let the runtime API and inherent maps fix each
+//! entry's discipline by type.
 //!
 //! Helper convention: a bare [`StreamId`] is one of this chain's own streams (a key in its own
 //! commitment tree and sender-side storage). A foreign stream is returned with its owner,
@@ -172,40 +172,6 @@ impl InChannelId {
 	}
 }
 
-/// A broadcast stream: its sender plus the discriminator. Broadcast has no recipient, so this is
-/// the stream's global identity.
-#[derive(
-	Clone,
-	Copy,
-	Encode,
-	Decode,
-	DecodeWithMemTracking,
-	MaxEncodedLen,
-	PartialEq,
-	Eq,
-	PartialOrd,
-	Ord,
-	Hash,
-	Debug,
-	TypeInfo,
-)]
-pub struct BroadcastId {
-	pub sender: ParaId,
-	pub domain: u16,
-	pub subdomain: u8,
-	pub num: u32,
-}
-
-impl BroadcastId {
-	/// The sender's `Broadcast { domain, subdomain, num }`, with its owner.
-	pub fn stream(&self) -> (ParaId, StreamId) {
-		(
-			self.sender,
-			StreamId::Broadcast { domain: self.domain, subdomain: self.subdomain, num: self.num },
-		)
-	}
-}
-
 /// A register applied by the sender, with its position on the recipient's `Ack` stream (the ack
 /// highwater).
 #[derive(
@@ -299,12 +265,6 @@ mod tests {
 		assert_eq!(
 			in_id.sender_data_stream(us),
 			(peer, StreamId::Channel { recipient: us, domain: 1, num: 2 }),
-		);
-
-		let bcast_id = BroadcastId { sender: peer, domain: 3, subdomain: 4, num: 5 };
-		assert_eq!(
-			bcast_id.stream(),
-			(peer, StreamId::Broadcast { domain: 3, subdomain: 4, num: 5 }),
 		);
 	}
 

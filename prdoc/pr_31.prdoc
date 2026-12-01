@@ -29,6 +29,9 @@ doc:
     the router's `Price` as `PriceForDelivery`, and a destination with HRMP closed.
     Emulated chains can inspect block writes after pallet finalization through
     `AdditionalInherentCode::on_finalize_block`.
+
+    `ConsumedStreams` and `MessagingInherentData` drop the reserved broadcast `events` maps, and
+    `BroadcastId` is removed. They return with broadcast support.
 crates:
 - name: cumulus-pallet-spec-messaging
   bump: minor

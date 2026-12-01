@@ -20,9 +20,9 @@ use cumulus_primitives_spec_messaging::{
 	leaf_hash_with_version,
 	lift::{build_requires_entry, RequiresLift},
 	streams_root::{gen_stream_proof, read_streams_root, streams_root},
-	AppliedRegister, BroadcastId, ChannelMessage, InChannelId, Interval, LossyRead,
-	MessagePosition, MessagingInherentData, MmrExtensionProof, MmrFrontier, MmrRoot, OutChannelId,
-	Register, RegisterStatus, StreamId, StreamProof, StreamsRoot, TreeRootEntry, LEAF_VERSION,
+	AppliedRegister, ChannelMessage, InChannelId, Interval, LossyRead, MessagePosition,
+	MessagingInherentData, MmrExtensionProof, MmrFrontier, MmrRoot, OutChannelId, Register,
+	RegisterStatus, StreamId, StreamProof, StreamsRoot, TreeRootEntry, LEAF_VERSION,
 };
 use frame_support::{
 	assert_err, assert_ok,
@@ -992,7 +992,6 @@ fn register_read_interval_starts_before_payload_and_stitches() {
 		let data1 = MessagingInherentData {
 			channels: BTreeMap::new(),
 			registers: BTreeMap::from([(ch, lossy1)]),
-			events: BTreeMap::new(),
 		};
 		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), data1));
 
@@ -1016,7 +1015,6 @@ fn register_read_interval_starts_before_payload_and_stitches() {
 		let data2 = MessagingInherentData {
 			channels: BTreeMap::new(),
 			registers: BTreeMap::from([(ch, lossy2)]),
-			events: BTreeMap::new(),
 		};
 		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), data2));
 
@@ -1683,15 +1681,6 @@ fn strict_on_import_rejects_bad_items() {
 		roll_one_block();
 		let too_many = vec![data(&[1]); MaxInboundMessagesPerItem::get() as usize + 1];
 		assert_err!(enact(channel_item(ch, too_many)), Error::<Test>::TooManyInboundMessages);
-		roll_one_block();
-		let event = MessagingInherentData {
-			events: BTreeMap::from([(
-				BroadcastId { sender: src(), domain: 0, subdomain: 0, num: 0 },
-				LossyRead::default(),
-			)]),
-			..Default::default()
-		};
-		assert_err!(enact(event), Error::<Test>::NotAdmitted);
 
 		roll_one_block();
 		assert_ok!(enact(channel_item(ch, vec![data(&[1])])));
