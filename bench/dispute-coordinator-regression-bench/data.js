@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796161674647,
+  "lastUpdate": 1796166221882,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "paolo@parity.io",
-            "name": "Paolo La Camera",
-            "username": "sigurpol"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "25b729730edaa83c8172e0efa5452ab521d29bf7",
-          "message": "WAH: benchmark revive with AH runtime and not kitchensink (#12140)\n\nFor asset-hub-westend, benchmark pallet-revive using proper AH weights\nand not `SubstrateWeights` (benchmarked against kitchensink runtime).\n\nRelated issue on fellowship repo:\nhttps://github.com/polkadot-fellows/runtimes/issues/840\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-21T15:22:01Z",
-          "tree_id": "f25d714229b1392fda201cce337eb4dad9c6418e",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/25b729730edaa83c8172e0efa5452ab521d29bf7"
-        },
-        "date": 1779384181791,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.0026312855400000006,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009314641859999976,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.009931640959999998,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.010565894360000001,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "alex.theissen@me.com",
+            "name": "Alexander Theißen",
+            "username": "athei"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "acdc1abcb11a13dc375eaa99ea5f524dc47149f8",
+          "message": "[pallet-revive] Charge the eth revert event explicitly instead of a benchmark-only deposit (#13836)\n\nWith `runtime-benchmarks` enabled, every successful eth transaction\ndeposits a dummy `EthExtrinsicRevert { BenchmarkingError }` event (since\n#10120), so that the `eth_*` benchmarks measure the revert event their\nweights pre-charge. The feature changes what a transaction does, which\nbreaks the pallet's rule that [Cargo features are purely\nadditive](https://github.com/paritytech/polkadot-sdk/blob/ba0c73c068b3f7125cc89c2732d4e68f8c12c128/substrate/frame/revive/AGENTS.md#L31-L37).\n\n## Motivation\n\n- On a runtime built with `runtime-benchmarks`, eth-rpc reports every\nsuccessful eth transaction as failed. It marks a transaction as reverted\nwhen its extrinsic has an `EthExtrinsicRevert` event.\n- Tests cannot assert on the events of a successful eth transaction\nwithout a workaround:\n- `test_utils::eth_extrinsic_revert()` filters the dummy event out under\n`runtime-benchmarks`.\n- `rolled_back_batch_all_keeps_a_mirrored_transfer_off_the_receipt` on\nasset-hub-westend is compiled out under the feature.\n- Without the filter, 24 of the 49 `emitter_logs` and\n`receipt_size_limit` tests fail on master with `--features\nruntime-benchmarks`.\n- The cost of the revert event is hidden in the benchmarked base of the\n`eth_*` calls. With an explicit `deposit_eth_extrinsic_revert_event()`\nterm, the pre-charge and its refund are visible in the weight\nannotation.\n\n## Changes\n\n- Remove the dummy deposit from `with_ethereum_context`.\n- `eth_call`, `eth_instantiate_with_code` and `eth_substrate_call`\ncharge `deposit_eth_extrinsic_revert_event()` explicitly in their weight\nannotation and refund it on success.\n- `eth_substrate_call` used to keep the event weight on success. It now\nrefunds it like the other two.\n- Remove the dummy event filter from\n`test_utils::eth_extrinsic_revert()` and the `runtime-benchmarks` gate\non the asset-hub-westend test\n`rolled_back_batch_all_keeps_a_mirrored_transfer_off_the_receipt`.\n- New tests: `eth_instantiate_with_code_charges_revert_event_on_revert`\n(Solc, Resolc) and `eth_substrate_call_charges_revert_event_on_failure`.\n- `eth_substrate_call` has regenerated weights: 3.5 us lower on dev, 4.1\nus lower on asset-hub-westend.\n- `eth_call` and `eth_instantiate_with_code` keep master's weights.\nThose include the event in their base, so they overcharge by one event\n(about 3.2 us on dev, 3.6 us on asset-hub-westend) until they are\nbenchmarked again.\n\n## Validation\n\n`cargo nextest run -p pallet-revive --retries 0 --no-fail-fast`, real\nfixture build:\n\n| Run | master | this PR |\n|---|---|---|\n| `--features runtime-benchmarks`, `emitter_logs` +\n`receipt_size_limit`, filter removed | 24 of 49 fail | 49 pass |\n| `--features runtime-benchmarks`, full suite | | 1457 pass |\n| default features, full suite | | 1222 pass |\n\n`rolled_back_batch_all_keeps_a_mirrored_transfer_off_the_receipt` passes\nwith `--features runtime-benchmarks`.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-01T18:55:26Z",
+          "tree_id": "1ecdee2219a997bc10eeb7db6f514fa5aba6a4aa",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/acdc1abcb11a13dc375eaa99ea5f524dc47149f8"
+        },
+        "date": 1796166189030,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009896876089999982,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.0026432666199999997,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.011391295709999992,
             "unit": "seconds"
           }
         ]
