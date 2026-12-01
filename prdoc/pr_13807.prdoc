@@ -16,8 +16,8 @@ doc:
       not counted.
 
       `pallet-registrar-para::Config` now requires a `RuntimeOrigin` built from its own `Origin`.
-      `pallet-registrar-relay`'s `WeightInfo` gains `relay(h)`, `pallet-registrar-para`'s gains
-      `receive_relayed(h)`. `MessageToPara` no longer implements `MaxEncodedLen`.
+      `pallet-registrar-relay`'s `WeightInfo` gains `relay(h)`. `MessageToPara` no longer implements
+      `MaxEncodedLen`.
 
 crates:
   - name: polkadot-runtime-parachains

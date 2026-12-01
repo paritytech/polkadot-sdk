@@ -1068,21 +1068,17 @@ impl<T: Config> Pallet<T> {
 		Ok(())
 	}
 
-	/// The weight of a relayed `request`: relaying it plus the call it runs.
+	/// The weight of the call a relayed `request` runs.
 	fn relayed_weight(request: &ParaRequestV1) -> Weight {
-		let (head_len, call) = match request {
-			ParaRequestV1::AddLock => (0, T::WeightInfo::add_lock()),
-			ParaRequestV1::RemoveLock => (0, T::WeightInfo::remove_lock()),
-			ParaRequestV1::Deregister => (0, Self::deregister_weight()),
-			ParaRequestV1::ScheduleCodeUpgrade { .. } => {
-				(0, T::WeightInfo::schedule_code_upgrade())
-			},
+		match request {
+			ParaRequestV1::AddLock => T::WeightInfo::add_lock(),
+			ParaRequestV1::RemoveLock => T::WeightInfo::remove_lock(),
+			ParaRequestV1::Deregister => Self::deregister_weight(),
+			ParaRequestV1::ScheduleCodeUpgrade { .. } => T::WeightInfo::schedule_code_upgrade(),
 			ParaRequestV1::SetCurrentHead { head } => {
-				let head_len = head.len() as u32;
-				(head_len, T::WeightInfo::set_current_head(head_len))
+				T::WeightInfo::set_current_head(head.len() as u32)
 			},
-		};
-		T::WeightInfo::receive_relayed(head_len).saturating_add(call)
+		}
 	}
 
 	/// The heaviest of the three paths through [`Pallet::deregister`].
