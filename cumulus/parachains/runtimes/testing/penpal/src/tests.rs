@@ -265,24 +265,28 @@ fn queue_events() -> Vec<pallet_message_queue::Event<Runtime>> {
 		.collect()
 }
 
+/// Weighed past what the queue may spend on one message.
+fn overweight_xcm() -> Xcm<()> {
+	use codec::Encode;
+	let set_code = crate::RuntimeCall::System(frame_system::Call::set_code { code: vec![] });
+	let transact = Transact {
+		origin_kind: OriginKind::Superuser,
+		call: set_code.encode().into(),
+		fallback_max_weight: None,
+	};
+	Xcm(vec![transact.clone(), transact])
+}
+
 #[test]
 fn junk_and_overweight_xcm_do_not_hold_up_the_channel() {
 	use codec::Encode;
 	use frame_support::traits::ServiceQueues;
 	use pallet_message_queue::Event;
 	new_test_ext().execute_with(|| {
-		let set_code = crate::RuntimeCall::System(frame_system::Call::set_code { code: vec![] });
-		let transact = Transact {
-			origin_kind: OriginKind::Superuser,
-			call: set_code.encode().into(),
-			fallback_max_weight: None,
-		};
-		// Weighed past what the queue may spend on one message.
-		let overweight = Xcm::<()>(vec![transact.clone(), transact]);
 		let payloads = [
 			VersionedXcm::from(xcm()).encode(),
 			vec![0xff; 64],
-			VersionedXcm::from(overweight).encode(),
+			VersionedXcm::from(overweight_xcm()).encode(),
 			VersionedXcm::from(Xcm::<()>(vec![ClearOrigin, ClearOrigin])).encode(),
 		];
 		consume(&payloads);
@@ -303,6 +307,48 @@ fn junk_and_overweight_xcm_do_not_hold_up_the_channel() {
 			})
 			.collect();
 		assert_eq!(settled, [(0, "processed"), (1, "failed"), (2, "overweight"), (3, "processed")]);
+	});
+}
+
+#[test]
+fn an_overweight_xcm_on_a_closed_lane_holds_the_replacement_until_executed() {
+	use codec::Encode;
+	use cumulus_pallet_spec_messaging::{Error, InChannels};
+	use cumulus_primitives_spec_messaging::InboundStatus;
+	use frame_support::{assert_noop, traits::ServiceQueues, weights::Weight};
+	use pallet_message_queue::Event;
+	new_test_ext().execute_with(|| {
+		let lane = InChannelId { sender: SIBLING.into(), domain: 0, num: 0 };
+		let accept =
+			|num| SpecMessaging::accept_open_channel(RuntimeOrigin::root(), lane.sender, 0, num);
+		assert_ok!(accept(0));
+		consume(&[VersionedXcm::from(overweight_xcm()).encode()]);
+		<crate::MessageQueue as ServiceQueues>::service_queues(
+			crate::MessageQueueServiceWeight::get(),
+		);
+		let (page, index) = queue_events()
+			.into_iter()
+			.find_map(|event| match event {
+				Event::OverweightEnqueued { page_index, message_index, .. } => {
+					Some((page_index, message_index))
+				},
+				_ => None,
+			})
+			.expect("the XCM is overweight; qed");
+		// Lane 0 after B consumed A's `Close`.
+		InChannels::<Runtime>::mutate(lane, |state| {
+			state.as_mut().expect("accepted; qed").status = InboundStatus::Closed
+		});
+
+		assert_noop!(accept(1), Error::<Runtime>::LaneBusy);
+		assert_ok!(crate::MessageQueue::execute_overweight(
+			RuntimeOrigin::signed([0; 32].into()),
+			AggregateMessageOrigin::SpecMsg(lane),
+			page,
+			index,
+			Weight::MAX,
+		));
+		assert_ok!(accept(1));
 	});
 }
 
