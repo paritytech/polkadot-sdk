@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796124927209,
+  "lastUpdate": 1796138404728,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "marian@parity.io",
-            "name": "Marian Radu",
-            "username": "marian-radu"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "5f453ce659941cc092c4aa3eda8eebc310f39bfd",
-          "message": "pallet-revive: recalibrate `contains_storage` benchmark (#12115)\n\nThe `contains_storage` benchmark now exercises the persistent storage\npath, matching how `WeightInfo::contains_storage` is dispatched from the\nprecompile. The transient path remains benchmarked separately as\n`seal_contains_transient_storage`.\nAlso the `clear_storage`, `contains_storage`, `take_storage` and the\ntransient `clear/contains` benchmarks now size their pre-existing value\nby n.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Robert van Eerdewijk <robertvaneerdewijk@gmail.com>",
-          "timestamp": "2026-05-21T05:18:48Z",
-          "tree_id": "fdd97da20073fbf5305ee9a0d10044b65911093a",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/5f453ce659941cc092c4aa3eda8eebc310f39bfd"
-        },
-        "date": 1779346057213,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 128.102,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03914223834999999,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.09257007183999992,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "statement-distribution",
             "value": 0.038645095392000006,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "xlchen1291@gmail.com",
+            "name": "Xiliang Chen",
+            "username": "xlc"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "4bc88a24f0777e1047ca42a6c32ba5c3d85dfb05",
+          "message": "chainHead RPC: clean up only successfully registered subscriptions (#13929)\n\nGive a chainHead subscription guard ownership of the shared entry only\nafter insertion succeeds. If insertion fails, the guard releases its\nconnection reservation without modifying the shared subscription\nregistry.\n\nThere are no RPC API changes or storage migrations.\n\n---------\n\nCo-authored-by: Alexandru Vasile <60601340+lexnv@users.noreply.github.com>",
+          "timestamp": "2026-12-01T12:24:32Z",
+          "tree_id": "d0421149342f8e02ddedac2f3e7fd8f184e1c2f2",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/4bc88a24f0777e1047ca42a6c32ba5c3d85dfb05"
+        },
+        "date": 1796138366589,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 128.16400000000002,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.0897637245779999,
+            "unit": "seconds"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.03886136400999999,
             "unit": "seconds"
           }
         ]
