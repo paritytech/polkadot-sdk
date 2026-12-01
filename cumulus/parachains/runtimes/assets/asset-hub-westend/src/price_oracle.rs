@@ -24,21 +24,16 @@ use frame_support::{
 use frame_system::{EnsureRoot, EnsureSignedBy};
 use pallet_price_oracle::Signers;
 
-/// The collators: the current Aura authorities and the ones queued for the next session.
+/// The collators: the current Aura authorities.
+///
+/// The set changes in the block that enacts a new session. From that block on, the reports of the
+/// collators that left the set are dropped, and the collators that entered it are accepted. See
+/// <https://github.com/paritytech/polkadot-sdk/issues/14034>.
 pub struct Collators;
 
 impl Signers<AuraId> for Collators {
 	fn signers() -> Vec<AuraId> {
-		let mut signers: Vec<AuraId> = pallet_aura::Authorities::<Runtime>::get().into_inner();
-		for (_, keys) in pallet_session::QueuedKeys::<Runtime>::get() {
-			if !signers.contains(&keys.aura) {
-				// TODO: accept the queued set only a few blocks before a session change, for nodes
-				// lagging behind it, and the previous set for one report window after it, for the
-				// outgoing collators' last reports.
-				signers.push(keys.aura);
-			}
-		}
-		signers
+		pallet_aura::Authorities::<Runtime>::get().into_inner()
 	}
 }
 

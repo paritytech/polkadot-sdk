@@ -150,9 +150,13 @@ where
 		// TODO: two cases are not covered.
 		// - Session change: the new set authors before this node imports the change, so its first
 		//   authors get no reports for about a tick and a dial.
-		// - `best_slot` far behind: this node lags, or the chain stalls while the relay chain runs.
-		//   Either way the authors resuming the chain are past the range. The wall clock's slot,
-		//   minus the relay parent lag, would point at them.
+		//   Issue: https://github.com/paritytech/polkadot-sdk/issues/14034
+		// - `best_slot` far behind: it is the slot of the best block, so it stands still while the
+		//   chain stalls and is old while this node lags. The authors resuming the chain are then
+		//   past the range. Possible fix: the collator's block builder (`collators::slot_based` in
+		//   `cumulus-client-consensus-aura`) computes the slot of the next block in every round,
+		//   whether the chain stalls or not. Make it share that slot through its `Params`, and
+		//   count the range from it here.
 
 		// Consecutive slots have consecutive authors, so at most `count` distinct ones.
 		(0..RECIPIENT_SLOTS.min(count))
