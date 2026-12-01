@@ -310,8 +310,7 @@ impl<
 				.map_err(|_| XcmError::Overflow)?;
 
 		// Convert to the same kind of asset, with the required fungible balance
-		let required = given_id.into_asset(required_amount.into());
-		Ok(required)
+		Ok(Asset { id: given_id, fun: Fungible(required_amount) })
 	}
 }
 
@@ -1207,6 +1206,109 @@ mod test_trader {
 		HANDLER_RECEIVED.with(|h| {
 			assert_eq!(h.get(), ED, "OnUnbalanced drop handler must receive at least ED")
 		});
+	}
+
+	#[test]
+	fn take_first_asset_trader_zero_fee_works() {
+		type TestAccountId = u32;
+		type TestAssetId = Location;
+		type TestBalance = u128;
+
+		struct TestAssets;
+		impl MatchesFungibles<TestAssetId, TestBalance> for TestAssets {
+			fn matches_fungibles(a: &Asset) -> Result<(TestAssetId, TestBalance), Error> {
+				match a {
+					Asset { fun: Fungible(amount), id: AssetId(_) } => {
+						Ok((Location::new(0, [GeneralIndex(1)]), *amount))
+					},
+					_ => Err(Error::AssetNotHandled),
+				}
+			}
+		}
+		impl fungibles::Inspect<TestAccountId> for TestAssets {
+			type AssetId = TestAssetId;
+			type Balance = TestBalance;
+			fn total_issuance(_: Self::AssetId) -> Self::Balance {
+				0
+			}
+			fn minimum_balance(_: Self::AssetId) -> Self::Balance {
+				0
+			}
+			fn balance(_: Self::AssetId, _: &TestAccountId) -> Self::Balance {
+				0
+			}
+			fn total_balance(_: Self::AssetId, _: &TestAccountId) -> Self::Balance {
+				0
+			}
+			fn reducible_balance(
+				_: Self::AssetId,
+				_: &TestAccountId,
+				_: Preservation,
+				_: Fortitude,
+			) -> Self::Balance {
+				0
+			}
+			fn can_deposit(
+				_: Self::AssetId,
+				_: &TestAccountId,
+				_: Self::Balance,
+				_: Provenance,
+			) -> DepositConsequence {
+				DepositConsequence::Success
+			}
+			fn can_withdraw(
+				_: Self::AssetId,
+				_: &TestAccountId,
+				_: Self::Balance,
+			) -> WithdrawConsequence<Self::Balance> {
+				WithdrawConsequence::Success
+			}
+			fn asset_exists(_: Self::AssetId) -> bool {
+				true
+			}
+		}
+		impl fungibles::Mutate<TestAccountId> for TestAssets {}
+		impl fungibles::Balanced<TestAccountId> for TestAssets {
+			type OnDropCredit = fungibles::DecreaseIssuance<TestAccountId, Self>;
+			type OnDropDebt = fungibles::IncreaseIssuance<TestAccountId, Self>;
+		}
+		impl fungibles::Unbalanced<TestAccountId> for TestAssets {
+			fn handle_dust(_: fungibles::Dust<TestAccountId, Self>) {}
+			fn write_balance(
+				_: Self::AssetId,
+				_: &TestAccountId,
+				_: Self::Balance,
+			) -> Result<Option<Self::Balance>, DispatchError> {
+				Ok(None)
+			}
+			fn set_total_issuance(_: Self::AssetId, _: Self::Balance) {}
+		}
+
+		struct FeeCharger;
+		impl ChargeWeightInFungibles<TestAccountId, TestAssets> for FeeCharger {
+			fn charge_weight_in_fungibles(
+				_: <TestAssets as fungibles::Inspect<TestAccountId>>::AssetId,
+				_: Weight,
+			) -> Result<<TestAssets as fungibles::Inspect<TestAccountId>>::Balance, XcmError> {
+				Ok(0)
+			}
+		}
+
+		type Trader = TakeFirstAssetTrader<TestAccountId, FeeCharger, TestAssets, TestAssets, ()>;
+		let mut trader = <Trader as WeightTrader>::new();
+		let ctx = XcmContext { origin: None, message_id: XcmHash::default(), topic: None };
+		let weight = Weight::from_parts(1_000, 1_000);
+
+		// A zero quote is `Fungible(0)`.
+		assert_eq!(
+			trader.quote_weight(weight, Here.into(), &ctx),
+			Ok(Asset { id: Here.into(), fun: Fungible(0) })
+		);
+
+		// A zero fee takes nothing from the payment.
+		let payment = asset_to_holding((Here, 100).into());
+		let unused = trader.buy_weight(weight, payment, &ctx).unwrap();
+		assert_eq!(unused.fungible_assets_iter().collect::<Vec<_>>(), vec![(Here, 100).into()]);
 	}
 }
 
