@@ -160,6 +160,8 @@ layer. The provided call will be dispatched using <code>RawOrigin::Signed</code>
 <li><code>call</code>: The Substrate runtime call to execute.</li>
 <li><code>transaction_encoded</code>: The RLP encoding of the Ethereum transaction,</li>
 </ul>
+<p>The weight includes depositing <a href="../enum.Event.html#variant.EthExtrinsicRevert" title="variant pallet_revive::pallet::Event::EthExtrinsicRevert"><code>Event::EthExtrinsicRevert</code></a>, which is refunded when
+<code>call</code> succeeds.</p>
 <h2 id="warning-doc-only"><a class="doc-anchor" href="#warning-doc-only">§</a>Warning: Doc-Only</h2>
 <p>This function is an automatically generated, and is doc-only, uncallable
 stub. See the real version in

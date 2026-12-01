@@ -177,6 +177,8 @@ is used for building the Ethereum transaction root.</li>
 via the <code>CheckNonce</code> transaction extension. In contrast, [<code>Self::instantiate_with_code</code>]
 also bumps the nonce after contract instantiation, since it may be invoked multiple
 times within a batch call transaction.</p>
+<p>The weight includes depositing <a href="../enum.Event.html#variant.EthExtrinsicRevert" title="variant pallet_revive::pallet::Event::EthExtrinsicRevert"><code>Event::EthExtrinsicRevert</code></a>, which is refunded when
+the instantiation succeeds.</p>
 <h2 id="warning-doc-only"><a class="doc-anchor" href="#warning-doc-only">§</a>Warning: Doc-Only</h2>
 <p>This function is an automatically generated, and is doc-only, uncallable
 stub. See the real version in

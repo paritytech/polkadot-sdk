@@ -175,6 +175,8 @@ is used for building the Ethereum transaction root.</li>
 <li><code>encoded_len</code>: the byte code size of the <code>eth_transact</code> extrinsic</li>
 <li><code>authorization_list</code>: EIP-7702 authorization tuples to process before execution</li>
 </ul>
+<p>The weight includes depositing <a href="../enum.Event.html#variant.EthExtrinsicRevert" title="variant pallet_revive::pallet::Event::EthExtrinsicRevert"><code>Event::EthExtrinsicRevert</code></a>, which is refunded when
+the call succeeds.</p>
 <h2 id="warning-doc-only"><a class="doc-anchor" href="#warning-doc-only">§</a>Warning: Doc-Only</h2>
 <p>This function is an automatically generated, and is doc-only, uncallable
 stub. See the real version in
