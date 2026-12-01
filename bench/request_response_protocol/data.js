@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796149995114,
+  "lastUpdate": 1796160621948,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -153575,6 +153575,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2911790568,
             "range": "± 32096956",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "60601340+lexnv@users.noreply.github.com",
+            "name": "Alexandru Vasile",
+            "username": "lexnv"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "ccb32283d4752782366d37c96d0da2c15bcc4d24",
+          "message": "grandpa: apply warp proof hard forks in set order (#14054)\n\nWarp sync proof verification only applies a configured authority set\nhard fork when it advances the set id and is not the final target of a\nfinished proof",
+          "timestamp": "2026-12-01T18:53:45Z",
+          "tree_id": "09dc067fa5359512dce67798c5dff71ad1abad1a",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/ccb32283d4752782366d37c96d0da2c15bcc4d24"
+        },
+        "date": 1796160583359,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 20700974,
+            "range": "± 144094",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20991660,
+            "range": "± 168961",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 22667142,
+            "range": "± 237560",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 27309836,
+            "range": "± 249846",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 60277587,
+            "range": "± 1214395",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 361731041,
+            "range": "± 11563731",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2531168076,
+            "range": "± 90039621",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17540199,
+            "range": "± 68861",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17978711,
+            "range": "± 276913",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 18724693,
+            "range": "± 205155",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 23238835,
+            "range": "± 173531",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 61371050,
+            "range": "± 901137",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 354357909,
+            "range": "± 3586332",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2837877312,
+            "range": "± 70560851",
             "unit": "ns/iter"
           }
         ]
