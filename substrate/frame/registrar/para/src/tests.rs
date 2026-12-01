@@ -2525,35 +2525,31 @@ mod relayed {
 	}
 
 	#[test]
-	fn weighs_relaying_plus_the_call_it_runs() {
+	fn weighs_the_call_it_runs() {
 		let weight = |request| {
 			crate::Call::<Test>::receive { message: relayed(FIRST_PARA_ID, request) }
 				.get_dispatch_info()
 				.call_weight
 		};
-		let relaying = |call| <() as WeightInfo>::receive_relayed(0).saturating_add(call);
 
-		assert_eq!(weight(ParaRequestV1::AddLock), relaying(<() as WeightInfo>::add_lock()));
-		assert_eq!(weight(ParaRequestV1::RemoveLock), relaying(<() as WeightInfo>::remove_lock()));
+		assert_eq!(weight(ParaRequestV1::AddLock), <() as WeightInfo>::add_lock());
+		assert_eq!(weight(ParaRequestV1::RemoveLock), <() as WeightInfo>::remove_lock());
 		assert_eq!(
 			weight(ParaRequestV1::Deregister),
-			relaying(
-				<() as WeightInfo>::deregister_reserved()
-					.max(<() as WeightInfo>::deregister_registered())
-					.max(<() as WeightInfo>::deregister_retry())
-			)
+			<() as WeightInfo>::deregister_reserved()
+				.max(<() as WeightInfo>::deregister_registered())
+				.max(<() as WeightInfo>::deregister_retry())
 		);
 		assert_eq!(
 			weight(ParaRequestV1::ScheduleCodeUpgrade {
 				code_hash: hash_of(&code(9)),
 				code_len: 9
 			}),
-			relaying(<() as WeightInfo>::schedule_code_upgrade())
+			<() as WeightInfo>::schedule_code_upgrade()
 		);
 		assert_eq!(
 			weight(ParaRequestV1::SetCurrentHead { head: head(64) }),
-			<() as WeightInfo>::receive_relayed(64)
-				.saturating_add(<() as WeightInfo>::set_current_head(64))
+			<() as WeightInfo>::set_current_head(64)
 		);
 	}
 }

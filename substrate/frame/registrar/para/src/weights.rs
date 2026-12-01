@@ -75,7 +75,6 @@ pub trait WeightInfo {
 	fn force_register(h: u32, ) -> Weight;
 	fn cancel_registration() -> Weight;
 	fn receive() -> Weight;
-	fn receive_relayed(h: u32, ) -> Weight;
 	fn deregister_reserved() -> Weight;
 	fn deregister_registered() -> Weight;
 	fn deregister_retry() -> Weight;
@@ -178,19 +177,6 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		Weight::from_parts(62_000_000, 4072)
 			.saturating_add(T::DbWeight::get().reads(3_u64))
 			.saturating_add(T::DbWeight::get().writes(3_u64))
-	}
-	/// Storage: `RegistrarPara::Paras` (r:1 w:0)
-	/// Proof: `RegistrarPara::Paras` (`max_values`: None, `max_size`: Some(101), added: 2576, mode: `MaxEncodedLen`)
-	/// The range of component `h` is `[0, 32768]`.
-	fn receive_relayed(h: u32, ) -> Weight {
-		// Proof Size summary in bytes:
-		//  Measured:  `213`
-		//  Estimated: `3566`
-		// Minimum execution time: 7_000_000 picoseconds.
-		Weight::from_parts(8_303_266, 3566)
-			// Standard Error: 0
-			.saturating_add(Weight::from_parts(768, 0).saturating_mul(h.into()))
-			.saturating_add(T::DbWeight::get().reads(1_u64))
 	}
 	/// Storage: `RegistrarPara::Paras` (r:1 w:1)
 	/// Proof: `RegistrarPara::Paras` (`max_values`: None, `max_size`: Some(101), added: 2576, mode: `MaxEncodedLen`)
@@ -382,19 +368,6 @@ impl WeightInfo for () {
 		Weight::from_parts(62_000_000, 4072)
 			.saturating_add(RocksDbWeight::get().reads(3_u64))
 			.saturating_add(RocksDbWeight::get().writes(3_u64))
-	}
-	/// Storage: `RegistrarPara::Paras` (r:1 w:0)
-	/// Proof: `RegistrarPara::Paras` (`max_values`: None, `max_size`: Some(101), added: 2576, mode: `MaxEncodedLen`)
-	/// The range of component `h` is `[0, 32768]`.
-	fn receive_relayed(h: u32, ) -> Weight {
-		// Proof Size summary in bytes:
-		//  Measured:  `213`
-		//  Estimated: `3566`
-		// Minimum execution time: 7_000_000 picoseconds.
-		Weight::from_parts(8_303_266, 3566)
-			// Standard Error: 0
-			.saturating_add(Weight::from_parts(768, 0).saturating_mul(h.into()))
-			.saturating_add(RocksDbWeight::get().reads(1_u64))
 	}
 	/// Storage: `RegistrarPara::Paras` (r:1 w:1)
 	/// Proof: `RegistrarPara::Paras` (`max_values`: None, `max_size`: Some(101), added: 2576, mode: `MaxEncodedLen`)

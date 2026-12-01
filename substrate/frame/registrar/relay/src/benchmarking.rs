@@ -69,7 +69,7 @@ fn authorize<T: Config>(code: &[u8]) -> Result<(), BenchmarkError> {
 	Ok(())
 }
 
-#[benchmarks(where <T as frame_system::Config>::RuntimeOrigin: From<ParachainOrigin>)]
+#[benchmarks]
 mod benchmarks {
 	use super::*;
 
@@ -265,13 +265,15 @@ mod benchmarks {
 		Ok(())
 	}
 
-	/// Relaying a para's request. Dominated by the head data it carries.
+	/// Relaying a para's request. Setting the head is the worst case: it carries the head data and
+	/// is the only request with a check of its own.
 	#[benchmark]
 	fn relay(h: Linear<0, { T::MaxHeadDataSize::get() }>) -> Result<(), BenchmarkError> {
 		let origin =
-			T::RelayOrigin::try_successful_origin().map_err(|_| BenchmarkError::Weightless)?;
-		let para_id = T::RelayOrigin::ensure_origin(origin.clone())
-			.map_err(|_| BenchmarkError::Weightless)?;
+			T::RelayCallOrigin::try_successful_origin().map_err(|_| BenchmarkError::Weightless)?;
+		let para_id: ParaId = T::RelayCallOrigin::ensure_origin(origin.clone())
+			.map_err(|_| BenchmarkError::Weightless)?
+			.into();
 		let request =
 			ParaRequest::V1(ParaRequestV1::SetCurrentHead { head: alloc::vec![2u8; h as usize] });
 

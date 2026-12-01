@@ -59,8 +59,8 @@
 //! at once as [`MessageToParaV1::Relayed`], under the para id of the caller's origin, and the
 //! parachain decides whether it is allowed.
 //!
-//! [`Config::RelayOrigin`] picks the paras that may call it, so a runtime can keep it closed until
-//! the registry has moved to the parachain. Each may relay [`Config::MaxRequestsPerWindow`]
+//! [`Config::RelayCallOrigin`] picks the paras that may call it, so a runtime can keep it closed
+//! until the registry has moved to the parachain. Each may relay [`Config::MaxRequestsPerWindow`]
 //! requests per [`Config::RequestWindow`], which bounds what it can push into the parachain's
 //! queue.
 //!
@@ -93,7 +93,7 @@ use frame_support::{
 };
 pub use pallet::*;
 use polkadot_primitives::{HeadData, Id};
-use polkadot_runtime_parachains::{paras::OnNewHead, Origin as ParachainOrigin};
+use polkadot_runtime_parachains::paras::OnNewHead;
 use registrar_primitives::{
 	FailureReason, MessageToPara, MessageToParaV1, MessageToRelay, MessageToRelayV1, Outcome,
 	ParaId, ParaRequest, ParaRequestV1, ParachainRegistrar,
@@ -123,27 +123,6 @@ pub trait SendToPara {
 impl SendToPara for () {
 	fn send(_message: MessageToPara) -> Result<(), ()> {
 		Ok(())
-	}
-}
-
-/// Accepts any parachain origin, yielding its para id.
-pub struct EnsureParachain<O>(core::marker::PhantomData<O>);
-
-impl<O> EnsureOrigin<O> for EnsureParachain<O>
-where
-	O: Into<Result<ParachainOrigin, O>> + From<ParachainOrigin>,
-{
-	type Success = ParaId;
-
-	fn try_origin(o: O) -> Result<ParaId, O> {
-		o.into().map(|origin| match origin {
-			ParachainOrigin::Parachain(id) => id.into(),
-		})
-	}
-
-	#[cfg(feature = "runtime-benchmarks")]
-	fn try_successful_origin() -> Result<O, ()> {
-		Ok(ParachainOrigin::Parachain(Id::from(2000)).into())
 	}
 }
 
@@ -278,7 +257,7 @@ pub mod pallet {
 		type UnsignedPriority: Get<TransactionPriority>;
 
 		/// The paras that may [`Pallet::relay`]. `NeverEnsureOrigin` keeps the call closed.
-		type RelayOrigin: EnsureOrigin<Self::RuntimeOrigin, Success = ParaId>;
+		type RelayCallOrigin: EnsureOrigin<Self::RuntimeOrigin, Success = Id>;
 
 		/// How many requests a para may relay per [`Config::RequestWindow`].
 		#[pallet::constant]
@@ -544,7 +523,7 @@ pub mod pallet {
 			_ => 0,
 		}))]
 		pub fn relay(origin: OriginFor<T>, request: ParaRequest) -> DispatchResult {
-			let para_id = T::RelayOrigin::ensure_origin(origin)?;
+			let para_id: ParaId = T::RelayCallOrigin::ensure_origin(origin)?.into();
 			let ParaRequest::V1(request) = request;
 			if let ParaRequestV1::SetCurrentHead { head } = &request {
 				ensure!(
