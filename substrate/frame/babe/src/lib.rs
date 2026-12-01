@@ -351,8 +351,19 @@ pub mod pallet {
 			// will only contain outputs from the right epoch.
 			if let Some(pre_digest) = Initialized::<T>::take().flatten() {
 				let authority_index = pre_digest.authority_index();
+				let authorities = Authorities::<T>::get();
 
-				if T::DisabledValidators::is_disabled(authority_index) {
+				// An authority listed more than once is disabled if any of its entries is.
+				let is_disabled = match authorities.get(authority_index as usize) {
+					Some((author, _)) => {
+						authorities.iter().enumerate().any(|(index, (authority, _))| {
+							authority == author && T::DisabledValidators::is_disabled(index as u32)
+						})
+					},
+					None => T::DisabledValidators::is_disabled(authority_index),
+				};
+
+				if is_disabled {
 					panic!(
 						"Validator with index {:?} is disabled and should not be attempting to author blocks.",
 						authority_index,
@@ -360,9 +371,8 @@ pub mod pallet {
 				}
 
 				if let Some(signature) = pre_digest.vrf_signature() {
-					let randomness: Option<BabeRandomness> = Authorities::<T>::get()
-						.get(authority_index as usize)
-						.and_then(|(authority, _)| {
+					let randomness: Option<BabeRandomness> =
+						authorities.get(authority_index as usize).and_then(|(authority, _)| {
 							let public = authority.as_inner_ref();
 							let transcript = sp_consensus_babe::make_vrf_transcript(
 								&Randomness::<T>::get(),

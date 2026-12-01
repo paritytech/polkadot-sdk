@@ -604,7 +604,6 @@ fn claim_vrf_check() {
 	assert_eq!(pre_digest.vrf_signature.pre_output, sign.pre_output);
 }
 
-// Propose and import a new BABE block on top of the given parent.
 #[test]
 fn primary_claim_of_duplicated_authority_is_verified() {
 	let authority = Sr25519Keyring::Alice;
@@ -695,6 +694,7 @@ fn primary_claim_of_duplicated_authority_is_verified() {
 	}
 }
 
+// Propose and import a new BABE block on top of the given parent.
 async fn propose_and_import_block(
 	parent: &TestHeader,
 	slot: Option<Slot>,

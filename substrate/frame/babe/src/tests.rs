@@ -427,6 +427,26 @@ fn disabled_validators_cannot_author_blocks() {
 }
 
 #[test]
+#[should_panic(
+	expected = "Validator with index 0 is disabled and should not be attempting to author blocks."
+)]
+fn authority_with_a_disabled_duplicate_entry_cannot_author_blocks() {
+	build_and_execute(4, || {
+		start_era(1);
+
+		let mut authorities = Authorities::<Test>::get().into_inner();
+		authorities[1] = authorities[0].clone();
+		Authorities::<Test>::put(WeakBoundedVec::force_from(authorities, None));
+
+		Session::disable_index(1);
+
+		// the mocking infrastructure authors with authority index 0, whose key is disabled
+		// through its other entry
+		progress_to_block(System::block_number() + 1);
+	});
+}
+
+#[test]
 fn report_equivocation_current_session_works() {
 	build_and_execute_with_pairs(3, |pairs| {
 		start_era(1);

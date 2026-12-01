@@ -248,7 +248,12 @@ fn claim_primary_slot(
 
 	let data = make_vrf_sign_data(&epoch.randomness, slot, epoch_index);
 
-	for (authority_id, authority_index) in keys {
+	for (position, (authority_id, authority_index)) in keys.iter().enumerate() {
+		// Every entry of a key has the same VRF output and threshold, try each key once.
+		if keys[..position].iter().any(|(id, _)| id == authority_id) {
+			continue;
+		}
+
 		let result = keystore.sr25519_vrf_sign(AuthorityId::ID, authority_id.as_ref(), &data);
 		if let Ok(Some(vrf_signature)) = result {
 			let threshold = calculate_primary_threshold(c, &epoch.authorities, *authority_index);
