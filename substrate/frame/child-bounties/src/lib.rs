@@ -580,10 +580,8 @@ pub mod pallet {
 							}
 						},
 						ChildBountyStatus::PendingPayout { ref curator, .. } => {
-							// A signed caller must be the active parent curator. `RejectOrigin`
-							// can unassign irrespective of the parent bounty state, so that a
-							// `PendingPayout` child can still be cleaned up after the parent
-							// leaves the active state.
+							// `RejectOrigin` skips the parent check, so it can still unassign
+							// after the parent bounty leaves the active state.
 							if let Some(sender) = maybe_sender {
 								let (parent_curator, _) =
 									Self::ensure_bounty_active(parent_bounty_id)?;
