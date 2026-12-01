@@ -18,6 +18,7 @@
 //! Inherent data provider carrying the pooled reports into a block.
 
 use crate::{
+	metrics::Metrics,
 	pool::{ReportPool, Window},
 	tick::now_ms,
 	LOG_TARGET,
@@ -31,6 +32,7 @@ use sp_runtime::{
 	traits::{Block as BlockT, Header, SaturatedConversion},
 	RuntimeAppPublic,
 };
+use std::time::Duration;
 
 /// Constructor of the price oracle inherent data provider.
 pub struct PriceOracleInherentDataProvider;
@@ -49,9 +51,12 @@ impl PriceOracleInherentDataProvider {
 	///
 	/// Nothing is selected if the header of `parent` is unavailable or the runtime at `parent`
 	/// does not implement the price oracle API.
+	///
+	/// The age of every selected report is recorded in `metrics`.
 	pub fn create<Block, Client, Id, Signature>(
 		client: &Client,
 		pool: &ReportPool<Id, Signature>,
+		metrics: &Metrics,
 		parent: Block::Hash,
 	) -> InherentDataProvider<Id, Signature>
 	where
@@ -68,6 +73,13 @@ impl PriceOracleInherentDataProvider {
 			"Providing {} reports for the block on {parent:?}",
 			reports.len(),
 		);
+		// The age by this node's clock. The timestamp is the signer's clock, so a report from a
+		// signer whose clock is ahead counts as zero.
+		let now_ms = now_ms();
+		for report in &reports {
+			let age_ms = now_ms.saturating_sub(report.report.anchor.timestamp_ms);
+			metrics.on_provided_report(Duration::from_millis(age_ms));
+		}
 		InherentDataProvider::new(reports)
 	}
 

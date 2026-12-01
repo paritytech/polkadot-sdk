@@ -239,11 +239,13 @@ pub type OracleInherentDataProvider<AuraId> =
 /// nothing when the service does not run.
 pub struct PriceOracle<AuraId: AuraIdT> {
 	pool: Option<sc_price_oracle::ReportPool<OracleId<AuraId>, OracleSignature<AuraId>>>,
+	/// Metrics of the price oracle, shared with the service.
+	metrics: sc_price_oracle::Metrics,
 }
 
 impl<AuraId: AuraIdT> Clone for PriceOracle<AuraId> {
 	fn clone(&self) -> Self {
-		Self { pool: self.pool.clone() }
+		Self { pool: self.pool.clone(), metrics: self.metrics.clone() }
 	}
 }
 
@@ -261,6 +263,9 @@ impl<AuraId: AuraIdT + Send + Sync> PriceOracle<AuraId> {
 		RuntimeApi::RuntimeApi:
 			PriceOracleRuntimeApi<Block, AuraId> + AuraRuntimeApi<Block, AuraId>,
 	{
+		let metrics = sc_price_oracle::Metrics::register(
+			network.as_ref().and_then(|network| network.prometheus_registry.as_ref()),
+		);
 		let pool = network.map(|network| {
 			let pool = sc_price_oracle::ReportPool::new();
 			let recipients = AuraRecipients::<Block, RuntimeApi, AuraId> {
@@ -282,13 +287,13 @@ impl<AuraId: AuraIdT + Send + Sync> PriceOracle<AuraId> {
 						keep: RECIPIENT_SLOTS as usize,
 						keystore,
 						pool: pool.clone(),
-						prometheus_registry: network.prometheus_registry,
+						metrics: metrics.clone(),
 					},
 				);
 			task_manager.spawn_handle().spawn("price-oracle", None, service);
 			pool
 		});
-		Self { pool }
+		Self { pool, metrics }
 	}
 
 	/// The inherent data provider for the block built on `parent`: the pooled reports when
@@ -306,7 +311,10 @@ impl<AuraId: AuraIdT + Send + Sync> PriceOracle<AuraId> {
 		match &self.pool {
 			Some(pool) => {
 				sc_price_oracle::PriceOracleInherentDataProvider::create::<Block, _, _, _>(
-					client, pool, parent,
+					client,
+					pool,
+					&self.metrics,
+					parent,
 				)
 			},
 			None => OracleInherentDataProvider::<AuraId>::new(Vec::new()),

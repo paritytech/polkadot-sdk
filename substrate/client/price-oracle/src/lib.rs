@@ -28,14 +28,13 @@ pub mod tick;
 
 pub use delivery::{peers_set_config, ReportRecipients};
 pub use inherent::PriceOracleInherentDataProvider;
+pub use metrics::Metrics;
 pub use pool::ReportPool;
 
 use codec::{Decode, Encode};
 use delivery::Targets;
 use fetcher::Fetcher;
 use futures::{future::FusedFuture, FutureExt};
-use metrics::Metrics;
-use prometheus_endpoint::Registry;
 use sc_network::{
 	service::traits::{NetworkService, NotificationEvent, NotificationService, ValidationResult},
 	ProtocolName,
@@ -88,8 +87,8 @@ pub struct Params<Client, SyncService, Recipients, Id, Signature> {
 	/// Pool the service inserts reports into. The same pool is given to the inherent data
 	/// provider.
 	pub pool: ReportPool<Id, Signature>,
-	/// Registry to register the metrics of the service with, if metrics are enabled.
-	pub prometheus_registry: Option<Registry>,
+	/// Metrics of the service. The same handle is given to the inherent data provider.
+	pub metrics: Metrics,
 }
 
 /// The price oracle service.
@@ -131,10 +130,8 @@ pub async fn run<Block, Client, SyncService, Recipients, Id, Signature>(
 		keep,
 		keystore,
 		pool,
-		prometheus_registry,
+		metrics,
 	} = params;
-
-	let metrics = Metrics::register(prometheus_registry.as_ref());
 
 	let fetcher = match Fetcher::new() {
 		Ok(fetcher) => fetcher,

@@ -25,9 +25,10 @@ use prometheus_endpoint::{
 use sp_price_oracle::{market::MarketId, PairId};
 use std::time::Duration;
 
-/// Metrics of the price oracle service. Recording is a no-op when metrics are disabled.
-#[derive(Clone)]
-pub(crate) struct Metrics(Option<Inner>);
+/// Metrics of the price oracle: of the service and of the inherent data provider, which get the
+/// same handle. Recording is a no-op when metrics are disabled, as with [`Default`].
+#[derive(Clone, Default)]
+pub struct Metrics(Option<Inner>);
 
 #[derive(Clone)]
 struct Inner {
@@ -39,12 +40,13 @@ struct Inner {
 	received_reports: CounterVec<U64>,
 	sent_reports: CounterVec<U64>,
 	pool_reports: Gauge<U64>,
+	provided_report_age: Histogram,
 }
 
 impl Metrics {
 	/// Register the metrics with `registry`, if given. Without a registry, or if registration
 	/// fails, nothing is recorded.
-	pub(crate) fn register(registry: Option<&Registry>) -> Self {
+	pub fn register(registry: Option<&Registry>) -> Self {
 		Self(registry.and_then(|registry| {
 			Inner::register(registry)
 				.map_err(|e| log::warn!(target: LOG_TARGET, "Failed to register metrics: {e}"))
@@ -122,9 +124,21 @@ impl Metrics {
 			metrics.pool_reports.set(count as u64);
 		}
 	}
+
+	/// Record a report of `age` being provided for a block this node builds.
+	pub(crate) fn on_provided_report(&self, age: Duration) {
+		if let Some(metrics) = &self.0 {
+			metrics.provided_report_age.observe(age.as_secs_f64());
+		}
+	}
 }
 
 impl Inner {
+	/// Upper bounds of the report age buckets, in seconds: fine around a tick of 2 s, coarse up
+	/// to the report window.
+	const AGE_BUCKETS: [f64; 14] =
+		[0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 20.0, 30.0, 60.0];
+
 	fn register(registry: &Registry) -> Result<Self, PrometheusError> {
 		let duration_buckets = exponential_buckets(0.05, 2.0, 10)?;
 		Ok(Self {
@@ -207,6 +221,38 @@ impl Inner {
 				)?,
 				registry,
 			)?,
+			provided_report_age: register(
+				Histogram::with_opts(
+					HistogramOpts::new(
+						"substrate_price_oracle_provided_report_age_seconds",
+						"Age of the reports this node provided for the blocks it built: its clock \
+						at that moment minus the timestamp of the report, which is the clock of \
+						the signer.",
+					)
+					.buckets(Self::AGE_BUCKETS.to_vec()),
+				)?,
+				registry,
+			)?,
 		})
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn provided_report_ages_are_recorded() {
+		let registry = Registry::new();
+		let metrics = Metrics::register(Some(&registry));
+		metrics.on_provided_report(Duration::from_millis(1_200));
+		metrics.on_provided_report(Duration::ZERO);
+
+		let ages = &metrics.0.as_ref().expect("registered").provided_report_age;
+		assert_eq!(ages.get_sample_count(), 2);
+		assert_eq!(ages.get_sample_sum(), 1.2);
+		// Disabled metrics record nothing and do not panic.
+		Metrics::default().on_provided_report(Duration::from_secs(1));
+		assert!(Metrics::register(None).0.is_none());
 	}
 }
