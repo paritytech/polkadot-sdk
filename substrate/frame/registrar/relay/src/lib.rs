@@ -893,12 +893,12 @@ pub mod pallet {
 				return;
 			}
 
+			let per_report = T::WeightInfo::retry_failed_reports(1)
+				.saturating_sub(T::WeightInfo::retry_failed_reports(0));
 			let mut reports = FailedReports::<T>::get();
 			let mut sent = 0u32;
 			for report in reports.iter() {
-				let weight = T::WeightInfo::retry_failed_reports(sent + 1)
-					.saturating_sub(T::WeightInfo::retry_failed_reports(sent));
-				if meter.try_consume(weight).is_err() ||
+				if meter.try_consume(per_report).is_err() ||
 					T::SendToPara::send(report.clone().into()).is_err()
 				{
 					break;
