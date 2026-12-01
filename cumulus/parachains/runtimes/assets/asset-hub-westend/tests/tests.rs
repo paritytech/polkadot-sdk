@@ -3421,9 +3421,22 @@ mod remote_test {
 		#[storage_alias]
 		type CodeInfoOf = StorageMap<Revive, Identity, H256, CodeInfoHead>;
 		/// `NativeDepositOf` before v5.
-		#[storage_alias]
-		type NativeDepositOfBefore =
-			StorageDoubleMap<Revive, Identity, AccountId, Identity, AccountId, Balance, ValueQuery>;
+		mod before {
+			use asset_hub_westend_runtime::Revive;
+			use frame_support::{pallet_prelude::ValueQuery, storage_alias, Identity};
+			use parachains_common::{AccountId, Balance};
+
+			#[storage_alias]
+			pub type NativeDepositOf = StorageDoubleMap<
+				Revive,
+				Identity,
+				AccountId,
+				Identity,
+				AccountId,
+				Balance,
+				ValueQuery,
+			>;
+		}
 		/// `NativeDepositOf` from v5 on.
 		#[storage_alias]
 		type NativeDepositOf = StorageDoubleMap<
@@ -3599,7 +3612,7 @@ mod remote_test {
 			println!("weight {created:?}; post_upgrade: {created_post:?}");
 			created_post.expect("CreatePGASAsset post_upgrade");
 
-			let rows = by_holder(NativeDepositOfBefore::iter());
+			let rows = by_holder(before::NativeDepositOf::iter());
 			let code_infos: Vec<(H256, CodeInfoHead)> = CodeInfoOf::iter().collect();
 			let issuance_before = Balances::total_issuance();
 			let pgas_issuance_before = pgas_issuance();
@@ -3655,7 +3668,7 @@ mod remote_test {
 				.iter()
 				.find(|(_, info)| {
 					info.refcount == 0 &&
-						info.deposit > 0 && NativeDepositOfBefore::get(&pallet_account, &info.owner) ==
+						info.deposit > 0 && before::NativeDepositOf::get(&pallet_account, &info.owner) ==
 						0
 				})
 				.map(|(hash, info)| (*hash, info.owner.clone(), info.deposit));
