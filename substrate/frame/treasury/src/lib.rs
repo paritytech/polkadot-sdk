@@ -497,10 +497,8 @@ pub mod pallet {
 
 	/// How much each origin has already committed to spend inside the current dispatch context.
 	///
-	/// Keyed by the SCALE-encoded origin caller, so that two origins which happen to share a
-	/// spend limit are budgeted apart. The type is generic over `T` and `I` because the dispatch
-	/// context stores values keyed by type id, and two instances of this pallet would otherwise
-	/// share a single map.
+	/// Keyed by the SCALE-encoded origin caller. Generic over `T, I` so that pallet instances do
+	/// not share one map.
 	struct SpendContext<T: Config<I>, I: 'static = ()> {
 		spend_in_context: BTreeMap<Vec<u8>, BalanceOf<T, I>>,
 	}
