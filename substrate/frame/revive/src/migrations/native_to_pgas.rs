@@ -33,15 +33,15 @@
 //! code deposit. [`crate::CodeInfoOf`] does not record which asset paid a code deposit, so the
 //! rows cannot be rebuilt from it in general. The one case where they can is a pallet account
 //! with no rows and no PGAS on hold: every code deposit was then paid in native, and phase 1
-//! records the uploader's deposit under [`crate::NativeDepositOf`] for each code instead, leaving
-//! the native hold in place.
+//! first records the uploader's deposit under [`crate::NativeDepositOf`] for each code. It then
+//! reconciles the pallet account against the rows it wrote, which leaves the native hold in place.
 //!
 //! Phase 2 iterates [`crate::AccountInfoOf`] and reconciles the `StorageDepositReserve` hold of
 //! every contract and of every EIP-7702 delegated account. A deposit that has no row was paid in
 //! native before `PGasDeposit` was configured and is refunded in PGAS from then on.
 //!
-//! A PGAS hold needs the PGAS existential deposit free beside it, so every account that holds
-//! PGAS under the reason after its swap is given one, frozen, as a new contract is.
+//! A PGAS hold needs the PGAS existential deposit free beside it, so every reconciled account is
+//! given one, frozen, as a new contract is.
 //!
 //! A contract, or the pallet account for code deposits, has one [`crate::NativeDepositOf`] row per
 //! payer, and nothing bounds how many. Every iteration of a step therefore does one item of work
@@ -66,16 +66,17 @@
 //! then on, and it does not record a failed one. Its id ([`Migration::id`]) is a fixed byte string
 //! whose encoding is longer than the ids of the versioned migrations, so it cannot equal one.
 //!
-//! Running the migration again changes nothing: the native that rows cover is not swapped, and an
-//! account that holds no native beyond its rows and no PGAS is left as it is. To run it again
-//! after it completed, remove its id from `Historic` with the root call
+//! Running the migration again changes nothing: the first run leaves every reconciled account
+//! with rows that cover its native hold and with the frozen PGAS existential deposit, so a second
+//! run swaps nothing and writes nothing. It converts only native on hold that no row covers. To
+//! run it again after it completed, remove its id from `Historic` with the root call
 //! `pallet_migrations::clear_historic` and start the multi-block migrations again, for example
 //! with a runtime upgrade that lists it.
 //!
 //! A swap that fails for one account rolls back, is logged and leaves that account on native, and
 //! the migration completes. `pre_upgrade` rejects a missing PGAS asset and `post_upgrade` rejects
 //! any account left on native, so `try-runtime` reports both. The pallet's `try_state` hook runs
-//! [`Migration::check_native_deposits`] at the in-code storage version: it fails from the moment
+//! `Migration::check_native_deposits` at the in-code storage version: it fails from the moment
 //! a PGAS `Deposit` is configured until this migration has completed.
 //!
 //! The migration also reads `OriginalAccount` through `T::AddressMapper`, which maps the address of
@@ -547,8 +548,8 @@ impl<T: Config> Migration<T> {
 	/// native would leave those payers unable to be refunded. A failed swap rolls back and is
 	/// logged, leaving `who` on native; `post_upgrade` reports it.
 	///
-	/// An account with no native to swap and no PGAS on hold under `reason` is left as it is: it
-	/// needs no PGAS existential deposit.
+	/// `who` is given the PGAS existential deposit, frozen, unless it already has it. With nothing
+	/// to swap and the deposit in place, nothing is written.
 	pub fn swap_unrecorded_native(
 		reason: HoldReason,
 		who: &T::AccountId,
@@ -563,9 +564,6 @@ impl<T: Config> Migration<T> {
 			);
 		}
 		let to_swap = held.saturating_sub(owed_native);
-		if to_swap.is_zero() && T::Deposit::total_on_hold(reason, who) == held {
-			return;
-		}
 		if let Err(err) = T::Deposit::migrate_native_to_pgas(reason, who, to_swap) {
 			log::error!(
 				target: LOG_TARGET,
@@ -575,15 +573,21 @@ impl<T: Config> Migration<T> {
 		}
 	}
 
-	/// Phase 1: credit the next `CodeInfoOf` entry's owner in [`NativeDepositOf`]. Returns
-	/// `Some(Cursor::Contract(None))` when phase 1 is exhausted.
+	/// Phase 1 without rows: credit the next `CodeInfoOf` entry's owner in [`NativeDepositOf`].
+	///
+	/// Once every entry is credited, continues by reconciling the rows it wrote, as a pallet
+	/// account that already had rows is reconciled. That swap finds nothing to convert when the
+	/// native hold is what the rows record and gives the pallet account its PGAS existential
+	/// deposit, so a later run finds the state it leaves.
 	pub fn step_1_code_upload(last: Option<H256>) -> Option<CursorOf<T>> {
 		let mut iter = match last {
 			Some(last) => CodeInfoOf::<T>::iter_from(CodeInfoOf::<T>::hashed_key_for(last)),
 			None => CodeInfoOf::<T>::iter(),
 		};
 
-		let Some((hash, info)) = iter.next() else { return Some(Cursor::Contract(None)) };
+		let Some((hash, info)) = iter.next() else {
+			return Some(Cursor::CodeRows(RowSum::new()));
+		};
 
 		let pallet_account = Pallet::<T>::account_id();
 		NativeDepositOf::<T>::mutate(&pallet_account, info.owner(), |entitlement| {

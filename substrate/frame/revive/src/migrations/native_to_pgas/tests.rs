@@ -475,7 +475,7 @@ fn seed_holder(
 /// owe and the same total, and every payer can then be refunded: native for a row,
 /// `RefundPercent` in PGAS for anything else. The one exception is code on a chain that never
 /// configured `PGasDeposit` (no rows, no PGAS), whose rows are rebuilt from `CodeInfoOf` so
-/// uploaders keep a native refund. Every other holder gets the frozen PGAS ED its PGAS hold needs.
+/// uploaders keep a native refund. Every holder gets the frozen PGAS ED a PGAS hold needs.
 ///
 /// Refunds go through `Deposit::refund_on_hold`, which `remove_code`, contract termination and
 /// clearing a delegation all use.
@@ -522,7 +522,7 @@ fn reconcile_by_holder_and_history() {
 					&account,
 				);
 				let pgas_ed = Assets::minimum_balance(PGasAssetId::get());
-				assert_eq!(frozen, if rebuilt { 0 } else { pgas_ed }, "{case}: frozen ED");
+				assert_eq!(frozen, pgas_ed, "{case}: frozen ED");
 
 				let refund = |who: &AccountId32, amount: u128| {
 					let native = <Test as Config>::Currency::balance(who);
