@@ -213,11 +213,11 @@ where
 	/// Create a new instance.
 	///
 	/// The client records the target so a restart can resume the download, and first drops any
-	/// earlier attempt that never completed. Dropping one removes its nodes one by one, tens of
-	/// seconds on a large state, so the client does all of this in a task of its own and `new`
-	/// returns at once. Until that task has ended the sync reports a pending write: no state
-	/// request goes out and a response is ignored. Then [`StateSyncProvider::poll_pending_write`]
-	/// lets the download start, or aborts the sync if the target could not be recorded.
+	/// earlier attempt that never completed. Dropping one can take tens of seconds on a large
+	/// state, so the client does all of this in a task of its own and `new` returns at once.
+	/// Until that task has ended the sync reports a pending write: no state request goes out and a
+	/// response is ignored. Then [`StateSyncProvider::poll_pending_write`] lets the download start,
+	/// or aborts the sync if the target could not be recorded.
 	pub fn new(
 		client: Arc<Client>,
 		target_header: B::Header,

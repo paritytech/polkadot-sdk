@@ -120,9 +120,6 @@ fn remove_partial_state_records(transaction: &mut Transaction<DbHash>) {
 /// The state sync in progress on the database, if any: its records in `STATE_META`, its status
 /// in memory, and the operations that write and remove its nodes in `STATE`.
 ///
-/// The fields are the backend's own, shared: the storage the trie backend reads nodes from, the
-/// blockchain metadata that says whether block state exists, and the write statistics.
-///
 /// One mutex guards the status. Every operation here holds it across its commits, and
 /// `Backend::try_commit_operation` holds it, through [`DbPartialState::maybe_lock`], for a whole
 /// block commit as long as no finalized block has state. So a chunk write, a discard and the
@@ -135,8 +132,11 @@ fn remove_partial_state_records(transaction: &mut Transaction<DbHash>) {
 /// marker in their place, so the attempt can no longer be resumed. Its nodes are removed later:
 /// by the next `begin`, by a block that commits its state by other means, or at the next start.
 pub(crate) struct DbPartialState<Block: BlockT> {
+	/// The backend's storage, which the trie backend reads nodes from.
 	storage: Arc<StorageDb<Block>>,
+	/// The backend's blockchain metadata, which says whether block state exists.
 	meta: Arc<RwLock<Meta<NumberFor<Block>, Block::Hash>>>,
+	/// The backend's write statistics.
 	state_usage: Arc<StateUsageStats>,
 	status: Mutex<PartialStateStatus<Block::Hash>>,
 }
@@ -387,8 +387,9 @@ impl<Block: BlockT> DbPartialState<Block> {
 					}
 				},
 				DiscardStep::Remove(key) => {
-					// On parity-db a node at two trie positions holds two references, one per
-					// write. The walk reaches both positions and so dereferences it twice.
+					// On a database that counts references, a node at two trie positions holds two
+					// references, one per write. The walk reaches both positions and so
+					// dereferences it twice.
 					transaction.remove(columns::STATE, &key);
 					removed += 1;
 					pending += 1;
@@ -508,8 +509,8 @@ impl<Block: BlockT> PartialStateStore<Block> for DbPartialState<Block> {
 			)));
 		}
 		// We only accept the next range in order. Writing a position twice would raise its
-		// reference count on parity-db for good, and a range written over a hole could never
-		// complete.
+		// reference count for good on a database that counts references, and a range written
+		// over a hole could never complete.
 		let progress = self.progress()?;
 		if progress.complete {
 			return Err(refused("arrives after the final chunk: the download is complete".into()));

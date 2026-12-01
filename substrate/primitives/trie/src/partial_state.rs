@@ -56,17 +56,20 @@ pub struct PrefixedTrieNode<H: Hasher> {
 	/// Node hash.
 	pub hash: H::Out,
 	/// The node's path in its trie, preceded by the child trie keyspace for a child trie node.
-	/// This is the same prefix `sp_state_machine` passes when it reads the node back
-	/// (`prefix.as_prefix()` gives the `hash_db` form), so the database builds the key from
-	/// `(hash, prefix)` exactly as it does for reads.
+	/// This is the prefix a trie read passes for this node (`prefix.as_prefix()` gives the
+	/// `hash_db` form), so the database builds the key from `(hash, prefix)` exactly as it does
+	/// for reads.
 	pub prefix: NibbleVec,
 	/// Encoded node.
 	pub encoded: Vec<u8>,
 }
 
-/// The nodes of `chunk` to write, each with its database prefix. Nodes come from the chunk
+/// The nodes of `chunk` to write, each with its database prefix.
+///
+/// A node is written by the chunk whose range holds the first key under it. The ranges of a
+/// download partition the keys, so across the whole download each node position is written
+/// exactly once, which a database that counts references relies on. Nodes come from the chunk
 /// itself, or from `storage` for a child trie that is a copy of one an earlier chunk wrote.
-/// Across a whole download, every node position is written exactly once.
 pub fn chunk_nodes<H: Hasher>(
 	chunk: &PartialState<H>,
 	mut storage: impl FnMut(&H::Out, Prefix) -> Option<Vec<u8>>,
@@ -98,10 +101,7 @@ pub fn chunk_nodes<H: Hasher>(
 		};
 		let (subtree, children) = info.expand(&encoded)?;
 		let child_trie_key = info.child_trie_key.as_deref();
-		// The range rule: a node is written by the chunk whose range contains the first key under
-		// it. The ranges of a download partition the keys, so that is exactly one chunk, and each
-		// position gets written once. That matters on parity-db, where a second write of the same
-		// node counts as a second reference.
+		// Apply the range rule, see above.
 		match placement(child_trie_key, &subtree, &chunk.start) {
 			// Everything under it comes before the range, so an earlier chunk wrote it. The proof
 			// still carries such nodes because the server seeks to the range start.

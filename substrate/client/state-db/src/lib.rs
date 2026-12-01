@@ -658,7 +658,7 @@ impl<BlockHash: Hash, Key: Hash, D: MetaDb> StateDb<BlockHash, Key, D> {
 	}
 
 	/// True while no block state is recorded: nothing canonicalized and no non-canonical block.
-	/// Trie nodes written past state-db, like those of a state sync in progress, do not count.
+	/// Nodes written to the database without going through state-db do not count.
 	/// Always `false` in `ArchiveAll` mode, which records nothing.
 	pub fn is_empty(&self) -> bool {
 		self.db.read().is_empty()

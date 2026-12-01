@@ -1394,8 +1394,8 @@ where
 			None,
 			Box::pin(async move {
 				let recorded = partial_state_store(&*backend).and_then(|store| {
-					// Beginning over an earlier sync empties the state column, so no block
-					// import may run meanwhile.
+					// Beginning over an earlier sync removes its nodes, so no block import may
+					// run meanwhile.
 					let _import_lock = backend.get_import_lock().write();
 					if result.is_canceled() {
 						// The sync that asked was dropped, and a later one may already have begun.

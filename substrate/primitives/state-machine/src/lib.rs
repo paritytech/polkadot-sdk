@@ -471,7 +471,7 @@ mod execution {
 		///
 		/// Only the range proof verifier fills this. It reads a root's content once, under the
 		/// first key it meets, so `key_values` belongs to the first key. The later keys are
-		/// copies the client fills from the first one (see `child_trie_copies`).
+		/// copies the caller fills from the first one (see `child_trie_copies`).
 		pub parent_storage_keys: Vec<Vec<u8>>,
 		/// Pair of key and values from this state.
 		pub key_values: Vec<(Vec<u8>, Vec<u8>)>,
@@ -1078,7 +1078,7 @@ mod execution {
 					sp_core::storage::well_known_keys::is_child_storage_key(key.as_slice())
 				{
 					// Seen this root before: don't read the content again, just note the key on
-					// the level it was read under. The client copies the content from there.
+					// the level it was read under. The caller copies the content from there.
 					match child_roots.get(value.as_slice()) {
 						Some(level) => result[*level].parent_storage_keys.push(key),
 						None => {

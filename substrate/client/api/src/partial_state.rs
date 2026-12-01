@@ -130,9 +130,9 @@ pub trait PartialStateStore<Block: BlockT>: Send + Sync {
 	/// earlier sync is still being discarded.
 	fn resumable(&self) -> sp_blockchain::Result<Option<ResumablePartialState<Block>>>;
 
-	/// Give up the recorded sync without removing its nodes: one commit swaps the records for the
-	/// discard marker. `resumable` returns `None` from then on, and the next discard starts from
-	/// the marker. Does nothing if nothing is recorded or the marker is already there.
+	/// Give up the recorded sync without removing its nodes yet. `resumable` returns `None` from
+	/// then on. The nodes go with the next `begin`, the next start, or the first block state
+	/// committed. Does nothing if no sync is recorded or it was given up already.
 	fn abandon(&self) -> sp_blockchain::Result<()>;
 
 	/// Check that the database holds every node of the state trie at `state_root`.

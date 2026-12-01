@@ -1107,9 +1107,11 @@ struct StorageDb<Block: BlockT> {
 }
 
 impl<Block: BlockT> StorageDb<Block> {
-	/// The key a state node lives under in `STATE`. parity-db counts references itself and stores a
-	/// node once, by hash. The other databases put the trie position in front of the hash, so the
-	/// same node at two positions gets two entries. Reads and state sync writes both use this.
+	/// The key a trie node is stored under in `STATE`.
+	///
+	/// With `prefix_keys` the node's trie position goes in front of its hash, so a node found at
+	/// two positions is stored twice. Without it the key is the hash alone: the database counts
+	/// references itself and holds such a node once. Reads and state sync writes both use this.
 	fn state_key<'a>(&self, hash: &'a Block::Hash, prefix: Prefix) -> Cow<'a, [u8]> {
 		if self.prefix_keys {
 			Cow::Owned(prefixed_key::<HashingFor<Block>>(hash, prefix))
