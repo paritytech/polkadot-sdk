@@ -32,20 +32,16 @@ doc:
 
     Asset Hub Westend
 
-    asset-hub-westend gets the single-block migration `CreatePGASAsset`. It runs while the
-    `pallet_revive` storage version is below 4 and does nothing from version 4 on. Single-block
-    migrations run before the multi-block migrations start, so v4 finds the asset.
+    asset-hub-westend gets the single-block migration `CreatePGASAsset`. Single-block migrations
+    run before the multi-block migrations start, so v4 finds the asset.
 
     - A missing PGAS asset (`PGASAssetId`) is created with the parameters of the genesis preset:
       owner, issuer, admin and freezer `PGASAssetOwner`, sufficient, minimum balance 1. It uses
       `force_create` from the root origin, which takes no deposit.
-    - An existing asset with other parameters is reset to those of the genesis preset with
-      `force_asset_status`, and a frozen asset becomes live. The accounts of the asset are not
-      changed: balances, supply and frozen or blocked accounts stay as they are.
-    - An asset that is being destroyed cannot be reset and is left as it is.
-    - Under `try-runtime`, `post_upgrade` fails when the asset is missing, is not live, differs
-      in owner, issuer, admin, freezer, sufficiency or minimum balance, or was reset with
-      existing accounts or supply.
+    - An existing asset is left unchanged. If it differs from these parameters or is not live,
+      the difference is logged as an error.
+    - Under `try-runtime`, `post_upgrade` fails when the asset is missing, is not live, or
+      differs in owner, issuer, admin, freezer, sufficiency or minimum balance.
 
     A chain that completed v4 before this change has the v4 migration id in the `Historic` set
     of `pallet_migrations`. v4 is then skipped and does not put version 4. Such a runtime puts
@@ -149,9 +145,7 @@ doc:
     read as absent until the migration completes.
 
     On Asset Hub Westend the upgrade creates the PGAS asset (id 80716583) if it does not exist,
-    before the multi-block migrations start. An existing PGAS asset with other parameters is
-    reset to those of the genesis preset; its accounts, balances and supply stay as they are.
-    Once `pallet_revive` is at storage version 4 or above, the upgrade does not touch the asset.
+    before the multi-block migrations start. An existing PGAS asset is left unchanged.
 crates:
 - name: pallet-revive
   bump: major

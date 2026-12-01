@@ -3364,8 +3364,7 @@ mod remote_test {
 	/// Runs the revive migrations v4 and v5 on live Westend Asset Hub state, after the runtime's
 	/// `CreatePGASAsset` single-block migration, the way an upgrade runs them.
 	///
-	/// - While `pallet_revive` is below storage version 4, `CreatePGASAsset` creates the PGAS asset
-	///   if the state lacks it, or resets it to the genesis parameters, as the upgrade does before
+	/// - `CreatePGASAsset` creates the PGAS asset if the state lacks it, as the upgrade does before
 	///   the multi-block migrations start.
 	/// - v4 and then v5 run as `pallet-migrations` runs them: in transactional steps of at most
 	///   `MbmServiceWeight` each, between their own `pre_upgrade` and `post_upgrade` checks.
@@ -3540,9 +3539,8 @@ mod remote_test {
 
 			println!("== CreatePGASAsset");
 			println!("PGAS asset registered: {}", asset_exists());
-			let created_pre = CreatePGASAsset::pre_upgrade().expect("CreatePGASAsset pre_upgrade");
 			let created = CreatePGASAsset::on_runtime_upgrade();
-			let created_post = CreatePGASAsset::post_upgrade(created_pre);
+			let created_post = CreatePGASAsset::post_upgrade(Vec::new());
 			println!("weight {created:?}; post_upgrade: {created_post:?}");
 			created_post.expect("CreatePGASAsset post_upgrade");
 
@@ -4128,21 +4126,15 @@ mod pgas_allowance {
 	}
 }
 
-/// While `pallet_revive` is below storage version 4, `CreatePGASAsset` creates the PGAS asset as
-/// the genesis preset does, and resets an existing asset with other parameters to those of the
-/// genesis preset. From version 4 on it does nothing.
+/// `CreatePGASAsset` creates the PGAS asset as the genesis preset does, and leaves an existing
+/// asset unchanged.
 mod pgas_asset_migration {
 	use super::*;
 	use asset_hub_westend_runtime::{
 		CreatePGASAsset, PGASAssetId, PGASAssetIsSufficient, PGASAssetMinBalance, PGASAssetOwner,
 	};
-	use frame_support::{
-		traits::{GetStorageVersion, OnRuntimeUpgrade, StorageVersion},
-		StorageNoopGuard,
-	};
-	use pallet_assets::{
-		Account, AccountStatus, Asset, AssetDetails, AssetStatus, WeightInfo as _,
-	};
+	use frame_support::{traits::OnRuntimeUpgrade, StorageNoopGuard};
+	use pallet_assets::{Asset, AssetDetails, AssetStatus, WeightInfo as _};
 	use sp_runtime::BuildStorage;
 
 	type PGASAsset = Asset<Runtime, TrustBackedAssetsInstance>;
@@ -4157,8 +4149,6 @@ mod pgas_asset_migration {
 	}
 
 	/// Externalities with the PGAS asset created at genesis with `genesis`, or without it.
-	///
-	/// `pallet_revive` has no storage version in them, which reads as 0, so the migration runs.
 	fn ext_with_asset(genesis: Option<Genesis>) -> sp_io::TestExternalities {
 		let mut storage =
 			frame_system::GenesisConfig::<Runtime>::default().build_storage().unwrap();
@@ -4173,27 +4163,11 @@ mod pgas_asset_migration {
 		}
 		.assimilate_storage(&mut storage)
 		.unwrap();
-		let mut ext = sp_io::TestExternalities::from(storage);
-		ext.execute_with(|| assert_eq!(Revive::on_chain_storage_version(), 0));
-		ext
+		storage.into()
 	}
 
-	/// The weight of `count` reads.
-	fn reads(count: u64) -> Weight {
-		<Runtime as frame_system::Config>::DbWeight::get().reads(count)
-	}
-
-	/// Makes `ALICE` the freezer of the PGAS asset through the owner's `set_team` call. The issuer
-	/// and admin stay `PGASAssetOwner`.
-	fn set_alice_as_freezer() {
-		let owner = PGASAssetOwner::get();
-		assert_ok!(Assets::set_team(
-			RuntimeOrigin::signed(owner.clone()),
-			PGASAssetId::get().into(),
-			owner.clone().into(),
-			owner.into(),
-			AccountId::from(ALICE).into(),
-		));
+	fn read() -> Weight {
+		<Runtime as frame_system::Config>::DbWeight::get().reads(1)
 	}
 
 	/// The details of the PGAS asset, which must exist.
@@ -4201,35 +4175,18 @@ mod pgas_asset_migration {
 		PGASAsset::get(PGASAssetId::get()).expect("the PGAS asset exists")
 	}
 
-	/// Whether `AssetStatusChanged` was emitted for the PGAS asset.
-	fn status_changed() -> bool {
-		System::events().iter().any(|record| {
-			record.event ==
-				RuntimeEvent::Assets(pallet_assets::Event::AssetStatusChanged {
-					asset_id: PGASAssetId::get(),
-				})
-		})
-	}
-
-	/// `details` with the roles, sufficiency, minimum balance and status of the genesis preset.
-	fn with_genesis_parameters(
-		details: AssetDetails<Balance, AccountId, Balance>,
-	) -> AssetDetails<Balance, AccountId, Balance> {
-		let owner = PGASAssetOwner::get();
-		AssetDetails {
-			owner: owner.clone(),
-			issuer: owner.clone(),
-			admin: owner.clone(),
-			freezer: owner,
-			min_balance: PGASAssetMinBalance::get(),
-			is_sufficient: PGASAssetIsSufficient::get(),
-			status: AssetStatus::Live,
-			..details
-		}
+	/// Mints `amount` of the PGAS asset to `who`, signed by `issuer`.
+	fn mint(issuer: &AccountId, who: &AccountId, amount: Balance) {
+		assert_ok!(Assets::mint(
+			RuntimeOrigin::signed(issuer.clone()),
+			PGASAssetId::get().into(),
+			who.clone().into(),
+			amount,
+		));
 	}
 
 	/// Without the asset, the migration creates it with the details the genesis preset gives it
-	/// and returns the weight of the two reads and of `force_create`.
+	/// and returns the weight of the lookup and of `force_create`.
 	#[test]
 	fn creates_the_missing_asset_as_genesis_does() {
 		let at_genesis = ext_with_asset(Some(preset()))
@@ -4255,273 +4212,99 @@ mod pgas_asset_migration {
 
 		ext_with_asset(None).execute_with(|| {
 			assert_eq!(PGASAsset::get(PGASAssetId::get()), None);
-			#[cfg(feature = "try-runtime")]
-			let state = CreatePGASAsset::pre_upgrade().expect("pre_upgrade succeeds");
 
 			let weight = CreatePGASAsset::on_runtime_upgrade();
 
 			assert_eq!(PGASAsset::get(PGASAssetId::get()), Some(at_genesis));
-			assert_eq!(weight, reads(2) + AssetsWeights::force_create());
+			assert_eq!(weight, read() + AssetsWeights::force_create());
 			#[cfg(feature = "try-runtime")]
-			assert_ok!(CreatePGASAsset::post_upgrade(state));
+			assert_ok!(CreatePGASAsset::post_upgrade(Vec::new()));
 		});
 	}
 
-	/// Creates the PGAS asset through `ALICE`'s signed `create` call, with `ALICE` in every role,
-	/// a minimum balance of 10 and an asset deposit reserved on `ALICE`.
-	fn create_as_alice() {
-		let creator = AccountId::from(ALICE);
-		assert_ok!(Balances::mint_into(&creator, 10 * UNITS));
-		assert_ok!(Assets::create(
-			RuntimeOrigin::signed(creator.clone()),
-			PGASAssetId::get().into(),
-			creator.into(),
-			PGASAssetMinBalance::get() + 9,
-		));
-	}
-
 	/// An asset an account created with the signed `create` call, with another minimum balance
-	/// and a minted balance, is reset to the genesis parameters. The minted balance, the supply
-	/// and the deposit the creator has reserved stay as they are. Under `try-runtime`,
-	/// `post_upgrade` rejects the reset because the asset had an account and supply.
+	/// and a minted balance, is left unchanged: the migration writes nothing, emits no event,
+	/// charges one read and logs the parameter that differs. Under `try-runtime`, `post_upgrade`
+	/// rejects the asset.
 	#[test]
-	fn resets_an_asset_with_supply_and_post_upgrade_rejects_it() {
+	fn leaves_an_asset_created_by_an_account_unchanged() {
 		ext_with_asset(None).execute_with(|| {
 			System::set_block_number(1);
 			let (creator, holder) = (AccountId::from(ALICE), AccountId::from(BOB));
 			let minted: Balance = 1_000;
-			create_as_alice();
+			assert_ok!(Balances::mint_into(&creator, 10 * UNITS));
 			assert_ok!(Balances::mint_into(&holder, 10 * UNITS));
-			assert_ok!(Assets::mint(
+			assert_ok!(Assets::create(
 				RuntimeOrigin::signed(creator.clone()),
 				PGASAssetId::get().into(),
-				holder.clone().into(),
-				minted,
+				creator.clone().into(),
+				PGASAssetMinBalance::get() + 9,
 			));
+			mint(&creator, &holder, minted);
 			let before = details();
-			assert_eq!((before.owner.clone(), before.is_sufficient), (creator.clone(), false));
+			assert_eq!((before.owner.clone(), before.is_sufficient), (creator, false));
 			assert_eq!((before.accounts, before.supply), (1, minted));
-			assert_eq!(before.deposit, AssetDeposit::get());
-			assert_eq!(Balances::reserved_balance(&creator), AssetDeposit::get());
-			#[cfg(feature = "try-runtime")]
-			let state = CreatePGASAsset::pre_upgrade().expect("pre_upgrade succeeds");
+			let events = System::events().len();
 
-			let weight = CreatePGASAsset::on_runtime_upgrade();
-
-			assert_eq!(details(), with_genesis_parameters(before));
-			assert!(status_changed());
-			assert_eq!(Assets::balance(PGASAssetId::get(), &holder), minted);
-			assert_eq!(Balances::reserved_balance(&creator), AssetDeposit::get());
-			assert_eq!(weight, reads(2) + AssetsWeights::force_asset_status());
-			#[cfg(feature = "try-runtime")]
-			assert_eq!(
-				CreatePGASAsset::post_upgrade(state),
-				Err("the PGAS asset was reset with existing accounts or supply".into()),
-			);
-		});
-	}
-
-	/// An asset an account created with the signed `create` call, without accounts or supply,
-	/// is reset to the genesis parameters and `post_upgrade` accepts it.
-	#[test]
-	fn resets_an_asset_without_accounts() {
-		ext_with_asset(None).execute_with(|| {
-			System::set_block_number(1);
-			create_as_alice();
-			let before = details();
-			assert_eq!((before.accounts, before.supply), (0, 0));
-			#[cfg(feature = "try-runtime")]
-			let state = CreatePGASAsset::pre_upgrade().expect("pre_upgrade succeeds");
-
-			let weight = CreatePGASAsset::on_runtime_upgrade();
-
-			assert_eq!(details(), with_genesis_parameters(before));
-			assert!(status_changed());
-			assert_eq!(weight, reads(2) + AssetsWeights::force_asset_status());
-			#[cfg(feature = "try-runtime")]
-			assert_ok!(CreatePGASAsset::post_upgrade(state));
-		});
-	}
-
-	/// An asset that differs from the genesis parameters in its freezer only is reset.
-	#[test]
-	fn resets_another_freezer() {
-		ext_with_asset(Some(preset())).execute_with(|| {
-			System::set_block_number(1);
-			set_alice_as_freezer();
-			let before = details();
-			assert_eq!(before.freezer, AccountId::from(ALICE));
-			#[cfg(feature = "try-runtime")]
-			let state = CreatePGASAsset::pre_upgrade().expect("pre_upgrade succeeds");
-
-			let weight = CreatePGASAsset::on_runtime_upgrade();
-
-			assert_eq!(details(), with_genesis_parameters(before));
-			assert!(status_changed());
-			assert_eq!(weight, reads(2) + AssetsWeights::force_asset_status());
-			#[cfg(feature = "try-runtime")]
-			assert_ok!(CreatePGASAsset::post_upgrade(state));
-		});
-	}
-
-	/// A frozen asset is live after the migration, and `AssetStatusChanged` is emitted.
-	#[test]
-	fn makes_a_frozen_asset_live() {
-		ext_with_asset(Some(preset())).execute_with(|| {
-			System::set_block_number(1);
-			assert_ok!(Assets::freeze_asset(
-				RuntimeOrigin::signed(PGASAssetOwner::get()),
-				PGASAssetId::get().into(),
-			));
-			let before = details();
-			assert_eq!(before.status, AssetStatus::Frozen);
-			#[cfg(feature = "try-runtime")]
-			let state = CreatePGASAsset::pre_upgrade().expect("pre_upgrade succeeds");
-
-			let weight = CreatePGASAsset::on_runtime_upgrade();
-
-			assert_eq!(details(), with_genesis_parameters(before));
-			assert!(status_changed());
-			assert_eq!(weight, reads(2) + AssetsWeights::force_asset_status());
-			#[cfg(feature = "try-runtime")]
-			assert_ok!(CreatePGASAsset::post_upgrade(state));
-		});
-	}
-
-	/// The reset does not change the accounts of the asset: an account the freezer froze stays
-	/// frozen and an account it blocked stays blocked, so minting to the blocked account still
-	/// fails. Under `try-runtime`, `post_upgrade` rejects the reset.
-	#[test]
-	fn keeps_frozen_and_blocked_accounts() {
-		ext_with_asset(Some(preset())).execute_with(|| {
-			let owner = RuntimeOrigin::signed(PGASAssetOwner::get());
-			let id = PGASAssetId::get();
-			let (frozen, blocked) = (AccountId::from(ALICE), AccountId::from(BOB));
-			for who in [&frozen, &blocked] {
-				assert_ok!(Assets::mint(owner.clone(), id.into(), who.clone().into(), 100));
-			}
-			assert_ok!(Assets::freeze(owner.clone(), id.into(), frozen.clone().into()));
-			assert_ok!(Assets::block(owner.clone(), id.into(), blocked.clone().into()));
-			assert_ok!(Assets::freeze_asset(owner, id.into()));
-			let status = |who: &AccountId| {
-				Account::<Runtime, TrustBackedAssetsInstance>::get(id, who)
-					.expect("the account exists")
-					.status
-			};
-			#[cfg(feature = "try-runtime")]
-			let state = CreatePGASAsset::pre_upgrade().expect("pre_upgrade succeeds");
-
-			CreatePGASAsset::on_runtime_upgrade();
-
-			assert_eq!(details().status, AssetStatus::Live);
-			assert_eq!(status(&frozen), AccountStatus::Frozen);
-			assert_eq!(status(&blocked), AccountStatus::Blocked);
-			assert!(<Assets as FungiblesMutate<_>>::mint_into(id, &blocked, 1).is_err());
-			#[cfg(feature = "try-runtime")]
-			assert_eq!(
-				CreatePGASAsset::post_upgrade(state),
-				Err("the PGAS asset was reset with existing accounts or supply".into()),
-			);
-		});
-	}
-
-	/// From storage version 4 of `pallet_revive` on, the migration leaves an asset with other
-	/// parameters as it is, charges the read of the storage version, and `post_upgrade` accepts
-	/// the asset.
-	#[test]
-	fn does_nothing_from_revive_storage_version_4() {
-		for version in [4, 5] {
-			ext_with_asset(None).execute_with(|| {
-				create_as_alice();
-				StorageVersion::new(version).put::<Revive>();
-				let before = details();
-				#[cfg(feature = "try-runtime")]
-				let state = CreatePGASAsset::pre_upgrade().expect("pre_upgrade succeeds");
-
-				let logs = capture_test_logs!({
-					let _guard = StorageNoopGuard::new();
-					assert_eq!(CreatePGASAsset::on_runtime_upgrade(), reads(1));
-				});
-
-				assert!(!logs.contains("PGAS asset"));
-				assert_eq!(details(), before);
-				#[cfg(feature = "try-runtime")]
-				assert_ok!(CreatePGASAsset::post_upgrade(state));
+			let logs = capture_test_logs!({
+				let _guard = StorageNoopGuard::new();
+				assert_eq!(CreatePGASAsset::on_runtime_upgrade(), read());
 			});
-		}
+
+			assert!(logs.contains("the PGAS asset exists with other parameters"));
+			assert!(logs.contains("the PGAS asset has another owner"));
+			assert_eq!(details(), before);
+			assert_eq!(Assets::balance(PGASAssetId::get(), &holder), minted);
+			assert_eq!(System::events().len(), events);
+			#[cfg(feature = "try-runtime")]
+			assert_eq!(
+				CreatePGASAsset::post_upgrade(Vec::new()),
+				Err("the PGAS asset has another owner".into()),
+			);
+		});
 	}
 
 	/// With the asset present as the genesis preset creates it, with an account and supply, the
-	/// migration writes nothing, emits no event, logs nothing and charges two reads. Under
+	/// migration writes nothing, emits no event, logs nothing and charges one read. Under
 	/// `try-runtime`, `post_upgrade` accepts the asset.
 	#[test]
-	fn leaves_the_asset_the_preset_creates_alone() {
+	fn leaves_the_asset_the_preset_creates_unchanged() {
 		ext_with_asset(Some(preset())).execute_with(|| {
 			System::set_block_number(1);
 			let holder = AccountId::from(ALICE);
 			let minted: Balance = 1_000;
-			assert_ok!(Assets::mint(
-				RuntimeOrigin::signed(PGASAssetOwner::get()),
-				PGASAssetId::get().into(),
-				holder.clone().into(),
-				minted,
-			));
+			mint(&PGASAssetOwner::get(), &holder, minted);
 			let before = details();
 			assert_eq!((before.accounts, before.supply), (1, minted));
-			#[cfg(feature = "try-runtime")]
-			let state = CreatePGASAsset::pre_upgrade().expect("pre_upgrade succeeds");
+			let events = System::events().len();
+
 			let logs = capture_test_logs!({
 				let _guard = StorageNoopGuard::new();
-				assert_eq!(CreatePGASAsset::on_runtime_upgrade(), reads(2));
+				assert_eq!(CreatePGASAsset::on_runtime_upgrade(), read());
 			});
+
 			assert!(!logs.contains("PGAS asset"));
 			assert_eq!(details(), before);
 			assert_eq!(Assets::balance(PGASAssetId::get(), &holder), minted);
-			assert!(!status_changed());
+			assert_eq!(System::events().len(), events);
 			#[cfg(feature = "try-runtime")]
-			assert_ok!(CreatePGASAsset::post_upgrade(state));
+			assert_ok!(CreatePGASAsset::post_upgrade(Vec::new()));
 		});
 	}
 
-	/// An asset in `Destroying` cannot be reset: the migration writes nothing, charges two reads
-	/// and logs an error. Under `try-runtime`, `post_upgrade` rejects the asset.
-	#[test]
-	fn leaves_an_asset_being_destroyed_alone() {
-		ext_with_asset(Some(preset())).execute_with(|| {
-			assert_ok!(Assets::start_destroy(
-				RuntimeOrigin::signed(PGASAssetOwner::get()),
-				PGASAssetId::get().into(),
-			));
-			let before = details();
-			assert_eq!(before.status, AssetStatus::Destroying);
-			#[cfg(feature = "try-runtime")]
-			let state = CreatePGASAsset::pre_upgrade().expect("pre_upgrade succeeds");
-
-			let logs = capture_test_logs!({
-				let _guard = StorageNoopGuard::new();
-				assert_eq!(CreatePGASAsset::on_runtime_upgrade(), reads(2));
-			});
-
-			assert!(logs.contains("the PGAS asset is being destroyed and cannot be reset"));
-			assert_eq!(details(), before);
-			#[cfg(feature = "try-runtime")]
-			assert_eq!(
-				CreatePGASAsset::post_upgrade(state),
-				Err("the PGAS asset is not live".into()),
-			);
-		});
-	}
-
-	/// `post_upgrade` rejects an asset whose owner, team, sufficiency or minimum balance differs
-	/// from the genesis parameters.
+	/// `post_upgrade` rejects an existing asset whose owner, team, sufficiency or minimum
+	/// balance differs from the genesis parameters, or that is frozen or being destroyed. The
+	/// migration leaves each of them unchanged.
 	#[cfg(feature = "try-runtime")]
 	#[test]
 	fn post_upgrade_rejects_other_parameters() {
 		let check = |genesis: Genesis, setup: fn(), expected: &'static str| {
 			ext_with_asset(Some(genesis)).execute_with(|| {
 				setup();
-				let state = CreatePGASAsset::pre_upgrade().expect("pre_upgrade succeeds");
-				assert_eq!(CreatePGASAsset::post_upgrade(state), Err(expected.into()));
+				let before = details();
+				assert_eq!(CreatePGASAsset::on_runtime_upgrade(), read());
+				assert_eq!(details(), before);
+				assert_eq!(CreatePGASAsset::post_upgrade(Vec::new()), Err(expected.into()));
 			});
 		};
 		let (owner, is_sufficient, min_balance) = preset();
@@ -4532,7 +4315,16 @@ mod pgas_asset_migration {
 		);
 		check(
 			preset(),
-			set_alice_as_freezer,
+			|| {
+				let owner = PGASAssetOwner::get();
+				assert_ok!(Assets::set_team(
+					RuntimeOrigin::signed(owner.clone()),
+					PGASAssetId::get().into(),
+					owner.clone().into(),
+					owner.into(),
+					AccountId::from(ALICE).into(),
+				));
+			},
 			"the PGAS asset has another issuer, admin or freezer",
 		);
 		check(
@@ -4544,6 +4336,26 @@ mod pgas_asset_migration {
 			(owner, is_sufficient, min_balance + 1),
 			|| {},
 			"the PGAS asset has another minimum balance",
+		);
+		check(
+			preset(),
+			|| {
+				assert_ok!(Assets::freeze_asset(
+					RuntimeOrigin::signed(PGASAssetOwner::get()),
+					PGASAssetId::get().into(),
+				));
+			},
+			"the PGAS asset is not live",
+		);
+		check(
+			preset(),
+			|| {
+				assert_ok!(Assets::start_destroy(
+					RuntimeOrigin::signed(PGASAssetOwner::get()),
+					PGASAssetId::get().into(),
+				));
+			},
+			"the PGAS asset is not live",
 		);
 	}
 }

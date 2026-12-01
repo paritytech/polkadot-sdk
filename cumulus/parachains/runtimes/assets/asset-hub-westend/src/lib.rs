@@ -2008,9 +2008,8 @@ pub type Migrations = (
 	// Moves `MaxCollators` to `CollatorDraw` and draws the collators again under the default cap.
 	pallet_validator_collators::migrations::v1::MigrateV0ToV1<Runtime>,
 	// unreleased
-	// While `pallet_revive` is below storage version 4, creates the PGAS asset, or resets an
-	// existing one to the genesis parameters, before `pallet_revive`'s v4 multi-block migration
-	// converts deposits into it.
+	// Creates the PGAS asset if it does not exist, before `pallet_revive`'s v4 multi-block
+	// migration converts deposits into it.
 	CreatePGASAsset,
 );
 
