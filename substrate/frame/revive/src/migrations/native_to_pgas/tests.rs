@@ -859,20 +859,23 @@ fn try_runtime_checks_pass_with_pgas_code_deposits_and_catch_extra_native() {
 	});
 }
 
-/// The pallet's `try_state` fails while a contract or delegated account holds native that no row
-/// covers, or the pallet account holds such code deposits, also while a multi-block migration
-/// runs, and passes after the conversion. It is skipped below the in-code storage version.
+/// The pallet's `try_state` hook.
+#[cfg(feature = "try-runtime")]
+fn try_state() -> Result<(), sp_runtime::TryRuntimeError> {
+	use frame_support::traits::{TryState, TryStateSelect};
+
+	<Pallet<Test> as TryState<u64>>::try_state(
+		frame_system::Pallet::<Test>::block_number(),
+		TryStateSelect::All,
+	)
+}
+
+/// On a chain that has not run the conversion, `try_state` fails through the pallet account's
+/// native code deposits that no row records, also while a multi-block migration runs, and passes
+/// after the conversion. It is skipped below the in-code storage version.
 #[cfg(feature = "try-runtime")]
 #[test]
 fn try_state_requires_the_conversion() {
-	use frame_support::traits::{TryState, TryStateSelect};
-
-	let try_state = || {
-		<Pallet<Test> as TryState<u64>>::try_state(
-			frame_system::Pallet::<Test>::block_number(),
-			TryStateSelect::All,
-		)
-	};
 	for holder in [Holder::Code, Holder::Contract, Holder::Delegated] {
 		new_test_ext().execute_with(|| {
 			assert_ok!(try_state());
@@ -881,13 +884,16 @@ fn try_state_requires_the_conversion() {
 				(AccountId32::new([1; 32]), AccountId32::new([2; 32]), AccountId32::new([3; 32]));
 			seed_holder(holder, history, &legacy, &payer, &pgas_payer);
 			if !matches!(holder, Holder::Code) {
-				seed_code_upload(H256::repeat_byte(0xCC), legacy.clone(), 0);
+				seed_code_upload(H256::repeat_byte(0xCC), legacy.clone(), LEGACY);
 			}
 
-			let err = try_state().expect_err("a native deposit has no row");
-			assert!(format!("{err:?}").contains("native_to_pgas"), "{holder:?}: {err:?}");
+			let pallet_rule: Result<(), sp_runtime::TryRuntimeError> =
+				Err("native_to_pgas: pallet account native code deposits do not \
+			                       match its NativeDepositOf rows"
+					.into());
+			assert_eq!(try_state(), pallet_rule, "{holder:?}");
 			crate::tests::MigrationOngoing::set(true);
-			assert_eq!(try_state(), Err(err), "{holder:?}: while a migration runs");
+			assert_eq!(try_state(), pallet_rule, "{holder:?}: while a migration runs");
 			crate::tests::MigrationOngoing::set(false);
 			let in_code = Pallet::<Test>::in_code_storage_version();
 			StorageVersion::new(4).put::<Pallet<Test>>();
@@ -899,4 +905,87 @@ fn try_state_requires_the_conversion() {
 			assert_ok!(try_state());
 		});
 	}
+}
+
+/// With the pallet account reconciled, `try_state` passes while a contract or delegated account
+/// holds native that no row records, as a freeze can leave it when an earlier contract at the
+/// address was terminated.
+#[cfg(feature = "try-runtime")]
+#[test]
+fn try_state_accepts_native_without_a_row_outside_the_pallet_account() {
+	for holder in [Holder::Contract, Holder::Delegated] {
+		new_test_ext().execute_with(|| {
+			let history = History { native_after: true, pgas_after: false };
+			let (legacy, payer, pgas_payer) =
+				(AccountId32::new([1; 32]), AccountId32::new([2; 32]), AccountId32::new([3; 32]));
+			let (account, reason) = seed_holder(holder, history, &legacy, &payer, &pgas_payer);
+			let pallet_account = Pallet::<Test>::account_id();
+			seed_code_upload(H256::repeat_byte(0xCC), legacy.clone(), 300);
+			NativeDepositOf::<Test>::insert(&pallet_account, &legacy, 300);
+			assert!(
+				<Test as Config>::Currency::balance_on_hold(&reason.into(), &account) >
+					Conversion::recorded_native(&account),
+			);
+
+			assert_ok!(try_state());
+		});
+	}
+}
+
+/// `try_state` fails when the rows of a contract owe more native than it holds.
+#[cfg(feature = "try-runtime")]
+#[test]
+fn try_state_rejects_rows_above_the_native_hold() {
+	new_test_ext().execute_with(|| {
+		let address = H160::repeat_byte(0x10);
+		seed_contract(address, H256::repeat_byte(0xCC), 700);
+		let contract = <Test as Config>::AddressMapper::to_account_id(&address);
+		NativeDepositOf::<Test>::insert(&contract, AccountId32::new([2; 32]), 800);
+
+		assert_eq!(
+			try_state(),
+			Err("native_to_pgas: native storage deposit is below its NativeDepositOf rows".into()),
+		);
+	});
+}
+
+/// Right after the conversion, `post_upgrade` requires a contract's native hold to equal its rows,
+/// while `try_state` accepts more native than the rows record.
+///
+/// The extra native is 100 of the PGAS hold turned back into native, as a skipped swap would leave
+/// it: the total is unchanged.
+#[cfg(feature = "try-runtime")]
+#[test]
+fn post_upgrade_requires_equal_storage_deposits_where_try_state_does_not() {
+	use frame_support::traits::tokens::{Fortitude, Precision, fungibles::MutateHold as _};
+
+	new_test_ext().execute_with(|| {
+		let address = H160::repeat_byte(0x10);
+		seed_contract(address, H256::repeat_byte(0xCC), 700);
+		let contract = <Test as Config>::AddressMapper::to_account_id(&address);
+		NativeDepositOf::<Test>::insert(&contract, AccountId32::new([2; 32]), 300);
+
+		let state = Conversion::pre_upgrade().unwrap();
+		run_to_completion();
+		assert_ok!(Conversion::post_upgrade(state.clone()));
+
+		let reason = HoldReason::StorageDepositReserve;
+		AssetsHolder::burn_held(
+			PGasAssetId::get(),
+			&reason.into(),
+			&contract,
+			100,
+			Precision::Exact,
+			Fortitude::Polite,
+		)
+		.unwrap();
+		<Test as Config>::Currency::mint_into(&contract, 100).unwrap();
+		<Test as Config>::Currency::hold(&reason.into(), &contract, 100).unwrap();
+		assert_eq!(
+			Conversion::post_upgrade(state),
+			Err("native_to_pgas: native storage deposit does not match its NativeDepositOf rows"
+				.into()),
+		);
+		assert_ok!(try_state());
+	});
 }

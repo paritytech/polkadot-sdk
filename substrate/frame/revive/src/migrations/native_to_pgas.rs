@@ -76,8 +76,10 @@
 //! A swap that fails for one account rolls back, is logged and leaves that account on native, and
 //! the migration completes. `pre_upgrade` rejects a missing PGAS asset and `post_upgrade` rejects
 //! any account left on native, so `try-runtime` reports both. The pallet's `try_state` hook runs
-//! `Migration::check_native_deposits` at the in-code storage version: it fails from the moment
-//! a PGAS `Deposit` is configured until this migration has completed.
+//! `Migration::check_native_deposits` at the in-code storage version: it fails while the pallet
+//! account holds native code deposits that no row records, which is the case from the moment a
+//! PGAS `Deposit` is configured on a chain with code uploaded before until this migration has
+//! completed.
 //!
 //! The migration also reads `OriginalAccount` through `T::AddressMapper`, which maps the address of
 //! every contract and delegated account it visits to the account that holds the deposit.
@@ -235,7 +237,8 @@ impl<T: Config> SteppedMigration for Migration<T> {
 	}
 
 	/// Checks the deposits against the state `pre_upgrade` recorded, and that every holder holds
-	/// exactly the native its rows owe ([`Self::check_native_deposits`]).
+	/// exactly the native its rows owe: the pallet account ([`Self::check_code_deposits`]) and
+	/// every contract and delegated account.
 	#[cfg(feature = "try-runtime")]
 	fn post_upgrade(prev: Vec<u8>) -> Result<(), sp_runtime::TryRuntimeError> {
 		let (per_owner, swap_code, code_hold, per_contract) = <(
@@ -246,7 +249,20 @@ impl<T: Config> SteppedMigration for Migration<T> {
 		)>::decode(&mut &prev[..])
 		.map_err(|_| "native_to_pgas: pre_upgrade state does not decode")?;
 		Self::check_deposits(per_owner, swap_code, code_hold, per_contract)?;
-		Self::check_native_deposits()
+		Self::check_code_deposits()?;
+		for (addr, native, rows) in Self::storage_deposits() {
+			if native != rows {
+				log::error!(
+					target: LOG_TARGET,
+					"native_to_pgas: {addr:?} holds {native:?} native storage deposit, its rows \
+					 owe {rows:?}",
+				);
+				return Err("native_to_pgas: native storage deposit does not match its \
+				            NativeDepositOf rows"
+					.into());
+			}
+		}
+		Ok(())
 	}
 }
 
@@ -315,18 +331,40 @@ impl<T: Config> Migration<T> {
 			.fold(BalanceOf::<T>::zero(), |sum, v| sum.saturating_add(v))
 	}
 
-	/// Checks that every holder of a deposit holds exactly the native its rows owe.
+	/// The check of the pallet's `try_state` hook, which runs it with a `Deposit` that supports
+	/// PGAS at the in-code storage version.
 	///
 	/// - The native the pallet account holds under `CodeUploadDepositReserve` equals the sum of its
-	///   [`NativeDepositOf`] rows.
-	/// - The native every contract and delegated account holds under `StorageDepositReserve` equals
-	///   the sum of its rows.
+	///   [`NativeDepositOf`] rows ([`Self::check_code_deposits`]).
+	/// - The native every contract and delegated account holds under `StorageDepositReserve` is at
+	///   least the sum of its rows.
 	///
-	/// Native on hold that no row covers was paid before `PGasDeposit` was configured: a runtime
-	/// with `PGasDeposit` converts it with this migration. The pallet's `try_state` hook runs this
-	/// check with a `Deposit` that supports PGAS, at the in-code storage version.
+	/// Native code deposits that no row covers were paid before `PGasDeposit` was configured: a
+	/// runtime with `PGasDeposit` converts them with this migration. A contract or delegated
+	/// account is not held to equality, because native that a freeze kept on hold when an earlier
+	/// contract at its address was terminated has no row.
 	#[cfg(feature = "try-runtime")]
 	pub fn check_native_deposits() -> Result<(), sp_runtime::TryRuntimeError> {
+		Self::check_code_deposits()?;
+		for (addr, native, rows) in Self::storage_deposits() {
+			if native < rows {
+				log::error!(
+					target: LOG_TARGET,
+					"native_to_pgas: {addr:?} holds {native:?} native storage deposit, its rows \
+					 owe {rows:?}",
+				);
+				return Err("native_to_pgas: native storage deposit is below its NativeDepositOf \
+				            rows"
+					.into());
+			}
+		}
+		Ok(())
+	}
+
+	/// Checks that the native the pallet account holds under `CodeUploadDepositReserve` equals the
+	/// sum of its [`NativeDepositOf`] rows.
+	#[cfg(feature = "try-runtime")]
+	fn check_code_deposits() -> Result<(), sp_runtime::TryRuntimeError> {
 		let pallet_account = Pallet::<T>::account_id();
 		let reason = HoldReason::CodeUploadDepositReserve;
 		let credited = Self::recorded_native(&pallet_account);
@@ -341,27 +379,23 @@ impl<T: Config> Migration<T> {
 			            NativeDepositOf rows"
 				.into());
 		}
-
-		let reason = HoldReason::StorageDepositReserve;
-		for (addr, info) in AccountInfoOf::<T>::iter() {
-			if matches!(info.account_type, AccountType::EOA) {
-				continue;
-			}
-			let holder = T::AddressMapper::to_account_id(&addr);
-			let rows = Self::recorded_native(&holder);
-			let native = T::Currency::balance_on_hold(&reason.into(), &holder);
-			if native != rows {
-				log::error!(
-					target: LOG_TARGET,
-					"native_to_pgas: {addr:?} holds {native:?} native storage deposit, its rows \
-					 owe {rows:?}",
-				);
-				return Err("native_to_pgas: native storage deposit does not match its \
-				            NativeDepositOf rows"
-					.into());
-			}
-		}
 		Ok(())
+	}
+
+	/// `(address, native on hold, sum of rows)` under `StorageDepositReserve` of every contract
+	/// and delegated account.
+	#[cfg(feature = "try-runtime")]
+	fn storage_deposits() -> impl Iterator<Item = (H160, BalanceOf<T>, BalanceOf<T>)> {
+		AccountInfoOf::<T>::iter()
+			.filter(|(_, info)| !matches!(info.account_type, AccountType::EOA))
+			.map(|(addr, _)| {
+				let holder = T::AddressMapper::to_account_id(&addr);
+				let native = T::Currency::balance_on_hold(
+					&HoldReason::StorageDepositReserve.into(),
+					&holder,
+				);
+				(addr, native, Self::recorded_native(&holder))
+			})
 	}
 
 	/// The part of `post_upgrade` that compares with the state `pre_upgrade` recorded: every
