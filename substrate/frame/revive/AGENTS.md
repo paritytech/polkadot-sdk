@@ -157,6 +157,18 @@ migration that can still run, because they reach it through live code.
 When a stored type gains a compatible addition without a storage version bump, update the copies of
 that type in every migration that can still run, so they decode and encode what the chain stores.
 
+A migration that converts state because a runtime switches a `Config` option, such as
+`native_to_pgas` for `PGasDeposit`, is outside the version sequence: whether a chain needs it
+depends on its configuration, and a chain can switch the option in any upgrade. Such a migration
+implements `SteppedMigration` directly, with a fixed identifier that cannot equal a versioned one,
+and does not read or write the storage version. It uses the pallet's live storage items and types,
+because it runs at the current layout by definition, and its first step fails unless the on-chain
+storage version equals `STORAGE_VERSION`, so a runtime lists it after the versioned migrations. It
+fails instead of completing as a no-op when the configuration does not need it or a prerequisite is
+missing: `pallet_migrations` records a completed migration and does not run it again. Running it
+again changes nothing. It comes with a check in the pallet's `try_state` hook that fails on a
+runtime that needs the migration and has not completed it.
+
 ## Documentation and review
 
 Explain contracts and non-obvious invariants, not a history of how the change was developed. Follow
@@ -209,7 +221,9 @@ Check the change against these rules and record the relevant results:
   backends, including relevant failure cases.
 - A new migration goes through the versioned wrapper with a `STORAGE_VERSION` bump, implements
   both `try-runtime` checks, and uses its own storage aliases or raw keys and its own value type
-  copies.
+  copies. A migration for a switched `Config` option is outside the version sequence instead: it
+  uses live storage, fails unless the on-chain version equals `STORAGE_VERSION`, is listed after
+  the versioned migrations, is safe to run again, and has a `try_state` check.
 - The applicable checks ran with the required fixtures and configurations. Missing coverage or
   blocked checks are identified, and performance claims have measurements.
 - Documentation and affected weights are current. The PR has the required component label and a
