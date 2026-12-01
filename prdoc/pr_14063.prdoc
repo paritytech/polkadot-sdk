@@ -126,13 +126,19 @@ doc:
 
     try_state check
 
-    With a `Deposit` that supports PGAS, the pallet's `try_state` hook requires the native held
-    under `CodeUploadDepositReserve` by the pallet account, and under `StorageDepositReserve` by
-    every contract and delegated account, to equal the sum of that holder's `NativeDepositOf`
-    rows. It fails from the moment `PGasDeposit` is configured until `native_to_pgas` has
-    completed, also while the conversion is pending or in progress, for example with
-    try-runtime's `--disable-mbm-checks`. It is skipped at an on-chain storage version other than
-    the in-code one. A failure names `native_to_pgas`.
+    With a `Deposit` that supports PGAS, the pallet's `try_state` hook checks native deposits
+    against their `NativeDepositOf` rows:
+    - The native the pallet account holds under `CodeUploadDepositReserve` equals the sum of its
+      rows.
+    - The native every contract and delegated account holds under `StorageDepositReserve` is at
+      least the sum of its rows. Native that a freeze kept on hold when an earlier contract at
+      the address was terminated has no row.
+
+    On a chain with code uploaded before `PGasDeposit` was configured, the check fails from that
+    moment until `native_to_pgas` has completed, also while the conversion is pending or in
+    progress, for example with try-runtime's `--disable-mbm-checks`. It is skipped at an
+    on-chain storage version other than the in-code one. A failure names `native_to_pgas`.
+    `native_to_pgas::post_upgrade` requires equality for every holder.
 
     Migration v5 and the new key layouts
 
