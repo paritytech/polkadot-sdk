@@ -37,7 +37,7 @@ doc:
     Chains without duplicated BABE authorities need no coordination.
 crates:
 - name: sc-consensus-babe
-  bump: patch
+  bump: major
 - name: sp-consensus-babe
   bump: patch
 - name: pallet-babe
