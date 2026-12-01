@@ -605,7 +605,7 @@ impl<K: Ord + Hash + Clone + core::fmt::Debug, V, H: Hasher> OverlayedMap<K, V, 
 	/// Can be rolled back or committed when called inside a transaction.
 	pub fn set_offchain(&mut self, key: K, value: V, at_extrinsic: Option<u32>) {
 		let first_write_in_tx =
-			insert_dirty(&mut self.dirty_keys, &mut self.proof_size_tracker, key.clone(), false);
+			insert_dirty::<K, H>(&mut self.dirty_keys, &mut None, key.clone(), false);
 		let overlayed = self.changes.entry(key).or_default();
 		overlayed.set_offchain(value, first_write_in_tx, at_extrinsic);
 	}
