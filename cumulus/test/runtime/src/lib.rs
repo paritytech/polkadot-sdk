@@ -967,10 +967,6 @@ impl_runtime_apis! {
 			SpecMessaging::consumed_streams()
 		}
 
-		fn max_touched_streams() -> u32 {
-			SpecMessaging::max_touched_streams()
-		}
-
 		fn consumption_record() -> cumulus_primitives_spec_messaging::ConsumptionRecord {
 			SpecMessaging::consumption_record()
 		}

@@ -88,9 +88,6 @@ sp_api::decl_runtime_apis! {
 		/// Everything the inherent provider should fetch, and from which position on.
 		fn consumed_streams() -> ConsumedStreams;
 
-		/// `MaxTouchedStreams`: how many streams one inherent may touch per block.
-		fn max_touched_streams() -> u32;
-
 		/// The block's consumption record. The node uses it for acknowledgement checks and lift
 		/// assembly; the `validate_block` wrapper calls the same implementation in-wasm after
 		/// each block of a bundle.

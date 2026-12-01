@@ -1705,11 +1705,6 @@ impl<T: Config> Pallet<T> {
 		consumed
 	}
 
-	/// Cap on streams touched per block.
-	pub fn max_touched_streams() -> u32 {
-		T::MaxTouchedStreams::get()
-	}
-
 	/// This block's consumption record.
 	pub fn consumption_record() -> ConsumptionRecord {
 		let outbox = ConsumptionOutbox::<T>::get();
