@@ -364,8 +364,7 @@ impl<T: Config> Migration<T> {
 	///
 	/// Native that no row covers was paid before `PGasDeposit` was configured: a runtime with
 	/// `PGasDeposit` converts it with this migration. A contract is not held to equality, because
-	/// native that a freeze kept on hold when an earlier contract at its address was terminated has
-	/// no row.
+	/// native left on hold when an earlier contract at its address was terminated has no row.
 	#[cfg(feature = "try-runtime")]
 	pub fn check_native_deposits() -> Result<(), sp_runtime::TryRuntimeError> {
 		Self::check_code_deposits()?;

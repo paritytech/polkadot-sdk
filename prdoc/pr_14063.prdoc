@@ -138,8 +138,8 @@ doc:
     - The native every delegated account holds under `StorageDepositReserve` equals the sum of
       its rows.
     - The native every contract holds under `StorageDepositReserve` is at least the sum of its
-      rows. Native that a freeze kept on hold when an earlier contract at the address was
-      terminated has no row.
+      rows. Native left on hold when an earlier contract at the address was terminated has no
+      row.
 
     At the in-code storage version, on a chain with code uploaded or delegations set before
     `PGasDeposit` was configured, the check fails from the moment `PGasDeposit` is configured

@@ -888,8 +888,8 @@ fn try_state_requires_the_conversion() {
 			}
 
 			let pallet_rule: Result<(), sp_runtime::TryRuntimeError> =
-				Err("native_to_pgas: pallet account native code deposits do not \
-			                       match its NativeDepositOf rows"
+				Err("native_to_pgas: pallet account native code deposits do not match its \
+				     NativeDepositOf rows"
 					.into());
 			assert_eq!(try_state(), pallet_rule, "{holder:?}");
 			crate::tests::MigrationOngoing::set(true);
@@ -926,7 +926,8 @@ fn try_state_with_unrecorded_native_on(holder: Holder) -> Result<(), sp_runtime:
 }
 
 /// With the pallet account reconciled, `try_state` passes while a contract holds native that no
-/// row records, as a freeze can leave it when an earlier contract at the address was terminated.
+/// row records, such as native left on hold when an earlier contract at the address was
+/// terminated.
 #[cfg(feature = "try-runtime")]
 #[test]
 fn try_state_accepts_native_without_a_row_on_a_contract() {

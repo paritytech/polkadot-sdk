@@ -1276,8 +1276,8 @@ pub mod pallet {
 		/// - the native every contract holds under `StorageDepositReserve` is at least the sum of
 		///   its rows.
 		///
-		/// A contract is not held to equality, because native that a freeze kept on hold when an
-		/// earlier contract at its address was terminated has no row.
+		/// A contract is not held to equality, because native left on hold when an earlier
+		/// contract at its address was terminated has no row.
 		///
 		/// At the in-code storage version, on a chain with code uploaded or delegations set before
 		/// a PGAS `Deposit` is configured, the check fails from the moment it is configured until
