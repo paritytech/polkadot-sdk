@@ -81,6 +81,13 @@
 //!
 //! The migration also reads `OriginalAccount` through `T::AddressMapper`, which maps the address of
 //! every contract and delegated account it visits to the account that holds the deposit.
+//!
+//! [`Migration`]: crate::migrations::native_to_pgas::Migration
+//! [`Migration::reconcile_once`]: crate::migrations::native_to_pgas::Migration::reconcile_once
+//! [`Migration::swap_unrecorded_native`]:
+//!     crate::migrations::native_to_pgas::Migration::swap_unrecorded_native
+//! [`Migration::id`]: crate::migrations::native_to_pgas::Migration::id
+//! [`RowSum`]: crate::migrations::native_to_pgas::RowSum
 
 use crate::{
 	AccountInfoOf, BalanceOf, CodeInfoOf, Config, HoldReason, LOG_TARGET, NativeDepositOf, Pallet,
