@@ -1,107 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796073312199,
+  "lastUpdate": 1796124871865,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "approval-voting-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "jfanatiker@gmx.at",
-            "name": "eskimor",
-            "username": "eskimor"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "02ac1f74894f51aa045b9d0b01f8af2f7200a7c9",
-          "message": "Rotation bug fix + simplification (#11967)\n\nSimilar to https://github.com/paritytech/polkadot-sdk/pull/11648, but I\nfound that state machine very hard to reason about. This is an\nalternative, with a more compact implementation (all the logic is a\nsingle function) and it is also correct for more corner cases. In\nparticular capacity tracking for example is now correct.\n\n---------\n\nCo-authored-by: Tsvetomir Dimitrov <tsvetomir@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-22T11:11:24Z",
-          "tree_id": "3954b3017ba1b6599669b82337fab02ff59dc232",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/02ac1f74894f51aa045b9d0b01f8af2f7200a7c9"
-        },
-        "date": 1779454616827,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 63624.68000000001,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 52939.2,
-            "unit": "KiB"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-1",
-            "value": 2.778791316210001,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-gather-signatures",
-            "value": 0.005476886689999999,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-3",
-            "value": 2.81195112372,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting",
-            "value": 0.00002223275,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution",
-            "value": 0.000026742820000000002,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-db",
-            "value": 2.4412851234200006,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 4.565549059342872,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-0",
-            "value": 2.8364920715600035,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting/test-environment",
-            "value": 0.00002223275,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel",
-            "value": 14.57177615925994,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-2",
-            "value": 2.86725750479,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
-            "value": 0.830522132869935,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution/test-environment",
-            "value": 0.000026742820000000002,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -49499,6 +49400,105 @@ window.BENCHMARK_DATA = {
           {
             "name": "approval-distribution",
             "value": 0.000020790090000000002,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "paolo@parity.io",
+            "name": "Paolo La Camera",
+            "username": "sigurpol"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "48c67fb9d0ef7794b18779cc057476d848d555ce",
+          "message": "Westend: move Bulletin to system parachain 1010 (#14026)\n\nBulletin Westend moves from para 2487 to 1010, the system parachain id\nit has on Polkadot, with a fresh genesis\n([polkadot-bulletin-chain#857](https://github.com/paritytech/polkadot-bulletin-chain/issues/857)).\n\n## Changes\n\n- `BULLETIN_ID` is now 1010. It lives in\n`westend_runtime_constants::system_parachain`, next to the other Westend\nsystem chains. `testnet_parachains_constants::westend::locations`\nre-exports it, so existing paths keep working.\n- Asset Hub Westend drops its Bulletin-only exceptions, because its\nsystem-chain rules now cover Bulletin.\n- `WndFromBulletin` is removed from `TrustedTeleporters`. #13890 added\nit as a stopgap. `ConcreteAssetFromSystem` trusts WND with 1010.\n- `ValidatorCollatorChainLocations` is removed from the barrier. #13866\nadded it because 2487 is outside the system range.\n`RelayOrOtherSystemParachains` allows the relay chain and every sibling\nsystem chain.\n\n\nAt 1010 Bulletin also gets the generic system-chain treatment elsewhere.\nPeople, Coretime, Bridge Hub and Collectives Westend give it unpaid\nexecution, waived fees and WND teleport trust. Asset Hub waives its fees\nthrough `WaivedLocations`.\n\nThe Westend relay's `TrustedTeleporters` is deliberately unchanged. Post\nAHM, Bulletin does not need WND teleports with the relay.\n\n## Not changed\n\nTwo zombienet tests stay on 2487. They start a local network from\nsnapshots generated at 2487, so the move doesn't affect them.\n\n-\n`zombie_ci::storage_chain::parachain_tip_sync_with_renewals::parachain_tip_sync_with_renewals_test`\n(CI job `zombienet-cumulus-0037-storage_chain_tip_sync_with_renewals`).\n`PARA_ID` is in storage_chain/common.rs. The snapshot bundle is\n`DEFAULT_BUNDLE_URL` in `storage_chain/fixture.rs`, generated by\n`parachain_generate_databases`.\n- `zombie_ci::bitswap::e2e::bitswap_unstable_e2e` (`#[ignore]`, not in\nCI). `PARA_ID` is in `bitswap/payloads.rs`. The snapshots are\n`SNAPSHOT_REV` in `bitswap/e2e.rs`, generated by\n`bitswap_generate_snapshot`.\n\nI suggest moving them to 1010 as a follow-up, where we change `PARA_ID`,\nregenerate and upload the snapshots, and bump `DEFAULT_BUNDLE_URL` /\n`SNAPSHOT_REV` in the same change. I've created\nhttps://github.com/paritytech/polkadot-sdk/issues/14027 to track it\n\n## Rollout\n\n- Ship this Asset Hub upgrade together with the Bulletin 1010 launch.\nBetween the two, validators stop collating on Bulletin. That's\nacceptable as transitory phase on a testnet.\n\nLook at https://github.com/paritytech/polkadot-bulletin-chain/issues/857\nfor the full sequence of steps needed for the rollout.",
+          "timestamp": "2026-12-01T09:57:01Z",
+          "tree_id": "f02f3623e540abc590cc84dedaf9386d0977ce12",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/48c67fb9d0ef7794b18779cc057476d848d555ce"
+        },
+        "date": 1796124833686,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 52937.8,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 63560.409999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "approval-voting-parallel",
+            "value": 13.98979696482996,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-3",
+            "value": 2.6987625734199994,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 4.75360830399291,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
+            "value": 0.7966213695699624,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-gather-signatures",
+            "value": 0.005143729520000002,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting",
+            "value": 0.00002163145,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-db",
+            "value": 2.386617187409998,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution",
+            "value": 0.0000209204,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting/test-environment",
+            "value": 0.00002163145,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-0",
+            "value": 2.706874899599998,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-1",
+            "value": 2.6782429102300016,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-2",
+            "value": 2.7175342950800023,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution/test-environment",
+            "value": 0.0000209204,
             "unit": "seconds"
           }
         ]
