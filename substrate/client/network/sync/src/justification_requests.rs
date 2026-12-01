@@ -658,6 +658,7 @@ mod tests {
 				best_hash: Hash::random(),
 				best_number: u64::arbitrary(g),
 				state: ArbitraryPeerSyncState::arbitrary(g).0,
+				num_fork_targets: 0,
 			};
 			ArbitraryPeerSync(ps)
 		}
