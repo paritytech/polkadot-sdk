@@ -192,10 +192,8 @@ pub enum BountyStatus<AccountId, PaymentId, Beneficiary> {
 	/// child-/bounty transitions to [`BountyStatus::Funded`]. Otherwise, use `retry_payment` to
 	/// reinitiate the funding payment.
 	///
-	/// A parent bounty starts here with a [`PaymentState::Failed`] payment when the funding
-	/// payment could not be initiated at creation; it can then be retried with `retry_payment`
-	/// or closed by `RejectOrigin`. Once a parent bounty's funding has failed, it can only be
-	/// retried until `FundingExpiresAt`; after that anyone can remove it with `check_status`.
+	/// A parent bounty whose funding payment failed at creation starts here with a
+	/// [`PaymentState::Failed`] payment.
 	FundingAttempted {
 		/// The proposed curator of this child-/bounty.
 		curator: AccountId,
@@ -385,17 +383,11 @@ pub mod pallet {
 		/// may vary based on this converted balance.
 		type Consideration: Consideration<Self::AccountId, Self::Balance>;
 
-		/// Provider for the block number used to measure [`Config::FundingRetryPeriod`].
-		///
-		/// Use the same provider as the treasury, e.g. the relay chain block number on a
-		/// parachain.
+		/// Block number provider for [`Config::FundingRetryPeriod`]. Use the treasury's.
 		type BlockNumberProvider: BlockNumberProvider;
 
-		/// How long a parent bounty whose funding payment failed can still be funded, counted
-		/// from the first failure.
-		///
-		/// Once it has passed, `retry_payment` is refused and anyone can remove the bounty with
-		/// `check_status`. A natural choice is the treasury's spend `PayoutPeriod`.
+		/// How long after its first funding failure a parent bounty can still be funded, e.g. the
+		/// treasury's spend `PayoutPeriod`.
 		#[pallet::constant]
 		type FundingRetryPeriod: Get<ProvidedBlockNumberFor<Self, I>>;
 
@@ -505,10 +497,7 @@ pub mod pallet {
 		Paid { index: BountyIndex, child_index: Option<BountyIndex>, payment_id: PaymentIdOf<T, I> },
 		/// A bounty's value was increased by its curator.
 		BountyValueIncreased { index: BountyIndex, old_value: T::Balance, new_value: T::Balance },
-		/// The funding payment of a new bounty could not be initiated, e.g. because the funding
-		/// source does not hold enough of the asset. The bounty is kept with a failed funding
-		/// payment: call `retry_payment` once the funding source can pay, or close it with
-		/// `RejectOrigin`.
+		/// The funding payment of a new bounty failed. The bounty is kept and can be retried.
 		BountyFundingFailed { index: BountyIndex },
 		/// A bounty whose funding payment failed was removed because its
 		/// [`Config::FundingRetryPeriod`] passed.
@@ -588,13 +577,8 @@ pub mod pallet {
 		T::Consideration,
 	>;
 
-	/// The block number (per [`Config::BlockNumberProvider`]) from which a parent bounty whose
-	/// funding payment failed can no longer be funded and can be removed by anyone.
-	///
-	/// Set when the funding payment of a parent bounty first fails, to that block plus
-	/// [`Config::FundingRetryPeriod`]. Later failures do not extend it. Removed once the funding
-	/// succeeds or the bounty is removed, so an entry only exists while the bounty is in
-	/// [`BountyStatus::FundingAttempted`].
+	/// The block (per [`Config::BlockNumberProvider`]) from which a parent bounty whose funding
+	/// failed can no longer be funded. Set at the first failure; later failures do not extend it.
 	///
 	/// Indexed by `parent_bounty_id`.
 	#[pallet::storage]
@@ -623,12 +607,9 @@ pub mod pallet {
 		///
 		/// - The `SpendOrigin` must have sufficient permissions to fund the bounty.
 		/// - The bounty `value` (in asset balance) is converted to native balance for validation.
-		/// - If the funding payment cannot be initiated (e.g. the funding source does not hold
-		///   enough of the asset), the call still succeeds: the bounty is stored in
-		///   `FundingAttempted` with a `Failed` payment and [`Event::BountyFundingFailed`] is
-		///   emitted, so the approval is not lost. Call `retry_payment` once the funding source can
-		///   pay, or close the bounty with `RejectOrigin`. After [`Config::FundingRetryPeriod`] the
-		///   approval lapses and anyone can remove the bounty with `check_status`.
+		/// - If the funding payment cannot be initiated, the call still succeeds and the bounty is
+		///   kept in `FundingAttempted` with a `Failed` payment until
+		///   [`Config::FundingRetryPeriod`] passes.
 		/// - In case of a later funding failure, the bounty status must be updated with the
 		///   `check_status` call before retrying with `retry_payment` call.
 		///
@@ -675,11 +656,8 @@ pub mod pallet {
 			.unwrap_or(Ok(()))?;
 
 			let index = BountyCount::<T, I>::get();
-			// `SpendOrigin` has approved this bounty, usually through a referendum. If the funding
-			// payment cannot be initiated (e.g. the funding source does not hold enough of the
-			// asset yet), keep the bounty with a failed payment rather than discarding the
-			// approval. The payment runs in its own storage layer so a failure leaves no
-			// partial writes behind.
+			// Keep the approved bounty if its funding payment fails. The payment runs in its own
+			// storage layer so a failure leaves no partial writes behind.
 			let (payment_status, funding_failed) = match with_storage_layer(|| {
 				Self::do_process_funding_payment(index, None, *asset_kind.clone(), value, None)
 			}) {
@@ -1847,11 +1825,8 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 		})
 	}
 
-	/// Weight of the funding expiry bookkeeping on the parent-bounty path of `check_status` and
-	/// `retry_payment`: at most two reads (`FundingExpiresAt` and the block number provider) and
-	/// one write (`FundingExpiresAt`).
-	///
-	/// The `*_funding` benchmarks measure the child-bounty path, which never touches the expiry.
+	/// Weight of the funding expiry reads and write on the parent-bounty path, which the
+	/// `*_funding` benchmarks (child-bounty path) do not measure.
 	fn funding_expiry_weight(child_bounty_id: Option<BountyIndex>) -> Weight {
 		if child_bounty_id.is_none() {
 			T::DbWeight::get().reads_writes(2, 1)
