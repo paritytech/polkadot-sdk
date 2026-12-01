@@ -285,12 +285,12 @@ where
 	};
 
 	let num_bits = G::ScalarField::MODULUS_BIT_SIZE as usize;
-	#[cfg(feature = "std")]
+	#[cfg(feature = "parallel")]
 	let window_sums: Vec<G> = {
 		use rayon::prelude::*;
 		(0..num_bits).into_par_iter().step_by(window_bits).map(window_sum).collect()
 	};
-	#[cfg(not(feature = "std"))]
+	#[cfg(not(feature = "parallel"))]
 	let window_sums: Vec<G> = (0..num_bits).step_by(window_bits).map(window_sum).collect();
 
 	Ok(window_sums.into_iter().rev().fold(G::zero(), |mut total, sum| {
