@@ -101,6 +101,10 @@ use std::{
 
 mod requests;
 
+/// How many suppliers to remember for candidates whose scheduling parent left the view. Only a
+/// handful of candidates are fetched per scheduling parent, so this covers many blocks.
+const MAX_RETIRED_FETCHES: u32 = 128;
+
 /// Reason for rejecting an advertisement.
 #[derive(Debug, thiserror::Error)]
 pub enum AdvertisementError {
@@ -137,6 +141,10 @@ pub struct CollationManager {
 	// Information kept per scheduling parent.
 	per_scheduling_parent: HashMap<Hash, PerSchedulingParent>,
 
+	// Suppliers of candidates fetched at scheduling parents which have since left the view.
+	// Validation may conclude after that, and we still need to know who to punish.
+	retired_fetches: LruMap<(Hash, CandidateHash), PeerId>,
+
 	// Session info cache.
 	per_session: LruMap<SessionIndex, PerSessionInfo>,
 
@@ -170,6 +178,7 @@ impl CollationManager {
 			per_scheduling_parent: HashMap::new(),
 			blocked_from_seconding: HashMap::new(),
 			per_session: LruMap::new(ByLength::new(2)),
+			retired_fetches: LruMap::new(ByLength::new(MAX_RETIRED_FETCHES)),
 			fetching: PendingRequests::default(),
 			keystore,
 			leaf_scheduling_info: HashMap::default(),
@@ -267,6 +276,9 @@ impl CollationManager {
 				let to_cancel: Vec<_> = self.fetching.iter().filter(|adv| adv.scheduling_parent == sp).copied().collect();
 				for advertisement in to_cancel {
 					self.fetching.cancel(&advertisement);
+				}
+				for (candidate_hash, info) in per_sp.fetched_collations {
+					self.retired_fetches.insert((sp, candidate_hash), info.peer_id);
 				}
 				None
 			})
@@ -829,7 +841,7 @@ impl CollationManager {
 	/// Frees the slot consumed by a previously-fetched candidate. Called when seconding fails
 	/// (validation rejected, blocked-on-parent gave up, etc.). After this, capacity at
 	/// `scheduling_parent` for `para_id` increases by one. Returns the peer id of the fetcher
-	/// if the slot was actually held.
+	/// if the slot was actually held, or was held when `scheduling_parent` left the view.
 	///
 	/// `maybe_candidate_hash` is `None` only when called for an advertisement that never made
 	/// it past acceptance (V1, no descriptor available) — nothing was consumed yet, so
@@ -842,12 +854,14 @@ impl CollationManager {
 		maybe_output_head_hash: Option<Hash>,
 	) -> Option<PeerId> {
 		let released = maybe_candidate_hash.and_then(|candidate_hash| {
-			let info = self
+			let peer_id = self
 				.per_scheduling_parent
-				.get_mut(scheduling_parent)?
-				.fetched_collations
-				.remove(candidate_hash);
-			if info.is_none() {
+				.get_mut(scheduling_parent)
+				.and_then(|per_sp| per_sp.fetched_collations.remove(candidate_hash))
+				.map(|info| info.peer_id)
+				// The scheduling parent may have left the view, and possibly come back since.
+				.or_else(|| self.retired_fetches.remove(&(*scheduling_parent, *candidate_hash)));
+			if peer_id.is_none() {
 				gum::debug!(
 					target: LOG_TARGET,
 					?scheduling_parent,
@@ -856,7 +870,7 @@ impl CollationManager {
 					"Could not release slot for candidate, it wasn't fetched",
 				);
 			}
-			info
+			peer_id
 		});
 
 		if let Some(output_head_hash) = maybe_output_head_hash {
@@ -867,10 +881,7 @@ impl CollationManager {
 			});
 		}
 
-		released.map(|info| {
-			self.mark_replan();
-			info.peer_id
-		})
+		released.inspect(|_| self.mark_replan())
 	}
 
 	pub async fn note_seconded<Sender: CollatorProtocolSenderTrait>(
@@ -2108,6 +2119,7 @@ mod tests {
 			)]),
 			blocked_from_seconding: HashMap::new(),
 			per_session: LruMap::new(ByLength::new(2)),
+			retired_fetches: LruMap::new(ByLength::new(MAX_RETIRED_FETCHES)),
 			fetching: PendingRequests::default(),
 			keystore: Arc::new(sc_keystore::LocalKeystore::in_memory()),
 			leaf_scheduling_info: HashMap::default(),
@@ -2370,6 +2382,7 @@ mod tests {
 			)]),
 			blocked_from_seconding: HashMap::new(),
 			per_session: LruMap::new(ByLength::new(2)),
+			retired_fetches: LruMap::new(ByLength::new(MAX_RETIRED_FETCHES)),
 			fetching: PendingRequests::default(),
 			keystore: Arc::new(sc_keystore::LocalKeystore::in_memory()),
 			leaf_scheduling_info: HashMap::default(),

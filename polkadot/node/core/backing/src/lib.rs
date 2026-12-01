@@ -1550,8 +1550,13 @@ async fn handle_validated_candidate_command<Context>(
 			}
 		},
 		None => {
-			// simple race condition; can be ignored = this relay-parent
-			// is no longer relevant.
+			// The scheduling parent left the view while validation was running, so there is
+			// nothing left to sign. The collator protocol still has to learn about an invalid
+			// candidate in order to punish whoever supplied it.
+			if let ValidatedCandidateCommand::Second(Err(candidate)) = command {
+				ctx.send_message(CollatorProtocolMessage::Invalid(scheduling_parent, candidate))
+					.await;
+			}
 		},
 	}
 
