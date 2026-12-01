@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796138460160,
+  "lastUpdate": 1796151087306,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "marian@parity.io",
-            "name": "Marian Radu",
-            "username": "marian-radu"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "5f453ce659941cc092c4aa3eda8eebc310f39bfd",
-          "message": "pallet-revive: recalibrate `contains_storage` benchmark (#12115)\n\nThe `contains_storage` benchmark now exercises the persistent storage\npath, matching how `WeightInfo::contains_storage` is dispatched from the\nprecompile. The transient path remains benchmarked separately as\n`seal_contains_transient_storage`.\nAlso the `clear_storage`, `contains_storage`, `take_storage` and the\ntransient `clear/contains` benchmarks now size their pre-existing value\nby n.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Robert van Eerdewijk <robertvaneerdewijk@gmail.com>",
-          "timestamp": "2026-05-21T05:18:48Z",
-          "tree_id": "fdd97da20073fbf5305ee9a0d10044b65911093a",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/5f453ce659941cc092c4aa3eda8eebc310f39bfd"
-        },
-        "date": 1779346082879,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.011166491669999992,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.0025993769899999995,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009611813979999988,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-distribution",
             "value": 0.009536110839999987,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "luka.ciric2106@gmail.com",
+            "name": "Luka Ciric",
+            "username": "cirko33"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "503f3c4fb5e67a277c1e9e65725c77e9fe7e8889",
+          "message": "accumulate-and-forward: make send_native benchmark measure a successful forward (#13851)\n\nCloses #13129\n\n## What's added\n\n- `send_native` asserts the forward succeeded and the accumulation\naccount is back at ED, so a rolled-back forward fails the benchmark\ninstead of producing the reads-only weight.\n- `BenchmarkHelper` config item on `pallet-accumulate-and-forward`\n(benchmarks only), called before the measured block. `()` is a no-op.\n- `xcm_builder::TeleportForwarderBenchmarkHelper<DeliveryHelper, Dest>`:\nruns `EnsureDelivery` from the source account to `Dest` so the forward's\nsend goes through.\n- Wired into Westend relay, Bridge Hub, Collectives, Coretime and People\nWestend, with the same Asset Hub destination as each runtime's\n`Forwarder`.\n\n## Decisions\n\n- Delivery setup reuses `EnsureDelivery` / `ToParachainDeliveryHelper`,\nthe same path `pallet_xcm`'s `DeliveryHelper` uses, instead of\npallet-specific channel setup.\n- The helper sits in xcm-builder next to\n`TeleportForwarderForAccountId32` and uses the same `AccountId32 {\nnetwork: None }` origin and `FeeReason::InitiateTransfer` as the\nforward.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-01T14:51:54Z",
+          "tree_id": "331d5533919a91934d7779b827a61cac2ff25466",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/503f3c4fb5e67a277c1e9e65725c77e9fe7e8889"
+        },
+        "date": 1796151053796,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.00256603104,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009728663509999994,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.01065886786,
             "unit": "seconds"
           }
         ]
