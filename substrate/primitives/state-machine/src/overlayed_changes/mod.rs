@@ -712,24 +712,19 @@ impl<H: Hasher> OverlayedChanges<H> {
 	) where
 		H::Out: Ord + Encode + codec::Codec,
 	{
+		for (changeset, info) in self.children.values_mut() {
+			let delta_keys = changeset.take_delta();
+			backend.record_proof_for_child_dirty_keys(
+				info,
+				delta_keys.iter().map(|(key, op)| (&key[..], *op)),
+				changeset.estimation_trie_mut(),
+				state_version,
+			);
+		}
+
 		let delta_keys = self.top.take_delta();
-
-		let mut child_delta_keys: Vec<_> = self
-			.children
-			.values_mut()
-			.map(|(changeset, info)| {
-				(&*info, changeset.take_delta(), changeset.estimation_trie_mut())
-			})
-			.collect();
-
-		let delta = delta_keys.iter().map(|(key, op)| (&key[..], *op));
-		let child_delta = child_delta_keys.iter_mut().map(|(info, keys, estimation_trie)| {
-			(*info, keys.iter().map(|(key, op)| (&key[..], *op)), &mut **estimation_trie)
-		});
-
-		backend.record_proof_for_dirty_keys_full(
-			delta,
-			child_delta,
+		backend.record_proof_for_dirty_keys(
+			delta_keys.iter().map(|(key, op)| (&key[..], *op)),
 			self.top.estimation_trie_mut(),
 			state_version,
 		);

@@ -439,35 +439,6 @@ pub trait Backend<H: Hasher>: core::fmt::Debug {
 		(root, txs, child_roots_by_storage_key)
 	}
 
-	/// Updates the recorder's proof size by recording trie nodes for a given delta and children
-	/// trie nodes for given child_deltas.
-	fn record_proof_for_dirty_keys_full<'a>(
-		&self,
-		delta: impl Iterator<Item = (&'a [u8], DeltaKeyOp)>,
-		child_deltas: impl Iterator<
-			Item = (
-				&'a ChildInfo,
-				impl Iterator<Item = (&'a [u8], DeltaKeyOp)>,
-				&'a mut Option<EstimationTrie<H>>,
-			),
-		>,
-		estimation_trie: &mut Option<EstimationTrie<H>>,
-		state_version: StateVersion,
-	) where
-		H: 'a,
-		H::Out: Ord + Encode,
-	{
-		for (child_info, child_delta, child_estimation_trie) in child_deltas {
-			self.record_proof_for_child_dirty_keys(
-				child_info,
-				child_delta,
-				child_estimation_trie,
-				state_version,
-			);
-		}
-		self.record_proof_for_dirty_keys(delta, estimation_trie, state_version);
-	}
-
 	/// Register stats from overlay of state machine.
 	///
 	/// By default nothing is registered.
