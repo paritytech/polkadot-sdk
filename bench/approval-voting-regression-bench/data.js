@@ -1,107 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796161548698,
+  "lastUpdate": 1796166104462,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "approval-voting-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "robertvaneerdewijk@gmail.com",
-            "name": "0xRVE",
-            "username": "0xRVE"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "313647ce0acbfcefea301f05bba4ffec9c9e2bc0",
-          "message": "pallet-revive: fix execution tracer reporting zero gas for plain transfers (#12069)\n\nFixes\n[paritytech/contract-issues#278](https://github.com/paritytech/contract-issues/issues/278).\n\n`Stack::run_call`'s no-code branch was passing `Default::default()` to\n`exit_child_span`, so the execution tracer reported `gas: 0` for any\ntransaction whose destination has no contract code (plain EOA\ntransfers),\neven when the meter had charged an existential deposit. The\ncontract-call\nbranch already reads `frame_meter.total_consumed_gas()` /\n`frame_meter.weight_consumed()` and forwards them — this PR does the\nsame\nat the transaction-meter level for the no-code branch.\n\n## Tests\n\n- New regression test\n`execution_tracing_records_consumption_for_plain_transfer`\n  in `tests/pvm.rs`: transfers to an unfunded account, asserts\n  `trace.gas > 0`. Fails on `master`, passes here.\n- Updated `tracing_works_for_transfers`, which previously asserted the\nbuggy zero via `..Default::default()`, to compare against the\n`bare_call`\n  result's `gas_consumed`.\n\nEnd-to-end: 1500 transfers via `manual-seal-6000` then\n`debug_traceBlockByNumber` → before: every trace `gas: 0`; after: every\ntrace `gas: 200000` (the ED charge).\nhttps://github.com/0xRVE/contract-issue-278\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-22T16:42:18Z",
-          "tree_id": "0cca72a61fa5a2d625f7e65b1a56300a16237006",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/313647ce0acbfcefea301f05bba4ffec9c9e2bc0"
-        },
-        "date": 1779473577361,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 52941.7,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 63635.72000000001,
-            "unit": "KiB"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-2",
-            "value": 2.7866855387699982,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-gather-signatures",
-            "value": 0.005531512009999998,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel",
-            "value": 14.323407525179922,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution",
-            "value": 0.000019677800000000003,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting/test-environment",
-            "value": 0.000021569950000000002,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-1",
-            "value": 2.762456913390001,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-db",
-            "value": 2.4023746161799986,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-3",
-            "value": 2.7459647973099983,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
-            "value": 0.7725818857399267,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-0",
-            "value": 2.847812261780001,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution/test-environment",
-            "value": 0.000019677800000000003,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 4.344606546312971,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting",
-            "value": 0.000021569950000000002,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -49499,6 +49400,105 @@ window.BENCHMARK_DATA = {
           {
             "name": "approval-voting-parallel/approval-voting-gather-signatures",
             "value": 0.005466745059999996,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "alex.theissen@me.com",
+            "name": "Alexander Theißen",
+            "username": "athei"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "acdc1abcb11a13dc375eaa99ea5f524dc47149f8",
+          "message": "[pallet-revive] Charge the eth revert event explicitly instead of a benchmark-only deposit (#13836)\n\nWith `runtime-benchmarks` enabled, every successful eth transaction\ndeposits a dummy `EthExtrinsicRevert { BenchmarkingError }` event (since\n#10120), so that the `eth_*` benchmarks measure the revert event their\nweights pre-charge. The feature changes what a transaction does, which\nbreaks the pallet's rule that [Cargo features are purely\nadditive](https://github.com/paritytech/polkadot-sdk/blob/ba0c73c068b3f7125cc89c2732d4e68f8c12c128/substrate/frame/revive/AGENTS.md#L31-L37).\n\n## Motivation\n\n- On a runtime built with `runtime-benchmarks`, eth-rpc reports every\nsuccessful eth transaction as failed. It marks a transaction as reverted\nwhen its extrinsic has an `EthExtrinsicRevert` event.\n- Tests cannot assert on the events of a successful eth transaction\nwithout a workaround:\n- `test_utils::eth_extrinsic_revert()` filters the dummy event out under\n`runtime-benchmarks`.\n- `rolled_back_batch_all_keeps_a_mirrored_transfer_off_the_receipt` on\nasset-hub-westend is compiled out under the feature.\n- Without the filter, 24 of the 49 `emitter_logs` and\n`receipt_size_limit` tests fail on master with `--features\nruntime-benchmarks`.\n- The cost of the revert event is hidden in the benchmarked base of the\n`eth_*` calls. With an explicit `deposit_eth_extrinsic_revert_event()`\nterm, the pre-charge and its refund are visible in the weight\nannotation.\n\n## Changes\n\n- Remove the dummy deposit from `with_ethereum_context`.\n- `eth_call`, `eth_instantiate_with_code` and `eth_substrate_call`\ncharge `deposit_eth_extrinsic_revert_event()` explicitly in their weight\nannotation and refund it on success.\n- `eth_substrate_call` used to keep the event weight on success. It now\nrefunds it like the other two.\n- Remove the dummy event filter from\n`test_utils::eth_extrinsic_revert()` and the `runtime-benchmarks` gate\non the asset-hub-westend test\n`rolled_back_batch_all_keeps_a_mirrored_transfer_off_the_receipt`.\n- New tests: `eth_instantiate_with_code_charges_revert_event_on_revert`\n(Solc, Resolc) and `eth_substrate_call_charges_revert_event_on_failure`.\n- `eth_substrate_call` has regenerated weights: 3.5 us lower on dev, 4.1\nus lower on asset-hub-westend.\n- `eth_call` and `eth_instantiate_with_code` keep master's weights.\nThose include the event in their base, so they overcharge by one event\n(about 3.2 us on dev, 3.6 us on asset-hub-westend) until they are\nbenchmarked again.\n\n## Validation\n\n`cargo nextest run -p pallet-revive --retries 0 --no-fail-fast`, real\nfixture build:\n\n| Run | master | this PR |\n|---|---|---|\n| `--features runtime-benchmarks`, `emitter_logs` +\n`receipt_size_limit`, filter removed | 24 of 49 fail | 49 pass |\n| `--features runtime-benchmarks`, full suite | | 1457 pass |\n| default features, full suite | | 1222 pass |\n\n`rolled_back_batch_all_keeps_a_mirrored_transfer_off_the_receipt` passes\nwith `--features runtime-benchmarks`.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-01T18:55:26Z",
+          "tree_id": "1ecdee2219a997bc10eeb7db6f514fa5aba6a4aa",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/acdc1abcb11a13dc375eaa99ea5f524dc47149f8"
+        },
+        "date": 1796166071314,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 52943.09999999999,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 63565.1,
+            "unit": "KiB"
+          },
+          {
+            "name": "approval-distribution/test-environment",
+            "value": 0.0000210292,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting/test-environment",
+            "value": 0.000019373419999999998,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-3",
+            "value": 2.704575524910001,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-0",
+            "value": 2.7088582454399983,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel",
+            "value": 13.98387379547997,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution",
+            "value": 0.0000210292,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-1",
+            "value": 2.67857899992,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-db",
+            "value": 2.3590325597400046,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting",
+            "value": 0.000019373419999999998,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 4.49197552658273,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-gather-signatures",
+            "value": 0.005309208990000007,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-2",
+            "value": 2.720138105379998,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
+            "value": 0.8073811510999708,
             "unit": "seconds"
           }
         ]
