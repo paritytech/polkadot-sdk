@@ -269,8 +269,8 @@ mod benchmarks {
 	#[benchmark]
 	fn relay(h: Linear<0, { T::MaxHeadDataSize::get() }>) -> Result<(), BenchmarkError> {
 		let origin =
-			T::RelayOrigin::try_successful_origin().map_err(|_| BenchmarkError::Weightless)?;
-		let para_id: ParaId = T::RelayOrigin::ensure_origin(origin.clone())
+			T::RelayCallOrigin::try_successful_origin().map_err(|_| BenchmarkError::Weightless)?;
+		let para_id: ParaId = T::RelayCallOrigin::ensure_origin(origin.clone())
 			.map_err(|_| BenchmarkError::Weightless)?
 			.into();
 		let request =

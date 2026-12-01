@@ -9,7 +9,7 @@ doc:
       `MessageToParaV1::Relayed`. `pallet-registrar-para` runs it as the new `Origin::RelayedPara`
       and reports the request and its outcome in `RelayedRequest`.
 
-      `pallet-registrar-relay::Config` gains `RelayOrigin`, the paras that may call `relay`
+      `pallet-registrar-relay::Config` gains `RelayCallOrigin`, the paras that may call `relay`
       (the new `polkadot-runtime-parachains::EnsureParachain` for any, `NeverEnsureOrigin` to keep
       it closed until the migration), and `MaxRequestsPerWindow` and `RequestWindow`, which cap the
       requests one para relays per window. A request the transport refuses fails the call and is
