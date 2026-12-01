@@ -214,13 +214,8 @@ pub trait ChildBountyManager<Balance> {
 	fn bounty_removed(bounty_id: BountyIndex);
 }
 
-/// Proof size, in bytes, allowed for one storage entry that a transfer touches.
-///
-/// Trie node overhead dominates the encoded size of these entries, so they all land a little
-/// over 2600 bytes: a `System::Account` entry is billed at 2603, a `pallet_assets::Account`
-/// entry at 2609 and a `pallet_assets::Asset` entry at 2685. 2700 bounds any of them. An
-/// implementation of [`TransferAllAssets`] sizes the proof of its transfers with this, because
-/// the pallet cannot benchmark an implementation that the runtime supplies.
+/// Proof size, in bytes, that bounds one `System::Account`, `pallet_assets::Account` or
+/// `pallet_assets::Asset` entry touched by a transfer.
 pub const TRANSFER_ENTRY_PROOF_SIZE: u64 = 2_700;
 
 /// Transfer all assets held by an account (e.g. a stale bounty sub-account) back to another.
@@ -231,14 +226,8 @@ pub trait TransferAllAssets<AccountId> {
 	/// empty.
 	fn force_transfer_all_assets(from: &AccountId, to: &AccountId) -> Result<bool, DispatchError>;
 
-	/// Worst-case weight of one `force_transfer_all_assets` call.
-	///
-	/// Callers must add this to the weight they declare. The cost of a sweep grows with the
-	/// number of assets the implementation touches, and that number is a property of the
-	/// implementation rather than of the pallet, so only the implementation can state it.
-	///
-	/// `db` is the host runtime's database weight, so that an implementation prices its storage
-	/// accesses the way the runtime it runs on does.
+	/// Worst-case weight of one `force_transfer_all_assets` call, priced with the host runtime's
+	/// `db` weight. Callers must add it to the weight they declare.
 	fn max_weight(db: RuntimeDbWeight) -> Weight;
 
 	/// Mint benchmark amounts of each relevant asset into `from`.
@@ -1201,11 +1190,8 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 		<T as pallet_treasury::Config<I>>::BlockNumberProvider::current_block_number()
 	}
 
-	/// Worst-case weight of sweeping a bounty account with [`Config::TransferAllAssets`].
-	///
-	/// Every call that sweeps declares this on top of its benchmarked weight. The benchmark
-	/// measures the asset list of the runtime it was generated against, which is not the list
-	/// the host runtime configures, so the sweep has to be priced separately.
+	/// Worst-case weight of sweeping a bounty account with [`Config::TransferAllAssets`], declared
+	/// on top of the benchmarked weight.
 	pub fn sweep_weight() -> Weight {
 		T::TransferAllAssets::max_weight(T::DbWeight::get())
 	}
