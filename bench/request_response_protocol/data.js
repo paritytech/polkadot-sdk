@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796137364948,
+  "lastUpdate": 1796149995114,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -153467,6 +153467,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2795661372,
             "range": "± 10108145",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "luka.ciric2106@gmail.com",
+            "name": "Luka Ciric",
+            "username": "cirko33"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "503f3c4fb5e67a277c1e9e65725c77e9fe7e8889",
+          "message": "accumulate-and-forward: make send_native benchmark measure a successful forward (#13851)\n\nCloses #13129\n\n## What's added\n\n- `send_native` asserts the forward succeeded and the accumulation\naccount is back at ED, so a rolled-back forward fails the benchmark\ninstead of producing the reads-only weight.\n- `BenchmarkHelper` config item on `pallet-accumulate-and-forward`\n(benchmarks only), called before the measured block. `()` is a no-op.\n- `xcm_builder::TeleportForwarderBenchmarkHelper<DeliveryHelper, Dest>`:\nruns `EnsureDelivery` from the source account to `Dest` so the forward's\nsend goes through.\n- Wired into Westend relay, Bridge Hub, Collectives, Coretime and People\nWestend, with the same Asset Hub destination as each runtime's\n`Forwarder`.\n\n## Decisions\n\n- Delivery setup reuses `EnsureDelivery` / `ToParachainDeliveryHelper`,\nthe same path `pallet_xcm`'s `DeliveryHelper` uses, instead of\npallet-specific channel setup.\n- The helper sits in xcm-builder next to\n`TeleportForwarderForAccountId32` and uses the same `AccountId32 {\nnetwork: None }` origin and `FeeReason::InitiateTransfer` as the\nforward.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-01T14:51:54Z",
+          "tree_id": "331d5533919a91934d7779b827a61cac2ff25466",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/503f3c4fb5e67a277c1e9e65725c77e9fe7e8889"
+        },
+        "date": 1796149957015,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 20940844,
+            "range": "± 288303",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 21562679,
+            "range": "± 217249",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 23066475,
+            "range": "± 346967",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 27603360,
+            "range": "± 366778",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 65075905,
+            "range": "± 1771996",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 395630007,
+            "range": "± 7184144",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2588901356,
+            "range": "± 167479222",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 18387284,
+            "range": "± 315283",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 18684050,
+            "range": "± 199039",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 19093230,
+            "range": "± 271649",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 23769077,
+            "range": "± 260142",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 66367947,
+            "range": "± 621388",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 389910361,
+            "range": "± 3523658",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2911790568,
+            "range": "± 32096956",
             "unit": "ns/iter"
           }
         ]
