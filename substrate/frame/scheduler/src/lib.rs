@@ -277,16 +277,8 @@ pub mod pallet {
 
 		/// The maximum weight that may be scheduled per block for any dispatchables.
 		///
-		/// Tasks are serviced in `on_initialize` with the remaining block weight, capped at this
-		/// value. A due task whose service does not fit is postponed, and its agenda is serviced
-		/// again in a later block. Setting it to zero pauses the scheduler. A task whose call is
-		/// heavier than the weight the scheduler has when that task is the first one serviced in a
-		/// block is removed with [`Event::PermanentlyOverweight`].
-		///
-		/// It should cover servicing a lookup of [`StorePreimage::MAX_LENGTH`] as the first task of
-		/// a full agenda, so that every task that can be fetched fits a block. It should also leave
-		/// enough of the maximum block weight for the work done before the scheduler runs, so that
-		/// a block can give the scheduler all of it.
+		/// A due task that does not fit is postponed to a later block. It should cover a lookup of
+		/// [`StorePreimage::MAX_LENGTH`] as the first task of a full agenda.
 		#[pallet::constant]
 		type MaximumWeight: Get<Weight>;
 
