@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796073193545,
+  "lastUpdate": 1796124760892,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "robertvaneerdewijk@gmail.com",
-            "name": "0xRVE",
-            "username": "0xRVE"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "313647ce0acbfcefea301f05bba4ffec9c9e2bc0",
-          "message": "pallet-revive: fix execution tracer reporting zero gas for plain transfers (#12069)\n\nFixes\n[paritytech/contract-issues#278](https://github.com/paritytech/contract-issues/issues/278).\n\n`Stack::run_call`'s no-code branch was passing `Default::default()` to\n`exit_child_span`, so the execution tracer reported `gas: 0` for any\ntransaction whose destination has no contract code (plain EOA\ntransfers),\neven when the meter had charged an existential deposit. The\ncontract-call\nbranch already reads `frame_meter.total_consumed_gas()` /\n`frame_meter.weight_consumed()` and forwards them — this PR does the\nsame\nat the transaction-meter level for the no-code branch.\n\n## Tests\n\n- New regression test\n`execution_tracing_records_consumption_for_plain_transfer`\n  in `tests/pvm.rs`: transfers to an unfunded account, asserts\n  `trace.gas > 0`. Fails on `master`, passes here.\n- Updated `tracing_works_for_transfers`, which previously asserted the\nbuggy zero via `..Default::default()`, to compare against the\n`bare_call`\n  result's `gas_consumed`.\n\nEnd-to-end: 1500 transfers via `manual-seal-6000` then\n`debug_traceBlockByNumber` → before: every trace `gas: 0`; after: every\ntrace `gas: 200000` (the ED charge).\nhttps://github.com/0xRVE/contract-issue-278\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-22T16:42:18Z",
-          "tree_id": "0cca72a61fa5a2d625f7e65b1a56300a16237006",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/313647ce0acbfcefea301f05bba4ffec9c9e2bc0"
-        },
-        "date": 1779473500733,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.743643685633334,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.14714943969999997,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.12379126913333334,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "paolo@parity.io",
+            "name": "Paolo La Camera",
+            "username": "sigurpol"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "48c67fb9d0ef7794b18779cc057476d848d555ce",
+          "message": "Westend: move Bulletin to system parachain 1010 (#14026)\n\nBulletin Westend moves from para 2487 to 1010, the system parachain id\nit has on Polkadot, with a fresh genesis\n([polkadot-bulletin-chain#857](https://github.com/paritytech/polkadot-bulletin-chain/issues/857)).\n\n## Changes\n\n- `BULLETIN_ID` is now 1010. It lives in\n`westend_runtime_constants::system_parachain`, next to the other Westend\nsystem chains. `testnet_parachains_constants::westend::locations`\nre-exports it, so existing paths keep working.\n- Asset Hub Westend drops its Bulletin-only exceptions, because its\nsystem-chain rules now cover Bulletin.\n- `WndFromBulletin` is removed from `TrustedTeleporters`. #13890 added\nit as a stopgap. `ConcreteAssetFromSystem` trusts WND with 1010.\n- `ValidatorCollatorChainLocations` is removed from the barrier. #13866\nadded it because 2487 is outside the system range.\n`RelayOrOtherSystemParachains` allows the relay chain and every sibling\nsystem chain.\n\n\nAt 1010 Bulletin also gets the generic system-chain treatment elsewhere.\nPeople, Coretime, Bridge Hub and Collectives Westend give it unpaid\nexecution, waived fees and WND teleport trust. Asset Hub waives its fees\nthrough `WaivedLocations`.\n\nThe Westend relay's `TrustedTeleporters` is deliberately unchanged. Post\nAHM, Bulletin does not need WND teleports with the relay.\n\n## Not changed\n\nTwo zombienet tests stay on 2487. They start a local network from\nsnapshots generated at 2487, so the move doesn't affect them.\n\n-\n`zombie_ci::storage_chain::parachain_tip_sync_with_renewals::parachain_tip_sync_with_renewals_test`\n(CI job `zombienet-cumulus-0037-storage_chain_tip_sync_with_renewals`).\n`PARA_ID` is in storage_chain/common.rs. The snapshot bundle is\n`DEFAULT_BUNDLE_URL` in `storage_chain/fixture.rs`, generated by\n`parachain_generate_databases`.\n- `zombie_ci::bitswap::e2e::bitswap_unstable_e2e` (`#[ignore]`, not in\nCI). `PARA_ID` is in `bitswap/payloads.rs`. The snapshots are\n`SNAPSHOT_REV` in `bitswap/e2e.rs`, generated by\n`bitswap_generate_snapshot`.\n\nI suggest moving them to 1010 as a follow-up, where we change `PARA_ID`,\nregenerate and upload the snapshots, and bump `DEFAULT_BUNDLE_URL` /\n`SNAPSHOT_REV` in the same change. I've created\nhttps://github.com/paritytech/polkadot-sdk/issues/14027 to track it\n\n## Rollout\n\n- Ship this Asset Hub upgrade together with the Bulletin 1010 launch.\nBetween the two, validators stop collating on Bulletin. That's\nacceptable as transitory phase on a testnet.\n\nLook at https://github.com/paritytech/polkadot-bulletin-chain/issues/857\nfor the full sequence of steps needed for the rollout.",
+          "timestamp": "2026-12-01T09:57:01Z",
+          "tree_id": "f02f3623e540abc590cc84dedaf9386d0977ce12",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/48c67fb9d0ef7794b18779cc057476d848d555ce"
+        },
+        "date": 1796124722342,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.12571310236666663,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 11.510995021466666,
             "unit": "seconds"
           }
         ]
