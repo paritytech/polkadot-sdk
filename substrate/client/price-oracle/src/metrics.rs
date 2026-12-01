@@ -19,8 +19,8 @@
 
 use crate::{tick::TickOutcome, LOG_TARGET};
 use prometheus_endpoint::{
-	exponential_buckets, prometheus::HistogramTimer, register, CounterVec, Gauge, GaugeVec,
-	Histogram, HistogramOpts, HistogramVec, Opts, PrometheusError, Registry, I64, U64,
+	prometheus::HistogramTimer, register, CounterVec, Gauge, GaugeVec, Histogram, HistogramOpts,
+	HistogramVec, Opts, PrometheusError, Registry, I64, U64,
 };
 use sp_price_oracle::{market::MarketId, PairId};
 use std::time::Duration;
@@ -134,13 +134,16 @@ impl Metrics {
 }
 
 impl Inner {
-	/// Upper bounds of the report age buckets, in seconds: fine around a tick of 2 s, coarse up
-	/// to the report window.
-	const AGE_BUCKETS: [f64; 14] =
+	/// Upper bounds, in seconds, of the buckets for durations within a tick: the tick itself and
+	/// the fetch of a market. Fine between 0.4 s and a tick of 2 s, where a fetch has to finish.
+	const TICK_DURATION_BUCKETS: [f64; 13] =
+		[0.05, 0.1, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.5, 2.0, 3.0, 6.0, 12.0];
+	/// Upper bounds, in seconds, of the buckets for the age of a provided report: fine around a
+	/// tick of 2 s, coarse up to the report window.
+	const REPORT_AGE_BUCKETS: [f64; 14] =
 		[0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 20.0, 30.0, 60.0];
 
 	fn register(registry: &Registry) -> Result<Self, PrometheusError> {
-		let duration_buckets = exponential_buckets(0.05, 2.0, 10)?;
 		Ok(Self {
 			ticks: register(
 				CounterVec::new(
@@ -155,7 +158,7 @@ impl Inner {
 						"substrate_price_oracle_tick_duration_seconds",
 						"Duration of the ticks that fetched the markets",
 					)
-					.buckets(duration_buckets.clone()),
+					.buckets(Self::TICK_DURATION_BUCKETS.to_vec()),
 				)?,
 				registry,
 			)?,
@@ -178,7 +181,7 @@ impl Inner {
 						"Time from the start of a tick until the responses of a market were \
 						delivered for parsing, by market. Failed fetches are not recorded",
 					)
-					.buckets(duration_buckets),
+					.buckets(Self::TICK_DURATION_BUCKETS.to_vec()),
 					&["market"],
 				)?,
 				registry,
@@ -229,7 +232,7 @@ impl Inner {
 						at that moment minus the timestamp of the report, which is the clock of \
 						the signer.",
 					)
-					.buckets(Self::AGE_BUCKETS.to_vec()),
+					.buckets(Self::REPORT_AGE_BUCKETS.to_vec()),
 				)?,
 				registry,
 			)?,
