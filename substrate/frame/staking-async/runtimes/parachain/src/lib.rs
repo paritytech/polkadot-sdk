@@ -676,7 +676,9 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					RuntimeCall::PoolAssets { .. } |
 					RuntimeCall::NftFractionalization { .. } |
 					RuntimeCall::Nfts { .. } |
-					RuntimeCall::Uniques { .. }
+					RuntimeCall::Uniques { .. } |
+					// XCM `send` and `execute` and the transfer extrinsics can all move assets.
+					RuntimeCall::PolkadotXcm { .. }
 			),
 			ProxyType::CancelProxy => matches!(
 				c,
@@ -2375,4 +2377,20 @@ fn non_transfer_proxy_denies_other_asset_instances() {
 		!ProxyType::NonTransfer.filter(&pool_assets_transfer),
 		"NonTransfer must deny PoolAssets transfers",
 	);
+}
+
+#[test]
+fn non_transfer_proxy_denies_xcm() {
+	use frame_support::traits::InstanceFilter;
+
+	let dest = alloc::boxed::Box::new(xcm::VersionedLocation::from(xcm::v5::Location::parent()));
+	let message = alloc::boxed::Box::new(xcm::VersionedXcm::from(xcm::v5::Xcm::<()>::new()));
+	let send = RuntimeCall::PolkadotXcm(pallet_xcm::Call::send { dest, message });
+	assert!(!ProxyType::NonTransfer.filter(&send), "NonTransfer must deny XCM send");
+
+	let message =
+		alloc::boxed::Box::new(xcm::VersionedXcm::from(xcm::v5::Xcm::<RuntimeCall>::new()));
+	let execute =
+		RuntimeCall::PolkadotXcm(pallet_xcm::Call::execute { message, max_weight: Weight::zero() });
+	assert!(!ProxyType::NonTransfer.filter(&execute), "NonTransfer must deny XCM execute");
 }
