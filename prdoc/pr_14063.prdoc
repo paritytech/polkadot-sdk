@@ -80,7 +80,8 @@ doc:
 
     It rebuilds the code deposit rows from `CodeInfoOf` only when the pallet account has no rows
     and no PGAS on hold, that is, when every code deposit was paid in native, and then reconciles
-    the pallet account against them.
+    the pallet account against them. The code of contracts placed by the genesis config gets no
+    row: the genesis build records its deposit without charging one.
 
     - It is not a versioned migration: it neither reads a version range nor writes a storage
       version. Its id is the fixed 32 bytes `pallet-revive-mbm-native-to-pgas`.
