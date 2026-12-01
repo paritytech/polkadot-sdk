@@ -870,3 +870,43 @@ fn fatp_limits_ban_survives_resend_and_reorg() {
 	assert!(matches!(resend.unwrap_err().0, TxPoolError::TemporarilyBanned));
 	assert_pool_status!(header02b.hash(), &pool, 0, 0);
 }
+
+/// A transaction evicted from a full mempool by a higher priority one is banned in the views
+/// because of limits, not validity. A reorg lifts validation bans, so the evicted transaction must
+/// stay banned across it.
+#[test]
+fn fatp_limits_mempool_eviction_ban_survives_reorg() {
+	sp_tracing::try_init_simple();
+
+	let builder = TestPoolBuilder::new();
+	let (pool, api, _) = builder.with_mempool_count_limit(2).with_ready_count(10).build();
+	api.set_nonce(api.genesis_hash(), Bob.into(), 300);
+	api.set_nonce(api.genesis_hash(), Charlie.into(), 400);
+
+	let header01 = api.push_block(1, vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, None, header01.hash())));
+
+	let xt0 = uxt(Alice, 200);
+	let xt1 = uxt(Bob, 300);
+	let xt2 = uxt(Charlie, 400);
+	api.set_priority(&xt0, 1);
+	api.set_priority(&xt1, 2);
+	api.set_priority(&xt2, 3);
+
+	block_on(pool.submit_one(header01.hash(), SOURCE, xt0.clone())).unwrap();
+	block_on(pool.submit_one(header01.hash(), SOURCE, xt1.clone())).unwrap();
+	block_on(pool.submit_one(header01.hash(), SOURCE, xt2.clone())).unwrap();
+	assert_ready_iterator!(header01.hash(), pool, [xt2, xt1]);
+
+	let header02a = api.push_block_with_parent(header01.hash(), vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header01.hash()), header02a.hash())));
+
+	let header02b = api.push_block_with_parent(header01.hash(), vec![xt1, xt2], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header02a.hash()), header02b.hash())));
+	block_on(pool.maintain(finalized_block_event(&pool, header01.hash(), header02b.hash())));
+	assert_eq!(block_on(pool.mempool_len()), (0, 0));
+
+	let resend = block_on(pool.submit_one(header02b.hash(), SOURCE, xt0));
+	assert!(matches!(resend.unwrap_err().0, TxPoolError::TemporarilyBanned));
+	assert_pool_status!(header02b.hash(), &pool, 0, 0);
+}

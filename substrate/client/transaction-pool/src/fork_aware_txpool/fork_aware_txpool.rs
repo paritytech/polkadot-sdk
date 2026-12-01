@@ -42,7 +42,7 @@ use crate::{
 	graph::{
 		self,
 		base_pool::{TimedTransactionSource, Transaction},
-		BlockHash, ExtrinsicFor, ExtrinsicHash, IsValidator, Options, RawExtrinsicFor,
+		BanReason, BlockHash, ExtrinsicFor, ExtrinsicHash, IsValidator, Options, RawExtrinsicFor,
 	},
 	insert_and_log_throttled, ReadyIteratorFor, ValidateTransactionPriority, LOG_TARGET,
 	LOG_TARGET_STAT,
@@ -369,8 +369,19 @@ where
 						);
 					};
 				},
-				DroppedReason::LimitsEnforced | DroppedReason::Invalid => {
-					view_store.remove_transaction_subtree(tx_hash, |_, _| {});
+				DroppedReason::LimitsEnforced => {
+					view_store.remove_transaction_subtree(
+						tx_hash,
+						BanReason::LimitsEnforced,
+						|_, _| {},
+					);
+				},
+				DroppedReason::Invalid => {
+					view_store.remove_transaction_subtree(
+						tx_hash,
+						BanReason::Validation,
+						|_, _| {},
+					);
 				},
 				DroppedReason::Viewless => {
 					if let Some(tx) = mempool.get_by_hash(tx_hash).await {
@@ -1991,10 +2002,13 @@ where
 				.listener
 				.transaction_dropped(DroppedTransaction::new_enforced_by_limts(*worst_hash));
 
-			self.view_store
-				.remove_transaction_subtree(*worst_hash, |listener, removed_tx_hash| {
+			self.view_store.remove_transaction_subtree(
+				*worst_hash,
+				BanReason::LimitsEnforced,
+				|listener, removed_tx_hash| {
 					listener.limits_enforced(&removed_tx_hash);
-				});
+				},
+			);
 		}
 
 		return Ok(insertion_info);

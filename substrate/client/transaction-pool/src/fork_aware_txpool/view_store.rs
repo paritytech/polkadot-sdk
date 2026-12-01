@@ -28,7 +28,7 @@ use crate::{
 	graph::{
 		self,
 		base_pool::{TimedTransactionSource, Transaction},
-		BaseSubmitOutcome, BlockHash, ExtrinsicFor, ExtrinsicHash, TransactionFor,
+		BanReason, BaseSubmitOutcome, BlockHash, ExtrinsicFor, ExtrinsicHash, TransactionFor,
 		ValidatedPoolSubmitOutcome,
 	},
 	ReadyIteratorFor, ValidateTransactionPriority, LOG_TARGET,
@@ -82,6 +82,8 @@ where
 {
 	/// Hash of the transaction that will be removed,
 	xt_hash: ExtrinsicHash<ChainApi>,
+	/// Reason the removed transaction is banned with.
+	ban_reason: BanReason,
 	/// Action that shall be executed on underlying `ValidatedPool`'s listener.
 	listener_action: RemovalCallback<ChainApi>,
 }
@@ -128,12 +130,14 @@ where
 	/// Creates new unprocessed instance of pending transaction removal.
 	fn new_removal_action(
 		xt_hash: ExtrinsicHash<ChainApi>,
+		ban_reason: BanReason,
 		listener: RemovalCallback<ChainApi>,
 	) -> Self {
 		Self {
 			processed: false,
 			action: PreInsertAction::RemoveSubtree(PendingTxRemoval {
 				xt_hash,
+				ban_reason,
 				listener_action: listener,
 			}),
 		}
@@ -751,18 +755,19 @@ where
 		// transaction removed from view, won't be included into the final result, as they may still
 		// be in the pool.
 		//
-		// `ban_transactions` is false: after a reorg the ready queue is not reordered (too
+		// `ban` is `None`: after a reorg the ready queue is not reordered (too
 		// CPU-expensive), so a transaction can come before the one it depends on. That `Future`
 		// is the pool's mistake, and a ban would delay the transaction for the whole ban period.
 		// If it is really invalid, it gets banned when the next view re-submits it.
 		at.map(|at| {
 			self.get_view_at(at, true)
-				.map(|(view, _)| view.remove_subtree(&remove_from_view, false, |_, _| {}))
+				.map(|(view, _)| view.remove_subtree(&remove_from_view, None, |_, _| {}))
 		});
 
 		let mut removed = vec![];
 		for tx_hash in &remove_from_pool {
-			let removed_from_pool = self.remove_transaction_subtree(*tx_hash, |_, _| {});
+			let removed_from_pool =
+				self.remove_transaction_subtree(*tx_hash, BanReason::Validation, |_, _| {});
 			removed_from_pool
 				.iter()
 				.find(|tx| tx.hash == *tx_hash)
@@ -836,7 +841,11 @@ where
 				},
 				PreInsertAction::RemoveSubtree(ref removal) => {
 					remove_count += 1;
-					view.remove_subtree(&[removal.xt_hash], true, &*removal.listener_action);
+					view.remove_subtree(
+						&[removal.xt_hash],
+						Some(removal.ban_reason),
+						&*removal.listener_action,
+					);
 				},
 			}
 		}
@@ -918,6 +927,8 @@ where
 	/// allows to trigger the required events. Note that listener may be called multiple times for
 	/// the same hash.
 	///
+	/// The root transaction is banned in every view with the given `ban_reason`.
+	///
 	/// Function will also schedule view pre-insertion actions to ensure that transactions will be
 	/// removed from newly created view.
 	///
@@ -926,6 +937,7 @@ where
 	pub(super) fn remove_transaction_subtree<F>(
 		&self,
 		xt_hash: ExtrinsicHash<ChainApi>,
+		ban_reason: BanReason,
 		listener_action: F,
 	) -> Vec<TransactionFor<ChainApi>>
 	where
@@ -940,6 +952,7 @@ where
 		if let Entry::Vacant(entry) = self.pending_txs_tasks.write().entry(xt_hash) {
 			entry.insert(PendingPreInsertTask::new_removal_action(
 				xt_hash,
+				ban_reason,
 				Arc::from(listener_action.clone()),
 			));
 		};
@@ -952,7 +965,9 @@ where
 			.iter()
 			.chain(self.inactive_views.read().iter())
 			.filter(|(_, view)| view.imported_status(&xt_hash).is_imported())
-			.flat_map(|(_, view)| view.remove_subtree(&[xt_hash], true, &listener_action))
+			.flat_map(|(_, view)| {
+				view.remove_subtree(&[xt_hash], Some(ban_reason), &listener_action)
+			})
 			.filter_map(|xt| seen.insert(xt.hash).then(|| xt.clone()))
 			.collect();
 

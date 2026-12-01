@@ -58,7 +58,7 @@ use tracing::{debug, trace};
 
 use crate::{
 	common::tracing_log_xt::log_xt_trace,
-	graph::{self, base_pool::TimedTransactionSource, ExtrinsicFor, ExtrinsicHash},
+	graph::{self, base_pool::TimedTransactionSource, BanReason, ExtrinsicFor, ExtrinsicHash},
 	ValidateTransactionPriority, LOG_TARGET,
 };
 
@@ -759,7 +759,7 @@ where
 		// Include also subtree txs.
 		for (tx, reason) in &invalid_hashes {
 			let txs_in_subtree = view_store
-				.remove_transaction_subtree(*tx, |_, _| {})
+				.remove_transaction_subtree(*tx, BanReason::Validation, |_, _| {})
 				.into_iter()
 				.map(|tx| (tx.hash, InvalidTxReason::Subtree(reason.to_string())));
 			invalid_hashes_subtrees.extend(txs_in_subtree);
