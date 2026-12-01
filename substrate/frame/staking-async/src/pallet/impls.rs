@@ -2386,11 +2386,8 @@ impl<T: Config> Pallet<T> {
 	/// 	* nominator_count is correct
 	/// 	* total is own + sum of pages
 	/// `ErasTotalStake`` must be correct
-	/// For each validator in the active era's `ErasStakersOverview`, `LastValidatorEra` must be the
-	/// active era, or the active era + 1 once the validator's exposure for the next era has been
-	/// stored. A validator that was reaped or force-unstaked mid-era keeps its historical exposure
-	/// but has no `LastValidatorEra` entry anymore, which is also valid (a warning is logged if it
-	/// is still bonded).
+	/// `LastValidatorEra` of every validator exposed in the active era is the active era, or
+	/// `era + 1` once its next exposure is stored, or absent if the stash was reaped mid-era.
 	fn check_paged_exposures() -> Result<(), TryRuntimeError> {
 		let Some(era) = ActiveEra::<T>::get().map(|a| a.index) else { return Ok(()) };
 
@@ -2399,8 +2396,7 @@ impl<T: Config> Pallet<T> {
 		for (validator, metadata) in ErasStakersOverview::<T>::iter_prefix(era) {
 			match LastValidatorEra::<T>::get(&validator) {
 				Some(last) if last == era => {},
-				// The next era's election has stored an exposure for this validator (possibly while
-				// later pages are still pending), which also set `LastValidatorEra` to `era + 1`.
+				// The next era's election has already stored an exposure for this validator.
 				Some(last)
 					if last == era + 1 &&
 						ErasStakersOverview::<T>::contains_key(era + 1, &validator) => {},
@@ -2415,9 +2411,7 @@ impl<T: Config> Pallet<T> {
 					);
 					bad_last_validator_era += 1;
 				},
-				// Reaped or force-unstaked mid-era: `kill_stash` removes the entry, but the
-				// exposure for the active era remains. A still-bonded stash is legitimate only if
-				// it bonded again since, so warn rather than fail.
+				// Reaped or force-unstaked mid-era; a stash that bonded again only warns.
 				None if Bonded::<T>::contains_key(&validator) => log!(
 					warn,
 					"Validator {:?} is bonded and exposed in era {:?} but has no LastValidatorEra",

@@ -1060,10 +1060,8 @@ pub(crate) fn setup_double_bonded_ledgers() {
 	assert_eq!(Ledger::<Test>::get(777).unwrap().stash, 555);
 }
 
-/// Removes the `Bonded`, `Ledger`, `Payee` and staking hold entries that
-/// [`setup_double_bonded_ledgers`] creates for its four accounts (the minted free balance
-/// stays). Idempotent, so it is safe to call after further mutations on those accounts. Used by
-/// tests that leave those ledgers corrupted, so the post-test invariant check can pass.
+/// Removes the staking entries that [`setup_double_bonded_ledgers`] creates, so a test that
+/// corrupts them passes the post-test try-state check. Idempotent.
 pub(crate) fn cleanup_double_bonded_ledgers() {
 	for who in [333u64, 444, 555, 777] {
 		Bonded::<Test>::remove(who);
