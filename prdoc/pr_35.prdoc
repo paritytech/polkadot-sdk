@@ -1,0 +1,23 @@
+title: 'spec-msg: sender archive, receiver and collator integration'
+doc:
+- audience: Node Operator
+  description: |
+    Archive and serve outgoing messages. Prune channel leaves below the last acknowledgement
+    applied by the finalized sender runtime. Backfill missing channel history from archive peers.
+    Fetch and verify incoming messages against included sender roots. Supply the messaging
+    inherent and its lifts to the collator, and recover unfinalized consumption after a restart.
+- audience: Runtime Dev
+  description: |
+    The collator reads outbound streams and consumption through SpecMsgApi. The API and
+    messaging inherent use the single-use lane format with Channel and Ack streams.
+crates:
+- name: cumulus-primitives-spec-messaging
+  bump: major
+- name: cumulus-client-collator
+  bump: major
+- name: cumulus-client-spec-msg
+  bump: minor
+- name: polkadot-omni-node-lib
+  bump: major
+- name: polkadot-sdk
+  bump: minor
