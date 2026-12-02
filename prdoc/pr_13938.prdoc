@@ -9,9 +9,5 @@ doc:
     id.
 
     Nothing registers the host function or deposits the log yet, so existing chains are
-    unaffected.
-crates:
-- name: sp-additional-data
-  bump: patch
-- name: polkadot-sdk
-  bump: minor
+    unaffected. The crate is not published yet.
+crates: []
