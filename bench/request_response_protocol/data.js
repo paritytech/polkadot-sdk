@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796234583332,
+  "lastUpdate": 1796252437839,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -154331,6 +154331,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2670781144,
             "range": "± 17653738",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "dharjeezy@gmail.com",
+            "name": "dharjeezy",
+            "username": "dharjeezy"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "648fd397b4bd372e1e685dd9b7140befb91b1d67",
+          "message": "fatxpool: make revalidation resubmit linear instead of quadratic (#13921)\n\nCloses #8120\n\n`ValidatedPool::resubmit` drained its `IndexMap` by taking the first key\nand calling `shift_remove`, which moves every remaining entry on each\ncall, so applying a view revalidation result was quadratic in the number\nof transactions. It now walks a snapshot of the hashes in their original\norder and removes entries with `swap_remove`, so the resubmission order\nstays exactly the same while the cost becomes linear. Resubmitting\n17,603 transactions, the size from the issue logs, drops from about 1 s\nto 21 ms, and the single state pool benefits too since it shares this\ncode.\n\nThe numbers come from a throwaway test that submits n independent\ntransactions to a `Pool` and then times `Pool::resubmit` with a\nrevalidation result covering all of them, which is the same call\n`View::finish_revalidation` makes. These are medians of five runs in a\nrelease build on an Apple M1 Max.\n\n```\ntransactions    before       after\n1,000           3.5 ms       0.96 ms\n5,000           77 ms        5.2 ms\n10,000          323 ms       10.8 ms\n17,603          1,000 ms     21 ms\n```\n\nThe before column grows with the square of the transaction count, and\n17,603 lines up with the 820 to 835 ms in the issue logs.\n`resubmit_preserves_order` fails if the loop is ever changed in a way\nthat reorders transactions on resubmission.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Michal Kucharczyk <1728078+michalkucharczyk@users.noreply.github.com>",
+          "timestamp": "2026-12-02T17:32:34Z",
+          "tree_id": "9c23392f1fa5bf082a1ebc05661f9a918293d236",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/648fd397b4bd372e1e685dd9b7140befb91b1d67"
+        },
+        "date": 1796252403290,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19851940,
+            "range": "± 171683",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20323043,
+            "range": "± 119353",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21648601,
+            "range": "± 68601",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 25814852,
+            "range": "± 134398",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 57076827,
+            "range": "± 430804",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 320514825,
+            "range": "± 2446838",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2443242543,
+            "range": "± 13304167",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17095049,
+            "range": "± 121240",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17224794,
+            "range": "± 87618",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 17858101,
+            "range": "± 74889",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22403031,
+            "range": "± 106997",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 59040756,
+            "range": "± 610249",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 340039815,
+            "range": "± 1548811",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2688333972,
+            "range": "± 14780184",
             "unit": "ns/iter"
           }
         ]
