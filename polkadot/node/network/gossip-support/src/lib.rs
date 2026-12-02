@@ -682,7 +682,10 @@ where
 			NetworkBridgeEvent::PeerDisconnected(peer_id) => {
 				if let Some(authority_ids) = self.connected_peers.remove(&peer_id) {
 					authority_ids.into_iter().for_each(|a| {
-						self.connected_authorities.remove(&a);
+						// The authority may have reconnected under another peer since.
+						if self.connected_authorities.get(&a) == Some(&peer_id) {
+							self.connected_authorities.remove(&a);
+						}
 					});
 				}
 			},
