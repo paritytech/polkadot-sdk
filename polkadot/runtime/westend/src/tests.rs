@@ -423,9 +423,12 @@ mod drain_legacy_treasury_migration {
 	}
 }
 
-/// The trap account migration of `pallet_xcm` moves existing traps to the legacy map, funds the
-/// trap account, and the pallet's trap account try-state check passes afterwards.
+/// The trap account migration of `pallet_xcm` keeps existing traps in the legacy map (they were
+/// recorded under its storage prefix), funds the trap account, and the pallet's trap account
+/// try-state check passes afterwards.
 #[test]
+// Covers the deprecated legacy asset traps on purpose.
+#[allow(deprecated)]
 fn pallet_xcm_trap_account_migration_works() {
 	use frame_support::traits::{Currency, OnRuntimeUpgrade, StorageVersion};
 	use sp_runtime::traits::{BlakeTwo256, Hash};
@@ -451,7 +454,8 @@ fn pallet_xcm_trap_account_migration_works() {
 			panic!("converted to v4")
 		};
 		let hash = BlakeTwo256::hash_of(&(origin_v4, versioned_assets));
-		pallet_xcm::AssetTraps::<Runtime>::insert(hash, 1);
+		// Recorded under the `AssetTraps` prefix, which `LegacyAssetTraps` uses now.
+		pallet_xcm::LegacyAssetTraps::<Runtime>::insert(hash, 1);
 		core::mem::forget(<Balances as Currency<AccountId>>::issue(amount));
 		let issuance_before = <Balances as Inspect<AccountId>>::total_issuance();
 		assert!(XcmPallet::try_state_trap_account().is_err());
@@ -463,7 +467,7 @@ fn pallet_xcm_trap_account_migration_works() {
 		assert_eq!(<Balances as Inspect<AccountId>>::balance(&trap_account), ed);
 		// Only the existential deposit was issued.
 		assert_eq!(<Balances as Inspect<AccountId>>::total_issuance(), issuance_before + ed);
-		assert_eq!(pallet_xcm::AssetTraps::<Runtime>::get(hash), 0);
+		assert_eq!(pallet_xcm::HeldAssetTraps::<Runtime>::get(hash), 0);
 		assert_eq!(pallet_xcm::LegacyAssetTraps::<Runtime>::get(hash), 1);
 
 		// The legacy trap is claimable through its v4 ticket by minting; dropping the claimed

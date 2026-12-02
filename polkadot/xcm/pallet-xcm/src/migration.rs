@@ -459,44 +459,42 @@ pub mod v2 {
 	//! Trapped assets are held by the trap account, see [`Config::TrapAccountLocation`].
 	//!
 	//! Before this version, trapped fungibles stayed counted in total issuance without being in
-	//! any balance (sum of balances < total issuance) and claims minted them back. The trapped
-	//! assets cannot be migrated into the trap account, since [`AssetTraps`] only records the hash
-	//! of each `(origin, assets)` pair, so they are moved to [`LegacyAssetTraps`], where they stay
-	//! claimable the old way until they are claimed.
+	//! any balance (sum of balances < total issuance) and claims minted them back. Those traps
+	//! cannot be moved into the trap account, since only the hash of each `(origin, assets)` pair
+	//! is recorded. They stay where they are, without needing a migration:
+	//! [`crate::LegacyAssetTraps`] uses the `AssetTraps` storage prefix they were recorded under,
+	//! and new traps are recorded in [`crate::HeldAssetTraps`]. Legacy traps stay claimable the old
+	//! way.
 
 	use super::*;
 	#[cfg(feature = "try-runtime")]
-	use crate::BalanceOf;
-	use crate::{AssetTraps, LegacyAssetTraps};
+	#[allow(deprecated)]
+	use crate::{BalanceOf, HeldAssetTraps, LegacyAssetTraps};
+	#[cfg(feature = "try-runtime")]
 	use alloc::vec::Vec;
 	use frame_support::traits::Currency;
+	#[cfg(feature = "try-runtime")]
 	use sp_core::H256;
 	#[cfg(feature = "try-runtime")]
 	use sp_runtime::traits::Saturating;
 
 	const LOG_TARGET: &str = "runtime::xcm::pallet-xcm::migration::v2";
 
-	/// Moves the existing asset traps to [`LegacyAssetTraps`] and sets the trap account up.
+	/// Sets the trap account up.
 	///
-	/// - Every entry of [`AssetTraps`] is moved to [`LegacyAssetTraps`]. The "legacy" map is only
-	///   used to claim historic traps, nothing is ever added to it. [`AssetTraps`] is the "new" map
-	///   where recorded trapped assets are also moved to a dedicated trap account.
-	/// - The trap account is topped up to the native existential deposit, so that amounts of any
-	///   size can be trapped and claimed without dusting. This is minted and is the only change to
-	///   total issuance this migration makes.
+	/// The trap account is topped up to the native existential deposit, so that amounts of any
+	/// size can be trapped and claimed without dusting. This is minted and is the only change to
+	/// total issuance this migration makes.
+	///
+	/// The existing asset traps are already in [`crate::LegacyAssetTraps`], which uses the storage
+	/// prefix they were recorded under, so this migration doesn't touch them and its cost doesn't
+	/// depend on how many there are.
 	///
 	/// Use [`MigrateToV2`], which only runs this on storage version 1.
 	pub struct VersionUncheckedMigrateToV2<T>(PhantomData<T>);
 	impl<T: Config> UncheckedOnRuntimeUpgrade for VersionUncheckedMigrateToV2<T> {
 		fn on_runtime_upgrade() -> Weight {
 			let mut weight = T::DbWeight::get().reads(1);
-
-			let traps: Vec<(H256, u32)> = AssetTraps::<T>::drain().collect();
-			weight.saturating_accrue(T::DbWeight::get().reads_writes(1, 1));
-			for (hash, count) in traps {
-				weight.saturating_accrue(T::DbWeight::get().reads_writes(1, 1));
-				LegacyAssetTraps::<T>::mutate(hash, |n| *n = n.saturating_add(count));
-			}
 
 			let Some(trap_account) = Pallet::<T>::trap_account() else {
 				tracing::error!(
@@ -522,36 +520,36 @@ pub mod v2 {
 		}
 
 		#[cfg(feature = "try-runtime")]
+		#[allow(deprecated)]
 		fn pre_upgrade() -> Result<Vec<u8>, sp_runtime::TryRuntimeError> {
 			let trap_account = Pallet::<T>::trap_account()
 				.ok_or("`TrapAccountLocation` does not convert to an account")?;
-			let mut traps: Vec<(H256, u32)> = AssetTraps::<T>::iter().collect();
-			traps.sort();
-			let state: (BalanceOf<T>, BalanceOf<T>, Vec<(H256, u32)>, Vec<(H256, u32)>) = (
-				T::Currency::total_issuance(),
-				T::Currency::free_balance(&trap_account),
-				traps,
-				LegacyAssetTraps::<T>::iter().collect(),
+			ensure!(
+				HeldAssetTraps::<T>::iter_keys().next().is_none(),
+				"`HeldAssetTraps` is not empty before the upgrade"
 			);
+			let mut legacy: Vec<(H256, u32)> = LegacyAssetTraps::<T>::iter().collect();
+			legacy.sort();
+			let state: (BalanceOf<T>, BalanceOf<T>, Vec<(H256, u32)>) =
+				(T::Currency::total_issuance(), T::Currency::free_balance(&trap_account), legacy);
 			Ok(state.encode())
 		}
 
 		#[cfg(feature = "try-runtime")]
+		#[allow(deprecated)]
 		fn post_upgrade(state: Vec<u8>) -> Result<(), sp_runtime::TryRuntimeError> {
-			let (issuance_before, free_before, traps_before, legacy_before): (
+			let (issuance_before, free_before, legacy_before): (
 				BalanceOf<T>,
 				BalanceOf<T>,
-				Vec<(H256, u32)>,
 				Vec<(H256, u32)>,
 			) = Decode::decode(&mut &state[..]).map_err(|_| "cannot decode pre-upgrade state")?;
-			ensure!(
-				legacy_before.is_empty(),
-				"`LegacyAssetTraps` was not empty before the upgrade"
-			);
-			ensure!(AssetTraps::<T>::iter().next().is_none(), "`AssetTraps` was not emptied");
 			let mut legacy: Vec<(H256, u32)> = LegacyAssetTraps::<T>::iter().collect();
 			legacy.sort();
-			ensure!(legacy == traps_before, "`LegacyAssetTraps` does not hold the previous traps");
+			ensure!(legacy == legacy_before, "`LegacyAssetTraps` changed during the upgrade");
+			ensure!(
+				HeldAssetTraps::<T>::iter_keys().next().is_none(),
+				"`HeldAssetTraps` is not empty"
+			);
 			Pallet::<T>::try_state_trap_account()?;
 			let topped_up = T::Currency::minimum_balance().saturating_sub(free_before);
 			ensure!(

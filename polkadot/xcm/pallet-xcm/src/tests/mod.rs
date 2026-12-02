@@ -24,11 +24,14 @@ use crate::{
 	mock::*,
 	pallet::{LockedFungibles, RemoteLockedFungibles, SupportedVersion},
 	xcm_helpers::find_xcm_sent_message_id,
-	AssetTraps, AuthorizedAliasers, Config, CurrentMigration, Error, ExecuteControllerWeightInfo,
-	LatestVersionedLocation, LegacyAssetTraps, MaxAuthorizedAliases, Pallet, Queries, QueryStatus,
+	AuthorizedAliasers, Config, CurrentMigration, Error, ExecuteControllerWeightInfo,
+	HeldAssetTraps, LatestVersionedLocation, MaxAuthorizedAliases, Pallet, Queries, QueryStatus,
 	RecordedXcm, RemoteLockedFungibleRecord, ShouldRecordXcm, VersionDiscoveryQueue,
 	VersionMigrationStage, VersionNotifiers, VersionNotifyTargets, WeightInfo,
 };
+// Legacy asset traps are deprecated; only the tests covering them use this.
+#[allow(deprecated)]
+use crate::LegacyAssetTraps;
 use bounded_collections::BoundedVec;
 use frame_support::{
 	assert_err_ignore_postinfo, assert_noop, assert_ok, assert_storage_noop,
@@ -681,7 +684,7 @@ fn trapped_assets_can_be_claimed() {
 			weight
 		));
 		let source: Location = Junction::AccountId32 { network: None, id: ALICE.into() }.into();
-		let trapped = AssetTraps::<Test>::iter().collect::<Vec<_>>();
+		let trapped = HeldAssetTraps::<Test>::iter().collect::<Vec<_>>();
 		let vma = VersionedAssets::from(Assets::from((Here, SEND_AMOUNT)));
 		let hash = BlakeTwo256::hash_of(&(source.clone(), vma.clone()));
 		assert_eq!(
@@ -718,7 +721,7 @@ fn trapped_assets_can_be_claimed() {
 		assert_eq!(Balances::total_balance(&ALICE), INITIAL_BALANCE - SEND_AMOUNT);
 		assert_eq!(Balances::total_balance(&BOB), INITIAL_BALANCE + SEND_AMOUNT);
 		assert_eq!(Balances::total_balance(&trap_account()), ed);
-		assert_eq!(AssetTraps::<Test>::iter().collect::<Vec<_>>(), vec![]);
+		assert_eq!(HeldAssetTraps::<Test>::iter().collect::<Vec<_>>(), vec![]);
 
 		// Can't claim twice.
 		assert_err_ignore_postinfo!(
@@ -775,7 +778,7 @@ fn claim_assets_works() {
 				})
 			],
 		);
-		let trapped = AssetTraps::<Test>::iter().collect::<Vec<_>>();
+		let trapped = HeldAssetTraps::<Test>::iter().collect::<Vec<_>>();
 		assert_eq!(trapped, vec![(hash, 1)]);
 		assert_eq!(Balances::total_balance(&trap_account()), ed + SEND_AMOUNT);
 
@@ -790,7 +793,7 @@ fn claim_assets_works() {
 		));
 		assert_eq!(Balances::total_balance(&ALICE), INITIAL_BALANCE);
 		assert_eq!(Balances::total_balance(&trap_account()), ed);
-		assert_eq!(AssetTraps::<Test>::iter().collect::<Vec<_>>(), vec![]);
+		assert_eq!(HeldAssetTraps::<Test>::iter().collect::<Vec<_>>(), vec![]);
 	});
 }
 
@@ -826,7 +829,7 @@ fn claim_assets_works_with_multiple_assets() {
 		));
 		assert_eq!(Balances::total_balance(&ALICE), INITIAL_BALANCE - SEND_AMOUNT);
 		assert_eq!(AssetsPallet::balance(foreign_asset_id_location.clone(), &ALICE), 0);
-		assert_eq!(AssetTraps::<Test>::iter().count(), 1);
+		assert_eq!(HeldAssetTraps::<Test>::iter().count(), 1);
 		let trap_account = trap_account();
 		assert_eq!(Balances::total_balance(&trap_account), ed + SEND_AMOUNT);
 		assert_eq!(
@@ -850,7 +853,7 @@ fn claim_assets_works_with_multiple_assets() {
 		);
 		assert_eq!(Balances::total_balance(&trap_account), ed);
 		assert_eq!(AssetsPallet::balance(foreign_asset_id_location, &trap_account), 0);
-		assert_eq!(AssetTraps::<Test>::iter().count(), 0);
+		assert_eq!(HeldAssetTraps::<Test>::iter().count(), 0);
 	});
 }
 
@@ -893,7 +896,7 @@ fn trapped_assets_are_held_by_the_trap_account() {
 		assert_eq!(sum_of_native_balances(), native_issuance);
 		let origin: Location = AccountId32 { network: None, id: ALICE.into() }.into();
 		let hash = BlakeTwo256::hash_of(&(origin, VersionedAssets::from(assets.clone())));
-		assert_eq!(AssetTraps::<Test>::iter().collect::<Vec<_>>(), vec![(hash, 1)]);
+		assert_eq!(HeldAssetTraps::<Test>::iter().collect::<Vec<_>>(), vec![(hash, 1)]);
 
 		System::reset_events();
 		assert_ok!(XcmPallet::claim_assets(
@@ -912,7 +915,7 @@ fn trapped_assets_are_held_by_the_trap_account() {
 		assert_eq!(Balances::total_issuance(), native_issuance);
 		assert_eq!(AssetsPallet::total_issuance(foreign_id), foreign_issuance);
 		assert_eq!(sum_of_native_balances(), native_issuance);
-		assert!(AssetTraps::<Test>::iter().next().is_none());
+		assert!(HeldAssetTraps::<Test>::iter().next().is_none());
 		assert_ok!(XcmPallet::try_state_trap_account());
 		// The claim withdraws from the trap account; it does not mint a duplicate and burn it.
 		assert!(!all_events().iter().any(|e| matches!(
@@ -948,7 +951,7 @@ fn sub_existential_deposit_amounts_can_be_trapped_and_claimed() {
 			));
 		}
 		let hash = BlakeTwo256::hash_of(&(origin.clone(), VersionedAssets::from(assets.clone())));
-		assert_eq!(AssetTraps::<Test>::get(hash), 2);
+		assert_eq!(HeldAssetTraps::<Test>::get(hash), 2);
 		assert_eq!(Balances::total_balance(&trap_account), ed + 2);
 		assert_eq!(sum_of_native_balances(), native_issuance);
 
@@ -959,7 +962,7 @@ fn sub_existential_deposit_amounts_can_be_trapped_and_claimed() {
 				Box::new(VersionedAssets::from(assets.clone())),
 				beneficiary.clone(),
 			));
-			assert_eq!(AssetTraps::<Test>::get(hash), remaining);
+			assert_eq!(HeldAssetTraps::<Test>::get(hash), remaining);
 		}
 		assert_eq!(Balances::total_balance(&ALICE), INITIAL_BALANCE);
 		assert_eq!(Balances::total_balance(&trap_account), ed);
@@ -1010,7 +1013,7 @@ fn asset_the_trap_account_cannot_receive_is_burned() {
 		};
 		let (native_hash, nft_hash) = (hash_of(&native), hash_of(&vec![nft.clone()].into()));
 		assert_ne!(native_hash, nft_hash);
-		let mut traps = AssetTraps::<Test>::iter().collect::<Vec<_>>();
+		let mut traps = HeldAssetTraps::<Test>::iter().collect::<Vec<_>>();
 		traps.sort();
 		let mut expected = vec![(native_hash, 1), (nft_hash, 1)];
 		expected.sort();
@@ -1049,8 +1052,8 @@ fn asset_the_trap_account_cannot_receive_is_burned() {
 		let both: Assets = vec![(Here, SEND_AMOUNT).into(), nft.clone()].into();
 		assert!(<XcmPallet as ClaimAssets>::claim_assets(&origin, &Here.into(), &both, &context)
 			.is_none());
-		assert_eq!(AssetTraps::<Test>::get(nft_hash), 1);
-		assert_eq!(AssetTraps::<Test>::get(native_hash), 1);
+		assert_eq!(HeldAssetTraps::<Test>::get(nft_hash), 1);
+		assert_eq!(HeldAssetTraps::<Test>::get(native_hash), 1);
 		assert_eq!(Balances::total_balance(&trap_account()), ed + SEND_AMOUNT);
 
 		// The native asset is claimable on its own, without governance.
@@ -1060,8 +1063,8 @@ fn asset_the_trap_account_cannot_receive_is_burned() {
 			Box::new(VersionedAssets::from(native)),
 			Box::new(VersionedLocation::from(origin.clone())),
 		));
-		assert_eq!(AssetTraps::<Test>::get(native_hash), 0);
-		assert_eq!(AssetTraps::<Test>::get(nft_hash), 1);
+		assert_eq!(HeldAssetTraps::<Test>::get(native_hash), 0);
+		assert_eq!(HeldAssetTraps::<Test>::get(nft_hash), 1);
 		assert_eq!(Balances::total_balance(&trap_account()), ed);
 		assert_eq!(Balances::total_balance(&ALICE), INITIAL_BALANCE);
 		assert_eq!(sum_of_native_balances(), native_issuance);
@@ -1070,7 +1073,7 @@ fn asset_the_trap_account_cannot_receive_is_burned() {
 		// is counted once more.
 		System::reset_events();
 		<XcmPallet as DropAssets>::drop_assets(&origin, nft_holding(), &context);
-		assert_eq!(AssetTraps::<Test>::get(nft_hash), 2);
+		assert_eq!(HeldAssetTraps::<Test>::get(nft_hash), 2);
 		assert_eq!(
 			all_events(),
 			vec![RuntimeEvent::XcmPallet(crate::Event::AssetsTrapFailed {
@@ -1110,7 +1113,7 @@ fn claim_is_all_or_nothing() {
 		));
 		let origin: Location = AccountId32 { network: None, id: ALICE.into() }.into();
 		let hash = BlakeTwo256::hash_of(&(origin.clone(), VersionedAssets::from(assets.clone())));
-		assert_eq!(AssetTraps::<Test>::get(hash), 1);
+		assert_eq!(HeldAssetTraps::<Test>::get(hash), 1);
 
 		// Freezing the foreign asset makes its withdrawal from the trap account fail. The native
 		// asset sorts first, so it is withdrawn before the failure and must be put back.
@@ -1120,7 +1123,7 @@ fn claim_is_all_or_nothing() {
 			.is_none());
 		assert_eq!(Balances::total_balance(&trap_account), ed + SEND_AMOUNT);
 		assert_eq!(AssetsPallet::balance(foreign_id.clone(), &trap_account), foreign_amount);
-		assert_eq!(AssetTraps::<Test>::get(hash), 1);
+		assert_eq!(HeldAssetTraps::<Test>::get(hash), 1);
 		assert_eq!(Balances::total_issuance(), native_issuance);
 		assert_eq!(sum_of_native_balances(), native_issuance);
 
@@ -1135,7 +1138,7 @@ fn claim_is_all_or_nothing() {
 		assert_eq!(AssetsPallet::balance(foreign_id.clone(), &ALICE), foreign_amount);
 		assert_eq!(Balances::total_balance(&trap_account), ed);
 		assert_eq!(AssetsPallet::balance(foreign_id, &trap_account), 0);
-		assert_eq!(AssetTraps::<Test>::get(hash), 0);
+		assert_eq!(HeldAssetTraps::<Test>::get(hash), 0);
 		assert_eq!(sum_of_native_balances(), native_issuance);
 	});
 }
@@ -1191,11 +1194,12 @@ fn legacy_trap<Map: frame_support::StorageMap<H256, u32, Query = u32>>(
 	hash
 }
 
-/// The v2 migration moves the existing traps to `LegacyAssetTraps`, where they stay claimable
-/// through the mint path, and funds the trap account with the existential deposit, the only
-/// change it makes to total issuance.
+/// The v2 migration leaves the existing traps in `LegacyAssetTraps` (the storage prefix they were
+/// recorded under), where they stay claimable through the mint path, and funds the trap account
+/// with the existential deposit, the only change it makes to total issuance.
 #[test]
-fn migration_to_v2_moves_existing_traps_to_legacy_and_funds_the_trap_account() {
+#[allow(deprecated)]
+fn migration_to_v2_keeps_existing_traps_as_legacy_and_funds_the_trap_account() {
 	use crate::migration::v2::MigrateToV2;
 	use frame_support::traits::fungibles::Inspect;
 	new_test_ext_with_balances(vec![(ALICE, INITIAL_BALANCE)]).execute_with(|| {
@@ -1230,9 +1234,11 @@ fn migration_to_v2_moves_existing_traps_to_legacy_and_funds_the_trap_account() {
 			vec![(Here, 3 * SEND_AMOUNT).into(), (foreign_id.clone(), foreign_amount).into()]
 				.into();
 		let assets_c: Assets = (Here, 7u128).into();
-		let hash_a = legacy_trap::<AssetTraps<Test>>(&origin_a, &assets_a, 3, 2);
-		let hash_b = legacy_trap::<AssetTraps<Test>>(&origin_b, &assets_b, 4, 1);
-		let hash_c = legacy_trap::<AssetTraps<Test>>(&origin_b, &assets_c, 5, 1);
+		// Before the upgrade, these were recorded under the `AssetTraps` prefix, which
+		// `LegacyAssetTraps` uses now.
+		let hash_a = legacy_trap::<LegacyAssetTraps<Test>>(&origin_a, &assets_a, 3, 2);
+		let hash_b = legacy_trap::<LegacyAssetTraps<Test>>(&origin_b, &assets_b, 4, 1);
+		let hash_c = legacy_trap::<LegacyAssetTraps<Test>>(&origin_b, &assets_c, 5, 1);
 		// The foreign amount is counted in its issuance without a holder, like the native one.
 		<AssetsPallet as frame_support::traits::fungibles::Unbalanced<AccountId>>::set_total_issuance(
 			foreign_id.clone(),
@@ -1245,7 +1251,7 @@ fn migration_to_v2_moves_existing_traps_to_legacy_and_funds_the_trap_account() {
 		MigrateToV2::<Test>::on_runtime_upgrade();
 
 		assert_eq!(StorageVersion::get::<XcmPallet>(), 2);
-		assert!(AssetTraps::<Test>::iter().next().is_none());
+		assert!(HeldAssetTraps::<Test>::iter().next().is_none());
 		let mut legacy = LegacyAssetTraps::<Test>::iter().collect::<Vec<_>>();
 		legacy.sort();
 		let mut expected = vec![(hash_a, 2), (hash_b, 1), (hash_c, 1)];
@@ -1314,6 +1320,7 @@ fn migration_to_v2_moves_existing_traps_to_legacy_and_funds_the_trap_account() {
 /// claimed through its own path: the held one by withdrawing from the trap account, the legacy
 /// one by minting back the forgotten amount. Nothing is ever added to `LegacyAssetTraps`.
 #[test]
+#[allow(deprecated)]
 fn legacy_and_held_traps_with_the_same_hash_are_both_claimable() {
 	let balances = vec![(ALICE, INITIAL_BALANCE)];
 	new_test_ext_with_balances(balances).execute_with(|| {
@@ -1334,7 +1341,7 @@ fn legacy_and_held_traps_with_the_same_hash_are_both_claimable() {
 			Box::new(VersionedXcm::from(Xcm(vec![WithdrawAsset(assets.clone())]))),
 			BaseXcmWeight::get() * 2,
 		));
-		assert_eq!(AssetTraps::<Test>::get(hash), 1);
+		assert_eq!(HeldAssetTraps::<Test>::get(hash), 1);
 		assert_eq!(LegacyAssetTraps::<Test>::get(hash), 1);
 		assert_eq!(Balances::total_balance(&trap_account), ed + SEND_AMOUNT);
 		assert_eq!(Balances::total_balance(&ALICE), INITIAL_BALANCE - SEND_AMOUNT);
@@ -1345,7 +1352,7 @@ fn legacy_and_held_traps_with_the_same_hash_are_both_claimable() {
 			Box::new(VersionedAssets::from(assets.clone())),
 			beneficiary.clone(),
 		));
-		assert_eq!(AssetTraps::<Test>::get(hash), 0);
+		assert_eq!(HeldAssetTraps::<Test>::get(hash), 0);
 		assert_eq!(LegacyAssetTraps::<Test>::get(hash), 1);
 		assert_eq!(Balances::total_balance(&trap_account), ed);
 		assert_eq!(Balances::total_balance(&ALICE), INITIAL_BALANCE);
@@ -1367,6 +1374,35 @@ fn legacy_and_held_traps_with_the_same_hash_are_both_claimable() {
 		let context = XcmContext { origin: Some(origin.clone()), message_id: [0; 32], topic: None };
 		assert!(<XcmPallet as ClaimAssets>::claim_assets(&origin, &Here.into(), &assets, &context)
 			.is_none());
+	});
+}
+
+/// `LegacyAssetTraps` reads the traps recorded under the `AssetTraps` storage prefix before the
+/// trap account existed, so they become legacy traps without being moved. New traps are recorded
+/// in `HeldAssetTraps`.
+#[test]
+#[allow(deprecated)]
+fn legacy_asset_traps_use_the_previous_asset_traps_prefix() {
+	use frame_support::{
+		storage::{storage_prefix, unhashed, StoragePrefixedMap},
+		traits::PalletInfoAccess,
+	};
+	new_test_ext_with_balances(vec![]).execute_with(|| {
+		let pallet = <XcmPallet as PalletInfoAccess>::name().as_bytes();
+		let hash = H256::repeat_byte(7);
+		// The key of a trap recorded before the upgrade: the `AssetTraps` prefix followed by the
+		// identity-hashed trap hash.
+		let mut key = storage_prefix(pallet, b"AssetTraps").to_vec();
+		key.extend_from_slice(hash.as_bytes());
+		unhashed::put(&key, &3u32);
+
+		assert_eq!(LegacyAssetTraps::<Test>::hashed_key_for(hash), key);
+		assert_eq!(LegacyAssetTraps::<Test>::get(hash), 3);
+		assert_eq!(HeldAssetTraps::<Test>::get(hash), 0);
+		assert_eq!(
+			HeldAssetTraps::<Test>::final_prefix(),
+			storage_prefix(pallet, b"HeldAssetTraps")
+		);
 	});
 }
 

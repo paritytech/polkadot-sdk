@@ -33,7 +33,9 @@ use sp_runtime::{
 	DispatchError, Either,
 };
 use xcm::prelude::*;
-use xcm_executor::traits::{ClaimAssets, DropAssets, TransactAsset, XcmAssetTransfers};
+use xcm_executor::traits::{
+	ClaimAssets, ConvertLocation, DropAssets, TransactAsset, XcmAssetTransfers,
+};
 use xcm_runtime_apis::fees::{
 	runtime_decl_for_xcm_payment_api::XcmPaymentApiV2, Error as XcmPaymentApiError,
 };
@@ -254,6 +256,10 @@ where
 	})
 }
 
+/// The asset transactor of `Runtime`'s XCM executor.
+type AssetTransactorOf<Runtime> =
+	<<Runtime as pallet_xcm::Config>::XcmExecutor as XcmAssetTransfers>::AssetTransactor;
+
 /// Records `(origin, assets)` in `map` the way a runtime at XCM `version` did before trapped
 /// assets were held by the trap account, `count` times: the hash is of the pair as encoded at
 /// that version, and the relay token amount is counted in total issuance without being held by
@@ -307,13 +313,19 @@ where
 ///
 /// Starting from a chain without the trap account and with assets trapped under older XCM
 /// versions (counted in total issuance, held by nobody), running the migration must:
-/// - move those traps to `LegacyAssetTraps` and leave `AssetTraps` empty,
+/// - leave those traps in `LegacyAssetTraps` (they were recorded under its storage prefix) and
+///   `HeldAssetTraps` empty,
 /// - fund the trap account with the existential deposit, the only issuance change,
 /// - pass `pallet_xcm::Pallet::try_state_trap_account`,
-/// - leave every legacy trap claimable through its original version ticket, by minting.
+/// - leave every legacy trap claimable through its original version ticket, by minting back the
+///   amount that was counted in total issuance all along: claiming leaves total issuance unchanged
+///   and, once the claimed assets are deposited, closes the gap between the sum of balances and
+///   total issuance.
 ///
 /// Finally, assets trapped on this runtime land in the trap account and can be claimed, with
-/// the sum of balances matching total issuance throughout.
+/// total issuance unchanged and the sum of balances matching it throughout.
+// Covers the deprecated legacy asset traps on purpose.
+#[allow(deprecated)]
 pub fn pallet_xcm_trap_account_migration_works<Runtime>(
 	collator_session_key: CollatorSessionKeys<Runtime>,
 	runtime_para_id: u32,
@@ -343,17 +355,19 @@ pub fn pallet_xcm_trap_account_migration_works<Runtime>(
 			let origin = Location::new(1, [Parachain(2000)]);
 			let amount = 10 * ed;
 			let assets: Assets = (Parent, amount).into();
-			let hash_v4 =
-				legacy_asset_trap::<Runtime, pallet_xcm::AssetTraps<Runtime>>(&origin, &assets, 4, 2);
-			let hash_v5 =
-				legacy_asset_trap::<Runtime, pallet_xcm::AssetTraps<Runtime>>(&origin, &assets, 5, 1);
+			let hash_v4 = legacy_asset_trap::<Runtime, pallet_xcm::LegacyAssetTraps<Runtime>>(
+				&origin, &assets, 4, 2,
+			);
+			let hash_v5 = legacy_asset_trap::<Runtime, pallet_xcm::LegacyAssetTraps<Runtime>>(
+				&origin, &assets, 5, 1,
+			);
 			let issuance_before: u128 = issuance();
 			assert_eq!(sum_of_balances::<Runtime>(), issuance_before - 3 * amount);
 
 			pallet_xcm::migration::v2::MigrateToV2::<Runtime>::on_runtime_upgrade();
 
 			assert_eq!(StorageVersion::get::<Xcm<Runtime>>(), 2);
-			assert!(pallet_xcm::AssetTraps::<Runtime>::iter().next().is_none());
+			assert!(pallet_xcm::HeldAssetTraps::<Runtime>::iter().next().is_none());
 			assert_eq!(pallet_xcm::LegacyAssetTraps::<Runtime>::get(hash_v4), 2);
 			assert_eq!(pallet_xcm::LegacyAssetTraps::<Runtime>::get(hash_v5), 1);
 			assert_eq!(free(&trap_account), ed);
@@ -365,9 +379,24 @@ pub fn pallet_xcm_trap_account_migration_works<Runtime>(
 			assert_eq!(free(&trap_account), ed);
 			assert_eq!(issuance(), issuance_before + ed);
 
-			// Each legacy trap is claimable through its version ticket; the claim mints the
-			// amount and the claimed holding is dropped here, which burns it again.
-			let context = XcmContext { origin: Some(origin.clone()), message_id: [0; 32], topic: None };
+			// Claimed assets are deposited into this account, as a `DepositAsset` following the
+			// `ClaimAsset` instruction would.
+			let beneficiary: Location = AccountId32 { network: None, id: [7u8; 32] }.into();
+			let beneficiary_account =
+				<Runtime as pallet_xcm::Config>::SovereignAccountOf::convert_location(&beneficiary)
+					.expect("the beneficiary converts to an account");
+			let context =
+				XcmContext { origin: Some(origin.clone()), message_id: [0; 32], topic: None };
+			let deposit = |claimed| {
+				AssetTransactorOf::<Runtime>::deposit_asset(claimed, &beneficiary, Some(&context))
+					.map_err(|(_, error)| error)
+					.expect("claimed assets can be deposited")
+			};
+
+			// Each legacy trap is claimable through its version ticket. The claim mints back the
+			// amount that the trap kept counted in total issuance, so total issuance doesn't
+			// change, and depositing the claimed assets puts that amount back into a balance.
+			let issuance_after_migration = issuance();
 			for (ticket, hash, count) in [(4u128, hash_v4, 2u32), (5, hash_v5, 1)] {
 				let ticket: Location = GeneralIndex(ticket).into();
 				for remaining in (0..count).rev() {
@@ -377,6 +406,9 @@ pub fn pallet_xcm_trap_account_migration_works<Runtime>(
 					.expect("legacy traps are claimable");
 					assert!(claimed.ensure_contains(&assets).is_ok());
 					assert_eq!(pallet_xcm::LegacyAssetTraps::<Runtime>::get(hash), remaining);
+					assert_eq!(issuance(), issuance_after_migration);
+					deposit(claimed);
+					assert_eq!(issuance(), issuance_after_migration);
 				}
 				assert!(<Xcm<Runtime> as ClaimAssets>::claim_assets(
 					&origin, &ticket, &assets, &context,
@@ -384,35 +416,45 @@ pub fn pallet_xcm_trap_account_migration_works<Runtime>(
 				.is_none());
 			}
 			assert_eq!(free(&trap_account), ed);
-			assert_eq!(issuance(), issuance_before + ed - 3 * amount);
-			assert_eq!(sum_of_balances::<Runtime>(), issuance_before + ed - 3 * amount);
+			assert_eq!(free(&beneficiary_account), 3 * amount);
+			assert_eq!(issuance(), issuance_after_migration);
+			// No legacy trap is left, so the sum of balances matches total issuance again.
+			assert_eq!(sum_of_balances::<Runtime>(), issuance());
 			assert_ok!(Xcm::<Runtime>::try_state_trap_account());
 
-			// Assets trapped on this runtime are held by the trap account until claimed.
+			// Assets trapped on this runtime are held by the trap account until claimed. They are
+			// minted into holding here, as received assets (for example teleported ones) would be.
 			let issuance_before: u128 = issuance();
 			let mut holding = xcm_executor::AssetsInHolding::new();
 			for asset in assets.inner() {
-				let minted = <<Runtime as pallet_xcm::Config>::XcmExecutor as XcmAssetTransfers>::AssetTransactor::mint_asset(asset, &context)
+				let minted = AssetTransactorOf::<Runtime>::mint_asset(asset, &context)
 					.expect("the relay token can be minted");
 				holding.subsume_assets(minted);
 			}
 			assert_eq!(issuance(), issuance_before + amount);
 			<Xcm<Runtime> as DropAssets>::drop_assets(&origin, holding, &context);
-			let hash = BlakeTwo256::hash_of(&(origin.clone(), VersionedAssets::from(assets.clone())));
-			assert_eq!(pallet_xcm::AssetTraps::<Runtime>::get(hash), 1);
+			let hash =
+				BlakeTwo256::hash_of(&(origin.clone(), VersionedAssets::from(assets.clone())));
+			assert_eq!(pallet_xcm::HeldAssetTraps::<Runtime>::get(hash), 1);
 			assert!(pallet_xcm::LegacyAssetTraps::<Runtime>::iter().next().is_none());
 			assert_eq!(free(&trap_account), ed + amount);
 			assert_eq!(sum_of_balances::<Runtime>(), issuance_before + amount);
+			// Claiming withdraws the assets from the trap account: total issuance doesn't change.
 			let claimed = <Xcm<Runtime> as ClaimAssets>::claim_assets(
-				&origin, &Here.into(), &assets, &context,
+				&origin,
+				&Here.into(),
+				&assets,
+				&context,
 			)
 			.expect("trapped assets are held by the trap account");
 			assert!(claimed.ensure_contains(&assets).is_ok());
-			drop(claimed);
-			assert_eq!(pallet_xcm::AssetTraps::<Runtime>::get(hash), 0);
+			assert_eq!(pallet_xcm::HeldAssetTraps::<Runtime>::get(hash), 0);
 			assert_eq!(free(&trap_account), ed);
-			assert_eq!(issuance(), issuance_before);
-			assert_eq!(sum_of_balances::<Runtime>(), issuance_before);
+			assert_eq!(issuance(), issuance_before + amount);
+			deposit(claimed);
+			assert_eq!(free(&beneficiary_account), 4 * amount);
+			assert_eq!(issuance(), issuance_before + amount);
+			assert_eq!(sum_of_balances::<Runtime>(), issuance());
 			assert_ok!(Xcm::<Runtime>::try_state_trap_account());
 		})
 }

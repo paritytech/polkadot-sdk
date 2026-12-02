@@ -21,14 +21,24 @@
 //! Assets left in the holding register when a program finishes are trapped: the executor hands
 //! them to this pallet's [`DropAssets`] implementation, which deposits them into the trap account
 //! (the account at [`Config::TrapAccountLocation`]) and records the trap under the hash of the
-//! `(origin, assets)` pair in [`AssetTraps`], announced by [`Event::AssetsTrapped`]. The origin
+//! `(origin, assets)` pair in [`HeldAssetTraps`], announced by [`Event::AssetsTrapped`]. The origin
 //! gets them back with the `ClaimAsset` instruction or the [`Pallet::claim_assets`] extrinsic,
 //! which withdraws them from the trap account again. Trapped assets therefore always sit in a
 //! balance, and the sum of balances keeps matching total issuance.
 //!
 //! The trap account holds the native existential deposit (funded at genesis, or by
-//! [`migration::v2::MigrateToV2`]), so any amount can be trapped and claimed. Traps made before the
-//! trap account existed are kept in [`LegacyAssetTraps`] and claimed by minting.
+//! [`migration::v2::MigrateToV2`]), so any amount can be trapped and claimed.
+//!
+//! ## Legacy traps (deprecated)
+//!
+//! Traps made before the trap account existed are kept in [`LegacyAssetTraps`], under the
+//! `AssetTraps` storage prefix they were recorded under. Their assets were never held in a
+//! balance: their fungible amounts are still counted in total issuance, and claiming one mints
+//! them back. Nothing is added to [`LegacyAssetTraps`] anymore.
+//!
+//! Legacy traps are deprecated and will be removed by December 2027, together with any assets
+//! still unclaimed in them. Until then they are claimed like any other trap, with the
+//! `ClaimAsset` instruction or the [`Pallet::claim_assets`] extrinsic.
 //!
 //! ## For issuers of non-sufficient assets
 //!
@@ -895,14 +905,23 @@ pub mod pallet {
 	/// Key is the blake2 256 hash of (origin, versioned `Assets`) pair. Value is the number of
 	/// times this pair has been trapped (usually just 1 if it exists at all).
 	#[pallet::storage]
-	pub type AssetTraps<T: Config> = StorageMap<_, Identity, H256, u32, ValueQuery>;
+	pub type HeldAssetTraps<T: Config> = StorageMap<_, Identity, H256, u32, ValueQuery>;
 
 	/// Asset traps made before trapped assets were held by the trap account. Nothing is added
 	/// here anymore; entries are only removed when claimed.
 	///
 	/// Key is the blake2 256 hash of (origin, versioned `Assets`) pair. Value is the number of
 	/// times this pair has been trapped (usually just 1 if it exists at all).
+	///
+	/// Stored under the `AssetTraps` storage prefix, where these traps were recorded before, so
+	/// that they become legacy traps without being moved.
+	///
+	/// Deprecated: legacy traps will be removed by December 2027, together with any assets still
+	/// unclaimed in them. See the [crate docs](crate#legacy-traps-deprecated).
+	#[deprecated(note = "Legacy asset traps will be removed by December 2027, together with any \
+		assets still unclaimed in them. New traps are recorded in `HeldAssetTraps`.")]
 	#[pallet::storage]
+	#[pallet::storage_prefix = "AssetTraps"]
 	pub type LegacyAssetTraps<T: Config> = StorageMap<_, Identity, H256, u32, ValueQuery>;
 
 	/// Default version to encode XCM when latest version of destination is unknown. If `None`,
@@ -1628,6 +1647,10 @@ pub mod pallet {
 		/// was the latest when they were trapped.
 		/// - `beneficiary`: The location/account where the claimed assets will be deposited.
 		///
+		/// This also claims traps made before trapped assets were held by the trap account (see
+		/// [`LegacyAssetTraps`]). Those are deprecated and will be removed by December 2027,
+		/// together with any assets still unclaimed in them.
+		///
 		/// The weight of this call is linear in the number of assets claimed.
 		#[pallet::call_index(12)]
 		#[pallet::weight(T::WeightInfo::claim_assets(assets.len() as u32))]
@@ -2091,17 +2114,23 @@ impl<T: Config> Pallet<T> {
 		Queries::<T>::get(query_id)
 	}
 
-	/// The existing asset traps.
+	/// The existing asset traps, held by the trap account, see [`HeldAssetTraps`].
 	///
 	/// Key is the blake2 256 hash of (origin, versioned `Assets`) pair.
 	/// Value is the number of times this pair has been trapped
 	/// (usually just 1 if it exists at all).
-	pub fn asset_trap(trap_id: &H256) -> u32 {
-		AssetTraps::<T>::get(trap_id)
+	pub fn held_asset_trap(trap_id: &H256) -> u32 {
+		HeldAssetTraps::<T>::get(trap_id)
 	}
 
 	/// The asset traps made before trapped assets were held by the trap account, see
 	/// [`LegacyAssetTraps`].
+	///
+	/// Deprecated together with [`LegacyAssetTraps`]: legacy traps will be removed by December
+	/// 2027, together with any assets still unclaimed in them.
+	#[deprecated(note = "Legacy asset traps will be removed by December 2027, together with any \
+		assets still unclaimed in them. Use `held_asset_trap` for traps made from now on.")]
+	#[allow(deprecated)]
 	pub fn legacy_asset_trap(trap_id: &H256) -> u32 {
 		LegacyAssetTraps::<T>::get(trap_id)
 	}
@@ -4133,11 +4162,11 @@ impl<T: Config> DropAssets for Pallet<T> {
 }
 
 impl<T: Config> Pallet<T> {
-	/// Record a trap of `assets` by `origin` in [`AssetTraps`] and return its hash, the claim
+	/// Record a trap of `assets` by `origin` in [`HeldAssetTraps`] and return its hash, the claim
 	/// ticket.
 	fn record_trap(origin: &Location, assets: Assets) -> H256 {
 		let hash = BlakeTwo256::hash_of(&(origin, VersionedAssets::from(assets)));
-		AssetTraps::<T>::mutate(hash, |n| *n += 1);
+		HeldAssetTraps::<T>::mutate(hash, |n| *n += 1);
 		hash
 	}
 }
@@ -4161,7 +4190,7 @@ impl<T: Config> ClaimAssets for Pallet<T> {
 			_ => return None,
 		};
 		let hash = BlakeTwo256::hash_of(&(origin.clone(), versioned.clone()));
-		let count = AssetTraps::<T>::get(hash);
+		let count = HeldAssetTraps::<T>::get(hash);
 		if count == 0 {
 			return Self::claim_legacy_assets(hash, origin, versioned, assets, context);
 		}
@@ -4195,9 +4224,9 @@ impl<T: Config> ClaimAssets for Pallet<T> {
 		.ok()
 		.flatten()?;
 		if count == 1 {
-			AssetTraps::<T>::remove(hash);
+			HeldAssetTraps::<T>::remove(hash);
 		} else {
-			AssetTraps::<T>::insert(hash, count - 1);
+			HeldAssetTraps::<T>::insert(hash, count - 1);
 		}
 		Self::deposit_event(Event::AssetsClaimed {
 			hash,
@@ -4211,6 +4240,9 @@ impl<T: Config> ClaimAssets for Pallet<T> {
 impl<T: Config> Pallet<T> {
 	/// Claim a trap recorded in [`LegacyAssetTraps`]: the trapped fungible amounts are still
 	/// counted in total issuance without a balance holding them, so they are minted back.
+	///
+	/// Legacy traps are deprecated and will be removed by December 2027, together with this path.
+	#[allow(deprecated)]
 	fn claim_legacy_assets(
 		hash: H256,
 		origin: &Location,

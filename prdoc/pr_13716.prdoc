@@ -14,10 +14,22 @@ doc:
       once the asset's issuer (or governance) funds the trap account with it.
 
       Traps recorded before this change only exist as hashes and cannot be automatically migrated
-      into the trap account. `pallet_xcm::migration::v2::MigrateToV2<Runtime>` (pallet storage
-      version 1 -> 2) moves them to the new `LegacyAssetTraps` map, where nothing is added anymore
-      and claims keep minting them back until the map empties. The migration also funds the trap
-      account with the native existential deposit (minted, the only issuance change).
+      into the trap account. They are not moved: they stay in the `AssetTraps` storage map,
+      which is now called `LegacyAssetTraps` in code (it keeps the `AssetTraps` storage prefix).
+      Nothing is added to it anymore, and its traps are claimed by minting them back, as before.
+      New traps are recorded in the new `HeldAssetTraps` storage map. Tools that look traps up by
+      storage name should read `HeldAssetTraps` for new traps and `AssetTraps` for legacy ones.
+      `Pallet::asset_trap` is renamed to `Pallet::held_asset_trap` and reads `HeldAssetTraps`;
+      `Pallet::legacy_asset_trap` reads the legacy traps.
+
+      Legacy traps are deprecated and will be fully removed by December 2027, including any
+      assets still unclaimed in them. `LegacyAssetTraps` and `Pallet::legacy_asset_trap` are
+      marked `#[deprecated]`, and the storage item's deprecation is also included in the runtime
+      metadata.
+
+      `pallet_xcm::migration::v2::MigrateToV2<Runtime>` (pallet storage version 1 -> 2) funds
+      the trap account with the native existential deposit (minted, the only issuance change).
+      It doesn't touch the existing traps, so its cost doesn't depend on how many there are.
 
       Runtimes must add `type TrapAccountLocation` to their `pallet_xcm::Config`
       (`pallet_xcm::AccountId32TrapLocation` for chains with 32-byte account ids), fund that
@@ -26,6 +38,12 @@ doc:
 
   - audience: Runtime User
     description: |
+      Assets trapped before this upgrade can be claimed as before, but these legacy traps are
+      deprecated: they will be fully removed by December 2027, including any assets still
+      unclaimed in them. Claim them before then. Legacy traps are listed under the `AssetTraps`
+      storage item, while assets trapped from now on are listed under `HeldAssetTraps` and are
+      not affected.
+
       Issuers of non-sufficient `pallet_assets` assets: the trap account can only hold
       `frame_system::Config::MaxConsumers` distinct non-sufficient assets through consumer
       references, so to make your asset reliably recoverable from traps, create its account for
