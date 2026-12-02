@@ -52,7 +52,7 @@ use crate::{
 ///
 /// - Channels: `start` is the frontier root before the block's incoming messages, `end` the
 /// frontier after. `start == previous end` holds by construction, so the chain check is free.
-/// - Register and event reads: `start` is the root of the frontier before the read's payloads, and
+/// - Register reads: `start` is the root of the frontier before the read's payloads, and
 /// `end` is the frontier after appending them. Contexts can skip leaves between blocks, so a skip
 /// is a gap and must be proven forward.
 ///
