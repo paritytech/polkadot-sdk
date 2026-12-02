@@ -18491,7 +18491,6 @@ dependencies = [
  "sc-utils 14.0.0",
  "sc-virtualization",
  "slot-range-helper",
- "sp-additional-data",
  "sp-api 26.0.0",
  "sp-api-proc-macro 15.0.0",
  "sp-application-crypto 30.0.0",

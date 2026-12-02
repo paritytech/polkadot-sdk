@@ -13,5 +13,3 @@ doc:
 crates:
 - name: sp-additional-data
   bump: patch
-- name: polkadot-sdk
-  bump: minor
