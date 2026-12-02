@@ -70,3 +70,8 @@ name = "enforce_limits"
 path = "benches/enforce_limits.rs"
 harness = false
 required-features = []
+
+[[bench]]
+name = "replay_selectivity"
+harness = false
+required-features = []
