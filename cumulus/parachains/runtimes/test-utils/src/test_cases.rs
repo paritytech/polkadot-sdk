@@ -433,9 +433,8 @@ pub fn pallet_xcm_trap_account_migration_works<Runtime>(
 			}
 			assert_eq!(issuance(), issuance_before + amount);
 			<Xcm<Runtime> as DropAssets>::drop_assets(&origin, holding, &context);
-			let hash =
-				BlakeTwo256::hash_of(&(origin.clone(), VersionedAssets::from(assets.clone())));
-			assert_eq!(pallet_xcm::HeldAssetTraps::<Runtime>::get(hash), 1);
+			let relay_token = AssetId(Parent.into());
+			assert_eq!(Xcm::<Runtime>::held_asset_trap(&origin, &relay_token), amount);
 			assert!(pallet_xcm::LegacyAssetTraps::<Runtime>::iter().next().is_none());
 			assert_eq!(free(&trap_account), ed + amount);
 			assert_eq!(sum_of_balances::<Runtime>(), issuance_before + amount);
@@ -448,7 +447,7 @@ pub fn pallet_xcm_trap_account_migration_works<Runtime>(
 			)
 			.expect("trapped assets are held by the trap account");
 			assert!(claimed.ensure_contains(&assets).is_ok());
-			assert_eq!(pallet_xcm::HeldAssetTraps::<Runtime>::get(hash), 0);
+			assert_eq!(Xcm::<Runtime>::held_asset_trap(&origin, &relay_token), 0);
 			assert_eq!(free(&trap_account), ed);
 			assert_eq!(issuance(), issuance_before + amount);
 			deposit(claimed);

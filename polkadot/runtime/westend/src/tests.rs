@@ -467,7 +467,7 @@ fn pallet_xcm_trap_account_migration_works() {
 		assert_eq!(<Balances as Inspect<AccountId>>::balance(&trap_account), ed);
 		// Only the existential deposit was issued.
 		assert_eq!(<Balances as Inspect<AccountId>>::total_issuance(), issuance_before + ed);
-		assert_eq!(pallet_xcm::HeldAssetTraps::<Runtime>::get(hash), 0);
+		assert!(pallet_xcm::HeldAssetTraps::<Runtime>::iter().next().is_none());
 		assert_eq!(pallet_xcm::LegacyAssetTraps::<Runtime>::get(hash), 1);
 
 		// The legacy trap is claimable through its v4 ticket. The claim mints back the amount the

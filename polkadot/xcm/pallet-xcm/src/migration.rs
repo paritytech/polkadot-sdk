@@ -463,13 +463,13 @@ pub mod v2 {
 	//! cannot be moved into the trap account, since only the hash of each `(origin, assets)` pair
 	//! is recorded. They stay where they are, without needing a migration:
 	//! [`crate::LegacyAssetTraps`] uses the `AssetTraps` storage prefix they were recorded under,
-	//! and new traps are recorded in [`crate::HeldAssetTraps`]. Legacy traps stay claimable the old
-	//! way.
+	//! and new traps are recorded in [`crate::HeldAssetTraps`] and
+	//! [`crate::HeldNonFungibleAssetTraps`]. Legacy traps stay claimable the old way.
 
 	use super::*;
 	#[cfg(feature = "try-runtime")]
 	#[allow(deprecated)]
-	use crate::{BalanceOf, HeldAssetTraps, LegacyAssetTraps};
+	use crate::{BalanceOf, HeldAssetTraps, HeldNonFungibleAssetTraps, LegacyAssetTraps};
 	#[cfg(feature = "try-runtime")]
 	use alloc::vec::Vec;
 	use frame_support::traits::Currency;
@@ -525,8 +525,9 @@ pub mod v2 {
 			let trap_account = Pallet::<T>::trap_account()
 				.ok_or("`TrapAccountLocation` does not convert to an account")?;
 			ensure!(
-				HeldAssetTraps::<T>::iter_keys().next().is_none(),
-				"`HeldAssetTraps` is not empty before the upgrade"
+				HeldAssetTraps::<T>::iter_keys().next().is_none() &&
+					HeldNonFungibleAssetTraps::<T>::iter_keys().next().is_none(),
+				"held asset traps exist before the upgrade"
 			);
 			let mut legacy: Vec<(H256, u32)> = LegacyAssetTraps::<T>::iter().collect();
 			legacy.sort();
@@ -547,8 +548,9 @@ pub mod v2 {
 			legacy.sort();
 			ensure!(legacy == legacy_before, "`LegacyAssetTraps` changed during the upgrade");
 			ensure!(
-				HeldAssetTraps::<T>::iter_keys().next().is_none(),
-				"`HeldAssetTraps` is not empty"
+				HeldAssetTraps::<T>::iter_keys().next().is_none() &&
+					HeldNonFungibleAssetTraps::<T>::iter_keys().next().is_none(),
+				"held asset traps exist after the upgrade"
 			);
 			Pallet::<T>::try_state_trap_account()?;
 			let topped_up = T::Currency::minimum_balance().saturating_sub(free_before);
