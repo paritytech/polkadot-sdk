@@ -1,107 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796232447378,
+  "lastUpdate": 1796235450789,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "approval-voting-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "marian@parity.io",
-            "name": "Marian Radu",
-            "username": "marian-radu"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "8f3592abc64aee813b97915feb001d6632c4729c",
-          "message": "pallet-revive: skip non-existent accounts in batch_map_accounts (#12179)\n\n## Summary\n\n`batch_map_accounts` now skips non-existing accounts in addition to\neth-derived accounts. Without this, any caller could permanently insert\n`OriginalAccount` entries for arbitrary 32-byte values with no\n`frame_system::Account` backing them, without paying any fees, and with\nno way to clean them up. The proportion check still uses the original\nbatch length, so padding with skipped entries cannot reach the 90%\nfree-tx threshold.\n\n`map_no_deposit` is renamed to `map_no_deposit_unchecked` with a doc\nspelling out the precondition.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-25T16:31:03Z",
-          "tree_id": "ac76e710ca8f302d4c91277a41c73f46bcd56b8f",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/8f3592abc64aee813b97915feb001d6632c4729c"
-        },
-        "date": 1779732242206,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 63628.83,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 52941.5,
-            "unit": "KiB"
-          },
-          {
-            "name": "approval-distribution/test-environment",
-            "value": 0.000032677519999999995,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-gather-signatures",
-            "value": 0.005925054020000006,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
-            "value": 0.8072532511699693,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 4.673742075322704,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting/test-environment",
-            "value": 0.00003220124,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution",
-            "value": 0.000032677519999999995,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-2",
-            "value": 2.8509587707200006,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-0",
-            "value": 2.81864300421,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting",
-            "value": 0.00003220124,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-1",
-            "value": 2.760317677059999,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-3",
-            "value": 2.77970469321,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-db",
-            "value": 2.4527051643199935,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel",
-            "value": 14.47550761470996,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -49499,6 +49400,105 @@ window.BENCHMARK_DATA = {
           {
             "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
             "value": 0.8246784830499754,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "marian@parity.io",
+            "name": "Marian Radu",
+            "username": "marian-radu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "507bf2b4101f6b204c5740ebf401f40f5a45609b",
+          "message": "pallet-revive: cold/hot pricing for calls, transfers, code loads and contract creation, and limits for transfer and send receivers (#12673)\n\n### Summary\nThis PR extends the cold/hot pricing introduced in #12104 to the state\nitems touched by the call opcodes (EVM `CALL`, `STATICCALL`,\n`DELEGATECALL` and the PVM call and delegate-call host functions), a\ncall's value transfer, code loads and contract creation.\n\nEach of these operations now declares, in one place, the state items it\nreads and writes, and the access list tracks their warmth. The operation\nis charged the cold benchmark when any item is cold and the hot\nbenchmark when all are hot.\n\nThis PR also includes #13263. Since a call whose items are all hot is\nnow charged the hot benchmark, the stipend that `transfer()` and\n`send()` give their receiver can pay for more than before, for example a\ncall back into the sender contract. The receiver, and every contract it\ncalls, now cannot write persistent contract storage, move value, or\ncreate or terminate a contract, which the 2300-gas stipend cannot pay\nfor on Ethereum.\n\n### Changes\n1. Access list:\n- `AccessEntry` is now an enum with one variant per kind of state item:\nstorage slot, account state, address mapping, account info, code info\nand code blob.\n- `Access` trait: a group of entries that are warmed and priced\ntogether. Each implementation names the entries it touches and whether\nit reads or writes them.\n- `BuiltinPrecompileExt` API: `warm` and `warmth_of` take an `Access`\ninstead of one storage key, and `slot_access` builds the `Access` of a\nstorage slot. `touch_storage_access` and `peek_storage_access` are\nremoved from the precompile `Ext`, since a precompile outside the pallet\ncharges its own pallet's weights and should not warm entries it has not\npaid for. Such a precompile should charge a contract storage access at\nthe cold price, with `StorageAccessKind::new_persistent_cold()`.\n- `Summarized` and `WarmthSummary`: new structs used for pricing. They\nhold the warmth of each entry and the count of cold and hot ones.\n- `KeyFamily`: new enum with two kinds, `ContractStorageSlot` and\n`PalletStorageSlot`. The access-list overhead of a touch is benchmarked\nper kind, since a pallet storage key, such as an address or a code hash,\nis shorter than a contract storage key and costs less to touch.\n- Size: `MAX_ACCESS_LIST_ENTRIES` goes from 2,048 to 4,096. Its\nworst-case memory is budgeted at 1 KiB per entry, 4 MiB in total.\n`integrity_test` checks that it fits in half of `RuntimeMemory`,\ntogether with the rest of the memory the pallet requires.\n2. Call opcodes: plain and delegate calls each declare the entries they\ntouch, and each has its own hot benchmark (`seal_call_hot`,\n`seal_delegate_call_hot`).\n- A call to an EIP-7702 delegated account whose target is not a deployed\ncontract now pays for the read that checks whether the target is itself\ndelegated.\n3. Value transfers: a transfer is priced separately from the call, with\nits own hot benchmark (`seal_call_transfer_hot`). It pays for creating\nthe callee's `frame_system` account only when that account does not\nexist, whether its entries are cold or hot.\n- A transfer to a precompile always pays the cold price, since\nprecompile accounts are not tracked. It also always pays for creating\nthe account, as before.\n4. Code loads: the two map reads a load makes, code info and code blob,\nare priced together by their own benchmark (`code_load`). The per-byte\ncost of the blob is priced separately, cold or hot by the blob's own\nwarmth.\n- The call and instantiate benchmarks now whitelist the `CodeInfoOf` and\n`PristineCode` keys, so those reads are paid once, by `code_load`. An\ninstantiation from a code hash also pays for writing the code info.\n- `Executable::from_storage` keeps its signature. The warmth-aware load\nis a new `from_storage_with_warmth` method, hidden from the docs, whose\ndefault implementation calls `from_storage`, so code outside the pallet\nthat implements `Executable` needs no change.\n5. Frame entry: for the `call` and `eth_call` dispatchables and their\ndry runs, the call entries of the first frame's target, plus the\ntransfer entries when the call moves value, are prewarmed, since the\nweights of these dispatchables already cover those accesses.\n6. Contract creation: the PVM instantiate host function and the EVM\n`CREATE` and `CREATE2` opcodes register the new contract's entries and\nthe creator's account, charged by `AccessListRegistration`, so a later\ncall to the contract in the same transaction is hot. Code stored by an\nEVM constructor registers its code entries the same way.\n- The registration is charged at its worst case before the constructor\nruns. When the creation ends, the charge is lowered to the price of the\nentries' actual warmth, or to zero if the creation failed or reverted.\n- The instantiate benchmarks (`seal_instantiate`, `evm_instantiate` and\ntheir `_transfer` variants) measure a read of the new address's\n`OriginalAccount`, which the instantiation marks hot without reading it.\n7. Benchmarks: new `_hot` versions of `seal_call`, `seal_delegate_call`,\n`chained_delegation_check` and the two `call_with_*_code_per_byte`\nbenchmarks, plus `seal_call_transfer_hot`, all run with their entries\nwarmed in the access list and their storage keys whitelisted, so those\naccesses and their proof size are not measured.\n- `seal_call_hot`, `seal_call_transfer_hot` and `seal_delegate_call_hot`\nrun under the same conditions as the cold benchmarks: inside an Ethereum\ntransaction, and `seal_call_transfer_hot` with the same transfer as\n`seal_call_transfer_to_existing`.\n- New `code_load` and `chained_delegation_check` benchmarks, and\n`access_list_touch_hot_upgrade` for journaling an upgrade. The touch,\nupgrade and rollback benchmarks also have `address` variants, which\nmeasure the same operations for `PalletStorageSlot` keys, such as\naddresses and code hashes.\n- Each access-list benchmark makes one touch, and a touch is priced as\nthe difference between the full-list benchmark and its base.\n8. Runtime costs: the `RuntimeCosts` variants for calls, transfers and\nstorage now hold the warmth of the entries they price.\n`DelegateCallBase` is removed, and `ChainedDelegationCheck` and\n`AccessListRegistration` are new.\n- `weight_from_warmth_summary` prices every kind of access the same way:\nthe hot benchmark when all of the access's entries are hot, the cold\nbenchmark otherwise, plus the access list's own cost for each entry.\n- `CodeLoadToken` splits into `Flat`, for reading the code info and the\ncode blob, and `Blob`, for the blob's per-byte cost.\n- `access_list_overhead` also includes the cost of recording an entry's\nupgrade from a read to a write, so that a rollback can undo it.\n9. Transfer and send receivers, from #13263: the callee of a call shaped\nlike a `transfer()` or `send()` (an EVM `CALL`, or a PolkaVM `call_evm`\nwithout the `READ_ONLY` flag, that moves value with a gas limit of 0 or\nmoves no value with a gas limit of exactly 2300) is marked\n`stipend_limited`, and every frame it creates inherits the mark.\n- Marked frames cannot move value, create or terminate a contract, or\nwrite persistent contract storage, even a hot slot. The assets,\nasset-conversion, XCM and vesting precompiles return `OutOfGas` from\ntheir state-changing functions in a marked frame. Calls with any other\nexplicit gas limit are not marked, even one below 2300.\n- `ReentrancyProtection::AllowNext` is removed and replaced by the\n`stipend_limited` mark.\n- An EVM `DELEGATECALL` or a PolkaVM `delegate_call_evm` with a gas\nlimit of exactly 2300 gets the stipend and the mark. A `STATICCALL` with\na gas limit of exactly 2300 keeps the stipend and does not set the mark.\n- `PrecompileExt::call` takes a `CallProtections` argument in place of\nits reentrancy protection and `read_only` arguments. In a marked frame,\n`set_storage`, `terminate_caller`, `instantiate` and a value transfer\nthrough `call` return `OutOfGas`; in a read-only frame they return\n`StateChangeDenied`. The new `PrecompileExt::ensure_not_stipend_limited`\nreturns `OutOfGas` in a marked frame, and the four precompiles above\ncall it before changing state.\n- `integrity_test` now computes how many contract storage writes fit the\nblock weight before multiplying by the memory each one uses. Before, it\nscaled a write's weight by that memory first, so it counted contract\nstorage writes as close to zero.\n- The vesting precompile tests no longer need `runtime-benchmarks`, so\nthey run in the regular CI test jobs.\n\n### Behavior changes for deployed contracts\n- A `receive()` that attempts an external call used to run out of the\ngas stipend that `transfer()` and `send()` forward, and revert the whole\ntransfer. A call to a contract whose items are all hot is now cheaper\nand can fit within the stipend, depending on the runtime's weights, on\nhow much of the stipend the receiver uses before the call, and on the\nsize of the called contract's code. On Ethereum, since EIP-2929, a warm\n`CALL` costs 100 gas.\n- The receiver of a `transfer()` or `send()`, and every contract it\ncalls, now halts on the EVM or traps on PolkaVM when it writes\npersistent contract storage, moves value, or creates or terminates a\ncontract. Before, these operations went through whenever the stipend's\nweight paid for them. The same holds in a delegate call with a gas limit\nof exactly 2300. The receiver may now also call back into its sender\nafter a zero-value `transfer()` or `send()`, as may the callee of a\n2300-gas `STATICCALL`.\n- A contract creation now sets aside the worst-case weight of\nregistering the new contract in the access list before the constructor\nruns, so the constructor gets that much less weight. When the creation\nends, the caller gets back the part of that weight the registration did\nnot use, or all of it if the creation failed or reverted, even when the\nconstructor used up all of its own weight.\n\n### Behavior changes for users\n- The `call` and `instantiate` dispatchables used to include the reads\nof the contract's code info and code blob in their own weight. Now those\nreads are charged to the `weight_limit`, with the weight of the\n`code_load` benchmark, so a limit that was just enough before can be too\nlow and should be estimated again with a dry run.\n\n### Known issues and follow-ups\n- Price a cold code load as the difference between the cold and warm\nruns of `seal_call` and `seal_instantiate`, instead of using the\nseparate `code_load` benchmark, which overcharges the proof size.\n- Extend cold/hot pricing to `BALANCE`, `EXTCODESIZE`, `EXTCODEHASH`.\n- #13474 checks the entries each access names against the keys the\noperation actually reads and writes, for calls, transfers, code loads\nand contract creation, on both VMs.\n- The two VMs diverge on a call denied at maximum depth, as the EVM\npushes 0 and continues while the PVM traps. Both warm the target before\nthe depth check, so on the EVM the target stays hot and on the PVM the\ntrapped frame's rollback drops the warmth.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-02T16:06:09Z",
+          "tree_id": "ea1523c71f5022ca4132242ff491e63885d600e3",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/507bf2b4101f6b204c5740ebf401f40f5a45609b"
+        },
+        "date": 1796235411153,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 52944.40000000001,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 63571.829999999994,
+            "unit": "KiB"
+          },
+          {
+            "name": "approval-voting",
+            "value": 0.00002009464,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-1",
+            "value": 2.6420212450999987,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 4.384317312582898,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting/test-environment",
+            "value": 0.00002009464,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-gather-signatures",
+            "value": 0.005048637180000002,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution",
+            "value": 0.00001989853,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel",
+            "value": 13.958966369059965,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-0",
+            "value": 2.6820786829199994,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-2",
+            "value": 2.703561179260003,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-3",
+            "value": 2.661444094489999,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-db",
+            "value": 2.4277671839099932,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
+            "value": 0.8370453461999711,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution/test-environment",
+            "value": 0.00001989853,
             "unit": "seconds"
           }
         ]
