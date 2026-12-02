@@ -521,8 +521,6 @@ impl<B: ChainApi, L: EventHandler<B>> ValidatedPool<B, L> {
 			// we store last validation result (i.e. the pool entry) in txs_to_resubmit
 			let mut initial_statuses = HashMap::new();
 			let mut txs_to_resubmit = Vec::with_capacity(updated_transactions.len());
-			// we walk the hashes in their original order and remove entries with `swap_remove`,
-			// because `shift_remove` moves every remaining entry and makes this loop quadratic.
 			let hashes = updated_transactions.keys().cloned().collect::<Vec<_>>();
 			for hash in hashes {
 				if !updated_transactions.contains_key(&hash) {
