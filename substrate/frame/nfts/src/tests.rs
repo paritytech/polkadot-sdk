@@ -626,7 +626,7 @@ fn transfer_owner_should_work() {
 
 		assert_ok!(Nfts::transfer_ownership(RuntimeOrigin::signed(account(1)), 0, account(2)));
 		assert_eq!(System::consumers(&account(2)), 1); // one consumer is added due to deposit
-													   // repatriation
+												 // repatriation
 
 		assert_eq!(collections(), vec![(account(2), 0)]);
 		assert_eq!(Balances::total_balance(&account(1)), 98);
@@ -3475,11 +3475,11 @@ fn pre_signed_mints_should_work() {
 		assert_eq!(deposit.amount, 3);
 
 		assert_eq!(Balances::free_balance(&user_0), 100 - 2 + 10); // 2 - collection deposit, 10 -
-																   // mint price
+															 // mint price
 		assert_eq!(Balances::free_balance(&user_2), 100 - 1 - 3 - 6 - 10); // 1 - item deposit, 3 -
-																		   // metadata, 6 -
-																		   // attributes, 10 - mint
-																		   // price
+																	 // metadata, 6 -
+																	 // attributes, 10 - mint
+																	 // price
 
 		assert_noop!(
 			Nfts::mint_pre_signed(
@@ -3655,7 +3655,7 @@ fn pre_signed_attributes_should_work() {
 		assert_eq!(deposit.amount, 3);
 
 		assert_eq!(Balances::free_balance(&user_1), 100 - 2 - 1); // 2 - collection deposit, 1 -
-																  // item deposit
+															// item deposit
 		assert_eq!(Balances::free_balance(&user_2), 100 - 6); // 6 - attributes
 
 		// validate the deposit gets returned on attribute update from collection's owner
