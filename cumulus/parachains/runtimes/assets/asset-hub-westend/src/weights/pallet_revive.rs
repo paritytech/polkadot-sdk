@@ -1058,17 +1058,15 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	}
 	/// The range of component `t` is `[0, 4]`.
 	/// The range of component `n` is `[0, 65536]`.
-	fn seal_deposit_event(t: u32, n: u32, ) -> Weight {
+	fn seal_deposit_event(_t: u32, n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 13_864_000 picoseconds.
-		Weight::from_parts(147_594, 0)
+		// Minimum execution time: 13_917_000 picoseconds.
+		Weight::from_parts(14_307_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 62_258
-			.saturating_add(Weight::from_parts(1_631_068, 0).saturating_mul(t.into()))
-			// Standard Error: 4
-			.saturating_add(Weight::from_parts(1_566, 0).saturating_mul(n.into()))
+			// Standard Error: 2
+			.saturating_add(Weight::from_parts(1_547, 0).saturating_mul(n.into()))
 	}
 	/// Storage: `Skipped::Metadata` (r:0 w:0)
 	/// Proof: `Skipped::Metadata` (`max_values`: None, `max_size`: None, mode: `Measured`)
