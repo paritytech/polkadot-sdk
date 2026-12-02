@@ -1,7 +1,6 @@
 [package]
 name = "sp-additional-data"
 version = "0.1.0"
-publish = false
 license = "Apache-2.0"
 authors.workspace = true
 edition.workspace = true
