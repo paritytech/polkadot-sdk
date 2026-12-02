@@ -1,0 +1,9 @@
+title: 'statement-store: benchmark the replay time of filters of growing selectivity'
+doc:
+- audience: Node Dev
+  description: |-
+    A benchmark of the time until a newly attached filter finishes replaying, for filters that
+    match 8 statements, 100 statements, about 10% of the store and the whole store.
+crates:
+- name: sc-statement-store
+  bump: patch
