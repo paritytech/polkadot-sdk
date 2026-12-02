@@ -297,23 +297,28 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#147 id=147 data-nosnippet>147</a>		ItemConfigOf::&lt;T, I&gt;::try_mutate(collection, item, |maybe_config| {
 <a href=#148 id=148 data-nosnippet>148</a>			<span class="kw">let </span>config = maybe_config.as_mut().ok_or(Error::&lt;T, I&gt;::UnknownItem)<span class="question-mark">?</span>;
 <a href=#149 id=149 data-nosnippet>149</a>
-<a href=#150 id=150 data-nosnippet>150</a>			<span class="kw">if </span>lock_metadata {
-<a href=#151 id=151 data-nosnippet>151</a>				config.disable_setting(ItemSetting::UnlockedMetadata);
-<a href=#152 id=152 data-nosnippet>152</a>			}
-<a href=#153 id=153 data-nosnippet>153</a>			<span class="kw">if </span>lock_attributes {
-<a href=#154 id=154 data-nosnippet>154</a>				config.disable_setting(ItemSetting::UnlockedAttributes);
-<a href=#155 id=155 data-nosnippet>155</a>			}
-<a href=#156 id=156 data-nosnippet>156</a>
-<a href=#157 id=157 data-nosnippet>157</a>			<span class="self">Self</span>::deposit_event(Event::&lt;T, I&gt;::ItemPropertiesLocked {
-<a href=#158 id=158 data-nosnippet>158</a>				collection,
-<a href=#159 id=159 data-nosnippet>159</a>				item,
-<a href=#160 id=160 data-nosnippet>160</a>				lock_metadata,
-<a href=#161 id=161 data-nosnippet>161</a>				lock_attributes,
-<a href=#162 id=162 data-nosnippet>162</a>			});
-<a href=#163 id=163 data-nosnippet>163</a>			<span class="prelude-val">Ok</span>(())
-<a href=#164 id=164 data-nosnippet>164</a>		})
-<a href=#165 id=165 data-nosnippet>165</a>	}
-<a href=#166 id=166 data-nosnippet>166</a>}
+<a href=#150 id=150 data-nosnippet>150</a>			<span class="kw">let </span>lock_metadata =
+<a href=#151 id=151 data-nosnippet>151</a>				lock_metadata &amp;&amp; config.is_setting_enabled(ItemSetting::UnlockedMetadata);
+<a href=#152 id=152 data-nosnippet>152</a>			<span class="kw">let </span>lock_attributes =
+<a href=#153 id=153 data-nosnippet>153</a>				lock_attributes &amp;&amp; config.is_setting_enabled(ItemSetting::UnlockedAttributes);
+<a href=#154 id=154 data-nosnippet>154</a>
+<a href=#155 id=155 data-nosnippet>155</a>			<span class="kw">if </span>lock_metadata {
+<a href=#156 id=156 data-nosnippet>156</a>				config.disable_setting(ItemSetting::UnlockedMetadata);
+<a href=#157 id=157 data-nosnippet>157</a>			}
+<a href=#158 id=158 data-nosnippet>158</a>			<span class="kw">if </span>lock_attributes {
+<a href=#159 id=159 data-nosnippet>159</a>				config.disable_setting(ItemSetting::UnlockedAttributes);
+<a href=#160 id=160 data-nosnippet>160</a>			}
+<a href=#161 id=161 data-nosnippet>161</a>
+<a href=#162 id=162 data-nosnippet>162</a>			<span class="self">Self</span>::deposit_event(Event::&lt;T, I&gt;::ItemPropertiesLocked {
+<a href=#163 id=163 data-nosnippet>163</a>				collection,
+<a href=#164 id=164 data-nosnippet>164</a>				item,
+<a href=#165 id=165 data-nosnippet>165</a>				lock_metadata,
+<a href=#166 id=166 data-nosnippet>166</a>				lock_attributes,
+<a href=#167 id=167 data-nosnippet>167</a>			});
+<a href=#168 id=168 data-nosnippet>168</a>			<span class="prelude-val">Ok</span>(())
+<a href=#169 id=169 data-nosnippet>169</a>		})
+<a href=#170 id=170 data-nosnippet>170</a>	}
+<a href=#171 id=171 data-nosnippet>171</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

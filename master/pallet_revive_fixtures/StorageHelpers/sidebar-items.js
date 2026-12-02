@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["StorageHelpersCalls"],"struct":["clearStorageCall","clearStorageReturn","takeStorageCall","takeStorageReturn","transientValueCall","transientValueReturn","writeTransientCall","writeTransientReturn"]};

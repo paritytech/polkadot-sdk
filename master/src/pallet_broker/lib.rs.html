@@ -1257,15 +1257,22 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#1107 id=1107 data-nosnippet>1107</a>			<span class="prelude-val">Ok</span>(())
 <a href=#1108 id=1108 data-nosnippet>1108</a>		}
 <a href=#1109 id=1109 data-nosnippet>1109</a>
-<a href=#1110 id=1110 data-nosnippet>1110</a>		<span class="attr">#[pallet::call_index(<span class="number">99</span>)]
-<a href=#1111 id=1111 data-nosnippet>1111</a>		#[pallet::weight(T::WeightInfo::swap_leases())]
-<a href=#1112 id=1112 data-nosnippet>1112</a>		</span><span class="kw">pub fn </span>swap_leases(origin: OriginFor&lt;T&gt;, id: TaskId, other: TaskId) -&gt; DispatchResult {
-<a href=#1113 id=1113 data-nosnippet>1113</a>			T::AdminOrigin::ensure_origin_or_root(origin)<span class="question-mark">?</span>;
-<a href=#1114 id=1114 data-nosnippet>1114</a>			<span class="self">Self</span>::do_swap_leases(id, other)<span class="question-mark">?</span>;
-<a href=#1115 id=1115 data-nosnippet>1115</a>			<span class="prelude-val">Ok</span>(())
-<a href=#1116 id=1116 data-nosnippet>1116</a>		}
-<a href=#1117 id=1117 data-nosnippet>1117</a>	}
-<a href=#1118 id=1118 data-nosnippet>1118</a>}
+<a href=#1110 id=1110 data-nosnippet>1110</a>		<span class="doccomment">/// Swap the leases of two tasks.
+<a href=#1111 id=1111 data-nosnippet>1111</a>		///
+<a href=#1112 id=1112 data-nosnippet>1112</a>		/// Every lease held by task `id` is reassigned to task `other` and vice versa.
+<a href=#1113 id=1113 data-nosnippet>1113</a>		///
+<a href=#1114 id=1114 data-nosnippet>1114</a>		/// - `origin`: Must be Root or pass `AdminOrigin`.
+<a href=#1115 id=1115 data-nosnippet>1115</a>		/// - `id`: The first task whose leases should be swapped.
+<a href=#1116 id=1116 data-nosnippet>1116</a>		/// - `other`: The second task whose leases should be swapped.
+<a href=#1117 id=1117 data-nosnippet>1117</a>		</span><span class="attr">#[pallet::call_index(<span class="number">99</span>)]
+<a href=#1118 id=1118 data-nosnippet>1118</a>		#[pallet::weight(T::WeightInfo::swap_leases())]
+<a href=#1119 id=1119 data-nosnippet>1119</a>		</span><span class="kw">pub fn </span>swap_leases(origin: OriginFor&lt;T&gt;, id: TaskId, other: TaskId) -&gt; DispatchResult {
+<a href=#1120 id=1120 data-nosnippet>1120</a>			T::AdminOrigin::ensure_origin_or_root(origin)<span class="question-mark">?</span>;
+<a href=#1121 id=1121 data-nosnippet>1121</a>			<span class="self">Self</span>::do_swap_leases(id, other)<span class="question-mark">?</span>;
+<a href=#1122 id=1122 data-nosnippet>1122</a>			<span class="prelude-val">Ok</span>(())
+<a href=#1123 id=1123 data-nosnippet>1123</a>		}
+<a href=#1124 id=1124 data-nosnippet>1124</a>	}
+<a href=#1125 id=1125 data-nosnippet>1125</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

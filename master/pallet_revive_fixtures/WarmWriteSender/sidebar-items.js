@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["WarmWriteSenderCalls"],"struct":["counterCall","counterReturn","isWarmDelegateCallDeniedCall","isWarmDelegateCallDeniedReturn","isWarmStaticReadDeniedCall","isWarmStaticReadDeniedReturn","isWarmWriteDeniedCall","isWarmWriteDeniedReturn","isWarmWriteDeniedWithGasCall","isWarmWriteDeniedWithGasReturn"]};

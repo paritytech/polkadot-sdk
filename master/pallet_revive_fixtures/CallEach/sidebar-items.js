@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["CallEachCalls"],"struct":["callEachCall","callEachReturn"]};

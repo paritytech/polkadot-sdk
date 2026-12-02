@@ -271,377 +271,396 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#121 id=121 data-nosnippet>121</a>
 <a href=#122 id=122 data-nosnippet>122</a>	<span class="doccomment">/// Same as [HostFn::call] but receives the one-dimensional EVM gas argument.
 <a href=#123 id=123 data-nosnippet>123</a>	///
-<a href=#124 id=124 data-nosnippet>124</a>	/// Adds the EVM gas stipend for non-zero value calls.
-<a href=#125 id=125 data-nosnippet>125</a>	///
-<a href=#126 id=126 data-nosnippet>126</a>	/// If gas is `u64::MAX`, the call sets no gas limit of its own.
-<a href=#127 id=127 data-nosnippet>127</a>	</span><span class="kw">fn </span>call_evm(
-<a href=#128 id=128 data-nosnippet>128</a>		flags: CallFlags,
-<a href=#129 id=129 data-nosnippet>129</a>		callee: <span class="kw-2">&amp;</span>[u8; <span class="number">20</span>],
-<a href=#130 id=130 data-nosnippet>130</a>		gas: u64,
-<a href=#131 id=131 data-nosnippet>131</a>		value: <span class="kw-2">&amp;</span>[u8; <span class="number">32</span>],
-<a href=#132 id=132 data-nosnippet>132</a>		input_data: <span class="kw-2">&amp;</span>[u8],
-<a href=#133 id=133 data-nosnippet>133</a>		output: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;mut &amp;mut </span>[u8]&gt;,
-<a href=#134 id=134 data-nosnippet>134</a>	) -&gt; <span class="prelude-ty">Result</span>;
-<a href=#135 id=135 data-nosnippet>135</a>
-<a href=#136 id=136 data-nosnippet>136</a>	<span class="doccomment">/// Stores the address of the caller into the supplied buffer.
-<a href=#137 id=137 data-nosnippet>137</a>	///
-<a href=#138 id=138 data-nosnippet>138</a>	/// If this is a top-level call (i.e. initiated by an extrinsic) the origin address of the
-<a href=#139 id=139 data-nosnippet>139</a>	/// extrinsic will be returned. Otherwise, if this call is initiated by another contract then
-<a href=#140 id=140 data-nosnippet>140</a>	/// the address of the contract will be returned.
-<a href=#141 id=141 data-nosnippet>141</a>	///
-<a href=#142 id=142 data-nosnippet>142</a>	/// If there is no address associated with the caller (e.g. because the caller is root) then
-<a href=#143 id=143 data-nosnippet>143</a>	/// it traps with `BadOrigin`.
-<a href=#144 id=144 data-nosnippet>144</a>	///
-<a href=#145 id=145 data-nosnippet>145</a>	/// # Parameters
-<a href=#146 id=146 data-nosnippet>146</a>	///
-<a href=#147 id=147 data-nosnippet>147</a>	/// - `output`: A reference to the output data buffer to write the caller address.
-<a href=#148 id=148 data-nosnippet>148</a>	</span><span class="kw">fn </span>caller(output: <span class="kw-2">&amp;mut </span>[u8; <span class="number">20</span>]);
-<a href=#149 id=149 data-nosnippet>149</a>
-<a href=#150 id=150 data-nosnippet>150</a>	<span class="doccomment">/// Stores the origin address (initator of the call stack) into the supplied buffer.
-<a href=#151 id=151 data-nosnippet>151</a>	///
-<a href=#152 id=152 data-nosnippet>152</a>	/// If there is no address associated with the origin (e.g. because the origin is root) then
-<a href=#153 id=153 data-nosnippet>153</a>	/// it traps with `BadOrigin`. This can only happen through on-chain governance actions or
-<a href=#154 id=154 data-nosnippet>154</a>	/// customized runtimes.
-<a href=#155 id=155 data-nosnippet>155</a>	///
-<a href=#156 id=156 data-nosnippet>156</a>	/// # Parameters
-<a href=#157 id=157 data-nosnippet>157</a>	///
-<a href=#158 id=158 data-nosnippet>158</a>	/// - `output`: A reference to the output data buffer to write the origin's address.
-<a href=#159 id=159 data-nosnippet>159</a>	</span><span class="kw">fn </span>origin(output: <span class="kw-2">&amp;mut </span>[u8; <span class="number">20</span>]);
-<a href=#160 id=160 data-nosnippet>160</a>
-<a href=#161 id=161 data-nosnippet>161</a>	<span class="doccomment">/// Retrieve the code hash for a specified contract address.
-<a href=#162 id=162 data-nosnippet>162</a>	///
-<a href=#163 id=163 data-nosnippet>163</a>	/// # Parameters
-<a href=#164 id=164 data-nosnippet>164</a>	///
-<a href=#165 id=165 data-nosnippet>165</a>	/// - `addr`: The address of the contract.
-<a href=#166 id=166 data-nosnippet>166</a>	/// - `output`: A reference to the output data buffer to write the code hash.
-<a href=#167 id=167 data-nosnippet>167</a>	///
-<a href=#168 id=168 data-nosnippet>168</a>	/// # Note
-<a href=#169 id=169 data-nosnippet>169</a>	///
-<a href=#170 id=170 data-nosnippet>170</a>	/// If `addr` is not a contract but the account exists then the hash of empty data
-<a href=#171 id=171 data-nosnippet>171</a>	/// `0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470` is written,
-<a href=#172 id=172 data-nosnippet>172</a>	/// otherwise `zero`.
-<a href=#173 id=173 data-nosnippet>173</a>	</span><span class="kw">fn </span>code_hash(addr: <span class="kw-2">&amp;</span>[u8; <span class="number">20</span>], output: <span class="kw-2">&amp;mut </span>[u8; <span class="number">32</span>]);
-<a href=#174 id=174 data-nosnippet>174</a>
-<a href=#175 id=175 data-nosnippet>175</a>	<span class="doccomment">/// Returns the code size for a specified contract address.
-<a href=#176 id=176 data-nosnippet>176</a>	///
-<a href=#177 id=177 data-nosnippet>177</a>	/// # Parameters
-<a href=#178 id=178 data-nosnippet>178</a>	///
-<a href=#179 id=179 data-nosnippet>179</a>	/// - `addr`: The address of the contract.
-<a href=#180 id=180 data-nosnippet>180</a>	///
-<a href=#181 id=181 data-nosnippet>181</a>	/// # Note
-<a href=#182 id=182 data-nosnippet>182</a>	///
-<a href=#183 id=183 data-nosnippet>183</a>	/// If `addr` is not a contract the `output` will be zero.
-<a href=#184 id=184 data-nosnippet>184</a>	</span><span class="kw">fn </span>code_size(addr: <span class="kw-2">&amp;</span>[u8; <span class="number">20</span>]) -&gt; u64;
-<a href=#185 id=185 data-nosnippet>185</a>
-<a href=#186 id=186 data-nosnippet>186</a>	<span class="doccomment">/// Execute code in the context (storage, caller, value) of the current contract.
-<a href=#187 id=187 data-nosnippet>187</a>	///
-<a href=#188 id=188 data-nosnippet>188</a>	/// Reentrancy protection is always disabled since the callee is allowed
-<a href=#189 id=189 data-nosnippet>189</a>	/// to modify the callers storage. This makes going through a reentrancy attack
-<a href=#190 id=190 data-nosnippet>190</a>	/// unnecessary for the callee when it wants to exploit the caller.
-<a href=#191 id=191 data-nosnippet>191</a>	///
-<a href=#192 id=192 data-nosnippet>192</a>	/// # Parameters
-<a href=#193 id=193 data-nosnippet>193</a>	///
-<a href=#194 id=194 data-nosnippet>194</a>	/// - `flags`: See [`CallFlags`] for a documentation of the supported flags.
-<a href=#195 id=195 data-nosnippet>195</a>	/// - `address`: The address of the code to be executed. Should be decodable as an
-<a href=#196 id=196 data-nosnippet>196</a>	///   `T::AccountId`. Traps otherwise.
-<a href=#197 id=197 data-nosnippet>197</a>	/// - `ref_time_limit`: how much *ref_time* Weight to devote to the execution, capped at the
-<a href=#198 id=198 data-nosnippet>198</a>	///   callee's share under the EIP-150 63/64 rule.
-<a href=#199 id=199 data-nosnippet>199</a>	/// - `proof_size_limit`: how much *proof_size* Weight to devote to the execution, capped at the
-<a href=#200 id=200 data-nosnippet>200</a>	///   callee's share under the EIP-150 63/64 rule.
-<a href=#201 id=201 data-nosnippet>201</a>	/// - `deposit_limit`: The storage deposit limit for the delegate call. The call gets the
-<a href=#202 id=202 data-nosnippet>202</a>	///   smaller of this limit and 63/64 of the storage deposit the caller has left.
-<a href=#203 id=203 data-nosnippet>203</a>	/// - `input`: The input data buffer used to call the contract.
-<a href=#204 id=204 data-nosnippet>204</a>	/// - `output`: A reference to the output data buffer to write the call output buffer. If `None`
-<a href=#205 id=205 data-nosnippet>205</a>	///   is provided then the output buffer is not copied.
-<a href=#206 id=206 data-nosnippet>206</a>	///
-<a href=#207 id=207 data-nosnippet>207</a>	/// # Errors
-<a href=#208 id=208 data-nosnippet>208</a>	///
-<a href=#209 id=209 data-nosnippet>209</a>	/// An error means that the call wasn't successful and no output buffer is returned unless
-<a href=#210 id=210 data-nosnippet>210</a>	/// stated otherwise.
-<a href=#211 id=211 data-nosnippet>211</a>	///
-<a href=#212 id=212 data-nosnippet>212</a>	/// - [CalleeReverted][`crate::ReturnErrorCode::CalleeReverted]: Output buffer is returned.
-<a href=#213 id=213 data-nosnippet>213</a>	/// - [CalleeTrapped][`crate::ReturnErrorCode::CalleeTrapped]
-<a href=#214 id=214 data-nosnippet>214</a>	/// - [OutOfResources][`crate::ReturnErrorCode::OutOfResources]
-<a href=#215 id=215 data-nosnippet>215</a>	</span><span class="kw">fn </span>delegate_call(
-<a href=#216 id=216 data-nosnippet>216</a>		flags: CallFlags,
-<a href=#217 id=217 data-nosnippet>217</a>		address: <span class="kw-2">&amp;</span>[u8; <span class="number">20</span>],
-<a href=#218 id=218 data-nosnippet>218</a>		ref_time_limit: u64,
-<a href=#219 id=219 data-nosnippet>219</a>		proof_size_limit: u64,
-<a href=#220 id=220 data-nosnippet>220</a>		deposit_limit: <span class="kw-2">&amp;</span>[u8; <span class="number">32</span>],
-<a href=#221 id=221 data-nosnippet>221</a>		input_data: <span class="kw-2">&amp;</span>[u8],
-<a href=#222 id=222 data-nosnippet>222</a>		output: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;mut &amp;mut </span>[u8]&gt;,
-<a href=#223 id=223 data-nosnippet>223</a>	) -&gt; <span class="prelude-ty">Result</span>;
-<a href=#224 id=224 data-nosnippet>224</a>
-<a href=#225 id=225 data-nosnippet>225</a>	<span class="doccomment">/// Same as [HostFn::delegate_call] but receives the one-dimensional EVM gas argument.
-<a href=#226 id=226 data-nosnippet>226</a>	///
-<a href=#227 id=227 data-nosnippet>227</a>	/// If gas is `u64::MAX`, the call sets no gas limit of its own.
-<a href=#228 id=228 data-nosnippet>228</a>	</span><span class="kw">fn </span>delegate_call_evm(
-<a href=#229 id=229 data-nosnippet>229</a>		flags: CallFlags,
-<a href=#230 id=230 data-nosnippet>230</a>		address: <span class="kw-2">&amp;</span>[u8; <span class="number">20</span>],
-<a href=#231 id=231 data-nosnippet>231</a>		gas: u64,
-<a href=#232 id=232 data-nosnippet>232</a>		input_data: <span class="kw-2">&amp;</span>[u8],
-<a href=#233 id=233 data-nosnippet>233</a>		output: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;mut &amp;mut </span>[u8]&gt;,
-<a href=#234 id=234 data-nosnippet>234</a>	) -&gt; <span class="prelude-ty">Result</span>;
-<a href=#235 id=235 data-nosnippet>235</a>
-<a href=#236 id=236 data-nosnippet>236</a>	<span class="doccomment">/// Deposit a contract event with the data buffer and optional list of topics.
+<a href=#124 id=124 data-nosnippet>124</a>	/// A call shaped like Solidity's `transfer` or `send` (value with a gas of 0, or no value with
+<a href=#125 id=125 data-nosnippet>125</a>	/// a gas of 2300) gets a call stipend: enough weight to run 2300 gas worth of EVM opcodes and
+<a href=#126 id=126 data-nosnippet>126</a>	/// emit one event. It also limits the callee to what the stipend pays for on Ethereum: the
+<a href=#127 id=127 data-nosnippet>127</a>	/// callee, and any contract it calls, cannot write persistent storage, transfer value, or
+<a href=#128 id=128 data-nosnippet>128</a>	/// create or terminate a contract. Such an operation is denied with an out-of-gas error,
+<a href=#129 id=129 data-nosnippet>129</a>	/// matching how it fails on Ethereum. Transient storage still works.
+<a href=#130 id=130 data-nosnippet>130</a>	///
+<a href=#131 id=131 data-nosnippet>131</a>	/// Any other call that transfers value, and a [`CallFlags::READ_ONLY`] call with a gas of 2300,
+<a href=#132 id=132 data-nosnippet>132</a>	/// also get the stipend, but the above limits do not apply.
+<a href=#133 id=133 data-nosnippet>133</a>	///
+<a href=#134 id=134 data-nosnippet>134</a>	/// If gas is `u64::MAX`, the call sets no gas limit of its own.
+<a href=#135 id=135 data-nosnippet>135</a>	</span><span class="kw">fn </span>call_evm(
+<a href=#136 id=136 data-nosnippet>136</a>		flags: CallFlags,
+<a href=#137 id=137 data-nosnippet>137</a>		callee: <span class="kw-2">&amp;</span>[u8; <span class="number">20</span>],
+<a href=#138 id=138 data-nosnippet>138</a>		gas: u64,
+<a href=#139 id=139 data-nosnippet>139</a>		value: <span class="kw-2">&amp;</span>[u8; <span class="number">32</span>],
+<a href=#140 id=140 data-nosnippet>140</a>		input_data: <span class="kw-2">&amp;</span>[u8],
+<a href=#141 id=141 data-nosnippet>141</a>		output: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;mut &amp;mut </span>[u8]&gt;,
+<a href=#142 id=142 data-nosnippet>142</a>	) -&gt; <span class="prelude-ty">Result</span>;
+<a href=#143 id=143 data-nosnippet>143</a>
+<a href=#144 id=144 data-nosnippet>144</a>	<span class="doccomment">/// Stores the address of the caller into the supplied buffer.
+<a href=#145 id=145 data-nosnippet>145</a>	///
+<a href=#146 id=146 data-nosnippet>146</a>	/// If this is a top-level call (i.e. initiated by an extrinsic) the origin address of the
+<a href=#147 id=147 data-nosnippet>147</a>	/// extrinsic will be returned. Otherwise, if this call is initiated by another contract then
+<a href=#148 id=148 data-nosnippet>148</a>	/// the address of the contract will be returned.
+<a href=#149 id=149 data-nosnippet>149</a>	///
+<a href=#150 id=150 data-nosnippet>150</a>	/// If there is no address associated with the caller (e.g. because the caller is root) then
+<a href=#151 id=151 data-nosnippet>151</a>	/// it traps with `BadOrigin`.
+<a href=#152 id=152 data-nosnippet>152</a>	///
+<a href=#153 id=153 data-nosnippet>153</a>	/// # Parameters
+<a href=#154 id=154 data-nosnippet>154</a>	///
+<a href=#155 id=155 data-nosnippet>155</a>	/// - `output`: A reference to the output data buffer to write the caller address.
+<a href=#156 id=156 data-nosnippet>156</a>	</span><span class="kw">fn </span>caller(output: <span class="kw-2">&amp;mut </span>[u8; <span class="number">20</span>]);
+<a href=#157 id=157 data-nosnippet>157</a>
+<a href=#158 id=158 data-nosnippet>158</a>	<span class="doccomment">/// Stores the origin address (initator of the call stack) into the supplied buffer.
+<a href=#159 id=159 data-nosnippet>159</a>	///
+<a href=#160 id=160 data-nosnippet>160</a>	/// If there is no address associated with the origin (e.g. because the origin is root) then
+<a href=#161 id=161 data-nosnippet>161</a>	/// it traps with `BadOrigin`. This can only happen through on-chain governance actions or
+<a href=#162 id=162 data-nosnippet>162</a>	/// customized runtimes.
+<a href=#163 id=163 data-nosnippet>163</a>	///
+<a href=#164 id=164 data-nosnippet>164</a>	/// # Parameters
+<a href=#165 id=165 data-nosnippet>165</a>	///
+<a href=#166 id=166 data-nosnippet>166</a>	/// - `output`: A reference to the output data buffer to write the origin's address.
+<a href=#167 id=167 data-nosnippet>167</a>	</span><span class="kw">fn </span>origin(output: <span class="kw-2">&amp;mut </span>[u8; <span class="number">20</span>]);
+<a href=#168 id=168 data-nosnippet>168</a>
+<a href=#169 id=169 data-nosnippet>169</a>	<span class="doccomment">/// Retrieve the code hash for a specified contract address.
+<a href=#170 id=170 data-nosnippet>170</a>	///
+<a href=#171 id=171 data-nosnippet>171</a>	/// # Parameters
+<a href=#172 id=172 data-nosnippet>172</a>	///
+<a href=#173 id=173 data-nosnippet>173</a>	/// - `addr`: The address of the contract.
+<a href=#174 id=174 data-nosnippet>174</a>	/// - `output`: A reference to the output data buffer to write the code hash.
+<a href=#175 id=175 data-nosnippet>175</a>	///
+<a href=#176 id=176 data-nosnippet>176</a>	/// # Note
+<a href=#177 id=177 data-nosnippet>177</a>	///
+<a href=#178 id=178 data-nosnippet>178</a>	/// If `addr` is not a contract but the account exists then the hash of empty data
+<a href=#179 id=179 data-nosnippet>179</a>	/// `0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470` is written,
+<a href=#180 id=180 data-nosnippet>180</a>	/// otherwise `zero`.
+<a href=#181 id=181 data-nosnippet>181</a>	</span><span class="kw">fn </span>code_hash(addr: <span class="kw-2">&amp;</span>[u8; <span class="number">20</span>], output: <span class="kw-2">&amp;mut </span>[u8; <span class="number">32</span>]);
+<a href=#182 id=182 data-nosnippet>182</a>
+<a href=#183 id=183 data-nosnippet>183</a>	<span class="doccomment">/// Returns the code size for a specified contract address.
+<a href=#184 id=184 data-nosnippet>184</a>	///
+<a href=#185 id=185 data-nosnippet>185</a>	/// # Parameters
+<a href=#186 id=186 data-nosnippet>186</a>	///
+<a href=#187 id=187 data-nosnippet>187</a>	/// - `addr`: The address of the contract.
+<a href=#188 id=188 data-nosnippet>188</a>	///
+<a href=#189 id=189 data-nosnippet>189</a>	/// # Note
+<a href=#190 id=190 data-nosnippet>190</a>	///
+<a href=#191 id=191 data-nosnippet>191</a>	/// If `addr` is not a contract the `output` will be zero.
+<a href=#192 id=192 data-nosnippet>192</a>	</span><span class="kw">fn </span>code_size(addr: <span class="kw-2">&amp;</span>[u8; <span class="number">20</span>]) -&gt; u64;
+<a href=#193 id=193 data-nosnippet>193</a>
+<a href=#194 id=194 data-nosnippet>194</a>	<span class="doccomment">/// Execute code in the context (storage, caller, value) of the current contract.
+<a href=#195 id=195 data-nosnippet>195</a>	///
+<a href=#196 id=196 data-nosnippet>196</a>	/// Reentrancy protection is always disabled since the callee is allowed
+<a href=#197 id=197 data-nosnippet>197</a>	/// to modify the callers storage. This makes going through a reentrancy attack
+<a href=#198 id=198 data-nosnippet>198</a>	/// unnecessary for the callee when it wants to exploit the caller.
+<a href=#199 id=199 data-nosnippet>199</a>	///
+<a href=#200 id=200 data-nosnippet>200</a>	/// # Parameters
+<a href=#201 id=201 data-nosnippet>201</a>	///
+<a href=#202 id=202 data-nosnippet>202</a>	/// - `flags`: See [`CallFlags`] for a documentation of the supported flags.
+<a href=#203 id=203 data-nosnippet>203</a>	/// - `address`: The address of the code to be executed. Should be decodable as an
+<a href=#204 id=204 data-nosnippet>204</a>	///   `T::AccountId`. Traps otherwise.
+<a href=#205 id=205 data-nosnippet>205</a>	/// - `ref_time_limit`: how much *ref_time* Weight to devote to the execution, capped at the
+<a href=#206 id=206 data-nosnippet>206</a>	///   callee's share under the EIP-150 63/64 rule.
+<a href=#207 id=207 data-nosnippet>207</a>	/// - `proof_size_limit`: how much *proof_size* Weight to devote to the execution, capped at the
+<a href=#208 id=208 data-nosnippet>208</a>	///   callee's share under the EIP-150 63/64 rule.
+<a href=#209 id=209 data-nosnippet>209</a>	/// - `deposit_limit`: The storage deposit limit for the delegate call. The call gets the
+<a href=#210 id=210 data-nosnippet>210</a>	///   smaller of this limit and 63/64 of the storage deposit the caller has left.
+<a href=#211 id=211 data-nosnippet>211</a>	/// - `input`: The input data buffer used to call the contract.
+<a href=#212 id=212 data-nosnippet>212</a>	/// - `output`: A reference to the output data buffer to write the call output buffer. If `None`
+<a href=#213 id=213 data-nosnippet>213</a>	///   is provided then the output buffer is not copied.
+<a href=#214 id=214 data-nosnippet>214</a>	///
+<a href=#215 id=215 data-nosnippet>215</a>	/// # Errors
+<a href=#216 id=216 data-nosnippet>216</a>	///
+<a href=#217 id=217 data-nosnippet>217</a>	/// An error means that the call wasn't successful and no output buffer is returned unless
+<a href=#218 id=218 data-nosnippet>218</a>	/// stated otherwise.
+<a href=#219 id=219 data-nosnippet>219</a>	///
+<a href=#220 id=220 data-nosnippet>220</a>	/// - [CalleeReverted][`crate::ReturnErrorCode::CalleeReverted]: Output buffer is returned.
+<a href=#221 id=221 data-nosnippet>221</a>	/// - [CalleeTrapped][`crate::ReturnErrorCode::CalleeTrapped]
+<a href=#222 id=222 data-nosnippet>222</a>	/// - [OutOfResources][`crate::ReturnErrorCode::OutOfResources]
+<a href=#223 id=223 data-nosnippet>223</a>	</span><span class="kw">fn </span>delegate_call(
+<a href=#224 id=224 data-nosnippet>224</a>		flags: CallFlags,
+<a href=#225 id=225 data-nosnippet>225</a>		address: <span class="kw-2">&amp;</span>[u8; <span class="number">20</span>],
+<a href=#226 id=226 data-nosnippet>226</a>		ref_time_limit: u64,
+<a href=#227 id=227 data-nosnippet>227</a>		proof_size_limit: u64,
+<a href=#228 id=228 data-nosnippet>228</a>		deposit_limit: <span class="kw-2">&amp;</span>[u8; <span class="number">32</span>],
+<a href=#229 id=229 data-nosnippet>229</a>		input_data: <span class="kw-2">&amp;</span>[u8],
+<a href=#230 id=230 data-nosnippet>230</a>		output: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;mut &amp;mut </span>[u8]&gt;,
+<a href=#231 id=231 data-nosnippet>231</a>	) -&gt; <span class="prelude-ty">Result</span>;
+<a href=#232 id=232 data-nosnippet>232</a>
+<a href=#233 id=233 data-nosnippet>233</a>	<span class="doccomment">/// Same as [HostFn::delegate_call] but receives the one-dimensional EVM gas argument.
+<a href=#234 id=234 data-nosnippet>234</a>	///
+<a href=#235 id=235 data-nosnippet>235</a>	/// With a gas of 2300, the delegate call gets the call stipend and its limits, as described in
+<a href=#236 id=236 data-nosnippet>236</a>	/// [HostFn::call_evm].
 <a href=#237 id=237 data-nosnippet>237</a>	///
-<a href=#238 id=238 data-nosnippet>238</a>	/// # Parameters
-<a href=#239 id=239 data-nosnippet>239</a>	///
-<a href=#240 id=240 data-nosnippet>240</a>	/// - `topics`: At most 4 topics (`NUM_EVENT_TOPICS`).
-<a href=#241 id=241 data-nosnippet>241</a>	/// - `data`: At most 64 KiB (`EVENT_BYTES`).
-<a href=#242 id=242 data-nosnippet>242</a>	///
-<a href=#243 id=243 data-nosnippet>243</a>	/// # Traps
-<a href=#244 id=244 data-nosnippet>244</a>	///
-<a href=#245 id=245 data-nosnippet>245</a>	/// Fails the calling frame if either bound is exceeded. Inside an Ethereum transaction
-<a href=#246 id=246 data-nosnippet>246</a>	/// (`eth_transact`, `eth_substrate_call` and their dry runs) it also fails the frame if the
-<a href=#247 id=247 data-nosnippet>247</a>	/// event would take the transaction's receipt logs past 2 MiB (`MAX_RECEIPT_LOGS_BYTES`). That
-<a href=#248 id=248 data-nosnippet>248</a>	/// depends on the logs the transaction already kept, from any contract or mirrored by the
-<a href=#249 id=249 data-nosnippet>249</a>	/// runtime, not only on this call's arguments. The caller can handle the failure. The receipt
-<a href=#250 id=250 data-nosnippet>250</a>	/// limit does not apply outside an Ethereum transaction, such as under `Revive::call`.
-<a href=#251 id=251 data-nosnippet>251</a>	</span><span class="kw">fn </span>deposit_event(topics: <span class="kw-2">&amp;</span>[[u8; <span class="number">32</span>]], data: <span class="kw-2">&amp;</span>[u8]);
-<a href=#252 id=252 data-nosnippet>252</a>
-<a href=#253 id=253 data-nosnippet>253</a>	<span class="doccomment">/// Retrieve the value under the given key from storage.
-<a href=#254 id=254 data-nosnippet>254</a>	///
-<a href=#255 id=255 data-nosnippet>255</a>	/// The key length must not exceed the maximum defined by the `pallet-revive` parameter.
-<a href=#256 id=256 data-nosnippet>256</a>	///
-<a href=#257 id=257 data-nosnippet>257</a>	/// # Parameters
-<a href=#258 id=258 data-nosnippet>258</a>	/// - `key`: The storage key.
-<a href=#259 id=259 data-nosnippet>259</a>	/// - `output`: A reference to the output data buffer to write the storage entry.
-<a href=#260 id=260 data-nosnippet>260</a>	///
-<a href=#261 id=261 data-nosnippet>261</a>	/// # Errors
-<a href=#262 id=262 data-nosnippet>262</a>	///
-<a href=#263 id=263 data-nosnippet>263</a>	/// [KeyNotFound][`crate::ReturnErrorCode::KeyNotFound]
-<a href=#264 id=264 data-nosnippet>264</a>	</span><span class="kw">fn </span>get_storage(flags: StorageFlags, key: <span class="kw-2">&amp;</span>[u8], output: <span class="kw-2">&amp;mut &amp;mut </span>[u8]) -&gt; <span class="prelude-ty">Result</span>;
-<a href=#265 id=265 data-nosnippet>265</a>
-<a href=#266 id=266 data-nosnippet>266</a>	<span class="doccomment">/// Computes the keccak_256 32-bit hash on the given input buffer.
+<a href=#238 id=238 data-nosnippet>238</a>	/// If gas is `u64::MAX`, the call sets no gas limit of its own.
+<a href=#239 id=239 data-nosnippet>239</a>	</span><span class="kw">fn </span>delegate_call_evm(
+<a href=#240 id=240 data-nosnippet>240</a>		flags: CallFlags,
+<a href=#241 id=241 data-nosnippet>241</a>		address: <span class="kw-2">&amp;</span>[u8; <span class="number">20</span>],
+<a href=#242 id=242 data-nosnippet>242</a>		gas: u64,
+<a href=#243 id=243 data-nosnippet>243</a>		input_data: <span class="kw-2">&amp;</span>[u8],
+<a href=#244 id=244 data-nosnippet>244</a>		output: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;mut &amp;mut </span>[u8]&gt;,
+<a href=#245 id=245 data-nosnippet>245</a>	) -&gt; <span class="prelude-ty">Result</span>;
+<a href=#246 id=246 data-nosnippet>246</a>
+<a href=#247 id=247 data-nosnippet>247</a>	<span class="doccomment">/// Deposit a contract event with the data buffer and optional list of topics.
+<a href=#248 id=248 data-nosnippet>248</a>	///
+<a href=#249 id=249 data-nosnippet>249</a>	/// # Parameters
+<a href=#250 id=250 data-nosnippet>250</a>	///
+<a href=#251 id=251 data-nosnippet>251</a>	/// - `topics`: At most 4 topics (`NUM_EVENT_TOPICS`).
+<a href=#252 id=252 data-nosnippet>252</a>	/// - `data`: At most 64 KiB (`EVENT_BYTES`).
+<a href=#253 id=253 data-nosnippet>253</a>	///
+<a href=#254 id=254 data-nosnippet>254</a>	/// # Traps
+<a href=#255 id=255 data-nosnippet>255</a>	///
+<a href=#256 id=256 data-nosnippet>256</a>	/// Fails the calling frame if either bound is exceeded. Inside an Ethereum transaction
+<a href=#257 id=257 data-nosnippet>257</a>	/// (`eth_transact`, `eth_substrate_call` and their dry runs) it also fails the frame if the
+<a href=#258 id=258 data-nosnippet>258</a>	/// event would take the transaction's receipt logs past 2 MiB (`MAX_RECEIPT_LOGS_BYTES`). That
+<a href=#259 id=259 data-nosnippet>259</a>	/// depends on the logs the transaction already kept, from any contract or mirrored by the
+<a href=#260 id=260 data-nosnippet>260</a>	/// runtime, not only on this call's arguments. The caller can handle the failure. The receipt
+<a href=#261 id=261 data-nosnippet>261</a>	/// limit does not apply outside an Ethereum transaction, such as under `Revive::call`.
+<a href=#262 id=262 data-nosnippet>262</a>	</span><span class="kw">fn </span>deposit_event(topics: <span class="kw-2">&amp;</span>[[u8; <span class="number">32</span>]], data: <span class="kw-2">&amp;</span>[u8]);
+<a href=#263 id=263 data-nosnippet>263</a>
+<a href=#264 id=264 data-nosnippet>264</a>	<span class="doccomment">/// Retrieve the value under the given key from storage.
+<a href=#265 id=265 data-nosnippet>265</a>	///
+<a href=#266 id=266 data-nosnippet>266</a>	/// The key length must not exceed the maximum defined by the `pallet-revive` parameter.
 <a href=#267 id=267 data-nosnippet>267</a>	///
-<a href=#268 id=268 data-nosnippet>268</a>	/// - The `input` and `output` buffer may overlap.
-<a href=#269 id=269 data-nosnippet>269</a>	/// - The output buffer is expected to hold at least 32 bits.
-<a href=#270 id=270 data-nosnippet>270</a>	/// - It is the callers responsibility to provide an output buffer that is large enough to hold
-<a href=#271 id=271 data-nosnippet>271</a>	///   the expected amount of bytes returned by the hash function.
-<a href=#272 id=272 data-nosnippet>272</a>	///
-<a href=#273 id=273 data-nosnippet>273</a>	/// # Parameters
-<a href=#274 id=274 data-nosnippet>274</a>	///
-<a href=#275 id=275 data-nosnippet>275</a>	/// - `input`: The input data buffer.
-<a href=#276 id=276 data-nosnippet>276</a>	/// - `output`: The output buffer to write the hash result to.
-<a href=#277 id=277 data-nosnippet>277</a>	</span><span class="kw">fn </span>hash_keccak_256(input: <span class="kw-2">&amp;</span>[u8], output: <span class="kw-2">&amp;mut </span>[u8; <span class="number">32</span>]);
-<a href=#278 id=278 data-nosnippet>278</a>
-<a href=#279 id=279 data-nosnippet>279</a>	<span class="doccomment">/// Stores the input data passed by the caller into the supplied `output` buffer,
-<a href=#280 id=280 data-nosnippet>280</a>	/// starting from the given input data `offset`.
-<a href=#281 id=281 data-nosnippet>281</a>	///
-<a href=#282 id=282 data-nosnippet>282</a>	/// The `output` buffer is guaranteed to always be fully populated:
-<a href=#283 id=283 data-nosnippet>283</a>	/// - If the call data (starting from the given `offset`) is larger than the `output` buffer,
-<a href=#284 id=284 data-nosnippet>284</a>	///   only what fits into the `output` buffer is written.
-<a href=#285 id=285 data-nosnippet>285</a>	/// - If the `output` buffer size exceeds the call data size (starting from `offset`), remaining
-<a href=#286 id=286 data-nosnippet>286</a>	///   bytes in the `output` buffer are zeroed out.
-<a href=#287 id=287 data-nosnippet>287</a>	/// - If the provided call data `offset` is out-of-bounds, the whole `output` buffer is zeroed
-<a href=#288 id=288 data-nosnippet>288</a>	///   out.
-<a href=#289 id=289 data-nosnippet>289</a>	///
-<a href=#290 id=290 data-nosnippet>290</a>	/// # Note
-<a href=#291 id=291 data-nosnippet>291</a>	///
-<a href=#292 id=292 data-nosnippet>292</a>	/// This function traps if:
-<a href=#293 id=293 data-nosnippet>293</a>	/// - the input was previously forwarded by a [`call()`][`Self::call()`].
-<a href=#294 id=294 data-nosnippet>294</a>	/// - the `output` buffer is located in an PolkaVM invalid memory range.
-<a href=#295 id=295 data-nosnippet>295</a>	///
-<a href=#296 id=296 data-nosnippet>296</a>	/// # Parameters
-<a href=#297 id=297 data-nosnippet>297</a>	///
-<a href=#298 id=298 data-nosnippet>298</a>	/// - `output`: A reference to the output data buffer to write the call data.
-<a href=#299 id=299 data-nosnippet>299</a>	/// - `offset`: The offset index into the call data from where to start copying.
-<a href=#300 id=300 data-nosnippet>300</a>	</span><span class="kw">fn </span>call_data_copy(output: <span class="kw-2">&amp;mut </span>[u8], offset: u32);
-<a href=#301 id=301 data-nosnippet>301</a>
-<a href=#302 id=302 data-nosnippet>302</a>	<span class="doccomment">/// Stores the U256 value at given `offset` from the input passed by the caller
-<a href=#303 id=303 data-nosnippet>303</a>	/// into the supplied buffer.
-<a href=#304 id=304 data-nosnippet>304</a>	///
-<a href=#305 id=305 data-nosnippet>305</a>	/// # Note
-<a href=#306 id=306 data-nosnippet>306</a>	/// - If `offset` is out of bounds, a value of zero will be returned.
-<a href=#307 id=307 data-nosnippet>307</a>	/// - If `offset` is in bounds but there is not enough call data, the available data
-<a href=#308 id=308 data-nosnippet>308</a>	/// is right-padded in order to fill a whole U256 value.
-<a href=#309 id=309 data-nosnippet>309</a>	/// - The data written to `output` is a little endian U256 integer value.
-<a href=#310 id=310 data-nosnippet>310</a>	///
-<a href=#311 id=311 data-nosnippet>311</a>	/// # Parameters
-<a href=#312 id=312 data-nosnippet>312</a>	///
-<a href=#313 id=313 data-nosnippet>313</a>	/// - `output`: A reference to the fixed output data buffer to write the value.
-<a href=#314 id=314 data-nosnippet>314</a>	/// - `offset`: The offset (index) into the call data.
-<a href=#315 id=315 data-nosnippet>315</a>	</span><span class="kw">fn </span>call_data_load(output: <span class="kw-2">&amp;mut </span>[u8; <span class="number">32</span>], offset: u32);
-<a href=#316 id=316 data-nosnippet>316</a>
-<a href=#317 id=317 data-nosnippet>317</a>	<span class="doccomment">/// Instantiate a contract with the specified code hash.
-<a href=#318 id=318 data-nosnippet>318</a>	///
-<a href=#319 id=319 data-nosnippet>319</a>	/// This function creates an account and executes the constructor defined in the code specified
-<a href=#320 id=320 data-nosnippet>320</a>	/// by the code hash.
+<a href=#268 id=268 data-nosnippet>268</a>	/// # Parameters
+<a href=#269 id=269 data-nosnippet>269</a>	/// - `key`: The storage key.
+<a href=#270 id=270 data-nosnippet>270</a>	/// - `output`: A reference to the output data buffer to write the storage entry.
+<a href=#271 id=271 data-nosnippet>271</a>	///
+<a href=#272 id=272 data-nosnippet>272</a>	/// # Errors
+<a href=#273 id=273 data-nosnippet>273</a>	///
+<a href=#274 id=274 data-nosnippet>274</a>	/// [KeyNotFound][`crate::ReturnErrorCode::KeyNotFound]
+<a href=#275 id=275 data-nosnippet>275</a>	</span><span class="kw">fn </span>get_storage(flags: StorageFlags, key: <span class="kw-2">&amp;</span>[u8], output: <span class="kw-2">&amp;mut &amp;mut </span>[u8]) -&gt; <span class="prelude-ty">Result</span>;
+<a href=#276 id=276 data-nosnippet>276</a>
+<a href=#277 id=277 data-nosnippet>277</a>	<span class="doccomment">/// Computes the keccak_256 32-bit hash on the given input buffer.
+<a href=#278 id=278 data-nosnippet>278</a>	///
+<a href=#279 id=279 data-nosnippet>279</a>	/// - The `input` and `output` buffer may overlap.
+<a href=#280 id=280 data-nosnippet>280</a>	/// - The output buffer is expected to hold at least 32 bits.
+<a href=#281 id=281 data-nosnippet>281</a>	/// - It is the callers responsibility to provide an output buffer that is large enough to hold
+<a href=#282 id=282 data-nosnippet>282</a>	///   the expected amount of bytes returned by the hash function.
+<a href=#283 id=283 data-nosnippet>283</a>	///
+<a href=#284 id=284 data-nosnippet>284</a>	/// # Parameters
+<a href=#285 id=285 data-nosnippet>285</a>	///
+<a href=#286 id=286 data-nosnippet>286</a>	/// - `input`: The input data buffer.
+<a href=#287 id=287 data-nosnippet>287</a>	/// - `output`: The output buffer to write the hash result to.
+<a href=#288 id=288 data-nosnippet>288</a>	</span><span class="kw">fn </span>hash_keccak_256(input: <span class="kw-2">&amp;</span>[u8], output: <span class="kw-2">&amp;mut </span>[u8; <span class="number">32</span>]);
+<a href=#289 id=289 data-nosnippet>289</a>
+<a href=#290 id=290 data-nosnippet>290</a>	<span class="doccomment">/// Stores the input data passed by the caller into the supplied `output` buffer,
+<a href=#291 id=291 data-nosnippet>291</a>	/// starting from the given input data `offset`.
+<a href=#292 id=292 data-nosnippet>292</a>	///
+<a href=#293 id=293 data-nosnippet>293</a>	/// The `output` buffer is guaranteed to always be fully populated:
+<a href=#294 id=294 data-nosnippet>294</a>	/// - If the call data (starting from the given `offset`) is larger than the `output` buffer,
+<a href=#295 id=295 data-nosnippet>295</a>	///   only what fits into the `output` buffer is written.
+<a href=#296 id=296 data-nosnippet>296</a>	/// - If the `output` buffer size exceeds the call data size (starting from `offset`), remaining
+<a href=#297 id=297 data-nosnippet>297</a>	///   bytes in the `output` buffer are zeroed out.
+<a href=#298 id=298 data-nosnippet>298</a>	/// - If the provided call data `offset` is out-of-bounds, the whole `output` buffer is zeroed
+<a href=#299 id=299 data-nosnippet>299</a>	///   out.
+<a href=#300 id=300 data-nosnippet>300</a>	///
+<a href=#301 id=301 data-nosnippet>301</a>	/// # Note
+<a href=#302 id=302 data-nosnippet>302</a>	///
+<a href=#303 id=303 data-nosnippet>303</a>	/// This function traps if:
+<a href=#304 id=304 data-nosnippet>304</a>	/// - the input was previously forwarded by a [`call()`][`Self::call()`].
+<a href=#305 id=305 data-nosnippet>305</a>	/// - the `output` buffer is located in an PolkaVM invalid memory range.
+<a href=#306 id=306 data-nosnippet>306</a>	///
+<a href=#307 id=307 data-nosnippet>307</a>	/// # Parameters
+<a href=#308 id=308 data-nosnippet>308</a>	///
+<a href=#309 id=309 data-nosnippet>309</a>	/// - `output`: A reference to the output data buffer to write the call data.
+<a href=#310 id=310 data-nosnippet>310</a>	/// - `offset`: The offset index into the call data from where to start copying.
+<a href=#311 id=311 data-nosnippet>311</a>	</span><span class="kw">fn </span>call_data_copy(output: <span class="kw-2">&amp;mut </span>[u8], offset: u32);
+<a href=#312 id=312 data-nosnippet>312</a>
+<a href=#313 id=313 data-nosnippet>313</a>	<span class="doccomment">/// Stores the U256 value at given `offset` from the input passed by the caller
+<a href=#314 id=314 data-nosnippet>314</a>	/// into the supplied buffer.
+<a href=#315 id=315 data-nosnippet>315</a>	///
+<a href=#316 id=316 data-nosnippet>316</a>	/// # Note
+<a href=#317 id=317 data-nosnippet>317</a>	/// - If `offset` is out of bounds, a value of zero will be returned.
+<a href=#318 id=318 data-nosnippet>318</a>	/// - If `offset` is in bounds but there is not enough call data, the available data
+<a href=#319 id=319 data-nosnippet>319</a>	/// is right-padded in order to fill a whole U256 value.
+<a href=#320 id=320 data-nosnippet>320</a>	/// - The data written to `output` is a little endian U256 integer value.
 <a href=#321 id=321 data-nosnippet>321</a>	///
 <a href=#322 id=322 data-nosnippet>322</a>	/// # Parameters
 <a href=#323 id=323 data-nosnippet>323</a>	///
-<a href=#324 id=324 data-nosnippet>324</a>	/// - `ref_time_limit`: how much *ref_time* Weight to devote to the execution, capped at the
-<a href=#325 id=325 data-nosnippet>325</a>	///   callee's share under the EIP-150 63/64 rule.
-<a href=#326 id=326 data-nosnippet>326</a>	/// - `proof_size_limit`: how much *proof_size* Weight to devote to the execution, capped at the
-<a href=#327 id=327 data-nosnippet>327</a>	///   callee's share under the EIP-150 63/64 rule.
-<a href=#328 id=328 data-nosnippet>328</a>	/// - `deposit`: The storage deposit limit for instantiation. The instantiation gets the smaller
-<a href=#329 id=329 data-nosnippet>329</a>	///   of this limit and 63/64 of the storage deposit the caller has left.
-<a href=#330 id=330 data-nosnippet>330</a>	/// - `value`: The value to transfer into the contract.
-<a href=#331 id=331 data-nosnippet>331</a>	/// - `input`: The code hash and constructor input data buffer. The first 32 bytes are the code
-<a href=#332 id=332 data-nosnippet>332</a>	///   hash of the code to be instantiated. The remaining bytes are the constructor call data.
-<a href=#333 id=333 data-nosnippet>333</a>	/// - `address`: A reference to the address buffer to write the address of the contract. If
-<a href=#334 id=334 data-nosnippet>334</a>	///   `None` is provided then the output buffer is not copied.
-<a href=#335 id=335 data-nosnippet>335</a>	/// - `output`: A reference to the return value buffer to write the constructor output buffer.
-<a href=#336 id=336 data-nosnippet>336</a>	///   If `None` is provided then the output buffer is not copied.
-<a href=#337 id=337 data-nosnippet>337</a>	/// - `salt`: The salt bytes to use for this instantiation.
-<a href=#338 id=338 data-nosnippet>338</a>	///
-<a href=#339 id=339 data-nosnippet>339</a>	/// # Errors
-<a href=#340 id=340 data-nosnippet>340</a>	///
-<a href=#341 id=341 data-nosnippet>341</a>	/// Please consult the [ReturnErrorCode][`crate::ReturnErrorCode`] enum declaration for more
-<a href=#342 id=342 data-nosnippet>342</a>	/// information on those errors. Here we only note things specific to this function.
-<a href=#343 id=343 data-nosnippet>343</a>	///
-<a href=#344 id=344 data-nosnippet>344</a>	/// An error means that the account wasn't created and no address or output buffer
-<a href=#345 id=345 data-nosnippet>345</a>	/// is returned unless stated otherwise.
-<a href=#346 id=346 data-nosnippet>346</a>	///
-<a href=#347 id=347 data-nosnippet>347</a>	/// - [CalleeReverted][`crate::ReturnErrorCode::CalleeReverted]: Output buffer is returned.
-<a href=#348 id=348 data-nosnippet>348</a>	/// - [CalleeTrapped][`crate::ReturnErrorCode::CalleeTrapped]
-<a href=#349 id=349 data-nosnippet>349</a>	/// - [TransferFailed][`crate::ReturnErrorCode::TransferFailed]
-<a href=#350 id=350 data-nosnippet>350</a>	/// - [OutOfResources][`crate::ReturnErrorCode::OutOfResources]
-<a href=#351 id=351 data-nosnippet>351</a>	</span><span class="kw">fn </span>instantiate(
-<a href=#352 id=352 data-nosnippet>352</a>		ref_time_limit: u64,
-<a href=#353 id=353 data-nosnippet>353</a>		proof_size_limit: u64,
-<a href=#354 id=354 data-nosnippet>354</a>		deposit: <span class="kw-2">&amp;</span>[u8; <span class="number">32</span>],
-<a href=#355 id=355 data-nosnippet>355</a>		value: <span class="kw-2">&amp;</span>[u8; <span class="number">32</span>],
-<a href=#356 id=356 data-nosnippet>356</a>		input: <span class="kw-2">&amp;</span>[u8],
-<a href=#357 id=357 data-nosnippet>357</a>		address: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;mut </span>[u8; <span class="number">20</span>]&gt;,
-<a href=#358 id=358 data-nosnippet>358</a>		output: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;mut &amp;mut </span>[u8]&gt;,
-<a href=#359 id=359 data-nosnippet>359</a>		salt: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>[u8; <span class="number">32</span>]&gt;,
-<a href=#360 id=360 data-nosnippet>360</a>	) -&gt; <span class="prelude-ty">Result</span>;
-<a href=#361 id=361 data-nosnippet>361</a>
-<a href=#362 id=362 data-nosnippet>362</a>	<span class="doccomment">/// Load the latest block timestamp in seconds into the supplied buffer
-<a href=#363 id=363 data-nosnippet>363</a>	///
-<a href=#364 id=364 data-nosnippet>364</a>	/// # Parameters
-<a href=#365 id=365 data-nosnippet>365</a>	///
-<a href=#366 id=366 data-nosnippet>366</a>	/// - `output`: A reference to the output data buffer to write the timestamp.
-<a href=#367 id=367 data-nosnippet>367</a>	</span><span class="kw">fn </span>now(output: <span class="kw-2">&amp;mut </span>[u8; <span class="number">32</span>]);
-<a href=#368 id=368 data-nosnippet>368</a>
-<a href=#369 id=369 data-nosnippet>369</a>	<span class="doccomment">/// Returns the block ref_time limit.
-<a href=#370 id=370 data-nosnippet>370</a>	</span><span class="kw">fn </span>gas_limit() -&gt; u64;
-<a href=#371 id=371 data-nosnippet>371</a>
-<a href=#372 id=372 data-nosnippet>372</a>	<span class="doccomment">/// Cease contract execution and save a data buffer as a result of the execution.
-<a href=#373 id=373 data-nosnippet>373</a>	///
-<a href=#374 id=374 data-nosnippet>374</a>	/// This function never returns as it stops execution of the caller.
-<a href=#375 id=375 data-nosnippet>375</a>	/// This is the only way to return a data buffer to the caller. Returning from
-<a href=#376 id=376 data-nosnippet>376</a>	/// execution without calling this function is equivalent to calling:
-<a href=#377 id=377 data-nosnippet>377</a>	/// ```nocompile
-<a href=#378 id=378 data-nosnippet>378</a>	/// return_value(ReturnFlags::empty(), &amp;[])
-<a href=#379 id=379 data-nosnippet>379</a>	/// ```
-<a href=#380 id=380 data-nosnippet>380</a>	///
-<a href=#381 id=381 data-nosnippet>381</a>	/// Using an unnamed non empty `ReturnFlags` triggers a trap.
-<a href=#382 id=382 data-nosnippet>382</a>	///
-<a href=#383 id=383 data-nosnippet>383</a>	/// # Parameters
+<a href=#324 id=324 data-nosnippet>324</a>	/// - `output`: A reference to the fixed output data buffer to write the value.
+<a href=#325 id=325 data-nosnippet>325</a>	/// - `offset`: The offset (index) into the call data.
+<a href=#326 id=326 data-nosnippet>326</a>	</span><span class="kw">fn </span>call_data_load(output: <span class="kw-2">&amp;mut </span>[u8; <span class="number">32</span>], offset: u32);
+<a href=#327 id=327 data-nosnippet>327</a>
+<a href=#328 id=328 data-nosnippet>328</a>	<span class="doccomment">/// Instantiate a contract with the specified code hash.
+<a href=#329 id=329 data-nosnippet>329</a>	///
+<a href=#330 id=330 data-nosnippet>330</a>	/// This function creates an account and executes the constructor defined in the code specified
+<a href=#331 id=331 data-nosnippet>331</a>	/// by the code hash.
+<a href=#332 id=332 data-nosnippet>332</a>	///
+<a href=#333 id=333 data-nosnippet>333</a>	/// # Parameters
+<a href=#334 id=334 data-nosnippet>334</a>	///
+<a href=#335 id=335 data-nosnippet>335</a>	/// - `ref_time_limit`: how much *ref_time* Weight to devote to the execution, capped at the
+<a href=#336 id=336 data-nosnippet>336</a>	///   callee's share under the EIP-150 63/64 rule.
+<a href=#337 id=337 data-nosnippet>337</a>	/// - `proof_size_limit`: how much *proof_size* Weight to devote to the execution, capped at the
+<a href=#338 id=338 data-nosnippet>338</a>	///   callee's share under the EIP-150 63/64 rule.
+<a href=#339 id=339 data-nosnippet>339</a>	/// - `deposit`: The storage deposit limit for instantiation. The instantiation gets the smaller
+<a href=#340 id=340 data-nosnippet>340</a>	///   of this limit and 63/64 of the storage deposit the caller has left.
+<a href=#341 id=341 data-nosnippet>341</a>	/// - `value`: The value to transfer into the contract.
+<a href=#342 id=342 data-nosnippet>342</a>	/// - `input`: The code hash and constructor input data buffer. The first 32 bytes are the code
+<a href=#343 id=343 data-nosnippet>343</a>	///   hash of the code to be instantiated. The remaining bytes are the constructor call data.
+<a href=#344 id=344 data-nosnippet>344</a>	/// - `address`: A reference to the address buffer to write the address of the contract. If
+<a href=#345 id=345 data-nosnippet>345</a>	///   `None` is provided then the output buffer is not copied.
+<a href=#346 id=346 data-nosnippet>346</a>	/// - `output`: A reference to the return value buffer to write the constructor output buffer.
+<a href=#347 id=347 data-nosnippet>347</a>	///   If `None` is provided then the output buffer is not copied.
+<a href=#348 id=348 data-nosnippet>348</a>	/// - `salt`: The salt bytes to use for this instantiation.
+<a href=#349 id=349 data-nosnippet>349</a>	///
+<a href=#350 id=350 data-nosnippet>350</a>	/// # Errors
+<a href=#351 id=351 data-nosnippet>351</a>	///
+<a href=#352 id=352 data-nosnippet>352</a>	/// Please consult the [ReturnErrorCode][`crate::ReturnErrorCode`] enum declaration for more
+<a href=#353 id=353 data-nosnippet>353</a>	/// information on those errors. Here we only note things specific to this function.
+<a href=#354 id=354 data-nosnippet>354</a>	///
+<a href=#355 id=355 data-nosnippet>355</a>	/// An error means that the account wasn't created and no address or output buffer
+<a href=#356 id=356 data-nosnippet>356</a>	/// is returned unless stated otherwise.
+<a href=#357 id=357 data-nosnippet>357</a>	///
+<a href=#358 id=358 data-nosnippet>358</a>	/// - [CalleeReverted][`crate::ReturnErrorCode::CalleeReverted]: Output buffer is returned.
+<a href=#359 id=359 data-nosnippet>359</a>	/// - [CalleeTrapped][`crate::ReturnErrorCode::CalleeTrapped]
+<a href=#360 id=360 data-nosnippet>360</a>	/// - [TransferFailed][`crate::ReturnErrorCode::TransferFailed]
+<a href=#361 id=361 data-nosnippet>361</a>	/// - [OutOfResources][`crate::ReturnErrorCode::OutOfResources]
+<a href=#362 id=362 data-nosnippet>362</a>	</span><span class="kw">fn </span>instantiate(
+<a href=#363 id=363 data-nosnippet>363</a>		ref_time_limit: u64,
+<a href=#364 id=364 data-nosnippet>364</a>		proof_size_limit: u64,
+<a href=#365 id=365 data-nosnippet>365</a>		deposit: <span class="kw-2">&amp;</span>[u8; <span class="number">32</span>],
+<a href=#366 id=366 data-nosnippet>366</a>		value: <span class="kw-2">&amp;</span>[u8; <span class="number">32</span>],
+<a href=#367 id=367 data-nosnippet>367</a>		input: <span class="kw-2">&amp;</span>[u8],
+<a href=#368 id=368 data-nosnippet>368</a>		address: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;mut </span>[u8; <span class="number">20</span>]&gt;,
+<a href=#369 id=369 data-nosnippet>369</a>		output: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;mut &amp;mut </span>[u8]&gt;,
+<a href=#370 id=370 data-nosnippet>370</a>		salt: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>[u8; <span class="number">32</span>]&gt;,
+<a href=#371 id=371 data-nosnippet>371</a>	) -&gt; <span class="prelude-ty">Result</span>;
+<a href=#372 id=372 data-nosnippet>372</a>
+<a href=#373 id=373 data-nosnippet>373</a>	<span class="doccomment">/// Load the latest block timestamp in seconds into the supplied buffer
+<a href=#374 id=374 data-nosnippet>374</a>	///
+<a href=#375 id=375 data-nosnippet>375</a>	/// # Parameters
+<a href=#376 id=376 data-nosnippet>376</a>	///
+<a href=#377 id=377 data-nosnippet>377</a>	/// - `output`: A reference to the output data buffer to write the timestamp.
+<a href=#378 id=378 data-nosnippet>378</a>	</span><span class="kw">fn </span>now(output: <span class="kw-2">&amp;mut </span>[u8; <span class="number">32</span>]);
+<a href=#379 id=379 data-nosnippet>379</a>
+<a href=#380 id=380 data-nosnippet>380</a>	<span class="doccomment">/// Returns the block ref_time limit.
+<a href=#381 id=381 data-nosnippet>381</a>	</span><span class="kw">fn </span>gas_limit() -&gt; u64;
+<a href=#382 id=382 data-nosnippet>382</a>
+<a href=#383 id=383 data-nosnippet>383</a>	<span class="doccomment">/// Cease contract execution and save a data buffer as a result of the execution.
 <a href=#384 id=384 data-nosnippet>384</a>	///
-<a href=#385 id=385 data-nosnippet>385</a>	/// - `flags`: Flag used to signal special return conditions to the supervisor. See
-<a href=#386 id=386 data-nosnippet>386</a>	///   [`ReturnFlags`] for a documentation of the supported flags.
-<a href=#387 id=387 data-nosnippet>387</a>	/// - `return_value`: The return value buffer.
-<a href=#388 id=388 data-nosnippet>388</a>	</span><span class="kw">fn </span>return_value(flags: ReturnFlags, return_value: <span class="kw-2">&amp;</span>[u8]) -&gt; !;
-<a href=#389 id=389 data-nosnippet>389</a>
-<a href=#390 id=390 data-nosnippet>390</a>	<span class="doccomment">/// Set the value at the given key in the contract storage.
+<a href=#385 id=385 data-nosnippet>385</a>	/// This function never returns as it stops execution of the caller.
+<a href=#386 id=386 data-nosnippet>386</a>	/// This is the only way to return a data buffer to the caller. Returning from
+<a href=#387 id=387 data-nosnippet>387</a>	/// execution without calling this function is equivalent to calling:
+<a href=#388 id=388 data-nosnippet>388</a>	/// ```nocompile
+<a href=#389 id=389 data-nosnippet>389</a>	/// return_value(ReturnFlags::empty(), &amp;[])
+<a href=#390 id=390 data-nosnippet>390</a>	/// ```
 <a href=#391 id=391 data-nosnippet>391</a>	///
-<a href=#392 id=392 data-nosnippet>392</a>	/// The key and value lengths must not exceed the maximums defined by the `pallet-revive`
-<a href=#393 id=393 data-nosnippet>393</a>	/// parameters.
-<a href=#394 id=394 data-nosnippet>394</a>	///
-<a href=#395 id=395 data-nosnippet>395</a>	/// # Parameters
-<a href=#396 id=396 data-nosnippet>396</a>	///
-<a href=#397 id=397 data-nosnippet>397</a>	/// - `key`: The storage key.
-<a href=#398 id=398 data-nosnippet>398</a>	/// - `encoded_value`: The storage value.
-<a href=#399 id=399 data-nosnippet>399</a>	///
-<a href=#400 id=400 data-nosnippet>400</a>	/// # Return
-<a href=#401 id=401 data-nosnippet>401</a>	///
-<a href=#402 id=402 data-nosnippet>402</a>	/// Returns the size of the pre-existing value at the specified key if any.
-<a href=#403 id=403 data-nosnippet>403</a>	</span><span class="kw">fn </span>set_storage(flags: StorageFlags, key: <span class="kw-2">&amp;</span>[u8], value: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Option</span>&lt;u32&gt;;
-<a href=#404 id=404 data-nosnippet>404</a>
-<a href=#405 id=405 data-nosnippet>405</a>	<span class="doccomment">/// Sets the storage entry for a fixed 256‑bit key with a fixed 256‑bit value.
-<a href=#406 id=406 data-nosnippet>406</a>	///
-<a href=#407 id=407 data-nosnippet>407</a>	/// If the provided 32‑byte value is all zeros then the key is cleared (i.e. deleted),
-<a href=#408 id=408 data-nosnippet>408</a>	/// mimicking Ethereum’s SSTORE behavior.
-<a href=#409 id=409 data-nosnippet>409</a>	///
-<a href=#410 id=410 data-nosnippet>410</a>	/// # Parameters
-<a href=#411 id=411 data-nosnippet>411</a>	/// - `key`: The fixed 256‑bit storage key (32 bytes).
-<a href=#412 id=412 data-nosnippet>412</a>	/// - `value`: The fixed 256‑bit storage value (32 bytes).
+<a href=#392 id=392 data-nosnippet>392</a>	/// Using an unnamed non empty `ReturnFlags` triggers a trap.
+<a href=#393 id=393 data-nosnippet>393</a>	///
+<a href=#394 id=394 data-nosnippet>394</a>	/// # Parameters
+<a href=#395 id=395 data-nosnippet>395</a>	///
+<a href=#396 id=396 data-nosnippet>396</a>	/// - `flags`: Flag used to signal special return conditions to the supervisor. See
+<a href=#397 id=397 data-nosnippet>397</a>	///   [`ReturnFlags`] for a documentation of the supported flags.
+<a href=#398 id=398 data-nosnippet>398</a>	/// - `return_value`: The return value buffer.
+<a href=#399 id=399 data-nosnippet>399</a>	</span><span class="kw">fn </span>return_value(flags: ReturnFlags, return_value: <span class="kw-2">&amp;</span>[u8]) -&gt; !;
+<a href=#400 id=400 data-nosnippet>400</a>
+<a href=#401 id=401 data-nosnippet>401</a>	<span class="doccomment">/// Set the value at the given key in the contract storage.
+<a href=#402 id=402 data-nosnippet>402</a>	///
+<a href=#403 id=403 data-nosnippet>403</a>	/// The key and value lengths must not exceed the maximums defined by the `pallet-revive`
+<a href=#404 id=404 data-nosnippet>404</a>	/// parameters.
+<a href=#405 id=405 data-nosnippet>405</a>	///
+<a href=#406 id=406 data-nosnippet>406</a>	/// Persistent writes trap in the callee of a `transfer`, `send` or any call with that shape,
+<a href=#407 id=407 data-nosnippet>407</a>	/// and in any contract that callee calls. Transient writes still work.
+<a href=#408 id=408 data-nosnippet>408</a>	///
+<a href=#409 id=409 data-nosnippet>409</a>	/// # Parameters
+<a href=#410 id=410 data-nosnippet>410</a>	///
+<a href=#411 id=411 data-nosnippet>411</a>	/// - `key`: The storage key.
+<a href=#412 id=412 data-nosnippet>412</a>	/// - `encoded_value`: The storage value.
 <a href=#413 id=413 data-nosnippet>413</a>	///
 <a href=#414 id=414 data-nosnippet>414</a>	/// # Return
-<a href=#415 id=415 data-nosnippet>415</a>	/// Returns the size (in bytes) of the pre‑existing value at the specified key, if any.
-<a href=#416 id=416 data-nosnippet>416</a>	</span><span class="kw">fn </span>set_storage_or_clear(flags: StorageFlags, key: <span class="kw-2">&amp;</span>[u8; <span class="number">32</span>], value: <span class="kw-2">&amp;</span>[u8; <span class="number">32</span>]) -&gt; <span class="prelude-ty">Option</span>&lt;u32&gt;;
-<a href=#417 id=417 data-nosnippet>417</a>
-<a href=#418 id=418 data-nosnippet>418</a>	<span class="doccomment">/// Retrieves the storage entry for a fixed 256‑bit key.
-<a href=#419 id=419 data-nosnippet>419</a>	///
-<a href=#420 id=420 data-nosnippet>420</a>	/// If the key does not exist, the output buffer is filled with 32 zero bytes.
-<a href=#421 id=421 data-nosnippet>421</a>	///
-<a href=#422 id=422 data-nosnippet>422</a>	/// # Parameters
-<a href=#423 id=423 data-nosnippet>423</a>	/// - `key`: The fixed 256‑bit storage key (32 bytes).
-<a href=#424 id=424 data-nosnippet>424</a>	/// - `output`: A mutable output buffer (32 bytes) where the storage entry is written.
-<a href=#425 id=425 data-nosnippet>425</a>	</span><span class="kw">fn </span>get_storage_or_zero(flags: StorageFlags, key: <span class="kw-2">&amp;</span>[u8; <span class="number">32</span>], output: <span class="kw-2">&amp;mut </span>[u8; <span class="number">32</span>]);
-<a href=#426 id=426 data-nosnippet>426</a>
-<a href=#427 id=427 data-nosnippet>427</a>	<span class="doccomment">/// Stores the value transferred along with this call/instantiate into the supplied buffer.
-<a href=#428 id=428 data-nosnippet>428</a>	///
-<a href=#429 id=429 data-nosnippet>429</a>	/// # Parameters
+<a href=#415 id=415 data-nosnippet>415</a>	///
+<a href=#416 id=416 data-nosnippet>416</a>	/// Returns the size of the pre-existing value at the specified key if any.
+<a href=#417 id=417 data-nosnippet>417</a>	</span><span class="kw">fn </span>set_storage(flags: StorageFlags, key: <span class="kw-2">&amp;</span>[u8], value: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Option</span>&lt;u32&gt;;
+<a href=#418 id=418 data-nosnippet>418</a>
+<a href=#419 id=419 data-nosnippet>419</a>	<span class="doccomment">/// Sets the storage entry for a fixed 256‑bit key with a fixed 256‑bit value.
+<a href=#420 id=420 data-nosnippet>420</a>	///
+<a href=#421 id=421 data-nosnippet>421</a>	/// If the provided 32‑byte value is all zeros then the key is cleared (i.e. deleted),
+<a href=#422 id=422 data-nosnippet>422</a>	/// mimicking Ethereum’s SSTORE behavior.
+<a href=#423 id=423 data-nosnippet>423</a>	///
+<a href=#424 id=424 data-nosnippet>424</a>	/// Persistent writes trap in the callee of a `transfer`, `send` or any call with that shape,
+<a href=#425 id=425 data-nosnippet>425</a>	/// and in any contract that callee calls. Transient writes still work.
+<a href=#426 id=426 data-nosnippet>426</a>	///
+<a href=#427 id=427 data-nosnippet>427</a>	/// # Parameters
+<a href=#428 id=428 data-nosnippet>428</a>	/// - `key`: The fixed 256‑bit storage key (32 bytes).
+<a href=#429 id=429 data-nosnippet>429</a>	/// - `value`: The fixed 256‑bit storage value (32 bytes).
 <a href=#430 id=430 data-nosnippet>430</a>	///
-<a href=#431 id=431 data-nosnippet>431</a>	/// - `output`: A reference to the output data buffer to write the transferred value.
-<a href=#432 id=432 data-nosnippet>432</a>	</span><span class="kw">fn </span>value_transferred(output: <span class="kw-2">&amp;mut </span>[u8; <span class="number">32</span>]);
-<a href=#433 id=433 data-nosnippet>433</a>
-<a href=#434 id=434 data-nosnippet>434</a>	<span class="doccomment">/// Returns the size of the returned data of the last contract call or instantiation.
-<a href=#435 id=435 data-nosnippet>435</a>	</span><span class="kw">fn </span>return_data_size() -&gt; u64;
-<a href=#436 id=436 data-nosnippet>436</a>
-<a href=#437 id=437 data-nosnippet>437</a>	<span class="doccomment">/// Stores the returned data of the last contract call or contract instantiation.
+<a href=#431 id=431 data-nosnippet>431</a>	/// # Return
+<a href=#432 id=432 data-nosnippet>432</a>	/// Returns the size (in bytes) of the pre‑existing value at the specified key, if any.
+<a href=#433 id=433 data-nosnippet>433</a>	</span><span class="kw">fn </span>set_storage_or_clear(flags: StorageFlags, key: <span class="kw-2">&amp;</span>[u8; <span class="number">32</span>], value: <span class="kw-2">&amp;</span>[u8; <span class="number">32</span>]) -&gt; <span class="prelude-ty">Option</span>&lt;u32&gt;;
+<a href=#434 id=434 data-nosnippet>434</a>
+<a href=#435 id=435 data-nosnippet>435</a>	<span class="doccomment">/// Retrieves the storage entry for a fixed 256‑bit key.
+<a href=#436 id=436 data-nosnippet>436</a>	///
+<a href=#437 id=437 data-nosnippet>437</a>	/// If the key does not exist, the output buffer is filled with 32 zero bytes.
 <a href=#438 id=438 data-nosnippet>438</a>	///
 <a href=#439 id=439 data-nosnippet>439</a>	/// # Parameters
-<a href=#440 id=440 data-nosnippet>440</a>	/// - `output`: A reference to the output buffer to write the data.
-<a href=#441 id=441 data-nosnippet>441</a>	/// - `offset`: Byte offset into the returned data
-<a href=#442 id=442 data-nosnippet>442</a>	</span><span class="kw">fn </span>return_data_copy(output: <span class="kw-2">&amp;mut &amp;mut </span>[u8], offset: u32);
+<a href=#440 id=440 data-nosnippet>440</a>	/// - `key`: The fixed 256‑bit storage key (32 bytes).
+<a href=#441 id=441 data-nosnippet>441</a>	/// - `output`: A mutable output buffer (32 bytes) where the storage entry is written.
+<a href=#442 id=442 data-nosnippet>442</a>	</span><span class="kw">fn </span>get_storage_or_zero(flags: StorageFlags, key: <span class="kw-2">&amp;</span>[u8; <span class="number">32</span>], output: <span class="kw-2">&amp;mut </span>[u8; <span class="number">32</span>]);
 <a href=#443 id=443 data-nosnippet>443</a>
-<a href=#444 id=444 data-nosnippet>444</a>	<span class="doccomment">/// Returns the amount of ethereum gas left.
-<a href=#445 id=445 data-nosnippet>445</a>	</span><span class="kw">fn </span>gas_left() -&gt; u64;
-<a href=#446 id=446 data-nosnippet>446</a>
-<a href=#447 id=447 data-nosnippet>447</a>	<span class="doccomment">/// Stores the current block author of into the supplied buffer.
-<a href=#448 id=448 data-nosnippet>448</a>	///
-<a href=#449 id=449 data-nosnippet>449</a>	/// # Parameters
-<a href=#450 id=450 data-nosnippet>450</a>	///
-<a href=#451 id=451 data-nosnippet>451</a>	/// - `output`: A reference to the output data buffer to write the block author.
-<a href=#452 id=452 data-nosnippet>452</a>	</span><span class="kw">fn </span>block_author(output: <span class="kw-2">&amp;mut </span>[u8; <span class="number">20</span>]);
+<a href=#444 id=444 data-nosnippet>444</a>	<span class="doccomment">/// Stores the value transferred along with this call/instantiate into the supplied buffer.
+<a href=#445 id=445 data-nosnippet>445</a>	///
+<a href=#446 id=446 data-nosnippet>446</a>	/// # Parameters
+<a href=#447 id=447 data-nosnippet>447</a>	///
+<a href=#448 id=448 data-nosnippet>448</a>	/// - `output`: A reference to the output data buffer to write the transferred value.
+<a href=#449 id=449 data-nosnippet>449</a>	</span><span class="kw">fn </span>value_transferred(output: <span class="kw-2">&amp;mut </span>[u8; <span class="number">32</span>]);
+<a href=#450 id=450 data-nosnippet>450</a>
+<a href=#451 id=451 data-nosnippet>451</a>	<span class="doccomment">/// Returns the size of the returned data of the last contract call or instantiation.
+<a href=#452 id=452 data-nosnippet>452</a>	</span><span class="kw">fn </span>return_data_size() -&gt; u64;
 <a href=#453 id=453 data-nosnippet>453</a>
-<a href=#454 id=454 data-nosnippet>454</a>	<span class="doccomment">/// Stores the current block number of the current contract into the supplied buffer.
+<a href=#454 id=454 data-nosnippet>454</a>	<span class="doccomment">/// Stores the returned data of the last contract call or contract instantiation.
 <a href=#455 id=455 data-nosnippet>455</a>	///
 <a href=#456 id=456 data-nosnippet>456</a>	/// # Parameters
-<a href=#457 id=457 data-nosnippet>457</a>	///
-<a href=#458 id=458 data-nosnippet>458</a>	/// - `output`: A reference to the output data buffer to write the block number.
-<a href=#459 id=459 data-nosnippet>459</a>	</span><span class="kw">fn </span>block_number(output: <span class="kw-2">&amp;mut </span>[u8; <span class="number">32</span>]);
+<a href=#457 id=457 data-nosnippet>457</a>	/// - `output`: A reference to the output buffer to write the data.
+<a href=#458 id=458 data-nosnippet>458</a>	/// - `offset`: Byte offset into the returned data
+<a href=#459 id=459 data-nosnippet>459</a>	</span><span class="kw">fn </span>return_data_copy(output: <span class="kw-2">&amp;mut &amp;mut </span>[u8], offset: u32);
 <a href=#460 id=460 data-nosnippet>460</a>
-<a href=#461 id=461 data-nosnippet>461</a>	<span class="doccomment">/// Stores the block hash of the given block number into the supplied buffer.
-<a href=#462 id=462 data-nosnippet>462</a>	///
-<a href=#463 id=463 data-nosnippet>463</a>	/// # Parameters
-<a href=#464 id=464 data-nosnippet>464</a>	///
-<a href=#465 id=465 data-nosnippet>465</a>	/// - `block_number`: A reference to the block number buffer.
-<a href=#466 id=466 data-nosnippet>466</a>	/// - `output`: A reference to the output data buffer to write the block number.
-<a href=#467 id=467 data-nosnippet>467</a>	</span><span class="kw">fn </span>block_hash(block_number: <span class="kw-2">&amp;</span>[u8; <span class="number">32</span>], output: <span class="kw-2">&amp;mut </span>[u8; <span class="number">32</span>]);
-<a href=#468 id=468 data-nosnippet>468</a>
-<a href=#469 id=469 data-nosnippet>469</a>	<span class="doccomment">/// Reverts the execution and cedes all supplied gas,
-<a href=#470 id=470 data-nosnippet>470</a>	/// akin to the `INVALID` EVM opcode.
-<a href=#471 id=471 data-nosnippet>471</a>	</span><span class="kw">fn </span>consume_all_gas() -&gt; !;
-<a href=#472 id=472 data-nosnippet>472</a>
-<a href=#473 id=473 data-nosnippet>473</a>	<span class="doccomment">/// Remove the calling account and transfer remaining **free** balance.
+<a href=#461 id=461 data-nosnippet>461</a>	<span class="doccomment">/// Returns the amount of ethereum gas left.
+<a href=#462 id=462 data-nosnippet>462</a>	</span><span class="kw">fn </span>gas_left() -&gt; u64;
+<a href=#463 id=463 data-nosnippet>463</a>
+<a href=#464 id=464 data-nosnippet>464</a>	<span class="doccomment">/// Stores the current block author of into the supplied buffer.
+<a href=#465 id=465 data-nosnippet>465</a>	///
+<a href=#466 id=466 data-nosnippet>466</a>	/// # Parameters
+<a href=#467 id=467 data-nosnippet>467</a>	///
+<a href=#468 id=468 data-nosnippet>468</a>	/// - `output`: A reference to the output data buffer to write the block author.
+<a href=#469 id=469 data-nosnippet>469</a>	</span><span class="kw">fn </span>block_author(output: <span class="kw-2">&amp;mut </span>[u8; <span class="number">20</span>]);
+<a href=#470 id=470 data-nosnippet>470</a>
+<a href=#471 id=471 data-nosnippet>471</a>	<span class="doccomment">/// Stores the current block number of the current contract into the supplied buffer.
+<a href=#472 id=472 data-nosnippet>472</a>	///
+<a href=#473 id=473 data-nosnippet>473</a>	/// # Parameters
 <a href=#474 id=474 data-nosnippet>474</a>	///
-<a href=#475 id=475 data-nosnippet>475</a>	/// This function never returns. Either the termination was successful and the
-<a href=#476 id=476 data-nosnippet>476</a>	/// execution of the destroyed contract is halted. Or it failed during the termination
-<a href=#477 id=477 data-nosnippet>477</a>	/// which is considered fatal and results in a trap + rollback.
-<a href=#478 id=478 data-nosnippet>478</a>	///
-<a href=#479 id=479 data-nosnippet>479</a>	/// # Parameters
-<a href=#480 id=480 data-nosnippet>480</a>	///
-<a href=#481 id=481 data-nosnippet>481</a>	/// - `beneficiary`: The address of the beneficiary account
-<a href=#482 id=482 data-nosnippet>482</a>	///
-<a href=#483 id=483 data-nosnippet>483</a>	/// # Traps
-<a href=#484 id=484 data-nosnippet>484</a>	///
-<a href=#485 id=485 data-nosnippet>485</a>	/// - The contract is live i.e is already on the call stack.
-<a href=#486 id=486 data-nosnippet>486</a>	/// - Failed to send the balance to the beneficiary.
-<a href=#487 id=487 data-nosnippet>487</a>	/// - The deletion queue is full.
-<a href=#488 id=488 data-nosnippet>488</a>	</span><span class="kw">fn </span>terminate(beneficiary: <span class="kw-2">&amp;</span>[u8; <span class="number">20</span>]) -&gt; !;
-<a href=#489 id=489 data-nosnippet>489</a>}
-<a href=#490 id=490 data-nosnippet>490</a>
-<a href=#491 id=491 data-nosnippet>491</a><span class="kw">mod </span>private {
-<a href=#492 id=492 data-nosnippet>492</a>	<span class="kw">pub trait </span>Sealed {}
-<a href=#493 id=493 data-nosnippet>493</a>	<span class="kw">impl </span>Sealed <span class="kw">for </span><span class="kw">super</span>::HostFnImpl {}
-<a href=#494 id=494 data-nosnippet>494</a>}
+<a href=#475 id=475 data-nosnippet>475</a>	/// - `output`: A reference to the output data buffer to write the block number.
+<a href=#476 id=476 data-nosnippet>476</a>	</span><span class="kw">fn </span>block_number(output: <span class="kw-2">&amp;mut </span>[u8; <span class="number">32</span>]);
+<a href=#477 id=477 data-nosnippet>477</a>
+<a href=#478 id=478 data-nosnippet>478</a>	<span class="doccomment">/// Stores the block hash of the given block number into the supplied buffer.
+<a href=#479 id=479 data-nosnippet>479</a>	///
+<a href=#480 id=480 data-nosnippet>480</a>	/// # Parameters
+<a href=#481 id=481 data-nosnippet>481</a>	///
+<a href=#482 id=482 data-nosnippet>482</a>	/// - `block_number`: A reference to the block number buffer.
+<a href=#483 id=483 data-nosnippet>483</a>	/// - `output`: A reference to the output data buffer to write the block number.
+<a href=#484 id=484 data-nosnippet>484</a>	</span><span class="kw">fn </span>block_hash(block_number: <span class="kw-2">&amp;</span>[u8; <span class="number">32</span>], output: <span class="kw-2">&amp;mut </span>[u8; <span class="number">32</span>]);
+<a href=#485 id=485 data-nosnippet>485</a>
+<a href=#486 id=486 data-nosnippet>486</a>	<span class="doccomment">/// Reverts the execution and cedes all supplied gas,
+<a href=#487 id=487 data-nosnippet>487</a>	/// akin to the `INVALID` EVM opcode.
+<a href=#488 id=488 data-nosnippet>488</a>	</span><span class="kw">fn </span>consume_all_gas() -&gt; !;
+<a href=#489 id=489 data-nosnippet>489</a>
+<a href=#490 id=490 data-nosnippet>490</a>	<span class="doccomment">/// Remove the calling account and transfer remaining **free** balance.
+<a href=#491 id=491 data-nosnippet>491</a>	///
+<a href=#492 id=492 data-nosnippet>492</a>	/// This function never returns. Either the termination was successful and the
+<a href=#493 id=493 data-nosnippet>493</a>	/// execution of the destroyed contract is halted. Or it failed during the termination
+<a href=#494 id=494 data-nosnippet>494</a>	/// which is considered fatal and results in a trap + rollback.
+<a href=#495 id=495 data-nosnippet>495</a>	///
+<a href=#496 id=496 data-nosnippet>496</a>	/// # Parameters
+<a href=#497 id=497 data-nosnippet>497</a>	///
+<a href=#498 id=498 data-nosnippet>498</a>	/// - `beneficiary`: The address of the beneficiary account
+<a href=#499 id=499 data-nosnippet>499</a>	///
+<a href=#500 id=500 data-nosnippet>500</a>	/// # Traps
+<a href=#501 id=501 data-nosnippet>501</a>	///
+<a href=#502 id=502 data-nosnippet>502</a>	/// - The contract is live i.e is already on the call stack.
+<a href=#503 id=503 data-nosnippet>503</a>	/// - Failed to send the balance to the beneficiary.
+<a href=#504 id=504 data-nosnippet>504</a>	/// - The deletion queue is full.
+<a href=#505 id=505 data-nosnippet>505</a>	/// - The contract is the callee of a `transfer`, `send` or any call with that shape, or a
+<a href=#506 id=506 data-nosnippet>506</a>	///   contract that callee calls.
+<a href=#507 id=507 data-nosnippet>507</a>	</span><span class="kw">fn </span>terminate(beneficiary: <span class="kw-2">&amp;</span>[u8; <span class="number">20</span>]) -&gt; !;
+<a href=#508 id=508 data-nosnippet>508</a>}
+<a href=#509 id=509 data-nosnippet>509</a>
+<a href=#510 id=510 data-nosnippet>510</a><span class="kw">mod </span>private {
+<a href=#511 id=511 data-nosnippet>511</a>	<span class="kw">pub trait </span>Sealed {}
+<a href=#512 id=512 data-nosnippet>512</a>	<span class="kw">impl </span>Sealed <span class="kw">for </span><span class="kw">super</span>::HostFnImpl {}
+<a href=#513 id=513 data-nosnippet>513</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

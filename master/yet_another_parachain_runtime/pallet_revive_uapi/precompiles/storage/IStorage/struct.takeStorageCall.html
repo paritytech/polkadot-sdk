@@ -153,6 +153,8 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../../
     pub isFixedKey: <a class="primitive" href="https://doc.rust-lang.org/1.93.0/std/primitive.bool.html">bool</a>,
     pub key: <a class="struct" href="../../../../pallet_revive/precompiles/alloy/primitives/struct.Bytes.html" title="struct yet_another_parachain_runtime::pallet_revive::precompiles::alloy::primitives::Bytes">Bytes</a>,
 }</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Retrieve and remove the value under the given key from storage.</p>
+<p>Persistent writes fail in the callee of a <code>transfer</code>, <code>send</code> or any call with that shape,
+and in any contract that callee calls. Transient writes still work.</p>
 <h2 id="important"><a class="doc-anchor" href="#important">§</a>Important</h2>
 <p>This function can only be called via a delegate call! For Solidity, the low level
 <code>delegatecall</code> function has to be used. For languages that use the FFI

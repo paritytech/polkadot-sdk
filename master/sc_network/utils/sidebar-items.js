@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["interval"],"struct":["LruHashSet"]};
+window.SIDEBAR_ITEMS = {"fn":["interval","is_global_address"],"struct":["LruHashSet"]};

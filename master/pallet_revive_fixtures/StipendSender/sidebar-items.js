@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["StipendSenderCalls"],"struct":["constructorCall","isCallWithGasDeniedCall","isCallWithGasDeniedReturn","isSelfSendAllowedCall","isSelfSendAllowedReturn","isSendDeniedCall","isSendDeniedReturn","isStaticCallWithGasDeniedCall","isStaticCallWithGasDeniedReturn","transferToReceiverCall","transferToReceiverReturn"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["SendBackOrForwardCalls"],"struct":["sendBackCall","sendBackReturn","sendToCall","sendToReturn"]};

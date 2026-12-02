@@ -148,7 +148,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 	}
 </style>
 
-<script async defer src=https://apisa.parity.io/latest.js></script><noscript><img src=https://apisa.parity.io/latest.js alt= referrerpolicy=no-referrer-when-downgrade /></noscript></head><body class="rustdoc src"><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content"><div class="main-heading"><h1><div class="sub-heading">pallet_revive/</div>test_utils.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-2"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="comment">// This file is part of Substrate.
+<script async defer src=https://apisa.parity.io/latest.js></script><noscript><img src=https://apisa.parity.io/latest.js alt= referrerpolicy=no-referrer-when-downgrade /></noscript></head><body class="rustdoc src"><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content"><div class="main-heading"><h1><div class="sub-heading">pallet_revive/</div>test_utils.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="comment">// This file is part of Substrate.
 <a href=#2 id=2 data-nosnippet>2</a>
 <a href=#3 id=3 data-nosnippet>3</a>// Copyright (C) Parity Technologies (UK) Ltd.
 <a href=#4 id=4 data-nosnippet>4</a>// SPDX-License-Identifier: Apache-2.0
@@ -228,6 +228,31 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#78 id=78 data-nosnippet>78</a><span class="kw">pub fn </span>deposit_limit&lt;T: Config&gt;() -&gt; BalanceOf&lt;T&gt; {
 <a href=#79 id=79 data-nosnippet>79</a>	<span class="number">10_000_000u32</span>.into()
 <a href=#80 id=80 data-nosnippet>80</a>}
+<a href=#81 id=81 data-nosnippet>81</a>
+<a href=#82 id=82 data-nosnippet>82</a><span class="doccomment">/// Runs `test` with a `parameter_types!` static set to `value`, and restores the previous value
+<a href=#83 id=83 data-nosnippet>83</a>/// when `test` ends, whether it returns or panics.
+<a href=#84 id=84 data-nosnippet>84</a>///
+<a href=#85 id=85 data-nosnippet>85</a>/// `get` and `set` are the accessors `parameter_types!` generates for the static, for example
+<a href=#86 id=86 data-nosnippet>86</a>/// `GasScale::get` and `GasScale::set`.
+<a href=#87 id=87 data-nosnippet>87</a></span><span class="kw">pub fn </span>with_parameter&lt;T: Clone, R&gt;(
+<a href=#88 id=88 data-nosnippet>88</a>	get: <span class="kw">fn</span>() -&gt; T,
+<a href=#89 id=89 data-nosnippet>89</a>	set: <span class="kw">fn</span>(T),
+<a href=#90 id=90 data-nosnippet>90</a>	value: T,
+<a href=#91 id=91 data-nosnippet>91</a>	test: <span class="kw">impl </span>FnOnce() -&gt; R,
+<a href=#92 id=92 data-nosnippet>92</a>) -&gt; R {
+<a href=#93 id=93 data-nosnippet>93</a>	<span class="kw">struct </span>RestoreParameter&lt;T: Clone&gt; {
+<a href=#94 id=94 data-nosnippet>94</a>		set: <span class="kw">fn</span>(T),
+<a href=#95 id=95 data-nosnippet>95</a>		previous: T,
+<a href=#96 id=96 data-nosnippet>96</a>	}
+<a href=#97 id=97 data-nosnippet>97</a>	<span class="kw">impl</span>&lt;T: Clone&gt; Drop <span class="kw">for </span>RestoreParameter&lt;T&gt; {
+<a href=#98 id=98 data-nosnippet>98</a>		<span class="kw">fn </span>drop(<span class="kw-2">&amp;mut </span><span class="self">self</span>) {
+<a href=#99 id=99 data-nosnippet>99</a>			(<span class="self">self</span>.set)(<span class="self">self</span>.previous.clone());
+<a href=#100 id=100 data-nosnippet>100</a>		}
+<a href=#101 id=101 data-nosnippet>101</a>	}
+<a href=#102 id=102 data-nosnippet>102</a>	<span class="kw">let </span>_restore = RestoreParameter { set, previous: get() };
+<a href=#103 id=103 data-nosnippet>103</a>	set(value);
+<a href=#104 id=104 data-nosnippet>104</a>	test()
+<a href=#105 id=105 data-nosnippet>105</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

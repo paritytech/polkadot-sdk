@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["NestedWritingReceiverCalls","Nesting"],"struct":["constructorCall","counterCall","counterReturn"]};
