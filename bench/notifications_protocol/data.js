@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796234527189,
+  "lastUpdate": 1796252393934,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -275519,6 +275519,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 2319230427,
             "range": "± 20250956",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "dharjeezy@gmail.com",
+            "name": "dharjeezy",
+            "username": "dharjeezy"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "648fd397b4bd372e1e685dd9b7140befb91b1d67",
+          "message": "fatxpool: make revalidation resubmit linear instead of quadratic (#13921)\n\nCloses #8120\n\n`ValidatedPool::resubmit` drained its `IndexMap` by taking the first key\nand calling `shift_remove`, which moves every remaining entry on each\ncall, so applying a view revalidation result was quadratic in the number\nof transactions. It now walks a snapshot of the hashes in their original\norder and removes entries with `swap_remove`, so the resubmission order\nstays exactly the same while the cost becomes linear. Resubmitting\n17,603 transactions, the size from the issue logs, drops from about 1 s\nto 21 ms, and the single state pool benefits too since it shares this\ncode.\n\nThe numbers come from a throwaway test that submits n independent\ntransactions to a `Pool` and then times `Pool::resubmit` with a\nrevalidation result covering all of them, which is the same call\n`View::finish_revalidation` makes. These are medians of five runs in a\nrelease build on an Apple M1 Max.\n\n```\ntransactions    before       after\n1,000           3.5 ms       0.96 ms\n5,000           77 ms        5.2 ms\n10,000          323 ms       10.8 ms\n17,603          1,000 ms     21 ms\n```\n\nThe before column grows with the square of the transaction count, and\n17,603 lines up with the 820 to 835 ms in the issue logs.\n`resubmit_preserves_order` fails if the loop is ever changed in a way\nthat reorders transactions on resubmission.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Michal Kucharczyk <1728078+michalkucharczyk@users.noreply.github.com>",
+          "timestamp": "2026-12-02T17:32:34Z",
+          "tree_id": "9c23392f1fa5bf082a1ebc05661f9a918293d236",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/648fd397b4bd372e1e685dd9b7140befb91b1d67"
+        },
+        "date": 1796252359537,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 4087089,
+            "range": "± 29670",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 303034,
+            "range": "± 3152",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 3873846,
+            "range": "± 13890",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 378980,
+            "range": "± 4629",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 4792581,
+            "range": "± 32353",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 888078,
+            "range": "± 7205",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 10377975,
+            "range": "± 41338",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 4873145,
+            "range": "± 62618",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 44283370,
+            "range": "± 491200",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 37583738,
+            "range": "± 522500",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 364118518,
+            "range": "± 4290099",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 303085491,
+            "range": "± 3134023",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 2752580057,
+            "range": "± 27301806",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 2287487995,
+            "range": "± 21213252",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 3425681,
+            "range": "± 53550",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 1905156,
+            "range": "± 27055",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 3545801,
+            "range": "± 31076",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 1987862,
+            "range": "± 8743",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 4286565,
+            "range": "± 23950",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2312550,
+            "range": "± 12671",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 7969973,
+            "range": "± 67288",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 5486663,
+            "range": "± 54816",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 38832822,
+            "range": "± 253370",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 38611970,
+            "range": "± 468359",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 325530844,
+            "range": "± 2302631",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 292373844,
+            "range": "± 2885291",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 2602689985,
+            "range": "± 27616683",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 2448713427,
+            "range": "± 24995770",
             "unit": "ns/iter"
           }
         ]
