@@ -1,17 +1,13 @@
-title: 'xcm: taking a zero amount from holding takes nothing'
+title: 'xcm: fee traders handle a zero fee or refund'
 doc:
 - audience: Runtime Dev
   description: |-
-    Taking a zero amount from `AssetsInHolding` now returns nothing instead of a 0 entry.
-
-    This fixes `FixedRateOfFungible::refund_weight` for refunds worth less than one unit: it
-    panicked in debug builds and put a 0 entry into holding in release builds. It now also returns
-    `None` itself when the refund is 0. `UsingComponents` and `TakeFirstAssetTrader` return the
-    payment untouched on a 0 fee, and `TakeFirstAssetTrader::quote_weight` returns a 0 quote
-    instead of panicking in debug builds.
+    `FixedRateOfFungible::refund_weight` panicked in debug builds for a refund worth less than one
+    unit and put a 0 entry into holding in release builds. It now returns `None`, and
+    `quote_weight` returns a 0 quote without panicking. `UsingComponents` and
+    `TakeFirstAssetTrader` return the payment untouched on a 0 fee, and
+    `TakeFirstAssetTrader::quote_weight` returns a 0 quote instead of panicking in debug builds.
 crates:
-- name: staging-xcm-executor
-  bump: patch
 - name: staging-xcm-builder
   bump: patch
 - name: cumulus-primitives-utility
