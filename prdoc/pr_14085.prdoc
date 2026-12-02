@@ -1,0 +1,9 @@
+title: 'pallet-tx-pause: fix docs claiming whole pallets can be paused'
+doc:
+- audience: Runtime Dev
+  description: |-
+    The documentation of `pallet-tx-pause` no longer claims that a whole pallet can be paused.
+    Only single calls can be paused.
+crates:
+- name: pallet-tx-pause
+  bump: patch
