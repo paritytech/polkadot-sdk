@@ -71,7 +71,7 @@ pub use streams_root::{
 
 sp_api::decl_runtime_apis! {
 	/// The speculative-messaging node/runtime boundary: everything a collator authors and serves
-	/// by. Absent on runtimes without speculative messaging; nodes stay idle then.
+	/// by. Absent on runtimes without speculative messaging; their collators then consume nothing.
 	pub trait SpecMsgApi {
 		/// This block's sends, per stream, in canonical `StreamId` order with payloads in send
 		/// order. What a collator appends to its archive. Empty for an idle block.
