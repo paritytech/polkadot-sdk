@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["PROOF_RECORDING_DISABLED"]};
+window.SIDEBAR_ITEMS = {"constant":["PROOF_RECORDING_DISABLED"],"fn":["storage_proof_size_v1","storage_proof_size_v2"]};

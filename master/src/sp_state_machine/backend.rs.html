@@ -170,476 +170,589 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#20 id=20 data-nosnippet>20</a></span><span class="attr">#[cfg(feature = <span class="string">"std"</span>)]
 <a href=#21 id=21 data-nosnippet>21</a></span><span class="kw">use </span><span class="kw">crate</span>::trie_backend::TrieBackend;
 <a href=#22 id=22 data-nosnippet>22</a><span class="kw">use crate</span>::{
-<a href=#23 id=23 data-nosnippet>23</a>	trie_backend_essence::TrieBackendStorage, ChildStorageCollection, StorageCollection,
-<a href=#24 id=24 data-nosnippet>24</a>	StorageKey, StorageValue, UsageInfo,
+<a href=#23 id=23 data-nosnippet>23</a>	trie_backend_essence::TrieBackendStorage, ChildStorageCollection, DeltaKeyOp,
+<a href=#24 id=24 data-nosnippet>24</a>	StorageCollection, StorageKey, StorageValue, UsageInfo,
 <a href=#25 id=25 data-nosnippet>25</a>};
-<a href=#26 id=26 data-nosnippet>26</a><span class="kw">use </span>alloc::vec::Vec;
+<a href=#26 id=26 data-nosnippet>26</a><span class="kw">use </span>alloc::{collections::BTreeMap, vec::Vec};
 <a href=#27 id=27 data-nosnippet>27</a><span class="kw">use </span>codec::Encode;
 <a href=#28 id=28 data-nosnippet>28</a><span class="kw">use </span>core::marker::PhantomData;
 <a href=#29 id=29 data-nosnippet>29</a><span class="kw">use </span>hash_db::Hasher;
 <a href=#30 id=30 data-nosnippet>30</a><span class="kw">use </span>sp_core::storage::{ChildInfo, StateVersion, TrackedStorageKey};
 <a href=#31 id=31 data-nosnippet>31</a><span class="attr">#[cfg(feature = <span class="string">"std"</span>)]
 <a href=#32 id=32 data-nosnippet>32</a></span><span class="kw">use </span>sp_core::traits::RuntimeCode;
-<a href=#33 id=33 data-nosnippet>33</a><span class="kw">use </span>sp_trie::{MerkleValue, PrefixedMemoryDB, RandomState};
-<a href=#34 id=34 data-nosnippet>34</a>
-<a href=#35 id=35 data-nosnippet>35</a><span class="doccomment">/// A struct containing arguments for iterating over the storage.
-<a href=#36 id=36 data-nosnippet>36</a></span><span class="attr">#[derive(Default)]
-<a href=#37 id=37 data-nosnippet>37</a>#[non_exhaustive]
-<a href=#38 id=38 data-nosnippet>38</a></span><span class="kw">pub struct </span>IterArgs&lt;<span class="lifetime">'a</span>&gt; {
-<a href=#39 id=39 data-nosnippet>39</a>	<span class="doccomment">/// The prefix of the keys over which to iterate.
-<a href=#40 id=40 data-nosnippet>40</a>	</span><span class="kw">pub </span>prefix: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8]&gt;,
-<a href=#41 id=41 data-nosnippet>41</a>
-<a href=#42 id=42 data-nosnippet>42</a>	<span class="doccomment">/// The prefix from which to start the iteration from.
-<a href=#43 id=43 data-nosnippet>43</a>	///
-<a href=#44 id=44 data-nosnippet>44</a>	/// This is inclusive and the iteration will include the key which is specified here.
-<a href=#45 id=45 data-nosnippet>45</a>	</span><span class="kw">pub </span>start_at: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8]&gt;,
-<a href=#46 id=46 data-nosnippet>46</a>
-<a href=#47 id=47 data-nosnippet>47</a>	<span class="doccomment">/// If this is `true` then the iteration will *not* include
-<a href=#48 id=48 data-nosnippet>48</a>	/// the key specified in `start_at`, if there is such a key.
-<a href=#49 id=49 data-nosnippet>49</a>	</span><span class="kw">pub </span>start_at_exclusive: bool,
-<a href=#50 id=50 data-nosnippet>50</a>
-<a href=#51 id=51 data-nosnippet>51</a>	<span class="doccomment">/// The info of the child trie over which to iterate over.
-<a href=#52 id=52 data-nosnippet>52</a>	</span><span class="kw">pub </span>child_info: <span class="prelude-ty">Option</span>&lt;ChildInfo&gt;,
+<a href=#33 id=33 data-nosnippet>33</a><span class="kw">use </span>sp_trie::{
+<a href=#34 id=34 data-nosnippet>34</a>	DetachedTrieDBMut, InvalidSnapshot, LayoutV0, LayoutV1, MerkleValue, PrefixedMemoryDB,
+<a href=#35 id=35 data-nosnippet>35</a>	RandomState, TrieDBMutSnapshot,
+<a href=#36 id=36 data-nosnippet>36</a>};
+<a href=#37 id=37 data-nosnippet>37</a>
+<a href=#38 id=38 data-nosnippet>38</a><span class="doccomment">/// A struct containing arguments for iterating over the storage.
+<a href=#39 id=39 data-nosnippet>39</a></span><span class="attr">#[derive(Default)]
+<a href=#40 id=40 data-nosnippet>40</a>#[non_exhaustive]
+<a href=#41 id=41 data-nosnippet>41</a></span><span class="kw">pub struct </span>IterArgs&lt;<span class="lifetime">'a</span>&gt; {
+<a href=#42 id=42 data-nosnippet>42</a>	<span class="doccomment">/// The prefix of the keys over which to iterate.
+<a href=#43 id=43 data-nosnippet>43</a>	</span><span class="kw">pub </span>prefix: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8]&gt;,
+<a href=#44 id=44 data-nosnippet>44</a>
+<a href=#45 id=45 data-nosnippet>45</a>	<span class="doccomment">/// The prefix from which to start the iteration from.
+<a href=#46 id=46 data-nosnippet>46</a>	///
+<a href=#47 id=47 data-nosnippet>47</a>	/// This is inclusive and the iteration will include the key which is specified here.
+<a href=#48 id=48 data-nosnippet>48</a>	</span><span class="kw">pub </span>start_at: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8]&gt;,
+<a href=#49 id=49 data-nosnippet>49</a>
+<a href=#50 id=50 data-nosnippet>50</a>	<span class="doccomment">/// If this is `true` then the iteration will *not* include
+<a href=#51 id=51 data-nosnippet>51</a>	/// the key specified in `start_at`, if there is such a key.
+<a href=#52 id=52 data-nosnippet>52</a>	</span><span class="kw">pub </span>start_at_exclusive: bool,
 <a href=#53 id=53 data-nosnippet>53</a>
-<a href=#54 id=54 data-nosnippet>54</a>	<span class="doccomment">/// Whether to stop iteration when a missing trie node is reached.
-<a href=#55 id=55 data-nosnippet>55</a>	///
-<a href=#56 id=56 data-nosnippet>56</a>	/// When a missing trie node is reached the iterator will:
-<a href=#57 id=57 data-nosnippet>57</a>	///   - return an error if this is set to `false` (default)
-<a href=#58 id=58 data-nosnippet>58</a>	///   - return `None` if this is set to `true`
-<a href=#59 id=59 data-nosnippet>59</a>	</span><span class="kw">pub </span>stop_on_incomplete_database: bool,
-<a href=#60 id=60 data-nosnippet>60</a>}
-<a href=#61 id=61 data-nosnippet>61</a>
-<a href=#62 id=62 data-nosnippet>62</a><span class="doccomment">/// A trait for a raw storage iterator.
-<a href=#63 id=63 data-nosnippet>63</a></span><span class="kw">pub trait </span>StorageIterator&lt;H&gt;
-<a href=#64 id=64 data-nosnippet>64</a><span class="kw">where
-<a href=#65 id=65 data-nosnippet>65</a>	</span>H: Hasher,
-<a href=#66 id=66 data-nosnippet>66</a>{
-<a href=#67 id=67 data-nosnippet>67</a>	<span class="doccomment">/// The state backend over which the iterator is iterating.
-<a href=#68 id=68 data-nosnippet>68</a>	</span><span class="kw">type </span>Backend;
-<a href=#69 id=69 data-nosnippet>69</a>
-<a href=#70 id=70 data-nosnippet>70</a>	<span class="doccomment">/// The error type.
-<a href=#71 id=71 data-nosnippet>71</a>	</span><span class="kw">type </span>Error;
+<a href=#54 id=54 data-nosnippet>54</a>	<span class="doccomment">/// The info of the child trie over which to iterate over.
+<a href=#55 id=55 data-nosnippet>55</a>	</span><span class="kw">pub </span>child_info: <span class="prelude-ty">Option</span>&lt;ChildInfo&gt;,
+<a href=#56 id=56 data-nosnippet>56</a>
+<a href=#57 id=57 data-nosnippet>57</a>	<span class="doccomment">/// Whether to stop iteration when a missing trie node is reached.
+<a href=#58 id=58 data-nosnippet>58</a>	///
+<a href=#59 id=59 data-nosnippet>59</a>	/// When a missing trie node is reached the iterator will:
+<a href=#60 id=60 data-nosnippet>60</a>	///   - return an error if this is set to `false` (default)
+<a href=#61 id=61 data-nosnippet>61</a>	///   - return `None` if this is set to `true`
+<a href=#62 id=62 data-nosnippet>62</a>	</span><span class="kw">pub </span>stop_on_incomplete_database: bool,
+<a href=#63 id=63 data-nosnippet>63</a>}
+<a href=#64 id=64 data-nosnippet>64</a>
+<a href=#65 id=65 data-nosnippet>65</a><span class="doccomment">/// A trait for a raw storage iterator.
+<a href=#66 id=66 data-nosnippet>66</a></span><span class="kw">pub trait </span>StorageIterator&lt;H&gt;
+<a href=#67 id=67 data-nosnippet>67</a><span class="kw">where
+<a href=#68 id=68 data-nosnippet>68</a>	</span>H: Hasher,
+<a href=#69 id=69 data-nosnippet>69</a>{
+<a href=#70 id=70 data-nosnippet>70</a>	<span class="doccomment">/// The state backend over which the iterator is iterating.
+<a href=#71 id=71 data-nosnippet>71</a>	</span><span class="kw">type </span>Backend;
 <a href=#72 id=72 data-nosnippet>72</a>
-<a href=#73 id=73 data-nosnippet>73</a>	<span class="doccomment">/// Fetches the next key from the storage.
-<a href=#74 id=74 data-nosnippet>74</a>	</span><span class="kw">fn </span>next_key(
-<a href=#75 id=75 data-nosnippet>75</a>		<span class="kw-2">&amp;mut </span><span class="self">self</span>,
-<a href=#76 id=76 data-nosnippet>76</a>		backend: <span class="kw-2">&amp;</span><span class="self">Self</span>::Backend,
-<a href=#77 id=77 data-nosnippet>77</a>	) -&gt; <span class="prelude-ty">Option</span>&lt;core::result::Result&lt;StorageKey, <span class="self">Self</span>::Error&gt;&gt;;
-<a href=#78 id=78 data-nosnippet>78</a>
-<a href=#79 id=79 data-nosnippet>79</a>	<span class="doccomment">/// Fetches the next key and value from the storage.
-<a href=#80 id=80 data-nosnippet>80</a>	</span><span class="kw">fn </span>next_pair(
-<a href=#81 id=81 data-nosnippet>81</a>		<span class="kw-2">&amp;mut </span><span class="self">self</span>,
-<a href=#82 id=82 data-nosnippet>82</a>		backend: <span class="kw-2">&amp;</span><span class="self">Self</span>::Backend,
-<a href=#83 id=83 data-nosnippet>83</a>	) -&gt; <span class="prelude-ty">Option</span>&lt;core::result::Result&lt;(StorageKey, StorageValue), <span class="self">Self</span>::Error&gt;&gt;;
-<a href=#84 id=84 data-nosnippet>84</a>
-<a href=#85 id=85 data-nosnippet>85</a>	<span class="doccomment">/// Returns whether the end of iteration was reached without an error.
-<a href=#86 id=86 data-nosnippet>86</a>	</span><span class="kw">fn </span>was_complete(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool;
-<a href=#87 id=87 data-nosnippet>87</a>}
-<a href=#88 id=88 data-nosnippet>88</a>
-<a href=#89 id=89 data-nosnippet>89</a><span class="doccomment">/// An iterator over storage keys and values.
-<a href=#90 id=90 data-nosnippet>90</a></span><span class="kw">pub struct </span>PairsIter&lt;<span class="lifetime">'a</span>, H, I&gt;
-<a href=#91 id=91 data-nosnippet>91</a><span class="kw">where
-<a href=#92 id=92 data-nosnippet>92</a>	</span>H: Hasher,
-<a href=#93 id=93 data-nosnippet>93</a>	I: StorageIterator&lt;H&gt;,
-<a href=#94 id=94 data-nosnippet>94</a>{
-<a href=#95 id=95 data-nosnippet>95</a>	backend: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>I::Backend&gt;,
-<a href=#96 id=96 data-nosnippet>96</a>	raw_iter: I,
-<a href=#97 id=97 data-nosnippet>97</a>	_phantom: PhantomData&lt;H&gt;,
-<a href=#98 id=98 data-nosnippet>98</a>}
-<a href=#99 id=99 data-nosnippet>99</a>
-<a href=#100 id=100 data-nosnippet>100</a><span class="kw">impl</span>&lt;<span class="lifetime">'a</span>, H, I&gt; Iterator <span class="kw">for </span>PairsIter&lt;<span class="lifetime">'a</span>, H, I&gt;
-<a href=#101 id=101 data-nosnippet>101</a><span class="kw">where
-<a href=#102 id=102 data-nosnippet>102</a>	</span>H: Hasher,
-<a href=#103 id=103 data-nosnippet>103</a>	I: StorageIterator&lt;H&gt;,
-<a href=#104 id=104 data-nosnippet>104</a>{
-<a href=#105 id=105 data-nosnippet>105</a>	<span class="kw">type </span>Item = <span class="prelude-ty">Result</span>&lt;(Vec&lt;u8&gt;, Vec&lt;u8&gt;), &lt;I <span class="kw">as </span>StorageIterator&lt;H&gt;&gt;::Error&gt;;
-<a href=#106 id=106 data-nosnippet>106</a>	<span class="kw">fn </span>next(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="self">Self</span>::Item&gt; {
-<a href=#107 id=107 data-nosnippet>107</a>		<span class="self">self</span>.raw_iter.next_pair(<span class="self">self</span>.backend.as_ref()<span class="question-mark">?</span>)
-<a href=#108 id=108 data-nosnippet>108</a>	}
-<a href=#109 id=109 data-nosnippet>109</a>}
-<a href=#110 id=110 data-nosnippet>110</a>
-<a href=#111 id=111 data-nosnippet>111</a><span class="kw">impl</span>&lt;<span class="lifetime">'a</span>, H, I&gt; Default <span class="kw">for </span>PairsIter&lt;<span class="lifetime">'a</span>, H, I&gt;
-<a href=#112 id=112 data-nosnippet>112</a><span class="kw">where
-<a href=#113 id=113 data-nosnippet>113</a>	</span>H: Hasher,
-<a href=#114 id=114 data-nosnippet>114</a>	I: StorageIterator&lt;H&gt; + Default,
-<a href=#115 id=115 data-nosnippet>115</a>{
-<a href=#116 id=116 data-nosnippet>116</a>	<span class="kw">fn </span>default() -&gt; <span class="self">Self </span>{
-<a href=#117 id=117 data-nosnippet>117</a>		<span class="self">Self </span>{
-<a href=#118 id=118 data-nosnippet>118</a>			backend: Default::default(),
-<a href=#119 id=119 data-nosnippet>119</a>			raw_iter: Default::default(),
-<a href=#120 id=120 data-nosnippet>120</a>			_phantom: Default::default(),
-<a href=#121 id=121 data-nosnippet>121</a>		}
-<a href=#122 id=122 data-nosnippet>122</a>	}
-<a href=#123 id=123 data-nosnippet>123</a>}
-<a href=#124 id=124 data-nosnippet>124</a>
-<a href=#125 id=125 data-nosnippet>125</a><span class="kw">impl</span>&lt;<span class="lifetime">'a</span>, H, I&gt; PairsIter&lt;<span class="lifetime">'a</span>, H, I&gt;
-<a href=#126 id=126 data-nosnippet>126</a><span class="kw">where
-<a href=#127 id=127 data-nosnippet>127</a>	</span>H: Hasher,
-<a href=#128 id=128 data-nosnippet>128</a>	I: StorageIterator&lt;H&gt; + Default,
-<a href=#129 id=129 data-nosnippet>129</a>{
-<a href=#130 id=130 data-nosnippet>130</a>	<span class="attr">#[cfg(feature = <span class="string">"std"</span>)]
-<a href=#131 id=131 data-nosnippet>131</a>	</span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>was_complete(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
-<a href=#132 id=132 data-nosnippet>132</a>		<span class="self">self</span>.raw_iter.was_complete()
-<a href=#133 id=133 data-nosnippet>133</a>	}
-<a href=#134 id=134 data-nosnippet>134</a>}
-<a href=#135 id=135 data-nosnippet>135</a>
-<a href=#136 id=136 data-nosnippet>136</a><span class="doccomment">/// An iterator over storage keys.
-<a href=#137 id=137 data-nosnippet>137</a></span><span class="kw">pub struct </span>KeysIter&lt;<span class="lifetime">'a</span>, H, I&gt;
-<a href=#138 id=138 data-nosnippet>138</a><span class="kw">where
-<a href=#139 id=139 data-nosnippet>139</a>	</span>H: Hasher,
-<a href=#140 id=140 data-nosnippet>140</a>	I: StorageIterator&lt;H&gt;,
-<a href=#141 id=141 data-nosnippet>141</a>{
-<a href=#142 id=142 data-nosnippet>142</a>	backend: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>I::Backend&gt;,
-<a href=#143 id=143 data-nosnippet>143</a>	raw_iter: I,
-<a href=#144 id=144 data-nosnippet>144</a>	_phantom: PhantomData&lt;H&gt;,
-<a href=#145 id=145 data-nosnippet>145</a>}
-<a href=#146 id=146 data-nosnippet>146</a>
-<a href=#147 id=147 data-nosnippet>147</a><span class="kw">impl</span>&lt;<span class="lifetime">'a</span>, H, I&gt; Iterator <span class="kw">for </span>KeysIter&lt;<span class="lifetime">'a</span>, H, I&gt;
-<a href=#148 id=148 data-nosnippet>148</a><span class="kw">where
-<a href=#149 id=149 data-nosnippet>149</a>	</span>H: Hasher,
-<a href=#150 id=150 data-nosnippet>150</a>	I: StorageIterator&lt;H&gt;,
-<a href=#151 id=151 data-nosnippet>151</a>{
-<a href=#152 id=152 data-nosnippet>152</a>	<span class="kw">type </span>Item = <span class="prelude-ty">Result</span>&lt;Vec&lt;u8&gt;, &lt;I <span class="kw">as </span>StorageIterator&lt;H&gt;&gt;::Error&gt;;
-<a href=#153 id=153 data-nosnippet>153</a>	<span class="kw">fn </span>next(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="self">Self</span>::Item&gt; {
-<a href=#154 id=154 data-nosnippet>154</a>		<span class="self">self</span>.raw_iter.next_key(<span class="self">self</span>.backend.as_ref()<span class="question-mark">?</span>)
-<a href=#155 id=155 data-nosnippet>155</a>	}
-<a href=#156 id=156 data-nosnippet>156</a>}
-<a href=#157 id=157 data-nosnippet>157</a>
-<a href=#158 id=158 data-nosnippet>158</a><span class="kw">impl</span>&lt;<span class="lifetime">'a</span>, H, I&gt; Default <span class="kw">for </span>KeysIter&lt;<span class="lifetime">'a</span>, H, I&gt;
-<a href=#159 id=159 data-nosnippet>159</a><span class="kw">where
-<a href=#160 id=160 data-nosnippet>160</a>	</span>H: Hasher,
-<a href=#161 id=161 data-nosnippet>161</a>	I: StorageIterator&lt;H&gt; + Default,
-<a href=#162 id=162 data-nosnippet>162</a>{
-<a href=#163 id=163 data-nosnippet>163</a>	<span class="kw">fn </span>default() -&gt; <span class="self">Self </span>{
-<a href=#164 id=164 data-nosnippet>164</a>		<span class="self">Self </span>{
-<a href=#165 id=165 data-nosnippet>165</a>			backend: Default::default(),
-<a href=#166 id=166 data-nosnippet>166</a>			raw_iter: Default::default(),
-<a href=#167 id=167 data-nosnippet>167</a>			_phantom: Default::default(),
-<a href=#168 id=168 data-nosnippet>168</a>		}
-<a href=#169 id=169 data-nosnippet>169</a>	}
-<a href=#170 id=170 data-nosnippet>170</a>}
-<a href=#171 id=171 data-nosnippet>171</a>
-<a href=#172 id=172 data-nosnippet>172</a><span class="doccomment">/// The transaction type used by [`Backend`].
-<a href=#173 id=173 data-nosnippet>173</a>///
-<a href=#174 id=174 data-nosnippet>174</a>/// This transaction contains all the changes that need to be applied to the backend to create the
-<a href=#175 id=175 data-nosnippet>175</a>/// state for a new block.
-<a href=#176 id=176 data-nosnippet>176</a></span><span class="kw">pub type </span>BackendTransaction&lt;H&gt; = PrefixedMemoryDB&lt;H&gt;;
-<a href=#177 id=177 data-nosnippet>177</a>
-<a href=#178 id=178 data-nosnippet>178</a><span class="doccomment">/// A state backend is used to read state data and can have changes committed
-<a href=#179 id=179 data-nosnippet>179</a>/// to it.
-<a href=#180 id=180 data-nosnippet>180</a>///
-<a href=#181 id=181 data-nosnippet>181</a>/// The clone operation (if implemented) should be cheap.
-<a href=#182 id=182 data-nosnippet>182</a></span><span class="kw">pub trait </span>Backend&lt;H: Hasher&gt;: core::fmt::Debug {
-<a href=#183 id=183 data-nosnippet>183</a>	<span class="doccomment">/// An error type when fetching data is not possible.
-<a href=#184 id=184 data-nosnippet>184</a>	</span><span class="kw">type </span>Error: <span class="kw">super</span>::Error;
-<a href=#185 id=185 data-nosnippet>185</a>
-<a href=#186 id=186 data-nosnippet>186</a>	<span class="doccomment">/// Type of trie backend storage.
-<a href=#187 id=187 data-nosnippet>187</a>	</span><span class="kw">type </span>TrieBackendStorage: TrieBackendStorage&lt;H&gt;;
+<a href=#73 id=73 data-nosnippet>73</a>	<span class="doccomment">/// The error type.
+<a href=#74 id=74 data-nosnippet>74</a>	</span><span class="kw">type </span>Error;
+<a href=#75 id=75 data-nosnippet>75</a>
+<a href=#76 id=76 data-nosnippet>76</a>	<span class="doccomment">/// Fetches the next key from the storage.
+<a href=#77 id=77 data-nosnippet>77</a>	</span><span class="kw">fn </span>next_key(
+<a href=#78 id=78 data-nosnippet>78</a>		<span class="kw-2">&amp;mut </span><span class="self">self</span>,
+<a href=#79 id=79 data-nosnippet>79</a>		backend: <span class="kw-2">&amp;</span><span class="self">Self</span>::Backend,
+<a href=#80 id=80 data-nosnippet>80</a>	) -&gt; <span class="prelude-ty">Option</span>&lt;core::result::Result&lt;StorageKey, <span class="self">Self</span>::Error&gt;&gt;;
+<a href=#81 id=81 data-nosnippet>81</a>
+<a href=#82 id=82 data-nosnippet>82</a>	<span class="doccomment">/// Fetches the next key and value from the storage.
+<a href=#83 id=83 data-nosnippet>83</a>	</span><span class="kw">fn </span>next_pair(
+<a href=#84 id=84 data-nosnippet>84</a>		<span class="kw-2">&amp;mut </span><span class="self">self</span>,
+<a href=#85 id=85 data-nosnippet>85</a>		backend: <span class="kw-2">&amp;</span><span class="self">Self</span>::Backend,
+<a href=#86 id=86 data-nosnippet>86</a>	) -&gt; <span class="prelude-ty">Option</span>&lt;core::result::Result&lt;(StorageKey, StorageValue), <span class="self">Self</span>::Error&gt;&gt;;
+<a href=#87 id=87 data-nosnippet>87</a>
+<a href=#88 id=88 data-nosnippet>88</a>	<span class="doccomment">/// Returns whether the end of iteration was reached without an error.
+<a href=#89 id=89 data-nosnippet>89</a>	</span><span class="kw">fn </span>was_complete(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool;
+<a href=#90 id=90 data-nosnippet>90</a>}
+<a href=#91 id=91 data-nosnippet>91</a>
+<a href=#92 id=92 data-nosnippet>92</a><span class="doccomment">/// An iterator over storage keys and values.
+<a href=#93 id=93 data-nosnippet>93</a></span><span class="kw">pub struct </span>PairsIter&lt;<span class="lifetime">'a</span>, H, I&gt;
+<a href=#94 id=94 data-nosnippet>94</a><span class="kw">where
+<a href=#95 id=95 data-nosnippet>95</a>	</span>H: Hasher,
+<a href=#96 id=96 data-nosnippet>96</a>	I: StorageIterator&lt;H&gt;,
+<a href=#97 id=97 data-nosnippet>97</a>{
+<a href=#98 id=98 data-nosnippet>98</a>	backend: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>I::Backend&gt;,
+<a href=#99 id=99 data-nosnippet>99</a>	raw_iter: I,
+<a href=#100 id=100 data-nosnippet>100</a>	_phantom: PhantomData&lt;H&gt;,
+<a href=#101 id=101 data-nosnippet>101</a>}
+<a href=#102 id=102 data-nosnippet>102</a>
+<a href=#103 id=103 data-nosnippet>103</a><span class="kw">impl</span>&lt;<span class="lifetime">'a</span>, H, I&gt; Iterator <span class="kw">for </span>PairsIter&lt;<span class="lifetime">'a</span>, H, I&gt;
+<a href=#104 id=104 data-nosnippet>104</a><span class="kw">where
+<a href=#105 id=105 data-nosnippet>105</a>	</span>H: Hasher,
+<a href=#106 id=106 data-nosnippet>106</a>	I: StorageIterator&lt;H&gt;,
+<a href=#107 id=107 data-nosnippet>107</a>{
+<a href=#108 id=108 data-nosnippet>108</a>	<span class="kw">type </span>Item = <span class="prelude-ty">Result</span>&lt;(Vec&lt;u8&gt;, Vec&lt;u8&gt;), &lt;I <span class="kw">as </span>StorageIterator&lt;H&gt;&gt;::Error&gt;;
+<a href=#109 id=109 data-nosnippet>109</a>	<span class="kw">fn </span>next(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="self">Self</span>::Item&gt; {
+<a href=#110 id=110 data-nosnippet>110</a>		<span class="self">self</span>.raw_iter.next_pair(<span class="self">self</span>.backend.as_ref()<span class="question-mark">?</span>)
+<a href=#111 id=111 data-nosnippet>111</a>	}
+<a href=#112 id=112 data-nosnippet>112</a>}
+<a href=#113 id=113 data-nosnippet>113</a>
+<a href=#114 id=114 data-nosnippet>114</a><span class="kw">impl</span>&lt;<span class="lifetime">'a</span>, H, I&gt; Default <span class="kw">for </span>PairsIter&lt;<span class="lifetime">'a</span>, H, I&gt;
+<a href=#115 id=115 data-nosnippet>115</a><span class="kw">where
+<a href=#116 id=116 data-nosnippet>116</a>	</span>H: Hasher,
+<a href=#117 id=117 data-nosnippet>117</a>	I: StorageIterator&lt;H&gt; + Default,
+<a href=#118 id=118 data-nosnippet>118</a>{
+<a href=#119 id=119 data-nosnippet>119</a>	<span class="kw">fn </span>default() -&gt; <span class="self">Self </span>{
+<a href=#120 id=120 data-nosnippet>120</a>		<span class="self">Self </span>{
+<a href=#121 id=121 data-nosnippet>121</a>			backend: Default::default(),
+<a href=#122 id=122 data-nosnippet>122</a>			raw_iter: Default::default(),
+<a href=#123 id=123 data-nosnippet>123</a>			_phantom: Default::default(),
+<a href=#124 id=124 data-nosnippet>124</a>		}
+<a href=#125 id=125 data-nosnippet>125</a>	}
+<a href=#126 id=126 data-nosnippet>126</a>}
+<a href=#127 id=127 data-nosnippet>127</a>
+<a href=#128 id=128 data-nosnippet>128</a><span class="kw">impl</span>&lt;<span class="lifetime">'a</span>, H, I&gt; PairsIter&lt;<span class="lifetime">'a</span>, H, I&gt;
+<a href=#129 id=129 data-nosnippet>129</a><span class="kw">where
+<a href=#130 id=130 data-nosnippet>130</a>	</span>H: Hasher,
+<a href=#131 id=131 data-nosnippet>131</a>	I: StorageIterator&lt;H&gt; + Default,
+<a href=#132 id=132 data-nosnippet>132</a>{
+<a href=#133 id=133 data-nosnippet>133</a>	<span class="attr">#[cfg(feature = <span class="string">"std"</span>)]
+<a href=#134 id=134 data-nosnippet>134</a>	</span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>was_complete(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#135 id=135 data-nosnippet>135</a>		<span class="self">self</span>.raw_iter.was_complete()
+<a href=#136 id=136 data-nosnippet>136</a>	}
+<a href=#137 id=137 data-nosnippet>137</a>}
+<a href=#138 id=138 data-nosnippet>138</a>
+<a href=#139 id=139 data-nosnippet>139</a><span class="doccomment">/// An iterator over storage keys.
+<a href=#140 id=140 data-nosnippet>140</a></span><span class="kw">pub struct </span>KeysIter&lt;<span class="lifetime">'a</span>, H, I&gt;
+<a href=#141 id=141 data-nosnippet>141</a><span class="kw">where
+<a href=#142 id=142 data-nosnippet>142</a>	</span>H: Hasher,
+<a href=#143 id=143 data-nosnippet>143</a>	I: StorageIterator&lt;H&gt;,
+<a href=#144 id=144 data-nosnippet>144</a>{
+<a href=#145 id=145 data-nosnippet>145</a>	backend: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>I::Backend&gt;,
+<a href=#146 id=146 data-nosnippet>146</a>	raw_iter: I,
+<a href=#147 id=147 data-nosnippet>147</a>	_phantom: PhantomData&lt;H&gt;,
+<a href=#148 id=148 data-nosnippet>148</a>}
+<a href=#149 id=149 data-nosnippet>149</a>
+<a href=#150 id=150 data-nosnippet>150</a><span class="kw">impl</span>&lt;<span class="lifetime">'a</span>, H, I&gt; Iterator <span class="kw">for </span>KeysIter&lt;<span class="lifetime">'a</span>, H, I&gt;
+<a href=#151 id=151 data-nosnippet>151</a><span class="kw">where
+<a href=#152 id=152 data-nosnippet>152</a>	</span>H: Hasher,
+<a href=#153 id=153 data-nosnippet>153</a>	I: StorageIterator&lt;H&gt;,
+<a href=#154 id=154 data-nosnippet>154</a>{
+<a href=#155 id=155 data-nosnippet>155</a>	<span class="kw">type </span>Item = <span class="prelude-ty">Result</span>&lt;Vec&lt;u8&gt;, &lt;I <span class="kw">as </span>StorageIterator&lt;H&gt;&gt;::Error&gt;;
+<a href=#156 id=156 data-nosnippet>156</a>	<span class="kw">fn </span>next(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="self">Self</span>::Item&gt; {
+<a href=#157 id=157 data-nosnippet>157</a>		<span class="self">self</span>.raw_iter.next_key(<span class="self">self</span>.backend.as_ref()<span class="question-mark">?</span>)
+<a href=#158 id=158 data-nosnippet>158</a>	}
+<a href=#159 id=159 data-nosnippet>159</a>}
+<a href=#160 id=160 data-nosnippet>160</a>
+<a href=#161 id=161 data-nosnippet>161</a><span class="kw">impl</span>&lt;<span class="lifetime">'a</span>, H, I&gt; Default <span class="kw">for </span>KeysIter&lt;<span class="lifetime">'a</span>, H, I&gt;
+<a href=#162 id=162 data-nosnippet>162</a><span class="kw">where
+<a href=#163 id=163 data-nosnippet>163</a>	</span>H: Hasher,
+<a href=#164 id=164 data-nosnippet>164</a>	I: StorageIterator&lt;H&gt; + Default,
+<a href=#165 id=165 data-nosnippet>165</a>{
+<a href=#166 id=166 data-nosnippet>166</a>	<span class="kw">fn </span>default() -&gt; <span class="self">Self </span>{
+<a href=#167 id=167 data-nosnippet>167</a>		<span class="self">Self </span>{
+<a href=#168 id=168 data-nosnippet>168</a>			backend: Default::default(),
+<a href=#169 id=169 data-nosnippet>169</a>			raw_iter: Default::default(),
+<a href=#170 id=170 data-nosnippet>170</a>			_phantom: Default::default(),
+<a href=#171 id=171 data-nosnippet>171</a>		}
+<a href=#172 id=172 data-nosnippet>172</a>	}
+<a href=#173 id=173 data-nosnippet>173</a>}
+<a href=#174 id=174 data-nosnippet>174</a>
+<a href=#175 id=175 data-nosnippet>175</a><span class="doccomment">/// The transaction type used by [`Backend`].
+<a href=#176 id=176 data-nosnippet>176</a>///
+<a href=#177 id=177 data-nosnippet>177</a>/// This transaction contains all the changes that need to be applied to the backend to create the
+<a href=#178 id=178 data-nosnippet>178</a>/// state for a new block.
+<a href=#179 id=179 data-nosnippet>179</a></span><span class="kw">pub type </span>BackendTransaction&lt;H&gt; = PrefixedMemoryDB&lt;H&gt;;
+<a href=#180 id=180 data-nosnippet>180</a>
+<a href=#181 id=181 data-nosnippet>181</a><span class="doccomment">/// In-memory trie kept across PoV size estimation calls, so removals accumulate.
+<a href=#182 id=182 data-nosnippet>182</a></span><span class="kw">pub enum </span>EstimationTrie&lt;H: Hasher&gt; {
+<a href=#183 id=183 data-nosnippet>183</a>	<span class="doccomment">/// The trie of a chain with state version 0.
+<a href=#184 id=184 data-nosnippet>184</a>	</span>V0(DetachedTrieDBMut&lt;LayoutV0&lt;H&gt;&gt;),
+<a href=#185 id=185 data-nosnippet>185</a>	<span class="doccomment">/// The trie of a chain with state version 1.
+<a href=#186 id=186 data-nosnippet>186</a>	</span>V1(DetachedTrieDBMut&lt;LayoutV1&lt;H&gt;&gt;),
+<a href=#187 id=187 data-nosnippet>187</a>}
 <a href=#188 id=188 data-nosnippet>188</a>
-<a href=#189 id=189 data-nosnippet>189</a>	<span class="doccomment">/// Type of the raw storage iterator.
-<a href=#190 id=190 data-nosnippet>190</a>	</span><span class="kw">type </span>RawIter: StorageIterator&lt;H, Backend = <span class="self">Self</span>, Error = <span class="self">Self</span>::Error&gt;;
-<a href=#191 id=191 data-nosnippet>191</a>
-<a href=#192 id=192 data-nosnippet>192</a>	<span class="doccomment">/// Get keyed storage or None if there is nothing associated.
-<a href=#193 id=193 data-nosnippet>193</a>	</span><span class="kw">fn </span>storage(<span class="kw-2">&amp;</span><span class="self">self</span>, key: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;StorageValue&gt;, <span class="self">Self</span>::Error&gt;;
-<a href=#194 id=194 data-nosnippet>194</a>
-<a href=#195 id=195 data-nosnippet>195</a>	<span class="doccomment">/// Get keyed storage value hash or None if there is nothing associated.
-<a href=#196 id=196 data-nosnippet>196</a>	</span><span class="kw">fn </span>storage_hash(<span class="kw-2">&amp;</span><span class="self">self</span>, key: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;H::Out&gt;, <span class="self">Self</span>::Error&gt;;
-<a href=#197 id=197 data-nosnippet>197</a>
-<a href=#198 id=198 data-nosnippet>198</a>	<span class="doccomment">/// Get the merkle value or None if there is nothing associated.
-<a href=#199 id=199 data-nosnippet>199</a>	</span><span class="kw">fn </span>closest_merkle_value(<span class="kw-2">&amp;</span><span class="self">self</span>, key: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;MerkleValue&lt;H::Out&gt;&gt;, <span class="self">Self</span>::Error&gt;;
-<a href=#200 id=200 data-nosnippet>200</a>
-<a href=#201 id=201 data-nosnippet>201</a>	<span class="doccomment">/// Get the child merkle value or None if there is nothing associated.
-<a href=#202 id=202 data-nosnippet>202</a>	</span><span class="kw">fn </span>child_closest_merkle_value(
-<a href=#203 id=203 data-nosnippet>203</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#204 id=204 data-nosnippet>204</a>		child_info: <span class="kw-2">&amp;</span>ChildInfo,
-<a href=#205 id=205 data-nosnippet>205</a>		key: <span class="kw-2">&amp;</span>[u8],
-<a href=#206 id=206 data-nosnippet>206</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;MerkleValue&lt;H::Out&gt;&gt;, <span class="self">Self</span>::Error&gt;;
-<a href=#207 id=207 data-nosnippet>207</a>
-<a href=#208 id=208 data-nosnippet>208</a>	<span class="doccomment">/// Get child keyed child storage or None if there is nothing associated.
-<a href=#209 id=209 data-nosnippet>209</a>	</span><span class="kw">fn </span>child_storage(
-<a href=#210 id=210 data-nosnippet>210</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#211 id=211 data-nosnippet>211</a>		child_info: <span class="kw-2">&amp;</span>ChildInfo,
-<a href=#212 id=212 data-nosnippet>212</a>		key: <span class="kw-2">&amp;</span>[u8],
-<a href=#213 id=213 data-nosnippet>213</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;StorageValue&gt;, <span class="self">Self</span>::Error&gt;;
-<a href=#214 id=214 data-nosnippet>214</a>
-<a href=#215 id=215 data-nosnippet>215</a>	<span class="doccomment">/// Get child keyed storage value hash or None if there is nothing associated.
-<a href=#216 id=216 data-nosnippet>216</a>	</span><span class="kw">fn </span>child_storage_hash(
-<a href=#217 id=217 data-nosnippet>217</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#218 id=218 data-nosnippet>218</a>		child_info: <span class="kw-2">&amp;</span>ChildInfo,
-<a href=#219 id=219 data-nosnippet>219</a>		key: <span class="kw-2">&amp;</span>[u8],
-<a href=#220 id=220 data-nosnippet>220</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;H::Out&gt;, <span class="self">Self</span>::Error&gt;;
-<a href=#221 id=221 data-nosnippet>221</a>
-<a href=#222 id=222 data-nosnippet>222</a>	<span class="doccomment">/// true if a key exists in storage.
-<a href=#223 id=223 data-nosnippet>223</a>	</span><span class="kw">fn </span>exists_storage(<span class="kw-2">&amp;</span><span class="self">self</span>, key: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Result</span>&lt;bool, <span class="self">Self</span>::Error&gt; {
-<a href=#224 id=224 data-nosnippet>224</a>		<span class="prelude-val">Ok</span>(<span class="self">self</span>.storage_hash(key)<span class="question-mark">?</span>.is_some())
-<a href=#225 id=225 data-nosnippet>225</a>	}
-<a href=#226 id=226 data-nosnippet>226</a>
-<a href=#227 id=227 data-nosnippet>227</a>	<span class="doccomment">/// true if a key exists in child storage.
-<a href=#228 id=228 data-nosnippet>228</a>	</span><span class="kw">fn </span>exists_child_storage(
-<a href=#229 id=229 data-nosnippet>229</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#230 id=230 data-nosnippet>230</a>		child_info: <span class="kw-2">&amp;</span>ChildInfo,
-<a href=#231 id=231 data-nosnippet>231</a>		key: <span class="kw-2">&amp;</span>[u8],
-<a href=#232 id=232 data-nosnippet>232</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;bool, <span class="self">Self</span>::Error&gt; {
-<a href=#233 id=233 data-nosnippet>233</a>		<span class="prelude-val">Ok</span>(<span class="self">self</span>.child_storage_hash(child_info, key)<span class="question-mark">?</span>.is_some())
-<a href=#234 id=234 data-nosnippet>234</a>	}
-<a href=#235 id=235 data-nosnippet>235</a>
-<a href=#236 id=236 data-nosnippet>236</a>	<span class="doccomment">/// Return the next key in storage in lexicographic order or `None` if there is no value.
-<a href=#237 id=237 data-nosnippet>237</a>	</span><span class="kw">fn </span>next_storage_key(<span class="kw-2">&amp;</span><span class="self">self</span>, key: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;StorageKey&gt;, <span class="self">Self</span>::Error&gt;;
-<a href=#238 id=238 data-nosnippet>238</a>
-<a href=#239 id=239 data-nosnippet>239</a>	<span class="doccomment">/// Return the next key in child storage in lexicographic order or `None` if there is no value.
-<a href=#240 id=240 data-nosnippet>240</a>	</span><span class="kw">fn </span>next_child_storage_key(
-<a href=#241 id=241 data-nosnippet>241</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#242 id=242 data-nosnippet>242</a>		child_info: <span class="kw-2">&amp;</span>ChildInfo,
-<a href=#243 id=243 data-nosnippet>243</a>		key: <span class="kw-2">&amp;</span>[u8],
-<a href=#244 id=244 data-nosnippet>244</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;StorageKey&gt;, <span class="self">Self</span>::Error&gt;;
-<a href=#245 id=245 data-nosnippet>245</a>
-<a href=#246 id=246 data-nosnippet>246</a>	<span class="doccomment">/// Calculate the storage root, with given delta over what is already stored in
-<a href=#247 id=247 data-nosnippet>247</a>	/// the backend, and produce a "transaction" that can be used to commit.
-<a href=#248 id=248 data-nosnippet>248</a>	/// Does not include child storage updates.
-<a href=#249 id=249 data-nosnippet>249</a>	</span><span class="kw">fn </span>storage_root&lt;<span class="lifetime">'a</span>&gt;(
-<a href=#250 id=250 data-nosnippet>250</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#251 id=251 data-nosnippet>251</a>		delta: <span class="kw">impl </span>Iterator&lt;Item = (<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8], <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8]&gt;)&gt;,
-<a href=#252 id=252 data-nosnippet>252</a>		state_version: StateVersion,
-<a href=#253 id=253 data-nosnippet>253</a>	) -&gt; (H::Out, BackendTransaction&lt;H&gt;)
-<a href=#254 id=254 data-nosnippet>254</a>	<span class="kw">where
-<a href=#255 id=255 data-nosnippet>255</a>		</span>H::Out: Ord;
+<a href=#189 id=189 data-nosnippet>189</a><span class="doccomment">/// A point an [`EstimationTrie`] can be rolled back to.
+<a href=#190 id=190 data-nosnippet>190</a></span><span class="kw">pub enum </span>EstimationTrieSnapshot&lt;H: Hasher&gt; {
+<a href=#191 id=191 data-nosnippet>191</a>	<span class="doccomment">/// A snapshot of an [`EstimationTrie::V0`].
+<a href=#192 id=192 data-nosnippet>192</a>	</span>V0(TrieDBMutSnapshot&lt;LayoutV0&lt;H&gt;&gt;),
+<a href=#193 id=193 data-nosnippet>193</a>	<span class="doccomment">/// A snapshot of an [`EstimationTrie::V1`].
+<a href=#194 id=194 data-nosnippet>194</a>	</span>V1(TrieDBMutSnapshot&lt;LayoutV1&lt;H&gt;&gt;),
+<a href=#195 id=195 data-nosnippet>195</a>}
+<a href=#196 id=196 data-nosnippet>196</a>
+<a href=#197 id=197 data-nosnippet>197</a><span class="kw">impl</span>&lt;H: Hasher&gt; EstimationTrie&lt;H&gt; {
+<a href=#198 id=198 data-nosnippet>198</a>	<span class="doccomment">/// The trie at `root` without in-memory nodes, in the layout of `state_version`.
+<a href=#199 id=199 data-nosnippet>199</a>	</span><span class="kw">pub fn </span>new(state_version: StateVersion, root: H::Out) -&gt; <span class="self">Self </span>{
+<a href=#200 id=200 data-nosnippet>200</a>		<span class="kw">match </span>state_version {
+<a href=#201 id=201 data-nosnippet>201</a>			StateVersion::V0 =&gt; <span class="self">Self</span>::V0(DetachedTrieDBMut::new(root)),
+<a href=#202 id=202 data-nosnippet>202</a>			StateVersion::V1 =&gt; <span class="self">Self</span>::V1(DetachedTrieDBMut::new(root)),
+<a href=#203 id=203 data-nosnippet>203</a>		}
+<a href=#204 id=204 data-nosnippet>204</a>	}
+<a href=#205 id=205 data-nosnippet>205</a>
+<a href=#206 id=206 data-nosnippet>206</a>	<span class="doccomment">/// Take a snapshot to roll back to, see [`DetachedTrieDBMut::snapshot`].
+<a href=#207 id=207 data-nosnippet>207</a>	</span><span class="kw">pub fn </span>snapshot(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; EstimationTrieSnapshot&lt;H&gt; {
+<a href=#208 id=208 data-nosnippet>208</a>		<span class="kw">match </span><span class="self">self </span>{
+<a href=#209 id=209 data-nosnippet>209</a>			<span class="self">Self</span>::V0(trie) =&gt; EstimationTrieSnapshot::V0(trie.snapshot()),
+<a href=#210 id=210 data-nosnippet>210</a>			<span class="self">Self</span>::V1(trie) =&gt; EstimationTrieSnapshot::V1(trie.snapshot()),
+<a href=#211 id=211 data-nosnippet>211</a>		}
+<a href=#212 id=212 data-nosnippet>212</a>	}
+<a href=#213 id=213 data-nosnippet>213</a>
+<a href=#214 id=214 data-nosnippet>214</a>	<span class="doccomment">/// Roll back to `snapshot`, see [`DetachedTrieDBMut::rollback_to`].
+<a href=#215 id=215 data-nosnippet>215</a>	///
+<a href=#216 id=216 data-nosnippet>216</a>	/// Panics if the snapshot was taken from a trie with a different layout.
+<a href=#217 id=217 data-nosnippet>217</a>	</span><span class="kw">pub fn </span>rollback_to(
+<a href=#218 id=218 data-nosnippet>218</a>		<span class="kw-2">&amp;mut </span><span class="self">self</span>,
+<a href=#219 id=219 data-nosnippet>219</a>		snapshot: <span class="kw-2">&amp;</span>EstimationTrieSnapshot&lt;H&gt;,
+<a href=#220 id=220 data-nosnippet>220</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;(), InvalidSnapshot&gt; {
+<a href=#221 id=221 data-nosnippet>221</a>		<span class="kw">match </span>(<span class="self">self</span>, snapshot) {
+<a href=#222 id=222 data-nosnippet>222</a>			(<span class="self">Self</span>::V0(trie), EstimationTrieSnapshot::V0(snapshot)) =&gt; trie.rollback_to(snapshot),
+<a href=#223 id=223 data-nosnippet>223</a>			(<span class="self">Self</span>::V1(trie), EstimationTrieSnapshot::V1(snapshot)) =&gt; trie.rollback_to(snapshot),
+<a href=#224 id=224 data-nosnippet>224</a>			<span class="kw">_ </span>=&gt; <span class="macro">unreachable!</span>(
+<a href=#225 id=225 data-nosnippet>225</a>				<span class="string">"a snapshot is taken from the trie it is rolled back to, and a trie keeps its \
+<a href=#226 id=226 data-nosnippet>226</a>				 layout for its whole life; qed"
+<a href=#227 id=227 data-nosnippet>227</a>			</span>),
+<a href=#228 id=228 data-nosnippet>228</a>		}
+<a href=#229 id=229 data-nosnippet>229</a>	}
+<a href=#230 id=230 data-nosnippet>230</a>
+<a href=#231 id=231 data-nosnippet>231</a>	<span class="doccomment">/// Discard `snapshot` and every later one, see [`DetachedTrieDBMut::discard_from`].
+<a href=#232 id=232 data-nosnippet>232</a>	///
+<a href=#233 id=233 data-nosnippet>233</a>	/// Panics if the snapshot was taken from a trie with a different layout.
+<a href=#234 id=234 data-nosnippet>234</a>	</span><span class="kw">pub fn </span>discard_from(
+<a href=#235 id=235 data-nosnippet>235</a>		<span class="kw-2">&amp;mut </span><span class="self">self</span>,
+<a href=#236 id=236 data-nosnippet>236</a>		snapshot: <span class="kw-2">&amp;</span>EstimationTrieSnapshot&lt;H&gt;,
+<a href=#237 id=237 data-nosnippet>237</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;(), InvalidSnapshot&gt; {
+<a href=#238 id=238 data-nosnippet>238</a>		<span class="kw">match </span>(<span class="self">self</span>, snapshot) {
+<a href=#239 id=239 data-nosnippet>239</a>			(<span class="self">Self</span>::V0(trie), EstimationTrieSnapshot::V0(snapshot)) =&gt; trie.discard_from(snapshot),
+<a href=#240 id=240 data-nosnippet>240</a>			(<span class="self">Self</span>::V1(trie), EstimationTrieSnapshot::V1(snapshot)) =&gt; trie.discard_from(snapshot),
+<a href=#241 id=241 data-nosnippet>241</a>			<span class="kw">_ </span>=&gt; <span class="macro">unreachable!</span>(
+<a href=#242 id=242 data-nosnippet>242</a>				<span class="string">"a snapshot is taken from the trie it is discarded from, and a trie keeps its \
+<a href=#243 id=243 data-nosnippet>243</a>				 layout for its whole life; qed"
+<a href=#244 id=244 data-nosnippet>244</a>			</span>),
+<a href=#245 id=245 data-nosnippet>245</a>		}
+<a href=#246 id=246 data-nosnippet>246</a>	}
+<a href=#247 id=247 data-nosnippet>247</a>}
+<a href=#248 id=248 data-nosnippet>248</a>
+<a href=#249 id=249 data-nosnippet>249</a><span class="doccomment">/// A state backend is used to read state data and can have changes committed
+<a href=#250 id=250 data-nosnippet>250</a>/// to it.
+<a href=#251 id=251 data-nosnippet>251</a>///
+<a href=#252 id=252 data-nosnippet>252</a>/// The clone operation (if implemented) should be cheap.
+<a href=#253 id=253 data-nosnippet>253</a></span><span class="kw">pub trait </span>Backend&lt;H: Hasher&gt;: core::fmt::Debug {
+<a href=#254 id=254 data-nosnippet>254</a>	<span class="doccomment">/// An error type when fetching data is not possible.
+<a href=#255 id=255 data-nosnippet>255</a>	</span><span class="kw">type </span>Error: <span class="kw">super</span>::Error;
 <a href=#256 id=256 data-nosnippet>256</a>
-<a href=#257 id=257 data-nosnippet>257</a>	<span class="doccomment">/// Calculate the child storage root, with given delta over what is already stored in
-<a href=#258 id=258 data-nosnippet>258</a>	/// the backend, and produce a "transaction" that can be used to commit. The second argument
-<a href=#259 id=259 data-nosnippet>259</a>	/// is true if child storage root equals default storage root.
-<a href=#260 id=260 data-nosnippet>260</a>	</span><span class="kw">fn </span>child_storage_root&lt;<span class="lifetime">'a</span>&gt;(
-<a href=#261 id=261 data-nosnippet>261</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#262 id=262 data-nosnippet>262</a>		child_info: <span class="kw-2">&amp;</span>ChildInfo,
-<a href=#263 id=263 data-nosnippet>263</a>		delta: <span class="kw">impl </span>Iterator&lt;Item = (<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8], <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8]&gt;)&gt;,
-<a href=#264 id=264 data-nosnippet>264</a>		state_version: StateVersion,
-<a href=#265 id=265 data-nosnippet>265</a>	) -&gt; (H::Out, bool, BackendTransaction&lt;H&gt;)
-<a href=#266 id=266 data-nosnippet>266</a>	<span class="kw">where
-<a href=#267 id=267 data-nosnippet>267</a>		</span>H::Out: Ord;
+<a href=#257 id=257 data-nosnippet>257</a>	<span class="doccomment">/// Type of trie backend storage.
+<a href=#258 id=258 data-nosnippet>258</a>	</span><span class="kw">type </span>TrieBackendStorage: TrieBackendStorage&lt;H&gt;;
+<a href=#259 id=259 data-nosnippet>259</a>
+<a href=#260 id=260 data-nosnippet>260</a>	<span class="doccomment">/// Type of the raw storage iterator.
+<a href=#261 id=261 data-nosnippet>261</a>	</span><span class="kw">type </span>RawIter: StorageIterator&lt;H, Backend = <span class="self">Self</span>, Error = <span class="self">Self</span>::Error&gt;;
+<a href=#262 id=262 data-nosnippet>262</a>
+<a href=#263 id=263 data-nosnippet>263</a>	<span class="doccomment">/// Get keyed storage or None if there is nothing associated.
+<a href=#264 id=264 data-nosnippet>264</a>	</span><span class="kw">fn </span>storage(<span class="kw-2">&amp;</span><span class="self">self</span>, key: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;StorageValue&gt;, <span class="self">Self</span>::Error&gt;;
+<a href=#265 id=265 data-nosnippet>265</a>
+<a href=#266 id=266 data-nosnippet>266</a>	<span class="doccomment">/// Get keyed storage value hash or None if there is nothing associated.
+<a href=#267 id=267 data-nosnippet>267</a>	</span><span class="kw">fn </span>storage_hash(<span class="kw-2">&amp;</span><span class="self">self</span>, key: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;H::Out&gt;, <span class="self">Self</span>::Error&gt;;
 <a href=#268 id=268 data-nosnippet>268</a>
-<a href=#269 id=269 data-nosnippet>269</a>	<span class="doccomment">/// Returns a lifetimeless raw storage iterator.
-<a href=#270 id=270 data-nosnippet>270</a>	</span><span class="kw">fn </span>raw_iter(<span class="kw-2">&amp;</span><span class="self">self</span>, args: IterArgs) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>::RawIter, <span class="self">Self</span>::Error&gt;;
+<a href=#269 id=269 data-nosnippet>269</a>	<span class="doccomment">/// Get the merkle value or None if there is nothing associated.
+<a href=#270 id=270 data-nosnippet>270</a>	</span><span class="kw">fn </span>closest_merkle_value(<span class="kw-2">&amp;</span><span class="self">self</span>, key: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;MerkleValue&lt;H::Out&gt;&gt;, <span class="self">Self</span>::Error&gt;;
 <a href=#271 id=271 data-nosnippet>271</a>
-<a href=#272 id=272 data-nosnippet>272</a>	<span class="doccomment">/// Get an iterator over key/value pairs.
-<a href=#273 id=273 data-nosnippet>273</a>	</span><span class="kw">fn </span>pairs&lt;<span class="lifetime">'a</span>&gt;(<span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="self">self</span>, args: IterArgs) -&gt; <span class="prelude-ty">Result</span>&lt;PairsIter&lt;<span class="lifetime">'a</span>, H, <span class="self">Self</span>::RawIter&gt;, <span class="self">Self</span>::Error&gt; {
-<a href=#274 id=274 data-nosnippet>274</a>		<span class="prelude-val">Ok</span>(PairsIter {
-<a href=#275 id=275 data-nosnippet>275</a>			backend: <span class="prelude-val">Some</span>(<span class="self">self</span>),
-<a href=#276 id=276 data-nosnippet>276</a>			raw_iter: <span class="self">self</span>.raw_iter(args)<span class="question-mark">?</span>,
-<a href=#277 id=277 data-nosnippet>277</a>			_phantom: Default::default(),
-<a href=#278 id=278 data-nosnippet>278</a>		})
-<a href=#279 id=279 data-nosnippet>279</a>	}
-<a href=#280 id=280 data-nosnippet>280</a>
-<a href=#281 id=281 data-nosnippet>281</a>	<span class="doccomment">/// Get an iterator over keys.
-<a href=#282 id=282 data-nosnippet>282</a>	</span><span class="kw">fn </span>keys&lt;<span class="lifetime">'a</span>&gt;(<span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="self">self</span>, args: IterArgs) -&gt; <span class="prelude-ty">Result</span>&lt;KeysIter&lt;<span class="lifetime">'a</span>, H, <span class="self">Self</span>::RawIter&gt;, <span class="self">Self</span>::Error&gt; {
-<a href=#283 id=283 data-nosnippet>283</a>		<span class="prelude-val">Ok</span>(KeysIter {
-<a href=#284 id=284 data-nosnippet>284</a>			backend: <span class="prelude-val">Some</span>(<span class="self">self</span>),
-<a href=#285 id=285 data-nosnippet>285</a>			raw_iter: <span class="self">self</span>.raw_iter(args)<span class="question-mark">?</span>,
-<a href=#286 id=286 data-nosnippet>286</a>			_phantom: Default::default(),
-<a href=#287 id=287 data-nosnippet>287</a>		})
-<a href=#288 id=288 data-nosnippet>288</a>	}
-<a href=#289 id=289 data-nosnippet>289</a>
-<a href=#290 id=290 data-nosnippet>290</a>	<span class="doccomment">/// Calculate the storage root, with given delta over what is already stored
-<a href=#291 id=291 data-nosnippet>291</a>	/// in the backend, and produce a "transaction" that can be used to commit.
-<a href=#292 id=292 data-nosnippet>292</a>	/// Does include child storage updates.
-<a href=#293 id=293 data-nosnippet>293</a>	</span><span class="kw">fn </span>full_storage_root&lt;<span class="lifetime">'a</span>&gt;(
-<a href=#294 id=294 data-nosnippet>294</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#295 id=295 data-nosnippet>295</a>		delta: <span class="kw">impl </span>Iterator&lt;Item = (<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8], <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8]&gt;)&gt;,
-<a href=#296 id=296 data-nosnippet>296</a>		child_deltas: <span class="kw">impl </span>Iterator&lt;
-<a href=#297 id=297 data-nosnippet>297</a>			Item = (<span class="kw-2">&amp;</span><span class="lifetime">'a </span>ChildInfo, <span class="kw">impl </span>Iterator&lt;Item = (<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8], <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8]&gt;)&gt;),
-<a href=#298 id=298 data-nosnippet>298</a>		&gt;,
-<a href=#299 id=299 data-nosnippet>299</a>		state_version: StateVersion,
-<a href=#300 id=300 data-nosnippet>300</a>	) -&gt; (H::Out, BackendTransaction&lt;H&gt;)
-<a href=#301 id=301 data-nosnippet>301</a>	<span class="kw">where
-<a href=#302 id=302 data-nosnippet>302</a>		</span>H::Out: Ord + Encode,
-<a href=#303 id=303 data-nosnippet>303</a>	{
-<a href=#304 id=304 data-nosnippet>304</a>		<span class="kw">let </span><span class="kw-2">mut </span>txs = BackendTransaction::with_hasher(RandomState::default());
-<a href=#305 id=305 data-nosnippet>305</a>		<span class="kw">let </span><span class="kw-2">mut </span>child_roots: Vec&lt;<span class="kw">_</span>&gt; = Default::default();
-<a href=#306 id=306 data-nosnippet>306</a>		<span class="comment">// child first
-<a href=#307 id=307 data-nosnippet>307</a>		</span><span class="kw">for </span>(child_info, child_delta) <span class="kw">in </span>child_deltas {
-<a href=#308 id=308 data-nosnippet>308</a>			<span class="kw">let </span>(child_root, empty, child_txs) =
-<a href=#309 id=309 data-nosnippet>309</a>				<span class="self">self</span>.child_storage_root(child_info, child_delta, state_version);
-<a href=#310 id=310 data-nosnippet>310</a>			<span class="kw">let </span>prefixed_storage_key = child_info.prefixed_storage_key();
-<a href=#311 id=311 data-nosnippet>311</a>			txs.consolidate(child_txs);
-<a href=#312 id=312 data-nosnippet>312</a>			<span class="kw">if </span>empty {
-<a href=#313 id=313 data-nosnippet>313</a>				child_roots.push((prefixed_storage_key.into_inner(), <span class="prelude-val">None</span>));
-<a href=#314 id=314 data-nosnippet>314</a>			} <span class="kw">else </span>{
-<a href=#315 id=315 data-nosnippet>315</a>				child_roots.push((prefixed_storage_key.into_inner(), <span class="prelude-val">Some</span>(child_root.encode())));
-<a href=#316 id=316 data-nosnippet>316</a>			}
-<a href=#317 id=317 data-nosnippet>317</a>		}
-<a href=#318 id=318 data-nosnippet>318</a>		<span class="kw">let </span>(root, parent_txs) = <span class="self">self</span>.storage_root(
-<a href=#319 id=319 data-nosnippet>319</a>			delta
-<a href=#320 id=320 data-nosnippet>320</a>				.map(|(k, v)| (k, v.as_ref().map(|v| <span class="kw-2">&amp;</span>v[..])))
-<a href=#321 id=321 data-nosnippet>321</a>				.chain(child_roots.iter().map(|(k, v)| (<span class="kw-2">&amp;</span>k[..], v.as_ref().map(|v| <span class="kw-2">&amp;</span>v[..])))),
-<a href=#322 id=322 data-nosnippet>322</a>			state_version,
-<a href=#323 id=323 data-nosnippet>323</a>		);
-<a href=#324 id=324 data-nosnippet>324</a>		txs.consolidate(parent_txs);
-<a href=#325 id=325 data-nosnippet>325</a>
-<a href=#326 id=326 data-nosnippet>326</a>		(root, txs)
-<a href=#327 id=327 data-nosnippet>327</a>	}
-<a href=#328 id=328 data-nosnippet>328</a>
-<a href=#329 id=329 data-nosnippet>329</a>	<span class="doccomment">/// Register stats from overlay of state machine.
-<a href=#330 id=330 data-nosnippet>330</a>	///
-<a href=#331 id=331 data-nosnippet>331</a>	/// By default nothing is registered.
-<a href=#332 id=332 data-nosnippet>332</a>	</span><span class="kw">fn </span>register_overlay_stats(<span class="kw-2">&amp;</span><span class="self">self</span>, _stats: <span class="kw-2">&amp;</span><span class="kw">crate</span>::stats::StateMachineStats);
-<a href=#333 id=333 data-nosnippet>333</a>
-<a href=#334 id=334 data-nosnippet>334</a>	<span class="doccomment">/// Query backend usage statistics (i/o, memory)
-<a href=#335 id=335 data-nosnippet>335</a>	///
-<a href=#336 id=336 data-nosnippet>336</a>	/// Not all implementations are expected to be able to do this. In the
-<a href=#337 id=337 data-nosnippet>337</a>	/// case when they don't, empty statistics is returned.
-<a href=#338 id=338 data-nosnippet>338</a>	</span><span class="kw">fn </span>usage_info(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; UsageInfo;
+<a href=#272 id=272 data-nosnippet>272</a>	<span class="doccomment">/// Get the child merkle value or None if there is nothing associated.
+<a href=#273 id=273 data-nosnippet>273</a>	</span><span class="kw">fn </span>child_closest_merkle_value(
+<a href=#274 id=274 data-nosnippet>274</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#275 id=275 data-nosnippet>275</a>		child_info: <span class="kw-2">&amp;</span>ChildInfo,
+<a href=#276 id=276 data-nosnippet>276</a>		key: <span class="kw-2">&amp;</span>[u8],
+<a href=#277 id=277 data-nosnippet>277</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;MerkleValue&lt;H::Out&gt;&gt;, <span class="self">Self</span>::Error&gt;;
+<a href=#278 id=278 data-nosnippet>278</a>
+<a href=#279 id=279 data-nosnippet>279</a>	<span class="doccomment">/// Get child keyed child storage or None if there is nothing associated.
+<a href=#280 id=280 data-nosnippet>280</a>	</span><span class="kw">fn </span>child_storage(
+<a href=#281 id=281 data-nosnippet>281</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#282 id=282 data-nosnippet>282</a>		child_info: <span class="kw-2">&amp;</span>ChildInfo,
+<a href=#283 id=283 data-nosnippet>283</a>		key: <span class="kw-2">&amp;</span>[u8],
+<a href=#284 id=284 data-nosnippet>284</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;StorageValue&gt;, <span class="self">Self</span>::Error&gt;;
+<a href=#285 id=285 data-nosnippet>285</a>
+<a href=#286 id=286 data-nosnippet>286</a>	<span class="doccomment">/// Get child keyed storage value hash or None if there is nothing associated.
+<a href=#287 id=287 data-nosnippet>287</a>	</span><span class="kw">fn </span>child_storage_hash(
+<a href=#288 id=288 data-nosnippet>288</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#289 id=289 data-nosnippet>289</a>		child_info: <span class="kw-2">&amp;</span>ChildInfo,
+<a href=#290 id=290 data-nosnippet>290</a>		key: <span class="kw-2">&amp;</span>[u8],
+<a href=#291 id=291 data-nosnippet>291</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;H::Out&gt;, <span class="self">Self</span>::Error&gt;;
+<a href=#292 id=292 data-nosnippet>292</a>
+<a href=#293 id=293 data-nosnippet>293</a>	<span class="doccomment">/// true if a key exists in storage.
+<a href=#294 id=294 data-nosnippet>294</a>	</span><span class="kw">fn </span>exists_storage(<span class="kw-2">&amp;</span><span class="self">self</span>, key: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Result</span>&lt;bool, <span class="self">Self</span>::Error&gt; {
+<a href=#295 id=295 data-nosnippet>295</a>		<span class="prelude-val">Ok</span>(<span class="self">self</span>.storage_hash(key)<span class="question-mark">?</span>.is_some())
+<a href=#296 id=296 data-nosnippet>296</a>	}
+<a href=#297 id=297 data-nosnippet>297</a>
+<a href=#298 id=298 data-nosnippet>298</a>	<span class="doccomment">/// true if a key exists in child storage.
+<a href=#299 id=299 data-nosnippet>299</a>	</span><span class="kw">fn </span>exists_child_storage(
+<a href=#300 id=300 data-nosnippet>300</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#301 id=301 data-nosnippet>301</a>		child_info: <span class="kw-2">&amp;</span>ChildInfo,
+<a href=#302 id=302 data-nosnippet>302</a>		key: <span class="kw-2">&amp;</span>[u8],
+<a href=#303 id=303 data-nosnippet>303</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;bool, <span class="self">Self</span>::Error&gt; {
+<a href=#304 id=304 data-nosnippet>304</a>		<span class="prelude-val">Ok</span>(<span class="self">self</span>.child_storage_hash(child_info, key)<span class="question-mark">?</span>.is_some())
+<a href=#305 id=305 data-nosnippet>305</a>	}
+<a href=#306 id=306 data-nosnippet>306</a>
+<a href=#307 id=307 data-nosnippet>307</a>	<span class="doccomment">/// Return the next key in storage in lexicographic order or `None` if there is no value.
+<a href=#308 id=308 data-nosnippet>308</a>	</span><span class="kw">fn </span>next_storage_key(<span class="kw-2">&amp;</span><span class="self">self</span>, key: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;StorageKey&gt;, <span class="self">Self</span>::Error&gt;;
+<a href=#309 id=309 data-nosnippet>309</a>
+<a href=#310 id=310 data-nosnippet>310</a>	<span class="doccomment">/// Return the next key in child storage in lexicographic order or `None` if there is no value.
+<a href=#311 id=311 data-nosnippet>311</a>	</span><span class="kw">fn </span>next_child_storage_key(
+<a href=#312 id=312 data-nosnippet>312</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#313 id=313 data-nosnippet>313</a>		child_info: <span class="kw-2">&amp;</span>ChildInfo,
+<a href=#314 id=314 data-nosnippet>314</a>		key: <span class="kw-2">&amp;</span>[u8],
+<a href=#315 id=315 data-nosnippet>315</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;StorageKey&gt;, <span class="self">Self</span>::Error&gt;;
+<a href=#316 id=316 data-nosnippet>316</a>
+<a href=#317 id=317 data-nosnippet>317</a>	<span class="doccomment">/// Calculate the storage root, with given delta over what is already stored in
+<a href=#318 id=318 data-nosnippet>318</a>	/// the backend, and produce a "transaction" that can be used to commit.
+<a href=#319 id=319 data-nosnippet>319</a>	/// Does not include child storage updates.
+<a href=#320 id=320 data-nosnippet>320</a>	</span><span class="kw">fn </span>storage_root&lt;<span class="lifetime">'a</span>&gt;(
+<a href=#321 id=321 data-nosnippet>321</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#322 id=322 data-nosnippet>322</a>		delta: <span class="kw">impl </span>Iterator&lt;Item = (<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8], <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8]&gt;)&gt;,
+<a href=#323 id=323 data-nosnippet>323</a>		state_version: StateVersion,
+<a href=#324 id=324 data-nosnippet>324</a>	) -&gt; (H::Out, BackendTransaction&lt;H&gt;)
+<a href=#325 id=325 data-nosnippet>325</a>	<span class="kw">where
+<a href=#326 id=326 data-nosnippet>326</a>		</span>H::Out: Ord;
+<a href=#327 id=327 data-nosnippet>327</a>
+<a href=#328 id=328 data-nosnippet>328</a>	<span class="doccomment">/// Calculate the child storage root, with given delta over what is already stored in
+<a href=#329 id=329 data-nosnippet>329</a>	/// the backend, and produce a "transaction" that can be used to commit. The second argument
+<a href=#330 id=330 data-nosnippet>330</a>	/// is true if child storage root equals default storage root.
+<a href=#331 id=331 data-nosnippet>331</a>	</span><span class="kw">fn </span>child_storage_root&lt;<span class="lifetime">'a</span>&gt;(
+<a href=#332 id=332 data-nosnippet>332</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#333 id=333 data-nosnippet>333</a>		child_info: <span class="kw-2">&amp;</span>ChildInfo,
+<a href=#334 id=334 data-nosnippet>334</a>		delta: <span class="kw">impl </span>Iterator&lt;Item = (<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8], <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8]&gt;)&gt;,
+<a href=#335 id=335 data-nosnippet>335</a>		state_version: StateVersion,
+<a href=#336 id=336 data-nosnippet>336</a>	) -&gt; (H::Out, bool, BackendTransaction&lt;H&gt;)
+<a href=#337 id=337 data-nosnippet>337</a>	<span class="kw">where
+<a href=#338 id=338 data-nosnippet>338</a>		</span>H::Out: Ord;
 <a href=#339 id=339 data-nosnippet>339</a>
-<a href=#340 id=340 data-nosnippet>340</a>	<span class="doccomment">/// Wipe the state database.
-<a href=#341 id=341 data-nosnippet>341</a>	</span><span class="kw">fn </span>wipe(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;(), <span class="self">Self</span>::Error&gt; {
-<a href=#342 id=342 data-nosnippet>342</a>		<span class="macro">unimplemented!</span>()
-<a href=#343 id=343 data-nosnippet>343</a>	}
-<a href=#344 id=344 data-nosnippet>344</a>
-<a href=#345 id=345 data-nosnippet>345</a>	<span class="doccomment">/// Commit given transaction to storage.
-<a href=#346 id=346 data-nosnippet>346</a>	</span><span class="kw">fn </span>commit(
-<a href=#347 id=347 data-nosnippet>347</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#348 id=348 data-nosnippet>348</a>		<span class="kw">_</span>: H::Out,
-<a href=#349 id=349 data-nosnippet>349</a>		<span class="kw">_</span>: BackendTransaction&lt;H&gt;,
-<a href=#350 id=350 data-nosnippet>350</a>		<span class="kw">_</span>: StorageCollection,
-<a href=#351 id=351 data-nosnippet>351</a>		<span class="kw">_</span>: ChildStorageCollection,
-<a href=#352 id=352 data-nosnippet>352</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;(), <span class="self">Self</span>::Error&gt; {
-<a href=#353 id=353 data-nosnippet>353</a>		<span class="macro">unimplemented!</span>()
-<a href=#354 id=354 data-nosnippet>354</a>	}
-<a href=#355 id=355 data-nosnippet>355</a>
-<a href=#356 id=356 data-nosnippet>356</a>	<span class="doccomment">/// Get the read/write count of the db
-<a href=#357 id=357 data-nosnippet>357</a>	</span><span class="kw">fn </span>read_write_count(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; (u32, u32, u32, u32) {
-<a href=#358 id=358 data-nosnippet>358</a>		<span class="macro">unimplemented!</span>()
-<a href=#359 id=359 data-nosnippet>359</a>	}
-<a href=#360 id=360 data-nosnippet>360</a>
-<a href=#361 id=361 data-nosnippet>361</a>	<span class="doccomment">/// Get the read/write count of the db
-<a href=#362 id=362 data-nosnippet>362</a>	</span><span class="kw">fn </span>reset_read_write_count(<span class="kw-2">&amp;</span><span class="self">self</span>) {
-<a href=#363 id=363 data-nosnippet>363</a>		<span class="macro">unimplemented!</span>()
-<a href=#364 id=364 data-nosnippet>364</a>	}
-<a href=#365 id=365 data-nosnippet>365</a>
-<a href=#366 id=366 data-nosnippet>366</a>	<span class="doccomment">/// Get the whitelist for tracking db reads/writes
-<a href=#367 id=367 data-nosnippet>367</a>	</span><span class="kw">fn </span>get_whitelist(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Vec&lt;TrackedStorageKey&gt; {
-<a href=#368 id=368 data-nosnippet>368</a>		Default::default()
-<a href=#369 id=369 data-nosnippet>369</a>	}
-<a href=#370 id=370 data-nosnippet>370</a>
-<a href=#371 id=371 data-nosnippet>371</a>	<span class="doccomment">/// Update the whitelist for tracking db reads/writes
-<a href=#372 id=372 data-nosnippet>372</a>	</span><span class="kw">fn </span>set_whitelist(<span class="kw-2">&amp;</span><span class="self">self</span>, <span class="kw">_</span>: Vec&lt;TrackedStorageKey&gt;) {}
+<a href=#340 id=340 data-nosnippet>340</a>	<span class="doccomment">/// Updates the recorder's proof size by recording trie nodes for a given delta.
+<a href=#341 id=341 data-nosnippet>341</a>	///
+<a href=#342 id=342 data-nosnippet>342</a>	/// Does not include child storage updates. The `estimation_trie` carries the removals of
+<a href=#343 id=343 data-nosnippet>343</a>	/// earlier calls, see [`EstimationTrie`].
+<a href=#344 id=344 data-nosnippet>344</a>	</span><span class="kw">fn </span>record_proof_for_dirty_keys&lt;<span class="lifetime">'a</span>&gt;(
+<a href=#345 id=345 data-nosnippet>345</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#346 id=346 data-nosnippet>346</a>		delta: <span class="kw">impl </span>Iterator&lt;Item = (<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8], DeltaKeyOp)&gt;,
+<a href=#347 id=347 data-nosnippet>347</a>		estimation_trie: <span class="kw-2">&amp;mut </span><span class="prelude-ty">Option</span>&lt;EstimationTrie&lt;H&gt;&gt;,
+<a href=#348 id=348 data-nosnippet>348</a>		state_version: StateVersion,
+<a href=#349 id=349 data-nosnippet>349</a>	) <span class="kw">where
+<a href=#350 id=350 data-nosnippet>350</a>		</span>H::Out: Ord;
+<a href=#351 id=351 data-nosnippet>351</a>
+<a href=#352 id=352 data-nosnippet>352</a>	<span class="doccomment">/// Updates the recorder's proof size by recording child trie nodes for a given delta.
+<a href=#353 id=353 data-nosnippet>353</a>	</span><span class="kw">fn </span>record_proof_for_child_dirty_keys&lt;<span class="lifetime">'a</span>&gt;(
+<a href=#354 id=354 data-nosnippet>354</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#355 id=355 data-nosnippet>355</a>		child_info: <span class="kw-2">&amp;</span>ChildInfo,
+<a href=#356 id=356 data-nosnippet>356</a>		delta: <span class="kw">impl </span>Iterator&lt;Item = (<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8], DeltaKeyOp)&gt;,
+<a href=#357 id=357 data-nosnippet>357</a>		estimation_trie: <span class="kw-2">&amp;mut </span><span class="prelude-ty">Option</span>&lt;EstimationTrie&lt;H&gt;&gt;,
+<a href=#358 id=358 data-nosnippet>358</a>		state_version: StateVersion,
+<a href=#359 id=359 data-nosnippet>359</a>	) <span class="kw">where
+<a href=#360 id=360 data-nosnippet>360</a>		</span>H::Out: Ord;
+<a href=#361 id=361 data-nosnippet>361</a>
+<a href=#362 id=362 data-nosnippet>362</a>	<span class="doccomment">/// Returns a lifetimeless raw storage iterator.
+<a href=#363 id=363 data-nosnippet>363</a>	</span><span class="kw">fn </span>raw_iter(<span class="kw-2">&amp;</span><span class="self">self</span>, args: IterArgs) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>::RawIter, <span class="self">Self</span>::Error&gt;;
+<a href=#364 id=364 data-nosnippet>364</a>
+<a href=#365 id=365 data-nosnippet>365</a>	<span class="doccomment">/// Get an iterator over key/value pairs.
+<a href=#366 id=366 data-nosnippet>366</a>	</span><span class="kw">fn </span>pairs&lt;<span class="lifetime">'a</span>&gt;(<span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="self">self</span>, args: IterArgs) -&gt; <span class="prelude-ty">Result</span>&lt;PairsIter&lt;<span class="lifetime">'a</span>, H, <span class="self">Self</span>::RawIter&gt;, <span class="self">Self</span>::Error&gt; {
+<a href=#367 id=367 data-nosnippet>367</a>		<span class="prelude-val">Ok</span>(PairsIter {
+<a href=#368 id=368 data-nosnippet>368</a>			backend: <span class="prelude-val">Some</span>(<span class="self">self</span>),
+<a href=#369 id=369 data-nosnippet>369</a>			raw_iter: <span class="self">self</span>.raw_iter(args)<span class="question-mark">?</span>,
+<a href=#370 id=370 data-nosnippet>370</a>			_phantom: Default::default(),
+<a href=#371 id=371 data-nosnippet>371</a>		})
+<a href=#372 id=372 data-nosnippet>372</a>	}
 <a href=#373 id=373 data-nosnippet>373</a>
-<a href=#374 id=374 data-nosnippet>374</a>	<span class="doccomment">/// Estimate proof size
-<a href=#375 id=375 data-nosnippet>375</a>	</span><span class="kw">fn </span>proof_size(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;u32&gt; {
-<a href=#376 id=376 data-nosnippet>376</a>		<span class="macro">unimplemented!</span>()
-<a href=#377 id=377 data-nosnippet>377</a>	}
-<a href=#378 id=378 data-nosnippet>378</a>
-<a href=#379 id=379 data-nosnippet>379</a>	<span class="doccomment">/// Extend storage info for benchmarking db
-<a href=#380 id=380 data-nosnippet>380</a>	</span><span class="kw">fn </span>get_read_and_written_keys(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Vec&lt;(Vec&lt;u8&gt;, u32, u32, bool)&gt; {
-<a href=#381 id=381 data-nosnippet>381</a>		<span class="macro">unimplemented!</span>()
-<a href=#382 id=382 data-nosnippet>382</a>	}
-<a href=#383 id=383 data-nosnippet>383</a>}
-<a href=#384 id=384 data-nosnippet>384</a>
-<a href=#385 id=385 data-nosnippet>385</a><span class="doccomment">/// Something that can be converted into a [`TrieBackend`].
-<a href=#386 id=386 data-nosnippet>386</a></span><span class="attr">#[cfg(feature = <span class="string">"std"</span>)]
-<a href=#387 id=387 data-nosnippet>387</a></span><span class="kw">pub trait </span>AsTrieBackend&lt;H: Hasher, C = sp_trie::cache::LocalTrieCache&lt;H&gt;&gt; {
-<a href=#388 id=388 data-nosnippet>388</a>	<span class="doccomment">/// Type of trie backend storage.
-<a href=#389 id=389 data-nosnippet>389</a>	</span><span class="kw">type </span>TrieBackendStorage: TrieBackendStorage&lt;H&gt;;
-<a href=#390 id=390 data-nosnippet>390</a>
-<a href=#391 id=391 data-nosnippet>391</a>	<span class="doccomment">/// Return the type as [`TrieBackend`].
-<a href=#392 id=392 data-nosnippet>392</a>	</span><span class="kw">fn </span>as_trie_backend(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>TrieBackend&lt;<span class="self">Self</span>::TrieBackendStorage, H, C&gt;;
-<a href=#393 id=393 data-nosnippet>393</a>}
-<a href=#394 id=394 data-nosnippet>394</a>
-<a href=#395 id=395 data-nosnippet>395</a><span class="doccomment">/// Whether to take `:pending_code` into account
-<a href=#396 id=396 data-nosnippet>396</a>/// when fetching the runtime code.
-<a href=#397 id=397 data-nosnippet>397</a>///
-<a href=#398 id=398 data-nosnippet>398</a>/// We want to use `:pending_code` in block production and import
-<a href=#399 id=399 data-nosnippet>399</a>/// but avoid using it in runtime api calls.
-<a href=#400 id=400 data-nosnippet>400</a></span><span class="attr">#[cfg(feature = <span class="string">"std"</span>)]
-<a href=#401 id=401 data-nosnippet>401</a></span><span class="kw">pub enum </span>TryPendingCode {
-<a href=#402 id=402 data-nosnippet>402</a>	<span class="doccomment">/// Used by runtime api calls.
-<a href=#403 id=403 data-nosnippet>403</a>	</span>No,
-<a href=#404 id=404 data-nosnippet>404</a>	<span class="doccomment">/// Used by block import and block production.
-<a href=#405 id=405 data-nosnippet>405</a>	</span>Yes,
-<a href=#406 id=406 data-nosnippet>406</a>}
-<a href=#407 id=407 data-nosnippet>407</a>
-<a href=#408 id=408 data-nosnippet>408</a><span class="attr">#[cfg(feature = <span class="string">"std"</span>)]
-<a href=#409 id=409 data-nosnippet>409</a></span><span class="kw">impl </span>From&lt;sp_core::traits::CallContext&gt; <span class="kw">for </span>TryPendingCode {
-<a href=#410 id=410 data-nosnippet>410</a>	<span class="kw">fn </span>from(context: sp_core::traits::CallContext) -&gt; <span class="self">Self </span>{
-<a href=#411 id=411 data-nosnippet>411</a>		<span class="kw">match </span>context {
-<a href=#412 id=412 data-nosnippet>412</a>			sp_core::traits::CallContext::Onchain { .. } =&gt; TryPendingCode::Yes,
-<a href=#413 id=413 data-nosnippet>413</a>			sp_core::traits::CallContext::Offchain =&gt; TryPendingCode::No,
-<a href=#414 id=414 data-nosnippet>414</a>		}
-<a href=#415 id=415 data-nosnippet>415</a>	}
-<a href=#416 id=416 data-nosnippet>416</a>}
-<a href=#417 id=417 data-nosnippet>417</a>
-<a href=#418 id=418 data-nosnippet>418</a><span class="doccomment">/// Wrapper to create a [`RuntimeCode`] from a type that implements [`Backend`].
-<a href=#419 id=419 data-nosnippet>419</a></span><span class="attr">#[cfg(feature = <span class="string">"std"</span>)]
-<a href=#420 id=420 data-nosnippet>420</a></span><span class="kw">pub struct </span>BackendRuntimeCode&lt;<span class="lifetime">'a</span>, B, H&gt; {
-<a href=#421 id=421 data-nosnippet>421</a>	backend: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>B,
-<a href=#422 id=422 data-nosnippet>422</a>	try_pending_code: TryPendingCode,
-<a href=#423 id=423 data-nosnippet>423</a>	_marker: PhantomData&lt;H&gt;,
-<a href=#424 id=424 data-nosnippet>424</a>}
-<a href=#425 id=425 data-nosnippet>425</a>
-<a href=#426 id=426 data-nosnippet>426</a><span class="attr">#[cfg(feature = <span class="string">"std"</span>)]
-<a href=#427 id=427 data-nosnippet>427</a></span><span class="kw">impl</span>&lt;<span class="lifetime">'a</span>, B: Backend&lt;H&gt;, H: Hasher&gt; sp_core::traits::FetchRuntimeCode
-<a href=#428 id=428 data-nosnippet>428</a>	<span class="kw">for </span>BackendRuntimeCode&lt;<span class="lifetime">'a</span>, B, H&gt;
-<a href=#429 id=429 data-nosnippet>429</a>{
-<a href=#430 id=430 data-nosnippet>430</a>	<span class="kw">fn </span>fetch_runtime_code(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;std::borrow::Cow&lt;<span class="lifetime">'_</span>, [u8]&gt;&gt; {
-<a href=#431 id=431 data-nosnippet>431</a>		<span class="kw">if </span><span class="macro">matches!</span>(<span class="self">self</span>.try_pending_code, TryPendingCode::Yes) {
-<a href=#432 id=432 data-nosnippet>432</a>			<span class="kw">let </span>pending_code = <span class="self">self
-<a href=#433 id=433 data-nosnippet>433</a>				</span>.backend
-<a href=#434 id=434 data-nosnippet>434</a>				.storage(sp_core::storage::well_known_keys::PENDING_CODE)
-<a href=#435 id=435 data-nosnippet>435</a>				.ok()
-<a href=#436 id=436 data-nosnippet>436</a>				.flatten()
-<a href=#437 id=437 data-nosnippet>437</a>				.map(Into::into);
+<a href=#374 id=374 data-nosnippet>374</a>	<span class="doccomment">/// Get an iterator over keys.
+<a href=#375 id=375 data-nosnippet>375</a>	</span><span class="kw">fn </span>keys&lt;<span class="lifetime">'a</span>&gt;(<span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="self">self</span>, args: IterArgs) -&gt; <span class="prelude-ty">Result</span>&lt;KeysIter&lt;<span class="lifetime">'a</span>, H, <span class="self">Self</span>::RawIter&gt;, <span class="self">Self</span>::Error&gt; {
+<a href=#376 id=376 data-nosnippet>376</a>		<span class="prelude-val">Ok</span>(KeysIter {
+<a href=#377 id=377 data-nosnippet>377</a>			backend: <span class="prelude-val">Some</span>(<span class="self">self</span>),
+<a href=#378 id=378 data-nosnippet>378</a>			raw_iter: <span class="self">self</span>.raw_iter(args)<span class="question-mark">?</span>,
+<a href=#379 id=379 data-nosnippet>379</a>			_phantom: Default::default(),
+<a href=#380 id=380 data-nosnippet>380</a>		})
+<a href=#381 id=381 data-nosnippet>381</a>	}
+<a href=#382 id=382 data-nosnippet>382</a>
+<a href=#383 id=383 data-nosnippet>383</a>	<span class="doccomment">/// Calculate the storage root, with given delta over what is already stored
+<a href=#384 id=384 data-nosnippet>384</a>	/// in the backend, and produce a "transaction" that can be used to commit.
+<a href=#385 id=385 data-nosnippet>385</a>	/// Does include child storage updates.
+<a href=#386 id=386 data-nosnippet>386</a>	</span><span class="kw">fn </span>full_storage_root&lt;<span class="lifetime">'a</span>&gt;(
+<a href=#387 id=387 data-nosnippet>387</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#388 id=388 data-nosnippet>388</a>		delta: <span class="kw">impl </span>Iterator&lt;Item = (<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8], <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8]&gt;)&gt;,
+<a href=#389 id=389 data-nosnippet>389</a>		child_deltas: <span class="kw">impl </span>Iterator&lt;
+<a href=#390 id=390 data-nosnippet>390</a>			Item = (<span class="kw-2">&amp;</span><span class="lifetime">'a </span>ChildInfo, <span class="kw">impl </span>Iterator&lt;Item = (<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8], <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8]&gt;)&gt;),
+<a href=#391 id=391 data-nosnippet>391</a>		&gt;,
+<a href=#392 id=392 data-nosnippet>392</a>		state_version: StateVersion,
+<a href=#393 id=393 data-nosnippet>393</a>	) -&gt; (H::Out, BackendTransaction&lt;H&gt;)
+<a href=#394 id=394 data-nosnippet>394</a>	<span class="kw">where
+<a href=#395 id=395 data-nosnippet>395</a>		</span>H::Out: Ord + Encode,
+<a href=#396 id=396 data-nosnippet>396</a>	{
+<a href=#397 id=397 data-nosnippet>397</a>		<span class="kw">let </span>(root, txs, <span class="kw">_</span>) =
+<a href=#398 id=398 data-nosnippet>398</a>			<span class="self">self</span>.full_storage_root_with_child_roots(delta, child_deltas, state_version);
+<a href=#399 id=399 data-nosnippet>399</a>		(root, txs)
+<a href=#400 id=400 data-nosnippet>400</a>	}
+<a href=#401 id=401 data-nosnippet>401</a>
+<a href=#402 id=402 data-nosnippet>402</a>	<span class="doccomment">/// Like [`Self::full_storage_root`], but also returns the root of every child trie in
+<a href=#403 id=403 data-nosnippet>403</a>	/// `child_deltas`, keyed by its storage key.
+<a href=#404 id=404 data-nosnippet>404</a>	</span><span class="kw">fn </span>full_storage_root_with_child_roots&lt;<span class="lifetime">'a</span>&gt;(
+<a href=#405 id=405 data-nosnippet>405</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#406 id=406 data-nosnippet>406</a>		delta: <span class="kw">impl </span>Iterator&lt;Item = (<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8], <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8]&gt;)&gt;,
+<a href=#407 id=407 data-nosnippet>407</a>		child_deltas: <span class="kw">impl </span>Iterator&lt;
+<a href=#408 id=408 data-nosnippet>408</a>			Item = (<span class="kw-2">&amp;</span><span class="lifetime">'a </span>ChildInfo, <span class="kw">impl </span>Iterator&lt;Item = (<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8], <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[u8]&gt;)&gt;),
+<a href=#409 id=409 data-nosnippet>409</a>		&gt;,
+<a href=#410 id=410 data-nosnippet>410</a>		state_version: StateVersion,
+<a href=#411 id=411 data-nosnippet>411</a>	) -&gt; (H::Out, BackendTransaction&lt;H&gt;, BTreeMap&lt;StorageKey, H::Out&gt;)
+<a href=#412 id=412 data-nosnippet>412</a>	<span class="kw">where
+<a href=#413 id=413 data-nosnippet>413</a>		</span>H::Out: Ord + Encode,
+<a href=#414 id=414 data-nosnippet>414</a>	{
+<a href=#415 id=415 data-nosnippet>415</a>		<span class="kw">let </span><span class="kw-2">mut </span>txs = BackendTransaction::with_hasher(RandomState::default());
+<a href=#416 id=416 data-nosnippet>416</a>		<span class="kw">let </span><span class="kw-2">mut </span>child_roots: Vec&lt;<span class="kw">_</span>&gt; = Default::default();
+<a href=#417 id=417 data-nosnippet>417</a>		<span class="kw">let </span><span class="kw-2">mut </span>child_roots_by_storage_key = BTreeMap::new();
+<a href=#418 id=418 data-nosnippet>418</a>		<span class="comment">// child first
+<a href=#419 id=419 data-nosnippet>419</a>		</span><span class="kw">for </span>(child_info, child_delta) <span class="kw">in </span>child_deltas {
+<a href=#420 id=420 data-nosnippet>420</a>			<span class="kw">let </span>(child_root, empty, child_txs) =
+<a href=#421 id=421 data-nosnippet>421</a>				<span class="self">self</span>.child_storage_root(child_info, child_delta, state_version);
+<a href=#422 id=422 data-nosnippet>422</a>			<span class="kw">let </span>prefixed_storage_key = child_info.prefixed_storage_key();
+<a href=#423 id=423 data-nosnippet>423</a>			txs.consolidate(child_txs);
+<a href=#424 id=424 data-nosnippet>424</a>			<span class="kw">if </span>empty {
+<a href=#425 id=425 data-nosnippet>425</a>				child_roots.push((prefixed_storage_key.into_inner(), <span class="prelude-val">None</span>));
+<a href=#426 id=426 data-nosnippet>426</a>			} <span class="kw">else </span>{
+<a href=#427 id=427 data-nosnippet>427</a>				child_roots.push((prefixed_storage_key.into_inner(), <span class="prelude-val">Some</span>(child_root.encode())));
+<a href=#428 id=428 data-nosnippet>428</a>			}
+<a href=#429 id=429 data-nosnippet>429</a>			child_roots_by_storage_key.insert(child_info.storage_key().to_vec(), child_root);
+<a href=#430 id=430 data-nosnippet>430</a>		}
+<a href=#431 id=431 data-nosnippet>431</a>		<span class="kw">let </span>(root, parent_txs) = <span class="self">self</span>.storage_root(
+<a href=#432 id=432 data-nosnippet>432</a>			delta
+<a href=#433 id=433 data-nosnippet>433</a>				.map(|(k, v)| (k, v.as_ref().map(|v| <span class="kw-2">&amp;</span>v[..])))
+<a href=#434 id=434 data-nosnippet>434</a>				.chain(child_roots.iter().map(|(k, v)| (<span class="kw-2">&amp;</span>k[..], v.as_ref().map(|v| <span class="kw-2">&amp;</span>v[..])))),
+<a href=#435 id=435 data-nosnippet>435</a>			state_version,
+<a href=#436 id=436 data-nosnippet>436</a>		);
+<a href=#437 id=437 data-nosnippet>437</a>		txs.consolidate(parent_txs);
 <a href=#438 id=438 data-nosnippet>438</a>
-<a href=#439 id=439 data-nosnippet>439</a>			<span class="kw">if </span>pending_code.is_some() {
-<a href=#440 id=440 data-nosnippet>440</a>				<span class="kw">return </span>pending_code;
-<a href=#441 id=441 data-nosnippet>441</a>			}
-<a href=#442 id=442 data-nosnippet>442</a>		}
-<a href=#443 id=443 data-nosnippet>443</a>		<span class="self">self</span>.backend
-<a href=#444 id=444 data-nosnippet>444</a>			.storage(sp_core::storage::well_known_keys::CODE)
-<a href=#445 id=445 data-nosnippet>445</a>			.ok()
-<a href=#446 id=446 data-nosnippet>446</a>			.flatten()
-<a href=#447 id=447 data-nosnippet>447</a>			.map(Into::into)
-<a href=#448 id=448 data-nosnippet>448</a>	}
-<a href=#449 id=449 data-nosnippet>449</a>}
-<a href=#450 id=450 data-nosnippet>450</a>
-<a href=#451 id=451 data-nosnippet>451</a><span class="attr">#[cfg(feature = <span class="string">"std"</span>)]
-<a href=#452 id=452 data-nosnippet>452</a></span><span class="kw">impl</span>&lt;<span class="lifetime">'a</span>, B: Backend&lt;H&gt;, H: Hasher&gt; BackendRuntimeCode&lt;<span class="lifetime">'a</span>, B, H&gt;
-<a href=#453 id=453 data-nosnippet>453</a><span class="kw">where
-<a href=#454 id=454 data-nosnippet>454</a>	</span>H::Out: Encode,
-<a href=#455 id=455 data-nosnippet>455</a>{
-<a href=#456 id=456 data-nosnippet>456</a>	<span class="doccomment">/// Create a new instance.
-<a href=#457 id=457 data-nosnippet>457</a>	</span><span class="kw">pub fn </span>new(backend: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>B, try_pending_code: TryPendingCode) -&gt; <span class="self">Self </span>{
-<a href=#458 id=458 data-nosnippet>458</a>		<span class="self">Self </span>{ backend, try_pending_code, _marker: PhantomData }
-<a href=#459 id=459 data-nosnippet>459</a>	}
-<a href=#460 id=460 data-nosnippet>460</a>
-<a href=#461 id=461 data-nosnippet>461</a>	<span class="doccomment">/// Return [`RuntimeCode`] build from the wrapped `backend`.
-<a href=#462 id=462 data-nosnippet>462</a>	///
-<a href=#463 id=463 data-nosnippet>463</a>	/// This method takes `:pending_code` into account.
-<a href=#464 id=464 data-nosnippet>464</a>	</span><span class="kw">pub fn </span>runtime_code(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;RuntimeCode&lt;<span class="lifetime">'_</span>&gt;, <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt; {
-<a href=#465 id=465 data-nosnippet>465</a>		<span class="kw">let </span>maybe_pending_code_hash = <span class="kw">match </span><span class="self">self</span>.try_pending_code {
-<a href=#466 id=466 data-nosnippet>466</a>			TryPendingCode::No =&gt; <span class="prelude-val">None</span>,
-<a href=#467 id=467 data-nosnippet>467</a>			TryPendingCode::Yes =&gt; <span class="self">self
-<a href=#468 id=468 data-nosnippet>468</a>				</span>.backend
-<a href=#469 id=469 data-nosnippet>469</a>				.storage_hash(sp_core::storage::well_known_keys::PENDING_CODE)
-<a href=#470 id=470 data-nosnippet>470</a>				.ok()
-<a href=#471 id=471 data-nosnippet>471</a>				.flatten(),
-<a href=#472 id=472 data-nosnippet>472</a>		};
-<a href=#473 id=473 data-nosnippet>473</a>		<span class="kw">let </span>hash = <span class="kw">if let </span><span class="prelude-val">Some</span>(pending_code_hash) = maybe_pending_code_hash {
-<a href=#474 id=474 data-nosnippet>474</a>			pending_code_hash.encode()
-<a href=#475 id=475 data-nosnippet>475</a>		} <span class="kw">else </span>{
-<a href=#476 id=476 data-nosnippet>476</a>			<span class="self">self</span>.backend
-<a href=#477 id=477 data-nosnippet>477</a>				.storage_hash(sp_core::storage::well_known_keys::CODE)
-<a href=#478 id=478 data-nosnippet>478</a>				.ok()
-<a href=#479 id=479 data-nosnippet>479</a>				.flatten()
-<a href=#480 id=480 data-nosnippet>480</a>				.ok_or(<span class="string">"`:code` hash not found"</span>)<span class="question-mark">?
-<a href=#481 id=481 data-nosnippet>481</a>				</span>.encode()
-<a href=#482 id=482 data-nosnippet>482</a>		};
-<a href=#483 id=483 data-nosnippet>483</a>		<span class="kw">let </span>heap_pages = <span class="self">self
-<a href=#484 id=484 data-nosnippet>484</a>			</span>.backend
-<a href=#485 id=485 data-nosnippet>485</a>			.storage(sp_core::storage::well_known_keys::HEAP_PAGES)
-<a href=#486 id=486 data-nosnippet>486</a>			.ok()
-<a href=#487 id=487 data-nosnippet>487</a>			.flatten()
-<a href=#488 id=488 data-nosnippet>488</a>			.and_then(|d| codec::Decode::decode(<span class="kw-2">&amp;mut &amp;</span>d[..]).ok());
-<a href=#489 id=489 data-nosnippet>489</a>
-<a href=#490 id=490 data-nosnippet>490</a>		<span class="prelude-val">Ok</span>(RuntimeCode { code_fetcher: <span class="self">self</span>, hash, heap_pages })
-<a href=#491 id=491 data-nosnippet>491</a>	}
-<a href=#492 id=492 data-nosnippet>492</a>}
+<a href=#439 id=439 data-nosnippet>439</a>		(root, txs, child_roots_by_storage_key)
+<a href=#440 id=440 data-nosnippet>440</a>	}
+<a href=#441 id=441 data-nosnippet>441</a>
+<a href=#442 id=442 data-nosnippet>442</a>	<span class="doccomment">/// Register stats from overlay of state machine.
+<a href=#443 id=443 data-nosnippet>443</a>	///
+<a href=#444 id=444 data-nosnippet>444</a>	/// By default nothing is registered.
+<a href=#445 id=445 data-nosnippet>445</a>	</span><span class="kw">fn </span>register_overlay_stats(<span class="kw-2">&amp;</span><span class="self">self</span>, _stats: <span class="kw-2">&amp;</span><span class="kw">crate</span>::stats::StateMachineStats);
+<a href=#446 id=446 data-nosnippet>446</a>
+<a href=#447 id=447 data-nosnippet>447</a>	<span class="doccomment">/// Query backend usage statistics (i/o, memory)
+<a href=#448 id=448 data-nosnippet>448</a>	///
+<a href=#449 id=449 data-nosnippet>449</a>	/// Not all implementations are expected to be able to do this. In the
+<a href=#450 id=450 data-nosnippet>450</a>	/// case when they don't, empty statistics is returned.
+<a href=#451 id=451 data-nosnippet>451</a>	</span><span class="kw">fn </span>usage_info(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; UsageInfo;
+<a href=#452 id=452 data-nosnippet>452</a>
+<a href=#453 id=453 data-nosnippet>453</a>	<span class="doccomment">/// Wipe the state database.
+<a href=#454 id=454 data-nosnippet>454</a>	</span><span class="kw">fn </span>wipe(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;(), <span class="self">Self</span>::Error&gt; {
+<a href=#455 id=455 data-nosnippet>455</a>		<span class="macro">unimplemented!</span>()
+<a href=#456 id=456 data-nosnippet>456</a>	}
+<a href=#457 id=457 data-nosnippet>457</a>
+<a href=#458 id=458 data-nosnippet>458</a>	<span class="doccomment">/// Commit given transaction to storage.
+<a href=#459 id=459 data-nosnippet>459</a>	</span><span class="kw">fn </span>commit(
+<a href=#460 id=460 data-nosnippet>460</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#461 id=461 data-nosnippet>461</a>		<span class="kw">_</span>: H::Out,
+<a href=#462 id=462 data-nosnippet>462</a>		<span class="kw">_</span>: BackendTransaction&lt;H&gt;,
+<a href=#463 id=463 data-nosnippet>463</a>		<span class="kw">_</span>: StorageCollection,
+<a href=#464 id=464 data-nosnippet>464</a>		<span class="kw">_</span>: ChildStorageCollection,
+<a href=#465 id=465 data-nosnippet>465</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;(), <span class="self">Self</span>::Error&gt; {
+<a href=#466 id=466 data-nosnippet>466</a>		<span class="macro">unimplemented!</span>()
+<a href=#467 id=467 data-nosnippet>467</a>	}
+<a href=#468 id=468 data-nosnippet>468</a>
+<a href=#469 id=469 data-nosnippet>469</a>	<span class="doccomment">/// Get the read/write count of the db
+<a href=#470 id=470 data-nosnippet>470</a>	</span><span class="kw">fn </span>read_write_count(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; (u32, u32, u32, u32) {
+<a href=#471 id=471 data-nosnippet>471</a>		<span class="macro">unimplemented!</span>()
+<a href=#472 id=472 data-nosnippet>472</a>	}
+<a href=#473 id=473 data-nosnippet>473</a>
+<a href=#474 id=474 data-nosnippet>474</a>	<span class="doccomment">/// Get the read/write count of the db
+<a href=#475 id=475 data-nosnippet>475</a>	</span><span class="kw">fn </span>reset_read_write_count(<span class="kw-2">&amp;</span><span class="self">self</span>) {
+<a href=#476 id=476 data-nosnippet>476</a>		<span class="macro">unimplemented!</span>()
+<a href=#477 id=477 data-nosnippet>477</a>	}
+<a href=#478 id=478 data-nosnippet>478</a>
+<a href=#479 id=479 data-nosnippet>479</a>	<span class="doccomment">/// Get the whitelist for tracking db reads/writes
+<a href=#480 id=480 data-nosnippet>480</a>	</span><span class="kw">fn </span>get_whitelist(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Vec&lt;TrackedStorageKey&gt; {
+<a href=#481 id=481 data-nosnippet>481</a>		Default::default()
+<a href=#482 id=482 data-nosnippet>482</a>	}
+<a href=#483 id=483 data-nosnippet>483</a>
+<a href=#484 id=484 data-nosnippet>484</a>	<span class="doccomment">/// Update the whitelist for tracking db reads/writes
+<a href=#485 id=485 data-nosnippet>485</a>	</span><span class="kw">fn </span>set_whitelist(<span class="kw-2">&amp;</span><span class="self">self</span>, <span class="kw">_</span>: Vec&lt;TrackedStorageKey&gt;) {}
+<a href=#486 id=486 data-nosnippet>486</a>
+<a href=#487 id=487 data-nosnippet>487</a>	<span class="doccomment">/// Estimate proof size
+<a href=#488 id=488 data-nosnippet>488</a>	</span><span class="kw">fn </span>proof_size(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;u32&gt; {
+<a href=#489 id=489 data-nosnippet>489</a>		<span class="macro">unimplemented!</span>()
+<a href=#490 id=490 data-nosnippet>490</a>	}
+<a href=#491 id=491 data-nosnippet>491</a>
+<a href=#492 id=492 data-nosnippet>492</a>	<span class="doccomment">/// Extend storage info for benchmarking db
+<a href=#493 id=493 data-nosnippet>493</a>	</span><span class="kw">fn </span>get_read_and_written_keys(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Vec&lt;(Vec&lt;u8&gt;, u32, u32, bool)&gt; {
+<a href=#494 id=494 data-nosnippet>494</a>		<span class="macro">unimplemented!</span>()
+<a href=#495 id=495 data-nosnippet>495</a>	}
+<a href=#496 id=496 data-nosnippet>496</a>}
+<a href=#497 id=497 data-nosnippet>497</a>
+<a href=#498 id=498 data-nosnippet>498</a><span class="doccomment">/// Something that can be converted into a [`TrieBackend`].
+<a href=#499 id=499 data-nosnippet>499</a></span><span class="attr">#[cfg(feature = <span class="string">"std"</span>)]
+<a href=#500 id=500 data-nosnippet>500</a></span><span class="kw">pub trait </span>AsTrieBackend&lt;H: Hasher, C = sp_trie::cache::LocalTrieCache&lt;H&gt;&gt; {
+<a href=#501 id=501 data-nosnippet>501</a>	<span class="doccomment">/// Type of trie backend storage.
+<a href=#502 id=502 data-nosnippet>502</a>	</span><span class="kw">type </span>TrieBackendStorage: TrieBackendStorage&lt;H&gt;;
+<a href=#503 id=503 data-nosnippet>503</a>
+<a href=#504 id=504 data-nosnippet>504</a>	<span class="doccomment">/// Return the type as [`TrieBackend`].
+<a href=#505 id=505 data-nosnippet>505</a>	</span><span class="kw">fn </span>as_trie_backend(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>TrieBackend&lt;<span class="self">Self</span>::TrieBackendStorage, H, C&gt;;
+<a href=#506 id=506 data-nosnippet>506</a>}
+<a href=#507 id=507 data-nosnippet>507</a>
+<a href=#508 id=508 data-nosnippet>508</a><span class="doccomment">/// Whether to take `:pending_code` into account
+<a href=#509 id=509 data-nosnippet>509</a>/// when fetching the runtime code.
+<a href=#510 id=510 data-nosnippet>510</a>///
+<a href=#511 id=511 data-nosnippet>511</a>/// We want to use `:pending_code` in block production and import
+<a href=#512 id=512 data-nosnippet>512</a>/// but avoid using it in runtime api calls.
+<a href=#513 id=513 data-nosnippet>513</a></span><span class="attr">#[cfg(feature = <span class="string">"std"</span>)]
+<a href=#514 id=514 data-nosnippet>514</a></span><span class="kw">pub enum </span>TryPendingCode {
+<a href=#515 id=515 data-nosnippet>515</a>	<span class="doccomment">/// Used by runtime api calls.
+<a href=#516 id=516 data-nosnippet>516</a>	</span>No,
+<a href=#517 id=517 data-nosnippet>517</a>	<span class="doccomment">/// Used by block import and block production.
+<a href=#518 id=518 data-nosnippet>518</a>	</span>Yes,
+<a href=#519 id=519 data-nosnippet>519</a>}
+<a href=#520 id=520 data-nosnippet>520</a>
+<a href=#521 id=521 data-nosnippet>521</a><span class="attr">#[cfg(feature = <span class="string">"std"</span>)]
+<a href=#522 id=522 data-nosnippet>522</a></span><span class="kw">impl </span>From&lt;sp_core::traits::CallContext&gt; <span class="kw">for </span>TryPendingCode {
+<a href=#523 id=523 data-nosnippet>523</a>	<span class="kw">fn </span>from(context: sp_core::traits::CallContext) -&gt; <span class="self">Self </span>{
+<a href=#524 id=524 data-nosnippet>524</a>		<span class="kw">match </span>context {
+<a href=#525 id=525 data-nosnippet>525</a>			sp_core::traits::CallContext::Onchain { .. } =&gt; TryPendingCode::Yes,
+<a href=#526 id=526 data-nosnippet>526</a>			sp_core::traits::CallContext::Offchain =&gt; TryPendingCode::No,
+<a href=#527 id=527 data-nosnippet>527</a>		}
+<a href=#528 id=528 data-nosnippet>528</a>	}
+<a href=#529 id=529 data-nosnippet>529</a>}
+<a href=#530 id=530 data-nosnippet>530</a>
+<a href=#531 id=531 data-nosnippet>531</a><span class="doccomment">/// Wrapper to create a [`RuntimeCode`] from a type that implements [`Backend`].
+<a href=#532 id=532 data-nosnippet>532</a></span><span class="attr">#[cfg(feature = <span class="string">"std"</span>)]
+<a href=#533 id=533 data-nosnippet>533</a></span><span class="kw">pub struct </span>BackendRuntimeCode&lt;<span class="lifetime">'a</span>, B, H&gt; {
+<a href=#534 id=534 data-nosnippet>534</a>	backend: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>B,
+<a href=#535 id=535 data-nosnippet>535</a>	try_pending_code: TryPendingCode,
+<a href=#536 id=536 data-nosnippet>536</a>	_marker: PhantomData&lt;H&gt;,
+<a href=#537 id=537 data-nosnippet>537</a>}
+<a href=#538 id=538 data-nosnippet>538</a>
+<a href=#539 id=539 data-nosnippet>539</a><span class="attr">#[cfg(feature = <span class="string">"std"</span>)]
+<a href=#540 id=540 data-nosnippet>540</a></span><span class="kw">impl</span>&lt;<span class="lifetime">'a</span>, B: Backend&lt;H&gt;, H: Hasher&gt; sp_core::traits::FetchRuntimeCode
+<a href=#541 id=541 data-nosnippet>541</a>	<span class="kw">for </span>BackendRuntimeCode&lt;<span class="lifetime">'a</span>, B, H&gt;
+<a href=#542 id=542 data-nosnippet>542</a>{
+<a href=#543 id=543 data-nosnippet>543</a>	<span class="kw">fn </span>fetch_runtime_code(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;std::borrow::Cow&lt;<span class="lifetime">'_</span>, [u8]&gt;&gt; {
+<a href=#544 id=544 data-nosnippet>544</a>		<span class="kw">if </span><span class="macro">matches!</span>(<span class="self">self</span>.try_pending_code, TryPendingCode::Yes) {
+<a href=#545 id=545 data-nosnippet>545</a>			<span class="kw">let </span>pending_code = <span class="self">self
+<a href=#546 id=546 data-nosnippet>546</a>				</span>.backend
+<a href=#547 id=547 data-nosnippet>547</a>				.storage(sp_core::storage::well_known_keys::PENDING_CODE)
+<a href=#548 id=548 data-nosnippet>548</a>				.ok()
+<a href=#549 id=549 data-nosnippet>549</a>				.flatten()
+<a href=#550 id=550 data-nosnippet>550</a>				.map(Into::into);
+<a href=#551 id=551 data-nosnippet>551</a>
+<a href=#552 id=552 data-nosnippet>552</a>			<span class="kw">if </span>pending_code.is_some() {
+<a href=#553 id=553 data-nosnippet>553</a>				<span class="kw">return </span>pending_code;
+<a href=#554 id=554 data-nosnippet>554</a>			}
+<a href=#555 id=555 data-nosnippet>555</a>		}
+<a href=#556 id=556 data-nosnippet>556</a>		<span class="self">self</span>.backend
+<a href=#557 id=557 data-nosnippet>557</a>			.storage(sp_core::storage::well_known_keys::CODE)
+<a href=#558 id=558 data-nosnippet>558</a>			.ok()
+<a href=#559 id=559 data-nosnippet>559</a>			.flatten()
+<a href=#560 id=560 data-nosnippet>560</a>			.map(Into::into)
+<a href=#561 id=561 data-nosnippet>561</a>	}
+<a href=#562 id=562 data-nosnippet>562</a>}
+<a href=#563 id=563 data-nosnippet>563</a>
+<a href=#564 id=564 data-nosnippet>564</a><span class="attr">#[cfg(feature = <span class="string">"std"</span>)]
+<a href=#565 id=565 data-nosnippet>565</a></span><span class="kw">impl</span>&lt;<span class="lifetime">'a</span>, B: Backend&lt;H&gt;, H: Hasher&gt; BackendRuntimeCode&lt;<span class="lifetime">'a</span>, B, H&gt;
+<a href=#566 id=566 data-nosnippet>566</a><span class="kw">where
+<a href=#567 id=567 data-nosnippet>567</a>	</span>H::Out: Encode,
+<a href=#568 id=568 data-nosnippet>568</a>{
+<a href=#569 id=569 data-nosnippet>569</a>	<span class="doccomment">/// Create a new instance.
+<a href=#570 id=570 data-nosnippet>570</a>	</span><span class="kw">pub fn </span>new(backend: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>B, try_pending_code: TryPendingCode) -&gt; <span class="self">Self </span>{
+<a href=#571 id=571 data-nosnippet>571</a>		<span class="self">Self </span>{ backend, try_pending_code, _marker: PhantomData }
+<a href=#572 id=572 data-nosnippet>572</a>	}
+<a href=#573 id=573 data-nosnippet>573</a>
+<a href=#574 id=574 data-nosnippet>574</a>	<span class="doccomment">/// Return [`RuntimeCode`] build from the wrapped `backend`.
+<a href=#575 id=575 data-nosnippet>575</a>	///
+<a href=#576 id=576 data-nosnippet>576</a>	/// This method takes `:pending_code` into account.
+<a href=#577 id=577 data-nosnippet>577</a>	</span><span class="kw">pub fn </span>runtime_code(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;RuntimeCode&lt;<span class="lifetime">'_</span>&gt;, <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt; {
+<a href=#578 id=578 data-nosnippet>578</a>		<span class="kw">let </span>maybe_pending_code_hash = <span class="kw">match </span><span class="self">self</span>.try_pending_code {
+<a href=#579 id=579 data-nosnippet>579</a>			TryPendingCode::No =&gt; <span class="prelude-val">None</span>,
+<a href=#580 id=580 data-nosnippet>580</a>			TryPendingCode::Yes =&gt; <span class="self">self
+<a href=#581 id=581 data-nosnippet>581</a>				</span>.backend
+<a href=#582 id=582 data-nosnippet>582</a>				.storage_hash(sp_core::storage::well_known_keys::PENDING_CODE)
+<a href=#583 id=583 data-nosnippet>583</a>				.ok()
+<a href=#584 id=584 data-nosnippet>584</a>				.flatten(),
+<a href=#585 id=585 data-nosnippet>585</a>		};
+<a href=#586 id=586 data-nosnippet>586</a>		<span class="kw">let </span>hash = <span class="kw">if let </span><span class="prelude-val">Some</span>(pending_code_hash) = maybe_pending_code_hash {
+<a href=#587 id=587 data-nosnippet>587</a>			pending_code_hash.encode()
+<a href=#588 id=588 data-nosnippet>588</a>		} <span class="kw">else </span>{
+<a href=#589 id=589 data-nosnippet>589</a>			<span class="self">self</span>.backend
+<a href=#590 id=590 data-nosnippet>590</a>				.storage_hash(sp_core::storage::well_known_keys::CODE)
+<a href=#591 id=591 data-nosnippet>591</a>				.ok()
+<a href=#592 id=592 data-nosnippet>592</a>				.flatten()
+<a href=#593 id=593 data-nosnippet>593</a>				.ok_or(<span class="string">"`:code` hash not found"</span>)<span class="question-mark">?
+<a href=#594 id=594 data-nosnippet>594</a>				</span>.encode()
+<a href=#595 id=595 data-nosnippet>595</a>		};
+<a href=#596 id=596 data-nosnippet>596</a>		<span class="kw">let </span>heap_pages = <span class="self">self
+<a href=#597 id=597 data-nosnippet>597</a>			</span>.backend
+<a href=#598 id=598 data-nosnippet>598</a>			.storage(sp_core::storage::well_known_keys::HEAP_PAGES)
+<a href=#599 id=599 data-nosnippet>599</a>			.ok()
+<a href=#600 id=600 data-nosnippet>600</a>			.flatten()
+<a href=#601 id=601 data-nosnippet>601</a>			.and_then(|d| codec::Decode::decode(<span class="kw-2">&amp;mut &amp;</span>d[..]).ok());
+<a href=#602 id=602 data-nosnippet>602</a>
+<a href=#603 id=603 data-nosnippet>603</a>		<span class="prelude-val">Ok</span>(RuntimeCode { code_fetcher: <span class="self">self</span>, hash, heap_pages })
+<a href=#604 id=604 data-nosnippet>604</a>	}
+<a href=#605 id=605 data-nosnippet>605</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

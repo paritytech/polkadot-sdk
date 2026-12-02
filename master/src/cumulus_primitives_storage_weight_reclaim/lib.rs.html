@@ -237,11 +237,15 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#87 id=87 data-nosnippet>87</a>
 <a href=#88 id=88 data-nosnippet>88</a><span class="doccomment">/// Returns the current storage proof size from the host side.
 <a href=#89 id=89 data-nosnippet>89</a>///
-<a href=#90 id=90 data-nosnippet>90</a>/// Returns `None` if proof recording is disabled on the host.
-<a href=#91 id=91 data-nosnippet>91</a></span><span class="kw">pub fn </span>get_proof_size() -&gt; <span class="prelude-ty">Option</span>&lt;u64&gt; {
-<a href=#92 id=92 data-nosnippet>92</a>	<span class="kw">let </span>proof_size = storage_proof_size();
-<a href=#93 id=93 data-nosnippet>93</a>	(<span class="macro">proof_size !</span>= PROOF_RECORDING_DISABLED).then_some(proof_size)
-<a href=#94 id=94 data-nosnippet>94</a>}
+<a href=#90 id=90 data-nosnippet>90</a>/// Once version 2 of the host function is enabled, this also triggers the computation of PoV size
+<a href=#91 id=91 data-nosnippet>91</a>/// for storage root changes, recording trie nodes that would be accessed during storage root
+<a href=#92 id=92 data-nosnippet>92</a>/// calculation.
+<a href=#93 id=93 data-nosnippet>93</a>///
+<a href=#94 id=94 data-nosnippet>94</a>/// Returns `None` if proof recording is disabled on the host.
+<a href=#95 id=95 data-nosnippet>95</a></span><span class="kw">pub fn </span>get_proof_size() -&gt; <span class="prelude-ty">Option</span>&lt;u64&gt; {
+<a href=#96 id=96 data-nosnippet>96</a>	<span class="kw">let </span>proof_size = storage_proof_size();
+<a href=#97 id=97 data-nosnippet>97</a>	(<span class="macro">proof_size !</span>= PROOF_RECORDING_DISABLED).then_some(proof_size)
+<a href=#98 id=98 data-nosnippet>98</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

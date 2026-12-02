@@ -1276,27 +1276,27 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#1126 id=1126 data-nosnippet>1126</a>					</span><span class="kw">let </span>elapsed_extrinsic = recording.elapsed_extrinsic().expect(<span class="string">"elapsed time should be recorded"</span>);
 <a href=#1127 id=1127 data-nosnippet>1127</a>					<span class="kw">let </span>diff_pov = recording.diff_pov().unwrap_or_default();
 <a href=#1128 id=1128 data-nosnippet>1128</a>
-<a href=#1129 id=1129 data-nosnippet>1129</a>					<span class="comment">// Commit the changes to get proper write count
-<a href=#1130 id=1130 data-nosnippet>1130</a>					</span><span class="macro-nonterminal">$crate::benchmarking::commit_db</span>();
-<a href=#1131 id=1131 data-nosnippet>1131</a>					<span class="macro-nonterminal">$crate::__private::log::trace</span>!(
-<a href=#1132 id=1132 data-nosnippet>1132</a>						target: <span class="string">"benchmark"</span>,
-<a href=#1133 id=1133 data-nosnippet>1133</a>						<span class="string">"End Benchmark: {} ns"</span>, elapsed_extrinsic
-<a href=#1134 id=1134 data-nosnippet>1134</a>					);
-<a href=#1135 id=1135 data-nosnippet>1135</a>					<span class="kw">let </span>read_write_count = <span class="macro-nonterminal">$crate::benchmarking::read_write_count</span>();
-<a href=#1136 id=1136 data-nosnippet>1136</a>					<span class="macro-nonterminal">$crate::__private::log::trace</span>!(
-<a href=#1137 id=1137 data-nosnippet>1137</a>						target: <span class="string">"benchmark"</span>,
-<a href=#1138 id=1138 data-nosnippet>1138</a>						<span class="string">"Read/Write Count {:?}"</span>, read_write_count
-<a href=#1139 id=1139 data-nosnippet>1139</a>					);
-<a href=#1140 id=1140 data-nosnippet>1140</a>					<span class="macro-nonterminal">$crate::__private::log::trace</span>!(
-<a href=#1141 id=1141 data-nosnippet>1141</a>						target: <span class="string">"benchmark"</span>,
-<a href=#1142 id=1142 data-nosnippet>1142</a>						<span class="string">"Proof sizes: before {:?} after {:?} diff {}"</span>, recording.start_pov(), recording.end_pov(), <span class="kw-2">&amp;</span>diff_pov
-<a href=#1143 id=1143 data-nosnippet>1143</a>					);
-<a href=#1144 id=1144 data-nosnippet>1144</a>
-<a href=#1145 id=1145 data-nosnippet>1145</a>					<span class="comment">// Time the storage root recalculation.
-<a href=#1146 id=1146 data-nosnippet>1146</a>					</span><span class="kw">let </span>start_storage_root = <span class="macro-nonterminal">$crate::current_time</span>();
-<a href=#1147 id=1147 data-nosnippet>1147</a>					<span class="macro-nonterminal">$crate::__private::storage_root</span>(<span class="macro-nonterminal">$crate::__private::StateVersion::V1</span>);
-<a href=#1148 id=1148 data-nosnippet>1148</a>					<span class="kw">let </span>finish_storage_root = <span class="macro-nonterminal">$crate::current_time</span>();
-<a href=#1149 id=1149 data-nosnippet>1149</a>					<span class="kw">let </span>elapsed_storage_root = finish_storage_root - start_storage_root;
+<a href=#1129 id=1129 data-nosnippet>1129</a>					<span class="comment">// Time the storage root recalculation.
+<a href=#1130 id=1130 data-nosnippet>1130</a>					</span><span class="kw">let </span>start_storage_root = <span class="macro-nonterminal">$crate::current_time</span>();
+<a href=#1131 id=1131 data-nosnippet>1131</a>					<span class="macro-nonterminal">$crate::__private::storage_root</span>(<span class="macro-nonterminal">$crate::__private::StateVersion::V1</span>);
+<a href=#1132 id=1132 data-nosnippet>1132</a>					<span class="kw">let </span>finish_storage_root = <span class="macro-nonterminal">$crate::current_time</span>();
+<a href=#1133 id=1133 data-nosnippet>1133</a>					<span class="kw">let </span>elapsed_storage_root = finish_storage_root - start_storage_root;
+<a href=#1134 id=1134 data-nosnippet>1134</a>
+<a href=#1135 id=1135 data-nosnippet>1135</a>					<span class="comment">// Commit the changes to get proper write count
+<a href=#1136 id=1136 data-nosnippet>1136</a>					</span><span class="macro-nonterminal">$crate::benchmarking::commit_db</span>();
+<a href=#1137 id=1137 data-nosnippet>1137</a>					<span class="macro-nonterminal">$crate::__private::log::trace</span>!(
+<a href=#1138 id=1138 data-nosnippet>1138</a>						target: <span class="string">"benchmark"</span>,
+<a href=#1139 id=1139 data-nosnippet>1139</a>						<span class="string">"End Benchmark: {} ns"</span>, elapsed_extrinsic
+<a href=#1140 id=1140 data-nosnippet>1140</a>					);
+<a href=#1141 id=1141 data-nosnippet>1141</a>					<span class="kw">let </span>read_write_count = <span class="macro-nonterminal">$crate::benchmarking::read_write_count</span>();
+<a href=#1142 id=1142 data-nosnippet>1142</a>					<span class="macro-nonterminal">$crate::__private::log::trace</span>!(
+<a href=#1143 id=1143 data-nosnippet>1143</a>						target: <span class="string">"benchmark"</span>,
+<a href=#1144 id=1144 data-nosnippet>1144</a>						<span class="string">"Read/Write Count {:?}"</span>, read_write_count
+<a href=#1145 id=1145 data-nosnippet>1145</a>					);
+<a href=#1146 id=1146 data-nosnippet>1146</a>					<span class="macro-nonterminal">$crate::__private::log::trace</span>!(
+<a href=#1147 id=1147 data-nosnippet>1147</a>						target: <span class="string">"benchmark"</span>,
+<a href=#1148 id=1148 data-nosnippet>1148</a>						<span class="string">"Proof sizes: before {:?} after {:?} diff {}"</span>, recording.start_pov(), recording.end_pov(), <span class="kw-2">&amp;</span>diff_pov
+<a href=#1149 id=1149 data-nosnippet>1149</a>					);
 <a href=#1150 id=1150 data-nosnippet>1150</a>
 <a href=#1151 id=1151 data-nosnippet>1151</a>					<span class="kw">let </span>skip_meta = [ $( <span class="macro">stringify!</span>(<span class="macro-nonterminal">$name_skip_meta</span>).as_ref() ),* ];
 <a href=#1152 id=1152 data-nosnippet>1152</a>					<span class="kw">let </span>read_and_written_keys = <span class="kw">if </span>skip_meta.contains(<span class="kw-2">&amp;</span>extrinsic) {

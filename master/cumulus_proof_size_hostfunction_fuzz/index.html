@@ -1,0 +1,177 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Fuzz harness for the storage-root PoV size estimation."><title>cumulus_proof_size_hostfunction_fuzz - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../static.files/rustdoc-ca0dd0c4.css"><script id="default-settings" 
+data-use_system_theme="false"
+data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../" data-static-root-path="../static.files/" data-current-crate="cumulus_proof_size_hostfunction_fuzz" data-themes="" data-resource-suffix="" data-rustdoc-version="1.93.0 (254b59607 2026-01-19)" data-channel="1.93.0" data-search-js="search-9e2438ea.js" data-stringdex-js="stringdex-a3946164.js" data-settings-js="settings-c38705f0.js" ><script src="../static.files/storage-e2aeef58.js"></script><script defer src="../crates.js"></script><script defer src="../static.files/main-a410ff4d.js"></script><noscript><link rel="stylesheet" href="../static.files/noscript-263c88ec.css"></noscript><link rel="stylesheet" href="../theme.css"><link rel="alternate icon" type="image/png" href="../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../static.files/favicon-044be391.svg"><script>
+	function createToC() {
+		let sidebar = document.querySelector(".sidebar");
+		let headers = document.querySelectorAll("#main-content h2, #main-content h3, #main-content h4");
+		console.log(`detected polkadot_sdk_docs: headers: ${headers.length}`);
+
+		let toc = document.createElement("div");
+		toc.classList.add("sidebar-table-of-contents");
+		toc.appendChild(document.createElement("h2").appendChild(document.createTextNode("Table of Contents")).parentNode);
+
+		let modules = document.querySelectorAll("main .item-table a.mod");
+
+		// the first two headers are always junk
+		headers.forEach(header => {
+			let link = document.createElement("a");
+			link.href = "#" + header.id;
+			const headerTextContent = header.textContent.replace("§", "")
+			link.textContent = headerTextContent;
+			link.className = header.tagName.toLowerCase();
+
+			toc.appendChild(link);
+
+			if (header.id == "modules" && headerTextContent == "Modules") {
+				modules.forEach(module => {
+					let link = document.createElement("a");
+					link.href = module.href;
+					link.textContent = module.textContent;
+					link.className = "h3";
+
+					toc.appendChild(link);
+				});
+			}
+		});
+
+		// insert toc as the second child in sidebar
+		let sidebar_children = sidebar.children;
+		if (sidebar_children.length > 1) {
+			sidebar.insertBefore(toc, sidebar_children[1]);
+		} else {
+			sidebar.appendChild(toc);
+		}
+	}
+
+	function hideSidebarElements() {
+		// Create the 'Expand for More' button
+		var expandButton = document.createElement('button');
+		expandButton.innerText = 'Expand More Items';
+		expandButton.classList.add('expand-button');
+
+		// Insert the button at the top of the sidebar or before the '.sidebar-elems'
+		var sidebarElems = document.querySelector('.sidebar-elems');
+		sidebarElems.parentNode.insertBefore(expandButton, sidebarElems);
+
+		// Initially hide the '.sidebar-elems'
+		sidebarElems.style.display = 'none';
+
+		// Add click event listener to the button
+		expandButton.addEventListener('click', function () {
+			// Toggle the display of the '.sidebar-elems'
+			if (sidebarElems.style.display === 'none') {
+				sidebarElems.style.display = 'block';
+				expandButton.innerText = 'Collapse';
+			} else {
+				sidebarElems.style.display = 'none';
+				expandButton.innerText = 'Expand for More';
+			}
+		});
+	}
+
+	window.addEventListener("DOMContentLoaded", (event) => {
+		// if the crate is one that starts with `polkadot_sdk_docs`
+		let crate_name = document.querySelector("#main-content > div > h1 > a:nth-child(1)");
+		if (!crate_name.textContent.startsWith("polkadot_sdk_docs")) {
+			console.log("skipping -- not `polkadot_sdk_docs`");
+			return;
+		} else {
+			// insert class 'sdk-docs' to the body, so it enables the custom css rules.
+			document.body.classList.add("sdk-docs");
+		}
+
+		createToC();
+		hideSidebarElements();
+
+		console.log("updating page based on being `polkadot_sdk_docs` crate");
+	});
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
+
+<style>
+	body.sdk-docs {
+		nav.side-bar {
+			width: 300px;
+		}
+
+		.sidebar-table-of-contents {
+			margin-bottom: 1em;
+			padding: 0.5em;
+		}
+
+		.sidebar-table-of-contents a {
+			display: block;
+			margin: 0.2em 0;
+		}
+
+		.sidebar-table-of-contents .h2 {
+			font-weight: bold;
+			margin-left: 0;
+		}
+
+		.sidebar-table-of-contents .h3 {
+			margin-left: 1em;
+		}
+
+		.sidebar-table-of-contents .h4 {
+			margin-left: 2em;
+		}
+
+		.sidebar h2.location {
+			display: none;
+		}
+
+		.sidebar-elems {
+			display: none;
+		}
+
+		/* Center the 'Expand for More' button */
+		.expand-button {
+			display: inline-block;
+			/* Use inline-block for sizing */
+			margin: 10px auto;
+			/* Auto margins for horizontal centering */
+			padding: 5px 10px;
+			background-color: #007bff;
+			color: white;
+			text-align: center;
+			cursor: pointer;
+			border: none;
+			border-radius: 5px;
+			width: auto;
+			/* Centering the button within its parent container */
+			position: relative;
+			left: 50%;
+			transform: translateX(-50%);
+		}
+	}
+</style>
+
+<script async defer src=https://apisa.parity.io/latest.js></script><noscript><img src=https://apisa.parity.io/latest.js alt= referrerpolicy=no-referrer-when-downgrade /></noscript></head><body class="rustdoc mod crate"><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">Crate cumulus_proof_size_hostfunction_fuzz</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../cumulus_proof_size_hostfunction_fuzz/index.html">cumulus_<wbr>proof_<wbr>size_<wbr>hostfunction_<wbr>fuzz</a><span class="version">0.0.0</span></h2></div><div class="sidebar-elems"><ul class="block"><li><a id="all-types" href="all.html">All Items</a></li></ul><section id="rustdoc-toc"><h3><a href="#structs">Crate Items</a></h3><ul class="block"><li><a href="#structs" title="Structs">Structs</a></li><li><a href="#enums" title="Enums">Enums</a></li><li><a href="#constants" title="Constants">Constants</a></li><li><a href="#functions" title="Functions">Functions</a></li></ul></section><div id="rustdoc-modnav"></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content"><div class="main-heading"><h1>Crate <span>cumulus_<wbr>proof_<wbr>size_<wbr>hostfunction_<wbr>fuzz</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../src/cumulus_proof_size_hostfunction_fuzz/lib.rs.html#17-1072">Source</a> </span></div><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Fuzz harness for the storage-root PoV size estimation.</p>
+<p>A <a href="struct.Script.html" title="struct cumulus_proof_size_hostfunction_fuzz::Script"><code>Script</code></a> describes an initial state and a sequence of blocks shaped like real block
+execution. The estimation runner (<code>run</code>, behind the default feature <code>estimation</code>, see
+<code>try_run_script</code>) estimates as version 2 of <code>storage_proof_size</code> does and checks the
+estimation invariants. It needs <code>Externalities::record_proof_for_dirty_keys</code>, which only
+exists on the PR branch; without the feature the crate builds against master.</p>
+<p><a href="fn.trace.html" title="fn cumulus_proof_size_hostfunction_fuzz::trace"><code>trace</code></a> runs a script as a runtime built against master does, with version 1 of
+<code>storage_proof_size</code>, and returns a text trace. The <code>trace</code> binary does the same for a script
+read from stdin; built on master, it is the reference for <code>tests/v1_compat.rs</code>.</p>
+</div></details><h2 id="structs" class="section-header">Structs<a href="#structs" class="anchor">§</a></h2><dl class="item-table"><dt><a class="struct" href="struct.Block.html" title="struct cumulus_proof_size_hostfunction_fuzz::Block">Block</a></dt><dd>One block: <code>init</code> and <code>finalize</code> each run as one runtime call in a committed client
+transaction. The final estimations and <code>storage_root</code> run at the end of <code>finalize</code>.</dd><dt><a class="struct" href="struct.BlockReport.html" title="struct cumulus_proof_size_hostfunction_fuzz::BlockReport">Block<wbr>Report</a></dt><dd>Per-block numbers.</dd><dt><a class="struct" href="struct.ChildInit.html" title="struct cumulus_proof_size_hostfunction_fuzz::ChildInit">Child<wbr>Init</a></dt><dd>Initial content of one child trie.</dd><dt><a class="struct" href="struct.Config.html" title="struct cumulus_proof_size_hostfunction_fuzz::Config">Config</a></dt><dd>Global configuration of a script.</dd><dt><a class="struct" href="struct.Failure.html" title="struct cumulus_proof_size_hostfunction_fuzz::Failure">Failure</a></dt><dd>A hard invariant violation.</dd><dt><a class="struct" href="struct.InitialTrie.html" title="struct cumulus_proof_size_hostfunction_fuzz::InitialTrie">Initial<wbr>Trie</a></dt><dd>Initial state.</dd><dt><a class="struct" href="struct.Prefix.html" title="struct cumulus_proof_size_hostfunction_fuzz::Prefix">Prefix</a></dt><dd>A prefix: the key truncated according to the second field (<code>% 6</code>): full key, all but the
+last byte, half, first 16 bytes, first 32 bytes, first byte.</dd><dt><a class="struct" href="struct.Report.html" title="struct cumulus_proof_size_hostfunction_fuzz::Report">Report</a></dt><dd>Result of a successful <a href="fn.run_script.html" title="fn cumulus_proof_size_hostfunction_fuzz::run_script"><code>run_script</code></a>.</dd><dt><a class="struct" href="struct.Script.html" title="struct cumulus_proof_size_hostfunction_fuzz::Script">Script</a></dt><dd>A complete fuzz input.</dd><dt><a class="struct" href="struct.Val.html" title="struct cumulus_proof_size_hostfunction_fuzz::Val">Val</a></dt><dd>A value: size class plus a seed for its content and length.</dd><dt><a class="struct" href="struct.Xt.html" title="struct cumulus_proof_size_hostfunction_fuzz::Xt">Xt</a></dt><dd>One extrinsic, modelled after <code>sc-block-builder</code> plus the weight-reclaim extension:</dd></dl><h2 id="enums" class="section-header">Enums<a href="#enums" class="anchor">§</a></h2><dl class="item-table"><dt><a class="enum" href="enum.EstimatePos.html" title="enum cumulus_proof_size_hostfunction_fuzz::EstimatePos">Estimate<wbr>Pos</a></dt><dd>Where an estimation value was taken within a block. Extrinsic indices are positions in
+<a href="struct.Block.html#structfield.xts" title="field cumulus_proof_size_hostfunction_fuzz::Block::xts"><code>Block::xts</code></a>, counting extrinsics the block builder dropped, so the collator and the
+validator tag the same estimation with the same position.</dd><dt><a class="enum" href="enum.FailureKind.html" title="enum cumulus_proof_size_hostfunction_fuzz::FailureKind">Failure<wbr>Kind</a></dt><dd>Which hard invariant failed.</dd><dt><a class="enum" href="enum.Key.html" title="enum cumulus_proof_size_hostfunction_fuzz::Key">Key</a></dt><dd>A storage key. Keys are described by indices so that mutations stay meaningful and the
+<code>Debug</code> output of a failing script is short. The indices are reduced modulo the pallet, item
+and index counts of the script’s <a href="enum.Scale.html" title="enum cumulus_proof_size_hostfunction_fuzz::Scale"><code>Scale</code></a> when the bytes are built.</dd><dt><a class="enum" href="enum.Mode.html" title="enum cumulus_proof_size_hostfunction_fuzz::Mode">Mode</a></dt><dd>Where estimations happen.</dd><dt><a class="enum" href="enum.Op.html" title="enum cumulus_proof_size_hostfunction_fuzz::Op">Op</a></dt><dd>One storage operation, executed through the host functions inside the runtime.</dd><dt><a class="enum" href="enum.Outcome.html" title="enum cumulus_proof_size_hostfunction_fuzz::Outcome">Outcome</a></dt><dd>Outcome of a transaction.</dd><dt><a class="enum" href="enum.Scale.html" title="enum cumulus_proof_size_hostfunction_fuzz::Scale">Scale</a></dt><dd>Size of the key space and of the initial tries.</dd><dt><a class="enum" href="enum.Size.html" title="enum cumulus_proof_size_hostfunction_fuzz::Size">Size</a></dt><dd>Size class of a value.</dd><dt><a class="enum" href="enum.Version.html" title="enum cumulus_proof_size_hostfunction_fuzz::Version">Version</a></dt><dd>State version selector.</dd></dl><h2 id="constants" class="section-header">Constants<a href="#constants" class="anchor">§</a></h2><dl class="item-table"><dt><a class="constant" href="constant.CHILD_IDS.html" title="constant cumulus_proof_size_hostfunction_fuzz::CHILD_IDS">CHILD_<wbr>IDS</a></dt><dd>Number of distinct child tries a script can address.</dd><dt><a class="constant" href="constant.MAX_BLOCKS.html" title="constant cumulus_proof_size_hostfunction_fuzz::MAX_BLOCKS">MAX_<wbr>BLOCKS</a></dt><dd>Maximum number of blocks per script.</dd><dt><a class="constant" href="constant.MAX_EXTRA_ENTRIES.html" title="constant cumulus_proof_size_hostfunction_fuzz::MAX_EXTRA_ENTRIES">MAX_<wbr>EXTRA_<wbr>ENTRIES</a></dt><dd>Maximum number of explicitly listed initial entries (main trie or one child).</dd><dt><a class="constant" href="constant.MAX_INITIAL_CHILDREN.html" title="constant cumulus_proof_size_hostfunction_fuzz::MAX_INITIAL_CHILDREN">MAX_<wbr>INITIAL_<wbr>CHILDREN</a></dt><dd>Maximum number of initially populated child tries. There are <a href="constant.CHILD_IDS.html" title="constant cumulus_proof_size_hostfunction_fuzz::CHILD_IDS"><code>CHILD_IDS</code></a> child ids, so
+at least one child always starts empty.</dd><dt><a class="constant" href="constant.MAX_NESTED_OPS.html" title="constant cumulus_proof_size_hostfunction_fuzz::MAX_NESTED_OPS">MAX_<wbr>NESTED_<wbr>OPS</a></dt><dd>Maximum number of ops inside a nested runtime transaction.</dd><dt><a class="constant" href="constant.MAX_OPS.html" title="constant cumulus_proof_size_hostfunction_fuzz::MAX_OPS">MAX_OPS</a></dt><dd>Maximum number of ops in a top-level op list (<code>init</code>, <code>body</code>, <code>finalize</code>).</dd><dt><a class="constant" href="constant.MAX_PRE_POST_OPS.html" title="constant cumulus_proof_size_hostfunction_fuzz::MAX_PRE_POST_OPS">MAX_<wbr>PRE_<wbr>POST_<wbr>OPS</a></dt><dd>Maximum number of ops in the <code>pre</code> and <code>post</code> lists of an extrinsic.</dd><dt><a class="constant" href="constant.MAX_TX_DEPTH.html" title="constant cumulus_proof_size_hostfunction_fuzz::MAX_TX_DEPTH">MAX_<wbr>TX_<wbr>DEPTH</a></dt><dd>Maximum nesting depth of runtime transactions.</dd><dt><a class="constant" href="constant.MAX_XTS.html" title="constant cumulus_proof_size_hostfunction_fuzz::MAX_XTS">MAX_XTS</a></dt><dd>Maximum number of extrinsics per block.</dd></dl><h2 id="functions" class="section-header">Functions<a href="#functions" class="anchor">§</a></h2><dl class="item-table"><dt><a class="fn" href="fn.op_count.html" title="fn cumulus_proof_size_hostfunction_fuzz::op_count">op_<wbr>count</a></dt><dd>Number of ops in a script, counting nested ones.</dd><dt><a class="fn" href="fn.pinned_scripts.html" title="fn cumulus_proof_size_hostfunction_fuzz::pinned_scripts">pinned_<wbr>scripts</a></dt><dd>Hand-written scripts: the three review reproductions, further failures found by the fuzzer,
+directed validator-pass cases (all expected to fail on the reviewed head), and happy paths
+taken from the PR’s own <code>sp-state-machine</code> tests.</dd><dt><a class="fn" href="fn.run_script.html" title="fn cumulus_proof_size_hostfunction_fuzz::run_script">run_<wbr>script</a></dt><dd>Runs the script and panics with the full script on any hard invariant violation.</dd><dt><a class="fn" href="fn.script_from_seed.html" title="fn cumulus_proof_size_hostfunction_fuzz::script_from_seed">script_<wbr>from_<wbr>seed</a></dt><dd>The script generated from <code>seed</code>: 1 KiB to 16 KiB of xorshift bytes fed to
+<a href="struct.Script.html#method.arbitrary" title="associated function cumulus_proof_size_hostfunction_fuzz::Script::arbitrary"><code>Script::arbitrary</code></a>, with the scale capped at <code>max_scale</code>.</dd><dt><a class="fn" href="fn.shrink.html" title="fn cumulus_proof_size_hostfunction_fuzz::shrink">shrink</a></dt><dd>Greedy shrinker: repeatedly removes single blocks, extrinsics, initial entries and ops
+(also inside nested transactions) while the same kind of hard failure persists.</dd><dt><a class="fn" href="fn.shrink_with.html" title="fn cumulus_proof_size_hostfunction_fuzz::shrink_with">shrink_<wbr>with</a></dt><dd>Greedy shrinker for an arbitrary predicate: keeps any single removal for which
+<code>still_fails</code> returns <code>true</code>. Panics inside the predicate are not caught; the default panic
+output is suppressed while it runs.</dd><dt><a class="fn" href="fn.trace.html" title="fn cumulus_proof_size_hostfunction_fuzz::trace">trace</a></dt><dd>The trace of <code>script</code>, one line per entry. Never panics because of the script.</dd><dt><a class="fn" href="fn.try_run_script.html" title="fn cumulus_proof_size_hostfunction_fuzz::try_run_script">try_<wbr>run_<wbr>script</a></dt><dd>Checks the hard invariants and computes the soft statistics. Returns the first hard
+invariant violation as <code>Err</code>.</dd></dl></section></div></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
+
+
+</body></html>
