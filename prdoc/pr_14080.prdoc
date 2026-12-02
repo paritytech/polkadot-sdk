@@ -24,6 +24,8 @@ doc:
     Handle `AggregateMessageOrigin::SpecMsg(InChannelId)` in exhaustive matches on Cumulus and
     bridge-hub queue origins. Each inbound channel has its own queue and executes XCM with the
     sender's sibling origin. Configure `ChannelManagementOrigin` for cutover and queue control.
+    Restrict `AcceptChannelOrigin` to a privileged origin, since accepting a lane creates state
+    without a deposit.
 
     For sibling XCM benchmarks, use the pallet as the `ToParachainDeliveryHelper` setup type,
     the router's `Price` as `PriceForDelivery`, and a destination with HRMP closed.
