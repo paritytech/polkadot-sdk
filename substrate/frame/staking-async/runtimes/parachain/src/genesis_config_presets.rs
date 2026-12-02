@@ -69,6 +69,8 @@ fn staking_async_parachain_genesis(params: GenesisParams, preset: String) -> ser
 		PolkadotXcm::trap_account().expect("the trap location converts to an account; qed"),
 		STAKING_ASYNC_PARA_ED,
 	));
+	// Deposits below ED into a missing account fail, so staging starts with ED.
+	balances.push((Dap::staging_account(), STAKING_ASYNC_PARA_ED));
 
 	build_struct_json_patch!(RuntimeGenesisConfig {
 		balances: BalancesConfig { balances },
