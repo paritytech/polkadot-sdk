@@ -1,6 +1,6 @@
 title: '''sc-chain-spec: return error instead of panicking on non-JSON presets'''
 doc:
-- audience: Todo
+- audience: [Node Dev, Node Operator]
   description: |-
     `GenesisBuilder_get_preset` returns an opaque `Vec<u8>` from the node's point of view, and a non-conformant runtime can return bytes that are not a JSON blob.
 
