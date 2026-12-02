@@ -35,7 +35,7 @@ use frame_support::{
 };
 use pallet_asset_conversion::{QuotePrice, SwapCredit as SwapCreditT};
 use polkadot_runtime_common::xcm_sender::PriceForMessageDelivery;
-use sp_runtime::traits::Zero;
+use sp_runtime::traits::{Saturating, Zero};
 use xcm::{latest::prelude::*, VersionedLocation, VersionedXcm, WrapVersion};
 use xcm_builder::InspectMessageQueues;
 use xcm_executor::{
@@ -143,10 +143,19 @@ pub struct TakeFirstAssetTrader<
 	Fungibles: fungibles::Balanced<AccountId>,
 	OnUnbalanced: OnUnbalancedT<fungibles::Credit<AccountId, Fungibles>>,
 > {
-	/// Accumulated fee paid for XCM execution.
-	outstanding_credit: Option<fungibles::Credit<AccountId, Fungibles>>,
-	/// The amount of weight bought minus the weight already refunded
-	weight_outstanding: Weight,
+	/// The fee paid for `weight_held`, in the asset that paid it, handed to `OnUnbalanced` when
+	/// the trader is dropped. `None` until weight is bought.
+	///
+	/// It is at least the fee of `weight_held`. It can be more, as at least the existential
+	/// deposit of the asset is charged and kept, see `refund_weight`.
+	fee_held: Option<fungibles::Credit<AccountId, Fungibles>>,
+	/// The weight paid for and not yet refunded: the weight bought through `buy_weight` minus all
+	/// the weight given back through `refund_weight`.
+	///
+	/// Refunds are priced against it: refunding `surplus` gives back
+	/// `charge(weight_held) - charge(weight_held - surplus)`, so that the trader always keeps the
+	/// fee of the weight it still holds.
+	weight_held: Weight,
 	_phantom_data: PhantomData<(AccountId, FeeCharger, Matcher, Fungibles, OnUnbalanced)>,
 }
 
@@ -160,11 +169,7 @@ impl<
 	> WeightTrader for TakeFirstAssetTrader<AccountId, FeeCharger, Matcher, Fungibles, OnUnbalanced>
 {
 	fn new() -> Self {
-		Self {
-			outstanding_credit: None,
-			weight_outstanding: Weight::zero(),
-			_phantom_data: PhantomData,
-		}
+		Self { fee_held: None, weight_held: Weight::zero(), _phantom_data: PhantomData }
 	}
 	// We take first asset
 	// Check whether we can convert fee to asset_fee (is_sufficient, min_deposit)
@@ -178,7 +183,7 @@ impl<
 		log::trace!(target: "xcm::weight", "TakeFirstAssetTrader::buy_weight weight: {:?}, payment: {:?}, context: {:?}", weight, payment, context);
 
 		// Make sure we don't enter twice
-		if self.outstanding_credit.is_some() {
+		if self.fee_held.is_some() {
 			return Err((payment, XcmError::NotWithdrawable));
 		}
 
@@ -221,8 +226,8 @@ impl<
 		credit.saturating_subsume(imbalance);
 
 		// Record weight and credit.
-		self.outstanding_credit = Some(credit);
-		self.weight_outstanding = weight;
+		self.fee_held = Some(credit);
+		self.weight_held = weight;
 
 		// return the unused payment
 		Ok(payment)
@@ -232,17 +237,17 @@ impl<
 	///
 	/// Note: This is a best-effort refund. The actual refunded amount may differ from the
 	/// weight-equivalent amount due to existential deposit (ED) constraints. Specifically:
-	/// - If refunding the full amount would leave less than ED in outstanding credit, we only
-	///   refund enough to keep ED for the drop handler.
+	/// - If refunding the full amount would leave less than ED in the fee held, we only refund
+	///   enough to keep ED for the drop handler.
 	/// - This ensures collateral-backed assets always have sufficient balance for proper cleanup.
 	fn refund_weight(&mut self, weight: Weight, context: &XcmContext) -> Option<AssetsInHolding> {
 		log::trace!(target: "xcm::weight", "TakeFirstAssetTrader::refund_weight weight: {:?}, context: {:?}", weight, context);
 		if weight.is_zero() {
 			return None;
 		}
-		let outstanding_credit = self.outstanding_credit.as_mut()?;
-		let id = outstanding_credit.asset();
-		let fun = Fungible(outstanding_credit.peek());
+		let fee_held = self.fee_held.as_mut()?;
+		let id = fee_held.asset();
+		let fun = Fungible(fee_held.peek());
 		let asset = (id.clone(), fun).into();
 
 		// Get the local asset id in which we can refund fees.
@@ -250,24 +255,43 @@ impl<
 		let minimum_balance = Fungibles::minimum_balance(fungibles_asset_id.clone());
 
 		// Calculate how much to refund based on unused weight.
-		// This read should have already been cached in buy_weight.
-		let refund_credit = FeeCharger::charge_weight_in_fungibles(fungibles_asset_id, weight)
-			.ok()
-			.map(|refund_balance| {
-				// Ensure at least minimum_balance remains for the drop handler.
-				// This is necessary for fully collateral-backed assets.
-				if outstanding_credit.peek().saturating_sub(refund_balance) >= minimum_balance {
-					outstanding_credit.extract(refund_balance)
-				} else {
-					// Keep at least ED in outstanding credit for the OnUnbalanced drop
-					// handler. Refund only the surplus above ED (zero if outstanding < ED).
-					let keep = minimum_balance.min(outstanding_credit.peek());
-					let refund_amount = outstanding_credit.peek().saturating_sub(keep);
-					outstanding_credit.extract(refund_amount)
-				}
-			})?;
+		//
+		// refund = charge(weight_held) - charge(weight_held - surplus)
+		//
+		// If the charge is linear in weight, this is the same as `charge(surplus)`. If it is not
+		// linear, this is the correct refund and `charge(surplus)` is not: the trader keeps exactly
+		// the charge for the weight it still holds.
+		//
+		// These reads should have already been cached in buy_weight.
+		//
+		// Only weight that is held can be refunded, capped per dimension.
+		let surplus = weight.min(self.weight_held);
+		let remaining_weight = self.weight_held.saturating_sub(surplus);
+		let refund_credit =
+			FeeCharger::charge_weight_in_fungibles(fungibles_asset_id.clone(), self.weight_held)
+				.and_then(|held_fee| {
+					let kept_fee = FeeCharger::charge_weight_in_fungibles(
+						fungibles_asset_id,
+						remaining_weight,
+					)?;
+					Ok(held_fee.saturating_sub(kept_fee))
+				})
+				.ok()
+				.map(|refund_balance| {
+					// Ensure at least minimum_balance remains for the drop handler.
+					// This is necessary for fully collateral-backed assets.
+					if fee_held.peek().saturating_sub(refund_balance) >= minimum_balance {
+						fee_held.extract(refund_balance)
+					} else {
+						// Keep at least ED in the fee held for the OnUnbalanced drop
+						// handler. Refund only the surplus above ED (zero if fee held < ED).
+						let keep = minimum_balance.min(fee_held.peek());
+						let refund_amount = fee_held.peek().saturating_sub(keep);
+						fee_held.extract(refund_amount)
+					}
+				})?;
 		// Subtract the refunded weight from existing weight.
-		self.weight_outstanding = self.weight_outstanding.saturating_sub(weight);
+		self.weight_held = remaining_weight;
 
 		// Only return refund if non-zero.
 		if refund_credit.peek() != Zero::zero() {
@@ -320,7 +344,7 @@ impl<
 	> Drop for TakeFirstAssetTrader<AccountId, FeeCharger, Matcher, Fungibles, OnUnbalanced>
 {
 	fn drop(&mut self) {
-		self.outstanding_credit
+		self.fee_held
 			.take()
 			.filter(|credit| !credit.peek().is_zero())
 			.map(OnUnbalanced::on_unbalanced);
@@ -368,8 +392,21 @@ pub struct SwapFirstAssetTrader<
 > where
 	Fungibles::Balance: From<u128> + Into<u128>,
 {
-	/// Accumulated fee paid for XCM execution.
-	total_fee: fungibles::Credit<AccountId, Fungibles>,
+	/// The fee paid for `weight_held`, swapped into the `Target` asset, handed to `OnUnbalanced`
+	/// when the trader is dropped.
+	///
+	/// It is at least the fee of `weight_held`. It can be more when weight was bought in several
+	/// parts, as each part is priced on its own, or when a refund was not given back, e.g. because
+	/// swapping it back failed. That extra is never refunded.
+	fee_held: fungibles::Credit<AccountId, Fungibles>,
+	/// The weight paid for and not yet refunded: all the weight bought through `buy_weight` minus
+	/// all the weight given back through `refund_weight`, including surplus that was worth nothing
+	/// to refund.
+	///
+	/// Refunds are priced against it: refunding `surplus` gives back
+	/// `fee(weight_held) - fee(weight_held - surplus)`, so that the trader always keeps the fee of
+	/// the weight it still holds.
+	weight_held: Weight,
 	/// Last asset utilized by a client to settle a fee.
 	last_fee_asset: Option<AssetId>,
 	_phantom_data: PhantomData<(
@@ -416,7 +453,8 @@ where
 {
 	fn new() -> Self {
 		Self {
-			total_fee: fungibles::Credit::<AccountId, Fungibles>::zero(Target::get()),
+			fee_held: fungibles::Credit::<AccountId, Fungibles>::zero(Target::get()),
+			weight_held: Weight::zero(),
 			last_fee_asset: None,
 			_phantom_data: PhantomData,
 		}
@@ -488,18 +526,19 @@ where
 			},
 		};
 
-		match self.total_fee.subsume(credit_out) {
+		match self.fee_held.subsume(credit_out) {
 			Err(credit_out) => {
-				// error may occur if `total_fee.asset` differs from `credit_out.asset`, which does
+				// error may occur if `fee_held.asset` differs from `credit_out.asset`, which does
 				// not apply in this context.
 				defensive!(
-					"`total_fee.asset` must be equal to `credit_out.asset`",
-					(self.total_fee.asset(), credit_out.asset())
+					"`fee_held.asset` must be equal to `credit_out.asset`",
+					(self.fee_held.asset(), credit_out.asset())
 				);
 				return Err((payment, XcmError::FeesNotMet));
 			},
 			_ => (),
 		};
+		self.weight_held = self.weight_held.saturating_add(weight);
 		self.last_fee_asset = Some(id.clone());
 
 		if credit_change.peek() != Zero::zero() {
@@ -512,11 +551,11 @@ where
 	fn refund_weight(&mut self, weight: Weight, _context: &XcmContext) -> Option<AssetsInHolding> {
 		log::trace!(
 			target: "xcm::weight",
-			"SwapFirstAssetTrader::refund_weight weight: {:?}, self.total_fee: {:?}",
+			"SwapFirstAssetTrader::refund_weight weight: {:?}, self.fee_held: {:?}",
 			weight,
-			self.total_fee,
+			self.fee_held,
 		);
-		if weight.is_zero() || self.total_fee.peek().is_zero() {
+		if weight.is_zero() || self.fee_held.peek().is_zero() {
 			// noting to refund.
 			return None;
 		}
@@ -526,9 +565,21 @@ where
 		} else {
 			return None;
 		};
-		let refund_amount = WeightToFee::weight_to_fee(&weight);
-		if refund_amount >= self.total_fee.peek() {
-			// not enough was paid to refund the `weight`.
+		// refund = fee(weight_held) - fee(weight_held - surplus)
+		//
+		// If `WeightToFee` is linear, this is the same as `fee(surplus)`. If it is not linear, this
+		// is the correct refund and `fee(surplus)` is not: the trader keeps exactly the fee of the
+		// weight it still holds.
+		//
+		// Only weight that is held can be refunded, capped per dimension.
+		let surplus = weight.min(self.weight_held);
+		let remaining_weight = self.weight_held.saturating_sub(surplus);
+		let refund_amount = WeightToFee::weight_to_fee(&self.weight_held)
+			.saturating_sub(WeightToFee::weight_to_fee(&remaining_weight));
+		// The surplus stops being held even if it is worth nothing to refund, so that later
+		// refunds are priced against the weight actually kept.
+		self.weight_held = remaining_weight;
+		if refund_amount.is_zero() {
 			return None;
 		}
 
@@ -536,7 +587,7 @@ where
 			.map(|(a, _)| a.into())
 			.ok()?;
 
-		let refund = self.total_fee.extract(refund_amount);
+		let refund = self.fee_held.extract(refund_amount);
 		let refund = match SwapCredit::swap_exact_tokens_for_tokens(
 			vec![Target::get(), refund_swap_asset],
 			refund,
@@ -544,13 +595,13 @@ where
 		) {
 			Ok(refund_in_target) => refund_in_target,
 			Err((refund, _)) => {
-				// return an attempted refund back to the `total_fee`.
-				let _ = self.total_fee.subsume(refund).map_err(|refund| {
-					// error may occur if `total_fee.asset` differs from `refund.asset`, which does
+				// return an attempted refund back to the `fee_held`.
+				let _ = self.fee_held.subsume(refund).map_err(|refund| {
+					// error may occur if `fee_held.asset` differs from `refund.asset`, which does
 					// not apply in this context.
 					defensive!(
-						"`total_fee.asset` must be equal to `refund.asset`",
-						(self.total_fee.asset(), refund.asset())
+						"`fee_held.asset` must be equal to `refund.asset`",
+						(self.fee_held.asset(), refund.asset())
 					);
 				});
 				return None;
@@ -627,11 +678,11 @@ where
 	Fungibles::Balance: From<u128> + Into<u128>,
 {
 	fn drop(&mut self) {
-		if self.total_fee.peek().is_zero() {
+		if self.fee_held.peek().is_zero() {
 			return;
 		}
-		let total_fee = self.total_fee.extract(self.total_fee.peek());
-		OnUnbalanced::on_unbalanced(total_fee);
+		let fee_held = self.fee_held.extract(self.fee_held.peek());
+		OnUnbalanced::on_unbalanced(fee_held);
 	}
 }
 
@@ -1064,8 +1115,8 @@ mod test_trader {
 
 	#[test]
 	fn take_first_asset_trader_refund_keeps_ed_for_drop_handler() {
-		// Regression test: when refunding would leave less than ED in outstanding
-		// credit, `refund_weight` must refund `outstanding - ED` and keep ED for the
+		// Regression test: when refunding would leave less than ED in the fee
+		// held, `refund_weight` must refund `fee held - ED` and keep ED for the
 		// `OnUnbalanced` drop handler.
 		use core::cell::Cell;
 
@@ -1147,24 +1198,23 @@ mod test_trader {
 			fn set_total_issuance(_: Self::AssetId, _: Self::Balance) {}
 		}
 
-		// Charge BUY_FEE on the first call (during `buy_weight`), REFUND_FEE on the
-		// next (during `refund_weight`).
+		// Charge BUY_FEE for the weight bought and `BUY_FEE - REFUND_FEE` for the weight kept
+		// after the refund, so the refund is worth REFUND_FEE.
 		thread_local! {
-			static CALLS: Cell<u32> = const { Cell::new(0) };
 			static HANDLER_RECEIVED: Cell<u128> = const { Cell::new(0) };
 		}
 		struct FeeCharger;
 		impl ChargeWeightInFungibles<TestAccountId, TestAssets> for FeeCharger {
 			fn charge_weight_in_fungibles(
 				_: <TestAssets as fungibles::Inspect<TestAccountId>>::AssetId,
-				_: Weight,
+				weight: Weight,
 			) -> Result<<TestAssets as fungibles::Inspect<TestAccountId>>::Balance, XcmError> {
-				let n = CALLS.with(|c| {
-					let v = c.get();
-					c.set(v + 1);
-					v
-				});
-				Ok(if n == 0 { BUY_FEE } else { REFUND_FEE })
+				match weight.ref_time() {
+					1_000 => Ok(BUY_FEE),
+					500 => Ok(BUY_FEE - REFUND_FEE),
+					0 => Ok(0),
+					_ => Err(XcmError::Overflow),
+				}
 			}
 		}
 
@@ -1180,12 +1230,12 @@ mod test_trader {
 		let mut trader = <Trader as WeightTrader>::new();
 		let ctx = XcmContext { origin: None, message_id: XcmHash::default(), topic: None };
 
-		// `buy_weight` populates outstanding_credit with BUY_FEE = 15.
+		// `buy_weight` populates fee_held with BUY_FEE = 15.
 		let payment = asset_to_holding((Here, BUY_FEE).into());
 		assert_ok!(trader.buy_weight(Weight::from_parts(1_000, 1_000), payment, &ctx));
 
-		// `refund_weight` would compute refund=10, but outstanding(15) - 10 = 5 < ED(10),
-		// so it must refund only `outstanding - ED` = 5 and keep ED for the handler.
+		// `refund_weight` would compute refund=10, but fee held (15) - 10 = 5 < ED(10),
+		// so it must refund only `fee held - ED` = 5 and keep ED for the handler.
 		let refund = trader
 			.refund_weight(Weight::from_parts(500, 500), &ctx)
 			.expect("non-zero refund");
@@ -1193,7 +1243,7 @@ mod test_trader {
 		assert_eq!(refund_assets.len(), 1);
 		match &refund_assets[0] {
 			Asset { fun: Fungible(amount), .. } => {
-				assert_eq!(*amount, BUY_FEE - ED, "refund must be `outstanding - ED`, not ED")
+				assert_eq!(*amount, BUY_FEE - ED, "refund must be `fee held - ED`, not ED")
 			},
 			_ => panic!("expected fungible refund"),
 		}

@@ -29,7 +29,7 @@ use frame_support::{
 		WeightToFee as WeightToFeeT,
 	},
 };
-use sp_runtime::traits::Zero;
+use sp_runtime::traits::{Saturating, Zero};
 use xcm::latest::{prelude::*, GetWeight, Weight};
 use xcm_executor::{
 	traits::{WeightBounds, WeightTrader},
@@ -338,11 +338,21 @@ pub struct UsingComponents<
 	AccountId,
 	Fungible: Balanced<AccountId> + Inspect<AccountId>,
 	OnUnbalanced: OnUnbalancedT<Credit<AccountId, Fungible>>,
->(
-	Weight,
-	Credit<AccountId, Fungible>,
-	PhantomData<(WeightToFee, AssetIdValue, AccountId, Fungible, OnUnbalanced)>,
-);
+> {
+	/// The weight paid for and not yet refunded: all the weight bought through `buy_weight` minus
+	/// all the weight given back through `refund_weight`.
+	///
+	/// Refunds are priced against it: refunding `surplus` gives back
+	/// `fee(weight_held) - fee(weight_held - surplus)`, so that the trader always keeps the fee of
+	/// the weight it still holds.
+	weight_held: Weight,
+	/// The fee paid for `weight_held`, handed to `OnUnbalanced` when the trader is dropped.
+	///
+	/// It is at least the fee of `weight_held`. It can be more when weight was bought in several
+	/// parts, as each part is priced on its own and that extra is never refunded.
+	fee_held: Credit<AccountId, Fungible>,
+	_phantom_data: PhantomData<(WeightToFee, AssetIdValue, AccountId, Fungible, OnUnbalanced)>,
+}
 
 impl<
 		WeightToFee: WeightToFeeT<Balance = <Fungible as Inspect<AccountId>>::Balance>,
@@ -359,7 +369,11 @@ where
 	>: ImbalanceAccounting<u128>,
 {
 	fn new() -> Self {
-		Self(Weight::zero(), Default::default(), PhantomData)
+		Self {
+			weight_held: Weight::zero(),
+			fee_held: Default::default(),
+			_phantom_data: PhantomData,
+		}
 	}
 
 	fn buy_weight(
@@ -377,9 +391,9 @@ where
 		let asset_id = AssetId(AssetIdValue::get());
 		let required = Asset { id: asset_id.clone(), fun: Fungible(u128_amount) };
 		if let Ok(mut taken) = payment.try_take(required.into()) {
-			self.0 = self.0.saturating_add(weight);
+			self.weight_held = self.weight_held.saturating_add(weight);
 			if let Some(imbalance) = taken.fungible.remove(&asset_id) {
-				self.1.saturating_subsume(imbalance);
+				self.fee_held.saturating_subsume(imbalance);
 				Ok(payment)
 			} else {
 				payment.subsume_assets(taken);
@@ -391,15 +405,22 @@ where
 	}
 
 	fn refund_weight(&mut self, weight: Weight, context: &XcmContext) -> Option<AssetsInHolding> {
-		tracing::trace!(target: "xcm::weight", ?weight, ?context, available_weight = ?self.0, available_amount = ?self.1, "UsingComponents::refund_weight");
-		let weight = weight.min(self.0);
-		if weight.is_zero() {
+		tracing::trace!(target: "xcm::weight", ?weight, ?context, weight_held = ?self.weight_held, fee_held = ?self.fee_held, "UsingComponents::refund_weight");
+		// Only weight that is held can be refunded, capped per dimension.
+		let surplus = weight.min(self.weight_held);
+		if surplus.is_zero() {
 			return None;
 		}
-		let amount = WeightToFee::weight_to_fee(&weight);
-		self.0 -= weight;
-		// self.1 = self.1.saturating_sub(amount);
-		let refund = self.1.extract(amount);
+		// refund = fee(weight_held) - fee(weight_held - surplus)
+		//
+		// If `WeightToFee` is linear, this is the same as `fee(surplus)`. If it is not linear, this
+		// is the correct refund and `fee(surplus)` is not: the trader keeps exactly the fee of the
+		// weight it still holds.
+		let remaining_weight = self.weight_held.saturating_sub(surplus);
+		let amount = WeightToFee::weight_to_fee(&self.weight_held)
+			.saturating_sub(WeightToFee::weight_to_fee(&remaining_weight));
+		self.weight_held = remaining_weight;
+		let refund = self.fee_held.extract(amount);
 		tracing::trace!(target: "xcm::weight", ?amount, "UsingComponents::refund_weight");
 		if refund.peek() != Zero::zero() {
 			Some(AssetsInHolding::new_from_fungible_credit(
@@ -444,10 +465,10 @@ impl<
 	> Drop for UsingComponents<WeightToFee, AssetId, AccountId, Fungible, OnUnbalanced>
 {
 	fn drop(&mut self) {
-		if self.1.peek().is_zero() {
+		if self.fee_held.peek().is_zero() {
 			return;
 		}
-		let total_fee = self.1.extract(self.1.peek());
+		let total_fee = self.fee_held.extract(self.fee_held.peek());
 		OnUnbalanced::on_unbalanced(total_fee);
 	}
 }
