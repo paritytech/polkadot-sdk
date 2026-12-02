@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796232328822,
+  "lastUpdate": 1796235322401,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "mail@skunert.dev",
-            "name": "Sebastian Kunert",
-            "username": "skunert"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "f124c411c2496b8b3800766265b713602d499a6f",
-          "message": "sc-client-db: add prefetched indexed transactions support (#12086)\n\nThe transaction-index database column (TRANSACTION) is normally\npopulated as a side-effect of block execution: the runtime emits\nIndexOperations, the client applies them in apply_index_ops, and the\nbytes referenced by each IndexOperation::Insert are extracted from the\nblock body. For two upcoming consumers — Cumulus storage-chain tip-sync\nand gap-sync backfill — this side-effect doesn't fit:\n\n1. **Tip-sync (block executed, payload missing).** The runtime emits\nIndexOperation::Renew { hash } to extend an existing transaction's TTL,\nbut the local node doesn't yet hold the bytes for hash because the\noriginal Insert block was never executed locally. Today this fails at\napply_index_ops because Renew only bumps the refcount on an entry that\nmust already exist.\n\n2. **Gap-sync (block not executed, ops missing).** Older blocks in a gap\nare imported without execution, so the runtime never emits any\nIndexOperations for them. Without a side channel, the wrapper can't\nreconstruct what the runtime would have produced.\n\nSo in this PR I add a mechanism to allow BlockImport implementers up in\nthe pipeline to provide missing renew payloads and supply custom index\noperations.",
-          "timestamp": "2026-05-27T18:58:01Z",
-          "tree_id": "3437579a58ac430763f92e35ae35a108ed2939d8",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/f124c411c2496b8b3800766265b713602d499a6f"
-        },
-        "date": 1779919928901,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.428901308799999,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.14180793206666661,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.1361642784,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "marian@parity.io",
+            "name": "Marian Radu",
+            "username": "marian-radu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "507bf2b4101f6b204c5740ebf401f40f5a45609b",
+          "message": "pallet-revive: cold/hot pricing for calls, transfers, code loads and contract creation, and limits for transfer and send receivers (#12673)\n\n### Summary\nThis PR extends the cold/hot pricing introduced in #12104 to the state\nitems touched by the call opcodes (EVM `CALL`, `STATICCALL`,\n`DELEGATECALL` and the PVM call and delegate-call host functions), a\ncall's value transfer, code loads and contract creation.\n\nEach of these operations now declares, in one place, the state items it\nreads and writes, and the access list tracks their warmth. The operation\nis charged the cold benchmark when any item is cold and the hot\nbenchmark when all are hot.\n\nThis PR also includes #13263. Since a call whose items are all hot is\nnow charged the hot benchmark, the stipend that `transfer()` and\n`send()` give their receiver can pay for more than before, for example a\ncall back into the sender contract. The receiver, and every contract it\ncalls, now cannot write persistent contract storage, move value, or\ncreate or terminate a contract, which the 2300-gas stipend cannot pay\nfor on Ethereum.\n\n### Changes\n1. Access list:\n- `AccessEntry` is now an enum with one variant per kind of state item:\nstorage slot, account state, address mapping, account info, code info\nand code blob.\n- `Access` trait: a group of entries that are warmed and priced\ntogether. Each implementation names the entries it touches and whether\nit reads or writes them.\n- `BuiltinPrecompileExt` API: `warm` and `warmth_of` take an `Access`\ninstead of one storage key, and `slot_access` builds the `Access` of a\nstorage slot. `touch_storage_access` and `peek_storage_access` are\nremoved from the precompile `Ext`, since a precompile outside the pallet\ncharges its own pallet's weights and should not warm entries it has not\npaid for. Such a precompile should charge a contract storage access at\nthe cold price, with `StorageAccessKind::new_persistent_cold()`.\n- `Summarized` and `WarmthSummary`: new structs used for pricing. They\nhold the warmth of each entry and the count of cold and hot ones.\n- `KeyFamily`: new enum with two kinds, `ContractStorageSlot` and\n`PalletStorageSlot`. The access-list overhead of a touch is benchmarked\nper kind, since a pallet storage key, such as an address or a code hash,\nis shorter than a contract storage key and costs less to touch.\n- Size: `MAX_ACCESS_LIST_ENTRIES` goes from 2,048 to 4,096. Its\nworst-case memory is budgeted at 1 KiB per entry, 4 MiB in total.\n`integrity_test` checks that it fits in half of `RuntimeMemory`,\ntogether with the rest of the memory the pallet requires.\n2. Call opcodes: plain and delegate calls each declare the entries they\ntouch, and each has its own hot benchmark (`seal_call_hot`,\n`seal_delegate_call_hot`).\n- A call to an EIP-7702 delegated account whose target is not a deployed\ncontract now pays for the read that checks whether the target is itself\ndelegated.\n3. Value transfers: a transfer is priced separately from the call, with\nits own hot benchmark (`seal_call_transfer_hot`). It pays for creating\nthe callee's `frame_system` account only when that account does not\nexist, whether its entries are cold or hot.\n- A transfer to a precompile always pays the cold price, since\nprecompile accounts are not tracked. It also always pays for creating\nthe account, as before.\n4. Code loads: the two map reads a load makes, code info and code blob,\nare priced together by their own benchmark (`code_load`). The per-byte\ncost of the blob is priced separately, cold or hot by the blob's own\nwarmth.\n- The call and instantiate benchmarks now whitelist the `CodeInfoOf` and\n`PristineCode` keys, so those reads are paid once, by `code_load`. An\ninstantiation from a code hash also pays for writing the code info.\n- `Executable::from_storage` keeps its signature. The warmth-aware load\nis a new `from_storage_with_warmth` method, hidden from the docs, whose\ndefault implementation calls `from_storage`, so code outside the pallet\nthat implements `Executable` needs no change.\n5. Frame entry: for the `call` and `eth_call` dispatchables and their\ndry runs, the call entries of the first frame's target, plus the\ntransfer entries when the call moves value, are prewarmed, since the\nweights of these dispatchables already cover those accesses.\n6. Contract creation: the PVM instantiate host function and the EVM\n`CREATE` and `CREATE2` opcodes register the new contract's entries and\nthe creator's account, charged by `AccessListRegistration`, so a later\ncall to the contract in the same transaction is hot. Code stored by an\nEVM constructor registers its code entries the same way.\n- The registration is charged at its worst case before the constructor\nruns. When the creation ends, the charge is lowered to the price of the\nentries' actual warmth, or to zero if the creation failed or reverted.\n- The instantiate benchmarks (`seal_instantiate`, `evm_instantiate` and\ntheir `_transfer` variants) measure a read of the new address's\n`OriginalAccount`, which the instantiation marks hot without reading it.\n7. Benchmarks: new `_hot` versions of `seal_call`, `seal_delegate_call`,\n`chained_delegation_check` and the two `call_with_*_code_per_byte`\nbenchmarks, plus `seal_call_transfer_hot`, all run with their entries\nwarmed in the access list and their storage keys whitelisted, so those\naccesses and their proof size are not measured.\n- `seal_call_hot`, `seal_call_transfer_hot` and `seal_delegate_call_hot`\nrun under the same conditions as the cold benchmarks: inside an Ethereum\ntransaction, and `seal_call_transfer_hot` with the same transfer as\n`seal_call_transfer_to_existing`.\n- New `code_load` and `chained_delegation_check` benchmarks, and\n`access_list_touch_hot_upgrade` for journaling an upgrade. The touch,\nupgrade and rollback benchmarks also have `address` variants, which\nmeasure the same operations for `PalletStorageSlot` keys, such as\naddresses and code hashes.\n- Each access-list benchmark makes one touch, and a touch is priced as\nthe difference between the full-list benchmark and its base.\n8. Runtime costs: the `RuntimeCosts` variants for calls, transfers and\nstorage now hold the warmth of the entries they price.\n`DelegateCallBase` is removed, and `ChainedDelegationCheck` and\n`AccessListRegistration` are new.\n- `weight_from_warmth_summary` prices every kind of access the same way:\nthe hot benchmark when all of the access's entries are hot, the cold\nbenchmark otherwise, plus the access list's own cost for each entry.\n- `CodeLoadToken` splits into `Flat`, for reading the code info and the\ncode blob, and `Blob`, for the blob's per-byte cost.\n- `access_list_overhead` also includes the cost of recording an entry's\nupgrade from a read to a write, so that a rollback can undo it.\n9. Transfer and send receivers, from #13263: the callee of a call shaped\nlike a `transfer()` or `send()` (an EVM `CALL`, or a PolkaVM `call_evm`\nwithout the `READ_ONLY` flag, that moves value with a gas limit of 0 or\nmoves no value with a gas limit of exactly 2300) is marked\n`stipend_limited`, and every frame it creates inherits the mark.\n- Marked frames cannot move value, create or terminate a contract, or\nwrite persistent contract storage, even a hot slot. The assets,\nasset-conversion, XCM and vesting precompiles return `OutOfGas` from\ntheir state-changing functions in a marked frame. Calls with any other\nexplicit gas limit are not marked, even one below 2300.\n- `ReentrancyProtection::AllowNext` is removed and replaced by the\n`stipend_limited` mark.\n- An EVM `DELEGATECALL` or a PolkaVM `delegate_call_evm` with a gas\nlimit of exactly 2300 gets the stipend and the mark. A `STATICCALL` with\na gas limit of exactly 2300 keeps the stipend and does not set the mark.\n- `PrecompileExt::call` takes a `CallProtections` argument in place of\nits reentrancy protection and `read_only` arguments. In a marked frame,\n`set_storage`, `terminate_caller`, `instantiate` and a value transfer\nthrough `call` return `OutOfGas`; in a read-only frame they return\n`StateChangeDenied`. The new `PrecompileExt::ensure_not_stipend_limited`\nreturns `OutOfGas` in a marked frame, and the four precompiles above\ncall it before changing state.\n- `integrity_test` now computes how many contract storage writes fit the\nblock weight before multiplying by the memory each one uses. Before, it\nscaled a write's weight by that memory first, so it counted contract\nstorage writes as close to zero.\n- The vesting precompile tests no longer need `runtime-benchmarks`, so\nthey run in the regular CI test jobs.\n\n### Behavior changes for deployed contracts\n- A `receive()` that attempts an external call used to run out of the\ngas stipend that `transfer()` and `send()` forward, and revert the whole\ntransfer. A call to a contract whose items are all hot is now cheaper\nand can fit within the stipend, depending on the runtime's weights, on\nhow much of the stipend the receiver uses before the call, and on the\nsize of the called contract's code. On Ethereum, since EIP-2929, a warm\n`CALL` costs 100 gas.\n- The receiver of a `transfer()` or `send()`, and every contract it\ncalls, now halts on the EVM or traps on PolkaVM when it writes\npersistent contract storage, moves value, or creates or terminates a\ncontract. Before, these operations went through whenever the stipend's\nweight paid for them. The same holds in a delegate call with a gas limit\nof exactly 2300. The receiver may now also call back into its sender\nafter a zero-value `transfer()` or `send()`, as may the callee of a\n2300-gas `STATICCALL`.\n- A contract creation now sets aside the worst-case weight of\nregistering the new contract in the access list before the constructor\nruns, so the constructor gets that much less weight. When the creation\nends, the caller gets back the part of that weight the registration did\nnot use, or all of it if the creation failed or reverted, even when the\nconstructor used up all of its own weight.\n\n### Behavior changes for users\n- The `call` and `instantiate` dispatchables used to include the reads\nof the contract's code info and code blob in their own weight. Now those\nreads are charged to the `weight_limit`, with the weight of the\n`code_load` benchmark, so a limit that was just enough before can be too\nlow and should be estimated again with a dry run.\n\n### Known issues and follow-ups\n- Price a cold code load as the difference between the cold and warm\nruns of `seal_call` and `seal_instantiate`, instead of using the\nseparate `code_load` benchmark, which overcharges the proof size.\n- Extend cold/hot pricing to `BALANCE`, `EXTCODESIZE`, `EXTCODEHASH`.\n- #13474 checks the entries each access names against the keys the\noperation actually reads and writes, for calls, transfers, code loads\nand contract creation, on both VMs.\n- The two VMs diverge on a call denied at maximum depth, as the EVM\npushes 0 and continues while the PVM traps. Both warm the target before\nthe depth check, so on the EVM the target stays hot and on the PVM the\ntrapped frame's rollback drops the warmth.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-02T16:06:09Z",
+          "tree_id": "ea1523c71f5022ca4132242ff491e63885d600e3",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/507bf2b4101f6b204c5740ebf401f40f5a45609b"
+        },
+        "date": 1796235288437,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 11.079895876066667,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.12783639679999997,
             "unit": "seconds"
           }
         ]
