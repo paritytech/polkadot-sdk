@@ -288,19 +288,33 @@ impl Fetcher {
 		let max_bytes = request.max_response_bytes.min(MAX_RESPONSE_BYTES) as usize;
 
 		let response = async {
-			let response = self
-				.client
-				.request(http_request)
-				.await
-				.map_err(|e| FetchError::Transport(format!("{e:?}")))?;
-			if !response.status().is_success() {
-				return Err(FetchError::Status(response.status().as_u16()));
+			match self.send_request(http_request.clone(), max_bytes).await {
+				// Retry once within the same timeout after a transport error. This handles the case
+				// when an idle connection from pervious tick is closed by the server.
+				Err(FetchError::Transport(_)) => self.send_request(http_request, max_bytes).await,
+				result => result,
 			}
-			read_body(response, max_bytes).await
 		};
 		tokio::time::timeout(timeout, response)
 			.await
 			.unwrap_or(Err(FetchError::Timeout))
+	}
+
+	/// Send `http_request` and read the response body, up to `max_bytes`.
+	async fn send_request(
+		&self,
+		http_request: hyper::Request<Full<Bytes>>,
+		max_bytes: usize,
+	) -> Result<Vec<u8>, FetchError> {
+		let response = self
+			.client
+			.request(http_request)
+			.await
+			.map_err(|e| FetchError::Transport(format!("{e:?}")))?;
+		if !response.status().is_success() {
+			return Err(FetchError::Status(response.status().as_u16()));
+		}
+		read_body(response, max_bytes).await
 	}
 }
 
@@ -483,6 +497,35 @@ mod tests {
 		));
 	}
 
+	#[tokio::test]
+	async fn transport_error_is_retried_once() {
+		use tokio::io::{AsyncReadExt, AsyncWriteExt};
+		// A server that closes the first `failing` connections after reading the request, and
+		// answers on the ones after.
+		async fn serve_failing(failing: usize) -> Uri {
+			let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+			let uri = format!("http://{}/", listener.local_addr().unwrap()).parse().unwrap();
+			tokio::spawn(async move {
+				for connection in 0.. {
+					let (mut stream, _) = listener.accept().await.unwrap();
+					let _ = stream.read(&mut [0u8; 1024]).await;
+					if connection >= failing {
+						let answer = b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok";
+						let _ = stream.write_all(answer).await;
+					}
+				}
+			});
+			uri
+		}
+		let fetcher = Fetcher::new().unwrap();
+		let r = request("x.io", "/p", &[]);
+		assert_eq!(fetcher.send(serve_failing(1).await, &r).await.unwrap(), b"ok");
+		assert!(matches!(
+			fetcher.send(serve_failing(2).await, &r).await,
+			Err(FetchError::Transport(_))
+		));
+	}
+
 	use sp_price_oracle::{
 		market::{Query, VenueId},
 		PairId,
@@ -502,7 +545,7 @@ mod tests {
 
 	fn drain(rx: &mut mpsc::UnboundedReceiver<MarketResponses>) -> Vec<MarketResponses> {
 		let mut out = Vec::new();
-		while let Ok(Some(r)) = rx.try_next() {
+		while let Ok(r) = rx.try_recv() {
 			out.push(r);
 		}
 		out
