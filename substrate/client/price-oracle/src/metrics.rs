@@ -134,12 +134,13 @@ impl Metrics {
 }
 
 impl Inner {
-	/// Upper bounds, in seconds, of the buckets for durations within a tick: the tick itself and
-	/// the fetch of a market. Fine between 0.4 s and a tick of 2 s, where a fetch has to finish.
-	const TICK_DURATION_BUCKETS: [f64; 13] =
-		[0.05, 0.1, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.5, 2.0, 3.0, 6.0, 12.0];
-	/// Upper bounds, in seconds, of the buckets for the age of a provided report: fine around a
-	/// tick of 2 s, coarse up to the report window.
+	/// Bucket bounds for the tick duration, in seconds. Above the last one a tick overran.
+	const TICK_DURATION_BUCKETS: [f64; 16] =
+		[0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.65, 0.7, 0.8, 1.0, 1.2, 1.5, 2.0];
+	/// Bucket bounds for the fetch of a market, in seconds.
+	const MARKET_FETCH_DURATION_BUCKETS: [f64; 12] =
+		[0.025, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.6, 0.8, 1.0, 1.2, 1.8];
+	/// Bucket bounds for the age of a report provided to an inherent, in seconds.
 	const REPORT_AGE_BUCKETS: [f64; 14] =
 		[0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 20.0, 30.0, 60.0];
 
@@ -181,7 +182,7 @@ impl Inner {
 						"Time from the start of a tick until the responses of a market were \
 						delivered for parsing, by market. Failed fetches are not recorded",
 					)
-					.buckets(Self::TICK_DURATION_BUCKETS.to_vec()),
+					.buckets(Self::MARKET_FETCH_DURATION_BUCKETS.to_vec()),
 					&["market"],
 				)?,
 				registry,
