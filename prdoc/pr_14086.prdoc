@@ -1,4 +1,4 @@
-title: 'spec-msg: sender archive, receiver and collator integration'
+title: 'spec-msg: Integrate message fetching and lift assembly into parachain nodes'
 doc:
 - audience: Node Operator
   description: |
