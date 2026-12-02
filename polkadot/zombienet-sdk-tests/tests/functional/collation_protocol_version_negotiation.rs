@@ -36,7 +36,6 @@ async fn collation_protocol_version_negotiation() -> Result<(), anyhow::Error> {
 				.with_default_image(images.polkadot.as_str())
 				.with_default_args(vec![
 					("-lparachain=debug,parachain::collator-protocol=trace".into()),
-					("--network-backend=libp2p").into(),
 				])
 				.with_genesis_overrides(json!({
 					"configuration": {
@@ -63,7 +62,12 @@ async fn collation_protocol_version_negotiation() -> Result<(), anyhow::Error> {
 			});
 			// Classic validators — cap at collation protocol V3.
 			(0..2).fold(r, |acc, i| {
-				acc.with_validator(|node| node.with_name(&format!("validator-classic-{i}")))
+				acc.with_validator(|node| {
+					node.with_name(&format!("validator-classic-{i}")).with_args(vec![
+						("-lparachain=debug,parachain::collator-protocol=trace").into(),
+						("--experimental-collator-protocol=false").into(),
+					])
+				})
 			})
 		})
 		.with_parachain(|p| {
