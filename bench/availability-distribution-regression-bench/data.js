@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796209659168,
+  "lastUpdate": 1796223753384,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "egor@parity.io",
-            "name": "Egor_P",
-            "username": "EgorPopelyaev"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "314a1667a9fdd4abbea18a737ad3610bf952d8ac",
-          "message": "[Release|CI/CD] Add handling of the cancelation case and message to release eng room to the Publish crates flow (#12168)\n\nThis PR's adds functionality to push post-crates-release branch not only\non failure but also on cancelation for the case if release took more\nthen 6 hours and flow was canceled + it will send e message to rel eng\nchat notifying that flow failed/canceled",
-          "timestamp": "2026-05-25T12:41:42Z",
-          "tree_id": "52a85ab21a0dca104c19603e0ecc3041833c750c",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/314a1667a9fdd4abbea18a737ad3610bf952d8ac"
-        },
-        "date": 1779720828932,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.023930465420000005,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007948785846666664,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14870785205333342,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010474012593333321,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-store",
             "value": 0.14672053089333334,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "serban@parity.io",
+            "name": "Serban Iorga",
+            "username": "serban300"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "0baf0c219541a9412233d3c286207d3b0d01fee1",
+          "message": "Fix `zombienet-polkadot-v4-parachain-throughput-single-collator-rpo1` (#14082)\n\n`zombienet-polkadot-v4-parachain-throughput-single-collator-rpo1` causes\nPRs to get kicked out of the merge queue repetedly. For example:\nhttps://github.com/paritytech/polkadot-sdk/pull/14030\n\nLowering the expected range as discussed offline with the low-latency\nteam",
+          "timestamp": "2026-12-02T13:03:22Z",
+          "tree_id": "71c9324e60e96a9a3ffb6aeb4cc1196eb52e0737",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/0baf0c219541a9412233d3c286207d3b0d01fee1"
+        },
+        "date": 1796223720523,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007926673826666668,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.025587973220000008,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.009835807586666662,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.1495655188266667,
             "unit": "seconds"
           }
         ]
