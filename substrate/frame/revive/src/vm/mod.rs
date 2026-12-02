@@ -24,9 +24,7 @@ mod runtime_costs;
 
 #[cfg(feature = "runtime-benchmarks")]
 pub use runtime_costs::BENCH_MIN_EVM_INIT_CODE_LEN;
-pub use runtime_costs::{
-	RuntimeCosts, StorageAccessKind, TransferAccessKind, cold_non_revertible_storage_write_weight,
-};
+pub use runtime_costs::{RuntimeCosts, StorageAccessKind, TransferAccessKind};
 
 use crate::{
 	AccountIdOf, BalanceOf, CallProtections, CodeInfoOf, CodeRemoved, Config, Error, ExecConfig,

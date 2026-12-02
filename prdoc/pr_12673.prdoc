@@ -117,12 +117,6 @@ doc:
     together with the rest of the memory the pallet requires, fits in half of `RuntimeMemory`, so
     a runtime close to that limit can now fail this check.
 
-    `integrity_test` also checks that the storage a block can write fits in half of the difference
-    between `PVFMemory` and `RuntimeMemory`, the memory a validator has beyond the block builder's.
-    Before, it counted contract storage writes as close to zero, so they could not make that check
-    fail. It now counts how many writes fit the block weight, each priced as a cold write without
-    rollback, and multiplies that count by the memory each write uses.
-
     No storage migration is needed.
 - audience: Runtime User
   description: |-
