@@ -245,16 +245,24 @@ impl PeersTopology {
 	/// Only the routing leg is capped: capping replicas would deterministically stop the
 	/// replica set at `gossip_target + 1` copies instead of `replication_factor`.
 	pub fn routing_targets(&self, topic: Topic) -> Vec<PeerId> {
-		let local = (self.local_key, self.local_peer);
+		self.routing_targets_within(topic, self.last_replica(topic))
+	}
+
+	/// [`Self::routing_targets`] with a precomputed `last_replica`.
+	fn routing_targets_within(
+		&self,
+		topic: Topic,
+		last_replica: Option<(Key, PeerId)>,
+	) -> Vec<PeerId> {
 		let local_distance = xor_distance(*topic, self.local_key);
-		let k = self.config.replication_factor.get();
 		let gossip_target = self.config.gossip_target.get();
 		let mut targets = Vec::new();
 		let mut routed = 0;
 		for (peer, key) in self.connected.closest(*topic) {
-			if is_peer_topic_affine(&self.discovered_index, local, (key, peer), k, topic) {
+			let distance = xor_distance(*topic, key);
+			if last_replica.map_or(true, |last| (distance, peer) <= last) {
 				targets.push(peer);
-			} else if xor_distance(*topic, key) < local_distance && routed < gossip_target {
+			} else if distance < local_distance && routed < gossip_target {
 				targets.push(peer);
 				routed += 1;
 			} else {
@@ -271,17 +279,31 @@ impl PeersTopology {
 			return false;
 		}
 
-		let local = (self.local_key, self.local_peer);
-		let k = self.config.replication_factor.get();
-		if is_peer_topic_affine(&self.discovered_index, local, (key, *peer), k, topic) {
+		let last_replica = self.last_replica(topic);
+		let distance = xor_distance(*topic, key);
+		if last_replica.map_or(true, |last| (distance, *peer) <= last) {
 			return true;
 		}
 
-		if xor_distance(*topic, key) >= xor_distance(*topic, self.local_key) {
+		if distance >= xor_distance(*topic, self.local_key) {
 			return false;
 		}
 
-		self.routing_targets(topic).contains(peer)
+		self.routing_targets_within(topic, last_replica).contains(peer)
+	}
+
+	/// The farthest replica of `topic` as `(distance, peer)`. `None` means every peer is a replica.
+	fn last_replica(&self, topic: Topic) -> Option<(Key, PeerId)> {
+		let k = self.config.replication_factor.get();
+		let mut ranked: Vec<_> = self
+			.discovered_index
+			.closest(*topic)
+			.take(k)
+			.map(|(peer, key)| (xor_distance(*topic, key), peer))
+			.collect();
+		let local = (xor_distance(*topic, self.local_key), self.local_peer);
+		ranked.insert(ranked.partition_point(|entry| *entry < local), local);
+		ranked.get(k - 1).copied()
 	}
 
 	/// The connected peers, farthest from the local node first.
