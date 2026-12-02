@@ -66,14 +66,13 @@ const MAX_FRAMING_BYTES: u64 = 16 * 1024;
 /// worst-case framing around it.
 pub const MAX_RESPONSE_SIZE: u64 = MAX_PAYLOAD_BYTES as u64 + MAX_FRAMING_BYTES;
 
-/// Pending inbound requests the handler queues before the network drops new ones.
+/// The network's input channel and the handler's waiting queue each have this capacity.
 const INBOUND_QUEUE_SIZE: usize = 1024;
 
 /// Requests queued per peer. Beyond it a peer's requests are refused, so one peer cannot fill the
 /// queue and starve the others. A receiver building its inherent asks for every missing binding
 /// at once, up to [`crate::receiver::Budget`]'s `max_streams` (16) to the same peer, alongside its
-/// other fetches: twice that leaves room. Queued requests are at most [`MAX_REQUEST_SIZE`] each,
-/// and only one response per peer is in flight, so this costs little memory.
+/// other fetches: twice that leaves room.
 const MAX_QUEUED_PER_PEER: usize = 32;
 
 /// Request timeout.
@@ -130,11 +129,15 @@ struct InboundQueue {
 	per_peer: HashMap<PeerId, VecDeque<IncomingRequest>>,
 	rotation: VecDeque<PeerId>,
 	held: HashSet<PeerId>,
+	queued: usize,
 }
 
 impl InboundQueue {
-	/// Queue `request`, or hand it back when its peer's queue is full.
+	/// Queue `request`, or hand it back when either queue limit is reached.
 	fn push(&mut self, request: IncomingRequest) -> Result<(), IncomingRequest> {
+		if self.queued >= INBOUND_QUEUE_SIZE {
+			return Err(request);
+		}
 		let queue = self.per_peer.entry(request.peer).or_default();
 		if queue.len() >= MAX_QUEUED_PER_PEER {
 			return Err(request);
@@ -144,6 +147,7 @@ impl InboundQueue {
 			self.rotation.push_back(request.peer);
 		}
 		queue.push_back(request);
+		self.queued += 1;
 		Ok(())
 	}
 
@@ -151,12 +155,13 @@ impl InboundQueue {
 	fn pop(&mut self) -> Option<IncomingRequest> {
 		let peer = self.rotation.pop_front()?;
 		let queue = self.per_peer.get_mut(&peer)?;
-		let request = queue.pop_front();
+		let request = queue.pop_front()?;
+		self.queued -= 1;
 		if queue.is_empty() {
 			self.per_peer.remove(&peer);
 		}
 		self.held.insert(peer);
-		request
+		Some(request)
 	}
 
 	/// `peer` may be served again: back in the rotation if it has queued requests.
@@ -167,7 +172,7 @@ impl InboundQueue {
 	}
 
 	fn is_empty(&self) -> bool {
-		self.per_peer.is_empty()
+		self.queued == 0
 	}
 }
 
@@ -411,7 +416,7 @@ mod tests {
 	fn a_peer_beyond_its_cap_is_refused_at_once() {
 		let mut handler = Handler::new(InFlightLimits::default());
 		let peer = PeerId::random();
-		// One response in flight, four requests waiting; the next is refused.
+		// Keep the first response in flight while the peer's queue fills.
 		let mut responses: Vec<_> =
 			(0..MAX_QUEUED_PER_PEER + 2).map(|_| handler.request(peer)).collect();
 		let mut first = answered(&mut responses[0]).expect("served");
@@ -429,6 +434,20 @@ mod tests {
 			first = answered(waiting).expect("served once the previous response is sent");
 			assert!(first.result.is_ok());
 		}
+	}
+
+	#[test]
+	fn the_total_queue_is_capped_across_peers() {
+		let mut queue = InboundQueue::default();
+		for _ in 0..INBOUND_QUEUE_SIZE {
+			queue.push(request(PeerId::random(), vec![]).0).unwrap();
+		}
+
+		let peer = PeerId::random();
+		assert!(queue.push(request(peer, vec![]).0).is_err());
+		assert!(!queue.per_peer.contains_key(&peer));
+		assert!(queue.pop().is_some());
+		assert!(queue.push(request(peer, vec![]).0).is_ok());
 	}
 
 	#[test]
