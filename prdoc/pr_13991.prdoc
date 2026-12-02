@@ -1,0 +1,19 @@
+title: 'sc-client-db: add additional data column'
+doc:
+- audience: Node Dev
+  description: |-
+    Adds an `ADDITIONAL_DATA` column to the client database. `BlockImportOperation` gets
+    `set_additional_data`, and `blockchain::Backend` gets `block_additional_data`. The default
+    `set_additional_data` returns an error. The data is pruned and reverted with the block body.
+- audience: Node Operator
+  description: |-
+    The RocksDB version goes from 4 to 5, and the node migrates the database on first start. Older
+    node versions cannot open the migrated database. Do not open a ParityDB database with an older
+    node version either.
+crates:
+- name: sc-client-db
+  bump: minor
+- name: sc-client-api
+  bump: minor
+- name: sp-blockchain
+  bump: minor
