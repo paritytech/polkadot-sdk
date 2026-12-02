@@ -259,14 +259,6 @@ pub mod test_utils {
 	/// Returns the error of the first Ethereum transaction that failed, if any.
 	pub fn eth_extrinsic_revert() -> Option<DispatchError> {
 		System::events().into_iter().find_map(|record| match record.event {
-			// Benchmark builds emit this event for successful transactions too, so it is not a
-			// failure.
-			#[cfg(feature = "runtime-benchmarks")]
-			RuntimeEvent::Contracts(crate::Event::EthExtrinsicRevert { dispatch_error })
-				if dispatch_error == crate::Error::<Test>::BenchmarkingError.into() =>
-			{
-				None
-			},
 			RuntimeEvent::Contracts(crate::Event::EthExtrinsicRevert { dispatch_error }) => {
 				Some(dispatch_error)
 			},
