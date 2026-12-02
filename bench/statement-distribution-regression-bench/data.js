@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796166164321,
+  "lastUpdate": 1796209740306,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "jfanatiker@gmx.at",
-            "name": "eskimor",
-            "username": "eskimor"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "02ac1f74894f51aa045b9d0b01f8af2f7200a7c9",
-          "message": "Rotation bug fix + simplification (#11967)\n\nSimilar to https://github.com/paritytech/polkadot-sdk/pull/11648, but I\nfound that state machine very hard to reason about. This is an\nalternative, with a more compact implementation (all the logic is a\nsingle function) and it is also correct for more corner cases. In\nparticular capacity tracking for example is now correct.\n\n---------\n\nCo-authored-by: Tsvetomir Dimitrov <tsvetomir@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-22T11:11:24Z",
-          "tree_id": "3954b3017ba1b6599669b82337fab02ff59dc232",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/02ac1f74894f51aa045b9d0b01f8af2f7200a7c9"
-        },
-        "date": 1779454652322,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.1999999999999,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.038738754306,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08527503191999995,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.08807336572399992,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "1728078+michalkucharczyk@users.noreply.github.com",
+            "name": "Michal Kucharczyk",
+            "username": "michalkucharczyk"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "65a43080b1088103be2b7451f2694f3d72594004",
+          "message": "PoV size reclaim fix (#10215)\n\nThis PR introduces an incremental storage root estimation for PoV\nreclaim.\n\n### The Problem\n\nStorage weight reclaim allows parachains to return unused PoV space from\ncompleted extrinsics, so subsequent transactions can use this space.\nHowever, storage reclaim does not account for storage root calculation.\nThe problem is described in #6020: when items are written or deleted\nduring extrinsic execution, they are only noted in the overlay. No trie\naccess occurs, so these operations are not recorded in the proof. When\nthe storage root is calculated at block finalization, trie nodes must be\naccessed to insert, delete and merge the changes. These accesses are\nrecorded in the proof, so the actual PoV size exceeds the estimate and a\nblock can overshoot the PoV budget.\n\n### The Solution Concept\n\nNaive approach of computing the storage root after every extrinsic\nkilled performance (2% of original throughput). More details on the\nwhole optimization story are summed up\n[here](https://hackmd.io/o_Ghc86OT4KzCE4x04MeOg?view).\n\nThis work introduces **incremental storage root estimation**: after each\nextrinsic, the trie nodes that the storage root computation would touch\nfor the keys written by that extrinsic are read and recorded in the\nproof. The root hash itself is never computed. This is triggered via the\nweight reclaim transaction extension.\n\n### High level overview\n\n#### 1. Runtime layer (entry point)\n- `StorageWeightReclaim` transaction extension calls\n`storage_proof_size()` in `validate` and in `post_dispatch_details`,\n- version 2 of the `storage_proof_size` host function calls\n`record_proof_for_dirty_keys()` before returning the proof size,\n- so the proof size seen by the reclaim logic already includes the trie\nnodes the storage root computation will touch,\n- `validate_block` (PVF) does the same, so collator and validator\ncompute the same estimate,\n- version 2 is registered only for now. Runtimes keep calling version 1\nuntil a follow-up release switches them. See \"Host function versions and\ncompatibility\" below.\n\n#### 2. State machine layer (tracking written keys)\n- `ProofSizeTracker` (inside `OverlayedMap`, one for the top trie and\none per child trie) tracks which keys were written since the last size\nestimation call, with the kind of write: updated or deleted,\n- each size estimation call takes only the keys written since the\nprevious call, not all keys written since block start,\n- keys already reported are not reported again, with one exception: a\nkey reported as updated can later be reported as deleted,\n- it follows storage transactions: a rolled back transaction forgets the\nkeys written in it,\n- the tracker also owns the estimation trie (see below) and takes a\nsnapshot of it when a transaction starts, so a rollback restores the\ntrie as well,\n- the storage root cache now also keeps the root of every child trie it\ncomputed. Version 3 of the child root host function reads it from there.\n\n#### 3. Trie backend layer (recording nodes without computing the root)\n- `record_proof_for_dirty_keys()` in `TrieBackendEssence` does the trie\nwork,\n- updated keys: the key's path in the block-start trie is read\n(`get_hash`, the value itself is not read),\n- deleted keys: the key is removed from an in-memory, append-only trie\n(`AppendOnlyTrieDBMut`) that starts from the block-start root and lives\nfor the whole block. Removing keys from the same trie across extrinsics\ntriggers the same node merges the real storage root computation\ntriggers, including merges that only happen because of deletions in\ndifferent extrinsics,\n- the in-memory trie is never committed and the database is never\nwritten,\n- all accessed nodes are recorded by the proof recorder, which updates\nthe PoV size,\n- **Crucial assumption**: reads for updates and removals on the\nin-memory trie touch exactly the nodes the storage root computation\ntouches. The tests below check this by comparing the two proof sizes.\n\n### Two bugs found on the way\n\nThe fuzzer (see \"Validation tests\") found two bugs in the state machine.\nBoth need a runtime that computes a storage root or a child root in the\nmiddle of a block. FRAME computes the storage root once, at the end of\nthe block, so no in-tree runtime hits them. Both bugs break the\nestimation, because the collator and the validator see different writes.\n\n**Append after a mid-block storage root**\n([fix](https://github.com/paritytech/polkadot-sdk/blob/f1a0538f6461193195b5da98632db86e3204cb71/substrate/primitives/state-machine/src/overlayed_changes/mod.rs#L334)).\nThe overlay caches the result of `storage_root`. Every write through\n`set_storage` drops that cache. `append_storage` does not. After a\nmid-block `storage::root`, an append is invisible to every later\n`storage::root` call. The block commits a root and a storage transaction\nwithout the appended value. On the collator, the rollback of a dropped\nextrinsic drops the cache by accident. So the collator and the validator\ncan even disagree on the post-block root.\n\n**Child root in the middle of a block**\n([fix](https://github.com/paritytech/polkadot-sdk/blob/f1a0538f6461193195b5da98632db86e3204cb71/substrate/primitives/state-machine/src/overlayed_changes/mod.rs#L794)).\nThe old child root body does two things wrong. While a storage root is\ncached, it returns the root stored under the child root key, which is\nstale. Without a cached root, it writes the computed root under the\nchild root key into the main overlay, as if the runtime had written it.\nThe runtime can read that key, the key shows up in the block's storage\nchanges, and the estimation sees a write whose kind depends on rollbacks\nthat only the collator does.\n\nBoth fixes change what a runtime observes. So they ship as new host\nfunction versions. The old versions keep their old bodies.\n\n### Host function versions and compatibility\n\nA runtime imports host functions by name, and the name carries the\nversion. Which version a runtime calls is fixed when the runtime is\ncompiled. A node re-executes historical blocks with the runtime blob of\nthat era. So an existing version must behave exactly as before, forever.\nOtherwise old blocks no longer import, and collators and validators on\ndifferent node versions disagree. For `storage_proof_size` this matters\neven more: weight reclaim writes the returned number into the state.\n\nThis PR follows that rule. Three host functions get a new version. The\nold versions are not touched.\n\n| Host function | Old version, unchanged body | New version, registered\nonly |\n|---|---|---|\n| `storage::append` | 1: `Externalities::storage_append` | 2:\n`Externalities::storage_append_v2`, drops the cached storage root |\n| `default_child_storage::root` | 1 and 2:\n`Externalities::child_storage_root_with_version` | 3:\n`Externalities::child_storage_root_v3`, never writes the overlay, never\nreturns a stale root |\n| `storage_proof_size` | 1: `storage_proof_size_v1` | 2:\n`storage_proof_size_v2`, runs the estimation first |\n\nAll three new versions are marked `register_only`. Nodes provide them.\nRuntimes keep calling the old versions. Nothing changes for any runtime\nwith this PR.\n\nThe `validate_block` shims in `cumulus-pallet-parachain-system` replace\nthe runtime's bare host function calls inside the PVF. They call the old\nbodies, with a comment naming the new body to switch to.\n\nA follow-up release drops the three markers and switches the three\nshims. All six changes must land together. The estimation of\n`storage_proof_size` version 2 is only correct with the child root\nsemantics of version 3, and collator and PVF agree on every block only\nwith all three new bodies. The rule is documented in the crate docs of\n`cumulus-primitives-proof-size-hostfunction`, section \"Registered-only\nversions\".\n\n### Upstream trie changes\n\n- [trie#226](https://github.com/paritytech/trie/pull/226) (released)\nadded explicit commit-on-drop control to `TrieDBMut`.\n- [trie#240](https://github.com/paritytech/trie/pull/240) adds\n`AppendOnlyTrieDBMut`: an in-memory trie that is never committed, can be\nsnapshotted and rolled back, and can be detached from the database\nbetween uses (`DetachedTrieDBMut`). The estimation keeps one such trie\nper block and rolls it back together with storage transactions.\n- [trie#249](https://github.com/paritytech/trie/pull/249) fixes the\nremoval of an absent key that is a strict prefix of stored keys. The old\ncode panicked or dropped a neighbouring value. The estimation reached\nthis path by removing a rolled back deletion from the in-memory trie.\nThe fix is not behind a host function version. FRAME storage keys are\nhashed and no key is a prefix of another, so a FRAME runtime cannot\nproduce the input.\n\nUntil these are released, the workspace pins `trie-db` and `hash-db` to\nthe git branch `mku-triedb-transaction-support` of the trie repository.\n\n### Validation tests\n\nTests in `sp-state-machine` (`ext.rs`) build a state, apply changes\nthrough the overlay, run the estimation, then compute the real storage\nroot with a separate recorder and compare proof sizes:\n\n1. **Exact match tests**\n(`calculating_storage_root_should_not_change_storage_proof*`): large\nstate (100k keys, main and child storage), insertions and deletions, the\nestimated proof size equals the proof size of the real `storage_root()`.\n2. **Cross-extrinsic merge tests**\n(`joint_collapse_across_size_estimations_*`): deletions spread over\nseveral size estimation calls that only merge trie nodes together. The\nestimate equals the real root, for the main trie and for child tries.\n3. **Rollback tests** (`*_rollback_*`): host transactions (recorder\nrolled back) and runtime transactions (recorder kept), nested commits\ninside a rollback, a trie emptied and restored. The estimate equals the\nreal root after the rollback.\n4. **Tracker unit tests** (`proof_size_tracker.rs`): key tracking across\nnested transactions and the estimation trie's snapshot and rollback.\n5. **Trie tests** (trie#240): the append-only trie records the same\nnodes as a real session, with random deletions, snapshots and rollbacks.\n6. **Old and new host function bodies** (`ext.rs`,\n`overlayed_changes/mod.rs`): one test per fix for the new body, and one\ntest per bug for the old body. The old body tests pin the old behaviour\non purpose.\n7. **Fuzzer** (`cumulus/primitives/proof-size-hostfunction/fuzz`, see\nits README). It generates random scripts of host calls: writes, deletes,\nappends, clears, mid-block roots and child roots, nested transactions,\ndropped extrinsics, several blocks. It runs each script through the real\nnative host functions on a real overlay, trie backend and recorder, once\nas the collator and once as the validator. Two suites:\n- **Estimation.** Checks the two invariants: the real storage root never\nadds a byte to the proof after the last estimation, and the validator\nreproduces every estimation value from the collator's proof. With the\nthree new bodies: all pinned scripts pass, and ten thousand large random\nscripts pass without a failure.\n- **Compatibility with master.** The same scripts run through the old\nbodies, and the trace (every return value, the proof size after every\ncall, and per block the root, the recorded nodes and the storage\nchanges) is compared line by line with the trace of the same crate built\non master. Ten thousand large random scripts: zero differences. This is\nthe evidence that the old versions are unchanged.\n8. End-to-end zombienet test: #10549 \n\n### Flow recap\n\n1. Runtime executes extrinsic → storage changes are tracked in the\noverlay's `ProofSizeTracker`,\n2. extrinsic completes → `storage_proof_size()` (version 2) is called,\nwhich triggers `record_proof_for_dirty_keys()`,\n3. the tracker hands out only keys written since the previous call,\n4. updated keys are read in the block-start trie, deleted keys are\nremoved from the in-memory trie, accessed nodes go to the proof\nrecorder,\n5. PoV size now includes the estimated trie node accesses,\n6. repeat for each extrinsic,\n7. block finalization → full `storage_root()` computed once with all\nchanges.\n\n### Performance impact\n\nBlock production benchmark (`cumulus-test-service`, `block_production`,\nproof recording on, 544 balance transfers per block), same machine:\n\n| master base | base | with this PR | cost |\n|---|---|---|---|\n| `a54733715b7` (2026-03) | 124.1 ms | 127.8 ms | +3.0% |\n| `c71d6a0e005` (2026-07) | 193.3 ms | 201.9 ms | +4.5% |\n| `7a3a1675fad` (2026-10, current base) | 195.3 ms | 198.8 ms | +1.8% |\n\nThe jump of the base itself between the first two rows is a master\nregression unrelated to this PR (`6e8ca55095e`, Block Bundling Node\nSide, #10477). The impact on other extrinsics is not yet estimated.\n\n### Implementation details\n\n- The old and the new body of each versioned host function are separate\nitems. Nothing is shared through a flag, so a change to a new body\ncannot leak into an old one.\n- The estimation runs on the collator and in `validate_block`. Both see\nthe same sequence of writes and transactions, so both compute the same\nproof sizes. A transaction that is rolled back on the collator (an\nextrinsic that was not included) restores the tracker, the proof\nrecorder and the in-memory trie, so it leaves no trace.\n- Errors in the estimation (a node missing from the state) cannot happen\nwith a consistent database. They are treated as invariant violations and\npanic. On the collator this drops the extrinsic from the block; in the\nPVF it fails the candidate, as the real storage root computation would.\n- Memory: the in-memory trie keeps the nodes it loaded and replaced\nuntil the end of the block (a few KB per deleted key).\n\n### Known limitations\n\n- A key deleted and then written again in the same block is estimated as\na deletion. This over-estimates by the nodes a merge would load; it\nnever under-estimates.\n- Writes after the last extrinsic (`on_idle`, `on_finalize`) are not\nestimated.\n- Writes made before the first extrinsic (inherents, `on_initialize`)\nare estimated in the first extrinsic's `validate` call and billed to it.\n- With version 3, a runtime that reads the child root key with\n`storage::get` between a mid-block child root call and the block's\nstorage root sees the value from block start. The host function return\nvalue is the only way to get the fresh root. No in-tree runtime reads\nthat key.\n\n### Future work\n\n- A follow-up release that drops the three `register_only` markers and\nswitches the three `validate_block` shims, in one change.\n- Estimating the cost for other extrinsic types.\n- potential performance improvement:\nhttps://github.com/paritytech/security_findings/issues/212\n- \n\nfixes: #6020\n\n---------\n\nCo-authored-by: Bastian Köcher <git@kchr.de>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Alexander Samusev <41779041+alvicsam@users.noreply.github.com>\nCo-authored-by: Sebastian Kunert <mail@skunert.dev>",
+          "timestamp": "2026-12-02T07:44:05Z",
+          "tree_id": "2303f8259cf4932ec7e2a18a70e7f5a53d1cd6a0",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/65a43080b1088103be2b7451f2694f3d72594004"
+        },
+        "date": 1796209707247,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.10799999999998,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.07918215244799993,
+            "unit": "seconds"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.038273936138,
             "unit": "seconds"
           }
         ]
