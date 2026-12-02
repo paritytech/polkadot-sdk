@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796252437839,
+  "lastUpdate": 1796255828081,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -154439,6 +154439,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2688333972,
             "range": "± 14780184",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "14218860+iulianbarbu@users.noreply.github.com",
+            "name": "Iulian Barbu",
+            "username": "iulianbarbu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "774610eb6b508e2d252a75d767206902343e5fc2",
+          "message": "[JAM] sp-additional-data: add the crate (#13938)\n\n# Description\n\nAdds `sp-additional-data`, the producer-agnostic primitives for\nper-block additional data. First PR of\n[parachain-service#47](https://github.com/paritytech/parachain-service/issues/47).\nNothing is wired up and no behaviour changes.\n\nThe crate provides:\n\n- `AdditionalData`, the per-block map from producer key to bytes.\n- `hash_value`, `hash_commitments` and `hash_additional_data`, which\nproduce `H256` commitments.\n- `AdditionalDataFinalizer` and the `AdditionalDataExt` externalities\nextension, where producers register their commitments while a block is\nbuilt.\n- The `AdditionalData::finalize_into` host function, wrapped by\n`finalize`, which folds the registered commitments in key order.\n- The header commitment: an `H256` carried as a `DigestItem::Consensus`\nlog under the `addt` engine id, built with `digest_item` and read back\nwith `commitment`.\n\n## Integration\n\nNothing to integrate. The commitment uses an existing `DigestItem`\nvariant, so header decoding is unchanged. The host function is not\nregistered anywhere yet and nothing deposits the log.\n\n## Review Notes\n\nLifted from the JAM branch without the JAM host-call stub, which needs\nthe numbered host-call set to link, and without the `sp-io` and\n`frame_executive` wiring, per #13022. `hash_additional_data` is new; it\nchecks that the hash of a carried map matches what the finalizers folded\nat build time.\n\nFollow-ups: client-db column, import plumbing, sync protocol bit,\nreference producer, cumulus PoV.\n\n---------\n\nSigned-off-by: Iulian Barbu <iulian.barbu@parity.io>",
+          "timestamp": "2026-12-02T20:23:45Z",
+          "tree_id": "6f5ea73083976e612404ad3da1408c6aab877cd5",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/774610eb6b508e2d252a75d767206902343e5fc2"
+        },
+        "date": 1796255787026,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19319139,
+            "range": "± 114969",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 19778309,
+            "range": "± 98720",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21002777,
+            "range": "± 127443",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 25156619,
+            "range": "± 100535",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 56605833,
+            "range": "± 374535",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 352675264,
+            "range": "± 3941101",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2579843873,
+            "range": "± 117428451",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 16706774,
+            "range": "± 103247",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 16832049,
+            "range": "± 149570",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 17438619,
+            "range": "± 64410",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22102021,
+            "range": "± 229158",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 59265401,
+            "range": "± 585579",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 349627667,
+            "range": "± 3910709",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2694262218,
+            "range": "± 14911702",
             "unit": "ns/iter"
           }
         ]
