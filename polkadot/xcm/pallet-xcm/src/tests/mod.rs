@@ -1202,6 +1202,7 @@ fn legacy_trap<Map: frame_support::StorageMap<H256, u32, Query = u32>>(
 fn migration_to_v2_keeps_existing_traps_as_legacy_and_funds_the_trap_account() {
 	use crate::migration::v2::MigrateToV2;
 	use frame_support::traits::fungibles::Inspect;
+	use xcm_executor::traits::TransactAsset;
 	new_test_ext_with_balances(vec![(ALICE, INITIAL_BALANCE)]).execute_with(|| {
 		use crate::tests::assets_transfer::set_up_foreign_asset;
 		let ed = ExistentialDeposit::get();
@@ -1280,31 +1281,67 @@ fn migration_to_v2_keeps_existing_traps_as_legacy_and_funds_the_trap_account() {
 		}
 		// Alice also received the deposit moved out of the trap account above.
 		assert_eq!(Balances::total_balance(&ALICE), INITIAL_BALANCE + ed + 2 * SEND_AMOUNT);
+		// Claiming mints back the amounts the traps kept counted in total issuance, so total
+		// issuance doesn't change.
+		assert_eq!(Balances::total_issuance(), native_issuance + ed);
+
+		// The other two traps are claimed directly and the claimed assets deposited to Alice, as
+		// a `DepositAsset` following the `ClaimAsset` instruction would.
 		let context =
 			XcmContext { origin: Some(origin_b.clone()), message_id: [0; 32], topic: None };
+		let deposit_to_alice = |claimed: AssetsInHolding| {
+			for single in claimed.into_per_asset_holdings() {
+				<AssetTransactors as TransactAsset>::deposit_asset(
+					single,
+					&origin_a,
+					Some(&context),
+				)
+				.map_err(|(_, error)| error)
+				.expect("claimed assets can be deposited to Alice");
+			}
+		};
+		let alice_foreign = AssetsPallet::balance(foreign_id.clone(), &ALICE);
 		let ticket_v4: Location = GeneralIndex(4).into();
 		let claimed =
 			<XcmPallet as ClaimAssets>::claim_assets(&origin_b, &ticket_v4, &assets_b, &context)
-				.unwrap();
+				.expect("the v4 legacy trap is claimable");
 		assert!(claimed.ensure_contains(&assets_b).is_ok());
 		assert_eq!(LegacyAssetTraps::<Test>::get(hash_b), 0);
+		assert_eq!(Balances::total_issuance(), native_issuance + ed);
 		assert_eq!(
 			AssetsPallet::total_issuance(foreign_id.clone()),
 			foreign_issuance + foreign_amount
 		);
-		drop(claimed);
-		assert_eq!(AssetsPallet::total_issuance(foreign_id), foreign_issuance);
+		deposit_to_alice(claimed);
+		assert_eq!(Balances::total_issuance(), native_issuance + ed);
+		assert_eq!(
+			AssetsPallet::total_issuance(foreign_id.clone()),
+			foreign_issuance + foreign_amount
+		);
+		assert_eq!(
+			AssetsPallet::balance(foreign_id.clone(), &ALICE),
+			alice_foreign + foreign_amount
+		);
 		let ticket_v5: Location = GeneralIndex(5).into();
 		let claimed =
 			<XcmPallet as ClaimAssets>::claim_assets(&origin_b, &ticket_v5, &assets_c, &context)
-				.unwrap();
+				.expect("the v5 legacy trap is claimable");
 		assert!(claimed.ensure_contains(&assets_c).is_ok());
-		drop(claimed);
+		assert_eq!(Balances::total_issuance(), native_issuance + ed);
+		deposit_to_alice(claimed);
 		assert!(LegacyAssetTraps::<Test>::iter().next().is_none());
-		// Claimed legacy amounts are deposited (first trap) or dropped (the other two) here, so
-		// the sum of balances matches total issuance again.
-		assert_eq!(Balances::total_issuance(), native_issuance + ed - 3 * SEND_AMOUNT - 7);
+		// Every claimed legacy amount was deposited, so total issuance never changed and the
+		// sum of balances matches it again.
+		assert_eq!(
+			Balances::total_balance(&ALICE),
+			INITIAL_BALANCE + ed + 2 * SEND_AMOUNT + 3 * SEND_AMOUNT + 7
+		);
+		assert_eq!(Balances::total_issuance(), native_issuance + ed);
 		assert_eq!(sum_of_native_balances(), Balances::total_issuance());
+		assert_eq!(
+			AssetsPallet::total_issuance(foreign_id.clone()),
+			foreign_issuance + foreign_amount
+		);
 		assert_eq!(Balances::total_balance(&trap_account), ed);
 		assert_ok!(XcmPallet::try_state_trap_account());
 

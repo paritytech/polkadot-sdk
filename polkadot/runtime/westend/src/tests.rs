@@ -433,7 +433,7 @@ fn pallet_xcm_trap_account_migration_works() {
 	use frame_support::traits::{Currency, OnRuntimeUpgrade, StorageVersion};
 	use sp_runtime::traits::{BlakeTwo256, Hash};
 	use xcm::prelude::*;
-	use xcm_executor::traits::ClaimAssets;
+	use xcm_executor::traits::{ClaimAssets, TransactAsset};
 
 	new_test_ext().execute_with(|| {
 		let trap_account = XcmPallet::trap_account().expect("the trap location converts");
@@ -470,20 +470,30 @@ fn pallet_xcm_trap_account_migration_works() {
 		assert_eq!(pallet_xcm::HeldAssetTraps::<Runtime>::get(hash), 0);
 		assert_eq!(pallet_xcm::LegacyAssetTraps::<Runtime>::get(hash), 1);
 
-		// The legacy trap is claimable through its v4 ticket by minting; dropping the claimed
-		// holding burns it again.
+		// The legacy trap is claimable through its v4 ticket. The claim mints back the amount the
+		// trap kept counted in total issuance, so total issuance doesn't change, and depositing
+		// the claimed assets puts that amount back into a balance.
 		let context = XcmContext { origin: Some(origin.clone()), message_id: [0; 32], topic: None };
 		let ticket: Location = GeneralIndex(4).into();
 		let claimed = <XcmPallet as ClaimAssets>::claim_assets(&origin, &ticket, &assets, &context)
 			.expect("legacy traps are claimable");
 		assert!(claimed.ensure_contains(&assets).is_ok());
-		drop(claimed);
 		assert_eq!(pallet_xcm::LegacyAssetTraps::<Runtime>::get(hash), 0);
+		assert_eq!(<Balances as Inspect<AccountId>>::total_issuance(), issuance_before + ed);
+		// Deposited as a `DepositAsset` following the `ClaimAsset` instruction would.
+		let beneficiary_account = AccountId::from([7u8; 32]);
+		let beneficiary: Location =
+			AccountId32 { network: None, id: beneficiary_account.clone().into() }.into();
+		<xcm_config::XcmConfig as xcm_executor::Config>::AssetTransactor::deposit_asset(
+			claimed,
+			&beneficiary,
+			Some(&context),
+		)
+		.map_err(|(_, error)| error)
+		.expect("claimed assets can be deposited");
+		assert_eq!(<Balances as Inspect<AccountId>>::balance(&beneficiary_account), amount);
 		assert_eq!(<Balances as Inspect<AccountId>>::balance(&trap_account), ed);
-		assert_eq!(
-			<Balances as Inspect<AccountId>>::total_issuance(),
-			issuance_before + ed - amount
-		);
+		assert_eq!(<Balances as Inspect<AccountId>>::total_issuance(), issuance_before + ed);
 		assert_ok!(XcmPallet::try_state_trap_account());
 	});
 }
