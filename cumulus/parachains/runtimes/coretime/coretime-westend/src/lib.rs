@@ -153,7 +153,7 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
 	spec_name: alloc::borrow::Cow::Borrowed("coretime-westend"),
 	impl_name: alloc::borrow::Cow::Borrowed("coretime-westend"),
 	authoring_version: 1,
-	spec_version: 1_025_002,
+	spec_version: 1_026_001,
 	impl_version: 0,
 	apis: RUNTIME_API_VERSIONS,
 	transaction_version: 2,
@@ -305,6 +305,7 @@ impl cumulus_pallet_parachain_system::Config for Runtime {
 	type ConsensusHook = ConsensusHook;
 	type RelayParentOffset = ConstU32<RELAY_PARENT_OFFSET>;
 	type SchedulingSignatureVerifier = ();
+	type ConsumptionRecordSource = ();
 }
 
 type ConsensusHook = cumulus_pallet_aura_ext::FixedVelocityConsensusHook<
@@ -488,11 +489,11 @@ pub enum ProxyType {
 	NonTransfer,
 	/// Proxy with the ability to reject time-delay proxy announcements.
 	CancelProxy,
-	/// Proxy for all Broker pallet calls.
+	/// Proxy for all Broker pallet calls, and for placing on-demand coretime orders.
 	Broker,
 	/// Proxy for renewing coretime.
 	CoretimeRenewer,
-	/// Proxy able to purchase on-demand coretime credits.
+	/// Proxy able to purchase on-demand coretime credits, and to place on-demand coretime orders.
 	OnDemandPurchaser,
 	/// Collator selection proxy. Can execute calls related to collator selection mechanism.
 	Collator,
@@ -518,7 +519,9 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 				// `pool` doesn't transfer, but it defines the account to be paid for contributions
 				RuntimeCall::Broker(pallet_broker::Call::pool { .. }) |
 				// `assign` is essentially a transfer of a region NFT
-				RuntimeCall::Broker(pallet_broker::Call::assign { .. })
+				RuntimeCall::Broker(pallet_broker::Call::assign { .. }) |
+				// `place_order` pays the spot price out of the proxied account
+				RuntimeCall::OnDemand(pallet_on_demand_para::Call::place_order { .. })
 			),
 			ProxyType::CancelProxy => matches!(
 				c,
@@ -530,6 +533,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 				matches!(
 					c,
 					RuntimeCall::Broker { .. } |
+						RuntimeCall::OnDemand(pallet_on_demand_para::Call::place_order { .. }) |
 						RuntimeCall::Utility { .. } |
 						RuntimeCall::Multisig { .. }
 				)
@@ -546,6 +550,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 				matches!(
 					c,
 					RuntimeCall::Broker(pallet_broker::Call::purchase_credit { .. }) |
+						RuntimeCall::OnDemand(pallet_on_demand_para::Call::place_order { .. }) |
 						RuntimeCall::Utility { .. } |
 						RuntimeCall::Multisig { .. }
 				)
@@ -626,6 +631,17 @@ impl pallet_accumulate_and_forward::Config for Runtime {
 	type MinTransferAmount = MinForwardAmount;
 	type BlockNumberProvider = RelaychainDataProvider<Runtime>;
 	type WeightInfo = weights::pallet_accumulate_and_forward::WeightInfo<Runtime>;
+	#[cfg(feature = "runtime-benchmarks")]
+	type BenchmarkHelper = xcm_builder::TeleportForwarderBenchmarkHelper<
+		polkadot_runtime_common::xcm_sender::ToParachainDeliveryHelper<
+			xcm_config::XcmConfig,
+			(),
+			PriceForSiblingParachainDelivery,
+			testnet_parachains_constants::westend::locations::AssetHubParaId,
+			ParachainSystem,
+		>,
+		testnet_parachains_constants::westend::locations::AssetHubLocation,
+	>;
 }
 
 /// `region_begin` of the first bulk Coretime sale on Westend, from the first
@@ -675,6 +691,9 @@ construct_runtime!(
 	{
 		// System support stuff.
 		System: frame_system = 0,
+		// `OnDemand` sends its orders out in `on_finalize`, so it has to come before
+		// `ParachainSystem` for them to make it into the same block.
+		OnDemand: pallet_on_demand_para = 51,
 		ParachainSystem: cumulus_pallet_parachain_system = 1,
 		Timestamp: pallet_timestamp = 3,
 		ParachainInfo: parachain_info = 4,
@@ -721,6 +740,7 @@ mod benches {
 		[pallet_timestamp, Timestamp]
 		[pallet_balances, Balances]
 		[pallet_broker, Broker]
+		[pallet_on_demand_para, OnDemand]
 		[pallet_collator_selection, CollatorSelection]
 		[pallet_session, SessionBench::<Runtime>]
 		[cumulus_pallet_xcmp_queue, XcmpQueue]
