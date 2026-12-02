@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796208470028,
+  "lastUpdate": 1796222868515,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -153899,6 +153899,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2829734436,
             "range": "± 26068834",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "serban@parity.io",
+            "name": "Serban Iorga",
+            "username": "serban300"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "0baf0c219541a9412233d3c286207d3b0d01fee1",
+          "message": "Fix `zombienet-polkadot-v4-parachain-throughput-single-collator-rpo1` (#14082)\n\n`zombienet-polkadot-v4-parachain-throughput-single-collator-rpo1` causes\nPRs to get kicked out of the merge queue repetedly. For example:\nhttps://github.com/paritytech/polkadot-sdk/pull/14030\n\nLowering the expected range as discussed offline with the low-latency\nteam",
+          "timestamp": "2026-12-02T13:03:22Z",
+          "tree_id": "71c9324e60e96a9a3ffb6aeb4cc1196eb52e0737",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/0baf0c219541a9412233d3c286207d3b0d01fee1"
+        },
+        "date": 1796222836291,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19094971,
+            "range": "± 119266",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 19702668,
+            "range": "± 103635",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21014669,
+            "range": "± 61787",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 25289330,
+            "range": "± 71068",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 55667868,
+            "range": "± 260623",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 305899257,
+            "range": "± 2477735",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2472498818,
+            "range": "± 102787324",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 16676301,
+            "range": "± 39793",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 16807037,
+            "range": "± 100288",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 17326834,
+            "range": "± 108894",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 21913845,
+            "range": "± 61245",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 57309935,
+            "range": "± 327632",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 333558984,
+            "range": "± 1226850",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2587261201,
+            "range": "± 13964352",
             "unit": "ns/iter"
           }
         ]
