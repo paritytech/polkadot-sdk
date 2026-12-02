@@ -391,6 +391,15 @@ where
 							"dropped_monitor_task: transaction became viewless, marking for unban"
 						);
 						tx.set_needs_unban();
+					} else {
+						debug!(
+							target: LOG_TARGET,
+							?tx_hash,
+							"dropped_monitor_task: viewless transaction not in mempool, removing from dropped watcher"
+						);
+						view_store
+							.dropped_stream_controller
+							.remove_viewless_transactions([tx_hash]);
 					}
 					continue;
 				},
@@ -1074,6 +1083,9 @@ where
 		let removed_hashes = removed.iter().map(|tx| tx.hash).collect::<Vec<_>>();
 		self.mempool.remove_transactions(&removed_hashes).await;
 		self.import_notification_sink.clean_notified_items(&removed_hashes);
+		self.view_store
+			.dropped_stream_controller
+			.remove_transactions(removed_hashes.clone());
 
 		self.metrics
 			.report(|metrics| metrics.removed_invalid_txs.inc_by(removed_hashes.len() as _));
@@ -2293,6 +2305,234 @@ mod reduce_multiview_result_tests {
 				Ok(H256::repeat_byte(0x32)),
 				Err(Error::Custom(33))
 			]
+		);
+	}
+}
+
+#[cfg(test)]
+mod dropped_monitor_task_tests {
+	use super::*;
+	use crate::common::tests::TestApi;
+	use futures::{channel::mpsc, executor::LocalPool, stream::pending, task::LocalSpawnExt};
+	use sc_transaction_pool_api::TransactionStatus;
+	use sp_core::H256;
+	use substrate_test_runtime::Block;
+
+	type DroppedWatcher = MultiViewDroppedWatcherController<TestApi>;
+	type Dropped = DroppedTransaction<H256>;
+	type ViewStatus = TransactionStatus<H256, H256>;
+
+	const VIEW: H256 = H256::repeat_byte(0x01);
+	const TRANSACTION: H256 = H256::repeat_byte(0x0a);
+
+	/// Builds the real `dropped_monitor_task` with an empty mempool, reporting every event it
+	/// receives from the dropped watcher.
+	fn new_dropped_monitor_task(
+	) -> (DroppedWatcher, mpsc::UnboundedReceiver<Dropped>, impl Future<Output = ()>) {
+		let api = Arc::from(TestApi::default());
+		let listener = Arc::new(MultiViewListener::new_with_worker(Default::default()).0);
+		let import_notification_sink = MultiViewImportNotificationSink::new_with_worker().0;
+		let mempool = Arc::new(
+			TxMemPool::new(
+				api.clone(),
+				listener.clone(),
+				Default::default(),
+				usize::MAX,
+				usize::MAX,
+			)
+			.0,
+		);
+		let (dropped_watcher, dropped_stream) = DroppedWatcher::new();
+		let view_store = Arc::new(ViewStore::new(
+			api,
+			listener,
+			dropped_watcher.clone(),
+			import_notification_sink.clone(),
+		));
+
+		let (received_sender, received) = mpsc::unbounded();
+		let dropped_stream = dropped_stream
+			.inspect(move |dropped| {
+				let _ = received_sender.unbounded_send(dropped.clone());
+			})
+			.boxed();
+		let monitor = ForkAwareTxPool::<TestApi, Block>::dropped_monitor_task(
+			dropped_stream,
+			mempool,
+			view_store,
+			import_notification_sink,
+		);
+
+		(dropped_watcher, received, monitor)
+	}
+
+	/// Runs the real `dropped_monitor_task` with an empty mempool and reports every event it
+	/// receives from the dropped watcher.
+	fn spawn_dropped_monitor_task() -> (DroppedWatcher, mpsc::UnboundedReceiver<Dropped>) {
+		let (dropped_watcher, received, monitor) = new_dropped_monitor_task();
+		tokio::spawn(monitor);
+		(dropped_watcher, received)
+	}
+
+	/// Like [`spawn_dropped_monitor_task`], but on a single-threaded executor that only makes
+	/// progress when the test runs it, so the order of events and commands is deterministic.
+	fn spawn_local_dropped_monitor_task(
+	) -> (DroppedWatcher, mpsc::UnboundedReceiver<Dropped>, LocalPool) {
+		let (dropped_watcher, received, monitor) = new_dropped_monitor_task();
+		let executor = LocalPool::new();
+		executor
+			.spawner()
+			.spawn_local(monitor)
+			.expect("the local executor is alive; qed");
+		(dropped_watcher, received, executor)
+	}
+
+	fn add_view(dropped_watcher: &DroppedWatcher, view: H256, statuses: Vec<(H256, ViewStatus)>) {
+		dropped_watcher.add_view(view, futures::stream::iter(statuses).chain(pending()).boxed());
+	}
+
+	/// The dropped watcher reports a tracked transaction without views on every view removal, so
+	/// removing an unrelated view reveals every entry it still keeps.
+	async fn transactions_still_tracked(
+		dropped_watcher: &DroppedWatcher,
+		received: &mut mpsc::UnboundedReceiver<Dropped>,
+	) -> Vec<Dropped> {
+		let marker_view = H256::repeat_byte(0xfe);
+		let marker = Dropped::new_viewless(H256::repeat_byte(0xff));
+
+		dropped_watcher.remove_view(H256::repeat_byte(0xfd));
+		add_view(dropped_watcher, marker_view, vec![(marker.tx_hash, TransactionStatus::Ready)]);
+		dropped_watcher.remove_view(marker_view);
+
+		let mut still_tracked = vec![];
+		loop {
+			let dropped = received.next().await.expect("dropped monitor task is running");
+			if dropped == marker {
+				return still_tracked;
+			}
+			still_tracked.push(dropped);
+		}
+	}
+
+	async fn assert_forgotten_once_dropped(final_status: ViewStatus, expected: Dropped) {
+		sp_tracing::try_init_simple();
+		let (dropped_watcher, mut received) = spawn_dropped_monitor_task();
+
+		add_view(
+			&dropped_watcher,
+			VIEW,
+			vec![(TRANSACTION, TransactionStatus::Ready), (TRANSACTION, final_status)],
+		);
+		assert_eq!(received.next().await, Some(expected));
+		dropped_watcher.remove_view(VIEW);
+
+		assert_eq!(transactions_still_tracked(&dropped_watcher, &mut received).await, vec![]);
+	}
+
+	#[tokio::test]
+	async fn usurped_transaction_is_forgotten_by_dropped_watcher() {
+		let usurper = H256::repeat_byte(0x0b);
+		assert_forgotten_once_dropped(
+			TransactionStatus::Usurped(usurper),
+			Dropped::new_usurped(TRANSACTION, usurper),
+		)
+		.await;
+	}
+
+	#[tokio::test]
+	async fn limits_enforced_transaction_is_forgotten_by_dropped_watcher() {
+		assert_forgotten_once_dropped(
+			TransactionStatus::Dropped,
+			Dropped::new_enforced_by_limts(TRANSACTION),
+		)
+		.await;
+	}
+
+	#[tokio::test]
+	async fn invalid_transaction_is_forgotten_by_dropped_watcher() {
+		assert_forgotten_once_dropped(
+			TransactionStatus::Invalid,
+			Dropped::new_invalid(TRANSACTION),
+		)
+		.await;
+	}
+
+	#[tokio::test]
+	async fn viewless_transaction_missing_from_mempool_is_forgotten_by_dropped_watcher() {
+		sp_tracing::try_init_simple();
+		let (dropped_watcher, mut received) = spawn_dropped_monitor_task();
+
+		add_view(&dropped_watcher, VIEW, vec![(TRANSACTION, TransactionStatus::Ready)]);
+		dropped_watcher.remove_view(VIEW);
+		assert_eq!(received.next().await, Some(Dropped::new_viewless(TRANSACTION)));
+
+		assert_eq!(transactions_still_tracked(&dropped_watcher, &mut received).await, vec![]);
+	}
+
+	#[test]
+	fn viewless_cleanup_preserves_views_that_became_ready_meanwhile() {
+		let (dropped_watcher, mut received, mut executor) = spawn_local_dropped_monitor_task();
+		let view_a = H256::repeat_byte(0x02);
+		let view_b = H256::repeat_byte(0x03);
+		let ready = (TRANSACTION, TransactionStatus::Ready);
+		let viewless = Dropped::new_viewless(TRANSACTION);
+		let (view_a_sender, view_a_events) = mpsc::unbounded();
+
+		// The empty mempool makes the first Viewless queue cleanup behind both AddView commands.
+		// The watcher reads each new view's Ready event before processing the next command.
+		add_view(&dropped_watcher, VIEW, vec![ready.clone()]);
+		dropped_watcher.remove_view(VIEW);
+		let view_a_events = futures::stream::iter([ready.clone()]).chain(view_a_events);
+		dropped_watcher.add_view(view_a, view_a_events.boxed());
+		add_view(&dropped_watcher, view_b, vec![ready]);
+		executor.run_until_stalled();
+		assert_eq!(received.next().now_or_never().flatten(), Some(viewless.clone()));
+
+		view_a_sender
+			.unbounded_send((TRANSACTION, TransactionStatus::Dropped))
+			.expect("view A is active; qed");
+		executor.run_until_stalled();
+		assert_eq!(
+			received.next().now_or_never(),
+			None,
+			"view B still reports Ready after view A drops the transaction",
+		);
+
+		dropped_watcher.remove_view(view_b);
+		executor.run_until_stalled();
+		assert_eq!(
+			received.next().now_or_never().flatten(),
+			Some(viewless),
+			"removing B must emit Viewless because A has already dropped the transaction",
+		);
+	}
+
+	#[test]
+	fn dropped_cleanup_preserves_transaction_reimported_meanwhile() {
+		let (dropped_watcher, mut received, mut executor) = spawn_local_dropped_monitor_task();
+		let view_a = H256::repeat_byte(0x02);
+
+		add_view(
+			&dropped_watcher,
+			VIEW,
+			vec![
+				(TRANSACTION, TransactionStatus::Ready),
+				(TRANSACTION, TransactionStatus::Dropped),
+			],
+		);
+		add_view(&dropped_watcher, view_a, vec![(TRANSACTION, TransactionStatus::Ready)]);
+		executor.run_until_stalled();
+		assert_eq!(
+			received.next().now_or_never().flatten(),
+			Some(Dropped::new_enforced_by_limts(TRANSACTION))
+		);
+
+		dropped_watcher.remove_view(view_a);
+		executor.run_until_stalled();
+		assert_eq!(
+			received.next().now_or_never().flatten(),
+			Some(Dropped::new_viewless(TRANSACTION)),
+			"the transaction was ready in view A, so losing view A must be reported",
 		);
 	}
 }
