@@ -156,6 +156,8 @@ fn schedule_code_upgrade_validates_code() {
 #[test]
 fn set_current_head_validates_para_and_head_size() {
 	new_test_ext().execute_with(|| {
+		const START_SESSION_INDEX: SessionIndex = 1;
+		run_to_session(START_SESSION_INDEX);
 		let para_id = LOWEST_PUBLIC_ID;
 
 		assert_noop!(
@@ -178,16 +180,31 @@ fn set_current_head_validates_para_and_head_size() {
 			Error::<Test>::NotRegistered
 		);
 
+		let validation_code = test_validation_code(32);
 		assert_ok!(mock::Registrar::register(
 			RuntimeOrigin::signed(1),
 			para_id,
 			test_genesis_head(32),
-			test_validation_code(32),
+			validation_code.clone(),
 		));
+
+		// Still onboarding.
+		assert_noop!(
+			mock::Registrar::set_current_head(
+				RuntimeOrigin::signed(1),
+				para_id,
+				test_genesis_head(32),
+			),
+			Error::<Test>::NotRegistered
+		);
+
+		conclude_pvf_checking::<Test>(&validation_code, VALIDATORS, START_SESSION_INDEX);
+		run_to_session(START_SESSION_INDEX + 2);
+		assert!(Parachains::is_parathread(para_id));
 
 		assert_noop!(
 			mock::Registrar::set_current_head(
-				RuntimeOrigin::root(),
+				RuntimeOrigin::signed(1),
 				para_id,
 				test_genesis_head(max_head_size() as usize + 1),
 			),
@@ -195,7 +212,7 @@ fn set_current_head_validates_para_and_head_size() {
 		);
 
 		assert_ok!(mock::Registrar::set_current_head(
-			RuntimeOrigin::root(),
+			RuntimeOrigin::signed(1),
 			para_id,
 			test_genesis_head(max_head_size() as usize),
 		));
@@ -304,12 +321,34 @@ fn deregister_works() {
 
 		run_to_session(START_SESSION_INDEX + 2);
 		assert!(Parachains::is_parathread(para_id));
-		assert_ok!(mock::Registrar::deregister(RuntimeOrigin::root(), para_id,));
+		assert_ok!(mock::Registrar::add_lock(para_origin(para_id), para_id));
+		assert_ok!(mock::Registrar::deregister(para_origin(para_id), para_id));
 		let deposit = Balances::reserved_balance(&1);
 		assert!(deposit > 0);
+
+		// No refund before the para is offboarded.
+		assert_noop!(
+			mock::Registrar::deregister(RuntimeOrigin::signed(1), para_id),
+			Error::<Test>::CannotDeregister
+		);
+
 		run_to_session(START_SESSION_INDEX + 4);
 		assert!(paras::Pallet::<Test>::lifecycle(para_id).is_none());
 		assert_eq!(Balances::reserved_balance(&1), deposit);
+
+		// The ID can not be registered again.
+		assert_noop!(
+			mock::Registrar::register(
+				RuntimeOrigin::signed(1),
+				para_id,
+				test_genesis_head(32),
+				validation_code,
+			),
+			Error::<Test>::NotReserved
+		);
+
+		// Only the manager or root can claim the refund, even while locked.
+		assert_noop!(mock::Registrar::deregister(RuntimeOrigin::signed(2), para_id), BadOrigin);
 		assert_ok!(mock::Registrar::deregister(RuntimeOrigin::signed(1), para_id));
 		assert_eq!(Balances::reserved_balance(&1), 0);
 	});

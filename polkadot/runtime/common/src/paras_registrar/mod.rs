@@ -223,6 +223,11 @@ pub mod pallet {
 	pub type Paras<T: Config> =
 		StorageMap<_, Twox64Concat, ParaId, ParaInfo<T::AccountId, BalanceOf<T>>>;
 
+	/// Deposits of deregistered paras, returned by `deregister` once they are offboarded.
+	#[pallet::storage]
+	pub type PendingRefunds<T: Config> =
+		StorageMap<_, Twox64Concat, ParaId, ParaInfo<T::AccountId, BalanceOf<T>>>;
+
 	/// The next free `ParaId`.
 	#[pallet::storage]
 	pub type NextFreeParaId<T> = StorageValue<_, ParaId, ValueQuery>;
@@ -312,10 +317,23 @@ pub mod pallet {
 		///
 		/// The caller must be Root, the `para` owner, or the `para` itself. The para must be an
 		/// on-demand parachain. It is scheduled for offboarding and the deposit is only returned
-		/// by calling this again once the para is offboarded.
+		/// when Root or the manager calls this again once the para is offboarded, even if the para
+		/// is locked.
 		#[pallet::call_index(2)]
 		#[pallet::weight(<T as Config>::WeightInfo::deregister())]
 		pub fn deregister(origin: OriginFor<T>, id: ParaId) -> DispatchResult {
+			if let Some(info) = PendingRefunds::<T>::get(id) {
+				if ensure_signed(origin.clone()).map_or(true, |who| who != info.manager) {
+					ensure_root(origin)?;
+				}
+				ensure!(!paras::Pallet::<T>::is_offboarding(id), Error::<T>::CannotDeregister);
+
+				PendingRefunds::<T>::remove(id);
+				<T as Config>::Currency::unreserve(&info.manager, info.deposit);
+				Self::deposit_event(Event::<T>::Deregistered { para_id: id });
+				return Ok(());
+			}
+
 			Self::ensure_root_para_or_owner(origin, id)?;
 			Self::do_deregister(id)
 		}
@@ -471,7 +489,7 @@ pub mod pallet {
 			new_head: HeadData,
 		) -> DispatchResult {
 			Self::ensure_root_para_or_owner(origin, para)?;
-			ensure!(paras::Pallet::<T>::lifecycle(para).is_some(), Error::<T>::NotRegistered);
+			ensure!(paras::Pallet::<T>::is_valid_para(para), Error::<T>::NotRegistered);
 			ensure!(
 				new_head.0.len() <=
 					configuration::ActiveConfig::<T>::get().max_head_data_size as usize,
@@ -636,11 +654,7 @@ impl<T: Config> registrar_primitives::ParachainRegistrar for Pallet<T> {
 			) {
 				return Ok(());
 			}
-			Self::do_deregister(id)?;
-			// Registered with a zero deposit, the control plane holds the real one. Keeping the
-			// entry would leave `is_registered` true after offboarding.
-			Paras::<T>::remove(id);
-			Ok(())
+			Self::do_deregister(id)
 		})
 	}
 
@@ -828,13 +842,17 @@ impl<T: Config> Pallet<T> {
 
 	/// Deregister a Para Id, freeing all data returning any deposit.
 	///
-	/// An on-demand parachain is only scheduled for offboarding and keeps its deposit. Once
-	/// offboarded, deregistering it again returns the deposit.
+	/// An on-demand parachain is only scheduled for offboarding and its deposit is moved to
+	/// [`PendingRefunds`] until it is offboarded.
 	fn do_deregister(id: ParaId) -> DispatchResult {
 		match paras::Pallet::<T>::lifecycle(id) {
 			Some(ParaLifecycle::Parathread) => {
 				polkadot_runtime_parachains::schedule_para_cleanup::<T>(id)
 					.map_err(|_| Error::<T>::CannotDeregister)?;
+				// Taken out of `Paras`, so the manager can not register the ID again.
+				if let Some(info) = Paras::<T>::take(&id).filter(|info| !info.deposit.is_zero()) {
+					PendingRefunds::<T>::insert(id, info);
+				}
 			},
 			None => {
 				if let Some(info) = Paras::<T>::take(&id) {
