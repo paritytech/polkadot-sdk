@@ -259,6 +259,7 @@ disabled.
 ```rust
 trait SpecMsgApi {
   fn outbound_messages() -> Vec<(StreamId, Vec<Payload>)>;
+  fn outbound_frontiers() -> Vec<(StreamId, MmrFrontier)>;
   fn consumed_streams() -> ConsumedStreams;
   fn max_touched_streams() -> u32;
   fn consumption_record() -> ConsumptionRecord;
@@ -283,6 +284,8 @@ struct Interval {
 
 - `outbound_messages()` returns every stream written during the block in key order, with payloads in
   position order.
+- `outbound_frontiers()` returns the frontier of every stream in the `StreamsRoot` trie after the
+  block's sends, in key order. A node without earlier state seeds its archive from it.
 - `outbound_up_to()` exposes the latest applied `up_to` per outbound channel so archive nodes can
   prune acknowledged payloads at finalized blocks while keeping the frontier to serve proofs.
 
@@ -445,9 +448,10 @@ authenticity under `under`.
 - Serving nodes archive `outbound_messages()` for every imported block across all forks, verifying
   the recomputed `StreamsRoot` against the block's `SPMS` digest. Nodes serve verified blocks
   immediately without waiting for JAM accumulation.
-- If a node lacks historical data (e.g., after warp sync), it fetches missing leaves from peer
-  servers on its own chain, verifies them against its own digests, and responds with
-  `OutsideHorizon` until caught up.
+- A node that lacks earlier state (e.g., after warp sync) seeds its archive from
+  `outbound_frontiers()` at its latest finalized block. It then fetches the retained leaves below
+  those frontiers from peer servers on its own chain, verifies them against its own digests, and
+  responds with `OutsideHorizon` for them until caught up.
 - Archive nodes must retain:
   - All roots in their chain's settlement ring at the latest finalized JAM block, plus all
     `StreamsRoot`s for archived blocks above finalized height (and trie nodes needed to serve
