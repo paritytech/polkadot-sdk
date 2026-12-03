@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796315905217,
+  "lastUpdate": 1796337201526,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -277247,6 +277247,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 2380609315,
             "range": "± 20912956",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "14218860+iulianbarbu@users.noreply.github.com",
+            "name": "Iulian Barbu",
+            "username": "iulianbarbu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "6c55b84ce2daa6f6e91b83b5d5f96c90207e9661",
+          "message": "sync-templates: sign the commits of the sync PRs (#14100)\n\nThe template repositories inherit the organization ruleset \"Allow only\nsigned commits\" since 2026-10-20.\nThe sync workflow creates its commit with\n`peter-evans/create-pull-request` v5, which does not sign it.\nA sync PR with an unsigned commit cannot be merged, also not with a\nsquash merge.\n\nThis PR sets `sign-commits: true` on both \"Create PR\" steps.\nWith the GitHub App token that the workflow already uses, the action\ncreates the commit through the GitHub API, and GitHub signs it as the\napp.\nThe option exists since v7, so the action moves from v5 to v8.1.3.\n\nNotes:\n\n- The author of the sync commit is now the app, not the user who\ndispatched the workflow.\n- Not tested. The test is the next dispatch of the workflow.\n\nSigned-off-by: Iulian Barbu <iulian.barbu@parity.io>",
+          "timestamp": "2026-12-03T21:23:54Z",
+          "tree_id": "aa25ca92ccdc438e89d29fac1a117ac4619003f8",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/6c55b84ce2daa6f6e91b83b5d5f96c90207e9661"
+        },
+        "date": 1796337160246,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 4061374,
+            "range": "± 24699",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 300762,
+            "range": "± 3038",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 3862473,
+            "range": "± 29830",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 378253,
+            "range": "± 6523",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 4942952,
+            "range": "± 46784",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 890835,
+            "range": "± 10956",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 10387832,
+            "range": "± 35557",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 4809113,
+            "range": "± 43765",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 43641012,
+            "range": "± 493501",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 37256472,
+            "range": "± 425295",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 350126452,
+            "range": "± 3828129",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 299474241,
+            "range": "± 2214222",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 2544078895,
+            "range": "± 13764687",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 2295184296,
+            "range": "± 29242812",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 3413355,
+            "range": "± 30382",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 1932217,
+            "range": "± 16219",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 3638001,
+            "range": "± 42882",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 2037529,
+            "range": "± 13482",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 4194809,
+            "range": "± 18360",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2319109,
+            "range": "± 9994",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 7832719,
+            "range": "± 28485",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 5377078,
+            "range": "± 41271",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 38347645,
+            "range": "± 248226",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 36804353,
+            "range": "± 433445",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 314591448,
+            "range": "± 2366459",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 284721476,
+            "range": "± 2302732",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 2600357056,
+            "range": "± 29850200",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 2363602483,
+            "range": "± 18342683",
             "unit": "ns/iter"
           }
         ]
