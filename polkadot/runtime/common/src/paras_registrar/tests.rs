@@ -154,6 +154,55 @@ fn schedule_code_upgrade_validates_code() {
 }
 
 #[test]
+fn set_current_head_validates_para_and_head_size() {
+	new_test_ext().execute_with(|| {
+		let para_id = LOWEST_PUBLIC_ID;
+
+		assert_noop!(
+			mock::Registrar::set_current_head(
+				RuntimeOrigin::root(),
+				para_id,
+				test_genesis_head(32)
+			),
+			Error::<Test>::NotRegistered
+		);
+
+		// Only reserved, unknown to `paras`.
+		assert_ok!(mock::Registrar::reserve(RuntimeOrigin::signed(1)));
+		assert_noop!(
+			mock::Registrar::set_current_head(
+				RuntimeOrigin::signed(1),
+				para_id,
+				test_genesis_head(32),
+			),
+			Error::<Test>::NotRegistered
+		);
+
+		assert_ok!(mock::Registrar::register(
+			RuntimeOrigin::signed(1),
+			para_id,
+			test_genesis_head(32),
+			test_validation_code(32),
+		));
+
+		assert_noop!(
+			mock::Registrar::set_current_head(
+				RuntimeOrigin::root(),
+				para_id,
+				test_genesis_head(max_head_size() as usize + 1),
+			),
+			Error::<Test>::HeadDataTooLarge
+		);
+
+		assert_ok!(mock::Registrar::set_current_head(
+			RuntimeOrigin::root(),
+			para_id,
+			test_genesis_head(max_head_size() as usize),
+		));
+	});
+}
+
+#[test]
 fn register_handles_basic_errors() {
 	new_test_ext().execute_with(|| {
 		let para_id = LOWEST_PUBLIC_ID;
@@ -256,8 +305,12 @@ fn deregister_works() {
 		run_to_session(START_SESSION_INDEX + 2);
 		assert!(Parachains::is_parathread(para_id));
 		assert_ok!(mock::Registrar::deregister(RuntimeOrigin::root(), para_id,));
+		let deposit = Balances::reserved_balance(&1);
+		assert!(deposit > 0);
 		run_to_session(START_SESSION_INDEX + 4);
 		assert!(paras::Pallet::<Test>::lifecycle(para_id).is_none());
+		assert_eq!(Balances::reserved_balance(&1), deposit);
+		assert_ok!(mock::Registrar::deregister(RuntimeOrigin::signed(1), para_id));
 		assert_eq!(Balances::reserved_balance(&1), 0);
 	});
 }

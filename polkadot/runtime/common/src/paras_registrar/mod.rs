@@ -311,7 +311,8 @@ pub mod pallet {
 		/// Deregister a Para Id, freeing all data and returning any deposit.
 		///
 		/// The caller must be Root, the `para` owner, or the `para` itself. The para must be an
-		/// on-demand parachain.
+		/// on-demand parachain. It is scheduled for offboarding and the deposit is only returned
+		/// by calling this again once the para is offboarded.
 		#[pallet::call_index(2)]
 		#[pallet::weight(<T as Config>::WeightInfo::deregister())]
 		pub fn deregister(origin: OriginFor<T>, id: ParaId) -> DispatchResult {
@@ -470,6 +471,12 @@ pub mod pallet {
 			new_head: HeadData,
 		) -> DispatchResult {
 			Self::ensure_root_para_or_owner(origin, para)?;
+			ensure!(paras::Pallet::<T>::lifecycle(para).is_some(), Error::<T>::NotRegistered);
+			ensure!(
+				new_head.0.len() <=
+					configuration::ActiveConfig::<T>::get().max_head_data_size as usize,
+				Error::<T>::HeadDataTooLarge
+			);
 			polkadot_runtime_parachains::set_current_head::<T>(para, new_head);
 			Ok(())
 		}
@@ -629,7 +636,11 @@ impl<T: Config> registrar_primitives::ParachainRegistrar for Pallet<T> {
 			) {
 				return Ok(());
 			}
-			Self::do_deregister(id)
+			Self::do_deregister(id)?;
+			// Registered with a zero deposit, the control plane holds the real one. Keeping the
+			// entry would leave `is_registered` true after offboarding.
+			Paras::<T>::remove(id);
+			Ok(())
 		})
 	}
 
@@ -816,17 +827,21 @@ impl<T: Config> Pallet<T> {
 	}
 
 	/// Deregister a Para Id, freeing all data returning any deposit.
+	///
+	/// An on-demand parachain is only scheduled for offboarding and keeps its deposit. Once
+	/// offboarded, deregistering it again returns the deposit.
 	fn do_deregister(id: ParaId) -> DispatchResult {
 		match paras::Pallet::<T>::lifecycle(id) {
-			// Para must be a parathread (on-demand parachain), or not exist at all.
-			Some(ParaLifecycle::Parathread) | None => {},
+			Some(ParaLifecycle::Parathread) => {
+				polkadot_runtime_parachains::schedule_para_cleanup::<T>(id)
+					.map_err(|_| Error::<T>::CannotDeregister)?;
+			},
+			None => {
+				if let Some(info) = Paras::<T>::take(&id) {
+					<T as Config>::Currency::unreserve(&info.manager, info.deposit);
+				}
+			},
 			_ => return Err(Error::<T>::NotParathread.into()),
-		}
-		polkadot_runtime_parachains::schedule_para_cleanup::<T>(id)
-			.map_err(|_| Error::<T>::CannotDeregister)?;
-
-		if let Some(info) = Paras::<T>::take(&id) {
-			<T as Config>::Currency::unreserve(&info.manager, info.deposit);
 		}
 
 		PendingSwap::<T>::remove(id);

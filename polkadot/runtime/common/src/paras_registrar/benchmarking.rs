@@ -197,8 +197,9 @@ mod benchmarks {
 
 	#[benchmark]
 	fn set_current_head(b: Linear<1, MAX_HEAD_DATA_SIZE>) -> Result<(), BenchmarkError> {
+		configuration::ActiveConfig::<T>::mutate(|c| c.max_head_data_size = MAX_HEAD_DATA_SIZE);
 		let new_head = HeadData(vec![0; b as usize]);
-		let para_id = ParaId::from(1000);
+		let para_id = register_para::<T>(LOWEST_PUBLIC_ID.into());
 
 		#[extrinsic_call]
 		_(RawOrigin::Root, para_id, new_head);
