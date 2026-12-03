@@ -115,7 +115,7 @@ struct JamTrie {
 	nodes: Vec<jam_helpers::ProofNode>,
 	/// Values too large to sit inside their leaf.
 	values: Vec<(jam_helpers::StateKey, Vec<u8>)>,
-	root: jam_helpers::Hash,
+	root: [u8; 32],
 }
 
 impl JamTrie {
@@ -131,7 +131,7 @@ impl JamTrie {
 		&mut self,
 		depth: usize,
 		entries: &[(jam_helpers::StateKey, Vec<u8>)],
-	) -> jam_helpers::Hash {
+	) -> [u8; 32] {
 		match entries {
 			[] => [0u8; 32],
 			[(key, value)] => self.push(jam_leaf_node(key, value)),
@@ -145,7 +145,7 @@ impl JamTrie {
 		}
 	}
 
-	fn push(&mut self, node: jam_helpers::ProofNode) -> jam_helpers::Hash {
+	fn push(&mut self, node: jam_helpers::ProofNode) -> [u8; 32] {
 		let hash = jam_helpers::blake2_256(&node);
 		self.nodes.push(node);
 		hash
@@ -173,7 +173,7 @@ fn jam_leaf_node(key: &jam_helpers::StateKey, value: &[u8]) -> jam_helpers::Proo
 	node
 }
 
-fn jam_branch_node(left: &jam_helpers::Hash, right: &jam_helpers::Hash) -> jam_helpers::ProofNode {
+fn jam_branch_node(left: &[u8; 32], right: &[u8; 32]) -> jam_helpers::ProofNode {
 	let mut node = [0u8; 64];
 	node[..32].copy_from_slice(left);
 	node[32..].copy_from_slice(right);
@@ -268,7 +268,8 @@ fn absent_para_info_keeps_the_segment() {
 fn absent_para_info_in_carried_proof_keeps_the_segment() {
 	let other_para_key = jam_helpers::service_value_state_key(
 		jam_helpers::PARACHAIN_SERVICE_ID,
-		&jam_helpers::para_info_key(jam_helpers::types::ParaId::from(PARA_ID + 1)),
+		&jam_helpers::StorageKey::Parachains
+			.para_key(jam_helpers::types::ParaId::from(PARA_ID + 1)),
 	);
 	let other = para_info(block_hash(1).as_bytes(), None, None);
 	let trie = JamTrie::new(vec![(other_para_key, other.encode())]);
@@ -572,7 +573,7 @@ fn feedback_reads_this_paras_log() {
 	];
 	let log_key = jam_helpers::service_value_state_key(
 		jam_helpers::PARACHAIN_SERVICE_ID,
-		&jam_helpers::para_log_key(jam_helpers::types::ParaId::from(PARA_ID)),
+		&jam_helpers::StorageKey::ParachainLog.para_key(jam_helpers::types::ParaId::from(PARA_ID)),
 	);
 
 	new_test_ext().execute_with(|| {

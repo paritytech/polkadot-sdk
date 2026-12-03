@@ -24,7 +24,7 @@ use parachain_service_core::{log::AccumulateLog, types::MessageId, LogEntry, Par
 /// Decode a `parachain_log` value, requiring the whole slice to be consumed.
 ///
 /// Split out from the state read so the ABI decode is testable without a JAM host: the bytes the
-/// service stores under `para_log_key` are exactly what this takes.
+/// service stores under `StorageKey::ParachainLog` are exactly what this takes.
 pub fn decode_parachain_log(raw: &[u8]) -> Option<ParachainLog> {
 	let mut slice = raw;
 	let decoded = <ParachainLog as Decode>::decode(&mut slice).ok()?;
@@ -80,7 +80,7 @@ pub fn read_parachain_log<T: crate::Config>() -> Option<ParachainLog> {
 	let para_id = parachain_service_core::types::ParaId::from(u32::from(T::SelfParaId::get()));
 	let key = parachain_service_core::service_value_state_key(
 		parachain_service_core::PARACHAIN_SERVICE_ID,
-		&parachain_service_core::para_log_key(para_id),
+		&parachain_service_core::StorageKey::ParachainLog.para_key(para_id),
 	);
 	cumulus_jam_state_reader::jam_state::jam_state_read(key)
 		.and_then(|raw| decode_parachain_log(&raw))
