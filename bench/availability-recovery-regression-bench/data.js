@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796314039831,
+  "lastUpdate": 1796316733156,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "pgherveou@gmail.com",
-            "name": "PG Herveou",
-            "username": "pgherveou"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "6ce30ddd18ecdeb59acbfaec105f6b2352bf696c",
-          "message": "pallet-revive: map account in prepare_dry_run (#12225)\n\n- Map the origin account in `prepare_dry_run` when it is not already\nmapped, so dry-running contract calls/instantiations does not fail with\n`AccountUnmapped` for callers that never registered a mapping (e.g fresh\nproduct account that does not exist on chain yet)\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-28T17:57:51Z",
-          "tree_id": "10b73d6208904d40c645c9018b51ecdda27cec67",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/6ce30ddd18ecdeb59acbfaec105f6b2352bf696c"
-        },
-        "date": 1779996668664,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 10.886209732866668,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.13889644193333334,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.11914344296666668,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "alistair.singh7@gmail.com",
+            "name": "Alistair Singh",
+            "username": "alistair-singh"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "857a3b050f6f25fb6d9c6d2b1cb9dab5721cc0b2",
+          "message": "Snowbridge: V1 inbound queue fee-fronting liveness tests (#13920)\n\n## Description\n\nUpstreams Snowbridge V1 inbound-queue liveness coverage that so far only\nexisted in\npolkadot-fellows/runtimes#1352, so regressions are caught here before\nruntimes are bumped.\n\nSince #12569, the teleported Asset Hub execution fee is burned from the\nrelayer's Bridge Hub account,\nand the Asset Hub sovereign reimburses the relayer best-effort. #12569\ntests the relayer-underfunded\nand sovereign-empty cases. This PR adds the remaining edge cases:\n\n### `snowbridge-pallet-inbound-queue` unit tests\n- `test_submit_fails_when_relayer_and_sovereign_are_underfunded`: if\nneither the relayer nor the\nsovereign can cover the fee, `submit` fails with\n`TokenError::FundsUnavailable` and changes no\nstorage (nonce and balances untouched). Once the relayer is topped up,\nthe same message is accepted,\n  so the channel is not stalled.\n\n### Bridge Hub Westend emulated tests\n-\n`send_eth_asset_from_ethereum_fails_when_relayer_and_sovereign_are_underfunded`:\nthe same scenario\n  end-to-end against the Westend runtime (ported from fellows#1352).\n-\n`send_eth_asset_from_ethereum_ignores_reimbursement_below_existential_deposit`:\nthe sovereign holds\nonly dust above its ED, and a fresh relayer is reaped after fronting\nexactly the fee. The\nreimbursement is below ED and fails, but the message is still processed:\nthe nonce advances, the XCM\n  is sent to Asset Hub, and neither account is charged beyond the burn.\n\nSupporting helpers in the emulated tests: `send_inbound_message_from`\n(submit from any relayer), plus\nhelpers for channel nonce, balances, gateway setup and a rollback dry\nrun that measures the burned fee.\n\n## Integration\n\nNo runtime or API changes. Tests only.\n\n---------\n\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-03T15:17:21Z",
+          "tree_id": "8251e910c4d54d766dbe013cf39311ae46b86722",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/857a3b050f6f25fb6d9c6d2b1cb9dab5721cc0b2"
+        },
+        "date": 1796316698590,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.12991121633333333,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 11.108713328733334,
             "unit": "seconds"
           }
         ]
