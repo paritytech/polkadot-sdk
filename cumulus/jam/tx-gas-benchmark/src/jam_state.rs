@@ -9,9 +9,9 @@
 //! node.
 
 use parachain_service_core::{
-	blake2_256, para_info_key, service_value_state_key,
+	blake2_256, service_value_state_key,
 	types::{HeadData, ParaId, ValidationCodeRef},
-	ParaInfo, ProofNode, StateKey, StateProof, PARACHAIN_SERVICE_ID,
+	ParaInfo, ProofNode, StateKey, StateProof, StorageKey, PARACHAIN_SERVICE_ID,
 };
 
 type Hash = [u8; 32];
@@ -49,7 +49,7 @@ impl JamState {
 		Trie::new(vec![(
 			service_value_state_key(
 				PARACHAIN_SERVICE_ID,
-				&para_info_key(ParaId::from(entries.para_id)),
+				&StorageKey::Parachains.para_key(ParaId::from(entries.para_id)),
 			),
 			codec::Encode::encode(&para_info),
 		)])
