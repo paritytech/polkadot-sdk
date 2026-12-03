@@ -111,6 +111,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "alloca"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e5a7d05ea6aea7e9e64d25b9156ba2fee3fdd659e34e41063cd2fc7cd020d7f4"
+dependencies = [
+ "cc",
+]
+
+[[package]]
 name = "allocator-api2"
 version = "0.2.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2577,7 +2586,7 @@ name = "binary-merkle-tree"
 version = "13.0.0"
 dependencies = [
  "array-bytes 6.2.2",
- "hash-db",
+ "hash-db 0.17.0",
  "log",
  "parity-scale-codec",
  "sp-core 28.0.0",
@@ -2590,7 +2599,7 @@ version = "16.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6d867f1ffee8b07e7bee466f4f33a043b91f868f5c7b1d22d8a02f86e92bee8"
 dependencies = [
- "hash-db",
+ "hash-db 0.16.0",
  "log",
  "parity-scale-codec",
 ]
@@ -3116,7 +3125,7 @@ version = "0.7.0"
 dependencies = [
  "frame-support",
  "frame-system",
- "hash-db",
+ "hash-db 0.17.0",
  "hex-literal",
  "impl-trait-for-tuples",
  "num-traits",
@@ -3130,7 +3139,7 @@ dependencies = [
  "sp-std 14.0.0",
  "sp-trie 29.0.0",
  "tracing",
- "trie-db 0.32.0",
+ "trie-db 0.33.0",
 ]
 
 [[package]]
@@ -4752,26 +4761,24 @@ dependencies = [
 
 [[package]]
 name = "criterion"
-version = "0.5.1"
+version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f2b12d017a929603d80db1831cd3a24082f8137ce19c69e6447f54f5fc8d692f"
+checksum = "950046b2aa2492f9a536f5f4f9a3de7b9e2476e575e05bd6c333371add4d98f3"
 dependencies = [
+ "alloca",
  "anes",
  "cast",
  "ciborium",
  "clap",
  "criterion-plot",
- "futures",
- "is-terminal",
- "itertools 0.10.5",
+ "itertools 0.13.0",
  "num-traits",
- "once_cell",
  "oorandom",
+ "page_size",
  "plotters",
  "rayon",
  "regex",
  "serde",
- "serde_derive",
  "serde_json",
  "tinytemplate",
  "tokio",
@@ -4780,12 +4787,12 @@ dependencies = [
 
 [[package]]
 name = "criterion-plot"
-version = "0.5.0"
+version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6b50826342786a51a89e2da3a28f1c32b06e387201bc2d19791f622c673706b1"
+checksum = "d8d80a2f4f5b554395e47b5d8305bc3d27813bacb73493eb1001e8f76dae29ea"
 dependencies = [
  "cast",
- "itertools 0.10.5",
+ "itertools 0.13.0",
 ]
 
 [[package]]
@@ -4935,6 +4942,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "cumulus-aura-authorizer-utils"
+version = "0.1.0"
+dependencies = [
+ "binary-merkle-tree 13.0.0",
+ "blake2b_simd",
+ "hash-db 0.17.0",
+ "hash256-std-hasher",
+ "jam-codec",
+ "jam-types",
+ "parity-scale-codec",
+ "polkadot-parachain-primitives",
+ "primitive-types 0.13.1",
+ "sp-crypto-hashing 0.1.0",
+]
+
+[[package]]
 name = "cumulus-client-bootnodes"
 version = "0.1.0"
 dependencies = [
@@ -4944,7 +4967,6 @@ dependencies = [
  "cumulus-relay-chain-interface",
  "futures",
  "hex",
- "ip_network",
  "log",
  "num-traits",
  "parity-scale-codec",
@@ -5339,6 +5361,7 @@ dependencies = [
  "cumulus-primitives-core",
  "cumulus-primitives-parachain-inherent",
  "cumulus-primitives-proof-size-hostfunction",
+ "cumulus-primitives-spec-messaging",
  "cumulus-test-client",
  "cumulus-test-relay-sproof-builder",
  "derive-where",
@@ -5379,7 +5402,7 @@ dependencies = [
  "sp-version 29.0.0",
  "staging-xcm",
  "staging-xcm-builder",
- "trie-db 0.32.0",
+ "trie-db 0.33.0",
  "trie-standardmap",
 ]
 
@@ -5524,6 +5547,7 @@ dependencies = [
 name = "cumulus-primitives-core"
 version = "0.7.0"
 dependencies = [
+ "cumulus-primitives-spec-messaging",
  "parity-scale-codec",
  "polkadot-core-primitives",
  "polkadot-parachain-primitives",
@@ -5632,6 +5656,23 @@ dependencies = [
  "staging-xcm",
  "staging-xcm-builder",
  "staging-xcm-executor",
+]
+
+[[package]]
+name = "cumulus-proof-size-hostfunction-fuzz"
+version = "0.0.0"
+dependencies = [
+ "arbitrary",
+ "cumulus-primitives-proof-size-hostfunction",
+ "libfuzzer-sys",
+ "log",
+ "parity-scale-codec",
+ "sp-core 28.0.0",
+ "sp-externalities 0.25.0",
+ "sp-io 30.0.0",
+ "sp-state-machine 0.35.0",
+ "sp-tracing 16.0.0",
+ "sp-trie 29.0.0",
 ]
 
 [[package]]
@@ -8675,6 +8716,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8e7d7786361d7425ae2fe4f9e407eb0efaa0840f5212d109cc018c40c35c6ab4"
 
 [[package]]
+name = "hash-db"
+version = "0.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b8f310bc3dffea73a56cd6d9e0cf9dab130e6f117d47903f382b962eb96886da"
+
+[[package]]
 name = "hash256-std-hasher"
 version = "0.15.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10408,11 +10455,11 @@ dependencies = [
 
 [[package]]
 name = "keccak-hasher"
-version = "0.16.0"
+version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "19ea4653859ca2266a86419d3f592d3f22e7a854b482f99180d2498507902048"
+checksum = "ad8b6cc598f0404da48cd81d6f34b207f67fc428aea020c55d0465ceb2135ce8"
 dependencies = [
- "hash-db",
+ "hash-db 0.17.0",
  "hash256-std-hasher",
  "tiny-keccak",
 ]
@@ -10441,8 +10488,6 @@ dependencies = [
  "parity-scale-codec",
  "polkadot-sdk",
  "primitive-types 0.13.1",
- "rand 0.8.8",
- "rand_pcg 0.3.1",
  "registrar-primitives",
  "scale-info",
  "serde_json",
@@ -11662,7 +11707,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7e300c54e3239a86f9c61cc63ab0f03862eb40b1c6e065dc6fd6ceaeff6da93d"
 dependencies = [
  "foldhash 0.1.5",
- "hash-db",
+ "hash-db 0.16.0",
+ "hashbrown 0.15.3",
+]
+
+[[package]]
+name = "memory-db"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69736002c0e8dab5d44bcdc06144ebc0160ac56316eb6546670de562d4e02b93"
+dependencies = [
+ "foldhash 0.2.0",
+ "hash-db 0.17.0",
  "hashbrown 0.15.3",
 ]
 
@@ -12196,7 +12252,7 @@ dependencies = [
  "derive_more 0.99.17",
  "fs_extra",
  "futures",
- "hash-db",
+ "hash-db 0.17.0",
  "kitchensink-runtime",
  "kvdb",
  "kvdb-rocksdb",
@@ -12756,6 +12812,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "page_size"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "30d5b2194ed13191c1999ae0704b7839fb18384fa22e49b57eeaa97d79ce40da"
+dependencies = [
+ "libc",
+ "winapi",
+]
+
+[[package]]
 name = "pallet-accumulate-and-forward"
 version = "0.1.0"
 dependencies = [
@@ -12952,7 +13018,6 @@ dependencies = [
  "sp-core 28.0.0",
  "sp-io 30.0.0",
  "sp-runtime 31.0.1",
- "sp-std 14.0.0",
 ]
 
 [[package]]
@@ -13702,7 +13767,6 @@ dependencies = [
  "sp-core 28.0.0",
  "sp-io 30.0.0",
  "sp-runtime 31.0.1",
- "sp-std 14.0.0",
  "sp-tracing 16.0.0",
  "staging-xcm",
  "staging-xcm-builder",
@@ -14241,7 +14305,6 @@ dependencies = [
  "sp-keyring",
  "sp-keystore 0.34.0",
  "sp-runtime 31.0.1",
- "sp-std 14.0.0",
 ]
 
 [[package]]
@@ -14540,32 +14603,6 @@ dependencies = [
  "sp-arithmetic 23.0.0",
  "sp-io 30.0.0",
  "sp-runtime 31.0.1",
-]
-
-[[package]]
-name = "pallet-oracle"
-version = "1.0.0"
-dependencies = [
- "frame-benchmarking",
- "frame-support",
- "frame-system",
- "impl-trait-for-tuples",
- "parity-scale-codec",
- "scale-info",
- "serde",
- "sp-application-crypto 30.0.0",
- "sp-io 30.0.0",
- "sp-runtime 31.0.1",
-]
-
-[[package]]
-name = "pallet-oracle-runtime-api"
-version = "1.0.0"
-dependencies = [
- "parity-scale-codec",
- "scale-info",
- "sp-api 26.0.0",
- "sp-std 14.0.0",
 ]
 
 [[package]]
@@ -15907,6 +15944,7 @@ dependencies = [
  "frame-system",
  "pallet-balances",
  "pallet-revive",
+ "pallet-revive-fixtures",
  "pallet-timestamp",
  "pallet-vesting",
  "parity-scale-codec",
@@ -15914,6 +15952,7 @@ dependencies = [
  "sp-core 28.0.0",
  "sp-io 30.0.0",
  "sp-runtime 31.0.1",
+ "test-case",
 ]
 
 [[package]]
@@ -16042,6 +16081,7 @@ dependencies = [
  "staging-xcm",
  "staging-xcm-builder",
  "staging-xcm-executor",
+ "test-case",
  "tracing",
  "xcm-simulator",
 ]
@@ -16914,9 +16954,9 @@ dependencies = [
 
 [[package]]
 name = "polkadot-ckb-merkle-mountain-range"
-version = "0.8.3"
+version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8abce4345790bc05f0dc56f55d8c6083bae43b58d0d96fd79d7e3aa99571ca1a"
+checksum = "a7981f73d570c8a4ef66f433f0b2060827f31130e2b9dbb8ac3f0983d3778d93"
 dependencies = [
  "cfg-if",
  "itertools 0.10.5",
@@ -18165,7 +18205,6 @@ dependencies = [
 name = "polkadot-sdk"
 version = "0.1.0"
 dependencies = [
- "asset-test-utils",
  "assets-common",
  "binary-merkle-tree 13.0.0",
  "bp-header-chain",
@@ -18178,8 +18217,8 @@ dependencies = [
  "bp-xcm-bridge-hub",
  "bp-xcm-bridge-hub-router",
  "bridge-hub-common",
- "bridge-hub-test-utils",
  "bridge-runtime-common",
+ "cumulus-aura-authorizer-utils",
  "cumulus-client-bootnodes",
  "cumulus-client-cli",
  "cumulus-client-collator",
@@ -18216,7 +18255,6 @@ dependencies = [
  "cumulus-relay-chain-rpc-interface",
  "cumulus-relay-chain-streams",
  "cumulus-test-relay-sproof-builder",
- "emulated-integration-tests-common",
  "ethereum-standards",
  "fork-tree",
  "fp-coretime",
@@ -18236,7 +18274,6 @@ dependencies = [
  "frame-system-benchmarking",
  "frame-system-rpc-runtime-api",
  "frame-try-runtime",
- "generate-bags",
  "mmr-gadget",
  "mmr-rpc",
  "pallet-accumulate-and-forward",
@@ -18313,8 +18350,6 @@ dependencies = [
  "pallet-offences",
  "pallet-offences-benchmarking",
  "pallet-on-demand-para",
- "pallet-oracle",
- "pallet-oracle-runtime-api",
  "pallet-paged-list",
  "pallet-parameters",
  "pallet-pgas-allowance",
@@ -18372,7 +18407,6 @@ dependencies = [
  "pallet-xcm-precompiles",
  "parachains-common",
  "parachains-common-types",
- "parachains-runtimes-test-utils",
  "polkadot-approval-distribution",
  "polkadot-availability-bitfield-distribution",
  "polkadot-availability-distribution",
@@ -21575,7 +21609,6 @@ dependencies = [
  "futures",
  "futures-timer",
  "hex",
- "ip_network",
  "linked_hash_set",
  "log",
  "parity-scale-codec",
@@ -21829,7 +21862,7 @@ version = "0.35.0"
 dependencies = [
  "array-bytes 6.2.2",
  "criterion",
- "hash-db",
+ "hash-db 0.17.0",
  "kitchensink-runtime",
  "kvdb",
  "kvdb-memorydb",
@@ -22007,6 +22040,7 @@ dependencies = [
  "sc-network-sync",
  "sc-network-test",
  "sc-network-types 0.10.0",
+ "sc-transaction-pool-api 28.0.0",
  "sc-utils 14.0.0",
  "serde",
  "sp-api 26.0.0",
@@ -25389,11 +25423,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "sp-additional-data"
+version = "0.1.0"
+dependencies = [
+ "parity-scale-codec",
+ "sp-core 28.0.0",
+ "sp-crypto-hashing 0.1.0",
+ "sp-externalities 0.25.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "sp-runtime-interface 24.0.0",
+]
+
+[[package]]
 name = "sp-api"
 version = "26.0.0"
 dependencies = [
  "docify",
- "hash-db",
+ "hash-db 0.17.0",
  "log",
  "parity-scale-codec",
  "scale-info",
@@ -25417,7 +25464,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cb0e3d2391cbfaf3f5a00544763b1d9c803f9820ff97303ac8bf811f2b7c975e"
 dependencies = [
  "docify",
- "hash-db",
+ "hash-db 0.16.0",
  "log",
  "parity-scale-codec",
  "scale-info",
@@ -25778,7 +25825,7 @@ dependencies = [
  "dyn-clone",
  "ed25519-zebra",
  "futures",
- "hash-db",
+ "hash-db 0.17.0",
  "hash256-std-hasher",
  "impl-serde",
  "itertools 0.11.0",
@@ -25827,7 +25874,7 @@ dependencies = [
  "dyn-clone",
  "ed25519-zebra",
  "futures",
- "hash-db",
+ "hash-db 0.16.0",
  "hash256-std-hasher",
  "impl-serde",
  "itertools 0.11.0",
@@ -25875,7 +25922,7 @@ dependencies = [
  "dyn-clone",
  "ed25519-zebra",
  "futures",
- "hash-db",
+ "hash-db 0.16.0",
  "hash256-std-hasher",
  "impl-serde",
  "itertools 0.11.0",
@@ -26558,7 +26605,9 @@ dependencies = [
  "arbitrary",
  "array-bytes 6.2.2",
  "assert_matches",
- "hash-db",
+ "foldhash 0.1.5",
+ "hash-db 0.17.0",
+ "indexmap 2.14.2",
  "log",
  "parity-scale-codec",
  "parking_lot 0.12.5",
@@ -26572,7 +26621,7 @@ dependencies = [
  "sp-trie 29.0.0",
  "thiserror 1.0.65",
  "tracing",
- "trie-db 0.32.0",
+ "trie-db 0.33.0",
 ]
 
 [[package]]
@@ -26581,7 +26630,7 @@ version = "0.53.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4baaee9d7756bef1e2c1973ab1befb15b7d0b4105a65d0b649da662225ae1692"
 dependencies = [
- "hash-db",
+ "hash-db 0.16.0",
  "log",
  "parity-scale-codec",
  "parking_lot 0.12.5",
@@ -26747,9 +26796,9 @@ dependencies = [
  "array-bytes 6.2.2",
  "criterion",
  "foldhash 0.1.5",
- "hash-db",
+ "hash-db 0.17.0",
  "hashbrown 0.15.3",
- "memory-db",
+ "memory-db 0.35.0",
  "nohash-hasher",
  "parity-scale-codec",
  "parking_lot 0.12.5",
@@ -26763,8 +26812,8 @@ dependencies = [
  "thiserror 1.0.65",
  "tracing",
  "trie-bench",
- "trie-db 0.32.0",
- "trie-root",
+ "trie-db 0.33.0",
+ "trie-root 0.19.0",
  "trie-standardmap",
 ]
 
@@ -26776,9 +26825,9 @@ checksum = "b3ffd357cd03519b56f5fa274a90dde587f80914fb0f5d1f6cfae9a40aa38bf7"
 dependencies = [
  "ahash 0.8.11",
  "foldhash 0.1.5",
- "hash-db",
+ "hash-db 0.16.0",
  "hashbrown 0.15.3",
- "memory-db",
+ "memory-db 0.34.0",
  "nohash-hasher",
  "parity-scale-codec",
  "parking_lot 0.12.5",
@@ -26791,7 +26840,7 @@ dependencies = [
  "thiserror 1.0.65",
  "tracing",
  "trie-db 0.31.0",
- "trie-root",
+ "trie-root 0.18.0",
 ]
 
 [[package]]
@@ -27740,7 +27789,7 @@ dependencies = [
  "sp-runtime 31.0.1",
  "sp-state-machine 0.35.0",
  "sp-trie 29.0.0",
- "trie-db 0.32.0",
+ "trie-db 0.33.0",
 ]
 
 [[package]]
@@ -27820,7 +27869,7 @@ dependencies = [
  "substrate-test-runtime-client",
  "substrate-wasm-builder",
  "tracing",
- "trie-db 0.32.0",
+ "trie-db 0.33.0",
 ]
 
 [[package]]
@@ -29680,17 +29729,17 @@ dependencies = [
 
 [[package]]
 name = "trie-bench"
-version = "0.42.2"
+version = "0.43.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5bdf11c77ca165a25b7e22acff7c05b7888794acb84d21078305b41ab6b5f627"
+checksum = "3aafc3eb1428edbf1ea0d72effdc1b6eb0512a2917cd3f7561efe0fbcc5a04d0"
 dependencies = [
  "criterion",
- "hash-db",
+ "hash-db 0.17.0",
  "keccak-hasher",
- "memory-db",
+ "memory-db 0.35.0",
  "parity-scale-codec",
- "trie-db 0.32.0",
- "trie-root",
+ "trie-db 0.33.0",
+ "trie-root 0.19.0",
  "trie-standardmap",
 ]
 
@@ -29700,7 +29749,7 @@ version = "0.31.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a7795f2df2ef744e4ffb2125f09325e60a21d305cc3ecece0adeef03f7a9e560"
 dependencies = [
- "hash-db",
+ "hash-db 0.16.0",
  "log",
  "rustc-hex",
  "smallvec",
@@ -29708,11 +29757,11 @@ dependencies = [
 
 [[package]]
 name = "trie-db"
-version = "0.32.0"
+version = "0.33.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "559b3902fbd74c14b64ea1690792be25bd5ccd3820f8b6b6228754e00fe3c1d6"
+checksum = "fd8a7e7b10f4ca7f5659757b16f11c91df7c12a007907d7407e387e66dbd7d9a"
 dependencies = [
- "hash-db",
+ "hash-db 0.17.0",
  "log",
  "rustc-hex",
  "smallvec",
@@ -29724,16 +29773,25 @@ version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d4ed310ef5ab98f5fa467900ed906cb9232dd5376597e00fd4cba2a449d06c0b"
 dependencies = [
- "hash-db",
+ "hash-db 0.16.0",
+]
+
+[[package]]
+name = "trie-root"
+version = "0.19.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e7ec93f87fc5faa8299e06a0009a1ee286dfe6136f85665b11e1260874031da"
+dependencies = [
+ "hash-db 0.17.0",
 ]
 
 [[package]]
 name = "trie-standardmap"
-version = "0.16.0"
+version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "684aafb332fae6f83d7fe10b3fbfdbe39a1b3234c4e2a618f030815838519516"
+checksum = "1e2aeb93b9a5485e52db89ac068f53a40a20797f8ad281282b93a3cfa38a27e9"
 dependencies = [
- "hash-db",
+ "hash-db 0.17.0",
  "keccak-hasher",
 ]
 
