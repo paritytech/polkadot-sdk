@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796316775352,
+  "lastUpdate": 1796338083158,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "git@kchr.de",
-            "name": "Bastian Köcher",
-            "username": "bkchr"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "9cd6318cfd2a65da30c8c7f08b49568efd7374d6",
-          "message": "xcmp-queue: Store the bytes in the channel status (#12176)\n\nThis improves the performance of xcmp-queue by not requiring to check\nall pages individually.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Oliver Tale-Yazdi <oliver.tale-yazdi@parity.io>",
-          "timestamp": "2026-05-28T14:54:18Z",
-          "tree_id": "3e85e6615efbd60ee320f2d7abe42c82ea44b27b",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/9cd6318cfd2a65da30c8c7f08b49568efd7374d6"
-        },
-        "date": 1779986507172,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007341070773333334,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14428340606,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.02384226226,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.009876124779999983,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-store",
             "value": 0.14436274128,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "14218860+iulianbarbu@users.noreply.github.com",
+            "name": "Iulian Barbu",
+            "username": "iulianbarbu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "6c55b84ce2daa6f6e91b83b5d5f96c90207e9661",
+          "message": "sync-templates: sign the commits of the sync PRs (#14100)\n\nThe template repositories inherit the organization ruleset \"Allow only\nsigned commits\" since 2026-10-20.\nThe sync workflow creates its commit with\n`peter-evans/create-pull-request` v5, which does not sign it.\nA sync PR with an unsigned commit cannot be merged, also not with a\nsquash merge.\n\nThis PR sets `sign-commits: true` on both \"Create PR\" steps.\nWith the GitHub App token that the workflow already uses, the action\ncreates the commit through the GitHub API, and GitHub signs it as the\napp.\nThe option exists since v7, so the action moves from v5 to v8.1.3.\n\nNotes:\n\n- The author of the sync commit is now the app, not the user who\ndispatched the workflow.\n- Not tested. The test is the next dispatch of the workflow.\n\nSigned-off-by: Iulian Barbu <iulian.barbu@parity.io>",
+          "timestamp": "2026-12-03T21:23:54Z",
+          "tree_id": "aa25ca92ccdc438e89d29fac1a117ac4619003f8",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/6c55b84ce2daa6f6e91b83b5d5f96c90207e9661"
+        },
+        "date": 1796338046770,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14637211843333336,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010165182659999978,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.024441763373333335,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.00780346322,
             "unit": "seconds"
           }
         ]
