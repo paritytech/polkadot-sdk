@@ -14,7 +14,7 @@ doc:
     removed, also when indexing the finalized block fails, after an `eth-rpc` restart and for
     blocks indexed by historical sync. Best blocks at or below the finalized block are not
     indexed. Historical sync, and the backfill of finalized blocks that the finalized-block
-    subscription failed to index or did not deliver at startup or after a node reconnect, only
+    subscription failed to index, or did not deliver at startup or after a node reconnect, only
     walk back from finalized blocks. A block that lost a fork is therefore served at most until
     the block at its height is finalized, unless removing it fails, which `eth-rpc` logs.
 

@@ -4227,13 +4227,14 @@ async fn test_finalized_subscription_backfills_blocks_finalized_before_its_first
 /// A trigger aborts the insert of the block's mapping until the block is queued.
 async fn test_finalized_block_failing_to_index_is_backfilled() -> anyhow::Result<()> {
 	let (client, gap_fill_rx, pool) = create_sync_test_client_with_subscription_gap_queue().await?;
-	let cached_finalized = client.latest_finalized_block().await.block_number();
+	let cached_finalized = client.latest_finalized_block().await;
+	let cached_hash = cached_finalized.block_hash();
 	assert_eq!(
 		client.api().at_current_block().await?.block_number(),
-		cached_finalized,
+		cached_finalized.block_number(),
 		"no block may be finalized between caching the finalized block and subscribing"
 	);
-	let height = cached_finalized + 1;
+	let height = cached_finalized.block_number() + 1;
 	sqlx::query(&format!(
 		"CREATE TRIGGER fail_indexing BEFORE INSERT ON eth_to_substrate_blocks \
 		 WHEN NEW.block_number = {height} \
@@ -4247,6 +4248,12 @@ async fn test_finalized_block_failing_to_index_is_backfilled() -> anyhow::Result
 			client.subscribe_and_cache_new_blocks(SubscriptionType::FinalizedBlocks).await
 		})
 	};
+	wait_until("the finalized subscription indexed the cached finalized block", || {
+		let client = client.clone();
+		async move { client.receipt_provider().get_ethereum_hash(&cached_hash).await.is_some() }
+	})
+	.await
+	.inspect_err(|_| finalized.abort())?;
 
 	submit_evm_transfers(2).await?;
 	let failed_hash = client
