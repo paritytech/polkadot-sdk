@@ -137,7 +137,7 @@ fn other_messages_are_refused_and_not_counted() {
 		let refused = |origin: Location, message: Xcm<()>, weight, error| {
 			assert_storage_noop!(assert_eq!(run(origin, message, weight), Err(error)));
 		};
-		use ProcessMessageError::Unsupported;
+		use ProcessMessageError::{Overweight, Unsupported};
 
 		// Only a child parachain that is not a system one.
 		for origin in [
@@ -152,12 +152,13 @@ fn other_messages_are_refused_and_not_counted() {
 		}
 
 		// Heavier than allowed.
-		refused(para.clone(), message(allowed_call()), max.saturating_add(one), Unsupported);
+		let heavy = max.saturating_add(one);
+		refused(para.clone(), message(allowed_call()), heavy, Overweight(heavy));
 		// The origin must cover the whole message.
 		let mut limited = message(allowed_call());
 		limited.0[0] =
 			UnpaidExecution { weight_limit: Limited(max.saturating_sub(one)), check_origin: None };
-		refused(para.clone(), limited, max, Unsupported);
+		refused(para.clone(), limited, max, Overweight(max));
 
 		// Only as the origin itself.
 		let mut as_account = message(allowed_call());

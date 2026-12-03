@@ -255,7 +255,10 @@ impl<T: Config> ShouldExecute for AllowUnpaidTransact<T> {
 			_ => return Err(ProcessMessageError::Unsupported),
 		};
 		ensure!(!para.is_system(), ProcessMessageError::Unsupported);
-		ensure!(max_weight.all_lte(T::MaxWeight::get()), ProcessMessageError::Unsupported);
+		ensure!(
+			max_weight.all_lte(T::MaxWeight::get()),
+			ProcessMessageError::Overweight(max_weight)
+		);
 		let [UnpaidExecution { weight_limit, .. }, Transact { origin_kind, call, .. }] =
 			instructions
 		else {
@@ -266,7 +269,7 @@ impl<T: Config> ShouldExecute for AllowUnpaidTransact<T> {
 			Unlimited => true,
 			Limited(limit) => limit.all_gte(max_weight),
 		};
-		ensure!(is_covered, ProcessMessageError::Unsupported);
+		ensure!(is_covered, ProcessMessageError::Overweight(max_weight));
 
 		// The first two bytes of the call are enough to tell which call it is. Decoding it here
 		// would be one more decoding, after the one of the weigher, that the executor does not
