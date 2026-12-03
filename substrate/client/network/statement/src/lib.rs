@@ -207,8 +207,8 @@ enum PeerProtocolVersion {
 	V2,
 	/// V3: the V2 messages, between two nodes on the DHT path.
 	V3,
-	/// V3 plus messages still in development. 
-	/// 
+	/// V3 plus messages still in development.
+	///
 	/// See [`staging_enabled`].
 	VStaging,
 }
