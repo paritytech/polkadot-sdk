@@ -80,6 +80,7 @@ fn markets() -> Vec<(&'static str, StoredMarket<OrderBookParams>)> {
 fn fetch_reason(failure: &MarketFailure) -> String {
 	match failure {
 		MarketFailure::Deadline => "deadline".into(),
+		MarketFailure::Paused => "paused".into(),
 		MarketFailure::Query { error, .. } => error.to_string(),
 	}
 }

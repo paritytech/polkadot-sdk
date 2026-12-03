@@ -50,7 +50,9 @@ effect without restart, with a floor of 500 ms.
    best block.
 2. **Fetch** all queries of all markets concurrently, under one tick deadline of the tick
    interval minus 200 ms. Each request has its own timeout and response size cap. A market
-   whose queries did not all succeed by the deadline is dropped for this tick.
+   whose queries did not all succeed by the deadline is dropped for this tick. A market that
+   failed with a client error (`4xx`) is not queried for the next 60 s. Every further client
+   error doubles that pause, up to one hour, until the market is successfully fetched again.
 3. **Parse**: as soon as all responses of one market are in, call `parse` for it.
 4. **Aggregate**: at the deadline, one call to `aggregate` with the market outputs and the state
    the runtime returned last tick. It returns every registered pair with its inputs, quorum, price

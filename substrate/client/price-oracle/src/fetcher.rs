@@ -27,11 +27,13 @@ use hyper_util::{
 	client::legacy::{connect::HttpConnector, Client},
 	rt::TokioExecutor,
 };
+use parking_lot::Mutex;
 use sp_price_oracle::market::{Market, MarketId, Method, QueryTag, Request};
 use std::{
-	collections::BTreeSet,
+	collections::{BTreeMap, BTreeSet},
 	future::Future,
 	pin::Pin,
+	sync::Arc,
 	task::{Context, Poll},
 	time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -40,6 +42,12 @@ use tower_service::Service;
 
 /// Name of the query parameter added to a request to skip the cache.
 pub const SKIP_CACHE_PARAM: &str = "_";
+/// How long a market is not queried after a venue answered to one of its requests with a client
+/// error (`4xx`). The pause doubles with every further client error, up to
+/// [`MAX_CLIENT_ERROR_PAUSE`], until the market is not successfully queried again.
+pub const CLIENT_ERROR_PAUSE: Duration = Duration::from_secs(60);
+/// The longest pause of a market whose requests keep failing with a client error.
+pub const MAX_CLIENT_ERROR_PAUSE: Duration = Duration::from_secs(60 * 60);
 /// Upper bound on the combined length of the host and the path of a request, in bytes.
 pub const MAX_HOST_AND_PATH: usize = 2 * 1024;
 /// Upper bound on `max_response_bytes` of a request, whatever is configured on chain. The runtime
@@ -109,6 +117,69 @@ impl FetchError {
 pub struct Fetcher {
 	client: Client<MeteredConnector<HttpsConnector<HttpConnector>>, Full<Bytes>>,
 	scheme: &'static str,
+	/// The markets that failed with a client error and were not successfully queried since.
+	paused: Arc<Mutex<BTreeMap<MarketId, Pause>>>,
+}
+
+/// The pause of a market that failed with a client error.
+struct Pause {
+	/// The time when the market can be queried again.
+	until: Instant,
+	/// How long the market is paused if it fails with a client error again.
+	next: Duration,
+}
+
+impl Pause {
+	/// The pause after a first client error at `now`.
+	fn new(now: Instant) -> Self {
+		let mut pause = Self { until: now, next: CLIENT_ERROR_PAUSE };
+		pause.extend(now);
+		pause
+	}
+
+	/// Pause again after one more client error at `now`, for twice as long as the last time.
+	fn extend(&mut self, now: Instant) {
+		self.until = now + self.next;
+		self.next = (self.next * 2).min(MAX_CLIENT_ERROR_PAUSE);
+	}
+
+	/// Returns `true` if the pause has ended at `now`.
+	fn is_over(&self, now: Instant) -> bool {
+		self.until <= now
+	}
+}
+
+/// The pauses of the markets that failed with a client error.
+impl Fetcher {
+	/// Returns `true` if market `id` is paused and should not be queried at the moment.
+	fn is_market_paused(&self, id: MarketId) -> bool {
+		self.paused.lock().get(&id).is_some_and(|pause| !pause.is_over(Instant::now()))
+	}
+
+	/// Pause market `id` after a client error, for twice as long as after its last one.
+	fn pause_market(&self, id: MarketId) {
+		let now = Instant::now();
+		let mut paused = self.paused.lock();
+		let pause = paused
+			.entry(id)
+			.and_modify(|pause| pause.extend(now))
+			.or_insert_with(|| Pause::new(now));
+		log::debug!(
+			target: LOG_TARGET,
+			"Market {id:?} paused for {:?} after a client error",
+			pause.until - now,
+		);
+	}
+
+	/// Clear the pause of market `id`.
+	fn clear_market_pause(&self, id: MarketId) {
+		self.paused.lock().remove(&id);
+	}
+
+	/// Clear the pauses of the markets that are not among `markets`.
+	fn retain_market_pauses(&self, markets: &[Market]) {
+		self.paused.lock().retain(|id, _| markets.iter().any(|market| market.id == *id));
+	}
 }
 
 /// A decorator for a hyper connector to record metrics for every connection it opens.
@@ -201,6 +272,9 @@ pub enum MarketFailure {
 	},
 	/// Not every query of the market answered before the tick deadline.
 	Deadline,
+	/// The market was not queried: one of its requests failed with a client error and the queries
+	/// to the market were paused. The pause is not over yet.
+	Paused,
 }
 
 impl std::fmt::Display for MarketFailure {
@@ -210,6 +284,7 @@ impl std::fmt::Display for MarketFailure {
 				write!(f, "query {} to {url}: {error} after {after:?}", tag.0)
 			},
 			Self::Deadline => write!(f, "tick deadline reached"),
+			Self::Paused => write!(f, "paused after a client error"),
 		}
 	}
 }
@@ -220,7 +295,13 @@ impl MarketFailure {
 		match self {
 			Self::Query { error, .. } => error.label(),
 			Self::Deadline => "deadline",
+			Self::Paused => "paused",
 		}
+	}
+
+	/// The failure is a client error.
+	fn is_client_error(&self) -> bool {
+		matches!(self, Self::Query { error: FetchError::Status(400..=499), .. })
 	}
 }
 
@@ -236,7 +317,7 @@ impl Fetcher {
 		let client = Client::builder(TokioExecutor::new())
 			.pool_idle_timeout(POOL_IDLE_TIMEOUT)
 			.build(MeteredConnector { inner: connector, metrics });
-		Ok(Self { client, scheme: "https" })
+		Ok(Self { client, scheme: "https", paused: Default::default() })
 	}
 
 	/// A client that speaks plain HTTP, for tests against loopback servers.
@@ -287,24 +368,23 @@ impl Fetcher {
 		url.as_str().parse().map_err(|_| invalid("malformed URL"))
 	}
 
-	/// Perform `request` and return the response body.
-	pub async fn fetch(&self, request: &Request) -> Result<Vec<u8>, FetchError> {
-		let uri = Self::url_with_scheme(self.scheme, request)?;
-		self.send(uri, request).await
-	}
-
 	/// Fetch every query of every market in `markets` concurrently, until `deadline`.
 	///
 	/// A market is complete once all its queries answered successfully. Complete markets are
 	/// sent to `sink` as they complete. Returns the markets without responses, each with its
 	/// reason, once every market completed or failed, or at `deadline`, whichever comes first.
 	/// Requests still in flight at the deadline are abandoned.
+	///
+	/// A market that failed with a client error (`4xx`) is not queried for the next
+	/// [`CLIENT_ERROR_PAUSE`] and fails with [`MarketFailure::Paused`] variant. Every further
+	/// client error doubles the pause, up to [`MAX_CLIENT_ERROR_PAUSE`].
 	pub async fn fetch_markets(
 		&self,
 		markets: &[Market],
 		deadline: Instant,
 		sink: mpsc::UnboundedSender<MarketResponses>,
 	) -> Vec<(MarketId, MarketFailure)> {
+		self.retain_market_pauses(markets);
 		let mut pending: BTreeSet<MarketId> = markets.iter().map(|m| m.id).collect();
 		let mut failures = Vec::new();
 		let mut tasks: FuturesUnordered<_> =
@@ -315,9 +395,15 @@ impl Fetcher {
 				pending.remove(&id);
 				match result {
 					Ok(responses) => {
+						self.clear_market_pause(id);
 						let _ = sink.unbounded_send(responses);
 					},
-					Err(failure) => failures.push((id, failure)),
+					Err(failure) => {
+						if failure.is_client_error() {
+							self.pause_market(id);
+						}
+						failures.push((id, failure))
+					},
 				}
 			}
 		};
@@ -327,11 +413,15 @@ impl Fetcher {
 		failures
 	}
 
-	/// Fetch every query of `market`. Fails with the first query that fails.
+	/// Fetch every query of the `market`. Fails with the one of its queries fails, or querying the
+	/// market is paused.
 	async fn fetch_market(
 		&self,
 		market: &Market,
 	) -> (MarketId, Result<MarketResponses, MarketFailure>) {
+		if self.is_market_paused(market.id) {
+			return (market.id, Err(MarketFailure::Paused));
+		}
 		let queries = market.queries.iter().map(|query| async move {
 			let sent = Instant::now();
 			self.fetch(&query.request).await.map(|body| (query.tag, body)).map_err(|error| {
@@ -348,6 +438,12 @@ impl Fetcher {
 			.await
 			.map(|responses| MarketResponses { market: market.id, responses });
 		(market.id, responses)
+	}
+
+	/// Perform `request` and return the response body.
+	pub async fn fetch(&self, request: &Request) -> Result<Vec<u8>, FetchError> {
+		let uri = Self::url_with_scheme(self.scheme, request)?;
+		self.send(uri, request).await
 	}
 
 	/// Perform `request` against `uri` with the method, headers, body, timeout and response size
@@ -684,6 +780,291 @@ mod tests {
 		};
 		assert_eq!((*tag, error), (QueryTag(1), &FetchError::Status(500)));
 		assert!(url.starts_with("127.0.0.1:"), "{url}");
+	}
+
+	/// Fetch `markets` once and return how the first of them failed, if it did.
+	async fn fetch_once(fetcher: &Fetcher, markets: &[Market]) -> Option<MarketFailure> {
+		let (tx, _rx) = mpsc::unbounded();
+		let deadline = Instant::now() + Duration::from_secs(5);
+		fetcher
+			.fetch_markets(markets, deadline, tx)
+			.await
+			.pop()
+			.map(|(_, failure)| failure)
+	}
+
+	/// End the pause of market `id`, keeping how long its next pause is.
+	fn end_pause(fetcher: &Fetcher, id: u32) {
+		fetcher.paused.lock().get_mut(&MarketId(id)).unwrap().until = Instant::now();
+	}
+
+	/// How long market `id` is still paused, and how long its next pause is.
+	fn pause_of(fetcher: &Fetcher, id: u32) -> Option<(Duration, Duration)> {
+		let paused = fetcher.paused.lock();
+		paused.get(&MarketId(id)).map(|p| (p.until - Instant::now(), p.next))
+	}
+
+	#[tokio::test]
+	async fn market_is_paused_after_a_client_error() {
+		let client_error = serve(451, vec![]).await;
+		let markets = vec![market(1, &[(0, &client_error)])];
+		let fetcher = Fetcher::plain_http();
+		let failed = |failure| {
+			matches!(failure, Some(MarketFailure::Query { error: FetchError::Status(451), .. }))
+		};
+
+		// The client error pauses the market, so the next fetch does not query it.
+		assert!(failed(fetch_once(&fetcher, &markets).await));
+		assert_eq!(fetch_once(&fetcher, &markets).await, Some(MarketFailure::Paused));
+
+		// Once the pause is over the market is queried again.
+		end_pause(&fetcher, 1);
+		assert!(failed(fetch_once(&fetcher, &markets).await));
+		assert_eq!(fetch_once(&fetcher, &markets).await, Some(MarketFailure::Paused));
+	}
+
+	#[tokio::test]
+	async fn pause_doubles_with_every_client_error_up_to_the_maximum() {
+		let client_error = serve(451, vec![]).await;
+		let markets = vec![market(1, &[(0, &client_error)])];
+		let fetcher = Fetcher::plain_http();
+
+		let mut expected = CLIENT_ERROR_PAUSE;
+		// One client error more than it takes to reach the maximum.
+		for _ in 0..8 {
+			fetch_once(&fetcher, &markets).await;
+			let (left, next) = pause_of(&fetcher, 1).unwrap();
+			assert!(left <= expected && left > expected - Duration::from_secs(5), "{left:?}");
+			expected = (expected * 2).min(MAX_CLIENT_ERROR_PAUSE);
+			assert_eq!(next, expected);
+			end_pause(&fetcher, 1);
+		}
+		assert_eq!(expected, MAX_CLIENT_ERROR_PAUSE);
+	}
+
+	#[tokio::test]
+	async fn pause_starts_over_once_the_market_is_fetched() {
+		let client_error = serve(451, vec![]).await;
+		let broken = serve(500, vec![]).await;
+		let healthy = serve(200, vec![]).await;
+		let fetcher = Fetcher::plain_http();
+
+		// Two client errors: the next pause is four times the first one.
+		for _ in 0..2 {
+			fetch_once(&fetcher, &[market(1, &[(0, &client_error)])]).await;
+			end_pause(&fetcher, 1);
+		}
+		assert_eq!(pause_of(&fetcher, 1).unwrap().1, CLIENT_ERROR_PAUSE * 4);
+
+		// A failure that is not a client error changes nothing.
+		assert!(fetch_once(&fetcher, &[market(1, &[(0, &broken)])]).await.is_some());
+		assert_eq!(pause_of(&fetcher, 1).unwrap().1, CLIENT_ERROR_PAUSE * 4);
+
+		// A fetched market is forgotten, so its next client error pauses it as the first one
+		// did.
+		assert_eq!(fetch_once(&fetcher, &[market(1, &[(0, &healthy)])]).await, None);
+		assert!(pause_of(&fetcher, 1).is_none());
+		fetch_once(&fetcher, &[market(1, &[(0, &client_error)])]).await;
+		assert_eq!(pause_of(&fetcher, 1).unwrap().1, CLIENT_ERROR_PAUSE * 2);
+	}
+
+	#[tokio::test]
+	async fn pause_of_a_market_that_is_not_fetched_anymore_is_forgotten() {
+		let client_error = serve(451, vec![]).await;
+		let healthy = serve(200, vec![]).await;
+		let fetcher = Fetcher::plain_http();
+
+		fetch_once(&fetcher, &[market(1, &[(0, &client_error)])]).await;
+		assert!(pause_of(&fetcher, 1).is_some());
+		fetch_once(&fetcher, &[market(2, &[(0, &healthy)])]).await;
+		assert!(pause_of(&fetcher, 1).is_none());
+	}
+
+	#[tokio::test]
+	async fn server_error_does_not_pause_a_market() {
+		let broken = serve(500, vec![]).await;
+		let markets = vec![market(1, &[(0, &broken)])];
+		let fetcher = Fetcher::plain_http();
+		for _ in 0..2 {
+			let (tx, _rx) = mpsc::unbounded();
+			let deadline = Instant::now() + Duration::from_secs(5);
+			let failures = fetcher.fetch_markets(&markets, deadline, tx).await;
+			assert!(matches!(failures[0].1, MarketFailure::Query { .. }));
+		}
+	}
+
+	/// A loopback HTTP server answering every request with `status`, and the number of requests
+	/// it received.
+	async fn serve_counting(status: u16) -> (Uri, Arc<std::sync::atomic::AtomicUsize>) {
+		use hyper::{server::conn::http1, service::service_fn};
+		use hyper_util::rt::TokioIo;
+		use std::sync::atomic::{AtomicUsize, Ordering};
+		let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+		let addr = listener.local_addr().unwrap();
+		let requests = Arc::new(AtomicUsize::new(0));
+		let counter = requests.clone();
+		tokio::spawn(async move {
+			loop {
+				let (stream, _) = listener.accept().await.unwrap();
+				let counter = counter.clone();
+				tokio::spawn(async move {
+					let service = service_fn(move |_req| {
+						counter.fetch_add(1, Ordering::SeqCst);
+						async move {
+							Ok::<_, std::convert::Infallible>(
+								Response::builder()
+									.status(status)
+									.body(Full::new(Bytes::new()))
+									.unwrap(),
+							)
+						}
+					});
+					let _ =
+						http1::Builder::new().serve_connection(TokioIo::new(stream), service).await;
+				});
+			}
+		});
+		(format!("http://{addr}/").parse().unwrap(), requests)
+	}
+
+	#[tokio::test]
+	async fn paused_market_is_not_queried() {
+		use std::sync::atomic::Ordering;
+		let (client_error, requests) = serve_counting(429).await;
+		let markets = vec![market(1, &[(0, &client_error)])];
+		let fetcher = Fetcher::plain_http();
+
+		for _ in 0..3 {
+			fetch_once(&fetcher, &markets).await;
+		}
+		assert_eq!(requests.load(Ordering::SeqCst), 1);
+
+		end_pause(&fetcher, 1);
+		for _ in 0..3 {
+			fetch_once(&fetcher, &markets).await;
+		}
+		assert_eq!(requests.load(Ordering::SeqCst), 2);
+	}
+
+	#[tokio::test]
+	async fn only_client_errors_pause_a_market() {
+		let fetcher = Fetcher::plain_http();
+		for status in [400, 404, 429, 451, 499] {
+			let server = serve(status, vec![]).await;
+			let failure = fetch_once(&fetcher, &[market(1, &[(0, &server)])]).await;
+			assert!(matches!(failure, Some(MarketFailure::Query { .. })), "{status}");
+			assert!(pause_of(&fetcher, 1).is_some(), "{status} pauses");
+			fetcher.paused.lock().clear();
+		}
+		for status in [301, 399, 500, 503, 599] {
+			let server = serve(status, vec![]).await;
+			let failure = fetch_once(&fetcher, &[market(1, &[(0, &server)])]).await;
+			assert!(matches!(failure, Some(MarketFailure::Query { .. })), "{status}");
+			assert!(pause_of(&fetcher, 1).is_none(), "{status} does not pause");
+		}
+	}
+
+	#[tokio::test]
+	async fn failures_without_a_status_do_not_pause_a_market() {
+		let fetcher = Fetcher::plain_http();
+		let error_of = |failure| match failure {
+			Some(MarketFailure::Query { error, .. }) => error,
+			other => panic!("unexpected {other:?}"),
+		};
+
+		// The request times out.
+		let slow = serve_after(200, vec![], Duration::from_secs(10)).await;
+		let mut timing_out = market(1, &[(0, &slow)]);
+		timing_out.queries[0].request.timeout_ms = 200;
+		assert_eq!(error_of(fetch_once(&fetcher, &[timing_out]).await), FetchError::Timeout);
+
+		// The response is too large.
+		let large = serve(200, vec![b'x'; 1_000]).await;
+		let mut too_large = market(1, &[(0, &large)]);
+		too_large.queries[0].request.max_response_bytes = 999;
+		assert_eq!(error_of(fetch_once(&fetcher, &[too_large]).await), FetchError::TooLarge);
+
+		// Nothing listens on the port.
+		let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+		let closed: Uri = format!("http://{}/", listener.local_addr().unwrap()).parse().unwrap();
+		drop(listener);
+		let error = error_of(fetch_once(&fetcher, &[market(1, &[(0, &closed)])]).await);
+		assert!(matches!(error, FetchError::Transport(_)), "{error:?}");
+
+		// The tick deadline passes first.
+		let (tx, _rx) = mpsc::unbounded();
+		let deadline = Instant::now() + Duration::from_millis(200);
+		let failures = fetcher.fetch_markets(&[market(1, &[(0, &slow)])], deadline, tx).await;
+		assert_eq!(failures, vec![(MarketId(1), MarketFailure::Deadline)]);
+
+		assert!(fetcher.paused.lock().is_empty());
+	}
+
+	#[tokio::test]
+	async fn paused_market_does_not_hold_back_other_markets() {
+		let client_error = serve(451, vec![]).await;
+		let healthy = serve(200, b"ok".to_vec()).await;
+		let markets = vec![market(1, &[(0, &client_error)]), market(2, &[(0, &healthy)])];
+		let fetcher = Fetcher::plain_http();
+
+		for paused in [false, true] {
+			let (tx, mut rx) = mpsc::unbounded();
+			let deadline = Instant::now() + Duration::from_secs(5);
+			let failures = fetcher.fetch_markets(&markets, deadline, tx).await;
+
+			assert_eq!(failures.len(), 1);
+			assert_eq!(failures[0].0, MarketId(1));
+			assert_eq!(failures[0].1 == MarketFailure::Paused, paused);
+			let complete = drain(&mut rx);
+			assert_eq!(complete.len(), 1);
+			assert_eq!(complete[0].market, MarketId(2));
+			// The fetched market has no pause, and does not clear the pause of the other one.
+			assert!(pause_of(&fetcher, 1).is_some());
+			assert!(pause_of(&fetcher, 2).is_none());
+		}
+	}
+
+	#[tokio::test]
+	async fn client_error_on_one_query_pauses_the_market() {
+		let healthy = serve(200, b"ok".to_vec()).await;
+		let client_error = serve(404, vec![]).await;
+		let markets = vec![market(1, &[(0, &healthy), (1, &client_error)])];
+		let fetcher = Fetcher::plain_http();
+
+		assert!(matches!(
+			fetch_once(&fetcher, &markets).await,
+			Some(MarketFailure::Query { tag: QueryTag(1), error: FetchError::Status(404), .. })
+		));
+		assert_eq!(fetch_once(&fetcher, &markets).await, Some(MarketFailure::Paused));
+	}
+
+	#[tokio::test]
+	async fn pause_is_shared_by_the_clones_of_a_fetcher() {
+		let client_error = serve(451, vec![]).await;
+		let markets = vec![market(1, &[(0, &client_error)])];
+		let fetcher = Fetcher::plain_http();
+
+		// Every tick fetches with its own clone.
+		assert!(matches!(
+			fetch_once(&fetcher.clone(), &markets).await,
+			Some(MarketFailure::Query { .. })
+		));
+		assert_eq!(fetch_once(&fetcher.clone(), &markets).await, Some(MarketFailure::Paused));
+	}
+
+	#[test]
+	fn pause_is_over_at_its_end() {
+		let now = Instant::now();
+		let mut pause = Pause::new(now);
+		assert!(!pause.is_over(now));
+		assert!(!pause.is_over(now + CLIENT_ERROR_PAUSE - Duration::from_millis(1)));
+		assert!(pause.is_over(now + CLIENT_ERROR_PAUSE));
+
+		// The second pause is twice as long, counted from the second client error.
+		let later = now + Duration::from_secs(300);
+		pause.extend(later);
+		assert!(!pause.is_over(later + CLIENT_ERROR_PAUSE * 2 - Duration::from_millis(1)));
+		assert!(pause.is_over(later + CLIENT_ERROR_PAUSE * 2));
 	}
 
 	#[tokio::test]
