@@ -19,6 +19,10 @@ use xcm_executor::traits::ConvertLocation;
 /// Topic prefix used for generating unique identifiers for messages
 const INBOUND_QUEUE_TOPIC_PREFIX: &str = "SnowbridgeInboundQueueV2";
 
+/// Asset Hub's `AllowTopLevelPaidExecutionFrom` barrier rejects a message whose instruction
+/// ahead of `PayFees` loads more assets than this.
+const MAX_ASSETS_BEFORE_PAY_FEES: usize = 2;
+
 /// Representation of an intermediate parsed message, before final
 /// conversion to XCM.
 #[derive(Clone, Debug, Encode)]
@@ -374,10 +378,30 @@ where
 
 		tracing::trace!(target: LOG_TARGET, ?message, "prepared message");
 
+		// Deposits that enter holding together with the execution fee are trapped for the
+		// claimer when `PayFees` fails. A deposit that comes after `PayFees` is never minted.
+		let mut assets_before_fees: Assets = message.execution_fee.clone().into();
+		let mut reserve_deposit_assets = vec![];
+		let mut reserve_withdraw_assets = vec![];
+
+		for asset in message.assets {
+			match asset {
+				AssetTransfer::ReserveDeposit(asset) => {
+					let merges = assets_before_fees.inner().iter().any(|a| a.id == asset.id);
+					if merges || assets_before_fees.len() < MAX_ASSETS_BEFORE_PAY_FEES {
+						assets_before_fees.push(asset);
+					} else {
+						reserve_deposit_assets.push(asset);
+					}
+				},
+				AssetTransfer::ReserveWithdraw(asset) => reserve_withdraw_assets.push(asset),
+			};
+		}
+
 		let mut instructions = vec![
 			DescendOrigin(InboundQueueLocation::get()),
 			UniversalOrigin(GlobalConsensus(EthereumNetwork::get())),
-			ReserveAssetDeposited(message.execution_fee.clone().into()),
+			ReserveAssetDeposited(assets_before_fees),
 		];
 
 		// Set claimer before PayFees, in case the fees are not enough. Then the claimer will be
@@ -388,17 +412,7 @@ where
 				.expect("checked statically, qed"),
 		});
 
-		instructions.push(PayFees { asset: message.execution_fee.clone() });
-
-		let mut reserve_deposit_assets = vec![];
-		let mut reserve_withdraw_assets = vec![];
-
-		for asset in message.assets {
-			match asset {
-				AssetTransfer::ReserveDeposit(asset) => reserve_deposit_assets.push(asset),
-				AssetTransfer::ReserveWithdraw(asset) => reserve_withdraw_assets.push(asset),
-			};
-		}
+		instructions.push(PayFees { asset: message.execution_fee });
 
 		if !reserve_deposit_assets.is_empty() {
 			instructions.push(ReserveAssetDeposited(reserve_deposit_assets.into()));
@@ -573,33 +587,29 @@ mod tests {
 					let fee_asset = Location::new(2, [GlobalConsensus(EthereumNetwork::get())]);
 					assert_eq!(asset.id, AssetId(fee_asset));
 					assert_eq!(asset.fun, Fungible(execution_fee));
+					// The deposit is in holding by the time the fees are paid.
+					assert_eq!(reserve_deposited_found, 1);
 					pay_fees_found = true;
 				}
 				if let ReserveAssetDeposited(ref reserve_assets) = instruction {
 					reserve_deposited_found += 1;
-					if reserve_deposited_found == 1 {
-						let fee_asset = Location::new(2, [GlobalConsensus(EthereumNetwork::get())]);
-						let fee: Asset = (fee_asset, execution_fee).into();
-						let fee_assets: Assets = fee.into();
-						assert_eq!(fee_assets, reserve_assets.clone());
-					}
-					if reserve_deposited_found == 2 {
-						let token_asset = Location::new(
-							2,
-							[
-								GlobalConsensus(EthereumNetwork::get()),
-								AccountKey20 { network: None, key: native_token_id.into() },
-							],
-						);
-						let token: Asset = (token_asset, token_value).into();
+					let token_asset = Location::new(
+						2,
+						[
+							GlobalConsensus(EthereumNetwork::get()),
+							AccountKey20 { network: None, key: native_token_id.into() },
+						],
+					);
+					let token: Asset = (token_asset, token_value).into();
 
-						let remaining_ether_asset: Asset =
-							(Location::new(2, [GlobalConsensus(EthereumNetwork::get())]), value)
-								.into();
+					let ether_asset: Asset = (
+						Location::new(2, [GlobalConsensus(EthereumNetwork::get())]),
+						execution_fee + value,
+					)
+						.into();
 
-						let expected_assets: Assets = vec![token, remaining_ether_asset].into();
-						assert_eq!(expected_assets, reserve_assets.clone());
-					}
+					let expected_assets: Assets = vec![token, ether_asset].into();
+					assert_eq!(expected_assets, reserve_assets.clone());
 				}
 				if let WithdrawAsset(ref withdraw_assets) = instruction {
 					withdraw_assets_found += 1;
@@ -624,14 +634,63 @@ mod tests {
 			// The first DescendOrigin to descend into the InboundV2 pallet index and the
 			// DescendOrigin into the message.origin
 			assert!(descend_origin_found == 2);
-			// Expecting two ReserveAssetDeposited instructions, one for the fee and one for the
-			// token being transferred.
-			assert!(reserve_deposited_found == 2);
+			// Expecting one ReserveAssetDeposited instruction, with the fee, the remaining ether
+			// and the token being transferred.
+			assert!(reserve_deposited_found == 1);
 			// Expecting one WithdrawAsset for the foreign ERC-20
 			assert!(withdraw_assets_found == 1);
 			// Deposit asset added by user
 			assert!(deposit_asset_found == 1);
 		});
+	}
+
+	#[test]
+	fn test_deposits_over_the_barrier_limit_follow_pay_fees() {
+		let origin: H160 = hex!("29e3b139f4393adda86303fcdaa35f60bb7092bf").into();
+		let first_token_id: H160 = hex!("5615deb798bb3e4dfa0139dfa1b3d433cc23b72f").into();
+		let second_token_id: H160 = hex!("c02aaa39b223fe8d0a0e5c4f27ead9083c756cc2").into();
+		let token_value = 3_000_000_000_000u128;
+		let value = 6_000_000_000_000u128;
+		let execution_fee = 1_000_000_000_000u128;
+
+		let message = Message {
+			gateway: H160::zero(),
+			nonce: 0,
+			origin,
+			assets: vec![
+				EthereumAsset::NativeTokenERC20 { token_id: first_token_id, value: token_value },
+				EthereumAsset::NativeTokenERC20 { token_id: second_token_id, value: token_value },
+			],
+			payload: Payload::Raw(vec![]),
+			claimer: None,
+			value,
+			execution_fee,
+			relayer_fee: 0,
+		};
+
+		let instructions: Vec<_> = Converter::convert(message).unwrap().into_iter().collect();
+
+		let token_location = |token_id: H160| {
+			Location::new(
+				2,
+				[
+					GlobalConsensus(EthereumNetwork::get()),
+					AccountKey20 { network: None, key: token_id.into() },
+				],
+			)
+		};
+		let ether: Asset =
+			(Location::new(2, [GlobalConsensus(EthereumNetwork::get())]), execution_fee + value)
+				.into();
+		let first_token: Asset = (token_location(first_token_id), token_value).into();
+		let second_token: Asset = (token_location(second_token_id), token_value).into();
+
+		let before_fees: Assets = vec![ether, first_token].into();
+		assert_eq!(before_fees.len(), MAX_ASSETS_BEFORE_PAY_FEES);
+		assert_eq!(instructions[2], ReserveAssetDeposited(before_fees));
+		assert!(matches!(instructions[3], SetHints { .. }));
+		assert!(matches!(instructions[4], PayFees { .. }));
+		assert_eq!(instructions[5], ReserveAssetDeposited(second_token.into()));
 	}
 
 	#[test]
