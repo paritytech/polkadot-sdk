@@ -599,10 +599,12 @@ impl Client {
 
 	/// Subscribe to new blocks, and execute the async closure for each block.
 	///
-	/// For finalized blocks, the heights between a block and the finalized block seen before it
-	/// are queued on the [`SubscriptionGapQueue`]. Before the first block, it is the cached latest
-	/// finalized block, so the blocks finalized between caching it and the first block are
-	/// backfilled too.
+	/// For finalized blocks, the heights between a block and the last finalized height that is
+	/// indexed or queued are queued on the [`SubscriptionGapQueue`] before the callback runs.
+	/// Before the first block, that height is the cached latest finalized block, so the blocks
+	/// finalized between caching it and the first block are backfilled too. When the callback of a
+	/// finalized block fails, the height below it becomes the last one indexed or queued, so the
+	/// next finalized block queues the failed block without queuing the heights below it again.
 	async fn subscribe_new_blocks<F, Fut>(
 		&self,
 		subscription_type: SubscriptionType,
@@ -620,7 +622,7 @@ impl Client {
 			log::error!(target: LOG_TARGET, "Failed to subscribe to blocks: {err:?}");
 		})?;
 
-		let mut last_finalized_seen = match subscription_type {
+		let mut last_finalized_covered = match subscription_type {
 			SubscriptionType::BestBlocks => None,
 			SubscriptionType::FinalizedBlocks => {
 				Some(self.block_provider.latest_finalized_block().await.block_number())
@@ -636,7 +638,8 @@ impl Client {
 						log::warn!(
 							target: LOG_TARGET,
 							"The RPC connection was lost and we may have missed a few blocks \
-							({subscription_type:?}, last finalized: {last_finalized_seen:?}): {err:?}"
+							({subscription_type:?}, last finalized: {last_finalized_covered:?}): \
+							{err:?}"
 						);
 						continue;
 					}
@@ -649,7 +652,7 @@ impl Client {
 			// Resolution fails for pruned/retracted blocks and on transient RPC errors;
 			// erroring out here would kill the essential subscription task and with it the
 			// whole server. Skip instead: a skipped finalized block doesn't advance
-			// `last_finalized_seen`, so the gap filler backfills it.
+			// `last_finalized_covered`, so the gap filler backfills it.
 			let block = match block.at().await {
 				Ok(block) => block,
 				Err(err) => {
@@ -670,22 +673,30 @@ impl Client {
 
 			// Only check finalized blocks for gaps.
 			if subscription_type == SubscriptionType::FinalizedBlocks {
-				if let Some(last) = last_finalized_seen {
+				if let Some(last) = last_finalized_covered {
 					self.subscription_gap_queue.detect_and_queue(
 						block_number,
 						block.block_hash(),
 						last,
 					);
 				}
-				// Update unconditionally — a callback failure doesn't mean the block was missed.
-				last_finalized_seen = Some(block_number);
 			}
 
 			log::trace!(target: LOG_TARGET_SUBSCRIPTION, "⏳ Processing {subscription_type:?} block: {block_number}");
-			if let Err(err) = callback(block).await {
-				log::error!(target: LOG_TARGET, "Failed to process block {block_number}: {err:?}");
-			} else {
-				log::trace!(target: LOG_TARGET_SUBSCRIPTION, "✅ Processed {subscription_type:?} block: {block_number}");
+			let covered = match callback(block).await {
+				Ok(()) => {
+					log::trace!(target: LOG_TARGET_SUBSCRIPTION,
+						"✅ Processed {subscription_type:?} block: {block_number}");
+					block_number
+				},
+				Err(err) => {
+					log::error!(target: LOG_TARGET,
+						"Failed to process block {block_number}: {err:?}");
+					block_number.saturating_sub(1)
+				},
+			};
+			if subscription_type == SubscriptionType::FinalizedBlocks {
+				last_finalized_covered = Some(covered);
 			}
 		}
 

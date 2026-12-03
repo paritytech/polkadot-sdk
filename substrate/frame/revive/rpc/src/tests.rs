@@ -445,6 +445,7 @@ async fn run_all_eth_rpc_tests_inner() -> anyhow::Result<()> {
 		test_finalized_subscription_removes_forks_at_its_height,
 		test_finalized_block_failing_to_index_removes_forks_at_its_height,
 		test_finalized_subscription_backfills_blocks_finalized_before_its_first_block,
+		test_finalized_block_failing_to_index_is_backfilled,
 		test_best_block_at_the_finalized_height_is_not_indexed,
 	);
 
@@ -4211,6 +4212,68 @@ async fn test_finalized_subscription_backfills_blocks_finalized_before_its_first
 				client.receipt_provider().get_ethereum_hash(&fork_hash).await.is_none() &&
 				client.receipt_provider().find_transaction(&fork_tx_hash).await.is_none()
 		}
+	})
+	.await;
+	finalized.abort();
+	gap_filler.abort();
+	backfilled?;
+
+	Ok(())
+}
+
+/// A finalized block that the finalized-block subscription fails to index is queued for the
+/// backfill when the next block is finalized, and the backfill indexes it.
+///
+/// A trigger aborts the insert of the block's mapping until the block is queued.
+async fn test_finalized_block_failing_to_index_is_backfilled() -> anyhow::Result<()> {
+	let (client, gap_fill_rx, pool) = create_sync_test_client_with_subscription_gap_queue().await?;
+	let cached_finalized = client.latest_finalized_block().await.block_number();
+	assert_eq!(
+		client.api().at_current_block().await?.block_number(),
+		cached_finalized,
+		"no block may be finalized between caching the finalized block and subscribing"
+	);
+	let height = cached_finalized + 1;
+	sqlx::query(&format!(
+		"CREATE TRIGGER fail_indexing BEFORE INSERT ON eth_to_substrate_blocks \
+		 WHEN NEW.block_number = {height} \
+		 BEGIN SELECT RAISE(ABORT, 'indexing the finalized block fails'); END"
+	))
+	.execute(&pool)
+	.await?;
+	let finalized = {
+		let client = client.clone();
+		tokio::spawn(async move {
+			client.subscribe_and_cache_new_blocks(SubscriptionType::FinalizedBlocks).await
+		})
+	};
+
+	submit_evm_transfers(2).await?;
+	let failed_hash = client
+		.block_provider()
+		.block_by_number(height)
+		.await?
+		.expect("the block was just produced")
+		.block_hash();
+	wait_until("the next finalized block queued the failed block", || {
+		let client = client.clone();
+		async move { client.subscription_gap_queue().has_pending() }
+	})
+	.await
+	.inspect_err(|_| finalized.abort())?;
+	assert!(
+		client.receipt_provider().get_ethereum_hash(&failed_hash).await.is_none(),
+		"the block #{height} was indexed despite the trigger"
+	);
+	sqlx::query("DROP TRIGGER fail_indexing").execute(&pool).await?;
+	let gap_filler = {
+		let client = client.clone();
+		tokio::spawn(async move { client.run_subscription_gap_filler(gap_fill_rx).await })
+	};
+
+	let backfilled = wait_until("the backfill indexed the failed block", || {
+		let client = client.clone();
+		async move { client.receipt_provider().get_ethereum_hash(&failed_hash).await.is_some() }
 	})
 	.await;
 	finalized.abort();
