@@ -39,6 +39,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::time::{Duration, Instant};
 
 const PAIR: PairId = PairId(1);
+/// The timeout of a request in this test. It is longer than the one of the venues, because the
+/// test opens every connection anew, which a running node does not.
+const TIMEOUT_MS: u32 = 5_000;
 
 /// Current Unix time in milliseconds.
 fn now_ms() -> u64 {
@@ -73,7 +76,15 @@ fn markets() -> Vec<(&'static str, StoredMarket<OrderBookParams>)> {
 		("kraken_perp", venues::kraken_perp(VenueId(14), PAIR, "PF_DOTUSD", limits())),
 	]
 	.into_iter()
-	.map(|(name, market)| (name, market.unwrap()))
+	.map(|(name, market)| {
+		let mut market = market.unwrap();
+		market
+			.pricing
+			.queries
+			.iter_mut()
+			.for_each(|(query, _)| query.request.timeout_ms = TIMEOUT_MS);
+		(name, market)
+	})
 	.collect()
 }
 
@@ -96,7 +107,7 @@ async fn venues_are_fetched_and_priced() {
 		.map(|(i, (_, market))| market.clone().to_wire::<OrderBookPricing>(MarketId(i as u32)))
 		.collect();
 	let started = Instant::now();
-	let deadline = started + Duration::from_secs(2);
+	let deadline = started + Duration::from_millis(TIMEOUT_MS.into());
 	let (tx, rx) = mpsc::unbounded();
 	let fetch = fetcher.fetch_markets(&wire, deadline, tx);
 	let wait = async { rx.collect::<Vec<_>>().await };
