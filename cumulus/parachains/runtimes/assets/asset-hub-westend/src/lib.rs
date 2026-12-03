@@ -1960,6 +1960,7 @@ parameter_types! {
 	pub TrappedBalanceMember: AccountId = AccountId::from(
 		hex_literal::hex!("d11964e74f0571827c231ee07fc7268fc835499db3a0089c9e6f02c2435f50fc")
 	);
+	pub const PriceOraclePalletName: &'static str = "PriceOracle";
 }
 
 /// Migrations to apply on runtime upgrade.
@@ -1999,6 +2000,12 @@ pub type Migrations = (
 	pallet_election_provider_multi_block::signed::migrations::v1::MigrateV0ToV1<Runtime>,
 	// Moves `MaxCollators` to `CollatorDraw` and draws the collators again under the default cap.
 	pallet_validator_collators::migrations::v1::MigrateV0ToV1<Runtime>,
+	// unreleased
+	// Clears the storage of the price oracle.
+	frame_support::migrations::RemovePallet<
+		PriceOraclePalletName,
+		<Runtime as frame_system::Config>::DbWeight,
+	>,
 );
 
 /// Executive: handles dispatch to the various modules.
