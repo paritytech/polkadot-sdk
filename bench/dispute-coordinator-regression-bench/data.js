@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796259797621,
+  "lastUpdate": 1796266680627,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "363911+pepoviola@users.noreply.github.com",
-            "name": "Javier Viola",
-            "username": "pepoviola"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "52391767a0bf22f54a56c77d5fd74f0f762b8dff",
-          "message": "[zombienet] large runners by default (#12143)\n\nMake _large_ runners the default option for zombienet test.\n\ncc: @bkchr",
-          "timestamp": "2026-05-25T08:02:27Z",
-          "tree_id": "73cc9eff4db6e71e18b9a76745b03ae58de5365b",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/52391767a0bf22f54a56c77d5fd74f0f762b8dff"
-        },
-        "date": 1779701814382,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.0027381162599999986,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009662744359999972,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.011184083109999998,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-coordinator",
             "value": 0.0025685751499999994,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "runcomet@protonmail.com",
+            "name": "Enoch",
+            "username": "runcomet"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "189443434f06333ec063f6aba297187ddaf884ee",
+          "message": "`sc-chain-spec`: return error instead of panicking on non-JSON presets (#13945)\n\n`GenesisBuilder_get_preset` returns an opaque `Vec<u8>` from the node's\npoint of view, and a non-conformant runtime can return bytes that are\nnot a JSON blob.\n\n`GenesisConfigBuilderRuntimeCaller::get_named_preset` used `expect()` on\nthe JSON deserialization, so loading a chain spec naming such a preset\ncrashed the node instead of returning an error. The deserialization\nfailure is now mapped to a proper error. The test runtime gains an\n`invalid_json` preset, and error-path tests cover a non-JSON preset, an\nunknown preset name, and a malformed `build_state` config.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-02T22:31:22Z",
+          "tree_id": "b7e10d21bf2a916d26974cb7c293af7f14d662b2",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/189443434f06333ec063f6aba297187ddaf884ee"
+        },
+        "date": 1796266650739,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009260493499999993,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.00252528064,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.009905039799999998,
             "unit": "seconds"
           }
         ]
