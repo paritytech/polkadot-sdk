@@ -4,10 +4,21 @@ Measures the refine gas parachain transactions cost on JAM, offline and fully in
 node, no collator, no network.
 
 It builds two blocks of `parachain-template-runtime` on the same parent the way the JAM collator
-builds them, one without transactions and one with `--transactions` signed
-`Balances::transfer_keep_alive`s, and runs `jam_validate_block` on each PoV the way the Parachain
-Service's refine runs it. The difference, divided by the number of transactions, is the gas one
-transaction costs.
+builds them, one without transactions and one full of signed `Balances::transfer_keep_alive`s, and
+runs `jam_validate_block` on each PoV the way the Parachain Service's refine runs it. The
+difference, divided by the number of transactions, is the gas one transaction costs.
+
+The full block takes transfers until the runtime rejects one for exhausting the block's weight or
+length (`--transactions` builds a block with a fixed number instead). Every transfer carries the
+template's transaction extensions, so `CheckWeight` meters it and `StorageWeightReclaim` reclaims
+the unused proof size. Next to the gas, the benchmark prints what the relay chain budgets the same
+block with:
+
+- the block's weight after reclaim (`System::BlockWeight`) against the normal dispatch limit,
+- per transaction: the benchmarked weight `CheckWeight` charges, the weight left after reclaim,
+  the refine gas and its time on the Gray Paper's 4.7 GHz reference hardware, and the PoV bytes,
+- how many transfers fit into a block: on the relay chain by ref time and by `MAX_POV_SIZE`, on
+  JAM by the refine gas limit `G_R` (23,500,000,000) and the bundle size limit `W_B`.
 
 ## What runs where
 
@@ -47,8 +58,7 @@ The polkadot-sdk, parachain-service and polkajam2 checkouts have to sit next to 
 
    ```sh
    SKIP_WASM_BUILD=1 cargo run --release -p cumulus-jam-tx-gas-benchmark -- \
-   	--runtime target/release/rbuild/parachain-template-runtime/parachain-template-runtime-blob.polkavm \
-      	--transactions 50
+   	--runtime target/release/rbuild/parachain-template-runtime/parachain-template-runtime-blob.polkavm
    ```
 
    `SKIP_WASM_BUILD` keeps the build from compiling the runtime to WASM: the benchmark only uses

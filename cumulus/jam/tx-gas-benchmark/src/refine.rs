@@ -25,8 +25,9 @@ const PVF_ENTRY_POINT: &str = "jam_validate_block";
 const MAX_PVF_HEAP_SIZE: u64 = 1 << 30;
 /// What JAM returns for an item that does not exist.
 const ABSENT: u64 = u64::MAX;
-/// The gas the inner PVM gets: the Gray Paper's refine gas limit.
-const GAS_LIMIT: i64 = 5_000_000_000;
+/// The gas the inner PVM gets: the Gray Paper's refine gas limit `G_R`, 5 s on the 4.7 GHz
+/// reference hardware.
+pub const GAS_LIMIT: i64 = 23_500_000_000;
 
 /// A runtime blob split into what the service sets up before invoking it.
 pub struct Pvf {

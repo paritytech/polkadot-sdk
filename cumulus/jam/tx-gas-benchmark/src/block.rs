@@ -19,10 +19,15 @@ use cumulus_jam_state_reader::{JamProofFinalizer, JamProofReader, JamStateExt, J
 use cumulus_primitives_core::{
 	BlockBundleInfo, CumulusDigestItem, ParachainBlockData, SchedulingProof,
 };
+use frame_support::{
+	dispatch::{DispatchClass, GetDispatchInfo},
+	weights::Weight,
+};
 use jam_types::RefineContext;
 use parachain_service_core::blake2_256;
 use parachain_template_runtime::{
-	apis::RuntimeApi, opaque::Block, RuntimeCall, TxExtension, UncheckedExtrinsic, UNIT,
+	apis::RuntimeApi, configs::RuntimeBlockWeights, opaque::Block, Runtime, RuntimeCall,
+	TxExtension, UncheckedExtrinsic, UNIT, VERSION,
 };
 use rand_chacha::{rand_core::SeedableRng, ChaCha20Rng};
 use sc_block_builder::BlockBuilderBuilder;
@@ -32,7 +37,7 @@ use sc_pvm_executor::PvmExecutor;
 use sc_service::{client::Client, ClientConfig, GenesisBlockBuilder, LocalCallExecutor};
 use sp_additional_data::{hash_value, AdditionalData, AdditionalDataExt, AdditionalDataFinalizer};
 use sp_api::{ProofRecorder, ProvideRuntimeApi};
-use sp_blockchain::HeaderBackend;
+use sp_blockchain::{ApplyExtrinsicFailed, HeaderBackend};
 use sp_consensus::BlockOrigin;
 use sp_consensus_aura::{sr25519::AuthorityId as AuraId, AuraApi, Slot, AURA_ENGINE_ID};
 use sp_core::{storage::well_known_keys::CODE, Pair, H256};
@@ -41,7 +46,8 @@ use sp_inherents::{InherentData, InherentDataProvider};
 use sp_keyring::Sr25519Keyring;
 use sp_runtime::{
 	generic::{Era, SignedPayload},
-	traits::{BlakeTwo256, Block as BlockT, Header as HeaderT},
+	traits::{BlakeTwo256, Block as BlockT, Header as HeaderT, TransactionExtension},
+	transaction_validity::{InvalidTransaction, TransactionValidityError},
 	Digest, DigestItem, MultiAddress, MultiSignature, OpaqueExtrinsic,
 };
 use sp_trie::proof_size_extension::ProofSizeExt;
@@ -72,6 +78,9 @@ pub struct BuiltBlock {
 	pub hash: H256,
 	pub parent_hash: H256,
 	pub transactions: u32,
+	/// The normal dispatch class of `System::BlockWeight` at the end of the block: what the
+	/// block's transactions consumed after weight reclaim.
+	pub weight: Weight,
 	/// The SCALE-encoded `ParachainBlockData::V4`, work-item extrinsic 0.
 	pub pov: Vec<u8>,
 	/// The JAM-encoded refine context.
@@ -91,8 +100,6 @@ pub struct Chain {
 	sender: Signer,
 	nonce: u32,
 	genesis_hash: H256,
-	spec_version: u32,
-	transaction_version: u32,
 }
 
 impl Chain {
@@ -121,12 +128,6 @@ impl Chain {
 		);
 
 		let genesis_hash = client.info().genesis_hash;
-		let version = client
-			.runtime_version_at(
-				genesis_hash,
-				sp_core::traits::CallContext::Onchain { import: false },
-			)
-			.map_err(|error| format!("runtime version: {error}"))?;
 		let para_id = parachain_template_runtime::PARACHAIN_ID;
 		let authorities: Vec<AuraId> = client
 			.runtime_api()
@@ -149,14 +150,13 @@ impl Chain {
 			sender: Signer::new(Sr25519Keyring::Alice, 2),
 			nonce: 0,
 			genesis_hash,
-			spec_version: version.spec_version,
-			transaction_version: version.transaction_version,
 		})
 	}
 
 	/// Build a block with `transactions` `transfer_keep_alive`s from Alice to Bob on top of the
-	/// best block. The block is not imported.
-	pub fn build(&mut self, transactions: u32) -> Result<BuiltBlock, String> {
+	/// best block, or with `None` as many as the runtime takes before it rejects one for exhausting
+	/// the block's resources. The block is not imported.
+	pub fn build(&mut self, transactions: Option<u32>) -> Result<BuiltBlock, String> {
 		let info = self.client.info();
 		let parent_hash = info.best_hash;
 		let parent_header = self
@@ -231,10 +231,8 @@ impl Chain {
 		)
 		.map_err(|error| format!("inherent data: {error}"))?;
 
-		let transfers: Vec<_> = (self.nonce..self.nonce + transactions)
-			.map(|nonce| self.transfer(nonce))
-			.collect();
-		let mut builder = BlockBuilderBuilder::new(&*self.client)
+		let client = self.client.clone();
+		let mut builder = BlockBuilderBuilder::new(&*client)
 			.on_parent_block(parent_hash)
 			.with_parent_block_number(info.best_number)
 			.with_proof_recorder(Some(recorder.clone()))
@@ -248,12 +246,31 @@ impl Chain {
 		{
 			builder.push(inherent).map_err(|error| format!("inherent: {error}"))?;
 		}
-		for (nonce, transfer) in (self.nonce..).zip(transfers) {
-			builder
-				.push(transfer)
-				.map_err(|error| format!("transaction {nonce}: {error}"))?;
+		let mut pushed = 0;
+		while transactions.map_or(true, |limit| pushed < limit) {
+			let nonce = self.nonce + pushed;
+			match builder.push(self.transfer(nonce)) {
+				Ok(()) => pushed += 1,
+				Err(sp_blockchain::Error::ApplyExtrinsicFailed(
+					ApplyExtrinsicFailed::Validity(TransactionValidityError::Invalid(
+						InvalidTransaction::ExhaustsResources,
+					)),
+				)) if transactions.is_none() => break,
+				Err(error) => return Err(format!("transaction {nonce}: {error}")),
+			}
 		}
 		let built = builder.build().map_err(|error| format!("building: {error}"))?;
+		let block_weight_key = frame_system::BlockWeight::<Runtime>::hashed_key();
+		let weight = built
+			.storage_changes
+			.main_storage_changes
+			.iter()
+			.find(|(key, _)| key[..] == block_weight_key[..])
+			.and_then(|(_, value)| value.as_deref())
+			.ok_or("the block wrote no `System::BlockWeight`")?;
+		let weight = frame_system::ConsumedWeight::decode(&mut &weight[..])
+			.map_err(|error| format!("`System::BlockWeight`: {error}"))?;
+		let weight = *weight.get(DispatchClass::Normal);
 		let proof = recorder
 			.drain_storage_proof()
 			.into_compact_proof::<BlakeTwo256>(*parent_header.state_root())
@@ -285,7 +302,16 @@ impl Chain {
 			StateAction::ApplyChanges(sc_consensus::StorageChanges::Changes(built.storage_changes));
 		import.fork_choice = Some(ForkChoiceStrategy::LongestChain);
 
-		Ok(BuiltBlock { number, hash, parent_hash, transactions, pov, refine_context, import })
+		Ok(BuiltBlock {
+			number,
+			hash,
+			parent_hash,
+			transactions: pushed,
+			weight,
+			pov,
+			refine_context,
+			import,
+		})
 	}
 
 	/// Import `block` as the new best block.
@@ -309,27 +335,14 @@ impl Chain {
 
 	/// A signed `transfer_keep_alive` of one unit from Alice to Bob, immortal.
 	fn transfer(&mut self, nonce: u32) -> OpaqueExtrinsic {
-		let call = RuntimeCall::Balances(pallet_balances::Call::transfer_keep_alive {
-			dest: MultiAddress::Id(Sr25519Keyring::Bob.to_account_id()),
-			value: UNIT,
-		});
-		let extension: TxExtension = cumulus_pallet_weight_reclaim::StorageWeightReclaim::new((
-			frame_system::AuthorizeCall::new(),
-			frame_system::CheckNonZeroSender::new(),
-			frame_system::CheckSpecVersion::new(),
-			frame_system::CheckTxVersion::new(),
-			frame_system::CheckGenesis::new(),
-			frame_system::CheckEra::from(Era::Immortal),
-			frame_system::CheckNonce::from(nonce),
-			frame_system::CheckWeight::new(),
-			pallet_transaction_payment::ChargeTransactionPayment::from(0),
-			frame_metadata_hash_extension::CheckMetadataHash::new(false),
-		));
+		let call = transfer_call();
+		let extension = transfer_extension(nonce);
 		let implicit = (
 			(),
 			(),
-			self.spec_version,
-			self.transaction_version,
+			// The PVM executor reports no spec or transaction version, the runtime checks its own.
+			VERSION.spec_version,
+			VERSION.transaction_version,
 			self.genesis_hash,
 			self.genesis_hash,
 			(),
@@ -352,6 +365,39 @@ impl Chain {
 		OpaqueExtrinsic::decode(&mut &extrinsic.encode()[..])
 			.expect("an encoded extrinsic decodes as an opaque one; qed")
 	}
+}
+
+/// The weight `CheckWeight` charges a transfer before dispatch, as the base extrinsic weight, the
+/// benchmarked weight of the call and that of the transaction extensions.
+pub fn transfer_weight() -> (Weight, Weight, Weight) {
+	let call = transfer_call();
+	(
+		RuntimeBlockWeights::get().get(DispatchClass::Normal).base_extrinsic,
+		call.get_dispatch_info().call_weight,
+		transfer_extension(0).weight(&call),
+	)
+}
+
+fn transfer_call() -> RuntimeCall {
+	RuntimeCall::Balances(pallet_balances::Call::transfer_keep_alive {
+		dest: MultiAddress::Id(Sr25519Keyring::Bob.to_account_id()),
+		value: UNIT,
+	})
+}
+
+fn transfer_extension(nonce: u32) -> TxExtension {
+	cumulus_pallet_weight_reclaim::StorageWeightReclaim::new((
+		frame_system::AuthorizeCall::new(),
+		frame_system::CheckNonZeroSender::new(),
+		frame_system::CheckSpecVersion::new(),
+		frame_system::CheckTxVersion::new(),
+		frame_system::CheckGenesis::new(),
+		frame_system::CheckEra::from(Era::Immortal),
+		frame_system::CheckNonce::from(nonce),
+		frame_system::CheckWeight::new(),
+		pallet_transaction_payment::ChargeTransactionPayment::from(0),
+		frame_metadata_hash_extension::CheckMetadataHash::new(false),
+	))
 }
 
 /// Unix time in milliseconds at the start of `jam_slot`.

@@ -5340,6 +5340,7 @@ dependencies = [
  "cumulus-primitives-core",
  "cumulus-primitives-proof-size-hostfunction",
  "frame-metadata-hash-extension",
+ "frame-support",
  "frame-system",
  "futures",
  "jam-codec",
