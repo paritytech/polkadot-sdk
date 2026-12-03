@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796316901277,
+  "lastUpdate": 1796338213842,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "nasihudeen04@gmail.com",
-            "name": "Nasihudeen Jimoh",
-            "username": "Kanasjnr"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "8579348bb65d89f24850036386bc17067d3c8aff",
-          "message": "Remove deprecated frame_support::error module (#12149)\n\n# Description\n\nRemoves deprecated `frame_support::error` as part of #11561.\n\nThe module was a re-export of `sp_runtime::traits::{BadOrigin,\nLookupError}` (deprecated July 2023). Updates the only in-repo caller,\n`pallet-revive`.\n\nDoes not close #11561.\n\n## Integration\n\n```diff\n- use frame_support::error::BadOrigin;\n+ use sp_runtime::traits::BadOrigin;\n\n- use frame_support::error::LookupError;\n+ use sp_runtime::traits::LookupError;\n```\nReview Notes\n\n- 3 files: remove error mod in frame-support, fix imports in\npallet-revive\n- No other in-repo frame_support::error usage\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>\nCo-authored-by: Alexander Theißen <alex.theissen@me.com>",
-          "timestamp": "2026-05-26T21:18:42Z",
-          "tree_id": "9cf9fd74c750dabcc1d68c0d1cc60fa6b24e7b2e",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/8579348bb65d89f24850036386bc17067d3c8aff"
-        },
-        "date": 1779837358133,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.00263015879,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009383219109999985,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010658581689999997,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-coordinator",
             "value": 0.0027231499700000003,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "14218860+iulianbarbu@users.noreply.github.com",
+            "name": "Iulian Barbu",
+            "username": "iulianbarbu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "6c55b84ce2daa6f6e91b83b5d5f96c90207e9661",
+          "message": "sync-templates: sign the commits of the sync PRs (#14100)\n\nThe template repositories inherit the organization ruleset \"Allow only\nsigned commits\" since 2026-10-20.\nThe sync workflow creates its commit with\n`peter-evans/create-pull-request` v5, which does not sign it.\nA sync PR with an unsigned commit cannot be merged, also not with a\nsquash merge.\n\nThis PR sets `sign-commits: true` on both \"Create PR\" steps.\nWith the GitHub App token that the workflow already uses, the action\ncreates the commit through the GitHub API, and GitHub signs it as the\napp.\nThe option exists since v7, so the action moves from v5 to v8.1.3.\n\nNotes:\n\n- The author of the sync commit is now the app, not the user who\ndispatched the workflow.\n- Not tested. The test is the next dispatch of the workflow.\n\nSigned-off-by: Iulian Barbu <iulian.barbu@parity.io>",
+          "timestamp": "2026-12-03T21:23:54Z",
+          "tree_id": "aa25ca92ccdc438e89d29fac1a117ac4619003f8",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/6c55b84ce2daa6f6e91b83b5d5f96c90207e9661"
+        },
+        "date": 1796338176917,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.00936903615999998,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.00256235028,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010281845080000004,
             "unit": "seconds"
           }
         ]
