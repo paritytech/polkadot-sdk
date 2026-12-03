@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796258825809,
+  "lastUpdate": 1796265604550,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -154655,6 +154655,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2836309885,
             "range": "± 31940703",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "runcomet@protonmail.com",
+            "name": "Enoch",
+            "username": "runcomet"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "189443434f06333ec063f6aba297187ddaf884ee",
+          "message": "`sc-chain-spec`: return error instead of panicking on non-JSON presets (#13945)\n\n`GenesisBuilder_get_preset` returns an opaque `Vec<u8>` from the node's\npoint of view, and a non-conformant runtime can return bytes that are\nnot a JSON blob.\n\n`GenesisConfigBuilderRuntimeCaller::get_named_preset` used `expect()` on\nthe JSON deserialization, so loading a chain spec naming such a preset\ncrashed the node instead of returning an error. The deserialization\nfailure is now mapped to a proper error. The test runtime gains an\n`invalid_json` preset, and error-path tests cover a non-JSON preset, an\nunknown preset name, and a malformed `build_state` config.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-02T22:31:22Z",
+          "tree_id": "b7e10d21bf2a916d26974cb7c293af7f14d662b2",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/189443434f06333ec063f6aba297187ddaf884ee"
+        },
+        "date": 1796265569621,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19169306,
+            "range": "± 185373",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 19630316,
+            "range": "± 116289",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 20977189,
+            "range": "± 102628",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 25025950,
+            "range": "± 109177",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 55322362,
+            "range": "± 335610",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 325315693,
+            "range": "± 2122017",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2598708292,
+            "range": "± 105054448",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 16786233,
+            "range": "± 68960",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 16829640,
+            "range": "± 109304",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 17464606,
+            "range": "± 139953",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 21915738,
+            "range": "± 108265",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 57578604,
+            "range": "± 522262",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 342690300,
+            "range": "± 3344163",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2633343666,
+            "range": "± 18163332",
             "unit": "ns/iter"
           }
         ]
