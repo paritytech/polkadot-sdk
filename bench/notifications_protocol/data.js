@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796313211877,
+  "lastUpdate": 1796315905217,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -277055,6 +277055,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 2370965201,
             "range": "± 40299805",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "alistair.singh7@gmail.com",
+            "name": "Alistair Singh",
+            "username": "alistair-singh"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "857a3b050f6f25fb6d9c6d2b1cb9dab5721cc0b2",
+          "message": "Snowbridge: V1 inbound queue fee-fronting liveness tests (#13920)\n\n## Description\n\nUpstreams Snowbridge V1 inbound-queue liveness coverage that so far only\nexisted in\npolkadot-fellows/runtimes#1352, so regressions are caught here before\nruntimes are bumped.\n\nSince #12569, the teleported Asset Hub execution fee is burned from the\nrelayer's Bridge Hub account,\nand the Asset Hub sovereign reimburses the relayer best-effort. #12569\ntests the relayer-underfunded\nand sovereign-empty cases. This PR adds the remaining edge cases:\n\n### `snowbridge-pallet-inbound-queue` unit tests\n- `test_submit_fails_when_relayer_and_sovereign_are_underfunded`: if\nneither the relayer nor the\nsovereign can cover the fee, `submit` fails with\n`TokenError::FundsUnavailable` and changes no\nstorage (nonce and balances untouched). Once the relayer is topped up,\nthe same message is accepted,\n  so the channel is not stalled.\n\n### Bridge Hub Westend emulated tests\n-\n`send_eth_asset_from_ethereum_fails_when_relayer_and_sovereign_are_underfunded`:\nthe same scenario\n  end-to-end against the Westend runtime (ported from fellows#1352).\n-\n`send_eth_asset_from_ethereum_ignores_reimbursement_below_existential_deposit`:\nthe sovereign holds\nonly dust above its ED, and a fresh relayer is reaped after fronting\nexactly the fee. The\nreimbursement is below ED and fails, but the message is still processed:\nthe nonce advances, the XCM\n  is sent to Asset Hub, and neither account is charged beyond the burn.\n\nSupporting helpers in the emulated tests: `send_inbound_message_from`\n(submit from any relayer), plus\nhelpers for channel nonce, balances, gateway setup and a rollback dry\nrun that measures the burned fee.\n\n## Integration\n\nNo runtime or API changes. Tests only.\n\n---------\n\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-03T15:17:21Z",
+          "tree_id": "8251e910c4d54d766dbe013cf39311ae46b86722",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/857a3b050f6f25fb6d9c6d2b1cb9dab5721cc0b2"
+        },
+        "date": 1796315866431,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 4070479,
+            "range": "± 18094",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 301907,
+            "range": "± 2201",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 4207025,
+            "range": "± 26798",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 373475,
+            "range": "± 4183",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 4836645,
+            "range": "± 25356",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 887053,
+            "range": "± 8778",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 10307113,
+            "range": "± 91943",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 4910656,
+            "range": "± 97789",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 44156556,
+            "range": "± 597101",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 37784619,
+            "range": "± 319753",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 364324332,
+            "range": "± 3186769",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 298943497,
+            "range": "± 2364228",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 2519126979,
+            "range": "± 13147811",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 2281298877,
+            "range": "± 9676716",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 3369931,
+            "range": "± 16365",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 1874438,
+            "range": "± 7702",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 3488562,
+            "range": "± 30213",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 1981580,
+            "range": "± 10805",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 4166258,
+            "range": "± 24329",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2278411,
+            "range": "± 17322",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 7932050,
+            "range": "± 119922",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 5395103,
+            "range": "± 44901",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 37748516,
+            "range": "± 496281",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 38065184,
+            "range": "± 452779",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 321110574,
+            "range": "± 2642124",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 288017465,
+            "range": "± 2985188",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 2518268509,
+            "range": "± 29290380",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 2380609315,
+            "range": "± 20912956",
             "unit": "ns/iter"
           }
         ]
