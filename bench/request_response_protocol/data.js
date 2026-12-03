@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796255828081,
+  "lastUpdate": 1796258825809,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -154547,6 +154547,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2694262218,
             "range": "± 14911702",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@novami.cz",
+            "name": "Michal Novák",
+            "username": "novami"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "ae669b30f517d3d1202b902528c5f4afa0d358fb",
+          "message": "sc-client-db: keep justifications of pinned displaced blocks (#14062)\n\n# Description\n\nFixes #14009.\n\n`prune_displaced_branches` copied only the body of a pinned displaced\nblock into the pinned blocks cache before pruning it. Its justifications\nwere deleted from the database, so `justifications` returned `None` for\na block that was still pinned.\n\nThey are now cached the same way `prune_blocks` already does it.\n\n## Integration\n\nNo API changes.\n\n## Review Notes\n\nThe new test `pinned_displaced_block_keeps_justifications` fails without\nthe change.\n\n---------\n\nCo-authored-by: Sebastian Kunert <mail@skunert.dev>",
+          "timestamp": "2026-12-02T21:38:59Z",
+          "tree_id": "a812aa86eadc891b5d3bdcd642059966e59972f0",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/ae669b30f517d3d1202b902528c5f4afa0d358fb"
+        },
+        "date": 1796258787452,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19813555,
+            "range": "± 212457",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20505493,
+            "range": "± 206631",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21672681,
+            "range": "± 154992",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 26044687,
+            "range": "± 403397",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 61315240,
+            "range": "± 513438",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 360227767,
+            "range": "± 3348722",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 3020307598,
+            "range": "± 251436503",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17464856,
+            "range": "± 172997",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17624727,
+            "range": "± 100721",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 18168895,
+            "range": "± 151978",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22959291,
+            "range": "± 209587",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 63220475,
+            "range": "± 776259",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 368676617,
+            "range": "± 2792150",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2836309885,
+            "range": "± 31940703",
             "unit": "ns/iter"
           }
         ]
