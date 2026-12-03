@@ -56,11 +56,14 @@ const TRADES: QueryTag = QueryTag(1);
 
 /// The time after which a request is abandoned. A venue that does not answer in time is left
 /// out of the tick.
-const TIMEOUT_MS: u32 = 2_000;
+const TIMEOUT_MS: u32 = 1_200;
 /// The maximum size of an order book response. A book of [`DEPTH`] levels is about 6 KiB.
-const MAX_BOOK_BYTES: u32 = 8 * 1024;
+const MAX_BOOK_BYTES: u32 = 64 * 1024;
+/// The maximum size of a whole order book, from a venue without a depth parameter. Nothing
+/// bounds its size, so the limit only guards against a broken response.
+const MAX_FULL_BOOK_BYTES: u32 = 256 * 1024;
 /// The maximum size of a trades response. A single trade with its envelope is about 300 bytes.
-const MAX_TRADES_BYTES: u32 = 512;
+const MAX_TRADES_BYTES: u32 = 16 * 1024;
 /// The number of levels requested where the exchange allows choosing.
 const DEPTH: &str = "100";
 /// The number of trades requested where the exchange allows choosing. Only the latest trade is
@@ -557,7 +560,7 @@ pub fn coinbase_spot(
 				"/api/v3/brokerage/market/product_book",
 				&[("product_id", product_id), ("limit", DEPTH)],
 				// Levels are objects with whitespace, about twice the size of arrays.
-				2 * MAX_BOOK_BYTES,
+				MAX_BOOK_BYTES,
 			)?,
 			&[PathStep::key("pricebook")?, PathStep::key("bids")?],
 			&[PathStep::key("pricebook")?, PathStep::key("asks")?],
@@ -594,7 +597,12 @@ pub fn kraken_perp(
 		Price::one(),
 		limits,
 		book(
-			request(HOST, "/derivatives/api/v3/orderbook", &[("symbol", symbol)], MAX_BOOK_BYTES)?,
+			request(
+				HOST,
+				"/derivatives/api/v3/orderbook",
+				&[("symbol", symbol)],
+				MAX_FULL_BOOK_BYTES,
+			)?,
 			&[PathStep::key("orderBook")?, PathStep::key("bids")?],
 			&[PathStep::key("orderBook")?, PathStep::key("asks")?],
 			ARRAY,
@@ -605,7 +613,7 @@ pub fn kraken_perp(
 				&format!("/derivatives/api/v3/tickers/{symbol}"),
 				&[],
 				// The ticker carries the day's statistics as well.
-				2 * MAX_TRADES_BYTES,
+				MAX_TRADES_BYTES,
 			)?,
 			&[PathStep::key("ticker")?],
 			&[PathStep::key("lastTime")?],
