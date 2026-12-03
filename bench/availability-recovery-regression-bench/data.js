@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796316733156,
+  "lastUpdate": 1796338039451,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "dharjeezy@gmail.com",
-            "name": "dharjeezy",
-            "username": "dharjeezy"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "d9f061d4218dd7801722effe412a46aa084ed812",
-          "message": "Try state check for pallet beefy mmr (#11734)\n\nThis PR introduces try state hook into the Beefy MMR Pallet. It also\ndefines the invariants that holds for the pallet.\n\nPart of: https://github.com/paritytech/polkadot-sdk/issues/239\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-29T05:46:01Z",
-          "tree_id": "eb4a30a924b7edeea20945586e6a84d89bef5366",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/d9f061d4218dd7801722effe412a46aa084ed812"
-        },
-        "date": 1780040459500,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 10.821636344133335,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.13072341216666664,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-recovery",
             "value": 11.108713328733334,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "14218860+iulianbarbu@users.noreply.github.com",
+            "name": "Iulian Barbu",
+            "username": "iulianbarbu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "6c55b84ce2daa6f6e91b83b5d5f96c90207e9661",
+          "message": "sync-templates: sign the commits of the sync PRs (#14100)\n\nThe template repositories inherit the organization ruleset \"Allow only\nsigned commits\" since 2026-10-20.\nThe sync workflow creates its commit with\n`peter-evans/create-pull-request` v5, which does not sign it.\nA sync PR with an unsigned commit cannot be merged, also not with a\nsquash merge.\n\nThis PR sets `sign-commits: true` on both \"Create PR\" steps.\nWith the GitHub App token that the workflow already uses, the action\ncreates the commit through the GitHub API, and GitHub signs it as the\napp.\nThe option exists since v7, so the action moves from v5 to v8.1.3.\n\nNotes:\n\n- The author of the sync commit is now the app, not the user who\ndispatched the workflow.\n- Not tested. The test is the next dispatch of the workflow.\n\nSigned-off-by: Iulian Barbu <iulian.barbu@parity.io>",
+          "timestamp": "2026-12-03T21:23:54Z",
+          "tree_id": "aa25ca92ccdc438e89d29fac1a117ac4619003f8",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/6c55b84ce2daa6f6e91b83b5d5f96c90207e9661"
+        },
+        "date": 1796338002773,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.12910224270000004,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 10.824564138966668,
             "unit": "seconds"
           }
         ]
