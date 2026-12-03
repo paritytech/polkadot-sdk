@@ -398,8 +398,11 @@ pub struct SwapFirstAssetTrader<
 	/// The fee paid for `weight_held`, swapped into the `Target` asset, handed to `OnUnbalanced`
 	/// when the trader is dropped.
 	///
-	/// It is at least the fee of `weight_held`. It can be more when weight was bought in several
-	/// parts, as each part is priced on its own. That extra is never refunded.
+	/// For a subadditive `WeightToFee`, such as a linear one or the max of linear ones, it is at
+	/// least the fee of `weight_held`. It can be more when weight was bought in several parts, as
+	/// each part is priced on its own. That extra is never refunded. For a superadditive
+	/// `WeightToFee` it can be less, and refunds are capped so the trader keeps at least the fee
+	/// of the weight it holds, or all of `fee_held` if that is less.
 	fee_held: fungibles::Credit<AccountId, Fungibles>,
 	/// The weight paid for and not yet refunded: all the weight bought through `buy_weight` minus
 	/// all the weight given back through `refund_weight`. Weight is given back only along with a
@@ -567,16 +570,21 @@ where
 		} else {
 			return None;
 		};
-		// refund = fee(weight_held) - fee(weight_held - surplus)
+		// refund = min(fee(weight_held), fee_held) - fee(weight_held - surplus)
 		//
 		// If `WeightToFee` is linear, this is the same as `fee(surplus)`. If it is not linear, this
 		// is the correct refund and `fee(surplus)` is not: the trader keeps exactly the fee of the
 		// weight it still holds.
 		//
+		// `fee_held` is below `fee(weight_held)` only if `WeightToFee` is superadditive and weight
+		// was bought in parts. Capping by it, the trader still keeps at least the fee of the weight
+		// it holds, or all of `fee_held` if that is less.
+		//
 		// Only weight that is held can be refunded, capped per dimension.
 		let surplus = weight.min(self.weight_held);
 		let remaining_weight = self.weight_held.saturating_sub(surplus);
 		let refund_amount = WeightToFee::weight_to_fee(&self.weight_held)
+			.min(self.fee_held.peek())
 			.saturating_sub(WeightToFee::weight_to_fee(&remaining_weight));
 		if refund_amount.is_zero() {
 			return None;

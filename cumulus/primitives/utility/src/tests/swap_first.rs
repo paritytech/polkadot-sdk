@@ -664,6 +664,166 @@ fn linear_fee_refunds_fee_of_surplus() {
 	}
 }
 
+/// Charges the square of the ref time, ignoring proof size. Superadditive: buying weight in parts
+/// costs less than buying it at once.
+pub struct SquareWeightToFee;
+impl WeightToFeeT for SquareWeightToFee {
+	type Balance = Balance;
+	fn weight_to_fee(weight: &Weight) -> Self::Balance {
+		let ref_time: Balance = weight.ref_time().into();
+		ref_time * ref_time
+	}
+}
+
+fn square_fee(ref_time: u64) -> Balance {
+	SquareWeightToFee::weight_to_fee(&Weight::from_parts(ref_time, 0))
+}
+
+pub type SquareFeeTrader = SwapFirstAssetTrader<
+	TargetAsset,
+	mock::Swap,
+	SquareWeightToFee,
+	mock::Fungibles,
+	mock::FungiblesMatcher,
+	(),
+	AccountId,
+>;
+
+/// Buys 20 ref time (fee 400), then 1 ref time ten times (fee 1 each), with `CLIENT_ASSET`. The
+/// trader holds 30 ref time, whose fee on its own is 900, but only 410 was paid for it.
+fn square_fee_trader_after_split_buys() -> SquareFeeTrader {
+	setup_pool(CLIENT_ASSET, 1000, TARGET_ASSET, 1000);
+	setup_pool(TARGET_ASSET, 1000, CLIENT_ASSET, 1000);
+	let mut trader = SquareFeeTrader::new();
+	let parts = core::iter::once(20).chain(core::iter::repeat(1).take(10));
+	for ref_time in parts {
+		let bought = Weight::from_parts(ref_time, 0);
+		let change = trader
+			.buy_weight(
+				bought,
+				create_holding_asset(CLIENT_ASSET, square_fee(ref_time)),
+				&xcm_context(),
+			)
+			.unwrap();
+		assert!(change.is_empty());
+	}
+	assert_eq!(trader.fee_held.peek(), 410);
+	assert_eq!(trader.weight_held, Weight::from_parts(30, 0));
+	trader
+}
+
+#[test]
+fn superlinear_fee_split_buys_refund_keeps_fee_of_weight_kept() {
+	let mut trader = square_fee_trader_after_split_buys();
+	// Kept 20 ref time: fee 400. `fee(30) - fee(20)` is 500, more than the 410 paid, and would
+	// refund the whole fee.
+	let refund = trader.refund_weight(Weight::from_parts(10, 0), &xcm_context());
+	assert_eq!(refund, Some(create_holding_asset(CLIENT_ASSET, 10)));
+	assert_eq!(trader.fee_held.peek(), square_fee(20));
+	assert_eq!(trader.weight_held, Weight::from_parts(20, 0));
+}
+
+#[test]
+fn superlinear_fee_split_buys_refund_nothing_when_fee_held_below_fee_of_weight_kept() {
+	let mut trader = square_fee_trader_after_split_buys();
+	// Kept 25 ref time: fee 625, more than the 410 paid. Nothing is refunded and the surplus stays
+	// held.
+	assert_eq!(trader.refund_weight(Weight::from_parts(5, 0), &xcm_context()), None);
+	assert_eq!(trader.fee_held.peek(), 410);
+	assert_eq!(trader.weight_held, Weight::from_parts(30, 0));
+}
+
+#[test]
+fn superlinear_fee_single_buy_refunds_difference_of_fees() {
+	setup_pool(CLIENT_ASSET, 1000, TARGET_ASSET, 1000);
+	setup_pool(TARGET_ASSET, 1000, CLIENT_ASSET, 1000);
+	let mut trader = SquareFeeTrader::new();
+	trader
+		.buy_weight(
+			Weight::from_parts(30, 0),
+			create_holding_asset(CLIENT_ASSET, square_fee(30)),
+			&xcm_context(),
+		)
+		.unwrap();
+	// Kept 20 ref time: fee 400.
+	let refund = trader.refund_weight(Weight::from_parts(10, 0), &xcm_context());
+	assert_eq!(refund, Some(create_holding_asset(CLIENT_ASSET, square_fee(30) - square_fee(20))));
+	assert_eq!(trader.fee_held.peek(), square_fee(20));
+	assert_eq!(trader.weight_held, Weight::from_parts(20, 0));
+}
+
+/// Charges a third of a unit per unit of the larger of the two weight dimensions, rounded down.
+/// Rounding down makes buying weight in parts cost up to one unit less per part than buying it at
+/// once.
+pub struct RoundedDownMaxComponentWeightToFee;
+impl WeightToFeeT for RoundedDownMaxComponentWeightToFee {
+	type Balance = Balance;
+	fn weight_to_fee(weight: &Weight) -> Self::Balance {
+		(weight.ref_time().max(weight.proof_size()) / 3).into()
+	}
+}
+
+fn rounded_down_fee(weight: Weight) -> Balance {
+	RoundedDownMaxComponentWeightToFee::weight_to_fee(&weight)
+}
+
+pub type RoundedDownFeeTrader = SwapFirstAssetTrader<
+	TargetAsset,
+	mock::Swap,
+	RoundedDownMaxComponentWeightToFee,
+	mock::Fungibles,
+	mock::FungiblesMatcher,
+	(),
+	AccountId,
+>;
+
+#[test]
+fn rounded_down_fee_split_buys_refund_keeps_fee_of_weight_kept() {
+	setup_pool(CLIENT_ASSET, 1000, TARGET_ASSET, 1000);
+	setup_pool(TARGET_ASSET, 1000, CLIENT_ASSET, 1000);
+	let mut trader = RoundedDownFeeTrader::new();
+	// Three buys of 4 ref time, each paying `floor(4 / 3) = 1`. The trader holds 12 ref time, whose
+	// fee on its own is 4, but only 3 was paid for it.
+	for _ in 0..3 {
+		let bought = Weight::from_parts(4, 0);
+		trader
+			.buy_weight(
+				bought,
+				create_holding_asset(CLIENT_ASSET, rounded_down_fee(bought)),
+				&xcm_context(),
+			)
+			.unwrap();
+	}
+	assert_eq!(trader.fee_held.peek(), 3);
+	assert_eq!(trader.weight_held, Weight::from_parts(12, 0));
+
+	// Kept 6 ref time: fee 2. `fee(12) - fee(6)` is 2, which would keep only 1.
+	let refund = trader.refund_weight(Weight::from_parts(6, 0), &xcm_context());
+	assert_eq!(refund, Some(create_holding_asset(CLIENT_ASSET, 1)));
+	assert_eq!(trader.fee_held.peek(), rounded_down_fee(Weight::from_parts(6, 0)));
+	assert_eq!(trader.weight_held, Weight::from_parts(6, 0));
+}
+
+#[test]
+fn rounded_down_fee_single_buy_refunds_difference_of_fees() {
+	setup_pool(CLIENT_ASSET, 1000, TARGET_ASSET, 1000);
+	setup_pool(TARGET_ASSET, 1000, CLIENT_ASSET, 1000);
+	let mut trader = RoundedDownFeeTrader::new();
+	let bought = Weight::from_parts(12, 0);
+	trader
+		.buy_weight(
+			bought,
+			create_holding_asset(CLIENT_ASSET, rounded_down_fee(bought)),
+			&xcm_context(),
+		)
+		.unwrap();
+	// Bought at once, the fee held is the fee of the weight held: `fee(12) - fee(6) = 2`.
+	let refund = trader.refund_weight(Weight::from_parts(6, 0), &xcm_context());
+	assert_eq!(refund, Some(create_holding_asset(CLIENT_ASSET, 2)));
+	assert_eq!(trader.fee_held.peek(), rounded_down_fee(Weight::from_parts(6, 0)));
+	assert_eq!(trader.weight_held, Weight::from_parts(6, 0));
+}
+
 pub mod mock {
 	use crate::*;
 	use core::cell::RefCell;

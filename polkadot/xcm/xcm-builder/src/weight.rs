@@ -349,8 +349,11 @@ pub struct UsingComponents<
 	weight_held: Weight,
 	/// The fee paid for `weight_held`, handed to `OnUnbalanced` when the trader is dropped.
 	///
-	/// It is at least the fee of `weight_held`. It can be more when weight was bought in several
-	/// parts, as each part is priced on its own and that extra is never refunded.
+	/// For a subadditive `WeightToFee`, such as a linear one or the max of linear ones, it is at
+	/// least the fee of `weight_held`. It can be more when weight was bought in several parts, as
+	/// each part is priced on its own and that extra is never refunded. For a superadditive
+	/// `WeightToFee` it can be less, and refunds are capped so the trader keeps at least the fee
+	/// of the weight it holds, or all of `fee_held` if that is less.
 	fee_held: Credit<AccountId, Fungible>,
 	_phantom_data: PhantomData<(WeightToFee, AssetIdValue, AccountId, Fungible, OnUnbalanced)>,
 }
@@ -412,13 +415,18 @@ where
 		if surplus.is_zero() {
 			return None;
 		}
-		// refund = fee(weight_held) - fee(weight_held - surplus)
+		// refund = min(fee(weight_held), fee_held) - fee(weight_held - surplus)
 		//
 		// If `WeightToFee` is linear, this is the same as `fee(surplus)`. If it is not linear, this
 		// is the correct refund and `fee(surplus)` is not: the trader keeps exactly the fee of the
 		// weight it still holds.
+		//
+		// `fee_held` is below `fee(weight_held)` only if `WeightToFee` is superadditive and weight
+		// was bought in parts. Capping by it, the trader still keeps at least the fee of the weight
+		// it holds, or all of `fee_held` if that is less.
 		let remaining_weight = self.weight_held.saturating_sub(surplus);
 		let amount = WeightToFee::weight_to_fee(&self.weight_held)
+			.min(self.fee_held.peek())
 			.saturating_sub(WeightToFee::weight_to_fee(&remaining_weight));
 		let refund = self.fee_held.extract(amount);
 		tracing::trace!(target: "xcm::weight", ?amount, "UsingComponents::refund_weight");
