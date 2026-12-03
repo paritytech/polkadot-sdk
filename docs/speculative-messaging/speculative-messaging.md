@@ -178,9 +178,10 @@ opened once and closed once, and a closed lane never reopens.
 - A chain that loses its lane state, through a forced head reset or a new genesis, opens or accepts
   only numbers above every number either end has used for that peer, direction and domain, because
   the old streams still verify under roots in the settlement ring.
-- Once an end is done with a lane, it deletes its runtime state for it, including the lane's MMR
-  frontier. A is done once it has applied `Closed` or force-closed the lane. B is done once it has
-  published `Closed`. The lane's stream keys stay in `StreamsRoot`, and no rule depends on them.
+- Once an end is done with a lane, it deletes its runtime state for it, except the MMR frontier of
+  the stream it wrote. A is done once it has applied `Closed` or force-closed the lane. B is done
+  once it has published `Closed`. The lane's stream keys stay in `StreamsRoot`, and a node that
+  seeds its archive after warp sync rebuilds `StreamsRoot` from every stream's frontier.
 
 Channel management calls require a runtime-configured privileged origin:
 
