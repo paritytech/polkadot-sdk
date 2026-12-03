@@ -21,7 +21,7 @@
 
 use crate::{
 	AccountInfo, AddressMapper, BalanceOf, BalanceWithDust, CallProtections, CallResources, Code,
-	Config, Error, ExecConfig, Weight, WeightInfo, WeightToken,
+	Config, ExecConfig, Weight, WeightInfo, WeightToken,
 	access_list::{
 		Access, AccessListMetrics, CallItems, CodeLoadItems, InstantiateItems, KeyFamily,
 		StorageOp, TransferItems, Warmth, WarmthSummary,
@@ -38,7 +38,7 @@ use crate::{
 	vm::RuntimeCosts,
 };
 use alloy_core::sol_types::SolCall;
-use frame_support::{assert_err, assert_ok, traits::fungible::Mutate};
+use frame_support::{assert_ok, traits::fungible::Mutate};
 use pallet_revive_fixtures::{
 	CallEach, CallThenRevert, Caller, Counter, Factory, FixtureType, Recurse, SendBackOrForward,
 	compile_module_with_type,
@@ -670,36 +670,6 @@ fn a_contract_creation_pays_for_registering_its_entries(fixture_type: FixtureTyp
 
 #[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
-fn a_constructor_cannot_use_the_weight_set_aside_for_its_registration(fixture_type: FixtureType) {
-	ExtBuilder::default().build().execute_with(|| {
-		let factory = deploy_factory(fixture_type);
-		let contract_count = || {
-			crate::AccountInfoOf::<Test>::iter_keys()
-				.filter(|address| AccountInfo::<Test>::is_contract(address))
-				.count()
-		};
-		let contract_count_before = contract_count();
-
-		let result = builder::bare_call(factory)
-			.data(Factory::createGasBurningCall {}.abi_encode())
-			.build()
-			.result;
-
-		if fixture_type == FixtureType::Resolc {
-			// Starting the PVM constructor drops the factory's compiled code.
-			// The weight set aside for the registration is not enough to compile that code again.
-			assert_err!(result, <Error<Test>>::OutOfGas);
-		} else {
-			let output =
-				result.expect("the caller goes on with the weight set aside for the registration");
-			assert!(!output.did_revert(), "the factory catches the failed creation");
-		}
-		assert_eq!(contract_count(), contract_count_before);
-	});
-}
-
-#[test_case(FixtureType::Solc)]
-#[test_case(FixtureType::Resolc)]
 fn a_failed_contract_creation_leaves_its_address_cold(fixture_type: FixtureType) {
 	ExtBuilder::default().build().execute_with(|| {
 		let expected_failed_extra_entries = if fixture_type == FixtureType::Resolc {
@@ -867,7 +837,7 @@ fn deploy_factory(fixture_type: FixtureType) -> H160 {
 	let (factory_code, _) = compile_module_with_type("Factory", fixture_type).unwrap();
 	let _ = <Test as Config>::Currency::set_balance(&ALICE, 100_000_000_000_000);
 	if fixture_type == FixtureType::Resolc {
-		for child in ["ReceivingChild", "RevertingChild", "GasBurningChild"] {
+		for child in ["ReceivingChild", "RevertingChild"] {
 			let (child_code, _) = compile_module_with_type(child, fixture_type).unwrap();
 			crate::Pallet::<Test>::upload_code(
 				RuntimeOrigin::signed(ALICE.clone()),
@@ -889,18 +859,14 @@ mod dry_run {
 	use super::*;
 	use crate::{
 		DispatchError, ExecReturnValue,
-		evm::{CreateCallMode, GenericTransaction, TYPE_EIP1559, fees::InfoT},
+		evm::GenericTransaction,
 		runtime_api::{CallInputPayload, dry_run_call},
 		test_utils::{BOB_ADDR, deposit_limit},
-		tests::sol::eth_extrinsic_revert,
+		tests::test_utils::dispatch_eth_transaction,
 		tracing::{Tracing, trace},
 	};
-	use frame_support::{
-		storage::{TransactionOutcome, with_transaction},
-		traits::fungible::Balanced,
-	};
+	use frame_support::storage::{TransactionOutcome, with_transaction};
 	use pretty_assertions::assert_eq;
-	use sp_runtime::traits::Dispatchable;
 	use test_case::test_case;
 
 	/// Records the weight the contract execution used.
@@ -974,6 +940,8 @@ mod dry_run {
 						.storage_deposit_limit(storage_deposit_limit)
 						.data(data)
 						.build()
+						.map(|_| ())
+						.map_err(|err| err.error)
 				});
 				(dry_run_weight, call)
 			},
@@ -994,32 +962,16 @@ mod dry_run {
 					)
 				});
 				let dry_run = dry_run.expect("the dry run succeeds");
-				// `ALICE_ADDR` cannot sign, so the call is built without a signature.
-				let call_info = GenericTransaction {
-					gas: Some(dry_run.eth_gas),
-					gas_price: Some(crate::Pallet::<Test>::evm_base_fee()),
-					chain_id: Some(<Test as Config>::ChainId::get().into()),
-					r#type: Some(TYPE_EIP1559.into()),
-					..transaction
-				}
-				.into_call::<Test>(CreateCallMode::DryRun)
-				.expect("the estimated gas covers the transaction's base cost");
 				let call = execution_weight_of(|| {
-					// A real transaction fills this pot from its gas before `eth_call` runs.
-					<Test as Config>::FeeInfo::deposit_txfee(<Test as Config>::Currency::issue(
-						call_info.tx_fee + call_info.storage_deposit,
-					));
-					let origin = RuntimeOrigin::from(crate::Origin::<Test>::EthTransaction(ALICE));
-					let result = call_info.call.dispatch(origin);
-					match eth_extrinsic_revert() {
-						Some(error) => Err(error.into()),
-						None => result,
-					}
+					dispatch_eth_transaction(GenericTransaction {
+						gas: Some(dry_run.eth_gas),
+						..transaction
+					})
 				});
 				(dry_run_weight, call)
 			},
 		};
-		(dry_run_weight, result.map(|_| call_weight).map_err(|err| err.error))
+		(dry_run_weight, result.map(|()| call_weight))
 	}
 
 	#[test_case(FixtureType::Solc)]

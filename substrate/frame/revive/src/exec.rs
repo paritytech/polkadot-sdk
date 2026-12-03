@@ -248,7 +248,8 @@ impl<T: Config> Origin<T> {
 /// call.
 #[derive(DebugNoBound)]
 pub enum CallResources<T: Config> {
-	/// Resources are not limited
+	/// The caller sets no limit, so the callee gets as much of the caller's remaining resources as
+	/// the EIP-150 63/64 rule allows.
 	NoLimits,
 	/// Resources encoded using their actual values.
 	WeightDeposit { weight: Weight, deposit_limit: BalanceOf<T> },
@@ -314,7 +315,9 @@ pub trait Ext: PrecompileWithInfoExt + BuiltinPrecompileExt {
 
 	/// Set the immutable data of the current contract.
 	///
-	/// Returns `Err(InvalidImmutableAccess)` if not called from a constructor.
+	/// Returns `Err(InvalidImmutableAccess)` if not called from a constructor. The value is
+	/// stored under the address of the contract being constructed and a later call overwrites
+	/// it, so an instantiation stores at most one value.
 	///
 	/// Note: Requires &mut self to access the contract info.
 	fn set_immutable_data(&mut self, data: ImmutableData) -> Result<(), DispatchError>;
@@ -1147,12 +1150,12 @@ where
 		if is_precompile::<T, E>(&address) {
 			return access_list;
 		}
-		access_list.warm(CallItems::new(address, false));
+		access_list.warm_each(CallItems::new(address, false));
 		// Only a signed origin has a sender account, and a Root origin cannot move value.
 		if !value.is_zero() &&
 			let Origin::Signed(account) = origin
 		{
-			access_list.warm(access_list::TransferItems {
+			access_list.warm_each(access_list::TransferItems {
 				from: T::AddressMapper::to_address(account),
 				to: address,
 				dust: Contracts::<T>::has_dust(value),
@@ -1167,9 +1170,9 @@ where
 		meter: &mut ResourceMeter<T, S>,
 		code_load_items: access_list::CodeLoadItems,
 	) -> Result<E, DispatchError> {
-		let warmth = access_list.warmth_of_summarized(code_load_items);
+		let warmth = access_list.warmth_of(code_load_items);
 		let executable = E::from_storage_with_warmth(code_load_items.hash, meter, warmth)?;
-		access_list.warm(code_load_items);
+		access_list.warm_each(code_load_items);
 		Ok(executable)
 	}
 
@@ -1679,12 +1682,11 @@ where
 
 					if module.store_code(&self.exec_config, &mut frame.frame_meter)?.is_some() {
 						// New code is in the storage overlay, so its entries can be warmed.
-						let warmth = self.access_list.warm_summarized(
-							access_list::CodeLoadItems::with_info_op(
+						let warmth =
+							self.access_list.warm(access_list::CodeLoadItems::with_info_op(
 								*module.code_hash(),
 								StorageOp::Write,
-							),
-						);
+							));
 						frame.frame_meter.charge_weight_token(
 							RuntimeCosts::AccessListRegistration(warmth.summary()),
 						)?;
@@ -2456,11 +2458,11 @@ where
 	E: Executable<T>,
 {
 	fn warm<A: Access>(&mut self, access: A) -> Summarized<A::Warmth> {
-		self.access_list.warm_summarized(access)
+		self.access_list.warm(access)
 	}
 
 	fn warmth_of<A: Access>(&self, access: A) -> Summarized<A::Warmth> {
-		self.access_list.warmth_of_summarized(access)
+		self.access_list.warmth_of(access)
 	}
 }
 

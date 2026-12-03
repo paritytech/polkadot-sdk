@@ -16,19 +16,21 @@
 // limitations under the License.
 
 use crate::{
-	AccountInfo, Code, Config, Error, EthTxInfo, ExecConfig, ExecReturnValue, H160, Pallet, U256,
-	Weight,
-	evm::{CallTrace, CallTracer, fees::InfoT},
-	test_utils::{self, ALICE, BOB, BOB_ADDR, ETH_GAS_LIMIT, builder::Contract},
-	tests::{ExtBuilder, GasScale, RuntimeOrigin, Test, builder, sol::eth_extrinsic_revert},
+	AccountInfo, Code, Config, Error, EthTxInfo, ExecConfig, ExecReturnValue, H160, Pallet,
+	TransactionLimits, U256, Weight,
+	evm::{CallTrace, CallTracer, GenericTransaction},
+	test_utils::{
+		self, ALICE, ALICE_ADDR, BOB, BOB_ADDR, ETH_GAS_LIMIT, WEIGHT_LIMIT, builder::Contract,
+		deposit_limit,
+	},
+	tests::{
+		ExtBuilder, GasScale, RuntimeOrigin, Test, builder, test_utils::dispatch_eth_transaction,
+	},
 	tracing::trace,
 };
 use alloy_core::sol_types::{SolCall, SolConstructor, SolValue};
 use codec::Encode;
-use frame_support::{
-	assert_ok,
-	traits::fungible::{Balanced, Mutate},
-};
+use frame_support::traits::fungible::Mutate;
 use pallet_revive_fixtures::{
 	BumpableCounter, CreatingReceiver, CreatingReceiver::Creation, FixtureType,
 	NestedWritingReceiver, NestedWritingReceiver::Nesting, SendAndTransferTest, StipendSender,
@@ -82,19 +84,19 @@ fn run_call_in_substrate_tx(dest: H160, data: Vec<u8>, value: U256) -> ExecRetur
 		.build_and_unwrap_result()
 }
 
-/// Dispatches `eth_call` to `dest`.
+/// Calls `dest` in an Ethereum transaction that `ALICE` signs.
 fn run_call_in_eth_tx(dest: H160, data: Vec<u8>, value: U256) -> ExecReturnValue {
-	// A real transaction fills this pot from its gas before `eth_call` runs.
-	<Test as Config>::FeeInfo::deposit_txfee(<Test as Config>::Currency::issue(
-		EthTxInfo::<Test>::new(0, Weight::zero()).max_deposit(ETH_GAS_LIMIT.into()),
-	));
+	let transaction = GenericTransaction {
+		from: Some(ALICE_ADDR),
+		to: Some(dest),
+		value: Some(value),
+		input: data.into(),
+		gas: Some(ETH_GAS_LIMIT.into()),
+		..Default::default()
+	};
 	let mut tracer = CallTracer::new(Default::default());
-	trace(&mut tracer, || {
-		assert_ok!(builder::eth_call(dest).data(data).value(value).build());
-	});
-	// A failed `eth_call` still dispatches successfully, and reports its failure as an event.
-	let flags =
-		if eth_extrinsic_revert().is_some() { ReturnFlags::REVERT } else { ReturnFlags::empty() };
+	let result = trace(&mut tracer, || dispatch_eth_transaction(transaction));
+	let flags = if result.is_ok() { ReturnFlags::empty() } else { ReturnFlags::REVERT };
 	let output = tracer.collect_trace().expect("the transaction runs the call").output;
 	ExecReturnValue { flags, data: output.0 }
 }
@@ -174,24 +176,50 @@ fn evm_call_stipends_work_for_send_zero(run_call: fn(H160, Vec<u8>, U256) -> Exe
 	});
 }
 
-#[test_case(FixtureType::Solc, "BalanceReader", false)]
-#[test_case(FixtureType::Resolc, "BalanceReader", false)]
-#[test_case(FixtureType::Solc, "BalanceOfReader", false)]
-#[test_case(FixtureType::Resolc, "BalanceOfReader", false)]
-#[test_case(FixtureType::Solc, "SenderBalanceReader", true)]
-#[test_case(FixtureType::Resolc, "SenderBalanceReader", true)]
-#[test_case(FixtureType::Solc, "SimpleReceiver", false)]
-#[test_case(FixtureType::Solc, "TwoEventsReceiver", true)]
-#[test_case(FixtureType::Resolc, "TwoEventsReceiver", true)]
+#[test_case(FixtureType::Solc, "BalanceReader", true, true)]
+#[test_case(FixtureType::Resolc, "BalanceReader", true, true)]
+#[test_case(FixtureType::Solc, "BalanceOfReader", true, true)]
+#[test_case(FixtureType::Resolc, "BalanceOfReader", true, true)]
+#[test_case(FixtureType::Solc, "SenderBalanceReader", false, false)]
+#[test_case(FixtureType::Resolc, "SenderBalanceReader", false, false)]
+#[test_case(FixtureType::Solc, "SimpleReceiver", true, true)]
+// These receivers are charged more proof size than the stipend's weight contains.
+#[test_case(FixtureType::Solc, "TwoEventsReceiver", false, true)]
+#[test_case(FixtureType::Resolc, "TwoEventsReceiver", false, true)]
+#[test_case(FixtureType::Solc, "ThreeWordEventReceiver", false, true)]
+#[test_case(FixtureType::Resolc, "ThreeWordEventReceiver", false, true)]
 fn call_stipends_cover_own_balance_reads_and_evm_events(
 	fixture_type: FixtureType,
 	receiver_name: &str,
-	reverts: bool,
+	succeeds_in_substrate_mode: bool,
+	succeeds_in_ethereum_mode: bool,
 ) {
 	let (receiver_code, _) = compile_module_with_type(receiver_name, fixture_type).unwrap();
 	let (test_code, _) = compile_module_with_type("SendAndTransferTest", fixture_type).unwrap();
 	// Half of it moves one native unit plus dust.
 	let value = 2_000_002_u128;
+	let modes = [
+		(
+			"Substrate mode",
+			TransactionLimits::WeightAndDeposit {
+				weight_limit: WEIGHT_LIMIT,
+				deposit_limit: deposit_limit::<Test>(),
+			},
+			succeeds_in_substrate_mode,
+		),
+		(
+			"Ethereum mode",
+			TransactionLimits::EthereumGas {
+				eth_gas_limit: u64::MAX.into(),
+				weight_limit: WEIGHT_LIMIT,
+				// The base weight is only proof size, so proof size is the larger cost, and the
+				// receiver can use the proof size that the stipend's price pays for.
+				eth_tx_info: EthTxInfo::new(0, Weight::from_parts(0, WEIGHT_LIMIT.proof_size())),
+				authorization_deposit: Default::default(),
+			},
+			succeeds_in_ethereum_mode,
+		),
+	];
 
 	ExtBuilder::default().build().execute_with(|| {
 		let _ =
@@ -205,14 +233,18 @@ fn call_stipends_cover_own_balance_reads_and_evm_events(
 		// cost of the balance read.
 		<Test as Config>::Currency::mint_into(&account_id, 10_000_000_000_000).unwrap();
 
-		let result = builder::bare_call(addr)
-			.data(
-				SendAndTransferTest::testSendAndTransferCall { to: receiver.0.into() }.abi_encode(),
-			)
-			.evm_value(value.into())
-			.build_and_unwrap_result();
+		for (mode, limits, succeeds) in modes {
+			let result = builder::bare_call(addr)
+				.data(
+					SendAndTransferTest::testSendAndTransferCall { to: receiver.0.into() }
+						.abi_encode(),
+				)
+				.evm_value(value.into())
+				.transaction_limits(limits)
+				.build_and_unwrap_result();
 
-		assert_eq!(result.did_revert(), reverts);
+			assert_eq!(!result.did_revert(), succeeds, "{mode}");
+		}
 	});
 }
 
@@ -603,22 +635,14 @@ fn call_warm_write_sender(
 			}
 			.abi_encode(),
 		};
-		let mut tracer = CallTracer::new(Default::default());
-		trace(&mut tracer, || match execution_mode {
-			ExecutionMode::Substrate => {
-				builder::bare_call(sender)
-					.data(call_data)
-					.evm_value(value.into())
-					.build_and_unwrap_result();
-			},
-			ExecutionMode::Ethereum => {
-				<Test as Config>::FeeInfo::deposit_txfee(<Test as Config>::Currency::issue(
-					1_000_000_000_000,
-				));
-				assert_ok!(builder::eth_call(sender).data(call_data).value(value.into()).build());
-			},
-		});
-		let denied = bool::abi_decode(&tracer.collect_trace().unwrap().output.0).unwrap();
+		let output = match execution_mode {
+			ExecutionMode::Substrate => builder::bare_call(sender)
+				.data(call_data)
+				.evm_value(value.into())
+				.build_and_unwrap_result(),
+			ExecutionMode::Ethereum => run_call_in_eth_tx(sender, call_data, value.into()),
+		};
+		let denied = bool::abi_decode(&output.data).unwrap();
 		let sender_counter = builder::bare_call(sender)
 			.data(WarmWriteSender::counterCall {}.abi_encode())
 			.build_and_unwrap_result();
