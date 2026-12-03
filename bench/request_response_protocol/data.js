@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796313270085,
+  "lastUpdate": 1796315965856,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -155195,6 +155195,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2810366435,
             "range": "± 63672823",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "alistair.singh7@gmail.com",
+            "name": "Alistair Singh",
+            "username": "alistair-singh"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "857a3b050f6f25fb6d9c6d2b1cb9dab5721cc0b2",
+          "message": "Snowbridge: V1 inbound queue fee-fronting liveness tests (#13920)\n\n## Description\n\nUpstreams Snowbridge V1 inbound-queue liveness coverage that so far only\nexisted in\npolkadot-fellows/runtimes#1352, so regressions are caught here before\nruntimes are bumped.\n\nSince #12569, the teleported Asset Hub execution fee is burned from the\nrelayer's Bridge Hub account,\nand the Asset Hub sovereign reimburses the relayer best-effort. #12569\ntests the relayer-underfunded\nand sovereign-empty cases. This PR adds the remaining edge cases:\n\n### `snowbridge-pallet-inbound-queue` unit tests\n- `test_submit_fails_when_relayer_and_sovereign_are_underfunded`: if\nneither the relayer nor the\nsovereign can cover the fee, `submit` fails with\n`TokenError::FundsUnavailable` and changes no\nstorage (nonce and balances untouched). Once the relayer is topped up,\nthe same message is accepted,\n  so the channel is not stalled.\n\n### Bridge Hub Westend emulated tests\n-\n`send_eth_asset_from_ethereum_fails_when_relayer_and_sovereign_are_underfunded`:\nthe same scenario\n  end-to-end against the Westend runtime (ported from fellows#1352).\n-\n`send_eth_asset_from_ethereum_ignores_reimbursement_below_existential_deposit`:\nthe sovereign holds\nonly dust above its ED, and a fresh relayer is reaped after fronting\nexactly the fee. The\nreimbursement is below ED and fails, but the message is still processed:\nthe nonce advances, the XCM\n  is sent to Asset Hub, and neither account is charged beyond the burn.\n\nSupporting helpers in the emulated tests: `send_inbound_message_from`\n(submit from any relayer), plus\nhelpers for channel nonce, balances, gateway setup and a rollback dry\nrun that measures the burned fee.\n\n## Integration\n\nNo runtime or API changes. Tests only.\n\n---------\n\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-03T15:17:21Z",
+          "tree_id": "8251e910c4d54d766dbe013cf39311ae46b86722",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/857a3b050f6f25fb6d9c6d2b1cb9dab5721cc0b2"
+        },
+        "date": 1796315926672,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19862785,
+            "range": "± 191553",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20275790,
+            "range": "± 194654",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21614244,
+            "range": "± 211899",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 26590592,
+            "range": "± 287255",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 61073861,
+            "range": "± 754992",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 371944420,
+            "range": "± 4487332",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2716145028,
+            "range": "± 140487335",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17697100,
+            "range": "± 184603",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17675619,
+            "range": "± 187451",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 18054449,
+            "range": "± 118424",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 23238569,
+            "range": "± 423663",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 63145195,
+            "range": "± 755642",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 377341968,
+            "range": "± 5834989",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2820700494,
+            "range": "± 26544601",
             "unit": "ns/iter"
           }
         ]
