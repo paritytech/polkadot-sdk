@@ -173,20 +173,24 @@ fn open_outbound<T: Config>(channel: OutChannelId) {
 mod benchmarks {
 	use super::*;
 
+	/// Worst case: the predecessor lane is still open from our side, so opening its successor
+	/// appends `Close` to the predecessor's stream.
 	#[benchmark]
 	fn open_channel() -> Result<(), BenchmarkError> {
 		let origin = T::OpenChannelOrigin::try_successful_origin()
 			.map_err(|_| BenchmarkError::Weightless)?;
-		let channel = OutChannelId { recipient: sibling::<T>(0), domain: 0, num: 0 };
-		let prior = OutChannelId { num: 0, ..channel };
-		let channel = OutChannelId { num: 1, ..channel };
-		LastOutboundLane::<T>::insert((prior.recipient, prior.domain), prior.num);
-		OutChannels::<T>::insert(prior, OutChannelState::default());
+		let prior = OutChannelId { recipient: sibling::<T>(0), domain: 0, num: 0 };
+		let channel = OutChannelId { num: 1, ..prior };
+		open_outbound::<T>(prior);
+		set_outbound_frontier::<T>(prior.data_stream());
+		mark_rolled_over::<T>();
 
 		#[extrinsic_call]
 		_(origin as T::RuntimeOrigin, channel.recipient, channel.domain, channel.num);
 
-		assert!(OutChannels::<T>::get(channel).unwrap().want_open);
+		assert!(!OutChannels::<T>::get(prior).expect("prior lane remains; qed").want_open);
+		assert_eq!(OutboundLeafHashes::<T>::get(prior.data_stream()).len(), 1);
+		assert!(OutChannels::<T>::get(channel).expect("successor opened; qed").want_open);
 		Ok(())
 	}
 

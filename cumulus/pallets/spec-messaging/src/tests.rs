@@ -25,12 +25,13 @@ use cumulus_primitives_spec_messaging::{
 	RegisterStatus, StreamId, StreamProof, StreamsRoot, TreeRootEntry, LEAF_VERSION,
 };
 use frame_support::{
-	assert_err, assert_ok,
+	assert_err, assert_noop, assert_ok,
 	dispatch::DispatchClass,
 	inherent::{InherentData, ProvideInherent},
 	pallet_prelude::Weight,
 	traits::{OnFinalize, OnInitialize, OnRuntimeUpgrade},
 };
+use sp_runtime::traits::Dispatchable;
 use std::collections::{BTreeMap, BTreeSet};
 
 fn out_channel() -> OutChannelId {
@@ -479,7 +480,6 @@ fn a_peer_force_close_releases_a_wanted_lane_without_sending_a_close_marker() {
 		let read = next_register(ch, &mut frontier, open_register());
 		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
 		assert_ok!(SpecMessaging::send(ch, vec![1]));
-		assert_err!(open(ch.num + 1), Error::<Test>::LaneBusy);
 
 		roll_one_block();
 		let closed = Register { status: RegisterStatus::Closed, up_to: MessagePosition(0) };
@@ -488,6 +488,7 @@ fn a_peer_force_close_releases_a_wanted_lane_without_sending_a_close_marker() {
 		assert!(sent_on(ch.data_stream()).is_empty());
 		assert_err!(SpecMessaging::send(ch, vec![2]), Error::<Test>::NotOpen);
 		assert_ok!(open(ch.num + 1));
+		assert!(sent_on(ch.data_stream()).is_empty());
 	});
 }
 
@@ -678,14 +679,142 @@ fn lossy_read_rejects_empty_and_multiple_payloads() {
 }
 
 #[test]
-fn the_sender_must_close_its_xcm_lane_before_opening_the_next() {
+fn opening_a_successor_closes_a_wanted_predecessor_once_across_domains() {
 	new_test_ext().execute_with(|| {
 		let recipient = out_channel().recipient;
-		let open = |num| SpecMessaging::open_channel(RuntimeOrigin::root(), recipient, 0, num);
-		assert_ok!(open(0));
-		assert_err!(open(1), Error::<Test>::LaneBusy);
-		assert_ok!(SpecMessaging::close_channel(RuntimeOrigin::root(), recipient, 0, 0));
-		assert_ok!(open(1));
+		for domain in [0u8, 7u8] {
+			let first = OutChannelId { recipient, domain, num: 0 };
+			let second = OutChannelId { recipient, domain, num: 3 };
+			let third = OutChannelId { recipient, domain, num: 4 };
+			let fourth = OutChannelId { recipient, domain, num: 5 };
+			let fifth = OutChannelId { recipient, domain, num: 6 };
+			let open =
+				|num| SpecMessaging::open_channel(RuntimeOrigin::root(), recipient, domain, num);
+
+			assert_ok!(open(first.num));
+			let mut frontier = MmrFrontier::new();
+			let read = next_register(first, &mut frontier, open_register());
+			assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
+			for i in 0..MaxInFlight::get() {
+				assert_ok!(SpecMessaging::send(first, vec![i as u8]));
+			}
+			assert_err!(SpecMessaging::send(first, b"full".to_vec()), Error::<Test>::NoCredit);
+
+			System::reset_events();
+			assert_ok!(open(second.num));
+			assert!(!OutChannels::<Test>::get(first).unwrap().want_open);
+			assert!(OutChannels::<Test>::get(second).unwrap().want_open);
+			assert_eq!(LastOutboundLane::<Test>::get((recipient, domain)), Some(second.num));
+			let first_sent = sent_on(first.data_stream());
+			assert_eq!(first_sent.len(), MaxInFlight::get() as usize + 1);
+			assert_eq!(first_sent.last(), Some(&ChannelMessage::Close.encode()));
+			let events: Vec<_> = System::events().into_iter().map(|r| r.event).collect();
+			assert_eq!(
+				events,
+				vec![
+					RuntimeEvent::SpecMessaging(Event::ChannelClosed { channel: first }),
+					RuntimeEvent::SpecMessaging(Event::ChannelOpened { channel: second }),
+				]
+			);
+			assert_err!(
+				SpecMessaging::close_channel(RuntimeOrigin::root(), recipient, domain, first.num),
+				Error::<Test>::AlreadyClosed
+			);
+
+			// Explicit close before opening the next lane must not append a second marker.
+			assert_ok!(SpecMessaging::close_channel(
+				RuntimeOrigin::root(),
+				recipient,
+				domain,
+				second.num
+			));
+			assert_eq!(sent_on(second.data_stream()), vec![ChannelMessage::Close.encode()]);
+			assert_ok!(open(third.num));
+			assert_eq!(sent_on(second.data_stream()), vec![ChannelMessage::Close.encode()]);
+
+			// Peer `Closing` already appended `Close`; opening the next lane adds none.
+			roll_one_block();
+			let mut third_ack = MmrFrontier::new();
+			let closing = Register { status: RegisterStatus::Closing, up_to: MessagePosition(0) };
+			assert_ok!(SpecMessaging::enact_messages(
+				RuntimeOrigin::none(),
+				next_register(third, &mut third_ack, closing)
+			));
+			assert_eq!(sent_on(third.data_stream()), vec![ChannelMessage::Close.encode()]);
+			assert_ok!(open(fourth.num));
+			assert_eq!(sent_on(third.data_stream()), vec![ChannelMessage::Close.encode()]);
+
+			// Absent predecessor record (e.g. after sender force-close / retirement) adds none.
+			OutChannels::<Test>::remove(fourth);
+			assert_ok!(open(fifth.num));
+			assert!(sent_on(fourth.data_stream()).is_empty());
+			roll_one_block();
+		}
+	});
+}
+
+#[test]
+fn opening_a_successor_rolls_back_when_the_predecessor_close_cannot_be_sent() {
+	new_test_ext().execute_with(|| {
+		let first = out_channel();
+		let second = OutChannelId { num: 1, ..first };
+		assert_ok!(SpecMessaging::open_channel(
+			RuntimeOrigin::root(),
+			first.recipient,
+			first.domain,
+			first.num
+		));
+		roll_one_block();
+		System::reset_events();
+
+		for i in 0..MaxSendsPerBlock::get() {
+			let other =
+				StreamId::Channel { recipient: ParaId::from(9999u32), domain: 1, num: i as u16 };
+			assert_ok!(SpecMessaging::append_to_stream(other, vec![0]));
+		}
+		assert_noop!(
+			RuntimeCall::SpecMessaging(Call::open_channel {
+				recipient: second.recipient,
+				domain: second.domain,
+				num: second.num,
+			})
+			.dispatch(RuntimeOrigin::root()),
+			Error::<Test>::TooManySends
+		);
+		assert!(OutChannels::<Test>::get(first).unwrap().want_open);
+		assert!(sent_on(first.data_stream()).is_empty());
+		assert_eq!(LastOutboundLane::<Test>::get((first.recipient, first.domain)), Some(0));
+		assert!(!OutChannels::<Test>::contains_key(second));
+		assert!(System::events().is_empty());
+
+		roll_one_block();
+		System::reset_events();
+		assert_eq!(SpecMessaging::commit_streams_root(), None);
+		assert_noop!(
+			RuntimeCall::SpecMessaging(Call::open_channel {
+				recipient: second.recipient,
+				domain: second.domain,
+				num: second.num,
+			})
+			.dispatch(RuntimeOrigin::root()),
+			Error::<Test>::RootCommitted
+		);
+		assert!(OutChannels::<Test>::get(first).unwrap().want_open);
+		assert!(sent_on(first.data_stream()).is_empty());
+		assert_eq!(LastOutboundLane::<Test>::get((first.recipient, first.domain)), Some(0));
+		assert!(!OutChannels::<Test>::contains_key(second));
+		assert!(System::events().is_empty());
+
+		roll_one_block();
+		assert_ok!(RuntimeCall::SpecMessaging(Call::open_channel {
+			recipient: second.recipient,
+			domain: second.domain,
+			num: second.num,
+		})
+		.dispatch(RuntimeOrigin::root()));
+		assert!(!OutChannels::<Test>::get(first).unwrap().want_open);
+		assert_eq!(sent_on(first.data_stream()), vec![ChannelMessage::Close.encode()]);
+		assert!(OutChannels::<Test>::get(second).unwrap().want_open);
 	});
 }
 
@@ -758,12 +887,15 @@ fn either_peer_can_resume_on_a_higher_lane_after_state_loss() {
 		} else {
 			sender.execute_with(|| {
 				assert_ok!(open(7));
-				assert_err!(open(12), Error::<Test>::LaneBusy);
-				assert_ok!(SpecMessaging::close_channel(RuntimeOrigin::root(), peer, 0, 7));
 			});
 		}
 		sender.execute_with(|| {
 			assert_ok!(open(12));
+			if !sender_reset {
+				let prior = OutChannelId { recipient: peer, domain: 0, num: 7 };
+				assert!(!OutChannels::<Test>::get(prior).unwrap().want_open);
+				assert_eq!(sent_on(prior.data_stream()), vec![ChannelMessage::Close.encode()]);
+			}
 			for old in [12, 11] {
 				assert_err!(open(old), Error::<Test>::UnexpectedLaneNumber);
 			}
@@ -2452,20 +2584,33 @@ mod xcm_layer {
 	}
 
 	#[test]
-	fn the_router_switches_to_a_fresh_lane_after_close() {
+	fn the_router_switches_to_the_newest_lane_and_waits_for_its_open_and_credit() {
 		new_test_ext().execute_with(|| {
 			let first = xcm_out();
+			let next = OutChannelId { num: 1, ..first };
 			let root = RuntimeOrigin::root();
+			let encoded = ChannelMessage::Data(VersionedXcm::<()>::from(xcm()).encode()).encode();
+
 			assert_ok!(SpecMessaging::open_channel(root.clone(), first.recipient, 0, 0));
 			assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), register_read(0)));
-			assert_ok!(SpecMessaging::close_channel(root.clone(), first.recipient, 0, 0));
+			assert_ok!(send_xcm::<Router>(sibling(), xcm()));
 			assert_err!(
 				SpecMessaging::open_channel(root.clone(), first.recipient, 0, 0),
 				Error::<Test>::UnexpectedLaneNumber
 			);
+
+			// Opening lane 1 closes lane 0 and moves the router to lane 1; until B's `Open`
+			// arrives on lane 1, the router declines sends instead of writing to lane 0.
 			assert_ok!(SpecMessaging::open_channel(root, first.recipient, 0, 1));
+			assert_eq!(SpecMessaging::outbound_xcm_lane(first.recipient), next);
+			assert_eq!(
+				sent_on(first.data_stream()),
+				vec![encoded.clone(), ChannelMessage::Close.encode()]
+			);
+			declines(sibling());
+
 			roll_one_block();
-			let next = OutChannelId { num: 1, ..first };
+			declines(sibling());
 			assert_ok!(SpecMessaging::enact_messages(
 				RuntimeOrigin::none(),
 				registers(
@@ -2476,12 +2621,12 @@ mod xcm_layer {
 					}
 				)
 			));
-			assert_ok!(send_xcm::<Router>(sibling(), xcm()));
-			assert_eq!(
-				sent_on(next.data_stream()),
-				vec![ChannelMessage::Data(VersionedXcm::<()>::from(xcm()).encode()).encode()]
-			);
+			for _ in 0..MaxInFlight::get() {
+				assert_ok!(send_xcm::<Router>(sibling(), xcm()));
+			}
+			assert_eq!(sent_on(next.data_stream()).len(), MaxInFlight::get() as usize);
 			assert!(sent_on(first.data_stream()).is_empty());
+			assert!(matches!(send_xcm::<Router>(sibling(), xcm()), Err(SendError::Transport(_))));
 		});
 	}
 

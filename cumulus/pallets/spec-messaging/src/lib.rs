@@ -524,9 +524,12 @@ pub mod pallet {
 			Ok(())
 		}
 
-		/// Open a fresh outbound lane to `recipient`.
+		/// Open a fresh outbound lane to `recipient`, closing our previous lane in `domain` if
+		/// still open from our side.
 		#[pallet::call_index(1)]
-		#[pallet::weight(T::WeightInfo::open_channel())]
+		#[pallet::weight(
+			T::WeightInfo::open_channel().saturating_add(commit_weight::<T>(1, 0))
+		)]
 		pub fn open_channel(
 			origin: OriginFor<T>,
 			recipient: ParaId,
@@ -538,12 +541,11 @@ pub mod pallet {
 			let channel = OutChannelId { recipient, domain, num };
 			let last = LastOutboundLane::<T>::get((recipient, domain));
 			ensure!(last.is_none_or(|n| num > n), Error::<T>::UnexpectedLaneNumber);
-			if let Some(last) = last.filter(|_| domain == XCM_CHANNEL_DOMAIN) {
-				ensure!(
-					!OutChannels::<T>::get(OutChannelId { num: last, ..channel })
-						.is_some_and(|lane| lane.want_open),
-					Error::<T>::LaneBusy
-				);
+			if let Some(last) = last {
+				let previous = OutChannelId { num: last, ..channel };
+				if let Some(state) = OutChannels::<T>::get(previous).filter(|lane| lane.want_open) {
+					Self::close_outbound(previous, state)?;
+				}
 			}
 			LastOutboundLane::<T>::insert((recipient, domain), num);
 			OutChannels::<T>::insert(channel, OutChannelState { want_open: true, register: None });
@@ -609,13 +611,9 @@ pub mod pallet {
 		) -> DispatchResult {
 			T::OpenChannelOrigin::ensure_origin(origin)?;
 			let channel = OutChannelId { recipient, domain, num };
-			let mut state = OutChannels::<T>::get(channel).ok_or(Error::<T>::UnknownChannel)?;
+			let state = OutChannels::<T>::get(channel).ok_or(Error::<T>::UnknownChannel)?;
 			ensure!(state.want_open, Error::<T>::AlreadyClosed);
-			state.want_open = false;
-
-			Self::append_to_stream(channel.data_stream(), ChannelMessage::Close.encode())?;
-			OutChannels::<T>::insert(channel, state);
-			Self::deposit_event(Event::ChannelClosed { channel });
+			Self::close_outbound(channel, state)?;
 			Ok(())
 		}
 
@@ -1390,6 +1388,15 @@ impl<T: Config> Pallet<T> {
 	pub(crate) fn send(channel: OutChannelId, data: Vec<u8>) -> Result<MessagePosition, Error<T>> {
 		Self::can_send(channel, data.len())?;
 		Self::append_to_stream(channel.data_stream(), ChannelMessage::Data(data).encode())
+	}
+
+	/// Append `Close` to an outbound lane that is still open from our side and mark it closed.
+	fn close_outbound(channel: OutChannelId, mut state: OutChannelState) -> Result<(), Error<T>> {
+		state.want_open = false;
+		Self::append_to_stream(channel.data_stream(), ChannelMessage::Close.encode())?;
+		OutChannels::<T>::insert(channel, state);
+		Self::deposit_event(Event::ChannelClosed { channel });
+		Ok(())
 	}
 
 	pub fn outbound_xcm_lane(peer: ParaId) -> OutChannelId {
