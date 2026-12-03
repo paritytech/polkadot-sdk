@@ -818,6 +818,46 @@ fn fatp_viewless_tx_dropped_if_invalid_at_finalized() {
 	assert_watcher_stream!(watcher, [TransactionStatus::Ready, TransactionStatus::Invalid]);
 }
 
+/// An explicit removal (`author_removeExtrinsic`) must take the transaction out of the mempool
+/// even when no view holds it, otherwise the removal request has no effect.
+#[test]
+fn fatp_explicit_removal_removes_viewless_tx_from_mempool() {
+	sp_tracing::try_init_simple();
+
+	let (pool, _api, _last_finalized, xt, _watcher, _executor) = setup_viewless_banned_tx();
+
+	let explicit_removal = [(pool.api().hash_and_length(&xt).0, None)].into();
+	block_on(pool.report_invalid(None, explicit_removal));
+
+	assert_eq!(block_on(pool.mempool_len()), (0, 0));
+}
+
+/// An explicitly removed viewless transaction must not come back once the mempool revalidation
+/// finds it valid at the finalized block: a removal request is final, regardless of which fork
+/// the transaction was valid on.
+#[test]
+fn fatp_explicit_removal_of_viewless_tx_survives_mempool_revalidation() {
+	sp_tracing::try_init_simple();
+
+	let (pool, api, last_finalized, xt, _watcher, _executor) = setup_viewless_banned_tx();
+
+	let explicit_removal = [(pool.api().hash_and_length(&xt).0, None)].into();
+	block_on(pool.report_invalid(None, explicit_removal));
+
+	let mut prev = last_finalized;
+	for n in 4..=14 {
+		let header = api.push_block(n, vec![], true);
+		block_on(pool.maintain(new_best_block_event(&pool, Some(prev), header.hash())));
+		prev = header.hash();
+	}
+	block_on(pool.maintain(finalized_block_event(&pool, last_finalized, prev)));
+
+	let header15 = api.push_block(15, vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(prev), header15.hash())));
+
+	assert_pool_status!(header15.hash(), &pool, 0, 0);
+}
+
 /// An explicit removal is an operator decision, not a verdict about one fork's state. A reorg
 /// lifts the retracted fork's bans, but must not let the removed transaction back in.
 #[test]

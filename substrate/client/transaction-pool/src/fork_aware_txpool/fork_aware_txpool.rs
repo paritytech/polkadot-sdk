@@ -1078,9 +1078,16 @@ where
 		self.metrics
 			.report(|metrics| metrics.reported_invalid_txs.inc_by(invalid_tx_errors.len() as _));
 
+		let explicitly_removed = invalid_tx_errors
+			.iter()
+			.filter(|(_, error)| at.is_none() && error.is_none())
+			.map(|(hash, _)| *hash)
+			.collect::<Vec<_>>();
+
 		let removed = self.view_store.report_invalid(at, invalid_tx_errors);
 
-		let removed_hashes = removed.iter().map(|tx| tx.hash).collect::<Vec<_>>();
+		let removed_hashes =
+			removed.iter().map(|tx| tx.hash).chain(explicitly_removed).collect::<Vec<_>>();
 		self.mempool.remove_transactions(&removed_hashes).await;
 		self.import_notification_sink.clean_notified_items(&removed_hashes);
 		self.view_store
@@ -1088,7 +1095,7 @@ where
 			.remove_transactions(removed_hashes.clone());
 
 		self.metrics
-			.report(|metrics| metrics.removed_invalid_txs.inc_by(removed_hashes.len() as _));
+			.report(|metrics| metrics.removed_invalid_txs.inc_by(removed.len() as _));
 
 		removed
 	}
