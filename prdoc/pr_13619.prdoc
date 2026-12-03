@@ -16,11 +16,11 @@ doc:
     indexed. Historical sync, and the backfill of finalized blocks that the finalized-block
     subscription did not deliver at startup or after a node reconnect, only walk back from
     finalized blocks. A block that lost a fork is therefore served at most until the block at its
-    height is finalized, unless removing it fails, which `eth-rpc` logs as a warning.
+    height is finalized, unless removing it fails, which `eth-rpc` logs.
 
     Blocks finalized between the start of `eth-rpc` and the first block of its finalized-block
     subscription are now backfilled. Before, they were not indexed, and in archive mode a resumed
-    historical sync did not revisit them.
+    historical sync did not revisit them once the sync head had moved past them.
 
     `eth_getTransactionReceipt`, `eth_getTransactionByHash` and
     `eth_getTransactionByBlockHashAndIndex` do not contact the node at all for a block with
