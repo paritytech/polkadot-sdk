@@ -41,7 +41,7 @@ use cumulus_jam_aura_primitives::timestamp_for_anchor;
 use cumulus_jam_state_reader::{JamStateExt, JamStateReader, StateKey};
 use cumulus_primitives_core::{BlockBundleInfo, CumulusDigestItem, ParaId};
 use futures::{future, FutureExt};
-use parachain_service_core::{para_info_key, service_value_state_key, ParaInfo};
+use parachain_service_core::{service_value_state_key, ParaInfo, StorageKey};
 use sc_client_api::Backend;
 use sc_consensus::{BlockImportParams, LongestChain};
 use sc_consensus_manual_seal::{
@@ -154,7 +154,7 @@ impl DevJamState {
 		Self {
 			para_info_key: service_value_state_key(
 				parachain_service_core::PARACHAIN_SERVICE_ID,
-				&para_info_key(para_id),
+				&StorageKey::Parachains.para_key(para_id),
 			),
 			para_info: para_info.encode(),
 		}
@@ -510,12 +510,14 @@ mod tests {
 		let state = DevJamState::new(ParaId::from(1000), parent.as_ref());
 		let key = service_value_state_key(
 			parachain_service_core::PARACHAIN_SERVICE_ID,
-			&para_info_key(parachain_service_core::types::ParaId::from(1000)),
+			&StorageKey::Parachains.para_key(parachain_service_core::types::ParaId::from(1000)),
 		);
 
 		let info = <ParaInfo as codec::Decode>::decode(
-			&mut &state.read(&key).expect("the read succeeds").expect("the para's ParaInfo is present")
-				[..],
+			&mut &state
+				.read(&key)
+				.expect("the read succeeds")
+				.expect("the para's ParaInfo is present")[..],
 		)
 		.expect("it decodes");
 		assert_eq!(&info.head_data[..], parent.as_bytes());

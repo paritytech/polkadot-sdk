@@ -355,8 +355,9 @@ mod tests {
 	use super::*;
 	use codec::Encode;
 	use cumulus_jam_state_reader::JamStateReader;
+	use jam_types::Hash;
 	use parachain_service_core::{
-		blake2_256, service_value_state_key, Hash, ProofNode, PARACHAIN_SERVICE_ID,
+		blake2_256, service_value_state_key, ProofNode, PARACHAIN_SERVICE_ID,
 	};
 	use sp_additional_data::{hash_commitments, hash_value, AdditionalData};
 

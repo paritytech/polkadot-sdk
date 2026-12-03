@@ -37,7 +37,7 @@ use jam_interface::{
 };
 use jam_types::RefineContext;
 use parachain_service_core::{
-	para_info_key, service_value_state_key, verify as verify_state_proof, StateKey, StateProof,
+	service_value_state_key, verify as verify_state_proof, StateKey, StateProof,
 };
 use sp_additional_data::{hash_value, AdditionalData, AdditionalDataExt, AdditionalDataFinalizer};
 use sp_externalities::Extensions;
@@ -146,7 +146,11 @@ where
 		jam_read(
 			"serviceValue",
 			anchor.header_hash,
-			jam.service_value(anchor.header_hash, service_id, &para_info_key(para_id.into())),
+			jam.service_value(
+				anchor.header_hash,
+				service_id,
+				&parachain_service_core::StorageKey::Parachains.para_key(para_id.into()),
+			),
 		)
 		.await?
 	} else {
@@ -224,7 +228,10 @@ pub(crate) fn choose_lookup_anchor(anchor: &BlockDesc, newest: BlockDesc) -> Opt
 /// serving it and the service verifying it in-core — so both halves come from shared code:
 /// the service-local key from the facade, the state-key merklization from `jam-state-helpers`.
 fn para_head_state_key(service_id: ServiceId, para_id: u32) -> StateKey {
-	service_value_state_key(service_id, &para_info_key(para_id.into()))
+	service_value_state_key(
+		service_id,
+		&parachain_service_core::StorageKey::Parachains.para_key(para_id.into()),
+	)
 }
 
 /// Fetch a proof of the para's head **and its `parachain_log`** at `anchor`, checked against that
@@ -249,8 +256,10 @@ pub(crate) async fn fetch_anchor_state_proof<Jam: JamStateSource + ?Sized>(
 	para_id: u32,
 ) -> Result<(StateProof, Option<Vec<u8>>), String> {
 	let key = para_head_state_key(service_id, para_id);
-	let log_key =
-		service_value_state_key(service_id, &parachain_service_core::para_log_key(para_id.into()));
+	let log_key = service_value_state_key(
+		service_id,
+		&parachain_service_core::StorageKey::ParachainLog.para_key(para_id.into()),
+	);
 
 	let mut proof = fetch_proof_for(jam, anchor, key).await?;
 	if log_key != key {
