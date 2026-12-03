@@ -77,6 +77,7 @@ use frame_system::{
 	EnsureAuthorized, EnsureRoot, EnsureRootWithSuccess, EnsureSigned, EnsureSignedBy,
 	EnsureWithSuccess,
 };
+use hrmp_primitives::{MessageToPara, MessageToRelay};
 pub use node_primitives::{AccountId, Signature};
 use node_primitives::{AccountIndex, Balance, BlockNumber, Hash, Moment, Nonce};
 use pallet_asset_conversion::{AccountIdConverter, Ascending, Chain, WithFirstAsset};
@@ -95,6 +96,11 @@ use pallet_transaction_payment::{FeeDetails, RuntimeDispatchInfo};
 pub use pallet_transaction_payment::{FungibleAdapter, Multiplier, TargetedFeeAdjustment};
 use pallet_tx_pause::RuntimeCallNameOf;
 use pallet_vesting_precompiles::Vesting as VestingPrecompile;
+use polkadot_primitives::Id as ParaId;
+use polkadot_runtime_parachains::{
+	hrmp::deposits::{DepositAction, DepositChangeRequest, DepositError, OnDepositSet},
+	origin as parachains_origin,
+};
 use sp_api::impl_runtime_apis;
 use sp_authority_discovery::AuthorityId as AuthorityDiscoveryId;
 use sp_consensus_beefy::{
@@ -2479,6 +2485,7 @@ impl pallet_broker::Config for Runtime {
 	type MaxLeasedCores = ConstU32<5>;
 	type MaxReservedCores = ConstU32<5>;
 	type Coretime = CoretimeProvider;
+	type OnDemandRevenue = OnDemand;
 	type ConvertBalance = traits::Identity;
 	type WeightInfo = ();
 	type PalletId = BrokerPalletId;
@@ -2502,6 +2509,11 @@ impl pallet_on_demand_para::PoolCapacityProvider for OnDemandPoolCapacity {
 	fn pool_cores() -> u32 {
 		1
 	}
+
+	#[cfg(feature = "runtime-benchmarks")]
+	fn ensure_pool_cores(cores: u32) {
+		assert!(cores <= Self::pool_cores(), "the on-demand pool has a fixed size");
+	}
 }
 
 impl pallet_on_demand_para::Config for Runtime {
@@ -2514,6 +2526,8 @@ impl pallet_on_demand_para::Config for Runtime {
 	// Orders are dropped instead of being forwarded to a Relay chain.
 	type OrderQueue = ();
 	type MaxBatchSize = ConstU32<1000>;
+	type TimeslicePeriod = <Runtime as pallet_broker::Config>::TimeslicePeriod;
+	type MaxUnclaimedTimeslices = ConstU32<5>;
 	type PalletId = OnDemandPalletId;
 }
 
@@ -2740,8 +2754,14 @@ impl pallet_registrar_para::Config for Runtime {
 	type BenchmarkHelper = RegistrarHostConfig;
 }
 
-/// A registrar that accepts everything; the relay chain's paras stack is not modelled here.
+/// A registrar that accepts everything; only which ids it holds is modelled, not the paras stack.
 pub struct AcceptingRegistrar;
+
+impl AcceptingRegistrar {
+	fn key(para_id: registrar_primitives::ParaId) -> Vec<u8> {
+		(b"AcceptingRegistrar", para_id).encode()
+	}
+}
 
 impl registrar_primitives::ParachainRegistrar for AcceptingRegistrar {
 	type AccountId = AccountId;
@@ -2750,27 +2770,30 @@ impl registrar_primitives::ParachainRegistrar for AcceptingRegistrar {
 		Ok(())
 	}
 
-	fn is_registered(_para_id: registrar_primitives::ParaId) -> bool {
-		false
+	fn is_registered(para_id: registrar_primitives::ParaId) -> bool {
+		frame_support::storage::unhashed::exists(&Self::key(para_id))
 	}
 
 	fn register(
 		_manager: AccountId,
-		_para_id: registrar_primitives::ParaId,
+		para_id: registrar_primitives::ParaId,
 		_genesis_head: Vec<u8>,
 		_validation_code: Vec<u8>,
 	) -> sp_runtime::DispatchResult {
+		frame_support::storage::unhashed::put(&Self::key(para_id), &true);
 		Ok(())
 	}
 
-	fn deregister(_para_id: registrar_primitives::ParaId) -> sp_runtime::DispatchResult {
+	fn deregister(para_id: registrar_primitives::ParaId) -> sp_runtime::DispatchResult {
+		frame_support::storage::unhashed::kill(&Self::key(para_id));
 		Ok(())
 	}
 
 	#[cfg(feature = "runtime-benchmarks")]
 	fn setup_worst_case_deregister(
-		_para_id: registrar_primitives::ParaId,
+		para_id: registrar_primitives::ParaId,
 	) -> sp_runtime::DispatchResult {
+		frame_support::storage::unhashed::put(&Self::key(para_id), &true);
 		Ok(())
 	}
 
@@ -2784,6 +2807,14 @@ impl registrar_primitives::ParachainRegistrar for AcceptingRegistrar {
 		_para_id: registrar_primitives::ParaId,
 		_code_len: u32,
 	) -> Result<(), ()> {
+		Ok(())
+	}
+
+	#[cfg(feature = "runtime-benchmarks")]
+	fn setup_worst_case_code_upgrade(
+		para_id: registrar_primitives::ParaId,
+	) -> sp_runtime::DispatchResult {
+		frame_support::storage::unhashed::put(&Self::key(para_id), &true);
 		Ok(())
 	}
 
@@ -2803,8 +2834,69 @@ impl pallet_registrar_relay::Config for Runtime {
 	type MaxHeadDataSize = ConstU32<{ 1024 * 1024 }>;
 	type MaxCodeSize = ConstU32<{ 3 * 1024 * 1024 }>;
 	type MaxPendingRegistrations = ConstU32<128>;
+	type CodeUpgradeValidPeriod = ConstU32<600>;
 	type UnsignedPriority = ConstU64<100>;
 	type WeightInfo = pallet_registrar_relay::weights::SubstrateWeight<Runtime>;
+}
+
+impl parachains_origin::Config for Runtime {}
+
+/// Discards HRMP deposit messages; the counterpart chain is not modelled here.
+pub struct DiscardHrmpMessages;
+
+impl pallet_hrmp_relay::SendToPara for DiscardHrmpMessages {
+	fn send(_message: MessageToPara) -> Result<(), ()> {
+		Ok(())
+	}
+}
+
+impl pallet_hrmp_para::SendToRelay for DiscardHrmpMessages {
+	fn send(_message: MessageToRelay) -> Result<(), ()> {
+		Ok(())
+	}
+}
+
+/// Ignores the answers to HRMP deposit requests; the relay chain's `hrmp` pallet is not here.
+pub struct IgnoreDepositAnswers;
+
+impl OnDepositSet for IgnoreDepositAnswers {
+	fn on_deposit_set(_request: DepositChangeRequest, _result: Result<(), DepositError>) {}
+
+	fn weight_of_on_deposit_set(_action: &DepositAction) -> Weight {
+		Weight::zero()
+	}
+}
+
+parameter_types! {
+	pub const HrmpHolderParaId: ParaId = ParaId::new(1005);
+}
+
+impl pallet_hrmp_relay::Config for Runtime {
+	type OnDepositSet = IgnoreDepositAnswers;
+	type HolderParaId = HrmpHolderParaId;
+	type SendToPara = DiscardHrmpMessages;
+	type MaxFailedReleases = ConstU32<16>;
+	type WeightInfo = pallet_hrmp_relay::weights::SubstrateWeight<Runtime>;
+	#[cfg(feature = "runtime-benchmarks")]
+	type BenchmarkHelper = ();
+}
+
+/// A para's sovereign account, as the relay chain derives it.
+pub struct ParaSovereignAccount;
+
+impl Convert<hrmp_primitives::ParaId, AccountId> for ParaSovereignAccount {
+	fn convert(para: hrmp_primitives::ParaId) -> AccountId {
+		ParaId::from(para).into_account_truncating()
+	}
+}
+
+impl pallet_hrmp_para::Config for Runtime {
+	type Currency = Balances;
+	type SendToRelay = DiscardHrmpMessages;
+	type SovereignAccountOf = ParaSovereignAccount;
+	type WeightInfo = pallet_hrmp_para::weights::SubstrateWeight<Runtime>;
+	#[cfg(feature = "runtime-benchmarks")]
+	type BenchmarkHelper = ();
 }
 
 #[frame_support::runtime]
@@ -3082,9 +3174,6 @@ mod runtime {
 	#[runtime::pallet_index(84)]
 	pub type AssetsFreezer = pallet_assets_freezer::Pallet<Runtime, Instance1>;
 
-	#[runtime::pallet_index(85)]
-	pub type Oracle = pallet_oracle::Pallet<Runtime>;
-
 	#[runtime::pallet_index(86)]
 	pub type Psm = pallet_psm::Pallet<Runtime>;
 
@@ -3114,6 +3203,15 @@ mod runtime {
 
 	#[runtime::pallet_index(97)]
 	pub type OnDemand = pallet_on_demand_para::Pallet<Runtime>;
+
+	#[runtime::pallet_index(98)]
+	pub type ParachainsOrigin = parachains_origin::Pallet<Runtime>;
+
+	#[runtime::pallet_index(99)]
+	pub type HrmpRelay = pallet_hrmp_relay::Pallet<Runtime>;
+
+	#[runtime::pallet_index(100)]
+	pub type HrmpPara = pallet_hrmp_para::Pallet<Runtime>;
 }
 
 /// The address format for describing accounts.
@@ -3206,6 +3304,9 @@ type Migrations = (
 	pallet_alliance::migration::Migration<Runtime>,
 	pallet_contracts::Migration<Runtime>,
 	pallet_identity::migration::versioned::V0ToV1<Runtime, IDENTITY_MIGRATION_KEY_LIMIT>,
+	pallet_collective::migrations::v5::MigrateToV5<Runtime, CouncilCollective>,
+	pallet_collective::migrations::v5::MigrateToV5<Runtime, TechnicalCollective>,
+	pallet_collective::migrations::v5::MigrateToV5<Runtime, AllianceCollective>,
 );
 
 type EventRecord = frame_system::EventRecord<
@@ -3228,61 +3329,6 @@ impl pallet_beefy::Config for Runtime {
 	type KeyOwnerProof = sp_session::MembershipProof;
 	type EquivocationReportSystem =
 		pallet_beefy::EquivocationReportSystem<Self, Offences, Historical, ReportLongevity>;
-}
-
-parameter_types! {
-	pub const OracleMaxHasDispatchedSize: u32 = 20;
-	pub const RootOperatorAccountId: AccountId = AccountId::new([0xffu8; 32]);
-
-	pub const OracleMaxFeedValues: u32 = 10;
-}
-
-#[cfg(feature = "runtime-benchmarks")]
-pub struct OracleBenchmarkingHelper;
-
-#[cfg(feature = "runtime-benchmarks")]
-impl pallet_oracle::BenchmarkHelper<u32, u128, OracleMaxFeedValues> for OracleBenchmarkingHelper {
-	fn get_currency_id_value_pairs() -> BoundedVec<(u32, u128), OracleMaxFeedValues> {
-		use rand::{distributions::Uniform, prelude::*};
-
-		// Use seeded RNG like in contracts benchmarking
-		let mut rng = rand_pcg::Pcg32::seed_from_u64(0x1234567890ABCDEF);
-		let max_values = OracleMaxFeedValues::get() as usize;
-
-		// Generate random pairs like in election-provider-multi-phase
-		let currency_range = Uniform::new_inclusive(1, 1000);
-		let value_range = Uniform::new_inclusive(1000, 1_000_000);
-
-		let pairs: Vec<(u32, u128)> = (0..max_values)
-			.map(|_| {
-				let currency_id = rng.sample(currency_range);
-				let value = rng.sample(value_range);
-				(currency_id, value)
-			})
-			.collect();
-
-		// Use try_from pattern like in core-fellowship and broker
-		BoundedVec::try_from(pairs).unwrap_or_default()
-	}
-}
-
-parameter_types! {
-	pub const OraclePalletId: PalletId = PalletId(*b"py/oracl");
-}
-
-impl pallet_oracle::Config for Runtime {
-	type OnNewData = ();
-	type CombineData = pallet_oracle::DefaultCombineData<Self, ConstU32<5>, ConstU64<3600>>;
-	type Time = Timestamp;
-	type OracleKey = u32;
-	type OracleValue = u128;
-	type PalletId = OraclePalletId;
-	type Members = TechnicalMembership;
-	type WeightInfo = ();
-	type MaxHasDispatchedSize = OracleMaxHasDispatchedSize;
-	type MaxFeedValues = OracleMaxFeedValues;
-	#[cfg(feature = "runtime-benchmarks")]
-	type BenchmarkHelper = OracleBenchmarkingHelper;
 }
 
 parameter_types! {
@@ -3441,6 +3487,8 @@ mod benches {
 		[pallet_nis, Nis]
 		[pallet_parameters, Parameters]
 		[pallet_grandpa, Grandpa]
+		[pallet_hrmp_para, HrmpPara]
+		[pallet_hrmp_relay, HrmpRelay]
 		[pallet_identity, Identity]
 		[pallet_im_online, ImOnline]
 		[pallet_indices, Indices]
@@ -3455,7 +3503,6 @@ mod benches {
 		[pallet_multisig, Multisig]
 		[pallet_offences, OffencesBench::<Runtime>]
 		[pallet_on_demand_para, OnDemand]
-		[pallet_oracle, Oracle]
 		[pallet_preimage, Preimage]
 		[pallet_proxy, Proxy]
 		[pallet_ranked_collective, RankedCollective]
@@ -3714,20 +3761,6 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(
 	impl sp_authority_discovery::AuthorityDiscoveryApi<Block> for Runtime {
 		fn authorities() -> Vec<AuthorityDiscoveryId> {
 			AuthorityDiscovery::authorities()
-		}
-	}
-
-	impl polkadot_sdk::pallet_oracle_runtime_api::OracleApi<Block, u32, u32, u128> for Runtime {
-		fn get_value(_provider_id: u32, key: u32) -> Option<u128> {
-			// ProviderId is unused as we only have 1 provider
-			pallet_oracle::Pallet::<Runtime>::get(&key).map(|v| v.value)
-		}
-
-		fn get_all_values(_provider_id: u32) -> Vec<(u32, Option<u128>)> {
-			use pallet_oracle::DataProviderExtended;
-			pallet_oracle::Pallet::<Runtime>::get_all_values()
-				.map(|(k, v)| (k, v.map(|tv| tv.value)))
-				.collect()
 		}
 	}
 

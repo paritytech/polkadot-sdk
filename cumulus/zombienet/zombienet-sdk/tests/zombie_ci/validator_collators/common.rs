@@ -12,7 +12,7 @@ use zombienet_sdk::{
 	subxt::{
 		self,
 		dynamic::Value,
-		ext::scale_value::{At, Composite, ValueDef},
+		ext::scale_value::{At, Composite},
 		utils::H256,
 		OnlineClient, PolkadotConfig,
 	},
@@ -120,7 +120,9 @@ pub(super) async fn build_network_config(
 		);
 	}
 	let extra_collators = if options.validator_collators { &VALIDATORS[..] } else { &[] };
+	// The tests need every validator with keys to collate, so the cap is removed at genesis.
 	let report_settings = [
+		Some(validator_collators_entry("MaxCollators", CollatorDraw::All)),
 		options
 			.report_period
 			.map(|period| validator_collators_entry("ReportPeriod", period)),
@@ -169,11 +171,7 @@ pub(super) async fn build_network_config(
 			} else {
 				p.with_genesis_overrides(json!({ "staking": { "devStakers": null } }))
 			};
-			let p = if asset_hub_raw.is_empty() {
-				p
-			} else {
-				p.with_raw_spec_override(raw_genesis(asset_hub_raw))
-			};
+			let p = p.with_raw_spec_override(raw_genesis(asset_hub_raw));
 			extra_collators.iter().fold(
 				p.with_collator(|n| n.with_name(ASSET_HUB_INVULNERABLE)),
 				|p, validator| {
@@ -190,11 +188,7 @@ pub(super) async fn build_network_config(
 				.with_default_image(images.cumulus.as_str())
 				.with_chain("people-westend-local")
 				.with_default_args(collator_args("runtime::validator-collators=debug"));
-			let p = if people_raw.is_empty() {
-				p
-			} else {
-				p.with_raw_spec_override(raw_genesis(people_raw))
-			};
+			let p = p.with_raw_spec_override(raw_genesis(people_raw));
 			extra_collators.iter().fold(
 				p.with_collator(|n| n.with_name(PEOPLE_INVULNERABLE)),
 				|p, validator| {
@@ -245,6 +239,13 @@ fn election_phase_entries() -> Vec<(Vec<u8>, Vec<u8>)> {
 		entry("UnsignedPhase", UNSIGNED_PHASE),
 		entry("SignedValidationPhase", 0),
 	]
+}
+
+/// The `All` variant of `pallet_validator_collators::CollatorDraw`, with the same encoding.
+#[derive(Encode)]
+enum CollatorDraw {
+	#[codec(index = 0)]
+	All,
 }
 
 /// The storage value `item` of `ValidatorCollators`.
@@ -340,12 +341,16 @@ pub(super) async fn wait_for_event(
 		.map_err(|_| anyhow!("no `{pallet}::{variant}` on {chain} within {timeout:?}"))?
 }
 
-/// `AnnouncementSent { destination: People, era: 1 }`.
+/// `AnnouncementSent { destination: PEOPLE_ID, era: 1 }`.
 pub(super) fn is_announcement_of_era_1(fields: &Composite<u32>) -> bool {
-	let to_people = fields.at("destination").is_some_and(
-		|destination| matches!(&destination.value, ValueDef::Variant(v) if v.name == "People"),
-	);
-	to_people && fields.at("era").and_then(|era| era.as_u128()) == Some(1)
+	para_id_at(fields, "destination") == Some(PEOPLE_ID.into()) &&
+		fields.at("era").and_then(|era| era.as_u128()) == Some(1)
+}
+
+/// The parachain id in the `field` of an event.
+pub(super) fn para_id_at(fields: &Composite<u32>, field: &str) -> Option<u128> {
+	let id = fields.at(field)?;
+	id.as_u128().or_else(|| id.at(0).and_then(|id| id.as_u128()))
 }
 
 pub(super) async fn wait_for_finalized_block(

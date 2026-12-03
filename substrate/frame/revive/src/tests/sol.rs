@@ -33,7 +33,9 @@ use alloy_core::sol_types::{SolCall, SolInterface};
 use frame_support::{
 	assert_err, assert_noop, assert_ok, dispatch::GetDispatchInfo, traits::fungible::Mutate,
 };
-use pallet_revive_fixtures::{Fibonacci, FixtureType, NestedCounter, compile_module_with_type};
+use pallet_revive_fixtures::{
+	ConstructorRevertAfterAction, Fibonacci, FixtureType, NestedCounter, compile_module_with_type,
+};
 use pallet_revive_types::runtime_api::*;
 use pretty_assertions::assert_eq;
 use sp_runtime::Weight;
@@ -44,6 +46,7 @@ use revm::bytecode::opcode::*;
 mod arithmetic;
 mod bitwise;
 mod block_info;
+mod cold_hot;
 mod contract;
 mod control;
 mod host;
@@ -77,6 +80,61 @@ fn make_initcode_from_runtime_code(runtime_code: &Vec<u8>) -> Vec<u8> {
 	.collect();
 	init_code.extend(runtime_code);
 	init_code
+}
+
+/// The weight consumed by calling the Solc build of `fixture` with `data` on a fresh chain.
+///
+/// Two calls that run the same op-codes consume the same weight, apart from the charges that their
+/// operands change.
+fn weight_of_solc_call(fixture: &str, data: Vec<u8>) -> Weight {
+	let (code, _) = compile_module_with_type(fixture, FixtureType::Solc).unwrap();
+	ExtBuilder::default().build().execute_with(|| {
+		<Test as Config>::Currency::set_balance(&ALICE, 100_000_000_000);
+		let Contract { addr, .. } =
+			builder::bare_instantiate(Code::Upload(code)).build_and_unwrap_contract();
+		let output = builder::bare_call(addr).data(data).build();
+		assert!(!output.result.unwrap().did_revert(), "the call reverted");
+		output.weight_consumed
+	})
+}
+
+/// The weight consumed by calling hand-built EVM runtime code on a fresh chain.
+fn weight_of_evm_call(runtime_code: Vec<u8>) -> Weight {
+	let code = make_initcode_from_runtime_code(&runtime_code);
+	ExtBuilder::default().build().execute_with(|| {
+		<Test as Config>::Currency::set_balance(&ALICE, 100_000_000_000);
+		let Contract { addr, .. } =
+			builder::bare_instantiate(Code::Upload(code)).build_and_unwrap_contract();
+		let output = builder::bare_call(addr).build();
+		assert!(!output.result.expect("the call failed").did_revert(), "the call reverted");
+		output.weight_consumed
+	})
+}
+
+/// The weight of one repetition of a benchmark that is linear in its component.
+fn slope(weight_fn: fn(u32) -> Weight) -> Weight {
+	weight_fn(1).saturating_sub(weight_fn(0))
+}
+
+#[test]
+fn evm_dispatch_is_charged_once_per_instruction() {
+	use crate::{
+		precompiles::Token,
+		vm::{
+			RuntimeCosts,
+			evm::{EvmDispatch, EvmOpcodeCosts},
+		},
+	};
+
+	// Padding after STOP keeps the code lengths equal without executing extra op-codes.
+	let baseline = weight_of_evm_call(vec![STOP, STOP, STOP]);
+	let with_pair = weight_of_evm_call(vec![ADDRESS, POP, STOP]);
+	let expected = <EvmDispatch as Token<Test>>::weight(&EvmDispatch)
+		.saturating_mul(2)
+		.saturating_add(<RuntimeCosts as Token<Test>>::weight(&RuntimeCosts::Address))
+		.saturating_add(<EvmOpcodeCosts as Token<Test>>::weight(&EvmOpcodeCosts::Pop));
+
+	assert_eq!(with_pair, baseline.saturating_add(expected));
 }
 
 /// Init code for a contract that `EXTCODECOPY`s `copy_len` bytes from the address in calldata.
@@ -1133,6 +1191,58 @@ fn prestate_diff_mode_tracing_works() {
 	}
 }
 
+#[test_case(FixtureType::Solc, ConstructorRevertAfterAction::Action::ReadOwnBalance, false)]
+#[test_case(FixtureType::Resolc, ConstructorRevertAfterAction::Action::ReadOwnBalance, false)]
+#[test_case(FixtureType::Solc, ConstructorRevertAfterAction::Action::WriteStorage, true)]
+#[test_case(FixtureType::Resolc, ConstructorRevertAfterAction::Action::WriteStorage, true)]
+#[test_case(FixtureType::Solc, ConstructorRevertAfterAction::Action::Call, true)]
+#[test_case(FixtureType::Resolc, ConstructorRevertAfterAction::Action::Call, true)]
+#[test_case(FixtureType::Solc, ConstructorRevertAfterAction::Action::Create, true)]
+#[test_case(FixtureType::Resolc, ConstructorRevertAfterAction::Action::Create, true)]
+fn prestate_diff_includes_reverted_contract_by_action(
+	fixture_type: FixtureType,
+	action: ConstructorRevertAfterAction::Action,
+	appears_in_post: bool,
+) {
+	use crate::{InstantiateReturnValue, evm::PrestateTrace};
+	use alloy_core::sol_types::SolConstructor;
+
+	let (code, _) = compile_module_with_type("ConstructorRevertAfterAction", fixture_type).unwrap();
+	let (dummy_code, _) = compile_module_with_type("Dummy", fixture_type).unwrap();
+
+	ExtBuilder::default().build().execute_with(|| {
+		let _ = <Test as Config>::Currency::set_balance(&ALICE, 1_000_000_000_000);
+		if fixture_type == FixtureType::Resolc {
+			assert_ok!(Pallet::<Test>::upload_code(
+				RuntimeOrigin::signed(ALICE),
+				dummy_code,
+				<BalanceOf<Test>>::MAX,
+			));
+		}
+
+		let mut tracer = PrestateTracer::<Test>::new(PrestateTracerConfig {
+			diff_mode: true,
+			disable_storage: false,
+			disable_code: false,
+		});
+		let InstantiateReturnValue { result, addr } = trace(&mut tracer, || {
+			builder::bare_instantiate(Code::Upload(code))
+				.constructor_data(
+					ConstructorRevertAfterAction::constructorCall { action }.abi_encode(),
+				)
+				.build_and_unwrap_result()
+		});
+		assert!(result.did_revert(), "{result:?}");
+
+		match tracer.collect_trace() {
+			PrestateTrace::DiffMode { post, .. } => {
+				assert_eq!(post.contains_key(&addr), appears_in_post, "addr={addr:?} post={post:?}")
+			},
+			other => panic!("expected DiffMode, got {:?}", other),
+		}
+	});
+}
+
 #[test]
 fn eth_substrate_call_dispatches_successfully() {
 	use frame_support::traits::fungible::Inspect;
@@ -1209,7 +1319,139 @@ fn eth_substrate_call_tracks_weight_correctly() {
 			expected_weight,
 			post_info.actual_weight.unwrap(),
 		);
+		assert!(!has_eth_extrinsic_revert_event(), "a successful call deposits no revert event");
 	});
+}
+
+/// A failed `eth_substrate_call` keeps the weight of its revert event.
+///
+/// It deposits [`crate::Event::EthExtrinsicRevert`] and is charged for it. The successful call in
+/// `eth_substrate_call_tracks_weight_correctly` gets that weight refunded.
+#[test]
+fn eth_substrate_call_charges_revert_event_on_failure() {
+	use crate::weights::WeightInfo;
+	ExtBuilder::default().build().execute_with(|| {
+		let _ = <Test as Config>::Currency::set_balance(&ALICE, 1000);
+
+		let inner_call = frame_system::Call::set_heap_pages { pages: 1 };
+		let transaction_encoded = vec![0u8; 200];
+		let transaction_encoded_len = u32::try_from(transaction_encoded.len()).unwrap();
+
+		let post_info = Pallet::<Test>::eth_substrate_call(
+			Origin::EthTransaction(ALICE).into(),
+			Box::new(inner_call.clone().into()),
+			transaction_encoded,
+		)
+		.expect("a failed inner call is recorded as a failed transaction, not an error");
+
+		let expected_weight =
+			<Test as Config>::WeightInfo::eth_substrate_call(transaction_encoded_len)
+				.saturating_add(<Test as Config>::WeightInfo::on_finalize_block_per_tx(
+					transaction_encoded_len,
+				))
+				.saturating_add(<Test as Config>::WeightInfo::deposit_eth_extrinsic_revert_event())
+				.saturating_add(inner_call.get_dispatch_info().call_weight);
+		assert_eq!(post_info.actual_weight, Some(expected_weight));
+		assert!(has_eth_extrinsic_revert_event(), "a failed call deposits a revert event");
+	});
+}
+
+/// A reverted `eth_instantiate_with_code` keeps the weight of its revert event.
+///
+/// The transaction pre-charges depositing [`crate::Event::EthExtrinsicRevert`]. A constructor
+/// that reverts deposits the event and keeps the charge; a successful deploy gets it refunded.
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn eth_instantiate_with_code_charges_revert_event_on_revert(fixture_type: FixtureType) {
+	use crate::{
+		evm::{ExecutionTracer, ExecutionTracerConfig, TransactionSigned, fees::InfoT},
+		tests::Contracts,
+		weights::WeightInfo,
+	};
+	use alloy_core::sol_types::SolConstructor;
+	use frame_support::traits::{Hooks, fungible::Balanced};
+
+	const FUNDS: u128 = 1_000_000_000_000_000;
+
+	let (reverting_code, _) =
+		compile_module_with_type("ConstructorRevertAfterAction", fixture_type).unwrap();
+	let reverting_args = ConstructorRevertAfterAction::constructorCall {
+		action: ConstructorRevertAfterAction::Action::WriteStorage,
+	}
+	.abi_encode();
+	let (succeeding_code, _) = compile_module_with_type("Dummy", fixture_type).unwrap();
+
+	let deploy = |mut code: Vec<u8>, args: Vec<u8>| {
+		let data = match fixture_type {
+			FixtureType::Solc => {
+				code.extend(args);
+				vec![]
+			},
+			_ => args,
+		};
+		let transaction_encoded =
+			TransactionSigned::Transaction4844Signed(Default::default()).signed_payload();
+		let len = |bytes: &Vec<u8>| u32::try_from(bytes.len()).unwrap();
+		let base_weight =
+			<Test as Config>::WeightInfo::eth_instantiate_with_code(len(&code), len(&data), 0)
+				.saturating_add(<Test as Config>::WeightInfo::on_finalize_block_per_tx(len(
+					&transaction_encoded,
+				)));
+
+		let _ = <Test as Config>::Currency::set_balance(&ALICE, FUNDS);
+		<Test as Config>::FeeInfo::deposit_txfee(<Test as Config>::Currency::issue(FUNDS));
+		Contracts::on_initialize(1);
+
+		let mut tracer = ExecutionTracer::new(ExecutionTracerConfig::default());
+		let post_info = trace(&mut tracer, || {
+			builder::eth_instantiate_with_code(code)
+				.data(data)
+				.transaction_encoded(transaction_encoded)
+				.build()
+		})
+		.expect("a deploy is recorded as a transaction whether its constructor reverts or not");
+		let trace = tracer.collect_trace();
+		assert_eq!(
+			post_info.actual_weight,
+			Some(trace.weight_consumed.saturating_add(trace.base_call_weight)),
+		);
+		(trace.base_call_weight, base_weight)
+	};
+
+	ExtBuilder::default().build().execute_with(|| {
+		let (charged, base_weight) = deploy(reverting_code, reverting_args);
+		assert_eq!(
+			charged,
+			base_weight
+				.saturating_add(<Test as Config>::WeightInfo::deposit_eth_extrinsic_revert_event()),
+		);
+		let reverted: sp_runtime::DispatchError = Error::<Test>::ContractReverted.into();
+		assert!(
+			crate::tests::System::events().iter().any(|record| matches!(
+				&record.event,
+				crate::tests::RuntimeEvent::Contracts(crate::Event::EthExtrinsicRevert {
+					dispatch_error,
+				}) if *dispatch_error == reverted
+			)),
+			"a reverted deploy deposits a revert event",
+		);
+	});
+
+	ExtBuilder::default().build().execute_with(|| {
+		let (charged, base_weight) = deploy(succeeding_code, Vec::new());
+		assert_eq!(charged, base_weight);
+		assert!(!has_eth_extrinsic_revert_event(), "a successful deploy deposits no revert event");
+	});
+}
+
+/// Whether an [`crate::Event::EthExtrinsicRevert`] was deposited.
+fn has_eth_extrinsic_revert_event() -> bool {
+	crate::tests::System::events().iter().any(|record| {
+		matches!(
+			record.event,
+			crate::tests::RuntimeEvent::Contracts(crate::Event::EthExtrinsicRevert { .. })
+		)
+	})
 }
 
 /// Tests execution tracing for both EVM and PVM.
@@ -1674,6 +1916,7 @@ mod emitter_logs {
 		test_utils::{ALICE, WEIGHT_LIMIT, deposit_limit},
 		tests::{
 			Contracts, ExtBuilder, RuntimeCall, RuntimeEvent, System, Test, builder, pallet_dummy,
+			test_utils::eth_extrinsic_revert,
 		},
 	};
 	use alloy_core::sol_types::{SolCall, SolEvent};
@@ -1721,16 +1964,6 @@ mod emitter_logs {
 				_ => None,
 			})
 			.collect()
-	}
-
-	/// The error the ethereum transaction failed with, if it failed.
-	fn eth_extrinsic_revert() -> Option<sp_runtime::DispatchError> {
-		System::events().into_iter().find_map(|record| match record.event {
-			RuntimeEvent::Contracts(crate::Event::EthExtrinsicRevert { dispatch_error }) => {
-				Some(dispatch_error)
-			},
-			_ => None,
-		})
 	}
 
 	fn bloom_of(contract: H160, topic: H256) -> [u8; 256] {
@@ -2051,6 +2284,7 @@ mod receipt_size_limit {
 			PGAS_ASSET_ID, RuntimeCall, RuntimeEvent, RuntimeOrigin, System, Test, builder,
 			initialize_block, pallet_dummy,
 			precompiles::{INoInfo, NoInfo},
+			test_utils::eth_extrinsic_revert,
 		},
 		tracing::trace,
 	};
@@ -2074,7 +2308,7 @@ mod receipt_size_limit {
 	};
 	use pretty_assertions::assert_eq;
 	use sp_core::{H160, H256};
-	use sp_runtime::{DispatchError, traits::Dispatchable};
+	use sp_runtime::traits::Dispatchable;
 	use test_case::test_case;
 
 	/// The data of a log without topics that takes up 65,536 bytes of the receipt: 32 of them
@@ -2136,16 +2370,6 @@ mod receipt_size_limit {
 				_ => None,
 			})
 			.collect()
-	}
-
-	/// The error the ethereum transaction failed with, if it failed.
-	fn eth_extrinsic_revert() -> Option<DispatchError> {
-		System::events().into_iter().find_map(|record| match record.event {
-			RuntimeEvent::Contracts(crate::Event::EthExtrinsicRevert { dispatch_error }) => {
-				Some(dispatch_error)
-			},
-			_ => None,
-		})
 	}
 
 	/// Finalize the block holding a single ethereum transaction and return that transaction's
