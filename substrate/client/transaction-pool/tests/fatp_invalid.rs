@@ -895,6 +895,38 @@ fn fatp_explicit_removal_ban_survives_resend_and_reorg() {
 	assert_pool_status!(header02b.hash(), &pool, 0, 0);
 }
 
+/// An explicit removal applies to the whole pool. A fork whose view never saw the transaction
+/// must reject a resend too, otherwise the removed transaction comes back through that fork.
+#[test]
+fn fatp_explicit_removal_bans_tx_on_forks_that_never_saw_it() {
+	sp_tracing::try_init_simple();
+
+	let (pool, api, _) = pool();
+
+	let header01 = api.push_block(1, vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, None, header01.hash())));
+
+	let header02c = api.push_block_with_parent(header01.hash(), vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header01.hash()), header02c.hash())));
+
+	let xt = uxt(Alice, 200);
+	let header02a = api.push_block_with_parent(header01.hash(), vec![xt.clone()], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header02c.hash()), header02a.hash())));
+
+	// Retracting 2a resubmits its transactions to the 2b view only.
+	let header02b = api.push_block_with_parent(header01.hash(), vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header02a.hash()), header02b.hash())));
+	assert_pool_status!(header02b.hash(), &pool, 1, 0);
+	assert_pool_status!(header02c.hash(), &pool, 0, 0);
+
+	let explicit_removal = [(pool.api().hash_and_length(&xt).0, None)].into();
+	block_on(pool.report_invalid(None, explicit_removal));
+
+	let resend = block_on(pool.submit_one(header02c.hash(), SOURCE, xt));
+	assert!(matches!(resend.unwrap_err().0, TxPoolError::TemporarilyBanned));
+	assert_pool_status!(header02c.hash(), &pool, 0, 0);
+}
+
 /// Helper: creates a scenario where a tx is banned on one fork only.
 ///
 /// Pattern:

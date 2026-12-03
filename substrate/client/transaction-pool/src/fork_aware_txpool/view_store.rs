@@ -726,7 +726,8 @@ where
 	/// from re-entering the pool.
 	///
 	/// If the tuple's error is None, the transaction will be forcibly removed from the view_store,
-	/// banned and included into the returned vector.
+	/// banned and included into the returned vector. If `at` is also None, this is an explicit
+	/// removal: the transaction is banned with [`BanReason::Removed`].
 	///
 	/// For every transaction removed from the view_store (excluding descendants) an Invalid event
 	/// is triggered.
@@ -932,7 +933,11 @@ where
 	/// allows to trigger the required events. Note that listener may be called multiple times for
 	/// the same hash.
 	///
-	/// The root transaction is banned in every view with the given `ban_reason`.
+	/// The root transaction is banned with the given `ban_reason`:
+	/// - [`BanReason::Removed`]: in every view. The transaction was removed on request, so it must
+	///   stay out on all forks.
+	/// - any other reason: only in views that hold or already ban the transaction. Such a ban
+	///   comes from one fork and may be wrong on another.
 	///
 	/// Function will also schedule view pre-insertion actions to ensure that transactions will be
 	/// removed from newly created view.
@@ -969,7 +974,9 @@ where
 			.read()
 			.iter()
 			.chain(self.inactive_views.read().iter())
-			.filter(|(_, view)| view.imported_status(&xt_hash).is_imported())
+			.filter(|(_, view)| {
+				ban_reason == BanReason::Removed || view.imported_status(&xt_hash).is_imported()
+			})
 			.flat_map(|(_, view)| {
 				view.remove_subtree(&[xt_hash], Some(ban_reason), &listener_action)
 			})
