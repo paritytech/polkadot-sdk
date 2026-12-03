@@ -761,9 +761,10 @@ impl Client {
 	/// it is the finalized block, which the finalized subscription indexes, or a retracted fork,
 	/// which would never be removed as its height is already finalized. It is still announced.
 	///
-	/// Each finalized block removes the blocks stored at its height, see
-	/// [`ReceiptProvider::remove_forks_of_finalized`]. A failure there is logged and does not
-	/// keep the block from being announced.
+	/// Each finalized block first removes the other blocks stored at its height, see
+	/// [`ReceiptProvider::remove_forks_of_finalized`], so they are removed even when indexing the
+	/// finalized block fails. A failure to remove them is logged and does not keep the block from
+	/// being indexed and announced.
 	pub async fn subscribe_and_cache_new_blocks(
 		&self,
 		subscription_type: SubscriptionType,
@@ -796,6 +797,13 @@ impl Client {
 				},
 				SubscriptionType::FinalizedBlocks => {
 					let block_number = block.block_number();
+					if let Err(err) =
+						self.receipt_provider.remove_forks_of_finalized(block_number, &hash).await
+					{
+						log::warn!(target: LOG_TARGET,
+							"Failed to remove the blocks at the height of finalized block \
+							 #{block_number} ({hash:?}): {err:?}");
+					}
 					let (receipt_infos, eth_hash, eth_block) = match self
 						.receipt_provider
 						.get_processed_eth_block_hash(block_number, hash)
@@ -812,13 +820,6 @@ impl Client {
 							(Some(infos), eth_block.hash, Some(eth_block))
 						},
 					};
-					if let Err(err) =
-						self.receipt_provider.remove_forks_of_finalized(block_number, &hash).await
-					{
-						log::warn!(target: LOG_TARGET,
-							"Failed to remove the blocks at the height of finalized block \
-							 #{block_number} ({hash:?}): {err:?}");
-					}
 
 					self.update_and_announce_latest_block(block, eth_block, subscription_type)
 						.await;

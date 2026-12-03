@@ -443,6 +443,7 @@ async fn run_all_eth_rpc_tests_inner() -> anyhow::Result<()> {
 		test_state_override_trace_call,
 		test_subscription_gap_filler_backfills_queued_range,
 		test_finalized_subscription_removes_forks_at_its_height,
+		test_finalized_block_failing_to_index_removes_forks_at_its_height,
 		test_best_block_at_the_finalized_height_is_not_indexed,
 	);
 
@@ -4119,6 +4120,54 @@ async fn test_finalized_subscription_removes_forks_at_its_height() -> anyhow::Re
 	.await?;
 	best.abort();
 	finalized.abort();
+
+	Ok(())
+}
+
+/// The finalized-block subscription removes a block stored at the height of a finalized block
+/// that it fails to index.
+///
+/// A trigger aborts the insert of the finalized block's mapping, so indexing the block fails.
+async fn test_finalized_block_failing_to_index_removes_forks_at_its_height() -> anyhow::Result<()> {
+	let (client, _gap_fill_rx, pool) =
+		create_sync_test_client_with_subscription_gap_queue().await?;
+	let (fork_hash, fork_tx_hash) = (H256::repeat_byte(0xf5), H256::repeat_byte(0xf6));
+	let height = store_fork_at_next_height(&client, &pool, fork_hash, fork_tx_hash).await?;
+	sqlx::query(&format!(
+		"CREATE TRIGGER fail_indexing BEFORE INSERT ON eth_to_substrate_blocks \
+		 WHEN NEW.block_number = {height} \
+		 BEGIN SELECT RAISE(ABORT, 'indexing the finalized block fails'); END"
+	))
+	.execute(&pool)
+	.await?;
+	let finalized = {
+		let client = client.clone();
+		tokio::spawn(async move {
+			client.subscribe_and_cache_new_blocks(SubscriptionType::FinalizedBlocks).await
+		})
+	};
+
+	submit_evm_transfers(1).await?;
+	let removed = wait_until("the finalized subscription removed the fork", || {
+		let client = client.clone();
+		async move {
+			client.receipt_provider().get_ethereum_hash(&fork_hash).await.is_none() &&
+				client.receipt_provider().find_transaction(&fork_tx_hash).await.is_none()
+		}
+	})
+	.await;
+	finalized.abort();
+	removed?;
+	let canonical_hash = client
+		.block_provider()
+		.block_by_number(height)
+		.await?
+		.expect("the block was just produced")
+		.block_hash();
+	assert!(
+		client.receipt_provider().get_ethereum_hash(&canonical_hash).await.is_none(),
+		"the finalized block #{height} was indexed despite the trigger"
+	);
 
 	Ok(())
 }

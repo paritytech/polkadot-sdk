@@ -525,9 +525,10 @@ impl<B: BlockInfoProvider> ReceiptProvider<B> {
 	/// Delete the rows of every other block stored at the height of a finalized block.
 	///
 	/// A block at the height of a finalized block lost a fork to it. Call this for every finalized
-	/// block once it is indexed. Deleting siblings of a block that is not finalized could remove
-	/// the canonical block instead, as a best block can be retracted. Blocks indexed before the
-	/// `block_number` column existed have none and are kept.
+	/// block, whether or not it is indexed: the finalized block's own rows are kept if it has any.
+	/// Deleting siblings of a block that is not finalized could remove the canonical block instead,
+	/// as a best block can be retracted. Blocks indexed before the `block_number` column existed
+	/// have none and are kept.
 	///
 	/// Every statement writes, so the database transaction takes the write lock with its first
 	/// statement and waits for a concurrent writer instead of failing on a stale read snapshot.
@@ -1772,6 +1773,30 @@ mod tests {
 		assert_eq!(provider.get_ethereum_hash(&legacy_hash).await, Some(legacy_ethereum_hash));
 		assert_eq!(provider.find_transaction(&legacy_tx_hash).await, Some((legacy_hash, 0)));
 		assert_eq!(block_rows(&provider, &finalized, ethereum_hash_finalized).await, [1; 4]);
+		Ok(())
+	}
+
+	/// A finalized block that has no rows, as when indexing it failed, removes the rows of another
+	/// block at its height.
+	#[sqlx::test]
+	async fn finalized_block_without_rows_removes_a_block_at_its_height(
+		pool: SqlitePool,
+	) -> anyhow::Result<()> {
+		let provider = setup_sqlite_provider(pool).await;
+		let block_a = MockBlockInfo { hash: H256::repeat_byte(1), number: 1 };
+		let ethereum_hash_a = H256::repeat_byte(2);
+		let receipts_a = indexed_receipts(&block_a, ethereum_hash_a, &[1]);
+		let finalized = MockBlockInfo { hash: H256::repeat_byte(3), number: 1 };
+		let ethereum_hash_finalized = H256::repeat_byte(4);
+		let tx_hash = receipts_a[0].1.transaction_hash;
+
+		provider.insert(&block_a, &receipts_a, &ethereum_hash_a).await?;
+		provider.remove_forks_of_finalized(finalized.number, &finalized.hash).await?;
+
+		assert_eq!(block_rows(&provider, &block_a, ethereum_hash_a).await, [0; 4]);
+		assert_eq!(block_rows(&provider, &finalized, ethereum_hash_finalized).await, [0; 4]);
+		assert_eq!(provider.find_transaction(&tx_hash).await, None);
+		assert_eq!(provider.receipt_by_hash(&tx_hash).await, None);
 		Ok(())
 	}
 
