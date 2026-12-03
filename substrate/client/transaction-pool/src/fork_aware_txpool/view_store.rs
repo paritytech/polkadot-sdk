@@ -959,12 +959,19 @@ where
 			+ Sync
 			+ 'static,
 	{
-		if let Entry::Vacant(entry) = self.pending_txs_tasks.write().entry(xt_hash) {
-			entry.insert(PendingPreInsertTask::new_removal_action(
-				xt_hash,
-				ban_reason,
-				Arc::from(listener_action.clone()),
-			));
+		match self.pending_txs_tasks.write().entry(xt_hash) {
+			Entry::Vacant(entry) => {
+				entry.insert(PendingPreInsertTask::new_removal_action(
+					xt_hash,
+					ban_reason,
+					Arc::from(listener_action.clone()),
+				));
+			},
+			Entry::Occupied(mut entry) => {
+				if let PreInsertAction::RemoveSubtree(ref mut removal) = entry.get_mut().action {
+					removal.ban_reason = removal.ban_reason.max(ban_reason);
+				}
+			},
 		};
 
 		let mut seen = HashSet::new();
@@ -1054,5 +1061,44 @@ where
 		});
 
 		provides_tags_map
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::common::tests::TestApi;
+	use sp_core::H256;
+	use substrate_test_runtime::Block;
+
+	fn empty_view_store() -> ViewStore<TestApi, Block> {
+		ViewStore::new(
+			Arc::from(TestApi::default()),
+			Arc::new(MultiViewListener::new_with_worker(Default::default()).0),
+			MultiViewDroppedWatcherController::new().0,
+			MultiViewImportNotificationSink::new_with_worker().0,
+		)
+	}
+
+	fn pending_removal_reason(view_store: &ViewStore<TestApi, Block>, hash: H256) -> BanReason {
+		match view_store.pending_txs_tasks.read()[&hash].action {
+			PreInsertAction::RemoveSubtree(ref removal) => removal.ban_reason,
+			PreInsertAction::SubmitTx(_) => panic!("expected a pending removal"),
+		}
+	}
+
+	/// The removal note is applied to the next view built. A stronger removal that comes while an
+	/// older note is still pending must not be weakened to the older reason in that view.
+	#[test]
+	fn pending_removal_takes_the_strongest_ban_reason() {
+		let view_store = empty_view_store();
+		let hash = H256::repeat_byte(0x0a);
+
+		view_store.remove_transaction_subtree(hash, BanReason::Validation, |_, _| {});
+		view_store.remove_transaction_subtree(hash, BanReason::Removed, |_, _| {});
+		assert_eq!(pending_removal_reason(&view_store, hash), BanReason::Removed);
+
+		view_store.remove_transaction_subtree(hash, BanReason::LimitsEnforced, |_, _| {});
+		assert_eq!(pending_removal_reason(&view_store, hash), BanReason::Removed);
 	}
 }
