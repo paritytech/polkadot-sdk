@@ -456,7 +456,6 @@ impl_xcm_fungible_weight_info_provider!(XcmBenchWeight<Runtime>);
 
 const MAX_ASSETS: u64 = 100;
 
-/// Count-based filter weigher for Asset Hub Westend.
 pub struct AssetHubWestendCountWeigher;
 impl AssetFilterCountWeigher for AssetHubWestendCountWeigher {
 	fn max_assets() -> u64 {

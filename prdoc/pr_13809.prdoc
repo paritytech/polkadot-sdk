@@ -1,0 +1,23 @@
+title: 'Asset Hub Westend: derive XcmWeightInfo from the generated benchmark weights'
+doc:
+- audience: Runtime Dev
+  description: |-
+    Asset Hub Westend now builds its XCM weigher from `AutoXcmWeight`, the weight-info framework in
+    `pallet-xcm-benchmarks`, instead of a hand-written `XcmWeightInfo` implementation.
+
+    `AssetHubWestendXcmWeight` is now `AutoXcmWeight<Call, AssetHubWestendXcmWeightConfig>`. The config
+    overrides only what differs from the defaults: the count-based asset filter weigher (at most 100
+    assets, `MaxAssetsIntoHolding` for the wild-asset cases), a per-asset hook that prices local
+    ERC20 assets at `ERC20TransferGasLimit`, and its own `exchange_asset` and `initiate_transfer`
+    weights.
+
+    The two benchmark weight files `weights/xcm/pallet_xcm_benchmarks_generic.rs` and
+    `weights/xcm/pallet_xcm_benchmarks_fungible.rs` are merged into
+    `weights/pallet_xcm_benchmarks.rs`, and the hand-written `weights/xcm/mod.rs` is removed. All
+    benchmarked weight values are unchanged, so XCM weighing results are unchanged.
+
+    `pallet-xcm-benchmarks` is now a regular dependency of the runtime rather than an optional one
+    enabled by `runtime-benchmarks`, because `xcm_config` uses it outside of benchmarking.
+crates:
+- name: asset-hub-westend-runtime
+  bump: patch
