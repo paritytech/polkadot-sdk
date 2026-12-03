@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796316860235,
+  "lastUpdate": 1796338169844,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "mail@skunert.dev",
-            "name": "Sebastian Kunert",
-            "username": "skunert"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "f124c411c2496b8b3800766265b713602d499a6f",
-          "message": "sc-client-db: add prefetched indexed transactions support (#12086)\n\nThe transaction-index database column (TRANSACTION) is normally\npopulated as a side-effect of block execution: the runtime emits\nIndexOperations, the client applies them in apply_index_ops, and the\nbytes referenced by each IndexOperation::Insert are extracted from the\nblock body. For two upcoming consumers — Cumulus storage-chain tip-sync\nand gap-sync backfill — this side-effect doesn't fit:\n\n1. **Tip-sync (block executed, payload missing).** The runtime emits\nIndexOperation::Renew { hash } to extend an existing transaction's TTL,\nbut the local node doesn't yet hold the bytes for hash because the\noriginal Insert block was never executed locally. Today this fails at\napply_index_ops because Renew only bumps the refcount on an entry that\nmust already exist.\n\n2. **Gap-sync (block not executed, ops missing).** Older blocks in a gap\nare imported without execution, so the runtime never emits any\nIndexOperations for them. Without a side channel, the wrapper can't\nreconstruct what the runtime would have produced.\n\nSo in this PR I add a mechanism to allow BlockImport implementers up in\nthe pipeline to provide missing renew payloads and supply custom index\noperations.",
-          "timestamp": "2026-05-27T18:58:01Z",
-          "tree_id": "3437579a58ac430763f92e35ae35a108ed2939d8",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/f124c411c2496b8b3800766265b713602d499a6f"
-        },
-        "date": 1779920044830,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.07799999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.038255109936,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08185146989199993,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.09386504731199988,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "14218860+iulianbarbu@users.noreply.github.com",
+            "name": "Iulian Barbu",
+            "username": "iulianbarbu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "6c55b84ce2daa6f6e91b83b5d5f96c90207e9661",
+          "message": "sync-templates: sign the commits of the sync PRs (#14100)\n\nThe template repositories inherit the organization ruleset \"Allow only\nsigned commits\" since 2026-10-20.\nThe sync workflow creates its commit with\n`peter-evans/create-pull-request` v5, which does not sign it.\nA sync PR with an unsigned commit cannot be merged, also not with a\nsquash merge.\n\nThis PR sets `sign-commits: true` on both \"Create PR\" steps.\nWith the GitHub App token that the workflow already uses, the action\ncreates the commit through the GitHub API, and GitHub signs it as the\napp.\nThe option exists since v7, so the action moves from v5 to v8.1.3.\n\nNotes:\n\n- The author of the sync commit is now the app, not the user who\ndispatched the workflow.\n- Not tested. The test is the next dispatch of the workflow.\n\nSigned-off-by: Iulian Barbu <iulian.barbu@parity.io>",
+          "timestamp": "2026-12-03T21:23:54Z",
+          "tree_id": "aa25ca92ccdc438e89d29fac1a117ac4619003f8",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/6c55b84ce2daa6f6e91b83b5d5f96c90207e9661"
+        },
+        "date": 1796338133384,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 128.09000000000003,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.03899459959400001,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.0842807860979999,
             "unit": "seconds"
           }
         ]
