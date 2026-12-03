@@ -751,7 +751,7 @@ mod tests {
 
 		let later = NOW_MS + MAX_TRADE_AGE_MS as u64 + 1;
 		let stale = parse_market(market, responses(book, trades), later);
-		assert_eq!(stale, Err(ParseError(b"Unhealthy(StaleTrades)".to_vec())));
+		assert_eq!(stale, Err(ParseError(b"stale_trades".to_vec())));
 	}
 
 	#[test]
@@ -850,7 +850,7 @@ mod tests {
 		market.pricing.queries[0].0.request.max_response_bytes = 16;
 		let responses = responses(fixture!("binance_spot_book"), fixture!("binance_spot_trades"));
 		let rejected = parse_market(&market, responses, NOW_MS);
-		assert_eq!(rejected, Err(ParseError(b"response too large".to_vec())));
+		assert_eq!(rejected, Err(ParseError(b"too_large".to_vec())));
 	}
 
 	#[test]
