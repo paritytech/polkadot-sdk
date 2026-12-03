@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796301342562,
+  "lastUpdate": 1796309752786,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "363911+pepoviola@users.noreply.github.com",
-            "name": "Javier Viola",
-            "username": "pepoviola"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "acf45cfbb1080f123aab1f2001967073977798c2",
-          "message": "make polkadot/cumulus workflows required (#12162)\n\nMake polkadot/cumulus zombienet test required again.\n\ncc: @sandreim",
-          "timestamp": "2026-05-28T12:20:19Z",
-          "tree_id": "c3cfd83a1463798ce8453ceded322826676769f9",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/acf45cfbb1080f123aab1f2001967073977798c2"
-        },
-        "date": 1779981072490,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 10.955466772433335,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.14784717783333332,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.1290997029,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "49699333+dependabot[bot]@users.noreply.github.com",
+            "name": "dependabot[bot]",
+            "username": "dependabot[bot]"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "33b7a91da712ad9495c8772a623538faf8de4158",
+          "message": "build(deps): bump hashbrown from 0.15.3 to 0.17.1 (#13803)\n\nBumps [hashbrown](https://github.com/rust-lang/hashbrown) from 0.15.3 to\n0.17.1.\n<details>\n<summary>Release notes</summary>\n<p><em>Sourced from <a\nhref=\"https://github.com/rust-lang/hashbrown/releases\">hashbrown's\nreleases</a>.</em></p>\n<blockquote>\n<h2>v0.17.1</h2>\n<h3>Added</h3>\n<ul>\n<li>Added <code>HashMap::rustc_try_insert</code> (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/722\">#722</a>)</li>\n</ul>\n<h2>v0.17.0</h2>\n<h3>Added</h3>\n<ul>\n<li>Added <code>hash_table::OccupiedEntry::replace_entry_with</code> (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/669\">#669</a>)</li>\n<li>Added <code>hash_map::{OccupiedEntry::into_entry,\nVacantEntryRef::insert_entry_with_key}</code> (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/670\">#670</a>)</li>\n<li>Added <code>hash_table::UnsafeIter</code> (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/667\">#667</a>)</li>\n<li>Added <code>iter</code> methods to various <code>HashTable</code>\niterators (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/667\">#667</a>)</li>\n<li>Added\n<code>HashMap::{replace_key,replace_key_unchecked,insert_with_key_unchecked}</code>\n(<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/681\">#681</a>)</li>\n<li>Added <code>into_map</code> methods to all <code>HashMap</code>\nentry types (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/686\">#686</a>)</li>\n<li>Added <code>into_table</code> methods to all <code>HashTable</code>\nentry types (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/686\">#686</a>)</li>\n<li>Added <code>#[must_use]</code> to constructors (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/697\">#697</a>)</li>\n<li><code>TryReserveError</code> now implements <code>Error</code> (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/698\">#698</a>)</li>\n</ul>\n<h3>Changed</h3>\n<ul>\n<li>Changed <code>EntryRef</code> to use <code>ToOwned</code> (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/670\">#670</a>)</li>\n<li>Bumped MSRV to 1.85 (2024 edition) (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/676\">#676</a>)</li>\n</ul>\n<h3>Fixed</h3>\n<ul>\n<li><code>HashTable:clone_from</code> now forwards to\n<code>RawTable::clone_from</code> instead of using the default\nimplementation (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/668\">#668</a>)</li>\n<li>Fixed potential UB in\n<code>RawTableInner::fallible_with_capacity</code> (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/692\">#692</a>)</li>\n<li>Fixed incorrect length if a hasher panics during rehash (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/710\">#710</a>)</li>\n</ul>\n<h2>v0.16.1</h2>\n<h3>Added</h3>\n<ul>\n<li>Added <code>HashTable</code> methods related to the raw bucket index\n(<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/657\">#657</a>)</li>\n<li>Added <code>VacantEntryRef::insert_with_key</code> (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/579\">#579</a>)</li>\n</ul>\n<h3>Changed</h3>\n<ul>\n<li>Removed specialization for <code>Copy</code> types (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/662\">#662</a>)</li>\n<li>The <code>get_many_mut</code> family of methods have been renamed to\n<code>get_disjoint_mut</code>\nto match the standard library. The old names are still present for now,\nbut\ndeprecated. (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/648\">#648</a>)</li>\n<li>Recognize and use over-sized allocations when using custom\nallocators. (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/523\">#523</a>)</li>\n<li>Depend on <code>serde_core</code> instead of <code>serde</code>. (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/649\">#649</a>)</li>\n<li>Optimized <code>collect</code> on rayon parallel iterators. (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/652\">#652</a>)</li>\n</ul>\n<h2>v0.16.0</h2>\n<h3>Changed</h3>\n<ul>\n<li>Bump foldhash, the default hasher, to 0.2.0.</li>\n<li>Replaced <code>DefaultHashBuilder</code> with a newtype wrapper\naround <code>foldhash</code> instead of re-exporting it directly.</li>\n</ul>\n<!-- raw HTML omitted -->\n</blockquote>\n<p>... (truncated)</p>\n</details>\n<details>\n<summary>Changelog</summary>\n<p><em>Sourced from <a\nhref=\"https://github.com/rust-lang/hashbrown/blob/main/CHANGELOG.md\">hashbrown's\nchangelog</a>.</em></p>\n<blockquote>\n<h2><a\nhref=\"https://github.com/rust-lang/hashbrown/compare/v0.17.0...v0.17.1\">0.17.1</a>\n- 2026-04-20</h2>\n<h3>Added</h3>\n<ul>\n<li>Added <code>HashMap::rustc_try_insert</code> (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/722\">#722</a>)</li>\n</ul>\n<h2><a\nhref=\"https://github.com/rust-lang/hashbrown/compare/v0.16.1...v0.17.0\">0.17.0</a>\n- 2026-04-06</h2>\n<h3>Added</h3>\n<ul>\n<li>Added <code>hash_table::OccupiedEntry::replace_entry_with</code> (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/669\">#669</a>)</li>\n<li>Added <code>hash_map::{OccupiedEntry::into_entry,\nVacantEntryRef::insert_entry_with_key}</code> (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/670\">#670</a>)</li>\n<li>Added <code>hash_table::UnsafeIter</code> (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/667\">#667</a>)</li>\n<li>Added <code>iter</code> methods to various <code>HashTable</code>\niterators (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/667\">#667</a>)</li>\n<li>Added\n<code>HashMap::{replace_key,replace_key_unchecked,insert_with_key_unchecked}</code>\n(<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/681\">#681</a>)</li>\n<li>Added <code>into_map</code> methods to all <code>HashMap</code>\nentry types (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/686\">#686</a>)</li>\n<li>Added <code>into_table</code> methods to all <code>HashTable</code>\nentry types (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/686\">#686</a>)</li>\n<li>Added <code>#[must_use]</code> to constructors (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/697\">#697</a>)</li>\n<li><code>TryReserveError</code> now implements <code>Error</code> (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/698\">#698</a>)</li>\n</ul>\n<h3>Changed</h3>\n<ul>\n<li>Changed <code>EntryRef</code> to use <code>ToOwned</code> (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/670\">#670</a>)</li>\n<li>Bumped MSRV to 1.85 (2024 edition) (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/676\">#676</a>)</li>\n</ul>\n<h3>Fixed</h3>\n<ul>\n<li><code>HashTable:clone_from</code> now forwards to\n<code>RawTable::clone_from</code> instead of using the default\nimplementation (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/668\">#668</a>)</li>\n<li>Fixed potential UB in\n<code>RawTableInner::fallible_with_capacity</code> (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/692\">#692</a>)</li>\n<li>Fixed incorrect length if a hasher panics during rehash (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/710\">#710</a>)</li>\n</ul>\n<h2><a\nhref=\"https://github.com/rust-lang/hashbrown/compare/v0.16.0...v0.16.1\">0.16.1</a>\n- 2025-11-20</h2>\n<h3>Added</h3>\n<ul>\n<li>Added <code>HashTable</code> methods related to the raw bucket index\n(<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/657\">#657</a>)</li>\n<li>Added <code>VacantEntryRef::insert_with_key</code> (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/579\">#579</a>)</li>\n</ul>\n<h3>Changed</h3>\n<ul>\n<li>Removed specialization for <code>Copy</code> types (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/662\">#662</a>)</li>\n<li>The <code>get_many_mut</code> family of methods have been renamed to\n<code>get_disjoint_mut</code>\nto match the standard library. The old names are still present for now,\nbut\ndeprecated. (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/648\">#648</a>)</li>\n<li>Recognize and use over-sized allocations when using custom\nallocators. (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/523\">#523</a>)</li>\n<li>Depend on <code>serde_core</code> instead of <code>serde</code>. (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/649\">#649</a>)</li>\n<li>Optimized <code>collect</code> on rayon parallel iterators. (<a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/652\">#652</a>)</li>\n</ul>\n<h2><a\nhref=\"https://github.com/rust-lang/hashbrown/compare/v0.15.5...v0.16.0\">0.16.0</a>\n- 2025-08-28</h2>\n<!-- raw HTML omitted -->\n</blockquote>\n<p>... (truncated)</p>\n</details>\n<details>\n<summary>Commits</summary>\n<ul>\n<li><a\nhref=\"https://github.com/rust-lang/hashbrown/commit/c62a63a61b7caf2de8f9ecb7b06a66b0ab6bdf3d\"><code>c62a63a</code></a>\nchore: release v0.17.1</li>\n<li><a\nhref=\"https://github.com/rust-lang/hashbrown/commit/420e83ba586255328ed3279479e7388ab32a1b79\"><code>420e83b</code></a>\nMerge pull request <a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/722\">#722</a>\nfrom cuviper/rustc_try_insert</li>\n<li><a\nhref=\"https://github.com/rust-lang/hashbrown/commit/51cecbdbf459737db65c6906db9c00d49fbf07ef\"><code>51cecbd</code></a>\nMove the <code>RustcOccupiedError</code> note as requested in\nreview</li>\n<li><a\nhref=\"https://github.com/rust-lang/hashbrown/commit/16d0f371630f29c3972dcc9cfac31c8dee3c7231\"><code>16d0f37</code></a>\nAdd <code>HashMap::rustc_try_insert</code></li>\n<li><a\nhref=\"https://github.com/rust-lang/hashbrown/commit/18a04c52f30bbb491bc24c63975cc55c605a61fc\"><code>18a04c5</code></a>\nMerge pull request <a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/721\">#721</a>\nfrom clarfonthey/branch-rename</li>\n<li><a\nhref=\"https://github.com/rust-lang/hashbrown/commit/ee8a0ee1276991e0f4dcaf4d9ed52ae3616663b6\"><code>ee8a0ee</code></a>\nRename master to main in release-plz workflow</li>\n<li><a\nhref=\"https://github.com/rust-lang/hashbrown/commit/147df6521d48a6d4a816b62962d5d387610c1d34\"><code>147df65</code></a>\nMerge pull request <a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/720\">#720</a>\nfrom xtqqczze/authors</li>\n<li><a\nhref=\"https://github.com/rust-lang/hashbrown/commit/64a0acbbba976e7ae2f9bf54a13e0cf6b2d65c58\"><code>64a0acb</code></a>\nRemove package.authors field from Cargo metadata</li>\n<li><a\nhref=\"https://github.com/rust-lang/hashbrown/commit/867db72c99f0d4397bdd2c70b3eb2643c19e20d7\"><code>867db72</code></a>\nMerge pull request <a\nhref=\"https://redirect.github.com/rust-lang/hashbrown/issues/716\">#716</a>\nfrom atouchet/rdm</li>\n<li><a\nhref=\"https://github.com/rust-lang/hashbrown/commit/57b760ba0cb05ccd3ad6f538671dd8afa2c861fb\"><code>57b760b</code></a>\nUpdate Readme</li>\n<li>Additional commits viewable in <a\nhref=\"https://github.com/rust-lang/hashbrown/compare/v0.15.3...v0.17.1\">compare\nview</a></li>\n</ul>\n</details>\n<br />\n\nSigned-off-by: dependabot[bot] <support@github.com>\nCo-authored-by: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-03T12:25:28Z",
+          "tree_id": "02bb4393d8396d5edc93f9d54765981be40fcc79",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/33b7a91da712ad9495c8772a623538faf8de4158"
+        },
+        "date": 1796309722022,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.12568257840000002,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 10.964698867133336,
             "unit": "seconds"
           }
         ]
