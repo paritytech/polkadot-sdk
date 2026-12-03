@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796288603075,
+  "lastUpdate": 1796300139188,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -154871,6 +154871,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2862805493,
             "range": "± 26375056",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "nasihudeen04@gmail.com",
+            "name": "Nasihudeen Jimoh",
+            "username": "Kanasjnr"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "bd8c307182f4f5b926679e53aa42775ccf01cc9d",
+          "message": "parachains/disputes: remove the dead ValidatorSetCounts storage item (#13514)\n\n`ValidatorSetCounts` in the slashing pallet is dead: nothing reads or\nwrites it anywhere in the codebase. `ValidatorSetCount`, the value it\nwould cache, is always computed fresh from session info or the key\nownership proof instead.\n\nRelated: #13507\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-03T10:12:13Z",
+          "tree_id": "14e4c37724d2b895be5aff2d4812ce341af10a81",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/bd8c307182f4f5b926679e53aa42775ccf01cc9d"
+        },
+        "date": 1796300108969,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 20268317,
+            "range": "± 206059",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 21002998,
+            "range": "± 227176",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 22328308,
+            "range": "± 182343",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 26717717,
+            "range": "± 193989",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 58969597,
+            "range": "± 766277",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 341279385,
+            "range": "± 9236958",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2525596737,
+            "range": "± 45816731",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17562203,
+            "range": "± 174048",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17850862,
+            "range": "± 241254",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 18133934,
+            "range": "± 70404",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22786012,
+            "range": "± 99567",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 60295107,
+            "range": "± 617770",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 352419394,
+            "range": "± 3481445",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2777213530,
+            "range": "± 13075858",
             "unit": "ns/iter"
           }
         ]
