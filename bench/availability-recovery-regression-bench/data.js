@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796289354916,
+  "lastUpdate": 1796301342562,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "franciscoaguirreperez@gmail.com",
-            "name": "Francisco Aguirre",
-            "username": "franciscoaguirre"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "6baed95a807650a13bb815354b357766991862d8",
-          "message": "Remove stale non-audited warning in pallet-parameters (#12222)\n\n`pallet-parameters` is audited and being used in production already. The\nwarning in the pallet file is misleading",
-          "timestamp": "2026-05-28T09:23:47Z",
-          "tree_id": "411c9bcd579427979b741f40144d4467895dd2e9",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/6baed95a807650a13bb815354b357766991862d8"
-        },
-        "date": 1779965736923,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 10.86296539216667,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.13437517913333336,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.12202479803333333,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "nasihudeen04@gmail.com",
+            "name": "Nasihudeen Jimoh",
+            "username": "Kanasjnr"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "bd8c307182f4f5b926679e53aa42775ccf01cc9d",
+          "message": "parachains/disputes: remove the dead ValidatorSetCounts storage item (#13514)\n\n`ValidatorSetCounts` in the slashing pallet is dead: nothing reads or\nwrites it anywhere in the codebase. `ValidatorSetCount`, the value it\nwould cache, is always computed fresh from session info or the key\nownership proof instead.\n\nRelated: #13507\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-03T10:12:13Z",
+          "tree_id": "14e4c37724d2b895be5aff2d4812ce341af10a81",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/bd8c307182f4f5b926679e53aa42775ccf01cc9d"
+        },
+        "date": 1796301303867,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 11.241828848700004,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.1290997029,
             "unit": "seconds"
           }
         ]
