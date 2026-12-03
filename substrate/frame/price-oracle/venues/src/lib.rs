@@ -644,6 +644,7 @@ fn request(
 		body: BoundedVec::new(),
 		timeout_ms: TIMEOUT_MS,
 		max_response_bytes,
+		skip_cache: false,
 	})
 }
 

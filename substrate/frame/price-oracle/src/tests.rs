@@ -186,6 +186,7 @@ fn market(pair: PairId) -> StoredMarketOf<Test> {
 			body: Default::default(),
 			timeout_ms: 1_000,
 			max_response_bytes: 1_024,
+			skip_cache: false,
 		},
 	};
 	let key = |key| PathStep::key(key).unwrap();

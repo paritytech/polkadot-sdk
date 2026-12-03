@@ -414,6 +414,7 @@ mod order_book_pricing_tests {
 			body: Default::default(),
 			timeout_ms: 1_000,
 			max_response_bytes: 1_024,
+			skip_cache: false,
 		};
 		StoredQuery { tag, request }
 	}

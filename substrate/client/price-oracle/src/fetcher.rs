@@ -33,11 +33,13 @@ use std::{
 	future::Future,
 	pin::Pin,
 	task::{Context, Poll},
-	time::Duration,
+	time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::time::Instant;
 use tower_service::Service;
 
+/// Name of the query parameter added to a request to skip the cache.
+pub const SKIP_CACHE_PARAM: &str = "_";
 /// Upper bound on the combined length of the host and the path of a request, in bytes.
 pub const MAX_HOST_AND_PATH: usize = 2 * 1024;
 /// Upper bound on `max_response_bytes` of a request, whatever is configured on chain. The runtime
@@ -245,6 +247,9 @@ impl Fetcher {
 
 	/// The URL of `request`: `https://{host}{path}?{query}`, with the query names and values
 	/// percent encoded. The scheme is always `https`.
+	///
+	/// A request with `skip_cache` set to true gets the parameter [`SKIP_CACHE_PARAM`] with the
+	/// time in nanoseconds.
 	pub fn url(request: &Request) -> Result<Uri, FetchError> {
 		Self::url_with_scheme("https", request)
 	}
@@ -265,7 +270,7 @@ impl Fetcher {
 
 		let mut url = url::Url::parse(&format!("{scheme}://{host}{path}"))
 			.map_err(|_| invalid("malformed host or path"))?;
-		if !request.query.is_empty() {
+		if !request.query.is_empty() || request.skip_cache {
 			let mut pairs = url.query_pairs_mut();
 			for (name, value) in &request.query {
 				let name =
@@ -273,6 +278,10 @@ impl Fetcher {
 				let value =
 					std::str::from_utf8(value).map_err(|_| invalid("query value is not UTF-8"))?;
 				pairs.append_pair(name, value);
+			}
+			if request.skip_cache {
+				let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+				pairs.append_pair(SKIP_CACHE_PARAM, &now.as_nanos().to_string());
 			}
 		}
 		url.as_str().parse().map_err(|_| invalid("malformed URL"))
@@ -439,6 +448,7 @@ mod tests {
 			body: vec![],
 			timeout_ms: 5_000,
 			max_response_bytes: 64 * 1024,
+			skip_cache: false,
 		}
 	}
 
@@ -537,6 +547,25 @@ mod tests {
 		let mut r = request("x.io", "/p", &[]);
 		r.headers.push(Header { name: b"user-agent".to_vec(), value: b"test".to_vec() });
 		assert_eq!(fetcher.send(uri, &r).await.unwrap(), b"{\"price\":\"4.2\"}");
+	}
+
+	#[test]
+	fn skipping_the_cache_adds_a_new_value_to_every_url() {
+		let mut r = request("x.io", "/p", &[("symbol", "DOTUSDT")]);
+		r.skip_cache = true;
+		let value = |r: &Request| {
+			let url = Fetcher::url(r).unwrap().to_string();
+			let value = url.strip_prefix("https://x.io/p?symbol=DOTUSDT&_=").unwrap().to_owned();
+			assert!(!value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()));
+			value
+		};
+		let first = value(&r);
+		std::thread::sleep(Duration::from_millis(1));
+		assert_ne!(first, value(&r));
+
+		// The parameter is also added to a request without a query.
+		r.query.clear();
+		assert!(Fetcher::url(&r).unwrap().to_string().starts_with("https://x.io/p?_="));
 	}
 
 	#[tokio::test]

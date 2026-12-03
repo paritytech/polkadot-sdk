@@ -75,6 +75,7 @@ pub struct StoredRequest {
 	pub body: BoundedVec<u8, MaxBody>,
 	pub timeout_ms: u32,
 	pub max_response_bytes: u32,
+	pub skip_cache: bool,
 }
 
 /// A stored query of a market.
@@ -121,6 +122,7 @@ impl From<StoredRequest> for Request {
 			body: r.body.into_inner(),
 			timeout_ms: r.timeout_ms,
 			max_response_bytes: r.max_response_bytes,
+			skip_cache: r.skip_cache,
 		}
 	}
 }

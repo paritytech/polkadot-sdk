@@ -119,6 +119,8 @@ pub struct Request {
 	pub timeout_ms: u32,
 	/// Responses larger than this are discarded.
 	pub max_response_bytes: u32,
+	/// Add a query parameter with a new value to every request to avoid a cache.
+	pub skip_cache: bool,
 }
 
 impl Request {
