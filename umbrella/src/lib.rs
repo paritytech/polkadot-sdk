@@ -11,10 +11,6 @@
 // This file is auto-generated and checked by the CI.  You can edit it manually, but it must be
 // exactly the way that the CI expects it.
 
-/// Test utils for Asset Hub runtimes.
-#[cfg(feature = "asset-test-utils")]
-pub use asset_test_utils;
-
 /// Assets common utilities.
 #[cfg(feature = "assets-common")]
 pub use assets_common;
@@ -63,14 +59,14 @@ pub use bp_xcm_bridge_hub_router;
 #[cfg(feature = "bridge-hub-common")]
 pub use bridge_hub_common;
 
-/// Utils for BridgeHub testing.
-#[cfg(feature = "bridge-hub-test-utils")]
-pub use bridge_hub_test_utils;
-
 /// Common types and functions that may be used by substrate-based runtimes of all bridged
 /// chains.
 #[cfg(feature = "bridge-runtime-common")]
 pub use bridge_runtime_common;
+
+/// AURA authorization types, signing payloads, and collator proofs for JAM parachains.
+#[cfg(feature = "cumulus-aura-authorizer-utils")]
+pub use cumulus_aura_authorizer_utils;
 
 /// Parachain bootnodes registration and discovery.
 #[cfg(feature = "cumulus-client-bootnodes")]
@@ -179,6 +175,10 @@ pub use cumulus_primitives_parachain_inherent;
 #[cfg(feature = "cumulus-primitives-proof-size-hostfunction")]
 pub use cumulus_primitives_proof_size_hostfunction;
 
+/// Speculative Messaging primitives.
+#[cfg(feature = "cumulus-primitives-spec-messaging")]
+pub use cumulus_primitives_spec_messaging;
+
 /// Utilities to reclaim storage weight.
 #[cfg(feature = "cumulus-primitives-storage-weight-reclaim")]
 pub use cumulus_primitives_storage_weight_reclaim;
@@ -214,10 +214,6 @@ pub use cumulus_relay_chain_streams;
 /// Mocked relay state proof builder for testing Cumulus.
 #[cfg(feature = "cumulus-test-relay-sproof-builder")]
 pub use cumulus_test_relay_sproof_builder;
-
-/// Common resources for integration testing with xcm-emulator.
-#[cfg(feature = "emulated-integration-tests-common")]
-pub use emulated_integration_tests_common;
 
 /// Interfaces for Ethereum standards.
 #[cfg(feature = "ethereum-standards")]
@@ -296,10 +292,6 @@ pub use frame_system_rpc_runtime_api;
 /// Supporting types for try-runtime, testing and dry-running commands.
 #[cfg(feature = "frame-try-runtime")]
 pub use frame_try_runtime;
-
-/// Bag threshold generation script for pallet-bag-list.
-#[cfg(feature = "generate-bags")]
-pub use generate_bags;
 
 /// MMR Client gadget for substrate.
 #[cfg(feature = "mmr-gadget")]
@@ -484,10 +476,6 @@ pub use pallet_derivatives;
 #[cfg(feature = "pallet-dev-mode")]
 pub use pallet_dev_mode;
 
-/// Dummy DIM Pallet.
-#[cfg(feature = "pallet-dummy-dim")]
-pub use pallet_dummy_dim;
-
 /// PALLET multi phase+block election providers.
 #[cfg(feature = "pallet-election-provider-multi-block")]
 pub use pallet_election_provider_multi_block;
@@ -608,17 +596,9 @@ pub use pallet_offences;
 #[cfg(feature = "pallet-offences-benchmarking")]
 pub use pallet_offences_benchmarking;
 
-/// FRAME oracle pallet for off-chain data.
-#[cfg(feature = "pallet-oracle")]
-pub use pallet_oracle;
-
-/// Runtime API for the oracle pallet.
-#[cfg(feature = "pallet-oracle-runtime-api")]
-pub use pallet_oracle_runtime_api;
-
-/// Pallet to give some execution allowance for some origins.
-#[cfg(feature = "pallet-origin-restriction")]
-pub use pallet_origin_restriction;
+/// Sale of on-demand Coretime from the Coretime chain.
+#[cfg(feature = "pallet-on-demand-para")]
+pub use pallet_on_demand_para;
 
 /// FRAME pallet that provides a paged list data structure.
 #[cfg(feature = "pallet-paged-list")]
@@ -627,10 +607,6 @@ pub use pallet_paged_list;
 /// Pallet to store and configure parameters.
 #[cfg(feature = "pallet-parameters")]
 pub use pallet_parameters;
-
-/// Personhood-tracking pallet.
-#[cfg(feature = "pallet-people")]
-pub use pallet_people;
 
 /// Transaction extension that pays transaction fees with a gas allowance asset.
 #[cfg(feature = "pallet-pgas-allowance")]
@@ -732,6 +708,11 @@ pub use pallet_staking_async;
 #[cfg(feature = "pallet-staking-async-ah-client")]
 pub use pallet_staking_async_ah_client;
 
+/// Converts reported units of a validator service into era points, intended to be used in
+/// Asset Hub.
+#[cfg(feature = "pallet-staking-async-points-converter")]
+pub use pallet_staking_async_points_converter;
+
 /// Pallet handling the communication with staking-ah-client. It's role is to glue the staking
 /// pallet (on AssetHub chain) and session pallet (on Relay Chain) in a transparent way.
 #[cfg(feature = "pallet-staking-async-rc-client")]
@@ -801,6 +782,14 @@ pub use pallet_uniques;
 #[cfg(feature = "pallet-utility")]
 pub use pallet_utility;
 
+/// Pallet that selects the relay-chain validators with registered keys as collators.
+#[cfg(feature = "pallet-validator-collators")]
+pub use pallet_validator_collators;
+
+/// Pallet that announces each era's validator set to other system chains.
+#[cfg(feature = "pallet-validator-set-announcer")]
+pub use pallet_validator_set_announcer;
+
 /// FRAME verify signature pallet.
 #[cfg(feature = "pallet-verify-signature")]
 pub use pallet_verify_signature;
@@ -844,10 +833,6 @@ pub use parachains_common;
 /// Common types for parachains.
 #[cfg(feature = "parachains-common-types")]
 pub use parachains_common_types;
-
-/// Utils for Runtimes testing.
-#[cfg(feature = "parachains-runtimes-test-utils")]
-pub use parachains_runtimes_test_utils;
 
 /// Polkadot Approval Distribution subsystem for the distribution of assignments and approvals
 /// for approval checks on candidates over the network.

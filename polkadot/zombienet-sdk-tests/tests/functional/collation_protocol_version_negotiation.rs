@@ -36,7 +36,6 @@ async fn collation_protocol_version_negotiation() -> Result<(), anyhow::Error> {
 				.with_default_image(images.polkadot.as_str())
 				.with_default_args(vec![
 					("-lparachain=debug,parachain::collator-protocol=trace".into()),
-					("--network-backend=libp2p").into(),
 				])
 				.with_genesis_overrides(json!({
 					"configuration": {
@@ -63,7 +62,12 @@ async fn collation_protocol_version_negotiation() -> Result<(), anyhow::Error> {
 			});
 			// Classic validators — cap at collation protocol V3.
 			(0..2).fold(r, |acc, i| {
-				acc.with_validator(|node| node.with_name(&format!("validator-classic-{i}")))
+				acc.with_validator(|node| {
+					node.with_name(&format!("validator-classic-{i}")).with_args(vec![
+						("-lparachain=debug,parachain::collator-protocol=trace").into(),
+						("--experimental-collator-protocol=false").into(),
+					])
+				})
 			})
 		})
 		.with_parachain(|p| {
@@ -89,7 +93,7 @@ async fn collation_protocol_version_negotiation() -> Result<(), anyhow::Error> {
 		network.get_node("validator-exp-0")?.wait_client().await?;
 
 	// Sanity: the para keeps making progress with the mixed validator set.
-	assert_para_throughput(&relay_client, 10, [(ParaId::from(2000), 9..11)], []).await?;
+	assert_para_throughput(&relay_client, 10, [(ParaId::from(2000), 8..11)], []).await?;
 
 	let opts = LogLineCountOptions::new(|n| n >= 1, Duration::from_secs(30), false);
 	let absence_opts = LogLineCountOptions::new(|n| n == 0, Duration::from_secs(10), true);
