@@ -21,7 +21,7 @@ use crate::nodes::jam::LOG_TARGET;
 use codec::{Decode, DecodeAll};
 use futures::{Stream, StreamExt};
 use jam_interface::{HeaderHash, JamStateSource, ServiceId, Slot as JamSlot};
-use parachain_service_core::{para_info_key, ParaInfo};
+use parachain_service_core::{ParaInfo, StorageKey};
 use sc_client_api::BlockchainEvents;
 use sp_blockchain::HeaderBackend;
 use sp_runtime::traits::Block as BlockT;
@@ -81,7 +81,7 @@ pub(crate) async fn para_head_stream<Hash: Decode + Debug + Send + 'static>(
 	para_id: u32,
 	finalized: bool,
 ) -> jam_interface::Result<impl Stream<Item = (Hash, JamSlot)> + Send> {
-	let key = para_info_key(para_id.into());
+	let key = StorageKey::Parachains.para_key(para_id.into());
 	let stream = jam.service_value_stream(parachain_service, &key, finalized).await?;
 	Ok(stream.filter_map(move |update| {
 		futures::future::ready(match update.value {

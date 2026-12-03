@@ -47,6 +47,7 @@ sp-io = { workspace = true, features = ["disable_allocator", "disable_panic_hand
 
 [dev-dependencies]
 cumulus-jam-primitives = { workspace = true, default-features = true }
+jam-types = { workspace = true }
 
 [features]
 default = ["std"]

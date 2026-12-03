@@ -152,9 +152,8 @@ pub fn new_test_ext() -> sp_io::TestExternalities {
 pub fn para_info_state_key() -> StateKey {
 	parachain_service_core::service_value_state_key(
 		parachain_service_core::PARACHAIN_SERVICE_ID,
-		&parachain_service_core::para_info_key(parachain_service_core::types::ParaId::from(
-			PARA_ID,
-		)),
+		&parachain_service_core::StorageKey::Parachains
+			.para_key(parachain_service_core::types::ParaId::from(PARA_ID)),
 	)
 }
 

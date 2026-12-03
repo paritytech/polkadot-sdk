@@ -12,7 +12,7 @@
 use crate::jam::rpc::{CollatorRpc, JamRpc};
 use anyhow::Context;
 use codec::DecodeAll;
-use parachain_service_core::{para_info_key, ParaInfo};
+use parachain_service_core::{ParaInfo, StorageKey};
 use sp_core::H256;
 use std::time::Duration;
 use tokio::time::{sleep, Instant};
@@ -46,7 +46,7 @@ pub async fn read_para_head_hash(
 	service_id: u32,
 	para: u32,
 ) -> anyhow::Result<Option<String>> {
-	let key = para_info_key(para.into());
+	let key = StorageKey::Parachains.para_key(para.into());
 	let at = jam.best_block_hash().await?;
 
 	let started = std::time::Instant::now();

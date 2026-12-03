@@ -35,8 +35,7 @@ use jam_interface::{
 };
 use jam_types::RefineContext;
 use parachain_service_core::{
-	para_info_key, service_value_state_key, verify as verify_state_proof, ParaInfo, StateKey,
-	StateProof,
+	service_value_state_key, verify as verify_state_proof, ParaInfo, StateKey, StateProof,
 };
 use sp_additional_data::{hash_commitments, hash_value, AdditionalDataExt};
 use sp_core::H256;
@@ -597,7 +596,10 @@ async fn the_state_proof_is_verified_and_carried_as_one_entry() {
 	let expected_head = chain(1).remove(0).hash().as_ref().to_vec();
 	let value = para_info_value(&expected_head);
 	assert!(value.len() > 32, "the head entry is a large leaf, as on the real service");
-	let state_key = service_value_state_key(service_id, &para_info_key(para_id));
+	let state_key = service_value_state_key(
+		service_id,
+		&parachain_service_core::StorageKey::Parachains.para_key(para_id),
+	);
 	let (range_proof, state_root) = range_proof_of(state_key, &value);
 
 	let (proof, proved) = fetch_anchor_state_proof(
@@ -619,9 +621,8 @@ async fn the_state_proof_is_verified_and_carried_as_one_entry() {
 	assert_eq!(additional_data.len(), 1, "exactly one JAM_PROOF_KEY entry per block");
 	let entry = additional_data.get(JAM_PROOF_KEY).expect("the entry is present");
 
-	let (decoded_anchor, decoded_proof) =
-		<(parachain_service_core::Hash, StateProof)>::decode(&mut &entry[..])
-			.expect("the entry decodes as (anchor_state_root, StateProof)");
+	let (decoded_anchor, decoded_proof) = <(jam_types::Hash, StateProof)>::decode(&mut &entry[..])
+		.expect("the entry decodes as (anchor_state_root, StateProof)");
 	assert_eq!(decoded_anchor, state_root);
 	assert_eq!(decoded_proof, proof);
 	assert_eq!(
@@ -670,7 +671,8 @@ async fn an_unverifiable_state_proof_aborts_the_build() {
 	let value = para_info_value(&head.encode());
 	let state_key = service_value_state_key(
 		service_id,
-		&para_info_key(parachain_service_core::types::ParaId::from(TEST_PARA_ID)),
+		&parachain_service_core::StorageKey::Parachains
+			.para_key(parachain_service_core::types::ParaId::from(TEST_PARA_ID)),
 	);
 	let (range_proof, state_root) = range_proof_of(state_key, &value);
 

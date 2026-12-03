@@ -27,7 +27,7 @@ extern crate alloc;
 use alloc::{format, string::String, vec::Vec};
 
 use codec::Encode;
-use parachain_service_core::{verify, Hash, StateProof};
+use parachain_service_core::{verify, StateProof};
 
 use crate::StateKey;
 
@@ -45,14 +45,14 @@ use crate::JamStateReader;
 /// candidate block invalid. The error is never read as `None`, so a collator cannot suppress a
 /// present value by omitting proof nodes.
 pub struct JamProofReader {
-	anchor_state_root: Hash,
+	anchor_state_root: [u8; 32],
 	proof: StateProof,
 }
 
 impl JamProofReader {
 	/// Build a reader over a `proof` that the caller has already verified against
 	/// `anchor_state_root`.
-	pub fn new(anchor_state_root: Hash, proof: StateProof) -> Self {
+	pub fn new(anchor_state_root: [u8; 32], proof: StateProof) -> Self {
 		Self { anchor_state_root, proof }
 	}
 }
@@ -77,7 +77,7 @@ mod tests {
 	};
 
 	const SERVICE_ID: u32 = 9;
-	const EMPTY_HASH: Hash = [0u8; 32];
+	const EMPTY_HASH: [u8; 32] = [0u8; 32];
 	/// The preimage `(hash, len)` the request-key tests derive a request state key from.
 	const REQUEST_HASH: [u8; 32] = [0x42; 32];
 	const REQUEST_LEN: u32 = 4096;
@@ -116,7 +116,7 @@ mod tests {
 	struct Trie {
 		entries: Vec<(StateKey, Vec<u8>)>,
 		nodes: Vec<ProofNode>,
-		root: Hash,
+		root: [u8; 32],
 	}
 
 	impl Trie {
@@ -127,7 +127,7 @@ mod tests {
 			trie
 		}
 
-		fn hash_subtree(&mut self, depth: usize, entries: &[(StateKey, Vec<u8>)]) -> Hash {
+		fn hash_subtree(&mut self, depth: usize, entries: &[(StateKey, Vec<u8>)]) -> [u8; 32] {
 			match entries {
 				[] => EMPTY_HASH,
 				[(key, value)] => self.push(leaf_node(key, value)),
@@ -141,7 +141,7 @@ mod tests {
 			}
 		}
 
-		fn push(&mut self, node: ProofNode) -> Hash {
+		fn push(&mut self, node: ProofNode) -> [u8; 32] {
 			let hash = blake2_256(&node);
 			self.nodes.push(node);
 			hash
@@ -177,7 +177,7 @@ mod tests {
 		node
 	}
 
-	fn branch_node(left: &Hash, right: &Hash) -> ProofNode {
+	fn branch_node(left: &[u8; 32], right: &[u8; 32]) -> ProofNode {
 		let mut node = [0u8; 64];
 		node[..32].copy_from_slice(left);
 		node[32..].copy_from_slice(right);
@@ -288,7 +288,7 @@ mod tests {
 	#[test]
 	fn para_info_and_a_request_key_share_one_proof() {
 		let para_info = para_info_value();
-		let para_key = parachain_service_core::para_info_key(ParaId::from(0));
+		let para_key = parachain_service_core::StorageKey::Parachains.para_key(ParaId::from(0));
 		let value_key = service_value_state_key(SERVICE_ID, &para_key);
 		let request_key = service_request_state_key(SERVICE_ID, &REQUEST_HASH, REQUEST_LEN);
 		let request_value = vec![7u32].encode();

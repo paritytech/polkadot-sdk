@@ -5414,6 +5414,7 @@ dependencies = [
  "environmental",
  "frame-support",
  "frame-system",
+ "jam-types",
  "parachain-service-core",
  "parity-scale-codec",
  "scale-info",

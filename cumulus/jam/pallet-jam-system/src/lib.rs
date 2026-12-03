@@ -262,7 +262,7 @@ impl<T: Config> Pallet<T> {
 		let para_id = parachain_service_core::types::ParaId::from(u32::from(T::SelfParaId::get()));
 		let key = parachain_service_core::service_value_state_key(
 			parachain_service_core::PARACHAIN_SERVICE_ID,
-			&parachain_service_core::para_info_key(para_id),
+			&parachain_service_core::StorageKey::Parachains.para_key(para_id),
 		);
 		cumulus_jam_state_reader::jam_state::jam_state_read(key)
 			.and_then(|raw| ParaInfo::decode(&mut &raw[..]).ok())

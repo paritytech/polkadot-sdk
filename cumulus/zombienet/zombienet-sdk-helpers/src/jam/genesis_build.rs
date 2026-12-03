@@ -492,7 +492,7 @@ mod tests {
 		assert_eq!(genesis_head_hash(&header.encode()), header.hash().as_ref());
 	}
 	use codec::DecodeAll;
-	use parachain_service_core::{para_info_key, types::ParaId, ParaInfo};
+	use parachain_service_core::{types::ParaId, ParaInfo, StorageKey};
 	use serde_json::json;
 
 	/// A para's chosen runtime is the blob its chain spec is built from *and* the bytes the
@@ -542,7 +542,7 @@ mod tests {
 		{
 			let stored = built
 				.storage
-				.get(&para_info_key(ParaId::from(para)))
+				.get(&StorageKey::Parachains.para_key(ParaId::from(para))[..])
 				.expect("every para is registered; qed");
 			let info = ParaInfo::decode_all(&mut &stored[..]).expect("decode ParaInfo; qed");
 			let code = info.validation_code.expect("the para has a validation code; qed");

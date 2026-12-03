@@ -32,7 +32,7 @@ use zombienet_sdk::{
 
 /// The Coretime chain's para id. The Parachain Service accepts an `AssignCore` upward message
 /// only from this para (`CORETIME_PARA_ID` in `parachain-service-core`), so it is fixed.
-pub const CORETIME_PARA_ID: u32 = 1;
+pub const CORETIME_PARA_ID: u32 = 1005;
 
 /// The single collator the Coretime chain runs. One is enough: the chain only has to produce the
 /// blocks its assignments ride in, and the harness's round-robin is not under test here.
@@ -203,4 +203,14 @@ pub async fn start_sales(
 	)
 	.await?;
 	Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn coretime_para_id_matches_the_service() {
+		assert_eq!(CORETIME_PARA_ID, u32::from(parachain_service_core::types::CORETIME_PARA_ID));
+	}
 }
