@@ -4,6 +4,9 @@ doc:
   description: |-
     A view cloned from the retracted fork's tip no longer inherits its `Validation` bans, so a
     transaction banned on that fork is checked again against the new fork.
+    A transaction removed with `author_removeExtrinsic` is now taken out of the mempool even when
+    no view holds it, and is banned in every view with a ban that neither a reorg nor mempool
+    revalidation lifts.
 crates:
 - name: sc-transaction-pool
   bump: minor
