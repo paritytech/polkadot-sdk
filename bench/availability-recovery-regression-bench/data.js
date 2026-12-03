@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796266462453,
+  "lastUpdate": 1796289354916,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "robertvaneerdewijk@gmail.com",
-            "name": "0xRVE",
-            "username": "0xRVE"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "0de1cd93121a98bcde560c5ff8d3ddb8f541f7b8",
-          "message": "[pallet-revive] test dry run max storage deposit (#12216)\n\n## Summary\n\nAdds a regression test that verifies a `bare_call` dispatched with the\nruntime-api dry-run `ExecConfig` from an account with no balance still\nreports the same `max_storage`\n\n---------\n\nCo-authored-by: pgherveou <pgherveou@gmail.com>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-28T07:32:26Z",
-          "tree_id": "67d13a99654ea5410add0bf4a5a039b6d710240d",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/0de1cd93121a98bcde560c5ff8d3ddb8f541f7b8"
-        },
-        "date": 1779960604988,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 10.9277991897,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.1443048984,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-recovery",
             "value": 11.031477574166669,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "14218860+iulianbarbu@users.noreply.github.com",
+            "name": "Iulian Barbu",
+            "username": "iulianbarbu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "b37eea3d0716516d1a4688af854bed7ba99602a1",
+          "message": "ci: pin parity-publish to a master commit to keep check-publish-compile green after releases (#14040)\n\n`check-publish-compile` failed on master from #14011 until #13971. It\ncan fail again after the next release.\n\n`parity-publish apply --registry` keeps a crate with a pending bump as a\npath dependency, but takes its unbumped dependents from crates.io.\nThose dependents pull the crates.io copy of the bumped crate.\nA crate that uses both copies does not compile: `sc-storage-chain-sync`\nused `sp-state-machine` types directly (local `0.55.1`) and through\n`sc-consensus` and `sc-client-api` (crates.io `0.55.0`).\nThe error is not real, because after a publish all of them resolve to\nthe new version.\n\nThe job is green again since #13971, but only by coincidence. That PR\ngives `sp-core` and `sp-state-machine` a major bump, which bumps almost\nall crates, so none of their dependents come from crates.io.\nThe failure can return when the prdocs are reordered after a release and\nonly patch bumps remain, as happened in #14011.\n\nparitytech/parity-publish#96 fixes the cause: dependents of unpublished\ncrates stay path dependencies.\nIt is merged but not released, so this PR pins parity-publish to that\nmaster commit (`2992ea3`) in all workflows that install it.\nThe pin can go back to a crates.io version when the next release is out,\nbut it is not a must.\n\n---------\n\nSigned-off-by: Iulian Barbu <iulian.barbu@parity.io>",
+          "timestamp": "2026-12-03T07:52:03Z",
+          "tree_id": "89162694dc65c3a1fbbcf9db683bf5b0ae4dd8b6",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/b37eea3d0716516d1a4688af854bed7ba99602a1"
+        },
+        "date": 1796289314922,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 11.077181772100001,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.12202479803333333,
             "unit": "seconds"
           }
         ]
