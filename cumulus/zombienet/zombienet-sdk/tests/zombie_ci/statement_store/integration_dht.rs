@@ -8,7 +8,8 @@
 //! replication factor `K` and the gossip target.
 
 use super::common::{
-	assert_late_joiner_receives_backlog, collator_args_dht, expect_statement_delivered,
+	assert_late_joiner_receives_backlog, base_dir, collator_args_dht,
+	create_chain_spec_with_allowances, expect_statement_delivered, launch_network_with_commands,
 	spawn_network_with_injected_allowances_dht, stores_locally, submit_statement, subscribe_topic,
 	COLLATOR_TRACE_LOG_FILTER,
 };
@@ -17,6 +18,7 @@ use sc_statement_store::test_utils::{create_test_statement, get_keypair};
 use sp_core::{sr25519, Bytes};
 use sp_statement_store::{SubmitResult, Topic};
 use std::time::Duration;
+use zombienet_orchestrator::network::node::LogLineCountOptions;
 use zombienet_sdk::AddCollatorOptions;
 
 const TEST_GOSSIP_TARGET: u32 = 3;
@@ -24,6 +26,8 @@ const TEST_GOSSIP_TARGET: u32 = 3;
 const CONNECTED_PEERS_METRIC: &str = "substrate_sync_statement_dht_connected_peers";
 // Statement-store peers known to a node's topology, exported per node by the DHT path.
 const KNOWN_PEERS_METRIC: &str = "substrate_sync_statement_dht_known_peers";
+// Known peers with confirmed statement-protocol support, exported per node by the DHT path.
+const ELIGIBLE_PEERS_METRIC: &str = "substrate_sync_statement_dht_eligible_peers";
 
 /// Probe budget, in one-second attempts, for waiting out the maintenance sweep: a statement no
 /// affinity covers stays in the store until the sweep (every 29 s) removes it once propagated, and
@@ -411,4 +415,72 @@ async fn late_joiner_receives_backlog() -> Result<(), anyhow::Error> {
 		"Advertising the local affinity filter to",
 	)
 	.await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn staging_and_stable_nodes_interoperate() -> Result<(), anyhow::Error> {
+	let _ = env_logger::try_init_from_env(
+		env_logger::Env::default().filter_or(env_logger::DEFAULT_FILTER_ENV, "info"),
+	);
+
+	let staging = [("alice", None), ("bob", None)];
+	let participants = 3;
+	let replication_factor = 2;
+	let stable_args = || {
+		collator_args_dht(
+			participants,
+			COLLATOR_TRACE_LOG_FILTER,
+			replication_factor,
+			TEST_GOSSIP_TARGET,
+		)
+	};
+	let mut staging_args = stable_args();
+	staging_args.push("--statement-staging-protocol".into());
+
+	let chain_spec_path = create_chain_spec_with_allowances(participants, &base_dir()?)?;
+	let mut network =
+		launch_network_with_commands(&staging, &[], &chain_spec_path, staging_args).await?;
+	let options = AddCollatorOptions { args: stable_args(), ..Default::default() };
+	network.add_collator("charlie", options, 1004).await?;
+
+	let alice = network.get_node("alice")?;
+	let bob = network.get_node("bob")?;
+	let charlie = network.get_node("charlie")?;
+	for node in [alice, bob, charlie] {
+		node.wait_metric_with_timeout(ELIGIBLE_PEERS_METRIC, |peers| peers >= 2.0, 180u64)
+			.await?;
+	}
+
+	// alice speaks staging with bob and falls back to `statement/3` with charlie.
+	let options = || LogLineCountOptions::new(|n| n >= 1, Duration::from_secs(30), false);
+	for (node, pattern) in [
+		(alice, "connected with statement protocol VStaging"),
+		(alice, "connected with statement protocol V3,"),
+		(charlie, "connected with statement protocol V3,"),
+	] {
+		let result = node.wait_log_line_count_with_timeout(pattern, false, options()).await?;
+		assert!(result.success(), "{} never logged: {pattern}", node.name());
+	}
+
+	let topic: Topic = [0x5a; 32].into();
+	let alice_rpc = alice.rpc().await?;
+	let bob_rpc = bob.rpc().await?;
+	let charlie_rpc = charlie.rpc().await?;
+	let mut alice_sub = subscribe_topic(&alice_rpc, topic).await?;
+	let mut charlie_sub = subscribe_topic(&charlie_rpc, topic).await?;
+
+	let from_stable =
+		create_test_statement(&get_keypair(0), &[topic], None, vec![0x5a, 1], u32::MAX, 1);
+	assert_eq!(submit_statement(&charlie_rpc, &from_stable).await?, SubmitResult::New);
+	expect_statement_delivered(&mut alice_sub, &from_stable.encode().into(), 30).await?;
+
+	let from_staging =
+		create_test_statement(&get_keypair(1), &[topic], None, vec![0x5a, 2], u32::MAX, 2);
+	assert_eq!(submit_statement(&bob_rpc, &from_staging).await?, SubmitResult::New);
+	expect_statement_delivered(&mut charlie_sub, &from_staging.encode().into(), 30).await?;
+
+	let eligible = charlie.reports(ELIGIBLE_PEERS_METRIC).await?;
+	assert!(eligible >= 2.0, "charlie lost staging peers from its index: {eligible}");
+
+	Ok(())
 }

@@ -150,7 +150,7 @@ impl PeersTopology {
 	}
 
 	/// Drop `peer` from the DHT index and the connected set: it speaks the protocol without the
-	/// DHT path. It returns only when identify lists the main protocol or a `statement/3`
+	/// DHT path. It returns only when identify lists `statement/3` or staging, or such a
 	/// substream opens.
 	pub fn on_peer_without_dht(&mut self, peer: PeerId) {
 		let Some(info) = self.discovered.get_mut(&peer) else { return };
