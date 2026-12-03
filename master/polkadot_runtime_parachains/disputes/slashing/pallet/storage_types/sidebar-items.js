@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["UnappliedSlashes","ValidatorSetCounts"]};
+window.SIDEBAR_ITEMS = {"struct":["UnappliedSlashes"]};

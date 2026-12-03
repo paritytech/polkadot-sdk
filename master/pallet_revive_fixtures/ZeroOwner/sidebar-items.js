@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["ZeroOwnerCalls","ZeroOwnerErrors"],"struct":["NotOwner","ownerCall","ownerCalledCall","ownerCalledReturn","ownerOnlyCall","ownerOnlyReturn","ownerReturn"]};

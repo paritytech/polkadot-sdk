@@ -189,7 +189,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#39 id=39 data-nosnippet>39</a>	<span class="doccomment">/// Whether to allow unlimited contract size.
 <a href=#40 id=40 data-nosnippet>40</a>	</span>allow_unlimited_contract_size: bool,
 <a href=#41 id=41 data-nosnippet>41</a>	<span class="doccomment">/// Whether to allow bypassing EIP-3607 (allowing transactions coming from contract or
-<a href=#42 id=42 data-nosnippet>42</a>	/// precompile accounts).
+<a href=#42 id=42 data-nosnippet>42</a>	/// precompile accounts). This also allows transactions coming from the zero address.
 <a href=#43 id=43 data-nosnippet>43</a>	</span>bypass_eip_3607: bool,
 <a href=#44 id=44 data-nosnippet>44</a>	<span class="doccomment">/// Whether to enable PolkaVM logs.
 <a href=#45 id=45 data-nosnippet>45</a>	</span>pvm_logs: bool,
@@ -223,7 +223,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#73 id=73 data-nosnippet>73</a>	}
 <a href=#74 id=74 data-nosnippet>74</a>
 <a href=#75 id=75 data-nosnippet>75</a>	<span class="doccomment">/// Returns true if transactions coming from contract or precompile accounts are allowed
-<a href=#76 id=76 data-nosnippet>76</a>	/// (bypassing EIP-3607)
+<a href=#76 id=76 data-nosnippet>76</a>	/// (bypassing EIP-3607). The same applies to transactions coming from the zero address.
 <a href=#77 id=77 data-nosnippet>77</a>	</span><span class="kw">pub fn </span>bypass_eip_3607&lt;T: Config&gt;() -&gt; bool {
 <a href=#78 id=78 data-nosnippet>78</a>		T::DebugEnabled::get() &amp;&amp; DebugSettingsOf::&lt;T&gt;::get().bypass_eip_3607
 <a href=#79 id=79 data-nosnippet>79</a>	}
