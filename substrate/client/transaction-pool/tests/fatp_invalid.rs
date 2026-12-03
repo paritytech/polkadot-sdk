@@ -818,6 +818,43 @@ fn fatp_viewless_tx_dropped_if_invalid_at_finalized() {
 	assert_watcher_stream!(watcher, [TransactionStatus::Ready, TransactionStatus::Invalid]);
 }
 
+/// An explicit removal is an operator decision, not a verdict about one fork's state. A reorg
+/// lifts the retracted fork's bans, but must not let the removed transaction back in.
+#[test]
+fn fatp_explicit_removal_ban_survives_resend_and_reorg() {
+	sp_tracing::try_init_simple();
+
+	let (pool, api, _) = pool();
+
+	let header01 = api.push_block(1, vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, None, header01.hash())));
+
+	let xt = uxt(Alice, 200);
+	block_on(pool.submit_one(header01.hash(), SOURCE, xt.clone())).unwrap();
+
+	let header02a = api.push_block_with_parent(header01.hash(), vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header01.hash()), header02a.hash())));
+	assert_pool_status!(header02a.hash(), &pool, 1, 0);
+
+	let explicit_removal = [(pool.api().hash_and_length(&xt).0, None)].into();
+	block_on(pool.report_invalid(None, explicit_removal));
+
+	let resend = block_on(pool.submit_one(header02a.hash(), SOURCE, xt.clone()));
+	assert!(matches!(resend.unwrap_err().0, TxPoolError::TemporarilyBanned));
+
+	// Builds one more view on fork A, so the reorg below clones a view whose ban came from the
+	// view itself rather than from the pending removal note.
+	let header03a = api.push_block_with_parent(header02a.hash(), vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header02a.hash()), header03a.hash())));
+
+	let header02b = api.push_block_with_parent(header01.hash(), vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header03a.hash()), header02b.hash())));
+
+	let resend = block_on(pool.submit_one(header02b.hash(), SOURCE, xt));
+	assert!(matches!(resend.unwrap_err().0, TxPoolError::TemporarilyBanned));
+	assert_pool_status!(header02b.hash(), &pool, 0, 0);
+}
+
 /// Helper: creates a scenario where a tx is banned on one fork only.
 ///
 /// Pattern:

@@ -700,8 +700,8 @@ where
 	/// Removes the [`BanReason::Validation`] ban for a transaction across all active views.
 	///
 	/// This is called after mempool revalidation confirms that a viewless transaction is still
-	/// valid at the finalized block. Only bans with [`BanReason::Validation`] are cleared;
-	/// [`BanReason::LimitsEnforced`] bans are preserved.
+	/// valid at the finalized block. Only bans with [`BanReason::Validation`] are cleared; bans
+	/// with other reasons are preserved.
 	pub(crate) fn unban_transaction(&self, tx_hash: &ExtrinsicHash<ChainApi>) {
 		for view in self.active_views.read().values() {
 			view.pool.validated_pool().unban_if_validation(tx_hash);
@@ -747,8 +747,11 @@ where
 			)) => {
 				remove_from_view.push(hash);
 			},
+			None if at.is_none() => {
+				remove_from_pool.push((hash, BanReason::Removed));
+			},
 			_ => {
-				remove_from_pool.push(hash);
+				remove_from_pool.push((hash, BanReason::Validation));
 			},
 		});
 
@@ -765,15 +768,17 @@ where
 		});
 
 		let mut removed = vec![];
-		for tx_hash in &remove_from_pool {
+		for (tx_hash, ban_reason) in &remove_from_pool {
 			let removed_from_pool =
-				self.remove_transaction_subtree(*tx_hash, BanReason::Validation, |_, _| {});
+				self.remove_transaction_subtree(*tx_hash, *ban_reason, |_, _| {});
 			removed_from_pool
 				.iter()
 				.find(|tx| tx.hash == *tx_hash)
 				.map(|tx| removed.push(tx.clone()));
 		}
 
+		let remove_from_pool =
+			remove_from_pool.into_iter().map(|(hash, _)| hash).collect::<Vec<_>>();
 		self.listener.transactions_invalidated(&remove_from_pool);
 
 		removed

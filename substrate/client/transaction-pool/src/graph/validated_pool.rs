@@ -283,7 +283,7 @@ impl<B: ChainApi, L: EventHandler<B>> ValidatedPool<B, L> {
 		self.rotator.unban_if_validation(hash)
 	}
 
-	/// Removes all bans with [`BanReason::Validation`], keeping capacity-driven bans.
+	/// Removes all bans with [`BanReason::Validation`], keeping bans with other reasons.
 	pub fn clear_validation_bans(&self) {
 		self.rotator.clear_validation_bans()
 	}
