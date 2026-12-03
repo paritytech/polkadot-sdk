@@ -432,6 +432,7 @@ impl<T: Config> Pallet<T> {
 		mut region: RegionId,
 		max_timeslices: Timeslice,
 	) -> Result<Timeslice, DispatchError> {
+		ensure!(!PotMigrationInProgress::<T>::exists(), Error::<T>::PotMigrationInProgress);
 		ensure!(max_timeslices > 0, Error::<T>::NoClaimTimeslices);
 		let first = region.begin;
 		let mut contribution =
@@ -538,6 +539,7 @@ impl<T: Config> Pallet<T> {
 	}
 
 	pub(crate) fn do_drop_history(when: Timeslice) -> DispatchResult {
+		ensure!(!PotMigrationInProgress::<T>::exists(), Error::<T>::PotMigrationInProgress);
 		let config = Configuration::<T>::get().ok_or(Error::<T>::Uninitialized)?;
 		let status = Status::<T>::get().ok_or(Error::<T>::Uninitialized)?;
 		ensure!(

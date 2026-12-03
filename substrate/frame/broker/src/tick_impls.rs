@@ -33,6 +33,11 @@ impl<T: Config> Pallet<T> {
 	/// - Claim the on-demand revenue of the timeslice which has just ended and distribute it, or
 	///   request it from the Relay chain and distribute it once it is reported back
 	pub(crate) fn do_tick() -> Weight {
+		// Processing the revenue would change the revenue owed under the migration of the pot.
+		if PotMigrationInProgress::<T>::exists() {
+			return T::DbWeight::get().reads(1);
+		}
+
 		let mut meter = WeightMeter::new();
 		meter.consume(T::WeightInfo::do_tick_base());
 

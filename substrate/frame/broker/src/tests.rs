@@ -3818,28 +3818,90 @@ fn claim_revenue_reverts_when_pot_cannot_pay() {
 	});
 }
 
+/// Runs the migration to the end with a meter that holds `budget` records per step, and returns
+/// the number of steps it took.
+fn run_migration_v6(budget: u64) -> u32 {
+	use crate::migration::v6::LazyMigrateV5ToV6 as Migration;
+	use frame_support::{migrations::SteppedMigration, weights::WeightMeter};
+
+	let limit = Migration::<Test>::step_weight(budget);
+	let (mut cursor, mut steps) = (None, 0);
+	loop {
+		steps += 1;
+		cursor = Migration::<Test>::step(cursor, &mut WeightMeter::with_limit(limit)).unwrap();
+		if cursor.is_none() {
+			return steps;
+		}
+	}
+}
+
+fn ed() -> u64 {
+	use frame_support::traits::fungible::Inspect;
+	<<Test as Config>::Currency as Inspect<_>>::minimum_balance()
+}
+
+fn history_record(maybe_payout: Option<u64>) -> InstaPoolHistoryRecord<u64> {
+	InstaPoolHistoryRecord { private_contributions: 1, system_contributions: 0, maybe_payout }
+}
+
 #[test]
 fn migration_v6_endows_the_pot_with_the_revenue_owed() {
-	use crate::migration::v6::MigrateToV6Impl;
-	use frame_support::traits::UncheckedOnRuntimeUpgrade;
-
 	TestExt::new().execute_with(|| {
-		let record = |maybe_payout| InstaPoolHistoryRecord {
-			private_contributions: 1,
-			system_contributions: 0,
-			maybe_payout,
-		};
-		InstaPoolHistory::<Test>::insert(1, record(Some(30)));
-		InstaPoolHistory::<Test>::insert(2, record(Some(20)));
-		InstaPoolHistory::<Test>::insert(3, record(None));
+		frame_support::traits::StorageVersion::new(5).put::<Pallet<Test>>();
+		burn_from_pot(pot());
+		for when in 1..=20 {
+			InstaPoolHistory::<Test>::insert(when, history_record(Some(when as u64)));
+		}
+		InstaPoolHistory::<Test>::insert(21, history_record(None));
+		let owed: u64 = (1..=20).sum();
 		mint_to_pot(10);
 
-		let migrate = || <MigrateToV6Impl<Test> as UncheckedOnRuntimeUpgrade>::on_runtime_upgrade();
-		migrate();
-		assert_eq!(pot(), 50);
+		// Few records per step, so that the count is resumed from the cursor several times.
+		assert!(run_migration_v6(3) > 5);
+		assert_eq!(pot(), ed() + owed);
+		assert_eq!(
+			<Pallet<Test> as frame_support::traits::GetStorageVersion>::on_chain_storage_version(),
+			6
+		);
+		assert!(!PotMigrationInProgress::<Test>::exists());
 
-		// A pot holding enough already is left as it is.
-		migrate();
-		assert_eq!(pot(), 50);
+		// A pot holding enough already is left as it is, and a migration that is done is skipped.
+		let before = pot();
+		frame_support::traits::StorageVersion::new(5).put::<Pallet<Test>>();
+		run_migration_v6(100);
+		assert_eq!(pot(), before);
+	});
+}
+
+#[test]
+fn migration_v6_freezes_the_revenue_while_it_counts() {
+	use crate::migration::v6::LazyMigrateV5ToV6 as Migration;
+	use frame_support::{migrations::SteppedMigration, weights::WeightMeter};
+
+	TestExt::new().endow(1, 1000).execute_with(|| {
+		frame_support::traits::StorageVersion::new(5).put::<Pallet<Test>>();
+		let item = ScheduleItem { assignment: Pool, mask: CoreMask::complete() };
+		assert_ok!(Broker::do_reserve(Schedule::truncate_from(vec![item])));
+		assert_ok!(Broker::do_start_sales(100, 2));
+		advance_to(2);
+		let region = Broker::do_purchase(1, u64::MAX).unwrap();
+		assert_ok!(Broker::do_pool(region, None, 2, Final));
+		let status = Status::<Test>::get().unwrap();
+
+		let limit = Migration::<Test>::step_weight(1);
+		let cursor = Migration::<Test>::step(None, &mut WeightMeter::with_limit(limit)).unwrap();
+		assert!(cursor.is_some());
+		assert!(PotMigrationInProgress::<Test>::exists());
+
+		// The pallet does not tick, claim or drop while the revenue is being counted.
+		advance_to(System::block_number() + 20);
+		assert_eq!(Status::<Test>::get().unwrap(), status);
+		assert_noop!(Broker::do_claim_revenue(region, 1), Error::<Test>::PotMigrationInProgress);
+		assert_noop!(Broker::do_drop_history(1), Error::<Test>::PotMigrationInProgress);
+
+		// It resumes once the migration is done.
+		run_migration_v6(100);
+		advance_to(System::block_number() + 20);
+		assert_ne!(Status::<Test>::get().unwrap(), status);
 	});
 }

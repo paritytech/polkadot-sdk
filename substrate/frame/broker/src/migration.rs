@@ -343,8 +343,12 @@ pub mod v4 {
 				old_configuration_leadin_length,
 				old_sale_start,
 				old_sale_info_leadin_length,
-			): (BlockNumberFor<T>, BlockNumberFor<T>, BlockNumberFor<T>, BlockNumberFor<T>) =
-				Decode::decode(&mut &state[..]).expect("pre_upgrade provides a valid state; qed");
+			): (
+				BlockNumberFor<T>,
+				BlockNumberFor<T>,
+				BlockNumberFor<T>,
+				BlockNumberFor<T>,
+			) = Decode::decode(&mut &state[..]).expect("pre_upgrade provides a valid state; qed");
 
 			if let Some(config_record) = Configuration::<T>::get() {
 				ensure!(
@@ -556,22 +560,37 @@ pub mod v5 {
 
 pub mod v6 {
 	use super::*;
+	use codec::MaxEncodedLen;
 	use frame_support::{
-		traits::fungible::{Inspect, Mutate},
-		weights::Weight,
+		migrations::{MigrationId, SteppedMigration, SteppedMigrationError},
+		traits::{
+			fungible::{Inspect, Mutate},
+			GetStorageVersion, StorageVersion,
+		},
+		weights::{Weight, WeightMeter},
 	};
 	use sp_runtime::traits::Zero;
 
-	/// The balance the pot must hold: the existential deposit, which is never paid out, and the
-	/// revenue still owed to the private contributors to the Instantaneous Coretime Pool. Returns
-	/// it along with the number of history records read.
-	pub(crate) fn required_pot_balance<T: Config>() -> (BalanceOf<T>, u64) {
-		let mut read = 0u64;
-		let owed = InstaPoolHistory::<T>::iter_values()
-			.inspect(|_| read.saturating_inc())
+	const PALLET_MIGRATIONS_ID: &[u8; 17] = b"pallet-broker-mbm";
+
+	/// The proof size, in bytes, that reading one history record is charged. It covers the key,
+	/// the record and the trie nodes on the way to it, and is rounded up.
+	const RECORD_PROOF_SIZE: u64 = 512;
+
+	/// The progress of [`LazyMigrateV5ToV6`].
+	#[derive(Encode, Decode, MaxEncodedLen, Clone, PartialEq, Eq, Debug)]
+	pub enum Cursor<Balance> {
+		/// Counting the revenue owed. `last` is the timeslice of the last record counted.
+		Scan { last: Option<Timeslice>, owed: Balance },
+		/// Everything is counted, and the pot has yet to be endowed.
+		Finish { owed: Balance },
+	}
+
+	/// The revenue still owed to the private contributors to the Instantaneous Coretime Pool.
+	pub(crate) fn revenue_owed<T: Config>() -> BalanceOf<T> {
+		InstaPoolHistory::<T>::iter_values()
 			.filter_map(|record| record.maybe_payout)
-			.fold(BalanceOf::<T>::zero(), |owed, payout| owed.saturating_add(payout));
-		(T::Currency::minimum_balance().saturating_add(owed), read)
+			.fold(BalanceOf::<T>::zero(), |owed, payout| owed.saturating_add(payout))
 	}
 
 	/// Mints into the pot whatever it lacks of the existential deposit and of the revenue owed to
@@ -580,19 +599,54 @@ pub mod v6 {
 	/// Before v6, the pot was only endowed with a provider reference at genesis, so paying out of
 	/// it could leave less than the existential deposit in it, which got dusted along with the
 	/// revenue still owed.
-	pub struct MigrateToV6Impl<T>(PhantomData<T>);
+	///
+	/// The history is too large to be read in a single block, so the revenue owed is counted over
+	/// several blocks. For the count to hold, the revenue owed must not change in the meantime:
+	/// [`PotMigrationInProgress`] is set for the whole count, and while it is set the pallet does
+	/// not tick, claim or drop revenue.
+	pub struct LazyMigrateV5ToV6<T>(PhantomData<T>);
 
-	impl<T: Config> UncheckedOnRuntimeUpgrade for MigrateToV6Impl<T> {
-		fn on_runtime_upgrade() -> Weight {
+	impl<T: Config> LazyMigrateV5ToV6<T> {
+		/// The weight a step needs to start, seek and read `records` records.
+		#[cfg(test)]
+		pub(crate) fn step_weight(records: u64) -> Weight {
+			Self::start_weight()
+				.saturating_add(Self::finish_weight())
+				.saturating_add(Self::record_weight().saturating_mul(records))
+		}
+
+		/// The weight of reading one history record.
+		fn record_weight() -> Weight {
+			T::DbWeight::get()
+				.reads(1)
+				.saturating_add(Weight::from_parts(2_000_000, RECORD_PROOF_SIZE))
+		}
+
+		/// The weight of the first step: setting the marker, and seeking the first record.
+		fn start_weight() -> Weight {
+			T::DbWeight::get().writes(1).saturating_add(Self::seek_weight())
+		}
+
+		/// The weight of seeking the record after the last one counted.
+		fn seek_weight() -> Weight {
+			Self::record_weight()
+		}
+
+		/// The weight of endowing the pot, and of finishing the migration.
+		fn finish_weight() -> Weight {
+			T::DbWeight::get()
+				.reads_writes(3, 4)
+				.saturating_add(Weight::from_parts(0, RECORD_PROOF_SIZE * 4))
+		}
+
+		fn endow_pot(owed: BalanceOf<T>) {
 			let pot = Pallet::<T>::account_id();
-			let (required, read) = required_pot_balance::<T>();
+			let required = T::Currency::minimum_balance().saturating_add(owed);
 			let shortfall = required.saturating_sub(T::Currency::balance(&pot));
-			let reads = read.saturating_add(2);
 			if shortfall.is_zero() {
 				log::info!(target: LOG_TARGET, "Storage migration v6: the pot is endowed already");
-				return T::DbWeight::get().reads(reads);
+				return;
 			}
-
 			match T::Currency::mint_into(&pot, shortfall) {
 				Ok(_) => log::info!(
 					target: LOG_TARGET,
@@ -603,12 +657,84 @@ pub mod v6 {
 					"Storage migration v6: endowing the pot with {shortfall:?} failed: {e:?}",
 				),
 			}
-			T::DbWeight::get().reads_writes(reads, 2)
+		}
+	}
+
+	impl<T: Config> SteppedMigration for LazyMigrateV5ToV6<T> {
+		type Cursor = Cursor<BalanceOf<T>>;
+		type Identifier = MigrationId<17>;
+
+		fn id() -> Self::Identifier {
+			MigrationId { pallet_id: *PALLET_MIGRATIONS_ID, version_from: 5, version_to: 6 }
+		}
+
+		fn step(
+			cursor: Option<Self::Cursor>,
+			meter: &mut WeightMeter,
+		) -> Result<Option<Self::Cursor>, SteppedMigrationError> {
+			if Pallet::<T>::on_chain_storage_version() != Self::id().version_from as u16 {
+				return Ok(None);
+			}
+
+			let required = match cursor {
+				None => Self::start_weight().saturating_add(Self::record_weight()),
+				Some(Cursor::Scan { .. }) => {
+					Self::seek_weight().saturating_add(Self::record_weight())
+				},
+				Some(Cursor::Finish { .. }) => Self::finish_weight(),
+			};
+			if meter.remaining().any_lt(required) {
+				return Err(SteppedMigrationError::InsufficientWeight { required });
+			}
+
+			let (mut last, mut owed) = match cursor {
+				None => {
+					// Nothing has been read yet, so everything that happened before, in this block
+					// too, is part of the count.
+					PotMigrationInProgress::<T>::put(());
+					meter.consume(T::DbWeight::get().writes(1));
+					(None, BalanceOf::<T>::zero())
+				},
+				Some(Cursor::Scan { last, owed }) => (last, owed),
+				Some(Cursor::Finish { owed }) => {
+					Self::endow_pot(owed);
+					StorageVersion::new(Self::id().version_to as u16).put::<Pallet<T>>();
+					PotMigrationInProgress::<T>::kill();
+					meter.consume(Self::finish_weight());
+					return Ok(None);
+				},
+			};
+
+			meter.consume(Self::seek_weight());
+			let mut records = match last {
+				Some(last) => {
+					InstaPoolHistory::<T>::iter_from(InstaPoolHistory::<T>::hashed_key_for(last))
+				},
+				None => InstaPoolHistory::<T>::iter(),
+			};
+			loop {
+				if meter.try_consume(Self::record_weight()).is_err() {
+					return Ok(Some(Cursor::Scan { last, owed }));
+				}
+				let Some((when, record)) = records.next() else {
+					return Ok(Some(Cursor::Finish { owed }));
+				};
+				owed.saturating_accrue(record.maybe_payout.unwrap_or_default());
+				last = Some(when);
+			}
 		}
 
 		#[cfg(feature = "try-runtime")]
 		fn post_upgrade(_state: Vec<u8>) -> Result<(), sp_runtime::TryRuntimeError> {
-			let (required, _) = required_pot_balance::<T>();
+			ensure!(
+				!PotMigrationInProgress::<T>::exists(),
+				"The pot migration must not be in progress once it is done"
+			);
+			ensure!(
+				Pallet::<T>::on_chain_storage_version() == Self::id().version_to as u16,
+				"The storage version must be 6 once the migration is done"
+			);
+			let required = T::Currency::minimum_balance().saturating_add(revenue_owed::<T>());
 			ensure!(
 				T::Currency::balance(&Pallet::<T>::account_id()) >= required,
 				"The pot must hold the existential deposit and the revenue owed"
@@ -655,15 +781,6 @@ pub type MigrateV4ToV5<T, FirstSaleRegion> = frame_support::migrations::Versione
 	4,
 	5,
 	v5::MigrateToV5Impl<T, FirstSaleRegion>,
-	Pallet<T>,
-	<T as frame_system::Config>::DbWeight,
->;
-
-/// Endow the pot with the existential deposit and the revenue owed out of it.
-pub type MigrateV5ToV6<T> = frame_support::migrations::VersionedMigration<
-	5,
-	6,
-	v6::MigrateToV6Impl<T>,
 	Pallet<T>,
 	<T as frame_system::Config>::DbWeight,
 >;

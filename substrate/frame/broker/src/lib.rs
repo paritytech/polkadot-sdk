@@ -213,6 +213,13 @@ pub mod pallet {
 	#[pallet::storage]
 	pub type CoreCountInbox<T> = StorageValue<_, CoreIndex, OptionQuery>;
 
+	/// Set while the migration to storage version 6 counts the revenue owed by the pot.
+	///
+	/// While it is set, the pallet does not tick and refuses to claim or drop revenue, so that the
+	/// revenue owed does not change under the migration.
+	#[pallet::storage]
+	pub type PotMigrationInProgress<T> = StorageValue<_, (), OptionQuery>;
+
 	/// Keeping track of cores which have auto-renewal enabled.
 	///
 	/// Sorted by `CoreIndex` to make the removal of cores from auto-renewal more efficient.
@@ -617,6 +624,8 @@ pub mod pallet {
 		TaskNotInWorkload,
 		/// Attempted to enable auto-renewal for a core that already has it enabled.
 		AutoRenewalAlreadyEnabled,
+		/// The pot is being migrated, and revenue cannot be claimed or dropped until it is done.
+		PotMigrationInProgress,
 	}
 
 	#[derive(frame_support::DefaultNoBound)]
