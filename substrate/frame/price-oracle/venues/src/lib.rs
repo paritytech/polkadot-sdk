@@ -79,7 +79,8 @@ pub fn binance_spot(
 	symbol: &str,
 	limits: HealthLimits,
 ) -> Option<StoredMarket<OrderBookParams>> {
-	binance(venue, pair, "api.binance.com", "/api/v3", symbol, limits)
+	// The host for public market data only. `api.binance.com` refuses a node in the US.
+	binance(venue, pair, "data-api.binance.vision", "/api/v3", symbol, limits)
 }
 
 /// The Binance USDⓈ-M perpetual of `symbol`. Sizes are in the base asset.
@@ -432,7 +433,7 @@ pub fn gate_spot(
 			request(
 				HOST,
 				"/api/v4/spot/order_book",
-				&[("currency_pair", currency_pair), ("limit", DEPTH)],
+				&[("currency_pair", currency_pair), ("limit", DEPTH), ("interval", "0")],
 				MAX_BOOK_BYTES,
 			)?,
 			&[PathStep::key("bids")?],
@@ -475,7 +476,7 @@ pub fn gate_perp(
 			request(
 				HOST,
 				"/api/v4/futures/usdt/order_book",
-				&[("contract", contract), ("limit", DEPTH)],
+				&[("contract", contract), ("limit", DEPTH), ("interval", "0")],
 				MAX_BOOK_BYTES,
 			)?,
 			&[PathStep::key("bids")?],
@@ -517,7 +518,7 @@ pub fn bitget_perp(
 			request(
 				HOST,
 				"/api/v2/mix/market/merge-depth",
-				&[product, ("symbol", symbol)],
+				&[product, ("symbol", symbol), ("limit", DEPTH), ("precision", "scale0")],
 				MAX_BOOK_BYTES,
 			)?,
 			&[PathStep::key("data")?, PathStep::key("bids")?],
@@ -555,13 +556,17 @@ pub fn coinbase_spot(
 		Price::one(),
 		limits,
 		book(
-			request(
-				HOST,
-				"/api/v3/brokerage/market/product_book",
-				&[("product_id", product_id), ("limit", DEPTH)],
-				// Levels are objects with whitespace, about twice the size of arrays.
-				MAX_BOOK_BYTES,
-			)?,
+			StoredRequest {
+				// The book is served from a cache otherwise.
+				skip_cache: true,
+				..request(
+					HOST,
+					"/api/v3/brokerage/market/product_book",
+					&[("product_id", product_id), ("limit", DEPTH)],
+					// Levels are objects with whitespace, about twice the size of arrays.
+					MAX_BOOK_BYTES,
+				)?
+			},
 			&[PathStep::key("pricebook")?, PathStep::key("bids")?],
 			&[PathStep::key("pricebook")?, PathStep::key("asks")?],
 			LevelLayout::Object { price: bounded("price")?, amount: bounded("size")? },
