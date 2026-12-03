@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796309814998,
+  "lastUpdate": 1796314099501,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "franciscoaguirreperez@gmail.com",
-            "name": "Francisco Aguirre",
-            "username": "franciscoaguirre"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "6baed95a807650a13bb815354b357766991862d8",
-          "message": "Remove stale non-audited warning in pallet-parameters (#12222)\n\n`pallet-parameters` is audited and being used in production already. The\nwarning in the pallet file is misleading",
-          "timestamp": "2026-05-28T09:23:47Z",
-          "tree_id": "411c9bcd579427979b741f40144d4467895dd2e9",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/6baed95a807650a13bb815354b357766991862d8"
-        },
-        "date": 1779965776115,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010003959233333306,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14442286378000005,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007659787226666667,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.02365803586666666,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-store",
             "value": 0.1457263259000001,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "cyrill@parity.io",
+            "name": "xermicus",
+            "username": "xermicus"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "98aa55c1a904e65902d10f3adfd899e48b17ef82",
+          "message": "pallet-revive: explicitly reject any tx from the zero address (#14103)\n\nThe zero address is generally considered to be a burn address and often\nused as the owner of contracts denouncing ownership. While native\naccounts are mapped to addresses by hashing, and there is no known way\nto sign for the account that maps to the zero address, this check adds\nan additional layer of defense in-depth.\n\n---------\n\nSigned-off-by: Cyrill Leutwiler <bigcyrill@hotmail.com>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-03T14:26:05Z",
+          "tree_id": "5d61e431aaa200fae7e367ca9de643ccabbc1024",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/98aa55c1a904e65902d10f3adfd899e48b17ef82"
+        },
+        "date": 1796314066551,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.02460327618,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.009784551559999985,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007791469653333334,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14926352091333336,
             "unit": "seconds"
           }
         ]
