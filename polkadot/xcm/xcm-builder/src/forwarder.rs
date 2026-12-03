@@ -161,6 +161,8 @@ fn teleport_from_account<XcmConfig: xcm_executor::Config>(
 		}
 	})
 	.map_err(|_| ())
+}
+
 /// Benchmark helper for [`TeleportForwarderForAccountId32`] that makes `Dest` reachable through
 /// `DeliveryHelper`.
 #[cfg(feature = "runtime-benchmarks")]
