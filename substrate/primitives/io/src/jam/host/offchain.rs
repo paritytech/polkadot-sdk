@@ -38,11 +38,13 @@ use sp_core::{
 };
 
 #[cfg(not(substrate_runtime))]
-use super::with_externalities;
+use super::{native, with_externalities};
 #[cfg(substrate_runtime)]
 use super::{option_u32_from_host, optional_slice, void_result_from_host};
 #[cfg(not(substrate_runtime))]
 use super::{option_u32_into_ffi, read_optional_slice, void_result_into_ffi};
+#[cfg(not(substrate_runtime))]
+use alloc::string::String;
 #[cfg(not(substrate_runtime))]
 use sp_core::offchain::{OffchainDbExt, OffchainWorkerExt, TransactionPoolExt};
 #[cfg(not(substrate_runtime))]
@@ -109,21 +111,22 @@ fn read_str(
 		.map_err(|_| alloc::string::String::from("invalid UTF-8 string"))
 }
 
-/// Runs `f` with the [`OffchainWorkerExt`], panicking with `msg` if it is missing.
+/// Runs `f` with the [`OffchainWorkerExt`], failing with `msg` if it is missing.
 #[cfg(not(substrate_runtime))]
-fn with_worker<R>(msg: &str, f: impl FnOnce(&mut OffchainWorkerExt) -> R) -> R {
-	with_externalities(|mut ext| f(ext.extension::<OffchainWorkerExt>().expect(msg)))
+fn with_worker<R>(msg: &str, f: impl FnOnce(&mut OffchainWorkerExt) -> R) -> Result<R, String> {
+	with_externalities(|mut ext| ext.extension::<OffchainWorkerExt>().map(f))?
+		.ok_or_else(|| msg.into())
 }
 
-/// Runs `f` with the [`OffchainDbExt`], panicking with `msg` if it is missing.
+/// Runs `f` with the [`OffchainDbExt`], failing with `msg` if it is missing.
 #[cfg(not(substrate_runtime))]
-fn with_db<R>(msg: &str, f: impl FnOnce(&mut OffchainDbExt) -> R) -> R {
-	with_externalities(|mut ext| f(ext.extension::<OffchainDbExt>().expect(msg)))
+fn with_db<R>(msg: &str, f: impl FnOnce(&mut OffchainDbExt) -> R) -> Result<R, String> {
+	with_externalities(|mut ext| ext.extension::<OffchainDbExt>().map(f))?.ok_or_else(|| msg.into())
 }
 
 /// Node logic of `ext_offchain_is_validator`.
 #[cfg(not(substrate_runtime))]
-fn node_is_validator() -> bool {
+fn node_is_validator() -> Result<bool, String> {
 	with_worker("is_validator can be called only in the offchain worker context", |ext| {
 		ext.is_validator()
 	})
@@ -131,40 +134,44 @@ fn node_is_validator() -> bool {
 
 /// Node logic of `ext_offchain_submit_transaction`.
 #[cfg(not(substrate_runtime))]
-fn node_submit_transaction(data: Vec<u8>) -> Result<(), ()> {
+fn node_submit_transaction(data: Vec<u8>) -> Result<Result<(), ()>, String> {
 	with_externalities(|mut ext| {
-		ext.extension::<TransactionPoolExt>()
-			.expect(
-				"submit_transaction can be called only in the offchain call context with
-				TransactionPool capabilities enabled",
-			)
-			.submit_transaction(data)
+		ext.extension::<TransactionPoolExt>().map(|ext| ext.submit_transaction(data))
+	})?
+	.ok_or_else(|| {
+		"submit_transaction can be called only in the offchain call context with \
+		 TransactionPool capabilities enabled"
+			.into()
 	})
 }
 
 /// Node logic of `ext_offchain_network_peer_id`.
 #[cfg(not(substrate_runtime))]
-fn node_network_peer_id() -> Result<[u8; 38], ()> {
-	let encoded_peer_id =
+fn node_network_peer_id() -> Result<Result<[u8; 38], ()>, String> {
+	let Ok(network_state) =
 		with_worker("network_peer_id can be called only in the offchain worker context", |ext| {
 			ext.network_state()
 		})?
-		.peer_id
-		.0;
+	else {
+		return Ok(Err(()));
+	};
+	let encoded_peer_id = network_state.peer_id.0;
 
-	let peer_id: Vec<u8> = codec::Decode::decode(&mut &encoded_peer_id[..]).map_err(|_| ())?;
-	peer_id.try_into().map_err(|peer_id: Vec<u8>| {
+	let Ok(peer_id) = <Vec<u8> as codec::Decode>::decode(&mut &encoded_peer_id[..]) else {
+		return Ok(Err(()));
+	};
+	Ok(peer_id.try_into().map_err(|peer_id: Vec<u8>| {
 		log::warn!(
 			target: "offchain",
 			"`network_peer_id`: peer id length ({}) does not match the output buffer length (38)",
 			peer_id.len(),
 		);
-	})
+	}))
 }
 
 /// Node logic of `ext_offchain_timestamp`.
 #[cfg(not(substrate_runtime))]
-fn node_timestamp() -> Timestamp {
+fn node_timestamp() -> Result<Timestamp, String> {
 	with_worker("timestamp can be called only in the offchain worker context", |ext| {
 		ext.timestamp()
 	})
@@ -172,7 +179,7 @@ fn node_timestamp() -> Timestamp {
 
 /// Node logic of `ext_offchain_sleep_until`.
 #[cfg(not(substrate_runtime))]
-fn node_sleep_until(deadline: Timestamp) {
+fn node_sleep_until(deadline: Timestamp) -> Result<(), String> {
 	with_worker("sleep_until can be called only in the offchain worker context", |ext| {
 		ext.sleep_until(deadline)
 	})
@@ -180,7 +187,7 @@ fn node_sleep_until(deadline: Timestamp) {
 
 /// Node logic of `ext_offchain_random_seed`.
 #[cfg(not(substrate_runtime))]
-fn node_random_seed() -> [u8; 32] {
+fn node_random_seed() -> Result<[u8; 32], String> {
 	with_worker("random_seed can be called only in the offchain worker context", |ext| {
 		ext.random_seed()
 	})
@@ -188,20 +195,20 @@ fn node_random_seed() -> [u8; 32] {
 
 /// Node logic of `ext_offchain_local_storage_set`.
 #[cfg(not(substrate_runtime))]
-fn node_local_storage_set(kind: StorageKind, key: &[u8], value: &[u8]) {
+fn node_local_storage_set(kind: StorageKind, key: &[u8], value: &[u8]) -> Result<(), String> {
 	with_db(
-		"local_storage_set can be called only in the offchain call context with
-		OffchainDb extension",
+		"local_storage_set can be called only in the offchain call context with \
+		 OffchainDb extension",
 		|ext| ext.local_storage_set(kind, key, value),
 	)
 }
 
 /// Node logic of `ext_offchain_local_storage_clear`.
 #[cfg(not(substrate_runtime))]
-fn node_local_storage_clear(kind: StorageKind, key: &[u8]) {
+fn node_local_storage_clear(kind: StorageKind, key: &[u8]) -> Result<(), String> {
 	with_db(
-		"local_storage_clear can be called only in the offchain call context with
-		OffchainDb extension",
+		"local_storage_clear can be called only in the offchain call context with \
+		 OffchainDb extension",
 		|ext| ext.local_storage_clear(kind, key),
 	)
 }
@@ -213,10 +220,10 @@ fn node_local_storage_compare_and_set(
 	key: &[u8],
 	old_value: Option<&[u8]>,
 	new_value: &[u8],
-) -> bool {
+) -> Result<bool, String> {
 	with_db(
-		"local_storage_compare_and_set can be called only in the offchain call context
-		with OffchainDb extension",
+		"local_storage_compare_and_set can be called only in the offchain call context \
+		 with OffchainDb extension",
 		|ext| ext.local_storage_compare_and_set(kind, key, old_value, new_value),
 	)
 }
@@ -228,26 +235,32 @@ fn node_local_storage_read(
 	key: &[u8],
 	value_out: &mut [u8],
 	offset: u32,
-) -> Option<u32> {
-	with_db(
-		"local_storage_read can be called only in the offchain call context with
-		OffchainDb extension",
+) -> Result<Option<u32>, String> {
+	let value = with_db(
+		"local_storage_read can be called only in the offchain call context with \
+		 OffchainDb extension",
 		|ext| ext.local_storage_get(kind, key),
-	)
-	.map(|v| {
+	)?;
+	Ok(value.map(|v| {
 		let value_offset = offset as usize;
 		let data = &v[value_offset.min(v.len())..];
 		if data.len() <= value_out.len() {
 			value_out[..data.len()].copy_from_slice(data);
 		}
 		data.len() as u32
-	})
+	}))
 }
 
 /// Node logic of `ext_offchain_http_request_start`.
 #[cfg(not(substrate_runtime))]
-fn node_http_request_start(method: &str, uri: &str, meta: &[u8]) -> Result<HttpRequestId, ()> {
-	assert!(meta.is_empty(), "Meta must be empty in http_request_start");
+fn node_http_request_start(
+	method: &str,
+	uri: &str,
+	meta: &[u8],
+) -> Result<Result<HttpRequestId, ()>, String> {
+	if !meta.is_empty() {
+		return Err("Meta must be empty in http_request_start".into());
+	}
 	with_worker("http_request_start can be called only in the offchain worker context", |ext| {
 		ext.http_request_start(method, uri, &[])
 	})
@@ -259,7 +272,7 @@ fn node_http_request_add_header(
 	request_id: HttpRequestId,
 	name: &str,
 	value: &str,
-) -> Result<(), ()> {
+) -> Result<Result<(), ()>, String> {
 	with_worker(
 		"http_request_add_header can be called only in the offchain worker context",
 		|ext| ext.http_request_add_header(request_id, name, value),
@@ -272,7 +285,7 @@ fn node_http_request_write_body(
 	request_id: HttpRequestId,
 	chunk: &[u8],
 	deadline: Option<Timestamp>,
-) -> Result<(), HttpError> {
+) -> Result<Result<(), HttpError>, String> {
 	with_worker(
 		"http_request_write_body can be called only in the offchain worker context",
 		|ext| ext.http_request_write_body(request_id, chunk, deadline),
@@ -284,7 +297,7 @@ fn node_http_request_write_body(
 fn node_http_response_wait(
 	ids: &[HttpRequestId],
 	deadline: Option<Timestamp>,
-) -> Vec<HttpRequestStatus> {
+) -> Result<Vec<HttpRequestStatus>, String> {
 	with_worker("http_response_wait can be called only in the offchain worker context", |ext| {
 		ext.http_response_wait(ids, deadline)
 	})
@@ -298,17 +311,17 @@ fn node_http_response_header(
 	header_index: u32,
 	value: bool,
 	out: &mut [u8],
-) -> Option<u32> {
+) -> Result<Option<u32>, String> {
 	let headers = with_worker(
 		"http_response_headers can be called only in the offchain worker context",
 		|ext| ext.http_response_headers(request_id),
-	);
-	let header = headers.get(header_index as usize)?;
+	)?;
+	let Some(header) = headers.get(header_index as usize) else { return Ok(None) };
 	let res = if value { &header.1 } else { &header.0 };
 	if res.len() <= out.len() {
 		out[..res.len()].copy_from_slice(res);
 	}
-	Some(res.len() as u32)
+	Ok(Some(res.len() as u32))
 }
 
 /// Node logic of `ext_offchain_http_response_read_body`.
@@ -317,17 +330,19 @@ fn node_http_response_read_body(
 	request_id: HttpRequestId,
 	buffer: &mut [u8],
 	deadline: Option<Timestamp>,
-) -> Result<u32, HttpError> {
+) -> Result<Result<u32, HttpError>, String> {
 	with_worker(
 		"http_response_read_body can be called only in the offchain worker context",
-		|ext| ext.http_response_read_body(request_id, buffer, deadline),
+		|ext| ext.http_response_read_body(request_id, buffer, deadline).map(|r| r as u32),
 	)
-	.map(|r| r as u32)
 }
 
 /// Node logic of `ext_offchain_set_authorized_nodes`.
 #[cfg(not(substrate_runtime))]
-fn node_set_authorized_nodes(nodes: Vec<OpaquePeerId>, authorized_only: bool) {
+fn node_set_authorized_nodes(
+	nodes: Vec<OpaquePeerId>,
+	authorized_only: bool,
+) -> Result<(), String> {
 	with_worker("set_authorized_nodes can be called only in the offchain worker context", |ext| {
 		ext.set_authorized_nodes(nodes, authorized_only)
 	})
@@ -335,7 +350,7 @@ fn node_set_authorized_nodes(nodes: Vec<OpaquePeerId>, authorized_only: bool) {
 
 /// Node logic of `ext_offchain_index_set` and `ext_offchain_index_clear`.
 #[cfg(not(substrate_runtime))]
-fn node_index_set(key: &[u8], value: Option<&[u8]>) {
+fn node_index_set(key: &[u8], value: Option<&[u8]>) -> Result<(), String> {
 	with_externalities(|ext| ext.set_offchain_storage(key, value))
 }
 
@@ -351,15 +366,13 @@ sp_jam_runtime_interface::host_calls! {
 	) {
 		let key = ctx.read_memory(key, key_len)?;
 		let value = ctx.read_memory(value, value_len)?;
-		node_index_set(&key, Some(&value));
-		Ok(())
+		node_index_set(&key, Some(&value))
 	}
 
 	/// Remove a key and its associated value from the Offchain DB.
 	#[index = 346]
 	fn ext_offchain_index_clear(ctx: &mut dyn FunctionContext, key: *const u8, key_len: u64) {
-		node_index_set(&ctx.read_memory(key, key_len)?, None);
-		Ok(())
+		node_index_set(&ctx.read_memory(key, key_len)?, None)
 	}
 
 	/// Returns if the local node is a potential validator.
@@ -368,7 +381,7 @@ sp_jam_runtime_interface::host_calls! {
 	/// and that the validator is registered in the chain.
 	#[index = 350]
 	fn ext_offchain_is_validator(ctx: &mut dyn FunctionContext) -> u32 {
-		Ok(node_is_validator() as u32)
+		node_is_validator().map(u32::from)
 	}
 
 	/// Submit an encoded transaction to the pool.
@@ -376,13 +389,13 @@ sp_jam_runtime_interface::host_calls! {
 	/// The transaction will end up in the pool.
 	#[index = 351]
 	fn ext_offchain_submit_transaction(ctx: &mut dyn FunctionContext, data: *const u8, data_len: u64) -> i32 {
-		Ok(void_result_into_ffi(node_submit_transaction(ctx.read_memory(data, data_len)?)))
+		node_submit_transaction(ctx.read_memory(data, data_len)?).map(void_result_into_ffi)
 	}
 
 	/// Writes the 38-byte peer ID of the local node into `out`.
 	#[index = 352]
 	fn ext_offchain_network_peer_id(ctx: &mut dyn FunctionContext, out: *mut u8) -> i32 {
-		let peer_id = node_network_peer_id();
+		let peer_id = node_network_peer_id()?;
 		if let Ok(peer_id) = &peer_id {
 			ctx.write_memory(out, peer_id)?;
 		}
@@ -392,14 +405,13 @@ sp_jam_runtime_interface::host_calls! {
 	/// Returns current UNIX timestamp (in millis).
 	#[index = 353]
 	fn ext_offchain_timestamp(ctx: &mut dyn FunctionContext) -> u64 {
-		Ok(node_timestamp().unix_millis())
+		node_timestamp().map(|timestamp| timestamp.unix_millis())
 	}
 
 	/// Pause the execution until `deadline` (UNIX timestamp in millis) is reached.
 	#[index = 354]
 	fn ext_offchain_sleep_until(ctx: &mut dyn FunctionContext, deadline: u64) {
-		node_sleep_until(Timestamp::from_unix_millis(deadline));
-		Ok(())
+		node_sleep_until(Timestamp::from_unix_millis(deadline))
 	}
 
 	/// Writes a random seed to the 32-byte output buffer `out`.
@@ -408,7 +420,7 @@ sp_jam_runtime_interface::host_calls! {
 	/// Obviously fine in the off-chain worker context.
 	#[index = 355]
 	fn ext_offchain_random_seed(ctx: &mut dyn FunctionContext, out: *mut u8) {
-		ctx.write_memory(out, &node_random_seed())
+		ctx.write_memory(out, &node_random_seed()?)
 	}
 
 	/// Sets a value in the local storage.
@@ -426,8 +438,7 @@ sp_jam_runtime_interface::host_calls! {
 	) {
 		let key = ctx.read_memory(key, key_len)?;
 		let value = ctx.read_memory(value, value_len)?;
-		node_local_storage_set(storage_kind(kind)?, &key, &value);
-		Ok(())
+		node_local_storage_set(storage_kind(kind)?, &key, &value)
 	}
 
 	/// Remove a value from the local storage.
@@ -437,8 +448,7 @@ sp_jam_runtime_interface::host_calls! {
 	#[index = 357]
 	fn ext_offchain_local_storage_clear(ctx: &mut dyn FunctionContext, kind: u32, key: *const u8, key_len: u64) {
 		let key = ctx.read_memory(key, key_len)?;
-		node_local_storage_clear(storage_kind(kind)?, &key);
-		Ok(())
+		node_local_storage_clear(storage_kind(kind)?, &key)
 	}
 
 	/// Sets a value in the local storage if it matches current value.
@@ -464,12 +474,13 @@ sp_jam_runtime_interface::host_calls! {
 		let key = ctx.read_memory(key, key_len)?;
 		let old_value = read_optional_slice(ctx, old_value, old_value_len)?;
 		let new_value = ctx.read_memory(new_value, new_value_len)?;
-		Ok(node_local_storage_compare_and_set(
+		node_local_storage_compare_and_set(
 			storage_kind(kind)?,
 			&key,
 			old_value.as_deref(),
 			&new_value,
-		) as u32)
+		)
+		.map(u32::from)
 	}
 
 	/// Reads a value from the local storage.
@@ -491,7 +502,7 @@ sp_jam_runtime_interface::host_calls! {
 		let key = ctx.read_memory(key, key_len)?;
 		ctx.with_buffer(value_out, value_out_len, |value_out| {
 			node_local_storage_read(kind, &key, value_out, offset)
-		})
+		})?
 		.map(option_u32_into_ffi)
 	}
 
@@ -512,7 +523,7 @@ sp_jam_runtime_interface::host_calls! {
 		let method = read_str(ctx, method, method_len)?;
 		let uri = read_str(ctx, uri, uri_len)?;
 		let meta = ctx.read_memory(meta, meta_len)?;
-		Ok(node_http_request_start(&method, &uri, &meta).map_or(-1, |id| id.0.into()))
+		Ok(node_http_request_start(&method, &uri, &meta)?.map_or(-1, |id| id.0.into()))
 	}
 
 	/// Append header to the request.
@@ -531,7 +542,7 @@ sp_jam_runtime_interface::host_calls! {
 			self::request_id(request_id)?,
 			&name,
 			&value,
-		)))
+		)?))
 	}
 
 	/// Write a chunk of request body.
@@ -554,7 +565,7 @@ sp_jam_runtime_interface::host_calls! {
 				self::request_id(request_id)?,
 				&chunk,
 				deadline_from_ffi(deadline),
-			)
+			)?
 			.map(|()| 0u32),
 		))
 	}
@@ -584,19 +595,21 @@ sp_jam_runtime_interface::host_calls! {
 			.map(|id| HttpRequestId(u16::from_le_bytes([id[0], id[1]])))
 			.collect::<Vec<_>>();
 		ctx.with_buffer(out, out_len, |out| {
-			assert!(
-				out.len() >= ids.len() * 4,
-				"Output buffer of {} bytes cannot hold {} response statuses (need {} bytes)",
-				out.len(),
-				ids.len(),
-				ids.len() * 4
-			);
-			let statuses = node_http_response_wait(&ids, deadline_from_ffi(deadline));
+			if out.len() < ids.len() * 4 {
+				return Err(alloc::format!(
+					"Output buffer of {} bytes cannot hold {} response statuses (need {} bytes)",
+					out.len(),
+					ids.len(),
+					ids.len() * 4
+				));
+			}
+			let statuses = node_http_response_wait(&ids, deadline_from_ffi(deadline))?;
 			for (i, status) in statuses.into_iter().enumerate() {
 				let start = i * 4;
 				out[start..start + 4].copy_from_slice(&u32::from(status).to_le_bytes());
 			}
-		})
+			Ok(())
+		})?
 	}
 
 	/// Read the name of the header at the given index into the provided output buffer.
@@ -617,7 +630,7 @@ sp_jam_runtime_interface::host_calls! {
 		let request_id = self::request_id(request_id)?;
 		ctx.with_buffer(out, out_len, |out| {
 			node_http_response_header(request_id, header_index, false, out)
-		})
+		})?
 		.map(option_u32_into_ffi)
 	}
 
@@ -639,7 +652,7 @@ sp_jam_runtime_interface::host_calls! {
 		let request_id = self::request_id(request_id)?;
 		ctx.with_buffer(out, out_len, |out| {
 			node_http_response_header(request_id, header_index, true, out)
-		})
+		})?
 		.map(option_u32_into_ffi)
 	}
 
@@ -662,7 +675,7 @@ sp_jam_runtime_interface::host_calls! {
 		let request_id = self::request_id(request_id)?;
 		ctx.with_buffer(buffer, buffer_len, |buffer| {
 			node_http_response_read_body(request_id, buffer, deadline_from_ffi(deadline))
-		})
+		})?
 		.map(http_result_into_ffi)
 	}
 
@@ -678,8 +691,7 @@ sp_jam_runtime_interface::host_calls! {
 		let nodes = ctx.read_memory(nodes, nodes_len)?;
 		let nodes = <Vec<OpaquePeerId> as codec::Decode>::decode(&mut &nodes[..])
 			.map_err(|_| alloc::string::String::from("invalid authorized nodes"))?;
-		node_set_authorized_nodes(nodes, authorized_only != 0);
-		Ok(())
+		node_set_authorized_nodes(nodes, authorized_only != 0)
 	}
 }
 
@@ -692,7 +704,7 @@ pub fn is_validator() -> bool {
 	// SAFETY: The host call has no arguments.
 	return unsafe { ext_offchain_is_validator() } != 0;
 	#[cfg(not(substrate_runtime))]
-	node_is_validator()
+	native(node_is_validator())
 }
 
 /// Submit an encoded transaction to the pool.
@@ -705,7 +717,7 @@ pub fn submit_transaction(data: Vec<u8>) -> Result<(), ()> {
 		ext_offchain_submit_transaction(data.as_ptr(), data.len() as u64)
 	});
 	#[cfg(not(substrate_runtime))]
-	node_submit_transaction(data)
+	native(node_submit_transaction(data))
 }
 
 /// Returns current UNIX timestamp (in millis).
@@ -714,7 +726,7 @@ pub fn timestamp() -> Timestamp {
 	// SAFETY: The host call has no arguments.
 	return Timestamp::from_unix_millis(unsafe { ext_offchain_timestamp() });
 	#[cfg(not(substrate_runtime))]
-	node_timestamp()
+	native(node_timestamp())
 }
 
 /// Pause the execution until `deadline` is reached.
@@ -725,7 +737,7 @@ pub fn sleep_until(deadline: Timestamp) {
 		ext_offchain_sleep_until(deadline.unix_millis())
 	};
 	#[cfg(not(substrate_runtime))]
-	node_sleep_until(deadline)
+	native(node_sleep_until(deadline))
 }
 
 /// Returns a random seed.
@@ -741,7 +753,7 @@ pub fn random_seed() -> [u8; 32] {
 		seed
 	}
 	#[cfg(not(substrate_runtime))]
-	node_random_seed()
+	native(node_random_seed())
 }
 
 /// Sets a value in the local storage.
@@ -761,7 +773,7 @@ pub fn local_storage_set(kind: StorageKind, key: &[u8], value: &[u8]) {
 		)
 	};
 	#[cfg(not(substrate_runtime))]
-	node_local_storage_set(kind, key, value)
+	native(node_local_storage_set(kind, key, value))
 }
 
 /// Remove a value from the local storage.
@@ -775,7 +787,7 @@ pub fn local_storage_clear(kind: StorageKind, key: &[u8]) {
 		ext_offchain_local_storage_clear(kind.into(), key.as_ptr(), key.len() as u64)
 	};
 	#[cfg(not(substrate_runtime))]
-	node_local_storage_clear(kind, key)
+	native(node_local_storage_clear(kind, key))
 }
 
 /// Sets a value in the local storage if it matches current value.
@@ -810,7 +822,7 @@ pub fn local_storage_compare_and_set(
 		}
 	}
 	#[cfg(not(substrate_runtime))]
-	node_local_storage_compare_and_set(kind, key, old_value.as_deref(), new_value)
+	native(node_local_storage_compare_and_set(kind, key, old_value.as_deref(), new_value))
 }
 
 /// The implementation of [`local_storage_get`] on top of the `ext_offchain_local_storage_read`
@@ -829,7 +841,7 @@ fn local_storage_read_impl(kind: StorageKind, key: &[u8], value_out: &mut [u8]) 
 		)
 	});
 	#[cfg(not(substrate_runtime))]
-	node_local_storage_read(kind, key, value_out, 0)
+	native(node_local_storage_read(kind, key, value_out, 0))
 }
 
 /// Gets a value from the local storage.
@@ -874,7 +886,7 @@ pub fn http_request_start(method: &str, uri: &str, meta: &[u8]) -> Result<HttpRe
 		}
 	}
 	#[cfg(not(substrate_runtime))]
-	node_http_request_start(method, uri, meta)
+	native(node_http_request_start(method, uri, meta))
 }
 
 /// Append header to the request.
@@ -895,7 +907,7 @@ pub fn http_request_add_header(
 		)
 	});
 	#[cfg(not(substrate_runtime))]
-	node_http_request_add_header(request_id, name, value)
+	native(node_http_request_add_header(request_id, name, value))
 }
 
 /// Write a chunk of request body.
@@ -921,7 +933,7 @@ pub fn http_request_write_body(
 	})
 	.map(drop);
 	#[cfg(not(substrate_runtime))]
-	node_http_request_write_body(request_id, chunk, deadline)
+	native(node_http_request_write_body(request_id, chunk, deadline))
 }
 
 /// Block and wait for the responses for given requests.
@@ -957,7 +969,7 @@ pub fn http_response_wait(
 			.collect()
 	}
 	#[cfg(not(substrate_runtime))]
-	node_http_response_wait(ids, deadline)
+	native(node_http_response_wait(ids, deadline))
 }
 
 /// The implementation of [`http_response_headers`] on top of the
@@ -982,7 +994,7 @@ fn http_response_header_impl(
 		})
 	}
 	#[cfg(not(substrate_runtime))]
-	node_http_response_header(request_id, header_index, value, out)
+	native(node_http_response_header(request_id, header_index, value, out))
 }
 
 /// Read all response headers.
@@ -1041,7 +1053,7 @@ pub fn http_response_read_body(
 		)
 	});
 	#[cfg(not(substrate_runtime))]
-	node_http_response_read_body(request_id, buffer, deadline)
+	native(node_http_response_read_body(request_id, buffer, deadline))
 }
 
 /// Set the authorized nodes and authorized_only flag.
@@ -1059,15 +1071,15 @@ pub fn set_authorized_nodes(nodes: Vec<OpaquePeerId>, authorized_only: bool) {
 		};
 	}
 	#[cfg(not(substrate_runtime))]
-	node_set_authorized_nodes(nodes, authorized_only)
+	native(node_set_authorized_nodes(nodes, authorized_only))
 }
 
 /// Writing to the Offchain DB from the runtime.
 pub mod offchain_index {
-	#[cfg(not(substrate_runtime))]
-	use super::node_index_set;
 	#[cfg(substrate_runtime)]
 	use super::{ext_offchain_index_clear, ext_offchain_index_set};
+	#[cfg(not(substrate_runtime))]
+	use super::{native, node_index_set};
 
 	/// Write a key value pair to the Offchain DB database in a buffered fashion.
 	pub fn set(key: &[u8], value: &[u8]) {
@@ -1082,7 +1094,7 @@ pub mod offchain_index {
 			)
 		};
 		#[cfg(not(substrate_runtime))]
-		node_index_set(key, Some(value))
+		native(node_index_set(key, Some(value)))
 	}
 
 	/// Remove a key and its associated value from the Offchain DB.
@@ -1093,7 +1105,7 @@ pub mod offchain_index {
 			ext_offchain_index_clear(key.as_ptr(), key.len() as u64)
 		};
 		#[cfg(not(substrate_runtime))]
-		node_index_set(key, None)
+		native(node_index_set(key, None))
 	}
 
 	#[cfg(test)]

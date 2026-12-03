@@ -415,7 +415,10 @@ mod tests {
 		let (reader, finalizer) = jam_import_reader(&map).expect("a well-formed entry builds");
 
 		// The read the runtime makes during re-execution resolves through the reader (no trap).
-		let read = reader.read(&head_state_key()).expect("the reader serves the read");
+		let read = reader
+			.read(&head_state_key())
+			.expect("the proof authenticates the key")
+			.expect("the reader serves the read");
 		assert_eq!(read, para_info_value(&[7u8; 32]));
 
 		// The individual finalizer commits hash_value of the carried entry — and the
@@ -436,7 +439,7 @@ mod tests {
 
 	/// A tampered carried proof — a node removed, so the read cannot authenticate `HEAD_KEY` —
 	/// must be rejected, not silently accepted. The reader is built from the (still-decoding)
-	/// entry, and the first read panics (by design), which fails the re-execution.
+	/// entry, and the first read fails, which fails the re-execution.
 	#[test]
 	fn a_tampered_carried_proof_is_rejected() {
 		let (state_root, proof) = head_proof();
@@ -446,10 +449,10 @@ mod tests {
 
 		let (reader, _) = jam_import_reader(&map).expect("a tampered proof still decodes");
 
-		let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-			let _ = reader.read(&head_state_key());
-		}));
-		assert!(result.is_err(), "a removed proof node must panic the read, never read as absent");
+		assert!(
+			reader.read(&head_state_key()).is_err(),
+			"a removed proof node must fail the read, never read as absent",
+		);
 	}
 
 	/// A missing or malformed `JAM_PROOF_KEY` entry builds no reader — the import errors out,

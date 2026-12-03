@@ -21,51 +21,26 @@
 use polkavm::{CallError, Caller, Reg};
 use sc_executor_common::error::{Error, WasmError};
 use sp_jam_runtime_interface::{HostFunction, MAX_ARGS};
-use std::sync::OnceLock;
 
-/// The largest call payload a runtime can be handed, in bytes.
-///
-/// The payload is written into the aux-data region, which the runtime's picoalloc allocator never
-/// touches. A payload at the heap base would be overwritten by the first allocation.
-const MAX_INPUT_SIZE: u32 = 64 * 1024 * 1024;
-
-/// `jam_types::SimpleResultCode::Nothing`, the JAM `NONE` host-call result.
-const SIMPLE_RESULT_NOTHING: u64 = u64::MAX;
-
-/// The engine shared by all runtimes, configured from the `POLKAVM_*` environment variables.
-fn engine() -> Result<&'static polkavm::Engine, WasmError> {
-	static ENGINE: OnceLock<Result<polkavm::Engine, String>> = OnceLock::new();
-
-	ENGINE
-		.get_or_init(|| {
-			let config = polkavm::Config::from_env().map_err(|e| e.to_string())?;
-			polkavm::Engine::new(&config).map_err(|e| e.to_string())
-		})
-		.as_ref()
-		.map_err(|e| WasmError::Other(e.clone()))
-}
+/// The input of a call: the user data of an instance, served by `ext_input_read`.
+type Input = Vec<u8>;
 
 /// A compiled runtime blob with all its imports resolved.
 pub(crate) struct Runtime {
-	instance_pre: polkavm::InstancePre<(), String>,
+	instance_pre: polkavm::InstancePre<Input, String>,
 }
 
 impl Runtime {
-	/// Compile `code` and link it against `host_functions`.
+	/// Compile `blob` with `engine` and link it against `host_functions`.
 	pub(crate) fn new(
-		code: &[u8],
+		engine: &polkavm::Engine,
+		blob: polkavm::ProgramBlob,
 		host_functions: Vec<&'static dyn HostFunction>,
 	) -> Result<Self, WasmError> {
-		let blob = polkavm::ProgramBlob::parse(code.into())
-			.map_err(|e| WasmError::Other(format!("failed to parse the PolkaVM blob: {e}")))?;
-
-		let mut module_config = polkavm::ModuleConfig::default();
-		module_config.set_aux_data_size(MAX_INPUT_SIZE);
-
-		let module = polkavm::Module::from_blob(engine()?, &module_config, blob)
+		let module = polkavm::Module::from_blob(engine, &Default::default(), blob)
 			.map_err(|e| WasmError::Other(format!("failed to compile the PolkaVM blob: {e}")))?;
 
-		let mut linker = polkavm::Linker::<(), String>::new();
+		let mut linker = polkavm::Linker::<Input, String>::new();
 		link(&mut linker, host_functions).map_err(|e| WasmError::Instantiation(e.to_string()))?;
 
 		let instance_pre = linker
@@ -83,14 +58,7 @@ impl Runtime {
 
 		let mut instance = self.instance_pre.instantiate().map_err(|e| failed(&e))?;
 
-		let data_len = u32::try_from(data.len()).map_err(|_| failed(&"input payload too big"))?;
-		instance.set_accessible_aux_size(data_len).map_err(|e| {
-			failed(&format!("input payload of {data_len} bytes does not fit the input region: {e}"))
-		})?;
-		let data_ptr = instance.module().memory_map().aux_data_address();
-		instance.write_memory(data_ptr, data).map_err(|e| failed(&e))?;
-
-		match instance.call_typed(&mut (), method, (data_ptr, data_len)) {
+		match instance.call_typed(&mut data.to_vec(), method, ()) {
 			Ok(()) => {},
 			Err(CallError::Trap) => return Err(failed(&"trap")),
 			Err(CallError::Error(err)) => return Err(failed(&err)),
@@ -108,21 +76,37 @@ impl Runtime {
 	}
 }
 
-/// Define `host_functions` and the built-in `grow_heap` and `fetch` imports on `linker`.
+/// Define `host_functions`, `ext_input_read` and the built-in `grow_heap` import on `linker`.
 fn link(
-	linker: &mut polkavm::Linker<(), String>,
+	linker: &mut polkavm::Linker<Input, String>,
 	host_functions: Vec<&'static dyn HostFunction>,
 ) -> Result<(), polkavm::Error> {
 	for function in host_functions {
-		linker.define_untyped(function.name(), |mut caller: Caller<()>| {
+		linker.define_untyped(function.name(), |mut caller: Caller<Input>| {
 			call_host_function(&mut caller, function)
 		})?;
 	}
 
+	// `ext_input_read` (index 340) writes as much of the call's input as fits into the buffer and
+	// returns the full length of the input.
+	linker.define_untyped("ext_input_read", |caller: Caller<Input>| {
+		let buffer = u32::try_from(caller.instance.reg(Reg::A0))
+			.map_err(|_| "`ext_input_read`: the buffer is outside the guest memory")?;
+		let buffer_len = caller.instance.reg(Reg::A1);
+		let input = &caller.user_data[..];
+		let input_len = u32::try_from(input.len())
+			.map_err(|_| "`ext_input_read`: the input is longer than `u32::MAX` bytes")?;
+
+		let written = input.len().min(usize::try_from(buffer_len).unwrap_or(usize::MAX));
+		caller.instance.write_memory(buffer, &input[..written]).map_err(|e| e.to_string())?;
+		caller.instance.set_reg(Reg::A0, u64::from(input_len));
+		Ok(())
+	})?;
+
 	// `grow_heap` is imported directly by `jam-pvm-common`'s picoalloc. It takes the requested
 	// absolute heap size in pages and returns the resulting heap size in pages; a result smaller
 	// than requested signals failure.
-	linker.define_untyped("grow_heap", |caller: Caller<()>| {
+	linker.define_untyped("grow_heap", |caller: Caller<Input>| {
 		let requested = caller.instance.reg(Reg::A0);
 		let page_size = u64::from(caller.instance.module().memory_map().page_size());
 		let top = match caller.instance.sbrk(0) {
@@ -156,18 +140,11 @@ fn link(
 		Ok(())
 	})?;
 
-	// `fetch` (Gray Paper index 2) is imported directly by `jam-pvm-common`. Only the PVF serves
-	// fetch data; on the node every kind answers `NONE`.
-	linker.define_untyped("fetch", |caller: Caller<()>| {
-		caller.instance.set_reg(Reg::A0, SIMPLE_RESULT_NOTHING);
-		Ok(())
-	})?;
-
 	Ok(())
 }
 
 /// The guest memory as seen by the node side of a host call.
-struct Context<'r, 'a>(&'r mut Caller<'a, ()>);
+struct Context<'r, 'a>(&'r mut Caller<'a, Input>);
 
 impl sp_jam_runtime_interface::FunctionContext for Context<'_, '_> {
 	fn read_memory_into(&mut self, ptr: *const u8, dest: &mut [u8]) -> Result<(), String> {
@@ -195,7 +172,7 @@ impl sp_jam_runtime_interface::Registers for Registers {
 }
 
 /// Serve one host call: every argument and the return value is one register.
-fn call_host_function(caller: &mut Caller<()>, function: &dyn HostFunction) -> Result<(), String> {
+fn call_host_function(caller: &mut Caller<Input>, function: &dyn HostFunction) -> Result<(), String> {
 	let mut regs = [0u64; MAX_ARGS];
 	for (reg, value) in Reg::ARG_REGS.iter().zip(regs.iter_mut()) {
 		*value = caller.instance.reg(*reg);

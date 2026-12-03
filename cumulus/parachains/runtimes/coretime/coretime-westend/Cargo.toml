@@ -93,6 +93,7 @@ testnet-parachains-constants = { features = ["westend"], workspace = true }
 [target.'cfg(jam)'.dependencies]
 cumulus-jam-aura-primitives = { workspace = true }
 cumulus-pallet-jam-system = { workspace = true }
+jam-system-version = { workspace = true }
 pallet-aura-jam = { workspace = true }
 pallet-jam-coretime = { workspace = true }
 
@@ -125,6 +126,7 @@ std = [
 	"frame-system-rpc-runtime-api/std",
 	"frame-system/std",
 	"frame-try-runtime?/std",
+	"jam-system-version/std",
 	"log/std",
 	"pallet-accumulate-and-forward/std",
 	"pallet-aura-jam/std",

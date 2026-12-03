@@ -116,13 +116,13 @@ pub fn set_mock_jam_reads(map: BTreeMap<Vec<u8>, Vec<u8>>) {
 struct MockJamReads;
 
 impl JamStateReader for MockJamReads {
-	fn read(&self, key: &StateKey) -> Option<Vec<u8>> {
+	fn read(&self, key: &StateKey) -> Result<Option<Vec<u8>>, String> {
 		MOCK_JAM_READS.with(|c| {
-			c.borrow()
+			Ok(c.borrow()
 				.as_ref()
-				.expect("jam reads configured for the current test")
+				.ok_or_else(|| String::from("jam reads configured for the current test"))?
 				.get(&key[..])
-				.cloned()
+				.cloned())
 		})
 	}
 

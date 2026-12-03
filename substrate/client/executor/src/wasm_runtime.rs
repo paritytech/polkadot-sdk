@@ -26,6 +26,7 @@ use crate::error::{Error, WasmError};
 use codec::Decode;
 use parking_lot::Mutex;
 use sc_executor_common::{
+	runtime_apis::decode_runtime_apis,
 	runtime_blob::RuntimeBlob,
 	wasm_runtime::{HeapAllocStrategy, WasmInstance, WasmModule},
 };
@@ -337,20 +338,6 @@ fn decode_version(mut version: &[u8]) -> Result<RuntimeVersion, WasmError> {
 			"failed to decode \"Core_version\" result using old runtime version".into(),
 		)
 	})
-}
-
-fn decode_runtime_apis(apis: &[u8]) -> Result<Vec<([u8; 8], u32)>, WasmError> {
-	use sp_api::RUNTIME_API_INFO_SIZE;
-
-	apis.chunks(RUNTIME_API_INFO_SIZE)
-		.map(|chunk| {
-			// `chunk` can be less than `RUNTIME_API_INFO_SIZE` if the total length of `apis`
-			// doesn't completely divide by `RUNTIME_API_INFO_SIZE`.
-			<[u8; RUNTIME_API_INFO_SIZE]>::try_from(chunk)
-				.map(sp_api::deserialize_runtime_api_info)
-				.map_err(|_| WasmError::Other("a clipped runtime api info declaration".to_owned()))
-		})
-		.collect::<Result<Vec<_>, WasmError>>()
 }
 
 /// Take the runtime blob and scan it for the custom wasm sections containing the version

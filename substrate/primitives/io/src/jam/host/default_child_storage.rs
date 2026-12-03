@@ -28,11 +28,11 @@ use sp_core::storage::StateVersion;
 use crate::jam::KillStorageResult;
 
 #[cfg(not(substrate_runtime))]
-use super::with_externalities;
-#[cfg(not(substrate_runtime))]
-use super::{option_u32_arg, option_u32_into_ffi};
+use super::{native, option_u32_arg, option_u32_into_ffi, with_externalities};
 #[cfg(substrate_runtime)]
 use super::{option_u32_from_host, option_u32_into_ffi};
+#[cfg(not(substrate_runtime))]
+use alloc::string::String;
 #[cfg(not(substrate_runtime))]
 use sp_core::storage::ChildInfo;
 #[cfg(not(substrate_runtime))]
@@ -194,7 +194,7 @@ fn node_read(
 	value_out: &mut [u8],
 	value_offset: u32,
 	allow_partial: u32,
-) -> Option<u32> {
+) -> Result<Option<u32>, String> {
 	with_externalities(|ext| {
 		let child_info = ChildInfo::new_default(storage_key);
 		ext.child_storage(&child_info, key).map(|value| {
@@ -211,7 +211,7 @@ fn node_read(
 
 /// Node logic of `ext_default_child_storage_set`.
 #[cfg(not(substrate_runtime))]
-fn node_set(storage_key: &[u8], key: &[u8], value: &[u8]) {
+fn node_set(storage_key: &[u8], key: &[u8], value: &[u8]) -> Result<(), String> {
 	with_externalities(|ext| {
 		let child_info = ChildInfo::new_default(storage_key);
 		ext.set_child_storage(&child_info, key.to_vec(), value.to_vec());
@@ -220,7 +220,7 @@ fn node_set(storage_key: &[u8], key: &[u8], value: &[u8]) {
 
 /// Node logic of `ext_default_child_storage_clear`.
 #[cfg(not(substrate_runtime))]
-fn node_clear(storage_key: &[u8], key: &[u8]) {
+fn node_clear(storage_key: &[u8], key: &[u8]) -> Result<(), String> {
 	with_externalities(|ext| {
 		let child_info = ChildInfo::new_default(storage_key);
 		ext.clear_child_storage(&child_info, key);
@@ -229,7 +229,7 @@ fn node_clear(storage_key: &[u8], key: &[u8]) {
 
 /// Node logic of `ext_default_child_storage_storage_kill`.
 #[cfg(not(substrate_runtime))]
-fn node_storage_kill(storage_key: &[u8], limit: Option<u32>) -> u64 {
+fn node_storage_kill(storage_key: &[u8], limit: Option<u32>) -> Result<u64, String> {
 	with_externalities(|ext| {
 		let child_info = ChildInfo::new_default(storage_key);
 		let removal_results = ext.kill_child_storage(&child_info, limit, None);
@@ -239,7 +239,7 @@ fn node_storage_kill(storage_key: &[u8], limit: Option<u32>) -> u64 {
 
 /// Node logic of `ext_default_child_storage_exists`.
 #[cfg(not(substrate_runtime))]
-fn node_exists(storage_key: &[u8], key: &[u8]) -> bool {
+fn node_exists(storage_key: &[u8], key: &[u8]) -> Result<bool, String> {
 	with_externalities(|ext| {
 		let child_info = ChildInfo::new_default(storage_key);
 		ext.exists_child_storage(&child_info, key)
@@ -248,7 +248,7 @@ fn node_exists(storage_key: &[u8], key: &[u8]) -> bool {
 
 /// Node logic of `ext_default_child_storage_clear_prefix`.
 #[cfg(not(substrate_runtime))]
-fn node_clear_prefix(storage_key: &[u8], prefix: &[u8], limit: Option<u32>) -> u64 {
+fn node_clear_prefix(storage_key: &[u8], prefix: &[u8], limit: Option<u32>) -> Result<u64, String> {
 	with_externalities(|ext| {
 		let child_info = ChildInfo::new_default(storage_key);
 		let removal_results = ext.clear_child_prefix(&child_info, prefix, limit, None);
@@ -258,24 +258,26 @@ fn node_clear_prefix(storage_key: &[u8], prefix: &[u8], limit: Option<u32>) -> u
 
 /// Node logic of `ext_default_child_storage_root`.
 #[cfg(not(substrate_runtime))]
-fn node_root(storage_key: &[u8], out: &mut [u8]) {
-	with_externalities(|ext| {
-		let child_info = ChildInfo::new_default(storage_key);
-		let root = ext.child_storage_root(&child_info);
-		let encoded = codec::Encode::encode(&root);
-		let out_len = out.len();
-		let encoded_len = encoded.len();
-		assert!(
-			out_len >= encoded_len,
-			"Output buffer ({out_len} bytes) provided to store the child storage root hash is not large enough ({encoded_len} bytes needed)"
-		);
-		out[..encoded_len].copy_from_slice(&encoded[..]);
-	})
+fn node_root(storage_key: &[u8], out: &mut [u8]) -> Result<(), String> {
+	let child_info = ChildInfo::new_default(storage_key);
+	let encoded =
+		with_externalities(|ext| codec::Encode::encode(&ext.child_storage_root(&child_info)))?;
+	let out_len = out.len();
+	out.get_mut(..encoded.len())
+		.ok_or_else(|| {
+			alloc::format!(
+				"Output buffer ({} bytes) provided to store the child storage root hash is not large enough ({} bytes needed)",
+				out_len,
+				encoded.len(),
+			)
+		})?
+		.copy_from_slice(&encoded);
+	Ok(())
 }
 
 /// Node logic of `ext_default_child_storage_next_key`.
 #[cfg(not(substrate_runtime))]
-fn node_next_key(storage_key: &[u8], key_in: &[u8], key_out: &mut [u8]) -> u32 {
+fn node_next_key(storage_key: &[u8], key_in: &[u8], key_out: &mut [u8]) -> Result<u32, String> {
 	with_externalities(|ext| {
 		let child_info = ChildInfo::new_default(storage_key);
 		let next_key = ext.next_child_storage_key(&child_info, key_in);
@@ -313,7 +315,7 @@ sp_jam_runtime_interface::host_calls! {
 		let key = ctx.read_memory(key, key_len)?;
 		ctx.with_buffer(value_out, value_out_len, |value_out| {
 			node_read(&storage_key, &key, value_out, value_offset, allow_partial)
-		})
+		})?
 		.map(option_u32_into_ffi)
 	}
 
@@ -333,8 +335,7 @@ sp_jam_runtime_interface::host_calls! {
 		let storage_key = ctx.read_memory(storage_key, storage_key_len)?;
 		let key = ctx.read_memory(key, key_len)?;
 		let value = ctx.read_memory(value, value_len)?;
-		node_set(&storage_key, &key, &value);
-		Ok(())
+		node_set(&storage_key, &key, &value)
 	}
 
 	/// Clear a child storage key.
@@ -350,8 +351,7 @@ sp_jam_runtime_interface::host_calls! {
 	) {
 		let storage_key = ctx.read_memory(storage_key, storage_key_len)?;
 		let key = ctx.read_memory(key, key_len)?;
-		node_clear(&storage_key, &key);
-		Ok(())
+		node_clear(&storage_key, &key)
 	}
 
 	/// Clear an entire child storage.
@@ -367,7 +367,7 @@ sp_jam_runtime_interface::host_calls! {
 		limit: i64,
 	) -> u64 {
 		let storage_key = ctx.read_memory(storage_key, storage_key_len)?;
-		Ok(node_storage_kill(&storage_key, option_u32_arg(limit)?))
+		node_storage_kill(&storage_key, option_u32_arg(limit)?)
 	}
 
 	/// Check a child storage key.
@@ -383,7 +383,7 @@ sp_jam_runtime_interface::host_calls! {
 	) -> u32 {
 		let storage_key = ctx.read_memory(storage_key, storage_key_len)?;
 		let key = ctx.read_memory(key, key_len)?;
-		Ok(node_exists(&storage_key, &key) as u32)
+		node_exists(&storage_key, &key).map(u32::from)
 	}
 
 	/// Clear the child storage of each key-value pair where the key starts with the given
@@ -403,7 +403,7 @@ sp_jam_runtime_interface::host_calls! {
 	) -> u64 {
 		let storage_key = ctx.read_memory(storage_key, storage_key_len)?;
 		let prefix = ctx.read_memory(prefix, prefix_len)?;
-		Ok(node_clear_prefix(&storage_key, &prefix, option_u32_arg(limit)?))
+		node_clear_prefix(&storage_key, &prefix, option_u32_arg(limit)?)
 	}
 
 	/// Default child root calculation.
@@ -413,7 +413,7 @@ sp_jam_runtime_interface::host_calls! {
 	///
 	/// Fills provided output buffer with the SCALE encoded hash. Since the size of the
 	/// resulting value is known to the caller, this function requires the provided buffer to
-	/// be large enough to store the entire value; otherwise, it will panic.
+	/// be large enough to store the entire value; otherwise, it fails.
 	#[index = 326]
 	fn ext_default_child_storage_root(
 		ctx: &mut dyn FunctionContext,
@@ -423,7 +423,7 @@ sp_jam_runtime_interface::host_calls! {
 		out_len: u64,
 	) {
 		let storage_key = ctx.read_memory(storage_key, storage_key_len)?;
-		ctx.with_buffer(out, out_len, |out| node_root(&storage_key, out))
+		ctx.with_buffer(out, out_len, |out| node_root(&storage_key, out))?
 	}
 
 	/// Child storage key iteration.
@@ -445,7 +445,7 @@ sp_jam_runtime_interface::host_calls! {
 		let key_in = ctx.read_memory(key_in, key_in_len)?;
 		ctx.with_buffer(key_out, key_out_len, |key_out| {
 			node_next_key(&storage_key, &key_in, key_out)
-		})
+		})?
 	}
 }
 
@@ -518,7 +518,7 @@ fn read_impl(
 	#[cfg(substrate_runtime)]
 	return host_read.get()(storage_key, key, value_out, value_offset, allow_partial);
 	#[cfg(not(substrate_runtime))]
-	return node_read(storage_key, key, value_out, value_offset, allow_partial);
+	return native(node_read(storage_key, key, value_out, value_offset, allow_partial));
 }
 
 /// The implementation of [`next_key`] on top of the `ext_default_child_storage_next_key` host
@@ -527,7 +527,7 @@ fn next_key_impl(storage_key: &[u8], key: &[u8], key_out: &mut [u8]) -> u32 {
 	#[cfg(substrate_runtime)]
 	return host_next_key.get()(storage_key, key, key_out);
 	#[cfg(not(substrate_runtime))]
-	return node_next_key(storage_key, key, key_out);
+	return native(node_next_key(storage_key, key, key_out));
 }
 
 /// Get a default child storage value for a given key.
@@ -563,7 +563,7 @@ pub fn set(storage_key: &[u8], key: &[u8], value: &[u8]) {
 	#[cfg(substrate_runtime)]
 	host_set.get()(storage_key, key, value);
 	#[cfg(not(substrate_runtime))]
-	node_set(storage_key, key, value);
+	native(node_set(storage_key, key, value));
 }
 
 /// Clear a child storage key.
@@ -573,7 +573,7 @@ pub fn clear(storage_key: &[u8], key: &[u8]) {
 	#[cfg(substrate_runtime)]
 	host_clear.get()(storage_key, key);
 	#[cfg(not(substrate_runtime))]
-	node_clear(storage_key, key);
+	native(node_clear(storage_key, key));
 }
 
 /// Clear an entire child storage.
@@ -585,7 +585,7 @@ pub fn storage_kill(storage_key: &[u8], limit: Option<u32>) -> KillStorageResult
 	#[cfg(substrate_runtime)]
 	return kill_storage_result(host_storage_kill.get()(storage_key, limit));
 	#[cfg(not(substrate_runtime))]
-	kill_storage_result(node_storage_kill(storage_key, limit))
+	kill_storage_result(native(node_storage_kill(storage_key, limit)))
 }
 
 /// Check a child storage key.
@@ -595,7 +595,7 @@ pub fn exists(storage_key: &[u8], key: &[u8]) -> bool {
 	#[cfg(substrate_runtime)]
 	return host_exists.get()(storage_key, key);
 	#[cfg(not(substrate_runtime))]
-	node_exists(storage_key, key)
+	native(node_exists(storage_key, key))
 }
 
 /// Clear the child storage of each key-value pair where the key starts with the given `prefix`.
@@ -605,7 +605,7 @@ pub fn clear_prefix(storage_key: &[u8], prefix: &[u8], limit: Option<u32>) -> Ki
 	#[cfg(substrate_runtime)]
 	return kill_storage_result(host_clear_prefix.get()(storage_key, prefix, limit));
 	#[cfg(not(substrate_runtime))]
-	kill_storage_result(node_clear_prefix(storage_key, prefix, limit))
+	kill_storage_result(native(node_clear_prefix(storage_key, prefix, limit)))
 }
 
 /// Default child root calculation.
@@ -626,7 +626,7 @@ pub fn root(storage_key: &[u8], version: StateVersion) -> Vec<u8> {
 	#[cfg(substrate_runtime)]
 	host_root.get()(storage_key, &mut root_out[..]);
 	#[cfg(not(substrate_runtime))]
-	node_root(storage_key, &mut root_out[..]);
+	native(node_root(storage_key, &mut root_out[..]));
 	Decode::decode(&mut &root_out[..])
 		.expect("child storage root is always a valid SCALE-encoded Vec<u8>; qed")
 }

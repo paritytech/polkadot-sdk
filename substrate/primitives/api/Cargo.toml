@@ -32,6 +32,10 @@ sp-trie = { optional = true, workspace = true }
 sp-version = { workspace = true }
 thiserror = { optional = true, workspace = true }
 
+# A JAM runtime entry point reads its input with `sp_io::jam::input`.
+[target.'cfg(all(jam, substrate_runtime))'.dependencies]
+sp-io = { workspace = true }
+
 [dev-dependencies]
 sp-test-primitives = { workspace = true }
 

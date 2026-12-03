@@ -71,6 +71,7 @@ polkavm-derive = { workspace = true }
 # `parachain-service-core`, which does not build for `wasm32v1-none`.
 [target.'cfg(jam)'.dependencies]
 cumulus-pallet-jam-system = { workspace = true, default-features = false }
+jam-system-version = { workspace = true, default-features = false }
 pallet-aura-jam = { workspace = true, default-features = false }
 
 [build-dependencies]
@@ -84,6 +85,7 @@ std = [
 	"cumulus-jam-aura-primitives/std",
 	"cumulus-pallet-jam-system/std",
 	"cumulus-pallet-parachain-system/std",
+	"jam-system-version/std",
 	"log/std",
 	"pallet-aura-jam/std",
 	"pallet-parachain-template/std",

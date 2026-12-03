@@ -1,0 +1,27 @@
+[package]
+name = "cumulus-jam-io"
+description = "The Parachain Service host functions of a JAM parachain runtime."
+version = "0.1.0"
+authors.workspace = true
+edition.workspace = true
+homepage.workspace = true
+repository.workspace = true
+license = "Apache-2.0"
+# Not publishable while `parachain-service-core` is a path dependency outside the workspace.
+publish = false
+
+[lints]
+workspace = true
+
+# Only JAM runtimes and the host node use the Parachain Service host functions.
+# `parachain-service-core` has its `no_std` gate hard-coded to riscv, so it cannot compile for
+# `wasm32v1-none`.
+[target.'cfg(any(jam, not(substrate_runtime)))'.dependencies]
+parachain-service-core = { workspace = true }
+
+[target.'cfg(jam)'.dependencies]
+sp-runtime-interface = { workspace = true }
+
+[features]
+default = ["std"]
+std = ["parachain-service-core/std"]

@@ -460,9 +460,8 @@ impl RuntimeTarget {
 				}
 			},
 			RuntimeTarget::Riscv => {
-				let mut args = polkavm_linker::TargetJsonArgs::default();
-				args.is_64_bit = true;
-				let path = polkavm_linker::target_json_path(args).expect("riscv not found");
+				let path =
+					polkavm_linker::target_json_path(Default::default()).expect("riscv not found");
 				path.into_os_string().into_string().unwrap()
 			},
 		}

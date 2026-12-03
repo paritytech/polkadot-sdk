@@ -231,7 +231,23 @@ fn generate_wasm_interface(impls: &[ItemImpl]) -> Result<TokenStream> {
 
                 quote!(
                     #c::std_disabled! {
+                        // A JAM runtime entry point reads its input through a host call.
                         #( #attrs )*
+                        #[cfg(jam)]
+                        #[no_mangle]
+                        #[#c::__private::polkavm_export(abi = #c::__private::polkavm_abi)]
+                        pub unsafe extern fn #fn_name() -> u64 {
+                            let input_data = #c::__private::read_input();
+                            let mut #input = &input_data[..];
+
+                            #c::init_runtime_logger();
+
+                            let output = (move || { #impl_ })();
+                            #c::to_substrate_wasm_fn_return_value(&output)
+                        }
+
+                        #( #attrs )*
+                        #[cfg(not(jam))]
                         #[no_mangle]
                         #[cfg_attr(any(target_arch = "riscv32", target_arch = "riscv64"), #c::__private::polkavm_export(abi = #c::__private::polkavm_abi))]
                         pub unsafe extern fn #fn_name(input_data: *mut u8, input_len: usize) -> u64 {
@@ -724,7 +740,9 @@ fn populate_runtime_api_versions(
 			#( #attrs )*
 			const _: () = {
 				// All sections with the same name are going to be merged by concatenation.
-				#[link_section = "runtime_apis"]
+				#[cfg_attr(not(target_arch = "riscv64"), link_section = "runtime_apis")]
+				// The PolkaVM linker keeps `.polkavm_custom.<name>` sections as `<name>`.
+				#[cfg_attr(target_arch = "riscv64", link_section = ".polkavm_custom.runtime_apis", used)]
 				static SECTION_CONTENTS: [u8; 12] = #crate_access::serialize_runtime_api_info(#id, #version);
 			};
 		}

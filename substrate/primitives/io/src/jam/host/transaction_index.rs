@@ -18,7 +18,7 @@
 //! Transaction indexing host calls (indices 347-348).
 
 #[cfg(not(substrate_runtime))]
-use super::with_externalities;
+use super::{native, with_externalities};
 #[cfg(not(substrate_runtime))]
 use sp_jam_runtime_interface::FunctionContext;
 
@@ -28,8 +28,7 @@ sp_jam_runtime_interface::host_calls! {
 	#[index = 347]
 	fn ext_transaction_index_index(ctx: &mut dyn FunctionContext, extrinsic: u32, size: u32, context_hash: *const u8) {
 		let context_hash = ctx.read_array::<32>(context_hash)?;
-		with_externalities(|ext| ext.storage_index_transaction(extrinsic, &context_hash, size));
-		Ok(())
+		with_externalities(|ext| ext.storage_index_transaction(extrinsic, &context_hash, size))
 	}
 
 	/// Renews the transaction index entry for the given `extrinsic` using the provided
@@ -37,8 +36,7 @@ sp_jam_runtime_interface::host_calls! {
 	#[index = 348]
 	fn ext_transaction_index_renew(ctx: &mut dyn FunctionContext, extrinsic: u32, context_hash: *const u8) {
 		let context_hash = ctx.read_array::<32>(context_hash)?;
-		with_externalities(|ext| ext.storage_renew_transaction_index(extrinsic, &context_hash));
-		Ok(())
+		with_externalities(|ext| ext.storage_renew_transaction_index(extrinsic, &context_hash))
 	}
 }
 
@@ -50,7 +48,7 @@ pub fn index(extrinsic: u32, size: u32, context_hash: [u8; 32]) {
 		ext_transaction_index_index(extrinsic, size, context_hash.as_ptr())
 	};
 	#[cfg(not(substrate_runtime))]
-	with_externalities(|ext| ext.storage_index_transaction(extrinsic, &context_hash, size))
+	native(with_externalities(|ext| ext.storage_index_transaction(extrinsic, &context_hash, size)))
 }
 
 /// Renews the transaction index entry for the given `extrinsic` using the provided
@@ -62,7 +60,7 @@ pub fn renew(extrinsic: u32, context_hash: [u8; 32]) {
 		ext_transaction_index_renew(extrinsic, context_hash.as_ptr())
 	};
 	#[cfg(not(substrate_runtime))]
-	with_externalities(|ext| ext.storage_renew_transaction_index(extrinsic, &context_hash))
+	native(with_externalities(|ext| ext.storage_renew_transaction_index(extrinsic, &context_hash)))
 }
 
 #[cfg(test)]

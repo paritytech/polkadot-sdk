@@ -40,7 +40,9 @@ use sp_core::{
 };
 
 #[cfg(not(substrate_runtime))]
-use super::with_externalities;
+use super::{native, with_externalities};
+#[cfg(not(substrate_runtime))]
+use alloc::{format, string::String};
 #[cfg(substrate_runtime)]
 use super::{optional_slice, void_result_from_host};
 #[cfg(not(substrate_runtime))]
@@ -93,10 +95,14 @@ macro_rules! ensure_public_keys_cache_ext_registered {
 	($ext:expr) => {
 		match $ext.register_extension(PublicKeysCacheExt::default()) {
 			Ok(()) | Err(sp_externalities::Error::ExtensionAlreadyRegistered) => (),
-			Err(e) => panic!("Failed to register `PublicKeysCacheExt`: {e:?}"),
+			Err(e) => return Err(format!("Failed to register `PublicKeysCacheExt`: {e:?}")),
 		}
 	};
 }
+
+/// The error of a keystore host call without a keystore.
+#[cfg(not(substrate_runtime))]
+const NO_KEYSTORE: &str = "No `keystore` associated for the current context!";
 
 /// Declares the node logic of the `generate`, `public_keys` and `sign` keystore host calls
 /// of one algorithm in the module `$module`.
@@ -107,18 +113,21 @@ macro_rules! keystore_node {
 			use super::*;
 
 			/// Node logic of `ext_crypto_*_generate`.
-			pub fn generate(id: KeyTypeId, seed: Option<&[u8]>) -> $alg::Public {
-				let seed = seed.map(|s| core::str::from_utf8(s).expect("Seed is valid utf8!"));
+			pub fn generate(id: KeyTypeId, seed: Option<&[u8]>) -> Result<$alg::Public, String> {
+				let seed = seed
+					.map(core::str::from_utf8)
+					.transpose()
+					.map_err(|_| String::from("Seed is not valid utf8"))?;
 				with_externalities(|mut ext| {
 					ext.extension::<KeystoreExt>()
-						.expect("No `keystore` associated for the current context!")
+						.ok_or_else(|| String::from(NO_KEYSTORE))?
 						.$generate(id, seed)
-						.expect(concat!("`", stringify!($alg), "_generate` failed"))
-				})
+						.map_err(|e| format!(concat!("`", stringify!($alg), "_generate` failed: {}"), e))
+				})?
 			}
 
 			/// Node logic of `ext_crypto_*_public_keys`.
-			pub fn public_keys(id: KeyTypeId, out: &mut [u8]) -> u32 {
+			pub fn public_keys(id: KeyTypeId, out: &mut [u8]) -> Result<u32, String> {
 				with_externalities(|mut ext| {
 					ensure_public_keys_cache_ext_registered!(ext);
 
@@ -134,7 +143,7 @@ macro_rules! keystore_node {
 						Some(snapshot) if out.len() >= snapshot.len() * key_size => snapshot,
 						_ => ext
 							.extension::<KeystoreExt>()
-							.expect("No `keystore` associated for the current context!")
+							.ok_or_else(|| String::from(NO_KEYSTORE))?
 							.$public_keys(id),
 					};
 
@@ -150,8 +159,8 @@ macro_rules! keystore_node {
 							.$alg = Some((id, keys));
 					}
 
-					(total * key_size) as u32
-				})
+					Ok((total * key_size) as u32)
+				})?
 			}
 
 			/// Node logic of `ext_crypto_*_sign`.
@@ -159,14 +168,15 @@ macro_rules! keystore_node {
 				id: KeyTypeId,
 				pub_key: &$alg::Public,
 				msg: &[u8],
-			) -> Option<$alg::Signature> {
+			) -> Result<Option<$alg::Signature>, String> {
 				with_externalities(|mut ext| {
-					ext.extension::<KeystoreExt>()
-						.expect("No `keystore` associated for the current context!")
+					Ok(ext
+						.extension::<KeystoreExt>()
+						.ok_or_else(|| String::from(NO_KEYSTORE))?
 						.$sign(id, pub_key, msg)
 						.ok()
-						.flatten()
-				})
+						.flatten())
+				})?
 			}
 		}
 	};
@@ -185,14 +195,15 @@ fn node_ecdsa_sign_prehashed(
 	id: KeyTypeId,
 	pub_key: &ecdsa::Public,
 	msg: &[u8; 32],
-) -> Option<ecdsa::Signature> {
+) -> Result<Option<ecdsa::Signature>, String> {
 	with_externalities(|mut ext| {
-		ext.extension::<KeystoreExt>()
-			.expect("No `keystore` associated for the current context!")
+		Ok(ext
+			.extension::<KeystoreExt>()
+			.ok_or_else(|| String::from(NO_KEYSTORE))?
 			.ecdsa_sign_prehashed(id, pub_key, msg)
 			.ok()
-			.flatten()
-	})
+			.flatten())
+	})?
 }
 
 /// Converts the FFI representation of a [`KeyTypeId`].
@@ -228,7 +239,7 @@ sp_jam_runtime_interface::host_calls! {
 	#[index = 328]
 	fn ext_crypto_ed25519_generate(ctx: &mut dyn FunctionContext, id: u32, seed: *const u8, seed_len: u64, out: *mut u8) {
 		let seed = read_optional_slice(ctx, seed, seed_len)?;
-		let public = ed25519_node::generate(key_type_id(id), seed.as_deref());
+		let public = ed25519_node::generate(key_type_id(id), seed.as_deref())?;
 		ctx.write_memory(out, public.as_ref())
 	}
 
@@ -237,7 +248,7 @@ sp_jam_runtime_interface::host_calls! {
 	/// regardless of whether the buffer was written or not.
 	#[index = 329]
 	fn ext_crypto_ed25519_public_keys(ctx: &mut dyn FunctionContext, id: u32, out: *mut u8, out_len: u64) -> u32 {
-		ctx.with_buffer(out, out_len, |out| ed25519_node::public_keys(key_type_id(id), out))
+		ctx.with_buffer(out, out_len, |out| ed25519_node::public_keys(key_type_id(id), out))?
 	}
 
 	/// Sign the given `msg` with the `ed25519` key that corresponds to the given 32-byte public
@@ -254,7 +265,7 @@ sp_jam_runtime_interface::host_calls! {
 	) -> i32 {
 		let pub_key = ed25519::Public::from_raw(ctx.read_array(pub_key)?);
 		let msg = ctx.read_memory(msg, msg_len)?;
-		let signature = ed25519_node::sign(key_type_id(id), &pub_key, &msg);
+		let signature = ed25519_node::sign(key_type_id(id), &pub_key, &msg)?;
 		write_signature(ctx, out, signature)
 	}
 
@@ -262,7 +273,7 @@ sp_jam_runtime_interface::host_calls! {
 	#[index = 331]
 	fn ext_crypto_sr25519_generate(ctx: &mut dyn FunctionContext, id: u32, seed: *const u8, seed_len: u64, out: *mut u8) {
 		let seed = read_optional_slice(ctx, seed, seed_len)?;
-		let public = sr25519_node::generate(key_type_id(id), seed.as_deref());
+		let public = sr25519_node::generate(key_type_id(id), seed.as_deref())?;
 		ctx.write_memory(out, public.as_ref())
 	}
 
@@ -270,7 +281,7 @@ sp_jam_runtime_interface::host_calls! {
 	/// [`ext_crypto_ed25519_public_keys`].
 	#[index = 332]
 	fn ext_crypto_sr25519_public_keys(ctx: &mut dyn FunctionContext, id: u32, out: *mut u8, out_len: u64) -> u32 {
-		ctx.with_buffer(out, out_len, |out| sr25519_node::public_keys(key_type_id(id), out))
+		ctx.with_buffer(out, out_len, |out| sr25519_node::public_keys(key_type_id(id), out))?
 	}
 
 	/// Sign the given `msg` with the `sr25519` key; see [`ext_crypto_ed25519_sign`].
@@ -285,7 +296,7 @@ sp_jam_runtime_interface::host_calls! {
 	) -> i32 {
 		let pub_key = sr25519::Public::from_raw(ctx.read_array(pub_key)?);
 		let msg = ctx.read_memory(msg, msg_len)?;
-		let signature = sr25519_node::sign(key_type_id(id), &pub_key, &msg);
+		let signature = sr25519_node::sign(key_type_id(id), &pub_key, &msg)?;
 		write_signature(ctx, out, signature)
 	}
 
@@ -294,7 +305,7 @@ sp_jam_runtime_interface::host_calls! {
 	#[index = 334]
 	fn ext_crypto_ecdsa_generate(ctx: &mut dyn FunctionContext, id: u32, seed: *const u8, seed_len: u64, out: *mut u8) {
 		let seed = read_optional_slice(ctx, seed, seed_len)?;
-		let public = ecdsa_node::generate(key_type_id(id), seed.as_deref());
+		let public = ecdsa_node::generate(key_type_id(id), seed.as_deref())?;
 		ctx.write_memory(out, public.as_ref())
 	}
 
@@ -302,7 +313,7 @@ sp_jam_runtime_interface::host_calls! {
 	/// [`ext_crypto_ed25519_public_keys`].
 	#[index = 335]
 	fn ext_crypto_ecdsa_public_keys(ctx: &mut dyn FunctionContext, id: u32, out: *mut u8, out_len: u64) -> u32 {
-		ctx.with_buffer(out, out_len, |out| ecdsa_node::public_keys(key_type_id(id), out))
+		ctx.with_buffer(out, out_len, |out| ecdsa_node::public_keys(key_type_id(id), out))?
 	}
 
 	/// Sign the given `msg` with the `ecdsa` key (33-byte public key), writing the 65-byte
@@ -318,7 +329,7 @@ sp_jam_runtime_interface::host_calls! {
 	) -> i32 {
 		let pub_key = ecdsa::Public::from_raw(ctx.read_array(pub_key)?);
 		let msg = ctx.read_memory(msg, msg_len)?;
-		let signature = ecdsa_node::sign(key_type_id(id), &pub_key, &msg);
+		let signature = ecdsa_node::sign(key_type_id(id), &pub_key, &msg)?;
 		write_signature(ctx, out, signature)
 	}
 
@@ -329,7 +340,7 @@ sp_jam_runtime_interface::host_calls! {
 	fn ext_crypto_ecdsa_sign_prehashed(ctx: &mut dyn FunctionContext, id: u32, pub_key: *const u8, msg: *const u8, out: *mut u8) -> i32 {
 		let pub_key = ecdsa::Public::from_raw(ctx.read_array(pub_key)?);
 		let msg = ctx.read_array(msg)?;
-		let signature = node_ecdsa_sign_prehashed(key_type_id(id), &pub_key, &msg);
+		let signature = node_ecdsa_sign_prehashed(key_type_id(id), &pub_key, &msg)?;
 		write_signature(ctx, out, signature)
 	}
 }
@@ -367,7 +378,7 @@ pub fn ed25519_public_keys(id: KeyTypeId) -> Vec<ed25519::Public> {
 			)
 		};
 		#[cfg(not(substrate_runtime))]
-		ed25519_node::public_keys(id, out)
+		native(ed25519_node::public_keys(id, out))
 	})
 }
 
@@ -394,7 +405,7 @@ pub fn ed25519_generate(id: KeyTypeId, seed: Option<Vec<u8>>) -> ed25519::Public
 		public
 	}
 	#[cfg(not(substrate_runtime))]
-	ed25519_node::generate(id, seed.as_deref())
+	native(ed25519_node::generate(id, seed.as_deref()))
 }
 
 /// Sign the given `msg` with the `ed25519` key that corresponds to the given public key and key
@@ -423,7 +434,7 @@ pub fn ed25519_sign(
 		Some(signature)
 	}
 	#[cfg(not(substrate_runtime))]
-	ed25519_node::sign(id, pub_key, message)
+	native(ed25519_node::sign(id, pub_key, message))
 }
 
 /// Verify an `ed25519` signature.
@@ -459,7 +470,7 @@ pub fn sr25519_public_keys(id: KeyTypeId) -> Vec<sr25519::Public> {
 			)
 		};
 		#[cfg(not(substrate_runtime))]
-		sr25519_node::public_keys(id, out)
+		native(sr25519_node::public_keys(id, out))
 	})
 }
 
@@ -486,7 +497,7 @@ pub fn sr25519_generate(id: KeyTypeId, seed: Option<Vec<u8>>) -> sr25519::Public
 		public
 	}
 	#[cfg(not(substrate_runtime))]
-	sr25519_node::generate(id, seed.as_deref())
+	native(sr25519_node::generate(id, seed.as_deref()))
 }
 
 /// Sign the given `msg` with the `sr25519` key that corresponds to the given public key and key
@@ -515,7 +526,7 @@ pub fn sr25519_sign(
 		Some(signature)
 	}
 	#[cfg(not(substrate_runtime))]
-	sr25519_node::sign(id, pub_key, message)
+	native(sr25519_node::sign(id, pub_key, message))
 }
 
 /// Verify an `sr25519` signature.
@@ -538,7 +549,7 @@ pub fn ecdsa_public_keys(id: KeyTypeId) -> Vec<ecdsa::Public> {
 			)
 		};
 		#[cfg(not(substrate_runtime))]
-		ecdsa_node::public_keys(id, out)
+		native(ecdsa_node::public_keys(id, out))
 	})
 }
 
@@ -565,7 +576,7 @@ pub fn ecdsa_generate(id: KeyTypeId, seed: Option<Vec<u8>>) -> ecdsa::Public {
 		public
 	}
 	#[cfg(not(substrate_runtime))]
-	ecdsa_node::generate(id, seed.as_deref())
+	native(ecdsa_node::generate(id, seed.as_deref()))
 }
 
 /// Sign the given `msg` with the `ecdsa` key that corresponds to the given public key and key
@@ -594,7 +605,7 @@ pub fn ecdsa_sign(
 		Some(signature)
 	}
 	#[cfg(not(substrate_runtime))]
-	ecdsa_node::sign(id, pub_key, message)
+	native(ecdsa_node::sign(id, pub_key, message))
 }
 
 /// Sign the given pre-hashed `msg` with the `ecdsa` key that corresponds to the given public
@@ -622,7 +633,7 @@ pub fn ecdsa_sign_prehashed(
 		Some(signature)
 	}
 	#[cfg(not(substrate_runtime))]
-	node_ecdsa_sign_prehashed(id, pub_key, msg)
+	native(node_ecdsa_sign_prehashed(id, pub_key, msg))
 }
 
 /// Verify an `ecdsa` signature.

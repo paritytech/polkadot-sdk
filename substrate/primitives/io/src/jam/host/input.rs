@@ -15,27 +15,24 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The `input` host call: reading the refine's input data from within the runtime.
+//! The `input` host call: reading the input of the current runtime call.
+//!
+//! A JAM runtime entry point takes no arguments. It reads the input of the call through this host
+//! call, which the executor serves from the input it was called with.
 
-#[cfg(not(substrate_runtime))]
-use sp_jam_runtime_interface::FunctionContext;
+use alloc::{vec, vec::Vec};
 
 sp_jam_runtime_interface::host_calls! {
-	/// Read the input data into the `buffer_len` bytes at `buffer`, returning the full length
-	/// of the data.
+	/// Read the input of the current call into the `buffer_len` bytes at `buffer`, returning the
+	/// full length of the input.
 	///
-	/// The node side is wired by the later executor PR; master's `Externalities` has no
-	/// input-data accessor, so the node body traps for now.
+	/// Writes `min(buffer_len, input length)` bytes. The executor serves this host call, it has no
+	/// node side here.
 	#[index = 340]
-	fn ext_input_read(ctx: &mut dyn FunctionContext, buffer: *mut u8, buffer_len: u64) -> u32 {
-		let _ = (buffer, buffer_len);
-		Err("input::read is provided by the executor".into())
-	}
+	fn ext_input_read(buffer: *mut u8, buffer_len: u64) -> u32;
 }
 
-/// Read the input data into `buffer`, returning the full length of the data.
-///
-/// The node side is wired by the later executor PR; this traps for now.
+/// Read the input of the current call into `buffer`, returning the full length of the input.
 pub fn read(buffer: &mut [u8]) -> u32 {
 	#[cfg(substrate_runtime)]
 	// SAFETY: The pointer and length come from a live slice.
@@ -43,6 +40,13 @@ pub fn read(buffer: &mut [u8]) -> u32 {
 	#[cfg(not(substrate_runtime))]
 	{
 		let _ = buffer;
-		unimplemented!("input::read is provided by the executor")
+		unimplemented!("only a runtime call has an input")
 	}
+}
+
+/// Read the whole input of the current call.
+pub fn read_all() -> Vec<u8> {
+	let mut input = vec![0; read(&mut []) as usize];
+	read(&mut input);
+	input
 }

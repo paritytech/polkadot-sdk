@@ -219,11 +219,15 @@ fn host_default_child_storage_next_key(
 
 fn host_jam_state_read_into(key: &[u8], value_out: &mut [u8]) -> i64 {
 	// Served by the verifying proof-backed reader set up around block execution; if none is set (a
-	// block with no JAM reads), reports the key as absent. A reader whose proof cannot
-	// authenticate the key panics inside `read` (task 7's semantic), never reports absence.
+	// block with no JAM reads), reports the key as absent. A read whose proof cannot authenticate
+	// the key aborts the refine, never reports absence.
 	let key: &parachain_service_core::StateKey =
 		key.try_into().expect("a JAM state key is 31 bytes; qed");
-	match jam_data::with(|p| p.read(key)).flatten() {
+	let value = jam_data::with(|p| p.read(key))
+		.transpose()
+		.unwrap_or_else(|error| panic!("{error}"))
+		.flatten();
+	match value {
 		Some(v) => {
 			let n = core::cmp::min(v.len(), value_out.len());
 			value_out[..n].copy_from_slice(&v[..n]);

@@ -159,11 +159,6 @@ pub mod code {
 			Error::<T>::CodeRejected
 		})?;
 
-		if !program.is_64_bit() {
-			log::debug!(target: LOG_TARGET, "32bit programs are not supported.");
-			Err(Error::<T>::CodeRejected)?;
-		}
-
 		if program.isa() != InstructionSetKind::ReviveV1 {
 			log::debug!(target: LOG_TARGET, "Program instruction set '{}' is not '{}'", program.isa().name(), InstructionSetKind::ReviveV1.name());
 			Err(Error::<T>::CodeRejected)?;

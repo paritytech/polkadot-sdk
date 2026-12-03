@@ -64,6 +64,7 @@ parachain-info = { workspace = true }
 # `parachain-service-core`, which does not build for `wasm32v1-none`.
 [target.'cfg(jam)'.dependencies]
 cumulus-pallet-jam-system = { workspace = true }
+jam-system-version = { workspace = true }
 pallet-aura-jam = { workspace = true }
 
 [build-dependencies]
@@ -84,6 +85,7 @@ std = [
 	"frame-support/std",
 	"frame-system-rpc-runtime-api/std",
 	"frame-system/std",
+	"jam-system-version/std",
 	"pallet-aura-jam/std",
 	"pallet-aura/std",
 	"pallet-authority-discovery/std",

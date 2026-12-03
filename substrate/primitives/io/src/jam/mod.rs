@@ -37,7 +37,7 @@
 //! | 312-316 | reserved (bandersnatch/bls) | - |
 //! | 320-327 | `default_child_storage::{read, set, clear, storage_kill, exists, clear_prefix, root, next_key}` | yes |
 //! | 328-337 | `crypto::{ed25519_generate, ed25519_public_keys, ed25519_sign, sr25519_generate, sr25519_public_keys, sr25519_sign, ecdsa_generate, ecdsa_public_keys, ecdsa_sign, ecdsa_sign_prehashed}` | yes |
-//! | 340 | `input::read` | yes |
+//! | 340 | `input::read` | no (served by the executor) |
 //! | 341 | owned outside sp-io: `cumulus_primitives_proof_size_hostfunction::jam::ext_storage_proof_size` | yes |
 //! | 343 | owned outside sp-io: `sp_additional_data::jam::ext_additional_data_finalize_into` | yes |
 //! | 344 | owned outside sp-io: `cumulus_jam_state_reader::jam_state::ext_jam_state_read_into` | yes |

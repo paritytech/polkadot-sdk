@@ -162,8 +162,8 @@ impl DevJamState {
 }
 
 impl JamStateReader for DevJamState {
-	fn read(&self, key: &StateKey) -> Option<Vec<u8>> {
-		(*key == self.para_info_key).then(|| self.para_info.clone())
+	fn read(&self, key: &StateKey) -> Result<Option<Vec<u8>>, String> {
+		Ok((*key == self.para_info_key).then(|| self.para_info.clone()))
 	}
 
 	fn proof_size(&self) -> usize {
@@ -514,10 +514,11 @@ mod tests {
 		);
 
 		let info = <ParaInfo as codec::Decode>::decode(
-			&mut &state.read(&key).expect("the para's ParaInfo is present")[..],
+			&mut &state.read(&key).expect("the read succeeds").expect("the para's ParaInfo is present")
+				[..],
 		)
 		.expect("it decodes");
 		assert_eq!(&info.head_data[..], parent.as_bytes());
-		assert_eq!(state.read(&[0u8; 31]), None, "every other key is absent");
+		assert_eq!(state.read(&[0u8; 31]), Ok(None), "every other key is absent");
 	}
 }

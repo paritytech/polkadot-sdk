@@ -33,6 +33,9 @@ use testnet_parachains_constants::westend::consensus::{
 
 use crate::{AuraJam, JamSystem, Runtime, PERIOD};
 
+// The features of `VERSION.system_version`, read by the node without executing the runtime.
+jam_system_version::decl_system_version!(STATE_V1);
+
 impl_opaque_keys! {
 	pub struct SessionKeys {
 		pub aura: AuraJam,

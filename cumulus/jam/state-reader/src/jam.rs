@@ -37,7 +37,7 @@
 
 extern crate alloc;
 
-use alloc::vec::Vec;
+use alloc::{string::String, vec::Vec};
 
 use crate::StateKey;
 
@@ -57,8 +57,9 @@ pub const JAM_PROOF_KEY: &str = "jam/state_proof";
 /// [`jam_state::jam_state_read`]: jam_state::jam_state_read
 pub trait JamStateReader: Send {
 	/// Read the JAM state item at the 31-byte `key`, returning its value or `None` when
-	/// (provably) absent. The caller owns the key derivation, so any state item is addressable.
-	fn read(&self, key: &StateKey) -> Option<Vec<u8>>;
+	/// (provably) absent, or an error when the read cannot be served. The caller owns the key
+	/// derivation, so any state item is addressable.
+	fn read(&self, key: &StateKey) -> Result<Option<Vec<u8>>, String>;
 
 	/// Estimated encoded size of the proof recorded so far — the additional-data contribution to
 	/// the PoV, so the runtime's proof-size accounting budgets for it. `0` when nothing was
@@ -70,7 +71,7 @@ pub trait JamStateReader: Send {
 /// provider in an `Arc` (of a `Sync` cell) and registers a clone under [`JamStateExt`] while the
 /// same object serves the additional-data digest under `AdditionalDataExt`.
 impl<T: JamStateReader + Sync + ?Sized> JamStateReader for alloc::sync::Arc<T> {
-	fn read(&self, key: &StateKey) -> Option<Vec<u8>> {
+	fn read(&self, key: &StateKey) -> Result<Option<Vec<u8>>, String> {
 		(**self).read(key)
 	}
 
@@ -102,9 +103,8 @@ pub mod jam_state {
 		/// Read the JAM state item at the 31-byte `key`, writing the value into `value_out` and
 		/// returning its full length, or `-1` when the key is (provably) absent.
 		///
-		/// # Panics
-		///
-		/// If [`JamStateExt`](super::JamStateExt) is not registered in the externalities.
+		/// Fails if [`JamStateExt`](super::JamStateExt) is not registered in the externalities or
+		/// its reader fails.
 		#[index = 344]
 		pub fn ext_jam_state_read_into(
 			ctx: &mut dyn FunctionContext,
@@ -114,35 +114,37 @@ pub mod jam_state {
 			value_out_len: u64,
 		) -> i64 {
 			let key = ctx.read_memory(key, key_len)?;
-			ctx.with_buffer(value_out, value_out_len, |value_out| node_read_into(&key, value_out))
+			ctx.with_buffer(value_out, value_out_len, |value_out| node_read_into(&key, value_out))?
 		}
 	}
 
 	/// Node logic of [`jam_state_read_into`].
 	#[cfg(not(substrate_runtime))]
-	fn node_read_into(key: &[u8], value_out: &mut [u8]) -> i64 {
+	fn node_read_into(key: &[u8], value_out: &mut [u8]) -> Result<i64, alloc::string::String> {
+		use alloc::{format, string::String};
 		use sp_externalities::ExternalitiesExt;
 
-		let key: &crate::StateKey = key.try_into().expect("a JAM state key is 31 bytes; qed");
+		let key: &crate::StateKey = key
+			.try_into()
+			.map_err(|_| format!("a JAM state key is 31 bytes, got {}", key.len()))?;
 		let value = sp_externalities::with_externalities(|mut ext| {
-			ext.extension::<super::JamStateExt>()
-				.expect(
-					"JamStateExt extension not registered; \
-					 this host function is consensus-critical and cannot silently diverge",
-				)
-				.0
-				.read(key)
+			ext.extension::<super::JamStateExt>().map(|ext| ext.0.read(key))
 		})
-		.expect("`jam_state_read_into` called outside of an Externalities-provided environment.");
+		.ok_or_else(|| {
+			String::from(
+				"`jam_state_read_into` called outside of an Externalities-provided environment",
+			)
+		})?
+		.ok_or_else(|| String::from("JamStateExt extension not registered"))??;
 
-		match value {
+		Ok(match value {
 			Some(v) => {
 				let n = core::cmp::min(v.len(), value_out.len());
 				value_out[..n].copy_from_slice(&v[..n]);
 				v.len() as i64
 			},
 			None => -1,
-		}
+		})
 	}
 
 	#[cfg(substrate_runtime)]
@@ -176,12 +178,12 @@ pub mod jam_state {
 	///
 	/// # Panics
 	///
-	/// If [`JamStateExt`](super::JamStateExt) is not registered.
+	/// Natively, if [`JamStateExt`](super::JamStateExt) is not registered or its reader fails.
 	pub fn jam_state_read_into(key: &[u8], value_out: &mut [u8]) -> i64 {
 		#[cfg(substrate_runtime)]
 		return host_jam_state_read_into.get()(key, value_out);
 		#[cfg(not(substrate_runtime))]
-		return node_read_into(key, value_out);
+		return node_read_into(key, value_out).unwrap_or_else(|error| panic!("{error}"));
 	}
 
 	/// Read `key` from the JAM chain state, returning its value or `None` when (provably) absent.
@@ -206,7 +208,7 @@ pub mod jam_state {
 
 #[cfg(test)]
 mod tests {
-	use alloc::{sync::Arc, vec, vec::Vec};
+	use alloc::{string::String, sync::Arc, vec, vec::Vec};
 	use parachain_service_core::service_value_state_key;
 	use sp_state_machine::BasicExternalities;
 
@@ -223,14 +225,14 @@ mod tests {
 	struct StubReader;
 
 	impl JamStateReader for StubReader {
-		fn read(&self, state_key: &StateKey) -> Option<Vec<u8>> {
-			if state_key == &key(b"present") {
+		fn read(&self, state_key: &StateKey) -> Result<Option<Vec<u8>>, String> {
+			Ok(if state_key == &key(b"present") {
 				Some(vec![1u8, 2, 3, 4])
 			} else if state_key == &key(b"large") {
 				Some(vec![0xABu8; 300])
 			} else {
 				None
-			}
+			})
 		}
 
 		fn proof_size(&self) -> usize {
@@ -244,8 +246,8 @@ mod tests {
 	fn arc_forwards_reads() {
 		let reader: Arc<StubReader> = Arc::new(StubReader);
 
-		assert_eq!(JamStateReader::read(&reader, &key(b"present")), Some(vec![1u8, 2, 3, 4]));
-		assert_eq!(JamStateReader::read(&reader, &key(b"missing")), None);
+		assert_eq!(JamStateReader::read(&reader, &key(b"present")), Ok(Some(vec![1u8, 2, 3, 4])));
+		assert_eq!(JamStateReader::read(&reader, &key(b"missing")), Ok(None));
 		assert_eq!(reader.proof_size(), 0);
 	}
 

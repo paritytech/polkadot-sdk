@@ -251,9 +251,6 @@ pub fn invoke_build(current_dir: &Path) -> Result<()> {
 		["-Dwarnings"].join("\x1f")
 	};
 
-	let mut args = polkavm_linker::TargetJsonArgs::default();
-	args.is_64_bit = true;
-
 	let mut build_command = Command::new("cargo");
 	build_command
 		.current_dir(current_dir)
@@ -264,7 +261,7 @@ pub fn invoke_build(current_dir: &Path) -> Result<()> {
 		.env("RUSTC_BOOTSTRAP", "1")
 		.args(["build", "--release", "-Zbuild-std=core"])
 		.arg("--target")
-		.arg(polkavm_linker::target_json_path(args).unwrap());
+		.arg(polkavm_linker::target_json_path(Default::default()).unwrap());
 
 	// opt into JSON target specs explicitly where cargo understands the flag
 	if supports_json_target_spec {

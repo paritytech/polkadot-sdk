@@ -22,6 +22,7 @@
 #![deny(unused_crate_dependencies)]
 
 pub mod error;
+pub mod runtime_apis;
 pub mod runtime_blob;
 pub mod util;
 pub mod wasm_runtime;

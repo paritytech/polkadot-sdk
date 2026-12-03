@@ -37,11 +37,19 @@ pub mod transaction_index;
 
 pub use offchain::offchain_index;
 
-/// Runs `f` with the current externalities, panicking if there are none.
+/// Runs `f` with the current externalities, failing if there are none.
 #[cfg(not(substrate_runtime))]
-fn with_externalities<R>(f: impl FnOnce(&mut dyn sp_externalities::Externalities) -> R) -> R {
+fn with_externalities<R>(
+	f: impl FnOnce(&mut dyn sp_externalities::Externalities) -> R,
+) -> Result<R, alloc::string::String> {
 	sp_externalities::with_externalities(f)
-		.expect("host call executed outside of an Externalities-provided environment.")
+		.ok_or_else(|| "host call executed outside of an Externalities-provided environment".into())
+}
+
+/// Unwraps the result of node logic that std code calls directly, without a runtime to trap.
+#[cfg(not(substrate_runtime))]
+fn native<T>(result: Result<T, alloc::string::String>) -> T {
+	result.unwrap_or_else(|error| panic!("{error}"))
 }
 
 /// Encodes an `Option<u32>` as `i64`.

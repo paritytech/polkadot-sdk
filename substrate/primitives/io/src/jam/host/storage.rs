@@ -32,9 +32,9 @@ use super::option_u32_from_host;
 #[cfg(substrate_runtime)]
 use super::option_u32_into_ffi;
 #[cfg(not(substrate_runtime))]
-use super::with_externalities;
+use super::{native, option_u32_arg, option_u32_into_ffi, with_externalities};
 #[cfg(not(substrate_runtime))]
-use super::{option_u32_arg, option_u32_into_ffi};
+use alloc::string::String;
 #[cfg(not(substrate_runtime))]
 use sp_jam_runtime_interface::FunctionContext;
 
@@ -187,7 +187,7 @@ fn node_read(
 	value_out: &mut [u8],
 	value_offset: u32,
 	allow_partial: u32,
-) -> Option<u32> {
+) -> Result<Option<u32>, String> {
 	with_externalities(|ext| {
 		ext.storage(key).map(|value| {
 			let value_offset = value_offset as usize;
@@ -203,25 +203,25 @@ fn node_read(
 
 /// Node logic of `ext_storage_set`.
 #[cfg(not(substrate_runtime))]
-fn node_set(key: &[u8], value: &[u8]) {
+fn node_set(key: &[u8], value: &[u8]) -> Result<(), String> {
 	with_externalities(|ext| ext.set_storage(key.to_vec(), value.to_vec()))
 }
 
 /// Node logic of `ext_storage_clear`.
 #[cfg(not(substrate_runtime))]
-fn node_clear(key: &[u8]) {
+fn node_clear(key: &[u8]) -> Result<(), String> {
 	with_externalities(|ext| ext.clear_storage(key))
 }
 
 /// Node logic of `ext_storage_exists`.
 #[cfg(not(substrate_runtime))]
-fn node_exists(key: &[u8]) -> bool {
+fn node_exists(key: &[u8]) -> Result<bool, String> {
 	with_externalities(|ext| ext.exists_storage(key))
 }
 
 /// Node logic of `ext_storage_clear_prefix`.
 #[cfg(not(substrate_runtime))]
-fn node_clear_prefix(prefix: &[u8], limit: Option<u32>) -> u64 {
+fn node_clear_prefix(prefix: &[u8], limit: Option<u32>) -> Result<u64, String> {
 	with_externalities(|ext| {
 		let removal_results = ext.clear_prefix(prefix, limit, None);
 		((removal_results.maybe_cursor.is_some() as u64) << 32) | removal_results.loops as u64
@@ -230,29 +230,30 @@ fn node_clear_prefix(prefix: &[u8], limit: Option<u32>) -> u64 {
 
 /// Node logic of `ext_storage_append`.
 #[cfg(not(substrate_runtime))]
-fn node_append(key: &[u8], value: Vec<u8>) {
+fn node_append(key: &[u8], value: Vec<u8>) -> Result<(), String> {
 	with_externalities(|ext| ext.storage_append(key.to_vec(), value))
 }
 
 /// Node logic of `ext_storage_root`.
 #[cfg(not(substrate_runtime))]
-fn node_root(out: &mut [u8]) {
-	with_externalities(|ext| {
-		let root = ext.storage_root();
-		let encoded = codec::Encode::encode(&root);
-		let out_len = out.len();
-		let encoded_len = encoded.len();
-		assert!(
-			out_len >= encoded_len,
-			"Output buffer ({out_len} bytes) provided to store the storage root hash is not large enough ({encoded_len} bytes needed)"
-		);
-		out[..encoded_len].copy_from_slice(&encoded[..]);
-	})
+fn node_root(out: &mut [u8]) -> Result<(), String> {
+	let encoded = with_externalities(|ext| codec::Encode::encode(&ext.storage_root()))?;
+	let out_len = out.len();
+	out.get_mut(..encoded.len())
+		.ok_or_else(|| {
+			alloc::format!(
+				"Output buffer ({} bytes) provided to store the storage root hash is not large enough ({} bytes needed)",
+				out_len,
+				encoded.len(),
+			)
+		})?
+		.copy_from_slice(&encoded);
+	Ok(())
 }
 
 /// Node logic of `ext_storage_next_key`.
 #[cfg(not(substrate_runtime))]
-fn node_next_key(key_in: &[u8], key_out: &mut [u8]) -> u32 {
+fn node_next_key(key_in: &[u8], key_out: &mut [u8]) -> Result<u32, String> {
 	with_externalities(|ext| {
 		let next_key = ext.next_storage_key(key_in);
 		let next_key_len = next_key.as_ref().map(|k| k.len()).unwrap_or(0);
@@ -267,26 +268,22 @@ fn node_next_key(key_in: &[u8], key_out: &mut [u8]) -> u32 {
 
 /// Node logic of `ext_storage_start_transaction`.
 #[cfg(not(substrate_runtime))]
-fn node_start_transaction() {
+fn node_start_transaction() -> Result<(), String> {
 	with_externalities(|ext| ext.storage_start_transaction())
 }
 
 /// Node logic of `ext_storage_rollback_transaction`.
 #[cfg(not(substrate_runtime))]
-fn node_rollback_transaction() {
-	with_externalities(|ext| {
-		ext.storage_rollback_transaction()
-			.expect("No open transaction that can be rolled back.");
-	})
+fn node_rollback_transaction() -> Result<(), String> {
+	with_externalities(|ext| ext.storage_rollback_transaction())?
+		.map_err(|()| "No open transaction that can be rolled back.".into())
 }
 
 /// Node logic of `ext_storage_commit_transaction`.
 #[cfg(not(substrate_runtime))]
-fn node_commit_transaction() {
-	with_externalities(|ext| {
-		ext.storage_commit_transaction()
-			.expect("No open transaction that can be committed.");
-	})
+fn node_commit_transaction() -> Result<(), String> {
+	with_externalities(|ext| ext.storage_commit_transaction())?
+		.map_err(|()| "No open transaction that can be committed.".into())
 }
 
 sp_jam_runtime_interface::host_calls! {
@@ -310,7 +307,7 @@ sp_jam_runtime_interface::host_calls! {
 		let key = ctx.read_memory(key, key_len)?;
 		ctx.with_buffer(value_out, value_out_len, |value_out| {
 			node_read(&key, value_out, value_offset, allow_partial)
-		})
+		})?
 		.map(option_u32_into_ffi)
 	}
 
@@ -319,21 +316,19 @@ sp_jam_runtime_interface::host_calls! {
 	fn ext_storage_set(ctx: &mut dyn FunctionContext, key: *const u8, key_len: u64, value: *const u8, value_len: u64) {
 		let key = ctx.read_memory(key, key_len)?;
 		let value = ctx.read_memory(value, value_len)?;
-		node_set(&key, &value);
-		Ok(())
+		node_set(&key, &value)
 	}
 
 	/// Clear the storage of the given `key` and its value.
 	#[index = 303]
 	fn ext_storage_clear(ctx: &mut dyn FunctionContext, key: *const u8, key_len: u64) {
-		node_clear(&ctx.read_memory(key, key_len)?);
-		Ok(())
+		node_clear(&ctx.read_memory(key, key_len)?)
 	}
 
 	/// Check whether the given `key` exists in storage.
 	#[index = 304]
 	fn ext_storage_exists(ctx: &mut dyn FunctionContext, key: *const u8, key_len: u64) -> u32 {
-		Ok(node_exists(&ctx.read_memory(key, key_len)?) as u32)
+		node_exists(&ctx.read_memory(key, key_len)?).map(u32::from)
 	}
 
 	/// Clear the storage of each key-value pair where the key starts with the given `prefix`.
@@ -344,7 +339,7 @@ sp_jam_runtime_interface::host_calls! {
 	#[index = 305]
 	fn ext_storage_clear_prefix(ctx: &mut dyn FunctionContext, prefix: *const u8, prefix_len: u64, limit: i64) -> u64 {
 		let prefix = ctx.read_memory(prefix, prefix_len)?;
-		Ok(node_clear_prefix(&prefix, option_u32_arg(limit)?))
+		node_clear_prefix(&prefix, option_u32_arg(limit)?)
 	}
 
 	/// Append the encoded `value` to the storage item at `key`.
@@ -359,8 +354,7 @@ sp_jam_runtime_interface::host_calls! {
 	fn ext_storage_append(ctx: &mut dyn FunctionContext, key: *const u8, key_len: u64, value: *const u8, value_len: u64) {
 		let key = ctx.read_memory(key, key_len)?;
 		let value = ctx.read_memory(value, value_len)?;
-		node_append(&key, value);
-		Ok(())
+		node_append(&key, value)
 	}
 
 	/// "Commit" all existing operations and compute the resulting storage root.
@@ -369,10 +363,10 @@ sp_jam_runtime_interface::host_calls! {
 	///
 	/// Fills provided output buffer with the SCALE encoded hash. Since the size of the
 	/// resulting value is known to the caller, this function requires the provided buffer to
-	/// be large enough to store the entire value; otherwise, it will panic.
+	/// be large enough to store the entire value; otherwise, it fails.
 	#[index = 307]
 	fn ext_storage_root(ctx: &mut dyn FunctionContext, out: *mut u8, out_len: u64) {
-		ctx.with_buffer(out, out_len, node_root)
+		ctx.with_buffer(out, out_len, node_root)?
 	}
 
 	/// Get the next key in storage after the given one in lexicographic order.
@@ -388,7 +382,7 @@ sp_jam_runtime_interface::host_calls! {
 		key_out_len: u64,
 	) -> u32 {
 		let key_in = ctx.read_memory(key_in, key_in_len)?;
-		ctx.with_buffer(key_out, key_out_len, |key_out| node_next_key(&key_in, key_out))
+		ctx.with_buffer(key_out, key_out_len, |key_out| node_next_key(&key_in, key_out))?
 	}
 
 	/// Start a new nested transaction.
@@ -399,34 +393,27 @@ sp_jam_runtime_interface::host_calls! {
 	/// `DefaultChildStorage` API.
 	#[index = 309]
 	fn ext_storage_start_transaction(ctx: &mut dyn FunctionContext) {
-		node_start_transaction();
-		Ok(())
+		node_start_transaction()
 	}
 
 	/// Rollback the last transaction started by `start_transaction`.
 	///
 	/// Any changes made during that transaction are discarded.
 	///
-	/// # Panics
-	///
-	/// Will panic if there is no open transaction.
+	/// Fails if there is no open transaction.
 	#[index = 310]
 	fn ext_storage_rollback_transaction(ctx: &mut dyn FunctionContext) {
-		node_rollback_transaction();
-		Ok(())
+		node_rollback_transaction()
 	}
 
 	/// Commit the last transaction started by `start_transaction`.
 	///
 	/// Any changes made during that transaction are committed.
 	///
-	/// # Panics
-	///
-	/// Will panic if there is no open transaction.
+	/// Fails if there is no open transaction.
 	#[index = 311]
 	fn ext_storage_commit_transaction(ctx: &mut dyn FunctionContext) {
-		node_commit_transaction();
-		Ok(())
+		node_commit_transaction()
 	}
 }
 
@@ -497,7 +484,7 @@ fn read_impl(
 	#[cfg(substrate_runtime)]
 	return host_read.get()(key, value_out, value_offset, allow_partial);
 	#[cfg(not(substrate_runtime))]
-	return node_read(key, value_out, value_offset, allow_partial);
+	return native(node_read(key, value_out, value_offset, allow_partial));
 }
 
 /// The implementation of [`next_key`] on top of the `ext_storage_next_key` host call
@@ -506,7 +493,7 @@ fn next_key_impl(key: &[u8], key_out: &mut [u8]) -> u32 {
 	#[cfg(substrate_runtime)]
 	return host_next_key.get()(key, key_out);
 	#[cfg(not(substrate_runtime))]
-	return node_next_key(key, key_out);
+	return native(node_next_key(key, key_out));
 }
 
 /// The default [`host_get`]: the value read through [`read_impl`].
@@ -538,7 +525,7 @@ pub fn set(key: &[u8], value: &[u8]) {
 	#[cfg(substrate_runtime)]
 	host_set.get()(key, value);
 	#[cfg(not(substrate_runtime))]
-	node_set(key, value);
+	native(node_set(key, value));
 }
 
 /// Clear the storage of the given `key` and its value.
@@ -546,7 +533,7 @@ pub fn clear(key: &[u8]) {
 	#[cfg(substrate_runtime)]
 	host_clear.get()(key);
 	#[cfg(not(substrate_runtime))]
-	node_clear(key);
+	native(node_clear(key));
 }
 
 /// Check whether the given `key` exists in storage.
@@ -554,7 +541,7 @@ pub fn exists(key: &[u8]) -> bool {
 	#[cfg(substrate_runtime)]
 	return host_exists.get()(key);
 	#[cfg(not(substrate_runtime))]
-	node_exists(key)
+	native(node_exists(key))
 }
 
 /// Clear the storage of each key-value pair where the key starts with the given `prefix`.
@@ -572,7 +559,7 @@ pub fn clear_prefix(prefix: &[u8], limit: Option<u32>) -> KillStorageResult {
 	#[cfg(substrate_runtime)]
 	return kill_storage_result(host_clear_prefix.get()(prefix, limit));
 	#[cfg(not(substrate_runtime))]
-	kill_storage_result(node_clear_prefix(prefix, limit))
+	kill_storage_result(native(node_clear_prefix(prefix, limit)))
 }
 
 /// Append the encoded `value` to the storage item at `key`.
@@ -587,7 +574,7 @@ pub fn append(key: &[u8], value: Vec<u8>) {
 	#[cfg(substrate_runtime)]
 	host_append.get()(key, value);
 	#[cfg(not(substrate_runtime))]
-	node_append(key, value);
+	native(node_append(key, value));
 }
 
 /// "Commit" all existing operations and compute the resulting storage root.
@@ -607,7 +594,7 @@ pub fn root(version: StateVersion) -> Vec<u8> {
 	#[cfg(substrate_runtime)]
 	host_root.get()(&mut root_out[..]);
 	#[cfg(not(substrate_runtime))]
-	node_root(&mut root_out[..]);
+	native(node_root(&mut root_out[..]));
 	Decode::decode(&mut &root_out[..])
 		.expect("storage root is always a valid SCALE-encoded Vec<u8>; qed")
 }
@@ -639,7 +626,7 @@ pub fn start_transaction() {
 	#[cfg(substrate_runtime)]
 	host_start_transaction.get()();
 	#[cfg(not(substrate_runtime))]
-	node_start_transaction();
+	native(node_start_transaction());
 }
 
 /// Rollback the last transaction started by `start_transaction`.
@@ -653,7 +640,7 @@ pub fn rollback_transaction() {
 	#[cfg(substrate_runtime)]
 	host_rollback_transaction.get()();
 	#[cfg(not(substrate_runtime))]
-	node_rollback_transaction();
+	native(node_rollback_transaction());
 }
 
 /// Commit the last transaction started by `start_transaction`.
@@ -667,7 +654,7 @@ pub fn commit_transaction() {
 	#[cfg(substrate_runtime)]
 	host_commit_transaction.get()();
 	#[cfg(not(substrate_runtime))]
-	node_commit_transaction();
+	native(node_commit_transaction());
 }
 
 #[cfg(all(test, not(substrate_runtime)))]

@@ -646,7 +646,7 @@ async fn the_state_proof_is_verified_and_carried_as_one_entry() {
 		.expect("the reader extension is a JamStateExt")
 		.0
 		.read(&state_key);
-	assert_eq!(reader, Some(value.clone()));
+	assert_eq!(reader, Ok(Some(value.clone())));
 
 	let digest = extra_extensions
 		.get_mut(std::any::TypeId::of::<AdditionalDataExt>())

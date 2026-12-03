@@ -28,6 +28,9 @@ use sp_core::{ConstU32, ConstU64};
 
 use crate::{features::*, AuraId, AuraJam, JamSystem, Period, Runtime};
 
+// The features of `VERSION.system_version`, read by the node without executing the runtime.
+jam_system_version::decl_system_version!(STATE_V1 | EXTRINSICS_ROOT_V1);
+
 /// Checks that the block's Aura slot is the one of its JAM anchor slot and bounds the unincluded
 /// segment, with the flavor's velocity and capacity.
 pub type ConsensusHook = pallet_aura_jam::JamFixedVelocityConsensusHook<

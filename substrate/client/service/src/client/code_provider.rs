@@ -374,7 +374,7 @@ mod tests {
 			backend.clone(),
 			exec.clone(),
 			client_config,
-			ExecutionExtensions::new(None, Arc::new(exec)),
+			ExecutionExtensions::new(None),
 		)
 		.unwrap();
 

@@ -1,0 +1,25 @@
+[package]
+name = "jam-system-version"
+version = "0.1.0"
+authors.workspace = true
+edition.workspace = true
+license = "Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+description = "The system version of a JAM runtime: the consensus relevant features it uses"
+documentation = "https://docs.rs/jam-system-version/"
+
+[lints]
+workspace = true
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
+
+# Only the node decodes the system version; the runtime only declares it.
+[target.'cfg(not(substrate_runtime))'.dependencies]
+bitvec = { features = ["alloc"], workspace = true }
+codec = { features = ["bit-vec"], workspace = true }
+
+[features]
+default = ["std"]
+std = ["bitvec/std", "codec/std"]

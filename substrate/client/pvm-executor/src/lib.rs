@@ -19,46 +19,53 @@
 //! Executor for JAM PolkaVM runtime blobs.
 //!
 //! [`PvmExecutor`] only runs runtimes built for JAM (`--cfg jam`). The runtime gets the host calls
-//! of `J` plus the `grow_heap` and `fetch` imports of `jam-pvm-common`.
+//! of `J`, `ext_input_read` serving the input of the call, and the `grow_heap` import of
+//! `jam-pvm-common`.
+//!
+//! # Runtime version
+//!
+//! A JAM runtime is identified by its code hash. The [`RuntimeVersion`] of a runtime only exists
+//! for backwards compatibility and is read from the runtime blob without executing it. It only
+//! carries what the blob provides:
+//!
+//! - `apis`: the runtime APIs of the `runtime_apis` section.
+//! - `system_version`: derived from the [`jam_system_version`] of the runtime. It is `0` without
+//!   [`STATE_V1`], `1` with only [`STATE_V1`], and `2` with [`STATE_V1`] and
+//!   [`EXTRINSICS_ROOT_V1`].
+//!
+//! All other fields have their default value.
 
 #![warn(missing_docs)]
 
 mod runtime;
 
-use codec::Decode;
+use jam_system_version::{SystemVersion, EXTRINSICS_ROOT_V1, STATE_V1};
 use parking_lot::Mutex;
 use runtime::Runtime;
-use sc_executor_common::error::{Error, Result, WasmError};
+use sc_executor_common::{
+	error::{Error, Result, WasmError},
+	runtime_apis::decode_runtime_apis,
+};
 use schnellru::{ByLength, LruMap};
 use sp_core::traits::{CallContext, CodeExecutor, Externalities, FetchRuntimeCode, RuntimeCode};
 use sp_version::RuntimeVersion;
-use std::{
-	marker::PhantomData,
-	panic::{AssertUnwindSafe, UnwindSafe},
-	sync::Arc,
-};
+use std::{marker::PhantomData, sync::Arc};
 
 pub use sc_executor_common::RuntimeVersionOf;
 
 const LOG_TARGET: &str = "pvm-executor";
 
-/// Run `f` with `ext` set as the externalities, catching any panic.
-fn with_externalities_safe<F, U>(ext: &mut dyn Externalities, f: F) -> Result<U>
-where
-	F: UnwindSafe + FnOnce() -> U,
-{
-	sp_externalities::set_and_run_with_externalities(ext, move || {
-		// Substrate uses a panic hook that terminates the process; disable it for the call.
-		let _guard = sp_panic_handler::AbortGuard::force_unwind();
-		std::panic::catch_unwind(f).map_err(|e| {
-			if let Some(err) = e.downcast_ref::<String>() {
-				Error::RuntimePanicked(err.clone())
-			} else if let Some(err) = e.downcast_ref::<&'static str>() {
-				Error::RuntimePanicked(err.to_string())
-			} else {
-				Error::RuntimePanicked("Unknown panic".into())
-			}
-		})
+/// The legacy `system_version` of the system version section, see
+/// [the crate docs](crate#runtime-version).
+fn system_version(section: &[u8]) -> Result<u8> {
+	let version = SystemVersion::decode(section).map_err(|e| {
+		WasmError::Other(format!("invalid `{}` section: {e}", jam_system_version::SECTION_NAME))
+	})?;
+
+	Ok(match (version.has(STATE_V1), version.has(EXTRINSICS_ROOT_V1)) {
+		(false, _) => 0,
+		(true, false) => 1,
+		(true, true) => 2,
 	})
 }
 
@@ -71,13 +78,14 @@ struct CachedRuntime {
 /// Builder for [`PvmExecutor`].
 pub struct PvmExecutorBuilder<J> {
 	runtime_cache_size: u8,
+	engine_config: Option<polkavm::Config>,
 	_phantom: PhantomData<fn() -> J>,
 }
 
 impl<J> PvmExecutorBuilder<J> {
 	/// Create a new builder with the default settings.
 	pub fn new() -> Self {
-		Self { runtime_cache_size: 4, _phantom: PhantomData }
+		Self { runtime_cache_size: 4, engine_config: None, _phantom: PhantomData }
 	}
 
 	/// The number of different runtimes the cache keeps compiled, at least `1`.
@@ -88,9 +96,27 @@ impl<J> PvmExecutorBuilder<J> {
 		self
 	}
 
+	/// The configuration of the PolkaVM engine.
+	///
+	/// By default the configuration is read from the `POLKAVM_*` environment variables.
+	pub fn with_engine_config(mut self, engine_config: polkavm::Config) -> Self {
+		self.engine_config = Some(engine_config);
+		self
+	}
+
 	/// Build the configured [`PvmExecutor`].
+	///
+	/// If the PolkaVM engine cannot be created, every call of the executor returns the error.
 	pub fn build(self) -> PvmExecutor<J> {
+		let engine = self
+			.engine_config
+			.map_or_else(polkavm::Config::from_env, Ok)
+			.and_then(|config| polkavm::Engine::new(&config))
+			.map(Arc::new)
+			.map_err(|e| format!("failed to create the PolkaVM engine: {e}"));
+
 		PvmExecutor {
+			engine,
 			cache: Arc::new(Mutex::new(LruMap::new(ByLength::new(
 				self.runtime_cache_size.max(1) as u32
 			)))),
@@ -107,15 +133,17 @@ impl<J> Default for PvmExecutorBuilder<J> {
 
 /// Executor for JAM PolkaVM runtime blobs, exposing the host calls `J` to the runtime.
 ///
-/// Compiled runtimes are cached by their code hash. Every call runs in a fresh instance.
+/// Compiled runtimes are cached by their code hash. Every call runs in a fresh instance. Clones
+/// share the PolkaVM engine and the cache.
 pub struct PvmExecutor<J> {
+	engine: std::result::Result<Arc<polkavm::Engine>, String>,
 	cache: Arc<Mutex<LruMap<Vec<u8>, Arc<CachedRuntime>>>>,
 	_phantom: PhantomData<fn() -> J>,
 }
 
 impl<J> Clone for PvmExecutor<J> {
 	fn clone(&self) -> Self {
-		Self { cache: self.cache.clone(), _phantom: PhantomData }
+		Self { engine: self.engine.clone(), cache: self.cache.clone(), _phantom: PhantomData }
 	}
 }
 
@@ -134,25 +162,28 @@ impl<J> PvmExecutor<J> {
 
 impl<J: sp_jam_runtime_interface::HostFunctions> PvmExecutor<J> {
 	/// Returns the runtime for `runtime_code`, compiling it on a cache miss.
-	fn runtime(
-		&self,
-		ext: &mut dyn Externalities,
-		runtime_code: &RuntimeCode,
-	) -> Result<Arc<CachedRuntime>> {
+	fn runtime(&self, runtime_code: &RuntimeCode) -> Result<Arc<CachedRuntime>> {
 		if let Some(runtime) = self.cache.lock().get(&runtime_code.hash) {
 			return Ok(runtime.clone());
 		}
 
 		let code = runtime_code.fetch_runtime_code().ok_or(WasmError::CodeNotFound)?;
-		let runtime = Runtime::new(&code, J::host_functions())?;
+		let blob = polkavm::ProgramBlob::parse(code.as_ref().into())
+			.map_err(|e| WasmError::Other(format!("failed to parse the PolkaVM blob: {e}")))?;
 
-		// TODO: Read the version from the blob's custom sections instead of executing the runtime.
-		let version =
-			with_externalities_safe(ext, AssertUnwindSafe(|| runtime.call("Core_version", &[])))??;
-		let version = RuntimeVersion::decode(&mut &version[..]).map_err(|_| {
-			WasmError::Instantiation("failed to decode the \"Core_version\" result".into())
-		})?;
+		let section = |name: &str| {
+			blob.custom_section(name).ok_or_else(|| {
+				WasmError::Other(format!("the PolkaVM blob has no `{name}` section"))
+			})
+		};
+		let version = RuntimeVersion {
+			apis: decode_runtime_apis(section("runtime_apis")?)?.into(),
+			system_version: system_version(section(jam_system_version::SECTION_NAME)?)?,
+			..Default::default()
+		};
 
+		let engine = self.engine.as_deref().map_err(|e| WasmError::Other(e.clone()))?;
+		let runtime = Runtime::new(engine, blob, J::host_functions())?;
 		let runtime = Arc::new(CachedRuntime { runtime, version });
 		self.cache.lock().insert(runtime_code.hash.clone(), runtime.clone());
 		Ok(runtime)
@@ -166,7 +197,7 @@ impl<J> sp_core::traits::ReadRuntimeVersion for PvmExecutor<J> {
 		_code: &[u8],
 		_ext: &mut dyn Externalities,
 	) -> std::result::Result<Vec<u8>, String> {
-		unimplemented!("JAM runtimes never read the runtime version of a runtime blob")
+		Err("JAM runtimes never read the runtime version of a runtime blob".into())
 	}
 }
 
@@ -183,8 +214,10 @@ impl<J: sp_jam_runtime_interface::HostFunctions + 'static> CodeExecutor for PvmE
 	) -> (Result<Vec<u8>>, bool) {
 		log::trace!(target: LOG_TARGET, "Executing function: {method}");
 
-		let result = self.runtime(ext, runtime_code).and_then(|runtime| {
-			with_externalities_safe(ext, AssertUnwindSafe(|| runtime.runtime.call(method, data)))?
+		let result = self.runtime(runtime_code).and_then(|runtime| {
+			sp_externalities::set_and_run_with_externalities(ext, || {
+				runtime.runtime.call(method, data)
+			})
 		});
 
 		(result, false)
@@ -194,17 +227,28 @@ impl<J: sp_jam_runtime_interface::HostFunctions + 'static> CodeExecutor for PvmE
 impl<J: sp_jam_runtime_interface::HostFunctions> RuntimeVersionOf for PvmExecutor<J> {
 	fn runtime_version(
 		&self,
-		ext: &mut dyn Externalities,
+		_ext: &mut dyn Externalities,
 		runtime_code: &RuntimeCode,
 	) -> Result<RuntimeVersion> {
-		self.runtime(ext, runtime_code).map(|runtime| runtime.version.clone())
+		self.runtime(runtime_code).map(|runtime| runtime.version.clone())
 	}
 }
 
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use codec::Encode;
+	use codec::{Decode, Encode};
+
+	#[test]
+	fn system_version_follows_the_declared_bits() {
+		use jam_system_version::encode;
+
+		assert_eq!(system_version(&encode(&[])).unwrap(), 0);
+		assert_eq!(system_version(&encode(&[EXTRINSICS_ROOT_V1])).unwrap(), 0);
+		assert_eq!(system_version(&encode(&[STATE_V1])).unwrap(), 1);
+		assert_eq!(system_version(&encode(&[STATE_V1, EXTRINSICS_ROOT_V1])).unwrap(), 2);
+		assert!(system_version(&[0xff]).is_err());
+	}
 	use sp_core::traits::WrappedRuntimeCode;
 
 	#[test]
@@ -249,7 +293,7 @@ mod tests {
 		let executor = Executor::default();
 
 		let version = executor.runtime_version(&mut ext, &runtime_code).unwrap();
-		assert!(!version.spec_name.is_empty());
+		assert!(!version.apis.is_empty());
 
 		let cached = executor.cache.lock().get(&runtime_code.hash).cloned().unwrap();
 		assert_eq!(executor.runtime_version(&mut ext, &runtime_code).unwrap(), version);
@@ -259,7 +303,13 @@ mod tests {
 
 		let (result, _) =
 			executor.call(&mut ext, &runtime_code, "Core_version", &[], CallContext::Offchain);
-		assert_eq!(RuntimeVersion::decode(&mut &result.unwrap()[..]).unwrap(), version);
+		let core_version = RuntimeVersion::decode(&mut &result.unwrap()[..]).unwrap();
+		assert_eq!(core_version.apis, version.apis);
+		assert_eq!(core_version.state_version(), version.state_version());
+		assert_eq!(
+			core_version.extrinsics_root_state_version(),
+			version.extrinsics_root_state_version()
+		);
 	}
 
 	#[test]

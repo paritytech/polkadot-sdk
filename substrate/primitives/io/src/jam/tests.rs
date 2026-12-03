@@ -106,7 +106,6 @@ const EXPECTED_NODE_CALLS: &[&str] = &[
 	"ext_default_child_storage_root",
 	"ext_default_child_storage_set",
 	"ext_default_child_storage_storage_kill",
-	"ext_input_read",
 	"ext_offchain_http_request_add_header",
 	"ext_offchain_http_request_start",
 	"ext_offchain_http_request_write_body",

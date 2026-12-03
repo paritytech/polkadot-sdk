@@ -24,7 +24,7 @@
 
 extern crate alloc;
 
-use alloc::vec::Vec;
+use alloc::{format, string::String, vec::Vec};
 
 use codec::Encode;
 use parachain_service_core::{verify, Hash, StateProof};
@@ -38,12 +38,11 @@ use crate::JamStateReader;
 /// The proof is FIXED and already authenticated: it was verified against `anchor_state_root` once
 /// before the reader was built, and every read re-verifies the same proof against that root.
 ///
-/// # Panics
+/// # Errors
 ///
-/// [`read`](JamStateReader::read) panics when
-/// [`verify`](parachain_service_core::verify) returns an error: an incomplete or malformed proof
-/// cannot authenticate the key, which makes the candidate block invalid. It must fail loudly,
-/// never read as `None` — collapsing a verify error to `None` would let a collator suppress a
+/// [`read`](JamStateReader::read) fails when [`verify`](parachain_service_core::verify) returns
+/// an error: an incomplete or malformed proof cannot authenticate the key, which makes the
+/// candidate block invalid. The error is never read as `None`, so a collator cannot suppress a
 /// present value by omitting proof nodes.
 pub struct JamProofReader {
 	anchor_state_root: Hash,
@@ -59,13 +58,10 @@ impl JamProofReader {
 }
 
 impl JamStateReader for JamProofReader {
-	fn read(&self, state_key: &StateKey) -> Option<Vec<u8>> {
-		verify(&self.proof, &self.anchor_state_root, state_key).expect(
-			"the carried JAM state proof cannot authenticate the requested key; \
-			 an incomplete or invalid proof is an invalid candidate block and must fail loudly, \
-			 never read as proven absence (collapsing the error to `None` would let a collator \
-			 suppress a present value by omitting proof nodes); qed",
-		)
+	fn read(&self, state_key: &StateKey) -> Result<Option<Vec<u8>>, String> {
+		verify(&self.proof, &self.anchor_state_root, state_key).map_err(|error| {
+			format!("the carried JAM state proof cannot authenticate the requested key: {error:?}")
+		})
 	}
 
 	fn proof_size(&self) -> usize {
@@ -195,7 +191,7 @@ mod tests {
 		let state_key = service_value_state_key(SERVICE_ID, b"present");
 		let (reader, _) = reader_for(vec![(state_key, value.clone())]);
 
-		assert_eq!(reader.read(&state_key), Some(value));
+		assert_eq!(reader.read(&state_key), Ok(Some(value)));
 	}
 
 	#[test]
@@ -203,7 +199,7 @@ mod tests {
 		let stored = service_value_state_key(SERVICE_ID, b"present");
 		let (reader, _) = reader_for(vec![(stored, b"head of present".to_vec())]);
 
-		assert_eq!(reader.read(&service_value_state_key(SERVICE_ID, b"missing")), None);
+		assert_eq!(reader.read(&service_value_state_key(SERVICE_ID, b"missing")), Ok(None));
 	}
 
 	/// The read is generic over the JAM state: a service-value key and a preimage-request key are
@@ -218,8 +214,8 @@ mod tests {
 		]);
 
 		assert_ne!(value_key, request_key);
-		assert_eq!(reader.read(&value_key), Some(b"the para head".to_vec()));
-		assert_eq!(reader.read(&request_key), Some(vec![7u32].encode()));
+		assert_eq!(reader.read(&value_key), Ok(Some(b"the para head".to_vec())));
+		assert_eq!(reader.read(&request_key), Ok(Some(vec![7u32].encode())));
 	}
 
 	/// A request the proof shows absent reads `None` — the requested-only case, which the runtime
@@ -231,7 +227,7 @@ mod tests {
 
 		assert_eq!(
 			reader.read(&service_request_state_key(SERVICE_ID, &[0xAB; 32], REQUEST_LEN)),
-			None
+			Ok(None)
 		);
 	}
 
@@ -240,14 +236,13 @@ mod tests {
 		let (reader, proof) = reader_for(Vec::new());
 		assert!(proof.nodes.is_empty());
 
-		assert_eq!(reader.read(&service_value_state_key(SERVICE_ID, b"anything")), None);
+		assert_eq!(reader.read(&service_value_state_key(SERVICE_ID, b"anything")), Ok(None));
 	}
 
-	/// The removed-node adversarial case: a collator omitting a proof node must panic, never read
-	/// as proven absence.
+	/// The removed-node adversarial case: a collator omitting a proof node must fail the read,
+	/// never read as proven absence.
 	#[test]
-	#[should_panic(expected = "cannot authenticate the requested key")]
-	fn removed_leaf_node_panics() {
+	fn removed_leaf_node_fails() {
 		let value = b"head".to_vec();
 		let state_key = service_value_state_key(SERVICE_ID, b"present");
 		let trie = Trie::new(vec![
@@ -258,19 +253,23 @@ mod tests {
 		proof.nodes.retain(|node| node != &leaf_node(&state_key, &value));
 
 		let reader = JamProofReader::new(trie.root, proof);
-		let _ = reader.read(&state_key);
+		assert!(reader
+			.read(&state_key)
+			.is_err_and(|error| error.contains("cannot authenticate the requested key")));
 	}
 
-	/// A proof that does not belong to the trusted anchor root must panic, not read as absence.
+	/// A proof that does not belong to the trusted anchor root must fail the read, not read as
+	/// absence.
 	#[test]
-	#[should_panic(expected = "cannot authenticate the requested key")]
-	fn wrong_root_panics() {
+	fn wrong_root_fails() {
 		let state_key = service_value_state_key(SERVICE_ID, b"present");
 		let trie = Trie::new(vec![(state_key, b"real head".to_vec())]);
 		let forged = Trie::new(vec![(state_key, b"forged head".to_vec())]);
 
 		let reader = JamProofReader::new(forged.root, trie.proof());
-		let _ = reader.read(&state_key);
+		assert!(reader
+			.read(&state_key)
+			.is_err_and(|error| error.contains("cannot authenticate the requested key")));
 	}
 
 	/// A value too large to sit inside its leaf travels as a hashed commitment plus preimage;
@@ -281,7 +280,7 @@ mod tests {
 		let state_key = service_value_state_key(SERVICE_ID, b"big");
 		let (reader, _) = reader_for(vec![(state_key, value.clone())]);
 
-		assert_eq!(reader.read(&state_key), Some(value));
+		assert_eq!(reader.read(&state_key), Ok(Some(value)));
 	}
 
 	/// The canonical production shape: one proof over the anchor root serves the para-info read,
@@ -297,8 +296,8 @@ mod tests {
 		let (reader, _) =
 			reader_for(vec![(value_key, para_info.clone()), (request_key, request_value.clone())]);
 
-		assert_eq!(reader.read(&value_key), Some(para_info));
-		assert_eq!(reader.read(&request_key), Some(request_value));
+		assert_eq!(reader.read(&value_key), Ok(Some(para_info)));
+		assert_eq!(reader.read(&request_key), Ok(Some(request_value)));
 	}
 
 	/// `proof_size` is the SCALE-encoded size of the carried proof — the additional-data

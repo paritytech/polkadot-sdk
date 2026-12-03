@@ -123,8 +123,8 @@ pub fn set(ids: &[u64]) -> Vec<AuraId> {
 struct NoJamState;
 
 impl JamStateReader for NoJamState {
-	fn read(&self, _: &StateKey) -> Option<Vec<u8>> {
-		None
+	fn read(&self, _: &StateKey) -> Result<Option<Vec<u8>>, String> {
+		Ok(None)
 	}
 
 	fn proof_size(&self) -> usize {
