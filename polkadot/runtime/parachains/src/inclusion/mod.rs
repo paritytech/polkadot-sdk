@@ -393,8 +393,10 @@ pub mod pallet {
 
 const LOG_TARGET: &str = "runtime::inclusion";
 
-/// A sender adds at most one root per core per relay block. To retain its newest root from receiver
-/// authoring to the `Requires` check, the window must exceed `max_sender_cores * delay_in_blocks`.
+/// A sender adds at most one root per assigned core per relay block. A receiver lifts to a root at
+/// its relay parent, and the relay chain matches its `Requires` when the candidate is backed on
+/// chain. To keep that root, the window must exceed the most cores a sender can be assigned times
+/// the relay blocks between the receiver's relay parent and that check.
 pub const MAX_PROVIDES_WINDOW_SIZE: u32 = 128;
 
 /// The reason that a candidate's outputs were rejected for.
