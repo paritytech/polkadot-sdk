@@ -476,8 +476,9 @@ impl Client {
 					set_head: false,
 					checkpoint_tail: false,
 					persist_first_evm_block: false,
-					// Not rate-limited: the gap is expected to be small, and it covers blocks
-					// just below the chain head that cannot be queried until it is filled.
+					// Not rate-limited: the gap covers blocks just below the chain head that
+					// cannot be queried until it is filled. It is usually small, but the startup
+					// gap of a node that is catching up can span many blocks.
 					rate_limiter: None,
 				})
 				.await

@@ -360,8 +360,9 @@ pub(crate) struct SubscriptionGapQueue {
 
 impl SubscriptionGapQueue {
 	pub(crate) fn new() -> (Self, mpsc::Receiver<GapFillRequest>) {
-		// Each reconnect produces one gap-fill request for the entire missed range,
-		// so 32 allows for 32 rapid disconnects before the consumer processes any.
+		// The startup gap and each reconnect produce one gap-fill request for the entire missed
+		// range, so 32 allows for the startup gap and 31 rapid disconnects before the consumer
+		// processes any.
 		let (tx, rx) = mpsc::channel(32);
 		(Self { tx, pending: Arc::new(AtomicUsize::new(0)) }, rx)
 	}
@@ -599,9 +600,9 @@ impl Client {
 	/// Subscribe to new blocks, and execute the async closure for each block.
 	///
 	/// For finalized blocks, the heights between a block and the finalized block seen before it
-	/// are queued on the [`SubscriptionGapQueue`]. Before the first block, the finalized block seen
-	/// is the cached latest finalized block, where historic sync starts, so the blocks finalized
-	/// between startup and the first block are backfilled too.
+	/// are queued on the [`SubscriptionGapQueue`]. Before the first block, it is the cached latest
+	/// finalized block, so the blocks finalized between caching it and the first block are
+	/// backfilled too.
 	async fn subscribe_new_blocks<F, Fut>(
 		&self,
 		subscription_type: SubscriptionType,

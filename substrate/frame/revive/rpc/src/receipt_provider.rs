@@ -1787,14 +1787,12 @@ mod tests {
 		let ethereum_hash_a = H256::repeat_byte(2);
 		let receipts_a = indexed_receipts(&block_a, ethereum_hash_a, &[1]);
 		let finalized = MockBlockInfo { hash: H256::repeat_byte(3), number: 1 };
-		let ethereum_hash_finalized = H256::repeat_byte(4);
 		let tx_hash = receipts_a[0].1.transaction_hash;
 
 		provider.insert(&block_a, &receipts_a, &ethereum_hash_a).await?;
 		provider.remove_forks_of_finalized(finalized.number, &finalized.hash).await?;
 
 		assert_eq!(block_rows(&provider, &block_a, ethereum_hash_a).await, [0; 4]);
-		assert_eq!(block_rows(&provider, &finalized, ethereum_hash_finalized).await, [0; 4]);
 		assert_eq!(provider.find_transaction(&tx_hash).await, None);
 		assert_eq!(provider.receipt_by_hash(&tx_hash).await, None);
 		Ok(())
