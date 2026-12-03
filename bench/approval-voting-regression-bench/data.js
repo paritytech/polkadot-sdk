@@ -1,107 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796266570583,
+  "lastUpdate": 1796289468671,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "approval-voting-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "robertvaneerdewijk@gmail.com",
-            "name": "0xRVE",
-            "username": "0xRVE"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "7d525248d594c79dcc5e30217becbd56d2fcda40",
-          "message": "allow Root-originated nested CREATE (#12144)\n\n# Allow Root-originated nested CREATE in pallet-revive\n\nCloses paritytech/contract-issues#279.\n\n## Motivation\n\n`pallet-revive`'s exec stack rejects `Origin::Root` at every constructor\nframe, so `bare_call(RuntimeOrigin::root(), contract_addr, ...)` errors\n`RootNotAllowed` the moment the called contract reaches a\n`CREATE`/`CREATE2` opcode — even though the contract itself is the\nsemantic instantiator.\n\nThe historical reason for the block was that the origin had to fund the\nnew contract's ED. Since the PGAS rework, the ED is freshly minted by\n`T::Deposit::init_contract` and immediately deactivated for issuance\naccounting, so the origin no longer needs to pay it.\n\n## Changes\n\n- **Remove the `RootNotAllowed` ensure** at the start of the constructor\nframe in [`exec.rs`](substrate/frame/revive/src/exec.rs).\n- **EVM CREATE under Root**: when constructing the runtime code's\n`CodeInfo`, substitute the missing origin account with the pallet's own\naccount as a sentinel owner and a zero deposit. Both `charge_deposit`\nand `refund_deposit` short-circuit at amount 0, and the sentinel can't\nbe signed for, so the code can't be removed via the owner-gated path. A\nnew `ContractBlob::from_evm_runtime_code_with_deposit` exposes the\n(owner, deposit) construction explicitly.\n- **`do_terminate` under Root**: the function called\n`origin.account_id()?` and silently failed for Root (the result was\nswallowed by `.ok()` at the SELFDESTRUCT queue site), leaving the\ncontract on-chain after a \"successful\" call. Substitute the missing\norigin with the pallet-account sentinel at the top of the function so\nrefund destination and beneficiary-ED bootstrap don't need to\nspecial-case `Root`.\n\nRoot is still **not** allowed to instantiate directly:\n`instantiate`/`bare_instantiate` continue to gate on\n`T::InstantiateOrigin::ensure_origin` (default `EnsureSigned` →\n`BadOrigin`). The change only unblocks the case where another contract\nsits between Root and the new contract and acts as the instantiator.\nGiving Root its own contract-address attribution is intentionally out of\nscope.\n\n## Test plan\n\nTwo parametrized Solidity tests (Solc and Resolc backends) using a new\n`NestedDeployer` fixture:\n\n- **`root_call_can_create_and_destroy_in_same_tx`** — Root invokes a\ndeployer that creates a child and immediately calls `selfdestruct` on it\n(`only_if_same_tx: true`, EIP-6780). Asserts the child is gone\npost-call.\n- **`root_call_can_create_and_destroy_in_next_block`** — Root creates\nthe child in block N, then in block N+1 calls the child's\n`destroyViaPrecompile` (`ISystem.terminate`, `only_if_same_tx: false`).\nAsserts the child is gone, and that no storage-deposit hold landed on\nthe child or deployer and no EVM upload deposit hit the pallet sentinel.\n\nThe `resolc → solc` combination is omitted because PVM `new` references\na baked-in PVM code hash; a Resolc parent cannot create an EVM child.\nThe runtime has no Root-only path that could bypass this (Root only\nreaches CREATE via an intermediary contract, which is constrained by its\ncompilation backend).\n\nExisting `root_cannot_instantiate{,_with_code}` and `root_can_call`\ncontinue to pass. Full `pallet-revive` suite is green.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Alexander Theißen <alex.theissen@me.com>",
-          "timestamp": "2026-05-27T11:21:50Z",
-          "tree_id": "47b6ec7abd3be0a292ad1f148ba6861fee590a4e",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/7d525248d594c79dcc5e30217becbd56d2fcda40"
-        },
-        "date": 1779890531616,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 63634.22000000001,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 52936.7,
-            "unit": "KiB"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-3",
-            "value": 2.7904070469300017,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution/test-environment",
-            "value": 0.00002377835,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting/test-environment",
-            "value": 0.00002154634,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
-            "value": 0.8078923630299645,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-0",
-            "value": 2.85004983545,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution",
-            "value": 0.00002377835,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 4.455407806852899,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-db",
-            "value": 2.5113551329100012,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-1",
-            "value": 2.8379003110300003,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-2",
-            "value": 2.8546958503500024,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel",
-            "value": 14.65808917085997,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-gather-signatures",
-            "value": 0.005788631160000001,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting",
-            "value": 0.00002154634,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -49499,6 +49400,105 @@ window.BENCHMARK_DATA = {
           {
             "name": "approval-voting-parallel/approval-voting-parallel-0",
             "value": 2.6843774443700026,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "14218860+iulianbarbu@users.noreply.github.com",
+            "name": "Iulian Barbu",
+            "username": "iulianbarbu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "b37eea3d0716516d1a4688af854bed7ba99602a1",
+          "message": "ci: pin parity-publish to a master commit to keep check-publish-compile green after releases (#14040)\n\n`check-publish-compile` failed on master from #14011 until #13971. It\ncan fail again after the next release.\n\n`parity-publish apply --registry` keeps a crate with a pending bump as a\npath dependency, but takes its unbumped dependents from crates.io.\nThose dependents pull the crates.io copy of the bumped crate.\nA crate that uses both copies does not compile: `sc-storage-chain-sync`\nused `sp-state-machine` types directly (local `0.55.1`) and through\n`sc-consensus` and `sc-client-api` (crates.io `0.55.0`).\nThe error is not real, because after a publish all of them resolve to\nthe new version.\n\nThe job is green again since #13971, but only by coincidence. That PR\ngives `sp-core` and `sp-state-machine` a major bump, which bumps almost\nall crates, so none of their dependents come from crates.io.\nThe failure can return when the prdocs are reordered after a release and\nonly patch bumps remain, as happened in #14011.\n\nparitytech/parity-publish#96 fixes the cause: dependents of unpublished\ncrates stay path dependencies.\nIt is merged but not released, so this PR pins parity-publish to that\nmaster commit (`2992ea3`) in all workflows that install it.\nThe pin can go back to a crates.io version when the next release is out,\nbut it is not a must.\n\n---------\n\nSigned-off-by: Iulian Barbu <iulian.barbu@parity.io>",
+          "timestamp": "2026-12-03T07:52:03Z",
+          "tree_id": "89162694dc65c3a1fbbcf9db683bf5b0ae4dd8b6",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/b37eea3d0716516d1a4688af854bed7ba99602a1"
+        },
+        "date": 1796289430241,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 63563.71000000001,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 52944,
+            "unit": "KiB"
+          },
+          {
+            "name": "approval-voting-parallel",
+            "value": 13.881771759829956,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-db",
+            "value": 2.332740237669996,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-3",
+            "value": 2.667917080509999,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution",
+            "value": 0.000024323099999999998,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting/test-environment",
+            "value": 0.000022239949999999997,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-0",
+            "value": 2.6813376769999997,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution/test-environment",
+            "value": 0.000024323099999999998,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-2",
+            "value": 2.695673614110001,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
+            "value": 0.8321915721899616,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-gather-signatures",
+            "value": 0.0054940294200000045,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting",
+            "value": 0.000022239949999999997,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-1",
+            "value": 2.6664175489299993,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 4.427128811022933,
             "unit": "seconds"
           }
         ]
