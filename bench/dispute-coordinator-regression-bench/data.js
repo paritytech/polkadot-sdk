@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796289580398,
+  "lastUpdate": 1796301568829,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "egor@parity.io",
-            "name": "Egor_P",
-            "username": "EgorPopelyaev"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "314a1667a9fdd4abbea18a737ad3610bf952d8ac",
-          "message": "[Release|CI/CD] Add handling of the cancelation case and message to release eng room to the Publish crates flow (#12168)\n\nThis PR's adds functionality to push post-crates-release branch not only\non failure but also on cancelation for the case if release took more\nthen 6 hours and flow was canceled + it will send e message to rel eng\nchat notifying that flow failed/canceled",
-          "timestamp": "2026-05-25T12:41:42Z",
-          "tree_id": "52a85ab21a0dca104c19603e0ecc3041833c750c",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/314a1667a9fdd4abbea18a737ad3610bf952d8ac"
-        },
-        "date": 1779720938964,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.0025877046600000014,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009295556829999977,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.009838768099999992,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-distribution",
             "value": 0.009431679399999981,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "nasihudeen04@gmail.com",
+            "name": "Nasihudeen Jimoh",
+            "username": "Kanasjnr"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "bd8c307182f4f5b926679e53aa42775ccf01cc9d",
+          "message": "parachains/disputes: remove the dead ValidatorSetCounts storage item (#13514)\n\n`ValidatorSetCounts` in the slashing pallet is dead: nothing reads or\nwrites it anywhere in the codebase. `ValidatorSetCount`, the value it\nwould cache, is always computed fresh from session info or the key\nownership proof instead.\n\nRelated: #13507\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-03T10:12:13Z",
+          "tree_id": "14e4c37724d2b895be5aff2d4812ce341af10a81",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/bd8c307182f4f5b926679e53aa42775ccf01cc9d"
+        },
+        "date": 1796301530422,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.00252511467,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010027501910000007,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009268812229999979,
             "unit": "seconds"
           }
         ]
