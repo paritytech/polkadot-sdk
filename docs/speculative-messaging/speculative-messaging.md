@@ -351,11 +351,16 @@ struct LossyRead {
   budget.
 - The inherent's weight covers one register publish per inbound channel item and one send per
   register read. Its encoded bytes count toward the PoV size.
+- Lifts sit in the PoV outside the block, so the inherent also reserves `proof_size` for them,
+  using the Appendix A bounds: 3,660 B per stream it reads, 8 B per source and 2 B once. The
+  reservation is Mandatory weight that is never refunded. Import rejects the block if the
+  inherent's weight plus the reservation exceeds the budget. A block that reads no streams
+  reserves nothing.
 - `create_inherent` truncates each item just before its first inadmissible leaf and drops any items
-  left empty. It then trims what's left to fit the weight budget and the remaining Mandatory block
-  length.
+  left empty. It then trims what's left to fit the weight budget, lift reservation included, and
+  the remaining Mandatory block length.
 - The runtime's maximum block `proof_size` must leave enough room under the JAM work-package limit
-  for the lifts of `MaxTouchedStreams` streams and for resubmission data.
+  for resubmission data.
 
 ### Refine Validation (`jam_validate_block`)
 
