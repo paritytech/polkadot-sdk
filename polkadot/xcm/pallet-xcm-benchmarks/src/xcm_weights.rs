@@ -14,7 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with Polkadot.  If not, see <http://www.gnu.org/licenses/>.
 
-//! Utilities for weighing assets and XCM messages from the XCM pallet benchmarks. Naturally, each
+//! Utilities for weighing XCM messages and assets, used in the XCM pallet benchmarks. Naturally, each
 //! runtime would have its own implementation of these utilities, as the weights for each asset type
 //! may differ. This module attempts to provide a generic implementation that can be used across
 //! different runtimes.
@@ -33,19 +33,20 @@ use xcm::latest::{prelude::*, AssetTransferFilter};
 
 /// Generic (non-asset loop) XCM instructions.
 pub trait XcmGenericWeightInfo {
-	fn query_response() -> Weight;
-	fn transact() -> Weight;
-	fn clear_origin() -> Weight;
-	fn descend_origin() -> Weight;
-	fn report_error() -> Weight;
 	fn report_holding() -> Weight;
 	fn buy_execution() -> Weight;
 	fn pay_fees() -> Weight;
+	fn asset_claimer() -> Weight;
+	fn query_response() -> Weight;
+	fn transact() -> Weight;
 	fn refund_surplus() -> Weight;
 	fn set_error_handler() -> Weight;
 	fn set_appendix() -> Weight;
 	fn clear_error() -> Weight;
-	fn asset_claimer() -> Weight;
+	fn descend_origin() -> Weight;
+	fn execute_with_origin() -> Weight;
+	fn clear_origin() -> Weight;
+	fn report_error() -> Weight;
 	fn claim_asset() -> Weight;
 	fn trap() -> Weight;
 	fn subscribe_version() -> Weight;
@@ -59,26 +60,25 @@ pub trait XcmGenericWeightInfo {
 	fn expect_pallet() -> Weight;
 	fn report_transact_status() -> Weight;
 	fn clear_transact_status() -> Weight;
-	fn universal_origin() -> Weight;
-	fn set_fees_mode() -> Weight;
 	fn set_topic() -> Weight;
 	fn clear_topic() -> Weight;
-	fn alias_origin() -> Weight;
+	fn set_fees_mode() -> Weight;
 	fn unpaid_execution() -> Weight;
-	fn execute_with_origin() -> Weight;
+	fn alias_origin() -> Weight;
+	fn universal_origin() -> Weight;
 	fn exchange_asset() -> Weight;
 }
 
 /// Fungible (Asset-heavy) XCM instructions.
 pub trait XcmFungibleWeightInfo {
 	fn withdraw_asset() -> Weight;
-	fn reserve_asset_deposited() -> Weight;
-	fn receive_teleported_asset() -> Weight;
 	fn transfer_asset() -> Weight;
 	fn transfer_reserve_asset() -> Weight;
+	fn reserve_asset_deposited() -> Weight;
+	fn initiate_reserve_withdraw() -> Weight;
+	fn receive_teleported_asset() -> Weight;
 	fn deposit_asset() -> Weight;
 	fn deposit_reserve_asset() -> Weight;
-	fn initiate_reserve_withdraw() -> Weight;
 	fn initiate_teleport() -> Weight;
 	fn initiate_transfer() -> Weight;
 }
@@ -107,9 +107,6 @@ pub trait AssetMatcher {
 }
 
 /// Runtime-pluggable strategy for weighing both `Assets` and `AssetFilter`.
-///
-/// Runtime integration provides one type implementing this trait and can
-/// override either path independently while keeping a single integration point.
 pub trait AssetWeigher {
 	fn weigh_assets(assets: &Assets, weight: Weight) -> Weight;
 	fn weigh_asset_filter(assets: &AssetFilter, weight: Weight) -> Weight;
@@ -157,14 +154,8 @@ impl<M: AssetMatcher> AssetWeigher for MatchedAssetWeigher<M> {
 /// - `max_assets_into_holding()` is used to bound non-fungible wild matches (worst case is `2 ×
 ///   max_assets_into_holding` assets in holding).
 pub trait AssetFilterCountWeigher {
-	/// Max number of recognized assets by implementing runtime
-	/// Relay chains only understand Native token while,
-	/// Asset Hubs can understand multiple assets, including maybe ERC20s.
 	fn max_assets() -> u64;
 	fn max_assets_into_holding() -> u64;
-
-	/// If no asset(s) are included in Instruction,
-	/// Defaults to this value, but can be overridden by runtime to a different value
 	fn minimum_asset_count() -> u64 {
 		0
 	}
@@ -187,7 +178,7 @@ impl AssetsWeigher for UniformAssetsWeigher {
 	}
 }
 
-/// Count-based [`AssetWeigher`] built from count/filter and list weighers.
+/// Count-based [`AssetWeigher`] built from count and assets weighers.
 pub struct CountBasedAssetsAndFilterWeigher<C, A = UniformAssetsWeigher>(
 	core::marker::PhantomData<(C, A)>,
 );
@@ -221,7 +212,7 @@ where
 	}
 }
 
-/// Unified configuration for the default [`XcmWeightInfo`] adapter.
+/// Unified configuration for a default [`XcmWeightInfo`] adapter.
 ///
 /// Default behavior:
 /// - fungible instructions scale by configured `AssetWeigher`,
