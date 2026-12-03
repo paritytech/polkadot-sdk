@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796265559858,
+  "lastUpdate": 1796288550956,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -276287,6 +276287,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 2399759017,
             "range": "± 19576297",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "14218860+iulianbarbu@users.noreply.github.com",
+            "name": "Iulian Barbu",
+            "username": "iulianbarbu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "b37eea3d0716516d1a4688af854bed7ba99602a1",
+          "message": "ci: pin parity-publish to a master commit to keep check-publish-compile green after releases (#14040)\n\n`check-publish-compile` failed on master from #14011 until #13971. It\ncan fail again after the next release.\n\n`parity-publish apply --registry` keeps a crate with a pending bump as a\npath dependency, but takes its unbumped dependents from crates.io.\nThose dependents pull the crates.io copy of the bumped crate.\nA crate that uses both copies does not compile: `sc-storage-chain-sync`\nused `sp-state-machine` types directly (local `0.55.1`) and through\n`sc-consensus` and `sc-client-api` (crates.io `0.55.0`).\nThe error is not real, because after a publish all of them resolve to\nthe new version.\n\nThe job is green again since #13971, but only by coincidence. That PR\ngives `sp-core` and `sp-state-machine` a major bump, which bumps almost\nall crates, so none of their dependents come from crates.io.\nThe failure can return when the prdocs are reordered after a release and\nonly patch bumps remain, as happened in #14011.\n\nparitytech/parity-publish#96 fixes the cause: dependents of unpublished\ncrates stay path dependencies.\nIt is merged but not released, so this PR pins parity-publish to that\nmaster commit (`2992ea3`) in all workflows that install it.\nThe pin can go back to a crates.io version when the next release is out,\nbut it is not a must.\n\n---------\n\nSigned-off-by: Iulian Barbu <iulian.barbu@parity.io>",
+          "timestamp": "2026-12-03T07:52:03Z",
+          "tree_id": "89162694dc65c3a1fbbcf9db683bf5b0ae4dd8b6",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/b37eea3d0716516d1a4688af854bed7ba99602a1"
+        },
+        "date": 1796288513099,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 4542880,
+            "range": "± 59100",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 329270,
+            "range": "± 4409",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 4642736,
+            "range": "± 55380",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 405486,
+            "range": "± 3805",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 5326821,
+            "range": "± 28093",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 962519,
+            "range": "± 11287",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 11480219,
+            "range": "± 78196",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 5351510,
+            "range": "± 77277",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 48838332,
+            "range": "± 701344",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 41008045,
+            "range": "± 214099",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 390532467,
+            "range": "± 4417980",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 314537031,
+            "range": "± 2734777",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 2796660528,
+            "range": "± 44810451",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 2503491498,
+            "range": "± 24786839",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 3840431,
+            "range": "± 54599",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 2172682,
+            "range": "± 16431",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 4057580,
+            "range": "± 64556",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 2227394,
+            "range": "± 20244",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 4772731,
+            "range": "± 42458",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2614077,
+            "range": "± 18822",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 8683268,
+            "range": "± 80400",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 6166631,
+            "range": "± 67608",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 41509927,
+            "range": "± 398256",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 42860935,
+            "range": "± 269426",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 368444603,
+            "range": "± 3727961",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 318154973,
+            "range": "± 5089388",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 2870901108,
+            "range": "± 40202074",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 2619007820,
+            "range": "± 40032934",
             "unit": "ns/iter"
           }
         ]
