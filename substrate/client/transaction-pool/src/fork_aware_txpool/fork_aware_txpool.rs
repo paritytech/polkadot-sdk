@@ -1259,14 +1259,14 @@ where
 			// The existing view was not built along this tree route, so it is missing the
 			// transactions from the retracted blocks.
 			if !tree_route.retracted().is_empty() {
-				let included = future::join_all(
+				let enacted_txs = future::join_all(
 					tree_route.enacted().iter().map(|block| self.fetch_block_transactions(block)),
 				)
 				.await
 				.into_iter()
 				.flatten()
 				.collect();
-				self.resubmit_retracted_transactions(&view, tree_route, &included).await;
+				self.resubmit_retracted_transactions(&view, tree_route, &enacted_txs).await;
 			}
 			return;
 		}
@@ -1771,12 +1771,12 @@ where
 
 	/// Resubmits transactions from the retracted blocks of the given tree route to the given view.
 	///
-	/// Transactions in `included` were included on the enacted path and are skipped.
+	/// Transactions in `enacted_txs` were included on the enacted path and are skipped.
 	async fn resubmit_retracted_transactions(
 		&self,
 		view: &View<ChainApi>,
 		tree_route: &TreeRoute<Block>,
-		included: &HashSet<ExtrinsicHash<ChainApi>>,
+		enacted_txs: &HashSet<ExtrinsicHash<ChainApi>>,
 	) {
 		let mut resubmit_transactions = Vec::new();
 		let mut unknown_transactions = HashMap::new();
@@ -1803,7 +1803,7 @@ where
 
 			let txs = block_transactions.into_iter().map(|tx| (self.hash_of(&tx), tx)).filter(
 				|(tx_hash, _)| {
-					let contains = included.contains(&tx_hash);
+					let contains = enacted_txs.contains(&tx_hash);
 
 					// need to count all transactions, not just filtered, here
 					resubmitted_to_report += 1;
@@ -1837,7 +1837,7 @@ where
 				.report(|metrics| metrics.resubmitted_retracted_txs.inc_by(resubmitted_to_report));
 		}
 
-		let validated = view
+		let not_in_mempool = view
 			.pool
 			.resubmit_at(&view.at, resubmit_transactions, ValidateTransactionPriority::Maintained)
 			.await
@@ -1849,7 +1849,7 @@ where
 			})
 			.collect();
 
-		self.insert_retracted_into_mempool(view, validated).await;
+		self.insert_retracted_into_mempool(view, not_in_mempool).await;
 	}
 
 	/// Adds transactions from retracted blocks that were unknown to the mempool, so they compete
