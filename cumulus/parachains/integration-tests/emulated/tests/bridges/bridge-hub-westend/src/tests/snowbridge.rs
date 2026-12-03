@@ -360,29 +360,16 @@ fn send_eth_asset_from_asset_hub_to_ethereum_and_back() {
 
 	BridgeHubWestend::execute_with(|| {
 		type RuntimeEvent = <BridgeHubWestend as Chain>::RuntimeEvent;
-		type RuntimeOrigin = <BridgeHubWestend as Chain>::RuntimeOrigin;
 
 		// Set the gateway. This is needed because new fixtures use a different gateway address.
-		assert_ok!(<BridgeHubWestend as Chain>::System::set_storage(
-			RuntimeOrigin::root(),
-			vec![(
-				EthereumGatewayAddress::key().to_vec(),
-				sp_core::H160(hex!("87d1f7fdfEe7f651FaBc8bFCB6E086C278b77A7d")).encode(),
-			)],
-		));
+		set_ethereum_gateway_for_native_eth_fixture();
 
 		// Construct SendToken message and sent to inbound queue
 		let fixture = make_send_native_eth_message();
 		let delivery_cost =
 			EthereumInboundQueue::calculate_delivery_cost(fixture.event.encode().len() as u32);
-		let relayer_balance_before =
-			<BridgeHubWestend as BridgeHubWestendPallet>::Balances::free_balance(
-				BridgeHubWestendSender::get(),
-			);
-		let sovereign_balance_before =
-			<BridgeHubWestend as BridgeHubWestendPallet>::Balances::free_balance(
-				assethub_sovereign.clone(),
-			);
+		let relayer_balance_before = bridge_hub_balance(&BridgeHubWestendSender::get());
+		let sovereign_balance_before = bridge_hub_balance(&assethub_sovereign);
 
 		assert_ok!(send_inbound_message(fixture));
 
@@ -394,23 +381,9 @@ fn send_eth_asset_from_asset_hub_to_ethereum_and_back() {
 			]
 		);
 
-		let fee_burned = BridgeHubWestend::events()
-			.iter()
-			.find_map(|event| match event {
-				RuntimeEvent::EthereumInboundQueue(
-					snowbridge_pallet_inbound_queue::Event::MessageReceived { fee_burned, .. },
-				) => Some(*fee_burned),
-				_ => None,
-			})
-			.expect("inbound message received");
-		let relayer_balance_after =
-			<BridgeHubWestend as BridgeHubWestendPallet>::Balances::free_balance(
-				BridgeHubWestendSender::get(),
-			);
-		let sovereign_balance_after =
-			<BridgeHubWestend as BridgeHubWestendPallet>::Balances::free_balance(
-				assethub_sovereign.clone(),
-			);
+		let fee_burned = inbound_fee_burned(1).expect("inbound message received");
+		let relayer_balance_after = bridge_hub_balance(&BridgeHubWestendSender::get());
+		let sovereign_balance_after = bridge_hub_balance(&assethub_sovereign);
 
 		assert_eq!(relayer_balance_after, relayer_balance_before + delivery_cost);
 		assert_eq!(sovereign_balance_after, sovereign_balance_before - fee_burned - delivery_cost);
@@ -516,54 +489,20 @@ fn send_eth_asset_from_ethereum_with_empty_asset_hub_sovereign_preserves_livenes
 
 	BridgeHubWestend::execute_with(|| {
 		type RuntimeEvent = <BridgeHubWestend as Chain>::RuntimeEvent;
-		type RuntimeOrigin = <BridgeHubWestend as Chain>::RuntimeOrigin;
 
-		assert_ok!(<BridgeHubWestend as BridgeHubWestendPallet>::Balances::force_set_balance(
-			RuntimeOrigin::root(),
-			sp_runtime::MultiAddress::Id(assethub_sovereign.clone()),
-			0,
-		));
-		assert_ok!(<BridgeHubWestend as Chain>::System::set_storage(
-			RuntimeOrigin::root(),
-			vec![(
-				EthereumGatewayAddress::key().to_vec(),
-				sp_core::H160(hex!("87d1f7fdfEe7f651FaBc8bFCB6E086C278b77A7d")).encode(),
-			)],
-		));
+		set_bridge_hub_balance(assethub_sovereign.clone(), 0);
+		set_ethereum_gateway_for_native_eth_fixture();
 
 		let fixture = make_send_native_eth_message();
-		let relayer_balance_before =
-			<BridgeHubWestend as BridgeHubWestendPallet>::Balances::free_balance(
-				BridgeHubWestendSender::get(),
-			);
+		let relayer_balance_before = bridge_hub_balance(&BridgeHubWestendSender::get());
 
 		assert_ok!(send_inbound_message(fixture));
 
-		let fee_burned = BridgeHubWestend::events()
-			.iter()
-			.find_map(|event| match event {
-				RuntimeEvent::EthereumInboundQueue(
-					snowbridge_pallet_inbound_queue::Event::MessageReceived {
-						nonce,
-						fee_burned,
-						..
-					},
-				) if *nonce == 1 => Some(*fee_burned),
-				_ => None,
-			})
-			.expect("inbound message received");
-		let relayer_balance_after =
-			<BridgeHubWestend as BridgeHubWestendPallet>::Balances::free_balance(
-				BridgeHubWestendSender::get(),
-			);
+		let fee_burned = inbound_fee_burned(1).expect("inbound message received");
+		let relayer_balance_after = bridge_hub_balance(&BridgeHubWestendSender::get());
 
 		assert_eq!(relayer_balance_after, relayer_balance_before - fee_burned);
-		assert_eq!(
-			<BridgeHubWestend as BridgeHubWestendPallet>::Balances::free_balance(
-				assethub_sovereign.clone()
-			),
-			0
-		);
+		assert_eq!(bridge_hub_balance(&assethub_sovereign), 0);
 		assert_expected_events!(
 			BridgeHubWestend,
 			vec![
@@ -604,29 +543,13 @@ fn send_eth_asset_from_ethereum_fails_when_relayer_cannot_front_fee() {
 	BridgeHubWestend::fund_accounts(vec![(assethub_sovereign, INITIAL_FUND)]);
 
 	BridgeHubWestend::execute_with(|| {
-		type RuntimeOrigin = <BridgeHubWestend as Chain>::RuntimeOrigin;
-		type Runtime = <BridgeHubWestend as Chain>::Runtime;
-
 		// Set the Ethereum gateway so the envelope passes the gateway check.
-		assert_ok!(<BridgeHubWestend as Chain>::System::set_storage(
-			RuntimeOrigin::root(),
-			vec![(
-				EthereumGatewayAddress::key().to_vec(),
-				sp_core::H160(hex!("87d1f7fdfEe7f651FaBc8bFCB6E086C278b77A7d")).encode(),
-			)],
-		));
+		set_ethereum_gateway_for_native_eth_fixture();
 
 		// Drain the relayer so it cannot front the teleported fee.
-		assert_ok!(<BridgeHubWestend as BridgeHubWestendPallet>::Balances::force_set_balance(
-			RuntimeOrigin::root(),
-			sp_runtime::MultiAddress::Id(BridgeHubWestendSender::get()),
-			0,
-		));
+		set_bridge_hub_balance(BridgeHubWestendSender::get(), 0);
 
-		let channel_id = snowbridge_core::ChannelId::from(hex!(
-			"c173fac324158e77fb5840738a1a541f633cbec8884c6a601c567d2b376a0539"
-		));
-		assert_eq!(snowbridge_pallet_inbound_queue::Nonce::<Runtime>::get(channel_id), 0);
+		assert_eq!(native_eth_fixture_channel_nonce(), 0);
 
 		let fixture = make_send_native_eth_message();
 
@@ -636,7 +559,7 @@ fn send_eth_asset_from_ethereum_fails_when_relayer_cannot_front_fee() {
 
 		// The nonce did not advance, so the channel is not stalled and a funded relayer can
 		// resubmit the same message.
-		assert_eq!(snowbridge_pallet_inbound_queue::Nonce::<Runtime>::get(channel_id), 0);
+		assert_eq!(native_eth_fixture_channel_nonce(), 0);
 	});
 }
 
