@@ -17,7 +17,8 @@
 use inflector::Inflector;
 use quote::format_ident;
 
-/// Name, reserved for, the generic parameter that the generated `GetWeight` impl uses for the weight provider.
+/// Name, reserved for, the generic parameter that the generated `GetWeight` impl uses for the
+/// weight provider.
 const WEIGHT_INFO_PROVIDER: &str = "__XcmWeightInfoProvider";
 
 /// Path of the `xcm` crate as seen from the crate using the derive (`crate` inside `staging-xcm`).
