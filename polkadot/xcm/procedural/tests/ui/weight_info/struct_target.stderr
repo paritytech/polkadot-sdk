@@ -1,4 +1,4 @@
-error: structs are not supported by 'derive(XcmWeightInfo)'
+error: structs are not supported by 'derive(XcmWeightInfoTrait)'
   --> tests/ui/weight_info/struct_target.rs:20:1
    |
 20 | struct NotAnEnum;
