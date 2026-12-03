@@ -145,18 +145,6 @@ impl Metrics {
 }
 
 impl Inner {
-	/// Bucket bounds for the tick duration, in seconds. Above the last one a tick overran.
-	const TICK_DURATION_BUCKETS: [f64; 16] =
-		[0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.65, 0.7, 0.8, 1.0, 1.2, 1.5, 2.0];
-	/// Bucket bounds for the fetch of a market, in seconds.
-	const MARKET_FETCH_DURATION_BUCKETS: [f64; 12] =
-		[0.025, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.6, 0.8, 1.0, 1.2, 1.8];
-	/// Bucket bounds for the time to open a connection, in seconds.
-	const CONNECTION_DURATION_BUCKETS: [f64; 7] = [0.05, 0.1, 0.2, 0.4, 0.8, 1.0, 1.2];
-	/// Bucket bounds for the age of a report provided to an inherent, in seconds.
-	const REPORT_AGE_BUCKETS: [f64; 14] =
-		[0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 20.0, 30.0, 60.0];
-
 	fn register(registry: &Registry) -> Result<Self, PrometheusError> {
 		Ok(Self {
 			ticks: register(
@@ -172,7 +160,10 @@ impl Inner {
 						"substrate_price_oracle_tick_duration_seconds",
 						"Duration of the ticks that fetched the markets",
 					)
-					.buckets(Self::TICK_DURATION_BUCKETS.to_vec()),
+					// Above the last bucket a tick overran.
+					.buckets(vec![
+						0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0, 1.2, 1.5, 2.0,
+					]),
 				)?,
 				registry,
 			)?,
@@ -195,7 +186,9 @@ impl Inner {
 						"Time from the start of a tick until the responses of a market were \
 						delivered for parsing, by market. Failed fetches are not recorded",
 					)
-					.buckets(Self::MARKET_FETCH_DURATION_BUCKETS.to_vec()),
+					.buckets(vec![
+						0.025, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.6, 0.8, 1.0, 1.2, 1.8,
+					]),
 					&["market"],
 				)?,
 				registry,
@@ -246,7 +239,9 @@ impl Inner {
 						at that moment minus the timestamp of the report, which is the clock of \
 						the signer.",
 					)
-					.buckets(Self::REPORT_AGE_BUCKETS.to_vec()),
+					.buckets(vec![
+						0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 20.0, 30.0, 60.0,
+					]),
 				)?,
 				registry,
 			)?,
@@ -258,7 +253,7 @@ impl Inner {
 						result: ok, error, or cancelled when the request ended first. Its count \
 						stays flat while connections are reused",
 					)
-					.buckets(Self::CONNECTION_DURATION_BUCKETS.to_vec()),
+					.buckets(vec![0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.8, 1.0, 1.2]),
 					&["host", "result"],
 				)?,
 				registry,
