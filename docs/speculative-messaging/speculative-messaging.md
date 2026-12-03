@@ -67,7 +67,7 @@ Peak bagging `bag(peaks)`
 - One peak: The peak hash itself.
 - Multiple peaks: Initialize `acc` to the lowest peak, then iterate upward through each higher peak
   `P` via `acc = H(0x03 ‖ acc ‖ P)`. Note that `acc` (the right side) comes first. This reverses the
-  usual `left ‖ right` order on purpose to match `bagging_peaks_hashes` in `mmr_lib` v0.8.3.
+  usual `left ‖ right` order on purpose to match `bagging_peaks_hashes` in `mmr_lib`.
 
 ### Stream Identifiers
 
@@ -109,7 +109,7 @@ chains. A chain cannot open a channel to itself.
   - If `n2 == n1`, `connecting_nodes` must be empty. This is the identity proof.
   - It is invalid if `n2 < n1`, or if `n2 == n1` but there are nodes, or if `n2 > 2^48`.
   - When `n1 == 0`, `connecting_nodes` is just the MMR peaks at `n2` highest first. Otherwise it
-    follows the ancestry proof from `mmr_lib` 0.8.3, with the peaks to the right of the old frontier
+    follows the ancestry proof from `mmr_lib`, with the peaks to the right of the old frontier
     bagged into a single node (see `MmrExtensionProof::calculate_root`).
 
 ## 3. JAM Parachain Service Integration
@@ -256,12 +256,13 @@ accepts.
 
 ### Runtime API (`SpecMsgApi` v1)
 
-Defined in `cumulus-primitives-core`. Runtimes that do not expose this API have offchain messaging
-disabled.
+Defined in `cumulus-primitives-spec-messaging`, next to the types it returns. Runtimes that do not
+expose this API have offchain messaging disabled.
 
 ```rust
 trait SpecMsgApi {
   fn outbound_messages() -> Vec<(StreamId, Vec<Payload>)>;
+  fn outbound_frontiers() -> Vec<(StreamId, MmrFrontier)>;
   fn consumed_streams() -> ConsumedStreams;
   fn max_touched_streams() -> u32;
   fn consumption_record() -> ConsumptionRecord;
@@ -286,6 +287,8 @@ struct Interval {
 
 - `outbound_messages()` returns every stream written during the block in key order, with payloads in
   position order.
+- `outbound_frontiers()` returns the frontier of every stream in the `StreamsRoot` trie after the
+  block's sends, in key order. A node without earlier state seeds its archive from it.
 - `outbound_up_to()` exposes the latest applied `up_to` for every outbound lane A is not done with,
   so archive nodes can prune acknowledged payloads at finalized blocks while keeping the frontier
   to serve proofs.
@@ -302,15 +305,16 @@ struct Interval {
 
 ### Outbound Finalization (`on_finalize`)
 
-1. While the block runs, `send` adds each payload to a pending list kept in memory. A payload's
+1. While the block runs, `send` appends each payload to a per-stream storage entry. These entries
+   stay in the block's post-state, so `outbound_messages()` at a block hash can read them. The next
+   block clears them at its first send or its `on_initialize`, whichever comes first. A payload's
    position is `frontier.leaf_count + pending_index`.
 2. In `on_finalize`, the pallet:
   - publishes any changed registers
   - computes updated `MmrRoot`s
   - updates the `StreamsRoot` trie
   - emits the `SPMS` consensus digest
-  - updates stored frontiers
-  - populates `outbound_messages()`.
+  - updates stored frontiers.
 
 3. Callers pay the weight for their append and trie path updates. Any runtime-level per-block send
    cap must exclude sends triggered by the messaging inherent and register publications.
@@ -351,11 +355,16 @@ struct LossyRead {
   budget.
 - The inherent's weight covers one register publish per inbound channel item and one send per
   register read. Its encoded bytes count toward the PoV size.
+- Lifts sit in the PoV outside the block, so the inherent also reserves `proof_size` for them,
+  using the Appendix A bounds: 3,660 B per stream it reads, 8 B per source and 2 B once. The
+  reservation is Mandatory weight that is never refunded. Import rejects the block if the
+  inherent's weight plus the reservation exceeds the budget. A block that reads no streams
+  reserves nothing.
 - `create_inherent` truncates each item just before its first inadmissible leaf and drops any items
-  left empty. It then trims what's left to fit the weight budget and the remaining Mandatory block
-  length.
+  left empty. It then trims what's left to fit the weight budget, lift reservation included, and
+  the remaining Mandatory block length.
 - The runtime's maximum block `proof_size` must leave enough room under the JAM work-package limit
-  for the lifts of `MaxTouchedStreams` streams and for resubmission data.
+  for resubmission data.
 
 ### Refine Validation (`jam_validate_block`)
 
@@ -448,9 +457,10 @@ authenticity under `under`.
 - Serving nodes archive `outbound_messages()` for every imported block across all forks, verifying
   the recomputed `StreamsRoot` against the block's `SPMS` digest. Nodes serve verified blocks
   immediately without waiting for JAM accumulation.
-- If a node lacks historical data (e.g., after warp sync), it fetches missing leaves from peer
-  servers on its own chain, verifies them against its own digests, and responds with
-  `OutsideHorizon` until caught up.
+- A node that lacks earlier state (e.g., after warp sync) seeds its archive from
+  `outbound_frontiers()` at its latest finalized block. It then fetches the retained leaves below
+  those frontiers from peer servers on its own chain, verifies them against its own digests, and
+  responds with `OutsideHorizon` for them until caught up.
 - Archive nodes must retain:
   - All roots in their chain's settlement ring at the latest finalized JAM block, plus all
     `StreamsRoot`s for archived blocks above finalized height (and trie nodes needed to serve
