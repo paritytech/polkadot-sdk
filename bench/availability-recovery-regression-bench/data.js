@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796235322401,
+  "lastUpdate": 1796259579632,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "git@kchr.de",
-            "name": "Bastian Köcher",
-            "username": "bkchr"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "828e52d33e5ab20fa49ba660e0ca4771e7e0d554",
-          "message": "pallet-referenda: Check before decrement deciding count (#12203)\n\nThis ensures when a referendum is canceled or killed that we check if it\nwas deciding before decrementing the deciding counter.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-27T22:57:59Z",
-          "tree_id": "4c791464c8a4f1f6874fa16b5ed8700919cbb7f5",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/828e52d33e5ab20fa49ba660e0ca4771e7e0d554"
-        },
-        "date": 1779930369849,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.13540343246666664,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.340157110666665,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.12783639679999997,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@novami.cz",
+            "name": "Michal Novák",
+            "username": "novami"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "ae669b30f517d3d1202b902528c5f4afa0d358fb",
+          "message": "sc-client-db: keep justifications of pinned displaced blocks (#14062)\n\n# Description\n\nFixes #14009.\n\n`prune_displaced_branches` copied only the body of a pinned displaced\nblock into the pinned blocks cache before pruning it. Its justifications\nwere deleted from the database, so `justifications` returned `None` for\na block that was still pinned.\n\nThey are now cached the same way `prune_blocks` already does it.\n\n## Integration\n\nNo API changes.\n\n## Review Notes\n\nThe new test `pinned_displaced_block_keeps_justifications` fails without\nthe change.\n\n---------\n\nCo-authored-by: Sebastian Kunert <mail@skunert.dev>",
+          "timestamp": "2026-12-02T21:38:59Z",
+          "tree_id": "a812aa86eadc891b5d3bdcd642059966e59972f0",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/ae669b30f517d3d1202b902528c5f4afa0d358fb"
+        },
+        "date": 1796259550815,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.12375872080000001,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 11.125058599866666,
             "unit": "seconds"
           }
         ]
