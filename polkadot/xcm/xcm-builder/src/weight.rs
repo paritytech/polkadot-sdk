@@ -340,7 +340,8 @@ pub struct UsingComponents<
 	OnUnbalanced: OnUnbalancedT<Credit<AccountId, Fungible>>,
 > {
 	/// The weight paid for and not yet refunded: all the weight bought through `buy_weight` minus
-	/// all the weight given back through `refund_weight`.
+	/// all the weight given back through `refund_weight`. Weight is given back only along with a
+	/// non-zero refund.
 	///
 	/// Refunds are priced against it: refunding `surplus` gives back
 	/// `fee(weight_held) - fee(weight_held - surplus)`, so that the trader always keeps the fee of
@@ -419,10 +420,13 @@ where
 		let remaining_weight = self.weight_held.saturating_sub(surplus);
 		let amount = WeightToFee::weight_to_fee(&self.weight_held)
 			.saturating_sub(WeightToFee::weight_to_fee(&remaining_weight));
-		self.weight_held = remaining_weight;
 		let refund = self.fee_held.extract(amount);
 		tracing::trace!(target: "xcm::weight", ?amount, "UsingComponents::refund_weight");
 		if refund.peek() != Zero::zero() {
+			// The surplus stops being held only when it is refunded. A surplus refunded with
+			// nothing stays held: the executor offers it again, as it was not refunded, and it is
+			// then priced against the whole weight held.
+			self.weight_held = remaining_weight;
 			Some(AssetsInHolding::new_from_fungible_credit(
 				AssetId(AssetIdValue::get()),
 				Box::new(refund),

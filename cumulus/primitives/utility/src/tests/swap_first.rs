@@ -379,7 +379,13 @@ fn refunded_amount(refund: &Option<AssetsInHolding>) -> Balance {
 		.unwrap_or(0)
 }
 
-/// Buys `bought` with `CLIENT_ASSET`, paying exactly its fee, then refunds each surplus in turn.
+/// Buys `bought` with `CLIENT_ASSET`, paying exactly its fee, then refunds each new surplus in
+/// turn.
+///
+/// Surplus is offered like `XcmExecutor::refund_surplus` does: each time, all the surplus not yet
+/// refunded is offered, so a surplus refunded with nothing is offered again with the next one.
+/// Any refund counts the whole surplus offered as refunded, as the executor accrues all of it to
+/// `total_refunded`.
 ///
 /// Returns the amount refunded for each surplus. Checks after each step that the trader keeps the
 /// fee of the weight it still holds and that no asset is minted or burnt.
@@ -398,10 +404,15 @@ fn buy_then_refund_with_max_fee(bought: Weight, surpluses: &[Weight]) -> Vec<Bal
 	assert_eq!(trader.weight_held, bought);
 
 	// Refunded credit is burnt when dropped, keep it until issuance is checked.
+	let mut not_refunded = Weight::zero();
 	let refunds: Vec<_> = surpluses
 		.iter()
 		.map(|surplus| {
-			let refund = trader.refund_weight(*surplus, &xcm_context());
+			not_refunded = not_refunded.saturating_add(*surplus);
+			let refund = trader.refund_weight(not_refunded, &xcm_context());
+			if refund.is_some() {
+				not_refunded = Weight::zero();
+			}
 			assert_eq!(trader.fee_held.peek(), max_fee(trader.weight_held));
 			refund
 		})
@@ -450,7 +461,7 @@ fn max_fee_surplus_in_dimension_that_does_not_set_the_fee_refunds_nothing() {
 }
 
 #[test]
-fn max_fee_surplus_worth_nothing_is_no_longer_held() {
+fn max_fee_surplus_worth_nothing_stays_held() {
 	setup_pool(CLIENT_ASSET, 1000, TARGET_ASSET, 1000);
 	setup_pool(TARGET_ASSET, 1000, CLIENT_ASSET, 1000);
 	let bought = Weight::from_parts(100, 60);
@@ -459,12 +470,13 @@ fn max_fee_surplus_worth_nothing_is_no_longer_held() {
 	trader
 		.buy_weight(bought, create_holding_asset(CLIENT_ASSET, max_fee(bought)), &xcm_context())
 		.unwrap();
-	// The surplus is worth nothing while ref time sets the fee, but it is not used either.
+	// The surplus is worth nothing while ref time sets the fee, so nothing is refunded for it and
+	// it stays held.
 	assert_eq!(trader.refund_weight(Weight::from_parts(0, 60), &xcm_context()), None);
-	assert_eq!(trader.weight_held, Weight::from_parts(100, 0));
+	assert_eq!(trader.weight_held, bought);
 	assert_eq!(trader.fee_held.peek(), 100);
-	// So a later ref time surplus is priced against the weight kept, (50, 0), not (50, 60).
-	let refund = trader.refund_weight(Weight::from_parts(50, 0), &xcm_context());
+	// The executor offers it again with the next surplus, and the weight kept is (50, 0).
+	let refund = trader.refund_weight(Weight::from_parts(50, 60), &xcm_context());
 	assert_eq!(refund, Some(create_holding_asset(CLIENT_ASSET, 50)));
 	assert_eq!(trader.weight_held, Weight::from_parts(50, 0));
 	assert_eq!(trader.fee_held.peek(), 50);
@@ -581,8 +593,8 @@ fn max_fee_refunds_after_buying_twice_never_exceed_what_was_paid() {
 
 	// Kept (0, 100): fee 100.
 	assert_eq!(trader.refund_weight(Weight::from_parts(100, 0), &xcm_context()), None);
-	// Kept (0, 50): fee 50.
-	let refund = trader.refund_weight(Weight::from_parts(0, 50), &xcm_context());
+	// Kept (0, 50): fee 50. The surplus refunded with nothing is offered again.
+	let refund = trader.refund_weight(Weight::from_parts(100, 50), &xcm_context());
 	assert_eq!(refund, Some(create_holding_asset(CLIENT_ASSET, 50)));
 	// The extra paid for buying in two parts is not refunded.
 	assert_eq!(trader.fee_held.peek(), 150);
@@ -600,9 +612,35 @@ fn max_fee_failed_refund_swap_keeps_fee() {
 		.buy_weight(bought, create_holding_asset(CLIENT_ASSET, max_fee(bought)), &xcm_context())
 		.unwrap();
 	assert_eq!(trader.refund_weight(Weight::from_parts(50, 0), &xcm_context()), None);
-	// The fee is kept and the surplus is not held.
+	// The fee is kept and so is the surplus, which the executor offers again.
 	assert_eq!(trader.fee_held.peek(), 100);
-	assert_eq!(trader.weight_held, Weight::from_parts(50, 60));
+	assert_eq!(trader.weight_held, bought);
+}
+
+#[test]
+fn max_fee_ref_time_only_refunds_worth_nothing_do_not_release_ref_time() {
+	setup_pool(CLIENT_ASSET, 1000, TARGET_ASSET, 1000);
+	setup_pool(TARGET_ASSET, 1000, CLIENT_ASSET, 1000);
+	// Proof size sets the fee (100); 90 of it is padding that is never used.
+	let bought = Weight::from_parts(60, 100);
+
+	let mut trader = MaxFeeTrader::new();
+	trader
+		.buy_weight(bought, create_holding_asset(CLIENT_ASSET, max_fee(bought)), &xcm_context())
+		.unwrap();
+	// A ref time only surplus is worth nothing while proof size sets the fee. The executor offers
+	// it again on every `RefundSurplus`, as nothing was refunded for it.
+	for _ in 0..3 {
+		assert_eq!(trader.refund_weight(Weight::from_parts(20, 0), &xcm_context()), None);
+		assert_eq!(trader.weight_held, bought);
+		assert_eq!(trader.fee_held.peek(), 100);
+	}
+	// The proof size padding is released along with the ref time surplus offered again. The
+	// weight kept is (40, 10), so its fee (40) is kept.
+	let refund = trader.refund_weight(Weight::from_parts(20, 90), &xcm_context());
+	assert_eq!(refund, Some(create_holding_asset(CLIENT_ASSET, 60)));
+	assert_eq!(trader.weight_held, Weight::from_parts(40, 10));
+	assert_eq!(trader.fee_held.peek(), max_fee(Weight::from_parts(40, 10)));
 }
 
 #[test]

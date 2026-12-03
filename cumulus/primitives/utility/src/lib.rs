@@ -150,7 +150,8 @@ pub struct TakeFirstAssetTrader<
 	/// deposit of the asset is charged and kept, see `refund_weight`.
 	fee_held: Option<fungibles::Credit<AccountId, Fungibles>>,
 	/// The weight paid for and not yet refunded: the weight bought through `buy_weight` minus all
-	/// the weight given back through `refund_weight`.
+	/// the weight given back through `refund_weight`. Weight is given back only along with a
+	/// non-zero refund.
 	///
 	/// Refunds are priced against it: refunding `surplus` gives back
 	/// `charge(weight_held) - charge(weight_held - surplus)`, so that the trader always keeps the
@@ -290,11 +291,13 @@ impl<
 						fee_held.extract(refund_amount)
 					}
 				})?;
-		// Subtract the refunded weight from existing weight.
-		self.weight_held = remaining_weight;
 
 		// Only return refund if non-zero.
 		if refund_credit.peek() != Zero::zero() {
+			// The surplus stops being held only when it is refunded. A surplus refunded with
+			// nothing stays held: the executor offers it again, as it was not refunded, and it is
+			// then priced against the whole weight held.
+			self.weight_held = remaining_weight;
 			Some(AssetsInHolding::new_from_fungible_credit(asset.id, Box::new(refund_credit)))
 		} else {
 			None
@@ -396,12 +399,11 @@ pub struct SwapFirstAssetTrader<
 	/// when the trader is dropped.
 	///
 	/// It is at least the fee of `weight_held`. It can be more when weight was bought in several
-	/// parts, as each part is priced on its own, or when a refund was not given back, e.g. because
-	/// swapping it back failed. That extra is never refunded.
+	/// parts, as each part is priced on its own. That extra is never refunded.
 	fee_held: fungibles::Credit<AccountId, Fungibles>,
 	/// The weight paid for and not yet refunded: all the weight bought through `buy_weight` minus
-	/// all the weight given back through `refund_weight`, including surplus that was worth nothing
-	/// to refund.
+	/// all the weight given back through `refund_weight`. Weight is given back only along with a
+	/// refund: surplus that is worth nothing to refund, or whose refund fails, stays held.
 	///
 	/// Refunds are priced against it: refunding `surplus` gives back
 	/// `fee(weight_held) - fee(weight_held - surplus)`, so that the trader always keeps the fee of
@@ -576,9 +578,6 @@ where
 		let remaining_weight = self.weight_held.saturating_sub(surplus);
 		let refund_amount = WeightToFee::weight_to_fee(&self.weight_held)
 			.saturating_sub(WeightToFee::weight_to_fee(&remaining_weight));
-		// The surplus stops being held even if it is worth nothing to refund, so that later
-		// refunds are priced against the weight actually kept.
-		self.weight_held = remaining_weight;
 		if refund_amount.is_zero() {
 			return None;
 		}
@@ -608,6 +607,10 @@ where
 			},
 		};
 
+		// The surplus stops being held only when it is refunded. A surplus that is not refunded
+		// stays held: the executor offers it again, as it was not refunded, and it is then priced
+		// against the whole weight held.
+		self.weight_held = remaining_weight;
 		let refund = AssetsInHolding::new_from_fungible_credit(refund_asset.id, Box::new(refund));
 		Some(refund)
 	}

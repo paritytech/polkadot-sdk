@@ -10,6 +10,11 @@ doc:
     exactly the fee of the weight it still holds: a surplus in only one dimension can no longer
     refund the fee paid for the other.
 
+    A surplus is only released along with a non-zero refund. A surplus refunded with nothing
+    stays held, so when the executor offers it again on the next `RefundSurplus` it is priced
+    against the whole weight held. Repeating `RefundSurplus` can't wear down the weight held,
+    and so the fee kept, in the dimension that does not set the fee.
+
     `SwapFirstAssetTrader` also refunds the whole fee when the whole weight bought is surplus.
 
     No configuration change or migration is needed.

@@ -79,8 +79,13 @@ fn native_amount(holding: &Option<AssetsInHolding>) -> u128 {
 		.unwrap_or(0)
 }
 
-/// Buys `bought` paying exactly its fee, refunds each surplus in turn and returns the amount
+/// Buys `bought` paying exactly its fee, refunds each new surplus in turn and returns the amount
 /// refunded for each of them along with the fee kept by the trader once dropped.
+///
+/// Surplus is offered like `XcmExecutor::refund_surplus` does: each time, all the surplus not yet
+/// refunded is offered, so a surplus refunded with nothing is offered again with the next one.
+/// Any refund counts the whole surplus offered as refunded, as the executor accrues all of it to
+/// `total_refunded`.
 fn buy_then_refund(bought: Weight, surpluses: &[Weight]) -> (Vec<u128>, u128) {
 	KeptFee::set(0);
 	let mut trader = Trader::new();
@@ -88,9 +93,17 @@ fn buy_then_refund(bought: Weight, surpluses: &[Weight]) -> (Vec<u128>, u128) {
 		.buy_weight(bought, native_payment(fee(bought)), &context())
 		.expect("payment covers the fee; qed");
 	assert!(change.is_empty());
+	let mut not_refunded = Weight::zero();
 	let refunds = surpluses
 		.iter()
-		.map(|surplus| native_amount(&trader.refund_weight(*surplus, &context())))
+		.map(|surplus| {
+			not_refunded = not_refunded.saturating_add(*surplus);
+			let refund = trader.refund_weight(not_refunded, &context());
+			if refund.is_some() {
+				not_refunded = Weight::zero();
+			}
+			native_amount(&refund)
+		})
 		.collect();
 	drop(trader);
 	(refunds, KeptFee::get())
@@ -283,8 +296,8 @@ fn refunds_after_buying_twice_never_exceed_what_was_paid() {
 		// Kept (0, 100): fee 100.
 		let refund = trader.refund_weight(Weight::from_parts(100, 0), &context());
 		assert_eq!(native_amount(&refund), 0);
-		// Kept (0, 0): fee 0.
-		let refund = trader.refund_weight(Weight::from_parts(0, 100), &context());
+		// Kept (0, 0): fee 0. The surplus refunded with nothing is offered again.
+		let refund = trader.refund_weight(Weight::from_parts(100, 100), &context());
 		assert_eq!(native_amount(&refund), 100);
 		drop(trader);
 		// The extra paid for buying in two parts is not refunded.
@@ -337,4 +350,182 @@ fn linear_weight_to_fee_refunds_fee_of_surplus() {
 			);
 		}
 	});
+}
+
+#[test]
+fn ref_time_only_refunds_worth_nothing_do_not_release_ref_time() {
+	new_test_ext().execute_with(|| {
+		KeptFee::set(0);
+		let mut trader = Trader::new();
+		// Proof size sets the fee (100); 90 of it is padding that is never used.
+		let bought = Weight::from_parts(60, 100);
+		let change = trader
+			.buy_weight(bought, native_payment(fee(bought)), &context())
+			.expect("payment covers the fee; qed");
+		assert!(change.is_empty());
+		// A ref time only surplus is worth nothing while proof size sets the fee. The executor
+		// offers it again on every `RefundSurplus`, as nothing was refunded for it.
+		for _ in 0..3 {
+			assert!(trader.refund_weight(Weight::from_parts(20, 0), &context()).is_none());
+		}
+		// The proof size padding is released along with the ref time surplus offered again. The
+		// weight kept is (40, 10), so its fee (40) is kept.
+		let refund = trader.refund_weight(Weight::from_parts(20, 90), &context());
+		assert_eq!(native_amount(&refund), 60);
+		drop(trader);
+		assert_eq!(KeptFee::get(), fee(Weight::from_parts(40, 10)));
+	});
+}
+
+/// Executes messages with [`UsingComponents`] through the [`XcmExecutor`].
+mod through_executor {
+	use super::*;
+	use crate::{
+		tests::pay::mock::{RuntimeCall, SovereignAccountOf, UniversalLocation, XcmPallet},
+		AllowUnpaidExecutionFrom, FungibleAdapter, IsConcrete,
+	};
+	use frame_support::traits::{fungible::Mutate, Everything, Nothing};
+
+	/// Weighs `ClearTopic` as ref time only work, `ClearError` as proof size only work and
+	/// `ClearTransactStatus` as a large proof size, which a message can use as padding it never
+	/// runs. Every other instruction weighs nothing, apart from the messages nested in it.
+	pub struct PerInstructionWeigher;
+	impl<C> WeightBounds<C> for PerInstructionWeigher {
+		fn weight(message: &mut Xcm<C>, _: Weight) -> Result<Weight, InstructionError> {
+			message.0.iter_mut().enumerate().try_fold(
+				Weight::zero(),
+				|total, (index, instruction)| {
+					let index = index.try_into().unwrap_or(InstructionIndex::MAX);
+					Self::instr_weight(instruction)
+						.map(|weight| total.saturating_add(weight))
+						.map_err(|error| InstructionError { index, error })
+				},
+			)
+		}
+
+		fn instr_weight(instruction: &mut Instruction<C>) -> Result<Weight, XcmError> {
+			Ok(match instruction {
+				ClearTopic => Weight::from_parts(20, 0),
+				ClearError => Weight::from_parts(0, 10),
+				ClearTransactStatus => Weight::from_parts(0, 90),
+				SetErrorHandler(xcm) | SetAppendix(xcm) => {
+					Self::weight(xcm, Weight::MAX).map_err(|error| error.error)?
+				},
+				_ => Weight::zero(),
+			})
+		}
+	}
+
+	pub struct RefundSurplusXcmConfig;
+	impl xcm_executor::Config for RefundSurplusXcmConfig {
+		type RuntimeCall = RuntimeCall;
+		type XcmSender = ();
+		type XcmEventEmitter = XcmPallet;
+		type AssetTransactor = FungibleAdapter<
+			Balances,
+			IsConcrete<NativeLocation>,
+			SovereignAccountOf,
+			AccountId,
+			(),
+		>;
+		type OriginConverter = ();
+		type IsReserve = ();
+		type IsTeleporter = ();
+		type UniversalLocation = UniversalLocation;
+		type Barrier = AllowUnpaidExecutionFrom<Everything>;
+		type Weigher = PerInstructionWeigher;
+		type Trader = Trader;
+		type ResponseHandler = XcmPallet;
+		type AssetTrap = XcmPallet;
+		type AssetLocker = ();
+		type AssetExchanger = ();
+		type SubscriptionService = XcmPallet;
+		type PalletInstancesInfo = ();
+		type MaxAssetsIntoHolding = ConstU32<64>;
+		type FeeManager = ();
+		type MessageExporter = ();
+		type UniversalAliases = Nothing;
+		type CallDispatcher = Self::RuntimeCall;
+		type SafeCallFilter = Everything;
+		type Aliasers = Nothing;
+		type TransactionalProcessor = ();
+		type HrmpNewChannelOpenRequestHandler = ();
+		type HrmpChannelAcceptedHandler = ();
+		type HrmpChannelClosingHandler = ();
+		type XcmRecorder = XcmPallet;
+	}
+
+	const SENDER: [u8; 32] = [7; 32];
+	const INITIAL_BALANCE: u128 = 1_000_000;
+
+	/// Funds `SENDER`, executes `message` from it and returns how much it was charged, checking
+	/// the trader kept exactly that.
+	fn execute_and_charge(message: Xcm<RuntimeCall>) -> u128 {
+		KeptFee::set(0);
+		let sender = AccountId::new(SENDER);
+		Balances::set_balance(&sender, INITIAL_BALANCE);
+		let origin = Location::new(0, [Junction::AccountId32 { network: None, id: SENDER }]);
+		let mut id = message.using_encoded(sp_io::hashing::blake2_256);
+		let outcome = XcmExecutor::<RefundSurplusXcmConfig>::prepare_and_execute(
+			origin,
+			message,
+			&mut id,
+			Weight::MAX,
+			Weight::zero(),
+		);
+		assert!(matches!(outcome, Outcome::Complete { .. }), "outcome {outcome:?}");
+		let charged = INITIAL_BALANCE - Balances::free_balance(&sender);
+		assert_eq!(KeptFee::get(), charged);
+		charged
+	}
+
+	/// Buys (60, 100), where 90 of the proof size is an appendix that never runs, uses (40, 10)
+	/// and refunds the surplus, calling `RefundSurplus` `ref_time_only_refunds` times while the
+	/// surplus is ref time only.
+	fn proof_padded_message(ref_time_only_refunds: usize) -> Xcm<RuntimeCall> {
+		let origin = Location::new(0, [Junction::AccountId32 { network: None, id: SENDER }]);
+		let mut instructions = vec![
+			WithdrawAsset((Here, 1_000u128).into()),
+			// Buys the weight of the whole message: (60, 100), whose fee (100) is set by proof
+			// size.
+			BuyExecution {
+				fees: (Here, 1_000u128).into(),
+				weight_limit: Limited(Weight::from_parts(60, 100)),
+			},
+			// Proof size padding, weighed but never run.
+			SetAppendix(Xcm(vec![ClearTransactStatus])),
+			// The work actually done: (40, 10).
+			ClearTopic,
+			ClearTopic,
+			ClearError,
+			// An error handler that is dropped: a ref time only surplus of (20, 0).
+			SetErrorHandler(Xcm(vec![ClearTopic])),
+			SetErrorHandler(Xcm(vec![])),
+		];
+		instructions.extend((0..ref_time_only_refunds).map(|_| RefundSurplus));
+		instructions.extend([
+			// Drops the padding: a proof size surplus of (0, 90).
+			SetAppendix(Xcm(vec![])),
+			RefundSurplus,
+			DepositAsset { assets: Wild(All), beneficiary: origin },
+		]);
+		Xcm(instructions)
+	}
+
+	#[test]
+	fn repeated_refund_surplus_with_ref_time_only_surplus_keeps_ref_time_fee() {
+		new_test_ext().execute_with(|| {
+			let used = Weight::from_parts(40, 10);
+			for ref_time_only_refunds in [0, 1, 3, 10] {
+				// Repeating `RefundSurplus` while only ref time is surplus must not lower the ref
+				// time the trader holds: the sender pays the fee of the weight used, set by its
+				// ref time.
+				assert_eq!(
+					execute_and_charge(proof_padded_message(ref_time_only_refunds)),
+					fee(used),
+					"{ref_time_only_refunds} ref time only refunds"
+				);
+			}
+		});
+	}
 }

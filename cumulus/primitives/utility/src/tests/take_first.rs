@@ -146,8 +146,13 @@ fn refunded_amount(refund: Option<AssetsInHolding>) -> u128 {
 		.unwrap_or(0)
 }
 
-/// Buys `bought` paying exactly its fee, refunds each surplus in turn and returns the
+/// Buys `bought` paying exactly its fee, refunds each new surplus in turn and returns the
 /// amount refunded for each of them along with the fee kept by the trader once dropped.
+///
+/// Surplus is offered like `XcmExecutor::refund_surplus` does: each time, all the surplus not yet
+/// refunded is offered, so a surplus refunded with nothing is offered again with the next one.
+/// Any refund counts the whole surplus offered as refunded, as the executor accrues all of it to
+/// `total_refunded`.
 fn buy_then_refund(bought: Weight, surpluses: &[Weight]) -> (Vec<u128>, u128) {
 	KEPT_FEE.with(|kept| kept.set(0));
 	let context = XcmContext { origin: None, message_id: XcmHash::default(), topic: None };
@@ -155,10 +160,16 @@ fn buy_then_refund(bought: Weight, surpluses: &[Weight]) -> (Vec<u128>, u128) {
 	let payment = asset_to_holding((Here, fee(bought)).into());
 	let change = trader.buy_weight(bought, payment, &context).unwrap();
 	assert!(change.is_empty());
+	let mut not_refunded = Weight::zero();
 	let refunds = surpluses
 		.iter()
 		.map(|surplus| {
-			let refund = refunded_amount(trader.refund_weight(*surplus, &context));
+			not_refunded = not_refunded.saturating_add(*surplus);
+			let refund = trader.refund_weight(not_refunded, &context);
+			if refund.is_some() {
+				not_refunded = Weight::zero();
+			}
+			let refund = refunded_amount(refund);
 			assert_eq!(
 				trader.fee_held.as_ref().map_or(0, |credit| credit.peek()),
 				fee(trader.weight_held),
@@ -233,4 +244,28 @@ fn splitting_surplus_refunds_the_same_as_refunding_it_at_once() {
 		assert_eq!(refunded, fee(bought) - fee(bought - total_surplus), "{split:?}");
 		assert_eq!(kept, fee(bought - total_surplus), "{split:?}");
 	}
+}
+
+#[test]
+fn ref_time_only_refunds_worth_nothing_do_not_release_ref_time() {
+	KEPT_FEE.with(|kept| kept.set(0));
+	let context = XcmContext { origin: None, message_id: XcmHash::default(), topic: None };
+	let mut trader = <Trader as WeightTrader>::new();
+	// Proof size sets the fee (100); 90 of it is padding that is never used.
+	let bought = Weight::from_parts(60, 100);
+	let change = trader.buy_weight(bought, asset_to_holding((Here, fee(bought)).into()), &context);
+	assert!(change.unwrap().is_empty());
+	// A ref time only surplus is worth nothing while proof size sets the fee. The executor offers
+	// it again on every `RefundSurplus`, as nothing was refunded for it.
+	for _ in 0..3 {
+		assert!(trader.refund_weight(Weight::from_parts(20, 0), &context).is_none());
+		assert_eq!(trader.weight_held, bought);
+	}
+	// The proof size padding is released along with the ref time surplus offered again. The
+	// weight kept is (40, 10), so its fee (40) is kept.
+	let refund = trader.refund_weight(Weight::from_parts(20, 90), &context);
+	assert_eq!(refunded_amount(refund), 60);
+	assert_eq!(trader.weight_held, Weight::from_parts(40, 10));
+	drop(trader);
+	assert_eq!(KEPT_FEE.with(|kept| kept.get()), fee(Weight::from_parts(40, 10)));
 }
