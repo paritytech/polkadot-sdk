@@ -298,15 +298,16 @@ struct Interval {
 
 ### Outbound Finalization (`on_finalize`)
 
-1. While the block runs, `send` adds each payload to a pending list kept in memory. A payload's
+1. While the block runs, `send` appends each payload to a per-stream storage entry. These entries
+   stay in the block's post-state, so `outbound_messages()` at a block hash can read them. The next
+   block clears them at its first send or its `on_initialize`, whichever comes first. A payload's
    position is `frontier.leaf_count + pending_index`.
 2. In `on_finalize`, the pallet:
   - publishes any changed registers
   - computes updated `MmrRoot`s
   - updates the `StreamsRoot` trie
   - emits the `SPMS` consensus digest
-  - updates stored frontiers
-  - populates `outbound_messages()`.
+  - updates stored frontiers.
 
 3. Callers pay the weight for their append and trie path updates. Any runtime-level per-block send
    cap must exclude sends triggered by the messaging inherent and register publications.
