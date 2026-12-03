@@ -39,6 +39,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::time::{Duration, Instant};
 
 const PAIR: PairId = PairId(1);
+/// The pair of the markets that trade USDT against USD.
+const USDT_PAIR: PairId = PairId(2);
 /// The timeout of a request in this test. It is longer than the one of the venues, because the
 /// test opens every connection anew, which a running node does not.
 const TIMEOUT_MS: u32 = 5_000;
@@ -74,6 +76,16 @@ fn markets() -> Vec<(&'static str, StoredMarket<OrderBookParams>)> {
 		("bitget_perp", venues::bitget_perp(VenueId(12), PAIR, "DOTUSDT", limits())),
 		("coinbase_spot", venues::coinbase_spot(VenueId(13), PAIR, "DOT-USD", limits())),
 		("kraken_perp", venues::kraken_perp(VenueId(14), PAIR, "PF_DOTUSD", limits())),
+		(
+			"kraken_spot",
+			venues::kraken_spot(VenueId(15), USDT_PAIR, "USDTUSD", "USDTZUSD", limits()),
+		),
+		("bitget_spot", venues::bitget_spot(VenueId(16), USDT_PAIR, "USDTUSD", limits())),
+		(
+			"bitfinex_spot",
+			venues::bitfinex_spot(VenueId(17), USDT_PAIR, "ustusd", "tUSTUSD", limits()),
+		),
+		("bitstamp_spot", venues::bitstamp_spot(VenueId(18), USDT_PAIR, "usdtusd", limits())),
 	]
 	.into_iter()
 	.map(|(name, market)| {
@@ -129,12 +141,18 @@ async fn venues_are_fetched_and_priced() {
 
 	let n = intervals.len();
 	let m = stored.len();
-	let (aggregates, _) =
-		OrderBookPricing::aggregate(intervals, &[PAIR], |_| Vec::new(), |_| 1, Default::default());
-	match aggregates.first().and_then(|a| a.price) {
-		Some(price) => println!("{n}/{m} priced  {price}"),
-		None => println!("{n}/{m} priced"),
-	}
+	let (aggregates, _) = OrderBookPricing::aggregate(
+		intervals,
+		&[PAIR, USDT_PAIR],
+		|_| Vec::new(),
+		|_| 1,
+		Default::default(),
+	);
+	println!("{n}/{m} priced");
+	aggregates.iter().for_each(|a| match a.price {
+		Some(price) => println!("  {:?}: {price}", a.pair),
+		None => println!("  {:?}: no price", a.pair),
+	});
 	missing.iter().for_each(|(name, reason)| println!("  {name}: {reason}"));
 
 	assert!(n > 0, "no market could be fetched and priced");

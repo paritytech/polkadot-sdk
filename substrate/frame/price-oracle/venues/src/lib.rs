@@ -64,6 +64,9 @@ const MAX_BOOK_BYTES: u32 = 64 * 1024;
 const MAX_FULL_BOOK_BYTES: u32 = 256 * 1024;
 /// The maximum size of a trades response. A single trade with its envelope is about 300 bytes.
 const MAX_TRADES_BYTES: u32 = 16 * 1024;
+/// The maximum size of the trades of a time window, from a venue without a trade count parameter.
+/// Nothing bounds their number.
+const MAX_TRADE_WINDOW_BYTES: u32 = 256 * 1024;
 /// The number of levels requested where the exchange allows choosing.
 const DEPTH: &str = "100";
 /// The number of trades requested where the exchange allows choosing. Only the latest trade is
@@ -556,17 +559,13 @@ pub fn coinbase_spot(
 		Price::one(),
 		limits,
 		book(
-			StoredRequest {
-				// The book is served from a cache otherwise.
-				skip_cache: true,
-				..request(
-					HOST,
-					"/api/v3/brokerage/market/product_book",
-					&[("product_id", product_id), ("limit", DEPTH)],
-					// Levels are objects with whitespace, about twice the size of arrays.
-					MAX_BOOK_BYTES,
-				)?
-			},
+			skip_cache(request(
+				HOST,
+				"/api/v3/brokerage/market/product_book",
+				&[("product_id", product_id), ("limit", DEPTH)],
+				// Levels are objects with whitespace, about twice the size of arrays.
+				MAX_BOOK_BYTES,
+			)?),
 			&[PathStep::key("pricebook")?, PathStep::key("bids")?],
 			&[PathStep::key("pricebook")?, PathStep::key("asks")?],
 			LevelLayout::Object { price: bounded("price")?, amount: bounded("size")? },
@@ -627,6 +626,179 @@ pub fn kraken_perp(
 	)
 }
 
+/// The Kraken spot market queried as `pair_name`. The response is keyed by `key`, Kraken's own
+/// name of the pair, which can differ from the queried one: USDT/USD is queried as `USDTUSD`
+/// and keyed `USDTZUSD`.
+///
+/// The book is `{"result": {key: {"bids": [[price, volume, time], ..], "asks": [..]}}}` and the
+/// trades are `{"result": {key: [[price, volume, time_s, ..], ..]}}`.
+pub fn kraken_spot(
+	venue: VenueId,
+	pair: PairId,
+	pair_name: &str,
+	key: &str,
+	limits: HealthLimits,
+) -> Option<StoredMarket<OrderBookParams>> {
+	const HOST: &str = "api.kraken.com";
+	market(
+		venue,
+		pair,
+		Price::one(),
+		limits,
+		book(
+			skip_cache(request(
+				HOST,
+				"/0/public/Depth",
+				&[("pair", pair_name), ("count", DEPTH)],
+				MAX_BOOK_BYTES,
+			)?),
+			&[PathStep::key("result")?, PathStep::key(key)?, PathStep::key("bids")?],
+			&[PathStep::key("result")?, PathStep::key(key)?, PathStep::key("asks")?],
+			ARRAY,
+		)?,
+		trades(
+			request(
+				HOST,
+				"/0/public/Trades",
+				&[("pair", pair_name), ("count", TRADES_LIMIT)],
+				MAX_TRADES_BYTES,
+			)?,
+			&[PathStep::key("result")?, PathStep::key(key)?],
+			&[PathStep::Index(2)],
+			TimeFormat::Seconds,
+		)?,
+	)
+}
+
+/// The Bitget spot market of `symbol`.
+///
+/// The book is `{"data": {"bids": [[price, size], ..], "asks": [..]}}` and the trades are
+/// `{"data": [{"ts": "ms", ..}, ..]}`.
+pub fn bitget_spot(
+	venue: VenueId,
+	pair: PairId,
+	symbol: &str,
+	limits: HealthLimits,
+) -> Option<StoredMarket<OrderBookParams>> {
+	const HOST: &str = "api.bitget.com";
+	market(
+		venue,
+		pair,
+		Price::one(),
+		limits,
+		book(
+			request(
+				HOST,
+				"/api/v2/spot/market/orderbook",
+				&[("symbol", symbol), ("type", "step0"), ("limit", DEPTH)],
+				MAX_BOOK_BYTES,
+			)?,
+			&[PathStep::key("data")?, PathStep::key("bids")?],
+			&[PathStep::key("data")?, PathStep::key("asks")?],
+			ARRAY,
+		)?,
+		trades(
+			request(
+				HOST,
+				"/api/v2/spot/market/fills",
+				&[("symbol", symbol), ("limit", TRADES_LIMIT)],
+				MAX_TRADES_BYTES,
+			)?,
+			&[PathStep::key("data")?],
+			&[PathStep::key("ts")?],
+			TimeFormat::Millis,
+		)?,
+	)
+}
+
+/// The Bitfinex spot market. The book is on the v1 API under `symbol`, such as `ustusd`, and
+/// the trades are on the v2 API under `trading_pair`, such as `tUSTUSD`: v1 limits its trades
+/// to fewer requests than one per tick.
+///
+/// The book is `{"bids": [{"price": .., "amount": ..}, ..], "asks": [..]}` and the trades are
+/// `[[id, ms, amount, price], ..]`.
+pub fn bitfinex_spot(
+	venue: VenueId,
+	pair: PairId,
+	symbol: &str,
+	trading_pair: &str,
+	limits: HealthLimits,
+) -> Option<StoredMarket<OrderBookParams>> {
+	const HOST: &str = "api.bitfinex.com";
+	market(
+		venue,
+		pair,
+		Price::one(),
+		limits,
+		book(
+			skip_cache(request(
+				HOST,
+				&format!("/v1/book/{symbol}"),
+				// Levels are grouped by price.
+				&[("limit_bids", DEPTH), ("limit_asks", DEPTH), ("group", "1")],
+				MAX_BOOK_BYTES,
+			)?),
+			&[PathStep::key("bids")?],
+			&[PathStep::key("asks")?],
+			LevelLayout::Object { price: bounded("price")?, amount: bounded("amount")? },
+		)?,
+		trades(
+			request(
+				HOST,
+				&format!("/v2/trades/{trading_pair}/hist"),
+				&[("limit", TRADES_LIMIT)],
+				MAX_TRADES_BYTES,
+			)?,
+			&[],
+			&[PathStep::Index(1)],
+			TimeFormat::Millis,
+		)?,
+	)
+}
+
+/// The Bitstamp spot market of `symbol`. The book comes whole, as there is no depth parameter,
+/// and the trades come by time window. A minute is often empty, so the last hour is fetched.
+///
+/// The book is `{"bids": [[price, amount], ..], "asks": [..]}` and the trades are
+/// `[{"date": "s", ..}, ..]`.
+pub fn bitstamp_spot(
+	venue: VenueId,
+	pair: PairId,
+	symbol: &str,
+	limits: HealthLimits,
+) -> Option<StoredMarket<OrderBookParams>> {
+	const HOST: &str = "www.bitstamp.net";
+	market(
+		venue,
+		pair,
+		Price::one(),
+		limits,
+		book(
+			skip_cache(request(
+				HOST,
+				&format!("/api/v2/order_book/{symbol}/"),
+				// Levels are grouped by price.
+				&[("group", "1")],
+				MAX_FULL_BOOK_BYTES,
+			)?),
+			&[PathStep::key("bids")?],
+			&[PathStep::key("asks")?],
+			ARRAY,
+		)?,
+		trades(
+			request(
+				HOST,
+				&format!("/api/v2/transactions/{symbol}/"),
+				&[("time", "hour")],
+				MAX_TRADE_WINDOW_BYTES,
+			)?,
+			&[],
+			&[PathStep::key("date")?],
+			TimeFormat::Seconds,
+		)?,
+	)
+}
+
 /// Convert `s` to a bounded byte vector.
 fn bounded<S: Get<u32>>(s: &str) -> Option<BoundedVec<u8, S>> {
 	s.as_bytes().to_vec().try_into().ok()
@@ -659,6 +831,11 @@ fn request(
 		max_response_bytes,
 		skip_cache: false,
 	})
+}
+
+/// Have `request` skip the cache of the exchange, which answers the order book from it otherwise.
+fn skip_cache(request: StoredRequest) -> StoredRequest {
+	StoredRequest { skip_cache: true, ..request }
 }
 
 /// Build the order book request of a market, with the schema to read its response.
@@ -712,6 +889,9 @@ mod tests {
 	/// 2026-09-17T10:00:00Z. The fixtures were recorded in the two hours before it, with the
 	/// recorded asset trading near 1 USDT.
 	const NOW_MS: u64 = 1_789_639_200_000;
+	/// 2026-12-03T17:10:00Z. The fixtures of Kraken spot, Bitget spot, Bitfinex and Bitstamp were
+	/// recorded in the ten minutes before it, with USDT trading near 1 USD.
+	const NOW_USDT_MS: u64 = 1_796_317_800_000;
 	/// Long enough to cover the recording session.
 	const MAX_TRADE_AGE_MS: u32 = 2 * 60 * 60 * 1_000;
 	const VENUE: VenueId = VenueId(0);
@@ -747,14 +927,24 @@ mod tests {
 	/// Price `market` from its recorded responses. Both sides must fill, near 1 USDT, and the
 	/// market must turn stale once the recorded trade is older than allowed.
 	fn assert_prices(market: &StoredMarket<OrderBookParams>, book: &[u8], trades: &[u8]) {
-		let interval = parse_market(market, responses(book, trades), NOW_MS).unwrap();
+		assert_prices_at(market, book, trades, NOW_MS)
+	}
+
+	/// [`assert_prices`] for responses recorded shortly before `now_ms`.
+	fn assert_prices_at(
+		market: &StoredMarket<OrderBookParams>,
+		book: &[u8],
+		trades: &[u8],
+		now_ms: u64,
+	) {
+		let interval = parse_market(market, responses(book, trades), now_ms).unwrap();
 		let (Some(lower), Some(upper)) = (interval.lower, interval.upper) else {
 			panic!("a side does not fill: {interval:?}");
 		};
 		assert!(lower <= upper, "crossed interval {interval:?}");
 		assert!(lower > p("0.95") && upper < p("1.05"), "unexpected interval {interval:?}");
 
-		let later = NOW_MS + MAX_TRADE_AGE_MS as u64 + 1;
+		let later = now_ms + MAX_TRADE_AGE_MS as u64 + 1;
 		let stale = parse_market(market, responses(book, trades), later);
 		assert_eq!(stale, Err(ParseError(b"stale_trades".to_vec())));
 	}
@@ -847,6 +1037,34 @@ mod tests {
 	fn kraken_perp_fixture() {
 		let market = kraken_perp(VENUE, PAIR, "PF_DOTUSD", limits()).unwrap();
 		assert_prices(&market, fixture!("kraken_perp_book"), fixture!("kraken_perp_trades"));
+	}
+
+	#[test]
+	fn kraken_spot_fixture() {
+		let market = kraken_spot(VENUE, PAIR, "USDTUSD", "USDTZUSD", limits()).unwrap();
+		let (book, trades) = (fixture!("kraken_spot_book"), fixture!("kraken_spot_trades"));
+		assert_prices_at(&market, book, trades, NOW_USDT_MS);
+	}
+
+	#[test]
+	fn bitget_spot_fixture() {
+		let market = bitget_spot(VENUE, PAIR, "USDTUSD", limits()).unwrap();
+		let (book, trades) = (fixture!("bitget_spot_book"), fixture!("bitget_spot_trades"));
+		assert_prices_at(&market, book, trades, NOW_USDT_MS);
+	}
+
+	#[test]
+	fn bitfinex_spot_fixture() {
+		let market = bitfinex_spot(VENUE, PAIR, "ustusd", "tUSTUSD", limits()).unwrap();
+		let (book, trades) = (fixture!("bitfinex_spot_book"), fixture!("bitfinex_spot_trades"));
+		assert_prices_at(&market, book, trades, NOW_USDT_MS);
+	}
+
+	#[test]
+	fn bitstamp_spot_fixture() {
+		let market = bitstamp_spot(VENUE, PAIR, "usdtusd", limits()).unwrap();
+		let (book, trades) = (fixture!("bitstamp_spot_book"), fixture!("bitstamp_spot_trades"));
+		assert_prices_at(&market, book, trades, NOW_USDT_MS);
 	}
 
 	#[test]
