@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796308889796,
+  "lastUpdate": 1796313270085,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -155087,6 +155087,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2818333745,
             "range": "± 23013356",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "cyrill@parity.io",
+            "name": "xermicus",
+            "username": "xermicus"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "98aa55c1a904e65902d10f3adfd899e48b17ef82",
+          "message": "pallet-revive: explicitly reject any tx from the zero address (#14103)\n\nThe zero address is generally considered to be a burn address and often\nused as the owner of contracts denouncing ownership. While native\naccounts are mapped to addresses by hashing, and there is no known way\nto sign for the account that maps to the zero address, this check adds\nan additional layer of defense in-depth.\n\n---------\n\nSigned-off-by: Cyrill Leutwiler <bigcyrill@hotmail.com>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-03T14:26:05Z",
+          "tree_id": "5d61e431aaa200fae7e367ca9de643ccabbc1024",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/98aa55c1a904e65902d10f3adfd899e48b17ef82"
+        },
+        "date": 1796313231522,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 20232300,
+            "range": "± 380968",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 21158175,
+            "range": "± 579412",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 23446131,
+            "range": "± 809961",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 26542856,
+            "range": "± 502134",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 58990020,
+            "range": "± 1443973",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 360268519,
+            "range": "± 10944409",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2684216888,
+            "range": "± 93168928",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 18427207,
+            "range": "± 334825",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 18059142,
+            "range": "± 270062",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 18871616,
+            "range": "± 454863",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 23140342,
+            "range": "± 216805",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 61944904,
+            "range": "± 1794030",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 386407510,
+            "range": "± 19299952",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2810366435,
+            "range": "± 63672823",
             "unit": "ns/iter"
           }
         ]
