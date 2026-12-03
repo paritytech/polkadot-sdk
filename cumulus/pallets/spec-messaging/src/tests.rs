@@ -819,53 +819,71 @@ fn opening_a_successor_rolls_back_when_the_predecessor_close_cannot_be_sent() {
 }
 
 #[test]
-fn orderly_handover_waits_for_the_marker_and_the_execution_queue() {
+fn only_the_oldest_lane_can_be_consumed_until_its_terminal_ack_is_published() {
 	new_test_ext().execute_with(|| {
-		let ch = in_channel();
-		accept(ch);
-		let replacement =
-			|| SpecMessaging::accept_open_channel(RuntimeOrigin::root(), ch.sender, 0, 1);
-		assert_ok!(SpecMessaging::close_inbound_channel(RuntimeOrigin::root(), ch.sender, 0, 0));
-		assert_err!(replacement(), Error::<Test>::LaneBusy);
-		assert_ok!(SpecMessaging::enact_messages(
-			RuntimeOrigin::none(),
-			channel_item(ch, vec![data(b"tail"), ChannelMessage::Close.encode()])
-		));
-		READY_PAGES.with(|p| p.set(1));
-		assert_err!(replacement(), Error::<Test>::LaneBusy);
-		READY_PAGES.with(|p| p.set(0));
-		assert_ok!(replacement());
-		assert_err!(
-			SpecMessaging::accept_open_channel(RuntimeOrigin::root(), ch.sender, 0, 0),
-			Error::<Test>::UnexpectedLaneNumber
+		let first = InChannelId { num: 255, ..in_channel() };
+		let next = InChannelId { num: 256, ..first };
+		let last = InChannelId { num: 300, ..first };
+		for lane in [first, next, last] {
+			accept(lane);
+		}
+		let eligible =
+			|| SpecMessaging::consumed_streams().channels.into_keys().collect::<Vec<_>>();
+		assert_eq!(eligible(), [first]);
+		let close = channel_item(first, vec![data(b"tail"), ChannelMessage::Close.encode()]);
+		let mut both = close.clone();
+		both.channels.insert(next, vec![data(b"early")]);
+		assert_eq!(created(&both), Some(close.clone()));
+		assert_noop!(
+			SpecMessaging::enact_messages(RuntimeOrigin::none(), both),
+			Error::<Test>::NotAdmitted
 		);
+		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), close));
+		assert!(eligible().is_empty());
+		assert_noop!(
+			SpecMessaging::force_close_inbound(
+				RuntimeOrigin::root(),
+				first.sender,
+				first.domain,
+				first.num
+			),
+			Error::<Test>::AlreadyClosed
+		);
+		roll_one_block();
+		READY_PAGES.with(|p| p.set(MaxQueueFootprint::get()));
+		assert!(eligible().is_empty());
+		READY_PAGES.with(|p| p.set(1));
+		assert_eq!(eligible(), [next]);
+		assert_ok!(SpecMessaging::close_inbound_channel(
+			RuntimeOrigin::root(),
+			next.sender,
+			next.domain,
+			next.num
+		));
+		assert_ok!(SpecMessaging::force_close_inbound(
+			RuntimeOrigin::root(),
+			next.sender,
+			next.domain,
+			next.num
+		));
+		roll_one_block();
+		assert_eq!(eligible(), [last]);
 	});
 }
 
 #[test]
-fn a_replacement_waits_for_the_offboarded_lanes_queue_to_drain() {
+fn offboarding_clears_the_shared_pause_after_the_last_lane_retires() {
 	new_test_ext().execute_with(|| {
-		let old = in_channel();
-		accept(old);
-		READY_PAGES.with(|pages| pages.set(1));
-		assert_ok!(SpecMessaging::clean_offboarded_peer(
-			RuntimeOrigin::root(),
-			old.sender,
-			vec![(old.domain, old.num)].try_into().expect("one lane fits; qed")
-		));
-		assert!(!InChannels::<Test>::contains_key(old));
-
-		let replacement = || {
-			SpecMessaging::accept_open_channel(
-				RuntimeOrigin::root(),
-				old.sender,
-				old.domain,
-				old.num + 1,
-			)
-		};
-		assert_err!(replacement(), Error::<Test>::LaneBusy);
-		READY_PAGES.with(|pages| pages.set(0));
-		assert_ok!(replacement());
+		let lane = in_channel();
+		let root = RuntimeOrigin::root;
+		accept(lane);
+		assert_ok!(SpecMessaging::pause_inbound_channel(root(), lane.sender, lane.domain));
+		assert_ok!(SpecMessaging::force_close_inbound(root(), lane.sender, lane.domain, lane.num));
+		roll_one_block();
+		assert!(!InChannels::<Test>::contains_key(lane.queue(), lane.num.to_be_bytes()));
+		assert!(PausedInbound::<Test>::contains_key(lane.queue()));
+		assert_ok!(SpecMessaging::clean_offboarded_peer(root(), lane.sender, Default::default()));
+		assert!(!PausedInbound::<Test>::contains_key(lane.queue()));
 	});
 }
 
@@ -881,7 +899,6 @@ fn either_peer_can_resume_on_a_higher_lane_after_state_loss() {
 		if sender_reset {
 			receiver.execute_with(|| {
 				assert_ok!(accept(7));
-				assert_err!(accept(12), Error::<Test>::LaneBusy);
 				assert_ok!(SpecMessaging::force_close_inbound(RuntimeOrigin::root(), peer, 0, 7));
 			});
 		} else {
@@ -935,25 +952,6 @@ fn lane_numbers_are_not_reused_after_cleanup_or_exhaustion() {
 				Error::<Test>::UnexpectedLaneNumber
 			);
 		}
-	});
-}
-
-#[test]
-fn force_close_releases_a_closed_lane_with_a_stuck_queue() {
-	new_test_ext().execute_with(|| {
-		let ch = in_channel();
-		let root = RuntimeOrigin::root;
-		accept(ch);
-		assert_ok!(SpecMessaging::close_inbound_channel(root(), ch.sender, 0, 0));
-		assert_ok!(SpecMessaging::enact_messages(
-			RuntimeOrigin::none(),
-			channel_item(ch, vec![data(b"tail"), ChannelMessage::Close.encode()])
-		));
-		READY_PAGES.with(|p| p.set(1));
-		let replacement = || SpecMessaging::accept_open_channel(root(), ch.sender, 0, 1);
-		assert_err!(replacement(), Error::<Test>::LaneBusy);
-		assert_ok!(SpecMessaging::force_close_inbound(root(), ch.sender, 0, 0));
-		assert_ok!(replacement());
 	});
 }
 
@@ -1800,7 +1798,10 @@ fn channel_consumption_records_its_interval_and_resumes_next_block() {
 		let second = interval_of(ch.sender, ch.sender_data_stream(SELF_PARA.into()).1);
 		assert_eq!(second.start, first.end.root());
 		assert_eq!(second.end.leaf_count(), 3);
-		assert_eq!(InChannels::<Test>::get(ch).unwrap().frontier, second.end);
+		assert_eq!(
+			InChannels::<Test>::get(ch.queue(), ch.num.to_be_bytes()).unwrap().frontier,
+			second.end
+		);
 	});
 }
 
@@ -1950,7 +1951,10 @@ fn inbound_data_must_fit_the_size_advertised_at_acceptance() {
 		);
 		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), admitted));
 		assert_eq!(
-			InChannels::<Test>::get(ch).expect("accepted lane; qed").frontier.leaf_count(),
+			InChannels::<Test>::get(ch.queue(), ch.num.to_be_bytes())
+				.expect("accepted lane; qed")
+				.frontier
+				.leaf_count(),
 			1
 		);
 	});
@@ -2030,12 +2034,10 @@ fn the_receiver_publishes_its_status_and_consumed_position_on_the_ack_stream() {
 		assert!(published_registers(ch).is_empty());
 
 		roll_one_block();
-		assert_ok!(SpecMessaging::force_close_inbound(
-			RuntimeOrigin::root(),
-			ch.sender,
-			ch.domain,
-			ch.num
-		));
+		assert_err!(
+			SpecMessaging::force_close_inbound(RuntimeOrigin::root(), ch.sender, ch.domain, ch.num),
+			Error::<Test>::UnknownChannel
+		);
 		assert!(published_registers(ch).is_empty());
 	});
 }
@@ -2363,7 +2365,10 @@ mod xcm_layer {
 				channel_item(ch, payloads)
 			));
 			// Payloads retain their stream order.
-			assert_eq!(Enqueued::get(), vec![(ch, b"xcm-1".to_vec()), (ch, b"xcm-2".to_vec())]);
+			assert_eq!(
+				Enqueued::get(),
+				vec![(ch.queue(), b"xcm-1".to_vec()), (ch.queue(), b"xcm-2".to_vec())]
+			);
 		});
 	}
 
@@ -2381,7 +2386,7 @@ mod xcm_layer {
 					),
 					Error::<Test>::UnsupportedLane
 				);
-				assert!(!InChannels::<Test>::contains_key(ch));
+				assert!(!InChannels::<Test>::contains_key(ch.queue(), ch.num.to_be_bytes()));
 				assert!(!PendingRegisterPublishes::<Test>::get().contains(&ch));
 			}
 		});
@@ -2492,48 +2497,42 @@ mod xcm_layer {
 	}
 
 	#[test]
-	fn pausing_an_inbound_channel_follows_the_flag() {
+	fn pausing_a_sender_and_domain_covers_all_its_lanes() {
 		use frame_support::traits::QueuePausedQuery;
 		new_test_ext().execute_with(|| {
 			let channel = xcm_in();
-			let other = InChannelId { num: channel.num + 1, ..channel };
-			let (sender, domain, num) = (channel.sender, channel.domain, channel.num);
-			assert!(SpecMessaging::pause_inbound_channel(
-				RuntimeOrigin::signed(1),
-				sender,
-				domain,
-				num
-			)
-			.is_err());
+			let successor = InChannelId { num: channel.num + 1, ..channel };
+			let other = InChannelId { sender: 701u32.into(), ..channel };
+			let (sender, domain) = (channel.sender, channel.domain);
+			assert!(SpecMessaging::pause_inbound_channel(RuntimeOrigin::signed(1), sender, domain)
+				.is_err());
 			assert!(SpecMessaging::resume_inbound_channel(
 				RuntimeOrigin::signed(1),
 				sender,
-				domain,
-				num
+				domain
 			)
 			.is_err());
-			assert!(!SpecMessaging::is_paused(&channel));
+			assert!(!SpecMessaging::is_paused(&channel.queue()));
 
 			// Pausing and resuming are idempotent.
 			for _ in 0..2 {
 				assert_ok!(SpecMessaging::pause_inbound_channel(
 					RuntimeOrigin::root(),
 					sender,
-					domain,
-					num
+					domain
 				));
-				assert!(PausedInbound::<Test>::contains_key(channel));
-				assert!(SpecMessaging::is_paused(&channel));
-				assert!(!SpecMessaging::is_paused(&other));
+				assert!(PausedInbound::<Test>::contains_key(channel.queue()));
+				assert!(SpecMessaging::is_paused(&channel.queue()));
+				assert!(SpecMessaging::is_paused(&successor.queue()));
+				assert!(!SpecMessaging::is_paused(&other.queue()));
 			}
 			for _ in 0..2 {
 				assert_ok!(SpecMessaging::resume_inbound_channel(
 					RuntimeOrigin::root(),
 					sender,
-					domain,
-					num
+					domain
 				));
-				assert!(!SpecMessaging::is_paused(&channel));
+				assert!(!SpecMessaging::is_paused(&channel.queue()));
 			}
 		});
 	}
@@ -3071,7 +3070,11 @@ fn upgrade_keeps_a_handler_for_every_watched_lane() {
 		accept(ch);
 		// A lane accepted under an older handler that this runtime's handler drops.
 		let unhandled = InChannelId { domain: 1, ..ch };
-		InChannels::<Test>::insert(unhandled, InChannels::<Test>::get(ch).unwrap());
+		InChannels::<Test>::insert(
+			unhandled.queue(),
+			unhandled.num.to_be_bytes(),
+			InChannels::<Test>::get(ch.queue(), ch.num.to_be_bytes()).unwrap(),
+		);
 		assert!(SpecMessaging::pre_upgrade().is_err());
 		assert_ok!(SpecMessaging::force_close_inbound(
 			RuntimeOrigin::root(),
@@ -3166,8 +3169,9 @@ fn offboarding_removes_only_listed_channels_and_preserves_the_outbound_frontier(
 		}
 		// A non-XCM lane retained from a different data handler.
 		InChannels::<Test>::insert(
-			InChannelId { num: 1, ..in_channel() },
-			InChannels::<Test>::get(in_channel()).unwrap(),
+			in_channel().queue(),
+			1u16.to_be_bytes(),
+			InChannels::<Test>::get(in_channel().queue(), 0u16.to_be_bytes()).unwrap(),
 		);
 		want_open(OutChannelId { recipient: peer, domain: 0, num: 1 });
 		let stream = out_channel().data_stream();
@@ -3191,7 +3195,10 @@ fn offboarding_removes_only_listed_channels_and_preserves_the_outbound_frontier(
 		roll_one_block();
 		for (id, num, exists) in [(peer, 0, false), (peer, 1, true), (other, 0, true)] {
 			assert_eq!(
-				InChannels::<Test>::contains_key(InChannelId { sender: id, domain: 0, num }),
+				InChannels::<Test>::contains_key(
+					InboundQueueId { sender: id, domain: 0 },
+					u16::to_be_bytes(num)
+				),
 				exists
 			);
 			assert_eq!(
@@ -3233,8 +3240,8 @@ fn offboarding_drains_paused_xcm_and_preserves_other_spec_msg_and_hrmp_delivery(
 	new_test_ext().execute_with(|| {
 		let a = in_channel();
 		let b = InChannelId { sender: ParaId::from(1001u32), ..a };
-		let origin_a = AggregateMessageOrigin::SpecMsg(a);
-		let origin_b = AggregateMessageOrigin::SpecMsg(b);
+		let origin_a = AggregateMessageOrigin::SpecMsg(a.queue());
+		let origin_b = AggregateMessageOrigin::SpecMsg(b.queue());
 		let hrmp = AggregateMessageOrigin::Sibling(b.sender);
 		let first = message(a.sender, 1);
 		let second = message(b.sender, 2);
@@ -3249,12 +3256,7 @@ fn offboarding_drains_paused_xcm_and_preserves_other_spec_msg_and_hrmp_delivery(
 			RuntimeOrigin::none(),
 			channel_item(a, vec![data(&first)])
 		));
-		assert_ok!(SpecMessaging::pause_inbound_channel(
-			RuntimeOrigin::root(),
-			a.sender,
-			a.domain,
-			a.num
-		));
+		assert_ok!(SpecMessaging::pause_inbound_channel(RuntimeOrigin::root(), a.sender, a.domain));
 		MessageQueue::service_queues(Weight::MAX);
 		assert!(processed().is_empty());
 		assert_eq!(MessageQueue::footprint(origin_a.clone()).ready_pages, 1);
@@ -3263,7 +3265,7 @@ fn offboarding_drains_paused_xcm_and_preserves_other_spec_msg_and_hrmp_delivery(
 			a.sender,
 			vec![(a.domain, a.num)].try_into().unwrap()
 		));
-		assert!(!InChannels::<Test>::contains_key(a));
+		assert!(!InChannels::<Test>::contains_key(a.queue(), a.num.to_be_bytes()));
 		assert!(!DeliveryFeeFactor::<Test>::contains_key(a.sender));
 		assert!(!HrmpClosing::<Test>::contains_key(a.sender));
 		assert!(HrmpClosing::<Test>::contains_key(b.sender));

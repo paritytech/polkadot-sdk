@@ -15,8 +15,8 @@
 // limitations under the License.
 
 //! XCM over Speculative Messaging, on the peer's latest lane in domain 0, whose `Data` payload is
-//! the SCALE-encoded `VersionedXcm`. Inbound, [`EnqueueToXcmQueue`] queues it in the channel's own
-//! message queue; outbound, [`SpecMsgRouter`] sends to a sibling with no HRMP channel.
+//! the SCALE-encoded `VersionedXcm`. Inbound, [`EnqueueToXcmQueue`] uses one queue per sender and
+//! domain. Outbound, [`SpecMsgRouter`] sends to a sibling with no HRMP channel.
 
 use crate::{
 	channel_policy::OutChannelPolicy, BlockStreamsRoot, Config, DeliveryFeeFactor, Error,
@@ -28,7 +28,7 @@ use codec::{DecodeAll, DecodeLimit, Encode};
 use core::marker::PhantomData;
 use cumulus_primitives_core::{ChannelStatus, GetChannelInfo};
 use cumulus_primitives_spec_messaging::{
-	ChannelMessage, InChannelId, MessagePosition, OutChannelId, StreamId,
+	ChannelMessage, InboundQueueId, MessagePosition, OutChannelId, StreamId,
 };
 use frame_support::{
 	dispatch::DispatchClass,
@@ -47,12 +47,12 @@ use xcm_builder::InspectMessageQueues;
 /// The channel `domain` XCM uses.
 pub const XCM_CHANNEL_DOMAIN: u8 = 0;
 
-/// [`OnSpecMsgData`] that forwards the XCM channel's payloads, in order, to the channel's message
+/// [`OnSpecMsgData`] that forwards the XCM channel's payloads, in order, to the shared message
 /// queue:
 ///
 /// ```ignore
 /// type DataHandler = EnqueueToXcmQueue<
-/// 	TransformOrigin<MessageQueue, AggregateMessageOrigin, InChannelId, ChannelToSpecMsg>,
+/// 	TransformOrigin<MessageQueue, AggregateMessageOrigin, InboundQueueId, QueueToSpecMsg>,
 /// 	EnqueueWeight,
 /// >;
 /// ```
@@ -62,7 +62,7 @@ pub const XCM_CHANNEL_DOMAIN: u8 = 0;
 /// `integrity_test` keeps `MaxEncodedLeafSize` within the queue's `MaxMessageLen`.
 pub struct EnqueueToXcmQueue<Queue, EnqueueWeight>(PhantomData<(Queue, EnqueueWeight)>);
 
-impl<Queue: EnqueueMessage<InChannelId>, EnqueueWeight: Convert<u32, Weight>> OnSpecMsgData
+impl<Queue: EnqueueMessage<InboundQueueId>, EnqueueWeight: Convert<u32, Weight>> OnSpecMsgData
 	for EnqueueToXcmQueue<Queue, EnqueueWeight>
 {
 	fn handles(domain: u8, _num: u16) -> bool {
@@ -81,7 +81,7 @@ impl<Queue: EnqueueMessage<InChannelId>, EnqueueWeight: Convert<u32, Weight>> On
 			);
 			return;
 		};
-		Queue::enqueue_message(message, InChannelId { sender: source, domain, num });
+		Queue::enqueue_message(message, InboundQueueId { sender: source, domain });
 	}
 
 	fn on_data_weight(len: u32) -> Weight {
@@ -93,21 +93,19 @@ impl<Queue: EnqueueMessage<InChannelId>, EnqueueWeight: Convert<u32, Weight>> On
 	}
 }
 
-/// [`QueueFootprintQuery`] over a message queue that reports footprints per [`InChannelId`], such
-/// as `TransformOrigin<MessageQueue, AggregateMessageOrigin, InChannelId, ChannelToSpecMsg>`. A
-/// channel whose queue has `MaxQueueFootprint` ready pages stops being consumed. With
+/// [`QueueFootprintQuery`] over a message queue that reports footprints per [`InboundQueueId`],
+/// such as `TransformOrigin<MessageQueue, AggregateMessageOrigin, InboundQueueId, QueueToSpecMsg>`.
+/// At `MaxQueueFootprint` ready pages, consumption stops for all lanes sharing that queue. With
 /// [`EnqueueToXcmQueue`], `QueryWeight` covers the queue book read and the proof of the existing
 /// tail page read by the first enqueue.
 pub struct QueueFootprintOf<Queue, QueryWeight = ()>(PhantomData<(Queue, QueryWeight)>);
 
-impl<Queue: frame_support::traits::QueueFootprintQuery<InChannelId>, QueryWeight: Get<Weight>>
-	QueueFootprintQuery<InChannelId> for QueueFootprintOf<Queue, QueryWeight>
+impl<
+		Queue: frame_support::traits::QueueFootprintQuery<InboundQueueId>,
+		QueryWeight: Get<Weight>,
+	> QueueFootprintQuery<InboundQueueId> for QueueFootprintOf<Queue, QueryWeight>
 {
-	fn is_empty(id: &InChannelId) -> bool {
-		Queue::footprint(*id).storage.count == 0
-	}
-
-	fn ready_pages(id: &InChannelId) -> u32 {
+	fn ready_pages(id: &InboundQueueId) -> u32 {
 		Queue::footprint(*id).ready_pages
 	}
 
@@ -116,9 +114,9 @@ impl<Queue: frame_support::traits::QueueFootprintQuery<InChannelId>, QueryWeight
 	}
 }
 
-impl<T: Config> frame_support::traits::QueuePausedQuery<InChannelId> for crate::Pallet<T> {
-	fn is_paused(channel: &InChannelId) -> bool {
-		crate::PausedInbound::<T>::contains_key(channel)
+impl<T: Config> frame_support::traits::QueuePausedQuery<InboundQueueId> for crate::Pallet<T> {
+	fn is_paused(queue: &InboundQueueId) -> bool {
+		crate::PausedInbound::<T>::contains_key(queue)
 	}
 }
 

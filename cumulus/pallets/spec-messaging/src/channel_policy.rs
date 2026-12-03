@@ -60,7 +60,7 @@ impl InChannelPolicy for InChannelState {
 		match self.status {
 			InboundStatus::Open => RegisterStatus::Open { max_message_size: self.max_message_size },
 			InboundStatus::Closing => RegisterStatus::Closing,
-			InboundStatus::Closed | InboundStatus::ForceClosed => RegisterStatus::Closed,
+			InboundStatus::Closed => RegisterStatus::Closed,
 		}
 	}
 }

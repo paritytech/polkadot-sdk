@@ -138,6 +138,27 @@ impl OutChannelId {
 	}
 }
 
+/// Execution queue shared by incoming lanes from one sender in one domain.
+#[derive(
+	Clone,
+	Copy,
+	Encode,
+	Decode,
+	DecodeWithMemTracking,
+	MaxEncodedLen,
+	PartialEq,
+	Eq,
+	PartialOrd,
+	Ord,
+	Hash,
+	Debug,
+	TypeInfo,
+)]
+pub struct InboundQueueId {
+	pub sender: ParaId,
+	pub domain: u8,
+}
+
 /// A channel this chain receives on, named by its sender.
 #[derive(
 	Clone,
@@ -161,6 +182,10 @@ pub struct InChannelId {
 }
 
 impl InChannelId {
+	pub fn queue(&self) -> InboundQueueId {
+		InboundQueueId { sender: self.sender, domain: self.domain }
+	}
+
 	/// Our `Ack { sender, domain, num }`, where we publish the register.
 	pub fn ack_stream(&self) -> StreamId {
 		StreamId::Ack { recipient: self.sender, domain: self.domain, num: self.num }
@@ -210,7 +235,7 @@ pub struct OutChannelState {
 	pub register: Option<AppliedRegister>,
 }
 
-/// Local close state distinguishes an orderly drain from governance abandoning the tail.
+/// Receiver-side lane status. A `Closed` lane is removed once its final register is published.
 #[derive(
 	Clone,
 	Copy,
@@ -227,7 +252,6 @@ pub enum InboundStatus {
 	Open,
 	Closing,
 	Closed,
-	ForceClosed,
 }
 
 /// Receiver side, per inbound channel.

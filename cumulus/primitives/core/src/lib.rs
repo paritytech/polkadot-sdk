@@ -35,7 +35,7 @@ pub mod parachain_block_data;
 pub mod scheduling;
 pub mod signals;
 
-pub use cumulus_primitives_spec_messaging::InChannelId;
+pub use cumulus_primitives_spec_messaging::InboundQueueId;
 pub use parachain_block_data::ParachainBlockData;
 pub use polkadot_core_primitives::InboundDownwardMessage;
 pub use polkadot_parachain_primitives::primitives::{
@@ -114,9 +114,9 @@ pub enum AggregateMessageOrigin {
 	Sibling(ParaId),
 	/// The message came from a sibling para-chain over a Speculative Messaging channel.
 	///
-	/// One queue per inbound channel. It converts to the same `Location` as [`Self::Sibling`], so
-	/// no XCM program can tell the two transports apart.
-	SpecMsg(InChannelId),
+	/// All lanes from one sender and domain share a queue. It converts to the same `Location` as
+	/// [`Self::Sibling`], so no XCM program can tell the two transports apart.
+	SpecMsg(InboundQueueId),
 }
 
 impl From<AggregateMessageOrigin> for Location {
@@ -766,7 +766,7 @@ mod tests {
 	fn spec_msg_origin_is_the_sibling_location() {
 		// The XCM executor must not be able to tell spec-msg from HRMP.
 		let sender = ParaId::from(2000u32);
-		let channel = InChannelId { sender, domain: 0, num: 0 };
+		let channel = InboundQueueId { sender, domain: 0 };
 		assert_eq!(
 			Location::from(AggregateMessageOrigin::SpecMsg(channel)),
 			Location::from(AggregateMessageOrigin::Sibling(sender))

@@ -17,7 +17,7 @@
 //! Helpers to deal with configuring the message queue in the runtime.
 
 use core::marker::PhantomData;
-use cumulus_primitives_core::{AggregateMessageOrigin, InChannelId, ParaId};
+use cumulus_primitives_core::{AggregateMessageOrigin, InboundQueueId, ParaId};
 use frame_support::traits::{QueueFootprint, QueuePausedQuery};
 use pallet_message_queue::OnQueueChanged;
 
@@ -46,12 +46,12 @@ impl<Inner: OnQueueChanged<ParaId>> OnQueueChanged<AggregateMessageOrigin>
 	}
 }
 
-/// Narrow the scope of the `Inner` query from `AggregateMessageOrigin` to `InChannelId`.
+/// Narrow the scope of the `Inner` query from `AggregateMessageOrigin` to `InboundQueueId`.
 ///
 /// All non-`SpecMsg` variants will be ignored. It implements no `OnQueueChanged`: HRMP
 /// backpressure never pauses spec-msg.
 pub struct NarrowOriginToSpecMsg<Inner>(PhantomData<Inner>);
-impl<Inner: QueuePausedQuery<InChannelId>> QueuePausedQuery<AggregateMessageOrigin>
+impl<Inner: QueuePausedQuery<InboundQueueId>> QueuePausedQuery<AggregateMessageOrigin>
 	for NarrowOriginToSpecMsg<Inner>
 {
 	fn is_paused(origin: &AggregateMessageOrigin) -> bool {
@@ -86,13 +86,13 @@ impl sp_runtime::traits::Convert<ParaId, AggregateMessageOrigin> for ParaIdToSib
 	}
 }
 
-/// Convert an inbound spec-msg channel to the `AggregateMessageOrigin` of its queue.
+/// Convert a spec-msg queue ID to the `AggregateMessageOrigin` of its queue.
 ///
-/// Spec-msg gets its own queue per channel, separate from the HRMP one: HRMP backpressure
+/// Spec-msg gets its own queue per sender and domain, separate from the HRMP one: HRMP backpressure
 /// ([`NarrowOriginToSibling`]) never pauses it.
-pub struct ChannelToSpecMsg;
-impl sp_runtime::traits::Convert<InChannelId, AggregateMessageOrigin> for ChannelToSpecMsg {
-	fn convert(channel: InChannelId) -> AggregateMessageOrigin {
+pub struct QueueToSpecMsg;
+impl sp_runtime::traits::Convert<InboundQueueId, AggregateMessageOrigin> for QueueToSpecMsg {
+	fn convert(channel: InboundQueueId) -> AggregateMessageOrigin {
 		AggregateMessageOrigin::SpecMsg(channel)
 	}
 }
@@ -101,10 +101,10 @@ impl sp_runtime::traits::Convert<InChannelId, AggregateMessageOrigin> for Channe
 mod tests {
 	use super::*;
 
-	struct PausedNum7;
-	impl QueuePausedQuery<InChannelId> for PausedNum7 {
-		fn is_paused(channel: &InChannelId) -> bool {
-			channel.num == 7
+	struct PausedDomain7;
+	impl QueuePausedQuery<InboundQueueId> for PausedDomain7 {
+		fn is_paused(channel: &InboundQueueId) -> bool {
+			channel.domain == 7
 		}
 	}
 
@@ -115,13 +115,13 @@ mod tests {
 		}
 	}
 
-	fn channel(sender: u32, num: u16) -> AggregateMessageOrigin {
-		AggregateMessageOrigin::SpecMsg(InChannelId { sender: sender.into(), domain: 0, num })
+	fn channel(sender: u32, domain: u8) -> AggregateMessageOrigin {
+		AggregateMessageOrigin::SpecMsg(InboundQueueId { sender: sender.into(), domain })
 	}
 
 	#[test]
 	fn narrow_origin_to_spec_msg_maps_only_spec_msg() {
-		type Q = NarrowOriginToSpecMsg<PausedNum7>;
+		type Q = NarrowOriginToSpecMsg<PausedDomain7>;
 		assert!(Q::is_paused(&channel(1, 7)));
 		assert!(!Q::is_paused(&channel(7, 1)));
 		assert!(!Q::is_paused(&AggregateMessageOrigin::Sibling(7.into())));

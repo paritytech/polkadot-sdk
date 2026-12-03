@@ -129,7 +129,8 @@ fn queue_send<T: Config>(stream: StreamId) {
 fn open_inbound<T: Config>(channel: InChannelId) {
 	let peak = sp_io::hashing::blake2_256(&channel.ack_stream().to_bytes()).into();
 	InChannels::<T>::insert(
-		channel,
+		channel.queue(),
+		channel.num.to_be_bytes(),
 		InChannelState {
 			frontier: wide_frontier(peak),
 			status: InboundStatus::Open,
@@ -232,9 +233,9 @@ mod benchmarks {
 		let channel = InChannelId { sender: sibling::<T>(0), domain: 0, num: 0 };
 
 		#[extrinsic_call]
-		_(origin as T::RuntimeOrigin, channel.sender, channel.domain, channel.num);
+		_(origin as T::RuntimeOrigin, channel.sender, channel.domain);
 
-		assert!(PausedInbound::<T>::contains_key(channel));
+		assert!(PausedInbound::<T>::contains_key(channel.queue()));
 		Ok(())
 	}
 
@@ -244,12 +245,12 @@ mod benchmarks {
 		let origin = T::ChannelManagementOrigin::try_successful_origin()
 			.map_err(|_| BenchmarkError::Weightless)?;
 		let channel = InChannelId { sender: sibling::<T>(0), domain: 0, num: 0 };
-		PausedInbound::<T>::insert(channel, ());
+		PausedInbound::<T>::insert(channel.queue(), ());
 
 		#[extrinsic_call]
-		_(origin as T::RuntimeOrigin, channel.sender, channel.domain, channel.num);
+		_(origin as T::RuntimeOrigin, channel.sender, channel.domain);
 
-		assert!(!PausedInbound::<T>::contains_key(channel));
+		assert!(!PausedInbound::<T>::contains_key(channel.queue()));
 		Ok(())
 	}
 
@@ -260,16 +261,13 @@ mod benchmarks {
 		let channel = InChannelId { sender: sibling::<T>(0), domain: 0, num: 0 };
 		LastInboundLane::<T>::insert((channel.sender, channel.domain), channel.num);
 		open_inbound::<T>(channel);
-		InChannels::<T>::mutate(channel, |state| {
-			state.as_mut().unwrap().status = InboundStatus::Closed
-		});
 		let channel = InChannelId { num: 1, ..channel };
 
 		#[extrinsic_call]
 		_(origin as T::RuntimeOrigin, channel.sender, channel.domain, channel.num);
 
 		assert!(matches!(
-			InChannels::<T>::get(channel).map(|s| s.status),
+			InChannels::<T>::get(channel.queue(), channel.num.to_be_bytes()).map(|s| s.status),
 			Some(InboundStatus::Open)
 		));
 		Ok(())
@@ -302,7 +300,8 @@ mod benchmarks {
 		#[extrinsic_call]
 		_(origin as T::RuntimeOrigin, channel.sender, channel.domain, channel.num);
 
-		assert!(InChannels::<T>::get(channel).is_some_and(|s| s.status == InboundStatus::Closing));
+		assert!(InChannels::<T>::get(channel.queue(), channel.num.to_be_bytes())
+			.is_some_and(|s| s.status == InboundStatus::Closing));
 		Ok(())
 	}
 
@@ -314,8 +313,8 @@ mod benchmarks {
 		open_inbound::<T>(channel);
 		#[extrinsic_call]
 		_(origin as T::RuntimeOrigin, channel.sender, channel.domain, channel.num);
-		assert!(InChannels::<T>::get(channel)
-			.is_some_and(|lane| lane.status == InboundStatus::ForceClosed));
+		assert!(InChannels::<T>::get(channel.queue(), channel.num.to_be_bytes())
+			.is_some_and(|lane| lane.status == InboundStatus::Closed));
 		Ok(())
 	}
 
@@ -337,6 +336,7 @@ mod benchmarks {
 		for i in 0..c {
 			let channel = InChannelId { sender: sibling::<T>(i), domain: 0, num: 0 };
 			open_inbound::<T>(channel);
+			open_inbound::<T>(InChannelId { num: 1, ..channel });
 			data.channels.insert(channel, vec![ChannelMessage::Data(Vec::new()).encode()]);
 		}
 		mark_rolled_over::<T>();
@@ -481,7 +481,7 @@ mod benchmarks {
 		for (channel, ack) in channels.iter().zip(&acks) {
 			open_inbound::<T>(*channel);
 			// Nothing published yet, so the block publishes the register.
-			InChannels::<T>::mutate(channel, |state| {
+			InChannels::<T>::mutate(channel.queue(), channel.num.to_be_bytes(), |state| {
 				if let Some(state) = state {
 					state.published = None;
 				}
@@ -543,29 +543,32 @@ mod benchmarks {
 		let peer = sibling::<T>(0);
 		HrmpClosing::<T>::insert(peer, ());
 		DeliveryFeeFactor::<T>::insert(peer, sp_runtime::FixedU128::from_u32(2));
+		let xcm = InboundQueueId { sender: peer, domain: XCM_CHANNEL_DOMAIN };
+		PausedInbound::<T>::insert(xcm, ());
 		let mut channels = BoundedVec::default();
-		for num in 0..n as u16 {
-			let channel = InChannelId { sender: peer, domain: 0, num };
-			PausedInbound::<T>::insert(channel, ());
+		for domain in 1..=n as u8 {
+			let channel = InChannelId { sender: peer, domain, num: 0 };
+			PausedInbound::<T>::insert(channel.queue(), ());
 			open_inbound::<T>(channel);
-			open_outbound::<T>(OutChannelId { recipient: peer, domain: 0, num });
-			channels.try_push((0, num)).expect("benchmark range fits; qed");
+			open_outbound::<T>(OutChannelId { recipient: peer, domain, num: 0 });
+			channels.try_push((domain, 0)).expect("benchmark range fits; qed");
 		}
 
 		#[extrinsic_call]
 		_(RawOrigin::Root, peer, channels);
 
+		assert!(!PausedInbound::<T>::contains_key(xcm));
 		assert!(!HrmpClosing::<T>::contains_key(peer));
 		assert!(!DeliveryFeeFactor::<T>::contains_key(peer));
 
-		for num in 0..n as u16 {
-			let channel = InChannelId { sender: peer, domain: 0, num };
-			assert!(!PausedInbound::<T>::contains_key(channel));
-			assert!(!InChannels::<T>::contains_key(channel));
+		for domain in 1..=n as u8 {
+			let channel = InChannelId { sender: peer, domain, num: 0 };
+			assert!(!PausedInbound::<T>::contains_key(channel.queue()));
+			assert!(!InChannels::<T>::contains_key(channel.queue(), channel.num.to_be_bytes()));
 			assert!(!OutChannels::<T>::contains_key(OutChannelId {
 				recipient: peer,
-				domain: 0,
-				num
+				domain,
+				num: 0
 			}));
 		}
 	}

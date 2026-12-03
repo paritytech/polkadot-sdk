@@ -15,7 +15,7 @@
 
 use crate as cumulus_pallet_spec_messaging;
 use cumulus_primitives_core::AggregateMessageOrigin;
-use cumulus_primitives_spec_messaging::InChannelId;
+use cumulus_primitives_spec_messaging::InboundQueueId;
 use frame_support::{
 	derive_impl,
 	pallet_prelude::Weight,
@@ -25,7 +25,7 @@ use frame_support::{
 	BoundedSlice,
 };
 use frame_system::EnsureRoot;
-use parachains_common::message_queue::{ChannelToSpecMsg, NarrowOriginToSpecMsg, ParaIdToSibling};
+use parachains_common::message_queue::{NarrowOriginToSpecMsg, ParaIdToSibling, QueueToSpecMsg};
 use polkadot_parachain_primitives::primitives::Id as ParaId;
 use sp_runtime::BuildStorage;
 
@@ -110,7 +110,7 @@ impl cumulus_pallet_spec_messaging::Config for Test {
 
 parameter_types! {
 	/// Messages [`RecordingQueue`] received: `(channel, message)`.
-	pub static Enqueued: Vec<(InChannelId, Vec<u8>)> = Vec::new();
+	pub static Enqueued: Vec<(InboundQueueId, Vec<u8>)> = Vec::new();
 	/// [`RecordingQueue`]'s `MaxMessageLen`: above the pallet's `MaxEncodedLeafSize` by default, so every
 	/// consumed payload fits. The oversize test lowers it.
 	pub static QueueMaxLen: u32 = 2048;
@@ -133,12 +133,12 @@ impl sp_runtime::traits::Convert<u32, Weight> for EnqueueWeight {
 pub struct RecordingQueue;
 
 type SpecMsgQueue =
-	TransformOrigin<MessageQueue, AggregateMessageOrigin, InChannelId, ChannelToSpecMsg>;
+	TransformOrigin<MessageQueue, AggregateMessageOrigin, InboundQueueId, QueueToSpecMsg>;
 
-impl EnqueueMessage<InChannelId> for RecordingQueue {
+impl EnqueueMessage<InboundQueueId> for RecordingQueue {
 	type MaxMessageLen = QueueMaxLen;
 
-	fn enqueue_message(message: BoundedSlice<u8, Self::MaxMessageLen>, origin: InChannelId) {
+	fn enqueue_message(message: BoundedSlice<u8, Self::MaxMessageLen>, origin: InboundQueueId) {
 		Enqueued::mutate(|enqueued| enqueued.push((origin, message.to_vec())));
 		SpecMsgQueue::enqueue_message(
 			(&message[..]).try_into().expect("test queue fits the recorded message; qed"),
@@ -148,12 +148,12 @@ impl EnqueueMessage<InChannelId> for RecordingQueue {
 
 	fn enqueue_messages<'a>(
 		messages: impl Iterator<Item = BoundedSlice<'a, u8, Self::MaxMessageLen>>,
-		origin: InChannelId,
+		origin: InboundQueueId,
 	) {
 		messages.for_each(|message| Self::enqueue_message(message, origin));
 	}
 
-	fn sweep_queue(origin: InChannelId) {
+	fn sweep_queue(origin: InboundQueueId) {
 		SpecMsgQueue::sweep_queue(origin);
 	}
 }
@@ -210,14 +210,8 @@ std::thread_local! {
 
 pub struct MockQueueFootprint;
 
-impl crate::QueueFootprintQuery<cumulus_primitives_spec_messaging::InChannelId>
-	for MockQueueFootprint
-{
-	fn is_empty(id: &cumulus_primitives_spec_messaging::InChannelId) -> bool {
-		Self::ready_pages(id) == 0
-	}
-
-	fn ready_pages(_: &cumulus_primitives_spec_messaging::InChannelId) -> u32 {
+impl crate::QueueFootprintQuery<InboundQueueId> for MockQueueFootprint {
+	fn ready_pages(_: &InboundQueueId) -> u32 {
 		READY_PAGES.with(|p| p.get())
 	}
 

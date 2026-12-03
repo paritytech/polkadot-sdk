@@ -35,17 +35,19 @@ use cumulus_pallet_parachain_system::{
 	RelevantMessagingState,
 };
 use cumulus_pallet_spec_messaging::{OutChannels, OutboundMessages};
-use cumulus_primitives_core::{AbridgedHrmpChannel, AggregateMessageOrigin, InChannelId, ParaId};
+use cumulus_primitives_core::{
+	AbridgedHrmpChannel, AggregateMessageOrigin, InboundQueueId, ParaId,
+};
 use cumulus_primitives_spec_messaging::{
-	AppliedRegister, ChannelMessage, MessagePosition, OutChannelState, Register, RegisterStatus,
-	SPMS_ENGINE_ID,
+	AppliedRegister, ChannelMessage, InChannelId, MessagePosition, OutChannelState, Register,
+	RegisterStatus, SPMS_ENGINE_ID,
 };
 use frame_support::{
 	assert_ok,
 	traits::{EnqueueMessage, Get, TransformOrigin},
 	BoundedSlice,
 };
-use parachains_common::message_queue::ChannelToSpecMsg;
+use parachains_common::message_queue::QueueToSpecMsg;
 use sp_runtime::{generic::DigestItem, BuildStorage};
 use xcm::{latest::prelude::*, VersionedXcm};
 
@@ -186,7 +188,7 @@ fn enqueue_weight_covers_an_existing_tail_page() {
 
 	let channel = InChannelId { sender: SIBLING.into(), domain: 0, num: 0 };
 	let (_, proof) = ext.execute_and_prove(|| {
-		assert_eq!(<Runtime as Config>::QueueFootprint::ready_pages(&channel), 1);
+		assert_eq!(<Runtime as Config>::QueueFootprint::ready_pages(&channel.queue()), 1);
 		consume(&[vec![1]]);
 	});
 	let per_channel = <Runtime as Config>::QueueFootprint::ready_pages_weight();
@@ -225,12 +227,12 @@ fn a_full_delivery_queue_stops_consuming_its_channel() {
 		type Queue = TransformOrigin<
 			crate::MessageQueue,
 			AggregateMessageOrigin,
-			InChannelId,
-			ChannelToSpecMsg,
+			InboundQueueId,
+			QueueToSpecMsg,
 		>;
 		let limit = <Runtime as cumulus_pallet_spec_messaging::Config>::MaxQueueFootprint::get();
 		for _ in 0..limit {
-			Queue::enqueue_message(message, channel);
+			Queue::enqueue_message(message, channel.queue());
 		}
 		assert!(!SpecMessaging::consumed_streams().channels.contains_key(&channel));
 	});
@@ -323,18 +325,26 @@ fn junk_and_overweight_xcm_do_not_hold_up_the_channel() {
 }
 
 #[test]
-fn an_overweight_xcm_on_a_closed_lane_holds_the_replacement_until_executed() {
+fn a_parked_overweight_xcm_survives_handover_in_the_shared_queue() {
 	use codec::Encode;
-	use cumulus_pallet_spec_messaging::{Error, InChannels};
-	use cumulus_primitives_spec_messaging::InboundStatus;
-	use frame_support::{assert_noop, traits::ServiceQueues, weights::Weight};
+	use cumulus_pallet_spec_messaging::InChannels;
+	use cumulus_primitives_spec_messaging::MessagingInherentData;
+	use frame_support::{traits::ServiceQueues, weights::Weight};
 	use pallet_message_queue::Event;
 	new_test_ext().execute_with(|| {
 		let lane = InChannelId { sender: SIBLING.into(), domain: 0, num: 0 };
 		let accept =
 			|num| SpecMessaging::accept_open_channel(RuntimeOrigin::root(), lane.sender, 0, num);
 		assert_ok!(accept(0));
-		consume(&[VersionedXcm::from(overweight_xcm()).encode()]);
+		assert_ok!(accept(1));
+		let data = ChannelMessage::Data(VersionedXcm::from(overweight_xcm()).encode());
+		assert_ok!(SpecMessaging::enact_messages(
+			RuntimeOrigin::none(),
+			MessagingInherentData {
+				channels: [(lane, vec![data.encode(), ChannelMessage::Close.encode()])].into(),
+				..Default::default()
+			}
+		));
 		<crate::MessageQueue as ServiceQueues>::service_queues(
 			crate::MessageQueueServiceWeight::get(),
 		);
@@ -347,20 +357,32 @@ fn an_overweight_xcm_on_a_closed_lane_holds_the_replacement_until_executed() {
 				_ => None,
 			})
 			.expect("the XCM is overweight; qed");
-		// Lane 0 after B consumed A's `Close`.
-		InChannels::<Runtime>::mutate(lane, |state| {
-			state.as_mut().expect("accepted; qed").status = InboundStatus::Closed
-		});
-
-		assert_noop!(accept(1), Error::<Runtime>::LaneBusy);
+		next_block();
+		assert!(!InChannels::<Runtime>::contains_key(lane.queue(), lane.num.to_be_bytes()));
+		let successor = InChannelId { num: 1, ..lane };
+		assert!(SpecMessaging::consumed_streams().channels.contains_key(&successor));
+		let topic = [1; 32];
+		let xcm = Xcm::<()>(vec![UnsubscribeVersion, SetTopic(topic)]);
+		let leaf = ChannelMessage::Data(VersionedXcm::from(xcm).encode()).encode();
+		assert_ok!(SpecMessaging::enact_messages(
+			RuntimeOrigin::none(),
+			MessagingInherentData {
+				channels: [(successor, vec![leaf])].into(),
+				..Default::default()
+			}
+		));
+		crate::MessageQueue::service_queues(crate::MessageQueueServiceWeight::get());
+		let queue = AggregateMessageOrigin::SpecMsg(lane.queue());
+		assert!(queue_events().iter().any(|event| matches!(event,
+			Event::Processed { id, origin, success: true, .. } if id.0 == topic && origin == &queue
+		)));
 		assert_ok!(crate::MessageQueue::execute_overweight(
 			RuntimeOrigin::signed([0; 32].into()),
-			AggregateMessageOrigin::SpecMsg(lane),
+			queue,
 			page,
 			index,
 			Weight::MAX,
 		));
-		assert_ok!(accept(1));
 	});
 }
 

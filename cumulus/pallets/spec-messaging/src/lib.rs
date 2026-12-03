@@ -39,9 +39,9 @@ use core::marker::PhantomData;
 use cumulus_primitives_core::CumulusDigestItem;
 use cumulus_primitives_spec_messaging::{
 	leaf_hash_with_version, streams_root::update_tree_leaf, AppliedRegister, ChannelMessage,
-	ConsumedStreams, ConsumptionRecord, InChannelId, InChannelState, InboundStatus, InnerNode,
-	Interval, LossyRead, MessagePosition, MessagingInherentData, MmrExtensionProof, MmrFrontier,
-	MmrRoot, NodeKey, NodeLookup, NodeStore, OutChannelId, OutChannelState, Payload,
+	ConsumedStreams, ConsumptionRecord, InChannelId, InChannelState, InboundQueueId, InboundStatus,
+	InnerNode, Interval, LossyRead, MessagePosition, MessagingInherentData, MmrExtensionProof,
+	MmrFrontier, MmrRoot, NodeKey, NodeLookup, NodeStore, OutChannelId, OutChannelState, Payload,
 	ProvideConsumptionRecord, Register, RegisterStatus, StreamId, StreamProof, StreamsRoot,
 	TreeError, TreeRootEntry, INHERENT_IDENTIFIER, LEAF_VERSION, MAX_SPECULATIVE_MESSAGE_LEN,
 	SPMS_ENGINE_ID,
@@ -79,13 +79,10 @@ pub mod xcm_transport;
 pub use weights::WeightInfo;
 pub use xcm_transport::{EnqueueToXcmQueue, QueueFootprintOf, SpecMsgRouter, XCM_CHANNEL_DOMAIN};
 
-/// Query the memory footprint of a channel's delivery queue.
+/// Query the footprint of the execution queue shared by a sender's lanes in one domain.
 pub trait QueueFootprintQuery<Id> {
-	/// Number of ready pages in the channel's delivery queue.
+	/// Number of ready pages in the queue.
 	fn ready_pages(id: &Id) -> u32;
-
-	/// Includes overweight messages that can still be executed manually.
-	fn is_empty(id: &Id) -> bool;
 
 	/// Weight of a footprint query. With [`EnqueueToXcmQueue`],
 	/// include the proof of the existing tail page read by the channel's first enqueue.
@@ -95,9 +92,6 @@ pub trait QueueFootprintQuery<Id> {
 }
 
 impl<Id> QueueFootprintQuery<Id> for () {
-	fn is_empty(_: &Id) -> bool {
-		true
-	}
 	fn ready_pages(_: &Id) -> u32 {
 		0
 	}
@@ -182,12 +176,12 @@ pub mod pallet {
 		#[pallet::constant]
 		type AdvertisedMaxMessageSize: Get<u32>;
 
-		/// Maximum allowed footprint (ready pages) for an inbound channel's delivery queue.
+		/// Maximum number of ready pages in the queue shared by a sender's lanes in one domain.
 		#[pallet::constant]
 		type MaxQueueFootprint: Get<u32>;
 
-		/// Query the footprint of an inbound channel's delivery queue.
-		type QueueFootprint: QueueFootprintQuery<InChannelId>;
+		/// Query the footprint of the shared inbound queue.
+		type QueueFootprint: QueueFootprintQuery<InboundQueueId>;
 
 		/// Sink for consumed `Data` payloads.
 		type DataHandler: OnSpecMsgData;
@@ -273,10 +267,18 @@ pub mod pallet {
 	#[pallet::storage]
 	pub type LastInboundLane<T: Config> = StorageMap<_, Twox64Concat, (ParaId, u8), u16>;
 
-	/// Receiver side, per inbound channel.
+	/// Receiver side, per inbound lane. Big-endian lane numbers keep the oldest lane first under
+	/// each queue prefix.
 	#[pallet::storage]
-	pub type InChannels<T: Config> =
-		StorageMap<_, Twox64Concat, InChannelId, InChannelState, OptionQuery>;
+	pub type InChannels<T: Config> = StorageDoubleMap<
+		_,
+		Twox64Concat,
+		InboundQueueId,
+		Identity,
+		[u8; 2],
+		InChannelState,
+		OptionQuery,
+	>;
 
 	/// Siblings whose HRMP channel is being closed in favour of spec-msg. While a sibling is
 	/// flagged, [`SpecMsgRouter`] treats its HRMP channel as closed: new XCM goes over spec-msg,
@@ -285,10 +287,11 @@ pub mod pallet {
 	#[pallet::storage]
 	pub type HrmpClosing<T: Config> = StorageMap<_, Twox64Concat, ParaId, (), OptionQuery>;
 
-	/// Inbound channels whose delivery queue is paused through [`QueuePausedQuery`]. See
+	/// Inbound queues paused through [`QueuePausedQuery`]. See
 	/// [`Pallet::pause_inbound_channel`].
 	#[pallet::storage]
-	pub type PausedInbound<T: Config> = StorageMap<_, Twox64Concat, InChannelId, (), OptionQuery>;
+	pub type PausedInbound<T: Config> =
+		StorageMap<_, Twox64Concat, InboundQueueId, (), OptionQuery>;
 
 	/// The factor that multiplies the base delivery fee of [`SpecMsgRouter`]'s XCM to a sibling.
 	/// It rises while that sibling's XCM channel is congested.
@@ -346,7 +349,7 @@ pub mod pallet {
 			peer: ParaId,
 			channels: BoundedVec<(u8, u16), ConstU32<MAX_CLEANUP_CHANNELS>>,
 		},
-		/// The receiver released the handover without waiting for the old queue to drain.
+		/// The receiver abandoned the lane's unconsumed tail.
 		InboundChannelForceClosed { channel: InChannelId },
 	}
 
@@ -385,8 +388,6 @@ pub mod pallet {
 		NotInitialized,
 		/// The lane number must exceed the last allocated number.
 		UnexpectedLaneNumber,
-		/// The previous XCM lane is still open or its execution queue has messages.
-		LaneBusy,
 		/// An inherent item violated protocol admission rules.
 		NotAdmitted,
 		/// Inbound messages in one item exceed [`Config::MaxInboundMessagesPerItem`].
@@ -411,7 +412,7 @@ pub mod pallet {
 
 		#[cfg(feature = "try-runtime")]
 		fn pre_upgrade() -> Result<Vec<u8>, sp_runtime::TryRuntimeError> {
-			for (channel, state) in InChannels::<T>::iter() {
+			for (queue, num, state) in InChannels::<T>::iter() {
 				if state.is_watched() {
 					ensure!(
 						state.max_message_size <= T::MaxEncodedLeafSize::get(),
@@ -419,7 +420,7 @@ pub mod pallet {
 					);
 					// An unhandled lane's payloads would be dropped and still acknowledged.
 					ensure!(
-						T::DataHandler::handles(channel.domain, channel.num),
+						T::DataHandler::handles(queue.domain, u16::from_be_bytes(num)),
 						"spec-msg: DataHandler does not handle a watched inbound lane"
 					);
 				}
@@ -557,7 +558,6 @@ pub mod pallet {
 		#[pallet::call_index(2)]
 		#[pallet::weight(
 			T::WeightInfo::accept_open_channel()
-				.saturating_add(T::QueueFootprint::ready_pages_weight())
 				.saturating_add(commit_weight::<T>(0, 1))
 		)]
 		pub fn accept_open_channel(
@@ -572,20 +572,11 @@ pub mod pallet {
 			let channel = InChannelId { sender, domain, num };
 			let last = LastInboundLane::<T>::get((sender, domain));
 			ensure!(last.is_none_or(|n| num > n), Error::<T>::UnexpectedLaneNumber);
-			if let Some(last) = last.filter(|_| domain == XCM_CHANNEL_DOMAIN) {
-				let previous = InChannelId { num: last, ..channel };
-				let previous_status = InChannels::<T>::get(previous).map(|lane| lane.status);
-				let ready = match previous_status {
-					Some(InboundStatus::ForceClosed) => true,
-					None | Some(InboundStatus::Closed) => T::QueueFootprint::is_empty(&previous),
-					Some(InboundStatus::Open | InboundStatus::Closing) => false,
-				};
-				ensure!(ready, Error::<T>::LaneBusy);
-			}
 			let max_message_size = T::AdvertisedMaxMessageSize::get();
 			LastInboundLane::<T>::insert((sender, domain), num);
 			InChannels::<T>::insert(
-				channel,
+				channel.queue(),
+				channel.num.to_be_bytes(),
 				InChannelState {
 					frontier: MmrFrontier::new(),
 					status: InboundStatus::Open,
@@ -631,16 +622,18 @@ pub mod pallet {
 		) -> DispatchResult {
 			T::AcceptChannelOrigin::ensure_origin(origin)?;
 			let channel = InChannelId { sender, domain, num };
-			let mut state = InChannels::<T>::get(channel).ok_or(Error::<T>::UnknownChannel)?;
+			let mut state = InChannels::<T>::get(channel.queue(), channel.num.to_be_bytes())
+				.ok_or(Error::<T>::UnknownChannel)?;
 			ensure!(state.status == InboundStatus::Open, Error::<T>::AlreadyClosed);
 			state.status = InboundStatus::Closing;
-			InChannels::<T>::insert(channel, state);
+			InChannels::<T>::insert(channel.queue(), channel.num.to_be_bytes(), state);
 			PendingRegisterPublishes::<T>::mutate(|set| set.insert(channel));
 			Self::deposit_event(Event::InboundChannelClosed { channel });
 			Ok(())
 		}
 
-		/// Abandon the unconsumed tail and allow a replacement before queued XCM finishes.
+		/// Abandon the unconsumed tail. XCM already in the shared queue remains eligible to
+		/// execute.
 		#[pallet::call_index(10)]
 		#[pallet::weight(
 			T::WeightInfo::force_close_inbound().saturating_add(commit_weight::<T>(0, 1))
@@ -653,12 +646,16 @@ pub mod pallet {
 		) -> DispatchResult {
 			T::AcceptChannelOrigin::ensure_origin(origin)?;
 			let channel = InChannelId { sender, domain, num };
-			InChannels::<T>::try_mutate(channel, |lane| -> DispatchResult {
-				let state = lane.as_mut().ok_or(Error::<T>::UnknownChannel)?;
-				ensure!(state.status != InboundStatus::ForceClosed, Error::<T>::AlreadyClosed);
-				state.status = InboundStatus::ForceClosed;
-				Ok(())
-			})?;
+			InChannels::<T>::try_mutate(
+				channel.queue(),
+				channel.num.to_be_bytes(),
+				|lane| -> DispatchResult {
+					let state = lane.as_mut().ok_or(Error::<T>::UnknownChannel)?;
+					ensure!(state.is_watched(), Error::<T>::AlreadyClosed);
+					state.status = InboundStatus::Closed;
+					Ok(())
+				},
+			)?;
 			PendingRegisterPublishes::<T>::mutate(|set| set.insert(channel));
 			Self::deposit_event(Event::InboundChannelForceClosed { channel });
 			Ok(())
@@ -676,10 +673,14 @@ pub mod pallet {
 			frame_system::ensure_root(origin)?;
 			for &(domain, num) in channels.iter() {
 				let inbound = InChannelId { sender: peer, domain, num };
-				InChannels::<T>::remove(inbound);
-				PausedInbound::<T>::remove(inbound);
+				InChannels::<T>::remove(inbound.queue(), inbound.num.to_be_bytes());
+				if domain != XCM_CHANNEL_DOMAIN {
+					PausedInbound::<T>::remove(inbound.queue());
+				}
 				OutChannels::<T>::remove(OutChannelId { recipient: peer, domain, num });
 			}
+			// XCM is the built-in domain. Its pause can outlive every lane on the cleanup list.
+			PausedInbound::<T>::remove(InboundQueueId { sender: peer, domain: XCM_CHANNEL_DOMAIN });
 			HrmpClosing::<T>::remove(peer);
 			DeliveryFeeFactor::<T>::remove(peer);
 			Self::deposit_event(Event::PeerChannelsRemoved { peer, channels });
@@ -712,18 +713,17 @@ pub mod pallet {
 			Ok(())
 		}
 
-		/// Pause the delivery queue of an inbound channel: execution stops at once, and
-		/// consumption stops when the queue reaches `MaxQueueFootprint`. Idempotent.
+		/// Pause execution for every lane from this sender in the domain.
+		/// Consumption stops when the queue reaches `MaxQueueFootprint`. Idempotent.
 		#[pallet::call_index(7)]
 		#[pallet::weight((T::WeightInfo::pause_inbound_channel(), DispatchClass::Operational))]
 		pub fn pause_inbound_channel(
 			origin: OriginFor<T>,
 			sender: ParaId,
 			domain: u8,
-			num: u16,
 		) -> DispatchResult {
 			T::ChannelManagementOrigin::ensure_origin(origin)?;
-			PausedInbound::<T>::insert(InChannelId { sender, domain, num }, ());
+			PausedInbound::<T>::insert(InboundQueueId { sender, domain }, ());
 			Ok(())
 		}
 
@@ -734,10 +734,9 @@ pub mod pallet {
 			origin: OriginFor<T>,
 			sender: ParaId,
 			domain: u8,
-			num: u16,
 		) -> DispatchResult {
 			T::ChannelManagementOrigin::ensure_origin(origin)?;
-			PausedInbound::<T>::remove(InChannelId { sender, domain, num });
+			PausedInbound::<T>::remove(InboundQueueId { sender, domain });
 			Ok(())
 		}
 	}
@@ -1306,7 +1305,9 @@ impl<T: Config> Pallet<T> {
 	/// Publish any pending ack registers for channels modified this block.
 	fn publish_pending_registers() {
 		for channel in PendingRegisterPublishes::<T>::take() {
-			if let Some(mut state) = InChannels::<T>::get(channel) {
+			if let Some(mut state) =
+				InChannels::<T>::get(channel.queue(), channel.num.to_be_bytes())
+			{
 				let current = Register {
 					up_to: MessagePosition(state.frontier.leaf_count()),
 					status: state.register_status(),
@@ -1315,13 +1316,18 @@ impl<T: Config> Pallet<T> {
 					let stream = channel.ack_stream();
 					Self::append_leaf(stream, current.encode())
 						.expect("one bounded register per ACK stream before root commitment; qed");
-					state.published = Some(current);
-					InChannels::<T>::insert(channel, state);
+					if state.is_watched() {
+						state.published = Some(current);
+						InChannels::<T>::insert(channel.queue(), channel.num.to_be_bytes(), &state);
+					}
 					Self::deposit_event(Event::RegisterPublished {
 						channel,
 						up_to: current.up_to,
 						status: current.status,
 					});
+				}
+				if state.status == InboundStatus::Closed {
+					InChannels::<T>::remove(channel.queue(), channel.num.to_be_bytes());
 				}
 			}
 		}
@@ -1478,11 +1484,6 @@ impl<T: Config> Pallet<T> {
 			})
 	}
 
-	/// A watched channel is consumed while its queue is below [`Config::MaxQueueFootprint`].
-	fn is_consumed(channel: &InChannelId, state: &InChannelState) -> bool {
-		state.is_watched() && T::QueueFootprint::ready_pages(channel) < T::MaxQueueFootprint::get()
-	}
-
 	/// Admit a prefix of payloads for an inbound channel.
 	///
 	/// Shared between `create_inherent` (which cuts before the first non-admitted payload)
@@ -1492,8 +1493,13 @@ impl<T: Config> Pallet<T> {
 		channel_id: InChannelId,
 		payloads: &[Payload],
 	) -> Option<AdmittedChannelItem> {
-		let mut state = InChannels::<T>::get(channel_id)?;
-		let ready_pages = T::QueueFootprint::ready_pages(&channel_id);
+		let queue = channel_id.queue();
+		let num = channel_id.num.to_be_bytes();
+		if InChannels::<T>::iter_key_prefix(queue).next()? != num {
+			return None;
+		}
+		let mut state = InChannels::<T>::get(queue, num)?;
+		let ready_pages = T::QueueFootprint::ready_pages(&queue);
 		if !state.is_watched() || ready_pages >= T::MaxQueueFootprint::get() {
 			return None;
 		}
@@ -1621,7 +1627,7 @@ impl<T: Config> Pallet<T> {
 			});
 		}
 
-		InChannels::<T>::insert(channel_id, &admitted.state);
+		InChannels::<T>::insert(channel_id.queue(), channel_id.num.to_be_bytes(), &admitted.state);
 		ConsumptionOutbox::<T>::append((
 			channel_id.sender,
 			foreign_stream.1,
@@ -1695,8 +1701,19 @@ impl<T: Config> Pallet<T> {
 	/// The inbound streams and registers the node should fetch.
 	pub fn consumed_streams() -> ConsumedStreams {
 		let mut consumed = ConsumedStreams::default();
-		for (channel, state) in InChannels::<T>::iter() {
-			if Self::is_consumed(&channel, &state) {
+		let mut previous = None;
+		for (queue, num, state) in InChannels::<T>::iter() {
+			if previous.replace(queue) == Some(queue) {
+				continue;
+			}
+			if state.is_watched() &&
+				T::QueueFootprint::ready_pages(&queue) < T::MaxQueueFootprint::get()
+			{
+				let channel = InChannelId {
+					sender: queue.sender,
+					domain: queue.domain,
+					num: u16::from_be_bytes(num),
+				};
 				consumed.channels.insert(channel, state.frontier);
 			}
 		}

@@ -54,7 +54,7 @@ pub use assets_common::local_and_foreign_assets::ForeignAssetReserveData;
 use assets_common::{foreign_creators::ForeignCreators, local_and_foreign_assets::TargetFromLeft};
 use cumulus_pallet_parachain_system::RelayNumberMonotonicallyIncreases;
 use cumulus_primitives_core::{
-	AggregateMessageOrigin, InChannelId, ParaId, VerifySchedulingSignature,
+	AggregateMessageOrigin, InboundQueueId, ParaId, VerifySchedulingSignature,
 };
 use frame_support::{
 	construct_runtime, derive_impl,
@@ -85,7 +85,7 @@ use pallet_revive::evm::runtime::EthExtra;
 use parachains_common::{
 	impls::BlockAuthor,
 	message_queue::{
-		ChannelToSpecMsg, NarrowOriginToSibling, NarrowOriginToSpecMsg, ParaIdToSibling,
+		NarrowOriginToSibling, NarrowOriginToSpecMsg, ParaIdToSibling, QueueToSpecMsg,
 		SpecMsgToSender,
 	},
 	AccountId, Balance, BlockNumber, Hash, Header, Nonce, Signature,
@@ -686,7 +686,7 @@ impl cumulus_pallet_xcmp_queue::Config for Runtime {
 	type PriceForSiblingDelivery = PriceForSiblingParachainDelivery;
 }
 
-/// Reserve the existing tail page once per channel with the queue book.
+/// Reserve the existing tail page once per inbound queue with the queue book.
 pub struct SpecMsgChannelQueueWeight;
 impl frame_support::traits::Get<Weight> for SpecMsgChannelQueueWeight {
 	fn get() -> Weight {
@@ -731,11 +731,11 @@ impl cumulus_pallet_spec_messaging::Config for Runtime {
 	type AdvertisedMaxMessageSize = ConstU32<102400>;
 	type MaxQueueFootprint = ConstU32<48>;
 	type QueueFootprint = cumulus_pallet_spec_messaging::QueueFootprintOf<
-		TransformOrigin<MessageQueue, AggregateMessageOrigin, InChannelId, ChannelToSpecMsg>,
+		TransformOrigin<MessageQueue, AggregateMessageOrigin, InboundQueueId, QueueToSpecMsg>,
 		SpecMsgChannelQueueWeight,
 	>;
 	type DataHandler = cumulus_pallet_spec_messaging::EnqueueToXcmQueue<
-		TransformOrigin<MessageQueue, AggregateMessageOrigin, InChannelId, ChannelToSpecMsg>,
+		TransformOrigin<MessageQueue, AggregateMessageOrigin, InboundQueueId, QueueToSpecMsg>,
 		SpecMsgEnqueueWeight,
 	>;
 	type WeightInfo = cumulus_pallet_spec_messaging::weights::SubstrateWeight<Runtime>;

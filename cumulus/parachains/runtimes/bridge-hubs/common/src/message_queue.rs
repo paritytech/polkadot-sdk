@@ -16,7 +16,7 @@
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
 use core::marker::PhantomData;
 use cumulus_primitives_core::{
-	AggregateMessageOrigin as CumulusAggregateMessageOrigin, InChannelId, ParaId,
+	AggregateMessageOrigin as CumulusAggregateMessageOrigin, InboundQueueId, ParaId,
 };
 use frame_support::{
 	traits::{ProcessMessage, ProcessMessageError, QueueFootprint, QueuePausedQuery},
@@ -63,7 +63,7 @@ pub enum AggregateMessageOrigin {
 	///
 	/// Appended last, so the codec indices of the variants above (and the queue books keyed by
 	/// them) do not change.
-	SpecMsg(InChannelId),
+	SpecMsg(InboundQueueId),
 }
 
 impl From<AggregateMessageOrigin> for Location {
