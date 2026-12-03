@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796235511666,
+  "lastUpdate": 1796259743925,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "363911+pepoviola@users.noreply.github.com",
-            "name": "Javier Viola",
-            "username": "pepoviola"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "52391767a0bf22f54a56c77d5fd74f0f762b8dff",
-          "message": "[zombienet] large runners by default (#12143)\n\nMake _large_ runners the default option for zombienet test.\n\ncc: @bkchr",
-          "timestamp": "2026-05-25T08:02:27Z",
-          "tree_id": "73cc9eff4db6e71e18b9a76745b03ae58de5365b",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/52391767a0bf22f54a56c77d5fd74f0f762b8dff"
-        },
-        "date": 1779701776479,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.11,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08936691510999989,
-            "unit": "seconds"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03919766511399999,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.08690395893399991,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@novami.cz",
+            "name": "Michal Novák",
+            "username": "novami"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "ae669b30f517d3d1202b902528c5f4afa0d358fb",
+          "message": "sc-client-db: keep justifications of pinned displaced blocks (#14062)\n\n# Description\n\nFixes #14009.\n\n`prune_displaced_branches` copied only the body of a pinned displaced\nblock into the pinned blocks cache before pruning it. Its justifications\nwere deleted from the database, so `justifications` returned `None` for\na block that was still pinned.\n\nThey are now cached the same way `prune_blocks` already does it.\n\n## Integration\n\nNo API changes.\n\n## Review Notes\n\nThe new test `pinned_displaced_block_keeps_justifications` fails without\nthe change.\n\n---------\n\nCo-authored-by: Sebastian Kunert <mail@skunert.dev>",
+          "timestamp": "2026-12-02T21:38:59Z",
+          "tree_id": "a812aa86eadc891b5d3bdcd642059966e59972f0",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/ae669b30f517d3d1202b902528c5f4afa0d358fb"
+        },
+        "date": 1796259715216,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.13400000000001,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.038845652430000016,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.09188068945199988,
             "unit": "seconds"
           }
         ]
