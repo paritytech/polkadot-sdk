@@ -4967,7 +4967,6 @@ dependencies = [
  "cumulus-relay-chain-interface",
  "futures",
  "hex",
- "ip_network",
  "log",
  "num-traits",
  "parity-scale-codec",
@@ -5362,6 +5361,7 @@ dependencies = [
  "cumulus-primitives-core",
  "cumulus-primitives-parachain-inherent",
  "cumulus-primitives-proof-size-hostfunction",
+ "cumulus-primitives-spec-messaging",
  "cumulus-test-client",
  "cumulus-test-relay-sproof-builder",
  "derive-where",
@@ -5547,6 +5547,7 @@ dependencies = [
 name = "cumulus-primitives-core"
 version = "0.7.0"
 dependencies = [
+ "cumulus-primitives-spec-messaging",
  "parity-scale-codec",
  "polkadot-core-primitives",
  "polkadot-parachain-primitives",
@@ -5655,6 +5656,23 @@ dependencies = [
  "staging-xcm",
  "staging-xcm-builder",
  "staging-xcm-executor",
+]
+
+[[package]]
+name = "cumulus-proof-size-hostfunction-fuzz"
+version = "0.0.0"
+dependencies = [
+ "arbitrary",
+ "cumulus-primitives-proof-size-hostfunction",
+ "libfuzzer-sys",
+ "log",
+ "parity-scale-codec",
+ "sp-core 28.0.0",
+ "sp-externalities 0.25.0",
+ "sp-io 30.0.0",
+ "sp-state-machine 0.35.0",
+ "sp-tracing 16.0.0",
+ "sp-trie 29.0.0",
 ]
 
 [[package]]
@@ -10472,8 +10490,6 @@ dependencies = [
  "parity-scale-codec",
  "polkadot-sdk",
  "primitive-types 0.13.1",
- "rand 0.8.8",
- "rand_pcg 0.3.1",
  "registrar-primitives",
  "scale-info",
  "serde_json",
@@ -13004,7 +13020,6 @@ dependencies = [
  "sp-core 28.0.0",
  "sp-io 30.0.0",
  "sp-runtime 31.0.1",
- "sp-std 14.0.0",
 ]
 
 [[package]]
@@ -13754,7 +13769,6 @@ dependencies = [
  "sp-core 28.0.0",
  "sp-io 30.0.0",
  "sp-runtime 31.0.1",
- "sp-std 14.0.0",
  "sp-tracing 16.0.0",
  "staging-xcm",
  "staging-xcm-builder",
@@ -14293,7 +14307,6 @@ dependencies = [
  "sp-keyring",
  "sp-keystore 0.34.0",
  "sp-runtime 31.0.1",
- "sp-std 14.0.0",
 ]
 
 [[package]]
@@ -14592,32 +14605,6 @@ dependencies = [
  "sp-arithmetic 23.0.0",
  "sp-io 30.0.0",
  "sp-runtime 31.0.1",
-]
-
-[[package]]
-name = "pallet-oracle"
-version = "1.0.0"
-dependencies = [
- "frame-benchmarking",
- "frame-support",
- "frame-system",
- "impl-trait-for-tuples",
- "parity-scale-codec",
- "scale-info",
- "serde",
- "sp-application-crypto 30.0.0",
- "sp-io 30.0.0",
- "sp-runtime 31.0.1",
-]
-
-[[package]]
-name = "pallet-oracle-runtime-api"
-version = "1.0.0"
-dependencies = [
- "parity-scale-codec",
- "scale-info",
- "sp-api 26.0.0",
- "sp-std 14.0.0",
 ]
 
 [[package]]
@@ -15959,6 +15946,7 @@ dependencies = [
  "frame-system",
  "pallet-balances",
  "pallet-revive",
+ "pallet-revive-fixtures",
  "pallet-timestamp",
  "pallet-vesting",
  "parity-scale-codec",
@@ -15966,6 +15954,7 @@ dependencies = [
  "sp-core 28.0.0",
  "sp-io 30.0.0",
  "sp-runtime 31.0.1",
+ "test-case",
 ]
 
 [[package]]
@@ -16094,6 +16083,7 @@ dependencies = [
  "staging-xcm",
  "staging-xcm-builder",
  "staging-xcm-executor",
+ "test-case",
  "tracing",
  "xcm-simulator",
 ]
@@ -18362,8 +18352,6 @@ dependencies = [
  "pallet-offences",
  "pallet-offences-benchmarking",
  "pallet-on-demand-para",
- "pallet-oracle",
- "pallet-oracle-runtime-api",
  "pallet-paged-list",
  "pallet-parameters",
  "pallet-pgas-allowance",
@@ -21623,7 +21611,6 @@ dependencies = [
  "futures",
  "futures-timer",
  "hex",
- "ip_network",
  "linked_hash_set",
  "log",
  "parity-scale-codec",
@@ -25438,6 +25425,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sp-additional-data"
+version = "0.1.0"
+dependencies = [
+ "parity-scale-codec",
+ "sp-core 28.0.0",
+ "sp-crypto-hashing 0.1.0",
+ "sp-externalities 0.25.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "sp-runtime-interface 24.0.0",
+]
+
+[[package]]
 name = "sp-api"
 version = "26.0.0"
 dependencies = [
@@ -26607,7 +26607,9 @@ dependencies = [
  "arbitrary",
  "array-bytes 6.2.2",
  "assert_matches",
+ "foldhash 0.1.5",
  "hash-db 0.17.0",
+ "indexmap 2.14.2",
  "log",
  "parity-scale-codec",
  "parking_lot 0.12.5",

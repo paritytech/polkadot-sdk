@@ -145,6 +145,7 @@ members = [
 	"cumulus/primitives/core",
 	"cumulus/primitives/parachain-inherent",
 	"cumulus/primitives/proof-size-hostfunction",
+	"cumulus/primitives/proof-size-hostfunction/fuzz",
 	"cumulus/primitives/spec-messaging",
 	"cumulus/primitives/spec-messaging/fuzzer",
 	"cumulus/primitives/storage-weight-reclaim",
@@ -393,8 +394,6 @@ members = [
 	"substrate/frame/fast-unstake",
 	"substrate/frame/glutton",
 	"substrate/frame/grandpa",
-	"substrate/frame/honzon/oracle",
-	"substrate/frame/honzon/oracle/runtime-api",
 	"substrate/frame/hrmp/para",
 	"substrate/frame/hrmp/primitives",
 	"substrate/frame/hrmp/relay",
@@ -506,6 +505,7 @@ members = [
 	"substrate/frame/vesting",
 	"substrate/frame/vesting/precompiles",
 	"substrate/frame/whitelist",
+	"substrate/primitives/additional-data",
 	"substrate/primitives/api",
 	"substrate/primitives/api/proc-macro",
 	"substrate/primitives/api/test",
@@ -909,7 +909,7 @@ hyper-rustls = { version = "0.27.3", default-features = false, features = [
 hyper-util = { version = "0.1.5", default-features = false }
 impl-serde = { version = "0.5.0", default-features = false }
 impl-trait-for-tuples = { version = "0.2.2" }
-indexmap = { version = "2.7.1" }
+indexmap = { version = "2.7.1", default-features = false }
 indicatif = { version = "0.17.7" }
 integer-sqrt = { version = "0.1.2" }
 ip_network = { version = "0.4.1" }
@@ -967,7 +967,7 @@ node-inspect = { path = "substrate/bin/node/inspect", default-features = false, 
 node-primitives = { path = "substrate/bin/node/primitives", default-features = false }
 node-rpc = { path = "substrate/bin/node/rpc" }
 node-testing = { path = "substrate/bin/node/testing" }
-nohash-hasher = { version = "0.2.0" }
+nohash-hasher = { version = "0.2.0", default-features = false }
 novelpoly = { version = "2.0.0", package = "reed-solomon-novelpoly" }
 num-bigint = { version = "0.4.6", default-features = false }
 num-format = { version = "0.4.3" }
@@ -1370,6 +1370,7 @@ snowbridge-test-utils = { path = "bridges/snowbridge/test-utils" }
 snowbridge-verification-primitives = { path = "bridges/snowbridge/primitives/verification", default-features = false }
 soketto = { version = "0.8.0" }
 solochain-template-runtime = { path = "templates/solochain/runtime" }
+sp-additional-data = { path = "substrate/primitives/additional-data", default-features = false }
 sp-api = { path = "substrate/primitives/api", default-features = false }
 sp-api-proc-macro = { path = "substrate/primitives/api/proc-macro", default-features = false }
 sp-application-crypto = { path = "substrate/primitives/application-crypto", default-features = false }

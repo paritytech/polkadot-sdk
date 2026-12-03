@@ -600,14 +600,6 @@ pub use pallet_offences_benchmarking;
 #[cfg(feature = "pallet-on-demand-para")]
 pub use pallet_on_demand_para;
 
-/// FRAME oracle pallet for off-chain data.
-#[cfg(feature = "pallet-oracle")]
-pub use pallet_oracle;
-
-/// Runtime API for the oracle pallet.
-#[cfg(feature = "pallet-oracle-runtime-api")]
-pub use pallet_oracle_runtime_api;
-
 /// FRAME pallet that provides a paged list data structure.
 #[cfg(feature = "pallet-paged-list")]
 pub use pallet_paged_list;
