@@ -1,0 +1,19 @@
+title: Improve parathread deregistration
+doc:
+- audience: Runtime User
+  description: |-
+    Deregistering an on-demand parachain is now done in two steps. The first `deregister` call
+    schedules the offboarding and keeps the deposit reserved. Once the para is offboarded, calling
+    `deregister` again returns the deposit.
+
+    `set_current_head` now fails with `NotRegistered` for paras that are not known to the `paras`
+    pallet (e.g. only reserved) and with `HeadDataTooLarge` for heads above `max_head_data_size`.
+- audience: Runtime Dev
+  description: |-
+    `paras_registrar::deregister` only returns the deposit once the para is offboarded, while the
+    `ParachainRegistrar` implementation still removes the para in one call.
+crates:
+- name: polkadot-runtime-common
+  bump: major
+- name: polkadot-runtime-parachains
+  bump: patch
