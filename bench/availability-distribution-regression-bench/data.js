@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796266517268,
+  "lastUpdate": 1796289413114,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "git@kchr.de",
-            "name": "Bastian Köcher",
-            "username": "bkchr"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "828e52d33e5ab20fa49ba660e0ca4771e7e0d554",
-          "message": "pallet-referenda: Check before decrement deciding count (#12203)\n\nThis ensures when a referendum is canceled or killed that we check if it\nwas deciding before decrementing the deciding counter.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-27T22:57:59Z",
-          "tree_id": "4c791464c8a4f1f6874fa16b5ed8700919cbb7f5",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/828e52d33e5ab20fa49ba660e0ca4771e7e0d554"
-        },
-        "date": 1779930407687,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010166062146666646,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.023913888240000007,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14924859029333334,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007760764326666666,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "bitfield-distribution",
             "value": 0.024985537713333335,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "14218860+iulianbarbu@users.noreply.github.com",
+            "name": "Iulian Barbu",
+            "username": "iulianbarbu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "b37eea3d0716516d1a4688af854bed7ba99602a1",
+          "message": "ci: pin parity-publish to a master commit to keep check-publish-compile green after releases (#14040)\n\n`check-publish-compile` failed on master from #14011 until #13971. It\ncan fail again after the next release.\n\n`parity-publish apply --registry` keeps a crate with a pending bump as a\npath dependency, but takes its unbumped dependents from crates.io.\nThose dependents pull the crates.io copy of the bumped crate.\nA crate that uses both copies does not compile: `sc-storage-chain-sync`\nused `sp-state-machine` types directly (local `0.55.1`) and through\n`sc-consensus` and `sc-client-api` (crates.io `0.55.0`).\nThe error is not real, because after a publish all of them resolve to\nthe new version.\n\nThe job is green again since #13971, but only by coincidence. That PR\ngives `sp-core` and `sp-state-machine` a major bump, which bumps almost\nall crates, so none of their dependents come from crates.io.\nThe failure can return when the prdocs are reordered after a release and\nonly patch bumps remain, as happened in #14011.\n\nparitytech/parity-publish#96 fixes the cause: dependents of unpublished\ncrates stay path dependencies.\nIt is merged but not released, so this PR pins parity-publish to that\nmaster commit (`2992ea3`) in all workflows that install it.\nThe pin can go back to a crates.io version when the next release is out,\nbut it is not a must.\n\n---------\n\nSigned-off-by: Iulian Barbu <iulian.barbu@parity.io>",
+          "timestamp": "2026-12-03T07:52:03Z",
+          "tree_id": "89162694dc65c3a1fbbcf9db683bf5b0ae4dd8b6",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/b37eea3d0716516d1a4688af854bed7ba99602a1"
+        },
+        "date": 1796289374375,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010072031606666644,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.1486174926266667,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.025191551526666665,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007632052533333333,
             "unit": "seconds"
           }
         ]
