@@ -144,10 +144,16 @@ pub(crate) fn apply_if_ready_now<T: Config>(para_info: Option<&ParaInfo>) {
 	PendingUpgradeEmit::<T>::put((hash, len, phase));
 }
 
+/// Runtime-side bound on a scheduled `:code` blob.
+///
+/// 16 MiB minus the 8-byte preimage encoding overhead, which fits the largest preimage JAM carries
+/// (`MAX_PREIMAGE_BLOB_LEN`); pinned by [`tests::validation_code_fits_preimage_blob`].
+pub(crate) const MAX_VALIDATION_CODE_SIZE: u32 = 16 * 1024 * 1024 - 8;
+
 /// Whether a scheduled code length fits the JAM preimage limit: the largest preimage the network
-/// will carry, [`parachain_service_core::MAX_VALIDATION_CODE_SIZE`].
+/// will carry, [`MAX_VALIDATION_CODE_SIZE`].
 pub(crate) fn code_size_fits(len: usize) -> bool {
-	len <= parachain_service_core::MAX_VALIDATION_CODE_SIZE as usize
+	len <= MAX_VALIDATION_CODE_SIZE as usize
 }
 
 fn code_ref_matches(code: &ValidationCodeRef, hash: [u8; 32], len: u32) -> bool {
@@ -223,13 +229,19 @@ mod tests {
 		assert_eq!(decide_upgrade((hash, len), None), JamUpgradeDecision::EmitAnnouncement);
 	}
 
+	/// The scheduled `:code` blob must fit the largest preimage the network will carry.
+	#[test]
+	fn validation_code_fits_preimage_blob() {
+		assert!(MAX_VALIDATION_CODE_SIZE as usize <= jam_types::MAX_PREIMAGE_BLOB_LEN);
+	}
+
 	#[test]
 	fn code_at_limit_fits() {
-		assert!(code_size_fits(parachain_service_core::MAX_VALIDATION_CODE_SIZE as usize));
+		assert!(code_size_fits(MAX_VALIDATION_CODE_SIZE as usize));
 	}
 
 	#[test]
 	fn code_over_limit_does_not_fit() {
-		assert!(!code_size_fits(parachain_service_core::MAX_VALIDATION_CODE_SIZE as usize + 1));
+		assert!(!code_size_fits(MAX_VALIDATION_CODE_SIZE as usize + 1));
 	}
 }

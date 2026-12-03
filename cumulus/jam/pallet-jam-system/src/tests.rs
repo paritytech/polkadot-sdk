@@ -524,7 +524,7 @@ fn jam_upgrade_active_code_writes_marker_and_applies() {
 
 #[test]
 fn schedule_code_upgrade_hash_records_one_pending_upgrade() {
-	let too_big = parachain_service_core::MAX_VALIDATION_CODE_SIZE + 1;
+	let too_big = crate::upgrade::MAX_VALIDATION_CODE_SIZE + 1;
 	new_test_ext().execute_with(|| {
 		System::set_block_number(1);
 		assert_noop!(
