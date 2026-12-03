@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["Call"],"mod":["pallet"],"struct":["AllowUnpaidTransact","Pallet","TestWeightInfo"],"trait":["Config","WeightInfo"],"type":["Module","Windows"]};

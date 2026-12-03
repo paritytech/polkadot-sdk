@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["ADDITIONAL_DATA_ENGINE_ID"],"enum":["CommitmentError"],"fn":["commitment","digest_item","finalize","hash_additional_data","hash_commitments","hash_value"],"mod":["host"],"struct":["AdditionalDataExt"],"trait":["AdditionalDataFinalizer"],"type":["AdditionalData"]};
