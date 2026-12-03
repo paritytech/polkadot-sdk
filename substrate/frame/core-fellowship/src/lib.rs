@@ -37,9 +37,9 @@
 //!   `bump` to demote the candidate by one rank.
 //! - If a candidate fails to be promoted to a member within the `offboard_timeout` period, then
 //!   anyone may call `bump` to remove the account's candidacy.
-//! - Pre-existing members may call `import_member` on themselves (formerly `import`) to have their
-//!   rank recognised and be inducted into this pallet (to gain a salary and allow for eventual
-//!   promotion).
+//! - Pre-existing members may be inducted into this pallet by anyone calling `import_member`
+//!   (formerly the self-service `import`) to have their rank recognised (to gain a salary and
+//!   allow for eventual promotion).
 //! - If, externally to this pallet, a member or candidate has their rank removed completely, then
 //!   `offboard` may be called to remove them entirely from this pallet.
 //!
@@ -644,9 +644,9 @@ pub mod pallet {
 		/// This resets `last_proof` to the current block and `last_promotion` will be set to zero,
 		/// thereby delaying any automatic demotion but allowing immediate promotion.
 		///
-		/// - `origin`: A signed origin of a ranked, but not tracked, account.
-		/// - `who`: The account ID of the collective member to be inducted.
-		#[pallet::weight(T::WeightInfo::set_partial_params())]
+		/// - `origin`: Any signed account.
+		/// - `who`: The ranked, but not tracked, collective member to be inducted.
+		#[pallet::weight(T::WeightInfo::import_member())]
 		#[pallet::call_index(11)]
 		pub fn import_member(
 			origin: OriginFor<T>,
