@@ -253,8 +253,8 @@ session below `s`.
 
 ### Runtime API (`SpecMsgApi` v1)
 
-Defined in `cumulus-primitives-core`. Runtimes that do not expose this API have offchain messaging
-disabled.
+Defined in `cumulus-primitives-spec-messaging`, next to the types it returns. Runtimes that do not
+expose this API have offchain messaging disabled.
 
 ```rust
 trait SpecMsgApi {
