@@ -331,7 +331,7 @@ pub struct Client {
 	is_archive: bool,
 	/// Whether historic backfill has completed. `false` if not started or in progress.
 	backfill_complete: Arc<AtomicBool>,
-	/// Queue for backfilling blocks missed during subscription reconnects.
+	/// Queue for backfilling blocks missed at startup and during subscription reconnects.
 	subscription_gap_queue: SubscriptionGapQueue,
 	/// Hands out the version-aware runtime API of specific blocks.
 	runtime_api_provider: VersionAwareRuntimeApiProvider,
@@ -348,7 +348,7 @@ pub(crate) struct GapFillRequest {
 	pub to_inclusive: SubstrateBlockNumber,
 }
 
-/// Queues gap-fill requests for blocks missed during subscription reconnects.
+/// Queues gap-fill requests for blocks missed at startup and during subscription reconnects.
 #[derive(Clone)]
 pub(crate) struct SubscriptionGapQueue {
 	/// Sender half of the gap-fill queue.
@@ -597,6 +597,11 @@ impl Client {
 	}
 
 	/// Subscribe to new blocks, and execute the async closure for each block.
+	///
+	/// For finalized blocks, the heights between a block and the finalized block seen before it
+	/// are queued on the [`SubscriptionGapQueue`]. Before the first block, the finalized block seen
+	/// is the cached latest finalized block, where historic sync starts, so the blocks finalized
+	/// between startup and the first block are backfilled too.
 	async fn subscribe_new_blocks<F, Fut>(
 		&self,
 		subscription_type: SubscriptionType,
@@ -614,7 +619,12 @@ impl Client {
 			log::error!(target: LOG_TARGET, "Failed to subscribe to blocks: {err:?}");
 		})?;
 
-		let mut last_finalized_seen: Option<SubstrateBlockNumber> = None;
+		let mut last_finalized_seen = match subscription_type {
+			SubscriptionType::BestBlocks => None,
+			SubscriptionType::FinalizedBlocks => {
+				Some(self.block_provider.latest_finalized_block().await.block_number())
+			},
+		};
 
 		while let Some(block) = block_stream.next().await {
 			let block = match block {

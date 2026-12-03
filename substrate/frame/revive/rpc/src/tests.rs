@@ -444,6 +444,7 @@ async fn run_all_eth_rpc_tests_inner() -> anyhow::Result<()> {
 		test_subscription_gap_filler_backfills_queued_range,
 		test_finalized_subscription_removes_forks_at_its_height,
 		test_finalized_block_failing_to_index_removes_forks_at_its_height,
+		test_finalized_subscription_backfills_blocks_finalized_before_its_first_block,
 		test_best_block_at_the_finalized_height_is_not_indexed,
 	);
 
@@ -4168,6 +4169,53 @@ async fn test_finalized_block_failing_to_index_removes_forks_at_its_height() -> 
 		client.receipt_provider().get_ethereum_hash(&canonical_hash).await.is_none(),
 		"the finalized block #{height} was indexed despite the trigger"
 	);
+
+	Ok(())
+}
+
+/// The blocks finalized after the client cached its finalized block and before the first block
+/// of the finalized-block subscription are indexed, and the blocks stored at their heights are
+/// removed.
+///
+/// Historic sync starts at the cached finalized block and walks down, so nothing else indexes
+/// them.
+async fn test_finalized_subscription_backfills_blocks_finalized_before_its_first_block()
+-> anyhow::Result<()> {
+	let (client, gap_fill_rx, pool) = create_sync_test_client_with_subscription_gap_queue().await?;
+	let cached_finalized = client.latest_finalized_block().await.block_number();
+	let (fork_hash, fork_tx_hash) = (H256::repeat_byte(0xf7), H256::repeat_byte(0xf8));
+	let height = store_fork_at_next_height(&client, &pool, fork_hash, fork_tx_hash).await?;
+	assert_eq!(height, cached_finalized + 1, "the fork must be right above the cached block");
+	submit_evm_transfers(2).await?;
+	let canonical_hash = client
+		.block_provider()
+		.block_by_number(height)
+		.await?
+		.expect("the block was just produced")
+		.block_hash();
+	let finalized = {
+		let client = client.clone();
+		tokio::spawn(async move {
+			client.subscribe_and_cache_new_blocks(SubscriptionType::FinalizedBlocks).await
+		})
+	};
+	let gap_filler = {
+		let client = client.clone();
+		tokio::spawn(async move { client.run_subscription_gap_filler(gap_fill_rx).await })
+	};
+
+	let backfilled = wait_until("the block was indexed and the fork removed", || {
+		let client = client.clone();
+		async move {
+			client.receipt_provider().get_ethereum_hash(&canonical_hash).await.is_some() &&
+				client.receipt_provider().get_ethereum_hash(&fork_hash).await.is_none() &&
+				client.receipt_provider().find_transaction(&fork_tx_hash).await.is_none()
+		}
+	})
+	.await;
+	finalized.abort();
+	gap_filler.abort();
+	backfilled?;
 
 	Ok(())
 }
