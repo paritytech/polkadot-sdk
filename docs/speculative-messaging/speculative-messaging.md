@@ -67,7 +67,7 @@ Peak bagging `bag(peaks)`
 - One peak: The peak hash itself.
 - Multiple peaks: Initialize `acc` to the lowest peak, then iterate upward through each higher peak
   `P` via `acc = H(0x03 ‖ acc ‖ P)`. Note that `acc` (the right side) comes first. This reverses the
-  usual `left ‖ right` order on purpose to match `bagging_peaks_hashes` in `mmr_lib` v0.8.3.
+  usual `left ‖ right` order on purpose to match `bagging_peaks_hashes` in `mmr_lib`.
 
 ### Stream Identifiers
 
@@ -109,7 +109,7 @@ open a channel to itself.
   - If `n2 == n1`, `connecting_nodes` must be empty. This is the identity proof.
   - It is invalid if `n2 < n1`, or if `n2 == n1` but there are nodes, or if `n2 > 2^48`.
   - When `n1 == 0`, `connecting_nodes` is just the MMR peaks at `n2` highest first. Otherwise it
-    follows the ancestry proof from `mmr_lib` 0.8.3, with the peaks to the right of the old frontier
+    follows the ancestry proof from `mmr_lib`, with the peaks to the right of the old frontier
     bagged into a single node (see `MmrExtensionProof::calculate_root`).
 
 ## 3. JAM Parachain Service Integration
