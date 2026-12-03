@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796259743925,
+  "lastUpdate": 1796266625429,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "nasihudeen04@gmail.com",
-            "name": "Nasihudeen Jimoh",
-            "username": "Kanasjnr"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "7ce38d2617a1730a8e435bf2edfb0f42b3b530ea",
-          "message": "Remove deprecated EnsureOneOf type alias (#12169)\n\n# Description\n\nRemoves deprecated `frame_support::EnsureOneOf` as part of #11561.\n\n`EnsureOneOf` was an alias for `EitherOfDiverse` (deprecated in favor of\n`EitherOfDiverse`). It has no remaining usage in this repository.\n\nDoes not close #11561.\n\n## Integration\n\n```diff\n- use frame_support::traits::EnsureOneOf;\n+ use frame_support::traits::EitherOfDiverse;\n```\n\n- 2 files: substrate/frame/support/src/traits/dispatch.rs, traits.rs\n- Verified no in-repo references before removal\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
-          "timestamp": "2026-05-25T10:14:22Z",
-          "tree_id": "466a7fbe04109885aefffb03835c562ac5541a3e",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/7ce38d2617a1730a8e435bf2edfb0f42b3b530ea"
-        },
-        "date": 1779709787117,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.13199999999998,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.038875074900000015,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08318738112199991,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.09188068945199988,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "runcomet@protonmail.com",
+            "name": "Enoch",
+            "username": "runcomet"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "189443434f06333ec063f6aba297187ddaf884ee",
+          "message": "`sc-chain-spec`: return error instead of panicking on non-JSON presets (#13945)\n\n`GenesisBuilder_get_preset` returns an opaque `Vec<u8>` from the node's\npoint of view, and a non-conformant runtime can return bytes that are\nnot a JSON blob.\n\n`GenesisConfigBuilderRuntimeCaller::get_named_preset` used `expect()` on\nthe JSON deserialization, so loading a chain spec naming such a preset\ncrashed the node instead of returning an error. The deserialization\nfailure is now mapped to a proper error. The test runtime gains an\n`invalid_json` preset, and error-path tests cover a non-JSON preset, an\nunknown preset name, and a malformed `build_state` config.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-02T22:31:22Z",
+          "tree_id": "b7e10d21bf2a916d26974cb7c293af7f14d662b2",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/189443434f06333ec063f6aba297187ddaf884ee"
+        },
+        "date": 1796266595259,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.08999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.03831806263,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08310824728199995,
             "unit": "seconds"
           }
         ]
