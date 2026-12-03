@@ -252,7 +252,7 @@ impl PeersTopology {
 	fn routing_targets_within(
 		&self,
 		topic: Topic,
-		last_replica: Option<(Key, PeerId)>,
+		last_replica: Option<(Distance, PeerId)>,
 	) -> Vec<PeerId> {
 		let local_distance = xor_distance(*topic, self.local_key);
 		let gossip_target = self.config.gossip_target.get();
@@ -293,14 +293,15 @@ impl PeersTopology {
 	}
 
 	/// The farthest replica of `topic` as `(distance, peer)`. `None` means every peer is a replica.
-	fn last_replica(&self, topic: Topic) -> Option<(Key, PeerId)> {
+	fn last_replica(&self, topic: Topic) -> Option<(Distance, PeerId)> {
 		let k = self.config.replication_factor.get();
-		let mut ranked: Vec<_> = self
-			.discovered_index
-			.closest(*topic)
-			.take(k)
-			.map(|(peer, key)| (xor_distance(*topic, key), peer))
-			.collect();
+		let mut ranked = Vec::with_capacity(k + 1);
+		ranked.extend(
+			self.discovered_index
+				.closest(*topic)
+				.take(k)
+				.map(|(peer, key)| (xor_distance(*topic, key), peer)),
+		);
 		let local = (xor_distance(*topic, self.local_key), self.local_peer);
 		ranked.insert(ranked.partition_point(|entry| *entry < local), local);
 		ranked.get(k - 1).copied()
@@ -508,7 +509,10 @@ fn bucket_of(a: Key, b: Key) -> usize {
 	xor_distance(a, b).view_bits::<Msb0>().leading_zeros()
 }
 
-fn xor_distance(a: Key, b: Key) -> Key {
+/// XOR of two keys; compares as a big-endian number, smaller is closer.
+type Distance = [u8; 32];
+
+fn xor_distance(a: Key, b: Key) -> Distance {
 	let mut distance = [0; 32];
 	for ((distance, a), b) in distance.iter_mut().zip(a).zip(b) {
 		*distance = a ^ b;
