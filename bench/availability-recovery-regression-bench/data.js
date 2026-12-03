@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796309752786,
+  "lastUpdate": 1796314039831,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "git@kchr.de",
-            "name": "Bastian Köcher",
-            "username": "bkchr"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "9cd6318cfd2a65da30c8c7f08b49568efd7374d6",
-          "message": "xcmp-queue: Store the bytes in the channel status (#12176)\n\nThis improves the performance of xcmp-queue by not requiring to check\nall pages individually.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Oliver Tale-Yazdi <oliver.tale-yazdi@parity.io>",
-          "timestamp": "2026-05-28T14:54:18Z",
-          "tree_id": "3e85e6615efbd60ee320f2d7abe42c82ea44b27b",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/9cd6318cfd2a65da30c8c7f08b49568efd7374d6"
-        },
-        "date": 1779986468938,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 10.843890281400002,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.13321203486666666,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-recovery",
             "value": 10.964698867133336,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "cyrill@parity.io",
+            "name": "xermicus",
+            "username": "xermicus"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "98aa55c1a904e65902d10f3adfd899e48b17ef82",
+          "message": "pallet-revive: explicitly reject any tx from the zero address (#14103)\n\nThe zero address is generally considered to be a burn address and often\nused as the owner of contracts denouncing ownership. While native\naccounts are mapped to addresses by hashing, and there is no known way\nto sign for the account that maps to the zero address, this check adds\nan additional layer of defense in-depth.\n\n---------\n\nSigned-off-by: Cyrill Leutwiler <bigcyrill@hotmail.com>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-03T14:26:05Z",
+          "tree_id": "5d61e431aaa200fae7e367ca9de643ccabbc1024",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/98aa55c1a904e65902d10f3adfd899e48b17ef82"
+        },
+        "date": 1796314005864,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 10.819394908233331,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.11914344296666668,
             "unit": "seconds"
           }
         ]
