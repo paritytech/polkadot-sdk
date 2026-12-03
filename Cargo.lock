@@ -22967,6 +22967,7 @@ dependencies = [
  "sp-runtime 31.0.1",
  "substrate-prometheus-endpoint 0.17.0",
  "tokio",
+ "tower-service",
  "url",
 ]
 

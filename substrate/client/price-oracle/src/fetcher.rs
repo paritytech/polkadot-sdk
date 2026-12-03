@@ -17,6 +17,7 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 //! HTTPS client for the queries of the markets.
 
+use crate::{metrics::Metrics, LOG_TARGET};
 use bytes::Bytes;
 use futures::{channel::mpsc, future::try_join_all, stream::FuturesUnordered, StreamExt};
 use http_body_util::{BodyExt, Full};
@@ -27,8 +28,15 @@ use hyper_util::{
 	rt::TokioExecutor,
 };
 use sp_price_oracle::market::{Market, MarketId, Method, QueryTag, Request};
-use std::{collections::BTreeSet, time::Duration};
+use std::{
+	collections::BTreeSet,
+	future::Future,
+	pin::Pin,
+	task::{Context, Poll},
+	time::Duration,
+};
 use tokio::time::Instant;
+use tower_service::Service;
 
 /// Upper bound on the combined length of the host and the path of a request, in bytes.
 pub const MAX_HOST_AND_PATH: usize = 2 * 1024;
@@ -97,8 +105,73 @@ impl FetchError {
 /// set is used instead.
 #[derive(Clone)]
 pub struct Fetcher {
-	client: Client<HttpsConnector<HttpConnector>, Full<Bytes>>,
+	client: Client<MeteredConnector<HttpsConnector<HttpConnector>>, Full<Bytes>>,
 	scheme: &'static str,
+}
+
+/// A decorator for a hyper connector to record metrics for every connection it opens.
+#[derive(Clone)]
+struct MeteredConnector<C> {
+	inner: C,
+	metrics: Metrics,
+}
+
+impl<C> Service<Uri> for MeteredConnector<C>
+where
+	C: Service<Uri>,
+	C::Future: Send + 'static,
+{
+	type Response = C::Response;
+	type Error = C::Error;
+	type Future = Pin<Box<dyn Future<Output = Result<C::Response, C::Error>> + Send>>;
+
+	fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+		self.inner.poll_ready(cx)
+	}
+
+	fn call(&mut self, uri: Uri) -> Self::Future {
+		let mut attempt = ConnectionAttempt {
+			host: uri.host().unwrap_or_default().to_owned(),
+			metrics: self.metrics.clone(),
+			started: Instant::now(),
+			result: "cancelled",
+		};
+		let connecting = self.inner.call(uri);
+		Box::pin(async move {
+			let result = connecting.await;
+			attempt.finish(result.is_ok());
+			result
+		})
+	}
+}
+
+/// An attempt to open a connection, recorded when dropped. It stays `cancelled` when the request
+/// ends before the connection is open or failed, e.g. on a timeout.
+struct ConnectionAttempt {
+	host: String,
+	metrics: Metrics,
+	started: Instant,
+	result: &'static str,
+}
+
+impl ConnectionAttempt {
+	/// The connection was `opened`, or failed to.
+	fn finish(&mut self, opened: bool) {
+		self.result = if opened { "ok" } else { "error" };
+	}
+}
+
+impl Drop for ConnectionAttempt {
+	fn drop(&mut self) {
+		let elapsed = self.started.elapsed();
+		log::debug!(
+			target: LOG_TARGET,
+			"New connection to {}: {} after {elapsed:?}",
+			self.host,
+			self.result,
+		);
+		self.metrics.on_connection(&self.host, self.result, elapsed);
+	}
 }
 
 /// The responses to the queries of one market, one per query.
@@ -151,7 +224,7 @@ impl MarketFailure {
 
 impl Fetcher {
 	/// Create the client.
-	pub fn new() -> std::io::Result<Self> {
+	pub fn new(metrics: Metrics) -> std::io::Result<Self> {
 		let connector = hyper_rustls::HttpsConnectorBuilder::new()
 			.with_provider_and_native_roots(rustls::crypto::ring::default_provider())?
 			.https_or_http()
@@ -160,14 +233,14 @@ impl Fetcher {
 			.build();
 		let client = Client::builder(TokioExecutor::new())
 			.pool_idle_timeout(POOL_IDLE_TIMEOUT)
-			.build(connector);
+			.build(MeteredConnector { inner: connector, metrics });
 		Ok(Self { client, scheme: "https" })
 	}
 
 	/// A client that speaks plain HTTP, for tests against loopback servers.
 	#[cfg(test)]
 	fn plain_http() -> Self {
-		Self { scheme: "http", ..Self::new().unwrap() }
+		Self { scheme: "http", ..Self::new(Metrics::default()).unwrap() }
 	}
 
 	/// The URL of `request`: `https://{host}{path}?{query}`, with the query names and values
@@ -460,7 +533,7 @@ mod tests {
 	#[tokio::test]
 	async fn body_is_returned_within_limits() {
 		let uri = serve(200, b"{\"price\":\"4.2\"}".to_vec()).await;
-		let fetcher = Fetcher::new().unwrap();
+		let fetcher = Fetcher::new(Metrics::default()).unwrap();
 		let mut r = request("x.io", "/p", &[]);
 		r.headers.push(Header { name: b"user-agent".to_vec(), value: b"test".to_vec() });
 		assert_eq!(fetcher.send(uri, &r).await.unwrap(), b"{\"price\":\"4.2\"}");
@@ -469,7 +542,7 @@ mod tests {
 	#[tokio::test]
 	async fn oversized_body_is_rejected() {
 		let uri = serve(200, vec![b'x'; 1_000]).await;
-		let fetcher = Fetcher::new().unwrap();
+		let fetcher = Fetcher::new(Metrics::default()).unwrap();
 		let mut r = request("x.io", "/p", &[]);
 		r.max_response_bytes = 999;
 		assert_eq!(fetcher.send(uri.clone(), &r).await, Err(FetchError::TooLarge));
@@ -480,7 +553,7 @@ mod tests {
 	#[tokio::test]
 	async fn non_success_status_is_an_error() {
 		let uri = serve(429, b"slow down".to_vec()).await;
-		let fetcher = Fetcher::new().unwrap();
+		let fetcher = Fetcher::new(Metrics::default()).unwrap();
 		assert_eq!(
 			fetcher.send(uri, &request("x.io", "/p", &[])).await,
 			Err(FetchError::Status(429))
@@ -489,7 +562,7 @@ mod tests {
 
 	#[tokio::test]
 	async fn unreachable_host_is_a_transport_error() {
-		let fetcher = Fetcher::new().unwrap();
+		let fetcher = Fetcher::new(Metrics::default()).unwrap();
 		let uri: Uri = "http://127.0.0.1:1/".parse().unwrap();
 		assert!(matches!(
 			fetcher.send(uri, &request("x.io", "/p", &[])).await,
@@ -517,7 +590,7 @@ mod tests {
 			});
 			uri
 		}
-		let fetcher = Fetcher::new().unwrap();
+		let fetcher = Fetcher::new(Metrics::default()).unwrap();
 		let r = request("x.io", "/p", &[]);
 		assert_eq!(fetcher.send(serve_failing(1).await, &r).await.unwrap(), b"ok");
 		assert!(matches!(
@@ -627,9 +700,53 @@ mod tests {
 			let _keep = listener.accept().await;
 			std::future::pending::<()>().await;
 		});
-		let fetcher = Fetcher::new().unwrap();
+		let fetcher = Fetcher::new(Metrics::default()).unwrap();
 		let mut r = request("x.io", "/p", &[]);
 		r.timeout_ms = 200;
 		assert_eq!(fetcher.send(uri, &r).await, Err(FetchError::Timeout));
+	}
+
+	#[tokio::test]
+	async fn new_connections_are_recorded() {
+		let uri = serve(200, b"ok".to_vec()).await;
+		let metrics = Metrics::register(Some(&prometheus_endpoint::Registry::new()));
+		let fetcher = Fetcher::new(metrics.clone()).unwrap();
+		let r = request("x.io", "/p", &[]);
+		// The second request reuses the connection of the first.
+		fetcher.send(uri.clone(), &r).await.unwrap();
+		fetcher.send(uri, &r).await.unwrap();
+		assert_eq!(metrics.connections("127.0.0.1", "ok"), 1);
+
+		// Nothing listens on the port of a listener that was dropped.
+		let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+		let closed: Uri = format!("http://{}/", listener.local_addr().unwrap()).parse().unwrap();
+		drop(listener);
+		assert!(matches!(fetcher.send(closed, &r).await, Err(FetchError::Transport(_))));
+		assert!(metrics.connections("127.0.0.1", "error") >= 1);
+	}
+
+	#[tokio::test]
+	async fn cancelled_connection_is_recorded() {
+		/// A connector that never connects.
+		struct Hanging;
+		impl Service<Uri> for Hanging {
+			type Response = ();
+			type Error = ();
+			type Future = std::future::Pending<Result<(), ()>>;
+
+			fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<Result<(), ()>> {
+				Poll::Ready(Ok(()))
+			}
+
+			fn call(&mut self, _: Uri) -> Self::Future {
+				std::future::pending()
+			}
+		}
+		let metrics = Metrics::register(Some(&prometheus_endpoint::Registry::new()));
+		let mut connector = MeteredConnector { inner: Hanging, metrics: metrics.clone() };
+		let connecting = connector.call("https://x.io/".parse().unwrap());
+		// The request timed out and dropped the attempt.
+		assert!(tokio::time::timeout(Duration::from_millis(10), connecting).await.is_err());
+		assert_eq!(metrics.connections("x.io", "cancelled"), 1);
 	}
 }

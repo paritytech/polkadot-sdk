@@ -41,6 +41,7 @@ struct Inner {
 	sent_reports: CounterVec<U64>,
 	pool_reports: Gauge<U64>,
 	provided_report_age: Histogram,
+	connection_duration: HistogramVec,
 }
 
 impl Metrics {
@@ -125,6 +126,16 @@ impl Metrics {
 		}
 	}
 
+	/// Record an attempt to open a connection to `host` that ended with `result` after `elapsed`.
+	pub(crate) fn on_connection(&self, host: &str, result: &str, elapsed: Duration) {
+		if let Some(metrics) = &self.0 {
+			metrics
+				.connection_duration
+				.with_label_values(&[host, result])
+				.observe(elapsed.as_secs_f64());
+		}
+	}
+
 	/// Record a report of `age` being provided for a block this node builds.
 	pub(crate) fn on_provided_report(&self, age: Duration) {
 		if let Some(metrics) = &self.0 {
@@ -140,6 +151,8 @@ impl Inner {
 	/// Bucket bounds for the fetch of a market, in seconds.
 	const MARKET_FETCH_DURATION_BUCKETS: [f64; 12] =
 		[0.025, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.6, 0.8, 1.0, 1.2, 1.8];
+	/// Bucket bounds for the time to open a connection, in seconds.
+	const CONNECTION_DURATION_BUCKETS: [f64; 7] = [0.05, 0.1, 0.2, 0.4, 0.8, 1.0, 1.2];
 	/// Bucket bounds for the age of a report provided to an inherent, in seconds.
 	const REPORT_AGE_BUCKETS: [f64; 14] =
 		[0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 20.0, 30.0, 60.0];
@@ -237,7 +250,32 @@ impl Inner {
 				)?,
 				registry,
 			)?,
+			connection_duration: register(
+				HistogramVec::new(
+					HistogramOpts::new(
+						"substrate_price_oracle_connection_duration_seconds",
+						"Time to open a new connection to a host of a market, by host and \
+						result: ok, error, or cancelled when the request ended first. Its count \
+						stays flat while connections are reused",
+					)
+					.buckets(Self::CONNECTION_DURATION_BUCKETS.to_vec()),
+					&["host", "result"],
+				)?,
+				registry,
+			)?,
 		})
+	}
+}
+
+#[cfg(test)]
+impl Metrics {
+	/// The number of connections to `host` recorded with `result`.
+	pub(crate) fn connections(&self, host: &str, result: &str) -> u64 {
+		let metrics = self.0.as_ref().expect("metrics are registered");
+		metrics
+			.connection_duration
+			.with_label_values(&[host, result])
+			.get_sample_count()
 	}
 }
 

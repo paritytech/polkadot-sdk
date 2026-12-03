@@ -133,7 +133,7 @@ pub async fn run<Block, Client, SyncService, Recipients, Id, Signature>(
 		metrics,
 	} = params;
 
-	let fetcher = match Fetcher::new() {
+	let fetcher = match Fetcher::new(metrics.clone()) {
 		Ok(fetcher) => fetcher,
 		Err(e) => {
 			log::error!(

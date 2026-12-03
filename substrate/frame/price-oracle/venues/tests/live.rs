@@ -80,14 +80,14 @@ fn markets() -> Vec<(&'static str, StoredMarket<OrderBookParams>)> {
 fn fetch_reason(failure: &MarketFailure) -> String {
 	match failure {
 		MarketFailure::Deadline => "deadline".into(),
-		MarketFailure::Query(_, e) => e.to_string(),
+		MarketFailure::Query { error, .. } => error.to_string(),
 	}
 }
 
 #[tokio::test]
 #[ignore] // Requires network access to public exchanges; run with `--ignored`.
 async fn venues_are_fetched_and_priced() {
-	let fetcher = Fetcher::new().unwrap();
+	let fetcher = Fetcher::new(Default::default()).unwrap();
 	let stored = markets();
 	let wire: Vec<_> = stored
 		.iter()
