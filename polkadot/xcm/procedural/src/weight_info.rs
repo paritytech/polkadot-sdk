@@ -17,8 +17,7 @@
 use inflector::Inflector;
 use quote::format_ident;
 
-/// Name of the generic parameter that the generated `GetWeight` impl uses for the weight provider.
-/// Deliberately unlikely to clash with a user's generic; the derive refuses one with this name.
+/// Name, reserved for, the generic parameter that the generated `GetWeight` impl uses for the weight provider.
 const WEIGHT_INFO_PROVIDER: &str = "__XcmWeightInfoProvider";
 
 /// Path of the `xcm` crate as seen from the crate using the derive (`crate` inside `staging-xcm`).
@@ -124,7 +123,6 @@ pub fn derive(item: proc_macro::TokenStream) -> proc_macro::TokenStream {
 				})
 				.unzip();
 
-			// `match self {}` is rejected for references even when the enum is empty.
 			let body = if match_arms.is_empty() {
 				quote::quote!(match *self {})
 			} else {
@@ -149,11 +147,11 @@ pub fn derive(item: proc_macro::TokenStream) -> proc_macro::TokenStream {
 			res.into()
 		},
 		syn::Data::Struct(syn::DataStruct { struct_token, .. }) => {
-			let msg = "structs are not supported by 'derive(XcmWeightInfo)'";
+			let msg = "structs are not supported by 'derive(XcmWeightInfoTrait)'";
 			syn::Error::new(struct_token.span, msg).into_compile_error().into()
 		},
 		syn::Data::Union(syn::DataUnion { union_token, .. }) => {
-			let msg = "unions are not supported by 'derive(XcmWeightInfo)'";
+			let msg = "unions are not supported by 'derive(XcmWeightInfoTrait)'";
 			syn::Error::new(union_token.span, msg).into_compile_error().into()
 		},
 	}
