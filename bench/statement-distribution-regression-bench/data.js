@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796266625429,
+  "lastUpdate": 1796289524663,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "egor@parity.io",
-            "name": "Egor_P",
-            "username": "EgorPopelyaev"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "314a1667a9fdd4abbea18a737ad3610bf952d8ac",
-          "message": "[Release|CI/CD] Add handling of the cancelation case and message to release eng room to the Publish crates flow (#12168)\n\nThis PR's adds functionality to push post-crates-release branch not only\non failure but also on cancelation for the case if release took more\nthen 6 hours and flow was canceled + it will send e message to rel eng\nchat notifying that flow failed/canceled",
-          "timestamp": "2026-05-25T12:41:42Z",
-          "tree_id": "52a85ab21a0dca104c19603e0ecc3041833c750c",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/314a1667a9fdd4abbea18a737ad3610bf952d8ac"
-        },
-        "date": 1779720901856,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 128.06000000000003,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08016067488999991,
-            "unit": "seconds"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03824346844000001,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.08310824728199995,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "14218860+iulianbarbu@users.noreply.github.com",
+            "name": "Iulian Barbu",
+            "username": "iulianbarbu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "b37eea3d0716516d1a4688af854bed7ba99602a1",
+          "message": "ci: pin parity-publish to a master commit to keep check-publish-compile green after releases (#14040)\n\n`check-publish-compile` failed on master from #14011 until #13971. It\ncan fail again after the next release.\n\n`parity-publish apply --registry` keeps a crate with a pending bump as a\npath dependency, but takes its unbumped dependents from crates.io.\nThose dependents pull the crates.io copy of the bumped crate.\nA crate that uses both copies does not compile: `sc-storage-chain-sync`\nused `sp-state-machine` types directly (local `0.55.1`) and through\n`sc-consensus` and `sc-client-api` (crates.io `0.55.0`).\nThe error is not real, because after a publish all of them resolve to\nthe new version.\n\nThe job is green again since #13971, but only by coincidence. That PR\ngives `sp-core` and `sp-state-machine` a major bump, which bumps almost\nall crates, so none of their dependents come from crates.io.\nThe failure can return when the prdocs are reordered after a release and\nonly patch bumps remain, as happened in #14011.\n\nparitytech/parity-publish#96 fixes the cause: dependents of unpublished\ncrates stay path dependencies.\nIt is merged but not released, so this PR pins parity-publish to that\nmaster commit (`2992ea3`) in all workflows that install it.\nThe pin can go back to a crates.io version when the next release is out,\nbut it is not a must.\n\n---------\n\nSigned-off-by: Iulian Barbu <iulian.barbu@parity.io>",
+          "timestamp": "2026-12-03T07:52:03Z",
+          "tree_id": "89162694dc65c3a1fbbcf9db683bf5b0ae4dd8b6",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/b37eea3d0716516d1a4688af854bed7ba99602a1"
+        },
+        "date": 1796289485900,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.112,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.038667806527999976,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.0872665297719999,
             "unit": "seconds"
           }
         ]
