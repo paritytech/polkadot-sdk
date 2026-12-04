@@ -826,6 +826,22 @@ async fn do_not_set_best_block_to_older_block() {
 }
 
 #[test]
+fn finalized_head_stream_worker_stops_when_stream_ends() {
+	let (header_sender, _header_receiver) = mpsc::unbounded::<Header>();
+	let (stopped_sender, stopped_receiver) = std::sync::mpsc::channel();
+
+	// A worker that keeps polling an ended stream never yields, so it gets a thread of its own.
+	std::thread::spawn(move || {
+		block_on(finalized_head_stream_worker::<Block>(header_sender, futures::stream::empty()));
+		let _ = stopped_sender.send(());
+	});
+
+	stopped_receiver
+		.recv_timeout(Duration::from_secs(10))
+		.expect("Worker stops once the finalized heads stream ends");
+}
+
+#[test]
 fn prune_blocks_on_level_overflow() {
 	// Here we are using the timestamp value to generate blocks with different hashes.
 	const LEVEL_LIMIT: usize = 3;

@@ -92,28 +92,25 @@ pub async fn finalized_head_stream_worker<Block: BlockT>(
 	mut tx: UnboundedSender<Block::Header>,
 	finalized_heads: impl Stream<Item = Vec<u8>> + Send,
 ) {
-	let finalized_heads = finalized_heads.fuse();
-
 	pin_mut!(finalized_heads);
-	loop {
-		if let Some(head_data) = finalized_heads.next().await {
-			let header = match Block::Header::decode(&mut &head_data[..]) {
-				Ok(header) => header,
-				Err(err) => {
-					tracing::debug!(
-						target: LOG_TARGET,
-						error = ?err,
-						"Could not decode parachain header while following finalized heads.",
-					);
-					continue;
-				},
-			};
-			if let Err(e) = tx.send(header).await {
-				tracing::error!(target: LOG_TARGET, ?e, "Error while sending finalized head.");
-				return;
-			};
-		}
+	while let Some(head_data) = finalized_heads.next().await {
+		let header = match Block::Header::decode(&mut &head_data[..]) {
+			Ok(header) => header,
+			Err(err) => {
+				tracing::debug!(
+					target: LOG_TARGET,
+					error = ?err,
+					"Could not decode parachain header while following finalized heads.",
+				);
+				continue;
+			},
+		};
+		if let Err(e) = tx.send(header).await {
+			tracing::error!(target: LOG_TARGET, ?e, "Error while sending finalized head.");
+			return;
+		};
 	}
+	tracing::debug!(target: LOG_TARGET, "Stopping following finalized heads.");
 }
 
 /// Follow the finalized head of the given parachain.
