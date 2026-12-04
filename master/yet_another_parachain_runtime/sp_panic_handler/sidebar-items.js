@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["set"],"struct":["AbortGuard"]};
+window.SIDEBAR_ITEMS = {"fn":["abort_on_unwind","set"],"struct":["AbortGuard"]};
