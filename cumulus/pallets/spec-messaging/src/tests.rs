@@ -3016,7 +3016,9 @@ mod xcm_layer {
 			// `on_runtime_upgrade` of the next block runs before `System::initialize`.
 			SpecMessaging::on_finalize(System::block_number());
 			let _ = System::finalize();
-			// Without the last block's root, only the unset phase refuses the send.
+			frame_system::LastRuntimeUpgrade::<Test>::mutate_extant(|last| {
+				last.spec_name = "previous-runtime".into();
+			});
 			BlockStreamsRoot::<Test>::kill();
 			assert_err!(
 				SpecMessaging::send(

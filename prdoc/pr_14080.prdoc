@@ -24,6 +24,7 @@ doc:
     remains available after retirement.
 
     Place `SpecMsgRouter` before `XcmpQueue`. HRMP keeps priority until marked as closing.
+    Delivery fee queries at finalized blocks use the lane's message size limit and remaining credit.
     During cutover, new sends use the open spec-msg channel and fail if it closes. Drain both
     the sender and relay HRMP queues before requesting closure.
 

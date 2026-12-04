@@ -157,6 +157,37 @@ fn without_hrmp_xcm_goes_over_spec_msg_only_on_an_open_channel() {
 }
 
 #[test]
+fn delivery_fee_quotes_at_finalized_blocks_respect_lane_credit() {
+	use cumulus_pallet_spec_messaging::Config;
+	use frame_support::traits::Hooks;
+	use xcm_runtime_apis::fees::{runtime_decl_for_xcm_payment_api::XcmPaymentApiV2, Error};
+
+	let max_in_flight = <Runtime as Config>::MaxInFlight::get();
+	for sent in [1, max_in_flight] {
+		new_test_ext().execute_with(|| {
+			open_spec_msg_channel();
+			let (_, fee) = send_xcm::<XcmRouter>(sibling(), xcm()).expect("open lane has credit");
+			for _ in 1..sent {
+				assert_ok!(send_xcm::<XcmRouter>(sibling(), xcm()));
+			}
+			SpecMessaging::on_finalize(crate::System::block_number());
+			let _ = crate::System::finalize();
+
+			let quote = Runtime::query_delivery_fees(
+				sibling().into(),
+				VersionedXcm::from(xcm()),
+				crate::FeeAssetId::get().into(),
+			);
+			if sent == max_in_flight {
+				assert_eq!(quote, Err(Error::Unroutable));
+			} else {
+				assert_eq!(quote, Ok(fee.into()));
+			}
+		});
+	}
+}
+
+#[test]
 fn a_closing_hrmp_channel_diverts_new_xcm_while_it_drains() {
 	new_test_ext().execute_with(|| {
 		open_hrmp_channel();

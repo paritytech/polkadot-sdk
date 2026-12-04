@@ -1417,6 +1417,20 @@ impl<T: Config> Pallet<T> {
 		let rolled_over = RolledOver::<T>::get().is_some_and(|(at, _)| at == now);
 		ensure!(!rolled_over || !BlockStreamsRoot::<T>::exists(), Error::<T>::RootCommitted);
 
+		Self::can_send_next_block(channel, data_len)?;
+		if rolled_over {
+			let queued = OutboundMessages::<T>::decode_len(channel.data_stream()).unwrap_or(0);
+			ensure!(queued < T::MaxMessagesPerBlock::get() as usize, Error::<T>::TooManyMessages);
+			ensure!(
+				SendsThisBlock::<T>::get() < T::MaxSendsPerBlock::get(),
+				Error::<T>::TooManySends
+			);
+		}
+		Ok(())
+	}
+
+	/// Check only the encoded size, open lane and remaining credit for a send in the next block.
+	fn can_send_next_block(channel: OutChannelId, data_len: usize) -> Result<(), Error<T>> {
 		// The `Data` leaf is a variant byte, the compact length and the bytes.
 		let len = u32::try_from(data_len).map_err(|_| Error::<T>::MessageTooBig)?;
 		let leaf_len = (data_len as u64)
@@ -1428,19 +1442,10 @@ impl<T: Config> Pallet<T> {
 		let max_size = state.send_size_limit().ok_or(Error::<T>::NotOpen)?;
 		ensure!(leaf_len <= u64::from(max_size), Error::<T>::MessageTooBig);
 
-		let stream = channel.data_stream();
-		let sent = Self::sent_count(stream);
+		let sent = Self::sent_count(channel.data_stream());
 		let up_to = state.register.map(|r| r.register.up_to.0).unwrap_or(0);
 		ensure!(sent.saturating_sub(up_to) < T::MaxInFlight::get() as u64, Error::<T>::NoCredit);
 
-		if rolled_over {
-			let queued = OutboundMessages::<T>::decode_len(stream).unwrap_or(0);
-			ensure!(queued < T::MaxMessagesPerBlock::get() as usize, Error::<T>::TooManyMessages);
-			ensure!(
-				SendsThisBlock::<T>::get() < T::MaxSendsPerBlock::get(),
-				Error::<T>::TooManySends
-			);
-		}
 		Ok(())
 	}
 

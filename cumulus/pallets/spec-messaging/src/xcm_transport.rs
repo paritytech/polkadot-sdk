@@ -192,7 +192,18 @@ where
 			.map_err(|()| SendError::DestinationUnsupported)?;
 		versioned.check_is_decodable().map_err(|()| SendError::ExceedsMaxMessageSize)?;
 		let encoded = versioned.encode();
-		Pallet::<T>::can_send(channel, encoded.len()).map_err(|error| {
+		let capacity = match Pallet::<T>::can_send(channel, encoded.len()) {
+			// A fee query runs after finalization. Upgrade hooks also run without an execution
+			// phase, but their sends must fail validation before fees are taken.
+			Err(Error::<T>::NotInitialized)
+				if frame_system::LastRuntimeUpgrade::<T>::get()
+					.is_some_and(|last| !last.was_upgraded(&T::Version::get())) =>
+			{
+				Pallet::<T>::can_send_next_block(channel, encoded.len())
+			},
+			result => result,
+		};
+		capacity.map_err(|error| {
 			if error == Error::<T>::MessageTooBig {
 				SendError::ExceedsMaxMessageSize
 			} else {
