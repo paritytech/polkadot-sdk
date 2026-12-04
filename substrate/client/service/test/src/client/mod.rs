@@ -21,8 +21,10 @@ use codec::{Decode, Encode, Joiner};
 use futures::executor::block_on;
 use sc_block_builder::BlockBuilderBuilder;
 use sc_client_api::{
-	in_mem, Backend as BackendT, BlockBackend, BlockchainEvents, ExecutorProvider,
-	FinalityNotifications, HeaderBackend, ProofProvider, StorageProvider,
+	in_mem,
+	partial_state::{PartialStateTarget, StateSyncChunkFor},
+	Backend as BackendT, BlockBackend, BlockchainEvents, ExecutorProvider, FinalityNotifications,
+	HeaderBackend, PartialStateImport, ProofProvider, StorageProvider,
 };
 use sc_client_db::{Backend, BlocksPruning, DatabaseSettings, DatabaseSource, PruningMode};
 use sc_consensus::{
@@ -41,7 +43,7 @@ use sp_runtime::{
 };
 use sp_state_machine::{
 	backend::{Backend as _, TryPendingCode},
-	InMemoryBackend, KeyValueStates, OverlayedChanges, StateMachine,
+	InMemoryBackend, OverlayedChanges, StateMachine,
 };
 use sp_storage::{ChildInfo, StorageKey};
 use std::{
@@ -2421,20 +2423,26 @@ fn block_with_transfer(
 	builder.build().unwrap()
 }
 
-/// Imports block `#1` into a fresh client using the state action returned by `state_action`,
-/// once with the genuine body and once with a body that does not match the header's
-/// `extrinsics_root`. The block is never executed, so the client itself must reject the
-/// forged body.
+/// Imports block `#1` using the client and the state action returned by `prepare`, once with
+/// the genuine body and once with a body that does not match the header's `extrinsics_root`.
+/// The block is never executed, so the client itself must reject the forged body.
+///
+/// `prepare` gets the fresh client the block was built on and returns the client to import
+/// into: the same one, or another it prepared.
 fn assert_forged_body_rejected_without_execution(
-	state_action: impl Fn(&mut Header, sc_block_builder::BuiltBlock<Block>) -> StateAction<Block>,
+	prepare: impl Fn(
+		substrate_test_runtime_client::TestClient,
+		&Header,
+		sc_block_builder::BuiltBlock<Block>,
+	) -> (substrate_test_runtime_client::TestClient, StateAction<Block>),
 ) {
 	// Signatures are randomized, so every built block has a different hash.
 	let import = |forge_body: bool| {
 		let client = substrate_test_runtime_client::new();
 		let built = block_with_transfer(&client);
-		let (mut header, genuine_body) = built.block.clone().deconstruct();
+		let (header, genuine_body) = built.block.clone().deconstruct();
 		assert!(!genuine_body.is_empty());
-		let state_action = state_action(&mut header, built);
+		let (client, state_action) = prepare(client, &header, built);
 		let hash = header.hash();
 		let mut import = BlockImportParams::new(BlockOrigin::NetworkInitialSync, header);
 		import.body = Some(if forge_body { Vec::new() } else { genuine_body.clone() });
@@ -2461,47 +2469,49 @@ fn assert_forged_body_rejected_without_execution(
 /// Gap sync imports blocks with `skip_execution: true` and no state.
 #[test]
 fn forged_body_is_rejected_when_execution_is_skipped() {
-	assert_forged_body_rejected_without_execution(|_, _| StateAction::Skip);
+	assert_forged_body_rejected_without_execution(|client, _, _| (client, StateAction::Skip));
 }
 
-/// Warp/state sync imports the target block together with its downloaded state.
+/// Warp/state sync writes the state of the target block to the database first, then imports
+/// the block with the `ImportedState` marker.
 #[test]
 fn forged_body_is_rejected_when_importing_state() {
-	assert_forged_body_rejected_without_execution(|header, built| {
-		let client = substrate_test_runtime_client::new();
-		let hash = built.block.hash();
-		block_on(client.import(BlockOrigin::Own, built.block)).unwrap();
-		let levels = client
-			.storage_collection(hash, &[], usize::MAX)
-			.unwrap()
-			.into_iter()
-			.map(|(level, _complete)| level)
-			.collect::<Vec<_>>();
-		// The test genesis has no child tries.
-		assert_eq!(levels.len(), 1);
+	assert_forged_body_rejected_without_execution(|remote, header, built| {
+		let hash = header.hash();
+		let state_root = *header.state_root();
+		// The client the block was built on serves the state, as a peer does.
+		block_on(remote.import(BlockOrigin::Own, built.block)).unwrap();
 
-		// Rebuilding the trie of block `#1` from its key/values does not reproduce the header's
-		// state root. As the block is not executed, only the state needs to match the header,
-		// so commit the header to the root of the imported state.
-		let state_version =
-			client.runtime_version_at(hash, CallContext::Offchain).unwrap().state_version();
-		let storage = sp_storage::Storage {
-			top: levels[0].key_values.iter().cloned().collect(),
-			children_default: Default::default(),
-		};
-		header.state_root = *InMemoryBackend::<BlakeTwo256>::from((storage, state_version)).root();
+		// A state sync only runs on a database that holds no block state.
+		let client = TestClientBuilder::new().set_no_genesis().build();
+		let target =
+			PartialStateTarget { header: header.clone(), body: None, justifications: None };
+		block_on(client.begin_partial_state(target))
+			.expect("The task that records the target finishes")
+			.unwrap();
 
-		StateAction::ApplyChanges(StorageChanges::Import(ImportedState {
-			block: header.hash(),
-			state: KeyValueStates(levels),
-		}))
+		let (proof, _) = remote.read_proof_collection(hash, &[], usize::MAX).unwrap();
+		let (values, depth, nodes) = client.verify_range_proof(state_root, proof, &[]).unwrap();
+		assert_eq!(depth, 0, "The whole state fits in one chunk");
+		client
+			.import_partial_state(&StateSyncChunkFor::<Block> {
+				block_hash: hash,
+				state_root,
+				nodes,
+				start: Vec::new(),
+				end: None,
+				child_trie_copies: values.child_trie_copies(),
+			})
+			.unwrap();
+
+		(client, StateAction::ApplyChanges(StorageChanges::Import(ImportedState)))
 	});
 }
 
 /// Locally built blocks are imported with the storage changes of the block builder.
 #[test]
 fn forged_body_is_rejected_when_applying_storage_changes() {
-	assert_forged_body_rejected_without_execution(|_, built| {
-		StateAction::ApplyChanges(StorageChanges::Changes(built.storage_changes))
+	assert_forged_body_rejected_without_execution(|client, _, built| {
+		(client, StateAction::ApplyChanges(StorageChanges::Changes(built.storage_changes)))
 	});
 }
