@@ -51,6 +51,7 @@ pub mod weights;
 extern crate alloc;
 use alloc::{boxed::Box, vec, vec::Vec};
 use frame::{
+	deps::frame_support::dispatch::extract_actual_weight,
 	prelude::*,
 	traits::{Currency, ReservableCurrency},
 };
@@ -132,11 +133,6 @@ where
 }
 
 type CallHash = [u8; 32];
-
-enum CallOrHash<T: Config> {
-	Call(<T as Config>::RuntimeCall),
-	Hash([u8; 32]),
-}
 
 #[frame::pallet]
 pub mod pallet {
@@ -306,13 +302,17 @@ pub mod pallet {
 		///
 		/// Result is equivalent to the dispatched result.
 		///
+		/// Weight: the weight charged before dispatch assumes the longest call a block can hold,
+		/// so computing it never encodes `call`. The weight actually used is reported with the
+		/// real length of `call`, so the difference is refunded.
+		///
 		/// ## Complexity
 		/// O(Z + C) where Z is the length of the call and C its execution weight.
 		#[pallet::call_index(0)]
 		#[pallet::weight({
 			let dispatch_info = call.get_dispatch_info();
 			(
-				T::WeightInfo::as_multi_threshold_1(call.using_encoded(|c| c.len() as u32))
+				T::WeightInfo::as_multi_threshold_1(Pallet::<T>::worst_case_call_len())
 					// AccountData for inner call origin accountdata.
 					.saturating_add(T::DbWeight::get().reads_writes(1, 1))
 					.saturating_add(dispatch_info.call_weight),
@@ -324,16 +324,22 @@ pub mod pallet {
 			other_signatories: Vec<T::AccountId>,
 			call: Box<<T as Config>::RuntimeCall>,
 		) -> DispatchResultWithPostInfo {
-			let who = ensure_signed(origin)?;
-			let max_sigs = T::MaxSignatories::get() as usize;
-			ensure!(!other_signatories.is_empty(), Error::<T>::TooFewSignatories);
-			let other_signatories_len = other_signatories.len();
-			ensure!(other_signatories_len < max_sigs, Error::<T>::TooManySignatories);
-			let signatories = Self::ensure_sorted_and_insert(other_signatories, who.clone())?;
-
-			let id = Self::multi_account_id(&signatories, 1);
+			// Nothing has been encoded yet when one of these checks fails.
+			let checks = || -> Result<(T::AccountId, T::AccountId), DispatchError> {
+				let who = ensure_signed(origin)?;
+				let max_sigs = T::MaxSignatories::get() as usize;
+				ensure!(!other_signatories.is_empty(), Error::<T>::TooFewSignatories);
+				ensure!(other_signatories.len() < max_sigs, Error::<T>::TooManySignatories);
+				let signatories = Self::ensure_sorted_and_insert(other_signatories, who.clone())?;
+				Ok((who, Self::multi_account_id(&signatories, 1)))
+			};
+			let (who, id) = checks().map_err(|error| DispatchErrorWithPostInfo {
+				post_info: Some(T::WeightInfo::as_multi_threshold_1(0)).into(),
+				error,
+			})?;
 
 			let (call_len, call_hash) = call.using_encoded(|c| (c.len(), blake2_256(&c)));
+			let call_info = call.get_dispatch_info();
 			let result = call.dispatch(RawOrigin::Signed(id.clone()).into());
 
 			Self::deposit_event(Event::MultisigExecuted {
@@ -344,24 +350,15 @@ pub mod pallet {
 				result: result.map(|_| ()).map_err(|e| e.error),
 			});
 
+			let weight_used = T::WeightInfo::as_multi_threshold_1(call_len as u32)
+				// AccountData for inner call origin accountdata.
+				.saturating_add(T::DbWeight::get().reads_writes(1, 1))
+				.saturating_add(extract_actual_weight(&result, &call_info));
 			result
-				.map(|post_dispatch_info| {
-					post_dispatch_info
-						.actual_weight
-						.map(|actual_weight| {
-							T::WeightInfo::as_multi_threshold_1(call_len as u32)
-								.saturating_add(actual_weight)
-						})
-						.into()
-				})
-				.map_err(|err| match err.post_info.actual_weight {
-					Some(actual_weight) => {
-						let weight_used = T::WeightInfo::as_multi_threshold_1(call_len as u32)
-							.saturating_add(actual_weight);
-						let post_info = Some(weight_used).into();
-						DispatchErrorWithPostInfo { post_info, error: err.error }
-					},
-					None => err,
+				.map(|_| Some(weight_used).into())
+				.map_err(|err| DispatchErrorWithPostInfo {
+					post_info: Some(weight_used).into(),
+					error: err.error,
 				})
 		}
 
@@ -394,6 +391,10 @@ pub mod pallet {
 		/// on success, result is `Ok` and the result from the interior call, if it was executed,
 		/// may be found in the deposited `MultisigExecuted` event.
 		///
+		/// Weight: the weight charged before dispatch assumes the longest call a block can hold,
+		/// so computing it never encodes `call`. The weight actually used is reported with the
+		/// real length of `call`, so the difference is refunded.
+		///
 		/// ## Complexity
 		/// - `O(S + Z + Call)`.
 		/// - Up to one balance-reserve or unreserve operation.
@@ -410,12 +411,8 @@ pub mod pallet {
 		#[pallet::call_index(1)]
 		#[pallet::weight({
 			let s = other_signatories.len() as u32;
-			let z = call.using_encoded(|d| d.len()) as u32;
-
-			T::WeightInfo::as_multi_create(s, z)
-			.max(T::WeightInfo::as_multi_approve(s, z))
-			.max(T::WeightInfo::as_multi_complete(s, z))
-			.saturating_add(*max_weight)
+			Pallet::<T>::as_multi_weight(s, Pallet::<T>::worst_case_call_len())
+				.saturating_add(*max_weight)
 		})]
 		pub fn as_multi(
 			origin: OriginFor<T>,
@@ -425,15 +422,29 @@ pub mod pallet {
 			call: Box<<T as Config>::RuntimeCall>,
 			max_weight: Weight,
 		) -> DispatchResultWithPostInfo {
-			let who = ensure_signed(origin)?;
+			let s = other_signatories.len() as u32;
+			let who = ensure_signed(origin).map_err(|error| DispatchErrorWithPostInfo {
+				post_info: Some(Self::as_multi_weight(s, 0)).into(),
+				error: error.into(),
+			})?;
+			let (call_hash, call_len) = call.using_encoded(|d| (blake2_256(d), d.len()));
+			// Every error is returned before `call` is dispatched.
 			Self::operate(
 				who,
 				threshold,
 				other_signatories,
 				maybe_timepoint,
-				CallOrHash::Call(*call),
+				call_hash,
+				call_len,
+				Some(*call),
 				max_weight,
 			)
+			.map_err(|mut err| {
+				if err.post_info.actual_weight.is_none() {
+					err.post_info.actual_weight = Some(Self::as_multi_weight(s, call_len as u32));
+				}
+				err
+			})
 		}
 
 		/// Register approval for a dispatch to be made from a deterministic composite account if
@@ -496,7 +507,9 @@ pub mod pallet {
 				threshold,
 				other_signatories,
 				maybe_timepoint,
-				CallOrHash::Hash(call_hash),
+				call_hash,
+				0,
+				None,
 				max_weight,
 			)
 		}
@@ -653,7 +666,9 @@ impl<T: Config> Pallet<T> {
 		threshold: u16,
 		other_signatories: Vec<T::AccountId>,
 		maybe_timepoint: Option<Timepoint<BlockNumberFor<T>>>,
-		call_or_hash: CallOrHash<T>,
+		call_hash: CallHash,
+		call_len: usize,
+		maybe_call: Option<<T as Config>::RuntimeCall>,
 		max_weight: Weight,
 	) -> DispatchResultWithPostInfo {
 		ensure!(threshold >= 2, Error::<T>::MinimumThreshold);
@@ -664,15 +679,6 @@ impl<T: Config> Pallet<T> {
 		let signatories = Self::ensure_sorted_and_insert(other_signatories, who.clone())?;
 
 		let id = Self::multi_account_id(&signatories, threshold);
-
-		// Threshold > 1; this means it's a multi-step operation. We extract the `call_hash`.
-		let (call_hash, call_len, maybe_call) = match call_or_hash {
-			CallOrHash::Call(call) => {
-				let (call_hash, call_len) = call.using_encoded(|d| (blake2_256(d), d.len()));
-				(call_hash, call_len, Some(call))
-			},
-			CallOrHash::Hash(h) => (h, 0, None),
-		};
 
 		// Branch on whether the operation has already started or not.
 		if let Some(mut m) = <Multisigs<T>>::get(&id, call_hash) {
@@ -692,10 +698,8 @@ impl<T: Config> Pallet<T> {
 			// We only bother fetching/decoding call if we know that we're ready to execute.
 			if let Some(call) = maybe_call.filter(|_| approvals >= threshold) {
 				// verify weight
-				ensure!(
-					call.get_dispatch_info().call_weight.all_lte(max_weight),
-					Error::<T>::MaxWeightTooLow
-				);
+				let call_info = call.get_dispatch_info();
+				ensure!(call_info.call_weight.all_lte(max_weight), Error::<T>::MaxWeightTooLow);
 
 				// Clean up storage before executing call to avoid an possibility of reentrancy
 				// attack.
@@ -710,15 +714,10 @@ impl<T: Config> Pallet<T> {
 					call_hash,
 					result: result.map(|_| ()).map_err(|e| e.error),
 				});
-				Ok(get_result_weight(result)
-					.map(|actual_weight| {
-						T::WeightInfo::as_multi_complete(
-							other_signatories_len as u32,
-							call_len as u32,
-						)
-						.saturating_add(actual_weight)
-					})
-					.into())
+				let weight_used =
+					T::WeightInfo::as_multi_complete(other_signatories_len as u32, call_len as u32)
+						.saturating_add(extract_actual_weight(&result, &call_info));
+				Ok(Some(weight_used).into())
 			} else {
 				// We cannot dispatch the call now; either it isn't available, or it is, but we
 				// don't have threshold approvals even with our signature.
@@ -777,6 +776,26 @@ impl<T: Config> Pallet<T> {
 		}
 	}
 
+	/// The length of the longest call that fits in a block, in any dispatch class.
+	///
+	/// Weight functions use it in place of the length of their inner call: measuring that length
+	/// means encoding the call, and doing so on every level of nested calls costs time quadratic
+	/// in the nesting depth that the weight does not account for.
+	fn worst_case_call_len() -> u32 {
+		let max_length = <T as frame_system::Config>::BlockLength::get().max;
+		DispatchClass::all()
+			.iter()
+			.fold(0, |longest, class| longest.max(*max_length.get(*class)))
+	}
+
+	/// The weight of `as_multi` for `s` other signatories and a call of `call_len` bytes,
+	/// excluding the weight of the call itself.
+	fn as_multi_weight(s: u32, call_len: u32) -> Weight {
+		T::WeightInfo::as_multi_create(s, call_len)
+			.max(T::WeightInfo::as_multi_approve(s, call_len))
+			.max(T::WeightInfo::as_multi_complete(s, call_len))
+	}
+
 	/// The current `Timepoint`.
 	pub fn timepoint() -> Timepoint<BlockNumberFor<T>> {
 		Timepoint {
@@ -812,15 +831,5 @@ impl<T: Config> Pallet<T> {
 	/// The deposit is calculated as `DepositBase + DepositFactor * threshold`.
 	pub fn deposit(threshold: u16) -> BalanceOf<T> {
 		T::DepositBase::get() + T::DepositFactor::get() * threshold.into()
-	}
-}
-
-/// Return the weight of a dispatch call result as an `Option`.
-///
-/// Will return the weight regardless of what the state of the result is.
-fn get_result_weight(result: DispatchResultWithPostInfo) -> Option<Weight> {
-	match result {
-		Ok(post_info) => post_info.actual_weight,
-		Err(err) => err.post_info.actual_weight,
 	}
 }

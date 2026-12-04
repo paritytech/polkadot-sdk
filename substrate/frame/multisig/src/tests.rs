@@ -69,12 +69,55 @@ pub mod reentrancy_mock {
 	}
 }
 
+parameter_types! {
+	/// How many times a [`counting_mock::CountingBlob`] has been encoded.
+	pub static EncodeCount: u32 = 0;
+}
+
+// Mock pallet whose call argument counts how often it is encoded.
+#[frame::pallet(dev_mode)]
+pub mod counting_mock {
+	use frame::prelude::*;
+
+	/// Bytes that increment [`super::EncodeCount`] every time they are encoded.
+	#[derive(Clone, PartialEq, Eq, Debug, Decode, codec::DecodeWithMemTracking, TypeInfo)]
+	pub struct CountingBlob(pub Vec<u8>);
+
+	impl Encode for CountingBlob {
+		fn size_hint(&self) -> usize {
+			self.0.size_hint()
+		}
+
+		fn encode_to<O: codec::Output + ?Sized>(&self, dest: &mut O) {
+			super::EncodeCount::set(super::EncodeCount::get() + 1);
+			self.0.encode_to(dest)
+		}
+	}
+
+	impl codec::EncodeLike for CountingBlob {}
+
+	#[pallet::pallet]
+	pub struct Pallet<T>(_);
+
+	#[pallet::config]
+	pub trait Config: frame_system::Config {}
+
+	#[pallet::call]
+	impl<T: Config> Pallet<T> {
+		#[pallet::call_index(0)]
+		pub fn noop(_origin: OriginFor<T>, _blob: CountingBlob) -> DispatchResult {
+			Ok(())
+		}
+	}
+}
+
 construct_runtime!(
 	pub struct Test {
 		System: frame_system,
 		Balances: pallet_balances,
 		Multisig: pallet_multisig,
 		ReentrancyMock: reentrancy_mock,
+		CountingMock: counting_mock,
 	}
 );
 
@@ -122,6 +165,8 @@ impl Config for Test {
 }
 
 impl reentrancy_mock::Config for Test {}
+
+impl counting_mock::Config for Test {}
 
 use pallet_balances::{Call as BalancesCall, Error as BalancesError};
 
@@ -249,7 +294,8 @@ fn timepoint_checking_works() {
 				None,
 				call.clone(),
 				Weight::zero()
-			),
+			)
+			.map_err(|e| e.error),
 			Error::<Test>::NoTimepoint,
 		);
 		let later = Timepoint { index: 1, ..now() };
@@ -261,7 +307,8 @@ fn timepoint_checking_works() {
 				Some(later),
 				call,
 				Weight::zero()
-			),
+			)
+			.map_err(|e| e.error),
 			Error::<Test>::WrongTimepoint,
 		);
 	});
@@ -600,7 +647,8 @@ fn as_multi_unexpected_timepoint_with_wrong_signatories() {
 				Some(now()),
 				call,
 				Weight::zero()
-			),
+			)
+			.map_err(|e| e.error),
 			Error::<Test>::UnexpectedTimepoint,
 		);
 
@@ -772,7 +820,8 @@ fn minimum_threshold_check_works() {
 				None,
 				call.clone(),
 				Weight::zero()
-			),
+			)
+			.map_err(|e| e.error),
 			Error::<Test>::MinimumThreshold,
 		);
 		assert_noop!(
@@ -783,7 +832,8 @@ fn minimum_threshold_check_works() {
 				None,
 				call.clone(),
 				Weight::zero()
-			),
+			)
+			.map_err(|e| e.error),
 			Error::<Test>::MinimumThreshold,
 		);
 	});
@@ -801,7 +851,8 @@ fn too_many_signatories_fails() {
 				None,
 				call.clone(),
 				Weight::zero()
-			),
+			)
+			.map_err(|e| e.error),
 			Error::<Test>::TooManySignatories,
 		);
 	});
@@ -819,7 +870,8 @@ fn as_multi_with_signatories_out_of_order_fails() {
 				None,
 				call.clone(),
 				Weight::zero()
-			),
+			)
+			.map_err(|e| e.error),
 			Error::<Test>::SignatoriesOutOfOrder,
 		);
 	});
@@ -895,7 +947,8 @@ fn as_multi_with_sender_in_signatories_fails() {
 				None,
 				call.clone(),
 				Weight::zero()
-			),
+			)
+			.map_err(|e| e.error),
 			Error::<Test>::SenderInSignatories,
 		);
 	});
@@ -991,7 +1044,8 @@ fn duplicate_approvals_are_ignored() {
 				Some(now()),
 				call.clone(),
 				Weight::zero()
-			),
+			)
+			.map_err(|e| e.error),
 			Error::<Test>::AlreadyApproved,
 		);
 		assert_ok!(Multisig::approve_as_multi(
@@ -1045,7 +1099,8 @@ fn multisig_1_of_3_works() {
 				None,
 				call.clone(),
 				Weight::zero()
-			),
+			)
+			.map_err(|e| e.error),
 			Error::<Test>::MinimumThreshold,
 		);
 		assert_ok!(Multisig::as_multi_threshold_1(
@@ -1073,7 +1128,8 @@ fn multisig_filters() {
 	new_test_ext().execute_with(|| {
 		let call = Box::new(RuntimeCall::System(frame_system::Call::set_code { code: vec![] }));
 		assert_noop!(
-			Multisig::as_multi_threshold_1(RuntimeOrigin::signed(1), vec![2], call.clone()),
+			Multisig::as_multi_threshold_1(RuntimeOrigin::signed(1), vec![2], call.clone())
+				.map_err(|e| e.error),
 			DispatchError::from(frame_system::Error::<Test>::CallFiltered),
 		);
 	});
@@ -1106,7 +1162,8 @@ fn weight_check_works() {
 				Some(now()),
 				call,
 				Weight::zero()
-			),
+			)
+			.map_err(|e| e.error),
 			Error::<Test>::MaxWeightTooLow,
 		);
 	});
@@ -1521,5 +1578,223 @@ fn reentrant_cancel_during_execution_does_not_unreserve_deposit_twice() {
 		assert!(!Multisigs::<Test>::contains_key(multi, hash));
 		assert_eq!(Balances::reserved_balance(1), 2);
 		assert_eq!(Balances::free_balance(1), 8);
+	});
+}
+
+fn call_remark(length: usize) -> Box<RuntimeCall> {
+	Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![0; length] }))
+}
+
+/// The weight `as_multi_threshold_1` adds to its inner call when that call is `call_len` bytes.
+fn threshold_1_overhead(call_len: u32) -> Weight {
+	<() as WeightInfo>::as_multi_threshold_1(call_len).saturating_add(
+		<<Test as frame_system::Config>::DbWeight as Get<
+			frame::deps::frame_support::weights::RuntimeDbWeight,
+		>>::get()
+		.reads_writes(1, 1),
+	)
+}
+
+#[test]
+fn weighing_multisig_calls_does_not_encode_the_inner_call() {
+	new_test_ext().execute_with(|| {
+		let leaf = RuntimeCall::CountingMock(counting_mock::Call::noop {
+			blob: counting_mock::CountingBlob(vec![0; 1_000]),
+		});
+
+		let mut nested = leaf.clone();
+		for _ in 0..10 {
+			nested = RuntimeCall::Multisig(Call::as_multi_threshold_1 {
+				other_signatories: vec![2],
+				call: Box::new(nested),
+			});
+		}
+		let as_multi = RuntimeCall::Multisig(Call::as_multi {
+			threshold: 2,
+			other_signatories: vec![2, 3],
+			maybe_timepoint: None,
+			call: Box::new(leaf),
+			max_weight: Weight::zero(),
+		});
+
+		EncodeCount::set(0);
+		let _ = nested.get_dispatch_info();
+		let _ = as_multi.get_dispatch_info();
+		assert_eq!(EncodeCount::get(), 0);
+
+		// The counter does see encoding.
+		let _ = nested.encode();
+		assert_eq!(EncodeCount::get(), 1);
+	});
+}
+
+#[test]
+fn as_multi_threshold_1_charges_the_longest_call_before_dispatch() {
+	new_test_ext().execute_with(|| {
+		let worst_case = threshold_1_overhead(Multisig::worst_case_call_len());
+		for length in [0, 1_000] {
+			let inner = call_remark(length);
+			let inner_weight = inner.get_dispatch_info().call_weight;
+			let call = RuntimeCall::Multisig(Call::as_multi_threshold_1 {
+				other_signatories: vec![2],
+				call: inner,
+			});
+			assert_eq!(call.get_dispatch_info().call_weight, worst_case + inner_weight);
+		}
+	});
+}
+
+#[test]
+fn as_multi_threshold_1_reports_the_real_call_length() {
+	new_test_ext().execute_with(|| {
+		// The inner call succeeds without reporting its own weight.
+		let call = call_remark(100);
+		let call_len = call.encoded_size() as u32;
+		let call_weight = call.get_dispatch_info().call_weight;
+		let post_info =
+			Multisig::as_multi_threshold_1(RuntimeOrigin::signed(1), vec![2], call).unwrap();
+		assert_eq!(post_info.actual_weight, Some(threshold_1_overhead(call_len) + call_weight));
+
+		// The inner call fails: the multisig account has no funds.
+		let call = call_transfer(6, 15);
+		let call_len = call.encoded_size() as u32;
+		let call_weight = call.get_dispatch_info().call_weight;
+		let error =
+			Multisig::as_multi_threshold_1(RuntimeOrigin::signed(1), vec![2], call).unwrap_err();
+		assert_eq!(error.error, TokenError::FundsUnavailable.into());
+		assert_eq!(
+			error.post_info.actual_weight,
+			Some(threshold_1_overhead(call_len) + call_weight)
+		);
+	});
+}
+
+#[test]
+fn as_multi_threshold_1_checks_report_weight() {
+	new_test_ext().execute_with(|| {
+		let error =
+			Multisig::as_multi_threshold_1(RuntimeOrigin::signed(1), vec![], call_remark(100))
+				.unwrap_err();
+		assert_eq!(error.error, Error::<Test>::TooFewSignatories.into());
+		assert_eq!(
+			error.post_info.actual_weight,
+			Some(<() as WeightInfo>::as_multi_threshold_1(0))
+		);
+
+		let error =
+			Multisig::as_multi_threshold_1(RuntimeOrigin::root(), vec![2], call_remark(100))
+				.unwrap_err();
+		assert_eq!(error.error, DispatchError::BadOrigin);
+		assert_eq!(
+			error.post_info.actual_weight,
+			Some(<() as WeightInfo>::as_multi_threshold_1(0))
+		);
+	});
+}
+
+#[test]
+fn as_multi_charges_the_longest_call_before_dispatch() {
+	new_test_ext().execute_with(|| {
+		let max_weight = Weight::from_parts(1_000, 0);
+		let worst_case = Multisig::as_multi_weight(2, Multisig::worst_case_call_len());
+		for length in [0, 1_000] {
+			let call = RuntimeCall::Multisig(Call::as_multi {
+				threshold: 2,
+				other_signatories: vec![2, 3],
+				maybe_timepoint: None,
+				call: call_remark(length),
+				max_weight,
+			});
+			assert_eq!(call.get_dispatch_info().call_weight, worst_case + max_weight);
+		}
+	});
+}
+
+#[test]
+fn as_multi_reports_the_real_call_length() {
+	new_test_ext().execute_with(|| {
+		let call = call_remark(100);
+		let call_len = call.encoded_size() as u32;
+		let call_weight = call.get_dispatch_info().call_weight;
+		// Far more than the call needs: only the call's own weight must be charged.
+		let max_weight = call_weight + Weight::from_parts(1_000_000, 1_000);
+
+		let post_info = Multisig::as_multi(
+			RuntimeOrigin::signed(1),
+			2,
+			vec![2, 3],
+			None,
+			call.clone(),
+			max_weight,
+		)
+		.unwrap();
+		assert_eq!(post_info.actual_weight, Some(<() as WeightInfo>::as_multi_create(2, call_len)));
+
+		// The inner call succeeds without reporting its own weight.
+		let post_info = Multisig::as_multi(
+			RuntimeOrigin::signed(2),
+			2,
+			vec![1, 3],
+			Some(now()),
+			call,
+			max_weight,
+		)
+		.unwrap();
+		assert_eq!(
+			post_info.actual_weight,
+			Some(<() as WeightInfo>::as_multi_complete(2, call_len) + call_weight)
+		);
+	});
+}
+
+#[test]
+fn as_multi_errors_report_weight() {
+	new_test_ext().execute_with(|| {
+		let call = call_remark(100);
+		let call_len = call.encoded_size() as u32;
+
+		let error = Multisig::as_multi(
+			RuntimeOrigin::signed(1),
+			1,
+			vec![2, 3],
+			None,
+			call.clone(),
+			Weight::MAX,
+		)
+		.unwrap_err();
+		assert_eq!(error.error, Error::<Test>::MinimumThreshold.into());
+		assert_eq!(error.post_info.actual_weight, Some(Multisig::as_multi_weight(2, call_len)));
+
+		let error = Multisig::as_multi(
+			RuntimeOrigin::root(),
+			2,
+			vec![2, 3],
+			None,
+			call.clone(),
+			Weight::MAX,
+		)
+		.unwrap_err();
+		assert_eq!(error.error, DispatchError::BadOrigin);
+		assert_eq!(error.post_info.actual_weight, Some(Multisig::as_multi_weight(2, 0)));
+
+		assert_ok!(Multisig::as_multi(
+			RuntimeOrigin::signed(1),
+			2,
+			vec![2, 3],
+			None,
+			call.clone(),
+			Weight::MAX
+		));
+		let error = Multisig::as_multi(
+			RuntimeOrigin::signed(2),
+			2,
+			vec![1, 3],
+			Some(now()),
+			call,
+			Weight::zero(),
+		)
+		.unwrap_err();
+		assert_eq!(error.error, Error::<Test>::MaxWeightTooLow.into());
+		assert_eq!(error.post_info.actual_weight, Some(Multisig::as_multi_weight(2, call_len)));
 	});
 }

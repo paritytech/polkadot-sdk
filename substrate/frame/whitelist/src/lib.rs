@@ -282,6 +282,11 @@ pub mod pallet {
 			Ok(PostDispatchInfo { actual_weight, pays_fee })
 		}
 
+		/// Dispatch a whitelisted `call` given in full.
+		///
+		/// The weight charged before dispatch assumes the longest call a block can hold, so
+		/// computing it never encodes `call`. The weight actually used is reported with the real
+		/// length of `call`, so the difference is refunded.
 		#[pallet::authorize(Self::authorize_dispatch_whitelisted_call_with_preimage)]
 		#[pallet::weight_of_authorize(
 			T::WeightInfo::authorize_dispatch_whitelisted_call_with_preimage(
@@ -291,40 +296,49 @@ pub mod pallet {
 		#[pallet::call_index(3)]
 		#[pallet::weight({
 			let call_weight = call.get_dispatch_info().call_weight;
-			let call_len = call.encoded_size() as u32;
-			T::WeightInfo::dispatch_whitelisted_call_with_preimage(call_len)
-				.saturating_add(call_weight)
+			T::WeightInfo::dispatch_whitelisted_call_with_preimage(
+				Pallet::<T>::worst_case_call_len(),
+			)
+			.saturating_add(call_weight)
 		})]
 		pub fn dispatch_whitelisted_call_with_preimage(
 			origin: OriginFor<T>,
 			call: Box<<T as Config>::RuntimeCall>,
 		) -> DispatchResultWithPostInfo {
-			let call_hash = T::Hashing::hash_of(&call).into();
-			let call_len = call.encoded_size() as u32;
+			let (call_hash, call_len) =
+				call.using_encoded(|encoded| (T::Hashing::hash(encoded), encoded.len() as u32));
+			let call_hash = call_hash.into();
+			let with_weight = |error: DispatchError| DispatchErrorWithPostInfo {
+				post_info: Some(T::WeightInfo::dispatch_whitelisted_call_with_preimage(call_len))
+					.into(),
+				error,
+			};
 
 			let relayer = match T::DispatchWhitelistedOrigin::try_origin(origin) {
 				Ok(_) if WhitelistedCall::<T>::contains_key(call_hash) => None,
 				Ok(_) => {
-					Self::defer_dispatch(call_hash)?;
+					Self::defer_dispatch(call_hash).map_err(with_weight)?;
 					return Ok(Some(T::WeightInfo::defer_dispatch(call_len)).into());
 				},
-				Err(dispatch_origin) => {
-					Some(Self::ensure_signed_deferred_dispatch(dispatch_origin, call_hash)?)
-				},
+				Err(dispatch_origin) => Some(
+					Self::ensure_signed_deferred_dispatch(dispatch_origin, call_hash)
+						.map_err(with_weight)?,
+				),
 			};
 
 			// Relayer isn't charged; the privileged direct path still pays.
 			let pays_fee = if relayer.is_some() { Pays::No } else { Pays::Yes };
 
-			let call_actual_weight = Self::clean_and_dispatch(call_hash, *call);
+			let call_info = call.get_dispatch_info();
+			let call_actual_weight = Self::clean_and_dispatch(call_hash, *call)
+				.map_or(call_info.call_weight, |weight| weight.min(call_info.call_weight));
 			if let Some(who) = relayer {
 				Self::deposit_event(Event::<T>::DeferredDispatchExecuted { call_hash, who });
 			}
 
-			let actual_weight = call_actual_weight.map(|w| {
-				w.saturating_add(T::WeightInfo::dispatch_whitelisted_call_with_preimage(call_len))
-			});
-			Ok(PostDispatchInfo { actual_weight, pays_fee })
+			let actual_weight = call_actual_weight
+				.saturating_add(T::WeightInfo::dispatch_whitelisted_call_with_preimage(call_len));
+			Ok(PostDispatchInfo { actual_weight: Some(actual_weight), pays_fee })
 		}
 
 		#[pallet::call_index(4)]
@@ -496,6 +510,18 @@ impl<T: Config> Pallet<T> {
 		ensure!(WhitelistedCall::<T>::contains_key(call_hash), Error::<T>::CallIsNotWhitelisted);
 
 		Ok(who)
+	}
+
+	/// The length of the longest call that fits in a block, in any dispatch class.
+	///
+	/// Weight functions use it in place of the length of their inner call: measuring that length
+	/// means encoding the call, and doing so on every level of nested calls costs time quadratic
+	/// in the nesting depth that the weight does not account for.
+	fn worst_case_call_len() -> u32 {
+		let max_length = <T as frame_system::Config>::BlockLength::get().max;
+		DispatchClass::all()
+			.iter()
+			.fold(0, |longest, class| longest.max(*max_length.get(*class)))
 	}
 
 	/// Clean whitelisting/preimage and dispatch call.

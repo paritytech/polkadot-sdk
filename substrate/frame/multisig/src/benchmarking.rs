@@ -39,9 +39,11 @@ fn setup_multi<T: Config>(
 		signatories.push(signatory);
 	}
 	signatories.sort();
-	// Must first convert to runtime call type.
+	// A call of about `z` bytes that is as slow to encode as possible per byte: every byte is a
+	// separate empty key. The pallet encodes the call to hash it, and a byte array such as a
+	// `remark` would only measure a memory copy.
 	let call: <T as Config>::RuntimeCall =
-		frame_system::Call::<T>::remark { remark: vec![0; z as usize] }.into();
+		frame_system::Call::<T>::kill_storage { keys: vec![vec![]; z as usize] }.into();
 	Ok((signatories, Box::new(call)))
 }
 
@@ -53,18 +55,32 @@ mod benchmarks {
 	#[benchmark]
 	fn as_multi_threshold_1(z: Linear<0, 10_000>) -> Result<(), BenchmarkError> {
 		let max_signatories = T::MaxSignatories::get().into();
-		let (mut signatories, _) = setup_multi::<T>(max_signatories, z)?;
-		let call: <T as Config>::RuntimeCall =
-			frame_system::Call::<T>::remark { remark: vec![0; z as usize] }.into();
+		let (mut signatories, call) = setup_multi::<T>(max_signatories, z)?;
 		let caller = signatories.pop().ok_or("signatories should have len 2 or more")?;
 		// Whitelist caller account from further DB operations.
 		let caller_key = frame_system::Account::<T>::hashed_key_for(&caller);
 		add_to_whitelist(caller_key.into());
 
-		#[extrinsic_call]
-		_(RawOrigin::Signed(caller.clone()), signatories, Box::new(call));
+		// The inner call is rejected, either by its origin check or by the runtime's call filter,
+		// so `as_multi_threshold_1` returns an error, which `#[extrinsic_call]` would treat as a
+		// failed benchmark. That error also reverts the `MultisigExecuted` event.
+		let result;
+		#[block]
+		{
+			result = Multisig::<T>::as_multi_threshold_1(
+				RawOrigin::Signed(caller).into(),
+				signatories,
+				call,
+			);
+		}
 
-		// If the benchmark resolves, then the call was dispatched successfully.
+		// Only the inner call can fail this way: the checks before the dispatch passed.
+		let error = result.err().map(|error| error.error);
+		ensure!(
+			error == Some(DispatchError::BadOrigin) ||
+				error == Some(frame_system::Error::<T>::CallFiltered.into()),
+			"inner call was not dispatched"
+		);
 		Ok(())
 	}
 

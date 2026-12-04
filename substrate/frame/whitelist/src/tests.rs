@@ -875,7 +875,8 @@ fn test_deferred_dispatch_expires_after_block_delay() {
 			Whitelist::dispatch_whitelisted_call_with_preimage(
 				RuntimeOrigin::signed(1),
 				Box::new(call.clone())
-			),
+			)
+			.map_err(|e| e.error),
 			crate::Error::<Test>::DeferredDispatchExpired
 		);
 
@@ -1042,7 +1043,8 @@ fn relayer_cannot_bypass_unwhitelisting() {
 
 		// The whitelist was revoked, so a relayer can no longer execute the still-deferred call.
 		assert_noop!(
-			Whitelist::dispatch_whitelisted_call_with_preimage(RuntimeOrigin::signed(1), call),
+			Whitelist::dispatch_whitelisted_call_with_preimage(RuntimeOrigin::signed(1), call)
+				.map_err(|e| e.error),
 			crate::Error::<Test>::CallIsNotWhitelisted,
 		);
 	});
@@ -1070,7 +1072,8 @@ fn unwhitelisting_pauses_but_does_not_cancel_deferral() {
 			Whitelist::dispatch_whitelisted_call_with_preimage(
 				RuntimeOrigin::signed(1),
 				call.clone()
-			),
+			)
+			.map_err(|e| e.error),
 			crate::Error::<Test>::CallIsNotWhitelisted,
 		);
 
@@ -1114,7 +1117,8 @@ fn relay_cannot_be_replayed() {
 
 		// A second relay of the same hash must fail: the authorized dispatch can't be replayed.
 		assert_noop!(
-			Whitelist::dispatch_whitelisted_call_with_preimage(RuntimeOrigin::signed(1), call),
+			Whitelist::dispatch_whitelisted_call_with_preimage(RuntimeOrigin::signed(1), call)
+				.map_err(|e| e.error),
 			crate::Error::<Test>::DeferredDispatchNotFound,
 		);
 	});
@@ -1213,5 +1217,66 @@ fn remove_deferred_dispatch_does_not_unwhitelist() {
 		assert!(!crate::DeferredDispatch::<Test>::contains_key(call_hash));
 		assert!(crate::WhitelistedCall::<Test>::contains_key(call_hash));
 		assert!(Preimage::is_requested(&call_hash));
+	});
+}
+
+fn remark_call(length: usize) -> Box<RuntimeCall> {
+	Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![1; length] }))
+}
+
+#[test]
+fn dispatch_with_preimage_charges_the_longest_call_before_dispatch() {
+	new_test_ext().execute_with(|| {
+		let worst_case = <() as crate::WeightInfo>::dispatch_whitelisted_call_with_preimage(
+			crate::Pallet::<Test>::worst_case_call_len(),
+		);
+		for length in [1, 1_000] {
+			let inner = remark_call(length);
+			let inner_weight = inner.get_dispatch_info().call_weight;
+			let call =
+				RuntimeCall::Whitelist(crate::Call::dispatch_whitelisted_call_with_preimage {
+					call: inner,
+				});
+			assert_eq!(call.get_dispatch_info().call_weight, worst_case + inner_weight);
+		}
+	});
+}
+
+#[test]
+fn dispatch_with_preimage_reports_the_real_call_length() {
+	new_test_ext().execute_with(|| {
+		// The inner call succeeds without reporting its own weight.
+		let call = remark_call(100);
+		let call_len = call.encoded_size() as u32;
+		let call_weight = call.get_dispatch_info().call_weight;
+		let call_hash = <Test as frame_system::Config>::Hashing::hash_of(&call);
+		assert_ok!(Whitelist::whitelist_call(RuntimeOrigin::root(), call_hash));
+
+		let post = Whitelist::dispatch_whitelisted_call_with_preimage(RuntimeOrigin::root(), call)
+			.unwrap();
+		assert_eq!(
+			post.actual_weight,
+			Some(
+				<() as crate::WeightInfo>::dispatch_whitelisted_call_with_preimage(call_len) +
+					call_weight
+			)
+		);
+	});
+}
+
+#[test]
+fn dispatch_with_preimage_errors_report_weight() {
+	new_test_ext().execute_with(|| {
+		// Nothing was deferred for this call, so a signed relay fails.
+		let call = remark_call(100);
+		let call_len = call.encoded_size() as u32;
+		let error =
+			Whitelist::dispatch_whitelisted_call_with_preimage(RuntimeOrigin::signed(1), call)
+				.unwrap_err();
+		assert_eq!(error.error, crate::Error::<Test>::DeferredDispatchNotFound.into());
+		assert_eq!(
+			error.post_info.actual_weight,
+			Some(<() as crate::WeightInfo>::dispatch_whitelisted_call_with_preimage(call_len))
+		);
 	});
 }
