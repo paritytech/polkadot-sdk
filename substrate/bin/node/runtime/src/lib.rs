@@ -2837,8 +2837,6 @@ impl pallet_registrar_relay::Config for Runtime {
 	type CodeUpgradeValidPeriod = ConstU32<600>;
 	type UnsignedPriority = ConstU64<100>;
 	type RelayCallOrigin = parachains_origin::EnsureParachain<RuntimeOrigin>;
-	type MaxRequestsPerWindow = ConstU32<10>;
-	type RequestWindow = ConstU32<DAYS>;
 	type WeightInfo = pallet_registrar_relay::weights::SubstrateWeight<Runtime>;
 }
 

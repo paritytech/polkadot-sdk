@@ -60,9 +60,8 @@
 //! parachain decides whether it is allowed.
 //!
 //! [`Config::RelayCallOrigin`] picks the paras that may call it, so a runtime can keep it closed
-//! until the registry has moved to the parachain. Each may relay [`Config::MaxRequestsPerWindow`]
-//! requests per [`Config::RequestWindow`], which bounds what it can push into the parachain's
-//! queue.
+//! until the registry has moved to the parachain. How often a para may call it is left to the XCM
+//! barrier that lets its message in, such as `AllowUnpaidTransact`.
 //!
 //! ## Code upgrades
 //!
@@ -211,16 +210,6 @@ pub mod pallet {
 		/// The paras that may [`Pallet::relay`]. `NeverEnsureOrigin` keeps the call closed.
 		type RelayCallOrigin: EnsureOrigin<Self::RuntimeOrigin, Success = Id>;
 
-		/// How many requests a para may relay per [`Config::RequestWindow`].
-		#[pallet::constant]
-		type MaxRequestsPerWindow: Get<u32>;
-
-		/// The length, in blocks, of the window a para's relayed requests are counted over.
-		///
-		/// A para's window opens at its first request once the previous one is over.
-		#[pallet::constant]
-		type RequestWindow: Get<BlockNumberFor<Self>>;
-
 		/// Weight information for the extrinsics in this pallet.
 		type WeightInfo: WeightInfo;
 	}
@@ -243,11 +232,6 @@ pub mod pallet {
 	#[pallet::storage]
 	pub type PendingCodeUpgrades<T: Config> =
 		StorageMap<_, Blake2_128Concat, ParaId, PendingCodeUpgrade<BlockNumberFor<T>>>;
-
-	/// Per para, the block its request window started at and how many requests it relayed since.
-	#[pallet::storage]
-	pub type RequestWindows<T: Config> =
-		StorageMap<_, Blake2_128Concat, ParaId, (BlockNumberFor<T>, u32)>;
 
 	#[pallet::event]
 	#[pallet::generate_deposit(pub(super) fn deposit_event)]
@@ -305,8 +289,6 @@ pub mod pallet {
 		AuthorizationExpired,
 		/// The registry would refuse this code upgrade right now.
 		CannotUpgradeCode,
-		/// The para relayed all the requests it may in its current window.
-		TooManyRequests,
 		/// The transport refused the message.
 		SendFailed,
 		/// The head data is larger than this pallet will relay.
@@ -461,7 +443,6 @@ pub mod pallet {
 				);
 			}
 
-			Self::count_request(para_id)?;
 			T::SendToPara::send(MessageToPara::V1(MessageToParaV1::Relayed { para_id, request }))
 				.map_err(|()| Error::<T>::SendFailed)?;
 
@@ -648,24 +629,9 @@ pub mod pallet {
 				Error::<T>::CodeTooLarge => 3,
 				Error::<T>::AuthorizationExpired => 4,
 				Error::<T>::CannotUpgradeCode => 5,
-				Error::<T>::TooManyRequests => 6,
-				Error::<T>::SendFailed => 7,
-				Error::<T>::HeadDataTooLarge => 8,
+				Error::<T>::SendFailed => 6,
+				Error::<T>::HeadDataTooLarge => 7,
 			}
-		}
-
-		/// Count one more request relayed by `para_id`, opening a new window if its last is over.
-		fn count_request(para_id: ParaId) -> Result<(), Error<T>> {
-			let now = frame_system::Pallet::<T>::block_number();
-			let (start, used) = match RequestWindows::<T>::get(para_id) {
-				Some((start, used)) if now.saturating_sub(start) < T::RequestWindow::get() => {
-					(start, used)
-				},
-				_ => (now, 0),
-			};
-			ensure!(used < T::MaxRequestsPerWindow::get(), Error::<T>::TooManyRequests);
-			RequestWindows::<T>::insert(para_id, (start, used.saturating_add(1)));
-			Ok(())
 		}
 
 		/// Tell the parachain how a registration ended.
@@ -706,7 +672,6 @@ pub mod pallet {
 			AwaitingFirstHead::<T>::remove(para_id);
 			// Nothing prunes it, and not every registry refuses an offboarding para.
 			PendingCodeUpgrades::<T>::remove(para_id);
-			RequestWindows::<T>::remove(para_id);
 			Self::report_deregistration(para_id, message_id, Ok(()));
 			Self::deposit_event(Event::Deregistered { para_id, message_id });
 		}

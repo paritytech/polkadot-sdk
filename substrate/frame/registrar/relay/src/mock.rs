@@ -39,8 +39,6 @@ pub const MAX_CODE_SIZE: u32 = 1_000;
 pub const MAX_HEAD_SIZE: u32 = 100;
 pub const MAX_PENDING: u32 = 2;
 pub const CODE_UPGRADE_VALID_PERIOD: u32 = 100;
-pub const MAX_REQUESTS_PER_WINDOW: u32 = 2;
-pub const REQUEST_WINDOW: u32 = 10;
 
 #[frame_support::runtime]
 mod test_runtime {
@@ -218,8 +216,6 @@ impl pallet_registrar_relay::Config for Test {
 	type CodeUpgradeValidPeriod = ConstU32<CODE_UPGRADE_VALID_PERIOD>;
 	type UnsignedPriority = ConstU64<100>;
 	type RelayCallOrigin = polkadot_runtime_parachains::EnsureParachain<RuntimeOrigin>;
-	type MaxRequestsPerWindow = ConstU32<MAX_REQUESTS_PER_WINDOW>;
-	type RequestWindow = ConstU32<REQUEST_WINDOW>;
 	type WeightInfo = ();
 }
 
