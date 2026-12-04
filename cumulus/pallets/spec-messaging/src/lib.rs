@@ -355,7 +355,25 @@ pub mod pallet {
 		/// The receiver raised an open inbound lane's `max_message_size`.
 		InboundMaxMessageSizeRaised { channel: InChannelId, max_message_size: u32 },
 		/// The sender stopped watching the lane without waiting for a terminal register.
-		OutboundChannelForceClosed { channel: OutChannelId },
+		OutboundChannelForceClosed {
+			channel: OutChannelId,
+			/// The last applied watermark, or `None` before the first ACK.
+			last_observed_up_to: Option<MessagePosition>,
+			sent: MessagePosition,
+		},
+		/// The outbound stream position of a successfully sent XCM.
+		XcmSent {
+			channel: OutChannelId,
+			position: MessagePosition,
+			/// The trailing `SetTopic` ID, or the Blake2-256 hash of the encoded `VersionedXcm`.
+			message_id: xcm::latest::XcmHash,
+		},
+		/// The peer's terminal watermark and the sender's leaf count when it applied `Closed`.
+		OutboundChannelRetired {
+			channel: OutChannelId,
+			reported_up_to: MessagePosition,
+			sent: MessagePosition,
+		},
 	}
 
 	#[pallet::error]
@@ -657,8 +675,12 @@ pub mod pallet {
 		) -> DispatchResult {
 			T::OpenChannelOrigin::ensure_origin(origin)?;
 			let channel = OutChannelId { recipient, domain, num };
-			ensure!(OutChannels::<T>::take(channel).is_some(), Error::<T>::UnknownChannel);
-			Self::deposit_event(Event::OutboundChannelForceClosed { channel });
+			let state = OutChannels::<T>::take(channel).ok_or(Error::<T>::UnknownChannel)?;
+			Self::deposit_event(Event::OutboundChannelForceClosed {
+				channel,
+				last_observed_up_to: state.register.map(|applied| applied.register.up_to),
+				sent: MessagePosition(Self::sent_count(channel.data_stream())),
+			});
 			Ok(())
 		}
 
@@ -1720,6 +1742,11 @@ impl<T: Config> Pallet<T> {
 
 		if register.status == RegisterStatus::Closed {
 			OutChannels::<T>::remove(channel_id);
+			Self::deposit_event(Event::OutboundChannelRetired {
+				channel: channel_id,
+				reported_up_to: register.up_to,
+				sent: MessagePosition(sent),
+			});
 		} else {
 			if register.status == RegisterStatus::Closing && state.want_open {
 				Self::append_leaf(channel_id.data_stream(), ChannelMessage::Close.encode())?;

@@ -345,11 +345,23 @@ mod benchmarks {
 			.map_err(|_| BenchmarkError::Weightless)?;
 		let channel = OutChannelId { recipient: sibling::<T>(0), domain: 0, num: 0 };
 		open_outbound::<T>(channel);
+		let stream = channel.data_stream();
+		set_outbound_frontier::<T>(stream);
+		queue_send::<T>(stream);
+		let sent = MessagePosition(OutboundFrontier::<T>::get(stream).leaf_count() + 1);
 
 		#[extrinsic_call]
 		_(origin as T::RuntimeOrigin, channel.recipient, channel.domain, channel.num);
 
 		assert!(!OutChannels::<T>::contains_key(channel));
+		frame_system::Pallet::<T>::assert_last_event(
+			Event::<T>::OutboundChannelForceClosed {
+				channel,
+				last_observed_up_to: Some(MessagePosition(0)),
+				sent,
+			}
+			.into(),
+		);
 		Ok(())
 	}
 
@@ -590,30 +602,35 @@ mod benchmarks {
 		}
 	}
 
-	/// One send of `b` bytes on a stream of an open channel one message short of the in-flight
-	/// cap, with a wide frontier.
+	/// An XCM send without a topic on an open channel with a wide frontier.
 	#[benchmark]
 	fn send(b: Linear<0, { T::MaxEncodedLeafSize::get().saturating_sub(8) }>) {
 		let channel = OutChannelId { recipient: sibling::<T>(0), domain: 0, num: 0 };
 		open_outbound::<T>(channel);
 		set_outbound_frontier::<T>(channel.data_stream());
+		let position = MessagePosition(Pallet::<T>::sent_count(channel.data_stream()));
 		OutChannels::<T>::mutate(channel, |state| {
 			if let Some(AppliedRegister { register, .. }) =
 				state.as_mut().and_then(|s| s.register.as_mut())
 			{
-				register.up_to = MessagePosition((1 << 47) - 1);
+				register.up_to = position;
 			}
 		});
 		frame_system::Pallet::<T>::note_finished_initialize();
 		mark_rolled_over::<T>();
 		let data = vec![0u8; b as usize];
+		let message_id = sp_io::hashing::blake2_256(&data);
 
 		#[block]
 		{
-			Pallet::<T>::send(channel, data).expect("the channel has credit; qed");
+			xcm_transport::send_xcm_leaf::<T>(channel, data, None)
+				.expect("the channel has credit; qed");
 		}
 
 		assert_eq!(OutboundLeafHashes::<T>::get(channel.data_stream()).len(), 1);
+		frame_system::Pallet::<T>::assert_last_event(
+			Event::<T>::XcmSent { channel, position, message_id }.into(),
+		);
 	}
 
 	/// The end-of-block work of a block with nothing sent or published.

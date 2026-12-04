@@ -156,6 +156,40 @@ fn without_hrmp_xcm_goes_over_spec_msg_only_on_an_open_channel() {
 	});
 }
 
+#[test]
+fn spec_msg_and_pallet_xcm_report_the_same_message_id() {
+	new_test_ext().execute_with(|| {
+		open_spec_msg_channel();
+		let channel = SpecMessaging::outbound_xcm_lane(SIBLING.into());
+		let topic = [7; 32];
+		for (position, message) in
+			[xcm(), Xcm(vec![ClearOrigin, SetTopic(topic)])].into_iter().enumerate()
+		{
+			assert_ok!(PolkadotXcm::send(
+				RuntimeOrigin::root(),
+				Box::new(sibling().into()),
+				Box::new(VersionedXcm::from(message)),
+			));
+			let crate::RuntimeEvent::PolkadotXcm(pallet_xcm::Event::Sent { message_id, .. }) =
+				crate::System::events().pop().unwrap().event
+			else {
+				panic!("sending XCM must emit Sent");
+			};
+			if position == 1 {
+				assert_eq!(message_id, topic);
+			}
+			crate::System::assert_has_event(
+				cumulus_pallet_spec_messaging::Event::<Runtime>::XcmSent {
+					channel,
+					position: MessagePosition(position as u64),
+					message_id,
+				}
+				.into(),
+			);
+		}
+	});
+}
+
 fn finalized_delivery_fee() -> Result<xcm::VersionedAssets, xcm_runtime_apis::fees::Error> {
 	use frame_support::traits::Hooks;
 	use xcm_runtime_apis::fees::runtime_decl_for_xcm_payment_api::XcmPaymentApiV2;

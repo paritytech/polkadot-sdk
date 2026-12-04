@@ -237,6 +237,10 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	}
 	/// Storage: `SpecMessaging::OutChannels` (r:1 w:1)
 	/// Proof: `SpecMessaging::OutChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::OutboundFrontier` (r:1 w:0)
+	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::OutboundMessages` (r:1 w:0)
+	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `System::Number` (r:1 w:0)
 	/// Proof: `System::Number` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `MaxEncodedLen`)
 	/// Storage: `System::ExecutionPhase` (r:1 w:0)
@@ -247,11 +251,11 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `System::Events` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	fn force_close() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `168`
-		//  Estimated: `3633`
-		// Minimum execution time: 9_910_000 picoseconds.
-		Weight::from_parts(10_300_000, 3633)
-			.saturating_add(T::DbWeight::get().reads(5_u64))
+		//  Measured:  `1784`
+		//  Estimated: `5249`
+		// Minimum execution time: 15_689_000 picoseconds.
+		Weight::from_parts(16_459_000, 5249)
+			.saturating_add(T::DbWeight::get().reads(7_u64))
 			.saturating_add(T::DbWeight::get().writes(3_u64))
 	}
 	/// Storage: `SpecMessaging::InChannels` (r:1 w:1)
@@ -636,17 +640,21 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `SpecMessaging::SendsThisBlock` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundLeafHashes` (r:1 w:1)
 	/// Proof: `SpecMessaging::OutboundLeafHashes` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `System::EventCount` (r:1 w:1)
+	/// Proof: `System::EventCount` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `MaxEncodedLen`)
+	/// Storage: `System::Events` (r:1 w:1)
+	/// Proof: `System::Events` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// The range of component `b` is `[0, 102392]`.
 	fn send(b: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `1748`
-		//  Estimated: `5213`
-		// Minimum execution time: 24_480_000 picoseconds.
-		Weight::from_parts(16_512_136, 5213)
-			// Standard Error: 12
-			.saturating_add(Weight::from_parts(1_950, 0).saturating_mul(b.into()))
-			.saturating_add(T::DbWeight::get().reads(9_u64))
-			.saturating_add(T::DbWeight::get().writes(3_u64))
+		//  Measured:  `1767`
+		//  Estimated: `5232`
+		// Minimum execution time: 27_670_000 picoseconds.
+		Weight::from_parts(16_599_984, 5232)
+			// Standard Error: 21
+			.saturating_add(Weight::from_parts(3_051, 0).saturating_mul(b.into()))
+			.saturating_add(T::DbWeight::get().reads(11_u64))
+			.saturating_add(T::DbWeight::get().writes(5_u64))
 	}
 	/// Storage: `System::Number` (r:1 w:0)
 	/// Proof: `System::Number` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `MaxEncodedLen`)
@@ -859,6 +867,10 @@ impl WeightInfo for () {
 	}
 	/// Storage: `SpecMessaging::OutChannels` (r:1 w:1)
 	/// Proof: `SpecMessaging::OutChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::OutboundFrontier` (r:1 w:0)
+	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::OutboundMessages` (r:1 w:0)
+	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `System::Number` (r:1 w:0)
 	/// Proof: `System::Number` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `MaxEncodedLen`)
 	/// Storage: `System::ExecutionPhase` (r:1 w:0)
@@ -869,11 +881,11 @@ impl WeightInfo for () {
 	/// Proof: `System::Events` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	fn force_close() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `168`
-		//  Estimated: `3633`
-		// Minimum execution time: 9_910_000 picoseconds.
-		Weight::from_parts(10_300_000, 3633)
-			.saturating_add(RocksDbWeight::get().reads(5_u64))
+		//  Measured:  `1784`
+		//  Estimated: `5249`
+		// Minimum execution time: 15_689_000 picoseconds.
+		Weight::from_parts(16_459_000, 5249)
+			.saturating_add(RocksDbWeight::get().reads(7_u64))
 			.saturating_add(RocksDbWeight::get().writes(3_u64))
 	}
 	/// Storage: `SpecMessaging::InChannels` (r:1 w:1)
@@ -1258,17 +1270,21 @@ impl WeightInfo for () {
 	/// Proof: `SpecMessaging::SendsThisBlock` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundLeafHashes` (r:1 w:1)
 	/// Proof: `SpecMessaging::OutboundLeafHashes` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `System::EventCount` (r:1 w:1)
+	/// Proof: `System::EventCount` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `MaxEncodedLen`)
+	/// Storage: `System::Events` (r:1 w:1)
+	/// Proof: `System::Events` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// The range of component `b` is `[0, 102392]`.
 	fn send(b: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `1748`
-		//  Estimated: `5213`
-		// Minimum execution time: 24_480_000 picoseconds.
-		Weight::from_parts(16_512_136, 5213)
-			// Standard Error: 12
-			.saturating_add(Weight::from_parts(1_950, 0).saturating_mul(b.into()))
-			.saturating_add(RocksDbWeight::get().reads(9_u64))
-			.saturating_add(RocksDbWeight::get().writes(3_u64))
+		//  Measured:  `1767`
+		//  Estimated: `5232`
+		// Minimum execution time: 27_670_000 picoseconds.
+		Weight::from_parts(16_599_984, 5232)
+			// Standard Error: 21
+			.saturating_add(Weight::from_parts(3_051, 0).saturating_mul(b.into()))
+			.saturating_add(RocksDbWeight::get().reads(11_u64))
+			.saturating_add(RocksDbWeight::get().writes(5_u64))
 	}
 	/// Storage: `System::Number` (r:1 w:0)
 	/// Proof: `System::Number` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `MaxEncodedLen`)

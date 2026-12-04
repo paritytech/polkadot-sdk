@@ -464,6 +464,14 @@ fn outbound_up_to_tracks_a_closing_lane_until_its_final_ack() {
 		let closed = Register { status: RegisterStatus::Closed, up_to: MessagePosition(2) };
 		let read = next_register(ch, &mut frontier, closed);
 		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
+		System::assert_has_event(
+			Event::<Test>::OutboundChannelRetired {
+				channel: ch,
+				reported_up_to: closed.up_to,
+				sent: MessagePosition(2),
+			}
+			.into(),
+		);
 		assert!(!SpecMessaging::outbound_up_to().contains_key(&ch));
 		assert!(!SpecMessaging::consumed_streams().registers.contains_key(&ch));
 	});
@@ -507,6 +515,14 @@ fn a_terminal_partial_ack_retires_the_lane_and_ends_the_watch() {
 		let closed = Register { status: RegisterStatus::Closed, up_to: MessagePosition(1) };
 		let read = next_register(ch, &mut frontier, closed);
 		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
+		System::assert_has_event(
+			Event::<Test>::OutboundChannelRetired {
+				channel: ch,
+				reported_up_to: closed.up_to,
+				sent: MessagePosition(2),
+			}
+			.into(),
+		);
 		assert!(!SpecMessaging::outbound_up_to().contains_key(&ch));
 		assert!(!SpecMessaging::consumed_streams().registers.contains_key(&ch));
 
@@ -565,6 +581,14 @@ fn a_terminal_watermark_outside_sender_history_retires_only_after_a_fresh_read()
 			assert!(!SpecMessaging::outbound_up_to().contains_key(&ch));
 			assert_eq!(SpecMessaging::outbound_frontiers(), written);
 			assert_eq!(DeliveryFeeFactor::<Test>::get(ch.recipient), factor);
+			System::assert_has_event(
+				Event::<Test>::OutboundChannelRetired {
+					channel: ch,
+					reported_up_to: MessagePosition(terminal),
+					sent: MessagePosition(2),
+				}
+				.into(),
+			);
 		});
 	}
 }
@@ -598,6 +622,14 @@ fn sender_force_close_retires_without_appending_a_marker() {
 				sp_runtime::DispatchError::BadOrigin
 			);
 			assert_ok!(SpecMessaging::force_close(root(), ch.recipient, ch.domain, ch.num));
+			System::assert_last_event(
+				Event::<Test>::OutboundChannelForceClosed {
+					channel: ch,
+					last_observed_up_to: (!closing).then_some(MessagePosition(0)),
+					sent: MessagePosition(1),
+				}
+				.into(),
+			);
 			assert!(!OutChannels::<Test>::contains_key(ch));
 			assert!(!SpecMessaging::outbound_up_to().contains_key(&ch));
 			assert!(!SpecMessaging::consumed_streams().registers.contains_key(&ch));
@@ -615,6 +647,38 @@ fn sender_force_close_retires_without_appending_a_marker() {
 			assert_eq!(SpecMessaging::outbound_frontiers(), frontiers);
 		});
 	}
+}
+
+#[test]
+fn sender_force_close_reports_the_last_ack_and_includes_same_block_sends() {
+	new_test_ext().execute_with(|| {
+		let ch = out_channel();
+		want_open(ch);
+		let mut frontier = MmrFrontier::new();
+		let open = next_register(ch, &mut frontier, open_register());
+		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), open));
+		assert_ok!(SpecMessaging::send(ch, vec![1]));
+
+		roll_one_block();
+		let ack = Register { up_to: MessagePosition(1), ..open_register() };
+		let read = next_register(ch, &mut frontier, ack);
+		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
+		assert_ok!(SpecMessaging::send(ch, vec![2]));
+		assert_ok!(SpecMessaging::force_close(
+			RuntimeOrigin::root(),
+			ch.recipient,
+			ch.domain,
+			ch.num
+		));
+		System::assert_last_event(
+			Event::<Test>::OutboundChannelForceClosed {
+				channel: ch,
+				last_observed_up_to: Some(MessagePosition(1)),
+				sent: MessagePosition(2),
+			}
+			.into(),
+		);
+	});
 }
 
 #[test]
@@ -2915,15 +2979,22 @@ mod xcm_layer {
 	fn xcm_goes_over_the_open_channel_and_dry_runs_see_it() {
 		new_test_ext().execute_with(|| {
 			open_xcm_channel();
-			assert_ok!(send_xcm::<Router>(sibling(), xcm()));
+			let encoded = VersionedXcm::<()>::from(xcm()).encode();
+			let (message_id, _) = send_xcm::<Router>(sibling(), xcm()).unwrap();
+			assert_eq!(message_id, sp_io::hashing::blake2_256(&encoded));
+			System::assert_has_event(
+				Event::<Test>::XcmSent {
+					channel: xcm_out(),
+					position: MessagePosition(0),
+					message_id,
+				}
+				.into(),
+			);
 
 			// The leaf is the `VersionedXcm`, bare, as `Data` on the XCM channel.
 			let sent =
 				sent_on(SpecMessaging::outbound_xcm_lane(out_channel().recipient).data_stream());
-			assert_eq!(
-				sent.last(),
-				Some(&ChannelMessage::Data(VersionedXcm::<()>::from(xcm()).encode()).encode())
-			);
+			assert_eq!(sent.last(), Some(&ChannelMessage::Data(encoded).encode()));
 			assert_eq!(
 				Router::get_messages(),
 				vec![(VersionedLocation::from(sibling()), vec![VersionedXcm::from(xcm())])]
@@ -3001,7 +3072,11 @@ mod xcm_layer {
 	fn validate_refuses_a_send_after_the_root_is_committed() {
 		new_test_ext().execute_with(|| {
 			open_xcm_channel();
+			let (ticket, _) = Router::validate(&mut Some(sibling()), &mut Some(xcm())).unwrap();
 			SpecMessaging::commit_streams_root();
+			let events = System::event_count();
+			assert!(Router::deliver(ticket).is_err());
+			assert_eq!(System::event_count(), events);
 			// A pallet's `on_finalize` after ours: `deliver` would fail after fees were taken.
 			assert!(validate().is_err());
 			assert!(send_xcm::<Router>(sibling(), xcm()).is_err());

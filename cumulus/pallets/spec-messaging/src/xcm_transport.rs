@@ -144,7 +144,7 @@ pub struct SpecMsgRouter<T, ChannelInfo, VersionWrapper, Price>(
 );
 
 /// Only the router can construct a ticket for delivery.
-pub struct DeliveryTicket(OutChannelId, Vec<u8>);
+pub struct DeliveryTicket(OutChannelId, Vec<u8>, Option<XcmHash>);
 
 impl<T, ChannelInfo, VersionWrapper, Price> SendXcm
 	for SpecMsgRouter<T, ChannelInfo, VersionWrapper, Price>
@@ -187,6 +187,10 @@ where
 		}
 
 		let xcm = msg.take().ok_or(SendError::MissingArgument)?;
+		let topic = match xcm.last() {
+			Some(SetTopic(id)) => Some(*id),
+			_ => None,
+		};
 		let price = Price::price_for_delivery(id, &xcm);
 		let versioned = VersionWrapper::wrap_version(&d, xcm)
 			.map_err(|()| SendError::DestinationUnsupported)?;
@@ -224,20 +228,32 @@ where
 				return Err(SendError::Transport("block has no room for the spec-msg send"));
 			}
 		}
-		Ok((DeliveryTicket(channel, encoded), price))
+		Ok((DeliveryTicket(channel, encoded, topic), price))
 	}
 
-	fn deliver(DeliveryTicket(channel, encoded): Self::Ticket) -> Result<XcmHash, SendError> {
-		let hash = sp_io::hashing::blake2_256(&encoded);
+	fn deliver(
+		DeliveryTicket(channel, encoded, topic): Self::Ticket,
+	) -> Result<XcmHash, SendError> {
 		let len = encoded.len();
 		let weight = delivery_weight::<T>(channel, len as u32);
-		let position = Pallet::<T>::send(channel, encoded)
+		let (position, message_id) = send_xcm_leaf::<T>(channel, encoded, topic)
 			.map_err(|_| SendError::Transport("spec-msg XCM send failed"))?;
 		raise_fee_on_send::<T>(channel, position, len);
 		// Not a call, so nothing else charges the send and the commit it causes.
 		frame_system::Pallet::<T>::register_extra_weight_unchecked(weight, send_class::<T>());
-		Ok(hash)
+		Ok(message_id)
 	}
+}
+
+pub(super) fn send_xcm_leaf<T: Config>(
+	channel: OutChannelId,
+	encoded: Vec<u8>,
+	topic: Option<XcmHash>,
+) -> Result<(MessagePosition, XcmHash), Error<T>> {
+	let message_id = topic.unwrap_or_else(|| sp_io::hashing::blake2_256(&encoded));
+	let position = Pallet::<T>::send(channel, encoded)?;
+	Pallet::<T>::deposit_event(crate::Event::XcmSent { channel, position, message_id });
+	Ok((position, message_id))
 }
 
 /// Charge lane selection and the fee-factor update alongside the send.

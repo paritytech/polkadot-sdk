@@ -23,6 +23,12 @@ doc:
     lane from opening until retirement, with zero before the first ACK. Its stream frontier
     remains available after retirement.
 
+    `XcmSent` links an outbound lane and leaf position to the XCM's trailing topic, or to the
+    encoded XCM hash when there is no topic. On the peer's final ACK, `OutboundChannelRetired`
+    reports the peer's watermark and the sender's leaf count. After state loss these can refer to
+    different histories. On sender force-close, `OutboundChannelForceClosed` reports the sender's
+    leaf count and the last watermark it observed, or `None` before the first ACK.
+
     Place `SpecMsgRouter` before `XcmpQueue`. HRMP keeps priority until marked as closing.
     Delivery fee queries at finalized blocks use the lane's message size limit and remaining credit.
     A send that leaves more than half the window in flight raises the delivery fee factor.
