@@ -11,9 +11,7 @@ doc:
 
       `pallet-registrar-relay::Config` gains `RelayCallOrigin`, the paras that may call `relay`
       (the new `polkadot-runtime-parachains::EnsureParachain` for any, `NeverEnsureOrigin` to keep
-      it closed until the migration), and `MaxRequestsPerWindow` and `RequestWindow`, which cap the
-      requests one para relays per window. A request the transport refuses fails the call and is
-      not counted.
+      it closed until the migration). A request the transport refuses fails the call.
 
       `pallet-registrar-para::Config` now requires a `RuntimeOrigin` built from its own `Origin`.
       `pallet-registrar-relay`'s `WeightInfo` gains `relay(h)`. `MessageToPara` no longer implements
