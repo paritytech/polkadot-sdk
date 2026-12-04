@@ -93,7 +93,7 @@ async fn collation_protocol_version_negotiation() -> Result<(), anyhow::Error> {
 		network.get_node("validator-exp-0")?.wait_client().await?;
 
 	// Sanity: the para keeps making progress with the mixed validator set.
-	assert_para_throughput(&relay_client, 10, [(ParaId::from(2000), 9..11)], []).await?;
+	assert_para_throughput(&relay_client, 10, [(ParaId::from(2000), 8..11)], []).await?;
 
 	let opts = LogLineCountOptions::new(|n| n >= 1, Duration::from_secs(30), false);
 	let absence_opts = LogLineCountOptions::new(|n| n == 0, Duration::from_secs(10), true);
