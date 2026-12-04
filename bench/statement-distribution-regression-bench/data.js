@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796411673792,
+  "lastUpdate": 1796420073549,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "franciscoaguirreperez@gmail.com",
-            "name": "Francisco Aguirre",
-            "username": "franciscoaguirre"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "6baed95a807650a13bb815354b357766991862d8",
-          "message": "Remove stale non-audited warning in pallet-parameters (#12222)\n\n`pallet-parameters` is audited and being used in production already. The\nwarning in the pallet file is misleading",
-          "timestamp": "2026-05-28T09:23:47Z",
-          "tree_id": "411c9bcd579427979b741f40144d4467895dd2e9",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/6baed95a807650a13bb815354b357766991862d8"
-        },
-        "date": 1779965855154,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.12399999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03886641664999999,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08879851290399995,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.0907046908479999,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "franciscoaguirreperez@gmail.com",
+            "name": "Francisco Aguirre",
+            "username": "franciscoaguirre"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "ab21010751c85b283cc0940aea354af4f8f3d29f",
+          "message": "Fix XCM refund formula, make it explicit and easier to read (#14097)\n\nThe XCM refund weight formula is `fee(weight) - fee(weight - surplus)`.\nI standardized it in all traders in `xcm-builder` and\n`cumulus-primitives-utility`.\n\n---------\n\nCo-authored-by: Francisco Aguirre <francisco@parity.io>",
+          "timestamp": "2026-12-04T19:57:03Z",
+          "tree_id": "b62faee9d82b489faecb0e4f9a6bc9b0a0f2fdd4",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/ab21010751c85b283cc0940aea354af4f8f3d29f"
+        },
+        "date": 1796420038400,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.128,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.03846213469600001,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08475865733799993,
             "unit": "seconds"
           }
         ]
