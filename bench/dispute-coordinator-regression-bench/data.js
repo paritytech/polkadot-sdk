@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796396054595,
+  "lastUpdate": 1796411732434,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "git@kchr.de",
-            "name": "Bastian Köcher",
-            "username": "bkchr"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "828e52d33e5ab20fa49ba660e0ca4771e7e0d554",
-          "message": "pallet-referenda: Check before decrement deciding count (#12203)\n\nThis ensures when a referendum is canceled or killed that we check if it\nwas deciding before decrementing the deciding counter.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-27T22:57:59Z",
-          "tree_id": "4c791464c8a4f1f6874fa16b5ed8700919cbb7f5",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/828e52d33e5ab20fa49ba660e0ca4771e7e0d554"
-        },
-        "date": 1779930520630,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009409180829999982,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010753407090000004,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.0026001679499999993,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.009893304080000007,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "adrian@parity.io",
+            "name": "Adrian Catangiu",
+            "username": "acatangiu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "11d8cf711b10fd216b442c3cf561622e575e0e66",
+          "message": "xcm: validate `Assets` invariants when converting between versions (#14099)\n\nConverting `Assets` between XCM versions now goes through\n`from_sorted_and_deduplicated`, matching what decoding already enforces.\nConversions whose result would be unsorted or contain a repeated asset\nid return `Err(())` instead of producing a value decoding would reject.\n\n---------\n\nSigned-off-by: Adrian Catangiu <adrian@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-04T17:38:19Z",
+          "tree_id": "34c5115c499bcb7041c4bb0b11482ac56b964f6d",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/11d8cf711b10fd216b442c3cf561622e575e0e66"
+        },
+        "date": 1796411700834,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009823678729999974,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.011284729689999993,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.0026030604599999994,
             "unit": "seconds"
           }
         ]
