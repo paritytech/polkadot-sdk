@@ -300,7 +300,7 @@ impl Sim {
 				}
 				let cutoff = self.clock.saturating_sub(*horizon);
 				self.archive
-					.retain(self.chain[*to as usize].hash, marks, cutoff)
+					.retain(self.chain[*to as usize].hash, Some(marks), cutoff)
 					.map_err(|e| format!("[apply] retain at #{to}: {e:?}"))?;
 				self.side.retain(|side| {
 					if side.common >= *to {

@@ -792,7 +792,7 @@ fn payloads_of_an_abandoned_sender_fork_are_replaced() {
 	assert!(receiver.is_settled(&source(), &root2b, &chain.wants()));
 	assert_eq!(requires(&receiver, &records[..1]), Some(root2b));
 	let winner = sender.branch.lock()[1];
-	sender.archive.write().retain(winner, &BTreeMap::new(), 0).unwrap();
+	sender.archive.write().retain(winner, Some(&BTreeMap::new()), 0).unwrap();
 	assert_eq!(
 		served(&sender.archive.read(), &messages(channel(US), 1, root2, u32::MAX)),
 		Err(cumulus_primitives_spec_messaging::FetchError::UnknownRoot)
@@ -828,7 +828,7 @@ fn receiver_finality_retires_a_watch_for_consumption_on_a_losing_sender_fork() {
 	sender.fork_at(0, Model::default());
 	let sibling = sender.author(vec![(channel(US), payloads(2, 1))]);
 	let winner = sender.branch.lock()[0];
-	sender.archive.write().retain(winner, &BTreeMap::new(), 0).unwrap();
+	sender.archive.write().retain(winner, Some(&BTreeMap::new()), 0).unwrap();
 	block_on(receiver.on_root(source(), sibling, &SourceWants::default()));
 	assert!(receiver.live_sources().contains(&source()));
 	receiver.on_finalized(chain.number, &ChainView::default());

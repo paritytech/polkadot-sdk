@@ -488,6 +488,7 @@ where
 		imported_at: u64,
 		frontiers: Vec<(StreamId, MmrFrontier)>,
 		committed: Option<StreamsRoot>,
+		watermarks: Option<&BTreeMap<StreamId, u64>>,
 	) -> Result<(), ArchiveError> {
 		if self.load::<Tip<H>>(&tip_key())?.is_some() {
 			return Err(ArchiveError::NotEmpty);
@@ -505,14 +506,22 @@ where
 			for (pos, peak) in positions.into_iter().zip(frontier.peaks()) {
 				batch.insert.push((node_key(&stream, pos), peak.encode()));
 			}
-			let floors = Floors { payload: leaf_count, node: leaf_count, retained_from: 0 };
+			let retained_from = match (stream, watermarks) {
+				(StreamId::Channel { .. }, Some(marks)) if !marks.contains_key(&stream) => {
+					leaf_count
+				},
+				_ => 0,
+			};
+			let floors = Floors { payload: leaf_count, node: leaf_count, retained_from };
 			batch.insert.push((floors_key(&stream), floors.encode()));
 			streams.insert(
 				stream,
 				StreamState { leaf_count, root: frontier.root().0, owners: Vec::new() },
 			);
 			batch.insert.push((count_key(&stream), leaf_count.encode()));
-			backfill.insert(stream);
+			if retained_from < leaf_count {
+				backfill.insert(stream);
+			}
 		}
 		batch.insert.push((backfill_key(), backfill.encode()));
 
@@ -554,13 +563,21 @@ where
 	/// `stream` owes nothing below its floor.
 	pub(crate) fn backfill_done(&mut self, stream: &StreamId) -> Result<(), ArchiveError> {
 		let mut batch = Batch::default();
-		self.clear_backfill(&mut batch, stream)?;
+		self.clear_backfill(&mut batch, |pending| pending == stream)?;
 		self.store.commit(batch).map_err(ArchiveError::Store)
 	}
 
-	fn clear_backfill(&self, batch: &mut Batch, stream: &StreamId) -> Result<(), ArchiveError> {
+	fn clear_backfill(
+		&self,
+		batch: &mut Batch,
+		done: impl Fn(&StreamId) -> bool,
+	) -> Result<(), ArchiveError> {
 		let mut pending: BTreeSet<StreamId> = self.load(&backfill_key())?.unwrap_or_default();
-		pending.remove(stream);
+		let before = pending.len();
+		pending.retain(|stream| !done(stream));
+		if pending.len() == before {
+			return Ok(());
+		}
 		if pending.is_empty() {
 			batch.delete.push(backfill_key());
 		} else {
@@ -640,7 +657,7 @@ where
 			Floors { payload: start, node: start, retained_from: floors.retained_from }.encode(),
 		));
 		if start <= target {
-			self.clear_backfill(&mut batch, &stream)?;
+			self.clear_backfill(&mut batch, |pending| *pending == stream)?;
 		}
 		self.store.commit(batch).map_err(ArchiveError::Store)
 	}
@@ -857,11 +874,11 @@ where
 	/// `finalized` itself) with their roots, except the root the oldest kept boundary still points
 	/// at; prune each channel below its watermark (none: keep all); keep every other stream from
 	/// the first leaf the oldest kept boundary sent, or else from its head. `watermarks` must be
-	/// read at `finalized`, so a reverted read never prunes.
+	/// read at `finalized`. Only a successful read can retire a channel from backfill.
 	pub fn retain(
 		&mut self,
 		finalized: H,
-		watermarks: &BTreeMap<StreamId, u64>,
+		watermarks: Option<&BTreeMap<StreamId, u64>>,
 		horizon_cutoff: u64,
 	) -> Result<(), ArchiveError> {
 		let anchor = self.anchor()?;
@@ -947,13 +964,21 @@ where
 			BTreeMap::new()
 		};
 		let at_finalized = self.state_at(&finalized).ok_or(ArchiveError::UnknownBlock)?;
+		if let Some(marks) = watermarks {
+			self.clear_backfill(&mut batch, |stream| {
+				matches!(stream, StreamId::Channel { .. }) && !marks.contains_key(stream)
+			})?;
+		}
 		for (stream, state) in &at_finalized {
 			let count = |streams: &BTreeMap<StreamId, StreamState<H>>| {
 				streams.get(stream).map_or(0, |s| s.leaf_count)
 			};
 			let target = match stream {
 				StreamId::Channel { .. } => {
-					watermarks.get(stream).copied().unwrap_or(0).min(state.leaf_count)
+					let Some(&mark) = watermarks.and_then(|marks| marks.get(stream)) else {
+						continue;
+					};
+					mark.min(state.leaf_count)
 				},
 				// The head under the oldest kept root stays servable, with the frontier before it,
 				// and so does every leaf a kept block sent.

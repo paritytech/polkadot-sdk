@@ -246,6 +246,7 @@ where
 			},
 		};
 		let streams = frontiers.len();
+		let watermarks = self.watermarks(hash);
 		let result = self.archive.write().seed(
 			hash,
 			*header.parent_hash(),
@@ -253,6 +254,7 @@ where
 			now(),
 			frontiers,
 			read_streams_root(header.digest()),
+			watermarks.as_ref(),
 		);
 		if let Err(e) = result {
 			log::warn!(target: LOG_TARGET, "Seeding the archive at {hash:?} failed: {e:?}");
@@ -345,20 +347,25 @@ where
 		}
 	}
 
-	/// Apply retention at `finalized`, if archived.
-	fn retain(&self, finalized: Block::Hash) -> bool {
-		let api = self.client.runtime_api();
-		let watermarks = match api.outbound_up_to(finalized) {
-			Ok(acks) => acks.into_iter().map(|(lane, pos)| (lane.data_stream(), pos.0)).collect(),
+	fn watermarks(&self, finalized: Block::Hash) -> Option<BTreeMap<StreamId, u64>> {
+		match self.client.runtime_api().outbound_up_to(finalized) {
+			Ok(acks) => {
+				Some(acks.into_iter().map(|(lane, pos)| (lane.data_stream(), pos.0)).collect())
+			},
 			Err(error) => {
 				if !matches!(self.has_api(finalized), Ok(false)) {
 					log::warn!(target: LOG_TARGET, "outbound_up_to at {finalized:?} failed: {error}");
 				}
-				BTreeMap::new()
+				None
 			},
-		};
+		}
+	}
+
+	/// Apply retention at `finalized`, if archived.
+	fn retain(&self, finalized: Block::Hash) -> bool {
+		let watermarks = self.watermarks(finalized);
 		let cutoff = now().saturating_sub(SERVING_HORIZON.as_secs());
-		if let Err(e) = self.archive.write().retain(finalized, &watermarks, cutoff) {
+		if let Err(e) = self.archive.write().retain(finalized, watermarks.as_ref(), cutoff) {
 			log::warn!(target: LOG_TARGET, "Archive retention failed: {e:?}");
 			return false;
 		}
@@ -530,6 +537,7 @@ mod tests {
 	struct Runtime {
 		sends: Arc<Mutex<BTreeMap<Hash, Sends>>>,
 		acks: Arc<Mutex<BTreeMap<Hash, Acks>>>,
+		frontiers: Vec<(StreamId, MmrFrontier)>,
 	}
 
 	sp_api::mock_impl_runtime_apis! {
@@ -538,7 +546,7 @@ mod tests {
 			fn outbound_messages(&self, at: Hash) -> Result<Sends, sp_api::ApiError> {
 				Ok(self.sends.lock().get(&at).cloned().unwrap_or_default())
 			}
-			fn outbound_frontiers() -> Vec<(StreamId, MmrFrontier)> { unreachable!() }
+			fn outbound_frontiers(&self) -> Vec<(StreamId, MmrFrontier)> { self.frontiers.clone() }
 			#[advanced]
 			fn outbound_up_to(&self, at: Hash) -> Result<Acks, sp_api::ApiError> {
 				self.acks.lock().get(&at).cloned().ok_or_else(|| {
@@ -611,6 +619,43 @@ mod tests {
 				assert_eq!(response.payloads.into_inner(), payloads(tag, 1));
 			}
 		});
+	}
+
+	#[test]
+	fn only_a_successful_finalized_read_stops_backfill() {
+		let chain = Blockchain::<Block>::new();
+		let genesis = Header::new_from_number(0);
+		let hash = genesis.hash();
+		chain.insert(hash, genesis, None, None, NewBlockState::Final, true).unwrap();
+		let lane = OutChannelId { recipient: 2000.into(), domain: 0, num: 0 };
+		let stream = lane.data_stream();
+		let frontier = crate::tests::frontier_at(&payloads(1, 3), 3);
+		let client =
+			Arc::new(Runtime { frontiers: vec![(stream, frontier)], ..Default::default() });
+		let archive = Arc::new(RwLock::new(Archive::open(crate::MemoryStore::default())));
+		let mut worker = Archiver {
+			chain: &chain,
+			client: client.clone(),
+			archive: archive.clone(),
+			stuck_at: None,
+		};
+
+		client.acks.lock().insert(hash, [(lane, MessagePosition(1))].into());
+		assert!(worker.seed());
+		assert_eq!(archive.read().backfill_range(&stream, 3), Some(0..3));
+		assert!(worker.finalize(hash));
+		assert_eq!(archive.read().backfill_range(&stream, 3), Some(1..3));
+
+		let mut next = Header::new_from_number(1);
+		next.parent_hash = hash;
+		let finalized = next.hash();
+		chain.insert(finalized, next, None, None, NewBlockState::Final, true).unwrap();
+		assert!(worker.finalize(finalized));
+		assert!(archive.read().backfill_pending().contains(&stream));
+		assert_eq!(archive.read().backfill_range(&stream, 3), Some(1..3));
+		client.acks.lock().insert(finalized, BTreeMap::new());
+		assert!(worker.finalize(finalized));
+		assert!(archive.read().backfill_pending().is_empty());
 	}
 
 	#[test]
