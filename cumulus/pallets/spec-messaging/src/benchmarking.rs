@@ -463,17 +463,33 @@ mod benchmarks {
 		assert_bundle_full::<T>();
 	}
 
-	/// `r` register reads that each make the sender send a `Close`, on new streams.
+	/// Each register lowers its recipient's fee factor and appends a `Close` on a new stream.
 	#[benchmark(pov_mode = Measured)]
 	fn enact_registers(r: Linear<0, { T::MaxTouchedStreams::get() }>) {
-		let register = Register { up_to: MessagePosition(0), status: RegisterStatus::Closing };
+		let raised = |j| sp_runtime::FixedU128::from_u32(2 + j);
 		let mut data = MessagingInherentData::default();
 		for j in 0..r {
 			let channel = OutChannelId { recipient: sibling::<T>(j), domain: 0, num: 0 };
 			set_outbound_frontier::<T>(channel.data_stream());
+			let register = Register {
+				up_to: MessagePosition(Pallet::<T>::sent_count(channel.data_stream())),
+				status: RegisterStatus::Closing,
+			};
+			DeliveryFeeFactor::<T>::insert(channel.recipient, raised(j));
 			OutChannels::<T>::insert(
 				channel,
-				OutChannelState { want_open: true, ..Default::default() },
+				OutChannelState {
+					want_open: true,
+					register: Some(AppliedRegister {
+						position: MessagePosition(0),
+						register: Register {
+							up_to: MessagePosition(register.up_to.0 - 1),
+							status: RegisterStatus::Open {
+								max_message_size: T::MaxEncodedLeafSize::get(),
+							},
+						},
+					}),
+				},
 			);
 			let read = LossyRead {
 				frontier: wide_frontier(Hash::repeat_byte(1)),
@@ -488,6 +504,9 @@ mod benchmarks {
 		enact_messages(RawOrigin::None, data);
 
 		assert_eq!(OutboundMessages::<T>::iter_keys().count(), r as usize);
+		for j in 0..r {
+			assert!(DeliveryFeeFactor::<T>::get(sibling::<T>(j)) < raised(j));
+		}
 		assert_bundle_full::<T>();
 	}
 

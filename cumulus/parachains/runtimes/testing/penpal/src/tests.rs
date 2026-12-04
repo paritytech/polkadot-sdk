@@ -156,11 +156,23 @@ fn without_hrmp_xcm_goes_over_spec_msg_only_on_an_open_channel() {
 	});
 }
 
+fn finalized_delivery_fee() -> Result<xcm::VersionedAssets, xcm_runtime_apis::fees::Error> {
+	use frame_support::traits::Hooks;
+	use xcm_runtime_apis::fees::runtime_decl_for_xcm_payment_api::XcmPaymentApiV2;
+
+	SpecMessaging::on_finalize(crate::System::block_number());
+	let _ = crate::System::finalize();
+	Runtime::query_delivery_fees(
+		sibling().into(),
+		VersionedXcm::from(xcm()),
+		crate::FeeAssetId::get().into(),
+	)
+}
+
 #[test]
 fn delivery_fee_quotes_at_finalized_blocks_respect_lane_credit() {
 	use cumulus_pallet_spec_messaging::Config;
-	use frame_support::traits::Hooks;
-	use xcm_runtime_apis::fees::{runtime_decl_for_xcm_payment_api::XcmPaymentApiV2, Error};
+	use xcm_runtime_apis::fees::Error;
 
 	let max_in_flight = <Runtime as Config>::MaxInFlight::get();
 	for sent in [1, max_in_flight] {
@@ -170,14 +182,7 @@ fn delivery_fee_quotes_at_finalized_blocks_respect_lane_credit() {
 			for _ in 1..sent {
 				assert_ok!(send_xcm::<XcmRouter>(sibling(), xcm()));
 			}
-			SpecMessaging::on_finalize(crate::System::block_number());
-			let _ = crate::System::finalize();
-
-			let quote = Runtime::query_delivery_fees(
-				sibling().into(),
-				VersionedXcm::from(xcm()),
-				crate::FeeAssetId::get().into(),
-			);
+			let quote = finalized_delivery_fee();
 			if sent == max_in_flight {
 				assert_eq!(quote, Err(Error::Unroutable));
 			} else {
@@ -185,6 +190,54 @@ fn delivery_fee_quotes_at_finalized_blocks_respect_lane_credit() {
 			}
 		});
 	}
+}
+
+#[test]
+fn an_advancing_ack_lowers_the_next_finalized_fee_quote() {
+	use codec::Encode;
+	use cumulus_primitives_spec_messaging::{
+		leaf_hash_with_version, LossyRead, MessagingInherentData, MmrFrontier, LEAF_VERSION,
+	};
+
+	new_test_ext().execute_with(|| {
+		let channel = SpecMessaging::outbound_xcm_lane(SIBLING.into());
+		assert_ok!(SpecMessaging::open_channel(
+			RuntimeOrigin::root(),
+			channel.recipient,
+			channel.domain,
+			channel.num
+		));
+		let mut frontier = MmrFrontier::new();
+		let mut apply_ack = |up_to, max_message_size| {
+			let payload = Register {
+				up_to: MessagePosition(up_to),
+				status: RegisterStatus::Open { max_message_size },
+			}
+			.encode();
+			let before = frontier.clone();
+			frontier.append(leaf_hash_with_version(LEAF_VERSION, &payload));
+			let read = LossyRead { frontier: before, payloads: vec![payload] };
+			assert_ok!(SpecMessaging::enact_messages(
+				RuntimeOrigin::none(),
+				MessagingInherentData { registers: [(channel, read)].into(), ..Default::default() }
+			));
+		};
+		let quote = || Assets::try_from(finalized_delivery_fee().unwrap()).unwrap();
+
+		apply_ack(0, 1024);
+		let window: u32 = <Runtime as cumulus_pallet_spec_messaging::Config>::MaxInFlight::get();
+		for _ in 0..window / 2 + 2 {
+			assert_ok!(send_xcm::<XcmRouter>(sibling(), xcm()));
+		}
+		let congested = quote();
+		initialize_next_block();
+		apply_ack(2, 1024);
+		let reduced = quote();
+		assert!(reduced < congested);
+		initialize_next_block();
+		apply_ack(2, 2048);
+		assert_eq!(quote(), reduced);
+	});
 }
 
 #[test]
@@ -504,8 +557,13 @@ fn messaging_inherent_leaves_room_for_the_encoded_validation_data() {
 
 fn next_block() {
 	use frame_support::traits::Hooks;
+	<SpecMessaging as Hooks<_>>::on_finalize(crate::System::block_number());
+	initialize_next_block();
+}
+
+fn initialize_next_block() {
+	use frame_support::traits::Hooks;
 	let number = frame_system::Pallet::<Runtime>::block_number();
-	<SpecMessaging as Hooks<_>>::on_finalize(number);
 	frame_system::Pallet::<Runtime>::initialize(
 		&(number + 1),
 		&Default::default(),

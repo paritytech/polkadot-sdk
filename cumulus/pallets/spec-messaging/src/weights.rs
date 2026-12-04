@@ -433,6 +433,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundMessages` (r:14 w:14)
 	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::DeliveryFeeFactor` (r:14 w:14)
+	/// Proof: `SpecMessaging::DeliveryFeeFactor` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::BlockStreamsRoot` (r:1 w:0)
 	/// Proof: `SpecMessaging::BlockStreamsRoot` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundLeafHashes` (r:14 w:14)
@@ -444,17 +446,17 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// The range of component `r` is `[0, 14]`.
 	fn enact_registers(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `36196 + r * (1546 ±0)`
-		//  Estimated: `37683 + r * (4021 ±0)`
-		// Minimum execution time: 171_797_000 picoseconds.
-		Weight::from_parts(185_872_575, 37683)
-			// Standard Error: 121_937
-			.saturating_add(Weight::from_parts(48_732_001, 0).saturating_mul(r.into()))
+		//  Measured:  `36215 + r * (1599 ±0)`
+		//  Estimated: `37701 + r * (4075 ±0)`
+		// Minimum execution time: 172_788_000 picoseconds.
+		Weight::from_parts(221_071_391, 37701)
+			// Standard Error: 301_011
+			.saturating_add(Weight::from_parts(51_390_524, 0).saturating_mul(r.into()))
 			.saturating_add(T::DbWeight::get().reads(8_u64))
-			.saturating_add(T::DbWeight::get().reads((4_u64).saturating_mul(r.into())))
+			.saturating_add(T::DbWeight::get().reads((5_u64).saturating_mul(r.into())))
 			.saturating_add(T::DbWeight::get().writes(4_u64))
-			.saturating_add(T::DbWeight::get().writes((3_u64).saturating_mul(r.into())))
-			.saturating_add(Weight::from_parts(0, 4021).saturating_mul(r.into()))
+			.saturating_add(T::DbWeight::get().writes((4_u64).saturating_mul(r.into())))
+			.saturating_add(Weight::from_parts(0, 4075).saturating_mul(r.into()))
 	}
 	/// Storage: `System::Number` (r:1 w:0)
 	/// Proof: `System::Number` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `Measured`)
@@ -1053,6 +1055,8 @@ impl WeightInfo for () {
 	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundMessages` (r:14 w:14)
 	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::DeliveryFeeFactor` (r:14 w:14)
+	/// Proof: `SpecMessaging::DeliveryFeeFactor` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::BlockStreamsRoot` (r:1 w:0)
 	/// Proof: `SpecMessaging::BlockStreamsRoot` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundLeafHashes` (r:14 w:14)
@@ -1064,17 +1068,17 @@ impl WeightInfo for () {
 	/// The range of component `r` is `[0, 14]`.
 	fn enact_registers(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `36196 + r * (1546 ±0)`
-		//  Estimated: `37683 + r * (4021 ±0)`
-		// Minimum execution time: 171_797_000 picoseconds.
-		Weight::from_parts(185_872_575, 37683)
-			// Standard Error: 121_937
-			.saturating_add(Weight::from_parts(48_732_001, 0).saturating_mul(r.into()))
+		//  Measured:  `36215 + r * (1599 ±0)`
+		//  Estimated: `37701 + r * (4075 ±0)`
+		// Minimum execution time: 172_788_000 picoseconds.
+		Weight::from_parts(221_071_391, 37701)
+			// Standard Error: 301_011
+			.saturating_add(Weight::from_parts(51_390_524, 0).saturating_mul(r.into()))
 			.saturating_add(RocksDbWeight::get().reads(8_u64))
-			.saturating_add(RocksDbWeight::get().reads((4_u64).saturating_mul(r.into())))
+			.saturating_add(RocksDbWeight::get().reads((5_u64).saturating_mul(r.into())))
 			.saturating_add(RocksDbWeight::get().writes(4_u64))
-			.saturating_add(RocksDbWeight::get().writes((3_u64).saturating_mul(r.into())))
-			.saturating_add(Weight::from_parts(0, 4021).saturating_mul(r.into()))
+			.saturating_add(RocksDbWeight::get().writes((4_u64).saturating_mul(r.into())))
+			.saturating_add(Weight::from_parts(0, 4075).saturating_mul(r.into()))
 	}
 	/// Storage: `System::Number` (r:1 w:0)
 	/// Proof: `System::Number` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `Measured`)

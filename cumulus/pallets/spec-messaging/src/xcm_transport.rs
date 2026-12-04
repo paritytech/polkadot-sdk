@@ -233,7 +233,7 @@ where
 		let weight = delivery_weight::<T>(channel, len as u32);
 		let position = Pallet::<T>::send(channel, encoded)
 			.map_err(|_| SendError::Transport("spec-msg XCM send failed"))?;
-		track_congestion::<T>(channel, position, len);
+		raise_fee_on_send::<T>(channel, position, len);
 		// Not a call, so nothing else charges the send and the commit it causes.
 		frame_system::Pallet::<T>::register_extra_weight_unchecked(weight, send_class::<T>());
 		Ok(hash)
@@ -247,18 +247,34 @@ fn delivery_weight<T: Config>(channel: OutChannelId, len: u32) -> Weight {
 		.saturating_add(T::DbWeight::get().reads_writes(1, 1))
 }
 
-/// Raise the channel's [`DeliveryFeeFactor`] after a send that leaves more than half of
-/// `MaxInFlight` unconfirmed, and lower it after one that does not. The window is shared by every
-/// user of the chain, so whoever holds it past half pays more for each further send, as HRMP prices
-/// a channel's queue.
-fn track_congestion<T: Config>(channel: OutChannelId, sent: MessagePosition, len: usize) {
+/// The window is shared by every user of the chain, so whoever holds it past half pays more for
+/// each further send, as HRMP prices a channel's queue.
+fn is_congested<T: Config>(in_flight: u64) -> bool {
+	in_flight > u64::from(T::MaxInFlight::get() / 2)
+}
+
+fn raise_fee_on_send<T: Config>(channel: OutChannelId, sent: MessagePosition, len: usize) {
 	let up_to = OutChannels::<T>::get(channel)
 		.and_then(|state| state.register)
 		.map_or(0, |r| r.register.up_to.0);
 	let in_flight = sent.0.saturating_add(1).saturating_sub(up_to);
-	if in_flight > u64::from(T::MaxInFlight::get() / 2) {
+	if is_congested::<T>(in_flight) {
 		Pallet::<T>::increase_fee_factor(channel.recipient, len as u128);
-	} else {
+	}
+}
+
+/// A terminal register outside the sender's history shows no drop in congestion.
+pub(super) fn lower_fee_on_ack<T: Config>(
+	channel: OutChannelId,
+	previous: MessagePosition,
+	up_to: MessagePosition,
+	sent: u64,
+) {
+	if channel.domain == XCM_CHANNEL_DOMAIN &&
+		previous < up_to &&
+		up_to.0 <= sent &&
+		!is_congested::<T>(sent - up_to.0)
+	{
 		Pallet::<T>::decrease_fee_factor(channel.recipient);
 	}
 }

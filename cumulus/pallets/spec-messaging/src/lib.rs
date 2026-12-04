@@ -1212,6 +1212,7 @@ struct AdmittedRegisterRead {
 	/// The read's gap from where the previous read ended, if there was one.
 	skip: Option<(u64, u64)>,
 	state: OutChannelState,
+	sent: u64,
 	register: Register,
 	read_pos: MessagePosition,
 	/// The frontier after the read.
@@ -1650,15 +1651,13 @@ impl<T: Config> Pallet<T> {
 			.map_err(|_| Error::<T>::BadFrontier)?;
 
 		ensure!(read_pos >= cursor, Error::<T>::NotAdmitted);
+		let sent = Self::sent_count(channel_id.data_stream());
 		// A final register retires the lane even if either peer lost state and the
 		// watermark falls outside the sender's history.
 		if register.status != RegisterStatus::Closed {
 			let prev_up_to = state.register.map(|r| r.register.up_to).unwrap_or_default();
 			ensure!(register.up_to >= prev_up_to, Error::<T>::NotAdmitted);
-			ensure!(
-				register.up_to.0 <= Self::sent_count(channel_id.data_stream()),
-				Error::<T>::NotAdmitted
-			);
+			ensure!(register.up_to.0 <= sent, Error::<T>::NotAdmitted);
 		}
 
 		if let (Some(previous), RegisterStatus::Open { max_message_size }) =
@@ -1670,7 +1669,7 @@ impl<T: Config> Pallet<T> {
 			}
 		}
 		let skip = state.register.map(|r| (r.position.0 + 1, read_pos.0));
-		Ok(AdmittedRegisterRead { skip, state, register, read_pos, end: frontier })
+		Ok(AdmittedRegisterRead { skip, state, sent, register, read_pos, end: frontier })
 	}
 
 	/// Consume an inbound channel item in `enact_messages`.
@@ -1713,9 +1712,11 @@ impl<T: Config> Pallet<T> {
 		channel_id: OutChannelId,
 		lossy: LossyRead,
 	) -> Result<Option<(u64, u64)>, Error<T>> {
-		let AdmittedRegisterRead { skip, mut state, register, read_pos, end } =
+		let AdmittedRegisterRead { skip, mut state, sent, register, read_pos, end } =
 			Self::admit_register_read(channel_id, &lossy)?;
 		let start = lossy.frontier.root();
+		let previous = state.register.map(|r| r.register.up_to).unwrap_or_default();
+		xcm_transport::lower_fee_on_ack::<T>(channel_id, previous, register.up_to, sent);
 
 		if register.status == RegisterStatus::Closed {
 			OutChannels::<T>::remove(channel_id);

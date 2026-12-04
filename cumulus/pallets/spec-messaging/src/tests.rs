@@ -545,6 +545,8 @@ fn a_terminal_watermark_outside_sender_history_retires_only_after_a_fresh_read()
 			assert_eq!(SpecMessaging::outbound_up_to()[&ch], ack.up_to);
 			assert_eq!(SpecMessaging::consumed_streams().registers[&ch], MessagePosition(2));
 			let written = SpecMessaging::outbound_frontiers();
+			let factor = sp_runtime::FixedU128::from_u32(2);
+			DeliveryFeeFactor::<Test>::insert(ch.recipient, factor);
 			let closed =
 				Register { status: RegisterStatus::Closed, up_to: MessagePosition(terminal) };
 			let stale = next_register(ch, &mut MmrFrontier::new(), closed);
@@ -562,6 +564,7 @@ fn a_terminal_watermark_outside_sender_history_retires_only_after_a_fresh_read()
 			assert!(!OutChannels::<Test>::contains_key(ch));
 			assert!(!SpecMessaging::outbound_up_to().contains_key(&ch));
 			assert_eq!(SpecMessaging::outbound_frontiers(), written);
+			assert_eq!(DeliveryFeeFactor::<Test>::get(ch.recipient), factor);
 		});
 	}
 }
@@ -3156,16 +3159,50 @@ mod xcm_layer {
 			assert_ok!(send_xcm::<Router>(sibling(), xcm()));
 			assert_eq!(factor(), step * step);
 
-			// The peer confirms all four: each send that leaves half or less lowers the factor.
-			OutChannels::<Test>::mutate(SpecMessaging::outbound_xcm_lane(peer), |state| {
-				state.as_mut().unwrap().register.as_mut().unwrap().register.up_to =
-					MessagePosition(4);
-			});
-			assert_ok!(send_xcm::<Router>(sibling(), xcm()));
+			let mut frontier = MmrFrontier::new();
+			frontier.append(leaf_hash_with_version(LEAF_VERSION, &open_register().encode()));
+			let mut ack = |up_to| {
+				roll_one_block();
+				let read = next_register(
+					xcm_out(),
+					&mut frontier,
+					Register { up_to: MessagePosition(up_to), ..open_register() },
+				);
+				assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
+			};
+			ack(1);
+			assert_eq!(factor(), step * step);
+			ack(3);
 			assert_eq!(factor(), step);
 			assert_ok!(send_xcm::<Router>(sibling(), xcm()));
+			assert_eq!(factor(), step);
+			ack(5);
 			assert_eq!((factor(), price()), (one, base));
 		});
+	}
+
+	#[test]
+	fn a_terminal_ack_lowers_the_fee_only_for_the_xcm_domain() {
+		for domain in [XCM_CHANNEL_DOMAIN, 1] {
+			new_test_ext().execute_with(|| {
+				let ch = OutChannelId { domain, ..xcm_out() };
+				want_open(ch);
+				assert_ok!(SpecMessaging::close_channel(
+					RuntimeOrigin::root(),
+					ch.recipient,
+					domain,
+					ch.num
+				));
+				let raised = FixedU128::from_rational(105, 100);
+				DeliveryFeeFactor::<Test>::insert(ch.recipient, raised);
+				let closed = Register { status: RegisterStatus::Closed, up_to: MessagePosition(1) };
+				let read = next_register(ch, &mut MmrFrontier::new(), closed);
+				assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
+				let expected =
+					if domain == XCM_CHANNEL_DOMAIN { FixedU128::from_u32(1) } else { raised };
+				assert_eq!(DeliveryFeeFactor::<Test>::get(ch.recipient), expected);
+			});
+		}
 	}
 
 	#[test]
