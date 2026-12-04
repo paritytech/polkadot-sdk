@@ -538,6 +538,13 @@ fn max_fee_whole_surplus_refunds_whole_fee() {
 }
 
 #[test]
+fn max_fee_nothing_is_refunded_after_whole_weight_is_refunded() {
+	let bought = Weight::from_parts(100, 60);
+	let refunds = buy_then_refund_with_max_fee(bought, &[bought, Weight::from_parts(1, 1), bought]);
+	assert_eq!(refunds, vec![100, 0, 0]);
+}
+
+#[test]
 fn max_fee_successive_refunds_keep_fee_of_weight_kept() {
 	let refunds = buy_then_refund_with_max_fee(
 		Weight::from_parts(100, 60),

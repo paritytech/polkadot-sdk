@@ -148,6 +148,21 @@ fn surplus_in_dimension_that_does_not_set_the_fee_refunds_nothing() {
 }
 
 #[test]
+fn surplus_worth_nothing_stays_held() {
+	new_test_ext().execute_with(|| {
+		let bought = Weight::from_parts(100, 60);
+		// (0, 30) is worth nothing while ref time sets the fee, so nothing is refunded for it and
+		// it stays held. The executor offers it again with the next surplus: (80, 30) is refunded
+		// from (100, 60) and the weight kept is (20, 30), whose fee (30) is kept. Had (0, 30) been
+		// given back with nothing, (80, 30) would be refunded from (100, 30), keeping only 20.
+		let (refunds, kept) =
+			buy_then_refund(bought, &[Weight::from_parts(0, 30), Weight::from_parts(80, 0)]);
+		assert_eq!(refunds, vec![0, 70]);
+		assert_eq!(kept, 30);
+	});
+}
+
+#[test]
 fn surplus_in_dimension_that_sets_the_fee_refunds_until_other_dimension_takes_over() {
 	new_test_ext().execute_with(|| {
 		let bought = Weight::from_parts(100, 60);
@@ -306,7 +321,7 @@ fn refunds_after_buying_twice_never_exceed_what_was_paid() {
 }
 
 #[test]
-fn linear_weight_to_fee_refunds_fee_of_surplus() {
+fn linear_fee_refunds_fee_of_surplus() {
 	pub struct SumWeightToFee;
 	impl WeightToFeeT for SumWeightToFee {
 		type Balance = u128;
