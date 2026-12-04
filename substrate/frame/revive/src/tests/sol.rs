@@ -49,6 +49,7 @@ mod block_info;
 mod cold_hot;
 mod contract;
 mod control;
+mod fallback_account;
 mod host;
 mod memory;
 mod stack;
