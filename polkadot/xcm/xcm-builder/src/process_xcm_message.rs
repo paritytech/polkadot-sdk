@@ -123,7 +123,6 @@ impl<
 					"XCM message execution error",
 				);
 				let error = match error {
-					// `XcmExecutor` reports this as `Incomplete`; other executors may not.
 					xcm::latest::Error::ExceedsStackLimit => ProcessMessageError::StackLimitReached,
 					_ => ProcessMessageError::Unsupported,
 				};
