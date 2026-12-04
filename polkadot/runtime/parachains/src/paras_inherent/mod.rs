@@ -946,6 +946,7 @@ pub(crate) fn sanitize_bitfields<T: crate::inclusion::Config>(
 /// - for V2/V3: scheduling_session != current session
 /// - for V2/V3: the core index in descriptor doesn't match the one computed from the commitments,
 ///   or the `SelectCore` signal does not refer to a core at the top of claim queue
+/// - for V2/V3: the core index in descriptor doesn't match the one injected in `validator_indices`
 fn check_descriptor_version_and_signals<T: crate::inclusion::Config>(
 	candidate: &BackedCandidate<T::Hash>,
 	allowed_scheduling_parents: &AllowedSchedulingParentsTracker<T::Hash, BlockNumberFor<T>>,
@@ -1053,6 +1054,21 @@ fn check_descriptor_version_and_signals<T: crate::inclusion::Config>(
 			candidate.descriptor().para_id(),
 			scheduling_session,
 			current_session_index
+		);
+		return false;
+	}
+
+	// Check the injected core index which tells which group backed the candidate. It must be the group of the
+	// core in the descriptor.
+	let (_, injected_core_index) = candidate.validator_indices_and_core_index();
+	if injected_core_index != candidate.descriptor().core_index() {
+		log::debug!(
+			target: LOG_TARGET,
+			"Dropping candidate receipt {:?} for paraid {:?}, descriptor core index {:?} doesn't match the injected core index {:?}",
+			candidate.candidate().hash(),
+			candidate.descriptor().para_id(),
+			candidate.descriptor().core_index(),
+			injected_core_index,
 		);
 		return false;
 	}
