@@ -43,8 +43,8 @@ fn taylor_term(k: u32, y_num: u128, y_den: u128) -> u32 {
 ///
 /// result = log2(p/q) where p/q is bound to [1, 1_000_000]
 /// Where:
-/// * q represents the numerator of the rational fraction input
-/// * p represents the denominator of the rational fraction input
+/// * p represents the numerator of the rational fraction input
+/// * q represents the denominator of the rational fraction input
 /// * result represents a per-million output of log2
 pub fn log2(p: u32, q: u32) -> u32 {
 	assert!(p >= q); // keep p/q bound to [1, inf)
