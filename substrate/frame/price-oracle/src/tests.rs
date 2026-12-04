@@ -20,10 +20,7 @@
 //! the admin calls check, and what the runtime API gives the nodes.
 
 use crate::{self as pallet_price_oracle, *};
-use core::{
-	cell::{Cell, RefCell},
-	time::Duration,
-};
+use core::{cell::Cell, time::Duration};
 use frame_support::{
 	assert_noop, assert_ok, derive_impl,
 	dispatch::GetDispatchInfo,
@@ -49,9 +46,6 @@ impl frame_system::Config for Test {
 
 std::thread_local! {
 	static NOW_MS: Cell<u64> = const { Cell::new(0) };
-	static PRICE_UPDATES: RefCell<Vec<(PairId, Price)>> = const { RefCell::new(Vec::new()) };
-	static PRICES_AT_UPDATE: RefCell<Vec<Vec<(PairId, Price)>>> =
-		const { RefCell::new(Vec::new()) };
 }
 
 /// The chain time of the tests, set with [`set_now`].
@@ -64,28 +58,6 @@ impl UnixTime for ChainTime {
 
 fn set_now(ms: u64) {
 	NOW_MS.with(|n| n.set(ms));
-}
-
-/// Records the calls of [`OnPriceUpdate`], read with [`take_price_updates`], and what [`Prices`]
-/// holds at each call, read with [`take_prices_at_update`].
-pub struct RecordPriceUpdates;
-impl OnPriceUpdate for RecordPriceUpdates {
-	fn on_price_update(pair: PairId, price: Price) {
-		PRICE_UPDATES.with(|u| u.borrow_mut().push((pair, price)));
-		let mut prices: Vec<_> = Prices::<Test>::iter().map(|(pair, p)| (pair, p.price)).collect();
-		prices.sort();
-		PRICES_AT_UPDATE.with(|p| p.borrow_mut().push(prices));
-	}
-}
-
-/// The `(pair, price)` that [`OnPriceUpdate`] was called with since the last call.
-fn take_price_updates() -> Vec<(PairId, Price)> {
-	PRICE_UPDATES.with(|u| u.take())
-}
-
-/// What [`Prices`] held at each call of [`OnPriceUpdate`] since the last call, sorted by pair.
-fn take_prices_at_update() -> Vec<Vec<(PairId, Price)>> {
-	PRICES_AT_UPDATE.with(|p| p.take())
 }
 
 /// Signers 1 to 3.
@@ -107,7 +79,6 @@ impl Config for Test {
 	type FutureTolerance = FutureTolerance;
 	type BlockNumberProvider = System;
 	type AdminOrigin = frame_system::EnsureRoot<u64>;
-	type OnPriceUpdate = RecordPriceUpdates;
 	type WeightInfo = ();
 }
 
@@ -146,10 +117,8 @@ fn new_test_ext() -> sp_io::TestExternalities {
 			PAIR,
 			PairConfig { market_quorum: 1 }
 		));
-		// Tests start without the events and price updates of the setup.
+		// Tests start without the events of the setup.
 		System::reset_events();
-		take_price_updates();
-		take_prices_at_update();
 	});
 	ext
 }
@@ -416,35 +385,30 @@ fn newer_vote_moves_the_median() {
 }
 
 #[test]
-fn on_price_update_is_called_only_when_price_changes() {
+fn price_updated_is_emitted_only_when_price_changes() {
 	new_test_ext().execute_with(|| {
 		let processed = Event::ReportsProcessed { accepted: 1, rejected: 0 };
 		let updated =
 			|price| Event::PriceUpdated { pair: PAIR, price: Price::from_u32(price), signers: 1 };
 
-		// Signer 1 reports the first price. `PriceUpdated` is emitted and `OnPriceUpdate` is
-		// called.
+		// Signer 1 reports the first price. `PriceUpdated` is emitted.
 		process(vec![report(1, START_MS, 5)]);
 		assert_eq!(take_events(), vec![processed.clone(), updated(5)]);
-		assert_eq!(take_price_updates(), vec![(PAIR, Price::from_u32(5))]);
 
-		// Signer 1 reports the same price in the next block. `PriceUpdated` is not emitted and
-		// `OnPriceUpdate` is not called, but `updated_at` is set to the current block.
+		// Signer 1 reports the same price in the next block. `PriceUpdated` is not emitted, but
+		// `updated_at` is set to the current block.
 		System::set_block_number(101);
 		process(vec![report(1, START_MS, 5)]);
 		assert_eq!(take_events(), vec![processed.clone()]);
-		assert_eq!(take_price_updates(), vec![]);
 		assert_eq!(
 			Prices::<Test>::get(PAIR),
 			Some(PricePoint { price: Price::from_u32(5), updated_at: 101, signers: 1 })
 		);
 
-		// Signer 1 reports a different price. `PriceUpdated` is emitted and `OnPriceUpdate` is
-		// called again.
+		// Signer 1 reports a different price. `PriceUpdated` is emitted again.
 		System::set_block_number(102);
 		process(vec![report(1, START_MS, 7)]);
 		assert_eq!(take_events(), vec![processed, updated(7)]);
-		assert_eq!(take_price_updates(), vec![(PAIR, Price::from_u32(7))]);
 		assert_eq!(
 			Prices::<Test>::get(PAIR),
 			Some(PricePoint { price: Price::from_u32(7), updated_at: 102, signers: 1 })
@@ -552,29 +516,7 @@ fn price_stays_after_quorum_is_lost() {
 		process(vec![]);
 		assert!(votes().is_empty());
 		assert_eq!(Prices::<Test>::get(PAIR), Some(price));
-		assert_eq!(<PriceOracle as PriceProvider>::price(PAIR), Some(price));
-	});
-}
-
-#[test]
-fn on_price_update_is_called_after_all_prices_are_written() {
-	new_test_ext().execute_with(|| {
-		assert_ok!(PriceOracle::set_pair(
-			RuntimeOrigin::root(),
-			PAIR_B,
-			PairConfig { market_quorum: 1 }
-		));
-		// Signer 1 quotes both pairs in one report. Both get a price in block 100, so
-		// `OnPriceUpdate` is called twice, first for `PAIR` and then for `PAIR_B`.
-		process(vec![report_quotes(1, START_MS, &[(PAIR, 5), (PAIR_B, 20)])]);
-		let both_prices = vec![(PAIR, Price::from_u32(5)), (PAIR_B, Price::from_u32(20))];
-		assert_eq!(take_price_updates(), both_prices);
-
-		// What `Prices` held at each of the two calls. The price of `PAIR_B` is already written
-		// at the first call, the one for `PAIR`.
-		let prices_at_update = take_prices_at_update();
-		assert_eq!(prices_at_update[0], both_prices);
-		assert_eq!(prices_at_update[1], both_prices);
+		assert_eq!(<PriceOracle as PriceProvider>::price(PAIR), Some((price, 111)));
 	});
 }
 
@@ -792,7 +734,7 @@ fn processing_pause_ignores_reports() {
 		// Consumers keep reading the last price.
 		assert_eq!(
 			<PriceOracle as PriceProvider>::price(PAIR),
-			Some(PricePoint { price: Price::from_u32(5), updated_at: 100, signers: 1 })
+			Some((PricePoint { price: Price::from_u32(5), updated_at: 100, signers: 1 }, 101))
 		);
 	});
 }
@@ -807,8 +749,7 @@ fn publishing_pause_withholds_prices() {
 			Prices::<Test>::get(PAIR),
 			Some(PricePoint { price: Price::from_u32(5), updated_at: 100, signers: 1 })
 		);
-		// Consumers do not get it, `PriceUpdated` is not emitted and `OnPriceUpdate` is not
-		// called.
+		// Consumers do not get it and `PriceUpdated` is not emitted.
 		assert_eq!(<PriceOracle as PriceProvider>::price(PAIR), None);
 		assert_eq!(
 			take_events(),
@@ -817,7 +758,6 @@ fn publishing_pause_withholds_prices() {
 				Event::ReportsProcessed { accepted: 1, rejected: 0 },
 			]
 		);
-		assert!(take_price_updates().is_empty());
 	});
 }
 
@@ -850,7 +790,7 @@ fn lifting_the_pause_resumes() {
 		process(vec![report(1, START_MS, 5)]);
 		assert_eq!(
 			<PriceOracle as PriceProvider>::price(PAIR),
-			Some(PricePoint { price: Price::from_u32(5), updated_at: 101, signers: 1 })
+			Some((PricePoint { price: Price::from_u32(5), updated_at: 101, signers: 1 }, 101))
 		);
 	});
 }
@@ -876,39 +816,23 @@ fn only_admin_can_set_pause() {
 }
 
 #[test]
-fn lifting_the_pause_does_not_bring_back_the_old_price() {
+fn price_from_before_a_pause_keeps_its_age() {
 	new_test_ext().execute_with(|| {
 		process(vec![report(1, START_MS, 5)]);
+		let before = PricePoint { price: Price::from_u32(5), updated_at: 100, signers: 1 };
 		assert_ok!(PriceOracle::set_pause(RuntimeOrigin::root(), Some(Pause::Full)));
 
-		// The pause is lifted 100 blocks later. Consumers do not get the price from before it.
+		// The pause is lifted 100 blocks and 10 minutes later. Consumers get the price from
+		// before the pause, and `updated_at` against the current block tells them how old it is.
 		System::set_block_number(200);
+		set_now(START_MS + 600_000);
 		assert_ok!(PriceOracle::set_pause(RuntimeOrigin::root(), None));
-		assert_eq!(<PriceOracle as PriceProvider>::price(PAIR), None);
-		// Also not in the next block, as long as no new votes come in.
+		assert_eq!(<PriceOracle as PriceProvider>::price(PAIR), Some((before.clone(), 200)));
+		// The same in the next block: the votes from before the pause expired, so the price is
+		// not computed again.
 		System::set_block_number(201);
 		process(vec![]);
-		assert_eq!(<PriceOracle as PriceProvider>::price(PAIR), None);
-	});
-}
-
-#[test]
-fn on_price_update_is_called_after_publishing_pause_is_lifted() {
-	new_test_ext().execute_with(|| {
-		process(vec![report(1, START_MS, 5)]);
-		assert_eq!(take_price_updates(), vec![(PAIR, Price::from_u32(5))]);
-
-		// The price changes while publishing is paused. `OnPriceUpdate` is not called.
-		assert_ok!(PriceOracle::set_pause(RuntimeOrigin::root(), Some(Pause::Publishing)));
-		System::set_block_number(101);
-		process(vec![report(1, START_MS, 7)]);
-		assert!(take_price_updates().is_empty());
-
-		// The pause is lifted and the price stays the same. `OnPriceUpdate` is called with it.
-		assert_ok!(PriceOracle::set_pause(RuntimeOrigin::root(), None));
-		System::set_block_number(102);
-		process(vec![report(1, START_MS, 7)]);
-		assert_eq!(take_price_updates(), vec![(PAIR, Price::from_u32(7))]);
+		assert_eq!(<PriceOracle as PriceProvider>::price(PAIR), Some((before, 201)));
 	});
 }
 

@@ -119,8 +119,7 @@ pub struct PairConfig {
 pub enum Pause {
 	/// Nothing is processed or published.
 	Full,
-	/// Prices are computed, but neither exposed to consumers nor announced through
-	/// [`OnPriceUpdate`].
+	/// Prices are computed, but not exposed to consumers.
 	Publishing,
 	/// Reports are ignored, so votes and prices do not change. Consumers keep reading the last
 	/// prices.
@@ -137,13 +136,6 @@ impl Pause {
 	pub fn stops_publishing(&self) -> bool {
 		matches!(self, Pause::Full | Pause::Publishing)
 	}
-}
-
-/// Called when the on-chain price of a pair changes.
-#[impl_trait_for_tuples::impl_for_tuples(8)]
-pub trait OnPriceUpdate {
-	/// `price` is the new price of `pair`.
-	fn on_price_update(pair: sp_price_oracle::PairId, price: sp_price_oracle::Price);
 }
 
 #[frame_support::pallet]
@@ -203,9 +195,6 @@ pub mod pallet {
 
 		/// Origin allowed to manage venues, markets, schemas and parameters.
 		type AdminOrigin: EnsureOrigin<Self::RuntimeOrigin>;
-
-		/// Called when the price of a pair changes.
-		type OnPriceUpdate: OnPriceUpdate;
 
 		/// Weights of the pallet's calls and hooks.
 		type WeightInfo: WeightInfo;
@@ -673,12 +662,12 @@ impl<T: Config> PriceProvider for Pallet<T> {
 	type Pair = PairId;
 	type BlockNumber = ProvidedBlockNumberOf<T>;
 
-	/// `None` while publishing is paused.
-	fn price(pair: PairId) -> Option<PricePoint<Self::BlockNumber>> {
+	/// `None` while publishing is paused. The block number is of [`Config::BlockNumberProvider`].
+	fn price(pair: PairId) -> Option<(PricePoint<Self::BlockNumber>, Self::BlockNumber)> {
 		if Paused::<T>::get().is_some_and(|p| p.stops_publishing()) {
 			return None;
 		}
-		Prices::<T>::get(pair)
+		Prices::<T>::get(pair).map(|p| (p, T::BlockNumberProvider::current_block_number()))
 	}
 }
 
@@ -803,7 +792,6 @@ impl<T: Config> Pallet<T> {
 			Prices::<T>::insert(pair, PricePoint { price, updated_at, signers });
 			if changed && !publishing_paused {
 				Self::deposit_event(Event::PriceUpdated { pair: *pair, price, signers });
-				T::OnPriceUpdate::on_price_update(*pair, price);
 			}
 		}
 

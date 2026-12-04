@@ -5,7 +5,9 @@ chain fetch from exchanges. The pallet stores what to fetch, prices the fetched 
 runtime APIs, and aggregates the prices the nodes sign and report. Each accepted signer holds one
 vote per pair, and the price of a pair is the median of its votes once enough signers have
 reported. Governance registers exchanges, pairs and markets, and can pause the oracle without a
-runtime upgrade. Consumers read prices through `frame_support::traits::PriceProvider`.
+runtime upgrade. Consumers read prices through `frame_support::traits::PriceProvider`: `price`
+gives the price with the block it was computed in and the current block, so a consumer can
+check its age.
 
 How a market is priced is up to the runtime. The pallet ships one method, the execution band.
 
@@ -26,7 +28,7 @@ governance ──venues, pairs, markets──▶ storage
                                            ▼
 block author ──▶ process_reports ──filter, vote, median──▶ Prices
                                                              │
-                                PriceProvider, OnPriceUpdate │
+                                               PriceProvider │
                                                              ▼
                                                          consumers
 ```
@@ -168,6 +170,6 @@ Each quote of an accepted report becomes the signer's vote for that pair, replac
 an older or equal anchor. Votes that are no longer live are dropped. A pair with at least
 the signer `quorum` of `Params` gets the median as its price, stamped with the current block
 number of `BlockNumberProvider` and the number of votes. When the price differs from the stored
-one, `PriceUpdated` is emitted and `OnPriceUpdate` is called, unless publishing is paused. The
+one, `PriceUpdated` is emitted, unless publishing is paused. The
 inherent fails only if it carries more reports than `MaxSigners` or comes twice in a block; the
 block stays valid either way. Rejected reports are counted in `ReportsProcessed`.

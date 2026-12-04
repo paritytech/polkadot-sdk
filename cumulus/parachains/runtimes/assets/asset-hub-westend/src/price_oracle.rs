@@ -69,6 +69,5 @@ impl pallet_price_oracle::Config for Runtime {
 	type BlockNumberProvider = RelaychainDataProvider<Runtime>;
 	type AdminOrigin =
 		EitherOfDiverse<EnsureRoot<AccountId>, EnsureSignedBy<OracleAdmin, AccountId>>;
-	type OnPriceUpdate = ();
 	type WeightInfo = ();
 }

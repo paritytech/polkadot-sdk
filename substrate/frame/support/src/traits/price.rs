@@ -50,6 +50,9 @@ pub trait PriceProvider {
 	/// The block number type prices are stamped with.
 	type BlockNumber;
 
-	/// The current price of `pair`, or `None` if there is none.
-	fn price(pair: Self::Pair) -> Option<PricePoint<Self::BlockNumber>>;
+	/// The current price of `pair` and the current block number, or `None` if there is no price.
+	///
+	/// The block number is the current block number, from the same source as
+	/// [`PricePoint::updated_at`].
+	fn price(pair: Self::Pair) -> Option<(PricePoint<Self::BlockNumber>, Self::BlockNumber)>;
 }
