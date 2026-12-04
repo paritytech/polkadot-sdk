@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796337262053,
+  "lastUpdate": 1796382137043,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -155411,6 +155411,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 3974190331,
             "range": "± 101545786",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "mail@skunert.dev",
+            "name": "Sebastian Kunert",
+            "username": "skunert"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "d2dce0c3f7f4108078e8bd8fb568ce4e76b7be47",
+          "message": "Bump Jsonrpsee to 0.26.2 (#14110)\n\nUpdates `jsonrpsee` from 0.24.11 to 0.26.2 (and `tower` to 0.5)\n\nBreaking changes:\n\n- `RpcHandlers::rpc_query` and `RpcTransactionOutput` return raw JSON\nvalues instead of\n  `String`.\n- The RPC message buffer capacity is a `NonZeroU32`, as jsonrpsee now\npanics on zero.\n- `MiddlewareLayer::new` takes the maximum batch response size, as the\nmiddleware now\n  builds batch responses itself.\n\nNotifications over HTTP are now answered with the body `null` instead of\nan empty body.",
+          "timestamp": "2026-12-04T09:38:26Z",
+          "tree_id": "2e9d101dc571e7497e5dd4520097a6be3874706d",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/d2dce0c3f7f4108078e8bd8fb568ce4e76b7be47"
+        },
+        "date": 1796382096402,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19514110,
+            "range": "± 150681",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20106880,
+            "range": "± 90106",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21252497,
+            "range": "± 125790",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 25583766,
+            "range": "± 98310",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 58917527,
+            "range": "± 796325",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 360850466,
+            "range": "± 4195479",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2756192365,
+            "range": "± 153842152",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17074942,
+            "range": "± 148862",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17214782,
+            "range": "± 90238",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 17839498,
+            "range": "± 59079",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22528969,
+            "range": "± 93578",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 62442163,
+            "range": "± 786838",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 367330236,
+            "range": "± 3217158",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2786332391,
+            "range": "± 33426632",
             "unit": "ns/iter"
           }
         ]
