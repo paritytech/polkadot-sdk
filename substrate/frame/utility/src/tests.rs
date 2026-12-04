@@ -24,7 +24,7 @@ use super::*;
 use crate as utility;
 use frame_support::{
 	assert_err_ignore_postinfo, assert_noop, assert_ok, derive_impl,
-	dispatch::{DispatchErrorWithPostInfo, Pays},
+	dispatch::{extract_actual_weight, DispatchErrorWithPostInfo, Pays},
 	parameter_types, storage,
 	traits::{ConstU64, Contains},
 	weights::Weight,
@@ -347,13 +347,15 @@ fn as_derivative_handles_weight_refund() {
 			result,
 			DispatchErrorWithPostInfo {
 				post_info: PostDispatchInfo {
-					// No weight is refunded
-					actual_weight: Some(info.call_weight),
+					// The inner call reports no weight, so neither does this call: the weight
+					// charged before dispatch stands and no weight is refunded.
+					actual_weight: None,
 					pays_fee: Pays::Yes,
 				},
 				error: DispatchError::Other("The cake is a lie."),
 			}
 		);
+		assert_eq!(extract_actual_weight(&result, &info), info.call_weight);
 
 		// Refund weight when err
 		let inner_call = call_foobar(true, start_weight, Some(end_weight));
@@ -1131,6 +1133,225 @@ fn if_else_with_nested_if_else_works() {
 
 fn counted_call() -> RuntimeCall {
 	RuntimeCall::Example(ExampleCall::counted {})
+}
+
+/// `call` inside `levels` nested `batch` calls of one call each.
+fn nest_in_batches(levels: u32, call: RuntimeCall) -> RuntimeCall {
+	(0..levels)
+		.fold(call, |inner, _| RuntimeCall::Utility(UtilityCall::batch { calls: vec![inner] }))
+}
+
+/// `call` inside `levels` nested `batch_all` calls of one call each.
+fn nest_in_batch_alls(levels: u32, call: RuntimeCall) -> RuntimeCall {
+	(0..levels)
+		.fold(call, |inner, _| RuntimeCall::Utility(UtilityCall::batch_all { calls: vec![inner] }))
+}
+
+/// `call` inside `levels` nested `as_derivative` calls.
+fn nest_in_derivatives(levels: u32, call: RuntimeCall) -> RuntimeCall {
+	(0..levels).fold(call, |inner, _| {
+		RuntimeCall::Utility(UtilityCall::as_derivative { index: 0, call: Box::new(inner) })
+	})
+}
+
+const LIMIT: u32 = frame_support::dispatch::MAX_NESTED_REWEIGHING;
+
+fn count_events(wanted: Event) -> usize {
+	utility_events().into_iter().filter(|event| *event == wanted).count()
+}
+
+#[test]
+fn batches_nested_beyond_the_limit_are_dispatched() {
+	new_test_ext().execute_with(|| {
+		for levels in [LIMIT, LIMIT + 1, 10 * LIMIT] {
+			System::reset_events();
+			let call = nest_in_batches(levels, call_transfer(2, 1));
+			let balance = Balances::free_balance(2);
+			assert_ok!(call.dispatch(RuntimeOrigin::signed(1)));
+			assert_eq!(Balances::free_balance(2), balance + 1);
+			assert_eq!(count_events(Event::BatchCompleted), levels as usize);
+		}
+	});
+}
+
+#[test]
+fn batch_alls_nested_beyond_the_limit_are_dispatched() {
+	new_test_ext().execute_with(|| {
+		// Root can nest `batch_all`; other origins are filtered from doing so.
+		let call = nest_in_batch_alls(LIMIT + 3, counted_call());
+		assert_ok!(call.dispatch(RuntimeOrigin::root()));
+		assert_eq!(count_events(Event::BatchCompleted), LIMIT as usize + 3);
+	});
+}
+
+#[test]
+fn force_batch_and_if_else_beyond_the_limit_are_dispatched() {
+	new_test_ext().execute_with(|| {
+		let if_else = RuntimeCall::Utility(UtilityCall::if_else {
+			main: Box::new(call_foobar(true, Weight::from_parts(100, 0), None)),
+			fallback: Box::new(call_transfer(2, 1)),
+		});
+		let force_batch = RuntimeCall::Utility(UtilityCall::force_batch { calls: vec![if_else] });
+		let call = nest_in_batches(LIMIT, force_batch);
+		assert_ok!(call.dispatch(RuntimeOrigin::signed(1)));
+		assert_eq!(Balances::free_balance(2), 11);
+		assert_eq!(count_events(Event::BatchCompleted), LIMIT as usize + 1);
+	});
+}
+
+#[test]
+fn only_the_outermost_batches_weigh_the_inner_call() {
+	new_test_ext().execute_with(|| {
+		for levels in [1, LIMIT, LIMIT + 1, 10 * LIMIT] {
+			let call = nest_in_batches(levels, counted_call());
+			WeighCount::set(0);
+			assert_ok!(call.dispatch(RuntimeOrigin::signed(1)));
+			// Each `batch` within the limit weighs the calls below it once before dispatching
+			// them. The ones beyond the limit do not weigh.
+			assert_eq!(WeighCount::get(), levels.min(LIMIT));
+		}
+	});
+}
+
+#[test]
+fn batch_beyond_the_limit_reports_no_weight_unless_the_inner_calls_do() {
+	new_test_ext().execute_with(|| {
+		let start_weight = Weight::from_parts(100, 0);
+		let end_weight = Weight::from_parts(75, 0);
+		let beyond_the_limit = |call: RuntimeCall| {
+			// The outer levels use up the limit, so `call` is dispatched beyond it.
+			fn nested<R>(levels: u32, f: impl FnOnce() -> R) -> R {
+				if levels == 0 {
+					return f();
+				}
+				frame_support::dispatch::with_nested_reweighing(|_| nested(levels - 1, f))
+			}
+			nested(LIMIT, || call.dispatch(RuntimeOrigin::signed(1)))
+		};
+		let batch = |calls: Vec<RuntimeCall>| RuntimeCall::Utility(UtilityCall::batch { calls });
+		let batch_all =
+			|calls: Vec<RuntimeCall>| RuntimeCall::Utility(UtilityCall::batch_all { calls });
+		let force_batch =
+			|calls: Vec<RuntimeCall>| RuntimeCall::Utility(UtilityCall::force_batch { calls });
+		let reporting = |err| call_foobar(err, start_weight, Some(end_weight));
+		let silent = |err| call_foobar(err, start_weight, None);
+
+		// Every inner call reports its weight: the sum is reported as within the limit.
+		for wrap in [&batch as &dyn Fn(_) -> _, &batch_all, &force_batch] {
+			let calls = vec![reporting(false), reporting(false)];
+			let within = wrap(calls.clone()).dispatch(RuntimeOrigin::signed(1)).unwrap();
+			let beyond = beyond_the_limit(wrap(calls)).unwrap();
+			assert!(within.actual_weight.is_some());
+			assert_eq!(beyond.actual_weight, within.actual_weight);
+		}
+
+		// One inner call reports no weight: nothing is reported, so nothing is refunded.
+		for wrap in [&batch as &dyn Fn(_) -> _, &batch_all, &force_batch] {
+			let post_info = beyond_the_limit(wrap(vec![reporting(false), silent(false)])).unwrap();
+			assert_eq!(post_info.actual_weight, None);
+		}
+
+		// The same when the batch is cut short by a call that reports no weight.
+		let post_info = beyond_the_limit(batch(vec![silent(true), silent(false)])).unwrap();
+		assert_eq!(post_info.actual_weight, None);
+		let error = beyond_the_limit(batch_all(vec![silent(true), silent(false)])).unwrap_err();
+		assert_eq!(error.post_info.actual_weight, None);
+
+		// `if_else` follows the same rule for the calls it dispatched.
+		let if_else = |main, fallback| {
+			RuntimeCall::Utility(UtilityCall::if_else {
+				main: Box::new(main),
+				fallback: Box::new(fallback),
+			})
+		};
+		let post_info = beyond_the_limit(if_else(reporting(false), silent(false))).unwrap();
+		assert_eq!(
+			post_info.actual_weight,
+			Some(<() as WeightInfo>::if_else().saturating_add(end_weight))
+		);
+		let post_info = beyond_the_limit(if_else(silent(false), reporting(false))).unwrap();
+		assert_eq!(post_info.actual_weight, None);
+		let post_info = beyond_the_limit(if_else(reporting(true), silent(false))).unwrap();
+		assert_eq!(post_info.actual_weight, None);
+		let error = beyond_the_limit(if_else(silent(true), reporting(true))).unwrap_err();
+		assert_eq!(error.post_info.actual_weight, None);
+	});
+}
+
+#[test]
+fn interrupted_batch_beyond_the_limit_is_charged_its_whole_weight() {
+	new_test_ext().execute_with(|| {
+		let start_weight = Weight::from_parts(100, 0);
+		let interrupted = || {
+			let mut calls = vec![call_foobar(true, start_weight, None)];
+			calls.extend((0..10).map(|_| call_foobar(false, start_weight, None)));
+			RuntimeCall::Utility(UtilityCall::batch { calls })
+		};
+		let charged = |call: RuntimeCall| {
+			let info = call.get_dispatch_info();
+			let result = call.dispatch(RuntimeOrigin::signed(1));
+			(extract_actual_weight(&result, &info), info.call_weight)
+		};
+
+		// Within the limit, the calls that never ran are refunded.
+		let (actual, declared) = charged(nest_in_batches(LIMIT - 1, interrupted()));
+		assert!(actual.ref_time() < declared.ref_time());
+		assert!(declared.ref_time() - actual.ref_time() >= 10 * start_weight.ref_time());
+
+		// Beyond it they are not: the weight charged before dispatch stands.
+		for levels in [LIMIT, LIMIT + 1, 10 * LIMIT] {
+			let (actual, declared) = charged(nest_in_batches(levels, interrupted()));
+			assert_eq!(actual, declared);
+		}
+	});
+}
+
+#[test]
+fn as_derivative_does_not_weigh_the_inner_call() {
+	new_test_ext().execute_with(|| {
+		let call = nest_in_derivatives(20, counted_call());
+		WeighCount::set(0);
+		assert_ok!(call.dispatch(RuntimeOrigin::signed(1)));
+		assert_eq!(WeighCount::get(), 0);
+
+		// Nor does it count towards the limit of nested re-weighing.
+		let call = nest_in_derivatives(20, nest_in_batches(LIMIT, counted_call()));
+		WeighCount::set(0);
+		assert_ok!(call.dispatch(RuntimeOrigin::signed(1)));
+		assert_eq!(WeighCount::get(), LIMIT);
+	});
+}
+
+#[test]
+fn as_derivative_reports_the_inner_weight() {
+	new_test_ext().execute_with(|| {
+		let database_weight =
+			<<Test as frame_system::Config>::DbWeight as frame_support::traits::Get<
+				frame_support::weights::RuntimeDbWeight,
+			>>::get();
+		let own_weight =
+			<() as WeightInfo>::as_derivative().saturating_add(database_weight.reads_writes(1, 1));
+		let end_weight = Weight::from_parts(75, 0);
+		let start_weight = Weight::from_parts(100, 0);
+
+		// The inner call reports its weight: this call adds its own.
+		let post_info = Utility::as_derivative(
+			RuntimeOrigin::signed(1),
+			0,
+			Box::new(call_foobar(false, start_weight, Some(end_weight))),
+		)
+		.unwrap();
+		assert_eq!(post_info.actual_weight, Some(own_weight + end_weight));
+
+		// The inner call reports no weight: neither does this call.
+		let post_info = Utility::as_derivative(
+			RuntimeOrigin::signed(1),
+			0,
+			Box::new(call_foobar(false, start_weight, None)),
+		)
+		.unwrap();
+		assert_eq!(post_info.actual_weight, None);
+	});
 }
 
 #[test]

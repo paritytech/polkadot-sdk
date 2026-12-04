@@ -284,6 +284,88 @@ impl GetDispatchInfo for () {
 	}
 }
 
+/// How many calls that weigh their inner call while dispatching it may be nested in one dispatch
+/// and still weigh it.
+///
+/// Weighing a call takes time that grows with the calls nested in it, so only the outermost
+/// `MAX_NESTED_REWEIGHING` of these calls weigh. See [`with_nested_reweighing`].
+pub const MAX_NESTED_REWEIGHING: u32 = 4;
+
+/// How many calls that weigh their inner call are being dispatched, one inside the other.
+#[derive(Default)]
+struct ReweighingDepth(u32);
+
+/// Whether a call run by [`with_nested_reweighing`] may weigh its inner call.
+pub struct NestedReweighing {
+	within_limit: bool,
+}
+
+impl NestedReweighing {
+	/// Whether at most [`MAX_NESTED_REWEIGHING`] calls that weigh their inner call are being
+	/// dispatched, this one included.
+	pub fn is_within_limit(&self) -> bool {
+		self.within_limit
+	}
+
+	/// Weigh `call`, or return `None` without weighing it when beyond the limit.
+	pub fn weigh<Call: GetDispatchInfo>(&self, call: &Call) -> Option<DispatchInfo> {
+		self.within_limit.then(|| call.get_dispatch_info())
+	}
+}
+
+/// Run `weigh_and_dispatch` one level deeper in the nesting of calls that weigh their inner call.
+///
+/// A dispatchable that calls [`GetDispatchInfo::get_dispatch_info`] on an inner call it is about
+/// to dispatch must do both inside `weigh_and_dispatch`, and weigh through
+/// [`NestedReweighing::weigh`]. The nesting is counted across all pallets for the whole dispatch,
+/// including calls decoded during it.
+///
+/// Beyond [`MAX_NESTED_REWEIGHING`] levels the inner call is dispatched without being weighed.
+/// When it then reports no actual weight, the dispatchable must report none either (see
+/// [`extract_known_actual_weight`]): the weight charged before dispatch stands, and only the
+/// refund is lost. Nesting never makes a call fail, so the outermost caller cannot make a call
+/// nested below it fail by wrapping it.
+pub fn with_nested_reweighing<R>(weigh_and_dispatch: impl FnOnce(NestedReweighing) -> R) -> R {
+	crate::dispatch_context::run_in_context(|| {
+		let within_limit = crate::dispatch_context::with_context::<ReweighingDepth, _>(|depth| {
+			let depth = depth.or_default();
+			depth.0 = depth.0.saturating_add(1);
+			depth.0 <= MAX_NESTED_REWEIGHING
+		});
+		// `run_in_context` always provides a context, so `within_limit` is `Some`.
+		let within_limit = within_limit == Some(true);
+
+		let result = weigh_and_dispatch(NestedReweighing { within_limit });
+
+		crate::dispatch_context::with_context::<ReweighingDepth, _>(|depth| {
+			let depth = depth.or_default();
+			depth.0 = depth.0.saturating_sub(1);
+		});
+		result
+	})
+}
+
+/// Extract the actual weight from a dispatch result, falling back to the weight in `info`.
+///
+/// Returns `None` when the result reports no actual weight and `info` is `None`, which is the
+/// case for a call that [`NestedReweighing::weigh`] did not weigh. The caller must then report no
+/// actual weight itself.
+pub fn extract_known_actual_weight(
+	result: &DispatchResultWithPostInfo,
+	info: Option<&DispatchInfo>,
+) -> Option<Weight> {
+	match info {
+		Some(info) => Some(extract_actual_weight(result, info)),
+		None => {
+			match result {
+				Ok(post_info) => post_info,
+				Err(err) => &err.post_info,
+			}
+			.actual_weight
+		},
+	}
+}
+
 /// Extract the actual weight from a dispatch result if any or fall back to the default weight.
 pub fn extract_actual_weight(result: &DispatchResultWithPostInfo, info: &DispatchInfo) -> Weight {
 	match result {
@@ -695,6 +777,92 @@ impl<T> PaysFee<T> for (u64, Pays) {
 }
 
 // END TODO
+
+#[cfg(test)]
+mod nested_reweighing_tests {
+	use super::*;
+
+	/// Nests `levels` calls of [`with_nested_reweighing`] and returns, outermost first, whether
+	/// each level was within the limit.
+	fn nest(levels: u32) -> Vec<bool> {
+		if levels == 0 {
+			return Vec::new();
+		}
+		with_nested_reweighing(|reweighing| {
+			let mut within_limit = vec![reweighing.is_within_limit()];
+			within_limit.extend(nest(levels - 1));
+			within_limit
+		})
+	}
+
+	#[test]
+	fn only_the_outermost_levels_are_within_the_limit() {
+		let limit = MAX_NESTED_REWEIGHING as usize;
+		assert_eq!(nest(MAX_NESTED_REWEIGHING), vec![true; limit]);
+
+		let mut expected = vec![true; limit];
+		expected.extend([false, false, false]);
+		assert_eq!(nest(MAX_NESTED_REWEIGHING + 3), expected);
+	}
+
+	#[test]
+	fn depth_is_restored_after_each_level() {
+		crate::dispatch_context::run_in_context(|| {
+			// Siblings do not add up: each one returns to the depth it started from, also after
+			// going beyond the limit.
+			for _ in 0..(2 * MAX_NESTED_REWEIGHING) {
+				assert_eq!(nest(MAX_NESTED_REWEIGHING + 2).iter().filter(|w| **w).count(), 4);
+			}
+		});
+	}
+
+	#[test]
+	fn separate_dispatches_do_not_share_the_depth() {
+		let limit = MAX_NESTED_REWEIGHING as usize;
+		crate::dispatch_context::run_in_context(|| {
+			assert_eq!(nest(MAX_NESTED_REWEIGHING), vec![true; limit]);
+		});
+		crate::dispatch_context::run_in_context(|| {
+			assert_eq!(nest(MAX_NESTED_REWEIGHING), vec![true; limit]);
+		});
+	}
+
+	#[test]
+	fn weighing_is_skipped_beyond_the_limit() {
+		fn weigh_at(levels: u32) -> Option<DispatchInfo> {
+			with_nested_reweighing(|reweighing| {
+				if levels == 1 {
+					reweighing.weigh(&())
+				} else {
+					weigh_at(levels - 1)
+				}
+			})
+		}
+		assert_eq!(weigh_at(MAX_NESTED_REWEIGHING), Some(DispatchInfo::default()));
+		assert_eq!(weigh_at(MAX_NESTED_REWEIGHING + 1), None);
+	}
+
+	#[test]
+	fn extract_known_actual_weight_works() {
+		let info = DispatchInfo { call_weight: Weight::from_parts(1000, 0), ..Default::default() };
+		let reported: DispatchResultWithPostInfo = Ok(Some(Weight::from_parts(7, 0)).into());
+		let unreported: DispatchResultWithPostInfo = Ok(().into());
+		let failed: DispatchResultWithPostInfo =
+			Err(DispatchError::BadOrigin.with_weight(Weight::from_parts(9, 0)));
+
+		assert_eq!(
+			extract_known_actual_weight(&reported, Some(&info)),
+			Some(Weight::from_parts(7, 0))
+		);
+		assert_eq!(
+			extract_known_actual_weight(&unreported, Some(&info)),
+			Some(Weight::from_parts(1000, 0))
+		);
+		assert_eq!(extract_known_actual_weight(&reported, None), Some(Weight::from_parts(7, 0)));
+		assert_eq!(extract_known_actual_weight(&failed, None), Some(Weight::from_parts(9, 0)));
+		assert_eq!(extract_known_actual_weight(&unreported, None), None);
+	}
+}
 
 #[cfg(test)]
 // Do not complain about unused `dispatch` and `dispatch_aux`.

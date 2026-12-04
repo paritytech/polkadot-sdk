@@ -401,6 +401,51 @@ fn proxy_announced_removes_announcement_and_returns_deposit() {
 }
 
 #[test]
+fn proxy_announced_runs_when_a_stranger_nests_it_in_batches() {
+	new_test_ext().execute_with(|| {
+		let limit = frame::deps::frame_support::dispatch::MAX_NESTED_REWEIGHING;
+		let batch = |calls| RuntimeCall::Utility(UtilityCall::batch { calls });
+		let executed_batches = || {
+			System::events()
+				.into_iter()
+				.filter(|record| {
+					record.event == RuntimeEvent::Utility(UtilityEvent::BatchCompleted)
+				})
+				.count() as u32
+		};
+
+		// Account 3 is a delayed proxy of account 1 and announces a call that contains a batch.
+		assert_ok!(Proxy::add_proxy(RuntimeOrigin::signed(1), 3, ProxyType::Any, 1));
+		let call = Box::new(batch(vec![call_transfer(6, 1)]));
+		let call_hash = BlakeTwo256::hash_of(&call);
+
+		// Account 4, unrelated to both, submits the announced call nested in more batches than
+		// are weighed, so the announced batch is beyond the limit of nested re-weighing.
+		for wrappers in [limit, limit + 3] {
+			System::reset_events();
+			assert_ok!(Proxy::announce(RuntimeOrigin::signed(3), 1, call_hash));
+			frame_system::Pallet::<Test>::set_block_number(
+				frame_system::Pallet::<Test>::block_number() + 1,
+			);
+			let balance = Balances::free_balance(6);
+			let announced = RuntimeCall::Proxy(ProxyCall::proxy_announced {
+				delegate: 3,
+				real: 1,
+				force_proxy_type: None,
+				call: call.clone(),
+			});
+			let nested = (0..wrappers).fold(announced, |inner, _| batch(vec![inner]));
+			assert_ok!(nested.dispatch(RuntimeOrigin::signed(4)));
+
+			// The announced call ran, batch included.
+			System::assert_has_event(ProxyEvent::ProxyExecuted { result: Ok(()) }.into());
+			assert_eq!(executed_batches(), wrappers + 1);
+			assert_eq!(Balances::free_balance(6), balance + 1);
+		}
+	});
+}
+
+#[test]
 fn filtering_works() {
 	new_test_ext().execute_with(|| {
 		Balances::make_free_balance_be(&1, 1000);

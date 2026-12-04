@@ -410,3 +410,43 @@ fn meta_tx_call_fails() {
 		assert_eq!(bob_balance - tx_fee, Balances::free_balance(bob_account));
 	});
 }
+
+#[test]
+fn dispatch_beyond_the_reweighing_limit_fails() {
+	new_test_ext().execute_with(|| {
+		/// Runs `f` with `levels` levels of nested re-weighing already in use.
+		fn nested<R>(levels: u32, f: impl FnOnce() -> R) -> R {
+			if levels == 0 {
+				return f();
+			}
+			frame_support::dispatch::with_nested_reweighing(|_| nested(levels - 1, f))
+		}
+
+		let alice_keyring = Sr25519Keyring::Alice;
+		let alice_account: AccountId = alice_keyring.public().into();
+		let bob_account: AccountId = Sr25519Keyring::Bob.public().into();
+		force_set_balance(alice_account.clone());
+
+		let remark_call =
+			RuntimeCall::System(frame_system::Call::remark_with_event { remark: vec![1] });
+		let meta_tx_bare_ext = create_meta_tx_bare_ext(alice_account.clone());
+		let meta_tx_sig =
+			create_signature(remark_call.clone(), meta_tx_bare_ext.clone(), alice_keyring);
+		let meta_tx_ext = (
+			VerifySignatureExt::new_with_signature(meta_tx_sig, alice_account.clone()),
+			meta_tx_bare_ext,
+		);
+		let meta_tx = MetaTxFor::<Runtime>::new(remark_call, META_EXTENSION_VERSION, meta_tx_ext);
+		let meta_tx_encoded_len = meta_tx.encoded_size() as u32;
+
+		let error = nested(frame_support::dispatch::MAX_NESTED_REWEIGHING, || {
+			crate::Pallet::<Runtime>::dispatch(
+				RuntimeOrigin::signed(bob_account),
+				Box::new(meta_tx),
+				meta_tx_encoded_len,
+			)
+		})
+		.unwrap_err();
+		assert_eq!(error.error, sp_runtime::DispatchError::Exhausted);
+	});
+}
