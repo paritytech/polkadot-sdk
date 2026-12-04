@@ -12,6 +12,10 @@ doc:
     `sp-panic-handler` gains `abort_on_unwind` for running code this way.
 crates:
 - name: sc-network
-  bump: patch
+  bump: major
+- name: sc-network-types
+  bump: major
+- name: sc-network-bitswap
+  bump: major
 - name: sp-panic-handler
   bump: minor
