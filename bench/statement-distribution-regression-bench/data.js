@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796395990475,
+  "lastUpdate": 1796411673792,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "robertvaneerdewijk@gmail.com",
-            "name": "0xRVE",
-            "username": "0xRVE"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "0de1cd93121a98bcde560c5ff8d3ddb8f541f7b8",
-          "message": "[pallet-revive] test dry run max storage deposit (#12216)\n\n## Summary\n\nAdds a regression test that verifies a `bare_call` dispatched with the\nruntime-api dry-run `ExecConfig` from an account with no balance still\nreports the same `max_storage`\n\n---------\n\nCo-authored-by: pgherveou <pgherveou@gmail.com>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-28T07:32:26Z",
-          "tree_id": "67d13a99654ea5410add0bf4a5a039b6d710240d",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/0de1cd93121a98bcde560c5ff8d3ddb8f541f7b8"
-        },
-        "date": 1779960723106,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.09799999999998,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.039025522568000015,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08278598445399993,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "statement-distribution",
             "value": 0.03918433643799999,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "adrian@parity.io",
+            "name": "Adrian Catangiu",
+            "username": "acatangiu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "11d8cf711b10fd216b442c3cf561622e575e0e66",
+          "message": "xcm: validate `Assets` invariants when converting between versions (#14099)\n\nConverting `Assets` between XCM versions now goes through\n`from_sorted_and_deduplicated`, matching what decoding already enforces.\nConversions whose result would be unsorted or contain a repeated asset\nid return `Err(())` instead of producing a value decoding would reject.\n\n---------\n\nSigned-off-by: Adrian Catangiu <adrian@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-04T17:38:19Z",
+          "tree_id": "34c5115c499bcb7041c4bb0b11482ac56b964f6d",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/11d8cf711b10fd216b442c3cf561622e575e0e66"
+        },
+        "date": 1796411641972,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.15000000000006,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.039150246940000015,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.0907046908479999,
             "unit": "seconds"
           }
         ]
