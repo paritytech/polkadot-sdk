@@ -39,7 +39,7 @@ use std::{
 
 use codec::{Decode, Encode};
 use futures::{pin_mut, FutureExt, StreamExt};
-use jsonrpsee::RpcModule;
+use jsonrpsee::{core::JsonRawValue, RpcModule};
 use log::{debug, error, trace, warn};
 use sc_client_api::{blockchain::HeaderBackend, BlockBackend, BlockchainEvents, ProofProvider};
 use sc_network::{
@@ -133,7 +133,10 @@ impl RpcHandlers {
 	pub async fn rpc_query(
 		&self,
 		json_query: &str,
-	) -> Result<(String, tokio::sync::mpsc::Receiver<String>), serde_json::Error> {
+	) -> Result<
+		(Box<JsonRawValue>, tokio::sync::mpsc::Receiver<Box<JsonRawValue>>),
+		serde_json::Error,
+	> {
 		// Because `tokio::sync::mpsc::channel` is used under the hood
 		// it will panic if it's set to usize::MAX.
 		//
