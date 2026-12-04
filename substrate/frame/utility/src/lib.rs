@@ -450,8 +450,12 @@ pub mod pallet {
 		/// Root origin to specify the weight of the call.
 		///
 		/// The dispatch origin for this call must be _Root_.
+		///
+		/// The call is always of the `Operational` class. Its weight is the given `weight`, so
+		/// weighing it never weighs the inner `call`: anyone can submit this call, and weighing a
+		/// large inner call would be work that the given `weight` does not pay for.
 		#[pallet::call_index(5)]
-		#[pallet::weight((*weight, call.get_dispatch_info().class))]
+		#[pallet::weight((*weight, DispatchClass::Operational))]
 		pub fn with_weight(
 			origin: OriginFor<T>,
 			call: Box<<T as Config>::RuntimeCall>,

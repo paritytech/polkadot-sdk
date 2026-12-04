@@ -109,6 +109,8 @@ fn sudo_unchecked_weight_basics() {
 			SudoCall::sudo_unchecked_weight { call, weight: Weight::from_parts(1_000, 0) };
 		let info = sudo_unchecked_weight_call.get_dispatch_info();
 		assert_eq!(info.call_weight, Weight::from_parts(1_000, 0));
+		// The class is fixed, so the inner call is not weighed for it.
+		assert_eq!(info.class, frame_support::dispatch::DispatchClass::Operational);
 	});
 }
 

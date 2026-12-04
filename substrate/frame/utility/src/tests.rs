@@ -84,7 +84,22 @@ pub mod example {
 		pub fn big_variant(_origin: OriginFor<T>, _arg: [u8; 400]) -> DispatchResult {
 			Ok(())
 		}
+
+		/// Does nothing, and counts in [`super::WeighCount`] how many times it is weighed.
+		#[pallet::call_index(3)]
+		#[pallet::weight({
+			super::WeighCount::set(super::WeighCount::get() + 1);
+			Weight::from_parts(10, 0)
+		})]
+		pub fn counted(_origin: OriginFor<T>) -> DispatchResult {
+			Ok(())
+		}
 	}
+}
+
+parameter_types! {
+	/// How many times `example::counted` has been weighed.
+	pub static WeighCount: u32 = 0;
 }
 
 mod mock_democracy {
@@ -1111,5 +1126,29 @@ fn if_else_with_nested_if_else_works() {
 
 		// Ensure the correct event was triggered for the main call(nested if_else).
 		System::assert_last_event(utility::Event::IfElseMainSuccess.into());
+	});
+}
+
+fn counted_call() -> RuntimeCall {
+	RuntimeCall::Example(ExampleCall::counted {})
+}
+
+#[test]
+fn with_weight_does_not_weigh_the_inner_call() {
+	new_test_ext().execute_with(|| {
+		let call = RuntimeCall::Utility(UtilityCall::with_weight {
+			call: Box::new(counted_call()),
+			weight: Weight::from_parts(123, 456),
+		});
+		WeighCount::set(0);
+		let info = call.get_dispatch_info();
+		assert_eq!(WeighCount::get(), 0);
+		assert_eq!(info.call_weight, Weight::from_parts(123, 456));
+		// The class is fixed, whatever the class of the inner call.
+		assert_eq!(
+			counted_call().get_dispatch_info().class,
+			frame_support::dispatch::DispatchClass::Normal
+		);
+		assert_eq!(info.class, frame_support::dispatch::DispatchClass::Operational);
 	});
 }
