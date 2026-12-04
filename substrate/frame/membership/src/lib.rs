@@ -380,6 +380,7 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 	///
 	/// * `Prime` member must be part of `Members`
 	/// * Numbers of `Members` cannot be more than `MaxMember` allowed
+	/// * `Members` must be sorted
 	fn try_state_membership() -> Result<(), sp_runtime::TryRuntimeError> {
 		use frame_support::ensure;
 		let members = Members::<T, I>::get();
@@ -391,6 +392,10 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 			Members::<T, I>::decode_len().unwrap_or(0) <= T::MaxMembers::get() as usize,
 			"`Member` cannot be greater than `MaxMember`"
 		);
+
+		// Non-decreasing rather than strictly increasing: `reset_members` does not remove
+		// duplicates.
+		ensure!(members.windows(2).all(|w| w[0] <= w[1]), "`Members` must be sorted");
 		Ok(())
 	}
 }
