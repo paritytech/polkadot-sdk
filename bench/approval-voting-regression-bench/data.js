@@ -1,107 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796385933166,
+  "lastUpdate": 1796395929877,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "approval-voting-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "git@kchr.de",
-            "name": "Bastian Köcher",
-            "username": "bkchr"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "9cd6318cfd2a65da30c8c7f08b49568efd7374d6",
-          "message": "xcmp-queue: Store the bytes in the channel status (#12176)\n\nThis improves the performance of xcmp-queue by not requiring to check\nall pages individually.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Oliver Tale-Yazdi <oliver.tale-yazdi@parity.io>",
-          "timestamp": "2026-05-28T14:54:18Z",
-          "tree_id": "3e85e6615efbd60ee320f2d7abe42c82ea44b27b",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/9cd6318cfd2a65da30c8c7f08b49568efd7374d6"
-        },
-        "date": 1779986545014,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 52939.5,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 63627.02999999999,
-            "unit": "KiB"
-          },
-          {
-            "name": "approval-distribution/test-environment",
-            "value": 0.00003750224,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-2",
-            "value": 2.8250841847400006,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting/test-environment",
-            "value": 0.00002118458,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-gather-signatures",
-            "value": 0.005088764180000002,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
-            "value": 0.7854016600199324,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 4.511879084402833,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting",
-            "value": 0.00002118458,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution",
-            "value": 0.00003750224,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-1",
-            "value": 2.72044992514,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-db",
-            "value": 2.451373349909994,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel",
-            "value": 14.341495972929925,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-0",
-            "value": 2.81496616956,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-3",
-            "value": 2.7391319193799997,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -49499,6 +49400,105 @@ window.BENCHMARK_DATA = {
           {
             "name": "approval-distribution",
             "value": 0.000019248,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "32168055+antkve@users.noreply.github.com",
+            "name": "Anthony Kveder",
+            "username": "antkve"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "926b573c24e233f703d9d0f9a61f60c405bbb91d",
+          "message": "Fix two DoS vectors in sc-hop rate limiter (#11988)\n\nFixes two DoS vectors in the HOP rate limiter identified by automated\nsecurity triage.\n\n[No global bandwidth cap (Medium,\nCWE-799)](https://intelligence.security.parity.io/finding/polkadot-sdk-pr-11662-1776194792/FINDING_018?reportId=2026-05-04T22-27-57):\nThe per-account token buckets had no cross-account aggregate limit. N\ncoordinated accounts could submit at N× the per-account rate — with\ndefaults, 40 accounts fill the 10 GiB pool in under two minutes. A\nglobal Mutex<TokenBucket> is added to RateLimiter and checked after the\nper-sender phase; tokens are refunded if the global bucket rejects. Two\nnew CLI flags: --hop-global-bandwidth-per-min-mib (default 1024) and\n--hop-global-bandwidth-burst-mib (default 2048).\n\n[No bounded sender map (Low,\nCWE-770)](https://intelligence.security.parity.io/finding/polkadot-sdk-pr-11662-1776194792/FINDING_019?reportId=2026-05-04T22-27-57):\nRateLimiter::users grew without bound between hourly eviction passes —\n~200 bytes/entry × many authorized accounts. RateLimitConfig gains\nmax_tracked_senders (default 100 000, ~20 MiB ceiling); When full, the\nsender with the most remaining token capacity across its request +\nbandwidth buckets is evicted — actively-limited senders stay tracked so\nan exhausted attacker cannot re-enter with a fresh bucket by re-tripping\nthe cap.\n\n\n\nSeven new unit tests cover both fixes.\n\n---------\n\nCo-authored-by: Francisco Aguirre <franciscoaguirreperez@gmail.com>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Francisco Aguirre <francisco@parity.io>\nCo-authored-by: Andrii <ndk@parity.io>",
+          "timestamp": "2026-12-04T13:10:27Z",
+          "tree_id": "ed0187e60c6a91af23b922c294a02e599fda603e",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/926b573c24e233f703d9d0f9a61f60c405bbb91d"
+        },
+        "date": 1796395894637,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 63559.5,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 52938.5,
+            "unit": "KiB"
+          },
+          {
+            "name": "approval-voting-parallel",
+            "value": 14.09957340925995,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting",
+            "value": 0.00002149527,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-1",
+            "value": 2.7243414147500014,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting/test-environment",
+            "value": 0.00002149527,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-3",
+            "value": 2.7092286848399985,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 4.660104874162805,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-gather-signatures",
+            "value": 0.005152615470000004,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution",
+            "value": 0.00002247047,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution/test-environment",
+            "value": 0.00002247047,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-2",
+            "value": 2.7556386561200004,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
+            "value": 0.844662887039954,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-0",
+            "value": 2.736034443160002,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-db",
+            "value": 2.324514707879993,
             "unit": "seconds"
           }
         ]
