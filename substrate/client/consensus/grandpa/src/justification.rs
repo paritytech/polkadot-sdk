@@ -210,7 +210,22 @@ impl<Block: BlockT> GrandpaJustification<Block> {
 					))
 				},
 				sp_consensus_grandpa::SignatureResult::OutdatedSet => {
-					return Err(ClientError::OutdatedJustification)
+					// Like `validate_commit` before, only a commit naming a quorum of current
+					// voters is outdated, anything else is bad.
+					let mut named = vec![false; voters.len().get()];
+					let mut weight = 0u64;
+					for signed in self.justification.commit.precommits.iter() {
+						let Some(voter) = voters.get(&signed.id) else { continue };
+						if !std::mem::replace(&mut named[voter.position()], true) {
+							weight += voter.weight().get();
+							if weight >= voters.threshold().get() {
+								return Err(ClientError::OutdatedJustification);
+							}
+						}
+					}
+					return Err(ClientError::BadJustification(
+						"outdated precommit in grandpa justification without a quorum".to_string(),
+					));
 				},
 				sp_consensus_grandpa::SignatureResult::Valid => {},
 			}
@@ -358,6 +373,7 @@ where
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use assert_matches::assert_matches;
 	use sp_consensus_grandpa::AuthoritySignature;
 	use sp_core::{ed25519, H256};
 	use sp_keyring::Ed25519Keyring;
@@ -397,9 +413,13 @@ mod tests {
 	}
 
 	fn signed(voter: Ed25519Keyring, target: &Header) -> SignedPrecommit {
+		signed_in(SET_ID, voter, target)
+	}
+
+	fn signed_in(set_id: u64, voter: Ed25519Keyring, target: &Header) -> SignedPrecommit {
 		let precommit = precommit(target);
 		let message = finality_grandpa::Message::Precommit(precommit.clone());
-		let payload = sp_consensus_grandpa::localized_payload(ROUND, SET_ID, &message);
+		let payload = sp_consensus_grandpa::localized_payload(ROUND, set_id, &message);
 		SignedPrecommit {
 			precommit,
 			signature: voter.sign(&payload).into(),
@@ -531,6 +551,42 @@ mod tests {
 		// Nor does a target whose route is missing a header.
 		just.justification.votes_ancestries.clear();
 		just.verify(SET_ID, &voters).unwrap_err();
+	}
+
+	#[test]
+	fn previous_set_justification_is_outdated_only_with_a_quorum() {
+		use Ed25519Keyring::{Alice, Bob, Charlie, Dave};
+
+		let headers = chain(1);
+		let voters = authorities(&[Alice, Bob, Charlie, Dave]);
+		let previous = [Alice, Bob, Charlie, Dave].map(|voter| signed(voter, &headers[1]));
+		assert_matches!(
+			justification(&headers[1], previous.to_vec(), vec![]).verify(SET_ID + 1, &voters),
+			Err(ClientError::OutdatedJustification)
+		);
+
+		let precommits = vec![signed(Alice, &headers[1]), signed_in(SET_ID + 1, Bob, &headers[1])];
+		assert_matches!(
+			justification(&headers[1], precommits, vec![]).verify(SET_ID + 1, &voters),
+			Err(ClientError::BadJustification(_))
+		);
+	}
+
+	#[test]
+	fn previous_set_justification_counts_only_current_voters() {
+		use Ed25519Keyring::{Alice, Bob, Charlie, Dave, Eve, Ferdie};
+
+		let headers = chain(1);
+		let previous = [Alice, Bob, Charlie, Dave].map(|voter| signed(voter, &headers[1]));
+		let just = justification(&headers[1], previous.to_vec(), vec![]);
+		assert_matches!(
+			just.verify(SET_ID + 1, &authorities(&[Alice, Bob, Charlie, Eve])),
+			Err(ClientError::OutdatedJustification)
+		);
+		assert_matches!(
+			just.verify(SET_ID + 1, &authorities(&[Alice, Bob, Eve, Ferdie])),
+			Err(ClientError::BadJustification(_))
+		);
 	}
 
 	#[test]
