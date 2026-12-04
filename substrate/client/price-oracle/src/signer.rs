@@ -86,7 +86,7 @@ mod tests {
 	use sc_keystore::LocalKeystore;
 	use sp_consensus_aura::sr25519::AuthorityId;
 	use sp_keystore::Keystore;
-	use sp_price_oracle::{Anchor, PairId, Price, Quote};
+	use sp_price_oracle::{PairId, Price, Quote};
 	use std::sync::Arc;
 
 	const KEY_TYPE: sp_core::crypto::KeyTypeId = sp_consensus_aura::sr25519::AuthorityPair::ID;
@@ -111,7 +111,7 @@ mod tests {
 
 	fn report() -> PriceReport {
 		PriceReport {
-			anchor: Anchor::new(7, 1_800_000_000_000),
+			anchor: 1_800_000_000_000,
 			quotes: vec![Quote { pair: PairId(1), price: Price::from_rational(4_206, 1_000) }],
 		}
 	}

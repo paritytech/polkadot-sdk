@@ -30,37 +30,34 @@ use scale_info::TypeInfo;
 use sp_arithmetic::{FixedPointNumber, FixedU128};
 use sp_runtime::RuntimeAppPublic;
 
-/// When a price report was made.
+/// When a report was made: the signer's clock at signing, in milliseconds since the Unix epoch.
+pub type Anchor = u64;
+
+/// The range of anchors accepted at a given time.
 ///
-/// Reports carry the height of the best block known to the signer and the signer's clock at
-/// signing time. The runtime orders the reports of a signer by both, block first, rejects reports
-/// anchored to a block ahead of its own, and expires votes once either the block or the time is
-/// too old.
-#[derive(
-	Clone,
-	Copy,
-	PartialEq,
-	Eq,
-	PartialOrd,
-	Ord,
-	Debug,
-	Encode,
-	Decode,
-	DecodeWithMemTracking,
-	MaxEncodedLen,
-	TypeInfo,
-)]
-pub struct Anchor {
-	/// Height of the signer's best block.
-	pub block: u32,
-	/// The signer's clock, in milliseconds since the Unix epoch.
-	pub timestamp_ms: u64,
+/// A report is accepted if its anchor is at most `max_report_age_ms` behind and at most
+/// `future_tolerance_ms` ahead of the time: the chain's time in the runtime, the node's clock on
+/// a node.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ReportWindow {
+	/// The oldest accepted anchor.
+	pub oldest_ms: u64,
+	/// The newest accepted anchor.
+	pub newest_ms: u64,
 }
 
-impl Anchor {
-	/// An anchor at `block` and `timestamp_ms`.
-	pub const fn new(block: u32, timestamp_ms: u64) -> Self {
-		Self { block, timestamp_ms }
+impl ReportWindow {
+	/// The window at `now_ms`.
+	pub const fn at(now_ms: u64, max_report_age_ms: u64, future_tolerance_ms: u64) -> Self {
+		Self {
+			oldest_ms: now_ms.saturating_sub(max_report_age_ms),
+			newest_ms: now_ms.saturating_add(future_tolerance_ms),
+		}
+	}
+
+	/// Returns `true` if `anchor` is within the window.
+	pub const fn contains(&self, anchor: Anchor) -> bool {
+		self.oldest_ms <= anchor && anchor <= self.newest_ms
 	}
 }
 
@@ -148,10 +145,10 @@ impl PairAggregate {
 pub struct Settings<Id> {
 	/// Keys whose reports are accepted.
 	pub signers: Vec<Id>,
-	/// Reports anchored more than this many blocks ago are ignored.
-	pub report_window: u32,
 	/// Reports signed more than this many milliseconds ago are ignored.
-	pub report_window_ms: u64,
+	pub max_report_age_ms: u64,
+	/// Reports signed more than this many milliseconds ahead are ignored.
+	pub future_tolerance_ms: u64,
 	/// Time between two ticks, in milliseconds.
 	pub tick_interval_ms: u32,
 }
@@ -161,10 +158,11 @@ pub struct Settings<Id> {
 /// Keeps report signatures distinct from any other signature made with the same key.
 pub const SIGNING_CONTEXT: &[u8; 12] = b"price-report";
 
-/// A set of prices published by an oracle node, anchored to one block height.
+/// A set of prices published by an oracle node, with the time it was signed.
 #[derive(Clone, PartialEq, Eq, Debug, Encode, Decode, DecodeWithMemTracking, TypeInfo)]
 pub struct PriceReport {
-	/// When the report was made.
+	/// The signer's clock when it build and signed the report, in milliseconds since the Unix
+	/// epoch. The later of two reports of a signer replaces the earlier one.
 	pub anchor: Anchor,
 	/// Prices for the pairs the node was able to price. Any subset of the pairs known to the
 	/// runtime, at most one quote per pair.
@@ -231,9 +229,25 @@ mod tests {
 		);
 	}
 
+	#[test]
+	fn report_window_bounds_age_and_lead() {
+		let window = ReportWindow::at(100_000, 30_000, 12_000);
+		assert_eq!(window, ReportWindow { oldest_ms: 70_000, newest_ms: 112_000 });
+		// Both bounds are inclusive.
+		assert!(!window.contains(69_999));
+		assert!(window.contains(70_000));
+		assert!(window.contains(100_000));
+		assert!(window.contains(112_000));
+		assert!(!window.contains(112_001));
+
+		// Neither bound wraps.
+		assert_eq!(ReportWindow::at(10, 30, 0), ReportWindow { oldest_ms: 0, newest_ms: 10 });
+		assert_eq!(ReportWindow::at(u64::MAX - 1, 0, 5).newest_ms, u64::MAX);
+	}
+
 	fn report() -> PriceReport {
 		PriceReport {
-			anchor: Anchor::new(1_000, 1_800_000_000_000),
+			anchor: 1_800_000_000_000,
 			quotes: vec![
 				Quote { pair: PairId(1), price: Price::from_rational(4_206, 1_000) },
 				Quote { pair: PairId(3), price: Price::from_rational(9_998, 10_000) },
@@ -272,7 +286,7 @@ mod tests {
 		assert!(!signed.verify_signature());
 
 		let mut signed = sign(&pair, report());
-		signed.report.anchor = Anchor::new(1_001, 1_800_000_000_000);
+		signed.report.anchor = 1_800_000_000_001;
 		assert!(!signed.verify_signature());
 	}
 

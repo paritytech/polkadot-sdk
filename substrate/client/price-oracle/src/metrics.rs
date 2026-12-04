@@ -236,8 +236,7 @@ impl Inner {
 					HistogramOpts::new(
 						"substrate_price_oracle_provided_report_age_seconds",
 						"Age of the reports this node provided for the blocks it built: its clock \
-						at that moment minus the timestamp of the report, which is the clock of \
-						the signer.",
+						at that moment minus the anchor of the report.",
 					)
 					.buckets(vec![
 						0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 20.0, 30.0, 60.0,

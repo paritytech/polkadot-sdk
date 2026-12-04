@@ -30,6 +30,7 @@ pub mod weights;
 
 use alloc::{collections::BTreeMap, vec::Vec};
 use codec::DecodeAll;
+use core::time::Duration;
 use frame_support::{
 	pallet_prelude::*,
 	traits::{PricePoint, PriceProvider, UnixTime},
@@ -40,7 +41,7 @@ use sp_price_oracle::{
 	inherents::{PriceOracleInherentDataExt, INHERENT_IDENTIFIER},
 	market::{Market, MarketId, QueryTag, VenueId},
 	runtime_api::{MarketOutput, ParseError, PricingState},
-	Anchor, PairAggregate, PairId, Price, SignedPriceReport,
+	Anchor, PairAggregate, PairId, Price, ReportWindow, SignedPriceReport,
 };
 use sp_runtime::{
 	traits::{BlockNumberProvider, SaturatedConversion},
@@ -71,7 +72,7 @@ pub type ProvidedBlockNumberOf<T> =
 pub struct Vote<Id> {
 	/// The signer.
 	pub signer: Id,
-	/// Anchor of the report the price was taken from: the signer's best block and clock.
+	/// The time mark when the report was built and signed.
 	pub anchor: Anchor,
 	/// The reported price.
 	pub price: Price,
@@ -82,39 +83,14 @@ pub struct Vote<Id> {
 	Clone, PartialEq, Eq, Debug, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, TypeInfo,
 )]
 pub struct Parameters {
-	/// Reports anchored more than this many blocks ago are ignored.
-	pub report_window: u32,
-	/// Reports signed more than this many milliseconds before the time of
-	/// [`Config::AnchorProvider`] are ignored.
-	pub report_window_ms: u64,
+	/// The maximum age of an anchor, in milliseconds, measured against [`Config::ChainTime`].
+	/// Reports with an older anchor are rejected, and votes with an older anchor are dropped.
+	pub max_report_age_ms: u64,
 	/// Minimum number of live votes, one per signer, for a pair to have a price. A vote is live
-	/// while it is within both `report_window` and `report_window_ms`.
+	/// while the age of its anchor is at most `max_report_age_ms`.
 	pub quorum: u32,
 	/// Time between two ticks of an oracle node, in milliseconds.
 	pub tick_interval_ms: u32,
-}
-
-/// Provides the current anchor, against which reports and votes are measured.
-///
-/// The block is the number of this chain's blocks, as oracle nodes read it from their best block.
-/// The time only ages votes. The closer to real time the better: a time running ahead makes votes
-/// expire that much early, a time lagging behind lets them count that much longer than
-/// `report_window_ms`. Unlike the block number, it should keep advancing while this chain stalls,
-/// so votes made before a stall expire after it.
-///
-/// Implemented for a pair of a [`BlockNumberProvider`] and a [`UnixTime`].
-pub trait AnchorProvider {
-	/// The current block and time.
-	fn current_anchor() -> Anchor;
-}
-
-impl<B: BlockNumberProvider, T: UnixTime> AnchorProvider for (B, T) {
-	fn current_anchor() -> Anchor {
-		Anchor {
-			block: B::current_block_number().saturated_into(),
-			timestamp_ms: T::now().as_millis().saturated_into(),
-		}
-	}
 }
 
 /// Settings of a registered pair.
@@ -200,8 +176,24 @@ pub mod pallet {
 		#[pallet::constant]
 		type MaxCrossRates: Get<u32>;
 
-		/// Provides the current block and time reports and votes are measured against.
-		type AnchorProvider: AnchorProvider;
+		/// The time the anchors of reports and votes are measured against.
+		///
+		/// The closer to real time the better. If it runs ahead, votes expire early. If it lags,
+		/// votes live longer and fresh reports may be rejected as ahead. It should keep advancing
+		/// while this chain stalls. Otherwise old votes are valid when the chain resumes.
+		///
+		/// Example: a parachain takes the time of the Relay Chain, derived from the slot of the
+		/// relay parent. The relay parent offset, the allowed ancestry and skipped relay slots can
+		/// make this time lag. The lag can be offset, fully or partly, by the implementation or
+		/// by [`Config::FutureTolerance`].
+		type ChainTime: UnixTime;
+
+		/// How far ahead of [`Config::ChainTime`] a report may be signed.
+		///
+		/// It covers how far the chain's time can lag behind the clocks of honest signers. It is
+		/// also the longest a signer can extend the life of its vote, by dating the report ahead.
+		#[pallet::constant]
+		type FutureTolerance: Get<Duration>;
 
 		/// Provides the block number stored with every price, marking its age.
 		///
@@ -338,10 +330,11 @@ pub mod pallet {
 	impl<T: Config> Pallet<T> {
 		/// Process the price reports collected by the block author.
 		///
-		/// Reports that are stale, from an unknown signer, or carry an invalid signature are
-		/// ignored. The votes of the remaining reports replace the votes of the same signers
-		/// anchored at the same or an earlier block, expired votes are dropped, and the price of
-		/// every pair with enough votes is recomputed.
+		/// A report is ignored if its anchor is outside of the accepted window, its signer is
+		/// unknown, or its signature is invalid.
+		///
+		/// Expired votes are dropped. Each accepted report replaces the signer's votes that have
+		/// the same or an earlier anchor. The price of every pair with enough votes is recomputed.
 		#[pallet::call_index(0)]
 		#[pallet::weight((
 			T::WeightInfo::process_reports(reports.len() as u32),
@@ -373,28 +366,30 @@ pub mod pallet {
 				);
 				return Ok(());
 			}
-			let anchor = T::AnchorProvider::current_anchor();
+			let now_ms = T::ChainTime::now().as_millis().saturated_into();
+			let future_tolerance_ms = T::FutureTolerance::get().as_millis().saturated_into();
+			let window = ReportWindow::at(now_ms, params.max_report_age_ms, future_tolerance_ms);
 			let total = reports.len() as u32;
+			let accepted = Self::filter_reports(reports, window);
 
-			let accepted = Self::filter_reports(reports, anchor, &params);
 			Self::deposit_event(Event::ReportsProcessed {
 				accepted: accepted.len() as u32,
 				rejected: total - accepted.len() as u32,
 			});
 
-			Self::apply_votes(accepted, anchor, &params);
+			Self::apply_votes(accepted, window, &params);
 			Ok(())
 		}
 
 		/// Set the parameters. Reports are processed once they are set.
 		///
-		/// `report_window`, `report_window_ms` and `quorum` must be at least one.
+		/// `max_report_age_ms` and `quorum` must be at least one.
 		#[pallet::call_index(1)]
 		#[pallet::weight(T::WeightInfo::set_parameters())]
 		pub fn set_parameters(origin: OriginFor<T>, params: Parameters) -> DispatchResult {
 			T::AdminOrigin::ensure_origin(origin)?;
 			ensure!(
-				params.report_window >= 1 && params.report_window_ms >= 1 && params.quorum >= 1,
+				params.max_report_age_ms >= 1 && params.quorum >= 1,
 				Error::<T>::InvalidParameters
 			);
 			Params::<T>::put(&params);
@@ -564,16 +559,16 @@ pub mod pallet {
 impl<T: Config> Pallet<T> {
 	/// The active markets in wire form, as served to the oracle nodes.
 	///
-	/// The rules an oracle node follows: the signers and, while [`Params`] is set, the report
-	/// window and tick interval.
+	/// The rules an oracle node follows: the signers, the future tolerance, the maximum report age
+	/// and the tick interval.
 	///
 	/// Backs [`PriceOracleApi::settings`](sp_price_oracle::runtime_api::PriceOracleApi::settings).
 	pub fn settings() -> sp_price_oracle::Settings<T::SignerId> {
 		let params = Params::<T>::get();
 		sp_price_oracle::Settings {
 			signers: T::Signers::signers(),
-			report_window: params.as_ref().map_or(0, |p| p.report_window),
-			report_window_ms: params.as_ref().map_or(0, |p| p.report_window_ms),
+			max_report_age_ms: params.as_ref().map_or(0, |p| p.max_report_age_ms),
+			future_tolerance_ms: T::FutureTolerance::get().as_millis().saturated_into(),
 			tick_interval_ms: params.as_ref().map_or(0, |p| p.tick_interval_ms),
 		}
 	}
@@ -687,36 +682,31 @@ impl<T: Config> PriceProvider for Pallet<T> {
 	}
 }
 
-/// Whether a report or vote anchored at `anchor` counts at `current`.
-///
-/// Its block must not be ahead of the current block, and must be within `report_window` of it.
-/// Its timestamp must be within `report_window_ms` of the current time. A timestamp ahead of the
-/// current time is not rejected: the chain's time may lag behind the signer's clock, and the
-/// block window bounds how long such a vote counts.
-fn is_live(anchor: Anchor, current: Anchor, params: &Parameters) -> bool {
-	anchor.block <= current.block &&
-		current.block - anchor.block <= params.report_window &&
-		current.timestamp_ms.saturating_sub(anchor.timestamp_ms) <= params.report_window_ms
-}
-
 impl<T: Config> Pallet<T> {
-	/// Drop reports that are stale, from an unknown signer, with more quotes than registered
-	/// pairs, wrongly signed, or superseded by a later report of the same signer in the same
-	/// batch. At equal anchors the later one wins.
+	/// The reports of `reports` to apply: at most one per signer.
+	///
+	/// A report is dropped if:
+	/// - its anchor is outside `window`,
+	/// - its signer is unknown,
+	/// - its quotes outnumber the registered pairs,
+	/// - its signature is invalid.
+	///
+	/// If a signer has several reports, only the one with the latest anchor is kept. If the
+	/// anchors are equal, the last of them in `reports` is kept.
 	fn filter_reports(
 		reports: Vec<SignedPriceReportOf<T>>,
-		current: Anchor,
-		params: &Parameters,
+		window: ReportWindow,
 	) -> Vec<SignedPriceReportOf<T>> {
 		let signers = T::Signers::signers();
 		let max_quotes = Pairs::<T>::count() as usize;
 		let mut latest: BTreeMap<T::SignerId, SignedPriceReportOf<T>> = BTreeMap::new();
 
 		for report in reports {
-			if !is_live(report.report.anchor, current, params) {
+			if !window.contains(report.report.anchor) {
 				log::debug!(
 					target: LOG_TARGET,
-					"Stale report anchored at {:?}, current anchor {current:?}",
+					"Report of {:?} with anchor {}, outside {window:?}",
+					report.signer,
 					report.report.anchor,
 				);
 				continue;
@@ -751,14 +741,18 @@ impl<T: Config> Pallet<T> {
 	}
 
 	/// Drop expired votes, merge the votes of `reports` into storage, and recompute prices.
-	fn apply_votes(reports: Vec<SignedPriceReportOf<T>>, current: Anchor, params: &Parameters) {
+	fn apply_votes(
+		reports: Vec<SignedPriceReportOf<T>>,
+		window: ReportWindow,
+		params: &Parameters,
+	) {
 		let mut votes: BTreeMap<PairId, BoundedVec<Vote<T::SignerId>, T::MaxSigners>> =
 			Votes::<T>::iter().collect();
 		let stored = votes.clone();
 
 		// Prune first, so expired votes never take the room of new ones.
 		for pair_votes in votes.values_mut() {
-			pair_votes.retain(|v| is_live(v.anchor, current, params));
+			pair_votes.retain(|v| window.contains(v.anchor));
 		}
 
 		for report in reports {

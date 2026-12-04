@@ -46,11 +46,10 @@ block author ──▶ process_reports ──filter, vote, median──▶ Price
   DOT/USDT * USDT/USD.
 - **Signer**: a key whose reports the pallet accepts. The set of signers comes from the runtime,
   typically the block producers.
-- **Report**: the pair prices one signer computed in one pass over the markets, signed and
-  anchored.
-- **Anchor**: when a report was made: the height of the signer's best block and the signer's
-  clock. Of two reports of a signer, the one with the higher block is newer, and at the same block
-  the one with the later time. Anchors also expire old reports.
+- **Report**: the pair prices one signer computed in one pass over the markets, signed together
+  with an anchor.
+- **Anchor**: when a report was made: the signer's clock at signing. Of two reports of a signer,
+  the one with the later anchor is newer. Anchors also expire old reports.
 - **Vote**: the latest price one signer reported for one pair. A pair holds at most one vote per
   signer.
 - **Quorum**: what a pair needs to have a price. There are two. The market quorum of a pair is the
@@ -59,18 +58,19 @@ block author ──▶ process_reports ──filter, vote, median──▶ Price
 
 ## How it works
 
-1. An oracle node reads the accepted signers, the report window, the tick interval and the active
-   markets from the runtime, and fetches the queries of every market.
+1. An oracle node reads the accepted signers, how old and how far ahead a report may be, the
+   tick interval and the active markets from the runtime, and fetches the queries of every
+   market.
 2. The node prices each market and aggregates the market prices into pair prices through the
    runtime APIs, so the rules are the runtime's and governance changes them without a node
    release.
-3. The node signs the pair prices as a report anchored to its best block and its clock, and sends it
-   to the nodes authoring next.
+3. The node signs the pair prices as a report with its clock as the anchor, and sends it to
+   the nodes authoring next.
 4. A block author includes the reports it collected as an inherent. The inherent never rejects a
    block: if it fails, the block keeps no oracle update.
-5. The pallet drops reports that are stale, from an unknown signer, with more quotes than
-   registered pairs or wrongly signed, replaces each signer's vote with its newer one, and
-   publishes the median of every pair with enough votes.
+5. The pallet drops reports that are too old or signed too far ahead, from an unknown signer,
+   with more quotes than registered pairs or wrongly signed, replaces each signer's vote with
+   its newer one, and publishes the median of every pair with enough votes.
 
 The runtime APIs are `PriceOracleApi` of `sp-price-oracle`. A runtime implements them with the
 pallet's `settings`, `latest_anchors`, `active_markets`, `parse_market` and `aggregate_markets`.
@@ -88,7 +88,7 @@ set_pair(USDT_USD, PairConfig { market_quorum: 2 })
 set_pair(DOT_USD, PairConfig { market_quorum: 3 })
 set_cross_rates(DOT_USD, [(DOT_USDT, USDT_USD)])    // DOT/USD = DOT/USDT * USDT/USD
 set_market(0, StoredMarket { venue: BINANCE, pair: DOT_USDT, pricing, active: true })
-set_parameters(Parameters { report_window, report_window_ms, quorum, tick_interval_ms })
+set_parameters(Parameters { max_report_age_ms, quorum, tick_interval_ms })
 ```
 
 Nothing is reported or published until the parameters are set.
@@ -151,22 +151,21 @@ block it builds, possibly with none. It is an operational inherent, not a mandat
 without it is valid, and processing happens at most once per block.
 Nothing is processed while `Params` is unset or processing is paused. A report is ignored if it
 is not live, if its signer is not in `Signers::signers()`, or if its signature does not verify.
-Of several reports of one signer in a block, the one with the highest anchor is kept. At equal
+Of several reports from one signer in a block, the one with the latest anchor is kept. At equal
 anchors the later one in the block wins.
 
-A report or vote is live while:
+A report or vote is live while its anchor `T` is within two bounds of the chain's time `C`,
+the time of `ChainTime`:
 
-- its block is not ahead of the current block of `AnchorProvider`, and at most `report_window`
-  blocks behind it;
-- its timestamp is at most `report_window_ms` behind the current time of `AnchorProvider`.
+- `C - T <= max_report_age_ms`: it is not too old. `max_report_age_ms` is one of `Params`.
+- `T - C <= FutureTolerance`: it is not signed too far ahead. `FutureTolerance` is a constant of
+  the runtime.
 
-A timestamp ahead of the chain's time is accepted: the chain's time may lag behind the signer's
-clock, and the block window bounds how long such a vote counts. The chain's time only ages votes: running
-ahead of real time expires them early, lagging behind lets them count longer. It keeps advancing
-while this chain stalls, so votes made before a stall expire after it.
+The chain's time is not the signer's clock. It can lag behind real time, so a fresh report can
+be ahead of it, and `FutureTolerance` has to cover that lag.
 
-Each quote of an accepted report becomes the signer's vote for that pair, replacing an older or
-equally anchored vote. Votes that are no longer live are dropped. A pair with at least
+Each quote of an accepted report becomes the signer's vote for that pair, replacing a vote with
+an older or equal anchor. Votes that are no longer live are dropped. A pair with at least
 the signer `quorum` of `Params` gets the median as its price, stamped with the current block
 number of `BlockNumberProvider` and the number of votes. When the price differs from the stored
 one, `PriceUpdated` is emitted and `OnPriceUpdate` is called, unless publishing is paused. The

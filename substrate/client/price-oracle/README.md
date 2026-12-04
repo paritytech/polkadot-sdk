@@ -46,8 +46,8 @@ the stall carries them.
 The tick interval comes from the runtime, re-read every tick so a governance change takes
 effect without restart, with a floor of 500 ms.
 
-1. **Read** the signers, the report windows, the tick interval and the active markets at the
-   best block.
+1. **Read** the signers, how old and how far ahead a report may be, the tick interval and the
+   active markets at the best block.
 2. **Fetch** all queries of all markets concurrently, under one tick deadline of the tick
    interval minus 200 ms. Each request has its own timeout and response size cap. A market
    whose queries did not all succeed by the deadline is dropped for this tick. A market that
@@ -58,8 +58,7 @@ effect without restart, with a floor of 500 ms.
    the runtime returned last tick. It returns every registered pair with its inputs, quorum, price
    if it has one, a note, and the state for the next tick. The node keeps the state in memory
    for the next tick only, without reading it.
-5. **Sign** a `PriceReport` with the local key, anchored to the best block number and the
-   node's clock at signing.
+5. **Sign** a `PriceReport` with the local key, with the node's clock at signing as its anchor.
 6. **Publish**: insert into the pool and send to the recipients.
 
 A tick is skipped while the node is major syncing, while the previous tick is still running,
@@ -106,34 +105,36 @@ discovery, so the runtime must return its authority discovery keys in authoring 
 `cumulus-client-collator-discovery` requires.
 
 Every incoming message is validated. A message is rejected, and the sending peer's reputation
-lowered, if it does not decode, is anchored before a window, comes from a signer outside the
-accepted set, is not newer than the report the pool holds of that signer, or carries an invalid
-signature, in that order, so the signature is checked last and a replayed report never reaches
-it. Anything else is pooled and rewarded.
+lowered, if it does not decode, is too old or signed too far ahead, comes from a signer outside
+the accepted set, is not newer than the report the pool holds of that signer, or carries an
+invalid signature, in that order, so the signature is checked last and a replayed report never
+reaches it. Anything else is pooled and rewarded.
 
-A report is within the windows if its block is at most `report_window` behind the tick's block
-and its timestamp at most `report_window_ms` behind the node's clock. Blocks and timestamps ahead
-are accepted: a peer may be ahead of this node, and the runtime rejects blocks ahead of the block
-including them. The node's clock is used rather than the chain's time, which lags behind. The signer
-set, the tick's block and the windows form a snapshot the tick loop replaces once per tick, so
-validation never calls the runtime on the network path.
+A report is within the window if its anchor is at most `max_report_age_ms` behind the node's
+clock and at most `future_tolerance_ms` ahead of it. Both values come from `settings`. The
+node's clock is used rather than the chain's time, which may lags behind; the runtime applies the
+same two bounds against the chain's time when a block includes the report. The signer set and
+the two bounds form a snapshot the tick loop replaces once per tick, so validation never calls
+the runtime on the network path.
 
 ## Pool
 
 `ReportPool` holds one report per signer, shared by the tick loop and the inherent data provider.
-A report replaces the signer's previous one if its anchor is greater or equal, comparing blocks
-first, then timestamps: at equal anchors the last received wins. The tick loop prunes reports that
-fell out of either window. Reading for a block removes nothing, so a report not included in one
-block stays available for the next.
+A report replaces the signer's previous one if its anchor is later or equal: at equal
+anchors the last received wins. The tick loop prunes reports that fell out of the window.
+Reading for a block removes nothing, so a report not included in one block stays available for
+the next.
 
 ## Inherent data
 
-For the block on `parent`, the provider reads the parent's height, `settings` and
-`latest_anchors` at the parent, and takes every pooled report anchored within the block window
-of the block being built and within the time window of the node's clock, except those anchored
-before the signer's vote already on chain. The clock filter is stricter than the runtime after a
-relay chain stall, when the chain's time still shows the time before it. If the header or the API
-is unavailable, the block is authored without oracle data.
+To build a block on `parent`, the provider reads `settings` and `latest_anchors` at `parent`.
+It takes every pooled report whose anchor is within the window around the node's clock, and
+skips a report that is older than the signer's vote already on chain.
+
+The runtime checks the same window against the chain's time, not the node's clock, so the two
+checks can disagree.
+
+If the API is unavailable, the block is authored without oracle data.
 
 ## Signing
 

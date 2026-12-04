@@ -16,8 +16,8 @@
 // limitations under the License.
 
 //! Tests of when reports are processed, which of them are accepted, how reports and votes are
-//! anchored and expired, how votes become prices, what a pause stops, what the admin calls
-//! check, and what the runtime API gives the nodes.
+//! ordered and expired by their anchors, how votes become prices, what a pause stops, what
+//! the admin calls check, and what the runtime API gives the nodes.
 
 use crate::{self as pallet_price_oracle, *};
 use core::{
@@ -27,6 +27,7 @@ use core::{
 use frame_support::{
 	assert_noop, assert_ok, derive_impl,
 	dispatch::GetDispatchInfo,
+	parameter_types,
 	traits::{ConstU32, Hooks},
 };
 use sp_price_oracle::{PriceReport, Quote};
@@ -102,7 +103,8 @@ impl Config for Test {
 	type MaxSigners = ConstU32<10>;
 	type MarketPricing = order_book::OrderBookPricing;
 	type MaxCrossRates = ConstU32<4>;
-	type AnchorProvider = (System, ChainTime);
+	type ChainTime = ChainTime;
+	type FutureTolerance = FutureTolerance;
 	type BlockNumberProvider = System;
 	type AdminOrigin = frame_system::EnsureRoot<u64>;
 	type OnPriceUpdate = RecordPriceUpdates;
@@ -124,8 +126,13 @@ const BOOK_JSON: &[u8] = br#"{"bids": [["4", "10"]], "asks": [["5", "10"]]}"#;
 const TRADES_JSON: &[u8] = br#"[{"time": 1800000000000}]"#;
 /// Chain time at the start of every test.
 const START_MS: u64 = 1_800_000_000_000;
+/// How far ahead of the chain time a report may be signed.
+const FUTURE_TOLERANCE_MS: u64 = 12_000;
+parameter_types! {
+	pub const FutureTolerance: Duration = Duration::from_millis(FUTURE_TOLERANCE_MS);
+}
 const PARAMS: Parameters =
-	Parameters { report_window: 10, report_window_ms: 30_000, quorum: 1, tick_interval_ms: 2_000 };
+	Parameters { max_report_age_ms: 30_000, quorum: 1, tick_interval_ms: 2_000 };
 
 fn new_test_ext() -> sp_io::TestExternalities {
 	let storage = frame_system::GenesisConfig::<Test>::default().build_storage().unwrap();
@@ -147,7 +154,7 @@ fn new_test_ext() -> sp_io::TestExternalities {
 	ext
 }
 
-/// A report of `signer` at `anchor`, quoting a price for each of the given pairs.
+/// A report of `signer` with `anchor`, quoting a price for each of the given pairs.
 fn report_quotes(
 	signer: u64,
 	anchor: Anchor,
@@ -165,8 +172,9 @@ fn report_quotes(
 	SignedPriceReport { report, signer, signature }
 }
 
-fn report(signer: u64, block: u32, timestamp_ms: u64, price: u128) -> SignedPriceReportOf<Test> {
-	report_quotes(signer, Anchor::new(block, timestamp_ms), &[(PAIR, price as u32)])
+/// A report of `signer` with `anchor`, quoting `price` for [`PAIR`].
+fn report(signer: u64, anchor: Anchor, price: u128) -> SignedPriceReportOf<Test> {
+	report_quotes(signer, anchor, &[(PAIR, price as u32)])
 }
 
 /// A market of `pair` on [`VENUE`], with a query for its order book and one for its trades. The
@@ -244,60 +252,55 @@ fn take_events() -> Vec<Event<Test>> {
 }
 
 /// The anchors of the votes for [`PAIR`], by signer.
-fn votes() -> Vec<(u64, Anchor)> {
+fn votes() -> Vec<(u64, u64)> {
 	Votes::<Test>::get(PAIR).into_iter().map(|v| (v.signer.0, v.anchor)).collect()
 }
 
 #[test]
-fn reports_within_both_windows_are_accepted() {
+fn reports_within_the_window_are_accepted() {
 	new_test_ext().execute_with(|| {
 		process(vec![
-			// The current block and time.
-			report(1, 100, START_MS, 4),
-			// The oldest block and time still accepted.
-			report(2, 90, START_MS - 30_000, 4),
+			// Signed at the chain time.
+			report(1, START_MS, 4),
+			// The oldest anchor still accepted.
+			report(2, START_MS - 30_000, 4),
+			// The anchor furthest ahead still accepted.
+			report(3, START_MS + FUTURE_TOLERANCE_MS, 4),
 		]);
 		assert_eq!(
 			votes(),
-			vec![(1, Anchor::new(100, START_MS)), (2, Anchor::new(90, START_MS - 30_000))]
+			vec![(1, START_MS), (2, START_MS - 30_000), (3, START_MS + FUTURE_TOLERANCE_MS)]
 		);
 	});
 }
 
 #[test]
-fn reports_outside_a_window_are_rejected() {
+fn reports_outside_the_window_are_rejected() {
 	new_test_ext().execute_with(|| {
 		process(vec![
-			// One block too old.
-			report(1, 89, START_MS, 4),
 			// One millisecond too old.
-			report(2, 100, START_MS - 30_001, 4),
+			report(1, START_MS - 30_001, 4),
+			// One millisecond too far ahead.
+			report(2, START_MS + FUTURE_TOLERANCE_MS + 1, 4),
 		]);
 		assert!(votes().is_empty());
+		assert!(take_events().contains(&Event::ReportsProcessed { accepted: 0, rejected: 2 }));
 	});
 }
 
 #[test]
-fn reports_ahead_of_the_block_are_rejected_but_not_ahead_of_the_time() {
+fn a_vote_signed_ahead_lives_that_much_longer() {
 	new_test_ext().execute_with(|| {
-		process(vec![
-			// A block ahead of the chain: rejected.
-			report(1, 101, START_MS, 4),
-			// A timestamp ahead of the chain time: the chain time may lag behind the signer's
-			// clock, so it is accepted.
-			report(2, 100, START_MS + 60_000, 4),
-		]);
-		assert_eq!(votes(), vec![(2, Anchor::new(100, START_MS + 60_000))]);
-	});
-}
-
-#[test]
-fn a_timestamp_ahead_does_not_outlive_the_block_window() {
-	new_test_ext().execute_with(|| {
-		process(vec![report(1, 100, START_MS + 60_000, 4)]);
-		assert_eq!(votes().len(), 1);
-		// Eleven blocks later the vote is out of the block window, whatever its timestamp.
-		System::set_block_number(111);
+		let signed_at = START_MS + FUTURE_TOLERANCE_MS;
+		process(vec![report(1, signed_at, 4)]);
+		// The vote reaches its maximum age that much later than one signed at the chain time.
+		System::set_block_number(101);
+		set_now(signed_at + 30_000);
+		process(vec![]);
+		assert_eq!(votes(), vec![(1, signed_at)]);
+		// One millisecond later it is expired.
+		System::set_block_number(102);
+		set_now(signed_at + 30_001);
 		process(vec![]);
 		assert!(votes().is_empty());
 	});
@@ -306,7 +309,7 @@ fn a_timestamp_ahead_does_not_outlive_the_block_window() {
 #[test]
 fn votes_expire_by_time_while_the_chain_stalls() {
 	new_test_ext().execute_with(|| {
-		process(vec![report(1, 100, START_MS, 4)]);
+		process(vec![report(1, START_MS, 4)]);
 		assert!(Prices::<Test>::get(PAIR).is_some());
 		// The chain stalls for a minute: one block later, the chain time moved on.
 		System::set_block_number(101);
@@ -317,42 +320,34 @@ fn votes_expire_by_time_while_the_chain_stalls() {
 }
 
 #[test]
-fn reports_are_ordered_by_block_then_timestamp() {
+fn reports_are_ordered_by_anchor() {
 	new_test_ext().execute_with(|| {
-		process(vec![report(1, 99, START_MS, 4)]);
-		// Same block, later timestamp: replaces.
+		let price = || Prices::<Test>::get(PAIR).map(|p| p.price);
+		process(vec![report(1, START_MS, 4)]);
+		// A later anchor replaces.
 		System::set_block_number(101);
-		process(vec![report(1, 99, START_MS + 1_000, 5)]);
-		assert_eq!(votes(), vec![(1, Anchor::new(99, START_MS + 1_000))]);
-		// Same block, earlier timestamp: ignored.
+		process(vec![report(1, START_MS + 1_000, 5)]);
+		assert_eq!(votes(), vec![(1, START_MS + 1_000)]);
+		assert_eq!(price(), Some(Price::from_u32(5)));
+		// An earlier anchor is ignored.
 		System::set_block_number(102);
-		process(vec![report(1, 99, START_MS + 500, 6)]);
-		assert_eq!(votes(), vec![(1, Anchor::new(99, START_MS + 1_000))]);
-		// Later block, earlier timestamp: replaces, the block comes first.
+		process(vec![report(1, START_MS + 500, 6)]);
+		assert_eq!(votes(), vec![(1, START_MS + 1_000)]);
+		assert_eq!(price(), Some(Price::from_u32(5)));
+		// An equal anchor replaces.
 		System::set_block_number(103);
-		process(vec![report(1, 100, START_MS + 200, 7)]);
-		assert_eq!(votes(), vec![(1, Anchor::new(100, START_MS + 200))]);
+		process(vec![report(1, START_MS + 1_000, 7)]);
+		assert_eq!(votes(), vec![(1, START_MS + 1_000)]);
+		assert_eq!(price(), Some(Price::from_u32(7)));
 	});
 }
 
 #[test]
-fn the_time_window_must_be_set() {
-	new_test_ext().execute_with(|| {
-		assert_noop!(
-			PriceOracle::set_parameters(
-				RuntimeOrigin::root(),
-				Parameters { report_window_ms: 0, ..PARAMS }
-			),
-			Error::<Test>::InvalidParameters
-		);
-	});
-}
-
-#[test]
-fn settings_carry_both_windows() {
+fn settings_carry_the_report_bounds() {
 	new_test_ext().execute_with(|| {
 		let settings = PriceOracle::settings();
-		assert_eq!((settings.report_window, settings.report_window_ms), (10, 30_000));
+		assert_eq!(settings.max_report_age_ms, 30_000);
+		assert_eq!(settings.future_tolerance_ms, FUTURE_TOLERANCE_MS);
 	});
 }
 
@@ -360,11 +355,7 @@ fn settings_carry_both_windows() {
 fn price_is_the_median_of_the_votes() {
 	new_test_ext().execute_with(|| {
 		// The median is neither the mean (6) nor the price of the last report.
-		process(vec![
-			report(1, 100, START_MS, 5),
-			report(2, 100, START_MS, 9),
-			report(3, 100, START_MS, 4),
-		]);
+		process(vec![report(1, START_MS, 5), report(2, START_MS, 9), report(3, START_MS, 4)]);
 		assert_eq!(
 			Prices::<Test>::get(PAIR),
 			Some(PricePoint { price: Price::from_u32(5), updated_at: 100, signers: 3 })
@@ -380,12 +371,12 @@ fn no_price_below_quorum() {
 			Parameters { quorum: 2, ..PARAMS }
 		));
 		// One vote of the two needed: the vote is kept, the pair is not priced.
-		process(vec![report(1, 100, START_MS, 5)]);
-		assert_eq!(votes(), vec![(1, Anchor::new(100, START_MS))]);
+		process(vec![report(1, START_MS, 5)]);
+		assert_eq!(votes(), vec![(1, START_MS)]);
 		assert_eq!(Prices::<Test>::get(PAIR), None);
 		// The vote of a second signer completes the quorum.
 		System::set_block_number(101);
-		process(vec![report(2, 101, START_MS, 7)]);
+		process(vec![report(2, START_MS, 7)]);
 		assert_eq!(
 			Prices::<Test>::get(PAIR),
 			Some(PricePoint { price: Price::from_u32(6), updated_at: 101, signers: 2 })
@@ -400,11 +391,11 @@ fn signer_counts_once_towards_quorum() {
 			RuntimeOrigin::root(),
 			Parameters { quorum: 2, ..PARAMS }
 		));
-		process(vec![report(1, 100, START_MS, 5)]);
+		process(vec![report(1, START_MS, 5)]);
 		// A second report of the same signer replaces its vote instead of adding one.
 		System::set_block_number(101);
-		process(vec![report(1, 101, START_MS, 7)]);
-		assert_eq!(votes(), vec![(1, Anchor::new(101, START_MS))]);
+		process(vec![report(1, START_MS, 7)]);
+		assert_eq!(votes(), vec![(1, START_MS)]);
 		assert_eq!(Prices::<Test>::get(PAIR), None);
 	});
 }
@@ -412,15 +403,11 @@ fn signer_counts_once_towards_quorum() {
 #[test]
 fn newer_vote_moves_the_median() {
 	new_test_ext().execute_with(|| {
-		process(vec![
-			report(1, 100, START_MS, 5),
-			report(2, 100, START_MS, 9),
-			report(3, 100, START_MS, 4),
-		]);
+		process(vec![report(1, START_MS, 5), report(2, START_MS, 9), report(3, START_MS, 4)]);
 		assert_eq!(Prices::<Test>::get(PAIR).map(|p| p.price), Some(Price::from_u32(5)));
 		// Signer 3 moves from below the median to above it: the votes are now 5, 9 and 10.
 		System::set_block_number(101);
-		process(vec![report(3, 101, START_MS, 10)]);
+		process(vec![report(3, START_MS, 10)]);
 		assert_eq!(
 			Prices::<Test>::get(PAIR),
 			Some(PricePoint { price: Price::from_u32(9), updated_at: 101, signers: 3 })
@@ -437,14 +424,14 @@ fn on_price_update_is_called_only_when_price_changes() {
 
 		// Signer 1 reports the first price. `PriceUpdated` is emitted and `OnPriceUpdate` is
 		// called.
-		process(vec![report(1, 100, START_MS, 5)]);
+		process(vec![report(1, START_MS, 5)]);
 		assert_eq!(take_events(), vec![processed.clone(), updated(5)]);
 		assert_eq!(take_price_updates(), vec![(PAIR, Price::from_u32(5))]);
 
 		// Signer 1 reports the same price in the next block. `PriceUpdated` is not emitted and
 		// `OnPriceUpdate` is not called, but `updated_at` is set to the current block.
 		System::set_block_number(101);
-		process(vec![report(1, 101, START_MS, 5)]);
+		process(vec![report(1, START_MS, 5)]);
 		assert_eq!(take_events(), vec![processed.clone()]);
 		assert_eq!(take_price_updates(), vec![]);
 		assert_eq!(
@@ -455,7 +442,7 @@ fn on_price_update_is_called_only_when_price_changes() {
 		// Signer 1 reports a different price. `PriceUpdated` is emitted and `OnPriceUpdate` is
 		// called again.
 		System::set_block_number(102);
-		process(vec![report(1, 102, START_MS, 7)]);
+		process(vec![report(1, START_MS, 7)]);
 		assert_eq!(take_events(), vec![processed, updated(7)]);
 		assert_eq!(take_price_updates(), vec![(PAIR, Price::from_u32(7))]);
 		assert_eq!(
@@ -481,8 +468,8 @@ fn pairs_are_priced_independently() {
 		// Signer 1 quotes both pairs, signer 2 only `PAIR`. `PAIR` has two votes and a price,
 		// `PAIR_B` has one vote and no price.
 		process(vec![
-			report_quotes(1, Anchor::new(100, START_MS), &[(PAIR, 5), (PAIR_B, 20)]),
-			report_quotes(2, Anchor::new(100, START_MS), &[(PAIR, 7)]),
+			report_quotes(1, START_MS, &[(PAIR, 5), (PAIR_B, 20)]),
+			report_quotes(2, START_MS, &[(PAIR, 7)]),
 		]);
 		assert_eq!(
 			Prices::<Test>::get(PAIR),
@@ -494,7 +481,7 @@ fn pairs_are_priced_independently() {
 		// Signer 2 quotes only `PAIR_B` in the next block. `PAIR_B` gets a price, and the price
 		// of `PAIR` still comes from the two votes of block 100.
 		System::set_block_number(101);
-		process(vec![report_quotes(2, Anchor::new(101, START_MS), &[(PAIR_B, 30)])]);
+		process(vec![report_quotes(2, START_MS, &[(PAIR_B, 30)])]);
 		assert_eq!(
 			Prices::<Test>::get(PAIR_B),
 			Some(PricePoint { price: Price::from_u32(25), updated_at: 101, signers: 2 })
@@ -509,30 +496,31 @@ fn pairs_are_priced_independently() {
 #[test]
 fn expired_votes_drop_out_of_the_median() {
 	new_test_ext().execute_with(|| {
-		// The vote of signer 1 is anchored five blocks before the other two.
+		// The vote of signer 1 is signed 15 s before the other two.
 		process(vec![
-			report(1, 95, START_MS, 4),
-			report(2, 100, START_MS, 6),
-			report(3, 100, START_MS, 10),
+			report(1, START_MS - 15_000, 4),
+			report(2, START_MS, 6),
+			report(3, START_MS, 10),
 		]);
 		assert_eq!(
 			Prices::<Test>::get(PAIR),
 			Some(PricePoint { price: Price::from_u32(6), updated_at: 100, signers: 3 })
 		);
 
-		// At block 106 the vote of signer 1 is out of the block window. The price is the median
-		// of the two votes left.
+		// At block 106 the vote of signer 1 is older than `max_report_age_ms`. The price is the
+		// median of the two votes left.
 		System::set_block_number(106);
+		set_now(START_MS + 15_001);
 		process(vec![]);
-		assert_eq!(votes(), vec![(2, Anchor::new(100, START_MS)), (3, Anchor::new(100, START_MS))]);
+		assert_eq!(votes(), vec![(2, START_MS), (3, START_MS)]);
 		assert_eq!(
 			Prices::<Test>::get(PAIR),
 			Some(PricePoint { price: Price::from_u32(8), updated_at: 106, signers: 2 })
 		);
 
-		// At block 111 the other two are out of the window as well, and the pair has no entry in
-		// `Votes`.
+		// At block 111 the other two are too old as well, and the pair has no entry in `Votes`.
 		System::set_block_number(111);
+		set_now(START_MS + 30_001);
 		process(vec![]);
 		assert!(!Votes::<Test>::contains_key(PAIR));
 	});
@@ -545,20 +533,22 @@ fn price_stays_after_quorum_is_lost() {
 			RuntimeOrigin::root(),
 			Parameters { quorum: 2, ..PARAMS }
 		));
-		// The vote of signer 1 is anchored five blocks before the vote of signer 2.
-		process(vec![report(1, 95, START_MS, 4), report(2, 100, START_MS, 6)]);
+		// The vote of signer 1 is signed 15 s before the vote of signer 2.
+		process(vec![report(1, START_MS - 15_000, 4), report(2, START_MS, 6)]);
 		let price = PricePoint { price: Price::from_u32(5), updated_at: 100, signers: 2 };
 		assert_eq!(Prices::<Test>::get(PAIR), Some(price));
 
-		// At block 106 the vote of signer 1 is out of the block window, leaving one vote of the
-		// two needed. The price is not computed again and stays as it was at block 100.
+		// At block 106 the vote of signer 1 is older than `max_report_age_ms`, leaving one vote
+		// of the two needed. The price is not computed again and stays as it was at block 100.
 		System::set_block_number(106);
+		set_now(START_MS + 15_001);
 		process(vec![]);
-		assert_eq!(votes(), vec![(2, Anchor::new(100, START_MS))]);
+		assert_eq!(votes(), vec![(2, START_MS)]);
 		assert_eq!(Prices::<Test>::get(PAIR), Some(price));
 
 		// At block 111 no votes are left. The price still stays, and consumers still read it.
 		System::set_block_number(111);
+		set_now(START_MS + 30_001);
 		process(vec![]);
 		assert!(votes().is_empty());
 		assert_eq!(Prices::<Test>::get(PAIR), Some(price));
@@ -576,7 +566,7 @@ fn on_price_update_is_called_after_all_prices_are_written() {
 		));
 		// Signer 1 quotes both pairs in one report. Both get a price in block 100, so
 		// `OnPriceUpdate` is called twice, first for `PAIR` and then for `PAIR_B`.
-		process(vec![report_quotes(1, Anchor::new(100, START_MS), &[(PAIR, 5), (PAIR_B, 20)])]);
+		process(vec![report_quotes(1, START_MS, &[(PAIR, 5), (PAIR_B, 20)])]);
 		let both_prices = vec![(PAIR, Price::from_u32(5)), (PAIR_B, Price::from_u32(20))];
 		assert_eq!(take_price_updates(), both_prices);
 
@@ -589,13 +579,13 @@ fn on_price_update_is_called_after_all_prices_are_written() {
 }
 
 #[test]
-fn vote_with_timestamp_ahead_does_not_survive_a_stall() {
+fn vote_with_anchor_ahead_does_not_survive_a_stall() {
 	new_test_ext().execute_with(|| {
 		let hour = 3_600_000;
-		// Signer 1 reports with a timestamp one hour ahead of the chain time.
-		process(vec![report(1, 100, START_MS + hour, 4)]);
+		// Signer 1 reports with a anchor one hour ahead of the chain time.
+		process(vec![report(1, START_MS + hour, 4)]);
 		// The chain stalls for 59 minutes: one block later, the chain time moved on by far more
-		// than `report_window_ms`. No vote made before the stall is left.
+		// than `max_report_age_ms`. No vote made before the stall is left.
 		System::set_block_number(101);
 		set_now(START_MS + hour - 60_000);
 		process(vec![]);
@@ -607,7 +597,7 @@ fn vote_with_timestamp_ahead_does_not_survive_a_stall() {
 fn report_with_more_quotes_than_pairs_is_rejected() {
 	new_test_ext().execute_with(|| {
 		// Two quotes, while only `PAIR` is registered.
-		process(vec![report_quotes(1, Anchor::new(100, START_MS), &[(PAIR, 5), (PAIR, 7)])]);
+		process(vec![report_quotes(1, START_MS, &[(PAIR, 5), (PAIR, 7)])]);
 		assert_eq!(take_events(), vec![Event::ReportsProcessed { accepted: 0, rejected: 1 }]);
 		assert!(votes().is_empty());
 	});
@@ -626,11 +616,7 @@ fn quote_of_unregistered_pair_is_ignored() {
 
 		// Signer 1 quotes `PAIR` and the unregistered pair in one report. The quote of `PAIR`
 		// becomes a vote, the other one is ignored.
-		process(vec![report_quotes(
-			1,
-			Anchor::new(100, START_MS),
-			&[(PAIR, 5), (unregistered, 20)],
-		)]);
+		process(vec![report_quotes(1, START_MS, &[(PAIR, 5), (unregistered, 20)])]);
 		assert_eq!(
 			Prices::<Test>::get(PAIR),
 			Some(PricePoint { price: Price::from_u32(5), updated_at: 100, signers: 1 })
@@ -644,7 +630,7 @@ fn quote_of_unregistered_pair_is_ignored() {
 fn report_of_unknown_signer_is_rejected() {
 	new_test_ext().execute_with(|| {
 		// Signer 4 signs correctly, but is not in `Signers::signers()`.
-		process(vec![report(4, 100, START_MS, 5)]);
+		process(vec![report(4, START_MS, 5)]);
 		assert_eq!(take_events(), vec![Event::ReportsProcessed { accepted: 0, rejected: 1 }]);
 		assert!(votes().is_empty());
 	});
@@ -654,7 +640,7 @@ fn report_of_unknown_signer_is_rejected() {
 fn report_with_invalid_signature_is_rejected() {
 	new_test_ext().execute_with(|| {
 		// The price is changed after signer 1 signed the report.
-		let mut changed = report(1, 100, START_MS, 5);
+		let mut changed = report(1, START_MS, 5);
 		changed.report.quotes[0].price = Price::from_u32(9);
 		process(vec![changed]);
 		assert_eq!(take_events(), vec![Event::ReportsProcessed { accepted: 0, rejected: 1 }]);
@@ -663,17 +649,17 @@ fn report_with_invalid_signature_is_rejected() {
 }
 
 #[test]
-fn highest_anchor_of_a_signer_in_a_block_is_kept() {
+fn latest_anchor_of_a_signer_in_a_block_is_kept() {
 	new_test_ext().execute_with(|| {
-		// Three reports of signer 1 in one block. The one anchored at block 100 is kept, whether
-		// the others come before or after it.
+		// Three reports of signer 1 in one block. The one signed last is kept, whether the
+		// others come before or after it.
 		process(vec![
-			report(1, 99, START_MS, 4),
-			report(1, 100, START_MS, 6),
-			report(1, 98, START_MS, 9),
+			report(1, START_MS - 1_000, 4),
+			report(1, START_MS, 6),
+			report(1, START_MS - 2_000, 9),
 		]);
 		assert!(take_events().contains(&Event::ReportsProcessed { accepted: 1, rejected: 2 }));
-		assert_eq!(votes(), vec![(1, Anchor::new(100, START_MS))]);
+		assert_eq!(votes(), vec![(1, START_MS)]);
 		assert_eq!(Prices::<Test>::get(PAIR).map(|p| p.price), Some(Price::from_u32(6)));
 	});
 }
@@ -681,7 +667,7 @@ fn highest_anchor_of_a_signer_in_a_block_is_kept() {
 #[test]
 fn later_report_wins_at_equal_anchors() {
 	new_test_ext().execute_with(|| {
-		process(vec![report(1, 100, START_MS, 4), report(1, 100, START_MS, 6)]);
+		process(vec![report(1, START_MS, 4), report(1, START_MS, 6)]);
 		assert_eq!(Prices::<Test>::get(PAIR).map(|p| p.price), Some(Price::from_u32(6)));
 	});
 }
@@ -689,12 +675,12 @@ fn later_report_wins_at_equal_anchors() {
 #[test]
 fn report_with_invalid_signature_does_not_replace_a_valid_one() {
 	new_test_ext().execute_with(|| {
-		// Two reports of signer 1 in one block. The one with the higher anchor has an invalid
+		// Two reports of signer 1 in one block. The one with the later anchor has an invalid
 		// signature, so the other one is kept.
-		let mut changed = report(1, 100, START_MS, 6);
+		let mut changed = report(1, START_MS, 6);
 		changed.report.quotes[0].price = Price::from_u32(9);
-		process(vec![report(1, 99, START_MS, 4), changed]);
-		assert_eq!(votes(), vec![(1, Anchor::new(99, START_MS))]);
+		process(vec![report(1, START_MS - 1_000, 4), changed]);
+		assert_eq!(votes(), vec![(1, START_MS - 1_000)]);
 		assert_eq!(Prices::<Test>::get(PAIR).map(|p| p.price), Some(Price::from_u32(4)));
 	});
 }
@@ -718,11 +704,11 @@ fn reports_are_processed_once_per_block() {
 	new_test_ext().execute_with(|| {
 		assert_ok!(PriceOracle::process_reports(
 			RuntimeOrigin::none(),
-			vec![report(1, 100, START_MS, 5)]
+			vec![report(1, START_MS, 5)]
 		));
 		// A second call in the same block fails.
 		assert_noop!(
-			PriceOracle::process_reports(RuntimeOrigin::none(), vec![report(2, 100, START_MS, 7)]),
+			PriceOracle::process_reports(RuntimeOrigin::none(), vec![report(2, START_MS, 7)]),
 			Error::<Test>::AlreadyProcessed
 		);
 		// The next block processes reports again.
@@ -730,19 +716,18 @@ fn reports_are_processed_once_per_block() {
 		System::set_block_number(101);
 		assert_ok!(PriceOracle::process_reports(
 			RuntimeOrigin::none(),
-			vec![report(2, 101, START_MS, 7)]
+			vec![report(2, START_MS, 7)]
 		));
-		assert_eq!(votes(), vec![(1, Anchor::new(100, START_MS)), (2, Anchor::new(101, START_MS))]);
+		assert_eq!(votes(), vec![(1, START_MS), (2, START_MS)]);
 	});
 }
 
 #[test]
 fn more_reports_than_max_signers_fail() {
 	new_test_ext().execute_with(|| {
-		// Reports of signer 1, each with a later timestamp than the one before.
-		let reports = |count: u64| -> Vec<_> {
-			(0..count).map(|i| report(1, 100, START_MS + i, 5)).collect()
-		};
+		// Reports of signer 1, each with a later anchor than the one before.
+		let reports =
+			|count: u64| -> Vec<_> { (0..count).map(|i| report(1, START_MS + i, 5)).collect() };
 		// `MaxSigners` is 10.
 		assert_noop!(
 			PriceOracle::process_reports(RuntimeOrigin::none(), reports(11)),
@@ -751,7 +736,7 @@ fn more_reports_than_max_signers_fail() {
 		// The failed call left nothing behind, so the block can still process reports. As many
 		// as `MaxSigners` are fine.
 		assert_ok!(PriceOracle::process_reports(RuntimeOrigin::none(), reports(10)));
-		assert_eq!(votes(), vec![(1, Anchor::new(100, START_MS + 9))]);
+		assert_eq!(votes(), vec![(1, START_MS + 9)]);
 	});
 }
 
@@ -760,7 +745,7 @@ fn nothing_is_processed_while_parameters_are_unset() {
 	new_test_ext().execute_with(|| {
 		Params::<Test>::kill();
 		// The call succeeds, but the report is ignored.
-		process(vec![report(1, 100, START_MS, 5)]);
+		process(vec![report(1, START_MS, 5)]);
 		assert!(take_events().is_empty());
 		assert!(votes().is_empty());
 	});
@@ -769,7 +754,7 @@ fn nothing_is_processed_while_parameters_are_unset() {
 #[test]
 fn create_inherent_takes_the_reports_of_the_inherent_data() {
 	new_test_ext().execute_with(|| {
-		let reports = vec![report(1, 100, START_MS, 5), report(2, 100, START_MS, 7)];
+		let reports = vec![report(1, START_MS, 5), report(2, START_MS, 7)];
 		let mut data = InherentData::new();
 		data.put_data(INHERENT_IDENTIFIER, &reports).unwrap();
 		assert_eq!(PriceOracle::create_inherent(&data), Some(Call::process_reports { reports }));
@@ -795,15 +780,15 @@ fn process_reports_is_operational() {
 #[test]
 fn processing_pause_ignores_reports() {
 	new_test_ext().execute_with(|| {
-		process(vec![report(1, 100, START_MS, 5)]);
+		process(vec![report(1, START_MS, 5)]);
 		assert_ok!(PriceOracle::set_pause(RuntimeOrigin::root(), Some(Pause::Processing)));
 		take_events();
 
 		// The report of signer 2 is ignored: no event, and the votes are as they were.
 		System::set_block_number(101);
-		process(vec![report(2, 101, START_MS, 9)]);
+		process(vec![report(2, START_MS, 9)]);
 		assert!(take_events().is_empty());
-		assert_eq!(votes(), vec![(1, Anchor::new(100, START_MS))]);
+		assert_eq!(votes(), vec![(1, START_MS)]);
 		// Consumers keep reading the last price.
 		assert_eq!(
 			<PriceOracle as PriceProvider>::price(PAIR),
@@ -816,7 +801,7 @@ fn processing_pause_ignores_reports() {
 fn publishing_pause_withholds_prices() {
 	new_test_ext().execute_with(|| {
 		assert_ok!(PriceOracle::set_pause(RuntimeOrigin::root(), Some(Pause::Publishing)));
-		process(vec![report(1, 100, START_MS, 5)]);
+		process(vec![report(1, START_MS, 5)]);
 		// The price is computed.
 		assert_eq!(
 			Prices::<Test>::get(PAIR),
@@ -839,13 +824,13 @@ fn publishing_pause_withholds_prices() {
 #[test]
 fn full_pause_stops_processing_and_publishing() {
 	new_test_ext().execute_with(|| {
-		process(vec![report(1, 100, START_MS, 5)]);
+		process(vec![report(1, START_MS, 5)]);
 		assert_ok!(PriceOracle::set_pause(RuntimeOrigin::root(), Some(Pause::Full)));
 
 		System::set_block_number(101);
-		process(vec![report(2, 101, START_MS, 9)]);
+		process(vec![report(2, START_MS, 9)]);
 		// The report of signer 2 is ignored.
-		assert_eq!(votes(), vec![(1, Anchor::new(100, START_MS))]);
+		assert_eq!(votes(), vec![(1, START_MS)]);
 		// Consumers do not get a price.
 		assert_eq!(<PriceOracle as PriceProvider>::price(PAIR), None);
 	});
@@ -855,14 +840,14 @@ fn full_pause_stops_processing_and_publishing() {
 fn lifting_the_pause_resumes() {
 	new_test_ext().execute_with(|| {
 		assert_ok!(PriceOracle::set_pause(RuntimeOrigin::root(), Some(Pause::Full)));
-		process(vec![report(1, 100, START_MS, 5)]);
+		process(vec![report(1, START_MS, 5)]);
 		assert!(votes().is_empty());
 		assert_eq!(<PriceOracle as PriceProvider>::price(PAIR), None);
 
 		// With the pause lifted, reports are processed and consumers get the price.
 		assert_ok!(PriceOracle::set_pause(RuntimeOrigin::root(), None));
 		System::set_block_number(101);
-		process(vec![report(1, 101, START_MS, 5)]);
+		process(vec![report(1, START_MS, 5)]);
 		assert_eq!(
 			<PriceOracle as PriceProvider>::price(PAIR),
 			Some(PricePoint { price: Price::from_u32(5), updated_at: 101, signers: 1 })
@@ -893,7 +878,7 @@ fn only_admin_can_set_pause() {
 #[test]
 fn lifting_the_pause_does_not_bring_back_the_old_price() {
 	new_test_ext().execute_with(|| {
-		process(vec![report(1, 100, START_MS, 5)]);
+		process(vec![report(1, START_MS, 5)]);
 		assert_ok!(PriceOracle::set_pause(RuntimeOrigin::root(), Some(Pause::Full)));
 
 		// The pause is lifted 100 blocks later. Consumers do not get the price from before it.
@@ -910,19 +895,19 @@ fn lifting_the_pause_does_not_bring_back_the_old_price() {
 #[test]
 fn on_price_update_is_called_after_publishing_pause_is_lifted() {
 	new_test_ext().execute_with(|| {
-		process(vec![report(1, 100, START_MS, 5)]);
+		process(vec![report(1, START_MS, 5)]);
 		assert_eq!(take_price_updates(), vec![(PAIR, Price::from_u32(5))]);
 
 		// The price changes while publishing is paused. `OnPriceUpdate` is not called.
 		assert_ok!(PriceOracle::set_pause(RuntimeOrigin::root(), Some(Pause::Publishing)));
 		System::set_block_number(101);
-		process(vec![report(1, 101, START_MS, 7)]);
+		process(vec![report(1, START_MS, 7)]);
 		assert!(take_price_updates().is_empty());
 
 		// The pause is lifted and the price stays the same. `OnPriceUpdate` is called with it.
 		assert_ok!(PriceOracle::set_pause(RuntimeOrigin::root(), None));
 		System::set_block_number(102);
-		process(vec![report(1, 102, START_MS, 7)]);
+		process(vec![report(1, START_MS, 7)]);
 		assert_eq!(take_price_updates(), vec![(PAIR, Price::from_u32(7))]);
 	});
 }
@@ -953,12 +938,12 @@ fn only_admin_can_configure() {
 }
 
 #[test]
-fn report_window_and_quorum_must_be_set() {
+fn max_report_age_and_quorum_must_be_set() {
 	new_test_ext().execute_with(|| {
 		assert_noop!(
 			PriceOracle::set_parameters(
 				RuntimeOrigin::root(),
-				Parameters { report_window: 0, ..PARAMS }
+				Parameters { max_report_age_ms: 0, ..PARAMS }
 			),
 			Error::<Test>::InvalidParameters
 		);
@@ -1118,7 +1103,7 @@ fn remove_pair_removes_cross_rates_votes_and_price() {
 			PAIR,
 			vec![(source, rate)].try_into().unwrap()
 		));
-		process(vec![report(1, 100, START_MS, 5)]);
+		process(vec![report(1, START_MS, 5)]);
 		assert!(CrossRates::<Test>::contains_key(PAIR));
 		assert!(Votes::<Test>::contains_key(PAIR));
 		assert!(Prices::<Test>::contains_key(PAIR));
@@ -1141,8 +1126,8 @@ fn settings_are_zero_while_parameters_are_unset() {
 			PriceOracle::settings(),
 			sp_price_oracle::Settings {
 				signers: signers.clone(),
-				report_window: 10,
-				report_window_ms: 30_000,
+				max_report_age_ms: 30_000,
+				future_tolerance_ms: FUTURE_TOLERANCE_MS,
 				tick_interval_ms: 2_000,
 			}
 		);
@@ -1152,8 +1137,8 @@ fn settings_are_zero_while_parameters_are_unset() {
 			PriceOracle::settings(),
 			sp_price_oracle::Settings {
 				signers,
-				report_window: 0,
-				report_window_ms: 0,
+				max_report_age_ms: 0,
+				future_tolerance_ms: FUTURE_TOLERANCE_MS,
 				tick_interval_ms: 0,
 			}
 		);
@@ -1274,21 +1259,18 @@ fn latest_anchors_gives_the_newest_anchor_of_each_signer() {
 			PAIR_B,
 			PairConfig { market_quorum: 1 }
 		));
-		// Signer 1 quotes both pairs, then only `PAIR_B` with a newer anchor. Its vote for `PAIR`
-		// keeps the older one.
+		// Signer 1 quotes both pairs, then only `PAIR_B` with a newer anchor. Its vote for
+		// `PAIR` keeps the older one.
 		process(vec![
-			report_quotes(1, Anchor::new(99, START_MS), &[(PAIR, 5), (PAIR_B, 20)]),
-			report_quotes(2, Anchor::new(100, START_MS), &[(PAIR, 5)]),
+			report_quotes(1, START_MS - 1_000, &[(PAIR, 5), (PAIR_B, 20)]),
+			report_quotes(2, START_MS, &[(PAIR, 5)]),
 		]);
 		System::set_block_number(101);
-		process(vec![report_quotes(1, Anchor::new(101, START_MS), &[(PAIR_B, 20)])]);
+		process(vec![report_quotes(1, START_MS + 1_000, &[(PAIR_B, 20)])]);
 
 		assert_eq!(
 			PriceOracle::latest_anchors(),
-			vec![
-				(UintAuthorityId(1), Anchor::new(101, START_MS)),
-				(UintAuthorityId(2), Anchor::new(100, START_MS)),
-			]
+			vec![(UintAuthorityId(1), START_MS + 1_000), (UintAuthorityId(2), START_MS)]
 		);
 	});
 }

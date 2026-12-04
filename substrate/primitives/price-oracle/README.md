@@ -6,10 +6,11 @@ the runtime APIs. Read the pallet's documentation first: it defines the vocabula
 how prices are computed; this crate only carries the types.
 
 - The crate root holds the report types: `PriceReport`, the prices a node reports, one `Quote`
-  per pair, with the block height they are anchored to, and `SignedPriceReport`, the report with
-  the signer's key and signature. Reports are signed with a domain prefix, so a report signature
-  cannot serve as any other signature of the same key. `Settings` carries the rules a node
-  follows: the accepted signers, the report window and the tick interval.
+  per pair, with their `Anchor`, the signer's clock at signing, and `SignedPriceReport`, the
+  report with the signer's key and signature. Reports are signed with a domain prefix, so a
+  report signature cannot serve as any other signature of the same key. `ReportWindow` tells
+  which anchors are accepted at a given time. `Settings` carries the rules a node follows: the
+  accepted signers, how old and how far ahead a report\s anchor may be, and the tick interval.
 - `market` holds what a node fetches: `Market`, one pair on one venue with its `Query` list, and
   `Request`, an HTTPS request the node performs as given. These are the wire forms of the
   pallet's stored types.

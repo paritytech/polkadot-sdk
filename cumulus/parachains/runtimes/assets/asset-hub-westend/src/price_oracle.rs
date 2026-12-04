@@ -14,11 +14,12 @@
 // limitations under the License.
 //! Configuration of the price oracle: the accepted signers and the pallet.
 
-use crate::{AccountId, AuraId, Runtime, System, RELAY_CHAIN_SLOT_DURATION_MILLIS};
+use crate::{AccountId, AuraId, Runtime, RELAY_CHAIN_SLOT_DURATION_MILLIS};
 use alloc::{vec, vec::Vec};
+use core::time::Duration;
 use cumulus_pallet_parachain_system::RelaychainDataProvider;
 use frame_support::{
-	ord_parameter_types,
+	ord_parameter_types, parameter_types,
 	traits::{ConstU32, EitherOfDiverse},
 };
 use frame_system::{EnsureRoot, EnsureSignedBy};
@@ -42,6 +43,12 @@ impl Signers<AuraId> for Collators {
 pub type LatestRelayTime =
 	parachains_common::impls::LatestRelayTime<Runtime, RELAY_CHAIN_SLOT_DURATION_MILLIS>;
 
+parameter_types! {
+	/// Two relay slots. Covers one relay slot without a block, which leaves the chain's time up to
+	/// 12 s behind a fresh report.
+	pub const FutureTolerance: Duration = Duration::from_secs(12);
+}
+
 ord_parameter_types! {
 	/// A pure proxy that may configure the oracle besides Root, so it can be set up on Westend
 	/// without governance. `5F66jpJ9M8mJXhDZDc3g3zVFoidvWudX3HYJgVp55EBpNnuQ`.
@@ -57,7 +64,8 @@ impl pallet_price_oracle::Config for Runtime {
 	type MaxSigners = ConstU32<600>;
 	type MarketPricing = pallet_price_oracle::order_book::OrderBookPricing;
 	type MaxCrossRates = ConstU32<4>;
-	type AnchorProvider = (System, LatestRelayTime);
+	type ChainTime = LatestRelayTime;
+	type FutureTolerance = FutureTolerance;
 	type BlockNumberProvider = RelaychainDataProvider<Runtime>;
 	type AdminOrigin =
 		EitherOfDiverse<EnsureRoot<AccountId>, EnsureSignedBy<OracleAdmin, AccountId>>;

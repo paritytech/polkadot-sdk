@@ -94,10 +94,10 @@ pub struct Params<Client, SyncService, Recipients, Id, Signature> {
 /// The price oracle service.
 ///
 /// Runs until the network shuts down. On every tick, the service reads the accepted signers,
-/// the report window, the tick interval and the active markets from the runtime at the best
-/// block, fetches and prices the markets, aggregates the prices into pair prices, signs them as
-/// a report and sends the report to the recipients of the tick. Reports received from peers are
-/// validated and inserted into the pool.
+/// the bounds on a report's anchor, the tick interval and the active markets from the runtime
+/// at the best block, fetches and prices the markets, aggregates the prices into pair prices,
+/// signs them as a report and sends the report to the recipients of the tick. Reports received
+/// from peers are validated and inserted into the pool.
 ///
 /// A tick is skipped while the node is major syncing, while the previous tick has not finished,
 /// and while the runtime does not implement the price oracle APIs.

@@ -22,7 +22,7 @@
 use crate::{
 	fetcher::{Fetcher, MarketResponses},
 	metrics::Metrics,
-	pool::{ReportPool, Window},
+	pool::ReportPool,
 	signer, LOG_TARGET,
 };
 use codec::{Decode, DecodeAll, Encode};
@@ -36,7 +36,7 @@ use sp_price_oracle::{
 	decimal,
 	market::{Market, MarketId},
 	runtime_api::{PriceOracleApi, PricingState},
-	Anchor, PairAggregate, PairId, Price, PriceReport, Quote, Settings, SignedPriceReport,
+	PairAggregate, PairId, Price, PriceReport, Quote, ReportWindow, Settings, SignedPriceReport,
 };
 use sp_runtime::{
 	traits::{Block as BlockT, SaturatedConversion},
@@ -69,6 +69,7 @@ pub(crate) mod cost {
 
 	pub(crate) const MALFORMED: Rep = Rep::new(MAJOR, "Price oracle: undecodable report");
 	pub(crate) const STALE_REPORT: Rep = Rep::new(MINOR, "Price oracle: stale report");
+	pub(crate) const AHEAD_REPORT: Rep = Rep::new(MINOR, "Price oracle: report signed ahead");
 	pub(crate) const DUPLICATE_REPORT: Rep = Rep::new(MINOR, "Price oracle: duplicate report");
 	pub(crate) const UNKNOWN_SIGNER: Rep = Rep::new(MINOR, "Price oracle: unknown signer");
 	pub(crate) const BAD_SIGNATURE: Rep = Rep::new(MAJOR, "Price oracle: bad signature");
@@ -84,9 +85,9 @@ pub(crate) mod benefit {
 pub struct TickSetup<Hash, Id> {
 	/// The best block the state was read at.
 	pub best_hash: Hash,
-	/// The number of `best_hash`, the block a report signed at this tick is anchored to.
+	/// The block number of `best_hash`.
 	block: u32,
-	/// The signers, the report window and the tick interval in force.
+	/// The signers, the bounds on the anchor of a report and the tick interval in force.
 	settings: Settings<Id>,
 	/// The local signer key, if the keystore holds one of the accepted signers.
 	signer: Option<Id>,
@@ -142,19 +143,10 @@ impl<Hash: Copy, Id: Clone> TickSetup<Hash, Id> {
 		Duration::from_millis(self.settings.tick_interval_ms.into()).max(MIN_TICK_INTERVAL)
 	}
 
-	/// The anchors a report may have to count at this tick, with this node's clock at `now_ms`.
-	///
-	/// The block must be within `report_window` of this tick's block, and the timestamp within
-	/// `report_window_ms` of `now_ms`. This node's clock is used rather than the chain's time,
-	/// which lags behind real time, and freezes when the relay chain stalls. A block or a
-	/// timestamp ahead is accepted: a peer may be ahead of this node, and the runtime rejects
-	/// blocks ahead of the block including them.
-	pub fn window(&self, now_ms: u64) -> Window {
-		Window {
-			oldest_block: self.block.saturating_sub(self.settings.report_window),
-			newest_block: None,
-			oldest_timestamp_ms: now_ms.saturating_sub(self.settings.report_window_ms),
-		}
+	/// The range of anchors accepted at this tick, with this node's clock at `now_ms`: at most
+	/// `max_report_age_ms` behind it and at most `future_tolerance_ms` ahead.
+	pub fn window(&self, now_ms: u64) -> ReportWindow {
+		ReportWindow::at(now_ms, self.settings.max_report_age_ms, self.settings.future_tolerance_ms)
 	}
 
 	/// Check a report `sender` sent against the rules of this tick, with this node's clock at
@@ -180,15 +172,19 @@ impl<Hash: Copy, Id: Clone> TickSetup<Hash, Id> {
 		let Ok(report) = SignedPriceReport::<Id, Signature>::decode_all(&mut data) else {
 			return reject(cost::MALFORMED, "malformed");
 		};
-		if !self.window(now_ms).contains(&report.report.anchor) {
+		let window = self.window(now_ms);
+		if report.report.anchor < window.oldest_ms {
 			return reject(cost::STALE_REPORT, "stale");
+		}
+		if report.report.anchor > window.newest_ms {
+			return reject(cost::AHEAD_REPORT, "ahead");
 		}
 		if !self.settings.signers.contains(&report.signer) {
 			return reject(cost::UNKNOWN_SIGNER, "unknown_signer");
 		}
-		// A signer sends each report once, with a fresh anchor. A report the pool already holds,
-		// or an older one, is a replay: dropped before the signature is verified.
-		if pool.holds_at_least(&report.signer, &report.report.anchor) {
+		// A signer sends each report once, with a fresh anchor. A report the pool already
+		// holds, or an older one, is a replay: dropped before the signature is verified.
+		if pool.holds_at_least(&report.signer, report.report.anchor) {
 			return reject(cost::DUPLICATE_REPORT, "superseded");
 		}
 		if !report.verify_signature() {
@@ -325,8 +321,7 @@ impl LogState {
 	}
 }
 
-/// Fetch and price the markets, aggregate the prices, and sign the result as a report anchored
-/// at `setup`'s block and this node's clock at signing.
+/// Fetch and price the markets, aggregate the prices, and sign the result as a report.
 ///
 /// `pricing_state` is what the last tick that reported left for this one, and `log_state` what
 /// the markets and the pairs were last logged as.
@@ -429,8 +424,7 @@ where
 	}
 
 	// Sign the report, pool it for the blocks this node authors, and hand it over for sending.
-	let anchor = Anchor::new(block, now_ms());
-	let report = PriceReport { anchor, quotes };
+	let report = PriceReport { anchor: now_ms(), quotes };
 	let Some(signed) = signer::sign_report(&keystore, signer, report) else {
 		return (Err(TickOutcome::SigningFailed), PricingState::default(), log_state);
 	};
@@ -449,6 +443,7 @@ mod tests {
 	use super::*;
 	use sp_consensus_aura::sr25519::{AuthorityId, AuthoritySignature};
 	use sp_core::{crypto::Pair as _, sr25519, H256};
+	use sp_price_oracle::Anchor;
 
 	type Signed = SignedPriceReport<AuthorityId, AuthoritySignature>;
 
@@ -461,24 +456,25 @@ mod tests {
 	/// This node's clock in the tests.
 	const NOW_MS: u64 = 1_800_000_000_000;
 
-	fn signed_at(seed: u8, block: u32, timestamp_ms: u64) -> Signed {
-		let report = PriceReport { anchor: Anchor::new(block, timestamp_ms), quotes: vec![] };
+	/// A report of the signer with `seed`, with `anchor`.
+	fn signed_at(seed: u8, anchor: Anchor) -> Signed {
+		let report = PriceReport { anchor, quotes: vec![] };
 		let signature = pair(seed).sign(&report.signing_payload()).into();
 		Signed { report, signer: id(seed), signature }
 	}
-	fn signed(seed: u8, block: u32) -> Signed {
-		signed_at(seed, block, NOW_MS)
+	fn signed(seed: u8) -> Signed {
+		signed_at(seed, NOW_MS)
 	}
 
-	/// A tick accepting signers 1 and 2, at block 100 with windows of 10 blocks and 30 s.
+	/// A tick accepting signers 1 and 2, and reports up to 30 s old and up to 12 s ahead.
 	fn tick() -> TickSetup<H256, AuthorityId> {
 		TickSetup {
 			best_hash: H256::zero(),
 			block: 100,
 			settings: Settings {
 				signers: vec![id(1), id(2)],
-				report_window: 10,
-				report_window_ms: 30_000,
+				max_report_age_ms: 30_000,
+				future_tolerance_ms: 12_000,
 				tick_interval_ms: 2_000,
 			},
 			signer: None,
@@ -502,15 +498,18 @@ mod tests {
 	fn replays_are_rejected_before_the_signature_is_checked() {
 		let tick = tick();
 		let pool = ReportPool::new();
-		pool.insert(signed(1, 100));
+		pool.insert(signed(1));
 		// The same anchor and an older one are replays, a newer one is not.
-		assert_eq!(check_with(&tick, &signed(1, 100).encode(), &pool), Err(cost::DUPLICATE_REPORT));
-		assert_eq!(check_with(&tick, &signed(1, 95).encode(), &pool), Err(cost::DUPLICATE_REPORT));
-		assert!(check_with(&tick, &signed(1, 101).encode(), &pool).is_ok());
+		assert_eq!(check_with(&tick, &signed(1).encode(), &pool), Err(cost::DUPLICATE_REPORT));
+		assert_eq!(
+			check_with(&tick, &signed_at(1, NOW_MS - 1).encode(), &pool),
+			Err(cost::DUPLICATE_REPORT)
+		);
+		assert!(check_with(&tick, &signed_at(1, NOW_MS + 1).encode(), &pool).is_ok());
 		// Another signer is not affected.
-		assert!(check_with(&tick, &signed(2, 100).encode(), &pool).is_ok());
+		assert!(check_with(&tick, &signed(2).encode(), &pool).is_ok());
 		// A replay with a broken signature is still a replay: it costs no verification.
-		let mut broken = signed(1, 100).encode();
+		let mut broken = signed(1).encode();
 		let last = broken.len() - 1;
 		broken[last] ^= 1;
 		assert_eq!(check_with(&tick, &broken, &pool), Err(cost::DUPLICATE_REPORT));
@@ -519,39 +518,34 @@ mod tests {
 	#[test]
 	fn valid_report_is_returned() {
 		let tick = tick();
-		let report = signed(1, 99);
+		let report = signed_at(1, NOW_MS - 1_000);
 		assert_eq!(check(&tick, &report.encode()), Ok(report));
 	}
 
 	#[test]
-	fn stale_reports_are_rejected_and_ahead_ones_accepted() {
+	fn reports_too_old_or_too_far_ahead_are_rejected() {
 		let tick = tick();
-		// Oldest accepted: block 90, 30 s ago. No upper bound on either.
 		assert_eq!(
 			tick.window(NOW_MS),
-			Window { oldest_block: 90, newest_block: None, oldest_timestamp_ms: NOW_MS - 30_000 }
+			ReportWindow { oldest_ms: NOW_MS - 30_000, newest_ms: NOW_MS + 12_000 }
 		);
-		assert!(check(&tick, &signed(1, 90).encode()).is_ok());
-		assert!(check(&tick, &signed(2, 1_000).encode()).is_ok());
-		assert!(check(&tick, &signed_at(1, 100, NOW_MS - 30_000).encode()).is_ok());
-		assert!(check(&tick, &signed_at(2, 100, NOW_MS + 60_000).encode()).is_ok());
-		assert_eq!(check(&tick, &signed(1, 89).encode()), Err(cost::STALE_REPORT));
-		assert_eq!(
-			check(&tick, &signed_at(1, 100, NOW_MS - 30_001).encode()),
-			Err(cost::STALE_REPORT)
-		);
+		// The bounds are inclusive.
+		assert!(check(&tick, &signed_at(1, NOW_MS - 30_000).encode()).is_ok());
+		assert!(check(&tick, &signed_at(2, NOW_MS + 12_000).encode()).is_ok());
+		assert_eq!(check(&tick, &signed_at(1, NOW_MS - 30_001).encode()), Err(cost::STALE_REPORT));
+		assert_eq!(check(&tick, &signed_at(2, NOW_MS + 12_001).encode()), Err(cost::AHEAD_REPORT));
 	}
 
 	#[test]
 	fn unknown_signer_and_bad_signature_are_rejected() {
 		let tick = tick();
-		assert_eq!(check(&tick, &signed(3, 100).encode()), Err(cost::UNKNOWN_SIGNER));
-		let mut forged = signed(1, 100);
-		forged.report.anchor = Anchor::new(99, NOW_MS);
+		assert_eq!(check(&tick, &signed(3).encode()), Err(cost::UNKNOWN_SIGNER));
+		let mut forged = signed(1);
+		forged.report.anchor = NOW_MS - 1;
 		assert_eq!(check(&tick, &forged.encode()), Err(cost::BAD_SIGNATURE));
 		assert_eq!(check(&tick, b"garbage"), Err(cost::MALFORMED));
 		// A valid report with trailing bytes is malformed too.
-		let mut padded = signed(1, 100).encode();
+		let mut padded = signed(1).encode();
 		padded.push(0);
 		assert_eq!(check(&tick, &padded), Err(cost::MALFORMED));
 	}
