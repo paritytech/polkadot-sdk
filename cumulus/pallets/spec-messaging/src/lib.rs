@@ -25,6 +25,9 @@
 //! [`Pallet::commit_streams_root`] publishes pending ack registers and folds the [`StreamsRoot`];
 //! the first spec-msg action of `N+1`
 //! ([`Pallet::roll_over`]) drains the sends and clears transient state.
+//!
+//! Run this pallet last in `PreInherents` so it captures the remaining block weight for the
+//! messaging inherent.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
@@ -195,6 +198,8 @@ pub mod pallet {
 		type OpenChannelOrigin: EnsureOrigin<Self::RuntimeOrigin>;
 
 		/// Origin allowed to accept and close an inbound channel.
+		/// Accept a lane only after the relay runtime checks the receiver's `Requires` against
+		/// the sender's `Provides`.
 		type AcceptChannelOrigin: EnsureOrigin<Self::RuntimeOrigin>;
 
 		/// Origin allowed to flag a sibling's HRMP channel as closing in favour of spec-msg.
@@ -711,7 +716,8 @@ pub mod pallet {
 		}
 
 		/// Remove the listed channels and the peer's XCM routing state after governance confirms
-		/// the peer has offboarded.
+		/// the peer has offboarded. Clearing the peer's XCM queue pause lets queued messages
+		/// resume execution.
 		#[pallet::call_index(9)]
 		#[pallet::weight(T::WeightInfo::clean_offboarded_peer(channels.len() as u32))]
 		pub fn clean_offboarded_peer(
