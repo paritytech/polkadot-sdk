@@ -10,15 +10,8 @@ doc:
       matching total issuance for everything trapped from now on, and claims no longer emit a
       mint and a burn. When the trap account cannot receive an asset, it is burned, still
       recorded as trapped and reported by the new `AssetsTrapFailed` event; it becomes claimable
-      once the asset's issuer (or governance) funds the trap account with it.
-
-      Trapping now reports the weight it uses instead of zero. For each trapped asset, that is
-      what the runtime's XCM weigher (`pallet_xcm::Config::Weigher`) charges for a
-      `DepositAsset` of it into the trap account, less any surplus the asset transactor reports
-      (as for a `DepositAsset` instruction), plus one storage read and write to record it, and
-      one storage write per event. The XCM executor adds it to the weight the message used. It
-      is only reported after execution: it isn't reserved before the message runs or charged to
-      the message's fees.
+      once the asset's issuer (or governance) re-mints the burnt assets and funds the trap account
+      with it.
 
       New traps are recorded per claimer and asset instead of by the hash of the exact asset set:
       the new `HeldAssetTraps` storage double map holds, for each claimer and fungible asset, the
@@ -36,16 +29,10 @@ doc:
       into the trap account. They are not moved: they stay in the `AssetTraps` storage map,
       which is now called `LegacyAssetTraps` in code (it keeps the `AssetTraps` storage prefix).
       Nothing is added to it anymore, and its traps are claimed by minting them back, as before.
-      Tools that look traps up in storage should read `HeldAssetTraps` and
-      `HeldNonFungibleAssetTraps` for new traps and `AssetTraps` (by hash) for legacy ones.
-      `Pallet::asset_trap(hash)` is replaced by `Pallet::held_asset_trap(claimer, asset_id)`,
-      returning the amount recorded, and `Pallet::held_non_fungible_asset_trap(claimer, asset_id,
-      instance)`; `Pallet::legacy_asset_trap(hash)` reads the legacy traps.
 
       Legacy traps are deprecated and will be fully removed by December 2027, including any
       assets still unclaimed in them. `LegacyAssetTraps` and `Pallet::legacy_asset_trap` are
-      marked `#[deprecated]`, and the storage item's deprecation is also included in the runtime
-      metadata.
+      marked `#[deprecated]`.
 
       `pallet_xcm::migration::v2::MigrateToV2<Runtime>` (pallet storage version 1 -> 2) funds
       the trap account with the native existential deposit (minted, the only issuance change).
@@ -81,27 +68,27 @@ crates:
   - name: parachains-runtimes-test-utils
     bump: minor
   - name: westend-runtime
-    bump: major
+    bump: none
   - name: rococo-runtime
-    bump: major
+    bump: none
   - name: asset-hub-westend-runtime
-    bump: major
+    bump: none
   - name: asset-hub-rococo-runtime
-    bump: major
+    bump: none
   - name: bridge-hub-westend-runtime
-    bump: major
+    bump: none
   - name: bridge-hub-rococo-runtime
-    bump: major
+    bump: none
   - name: collectives-westend-runtime
-    bump: major
+    bump: none
   - name: coretime-westend-runtime
-    bump: major
+    bump: none
   - name: people-westend-runtime
-    bump: major
+    bump: none
   - name: penpal-runtime
-    bump: major
+    bump: minor
   - name: yet-another-parachain-runtime
-    bump: major
+    bump: minor
   - name: xcm-runtime-apis
     bump: patch
   - name: staging-xcm-builder
