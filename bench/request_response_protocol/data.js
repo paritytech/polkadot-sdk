@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796384658829,
+  "lastUpdate": 1796394898434,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -155627,6 +155627,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2808837837,
             "range": "± 12889785",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "32168055+antkve@users.noreply.github.com",
+            "name": "Anthony Kveder",
+            "username": "antkve"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "926b573c24e233f703d9d0f9a61f60c405bbb91d",
+          "message": "Fix two DoS vectors in sc-hop rate limiter (#11988)\n\nFixes two DoS vectors in the HOP rate limiter identified by automated\nsecurity triage.\n\n[No global bandwidth cap (Medium,\nCWE-799)](https://intelligence.security.parity.io/finding/polkadot-sdk-pr-11662-1776194792/FINDING_018?reportId=2026-05-04T22-27-57):\nThe per-account token buckets had no cross-account aggregate limit. N\ncoordinated accounts could submit at N× the per-account rate — with\ndefaults, 40 accounts fill the 10 GiB pool in under two minutes. A\nglobal Mutex<TokenBucket> is added to RateLimiter and checked after the\nper-sender phase; tokens are refunded if the global bucket rejects. Two\nnew CLI flags: --hop-global-bandwidth-per-min-mib (default 1024) and\n--hop-global-bandwidth-burst-mib (default 2048).\n\n[No bounded sender map (Low,\nCWE-770)](https://intelligence.security.parity.io/finding/polkadot-sdk-pr-11662-1776194792/FINDING_019?reportId=2026-05-04T22-27-57):\nRateLimiter::users grew without bound between hourly eviction passes —\n~200 bytes/entry × many authorized accounts. RateLimitConfig gains\nmax_tracked_senders (default 100 000, ~20 MiB ceiling); When full, the\nsender with the most remaining token capacity across its request +\nbandwidth buckets is evicted — actively-limited senders stay tracked so\nan exhausted attacker cannot re-enter with a fresh bucket by re-tripping\nthe cap.\n\n\n\nSeven new unit tests cover both fixes.\n\n---------\n\nCo-authored-by: Francisco Aguirre <franciscoaguirreperez@gmail.com>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Francisco Aguirre <francisco@parity.io>\nCo-authored-by: Andrii <ndk@parity.io>",
+          "timestamp": "2026-12-04T13:10:27Z",
+          "tree_id": "ed0187e60c6a91af23b922c294a02e599fda603e",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/926b573c24e233f703d9d0f9a61f60c405bbb91d"
+        },
+        "date": 1796394860929,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19342520,
+            "range": "± 201293",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20053511,
+            "range": "± 137849",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21059828,
+            "range": "± 186864",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 25169807,
+            "range": "± 105618",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 56432906,
+            "range": "± 376651",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 350027384,
+            "range": "± 3534998",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2324700272,
+            "range": "± 26391536",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 16816212,
+            "range": "± 176310",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 16957489,
+            "range": "± 122303",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 17515303,
+            "range": "± 125343",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22226655,
+            "range": "± 417514",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 61138525,
+            "range": "± 1024877",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 372662180,
+            "range": "± 3827622",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2786047785,
+            "range": "± 22746704",
             "unit": "ns/iter"
           }
         ]
