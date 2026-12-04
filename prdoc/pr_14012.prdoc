@@ -17,6 +17,6 @@ crates:
   - name: polkadot-sdk
     bump: patch
   - name: pallet-revive
-    bump: patch
+    bump: minor
   - name: snowbridge-verification-primitives
-    bump: patch
+    bump: minor
