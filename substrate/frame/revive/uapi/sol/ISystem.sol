@@ -82,4 +82,15 @@ interface ISystem {
 	///
 	/// - `publicKey`: The public key bytes.
 	function ecdsaToEthAddress(uint8[33] calldata publicKey) external view returns (bytes20);
+
+	/// Burn `amount` of the native token from the spendable balance of the calling contract or
+	/// account and remove it from the total issuance. `amount` has EVM decimals. The existential
+	/// deposit cannot be burned.
+	/// This will revert if:
+	/// - the spendable balance of the caller is lower than `amount`
+	/// - `amount` is larger than the balance type of the chain can hold
+	/// - `msg.value` is not zero
+	/// - the pre-compile is reached through a delegate call
+	/// Called from static context, it fails without revert data.
+	function burn(uint256 amount) external;
 }
