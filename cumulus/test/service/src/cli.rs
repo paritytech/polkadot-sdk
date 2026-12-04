@@ -52,7 +52,8 @@ pub struct TestCollatorCli {
 	pub fail_pov_recovery: bool,
 
 	/// Fail to build the first V2 collation carrying a runtime upgrade, so the upgrade block is
-	/// imported and announced but never backed. Slot-based authoring only.
+	/// imported and announced but never backed. Collators that build on that block do not drop, so
+	/// the network drops one collation per upgrade. Slot-based authoring only.
 	#[arg(long)]
 	pub drop_first_runtime_upgrade_collation: bool,
 

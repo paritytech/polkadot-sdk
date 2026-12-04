@@ -180,8 +180,8 @@ async fn v3_dynamic_enablement_test(
 				.with_collator(|n| n.with_name("collator-2901"))
 		})
 		// Para 2902: starts V2, upgraded to v3 mid-test, then rolled back. Two collators.
-		// The chain spec fixes its `relay_parent_offset` for the whole test. Each collator drops
-		// its first V2 upgrade collation, so the upgrade block must expire and be rebuilt.
+		// The chain spec fixes its `relay_parent_offset` for the whole test. The first V2 upgrade
+		// collation is dropped once, so the upgrade block must expire and be rebuilt.
 		.with_parachain(|p| {
 			p.with_id(2902)
 				.with_default_command("test-parachain")

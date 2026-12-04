@@ -165,26 +165,39 @@ impl RecoveryHandle for FailingRecoveryHandle {
 }
 
 /// Fails to build the first V2 collation carrying a runtime upgrade, so the upgrade block is
-/// imported and announced but never backed.
+/// imported and announced but never backed. A collator that builds on that block does not drop,
+/// so the network drops one collation per upgrade. Relies on the slot-based builder calling
+/// `check_block_status` on its build parent.
 #[derive(Clone)]
 pub struct DroppingCollatorService<S> {
 	/// The wrapped service.
 	inner: S,
 	/// Whether to drop at all.
 	enabled: bool,
-	/// The dropped upgrade block. It was executed under V2, so it must never be resubmitted as V3.
-	dropped: Arc<OnceLock<Hash>>,
+	/// The first runtime upgrade block this node dropped or built on. It was executed under V2, so
+	/// it must never be resubmitted as V3.
+	upgrade_block: Arc<OnceLock<Hash>>,
 }
 
 impl<S> DroppingCollatorService<S> {
 	/// Wrap `inner`, dropping the first V2 runtime upgrade collation if `drop_first_upgrade`.
 	pub fn new(inner: S, drop_first_upgrade: bool) -> Self {
-		Self { inner, enabled: drop_first_upgrade, dropped: Default::default() }
+		Self { inner, enabled: drop_first_upgrade, upgrade_block: Default::default() }
 	}
 }
 
 impl<S: ServiceInterface<Block>> ServiceInterface<Block> for DroppingCollatorService<S> {
 	fn check_block_status(&self, hash: Hash, header: &Header) -> bool {
+		if self.enabled &&
+			has_runtime_upgrade_digest(header) &&
+			self.upgrade_block.set(hash).is_ok()
+		{
+			tracing::info!(
+				target: LOG_TARGET,
+				?hash,
+				"Building on a runtime upgrade block, will not drop."
+			);
+		}
 		self.inner.check_block_status(hash, header)
 	}
 
@@ -208,7 +221,7 @@ impl<S: ServiceInterface<Block>> ServiceInterface<Block> for DroppingCollatorSer
 	) -> Option<(Collation, ParachainBlockData<Block>)> {
 		if let Some(upgrade) = blocks.iter().find(|b| has_runtime_upgrade_digest(&b.header)) {
 			let hash = upgrade.header.hash();
-			if scheduling_proof.is_none() && self.enabled && self.dropped.set(hash).is_ok() {
+			if scheduling_proof.is_none() && self.enabled && self.upgrade_block.set(hash).is_ok() {
 				tracing::info!(
 					target: LOG_TARGET,
 					?hash,
@@ -217,7 +230,7 @@ impl<S: ServiceInterface<Block>> ServiceInterface<Block> for DroppingCollatorSer
 				return None;
 			}
 			// Zombienet `v3_dynamic_enablement` asserts this exact text never appears.
-			if scheduling_proof.is_some() && self.dropped.get() == Some(&hash) {
+			if scheduling_proof.is_some() && self.upgrade_block.get() == Some(&hash) {
 				tracing::error!(
 					target: LOG_TARGET,
 					?hash,
