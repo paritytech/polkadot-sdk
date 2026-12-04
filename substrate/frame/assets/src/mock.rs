@@ -176,6 +176,7 @@ parameter_types! {
 	static Frozen: HashMap<(u32, u64), u64> = Default::default();
 	static OnHold: HashMap<(u32, u64), u64> = Default::default();
 	static Hooks: Vec<Hook> = Default::default();
+	static RefuseCredit: Option<(u32, u64)> = None;
 }
 
 pub struct TestHolder;
@@ -233,6 +234,16 @@ impl FrozenBalance<u32, u64, u64> for TestFreezer {
 
 		// Sanity check: dead accounts have no balance.
 		assert!(Assets::balance(asset, *who).is_zero());
+
+		// Block the destination between the debit and the credit of a transfer, so the credit is
+		// refused after the source has already been debited and removed.
+		if let Some((_, dest)) = RefuseCredit::get().filter(|(id, _)| *id == asset) {
+			Account::<Test>::mutate(asset, dest, |maybe_account| {
+				if let Some(account) = maybe_account {
+					account.status = AccountStatus::Blocked;
+				}
+			});
+		}
 	}
 
 	/// Return a value that indicates if there are registered freezes for a given asset.
@@ -251,6 +262,17 @@ pub(crate) fn clear_frozen_balance(asset: u32, who: u64) {
 	Frozen::mutate(|v| {
 		v.remove(&(asset, who));
 	});
+}
+
+/// Blocks `dest` when the freezer reaps an account of `asset`, which happens after the debit and
+/// before the credit of a transfer.
+pub(crate) fn refuse_credit_after_died(asset: u32, dest: u64) {
+	RefuseCredit::set(Some((asset, dest)));
+}
+
+/// Stops [`refuse_credit_after_died`] from blocking a destination.
+pub(crate) fn allow_credit() {
+	RefuseCredit::set(None);
 }
 
 pub(crate) fn hooks() -> Vec<Hook> {
@@ -286,6 +308,7 @@ pub(crate) fn new_test_ext() -> sp_io::TestExternalities {
 	let mut ext: sp_io::TestExternalities = storage.into();
 	// Clear thread local vars for https://github.com/paritytech/substrate/issues/10479.
 	ext.execute_with(|| take_hooks());
+	ext.execute_with(|| allow_credit());
 	ext.execute_with(|| System::set_block_number(1));
 	ext
 }
