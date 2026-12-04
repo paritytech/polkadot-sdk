@@ -1385,6 +1385,38 @@ fn trapped_assets_are_only_claimable_by_their_claimer() {
 	});
 }
 
+/// Claiming no assets fails, even for a claimer with trapped assets, and leaves its traps alone.
+#[test]
+fn claiming_no_assets_fails() {
+	let balances = vec![(ALICE, INITIAL_BALANCE)];
+	new_test_ext_with_balances(balances).execute_with(|| {
+		let alice: Location = AccountId32 { network: None, id: ALICE.into() }.into();
+		assert_ok!(XcmPallet::execute(
+			RuntimeOrigin::signed(ALICE),
+			Box::new(VersionedXcm::from(Xcm(vec![WithdrawAsset((Here, SEND_AMOUNT).into())]))),
+			BaseXcmWeight::get() * 2,
+		));
+		let traps = held_traps();
+		assert_eq!(traps, vec![(alice.clone(), AssetId(Here.into()), SEND_AMOUNT)]);
+
+		let context = XcmContext { origin: None, message_id: [0; 32], topic: None };
+		assert!(<XcmPallet as ClaimAssets>::claim_assets(
+			&alice,
+			&Here.into(),
+			&Assets::new(),
+			&context,
+		)
+		.is_none());
+		assert!(XcmPallet::claim_assets(
+			RuntimeOrigin::signed(ALICE),
+			Box::new(VersionedAssets::from(Assets::new())),
+			Box::new(VersionedLocation::from(Location::from(alice))),
+		)
+		.is_err());
+		assert_eq!(held_traps(), traps);
+	});
+}
+
 /// Trapped assets are recorded under keys encoded in the current XCM version, and a claim looks
 /// them up in the version its ticket names, the current one by default.
 #[test]

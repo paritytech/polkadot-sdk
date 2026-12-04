@@ -4349,6 +4349,9 @@ impl<T: Config> ClaimAssets for Pallet<T> {
 		assets: &Assets,
 		context: &XcmContext,
 	) -> Option<AssetsInHolding> {
+		if assets.is_none() {
+			return None;
+		}
 		// The ticket names the XCM version the trap keys are encoded in; the current one by
 		// default.
 		let version = match ticket.unpack() {
