@@ -26,6 +26,7 @@ include!(concat!(env!("OUT_DIR"), "/wasm_binary.rs"));
 
 mod bridge_to_ethereum_config;
 mod genesis_config_presets;
+mod price_oracle;
 mod weights;
 pub mod xcm_config;
 
@@ -1843,6 +1844,7 @@ construct_runtime!(
 		AssetsPrecompilesPermit: pallet_assets_precompiles::permit::pallet = 63,
 		VestingPrecompiles: pallet_vesting_precompiles::pallet = 64,
 		Psm: pallet_psm = 65,
+		PriceOracle: pallet_price_oracle = 67,
 
 		StateTrieMigration: pallet_state_trie_migration = 70,
 
@@ -1958,6 +1960,7 @@ parameter_types! {
 	pub TrappedBalanceMember: AccountId = AccountId::from(
 		hex_literal::hex!("d11964e74f0571827c231ee07fc7268fc835499db3a0089c9e6f02c2435f50fc")
 	);
+	pub const PriceOraclePalletName: &'static str = "PriceOracle";
 }
 
 /// Migrations to apply on runtime upgrade.
@@ -1997,6 +2000,12 @@ pub type Migrations = (
 	pallet_election_provider_multi_block::signed::migrations::v1::MigrateV0ToV1<Runtime>,
 	// Moves `MaxCollators` to `CollatorDraw` and draws the collators again under the default cap.
 	pallet_validator_collators::migrations::v1::MigrateV0ToV1<Runtime>,
+	// unreleased
+	// Clears the storage of the price oracle.
+	frame_support::migrations::RemovePallet<
+		PriceOraclePalletName,
+		<Runtime as frame_system::Config>::DbWeight,
+	>,
 );
 
 /// Executive: handles dispatch to the various modules.
@@ -3208,6 +3217,41 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(
 
 		fn preset_names() -> Vec<sp_genesis_builder::PresetId> {
 			genesis_config_presets::preset_names()
+		}
+	}
+
+	impl sp_price_oracle::runtime_api::PriceOracleApi<Block, AuraId> for Runtime {
+		fn settings() -> sp_price_oracle::Settings<AuraId> {
+			PriceOracle::settings()
+		}
+
+		fn latest_anchors() -> Vec<(AuraId, sp_price_oracle::Anchor)> {
+			PriceOracle::latest_anchors()
+		}
+
+		fn markets() -> Vec<sp_price_oracle::market::Market> {
+			PriceOracle::active_markets()
+		}
+
+		fn parse(
+			market: sp_price_oracle::market::MarketId,
+			responses: Vec<(sp_price_oracle::market::QueryTag, Vec<u8>)>,
+			now_ms: u64,
+		) -> Result<
+			sp_price_oracle::runtime_api::MarketOutput,
+			sp_price_oracle::runtime_api::ParseError,
+		> {
+			PriceOracle::parse_market(market, responses, now_ms)
+		}
+
+		fn aggregate(
+			outputs: Vec<(
+				sp_price_oracle::market::MarketId,
+				sp_price_oracle::runtime_api::MarketOutput,
+			)>,
+			state: sp_price_oracle::runtime_api::PricingState,
+		) -> (Vec<sp_price_oracle::PairAggregate>, sp_price_oracle::runtime_api::PricingState) {
+			PriceOracle::aggregate_markets(outputs, state)
 		}
 	}
 );
