@@ -127,7 +127,7 @@ impl Sender {
 		self.log
 			.lock()
 			.iter()
-			.filter(|(_, r)| r.stream == stream)
+			.filter(|(_, r)| r.stream() == stream)
 			.map(|(_, r)| r.clone())
 			.collect()
 	}
@@ -322,7 +322,9 @@ fn a_budget_cut_ends_mid_stream_and_lifts_from_the_held_binding() {
 	let first = chain.block(&receiver);
 	assert_eq!(chain.frontier.leaf_count(), 2);
 	// The endpoint is behind the root: its lift is rebased from the held one, with no request.
-	assert!(sender.requests(channel(US)).iter().all(|request| request.max_bytes > 0));
+	assert!(sender.requests(channel(US)).iter().all(
+		|request| matches!(request, MessagesRequest::Range { max_bytes, .. } if *max_bytes > 0)
+	));
 	assert_eq!(requires(&receiver, &[first.clone()]), Some(root));
 
 	// The next block continues from the stored frontier; the two form one bundle.
@@ -368,7 +370,9 @@ fn blocks_cut_short_of_a_proofs_only_binding_lift_as_a_bundle() {
 	let first = chain.cut_block(&receiver, 1);
 	let second = chain.cut_block(&receiver, 2);
 	assert_eq!(chain.frontier.leaf_count(), 3);
-	let cut = |r: &MessagesRequest| [1, 3].map(|n| Some(MessagePosition(n))).contains(&r.start);
+	let cut = |r: &MessagesRequest| {
+		matches!(r, MessagesRequest::Range { start: MessagePosition(1 | 3), .. })
+	};
 	assert!(!sender.requests(channel(US)).iter().any(cut), "no cut endpoint is fetched");
 	assert_eq!(requires(&receiver, &[first.clone()]), Some(root));
 	assert_eq!(requires(&receiver, &[first, second]), Some(root));
@@ -488,10 +492,7 @@ fn an_undecodable_register_head_is_fetched_once_and_omitted() {
 	let chain = Chain::default();
 
 	block_on(receiver.on_root(source(), root, &chain.wants()));
-	assert_eq!(
-		sender.requests(ack(US)),
-		[crate::tests::head(ack(US), root, MAX_SPECULATIVE_MESSAGE_LEN)]
-	);
+	assert_eq!(sender.requests(ack(US)), [crate::tests::head(ack(US), root)]);
 	assert!(block_on(receiver.inherent_data(&chain.view(), &[])).registers.is_empty());
 }
 
@@ -622,7 +623,7 @@ fn final_blocks_are_not_rebound_to_newer_roots() {
 	receiver.on_finalized(1, &chain.view());
 	let root2 = sender.author(vec![(channel(US), payloads(2, 1))]);
 	block_on(receiver.on_root(source(), root2, &chain.wants()));
-	let at_one = |r: &MessagesRequest| r.under == root2 && r.start == Some(MessagePosition(1));
+	let at_one = |r: &MessagesRequest| matches!(r, MessagesRequest::Range { under, start: MessagePosition(1), .. } if *under == root2);
 	assert!(!sender.requests(channel(US)).iter().any(at_one));
 	// Its lift to the newer root still follows from the payloads the pool keeps past it.
 	assert_eq!(requires(&receiver, &[first]), Some(root2));
@@ -928,8 +929,10 @@ fn payloads_ahead_of_an_older_root_are_kept() {
 	let starts: Vec<_> = sender
 		.requests(channel(US))
 		.iter()
-		.filter(|request| request.max_bytes == FETCH_MAX_BYTES)
-		.filter_map(|request| request.start)
+		.filter_map(|request| match request {
+			MessagesRequest::Range { max_bytes: FETCH_MAX_BYTES, start, .. } => Some(*start),
+			_ => None,
+		})
 		.collect();
 	assert_eq!(starts, [0, 3, 3].map(MessagePosition));
 	let consumed = block_on(receiver.inherent_data(&chain.view(), &[]));

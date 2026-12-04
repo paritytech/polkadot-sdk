@@ -49,7 +49,7 @@ pub fn protocol_name(relay_genesis: PHash) -> ProtocolName {
 	format!("/{relay_genesis:x}/spec-msg/fetch/1").into()
 }
 
-/// Maximum encoded request size. A request is a stream id, a position, a root and a budget.
+/// Maximum encoded request size. Both request variants fit this bound.
 pub const MAX_REQUEST_SIZE: u64 = 1024;
 
 /// Maximum payload bytes served per response, whatever the request's budget. The receiver asks for
@@ -540,13 +540,14 @@ mod tests {
 	fn a_full_response_fits_the_response_size() {
 		use codec::{Compact, CompactLen, MaxEncodedLen};
 		use cumulus_primitives_spec_messaging::{
-			streams_root::TreeStep, FetchError, FetchResponse, MessagesResponse, MmrExtensionProof,
-			MmrFrontier, StreamProof, MAX_MESSAGES_PER_RESPONSE, MAX_SPECULATIVE_MESSAGE_LEN,
+			streams_root::TreeStep, FetchError, FetchResponse, HeadResponse, Lift,
+			MessagesResponse, MmrExtensionProof, MmrFrontier, RangeResponse, StreamProof,
+			MAX_MESSAGES_PER_RESPONSE, MAX_SPECULATIVE_MESSAGE_LEN,
 		};
 		use sp_core::H256;
 
 		// Each part at its bound; a length prefix is at most that of the largest payload.
-		let framing = 1 +
+		let framing = 2 +
 			MmrFrontier::max_encoded_len() +
 			MmrExtensionProof::max_encoded_len() +
 			StreamProof::max_encoded_len() +
@@ -561,15 +562,24 @@ mod tests {
 		let count = MAX_MESSAGES_PER_RESPONSE as usize;
 		let payload = vec![7u8; MAX_PAYLOAD_BYTES as usize / count];
 		let step = TreeStep { split_bit: 0, sibling: H256::repeat_byte(2) };
-		let response: FetchResponse = Ok(MessagesResponse {
+		let tree_proof = StreamProof { steps: vec![step; 64].try_into().unwrap() };
+		let head: FetchResponse = Ok(MessagesResponse::Head(HeadResponse {
+			frontier: full.clone(),
+			payload: vec![7; MAX_SPECULATIVE_MESSAGE_LEN as usize].try_into().unwrap(),
+			tree_proof: tree_proof.clone(),
+		}));
+		assert!(head.encode().len() as u64 <= MAX_RESPONSE_SIZE);
+		let response: FetchResponse = Ok(MessagesResponse::Range(RangeResponse {
 			frontier: full,
 			payloads: vec![payload; count].try_into().unwrap(),
-			extension: MmrExtensionProof {
-				leaf_count: 1 << 48,
-				connecting_nodes: peaks.try_into().unwrap(),
+			lift: Lift {
+				extension: MmrExtensionProof {
+					leaf_count: 1 << 48,
+					connecting_nodes: peaks.try_into().unwrap(),
+				},
+				tree_proof,
 			},
-			tree_proof: StreamProof { steps: vec![step; 64].try_into().unwrap() },
-		});
+		}));
 		assert!(response.encode().len() as u64 <= MAX_RESPONSE_SIZE);
 	}
 

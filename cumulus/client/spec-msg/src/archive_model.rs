@@ -382,7 +382,7 @@ impl Sim {
 				let start = start as usize;
 				let end =
 					leaves.len().min(start + crate::archive::MAX_LEAVES_PER_RESPONSE as usize);
-				if actual.payloads.as_slice() != &leaves[start..end] {
+				if crate::tests::payloads_of(actual).as_slice() != &leaves[start..end] {
 					return Err("wrong sibling payloads".into());
 				}
 			}
@@ -397,16 +397,19 @@ impl Sim {
 	}
 
 	fn unknown(&self, under: StreamsRoot, what: &str) -> Result<(), String> {
-		let req = MessagesRequest { stream: streams()[0], under, start: None, max_bytes: 0 };
+		let req = MessagesRequest::Head { stream: streams()[0], under };
 		match self.archive.serve_messages(&req, u32::MAX) {
 			Err(FetchError::UnknownRoot) => Ok(()),
-			other => Err(format!("[serve] {what} answers {:?}", other.map(|r| r.payloads.len()))),
+			other => Err(format!(
+				"[serve] {what} answers {:?}",
+				other.map(|r| crate::tests::payloads_of(r).len())
+			)),
 		}
 	}
 
 	/// Serve every stream under the kept root of block `n`.
 	fn check_root(&self, n: u64, under: StreamsRoot, full: bool) -> Result<(), String> {
-		let req = MessagesRequest { stream: channel(4242), under, start: None, max_bytes: 0 };
+		let req = MessagesRequest::Head { stream: channel(4242), under };
 		if self.archive.serve_messages(&req, u32::MAX) != Err(FetchError::UnknownStream) {
 			return Err(format!("[serve] unknown stream under #{n} is not UnknownStream"));
 		}
@@ -418,9 +421,7 @@ impl Sim {
 					 floor {floor}"
 				));
 			}
-			for budget in [0, 1024] {
-				self.serve(n, under, stream, None, budget)?;
-			}
+			self.serve(n, under, stream, None, 0)?;
 			// A range read from the floor; proofs only at the head.
 			self.serve(n, under, stream, Some(floor), u32::MAX)?;
 			self.serve(n, under, stream, Some(count), 0)?;
@@ -451,11 +452,9 @@ impl Sim {
 		let count = self.chain[n as usize].counts[stream];
 		let leaves = &self.leaves[stream][..count as usize];
 		let floor = self.floor(stream);
-		let req = MessagesRequest {
-			stream: *stream,
-			under,
-			start: start.map(MessagePosition),
-			max_bytes,
+		let req = match start {
+			Some(start) => messages(*stream, start, under, max_bytes),
+			None => MessagesRequest::Head { stream: *stream, under },
 		};
 		let at = start.unwrap_or(count - 1);
 		let want = if at > count {
@@ -473,13 +472,13 @@ impl Sim {
 			(Ok(()), Ok(resp)) => {
 				verify_messages(&req, &resp)
 					.map_err(|e| format!("[serve] {}: does not verify: {e:?}", what()))?;
-				let got = resp.payloads.into_inner();
+				let got = crate::tests::payloads_of(resp);
 				let rest = &leaves[at as usize..];
 				let fits = max_bytes > 0 &&
 					rest.first().is_some_and(|p| p.len() as u64 <= max_bytes as u64);
 				if !rest.starts_with(&got) ||
 					(fits && got.is_empty()) ||
-					(start.is_none() && got.len() > 1)
+					(start.is_none() && got.len() != 1)
 				{
 					return Err(format!("[serve] {}: {} wrong payloads", what(), got.len()));
 				}
@@ -488,7 +487,7 @@ impl Sim {
 			(want, got) => Err(format!(
 				"[serve] {}: want {want:?}, got {:?}",
 				what(),
-				got.map(|r| r.payloads.len())
+				got.map(|r| crate::tests::payloads_of(r).len())
 			)),
 		}
 	}

@@ -36,8 +36,9 @@ use cumulus_primitives_spec_messaging::{
 	leaf_hash,
 	mmr::SpecMerge,
 	streams_root::{gen_stream_proof, streams_root},
-	FetchError, FetchResponse, MessagePosition, MessagesRequest, MessagesResponse,
-	MmrExtensionProof, MmrFrontier, MmrRoot, StreamId, StreamsRoot, MAX_MESSAGES_PER_RESPONSE,
+	FetchError, FetchResponse, HeadResponse, Lift, MessagePosition, MessagesRequest,
+	MessagesResponse, MmrExtensionProof, MmrFrontier, MmrRoot, RangeResponse, StreamId,
+	StreamsRoot, MAX_MESSAGES_PER_RESPONSE,
 };
 use mmr_lib::{
 	helper::{get_peaks, leaf_index_to_mmr_size},
@@ -753,15 +754,12 @@ where
 		Ok(())
 	}
 
-	/// Serve a [`MessagesRequest`] with at most `payload_cap` payload bytes.
-	///
-	/// `start: None` serves the last leaf under `under`: its payload if it fits the budget, else
-	/// only its position, with the extension covering the leaf.
+	/// Serve a head or at most `payload_cap` bytes of range payloads.
 	pub fn serve_messages(&self, req: &MessagesRequest, payload_cap: u32) -> FetchResponse {
-		let owners = self.hashes(&root_key(&req.under)).map_err(|_| FetchError::UnknownRoot)?;
+		let owners = self.hashes(&root_key(&req.under())).map_err(|_| FetchError::UnknownRoot)?;
 		for hash in owners {
 			if let Some(state) = self.block_state(&hash) {
-				if state.root == Some(req.under) {
+				if state.root == Some(req.under()) {
 					let result = self.serve_state(req, payload_cap, &state);
 					if !matches!(result, Err(FetchError::UnknownRoot)) {
 						return result;
@@ -778,33 +776,55 @@ where
 		payload_cap: u32,
 		state: &BlockState<H>,
 	) -> FetchResponse {
-		let stream = state.stream(&req.stream).ok_or(FetchError::UnknownStream)?;
+		let id = req.stream();
+		let stream = state.stream(&id).ok_or(FetchError::UnknownStream)?;
 		let leaf_count = stream.leaf_count;
 		let nodes = Nodes::new(
 			&self.store,
-			req.stream,
+			id,
 			&stream.owners,
-			self.base_count(&req.stream).map_err(|_| FetchError::UnknownRoot)?,
+			self.base_count(&id).map_err(|_| FetchError::UnknownRoot)?,
 		);
-		let start = match req.start {
-			Some(start) if start.0 > leaf_count => return Err(FetchError::BeyondHead),
-			Some(start) => start.0,
-			None => leaf_count.checked_sub(1).ok_or(FetchError::UnknownStream)?,
+		let start = match req {
+			MessagesRequest::Range { start, .. } if start.0 > leaf_count => {
+				return Err(FetchError::BeyondHead)
+			},
+			MessagesRequest::Range { start, .. } => start.0,
+			MessagesRequest::Head { .. } => {
+				leaf_count.checked_sub(1).ok_or(FetchError::UnknownStream)?
+			},
 		};
-
-		let floors = self.floors(&req.stream);
-		let budget = u64::from(req.max_bytes.min(payload_cap));
-		let wants_payloads = budget > 0 && start < leaf_count;
-		if wants_payloads && start < floors.payload {
+		let floors = self.floors(&id);
+		let wants_payload = match req {
+			MessagesRequest::Head { .. } => true,
+			MessagesRequest::Range { max_bytes, .. } => {
+				(*max_bytes).min(payload_cap) > 0 && start < leaf_count
+			},
+		};
+		if wants_payload && start < floors.payload {
 			return Err(FetchError::OutsideHorizon { lowest: MessagePosition(floors.payload) });
 		}
-		// The frontier and the extension need the nodes kept above the node floor.
 		if start < floors.node {
 			return Err(FetchError::OutsideHorizon { lowest: MessagePosition(floors.node) });
 		}
 
+		let frontier = nodes
+			.peaks(start)
+			.and_then(|peaks| MmrFrontier::from_parts(peaks, start))
+			.ok_or_else(|| self.fault(req, "peaks"))?;
+		let (_, tree_proof) = gen_stream_proof(&state.entries(), id)
+			.ok_or_else(|| self.fault(req, "stream proof"))?;
+		let MessagesRequest::Range { max_bytes, .. } = req else {
+			let payload = nodes
+				.row(start, false)
+				.ok_or_else(|| self.fault(req, "payload"))?
+				.try_into()
+				.map_err(|_| self.fault(req, "bounded head payload"))?;
+			return Ok(MessagesResponse::Head(HeadResponse { frontier, payload, tree_proof }));
+		};
+		let budget = u64::from((*max_bytes).min(payload_cap));
 		let mut payloads = Vec::new();
-		if wants_payloads {
+		if wants_payload {
 			let mut used = 0u64;
 			for index in start..leaf_count.min(start.saturating_add(MAX_LEAVES_PER_RESPONSE)) {
 				let payload = nodes.row(index, false).ok_or_else(|| self.fault(req, "payload"))?;
@@ -817,26 +837,20 @@ where
 		}
 		let end = start + payloads.len() as u64;
 		let payloads = payloads.try_into().map_err(|_| self.fault(req, "payload count"))?;
-
-		let frontier = nodes
-			.peaks(start)
-			.and_then(|peaks| MmrFrontier::from_parts(peaks, start))
-			.ok_or_else(|| self.fault(req, "peaks"))?;
 		let extension = Self::extension(&nodes, end, leaf_count)
 			.ok_or_else(|| self.fault(req, "extension nodes"))?;
-		let (_, tree_proof) = gen_stream_proof(&state.entries(), req.stream)
-			.ok_or_else(|| self.fault(req, "stream proof"))?;
-		Ok(MessagesResponse { frontier, payloads, extension, tree_proof })
+		Ok(MessagesResponse::Range(RangeResponse {
+			frontier,
+			payloads,
+			lift: Lift { extension, tree_proof },
+		}))
 	}
 
 	/// A root the archive resolved but cannot fully serve: report it as unknown.
 	fn fault(&self, req: &MessagesRequest, what: &str) -> FetchError {
 		log::warn!(
 			target: LOG_TARGET,
-			"Archive fault: missing {what} for {:?} from {:?} under {:?}",
-			req.stream,
-			req.start,
-			req.under,
+			"Archive fault: missing {what} for {req:?}",
 		);
 		FetchError::UnknownRoot
 	}

@@ -29,8 +29,8 @@ use codec::{Decode, Encode};
 use cumulus_primitives_core::ParaId;
 use cumulus_primitives_spec_messaging::{
 	leaf_hash, streams_root::streams_root, verify_messages, FetchError, FetchResponse,
-	MessagePosition, MessagesRequest, MessagesResponse, MmrFrontier, StreamId, StreamsRoot,
-	MAX_MESSAGES_PER_RESPONSE, MAX_SPECULATIVE_MESSAGE_LEN,
+	MessagePosition, MessagesRequest, MessagesResponse, MmrFrontier, RangeResponse, StreamId,
+	StreamsRoot, MAX_MESSAGES_PER_RESPONSE, MAX_SPECULATIVE_MESSAGE_LEN,
 };
 use parking_lot::{Mutex, RwLock};
 use sc_network::PeerId;
@@ -99,11 +99,11 @@ pub(crate) fn messages(
 	under: StreamsRoot,
 	max_bytes: u32,
 ) -> MessagesRequest {
-	MessagesRequest { stream, under, start: Some(MessagePosition(start)), max_bytes }
+	MessagesRequest::Range { stream, under, start: MessagePosition(start), max_bytes }
 }
 
-pub(crate) fn head(stream: StreamId, under: StreamsRoot, max_bytes: u32) -> MessagesRequest {
-	MessagesRequest { stream, under, start: None, max_bytes }
+pub(crate) fn head(stream: StreamId, under: StreamsRoot) -> MessagesRequest {
+	MessagesRequest::Head { stream, under }
 }
 
 /// Serve and verify; return the verified payloads or the refusal.
@@ -113,7 +113,19 @@ pub(crate) fn served(
 ) -> Result<Vec<Vec<u8>>, FetchError> {
 	let resp = archive.serve_messages(req, u32::MAX)?;
 	verify_messages(req, &resp).expect("a served response verifies");
-	Ok(resp.payloads.into_inner())
+	Ok(payloads_of(resp))
+}
+
+pub(crate) fn payloads_of(response: MessagesResponse) -> Vec<Vec<u8>> {
+	match response {
+		MessagesResponse::Range(range) => range.payloads.into_inner(),
+		MessagesResponse::Head(head) => vec![head.payload.into_inner()],
+	}
+}
+
+fn expect_range(response: MessagesResponse) -> RangeResponse {
+	let MessagesResponse::Range(range) = response else { panic!("expected range") };
+	range
 }
 
 /// A peer of [`ArchiveTransport`]: it answers from `archive`, optionally with a tampered payload.
@@ -139,7 +151,10 @@ impl Transport for ArchiveTransport {
 		}
 		let mut response = FetchResponse::decode(&mut &answer[..]).unwrap();
 		if let Ok(resp) = &mut response {
-			resp.payloads[0][0] ^= 0xFF;
+			match resp {
+				MessagesResponse::Range(range) => range.payloads[0][0] ^= 0xff,
+				MessagesResponse::Head(head) => head.payload[0] ^= 0xff,
+			}
 		}
 		Ok(response.encode())
 	}
@@ -277,7 +292,7 @@ fn a_round_backfills_each_seeded_stream_from_own_peers() {
 		served(&seeded, &messages(channel(1), 0, root, u32::MAX)),
 		Ok(model.0[&channel(1)].clone())
 	);
-	assert_eq!(served(&seeded, &head(ack(2), root, u32::MAX)), Ok(vec![payloads(2, 3)[2].clone()]));
+	assert_eq!(served(&seeded, &head(ack(2), root)), Ok(vec![payloads(2, 3)[2].clone()]));
 }
 
 #[test]
@@ -299,12 +314,9 @@ fn a_retired_channel_at_seed_keeps_its_root_without_fetching_its_history() {
 		2000.into(),
 		&Rotating::new(peers.clone()),
 	));
-	assert!(peers.requests.lock().iter().all(|(_, req)| req.stream != retired));
+	assert!(peers.requests.lock().iter().all(|(_, req)| req.stream() != retired));
 	assert_eq!(served(&archive.read(), &messages(live, 0, root, u32::MAX)), Ok(payloads(3, 2)));
-	assert_eq!(
-		served(&archive.read(), &head(register, root, u32::MAX)),
-		Ok(vec![payloads(2, 3)[2].clone()])
-	);
+	assert_eq!(served(&archive.read(), &head(register, root)), Ok(vec![payloads(2, 3)[2].clone()]));
 
 	let next = import(&mut archive.write(), &mut model, 11, vec![(live, payloads(4, 1))]);
 	assert_eq!(served(&archive.read(), &messages(live, 2, next, u32::MAX)), Ok(payloads(4, 1)));
@@ -363,7 +375,7 @@ fn a_seeded_archive_serves_each_stream_from_its_leaf_count() {
 		Err(FetchError::OutsideHorizon { lowest: MessagePosition(5) })
 	);
 	assert_eq!(
-		served(&archive, &head(ack(2), before, u32::MAX)),
+		served(&archive, &head(ack(2), before)),
 		Err(FetchError::OutsideHorizon { lowest: MessagePosition(3) })
 	);
 
@@ -415,7 +427,7 @@ fn every_refusal_is_typed() {
 		Err(FetchError::UnknownStream)
 	);
 	assert_eq!(
-		archive.serve_messages(&head(channel(9), root2, 0), u32::MAX),
+		archive.serve_messages(&head(channel(9), root2), u32::MAX),
 		Err(FetchError::UnknownStream)
 	);
 	assert_eq!(
@@ -463,7 +475,7 @@ fn a_missing_payload_above_the_floor_is_an_archive_fault() {
 }
 
 #[test]
-fn the_head_is_served_with_its_payload_or_its_position() {
+fn the_head_is_served_with_its_last_payload() {
 	let mut archive = TestArchive::open(Arc::new(MemoryStore::default()));
 	let mut model = Model::default();
 	let r = ack(2000);
@@ -471,34 +483,18 @@ fn the_head_is_served_with_its_payload_or_its_position() {
 	let root1 = import(&mut archive, &mut model, 1, vec![(r, registers[..5].to_vec())]);
 	let root2 = import(&mut archive, &mut model, 2, vec![(r, registers[5..].to_vec())]);
 
-	// The payload fits.
-	let req = head(r, root2, 1024);
+	let req = head(r, root2);
 	let resp = archive.serve_messages(&req, u32::MAX).unwrap();
 	verify_messages(&req, &resp).unwrap();
-	assert_eq!(resp.frontier, frontier_at(&registers, 5));
-	assert_eq!(resp.payloads.into_inner(), vec![registers[5].clone()]);
-	// The head under the older root is the older leaf.
-	assert_eq!(served(&archive, &head(r, root1, 1024)), Ok(vec![registers[4].clone()]));
-
-	// The budget is too small: the position only, the extension covers the leaf.
-	let req = head(r, root2, 1);
-	let resp = archive.serve_messages(&req, u32::MAX).unwrap();
-	verify_messages(&req, &resp).unwrap();
-	assert_eq!(resp.frontier, frontier_at(&registers, 5));
-	assert!(resp.payloads.is_empty());
-	assert_eq!(resp.extension.leaf_count, 6);
-	// So is a zero budget, and a payload cap below the payload.
-	assert_eq!(served(&archive, &head(r, root2, 0)), Ok(vec![]));
-	let req = head(r, root2, u32::MAX);
-	let resp = archive.serve_messages(&req, 1).unwrap();
-	verify_messages(&req, &resp).unwrap();
-	assert!(resp.payloads.is_empty());
+	let MessagesResponse::Head(head_read) = resp else { panic!("expected head") };
+	assert_eq!(head_read.frontier, frontier_at(&registers, 5));
+	assert_eq!(head_read.payload.as_slice(), registers[5]);
+	assert_eq!(served(&archive, &head(r, root1)), Ok(vec![registers[4].clone()]));
 
 	// A single-leaf stream heads from the empty frontier.
 	let other = ack(3000);
 	let root3 = import(&mut archive, &mut model, 3, vec![(other, payloads(7, 1))]);
-	assert_eq!(served(&archive, &head(other, root3, 0)), Ok(vec![]));
-	assert_eq!(served(&archive, &head(other, root3, 1024)), Ok(payloads(7, 1)));
+	assert_eq!(served(&archive, &head(other, root3)), Ok(payloads(7, 1)));
 }
 
 #[test]
@@ -511,10 +507,11 @@ fn nothing_new_is_empty_with_the_identity_extension() {
 	let req = messages(a, 3, root, 1024);
 	let resp = archive.serve_messages(&req, u32::MAX).unwrap();
 	verify_messages(&req, &resp).unwrap();
+	let resp = expect_range(resp);
 	assert_eq!(resp.frontier, frontier_at(&pa, 3));
 	assert!(resp.payloads.is_empty());
 	assert_eq!(
-		resp.extension,
+		resp.lift.extension,
 		cumulus_primitives_spec_messaging::MmrExtensionProof::identity(&resp.frontier)
 	);
 }
@@ -527,8 +524,8 @@ fn the_server_cap_bounds_payloads() {
 	let root = import(&mut archive, &mut model, 1, vec![(a, payloads(1, 5))]);
 	let req = messages(a, 0, root, u32::MAX);
 	let resp = archive.serve_messages(&req, 7).unwrap();
-	assert_eq!(resp.payloads.len(), 2);
 	verify_messages(&req, &resp).unwrap();
+	assert_eq!(expect_range(resp).payloads.len(), 2);
 }
 
 #[test]
@@ -540,13 +537,13 @@ fn the_count_cap_bounds_payloads() {
 	let root = import(&mut archive, &mut model, 1, vec![(a, payloads(1, cap + 1))]);
 	let req = messages(a, 0, root, u32::MAX);
 	let resp = archive.serve_messages(&req, u32::MAX).unwrap();
-	assert_eq!(resp.payloads.len(), cap);
 	verify_messages(&req, &resp).unwrap();
+	assert_eq!(expect_range(resp).payloads.len(), cap);
 
 	// The full response survives the wire.
 	let transport = ArchiveTransport(vec![honest(&Arc::new(archive))]);
 	let first = run_fetch(&transport, &req, None).unwrap();
-	assert_eq!(first.payloads.len(), cap);
+	assert_eq!(expect_range(first).payloads.len(), cap);
 }
 
 #[test]
@@ -561,7 +558,7 @@ fn a_channel_fetch_binds_the_stored_frontier() {
 	// The stored frontier matches the start.
 	let stored = frontier_at(&pa, 2);
 	let resp = run_fetch(&transport, &messages(a, 2, root, u32::MAX), Some(&stored)).unwrap();
-	assert_eq!(resp.payloads.into_inner(), pa[2..].to_vec());
+	assert_eq!(expect_range(resp).payloads.into_inner(), pa[2..].to_vec());
 
 	let unserved = Err(RequestError::Unserved { refusals: vec![] });
 	// A replay from 0 against a receiver that already consumed 2.
@@ -593,7 +590,7 @@ fn a_lying_peer_is_skipped_for_an_honest_one() {
 	let liar = (PeerId::random(), TestPeer { archive: archive.clone(), tamper: true });
 
 	let transport = ArchiveTransport(vec![liar, honest(&archive)]);
-	assert_eq!(run_fetch(&transport, &req, None).unwrap().payloads.into_inner(), pa);
+	assert_eq!(expect_range(run_fetch(&transport, &req, None).unwrap()).payloads.into_inner(), pa);
 
 	let liar = (PeerId::random(), TestPeer { archive: archive.clone(), tamper: true });
 	assert_eq!(
@@ -752,13 +749,13 @@ fn a_sibling_import_retries_without_losing_the_first_child() {
 		Err(ArchiveError::Store(_))
 	));
 	assert!(!archive.contains(&12));
-	assert_eq!(served(&archive, &head(stream, first, u32::MAX)), Ok(payloads(2, 1)));
+	assert_eq!(served(&archive, &head(stream, first)), Ok(payloads(2, 1)));
 
 	*store.unreadable_key.lock() = None;
 	archive.import_block(12, 1, 2, 0, sends, Some(sibling)).unwrap();
 	archive.retain(12, Some(&BTreeMap::new()), 0).unwrap();
-	assert_eq!(served(&archive, &head(stream, first, u32::MAX)), Err(FetchError::UnknownRoot));
-	assert_eq!(served(&archive, &head(stream, sibling, u32::MAX)), Ok(payloads(3, 1)));
+	assert_eq!(served(&archive, &head(stream, first)), Err(FetchError::UnknownRoot));
+	assert_eq!(served(&archive, &head(stream, sibling)), Ok(payloads(3, 1)));
 }
 
 #[test]
@@ -796,7 +793,7 @@ fn a_finality_jump_resumes_after_a_rejected_promotion() {
 	let mut archive = Archive::open(store);
 	assert_eq!(archive.anchor().unwrap().unwrap().hash, 12);
 	for root in [losing, losing_child, other_root] {
-		assert_eq!(served(&archive, &head(stream, root, u32::MAX)), Err(FetchError::UnknownRoot));
+		assert_eq!(served(&archive, &head(stream, root)), Err(FetchError::UnknownRoot));
 	}
 	assert_eq!(
 		served(&archive, &messages(stream, 0, descendant, u32::MAX)),
@@ -895,7 +892,7 @@ fn retention_drops_below_the_watermark_and_past_the_horizon() {
 	);
 	// The register stream keeps what block 2's root needs, and serves its heads.
 	for under in [root2, root3] {
-		assert!(served(&archive, &head(r, under, 1024)).is_ok());
+		assert!(served(&archive, &head(r, under)).is_ok());
 	}
 	assert_eq!(
 		archive.serve_messages(&messages(r, 0, root3, 1024), u32::MAX),
@@ -920,17 +917,51 @@ fn the_handler_decodes_strictly() {
 	let answer = protocol::answer(&archive, &encoded).unwrap();
 	let resp = FetchResponse::decode(&mut &answer[..]).unwrap().unwrap();
 	verify_messages(&req, &resp).unwrap();
-	assert_eq!(resp.payloads.len(), 2);
+	assert_eq!(expect_range(resp).payloads.len(), 2);
 
 	// A refusal is an answer too.
 	let unknown = messages(a, 0, StreamsRoot(Default::default()), 0).encode();
 	let answer = protocol::answer(&archive, &unknown).unwrap();
 	assert_eq!(FetchResponse::decode(&mut &answer[..]).unwrap(), Err(FetchError::UnknownRoot));
 
-	let mut trailing = encoded.clone();
-	trailing.push(0);
-	assert!(protocol::answer(&archive, &trailing).is_none());
+	for mut trailing in [encoded, head(a, root).encode()] {
+		trailing.push(0);
+		assert!(protocol::answer(&archive, &trailing).is_none());
+	}
 	assert!(protocol::answer(&archive, &[0xFF]).is_none());
+}
+
+#[test]
+fn the_requester_rejects_trailing_bytes_and_mismatched_response_variants() {
+	struct Reply(PeerId, Vec<u8>);
+
+	#[async_trait::async_trait]
+	impl Transport for Reply {
+		fn peers(&self, _: ParaId) -> Vec<PeerId> {
+			vec![self.0]
+		}
+		async fn request(&self, _: PeerId, _: Vec<u8>) -> Result<Vec<u8>, String> {
+			Ok(self.1.clone())
+		}
+	}
+
+	let mut archive = TestArchive::open(Arc::new(MemoryStore::default()));
+	let stream = channel(1000);
+	let root = import(&mut archive, &mut Model::default(), 1, vec![(stream, payloads(1, 1))]);
+	let range = messages(stream, 0, root, u32::MAX);
+	let head = head(stream, root);
+	for (request, other) in [(&range, &head), (&head, &range)] {
+		let mut trailing = archive.serve_messages(request, u32::MAX).encode();
+		trailing.push(0);
+		let wrong_variant = archive.serve_messages(other, u32::MAX).encode();
+		for bytes in [trailing, wrong_variant] {
+			let peer = Reply(PeerId::random(), bytes);
+			assert_eq!(
+				futures::executor::block_on(fetch(&peer, 2000.into(), request, None)),
+				Err(RequestError::Unserved { refusals: vec![] })
+			);
+		}
+	}
 }
 
 #[test]
@@ -959,7 +990,7 @@ fn a_pruned_state_still_serves_later_blocks_without_sends() {
 		Err(FetchError::UnknownRoot)
 	);
 	assert_eq!(served(&archive, &messages(a, 0, root2, u32::MAX)).unwrap().len(), 5);
-	assert_eq!(served(&archive, &head(r, root2, 1024)), Ok(payloads(8, 1)));
+	assert_eq!(served(&archive, &head(r, root2)), Ok(payloads(8, 1)));
 	// Its `Ack` stream keeps the head only: the floor comes from the oldest kept state.
 	assert_eq!(
 		archive.serve_messages(&messages(r, 0, root2, 1024), u32::MAX),
@@ -967,11 +998,11 @@ fn a_pruned_state_still_serves_later_blocks_without_sends() {
 	);
 	// Idempotent.
 	archive.retain(4, Some(&BTreeMap::new()), 50).unwrap();
-	assert!(served(&archive, &head(r, root2, 1024)).is_ok());
+	assert!(served(&archive, &head(r, root2)).is_ok());
 
 	// After a restart the tip's state is still known, so the next root is right.
 	let mut archive = TestArchive::open(store);
-	assert!(served(&archive, &head(r, root2, 1024)).is_ok());
+	assert!(served(&archive, &head(r, root2)).is_ok());
 	let root5 = model.send(&[(a, payloads(5, 2))]);
 	archive
 		.import_block(5, 4, 5, 200, vec![(a, payloads(5, 2))], Some(root5))
@@ -980,12 +1011,9 @@ fn a_pruned_state_still_serves_later_blocks_without_sends() {
 
 	// Once a kept block sends again, the old state is superseded and goes with its root.
 	archive.retain(5, Some(&BTreeMap::new()), 150).unwrap();
-	assert_eq!(
-		archive.serve_messages(&head(r, root2, 1024), u32::MAX),
-		Err(FetchError::UnknownRoot)
-	);
+	assert_eq!(archive.serve_messages(&head(r, root2), u32::MAX), Err(FetchError::UnknownRoot));
 	assert_eq!(served(&archive, &messages(a, 5, root5, u32::MAX)), Ok(payloads(5, 2)));
-	assert!(served(&archive, &head(r, root5, 1024)).is_ok());
+	assert!(served(&archive, &head(r, root5)).is_ok());
 }
 
 #[test]
@@ -1025,7 +1053,7 @@ fn retention_keeps_every_leaf_the_oldest_kept_block_sent() {
 		.import_block(3, 2, 3, 200, vec![(other, payloads(9, 1))], Some(root3))
 		.unwrap();
 	archive.retain(3, Some(&BTreeMap::new()), 150).unwrap();
-	assert_eq!(served(&archive, &head(stream, root3, 1024)), Ok(second[2..].to_vec()));
+	assert_eq!(served(&archive, &head(stream, root3)), Ok(second[2..].to_vec()));
 	assert_eq!(
 		archive.serve_messages(&messages(stream, 3, root3, u32::MAX), u32::MAX),
 		Err(FetchError::OutsideHorizon { lowest: MessagePosition(4) })
@@ -1094,32 +1122,38 @@ fn archive_backfill_tries_the_next_peer_in_the_same_round() {
 }
 
 #[test]
-fn a_register_read_retries_the_same_head_request_after_a_position_only_reply() {
+fn fetch_retries_an_empty_range_but_accepts_partial_progress() {
+	let mut archive = TestArchive::open(Arc::new(MemoryStore::default()));
+	let stream = channel(1000);
+	let leaves = vec![vec![1, 2], vec![3, 4]];
+	let root = import(&mut archive, &mut Model::default(), 1, vec![(stream, leaves.clone())]);
+	let archive = Arc::new(archive);
+	let request = messages(stream, 0, root, MAX_SPECULATIVE_MESSAGE_LEN);
+	for (first_cap, expected_peers, expected_leaves) in [(0, 2, 2), (2, 1, 1)] {
+		let peers = ArchivePeers::new(archive.clone(), &[first_cap, u32::MAX]);
+		let response =
+			futures::executor::block_on(fetch(&peers, 2000.into(), &request, None)).unwrap();
+		assert_eq!(expect_range(response).payloads.as_slice(), &leaves[..expected_leaves]);
+		let expected: Vec<_> = peers.peers[..expected_peers]
+			.iter()
+			.map(|(peer, _)| (*peer, request.clone()))
+			.collect();
+		assert_eq!(*peers.requests.lock(), expected);
+	}
+}
+
+#[test]
+fn a_register_head_fetches_one_full_size_leaf_in_one_request() {
 	let mut archive = TestArchive::open(Arc::new(MemoryStore::default()));
 	let stream = ack(1000);
 	let leaf = vec![0xab; MAX_SPECULATIVE_MESSAGE_LEN as usize];
 	let root = import(&mut archive, &mut Model::default(), 1, vec![(stream, vec![leaf.clone()])]);
-	let archive = Arc::new(archive);
-	let request = head(stream, root, MAX_SPECULATIVE_MESSAGE_LEN);
-
-	let peers = ArchivePeers::new(archive.clone(), &[0, MAX_SPECULATIVE_MESSAGE_LEN]);
-	let read = |peers: &ArchivePeers| {
-		futures::executor::block_on(crate::fetch::fetch_register_head(
-			peers,
-			2000.into(),
-			stream,
-			root,
-		))
-	};
-	assert_eq!(read(&peers).unwrap().1, leaf);
-	assert_eq!(
-		*peers.requests.lock(),
-		[(peers.peers[0].0, request.clone()), (peers.peers[1].0, request.clone()),]
-	);
-
-	let only = ArchivePeers::new(archive, &[0]);
-	assert_eq!(read(&only).unwrap_err(), RequestError::Unserved { refusals: vec![] });
-	assert_eq!(*only.requests.lock(), [(only.peers[0].0, request)]);
+	let peers = ArchivePeers::new(Arc::new(archive), &[u32::MAX, u32::MAX]);
+	let read =
+		futures::executor::block_on(crate::fetch::fetch_head(&peers, 2000.into(), stream, root))
+			.unwrap();
+	assert_eq!(read.payload.as_slice(), leaf);
+	assert_eq!(*peers.requests.lock(), [(peers.peers[0].0, head(stream, root))]);
 }
 
 #[test]
@@ -1128,13 +1162,14 @@ fn fetch_accepts_an_empty_reply_at_the_tip_or_with_a_small_budget() {
 	let stream = channel(1000);
 	let leaf = vec![0xab; MAX_SPECULATIVE_MESSAGE_LEN as usize];
 	let root = import(&mut archive, &mut Model::default(), 1, vec![(stream, vec![leaf])]);
-	let peers = ArchivePeers::new(Arc::new(archive), &[MAX_SPECULATIVE_MESSAGE_LEN]);
+	let peers = ArchivePeers::new(Arc::new(archive), &[u32::MAX, u32::MAX]);
 	for (start, budget) in
 		[(1, MAX_SPECULATIVE_MESSAGE_LEN), (0, 0), (0, MAX_SPECULATIVE_MESSAGE_LEN - 1)]
 	{
 		let request = messages(stream, start, root, budget);
 		let response =
 			futures::executor::block_on(fetch(&peers, 2000.into(), &request, None)).unwrap();
-		assert!(response.payloads.is_empty());
+		assert!(expect_range(response).payloads.is_empty());
+		assert_eq!(std::mem::take(&mut *peers.requests.lock()), [(peers.peers[0].0, request)]);
 	}
 }

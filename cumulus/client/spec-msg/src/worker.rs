@@ -26,7 +26,7 @@
 
 use crate::{
 	archive::Archive,
-	fetch::{fetch, RequestError, Rotating, Transport},
+	fetch::{self, RequestError, Rotating, Transport},
 	protocol::MAX_PAYLOAD_BYTES,
 	store::ArchiveStore,
 	LOG_TARGET,
@@ -34,8 +34,8 @@ use crate::{
 use codec::{Decode, Encode};
 use cumulus_primitives_core::ParaId;
 use cumulus_primitives_spec_messaging::{
-	streams_root::read_streams_root, FetchError, MessagePosition, MessagesRequest, MmrFrontier,
-	SpecMsgApi, StreamId, StreamsRoot,
+	streams_root::read_streams_root, FetchError, MessagePosition, MmrFrontier, SpecMsgApi,
+	StreamId, StreamsRoot,
 };
 use futures::{select, FutureExt, StreamExt};
 use parking_lot::RwLock;
@@ -480,13 +480,17 @@ async fn fetch_range<T: Transport + ?Sized>(
 ) -> Option<(MmrFrontier, Vec<Vec<u8>>)> {
 	let (mut at, mut frontier, mut payloads) = (start, None, Vec::new());
 	while at < end {
-		let request = MessagesRequest {
+		match fetch::fetch_range(
+			transport,
+			us,
 			stream,
 			under,
-			start: Some(MessagePosition(at)),
-			max_bytes: MAX_PAYLOAD_BYTES,
-		};
-		match fetch(transport, us, &request, None).await {
+			MessagePosition(at),
+			MAX_PAYLOAD_BYTES,
+			None,
+		)
+		.await
+		{
 			Ok(response) => {
 				let taken = response.payloads.len().min((end - at) as usize);
 				if taken == 0 {
@@ -616,7 +620,7 @@ mod tests {
 				let request = messages(stream, 0, root, u32::MAX);
 				let response = archive.read().serve_messages(&request, u32::MAX).unwrap();
 				verify_messages(&request, &response).unwrap();
-				assert_eq!(response.payloads.into_inner(), payloads(tag, 1));
+				assert_eq!(crate::tests::payloads_of(response), payloads(tag, 1));
 			}
 		});
 	}
@@ -684,7 +688,11 @@ mod tests {
 
 		assert!(worker.retain(finalized));
 		let request = messages(stream, 0, root, u32::MAX);
-		assert_eq!(archive.read().serve_messages(&request, u32::MAX).unwrap().payloads.len(), 5);
+		assert_eq!(
+			crate::tests::payloads_of(archive.read().serve_messages(&request, u32::MAX).unwrap())
+				.len(),
+			5
+		);
 
 		client.acks.lock().insert(finalized, [(lane, MessagePosition(2))].into());
 		assert!(worker.retain(finalized));
@@ -695,7 +703,7 @@ mod tests {
 		let request = messages(stream, 2, root, u32::MAX);
 		let reply = archive.read().serve_messages(&request, u32::MAX).unwrap();
 		verify_messages(&request, &reply).unwrap();
-		assert_eq!(reply.payloads.into_inner(), payloads(1, 5)[2..]);
+		assert_eq!(crate::tests::payloads_of(reply), payloads(1, 5)[2..]);
 	}
 
 	#[test]

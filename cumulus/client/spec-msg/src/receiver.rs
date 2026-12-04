@@ -24,7 +24,7 @@
 //! - [`Receiver::assemble`]: one lift per recorded stream, checked with `build_requires_entry`.
 
 use crate::{
-	fetch::{fetch, fetch_register_head, RequestError, Rotating, Transport},
+	fetch::{fetch_head, fetch_range, RequestError, Rotating, Transport},
 	pool::{Binding, HeadRead, SourcePool},
 	LOG_TARGET,
 };
@@ -32,10 +32,9 @@ use codec::DecodeAll;
 use cumulus_primitives_core::ParaId;
 use cumulus_primitives_spec_messaging::{
 	build_requires_entry, leaf_hash, mmr::SpecMerge, ConsumedStreams, ConsumptionRecord,
-	FetchError, InChannelId, Interval, LiftsBySource, LossyRead, MessagePosition, MessagesRequest,
-	MessagesResponse, MessagingInherentData, MmrExtensionProof, MmrFrontier, MmrRoot, OutChannelId,
+	FetchError, InChannelId, Interval, LiftsBySource, LossyRead, MessagePosition,
+	MessagingInherentData, MmrExtensionProof, MmrFrontier, MmrRoot, OutChannelId, RangeResponse,
 	Register, RequiresLift, SourceStreams, StreamId, StreamProof, StreamsRoot,
-	MAX_SPECULATIVE_MESSAGE_LEN,
 };
 use futures::FutureExt;
 use mmr_lib::{
@@ -302,7 +301,8 @@ where
 				continue;
 			};
 			let mut start = frontier.leaf_count();
-			let mut result = self.fetch_channel(source, stream, root, &frontier, max_bytes).await;
+			let mut result =
+				self.fetch_from_frontier(source, stream, root, &frontier, max_bytes).await;
 			if start > cursor {
 				if let Err(error) = &result {
 					match self.held_against(source, stream, stored, root, error).await {
@@ -322,7 +322,7 @@ where
 								.drop_payloads_from(&stream, cursor);
 							start = cursor;
 							result = self
-								.fetch_channel(source, stream, root, stored, FETCH_MAX_BYTES)
+								.fetch_from_frontier(source, stream, root, stored, FETCH_MAX_BYTES)
 								.await;
 						},
 						// An older root, e.g. after a relay chain reorg: consume only what it
@@ -340,7 +340,7 @@ where
 			match result {
 				Ok(response) => {
 					let end = start + response.payloads.len() as u64;
-					let reach = match response.extension.leaf_count {
+					let reach = match response.lift.extension.leaf_count {
 						0 => end,
 						count => count,
 					};
@@ -348,9 +348,7 @@ where
 					let pool = state.sources.entry(source).or_default();
 					pool.insert_payloads(stream, start, response.payloads.into_inner());
 					pool.reach.insert(stream, reach);
-					let binding =
-						Binding { extension: response.extension, tree_proof: response.tree_proof };
-					pool.insert_binding(stream, end, root, binding);
+					pool.insert_binding(stream, end, root, response.lift);
 				},
 				Err(_) => settled = false,
 			}
@@ -416,22 +414,25 @@ where
 		Some((extended(stored, pool.contiguous_from(stream, cursor))?, max_bytes))
 	}
 
-	/// Fetch the channel `stream` under `root` from `frontier`, with up to `max_bytes` of payloads.
-	async fn fetch_channel(
+	/// Fetch `stream` under `root` from `frontier`, with up to `max_bytes` of payloads.
+	async fn fetch_from_frontier(
 		&self,
 		source: ParaId,
 		stream: StreamId,
 		root: StreamsRoot,
 		frontier: &MmrFrontier,
 		max_bytes: u32,
-	) -> Result<MessagesResponse, RequestError> {
-		let request = MessagesRequest {
+	) -> Result<RangeResponse, RequestError> {
+		fetch_range(
+			&self.transport,
+			source,
 			stream,
-			under: root,
-			start: Some(MessagePosition(frontier.leaf_count())),
+			root,
+			MessagePosition(frontier.leaf_count()),
 			max_bytes,
-		};
-		fetch(&self.transport, source, &request, Some(frontier)).await
+			Some(frontier),
+		)
+		.await
 	}
 
 	/// How the payloads the pool holds of the channel `stream` from `stored` relate to the stream
@@ -458,18 +459,13 @@ where
 			return Held::Unknown;
 		}
 		// The stream may end within the payloads held: compare where its head ends.
-		let request = MessagesRequest {
-			stream,
-			under: root,
-			start: None,
-			max_bytes: MAX_SPECULATIVE_MESSAGE_LEN,
-		};
-		let Ok(head) = fetch(&self.transport, source, &request, None).await else {
+		let Ok(head) = fetch_head(&self.transport, source, stream, root).await else {
 			return Held::Unknown;
 		};
-		let Some(known) = extended(&head.frontier, head.payloads.iter()) else {
+		let mut known = head.frontier;
+		if known.try_append(leaf_hash(&head.payload)).is_err() {
 			return Held::Unknown;
-		};
+		}
 		let Some(within) = known.leaf_count().checked_sub(stored.leaf_count()) else {
 			return Held::Unknown;
 		};
@@ -795,13 +791,10 @@ where
 		let mut frontier = from.clone();
 		let mut leaves = Vec::new();
 		while frontier.leaf_count() < read_position {
-			let request = MessagesRequest {
-				stream,
-				under,
-				start: Some(MessagePosition(frontier.leaf_count())),
-				max_bytes: FETCH_MAX_BYTES,
-			};
-			let response = fetch(&self.transport, source, &request, Some(&frontier)).await.ok()?;
+			let response = self
+				.fetch_from_frontier(source, stream, under, &frontier, FETCH_MAX_BYTES)
+				.await
+				.ok()?;
 			let wanted = (read_position - frontier.leaf_count()) as usize;
 			let payloads = &response.payloads[..response.payloads.len().min(wanted)];
 			if payloads.is_empty() {
@@ -907,22 +900,15 @@ where
 		root: StreamsRoot,
 	) -> bool {
 		let count = endpoint.leaf_count();
-		let request = MessagesRequest {
-			stream,
-			under: root,
-			start: Some(MessagePosition(count)),
-			max_bytes: 0,
-		};
-		let Ok(response) = fetch(&self.transport, source, &request, Some(endpoint)).await else {
+		let Ok(response) = self.fetch_from_frontier(source, stream, root, endpoint, 0).await else {
 			return false;
 		};
-		let binding = Binding { extension: response.extension, tree_proof: response.tree_proof };
 		let mut state = self.state.lock();
 		state
 			.sources
 			.entry(source)
 			.or_default()
-			.insert_binding(stream, count, root, binding);
+			.insert_binding(stream, count, root, response.lift);
 		true
 	}
 
@@ -932,9 +918,11 @@ where
 		stream: StreamId,
 		root: StreamsRoot,
 	) -> Result<(HeadRead, StreamProof), RequestError> {
-		let (frontier, payload, proof) =
-			fetch_register_head(&self.transport, source, stream, root).await?;
-		Ok((HeadRead { under: root, frontier, payload }, proof))
+		let head = fetch_head(&self.transport, source, stream, root).await?;
+		Ok((
+			HeadRead { under: root, frontier: head.frontier, payload: head.payload.into_inner() },
+			head.tree_proof,
+		))
 	}
 }
 

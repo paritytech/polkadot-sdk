@@ -561,7 +561,7 @@ mod tests {
 
 		/// The roots the requests so far were made under.
 		fn unders(&self) -> Vec<StreamsRoot> {
-			self.log.lock().iter().map(|request| request.under).collect()
+			self.log.lock().iter().map(MessagesRequest::under).collect()
 		}
 	}
 

@@ -119,7 +119,8 @@ impl Transport for Peers {
 		}
 		if let Some(ref mut refused) = *self.unknown_at_zero.write() {
 			let request = MessagesRequest::decode(&mut &request[..]).expect("request encodes");
-			if request.stream == channel(US) && request.start == Some(MessagePosition(0)) {
+			if matches!(request, MessagesRequest::Range { stream, start: MessagePosition(0), .. } if stream == channel(US))
+			{
 				*refused = true;
 				return Ok(FetchResponse::Err(FetchError::UnknownStream).encode());
 			}

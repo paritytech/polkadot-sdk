@@ -6,7 +6,8 @@ doc:
     applied by the finalized sender runtime. Backfill missing channel history from archive peers
     until the finalized sender runtime confirms retirement. Keep the stream frontier and recover
     the latest ACK.
-    Fetch and verify incoming messages against included sender roots. Supply the messaging
+    Fetch a stream's latest leaf with a Head request. Use Range for ordered reads and proof-only lifts.
+    Verify both against included sender roots. Supply the messaging
     inherent and its lifts to the collator, and recover unfinalized consumption after a restart.
 - audience: Runtime Dev
   description: |

@@ -22,9 +22,9 @@ use crate::LOG_TARGET;
 use codec::{DecodeLimit, Encode};
 use cumulus_primitives_core::ParaId;
 use cumulus_primitives_spec_messaging::{
-	verify_channel_messages, verify_messages, FetchError, FetchResponse, MessagesRequest,
-	MessagesResponse, MmrFrontier, StreamId, StreamProof, StreamsRoot, VerifyError,
-	MAX_SPECULATIVE_MESSAGE_LEN,
+	verify_channel_messages, verify_messages, FetchError, FetchResponse, HeadResponse,
+	MessagePosition, MessagesRequest, MessagesResponse, MmrFrontier, RangeResponse, StreamId,
+	StreamsRoot, VerifyError, MAX_SPECULATIVE_MESSAGE_LEN,
 };
 use parking_lot::Mutex;
 use sc_network::{IfDisconnected, NetworkRequest, PeerId, ProtocolName};
@@ -173,25 +173,29 @@ pub async fn fetch<T: Transport + ?Sized>(
 		};
 		match verified {
 			Ok(()) => {
-				if response.payloads.is_empty() &&
-					request.max_bytes >= MAX_SPECULATIVE_MESSAGE_LEN &&
-					response.extension.leaf_count > response.frontier.leaf_count()
+				if let (MessagesRequest::Range { max_bytes, .. }, MessagesResponse::Range(range)) =
+					(request, &response)
 				{
-					continue;
+					if range.payloads.is_empty() &&
+						*max_bytes >= MAX_SPECULATIVE_MESSAGE_LEN &&
+						range.lift.extension.leaf_count > range.frontier.leaf_count()
+					{
+						continue;
+					}
 				}
 				return Ok(response);
 			},
 			Err(VerifyError::FrontierMismatch)
 				if stored.is_some_and(|stored| {
-					response.frontier.leaf_count() == stored.leaf_count()
+					response.frontier().leaf_count() == stored.leaf_count()
 				}) && verify_messages(request, &response).is_ok() =>
 			{
 				log::debug!(
 					target: LOG_TARGET,
 					"Peer {peer} of {source:?} proved {:?} under {:?} does not run through the \
 					 stored frontier",
-					request.stream,
-					request.under,
+					request.stream(),
+					request.under(),
 				);
 				return Err(RequestError::Diverged);
 			},
@@ -206,17 +210,31 @@ pub async fn fetch<T: Transport + ?Sized>(
 	Err(RequestError::Unserved { refusals })
 }
 
-/// Fetch the register in one head request with room for the largest leaf.
-pub(crate) async fn fetch_register_head<T: Transport + ?Sized>(
+pub(crate) async fn fetch_head<T: Transport + ?Sized>(
 	transport: &T,
 	source: ParaId,
 	stream: StreamId,
 	under: StreamsRoot,
-) -> Result<(MmrFrontier, Vec<u8>, StreamProof), RequestError> {
-	let request =
-		MessagesRequest { stream, under, start: None, max_bytes: MAX_SPECULATIVE_MESSAGE_LEN };
-	let response = fetch(transport, source, &request, None).await?;
-	let [payload] = <[Vec<u8>; 1]>::try_from(response.payloads.into_inner())
-		.map_err(|_| RequestError::Unserved { refusals: Vec::new() })?;
-	Ok((response.frontier, payload, response.tree_proof))
+) -> Result<HeadResponse, RequestError> {
+	let request = MessagesRequest::Head { stream, under };
+	match fetch(transport, source, &request, None).await? {
+		MessagesResponse::Head(head) => Ok(head),
+		MessagesResponse::Range(_) => unreachable!("fetch verifies the response variant; qed"),
+	}
+}
+
+pub(crate) async fn fetch_range<T: Transport + ?Sized>(
+	transport: &T,
+	source: ParaId,
+	stream: StreamId,
+	under: StreamsRoot,
+	start: MessagePosition,
+	max_bytes: u32,
+	stored: Option<&MmrFrontier>,
+) -> Result<RangeResponse, RequestError> {
+	let request = MessagesRequest::Range { stream, under, start, max_bytes };
+	match fetch(transport, source, &request, stored).await? {
+		MessagesResponse::Range(range) => Ok(range),
+		MessagesResponse::Head(_) => unreachable!("fetch verifies the response variant; qed"),
+	}
 }

@@ -19,6 +19,7 @@
 //! material from a leaf count to a root) and advances between read contexts. All of it verified,
 //! and all of it fetchable again.
 
+pub use cumulus_primitives_spec_messaging::Lift as Binding;
 use cumulus_primitives_spec_messaging::{
 	MmrExtensionProof, MmrFrontier, StreamId, StreamProof, StreamsRoot,
 };
@@ -31,15 +32,6 @@ use std::{
 /// Source roots kept per source, newest last. Lifts target the newest root the material covers,
 /// so older roots only matter while their material is all a bundle has.
 pub const ROOTS_KEPT: usize = 8;
-
-/// Lift material: extends a stream's frontier at some leaf count to its entry under a root.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Binding {
-	/// From the frontier to the stream's root under the source root.
-	pub extension: MmrExtensionProof,
-	/// From the stream's root to the source root.
-	pub tree_proof: StreamProof,
-}
 
 /// A verified head read of an `Ack` stream: what one register read carries.
 #[derive(Clone, Debug, PartialEq, Eq)]
