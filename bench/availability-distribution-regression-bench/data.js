@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796383155265,
+  "lastUpdate": 1796385876104,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "dharjeezy@gmail.com",
-            "name": "dharjeezy",
-            "username": "dharjeezy"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "d9f061d4218dd7801722effe412a46aa084ed812",
-          "message": "Try state check for pallet beefy mmr (#11734)\n\nThis PR introduces try state hook into the Beefy MMR Pallet. It also\ndefines the invariants that holds for the pallet.\n\nPart of: https://github.com/paritytech/polkadot-sdk/issues/239\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-29T05:46:01Z",
-          "tree_id": "eb4a30a924b7edeea20945586e6a84d89bef5366",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/d9f061d4218dd7801722effe412a46aa084ed812"
-        },
-        "date": 1780040498424,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007835602606666667,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14426003502666668,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010169705639999973,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.023695790633333335,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "bitfield-distribution",
             "value": 0.02442630858666667,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "141152972+Stephenlawrence00@users.noreply.github.com",
+            "name": "html//stephlou",
+            "username": "Stephenlawrence00"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8882c5cdb68fd82f278cede1ddbabc20c01a3e48",
+          "message": "xcm-builder: add TeleportAndBurnForwarderForAccountId32 (#13466)\n\nAdds `TeleportAndBurnForwarderForAccountId32`, a sibling of\n`TeleportForwarderForAccountId32` that teleports native tokens to Asset\nHub and burns them there, so Kusama system chains can drop their hand\nrolled copy.\n\n**Integration note (Kusama):** Asset Hub checks the aliased `source\nchain/AccountId32(account)` origin, so Asset Hub Kusama must allow\nunpaid execution for the accumulation accounts (like\n`SystemChainAccumulationAccounts` on Asset Hub Polkadot) before the\nfellows copy is replaced. Otherwise the burn is rejected and issuance\ndrifts.\n\ncloses #13238\n\n---------\n\nCo-authored-by: Adrian Catangiu <adrian@parity.io>",
+          "timestamp": "2026-12-04T10:05:22Z",
+          "tree_id": "fba5f7d9a6838240d4df0d59ee5fc60a00612f2d",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/8882c5cdb68fd82f278cede1ddbabc20c01a3e48"
+        },
+        "date": 1796385836462,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14217939565333335,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.024541007506666677,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007454024353333334,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.009801911946666648,
             "unit": "seconds"
           }
         ]
