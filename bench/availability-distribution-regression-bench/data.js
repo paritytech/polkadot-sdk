@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796385876104,
+  "lastUpdate": 1796395867839,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "adrian@parity.io",
-            "name": "Adrian Catangiu",
-            "username": "acatangiu"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "29e6c27e53c556fdc6a80b80ddc7d622c7c8f9ea",
-          "message": "pallet-beefy-mmr: align ECDSA→ETH failure sentinel between converter and consumer (#12214)\n\nBeefyEcdsaToEthereum returned an empty Vec<u8> on conversion failure,\nwhile compute_authority_set counted failures by matching [0u8; 20].\nExtract the sentinel into a shared FAILED_BEEFY_TO_ETH_ADDRESS constant\nreferenced by both sites.\nFix mock_beefy_id to derive valid ECDSA keys so tests exercise the happy\npath as well as the failure branch.\n\n---------\n\nSigned-off-by: Adrian Catangiu <adrian@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-29T14:29:47Z",
-          "tree_id": "b847239acbae6ac4dd78b16ec6ac9871d7d4096c",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/29e6c27e53c556fdc6a80b80ddc7d622c7c8f9ea"
-        },
-        "date": 1780071193922,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010186647493333303,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.023794402966666666,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14415060966666668,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007942830226666664,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.009801911946666648,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "32168055+antkve@users.noreply.github.com",
+            "name": "Anthony Kveder",
+            "username": "antkve"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "926b573c24e233f703d9d0f9a61f60c405bbb91d",
+          "message": "Fix two DoS vectors in sc-hop rate limiter (#11988)\n\nFixes two DoS vectors in the HOP rate limiter identified by automated\nsecurity triage.\n\n[No global bandwidth cap (Medium,\nCWE-799)](https://intelligence.security.parity.io/finding/polkadot-sdk-pr-11662-1776194792/FINDING_018?reportId=2026-05-04T22-27-57):\nThe per-account token buckets had no cross-account aggregate limit. N\ncoordinated accounts could submit at N× the per-account rate — with\ndefaults, 40 accounts fill the 10 GiB pool in under two minutes. A\nglobal Mutex<TokenBucket> is added to RateLimiter and checked after the\nper-sender phase; tokens are refunded if the global bucket rejects. Two\nnew CLI flags: --hop-global-bandwidth-per-min-mib (default 1024) and\n--hop-global-bandwidth-burst-mib (default 2048).\n\n[No bounded sender map (Low,\nCWE-770)](https://intelligence.security.parity.io/finding/polkadot-sdk-pr-11662-1776194792/FINDING_019?reportId=2026-05-04T22-27-57):\nRateLimiter::users grew without bound between hourly eviction passes —\n~200 bytes/entry × many authorized accounts. RateLimitConfig gains\nmax_tracked_senders (default 100 000, ~20 MiB ceiling); When full, the\nsender with the most remaining token capacity across its request +\nbandwidth buckets is evicted — actively-limited senders stay tracked so\nan exhausted attacker cannot re-enter with a fresh bucket by re-tripping\nthe cap.\n\n\n\nSeven new unit tests cover both fixes.\n\n---------\n\nCo-authored-by: Francisco Aguirre <franciscoaguirreperez@gmail.com>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Francisco Aguirre <francisco@parity.io>\nCo-authored-by: Andrii <ndk@parity.io>",
+          "timestamp": "2026-12-04T13:10:27Z",
+          "tree_id": "ed0187e60c6a91af23b922c294a02e599fda603e",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/926b573c24e233f703d9d0f9a61f60c405bbb91d"
+        },
+        "date": 1796395831748,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.00996243330666663,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.024622681226666675,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14244514636666675,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007588581186666669,
             "unit": "seconds"
           }
         ]
