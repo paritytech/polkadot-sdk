@@ -336,6 +336,7 @@ impl pallet_migrations::Config for Runtime {
 	type MigrationStatusHandler = ();
 	type FailedMigrationHandler = frame_support::migrations::FreezeChainOnFailedMigration;
 	type MaxServiceWeight = MbmServiceWeight;
+	// Copied from People Westend until it is benchmarked for this runtime.
 	type WeightInfo = weights::pallet_migrations::WeightInfo<Runtime>;
 }
 

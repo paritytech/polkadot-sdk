@@ -600,7 +600,20 @@ pub mod v6 {
 	/// The history is too large to be read in a single block, so the revenue owed is counted over
 	/// several blocks. For the count to hold, the revenue owed must not change in the meantime:
 	/// [`PotMigrationInProgress`] is set for the whole count, and while it is set the pallet does
-	/// not tick, claim or drop revenue.
+	/// not tick, and `claim_revenue` and `drop_history` fail with `PotMigrationInProgress`. The
+	/// pallet catches up with the ticks once the migration is done.
+	///
+	/// The weight charged for reading a history record is a conservative estimate, not a
+	/// benchmark.
+	///
+	/// A runtime runs it with `pallet-migrations`:
+	///
+	/// ```ignore
+	/// impl pallet_migrations::Config for Runtime {
+	///     type Migrations = (pallet_broker::migration::v6::LazyMigrateV5ToV6<Runtime>,);
+	///     // ...
+	/// }
+	/// ```
 	pub struct LazyMigrateV5ToV6<T>(PhantomData<T>);
 
 	impl<T: Config> LazyMigrateV5ToV6<T> {
