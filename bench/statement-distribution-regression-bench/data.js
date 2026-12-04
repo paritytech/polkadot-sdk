@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796385990825,
+  "lastUpdate": 1796395990475,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "robertvaneerdewijk@gmail.com",
-            "name": "0xRVE",
-            "username": "0xRVE"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "5416907f07b6a611fd5e11edfe209707de54de2d",
-          "message": "[pallet-assets-precompiles] saturate permit/approval allowance (#12196)\n\n## Summary\n\n`approve()` / `permit()` previously reverted with `\"Balance conversion\nfailed\"` on `call.value > Balance::MAX` — including `type(uint256).max`,\nthe universal \"infinite allowance\" idiom hard-coded by MetaMask,\nUniswap, and every mainstream DEX router. The U256 → Balance conversion\nnow saturates at `Balance::MAX`. `transfer` / `transferFrom` keep the\nexisting revert-on-overflow behavior — they move exact amounts, so\nsilently clamping would produce partial transfers the caller never asked\nfor. The emitted `Approval` event still carries the raw `call.value`,\nmatching the ERC-20 / OpenZeppelin convention.\n\n## Non-goals\n\nNo `transferFrom` sentinel branch — saturated allowances decrement on\nevery spend; on a `u128` runtime `Balance::MAX` is large enough to be\noperationally indistinguishable from infinite. No `allowance()` readback\nlift — returns the stored value as-is.\n\n## Test plan\n\n- [x] `cargo test -p pallet-assets-precompiles`\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-28T06:11:33Z",
-          "tree_id": "7786d679e0a815bc78446f7bda8fac4d105c2d2e",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/5416907f07b6a611fd5e11edfe209707de54de2d"
-        },
-        "date": 1779955406297,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.08199999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.038773380434000006,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08821074374799993,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.08685636896999992,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "32168055+antkve@users.noreply.github.com",
+            "name": "Anthony Kveder",
+            "username": "antkve"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "926b573c24e233f703d9d0f9a61f60c405bbb91d",
+          "message": "Fix two DoS vectors in sc-hop rate limiter (#11988)\n\nFixes two DoS vectors in the HOP rate limiter identified by automated\nsecurity triage.\n\n[No global bandwidth cap (Medium,\nCWE-799)](https://intelligence.security.parity.io/finding/polkadot-sdk-pr-11662-1776194792/FINDING_018?reportId=2026-05-04T22-27-57):\nThe per-account token buckets had no cross-account aggregate limit. N\ncoordinated accounts could submit at N× the per-account rate — with\ndefaults, 40 accounts fill the 10 GiB pool in under two minutes. A\nglobal Mutex<TokenBucket> is added to RateLimiter and checked after the\nper-sender phase; tokens are refunded if the global bucket rejects. Two\nnew CLI flags: --hop-global-bandwidth-per-min-mib (default 1024) and\n--hop-global-bandwidth-burst-mib (default 2048).\n\n[No bounded sender map (Low,\nCWE-770)](https://intelligence.security.parity.io/finding/polkadot-sdk-pr-11662-1776194792/FINDING_019?reportId=2026-05-04T22-27-57):\nRateLimiter::users grew without bound between hourly eviction passes —\n~200 bytes/entry × many authorized accounts. RateLimitConfig gains\nmax_tracked_senders (default 100 000, ~20 MiB ceiling); When full, the\nsender with the most remaining token capacity across its request +\nbandwidth buckets is evicted — actively-limited senders stay tracked so\nan exhausted attacker cannot re-enter with a fresh bucket by re-tripping\nthe cap.\n\n\n\nSeven new unit tests cover both fixes.\n\n---------\n\nCo-authored-by: Francisco Aguirre <franciscoaguirreperez@gmail.com>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Francisco Aguirre <francisco@parity.io>\nCo-authored-by: Andrii <ndk@parity.io>",
+          "timestamp": "2026-12-04T13:10:27Z",
+          "tree_id": "ed0187e60c6a91af23b922c294a02e599fda603e",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/926b573c24e233f703d9d0f9a61f60c405bbb91d"
+        },
+        "date": 1796395955796,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.128,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.09140325515999993,
+            "unit": "seconds"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.03918433643799999,
             "unit": "seconds"
           }
         ]
