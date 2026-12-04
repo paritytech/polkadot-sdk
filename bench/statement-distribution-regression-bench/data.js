@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796338169844,
+  "lastUpdate": 1796385990825,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "git@kchr.de",
-            "name": "Bastian Köcher",
-            "username": "bkchr"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "828e52d33e5ab20fa49ba660e0ca4771e7e0d554",
-          "message": "pallet-referenda: Check before decrement deciding count (#12203)\n\nThis ensures when a referendum is canceled or killed that we check if it\nwas deciding before decrementing the deciding counter.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-27T22:57:59Z",
-          "tree_id": "4c791464c8a4f1f6874fa16b5ed8700919cbb7f5",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/828e52d33e5ab20fa49ba660e0ca4771e7e0d554"
-        },
-        "date": 1779930482978,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 128.13400000000001,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08977621752799993,
-            "unit": "seconds"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03873930617200001,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.0842807860979999,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "141152972+Stephenlawrence00@users.noreply.github.com",
+            "name": "html//stephlou",
+            "username": "Stephenlawrence00"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8882c5cdb68fd82f278cede1ddbabc20c01a3e48",
+          "message": "xcm-builder: add TeleportAndBurnForwarderForAccountId32 (#13466)\n\nAdds `TeleportAndBurnForwarderForAccountId32`, a sibling of\n`TeleportForwarderForAccountId32` that teleports native tokens to Asset\nHub and burns them there, so Kusama system chains can drop their hand\nrolled copy.\n\n**Integration note (Kusama):** Asset Hub checks the aliased `source\nchain/AccountId32(account)` origin, so Asset Hub Kusama must allow\nunpaid execution for the accumulation accounts (like\n`SystemChainAccumulationAccounts` on Asset Hub Polkadot) before the\nfellows copy is replaced. Otherwise the burn is rejected and issuance\ndrifts.\n\ncloses #13238\n\n---------\n\nCo-authored-by: Adrian Catangiu <adrian@parity.io>",
+          "timestamp": "2026-12-04T10:05:22Z",
+          "tree_id": "fba5f7d9a6838240d4df0d59ee5fc60a00612f2d",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/8882c5cdb68fd82f278cede1ddbabc20c01a3e48"
+        },
+        "date": 1796385950672,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.08200000000005,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.038949746118,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08685636896999992,
             "unit": "seconds"
           }
         ]
