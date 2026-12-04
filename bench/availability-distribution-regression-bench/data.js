@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796338083158,
+  "lastUpdate": 1796383155265,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "pgherveou@gmail.com",
-            "name": "PG Herveou",
-            "username": "pgherveou"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "6ce30ddd18ecdeb59acbfaec105f6b2352bf696c",
-          "message": "pallet-revive: map account in prepare_dry_run (#12225)\n\n- Map the origin account in `prepare_dry_run` when it is not already\nmapped, so dry-running contract calls/instantiations does not fail with\n`AccountUnmapped` for callers that never registered a mapping (e.g fresh\nproduct account that does not exist on chain yet)\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-28T17:57:51Z",
-          "tree_id": "10b73d6208904d40c645c9018b51ecdda27cec67",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/6ce30ddd18ecdeb59acbfaec105f6b2352bf696c"
-        },
-        "date": 1779996707536,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.1443635616866667,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007772463013333335,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.02385146966666666,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010223677093333307,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-distribution",
             "value": 0.00780346322,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "mail@skunert.dev",
+            "name": "Sebastian Kunert",
+            "username": "skunert"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "d2dce0c3f7f4108078e8bd8fb568ce4e76b7be47",
+          "message": "Bump Jsonrpsee to 0.26.2 (#14110)\n\nUpdates `jsonrpsee` from 0.24.11 to 0.26.2 (and `tower` to 0.5)\n\nBreaking changes:\n\n- `RpcHandlers::rpc_query` and `RpcTransactionOutput` return raw JSON\nvalues instead of\n  `String`.\n- The RPC message buffer capacity is a `NonZeroU32`, as jsonrpsee now\npanics on zero.\n- `MiddlewareLayer::new` takes the maximum batch response size, as the\nmiddleware now\n  builds batch responses itself.\n\nNotifications over HTTP are now answered with the body `null` instead of\nan empty body.",
+          "timestamp": "2026-12-04T09:38:26Z",
+          "tree_id": "2e9d101dc571e7497e5dd4520097a6be3874706d",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/d2dce0c3f7f4108078e8bd8fb568ce4e76b7be47"
+        },
+        "date": 1796383114583,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.009889237213333306,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14201959702666675,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007576211280000002,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.02442630858666667,
             "unit": "seconds"
           }
         ]
