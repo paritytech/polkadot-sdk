@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796382137043,
+  "lastUpdate": 1796384658829,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -155519,6 +155519,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2786332391,
             "range": "± 33426632",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "141152972+Stephenlawrence00@users.noreply.github.com",
+            "name": "html//stephlou",
+            "username": "Stephenlawrence00"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8882c5cdb68fd82f278cede1ddbabc20c01a3e48",
+          "message": "xcm-builder: add TeleportAndBurnForwarderForAccountId32 (#13466)\n\nAdds `TeleportAndBurnForwarderForAccountId32`, a sibling of\n`TeleportForwarderForAccountId32` that teleports native tokens to Asset\nHub and burns them there, so Kusama system chains can drop their hand\nrolled copy.\n\n**Integration note (Kusama):** Asset Hub checks the aliased `source\nchain/AccountId32(account)` origin, so Asset Hub Kusama must allow\nunpaid execution for the accumulation accounts (like\n`SystemChainAccumulationAccounts` on Asset Hub Polkadot) before the\nfellows copy is replaced. Otherwise the burn is rejected and issuance\ndrifts.\n\ncloses #13238\n\n---------\n\nCo-authored-by: Adrian Catangiu <adrian@parity.io>",
+          "timestamp": "2026-12-04T10:05:22Z",
+          "tree_id": "fba5f7d9a6838240d4df0d59ee5fc60a00612f2d",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/8882c5cdb68fd82f278cede1ddbabc20c01a3e48"
+        },
+        "date": 1796384627972,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19958748,
+            "range": "± 137160",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20600085,
+            "range": "± 117825",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21615221,
+            "range": "± 82039",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 26209250,
+            "range": "± 241488",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 59662772,
+            "range": "± 810485",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 365181855,
+            "range": "± 5749303",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2947138451,
+            "range": "± 241893105",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17360377,
+            "range": "± 219515",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17498617,
+            "range": "± 169836",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 18051132,
+            "range": "± 131702",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22798547,
+            "range": "± 205226",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 63047622,
+            "range": "± 1261343",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 376381958,
+            "range": "± 3347065",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2808837837,
+            "range": "± 12889785",
             "unit": "ns/iter"
           }
         ]
