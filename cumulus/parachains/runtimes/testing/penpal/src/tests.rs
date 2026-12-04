@@ -217,7 +217,8 @@ fn a_full_delivery_queue_stops_consuming_its_channel() {
 			RuntimeOrigin::root(),
 			channel.sender,
 			channel.domain,
-			channel.num
+			channel.num,
+			102_400,
 		));
 		assert!(SpecMessaging::consumed_streams().channels.contains_key(&channel));
 
@@ -333,8 +334,9 @@ fn a_parked_overweight_xcm_survives_handover_in_the_shared_queue() {
 	use pallet_message_queue::Event;
 	new_test_ext().execute_with(|| {
 		let lane = InChannelId { sender: SIBLING.into(), domain: 0, num: 0 };
-		let accept =
-			|num| SpecMessaging::accept_open_channel(RuntimeOrigin::root(), lane.sender, 0, num);
+		let accept = |num| {
+			SpecMessaging::accept_open_channel(RuntimeOrigin::root(), lane.sender, 0, num, 102_400)
+		};
 		assert_ok!(accept(0));
 		assert_ok!(accept(1));
 		let data = ChannelMessage::Data(VersionedXcm::from(overweight_xcm()).encode());
@@ -400,7 +402,13 @@ fn messaging_inherent_leaves_room_for_the_encoded_validation_data() {
 
 	new_test_ext().execute_with(|| {
 		let lane = InChannelId { sender: SIBLING.into(), domain: 0, num: 0 };
-		assert_ok!(SpecMessaging::accept_open_channel(RuntimeOrigin::root(), lane.sender, 0, 0));
+		assert_ok!(SpecMessaging::accept_open_channel(
+			RuntimeOrigin::root(),
+			lane.sender,
+			0,
+			0,
+			102_400
+		));
 		let first = ChannelMessage::Data(vec![1]).encode();
 		let both = MessagingInherentData {
 			channels: [(lane, vec![first, ChannelMessage::Data(vec![2; 8192]).encode()])].into(),

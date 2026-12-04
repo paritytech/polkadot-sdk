@@ -743,6 +743,7 @@ fn accept_channels(client: &Client, parent_head: Header, sources: &[ParaId]) -> 
 				sender,
 				domain: 0,
 				num: 0,
+				max_message_size: 100 * 1024,
 			}),
 	)
 }
@@ -909,6 +910,7 @@ fn a_near_limit_bundle_validates_with_maximum_mmr_proofs() {
 			sender: c.sender,
 			domain: c.domain,
 			num: c.num,
+			max_message_size: 100 * 1024,
 		})
 		.chain([test_runtime::SpecMessagingCall::open_channel {
 			recipient: outbound.recipient,

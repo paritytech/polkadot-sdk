@@ -82,7 +82,6 @@ parameter_types! {
 	pub const MaxTouchedStreams: u32 = 8;
 	pub const MaxBundleStreams: u32 = 1024;
 	pub const MaxInboundMessagesPerItem: u32 = 16;
-	pub static AdvertisedMaxMessageSize: u32 = 1024;
 	pub const MaxQueueFootprint: u32 = 4;
 	pub SelfParaId: ParaId = ParaId::from(SELF_PARA);
 }
@@ -98,7 +97,6 @@ impl cumulus_pallet_spec_messaging::Config for Test {
 	type MaxTouchedStreams = MaxTouchedStreams;
 	type MaxBundleStreams = MaxBundleStreams;
 	type MaxInboundMessagesPerItem = MaxInboundMessagesPerItem;
-	type AdvertisedMaxMessageSize = AdvertisedMaxMessageSize;
 	type MaxQueueFootprint = MaxQueueFootprint;
 	type QueueFootprint = MockQueueFootprint;
 	type DataHandler = crate::EnqueueToXcmQueue<RecordingQueue, EnqueueWeight>;

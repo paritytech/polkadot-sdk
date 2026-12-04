@@ -575,26 +575,52 @@ fn register_validation_rejects_up_to_less_than_prev_up_to() {
 }
 
 #[test]
-fn an_open_register_cannot_change_the_advertised_size() {
+fn an_open_register_can_raise_but_not_lower_the_advertised_size() {
 	new_test_ext().execute_with(|| {
 		let ch = out_channel();
 		want_open(ch);
 		let mut frontier = MmrFrontier::new();
-		let open = open_register();
-		let read = next_register(ch, &mut frontier, open);
+		let initial = Register {
+			up_to: MessagePosition(0),
+			status: RegisterStatus::Open { max_message_size: 10 },
+		};
+		let read = next_register(ch, &mut frontier, initial);
 		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
+		assert_ok!(SpecMessaging::send(ch, vec![0; 8]));
+		assert_err!(SpecMessaging::send(ch, vec![0; 9]), Error::<Test>::MessageTooBig);
 
+		// A smaller `Open` is omitted by authoring, rejected at import, and leaves cursor intact.
 		roll_one_block();
-		let changed = Register { status: RegisterStatus::Open { max_message_size: 10 }, ..open };
-		let read = next_register(ch, &mut frontier, changed);
+		let smaller = Register {
+			up_to: MessagePosition(0),
+			status: RegisterStatus::Open { max_message_size: 9 },
+		};
+		let bad = next_register(ch, &mut frontier.clone(), smaller);
+		assert_eq!(created(&bad), None);
 		assert_err!(
-			SpecMessaging::enact_messages(RuntimeOrigin::none(), read),
+			SpecMessaging::enact_messages(RuntimeOrigin::none(), bad),
 			Error::<Test>::BadRegister
 		);
 		assert_eq!(
 			OutChannels::<Test>::get(ch).and_then(|state| state.register),
-			Some(AppliedRegister { position: MessagePosition(0), register: open })
+			Some(AppliedRegister { position: MessagePosition(0), register: initial })
 		);
+
+		// Equal `Open` is allowed and keeps the same limit.
+		let equal = next_register(ch, &mut frontier, initial);
+		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), equal));
+		assert_err!(SpecMessaging::send(ch, vec![0; 9]), Error::<Test>::MessageTooBig);
+
+		// Larger `Open` raises the send limit once applied.
+		roll_one_block();
+		let raised = Register {
+			up_to: MessagePosition(1),
+			status: RegisterStatus::Open { max_message_size: 20 },
+		};
+		let read = next_register(ch, &mut frontier, raised);
+		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
+		assert_ok!(SpecMessaging::send(ch, vec![0; 18]));
+		assert_err!(SpecMessaging::send(ch, vec![0; 19]), Error::<Test>::MessageTooBig);
 	});
 }
 
@@ -891,7 +917,15 @@ fn offboarding_clears_the_shared_pause_after_the_last_lane_retires() {
 fn either_peer_can_resume_on_a_higher_lane_after_state_loss() {
 	let peer = src();
 	let open = |num| SpecMessaging::open_channel(RuntimeOrigin::root(), peer, 0, num);
-	let accept = |num| SpecMessaging::accept_open_channel(RuntimeOrigin::root(), peer, 0, num);
+	let accept = |num| {
+		SpecMessaging::accept_open_channel(
+			RuntimeOrigin::root(),
+			peer,
+			0,
+			num,
+			MaxEncodedLeafSize::get(),
+		)
+	};
 
 	for sender_reset in [true, false] {
 		let mut sender = new_test_ext();
@@ -944,7 +978,13 @@ fn lane_numbers_are_not_reused_after_cleanup_or_exhaustion() {
 				LastOutboundLane::<Test>::insert((peer, 0), last);
 			}
 			assert_err!(
-				SpecMessaging::accept_open_channel(root.clone(), peer, 0, 0),
+				SpecMessaging::accept_open_channel(
+					root.clone(),
+					peer,
+					0,
+					0,
+					MaxEncodedLeafSize::get()
+				),
 				Error::<Test>::UnexpectedLaneNumber
 			);
 			assert_err!(
@@ -985,7 +1025,8 @@ fn bundle_streams_retained_across_bundle_blocks_and_reset_on_index_0() {
 			RuntimeOrigin::root(),
 			ch.sender,
 			ch.domain,
-			ch.num
+			ch.num,
+			MaxEncodedLeafSize::get()
 		));
 
 		// Index 0 block:
@@ -1023,7 +1064,8 @@ fn create_inherent_cuts_at_violation_and_drops_empty_items() {
 			RuntimeOrigin::root(),
 			ch.sender,
 			ch.domain,
-			ch.num
+			ch.num,
+			MaxEncodedLeafSize::get()
 		));
 
 		// The close ends this lane even if the same item contains more data.
@@ -1217,7 +1259,8 @@ fn enact_reserves_one_lift_per_stream_and_bundle() {
 			RuntimeOrigin::root(),
 			ch.sender,
 			ch.domain,
-			ch.num
+			ch.num,
+			MaxEncodedLeafSize::get()
 		));
 		let first_leaf = ChannelMessage::Data(vec![1]).encode();
 		let data = MessagingInherentData {
@@ -1714,7 +1757,8 @@ fn enact_rejects_items_the_watching_rule_excludes() {
 			RuntimeOrigin::root(),
 			ch.sender,
 			ch.domain,
-			ch.num
+			ch.num,
+			MaxEncodedLeafSize::get()
 		));
 		let first_leaf = MessagingInherentData {
 			channels: BTreeMap::from([(ch, vec![ChannelMessage::Data(vec![1]).encode()])]),
@@ -1749,11 +1793,16 @@ fn channel_item(ch: InChannelId, payloads: Vec<Vec<u8>>) -> MessagingInherentDat
 }
 
 fn accept(ch: InChannelId) {
+	accept_with_size(ch, MaxEncodedLeafSize::get());
+}
+
+fn accept_with_size(ch: InChannelId, max_message_size: u32) {
 	assert_ok!(SpecMessaging::accept_open_channel(
 		RuntimeOrigin::root(),
 		ch.sender,
 		ch.domain,
-		ch.num
+		ch.num,
+		max_message_size
 	));
 }
 
@@ -1937,12 +1986,9 @@ fn inbound_data_must_fit_the_size_advertised_at_acceptance() {
 		let ch = in_channel();
 		let at_limit = data(&[0; 8]);
 		let over_limit = data(&[0; 9]);
-		let default_size = AdvertisedMaxMessageSize::get();
-		AdvertisedMaxMessageSize::set(at_limit.len() as u32);
-		accept(ch);
-		AdvertisedMaxMessageSize::set(default_size);
+		accept_with_size(ch, at_limit.len() as u32);
 
-		let offered = channel_item(ch, vec![at_limit.clone(), over_limit]);
+		let offered = channel_item(ch, vec![at_limit.clone(), over_limit.clone()]);
 		let admitted = channel_item(ch, vec![at_limit]);
 		assert_eq!(created(&offered), Some(admitted.clone()));
 		assert_err!(
@@ -1956,6 +2002,127 @@ fn inbound_data_must_fit_the_size_advertised_at_acceptance() {
 				.frontier
 				.leaf_count(),
 			1
+		);
+
+		// Raising the size admits the previously oversize leaf in the next block.
+		roll_one_block();
+		assert_ok!(SpecMessaging::raise_max_message_size(
+			RuntimeOrigin::root(),
+			ch.sender,
+			ch.domain,
+			ch.num,
+			over_limit.len() as u32,
+		));
+		assert_ok!(SpecMessaging::enact_messages(
+			RuntimeOrigin::none(),
+			channel_item(ch, vec![over_limit])
+		));
+		assert_eq!(
+			InChannels::<Test>::get(ch.queue(), ch.num.to_be_bytes())
+				.expect("accepted lane; qed")
+				.frontier
+				.leaf_count(),
+			2
+		);
+	});
+}
+
+#[test]
+fn accept_and_raise_enforce_size_bounds_and_open_status() {
+	new_test_ext().execute_with(|| {
+		let ch = in_channel();
+		let root = RuntimeOrigin::root;
+		let leaf_cap = MaxEncodedLeafSize::get();
+
+		// Accept checks `MaxEncodedLeafSize` (bounded by queue and protocol caps via
+		// integrity_test).
+		assert_noop!(
+			SpecMessaging::accept_open_channel(root(), ch.sender, ch.domain, ch.num, leaf_cap + 1),
+			Error::<Test>::MessageTooBig
+		);
+		assert_ok!(SpecMessaging::accept_open_channel(root(), ch.sender, ch.domain, ch.num, 64));
+		assert_eq!(
+			published_registers(ch),
+			[Register {
+				status: RegisterStatus::Open { max_message_size: 64 },
+				up_to: MessagePosition(0)
+			}]
+		);
+
+		// Raise checks origin, unknown lane, upper bound, and non-decreasing rule.
+		roll_one_block();
+		assert_err!(
+			SpecMessaging::raise_max_message_size(
+				RuntimeOrigin::signed(1),
+				ch.sender,
+				ch.domain,
+				ch.num,
+				64
+			),
+			sp_runtime::DispatchError::BadOrigin
+		);
+		assert_noop!(
+			SpecMessaging::raise_max_message_size(root(), ch.sender, ch.domain, ch.num + 1, 64),
+			Error::<Test>::UnknownChannel
+		);
+		assert_noop!(
+			SpecMessaging::raise_max_message_size(
+				root(),
+				ch.sender,
+				ch.domain,
+				ch.num,
+				leaf_cap + 1
+			),
+			Error::<Test>::MessageTooBig
+		);
+		assert_noop!(
+			SpecMessaging::raise_max_message_size(root(), ch.sender, ch.domain, ch.num, 63),
+			Error::<Test>::MaxMessageSizeDecreased
+		);
+
+		// Equal size is a no-op: no pending publish, no event, and no duplicate register.
+		System::reset_events();
+		assert_ok!(SpecMessaging::raise_max_message_size(root(), ch.sender, ch.domain, ch.num, 64));
+		assert!(!PendingRegisterPublishes::<Test>::get().contains(&ch));
+		assert!(System::events().is_empty());
+		assert!(published_registers(ch).is_empty());
+
+		// Larger size publishes the new `Open` register and emits an event.
+		roll_one_block();
+		System::reset_events();
+		assert_ok!(SpecMessaging::raise_max_message_size(
+			root(),
+			ch.sender,
+			ch.domain,
+			ch.num,
+			leaf_cap
+		));
+		assert!(System::events().iter().any(|r| {
+			r.event ==
+				RuntimeEvent::SpecMessaging(Event::InboundMaxMessageSizeRaised {
+					channel: ch,
+					max_message_size: leaf_cap,
+				})
+		}));
+		assert_eq!(
+			published_registers(ch),
+			[Register {
+				status: RegisterStatus::Open { max_message_size: leaf_cap },
+				up_to: MessagePosition(0),
+			}]
+		);
+
+		// Raising fails once the lane is Closing or Closed.
+		roll_one_block();
+		assert_ok!(SpecMessaging::close_inbound_channel(root(), ch.sender, ch.domain, ch.num));
+		assert_noop!(
+			SpecMessaging::raise_max_message_size(root(), ch.sender, ch.domain, ch.num, leaf_cap),
+			Error::<Test>::AlreadyClosed
+		);
+		assert_ok!(SpecMessaging::force_close_inbound(root(), ch.sender, ch.domain, ch.num));
+		assert_noop!(
+			SpecMessaging::raise_max_message_size(root(), ch.sender, ch.domain, ch.num, leaf_cap),
+			Error::<Test>::AlreadyClosed
 		);
 	});
 }
@@ -1997,7 +2164,7 @@ fn published_registers(ch: InChannelId) -> Vec<Register> {
 fn the_receiver_publishes_its_status_and_consumed_position_on_the_ack_stream() {
 	new_test_ext().execute_with(|| {
 		let ch = in_channel();
-		let open = RegisterStatus::Open { max_message_size: AdvertisedMaxMessageSize::get() };
+		let open = RegisterStatus::Open { max_message_size: MaxEncodedLeafSize::get() };
 		accept(ch);
 		assert_eq!(published_registers(ch), [Register { status: open, up_to: MessagePosition(0) }]);
 
@@ -2104,7 +2271,15 @@ fn a_closing_lane_rejects_an_open_register_and_still_accepts_its_final_ack() {
 		assert_eq!(sent_on(ch.data_stream()), vec![ChannelMessage::Close.encode()]);
 
 		roll_one_block();
-		let reopened = next_register(ch, &mut frontier.clone(), open_register());
+		let reopened = next_register(
+			ch,
+			&mut frontier.clone(),
+			Register {
+				status: RegisterStatus::Open { max_message_size: MaxEncodedLeafSize::get() },
+				up_to: MessagePosition(0),
+			},
+		);
+		assert_eq!(created(&reopened), None);
 		assert_err!(
 			SpecMessaging::enact_messages(RuntimeOrigin::none(), reopened),
 			Error::<Test>::BadRegister
@@ -2237,7 +2412,7 @@ fn check_saturated_block(ordinary_first: bool) {
 	new_test_ext().execute_with(|| {
 		let mut inherent = MessagingInherentData::default();
 		let mut leaves = BTreeMap::<StreamId, Vec<Vec<u8>>>::new();
-		let open = RegisterStatus::Open { max_message_size: AdvertisedMaxMessageSize::get() };
+		let open = RegisterStatus::Open { max_message_size: MaxEncodedLeafSize::get() };
 		let closing = Register { up_to: MessagePosition(0), status: RegisterStatus::Closing };
 		for i in 0..MaxTouchedStreams::get() / 2 {
 			let out = OutChannelId { recipient: ParaId::from(4000 + i), ..out_channel() };
@@ -2382,7 +2557,8 @@ mod xcm_layer {
 						RuntimeOrigin::root(),
 						ch.sender,
 						domain,
-						num
+						num,
+						MaxEncodedLeafSize::get()
 					),
 					Error::<Test>::UnsupportedLane
 				);
@@ -3033,9 +3209,8 @@ mod xcm_layer {
 fn upgrade_preserves_the_inbound_size_until_the_lane_drains() {
 	new_test_ext().execute_with(|| {
 		let ch = in_channel();
-		let promised = AdvertisedMaxMessageSize::get();
-		accept(ch);
-		AdvertisedMaxMessageSize::set(promised - 1);
+		let promised = MaxEncodedLeafSize::get();
+		accept_with_size(ch, promised);
 		assert_ok!(SpecMessaging::pre_upgrade());
 
 		MaxEncodedLeafSize::set(promised - 1);

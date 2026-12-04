@@ -377,7 +377,6 @@ impl cumulus_pallet_spec_messaging::Config for Runtime {
 	type MaxBundleStreams = ConstU32<3000>;
 	// A full inherent of 100 KiB messages, with its worst-case commit, must fit the 10 MiB PoV.
 	type MaxInboundMessagesPerItem = ConstU32<4>;
-	type AdvertisedMaxMessageSize = ConstU32<{ 100 * 1024 }>;
 	type MaxQueueFootprint = ConstU32<48>;
 	type QueueFootprint = ();
 	type DataHandler = ();

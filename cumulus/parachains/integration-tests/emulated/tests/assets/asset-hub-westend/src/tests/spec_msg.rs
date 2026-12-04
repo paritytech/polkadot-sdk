@@ -40,7 +40,8 @@ fn open_xcm_channel_a_to_b(num: u16) {
 			root(),
 			PARA_ID_A.into(),
 			0,
-			num
+			num,
+			<Runtime as Config>::MaxEncodedLeafSize::get(),
 		));
 	});
 	PenpalA::execute_with(|| {
@@ -415,7 +416,13 @@ fn two_way_xcm_advances_each_senders_own_ack() {
 	open_xcm_channel_a_to_b(0);
 	let root = RuntimeOrigin::root;
 	PenpalA::execute_with(|| {
-		assert_ok!(SpecMessaging::accept_open_channel(root(), PARA_ID_B.into(), 0, 0));
+		assert_ok!(SpecMessaging::accept_open_channel(
+			root(),
+			PARA_ID_B.into(),
+			0,
+			0,
+			<Runtime as Config>::MaxEncodedLeafSize::get(),
+		));
 	});
 	PenpalB::execute_with(|| {
 		assert_ok!(SpecMessaging::open_channel(root(), PARA_ID_A.into(), 0, 0));

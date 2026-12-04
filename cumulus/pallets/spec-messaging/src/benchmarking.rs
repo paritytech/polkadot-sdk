@@ -264,12 +264,43 @@ mod benchmarks {
 		let channel = InChannelId { num: 1, ..channel };
 
 		#[extrinsic_call]
-		_(origin as T::RuntimeOrigin, channel.sender, channel.domain, channel.num);
+		_(
+			origin as T::RuntimeOrigin,
+			channel.sender,
+			channel.domain,
+			channel.num,
+			T::MaxEncodedLeafSize::get(),
+		);
 
 		assert!(matches!(
 			InChannels::<T>::get(channel.queue(), channel.num.to_be_bytes()).map(|s| s.status),
 			Some(InboundStatus::Open)
 		));
+		Ok(())
+	}
+
+	/// Raising an open inbound lane's `max_message_size` queues a register publish.
+	#[benchmark]
+	fn raise_max_message_size() -> Result<(), BenchmarkError> {
+		let origin = T::AcceptChannelOrigin::try_successful_origin()
+			.map_err(|_| BenchmarkError::Weightless)?;
+		let channel = InChannelId { sender: sibling::<T>(0), domain: 0, num: 0 };
+		open_inbound::<T>(channel);
+		let raised = T::MaxEncodedLeafSize::get();
+		InChannels::<T>::mutate(channel.queue(), channel.num.to_be_bytes(), |state| {
+			if let Some(state) = state {
+				state.max_message_size = raised.saturating_sub(1);
+			}
+		});
+
+		#[extrinsic_call]
+		_(origin as T::RuntimeOrigin, channel.sender, channel.domain, channel.num, raised);
+
+		assert_eq!(
+			InChannels::<T>::get(channel.queue(), channel.num.to_be_bytes())
+				.map(|s| s.max_message_size),
+			Some(raised)
+		);
 		Ok(())
 	}
 

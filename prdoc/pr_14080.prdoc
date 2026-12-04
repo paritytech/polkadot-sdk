@@ -15,6 +15,8 @@ doc:
     Only `SpecMsgRouter` sends XCM on the single-use lanes in domain 0.
     Opening a higher lane closes the predecessor. The receiver can accept the new lane early and
     starts consuming it once every earlier lane is closed and the shared queue has room.
+    The receiver chooses each lane's message size on acceptance and can raise it in place; lowering
+    it needs a new lane.
     If a peer loses state, choose a number above the last one used by either peer.
     Force-closing abandons the unconsumed tail.
 

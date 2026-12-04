@@ -728,7 +728,6 @@ impl cumulus_pallet_spec_messaging::Config for Runtime {
 	type MaxBundleStreams = ConstU32<3000>;
 	// Stay below `MaxInFlight` to exercise partial consumption across blocks.
 	type MaxInboundMessagesPerItem = ConstU32<8>;
-	type AdvertisedMaxMessageSize = ConstU32<102400>;
 	type MaxQueueFootprint = ConstU32<48>;
 	type QueueFootprint = cumulus_pallet_spec_messaging::QueueFootprintOf<
 		TransformOrigin<MessageQueue, AggregateMessageOrigin, InboundQueueId, QueueToSpecMsg>,

@@ -172,10 +172,6 @@ pub mod pallet {
 		#[pallet::constant]
 		type MaxInboundMessagesPerItem: Get<u32>;
 
-		/// Advertised maximum message size when accepting an inbound channel.
-		#[pallet::constant]
-		type AdvertisedMaxMessageSize: Get<u32>;
-
 		/// Maximum number of ready pages in the queue shared by a sender's lanes in one domain.
 		#[pallet::constant]
 		type MaxQueueFootprint: Get<u32>;
@@ -351,12 +347,14 @@ pub mod pallet {
 		},
 		/// The receiver abandoned the lane's unconsumed tail.
 		InboundChannelForceClosed { channel: InChannelId },
+		/// The receiver raised an open inbound lane's `max_message_size`.
+		InboundMaxMessageSizeRaised { channel: InChannelId, max_message_size: u32 },
 	}
 
 	#[pallet::error]
 	#[derive(PartialEq, Eq)]
 	pub enum Error<T> {
-		/// Leaf over [`Config::MaxEncodedLeafSize`] or the advertised `max_message_size`.
+		/// Leaf or `max_message_size` exceeds the supported limit.
 		MessageTooBig,
 		/// Stream over [`Config::MaxMessagesPerBlock`] this block.
 		TooManyMessages,
@@ -398,6 +396,8 @@ pub mod pallet {
 		UnsupportedLane,
 		/// The messaging inherent exceeds this block's remaining weight allocation.
 		InherentOverweight,
+		/// The new `max_message_size` is smaller than the lane's current limit.
+		MaxMessageSizeDecreased,
 	}
 
 	#[pallet::hooks]
@@ -451,10 +451,6 @@ pub mod pallet {
 			assert!(
 				inherent.all_lte(block),
 				"the messaging inherent the caps allow ({inherent:?}) must fit the block ({block:?})",
-			);
-			assert!(
-				T::AdvertisedMaxMessageSize::get() <= T::MaxEncodedLeafSize::get(),
-				"`AdvertisedMaxMessageSize` must not exceed `MaxEncodedLeafSize`",
 			);
 			assert!(
 				Register::max_encoded_len() <= T::MaxEncodedLeafSize::get() as usize,
@@ -554,7 +550,8 @@ pub mod pallet {
 			Ok(())
 		}
 
-		/// Accept a fresh inbound lane from `sender`.
+		/// Accept a fresh inbound lane from `sender` with an encoded-leaf limit of
+		/// `max_message_size`.
 		#[pallet::call_index(2)]
 		#[pallet::weight(
 			T::WeightInfo::accept_open_channel()
@@ -565,14 +562,15 @@ pub mod pallet {
 			sender: ParaId,
 			domain: u8,
 			num: u16,
+			max_message_size: u32,
 		) -> DispatchResult {
 			T::AcceptChannelOrigin::ensure_origin(origin)?;
 			ensure!(sender != T::SelfParaId::get(), Error::<T>::ChannelToSelf);
 			ensure!(T::DataHandler::handles(domain, num), Error::<T>::UnsupportedLane);
+			ensure!(max_message_size <= T::MaxEncodedLeafSize::get(), Error::<T>::MessageTooBig);
 			let channel = InChannelId { sender, domain, num };
 			let last = LastInboundLane::<T>::get((sender, domain));
 			ensure!(last.is_none_or(|n| num > n), Error::<T>::UnexpectedLaneNumber);
-			let max_message_size = T::AdvertisedMaxMessageSize::get();
 			LastInboundLane::<T>::insert((sender, domain), num);
 			InChannels::<T>::insert(
 				channel.queue(),
@@ -586,6 +584,39 @@ pub mod pallet {
 			);
 			PendingRegisterPublishes::<T>::mutate(|set| set.insert(channel));
 			Self::deposit_event(Event::ChannelAccepted { channel });
+			Ok(())
+		}
+
+		/// Raise an open inbound lane's `max_message_size`; the current size is a no-op.
+		#[pallet::call_index(11)]
+		#[pallet::weight(
+			T::WeightInfo::raise_max_message_size()
+				.saturating_add(commit_weight::<T>(0, 1))
+		)]
+		pub fn raise_max_message_size(
+			origin: OriginFor<T>,
+			sender: ParaId,
+			domain: u8,
+			num: u16,
+			max_message_size: u32,
+		) -> DispatchResult {
+			T::AcceptChannelOrigin::ensure_origin(origin)?;
+			ensure!(max_message_size <= T::MaxEncodedLeafSize::get(), Error::<T>::MessageTooBig);
+			let channel = InChannelId { sender, domain, num };
+			let mut state = InChannels::<T>::get(channel.queue(), channel.num.to_be_bytes())
+				.ok_or(Error::<T>::UnknownChannel)?;
+			ensure!(state.status == InboundStatus::Open, Error::<T>::AlreadyClosed);
+			ensure!(
+				max_message_size >= state.max_message_size,
+				Error::<T>::MaxMessageSizeDecreased
+			);
+			if max_message_size == state.max_message_size {
+				return Ok(());
+			}
+			state.max_message_size = max_message_size;
+			InChannels::<T>::insert(channel.queue(), channel.num.to_be_bytes(), state);
+			PendingRegisterPublishes::<T>::mutate(|set| set.insert(channel));
+			Self::deposit_event(Event::InboundMaxMessageSizeRaised { channel, max_message_size });
 			Ok(())
 		}
 
@@ -1596,8 +1627,13 @@ impl<T: Config> Pallet<T> {
 		ensure!(register.up_to.0 >= prev_up_to, Error::<T>::NotAdmitted);
 		ensure!(register.up_to.0 <= sent, Error::<T>::NotAdmitted);
 
-		if let (Some(previous), RegisterStatus::Open { .. }) = (state.register, register.status) {
-			ensure!(previous.register.status == register.status, Error::<T>::BadRegister);
+		if let (Some(previous), RegisterStatus::Open { max_message_size }) =
+			(state.register, register.status)
+		{
+			match previous.register.status {
+				RegisterStatus::Open { max_message_size: prev } if max_message_size >= prev => {},
+				_ => return Err(Error::<T>::BadRegister),
+			}
 		}
 		let skip = state.register.map(|r| (r.position.0 + 1, read_pos.0));
 		Ok(AdmittedRegisterRead { skip, state, register, read_pos, end: frontier })
