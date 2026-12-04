@@ -205,22 +205,37 @@ fn a_failing_relayed_request_is_reported_on_the_registrar_parachain() {
 }
 
 #[test]
-fn a_para_over_its_window_is_refused() {
-	use frame_support::traits::Get;
+fn the_barrier_refuses_a_para_over_its_window() {
+	use polkadot_primitives::Id as ParaId;
+	use polkadot_runtime_parachains::unpaid_transact::Windows;
 	MockNet::reset();
 
 	let para_id = managed_para();
-	let max: u32 = <relay::Runtime as pallet_registrar_relay::Config>::MaxRequestsPerWindow::get();
-	assert_eq!(max, 2);
+	assert_eq!(relay::MAX_UNPAID_PER_WINDOW, 2);
 
 	send_from_para([ParaRequestV1::AddLock, ParaRequestV1::RemoveLock, ParaRequestV1::AddLock]);
 
 	Relay::execute_with(|| {
-		let window = pallet_registrar_relay::RequestWindows::<relay::Runtime>::get(para_id);
-		assert_eq!(window.map(|(_, used)| used), Some(max));
+		let used = |para: u32| Windows::<relay::Runtime>::get(ParaId::from(para)).map(|w| w.1);
+		assert_eq!(used(para_id), Some(2));
+		// The registrar parachain is a system one, which the barrier does not count.
+		assert_eq!(used(PARA_ID), None);
 	});
-	// On and off again. Had the refused `AddLock` gone out, the para would be locked.
+	// On and off again. Had the refused `AddLock` gone through, the para would be locked.
 	RegistrarPara::execute_with(|| assert_eq!(para_lock(para_id), Some(false)));
+}
+
+#[test]
+fn the_heaviest_request_gets_through_the_barrier() {
+	MockNet::reset();
+
+	let para_id = managed_para();
+	note_head_on_relay(para_id);
+	let head = head(MAX_HEAD_SIZE as usize);
+
+	send_from_para([ParaRequestV1::SetCurrentHead { head: head.clone() }]);
+
+	Relay::execute_with(|| assert_eq!(relay_head(para_id), Some(HeadData(head))));
 }
 
 #[test]
