@@ -106,8 +106,8 @@ where
 		return Ok(vec![]);
 	};
 	let retention_period = runtime_api.retention_period(parent)?;
-	let provider = if version >= 2 {
-		sp_transaction_storage_proof::registration::new_data_provider_from_indexed_transactions(
+	let fast = (version >= 2).then(|| {
+		sp_transaction_storage_proof::registration::new_data_provider_from_transaction_infos(
 			client,
 			&parent,
 			retention_period,
@@ -116,13 +116,24 @@ where
 					.indexed_transactions(parent, number)
 					.map_err(|e| sp_inherents::Error::Application(Box::new(e)))
 			},
-		)?
-	} else {
-		sp_transaction_storage_proof::registration::new_data_provider(
+		)
+	});
+	let provider = match fast {
+		Some(Ok(provider)) => provider,
+		// A missing proof costs the slot, so retry with the whole-body read.
+		Some(Err(e)) => {
+			log::warn!("Storage proof from transaction infos failed, reading the whole body: {e}");
+			sp_transaction_storage_proof::registration::new_data_provider(
+				client,
+				&parent,
+				retention_period,
+			)?
+		},
+		None => sp_transaction_storage_proof::registration::new_data_provider(
 			client,
 			&parent,
 			retention_period,
-		)?
+		)?,
 	};
 	Ok(vec![provider])
 }

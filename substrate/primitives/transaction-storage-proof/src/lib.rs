@@ -223,6 +223,22 @@ pub mod registration {
 	type Hasher = sp_core::Blake2Hasher;
 	type TrieLayout = sp_trie::LayoutV1<Hasher>;
 
+	/// The block to prove on top of `parent`, or `None` while the chain is younger than the
+	/// retention period.
+	fn target_block_number<B, C>(
+		client: &C,
+		parent: &B::Hash,
+		retention_period: NumberFor<B>,
+	) -> Result<Option<NumberFor<B>>, Error>
+	where
+		B: BlockT,
+		C: IndexedBody<B>,
+	{
+		let parent_number = client.number(*parent)?.unwrap_or(Zero::zero());
+		let number = parent_number.saturating_add(One::one()).saturating_sub(retention_period);
+		Ok((!number.is_zero()).then_some(number))
+	}
+
 	/// Create a new inherent data provider instance for a given parent block hash.
 	pub fn new_data_provider<B, C>(
 		client: &C,
@@ -233,12 +249,10 @@ pub mod registration {
 		B: BlockT,
 		C: IndexedBody<B>,
 	{
-		let parent_number = client.number(*parent)?.unwrap_or(Zero::zero());
-		let number = parent_number.saturating_add(One::one()).saturating_sub(retention_period);
-		if number.is_zero() {
+		let Some(number) = target_block_number(client, parent, retention_period)? else {
 			// Too early to collect proofs.
 			return Ok(InherentDataProvider::new(None));
-		}
+		};
 
 		let proof = match client.block_indexed_body(number)? {
 			Some(transactions) => build_proof(parent.as_ref(), transactions)?,
@@ -250,12 +264,13 @@ pub mod registration {
 		Ok(InherentDataProvider::new(proof))
 	}
 
-	/// Like [`new_data_provider`], but reads only the transaction holding the selected chunk.
+	/// Like [`new_data_provider`], but picks the chunk from transaction infos (sizes and content
+	/// hashes) instead of the data, then reads only the transaction holding it.
 	///
-	/// `indexed_transactions` returns the target block's transactions in runtime order, e.g.
-	/// from `TransactionStorageApi::indexed_transactions` (v2). The chunk is selected from their
-	/// sizes, so the proof is the same as [`new_data_provider`] gives.
-	pub fn new_data_provider_from_indexed_transactions<B, C>(
+	/// `indexed_transactions` returns the target block's infos in runtime order, e.g. from
+	/// `TransactionStorageApi::indexed_transactions` (v2). The proof is the same as
+	/// [`new_data_provider`] gives.
+	pub fn new_data_provider_from_transaction_infos<B, C>(
 		client: &C,
 		parent: &B::Hash,
 		retention_period: NumberFor<B>,
@@ -265,12 +280,10 @@ pub mod registration {
 		B: BlockT,
 		C: IndexedBody<B>,
 	{
-		let parent_number = client.number(*parent)?.unwrap_or(Zero::zero());
-		let number = parent_number.saturating_add(One::one()).saturating_sub(retention_period);
-		if number.is_zero() {
+		let Some(number) = target_block_number(client, parent, retention_period)? else {
 			// Too early to collect proofs.
 			return Ok(InherentDataProvider::new(None));
-		}
+		};
 
 		// Select the chunk to prove.
 		let infos = indexed_transactions(number)?;
@@ -362,7 +375,7 @@ pub mod registration {
 	/// Build a proof for a given source of randomness and indexed transactions.
 	///
 	/// Needs the data of all indexed transactions of the block, in block order. To load only the
-	/// selected one, see [`new_data_provider_from_indexed_transactions`].
+	/// selected one, see [`new_data_provider_from_transaction_infos`].
 	pub fn build_proof(
 		random_hash: &[u8],
 		transactions: Vec<Vec<u8>>,
@@ -451,7 +464,7 @@ pub mod registration {
 	}
 
 	#[test]
-	fn data_provider_from_indexed_transactions_matches_whole_body() {
+	fn data_provider_from_transaction_infos_matches_whole_body() {
 		use sp_runtime::{generic, traits::BlakeTwo256, OpaqueExtrinsic};
 		use std::{cell::RefCell, collections::HashMap};
 
@@ -505,7 +518,7 @@ pub mod registration {
 			let parent = sp_core::H256::repeat_byte(seed);
 			let whole_body = new_data_provider::<TestBlock, _>(&client, &parent, 100).unwrap();
 			*client.loads.borrow_mut() = 0;
-			let one_transaction = new_data_provider_from_indexed_transactions::<TestBlock, _>(
+			let one_transaction = new_data_provider_from_transaction_infos::<TestBlock, _>(
 				&client,
 				&parent,
 				100,
@@ -522,7 +535,7 @@ pub mod registration {
 		}
 
 		let provider = |infos: Vec<IndexedTransactionInfo>| {
-			new_data_provider_from_indexed_transactions::<TestBlock, _>(
+			new_data_provider_from_transaction_infos::<TestBlock, _>(
 				&client,
 				&sp_core::H256::zero(),
 				100,
@@ -544,7 +557,7 @@ pub mod registration {
 
 		// Too early: no proof and no runtime call.
 		let early = Client { parent_number: 50, ..client };
-		let provider = new_data_provider_from_indexed_transactions::<TestBlock, _>(
+		let provider = new_data_provider_from_transaction_infos::<TestBlock, _>(
 			&early,
 			&sp_core::H256::zero(),
 			100,
