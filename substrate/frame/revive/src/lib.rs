@@ -3431,9 +3431,12 @@ impl<T: Config> Pallet<T> {
 		}
 	}
 
-	/// Ensure that the origin is neither a pre-compile nor a contract.
+	/// Ensure that the origin is neither a pre-compile nor a contract nor the zero address.
 	///
-	/// This enforces EIP-3607.
+	/// Rejecting pre-compiles and contracts enforces EIP-3607. The zero address is rejected
+	/// because contracts treat it as the address that nobody controls.
+	///
+	/// The debug setting that bypasses EIP-3607 lifts both restrictions.
 	fn ensure_non_contract_if_signed(origin: &OriginFor<T>) -> DispatchResult {
 		if DebugSettings::bypass_eip_3607::<T>() {
 			return Ok(());
@@ -3445,6 +3448,10 @@ impl<T: Config> Pallet<T> {
 		else {
 			return Ok(());
 		};
+		if address.is_zero() {
+			log::debug!(target: crate::LOG_TARGET, "reject tx from the zero address");
+			return Err(DispatchError::BadOrigin);
+		}
 		if exec::is_precompile::<T, ContractBlob<T>>(&address) ||
 			<AccountInfo<T>>::is_contract(&address)
 		{
