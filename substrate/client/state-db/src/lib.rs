@@ -378,7 +378,8 @@ impl<BlockHash: Hash, Key: Hash, D: MetaDb> StateDbSync<BlockHash, Key, D> {
 		}
 	}
 
-	/// True while no block state was recorded, see [`StateDb::is_empty`].
+	/// Returns `true` until the first block is inserted or canonicalized, see
+	/// [`StateDb::is_empty`].
 	fn is_empty(&self) -> bool {
 		self.mode != PruningMode::ArchiveAll && self.non_canonical.is_empty()
 	}
@@ -657,9 +658,12 @@ impl<BlockHash: Hash, Key: Hash, D: MetaDb> StateDb<BlockHash, Key, D> {
 		self.db.read().last_canonicalized()
 	}
 
-	/// True while no block state is recorded: nothing canonicalized and no non-canonical block.
-	/// Nodes written to the database without going through state-db do not count.
-	/// Always `false` in `ArchiveAll` mode, which records nothing.
+	/// Returns `true` until the first block is inserted or canonicalized.
+	///
+	/// State-db only knows the blocks that went through it. A state sync writes its trie nodes
+	/// straight to the database, so they do not change the answer.
+	///
+	/// Always `false` in [`PruningMode::ArchiveAll`], where state-db does not track blocks.
 	pub fn is_empty(&self) -> bool {
 		self.db.read().is_empty()
 	}
