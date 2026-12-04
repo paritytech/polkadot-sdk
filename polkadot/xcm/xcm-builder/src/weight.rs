@@ -16,7 +16,7 @@
 
 use alloc::boxed::Box;
 use codec::Decode;
-use core::{marker::PhantomData, result::Result};
+use core::{convert::Infallible, marker::PhantomData, result::Result};
 use frame_support::{
 	dispatch::GetDispatchInfo,
 	traits::{
@@ -330,6 +330,55 @@ impl<T: Get<(AssetId, u128, u128)>, R: TakeRevenue> Drop for FixedRateOfFungible
 	}
 }
 
+/// The refund a [`WeightTrader`] gives back for unused weight, as priced by [`weight_refund`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WeightRefund<Balance> {
+	/// The fee to give back.
+	pub amount: Balance,
+	/// The weight the trader still holds once `amount` is given back.
+	///
+	/// A trader should only hold this weight from then on if it gives back a non-zero refund. A
+	/// surplus refunded with nothing stays held: the executor offers it again, as it was not
+	/// refunded, and it is then priced against the whole weight held.
+	pub remaining_weight: Weight,
+}
+
+/// Prices the refund of `surplus` weight for a [`WeightTrader`] that holds `weight_held`, the
+/// weight paid for and not yet refunded, and `fee_held`, the fee paid for it.
+///
+/// Only weight that is held can be refunded, so `surplus` is capped by `weight_held` per
+/// dimension. The refund is then
+///
+/// `min(fee(weight_held), fee_held) - fee(weight_held - surplus)`
+///
+/// If `fee` is linear, this is the same as `fee(surplus)`. If it is not linear, such as the max of
+/// the ref time and proof size fees, this is the correct refund and `fee(surplus)` is not: the
+/// trader keeps exactly the fee of the weight it still holds, so a surplus in only one dimension
+/// can't refund the fee paid for the other.
+///
+/// `fee_held` is below `fee(weight_held)` only if `fee` is superadditive and weight was bought in
+/// parts. Capping by it, the trader still keeps at least the fee of the weight it holds, or all of
+/// `fee_held` if that is less.
+///
+/// Fails if `fee` fails.
+pub fn weight_refund<Balance, Error>(
+	weight_held: Weight,
+	surplus: Weight,
+	fee_held: Balance,
+	fee: impl Fn(&Weight) -> Result<Balance, Error>,
+) -> Result<WeightRefund<Balance>, Error>
+where
+	Balance: Copy + Ord + Saturating + Zero,
+{
+	let surplus = surplus.min(weight_held);
+	if surplus.is_zero() {
+		return Ok(WeightRefund { amount: Zero::zero(), remaining_weight: weight_held });
+	}
+	let remaining_weight = weight_held.saturating_sub(surplus);
+	let amount = fee(&weight_held)?.min(fee_held).saturating_sub(fee(&remaining_weight)?);
+	Ok(WeightRefund { amount, remaining_weight })
+}
+
 /// Weight trader which uses the configured `WeightToFee` to set the right price for weight and then
 /// places any weight bought into the right account.
 pub struct UsingComponents<
@@ -410,30 +459,17 @@ where
 
 	fn refund_weight(&mut self, weight: Weight, context: &XcmContext) -> Option<AssetsInHolding> {
 		tracing::trace!(target: "xcm::weight", ?weight, ?context, weight_held = ?self.weight_held, fee_held = ?self.fee_held, "UsingComponents::refund_weight");
-		// Only weight that is held can be refunded, capped per dimension.
-		let surplus = weight.min(self.weight_held);
-		if surplus.is_zero() {
+		let Ok(WeightRefund { amount, remaining_weight }) =
+			weight_refund(self.weight_held, weight, self.fee_held.peek(), |weight| {
+				Ok::<_, Infallible>(WeightToFee::weight_to_fee(weight))
+			});
+		if amount.is_zero() {
 			return None;
 		}
-		// refund = min(fee(weight_held), fee_held) - fee(weight_held - surplus)
-		//
-		// If `WeightToFee` is linear, this is the same as `fee(surplus)`. If it is not linear, this
-		// is the correct refund and `fee(surplus)` is not: the trader keeps exactly the fee of the
-		// weight it still holds.
-		//
-		// `fee_held` is below `fee(weight_held)` only if `WeightToFee` is superadditive and weight
-		// was bought in parts. Capping by it, the trader still keeps at least the fee of the weight
-		// it holds, or all of `fee_held` if that is less.
-		let remaining_weight = self.weight_held.saturating_sub(surplus);
-		let amount = WeightToFee::weight_to_fee(&self.weight_held)
-			.min(self.fee_held.peek())
-			.saturating_sub(WeightToFee::weight_to_fee(&remaining_weight));
 		let refund = self.fee_held.extract(amount);
 		tracing::trace!(target: "xcm::weight", ?amount, "UsingComponents::refund_weight");
 		if refund.peek() != Zero::zero() {
-			// The surplus stops being held only when it is refunded. A surplus refunded with
-			// nothing stays held: the executor offers it again, as it was not refunded, and it is
-			// then priced against the whole weight held.
+			// The surplus stops being held only when it is refunded, see `WeightRefund`.
 			self.weight_held = remaining_weight;
 			Some(AssetsInHolding::new_from_fungible_credit(
 				AssetId(AssetIdValue::get()),

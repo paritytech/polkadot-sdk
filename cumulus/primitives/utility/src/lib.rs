@@ -23,7 +23,7 @@ extern crate alloc;
 
 use alloc::{boxed::Box, vec, vec::Vec};
 use codec::Encode;
-use core::marker::PhantomData;
+use core::{convert::Infallible, marker::PhantomData};
 use cumulus_primitives_core::{MessageSendError, UpwardMessageSender};
 use frame_support::{
 	defensive,
@@ -35,9 +35,9 @@ use frame_support::{
 };
 use pallet_asset_conversion::{QuotePrice, SwapCredit as SwapCreditT};
 use polkadot_runtime_common::xcm_sender::PriceForMessageDelivery;
-use sp_runtime::traits::{Saturating, Zero};
+use sp_runtime::traits::Zero;
 use xcm::{latest::prelude::*, VersionedLocation, VersionedXcm, WrapVersion};
-use xcm_builder::InspectMessageQueues;
+use xcm_builder::{weight_refund, InspectMessageQueues, WeightRefund};
 use xcm_executor::{
 	traits::{MatchesFungibles, WeightTrader},
 	AssetsInHolding,
@@ -255,48 +255,31 @@ impl<
 		let (fungibles_asset_id, _) = Matcher::matches_fungibles(&asset).ok()?;
 		let minimum_balance = Fungibles::minimum_balance(fungibles_asset_id.clone());
 
-		// Calculate how much to refund based on unused weight.
-		//
-		// refund = charge(weight_held) - charge(weight_held - surplus)
-		//
-		// If the charge is linear in weight, this is the same as `charge(surplus)`. If it is not
-		// linear, this is the correct refund and `charge(surplus)` is not: the trader keeps exactly
-		// the charge for the weight it still holds.
+		// Calculate how much to refund based on unused weight, see `weight_refund`.
 		//
 		// These reads should have already been cached in buy_weight.
-		//
-		// Only weight that is held can be refunded, capped per dimension.
-		let surplus = weight.min(self.weight_held);
-		let remaining_weight = self.weight_held.saturating_sub(surplus);
-		let refund_credit =
-			FeeCharger::charge_weight_in_fungibles(fungibles_asset_id.clone(), self.weight_held)
-				.and_then(|held_fee| {
-					let kept_fee = FeeCharger::charge_weight_in_fungibles(
-						fungibles_asset_id,
-						remaining_weight,
-					)?;
-					Ok(held_fee.saturating_sub(kept_fee))
-				})
-				.ok()
-				.map(|refund_balance| {
-					// Ensure at least minimum_balance remains for the drop handler.
-					// This is necessary for fully collateral-backed assets.
-					if fee_held.peek().saturating_sub(refund_balance) >= minimum_balance {
-						fee_held.extract(refund_balance)
-					} else {
-						// Keep at least ED in the fee held for the OnUnbalanced drop
-						// handler. Refund only the surplus above ED (zero if fee held < ED).
-						let keep = minimum_balance.min(fee_held.peek());
-						let refund_amount = fee_held.peek().saturating_sub(keep);
-						fee_held.extract(refund_amount)
-					}
-				})?;
+		let WeightRefund { amount: refund_balance, remaining_weight } =
+			weight_refund(self.weight_held, weight, fee_held.peek(), |weight| {
+				FeeCharger::charge_weight_in_fungibles(fungibles_asset_id.clone(), *weight)
+			})
+			.ok()?;
+		let refund_credit = {
+			// Ensure at least minimum_balance remains for the drop handler.
+			// This is necessary for fully collateral-backed assets.
+			if fee_held.peek().saturating_sub(refund_balance) >= minimum_balance {
+				fee_held.extract(refund_balance)
+			} else {
+				// Keep at least ED in the fee held for the OnUnbalanced drop
+				// handler. Refund only the surplus above ED (zero if fee held < ED).
+				let keep = minimum_balance.min(fee_held.peek());
+				let refund_amount = fee_held.peek().saturating_sub(keep);
+				fee_held.extract(refund_amount)
+			}
+		};
 
 		// Only return refund if non-zero.
 		if refund_credit.peek() != Zero::zero() {
-			// The surplus stops being held only when it is refunded. A surplus refunded with
-			// nothing stays held: the executor offers it again, as it was not refunded, and it is
-			// then priced against the whole weight held.
+			// The surplus stops being held only when it is refunded, see `WeightRefund`.
 			self.weight_held = remaining_weight;
 			Some(AssetsInHolding::new_from_fungible_credit(asset.id, Box::new(refund_credit)))
 		} else {
@@ -570,22 +553,10 @@ where
 		} else {
 			return None;
 		};
-		// refund = min(fee(weight_held), fee_held) - fee(weight_held - surplus)
-		//
-		// If `WeightToFee` is linear, this is the same as `fee(surplus)`. If it is not linear, this
-		// is the correct refund and `fee(surplus)` is not: the trader keeps exactly the fee of the
-		// weight it still holds.
-		//
-		// `fee_held` is below `fee(weight_held)` only if `WeightToFee` is superadditive and weight
-		// was bought in parts. Capping by it, the trader still keeps at least the fee of the weight
-		// it holds, or all of `fee_held` if that is less.
-		//
-		// Only weight that is held can be refunded, capped per dimension.
-		let surplus = weight.min(self.weight_held);
-		let remaining_weight = self.weight_held.saturating_sub(surplus);
-		let refund_amount = WeightToFee::weight_to_fee(&self.weight_held)
-			.min(self.fee_held.peek())
-			.saturating_sub(WeightToFee::weight_to_fee(&remaining_weight));
+		let Ok(WeightRefund { amount: refund_amount, remaining_weight }) =
+			weight_refund(self.weight_held, weight, self.fee_held.peek(), |weight| {
+				Ok::<_, Infallible>(WeightToFee::weight_to_fee(weight))
+			});
 		if refund_amount.is_zero() {
 			return None;
 		}
@@ -615,9 +586,7 @@ where
 			},
 		};
 
-		// The surplus stops being held only when it is refunded. A surplus that is not refunded
-		// stays held: the executor offers it again, as it was not refunded, and it is then priced
-		// against the whole weight held.
+		// The surplus stops being held only when it is refunded, see `WeightRefund`.
 		self.weight_held = remaining_weight;
 		let refund = AssetsInHolding::new_from_fungible_credit(refund_asset.id, Box::new(refund));
 		Some(refund)

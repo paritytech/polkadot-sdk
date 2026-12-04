@@ -22,6 +22,9 @@ doc:
     the fee of the weight held; the trader still keeps at least the fee of the weight it holds,
     instead of refunding the whole fee for a message that used weight.
 
+    The formula is public as `xcm_builder::weight_refund`, for custom `WeightTrader`s to price
+    their refunds the same way.
+
     No configuration change or migration is needed.
 - audience: Runtime User
   description: |-
@@ -31,6 +34,7 @@ doc:
     fee of the weight the message used. On chains with a linear fee, refunds are unchanged.
 crates:
 - name: staging-xcm-builder
-  bump: patch
+  bump: minor
+  validate: false
 - name: cumulus-primitives-utility
   bump: patch
