@@ -38,8 +38,8 @@
 //! - If a candidate fails to be promoted to a member within the `offboard_timeout` period, then
 //!   anyone may call `bump` to remove the account's candidacy.
 //! - Pre-existing members may be inducted into this pallet by anyone calling `import_member`
-//!   (formerly the self-service `import`) to have their rank recognised (to gain a salary and
-//!   allow for eventual promotion).
+//!   (formerly the self-service `import`) to have their rank recognised (to gain a salary and allow
+//!   for eventual promotion).
 //! - If, externally to this pallet, a member or candidate has their rank removed completely, then
 //!   `offboard` may be called to remove them entirely from this pallet.
 //!
