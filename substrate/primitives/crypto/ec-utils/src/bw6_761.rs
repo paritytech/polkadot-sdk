@@ -242,4 +242,15 @@ mod tests {
 	fn pairing_works() {
 		pairing_test::<BW6_761, ark_bw6_761::BW6_761>();
 	}
+
+	#[test]
+	fn off_curve_points_are_rejected() {
+		sw_off_curve_test::<ark_bw6_761::g1::Config>();
+		sw_off_curve_test::<ark_bw6_761::g2::Config>();
+		pairing_off_curve_test::<
+			ark_bw6_761::BW6_761,
+			ark_bw6_761::g1::Config,
+			ark_bw6_761::g2::Config,
+		>();
+	}
 }

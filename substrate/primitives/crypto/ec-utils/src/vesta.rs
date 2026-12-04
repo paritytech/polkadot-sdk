@@ -110,4 +110,9 @@ mod tests {
 	fn msm_works() {
 		msm_test::<Affine, ark_vesta::Affine>();
 	}
+
+	#[test]
+	fn off_curve_points_are_rejected() {
+		sw_off_curve_test::<ark_vesta::VestaConfig>();
+	}
 }
