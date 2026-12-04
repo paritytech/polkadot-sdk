@@ -1,0 +1,10 @@
+title: Report candidates with unknown validation code as invalid
+doc:
+- audience: Node Dev
+  description: |-
+    If a candidate's validation code was not found on chain, backing logged an error but never notified the collator protocol, so the collation's claim-queue slot stayed held until its scheduling parent left the view. Such a candidate can never be included, so backing now reports it as `Invalid`, as it does for a failed validation.
+
+    Also removes the unused `Error::NoValidationCode` and adds a test.
+crates:
+- name: polkadot-node-core-backing
+  bump: patch
