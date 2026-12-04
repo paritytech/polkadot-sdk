@@ -197,7 +197,7 @@ async fn follow_finalized_head<P, Block, B>(
 ///    headers
 /// 2. The main parachain consensus task that handles finalization and best block updates
 ///
-/// This is specific to a WASM-based relay chain: both tasks follow the parachain heads found in
+/// This is specific to a relay chain: both tasks follow the parachain heads found in
 /// the state of `relay_chain`. To follow heads from another source, call
 /// [`run_parachain_consensus`] directly with your own streams.
 pub fn spawn_parachain_consensus_tasks<P, R, Block, B, S>(
