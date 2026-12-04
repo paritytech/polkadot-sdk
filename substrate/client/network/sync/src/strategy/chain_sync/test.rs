@@ -873,12 +873,88 @@ fn removes_target_fork_on_disconnect() {
 
 	// Create a "new" header and announce it
 	let mut header = blocks[0].header().clone();
-	header.number = 4;
+	header.extrinsics_root = Hash::from_low_u64_be(1);
 	send_block_announce(header, peer_id1, &mut sync);
 	assert!(sync.fork_targets.len() == 1);
 
 	let _ = sync.remove_peer(&peer_id1);
 	assert!(sync.fork_targets.len() == 0);
+}
+
+#[test]
+fn ignores_block_announce_with_invalid_number() {
+	sp_tracing::try_init_simple();
+	let client = Arc::new(TestClientBuilder::new().build());
+	let blocks = (0..3).map(|_| build_block(&client, None, false)).collect::<Vec<_>>();
+	let mut sync = new_test_sync(client.clone());
+
+	let peer_id = PeerId::random();
+	sync.add_peer(peer_id, blocks[1].hash(), *blocks[1].header().number());
+
+	let mut header = blocks[0].header().clone();
+	header.number = 1000;
+	send_block_announce(header, peer_id, &mut sync);
+
+	assert!(sync.fork_targets.is_empty());
+	assert_eq!(sync.peers.get(&peer_id).unwrap().best_number, 2);
+}
+
+#[test]
+fn fork_targets_per_peer_are_bounded() {
+	sp_tracing::try_init_simple();
+	let client = Arc::new(TestClientBuilder::new().build());
+	let blocks = (0..3).map(|_| build_block(&client, None, false)).collect::<Vec<_>>();
+	let mut sync = new_test_sync(client.clone());
+
+	let peer_id1 = PeerId::random();
+	let peer_id2 = PeerId::random();
+	sync.add_peer(peer_id1, blocks[1].hash(), *blocks[1].header().number());
+	sync.add_peer(peer_id2, blocks[1].hash(), *blocks[1].header().number());
+
+	let fork_header = |i: usize| {
+		let mut header = blocks[1].header().clone();
+		header.extrinsics_root = Hash::from_low_u64_be(i as u64 + 1);
+		header
+	};
+
+	for i in 0..MAX_FORK_TARGETS_PER_PEER * 2 {
+		send_block_announce(fork_header(i), peer_id1, &mut sync);
+	}
+	assert_eq!(sync.fork_targets.len(), MAX_FORK_TARGETS_PER_PEER);
+
+	// Other peers are not affected by the limit of `peer_id1`.
+	send_block_announce(fork_header(MAX_FORK_TARGETS_PER_PEER * 2), peer_id2, &mut sync);
+	assert_eq!(sync.fork_targets.len(), MAX_FORK_TARGETS_PER_PEER + 1);
+
+	// A peer at its limit is also not added to an already existing target.
+	send_block_announce(fork_header(MAX_FORK_TARGETS_PER_PEER * 2), peer_id1, &mut sync);
+	assert_eq!(
+		sync.fork_targets[&fork_header(MAX_FORK_TARGETS_PER_PEER * 2).hash()]
+			.peers
+			.len(),
+		1
+	);
+	assert_eq!(sync.peers[&peer_id1].num_fork_targets, MAX_FORK_TARGETS_PER_PEER);
+	assert_eq!(sync.peers[&peer_id2].num_fork_targets, 1);
+
+	// Completing a fork target frees up a slot for every peer that was part of it.
+	sync.on_block_queued(&fork_header(MAX_FORK_TARGETS_PER_PEER * 2).hash(), 2);
+	assert_eq!(sync.peers[&peer_id1].num_fork_targets, MAX_FORK_TARGETS_PER_PEER);
+	assert_eq!(sync.peers[&peer_id2].num_fork_targets, 0);
+
+	sync.on_block_queued(&fork_header(0).hash(), 2);
+	send_block_announce(fork_header(MAX_FORK_TARGETS_PER_PEER * 2 + 1), peer_id1, &mut sync);
+	assert_eq!(sync.peers[&peer_id1].num_fork_targets, MAX_FORK_TARGETS_PER_PEER);
+	assert_eq!(sync.fork_targets.len(), MAX_FORK_TARGETS_PER_PEER);
+
+	// Fork sync requests from the node itself are not limited, but still counted.
+	let requested = fork_header(MAX_FORK_TARGETS_PER_PEER * 2 + 2).hash();
+	sync.set_sync_fork_request(vec![peer_id1], &requested, 2);
+	assert!(sync.fork_targets[&requested].peers.contains(&peer_id1));
+	assert_eq!(sync.peers[&peer_id1].num_fork_targets, MAX_FORK_TARGETS_PER_PEER + 1);
+
+	send_block_announce(fork_header(MAX_FORK_TARGETS_PER_PEER * 2 + 3), peer_id1, &mut sync);
+	assert_eq!(sync.fork_targets.len(), MAX_FORK_TARGETS_PER_PEER + 1);
 }
 
 #[test]
