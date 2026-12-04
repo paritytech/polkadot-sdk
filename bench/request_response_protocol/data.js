@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796394898434,
+  "lastUpdate": 1796409091065,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -155735,6 +155735,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2786047785,
             "range": "± 22746704",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "dmitry@markin.tech",
+            "name": "Dmitry Markin",
+            "username": "dmitry-markin"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "a15fe6f96adb027094a0a2133dc04cc821cb59c8",
+          "message": "network/webrtc: Contain panics coming from `str0m` (#13925)\n\nDisarm the panic handler for litep2p to catch panics coming from\n`str0m`.\n\nReview note: the fix is contained in the first commit, while the second\nguards from capturing the full backtraces in case panics are frequent.\n\nAlso upgrade litep2p to\n[v0.18.0](https://github.com/paritytech/litep2p/releases/tag/v0.18.0).\n\nBuilds on https://github.com/paritytech/litep2p/pull/703.",
+          "timestamp": "2026-12-04T16:45:18Z",
+          "tree_id": "00121b977234eb6d3beb801f89c0f787546f14fd",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/a15fe6f96adb027094a0a2133dc04cc821cb59c8"
+        },
+        "date": 1796409055672,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 20041314,
+            "range": "± 206712",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20724168,
+            "range": "± 101152",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 22091632,
+            "range": "± 233931",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 26468076,
+            "range": "± 263551",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 60338715,
+            "range": "± 839547",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 363662882,
+            "range": "± 2548932",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2988342854,
+            "range": "± 55777860",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17352370,
+            "range": "± 112858",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17541989,
+            "range": "± 122407",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 18193289,
+            "range": "± 151607",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 23001571,
+            "range": "± 255042",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 62925884,
+            "range": "± 914629",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 382618086,
+            "range": "± 3943382",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2824013865,
+            "range": "± 12146585",
             "unit": "ns/iter"
           }
         ]
