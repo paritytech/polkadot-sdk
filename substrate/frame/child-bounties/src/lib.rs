@@ -469,9 +469,10 @@ pub mod pallet {
 		/// work. We allow child-bounty curator and T::RejectOrigin to execute
 		/// this call irrespective of the parent bounty state.
 		///
-		/// In `PendingPayout` state, only `RejectOrigin` or the curator of an
-		/// active parent bounty can unassign, and the child-bounty curator
-		/// deposit is slashed.
+		/// In `PendingPayout` state, the child-bounty curator and other signed
+		/// origins cannot unassign: only `RejectOrigin`, in any parent bounty
+		/// state, or the curator of an active parent bounty can, and the
+		/// curator deposit is slashed.
 		///
 		/// If this function is called by the `RejectOrigin` or the
 		/// parent bounty curator, we assume that the child-bounty curator is
