@@ -988,12 +988,16 @@ fn rotated_items<K, V>(items: BTreeMap<K, V>, number: u64) -> Vec<(K, V)> {
 	items
 }
 
-/// The end-of-block work for `sends` sends and `publishes` register publishes. Both benchmarks'
-/// bases hold the commit's fixed cost, so `commit_publishes` adds only its slope.
+/// The commit benchmarks share a fixed cost, so charge their largest intercept once.
 fn commit_weight<T: Config>(sends: u32, publishes: u32) -> Weight {
-	let publishes = T::WeightInfo::commit_publishes(publishes)
-		.saturating_sub(T::WeightInfo::commit_publishes(0));
-	T::WeightInfo::commit_sends(sends).saturating_add(publishes)
+	let send_base = T::WeightInfo::commit_sends(0);
+	let update_base = T::WeightInfo::commit_publishes(0);
+	let retire_base = T::WeightInfo::commit_retires(0);
+	let base = send_base.max(update_base).max(retire_base);
+	let sends = T::WeightInfo::commit_sends(sends).saturating_sub(send_base);
+	let updates = T::WeightInfo::commit_publishes(publishes).saturating_sub(update_base);
+	let retires = T::WeightInfo::commit_retires(publishes).saturating_sub(retire_base);
+	base.saturating_add(sends).saturating_add(updates.max(retires))
 }
 
 /// Weight of one `enact_messages`, with the end-of-block work it causes: one register publish per

@@ -170,6 +170,24 @@ fn open_outbound<T: Config>(channel: OutChannelId) {
 	);
 }
 
+fn pending_registers<T: Config>(p: u32, status: InboundStatus) -> Vec<InChannelId> {
+	let channels: Vec<_> = (0..p)
+		.map(|i| InChannelId { sender: sibling::<T>(i.reverse_bits() >> 8), domain: 0, num: 0 })
+		.collect();
+	let acks: Vec<_> = channels.iter().map(InChannelId::ack_stream).collect();
+	build_deep_tree::<T>(&acks);
+	for channel in &channels {
+		open_inbound::<T>(*channel);
+		InChannels::<T>::mutate(channel.queue(), channel.num.to_be_bytes(), |state| {
+			state.as_mut().expect("lane was opened; qed").status = status;
+		});
+		set_outbound_frontier::<T>(channel.ack_stream());
+		PendingRegisterPublishes::<T>::mutate(|set| set.insert(*channel));
+	}
+	mark_rolled_over::<T>();
+	channels
+}
+
 #[benchmarks]
 mod benchmarks {
 	use super::*;
@@ -518,23 +536,7 @@ mod benchmarks {
 	/// The end-of-block work for `p` register publishes, each on its own maximum-depth path.
 	#[benchmark(pov_mode = Measured)]
 	fn commit_publishes(p: Linear<0, 16>) {
-		let channels: Vec<InChannelId> = (0..p)
-			.map(|i| InChannelId { sender: sibling::<T>(i.reverse_bits() >> 8), domain: 0, num: 0 })
-			.collect();
-		let acks: Vec<StreamId> = channels.iter().map(InChannelId::ack_stream).collect();
-		build_deep_tree::<T>(&acks);
-		for (channel, ack) in channels.iter().zip(&acks) {
-			open_inbound::<T>(*channel);
-			// Nothing published yet, so the block publishes the register.
-			InChannels::<T>::mutate(channel.queue(), channel.num.to_be_bytes(), |state| {
-				if let Some(state) = state {
-					state.published = None;
-				}
-			});
-			set_outbound_frontier::<T>(*ack);
-			PendingRegisterPublishes::<T>::mutate(|set| set.insert(*channel));
-		}
-		mark_rolled_over::<T>();
+		let channels = pending_registers::<T>(p, InboundStatus::Open);
 
 		#[block]
 		{
@@ -542,6 +544,31 @@ mod benchmarks {
 		}
 
 		assert_eq!(Pallet::<T>::current_streams_root().is_some(), p > 0);
+		for channel in channels {
+			let state = InChannels::<T>::get(channel.queue(), channel.num.to_be_bytes())
+				.expect("an open lane stays; qed");
+			assert_eq!(
+				state.published.map(|r| r.up_to),
+				Some(MessagePosition(state.frontier.leaf_count()))
+			);
+		}
+	}
+
+	/// Publishing the terminal register also removes the receiver's lane state.
+	#[benchmark(pov_mode = Measured)]
+	fn commit_retires(p: Linear<0, 16>) {
+		let channels = pending_registers::<T>(p, InboundStatus::Closed);
+
+		#[block]
+		{
+			Pallet::<T>::commit_streams_root();
+		}
+
+		assert_eq!(Pallet::<T>::current_streams_root().is_some(), p > 0);
+		for channel in channels {
+			assert!(!InChannels::<T>::contains_key(channel.queue(), channel.num.to_be_bytes()));
+			assert_eq!(OutboundMessages::<T>::get(channel.ack_stream()).len(), 1);
+		}
 	}
 
 	/// One send of `b` bytes on a stream of an open channel one message short of the in-flight

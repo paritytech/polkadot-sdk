@@ -2457,7 +2457,14 @@ fn enact_and_commit_weights_charge_the_fixed_cost_once() {
 	use crate::weights::WeightInfo as _;
 	type W = ();
 
-	assert_eq!(commit_weight::<Test>(1, 0), W::commit_sends(1));
+	let publish = commit_weight::<Test>(0, 1);
+	assert!(publish.all_gte(W::commit_publishes(1)));
+	assert!(publish.all_gte(W::commit_retires(1)));
+	let base = W::commit_sends(0).max(W::commit_publishes(0)).max(W::commit_retires(0));
+	assert_eq!(commit_weight::<Test>(0, 0), base);
+	let send = W::commit_sends(1).saturating_sub(W::commit_sends(0));
+	assert_eq!(commit_weight::<Test>(1, 0), base.saturating_add(send));
+	assert_eq!(commit_weight::<Test>(1, 1), publish.saturating_add(send));
 
 	let channel_only = MessagingInherentData {
 		channels: BTreeMap::from([(in_channel(), vec![Vec::new()])]),
