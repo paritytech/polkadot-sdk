@@ -15,7 +15,7 @@
 // along with Polkadot.  If not, see <http://www.gnu.org/licenses/>.
 
 use codec::Decode;
-use core::{marker::PhantomData, result::Result};
+use core::{convert::Infallible, marker::PhantomData, result::Result};
 use frame_support::{
 	dispatch::GetDispatchInfo,
 	traits::{
@@ -294,6 +294,55 @@ impl<T: Get<(AssetId, u128, u128)>, R: TakeRevenue> Drop for FixedRateOfFungible
 	}
 }
 
+/// The refund a [`WeightTrader`] gives back for unused weight, as priced by [`weight_refund`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WeightRefund<Balance> {
+	/// The fee to give back.
+	pub amount: Balance,
+	/// The weight the trader still holds once `amount` is given back.
+	///
+	/// A trader should only hold this weight from then on if it gives back a non-zero refund. A
+	/// surplus refunded with nothing stays held: the executor offers it again, as it was not
+	/// refunded, and it is then priced against the whole weight held.
+	pub remaining_weight: Weight,
+}
+
+/// Prices the refund of `surplus` weight for a [`WeightTrader`] that holds `weight_held`, the
+/// weight paid for and not yet refunded, and `fee_held`, the fee paid for it.
+///
+/// Only weight that is held can be refunded, so `surplus` is capped by `weight_held` per
+/// dimension. The refund is then
+///
+/// `min(fee(weight_held), fee_held) - fee(weight_held - surplus)`
+///
+/// If `fee` is linear, this is the same as `fee(surplus)`. If it is not linear, such as the max of
+/// the ref time and proof size fees, this is the correct refund and `fee(surplus)` is not: the
+/// trader keeps exactly the fee of the weight it still holds, so a surplus in only one dimension
+/// can't refund the fee paid for the other.
+///
+/// `fee_held` is below `fee(weight_held)` only if `fee` is superadditive and weight was bought in
+/// parts. Capping by it, the trader still keeps at least the fee of the weight it holds, or all of
+/// `fee_held` if that is less.
+///
+/// Fails if `fee` fails.
+pub fn weight_refund<Balance, Error>(
+	weight_held: Weight,
+	surplus: Weight,
+	fee_held: Balance,
+	fee: impl Fn(&Weight) -> Result<Balance, Error>,
+) -> Result<WeightRefund<Balance>, Error>
+where
+	Balance: Copy + Ord + Saturating + Zero,
+{
+	let surplus = surplus.min(weight_held);
+	if surplus.is_zero() {
+		return Ok(WeightRefund { amount: Zero::zero(), remaining_weight: weight_held });
+	}
+	let remaining_weight = weight_held.saturating_sub(surplus);
+	let amount = fee(&weight_held)?.min(fee_held).saturating_sub(fee(&remaining_weight)?);
+	Ok(WeightRefund { amount, remaining_weight })
+}
+
 /// Weight trader which uses the configured `WeightToFee` to set the right price for weight and then
 /// places any weight bought into the right account.
 pub struct UsingComponents<
@@ -302,11 +351,26 @@ pub struct UsingComponents<
 	AccountId,
 	Fungible: Balanced<AccountId> + Inspect<AccountId>,
 	OnUnbalanced: OnUnbalancedT<Credit<AccountId, Fungible>>,
->(
-	Weight,
-	Fungible::Balance,
-	PhantomData<(WeightToFee, AssetIdValue, AccountId, Fungible, OnUnbalanced)>,
-);
+> {
+	/// The weight paid for and not yet refunded: all the weight bought through `buy_weight` minus
+	/// all the weight given back through `refund_weight`. Weight is given back only along with a
+	/// non-zero refund.
+	///
+	/// Refunds are priced against it: refunding `surplus` gives back
+	/// `fee(weight_held) - fee(weight_held - surplus)`, so that the trader always keeps the fee of
+	/// the weight it still holds.
+	weight_held: Weight,
+	/// The fee paid for `weight_held`, issued and handed to `OnUnbalanced` when the trader is
+	/// dropped.
+	///
+	/// For a subadditive `WeightToFee`, such as a linear one or the max of linear ones, it is at
+	/// least the fee of `weight_held`. It can be more when weight was bought in several parts, as
+	/// each part is priced on its own and that extra is never refunded. For a superadditive
+	/// `WeightToFee` it can be less, and refunds are capped so the trader keeps at least the fee
+	/// of the weight it holds, or all of `fee_held` if that is less.
+	fee_held: Fungible::Balance,
+	_phantom_data: PhantomData<(WeightToFee, AssetIdValue, AccountId, Fungible, OnUnbalanced)>,
+}
 impl<
 		WeightToFee: WeightToFeeT<Balance = <Fungible as Inspect<AccountId>>::Balance>,
 		AssetIdValue: Get<Location>,
@@ -316,7 +380,7 @@ impl<
 	> WeightTrader for UsingComponents<WeightToFee, AssetIdValue, AccountId, Fungible, OnUnbalanced>
 {
 	fn new() -> Self {
-		Self(Weight::zero(), Zero::zero(), PhantomData)
+		Self { weight_held: Weight::zero(), fee_held: Zero::zero(), _phantom_data: PhantomData }
 	}
 
 	fn buy_weight(
@@ -336,24 +400,26 @@ impl<
 			tracing::debug!(target: "xcm::weight", ?error, "Failed to substract from payment");
 			XcmError::TooExpensive
 		})?;
-		self.0 = self.0.saturating_add(weight);
-		self.1 = self.1.saturating_add(amount);
+		self.weight_held = self.weight_held.saturating_add(weight);
+		self.fee_held = self.fee_held.saturating_add(amount);
 		Ok(unused)
 	}
 
 	fn refund_weight(&mut self, weight: Weight, context: &XcmContext) -> Option<Asset> {
-		tracing::trace!(target: "xcm::weight", ?weight, ?context, available_weight = ?self.0, available_amount = ?self.1, "UsingComponents::refund_weight");
-		let weight = weight.min(self.0);
-		let amount = WeightToFee::weight_to_fee(&weight);
-		self.0 -= weight;
-		self.1 = self.1.saturating_sub(amount);
-		let amount: u128 = amount.saturated_into();
+		tracing::trace!(target: "xcm::weight", ?weight, ?context, weight_held = ?self.weight_held, fee_held = ?self.fee_held, "UsingComponents::refund_weight");
+		let Ok(WeightRefund { amount, remaining_weight }) =
+			weight_refund(self.weight_held, weight, self.fee_held, |weight| {
+				Ok::<_, Infallible>(WeightToFee::weight_to_fee(weight))
+			});
 		tracing::trace!(target: "xcm::weight", ?amount, "UsingComponents::refund_weight");
-		if amount > 0 {
-			Some((AssetIdValue::get(), amount).into())
-		} else {
-			None
+		if amount.is_zero() {
+			return None;
 		}
+		self.fee_held = self.fee_held.saturating_sub(amount);
+		// The surplus stops being held only when it is refunded, see `WeightRefund`.
+		self.weight_held = remaining_weight;
+		let amount: u128 = amount.saturated_into();
+		Some((AssetIdValue::get(), amount).into())
 	}
 }
 impl<
@@ -365,6 +431,6 @@ impl<
 	> Drop for UsingComponents<WeightToFee, AssetId, AccountId, Fungible, OnUnbalanced>
 {
 	fn drop(&mut self) {
-		OnUnbalanced::on_unbalanced(Fungible::issue(self.1));
+		OnUnbalanced::on_unbalanced(Fungible::issue(self.fee_held));
 	}
 }
