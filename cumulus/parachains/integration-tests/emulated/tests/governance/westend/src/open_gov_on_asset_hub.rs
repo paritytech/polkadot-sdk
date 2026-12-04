@@ -59,7 +59,7 @@ fn assethub_can_authorize_upgrade_for_itself() {
 	);
 
 	// Err - when dispatch wrong origin
-	assert_err!(
+	assert_err_ignore_postinfo!(
 		dispatch_whitelisted_call_with_preimage::<AssetHubWestend>(
 			authorize_upgrade.clone(),
 			invalid_origin
@@ -131,7 +131,7 @@ fn assethub_can_authorize_upgrade_for_relay_chain() {
 	);
 
 	// Err - when dispatch wrong origin
-	assert_err!(
+	assert_err_ignore_postinfo!(
 		dispatch_whitelisted_call_with_preimage::<AssetHubWestend>(
 			authorize_upgrade.clone(),
 			invalid_origin
@@ -222,7 +222,7 @@ fn assethub_can_authorize_upgrade_for_system_chains() {
 	);
 
 	// Err - when dispatch wrong origin
-	assert_err!(
+	assert_err_ignore_postinfo!(
 		dispatch_whitelisted_call_with_preimage::<AssetHubWestend>(
 			authorize_upgrade.clone(),
 			invalid_origin

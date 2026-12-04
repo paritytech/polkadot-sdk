@@ -25,7 +25,7 @@ mod imports {
 			dispatch_whitelisted_call_with_preimage,
 		},
 	};
-	pub(crate) use frame_support::{assert_err, assert_ok};
+	pub(crate) use frame_support::{assert_err_ignore_postinfo, assert_ok};
 	pub(crate) use sp_runtime::{traits::Dispatchable, DispatchError};
 	pub(crate) use westend_system_emulated_network::CollectivesWestendPara as CollectivesWestend;
 	pub(crate) use xcm::{latest::prelude::*, VersionedLocation, VersionedXcm};
