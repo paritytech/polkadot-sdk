@@ -1859,7 +1859,15 @@ fn reject_origin_can_unassign_pending_payout_child_after_parent_deactivation() {
 		assert_eq!(child_bounty.curator_deposit, 0);
 		assert_eq!(Balances::reserved_balance(account_id(8)), 0);
 		assert_eq!(Balances::free_balance(account_id(8)), 101 - expected_child_deposit);
+		// A second unassign is a no-op error: the child is back in `Added`.
+		assert_noop!(
+			ChildBounties::unassign_curator(RuntimeOrigin::root(), 0, 0),
+			BountiesError::UnexpectedStatus
+		);
 		assert_ok!(ChildBounties::close_child_bounty(RuntimeOrigin::root(), 0, 0));
 		assert!(!pallet_child_bounties::ChildBounties::<Test>::contains_key(0, 0));
+		assert_eq!(last_event(), ChildBountiesEvent::Canceled { index: 0, child_index: 0 });
+		assert_eq!(pallet_child_bounties::ParentChildBounties::<Test>::get(0), 0);
+		assert_eq!(Balances::free_balance(Bounties::bounty_account_id(0)), 50);
 	});
 }
