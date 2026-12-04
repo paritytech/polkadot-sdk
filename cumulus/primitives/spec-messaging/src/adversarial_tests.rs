@@ -20,7 +20,7 @@
 //! verifier; this module covers well-formed lies, grouped by what the attacker controls.
 
 use crate::{
-	fetch::{verify_messages, MessagesRequest, MessagesResponse, VerifyError},
+	fetch::{verify_messages, HeadResponse, MessagesRequest, MessagesResponse, VerifyError},
 	lift::{stitch, Interval, LiftError},
 	mmr::{
 		bag_peaks, leaf_hash, leaf_hash_with_version, MmrExtensionProof, MmrFrontier, MmrRoot,
@@ -34,7 +34,6 @@ use alloc::collections::BTreeMap;
 use mmr_lib::Merge;
 use polkadot_core_primitives::Hash;
 use sp_core::H256;
-use sp_runtime::BoundedVec;
 
 /// Counts an attacker can claim: every small one, and the edges of the allowed range.
 fn claimable_counts() -> impl Iterator<Item = u64> {
@@ -64,7 +63,7 @@ fn forged_count_never_reproduces_a_root() {
 	}
 }
 
-/// A2, the head read's `frontier` leaf count. A lossy head read (`start: None`) takes the frontier
+/// A2, the head read's `frontier` leaf count. A lossy head read takes the frontier
 /// at `m - 1` and appends the head payload to reach `m`. If a peer claims the `k` peaks of `m - 1`
 /// leaves sit at a different count with `k` set bits, appending the head payload produces a
 /// frontier at a forged position whose root does not match the committed `StreamsRoot`.
@@ -77,15 +76,16 @@ fn forged_head_frontier_never_moves_a_leaf() {
 		let committed_stream_root = frontier_at(&all, m).root();
 		let entries = BTreeMap::from([(stream, committed_stream_root.0)]);
 		let (under, tree_proof) = gen_stream_proof(&entries, stream).unwrap();
-		let req = MessagesRequest { stream, under, start: None, max_bytes: 64 };
+		let req = MessagesRequest::Head { stream, under };
 		let honest_frontier = frontier_at(&all, m - 1);
-		let honest = MessagesResponse {
-			frontier: honest_frontier.clone(),
-			payloads: BoundedVec::truncate_from(vec![payloads[m - 1].clone()]),
-			extension: MmrExtensionProof::identity(&frontier_at(&all, m)),
-			tree_proof: tree_proof.clone(),
+		let head = |frontier| {
+			MessagesResponse::Head(HeadResponse {
+				frontier,
+				payload: payloads[m - 1].clone().try_into().unwrap(),
+				tree_proof: tree_proof.clone(),
+			})
 		};
-		assert_eq!(verify_messages(&req, &honest), Ok(()));
+		assert_eq!(verify_messages(&req, &head(honest_frontier.clone())), Ok(()));
 
 		for count in claimable_counts()
 			.filter(|count| *count != (m - 1) as u64 && *count < MAX_MMR_LEAF_COUNT)
@@ -95,30 +95,18 @@ fn forged_head_frontier_never_moves_a_leaf() {
 			else {
 				continue;
 			};
-			// The honest extension does not end at the forged head.
-			let moved = MessagesResponse { frontier: forged_frontier.clone(), ..honest.clone() };
-			assert_eq!(verify_messages(&req, &moved), Err(VerifyError::NotAtHead));
-			// An extension that fits the forged head passes the head rule and misses the root.
-			let mut forged_end = forged_frontier.clone();
-			forged_end.append(all[m - 1]);
-			let forged =
-				MessagesResponse { extension: MmrExtensionProof::identity(&forged_end), ..moved };
-			assert_eq!(verify_messages(&req, &forged), Err(VerifyError::RootMismatch));
+			assert_eq!(
+				verify_messages(&req, &head(forged_frontier)),
+				Err(VerifyError::RootMismatch)
+			);
 		}
 		if let Some(ceiling_frontier) =
 			MmrFrontier::from_parts(honest_frontier.peaks().to_vec(), MAX_MMR_LEAF_COUNT)
 		{
-			// The extension names the head's end count, one past the ceiling.
-			let past_ceiling = MmrExtensionProof {
-				leaf_count: MAX_MMR_LEAF_COUNT + 1,
-				..honest.extension.clone()
-			};
-			let at_ceiling = MessagesResponse {
-				frontier: ceiling_frontier,
-				extension: past_ceiling,
-				..honest.clone()
-			};
-			assert_eq!(verify_messages(&req, &at_ceiling), Err(VerifyError::MalformedResponse));
+			assert_eq!(
+				verify_messages(&req, &head(ceiling_frontier)),
+				Err(VerifyError::MalformedResponse)
+			);
 		}
 	}
 

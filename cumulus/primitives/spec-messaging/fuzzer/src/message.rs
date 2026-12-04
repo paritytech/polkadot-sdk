@@ -38,9 +38,9 @@ use arbitrary::Arbitrary;
 use codec::{Decode, Encode};
 use cumulus_primitives_spec_messaging::{
 	streams_root::{gen_stream_proof, streams_root, TreeStep},
-	verify_messages, ChannelMessage, MessagePosition, MessagesRequest, MessagesResponse,
-	MessagingInherentData, MmrExtensionProof, MmrFrontier, Register, StreamId, StreamProof,
-	StreamsRoot, LEAF_VERSION, MAX_SPECULATIVE_MESSAGE_LEN,
+	verify_messages, ChannelMessage, HeadResponse, Lift, MessagePosition, MessagesRequest,
+	MessagesResponse, MessagingInherentData, MmrExtensionProof, MmrFrontier, RangeResponse,
+	Register, StreamId, StreamProof, StreamsRoot, LEAF_VERSION, MAX_SPECULATIVE_MESSAGE_LEN,
 };
 use polkadot_parachain_primitives::primitives::Id as ParaId;
 use sp_core::{bounded::BoundedVec, H256 as Hash};
@@ -164,12 +164,7 @@ impl MessageOracle {
 			.unwrap_or(StreamProof { steps: BoundedVec::new() })
 	}
 
-	/// The honest fetch of stream `s` under height `h`:
-	/// - If `start` is `Some(base)`: payloads `base..base + len` with both reduced into range, the
-	///   extension from there to the committed count.
-	/// - If `start` is `None`: the head at `m - 1` (if `m > 0`) with either 1 payload and identity
-	///   extension (`len % 2 == 1`) or 0 payloads and the `(m - 1) -> m` extension (`len % 2 == 0`,
-	///   position-only head when budget was too small).
+	/// Build a head or a range against the stream at this height.
 	pub fn honest_fetch(
 		&self,
 		h: u64,
@@ -178,103 +173,83 @@ impl MessageOracle {
 		len: u64,
 	) -> (MessagesRequest, MessagesResponse) {
 		let m = committed_len(s, h);
-		let (req_start, base, end) = match start {
-			Some(b) => {
-				let base = b % (m + 1);
-				let end = base + len % (m - base + 1);
-				(Some(MessagePosition(base)), base, end)
-			},
-			None => {
-				let base = m.saturating_sub(1);
-				let end = (base + len % 2).min(m);
-				(None, base, end)
-			},
-		};
-		let payloads: Vec<Vec<u8>> = (base..end).map(payload).collect();
-		let max_bytes = payloads.iter().map(|p| p.len() as u32).sum();
-		let resp = MessagesResponse {
-			frontier: self.mmr.frontiers[base as usize].clone(),
-			payloads: payloads.try_into().expect("N < MAX_MESSAGES_PER_RESPONSE; qed"),
-			extension: self.mmr.extension(end, m).cloned().expect("end <= m <= N; qed"),
-			tree_proof: self.tree_proof(h, s),
-		};
-		let req = MessagesRequest {
-			stream: stream_id(s),
-			start: req_start,
-			under: self.commit(h).under,
-			max_bytes,
-		};
-		(req, resp)
+		let stream = stream_id(s);
+		let under = self.commit(h).under;
+		let tree_proof = self.tree_proof(h, s);
+		if let Some(b) = start {
+			let base = b % (m + 1);
+			let end = base + len % (m - base + 1);
+			let payloads: Vec<_> = (base..end).map(payload).collect();
+			let max_bytes = payloads.iter().map(|p| p.len() as u32).sum();
+			(
+				MessagesRequest::Range { stream, under, start: MessagePosition(base), max_bytes },
+				MessagesResponse::Range(RangeResponse {
+					frontier: self.mmr.frontiers[base as usize].clone(),
+					payloads: payloads.try_into().expect("within the oracle bound; qed"),
+					lift: Lift {
+						extension: self
+							.mmr
+							.extension(end, m)
+							.cloned()
+							.expect("valid endpoints; qed"),
+						tree_proof,
+					},
+				}),
+			)
+		} else {
+			let base = m.saturating_sub(1);
+			(
+				MessagesRequest::Head { stream, under },
+				MessagesResponse::Head(HeadResponse {
+					frontier: self.mmr.frontiers[base as usize].clone(),
+					payload: payload(base).try_into().expect("oracle payloads fit; qed"),
+					tree_proof,
+				}),
+			)
+		}
 	}
 
-	/// What an accepted fetch claims: the requested range (or head) of the committed stream, from
-	/// the honest proof.
 	fn fetch_claim(&self, req: &MessagesRequest, resp: &MessagesResponse) -> Outcome {
-		let payloads = &resp.payloads[..];
-		let base = resp.frontier.leaf_count();
-		if let Some(start) = req.start {
-			assert_eq!(
-				MessagePosition(base),
-				start,
-				"accepted a response that does not start at the request"
-			);
-		} else {
-			let end_count = resp.extension.leaf_count;
-			assert_eq!(
-				end_count,
-				base + 1,
-				"accepted a head response ending at {end_count} instead of {}",
-				base + 1
-			);
-			assert!(
-				payloads.len() <= 1,
-				"accepted a head response with {} payloads",
-				payloads.len()
-			);
+		let stream = req.stream();
+		let base = resp.frontier().leaf_count();
+		match (req, resp) {
+			(MessagesRequest::Range { start, max_bytes, .. }, MessagesResponse::Range(range)) => {
+				assert_eq!(base, start.0);
+				assert!(
+					range.payloads.iter().map(|p| p.len() as u64).sum::<u64>() <=
+						u64::from(*max_bytes)
+				);
+				assert!(*max_bytes != 0 || range.payloads.is_empty());
+				assert!(range
+					.payloads
+					.iter()
+					.all(|p| p.len() <= MAX_SPECULATIVE_MESSAGE_LEN as usize));
+			},
+			(MessagesRequest::Head { .. }, MessagesResponse::Head(_)) => {},
+			_ => panic!("accepted a mismatched response variant"),
 		}
-		let total: u64 = payloads.iter().map(|p| p.len() as u64).sum();
-		assert!(
-			total <= req.max_bytes as u64 && (req.max_bytes != 0 || payloads.is_empty()),
-			"accepted {total} bytes against a budget of {}",
-			req.max_bytes
-		);
-		assert!(
-			payloads.iter().all(|p| p.len() <= MAX_SPECULATIVE_MESSAGE_LEN as usize),
-			"accepted a payload over the single-message bound"
-		);
-		let Some(&h) = self.heights.get(&req.under.0) else { return Outcome::Unbound };
-		let Some(s) = Self::committed(req.stream, h) else {
-			panic!("FORGERY: {:?} is not committed at height {h}, yet a fetch verified", req.stream)
-		};
+		let Some(&h) = self.heights.get(&req.under().0) else { return Outcome::Unbound };
+		let s =
+			Self::committed(stream, h).expect("an accepted fetch belongs to a committed stream");
 		let m = committed_len(s, h);
-		let end = base + payloads.len() as u64;
-		assert!(end <= m, "FORGERY: positions {base}..{end} of stream {s}, which has {m} leaves");
-		if req.start.is_none() {
-			assert_eq!(
-				base + 1,
-				m,
-				"FORGERY: head response for stream {s} placed head at {base} instead of {}",
-				m.saturating_sub(1)
-			);
-		}
-		for (j, p) in payloads.iter().enumerate() {
-			let at = base + j as u64;
-			assert_eq!(p, &payload(at), "FORGERY: wrong payload at position {at} of stream {s}");
-		}
-		assert_eq!(
-			&resp.frontier, &self.mmr.frontiers[base as usize],
-			"MALLEABLE: non-honest frontier at {base} for stream {s}"
-		);
-		assert_eq!(
-			resp.extension,
-			self.mmr.extension(end, m).cloned().expect("end <= m <= N; qed"),
-			"MALLEABLE: non-honest extension from {end} to {m} for stream {s}"
-		);
-		assert_eq!(
-			Some(&resp.tree_proof),
-			self.commit(h).proofs[s].as_ref(),
-			"MALLEABLE: non-honest tree proof for stream {s} at height {h}"
-		);
+		let proof = match resp {
+			MessagesResponse::Range(range) => {
+				let end = base + range.payloads.len() as u64;
+				assert!(end <= m);
+				for (i, p) in range.payloads.iter().enumerate() {
+					assert_eq!(*p, payload(base + i as u64));
+				}
+				assert_eq!(Some(&range.lift.extension), self.mmr.extension(end, m));
+				&range.lift.tree_proof
+			},
+			MessagesResponse::Head(head) => {
+				assert_eq!(base + 1, m);
+				assert_eq!(head.payload.as_slice(), payload(base));
+				&head.tree_proof
+			},
+		};
+		assert_eq!(resp.frontier(), &self.mmr.frontiers[base as usize]);
+		assert_eq!(Some(proof), self.commit(h).proofs[s].as_ref());
 		Outcome::Real
 	}
 
@@ -291,51 +266,63 @@ impl MessageOracle {
 		let Some(stream) = input.stream.get() else { return Outcome::Skipped };
 		let h = Self::height(input.commit);
 		let material = Self::material(stream, input.material);
-		let (mut req, mut resp) =
+		let (_, mut resp) =
 			self.honest_fetch(h, material, input.base.map(u64::from), input.len as u64);
-		req.stream = stream;
-		if let Some(target) = input.target {
-			let end = resp.frontier.leaf_count() + resp.payloads.len() as u64;
-			resp.extension =
-				self.mmr.extension(end, target as u64 % (N as u64 + 1)).cloned().unwrap_or_else(
-					|| MmrExtensionProof::identity(&self.mmr.frontiers[end as usize]),
-				);
-		}
-		let leaf_count = input.resp_base.map_or(resp.frontier.leaf_count(), Count::get);
-		let mut peaks = resp.frontier.peaks().to_vec();
+		let old_base = resp.frontier().leaf_count();
+		let count = input.resp_base.map_or(old_base, Count::get);
+		let mut peaks = resp.frontier().peaks().to_vec();
 		apply(&self.palette, &mut peaks, &input.peak_edits);
-		if input.resp_base.is_some() || !input.peak_edits.is_empty() {
-			let Some(frontier) = MmrFrontier::from_parts(peaks, leaf_count) else {
-				return Outcome::Skipped;
-			};
-			resp.frontier = frontier;
-		}
-		let mut payloads = resp.payloads.to_vec();
-		apply_payload_edits(&mut payloads, &input.payload_edits);
-		if let Ok(payloads) = payloads.try_into() {
-			resp.payloads = payloads;
-		}
-		if let Some(count) = input.ext_count {
-			resp.extension.leaf_count = count.get();
-		}
-		apply_bounded(&self.palette, &mut resp.extension.connecting_nodes, &input.ext_edits);
-		apply_tree_edits(&self.palette, &mut resp.tree_proof, &input.tree_edits);
-		req.start = match input.start {
-			Some(Some(c)) => Some(MessagePosition(c.get())),
-			Some(None) => None,
-			None => req.start.map(|_| MessagePosition(resp.frontier.leaf_count())),
+		let Some(frontier) = MmrFrontier::from_parts(peaks, count) else { return Outcome::Skipped };
+		let (start, bytes) = match &mut resp {
+			MessagesResponse::Range(range) => {
+				let end = old_base + range.payloads.len() as u64;
+				if let Some(target) = input.target {
+					range.lift.extension = self
+						.mmr
+						.extension(end, target as u64 % (N as u64 + 1))
+						.cloned()
+						.unwrap_or_else(|| {
+							MmrExtensionProof::identity(&self.mmr.frontiers[end as usize])
+						});
+				}
+				range.frontier = frontier;
+				let mut payloads = range.payloads.to_vec();
+				apply_payload_edits(&mut payloads, &input.payload_edits);
+				if let Ok(payloads) = payloads.try_into() {
+					range.payloads = payloads;
+				}
+				if let Some(count) = input.ext_count {
+					range.lift.extension.leaf_count = count.get();
+				}
+				apply_bounded(
+					&self.palette,
+					&mut range.lift.extension.connecting_nodes,
+					&input.ext_edits,
+				);
+				apply_tree_edits(&self.palette, &mut range.lift.tree_proof, &input.tree_edits);
+				(Some(count), range.payloads.iter().map(|p| p.len() as u32).sum::<u32>())
+			},
+			MessagesResponse::Head(head) => {
+				head.frontier = frontier;
+				let mut payloads = vec![head.payload.to_vec()];
+				apply_payload_edits(&mut payloads, &input.payload_edits);
+				let Ok([leaf]) = <[_; 1]>::try_from(payloads) else { return Outcome::Skipped };
+				let Ok(leaf) = leaf.try_into() else { return Outcome::Skipped };
+				head.payload = leaf;
+				apply_tree_edits(&self.palette, &mut head.tree_proof, &input.tree_edits);
+				(None, 0)
+			},
 		};
-		req.max_bytes = input.max_bytes.unwrap_or_else(|| {
-			let total = resp.payloads.iter().map(|p| p.len() as u32).sum::<u32>();
-			if resp.payloads.is_empty() {
-				0
-			} else {
-				total.max(1)
-			}
-		});
-		if let Some(under) = input.under {
-			req.under = self.under(under);
-		}
+		let under = input.under.map_or(self.commit(h).under, |c| self.under(c));
+		let req = match input.start.map(|s| s.map(Count::get)).unwrap_or(start) {
+			Some(pos) => MessagesRequest::Range {
+				stream,
+				under,
+				start: MessagePosition(pos),
+				max_bytes: input.max_bytes.unwrap_or(bytes),
+			},
+			None => MessagesRequest::Head { stream, under },
+		};
 		self.check_fetch(&req, &resp)
 	}
 
@@ -354,13 +341,17 @@ impl MessageOracle {
 				let Some(resp) = canonical::<MessagesResponse>(body) else {
 					return Outcome::Skipped;
 				};
-				let start =
-					(is_range & 1 == 1).then_some(MessagePosition(resp.frontier.leaf_count()));
-				let req = MessagesRequest {
-					stream: stream_id(s as usize % (STREAMS + 1)),
-					start,
-					under: self.commit(Self::height(h)).under,
-					max_bytes: u32::from_le_bytes([b0, b1, b2, b3]),
+				let stream = stream_id(s as usize % (STREAMS + 1));
+				let under = self.commit(Self::height(h)).under;
+				let req = if is_range & 1 == 1 {
+					MessagesRequest::Range {
+						stream,
+						under,
+						start: MessagePosition(resp.frontier().leaf_count()),
+						max_bytes: u32::from_le_bytes([b0, b1, b2, b3]),
+					}
+				} else {
+					MessagesRequest::Head { stream, under }
 				};
 				self.check_fetch(&req, &resp)
 			},
@@ -385,12 +376,15 @@ impl MessageOracle {
 					(Some(1), 1),
 					(Some(5), 3),
 					(Some(64), 0),
-					(None, 0),
 					(None, 1),
 				] {
 					let (req, resp) = self.honest_fetch(h, s, start, len);
-					let mut seed = vec![0, h as u8 - 1, s as u8, req.start.is_some() as u8];
-					seed.extend_from_slice(&req.max_bytes.to_le_bytes());
+					let max_bytes = match req {
+						MessagesRequest::Range { max_bytes, .. } => max_bytes,
+						MessagesRequest::Head { .. } => 0,
+					};
+					let mut seed = vec![0, h as u8 - 1, s as u8, start.is_some() as u8];
+					seed.extend_from_slice(&max_bytes.to_le_bytes());
 					seed.extend(resp.encode());
 					seeds.push(seed);
 					let mut seed = vec![1];

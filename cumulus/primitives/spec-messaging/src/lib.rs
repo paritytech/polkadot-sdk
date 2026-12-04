@@ -49,8 +49,9 @@ pub use channel::{
 	OutChannelId, OutChannelState, Register, RegisterStatus,
 };
 pub use fetch::{
-	verify_channel_messages, verify_messages, FetchError, FetchResponse, MessagesRequest,
-	MessagesResponse, VerifyError, MAX_MESSAGES_PER_RESPONSE, MAX_SPECULATIVE_MESSAGE_LEN,
+	verify_channel_messages, verify_messages, FetchError, FetchResponse, HeadResponse, Lift,
+	MessagesRequest, MessagesResponse, RangeResponse, VerifyError, MAX_MESSAGES_PER_RESPONSE,
+	MAX_SPECULATIVE_MESSAGE_LEN,
 };
 pub use inherent::{
 	ConsumedStreams, LossyRead, MessagingInherentData, Payload, INHERENT_IDENTIFIER,
