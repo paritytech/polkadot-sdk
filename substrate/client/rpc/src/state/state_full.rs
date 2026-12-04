@@ -28,7 +28,7 @@ use std::{
 use super::{
 	client_err,
 	error::{Error, Result},
-	utils::ResponseBudget,
+	utils::{spawn_blocking_with_timeout, IsTimedOut, ResponseBudget},
 	ChildStateBackend, StateBackend,
 };
 use crate::{
@@ -39,7 +39,7 @@ use crate::{
 use futures::{future, stream, StreamExt};
 use jsonrpsee::{
 	core::async_trait,
-	types::{ErrorObject, SubscriptionPayload, SubscriptionResponse},
+	types::{ErrorObject, SubscriptionId, SubscriptionPayload, SubscriptionResponse},
 	PendingSubscriptionSink,
 };
 use sc_client_api::{
@@ -163,21 +163,24 @@ where
 	/// Builds the initial notification of `state_subscribeStorage` from the values of `keys` at
 	/// the best block.
 	///
-	/// Fails as soon as the notification doesn't fit into `max_response_size`.
+	/// Fails as soon as the notification doesn't fit into `max_response_size` or the read timed
+	/// out.
 	fn initial_storage_changes(
-		&self,
+		client: &Client,
 		keys: Vec<StorageKey>,
-		pending: &PendingSubscriptionSink,
+		method: &str,
+		subscription: SubscriptionId,
 		max_response_size: MaxResponseSize,
+		is_timed_out: &IsTimedOut,
 	) -> Result<StorageChangeSet<Block::Hash>> {
-		let block = self.client.info().best_hash;
+		let block = client.info().best_hash;
 		let mut initial = StorageChangeSet { block, changes: Vec::new() };
 		let mut budget = ResponseBudget::new(max_response_size);
 
 		// The notification without any changes.
 		let envelope = SubscriptionResponse::new(
-			pending.method_name().into(),
-			SubscriptionPayload { subscription: pending.subscription_id(), result: &initial },
+			method.into(),
+			SubscriptionPayload { subscription, result: &initial },
 		);
 		let envelope_size =
 			serde_json::to_vec(&envelope).map_err(|e| Error::Client(Box::new(e)))?.len();
@@ -186,9 +189,10 @@ where
 		budget.consume_bytes(keys.len().saturating_sub(1))?;
 
 		for key in keys {
+			is_timed_out.check_if_timed_out().map_err(|e| Error::Client(Box::new(e)))?;
 			budget.consume_bytes(b"[,]".len())?;
 			budget.consume_hex(&key.0)?;
-			let value = self.client.storage(block, &key).ok().flatten();
+			let value = client.storage(block, &key).ok().flatten();
 			budget.consume_value(value.as_ref())?;
 			initial.changes.push((key, value));
 		}
@@ -521,17 +525,31 @@ where
 			},
 		};
 
-		// Without keys there is no initial notification.
-		let initial = match keys
-			.filter(|keys| !keys.is_empty())
-			.map(|keys| self.initial_storage_changes(keys, &pending, max_response_size))
-			.transpose()
-		{
-			Ok(initial) => stream::iter(initial),
-			Err(err) => {
-				spawn_subscription_task(&self.executor, pending.reject(err));
-				return;
-			},
+		let client = self.client.clone();
+		let method = pending.method_name().to_owned();
+		let subscription = pending.subscription_id();
+		let timeout = match deny_unsafe {
+			DenyUnsafe::Yes => Some(MAXIMUM_SAFE_RPC_CALL_TIMEOUT),
+			DenyUnsafe::No => None,
+		};
+		let initial = async move {
+			// Without keys there is no initial notification.
+			let Some(keys) = keys.filter(|keys| !keys.is_empty()) else { return Ok(None) };
+
+			// Reading storage blocks, so it must not run on the async threads.
+			spawn_blocking_with_timeout(timeout, move |is_timed_out| {
+				Ok(Self::initial_storage_changes(
+					&client,
+					keys,
+					&method,
+					subscription,
+					max_response_size,
+					&is_timed_out,
+				))
+			})
+			.await
+			.map_err(|e| Error::Client(Box::new(e)))?
+			.map(Some)
 		};
 
 		let storage_stream = stream.map(|storage_notif| StorageChangeSet {
@@ -543,14 +561,19 @@ where
 				.collect(),
 		});
 
-		let stream = initial
-			.chain(storage_stream)
-			.filter(|storage| future::ready(!storage.changes.is_empty()));
+		spawn_subscription_task(&self.executor, async move {
+			let initial = match initial.await {
+				Ok(initial) => initial,
+				Err(err) => return pending.reject(err).await,
+			};
+			let stream = stream::iter(initial)
+				.chain(storage_stream)
+				.filter(|storage| future::ready(!storage.changes.is_empty()));
 
-		spawn_subscription_task(
-			&self.executor,
-			PendingSubscription::from(pending).pipe_from_stream(stream, BoundedVecDeque::default()),
-		);
+			PendingSubscription::from(pending)
+				.pipe_from_stream(stream, BoundedVecDeque::default())
+				.await
+		});
 	}
 
 	fn trace_block(
