@@ -320,7 +320,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#170 id=170 data-nosnippet>170</a>	/// This applies per connection which includes both
 <a href=#171 id=171 data-nosnippet>171</a>	/// JSON-RPC methods calls and subscriptions.
 <a href=#172 id=172 data-nosnippet>172</a>	</span><span class="attr">#[arg(long, default_value_t = RPC_DEFAULT_MESSAGE_CAPACITY_PER_CONN)]
-<a href=#173 id=173 data-nosnippet>173</a>	</span><span class="kw">pub </span>rpc_message_buffer_capacity_per_connection: u32,
+<a href=#173 id=173 data-nosnippet>173</a>	</span><span class="kw">pub </span>rpc_message_buffer_capacity_per_connection: NonZeroU32,
 <a href=#174 id=174 data-nosnippet>174</a>
 <a href=#175 id=175 data-nosnippet>175</a>	<span class="doccomment">/// Disable RPC batch requests
 <a href=#176 id=176 data-nosnippet>176</a>	</span><span class="attr">#[arg(long, alias = <span class="string">"rpc_no_batch_requests"</span>, conflicts_with_all = <span class="kw-2">&amp;</span>[<span class="string">"rpc_max_batch_request_len"</span>]</span>)]
@@ -492,7 +492,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#342 id=342 data-nosnippet>342</a>	<span class="doccomment">/// Maximum number of subscriptions per connection.
 <a href=#343 id=343 data-nosnippet>343</a>	</span><span class="kw">pub </span>max_subscriptions_per_connection: u32,
 <a href=#344 id=344 data-nosnippet>344</a>	<span class="doccomment">/// Maximum buffer capacity per connection.
-<a href=#345 id=345 data-nosnippet>345</a>	</span><span class="kw">pub </span>max_buffer_capacity_per_connection: u32,
+<a href=#345 id=345 data-nosnippet>345</a>	</span><span class="kw">pub </span>max_buffer_capacity_per_connection: NonZeroU32,
 <a href=#346 id=346 data-nosnippet>346</a>	<span class="doccomment">/// Rate limit per minute.
 <a href=#347 id=347 data-nosnippet>347</a>	</span><span class="kw">pub </span>rate_limit: <span class="prelude-ty">Option</span>&lt;NonZeroU32&gt;,
 <a href=#348 id=348 data-nosnippet>348</a>	<span class="doccomment">/// Whether to trust proxy headers for rate limiting.
@@ -791,44 +791,64 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#641 id=641 data-nosnippet>641</a>		<span class="macro">assert_eq!</span>(endpoint.max_payload_in_mb, <span class="number">4</span>);
 <a href=#642 id=642 data-nosnippet>642</a>		<span class="macro">assert_eq!</span>(endpoint.max_payload_out_mb, <span class="number">3</span>);
 <a href=#643 id=643 data-nosnippet>643</a>		<span class="macro">assert_eq!</span>(endpoint.max_subscriptions_per_connection, <span class="number">7</span>);
-<a href=#644 id=644 data-nosnippet>644</a>		<span class="macro">assert_eq!</span>(endpoint.max_buffer_capacity_per_connection, <span class="number">8</span>);
+<a href=#644 id=644 data-nosnippet>644</a>		<span class="macro">assert_eq!</span>(endpoint.max_buffer_capacity_per_connection.get(), <span class="number">8</span>);
 <a href=#645 id=645 data-nosnippet>645</a>	}
 <a href=#646 id=646 data-nosnippet>646</a>
 <a href=#647 id=647 data-nosnippet>647</a>	<span class="attr">#[test]
-<a href=#648 id=648 data-nosnippet>648</a>	</span><span class="kw">fn </span>parse_rpc_endpoint_multiple_cors() {
-<a href=#649 id=649 data-nosnippet>649</a>		<span class="kw">let </span>addr = RpcEndpoint::from_str(
-<a href=#650 id=650 data-nosnippet>650</a>			<span class="string">"listen-addr=127.0.0.1:9944,methods=auto,cors=https://polkadot.js.org,cors=*,cors=localhost:*"</span>,
-<a href=#651 id=651 data-nosnippet>651</a>		)
-<a href=#652 id=652 data-nosnippet>652</a>		.unwrap();
-<a href=#653 id=653 data-nosnippet>653</a>
-<a href=#654 id=654 data-nosnippet>654</a>		<span class="macro">assert_eq!</span>(
-<a href=#655 id=655 data-nosnippet>655</a>			addr.cors,
-<a href=#656 id=656 data-nosnippet>656</a>			<span class="prelude-val">Some</span>(<span class="macro">vec!</span>[
-<a href=#657 id=657 data-nosnippet>657</a>				<span class="string">"https://polkadot.js.org"</span>.to_string(),
-<a href=#658 id=658 data-nosnippet>658</a>				<span class="string">"*"</span>.to_string(),
-<a href=#659 id=659 data-nosnippet>659</a>				<span class="string">"localhost:*"</span>.to_string()
-<a href=#660 id=660 data-nosnippet>660</a>			])
-<a href=#661 id=661 data-nosnippet>661</a>		);
-<a href=#662 id=662 data-nosnippet>662</a>	}
-<a href=#663 id=663 data-nosnippet>663</a>
-<a href=#664 id=664 data-nosnippet>664</a>	<span class="attr">#[test]
-<a href=#665 id=665 data-nosnippet>665</a>	</span><span class="kw">fn </span>parse_rpc_endpoint_whitespaces() {
-<a href=#666 id=666 data-nosnippet>666</a>		<span class="kw">let </span>addr = RpcEndpoint::from_str(
-<a href=#667 id=667 data-nosnippet>667</a>			<span class="string">"   listen-addr = 127.0.0.1:9944,       methods    =   auto,  optional    =     true   "</span>,
-<a href=#668 id=668 data-nosnippet>668</a>		)
-<a href=#669 id=669 data-nosnippet>669</a>		.unwrap();
-<a href=#670 id=670 data-nosnippet>670</a>		<span class="macro">assert_eq!</span>(addr.rpc_methods, RpcMethods::Auto);
-<a href=#671 id=671 data-nosnippet>671</a>		<span class="macro">assert_eq!</span>(addr.is_optional, <span class="bool-val">true</span>);
-<a href=#672 id=672 data-nosnippet>672</a>	}
+<a href=#648 id=648 data-nosnippet>648</a>	</span><span class="kw">fn </span>zero_message_buffer_capacity_is_rejected() {
+<a href=#649 id=649 data-nosnippet>649</a>		<span class="kw">use </span>clap::Parser;
+<a href=#650 id=650 data-nosnippet>650</a>
+<a href=#651 id=651 data-nosnippet>651</a>		<span class="attr">#[derive(Parser)]
+<a href=#652 id=652 data-nosnippet>652</a>		</span><span class="kw">struct </span>Cli {
+<a href=#653 id=653 data-nosnippet>653</a>			<span class="attr">#[clap(flatten)]
+<a href=#654 id=654 data-nosnippet>654</a>			</span>rpc_params: RpcParams,
+<a href=#655 id=655 data-nosnippet>655</a>		}
+<a href=#656 id=656 data-nosnippet>656</a>
+<a href=#657 id=657 data-nosnippet>657</a>		<span class="kw">const </span>FLAG: <span class="kw-2">&amp;</span>str = <span class="string">"--rpc-message-buffer-capacity-per-connection"</span>;
+<a href=#658 id=658 data-nosnippet>658</a>		<span class="macro">assert!</span>(Cli::try_parse_from([<span class="string">"cli"</span>, FLAG, <span class="string">"0"</span>]).is_err());
+<a href=#659 id=659 data-nosnippet>659</a>		<span class="macro">assert!</span>(Cli::try_parse_from([<span class="string">"cli"</span>, FLAG, <span class="string">"8"</span>]).is_ok());
+<a href=#660 id=660 data-nosnippet>660</a>
+<a href=#661 id=661 data-nosnippet>661</a>		<span class="macro">assert!</span>(RpcEndpoint::from_str(
+<a href=#662 id=662 data-nosnippet>662</a>			<span class="string">"listen-addr=127.0.0.1:9944,max-buffer-capacity-per-connection=0"
+<a href=#663 id=663 data-nosnippet>663</a>		</span>)
+<a href=#664 id=664 data-nosnippet>664</a>		.is_err());
+<a href=#665 id=665 data-nosnippet>665</a>	}
+<a href=#666 id=666 data-nosnippet>666</a>
+<a href=#667 id=667 data-nosnippet>667</a>	<span class="attr">#[test]
+<a href=#668 id=668 data-nosnippet>668</a>	</span><span class="kw">fn </span>parse_rpc_endpoint_multiple_cors() {
+<a href=#669 id=669 data-nosnippet>669</a>		<span class="kw">let </span>addr = RpcEndpoint::from_str(
+<a href=#670 id=670 data-nosnippet>670</a>			<span class="string">"listen-addr=127.0.0.1:9944,methods=auto,cors=https://polkadot.js.org,cors=*,cors=localhost:*"</span>,
+<a href=#671 id=671 data-nosnippet>671</a>		)
+<a href=#672 id=672 data-nosnippet>672</a>		.unwrap();
 <a href=#673 id=673 data-nosnippet>673</a>
-<a href=#674 id=674 data-nosnippet>674</a>	<span class="attr">#[test]
-<a href=#675 id=675 data-nosnippet>675</a>	</span><span class="kw">fn </span>parse_rpc_endpoint_batch_options_mutually_exclusive() {
-<a href=#676 id=676 data-nosnippet>676</a>		<span class="macro">assert!</span>(RpcEndpoint::from_str(
-<a href=#677 id=677 data-nosnippet>677</a>			<span class="string">"listen-addr = 127.0.0.1:9944,disable-batch-requests=true,max-batch-request-len=100"</span>,
-<a href=#678 id=678 data-nosnippet>678</a>		)
-<a href=#679 id=679 data-nosnippet>679</a>		.is_err());
-<a href=#680 id=680 data-nosnippet>680</a>	}
-<a href=#681 id=681 data-nosnippet>681</a>}
+<a href=#674 id=674 data-nosnippet>674</a>		<span class="macro">assert_eq!</span>(
+<a href=#675 id=675 data-nosnippet>675</a>			addr.cors,
+<a href=#676 id=676 data-nosnippet>676</a>			<span class="prelude-val">Some</span>(<span class="macro">vec!</span>[
+<a href=#677 id=677 data-nosnippet>677</a>				<span class="string">"https://polkadot.js.org"</span>.to_string(),
+<a href=#678 id=678 data-nosnippet>678</a>				<span class="string">"*"</span>.to_string(),
+<a href=#679 id=679 data-nosnippet>679</a>				<span class="string">"localhost:*"</span>.to_string()
+<a href=#680 id=680 data-nosnippet>680</a>			])
+<a href=#681 id=681 data-nosnippet>681</a>		);
+<a href=#682 id=682 data-nosnippet>682</a>	}
+<a href=#683 id=683 data-nosnippet>683</a>
+<a href=#684 id=684 data-nosnippet>684</a>	<span class="attr">#[test]
+<a href=#685 id=685 data-nosnippet>685</a>	</span><span class="kw">fn </span>parse_rpc_endpoint_whitespaces() {
+<a href=#686 id=686 data-nosnippet>686</a>		<span class="kw">let </span>addr = RpcEndpoint::from_str(
+<a href=#687 id=687 data-nosnippet>687</a>			<span class="string">"   listen-addr = 127.0.0.1:9944,       methods    =   auto,  optional    =     true   "</span>,
+<a href=#688 id=688 data-nosnippet>688</a>		)
+<a href=#689 id=689 data-nosnippet>689</a>		.unwrap();
+<a href=#690 id=690 data-nosnippet>690</a>		<span class="macro">assert_eq!</span>(addr.rpc_methods, RpcMethods::Auto);
+<a href=#691 id=691 data-nosnippet>691</a>		<span class="macro">assert_eq!</span>(addr.is_optional, <span class="bool-val">true</span>);
+<a href=#692 id=692 data-nosnippet>692</a>	}
+<a href=#693 id=693 data-nosnippet>693</a>
+<a href=#694 id=694 data-nosnippet>694</a>	<span class="attr">#[test]
+<a href=#695 id=695 data-nosnippet>695</a>	</span><span class="kw">fn </span>parse_rpc_endpoint_batch_options_mutually_exclusive() {
+<a href=#696 id=696 data-nosnippet>696</a>		<span class="macro">assert!</span>(RpcEndpoint::from_str(
+<a href=#697 id=697 data-nosnippet>697</a>			<span class="string">"listen-addr = 127.0.0.1:9944,disable-batch-requests=true,max-batch-request-len=100"</span>,
+<a href=#698 id=698 data-nosnippet>698</a>		)
+<a href=#699 id=699 data-nosnippet>699</a>		.is_err());
+<a href=#700 id=700 data-nosnippet>700</a>	}
+<a href=#701 id=701 data-nosnippet>701</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

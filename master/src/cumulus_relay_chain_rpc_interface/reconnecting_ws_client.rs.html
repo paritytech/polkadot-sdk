@@ -674,9 +674,9 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#524 id=524 data-nosnippet>524</a>		ReconnectingWebsocketWorker, RelayHeader, RpcDispatcherMessage, StreamExt, TokioSender,
 <a href=#525 id=525 data-nosnippet>525</a>	};
 <a href=#526 id=526 data-nosnippet>526</a>	<span class="kw">use </span>jsonrpsee::{
-<a href=#527 id=527 data-nosnippet>527</a>		core::SubscriptionResult,
+<a href=#527 id=527 data-nosnippet>527</a>		core::{to_json_raw_value, SubscriptionResult},
 <a href=#528 id=528 data-nosnippet>528</a>		server::{Server, ServerHandle},
-<a href=#529 id=529 data-nosnippet>529</a>		PendingSubscriptionSink, RpcModule, SubscriptionMessage,
+<a href=#529 id=529 data-nosnippet>529</a>		PendingSubscriptionSink, RpcModule,
 <a href=#530 id=530 data-nosnippet>530</a>	};
 <a href=#531 id=531 data-nosnippet>531</a>	<span class="kw">use </span>sp_runtime::traits::Header <span class="kw">as _</span>;
 <a href=#532 id=532 data-nosnippet>532</a>	<span class="kw">use </span>tokio::sync::Semaphore;
@@ -716,7 +716,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#566 id=566 data-nosnippet>566</a>			<span class="kw">if let </span><span class="prelude-val">Some</span>(gate) = <span class="kw-2">&amp;</span>notification_gate {
 <a href=#567 id=567 data-nosnippet>567</a>				gate.acquire().<span class="kw">await</span><span class="question-mark">?</span>.forget();
 <a href=#568 id=568 data-nosnippet>568</a>			}
-<a href=#569 id=569 data-nosnippet>569</a>			<span class="kw">let </span>head = SubscriptionMessage::from_json(<span class="kw-2">&amp;</span>header(best.load(Ordering::SeqCst)))<span class="question-mark">?</span>;
+<a href=#569 id=569 data-nosnippet>569</a>			<span class="kw">let </span>head = to_json_raw_value(<span class="kw-2">&amp;</span>header(best.load(Ordering::SeqCst)))<span class="question-mark">?</span>;
 <a href=#570 id=570 data-nosnippet>570</a>			<span class="kw">if </span>sink.send(head).<span class="kw">await</span>.is_err() {
 <a href=#571 id=571 data-nosnippet>571</a>				<span class="kw">return </span><span class="prelude-val">Ok</span>(());
 <a href=#572 id=572 data-nosnippet>572</a>			}

@@ -235,7 +235,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#85 id=85 data-nosnippet>85</a>	<span class="kw">pub</span>(<span class="kw">crate</span>) max_payload_in_mb: u32,
 <a href=#86 id=86 data-nosnippet>86</a>	<span class="kw">pub</span>(<span class="kw">crate</span>) max_payload_out_mb: u32,
 <a href=#87 id=87 data-nosnippet>87</a>	<span class="kw">pub</span>(<span class="kw">crate</span>) max_subscriptions_per_connection: u32,
-<a href=#88 id=88 data-nosnippet>88</a>	<span class="kw">pub</span>(<span class="kw">crate</span>) max_buffer_capacity_per_connection: u32,
+<a href=#88 id=88 data-nosnippet>88</a>	<span class="kw">pub</span>(<span class="kw">crate</span>) max_buffer_capacity_per_connection: NonZeroU32,
 <a href=#89 id=89 data-nosnippet>89</a>	<span class="kw">pub</span>(<span class="kw">crate</span>) rpc_methods: RpcMethods,
 <a href=#90 id=90 data-nosnippet>90</a>	<span class="kw">pub</span>(<span class="kw">crate</span>) rate_limit: <span class="prelude-ty">Option</span>&lt;NonZeroU32&gt;,
 <a href=#91 id=91 data-nosnippet>91</a>	<span class="kw">pub</span>(<span class="kw">crate</span>) rate_limit_trust_proxy_headers: bool,
@@ -260,7 +260,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#110 id=110 data-nosnippet>110</a>	<span class="doccomment">/// Maximum number of subscriptions per connection.
 <a href=#111 id=111 data-nosnippet>111</a>	</span><span class="kw">pub </span>max_subscriptions_per_connection: u32,
 <a href=#112 id=112 data-nosnippet>112</a>	<span class="doccomment">/// Maximum buffer capacity per connection.
-<a href=#113 id=113 data-nosnippet>113</a>	</span><span class="kw">pub </span>max_buffer_capacity_per_connection: u32,
+<a href=#113 id=113 data-nosnippet>113</a>	</span><span class="kw">pub </span>max_buffer_capacity_per_connection: NonZeroU32,
 <a href=#114 id=114 data-nosnippet>114</a>	<span class="doccomment">/// Rate limit per minute.
 <a href=#115 id=115 data-nosnippet>115</a>	</span><span class="kw">pub </span>rate_limit: <span class="prelude-ty">Option</span>&lt;NonZeroU32&gt;,
 <a href=#116 id=116 data-nosnippet>116</a>	<span class="doccomment">/// Whether to trust proxy headers for rate limiting.
@@ -482,7 +482,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#332 id=332 data-nosnippet>332</a>			max_payload_in_mb: <span class="number">1</span>,
 <a href=#333 id=333 data-nosnippet>333</a>			max_payload_out_mb: <span class="number">1</span>,
 <a href=#334 id=334 data-nosnippet>334</a>			max_subscriptions_per_connection: <span class="number">1</span>,
-<a href=#335 id=335 data-nosnippet>335</a>			max_buffer_capacity_per_connection: <span class="number">1</span>,
+<a href=#335 id=335 data-nosnippet>335</a>			max_buffer_capacity_per_connection: NonZeroU32::MIN,
 <a href=#336 id=336 data-nosnippet>336</a>			rate_limit: <span class="prelude-val">None</span>,
 <a href=#337 id=337 data-nosnippet>337</a>			rate_limit_trust_proxy_headers: <span class="bool-val">false</span>,
 <a href=#338 id=338 data-nosnippet>338</a>			rate_limit_whitelisted_ips: Vec::new(),

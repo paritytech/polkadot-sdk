@@ -171,8 +171,8 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#21 id=21 data-nosnippet>21</a><span class="kw">use </span>client::ClientError;
 <a href=#22 id=22 data-nosnippet>22</a><span class="kw">use </span>futures::{Stream, StreamExt, TryStreamExt};
 <a href=#23 id=23 data-nosnippet>23</a><span class="kw">use </span>jsonrpsee::{
-<a href=#24 id=24 data-nosnippet>24</a>	PendingSubscriptionSink, SubscriptionMessage, SubscriptionSink,
-<a href=#25 id=25 data-nosnippet>25</a>	core::{RpcResult, async_trait},
+<a href=#24 id=24 data-nosnippet>24</a>	PendingSubscriptionSink, SubscriptionSink,
+<a href=#25 id=25 data-nosnippet>25</a>	core::{RpcResult, async_trait, to_json_raw_value},
 <a href=#26 id=26 data-nosnippet>26</a>	types::{ErrorCode, ErrorObjectOwned},
 <a href=#27 id=27 data-nosnippet>27</a>};
 <a href=#28 id=28 data-nosnippet>28</a><span class="kw">use </span>pallet_revive::evm::<span class="kw-2">*</span>;
@@ -825,7 +825,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#675 id=675 data-nosnippet>675</a>						</span><span class="prelude-val">None </span>=&gt; <span class="kw">break</span>,
 <a href=#676 id=676 data-nosnippet>676</a>						<span class="comment">// Send the item to the subscriber.
 <a href=#677 id=677 data-nosnippet>677</a>						</span><span class="prelude-val">Some</span>(<span class="prelude-val">Ok</span>(sub_item)) =&gt; {
-<a href=#678 id=678 data-nosnippet>678</a>							<span class="kw">let </span>msg = SubscriptionMessage::from_json(<span class="kw-2">&amp;</span>sub_item)
+<a href=#678 id=678 data-nosnippet>678</a>							<span class="kw">let </span>msg = to_json_raw_value(<span class="kw-2">&amp;</span>sub_item)
 <a href=#679 id=679 data-nosnippet>679</a>								.expect(<span class="string">"SubscriptionItem is serializable; qed"</span>);
 <a href=#680 id=680 data-nosnippet>680</a>							<span class="kw">if </span>sink.send(msg).<span class="kw">await</span>.is_err() {
 <a href=#681 id=681 data-nosnippet>681</a>								<span class="kw">break</span>;

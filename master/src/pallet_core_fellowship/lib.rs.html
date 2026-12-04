@@ -187,9 +187,9 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#37 id=37 data-nosnippet>37</a>//!   `bump` to demote the candidate by one rank.
 <a href=#38 id=38 data-nosnippet>38</a>//! - If a candidate fails to be promoted to a member within the `offboard_timeout` period, then
 <a href=#39 id=39 data-nosnippet>39</a>//!   anyone may call `bump` to remove the account's candidacy.
-<a href=#40 id=40 data-nosnippet>40</a>//! - Pre-existing members may call `import_member` on themselves (formerly `import`) to have their
-<a href=#41 id=41 data-nosnippet>41</a>//!   rank recognised and be inducted into this pallet (to gain a salary and allow for eventual
-<a href=#42 id=42 data-nosnippet>42</a>//!   promotion).
+<a href=#40 id=40 data-nosnippet>40</a>//! - Pre-existing members may be inducted into this pallet by anyone calling `import_member`
+<a href=#41 id=41 data-nosnippet>41</a>//!   (formerly the self-service `import`) to have their rank recognised (to gain a salary and allow
+<a href=#42 id=42 data-nosnippet>42</a>//!   for eventual promotion).
 <a href=#43 id=43 data-nosnippet>43</a>//! - If, externally to this pallet, a member or candidate has their rank removed completely, then
 <a href=#44 id=44 data-nosnippet>44</a>//!   `offboard` may be called to remove them entirely from this pallet.
 <a href=#45 id=45 data-nosnippet>45</a>//!
@@ -794,9 +794,9 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#644 id=644 data-nosnippet>644</a>		/// This resets `last_proof` to the current block and `last_promotion` will be set to zero,
 <a href=#645 id=645 data-nosnippet>645</a>		/// thereby delaying any automatic demotion but allowing immediate promotion.
 <a href=#646 id=646 data-nosnippet>646</a>		///
-<a href=#647 id=647 data-nosnippet>647</a>		/// - `origin`: A signed origin of a ranked, but not tracked, account.
-<a href=#648 id=648 data-nosnippet>648</a>		/// - `who`: The account ID of the collective member to be inducted.
-<a href=#649 id=649 data-nosnippet>649</a>		</span><span class="attr">#[pallet::weight(T::WeightInfo::set_partial_params())]
+<a href=#647 id=647 data-nosnippet>647</a>		/// - `origin`: Any signed account.
+<a href=#648 id=648 data-nosnippet>648</a>		/// - `who`: The ranked, but not tracked, collective member to be inducted.
+<a href=#649 id=649 data-nosnippet>649</a>		</span><span class="attr">#[pallet::weight(T::WeightInfo::import_member())]
 <a href=#650 id=650 data-nosnippet>650</a>		#[pallet::call_index(<span class="number">11</span>)]
 <a href=#651 id=651 data-nosnippet>651</a>		</span><span class="kw">pub fn </span>import_member(
 <a href=#652 id=652 data-nosnippet>652</a>			origin: OriginFor&lt;T&gt;,

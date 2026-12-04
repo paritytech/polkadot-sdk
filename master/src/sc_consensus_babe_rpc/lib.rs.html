@@ -414,7 +414,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#264 id=264 data-nosnippet>264</a>		<span class="kw">let </span>(response, <span class="kw">_</span>) = api.raw_json_request(request, <span class="number">1</span>).<span class="kw">await</span>.unwrap();
 <a href=#265 id=265 data-nosnippet>265</a>		<span class="kw">let </span>expected = <span class="string">r#"{"jsonrpc":"2.0","id":1,"result":{"5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY":{"primary":[0],"secondary":[],"secondary_vrf":[1,2,4]}}}"#</span>;
 <a href=#266 id=266 data-nosnippet>266</a>
-<a href=#267 id=267 data-nosnippet>267</a>		<span class="macro">assert_eq!</span>(response, expected);
+<a href=#267 id=267 data-nosnippet>267</a>		<span class="macro">assert_eq!</span>(response.get(), expected);
 <a href=#268 id=268 data-nosnippet>268</a>	}
 <a href=#269 id=269 data-nosnippet>269</a>
 <a href=#270 id=270 data-nosnippet>270</a>	<span class="attr">#[tokio::test]
@@ -427,7 +427,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#277 id=277 data-nosnippet>277</a>		<span class="kw">let </span>(response, <span class="kw">_</span>) = api.raw_json_request(request, <span class="number">1</span>).<span class="kw">await</span>.unwrap();
 <a href=#278 id=278 data-nosnippet>278</a>		<span class="kw">let </span>expected = <span class="string">r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"RPC call is unsafe to be called externally"}}"#</span>;
 <a href=#279 id=279 data-nosnippet>279</a>
-<a href=#280 id=280 data-nosnippet>280</a>		<span class="macro">assert_eq!</span>(response, expected);
+<a href=#280 id=280 data-nosnippet>280</a>		<span class="macro">assert_eq!</span>(response.get(), expected);
 <a href=#281 id=281 data-nosnippet>281</a>	}
 <a href=#282 id=282 data-nosnippet>282</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>

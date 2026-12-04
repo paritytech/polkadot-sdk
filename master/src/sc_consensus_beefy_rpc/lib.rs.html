@@ -354,7 +354,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#204 id=204 data-nosnippet>204</a>		<span class="kw">let </span>expected_response = <span class="string">r#"{"jsonrpc":"2.0","id":1,"error":{"code":1,"message":"BEEFY RPC endpoint not ready"}}"#</span>;
 <a href=#205 id=205 data-nosnippet>205</a>		<span class="kw">let </span>(response, <span class="kw">_</span>) = rpc.raw_json_request(<span class="kw-2">&amp;</span>request, <span class="number">1</span>).<span class="kw">await</span>.unwrap();
 <a href=#206 id=206 data-nosnippet>206</a>
-<a href=#207 id=207 data-nosnippet>207</a>		<span class="macro">assert_eq!</span>(expected_response, response);
+<a href=#207 id=207 data-nosnippet>207</a>		<span class="macro">assert_eq!</span>(expected_response, response.get());
 <a href=#208 id=208 data-nosnippet>208</a>	}
 <a href=#209 id=209 data-nosnippet>209</a>
 <a href=#210 id=210 data-nosnippet>210</a>	<span class="attr">#[tokio::test]
@@ -382,8 +382,8 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#232 id=232 data-nosnippet>232</a>		<span class="kw">let </span>deadline = std::time::Instant::now() + std::time::Duration::from_secs(<span class="number">2</span>);
 <a href=#233 id=233 data-nosnippet>233</a>		<span class="kw">while </span>std::time::Instant::now() &lt; deadline {
 <a href=#234 id=234 data-nosnippet>234</a>			<span class="kw">let </span>(response, <span class="kw">_</span>) = io.raw_json_request(request, <span class="number">1</span>).<span class="kw">await</span>.expect(<span class="string">"RPC requests work"</span>);
-<a href=#235 id=235 data-nosnippet>235</a>			<span class="kw">if </span><span class="macro">response !</span>= not_ready {
-<a href=#236 id=236 data-nosnippet>236</a>				<span class="macro">assert_eq!</span>(response, expected);
+<a href=#235 id=235 data-nosnippet>235</a>			<span class="kw">if </span>response.get() != not_ready {
+<a href=#236 id=236 data-nosnippet>236</a>				<span class="macro">assert_eq!</span>(response.get(), expected);
 <a href=#237 id=237 data-nosnippet>237</a>				<span class="comment">// Success
 <a href=#238 id=238 data-nosnippet>238</a>				</span><span class="kw">return</span>;
 <a href=#239 id=239 data-nosnippet>239</a>			}
@@ -414,7 +414,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#264 id=264 data-nosnippet>264</a>			</span>.unwrap();
 <a href=#265 id=265 data-nosnippet>265</a>		<span class="kw">let </span>expected = <span class="string">r#"{"jsonrpc":"2.0","id":1,"result":false}"#</span>;
 <a href=#266 id=266 data-nosnippet>266</a>
-<a href=#267 id=267 data-nosnippet>267</a>		<span class="macro">assert_eq!</span>(response, expected);
+<a href=#267 id=267 data-nosnippet>267</a>		<span class="macro">assert_eq!</span>(response.get(), expected);
 <a href=#268 id=268 data-nosnippet>268</a>	}
 <a href=#269 id=269 data-nosnippet>269</a>
 <a href=#270 id=270 data-nosnippet>270</a>	<span class="kw">fn </span>create_finality_proof() -&gt; BeefyVersionedFinalityProof&lt;Block, ecdsa_crypto::AuthorityId&gt; {

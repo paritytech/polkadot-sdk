@@ -168,9 +168,9 @@ point the previous two steps are repeated with a higher rank.</li>
 <code>bump</code> to demote the candidate by one rank.</li>
 <li>If a candidate fails to be promoted to a member within the <code>offboard_timeout</code> period, then
 anyone may call <code>bump</code> to remove the account’s candidacy.</li>
-<li>Pre-existing members may call <code>import_member</code> on themselves (formerly <code>import</code>) to have their
-rank recognised and be inducted into this pallet (to gain a salary and allow for eventual
-promotion).</li>
+<li>Pre-existing members may be inducted into this pallet by anyone calling <code>import_member</code>
+(formerly the self-service <code>import</code>) to have their rank recognised (to gain a salary and allow
+for eventual promotion).</li>
 <li>If, externally to this pallet, a member or candidate has their rank removed completely, then
 <code>offboard</code> may be called to remove them entirely from this pallet.</li>
 </ul>

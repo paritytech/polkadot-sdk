@@ -460,7 +460,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#310 id=310 data-nosnippet>310</a>		<span class="prelude-val">Ok</span>(<span class="self">self</span>.rpc_params.rpc_max_subscriptions_per_connection)
 <a href=#311 id=311 data-nosnippet>311</a>	}
 <a href=#312 id=312 data-nosnippet>312</a>
-<a href=#313 id=313 data-nosnippet>313</a>	<span class="kw">fn </span>rpc_buffer_capacity_per_connection(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;u32&gt; {
+<a href=#313 id=313 data-nosnippet>313</a>	<span class="kw">fn </span>rpc_buffer_capacity_per_connection(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;NonZeroU32&gt; {
 <a href=#314 id=314 data-nosnippet>314</a>		<span class="prelude-val">Ok</span>(<span class="self">self</span>.rpc_params.rpc_message_buffer_capacity_per_connection)
 <a href=#315 id=315 data-nosnippet>315</a>	}
 <a href=#316 id=316 data-nosnippet>316</a>

@@ -429,7 +429,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#279 id=279 data-nosnippet>279</a>		<span class="kw">let </span>request = <span class="string">r#"{"jsonrpc":"2.0","method":"grandpa_roundState","params":[],"id":0}"#</span>;
 <a href=#280 id=280 data-nosnippet>280</a>		<span class="kw">let </span>(response, <span class="kw">_</span>) = rpc.raw_json_request(<span class="kw-2">&amp;</span>request, <span class="number">1</span>).<span class="kw">await</span>.unwrap();
 <a href=#281 id=281 data-nosnippet>281</a>
-<a href=#282 id=282 data-nosnippet>282</a>		<span class="macro">assert_eq!</span>(expected_response, response);
+<a href=#282 id=282 data-nosnippet>282</a>		<span class="macro">assert_eq!</span>(expected_response, response.get());
 <a href=#283 id=283 data-nosnippet>283</a>	}
 <a href=#284 id=284 data-nosnippet>284</a>
 <a href=#285 id=285 data-nosnippet>285</a>	<span class="attr">#[tokio::test]
@@ -451,7 +451,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#301 id=301 data-nosnippet>301</a>
 <a href=#302 id=302 data-nosnippet>302</a>		<span class="kw">let </span>request = <span class="string">r#"{"jsonrpc":"2.0","method":"grandpa_roundState","params":[],"id":0}"#</span>;
 <a href=#303 id=303 data-nosnippet>303</a>		<span class="kw">let </span>(response, <span class="kw">_</span>) = rpc.raw_json_request(<span class="kw-2">&amp;</span>request, <span class="number">1</span>).<span class="kw">await</span>.unwrap();
-<a href=#304 id=304 data-nosnippet>304</a>		<span class="macro">assert_eq!</span>(expected_response, response);
+<a href=#304 id=304 data-nosnippet>304</a>		<span class="macro">assert_eq!</span>(expected_response, response.get());
 <a href=#305 id=305 data-nosnippet>305</a>	}
 <a href=#306 id=306 data-nosnippet>306</a>
 <a href=#307 id=307 data-nosnippet>307</a>	<span class="attr">#[tokio::test]
@@ -473,7 +473,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#323 id=323 data-nosnippet>323</a>			</span>.unwrap();
 <a href=#324 id=324 data-nosnippet>324</a>		<span class="kw">let </span>expected = <span class="string">r#"{"jsonrpc":"2.0","id":1,"result":false}"#</span>;
 <a href=#325 id=325 data-nosnippet>325</a>
-<a href=#326 id=326 data-nosnippet>326</a>		<span class="macro">assert_eq!</span>(response, expected);
+<a href=#326 id=326 data-nosnippet>326</a>		<span class="macro">assert_eq!</span>(response.get(), expected);
 <a href=#327 id=327 data-nosnippet>327</a>	}
 <a href=#328 id=328 data-nosnippet>328</a>
 <a href=#329 id=329 data-nosnippet>329</a>	<span class="kw">fn </span>create_justification() -&gt; GrandpaJustification&lt;Block&gt; {
