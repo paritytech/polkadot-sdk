@@ -615,8 +615,6 @@ mod benchmarks {
 		let peer = sibling::<T>(0);
 		HrmpClosing::<T>::insert(peer, ());
 		DeliveryFeeFactor::<T>::insert(peer, sp_runtime::FixedU128::from_u32(2));
-		let xcm = InboundQueueId { sender: peer, domain: XCM_CHANNEL_DOMAIN };
-		PausedInbound::<T>::insert(xcm, ());
 		let mut channels = BoundedVec::default();
 		for domain in 1..=n as u8 {
 			let channel = InChannelId { sender: peer, domain, num: 0 };
@@ -629,13 +627,12 @@ mod benchmarks {
 		#[extrinsic_call]
 		_(RawOrigin::Root, peer, channels);
 
-		assert!(!PausedInbound::<T>::contains_key(xcm));
 		assert!(!HrmpClosing::<T>::contains_key(peer));
 		assert!(!DeliveryFeeFactor::<T>::contains_key(peer));
 
 		for domain in 1..=n as u8 {
 			let channel = InChannelId { sender: peer, domain, num: 0 };
-			assert!(!PausedInbound::<T>::contains_key(channel.queue()));
+			assert!(PausedInbound::<T>::contains_key(channel.queue()));
 			assert!(!InChannels::<T>::contains_key(channel.queue(), channel.num.to_be_bytes()));
 			assert!(!OutChannels::<T>::contains_key(OutChannelId {
 				recipient: peer,

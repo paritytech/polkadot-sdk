@@ -992,7 +992,7 @@ fn only_the_oldest_lane_can_be_consumed_until_its_terminal_ack_is_published() {
 }
 
 #[test]
-fn offboarding_clears_the_shared_pause_after_the_last_lane_retires() {
+fn offboarding_preserves_the_shared_pause_after_the_last_lane_retires() {
 	new_test_ext().execute_with(|| {
 		let lane = in_channel();
 		let root = RuntimeOrigin::root;
@@ -1003,7 +1003,7 @@ fn offboarding_clears_the_shared_pause_after_the_last_lane_retires() {
 		assert!(!InChannels::<Test>::contains_key(lane.queue(), lane.num.to_be_bytes()));
 		assert!(PausedInbound::<Test>::contains_key(lane.queue()));
 		assert_ok!(SpecMessaging::clean_offboarded_peer(root(), lane.sender, Default::default()));
-		assert!(!PausedInbound::<Test>::contains_key(lane.queue()));
+		assert!(PausedInbound::<Test>::contains_key(lane.queue()));
 	});
 }
 
@@ -3489,7 +3489,7 @@ fn offboarding_removes_only_listed_channels_and_preserves_the_outbound_frontier(
 }
 
 #[test]
-fn offboarding_drains_paused_xcm_and_preserves_other_spec_msg_and_hrmp_delivery() {
+fn offboarding_keeps_xcm_paused_until_resumed_and_allows_other_queues_to_drain() {
 	use cumulus_primitives_core::{AggregateMessageOrigin, XcmpMessageFormat, XcmpMessageHandler};
 	use frame_support::traits::{QueueFootprintQuery as _, ServiceQueues};
 	use xcm::latest::prelude::*;
@@ -3560,15 +3560,26 @@ fn offboarding_drains_paused_xcm_and_preserves_other_spec_msg_and_hrmp_delivery(
 			XcmpQueue::handle_xcmp_messages([(b.sender, 1, &page[..])].into_iter(), Weight::MAX).0,
 			1
 		);
-		let expected = [(origin_a, first), (origin_b, second), (hrmp, third)]
+		let expected = [(origin_b, second), (hrmp, third)]
 			.map(|(origin, bytes)| (origin, sp_io::hashing::blake2_256(&bytes).into()));
-		for _ in 0..2 {
-			MessageQueue::service_queues(Weight::MAX);
-			let actual = processed();
-			assert_eq!(actual.len(), expected.len());
-			for item in &expected {
-				assert!(actual.contains(item));
-			}
+		MessageQueue::service_queues(Weight::MAX);
+		let actual = processed();
+		assert_eq!(actual.len(), expected.len());
+		for item in &expected {
+			assert!(actual.contains(item));
 		}
+		assert_eq!(MessageQueue::footprint(origin_a.clone()).ready_pages, 1);
+		assert_ok!(SpecMessaging::resume_inbound_channel(
+			RuntimeOrigin::root(),
+			a.sender,
+			a.domain
+		));
+		MessageQueue::service_queues(Weight::MAX);
+		let after_resume = processed();
+		assert_eq!(after_resume.len(), actual.len() + 1);
+		assert_eq!(
+			after_resume.last(),
+			Some(&(origin_a, sp_io::hashing::blake2_256(&first).into()))
+		);
 	});
 }

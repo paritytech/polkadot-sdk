@@ -673,8 +673,6 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `System::EventCount` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `Measured`)
 	/// Storage: `System::Events` (r:1 w:1)
 	/// Proof: `System::Events` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::PausedInbound` (r:0 w:33)
-	/// Proof: `SpecMessaging::PausedInbound` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::InChannels` (r:0 w:32)
 	/// Proof: `SpecMessaging::InChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutChannels` (r:0 w:32)
@@ -688,13 +686,13 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `30`
 		//  Estimated: `1515`
-		// Minimum execution time: 9_020_000 picoseconds.
-		Weight::from_parts(9_238_475, 1515)
-			// Standard Error: 11_235
-			.saturating_add(Weight::from_parts(3_714_132, 0).saturating_mul(n.into()))
+		// Minimum execution time: 8_079_000 picoseconds.
+		Weight::from_parts(26_810_308, 1515)
+			// Standard Error: 57_187
+			.saturating_add(Weight::from_parts(1_855_253, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads(4_u64))
-			.saturating_add(T::DbWeight::get().writes(5_u64))
-			.saturating_add(T::DbWeight::get().writes((3_u64).saturating_mul(n.into())))
+			.saturating_add(T::DbWeight::get().writes(4_u64))
+			.saturating_add(T::DbWeight::get().writes((2_u64).saturating_mul(n.into())))
 	}
 }
 
@@ -1295,8 +1293,6 @@ impl WeightInfo for () {
 	/// Proof: `System::EventCount` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `Measured`)
 	/// Storage: `System::Events` (r:1 w:1)
 	/// Proof: `System::Events` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::PausedInbound` (r:0 w:33)
-	/// Proof: `SpecMessaging::PausedInbound` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::InChannels` (r:0 w:32)
 	/// Proof: `SpecMessaging::InChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutChannels` (r:0 w:32)
@@ -1310,12 +1306,12 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `30`
 		//  Estimated: `1515`
-		// Minimum execution time: 9_020_000 picoseconds.
-		Weight::from_parts(9_238_475, 1515)
-			// Standard Error: 11_235
-			.saturating_add(Weight::from_parts(3_714_132, 0).saturating_mul(n.into()))
+		// Minimum execution time: 8_079_000 picoseconds.
+		Weight::from_parts(26_810_308, 1515)
+			// Standard Error: 57_187
+			.saturating_add(Weight::from_parts(1_855_253, 0).saturating_mul(n.into()))
 			.saturating_add(RocksDbWeight::get().reads(4_u64))
-			.saturating_add(RocksDbWeight::get().writes(5_u64))
-			.saturating_add(RocksDbWeight::get().writes((3_u64).saturating_mul(n.into())))
+			.saturating_add(RocksDbWeight::get().writes(4_u64))
+			.saturating_add(RocksDbWeight::get().writes((2_u64).saturating_mul(n.into())))
 	}
 }

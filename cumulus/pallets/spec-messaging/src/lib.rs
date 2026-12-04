@@ -716,8 +716,8 @@ pub mod pallet {
 		}
 
 		/// Remove the listed channels and the peer's XCM routing state after governance confirms
-		/// the peer has offboarded. Clearing the peer's XCM queue pause lets queued messages
-		/// resume execution.
+		/// the peer has offboarded. Paused queues stay paused until governance calls
+		/// [`Self::resume_inbound_channel`], even after the last lane is removed.
 		#[pallet::call_index(9)]
 		#[pallet::weight(T::WeightInfo::clean_offboarded_peer(channels.len() as u32))]
 		pub fn clean_offboarded_peer(
@@ -729,13 +729,8 @@ pub mod pallet {
 			for &(domain, num) in channels.iter() {
 				let inbound = InChannelId { sender: peer, domain, num };
 				InChannels::<T>::remove(inbound.queue(), inbound.num.to_be_bytes());
-				if domain != XCM_CHANNEL_DOMAIN {
-					PausedInbound::<T>::remove(inbound.queue());
-				}
 				OutChannels::<T>::remove(OutChannelId { recipient: peer, domain, num });
 			}
-			// XCM is the built-in domain. Its pause can outlive every lane on the cleanup list.
-			PausedInbound::<T>::remove(InboundQueueId { sender: peer, domain: XCM_CHANNEL_DOMAIN });
 			HrmpClosing::<T>::remove(peer);
 			DeliveryFeeFactor::<T>::remove(peer);
 			Self::deposit_event(Event::PeerChannelsRemoved { peer, channels });
