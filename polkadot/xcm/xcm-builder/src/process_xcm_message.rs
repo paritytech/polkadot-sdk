@@ -96,6 +96,21 @@ impl<
 				);
 				(used, Ok(true))
 			},
+			// The executor reports hitting the recursion limit as an incomplete execution. The
+			// limit depends on how deeply the caller is nested, not on the message itself, so
+			// the message must stay in the queue to be retried later instead of being dropped.
+			Outcome::Incomplete {
+				used,
+				error: InstructionError { index, error: xcm::latest::Error::ExceedsStackLimit },
+			} => {
+				tracing::trace!(
+					target: LOG_TARGET,
+					?index,
+					?used,
+					"XCM message execution hit the recursion limit",
+				);
+				(used, Err(ProcessMessageError::StackLimitReached))
+			},
 			Outcome::Incomplete { used, error: InstructionError { index, error } } => {
 				tracing::trace!(
 					target: LOG_TARGET,
@@ -172,6 +187,10 @@ mod tests {
 
 	#[test]
 	fn process_message_exceeds_limits_fails() {
+		std::thread_local! {
+			static OUTCOME: core::cell::RefCell<Option<Outcome>> = Default::default();
+		}
+
 		struct MockedExecutor;
 		impl ExecuteXcm<()> for MockedExecutor {
 			type Prepared = xcm_executor::WeighedMessage<()>;
@@ -187,9 +206,8 @@ mod tests {
 				_: &mut XcmHash,
 				_: Weight,
 			) -> Outcome {
-				Outcome::Error(InstructionError {
-					index: 0,
-					error: xcm::latest::Error::ExceedsStackLimit,
+				OUTCOME.with(|outcome| {
+					outcome.borrow().clone().expect("outcome is set by the test; qed")
 				})
 			}
 			fn charge_fees(_location: impl Into<Location>, _fees: Assets) -> xcm::latest::Result {
@@ -202,14 +220,37 @@ mod tests {
 		let xcm = VersionedXcm::from(xcm::latest::Xcm::<()>(vec![
 			xcm::latest::Instruction::<()>::ClearOrigin,
 		]));
+		let process_with = |outcome: Outcome| {
+			OUTCOME.with(|cell| *cell.borrow_mut() = Some(outcome));
+			Processor::process_message(&xcm.encode(), ORIGIN, &mut WeightMeter::new(), &mut [0; 32])
+		};
+		let stack_limit_error =
+			InstructionError { index: 0, error: xcm::latest::Error::ExceedsStackLimit };
+
+		// Hitting the recursion limit is transient, however the executor reports it.
 		assert_err!(
-			Processor::process_message(
-				&xcm.encode(),
-				ORIGIN,
-				&mut WeightMeter::new(),
-				&mut [0; 32]
-			),
+			process_with(Outcome::Error(stack_limit_error)),
 			ProcessMessageError::StackLimitReached,
+		);
+		assert_err!(
+			process_with(Outcome::Incomplete { used: Weight::zero(), error: stack_limit_error }),
+			ProcessMessageError::StackLimitReached,
+		);
+		// The recursion limit can also be hit at a later instruction.
+		assert_err!(
+			process_with(Outcome::Incomplete {
+				used: Weight::zero(),
+				error: InstructionError { index: 3, error: xcm::latest::Error::ExceedsStackLimit },
+			}),
+			ProcessMessageError::StackLimitReached,
+		);
+		// Any other incomplete execution still counts as processed.
+		assert_eq!(
+			process_with(Outcome::Incomplete {
+				used: Weight::zero(),
+				error: InstructionError { index: 0, error: xcm::latest::Error::Trap(1) },
+			}),
+			Ok(false),
 		);
 	}
 
