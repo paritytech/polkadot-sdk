@@ -7,6 +7,6 @@ doc:
       `alloy-trie` version is now 0.9.9.
 crates:
   - name: pallet-revive
-    bump: patch
+    bump: minor
   - name: snowbridge-verification-primitives
-    bump: patch
+    bump: minor
