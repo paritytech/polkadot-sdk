@@ -16,7 +16,7 @@ Throughout the document, A is the sending parachain and B is the receiving parac
 | Term | Meaning |
 |---|---|
 | Stream | An append-only Merkle Mountain Range (MMR) of payloads, identified by a `StreamId`. |
-| Register | B's latest `Register` leaf on an acknowledgment stream. It tells A how far B has consumed and the current channel status. |
+| Register | B's latest `Register` leaf on an acknowledgment stream. It tells A how far B has consumed and the lane's current status. |
 | Candidate | A single Parachain Service work item. Extrinsic 0 is its PoV, which holds exactly one block and, outside that block, its lifts. |
 | `TargetRoot` | A `StreamsRoot` selected from A's settlement ring at the anchor block, used to verify incoming messages for a candidate.  |
 | Cursor | The next leaf position a chain will read from an inbound stream. |
@@ -82,13 +82,13 @@ enum StreamId {
 Trie keys use the compact 8-byte form (`to_bytes()`) with integers encoded in big-endian. SCALE
 encoding is used only on the wire.
 
-A channel from A to B has two streams:
+Each lane from A to B has two streams:
   1. A's `Channel { recipient: B, domain, num }` (carries messages from A to B).
   2. B's `Ack { recipient: A, domain, num }` (carries B's `Register` updates back to A).
 
 
-Chains agree on `(domain, num)` outside the protocol, usually through governance. A chain cannot
-open a channel to itself.
+Domains are assigned by this spec (section 4). Lane numbers are chosen by governance on both
+chains. A chain cannot open a channel to itself.
 
 ### Frontiers, StreamsRoot, and Extension Proofs
 
@@ -141,9 +141,8 @@ exists in the source parachain's settlement ring at accumulation time.
 
 ```rust
 enum ChannelMessage {
-    Hello { session: u32, version: u8 }, // index 0
-    CloseChannel { session: u32 },       // index 1
-    Data(Vec<u8>),                       // index 2 (only payload type in channel v1)
+    Data(Vec<u8>), // index 0
+    Close,         // index 1
 }
 
 struct Register {
@@ -152,102 +151,106 @@ struct Register {
 }
 
 enum RegisterStatus {
-    Accepting { session: u32, min: u8, max: u8, max_message_size: u32 },
-    Opened,
-    Closed { session: u32 },
+    Open { max_message_size: u32 }, // index 0
+    Closing,                        // index 1
+    Closed,                         // index 2
 }
 ```
 
 - Channel leaves are SCALE-encoded `ChannelMessage` values and register leaves are SCALE-encoded
   `Register` values. Trailing bytes are forbidden.
-- `up_to` indicates that receiver B has consumed all channel leaves strictly below that position.
 - Encoded leaves cannot exceed 102,400 bytes.
-- Positions, cursors and session numbers only move forward, except when a chain is forced to reset.
-- If a chain loses channel state (e.g., it restarts from a new genesis), it must never reopen or
-  accept the old `num`. Its peer closes the stale channel and both sides migrate to a new `num`.
+- `up_to` is the number of channel leaves B has consumed, including the final `Close`. B's
+  execution queue may still hold messages below it.
 
-### XCM Binding on Domain 0
+### Domains and Lanes
 
-- Only `domain 0` channels execute payloads as XCM. On sender A, only the XCM router writes to
-  `domain 0`.
-- Sender A routes XCM to receiver B over the `domain 0` channel with the highest `num` that meets:
-  1. A wants the channel open.
-  2. The most recent register A has applied is `Opened`.
-  3. A has not sent `CloseChannel` for the current session.
-- Each `ChannelMessage::Data` leaf holds one SCALE-encoded `VersionedXcm<()>`. A encodes it with its
-  `SafeXcmVersion` until version discovery (requiring a return route from B to A) negotiates B's
-  supported version.
-- Receiver B executes every `Data` leaf received on any accepted `domain 0` channel with origin
-  `(1, Parachain(A))`. B doesn't parse the XCM when admitting the inherent, so malformed XCM is
-  still consumed and dealt with at execution.
-- XCM message order is guaranteed within a single channel `num`.
+A lane is a single-use channel from A to B, identified by `(domain, num)` for that direction. It is
+opened once and closed once, and a closed lane never reopens.
+
+- The `domain` fixes the application and the encoding of its leaves, which never changes and is
+  the same on every chain. Domain 0 is XCM with the encoding in this section, which is version 0,
+  and carries every XCM version inside `VersionedXcm`. A new encoding or application gets a new
+  domain, assigned by this spec.
+- `num` separates successive lanes of one domain. Each end keeps the highest `num` it has used per
+  peer, direction and domain, and opens or accepts only numbers above it. Gaps are allowed and
+  numbers never wrap, so a number is never reused and lanes are ordered.
+- A chain that loses its lane state, through a forced head reset or a new genesis, opens or accepts
+  only numbers above every number either end has used for that peer, direction and domain, because
+  the old streams still verify under roots in the settlement ring.
+- Once an end is done with a lane, it deletes its runtime state for it, except the MMR frontier of
+  the stream it wrote. A is done once it has applied `Closed` or force-closed the lane. B is done
+  once it has published `Closed`. The lane's stream keys stay in `StreamsRoot`, and a node that
+  seeds its archive after warp sync rebuilds `StreamsRoot` from every stream's frontier.
+
+Channel management calls require a runtime-configured privileged origin:
+
+- A: `open(B, domain, num)`, `close(B, domain, num)` and `force_close(B, domain, num)`. `open()`
+  also closes A's previous lane to B in that domain if A has not closed it.
+- B: `accept_open_channel(A, domain, num, max_message_size)`,
+  `raise_max_message_size(A, domain, num, max_message_size)`, `close_inbound(A, domain, num)` and
+  `force_close_inbound(A, domain, num)`.
 
 ### Lifecycle
 
 ```
-            accept               Hello{s,v}                close_inbound()
-  (none) ──────────▶ Accepting ─────────────▶ Opened ────────────────────▶ Draining
-                      │  ▲  ↺ accept                │                          │
-     close_inbound()  │  │ accept     CloseChannel{s}            CloseChannel{s}
-                      │  │                          │         or close_inbound()
-                      ▼  │                          ▼                          ▼
-                     Closed ◀───────────────────────┴──────────────────────────┘
+          accept_open_channel          close_inbound              Close leaf
+  (none) ────────────────────▶ Open ───────────────────▶ Closing ─────────────▶ Closed
+                               │ ↺ raise_max_message_size                       ▲
+                               └──────── Close leaf, or force_close_inbound ────┘
+                                         (force_close_inbound also from Closing)
 ```
-
-All channel management extrinsics require a runtime-configured privileged origin. Channel state
-entries are never deleted from storage.
 
 ### Receiver State Transitions
 
-Here `s` is B's current session. A new `accept_open_channel` bumps it to `s + 1`. Older means any
-session below `s`.
+A size is valid if it is at most 102,400 bytes and at most the largest message B's message queue
+accepts.
 
-| Current State | Event / Leaf | Condition | Next State | Effect |
-|---|---|---|---|---|
-| `none`, `Accepting`, `Closed` | `accept_open_channel` call | — | `Accepting { s + 1 }` | Publishes updated register |
-| `Accepting` | `Hello { s, v }` | `v ∈ min..=max` | `Opened(v)` | Publishes `Opened` register |
-| `Accepting` | `Data` | Any size | `Accepting` | Consumed and ignored |
-| `Accepting` | `close_inbound` call | — | `Closed { s }` | Publishes `Closed { s }` register |
-| `Opened` | `close_inbound` call | — | `Draining` | Publishes a `Closed { s }` register and keeps consuming until A closes |
-| `Draining` | `close_inbound` call | — | `Closed { s }` | Drops any `Data` from session `s` that hasn't been consumed yet |
-| `Opened`, `Draining` | `Data` | `len <= max_message_size` | Unchanged | Consumed and queued for execution |
-| `Opened`, `Draining` | `CloseChannel { s }` | — | `Closed { s }` | Stops consuming. Any later leaves in the same inherent item are inadmissible|
-| Any watched | Older `Hello` or `CloseChannel` | Session `< s` | Unchanged | Consumed and ignored |
-| Any watched | Any other leaf | — | Unchanged | **Protocol violation.** The leaf is inadmissible and the channel halts until B upgrades |
-| Any | Any other call | — |
+| B's lane state | Call or next leaf | New state | Effect |
+|---|---|---|---|
+| None | `accept_open_channel` with `num` above B's highest and a valid size | Open | Starts at position 0 and publishes `Open { max_message_size }`. |
+| Open | `raise_max_message_size` with a valid size no smaller than the current one | Open | Publishes `Open` with the new size. |
+| Open | `close_inbound` | Closing | Keeps consuming in order. |
+| Open, Closing | `Data` within the lane's size | Unchanged | Consumed and queued for execution. |
+| Open, Closing | `Close` | Closed | Consumed. Any later leaves in the same inherent item are inadmissible. |
+| Open, Closing | Any other leaf | Unchanged | **Protocol violation.** The leaf is inadmissible and the lane halts until B upgrades or force-closes it. |
+| Open, Closing | `force_close_inbound` | Closed | Stops at the current cursor. The unconsumed tail is abandoned, and queued messages stay. |
+| Any | Any other call | Unchanged | The call fails. |
 
-- B lists a channel in `consumed_streams()` whenever the channel is `Accepting`, `Opened` or
-  `Draining` and its inbound queue is under `MaxQueueFootprint`.
-- Every time B's register state changes, B publishes
-  `Register { up_to: frontier.leaf_count, status }`.
+- B consumes the lanes of one peer and domain one at a time, in `num` order, into one execution
+  queue for that peer and domain. It lists only the oldest Open or Closing lane in
+  `consumed_streams()`, and only while that queue is under `MaxQueueFootprint`.
+- B publishes `Register { up_to, status }` whenever `up_to`, the status or the size changes.
+- A runtime upgrade of B must keep admitting every leaf A was entitled to send on an Open or
+  Closing lane, under the domain's encoding and the lane's current size.
 
 ### Sender
 
-- A wants a channel from the moment it calls `open()` until it calls `close()`, reading B's
-  register. After `close()`, A keeps tracking `outbound_up_to()` until `up_to == sent`.
-- A's current session `s` is the session from the latest `Accepting` or `Closed` register it applied
-  (or `0` if none).
-- `sent` is the total number of leaves A has appended to a channel.
-- A applies a `Register` leaf if it decodes and satisfies the following:
-  1. `up_to` does not decrease and `up_to <= sent`.
-  2. An `Accepting` register has `min <= max`, and either its session is newer than A's `s` or it
-     matches the `Accepting` parameters A already has stored.
-  3. A `Closed` register has a session `>= s`.
-  4. An `Opened` register only comes after A has sent `Hello { s, .. }`.
-- A stops sending `Hello` or `Data` when `sent - up_to >= MaxInFlight`. The `CloseChannel` isn't
-  held back by this rule.
-- A sends `Hello { s, v }` once per session when it calls `open()`, when it applies a register, and
-  when a runtime upgrade changes the versions it supports provided the following:
-  - A wants the channel
-  - The latest applied register is `Accepting { s }`
-  - A has not yet sent `Hello { s, .. }`
-  - Both sides share at least one supported version
-  - The sending has capacity
-- A can only send `Data` when the latest register it applied is `Opened`, it hasn't sent
-  `CloseChannel { s }`, and the encoded leaf is no bigger than `min(max_message_size, 102,400)`
-  bytes
-- When A calls `close()` or applies `Closed { s }`, if A's last handshake was `Hello { s, .. }`, A
-  sends `CloseChannel { s }` once.
+- `open()` starts A reading B's register on the lane. A may skip intermediate registers, so its
+  first applied register can be `Open`, `Closing` or `Closed`.
+- `sent` is the number of leaves A has appended to a lane. A applies a register if it decodes and,
+  unless it is `Closed`, `up_to` does not decrease and `up_to <= sent`. A applies `Open` only as
+  its first register or after an `Open` with a size no larger. A ignores any other register.
+- A sends `Data` only while it has not appended `Close` on the lane, the latest applied register
+  is `Open`, `sent - up_to < MaxInFlight`, and the encoded leaf fits the applied size.
+- A appends `Close` once, on `close()` or on applying `Closing`. `MaxInFlight` does not hold it
+  back. After appending `Close` or applying `Closed`, A appends nothing more on the lane.
+- A reads B's register until it is done with the lane. `force_close()` ends a lane B never closes
+  and abandons whatever B has not consumed.
+
+### XCM Binding on Domain 0
+
+- Only A's XCM router writes to domain 0. It sends on A's newest domain 0 lane toward B, and fails
+  while A cannot send `Data` there.
+- Each `Data` leaf holds one SCALE-encoded `VersionedXcm<()>`. A encodes it with its
+  `SafeXcmVersion` until XCM version discovery, over a return route from B to A, finds B's
+  supported version.
+- B executes the queued XCM in order with origin `(1, Parachain(A))`. B does not parse the XCM
+  when admitting the inherent, so malformed XCM is consumed and handled at execution.
+- XCM order holds across all of A's domain 0 lanes, because B consumes them in `num` order into
+  one queue. A forced close loses only the unconsumed tail.
+- To move to a new lane, A's governance calls `open()` on it and B's governance accepts it, in
+  either order. B consumes the new lane once the old one is Closed.
 
 ## 5. Parachain Runtime
 
@@ -286,15 +289,16 @@ struct Interval {
   position order.
 - `outbound_frontiers()` returns the frontier of every stream in the `StreamsRoot` trie after the
   block's sends, in key order. A node without earlier state seeds its archive from it.
-- `outbound_up_to()` exposes the latest applied `up_to` per outbound channel so archive nodes can
-  prune acknowledged payloads at finalized blocks while keeping the frontier to serve proofs.
+- `outbound_up_to()` exposes the latest applied `up_to` for every outbound lane A is not done with,
+  so archive nodes can prune acknowledged payloads at finalized blocks while keeping the frontier
+  to serve proofs.
 
 ### Local Pallet Constants
 
 | Constant | Meaning |
 |---|---|
 | `MaxInFlight` | Maximum unacknowledged leaves (`sent - up_to`) per outbound channel. |
-| `MaxQueueFootprint` | Maximum ready pages in an inbound channel's message queue. |
+| `MaxQueueFootprint` | Maximum ready pages in B's execution queue for one peer and domain. |
 | `MaxTouchedStreams` | Maximum streams a single block's inherent may read. |
 | `MaxInboundMessagesPerItem` | Maximum payloads allowed in a single inherent stream entry. |
 
@@ -461,7 +465,8 @@ authenticity under `under`.
   - All roots in their chain's settlement ring at the latest finalized JAM block, plus all
     `StreamsRoot`s for archived blocks above finalized height (and trie nodes needed to serve
     `tree_proof`s for each).
-  - Every channel leaf at or above `outbound_up_to()` at the latest finalized block.
+  - Every channel leaf at or above `outbound_up_to()` at the latest finalized block, and every
+    channel leaf written above that block.
   - Every register leaf at or above the stream head under the oldest retained root.
   - MMR frontiers at all retained positions and connecting nodes to each retained root.
 - Any storage layout is valid provided it serves `k` payloads in `O(k + log N)` time.
@@ -505,7 +510,7 @@ authenticity under `under`.
 | Missing lift or unprovable anchor on resubmission | Collator | Drop block and its descendants | Latency |
 | Declared `TargetRoot` missing from source's ring | Accumulate | Reject candidate and descendants | Latency |
 | Source parachain deregistered | Collator | Stop consuming; drop unlifted blocks | Unconsumed tail messages lost |
-| Invalid channel leaf sequence/format | Receiver runtime | Reject leaf as inadmissible; stop channel | Channel halts until B upgrades |
+| Invalid channel leaf sequence/format | Receiver runtime | Reject leaf as inadmissible; stop channel | Lane halts until B upgrades or force-closes it |
 | Host call misuse or invalid lift proof | Refine | Panic (misuse logged in `parachain_log`) | Candidate rejected |
 
 
@@ -522,13 +527,20 @@ authenticity under `under`.
   newest 48 at worst 61st of 64 (`48 + 13 = 61`). A sender running on several cores pushes several
   roots per JAM block and can evict an older `TargetRoot` first. The receiver's candidate then
   fails the settlement check and is rebuilt, which costs latency.
-- **Dead receivers:** If B stops consuming permanently, messages remain undelivered and A's channel
-  eventually stalls at `MaxInFlight`.
+- **Dead receivers:** If B stops consuming permanently, messages remain undelivered and A's lane
+  eventually stalls at `MaxInFlight`. A ends the lane with `force_close()`.
 - **Lost archives:** If all sender archive nodes lose unconsumed payloads, those messages are
-  unrecoverable. B must call `close_inbound` until `Closed` and coordinate a new channel `num`.
+  unrecoverable. B force-closes the lane and both chains move to a new lane. The unconsumed tail is
+  lost.
 - **Forced head resets:** `ParachainSetHead` preserves the settlement ring. If B accumulates
   consumption past A's reset point (or if A's runtime rewrites a stream), the channel halts once the
-  histories diverge. Recovery requires closing the channel and opening a new `num`.
+  histories diverge. Recovery is a forced close on both chains and a new lane, numbered as in
+  section 4.
+- **Unused lanes:** A lane B accepts and A never opens holds back B's later lanes from A in that
+  domain until B force-closes it.
+- **Governance through A:** A chain whose only privileged origin is XCM from A, such as a system
+  chain governed from Asset Hub, cannot force-close a halted lane from A, because that XCM waits
+  behind the halted leaf.
 - **ParaId Reuse:** Coretime must never reassign a deregistered `ParaId` (to prevent inheriting
   stale channels/XCM origins) and must never assign IDs below `2000` to non-system chains.
 
