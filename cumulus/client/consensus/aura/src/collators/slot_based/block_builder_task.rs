@@ -1625,7 +1625,7 @@ impl Cores {
 					.count()
 			})
 		};
-		let _ = candidates;
+		self.order.sort_by_key(|s| (candidates(*s), *s));
 	}
 
 	fn selector(&self) -> CoreSelector {
