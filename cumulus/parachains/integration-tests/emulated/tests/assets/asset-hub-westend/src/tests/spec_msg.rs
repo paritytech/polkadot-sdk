@@ -18,7 +18,7 @@
 use crate::imports::*;
 use cumulus_pallet_spec_messaging::{Config, DeliveryFeeFactor, InChannels, OutChannels};
 use cumulus_primitives_core::AggregateMessageOrigin;
-use cumulus_primitives_spec_messaging::InChannelId;
+use cumulus_primitives_spec_messaging::{InChannelId, MessagePosition, Register, RegisterStatus};
 use frame_support::traits::{Get, ProcessMessageError, QueueFootprintQuery};
 use penpal_runtime::{Runtime, RuntimeOrigin, SpecMessaging};
 use westend_system_emulated_network::penpal_emulated_chain::{
@@ -580,23 +580,25 @@ fn a_paused_lane_exhausts_credit_and_recovers_after_b_resumes() {
 fn assert_close_acknowledged(frontier: u64) {
 	let old = lane_on_b(0);
 	for _ in 0..=frontier {
-		if PenpalB::execute_with(|| {
+		if PenpalB::ext_wrapper(|| {
 			!InChannels::<Runtime>::contains_key(old.queue(), old.num.to_be_bytes())
 		}) {
 			break;
 		}
+		PenpalB::execute_with(|| {});
 	}
 	PenpalB::ext_wrapper(|| {
 		assert!(!InChannels::<Runtime>::contains_key(old.queue(), old.num.to_be_bytes()));
 		assert!(!SpecMessaging::consumed_streams().channels.contains_key(&old));
+		let closed = Register { status: RegisterStatus::Closed, up_to: MessagePosition(frontier) };
+		assert!(
+			SpecMessaging::outbound_messages().contains(&(old.ack_stream(), vec![closed.encode()]))
+		);
 	});
 	PenpalA::execute_with(|| {
 		let lane = SpecMessaging::outbound_xcm_lane(PARA_ID_B.into());
-		let state = OutChannels::<Runtime>::get(lane).expect("closed lane");
-		let closed = state.register.expect("A applied the final register").register;
-		assert_eq!(closed.status.encode(), [2], "B must publish Closed");
-		assert_eq!(closed.up_to.0, frontier);
-		assert!(!state.want_open);
+		assert!(!OutChannels::<Runtime>::contains_key(lane));
+		assert!(!SpecMessaging::outbound_up_to().contains_key(&lane));
 		assert!(!SpecMessaging::consumed_streams().registers.contains_key(&lane));
 	});
 }

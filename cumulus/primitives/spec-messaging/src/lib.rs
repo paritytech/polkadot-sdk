@@ -81,8 +81,8 @@ sp_api::decl_runtime_apis! {
 		/// without the state of earlier blocks seeds its archive from it.
 		fn outbound_frontiers() -> Vec<(StreamId, MmrFrontier)>;
 
-		/// Last applied ACK per outbound lane, or zero until its first ACK. A closed lane keeps its
-		/// last value until cleanup. Archive nodes read this at sender finality.
+		/// Last applied ACK per outbound lane, or zero until its first ACK. At sender finality,
+		/// absence of a previously opened lane means the sender has retired it.
 		fn outbound_up_to() -> BTreeMap<OutChannelId, MessagePosition>;
 
 		/// Everything the inherent provider should fetch, and from which position on.

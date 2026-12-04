@@ -349,6 +349,8 @@ pub mod pallet {
 		InboundChannelForceClosed { channel: InChannelId },
 		/// The receiver raised an open inbound lane's `max_message_size`.
 		InboundMaxMessageSizeRaised { channel: InChannelId, max_message_size: u32 },
+		/// The sender stopped watching the lane without waiting for a terminal register.
+		OutboundChannelForceClosed { channel: OutChannelId },
 	}
 
 	#[pallet::error]
@@ -636,6 +638,22 @@ pub mod pallet {
 			let state = OutChannels::<T>::get(channel).ok_or(Error::<T>::UnknownChannel)?;
 			ensure!(state.want_open, Error::<T>::AlreadyClosed);
 			Self::close_outbound(channel, state)?;
+			Ok(())
+		}
+
+		/// Retire an outbound lane without waiting for the receiver or appending a close marker.
+		#[pallet::call_index(12)]
+		#[pallet::weight(T::WeightInfo::force_close())]
+		pub fn force_close(
+			origin: OriginFor<T>,
+			recipient: ParaId,
+			domain: u8,
+			num: u16,
+		) -> DispatchResult {
+			T::OpenChannelOrigin::ensure_origin(origin)?;
+			let channel = OutChannelId { recipient, domain, num };
+			ensure!(OutChannels::<T>::take(channel).is_some(), Error::<T>::UnknownChannel);
+			Self::deposit_event(Event::OutboundChannelForceClosed { channel });
 			Ok(())
 		}
 
@@ -1608,8 +1626,7 @@ impl<T: Config> Pallet<T> {
 		let Some(state) = OutChannels::<T>::get(channel_id) else {
 			return Err(Error::<T>::UnknownChannel);
 		};
-		let sent = Self::sent_count(channel_id.data_stream());
-		let cursor = state.register_cursor(|| sent).ok_or(Error::<T>::NotAdmitted)?;
+		let cursor = state.register_cursor().ok_or(Error::<T>::NotAdmitted)?;
 		let [payload] = lossy.payloads.as_slice() else {
 			return Err(Error::<T>::BadRegister);
 		};
@@ -1623,9 +1640,16 @@ impl<T: Config> Pallet<T> {
 			.map_err(|_| Error::<T>::BadFrontier)?;
 
 		ensure!(read_pos >= cursor, Error::<T>::NotAdmitted);
-		let prev_up_to = state.register.map(|r| r.register.up_to.0).unwrap_or(0);
-		ensure!(register.up_to.0 >= prev_up_to, Error::<T>::NotAdmitted);
-		ensure!(register.up_to.0 <= sent, Error::<T>::NotAdmitted);
+		// A final register retires the lane even if either peer lost state and the
+		// watermark falls outside the sender's history.
+		if register.status != RegisterStatus::Closed {
+			let prev_up_to = state.register.map(|r| r.register.up_to).unwrap_or_default();
+			ensure!(register.up_to >= prev_up_to, Error::<T>::NotAdmitted);
+			ensure!(
+				register.up_to.0 <= Self::sent_count(channel_id.data_stream()),
+				Error::<T>::NotAdmitted
+			);
+		}
 
 		if let (Some(previous), RegisterStatus::Open { max_message_size }) =
 			(state.register, register.status)
@@ -1683,18 +1707,16 @@ impl<T: Config> Pallet<T> {
 			Self::admit_register_read(channel_id, &lossy)?;
 		let start = lossy.frontier.root();
 
-		state.register = Some(AppliedRegister { position: read_pos, register });
-		match register.status {
-			RegisterStatus::Closing if state.want_open => {
-				// The credit gate leaves a stream slot for the Close.
+		if register.status == RegisterStatus::Closed {
+			OutChannels::<T>::remove(channel_id);
+		} else {
+			if register.status == RegisterStatus::Closing && state.want_open {
 				Self::append_leaf(channel_id.data_stream(), ChannelMessage::Close.encode())?;
 				state.want_open = false;
-			},
-			RegisterStatus::Closed => state.want_open = false,
-			RegisterStatus::Open { .. } | RegisterStatus::Closing => {},
+			}
+			state.register = Some(AppliedRegister { position: read_pos, register });
+			OutChannels::<T>::insert(channel_id, state);
 		}
-
-		OutChannels::<T>::insert(channel_id, state);
 		let foreign_ack = channel_id.peer_ack_stream(T::SelfParaId::get());
 		ConsumptionOutbox::<T>::append((foreign_ack.0, foreign_ack.1, Interval { start, end }));
 		Ok(skip)
@@ -1754,8 +1776,7 @@ impl<T: Config> Pallet<T> {
 			}
 		}
 		for (channel, state) in OutChannels::<T>::iter() {
-			if let Some(cursor) = state.register_cursor(|| Self::sent_count(channel.data_stream()))
-			{
+			if let Some(cursor) = state.register_cursor() {
 				consumed.registers.insert(channel, cursor);
 			}
 		}

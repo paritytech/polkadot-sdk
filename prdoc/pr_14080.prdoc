@@ -18,7 +18,9 @@ doc:
     The receiver chooses each lane's message size on acceptance and can raise it in place; lowering
     it needs a new lane.
     If a peer loses state, choose a number above the last one used by either peer.
-    Force-closing abandons the unconsumed tail.
+    The sender retires a lane when it applies the receiver's final ACK or governance calls
+    `force_close`, which appends no `Close` marker. Retired lanes leave `outbound_up_to()`
+    and keep their stream frontiers.
 
     Place `SpecMsgRouter` before `XcmpQueue`. HRMP keeps priority until marked as closing.
     During cutover, new sends use the open spec-msg channel and fail if it closes. Drain both

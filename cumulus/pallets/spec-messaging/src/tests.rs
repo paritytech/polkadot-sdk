@@ -430,7 +430,7 @@ fn max_in_flight_gate_blocks_data_but_exempts_close() {
 }
 
 #[test]
-fn outbound_up_to_tracks_a_closed_lane_until_its_final_ack() {
+fn outbound_up_to_tracks_a_closing_lane_until_its_final_ack() {
 	new_test_ext().execute_with(|| {
 		let ch = out_channel();
 		assert_ok!(SpecMessaging::open_channel(RuntimeOrigin::root(), ch.recipient, ch.domain, 0));
@@ -464,7 +464,7 @@ fn outbound_up_to_tracks_a_closed_lane_until_its_final_ack() {
 		let closed = Register { status: RegisterStatus::Closed, up_to: MessagePosition(2) };
 		let read = next_register(ch, &mut frontier, closed);
 		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
-		assert_eq!(SpecMessaging::outbound_up_to()[&ch], MessagePosition(2));
+		assert!(!SpecMessaging::outbound_up_to().contains_key(&ch));
 		assert!(!SpecMessaging::consumed_streams().registers.contains_key(&ch));
 	});
 }
@@ -493,7 +493,7 @@ fn a_peer_force_close_releases_a_wanted_lane_without_sending_a_close_marker() {
 }
 
 #[test]
-fn outbound_up_to_stops_at_the_force_closed_lanes_partial_ack() {
+fn a_terminal_partial_ack_retires_the_lane_and_ends_the_watch() {
 	new_test_ext().execute_with(|| {
 		let ch = out_channel();
 		want_open(ch);
@@ -507,7 +507,7 @@ fn outbound_up_to_stops_at_the_force_closed_lanes_partial_ack() {
 		let closed = Register { status: RegisterStatus::Closed, up_to: MessagePosition(1) };
 		let read = next_register(ch, &mut frontier, closed);
 		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
-		assert_eq!(SpecMessaging::outbound_up_to()[&ch], MessagePosition(1));
+		assert!(!SpecMessaging::outbound_up_to().contains_key(&ch));
 		assert!(!SpecMessaging::consumed_streams().registers.contains_key(&ch));
 
 		roll_one_block();
@@ -515,9 +515,103 @@ fn outbound_up_to_stops_at_the_force_closed_lanes_partial_ack() {
 			next_register(ch, &mut frontier, Register { up_to: MessagePosition(2), ..closed });
 		assert_err!(
 			SpecMessaging::enact_messages(RuntimeOrigin::none(), read),
-			Error::<Test>::NotAdmitted
+			Error::<Test>::UnknownChannel
 		);
 	});
+}
+
+#[test]
+fn a_terminal_watermark_outside_sender_history_retires_only_after_a_fresh_read() {
+	for terminal in [0, 3] {
+		new_test_ext().execute_with(|| {
+			let ch = out_channel();
+			want_open(ch);
+			let mut frontier = MmrFrontier::new();
+			let open = next_register(ch, &mut frontier, open_register());
+			assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), open));
+			assert_ok!(SpecMessaging::send(ch, vec![1]));
+			assert_ok!(SpecMessaging::close_channel(
+				RuntimeOrigin::root(),
+				ch.recipient,
+				ch.domain,
+				ch.num
+			));
+			roll_one_block();
+			// A nonterminal ACK covering even the Close marker must not end the watch.
+			let ack = Register { status: RegisterStatus::Closing, up_to: MessagePosition(2) };
+			let read = next_register(ch, &mut frontier, ack);
+			assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
+			roll_one_block();
+			assert_eq!(SpecMessaging::outbound_up_to()[&ch], ack.up_to);
+			assert_eq!(SpecMessaging::consumed_streams().registers[&ch], MessagePosition(2));
+			let written = SpecMessaging::outbound_frontiers();
+			let closed =
+				Register { status: RegisterStatus::Closed, up_to: MessagePosition(terminal) };
+			let stale = next_register(ch, &mut MmrFrontier::new(), closed);
+			assert_eq!(created(&stale), None);
+			assert_noop!(
+				SpecMessaging::enact_messages(RuntimeOrigin::none(), stale),
+				Error::<Test>::NotAdmitted
+			);
+
+			let read = next_register(ch, &mut frontier, closed);
+			assert_eq!(created(&read), Some(read.clone()));
+			assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
+			let (peer, stream) = ch.peer_ack_stream(SelfParaId::get());
+			assert_eq!(interval_of(peer, stream).end, frontier);
+			assert!(!OutChannels::<Test>::contains_key(ch));
+			assert!(!SpecMessaging::outbound_up_to().contains_key(&ch));
+			assert_eq!(SpecMessaging::outbound_frontiers(), written);
+		});
+	}
+}
+
+#[test]
+fn sender_force_close_retires_without_appending_a_marker() {
+	for closing in [false, true] {
+		new_test_ext().execute_with(|| {
+			let ch = out_channel();
+			let root = RuntimeOrigin::root;
+			assert_ok!(SpecMessaging::open_channel(root(), ch.recipient, ch.domain, ch.num));
+			if closing {
+				assert_ok!(SpecMessaging::close_channel(root(), ch.recipient, ch.domain, ch.num));
+			}
+			assert_eq!(SpecMessaging::outbound_up_to()[&ch], MessagePosition(0));
+			assert_eq!(SpecMessaging::consumed_streams().registers[&ch], MessagePosition(0));
+			if !closing {
+				let read = next_register(ch, &mut MmrFrontier::new(), open_register());
+				assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
+				assert_ok!(SpecMessaging::send(ch, vec![1]));
+			}
+			let leaves = sent_on(ch.data_stream());
+			let frontiers = SpecMessaging::outbound_frontiers();
+			assert_noop!(
+				SpecMessaging::force_close(
+					RuntimeOrigin::signed(1),
+					ch.recipient,
+					ch.domain,
+					ch.num
+				),
+				sp_runtime::DispatchError::BadOrigin
+			);
+			assert_ok!(SpecMessaging::force_close(root(), ch.recipient, ch.domain, ch.num));
+			assert!(!OutChannels::<Test>::contains_key(ch));
+			assert!(!SpecMessaging::outbound_up_to().contains_key(&ch));
+			assert!(!SpecMessaging::consumed_streams().registers.contains_key(&ch));
+			assert_err!(SpecMessaging::send(ch, vec![1]), Error::<Test>::NotOpen);
+			assert_noop!(
+				SpecMessaging::force_close(root(), ch.recipient, ch.domain, ch.num),
+				Error::<Test>::UnknownChannel
+			);
+			assert_noop!(
+				SpecMessaging::open_channel(root(), ch.recipient, ch.domain, ch.num),
+				Error::<Test>::UnexpectedLaneNumber
+			);
+			assert_ok!(SpecMessaging::open_channel(root(), ch.recipient, ch.domain, ch.num + 1));
+			assert_eq!(sent_on(ch.data_stream()), leaves);
+			assert_eq!(SpecMessaging::outbound_frontiers(), frontiers);
+		});
+	}
 }
 
 #[test]
@@ -1775,15 +1869,16 @@ fn enact_rejects_items_the_watching_rule_excludes() {
 		READY_PAGES.with(|p| p.set(0));
 		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), first_leaf));
 
-		// A sender that does not want the channel reads no register.
 		let out = out_channel();
-		OutChannels::<Test>::insert(out, OutChannelState::default());
+		let root = RuntimeOrigin::root;
+		assert_ok!(SpecMessaging::open_channel(root(), out.recipient, out.domain, out.num));
+		assert_ok!(SpecMessaging::force_close(root(), out.recipient, out.domain, out.num));
 		roll_one_block();
-		let read =
-			LossyRead { frontier: MmrFrontier::new(), payloads: vec![open_register().encode()] };
-		assert_err!(
-			SpecMessaging::enact_messages(RuntimeOrigin::none(), registers(out, read)),
-			Error::<Test>::NotAdmitted
+		let read = next_register(out, &mut MmrFrontier::new(), open_register());
+		assert_eq!(created(&read), None);
+		assert_noop!(
+			SpecMessaging::enact_messages(RuntimeOrigin::none(), read),
+			Error::<Test>::UnknownChannel
 		);
 	});
 }
@@ -2273,7 +2368,7 @@ fn a_closing_lane_rejects_an_open_register_and_still_accepts_its_final_ack() {
 		roll_one_block();
 		let reopened = next_register(
 			ch,
-			&mut frontier.clone(),
+			&mut frontier,
 			Register {
 				status: RegisterStatus::Open { max_message_size: MaxEncodedLeafSize::get() },
 				up_to: MessagePosition(0),
@@ -2284,10 +2379,11 @@ fn a_closing_lane_rejects_an_open_register_and_still_accepts_its_final_ack() {
 			SpecMessaging::enact_messages(RuntimeOrigin::none(), reopened),
 			Error::<Test>::BadRegister
 		);
+		assert_eq!(SpecMessaging::consumed_streams().registers[&ch], MessagePosition(1));
 		let closed = Register { status: RegisterStatus::Closed, up_to: MessagePosition(1) };
 		let final_ack = next_register(ch, &mut frontier, closed);
 		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), final_ack));
-		assert_eq!(SpecMessaging::outbound_up_to()[&ch], closed.up_to);
+		assert!(!SpecMessaging::outbound_up_to().contains_key(&ch));
 		assert!(!SpecMessaging::consumed_streams().registers.contains_key(&ch));
 	});
 }

@@ -322,6 +322,20 @@ mod benchmarks {
 	}
 
 	#[benchmark]
+	fn force_close() -> Result<(), BenchmarkError> {
+		let origin = T::OpenChannelOrigin::try_successful_origin()
+			.map_err(|_| BenchmarkError::Weightless)?;
+		let channel = OutChannelId { recipient: sibling::<T>(0), domain: 0, num: 0 };
+		open_outbound::<T>(channel);
+
+		#[extrinsic_call]
+		_(origin as T::RuntimeOrigin, channel.recipient, channel.domain, channel.num);
+
+		assert!(!OutChannels::<T>::contains_key(channel));
+		Ok(())
+	}
+
+	#[benchmark]
 	fn close_inbound_channel() -> Result<(), BenchmarkError> {
 		let origin = T::AcceptChannelOrigin::try_successful_origin()
 			.map_err(|_| BenchmarkError::Weightless)?;

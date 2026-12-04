@@ -58,6 +58,7 @@ pub trait WeightInfo {
 	fn accept_open_channel() -> Weight;
 	fn raise_max_message_size() -> Weight;
 	fn close_channel() -> Weight;
+	fn force_close() -> Weight;
 	fn close_inbound_channel() -> Weight;
 	fn force_close_inbound() -> Weight;
 	fn outbound_xcm_lane() -> Weight;
@@ -220,6 +221,10 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		Weight::from_parts(17_830_000, 5111)
 			.saturating_add(T::DbWeight::get().reads(6_u64))
 			.saturating_add(T::DbWeight::get().writes(4_u64))
+	}
+	fn force_close() -> Weight {
+		// Placeholder until the weights are regenerated.
+		Self::close_channel()
 	}
 	fn raise_max_message_size() -> Weight {
 		// Placeholder until the weights are regenerated.
@@ -749,6 +754,10 @@ impl WeightInfo for () {
 		Weight::from_parts(17_830_000, 5111)
 			.saturating_add(RocksDbWeight::get().reads(6_u64))
 			.saturating_add(RocksDbWeight::get().writes(4_u64))
+	}
+	fn force_close() -> Weight {
+		// Placeholder until the weights are regenerated.
+		Self::close_channel()
 	}
 	fn raise_max_message_size() -> Weight {
 		// Placeholder until the weights are regenerated.
