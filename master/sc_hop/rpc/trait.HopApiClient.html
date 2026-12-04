@@ -191,8 +191,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <li><code>submit_timestamp</code>: Wall-clock timestamp (ms since unix epoch) bound into the signed
 payload. The runtime rejects promotions whose timestamp is too far from on-chain time.</li>
 </ul>
-<p><code>data.len()</code> must not exceed <code>HopRuntimeApi::max_promotion_size()</code>, and
-the signer must be authorized by the runtime (checked via
+<p>The signer must be authorized by the runtime (checked via
 <code>HopRuntimeApi::can_account_promote</code>).</p>
 <h5 id="returns"><a class="doc-anchor" href="#returns">§</a>Returns</h5>
 <p>The current pool status</p>
