@@ -182,8 +182,8 @@ Alternatively we could just return payment in the aforementioned case</p>
 <p>Note: This is a best-effort refund. The actual refunded amount may differ from the
 weight-equivalent amount due to existential deposit (ED) constraints. Specifically:</p>
 <ul>
-<li>If refunding the full amount would leave less than ED in outstanding credit, we only
-refund enough to keep ED for the drop handler.</li>
+<li>If refunding the full amount would leave less than ED in the fee held, we only refund
+enough to keep ED for the drop handler.</li>
 <li>This ensures collateral-backed assets always have sufficient balance for proper cleanup.</li>
 </ul>
 </div></details><details class="toggle method-toggle" open><summary><section id="method.new" class="method trait-impl"><a href="#method.new" class="anchor">§</a><h4 class="code-header">fn <a href="../staging_xcm_executor/traits/trait.WeightTrader.html#tymethod.new" class="fn">new</a>() -&gt; <a class="struct" href="struct.TakeFirstAssetTrader.html" title="struct yet_another_parachain_runtime::cumulus_primitives_utility::TakeFirstAssetTrader">TakeFirstAssetTrader</a>&lt;AccountId, FeeCharger, Matcher, Fungibles, OnUnbalanced&gt;</h4></section></summary><div class='docblock'>Create a new trader instance.</div></details><details class="toggle method-toggle" open><summary><section id="method.buy_weight" class="method trait-impl"><a href="#method.buy_weight" class="anchor">§</a><h4 class="code-header">fn <a href="../staging_xcm_executor/traits/trait.WeightTrader.html#tymethod.buy_weight" class="fn">buy_weight</a>(
