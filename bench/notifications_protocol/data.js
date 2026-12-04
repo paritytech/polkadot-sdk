@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796384600850,
+  "lastUpdate": 1796394851016,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -277823,6 +277823,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 2340672677,
             "range": "± 19553815",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "32168055+antkve@users.noreply.github.com",
+            "name": "Anthony Kveder",
+            "username": "antkve"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "926b573c24e233f703d9d0f9a61f60c405bbb91d",
+          "message": "Fix two DoS vectors in sc-hop rate limiter (#11988)\n\nFixes two DoS vectors in the HOP rate limiter identified by automated\nsecurity triage.\n\n[No global bandwidth cap (Medium,\nCWE-799)](https://intelligence.security.parity.io/finding/polkadot-sdk-pr-11662-1776194792/FINDING_018?reportId=2026-05-04T22-27-57):\nThe per-account token buckets had no cross-account aggregate limit. N\ncoordinated accounts could submit at N× the per-account rate — with\ndefaults, 40 accounts fill the 10 GiB pool in under two minutes. A\nglobal Mutex<TokenBucket> is added to RateLimiter and checked after the\nper-sender phase; tokens are refunded if the global bucket rejects. Two\nnew CLI flags: --hop-global-bandwidth-per-min-mib (default 1024) and\n--hop-global-bandwidth-burst-mib (default 2048).\n\n[No bounded sender map (Low,\nCWE-770)](https://intelligence.security.parity.io/finding/polkadot-sdk-pr-11662-1776194792/FINDING_019?reportId=2026-05-04T22-27-57):\nRateLimiter::users grew without bound between hourly eviction passes —\n~200 bytes/entry × many authorized accounts. RateLimitConfig gains\nmax_tracked_senders (default 100 000, ~20 MiB ceiling); When full, the\nsender with the most remaining token capacity across its request +\nbandwidth buckets is evicted — actively-limited senders stay tracked so\nan exhausted attacker cannot re-enter with a fresh bucket by re-tripping\nthe cap.\n\n\n\nSeven new unit tests cover both fixes.\n\n---------\n\nCo-authored-by: Francisco Aguirre <franciscoaguirreperez@gmail.com>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Francisco Aguirre <francisco@parity.io>\nCo-authored-by: Andrii <ndk@parity.io>",
+          "timestamp": "2026-12-04T13:10:27Z",
+          "tree_id": "ed0187e60c6a91af23b922c294a02e599fda603e",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/926b573c24e233f703d9d0f9a61f60c405bbb91d"
+        },
+        "date": 1796394813909,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 4076173,
+            "range": "± 26973",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 297225,
+            "range": "± 2812",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 4166406,
+            "range": "± 28326",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 367957,
+            "range": "± 6033",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 4790189,
+            "range": "± 23815",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 874868,
+            "range": "± 6634",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 10506840,
+            "range": "± 64974",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 4807999,
+            "range": "± 44711",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 43600459,
+            "range": "± 307262",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 37099142,
+            "range": "± 429216",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 348308316,
+            "range": "± 4149636",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 297758560,
+            "range": "± 3370447",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 2531421502,
+            "range": "± 10361931",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 2269823124,
+            "range": "± 17186231",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 3407729,
+            "range": "± 21571",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 1895209,
+            "range": "± 12713",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 3520710,
+            "range": "± 19597",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 1979981,
+            "range": "± 6882",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 4319033,
+            "range": "± 13070",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2287745,
+            "range": "± 32963",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 7939089,
+            "range": "± 66869",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 5402476,
+            "range": "± 57602",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 39448666,
+            "range": "± 909668",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 37047990,
+            "range": "± 500454",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 316209217,
+            "range": "± 2034148",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 289158107,
+            "range": "± 2090509",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 2539091463,
+            "range": "± 14731002",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 2374830880,
+            "range": "± 15265037",
             "unit": "ns/iter"
           }
         ]
