@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796338039451,
+  "lastUpdate": 1796383094227,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "adrian@parity.io",
-            "name": "Adrian Catangiu",
-            "username": "acatangiu"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "29e6c27e53c556fdc6a80b80ddc7d622c7c8f9ea",
-          "message": "pallet-beefy-mmr: align ECDSA→ETH failure sentinel between converter and consumer (#12214)\n\nBeefyEcdsaToEthereum returned an empty Vec<u8> on conversion failure,\nwhile compute_authority_set counted failures by matching [0u8; 20].\nExtract the sentinel into a shared FAILED_BEEFY_TO_ETH_ADDRESS constant\nreferenced by both sites.\nFix mock_beefy_id to derive valid ECDSA keys so tests exercise the happy\npath as well as the failure branch.\n\n---------\n\nSigned-off-by: Adrian Catangiu <adrian@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-29T14:29:47Z",
-          "tree_id": "b847239acbae6ac4dd78b16ec6ac9871d7d4096c",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/29e6c27e53c556fdc6a80b80ddc7d622c7c8f9ea"
-        },
-        "date": 1780071159011,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 10.945908509699997,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.14512950689999998,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-recovery",
             "value": 10.824564138966668,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "mail@skunert.dev",
+            "name": "Sebastian Kunert",
+            "username": "skunert"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "d2dce0c3f7f4108078e8bd8fb568ce4e76b7be47",
+          "message": "Bump Jsonrpsee to 0.26.2 (#14110)\n\nUpdates `jsonrpsee` from 0.24.11 to 0.26.2 (and `tower` to 0.5)\n\nBreaking changes:\n\n- `RpcHandlers::rpc_query` and `RpcTransactionOutput` return raw JSON\nvalues instead of\n  `String`.\n- The RPC message buffer capacity is a `NonZeroU32`, as jsonrpsee now\npanics on zero.\n- `MiddlewareLayer::new` takes the maximum batch response size, as the\nmiddleware now\n  builds batch responses itself.\n\nNotifications over HTTP are now answered with the body `null` instead of\nan empty body.",
+          "timestamp": "2026-12-04T09:38:26Z",
+          "tree_id": "2e9d101dc571e7497e5dd4520097a6be3874706d",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/d2dce0c3f7f4108078e8bd8fb568ce4e76b7be47"
+        },
+        "date": 1796383053768,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 11.587370598233333,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.12662526733333335,
             "unit": "seconds"
           }
         ]
