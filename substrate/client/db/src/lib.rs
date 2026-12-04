@@ -91,9 +91,9 @@ use sp_runtime::{
 };
 use sp_state_machine::{
 	backend::{AsTrieBackend, Backend as StateBackend},
-	BackendTransaction, ChildStorageCollection, DBValue, IndexOperation, IterArgs,
-	OffchainChangesCollection, StateMachineStats, StorageCollection, StorageIterator, StorageKey,
-	StorageValue, UsageInfo as StateUsageInfo,
+	BackendTransaction, ChildStorageCollection, DBValue, DeltaKeyOp, EstimationTrie,
+	IndexOperation, IterArgs, OffchainChangesCollection, StateMachineStats, StorageCollection,
+	StorageIterator, StorageKey, StorageValue, UsageInfo as StateUsageInfo,
 };
 use sp_trie::{cache::SharedTrieCache, prefixed_key, MemoryDB, MerkleValue, PrefixedMemoryDB};
 use utils::BLOCK_GAP_CURRENT_VERSION;
@@ -307,6 +307,30 @@ impl<B: BlockT> StateBackend<HashingFor<B>> for RefTrackingState<B> {
 		state_version: StateVersion,
 	) -> (B::Hash, bool, BackendTransaction<HashingFor<B>>) {
 		self.state.child_storage_root(child_info, delta, state_version)
+	}
+
+	fn record_proof_for_dirty_keys<'a>(
+		&self,
+		delta: impl Iterator<Item = (&'a [u8], DeltaKeyOp)>,
+		estimation_trie: &mut Option<EstimationTrie<HashingFor<B>>>,
+		state_version: StateVersion,
+	) {
+		self.state.record_proof_for_dirty_keys(delta, estimation_trie, state_version)
+	}
+
+	fn record_proof_for_child_dirty_keys<'a>(
+		&self,
+		child_info: &ChildInfo,
+		delta: impl Iterator<Item = (&'a [u8], DeltaKeyOp)>,
+		estimation_trie: &mut Option<EstimationTrie<HashingFor<B>>>,
+		state_version: StateVersion,
+	) {
+		self.state.record_proof_for_child_dirty_keys(
+			child_info,
+			delta,
+			estimation_trie,
+			state_version,
+		)
 	}
 
 	fn raw_iter(&self, args: IterArgs) -> Result<Self::RawIter, Self::Error> {
@@ -2211,6 +2235,7 @@ impl<Block: BlockT> Backend<Block> {
 		// Discard all blocks from displaced branches
 		for &hash in displaced.displaced_blocks.iter() {
 			self.blockchain.insert_persisted_body_if_pinned(hash)?;
+			self.blockchain.insert_persisted_justifications_if_pinned(hash)?;
 			self.prune_block(transaction, BlockId::<Block>::hash(hash))?;
 		}
 		Ok(())
@@ -6246,6 +6271,48 @@ pub(crate) mod tests {
 		assert!(bc.body(fork_hash_3).unwrap().is_some());
 		backend.unpin_block(fork_hash_3);
 		assert!(bc.body(fork_hash_3).unwrap().is_none());
+	}
+
+	#[test]
+	fn pinned_displaced_block_keeps_justifications() {
+		let backend = Backend::<Block>::new_test_with_tx_storage(BlocksPruning::Some(1), 10);
+
+		let genesis =
+			insert_block(&backend, 0, Default::default(), None, Default::default(), vec![], None)
+				.unwrap();
+		let block_1 =
+			insert_block(&backend, 1, genesis, None, Default::default(), vec![], None).unwrap();
+
+		// A fork block imported together with a justification.
+		let justifications = Justifications::from((CONS0_ENGINE_ID, vec![1, 2, 3]));
+		let header = Header {
+			number: 1,
+			parent_hash: genesis,
+			state_root: BlakeTwo256::trie_root(Vec::new(), StateVersion::V1),
+			digest: Default::default(),
+			extrinsics_root: H256::random(),
+		};
+		let fork = header.hash();
+		let mut op = backend.begin_operation().unwrap();
+		backend.begin_state_operation(&mut op, genesis).unwrap();
+		op.set_block_data(
+			header,
+			Some(vec![]),
+			Some(justifications.clone()),
+			NewBlockState::Normal,
+			true,
+		)
+		.unwrap();
+		backend.commit_operation(op).unwrap();
+
+		backend.pin_block(fork).unwrap();
+		backend.finalize_block(block_1, None).unwrap();
+
+		let bc = backend.blockchain();
+		assert_eq!(Some(justifications), bc.justifications(fork).unwrap());
+
+		backend.unpin_block(fork);
+		assert_eq!(None, bc.justifications(fork).unwrap());
 	}
 
 	#[test]
