@@ -1,0 +1,13 @@
+title: Nested error on message queue was not being mapped
+doc:
+- audience: Runtime Dev
+  description: |-
+    `ProcessXcmMessage` only mapped `ExceedsStackLimit` to `ProcessMessageError::StackLimitReached`
+    for `Outcome::Error`, but the executor reports it as `Outcome::Incomplete`. Messages that hit
+    the recursion limit, e.g. an overweight message executed from inside nested XCM executions,
+    were marked as processed and dropped. They now stay in the queue to be retried.
+crates:
+- name: staging-xcm-builder
+  bump: patch
+- name: pallet-xcm
+  bump: patch

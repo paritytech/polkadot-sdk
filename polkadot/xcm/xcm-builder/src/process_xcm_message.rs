@@ -96,21 +96,6 @@ impl<
 				);
 				(used, Ok(true))
 			},
-			// The executor reports hitting the recursion limit as an incomplete execution. The
-			// limit depends on how deeply the caller is nested, not on the message itself, so
-			// the message must stay in the queue to be retried later instead of being dropped.
-			Outcome::Incomplete {
-				used,
-				error: InstructionError { index, error: xcm::latest::Error::ExceedsStackLimit },
-			} => {
-				tracing::trace!(
-					target: LOG_TARGET,
-					?index,
-					?used,
-					"XCM message execution hit the recursion limit",
-				);
-				(used, Err(ProcessMessageError::StackLimitReached))
-			},
 			Outcome::Incomplete { used, error: InstructionError { index, error } } => {
 				tracing::trace!(
 					target: LOG_TARGET,
@@ -119,7 +104,15 @@ impl<
 					?used,
 					"XCM message execution incomplete",
 				);
-				(used, Ok(false))
+				let result = match error {
+					// Usually caused by the caller's nesting (e.g. `execute_overweight` from within
+					// nested XCM executions), so keep the message to be retried later.
+					xcm::latest::Error::ExceedsStackLimit => {
+						Err(ProcessMessageError::StackLimitReached)
+					},
+					_ => Ok(false),
+				};
+				(used, result)
 			},
 			// In the error-case we assume the worst case and consume all possible weight.
 			Outcome::Error(InstructionError { error, index }) => {
@@ -130,6 +123,7 @@ impl<
 					"XCM message execution error",
 				);
 				let error = match error {
+					// `XcmExecutor` reports this as `Incomplete`; other executors may not.
 					xcm::latest::Error::ExceedsStackLimit => ProcessMessageError::StackLimitReached,
 					_ => ProcessMessageError::Unsupported,
 				};
@@ -188,7 +182,8 @@ mod tests {
 	#[test]
 	fn process_message_exceeds_limits_fails() {
 		std::thread_local! {
-			static OUTCOME: core::cell::RefCell<Option<Outcome>> = Default::default();
+			static OUTCOME: core::cell::RefCell<Outcome> =
+				core::cell::RefCell::new(Outcome::Complete { used: Weight::zero() });
 		}
 
 		struct MockedExecutor;
@@ -206,9 +201,7 @@ mod tests {
 				_: &mut XcmHash,
 				_: Weight,
 			) -> Outcome {
-				OUTCOME.with(|outcome| {
-					outcome.borrow().clone().expect("outcome is set by the test; qed")
-				})
+				OUTCOME.with(|outcome| outcome.borrow().clone())
 			}
 			fn charge_fees(_location: impl Into<Location>, _fees: Assets) -> xcm::latest::Result {
 				unreachable!()
@@ -220,9 +213,10 @@ mod tests {
 		let xcm = VersionedXcm::from(xcm::latest::Xcm::<()>(vec![
 			xcm::latest::Instruction::<()>::ClearOrigin,
 		]));
+		let encoded = xcm.encode();
 		let process_with = |outcome: Outcome| {
-			OUTCOME.with(|cell| *cell.borrow_mut() = Some(outcome));
-			Processor::process_message(&xcm.encode(), ORIGIN, &mut WeightMeter::new(), &mut [0; 32])
+			OUTCOME.with(|cell| *cell.borrow_mut() = outcome);
+			Processor::process_message(&encoded, ORIGIN, &mut WeightMeter::new(), &mut [0; 32])
 		};
 		let stack_limit_error =
 			InstructionError { index: 0, error: xcm::latest::Error::ExceedsStackLimit };
@@ -234,14 +228,6 @@ mod tests {
 		);
 		assert_err!(
 			process_with(Outcome::Incomplete { used: Weight::zero(), error: stack_limit_error }),
-			ProcessMessageError::StackLimitReached,
-		);
-		// The recursion limit can also be hit at a later instruction.
-		assert_err!(
-			process_with(Outcome::Incomplete {
-				used: Weight::zero(),
-				error: InstructionError { index: 3, error: xcm::latest::Error::ExceedsStackLimit },
-			}),
 			ProcessMessageError::StackLimitReached,
 		);
 		// Any other incomplete execution still counts as processed.

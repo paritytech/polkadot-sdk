@@ -17,7 +17,10 @@
 //! Tests that run XCM messages through the real message queue, `ProcessXcmMessage` and
 //! `XcmExecutor`.
 
-use crate::mock::*;
+use crate::{
+	mock::*,
+	tests::{ALICE, BOB},
+};
 use codec::Encode;
 use frame_support::{
 	assert_ok,
@@ -26,17 +29,13 @@ use frame_support::{
 	BoundedSlice,
 };
 use polkadot_parachain_primitives::primitives::Id as ParaId;
-use sp_runtime::traits::AccountIdConversion;
+use sp_runtime::traits::{AccountIdConversion, Dispatchable};
 use xcm::{prelude::*, VersionedXcm};
 use xcm_executor::traits::WeightBounds;
 
-const ALICE: AccountId = AccountId::new([0u8; 32]);
-const BOB: AccountId = AccountId::new([1u8; 32]);
 const SENDER_PARA_ID: u32 = 2000;
 const INITIAL_BALANCE: u128 = 100_000;
 const TRANSFER_AMOUNT: u128 = 10_000;
-/// Enough weight to execute the message enqueued by [`enqueue_overweight_payment_to_bob`].
-const EXECUTE_OVERWEIGHT_LIMIT: Weight = Weight::from_parts(1_000_000, 1_000_000);
 
 fn sender_origin() -> Junction {
 	Parachain(SENDER_PARA_ID)
@@ -83,39 +82,35 @@ fn execute_overweight_call() -> RuntimeCall {
 		message_origin: sender_origin(),
 		page: 0,
 		index: 0,
-		weight_limit: EXECUTE_OVERWEIGHT_LIMIT,
+		weight_limit: Weight::from_parts(1_000_000, 1_000_000),
 	})
 }
 
-/// Wraps `call` in `depth` nested `XcmPallet::execute` calls, each of which `Transact`s the next.
-///
-/// A failed `Transact` only sets the transact status. With `expect_success`, every level also
-/// expects its `Transact` to succeed, so a failure at any level fails the outermost call.
-fn nest_in_execute(call: RuntimeCall, depth: u32, expect_success: bool) -> RuntimeCall {
-	(0..depth).fold(call, |call, _| {
-		let mut message = Xcm(vec![Transact {
-			origin_kind: OriginKind::SovereignAccount,
-			call: call.encode().into(),
-			fallback_max_weight: None,
-		}]);
-		if expect_success {
-			message.inner_mut().push(ExpectTransactStatus(MaybeErrorCode::Success));
-		}
-		let max_weight =
-			<XcmConfig as xcm_executor::Config>::Weigher::weight(&mut message, Weight::MAX)
-				.expect("message can be weighed; qed");
-		RuntimeCall::XcmPallet(crate::Call::execute {
-			message: Box::new(VersionedXcm::from(message)),
-			max_weight,
-		})
+/// An `XcmPallet::execute` call that `Transact`s `call` and, if given, expects that status.
+fn execute_transact(call: RuntimeCall, expected_status: Option<MaybeErrorCode>) -> RuntimeCall {
+	let mut message = Xcm(vec![Transact {
+		origin_kind: OriginKind::SovereignAccount,
+		call: call.encode().into(),
+		fallback_max_weight: None,
+	}]);
+	message.inner_mut().extend(expected_status.map(ExpectTransactStatus));
+	let max_weight =
+		<XcmConfig as xcm_executor::Config>::Weigher::weight(&mut message, Weight::MAX)
+			.expect("message can be weighed; qed");
+	RuntimeCall::XcmPallet(crate::Call::execute {
+		message: Box::new(VersionedXcm::from(message)),
+		max_weight,
 	})
 }
 
-fn dispatch_as_alice(
-	call: RuntimeCall,
-) -> sp_runtime::DispatchResultWithInfo<sp_runtime::traits::PostDispatchInfoOf<RuntimeCall>> {
-	use sp_runtime::traits::Dispatchable;
-	call.dispatch(RuntimeOrigin::signed(ALICE))
+/// Wraps `call` in `depth` nested [`execute_transact`] calls that each expect success, so a
+/// failure at any level fails the outermost call.
+fn nest_in_execute(call: RuntimeCall, depth: u32) -> RuntimeCall {
+	(0..depth).fold(call, |call, _| execute_transact(call, Some(MaybeErrorCode::Success)))
+}
+
+fn dispatch_as_alice(call: RuntimeCall) {
+	assert_ok!(call.dispatch(RuntimeOrigin::signed(ALICE)));
 }
 
 #[test]
@@ -123,7 +118,7 @@ fn overweight_message_executes_through_nested_execute() {
 	new_test_ext().execute_with(|| {
 		enqueue_overweight_payment_to_bob();
 
-		assert_ok!(dispatch_as_alice(nest_in_execute(execute_overweight_call(), 1, true)));
+		dispatch_as_alice(nest_in_execute(execute_overweight_call(), 1));
 
 		assert!(Balances::free_balance(BOB) > INITIAL_BALANCE);
 		assert!(all_events().iter().any(|event| matches!(
@@ -137,35 +132,9 @@ fn overweight_message_executes_through_nested_execute() {
 }
 
 /// Executing an overweight message from deep enough inside nested XCM executions hits the
-/// recursion limit before its first instruction runs. The message must stay in the queue
-/// instead of being dropped unexecuted.
-#[test]
-fn recursion_limit_does_not_drop_overweight_message() {
-	new_test_ext().execute_with(|| {
-		enqueue_overweight_payment_to_bob();
-
-		// The overweight message hits the recursion limit, so the innermost `execute_overweight`
-		// fails. A failed `Transact` only sets the transact status, so the outer call succeeds.
-		assert_ok!(dispatch_as_alice(nest_in_execute(
-			execute_overweight_call(),
-			xcm::RECURSION_LIMIT as u32,
-			false,
-		)));
-		assert_eq!(Balances::free_balance(BOB), INITIAL_BALANCE);
-
-		// The message is still in the queue and can be executed later.
-		assert_ok!(MessageQueue::execute_overweight(
-			RuntimeOrigin::signed(ALICE),
-			sender_origin(),
-			0,
-			0,
-			EXECUTE_OVERWEIGHT_LIMIT,
-		));
-		assert!(Balances::free_balance(BOB) > INITIAL_BALANCE);
-	});
-}
-
-/// Hitting the recursion limit makes `execute_overweight` fail with `TemporarilyUnprocessable`.
+/// recursion limit before its first instruction runs. `execute_overweight` must then fail with
+/// `TemporarilyUnprocessable` and leave the message in the queue instead of dropping it.
+///
 /// The innermost execution expects exactly that error and every outer one expects success, so
 /// the outer call succeeds only if `execute_overweight` failed that way.
 #[test]
@@ -175,27 +144,9 @@ fn recursion_limit_makes_overweight_message_temporarily_unprocessable() {
 
 		let expected_error: sp_runtime::DispatchError =
 			pallet_message_queue::Error::<Test>::TemporarilyUnprocessable.into();
-		let mut innermost = Xcm(vec![
-			Transact {
-				origin_kind: OriginKind::SovereignAccount,
-				call: execute_overweight_call().encode().into(),
-				fallback_max_weight: None,
-			},
-			ExpectTransactStatus(expected_error.encode().into()),
-		]);
-		let max_weight =
-			<XcmConfig as xcm_executor::Config>::Weigher::weight(&mut innermost, Weight::MAX)
-				.expect("message can be weighed; qed");
-		let innermost = RuntimeCall::XcmPallet(crate::Call::execute {
-			message: Box::new(VersionedXcm::from(innermost)),
-			max_weight,
-		});
-
-		assert_ok!(dispatch_as_alice(nest_in_execute(
-			innermost,
-			xcm::RECURSION_LIMIT as u32 - 1,
-			true
-		)));
+		let innermost =
+			execute_transact(execute_overweight_call(), Some(expected_error.encode().into()));
+		dispatch_as_alice(nest_in_execute(innermost, xcm::RECURSION_LIMIT as u32 - 1));
 
 		// The failed `execute_overweight` dispatch also rolled back its own `ProcessingFailed`
 		// event.
@@ -206,13 +157,7 @@ fn recursion_limit_makes_overweight_message_temporarily_unprocessable() {
 		assert_eq!(Balances::free_balance(BOB), INITIAL_BALANCE);
 
 		// The message is still in the queue and can be executed later.
-		assert_ok!(MessageQueue::execute_overweight(
-			RuntimeOrigin::signed(ALICE),
-			sender_origin(),
-			0,
-			0,
-			EXECUTE_OVERWEIGHT_LIMIT,
-		));
+		dispatch_as_alice(execute_overweight_call());
 		assert!(Balances::free_balance(BOB) > INITIAL_BALANCE);
 	});
 }
