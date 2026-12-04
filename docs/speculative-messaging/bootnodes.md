@@ -9,18 +9,16 @@ Since JAM doesn't use a DHT, this document highlights the equivalent mechanism i
 
 ## Summary
 
-Parachains publish their bootnodes in their own key-value store in the Parachain Service.
-A header under the key `bootnodes/v1` holds the chain's genesis hash, its fork ID and the number of
-bootnode slots.
-Each bootnode lives in its own slot key, `bootnodes/v1/<slot>`, as a full multiaddress ending with
-the `/p2p` suffix and a trusted flag.
+Parachains publish their bootnodes in their own key-value store in the Parachain Service: a header
+under `bootnodes/v1`, and one key per bootnode, `bootnodes/v1/<slot>`, holding a full multiaddress
+ending with the `/p2p` suffix and a trusted flag.
 
-Adding a bootnode is permissionless: anyone can add one by placing a deposit, and the new bootnode
-is untrusted.
+Anyone can add a bootnode by placing a deposit; it starts untrusted.
 Root can mark a bootnode trusted, after which only root can remove it.
 
-When nodes from other parachains need to exchange offchain messages, they read the header and the
-slots from the finalized JAM state and use the entries to connect to the target parachain's nodes.
+When nodes from other parachains need to exchange offchain messages, they subscribe to the
+header, read the slots from the finalized JAM state and use the entries to connect to the target
+parachain's nodes.
 
 ## Pallet Bootnodes
 
@@ -36,8 +34,11 @@ pub trait Config: frame_system::Config {
     /// Holds the bootnode deposits.
     type Currency: MutateHold<Self::AccountId, Reason = Self::RuntimeHoldReason>;
 
-    /// The overarching hold reason.
+    /// The overarching hold reason; the deposits are held under `HoldReason::BootnodeDeposit`.
     type RuntimeHoldReason: From<HoldReason>;
+
+    /// Receives slashed deposits, e.g. a treasury; `()` burns them.
+    type OnSlash: OnUnbalanced<CreditOf<Self>>;
 
     /// Deposit held for each bootnode, released when the bootnode is removed.
     #[pallet::constant]
@@ -47,13 +48,16 @@ pub trait Config: frame_system::Config {
     #[pallet::constant]
     type MaxBootnodes: Get<u32>;
 
-    /// Fork ID of the chain, written to the header.
+    /// Fork ID of the chain, written to the header; `None` is written as an empty fork ID.
     type ForkId: Get<Option<ForkId>>;
 }
 
 pub trait PublishKv {
     /// Apply `writes` in order: set each key to its value, or remove it with `None`. Either all
     /// writes are sent or none are; an error fails the call.
+    ///
+    /// The implementation must not let any other caller write keys starting with `bootnodes/`,
+    /// or the KV store could stop matching the pallet's storage.
     fn publish(writes: &[(&[u8], Option<&[u8]>)]) -> DispatchResult;
 }
 
@@ -75,6 +79,8 @@ pub fn remove_bootnode(origin, peer_id: PeerId)
 pub fn mark_bootnode_trusted(origin, peer_id: PeerId)
 /// Root. Removes any bootnode, trusted or not, slashing its deposit if `slash`.
 pub fn force_remove_bootnode(origin, peer_id: PeerId, slash: bool)
+/// Signed, by anyone. Rewrites the header and every slot from the pallet's storage.
+pub fn republish(origin)
 ```
 
 ### Slots
@@ -99,66 +105,78 @@ type Slots<T> = StorageMap<_, Twox64Concat, u32, Bootnode<T>>;
 type SlotOf<T> = StorageMap<_, Blake2_128Concat, PeerId, u32>;
 /// Number of bootnodes; slots `0..SlotCount` are all in use.
 type SlotCount<T> = StorageValue<_, u32, ValueQuery>;
+/// The header's `version`.
+type Version<T> = StorageValue<_, u32, ValueQuery>;
 ```
 
-A bootnode is identified by the peer ID in its address, so each peer ID has at most one slot.
-The slots are dense: a bootnode's slot can change when another bootnode is removed, so the
-extrinsics take a peer ID rather than a slot.
+Each peer ID in an address has at most one slot.
+Slots are dense, so a slot can move when another bootnode is removed; the extrinsics take a peer
+ID.
 
 `add_bootnode` with a new peer ID takes slot `SlotCount`, holds `BootnodeDeposit` from the
 caller and stores the bootnode as untrusted.
 It fails when all `MaxBootnodes` slots are in use.
 Lowering `MaxBootnodes` leaves existing slots in place, and new bootnodes are refused until
 `SlotCount` drops below it.
-The pallet writes the new slot key, then the header with the new count.
 
-`add_bootnode` with a peer ID the caller already owns reuses its slot and rewrites the slot key,
-then the header, in the KV store.
+`add_bootnode` with a peer ID the caller already owns reuses its slot and rewrites the slot key.
 This is how a failed KV write is retried.
-A re-add doesn't hold the deposit again; the caller pays only the call's weight.
-An untrusted bootnode can change its address this way.
-A trusted bootnode's address can't be changed: only root can remove a trusted bootnode, and
-changing its address would let the owner drop its trust and remove it.
+A re-add holds no further deposit.
+An untrusted bootnode can change its address this way; a trusted one can't, or its owner could
+drop the trust and remove it.
 A peer ID owned by another account is refused.
 
-`add_bootnode` checks that the bootnode agreed to be listed.
+`add_bootnode` checks that the bootnode agreed to be listed, so no one can claim a peer ID they
+don't run.
 The `signature` is the bootnode's Ed25519 signature, made with its peer ID key, over
-`b"bootnodes/v1" ‖ genesis ‖ SCALE(caller) ‖ binary address`.
-The pallet checks it on every `add_bootnode`, including re-adds, and doesn't store or publish it.
-A new address needs a new signature.
-Without the check, anyone could list a peer ID they don't run and block its operator from adding
-it.
-The caller's account is part of the payload, so after a removal no one else can re-add the
-bootnode by replaying the signature from the earlier call.
-The address is part of the payload, so the caller can't pair the peer ID with a host the
-operator didn't choose.
+`b"bootnodes/v1" ‖ genesis ‖ fork_id ‖ SCALE(caller) ‖ address`, where `‖` concatenates raw
+bytes:
+- `genesis` is the 32-byte genesis hash.
+- `fork_id` is SCALE-encoded, so it carries its length.
+- `SCALE(caller)` is the caller's account ID, e.g. 32 bytes for `AccountId32`.
+- `address` is the binary multiaddress (`address.to_vec()`) with no length prefix, produced by
+  the pallet's parser from the submitted text.
+
+The caller, address and fork ID in the payload stop another account replaying the signature after
+a removal, pairing the peer ID with a host the operator didn't choose, or replaying it on a fork
+with the same genesis.
+The pallet checks the signature on every `add_bootnode`, including re-adds, and doesn't store or
+publish it.
+Operators need a tool that signs this payload with the node key, and the pallet needs a test
+vector for it.
 
 `remove_bootnode` releases the deposit and swaps the last bootnode into the freed slot.
 It fails on a trusted bootnode.
-`force_remove_bootnode` removes any bootnode the same way.
-It releases the deposit to the owner, or slashes it when `slash` is set, so root can make filling
-the slots with throwaway keys cost the deposit.
+`force_remove_bootnode` removes any bootnode the same way, releasing the deposit or slashing it
+if `slash`.
+
+Each JAM KV key costs `49 + key length + value length` units of the parachain's state balance.
+An overwrite charges or refunds only the difference in value length, and removing a key refunds
+its whole cost.
+The Parachain Service applies a block's upward messages in order, and each refund lands before
+the next message is charged.
 
 Removing the bootnode in slot `i`, with `n` bootnodes, writes to the KV store in this order:
 1. Remove the key of slot `n - 1`.
 2. Write the moved bootnode to slot `i`, unless `i` was the last slot.
-3. Write the header with count `n - 1`, or remove it when `n - 1` is 0.
+3. Write the header with count `n - 1`; the header stays when the count reaches 0.
 
 Step 1 refunds `49 + 17 + moved value length`.
-Step 2 charges at most the moved value's length minus the removed value's, which that refund
-covers.
-Step 3 keeps the header the same size.
-So when slot `n - 1` has a key, a removal never needs more JAM balance than the parachain already
-has.
+Step 2 overwrites slot `i`, charging at most the moved value's length minus the removed value's;
+if slot `i` has no key, it creates one, costing exactly what step 1 refunded.
+With both keys present, a removal never needs more balance than the parachain has.
 
-If the add of the last bootnode failed, slot `n - 1` has no key and step 1 refunds nothing.
-Step 2 can then fail, leaving the removed bootnode in slot `i` in JAM.
-The moved bootnode's owner repairs this by re-adding it, which rewrites slot `i`.
+If a write failed earlier, slot `n - 1` or slot `i` may have no key, and step 2 can then fail.
+JAM is left with the removed bootnode still in slot `i` and without the moved bootnode.
+`republish` repairs this, and anyone can call it.
 
 `mark_bootnode_trusted` sets the trusted flag and rewrites the slot key.
-Calling it again on a trusted bootnode rewrites the key, which retries a failed write.
 
-Before storing an address, the pallet parses it and ensures it is valid:
+`republish` rewrites slots `0..SlotCount` from the pallet's storage, with a weight covering
+`MaxBootnodes` slots.
+Keys at or past `SlotCount` need no clean-up: removing a key never fails for lack of balance.
+
+Before storing an address, the pallet parses it and checks that:
 - The multiaddress follows the standard format:
   `/<ip4|ip6|dns|dns4|dns6>/<host>/tcp/<port>[/ws|/wss]/p2p/<peerId>`.
 - The port is in range 1 to 65535.
@@ -181,6 +199,8 @@ pub struct BootnodesHeader {
     fork_id: ForkId,
     /// Number of slot keys to read, `SlotCount`.
     slot_count: u32,
+    /// Incremented on every call that writes to the KV store.
+    version: u32,
 }
 
 /// Under `bootnodes/v1/` followed by the slot index as a little-endian `u32`.
@@ -201,58 +221,52 @@ The format is similar to authority discovery on DHT records and is obtained by c
 `address.to_vec()`.
 `MAX_BINARY_LEN` is 302 bytes, the longest address the validation rules allow.
 
-The header is rewritten on every add and removal.
-A runtime upgrade that changes `ForkId` leaves the header stale until then, so it should republish
-the header.
+Every call that writes to the KV store rewrites the header last, with `version` incremented,
+even when only a slot changed.
+A runtime upgrade that changes `ForkId` leaves the header stale until the next write or
+`republish`.
 
-A failed add can leave a slot below `slot_count` with no key, so readers skip missing slots.
-
-Each key costs `49 + key length + value length` units of the parachain's JAM state balance.
-An overwrite charges or refunds only the difference in value length, so an overwrite of equal
-length is free, and removing a key refunds its whole cost.
-The Parachain Service applies a block's upward messages in order, and each refund lands before
-the next message is charged.
-
-At their largest, the header costs `49 + 12 + 69 = 130` units and a slot costs
+At their largest, the header costs `49 + 12 + 73 = 134` units and a slot costs
 `49 + 17 + 305 = 371` units.
 
-`BootnodeDeposit` is an anti-spam deposit.
-It doesn't fund the parachain's JAM state balance, which the parachain keeps topped up.
-A sensible floor is the JAM cost a bootnode adds, `130 + 371 = 501` units, converted to the
-parachain's currency.
+`BootnodeDeposit` deters spam; it doesn't fund the parachain's JAM state balance.
+The parachain team must keep enough state balance in the Parachain Service to cover
+`134 + 371 × MaxBootnodes` units; a conservative deposit floor is `505` units in the parachain's
+currency, counting the header, which the chain pays for only once.
 
-Because setting a value in the KV store can fail silently with insufficient balance, the owner of
-a bootnode is responsible for checking the state in JAM and re-adding the bootnode if the write
-failed.
+A KV write that the parachain's state balance can't cover is skipped without failing the call.
+The Parachain Service records it in the parachain's JAM log as
+`InsufficientStateBalance { SetKV { key_hash } }`.
+If the write failed, the owner re-adds the bootnode or calls `republish`; failures show in JAM or
+that log.
 
-A KV write is sent as an upward message by an immediate host call, so it isn't undone if the call
-later fails.
-`PublishKv` therefore checks the block's message budget for all of a call's writes before sending
-any of them, and `publish` is the last step of each call that can fail.
-Otherwise a removal could send the deletion of the last slot, then fail and roll back the
-pallet's storage, leaving JAM without a bootnode the pallet still holds.
+A KV write is an upward message sent by an immediate host call and isn't undone if the call
+fails, so `publish` checks the whole budget, in bytes and in messages (at most 1024 per work
+report), and runs last in each call; otherwise a failed removal could delete a slot in JAM that
+the pallet still holds.
 `pallet-jam-kv` sends one message at a time, so it needs a `send_all` that checks the total first.
 
 ### Weights
 
-The deposit deters spam; the weight pays for executing the call on the parachain.
 Each call is benchmarked for its pallet storage accesses, the hold, release or slash, and up to
 three KV messages with addresses of up to `MAX_BINARY_LEN` bytes.
+`republish` is benchmarked for `MaxBootnodes + 1` writes.
 `add_bootnode` also pays for the signature check.
 The Parachain Service's gas for applying the messages is charged to the work report, not to the
 call.
 
 ## Consumers
 
-A node can read its own parachain's bootnodes and use them to bootstrap its own network.
-A reader reads the header, then the slot keys `0..slot_count`, all from the same finalized state,
-so a swap-remove between reads can't lose or duplicate an entry.
+A node reads its own parachain's bootnodes to bootstrap its network, or another parachain's for
+offchain messaging, by subscribing to that parachain's header.
+When `version` changes, it reads the slot keys `0..slot_count` from the same finalized state as
+that header, so a swap-remove between reads can't lose or duplicate an entry.
 `slot_count` is set by another parachain, so the reader caps it at its own limit.
 It skips missing slots, entries it can't decode, and duplicate peer IDs.
-If any entry is trusted, the reader ignores the untrusted ones; untrusted entries are used only
-when the chain has no trusted bootnodes.
-For offchain messaging with other parachains, a node subscribes to JAM's KV store changes,
-tracking the keys of any parachain it needs to fetch payloads from.
+If any entry is trusted, the reader ignores the untrusted ones, though it may fall back to them
+when no trusted bootnode can be dialled, depending on its use case.
+Root should keep at least two bootnodes trusted, since an offline or stale trusted set leaves
+strict readers nothing to dial.
 
 By default, addresses containing non-global (private) IP addresses are ignored on production
 networks unless the `--allow-private-ip` flag is specified.
@@ -264,8 +278,8 @@ supported protocol.
 This prevents it from polluting the target parachain's DHT.
 
 The header contains both the genesis hash and the fork ID of the target parachain.
-These values are used to generate the `/genesis/fork_id/kad` protocol name for the `Kademlia`
-instance.
+These values are used to generate the `/<genesis>/<fork_id>/kad` protocol name for the `Kademlia`
+instance, with the genesis hash in hex; an empty fork ID gives `/<genesis>/kad`.
 The multiaddresses from the slots are used to populate the routing table, ensuring that discovery
 queries use the bootnodes to find further peers on that network.
 
@@ -276,6 +290,13 @@ offchain messaging.
 
 ## Open Questions
 
+- An owner can call `remove_bootnode`, and get the deposit back, while root's
+  `force_remove_bootnode` with `slash` is still pending, e.g. in a referendum.
+  Should the deposit be released only after an unbonding delay, during which root can still slash?
+- A trusted bootnode can't change its address without root removing it and marking it trusted
+  again.
+  Should a trusted bootnode be able to change its address and stay trusted, perhaps as part of
+  allowing several addresses per peer ID?
 - Each peer ID has one slot with one address, so an operator can't publish both a `/tcp` and a
   `/wss` address for the same node.
   Should a slot hold several addresses for one peer ID?
@@ -291,9 +312,7 @@ offchain messaging.
   to be close to a bootnode's JAM cost rather than a large deterrent.
 - **Kademlia-style eviction of untrusted bootnodes.**
   When the slots are full, keep the bootnodes whose peer IDs are closest by XOR distance.
-  In Kademlia each node measures distance from its own peer ID, so every routing table differs,
-  and peers are kept only while they answer.
-  The slot list is one list shared by every reader, so there is no peer ID to measure from.
+  Kademlia measures from each node's own peer ID and keeps only live peers; the slot list is
+  shared by every reader, and the pallet can't check liveness.
   A fixed reference, such as a hash of the genesis and fork ID, doesn't help: Ed25519 keys are
   free, so an attacker can generate peer IDs close to it and evict real bootnodes.
-  The pallet also can't check whether a peer is alive.
