@@ -2830,6 +2830,99 @@ mod enter {
 			);
 		});
 	}
+
+	#[test]
+	fn v2_candidate_backed_by_group_of_another_core_is_filtered() {
+		// Para 0 has cores 0, 1 and 2, para 1 has core 3.
+		let make_scenario = || {
+			make_inherent_data(TestConfig {
+				dispute_statements: BTreeMap::new(),
+				dispute_sessions: vec![],
+				backed_and_concluding: [(0, 2), (1, 2)].into_iter().collect(),
+				num_validators_per_core: 2,
+				code_upgrade: None,
+				elastic_paras: [(0, 3)].into_iter().collect(),
+				unavailable_cores: vec![],
+				descriptor_version: CandidateDescriptorVersionConfig::V2,
+				approved_peer_signal: None,
+				// Move the candidate backed by the group of core 1 to core 2.
+				candidate_modifier: Some(|mut candidate: CommittedCandidateReceiptV2| {
+					if candidate.descriptor.core_index() == Some(CoreIndex(1)) {
+						candidate.descriptor.set_core_index(CoreIndex(2));
+						candidate.commitments.upward_messages.truncate(0);
+						candidate
+							.commitments
+							.upward_messages
+							.force_push(polkadot_primitives::UMP_SEPARATOR);
+						candidate.commitments.upward_messages.force_push(
+							UMPSignal::SelectCore(CoreSelector(2), ClaimQueueOffset(0)).encode(),
+						);
+					}
+					candidate
+				}),
+			})
+			.data
+		};
+
+		new_test_ext(default_config()).execute_with(|| {
+			let unfiltered = make_scenario();
+			assert_eq!(unfiltered.backed_candidates.len(), 4);
+
+			// Second candidate of para 0 has core 2 in the descriptor, but core 1 injected.
+			let mismatched = &unfiltered.backed_candidates[1];
+			assert_eq!(mismatched.descriptor().para_id(), ParaId::from(0));
+			assert_eq!(mismatched.descriptor().version(), CandidateDescriptorVersion::V2);
+			assert_eq!(mismatched.descriptor().core_index(), Some(CoreIndex(2)));
+			let (validator_indices, injected_core_index) =
+				mismatched.validator_indices_and_core_index();
+			assert_eq!(injected_core_index, Some(CoreIndex(1)));
+			assert_eq!(validator_indices.len(), 2);
+
+			// The two cores are served by different backing groups.
+			let now = frame_system::Pallet::<Test>::block_number();
+			assert_ne!(
+				Scheduler::group_assigned_to_core(CoreIndex(1), now).unwrap(),
+				Scheduler::group_assigned_to_core(CoreIndex(2), now).unwrap()
+			);
+
+			let mut inherent_data = InherentData::new();
+			inherent_data.put_data(PARACHAINS_INHERENT_IDENTIFIER, &unfiltered).unwrap();
+
+			// The mismatched candidate and it's descendant are dropped, the rest are not affected.
+			let filtered = Pallet::<Test>::create_inherent_inner(&inherent_data).unwrap();
+			assert_eq!(
+				filtered.backed_candidates,
+				vec![
+					unfiltered.backed_candidates[0].clone(),
+					unfiltered.backed_candidates[3].clone()
+				]
+			);
+			assert_eq!(filtered.bitfields, unfiltered.bitfields);
+
+			// The filtered inherent is accepted.
+			Pallet::<Test>::enter(frame_system::RawOrigin::None.into(), filtered).unwrap();
+
+			let occupied_cores = |para_id: u32| {
+				inclusion::PendingAvailability::<Test>::get(ParaId::from(para_id))
+					.unwrap()
+					.into_iter()
+					.map(|c| c.core_occupied())
+					.collect::<Vec<_>>()
+			};
+			assert_eq!(occupied_cores(0), vec![CoreIndex(0)]);
+			assert_eq!(occupied_cores(1), vec![CoreIndex(3)]);
+		});
+
+		// A block containing the mismatched candidate is still invalid.
+		new_test_ext(default_config()).execute_with(|| {
+			let unfiltered = make_scenario();
+			let dispatch_error =
+				Pallet::<Test>::enter(frame_system::RawOrigin::None.into(), unfiltered)
+					.unwrap_err()
+					.error;
+			assert_eq!(dispatch_error, Error::<Test>::InherentDataFilteredDuringExecution.into());
+		});
+	}
 }
 
 fn default_header() -> polkadot_primitives::Header {
