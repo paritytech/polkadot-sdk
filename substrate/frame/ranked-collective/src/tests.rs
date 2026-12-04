@@ -712,3 +712,31 @@ fn tally_approval_does_not_overflow() {
 	let tally: TallyOf<Test> = Tally::from_parts(1, Votes::MAX, Votes::MAX);
 	assert_eq!(tally.approval(0), Perbill::from_rational(1u32, 2));
 }
+
+#[test]
+fn try_state_index_reports_broken_id_index_pair() {
+	ExtBuilder::default().build_and_execute(|| {
+		assert_ok!(Club::add_member(RuntimeOrigin::root(), 1));
+		assert_ok!(Club::do_try_state());
+
+		// `IndexToId` entry missing: report, not panic.
+		let index = IdToIndex::<Test>::get(0, 1).expect("member has an index");
+		IndexToId::<Test>::remove(0, index);
+		assert_eq!(
+			Club::do_try_state(),
+			Err(DispatchError::Other("`IdToIndex` entry has no matching `IndexToId` entry"))
+		);
+
+		// Entry present but maps to a different account.
+		IndexToId::<Test>::insert(0, index, 2u64);
+		assert_eq!(
+			Club::do_try_state(),
+			Err(DispatchError::Other(
+				"`Member` in storage of `IdToIndex` should be the same as `Member` in `IndexToId`."
+			))
+		);
+
+		// Restore for the post-test invariant check.
+		IndexToId::<Test>::insert(0, index, 1u64);
+	});
+}
