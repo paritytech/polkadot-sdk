@@ -196,36 +196,44 @@ pub mod pallet {
 			let origin = SystemOrigin::None;
 			let meta_tx_size = meta_tx.encoded_size();
 			ensure!(meta_tx_size <= meta_tx_encoded_len as usize, Error::<T>::InvalidLength);
-			// `info` with worst-case call weight and extension weight.
-			let info = {
-				let mut info = meta_tx.call.get_dispatch_info();
-				info.extension_weight = meta_tx.extension.weight(&meta_tx.call);
-				info
-			};
-			// dispatch the meta transaction.
-			let meta_dispatch_res = meta_tx
-				.extension
-				.dispatch_transaction(
-					origin.into(),
-					meta_tx.call,
-					&info,
-					meta_tx_size,
-					meta_tx.extension_version,
+			frame_support::dispatch::with_nested_reweighing(|reweighing| {
+				// The extensions need the weight of the call before it is dispatched, so the
+				// meta transaction cannot be dispatched without weighing it.
+				ensure!(reweighing.is_within_limit(), DispatchError::Exhausted);
+				// `info` with worst-case call weight and extension weight.
+				let info = {
+					let mut info = meta_tx.call.get_dispatch_info();
+					info.extension_weight = meta_tx.extension.weight(&meta_tx.call);
+					info
+				};
+				// dispatch the meta transaction.
+				let meta_dispatch_res = meta_tx
+					.extension
+					.dispatch_transaction(
+						origin.into(),
+						meta_tx.call,
+						&info,
+						meta_tx_size,
+						meta_tx.extension_version,
+					)
+					.map_err(Error::<T>::from)?;
+
+				Self::deposit_event(Event::Dispatched { result: meta_dispatch_res });
+
+				// meta weight after possible refunds.
+				let meta_weight = meta_dispatch_res
+					.map_or_else(|err| err.post_info.actual_weight, |info| info.actual_weight)
+					.unwrap_or(info.total_weight());
+
+				Ok((
+					Some(
+						T::WeightInfo::bare_dispatch(meta_tx_size as u32)
+							.saturating_add(meta_weight),
+					),
+					true.into(),
 				)
-				.map_err(Error::<T>::from)?;
-
-			Self::deposit_event(Event::Dispatched { result: meta_dispatch_res });
-
-			// meta weight after possible refunds.
-			let meta_weight = meta_dispatch_res
-				.map_or_else(|err| err.post_info.actual_weight, |info| info.actual_weight)
-				.unwrap_or(info.total_weight());
-
-			Ok((
-				Some(T::WeightInfo::bare_dispatch(meta_tx_size as u32).saturating_add(meta_weight)),
-				true.into(),
-			)
-				.into())
+					.into())
+			})
 		}
 	}
 

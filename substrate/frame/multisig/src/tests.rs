@@ -141,6 +141,8 @@ impl Contains<RuntimeCall> for TestBaseCallFilter {
 		match *c {
 			RuntimeCall::Balances(_) => true,
 			RuntimeCall::ReentrancyMock(_) => true,
+			// Multisig calls can be nested in each other.
+			RuntimeCall::Multisig(_) => true,
 			// Needed for benchmarking
 			RuntimeCall::System(frame_system::Call::remark { .. }) => true,
 			_ => false,
@@ -1796,5 +1798,142 @@ fn as_multi_errors_report_weight() {
 		.unwrap_err();
 		assert_eq!(error.error, Error::<Test>::MaxWeightTooLow.into());
 		assert_eq!(error.post_info.actual_weight, Some(Multisig::as_multi_weight(2, call_len)));
+	});
+}
+
+/// Runs `f` with the limit of nested re-weighing already used up.
+fn beyond_the_reweighing_limit<R>(f: impl FnOnce() -> R) -> R {
+	fn nested<R>(levels: u32, f: impl FnOnce() -> R) -> R {
+		if levels == 0 {
+			return f();
+		}
+		frame::deps::frame_support::dispatch::with_nested_reweighing(|_| nested(levels - 1, f))
+	}
+	nested(frame::deps::frame_support::dispatch::MAX_NESTED_REWEIGHING, f)
+}
+
+#[test]
+fn as_multi_threshold_1_nested_beyond_the_limit_is_dispatched() {
+	new_test_ext().execute_with(|| {
+		let multi = Multisig::multi_account_id(&[1, 2][..], 1);
+		assert_ok!(Balances::transfer_allow_death(RuntimeOrigin::signed(1), multi, 5));
+		let limit = frame::deps::frame_support::dispatch::MAX_NESTED_REWEIGHING;
+
+		// `batch`-like nesting is not available in this mock, so the outer levels are entered
+		// directly: the innermost call still runs.
+		assert_ok!(beyond_the_reweighing_limit(|| {
+			Multisig::as_multi_threshold_1(RuntimeOrigin::signed(1), vec![2], call_transfer(6, 3))
+		}));
+		assert_eq!(Balances::free_balance(6), 3);
+
+		// The same through real nesting, one level beyond the limit.
+		let nested = (0..=limit).fold(*call_remark(10), |inner, _| {
+			RuntimeCall::Multisig(Call::as_multi_threshold_1 {
+				other_signatories: vec![2],
+				call: Box::new(inner),
+			})
+		});
+		assert_ok!(nested.dispatch(RuntimeOrigin::signed(1)));
+		let executed = System::events()
+			.into_iter()
+			.filter(|record| {
+				matches!(
+					record.event,
+					RuntimeEvent::Multisig(Event::MultisigExecuted { result: Ok(()), .. })
+				)
+			})
+			.count();
+		assert_eq!(executed as u32, 1 + limit + 1);
+	});
+}
+
+#[test]
+fn as_multi_threshold_1_beyond_the_limit_refunds_only_when_the_call_reports_weight() {
+	new_test_ext().execute_with(|| {
+		// `remark` reports no weight. Within the limit it is weighed, so the weight is known.
+		let call = call_remark(10);
+		let call_len = call.encoded_size() as u32;
+		let call_weight = call.get_dispatch_info().call_weight;
+		let post_info =
+			Multisig::as_multi_threshold_1(RuntimeOrigin::signed(1), vec![2], call.clone())
+				.unwrap();
+		assert_eq!(
+			post_info.actual_weight,
+			Some(threshold_1_overhead(call_len).saturating_add(call_weight))
+		);
+
+		// Beyond the limit it is not weighed: nothing is reported, so nothing is refunded.
+		let post_info = beyond_the_reweighing_limit(|| {
+			Multisig::as_multi_threshold_1(RuntimeOrigin::signed(1), vec![2], call)
+		})
+		.unwrap();
+		assert_eq!(post_info.actual_weight, None);
+
+		// A call that reports its weight is refunded at any depth. A nested
+		// `as_multi_threshold_1` within the limit is such a call.
+		let reporting = Box::new(RuntimeCall::Multisig(Call::as_multi_threshold_1 {
+			other_signatories: vec![2],
+			call: call_remark(10),
+		}));
+		let reporting_len = reporting.encoded_size() as u32;
+		let multi = Multisig::multi_account_id(&[1, 2][..], 1);
+		let inner_weight = reporting.clone().dispatch(RuntimeOrigin::signed(multi)).unwrap();
+		let limit = frame::deps::frame_support::dispatch::MAX_NESTED_REWEIGHING;
+		assert!(limit >= 2);
+		let post_info =
+			Multisig::as_multi_threshold_1(RuntimeOrigin::signed(1), vec![2], reporting).unwrap();
+		assert_eq!(
+			post_info.actual_weight,
+			Some(
+				threshold_1_overhead(reporting_len)
+					.saturating_add(inner_weight.actual_weight.unwrap())
+			)
+		);
+	});
+}
+
+#[test]
+fn completing_as_multi_beyond_the_limit_still_checks_max_weight() {
+	new_test_ext().execute_with(|| {
+		let multi = Multisig::multi_account_id(&[1, 2, 3][..], 2);
+		assert_ok!(Balances::transfer_allow_death(RuntimeOrigin::signed(1), multi, 5));
+		let call = call_transfer(6, 3);
+		let call_weight = call.get_dispatch_info().call_weight;
+		assert_ok!(Multisig::as_multi(
+			RuntimeOrigin::signed(1),
+			2,
+			vec![2, 3],
+			None,
+			call.clone(),
+			Weight::zero()
+		));
+
+		let error = beyond_the_reweighing_limit(|| {
+			Multisig::as_multi(
+				RuntimeOrigin::signed(2),
+				2,
+				vec![1, 3],
+				Some(now()),
+				call.clone(),
+				Weight::zero(),
+			)
+		})
+		.unwrap_err();
+		assert_eq!(error.error, Error::<Test>::MaxWeightTooLow.into());
+
+		let post_info = beyond_the_reweighing_limit(|| {
+			Multisig::as_multi(
+				RuntimeOrigin::signed(2),
+				2,
+				vec![1, 3],
+				Some(now()),
+				call,
+				call_weight,
+			)
+		})
+		.unwrap();
+		assert_eq!(Balances::free_balance(6), 3);
+		// The call was weighed, so the weight used is reported.
+		assert!(post_info.actual_weight.is_some());
 	});
 }

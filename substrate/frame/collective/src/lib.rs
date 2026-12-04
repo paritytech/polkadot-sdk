@@ -931,24 +931,32 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 	) -> Result<(u32, DispatchResultWithPostInfo), DispatchError> {
 		let proposal_len = proposal.encoded_size();
 		ensure!(proposal_len <= length_bound as usize, Error::<T, I>::WrongProposalLength);
-		let proposal_weight = proposal.get_dispatch_info().call_weight;
-		ensure!(
-			proposal_weight.all_lte(T::MaxProposalWeight::get()),
-			Error::<T, I>::WrongProposalWeight
-		);
+		// Weighing the proposal and dispatching it count as one level of nested re-weighing. The
+		// weight is checked against `MaxProposalWeight` at any nesting depth, so the proposal is
+		// weighed even beyond the limit.
+		frame_support::dispatch::with_nested_reweighing(|_| {
+			let proposal_weight = proposal.get_dispatch_info().call_weight;
+			ensure!(
+				proposal_weight.all_lte(T::MaxProposalWeight::get()),
+				Error::<T, I>::WrongProposalWeight
+			);
 
-		let proposal_hash = Self::proposal_hash(&proposal, threshold);
-		// A `ProposalProvider` (e.g. pallet-alliance) can store a motion with `threshold < 2`
-		// through `do_propose_proposed`, so the same identity may still be live here.
-		ensure!(!<ProposalOf<T, I>>::contains_key(proposal_hash), Error::<T, I>::DuplicateProposal);
+			let proposal_hash = Self::proposal_hash(&proposal, threshold);
+			// A `ProposalProvider` (e.g. pallet-alliance) can store a motion with `threshold < 2`
+			// through `do_propose_proposed`, so the same identity may still be live here.
+			ensure!(
+				!<ProposalOf<T, I>>::contains_key(proposal_hash),
+				Error::<T, I>::DuplicateProposal
+			);
 
-		let seats = Members::<T, I>::get().len() as MemberCount;
-		let result = proposal.dispatch(RawOrigin::Members(1, seats).into());
-		Self::deposit_event(Event::Executed {
-			proposal_hash,
-			result: result.map(|_| ()).map_err(|e| e.error),
-		});
-		Ok((proposal_len as u32, result))
+			let seats = Members::<T, I>::get().len() as MemberCount;
+			let result = proposal.dispatch(RawOrigin::Members(1, seats).into());
+			Self::deposit_event(Event::Executed {
+				proposal_hash,
+				result: result.map(|_| ()).map_err(|e| e.error),
+			});
+			Ok((proposal_len as u32, result))
+		})
 	}
 
 	/// Add a new proposal to be voted.

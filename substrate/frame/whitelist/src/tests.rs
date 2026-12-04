@@ -1280,3 +1280,31 @@ fn dispatch_with_preimage_errors_report_weight() {
 		);
 	});
 }
+
+#[test]
+fn dispatch_with_preimage_beyond_the_reweighing_limit_dispatches_without_refund() {
+	new_test_ext().execute_with(|| {
+		/// Runs `f` with `levels` levels of nested re-weighing already in use.
+		fn nested<R>(levels: u32, f: impl FnOnce() -> R) -> R {
+			if levels == 0 {
+				return f();
+			}
+			frame::deps::frame_support::dispatch::with_nested_reweighing(|_| nested(levels - 1, f))
+		}
+
+		let call = remark_call(100);
+		let call_hash = <Test as frame_system::Config>::Hashing::hash_of(&call);
+		assert_ok!(Whitelist::whitelist_call(RuntimeOrigin::root(), call_hash));
+
+		let post_info = nested(frame::deps::frame_support::dispatch::MAX_NESTED_REWEIGHING, || {
+			Whitelist::dispatch_whitelisted_call_with_preimage(RuntimeOrigin::root(), call)
+		})
+		.unwrap();
+		// The call was not weighed and reports no weight, so nothing is refunded.
+		assert_eq!(post_info.actual_weight, None);
+
+		// The call was dispatched and cleaned up.
+		assert!(!crate::WhitelistedCall::<Test>::contains_key(call_hash));
+		assert!(!Preimage::is_requested(&call_hash));
+	});
+}

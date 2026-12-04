@@ -2176,3 +2176,28 @@ fn propose_execute_is_not_blocked_by_a_motion_with_another_threshold() {
 		}));
 	});
 }
+
+#[test]
+fn propose_execute_beyond_the_reweighing_limit_works() {
+	ExtBuilder::default().build_and_execute(|| {
+		/// Runs `f` with `levels` levels of nested re-weighing already in use.
+		fn nested<R>(levels: u32, f: impl FnOnce() -> R) -> R {
+			if levels == 0 {
+				return f();
+			}
+			frame_support::dispatch::with_nested_reweighing(|_| nested(levels - 1, f))
+		}
+
+		let proposal = make_proposal(42);
+		let len = proposal.using_encoded(|p| p.len() as u32);
+		let hash = Collective::proposal_hash(&proposal, 1);
+		assert_ok!(nested(frame_support::dispatch::MAX_NESTED_REWEIGHING, || {
+			Collective::propose(RuntimeOrigin::signed(1), 1, Box::new(proposal), len)
+		}));
+		// The proposal was dispatched: it fails by itself, since a remark needs a signed origin.
+		System::assert_has_event(RuntimeEvent::Collective(CollectiveEvent::Executed {
+			proposal_hash: hash,
+			result: Err(DispatchError::BadOrigin),
+		}));
+	});
+}
