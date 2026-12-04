@@ -469,6 +469,11 @@ pub mod pallet {
 		/// work. We allow child-bounty curator and T::RejectOrigin to execute
 		/// this call irrespective of the parent bounty state.
 		///
+		/// In `PendingPayout` state, the child-bounty curator and other signed
+		/// origins cannot unassign: only `RejectOrigin`, in any parent bounty
+		/// state, or the curator of an active parent bounty can, and the
+		/// curator deposit is slashed.
+		///
 		/// If this function is called by the `RejectOrigin` or the
 		/// parent bounty curator, we assume that the child-bounty curator is
 		/// malicious or inactive. As a result, child-bounty curator deposit is
@@ -576,11 +581,13 @@ pub mod pallet {
 							}
 						},
 						ChildBountyStatus::PendingPayout { ref curator, .. } => {
-							let (parent_curator, _) = Self::ensure_bounty_active(parent_bounty_id)?;
-							ensure!(
-								maybe_sender.map_or(true, |sender| parent_curator == sender),
-								BadOrigin,
-							);
+							// `RejectOrigin` skips the parent check, so it can still unassign
+							// after the parent bounty leaves the active state.
+							if let Some(sender) = maybe_sender {
+								let (parent_curator, _) =
+									Self::ensure_bounty_active(parent_bounty_id)?;
+								ensure!(parent_curator == sender, BadOrigin);
+							}
 							slash_curator(curator, &mut child_bounty.curator_deposit);
 							// Continue to change child-bounty status below.
 						},
@@ -773,7 +780,8 @@ pub mod pallet {
 		/// unreserved.
 		///
 		/// If the state of child-bounty is `PendingPayout`, call fails &
-		/// returns `PendingPayout` error.
+		/// returns `PendingPayout` error. Unassign the child-bounty curator
+		/// first with `unassign_curator`.
 		///
 		/// For the origin other than T::RejectOrigin, parent bounty must be in
 		/// active state, for this child-bounty call to work. For origin
