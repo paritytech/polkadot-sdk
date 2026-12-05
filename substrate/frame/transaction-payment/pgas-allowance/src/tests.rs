@@ -276,3 +276,53 @@ fn skip_pgas_always_delegates_to_inner() {
 			assert_eq!(Assets::balance(PGAS_ASSET_ID, ALICE), pgas_initial);
 		});
 }
+
+/// A tip cannot be paid in PGAS: even with enough PGAS the inner extension charges fee and tip in
+/// native, and the tip raises the priority.
+#[test]
+fn tipped_transaction_uses_inner() {
+	let native_initial = 1_000;
+	let pgas_initial = 1_000;
+	let tip = 5;
+	ExtBuilder::default()
+		.with_native(vec![(ALICE, native_initial)])
+		.with_pgas(vec![(ALICE, pgas_initial)])
+		.build()
+		.execute_with(|| {
+			let call = pgas_call();
+			let len = 10;
+			let info = info_from_weight(Weight::from_parts(7, 0));
+			let fee =
+				pallet_transaction_payment::Pallet::<Runtime>::compute_fee(len as u32, &info, tip);
+
+			let priority = |tip| {
+				ChargePGAS::<Runtime, _>::from(ChargeTransactionPayment::<Runtime>::from(tip))
+					.validate_only(
+						Some(ALICE).into(),
+						&call,
+						&info,
+						len,
+						sp_runtime::transaction_validity::TransactionSource::External,
+						0,
+					)
+					.unwrap()
+					.0
+					.priority
+			};
+			assert!(priority(tip) > priority(0));
+
+			let ext = ChargePGAS::from(ChargeTransactionPayment::<Runtime>::from(tip));
+			let (pre, _) =
+				ext.validate_and_prepare(Some(ALICE).into(), &call, &info, len, 0).unwrap();
+			assert_ok!(<Ext as TransactionExtension<RuntimeCall>>::post_dispatch_details(
+				pre,
+				&info,
+				&default_post_info(),
+				len,
+				&Ok(()),
+			));
+
+			assert_eq!(Balances::free_balance(ALICE), native_initial - fee);
+			assert_eq!(Assets::balance(PGAS_ASSET_ID, ALICE), pgas_initial);
+		});
+}

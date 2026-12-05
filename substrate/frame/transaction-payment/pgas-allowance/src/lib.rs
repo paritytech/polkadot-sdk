@@ -15,13 +15,16 @@
 
 //! # Gas Allowance Pallet
 //!
-//! Provides the [`ChargePGAS`] transaction extension. When a signed transaction dispatching a
-//! call that passes [`Config::CallFilter`] is submitted by an account holding at least the
-//! required fee in the PGAS asset, the fee is withdrawn as a [`fungibles::Credit`] held in the
-//! extension's `Pre`. Any unused portion is refunded from that credit in `post_dispatch`; the
-//! remainder is dropped, which burns the consumed fee via `OnDropCredit`. A
+//! Provides the [`ChargePGAS`] transaction extension. When a signed transaction without a tip,
+//! dispatching a call that passes [`Config::CallFilter`], is submitted by an account holding at
+//! least the required fee in the PGAS asset, the fee is withdrawn as a [`fungibles::Credit`] held
+//! in the extension's `Pre`. Any unused portion is refunded from that credit in `post_dispatch`;
+//! the remainder is dropped, which burns the consumed fee via `OnDropCredit`. A
 //! [`Event::PGASFeePaid`] event is emitted mirroring
 //! [`pallet_transaction_payment::Event::TransactionFeePaid`] so PGAS fee payments are observable.
+//!
+//! Tips cannot be paid in PGAS: a transaction with a non-zero tip is handled by the wrapped
+//! extension.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
@@ -43,7 +46,7 @@ use frame_support::{
 	weights::Weight,
 };
 use frame_system::pallet_prelude::OriginFor;
-use pallet_transaction_payment::ChargeTransactionPayment;
+use pallet_transaction_payment::{ChargeTransactionPayment, TransactionTip};
 use scale_info::{StaticTypeInfo, TypeInfo};
 use sp_runtime::{
 	traits::{
@@ -115,9 +118,9 @@ pub mod pallet {
 	}
 }
 
-/// Transaction extension that charges transaction fees in PGAS when the caller holds enough and
-/// the dispatched call passes [`Config::CallFilter`]. Otherwise it delegates to the wrapped
-/// extension `S`.
+/// Transaction extension that charges transaction fees in PGAS when the caller holds enough, the
+/// dispatched call passes [`Config::CallFilter`] and the transaction has no tip. Otherwise it
+/// delegates to the wrapped extension `S`.
 #[derive(Encode, Decode, DecodeWithMemTracking, Clone, Eq, PartialEq)]
 pub struct ChargePGAS<T, S> {
 	inner: S,
@@ -186,7 +189,7 @@ pub enum Pre<InnerPre, T: Config> {
 		/// (`charge_pgas`), returned to the caller in `post_dispatch`.
 		weight_refund: Weight,
 	},
-	/// Inner extension was used (filter miss, unsigned, or caller lacked PGAS).
+	/// Inner extension was used (tip, filter miss, unsigned, or caller lacked PGAS).
 	Inner {
 		/// `Pre` produced by the inner extension, forwarded to its `post_dispatch`.
 		inner: InnerPre,
@@ -195,9 +198,9 @@ pub enum Pre<InnerPre, T: Config> {
 	},
 }
 
-impl<T: Config + Send + Sync, S: TransactionExtension<T::RuntimeCall>>
-	TransactionExtension<T::RuntimeCall> for ChargePGAS<T, S>
+impl<T: Config + Send + Sync, S> TransactionExtension<T::RuntimeCall> for ChargePGAS<T, S>
 where
+	S: TransactionExtension<T::RuntimeCall> + TransactionTip<BalanceOf<T>>,
 	T::RuntimeCall: Dispatchable<Info = DispatchInfo, PostInfo = PostDispatchInfo>,
 	BalanceOf<T>: Send + Sync,
 	AssetIdOf<T>: Send + Sync,
@@ -239,9 +242,10 @@ where
 		inherited_implication: &impl Implication,
 		source: TransactionSource,
 	) -> ValidateResult<Self::Val, T::RuntimeCall> {
-		// PGAS path: signed origin, call passes the filter, and caller holds at least `fee`.
-		// Skipped entirely when the extension was constructed with `new_skip_pgas`.
+		// PGAS path: no tip, signed origin, call passes the filter, and caller holds at least
+		// `fee`. Skipped entirely when the extension was constructed with `new_skip_pgas`.
 		if !self.skip_pgas &&
+			self.inner.transaction_tip().is_zero() &&
 			let Some(who) = origin.as_system_origin_signer().cloned() &&
 			T::CallFilter::contains(call)
 		{
@@ -315,8 +319,8 @@ where
 			},
 			Val::Inner(val) => {
 				let extra_refund = if !self.skip_pgas && T::CallFilter::contains(call) {
-					// Filter matched, but likely the caller didn't hold enough PGAS, so we fell
-					// back to `S`.
+					// Filter matched, but the transaction has a tip or the caller likely didn't
+					// hold enough PGAS, so we fell back to `S`.
 					let reserved = charge_pgas.max(inner_weight.saturating_add(charge_pgas_skip));
 					let consumed = if origin.as_system_origin_signer().is_some() {
 						inner_weight.saturating_add(charge_pgas_skip)
