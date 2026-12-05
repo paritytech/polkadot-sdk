@@ -1959,6 +1959,93 @@ fn fails_to_schedule_task_in_the_past() {
 }
 
 #[test]
+fn failed_schedule_drops_noted_preimage() {
+	new_test_ext().execute_with(|| {
+		System::run_to_block::<AllPalletsWithSystem>(2);
+
+		// A call large enough that `StorePreimage::bound` notes it as a preimage instead of
+		// keeping it inline.
+		let call = RuntimeCall::System(frame_system::Call::remark { remark: vec![0u8; 1024] });
+		let bounded = Preimage::bound(call).unwrap();
+		assert!(bounded.lookup_needed(), "the call must be noted as a preimage");
+		// `bound` has already noted the preimage.
+		assert!(Preimage::have(&bounded));
+
+		// Fails in `resolve_time` since the target block is in the past. `assert_noop!` cannot
+		// be used here since the failure deliberately mutates storage by dropping the noted
+		// preimage.
+		assert_err!(
+			Scheduler::do_schedule(DispatchTime::At(1), None, 127, root(), bounded.clone()),
+			Error::<Test>::TargetBlockNumberInPast,
+		);
+		assert!(
+			!Preimage::have(&bounded),
+			"a failed schedule must drop the preimage noted by `bound`"
+		);
+
+		// Fails in `do_schedule_named` since the id is already taken.
+		let call = RuntimeCall::System(frame_system::Call::remark { remark: vec![1u8; 1024] });
+		let bounded = Preimage::bound(call).unwrap();
+		assert_ok!(Scheduler::do_schedule_named(
+			[1u8; 32],
+			DispatchTime::At(4),
+			None,
+			127,
+			root(),
+			bounded.clone(),
+		));
+		let duplicate = Preimage::bound(RuntimeCall::System(frame_system::Call::remark {
+			remark: vec![2u8; 1024],
+		}))
+		.unwrap();
+		assert!(Preimage::have(&duplicate));
+		assert_err!(
+			Scheduler::do_schedule_named(
+				[1u8; 32],
+				DispatchTime::At(4),
+				None,
+				127,
+				root(),
+				duplicate.clone()
+			),
+			Error::<Test>::FailedToSchedule,
+		);
+		assert!(
+			!Preimage::have(&duplicate),
+			"a failed named schedule must drop the preimage noted by `bound`"
+		);
+		// The preimage of the successfully scheduled task must still be available.
+		assert!(Preimage::have(&bounded));
+
+		// Fails in `place_task` since the agenda at the target block is full.
+		let call = RuntimeCall::System(frame_system::Call::remark { remark: vec![3u8; 1024] });
+		let bounded = Preimage::bound(call).unwrap();
+		for i in 0..<Test as Config>::MaxScheduledPerBlock::get() {
+			assert_ok!(Scheduler::do_schedule(
+				DispatchTime::At(5),
+				None,
+				127,
+				root(),
+				Preimage::bound(RuntimeCall::Logger(LoggerCall::log {
+					i,
+					weight: Weight::from_parts(10, 0),
+				}))
+				.unwrap(),
+			));
+		}
+		assert!(Preimage::have(&bounded));
+		assert_err!(
+			Scheduler::do_schedule(DispatchTime::At(5), None, 127, root(), bounded.clone()),
+			DispatchError::Exhausted,
+		);
+		assert!(
+			!Preimage::have(&bounded),
+			"a failed schedule must drop the preimage noted by `bound`"
+		);
+	});
+}
+
+#[test]
 fn should_use_origin() {
 	new_test_ext().execute_with(|| {
 		let call = Box::new(RuntimeCall::Logger(LoggerCall::log {
