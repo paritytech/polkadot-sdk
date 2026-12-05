@@ -22465,72 +22465,6 @@ dependencies = [
 
 [[package]]
 name = "sc-network"
-<<<<<<< HEAD
-=======
-version = "0.34.0"
-dependencies = [
- "array-bytes 6.2.2",
- "assert_matches",
- "async-channel 1.9.0",
- "async-trait",
- "asynchronous-codec 0.6.2",
- "bytes",
- "cid",
- "criterion",
- "either",
- "fnv",
- "futures",
- "futures-timer",
- "hmac 0.12.1",
- "ip_network",
- "libp2p",
- "linked_hash_set",
- "litep2p 0.18.0",
- "log",
- "mockall 0.13.1",
- "multistream-select",
- "p256",
- "parity-scale-codec",
- "parking_lot 0.12.5",
- "partial_sort",
- "pin-project",
- "rand 0.8.8",
- "rustls 0.23.31",
- "sc-block-builder",
- "sc-client-api 28.0.0",
- "sc-network-common 0.33.0",
- "sc-network-types 0.10.0",
- "sc-utils 14.0.0",
- "schnellru",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "smallvec",
- "sp-arithmetic 23.0.0",
- "sp-blockchain 28.0.0",
- "sp-consensus 0.32.0",
- "sp-core 28.0.0",
- "sp-panic-handler 13.0.0",
- "sp-runtime 31.0.1",
- "sp-tracing 16.0.0",
- "substrate-prometheus-endpoint 0.17.0",
- "substrate-test-runtime",
- "substrate-test-runtime-client",
- "tempfile",
- "thiserror 1.0.65",
- "tokio",
- "tokio-stream",
- "tokio-util",
- "unsigned-varint 0.7.2",
- "void",
- "wasm-timer",
- "x509-cert",
- "zeroize",
-]
-
-[[package]]
-name = "sc-network"
->>>>>>> a15fe6f (network/webrtc: Contain panics coming from `str0m` (#13925))
 version = "0.58.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bff47fd4bc5d61c2d7c173e24e3d59dab4523790075ca64f58fbc1808b5f2491"
@@ -22601,7 +22535,7 @@ dependencies = [
  "ip_network",
  "libp2p",
  "linked_hash_set",
- "litep2p 0.17.0",
+ "litep2p 0.18.0",
  "log",
  "mockall 0.13.1",
  "multistream-select",
@@ -22626,6 +22560,7 @@ dependencies = [
  "sp-blockchain 48.0.0",
  "sp-consensus 0.51.0",
  "sp-core 44.0.0",
+ "sp-panic-handler 13.0.0",
  "sp-runtime 50.0.0",
  "sp-tracing 16.0.0",
  "substrate-prometheus-endpoint 0.17.0",
@@ -22866,30 +22801,6 @@ dependencies = [
 
 [[package]]
 name = "sc-network-types"
-<<<<<<< HEAD
-=======
-version = "0.10.0"
-dependencies = [
- "bs58",
- "bytes",
- "ed25519-dalek",
- "libp2p-identity",
- "libp2p-kad",
- "litep2p 0.18.0",
- "log",
- "multiaddr",
- "multihash",
- "quickcheck",
- "rand 0.8.8",
- "serde",
- "serde_with",
- "thiserror 1.0.65",
- "zeroize",
-]
-
-[[package]]
-name = "sc-network-types"
->>>>>>> a15fe6f (network/webrtc: Contain panics coming from `str0m` (#13925))
 version = "0.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "afe1512c3ba581b8e219fb3f9c4cb5ff607c2899a6898ba50f552661e3f74778"
@@ -22919,7 +22830,7 @@ dependencies = [
  "ed25519-dalek",
  "libp2p-identity",
  "libp2p-kad",
- "litep2p 0.17.0",
+ "litep2p 0.18.0",
  "log",
  "multiaddr",
  "multihash",
