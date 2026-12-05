@@ -1,0 +1,9 @@
+title: 'frame-benchmarking: document the pov_mode benchmark attribute'
+doc:
+- audience: Runtime Dev
+  description: |-
+    The documentation of the `benchmarking::v2` macros now describes the `pov_mode` attribute of
+    `#[benchmark]`: its syntax, the available modes and the per-key overrides.
+crates:
+- name: frame-benchmarking
+  bump: patch
