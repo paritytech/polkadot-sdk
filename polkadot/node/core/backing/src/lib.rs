@@ -1615,8 +1615,8 @@ async fn import_statement<Context>(
 		"Importing statement",
 	);
 
-	// Fail early here. Don't introduce to prospective parachains a candidate which 
-	// we cannot import.s
+	// Fail early here. Don't introduce to prospective parachains a candidate which
+	// we cannot import.
 	let core = core_index_from_statement(sp_state, statement).ok_or(Error::CoreIndexUnavailable)?;
 
 	// If this is a new candidate (statement is 'seconded' and candidate is unknown),

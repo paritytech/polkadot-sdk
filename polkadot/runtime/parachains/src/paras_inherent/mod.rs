@@ -1058,8 +1058,7 @@ fn check_descriptor_version_and_signals<T: crate::inclusion::Config>(
 		return false;
 	}
 
-	// Check the injected core index which tells which group backed the candidate. It must be the group of the
-	// core in the descriptor.
+	// Check the injected core index is equal to the core index in the descriptor.
 	let (_, injected_core_index) = candidate.validator_indices_and_core_index();
 	if injected_core_index != candidate.descriptor().core_index() {
 		log::debug!(
