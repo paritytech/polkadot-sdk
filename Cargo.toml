@@ -919,8 +919,8 @@ itertools = { version = "0.11" }
 jam-codec = { version = "0.1.1", default-features = false }
 jam-types = { version = "=0.1.29", default-features = false }
 jobserver = { version = "0.1.26" }
-jsonrpsee = { version = "0.24.11" }
-jsonrpsee-core = { version = "0.24.11" }
+jsonrpsee = { version = "0.26.2" }
+jsonrpsee-core = { version = "0.26.2" }
 k256 = { version = "0.13.4", default-features = false }
 kitchensink-runtime = { path = "substrate/bin/node/runtime" }
 kvdb = { version = "0.13.0" }
@@ -939,7 +939,7 @@ linked-hash-map = { version = "0.5.4" }
 linked_hash_set = { version = "0.1.4" }
 linregress = { version = "0.5.1" }
 lite-json = { version = "0.2.0", default-features = false }
-litep2p = { version = "0.17.0", features = ["rsa", "webrtc", "websocket"] }
+litep2p = { version = "0.18.0", features = ["rsa", "webrtc", "websocket"] }
 log = { version = "0.4.22", default-features = false }
 macro_magic = { version = "0.5.1" }
 maplit = { version = "1.0.2" }
@@ -1482,7 +1482,7 @@ tokio-test = { version = "0.4.4" }
 tokio-tungstenite = { version = "0.26.2" }
 tokio-util = { version = "0.7.8" }
 toml = { version = "0.8.12" }
-tower = { version = "0.4.13" }
+tower = { version = "0.5.3" }
 tower-http = { version = "0.5.2" }
 tracing = { version = "0.1.37", default-features = false }
 tracing-core = { version = "0.1.32", default-features = false }
