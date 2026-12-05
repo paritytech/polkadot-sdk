@@ -628,14 +628,12 @@ fn b_requests_a_close_marker_and_acknowledges_it() {
 	PenpalB::execute_with(|| {
 		assert_ok!(SpecMessaging::close_inbound_channel(RuntimeOrigin::root(), old.sender, 0, 0));
 	});
-	let closing = PenpalB::ext_wrapper(|| {
+	let closing = Register { status: RegisterStatus::Closing, up_to: MessagePosition(0) };
+	PenpalB::ext_wrapper(|| {
 		assert!(SpecMessaging::consumed_streams().channels.contains_key(&old));
-		InChannels::<Runtime>::get(old.queue(), old.num.to_be_bytes())
-			.expect("closing lane")
-			.published
-			.expect("closing register")
+		assert!(SpecMessaging::outbound_messages()
+			.contains(&(old.ack_stream(), vec![closing.encode()])));
 	});
-	assert_eq!(closing.status.encode(), [1], "B must publish Closing");
 	PenpalA::execute_with(|| {
 		let lane = SpecMessaging::outbound_xcm_lane(PARA_ID_B.into());
 		let state = OutChannels::<Runtime>::get(lane).expect("closing lane");

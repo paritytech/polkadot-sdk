@@ -134,10 +134,6 @@ fn open_inbound<T: Config>(channel: InChannelId) {
 		InChannelState {
 			frontier: wide_frontier(peak),
 			status: InboundStatus::Open,
-			published: Some(Register {
-				up_to: MessagePosition(0),
-				status: RegisterStatus::Open { max_message_size: T::MaxEncodedLeafSize::get() },
-			}),
 			max_message_size: T::MaxEncodedLeafSize::get(),
 		},
 	);
@@ -578,10 +574,13 @@ mod benchmarks {
 		for channel in channels {
 			let state = InChannels::<T>::get(channel.queue(), channel.num.to_be_bytes())
 				.expect("an open lane stays; qed");
-			assert_eq!(
-				state.published.map(|r| r.up_to),
-				Some(MessagePosition(state.frontier.leaf_count()))
-			);
+			let expected = Register {
+				up_to: MessagePosition(state.frontier.leaf_count()),
+				status: RegisterStatus::Open { max_message_size: T::MaxEncodedLeafSize::get() },
+			};
+			let leaves = OutboundMessages::<T>::get(channel.ack_stream());
+			assert_eq!(leaves.len(), 1);
+			assert_eq!(leaves[0].as_slice(), expected.encode());
 		}
 	}
 

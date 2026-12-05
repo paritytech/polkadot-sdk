@@ -265,7 +265,6 @@ pub struct InChannelState {
 	pub status: InboundStatus,
 	/// The advertised limit remains in force while closing.
 	pub max_message_size: u32,
-	pub published: Option<Register>,
 }
 
 #[cfg(test)]

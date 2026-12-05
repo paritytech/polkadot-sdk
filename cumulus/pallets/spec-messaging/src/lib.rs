@@ -604,7 +604,6 @@ pub mod pallet {
 					frontier: MmrFrontier::new(),
 					status: InboundStatus::Open,
 					max_message_size,
-					published: None,
 				},
 			);
 			PendingRegisterPublishes::<T>::mutate(|set| set.insert(channel));
@@ -1382,27 +1381,18 @@ impl<T: Config> Pallet<T> {
 	/// Publish any pending ack registers for channels modified this block.
 	fn publish_pending_registers() {
 		for channel in PendingRegisterPublishes::<T>::take() {
-			if let Some(mut state) =
-				InChannels::<T>::get(channel.queue(), channel.num.to_be_bytes())
-			{
+			if let Some(state) = InChannels::<T>::get(channel.queue(), channel.num.to_be_bytes()) {
 				let current = Register {
 					up_to: MessagePosition(state.frontier.leaf_count()),
 					status: state.register_status(),
 				};
-				if state.published.as_ref() != Some(&current) {
-					let stream = channel.ack_stream();
-					Self::append_leaf(stream, current.encode())
-						.expect("one bounded register per ACK stream before root commitment; qed");
-					if state.is_watched() {
-						state.published = Some(current);
-						InChannels::<T>::insert(channel.queue(), channel.num.to_be_bytes(), &state);
-					}
-					Self::deposit_event(Event::RegisterPublished {
-						channel,
-						up_to: current.up_to,
-						status: current.status,
-					});
-				}
+				Self::append_leaf(channel.ack_stream(), current.encode())
+					.expect("one bounded register per ACK stream before root commitment; qed");
+				Self::deposit_event(Event::RegisterPublished {
+					channel,
+					up_to: current.up_to,
+					status: current.status,
+				});
 				if state.status == InboundStatus::Closed {
 					InChannels::<T>::remove(channel.queue(), channel.num.to_be_bytes());
 				}
