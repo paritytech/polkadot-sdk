@@ -65,6 +65,12 @@
 
 #![deny(unused_crate_dependencies)]
 
+// Acknowledge dev-deps used only by the simulation scenarios under `tests/`: the
+// `unused_crate_dependencies` lint checks each Cargo target against the whole dependency set.
+// See https://github.com/rust-lang/rust/issues/95513.
+#[cfg(test)]
+use {polkadot_node_core_prospective_parachains as _, polkadot_subsystem_test_sim as _};
+
 use std::{
 	collections::{HashMap, HashSet},
 	sync::Arc,
