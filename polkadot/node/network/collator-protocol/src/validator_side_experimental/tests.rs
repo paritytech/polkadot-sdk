@@ -2966,6 +2966,61 @@ async fn test_invalid_collation() {
 	test_state.assert_no_messages().await;
 }
 
+// Test that the supplier of an invalid collation is slashed even if validation concludes after the
+// scheduling parent left our view.
+#[tokio::test]
+async fn test_invalid_collation_after_scheduling_parent_left_view() {
+	let mut test_state = TestState::default();
+	let active_leaf = get_hash(10);
+	let leaf_info = test_state.rp_info.get(&active_leaf).unwrap().clone();
+
+	let db = MockDb::default();
+	let mut state = make_state(db.clone(), &mut test_state, active_leaf).await;
+	let mut sender = test_state.sender.clone();
+
+	let peer = peer_id(1);
+	let (ccr, adv) = dummy_candidate(
+		active_leaf,
+		100.into(),
+		peer,
+		leaf_info.assigned_core,
+		leaf_info.session_index,
+		dummy_pvd().hash(),
+	);
+	let receipt = ccr.to_plain();
+
+	state.handle_peer_connected(&mut sender, peer, CollationVersion::V2).await;
+	state.handle_declare(&mut sender, peer, 100.into()).await;
+	test_state.handle_advertisement(&mut state, adv).await;
+	state
+		.try_launch_new_fetch_requests(&mut sender, &test_state.pp_known_output_heads)
+		.await;
+	test_state.assert_collation_request(adv).await;
+	test_state
+		.handle_fetched_collation(&mut state, adv, receipt.clone(), None, adv.scheduling_parent)
+		.await;
+
+	// New leaves push the scheduling parent out of the allowed ancestry.
+	for height in 11..=13 {
+		test_state.rp_info.insert(
+			get_hash(height),
+			RelayParentInfo {
+				number: height,
+				parent: get_parent_hash(height),
+				session_index: leaf_info.session_index,
+				claim_queue: leaf_info.claim_queue.clone(),
+				assigned_core: leaf_info.assigned_core,
+			},
+		);
+		test_state.activate_leaf(&mut state, height).await;
+	}
+	assert!(db.witnessed_slash().is_none());
+
+	state.handle_invalid_collation(receipt, active_leaf).await;
+
+	assert_eq!(db.witnessed_slash().unwrap(), (peer, 100.into(), INVALID_COLLATION_SLASH));
+}
+
 // Test that we can block the seconding of a candidate on its parent being seconded. If the parent
 // is later seconded, the child is unblocked as well. If it's invalid, it will be dropped.
 #[rstest]

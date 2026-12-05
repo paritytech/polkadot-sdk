@@ -2011,6 +2011,80 @@ fn backing_doesnt_second_invalid() {
 	});
 }
 
+// Test that an invalid candidate is reported to the collator protocol even if its scheduling parent
+// left the view while validation was running.
+#[test]
+fn invalid_candidate_is_reported_after_scheduling_parent_left_view() {
+	let mut test_state = TestState::default();
+	test_harness(test_state.keystore.clone(), |mut virtual_overseer| async move {
+		activate_initial_leaf(&mut virtual_overseer, &mut test_state).await;
+
+		let pov = PoV { block_data: BlockData(vec![42, 43, 44]) };
+		let pvd = dummy_pvd();
+		let validation_code = ValidationCode(vec![1, 2, 3]);
+
+		let candidate = TestCandidateBuilder {
+			para_id: test_state.chain_ids[0],
+			relay_parent: test_state.relay_parent,
+			pov_hash: pov.hash(),
+			erasure_root: make_erasure_root(&test_state, pov.clone(), pvd.clone()),
+			persisted_validation_data_hash: pvd.hash(),
+			validation_code: validation_code.0.clone(),
+			..Default::default()
+		}
+		.build();
+
+		let second = CandidateBackingMessage::Second {
+			scheduling_parent: test_state.relay_parent,
+			candidate: candidate.to_plain(),
+			pvd,
+			pov,
+		};
+
+		virtual_overseer.send(FromOrchestra::Communication { msg: second }).await;
+
+		assert_validation_request(&mut virtual_overseer, validation_code).await;
+
+		let response_sender = assert_matches!(
+			virtual_overseer.recv().await,
+			AllMessages::CandidateValidation(
+				CandidateValidationMessage::ValidateFromExhaustive { response_sender, .. },
+			) => response_sender
+		);
+
+		virtual_overseer
+			.send(FromOrchestra::Signal(OverseerSignal::ActiveLeaves(
+				ActiveLeavesUpdate::stop_work(test_state.relay_parent),
+			)))
+			.await;
+
+		// Make sure the leaf update was processed before validation concludes.
+		let (tx, rx) = oneshot::channel();
+		virtual_overseer
+			.send(FromOrchestra::Communication {
+				msg: CandidateBackingMessage::GetBackableCandidates {
+					candidates: HashMap::new(),
+					sender: tx,
+				},
+			})
+			.await;
+		rx.await.unwrap();
+
+		response_sender
+			.send(Ok(ValidationResult::Invalid(InvalidCandidate::BadReturn)))
+			.unwrap();
+
+		assert_matches!(
+			virtual_overseer.recv().await,
+			AllMessages::CollatorProtocol(
+				CollatorProtocolMessage::Invalid(scheduling_parent, c)
+			) if scheduling_parent == test_state.relay_parent && c == candidate.to_plain()
+		);
+
+		virtual_overseer
+	});
+}
+
 // Test that if we have already issued a statement (in this case `Invalid`) about a candidate we
 // will not be issuing a `Seconded` statement on it.
 #[test]
