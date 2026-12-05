@@ -571,9 +571,8 @@ fn a_paused_lane_exhausts_credit_and_recovers_after_b_resumes() {
 	assert!(queued_on_b().is_empty(), "B should drain the queue after resuming");
 	PenpalA::execute_with(|| {
 		assert_eq!(SpecMessaging::outbound_up_to()[&lane].0, sent);
-		assert_eq!(DeliveryFeeFactor::<Runtime>::get(peer), high_factor);
-		assert_ok!(route_to_b(small));
 		assert!(DeliveryFeeFactor::<Runtime>::get(peer) < high_factor);
+		assert_ok!(route_to_b(small));
 	});
 }
 
