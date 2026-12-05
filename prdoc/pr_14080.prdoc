@@ -1,0 +1,77 @@
+title: Add the parachain messaging pallet and route sibling XCM
+doc:
+- audience: Runtime Dev
+  description: |-
+    Penpal uses the new messaging pallet to send sibling XCM. To enable it in another runtime,
+    configure the pallet as the parachain system's `ConsumptionRecordSource`, implement
+    `SpecMsgApi` for collators, and use `EnqueueToXcmQueue` for the XCM lane. Run try-runtime
+    before reducing `MaxEncodedLeafSize` or changing `DataHandler` for live lanes.
+
+    Run the pallet last in `PreInherents`. Without this hook, the pallet creates no messaging
+    inherent. Authoring and import use the same weight budget after initialization.
+    Reserve weight for other inherents and the migrator's `MaxServiceWeight` while a migration
+    is active.
+
+    Only `SpecMsgRouter` sends XCM on the single-use lanes in domain 0.
+    Opening a higher lane closes the predecessor. The receiver can accept the new lane early and
+    starts consuming it once every earlier lane is closed and the shared queue has room.
+    The receiver chooses each lane's message size on acceptance and can raise it in place; lowering
+    it needs a new lane.
+    If a peer loses state, choose a number above the last one used by either peer.
+    The sender retires a lane when it applies the receiver's final ACK or governance calls
+    `force_close`, which appends no `Close` marker. `outbound_up_to()` lists every outbound
+    lane from opening until retirement, with zero before the first ACK. Its stream frontier
+    remains available after retirement.
+
+    `XcmSent` links an outbound lane and leaf position to the XCM's trailing topic, or to the
+    encoded XCM hash when there is no topic. On the peer's final ACK, `OutboundChannelRetired`
+    reports the peer's watermark and the sender's leaf count. After state loss these can refer to
+    different histories. On sender force-close, `OutboundChannelForceClosed` reports the sender's
+    leaf count and the last watermark it observed, or `None` before the first ACK.
+
+    Place `SpecMsgRouter` before `XcmpQueue`. HRMP keeps priority until marked as closing.
+    Delivery fee queries at finalized blocks use the lane's message size limit and remaining credit.
+    A send that leaves more than half the window in flight raises the delivery fee factor.
+    Each advancing XCM ACK within the sender's history lowers it by one step when at most
+    half the window remains in flight.
+    During cutover, new sends use the open spec-msg channel and fail if it closes. Drain both
+    the sender and relay HRMP queues before requesting closure.
+
+    Handle `AggregateMessageOrigin::SpecMsg(InboundQueueId)` in exhaustive matches on Cumulus and
+    bridge-hub queue origins. All inbound lanes from a sender in one domain share a queue and
+    execute XCM with the sender's sibling origin. Configure `ChannelManagementOrigin` for cutover
+    and queue control. After offboarding, queued XCM on a paused queue stays pending until
+    governance calls `resume_inbound_channel` for that sender and domain.
+    Restrict `AcceptChannelOrigin` to a privileged origin, since accepting a lane creates state
+    without a deposit. Accept an inbound lane only after the relay runtime checks the receiver's
+    `Requires` against the sender's `Provides`.
+
+    For sibling XCM benchmarks, use the pallet as the `ToParachainDeliveryHelper` setup type,
+    the router's `Price` as `PriceForDelivery`, and a destination with HRMP closed.
+    Emulated chains can inspect block writes after pallet finalization through
+    `AdditionalInherentCode::on_finalize_block`.
+
+    `ConsumedStreams` and `MessagingInherentData` drop the reserved broadcast `events` maps, and
+    `BroadcastId` is removed. Only `StreamId::Channel` and `StreamId::Ack` decode on the wire
+    and as commitment-tree keys.
+crates:
+- name: cumulus-pallet-spec-messaging
+  bump: minor
+- name: cumulus-primitives-core
+  bump: major
+- name: cumulus-primitives-spec-messaging
+  bump: major
+- name: cumulus-pallet-parachain-system
+  bump: none
+- name: polkadot-omni-node-lib
+  bump: none
+- name: frame-benchmarking-cli
+  bump: none
+- name: parachains-common
+  bump: minor
+- name: bridge-hub-common
+  bump: major
+- name: penpal-runtime
+  bump: major
+- name: xcm-emulator
+  bump: minor

@@ -42,6 +42,8 @@
 include!(concat!(env!("OUT_DIR"), "/wasm_binary.rs"));
 
 mod genesis_config_presets;
+#[cfg(test)]
+mod tests;
 mod weights;
 pub mod xcm_config;
 
@@ -51,7 +53,9 @@ use alloc::{vec, vec::Vec};
 pub use assets_common::local_and_foreign_assets::ForeignAssetReserveData;
 use assets_common::{foreign_creators::ForeignCreators, local_and_foreign_assets::TargetFromLeft};
 use cumulus_pallet_parachain_system::RelayNumberMonotonicallyIncreases;
-use cumulus_primitives_core::{AggregateMessageOrigin, ParaId, VerifySchedulingSignature};
+use cumulus_primitives_core::{
+	AggregateMessageOrigin, InboundQueueId, ParaId, VerifySchedulingSignature,
+};
 use frame_support::{
 	construct_runtime, derive_impl,
 	dispatch::DispatchClass,
@@ -80,7 +84,10 @@ use frame_system::{
 use pallet_revive::evm::runtime::EthExtra;
 use parachains_common::{
 	impls::BlockAuthor,
-	message_queue::{NarrowOriginToSibling, ParaIdToSibling},
+	message_queue::{
+		NarrowOriginToSibling, NarrowOriginToSpecMsg, ParaIdToSibling, QueueToSpecMsg,
+		SpecMsgToSender,
+	},
 	AccountId, Balance, BlockNumber, Hash, Header, Nonce, Signature,
 };
 use polkadot_runtime_common::{BlockHashCount, SlowAdjustingFeeUpdate};
@@ -387,6 +394,7 @@ impl frame_system::Config for Runtime {
 	type SystemWeightInfo = ();
 	/// Block & extrinsics weights: base values and limits.
 	type BlockWeights = RuntimeBlockWeights;
+	type PreInherents = SpecMessaging;
 	/// The maximum length of a block (in bytes).
 	type BlockLength = RuntimeBlockLength;
 	/// This is used as an identifier of the chain. 42 is the generic substrate prefix.
@@ -583,6 +591,7 @@ impl pallet_asset_conversion::Config for Runtime {
 parameter_types! {
 	pub const ReservedXcmpWeight: Weight = MAXIMUM_BLOCK_WEIGHT.saturating_div(4);
 	pub const ReservedDmpWeight: Weight = MAXIMUM_BLOCK_WEIGHT.saturating_div(4);
+	pub OtherInherentsWeight: Weight = ReservedDmpWeight::get() + ReservedXcmpWeight::get();
 	pub const RelayOrigin: AggregateMessageOrigin = AggregateMessageOrigin::Parent;
 }
 
@@ -613,7 +622,7 @@ impl cumulus_pallet_parachain_system::Config for Runtime {
 
 	type RelayParentOffset = ConstU32<RELAY_PARENT_OFFSET>;
 	type SchedulingSignatureVerifier = ();
-	type ConsumptionRecordSource = ();
+	type ConsumptionRecordSource = SpecMessaging;
 }
 
 impl parachain_info::Config for Runtime {}
@@ -633,7 +642,11 @@ impl pallet_message_queue::Config for Runtime {
 	type Size = u32;
 	// The XCMP queue pallet is only ever able to handle the `Sibling(ParaId)` origin:
 	type QueueChangeHandler = NarrowOriginToSibling<XcmpQueue>;
-	type QueuePausedQuery = NarrowOriginToSibling<XcmpQueue>;
+	type QueuePausedQuery = (
+		NarrowOriginToSibling<XcmpQueue>,
+		NarrowOriginToSpecMsg<SpecMessaging>,
+		SpecMsgToSender<XcmpQueue>,
+	);
 	type HeapSize = sp_core::ConstU32<{ 103 * 1024 }>;
 	type MaxStale = sp_core::ConstU32<8>;
 	type ServiceWeight = MessageQueueServiceWeight;
@@ -671,6 +684,63 @@ impl cumulus_pallet_xcmp_queue::Config for Runtime {
 	type ControllerOriginConverter = XcmOriginToTransactDispatchOrigin;
 	type WeightInfo = ();
 	type PriceForSiblingDelivery = PriceForSiblingParachainDelivery;
+}
+
+/// Reserve the existing tail page once per inbound queue with the queue book.
+pub struct SpecMsgChannelQueueWeight;
+impl frame_support::traits::Get<Weight> for SpecMsgChannelQueueWeight {
+	fn get() -> Weight {
+		use codec::MaxEncodedLen;
+		use frame_support::{StorageHasher, Twox64Concat};
+		let origin_key = Twox64Concat::max_len::<AggregateMessageOrigin>();
+		let book = origin_key +
+			pallet_message_queue::BookState::<AggregateMessageOrigin>::max_encoded_len();
+		let page = origin_key +
+			Twox64Concat::max_len::<u32>() +
+			pallet_message_queue::PageOf::<Runtime>::max_encoded_len();
+		RocksDbWeight::get()
+			.reads(1)
+			.saturating_add(Weight::from_parts(0, 2 * 2475 + (book + page) as u64))
+	}
+}
+
+/// Reuse the HRMP weight for the same message-queue work.
+pub struct SpecMsgEnqueueWeight;
+impl sp_runtime::traits::Convert<u32, Weight> for SpecMsgEnqueueWeight {
+	fn convert(len: u32) -> Weight {
+		use cumulus_pallet_xcmp_queue::weights::WeightInfo;
+		cumulus_pallet_xcmp_queue::weights::SubstrateWeight::<Runtime>::enqueue_n_bytes_xcmp_message(
+			len,
+		)
+	}
+}
+
+impl cumulus_pallet_spec_messaging::Config for Runtime {
+	type SelfParaId = ParachainInfo;
+	type OtherInherentsWeight = OtherInherentsWeight;
+	type MigrationServiceWeight = ();
+	type MaxEncodedLeafSize = ConstU32<102400>;
+	type MaxMessagesPerBlock = ConstU32<256>;
+	type MaxInFlight = ConstU32<128>;
+	// Bound the work from hook-driven sends, which can run without a block-room check.
+	type MaxSendsPerBlock = ConstU32<512>;
+	type MaxTouchedStreams = ConstU32<14>;
+	type MaxBundleStreams = ConstU32<3000>;
+	// Stay below `MaxInFlight` to exercise partial consumption across blocks.
+	type MaxInboundMessagesPerItem = ConstU32<8>;
+	type MaxQueueFootprint = ConstU32<48>;
+	type QueueFootprint = cumulus_pallet_spec_messaging::QueueFootprintOf<
+		TransformOrigin<MessageQueue, AggregateMessageOrigin, InboundQueueId, QueueToSpecMsg>,
+		SpecMsgChannelQueueWeight,
+	>;
+	type DataHandler = cumulus_pallet_spec_messaging::EnqueueToXcmQueue<
+		TransformOrigin<MessageQueue, AggregateMessageOrigin, InboundQueueId, QueueToSpecMsg>,
+		SpecMsgEnqueueWeight,
+	>;
+	type WeightInfo = cumulus_pallet_spec_messaging::weights::SubstrateWeight<Runtime>;
+	type OpenChannelOrigin = EnsureRoot<AccountId>;
+	type AcceptChannelOrigin = EnsureRoot<AccountId>;
+	type ChannelManagementOrigin = EnsureRoot<AccountId>;
 }
 
 parameter_types! {
@@ -840,6 +910,7 @@ construct_runtime!(
 		PolkadotXcm: pallet_xcm = 31,
 		CumulusXcm: cumulus_pallet_xcm = 32,
 		MessageQueue: pallet_message_queue = 34,
+		SpecMessaging: cumulus_pallet_spec_messaging = 35,
 
 		// Handy utilities.
 		Utility: pallet_utility = 40,
@@ -1172,6 +1243,34 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(
 
 		fn preset_names() -> Vec<sp_genesis_builder::PresetId> {
 			genesis_config_presets::preset_names()
+		}
+	}
+
+	impl cumulus_primitives_spec_messaging::SpecMsgApi<Block> for Runtime {
+		fn outbound_messages() -> Vec<(cumulus_primitives_spec_messaging::StreamId, Vec<Vec<u8>>)> {
+			SpecMessaging::outbound_messages()
+		}
+
+		fn outbound_frontiers() -> Vec<(
+			cumulus_primitives_spec_messaging::StreamId,
+			cumulus_primitives_spec_messaging::MmrFrontier,
+		)> {
+			SpecMessaging::outbound_frontiers()
+		}
+
+		fn outbound_up_to() -> alloc::collections::BTreeMap<
+			cumulus_primitives_spec_messaging::OutChannelId,
+			cumulus_primitives_spec_messaging::MessagePosition,
+		> {
+			SpecMessaging::outbound_up_to()
+		}
+
+		fn consumed_streams() -> cumulus_primitives_spec_messaging::ConsumedStreams {
+			SpecMessaging::consumed_streams()
+		}
+
+		fn consumption_record() -> cumulus_primitives_spec_messaging::ConsumptionRecord {
+			SpecMessaging::consumption_record()
 		}
 	}
 

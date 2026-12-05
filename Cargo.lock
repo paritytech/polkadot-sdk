@@ -1941,7 +1941,10 @@ dependencies = [
  "assert_matches",
  "asset-test-utils",
  "cumulus-pallet-parachain-system",
+ "cumulus-pallet-spec-messaging",
  "cumulus-pallet-xcmp-queue",
+ "cumulus-primitives-core",
+ "cumulus-primitives-spec-messaging",
  "emulated-integration-tests-common",
  "frame-support",
  "frame-system",
@@ -5443,6 +5446,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "cumulus-pallet-spec-messaging"
+version = "0.1.0"
+dependencies = [
+ "cumulus-pallet-xcmp-queue",
+ "cumulus-primitives-core",
+ "cumulus-primitives-parachain-inherent",
+ "cumulus-primitives-spec-messaging",
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "log",
+ "pallet-message-queue",
+ "parachains-common",
+ "parity-scale-codec",
+ "polkadot-ckb-merkle-mountain-range",
+ "polkadot-core-primitives",
+ "polkadot-parachain-primitives",
+ "polkadot-primitives",
+ "polkadot-runtime-common",
+ "polkadot-runtime-parachains",
+ "scale-info",
+ "sp-core 28.0.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "staging-xcm",
+ "staging-xcm-builder",
+ "staging-xcm-executor",
+]
+
+[[package]]
 name = "cumulus-pallet-weight-reclaim"
 version = "1.0.0"
 dependencies = [
@@ -5598,6 +5631,7 @@ dependencies = [
  "polkadot-parachain-primitives",
  "polkadot-primitives",
  "scale-info",
+ "sp-api 26.0.0",
  "sp-core 28.0.0",
  "sp-inherents 26.0.0",
  "sp-runtime 31.0.1",
@@ -5869,10 +5903,13 @@ version = "0.1.0"
 dependencies = [
  "cumulus-pallet-aura-ext",
  "cumulus-pallet-parachain-system",
+ "cumulus-pallet-spec-messaging",
  "cumulus-pallet-weight-reclaim",
  "cumulus-primitives-aura",
  "cumulus-primitives-core",
+ "cumulus-primitives-spec-messaging",
  "cumulus-primitives-storage-weight-reclaim",
+ "frame-benchmarking",
  "frame-executive",
  "frame-support",
  "frame-system",
@@ -5884,6 +5921,7 @@ dependencies = [
  "pallet-glutton",
  "pallet-message-queue",
  "pallet-session",
+ "pallet-staking",
  "pallet-sudo",
  "pallet-timestamp",
  "pallet-transaction-payment",
@@ -5907,6 +5945,7 @@ dependencies = [
  "sp-transaction-pool",
  "sp-version 29.0.0",
  "staging-parachain-info",
+ "staging-xcm-builder",
  "substrate-wasm-builder",
  "tracing",
 ]
@@ -16342,12 +16381,14 @@ name = "penpal-emulated-chain"
 version = "0.0.0"
 dependencies = [
  "cumulus-primitives-core",
+ "cumulus-primitives-spec-messaging",
  "emulated-integration-tests-common",
  "frame-support",
  "parachains-common",
  "penpal-runtime",
  "sp-core 28.0.0",
  "sp-keyring",
+ "sp-runtime 31.0.1",
  "staging-xcm",
 ]
 
@@ -16359,10 +16400,13 @@ dependencies = [
  "cumulus-pallet-aura-ext",
  "cumulus-pallet-parachain-system",
  "cumulus-pallet-session-benchmarking",
+ "cumulus-pallet-spec-messaging",
  "cumulus-pallet-xcm",
  "cumulus-pallet-xcmp-queue",
  "cumulus-primitives-aura",
  "cumulus-primitives-core",
+ "cumulus-primitives-parachain-inherent",
+ "cumulus-primitives-spec-messaging",
  "cumulus-primitives-utility",
  "frame-benchmarking",
  "frame-executive",
@@ -18190,6 +18234,7 @@ dependencies = [
  "cumulus-pallet-parachain-system-proc-macro",
  "cumulus-pallet-session-benchmarking",
  "cumulus-pallet-solo-to-para",
+ "cumulus-pallet-spec-messaging",
  "cumulus-pallet-weight-reclaim",
  "cumulus-pallet-xcm",
  "cumulus-pallet-xcmp-queue",
