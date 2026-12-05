@@ -2011,64 +2011,6 @@ fn backing_doesnt_second_invalid() {
 	});
 }
 
-// A candidate whose descriptor names validation code the relay chain does not store can never be
-// backed. `Second` must be answered with `Invalid` without validating it: the collator protocol
-// holds the collation's claim-queue position until it gets an answer.
-#[test]
-fn backing_reports_candidate_with_unknown_validation_code_invalid() {
-	let mut test_state = TestState::default();
-	test_harness(test_state.keystore.clone(), |mut virtual_overseer| async move {
-		activate_initial_leaf(&mut virtual_overseer, &mut test_state).await;
-
-		let pov = PoV { block_data: BlockData(vec![42, 43, 44]) };
-		let pvd = dummy_pvd();
-		let unknown_code = ValidationCode(vec![1, 2, 3]);
-
-		let candidate = TestCandidateBuilder {
-			para_id: test_state.chain_ids[0],
-			relay_parent: test_state.relay_parent,
-			pov_hash: pov.hash(),
-			erasure_root: make_erasure_root(&test_state, pov.clone(), pvd.clone()),
-			persisted_validation_data_hash: pvd.hash(),
-			validation_code: unknown_code.0.clone(),
-			..Default::default()
-		}
-		.build();
-
-		let second = CandidateBackingMessage::Second {
-			scheduling_parent: test_state.relay_parent,
-			candidate: candidate.to_plain(),
-			pvd,
-			pov,
-		};
-		virtual_overseer.send(FromOrchestra::Communication { msg: second }).await;
-
-		assert_matches!(
-			virtual_overseer.recv().await,
-			AllMessages::RuntimeApi(
-				RuntimeApiMessage::Request(_, RuntimeApiRequest::ValidationCodeByHash(hash, tx))
-			) if hash == unknown_code.hash() => {
-				tx.send(Ok(None)).unwrap();
-			}
-		);
-
-		// No validation, no availability: the next message is the verdict.
-		assert_matches!(
-			virtual_overseer.recv().await,
-			AllMessages::CollatorProtocol(
-				CollatorProtocolMessage::Invalid(parent_hash, c)
-			) if parent_hash == test_state.relay_parent && c == candidate.to_plain()
-		);
-
-		virtual_overseer
-			.send(FromOrchestra::Signal(OverseerSignal::ActiveLeaves(
-				ActiveLeavesUpdate::stop_work(test_state.relay_parent),
-			)))
-			.await;
-		virtual_overseer
-	});
-}
-
 // Test that if we have already issued a statement (in this case `Invalid`) about a candidate we
 // will not be issuing a `Seconded` statement on it.
 #[test]

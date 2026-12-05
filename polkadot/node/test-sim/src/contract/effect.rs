@@ -105,6 +105,22 @@ pub enum Effect {
 		/// Which peer-set the disconnect applies to.
 		peer_set: PeerSet,
 	},
+	/// Subsystem told the collator protocol it seconded a collation it was asked to second
+	/// (`CollatorProtocolMessage::Seconded`).
+	ReportSeconded {
+		/// Scheduling parent the statement was signed in the context of.
+		scheduling_parent: Hash,
+		/// The seconded candidate.
+		candidate_hash: CandidateHash,
+	},
+	/// Subsystem told the collator protocol a collation it was asked to second is invalid
+	/// (`CollatorProtocolMessage::Invalid`).
+	ReportInvalid {
+		/// Scheduling parent the candidate was to be seconded at.
+		scheduling_parent: Hash,
+		/// The invalid candidate.
+		candidate_hash: CandidateHash,
+	},
 	/// Subsystem replied to a previously-received request (e.g. responding to a
 	/// `CollationFetchingRequest`).
 	RequestResponseSent {

@@ -38,6 +38,7 @@
 //! ```
 
 use crate::{
+	builders::candidate::{Candidate, CandidateBuilder},
 	chain::{ChainModel, CoreSchedule, SessionInfo, SharedChain},
 	harness::{LayeredResponder, Sim, SimConfig, SubsystemUnderTest},
 	responder::PanicResponder,
@@ -471,6 +472,31 @@ where
 		// typically resolves `allowed_ancestry_len` of those.
 		let k = chain.allowed_ancestry_len() as usize + 1;
 		chain.ancestors(leaf_hash, k)
+	}
+
+	/// Open a [`CandidateBuilder`] pre-loaded with `relay_parent`, the matching
+	/// `relay_parent_number` looked up from the chain, and the para's code. Tests just
+	/// supply `para`/`parent_head`/`head_data`; getting the relay-parent number wrong is the
+	/// most common cause of "Persisted validation data hash doesn't match" rejections in
+	/// real prospective.
+	fn candidate_at(&self, relay_parent: Hash) -> CandidateBuilder {
+		let n = self
+			.base()
+			.chain
+			.lock()
+			.block(&relay_parent)
+			.unwrap_or_else(|| {
+				panic!(
+					"candidate_at: relay_parent {:?} not found in chain. Build via \
+					 `world.leaf()` / `world.ancestors()` so the chain knows about it.",
+					relay_parent,
+				)
+			})
+			.number;
+		Candidate::builder()
+			.relay_parent(relay_parent)
+			.relay_parent_number(n)
+			.validation_code_hash(self.validation_code_hash())
 	}
 
 	// =====================================================================================
