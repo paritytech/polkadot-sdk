@@ -869,7 +869,7 @@ pub mod pallet {
 				}
 			}
 			for (id, payloads) in rotated_items(data.channels, number) {
-				if let Some(prefix) = trim.channel_prefix::<T>(us, id, &payloads) {
+				if let Some(prefix) = trim.channel_prefix::<T>(us, id, payloads) {
 					filtered.channels.insert(id, prefix);
 				}
 			}
@@ -967,16 +967,16 @@ impl InherentTrim {
 		&mut self,
 		us: ParaId,
 		channel_id: InChannelId,
-		payloads: &[Payload],
+		mut payloads: Vec<Payload>,
 	) -> Option<Vec<Payload>> {
-		let mut admitted = Pallet::<T>::admit_channel_item(channel_id, payloads)?;
+		let accepted_len = Pallet::<T>::admit_channel_item(channel_id, &payloads)?.accepted_len;
 		let stream = channel_id.sender_data_stream(us);
 		let bytes = Pallet::<T>::lift_reservation(&self.bundle, stream, None).ok()?;
 		// Any prefix of an admitted prefix is admitted, so trimming to the budget is safe.
 		let mut key_and_payloads = channel_id.encoded_size() as u64;
 		let mut item = EnactTally { channels: self.tally.channels.saturating_add(1), ..self.tally };
 		let mut keep = 0;
-		for payload in &admitted.payloads {
+		for payload in &payloads[..accepted_len] {
 			let next = key_and_payloads + payload.encoded_size() as u64;
 			let entry = next + Compact(keep as u32 + 1).encoded_size() as u64;
 			let mut next_item = item;
@@ -991,11 +991,11 @@ impl InherentTrim {
 		if keep == 0 {
 			return None;
 		}
-		admitted.payloads.truncate(keep);
+		payloads.truncate(keep);
 		self.entry_bytes += key_and_payloads + Compact(keep as u32).encoded_size() as u64;
 		self.tally = item;
 		self.bundle.record(stream, bytes);
-		Some(admitted.payloads)
+		Some(payloads)
 	}
 }
 
@@ -1224,7 +1224,7 @@ struct AdmittedChannelItem {
 	start_leaf_count: u64,
 	/// The channel state after the admitted prefix.
 	state: InChannelState,
-	payloads: Vec<Payload>,
+	accepted_len: usize,
 	data_messages: Vec<(MessagePosition, Vec<u8>)>,
 }
 
@@ -1581,7 +1581,7 @@ impl<T: Config> Pallet<T> {
 		let start_leaf_count = state.frontier.leaf_count();
 		let max_item_msgs = T::MaxInboundMessagesPerItem::get() as usize;
 
-		let mut admitted_payloads = Vec::new();
+		let mut accepted_len = 0;
 		let mut data_messages = Vec::new();
 
 		for payload in payloads.iter().take(max_item_msgs) {
@@ -1619,7 +1619,7 @@ impl<T: Config> Pallet<T> {
 			if let Some(data) = pending_data {
 				data_messages.push((pos, data));
 			}
-			admitted_payloads.push(payload.clone());
+			accepted_len += 1;
 
 			if state.status == InboundStatus::Closed {
 				// A close is the final leaf on this lane.
@@ -1627,13 +1627,7 @@ impl<T: Config> Pallet<T> {
 			}
 		}
 
-		Some(AdmittedChannelItem {
-			start,
-			start_leaf_count,
-			state,
-			payloads: admitted_payloads,
-			data_messages,
-		})
+		Some(AdmittedChannelItem { start, start_leaf_count, state, accepted_len, data_messages })
 	}
 
 	fn sent_count(stream: StreamId) -> u64 {
@@ -1691,7 +1685,7 @@ impl<T: Config> Pallet<T> {
 	) -> Result<(), Error<T>> {
 		let admitted =
 			Self::admit_channel_item(channel_id, &payloads).ok_or(Error::<T>::NotAdmitted)?;
-		ensure!(admitted.payloads.len() == payloads.len(), Error::<T>::NotAdmitted);
+		ensure!(admitted.accepted_len == payloads.len(), Error::<T>::NotAdmitted);
 
 		let foreign_stream = channel_id.sender_data_stream(T::SelfParaId::get());
 
@@ -1700,7 +1694,7 @@ impl<T: Config> Pallet<T> {
 		}
 
 		let start_pos = MessagePosition(admitted.start_leaf_count);
-		for idx in 0..admitted.payloads.len() {
+		for idx in 0..admitted.accepted_len {
 			Self::deposit_event(Event::MessageConsumed {
 				source: channel_id.sender,
 				stream: foreign_stream.1,
