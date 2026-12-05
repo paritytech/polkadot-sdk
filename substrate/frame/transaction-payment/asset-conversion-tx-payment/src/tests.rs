@@ -1439,12 +1439,14 @@ fn post_dispatch_ok_when_asset_account_blocked_post_withdraw() {
 		});
 }
 
-/// Covers Path B2 (`asset_id == A::get()`, `F::resolve` Err, `merge` Ok) for the native-asset
-/// branch. Reserving all of the caller's free balance leaves `total_balance > 0` (so Path A
-/// does not short-circuit) but `free == 0`. With `refund_amount < ExistentialDeposit`, the
-/// resolve's internal `deposit(..., Exact)` returns `DepositConsequence::BelowMinimum`
-/// (`new_free = 0 + refund_amount < ED`). The refactor then merges the refund back into
-/// `adjusted_paid` — full initial fee goes to OU, event reports the full initial fee.
+/// Covers the native-asset refund path when the caller has no free balance, only reserved.
+///
+/// This used to cover Path B2 (`F::resolve` Err, `merge` Ok): a refund below ED into an
+/// account with `free == 0` used to hit `DepositConsequence::BelowMinimum`, so the refund got
+/// merged back into `adjusted_paid` instead of being credited. That path is no longer
+/// reachable: a deposit below ED is now only rejected for an account with no provider
+/// reference, and an account with `reserved > 0` (as this one has, via `ReservableCurrency`)
+/// always has one. So the refund now succeeds and is credited to the caller instead.
 #[test]
 fn post_dispatch_ok_when_native_account_has_no_free_balance() {
 	use frame_support::traits::ReservableCurrency;
@@ -1477,10 +1479,10 @@ fn post_dispatch_ok_when_native_account_has_no_free_balance() {
 			let free_after_withdraw = caller_balance - initial_fee;
 			assert_eq!(Balances::free_balance(caller), free_after_withdraw);
 
-			// Reserve all free balance. The account stays alive via the reserved portion,
-			// so `total_balance = free + reserved > 0` and Path A does NOT short-circuit.
-			// `free = 0` means any later `deposit(.., Exact)` with `amount < ED` returns
-			// `DepositConsequence::BelowMinimum`.
+			// Reserve all free balance. The account stays alive via the reserved portion, so
+			// `total_balance = free + reserved > 0`, and the later refund deposit below ED
+			// succeeds despite `free == 0`, since the account's provider reference (below)
+			// means it isn't new.
 			//
 			// `inc_providers` is needed because the caller has a consumer reference during
 			// the tx lifecycle; without an extra provider, `reserve` would fail with
@@ -1493,12 +1495,13 @@ fn post_dispatch_ok_when_native_account_has_no_free_balance() {
 			assert_eq!(Balances::free_balance(caller), 0);
 			assert_eq!(Balances::reserved_balance(caller), free_after_withdraw);
 
-			// Size the refund below ED so resolve fails. With ED = 10:
+			// Size the refund below ED. With ED = 10:
 			//   final_call_weight = 95  →  call_weight refund = 5  →  refund_amount = 5.
 			let final_call_weight = 95;
 			let ed: u64 = 10;
 			let refund_amount = (call_weight - final_call_weight) as u64;
 			assert!(refund_amount < ed);
+			let corrected_fee = initial_fee - refund_amount;
 
 			let post_info = post_info_from_weight(
 				Weight::from_parts(final_call_weight, 0).saturating_add(extension_weight),
@@ -1514,19 +1517,18 @@ fn post_dispatch_ok_when_native_account_has_no_free_balance() {
 				&Ok(()),
 			));
 
-			// B2 merge-Ok branch: refund is merged back into `adjusted_paid`; OU receives
-			// the full `initial_fee`.
+			// The refund succeeds: OU only receives the corrected fee, not the full initial one.
 			assert_eq!(TipUnbalancedAmount::get(), tip);
-			assert_eq!(FeeUnbalancedAmount::get(), initial_fee - tip);
+			assert_eq!(FeeUnbalancedAmount::get(), corrected_fee - tip);
 
-			// Caller's free balance is still zero — no refund was credited.
-			assert_eq!(Balances::free_balance(caller), 0);
+			// The refund was credited to the caller's free balance.
+			assert_eq!(Balances::free_balance(caller), refund_amount);
 			assert_eq!(Balances::reserved_balance(caller), free_after_withdraw);
 
-			// Event reports the full initial fee (B2 merge-Ok returns `fee_paid.peek()`).
+			// Event reports the corrected fee, not the full initial one.
 			System::assert_has_event(RuntimeEvent::AssetTxPayment(crate::Event::AssetTxFeePaid {
 				who: caller,
-				actual_fee: initial_fee,
+				actual_fee: corrected_fee,
 				tip,
 				asset_id: NativeOrWithId::Native,
 			}));
