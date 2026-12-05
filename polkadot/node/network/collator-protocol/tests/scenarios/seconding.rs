@@ -286,3 +286,157 @@ mod v1_full_seconding_with_back_notification {
 		);
 	}
 }
+
+/// A collation whose descriptor names validation code the relay chain does not store can never
+/// be backed: the runtime only backs candidates committing to the para's current code, and that
+/// code is always stored. Backing must answer the `Second` with `Invalid` — that answer is what
+/// makes the collator protocol release the claim-queue position the collation holds. Without it
+/// the position stays taken until the scheduling parent leaves the view, so a single such
+/// collation per claim starves every honest collator of the para.
+mod unknown_validation_code {
+	use crate::common::{
+		builders::{Candidate, ProtocolVersion::V2},
+		chain::CoreSchedule,
+		contract::{Effect, ReqKind, RequestId},
+		harness::{CollatorSut, Observation},
+		world::{bootstrap_world, collator_world_config, World, WorldExt as _},
+	};
+	use polkadot_primitives::{
+		CandidateHash, CoreIndex, Hash, HeadData, Id as ParaId, ValidationCodeHash,
+	};
+	use sc_network_types::PeerId;
+	use std::{collections::HashSet, time::Duration};
+
+	const PARA: ParaId = ParaId::new(2000);
+	const OTHER: ParaId = ParaId::new(2001);
+
+	/// Code the chain never stored.
+	fn unknown_code() -> ValidationCodeHash {
+		ValidationCodeHash::from(Hash::repeat_byte(0xc0))
+	}
+
+	fn world<S: CollatorSut>() -> World<S> {
+		let config =
+			collator_world_config().with_schedule(CoreIndex(0), CoreSchedule::always(PARA));
+		bootstrap_world::<S>(config, None)
+	}
+
+	/// Every V2 collation fetch recorded since `barrier`, as `(request, peer, candidate)`.
+	fn fetches_since<S: CollatorSut>(
+		w: &World<S>,
+		barrier: usize,
+	) -> Vec<(RequestId, PeerId, Option<CandidateHash>)> {
+		w.base
+			.sim
+			.recorder()
+			.entries()
+			.iter()
+			.skip(barrier)
+			.filter_map(|o| {
+				let Observation::Effect(s) = o;
+				match &s.value {
+					Effect::SendRequest {
+						kind: ReqKind::CollationFetchingV2,
+						request_id,
+						to,
+						candidate_hash,
+						..
+					} => Some((*request_id, *to, *candidate_hash)),
+					_ => None,
+				}
+			})
+			.collect()
+	}
+
+	/// Advertise `good` from a fresh honest collator and require it to be fetched and handed to
+	/// backing.
+	fn honest_collation_is_seconded<S: CollatorSut>(w: &mut World<S>, good: &Candidate) {
+		let honest = w.declared_peer(PARA, V2);
+		w.outputs.insert(good.hash(), good.commitments.clone(), good.pvd.clone());
+		w.advertise_with_parent_head(
+			&honest,
+			good.relay_parent(),
+			good.hash(),
+			good.parent_head_hash(),
+		);
+		let request = w.expect_fetch_to(honest.peer_id);
+		w.respond_fetch_v2(request, good.receipt.clone(), Candidate::empty_pov());
+		w.expect_second(good);
+	}
+
+	/// `PARA` has a single claim at the leaf. The attacker's unknown-code collation takes it;
+	/// the honest collation advertised afterwards must still get it.
+	#[crate::sim_test]
+	fn unknown_code_collation_releases_its_claim<S: CollatorSut>() {
+		let mut w = world::<S>();
+		w.new_block().with_claim_queue_at(CoreIndex(0), [PARA, OTHER, OTHER]).activate();
+		let leaf = w.leaf();
+
+		let bad = w
+			.candidate_at(leaf)
+			.para(PARA)
+			.head_data(HeadData(vec![0xba]))
+			.validation_code_hash(unknown_code())
+			.build();
+		let attacker = w.declared_peer(PARA, V2);
+		w.advertise_with_parent_head(&attacker, leaf, bad.hash(), bad.parent_head_hash());
+		let request = w.fetch_request(&bad);
+		w.respond_fetch_v2(request, bad.receipt.clone(), Candidate::empty_pov());
+		w.expect_second(&bad);
+
+		let good = w.candidate_at(leaf).para(PARA).head_data(HeadData(vec![1])).build();
+		honest_collation_is_seconded(&mut w, &good);
+	}
+
+	/// Every claim at the leaf belongs to `PARA` and the attacker advertises one unknown-code
+	/// collation per claim, all of which the validator fetches: the attacker holds every claim
+	/// of the para. Each must be answered and released, so the honest collation advertised
+	/// afterwards is still seconded.
+	#[crate::sim_test]
+	fn unknown_code_collations_cannot_hold_every_claim<S: CollatorSut>() {
+		let mut w = world::<S>();
+		w.new_block().with_claim_queue_at(CoreIndex(0), [PARA, PARA, PARA]).activate();
+		let leaf = w.leaf();
+
+		let bad: Vec<Candidate> = (0..3u8)
+			.map(|i| {
+				w.candidate_at(leaf)
+					.para(PARA)
+					.head_data(HeadData(vec![0xba, i]))
+					.validation_code_hash(unknown_code())
+					.build()
+			})
+			.collect();
+		let attacker = w.declared_peer(PARA, V2);
+		let barrier = w.recorder_barrier();
+		for c in &bad {
+			w.advertise_with_parent_head(&attacker, leaf, c.hash(), c.parent_head_hash());
+		}
+
+		// Serve every fetch until the validator stops fetching from the attacker.
+		let mut served = HashSet::new();
+		loop {
+			w.base.sim.advance(Duration::from_millis(500));
+			let new: Vec<_> = fetches_since(&w, barrier)
+				.into_iter()
+				.filter(|(request, ..)| !served.contains(request))
+				.collect();
+			if new.is_empty() {
+				break;
+			}
+			for (request, to, candidate_hash) in new {
+				assert_eq!(to, attacker.peer_id, "only the attacker advertised");
+				let c = bad
+					.iter()
+					.find(|c| Some(c.hash()) == candidate_hash)
+					.expect("the validator fetches advertised candidates only");
+				served.insert(request);
+				w.respond_fetch_v2(request, c.receipt.clone(), Candidate::empty_pov());
+			}
+		}
+		assert_eq!(served.len(), bad.len(), "the attacker got every claim");
+
+		let good = w.candidate_at(leaf).para(PARA).head_data(HeadData(vec![1])).build();
+		honest_collation_is_seconded(&mut w, &good);
+	}
+}

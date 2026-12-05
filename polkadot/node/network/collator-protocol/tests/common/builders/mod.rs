@@ -21,4 +21,4 @@
 pub mod peer;
 
 pub use peer::{Peer, ProtocolVersion};
-pub use polkadot_subsystem_test_sim::builders::{fixtures, Candidate, CandidateBuilder};
+pub use polkadot_subsystem_test_sim::builders::{fixtures, Candidate};
