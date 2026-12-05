@@ -274,6 +274,35 @@ macro_rules! impl_node_runtime_apis {
 					unimplemented!()
 				}
 			}
+
+			impl cumulus_primitives_spec_messaging::SpecMsgApi<$block> for $runtime {
+				fn outbound_messages(
+				) -> Vec<(cumulus_primitives_spec_messaging::StreamId, Vec<Vec<u8>>)> {
+					unimplemented!()
+				}
+
+				fn outbound_frontiers() -> Vec<(
+					cumulus_primitives_spec_messaging::StreamId,
+					cumulus_primitives_spec_messaging::MmrFrontier,
+				)> {
+					unimplemented!()
+				}
+
+				fn outbound_up_to() -> std::collections::BTreeMap<
+					cumulus_primitives_spec_messaging::OutChannelId,
+					cumulus_primitives_spec_messaging::MessagePosition,
+				> {
+					unimplemented!()
+				}
+
+				fn consumed_streams() -> cumulus_primitives_spec_messaging::ConsumedStreams {
+					unimplemented!()
+				}
+
+				fn consumption_record() -> cumulus_primitives_spec_messaging::ConsumptionRecord {
+					unimplemented!()
+				}
+			}
 		}
 	};
 }
