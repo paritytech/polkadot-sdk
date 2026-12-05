@@ -817,7 +817,25 @@ async fn validate_and_make_available(
 		let code = rx.await.map_err(Error::RuntimeApiUnavailable)?;
 		match code {
 			Err(e) => return Err(Error::FetchValidationCode(validation_code_hash, e)),
-			Ok(None) => return Err(Error::NoValidationCode(validation_code_hash)),
+			// A verdict on the candidate, not a failure on our side. The relay chain only
+			// backs candidates committing to the para's current code, and stores code from
+			// the moment an upgrade to it is scheduled - well before it takes effect, unless
+			// governance forces it in - until it is pruned after being replaced. Code unknown
+			// at the scheduling parent can neither be validated by any backer nor become
+			// current in time: the candidate is unbackable. Report it like any other invalid
+			// candidate.
+			Ok(None) => {
+				gum::debug!(
+					target: LOG_TARGET,
+					candidate_hash = ?candidate.hash(),
+					?validation_code_hash,
+					"Candidate commits to validation code unknown to the relay chain",
+				);
+				return tx_command
+					.send((scheduling_parent, make_command(Err(candidate))))
+					.await
+					.map_err(Error::BackgroundValidationMpsc);
+			},
 			Ok(Some(c)) => c,
 		}
 	};
