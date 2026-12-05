@@ -120,6 +120,8 @@ mod same_head_retry {
 		committed.descriptor.set_session_index(0);
 		committed.descriptor.set_version(1);
 		committed.descriptor.set_para_head(head_data.hash());
+		// The para's code: backing rejects code the chain does not store.
+		committed.descriptor.set_validation_code_hash(w.validation_code_hash());
 		let receipt = committed.to_plain();
 		let fingerprint = CandidateFingerprint {
 			output_head_data_hash: head_data.hash(),

@@ -48,8 +48,8 @@ use polkadot_overseer::AssociateOutgoing;
 use polkadot_primitives::{
 	async_backing::{CandidatePendingAvailability, Constraints, InboundHrmpLimitations},
 	BlockNumber, CommittedCandidateReceiptV2 as CommittedCandidateReceipt, CoreIndex, Hash,
-	HeadData, Id as ParaId, SessionIndex, ValidationCodeHash, ValidatorId, ValidatorIndex,
-	DEFAULT_SCHEDULING_LOOKAHEAD,
+	HeadData, Id as ParaId, SessionIndex, ValidationCode, ValidationCodeHash, ValidatorId,
+	ValidatorIndex, DEFAULT_SCHEDULING_LOOKAHEAD,
 };
 use polkadot_primitives_test_helpers::dummy_validation_code;
 use sp_consensus_slots::Slot;
@@ -80,10 +80,12 @@ pub struct WorldConfig {
 	/// cycle pattern). Per-block claim-queue overrides take precedence; set them
 	/// via [`crate::chain::ChainModel::set_claim_queue_at`] on the chain.
 	pub schedule: Vec<(CoreIndex, CoreSchedule)>,
-	/// Validation-code hash baked into the synthesised backing constraints — must
-	/// match what `make_candidate(.., validation_code_hash)` produces or candidates
-	/// fail constraints' `ValidationCodeMismatch` check.
-	pub validation_code_hash: ValidationCodeHash,
+	/// The para's validation code. [`build_chain_model`] stores it on chain, so it
+	/// resolves via `RuntimeApiRequest::ValidationCodeByHash` (the relay chain's
+	/// `paras::CodeByHash`); its hash is baked into the synthesised backing constraints,
+	/// so candidates must carry that hash or fail constraints' `ValidationCodeMismatch`
+	/// check. Read the hash via [`HasBase::validation_code_hash`].
+	pub validation_code: ValidationCode,
 	/// Optional override for `min_relay_parent_number` in the synthesised backing
 	/// constraints. Defaults to `leaf.number - (scheduling_lookahead - 1)`.
 	pub min_relay_parent_number_override: Option<BlockNumber>,
@@ -121,7 +123,7 @@ impl Default for WorldConfig {
 		Self {
 			session_index: 1,
 			schedule: Vec::new(),
-			validation_code_hash: dummy_validation_code().hash(),
+			validation_code: dummy_validation_code(),
 			min_relay_parent_number_override: None,
 			runtime_api_version:
 				polkadot_node_subsystem::messages::RuntimeApiRequest::ANCESTOR_RELAY_PARENT_INFO_RUNTIME_REQUIREMENT,
@@ -292,6 +294,7 @@ pub fn build_chain_model(config: &WorldConfig) -> SharedChain {
 		chain.set_core_schedule(*core, schedule.clone());
 	}
 	chain.set_runtime_api_version(config.runtime_api_version);
+	chain.register_validation_code(config.validation_code.clone());
 	if !config.node_features.is_empty() {
 		let mut features = polkadot_primitives::NodeFeatures::EMPTY;
 		features.resize(
@@ -475,9 +478,10 @@ where
 	// don't break when fields are added or moved.
 	// =====================================================================================
 
-	/// Validation-code hash baked into the synthesised backing constraints.
+	/// Hash of the para's validation code: what the synthesised backing constraints
+	/// expect, and what the chain resolves via `ValidationCodeByHash`.
 	fn validation_code_hash(&self) -> ValidationCodeHash {
-		self.base().config.validation_code_hash
+		self.base().config.validation_code.hash()
 	}
 
 	/// Session index applied to every block registered by [`BlockBuilder`].
@@ -673,7 +677,7 @@ where
 	/// `&mut WorldBase` so `.activate()` can re-borrow the sim.
 	fn flush_to_chain(self) -> (&'w mut WorldBase<S>, LeafRef) {
 		let BlockBuilder { base, hash_and_number, parent, head_data, pending, claim_queue } = self;
-		let validation_code_hash = base.config.validation_code_hash;
+		let validation_code_hash = base.config.validation_code.hash();
 		let min_relay_parent_number_override = base.config.min_relay_parent_number_override;
 
 		let leaf = {
