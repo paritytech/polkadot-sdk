@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796591963955,
+  "lastUpdate": 1796594312772,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -278975,6 +278975,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 2301608704,
             "range": "± 9511860",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@novami.cz",
+            "name": "Michal Novák",
+            "username": "novami"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "74622162ff91f5a75bfce49dab52f211fae3b39b",
+          "message": "frame-support: name the missing pub use pallet::* in the runtime macro error (#14089)\n\n# Description\n\nFixes #7642\n\nA pallet whose `#[frame_support::pallet] pub mod pallet` is not\nre-exported with `pub use pallet::*;` compiles on its own, but using it\nin a runtime fails with only\n\n```\nerror[E0433]: failed to resolve: could not find `tt_default_parts_v2` in `my_pallet`\n```\n\nThis follows the suggestion in the issue: the pallet macro now also\nemits a hidden, descriptively named module, and\n`#[frame_support::runtime]` imports it for every pallet it expands. When\nthe re-export is missing, the compiler reports\n\n```\nerror[E0432]: unresolved import `my_pallet::pallet_definition_exported_by_frame_macro_if_not_found_add_pub_use_pallet_glob`\n```\n\nnext to the old error, which names the missing `pub use pallet::*;`.\n\n## Integration\n\nNo action for pallets that already use `pub use pallet::*;`. Pallets\nthat do not re-export `pallet` still fail to compile, as before, but now\nwith a clearer message.\n\n## Review Notes\n\n- A UI test (`runtime_ui/pallet_without_pub_use`) covers the error. Its\n`.stderr` is generated with Rust 1.93.0 (the version of CI). In\n`pallet_ui`, two existing cases\n(`storage_ensure_span_are_ok_on_wrong_gen*`) mismatch on my machine in\nthe list of types that implement `WrapperTypeDecode`, which this change\ndoes not touch.\n- Every pallet crate gets a new `#[doc(hidden)]` public module, so\n`check-semver` may ask for a bump of the pallet crates. I will set the\nprdoc once CI has run.\n- `westend-runtime` still compiles.",
+          "timestamp": "2026-12-06T20:23:38Z",
+          "tree_id": "d2d210462ebee47dce1a506cc80514ced8429e41",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/74622162ff91f5a75bfce49dab52f211fae3b39b"
+        },
+        "date": 1796594282409,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 4131778,
+            "range": "± 73654",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 304721,
+            "range": "± 3872",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 3923112,
+            "range": "± 31236",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 373683,
+            "range": "± 4636",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 4863600,
+            "range": "± 53591",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 881706,
+            "range": "± 11799",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 10392575,
+            "range": "± 94263",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 4824443,
+            "range": "± 57132",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 44475425,
+            "range": "± 624850",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 37563463,
+            "range": "± 493256",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 348700261,
+            "range": "± 4554216",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 295793441,
+            "range": "± 2765462",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 2513372545,
+            "range": "± 14128413",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 2253248314,
+            "range": "± 21399239",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 3426916,
+            "range": "± 31718",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 1916760,
+            "range": "± 15831",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 3530822,
+            "range": "± 31654",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 2011223,
+            "range": "± 15225",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 4297733,
+            "range": "± 25945",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2302614,
+            "range": "± 16249",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 7896338,
+            "range": "± 104808",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 5353283,
+            "range": "± 50258",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 37888897,
+            "range": "± 216667",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 36697395,
+            "range": "± 272424",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 315224012,
+            "range": "± 2298585",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 286387089,
+            "range": "± 3441954",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 2587652190,
+            "range": "± 21241640",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 2356577078,
+            "range": "± 16188305",
             "unit": "ns/iter"
           }
         ]
