@@ -362,8 +362,12 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../../
 <a href=#212 id=212 data-nosnippet>212</a>		}
 <a href=#213 id=213 data-nosnippet>213</a>
 <a href=#214 id=214 data-nosnippet>214</a>		<span class="kw">pub use </span>#default_parts_unique_id_v2 <span class="kw">as </span>tt_default_parts_v2;
-<a href=#215 id=215 data-nosnippet>215</a>	)
-<a href=#216 id=216 data-nosnippet>216</a>}
+<a href=#215 id=215 data-nosnippet>215</a>
+<a href=#216 id=216 data-nosnippet>216</a>		<span class="doccomment">/// Only used to name the missing `pub use pallet::*;` in the error of the runtime macro.
+<a href=#217 id=217 data-nosnippet>217</a>		</span><span class="attr">#[doc(hidden)]
+<a href=#218 id=218 data-nosnippet>218</a>		</span><span class="kw">pub mod </span>pallet_definition_exported_by_frame_macro_if_not_found_add_pub_use_pallet_glob {}
+<a href=#219 id=219 data-nosnippet>219</a>	)
+<a href=#220 id=220 data-nosnippet>220</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 
