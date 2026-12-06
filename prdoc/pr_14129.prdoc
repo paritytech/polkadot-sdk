@@ -1,0 +1,16 @@
+title: 'parachains-common: give every LocalPay payment a unique id'
+doc:
+- audience: Runtime Dev
+  description: |-
+    `LocalPay` no longer returns `QueryId::MAX` for every payment. Each payment gets a new id
+    from the new `PaymentIdProvider`, so the id can be used to tell payments apart. `LocalPay`
+    has a fourth type parameter `I: PaymentIdProvider`, which defaults to `StoragePaymentId`.
+
+    Existing uses such as `LocalPay<Assets, TreasuryAccount, LocationToAccountId>` keep
+    compiling and need no migration. The default keeps a counter in raw storage under
+    `twox128("LocalPay") ++ twox128("NextPaymentId")`, starting at 0. A runtime with a pallet
+    named `LocalPay` should implement `PaymentIdProvider` itself and pass it as the fourth
+    parameter. Ids of payments made before the upgrade stay `QueryId::MAX`.
+crates:
+- name: parachains-common
+  bump: minor
