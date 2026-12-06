@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796420073549,
+  "lastUpdate": 1796580464351,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "363911+pepoviola@users.noreply.github.com",
-            "name": "Javier Viola",
-            "username": "pepoviola"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "acf45cfbb1080f123aab1f2001967073977798c2",
-          "message": "make polkadot/cumulus workflows required (#12162)\n\nMake polkadot/cumulus zombienet test required again.\n\ncc: @sandreim",
-          "timestamp": "2026-05-28T12:20:19Z",
-          "tree_id": "c3cfd83a1463798ce8453ceded322826676769f9",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/acf45cfbb1080f123aab1f2001967073977798c2"
-        },
-        "date": 1779981186442,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.14600000000002,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.09078780712799984,
-            "unit": "seconds"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03877910918600002,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.08475865733799993,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "ismailov.m.h@gmail.com",
+            "name": "muharem",
+            "username": "muharem"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "376eab8c5598e3c452ac30befcb543c60d489df9",
+          "message": "pallet-asset-conversion: keep the sender account alive during a swap (#13941)\n\nA swap now holds a sufficient reference on the sender's account while it\nruns, so that the account stays alive for the whole call. If the sender\nends the swap with no other reference, the account is reaped when the\nreference is released, as before.\n\nThe amounts, the events and the conditions under which a swap succeeds\nor fails are unchanged.\n\n## Alternative considered\n\nCredit the receiver before debiting the sender. It needs no reference,\nbut for a swap it changes behaviour:\n\n1. A sender at the consumer limit that swaps all of one non-sufficient\nasset for a new non-sufficient one fails, because it holds both for a\nmoment.\n2. The asset events of the output leg come before those of the input\nleg.\n3. A circular swap (for example Native → A → B → Native) no longer needs\nthe input amount up front, because the sender can pay the input out of\nthe output.\n4. When both a pool-side and a sender-side problem apply, the pool-side\nerror is returned first.",
+          "timestamp": "2026-12-06T16:30:34Z",
+          "tree_id": "47f57154b7f3fe38bbfa2f9af19fa9f13c05165f",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/376eab8c5598e3c452ac30befcb543c60d489df9"
+        },
+        "date": 1796580427902,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.128,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08172082015399992,
+            "unit": "seconds"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.03867914466399999,
             "unit": "seconds"
           }
         ]
