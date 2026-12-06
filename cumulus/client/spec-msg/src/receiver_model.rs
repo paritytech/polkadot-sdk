@@ -358,6 +358,26 @@ impl World {
 			.collect()
 	}
 
+	fn window(&self) -> Vec<StreamsRoot> {
+		if self.offboarded {
+			return Vec::new();
+		}
+		self.blocks[self.included.saturating_sub(128)..self.included]
+			.iter()
+			.map(|b| b.root)
+			.collect()
+	}
+
+	fn assemble(
+		&self,
+		records: &[ConsumptionRecord],
+	) -> Result<cumulus_primitives_spec_messaging::LiftsBySource, String> {
+		block_on(
+			self.receiver
+				.assemble(records, &self.roots(), |_| std::future::ready(Ok(self.window()))),
+		)
+	}
+
 	fn round(&mut self) {
 		if self.offboarded {
 			self.receiver.forget(&source());
@@ -524,7 +544,7 @@ impl World {
 		} else {
 			self.consuming += 1;
 			let roots = self.roots();
-			let lifts = match self.receiver.assemble(&records, &roots) {
+			let lifts = match self.assemble(&records) {
 				Ok(lifts) => lifts,
 				Err(_)
 					if self.offboarded ||
@@ -550,7 +570,7 @@ impl World {
 				.expect("a consuming bundle requires a root");
 			let root = *requires.get(source()).expect("one source");
 			assert!(self.every_root.contains(&root), "requires a root the source never committed");
-			assert_eq!(roots.get(&source()), Some(&root));
+			assert!(self.window().contains(&root));
 			self.blocks[..self.included]
 				.iter()
 				.position(|block| block.root == root)
@@ -664,7 +684,7 @@ fn a_candidate_rebuild_recovers_after_failed_rounds_evict_its_root() {
 	let records = [world.bundle[0].record.clone()];
 	assert!(!records[0].entries.is_empty());
 	let original_root = world.blocks[world.included - 1].root;
-	assert!(world.receiver.assemble(&records, &world.roots()).is_ok());
+	assert!(world.assemble(&records).is_ok());
 
 	*world.peers.down.write() = true;
 	for _ in 1..ROOTS_KEPT {
@@ -672,25 +692,22 @@ fn a_candidate_rebuild_recovers_after_failed_rounds_evict_its_root() {
 		world.include();
 	}
 	assert_ne!(world.roots().get(&source()), Some(&original_root));
-	assert!(
-		world.receiver.assemble(&records, &world.roots()).is_err(),
-		"the older binding is still cached, but the newest root has no lift"
+	let lifts = world
+		.assemble(&records)
+		.expect("the original binding is still cached and eligible");
+	assert_eq!(
+		build_requires(&records, &lifts).unwrap().unwrap().get(source()),
+		Some(&original_root)
 	);
 
 	world.source_block();
 	world.include();
-	assert!(
-		world.receiver.assemble(&records, &world.roots()).is_err(),
-		"the original binding has been evicted"
-	);
+	assert!(world.assemble(&records).is_err(), "the original binding has been evicted");
 	assert!(world.on_included_fork(&world.bundle[0].chain));
 
 	*world.peers.down.write() = false;
 	world.round();
-	let lifts = world
-		.receiver
-		.assemble(&records, &world.roots())
-		.expect("the live endpoint was rebound");
+	let lifts = world.assemble(&records).expect("the live endpoint was rebound");
 	let requires = build_requires(&records, &lifts).unwrap().unwrap();
 	assert_eq!(requires.get(source()), Some(&world.blocks[world.included - 1].root));
 }

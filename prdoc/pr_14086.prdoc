@@ -9,7 +9,8 @@ doc:
     finalized checkpoint and backfill the missing history from peers.
     Fetch a stream's latest leaf with a Head request. Use Range for ordered reads and proof-only lifts.
     Use the newest included sender root at the selected relay parent for authoring. On resubmission,
-    bind the sealed consumption to the newest included root at that attempt’s relay parent.
+    try that attempt’s newest root first. If it lacks a lift, reuse a cached lift only when
+    the relay confirms its root is still in the sender’s window at that parent.
     Supply the messaging inherent and its lifts to the collator, and recover unfinalized
     consumption after a restart.
 - audience: Runtime Dev

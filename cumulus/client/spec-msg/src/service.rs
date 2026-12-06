@@ -35,7 +35,7 @@ use cumulus_primitives_core::{CumulusDigestItem, ParaId};
 use cumulus_primitives_spec_messaging::{
 	ConsumptionRecord, MessagingInherentData, SpecMsgApi, StreamsRoot,
 };
-use cumulus_relay_chain_interface::{PHash, RelayChainInterface};
+use cumulus_relay_chain_interface::{call_runtime_api, PHash, RelayChainInterface};
 use futures::{select, stream::FuturesUnordered, Stream, StreamExt};
 use sc_client_api::BlockchainEvents;
 use sp_api::{ApiExt, ProvideRuntimeApi};
@@ -96,6 +96,8 @@ pub(crate) trait Chains: Send + Sync {
 	/// answering that it has none; `Err` when it did not answer, e.g. the call failed or the
 	/// runtime lacks the API.
 	async fn root(&self, head: PHash, source: ParaId) -> Result<Option<StreamsRoot>, ()>;
+
+	async fn recent_provides(&self, at: PHash, source: ParaId) -> Result<Vec<StreamsRoot>, String>;
 }
 
 /// [`Chains`] read from the node's client and relay chain interface.
@@ -121,6 +123,12 @@ where
 			return Err(());
 		}
 		answered_newest_included_provides(&*self.relay, head, source).await
+	}
+
+	async fn recent_provides(&self, at: PHash, source: ParaId) -> Result<Vec<StreamsRoot>, String> {
+		call_runtime_api(&*self.relay, "ParachainHost_recent_provides", at, source)
+			.await
+			.map_err(|e| format!("recent provides for {source:?} at {at:?}: {e}"))
 	}
 }
 
@@ -467,7 +475,10 @@ where
 		let sources: std::collections::BTreeSet<_> =
 			records.iter().flat_map(|record| record.entries.keys().copied()).collect();
 		let roots = included_roots(&self.chains, at, sources).await;
-		let lifts = self.receiver.assemble(&records, &roots)?;
+		let lifts = self
+			.receiver
+			.assemble(&records, &roots, |source| self.chains.recent_provides(at, source))
+			.await?;
 		Ok(SpecMsgInputs { records, lifts })
 	}
 }
@@ -616,6 +627,8 @@ mod tests {
 		view: ChainView,
 		view_override: Mutex<Option<ChainView>>,
 		roots: Mutex<BTreeMap<(PHash, ParaId), StreamsRoot>>,
+		windows: Mutex<BTreeMap<(PHash, ParaId), Vec<StreamsRoot>>>,
+		window_reads: Mutex<Vec<(PHash, ParaId)>>,
 		/// While set, the relay chain gives no answer.
 		failing: AtomicBool,
 	}
@@ -631,6 +644,18 @@ mod tests {
 				return Err(());
 			}
 			Ok(self.roots.lock().get(&(head, source)).copied())
+		}
+
+		async fn recent_provides(
+			&self,
+			at: PHash,
+			source: ParaId,
+		) -> Result<Vec<StreamsRoot>, String> {
+			self.window_reads.lock().push((at, source));
+			if self.failing.load(Ordering::SeqCst) {
+				return Err("window unavailable".into());
+			}
+			Ok(self.windows.lock().get(&(at, source)).cloned().unwrap_or_default())
 		}
 	}
 
@@ -662,6 +687,8 @@ mod tests {
 				view: ChainView::new(consumed),
 				view_override: Mutex::new(None),
 				roots: Mutex::new(BTreeMap::new()),
+				windows: Mutex::default(),
+				window_reads: Mutex::default(),
 				failing: AtomicBool::new(false),
 			});
 			let peers = Arc::new(Peers(sources.iter().map(|id| (*id, Source::new())).collect()));
@@ -776,8 +803,13 @@ mod tests {
 			)]),
 		};
 		let records = [record];
+		let assemble_at = |parent| {
+			block_on(receiver.assemble(&records, &roots_at(parent), |source| {
+				chains.recent_provides(parent, source)
+			}))
+		};
 		for (parent, expected) in [(left_parent, left), (right_parent, right)] {
-			let lifts = h.receiver.assemble(&records, &roots_at(parent)).unwrap();
+			let lifts = assemble_at(parent).unwrap();
 			assert_eq!(
 				build_requires(&records, &lifts).unwrap().unwrap().get(live()),
 				Some(&expected)
@@ -792,22 +824,54 @@ mod tests {
 		h.heads.unbounded_send(later).unwrap();
 		h.pool.run_until_stalled();
 		assert!(!h.source(live()).held.lock().is_empty());
-		let assemble_at = |parent| h.receiver.assemble(&records, &roots_at(parent));
-		assert!(assemble_at(later).is_err(), "older cached roots cannot lift this attempt");
+		assert!(chains.window_reads.lock().is_empty(), "both newest roots lifted locally");
+		assert!(
+			assemble_at(later).is_err(),
+			"cached roots outside the window cannot lift an attempt"
+		);
+		chains.windows.lock().insert((later, live()), vec![left, right, next]);
+		let requests = h.source(live()).log.lock().len();
+		let lifts = assemble_at(later).unwrap();
+		assert_eq!(build_requires(&records, &lifts).unwrap().unwrap().get(live()), Some(&right));
+		let other_fork = header(9, left_parent, 4);
+		chains.roots.lock().insert((other_fork, live()), next);
+		chains.windows.lock().insert((other_fork, live()), vec![left, next]);
+		let lifts = assemble_at(other_fork).unwrap();
+		assert_eq!(build_requires(&records, &lifts).unwrap().unwrap().get(live()), Some(&left));
+		assert_eq!(h.source(live()).log.lock().len(), requests);
+		assert_eq!(
+			*chains.window_reads.lock(),
+			vec![(later, live()), (later, live()), (other_fork, live())]
+		);
+		let newest = roots_at(later);
+		chains.failing.store(true, Ordering::SeqCst);
+		assert!(
+			block_on(
+				receiver
+					.assemble(&records, &newest, |source| chains.recent_provides(later, source))
+			)
+			.is_err(),
+			"a failed window read cannot authorize a cached root"
+		);
+		chains.failing.store(false, Ordering::SeqCst);
 		h.source(live()).hold.store(false, Ordering::SeqCst);
 		h.source(live()).release();
 		h.pool.run_until_stalled();
 		let lifts = assemble_at(later).expect("the completed round bound the sealed block");
 		assert_eq!(build_requires(&records, &lifts).unwrap().unwrap().get(live()), Some(&next));
 
-		let missing = roots_at(head(4));
-		assert!(offer(&missing).is_empty());
-		assert!(h.receiver.assemble(&records, &missing).is_err());
+		assert_eq!(chains.window_reads.lock().len(), 4, "the rebound newest root needs no window");
+
+		let offboarding = head(4);
+		assert!(offer(&roots_at(offboarding)).is_empty());
+		chains.windows.lock().insert((offboarding, live()), vec![left]);
+		let lifts = assemble_at(offboarding).unwrap();
+		assert_eq!(build_requires(&records, &lifts).unwrap().unwrap().get(live()), Some(&left));
 		h.chains.failing.store(true, Ordering::SeqCst);
 		let unavailable = roots_at(left_parent);
 		assert!(offer(&unavailable).is_empty());
-		assert!(h.receiver.assemble(&records, &unavailable).is_err());
-		assert!(h.receiver.assemble(&[], &unavailable).unwrap().is_empty());
+		assert!(h.receiver.assemble_newest(&records, &unavailable).is_err());
+		assert!(h.receiver.assemble_newest(&[], &unavailable).unwrap().is_empty());
 	}
 
 	#[test]
@@ -820,7 +884,7 @@ mod tests {
 		h.import(1, record.clone());
 		assert!(h
 			.receiver
-			.assemble(&[record.clone()], &BTreeMap::from([(live(), included)]))
+			.assemble_newest(&[record.clone()], &BTreeMap::from([(live(), included)]))
 			.is_ok());
 		let mut view = h.chains.view.clone();
 		view.sources.remove(&live());
@@ -836,7 +900,7 @@ mod tests {
 		h.pool.run_until_stalled();
 		let lifts = h
 			.receiver
-			.assemble(&[record.clone()], &BTreeMap::from([(live(), newest)]))
+			.assemble_newest(&[record.clone()], &BTreeMap::from([(live(), newest)]))
 			.expect("recovery lifts exist; qed");
 		let requires = cumulus_primitives_spec_messaging::build_requires(&[record], &lifts)
 			.expect("recovery lifts verify; qed")
@@ -866,7 +930,7 @@ mod tests {
 		restarted.relay_block(3, &[(live(), replacement)]);
 		let lifts = restarted
 			.receiver
-			.assemble(&[record.clone()], &BTreeMap::from([(live(), replacement)]))
+			.assemble_newest(&[record.clone()], &BTreeMap::from([(live(), replacement)]))
 			.expect("replayed record assembles");
 		let requires = cumulus_primitives_spec_messaging::build_requires(&[record], &lifts)
 			.unwrap()

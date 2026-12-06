@@ -862,12 +862,17 @@ where
 		channels.chain(registers).collect()
 	}
 
-	/// Lift the sealed bundle to each source's newest included root at the submission parent.
-	pub fn assemble(
+	/// Prefer the newest included root. Query the submission parent's window only for a source
+	/// whose sealed consumption cannot be proved under that root.
+	pub async fn assemble<Fut>(
 		&self,
 		records: &[ConsumptionRecord],
-		eligible: &BTreeMap<ParaId, StreamsRoot>,
-	) -> Result<LiftsBySource, String> {
+		newest: &BTreeMap<ParaId, StreamsRoot>,
+		window: impl Fn(ParaId) -> Fut,
+	) -> Result<LiftsBySource, String>
+	where
+		Fut: std::future::Future<Output = Result<Vec<StreamsRoot>, String>>,
+	{
 		let mut merged: BTreeMap<ParaId, SourceStreams> = BTreeMap::new();
 		for record in records {
 			for (source, streams) in &record.entries {
@@ -877,24 +882,55 @@ where
 				}
 			}
 		}
-		let state = self.state.lock();
-		let mut lifts = BTreeMap::new();
-		for (source, streams) in &merged {
-			let pool = state
-				.sources
-				.get(source)
-				.ok_or_else(|| format!("nothing fetched from {source:?}"))?;
-			let root =
-				eligible.get(source).ok_or_else(|| format!("no included root for {source:?}"))?;
-			let source_lifts = streams
-				.iter()
-				.map(|(stream, intervals)| lift(pool, stream, intervals, root))
-				.collect::<Option<Vec<_>>>()
-				.filter(|lifts| build_requires_entry(streams, lifts) == Ok(*root))
-				.ok_or_else(|| format!("no lift for {source:?} under {root:?}"))?;
-			lifts.insert(*source, source_lifts);
-		}
-		LiftsBySource::try_from(lifts).map_err(|e| format!("{e:?}"))
+		let window = &window;
+		let lifts =
+			futures::future::try_join_all(merged.iter().map(|(source, streams)| async move {
+				let prove = |pool: &SourcePool, root: &StreamsRoot| {
+					streams
+						.iter()
+						.map(|(stream, intervals)| lift(pool, stream, intervals, root))
+						.collect::<Option<Vec<_>>>()
+						.filter(|lifts| build_requires_entry(streams, lifts) == Ok(*root))
+				};
+				let preferred = newest.get(source);
+				let no_lift = || format!("no lift for {source:?} under an included root");
+				{
+					let state = self.state.lock();
+					let pool = state.sources.get(source).ok_or_else(no_lift)?;
+					if let Some(lifts) = preferred.and_then(|root| prove(pool, root)) {
+						return Ok((*source, lifts));
+					}
+					if !pool.roots.iter().any(|root| Some(root) != preferred) {
+						return Err(no_lift());
+					}
+				}
+
+				let eligible = window(*source).await?;
+				let state = self.state.lock();
+				let pool = state.sources.get(source).ok_or_else(no_lift)?;
+				let lifts = pool
+					.roots
+					.iter()
+					.rev()
+					.filter(|root| eligible.contains(root))
+					.find_map(|root| prove(pool, root))
+					.ok_or_else(no_lift)?;
+				Ok((*source, lifts))
+			}))
+			.await?;
+		LiftsBySource::try_from(lifts.into_iter().collect::<BTreeMap<_, _>>())
+			.map_err(|e| format!("{e:?}"))
+	}
+
+	#[cfg(test)]
+	pub(crate) fn assemble_newest(
+		&self,
+		records: &[ConsumptionRecord],
+		roots: &BTreeMap<ParaId, StreamsRoot>,
+	) -> Result<LiftsBySource, String> {
+		futures::executor::block_on(
+			self.assemble(records, roots, |_| std::future::ready(Ok(Vec::new()))),
+		)
 	}
 
 	/// Fetch and store the binding of `stream` at `endpoint` under `root`: a proofs-only request

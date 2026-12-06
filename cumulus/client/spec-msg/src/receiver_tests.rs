@@ -300,7 +300,7 @@ fn assert_requires(
 	root: StreamsRoot,
 ) {
 	let lifts = receiver
-		.assemble(records, &BTreeMap::from([(source(), root)]))
+		.assemble_newest(records, &BTreeMap::from([(source(), root)]))
 		.expect("the receiver has the lift material");
 	let set = build_requires(records, &lifts)
 		.expect("the lifts verify")
@@ -578,7 +578,7 @@ fn nothing_is_consumed_without_a_root_or_a_peer() {
 	let chain = Chain::default();
 	assert!(block_on(offer(&receiver, &chain.view(), &[])).is_empty(), "no root yet");
 	assert_eq!(
-		receiver.assemble(&[], &BTreeMap::new()).unwrap().len(),
+		receiver.assemble_newest(&[], &BTreeMap::new()).unwrap().len(),
 		0,
 		"an empty bundle has no lifts"
 	);
@@ -930,7 +930,7 @@ fn a_block_built_before_its_source_is_forgotten_still_assembles_at_its_original_
 	let record = chain.block(&receiver);
 	receiver.forget(&source());
 	let records = [record];
-	assert!(receiver.assemble(&records, &BTreeMap::new()).is_err());
+	assert!(receiver.assemble_newest(&records, &BTreeMap::new()).is_err());
 	assert_requires(&receiver, &records, root);
 }
 
