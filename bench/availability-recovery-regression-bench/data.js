@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796580280446,
+  "lastUpdate": 1796595437129,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "egor@parity.io",
-            "name": "Egor_P",
-            "username": "EgorPopelyaev"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "a6871c6d1cba2be86b611ca1084bff2b28e7f16d",
-          "message": "Version bumps and prdocs reordering after stable2603-3 (#12230)\n\nThis PR backports regular version bumps and perdocs reordering from\nstable2603 branch back to master\n\n---------\n\nCo-authored-by: Sebastian Kunert <mail@skunert.dev>",
-          "timestamp": "2026-06-02T07:18:53Z",
-          "tree_id": "7539c3842806d3dbb9b16009446277595358186c",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/a6871c6d1cba2be86b611ca1084bff2b28e7f16d"
-        },
-        "date": 1780389828785,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.131137881833336,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.13654820230000003,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-recovery",
             "value": 10.783695812266668,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@novami.cz",
+            "name": "Michal Novák",
+            "username": "novami"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "74622162ff91f5a75bfce49dab52f211fae3b39b",
+          "message": "frame-support: name the missing pub use pallet::* in the runtime macro error (#14089)\n\n# Description\n\nFixes #7642\n\nA pallet whose `#[frame_support::pallet] pub mod pallet` is not\nre-exported with `pub use pallet::*;` compiles on its own, but using it\nin a runtime fails with only\n\n```\nerror[E0433]: failed to resolve: could not find `tt_default_parts_v2` in `my_pallet`\n```\n\nThis follows the suggestion in the issue: the pallet macro now also\nemits a hidden, descriptively named module, and\n`#[frame_support::runtime]` imports it for every pallet it expands. When\nthe re-export is missing, the compiler reports\n\n```\nerror[E0432]: unresolved import `my_pallet::pallet_definition_exported_by_frame_macro_if_not_found_add_pub_use_pallet_glob`\n```\n\nnext to the old error, which names the missing `pub use pallet::*;`.\n\n## Integration\n\nNo action for pallets that already use `pub use pallet::*;`. Pallets\nthat do not re-export `pallet` still fail to compile, as before, but now\nwith a clearer message.\n\n## Review Notes\n\n- A UI test (`runtime_ui/pallet_without_pub_use`) covers the error. Its\n`.stderr` is generated with Rust 1.93.0 (the version of CI). In\n`pallet_ui`, two existing cases\n(`storage_ensure_span_are_ok_on_wrong_gen*`) mismatch on my machine in\nthe list of types that implement `WrapperTypeDecode`, which this change\ndoes not touch.\n- Every pallet crate gets a new `#[doc(hidden)]` public module, so\n`check-semver` may ask for a bump of the pallet crates. I will set the\nprdoc once CI has run.\n- `westend-runtime` still compiles.",
+          "timestamp": "2026-12-06T20:23:38Z",
+          "tree_id": "d2d210462ebee47dce1a506cc80514ced8429e41",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/74622162ff91f5a75bfce49dab52f211fae3b39b"
+        },
+        "date": 1796595394752,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.13194719156666665,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 10.794568031500003,
             "unit": "seconds"
           }
         ]
