@@ -2212,6 +2212,10 @@ sp_api::impl_runtime_apis! {
 		fn newest_included_provides(para_id: ParaId) -> Option<polkadot_primitives::StreamsRoot> {
 			parachains_staging_runtime_api_impl::newest_included_provides::<Runtime>(para_id)
 		}
+
+		fn recent_provides(para_id: ParaId) -> Vec<polkadot_primitives::StreamsRoot> {
+			parachains_staging_runtime_api_impl::recent_provides::<Runtime>(para_id)
+		}
 	}
 
 	#[api_version(6)]

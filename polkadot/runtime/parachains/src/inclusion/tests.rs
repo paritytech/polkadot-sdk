@@ -3311,16 +3311,34 @@ mod speculative_provides_window {
 	}
 
 	#[test]
+	fn recent_provides_returns_only_the_retained_roots_oldest_first() {
+		new_test_ext(genesis_config(Vec::new())).execute_with(|| {
+			use crate::runtime_api_impl::vstaging::recent_provides;
+			let source = ParaId::from(1000);
+			assert!(recent_provides::<Test>(source).is_empty());
+			for i in 0..=MAX_PROVIDES_WINDOW_SIZE {
+				ParaInclusion::record_provides(source, sr(i as u8));
+			}
+			let expected: Vec<_> = (1..=MAX_PROVIDES_WINDOW_SIZE).map(|i| sr(i as u8)).collect();
+			assert_eq!(recent_provides::<Test>(source), expected);
+			assert!(recent_provides::<Test>(ParaId::from(1001)).is_empty());
+		});
+	}
+
+	#[test]
 	fn newest_included_provides_is_none_while_offboarding() {
 		new_test_ext(genesis_config(vec![(ParaId::from(1000), ParaKind::Parachain)])).execute_with(
 			|| {
-				use crate::runtime_api_impl::vstaging::newest_included_provides;
+				use crate::runtime_api_impl::vstaging::{
+					newest_included_provides, recent_provides,
+				};
 				let source = ParaId::from(1000);
 				ParaInclusion::record_provides(source, sr(0xA));
 				assert_eq!(newest_included_provides::<Test>(source), Some(sr(0xA)));
 
 				paras::Pallet::<Test>::schedule_para_cleanup(source).unwrap();
 				assert_eq!(newest_included_provides::<Test>(source), None);
+				assert_eq!(recent_provides::<Test>(source), vec![sr(0xA)]);
 			},
 		);
 	}

@@ -59,3 +59,8 @@ pub fn newest_included_provides<T: inclusion::Config>(para_id: ParaId) -> Option
 	}
 	inclusion::Pallet::<T>::newest_provides(para_id)
 }
+
+/// Implementation of the `recent_provides` runtime API.
+pub fn recent_provides<T: inclusion::Config>(para_id: ParaId) -> Vec<StreamsRoot> {
+	inclusion::Pallet::<T>::recent_provides(para_id)
+}

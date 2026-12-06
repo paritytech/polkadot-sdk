@@ -980,6 +980,10 @@ impl<T: Config> Pallet<T> {
 		RecentProvides::<T>::get(source).last().copied()
 	}
 
+	pub(crate) fn recent_provides(source: ParaId) -> Vec<StreamsRoot> {
+		RecentProvides::<T>::get(source).into_inner()
+	}
+
 	/// Whether every `(source, root)` of `requires` is in that source's window; `Err` names the
 	/// first miss.
 	pub(crate) fn requires_satisfied(requires: &RequiresSet) -> Result<(), (ParaId, StreamsRoot)> {

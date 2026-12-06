@@ -5,7 +5,8 @@ doc:
     Retain recent speculative-messaging commitments (`RecentProvides`) per parachain, drop backed
     candidates whose `Requires` are missing from the senders' windows, and expose the latest
     included root via `ParachainHost::newest_included_provides` (v17), returning `None` while the
-    sender is offboarding.
+    sender is offboarding. `ParachainHost::recent_provides` (v17) returns all roots still
+    eligible for a sealed candidate at the queried relay block.
 crates:
 - name: polkadot-runtime-parachains
   bump: major

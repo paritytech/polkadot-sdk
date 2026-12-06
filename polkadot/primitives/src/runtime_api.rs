@@ -352,5 +352,10 @@ sp_api::decl_runtime_apis! {
 		/// clears it.
 		#[api_version(17)]
 		fn newest_included_provides(para_id: ppp::Id) -> Option<StreamsRoot>;
+
+		/// The roots a receiver's `Requires` can match for this sender, oldest first.
+		/// Offboarding clears the window at session cleanup.
+		#[api_version(17)]
+		fn recent_provides(para_id: ppp::Id) -> Vec<StreamsRoot>;
 	}
 }
