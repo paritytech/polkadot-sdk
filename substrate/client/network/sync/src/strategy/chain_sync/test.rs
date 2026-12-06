@@ -24,6 +24,7 @@ use crate::{
 	service::network::NetworkServiceProvider,
 };
 use futures::{channel::oneshot::Canceled, executor::block_on};
+use rstest::rstest;
 use sc_block_builder::BlockBuilderBuilder;
 use sc_network::RequestFailure;
 use sc_network_common::sync::message::{BlockAnnounce, BlockData, BlockState, FromBlock};
@@ -146,8 +147,10 @@ fn processes_empty_response_on_justification_request_for_unknown_block() {
 		.any(|(hash, number)| { *hash == a1_hash && *number == a1_number }));
 }
 
-#[test]
-fn restart_doesnt_affect_peers_downloading_finality_data() {
+#[rstest]
+#[case::once(1)]
+#[case::twice_before_draining_actions(2)]
+fn restart_doesnt_affect_peers_downloading_finality_data(#[case] restarts: usize) {
 	let client = Arc::new(TestClientBuilder::new().build());
 
 	// we request max 8 blocks to always initiate block requests to both peers for the test to be
@@ -226,12 +229,14 @@ fn restart_doesnt_affect_peers_downloading_finality_data() {
 	// drop old actions
 	let _ = sync.take_actions();
 
-	// we restart the sync state
-	sync.restart();
+	// Restart without draining actions between calls to exercise queued replacements.
+	for _ in 0..restarts {
+		sync.restart();
+	}
 
 	// which should make us cancel and send out again block requests to the first two peers
 	let actions = sync.actions(&network_handle).unwrap();
-	assert_eq!(actions.len(), 4);
+	assert_eq!(actions.len(), 4 * restarts);
 	let mut cancelled_first = HashSet::new();
 	assert!(actions.iter().all(|action| match action {
 		SyncingAction::CancelRequest { peer_id, .. } => {
@@ -278,7 +283,6 @@ fn create_block_response(blocks: Vec<Block>) -> BlockResponse<Block> {
 				hash: b.hash(),
 				header: Some(b.header().clone()),
 				body: Some(b.deconstruct().1),
-				indexed_body: None,
 				receipt: None,
 				message_queue: None,
 				justification: None,
@@ -1623,7 +1627,6 @@ fn gap_sync_pauses_above_body_cutoff_while_major_syncing() {
 			hash: blocks[6].hash(),
 			header: Some(blocks[6].header().clone()),
 			body: None,
-			indexed_body: None,
 			receipt: None,
 			message_queue: None,
 			justification: None,
@@ -1690,6 +1693,341 @@ fn gap_sync_empty_body_response_drops_peer_and_frees_range() {
 	sync.add_peer(peer_id2, blocks[9].hash(), 10);
 	let request = get_block_request(&mut sync, FromBlock::Number(8), 2, &peer_id2);
 	assert!(request.fields.contains(BlockAttributes::BODY));
+}
+
+/// Full sync with one download per range and two blocks per request.
+fn new_test_sync(client: Arc<TestClient>) -> ChainSync<Block, TestClient> {
+	ChainSync::new(
+		ChainSyncMode::Full,
+		client,
+		1,
+		2,
+		ProtocolName::Static(""),
+		Arc::new(MockBlockDownloader::new()),
+		GapSyncBodyPolicy::HeadersOnly,
+		None,
+		std::iter::empty(),
+	)
+	.unwrap()
+}
+
+/// Replacing a block download must let another peer retry it before ancestry search finishes.
+#[rstest]
+#[case::regular(false)]
+#[case::gap(true)]
+fn ancestry_search_releases_block_download(#[case] gap: bool) {
+	let remote = TestClientBuilder::new().build();
+	let blocks = (0..10).map(|_| build_block(&remote, None, false)).collect::<Vec<_>>();
+	let client = Arc::new(TestClientBuilder::new().build());
+	if gap {
+		for block in &blocks {
+			block_on(client.import(BlockOrigin::Own, block.clone())).unwrap();
+		}
+		client.finalize_block(blocks[9].hash(), None).unwrap();
+	}
+	let mut sync = new_test_sync(client);
+	if gap {
+		sync.gap_sync = Some(GapSync {
+			best_queued_number: 6,
+			target: 8,
+			blocks: BlockCollection::new(),
+			stats: GapSyncStats::new(),
+		});
+	}
+
+	let peers = [PeerId::random(), PeerId::random()];
+	let best = if gap { 10 } else { 2 };
+	for peer in peers {
+		sync.add_peer(peer, blocks[best - 1].hash(), best as u64);
+	}
+	// Only one range exists, so exactly one peer is assigned it and the other stays idle.
+	let mut requests = sync.block_requests();
+	assert_eq!(requests.len(), 1);
+	let (busy, original) = requests.pop().unwrap();
+	let idle = *peers.iter().find(|peer| **peer != busy).unwrap();
+	assert!(sync.allowed_requests.is_empty());
+	assert!(!sync.is_major_syncing());
+
+	let mut header = blocks[best - 1].header().clone();
+	header.set_parent_hash(Hash::random());
+	send_block_announce(header, busy, &mut sync);
+	assert!(matches!(sync.peers[&busy].state, PeerSyncState::AncestorSearch { .. }));
+	let actions = sync.take_actions().collect::<Vec<_>>();
+
+	// No response from `busy`, and no manual change to scheduling permissions. The other
+	// peer must take over immediately, without relying on needed_blocks' stale-peer guard.
+	let retried = get_block_request(&mut sync, original.from, 2, &idle);
+	assert!(matches!(actions.as_slice(), [
+		SyncingAction::CancelRequest { peer_id: canceled, .. },
+		SyncingAction::StartRequest { peer_id: started, .. },
+	] if *canceled == busy && *started == busy));
+	let response_blocks = if gap { &blocks[6..8] } else { &blocks[..2] };
+	sync.on_block_data(
+		&idle,
+		Some(retried),
+		create_block_response(response_blocks.iter().rev().cloned().collect()),
+	)
+	.unwrap();
+	let actions = sync.take_actions().collect::<Vec<_>>();
+	assert!(matches!(actions.as_slice(), [SyncingAction::ImportBlocks { origin, blocks }]
+		if *origin == if gap { BlockOrigin::GapSync } else { BlockOrigin::NetworkBroadcast }
+			&& blocks.len() == 2));
+	assert!(matches!(sync.peers[&busy].state, PeerSyncState::AncestorSearch { .. }));
+}
+
+#[test]
+fn ancestry_search_requeues_justification_download() {
+	let client = Arc::new(TestClientBuilder::new().build());
+	let block = build_block(&client, None, false);
+	let mut sync = new_test_sync(client);
+	let busy = PeerId::random();
+	let idle = PeerId::random();
+	sync.add_peer(busy, block.hash(), 1);
+	sync.request_justification(&block.hash(), 1);
+	assert_eq!(sync.justification_requests().len(), 1);
+	sync.add_peer(idle, block.hash(), 1);
+
+	let mut header = block.header().clone();
+	header.set_parent_hash(Hash::random());
+	send_block_announce(header, busy, &mut sync);
+	assert!(matches!(sync.peers[&busy].state, PeerSyncState::AncestorSearch { .. }));
+	assert_eq!(sync.extra_justifications.active_requests().count(), 0);
+	assert_eq!(sync.extra_justifications.pending_requests().count(), 1);
+	let requests = sync.justification_requests();
+	assert_eq!(requests.len(), 1);
+	assert_eq!(requests[0].0, idle);
+	assert_eq!(requests[0].1.from, FromBlock::Hash(block.hash()));
+	assert!(sync.disconnected_peers.is_peer_available(&busy));
+}
+
+#[test]
+fn ancestry_search_allows_state_request_to_move_to_another_peer() {
+	let client = Arc::new(TestClientBuilder::new().build());
+	let block = build_block(&client, None, false);
+	let mut sync = new_test_sync(client);
+	let peers = [PeerId::random(), PeerId::random()];
+	for peer in peers {
+		sync.add_peer(peer, block.hash(), 1);
+	}
+	sync.attempt_state_sync(block.hash(), 1, false);
+	let (busy, original) = sync.state_request().unwrap();
+	assert!(sync.allowed_requests.is_empty());
+
+	let mut header = block.header().clone();
+	header.set_parent_hash(Hash::random());
+	send_block_announce(header, busy, &mut sync);
+	let (replacement_peer, retried) = sync.state_request().unwrap();
+	assert_ne!(replacement_peer, busy);
+	assert_eq!(retried, original);
+	assert!(matches!(sync.peers[&busy].state, PeerSyncState::AncestorSearch { .. }));
+}
+
+#[test]
+fn ancestry_search_preserves_pending_fork_download() {
+	let client = Arc::new(TestClientBuilder::new().build());
+	let blocks = (0..3).map(|_| build_block(&client, None, false)).collect::<Vec<_>>();
+	let mut sync = new_test_sync(client);
+	let peer = PeerId::random();
+	sync.add_peer(peer, blocks[2].hash(), 3);
+	let fork_hash = Hash::random();
+	sync.set_sync_fork_request(vec![peer], &fork_hash, 2);
+	get_block_request(&mut sync, FromBlock::Hash(fork_hash), 2, &peer);
+	assert_eq!(sync.peers[&peer].state, PeerSyncState::DownloadingStale(fork_hash));
+
+	let mut header = blocks[2].header().clone();
+	header.set_parent_hash(Hash::random());
+	send_block_announce(header, peer, &mut sync);
+	assert!(sync.fork_targets.contains_key(&fork_hash));
+	assert!(matches!(sync.peers[&peer].state, PeerSyncState::AncestorSearch { .. }));
+	sync.take_actions().for_each(drop);
+	// Complete ancestry search. The interrupted fork target is still schedulable.
+	sync.on_block_data(
+		&peer,
+		Some(ancestry_request::<Block>(3)),
+		create_block_response(vec![blocks[2].clone()]),
+	)
+	.unwrap();
+	get_block_request(&mut sync, FromBlock::Hash(fork_hash), 2, &peer);
+}
+
+/// A restart must not keep gap sync state the database no longer knows about. This happens when
+/// the gap target was imported (closing the gap in the database) but a restart runs before the
+/// import result reaches `complete_gap_if_target`.
+#[test]
+fn restart_drops_gap_sync_when_database_reports_no_gap() {
+	let client = Arc::new(TestClientBuilder::new().build());
+	assert!(client.info().block_gap.is_none());
+	let mut sync = new_test_sync(client);
+	let peer = PeerId::random();
+	sync.add_peer(peer, sync.best_queued_hash, 0);
+	sync.gap_sync = Some(GapSync {
+		best_queued_number: 8,
+		target: 8,
+		blocks: BlockCollection::new(),
+		stats: GapSyncStats::new(),
+	});
+	sync.peers.get_mut(&peer).unwrap().state = PeerSyncState::DownloadingGap(7);
+	assert!(sync.status().warp_sync.is_some());
+
+	sync.restart();
+
+	assert!(sync.gap_sync.is_none());
+	assert!(sync.status().warp_sync.is_none());
+	assert!(sync.peers[&peer].state.is_available());
+}
+
+#[test]
+fn empty_response_to_regular_block_request_gets_mild_penalty() {
+	sp_tracing::try_init_simple();
+
+	let client2 = TestClientBuilder::new().build();
+	let blocks = (0..4).map(|_| build_block(&client2, None, false)).collect::<Vec<_>>();
+	let empty_client = Arc::new(TestClientBuilder::new().build());
+
+	let mut sync = ChainSync::new(
+		ChainSyncMode::Full,
+		empty_client.clone(),
+		1,
+		64,
+		ProtocolName::Static(""),
+		Arc::new(MockBlockDownloader::new()),
+		GapSyncBodyPolicy::HeadersOnly,
+		None,
+		std::iter::empty(),
+	)
+	.unwrap();
+
+	let peer_id1 = PeerId::random();
+	let best_block = blocks[3].clone();
+	sync.add_peer(peer_id1, best_block.hash(), *best_block.header().number());
+	sync.peers.get_mut(&peer_id1).unwrap().state = PeerSyncState::Available;
+	sync.peers.get_mut(&peer_id1).unwrap().common_number = 0;
+
+	// The range is inferred from the peer's announced best number, not offered by it, so
+	// an empty answer means "I do not have those blocks", not misbehavior.
+	let request = get_block_request(&mut sync, FromBlock::Hash(best_block.hash()), 4, &peer_id1);
+	let empty_response = BlockResponse::<Block> { id: 0, blocks: Vec::new() };
+	assert_eq!(
+		sync.on_block_data(&peer_id1, Some(request.clone()), empty_response),
+		Err(BadPeer(peer_id1, rep::NO_BLOCKS_IN_RANGE)),
+	);
+
+	// The syncing engine drops bad peers; peer removal frees the in-flight range, so the
+	// identical request goes out to the next peer.
+	sync.remove_peer(&peer_id1);
+	let peer_id2 = PeerId::random();
+	sync.add_peer(peer_id2, best_block.hash(), *best_block.header().number());
+	sync.peers.get_mut(&peer_id2).unwrap().state = PeerSyncState::Available;
+	sync.peers.get_mut(&peer_id2).unwrap().common_number = 0;
+	assert_eq!(
+		request,
+		get_block_request(&mut sync, FromBlock::Hash(best_block.hash()), 4, &peer_id2),
+	);
+}
+
+#[test]
+fn non_empty_wrong_block_response_still_gets_the_harsh_penalty() {
+	sp_tracing::try_init_simple();
+
+	let client2 = TestClientBuilder::new().build();
+	let blocks = (0..4).map(|_| build_block(&client2, None, false)).collect::<Vec<_>>();
+	let empty_client = Arc::new(TestClientBuilder::new().build());
+
+	let mut sync = ChainSync::new(
+		ChainSyncMode::Full,
+		empty_client.clone(),
+		1,
+		64,
+		ProtocolName::Static(""),
+		Arc::new(MockBlockDownloader::new()),
+		GapSyncBodyPolicy::HeadersOnly,
+		None,
+		std::iter::empty(),
+	)
+	.unwrap();
+
+	let peer_id1 = PeerId::random();
+	let best_block = blocks[3].clone();
+	sync.add_peer(peer_id1, best_block.hash(), *best_block.header().number());
+	sync.peers.get_mut(&peer_id1).unwrap().state = PeerSyncState::Available;
+	sync.peers.get_mut(&peer_id1).unwrap().common_number = 0;
+
+	// A non-empty response whose first block is not the one requested is a genuine
+	// protocol violation and keeps the ban-grade verdict from `validate_blocks`.
+	let request = get_block_request(&mut sync, FromBlock::Hash(best_block.hash()), 4, &peer_id1);
+	let response = create_block_response(vec![blocks[1].clone()]);
+	assert_eq!(
+		sync.on_block_data(&peer_id1, Some(request), response),
+		Err(BadPeer(peer_id1, rep::NOT_REQUESTED)),
+	);
+}
+
+#[test]
+fn empty_response_to_header_only_gap_request_gets_mild_penalty() {
+	sp_tracing::try_init_simple();
+
+	let client = Arc::new(TestClientBuilder::new().build());
+	let blocks = (0..10).map(|_| build_block(&client, None, false)).collect::<Vec<_>>();
+	client.finalize_block(blocks[9].hash(), None).unwrap();
+
+	// `HeadersOnly` strips the BODY bit, so #12917's body-only guard does not apply and
+	// the empty response would otherwise fall through to `NOT_REQUESTED`.
+	let mut sync = ChainSync::new(
+		ChainSyncMode::Full,
+		client.clone(),
+		5,
+		2,
+		ProtocolName::Static(""),
+		Arc::new(MockBlockDownloader::new()),
+		GapSyncBodyPolicy::HeadersOnly,
+		None,
+		std::iter::empty(),
+	)
+	.unwrap();
+
+	sync.gap_sync = Some(GapSync {
+		best_queued_number: 6,
+		target: 9,
+		blocks: BlockCollection::new(),
+		stats: GapSyncStats::new(),
+	});
+
+	let peer_id1 = PeerId::random();
+	sync.add_peer(peer_id1, blocks[9].hash(), 10);
+	let request = get_block_request(&mut sync, FromBlock::Number(8), 2, &peer_id1);
+	assert!(!request.fields.contains(BlockAttributes::BODY));
+
+	let empty_response = BlockResponse::<Block> { id: 0, blocks: Vec::new() };
+	assert_eq!(
+		sync.on_block_data(&peer_id1, Some(request.clone()), empty_response),
+		Err(BadPeer(peer_id1, rep::NO_BLOCKS_IN_RANGE)),
+	);
+
+	// Peer removal frees the in-flight gap range, so the identical header-only request goes
+	// out to the next peer.
+	sync.remove_peer(&peer_id1);
+	let peer_id2 = PeerId::random();
+	sync.add_peer(peer_id2, blocks[9].hash(), 10);
+	assert_eq!(request, get_block_request(&mut sync, FromBlock::Number(8), 2, &peer_id2));
+}
+
+#[test]
+fn empty_response_penalty_does_not_ban_an_honest_peer() {
+	// Intent pin: nothing in-tree connects these constants to the peer store's ban
+	// threshold, so a later "cleanup" could silently re-merge them. An honest peer that
+	// repeatedly lacks the requested range must not be banned; a peer sending
+	// unrequested data still must be.
+	let threshold = sc_network::peer_store::BANNED_THRESHOLD as i64;
+	let mild = rep::NO_BLOCKS_IN_RANGE.value as i64;
+	let harsh = rep::NOT_REQUESTED.value as i64;
+
+	assert!(mild > harsh, "the empty-response penalty must be milder than NOT_REQUESTED");
+	assert!(
+		3 * harsh < threshold,
+		"NOT_REQUESTED is expected to ban within three responses; if this changed, revisit \
+		 the reasoning in the doc comment on NO_BLOCKS_IN_RANGE",
+	);
+	assert!(10 * mild > threshold, "ten empty responses must not ban an honest peer",);
 }
 
 #[test]
