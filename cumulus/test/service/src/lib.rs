@@ -863,7 +863,7 @@ pub fn node_config(
 			id_provider: None,
 			max_subs_per_conn: Default::default(),
 			port: 9945,
-			message_buffer_capacity: Default::default(),
+			message_buffer_capacity: sc_cli::RPC_DEFAULT_MESSAGE_CAPACITY_PER_CONN,
 			batch_config: RpcBatchRequestConfig::Unlimited,
 			rate_limit: None,
 			rate_limit_whitelisted_ips: Default::default(),
