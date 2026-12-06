@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796419952907,
+  "lastUpdate": 1796580342223,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "41779041+alvicsam@users.noreply.github.com",
-            "name": "Alexander Samusev",
-            "username": "alvicsam"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "8680d7c1aba4fabdd406d9a7f0356b7bac60870c",
-          "message": "ci: another attempt to fix docs workflow (#12215)\n\nLLM suggests that there might be some token leftovers. Let's check.\n\n\ncc https://github.com/paritytech/devops/issues/5306",
-          "timestamp": "2026-06-01T08:04:56Z",
-          "tree_id": "f1b81d459c372145c470daf164a746516887bcb0",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/8680d7c1aba4fabdd406d9a7f0356b7bac60870c"
-        },
-        "date": 1780309727946,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.008020726700000001,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14908129176666668,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.02400491120666667,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010243288613333304,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.009750260833333309,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "ismailov.m.h@gmail.com",
+            "name": "muharem",
+            "username": "muharem"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "376eab8c5598e3c452ac30befcb543c60d489df9",
+          "message": "pallet-asset-conversion: keep the sender account alive during a swap (#13941)\n\nA swap now holds a sufficient reference on the sender's account while it\nruns, so that the account stays alive for the whole call. If the sender\nends the swap with no other reference, the account is reaped when the\nreference is released, as before.\n\nThe amounts, the events and the conditions under which a swap succeeds\nor fails are unchanged.\n\n## Alternative considered\n\nCredit the receiver before debiting the sender. It needs no reference,\nbut for a swap it changes behaviour:\n\n1. A sender at the consumer limit that swaps all of one non-sufficient\nasset for a new non-sufficient one fails, because it holds both for a\nmoment.\n2. The asset events of the output leg come before those of the input\nleg.\n3. A circular swap (for example Native → A → B → Native) no longer needs\nthe input amount up front, because the sender can pay the input out of\nthe output.\n4. When both a pool-side and a sender-side problem apply, the pool-side\nerror is returned first.",
+          "timestamp": "2026-12-06T16:30:34Z",
+          "tree_id": "47f57154b7f3fe38bbfa2f9af19fa9f13c05165f",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/376eab8c5598e3c452ac30befcb543c60d489df9"
+        },
+        "date": 1796580305652,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.02436869114666667,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.009730379959999962,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14785621560000006,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007677199006666666,
             "unit": "seconds"
           }
         ]
