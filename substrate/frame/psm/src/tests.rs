@@ -1099,6 +1099,38 @@ mod redeem {
 		});
 	}
 
+	/// A remaining debt below the internal minimum balance still needs a reserve: the caller
+	/// holds pUSD from another external, so the debt is not a balance anyone holds as dust.
+	#[test]
+	fn redeem_keeps_reserve_for_debt_below_internal_min_balance() {
+		new_test_ext().execute_with(|| {
+			set_min_balance(USDC_ASSET_ID, 5);
+			set_min_balance(INTERNAL_ASSET_ID, 5);
+			for asset in [USDC_ASSET_ID, USDT_ASSET_ID] {
+				set_minting_fee(asset, Permill::zero());
+				set_redemption_fee(asset, Permill::zero());
+				assert_ok!(Psm::mint(
+					RuntimeOrigin::signed(ALICE),
+					INTERNAL_ASSET_ID,
+					asset,
+					1_000 * INTERNAL_UNIT,
+					Permill::zero(),
+				));
+			}
+
+			assert_ok!(Psm::redeem(
+				RuntimeOrigin::signed(ALICE),
+				INTERNAL_ASSET_ID,
+				USDC_ASSET_ID,
+				1_000 * INTERNAL_UNIT - 3,
+				Permill::zero(),
+			));
+
+			assert_eq!(get_asset_balance(USDC_ASSET_ID, psm_account()), 5);
+			assert_eq!(PsmDebt::<Test>::get(INTERNAL_ASSET_ID, USDC_ASSET_ID), 5);
+		});
+	}
+
 	/// The reduced payout rounds down to a whole internal unit when the external asset has
 	/// more decimals, so the debt decrease and the payout stay equal in value.
 	#[test]
