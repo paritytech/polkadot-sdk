@@ -85,7 +85,7 @@ use frame_support::{
 	traits::{
 		ConstU32, ConstU64, DefensiveResult, EnsureOrigin, Get, IsSubType, IsType, OnUnbalanced,
 		OriginTrait,
-		fungible::{Balanced, Credit, Inspect, Mutate, MutateHold},
+		fungible::{Balanced, Credit, Inspect, Mutate, MutateHold, Unbalanced},
 		tokens::Balance,
 	},
 	weights::WeightMeter,
@@ -2741,8 +2741,12 @@ impl<T: Config> Pallet<T> {
 		}
 
 		// the deposit is done when the transaction is transformed from an `eth_transact`
-		// we emulate this behavior for the dry-run here
-		T::FeeInfo::deposit_txfee(T::Currency::issue(fees));
+		// we emulate this behavior for the dry-run here. A real transaction withdraws the credit
+		// from the payer, so the total issuance does not change. Keep it that way here.
+		let total_issuance = T::Currency::total_issuance();
+		let credit = T::Currency::issue(fees);
+		T::Currency::set_total_issuance(total_issuance);
+		T::FeeInfo::deposit_txfee(credit);
 
 		let extract_error = |err| {
 			if err == Error::<T>::StorageDepositNotEnoughFunds.into() {
