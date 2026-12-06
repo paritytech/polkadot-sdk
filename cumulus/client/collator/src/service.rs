@@ -20,11 +20,12 @@
 
 use cumulus_primitives_core::{
 	bundle_provides,
+	relay_chain::Hash as RelayHash,
 	signals::{split_at_separator, ump_signal_tail},
 	CollationInfo, CollectCollationInfo, ParachainBlockData, SchedulingProof,
 };
 
-use cumulus_primitives_spec_messaging::{ConsumptionRecord, LiftsBySource};
+use cumulus_primitives_spec_messaging::{ConsumptionRecord, LiftsBySource, MessagingInherentData};
 use sc_client_api::BlockBackend;
 use sp_api::{ApiExt, ProvideRuntimeApi, StorageProof};
 use sp_consensus::BlockStatus;
@@ -48,14 +49,32 @@ pub struct SpecMsgInputs {
 	pub lifts: LiftsBySource,
 }
 
-/// Supplies [`SpecMsgInputs`] for a collation's blocks. Nodes that run speculative messaging set
-/// one with [`CollatorService::with_spec_msg_assembler`]; without one, a collation carries no
-/// records and no lifts, which is correct for blocks that consumed nothing.
-pub type SpecMsgAssembler<Block> =
-	Arc<dyn Fn(&[Block]) -> Result<SpecMsgInputs, String> + Send + Sync>;
+/// Supplies consumption and proofs for the relay fork selected by the collator.
+#[async_trait::async_trait]
+pub trait SpecMsgProvider<Block: BlockT>: Send + Sync {
+	/// Plan new consumption at the selected relay parent.
+	async fn inherent_data(
+		&self,
+		parent: Block::Hash,
+		relay_parent: RelayHash,
+	) -> MessagingInherentData;
+
+	/// Bind sealed consumption at this submission's relay context.
+	async fn assemble(
+		&self,
+		blocks: &[Block],
+		relay_parent: RelayHash,
+	) -> Result<SpecMsgInputs, String>;
+}
 
 /// Utility functions generally applicable to writing collators for Cumulus.
+#[async_trait::async_trait]
 pub trait ServiceInterface<Block: BlockT> {
+	/// The messaging provider, when the node runs speculative messaging.
+	fn spec_msg(&self) -> Option<&dyn SpecMsgProvider<Block>> {
+		None
+	}
+
 	/// Checks the status of the given block hash in the Parachain.
 	///
 	/// Returns `true` if the block could be found and is good to be build on.
@@ -69,8 +88,9 @@ pub trait ServiceInterface<Block: BlockT> {
 	/// and `None` for legacy candidates (produces [`ParachainBlockData::V1`]).
 	///
 	/// This also returns the unencoded parachain block data, in case that is desired.
-	fn build_collation(
+	async fn build_collation(
 		&self,
+		relay_parent: RelayHash,
 		parent_header: &Block::Header,
 		block_hash: Block::Hash,
 		candidate: ParachainCandidate<Block>,
@@ -84,8 +104,9 @@ pub trait ServiceInterface<Block: BlockT> {
 	///
 	/// `scheduling_proof` is `Some` for V3 candidates (produces [`ParachainBlockData::V2`])
 	/// and `None` for legacy candidates (produces [`ParachainBlockData::V1`]).
-	fn build_multi_block_collation(
+	async fn build_multi_block_collation(
 		&self,
+		relay_parent: RelayHash,
 		parent_header: &Block::Header,
 		blocks: Vec<Block>,
 		proof: StorageProof,
@@ -105,7 +126,7 @@ pub struct CollatorService<Block: BlockT, BS, RA> {
 	block_status: Arc<BS>,
 	announce_block: Arc<dyn Fn(Block::Hash, Option<Vec<u8>>) + Send + Sync>,
 	runtime_api: Arc<RA>,
-	spec_msg_assembler: Option<SpecMsgAssembler<Block>>,
+	spec_msg: Option<Arc<dyn SpecMsgProvider<Block>>>,
 }
 
 impl<Block: BlockT, BS, RA> Clone for CollatorService<Block, BS, RA> {
@@ -114,7 +135,7 @@ impl<Block: BlockT, BS, RA> Clone for CollatorService<Block, BS, RA> {
 			block_status: self.block_status.clone(),
 			announce_block: self.announce_block.clone(),
 			runtime_api: self.runtime_api.clone(),
-			spec_msg_assembler: self.spec_msg_assembler.clone(),
+			spec_msg: self.spec_msg.clone(),
 		}
 	}
 }
@@ -132,13 +153,13 @@ where
 		announce_block: Arc<dyn Fn(Block::Hash, Option<Vec<u8>>) + Send + Sync>,
 		runtime_api: Arc<RA>,
 	) -> Self {
-		Self { block_status, announce_block, runtime_api, spec_msg_assembler: None }
+		Self { block_status, announce_block, runtime_api, spec_msg: None }
 	}
 
 	/// Supply speculative-messaging records and lifts to every collation. Only nodes that run
 	/// speculative messaging need this.
-	pub fn with_spec_msg_assembler(mut self, assembler: SpecMsgAssembler<Block>) -> Self {
-		self.spec_msg_assembler = Some(assembler);
+	pub fn with_spec_msg(mut self, provider: Arc<dyn SpecMsgProvider<Block>>) -> Self {
+		self.spec_msg = Some(provider);
 		self
 	}
 
@@ -246,6 +267,7 @@ where
 		parent_header: &Block::Header,
 		blocks: Vec<Block>,
 		proof: StorageProof,
+		spec_msg_inputs: SpecMsgInputs,
 		scheduling_proof: Option<SchedulingProof>,
 	) -> Option<(Collation, ParachainBlockData<Block>)> {
 		let compact_proof =
@@ -319,23 +341,6 @@ where
 		let provides = bundle_provides(blocks.iter().map(|block| block.header().digest()))
 			.map_err(|error| tracing::error!(target: LOG_TARGET, %error, "Invalid SPMS digest."))
 			.ok()?;
-
-		// The speculative-messaging inputs for these blocks. A collation `validate_block` would
-		// reject is not worth submitting, so a failure skips it.
-		let spec_msg_inputs = match &self.spec_msg_assembler {
-			Some(assemble) => match assemble(&blocks) {
-				Ok(inputs) => inputs,
-				Err(error) => {
-					tracing::error!(
-						target: LOG_TARGET,
-						%error,
-						"Failed to assemble speculative-messaging lifts; not submitting the collation.",
-					);
-					return None;
-				},
-			},
-			None => SpecMsgInputs::default(),
-		};
 
 		let tail = ump_signal_tail(
 			&upward_message_signals,
@@ -422,49 +427,78 @@ where
 	}
 }
 
+#[async_trait::async_trait]
 impl<Block, BS, RA> ServiceInterface<Block> for CollatorService<Block, BS, RA>
 where
 	Block: BlockT,
-	BS: BlockBackend<Block>,
-	RA: ProvideRuntimeApi<Block>,
+	BS: BlockBackend<Block> + Send + Sync,
+	RA: ProvideRuntimeApi<Block> + Send + Sync,
 	RA::Api: CollectCollationInfo<Block>,
 {
+	fn spec_msg(&self) -> Option<&dyn SpecMsgProvider<Block>> {
+		self.spec_msg.as_deref()
+	}
+
 	fn check_block_status(&self, hash: Block::Hash, header: &Block::Header) -> bool {
 		CollatorService::check_block_status(self, hash, header)
 	}
 
-	fn build_collation(
+	async fn build_collation(
 		&self,
+		relay_parent: RelayHash,
 		parent_header: &Block::Header,
 		_: Block::Hash,
 		candidate: ParachainCandidate<Block>,
 		scheduling_proof: Option<SchedulingProof>,
 	) -> Option<(Collation, ParachainBlockData<Block>)> {
-		CollatorService::build_multi_block_collation(
+		ServiceInterface::build_multi_block_collation(
 			self,
+			relay_parent,
 			parent_header,
 			vec![candidate.block],
 			candidate.proof,
 			scheduling_proof,
 		)
+		.await
 	}
 
 	fn announce_block(&self, block_hash: Block::Hash, data: Option<Vec<u8>>) {
 		(self.announce_block)(block_hash, data)
 	}
 
-	fn build_multi_block_collation(
+	async fn build_multi_block_collation(
 		&self,
+		relay_parent: RelayHash,
 		parent_header: &<Block as BlockT>::Header,
 		blocks: Vec<Block>,
 		proof: StorageProof,
 		scheduling_proof: Option<SchedulingProof>,
 	) -> Option<(Collation, ParachainBlockData<Block>)> {
+		// On resubmission the sealed block keeps its relay parent, but the new attempt
+		// selects its own parent at the configured relay-parent offset.
+		let at = scheduling_proof
+			.as_ref()
+			.map_or(relay_parent, |proof| proof.internal_scheduling_parent_header.hash());
+		// Skip a collation whose sealed consumption the PVF could not verify.
+		let inputs = match self.spec_msg() {
+			Some(provider) => provider
+				.assemble(&blocks, at)
+				.await
+				.map_err(|error| {
+					tracing::warn!(
+						target: LOG_TARGET, %error, ?at,
+						"Failed to assemble speculative-messaging lifts."
+					);
+				})
+				.ok()?,
+			None => SpecMsgInputs::default(),
+		};
 		CollatorService::build_multi_block_collation(
 			self,
 			parent_header,
 			blocks,
 			proof,
+			inputs,
 			scheduling_proof,
 		)
 	}

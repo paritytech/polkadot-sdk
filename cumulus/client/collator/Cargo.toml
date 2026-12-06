@@ -12,6 +12,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+async-trait = { workspace = true }
 codec = { features = ["derive"], workspace = true, default-features = true }
 futures = { workspace = true }
 parking_lot = { workspace = true, default-features = true }
@@ -37,8 +38,6 @@ cumulus-primitives-core = { workspace = true, default-features = true }
 cumulus-primitives-spec-messaging = { workspace = true, default-features = true }
 
 [dev-dependencies]
-async-trait = { workspace = true }
-
 # Substrate
 sp-maybe-compressed-blob = { workspace = true, default-features = true }
 sp-state-machine = { workspace = true, default-features = true }

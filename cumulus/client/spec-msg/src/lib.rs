@@ -25,7 +25,7 @@
 //! - [`run_backfill`]: restores a seeded archive's missing history from its own peers.
 //! - [`Receiver`]: fetches under each source's newest included root, keeps what verifies, builds
 //!   the messaging inherent within a [`Budget`] and assembles each candidate's lifts.
-//! - [`run_receiver`], [`inherent_data`] and [`assembler`]: its ties to the chain and collator.
+//! - [`run_receiver`] and [`provider`]: its ties to the chain and collator.
 
 #![warn(missing_docs)]
 
@@ -44,7 +44,7 @@ pub use fetch::{fetch, NetworkTransport, RequestError, Transport};
 pub use protocol::{fetch_protocol_config, protocol_name, run_request_handler};
 pub use receiver::{Budget, ChainView, Receiver, SourceWants};
 pub use relay::{relay_has_api, NEWEST_INCLUDED_PROVIDES, NEWEST_INCLUDED_PROVIDES_VERSION};
-pub use service::{assembler, inherent_data, run_receiver};
+pub use service::{provider, run_receiver};
 pub use store::{ArchiveStore, AuxArchiveStore, Batch, MemoryStore};
 pub use worker::{run_archiver, run_backfill, SERVING_HORIZON};
 

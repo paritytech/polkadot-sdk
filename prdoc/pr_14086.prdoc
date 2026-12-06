@@ -8,14 +8,18 @@ doc:
     the latest ACK. If finalized state was pruned while the archive lagged, resume at a
     finalized checkpoint and backfill the missing history from peers.
     Fetch a stream's latest leaf with a Head request. Use Range for ordered reads and proof-only lifts.
-    Verify both against included sender roots. Supply the messaging
-    inherent and its lifts to the collator, and recover unfinalized consumption after a restart.
+    Use the newest included sender root at the selected relay parent for authoring. On resubmission,
+    bind the sealed consumption to the newest included root at that attempt’s relay parent.
+    Supply the messaging inherent and its lifts to the collator, and recover unfinalized
+    consumption after a restart.
 - audience: Runtime Dev
   description: |
     The collator reads outbound streams and consumption through SpecMsgApi. The API and
     messaging inherent use the single-use lane format with Channel and Ack streams.
 crates:
 - name: cumulus-primitives-spec-messaging
+  bump: major
+- name: cumulus-client-consensus-aura
   bump: major
 - name: cumulus-client-collator
   bump: major

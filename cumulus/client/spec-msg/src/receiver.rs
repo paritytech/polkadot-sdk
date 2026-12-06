@@ -498,18 +498,19 @@ where
 	/// the blocks before it in its bundle, oldest first.
 	///
 	/// The bundle's candidate needs, per source, one root that every stream's last endpoint in
-	/// the bundle lifts to. A source's items are planned under its newest root, which may be newer
-	/// than the one an earlier block of the bundle used, and that block may have been imported
-	/// after the newer root's round bound the live endpoints. So the earlier endpoints are bound
-	/// under the planned root as well, and a source whose earlier endpoints stay unbound gets no
-	/// item in this block.
+	/// the bundle lifts to. A source's items are planned under its relay parent's included root,
+	/// which may be newer than the one an earlier block of the bundle used, and that block may
+	/// have been imported after the newer root's round bound the live endpoints. So the earlier
+	/// endpoints are bound under the planned root as well, and a source whose earlier endpoints
+	/// stay unbound gets no item in this block.
 	pub async fn inherent_data(
 		&self,
 		view: &ChainView,
+		eligible: &BTreeMap<ParaId, StreamsRoot>,
 		bundle: &[ConsumptionRecord],
 	) -> MessagingInherentData {
 		let bundle = last_endpoints(bundle);
-		let planned = self.plan(view, &bundle);
+		let planned = self.plan(view, eligible, &bundle);
 		let roots: BTreeMap<ParaId, StreamsRoot> =
 			planned.iter().map(|p| (p.source, p.root)).collect();
 		let earlier: Vec<_> = bundle
@@ -589,7 +590,7 @@ where
 		data
 	}
 
-	/// Choose the items within the budget, from what the pool holds under each source's newest
+	/// Choose the items within the budget, from what the pool holds under each source's selected
 	/// root, in the runtime's trim order: registers up to half the stream slots, then channels,
 	/// then the remaining registers. Both lists start from a position that rotates each block, so
 	/// no source's backlog takes every block. A register the bundle read already (`bundle` holds
@@ -597,6 +598,7 @@ where
 	fn plan(
 		&self,
 		view: &ChainView,
+		eligible: &BTreeMap<ParaId, StreamsRoot>,
 		bundle: &BTreeMap<(ParaId, StreamId), MmrFrontier>,
 	) -> Vec<Planned> {
 		let Budget { max_streams, max_reads, max_payloads, max_bytes } = self.budget;
@@ -604,10 +606,7 @@ where
 		let mut planned = Vec::new();
 		let rotation = self.rotation.fetch_add(1, Ordering::Relaxed);
 		let state = self.state.lock();
-		let newest = |source: &ParaId| {
-			let pool = state.sources.get(source).filter(|pool| !pool.forgotten)?;
-			Some((pool, pool.newest_root()?))
-		};
+		let selected = |source: &ParaId| Some((state.sources.get(source)?, *eligible.get(source)?));
 
 		let registers: Vec<_> = view
 			.sources
@@ -627,7 +626,7 @@ where
 			if bundle.contains_key(&(*source, stream)) {
 				continue;
 			}
-			let Some((pool, root)) = newest(source) else { continue };
+			let Some((pool, root)) = selected(source) else { continue };
 			let Some(head) = pool.heads.get(&stream) else { continue };
 			// The pallet rejects the block on a head at or below the applied one, and on an
 			// undecodable register.
@@ -669,10 +668,16 @@ where
 			if streams >= max_streams {
 				break;
 			}
-			let Some((pool, root)) = newest(source) else { continue };
+			let Some((pool, root)) = selected(source) else { continue };
 			let stream = id.sender_data_stream(self.us).1;
-			// Up to what the newest root commits.
-			let reach = pool.reach.get(&stream).map_or(usize::MAX, |reach| {
+			let reach = if pool.newest_root() == Some(root) {
+				pool.reach.get(&stream).copied()
+			} else {
+				pool.bindings_above(&stream, stored.leaf_count(), &root)
+					.next()
+					.map(|(count, binding)| count.max(binding.extension.leaf_count))
+			};
+			let reach = reach.map_or(usize::MAX, |reach| {
 				usize::try_from(reach.saturating_sub(stored.leaf_count())).unwrap_or(usize::MAX)
 			});
 			let mut taken = Vec::new();
@@ -857,9 +862,12 @@ where
 		channels.chain(registers).collect()
 	}
 
-	/// The lifts for a candidate whose blocks have `records`, in bundle order. Per source, the
-	/// newest root that all its streams' material reaches.
-	pub fn assemble(&self, records: &[ConsumptionRecord]) -> Result<LiftsBySource, String> {
+	/// Lift the sealed bundle to each source's newest included root at the submission parent.
+	pub fn assemble(
+		&self,
+		records: &[ConsumptionRecord],
+		eligible: &BTreeMap<ParaId, StreamsRoot>,
+	) -> Result<LiftsBySource, String> {
 		let mut merged: BTreeMap<ParaId, SourceStreams> = BTreeMap::new();
 		for record in records {
 			for (source, streams) in &record.entries {
@@ -876,15 +884,14 @@ where
 				.sources
 				.get(source)
 				.ok_or_else(|| format!("nothing fetched from {source:?}"))?;
-			let found = pool.roots.iter().rev().find_map(|root| {
-				let source_lifts = streams
-					.iter()
-					.map(|(stream, intervals)| lift(pool, stream, intervals, root))
-					.collect::<Option<Vec<_>>>()?;
-				(build_requires_entry(streams, &source_lifts) == Ok(*root)).then_some(source_lifts)
-			});
-			let source_lifts =
-				found.ok_or_else(|| format!("no lift material for {source:?} under any root"))?;
+			let root =
+				eligible.get(source).ok_or_else(|| format!("no included root for {source:?}"))?;
+			let source_lifts = streams
+				.iter()
+				.map(|(stream, intervals)| lift(pool, stream, intervals, root))
+				.collect::<Option<Vec<_>>>()
+				.filter(|lifts| build_requires_entry(streams, lifts) == Ok(*root))
+				.ok_or_else(|| format!("no lift for {source:?} under {root:?}"))?;
 			lifts.insert(*source, source_lifts);
 		}
 		LiftsBySource::try_from(lifts).map_err(|e| format!("{e:?}"))

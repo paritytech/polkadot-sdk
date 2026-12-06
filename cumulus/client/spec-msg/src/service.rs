@@ -20,8 +20,7 @@
 //! - [`run_receiver`]: per relay best block, pass each source's newest included root to
 //!   [`Receiver::on_root`] until it settles, one round per source at a time; note own blocks; prune
 //!   on finality. The loop never waits on the network.
-//! - [`inherent_data`] and [`assembler`]: the inherent provider and the collator's
-//!   [`SpecMsgAssembler`].
+//! - [`provider`]: the collator's [`SpecMsgProvider`].
 //!
 //! Idle without `SpecMsgApi` or `ParachainHost` v17.
 
@@ -31,7 +30,7 @@ use crate::{
 	relay::{answered_newest_included_provides, relay_has_api},
 	LOG_TARGET,
 };
-use cumulus_client_collator::service::{SpecMsgAssembler, SpecMsgInputs};
+use cumulus_client_collator::service::{SpecMsgInputs, SpecMsgProvider};
 use cumulus_primitives_core::{CumulusDigestItem, ParaId};
 use cumulus_primitives_spec_messaging::{
 	ConsumptionRecord, MessagingInherentData, SpecMsgApi, StreamsRoot,
@@ -361,29 +360,20 @@ impl RoundSlots {
 	}
 }
 
-/// The messaging inherent for a block built on `parent`. Empty when `parent`'s runtime has no
-/// `SpecMsgApi`; an empty inherent places nothing.
-pub async fn inherent_data<Block, C, T>(
-	client: &C,
-	receiver: &Receiver<Block::Hash, T>,
-	parent: Block::Hash,
-) -> MessagingInherentData
-where
-	Block: BlockT,
-	C: ProvideRuntimeApi<Block> + HeaderBackend<Block>,
-	C::Api: SpecMsgApi<Block>,
-	T: Transport + ?Sized,
-{
-	let Some(view) = chain_view(client, parent) else {
-		return MessagingInherentData::default();
-	};
-	match bundle_records(client, parent) {
-		Ok(bundle) => receiver.inherent_data(&view, &bundle).await,
-		Err(e) => {
-			log::warn!(target: LOG_TARGET, "Bundle of a block on {parent:?} unknown: {e}");
-			MessagingInherentData::default()
-		},
-	}
+async fn included_roots(
+	chains: &impl Chains,
+	at: PHash,
+	sources: impl IntoIterator<Item = ParaId>,
+) -> BTreeMap<ParaId, StreamsRoot> {
+	futures::future::join_all(
+		sources
+			.into_iter()
+			.map(|source| async move { Some((source, chains.root(at, source).await.ok()??)) }),
+	)
+	.await
+	.into_iter()
+	.flatten()
+	.collect()
 }
 
 /// The consumption records of the blocks before a block built on `parent` in its bundle, oldest
@@ -426,26 +416,60 @@ fn extends_bundle<H: HeaderT>(header: &H) -> bool {
 	CumulusDigestItem::find_block_bundle_info(header.digest()).is_some_and(|info| info.index > 0)
 }
 
-/// The collator's assembler: each block's consumption record, and the lifts for them from the
-/// receiver's pool. An error skips the collation; the next attempt assembles again.
-pub fn assembler<Block, C, T>(
-	client: Arc<C>,
+struct Provider<Block: BlockT, C, T: ?Sized> {
+	chains: ClientChains<Block, C>,
 	receiver: Arc<Receiver<Block::Hash, T>>,
-) -> SpecMsgAssembler<Block>
+}
+
+/// The Aura provider for inherent data and collation lifts.
+pub fn provider<Block, C, T>(
+	client: Arc<C>,
+	relay: Arc<dyn RelayChainInterface>,
+	receiver: Arc<Receiver<Block::Hash, T>>,
+) -> Arc<dyn SpecMsgProvider<Block>>
 where
 	Block: BlockT,
-	C: ProvideRuntimeApi<Block> + Send + Sync + 'static,
+	C: ProvideRuntimeApi<Block> + HeaderBackend<Block> + Send + Sync + 'static,
 	C::Api: SpecMsgApi<Block>,
 	T: Transport + ?Sized + 'static,
 {
-	Arc::new(move |blocks: &[Block]| {
+	Arc::new(Provider { chains: ClientChains { client, relay, _block: PhantomData }, receiver })
+}
+
+#[async_trait::async_trait]
+impl<Block, C, T> SpecMsgProvider<Block> for Provider<Block, C, T>
+where
+	Block: BlockT,
+	C: ProvideRuntimeApi<Block> + HeaderBackend<Block> + Send + Sync,
+	C::Api: SpecMsgApi<Block>,
+	T: Transport + ?Sized,
+{
+	async fn inherent_data(&self, parent: Block::Hash, at: PHash) -> MessagingInherentData {
+		let Some(view) = chain_view(&*self.chains.client, parent) else {
+			return MessagingInherentData::default();
+		};
+		let bundle = match bundle_records(&*self.chains.client, parent) {
+			Ok(bundle) => bundle,
+			Err(e) => {
+				log::warn!(target: LOG_TARGET, "Bundle of a block on {parent:?} unknown: {e}");
+				return MessagingInherentData::default();
+			},
+		};
+		let roots = included_roots(&self.chains, at, view.sources.keys().copied()).await;
+		self.receiver.inherent_data(&view, &roots, &bundle).await
+	}
+
+	async fn assemble(&self, blocks: &[Block], at: PHash) -> Result<SpecMsgInputs, String> {
 		let records = blocks
 			.iter()
-			.map(|block| consumption_record(&*client, block.header().hash()))
+			.map(|block| consumption_record(&*self.chains.client, block.header().hash()))
 			.collect::<Result<Vec<_>, _>>()?;
-		let lifts = receiver.assemble(&records)?;
+		let sources: std::collections::BTreeSet<_> =
+			records.iter().flat_map(|record| record.entries.keys().copied()).collect();
+		let roots = included_roots(&self.chains, at, sources).await;
+		let lifts = self.receiver.assemble(&records, &roots)?;
 		Ok(SpecMsgInputs { records, lifts })
-	})
+	}
 }
 
 #[cfg(test)]
@@ -691,7 +715,9 @@ mod tests {
 	}
 
 	fn recovery_record(h: &Harness) -> ConsumptionRecord {
-		let data = futures::executor::block_on(h.receiver.inherent_data(&h.chains.view, &[]));
+		let roots = futures::executor::block_on(included_roots(&*h.chains, head(1), [live()]));
+		let data =
+			futures::executor::block_on(h.receiver.inherent_data(&h.chains.view, &roots, &[]));
 		let payloads = &data.channels[&InChannelId { sender: live(), domain: 0, num: 0 }];
 		assert_eq!(payloads.len(), 4);
 		let mut end = MmrFrontier::new();
@@ -708,6 +734,83 @@ mod tests {
 	}
 
 	#[test]
+	fn authoring_and_resubmission_use_the_root_at_their_relay_parent() {
+		use cumulus_primitives_spec_messaging::build_requires;
+		use futures::executor::block_on;
+		let mut h = Harness::new();
+		let header = |number, parent, tag| {
+			polkadot_primitives::Header::new(
+				number,
+				Default::default(),
+				head(tag),
+				parent,
+				Default::default(),
+			)
+			.hash()
+		};
+		let left_parent = header(8, head(0), 1);
+		let right_parent = header(8, head(0), 2);
+		let later = header(9, right_parent, 3);
+		let left = h.source(live()).author(vec![(channel(US), payloads(1, 4))]);
+		let right = h.source(live()).author(vec![(channel(US), payloads(2, 2))]);
+		// Sibling relay parents include different heights of the same source. Best is right.
+		for (parent, root) in [(left_parent, left), (right_parent, right)] {
+			h.chains.roots.lock().insert((parent, live()), root);
+			h.heads.unbounded_send(parent).unwrap();
+			h.pool.run_until_stalled();
+		}
+		let chains = h.chains.clone();
+		let receiver = h.receiver.clone();
+		let roots_at = |parent| block_on(included_roots(&*chains, parent, [live()]));
+		let id = InChannelId { sender: live(), domain: 0, num: 0 };
+		let offer =
+			|roots: &BTreeMap<_, _>| block_on(receiver.inherent_data(&chains.view, roots, &[]));
+		let roots = roots_at(left_parent);
+		let data = offer(&roots);
+		assert_eq!(data.channels[&id], payloads(1, 4));
+		let end = frontier_at(&data.channels[&id], 4);
+		let record = ConsumptionRecord {
+			entries: BTreeMap::from([(
+				live(),
+				vec![(channel(US), Interval { start: MmrFrontier::new().root(), end })],
+			)]),
+		};
+		let records = [record];
+		for (parent, expected) in [(left_parent, left), (right_parent, right)] {
+			let lifts = h.receiver.assemble(&records, &roots_at(parent)).unwrap();
+			assert_eq!(
+				build_requires(&records, &lifts).unwrap().unwrap().get(live()),
+				Some(&expected)
+			);
+		}
+		assert_eq!(offer(&roots_at(right_parent)).channels[&id].len(), 6);
+
+		let next = h.source(live()).author(vec![(channel(US), payloads(3, 1))]);
+		h.import(1, records[0].clone());
+		h.chains.roots.lock().insert((later, live()), next);
+		h.source(live()).hold.store(true, Ordering::SeqCst);
+		h.heads.unbounded_send(later).unwrap();
+		h.pool.run_until_stalled();
+		assert!(!h.source(live()).held.lock().is_empty());
+		let assemble_at = |parent| h.receiver.assemble(&records, &roots_at(parent));
+		assert!(assemble_at(later).is_err(), "older cached roots cannot lift this attempt");
+		h.source(live()).hold.store(false, Ordering::SeqCst);
+		h.source(live()).release();
+		h.pool.run_until_stalled();
+		let lifts = assemble_at(later).expect("the completed round bound the sealed block");
+		assert_eq!(build_requires(&records, &lifts).unwrap().unwrap().get(live()), Some(&next));
+
+		let missing = roots_at(head(4));
+		assert!(offer(&missing).is_empty());
+		assert!(h.receiver.assemble(&records, &missing).is_err());
+		h.chains.failing.store(true, Ordering::SeqCst);
+		let unavailable = roots_at(left_parent);
+		assert!(offer(&unavailable).is_empty());
+		assert!(h.receiver.assemble(&records, &unavailable).is_err());
+		assert!(h.receiver.assemble(&[], &unavailable).unwrap().is_empty());
+	}
+
+	#[test]
 	fn recovery_refreshes_a_source_after_its_last_channel_closes() {
 		let mut h = Harness::new();
 		h.source(live()).author(vec![(channel(US), payloads(1, 2))]);
@@ -715,7 +818,10 @@ mod tests {
 		h.relay_block(1, &[(live(), included)]);
 		let record = recovery_record(&h);
 		h.import(1, record.clone());
-		assert!(h.receiver.assemble(&[record.clone()]).is_ok());
+		assert!(h
+			.receiver
+			.assemble(&[record.clone()], &BTreeMap::from([(live(), included)]))
+			.is_ok());
 		let mut view = h.chains.view.clone();
 		view.sources.remove(&live());
 		*h.chains.view_override.lock() = Some(view);
@@ -728,7 +834,10 @@ mod tests {
 		h.source(live()).hold.store(false, Ordering::SeqCst);
 		h.source(live()).release();
 		h.pool.run_until_stalled();
-		let lifts = h.receiver.assemble(&[record.clone()]).expect("recovery lifts exist; qed");
+		let lifts = h
+			.receiver
+			.assemble(&[record.clone()], &BTreeMap::from([(live(), newest)]))
+			.expect("recovery lifts exist; qed");
 		let requires = cumulus_primitives_spec_messaging::build_requires(&[record], &lifts)
 			.expect("recovery lifts verify; qed")
 			.expect("the record consumes messages; qed");
@@ -757,7 +866,7 @@ mod tests {
 		restarted.relay_block(3, &[(live(), replacement)]);
 		let lifts = restarted
 			.receiver
-			.assemble(&[record.clone()])
+			.assemble(&[record.clone()], &BTreeMap::from([(live(), replacement)]))
 			.expect("replayed record assembles");
 		let requires = cumulus_primitives_spec_messaging::build_requires(&[record], &lifts)
 			.unwrap()

@@ -49,12 +49,11 @@ use cumulus_client_consensus_aura::{
 use cumulus_client_consensus_relay_chain::Verifier as RelayChainVerifier;
 use cumulus_client_parachain_inherent::MockValidationDataInherentDataProvider;
 use cumulus_client_service::ParachainTracingExecuteBlock;
-use cumulus_client_spec_msg::assembler as spec_msg_assembler;
+use cumulus_client_spec_msg::provider as spec_msg_provider;
 use cumulus_primitives_core::{
 	relay_chain::ValidationCode, CollectCollationInfo, GetParachainInfo, ParaId,
 	RelayParentOffsetApi, TargetBlockRate,
 };
-use cumulus_primitives_spec_messaging::MessagingInherentData;
 use cumulus_relay_chain_interface::{OverseerHandle, RelayChainInterface};
 use futures::{prelude::*, FutureExt};
 use polkadot_primitives::{CollatorPair, UpgradeGoAhead};
@@ -743,9 +742,12 @@ where
 
 		let mut collator_service =
 			CollatorService::new(client.clone(), announce_block, client.clone());
-		if let Some(receiver) = &spec_msg {
-			collator_service = collator_service
-				.with_spec_msg_assembler(spec_msg_assembler(client.clone(), receiver.clone()));
+		if let Some(receiver) = spec_msg {
+			collator_service = collator_service.with_spec_msg(spec_msg_provider(
+				client.clone(),
+				relay_chain_interface.clone(),
+				receiver,
+			));
 		}
 
 		let client_for_aura = client.clone();
@@ -753,12 +755,7 @@ where
 		let params = SlotBasedParams {
 			create_inherent_data_providers: move |parent, ()| {
 				let client_clone = client_clone.clone();
-				let spec_msg = spec_msg.clone();
-				async move {
-					let storage_proof = transaction_storage_proof(&client_clone, parent)?;
-					let spec_msg = spec_msg_inherent_data(&client_clone, spec_msg, parent).await;
-					Ok((storage_proof, spec_msg))
-				}
+				async move { transaction_storage_proof(&client_clone, parent) }
 			},
 			block_import,
 			para_client: client.clone(),
@@ -851,21 +848,6 @@ where
 	Ok(vec![storage_proof])
 }
 
-/// The messaging inherent for a block on `parent`; empty without a receiver.
-async fn spec_msg_inherent_data<Block: BlockT<Hash = DbHash>, RuntimeApi>(
-	client: &ParachainClient<Block, RuntimeApi>,
-	receiver: Option<SpecMsgReceiver>,
-	parent: Hash,
-) -> MessagingInherentData
-where
-	RuntimeApi: ConstructNodeRuntimeApi<Block, ParachainClient<Block, RuntimeApi>>,
-{
-	match receiver {
-		Some(receiver) => cumulus_client_spec_msg::inherent_data(client, &receiver, parent).await,
-		None => MessagingInherentData::default(),
-	}
-}
-
 /// Wait for the Aura runtime API to appear on chain.
 /// This is useful for chains that started out without Aura. Components that
 /// are depending on Aura functionality will wait until Aura appears in the runtime.
@@ -947,9 +929,12 @@ where
 		);
 		let mut collator_service =
 			CollatorService::new(client.clone(), announce_block, client.clone());
-		if let Some(receiver) = &spec_msg {
-			collator_service = collator_service
-				.with_spec_msg_assembler(spec_msg_assembler(client.clone(), receiver.clone()));
+		if let Some(receiver) = spec_msg {
+			collator_service = collator_service.with_spec_msg(spec_msg_provider(
+				client.clone(),
+				relay_chain_interface.clone(),
+				receiver,
+			));
 		}
 
 		let client_clone = client.clone();
@@ -958,13 +943,7 @@ where
 			params: AuraParams {
 				create_inherent_data_providers: move |parent, ()| {
 					let client_clone = client_clone.clone();
-					let spec_msg = spec_msg.clone();
-					async move {
-						let storage_proof = transaction_storage_proof(&client_clone, parent)?;
-						let spec_msg =
-							spec_msg_inherent_data(&client_clone, spec_msg, parent).await;
-						Ok((storage_proof, spec_msg))
-					}
+					async move { transaction_storage_proof(&client_clone, parent) }
 				},
 				block_import,
 				para_client: client.clone(),

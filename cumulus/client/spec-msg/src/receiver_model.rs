@@ -23,8 +23,8 @@
 //! The relay chain includes a prefix of the source's blocks; a receiver block counts only while
 //! its `Requires` is among the included roots, and is reverted when a relay reorg drops its root.
 //! Checked at every step:
-//! - every block built from the pool's material assembles, and its `Requires`, synthesized as the
-//!   PVF does, is a root the source committed;
+//! - a submitted bundle's `Requires`, synthesized as the PVF does, belongs to the window at the
+//!   selected relay parent;
 //! - the receiver's chain has consumed a prefix of the stream the relay chain includes;
 //! - once the peers answer again, the receiver consumes up to the newest included root.
 
@@ -99,6 +99,7 @@ struct Peers {
 	honest: PeerId,
 	liar: PeerId,
 	lies: AtomicU64,
+	answered: AtomicU64,
 	/// Armed for one round. The value records whether a cursor-zero request was refused.
 	unknown_at_zero: RwLock<Option<bool>>,
 }
@@ -134,6 +135,7 @@ impl Transport for Peers {
 			};
 			return Ok(FetchResponse::Err(lie).encode());
 		}
+		self.answered.fetch_add(1, Ordering::Relaxed);
 		protocol::answer(&self.archive.read(), &request).ok_or_else(|| "refused".into())
 	}
 }
@@ -236,6 +238,9 @@ struct World {
 	unfinalized: Vec<Included>,
 	/// The blocks of the bundle being built, one candidate once it closes.
 	bundle: Vec<Built>,
+	waiting: usize,
+	/// Last root fetched with peers up after the bundle’s latest consuming block was imported.
+	last_online_round: Option<StreamsRoot>,
 	next_hash: u64,
 	next_payload: u32,
 	/// No new source blocks get included: a catch-up runs.
@@ -258,6 +263,7 @@ impl World {
 			honest: PeerId::random(),
 			liar: PeerId::random(),
 			lies: AtomicU64::new(0),
+			answered: AtomicU64::new(0),
 			unknown_at_zero: RwLock::new(None),
 		});
 		let budget = Budget { max_payloads: 3, ..Budget::default() };
@@ -275,6 +281,8 @@ impl World {
 			finalized: Chain::default(),
 			unfinalized: Vec::new(),
 			bundle: Vec::new(),
+			waiting: 0,
+			last_online_round: None,
 			next_hash: 1,
 			next_payload: 0,
 			quiet: false,
@@ -341,7 +349,15 @@ impl World {
 		self.source_block();
 	}
 
-	/// A relay block: the receiver fetches under the newest included root.
+	fn roots(&self) -> BTreeMap<ParaId, StreamsRoot> {
+		self.included
+			.checked_sub(1)
+			.filter(|_| !self.offboarded)
+			.map(|i| (source(), self.blocks[i].root))
+			.into_iter()
+			.collect()
+	}
+
 	fn round(&mut self) {
 		if self.offboarded {
 			self.receiver.forget(&source());
@@ -350,7 +366,13 @@ impl World {
 		let Some(block) = self.included.checked_sub(1).map(|i| &self.blocks[i]) else { return };
 		let root = block.root;
 		let wants = self.tip().view().sources.remove(&source()).unwrap_or_default();
+		let before = self.peers.answered.load(Ordering::Relaxed);
 		block_on(self.receiver.on_root(source(), root, &wants));
+		if self.peers.answered.load(Ordering::Relaxed) != before &&
+			self.peers.unknown_at_zero.read().is_none()
+		{
+			self.last_online_round = Some(root);
+		}
 	}
 
 	fn include(&mut self) {
@@ -377,7 +399,7 @@ impl World {
 		let wants = &view.sources[&source()];
 		assert!(!self.receiver.is_settled(&source(), &root, wants));
 		self.round();
-		let offer = block_on(self.receiver.inherent_data(&view, &[]));
+		let offer = block_on(self.receiver.inherent_data(&view, &self.roots(), &[]));
 		let payloads = offer.channels.get(&in_id()).expect("the same root was retried");
 		assert!(
 			!payloads.is_empty() && self.blocks[self.included - 1].channel.starts_with(payloads)
@@ -431,7 +453,8 @@ impl World {
 		}
 		let parent = self.bundle.last().map_or_else(|| self.tip().clone(), |b| b.chain.clone());
 		let earlier: Vec<_> = self.bundle.iter().map(|b| b.record.clone()).collect();
-		let mut data = block_on(self.receiver.inherent_data(&parent.view(), &earlier));
+		let roots = self.roots();
+		let mut data = block_on(self.receiver.inherent_data(&parent.view(), &roots, &earlier));
 		// `create_inherent` may admit a prefix of a channel item, or drop a register read.
 		if let Some(payloads) = data.channels.get_mut(&in_id()) {
 			if payloads.len() > 1 && self.rng.chance(40) {
@@ -477,6 +500,9 @@ impl World {
 			extends,
 			record.clone(),
 		));
+		if !record.entries.is_empty() {
+			self.last_online_round = None;
+		}
 		self.built += 1;
 		assert!(
 			!self.offboarded || record.entries.is_empty(),
@@ -497,16 +523,25 @@ impl World {
 			Some(0)
 		} else {
 			self.consuming += 1;
-			let lifts = match self.receiver.assemble(&records) {
+			let roots = self.roots();
+			let lifts = match self.receiver.assemble(&records, &roots) {
 				Ok(lifts) => lifts,
-				// A relay reorg and a source fork can leave the bundle consuming leaves the
-				// included stream no longer has: no root lifts it, and none would be accepted.
-				Err(_) if !self.on_included_fork(&bundle[bundle.len() - 1].chain) => {
+				Err(_)
+					if self.offboarded ||
+						!self.on_included_fork(&bundle[bundle.len() - 1].chain) =>
+				{
 					self.reverted += bundle.len();
 					return;
 				},
+				Err(_)
+					if *self.peers.down.read() ||
+						self.last_online_round.as_ref() != roots.get(&source()) =>
+				{
+					self.waiting += bundle.len();
+					return;
+				},
 				Err(e) => panic!(
-					"a bundle of {} blocks on the included fork does not assemble: {e}",
+					"a bundle of {} blocks on the included fork does not assemble after a round: {e}",
 					records.len()
 				),
 			};
@@ -515,6 +550,7 @@ impl World {
 				.expect("a consuming bundle requires a root");
 			let root = *requires.get(source()).expect("one source");
 			assert!(self.every_root.contains(&root), "requires a root the source never committed");
+			assert_eq!(roots.get(&source()), Some(&root));
 			self.blocks[..self.included]
 				.iter()
 				.position(|block| block.root == root)
@@ -554,12 +590,12 @@ impl World {
 	fn restart(&mut self) {
 		// The open bundle's lift material is gone with the pool: its blocks are never collated.
 		self.reverted += std::mem::take(&mut self.bundle).len();
+		self.last_online_round = None;
 		self.receiver = Receiver::new(US.into(), self.budget, self.peers.clone());
 	}
 
-	/// The source offboards with a backlog the receiver holds: a block planned just before the
-	/// relay chain answers that it has no root still assembles, and the receiver then builds
-	/// blocks that consume nothing from the source.
+	/// The source offboards while a consuming block is being authored. Subsequent relay
+	/// parents have no root for it.
 	fn offboard(&mut self) {
 		*self.peers.down.write() = false;
 		for _ in 0..3 {
@@ -628,25 +664,33 @@ fn a_candidate_rebuild_recovers_after_failed_rounds_evict_its_root() {
 	let records = [world.bundle[0].record.clone()];
 	assert!(!records[0].entries.is_empty());
 	let original_root = world.blocks[world.included - 1].root;
-	assert!(world.receiver.assemble(&records).is_ok());
+	assert!(world.receiver.assemble(&records, &world.roots()).is_ok());
 
 	*world.peers.down.write() = true;
 	for _ in 1..ROOTS_KEPT {
 		world.source_block();
 		world.include();
 	}
-	let lifts = world.receiver.assemble(&records).expect("the original root is still cached");
-	let requires = build_requires(&records, &lifts).unwrap().unwrap();
-	assert_eq!(requires.get(source()), Some(&original_root));
+	assert_ne!(world.roots().get(&source()), Some(&original_root));
+	assert!(
+		world.receiver.assemble(&records, &world.roots()).is_err(),
+		"the older binding is still cached, but the newest root has no lift"
+	);
 
 	world.source_block();
 	world.include();
-	assert!(world.receiver.assemble(&records).is_err(), "no retained root has a lift");
+	assert!(
+		world.receiver.assemble(&records, &world.roots()).is_err(),
+		"the original binding has been evicted"
+	);
 	assert!(world.on_included_fork(&world.bundle[0].chain));
 
 	*world.peers.down.write() = false;
 	world.round();
-	let lifts = world.receiver.assemble(&records).expect("the live endpoint was rebound");
+	let lifts = world
+		.receiver
+		.assemble(&records, &world.roots())
+		.expect("the live endpoint was rebound");
 	let requires = build_requires(&records, &lifts).unwrap().unwrap();
 	assert_eq!(requires.get(source()), Some(&world.blocks[world.included - 1].root));
 }
@@ -683,9 +727,10 @@ fn the_receiver_matches_a_model_under_reorgs_cuts_and_failing_peers() {
 		world.offboard();
 		assert!(world.consuming > 50, "seed {seed:#x}: only {} consuming blocks", world.consuming);
 		eprintln!(
-			"seed {seed:#x}: {} blocks built, {} consuming, {} reverted, {} source blocks",
+			"seed {seed:#x}: {} blocks built, {} consuming, {} waiting, {} reverted, {} source blocks",
 			world.built,
 			world.consuming,
+			world.waiting,
 			world.reverted,
 			world.blocks.len(),
 		);
