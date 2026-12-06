@@ -918,7 +918,7 @@ pub mod pallet {
 			// under the remainder rule below.
 			let rest = reserve.saturating_sub(external_out);
 			let min_balance = T::Fungibles::minimum_balance(external_asset.clone());
-			let debt_remains = current_debt > effective_internal_net;
+			let debt_remains = current_debt.saturating_sub(effective_internal_net) >= T::Fungibles::minimum_balance(internal_asset.clone());
 			let (external_out, effective_internal_net) =
 				if debt_remains && !rest.is_zero() && rest < min_balance {
 					let net = Self::external_to_internal(
