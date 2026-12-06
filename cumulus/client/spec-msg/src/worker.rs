@@ -22,7 +22,8 @@
 //!   state is pruned (warp sync, or spec-msg enabled late), seed the archive at the newest
 //!   finalized block instead: each stream is then served from its leaf count there, until
 //!   [`run_backfill`] backfills what it owes below from the own chain's peers.
-//! - **Finality:** apply retention with the sender runtime's applied ACKs at the finalized block.
+//! - **Finality:** recover across pruned state from a finalized checkpoint, then apply retention
+//!   with the sender runtime's applied ACKs at that block.
 
 use crate::{
 	archive::Archive,
@@ -72,8 +73,8 @@ pub async fn run_archiver<Block, C, S>(
 	C::Api: SpecMsgApi<Block>,
 	S: ArchiveStore,
 {
-	// Every import, major sync included. A notification pins its block's state until it is
-	// dropped, so state pruning cannot remove a block's sends before they are archived.
+	// Subscribe during major sync too. Each notification holds a pin on its block’s state
+	// until the notification is dropped or the pin cache evicts it.
 	let imports = client.every_import_notification_stream();
 	let finality = client.finality_notification_stream();
 	Archiver { client, chain: backend.blockchain(), archive, stuck_at: None }
@@ -107,16 +108,23 @@ where
 		// node would archive genesis and then find every block after it without state, and never
 		// seed.
 		let mut retry_leaves = true;
+		let mut pending_import: Option<sc_client_api::BlockImportNotification<Block>> = None;
 		loop {
 			if retry_leaves {
 				let info = self.chain.info();
 				retry_leaves = false;
 				if !info.best_number.is_zero() {
 					retry_leaves |= !self.finalize(info.finalized_hash);
+					if let Some(import) = pending_import.take() {
+						if self.follow(import.hash).is_err() {
+							pending_import = Some(import);
+							retry_leaves = true;
+						}
+					}
 					match self.chain.leaves() {
 						Ok(leaves) => {
 							for hash in leaves {
-								if !self.follow(hash) {
+								if self.follow(hash).is_err() {
 									retry_leaves = true;
 								}
 							}
@@ -131,7 +139,11 @@ where
 			select! {
 				import = imports.next() => match import {
 					Some(import) => {
-						if !self.follow(import.hash) { retry_leaves = true; }
+						if self.follow(import.hash).is_err() {
+							// Keep the first failed import's pin until a retry succeeds.
+							pending_import.get_or_insert(import);
+							retry_leaves = true;
+						}
 					},
 					None => return,
 				},
@@ -148,47 +160,49 @@ where
 	}
 
 	/// Walk back to archived state, then read the missing blocks parent first.
-	fn follow(&mut self, target: Block::Hash) -> bool {
+	fn follow(&mut self, target: Block::Hash) -> Result<(), ImportError> {
 		match self.archive.read().has_boundary(&target) {
-			Ok(true) => return true,
+			Ok(true) => return Ok(()),
 			Ok(false) => {},
-			Err(_) => return false,
+			Err(_) => return Err(ImportError::Retry),
 		}
-		let origin = if self.archive.read().tip().is_none() {
+		let empty = self.archive.read().try_tip().map_err(|_| ImportError::Retry)?.is_none();
+		let origin = if empty {
 			match self.has_api(target) {
 				Ok(true) => {},
-				Ok(false) => return true,
-				Err(_) => return false,
+				Ok(false) => return Ok(()),
+				Err(_) => return Err(ImportError::Retry),
 			}
 			let finalized = self.chain.info().finalized_hash;
 			if target != finalized && matches!(self.has_api(finalized), Ok(false)) {
 				// Activation can occur independently on siblings above this common ancestor.
-				if !self.import(finalized) || !self.retain(finalized) {
-					return false;
+				self.import(finalized)?;
+				if !self.retain(finalized) {
+					return Err(ImportError::Retry);
 				}
 				None
 			} else {
 				match self.find_origin(target) {
 					Some(Origin::Start(hash)) => Some(hash),
-					Some(Origin::Pruned) if self.seed() => None,
-					_ => return false,
+					Some(Origin::Pruned) if self.seed(finalized) => None,
+					_ => return Err(ImportError::Retry),
 				}
 			}
 		} else {
 			None
 		};
-		let Ok(anchor) = self.archive.read().anchor() else { return false };
+		let Ok(anchor) = self.archive.read().anchor() else { return Err(ImportError::Retry) };
 		let mut path = Vec::new();
 		let mut hash = target;
 		loop {
 			match self.archive.read().has_boundary(&hash) {
 				Ok(true) => break,
 				Ok(false) => {},
-				Err(_) => return false,
+				Err(_) => return Err(ImportError::Retry),
 			}
-			let Ok(Some(header)) = self.chain.header(hash) else { return false };
+			let Ok(Some(header)) = self.chain.header(hash) else { return Err(ImportError::Retry) };
 			if anchor.is_some_and(|at| (*header.number()).saturated_into::<u64>() <= at.number) {
-				return true;
+				return Ok(());
 			}
 			path.push(hash);
 			if Some(hash) == origin || header.number().is_zero() {
@@ -201,7 +215,7 @@ where
 				break;
 			}
 		}
-		path.into_iter().rev().all(|hash| self.import(hash))
+		path.into_iter().rev().try_for_each(|hash| self.import(hash))
 	}
 
 	/// Where the run of API-bearing blocks that ends at `target` starts, or `None` if `target` has
@@ -230,10 +244,8 @@ where
 		}
 	}
 
-	/// Seed the empty archive at the newest finalized block, whose state the node keeps, from its
-	/// `outbound_frontiers()`. `false` if that failed.
-	fn seed(&mut self) -> bool {
-		let hash = self.chain.info().finalized_hash;
+	/// Checkpoint at a finalized block whose state is available.
+	fn seed(&mut self, hash: Block::Hash) -> bool {
 		let Ok(Some(header)) = self.chain.header(hash) else {
 			log::warn!(target: LOG_TARGET, "Missing header {hash:?}");
 			return false;
@@ -262,39 +274,38 @@ where
 		}
 		log::info!(
 			target: LOG_TARGET,
-			"The state where spec-msg starts is pruned: seeded the archive at #{} ({hash:?}) with \
-			 {streams} streams. Their earlier leaves are not served.",
+			"Checkpointed the archive at finalized block #{} ({hash:?}) with {streams} streams",
 			header.number(),
 		);
 		true
 	}
 
-	/// Archive one block. `false` stops the current walk; the next best block retries.
-	fn import(&mut self, hash: Block::Hash) -> bool {
+	/// Archive one block.
+	fn import(&mut self, hash: Block::Hash) -> Result<(), ImportError> {
 		let Ok(Some(header)) = self.chain.header(hash) else {
 			log::warn!(target: LOG_TARGET, "Missing header {hash:?}");
-			return false;
+			return Err(ImportError::Retry);
 		};
 		let sends = match self.has_api(hash) {
 			Ok(true) => match self.client.runtime_api().outbound_messages(hash) {
 				Ok(sends) => sends,
 				Err(e) if state_unavailable(&e) => {
 					self.unavailable(hash, &e);
-					return false;
+					return Err(ImportError::Pruned);
 				},
 				Err(e) => {
 					log::warn!(target: LOG_TARGET, "outbound_messages at {hash:?} failed: {e}");
-					return false;
+					return Err(ImportError::Retry);
 				},
 			},
 			Ok(false) => Vec::new(),
 			Err(e) if state_unavailable(&e) => {
 				self.unavailable(hash, &e);
-				return false;
+				return Err(ImportError::Pruned);
 			},
 			Err(e) => {
 				log::warn!(target: LOG_TARGET, "Runtime version at {hash:?} unavailable: {e}");
-				return false;
+				return Err(ImportError::Retry);
 			},
 		};
 		let committed = read_streams_root(header.digest());
@@ -309,7 +320,7 @@ where
 		);
 		if let Err(e) = result {
 			log::warn!(target: LOG_TARGET, "Archiving {hash:?} failed: {e:?}");
-			return false;
+			return Err(ImportError::Retry);
 		}
 		if sent > 0 {
 			log::debug!(
@@ -318,7 +329,7 @@ where
 				header.number(),
 			);
 		}
-		true
+		Ok(())
 	}
 
 	/// Report unavailable state once per blocked branch tip.
@@ -335,9 +346,12 @@ where
 		);
 	}
 
+	/// Only missing runtime state on a finalized walk permits replacing the checkpoint.
 	fn finalize(&mut self, hash: Block::Hash) -> bool {
-		if !self.follow(hash) {
-			return false;
+		match self.follow(hash) {
+			Ok(()) => {},
+			Err(ImportError::Pruned) if self.seed(hash) => {},
+			Err(_) => return false,
 		}
 		let known = self.archive.read().has_boundary(&hash);
 		match known {
@@ -371,6 +385,11 @@ where
 		}
 		true
 	}
+}
+
+enum ImportError {
+	Pruned,
+	Retry,
 }
 
 /// Where the archive starts on an empty store.
@@ -541,6 +560,7 @@ mod tests {
 	struct Runtime {
 		sends: Arc<Mutex<BTreeMap<Hash, Sends>>>,
 		acks: Arc<Mutex<BTreeMap<Hash, Acks>>>,
+		read_error: Arc<Mutex<Option<(Hash, bool)>>>,
 		frontiers: Vec<(StreamId, MmrFrontier)>,
 	}
 
@@ -548,6 +568,16 @@ mod tests {
 		impl SpecMsgApi<Block> for Runtime {
 			#[advanced]
 			fn outbound_messages(&self, at: Hash) -> Result<Sends, sp_api::ApiError> {
+				if let Some((hash, pruned)) = *self.read_error.lock() {
+					if hash == at {
+						let error = if pruned {
+							sp_blockchain::Error::UnknownBlock("state discarded".into())
+						} else {
+							sp_blockchain::Error::Backend("read failed".into())
+						};
+						return Err(error.into());
+					}
+				}
 				Ok(self.sends.lock().get(&at).cloned().unwrap_or_default())
 			}
 			fn outbound_frontiers(&self) -> Vec<(StreamId, MmrFrontier)> { self.frontiers.clone() }
@@ -593,7 +623,7 @@ mod tests {
 		let (_, startup) = insert(2, NewBlockState::Normal);
 		let (tx, imports) = tracing_unbounded("archive-imports", 8);
 		let (_final_tx, finality) = tracing_unbounded("archive-finality", 8);
-		let (unpin, _rx) = tracing_unbounded("archive-unpin", 8);
+		let (unpin, mut unpins) = tracing_unbounded("archive-unpin", 8);
 		let worker = Archiver {
 			chain: &chain,
 			client: runtime.clone(),
@@ -605,15 +635,37 @@ mod tests {
 			futures::pin_mut!(run);
 			assert!(futures::poll!(&mut run).is_pending());
 			let (header, live) = insert(3, NewBlockState::Normal);
+			let hash = header.hash();
+			*runtime.read_error.lock() = Some((hash, false));
 			tx.unbounded_send(BlockImportNotification::new(
 				header.hash(),
 				sp_consensus::BlockOrigin::NetworkBroadcast,
 				header,
 				false,
 				None,
+				unpin.clone(),
+			))
+			.unwrap();
+			assert!(futures::poll!(&mut run).is_pending());
+			assert!(futures::poll!(unpins.next()).is_pending());
+			assert!(!archive.read().contains(&hash));
+			*runtime.read_error.lock() = None;
+			let (wake, _) = insert(4, NewBlockState::Normal);
+			tx.unbounded_send(BlockImportNotification::new(
+				wake.hash(),
+				sp_consensus::BlockOrigin::NetworkBroadcast,
+				wake,
+				false,
+				None,
 				unpin,
 			))
 			.unwrap();
+			assert!(futures::poll!(&mut run).is_pending());
+			assert!(archive.read().contains(&hash));
+			let mut released = std::iter::from_fn(|| unpins.next().now_or_never().flatten());
+			assert!(released.any(|message| {
+				matches!(message, sc_client_api::UnpinWorkerMessage::Unpin(at) if at == hash)
+			}));
 			drop(tx);
 			run.await;
 			for (tag, root) in [(1, best), (2, startup), (3, live)] {
@@ -623,6 +675,90 @@ mod tests {
 				assert_eq!(crate::tests::payloads_of(response), payloads(tag, 1));
 			}
 		});
+	}
+
+	#[test]
+	fn only_pruned_finalized_ancestry_replaces_a_populated_checkpoint() {
+		let chain = Blockchain::<Block>::new();
+		let genesis = Header::new_from_number(0);
+		let first = genesis.hash();
+		chain.insert(first, genesis, None, None, NewBlockState::Final, true).unwrap();
+		let mut gap = Header::new_from_number(1);
+		gap.parent_hash = first;
+		let missing = gap.hash();
+		chain.insert(missing, gap, None, None, NewBlockState::Best, true).unwrap();
+		let mut next = Header::new_from_number(2);
+		next.parent_hash = missing;
+		let hash = next.hash();
+
+		let store = Arc::new(crate::MemoryStore::default());
+		let client = Arc::new(Runtime::default());
+		let archive = Arc::new(RwLock::new(Archive::open(store.clone())));
+		let mut worker =
+			Archiver { chain: &chain, client: client.clone(), archive, stuck_at: None };
+		assert!(worker.finalize(first));
+		*client.read_error.lock() = Some((missing, true));
+		assert!(matches!(worker.follow(missing), Err(ImportError::Pruned)));
+		assert_eq!(worker.archive.read().anchor().unwrap().unwrap().hash, first);
+
+		chain.insert(hash, next, None, None, NewBlockState::Final, true).unwrap();
+		*client.read_error.lock() = Some((missing, false));
+		assert!(!worker.finalize(hash));
+		assert!(worker.archive.read().contains(&first));
+		*client.read_error.lock() = Some((missing, true));
+		assert!(worker.finalize(hash));
+		let reopened = Archive::open(store);
+		assert_eq!(reopened.anchor().unwrap().unwrap().hash, hash);
+		assert!(!reopened.contains(&first));
+	}
+
+	#[test]
+	fn startup_recovers_a_pruned_gap_before_the_first_archived_finality() {
+		let chain = Blockchain::<Block>::new();
+		let store = Arc::new(crate::MemoryStore::default());
+		let mut first = Header::new_from_number(0);
+		let stream = channel(2000);
+		let leaves = payloads(1, 2);
+		let mut model = Model::default();
+		let sends = vec![(stream, leaves[..1].to_vec())];
+		let old_root = model.send(&sends);
+		first.digest.push(DigestItem::Consensus(SPMS_ENGINE_ID, old_root.encode()));
+		Archive::open(store.clone())
+			.import_block(first.hash(), first.parent_hash, 0, 0, sends, Some(old_root))
+			.unwrap();
+		let mut gap = Header::new_from_number(1);
+		gap.parent_hash = first.hash();
+		chain
+			.insert(first.hash(), first, None, None, NewBlockState::Final, true)
+			.unwrap();
+		let root = model.send(&[(stream, leaves[1..].to_vec())]);
+		gap.digest.push(DigestItem::Consensus(SPMS_ENGINE_ID, root.encode()));
+		let missing = gap.hash();
+		chain.insert(missing, gap, None, None, NewBlockState::Best, true).unwrap();
+		let mut finalized = Header::new_from_number(2);
+		finalized.parent_hash = missing;
+		let hash = finalized.hash();
+		chain.insert(hash, finalized, None, None, NewBlockState::Final, true).unwrap();
+
+		let client = Arc::new(Runtime {
+			frontiers: vec![(stream, crate::tests::frontier_at(&leaves, leaves.len()))],
+			..Default::default()
+		});
+		*client.read_error.lock() = Some((missing, true));
+		let archive = Arc::new(RwLock::new(Archive::open(store)));
+		let worker = Archiver { chain: &chain, client, archive: archive.clone(), stuck_at: None };
+		let (tx, imports) = tracing_unbounded("archive-imports", 8);
+		let (_final_tx, finality) = tracing_unbounded("archive-finality", 8);
+		drop(tx);
+		futures::executor::block_on(worker.run(imports, finality));
+		let archive = archive.read();
+		assert_eq!(archive.served_at(&hash, &stream), Some((root, 2)));
+		assert_eq!(archive.backfill_range(&stream, 2), Some(0..2));
+		assert!(archive.backfill_pending().contains(&stream));
+		assert!(matches!(
+			archive.serve_messages(&messages(stream, 0, old_root, 0), 0),
+			Err(FetchError::UnknownRoot)
+		));
 	}
 
 	#[test]
@@ -645,7 +781,7 @@ mod tests {
 		};
 
 		client.acks.lock().insert(hash, [(lane, MessagePosition(1))].into());
-		assert!(worker.seed());
+		assert!(worker.seed(hash));
 		assert_eq!(archive.read().backfill_range(&stream, 3), Some(0..3));
 		assert!(worker.finalize(hash));
 		assert_eq!(archive.read().backfill_range(&stream, 3), Some(1..3));

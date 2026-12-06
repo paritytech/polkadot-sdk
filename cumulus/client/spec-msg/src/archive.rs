@@ -59,9 +59,7 @@ pub const MAX_LEAVES_PER_RESPONSE: u64 = MAX_MESSAGES_PER_RESPONSE as u64;
 pub enum ArchiveError {
 	/// The parent is outside the live archive.
 	NotChild,
-	/// Only an empty archive can be seeded.
-	NotEmpty,
-	/// Backfilled leaves do not lead to the stored peaks at the stream's floor.
+	/// The supplied history or checkpoint conflicts with a stored or committed root.
 	Diverged,
 	/// A block the operation needs is not archived.
 	UnknownBlock,
@@ -289,7 +287,11 @@ where
 
 	/// The last imported block, or the anchor if finality discarded that block.
 	pub fn tip(&self) -> Option<Tip<H>> {
-		self.load(&tip_key()).ok().flatten()
+		self.try_tip().ok().flatten()
+	}
+
+	pub(crate) fn try_tip(&self) -> Result<Option<Tip<H>>, ArchiveError> {
+		self.load(&tip_key())
 	}
 
 	pub(crate) fn anchor(&self) -> Result<Option<Tip<H>>, ArchiveError> {
@@ -476,11 +478,58 @@ where
 		self.store.commit(batch).map_err(ArchiveError::Store)
 	}
 
-	/// Start an empty archive at `hash` from every stream's frontier there, for a node without the
-	/// state of earlier blocks. Only the peaks are stored, so each stream is served from its leaf
-	/// count at `hash` on, until `backfill` fills what it owes below. The root over the
-	/// frontiers is indexed unless `hash`'s header commits a different one; without a digest it is
-	/// the root the last sending block committed.
+	/// Discard the old block and fork indexes in the same write as the new finalized checkpoint.
+	fn discard_block_indexes(&self, batch: &mut Batch) -> Result<(), ArchiveError> {
+		let mut states = Vec::new();
+		let parent = if let Some(anchor) = self.anchor()? {
+			let oldest: u64 = self.load(&oldest_key())?.ok_or(ArchiveError::UnknownBlock)?;
+			for number in oldest..=anchor.number {
+				let hash: H = self.load(&canon_key(number))?.ok_or(ArchiveError::UnknownBlock)?;
+				let boundary: Boundary<H> =
+					self.load(&boundary_key(&hash))?.ok_or(ArchiveError::UnknownBlock)?;
+				batch.delete.extend([canon_key(number), boundary_key(&hash)]);
+				if boundary.state_at == Some(hash) {
+					states.push((hash, false));
+				}
+			}
+			if let Some(hash) = self.load::<H>(&pruned_state_key())? {
+				states.push((hash, false));
+				batch.delete.push(pruned_state_key());
+			}
+			anchor.hash
+		} else {
+			let origin_key = key(b'i', &[]);
+			let (parent, _): (H, u64) =
+				self.load(&origin_key)?.ok_or(ArchiveError::UnknownBlock)?;
+			batch.delete.push(origin_key);
+			parent
+		};
+		let mut children = self.hashes(&children_key(&parent))?;
+		batch.delete.push(children_key(&parent));
+		while let Some(hash) = children.pop() {
+			children.extend(self.hashes(&children_key(&hash))?);
+			let boundary: Boundary<H> =
+				self.load(&boundary_key(&hash))?.ok_or(ArchiveError::UnknownBlock)?;
+			batch.delete.extend([children_key(&hash), boundary_key(&hash)]);
+			if boundary.state_at == Some(hash) {
+				states.push((hash, true));
+			}
+		}
+		for (hash, unfinalized) in states {
+			let state: BlockState<H> =
+				self.load(&state_key(&hash))?.ok_or(ArchiveError::UnknownBlock)?;
+			if unfinalized {
+				self.writer_rows(batch, hash, &state, false)?;
+			}
+			if let Some(root) = state.root {
+				batch.delete.push(root_key(&root));
+			}
+			batch.delete.push(state_key(&hash));
+		}
+		Ok(())
+	}
+
+	/// Install the stream frontiers from a finalized block and queue missing history for backfill.
 	pub fn seed(
 		&mut self,
 		hash: H,
@@ -491,10 +540,15 @@ where
 		committed: Option<StreamsRoot>,
 		watermarks: Option<&BTreeMap<StreamId, u64>>,
 	) -> Result<(), ArchiveError> {
-		if self.load::<Tip<H>>(&tip_key())?.is_some() {
-			return Err(ArchiveError::NotEmpty);
+		let replacing = self.try_tip()?.is_some();
+		let anchor = self.anchor()?;
+		if anchor.is_some_and(|at| at.number >= number) {
+			return Err(ArchiveError::NotChild);
 		}
-
+		let mut finalized_streams = match anchor {
+			Some(anchor) => self.state_at(&anchor.hash).ok_or(ArchiveError::UnknownBlock)?,
+			None => BTreeMap::new(),
+		};
 		let mut batch = Batch::default();
 		let mut streams = BTreeMap::<StreamId, StreamState<H>>::new();
 		let mut backfill = BTreeSet::new();
@@ -507,20 +561,33 @@ where
 			for (pos, peak) in positions.into_iter().zip(frontier.peaks()) {
 				batch.insert.push((node_key(&stream, pos), peak.encode()));
 			}
-			let retained_from = match (stream, watermarks) {
-				(StreamId::Channel { .. }, Some(marks)) if !marks.contains_key(&stream) => {
-					leaf_count
-				},
-				_ => 0,
+			let mut floors = if replacing {
+				self.load::<Floors>(&floors_key(&stream))?.unwrap_or_default()
+			} else {
+				Floors::default()
 			};
-			let floors = Floors { payload: leaf_count, node: leaf_count, retained_from };
+			let root = frontier.root().0;
+			let previous = finalized_streams.remove(&stream);
+			let previous_count = previous.as_ref().map_or(0, |state| state.leaf_count);
+			if previous_count > leaf_count ||
+				(previous_count == leaf_count &&
+					previous.is_some_and(|state| state.root != root))
+			{
+				return Err(ArchiveError::Diverged);
+			}
+			if previous_count < leaf_count {
+				floors.payload = leaf_count;
+				floors.node = leaf_count;
+			}
+			let retired = matches!(stream, StreamId::Channel { .. }) &&
+				watermarks.is_some_and(|marks| !marks.contains_key(&stream));
+			if retired && floors.payload == leaf_count {
+				floors.retained_from = leaf_count;
+			}
 			batch.insert.push((floors_key(&stream), floors.encode()));
-			streams.insert(
-				stream,
-				StreamState { leaf_count, root: frontier.root().0, owners: Vec::new() },
-			);
+			streams.insert(stream, StreamState { leaf_count, root, owners: Vec::new() });
 			batch.insert.push((count_key(&stream), leaf_count.encode()));
-			if retained_from < leaf_count {
+			if !retired && floors.retained_from < floors.payload {
 				backfill.insert(stream);
 			}
 		}
@@ -528,6 +595,11 @@ where
 
 		let entries = streams.iter().map(|(s, state)| (*s, state.root)).collect();
 		let recomputed = streams_root(&entries);
+		if !finalized_streams.is_empty() ||
+			(replacing && committed.is_some() && committed != recomputed)
+		{
+			return Err(ArchiveError::Diverged);
+		}
 		let root = if committed.is_none() || committed == recomputed {
 			recomputed
 		} else {
@@ -550,6 +622,12 @@ where
 		batch.insert.push((key(b'a', &[]), tip.encode()));
 		batch.insert.push((canon_key(number), hash.encode()));
 		batch.insert.push((oldest_key(), number.encode()));
+		if replacing {
+			self.discard_block_indexes(&mut batch)?;
+			// AuxStore applies deletions last. A root can occur on both sides of the gap.
+			let inserted: BTreeSet<_> = batch.insert.iter().map(|(key, _)| key).collect();
+			batch.delete.retain(|key| !inserted.contains(key));
+		}
 		self.store.commit(batch).map_err(ArchiveError::Store)
 	}
 

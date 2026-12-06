@@ -382,7 +382,70 @@ fn a_seeded_archive_serves_each_stream_from_its_leaf_count() {
 	// Later blocks build on the seeded peaks.
 	let after = import(&mut archive, &mut model, 11, vec![(channel(1), payloads(3, 2))]);
 	assert_eq!(served(&archive, &messages(channel(1), 5, after, u32::MAX)), Ok(payloads(3, 2)));
-	assert_eq!(archive.seed(12, 11, 12, 0, frontiers, None, None), Err(ArchiveError::NotEmpty));
+	assert_eq!(archive.seed(10, 9, 10, 0, frontiers, None, None), Err(ArchiveError::NotChild));
+}
+
+#[test]
+fn a_new_checkpoint_replaces_forks_atomically_and_resumes_backfill() {
+	let (_, full, mut model, root) = seeded_and_full();
+	let store = Arc::new(ObservedStore::default());
+	let mut archive = Archive::open(store.clone());
+	let stream = channel(1);
+	let unchanged = channel(3);
+	let mut before = Model::default();
+	let old_root = import(&mut archive, &mut before, 1, vec![(unchanged, payloads(3, 2))]);
+	archive.retain(1, None, 0).unwrap();
+	let sends = vec![(stream, payloads(1, 5)), (ack(2), payloads(2, 3))];
+	assert_eq!(import(&mut archive, &mut before.clone(), 2, sends), root);
+	let sibling = vec![(stream, payloads(4, 1))];
+	let fork_root = before.send(&sibling);
+	archive.import_block(12, 1, 2, 0, sibling, Some(fork_root)).unwrap();
+
+	let frontiers = || {
+		model
+			.0
+			.iter()
+			.map(|(s, leaves)| (*s, frontier_at(leaves, leaves.len())))
+			.collect()
+	};
+	assert_eq!(
+		archive.seed(10, 9, 10, 0, frontiers(), Some(fork_root), None),
+		Err(ArchiveError::Diverged)
+	);
+	*store.writes_before_failure.lock() = Some(0);
+	assert!(matches!(
+		archive.seed(10, 9, 10, 0, frontiers(), Some(root), None),
+		Err(ArchiveError::Store(_))
+	));
+	assert_eq!(served(&archive, &head(stream, fork_root)), Ok(payloads(4, 1)));
+	archive.seed(10, 9, 10, 0, frontiers(), Some(root), None).unwrap();
+
+	let archive = RwLock::new(Archive::open(store));
+	for hash in [1, 2, 12] {
+		assert!(!archive.read().contains(&hash));
+	}
+	for stale in [old_root, fork_root] {
+		assert_eq!(served(&archive.read(), &head(stream, stale)), Err(FetchError::UnknownRoot));
+	}
+	assert_eq!(
+		served(&archive.read(), &messages(unchanged, 0, root, u32::MAX)),
+		Ok(payloads(3, 2))
+	);
+	futures::executor::block_on(backfill(&archive, &10, 2000.into(), &rotating(vec![])));
+	assert!(archive.read().backfill_pending().contains(&stream));
+	futures::executor::block_on(backfill(
+		&archive,
+		&10,
+		2000.into(),
+		&rotating(vec![honest(&full)]),
+	));
+	assert!(archive.read().backfill_pending().is_empty());
+	assert_eq!(served(&archive.read(), &head(ack(2), root)), Ok(vec![payloads(2, 3)[2].clone()]));
+	let next = import(&mut archive.write(), &mut model, 11, vec![(stream, payloads(5, 1))]);
+	assert_eq!(
+		served(&archive.read(), &messages(stream, 0, next, u32::MAX)),
+		Ok(model.0[&stream].clone())
+	);
 }
 
 #[test]
