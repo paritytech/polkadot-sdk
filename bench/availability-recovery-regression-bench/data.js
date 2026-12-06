@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796419892639,
+  "lastUpdate": 1796580280446,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "paolo@parity.io",
-            "name": "Paolo La Camera",
-            "username": "sigurpol"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "e5d5a28c9f1a596fbe0a5a00c28c507610dd84ce",
-          "message": "pallet-dap: re-export WeightInfo at crate root (#12246)\n\nThe trait was only reachable at `pallet_dap::weights::WeightInfo`, so\nthe benchmark template's generated `pallet_dap::WeightInfo` path failed\nto resolve and required a manual fixup in every consumer. Add the\nstandard FRAME re-export (`pub use weights::WeightInfo;`) and switch the\nAsset Hub Westend weights file and the staking-async integration test\nback to the canonical `pallet_dap::WeightInfo` path.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-06-01T18:06:33Z",
-          "tree_id": "e5dc875c6c04739f9088692e0df0f504559c2c67",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/e5d5a28c9f1a596fbe0a5a00c28c507610dd84ce"
-        },
-        "date": 1780350065500,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.40281621033333,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.14049535756666667,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.13494164706666667,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "ismailov.m.h@gmail.com",
+            "name": "muharem",
+            "username": "muharem"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "376eab8c5598e3c452ac30befcb543c60d489df9",
+          "message": "pallet-asset-conversion: keep the sender account alive during a swap (#13941)\n\nA swap now holds a sufficient reference on the sender's account while it\nruns, so that the account stays alive for the whole call. If the sender\nends the swap with no other reference, the account is reaped when the\nreference is released, as before.\n\nThe amounts, the events and the conditions under which a swap succeeds\nor fails are unchanged.\n\n## Alternative considered\n\nCredit the receiver before debiting the sender. It needs no reference,\nbut for a swap it changes behaviour:\n\n1. A sender at the consumer limit that swaps all of one non-sufficient\nasset for a new non-sufficient one fails, because it holds both for a\nmoment.\n2. The asset events of the output leg come before those of the input\nleg.\n3. A circular swap (for example Native → A → B → Native) no longer needs\nthe input amount up front, because the sender can pay the input out of\nthe output.\n4. When both a pool-side and a sender-side problem apply, the pool-side\nerror is returned first.",
+          "timestamp": "2026-12-06T16:30:34Z",
+          "tree_id": "47f57154b7f3fe38bbfa2f9af19fa9f13c05165f",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/376eab8c5598e3c452ac30befcb543c60d489df9"
+        },
+        "date": 1796580244238,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.1318640474333333,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 10.783695812266668,
             "unit": "seconds"
           }
         ]
