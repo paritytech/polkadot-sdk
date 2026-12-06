@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796580342223,
+  "lastUpdate": 1796595495285,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "jfanatiker@gmx.at",
-            "name": "eskimor",
-            "username": "eskimor"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "6076625415efe1550ffafbe2e657a5de28cd64b1",
-          "message": "Clock abstraction: Preparation for deterministic simulation testing (#12212)\n\nAll prod changes needed for\nhttps://github.com/paritytech/polkadot-sdk/pull/12007 . With this\nmerged, 12007 should be test code only. We skipped full determinism for\nnow on subsystems we don't have deterministic tests yet anyways. Those\nwill come later as needed.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-06-01T11:23:37Z",
-          "tree_id": "04e3b0f66b75639b8c4815d2ed95a27339c08fba",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/6076625415efe1550ffafbe2e657a5de28cd64b1"
-        },
-        "date": 1780318870375,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.1430488843,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007377164880000002,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.023614301133333338,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010003202406666634,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-distribution",
             "value": 0.007677199006666666,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@novami.cz",
+            "name": "Michal Novák",
+            "username": "novami"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "74622162ff91f5a75bfce49dab52f211fae3b39b",
+          "message": "frame-support: name the missing pub use pallet::* in the runtime macro error (#14089)\n\n# Description\n\nFixes #7642\n\nA pallet whose `#[frame_support::pallet] pub mod pallet` is not\nre-exported with `pub use pallet::*;` compiles on its own, but using it\nin a runtime fails with only\n\n```\nerror[E0433]: failed to resolve: could not find `tt_default_parts_v2` in `my_pallet`\n```\n\nThis follows the suggestion in the issue: the pallet macro now also\nemits a hidden, descriptively named module, and\n`#[frame_support::runtime]` imports it for every pallet it expands. When\nthe re-export is missing, the compiler reports\n\n```\nerror[E0432]: unresolved import `my_pallet::pallet_definition_exported_by_frame_macro_if_not_found_add_pub_use_pallet_glob`\n```\n\nnext to the old error, which names the missing `pub use pallet::*;`.\n\n## Integration\n\nNo action for pallets that already use `pub use pallet::*;`. Pallets\nthat do not re-export `pallet` still fail to compile, as before, but now\nwith a clearer message.\n\n## Review Notes\n\n- A UI test (`runtime_ui/pallet_without_pub_use`) covers the error. Its\n`.stderr` is generated with Rust 1.93.0 (the version of CI). In\n`pallet_ui`, two existing cases\n(`storage_ensure_span_are_ok_on_wrong_gen*`) mismatch on my machine in\nthe list of types that implement `WrapperTypeDecode`, which this change\ndoes not touch.\n- Every pallet crate gets a new `#[doc(hidden)]` public module, so\n`check-semver` may ask for a bump of the pallet crates. I will set the\nprdoc once CI has run.\n- `westend-runtime` still compiles.",
+          "timestamp": "2026-12-06T20:23:38Z",
+          "tree_id": "d2d210462ebee47dce1a506cc80514ced8429e41",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/74622162ff91f5a75bfce49dab52f211fae3b39b"
+        },
+        "date": 1796595453200,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.00799461016,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.024385546959999994,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.1479152322866667,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010429792646666648,
             "unit": "seconds"
           }
         ]
