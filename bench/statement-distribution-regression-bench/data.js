@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796580464351,
+  "lastUpdate": 1796595614257,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "git@kchr.de",
-            "name": "Bastian Köcher",
-            "username": "bkchr"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "9cd6318cfd2a65da30c8c7f08b49568efd7374d6",
-          "message": "xcmp-queue: Store the bytes in the channel status (#12176)\n\nThis improves the performance of xcmp-queue by not requiring to check\nall pages individually.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Oliver Tale-Yazdi <oliver.tale-yazdi@parity.io>",
-          "timestamp": "2026-05-28T14:54:18Z",
-          "tree_id": "3e85e6615efbd60ee320f2d7abe42c82ea44b27b",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/9cd6318cfd2a65da30c8c7f08b49568efd7374d6"
-        },
-        "date": 1779986583126,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.106,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.038632714716000015,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08817116735799994,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "statement-distribution",
             "value": 0.03867914466399999,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@novami.cz",
+            "name": "Michal Novák",
+            "username": "novami"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "74622162ff91f5a75bfce49dab52f211fae3b39b",
+          "message": "frame-support: name the missing pub use pallet::* in the runtime macro error (#14089)\n\n# Description\n\nFixes #7642\n\nA pallet whose `#[frame_support::pallet] pub mod pallet` is not\nre-exported with `pub use pallet::*;` compiles on its own, but using it\nin a runtime fails with only\n\n```\nerror[E0433]: failed to resolve: could not find `tt_default_parts_v2` in `my_pallet`\n```\n\nThis follows the suggestion in the issue: the pallet macro now also\nemits a hidden, descriptively named module, and\n`#[frame_support::runtime]` imports it for every pallet it expands. When\nthe re-export is missing, the compiler reports\n\n```\nerror[E0432]: unresolved import `my_pallet::pallet_definition_exported_by_frame_macro_if_not_found_add_pub_use_pallet_glob`\n```\n\nnext to the old error, which names the missing `pub use pallet::*;`.\n\n## Integration\n\nNo action for pallets that already use `pub use pallet::*;`. Pallets\nthat do not re-export `pallet` still fail to compile, as before, but now\nwith a clearer message.\n\n## Review Notes\n\n- A UI test (`runtime_ui/pallet_without_pub_use`) covers the error. Its\n`.stderr` is generated with Rust 1.93.0 (the version of CI). In\n`pallet_ui`, two existing cases\n(`storage_ensure_span_are_ok_on_wrong_gen*`) mismatch on my machine in\nthe list of types that implement `WrapperTypeDecode`, which this change\ndoes not touch.\n- Every pallet crate gets a new `#[doc(hidden)]` public module, so\n`check-semver` may ask for a bump of the pallet crates. I will set the\nprdoc once CI has run.\n- `westend-runtime` still compiles.",
+          "timestamp": "2026-12-06T20:23:38Z",
+          "tree_id": "d2d210462ebee47dce1a506cc80514ced8429e41",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/74622162ff91f5a75bfce49dab52f211fae3b39b"
+        },
+        "date": 1796595571929,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.09800000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08570159058799995,
+            "unit": "seconds"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.038680773048,
             "unit": "seconds"
           }
         ]
