@@ -1,107 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796580403609,
+  "lastUpdate": 1796595553890,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "approval-voting-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "1728078+michalkucharczyk@users.noreply.github.com",
-            "name": "Michal Kucharczyk",
-            "username": "michalkucharczyk"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "e1c5425b23f1b0c14974075c8dfa89f12959ed6e",
-          "message": "litep2p: bitswap metrics added (#12232)\n\nRelated to: paritytech/polkadot-sdk#12083 (bitswap section).\n\nAdds four Prometheus metrics to the litep2p bitswap inbound handler so\nwe can observe bitswap-driven load from network clients:\n\n| Metric | Type | Labels |\n|---|---|---|\n| `substrate_sub_libp2p_bitswap_entries_total` | counter | `outcome` ∈\n`block_served`, `have`, `dont_have`, `unsupported_cid` |\n| `substrate_sub_libp2p_bitswap_request_errors_total` | counter |\n`reason` ∈ `too_many_entries`, `client` |\n| `substrate_sub_libp2p_bitswap_inbound_request_duration_seconds` |\nhistogram | — |\n| `substrate_sub_libp2p_bitswap_response_bytes_total` | counter | — |\n\n`NetworkBackend::bitswap_server` gains an `Option<Registry>` parameter\n(mirroring `peer_store`). The libp2p backend impl accepts and ignores it\n— bitswap isn't wired into its request-response framework. Bitswap\nremains gated by `--ipfs-server`.\n\nLabels are pruned vs paritytech/polkadot-sdk#12083: `missing`/`bad_cid`\noutcomes and `decode`/`encode`/`invalid_wantlist` errors are absorbed by\nlitep2p before reaching the shim.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-29T19:19:46Z",
-          "tree_id": "b1a597f0f6c62389bb3f746583748340a2adb16f",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/e1c5425b23f1b0c14974075c8dfa89f12959ed6e"
-        },
-        "date": 1780091349144,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 63621.86,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 52939.5,
-            "unit": "KiB"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-1",
-            "value": 2.725017745759999,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting",
-            "value": 0.0000223635,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution",
-            "value": 0.000021823289999999998,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-3",
-            "value": 2.75942206181,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
-            "value": 0.7936060041199462,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 4.408142408062701,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution/test-environment",
-            "value": 0.000021823289999999998,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-gather-signatures",
-            "value": 0.005562273200000002,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-db",
-            "value": 2.4565432705300063,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-0",
-            "value": 2.7897169874799976,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting/test-environment",
-            "value": 0.0000223635,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-2",
-            "value": 2.823499588489999,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel",
-            "value": 14.353367931389945,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -49499,6 +49400,105 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 4.52874779486304,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@novami.cz",
+            "name": "Michal Novák",
+            "username": "novami"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "74622162ff91f5a75bfce49dab52f211fae3b39b",
+          "message": "frame-support: name the missing pub use pallet::* in the runtime macro error (#14089)\n\n# Description\n\nFixes #7642\n\nA pallet whose `#[frame_support::pallet] pub mod pallet` is not\nre-exported with `pub use pallet::*;` compiles on its own, but using it\nin a runtime fails with only\n\n```\nerror[E0433]: failed to resolve: could not find `tt_default_parts_v2` in `my_pallet`\n```\n\nThis follows the suggestion in the issue: the pallet macro now also\nemits a hidden, descriptively named module, and\n`#[frame_support::runtime]` imports it for every pallet it expands. When\nthe re-export is missing, the compiler reports\n\n```\nerror[E0432]: unresolved import `my_pallet::pallet_definition_exported_by_frame_macro_if_not_found_add_pub_use_pallet_glob`\n```\n\nnext to the old error, which names the missing `pub use pallet::*;`.\n\n## Integration\n\nNo action for pallets that already use `pub use pallet::*;`. Pallets\nthat do not re-export `pallet` still fail to compile, as before, but now\nwith a clearer message.\n\n## Review Notes\n\n- A UI test (`runtime_ui/pallet_without_pub_use`) covers the error. Its\n`.stderr` is generated with Rust 1.93.0 (the version of CI). In\n`pallet_ui`, two existing cases\n(`storage_ensure_span_are_ok_on_wrong_gen*`) mismatch on my machine in\nthe list of types that implement `WrapperTypeDecode`, which this change\ndoes not touch.\n- Every pallet crate gets a new `#[doc(hidden)]` public module, so\n`check-semver` may ask for a bump of the pallet crates. I will set the\nprdoc once CI has run.\n- `westend-runtime` still compiles.",
+          "timestamp": "2026-12-06T20:23:38Z",
+          "tree_id": "d2d210462ebee47dce1a506cc80514ced8429e41",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/74622162ff91f5a75bfce49dab52f211fae3b39b"
+        },
+        "date": 1796595511624,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 52941.5,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 63568.009999999995,
+            "unit": "KiB"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-db",
+            "value": 2.3547017436300024,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting/test-environment",
+            "value": 0.000019545080000000002,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel",
+            "value": 14.079443002889949,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-0",
+            "value": 2.7303313595600005,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution",
+            "value": 0.000020800450000000002,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-1",
+            "value": 2.692580454960001,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-gather-signatures",
+            "value": 0.005667212940000001,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-2",
+            "value": 2.7465228611699986,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-3",
+            "value": 2.7149286964799986,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
+            "value": 0.8347106741499479,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 4.588441638882953,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution/test-environment",
+            "value": 0.000020800450000000002,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting",
+            "value": 0.000019545080000000002,
             "unit": "seconds"
           }
         ]
