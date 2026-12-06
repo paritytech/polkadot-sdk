@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796420134649,
+  "lastUpdate": 1796580524789,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "robertvaneerdewijk@gmail.com",
-            "name": "0xRVE",
-            "username": "0xRVE"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "0de1cd93121a98bcde560c5ff8d3ddb8f541f7b8",
-          "message": "[pallet-revive] test dry run max storage deposit (#12216)\n\n## Summary\n\nAdds a regression test that verifies a `bare_call` dispatched with the\nruntime-api dry-run `ExecConfig` from an account with no balance still\nreports the same `max_storage`\n\n---------\n\nCo-authored-by: pgherveou <pgherveou@gmail.com>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-28T07:32:26Z",
-          "tree_id": "67d13a99654ea5410add0bf4a5a039b6d710240d",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/0de1cd93121a98bcde560c5ff8d3ddb8f541f7b8"
-        },
-        "date": 1779960762580,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.011626806759999999,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.00954211119999999,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.0025995063099999998,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-distribution",
             "value": 0.009276416999999978,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "ismailov.m.h@gmail.com",
+            "name": "muharem",
+            "username": "muharem"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "376eab8c5598e3c452ac30befcb543c60d489df9",
+          "message": "pallet-asset-conversion: keep the sender account alive during a swap (#13941)\n\nA swap now holds a sufficient reference on the sender's account while it\nruns, so that the account stays alive for the whole call. If the sender\nends the swap with no other reference, the account is reaped when the\nreference is released, as before.\n\nThe amounts, the events and the conditions under which a swap succeeds\nor fails are unchanged.\n\n## Alternative considered\n\nCredit the receiver before debiting the sender. It needs no reference,\nbut for a swap it changes behaviour:\n\n1. A sender at the consumer limit that swaps all of one non-sufficient\nasset for a new non-sufficient one fails, because it holds both for a\nmoment.\n2. The asset events of the output leg come before those of the input\nleg.\n3. A circular swap (for example Native → A → B → Native) no longer needs\nthe input amount up front, because the sender can pay the input out of\nthe output.\n4. When both a pool-side and a sender-side problem apply, the pool-side\nerror is returned first.",
+          "timestamp": "2026-12-06T16:30:34Z",
+          "tree_id": "47f57154b7f3fe38bbfa2f9af19fa9f13c05165f",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/376eab8c5598e3c452ac30befcb543c60d489df9"
+        },
+        "date": 1796580489209,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.0026098047999999997,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010798340649999998,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.00974131116999998,
             "unit": "seconds"
           }
         ]
