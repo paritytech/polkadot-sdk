@@ -40,10 +40,8 @@ cumulus-primitives-spec-messaging-protocol = { workspace = true }
 
 [dev-dependencies]
 cumulus-pallet-xcmp-queue = { workspace = true, default-features = true }
-mmr-lib = { workspace = true, default-features = true }
 pallet-message-queue = { workspace = true, default-features = true }
 parachains-common = { workspace = true, default-features = true }
-sp-core = { workspace = true, default-features = true }
 xcm-executor = { workspace = true, default-features = true }
 
 [features]

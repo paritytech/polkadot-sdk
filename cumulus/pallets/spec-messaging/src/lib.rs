@@ -23,8 +23,7 @@
 //!
 //! Lifecycle: block `N` stages its sends and consumption; at block end
 //! [`Pallet::commit_streams_root`] publishes pending ack registers and folds the [`StreamsRoot`];
-//! the first spec-msg action of `N+1`
-//! ([`Pallet::roll_over`]) drains the sends and clears transient state.
+//! the first spec-msg action of `N+1` drains the sends and clears transient state.
 //!
 //! Run this pallet last in `PreInherents` so it captures the remaining block weight for the
 //! messaging inherent.
@@ -251,8 +250,7 @@ pub mod pallet {
 	#[pallet::storage]
 	pub type TreeNodes<T: Config> = StorageMap<_, Twox64Concat, NodeKey, InnerNode, OptionQuery>;
 
-	/// The block whose roll-over has run, with the number of sends it drained. See
-	/// [`Pallet::roll_over`].
+	/// The block whose roll-over has run, with the number of sends it drained.
 	#[pallet::storage]
 	pub type RolledOver<T: Config> = StorageValue<_, (BlockNumberFor<T>, u32), OptionQuery>;
 
@@ -1243,7 +1241,7 @@ struct AdmittedRegisterRead {
 impl<T: Config> Pallet<T> {
 	/// Start this block's messaging state once: forget the previous block's root and consumption,
 	/// and drain its sends. Returns the number drained.
-	pub fn roll_over() -> u32 {
+	fn roll_over() -> u32 {
 		let now = frame_system::Pallet::<T>::block_number();
 		if let Some((at, drained)) = RolledOver::<T>::get() {
 			if at == now {
@@ -1421,9 +1419,8 @@ impl<T: Config> Pallet<T> {
 	/// Whether `send` would accept `data_len` bytes on `channel` now: the block is
 	/// initialized and its root not committed, the encoded `Data` leaf fits
 	/// [`Config::MaxEncodedLeafSize`] and the lane's `max_message_size`, the channel is open with
-	/// credit left, and the stream and the block have room. No side effects: before this block's
-	/// [`Self::roll_over`], the stored root and sends are the last block's, so it reads them as
-	/// the roll-over would leave them.
+	/// credit left, and the stream and the block have room. Before roll-over, this check ignores
+	/// the previous block's root and sends.
 	pub fn can_send(channel: OutChannelId, data_len: usize) -> Result<(), Error<T>> {
 		ensure!(frame_system::Pallet::<T>::execution_phase().is_some(), Error::<T>::NotInitialized);
 		let now = frame_system::Pallet::<T>::block_number();
@@ -1456,7 +1453,7 @@ impl<T: Config> Pallet<T> {
 		ensure!(leaf_len <= u64::from(max_size), Error::<T>::MessageTooBig);
 
 		let sent = Self::sent_count(channel.data_stream());
-		let up_to = state.register.map(|r| r.register.up_to.0).unwrap_or(0);
+		let up_to = state.acknowledged_up_to().0;
 		ensure!(sent.saturating_sub(up_to) < T::MaxInFlight::get() as u64, Error::<T>::NoCredit);
 
 		Ok(())
@@ -1661,8 +1658,7 @@ impl<T: Config> Pallet<T> {
 		// A final register retires the lane even if either peer lost state and the
 		// watermark falls outside the sender's history.
 		if register.status != RegisterStatus::Closed {
-			let prev_up_to = state.register.map(|r| r.register.up_to).unwrap_or_default();
-			ensure!(register.up_to >= prev_up_to, Error::<T>::NotAdmitted);
+			ensure!(register.up_to >= state.acknowledged_up_to(), Error::<T>::NotAdmitted);
 			ensure!(register.up_to.0 <= sent, Error::<T>::NotAdmitted);
 		}
 
@@ -1721,7 +1717,7 @@ impl<T: Config> Pallet<T> {
 		let AdmittedRegisterRead { skip, mut state, sent, register, read_pos, end } =
 			Self::admit_register_read(channel_id, &lossy)?;
 		let start = lossy.frontier.root();
-		let previous = state.register.map(|r| r.register.up_to).unwrap_or_default();
+		let previous = state.acknowledged_up_to();
 		xcm_transport::lower_fee_on_ack::<T>(channel_id, previous, register.up_to, sent);
 
 		if register.status == RegisterStatus::Closed {
@@ -1772,9 +1768,7 @@ impl<T: Config> Pallet<T> {
 	/// Last applied ACK for each outbound lane.
 	pub fn outbound_up_to() -> BTreeMap<OutChannelId, MessagePosition> {
 		OutChannels::<T>::iter()
-			.map(|(lane, state)| {
-				(lane, state.register.map(|r| r.register.up_to).unwrap_or_default())
-			})
+			.map(|(lane, state)| (lane, state.acknowledged_up_to()))
 			.collect()
 	}
 

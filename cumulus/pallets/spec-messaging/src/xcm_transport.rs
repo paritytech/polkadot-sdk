@@ -268,9 +268,7 @@ fn is_congested<T: Config>(in_flight: u64) -> bool {
 }
 
 fn raise_fee_on_send<T: Config>(channel: OutChannelId, sent: MessagePosition, len: usize) {
-	let up_to = OutChannels::<T>::get(channel)
-		.and_then(|state| state.register)
-		.map_or(0, |r| r.register.up_to.0);
+	let up_to = OutChannels::<T>::get(channel).map_or(0, |state| state.acknowledged_up_to().0);
 	let in_flight = sent.0.saturating_add(1).saturating_sub(up_to);
 	if is_congested::<T>(in_flight) {
 		Pallet::<T>::increase_fee_factor(channel.recipient, len as u128);

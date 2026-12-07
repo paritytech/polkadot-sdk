@@ -57,6 +57,10 @@ pub struct OutChannelState {
 }
 
 impl OutChannelState {
+	pub(crate) fn acknowledged_up_to(&self) -> MessagePosition {
+		self.register.map(|applied| applied.register.up_to).unwrap_or_default()
+	}
+
 	pub(crate) fn send_size_limit(&self) -> Option<u32> {
 		match self.register?.register.status {
 			RegisterStatus::Open { max_message_size } if self.want_open => Some(max_message_size),
