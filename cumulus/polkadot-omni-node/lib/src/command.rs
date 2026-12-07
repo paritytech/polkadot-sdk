@@ -144,6 +144,7 @@ where
 		Cli::<CliConfig>::from_arg_matches(&matches).map_err(|e| sc_cli::Error::Cli(e.into()))?;
 	cli.chain_spec_loader = Some(cmd_config.chain_spec_loader);
 	sc_network_statement::set_dht_enabled(cli.statement_dht);
+	sc_network_statement::set_staging_enabled(cli.statement_staging_protocol);
 
 	match &cli.subcommand {
 		Some(Subcommand::CheckBlock(cmd)) => {
