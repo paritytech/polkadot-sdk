@@ -31,6 +31,7 @@ use crate::{
 	address::{AddressMapper, create1},
 	evm::{GenericTransaction, fees::InfoT},
 	metering::TransactionLimits,
+	migrations::v6,
 	precompiles::Precompile,
 	test_utils::{
 		ALICE, ALICE_ADDR, BOB, CHARLIE, DJANGO, DJANGO_ADDR, WEIGHT_LIMIT,
@@ -53,17 +54,20 @@ use alloy_core::{
 use codec::Encode;
 use frame_support::{
 	assert_err, assert_noop, assert_ok,
+	migrations::SteppedMigration,
 	storage::{TransactionOutcome, with_transaction},
 	traits::{
-		fungible::{Balanced, Inspect, Mutate, MutateHold},
+		GetStorageVersion, StorageVersion,
+		fungible::{Balanced, Inspect, Mutate, MutateHold, Unbalanced},
 		tokens::{
-			Fortitude, Preservation,
+			Preservation,
 			fungibles::{
 				Inspect as FungiblesInspect, InspectFreeze, InspectHold as FungiblesInspectHold,
 				Mutate as FungiblesMutate,
 			},
 		},
 	},
+	weights::WeightMeter,
 };
 use pallet_revive_fixtures::{
 	AccountHolder, AccountHolderFactory, ConstructorCalls, ConstructorCallsFactory, FixtureType,
@@ -1934,36 +1938,45 @@ fn ed_moved_out_through_another_pallet_leaves_the_account_deposit_on_hold(
 	});
 }
 
-/// A contract whose account is kept alive by its ED and a consumer reference of the pallet keeps
-/// working. This is the state of the contracts that were created while the pallet did not hold
-/// provider references. The account keeps depending on its ED, receives value without a charge
-/// to the origin, and takes and refunds deposits. Such a contract was not created in the current
-/// transaction, so it is never deleted and its references never change.
+/// A contract created before storage version 6 keeps working after migration v6. Its account
+/// holds the ED that the pallet minted and deactivated, and a consumer reference of the pallet.
+/// v6 adds the provider reference of the pallet and leaves the ED on the account. The contract
+/// then receives value without an ED charge to the origin, and takes and refunds deposits. It was
+/// not created in the current transaction, so asking for its deletion sends its balance and leaves
+/// it in place.
 #[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
-fn contract_with_a_consumer_reference_keeps_working(fixture_type: FixtureType) {
+fn contract_from_before_v6_keeps_working(fixture_type: FixtureType) {
 	let (code, _) = compile_module_with_type("AccountHolder", fixture_type).unwrap();
 	ext(ED).execute_with(|| {
 		fund_accounts();
 		let Contract { addr, account_id: account } = builder::bare_instantiate(Code::Upload(code))
 			.constructor_data(constructor(MODE_STAY))
 			.build_and_unwrap_contract();
-		// Swap the provider reference of the pallet for a consumer reference.
-		assert_ok!(System::inc_consumers(&account));
+		assert_ok!(Balances::mint_into(&account, ED));
+		Balances::deactivate(ED);
 		assert_ok!(System::dec_providers(&account));
-		let refs_before = refs(&account);
-		assert_eq!(refs_before, Refs { providers: 1, consumers: 2, sufficients: 1 });
+		assert_eq!(refs(&account), Refs { providers: 1, consumers: 2, sufficients: 1 });
 		let issuance_before = issuance();
+
+		StorageVersion::new(5).put::<Pallet<Test>>();
+		let mut cursor = None;
+		while let Some(next) =
+			v6::Migration::<Test>::step(cursor, &mut WeightMeter::new()).expect("v6 completes")
+		{
+			cursor = Some(next);
+		}
+		assert_eq!(Pallet::<Test>::on_chain_storage_version(), 6);
+		let refs_after = refs(&account);
+		assert_eq!(refs_after, Refs { providers: 2, consumers: 2, sufficients: 1 });
+		assert_eq!(Balances::free_balance(&account), ED, "the ED stays");
+		assert_eq!(issuance(), issuance_before);
 
 		let result = builder::bare_call(addr).native_value(7).build();
 		assert!(!result.result.unwrap().did_revert());
 		assert_eq!(result.storage_deposit, StorageDeposit::Charge(0), "no ED is charged");
 		assert_eq!(Balances::free_balance(&account), ED + 7);
-		assert_eq!(
-			Balances::reducible_balance(&account, Preservation::Expendable, Fortitude::Polite),
-			7,
-			"the account depends on its ED",
-		);
+		assert_eq!(evm_balance(&addr), 7);
 
 		let held = storage_deposit_held(&account);
 		let charge = builder::bare_call(addr).data(store(1)).build().storage_deposit;
@@ -1981,7 +1994,7 @@ fn contract_with_a_consumer_reference_keeps_working(fixture_type: FixtureType) {
 		assert_eq!(get_balance(&DJANGO) - django_before, 7, "only the balance is sent");
 		assert_eq!(Balances::free_balance(&account), ED);
 		assert_eq!(storage_deposit_held(&account), held);
-		assert_eq!(refs(&account), refs_before);
+		assert_eq!(refs(&account), refs_after);
 		assert_eq!(issuance(), issuance_before);
 	});
 }

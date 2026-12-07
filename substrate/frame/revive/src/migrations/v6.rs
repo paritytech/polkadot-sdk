@@ -334,3 +334,6 @@ mod checks {
 		}
 	}
 }
+
+#[cfg(test)]
+mod tests;
