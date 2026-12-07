@@ -74,10 +74,10 @@ pub trait Deposit<T: Config>: sealed::Sealed {
 	/// Mint the PGAS minimum balance into `who` in a storage transaction that is always rolled
 	/// back. Always `Ok` for backends without PGAS support.
 	///
-	/// Fails when the PGAS asset is not registered, is frozen or is being destroyed, the states in
-	/// which every swap of [`crate::migrations::native_to_pgas`] fails. The first step of that
-	/// migration fails unless this succeeds for the pallet account, and its `pre_upgrade` rejects
-	/// such a state.
+	/// Fails, for example, when the PGAS asset is not registered, is frozen or is being destroyed,
+	/// or when the asset blocks `who`. A swap of [`crate::migrations::native_to_pgas`] into `who`
+	/// fails then. The first step of that migration fails unless this succeeds for the pallet
+	/// account, and its `pre_upgrade` rejects such a state.
 	fn probe_pgas_mint(_who: &T::AccountId) -> DispatchResult {
 		Ok(())
 	}

@@ -370,6 +370,29 @@ fn fails_with_a_frozen_or_destroying_pgas_asset() {
 	}
 }
 
+/// A pallet account the PGAS asset blocks cannot receive PGAS, so the first step fails,
+/// converting and recording nothing.
+#[test]
+fn fails_when_the_pgas_asset_blocks_the_pallet_account() {
+	use crate::test_utils::ALICE;
+	use frame_support::traits::tokens::fungibles::{Inspect as _, Mutate as _};
+
+	new_test_ext().execute_with(|| {
+		let pallet_account = Pallet::<Test>::account_id();
+		seed_code_upload(H256::repeat_byte(0xCC), AccountId32::new([1; 32]), 300);
+		seed_contract(H160::repeat_byte(0x10), H256::repeat_byte(0xCC), 700);
+		let pgas_ed = Assets::minimum_balance(PGasAssetId::get());
+		Assets::mint_into(PGasAssetId::get(), &pallet_account, pgas_ed).unwrap();
+		assert_ok!(Assets::block(RuntimeOrigin::signed(ALICE), PGasAssetId::get(), pallet_account));
+
+		let _guard = StorageNoopGuard::new();
+		assert_eq!(
+			Conversion::step(None, &mut WeightMeter::new()),
+			Err(SteppedMigrationError::Failed),
+		);
+	});
+}
+
 /// Freezes `who`'s PGAS account, minting the minimum balance first so the account exists. A
 /// frozen account can receive PGAS but cannot place it on hold.
 fn freeze_pgas_account(who: &AccountId32) {
@@ -403,9 +426,9 @@ fn fails_when_the_swap_of_the_code_deposits_fails() {
 			|| AssetsHolder::balance_on_hold(PGasAssetId::get(), &reason.into(), &pallet_account);
 		let total_issuance = <Test as Config>::Currency::total_issuance();
 
-		let cursor = Conversion::step(None, &mut WeightMeter::with_limit(required()))
+		let cursor = Conversion::transactional_step(None, &mut WeightMeter::new())
 			.expect("a frozen account passes the PGAS mint probe");
-		assert!(matches!(cursor, Some(Cursor::CodeRows(_))), "{cursor:?}");
+		assert!(matches!(&cursor, Some(Cursor::CodeRows(sum)) if sum.complete), "{cursor:?}");
 		assert_eq!(
 			Conversion::transactional_step(cursor, &mut WeightMeter::new()),
 			Err(SteppedMigrationError::Failed),
@@ -424,6 +447,67 @@ fn fails_when_the_swap_of_the_code_deposits_fails() {
 		assert_eq!(native_hold(), 500);
 		assert_eq!(pgas_hold(), 1_400);
 		assert_eq!(total_issuance - <Test as Config>::Currency::total_issuance(), 1_000);
+	});
+}
+
+/// The swap of the code deposits runs in a step of its own, so when it fails after the rows were
+/// rebuilt, only the swap is rolled back and the rows stay. A new run reconciles against them,
+/// and the uploaders are still refunded in native.
+#[test]
+fn keeps_the_rebuilt_rows_when_the_swap_of_the_code_deposits_fails() {
+	use crate::test_utils::ALICE;
+	use frame_support::traits::tokens::fungibles::InspectHold;
+
+	new_test_ext().execute_with(|| {
+		let pallet_account = Pallet::<Test>::account_id();
+		let owners = [1, 2].map(|byte| AccountId32::new([byte; 32]));
+		for owner in &owners {
+			<Test as Config>::Currency::set_balance(owner, 1_000_000);
+		}
+		seed_code_upload(H256::repeat_byte(0xAA), owners[0].clone(), 1_000);
+		seed_code_upload(H256::repeat_byte(0xAB), owners[1].clone(), 500);
+		seed_code_upload(H256::repeat_byte(0xAC), pallet_account.clone(), 300);
+		freeze_pgas_account(&pallet_account);
+		let reason = HoldReason::CodeUploadDepositReserve;
+		let native_hold =
+			|| <Test as Config>::Currency::balance_on_hold(&reason.into(), &pallet_account);
+		let pgas_hold =
+			|| AssetsHolder::balance_on_hold(PGasAssetId::get(), &reason.into(), &pallet_account);
+		let rows = || {
+			assert_eq!(NativeDepositOf::<Test>::iter_prefix(&pallet_account).count(), 2);
+			owners.clone().map(|owner| NativeDepositOf::<Test>::get(&pallet_account, owner))
+		};
+
+		let cursor = Conversion::transactional_step(None, &mut WeightMeter::new())
+			.expect("rebuilding the rows does not swap");
+		assert!(matches!(&cursor, Some(Cursor::CodeRows(sum)) if sum.complete), "{cursor:?}");
+		assert_eq!(rows(), [1_000, 500]);
+		assert_eq!(
+			Conversion::transactional_step(cursor, &mut WeightMeter::new()),
+			Err(SteppedMigrationError::Failed),
+		);
+		assert_eq!(rows(), [1_000, 500]);
+		assert_eq!(native_hold(), 1_800);
+		assert_eq!(pgas_hold(), 0);
+
+		assert_ok!(Assets::thaw(
+			RuntimeOrigin::signed(ALICE),
+			PGasAssetId::get(),
+			pallet_account.clone()
+		));
+		run_to_completion();
+
+		assert_eq!(rows(), [1_000, 500]);
+		assert_eq!(native_hold(), 1_500);
+		assert_eq!(pgas_hold(), 300);
+		let free_before = owners.clone().map(|owner| <Test as Config>::Currency::balance(&owner));
+		for (owner, hash) in owners.iter().zip([0xAA, 0xAB].map(H256::repeat_byte)) {
+			assert_ok!(Pallet::<Test>::remove_code(RuntimeOrigin::signed(owner.clone()), hash));
+		}
+		assert_eq!(
+			owners.clone().map(|owner| <Test as Config>::Currency::balance(&owner)),
+			[free_before[0] + 1_000, free_before[1] + 500],
+		);
 	});
 }
 
@@ -665,22 +749,30 @@ fn second_run_on_the_state_a_run_left_writes_nothing() {
 
 /// Runs the migration with `limit` per block until it completes and returns the number of blocks
 /// and whether any block ended with a cursor for which `in_rows` holds. A block that does not
-/// complete the migration must end only because the next iteration does not fit.
+/// complete the migration must end because the next iteration does not fit, or because the swap
+/// of the code deposits runs in a step of its own.
 fn run_with_limit(limit: Weight, in_rows: impl Fn(&CursorOf<Test>) -> bool) -> (u32, bool) {
+	let swaps_code = |cursor: &Option<CursorOf<Test>>| match cursor {
+		Some(Cursor::CodeRows(sum)) => sum.complete,
+		_ => false,
+	};
 	let mut cursor = None;
 	let (mut blocks, mut seen_rows) = (0, false);
 	loop {
 		blocks += 1;
 		let mut meter = WeightMeter::with_limit(limit);
+		let swapped_code = swaps_code(&cursor);
 		let next = Conversion::step(cursor, &mut meter).unwrap();
 		match next {
 			Some(next) => {
-				assert!(
-					!meter.can_consume(Conversion::iteration_weight(&Some(next.clone()))),
-					"block {blocks} ended with room for the next iteration",
-				);
 				seen_rows |= in_rows(&next);
 				cursor = Some(next);
+				assert!(
+					swapped_code ||
+						swaps_code(&cursor) ||
+						!meter.can_consume(Conversion::iteration_weight(&cursor)),
+					"block {blocks} ended with room for the next iteration",
+				);
 			},
 			None => return (blocks, seen_rows),
 		}

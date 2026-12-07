@@ -63,9 +63,9 @@
 //!
 //! - the on-chain storage version equals the pallet's in-code storage version,
 //! - `Deposit` supports PGAS,
-//! - PGAS can be minted into the pallet account ([`Deposit::probe_pgas_mint`]). This fails for a
-//!   PGAS asset that is not registered, is frozen or is being destroyed, with which every swap
-//!   would fail.
+//! - PGAS can be minted into the pallet account ([`Deposit::probe_pgas_mint`]). This fails, for
+//!   example, for a PGAS asset that is not registered, is frozen or is being destroyed, and for a
+//!   pallet account the asset blocks. The swap of the code deposits would fail then.
 //!
 //! `pallet_migrations` records a completed migration's id in its `Historic` set and skips it from
 //! then on, and it does not record a failed one. Its id ([`Migration::id`]) is a fixed byte string
@@ -77,16 +77,18 @@
 //! `Historic` with the root call `pallet_migrations::clear_historic` and start the multi-block
 //! migrations again, for example with a runtime upgrade that lists it.
 //!
-//! A swap that fails rolls back and is logged. For the pallet account, which holds the code
-//! deposits, the step fails with [`SteppedMigrationError::Failed`]: completing would leave the
-//! code deposits on native without rows, and `remove_code` would refund nothing.
-//! `pallet_migrations` rolls back only the failing step. A later run finds the rows phase 1
-//! rebuilt in earlier steps and reconciles against them: native whose rows the failing step had
-//! rebuilt has no row then and is converted to PGAS. For a contract or delegated account the swap
-//! leaves that account on native and the migration continues. `pre_upgrade` rejects a state
-//! the first step fails on and `post_upgrade` rejects any account left on native, so `try-runtime`
-//! reports both. The pallet's `try_state` hook runs
-//! `Migration::check_native_deposits` at the in-code storage version: it fails while the pallet
+//! A swap that fails rolls back and is logged. For a contract or delegated account, that account
+//! stays on native and the migration continues.
+//!
+//! For the pallet account, which holds the code deposits, the step fails with
+//! [`SteppedMigrationError::Failed`]: completing would leave the code deposits on native without
+//! rows, and `remove_code` would refund nothing. That swap runs in a step of its own, so
+//! `pallet_migrations` rolls back the swap and nothing else. A later run finds the rows phase 1
+//! rebuilt and reconciles against them.
+//!
+//! `pre_upgrade` rejects a state the first step fails on and `post_upgrade` rejects any account
+//! left on native, so `try-runtime` reports both. The pallet's `try_state` hook runs
+//! `Migration::check_native_deposits` at the in-code storage version. It fails while the pallet
 //! account or a delegated account holds native that no row records, which is the case from the
 //! moment a PGAS `Deposit` is configured on a chain with code uploaded or delegations set before
 //! until this migration has completed.
@@ -211,6 +213,9 @@ impl<T: Config> SteppedMigration for Migration<T> {
 
 	/// The first step reads the on-chain storage version and fails, writing nothing, when the
 	/// migration cannot run (see the module docs).
+	///
+	/// The swap of the pallet account's code deposits runs in a step of its own. When it fails,
+	/// the step fails and `pallet_migrations` rolls back that swap and nothing else.
 	fn step(
 		mut cursor: Option<Self::Cursor>,
 		meter: &mut WeightMeter,
@@ -227,12 +232,18 @@ impl<T: Config> SteppedMigration for Migration<T> {
 			}
 		}
 
+		let mut iterated = false;
 		loop {
+			let swaps_code = matches!(&cursor, Some(Cursor::CodeRows(sum)) if sum.complete);
+			if swaps_code && iterated {
+				break;
+			}
 			if meter.try_consume(Self::iteration_weight(&cursor)).is_err() {
 				break;
 			}
 			cursor = Self::step_once(cursor)?;
-			if cursor.is_none() {
+			iterated = true;
+			if swaps_code || cursor.is_none() {
 				break;
 			}
 		}
@@ -345,13 +356,18 @@ impl<T: Config> Migration<T> {
 	/// The weight of the next iteration from `cursor`.
 	///
 	/// The first iteration also decides between rebuilding and reconciling the code deposits,
-	/// which takes three reads, before it does the first code entry. The PGAS mint probe of the
-	/// first step takes three more: the asset, the pallet account's asset account and its system
-	/// account. The probe's writes are rolled back.
+	/// which takes three reads, before it does the first code entry.
+	///
+	/// The first iteration is also charged the PGAS mint probe of the first step, at the weight
+	/// of a swap. The swap benchmark mints PGAS into an account that holds none, which reads the
+	/// asset, the asset account and the system account as the probe does, and its weight carries
+	/// their proof size. The `Issued` event of the probe reads `EventCount`, which every block
+	/// reads and benchmarks do not charge. The probe's writes are rolled back.
 	fn iteration_weight(cursor: &Option<CursorOf<T>>) -> Weight {
 		match cursor {
 			None => <T as Config>::WeightInfo::native_to_pgas_code_step()
-				.saturating_add(T::DbWeight::get().reads(6)),
+				.saturating_add(T::DbWeight::get().reads(3))
+				.saturating_add(<T as Config>::WeightInfo::native_to_pgas_swap_step()),
 			Some(Cursor::CodeUpload(_)) => <T as Config>::WeightInfo::native_to_pgas_code_step(),
 			Some(Cursor::Contract(_)) => <T as Config>::WeightInfo::native_to_pgas_account_step(),
 			Some(Cursor::CodeRows(sum)) | Some(Cursor::ContractRows(_, sum)) if sum.complete => {
