@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796660188089,
+  "lastUpdate": 1796663490341,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "ross@jkrb.io",
-            "name": "Ross Bulat",
-            "username": "rossbulat"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "a0ef3da4f1d9173dd44f8d8dbb181e69ff5c001a",
-          "message": "fix(nomination-pools): allow permissionless full unbond of depositor in destroying state (#12297)\n\nAddresses  https://github.com/paritytech/polkadot-sdk/issues/12290\n\nPreviously, any attempt to permissionlessly unbond the depositor was\nunconditionally rejected with `DoesNotHavePermission`. This was not in\naccordance with the `unbond` documentation, blocking the case where a\npool is being destroyed and the depositor is the sole remaining member.\n\n**What it fixes:**\n- Permissionless unbonding of the depositor is now allowed **only** when\nit's a full unbond (`is_full_unbond`) **and** the pool is in the\ndestroying state with the depositor as the sole remaining member\n(`is_destroying_and_only_depositor`).\n- Partial permissionless unbonds of the depositor still correctly return\n`PartialUnbondNotAllowedPermissionlessly`.\n- Tests are updated to assert both the newly-allowed success path and\nthat repeated unbond attempts (after points are already zero) correctly\nfail with `MinimumBondNotMet`.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-06-08T13:01:52Z",
-          "tree_id": "aaef0db7cdab05d4440dd1b2538cef2646bc7f61",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/a0ef3da4f1d9173dd44f8d8dbb181e69ff5c001a"
-        },
-        "date": 1780938096565,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.1505300168,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.415178410333333,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-recovery",
             "value": 10.7936800048,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "git@kchr.de",
+            "name": "Bastian Köcher",
+            "username": "bkchr"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "4005dc5d25615d0eeb7dffb67325cc78f60c5cc1",
+          "message": "Update to `trie-db` 0.34.0 (#14130)\n\nThis upgrades to the latest `trie-db` crate. This changes the `Cache`\ninterface to distinguish between `Value` and `Node`. Later on we will\nuse this for doing further performance optimizations.",
+          "timestamp": "2026-12-07T15:16:57Z",
+          "tree_id": "065f3f97d4a3d42506931b942d7f62d72b48e5a7",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/4005dc5d25615d0eeb7dffb67325cc78f60c5cc1"
+        },
+        "date": 1796663449207,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 10.8990994578,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.12761118146666664,
             "unit": "seconds"
           }
         ]
