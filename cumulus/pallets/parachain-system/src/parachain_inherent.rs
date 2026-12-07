@@ -119,20 +119,28 @@ impl<Message: InboundMessage> InboundMessagesCollection<Message> {
 	/// The first messages in `self` (up to the provided `size_limit`) are kept in their current
 	/// form (they will contain the full message data).
 	/// The messages that exceed that limit are hashed.
+	///
+	/// The first message is always kept in full, even if it exceeds `size_limit`, in order to
+	/// guarantee progress (see `check_enough_messages_included_basic`). In this case,
+	/// `size_limit` is set to 0.
 	pub fn into_abridged(
 		self,
 		size_limit: &mut usize,
 	) -> AbridgedInboundMessagesCollection<Message> {
 		let mut messages = self.messages;
 
-		let mut split_off_pos = messages.len();
-		for (idx, message) in messages.iter().enumerate() {
+		let mut split_off_pos = 0;
+		for message in messages.iter() {
 			if *size_limit < message.data().len() {
 				break;
 			}
 			*size_limit -= message.data().len();
+			split_off_pos += 1;
+		}
 
-			split_off_pos = idx + 1;
+		if !messages.is_empty() && split_off_pos == 0 {
+			split_off_pos = 1;
+			*size_limit = 0;
 		}
 
 		let extra_messages = messages.split_off(split_off_pos);
@@ -671,6 +679,16 @@ mod tests {
 
 		let msgs_vec = build_inbound_dm_vec(&[(0, 100), (0, 100), (0, 150), (0, 50)]);
 		let msgs = InboundDownwardMessages::new(msgs_vec.clone());
+
+		// If the first message exceeds the size limit, it is still kept in full.
+		let mut size_limit = 50;
+		let abridged_msgs = msgs.clone().into_abridged(&mut size_limit);
+		assert_eq!(size_limit, 0);
+		assert_eq!(&abridged_msgs.full_messages, &msgs_vec[..1]);
+		assert_eq!(
+			abridged_msgs.hashed_messages,
+			vec![(&msgs_vec[1]).into(), (&msgs_vec[2]).into(), (&msgs_vec[3]).into()]
+		);
 
 		let mut size_limit = 150;
 		let abridged_msgs = msgs.clone().into_abridged(&mut size_limit);

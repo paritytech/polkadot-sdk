@@ -245,16 +245,24 @@ impl PeersTopology {
 	/// Only the routing leg is capped: capping replicas would deterministically stop the
 	/// replica set at `gossip_target + 1` copies instead of `replication_factor`.
 	pub fn routing_targets(&self, topic: Topic) -> Vec<PeerId> {
-		let local = (self.local_key, self.local_peer);
+		self.routing_targets_within(topic, self.last_replica(topic))
+	}
+
+	/// [`Self::routing_targets`] with a precomputed `last_replica`.
+	fn routing_targets_within(
+		&self,
+		topic: Topic,
+		last_replica: Option<(Distance, PeerId)>,
+	) -> Vec<PeerId> {
 		let local_distance = xor_distance(*topic, self.local_key);
-		let k = self.config.replication_factor.get();
 		let gossip_target = self.config.gossip_target.get();
 		let mut targets = Vec::new();
 		let mut routed = 0;
 		for (peer, key) in self.connected.closest(*topic) {
-			if is_peer_topic_affine(&self.discovered_index, local, (key, peer), k, topic) {
+			let distance = xor_distance(*topic, key);
+			if last_replica.map_or(true, |last| (distance, peer) <= last) {
 				targets.push(peer);
-			} else if xor_distance(*topic, key) < local_distance && routed < gossip_target {
+			} else if distance < local_distance && routed < gossip_target {
 				targets.push(peer);
 				routed += 1;
 			} else {
@@ -262,6 +270,41 @@ impl PeersTopology {
 			}
 		}
 		targets
+	}
+
+	/// Whether `peer` is one of `routing_targets(topic)`.
+	pub fn is_routing_target(&self, topic: Topic, peer: &PeerId) -> bool {
+		let Some(key) = self.discovered.get(peer).map(|info| info.key) else { return false };
+		if !self.connected.contains(key, peer) {
+			return false;
+		}
+
+		let last_replica = self.last_replica(topic);
+		let distance = xor_distance(*topic, key);
+		if last_replica.map_or(true, |last| (distance, *peer) <= last) {
+			return true;
+		}
+
+		if distance >= xor_distance(*topic, self.local_key) {
+			return false;
+		}
+
+		self.routing_targets_within(topic, last_replica).contains(peer)
+	}
+
+	/// The farthest replica of `topic` as `(distance, peer)`. `None` means every peer is a replica.
+	fn last_replica(&self, topic: Topic) -> Option<(Distance, PeerId)> {
+		let k = self.config.replication_factor.get();
+		let mut ranked = Vec::with_capacity(k + 1);
+		ranked.extend(
+			self.discovered_index
+				.closest(*topic)
+				.take(k)
+				.map(|(peer, key)| (xor_distance(*topic, key), peer)),
+		);
+		let local = (xor_distance(*topic, self.local_key), self.local_peer);
+		ranked.insert(ranked.partition_point(|entry| *entry < local), local);
+		ranked.get(k - 1).copied()
 	}
 
 	/// The connected peers, farthest from the local node first.
@@ -282,15 +325,15 @@ impl PeersTopology {
 	///
 	/// This uses only the locally learned topology, avoiding network lookups that would reveal
 	/// explicit-affinity topics, and selects few peers that together cover every topic with a
-	/// reachable replica.
+	/// usable replica.
 	///
-	/// A peer that `is_unreachable` is passed over, so another replica of its topic takes its
-	/// place. A connected peer goes first, so the replacement keeps the topic when the unreachable
-	/// peer is tried again.
+	/// A peer that `is_skipped` (unreachable or paused) is passed over, so another replica of its
+	/// topic takes its place. A connected peer goes first, so the replacement keeps the topic when
+	/// the skipped peer is tried again.
 	pub fn peers_for_topics(
 		&self,
 		topics: &[Topic],
-		is_unreachable: impl Fn(&PeerId) -> bool,
+		is_skipped: impl Fn(&PeerId) -> bool,
 	) -> Vec<PeerId> {
 		if topics.is_empty() {
 			return Vec::new();
@@ -302,7 +345,7 @@ impl PeersTopology {
 			.iter()
 			.map(|topic| {
 				let mut pool = self.closest_known_keyed(*topic, pool_size);
-				pool.retain(|(peer, _)| !is_unreachable(peer));
+				pool.retain(|(peer, _)| !is_skipped(peer));
 				pool
 			})
 			.collect::<Vec<_>>();
@@ -336,11 +379,11 @@ impl PeersTopology {
 	/// uncovered buckets are the far ones, holding most of the network. One peer in each gives a
 	/// statement for any topic a connected next hop closer to the topic.
 	///
-	/// A peer that `is_unreachable` is passed over, so the next peer of its bucket takes its place.
+	/// A peer that `is_skipped` is passed over, so the next peer of its bucket takes its place.
 	/// A bucket also keeps its nearest connected peer until a nearer chosen one connects, and the
 	/// `replication_factor` nearest connected peers stay, so a replacement serves until the nearest
 	/// peers themselves connect.
-	pub fn peers_for_routing(&self, is_unreachable: impl Fn(&PeerId) -> bool) -> Vec<PeerId> {
+	pub fn peers_for_routing(&self, is_skipped: impl Fn(&PeerId) -> bool) -> Vec<PeerId> {
 		let nearest = self.config.replication_factor.get();
 		let mut routing = Vec::new();
 		let mut last_bucket = None;
@@ -348,7 +391,7 @@ impl PeersTopology {
 		let mut connected_chosen = 0;
 		// Nearest-first order visits each bucket as one run, its first peer being its nearest.
 		for (peer, key) in self.discovered_index.closest(self.local_key) {
-			if is_unreachable(&peer) {
+			if is_skipped(&peer) {
 				continue;
 			}
 			let bucket = bucket_of(self.local_key, key);
@@ -466,7 +509,10 @@ fn bucket_of(a: Key, b: Key) -> usize {
 	xor_distance(a, b).view_bits::<Msb0>().leading_zeros()
 }
 
-fn xor_distance(a: Key, b: Key) -> Key {
+/// XOR of two keys; compares as a big-endian number, smaller is closer.
+type Distance = [u8; 32];
+
+fn xor_distance(a: Key, b: Key) -> Distance {
 	let mut distance = [0; 32];
 	for ((distance, a), b) in distance.iter_mut().zip(a).zip(b) {
 		*distance = a ^ b;
@@ -538,6 +584,7 @@ impl DhtAffinity {
 mod tests {
 	use super::*;
 	use crate::test_helpers::{peer, statement_on, topic, topology_config};
+	use rand::{rngs::StdRng, Rng, SeedableRng};
 	use std::cmp::Ordering;
 
 	fn distance_to(topic: Topic, peer: &PeerId) -> [u8; 32] {
@@ -1112,7 +1159,80 @@ mod tests {
 				}
 			}
 			assert_eq!(topology.routing_targets(topic), expected);
+			for (peer, ..) in &records {
+				assert_eq!(topology.is_routing_target(topic, peer), expected.contains(peer));
+			}
+			assert!(!topology.is_routing_target(topic, &local));
 		}
+	}
+
+	#[test]
+	fn is_routing_target_matches_routing_targets() {
+		fn random_peer(rng: &mut StdRng) -> PeerId {
+			let mut bytes = [0u8; 34];
+			bytes[1] = 32;
+			rng.fill(&mut bytes[2..]);
+			PeerId::from_bytes(&bytes).expect("identity multihash peer id")
+		}
+
+		let mut rng = StdRng::seed_from_u64(13980);
+		let (mut as_replica, mut as_non_replica) = (0, 0);
+		let (mut targets, mut non_targets) = (0, 0);
+		let mut beyond_gossip_target = 0;
+
+		for _ in 0..200 {
+			let local = random_peer(&mut rng);
+			let config = topology_config(rng.gen_range(1..=6), rng.gen_range(1..=4));
+			let mut topology = PeersTopology::new(local, config);
+			let peers: Vec<PeerId> =
+				(0..rng.gen_range(0..60)).map(|_| random_peer(&mut rng)).collect();
+
+			for peer in &peers {
+				for _ in 0..rng.gen_range(1..=4) {
+					match rng.gen_range(0..7) {
+						0 => topology.on_peers_discovered([*peer]),
+						1 => topology.on_peer_identified(*peer, true),
+						2 => topology.on_peer_identified(*peer, false),
+						3 => topology.on_substream_opened(*peer),
+						4 => topology.on_substream_closed(*peer),
+						5 => topology.on_peer_without_dht(*peer),
+						_ => {
+							topology.on_light_peer(*peer);
+						},
+					}
+				}
+			}
+
+			for _ in 0..16 {
+				let topic = Topic(rng.gen());
+				let expected = topology.routing_targets(topic);
+				if topology.is_replica_for(topic) {
+					as_replica += 1;
+				} else {
+					as_non_replica += 1;
+				}
+				let local_distance = distance_to(topic, &local);
+				for peer in peers.iter().chain([&local]) {
+					let is_target = expected.contains(peer);
+					assert_eq!(topology.is_routing_target(topic, peer), is_target);
+					if is_target {
+						targets += 1;
+					} else {
+						non_targets += 1;
+						if topology.connected_peers().any(|connected| connected == *peer) &&
+							distance_to(topic, peer) < local_distance
+						{
+							beyond_gossip_target += 1;
+						}
+					}
+				}
+				assert!(!topology.is_routing_target(topic, &random_peer(&mut rng)));
+			}
+		}
+
+		assert!(as_replica > 100 && as_non_replica > 100, "{as_replica} {as_non_replica}");
+		assert!(targets > 1000 && non_targets > 1000, "{targets} {non_targets}");
+		assert!(beyond_gossip_target > 100, "{beyond_gossip_target}");
 	}
 
 	#[test]
