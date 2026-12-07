@@ -3120,14 +3120,14 @@ fn deposit_limit_in_nested_instantiate() {
 		//
 		// - callee_info_len + 2 for storing the new contract info
 		// - the deposit for depending on a code hash
-		// - the account deposit, which is the same amount as the ED
-		// - the ED the origin pays into the new contract account
+		// - the ED the origin pays into the new contract account, which leaves out the account
+		//   deposit
 		// - the empty storage item created in the callee constructor
 		let callee_min_deposit = {
 			let callee_info_len =
 				AccountInfo::<Test>::load_contract(&addr).unwrap().encoded_size() as u128;
 			let code_deposit = lockup_deposit(&code_hash_callee);
-			callee_info_len + code_deposit + 2 + ED + ED + empty_item_deposit
+			callee_info_len + code_deposit + 2 + ED + empty_item_deposit
 		};
 
 		// The parent just stores an item of the passed size so at least

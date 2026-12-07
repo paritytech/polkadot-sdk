@@ -675,10 +675,11 @@ impl<T: Config> ContractInfo<T> {
 	/// The part of a contract's base deposit that pays for its account.
 	///
 	/// The pallet keeps the account of a contract alive with a provider reference, so the account
-	/// does not have to hold the existential deposit of the native currency. The contract pays
-	/// the same amount as part of its base deposit instead. Like the rest of the base deposit it
-	/// is paid in whichever currency [`Config::Deposit`] charges, and is refunded when the
-	/// contract is deleted.
+	/// does not have to hold the existential deposit (ED) of the native currency. If the origin
+	/// pays the ED of the account when the contract is created, that ED pays for the account.
+	/// Otherwise the contract pays the same amount as part of its base deposit. Like the rest of
+	/// the base deposit it is paid in whichever currency [`Config::Deposit`] charges, and is
+	/// refunded when the contract is deleted.
 	pub fn account_deposit() -> BalanceOf<T> {
 		T::Currency::minimum_balance()
 	}
@@ -690,7 +691,8 @@ impl<T: Config> ContractInfo<T> {
 	/// storage which is also changed when the code hash of a contract is changed.
 	///
 	/// `account_deposit` is [`Self::account_deposit`] for a contract the pallet creates the
-	/// account of, and zero for an account the pallet does not keep alive, like a delegated EOA.
+	/// account of without the origin paying its ED. It is zero if the origin paid the ED, and for
+	/// an account the pallet does not keep alive, like a delegated EOA.
 	pub fn update_base_deposit(
 		&mut self,
 		code_deposit: BalanceOf<T>,

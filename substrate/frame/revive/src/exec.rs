@@ -1566,6 +1566,10 @@ where
 				Err(<Error<T>>::CallDataTooLarge)?;
 			}
 
+			// Whether the origin paid the existential deposit of the account this frame creates a
+			// contract at. Decides whether the base deposit includes the account deposit.
+			let mut ed_from_origin = false;
+
 			// We need to make sure that the contract's account exists before calling its
 			// constructor.
 			if entry_point == ExportedFunction::Constructor {
@@ -1580,10 +1584,11 @@ where
 				// contract can receive any amount later. If it cannot, the contract is created
 				// without: it needs no balance to exist, and `Self::transfer` asks for the ED
 				// again once value is sent to it. A paid ED is metered as a storage deposit, so
-				// the limits and the estimates cover it. If the constructor fails, it is rolled
-				// back together with the meter of this frame.
+				// the limits and the estimates cover it. It pays for the account, so the base
+				// deposit then leaves out the account deposit. If the constructor fails, it is
+				// rolled back together with the meter of this frame.
 				let ed = T::Currency::minimum_balance();
-				let ed_from_origin = T::Currency::balance(account_id) < ed &&
+				ed_from_origin = T::Currency::balance(account_id) < ed &&
 					Self::transfer_ed(&self.origin, account_id, self.exec_config).is_ok();
 				if ed_from_origin {
 					frame.frame_meter.charge_deposit(&StorageDeposit::Charge(ed))?;
@@ -1732,10 +1737,18 @@ where
 
 				// Root pays no storage deposit, so a base deposit recorded here would never be
 				// held. It stays zero, as storage refunds are bounded by the deposit held above it.
+				//
+				// The account of the contract is paid for once: by the ED if the origin paid it
+				// when this frame started, otherwise by the account deposit.
+				let account_deposit = if ed_from_origin {
+					Zero::zero()
+				} else {
+					ContractInfo::<T>::account_deposit()
+				};
 				let deposit = match &self.origin {
-					Origin::Signed(_) => frame
-						.contract_info()
-						.update_base_deposit(code_deposit, ContractInfo::<T>::account_deposit()),
+					Origin::Signed(_) => {
+						frame.contract_info().update_base_deposit(code_deposit, account_deposit)
+					},
 					Origin::Root => Zero::zero(),
 				};
 				frame.frame_meter.charge_contract_deposit_and_transfer(

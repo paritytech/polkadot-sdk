@@ -224,14 +224,13 @@ pub mod test_utils {
 		let info_size = contract_info.encoded_size() as u128;
 		let code_deposit = CodeHashLockupDepositPercent::get()
 			.mul_ceil(get_code_deposit(&contract_info.code_hash));
-		// The account of a contract needs no existential deposit. The contract pays the same
-		// amount as part of its base deposit instead.
-		let account_deposit = ContractInfo::<Test>::account_deposit();
+		// The origin paid the existential deposit of the account, so the base deposit does not
+		// include the account deposit. A contract whose origin did not pay it holds
+		// `ContractInfo::account_deposit` on top.
 		let deposit = DepositPerByte::get()
 			.saturating_mul(info_size)
 			.saturating_add(DepositPerItem::get())
-			.saturating_add(code_deposit)
-			.saturating_add(account_deposit);
+			.saturating_add(code_deposit);
 		let immutable_size = contract_info.immutable_data_len() as u128;
 		if immutable_size > 0 {
 			let immutable_deposit = DepositPerByte::get()

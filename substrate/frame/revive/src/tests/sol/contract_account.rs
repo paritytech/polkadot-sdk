@@ -18,11 +18,12 @@
 //! The account of a contract.
 //!
 //! The pallet keeps the account of every contract alive with a provider reference, so the
-//! account needs no balance to exist. What the account costs is part of the base deposit of the
-//! contract and is paid in the currency that pays the deposit. The existential deposit (ED) of
-//! the native currency is only needed for the account to hold a free native balance. The origin
-//! of the transaction pays it when the contract is created, if it can, and otherwise when value
-//! is first sent to the contract. Creating or deleting a contract neither mints nor burns native
+//! account needs no balance to exist. The existential deposit (ED) of the native currency is only
+//! needed for the account to hold a free native balance. The origin of the transaction pays it
+//! when the contract is created, if it can, and otherwise when value is first sent to the
+//! contract. An ED the origin pays when the contract is created pays for the account. Otherwise
+//! the account costs an account deposit as part of the base deposit of the contract, paid in the
+//! currency that pays the deposit. Creating or deleting a contract neither mints nor burns native
 //! currency.
 
 use crate::{
@@ -285,22 +286,28 @@ fn without_commit<R>(operation: impl FnOnce() -> R) -> R {
 	with_transaction(|| TransactionOutcome::Rollback(Ok::<_, DispatchError>(operation()))).unwrap()
 }
 
-/// A deployer that holds native currency pays two things for the account of its contract. The
-/// account deposit is part of the base deposit and stays on hold. The ED becomes the free balance
-/// of the account. The reported storage deposit covers both and is what the origin paid.
+/// A deployer that holds native currency pays the ED of the account of its contract, which
+/// becomes the free balance of the account. That ED pays for the account: the base deposit on
+/// hold does not include the account deposit. The reported storage deposit covers the deposits
+/// and the ED, is what the origin paid, and is what a dry run reports.
 #[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
-fn deployer_pays_the_account_deposit_and_the_ed(fixture_type: FixtureType) {
+fn deployer_with_native_currency_pays_the_ed_and_no_account_deposit(fixture_type: FixtureType) {
 	let (code, _) = compile_module_with_type("AccountHolder", fixture_type).unwrap();
 	ext(ED).execute_with(|| {
 		fund_accounts();
 		let issuance_before = issuance();
 		let alice_before = get_balance(&ALICE);
 		let uploads_before = upload_deposits();
+		let instantiate = || {
+			builder::bare_instantiate(Code::Upload(code.clone()))
+				.constructor_data(constructor(MODE_STAY))
+				.build()
+		};
 
-		let result = builder::bare_instantiate(Code::Upload(code))
-			.constructor_data(constructor(MODE_STAY))
-			.build();
+		let dry_run = without_commit(instantiate);
+		let result = instantiate();
+		assert_eq!(dry_run.storage_deposit, result.storage_deposit);
 		let output = result.result.unwrap();
 		assert!(!output.result.did_revert());
 		let account = account_of(&output.addr);
@@ -311,9 +318,11 @@ fn deployer_pays_the_account_deposit_and_the_ed(fixture_type: FixtureType) {
 		assert_eq!(Balances::free_balance(&account), ED, "the account holds the ED");
 		assert!(ed_transferred(&ALICE, &account), "the ED comes from the origin");
 
-		let held = storage_deposit_held(&account);
+		// The account deposit is the same amount as the ED: whichever of the two pays for the
+		// account, the origin pays the same amount for it.
 		assert_eq!(ContractInfo::<Test>::account_deposit(), ED);
-		assert_eq!(held, contract_base_deposit(&output.addr), "it includes the account deposit");
+		let held = storage_deposit_held(&account);
+		assert_eq!(held, contract_base_deposit(&output.addr), "no account deposit");
 		assert_eq!(held, get_contract(&output.addr).storage_base_deposit());
 
 		let deposits = held + upload_deposits() - uploads_before;
@@ -359,7 +368,11 @@ fn pgas_deployer_needs_no_native_currency(fixture_type: FixtureType, nested: boo
 		assert_eq!(Balances::total_balance(&BOB), 0, "BOB still holds no native currency");
 
 		let held = pgas_storage_deposit_held(&account);
-		assert_eq!(held, contract_base_deposit(&addr), "the base deposit is held in PGAS");
+		assert_eq!(
+			held,
+			contract_base_deposit(&addr) + ContractInfo::<Test>::account_deposit(),
+			"the base deposit, the account deposit included, is held in PGAS",
+		);
 		assert_eq!((upload_deposits(), pgas_upload_deposits()), uploads_before);
 		assert_eq!(storage_deposit, StorageDeposit::Charge(held), "no ED is charged");
 		assert_eq!(pgas_before - pgas(&BOB), held);
@@ -380,7 +393,7 @@ fn pgas_deployer_needs_no_native_currency(fixture_type: FixtureType, nested: boo
 }
 
 /// A deployer that holds both currencies pays the deposits in PGAS and the ED in the native
-/// currency.
+/// currency. The ED pays for the account, so the deposits do not include the account deposit.
 #[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
 fn deployer_with_both_currencies_pays_the_ed_in_native_currency(fixture_type: FixtureType) {
@@ -402,7 +415,7 @@ fn deployer_with_both_currencies_pays_the_ed_in_native_currency(fixture_type: Fi
 		assert_eq!(storage_deposit_held(&account), 0, "no native storage deposit");
 		assert_eq!(refs(&account), Refs { providers: 2, consumers: 0, sufficients: 1 });
 		let held = pgas_storage_deposit_held(&account);
-		assert_eq!(held, contract_base_deposit(&output.addr));
+		assert_eq!(held, contract_base_deposit(&output.addr), "no account deposit");
 		assert_eq!(get_balance(&BOB), 1_000 - ED, "BOB paid the ED in native currency");
 		assert_eq!(pgas_before - pgas(&BOB), held, "and the deposits in PGAS");
 		assert_eq!(result.storage_deposit, StorageDeposit::Charge(held + ED));
@@ -583,7 +596,8 @@ fn native_deposit_is_held_on_a_contract_without_native_balance(
 
 /// Creating a contract with value needs the ED: the value becomes free balance of the new
 /// account. If the origin cannot pay the ED, the creation fails and changes nothing. The same
-/// creation without value succeeds, and so does the one with value once the origin can pay.
+/// creation without value succeeds and pays the account deposit instead. The one with value
+/// succeeds once the origin can pay the ED, and then pays no account deposit.
 #[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
 fn creation_with_value_fails_if_the_origin_cannot_pay_the_ed(fixture_type: FixtureType) {
@@ -614,19 +628,30 @@ fn creation_with_value_fails_if_the_origin_cannot_pay_the_ed(fixture_type: Fixtu
 		assert_eq!(issuance(), issuance_before);
 
 		let result = instantiate(0, 1);
-		let account = account_of(&result.result.unwrap().addr);
+		let output = result.result.unwrap();
+		let account = account_of(&output.addr);
 		assert_eq!(Balances::total_balance(&account), 0);
 		assert_eq!(get_balance(&BOB), ED + VALUE, "no ED is paid");
+		assert_eq!(
+			pgas_storage_deposit_held(&account),
+			contract_base_deposit(&output.addr) + ContractInfo::<Test>::account_deposit(),
+			"the account deposit is paid instead",
+		);
 		assert_eq!(result.storage_deposit, StorageDeposit::Charge(pgas_before - pgas(&BOB)));
 
 		let _ = <Test as Config>::Currency::set_balance(&BOB, 2 * ED + VALUE);
 		let issuance_before = issuance();
+		let pgas_before = pgas(&BOB);
 		let result = instantiate(VALUE, 2);
 		let output = result.result.unwrap();
 		let account = account_of(&output.addr);
 		assert_eq!(Balances::free_balance(&account), ED + VALUE);
 		assert_eq!(evm_balance(&output.addr), VALUE);
 		assert_eq!(get_balance(&BOB), ED, "BOB paid the value and the ED");
+		let held = pgas_storage_deposit_held(&account);
+		assert_eq!(held, contract_base_deposit(&output.addr), "no account deposit");
+		assert_eq!(pgas_before - pgas(&BOB), held);
+		assert_eq!(result.storage_deposit, StorageDeposit::Charge(held + ED));
 		assert_eq!(issuance(), issuance_before);
 	});
 }
@@ -1852,6 +1877,120 @@ fn gas_estimate_covers_the_ed(fixture_type: FixtureType) {
 			with_ed >= without_ed + ed_in_gas,
 			"estimates: {with_ed} with the ED, {without_ed} without, the ED is {ed_in_gas} gas",
 		);
+	});
+}
+
+/// An account that holds the ED before its contract is created gets no ED from the origin, and
+/// that ED was not paid by this creation. The origin pays the account deposit instead, in the
+/// currency that pays the deposit. If the contract is deleted in the same transaction, the account
+/// deposit is refunded with the rest of the deposit, and the origin pays nothing in the end.
+#[test_matrix([FixtureType::Solc, FixtureType::Resolc], [false, true])]
+fn account_that_holds_the_ed_before_pays_the_account_deposit(fixture_type: FixtureType, die: bool) {
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let _ = holder_code(fixture_type);
+		let Contract { addr: factory, account_id: factory_account } =
+			deploy_factory(fixture_type, 0);
+		let addr = create1(&factory, System::account_nonce(&factory_account).into());
+		let account = account_of(&addr);
+		let _ = <Test as Config>::Currency::set_balance(&account, ED);
+		let issuance_before = issuance();
+		// ALICE's free balance plus the code deposits she paid and gets back when the code is
+		// removed.
+		let alice = || get_balance(&ALICE) + upload_deposits();
+		let alice_before = alice();
+
+		let mode = if die { MODE_DIE } else { MODE_STAY };
+		let result = builder::bare_call(factory).data(create(1, 0, mode)).build();
+		assert_eq!(created(&result.result.unwrap()), vec![addr]);
+		assert!(!ed_transferred(&ALICE, &account), "the origin pays no ED");
+
+		if die {
+			assert!(get_contract_checked(&addr).is_none(), "the contract is deleted");
+			assert_eq!(alice(), alice_before, "the account deposit is refunded");
+			// An EVM constructor that deletes its contract returns no runtime code. That empty
+			// code is stored and removed again with the contract. Its deposit is reported as
+			// charged, although it went back to ALICE when the code was removed.
+			let empty_code = fixture_type == FixtureType::Solc;
+			assert_eq!(
+				result.storage_deposit,
+				StorageDeposit::Charge(if empty_code { expected_deposit(0) } else { 0 }),
+			);
+		} else {
+			assert_eq!(Balances::free_balance(&account), ED);
+			let held = storage_deposit_held(&account);
+			assert_eq!(
+				held,
+				contract_base_deposit(&addr) + ContractInfo::<Test>::account_deposit()
+			);
+			assert_eq!(result.storage_deposit, StorageDeposit::Charge(held));
+			assert_eq!(alice_before - alice(), held);
+		}
+		assert_eq!(issuance(), issuance_before);
+	});
+}
+
+/// A dry run of a creation that pays the account deposit reports it as part of the storage
+/// deposit, as the creation pays it. BOB holds no native currency and pays it in PGAS. `eth`
+/// creates the contract through a factory with an Ethereum transaction instead, at an account that
+/// holds the ED already: the account deposit comes out of the prepaid fee, the gas estimate
+/// covers it, and the dry run reports the same storage deposit as for an account that gets its
+/// ED from the origin.
+#[test_matrix([FixtureType::Solc, FixtureType::Resolc], [false, true])]
+fn dry_run_reports_the_account_deposit(fixture_type: FixtureType, eth: bool) {
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let code = holder_code(fixture_type);
+		let account_deposit = ContractInfo::<Test>::account_deposit();
+
+		if !eth {
+			let instantiate = || {
+				builder::bare_instantiate(code.clone())
+					.origin(RuntimeOrigin::signed(BOB))
+					.constructor_data(constructor(MODE_STAY))
+					.build()
+			};
+			let pgas_before = pgas(&BOB);
+			let dry_run = without_commit(instantiate);
+			assert_eq!(pgas(&BOB), pgas_before, "the dry run changes nothing");
+
+			let result = instantiate();
+			let addr = result.result.unwrap().addr;
+			let held = pgas_storage_deposit_held(&account_of(&addr));
+			assert_eq!(held, contract_base_deposit(&addr) + account_deposit);
+			assert_eq!(pgas_before - pgas(&BOB), held);
+			assert_eq!(result.storage_deposit, StorageDeposit::Charge(held));
+			assert_eq!(dry_run.storage_deposit, result.storage_deposit);
+			return;
+		}
+
+		let Contract { addr: factory, account_id: factory_account } =
+			deploy_factory(fixture_type, 0);
+		let child = create1(&factory, System::account_nonce(&factory_account).into());
+		let child_account = account_of(&child);
+		let tx = GenericTransaction {
+			from: Some(ALICE_ADDR),
+			to: Some(factory),
+			input: create(1, 0, MODE_STAY).into(),
+			..Default::default()
+		};
+		let dry_run = || {
+			without_commit(|| Pallet::<Test>::dry_run_eth_transact(tx.clone(), None, true, None))
+				.unwrap()
+		};
+		let with_ed = dry_run();
+		let _ = <Test as Config>::Currency::set_balance(&child_account, ED);
+		let with_account_deposit = dry_run();
+		assert_eq!(with_account_deposit.storage_deposit, with_ed.storage_deposit);
+
+		assert_ok!(dispatch_eth_transaction(GenericTransaction {
+			gas: Some(with_account_deposit.eth_gas),
+			..tx
+		}));
+		assert_eq!(Balances::free_balance(&child_account), ED, "the origin pays no ED");
+		let held = storage_deposit_held(&child_account);
+		assert_eq!(held, contract_base_deposit(&child) + account_deposit);
+		assert_eq!(with_account_deposit.storage_deposit, held);
 	});
 }
 
