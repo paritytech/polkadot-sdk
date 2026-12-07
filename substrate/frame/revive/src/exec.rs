@@ -825,10 +825,6 @@ impl<T: Config, E: Executable<T>, Env> ExecutableOrPrecompile<T, E, Env> {
 		}
 	}
 
-	fn as_precompile(&self) -> Option<&PrecompileInstance<Env>> {
-		if let Self::Precompile { instance, .. } = self { Some(instance) } else { None }
-	}
-
 	#[cfg(any(feature = "runtime-benchmarks", test))]
 	fn into_executable(self) -> Option<E> {
 		if let Self::Executable(executable) = self { Some(executable) } else { None }
