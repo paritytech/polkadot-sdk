@@ -288,9 +288,13 @@ pub trait WeightInfo {
 	fn extcodecopy(n: u32, ) -> Weight;
 	fn v2_migration_step() -> Weight;
 	fn v3_migration_step() -> Weight;
-	fn v4_code_upload_step() -> Weight;
-	fn v4_contract_step() -> Weight;
+	fn native_to_pgas_code_step() -> Weight;
+	fn native_to_pgas_account_step() -> Weight;
+	fn native_to_pgas_row_step() -> Weight;
+	fn native_to_pgas_swap_step() -> Weight;
 	fn v4_deletion_queue_step() -> Weight;
+	fn v5_account_info_step() -> Weight;
+	fn v5_native_deposit_step() -> Weight;
 	fn on_finalize_per_transaction(n: u32, ) -> Weight;
 	fn on_finalize_per_transaction_data(d: u32, ) -> Weight;
 	fn on_finalize_per_event(e: u32, ) -> Weight;
@@ -2796,30 +2800,48 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	}
 	/// Storage: `Revive::CodeInfoOf` (r:2 w:0)
 	/// Proof: `Revive::CodeInfoOf` (`max_values`: None, `max_size`: Some(97), added: 2572, mode: `MaxEncodedLen`)
+	/// Storage: `Revive::AccountInfoOf` (r:1 w:0)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `MaxEncodedLen`)
 	/// Storage: `Revive::NativeDepositOf` (r:1 w:1)
-	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(80), added: 2555, mode: `MaxEncodedLen`)
-	fn v4_code_upload_step() -> Weight {
+	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(112), added: 2587, mode: `MaxEncodedLen`)
+	fn native_to_pgas_code_step() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `206`
+		//  Measured:  `432`
 		//  Estimated: `6134`
-		// Minimum execution time: 14_546_000 picoseconds.
-		Weight::from_parts(15_689_000, 6134)
-			.saturating_add(T::DbWeight::get().reads(3_u64))
+		// Minimum execution time: 21_178_000 picoseconds.
+		Weight::from_parts(22_706_000, 6134)
+			.saturating_add(T::DbWeight::get().reads(4_u64))
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:2 w:0)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `MaxEncodedLen`)
-	/// Storage: `Revive::OriginalAccount` (r:1 w:0)
-	/// Proof: `Revive::OriginalAccount` (`max_values`: None, `max_size`: Some(52), added: 2527, mode: `MaxEncodedLen`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `MaxEncodedLen`)
+	fn native_to_pgas_account_step() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `272`
+		//  Estimated: `6574`
+		// Minimum execution time: 11_050_000 picoseconds.
+		Weight::from_parts(12_216_000, 6574)
+			.saturating_add(T::DbWeight::get().reads(2_u64))
+	}
+	/// Storage: `Revive::NativeDepositOf` (r:2 w:0)
+	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(112), added: 2587, mode: `MaxEncodedLen`)
+	fn native_to_pgas_row_step() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `178`
+		//  Estimated: `6164`
+		// Minimum execution time: 10_267_000 picoseconds.
+		Weight::from_parts(11_186_000, 6164)
+			.saturating_add(T::DbWeight::get().reads(2_u64))
+	}
 	/// Storage: `Balances::Holds` (r:1 w:0)
 	/// Proof: `Balances::Holds` (`max_values`: None, `max_size`: Some(607), added: 3082, mode: `MaxEncodedLen`)
-	fn v4_contract_step() -> Weight {
+	fn native_to_pgas_swap_step() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `696`
-		//  Estimated: `6542`
-		// Minimum execution time: 21_165_000 picoseconds.
-		Weight::from_parts(22_767_000, 6542)
-			.saturating_add(T::DbWeight::get().reads(4_u64))
+		//  Measured:  `93`
+		//  Estimated: `4072`
+		// Minimum execution time: 5_065_000 picoseconds.
+		Weight::from_parts(5_630_000, 4072)
+			.saturating_add(T::DbWeight::get().reads(1_u64))
 	}
 	/// Storage: `Revive::DeletionQueue` (r:2 w:1)
 	/// Proof: `Revive::DeletionQueue` (`max_values`: None, `max_size`: Some(174), added: 2649, mode: `MaxEncodedLen`)
@@ -2831,6 +2853,28 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		Weight::from_parts(9_304_000, 6288)
 			.saturating_add(T::DbWeight::get().reads(2_u64))
 			.saturating_add(T::DbWeight::get().writes(1_u64))
+	}
+	/// Storage: `Revive::AccountInfoOf` (r:3 w:2)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `MaxEncodedLen`)
+	fn v5_account_info_step() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `366`
+		//  Estimated: `9366`
+		// Minimum execution time: 12_014_000 picoseconds.
+		Weight::from_parts(13_064_000, 9366)
+			.saturating_add(T::DbWeight::get().reads(3_u64))
+			.saturating_add(T::DbWeight::get().writes(2_u64))
+	}
+	/// Storage: `Revive::NativeDepositOf` (r:3 w:2)
+	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(112), added: 2587, mode: `MaxEncodedLen`)
+	fn v5_native_deposit_step() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `192`
+		//  Estimated: `8751`
+		// Minimum execution time: 11_643_000 picoseconds.
+		Weight::from_parts(12_510_000, 8751)
+			.saturating_add(T::DbWeight::get().reads(3_u64))
+			.saturating_add(T::DbWeight::get().writes(2_u64))
 	}
 	/// Storage: `Revive::EthBlockBuilderIR` (r:1 w:1)
 	/// Proof: `Revive::EthBlockBuilderIR` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
@@ -5515,30 +5559,48 @@ impl WeightInfo for () {
 	}
 	/// Storage: `Revive::CodeInfoOf` (r:2 w:0)
 	/// Proof: `Revive::CodeInfoOf` (`max_values`: None, `max_size`: Some(97), added: 2572, mode: `MaxEncodedLen`)
+	/// Storage: `Revive::AccountInfoOf` (r:1 w:0)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `MaxEncodedLen`)
 	/// Storage: `Revive::NativeDepositOf` (r:1 w:1)
-	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(80), added: 2555, mode: `MaxEncodedLen`)
-	fn v4_code_upload_step() -> Weight {
+	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(112), added: 2587, mode: `MaxEncodedLen`)
+	fn native_to_pgas_code_step() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `206`
+		//  Measured:  `432`
 		//  Estimated: `6134`
-		// Minimum execution time: 14_546_000 picoseconds.
-		Weight::from_parts(15_689_000, 6134)
-			.saturating_add(RocksDbWeight::get().reads(3_u64))
+		// Minimum execution time: 21_178_000 picoseconds.
+		Weight::from_parts(22_706_000, 6134)
+			.saturating_add(RocksDbWeight::get().reads(4_u64))
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:2 w:0)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `MaxEncodedLen`)
-	/// Storage: `Revive::OriginalAccount` (r:1 w:0)
-	/// Proof: `Revive::OriginalAccount` (`max_values`: None, `max_size`: Some(52), added: 2527, mode: `MaxEncodedLen`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `MaxEncodedLen`)
+	fn native_to_pgas_account_step() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `272`
+		//  Estimated: `6574`
+		// Minimum execution time: 11_050_000 picoseconds.
+		Weight::from_parts(12_216_000, 6574)
+			.saturating_add(RocksDbWeight::get().reads(2_u64))
+	}
+	/// Storage: `Revive::NativeDepositOf` (r:2 w:0)
+	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(112), added: 2587, mode: `MaxEncodedLen`)
+	fn native_to_pgas_row_step() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `178`
+		//  Estimated: `6164`
+		// Minimum execution time: 10_267_000 picoseconds.
+		Weight::from_parts(11_186_000, 6164)
+			.saturating_add(RocksDbWeight::get().reads(2_u64))
+	}
 	/// Storage: `Balances::Holds` (r:1 w:0)
 	/// Proof: `Balances::Holds` (`max_values`: None, `max_size`: Some(607), added: 3082, mode: `MaxEncodedLen`)
-	fn v4_contract_step() -> Weight {
+	fn native_to_pgas_swap_step() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `696`
-		//  Estimated: `6542`
-		// Minimum execution time: 21_165_000 picoseconds.
-		Weight::from_parts(22_767_000, 6542)
-			.saturating_add(RocksDbWeight::get().reads(4_u64))
+		//  Measured:  `93`
+		//  Estimated: `4072`
+		// Minimum execution time: 5_065_000 picoseconds.
+		Weight::from_parts(5_630_000, 4072)
+			.saturating_add(RocksDbWeight::get().reads(1_u64))
 	}
 	/// Storage: `Revive::DeletionQueue` (r:2 w:1)
 	/// Proof: `Revive::DeletionQueue` (`max_values`: None, `max_size`: Some(174), added: 2649, mode: `MaxEncodedLen`)
@@ -5550,6 +5612,28 @@ impl WeightInfo for () {
 		Weight::from_parts(9_304_000, 6288)
 			.saturating_add(RocksDbWeight::get().reads(2_u64))
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
+	}
+	/// Storage: `Revive::AccountInfoOf` (r:3 w:2)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `MaxEncodedLen`)
+	fn v5_account_info_step() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `366`
+		//  Estimated: `9366`
+		// Minimum execution time: 12_014_000 picoseconds.
+		Weight::from_parts(13_064_000, 9366)
+			.saturating_add(RocksDbWeight::get().reads(3_u64))
+			.saturating_add(RocksDbWeight::get().writes(2_u64))
+	}
+	/// Storage: `Revive::NativeDepositOf` (r:3 w:2)
+	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(112), added: 2587, mode: `MaxEncodedLen`)
+	fn v5_native_deposit_step() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `192`
+		//  Estimated: `8751`
+		// Minimum execution time: 11_643_000 picoseconds.
+		Weight::from_parts(12_510_000, 8751)
+			.saturating_add(RocksDbWeight::get().reads(3_u64))
+			.saturating_add(RocksDbWeight::get().writes(2_u64))
 	}
 	/// Storage: `Revive::EthBlockBuilderIR` (r:1 w:1)
 	/// Proof: `Revive::EthBlockBuilderIR` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)

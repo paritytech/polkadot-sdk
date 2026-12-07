@@ -180,7 +180,7 @@ pub mod pallet {
 	use sp_runtime::Perbill;
 
 	/// The in-code storage version.
-	pub(crate) const STORAGE_VERSION: StorageVersion = StorageVersion::new(0);
+	pub(crate) const STORAGE_VERSION: StorageVersion = StorageVersion::new(5);
 
 	#[pallet::pallet]
 	#[pallet::storage_version(STORAGE_VERSION)]
@@ -692,12 +692,18 @@ pub mod pallet {
 		/// The logs of the ethereum transaction would exceed
 		/// [`limits::MAX_RECEIPT_LOGS_BYTES`] in its receipt.
 		ReceiptTooLarge = 0x45,
+		/// A multi-block migration is running.
+		///
+		/// Calls, instantiations, code upload and removal and `set_code` are refused until it is
+		/// done, because a migration reads and rewrites deposits over several blocks and expects
+		/// them to stay as it found them.
+		MigrationsOngoing = 0x46,
 		/// A contract cannot be deleted because another pallet depends on its account.
 		///
 		/// The pallet keeps the account of a contract alive with a provider reference and takes
 		/// it back when the contract is deleted. That is not possible while other pallets hold
 		/// consumer references on the account and nothing else provides for it.
-		AccountInUse = 0x46,
+		AccountInUse = 0x47,
 		/// Benchmarking only error.
 		#[cfg(feature = "runtime-benchmarks")]
 		BenchmarkingError = 0xFF,
@@ -745,7 +751,8 @@ pub mod pallet {
 
 	/// The data associated to a contract or externally owned account.
 	#[pallet::storage]
-	pub(crate) type AccountInfoOf<T: Config> = StorageMap<_, Identity, H160, AccountInfo<T>>;
+	pub(crate) type AccountInfoOf<T: Config> =
+		StorageMap<_, Blake2_128Concat, H160, AccountInfo<T>>;
 
 	/// Native currency storage deposit contributed by a user into a contract.
 	///
@@ -760,9 +767,9 @@ pub mod pallet {
 	#[pallet::storage]
 	pub(crate) type NativeDepositOf<T: Config> = StorageDoubleMap<
 		_,
-		Identity,
+		Blake2_128Concat,
 		T::AccountId,
-		Identity,
+		Blake2_128Concat,
 		T::AccountId,
 		BalanceOf<T>,
 		ValueQuery,
@@ -1262,6 +1269,38 @@ pub mod pallet {
 
 		fn on_finalize(block_number: BlockNumberFor<T>) {
 			Self::finalize_eth_block(block_number);
+		}
+
+		/// With a `Deposit` that supports PGAS, checks the native deposits against their
+		/// `NativeDepositOf` rows
+		/// ([`migrations::native_to_pgas::Migration::check_native_deposits`]):
+		///
+		/// - the native the pallet account holds under `CodeUploadDepositReserve` equals the sum of
+		///   its rows;
+		/// - the native every delegated account holds under `StorageDepositReserve` equals the sum
+		///   of its rows;
+		/// - the native every contract holds under `StorageDepositReserve` is at least the sum of
+		///   its rows.
+		///
+		/// A contract is not held to equality, because native left on hold when an earlier
+		/// contract at its address was terminated has no row.
+		///
+		/// At the in-code storage version, on a chain with code uploaded or delegations set before
+		/// a PGAS `Deposit` is configured, the check fails from the moment it is configured until
+		/// [`migrations::native_to_pgas`] has completed, also when `try_state` runs while the
+		/// conversion is in progress, for example on a block in the middle of the migration. At
+		/// any other on-chain storage version it is skipped, since the pallet's storage
+		/// declarations only read the maps at the in-code one.
+		#[cfg(feature = "try-runtime")]
+		fn try_state(_n: BlockNumberFor<T>) -> Result<(), sp_runtime::TryRuntimeError> {
+			use frame_support::traits::GetStorageVersion;
+
+			if !<T::Deposit as deposit_payment::Deposit<T>>::SUPPORTS_PGAS ||
+				Self::on_chain_storage_version() != Self::in_code_storage_version()
+			{
+				return Ok(());
+			}
+			migrations::native_to_pgas::Migration::<T>::check_native_deposits()
 		}
 
 		/// Check the configuration against the weights and the memory limits.
@@ -1782,6 +1821,7 @@ pub mod pallet {
 		) -> DispatchResultWithPostInfo {
 			let signer = Self::ensure_eth_signed(origin)?;
 			let origin = OriginFor::<T>::signed(signer.clone());
+			Self::ensure_no_migration_ongoing()?;
 			Self::ensure_non_contract_if_signed(&origin)?;
 			let mut call = Call::<T>::eth_instantiate_with_code {
 				value,
@@ -1869,6 +1909,7 @@ pub mod pallet {
 			let signer = Self::ensure_eth_signed(origin)?;
 			let origin = OriginFor::<T>::signed(signer.clone());
 
+			Self::ensure_no_migration_ongoing()?;
 			Self::ensure_non_contract_if_signed(&origin)?;
 			let mut call = Call::<T>::eth_call {
 				dest,
@@ -2024,6 +2065,7 @@ pub mod pallet {
 			code_hash: sp_core::H256,
 		) -> DispatchResultWithPostInfo {
 			let origin = ensure_signed(origin)?;
+			Self::ensure_no_migration_ongoing()?;
 			<ContractBlob<T>>::remove(&origin, code_hash)?;
 			// we waive the fee because removing unused code is beneficial
 			Ok(Pays::No.into())
@@ -2047,6 +2089,7 @@ pub mod pallet {
 			code_hash: sp_core::H256,
 		) -> DispatchResult {
 			ensure_root(origin)?;
+			Self::ensure_no_migration_ongoing()?;
 			<AccountInfoOf<T>>::try_mutate(&dest, |account| {
 				let Some(account) = account else {
 					return Err(<Error<T>>::ContractNotFound.into());
@@ -2227,6 +2270,12 @@ impl<T: Config> Pallet<T> {
 		data: Vec<u8>,
 		exec_config: &ExecConfig<T>,
 	) -> ContractResult<ExecReturnValue, BalanceOf<T>> {
+		if exec_config.is_dry_run.is_none() && Self::migrations_ongoing() {
+			return ContractResult {
+				result: Err(<Error<T>>::MigrationsOngoing.into()),
+				..Default::default()
+			};
+		}
 		let mut transaction_meter = match TransactionMeter::new(transaction_limits) {
 			Ok(transaction_meter) => transaction_meter,
 			Err(error) => return ContractResult { result: Err(error), ..Default::default() },
@@ -2312,6 +2361,12 @@ impl<T: Config> Pallet<T> {
 		salt: Option<[u8; 32]>,
 		exec_config: &ExecConfig<T>,
 	) -> ContractResult<InstantiateReturnValue, BalanceOf<T>> {
+		if exec_config.is_dry_run.is_none() && Self::migrations_ongoing() {
+			return ContractResult {
+				result: Err(<Error<T>>::MigrationsOngoing.into()),
+				..Default::default()
+			};
+		}
 		let mut transaction_meter = match TransactionMeter::new(transaction_limits) {
 			Ok(transaction_meter) => transaction_meter,
 			Err(error) => return ContractResult { result: Err(error), ..Default::default() },
@@ -3122,6 +3177,7 @@ impl<T: Config> Pallet<T> {
 		code: Vec<u8>,
 		storage_deposit_limit: BalanceOf<T>,
 	) -> CodeUploadResult<BalanceOf<T>> {
+		Self::ensure_no_migration_ongoing()?;
 		let origin = T::UploadOrigin::ensure_origin(origin)?;
 
 		let bytecode_type = if code.starts_with(&polkavm_common::program::BLOB_MAGIC) {
@@ -3435,6 +3491,26 @@ impl<T: Config> Pallet<T> {
 			Ok(Origin::EthTransaction(signer)) => Ok(signer),
 			_ => Err(BadOrigin.into()),
 		}
+	}
+
+	/// Whether a multi-block migration is running.
+	///
+	/// This is the same condition under which the executive only accepts inherents, but it also
+	/// covers the work that reaches the pallet outside of an extrinsic, like XCM execution and
+	/// scheduled calls.
+	fn migrations_ongoing() -> bool {
+		use frame_support::migrations::MultiStepMigrator;
+
+		<T as frame_system::Config>::MultiBlockMigrator::ongoing()
+	}
+
+	/// Fail with [`Error::MigrationsOngoing`] while a multi-block migration is running.
+	///
+	/// A dispatchable calls it before any other state change, such as the authorizations
+	/// `eth_call` processes before it calls `bare_call`.
+	fn ensure_no_migration_ongoing() -> DispatchResult {
+		ensure!(!Self::migrations_ongoing(), <Error<T>>::MigrationsOngoing);
+		Ok(())
 	}
 
 	/// Ensure that the origin is neither a pre-compile nor a contract nor the zero address.

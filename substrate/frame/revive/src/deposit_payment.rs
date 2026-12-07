@@ -71,9 +71,17 @@ pub enum Funds<'a, AccountId> {
 pub trait Deposit<T: Config>: sealed::Sealed {
 	/// Whether this backend supports PGAS.
 	///
-	/// When `false`, the v4 multi-block migration's PGAS-related phases (steps 1 and 2)
-	/// are no-ops, since there is no PGAS asset to migrate native deposits over to.
+	/// When `false`, [`crate::migrations::native_to_pgas`] fails and the pallet's `try_state`
+	/// skips its deposit check, since there is no PGAS asset to convert native deposits to.
 	const SUPPORTS_PGAS: bool;
+
+	/// Whether the PGAS asset is registered. Always `true` for backends without PGAS support.
+	///
+	/// [`crate::migrations::native_to_pgas`] fails without it, and its `pre_upgrade` rejects a
+	/// state without it.
+	fn pgas_asset_exists() -> bool {
+		true
+	}
 
 	/// Set up the per-backend balance state of a new contract account.
 	///
@@ -143,7 +151,7 @@ pub trait Deposit<T: Config>: sealed::Sealed {
 	/// Burn the native currency held on `contract` under `reason` and replace it with the same
 	/// amount of PGAS, minted into `contract` and placed on hold under the same reason.
 	///
-	/// Only used by the v4 multi-block migration (see [`crate::migrations::v4`]) to move
+	/// Only used by the multi-block migration [`crate::migrations::native_to_pgas`] to move
 	/// pre-existing native storage deposits over to PGAS. Not part of the regular charge/refund
 	/// flow.
 	///
@@ -338,6 +346,11 @@ fn pallet_account<T: Config>() -> T::AccountId {
 /// PGAS-backed payment backend. Charges prefer PGAS and fall back to the native currency;
 /// refunds return native first (capped by [`NativeDepositOf`]) then `RefundPercent` of the
 /// PGAS portion, burning the rest.
+///
+/// A runtime that configures it lists [`crate::migrations::native_to_pgas::Migration`] in
+/// `pallet_migrations::Config::Migrations`, after the versioned migrations of this pallet, in the
+/// upgrade that configures it or a later one. The migration converts the native deposits paid
+/// before, which have no [`NativeDepositOf`] row, to PGAS.
 pub struct PGasDeposit<T, Mutator, Holder, Freezer, Id, RefundPercent>(
 	PhantomData<(T, Mutator, Holder, Freezer, Id, RefundPercent)>,
 );
@@ -363,6 +376,10 @@ where
 	RefundPercent: Get<Perbill>,
 {
 	const SUPPORTS_PGAS: bool = true;
+
+	fn pgas_asset_exists() -> bool {
+		<Mutator as fungibles::Inspect<T::AccountId>>::asset_exists(Id::get())
+	}
 
 	/// Mints one PGAS ED into `to`, so the account can subsequently receive PGAS deposits
 	/// without tripping the existential-deposit checks of the PGAS asset. The minted PGAS ED is
@@ -506,77 +523,84 @@ where
 	/// Bring a pre-existing contract up to the post-[`Self::init_contract`] invariant:
 	/// mint and freeze the PGAS ED if missing, then burn the native hold under `reason` and
 	/// replace it with the same amount of PGAS held on `contract`.
+	///
+	/// Runs in its own storage layer: [`crate::migrations::native_to_pgas`] only logs a failure,
+	/// so a partial swap (native burned, PGAS never minted) must roll back instead of being
+	/// committed.
 	fn migrate_native_to_pgas(
 		reason: HoldReason,
 		contract: &T::AccountId,
 		amount: BalanceOf<T>,
 	) -> DispatchResult {
-		let pgas_ed = <Mutator as fungibles::Inspect<T::AccountId>>::minimum_balance(Id::get());
-		let freeze_id = FreezeReason::PGasMinBalance.into();
-		if <Freezer as fungibles::freeze::Inspect<T::AccountId>>::balance_frozen(
-			Id::get(),
-			&freeze_id,
-			contract,
-		) < pgas_ed
-		{
-			if <Mutator as fungibles::Inspect<T::AccountId>>::balance(Id::get(), contract) < pgas_ed
+		frame_support::storage::with_storage_layer(|| {
+			let pgas_ed = <Mutator as fungibles::Inspect<T::AccountId>>::minimum_balance(Id::get());
+			let freeze_id = FreezeReason::PGasMinBalance.into();
+			if <Freezer as fungibles::freeze::Inspect<T::AccountId>>::balance_frozen(
+				Id::get(),
+				&freeze_id,
+				contract,
+			) < pgas_ed
 			{
-				<Mutator as fungibles::Mutate<T::AccountId>>::mint_into(
+				if <Mutator as fungibles::Inspect<T::AccountId>>::balance(Id::get(), contract) <
+					pgas_ed
+				{
+					<Mutator as fungibles::Mutate<T::AccountId>>::mint_into(
+						Id::get(),
+						contract,
+						pgas_ed,
+					)
+					.inspect_err(|err| {
+						log::debug!(
+							target: LOG_TARGET,
+							"Failed to mint PGAS ED for contract: {err:?}",
+						)
+					})?;
+				}
+				<Freezer as fungibles::freeze::Mutate<T::AccountId>>::set_freeze(
 					Id::get(),
+					&freeze_id,
 					contract,
 					pgas_ed,
 				)
 				.inspect_err(|err| {
 					log::debug!(
 						target: LOG_TARGET,
-						"Failed to mint PGAS ED for contract: {err:?}",
+						"Failed to freeze PGAS ED for contract: {err:?}",
 					)
 				})?;
 			}
-			<Freezer as fungibles::freeze::Mutate<T::AccountId>>::set_freeze(
-				Id::get(),
-				&freeze_id,
+
+			if amount.is_zero() {
+				return Ok(());
+			}
+
+			T::Currency::burn_held(
+				&reason.into(),
 				contract,
-				pgas_ed,
+				amount,
+				Precision::Exact,
+				Fortitude::Polite,
 			)
-			.inspect_err(|err| {
-				log::debug!(
-					target: LOG_TARGET,
-					"Failed to freeze PGAS ED for contract: {err:?}",
-				)
-			})?;
-		}
-
-		if amount.is_zero() {
-			return Ok(());
-		}
-
-		T::Currency::burn_held(
-			&reason.into(),
-			contract,
-			amount,
-			Precision::Exact,
-			Fortitude::Polite,
-		)
-		.inspect_err(
-			|err| log::debug!(target: LOG_TARGET, "Failed to burn held amount {amount:?}: {err:?}"),
-		)?;
-
-		<Mutator as fungibles::Mutate<T::AccountId>>::mint_into(Id::get(), contract, amount)
 			.inspect_err(
-				|err| log::debug!(target: LOG_TARGET, "Failed to mint to {contract:?} amount: {amount:?}: {err:?}"),
+				|err| log::debug!(target: LOG_TARGET, "Failed to burn held amount {amount:?}: {err:?}"),
 			)?;
 
-		<Holder as fungibles::MutateHold<T::AccountId>>::hold(
-			Id::get(),
-			&reason.into(),
-			contract,
-			amount,
-		)
-		.inspect_err(
-			|err| log::debug!(target: LOG_TARGET, "Failed to hold amount in {contract:?}: {amount:?}: {err:?}"),
-		)?;
-		Ok(())
+			<Mutator as fungibles::Mutate<T::AccountId>>::mint_into(Id::get(), contract, amount)
+				.inspect_err(
+					|err| log::debug!(target: LOG_TARGET, "Failed to mint to {contract:?} amount: {amount:?}: {err:?}"),
+				)?;
+
+			<Holder as fungibles::MutateHold<T::AccountId>>::hold(
+				Id::get(),
+				&reason.into(),
+				contract,
+				amount,
+			)
+			.inspect_err(
+				|err| log::debug!(target: LOG_TARGET, "Failed to hold amount in {contract:?}: {amount:?}: {err:?}"),
+			)?;
+			Ok(())
+		})
 	}
 }
 
