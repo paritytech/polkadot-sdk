@@ -1006,11 +1006,9 @@ fn a_round_before_block_one_is_imported(
 	let root2 =
 		sender.author(vec![(ack(US), vec![register(1).encode()]), (channel(US), payloads(1, 2))]);
 	block_on(receiver.on_root(source(), root2, &wants));
+	assert!(receiver.is_settled(&source(), &root2, &wants));
 	chain.number += 1;
 	block_on(receiver.on_block(1, 0, 1, false, first.clone()));
-	// The next relay block has the same root: settled, so block 1 is not bound under it.
-	block_on(receiver.on_root(source(), root2, &chain.wants()));
-	assert!(receiver.is_settled(&source(), &root2, &chain.wants()));
 	(first, root1, root2)
 }
 
@@ -1020,6 +1018,15 @@ fn a_bundle_straddling_a_new_root_lifts_to_one_root() {
 	let receiver = receiver(&sender, Budget::default());
 	let mut chain = Chain::default();
 	let (first, _, root2) = a_round_before_block_one_is_imported(&sender, &receiver, &mut chain);
+	let wants = chain.wants();
+	assert!(!receiver.is_settled(&source(), &root2, &wants));
+	block_on(receiver.on_root(source(), root2, &wants));
+	assert_requires(&receiver, std::slice::from_ref(&first), root2);
+	assert!(receiver.is_settled(&source(), &root2, &wants));
+
+	let requests = sender.log.lock().len();
+	block_on(receiver.on_root(source(), root2, &wants));
+	assert_eq!(sender.log.lock().len(), requests);
 
 	// Block 2 of the same bundle consumes the channel under root 2; the register is read once per
 	// bundle. Block 1's register read is bound under root 2 as well.
@@ -1028,6 +1035,31 @@ fn a_bundle_straddling_a_new_root_lifts_to_one_root() {
 	let second = chain.import(&receiver, &data);
 	assert_eq!(chain.frontier.leaf_count(), 2);
 	assert_requires(&receiver, &[first, second], root2);
+}
+
+#[test]
+fn same_count_sibling_ack_reads_bind_on_their_respective_forks() {
+	let sender = Sender::new();
+	let receiver = receiver(&sender, Budget::default());
+	let stream = ack(US);
+	let wants = lanes(0, true);
+	let mut forks = Vec::new();
+	for tag in [1, 2] {
+		sender.fork_at(0, Model::default());
+		let payloads = [register(tag).encode(), register(tag + 1).encode()];
+		let root = sender.author(vec![(stream, payloads.to_vec())]);
+		let interval =
+			Interval { start: MmrFrontier::new().root(), end: frontier_at(&payloads, 1) };
+		let record =
+			ConsumptionRecord { entries: BTreeMap::from([(source(), vec![(stream, interval)])]) };
+		block_on(receiver.on_block(tag, 0, 1, false, record.clone()));
+		forks.push((root, record));
+	}
+
+	for (root, record) in forks {
+		block_on(receiver.on_root(source(), root, &wants));
+		assert_requires(&receiver, &[record], root);
+	}
 }
 
 #[test]

@@ -153,14 +153,25 @@ impl<H: Copy + Eq + StdHash> State<H> {
 		None
 	}
 
-	/// The `(stream, leaf count)` endpoints of `source` in live blocks, with their frontiers.
-	fn live_endpoints(&self, source: &ParaId) -> BTreeMap<(StreamId, u64), MmrFrontier> {
+	fn live_endpoints(&self, source: ParaId) -> impl Iterator<Item = (StreamId, &MmrFrontier)> {
 		self.live
 			.values()
-			.filter_map(|block| block.record.entries.get(source))
+			.filter_map(move |block| block.record.entries.get(&source))
 			.flatten()
-			.map(|(stream, interval)| ((*stream, interval.end.leaf_count()), interval.end.clone()))
-			.collect()
+			.map(|(stream, interval)| (*stream, &interval.end))
+	}
+
+	fn unbound_endpoints(
+		&self,
+		source: ParaId,
+		root: StreamsRoot,
+	) -> impl Iterator<Item = (StreamId, &MmrFrontier)> {
+		let pool = self.sources.get(&source);
+		// Sibling blocks can reach the same leaf count with different peaks.
+		let mut seen = BTreeSet::new();
+		self.live_endpoints(source)
+			.filter(move |(stream, end)| seen.insert((*stream, end.leaf_count(), end.peaks())))
+			.filter(move |(stream, end)| !pool.is_some_and(|p| lifts_to(p, stream, end, &root)))
 	}
 }
 
@@ -266,8 +277,7 @@ where
 		})
 	}
 
-	/// Whether everything `wants` names has been fetched under `root`, `source`'s newest root: the
-	/// last round had no failed fetch, and the pool holds every channel's payloads from its cursor.
+	/// A settled root covers the current watches and can prove every live block's endpoint.
 	pub fn is_settled(&self, source: &ParaId, root: &StreamsRoot, wants: &SourceWants) -> bool {
 		let state = self.state.lock();
 		let Some(pool) = state.sources.get(source) else { return false };
@@ -278,7 +288,7 @@ where
 				pool.heads.get(&stream).is_some_and(|head| head.under == *root)
 			}) && wants.channels.iter().all(|(id, stored)| {
 			covers(pool, &id.sender_data_stream(self.us).1, stored.leaf_count())
-		})
+		}) && state.unbound_endpoints(*source, *root).next().is_none()
 	}
 
 	/// `root` is `source`'s newest included root: fetch under it what `wants` names, and bind the
@@ -365,18 +375,13 @@ where
 			}
 		}
 
-		let unbound: Vec<_> = {
-			let state = self.state.lock();
-			let pool = state.sources.get(&source);
-			state
-				.live_endpoints(&source)
-				.into_iter()
-				.filter(|((stream, count), _)| {
-					pool.and_then(|pool| pool.binding(stream, *count, &root)).is_none()
-				})
-				.collect()
-		};
-		for ((stream, _), endpoint) in unbound {
+		let unbound: Vec<_> = self
+			.state
+			.lock()
+			.unbound_endpoints(source, root)
+			.map(|(stream, end)| (stream, end.clone()))
+			.collect();
+		for (stream, endpoint) in unbound {
 			settled &= self.fetch_binding(source, stream, &endpoint, root).await;
 		}
 
@@ -836,7 +841,10 @@ where
 		}
 		let sources: Vec<ParaId> = state.sources.keys().copied().collect();
 		for source in sources {
-			let live = state.live_endpoints(&source);
+			let live = state
+				.live_endpoints(source)
+				.map(|(stream, end)| ((stream, end.leaf_count()), end.clone()))
+				.collect();
 			let cursors = finalized.sources.get(&source).map(|wants| self.cursors(wants));
 			if let Some(pool) = state.sources.get_mut(&source) {
 				pool.retain_endpoints(&live, &cursors.unwrap_or_default());
