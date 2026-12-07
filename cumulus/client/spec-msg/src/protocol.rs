@@ -80,7 +80,7 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Response bytes handed to the network and not yet sent, across all peers. A response waits in
 /// the network until the peer reads it or the request times out, so peers that do not read could
-/// otherwise pin many full responses. Beyond it requests are refused.
+/// otherwise pin many full responses.
 const MAX_IN_FLIGHT_BYTES: usize = 64 * 1024 * 1024;
 
 /// How long a response counts as in flight when the network never reports it sent or dropped.
@@ -133,22 +133,35 @@ struct InboundQueue {
 }
 
 impl InboundQueue {
-	/// Queue `request`, or hand it back when either queue limit is reached.
-	fn push(&mut self, request: IncomingRequest) -> Result<(), IncomingRequest> {
-		if self.queued >= INBOUND_QUEUE_SIZE {
-			return Err(request);
+	/// Return the request to refuse, either the newcomer or the tail of a longer peer queue.
+	fn push(&mut self, request: IncomingRequest) -> Option<IncomingRequest> {
+		let waiting = self.per_peer.get(&request.peer).map_or(0, VecDeque::len);
+		if waiting >= MAX_QUEUED_PER_PEER {
+			return Some(request);
 		}
+		let displaced = if self.queued == INBOUND_QUEUE_SIZE {
+			// A difference of one would only swap the two queue lengths.
+			let Some(longest) = self
+				.per_peer
+				.values_mut()
+				.max_by_key(|q| q.len())
+				.filter(|q| q.len() > waiting + 1)
+			else {
+				return Some(request);
+			};
+			self.queued -= 1;
+			longest.pop_back()
+		} else {
+			None
+		};
 		let queue = self.per_peer.entry(request.peer).or_default();
-		if queue.len() >= MAX_QUEUED_PER_PEER {
-			return Err(request);
-		}
 		// A peer is in the rotation exactly while its queue is non-empty and it is not held.
 		if queue.is_empty() && !self.held.contains(&request.peer) {
 			self.rotation.push_back(request.peer);
 		}
 		queue.push_back(request);
 		self.queued += 1;
-		Ok(())
+		displaced
 	}
 
 	/// Take the oldest request of the next peer in the rotation, and hold that peer.
@@ -211,8 +224,8 @@ fn respond(
 /// as a blocking task.
 ///
 /// A peer has at most one response in flight (served, not yet sent); its other requests wait in
-/// its queue. Requests that would take the responses in flight past `MAX_IN_FLIGHT_BYTES` are
-/// refused.
+/// its queue. The next request waits for room for a maximum-size response before reading the
+/// archive.
 pub async fn run_request_handler<H, S>(
 	archive: Arc<RwLock<Archive<H, S>>>,
 	requests: async_channel::Receiver<IncomingRequest>,
@@ -241,14 +254,14 @@ async fn serve<H, S>(
 			in_flight_bytes -= bytes;
 			queue.release(peer);
 		}
-		while !closed {
-			match requests.try_recv() {
-				Ok(request) => admit(&mut queue, request),
-				Err(async_channel::TryRecvError::Empty) => break,
-				Err(async_channel::TryRecvError::Closed) => closed = true,
-			}
+		// New arrivals must not keep an already queued peer from getting its turn.
+		for _ in 0..requests.len() {
+			let Ok(request) = requests.try_recv() else { break };
+			admit(&mut queue, request);
 		}
-		let Some(IncomingRequest { peer, payload, pending_response }) = queue.pop() else {
+		let remaining = limits.max_bytes - in_flight_bytes;
+		let next_request = if remaining >= MAX_RESPONSE_SIZE as usize { queue.pop() } else { None };
+		let Some(IncomingRequest { peer, payload, pending_response }) = next_request else {
 			if closed && queue.is_empty() {
 				return;
 			}
@@ -271,26 +284,12 @@ async fn serve<H, S>(
 			queue.release(peer);
 			continue;
 		}
-		let response = match answer(&archive.read(), &payload) {
-			Some(response) if in_flight_bytes + response.len() <= limits.max_bytes => response,
-			Some(response) => {
-				log::debug!(
-					target: LOG_TARGET,
-					"Refused a spec-msg fetch request from {peer}: {} response bytes in flight, \
-					 {} more would pass the cap",
-					in_flight_bytes,
-					response.len(),
-				);
-				respond(peer, pending_response, Err(()), None);
-				queue.release(peer);
-				continue;
-			},
-			None => {
-				log::debug!(target: LOG_TARGET, "Refused a spec-msg fetch request from {peer}");
-				respond(peer, pending_response, Err(()), None);
-				queue.release(peer);
-				continue;
-			},
+		let Some(response) = answer(&archive.read(), &payload).filter(|r| r.len() <= remaining)
+		else {
+			log::debug!(target: LOG_TARGET, "Refused a spec-msg fetch request from {peer}");
+			respond(peer, pending_response, Err(()), None);
+			queue.release(peer);
+			continue;
 		};
 		let bytes = response.len();
 		log::debug!(
@@ -318,7 +317,7 @@ async fn serve<H, S>(
 }
 
 fn admit(queue: &mut InboundQueue, request: IncomingRequest) {
-	if let Err(IncomingRequest { peer, pending_response, .. }) = queue.push(request) {
+	if let Some(IncomingRequest { peer, pending_response, .. }) = queue.push(request) {
 		log::debug!(target: LOG_TARGET, "Refused a spec-msg fetch request from {peer}: queue full");
 		respond(peer, pending_response, Err(()), None);
 	}
@@ -328,10 +327,22 @@ fn admit(queue: &mut InboundQueue, request: IncomingRequest) {
 mod tests {
 	use super::*;
 	use crate::{
-		tests::{channel, import, messages, Model, TestArchive},
+		tests::{channel, import, messages, Model},
 		MemoryStore,
 	};
 	use futures::{executor::LocalPool, task::LocalSpawnExt};
+	use std::sync::atomic::{AtomicUsize, Ordering};
+
+	struct Counting(MemoryStore, AtomicUsize);
+	impl ArchiveStore for Counting {
+		fn get(&self, key: &[u8]) -> Option<Vec<u8>> {
+			self.1.fetch_add(1, Ordering::SeqCst);
+			self.0.get(key)
+		}
+		fn commit(&self, batch: crate::store::Batch) -> Result<(), String> {
+			self.0.commit(batch)
+		}
+	}
 
 	type Response = oneshot::Receiver<OutgoingResponse>;
 
@@ -341,8 +352,8 @@ mod tests {
 	}
 
 	/// An archive with eight 1 KiB sends, and a request for them.
-	fn archive_and_request() -> (Arc<RwLock<TestArchive>>, Vec<u8>) {
-		let mut archive = TestArchive::open(Arc::new(MemoryStore::default()));
+	fn archive_and_request<S: ArchiveStore>(store: S) -> (Arc<RwLock<Archive<u64, S>>>, Vec<u8>) {
+		let mut archive = Archive::open(store);
 		let stream = channel(2000);
 		let sends = vec![(stream, vec![vec![7; 1024]; 8])];
 		let root = import(&mut archive, &mut Model::default(), 1, sends);
@@ -356,6 +367,7 @@ mod tests {
 
 	/// [`serve`] on a local pool.
 	struct Handler {
+		store: Arc<Counting>,
 		pool: LocalPool,
 		requests: async_channel::Sender<IncomingRequest>,
 		payload: Vec<u8>,
@@ -363,11 +375,12 @@ mod tests {
 
 	impl Handler {
 		fn new(limits: InFlightLimits) -> Self {
-			let (archive, payload) = archive_and_request();
+			let store = Arc::new(Counting(MemoryStore::default(), AtomicUsize::new(0)));
+			let (archive, payload) = archive_and_request(store.clone());
 			let (requests, inbound) = async_channel::bounded(16);
 			let pool = LocalPool::new();
 			pool.spawner().spawn_local(serve(archive, inbound, limits)).unwrap();
-			Self { pool, requests, payload }
+			Self { pool, requests, payload, store }
 		}
 
 		/// `peer` sends a request; run until nothing can progress.
@@ -384,9 +397,9 @@ mod tests {
 		let (a, b) = (PeerId::random(), PeerId::random());
 		let mut queue = InboundQueue::default();
 		for _ in 0..4 {
-			assert!(queue.push(request(a, vec![]).0).is_ok());
+			assert!(queue.push(request(a, vec![]).0).is_none());
 		}
-		assert!(queue.push(request(b, vec![]).0).is_ok());
+		assert!(queue.push(request(b, vec![]).0).is_none());
 
 		let order: Vec<_> = std::iter::from_fn(|| {
 			let request = queue.pop()?;
@@ -401,11 +414,11 @@ mod tests {
 	fn a_held_peer_is_out_of_the_rotation_until_released() {
 		let (a, b) = (PeerId::random(), PeerId::random());
 		let mut queue = InboundQueue::default();
-		queue.push(request(a, vec![]).0).unwrap();
+		assert!(queue.push(request(a, vec![]).0).is_none());
 		assert_eq!(queue.pop().map(|r| r.peer), Some(a));
 		// Requests of the held peer queue up but are not taken.
-		queue.push(request(a, vec![]).0).unwrap();
-		queue.push(request(b, vec![]).0).unwrap();
+		assert!(queue.push(request(a, vec![]).0).is_none());
+		assert!(queue.push(request(b, vec![]).0).is_none());
 		assert_eq!(queue.pop().map(|r| r.peer), Some(b));
 		assert!(queue.pop().is_none());
 		queue.release(a);
@@ -440,14 +453,55 @@ mod tests {
 	fn the_total_queue_is_capped_across_peers() {
 		let mut queue = InboundQueue::default();
 		for _ in 0..INBOUND_QUEUE_SIZE {
-			queue.push(request(PeerId::random(), vec![]).0).unwrap();
+			assert!(queue.push(request(PeerId::random(), vec![]).0).is_none());
 		}
 
 		let peer = PeerId::random();
-		assert!(queue.push(request(peer, vec![]).0).is_err());
+		assert!(queue.push(request(peer, vec![]).0).is_some());
 		assert!(!queue.per_peer.contains_key(&peer));
 		assert!(queue.pop().is_some());
-		assert!(queue.push(request(peer, vec![]).0).is_ok());
+		assert!(queue.push(request(peer, vec![]).0).is_none());
+	}
+
+	#[test]
+	fn a_full_queue_makes_room_for_a_less_represented_peer() {
+		let mut queue = InboundQueue::default();
+		let (a, b) = (PeerId::random(), PeerId::random());
+		for position in 0..3 {
+			admit(&mut queue, request(a, vec![position]).0);
+		}
+		let (tail, mut displaced) = request(a, vec![3]);
+		admit(&mut queue, tail);
+		admit(&mut queue, request(b, vec![0]).0);
+		for _ in queue.queued..INBOUND_QUEUE_SIZE {
+			admit(&mut queue, request(PeerId::random(), vec![]).0);
+		}
+
+		let (incoming, mut accepted) = request(b, vec![1]);
+		admit(&mut queue, incoming);
+		assert!(answered(&mut accepted).is_none());
+		assert_eq!(answered(&mut displaced).unwrap().result, Err(()));
+		let (incoming, mut refused) = request(b, vec![2]);
+		admit(&mut queue, incoming);
+		assert_eq!(
+			answered(&mut refused).unwrap().result,
+			Err(()),
+			"swapping queue lengths buys nothing"
+		);
+		assert_eq!(queue.queued, INBOUND_QUEUE_SIZE);
+
+		let mut served = Vec::new();
+		let mut total = 0;
+		while let Some(next) = queue.pop() {
+			if next.peer == a || next.peer == b {
+				served.push((next.peer, next.payload[0]));
+			}
+			queue.release(next.peer);
+			total += 1;
+		}
+		assert_eq!(served, [(a, 0), (b, 0), (a, 1), (b, 1), (a, 2)]);
+		assert_eq!(total, INBOUND_QUEUE_SIZE);
+		assert!(queue.is_empty());
 	}
 
 	#[test]
@@ -513,27 +567,41 @@ mod tests {
 
 	#[test]
 	fn response_bytes_in_flight_are_capped_across_peers() {
-		let (archive, payload) = archive_and_request();
-		let size = answer(&archive.read(), &payload).unwrap().len();
-		assert!(size > 8 * 1024);
-		let mut handler =
-			Handler::new(InFlightLimits { max_bytes: 2 * size, ..Default::default() });
-		let peers: Vec<_> = (0..3).map(|_| PeerId::random()).collect();
-		let mut answers = peers.iter().map(|peer| {
-			let mut response = handler.request(*peer);
-			answered(&mut response).expect("answered at once")
+		let mut handler = Handler::new(InFlightLimits {
+			max_bytes: MAX_RESPONSE_SIZE as usize + 1024,
+			..Default::default()
 		});
-		// Two responses fill the cap and are never reported sent; the third peer is refused.
-		let (first, second) = (answers.next().unwrap(), answers.next().unwrap());
-		assert!(first.result.is_ok() && second.result.is_ok());
-		assert_eq!(answers.next().unwrap().result, Err(()));
-		drop(answers);
+		// An unknown root has a small encoded error response.
+		let small =
+			messages(channel(2000), 0, polkadot_primitives::StreamsRoot(Default::default()), 0)
+				.encode();
+		let (incoming, mut response) = request(PeerId::random(), small);
+		handler.requests.try_send(incoming).unwrap();
+		handler.pool.run_until_stalled();
+		let small = answered(&mut response).unwrap();
+		assert!(small.result.as_ref().unwrap().len() < 1024);
+		let large = answered(&mut handler.request(PeerId::random())).unwrap();
+		assert!(large.result.as_ref().unwrap().len() > 1024);
 
-		// One is sent: room for one more.
+		let reads = handler.store.1.load(Ordering::SeqCst);
+		let mut first = handler.request(PeerId::random());
+		let mut second = handler.request(PeerId::random());
+		assert!(handler.requests.is_empty(), "still admitting requests");
+		assert!(answered(&mut first).is_none() && answered(&mut second).is_none());
+
+		small.sent_feedback.unwrap().send(()).unwrap();
+		handler.pool.run_until_stalled();
+		assert!(answered(&mut first).is_none());
+		assert_eq!(handler.store.1.load(Ordering::SeqCst), reads);
+
+		large.sent_feedback.unwrap().send(()).unwrap();
+		handler.pool.run_until_stalled();
+		let first = answered(&mut first).expect("the first waiting peer keeps its turn");
+		assert!(first.result.is_ok());
+		assert!(answered(&mut second).is_none());
 		first.sent_feedback.unwrap().send(()).unwrap();
 		handler.pool.run_until_stalled();
-		let mut again = handler.request(peers[2]);
-		assert!(answered(&mut again).expect("answered").result.is_ok());
+		assert!(answered(&mut second).unwrap().result.is_ok());
 	}
 
 	#[test]
@@ -585,7 +653,7 @@ mod tests {
 
 	#[test]
 	fn the_handler_returns_once_the_channel_is_closed_and_drained() {
-		let (archive, payload) = archive_and_request();
+		let (archive, payload) = archive_and_request(Arc::new(MemoryStore::default()));
 		let (tx, rx) = async_channel::bounded(16);
 		let (incoming, response) = request(PeerId::random(), payload);
 		tx.try_send(incoming).unwrap();
@@ -596,45 +664,19 @@ mod tests {
 
 	#[test]
 	fn a_request_the_network_dropped_is_not_answered() {
-		use std::sync::atomic::{AtomicUsize, Ordering};
-		struct Counting(MemoryStore, AtomicUsize);
-		impl ArchiveStore for Counting {
-			fn get(&self, key: &[u8]) -> Option<Vec<u8>> {
-				self.1.fetch_add(1, Ordering::SeqCst);
-				self.0.get(key)
-			}
-			fn commit(&self, batch: crate::store::Batch) -> Result<(), String> {
-				self.0.commit(batch)
-			}
-		}
-		let store = Arc::new(Counting(MemoryStore::default(), AtomicUsize::new(0)));
-		let mut archive = Archive::<u64, _>::open(store.clone());
-		let stream = channel(2000);
-		let sends = vec![(stream, vec![vec![7; 1024]; 8])];
-		let root = Model::default().send(&sends);
-		archive.import_block(1, 0, 1, 0, sends, Some(root)).unwrap();
-		let payload = messages(stream, 0, root, u32::MAX).encode();
-
-		let (requests, inbound) = async_channel::bounded(64);
-		let mut pool = LocalPool::new();
-		pool.spawner()
-			.spawn_local(serve(Arc::new(RwLock::new(archive)), inbound, InFlightLimits::default()))
-			.unwrap();
+		let mut handler = Handler::new(InFlightLimits::default());
 		let peer = PeerId::random();
-		let (incoming, mut first) = request(peer, payload.clone());
-		requests.try_send(incoming).unwrap();
-		pool.run_until_stalled();
-		let mut first = answered(&mut first).expect("served");
-		// Ten more wait behind it, and the network gives up on them.
+		let mut first = answered(&mut handler.request(peer)).expect("served");
 		for _ in 0..10 {
-			let (incoming, response) = request(peer, payload.clone());
-			requests.try_send(incoming).unwrap();
-			drop(response);
+			drop(handler.request(peer));
 		}
-		pool.run_until_stalled();
-		let reads = store.1.load(Ordering::SeqCst);
+		let reads = handler.store.1.load(Ordering::SeqCst);
 		first.sent_feedback.take().unwrap().send(()).unwrap();
-		pool.run_until_stalled();
-		assert_eq!(store.1.load(Ordering::SeqCst), reads, "no archive reads for dropped requests");
+		handler.pool.run_until_stalled();
+		assert_eq!(
+			handler.store.1.load(Ordering::SeqCst),
+			reads,
+			"no archive reads for dropped requests"
+		);
 	}
 }
