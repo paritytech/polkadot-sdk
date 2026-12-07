@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796635675996,
+  "lastUpdate": 1796643296512,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -156599,6 +156599,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2784421309,
             "range": "± 37635502",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "daiagi@gmail.com",
+            "name": "Baruch (Luke) Fishman",
+            "username": "daiagi"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "2d28460eaf873d6a558317463fb5a570896adb3e",
+          "message": "xcm: fee traders handle a zero fee or refund (#13964)\n\n`FixedRateOfFungible::refund_weight` panics in debug builds when the\nrefund is worth less than one unit, and puts a `Fungible(0)` entry into\nholding in release builds.\n\n- `FixedRateOfFungible`: `quote_weight` builds `Fungible(amount)`\ndirectly, so a 0 quote no longer hits the `debug_assert` in\n`From<u128>`, and `refund_weight` returns `None` for a 0 quote.\n- `UsingComponents` and `TakeFirstAssetTrader` return the payment\nuntouched on a 0 fee.\n- `TakeFirstAssetTrader::quote_weight` returns a 0 quote instead of\npanicking in debug builds.\n\n---------\n\nCo-authored-by: Adrian Catangiu <adrian@parity.io>",
+          "timestamp": "2026-12-07T10:05:45Z",
+          "tree_id": "54b30d22c7be56f8c20244fb4959d633b11e51d5",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/2d28460eaf873d6a558317463fb5a570896adb3e"
+        },
+        "date": 1796643264638,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19369688,
+            "range": "± 264107",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 19716973,
+            "range": "± 128299",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21158710,
+            "range": "± 102432",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 25277841,
+            "range": "± 156055",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 57272051,
+            "range": "± 680232",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 334687899,
+            "range": "± 5375955",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2370119549,
+            "range": "± 68107260",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 16577504,
+            "range": "± 53965",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 16665984,
+            "range": "± 54890",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 17296616,
+            "range": "± 70587",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 21875383,
+            "range": "± 71529",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 57716460,
+            "range": "± 413963",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 340318574,
+            "range": "± 3681506",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2663590646,
+            "range": "± 56524349",
             "unit": "ns/iter"
           }
         ]
