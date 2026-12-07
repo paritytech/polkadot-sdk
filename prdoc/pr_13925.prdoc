@@ -10,12 +10,17 @@ doc:
     other panic in `litep2p` still prints the full report and terminates the node.
 
     `sp-panic-handler` gains `abort_on_unwind` for running code this way.
+
+    `sc-network*` receive major bumps due to required litep2p upgrade.
 crates:
 - name: sc-network
   bump: major
+  validate: false
 - name: sc-network-types
   bump: major
+  validate: false
 - name: sc-network-bitswap
   bump: major
+  validate: false
 - name: sp-panic-handler
   bump: minor
