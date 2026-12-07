@@ -39,4 +39,15 @@ contract AccountHolder {
     function die(address payable beneficiary) external {
         selfdestruct(beneficiary);
     }
+
+    /// Call `target` with `data` as this contract. If the call fails, this call reverts with the
+    /// data the failed call returned.
+    function forward(address target, bytes calldata data) external {
+        (bool ok, bytes memory returnData) = target.call(data);
+        if (!ok) {
+            assembly {
+                revert(add(returnData, 0x20), mload(returnData))
+            }
+        }
+    }
 }

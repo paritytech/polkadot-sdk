@@ -47,7 +47,7 @@ use crate::{
 };
 use alloy_core::{
 	primitives::{Address, Bytes, U256},
-	sol_types::{SolCall, SolConstructor},
+	sol_types::{Revert, SolCall, SolConstructor, SolError},
 };
 use codec::Encode;
 use frame_support::{
@@ -65,8 +65,10 @@ use frame_support::{
 	},
 };
 use pallet_revive_fixtures::{
-	AccountHolder, AccountHolderFactory, ConstructorCalls, FixtureType, compile_module_with_type,
+	AccountHolder, AccountHolderFactory, ConstructorCalls, ConstructorCallsFactory, FixtureType,
+	compile_module_with_type,
 };
+use pallet_revive_uapi::{SYSTEM_PRECOMPILE_ADDR, precompiles::system::ISystem};
 use pretty_assertions::assert_eq;
 use sp_runtime::{AccountId32, DispatchError, TokenError};
 use test_case::{test_case, test_matrix};
@@ -1016,69 +1018,119 @@ fn dispatch(call: RuntimeCall) -> Bytes {
 	INoInfo::callRuntimeCall { call: call.encode().into() }.abi_encode().into()
 }
 
-/// Deploy `ConstructorCalls` from ALICE with `value`. Its constructor dispatches `calls` as the
-/// new contract and then runs `SELFDESTRUCT`.
-fn deploy_calling_and_dying(
-	fixture_type: FixtureType,
-	value: u128,
-	calls: Vec<RuntimeCall>,
-) -> Contract<Test> {
-	let (code, _) = compile_module_with_type("ConstructorCalls", fixture_type).unwrap();
-	let target = Address::from(<NoInfo<Test> as Precompile>::MATCHER.base_address());
-	let output = builder::bare_instantiate(Code::Upload(code))
-		.native_value(value)
-		.constructor_data(
-			ConstructorCalls::constructorCall {
-				target,
-				calls: calls.into_iter().map(dispatch).collect(),
-				die: true,
-				beneficiary: DJANGO_ADDR.0.into(),
-			}
-			.abi_encode(),
-		)
-		.build_and_unwrap_result();
-	assert!(!output.result.did_revert());
-	Contract { addr: output.addr, account_id: account_of(&output.addr) }
+/// The address of the `NoInfo` precompile, through which a contract dispatches runtime calls.
+fn runtime_call_precompile() -> Address {
+	Address::from(<NoInfo<Test> as Precompile>::MATCHER.base_address())
+}
+
+/// The runtime call with which a contract lets the test pallet hold `amount` of its balance. The
+/// hold gives the account of the contract a consumer reference.
+fn hold(amount: u128) -> RuntimeCall {
+	RuntimeCall::Dummy(pallet_dummy::Call::hold_foreign { amount })
+}
+
+/// What the test pallet holds on `account`.
+fn foreign_hold(account: &AccountId32) -> u128 {
+	get_balance_on_hold(&pallet_dummy::HoldReason::Foreign.into(), account)
+}
+
+/// Constructor data of a `ConstructorCalls` that dispatches `calls` as the new contract and then
+/// runs `SELFDESTRUCT`.
+fn calling_and_dying(calls: Vec<RuntimeCall>) -> Vec<u8> {
+	ConstructorCalls::constructorCall {
+		target: runtime_call_precompile(),
+		calls: calls.into_iter().map(dispatch).collect(),
+		die: true,
+		beneficiary: DJANGO_ADDR.0.into(),
+	}
+	.abi_encode()
+}
+
+/// Call data that makes an `AccountHolderFactory` create a contract with `value` and lets the
+/// new contract make `calls`, each to its target. If `delete_first` is set, the new contract
+/// runs `SELFDESTRUCT` before it makes them.
+fn create_and_forward(value: u128, delete_first: bool, calls: Vec<(Address, Vec<u8>)>) -> Vec<u8> {
+	let (targets, data): (Vec<_>, Vec<_>) =
+		calls.into_iter().map(|(target, data)| (target, Bytes::from(data))).unzip();
+	AccountHolderFactory::createAndForwardCall {
+		value: evm(value),
+		beneficiary: DJANGO_ADDR.0.into(),
+		deleteFirst: delete_first,
+		targets,
+		data,
+	}
+	.abi_encode()
+}
+
+/// What another pallet holds on the account of a new contract when the contract asks for its
+/// deletion.
+#[derive(Clone, Copy, PartialEq)]
+enum Held {
+	/// Nothing: no other pallet depends on the account.
+	Nothing,
+	/// The value the contract was created with. The ED stays free balance.
+	Value,
+	/// The whole balance of the account, its ED included.
+	Everything,
+}
+
+impl Held {
+	/// The amount that is held on a contract which was created with `value`.
+	fn amount(self, value: u128) -> u128 {
+		match self {
+			Held::Nothing => 0,
+			Held::Value => value,
+			Held::Everything => ED + value,
+		}
+	}
 }
 
 /// Another pallet can depend on a contract account: here it holds part of the balance, which
-/// gives the account a consumer reference. If the free balance left on the account still
-/// provides for it, the contract is deleted and the account stays in place as a plain account
-/// with its ED. If only the provider reference of the pallet is left to back the other pallet's
-/// consumer reference, the pallet cannot take it back, and the contract is not deleted: it stays
-/// as a whole, with its code, its deposit and its reference.
-#[test_matrix([FixtureType::Solc, FixtureType::Resolc], [false, true])]
-fn contract_is_only_deleted_if_its_account_can_be_released(
+/// gives the account a consumer reference. As long as the free balance left on the account
+/// provides for it, the contract can delete itself. The account then stays in place as a plain
+/// account with its ED and the hold.
+///
+/// If the other pallet holds the whole balance, only the provider reference of the pallet backs
+/// the consumer reference, and the pallet could not take it back when it deletes the contract.
+/// `SELFDESTRUCT` fails with `AccountInUse` then, and with it the constructor that runs it:
+/// nothing is created, held, sent or charged.
+#[test_matrix([FixtureType::Solc, FixtureType::Resolc], [Held::Value, Held::Everything])]
+fn selfdestruct_fails_while_only_the_pallet_provides_for_an_account_in_use(
 	fixture_type: FixtureType,
-	hold_everything: bool,
+	held: Held,
 ) {
 	const VALUE: u128 = 10;
+	let (code, _) = compile_module_with_type("ConstructorCalls", fixture_type).unwrap();
 	ext(ED).execute_with(|| {
 		fund_accounts();
-		let foreign_hold = pallet_dummy::HoldReason::Foreign.into();
+		// Without a salt the address of the contract does not depend on its constructor data.
+		let instantiate = |calls: Vec<RuntimeCall>| {
+			builder::bare_instantiate(Code::Upload(code.clone()))
+				.native_value(VALUE)
+				.constructor_data(calling_and_dying(calls))
+				.salt(None)
+				.build()
+		};
+		let addr = without_commit(|| instantiate(vec![]).result.unwrap().addr);
+		let account = account_of(&addr);
 		let issuance_before = issuance();
 		let alice = || get_balance(&ALICE) + upload_deposits();
 		let alice_before = alice();
 		let django_before = get_balance(&DJANGO);
 
-		let amount = if hold_everything { ED + VALUE } else { VALUE };
-		let hold = RuntimeCall::Dummy(pallet_dummy::Call::hold_foreign { amount });
-		let Contract { addr, account_id: account } =
-			deploy_calling_and_dying(fixture_type, VALUE, vec![hold]);
+		let result = instantiate(vec![hold(held.amount(VALUE))]);
 
-		assert_eq!(get_balance_on_hold(&foreign_hold, &account), amount);
+		assert!(get_contract_checked(&addr).is_none());
 		assert_eq!(get_balance(&DJANGO), django_before, "nothing was left to send");
-		if hold_everything {
-			let info = get_contract_checked(&addr).expect("the contract is kept");
-			assert!(crate::PristineCode::<Test>::contains_key(info.code_hash));
-			assert_eq!(Balances::free_balance(&account), 0);
-			assert_eq!(storage_deposit_held(&account), info.storage_base_deposit());
-			// The pallet provides for the account, and both holds consume it.
-			assert_eq!(refs(&account), Refs { providers: 1, consumers: 1, sufficients: 1 });
-			assert_eq!(alice_before - alice(), ED + VALUE + info.storage_base_deposit());
+		if held == Held::Everything {
+			assert_err!(result.result, Error::<Test>::AccountInUse);
+			assert_eq!(refs(&account), NO_REFS);
+			assert!(!System::account_exists(&account));
+			assert_eq!(alice(), alice_before, "nothing is charged");
 		} else {
-			assert!(get_contract_checked(&addr).is_none(), "the contract is deleted");
+			assert_eq!(result.result.unwrap().addr, addr);
 			assert_eq!(Balances::free_balance(&account), ED, "the ED stays with the hold");
+			assert_eq!(foreign_hold(&account), VALUE);
 			assert_eq!(storage_deposit_held(&account), 0);
 			// The free balance provides for the account, and the other pallet's hold consumes
 			// it. The pallet took its reference back.
@@ -1086,11 +1138,448 @@ fn contract_is_only_deleted_if_its_account_can_be_released(
 			assert_eq!(alice_before - alice(), ED + VALUE);
 		}
 		assert_eq!(issuance(), issuance_before);
+	});
+}
 
-		// Once the other pallet lets go, the balance is free balance of the account again.
-		assert_ok!(Balances::release_all(&foreign_hold, &account, Precision::Exact));
-		assert_eq!(Balances::free_balance(&account), ED + VALUE);
-		assert_eq!(get_contract_checked(&addr).is_some(), hold_everything);
+/// A contract receives value and creates a contract with it. The new contract lets another
+/// pallet hold its whole balance and then runs `SELFDESTRUCT`. The opcode fails, and so does
+/// everything that led to it: the constructor, the creation, and the transfer of the value. If
+/// a contract sent the value, it sees the transfer fail and carries on.
+///
+/// If the other pallet leaves the ED on the new account, or holds nothing, the same transfer
+/// succeeds and the new contract is deleted.
+#[test_matrix(
+	[FixtureType::Solc, FixtureType::Resolc],
+	[false, true],
+	[Held::Nothing, Held::Value, Held::Everything]
+)]
+fn failed_selfdestruct_fails_the_transfer_that_led_to_it(
+	fixture_type: FixtureType,
+	through_contract: bool,
+	held: Held,
+) {
+	const VALUE: u128 = 10;
+	let (child_code, _) = compile_module_with_type("ConstructorCalls", fixture_type).unwrap();
+	let (receiver_code, _) =
+		compile_module_with_type("ConstructorCallsFactory", fixture_type).unwrap();
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let _ = holder_code(fixture_type);
+		let Contract { addr: sender, account_id: sender_account } =
+			deploy_factory(fixture_type, 1_000);
+		// A PolkaVM contract creates a contract from code that is stored already.
+		assert_ok!(Pallet::<Test>::upload_code(
+			RuntimeOrigin::signed(ALICE),
+			child_code,
+			BalanceOf::<Test>::MAX,
+		));
+		let calls = match held {
+			Held::Nothing => vec![],
+			_ => vec![dispatch(hold(held.amount(VALUE)))],
+		};
+		let Contract { addr: receiver, account_id: receiver_account } =
+			builder::bare_instantiate(Code::Upload(receiver_code))
+				.constructor_data(
+					ConstructorCallsFactory::constructorCall {
+						_target: runtime_call_precompile(),
+						_calls: calls,
+						_die: true,
+						_beneficiary: DJANGO_ADDR.0.into(),
+					}
+					.abi_encode(),
+				)
+				.build_and_unwrap_contract();
+		let child_addr = create1(&receiver, System::account_nonce(&receiver_account).into());
+		let child = account_of(&child_addr);
+		let issuance_before = issuance();
+		let alice = || get_balance(&ALICE) + upload_deposits();
+		let alice_before = alice();
+		let sender_before = get_balance(&sender_account);
+		let receiver_before = Balances::total_balance(&receiver_account);
+		let django_before = get_balance(&DJANGO);
+
+		let result = if through_contract {
+			builder::bare_call(sender).data(send(&receiver, VALUE)).build()
+		} else {
+			builder::bare_call(receiver).native_value(VALUE).build()
+		};
+		let output = result.result.unwrap();
+		let transferred = if through_contract {
+			assert!(!output.did_revert(), "the sending contract carries on");
+			AccountHolderFactory::sendCall::abi_decode_returns(&output.data).unwrap()
+		} else {
+			!output.did_revert()
+		};
+
+		assert_eq!(transferred, held != Held::Everything);
+		assert_eq!(
+			Balances::total_balance(&receiver_account),
+			receiver_before,
+			"the receiver keeps nothing"
+		);
+		assert!(get_contract_checked(&child_addr).is_none());
+		let sent = if transferred { VALUE } else { 0 };
+		let (from_alice, from_sender) = if through_contract { (0, sent) } else { (sent, 0) };
+		assert_eq!(sender_before - get_balance(&sender_account), from_sender);
+		match held {
+			Held::Everything => {
+				assert_eq!(refs(&child), NO_REFS);
+				assert!(!System::account_exists(&child));
+				assert_eq!(result.storage_deposit, StorageDeposit::Charge(0));
+				assert_eq!(get_balance(&DJANGO), django_before, "nothing is sent");
+				assert_eq!(alice(), alice_before, "nothing is charged");
+			},
+			Held::Value => {
+				// The new contract is deleted. Its account stays with the ED and the hold.
+				assert_eq!(Balances::free_balance(&child), ED);
+				assert_eq!(foreign_hold(&child), VALUE);
+				assert_eq!(refs(&child), Refs { providers: 1, consumers: 1, sufficients: 1 });
+				assert_eq!(get_balance(&DJANGO), django_before, "nothing was left to send");
+				assert_eq!(alice_before - alice(), ED + from_alice);
+			},
+			Held::Nothing => {
+				assert_eq!(refs(&child), NO_REFS);
+				assert!(!System::account_exists(&child));
+				assert_eq!(get_balance(&DJANGO) - django_before, VALUE);
+				assert_eq!(alice_before - alice(), from_alice, "the origin gets the ED back");
+			},
+		}
+		assert_eq!(issuance(), issuance_before);
+	});
+}
+
+/// The same for a contract that asks for its deletion in a call after the one that created it,
+/// with `SELFDESTRUCT` or through the system precompile: it fails if another pallet holds the
+/// whole balance of the account, and deletes the contract if the ED is left on the account or
+/// nothing is held. The precompile reverts with a reason.
+#[test_matrix(
+	[FixtureType::Solc, FixtureType::Resolc],
+	[false, true],
+	[Held::Nothing, Held::Value, Held::Everything]
+)]
+fn deletion_in_a_later_call_fails_while_only_the_pallet_provides_for_an_account_in_use(
+	fixture_type: FixtureType,
+	through_precompile: bool,
+	held: Held,
+) {
+	const VALUE: u128 = 10;
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let _ = holder_code(fixture_type);
+		let Contract { addr: factory, account_id: factory_account } =
+			deploy_factory(fixture_type, 1_000);
+		let addr = create1(&factory, System::account_nonce(&factory_account).into());
+		let account = account_of(&addr);
+		let issuance_before = issuance();
+		let alice = || get_balance(&ALICE) + upload_deposits();
+		let alice_before = alice();
+		let factory_before = get_balance(&factory_account);
+		let django_before = get_balance(&DJANGO);
+
+		let delete = if through_precompile {
+			(
+				Address::from(SYSTEM_PRECOMPILE_ADDR),
+				ISystem::terminateCall { beneficiary: DJANGO_ADDR.0.into() }.abi_encode(),
+			)
+		} else {
+			(
+				Address::from(addr.0),
+				AccountHolder::dieCall { beneficiary: DJANGO_ADDR.0.into() }.abi_encode(),
+			)
+		};
+		let mut calls = vec![delete];
+		if held != Held::Nothing {
+			let hold = dispatch(hold(held.amount(VALUE))).to_vec();
+			calls.insert(0, (runtime_call_precompile(), hold));
+		}
+		let result = builder::bare_call(factory)
+			.data(create_and_forward(VALUE, false, calls))
+			.build();
+		let output = result.result.unwrap();
+
+		assert_eq!(
+			output.did_revert(),
+			held == Held::Everything,
+			"the call that asks for the deletion fails"
+		);
+		assert!(get_contract_checked(&addr).is_none());
+		match held {
+			Held::Everything => {
+				// The contract passes on what the failed call returned: the precompile reverts
+				// with a reason, the frame that runs `SELFDESTRUCT` fails without return data.
+				let reason =
+					"cannot terminate a contract while another pallet depends on its account";
+				let expected =
+					if through_precompile { Revert::from(reason).abi_encode() } else { Vec::new() };
+				assert_eq!(output.data, expected);
+				assert_eq!(refs(&account), NO_REFS);
+				assert!(!System::account_exists(&account));
+				assert_eq!(result.storage_deposit, StorageDeposit::Charge(0));
+				assert_eq!(get_balance(&DJANGO), django_before, "nothing is sent");
+				assert_eq!(alice(), alice_before, "nothing is charged");
+				assert_eq!(get_balance(&factory_account), factory_before);
+			},
+			Held::Value => {
+				assert_eq!(Balances::free_balance(&account), ED, "the ED stays with the hold");
+				assert_eq!(foreign_hold(&account), VALUE);
+				assert_eq!(refs(&account), Refs { providers: 1, consumers: 1, sufficients: 1 });
+				assert_eq!(get_balance(&DJANGO), django_before, "nothing was left to send");
+				assert_eq!(alice_before - alice(), ED);
+				assert_eq!(factory_before - get_balance(&factory_account), VALUE);
+			},
+			Held::Nothing => {
+				assert_eq!(refs(&account), NO_REFS);
+				assert!(!System::account_exists(&account));
+				assert_eq!(get_balance(&DJANGO) - django_before, VALUE);
+				assert_eq!(alice(), alice_before, "the origin gets the ED back");
+				assert_eq!(factory_before - get_balance(&factory_account), VALUE);
+			},
+		}
+		assert_eq!(issuance(), issuance_before);
+	});
+}
+
+/// Whether the account can be released is judged by what the deletion itself leaves on it, not
+/// by the reference counters alone. Here the account holds a storage deposit and no free
+/// balance when the contract runs `SELFDESTRUCT`: the hold of the deposit makes the currency
+/// count a consumer reference, and the pallet is the only provider. The deletion refunds the
+/// deposit first, which removes that reference, so the contract is deleted.
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn selfdestruct_takes_the_refund_of_the_deposit_into_account(fixture_type: FixtureType) {
+	const DEPOSIT: u128 = 30;
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let _ = holder_code(fixture_type);
+		let Contract { addr: factory, account_id: factory_account } =
+			deploy_factory(fixture_type, 0);
+		let addr = create1(&factory, System::account_nonce(&factory_account).into());
+		let account = account_of(&addr);
+		// The account exists before the contract is created, with the ED and a storage deposit.
+		let _ = <Test as Config>::Currency::set_balance(&account, ED + DEPOSIT);
+		assert_ok!(Balances::hold(&HoldReason::StorageDepositReserve.into(), &account, DEPOSIT));
+		assert_eq!(refs(&account), Refs { providers: 1, consumers: 1, sufficients: 0 });
+		let issuance_before = issuance();
+		let alice = || get_balance(&ALICE) + upload_deposits();
+		let alice_before = alice();
+		let django_before = get_balance(&DJANGO);
+
+		// The contract sends the ED of its account away and then runs `SELFDESTRUCT`. At that
+		// point the pallet is the only provider and the hold still counts as a consumer.
+		let send_ed = RuntimeCall::Balances(pallet_balances::Call::transfer_allow_death {
+			dest: DJANGO,
+			value: ED,
+		});
+		let calls = vec![
+			(runtime_call_precompile(), dispatch(send_ed).to_vec()),
+			(
+				Address::from(addr.0),
+				AccountHolder::dieCall { beneficiary: DJANGO_ADDR.0.into() }.abi_encode(),
+			),
+		];
+		let result = builder::bare_call(factory).data(create_and_forward(0, false, calls)).build();
+		let output = result.result.unwrap();
+
+		assert!(!output.did_revert());
+		assert!(get_contract_checked(&addr).is_none(), "the contract is deleted");
+		assert_eq!(refs(&account), NO_REFS);
+		assert!(!System::account_exists(&account), "the account is reaped");
+		assert_eq!(get_balance(&DJANGO) - django_before, ED);
+		assert_eq!(result.storage_deposit, StorageDeposit::Refund(DEPOSIT));
+		assert_eq!(alice() - alice_before, DEPOSIT, "the origin receives the refund");
+		assert_eq!(issuance(), issuance_before);
+	});
+}
+
+/// It makes no difference to this whether the other pallet came to depend on the account before
+/// the contract was created. Here the account exists before, with its ED and a balance that
+/// another pallet holds. A contract that is created at its address can delete itself in the
+/// same transaction, because the ED provides for the account. The account is left as it was.
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn account_in_use_before_the_contract_was_created_does_not_block_selfdestruct(
+	fixture_type: FixtureType,
+) {
+	const HELD: u128 = 30;
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let _ = holder_code(fixture_type);
+		let Contract { addr: factory, account_id: factory_account } =
+			deploy_factory(fixture_type, 0);
+		let addr = create1(&factory, System::account_nonce(&factory_account).into());
+		let account = account_of(&addr);
+		let _ = <Test as Config>::Currency::set_balance(&account, ED + HELD);
+		assert_ok!(Balances::hold(&pallet_dummy::HoldReason::Foreign.into(), &account, HELD));
+		let refs_before = refs(&account);
+		assert_eq!(refs_before, Refs { providers: 1, consumers: 1, sufficients: 0 });
+		let issuance_before = issuance();
+		let alice = || get_balance(&ALICE) + upload_deposits();
+		let alice_before = alice();
+
+		let call = AccountHolderFactory::createAndDeleteCall {
+			value: U256::ZERO,
+			beneficiary: DJANGO_ADDR.0.into(),
+		};
+		let result = builder::bare_call(factory).data(call.abi_encode()).build();
+
+		assert!(!result.result.unwrap().did_revert());
+		assert!(get_contract_checked(&addr).is_none(), "the contract is deleted");
+		assert_eq!(refs(&account), refs_before);
+		assert_eq!(Balances::free_balance(&account), ED);
+		assert_eq!(foreign_hold(&account), HELD);
+		assert_eq!(storage_deposit_held(&account), 0);
+		assert_eq!(result.storage_deposit, StorageDeposit::Charge(0));
+		assert_eq!(alice(), alice_before, "no deposit and no ED stays charged");
+		assert_eq!(issuance(), issuance_before);
+	});
+}
+
+/// Only a contract that was created in the current transaction is deleted, so only such a
+/// contract is checked. For a contract from an earlier transaction, `SELFDESTRUCT` only sends
+/// what the contract can spend, also while another pallet holds its whole balance: here nothing
+/// is sent, and the contract stays.
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn selfdestruct_of_an_older_contract_ignores_what_depends_on_its_account(
+	fixture_type: FixtureType,
+) {
+	const VALUE: u128 = 10;
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let (code, _) = compile_module_with_type("AccountHolder", fixture_type).unwrap();
+		let Contract { addr, account_id: account } = builder::bare_instantiate(Code::Upload(code))
+			.native_value(VALUE)
+			.constructor_data(constructor(MODE_STAY))
+			.build_and_unwrap_contract();
+		let forward = AccountHolder::forwardCall {
+			target: runtime_call_precompile(),
+			data: dispatch(hold(ED + VALUE)),
+		};
+		let output = builder::bare_call(addr).data(forward.abi_encode()).build_and_unwrap_result();
+		assert!(!output.did_revert());
+		let refs_before = refs(&account);
+		assert_eq!(refs_before, Refs { providers: 1, consumers: 1, sufficients: 1 });
+		let django_before = get_balance(&DJANGO);
+
+		let die = AccountHolder::dieCall { beneficiary: DJANGO_ADDR.0.into() };
+		let output = builder::bare_call(addr).data(die.abi_encode()).build_and_unwrap_result();
+
+		assert!(!output.did_revert());
+		assert!(get_contract_checked(&addr).is_some(), "the contract stays");
+		assert_eq!(refs(&account), refs_before);
+		assert_eq!(foreign_hold(&account), ED + VALUE);
+		assert_eq!(get_balance(&DJANGO), django_before, "nothing was left to send");
+	});
+}
+
+/// The check at `SELFDESTRUCT` sees the account as it is at that moment. A contract that passes
+/// it can still let another pallet depend on its account later in the same transaction. If the
+/// other pallet then holds the whole balance, the pallet cannot take back its reference at the
+/// end of the transaction, and the contract is not deleted: it stays as a whole, with its code,
+/// its deposit and its reference. The balance it sent to the beneficiary when it ran
+/// `SELFDESTRUCT` stays sent.
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn contract_is_kept_if_its_account_comes_into_use_after_selfdestruct(fixture_type: FixtureType) {
+	const VALUE: u128 = 10;
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let _ = holder_code(fixture_type);
+		let Contract { addr: factory, account_id: factory_account } =
+			deploy_factory(fixture_type, 1_000);
+		let issuance_before = issuance();
+		let alice = || get_balance(&ALICE) + upload_deposits();
+		let alice_before = alice();
+		let factory_before = get_balance(&factory_account);
+		let django_before = get_balance(&DJANGO);
+
+		// After `SELFDESTRUCT` sent the value away, the ED is the whole balance of the account.
+		let hold = (runtime_call_precompile(), dispatch(hold(ED)).to_vec());
+		let result = builder::bare_call(factory)
+			.data(create_and_forward(VALUE, true, vec![hold]))
+			.build();
+		let output = result.result.unwrap();
+		assert!(!output.did_revert());
+		let created =
+			AccountHolderFactory::createAndForwardCall::abi_decode_returns(&output.data).unwrap();
+		let addr = H160::from_slice(created.as_slice());
+		let account = account_of(&addr);
+
+		let info = get_contract_checked(&addr).expect("the contract is kept");
+		assert!(crate::PristineCode::<Test>::contains_key(info.code_hash));
+		assert_eq!(get_balance(&DJANGO) - django_before, VALUE, "the value stays sent");
+		assert_eq!(Balances::free_balance(&account), 0);
+		assert_eq!(foreign_hold(&account), ED);
+		assert_eq!(storage_deposit_held(&account), info.storage_base_deposit());
+		// The pallet provides for the account, and both holds consume it.
+		assert_eq!(refs(&account), Refs { providers: 1, consumers: 1, sufficients: 1 });
+		assert_eq!(alice_before - alice(), ED + info.storage_base_deposit());
+		assert_eq!(factory_before - get_balance(&factory_account), VALUE);
+		assert_eq!(issuance(), issuance_before);
+
+		// Once the other pallet lets go, the balance is free balance of the account again. The
+		// contract is still there.
+		assert_ok!(Balances::release_all(
+			&pallet_dummy::HoldReason::Foreign.into(),
+			&account,
+			Precision::Exact
+		));
+		assert_eq!(Balances::free_balance(&account), ED);
+		assert!(get_contract_checked(&addr).is_some());
+	});
+}
+
+/// If the other pallet leaves the ED on the account in that case, the free balance provides for
+/// the account and the pallet takes back its reference at the end of the transaction: the
+/// contract is deleted. The account stays in place as a plain account with what the other pallet
+/// holds and with the ED, which the origin does not get back. What reached the account after
+/// `SELFDESTRUCT` and is not held goes to the beneficiary.
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn account_keeps_its_ed_if_it_comes_into_use_after_selfdestruct(fixture_type: FixtureType) {
+	const VALUE: u128 = 10;
+	const LATE: u128 = 13;
+	const HELD: u128 = 9;
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let _ = holder_code(fixture_type);
+		let Contract { addr: factory, account_id: factory_account } =
+			deploy_factory(fixture_type, 1_000);
+		let addr = create1(&factory, System::account_nonce(&factory_account).into());
+		let account = account_of(&addr);
+		let issuance_before = issuance();
+		let alice = || get_balance(&ALICE) + upload_deposits();
+		let alice_before = alice();
+		let factory_before = get_balance(&factory_account);
+		let django_before = get_balance(&DJANGO);
+
+		// `SELFDESTRUCT` sends the value away. The contract then receives funds again and lets
+		// the other pallet hold a part of them.
+		let calls = vec![
+			(Address::from(factory.0), send(&addr, LATE)),
+			(runtime_call_precompile(), dispatch(hold(HELD)).to_vec()),
+		];
+		let result =
+			builder::bare_call(factory).data(create_and_forward(VALUE, true, calls)).build();
+		let output = result.result.unwrap();
+
+		assert!(!output.did_revert());
+		assert!(get_contract_checked(&addr).is_none(), "the contract is deleted");
+		assert_eq!(
+			get_balance(&DJANGO) - django_before,
+			VALUE + LATE - HELD,
+			"the beneficiary gets the value and what is not held of the late funds",
+		);
+		assert_eq!(Balances::free_balance(&account), ED, "the ED stays with the hold");
+		assert_eq!(foreign_hold(&account), HELD);
+		assert_eq!(storage_deposit_held(&account), 0);
+		// The free balance provides for the account, and the other pallet's hold consumes it.
+		// The pallet took its reference back.
+		assert_eq!(refs(&account), Refs { providers: 1, consumers: 1, sufficients: 1 });
+		assert_eq!(result.storage_deposit, StorageDeposit::Charge(ED));
+		assert_eq!(alice_before - alice(), ED, "the origin does not get the ED back");
+		assert_eq!(factory_before - get_balance(&factory_account), VALUE + LATE);
+		assert_eq!(issuance(), issuance_before);
 	});
 }
 

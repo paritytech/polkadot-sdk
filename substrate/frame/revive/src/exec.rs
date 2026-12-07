@@ -293,6 +293,10 @@ pub trait Ext: PrecompileWithInfoExt + BuiltinPrecompileExt {
 	/// Transfer all funds to `beneficiary`.
 	/// Contract is deleted only if it was created in the same call stack.
 	///
+	/// Fails with [`Error::AccountInUse`] if the contract was created in the same call stack and
+	/// its account could not be released as things stand. Nothing is transferred or registered
+	/// then.
+	///
 	/// This function will fail if called from constructor.
 	fn terminate_if_same_tx(&mut self, beneficiary: &H160) -> Result<CodeRemoved, DispatchError>;
 
@@ -573,6 +577,10 @@ pub trait PrecompileExt: sealing::Sealed {
 	///
 	/// Transfer all funds to `beneficiary`.
 	/// Contract is deleted only if it was created in the same call stack.
+	///
+	/// Fails with [`Error::AccountInUse`] if the contract was created in the same call stack and
+	/// its account could not be released as things stand. Nothing is transferred or registered
+	/// then.
 	///
 	/// This function will fail if called from constructor.
 	fn terminate_caller(&mut self, beneficiary: &H160) -> Result<(), DispatchError>;
@@ -2110,9 +2118,9 @@ where
 	///
 	/// The contract that asked for the termination is no longer on the call stack, so an error
 	/// here cannot be reported to it. The deletion happens as a whole or not at all: it needs the
-	/// pallet's provider reference to come off the account, see below. Once that has happened,
-	/// every balance step is best effort: if it fails it is rolled back and the teardown carries
-	/// on.
+	/// pallet's provider reference to come off the account, see [`Self::release_account`]. Once
+	/// that has happened, every balance step is best effort: if it fails it is rolled back and
+	/// the teardown carries on.
 	fn do_terminate(
 		transaction_meter: &mut TransactionMeter<T>,
 		exec_config: &ExecConfig<T>,
@@ -2125,22 +2133,15 @@ where
 		// Every scheduled contract has its info stored by now: popping its frame wrote it.
 		let account_info = AccountInfoOf::<T>::get(contract_address).unwrap_or_default();
 
-		// Refund the storage deposit as far as the freeze on the account allows. A freeze can
-		// keep part of it on hold. That part stays on the account.
-		//
-		// Then take back the provider reference that was added when instantiating. The system
-		// pallet refuses that while other pallets hold consumer references on the account and no
-		// other provider reference is left to back them: the account has to stay, and only the
-		// pallet's reference keeps it. The contract then stays as well, with its deposit and its
-		// reference, as if it had been created in an earlier transaction. Nothing is half
-		// removed, and the meter keeps the contract's charges.
+		// A contract can only ask for its deletion while its account can be released, see
+		// [`Self::ensure_account_can_be_released`]. The account can change afterwards, later in
+		// the same transaction: another pallet comes to depend on it, and nothing but the
+		// reference of the pallet provides for it. The account then has to stay. The contract
+		// stays as well, with its deposit and its reference, as if it had been created in an
+		// earlier transaction. Nothing is half removed, and the meter keeps the contract's
+		// charges.
 		let Some(refund) = Self::best_effort(&contract_address, "release the account", || {
-			let refund = Self::best_effort(&contract_address, "refund the storage deposit", || {
-				Self::refund_on_terminate(exec_config, contract_account, origin)
-			})
-			.unwrap_or_default();
-			<System<T>>::dec_providers(contract_account)?;
-			Ok(refund)
+			Self::release_account(exec_config, contract_account, origin)
 		}) else {
 			return;
 		};
@@ -2247,6 +2248,70 @@ where
 		origin: &Origin<T>,
 	) -> Result<BalanceOf<T>, DispatchError> {
 		T::Deposit::refund_all(contract_account, exec_config.funds(&Self::deposit_account(origin)))
+	}
+
+	/// The first step of deleting a contract: refunds its storage deposit and takes back the
+	/// provider reference that was added when instantiating. Returns the amount refunded.
+	///
+	/// The refund goes as far as the freeze on the account allows. A freeze can keep part of it
+	/// on hold. That part stays on the account.
+	///
+	/// The system pallet refuses to take back the reference while consumer references are left
+	/// on the account and no other provider reference backs them. This fails then. The caller
+	/// rolls back the refund.
+	fn release_account(
+		exec_config: &ExecConfig<T>,
+		contract_account: &T::AccountId,
+		origin: &Origin<T>,
+	) -> Result<BalanceOf<T>, DispatchError> {
+		let contract_address = T::AddressMapper::to_address(contract_account);
+		let refund = Self::best_effort(&contract_address, "refund the storage deposit", || {
+			Self::refund_on_terminate(exec_config, contract_account, origin)
+		})
+		.unwrap_or_default();
+		<System<T>>::dec_providers(contract_account)?;
+		Ok(refund)
+	}
+
+	/// Makes sure that a contract which asks for its deletion can be deleted at the end of the
+	/// call stack.
+	///
+	/// Only a contract that was created in this call stack is deleted. Its deletion has to
+	/// release the account, see [`Self::release_account`]. If that is not possible as things
+	/// stand, this fails with [`Error::AccountInUse`]. The frame that asks for the deletion
+	/// fails then, and its caller can handle that. At the end of the call stack there is no
+	/// frame left to report it to.
+	///
+	/// With a second provider reference or without a consumer reference the release cannot
+	/// fail. In particular, a lock, a freeze or a hold on an account that holds its existential
+	/// deposit does not stand in the way. Otherwise it depends on what the refund of the deposit
+	/// leaves behind: the hold of the deposit makes the currency count a consumer reference of
+	/// its own. The release is then tried out in a storage transaction that is rolled back.
+	/// This runs the first step of the deletion one more time, so it is charged like a deletion.
+	fn ensure_account_can_be_released(
+		&mut self,
+		contract_account: &T::AccountId,
+	) -> DispatchResult {
+		if !self
+			.frames()
+			.any(|frame| frame.contracts_created.contains_key(contract_account))
+		{
+			return Ok(());
+		}
+		let account = frame_system::Account::<T>::get(contract_account);
+		if account.providers > 1 || account.consumers == 0 {
+			return Ok(());
+		}
+		self.top_frame_mut()
+			.frame_meter
+			.charge_weight_token(RuntimeCosts::Terminate { code_removed: true })?;
+		let released = with_transaction(|| {
+			TransactionOutcome::Rollback(Ok::<_, DispatchError>(
+				Self::release_account(self.exec_config, contract_account, &self.origin).is_ok(),
+			))
+		})?;
+		ensure!(released, Error::<T>::AccountInUse);
+		Ok(())
 	}
 
 	/// Runs `f` in its own storage transaction.
@@ -2481,6 +2546,9 @@ where
 	}
 
 	fn terminate_if_same_tx(&mut self, beneficiary: &H160) -> Result<CodeRemoved, DispatchError> {
+		let account_id = self.account_id().clone();
+		self.ensure_account_can_be_released(&account_id)?;
+
 		if_tracing(|tracer| {
 			let addr = T::AddressMapper::to_address(self.account_id());
 			tracer.terminate(
@@ -3048,6 +3116,7 @@ where
 		let beneficiary = T::AddressMapper::to_account_id(beneficiary);
 
 		let parent_account_id = parent.account_id.clone();
+		self.ensure_account_can_be_released(&parent_account_id)?;
 
 		// balance transfer is immediate
 		Self::transfer(

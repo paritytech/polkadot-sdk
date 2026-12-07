@@ -692,6 +692,12 @@ pub mod pallet {
 		/// The logs of the ethereum transaction would exceed
 		/// [`limits::MAX_RECEIPT_LOGS_BYTES`] in its receipt.
 		ReceiptTooLarge = 0x45,
+		/// A contract cannot be deleted because another pallet depends on its account.
+		///
+		/// The pallet keeps the account of a contract alive with a provider reference and takes
+		/// it back when the contract is deleted. That is not possible while other pallets hold
+		/// consumer references on the account and nothing else provides for it.
+		AccountInUse = 0x46,
 		/// Benchmarking only error.
 		#[cfg(feature = "runtime-benchmarks")]
 		BenchmarkingError = 0xFF,
