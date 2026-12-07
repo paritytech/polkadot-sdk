@@ -23,10 +23,7 @@
 use crate::{
 	fetch::Transport,
 	protocol,
-	receiver::{
-		skip_proof, FETCH_MAX_BYTES, INHERENT_FETCH_TIMEOUT, MAX_BUFFERED_BYTES,
-		MAX_BUFFERED_PAYLOADS,
-	},
+	receiver::{skip_proof, FETCH_MAX_BYTES, MAX_BUFFERED_BYTES, MAX_BUFFERED_PAYLOADS},
 	tests::{ack, channel, frontier_at, messages, payloads, served, Model, TestArchive},
 	Archive, Budget, ChainView, MemoryStore, Receiver, SourceWants,
 };
@@ -52,6 +49,7 @@ use std::{
 };
 
 const SOURCE: u32 = 1000;
+const SECOND_SOURCE: u32 = 1002;
 const US: u32 = 2000;
 
 fn source() -> ParaId {
@@ -78,8 +76,7 @@ struct Sender {
 	archive: RwLock<TestArchive>,
 	/// Every request fails, as over a dropped connection.
 	down: RwLock<bool>,
-	/// How long each request takes.
-	delay: RwLock<std::time::Duration>,
+	forbid_requests: RwLock<bool>,
 	model: RwLock<Model>,
 	branch: Mutex<Vec<u64>>,
 	next_hash: AtomicU64,
@@ -97,7 +94,7 @@ impl Sender {
 		Arc::new(Self {
 			archive: RwLock::new(Archive::open(Arc::new(MemoryStore::default()))),
 			down: RwLock::new(false),
-			delay: RwLock::new(Default::default()),
+			forbid_requests: RwLock::new(false),
 			model: RwLock::new(Model::default()),
 			branch: Mutex::new(Vec::new()),
 			next_hash: AtomicU64::new(1),
@@ -139,7 +136,7 @@ impl Sender {
 #[async_trait::async_trait]
 impl Transport for Sender {
 	fn peers(&self, source: ParaId) -> Vec<PeerId> {
-		if source == SOURCE.into() {
+		if source == SOURCE.into() || source == SECOND_SOURCE.into() {
 			self.peers.clone()
 		} else {
 			Vec::new()
@@ -147,8 +144,7 @@ impl Transport for Sender {
 	}
 
 	async fn request(&self, peer: PeerId, request: Vec<u8>) -> Result<Vec<u8>, String> {
-		let delay = *self.delay.read();
-		futures_timer::Delay::new(delay).await;
+		assert!(!*self.forbid_requests.read(), "authoring requested a peer");
 		if *self.down.read() {
 			return Err("connection closed".into());
 		}
@@ -745,24 +741,71 @@ fn the_stream_budget_shares_slots_between_registers_and_channels() {
 }
 
 #[test]
-fn missing_bindings_are_fetched_under_one_deadline() {
+fn authoring_uses_only_locally_bound_items() {
 	let sender = Sender::new();
 	let root = sender.author(vec![(lane(0), payloads(1, 5)), (lane(1), payloads(2, 5))]);
 	let receiver = receiver(&sender, Budget::default());
 	let wants = lanes(2, false);
 	block_on(receiver.on_root(source(), root, &wants));
-	// A newer root whose round failed: no item is bound under it.
-	let newer = sender.author(vec![(ack(US), vec![register(0).encode()])]);
-	*sender.down.write() = true;
-	block_on(receiver.on_root(source(), newer, &wants));
-	*sender.down.write() = false;
+	let newest = sender.author(vec![(lane(0), payloads(3, 1))]);
+	block_on(receiver.on_root(source(), newest, &lanes(1, false)));
 
-	// Each fetch takes 60% of the deadline: one after another, the second would miss it.
-	*sender.delay.write() = INHERENT_FETCH_TIMEOUT * 3 / 5;
-	let started = std::time::Instant::now();
+	*sender.forbid_requests.write() = true;
 	let data = block_on(offer(&receiver, &view_of(wants), &[]));
-	assert!(started.elapsed() < INHERENT_FETCH_TIMEOUT);
-	assert_eq!(data.channels.len(), 2);
+	assert_eq!(data.channels.len(), 1);
+	assert_eq!(data.channels[&in_id(0)].len(), 6);
+	assert_requires(&receiver, &[Chain::default().enact(&data)], newest);
+}
+
+fn add_second_source(
+	receiver: &Receiver<u64, Sender>,
+	root: StreamsRoot,
+	view: &mut ChainView,
+) -> InChannelId {
+	let sender = SECOND_SOURCE.into();
+	let id = InChannelId { sender, ..in_id(0) };
+	let wants = SourceWants {
+		channels: BTreeMap::from([(id, MmrFrontier::new())]),
+		registers: BTreeMap::new(),
+	};
+	block_on(receiver.on_root(sender, root, &wants));
+	view.sources.insert(sender, wants);
+	id
+}
+
+#[test]
+fn an_item_bound_only_under_an_older_root_leaves_its_slot_to_another_source() {
+	let sender = Sender::new();
+	let receiver = receiver(&sender, Budget { max_streams: 1, ..Budget::default() });
+	let wants = lanes(1, false);
+	let old = sender.author(vec![(lane(0), payloads(1, 1))]);
+	block_on(receiver.on_root(source(), old, &wants));
+	let newest = sender.author(vec![(lane(0), payloads(2, 1))]);
+	let mut view = view_of(wants);
+	let second = add_second_source(&receiver, newest, &mut view);
+	let roots = BTreeMap::from([(source(), newest), (second.sender, newest)]);
+
+	*sender.down.write() = true;
+	let data = block_on(receiver.inherent_data(&view, &roots, &[]));
+	assert_eq!(data.channels.keys().copied().collect::<Vec<_>>(), [second]);
+}
+
+#[test]
+fn an_unbound_earlier_endpoint_leaves_its_sources_slot_to_another_source() {
+	let sender = Sender::new();
+	let receiver = receiver(&sender, Budget { max_streams: 1, ..Budget::default() });
+	let mut chain = Chain::default();
+	let (first, _, newest) = a_round_before_block_one_is_imported(&sender, &receiver, &mut chain);
+	let mut view = view_of(lanes(1, false));
+	let second = add_second_source(&receiver, newest, &mut view);
+	*sender.down.write() = true;
+
+	// A's channel lifts on its own. The next rotation visits A first in the two-source view.
+	assert!(block_on(offer(&receiver, &view_of(lanes(1, false)), &[]))
+		.channels
+		.contains_key(&in_id(0)));
+	let data = block_on(offer(&receiver, &view, &[first]));
+	assert_eq!(data.channels.keys().copied().collect::<Vec<_>>(), [second]);
 }
 
 /// A relay reorg includes another source block 2 than the one whose sends the pool holds: the
@@ -1337,11 +1380,7 @@ fn a_backlog_is_consumed_without_waiting_while_the_source_hangs() {
 	let receiver = receiver(&sender, Budget { max_payloads: 2, ..Budget::default() });
 	let mut chain = Chain::default();
 	block_on(receiver.on_root(source(), root, &chain.wants()));
-	// The source's peers stop answering: each request hangs.
-	*sender.delay.write() = std::time::Duration::from_secs(2);
-	let started = std::time::Instant::now();
+	*sender.forbid_requests.write() = true;
 	chain.block(&receiver);
-	let waited = started.elapsed();
 	assert_eq!(chain.frontier.leaf_count(), 2, "the held backlog is consumed");
-	assert!(waited < crate::receiver::INHERENT_FETCH_TIMEOUT, "waited {waited:?}");
 }

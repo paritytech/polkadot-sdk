@@ -39,7 +39,6 @@ use cumulus_primitives_spec_messaging_protocol::{
 	ConsumedStreams, FetchError, InChannelId, LossyRead, MessagingInherentData, OutChannelId,
 	RangeResponse, Register,
 };
-use futures::FutureExt;
 use mmr_lib::{
 	helper::{get_peaks, leaf_index_to_mmr_size},
 	MMRStoreReadOps, MMRStoreWriteOps, MMR,
@@ -55,7 +54,6 @@ use std::{
 		atomic::{AtomicUsize, Ordering},
 		Arc,
 	},
-	time::Duration,
 };
 
 /// Payload bytes asked for per channel fetch: what a server serves at most.
@@ -67,9 +65,6 @@ pub const MAX_BUFFERED_PAYLOADS: usize = 4096;
 /// Payload bytes buffered per channel beyond its cursor before fetching pauses. A sender that
 /// ignores our grant could otherwise send faster than the budget consumes and fill memory.
 pub const MAX_BUFFERED_BYTES: u64 = 8 * 1024 * 1024;
-
-/// How long building the inherent waits for a missing binding before it drops the item.
-pub const INHERENT_FETCH_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// Limits what the collator offers per block. The runtime trims the offer to its own limits.
 #[derive(Clone, Copy, Debug)]
@@ -176,21 +171,6 @@ impl<H: Copy + Eq + StdHash> State<H> {
 			.filter(move |(stream, end)| seen.insert((*stream, end.leaf_count(), end.peaks())))
 			.filter(move |(stream, end)| !pool.is_some_and(|p| lifts_to(p, stream, end, &root)))
 	}
-}
-
-/// What a planned item puts in the inherent.
-enum Item {
-	Channel(InChannelId, Vec<Vec<u8>>),
-	Register(OutChannelId, LossyRead),
-}
-
-/// One planned inherent item and the endpoint it creates.
-struct Planned {
-	source: ParaId,
-	stream: StreamId,
-	item: Item,
-	endpoint: MmrFrontier,
-	root: StreamsRoot,
 }
 
 /// A gap between two reads of a stream, and where its leaves come from.
@@ -505,12 +485,8 @@ where
 	/// The messaging inherent for a block whose parent has `view`. `bundle` holds the records of
 	/// the blocks before it in its bundle, oldest first.
 	///
-	/// The bundle's candidate needs, per source, one root that every stream's last endpoint in
-	/// the bundle lifts to. A source's items are planned under its relay parent's included root,
-	/// which may be newer than the one an earlier block of the bundle used, and that block may
-	/// have been imported after the newer root's round bound the live endpoints. So the earlier
-	/// endpoints are bound under the planned root as well, and a source whose earlier endpoints
-	/// stay unbound gets no item in this block.
+	/// All consumption from a source in one bundle must lift to the same included root.
+	/// Offer only what can be proved locally; background rounds fetch missing bindings.
 	pub async fn inherent_data(
 		&self,
 		view: &ChainView,
@@ -518,104 +494,24 @@ where
 		bundle: &[ConsumptionRecord],
 	) -> MessagingInherentData {
 		let bundle = last_endpoints(bundle);
-		let planned = self.plan(view, eligible, &bundle);
-		let roots: BTreeMap<ParaId, StreamsRoot> =
-			planned.iter().map(|p| (p.source, p.root)).collect();
-		let earlier: Vec<_> = bundle
-			.into_iter()
-			.filter_map(|((source, stream), end)| Some((source, stream, end, *roots.get(&source)?)))
+		let Budget { max_streams, max_reads, max_payloads, max_bytes } = self.budget;
+		let mut data = MessagingInherentData::default();
+		let rotation = self.rotation.fetch_add(1, Ordering::Relaxed);
+		let state = self.state.lock();
+		let mut sources: BTreeMap<_, _> = eligible
+			.iter()
+			.filter_map(|(source, root)| Some((*source, (state.sources.get(source)?, root))))
 			.collect();
-		// A binding at the endpoint, or a later one to rebase from over the pooled payloads: an
-		// item the budget cuts short of what the pool holds needs no fetch.
-		let liftable =
-			|source: &ParaId, stream: &StreamId, end: &MmrFrontier, root: &StreamsRoot| {
-				let state = self.state.lock();
-				state.sources.get(source).is_some_and(|pool| lifts_to(pool, stream, end, root))
-			};
-		let bound = |p: &Planned| liftable(&p.source, &p.stream, &p.endpoint, &p.root);
-		// Fetch every missing binding at once, under one deadline: authoring waits at most
-		// `INHERENT_FETCH_TIMEOUT`, however many items there are and whatever their peers do.
-		{
-			let missing: Vec<_> = planned
-				.iter()
-				.filter(|p| !bound(p))
-				.map(|p| (p.source, p.stream, p.endpoint.clone(), p.root))
-				.chain(
-					earlier
-						.iter()
-						.filter(|(source, stream, end, root)| !liftable(source, stream, end, root))
-						.cloned(),
-				)
-				.collect();
-			if !missing.is_empty() {
-				let fetches = missing.iter().map(|(source, stream, endpoint, root)| {
-					self.fetch_binding(*source, *stream, endpoint, *root)
-				});
-				futures::select! {
-					_ = futures::future::join_all(fetches).fuse() => {},
-					_ = futures_timer::Delay::new(INHERENT_FETCH_TIMEOUT).fuse() => {},
+		for ((source, stream), end) in &bundle {
+			if let Some((pool, root)) = sources.get(source) {
+				if !lifts_to(pool, stream, end, root) {
+					sources.remove(source);
 				}
 			}
 		}
-		let stuck: std::collections::BTreeSet<ParaId> = earlier
-			.iter()
-			.filter(|(source, stream, end, root)| !liftable(source, stream, end, root))
-			.map(|(source, stream, end, _)| {
-				log::debug!(
-					target: LOG_TARGET,
-					"Not consuming from {source:?}: the bundle's {stream:?} at {} does not lift to \
-					 its newest root",
-					end.leaf_count(),
-				);
-				*source
-			})
-			.collect();
-		let planned = planned.into_iter().filter(|p| !stuck.contains(&p.source));
-		let mut data = MessagingInherentData::default();
-		for p in planned {
-			if !bound(&p) {
-				log::debug!(
-					target: LOG_TARGET,
-					"Not consuming {:?} of {:?}: no lift material at {}",
-					p.stream,
-					p.source,
-					p.endpoint.leaf_count(),
-				);
-				continue;
-			}
-			match p.item {
-				Item::Channel(id, payloads) => {
-					data.channels.insert(id, payloads);
-				},
-				Item::Register(id, read) => {
-					data.registers.insert(id, read);
-				},
-			}
-		}
-		if !data.is_empty() {
-			log::debug!(target: LOG_TARGET, "Messaging inherent: {} streams", data.len());
-		}
-		data
-	}
 
-	/// Choose the items within the budget, from what the pool holds under each source's selected
-	/// root, in the runtime's trim order: registers up to half the stream slots, then channels,
-	/// then the remaining registers. Both lists start from a position that rotates each block, so
-	/// no source's backlog takes every block. A register the bundle read already (`bundle` holds
-	/// its streams) is not offered: `create_inherent` reads one once per bundle.
-	fn plan(
-		&self,
-		view: &ChainView,
-		eligible: &BTreeMap<ParaId, StreamsRoot>,
-		bundle: &BTreeMap<(ParaId, StreamId), MmrFrontier>,
-	) -> Vec<Planned> {
-		let Budget { max_streams, max_reads, max_payloads, max_bytes } = self.budget;
-		let (mut streams, mut payloads, mut bytes) = (0u32, 0u32, 0u64);
-		let mut planned = Vec::new();
-		let rotation = self.rotation.fetch_add(1, Ordering::Relaxed);
-		let state = self.state.lock();
-		let selected = |source: &ParaId| Some((state.sources.get(source)?, *eligible.get(source)?));
-
+		// Match the runtime's trim order: registers get half the slots first, then channels,
+		// then any registers that still fit. Rotate within each list between blocks.
 		let registers: Vec<_> = view
 			.sources
 			.iter()
@@ -631,10 +527,11 @@ where
 				break;
 			}
 			let stream = id.peer_ack_stream(self.us).1;
+			// `create_inherent` reads a register once per bundle.
 			if bundle.contains_key(&(*source, stream)) {
 				continue;
 			}
-			let Some((pool, root)) = selected(source) else { continue };
+			let Some(&(pool, root)) = sources.get(source) else { continue };
 			let Some(head) = pool.heads.get(&stream) else { continue };
 			// The pallet rejects the block on a head at or below the applied one, and on an
 			// undecodable register.
@@ -646,23 +543,20 @@ where
 			let Some(endpoint) = extended(&head.frontier, std::iter::once(&head.payload)) else {
 				continue;
 			};
-			ready.push(Planned {
-				source: *source,
-				stream,
-				item: Item::Register(
+			if lifts_to(pool, &stream, &endpoint, root) {
+				ready.push((
 					*id,
 					LossyRead {
 						frontier: head.frontier.clone(),
 						payloads: vec![head.payload.clone()],
 					},
-				),
-				endpoint,
-				root,
-			});
+				));
+			}
 		}
-		let mut deferred = ready.split_off(ready.len().min(max_streams as usize / 2));
-		streams += ready.len() as u32;
-		planned.extend(ready);
+		let reserved = ready.len().min(max_streams as usize / 2);
+		let mut slots = max_streams as usize - reserved;
+		let mut payloads_left = max_payloads as usize;
+		let mut bytes_left = max_bytes;
 
 		let channels: Vec<_> = view
 			.sources
@@ -673,28 +567,28 @@ where
 			.collect();
 		let (first, rest) = channels.split_at(rotation % channels.len().max(1));
 		for (source, id, stored) in rest.iter().chain(first) {
-			if streams >= max_streams {
+			if slots == 0 {
 				break;
 			}
-			let Some((pool, root)) = selected(source) else { continue };
+			let Some(&(pool, root)) = sources.get(source) else { continue };
 			let stream = id.sender_data_stream(self.us).1;
-			let reach = if pool.newest_root() == Some(root) {
-				pool.reach.get(&stream).copied()
-			} else {
-				pool.bindings_above(&stream, stored.leaf_count(), &root)
-					.next()
-					.map(|(count, binding)| count.max(binding.extension.leaf_count))
+			let start = stored.leaf_count();
+			let buffered_end = start + pool.contiguous_from(&stream, start).count() as u64;
+			let Some((bound, _)) = pool
+				.bindings_above(&stream, start, root)
+				.take_while(|(position, _)| *position <= buffered_end)
+				.last()
+			else {
+				continue;
 			};
-			let reach = reach.map_or(usize::MAX, |reach| {
-				usize::try_from(reach.saturating_sub(stored.leaf_count())).unwrap_or(usize::MAX)
-			});
 			let mut taken = Vec::new();
-			for payload in pool.contiguous_from(&stream, stored.leaf_count()).take(reach) {
+			let mut bytes = 0;
+			let limit = payloads_left.min((bound - start) as usize);
+			for payload in pool.contiguous_from(&stream, start).take(limit) {
 				let len = payload.len() as u64;
-				if payloads >= max_payloads || bytes + len > max_bytes {
+				if bytes + len > bytes_left {
 					break;
 				}
-				payloads += 1;
 				bytes += len;
 				taken.push(payload.clone());
 			}
@@ -702,19 +596,19 @@ where
 				continue;
 			}
 			let Some(endpoint) = extended(stored, taken.iter()) else { continue };
-			streams += 1;
-			planned.push(Planned {
-				source: *source,
-				stream,
-				item: Item::Channel(*id, taken),
-				endpoint,
-				root,
-			});
+			if lifts_to(pool, &stream, &endpoint, root) {
+				slots -= 1;
+				payloads_left -= taken.len();
+				bytes_left -= bytes;
+				data.channels.insert(*id, taken);
+			}
 		}
 
-		deferred.truncate(max_streams.saturating_sub(streams) as usize);
-		planned.extend(deferred);
-		planned
+		data.registers.extend(ready.into_iter().take(reserved + slots));
+		if !data.is_empty() {
+			log::debug!(target: LOG_TARGET, "Messaging inherent: {} streams", data.len());
+		}
+		data
 	}
 
 	/// Note an imported block's consumption record, and fetch the leaves its reads skipped since
