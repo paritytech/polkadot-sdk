@@ -191,7 +191,9 @@ can be registered, including sub-1000 IDs which are System Parachains.</p>
     id: <a class="struct" href="../../../cumulus_aura_authorizer_utils/struct.ParaId.html" title="struct yet_another_parachain_runtime::cumulus_aura_authorizer_utils::ParaId">Id</a>,
 ) -&gt; <a class="enum" href="../../../sc_service/enum.Result.html" title="enum yet_another_parachain_runtime::sc_service::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.93.0/std/primitive.unit.html">()</a>, <a class="enum" href="../../../frame_support/pallet_prelude/enum.DispatchError.html" title="enum yet_another_parachain_runtime::frame_support::pallet_prelude::DispatchError">DispatchError</a>&gt;</h4></section></summary><div class="docblock"><p>Deregister a Para Id, freeing all data and returning any deposit.</p>
 <p>The caller must be Root, the <code>para</code> owner, or the <code>para</code> itself. The para must be an
-on-demand parachain.</p>
+on-demand parachain. It is scheduled for offboarding and the deposit is only returned
+when Root or the manager calls this again once the para is offboarded, even if the para
+is locked.</p>
 </div></details><details class="toggle method-toggle" open><summary><section id="method.swap" class="method"><h4 class="code-header">pub fn <a href="#method.swap" class="fn">swap</a>(
     origin: &lt;T as <a class="trait" href="../../../frame_system/trait.Config.html" title="trait yet_another_parachain_runtime::frame_system::Config">Config</a>&gt;::<a class="associatedtype" href="../../../frame_system/trait.Config.html#associatedtype.RuntimeOrigin" title="type yet_another_parachain_runtime::frame_system::Config::RuntimeOrigin">RuntimeOrigin</a>,
     id: <a class="struct" href="../../../cumulus_aura_authorizer_utils/struct.ParaId.html" title="struct yet_another_parachain_runtime::cumulus_aura_authorizer_utils::ParaId">Id</a>,

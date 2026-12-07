@@ -347,21 +347,24 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#197 id=197 data-nosnippet>197</a>
 <a href=#198 id=198 data-nosnippet>198</a>	<span class="attr">#[benchmark]
 <a href=#199 id=199 data-nosnippet>199</a>	</span><span class="kw">fn </span>set_current_head(b: Linear&lt;<span class="number">1</span>, MAX_HEAD_DATA_SIZE&gt;) -&gt; <span class="prelude-ty">Result</span>&lt;(), BenchmarkError&gt; {
-<a href=#200 id=200 data-nosnippet>200</a>		<span class="kw">let </span>new_head = HeadData(<span class="macro">vec!</span>[<span class="number">0</span>; b <span class="kw">as </span>usize]);
-<a href=#201 id=201 data-nosnippet>201</a>		<span class="kw">let </span>para_id = ParaId::from(<span class="number">1000</span>);
-<a href=#202 id=202 data-nosnippet>202</a>
-<a href=#203 id=203 data-nosnippet>203</a>		<span class="attr">#[extrinsic_call]
-<a href=#204 id=204 data-nosnippet>204</a>		</span><span class="kw">_</span>(RawOrigin::Root, para_id, new_head);
+<a href=#200 id=200 data-nosnippet>200</a>		configuration::ActiveConfig::&lt;T&gt;::mutate(|c| c.max_head_data_size = MAX_HEAD_DATA_SIZE);
+<a href=#201 id=201 data-nosnippet>201</a>		<span class="kw">let </span>new_head = HeadData(<span class="macro">vec!</span>[<span class="number">0</span>; b <span class="kw">as </span>usize]);
+<a href=#202 id=202 data-nosnippet>202</a>		<span class="kw">let </span>para_id = register_para::&lt;T&gt;(LOWEST_PUBLIC_ID.into());
+<a href=#203 id=203 data-nosnippet>203</a>		next_scheduled_session::&lt;T&gt;();
+<a href=#204 id=204 data-nosnippet>204</a>		<span class="kw">let </span>caller: T::AccountId = whitelisted_caller();
 <a href=#205 id=205 data-nosnippet>205</a>
-<a href=#206 id=206 data-nosnippet>206</a>		<span class="prelude-val">Ok</span>(())
-<a href=#207 id=207 data-nosnippet>207</a>	}
+<a href=#206 id=206 data-nosnippet>206</a>		<span class="attr">#[extrinsic_call]
+<a href=#207 id=207 data-nosnippet>207</a>		</span><span class="kw">_</span>(RawOrigin::Signed(caller), para_id, new_head);
 <a href=#208 id=208 data-nosnippet>208</a>
-<a href=#209 id=209 data-nosnippet>209</a>	<span class="macro">impl_benchmark_test_suite!</span>(
-<a href=#210 id=210 data-nosnippet>210</a>		Registrar,
-<a href=#211 id=211 data-nosnippet>211</a>		<span class="kw">crate</span>::integration_tests::new_test_ext(),
-<a href=#212 id=212 data-nosnippet>212</a>		<span class="kw">crate</span>::integration_tests::Test,
-<a href=#213 id=213 data-nosnippet>213</a>	);
-<a href=#214 id=214 data-nosnippet>214</a>}
+<a href=#209 id=209 data-nosnippet>209</a>		<span class="prelude-val">Ok</span>(())
+<a href=#210 id=210 data-nosnippet>210</a>	}
+<a href=#211 id=211 data-nosnippet>211</a>
+<a href=#212 id=212 data-nosnippet>212</a>	<span class="macro">impl_benchmark_test_suite!</span>(
+<a href=#213 id=213 data-nosnippet>213</a>		Registrar,
+<a href=#214 id=214 data-nosnippet>214</a>		<span class="kw">crate</span>::integration_tests::new_test_ext(),
+<a href=#215 id=215 data-nosnippet>215</a>		<span class="kw">crate</span>::integration_tests::Test,
+<a href=#216 id=216 data-nosnippet>216</a>	);
+<a href=#217 id=217 data-nosnippet>217</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

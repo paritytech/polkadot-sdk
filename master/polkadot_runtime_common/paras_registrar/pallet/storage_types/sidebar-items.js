@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["NextFreeParaId","Paras","PendingSwap"]};
+window.SIDEBAR_ITEMS = {"struct":["NextFreeParaId","Paras","PendingRefunds","PendingSwap"]};

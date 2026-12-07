@@ -256,7 +256,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#106 id=106 data-nosnippet>106</a>	<span class="doccomment">/// Query storage entries (by key) at a block hash given as the second parameter.
 <a href=#107 id=107 data-nosnippet>107</a>	/// NOTE: Each StorageChangeSet in the result corresponds to exactly one element --
 <a href=#108 id=108 data-nosnippet>108</a>	/// the storage value under an input key at the input block hash.
-<a href=#109 id=109 data-nosnippet>109</a>	</span><span class="attr">#[method(name = <span class="string">"state_queryStorageAt"</span>, blocking)]
+<a href=#109 id=109 data-nosnippet>109</a>	</span><span class="attr">#[method(name = <span class="string">"state_queryStorageAt"</span>, blocking, with_extensions)]
 <a href=#110 id=110 data-nosnippet>110</a>	</span><span class="kw">fn </span>query_storage_at(
 <a href=#111 id=111 data-nosnippet>111</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
 <a href=#112 id=112 data-nosnippet>112</a>		keys: Vec&lt;StorageKey&gt;,
