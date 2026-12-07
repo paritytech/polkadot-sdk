@@ -862,9 +862,13 @@ fn ext_builder_with_genesis_config_works() {
 			let contract_data = contract.contract_data.unwrap();
 			let contract_info = test_utils::get_contract(&contract.address);
 
-			assert!(System::account_exists(&<Test as Config>::AddressMapper::to_account_id(
-				&contract.address
-			)));
+			let account = <Test as Config>::AddressMapper::to_account_id(&contract.address);
+			assert!(System::account_exists(&account));
+			assert_eq!(
+				(System::providers(&account), System::consumers(&account)),
+				(2, 1),
+				"the balance and the pallet provide, the pallet consumes",
+			);
 
 			assert_eq!(
 				PristineCode::<Test>::get(&contract_info.code_hash).unwrap(),
