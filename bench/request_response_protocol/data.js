@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796647946854,
+  "lastUpdate": 1796656336878,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -156923,6 +156923,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2666268781,
             "range": "± 13008027",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "ismailov.m.h@gmail.com",
+            "name": "muharem",
+            "username": "muharem"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "65bd4dce1438624dde82eaec8ec28f8c17011d05",
+          "message": "pallet-psm: credit the caller before debiting on mint and redeem (#13940)\n\n`mint` and `redeem` now credit the caller before they debit it, so that\nthe caller's account stays alive for the whole call.\n\nThe amounts, fees and the `Minted` and `Redeemed` events are unchanged.",
+          "timestamp": "2026-12-07T13:52:02Z",
+          "tree_id": "ae1b10375cc877e210fbaa5bd01f4b00d1dc0802",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/65bd4dce1438624dde82eaec8ec28f8c17011d05"
+        },
+        "date": 1796656306132,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 20357804,
+            "range": "± 221170",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20903513,
+            "range": "± 188687",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 23781783,
+            "range": "± 156067",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 28005522,
+            "range": "± 299242",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 61926165,
+            "range": "± 1076162",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 408300500,
+            "range": "± 12455655",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2727808294,
+            "range": "± 156306777",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17947548,
+            "range": "± 333192",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 18698146,
+            "range": "± 299434",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 19042410,
+            "range": "± 146418",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 23444379,
+            "range": "± 220930",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 61652597,
+            "range": "± 456136",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 366474119,
+            "range": "± 4329301",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2830541350,
+            "range": "± 25789118",
             "unit": "ns/iter"
           }
         ]
