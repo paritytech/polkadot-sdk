@@ -116,12 +116,15 @@ fn create_test_client() -> (Client, Header) {
 
 /// Create test client using the runtime with `elastic-scaling` feature enabled.
 fn create_elastic_scaling_test_client() -> (Client, Header) {
-	let mut builder = TestClientBuilder::new();
-	builder.genesis_init_mut().wasm = Some(
+	create_test_client_with_wasm(
 		test_runtime::elastic_scaling_500ms::WASM_BINARY
-			.expect("You need to build the WASM binaries to run the tests!")
-			.to_vec(),
-	);
+			.expect("You need to build the WASM binaries to run the tests!"),
+	)
+}
+
+fn create_test_client_with_wasm(wasm: &[u8]) -> (Client, Header) {
+	let mut builder = TestClientBuilder::new();
+	builder.genesis_init_mut().wasm = Some(wasm.to_vec());
 	let client = builder.enable_import_proof_recording().build();
 
 	let genesis_header = client
@@ -303,6 +306,37 @@ fn validate_block_works() {
 		call_validate_block(parent_head, block, validation_data.relay_parent_storage_root)
 			.expect("Calls `validate_block`");
 	assert_eq!(header, res_header);
+}
+
+#[test]
+fn validate_block_rejects_v3_without_spec_messaging() {
+	sp_tracing::try_init_simple();
+	let wasm =
+		test_runtime::sync_backing::WASM_BINARY.expect("sync-backing Wasm is built for tests");
+	let (client, parent_head) = create_test_client_with_wasm(wasm);
+	let TestBlockData { block, validation_data } = build_block_with_witness(
+		&client,
+		Vec::new(),
+		parent_head.clone(),
+		Default::default(),
+		Default::default(),
+	);
+	let (blocks, proof, _) = block.into_inner();
+	let pov = ParachainBlockData::new_with_lifts(blocks, proof, None, LiftsBySource::default());
+	let logs = capture_test_logs!({
+		call_validate_block_validation_result(
+			wasm,
+			parent_head,
+			pov,
+			validation_data.relay_parent_storage_root,
+		)
+		.expect_err("V3 requires opt-in even with empty lifts");
+	});
+	assert!(
+		logs.contains("V3 requires speculative messaging to be enabled"),
+		"{}",
+		logs.get_logs()
+	);
 }
 
 #[test]

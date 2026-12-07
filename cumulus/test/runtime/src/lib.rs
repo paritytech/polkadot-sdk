@@ -358,6 +358,10 @@ impl cumulus_pallet_parachain_system::Config for Runtime {
 	type ConsensusHook = ConsensusHook;
 	type RelayParentOffset = ConstU32<{ relay_parent_offset() }>;
 	type SchedulingSignatureVerifier = SchedulingVerifier;
+	// Reuse the sync-backing fixture to test V3 validation on a chain that has not opted in.
+	#[cfg(feature = "sync-backing")]
+	type ConsumptionRecordSource = ();
+	#[cfg(not(feature = "sync-backing"))]
 	type ConsumptionRecordSource = SpecMessaging;
 }
 
