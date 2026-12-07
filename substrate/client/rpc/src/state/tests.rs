@@ -780,9 +780,16 @@ async fn query_storage_limits_response_size() {
 	let (api, _child) = new_full(client, test_executor(), None);
 	let key_a = StorageKey(b":a".to_vec());
 	let key_b = StorageKey(b":b".to_vec());
+	let missing = StorageKey(b":missing".to_vec());
 	// Repeated keys don't count.
-	let keys = vec![key_a.clone(), key_b.clone(), key_a.clone(), key_a.clone()];
-	let size = hex_size(b":a") + hex_size(VALUE_A) + hex_size(b":b") + hex_size(VALUE_B);
+	let keys = vec![key_a.clone(), key_b.clone(), missing.clone(), key_a.clone()];
+	// The size of a change as `[key,value]`.
+	let change_size = |key: &[u8], value: Option<&[u8]>| {
+		b"[,]".len() as u32 + hex_size(key) + value.map_or(b"null".len() as u32, hex_size)
+	};
+	let size = change_size(b":a", Some(VALUE_A)) +
+		change_size(b":b", Some(VALUE_B)) +
+		change_size(b":missing", None);
 
 	let mut ext = allow_unsafe();
 	ext.insert(MaxResponseSize(size));
@@ -791,6 +798,7 @@ async fn query_storage_limits_response_size() {
 		changes: vec![
 			(key_a, Some(StorageData(VALUE_A.to_vec()))),
 			(key_b, Some(StorageData(VALUE_B.to_vec()))),
+			(missing, None),
 		],
 	}];
 	assert_eq!(api.query_storage_at(&ext, keys.clone(), None).unwrap(), expected);

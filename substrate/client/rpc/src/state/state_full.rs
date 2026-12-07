@@ -222,10 +222,9 @@ where
 					}
 				};
 				if has_changed {
+					budget.consume_bytes(b"[,]".len())?;
 					budget.consume_hex(&key.0)?;
-					if let Some(data) = &data {
-						budget.consume_hex(&data.0)?;
-					}
+					budget.consume_value(data.as_ref())?;
 					block_changes.changes.push((key.clone(), data.clone()));
 				}
 				last_values.insert(key.clone(), data);
