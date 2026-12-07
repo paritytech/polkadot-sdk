@@ -808,6 +808,8 @@ impl<T: crate::pallet::Config> MockHandler<T> for MockHandlerImpl<T> {
 	}
 }
 
+/// The genesis config places an EOA and two contracts, one of them listed twice. Every contract
+/// account takes the references of the pallet once, and every contract answers a call.
 #[test]
 fn ext_builder_with_genesis_config_works() {
 	let pvm_contract = Account {
@@ -842,7 +844,12 @@ fn ext_builder_with_genesis_config_works() {
 
 	let config = GenesisConfig::<Test> {
 		mapped_accounts: vec![EVE],
-		accounts: vec![eoa.clone(), pvm_contract.clone(), evm_contract.clone()],
+		accounts: vec![
+			eoa.clone(),
+			pvm_contract.clone(),
+			evm_contract.clone(),
+			pvm_contract.clone(),
+		],
 		..Default::default()
 	};
 
@@ -867,7 +874,7 @@ fn ext_builder_with_genesis_config_works() {
 			assert_eq!(
 				(System::providers(&account), System::consumers(&account)),
 				(2, 1),
-				"the balance and the pallet provide, the pallet consumes",
+				"the balance and the pallet provide, the pallet consumes, once per address",
 			);
 
 			assert_eq!(

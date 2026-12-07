@@ -298,6 +298,25 @@ fn adds_both_references_to_a_precompile_account_without_a_consumer() {
 	});
 }
 
+/// A contract row whose account does not exist in the system pallet gets an account with the
+/// provider and the consumer reference of the pallet, and no balance.
+#[test]
+fn adds_both_references_to_a_contract_row_without_an_account() {
+	ext().execute_with(|| {
+		let address = H160::repeat_byte(0x5a);
+		let account = <Test as Config>::AddressMapper::to_account_id(&address);
+		Unchecked::<Test>::insert_contract_before(address);
+		assert!(!System::account_exists(&account));
+		let issuance_before = issuance();
+
+		run();
+
+		assert_eq!(refs(&account), Refs { providers: 1, consumers: 1 });
+		assert_eq!(Balances::total_balance(&account), 0);
+		assert_eq!(issuance(), issuance_before);
+	});
+}
+
 /// An account with consumer references besides the one of the pallet keeps their number: it
 /// takes no consumer reference.
 #[test]

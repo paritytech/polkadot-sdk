@@ -33,6 +33,7 @@ use crate::{
 	metering::TransactionLimits,
 	migrations::v6,
 	precompiles::Precompile,
+	storage::AccountInfo,
 	test_utils::{
 		ALICE, ALICE_ADDR, BOB, CHARLIE, DJANGO, DJANGO_ADDR, WEIGHT_LIMIT,
 		builder::{BareCallBuilder, Contract},
@@ -1748,6 +1749,43 @@ fn value_call_the_caller_cannot_cover_pays_no_ed(fixture_type: FixtureType) {
 		assert_eq!(get_balance(&ALICE), alice_before);
 		assert_eq!(result.storage_deposit, StorageDeposit::Charge(0));
 		assert_eq!(Balances::free_balance(&factory_account), 0);
+		assert_eq!(refs(&account), refs_before);
+		assert_eq!(issuance(), issuance_before);
+	});
+}
+
+/// A value call from an account that also pays the ED of the callee pays no ED if the account
+/// cannot spend the value once it paid the ED, and the call fails: ALICE, delegated to the
+/// factory, is the origin of a call to herself whose code sends value to a contract without
+/// native balance. ALICE can spend the value, and the ED, but not both.
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn value_call_of_the_account_that_pays_the_ed_checks_the_value_after_the_ed(
+	fixture_type: FixtureType,
+) {
+	const VALUE: u128 = 40;
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let code = holder_code(fixture_type);
+		let Contract { addr: factory, .. } = deploy_factory(fixture_type, 0);
+		let Contract { addr, account_id: account } = deploy_without_native_balance(code);
+		assert_ok!(AccountInfo::<Test>::set_delegation(&ALICE_ADDR, Some(factory), &ALICE));
+		let alice_balance = ED + VALUE + ED / 2;
+		let _ = <Test as Config>::Currency::set_balance(&ALICE, alice_balance);
+		let spendable = evm_balance(&ALICE_ADDR);
+		assert_eq!(spendable, VALUE + ED / 2);
+		assert!(spendable >= VALUE.max(ED) && spendable < VALUE + ED);
+		let refs_before = refs(&account);
+		let issuance_before = issuance();
+
+		let result = builder::bare_call(ALICE_ADDR)
+			.data(run(vec![step(addr.0, VALUE, vec![])]))
+			.build();
+
+		assert_eq!(steps_succeeded(&result.result.unwrap()), vec![false], "the call fails");
+		assert_eq!(Balances::total_balance(&account), 0, "the callee holds no ED");
+		assert_eq!(get_balance(&ALICE), alice_balance);
+		assert_eq!(result.storage_deposit, StorageDeposit::Charge(0));
 		assert_eq!(refs(&account), refs_before);
 		assert_eq!(issuance(), issuance_before);
 	});
