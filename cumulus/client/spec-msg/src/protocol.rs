@@ -41,7 +41,7 @@ use std::{
 	collections::{HashMap, HashSet, VecDeque},
 	fmt::Debug,
 	sync::Arc,
-	time::Duration,
+	time::{Duration, Instant},
 };
 
 /// The protocol name, scoped by the genesis hash of the relay chain both ends share.
@@ -126,7 +126,7 @@ where
 /// served, or whose response is in flight, is out of the rotation until [`Self::release`].
 #[derive(Default)]
 struct InboundQueue {
-	per_peer: HashMap<PeerId, VecDeque<IncomingRequest>>,
+	per_peer: HashMap<PeerId, VecDeque<(Instant, IncomingRequest)>>,
 	rotation: VecDeque<PeerId>,
 	held: HashSet<PeerId>,
 	queued: usize,
@@ -134,7 +134,7 @@ struct InboundQueue {
 
 impl InboundQueue {
 	/// Return the request to refuse, either the newcomer or the tail of a longer peer queue.
-	fn push(&mut self, request: IncomingRequest) -> Option<IncomingRequest> {
+	fn push(&mut self, request: IncomingRequest, now: Instant) -> Option<IncomingRequest> {
 		let waiting = self.per_peer.get(&request.peer).map_or(0, VecDeque::len);
 		if waiting >= MAX_QUEUED_PER_PEER {
 			return Some(request);
@@ -150,7 +150,7 @@ impl InboundQueue {
 				return Some(request);
 			};
 			self.queued -= 1;
-			longest.pop_back()
+			longest.pop_back().map(|(_, request)| request)
 		} else {
 			None
 		};
@@ -159,13 +159,13 @@ impl InboundQueue {
 		if queue.is_empty() && !self.held.contains(&request.peer) {
 			self.rotation.push_back(request.peer);
 		}
-		queue.push_back(request);
+		queue.push_back((now, request));
 		self.queued += 1;
 		displaced
 	}
 
 	/// Take the oldest request of the next peer in the rotation, and hold that peer.
-	fn pop(&mut self) -> Option<IncomingRequest> {
+	fn pop(&mut self) -> Option<(Instant, IncomingRequest)> {
 		let peer = self.rotation.pop_front()?;
 		let queue = self.per_peer.get_mut(&peer)?;
 		let request = queue.pop_front()?;
@@ -233,13 +233,14 @@ pub async fn run_request_handler<H, S>(
 	H: Encode + Decode + Copy + Eq + Debug,
 	S: ArchiveStore,
 {
-	serve(archive, requests, InFlightLimits::default()).await
+	serve(archive, requests, InFlightLimits::default(), Instant::now).await
 }
 
 async fn serve<H, S>(
 	archive: Arc<RwLock<Archive<H, S>>>,
 	requests: async_channel::Receiver<IncomingRequest>,
 	limits: InFlightLimits,
+	now: impl Fn() -> Instant,
 ) where
 	H: Encode + Decode + Copy + Eq + Debug,
 	S: ArchiveStore,
@@ -257,18 +258,19 @@ async fn serve<H, S>(
 		// New arrivals must not keep an already queued peer from getting its turn.
 		for _ in 0..requests.len() {
 			let Ok(request) = requests.try_recv() else { break };
-			admit(&mut queue, request);
+			admit(&mut queue, request, now());
 		}
 		let remaining = limits.max_bytes - in_flight_bytes;
 		let next_request = if remaining >= MAX_RESPONSE_SIZE as usize { queue.pop() } else { None };
-		let Some(IncomingRequest { peer, payload, pending_response }) = next_request else {
+		let Some((queued_at, IncomingRequest { peer, payload, pending_response })) = next_request
+		else {
 			if closed && queue.is_empty() {
 				return;
 			}
 			let mut next = if closed { Fuse::terminated() } else { requests.recv().fuse() };
 			select! {
 				request = next => match request {
-					Ok(request) => admit(&mut queue, request),
+					Ok(request) => admit(&mut queue, request, now()),
 					Err(_) => closed = true,
 				},
 				(peer, bytes) = in_flight.select_next_some() => {
@@ -279,8 +281,8 @@ async fn serve<H, S>(
 			}
 			continue;
 		};
-		// The network gave up on it, e.g. at its timeout while it waited in the queue.
-		if pending_response.is_canceled() {
+		// The litep2p backend keeps the response channel open after the requester times out.
+		if pending_response.is_canceled() || now().duration_since(queued_at) >= TIMEOUT {
 			queue.release(peer);
 			continue;
 		}
@@ -316,8 +318,8 @@ async fn serve<H, S>(
 	}
 }
 
-fn admit(queue: &mut InboundQueue, request: IncomingRequest) {
-	if let Some(IncomingRequest { peer, pending_response, .. }) = queue.push(request) {
+fn admit(queue: &mut InboundQueue, request: IncomingRequest, now: Instant) {
+	if let Some(IncomingRequest { peer, pending_response, .. }) = queue.push(request, now) {
 		log::debug!(target: LOG_TARGET, "Refused a spec-msg fetch request from {peer}: queue full");
 		respond(peer, pending_response, Err(()), None);
 	}
@@ -331,7 +333,11 @@ mod tests {
 		MemoryStore,
 	};
 	use futures::{executor::LocalPool, task::LocalSpawnExt};
-	use std::sync::atomic::{AtomicUsize, Ordering};
+	use std::{
+		cell::Cell,
+		rc::Rc,
+		sync::atomic::{AtomicUsize, Ordering},
+	};
 
 	struct Counting(MemoryStore, AtomicUsize);
 	impl ArchiveStore for Counting {
@@ -367,6 +373,7 @@ mod tests {
 
 	/// [`serve`] on a local pool.
 	struct Handler {
+		now: Rc<Cell<Instant>>,
 		store: Arc<Counting>,
 		pool: LocalPool,
 		requests: async_channel::Sender<IncomingRequest>,
@@ -379,8 +386,12 @@ mod tests {
 			let (archive, payload) = archive_and_request(store.clone());
 			let (requests, inbound) = async_channel::bounded(16);
 			let pool = LocalPool::new();
-			pool.spawner().spawn_local(serve(archive, inbound, limits)).unwrap();
-			Self { pool, requests, payload, store }
+			let now = Rc::new(Cell::new(Instant::now()));
+			let clock = now.clone();
+			pool.spawner()
+				.spawn_local(serve(archive, inbound, limits, move || clock.get()))
+				.unwrap();
+			Self { pool, requests, payload, store, now }
 		}
 
 		/// `peer` sends a request; run until nothing can progress.
@@ -396,13 +407,14 @@ mod tests {
 	fn peers_are_served_in_turn() {
 		let (a, b) = (PeerId::random(), PeerId::random());
 		let mut queue = InboundQueue::default();
+		let now = Instant::now();
 		for _ in 0..4 {
-			assert!(queue.push(request(a, vec![]).0).is_none());
+			assert!(queue.push(request(a, vec![]).0, now).is_none());
 		}
-		assert!(queue.push(request(b, vec![]).0).is_none());
+		assert!(queue.push(request(b, vec![]).0, now).is_none());
 
 		let order: Vec<_> = std::iter::from_fn(|| {
-			let request = queue.pop()?;
+			let (_, request) = queue.pop()?;
 			queue.release(request.peer);
 			Some(request.peer)
 		})
@@ -414,15 +426,16 @@ mod tests {
 	fn a_held_peer_is_out_of_the_rotation_until_released() {
 		let (a, b) = (PeerId::random(), PeerId::random());
 		let mut queue = InboundQueue::default();
-		assert!(queue.push(request(a, vec![]).0).is_none());
-		assert_eq!(queue.pop().map(|r| r.peer), Some(a));
+		let now = Instant::now();
+		assert!(queue.push(request(a, vec![]).0, now).is_none());
+		assert_eq!(queue.pop().map(|(_, r)| r.peer), Some(a));
 		// Requests of the held peer queue up but are not taken.
-		assert!(queue.push(request(a, vec![]).0).is_none());
-		assert!(queue.push(request(b, vec![]).0).is_none());
-		assert_eq!(queue.pop().map(|r| r.peer), Some(b));
+		assert!(queue.push(request(a, vec![]).0, now).is_none());
+		assert!(queue.push(request(b, vec![]).0, now).is_none());
+		assert_eq!(queue.pop().map(|(_, r)| r.peer), Some(b));
 		assert!(queue.pop().is_none());
 		queue.release(a);
-		assert_eq!(queue.pop().map(|r| r.peer), Some(a));
+		assert_eq!(queue.pop().map(|(_, r)| r.peer), Some(a));
 	}
 
 	#[test]
@@ -452,37 +465,39 @@ mod tests {
 	#[test]
 	fn the_total_queue_is_capped_across_peers() {
 		let mut queue = InboundQueue::default();
+		let now = Instant::now();
 		for _ in 0..INBOUND_QUEUE_SIZE {
-			assert!(queue.push(request(PeerId::random(), vec![]).0).is_none());
+			assert!(queue.push(request(PeerId::random(), vec![]).0, now).is_none());
 		}
 
 		let peer = PeerId::random();
-		assert!(queue.push(request(peer, vec![]).0).is_some());
+		assert!(queue.push(request(peer, vec![]).0, now).is_some());
 		assert!(!queue.per_peer.contains_key(&peer));
 		assert!(queue.pop().is_some());
-		assert!(queue.push(request(peer, vec![]).0).is_none());
+		assert!(queue.push(request(peer, vec![]).0, now).is_none());
 	}
 
 	#[test]
 	fn a_full_queue_makes_room_for_a_less_represented_peer() {
 		let mut queue = InboundQueue::default();
+		let now = Instant::now();
 		let (a, b) = (PeerId::random(), PeerId::random());
 		for position in 0..3 {
-			admit(&mut queue, request(a, vec![position]).0);
+			admit(&mut queue, request(a, vec![position]).0, now);
 		}
 		let (tail, mut displaced) = request(a, vec![3]);
-		admit(&mut queue, tail);
-		admit(&mut queue, request(b, vec![0]).0);
+		admit(&mut queue, tail, now);
+		admit(&mut queue, request(b, vec![0]).0, now);
 		for _ in queue.queued..INBOUND_QUEUE_SIZE {
-			admit(&mut queue, request(PeerId::random(), vec![]).0);
+			admit(&mut queue, request(PeerId::random(), vec![]).0, now);
 		}
 
 		let (incoming, mut accepted) = request(b, vec![1]);
-		admit(&mut queue, incoming);
+		admit(&mut queue, incoming, now);
 		assert!(answered(&mut accepted).is_none());
 		assert_eq!(answered(&mut displaced).unwrap().result, Err(()));
 		let (incoming, mut refused) = request(b, vec![2]);
-		admit(&mut queue, incoming);
+		admit(&mut queue, incoming, now);
 		assert_eq!(
 			answered(&mut refused).unwrap().result,
 			Err(()),
@@ -492,7 +507,7 @@ mod tests {
 
 		let mut served = Vec::new();
 		let mut total = 0;
-		while let Some(next) = queue.pop() {
+		while let Some((_, next)) = queue.pop() {
 			if next.peer == a || next.peer == b {
 				served.push((next.peer, next.payload[0]));
 			}
@@ -660,6 +675,28 @@ mod tests {
 		drop(tx);
 		futures::executor::block_on(run_request_handler(archive, rx));
 		assert!(futures::executor::block_on(response).unwrap().result.is_ok());
+	}
+
+	#[test]
+	fn queued_requests_expire_at_the_network_timeout() {
+		let mut handler = Handler::new(InFlightLimits::default());
+		let peer = PeerId::random();
+		let first = answered(&mut handler.request(peer)).unwrap();
+		let mut fresh = handler.request(peer);
+		handler.now.set(handler.now.get() + TIMEOUT - Duration::from_nanos(1));
+		first.sent_feedback.unwrap().send(()).unwrap();
+		handler.pool.run_until_stalled();
+		let fresh = answered(&mut fresh).expect("still within the deadline");
+		assert!(fresh.result.is_ok());
+
+		let mut expired = handler.request(peer);
+		let reads = handler.store.1.load(Ordering::SeqCst);
+		handler.now.set(handler.now.get() + TIMEOUT);
+		fresh.sent_feedback.unwrap().send(()).unwrap();
+		handler.pool.run_until_stalled();
+		assert_eq!(handler.store.1.load(Ordering::SeqCst), reads);
+		assert!(expired.try_recv().is_err(), "the handler dropped the expired request");
+		assert!(answered(&mut handler.request(peer)).unwrap().result.is_ok());
 	}
 
 	#[test]
