@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["build_proof","new_data_provider"]};
+window.SIDEBAR_ITEMS = {"fn":["build_proof","new_data_provider","new_data_provider_from_transaction_infos"]};

@@ -2300,7 +2300,17 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#2150 id=2150 data-nosnippet>2150</a>			.number(hash)
 <a href=#2151 id=2151 data-nosnippet>2151</a>			.map_err(|e| sp_transaction_storage_proof::Error::Application(Box::new(e)))
 <a href=#2152 id=2152 data-nosnippet>2152</a>	}
-<a href=#2153 id=2153 data-nosnippet>2153</a>}
+<a href=#2153 id=2153 data-nosnippet>2153</a>
+<a href=#2154 id=2154 data-nosnippet>2154</a>	<span class="kw">fn </span>indexed_transaction(
+<a href=#2155 id=2155 data-nosnippet>2155</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#2156 id=2156 data-nosnippet>2156</a>		hash: <span class="kw-2">&amp;</span>sp_transaction_storage_proof::ContentHash,
+<a href=#2157 id=2157 data-nosnippet>2157</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;Vec&lt;u8&gt;&gt;, sp_transaction_storage_proof::Error&gt; {
+<a href=#2158 id=2158 data-nosnippet>2158</a>		<span class="self">self</span>.backend
+<a href=#2159 id=2159 data-nosnippet>2159</a>			.blockchain()
+<a href=#2160 id=2160 data-nosnippet>2160</a>			.indexed_transaction(H256::from(<span class="kw-2">*</span>hash))
+<a href=#2161 id=2161 data-nosnippet>2161</a>			.map_err(|e| sp_transaction_storage_proof::Error::Application(Box::new(e)))
+<a href=#2162 id=2162 data-nosnippet>2162</a>	}
+<a href=#2163 id=2163 data-nosnippet>2163</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

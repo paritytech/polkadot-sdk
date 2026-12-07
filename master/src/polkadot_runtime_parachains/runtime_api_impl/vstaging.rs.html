@@ -166,12 +166,12 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#16 id=16 data-nosnippet>16</a>
 <a href=#17 id=17 data-nosnippet>17</a></span><span class="doccomment">//! Put implementations of functions from staging APIs here.
 <a href=#18 id=18 data-nosnippet>18</a>
-<a href=#19 id=19 data-nosnippet>19</a></span><span class="kw">use crate</span>::{configuration, disputes, initializer, paras, shared};
+<a href=#19 id=19 data-nosnippet>19</a></span><span class="kw">use crate</span>::{configuration, disputes, inclusion, initializer, paras, shared};
 <a href=#20 id=20 data-nosnippet>20</a><span class="kw">use </span>alloc::vec::Vec;
 <a href=#21 id=21 data-nosnippet>21</a><span class="kw">use </span>frame_system::pallet_prelude::BlockNumberFor;
 <a href=#22 id=22 data-nosnippet>22</a>
 <a href=#23 id=23 data-nosnippet>23</a><span class="kw">use </span>polkadot_primitives::{
-<a href=#24 id=24 data-nosnippet>24</a>	slashing, vstaging::RelayParentInfo, CandidateHash, Id <span class="kw">as </span>ParaId, SessionIndex,
+<a href=#24 id=24 data-nosnippet>24</a>	slashing, vstaging::RelayParentInfo, CandidateHash, Id <span class="kw">as </span>ParaId, SessionIndex, StreamsRoot,
 <a href=#25 id=25 data-nosnippet>25</a>};
 <a href=#26 id=26 data-nosnippet>26</a>
 <a href=#27 id=27 data-nosnippet>27</a><span class="doccomment">/// Implementation of `para_ids` runtime API
@@ -200,6 +200,20 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#50 id=50 data-nosnippet>50</a>) -&gt; <span class="prelude-ty">Option</span>&lt;RelayParentInfo&lt;T::Hash, BlockNumberFor&lt;T&gt;&gt;&gt; {
 <a href=#51 id=51 data-nosnippet>51</a>	shared::Pallet::&lt;T&gt;::get_relay_parent_info(session_index, relay_parent)
 <a href=#52 id=52 data-nosnippet>52</a>}
+<a href=#53 id=53 data-nosnippet>53</a>
+<a href=#54 id=54 data-nosnippet>54</a><span class="doccomment">/// Implementation of `newest_included_provides` runtime API.
+<a href=#55 id=55 data-nosnippet>55</a></span><span class="kw">pub fn </span>newest_included_provides&lt;T: inclusion::Config&gt;(para_id: ParaId) -&gt; <span class="prelude-ty">Option</span>&lt;StreamsRoot&gt; {
+<a href=#56 id=56 data-nosnippet>56</a>	<span class="comment">// Stop advertising roots, but let in-flight candidates match them until session cleanup.
+<a href=#57 id=57 data-nosnippet>57</a>	</span><span class="kw">if </span>paras::Pallet::&lt;T&gt;::is_offboarding(para_id) {
+<a href=#58 id=58 data-nosnippet>58</a>		<span class="kw">return </span><span class="prelude-val">None</span>;
+<a href=#59 id=59 data-nosnippet>59</a>	}
+<a href=#60 id=60 data-nosnippet>60</a>	inclusion::Pallet::&lt;T&gt;::newest_provides(para_id)
+<a href=#61 id=61 data-nosnippet>61</a>}
+<a href=#62 id=62 data-nosnippet>62</a>
+<a href=#63 id=63 data-nosnippet>63</a><span class="doccomment">/// Implementation of the `recent_provides` runtime API.
+<a href=#64 id=64 data-nosnippet>64</a></span><span class="kw">pub fn </span>recent_provides&lt;T: inclusion::Config&gt;(para_id: ParaId) -&gt; Vec&lt;StreamsRoot&gt; {
+<a href=#65 id=65 data-nosnippet>65</a>	inclusion::Pallet::&lt;T&gt;::recent_provides(para_id)
+<a href=#66 id=66 data-nosnippet>66</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

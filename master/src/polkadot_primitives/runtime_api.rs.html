@@ -271,7 +271,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#121 id=121 data-nosnippet>121</a>	CandidateHash, CommittedCandidateReceiptV2 <span class="kw">as </span>CommittedCandidateReceipt, CoreIndex, CoreState,
 <a href=#122 id=122 data-nosnippet>122</a>	DisputeState, ExecutorParams, GroupRotationInfo, Hash, NodeFeatures, OccupiedCoreAssumption,
 <a href=#123 id=123 data-nosnippet>123</a>	PersistedValidationData, PvfCheckStatement, ScrapedOnChainVotes, SessionIndex, SessionInfo,
-<a href=#124 id=124 data-nosnippet>124</a>	ValidatorId, ValidatorIndex, ValidatorSignature,
+<a href=#124 id=124 data-nosnippet>124</a>	StreamsRoot, ValidatorId, ValidatorIndex, ValidatorSignature,
 <a href=#125 id=125 data-nosnippet>125</a>};
 <a href=#126 id=126 data-nosnippet>126</a>
 <a href=#127 id=127 data-nosnippet>127</a><span class="kw">use </span>alloc::{
@@ -493,8 +493,22 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#343 id=343 data-nosnippet>343</a>			session_index: SessionIndex,
 <a href=#344 id=344 data-nosnippet>344</a>			relay_parent: Hash,
 <a href=#345 id=345 data-nosnippet>345</a>		) -&gt; <span class="prelude-ty">Option</span>&lt;RelayParentInfo&lt;Hash, BlockNumber&gt;&gt;;
-<a href=#346 id=346 data-nosnippet>346</a>	}
-<a href=#347 id=347 data-nosnippet>347</a>}
+<a href=#346 id=346 data-nosnippet>346</a>
+<a href=#347 id=347 data-nosnippet>347</a>		<span class="comment">/***** Added in v17 *****/
+<a href=#348 id=348 data-nosnippet>348</a>		</span><span class="doccomment">/// The newest `StreamsRoot` the para committed in an included candidate: the head of its
+<a href=#349 id=349 data-nosnippet>349</a>		/// speculative-messaging provides window. `None` if it never provided or is offboarding or
+<a href=#350 id=350 data-nosnippet>350</a>		/// offboarded. Receivers fetch and target lifts under it.
+<a href=#351 id=351 data-nosnippet>351</a>		/// During offboarding, `Requires` can still match roots in the window until session cleanup
+<a href=#352 id=352 data-nosnippet>352</a>		/// clears it.
+<a href=#353 id=353 data-nosnippet>353</a>		</span><span class="attr">#[api_version(<span class="number">17</span>)]
+<a href=#354 id=354 data-nosnippet>354</a>		</span><span class="kw">fn </span>newest_included_provides(para_id: ppp::Id) -&gt; <span class="prelude-ty">Option</span>&lt;StreamsRoot&gt;;
+<a href=#355 id=355 data-nosnippet>355</a>
+<a href=#356 id=356 data-nosnippet>356</a>		<span class="doccomment">/// The roots a receiver's `Requires` can match for this sender, oldest first.
+<a href=#357 id=357 data-nosnippet>357</a>		/// Offboarding clears the window at session cleanup.
+<a href=#358 id=358 data-nosnippet>358</a>		</span><span class="attr">#[api_version(<span class="number">17</span>)]
+<a href=#359 id=359 data-nosnippet>359</a>		</span><span class="kw">fn </span>recent_provides(para_id: ppp::Id) -&gt; Vec&lt;StreamsRoot&gt;;
+<a href=#360 id=360 data-nosnippet>360</a>	}
+<a href=#361 id=361 data-nosnippet>361</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

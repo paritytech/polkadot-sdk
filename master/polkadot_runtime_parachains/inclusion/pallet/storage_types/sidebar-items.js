@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["PendingAvailability"]};
+window.SIDEBAR_ITEMS = {"struct":["PendingAvailability","RecentProvides"]};

@@ -326,41 +326,58 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#176 id=176 data-nosnippet>176</a>			max_ump_msgs,
 <a href=#177 id=177 data-nosnippet>177</a>			max_hrmp_msgs,
 <a href=#178 id=178 data-nosnippet>178</a>			<span class="number">1</span>, <span class="comment">// runtime upgrade
-<a href=#179 id=179 data-nosnippet>179</a>		</span>)
-<a href=#180 id=180 data-nosnippet>180</a>		.saturating_mul(bitfield_size <span class="kw">as </span>u64),
-<a href=#181 id=181 data-nosnippet>181</a>		bitfields,
-<a href=#182 id=182 data-nosnippet>182</a>	)
-<a href=#183 id=183 data-nosnippet>183</a>}
-<a href=#184 id=184 data-nosnippet>184</a>
-<a href=#185 id=185 data-nosnippet>185</a><span class="kw">pub fn </span>backed_candidate_weight&lt;T: frame_system::Config + Config&gt;(
-<a href=#186 id=186 data-nosnippet>186</a>	candidate: <span class="kw-2">&amp;</span>BackedCandidate&lt;T::Hash&gt;,
-<a href=#187 id=187 data-nosnippet>187</a>) -&gt; Weight {
-<a href=#188 id=188 data-nosnippet>188</a>	set_proof_size_to_tx_size(
-<a href=#189 id=189 data-nosnippet>189</a>		<span class="kw">if </span>candidate.candidate().commitments.new_validation_code.is_some() {
-<a href=#190 id=190 data-nosnippet>190</a>			&lt;&lt;T <span class="kw">as </span>Config&gt;::WeightInfo <span class="kw">as </span>WeightInfo&gt;::enter_backed_candidate_code_upgrade()
-<a href=#191 id=191 data-nosnippet>191</a>		} <span class="kw">else </span>{
-<a href=#192 id=192 data-nosnippet>192</a>			&lt;&lt;T <span class="kw">as </span>Config&gt;::WeightInfo <span class="kw">as </span>WeightInfo&gt;::enter_backed_candidates_variable(
-<a href=#193 id=193 data-nosnippet>193</a>				candidate.validity_votes().len() <span class="kw">as </span>u32,
-<a href=#194 id=194 data-nosnippet>194</a>			)
-<a href=#195 id=195 data-nosnippet>195</a>		}
-<a href=#196 id=196 data-nosnippet>196</a>		.saturating_sub(&lt;&lt;T <span class="kw">as </span>Config&gt;::WeightInfo <span class="kw">as </span>WeightInfo&gt;::enter_empty()),
-<a href=#197 id=197 data-nosnippet>197</a>		candidate,
-<a href=#198 id=198 data-nosnippet>198</a>	)
-<a href=#199 id=199 data-nosnippet>199</a>}
-<a href=#200 id=200 data-nosnippet>200</a>
-<a href=#201 id=201 data-nosnippet>201</a><span class="kw">pub fn </span>backed_candidates_weight&lt;T: frame_system::Config + Config&gt;(
-<a href=#202 id=202 data-nosnippet>202</a>	candidates: <span class="kw-2">&amp;</span>[BackedCandidate&lt;T::Hash&gt;],
-<a href=#203 id=203 data-nosnippet>203</a>) -&gt; Weight {
-<a href=#204 id=204 data-nosnippet>204</a>	candidates
-<a href=#205 id=205 data-nosnippet>205</a>		.iter()
-<a href=#206 id=206 data-nosnippet>206</a>		.map(|c| backed_candidate_weight::&lt;T&gt;(c))
-<a href=#207 id=207 data-nosnippet>207</a>		.fold(Weight::zero(), |acc, x| acc.saturating_add(x))
-<a href=#208 id=208 data-nosnippet>208</a>}
-<a href=#209 id=209 data-nosnippet>209</a>
-<a href=#210 id=210 data-nosnippet>210</a><span class="doccomment">/// Set proof_size component of `Weight` to tx size.
-<a href=#211 id=211 data-nosnippet>211</a></span><span class="kw">fn </span>set_proof_size_to_tx_size&lt;Arg: Encode&gt;(weight: Weight, arg: Arg) -&gt; Weight {
-<a href=#212 id=212 data-nosnippet>212</a>	weight.set_proof_size(arg.encoded_size() <span class="kw">as </span>u64)
-<a href=#213 id=213 data-nosnippet>213</a>}
+<a href=#179 id=179 data-nosnippet>179</a>			</span><span class="number">1</span>, <span class="comment">// `Provides` record
+<a href=#180 id=180 data-nosnippet>180</a>		</span>)
+<a href=#181 id=181 data-nosnippet>181</a>		.saturating_mul(bitfield_size <span class="kw">as </span>u64),
+<a href=#182 id=182 data-nosnippet>182</a>		bitfields,
+<a href=#183 id=183 data-nosnippet>183</a>	)
+<a href=#184 id=184 data-nosnippet>184</a>}
+<a href=#185 id=185 data-nosnippet>185</a>
+<a href=#186 id=186 data-nosnippet>186</a><span class="kw">pub fn </span>backed_candidate_weight&lt;T: frame_system::Config + Config&gt;(
+<a href=#187 id=187 data-nosnippet>187</a>	candidate: <span class="kw-2">&amp;</span>BackedCandidate&lt;T::Hash&gt;,
+<a href=#188 id=188 data-nosnippet>188</a>) -&gt; Weight {
+<a href=#189 id=189 data-nosnippet>189</a>	set_proof_size_to_tx_size(
+<a href=#190 id=190 data-nosnippet>190</a>		<span class="kw">if </span>candidate.candidate().commitments.new_validation_code.is_some() {
+<a href=#191 id=191 data-nosnippet>191</a>			&lt;&lt;T <span class="kw">as </span>Config&gt;::WeightInfo <span class="kw">as </span>WeightInfo&gt;::enter_backed_candidate_code_upgrade()
+<a href=#192 id=192 data-nosnippet>192</a>		} <span class="kw">else </span>{
+<a href=#193 id=193 data-nosnippet>193</a>			&lt;&lt;T <span class="kw">as </span>Config&gt;::WeightInfo <span class="kw">as </span>WeightInfo&gt;::enter_backed_candidates_variable(
+<a href=#194 id=194 data-nosnippet>194</a>				candidate.validity_votes().len() <span class="kw">as </span>u32,
+<a href=#195 id=195 data-nosnippet>195</a>			)
+<a href=#196 id=196 data-nosnippet>196</a>		}
+<a href=#197 id=197 data-nosnippet>197</a>		.saturating_sub(&lt;&lt;T <span class="kw">as </span>Config&gt;::WeightInfo <span class="kw">as </span>WeightInfo&gt;::enter_empty())
+<a href=#198 id=198 data-nosnippet>198</a>		.saturating_add(requires_weight::&lt;T&gt;(candidate)),
+<a href=#199 id=199 data-nosnippet>199</a>		candidate,
+<a href=#200 id=200 data-nosnippet>200</a>	)
+<a href=#201 id=201 data-nosnippet>201</a>}
+<a href=#202 id=202 data-nosnippet>202</a>
+<a href=#203 id=203 data-nosnippet>203</a><span class="doccomment">/// The `Requires` check for `candidate`, by its actual number of entries; none without `Requires`.
+<a href=#204 id=204 data-nosnippet>204</a></span><span class="kw">fn </span>requires_weight&lt;T: Config&gt;(candidate: <span class="kw-2">&amp;</span>BackedCandidate&lt;T::Hash&gt;) -&gt; Weight {
+<a href=#205 id=205 data-nosnippet>205</a>	<span class="kw">let </span>entries = candidate
+<a href=#206 id=206 data-nosnippet>206</a>		.candidate()
+<a href=#207 id=207 data-nosnippet>207</a>		.commitments
+<a href=#208 id=208 data-nosnippet>208</a>		.ump_signals()
+<a href=#209 id=209 data-nosnippet>209</a>		.ok()
+<a href=#210 id=210 data-nosnippet>210</a>		.and_then(|signals| signals.requires().map(|requires| requires.len() <span class="kw">as </span>u32))
+<a href=#211 id=211 data-nosnippet>211</a>		.unwrap_or(<span class="number">0</span>);
+<a href=#212 id=212 data-nosnippet>212</a>	<span class="kw">if </span>entries == <span class="number">0 </span>{
+<a href=#213 id=213 data-nosnippet>213</a>		<span class="kw">return </span>Weight::zero();
+<a href=#214 id=214 data-nosnippet>214</a>	}
+<a href=#215 id=215 data-nosnippet>215</a>	&lt;&lt;T <span class="kw">as </span>inclusion::Config&gt;::WeightInfo <span class="kw">as </span>inclusion::WeightInfo&gt;::requires_satisfied(entries)
+<a href=#216 id=216 data-nosnippet>216</a>}
+<a href=#217 id=217 data-nosnippet>217</a>
+<a href=#218 id=218 data-nosnippet>218</a><span class="kw">pub fn </span>backed_candidates_weight&lt;T: frame_system::Config + Config&gt;(
+<a href=#219 id=219 data-nosnippet>219</a>	candidates: <span class="kw-2">&amp;</span>[BackedCandidate&lt;T::Hash&gt;],
+<a href=#220 id=220 data-nosnippet>220</a>) -&gt; Weight {
+<a href=#221 id=221 data-nosnippet>221</a>	candidates
+<a href=#222 id=222 data-nosnippet>222</a>		.iter()
+<a href=#223 id=223 data-nosnippet>223</a>		.map(|c| backed_candidate_weight::&lt;T&gt;(c))
+<a href=#224 id=224 data-nosnippet>224</a>		.fold(Weight::zero(), |acc, x| acc.saturating_add(x))
+<a href=#225 id=225 data-nosnippet>225</a>}
+<a href=#226 id=226 data-nosnippet>226</a>
+<a href=#227 id=227 data-nosnippet>227</a><span class="doccomment">/// Set proof_size component of `Weight` to tx size.
+<a href=#228 id=228 data-nosnippet>228</a></span><span class="kw">fn </span>set_proof_size_to_tx_size&lt;Arg: Encode&gt;(weight: Weight, arg: Arg) -&gt; Weight {
+<a href=#229 id=229 data-nosnippet>229</a>	weight.set_proof_size(arg.encoded_size() <span class="kw">as </span>u64)
+<a href=#230 id=230 data-nosnippet>230</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 
