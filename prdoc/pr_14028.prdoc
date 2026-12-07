@@ -12,3 +12,5 @@ crates:
   bump: major
 - name: sc-network
   bump: major
+- name: polkadot
+  bump: patch
