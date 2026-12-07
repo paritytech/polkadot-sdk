@@ -21,6 +21,11 @@ contract AccountHolder {
 
     receive() external payable {}
 
+    /// Take value and revert.
+    function reject() external payable {
+        revert("rejected");
+    }
+
     /// Occupy the storage slots `first` to `first + count - 1`.
     function store(uint256 first, uint256 count) external payable {
         for (uint256 i = 0; i < count; i++) {

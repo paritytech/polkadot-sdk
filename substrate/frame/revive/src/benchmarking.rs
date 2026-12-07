@@ -1467,14 +1467,16 @@ mod benchmarks {
 		let mapping_deposit =
 			T::Currency::balance_on_hold(&HoldReason::AddressMapping.into(), &instance.caller);
 		let ed = Pallet::<T>::min_balance();
-		// value and value transferred via call should be removed from the caller, as well as the
-		// existential deposit the caller paid into the contract account with the value
 		assert_eq!(
 			T::Currency::balance(&instance.caller),
 			caller_funding::<T>() - value - deposit - code_deposit - mapping_deposit - ed,
+			"the caller pays the value, the deposits and the existential deposit of the contract",
 		);
-		// contract should have received the value on top of the existential deposit
-		assert_eq!(T::Currency::balance(&instance.account_id), before + ed + value);
+		assert_eq!(
+			T::Currency::balance(&instance.account_id),
+			before + ed + value,
+			"the contract receives the value on top of its existential deposit",
+		);
 		// contract should still exist
 		instance.info()?;
 

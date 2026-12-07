@@ -1040,7 +1040,6 @@ fn root_call_can_create_and_terminate_in_next_block(
 			builder::bare_instantiate(Code::Upload(code)).build_and_unwrap_contract();
 		let _ = <Test as Config>::Currency::set_balance(&account_id, 100_000_000_000_000);
 
-		// Root has no account: the pallet account pays the EDs a Root call stack needs.
 		fund_pallet_account();
 
 		// Snapshot balances/holds the two Root calls must not touch.
@@ -1146,7 +1145,6 @@ fn root_call_can_create_and_destroy_in_same_tx(caller_type: FixtureType, callee_
 			builder::bare_instantiate(Code::Upload(code)).build_and_unwrap_contract();
 		let _ = <Test as Config>::Currency::set_balance(&account_id, 100_000_000_000_000);
 
-		// Root has no account: the pallet account pays the EDs a Root call stack needs.
 		fund_pallet_account();
 
 		let storage_hold = HoldReason::StorageDepositReserve.into();
@@ -1705,6 +1703,8 @@ mod eip_150 {
 
 	/// A value call without a gas limit of its own (gas `u64::MAX`) gets as much gas as one with
 	/// the highest explicit limit (`u64::MAX - 1`).
+	///
+	/// The receiver holds its existential deposit, so neither call has its caller pay one.
 	#[test_matrix(
 		[FixtureType::Solc],
 		[ethereum_limits(ETH_GAS_LIMIT, WEIGHT_LIMIT), substrate_limits(WEIGHT_LIMIT)]
@@ -1720,6 +1720,10 @@ mod eip_150 {
 	) {
 		ExtBuilder::default().build().execute_with(|| {
 			let [receiver, caller] = deploy_caller_and_gas_left_receiver(fixture_type);
+			let _ = <Test as Config>::Currency::set_balance(
+				&<Test as Config>::AddressMapper::to_account_id(&receiver),
+				<Test as Config>::Currency::minimum_balance(),
+			);
 
 			// Both gas limits exceed the 63/64 share, so each call gets the share plus the stipend.
 			assert_eq!(

@@ -1279,10 +1279,13 @@ fn cannot_self_destruct_through_storage_refund_after_price_change() {
 		let contract = builder::bare_instantiate(Code::Upload(binary)).build_and_unwrap_contract();
 		let info_deposit = contract_base_deposit(&contract.addr);
 
-		// Check that the contract has been instantiated and holds nothing but its deposit
 		assert_eq!(get_contract(&contract.addr).total_deposit(), info_deposit);
 		assert_eq!(get_contract(&contract.addr).extra_deposit(), 0);
-		assert_eq!(<Test as Config>::Currency::total_balance(&contract.account_id), info_deposit);
+		assert_eq!(
+			<Test as Config>::Currency::total_balance(&contract.account_id),
+			info_deposit,
+			"the contract holds nothing but its deposit",
+		);
 
 		// Create 100 (16 + 32 bytes for key for blake128 concat) bytes of storage with a
 		// price of per byte and a single storage item of price 2
@@ -2947,9 +2950,12 @@ fn storage_deposit_limit_is_enforced() {
 			builder::bare_instantiate(Code::Upload(binary)).build_and_unwrap_contract();
 
 		let info_deposit = contract_base_deposit(&addr);
-		// Check that the BOB contract has been instantiated and holds nothing but its deposit
 		assert_eq!(get_contract(&addr).total_deposit(), info_deposit);
-		assert_eq!(<Test as Config>::Currency::total_balance(&account_id), info_deposit);
+		assert_eq!(
+			<Test as Config>::Currency::total_balance(&account_id),
+			info_deposit,
+			"the contract holds nothing but its deposit",
+		);
 
 		// Create 1 byte of storage with a price of per byte,
 		// setting insufficient deposit limit, as it requires 3 Balance:
@@ -3113,14 +3119,18 @@ fn deposit_limit_in_nested_instantiate() {
 		//
 		// - callee_info_len + 2 for storing the new contract info
 		// - the deposit for depending on a code hash
-		// - the account deposit of the new contract account
-		// - the ED the origin pays into the new contract account with the value it receives
 		// - the empty storage item created in the callee constructor
 		let callee_min_deposit = {
 			let callee_info_len =
 				AccountInfo::<Test>::load_contract(&addr).unwrap().encoded_size() as u128;
 			let code_deposit = lockup_deposit(&code_hash_callee);
-			callee_info_len + code_deposit + 2 + ED + ED + empty_item_deposit
+			let account_deposit = ContractInfo::<Test>::account_deposit();
+			let ed_paid_with_the_value = ED;
+			callee_info_len +
+				code_deposit + 2 +
+				account_deposit +
+				ed_paid_with_the_value +
+				empty_item_deposit
 		};
 
 		// The parent just stores an item of the passed size so at least
@@ -3262,9 +3272,12 @@ fn deposit_limit_honors_liquidity_restrictions() {
 			builder::bare_instantiate(Code::Upload(binary)).build_and_unwrap_contract();
 
 		let info_deposit = contract_base_deposit(&addr);
-		// Check that the contract has been instantiated and holds nothing but its deposit
 		assert_eq!(get_contract(&addr).total_deposit(), info_deposit);
-		assert_eq!(<Test as Config>::Currency::total_balance(&account_id), info_deposit);
+		assert_eq!(
+			<Test as Config>::Currency::total_balance(&account_id),
+			info_deposit,
+			"the contract holds nothing but its deposit",
+		);
 
 		assert_err_ignore_postinfo!(
 			builder::call(addr)
@@ -3290,9 +3303,12 @@ fn deposit_limit_honors_existential_deposit() {
 
 		let info_deposit = contract_base_deposit(&addr);
 
-		// Check that the contract has been instantiated and holds nothing but its deposit
 		assert_eq!(get_contract(&addr).total_deposit(), info_deposit);
-		assert_eq!(<Test as Config>::Currency::total_balance(&account_id), info_deposit);
+		assert_eq!(
+			<Test as Config>::Currency::total_balance(&account_id),
+			info_deposit,
+			"the contract holds nothing but its deposit",
+		);
 
 		// check that the deposit can't bring the account below the existential deposit
 		assert_err_ignore_postinfo!(
@@ -4330,8 +4346,11 @@ fn mapped_address_works() {
 		assert_eq!(<Test as Config>::Currency::total_balance(&EVE), 0);
 		let deposits =
 			get_code_deposit(&code_hash) + get_balance_on_hold(&storage_hold, &account_id);
-		// ALICE paid the ED of EVE_FALLBACK.
-		assert_eq!(<Test as Config>::Currency::total_balance(&ALICE), 1_000_000 - 100 - deposits);
+		assert_eq!(
+			<Test as Config>::Currency::total_balance(&ALICE),
+			1_000_000 - 100 - deposits,
+			"ALICE paid the ED of EVE_FALLBACK",
+		);
 
 		// after mapping it will be sent to the real eve account
 		let Contract { addr, account_id } = builder::bare_instantiate(Code::Upload(code))
@@ -4344,8 +4363,11 @@ fn mapped_address_works() {
 		assert_eq!(<Test as Config>::Currency::total_balance(&EVE_FALLBACK), 200);
 		assert_eq!(<Test as Config>::Currency::total_balance(&EVE), 200);
 		let deposits = deposits + get_balance_on_hold(&storage_hold, &account_id);
-		// ALICE also paid the ED of EVE.
-		assert_eq!(<Test as Config>::Currency::total_balance(&ALICE), 1_000_000 - 200 - deposits);
+		assert_eq!(
+			<Test as Config>::Currency::total_balance(&ALICE),
+			1_000_000 - 200 - deposits,
+			"ALICE also paid the ED of EVE",
+		);
 	});
 }
 
@@ -5555,11 +5577,11 @@ fn storage_deposit_from_hold_works() {
 			get_balance_on_hold(&HoldReason::StorageDepositReserve.into(), &account),
 			base_deposit,
 		);
-		// The ED that the value brings into the contract account is withdrawn from the txfee
-		// pool, like the base and code deposits.
 		assert_eq!(
 			<Test as Config>::FeeInfo::remaining_txfee(),
 			hold_initial - base_deposit - code_deposit - ed,
+			"the ED that the value brings into the contract account is withdrawn from the txfee \
+			 pool, like the base and code deposits",
 		);
 	});
 }

@@ -393,8 +393,11 @@ fn contract_without_native_balance_takes_native_deposit(amount: u128) {
 		assert_eq!(Balances::balance(&BOB), 0);
 		assert_eq!(Balances::balance_on_hold(&hold, &BOB), amount);
 		assert_eq!(NativeDepositOf::<Test>::get(&BOB, &ALICE), amount);
-		// The pallet provides for and consumes the account, and the hold consumes it as well.
-		assert_eq!((System::providers(&BOB), System::consumers(&BOB)), (1, 2));
+		assert_eq!(
+			(System::providers(&BOB), System::consumers(&BOB)),
+			(1, 2),
+			"the pallet provides for and consumes the account, and the hold consumes it as well",
+		);
 
 		assert_ok!(refund_on_hold(&BOB, &ALICE, amount));
 		assert_eq!(Balances::balance(&ALICE), 1_000);

@@ -67,4 +67,29 @@ contract AccountHolderFactory {
     function send(address payable to, uint256 value) external returns (bool ok) {
         (ok, ) = to.call{value: value}("");
     }
+
+    /// A call that `run` makes.
+    struct Step {
+        address target;
+        uint256 value;
+        bytes data;
+    }
+
+    /// Make the calls of `steps` in order, as this contract. Returns which of them succeeded.
+    function run(Step[] calldata steps) external returns (bool[] memory ok) {
+        ok = runSteps(steps);
+    }
+
+    /// Make the calls of `steps` like `run` does, then revert.
+    function runAndRevert(Step[] calldata steps) external {
+        runSteps(steps);
+        revert("reverted after the steps");
+    }
+
+    function runSteps(Step[] calldata steps) internal returns (bool[] memory ok) {
+        ok = new bool[](steps.length);
+        for (uint256 i = 0; i < steps.length; i++) {
+            (ok[i], ) = steps[i].target.call{value: steps[i].value}(steps[i].data);
+        }
+    }
 }
