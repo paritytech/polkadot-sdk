@@ -43,35 +43,46 @@ pub trait WeightInfo {
 	fn remove_pair() -> Weight;
 }
 
+/// Placeholder weight of a call of [`Config::AdminOrigin`](crate::Config::AdminOrigin): 2 ms of
+/// computation and 32 KiB of proof.
+// TODO: replace by benchmarked weights.
+const ADMIN_CALL: Weight = Weight::from_parts(2_000_000_000, 32 * 1024);
+
+/// Placeholder weights, not benchmarked. They are set high for a set of some tens of signers
+/// and a few pairs, so that the calls are not free.
+// TODO: replace by benchmarked weights.
 impl WeightInfo for () {
-	fn process_reports(_r: u32) -> Weight {
-		Weight::zero()
+	/// 5 ms and 64 KiB of proof for reading and writing the votes and prices, plus 100 us and
+	/// 256 bytes for each report. Checking one signature takes about half of the 100 us.
+	fn process_reports(r: u32) -> Weight {
+		Weight::from_parts(5_000_000_000, 64 * 1024)
+			.saturating_add(Weight::from_parts(100_000_000, 256).saturating_mul(r.into()))
 	}
 	fn set_parameters() -> Weight {
-		Weight::zero()
+		ADMIN_CALL
 	}
 	fn set_pause() -> Weight {
-		Weight::zero()
+		ADMIN_CALL
 	}
 	fn set_venue() -> Weight {
-		Weight::zero()
+		ADMIN_CALL
 	}
 	fn remove_venue() -> Weight {
-		Weight::zero()
+		ADMIN_CALL
 	}
 	fn set_market() -> Weight {
-		Weight::zero()
+		ADMIN_CALL
 	}
 	fn remove_market() -> Weight {
-		Weight::zero()
+		ADMIN_CALL
 	}
 	fn set_pair() -> Weight {
-		Weight::zero()
+		ADMIN_CALL
 	}
 	fn set_cross_rates() -> Weight {
-		Weight::zero()
+		ADMIN_CALL
 	}
 	fn remove_pair() -> Weight {
-		Weight::zero()
+		ADMIN_CALL
 	}
 }
