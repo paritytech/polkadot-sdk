@@ -14,7 +14,7 @@
 // limitations under the License.
 
 //! Benchmarks for the spec-messaging pallet. Each one sets up its worst case: the widest frontiers,
-//! one stream per send, and commitment-tree paths 64 (`KEY_BITS`) nodes deep.
+//! one stream per send, and commitment-tree paths that branch at every bit where valid keys differ.
 
 use super::*;
 use alloc::vec;
@@ -653,7 +653,6 @@ mod benchmarks {
 		let mut channels = BoundedVec::default();
 		for domain in 1..=n as u8 {
 			let channel = InChannelId { sender: peer, domain, num: 0 };
-			PausedInbound::<T>::insert(channel.queue(), ());
 			open_inbound::<T>(channel);
 			open_outbound::<T>(OutChannelId { recipient: peer, domain, num: 0 });
 			channels.try_push((domain, 0)).expect("benchmark range fits; qed");
@@ -667,7 +666,6 @@ mod benchmarks {
 
 		for domain in 1..=n as u8 {
 			let channel = InChannelId { sender: peer, domain, num: 0 };
-			assert!(PausedInbound::<T>::contains_key(channel.queue()));
 			assert!(!InChannels::<T>::contains_key(channel.queue(), channel.num.to_be_bytes()));
 			assert!(!OutChannels::<T>::contains_key(OutChannelId {
 				recipient: peer,

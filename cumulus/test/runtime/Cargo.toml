@@ -59,9 +59,7 @@ cumulus-primitives-core = { workspace = true }
 cumulus-primitives-spec-messaging = { workspace = true }
 cumulus-primitives-spec-messaging-protocol = { workspace = true }
 cumulus-primitives-storage-weight-reclaim = { workspace = true }
-pallet-staking = { optional = true, workspace = true }
 parachain-info = { workspace = true }
-xcm-builder = { optional = true, workspace = true }
 
 [build-dependencies]
 substrate-wasm-builder = { optional = true, workspace = true, default-features = true }
@@ -79,14 +77,12 @@ runtime-benchmarks = [
 	"pallet-glutton/runtime-benchmarks",
 	"pallet-message-queue/runtime-benchmarks",
 	"pallet-session/runtime-benchmarks",
-	"pallet-staking/runtime-benchmarks",
 	"pallet-sudo/runtime-benchmarks",
 	"pallet-timestamp/runtime-benchmarks",
 	"pallet-transaction-payment/runtime-benchmarks",
 	"pallet-utility/runtime-benchmarks",
 	"polkadot-primitives/runtime-benchmarks",
 	"sp-runtime/runtime-benchmarks",
-	"xcm-builder/runtime-benchmarks",
 ]
 default = ["std"]
 std = [
@@ -112,7 +108,6 @@ std = [
 	"pallet-glutton/std",
 	"pallet-message-queue/std",
 	"pallet-session/std",
-	"pallet-staking?/std",
 	"pallet-sudo/std",
 	"pallet-timestamp/std",
 	"pallet-transaction-payment/std",
@@ -137,7 +132,6 @@ std = [
 	"sp-version/std",
 	"substrate-wasm-builder",
 	"tracing/std",
-	"xcm-builder?/std",
 ]
 
 # The default spec version is 2. The following features can be used to change this value:
