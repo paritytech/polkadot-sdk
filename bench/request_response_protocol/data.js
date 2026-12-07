@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796659416327,
+  "lastUpdate": 1796662364291,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -157139,6 +157139,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2754988129,
             "range": "± 37339248",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "git@kchr.de",
+            "name": "Bastian Köcher",
+            "username": "bkchr"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "4005dc5d25615d0eeb7dffb67325cc78f60c5cc1",
+          "message": "Update to `trie-db` 0.34.0 (#14130)\n\nThis upgrades to the latest `trie-db` crate. This changes the `Cache`\ninterface to distinguish between `Value` and `Node`. Later on we will\nuse this for doing further performance optimizations.",
+          "timestamp": "2026-12-07T15:16:57Z",
+          "tree_id": "065f3f97d4a3d42506931b942d7f62d72b48e5a7",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/4005dc5d25615d0eeb7dffb67325cc78f60c5cc1"
+        },
+        "date": 1796662329465,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 20955287,
+            "range": "± 170434",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 21068144,
+            "range": "± 127666",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 22690630,
+            "range": "± 132653",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 26510066,
+            "range": "± 102287",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 58031630,
+            "range": "± 413750",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 343603334,
+            "range": "± 4329571",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2463455125,
+            "range": "± 106176490",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17114445,
+            "range": "± 92227",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17271986,
+            "range": "± 94803",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 17843025,
+            "range": "± 147325",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22315596,
+            "range": "± 85709",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 58999239,
+            "range": "± 641118",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 344571629,
+            "range": "± 1979872",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2666997045,
+            "range": "± 20098750",
             "unit": "ns/iter"
           }
         ]
