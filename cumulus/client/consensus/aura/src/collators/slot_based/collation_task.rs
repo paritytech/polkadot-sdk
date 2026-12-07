@@ -15,14 +15,14 @@
 // You should have received a copy of the GNU General Public License
 // along with Cumulus. If not, see <https://www.gnu.org/licenses/>.
 
-use std::{collections::VecDeque, path::PathBuf, sync::Arc, time::Instant};
+use std::{path::PathBuf, sync::Arc, time::Instant};
 
 use cumulus_client_collator::service::ServiceInterface as CollatorServiceInterface;
 use cumulus_client_consensus_common::ValidationCodeHashProvider;
 use cumulus_client_resubmission_store::ResubmissionStore;
 use cumulus_primitives_core::SchedulingProof;
 use cumulus_relay_chain_interface::RelayChainInterface;
-use futures::{prelude::*, stream::FusedStream};
+use futures::prelude::*;
 use polkadot_node_primitives::{
 	MaybeCompressedPoV, SegmentCollation, SubmitSegmentParams, MAX_SEGMENT_LEN,
 };
@@ -31,7 +31,7 @@ use polkadot_overseer::Handle as OverseerHandle;
 use polkadot_primitives::{
 	CandidateDescriptorVersion, CollatorPair, CoreIndex, Header as RelayHeader, Id as ParaId,
 };
-use sc_utils::mpsc::TracingUnboundedReceiver;
+use sc_utils::mpsc::{TracingUnboundedReceiver, TracingUnboundedSender};
 use sp_runtime::{
 	traits::{Block as BlockT, Header},
 	BoundedVec,
@@ -42,122 +42,10 @@ use crate::export_pov_to_path;
 use super::{
 	message::{CollationParts, CollatorMessage},
 	resubmittable_segment::ResubmittableSegment,
-	scheduling::{SiblingParams, SiblingResolver},
+	sibling_task::SiblingRequest,
 };
 
 const LOG_TARGET: &str = "aura::cumulus::collation_task";
-
-/// A submitted segment's parts, kept for rebuilding under a sibling.
-struct SegmentSubmission<Block: BlockT> {
-	core_index: CoreIndex,
-	parts: Vec<CollationParts<Block>>,
-	proof: SchedulingProof,
-	resubmitted: usize,
-	fresh: usize,
-}
-
-impl<Block: BlockT> SegmentSubmission<Block> {
-	/// `self` under each sibling's header chain; the signed scheduling info is kept, as it commits
-	/// to the internal scheduling parent only.
-	fn under(&self, header_chains: Vec<Vec<RelayHeader>>) -> Vec<Self> {
-		header_chains
-			.into_iter()
-			.map(|header_chain| Self {
-				core_index: self.core_index,
-				parts: self.parts.clone(),
-				proof: SchedulingProof { header_chain, ..self.proof.clone() },
-				resubmitted: self.resubmitted,
-				fresh: self.fresh,
-			})
-			.collect()
-	}
-}
-
-/// Work deferred behind main submissions, dropped once its `valid_until` passes.
-enum Deferred<Block: BlockT> {
-	/// A submitted segment whose siblings are not looked up yet.
-	Resolve(SegmentSubmission<Block>, SiblingParams),
-	/// A submitted segment rebuilt under one sibling's header chain.
-	Sibling(SegmentSubmission<Block>, Instant),
-}
-
-impl<Block: BlockT> Deferred<Block> {
-	fn segment(&self) -> &SegmentSubmission<Block> {
-		match self {
-			Self::Resolve(segment, _) | Self::Sibling(segment, _) => segment,
-		}
-	}
-
-	fn valid_until(&self) -> Instant {
-		match self {
-			Self::Resolve(_, params) => params.valid_until,
-			Self::Sibling(_, valid_until) => *valid_until,
-		}
-	}
-}
-
-/// Queue sibling resolution for a submitted segment; a segment for `core_index`, sent or not,
-/// supersedes that core's earlier sibling work.
-fn defer_siblings<Block: BlockT>(
-	deferred: &mut VecDeque<Deferred<Block>>,
-	core_index: CoreIndex,
-	submitted: Option<(SegmentSubmission<Block>, SiblingParams)>,
-) {
-	deferred.retain(|work| work.segment().core_index != core_index);
-	deferred.extend(submitted.map(|(segment, siblings)| Deferred::Resolve(segment, siblings)));
-}
-
-/// Next unit of work: a ready message always wins over deferred work.
-enum Work<Block: BlockT> {
-	Message(CollatorMessage<Block>),
-	Deferred(Deferred<Block>),
-}
-
-/// A ready message, else the oldest unexpired deferred work, which is never raced, so never
-/// cancelled. Relay imports are recorded while idle. After `receiver` closes, unexpired deferred
-/// work is served before `None`.
-async fn next_work<Block: BlockT, RelayClient: RelayChainInterface + 'static>(
-	receiver: &mut (impl FusedStream<Item = CollatorMessage<Block>> + Unpin),
-	deferred: &mut VecDeque<Deferred<Block>>,
-	siblings: &mut SiblingResolver<RelayClient>,
-) -> Option<Work<Block>> {
-	siblings.drain();
-	let queued = deferred.len();
-	let now = Instant::now();
-	deferred.retain(|work| work.valid_until() > now);
-	if deferred.len() < queued {
-		tracing::debug!(
-			target: LOG_TARGET,
-			expired = queued - deferred.len(),
-			"Dropping sibling work past its relay slot.",
-		);
-	}
-
-	if deferred.is_empty() {
-		loop {
-			// `select!` skips a terminated stream, which would leave only the import branch.
-			if receiver.is_terminated() {
-				return None;
-			}
-			let absorb = siblings.absorb_next().fuse();
-			futures::pin_mut!(absorb);
-			futures::select_biased! {
-				message = receiver.next() => return message.map(Work::Message),
-				() = absorb => {},
-			}
-		}
-	}
-
-	futures::select_biased! {
-		message = receiver.next() => if let Some(message) = message {
-			return Some(Work::Message(message));
-		},
-		default => {},
-		complete => {},
-	}
-
-	deferred.pop_front().map(Work::Deferred)
-}
 
 /// Parameters for the collation task.
 pub struct Params<Block: BlockT, RClient, CS, Backend, CHP> {
@@ -173,6 +61,9 @@ pub struct Params<Block: BlockT, RClient, CS, Backend, CHP> {
 	pub collator_service: CS,
 	/// Receiver channel for collation/segment messages from the block builder task.
 	pub collator_receiver: TracingUnboundedReceiver<CollatorMessage<Block>>,
+	/// Sends each submitted V3 segment with a header chain (`relay_parent_offset > 0`) on to the
+	/// sibling task.
+	pub sibling_sender: TracingUnboundedSender<SiblingRequest<Block>>,
 	/// When set, the collator will export every produced `POV` to this folder.
 	pub export_pov: Option<PathBuf>,
 	/// The para client's backend, used to hydrate resubmitted segment entries from the
@@ -196,6 +87,7 @@ pub async fn run_collation_task<Block, RClient, CS, Backend, CHP>(
 		reinitialize,
 		collator_service,
 		mut collator_receiver,
+		sibling_sender,
 		export_pov,
 		para_backend,
 		code_hash_provider,
@@ -220,64 +112,44 @@ pub async fn run_collation_task<Block, RClient, CS, Backend, CHP>(
 	)
 	.await;
 
-	// Read-side handle over the resubmission aux store, used to hydrate the V3 resubmittable
-	// headers off the block-production hot path. Cheap to hold (wraps the backend `Arc`).
-	let resubmission_store = ResubmissionStore::new(para_backend.clone());
-
-	let mut submitter = CollationSubmitter {
-		collator_service,
+	let mut submitter = CollationSubmitter::new(
 		overseer_handle,
+		collator_service,
 		export_pov,
 		para_backend,
 		code_hash_provider,
-		resubmission_store,
-	};
+	);
 
-	// Sibling work deferred behind main submissions; an item starts only when no message is
-	// waiting, so a message arriving meanwhile waits for that one item, at worst the slot's
-	// sibling deadline plus one collation build.
-	let mut deferred: VecDeque<Deferred<Block>> = VecDeque::new();
-	let mut siblings = SiblingResolver::new(relay_client, para_id);
-	siblings.ensure_subscribed().await;
-
-	while let Some(work) = next_work(&mut collator_receiver, &mut deferred, &mut siblings).await {
-		match work {
-			Work::Message(CollatorMessage::Collation { core_index, parts }) => {
+	while let Some(message) = collator_receiver.next().await {
+		match message {
+			CollatorMessage::Collation { core_index, parts } => {
 				submitter.submit_collation(core_index, parts).await;
 			},
-			Work::Message(CollatorMessage::Segment {
+			CollatorMessage::Segment {
 				scheduling_proof,
 				core_index,
 				resubmittable_headers,
 				bundle,
 				sibling_params,
-			}) => {
-				// Parts are kept for sibling copies only if a sibling candidate is already known.
-				let sibling_params = siblings
-					.has_candidates(&scheduling_proof, &sibling_params)
-					.then_some(sibling_params);
-				let submitted = submitter
-					.submit_segment(
-						scheduling_proof,
+			} => {
+				// At `relay_parent_offset == 0` there is no SP to swap, so no siblings.
+				let sibling_request = (!scheduling_proof.header_chain.is_empty()).then(|| {
+					SiblingRequest::new(
 						core_index,
-						resubmittable_headers,
-						bundle,
+						&resubmittable_headers,
+						bundle.as_ref(),
+						scheduling_proof.clone(),
 						sibling_params,
 					)
+				});
+				let sent = submitter
+					.submit_segment(scheduling_proof, core_index, resubmittable_headers, bundle)
 					.await;
-				defer_siblings(&mut deferred, core_index, submitted);
-				// Retry a failed subscription off the hot path, as candidates need imports.
-				siblings.ensure_subscribed().await;
-			},
-			Work::Deferred(Deferred::Resolve(segment, params)) => {
-				let chains = siblings.resolve(&segment.proof, &params).await;
-				// Ahead of other cores' work, keeping the core's siblings together.
-				for sibling in segment.under(chains).into_iter().rev() {
-					deferred.push_front(Deferred::Sibling(sibling, params.valid_until));
+				if let Some(request) = sibling_request.filter(|_| sent) {
+					if sibling_sender.unbounded_send(request).is_err() {
+						tracing::debug!(target: LOG_TARGET, "Sibling task is gone.");
+					}
 				}
-			},
-			Work::Deferred(Deferred::Sibling(segment, valid_until)) => {
-				submitter.submit_to_sibling(segment, valid_until).await
 			},
 		}
 	}
@@ -285,7 +157,7 @@ pub async fn run_collation_task<Block, RClient, CS, Backend, CHP>(
 
 /// Turns [`CollatorMessage`]s into collations and forwards them to the collation-generation
 /// subsystem.
-struct CollationSubmitter<Block: BlockT, CS, Backend, CHP> {
+pub(super) struct CollationSubmitter<Block: BlockT, CS, Backend, CHP> {
 	collator_service: CS,
 	overseer_handle: OverseerHandle,
 	export_pov: Option<PathBuf>,
@@ -303,6 +175,23 @@ where
 	Backend: sc_client_api::Backend<Block>,
 	CHP: ValidationCodeHashProvider<Block::Hash>,
 {
+	pub(super) fn new(
+		overseer_handle: OverseerHandle,
+		collator_service: CS,
+		export_pov: Option<PathBuf>,
+		para_backend: Arc<Backend>,
+		code_hash_provider: CHP,
+	) -> Self {
+		Self {
+			collator_service,
+			overseer_handle,
+			export_pov,
+			resubmission_store: ResubmissionStore::new(para_backend.clone()),
+			para_backend,
+			code_hash_provider,
+		}
+	}
+
 	/// Submit a single collation as a one-element V2 segment: no scheduling proof, the scheduling
 	/// parent is the relay parent.
 	async fn submit_collation(&mut self, core_index: CoreIndex, parts: CollationParts<Block>) {
@@ -331,53 +220,58 @@ where
 			.await;
 	}
 
-	/// Submit a V3 segment; `Some` only if it sent something to also submit under siblings.
+	/// Submit a V3 segment; returns whether anything was sent.
 	async fn submit_segment(
 		&mut self,
 		scheduling_proof: SchedulingProof,
 		core_index: CoreIndex,
 		resubmittable_headers: Vec<Block::Header>,
 		bundle: Option<CollationParts<Block>>,
-		sibling_params: Option<SiblingParams>,
-	) -> Option<(SegmentSubmission<Block>, SiblingParams)> {
+	) -> bool {
 		// Hydrate the resubmitted headers here (proof/body reads), off the block-production hot
 		// path, then prepend them (oldest first) to the freshly-built bundle.
-		let mut all_parts = self.hydrate(resubmittable_headers);
+		let mut all_parts = ResubmittableSegment::new(resubmittable_headers).hydrate(
+			&*self.para_backend,
+			&self.code_hash_provider,
+			&self.resubmission_store,
+		);
 		let resubmitted = all_parts.len();
 		// `bundle` holds at most one freshly-built bundle.
 		let fresh = usize::from(bundle.is_some());
 		all_parts.extend(bundle);
 
-		// The main submission consumes the parts; sibling copies reuse a clone.
-		let sibling_work = sibling_params.map(|params| (all_parts.clone(), params));
-
-		let sent = self
-			.send_segment(all_parts, scheduling_proof.clone(), core_index, None, resubmitted, fresh)
-			.await;
-		let (parts, sibling_params) = sibling_work.filter(|_| sent)?;
-
-		let segment =
-			SegmentSubmission { core_index, parts, proof: scheduling_proof, resubmitted, fresh };
-		Some((segment, sibling_params))
+		self.send_segment(all_parts, scheduling_proof, core_index, None, resubmitted, fresh)
+			.await
 	}
 
-	/// Rebuild a submitted segment under a sibling's header chain.
-	async fn submit_to_sibling(&mut self, segment: SegmentSubmission<Block>, valid_until: Instant) {
-		let SegmentSubmission { core_index, parts, proof, resubmitted, fresh } = segment;
-		if Instant::now() >= valid_until {
-			tracing::debug!(target: LOG_TARGET, ?core_index, "Sibling submission too late.");
-			return;
-		}
-		self.send_segment(parts, proof, core_index, Some(valid_until), resubmitted, fresh)
-			.await;
-	}
-
-	fn hydrate(&self, headers: Vec<Block::Header>) -> Vec<CollationParts<Block>> {
-		ResubmittableSegment::new(headers).hydrate(
+	/// Rebuild a submitted segment from the resubmission store and submit it under each of
+	/// `header_chains`. Bundles are written to the store at import; if any is missing, no sibling
+	/// copy is sent.
+	pub(super) async fn submit_to_siblings(
+		&mut self,
+		request: SiblingRequest<Block>,
+		header_chains: Vec<Vec<RelayHeader>>,
+	) {
+		let SiblingRequest { core_index, headers, proof, fresh, params } = request;
+		let Some(mut parts) = ResubmittableSegment::new(headers).hydrate_whole(
 			&*self.para_backend,
 			&self.code_hash_provider,
 			&self.resubmission_store,
-		)
+		) else {
+			tracing::debug!(target: LOG_TARGET, ?core_index, "Segment not rebuilt for siblings.");
+			return;
+		};
+		let resubmitted = parts.len().saturating_sub(fresh);
+		let valid_until = Some(params.valid_until);
+		let mut chains = header_chains.into_iter().peekable();
+		while let Some(header_chain) = chains.next() {
+			// Parts can be several MiB: move them into the last copy.
+			let parts =
+				if chains.peek().is_some() { parts.clone() } else { std::mem::take(&mut parts) };
+			let proof = SchedulingProof { header_chain, ..proof.clone() };
+			self.send_segment(parts, proof, core_index, valid_until, resubmitted, fresh)
+				.await;
+		}
 	}
 
 	/// Build `all_parts` under `scheduling_proof` and submit them for `core_index`; returns whether
@@ -552,215 +446,5 @@ where
 			session_index: relay_parent_session,
 			validation_data,
 		})
-	}
-}
-
-#[cfg(test)]
-mod tests {
-	use super::*;
-	use crate::collators::slot_based::tests::TestRelayClient;
-	use cumulus_primitives_core::{SchedulingInfoPayload, SignedSchedulingInfo};
-	use cumulus_test_client::runtime::Block;
-	use polkadot_primitives::CoreSelector;
-	use std::time::Duration;
-
-	/// A header distinguished only by its block number.
-	fn header(number: u32) -> <Block as BlockT>::Header {
-		Header::new(
-			number,
-			Default::default(),
-			Default::default(),
-			Default::default(),
-			Default::default(),
-		)
-	}
-
-	/// A proof distinguished only by its internal scheduling parent's relay height.
-	fn scheduling_proof(number: u32) -> SchedulingProof {
-		SchedulingProof {
-			header_chain: vec![],
-			internal_scheduling_parent_header: RelayHeader {
-				parent_hash: Default::default(),
-				number,
-				state_root: Default::default(),
-				extrinsics_root: Default::default(),
-				digest: Default::default(),
-			},
-			signed_scheduling_info: Some(SignedSchedulingInfo {
-				payload: SchedulingInfoPayload::new(
-					CoreSelector(1),
-					2,
-					Default::default(),
-					Default::default(),
-				),
-				signature: [7; 64],
-			}),
-		}
-	}
-
-	/// Parts carrying one empty block at `number`.
-	fn parts(number: u32) -> CollationParts<Block> {
-		CollationParts {
-			relay_parent: Default::default(),
-			parent_header: header(number - 1),
-			blocks: vec![Block::new(header(number), vec![])],
-			proof: sp_api::StorageProof::empty(),
-			validation_code_hash: polkadot_primitives::Hash::default().into(),
-			validation_data: Default::default(),
-			relay_parent_session: 0,
-		}
-	}
-
-	fn segment(
-		core_index: CoreIndex,
-		resubmitted: usize,
-		fresh: usize,
-	) -> SegmentSubmission<Block> {
-		SegmentSubmission {
-			core_index,
-			parts: vec![parts(100), parts(101)],
-			proof: scheduling_proof(7),
-			resubmitted,
-			fresh,
-		}
-	}
-
-	fn queued(proof: u32, expired: bool) -> Deferred<Block> {
-		let segment = segment(CoreIndex(0), 0, 1);
-		let valid_until = Instant::now() + Duration::from_secs(if expired { 0 } else { 60 });
-		Deferred::Sibling(
-			SegmentSubmission { proof: scheduling_proof(proof), ..segment },
-			valid_until,
-		)
-	}
-
-	/// Params that are already past their deadline.
-	fn sibling_params() -> SiblingParams {
-		SiblingParams {
-			relay_production_slot: Default::default(),
-			core_indices: vec![],
-			claim_queue_offset: 0,
-			max_relay_parent_session_age: 0,
-			valid_until: Instant::now(),
-		}
-	}
-
-	fn segment_message(core_index: CoreIndex) -> CollatorMessage<Block> {
-		CollatorMessage::Segment {
-			scheduling_proof: scheduling_proof(0),
-			core_index,
-			resubmittable_headers: vec![],
-			bundle: None,
-			sibling_params: sibling_params(),
-		}
-	}
-
-	/// The next work as `("segment", core)` or `("sibling", proof)`; never blocks on deferred work.
-	async fn serve(
-		rx: &mut TracingUnboundedReceiver<CollatorMessage<Block>>,
-		deferred: &mut VecDeque<Deferred<Block>>,
-	) -> Option<(&'static str, u32)> {
-		// Never subscribed, so it only ever waits.
-		let mut siblings = SiblingResolver::new(TestRelayClient::new(Default::default()), 1.into());
-		let work =
-			tokio::time::timeout(Duration::from_secs(5), next_work(rx, deferred, &mut siblings))
-				.await
-				.expect("next_work never blocks here; qed");
-		match work? {
-			Work::Message(CollatorMessage::Segment { core_index, .. }) => {
-				Some(("segment", core_index.0))
-			},
-			Work::Deferred(work) => {
-				Some(("sibling", work.segment().proof.internal_scheduling_parent_header.number))
-			},
-			Work::Message(_) => panic!("only segments are sent"),
-		}
-	}
-
-	/// A ready message always wins; an idle open channel lets the oldest live work through, expired
-	/// work is never served, and after close the remaining work drains before `None`.
-	#[tokio::test]
-	async fn next_work_serves_messages_then_live_sibling_work() {
-		let mut deferred = VecDeque::from([queued(1, true), queued(2, false), queued(3, false)]);
-		let (tx, mut rx) = sc_utils::mpsc::tracing_unbounded("test", 16);
-
-		tx.unbounded_send(segment_message(CoreIndex(1)))
-			.expect("receiver is alive; qed");
-		assert_eq!(serve(&mut rx, &mut deferred).await, Some(("segment", 1)));
-		assert_eq!(serve(&mut rx, &mut deferred).await, Some(("sibling", 2)));
-		tx.unbounded_send(segment_message(CoreIndex(2)))
-			.expect("receiver is alive; qed");
-		assert_eq!(serve(&mut rx, &mut deferred).await, Some(("segment", 2)));
-		drop(tx);
-		assert_eq!(serve(&mut rx, &mut deferred).await, Some(("sibling", 3)));
-		assert_eq!(serve(&mut rx, &mut deferred).await, None);
-	}
-
-	/// A segment under each sibling chain keeps everything but the chain.
-	#[test]
-	fn segment_under_sibling_chains() {
-		let chains = vec![vec![scheduling_proof(8).internal_scheduling_parent_header], vec![]];
-		let segment = segment(CoreIndex(0), 1, 1);
-		let siblings = segment.under(chains.clone());
-		assert_eq!(siblings.len(), 2);
-		for (sibling, chain) in siblings.iter().zip(&chains) {
-			let proof = SchedulingProof { header_chain: chain.clone(), ..scheduling_proof(7) };
-			assert_eq!(sibling.proof, proof);
-			let blocks = |s: &SegmentSubmission<Block>| {
-				s.parts.iter().map(|p| p.blocks.clone()).collect::<Vec<_>>()
-			};
-			assert_eq!(blocks(sibling), blocks(&segment));
-			assert_eq!(
-				(sibling.core_index, sibling.resubmitted, sibling.fresh),
-				(CoreIndex(0), 1, 1)
-			);
-		}
-	}
-
-	/// A core's next segment, sent or not, drops its earlier sibling work; other cores keep theirs.
-	#[test]
-	fn next_segment_supersedes_sibling_work() {
-		let submitted = |core| Some((segment(core, 0, 1), sibling_params()));
-		let mut deferred = VecDeque::new();
-		defer_siblings(&mut deferred, CoreIndex(0), submitted(CoreIndex(0)));
-		deferred.push_back(Deferred::Sibling(segment(CoreIndex(0), 0, 1), Instant::now()));
-		defer_siblings(&mut deferred, CoreIndex(1), submitted(CoreIndex(1)));
-		assert_eq!(deferred.len(), 3);
-
-		defer_siblings(&mut deferred, CoreIndex(0), None);
-		let cores: Vec<_> = deferred.iter().map(|work| work.segment().core_index).collect();
-		assert_eq!(cores, vec![CoreIndex(1)]);
-	}
-
-	/// Relay imports arriving while `next_work` waits are recorded for later resolution.
-	#[tokio::test]
-	async fn next_work_records_imports_while_idle() {
-		let (import_tx, import_rx) = futures::channel::mpsc::unbounded();
-		let mut siblings = SiblingResolver::with_imports(
-			TestRelayClient::new(Default::default()),
-			1.into(),
-			Box::pin(import_rx),
-		);
-		let (tx, mut rx) = sc_utils::mpsc::tracing_unbounded("test", 16);
-		let mut deferred = VecDeque::new();
-
-		let work = {
-			let work = next_work(&mut rx, &mut deferred, &mut siblings);
-			futures::pin_mut!(work);
-			assert!(futures::poll!(work.as_mut()).is_pending());
-			let import = crate::collators::slot_based::tests::relay_header_with_slot(
-				1,
-				Default::default(),
-				1,
-			);
-			import_tx.unbounded_send(import).expect("receiver is alive; qed");
-			// Absorbs the import and keeps waiting for a message.
-			assert!(futures::poll!(work.as_mut()).is_pending());
-			tx.unbounded_send(segment_message(CoreIndex(0)))
-				.expect("receiver is alive; qed");
-			work.await
-		};
-		assert!(matches!(work, Some(Work::Message(CollatorMessage::Segment { .. }))));
-		assert_eq!(siblings.recorded(), 1);
 	}
 }

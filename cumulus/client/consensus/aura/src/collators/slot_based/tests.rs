@@ -286,7 +286,6 @@ pub struct TestRelayClient {
 	headers: HashMap<RelayHash, RelayHeader>,
 	best_hash: Arc<Mutex<Option<RelayHash>>>,
 	best_notifications: Arc<Mutex<Option<Pin<Box<dyn Stream<Item = RelayHeader> + Send + Sync>>>>>,
-	claim_queues: HashMap<RelayHash, BTreeMap<CoreIndex, VecDeque<ParaId>>>,
 }
 
 impl TestRelayClient {
@@ -295,7 +294,6 @@ impl TestRelayClient {
 			headers,
 			best_hash: Default::default(),
 			best_notifications: Arc::new(Mutex::new(None)),
-			claim_queues: Default::default(),
 		}
 	}
 
@@ -304,15 +302,7 @@ impl TestRelayClient {
 			headers,
 			best_hash: Arc::new(Mutex::new(Some(best_hash))),
 			best_notifications: Arc::new(Mutex::new(None)),
-			claim_queues: Default::default(),
 		}
-	}
-
-	/// Assign `core` to para 1 at `depth` of the claim queue at `relay_parent`, para 2 before it.
-	pub fn add_claim(&mut self, relay_parent: RelayHash, depth: usize, core: CoreIndex) {
-		let mut claims = VecDeque::from(vec![ParaId::from(2); depth]);
-		claims.push_back(ParaId::from(1));
-		self.claim_queues.entry(relay_parent).or_default().insert(core, claims);
 	}
 
 	pub fn set_best_hash(&mut self, best_hash: Option<RelayHash>) {
@@ -489,9 +479,10 @@ impl RelayChainInterface for TestRelayClient {
 
 	async fn claim_queue(
 		&self,
-		relay_parent: RelayHash,
+		_: RelayHash,
 	) -> RelayChainResult<BTreeMap<CoreIndex, VecDeque<ParaId>>> {
-		Ok(self.claim_queues.get(&relay_parent).cloned().unwrap_or_default())
+		// Return empty claim queue for offset tests
+		Ok(BTreeMap::new())
 	}
 
 	async fn call_runtime_api(

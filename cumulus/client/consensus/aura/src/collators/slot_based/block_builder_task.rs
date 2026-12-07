@@ -919,11 +919,9 @@ where
 			let total_cores = cores.total_cores();
 			let mut pov_parent_header = cx.initial_parent_header.clone();
 
-			// The collation task looks up and checks sibling scheduling parents per segment.
+			// The sibling task looks up and checks sibling scheduling parents per segment.
 			let sibling_params = SiblingParams {
 				relay_production_slot: slot_time.relay_slot(),
-				core_indices: cores.core_indices().to_vec(),
-				claim_queue_offset: cores.claim_queue_offset.0 as u32,
 				max_relay_parent_session_age: cx.max_relay_parent_session_age,
 				valid_until: sibling_deadline(
 					slot_time.relay_slot(),

@@ -17,10 +17,12 @@
 
 //! # Architecture Overview
 //!
-//! The block building mechanism operates through two coordinated tasks:
+//! The block building mechanism operates through these coordinated tasks:
 //!
 //! 1. **Block Builder Task**: Orchestrates the timing and execution of parachain block production
 //! 2. **Collator Task**: Processes built blocks into collations for relay chain submission
+//! 3. **Sibling Task**: Submits each V3 segment again under sibling scheduling parents when the
+//!    relay chain forks at the scheduling parent's height
 //!
 //! # Block Builder Task Details
 //!
@@ -68,7 +70,10 @@
 //! 1. Block compression
 //! 2. Submission to the collation-generation subsystem
 
-use self::{block_builder_task::run_block_builder, collation_task::run_collation_task};
+use self::{
+	block_builder_task::run_block_builder, collation_task::run_collation_task,
+	sibling_task::run_sibling_task,
+};
 pub use block_import::{SlotBasedBlockImport, SlotBasedBlockImportHandle};
 use codec::Codec;
 use cumulus_client_collator::service::ServiceInterface as CollatorServiceInterface;
@@ -108,6 +113,7 @@ mod relay_chain_data_cache;
 mod resubmission;
 mod resubmittable_segment;
 mod scheduling;
+mod sibling_task;
 mod slot_timer;
 
 #[cfg(test)]
@@ -227,6 +233,16 @@ pub fn run<Block, P, BI, CIDP, Client, Backend, RClient, CHP, Proposer, CS, Spaw
 		para_id,
 	);
 
+	let (sibling_tx, sibling_rx) = tracing_unbounded("mpsc_collator_to_siblings", 100);
+	let sibling_task_fut = run_sibling_task::<Block, _, _, _, _>(sibling_task::Params {
+		relay_client: relay_client.clone(),
+		requests: sibling_rx,
+		collator_service: collator_service.clone(),
+		export_pov: export_pov.clone(),
+		para_backend: para_backend.clone(),
+		code_hash_provider: code_hash_provider.clone(),
+	});
+
 	let (tx, rx) = tracing_unbounded("mpsc_builder_to_collator", 100);
 	let collator_task_params = collation_task::Params {
 		relay_client: relay_client.clone(),
@@ -235,6 +251,7 @@ pub fn run<Block, P, BI, CIDP, Client, Backend, RClient, CHP, Proposer, CS, Spaw
 		reinitialize,
 		collator_service: collator_service.clone(),
 		collator_receiver: rx,
+		sibling_sender: sibling_tx,
 		export_pov,
 		para_backend: para_backend.clone(),
 		code_hash_provider: code_hash_provider.clone(),
@@ -272,6 +289,11 @@ pub fn run<Block, P, BI, CIDP, Client, Backend, RClient, CHP, Proposer, CS, Spaw
 		"slot-based-collation",
 		Some("slot-based-collator"),
 		collation_task_fut.boxed(),
+	);
+	spawner.spawn_essential_blocking(
+		"slot-based-sibling-submission",
+		Some("slot-based-collator"),
+		sibling_task_fut.boxed(),
 	);
 	spawner.spawn_essential_blocking(
 		"slot-based-resubmission-backfill",

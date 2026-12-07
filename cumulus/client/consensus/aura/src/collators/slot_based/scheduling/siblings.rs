@@ -22,10 +22,10 @@
 //! under ours. A sibling is any imported relay head validators would still accept as SP for the
 //! production slot (see `is_scheduling_parent_valid` in the collator protocol).
 //!
-//! After a segment's main submission the collation task asks [`SiblingResolver`] for the siblings
-//! sharing its internal scheduling parent and cores, and submits the segment again under each
-//! one's header chain. The signed scheduling info commits to the internal scheduling parent only,
-//! so it stays valid.
+//! After a segment's main submission the sibling task asks [`SiblingResolver`] for the siblings
+//! sharing its internal scheduling parent, and submits the segment again under each one's header
+//! chain. The signed scheduling info commits to the internal scheduling parent only, so it stays
+//! valid.
 
 use crate::{collators::RelayHeader, LOG_TARGET};
 use cumulus_primitives_aura::Slot;
@@ -35,10 +35,7 @@ use futures::{
 	stream::{Fuse, FusedStream},
 	FutureExt, Stream, StreamExt,
 };
-use polkadot_node_subsystem_util::runtime::ClaimQueueSnapshot;
-use polkadot_primitives::{
-	Block as RelayBlock, BlockId, CoreIndex, Hash as RelayHash, Id as ParaId,
-};
+use polkadot_primitives::{Block as RelayBlock, BlockId, Hash as RelayHash};
 use sp_runtime::traits::Header as HeaderT;
 use sp_timestamp::Timestamp;
 use std::{
@@ -47,12 +44,11 @@ use std::{
 	time::{Duration, Instant},
 };
 
-/// Most sibling SPs one segment is also submitted under. Each costs a whole extra submission; relay
-/// forks rarely have more than one sibling, and the cap bounds what an equivocating author forces.
-pub(crate) const MAX_SIBLING_SCHEDULING_PARENTS: usize = 2;
+/// Maximum number of sibling scheduling parents (SPs) that one segment is resubmitted under.
+const MAX_SIBLING_SCHEDULING_PARENTS: usize = 2;
 
-/// Candidates checked beyond [`MAX_SIBLING_SCHEDULING_PARENTS`] per slot and SP, so a few
-/// rejections do not hide a valid sibling; bounds the relay lookups a forked height can force.
+/// Extra sibling SPs that are checked when earlier ones fail the checks in
+/// [`SiblingResolver::check_sibling`].
 const MAX_REJECTED_SIBLINGS: usize = 2;
 
 /// BABE slots kept in [`RecentImports`]; enough for the slot before the production slot, the
@@ -82,17 +78,27 @@ impl Claim {
 	}
 }
 
-/// An imported relay head; hash and claim are decoded once, on arrival.
+/// An imported relay head; its claim is decoded once, on arrival.
 struct ImportedHeader {
-	hash: RelayHash,
 	header: RelayHeader,
 	claim: Claim,
 }
 
-/// Recently imported relay heads by BABE slot, including those that never became best.
+/// Why validators accept a relay head as SP, as in `is_scheduling_parent_valid`. Best first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum SiblingKind {
+	/// Parent of a head at the production slot.
+	ParentOfLeaf,
+	/// Head from the slot before the production slot, with a primary claim.
+	PrimaryLeaf,
+	/// Same, with a secondary claim and no primary head on the same parent.
+	SecondaryLeaf,
+}
+
+/// Recently imported relay heads by BABE slot and hash, including those that never became best.
 #[derive(Default)]
 struct RecentImports {
-	by_slot: BTreeMap<Slot, Vec<ImportedHeader>>,
+	by_slot: BTreeMap<Slot, BTreeMap<RelayHash, ImportedHeader>>,
 }
 
 impl RecentImports {
@@ -108,67 +114,75 @@ impl RecentImports {
 			return;
 		}
 
-		let hash = header.hash();
-		let at_slot = self.by_slot.entry(claim.relay_slot).or_default();
-		if at_slot.iter().any(|known| known.hash == hash) {
-			return;
-		}
-		at_slot.push(ImportedHeader { hash, header, claim });
+		self.by_slot
+			.entry(claim.relay_slot)
+			.or_default()
+			.entry(header.hash())
+			.or_insert(ImportedHeader { header, claim });
 
 		while self.by_slot.len() > RECENT_SLOTS {
 			self.by_slot.pop_first();
 		}
 	}
 
+	fn entries(&self) -> impl Iterator<Item = (&RelayHash, &ImportedHeader)> {
+		self.by_slot.values().flatten()
+	}
+
 	fn header(&self, hash: &RelayHash) -> Option<&RelayHeader> {
 		self.by_slot
 			.values()
-			.flatten()
-			.find(|entry| entry.hash == *hash)
+			.find_map(|at_slot| at_slot.get(hash))
 			.map(|entry| &entry.header)
 	}
 
-	/// Sibling SP candidates of `chosen` for `production_slot`, best first.
-	///
-	/// Mirrors `is_scheduling_parent_valid`: a head from the slot before `production_slot` (leaf
-	/// case), or the parent of a head claiming `production_slot` (non-leaf case). A secondary
-	/// whose parent also has a primary child loses BABE fork choice, so it is dropped unless
-	/// extended.
+	/// Sibling SPs of `chosen` for `production_slot`, best first.
 	fn siblings_of(&self, chosen: &RelayHeader, production_slot: Slot) -> Vec<RelayHeader> {
 		let Some(chosen_claim) = Claim::of(chosen) else { return Vec::new() };
 		let chosen_hash = chosen.hash();
 		let leaf_slot = (*production_slot).checked_sub(1).map(Slot::from);
-		let entries = || self.by_slot.values().flatten();
-		let extended: HashSet<RelayHash> = self
+		// Heads that have a child at the production slot.
+		let parents_of_leaves: HashSet<RelayHash> = self
 			.by_slot
 			.get(&production_slot)
 			.into_iter()
-			.flatten()
+			.flat_map(BTreeMap::values)
 			.map(|entry| *entry.header.parent_hash())
 			.collect();
-		let mut primary_parents: HashSet<RelayHash> = entries()
-			.filter(|entry| entry.claim.is_primary)
-			.map(|entry| *entry.header.parent_hash())
+		// Parents with a primary child; a secondary child of these loses BABE fork choice. The
+		// chosen head may not be recorded, so it is added by hand.
+		let mut parents_with_primary_child: HashSet<RelayHash> = self
+			.entries()
+			.filter(|(_, entry)| entry.claim.is_primary)
+			.map(|(_, entry)| *entry.header.parent_hash())
 			.collect();
 		if chosen_claim.is_primary {
-			primary_parents.insert(*chosen.parent_hash());
+			parents_with_primary_child.insert(*chosen.parent_hash());
 		}
-		let is_extended = |entry: &ImportedHeader| extended.contains(&entry.hash);
-		let outweighed = |entry: &ImportedHeader| {
-			!entry.claim.is_primary &&
-				!is_extended(entry) &&
-				primary_parents.contains(entry.header.parent_hash())
+
+		let kind = |hash: &RelayHash, entry: &ImportedHeader| {
+			if parents_of_leaves.contains(hash) {
+				return Some(SiblingKind::ParentOfLeaf);
+			}
+			if Some(entry.claim.relay_slot) != leaf_slot {
+				return None;
+			}
+			if entry.claim.is_primary {
+				return Some(SiblingKind::PrimaryLeaf);
+			}
+			(!parents_with_primary_child.contains(entry.header.parent_hash()))
+				.then_some(SiblingKind::SecondaryLeaf)
 		};
 
-		let mut siblings: Vec<&ImportedHeader> = entries()
-			.filter(|entry| entry.hash != chosen_hash)
+		let mut siblings: Vec<_> = self
+			.entries()
 			// Only a head at the chosen height reaches the internal scheduling parent.
-			.filter(|entry| entry.header.number == chosen.number)
-			.filter(|entry| Some(entry.claim.relay_slot) == leaf_slot || is_extended(entry))
-			.filter(|entry| !outweighed(entry))
+			.filter(|(hash, entry)| **hash != chosen_hash && entry.header.number == chosen.number)
+			.filter_map(|(hash, entry)| Some((kind(hash, entry)?, entry)))
 			.collect();
-		siblings.sort_by_key(|entry| (!is_extended(entry), !entry.claim.is_primary));
-		siblings.into_iter().map(|entry| entry.header.clone()).collect()
+		// A primary parent of a leaf goes before a secondary one.
+		siblings.sort_by_key(|(kind, entry)| (*kind, !entry.claim.is_primary));
+		siblings.into_iter().map(|(_, entry)| entry.header.clone()).collect()
 	}
 }
 
@@ -189,18 +203,24 @@ fn sibling_deadline_at(slot: Slot, slot_duration: Duration, now: Duration, at: I
 #[derive(Clone)]
 pub(crate) struct SiblingParams {
 	pub relay_production_slot: Slot,
-	/// Cores the slot was planned on; a sibling assigning others cannot carry the segment.
-	pub core_indices: Vec<CoreIndex>,
-	pub claim_queue_offset: u32,
 	pub max_relay_parent_session_age: u32,
 	/// From [`sibling_deadline`].
 	pub valid_until: Instant,
 }
 
+/// The outcome of checking one sibling SP.
+enum SiblingCheck {
+	/// The header chain to submit under.
+	Accepted(Vec<RelayHeader>),
+	/// The sibling cannot carry the segment.
+	Rejected,
+	/// A relay lookup failed, so the result is not final.
+	LookupFailed,
+}
+
 /// Finds a segment's sibling SPs from the relay heads it has seen imported.
 pub(crate) struct SiblingResolver<RelayClient> {
 	relay_client: RelayClient,
-	para_id: ParaId,
 	/// All imported heads, including siblings that never become best.
 	imports: Fuse<Pin<Box<dyn Stream<Item = RelayHeader> + Send>>>,
 	recent: RecentImports,
@@ -217,34 +237,27 @@ struct SlotMemo {
 
 impl<RelayClient: RelayChainInterface + 'static> SiblingResolver<RelayClient> {
 	/// Unsubscribed until [`Self::ensure_subscribed`].
-	pub(crate) fn new(relay_client: RelayClient, para_id: ParaId) -> Self {
+	pub(crate) fn new(relay_client: RelayClient) -> Self {
 		let stream: Pin<Box<dyn Stream<Item = RelayHeader> + Send>> =
 			Box::pin(futures::stream::empty());
 		let mut imports = stream.fuse();
 		imports.next().now_or_never();
-		Self {
-			relay_client,
-			para_id,
-			imports,
-			recent: Default::default(),
-			memo: Default::default(),
-		}
+		Self { relay_client, imports, recent: Default::default(), memo: Default::default() }
 	}
 
 	/// A resolver reading imports from `imports`.
 	#[cfg(test)]
 	pub(crate) fn with_imports(
 		relay_client: RelayClient,
-		para_id: ParaId,
 		imports: Pin<Box<dyn Stream<Item = RelayHeader> + Send>>,
 	) -> Self {
-		Self { imports: imports.fuse(), ..Self::new(relay_client, para_id) }
+		Self { imports: imports.fuse(), ..Self::new(relay_client) }
 	}
 
 	/// How many imported heads are recorded.
 	#[cfg(test)]
 	pub(crate) fn recorded(&self) -> usize {
-		self.recent.by_slot.values().map(Vec::len).sum()
+		self.recent.entries().count()
 	}
 
 	/// Subscribe to relay imports if not subscribed, or if the subscription ended.
@@ -271,43 +284,25 @@ impl<RelayClient: RelayChainInterface + 'static> SiblingResolver<RelayClient> {
 	}
 
 	/// Record every import already waiting. Never blocks.
-	pub(crate) fn drain(&mut self) {
+	fn absorb_pending_imports(&mut self) {
 		while let Some(Some(header)) = self.imports.next().now_or_never() {
 			self.recent.insert(header);
 		}
 	}
 
-	/// Whether a recorded import is a sibling candidate of `proof`'s SP. Memory only, no relay
-	/// lookups; [`Self::resolve`] still checks each candidate.
-	pub(crate) fn has_candidates(&self, proof: &SchedulingProof, params: &SiblingParams) -> bool {
-		proof.header_chain.first().is_some_and(|chosen| {
-			!self.recent.siblings_of(chosen, params.relay_production_slot).is_empty()
-		})
-	}
-
 	/// Header chains of up to [`MAX_SIBLING_SCHEDULING_PARENTS`] siblings that can carry the
 	/// segment proved by `proof`, best first. Each chain is newest first, as
 	/// [`SchedulingProof::header_chain`]. Empty at `relay_parent_offset == 0`, where there is no
-	/// chain to swap, or once `params.valid_until` passes, which bounds the relay calls.
+	/// chain to swap. Relay lookups are bounded by `params.valid_until`.
 	///
-	/// Resolved once per slot and SP, at the first core's call, so chained cores share one sibling
-	/// set. A sibling imported or extended after that is missed.
+	/// Cached per slot and SP: the cores of a slot chain on each other, so they must all go to the
+	/// same siblings. A sibling imported after the first core's call is missed.
 	pub(crate) async fn resolve(
 		&mut self,
 		proof: &SchedulingProof,
 		params: &SiblingParams,
 	) -> Vec<Vec<RelayHeader>> {
-		let deadline = tokio::time::Instant::from_std(params.valid_until);
-		tokio::time::timeout_at(deadline, self.resolve_unbounded(proof, params))
-			.await
-			.unwrap_or_default()
-	}
-
-	async fn resolve_unbounded(
-		&mut self,
-		proof: &SchedulingProof,
-		params: &SiblingParams,
-	) -> Vec<Vec<RelayHeader>> {
+		self.absorb_pending_imports();
 		let Some(chosen) = proof.header_chain.first() else {
 			return Vec::new();
 		};
@@ -320,18 +315,37 @@ impl<RelayClient: RelayChainInterface + 'static> SiblingResolver<RelayClient> {
 			return chains.clone();
 		}
 
-		let candidates = self.recent.siblings_of(chosen, params.relay_production_slot);
+		let deadline = tokio::time::Instant::from_std(params.valid_until);
+		let Ok((chains, complete)) =
+			tokio::time::timeout_at(deadline, self.find_chains(chosen, proof, params)).await
+		else {
+			return Vec::new();
+		};
+		if complete {
+			self.memo.chains.insert(key, chains.clone());
+		}
+		chains
+	}
+
+	/// The accepted chains, and whether every check was final.
+	async fn find_chains(
+		&mut self,
+		chosen: &RelayHeader,
+		proof: &SchedulingProof,
+		params: &SiblingParams,
+	) -> (Vec<Vec<RelayHeader>>, bool) {
+		let siblings = self.recent.siblings_of(chosen, params.relay_production_slot);
 		let mut chains = Vec::new();
 		let mut complete = true;
-		for sibling in
-			candidates.iter().take(MAX_SIBLING_SCHEDULING_PARENTS + MAX_REJECTED_SIBLINGS)
+		for sibling in siblings.iter().take(MAX_SIBLING_SCHEDULING_PARENTS + MAX_REJECTED_SIBLINGS)
 		{
 			if chains.len() >= MAX_SIBLING_SCHEDULING_PARENTS {
 				break;
 			}
-			match self.resolve_sibling(proof, params, sibling.clone()).await {
-				Ok(chain) => chains.extend(chain),
-				Err(()) => complete = false,
+			match self.check_sibling(proof, params, sibling.clone()).await {
+				SiblingCheck::Accepted(chain) => chains.push(chain),
+				SiblingCheck::Rejected => {},
+				SiblingCheck::LookupFailed => complete = false,
 			}
 		}
 
@@ -339,31 +353,28 @@ impl<RelayClient: RelayChainInterface + 'static> SiblingResolver<RelayClient> {
 		tracing::debug!(
 			target: LOG_TARGET,
 			scheduling_parent = ?proof.scheduling_parent(),
-			candidates = candidates.len(),
+			siblings = siblings.len(),
 			?accepted,
 			"Sibling scheduling parents resolved.",
 		);
-		if complete {
-			self.memo.chains.insert(key, chains.clone());
-		}
-		chains
+		(chains, complete)
 	}
 
-	/// `Some(header_chain)` if `sibling` walks back to `proof`'s internal scheduling parent within
-	/// the session age limit and assigns the planned cores; `Err` if a relay lookup failed.
-	async fn resolve_sibling(
+	/// Accepted if `sibling` walks back to `proof`'s internal scheduling parent within the session
+	/// age limit. Cores are not checked: collation-generation rejects a segment whose core the
+	/// sibling does not assign.
+	async fn check_sibling(
 		&mut self,
 		proof: &SchedulingProof,
 		params: &SiblingParams,
 		sibling: RelayHeader,
-	) -> Result<Option<Vec<RelayHeader>>, ()> {
+	) -> SiblingCheck {
 		let sibling_hash = sibling.hash();
 		let reject = |reason: &str| {
 			tracing::debug!(target: LOG_TARGET, ?sibling_hash, reason, "Sibling SP rejected.");
-			Ok(None)
+			SiblingCheck::Rejected
 		};
 
-		let internal_scheduling_parent = proof.internal_scheduling_parent_header.hash();
 		let offset = proof.header_chain.len();
 		let mut header_chain = Vec::with_capacity(offset);
 		// Bounds the fresh relay parent only: a chain crossing more epoch changes than the chosen
@@ -386,42 +397,17 @@ impl<RelayClient: RelayChainInterface + 'static> SiblingResolver<RelayClient> {
 				Some(header) => header,
 				None => {
 					tracing::debug!(target: LOG_TARGET, ?sibling_hash, "Sibling header missing.");
-					return Err(());
+					return SiblingCheck::LookupFailed;
 				},
 			};
 		}
 
 		// A sibling forked below the internal scheduling parent cannot carry the executed blocks.
 		let parent = header_chain.last().map(|header| *header.parent_hash());
-		if parent != Some(internal_scheduling_parent) {
+		if parent != Some(proof.internal_scheduling_parent_header.hash()) {
 			return reject("internal scheduling parent");
 		}
-
-		// Unlike the builder, an epoch change on the extending child is accepted, as validators do.
-		// A sibling assigning other cores would map the core selector elsewhere.
-		if !self.assigns_cores(sibling_hash, params).await? {
-			return reject("cores");
-		}
-		Ok(Some(header_chain))
-	}
-
-	/// Whether the planned cores lead the para's claims at `sibling`.
-	async fn assigns_cores(
-		&mut self,
-		sibling: RelayHash,
-		params: &SiblingParams,
-	) -> Result<bool, ()> {
-		let claim_queue: ClaimQueueSnapshot = match self.relay_client.claim_queue(sibling).await {
-			Ok(claim_queue) => claim_queue.into(),
-			Err(err) => {
-				tracing::debug!(target: LOG_TARGET, ?sibling, ?err, "No claim queue.");
-				return Err(());
-			},
-		};
-		let cores: Vec<_> = claim_queue
-			.iter_claims_at_depth_for_para(params.claim_queue_offset as usize, self.para_id)
-			.collect();
-		Ok(cores.starts_with(&params.core_indices))
+		SiblingCheck::Accepted(header_chain)
 	}
 
 	async fn header(&mut self, hash: RelayHash) -> Option<RelayHeader> {
@@ -478,9 +464,9 @@ mod tests {
 		assert!(!imports.by_slot.contains_key(&Slot::from(9)));
 	}
 
-	/// Candidates as `is_scheduling_parent_valid` admits them: a head from `production_slot - 1`,
+	/// Siblings as `is_scheduling_parent_valid` admits them: a head from `production_slot - 1`,
 	/// or the parent of a head at `production_slot`. A secondary next to a primary is dropped
-	/// unless extended; extended, then primary, then import order.
+	/// unless extended; extended, then primary, then slot and hash.
 	#[test]
 	fn siblings_mirror_scheduling_parent_validity() {
 		let production_slot = Slot::from(10);
@@ -492,8 +478,10 @@ mod tests {
 		let other_secondary = twin(&secondary, 11);
 		let mut imports = imports(&[&primary, &secondary, &other_primary, &other_secondary]);
 
-		// Both secondaries lose to the primaries on their parent, whichever is picked.
-		let primaries = vec![primary.clone(), other_primary.clone()];
+		// Both secondaries lose to the primaries on their parent, whichever is picked. Ties go by
+		// slot, then hash.
+		let mut primaries = vec![primary.clone(), other_primary.clone()];
+		primaries.sort_by_key(|header| header.hash());
 		assert_eq!(imports.siblings_of(&primary, production_slot), vec![other_primary.clone()]);
 		assert_eq!(imports.siblings_of(&secondary, production_slot), primaries);
 
@@ -543,15 +531,9 @@ mod tests {
 		assert_eq!(deadline(101), at + Duration::from_secs(10) - SIBLING_SUBMISSION_MARGIN);
 	}
 
-	/// Claim-queue depth the fixture's cores are read at. V3 reads at `max_claim_queue_offset`,
-	/// independent of the chain length, so it matches no chain length here.
-	const CLAIM_DEPTH: usize = 3;
-
-	/// Internal scheduling parent `isp` at height 10 and slot 100, with the planned slot 102 on
-	/// core 0.
+	/// Internal scheduling parent `isp` at height 10 and slot 100, with production slot 102.
 	struct Fixture {
 		headers: Vec<RelayHeader>,
-		cores: Vec<(RelayHash, CoreIndex)>,
 		isp: RelayHeader,
 		max_session_age: u32,
 	}
@@ -559,13 +541,12 @@ mod tests {
 	impl Fixture {
 		fn new() -> Self {
 			let isp = relay_header_with_slot(10, Default::default(), 100);
-			Self { headers: vec![isp.clone()], cores: vec![], isp, max_session_age: 0 }
+			Self { headers: vec![isp.clone()], isp, max_session_age: 0 }
 		}
 
-		/// Make `header` known to the relay client, assigning `core` (if any) to the para.
-		fn add(&mut self, header: &RelayHeader, core: Option<CoreIndex>) {
+		/// Make `header` known to the relay client.
+		fn add(&mut self, header: &RelayHeader) {
 			self.headers.push(header.clone());
-			self.cores.extend(core.map(|core| (header.hash(), core)));
 		}
 
 		/// A proof with `chain` (newest first) over the fixture's internal scheduling parent.
@@ -579,54 +560,47 @@ mod tests {
 			proof: &SchedulingProof,
 			imports: &[&RelayHeader],
 		) -> Vec<Vec<RelayHeader>> {
-			let mut client =
+			let client =
 				TestRelayClient::new(self.headers.iter().map(|h| (h.hash(), h.clone())).collect());
-			for (hash, core) in &self.cores {
-				client.add_claim(*hash, CLAIM_DEPTH, *core);
-			}
 			let (tx, rx) = futures::channel::mpsc::unbounded();
-			let mut resolver = SiblingResolver::with_imports(client, 1.into(), Box::pin(rx));
+			let mut resolver = SiblingResolver::with_imports(client, Box::pin(rx));
 			for header in imports {
 				tx.unbounded_send((*header).clone()).expect("receiver is alive; qed");
 			}
-			resolver.drain();
 			resolver.resolve(proof, &self.params()).await
 		}
 
-		/// Slot 102 planned on core 0, with a deadline far ahead.
+		/// Production slot 102, with a deadline far ahead.
 		fn params(&self) -> SiblingParams {
 			SiblingParams {
 				relay_production_slot: Slot::from(102),
-				core_indices: vec![CoreIndex(0)],
-				claim_queue_offset: CLAIM_DEPTH as u32,
 				max_relay_parent_session_age: self.max_session_age,
 				valid_until: Instant::now() + Duration::from_secs(60),
 			}
 		}
 	}
 
-	/// Only a sibling on the same cores and internal scheduling parent is kept, at most
+	/// Only a sibling on the same internal scheduling parent is kept, at most
 	/// [`MAX_SIBLING_SCHEDULING_PARENTS`], and none at `relay_parent_offset == 0`.
 	#[tokio::test]
 	async fn sibling_chains_filter_and_cap() {
 		let mut fx = Fixture::new();
 		let chosen = relay_header_with_slot(11, fx.isp.hash(), 101);
 		let sibling = twin(&chosen, 7);
-		let other_core = twin(&chosen, 8);
 		let other_base = relay_header_with_slot(10, [1u8; 32].into(), 100);
 		let forked = relay_header_with_slot(11, other_base.hash(), 101);
-		fx.add(&sibling, Some(CoreIndex(0)));
-		fx.add(&other_core, Some(CoreIndex(1)));
-		fx.add(&forked, Some(CoreIndex(0)));
+		fx.add(&sibling);
+		fx.add(&forked);
 		let proof = fx.proof(vec![chosen.clone()]);
 
-		let all = [&chosen, &other_core, &forked, &sibling];
+		let all = [&chosen, &forked, &sibling];
 		assert_eq!(fx.resolve(&proof, &all).await, vec![vec![sibling.clone()]]);
 		assert!(fx.resolve(&fx.proof(vec![]), &all).await.is_empty());
 
-		let accepted: Vec<_> = (20..23).map(|tag| twin(&chosen, tag)).collect();
+		let mut accepted: Vec<_> = (20..23).map(|tag| twin(&chosen, tag)).collect();
+		accepted.sort_by_key(|header| header.hash());
 		for header in &accepted {
-			fx.add(header, Some(CoreIndex(0)));
+			fx.add(header);
 		}
 		let expected: Vec<_> = accepted
 			.iter()
@@ -635,28 +609,6 @@ mod tests {
 			.collect();
 		let imports: Vec<_> = accepted.iter().collect();
 		assert_eq!(fx.resolve(&proof, &imports).await, expected);
-	}
-
-	/// Candidates come from recorded imports only, and never at `relay_parent_offset == 0`.
-	#[test]
-	fn has_candidates_needs_an_imported_sibling() {
-		let fx = Fixture::new();
-		let chosen = relay_header_with_slot(11, fx.isp.hash(), 101);
-		let sibling = twin(&chosen, 7);
-		let (tx, rx) = futures::channel::mpsc::unbounded();
-		let mut resolver = SiblingResolver::with_imports(
-			TestRelayClient::new(Default::default()),
-			1.into(),
-			Box::pin(rx),
-		);
-		let params = fx.params();
-		let proof = fx.proof(vec![chosen]);
-
-		assert!(!resolver.has_candidates(&proof, &params));
-		tx.unbounded_send(sibling).expect("receiver is alive; qed");
-		resolver.drain();
-		assert!(resolver.has_candidates(&proof, &params));
-		assert!(!resolver.has_candidates(&fx.proof(vec![]), &params));
 	}
 
 	/// At offset 2 the chain is newest first and ends above the internal scheduling parent; a
@@ -669,17 +621,18 @@ mod tests {
 		let twin_sibling = twin(&chosen, 7);
 		let other_mid = twin(&mid, 8);
 		let cousin = relay_header_with_slot(12, other_mid.hash(), 101);
-		fx.add(&mid, None);
-		fx.add(&other_mid, None);
-		fx.add(&twin_sibling, Some(CoreIndex(0)));
-		fx.add(&cousin, Some(CoreIndex(0)));
+		fx.add(&mid);
+		fx.add(&other_mid);
+		fx.add(&twin_sibling);
+		fx.add(&cousin);
 		let proof = fx.proof(vec![chosen, mid.clone()]);
 
-		let expected = vec![vec![twin_sibling.clone(), mid], vec![cousin.clone(), other_mid]];
+		let mut expected = vec![vec![twin_sibling.clone(), mid], vec![cousin.clone(), other_mid]];
+		expected.sort_by_key(|chain| chain[0].hash());
 		assert_eq!(fx.resolve(&proof, &[&twin_sibling, &cousin]).await, expected);
 	}
 
-	/// At most `MAX_SIBLING_SCHEDULING_PARENTS + MAX_REJECTED_SIBLINGS` candidates are checked.
+	/// At most `MAX_SIBLING_SCHEDULING_PARENTS + MAX_REJECTED_SIBLINGS` siblings are checked.
 	#[tokio::test]
 	async fn sibling_chains_bound_rejections() {
 		let mut fx = Fixture::new();
@@ -690,7 +643,7 @@ mod tests {
 		let checked = MAX_SIBLING_SCHEDULING_PARENTS + MAX_REJECTED_SIBLINGS;
 		let rejected: Vec<_> = (0..checked as u8).map(|tag| twin(&primary, tag)).collect();
 		let good = twin(&chosen, 9);
-		fx.add(&good, Some(CoreIndex(0)));
+		fx.add(&good);
 		let proof = fx.proof(vec![chosen]);
 
 		let within: Vec<_> = rejected[..checked - 1].iter().chain([&good]).collect();
@@ -707,7 +660,7 @@ mod tests {
 		let chosen = relay_header_with_slot(11, fx.isp.hash(), 101);
 		let mut new_session = twin(&chosen, 7);
 		new_session.digest.push(babe_epoch_change_digest_item());
-		fx.add(&new_session, Some(CoreIndex(0)));
+		fx.add(&new_session);
 		let proof = fx.proof(vec![chosen]);
 
 		assert!(fx.resolve(&proof, &[&new_session]).await.is_empty());
