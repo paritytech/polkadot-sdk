@@ -29,6 +29,7 @@ use frame_support::{
 		tokens::{Fortitude, Precision, Preservation},
 	},
 };
+use sp_runtime::traits::Zero;
 
 /// Transfer balance between two accounts.
 fn transfer_balance<T: Config>(
@@ -141,6 +142,9 @@ pub enum BurnKind {
 
 /// Remove `value` from the balance of `from` as `kind` says.
 fn burn<T: Config>(from: &AccountIdOf<T>, value: BalanceOf<T>, kind: BurnKind) -> DispatchResult {
+	if value.is_zero() {
+		return Ok(());
+	}
 	match kind {
 		BurnKind::OnBurn => {
 			let credit = T::Currency::withdraw(

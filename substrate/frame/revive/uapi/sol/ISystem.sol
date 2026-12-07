@@ -91,6 +91,7 @@ interface ISystem {
 	/// - `amount` is larger than the balance type of the chain can hold
 	/// - `msg.value` is not zero
 	/// - the pre-compile is reached through a delegate call
-	/// Called from static context, it fails without revert data.
+	/// Called from static context, by the callee of a `transfer`, `send` or any call with that
+	/// shape, or by a contract that callee calls, it fails without revert data.
 	function burn(uint256 amount) external;
 }

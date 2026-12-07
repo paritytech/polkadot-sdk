@@ -2974,6 +2974,7 @@ where
 
 	fn burn_from_caller(&mut self, value: U256) -> Result<(), DispatchError> {
 		ensure!(self.top_frame().delegate.is_none(), Error::<T>::PrecompileDelegateDenied);
+		self.ensure_not_stipend_limited()?;
 		let caller = self.caller();
 		let from = caller.account_id()?;
 		let value = BalanceWithDust::<BalanceOf<T>>::from_value::<T>(value)

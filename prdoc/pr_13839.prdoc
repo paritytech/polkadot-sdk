@@ -10,8 +10,9 @@ doc:
 
     The call reverts when the spendable balance of the caller is lower than `amount`, when
     `amount` is larger than the balance type of the chain can hold, when `msg.value` is not
-    zero, or when the precompile is reached through a delegate call. In a static context it
-    fails without revert data.
+    zero, or when the precompile is reached through a delegate call. In a static context, or
+    when called by the callee of a `transfer`, `send` or any call with that shape, or by a
+    contract that callee calls, it fails without revert data.
 - audience: Runtime Dev
   description: |-
     Contracts can now reduce the total issuance. `System.burn` bypasses `Config::OnBurn`, which
