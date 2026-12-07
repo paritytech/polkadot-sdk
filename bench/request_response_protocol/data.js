@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796645222775,
+  "lastUpdate": 1796647946854,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -156815,6 +156815,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2683513300,
             "range": "± 4765516",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "60601340+lexnv@users.noreply.github.com",
+            "name": "Alexandru Vasile",
+            "username": "lexnv"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "7724c3acd8781ef7030085f07ce4a52b625907d6",
+          "message": "grandpa: check justification signatures before the vote ancestry (#14052)\n\n`GrandpaJustification::verify` used to compute `validate_commit` ad\nwalked a full ancestry route every precommit. Then, it checked the\nsignatures.\n\nThis PR does a cheep check on the signatures first:\n- each precommit contributes to a total weight (2x total) to avoid\npadding\n- signatures are now checked from the voter set\n- one single walk over ancestry and if the target cant be reached we\nreject the justification\n- set of headers walked must have the same size as `votes_ancestries`\n\nAnd only then we do the `validate_commit`\n\nThis doesnt change the behavior of nodes.\n\n---------\n\nSigned-off-by: Alexandru Vasile <alexandru.vasile@parity.io>",
+          "timestamp": "2026-12-07T11:31:09Z",
+          "tree_id": "e2a9eda9ae97cbd64be7de38be726fa73fe396ba",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/7724c3acd8781ef7030085f07ce4a52b625907d6"
+        },
+        "date": 1796647912319,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19327369,
+            "range": "± 96151",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20139937,
+            "range": "± 56024",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21363270,
+            "range": "± 210894",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 25528151,
+            "range": "± 77020",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 56153306,
+            "range": "± 338815",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 328735707,
+            "range": "± 1974683",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2377152353,
+            "range": "± 98650753",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 16744604,
+            "range": "± 100487",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 16758873,
+            "range": "± 66863",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 17457327,
+            "range": "± 77171",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22053644,
+            "range": "± 129882",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 58534134,
+            "range": "± 791326",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 335220083,
+            "range": "± 2289281",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2666268781,
+            "range": "± 13008027",
             "unit": "ns/iter"
           }
         ]
