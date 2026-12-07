@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796643296512,
+  "lastUpdate": 1796645222775,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -156707,6 +156707,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2663590646,
             "range": "± 56524349",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "yrong1997@proton.me",
+            "name": "Ron",
+            "username": "yrong"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "042f4a86e970653880f322f081a0857893af5021",
+          "message": "spec-msg: Implement inclusion-tier match on relay chain (#13906)\n\nResolves #12349. Follows #13759.\n\nRelay side of the inclusion tier: a receiver's `Requires` must name\nroots its senders' included candidates provided.\n\n`inclusion` keeps `RecentProvides`, the last 128 `StreamsRoot`s per\nsender. It pushes one on `enact_candidate` and removes the window when\nthe sender offboards. `paras_inherent` drops a backed candidate whose\n`Requires` is not in the windows, with its descendants. The new\n`ParachainHost::newest_included_provides` (v17) returns the root\nreceiving collators target, and `None` once the sender is offboarding.\n\nThe `Requires` check is charged per entry, and the `Provides` record\nonly for candidates that carry one. The weights are benchmarked on\nWestend; Rococo and the staking-async `rc` runtime copy them.\n\nNo feature flag\n([r3638619254](https://github.com/paritytech/polkadot-sdk/pull/12676#discussion_r3638619254)).\nBefore parachains enable spec-msg, validators need a node release with\nthe new `UMPSignal` variants and the relay needs this runtime, in either\norder.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Alexandru Vasile <60601340+lexnv@users.noreply.github.com>",
+          "timestamp": "2026-12-07T10:10:41Z",
+          "tree_id": "b37f7faf604222487aab37e761b16438fb0c0b0a",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/042f4a86e970653880f322f081a0857893af5021"
+        },
+        "date": 1796645190559,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 20038195,
+            "range": "± 154807",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20550458,
+            "range": "± 166051",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21800206,
+            "range": "± 87215",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 26086374,
+            "range": "± 112290",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 57856783,
+            "range": "± 280827",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 329084031,
+            "range": "± 2804948",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2579748862,
+            "range": "± 46448556",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 16934237,
+            "range": "± 68772",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 16993835,
+            "range": "± 78911",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 17618421,
+            "range": "± 79500",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22250379,
+            "range": "± 169334",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 58322615,
+            "range": "± 591650",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 336172631,
+            "range": "± 2434416",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2683513300,
+            "range": "± 4765516",
             "unit": "ns/iter"
           }
         ]
