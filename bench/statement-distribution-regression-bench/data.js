@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796595614257,
+  "lastUpdate": 1796623335003,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "pgherveou@gmail.com",
-            "name": "PG Herveou",
-            "username": "pgherveou"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "6ce30ddd18ecdeb59acbfaec105f6b2352bf696c",
-          "message": "pallet-revive: map account in prepare_dry_run (#12225)\n\n- Map the origin account in `prepare_dry_run` when it is not already\nmapped, so dry-running contract calls/instantiations does not fail with\n`AccountUnmapped` for callers that never registered a mapping (e.g fresh\nproduct account that does not exist on chain yet)\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-28T17:57:51Z",
-          "tree_id": "10b73d6208904d40c645c9018b51ecdda27cec67",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/6ce30ddd18ecdeb59acbfaec105f6b2352bf696c"
-        },
-        "date": 1779996785093,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 128.136,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03901567755400002,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08997313827399993,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "statement-distribution",
             "value": 0.038680773048,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "adel.prokurov@parity.io",
+            "name": "playX18",
+            "username": "playX18"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "bcaf7cdc45b853374dd1c11eafb5671fd01da35e",
+          "message": "statement-store: check one peer as a routing target in the initial sync (#14048)\n\nCloses https://github.com/paritytech/polkadot-sdk/issues/13980.\n\nThe initial sync built the full target list of every topic to see\nwhether the peer is a DHT routing target. Now there is\n`PeersTopology::is_routing_target` which can say that with one scan of\nthe peer index, and goes to slow-path of building the list only for a\nnon-replica peer closer to topic than local node.\n\nNot done as issue proposes which is build the list whenever the local\nnode is no replica of the topic, on 80 nodes this is 75% of the topics\nand it gets only ~1.13x faster, while asking about the peer directly\nmakes it 2.5x faster. ~~Benchmark on M5 Pro shows that one sync walk\n(one peer, 4096 topics, 80 nodes, replication factor 20) drops from 90ms\nto 35ms in `sync_walk` in peers_topology bench.~~ After also adding\nchange proposed by Andrei in\nhttps://github.com/paritytech/polkadot-sdk/pull/14048#pullrequestreview-6136055215\nwe get these numbers:\n\n| Benchmark | Before | Now | Speedup |\n|---|---|---|---|\n| `sync_walk/full_list` (8 peers × 4096 topics, 80 nodes) | 588 ms |\n96.5 ms | 6.1x |\n| `sync_walk/one_peer` | 209 ms | 61.2 ms | 3.4x |\n| `routing_targets/50` | 517 µs | 169 µs | 3.1x |\n| `routing_targets/200` | 658 µs | 166 µs | 4.0x |\n| `routing_targets/1000` | 1239 µs | 222 µs | 5.6x |",
+          "timestamp": "2026-12-07T04:27:52Z",
+          "tree_id": "d244f4660de6d8ea0b165cea376defa26649e5d0",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/bcaf7cdc45b853374dd1c11eafb5671fd01da35e"
+        },
+        "date": 1796623302487,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.138,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.038700244799999985,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08509080071799993,
             "unit": "seconds"
           }
         ]
