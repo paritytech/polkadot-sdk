@@ -14,6 +14,11 @@ doc:
       item `UsernameDepositor`, and the three calls refund or slash that account. Usernames
       granted before this change have no record and keep the previous behaviour, so no migration
       is needed.
+
+      The `remove_username` benchmark now reserves the deposit and records the depositor, and
+      `remove_expired_approval` and `kill_username` record it too, so the benchmarks exercise the
+      new storage item. The weights of `set_username_for` (deposit case), `remove_expired_approval`,
+      `remove_username` and `kill_username` need to be regenerated.
 crates:
   - name: pallet-identity
     bump: minor
