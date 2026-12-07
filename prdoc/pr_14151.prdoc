@@ -7,7 +7,6 @@ doc:
     This PR lays the ground work for incentivizing contract account holders created with `PGas` to prune their accounts when they no longer need it. This requires a few mechanical changes to how the "account costs" are covered:
     - Contract accounts are now kept alive solely by a provider reference from pallet-revive (with no `ED` at creation required if they don't hold free balance)
     - Consequentially, an `ED` is no longer strictly required for contract accounts. The first value sent to a contract without an `ED` now charges the transaction origin for one `ED` on top
-    - The account cost is instead added to the base storage deposit (storage deposit can be paid either in `PGas` or `DOT` already anyways)
     - The account cost is instead covered by the `ED` if the origin pays it at creation; or  added to the base storage deposit (which can be paid in `PGas` or `DOT` already anyways)
     - The `DOT` `ED` charge from the TX origin is merely attempted; failing the charge doesn't fail the contract creation TX (except for value bearing creation TXes)
     - Drive-by: terminating a contract in its creation TX reverts if its account cannot be released (i.e. consumer references are left after the storage deposit refund, and only revive's provider reference keeps the account alive).
