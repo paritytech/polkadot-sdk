@@ -43,10 +43,7 @@ use sp_price_oracle::{
 	runtime_api::{MarketOutput, ParseError, PricingState},
 	Anchor, PairAggregate, PairId, Price, ReportWindow, SignedPriceReport,
 };
-use sp_runtime::{
-	traits::{BlockNumberProvider, SaturatedConversion},
-	RuntimeAppPublic,
-};
+use sp_runtime::{traits::SaturatedConversion, RuntimeAppPublic};
 
 const LOG_TARGET: &str = "runtime::price-oracle";
 
@@ -62,10 +59,6 @@ pub use weights::WeightInfo;
 
 /// A stored market, with the pricing parameters of [`Config::MarketPricing`].
 pub type StoredMarketOf<T> = StoredMarket<<<T as Config>::MarketPricing as MarketPricing>::Params>;
-
-/// Block number of [`Config::BlockNumberProvider`].
-pub type ProvidedBlockNumberOf<T> =
-	<<T as Config>::BlockNumberProvider as BlockNumberProvider>::BlockNumber;
 
 /// The latest price one signer reported for a pair.
 #[derive(Clone, PartialEq, Eq, Debug, Encode, Decode, MaxEncodedLen, TypeInfo)]
@@ -187,12 +180,6 @@ pub mod pallet {
 		#[pallet::constant]
 		type FutureTolerance: Get<Duration>;
 
-		/// Provides the block number stored with every price, marking its age.
-		///
-		/// Should advance at a steady pace in wall clock time, so that consumers can judge how
-		/// old a price is.
-		type BlockNumberProvider: BlockNumberProvider;
-
 		/// Origin allowed to manage venues, markets, schemas and parameters.
 		type AdminOrigin: EnsureOrigin<Self::RuntimeOrigin>;
 
@@ -213,10 +200,9 @@ pub mod pallet {
 		ValueQuery,
 	>;
 
-	/// Current price per pair, stamped with the block number of [`Config::BlockNumberProvider`].
+	/// Latest price per pair.
 	#[pallet::storage]
-	pub type Prices<T: Config> =
-		StorageMap<_, Twox64Concat, PairId, PricePoint<ProvidedBlockNumberOf<T>>, OptionQuery>;
+	pub type Prices<T: Config> = StorageMap<_, Twox64Concat, PairId, PricePoint<u64>, OptionQuery>;
 
 	/// Tunable parameters, set by [`Config::AdminOrigin`].
 	///
@@ -355,7 +341,7 @@ pub mod pallet {
 				);
 				return Ok(());
 			}
-			let now_ms = T::ChainTime::now().as_millis().saturated_into();
+			let now_ms = Self::now_ms();
 			let future_tolerance_ms = T::FutureTolerance::get().as_millis().saturated_into();
 			let window = ReportWindow::at(now_ms, params.max_report_age_ms, future_tolerance_ms);
 			let total = reports.len() as u32;
@@ -366,7 +352,7 @@ pub mod pallet {
 				rejected: total - accepted.len() as u32,
 			});
 
-			Self::apply_votes(accepted, window, &params);
+			Self::apply_votes(accepted, window, now_ms, &params);
 			Ok(())
 		}
 
@@ -660,18 +646,44 @@ pub fn parse_market<P: MarketPricing>(
 
 impl<T: Config> PriceProvider for Pallet<T> {
 	type Pair = PairId;
-	type BlockNumber = ProvidedBlockNumberOf<T>;
+	type Moment = u64;
 
-	/// `None` while publishing is paused. The block number is of [`Config::BlockNumberProvider`].
-	fn price(pair: PairId) -> Option<(PricePoint<Self::BlockNumber>, Self::BlockNumber)> {
+	/// `None` while publishing is paused, and once the price was reported more than
+	/// `max_report_age_ms` of [`Params`] ago.
+	fn price(pair: PairId) -> Option<PricePoint<u64>> {
 		if Paused::<T>::get().is_some_and(|p| p.stops_publishing()) {
 			return None;
 		}
-		Prices::<T>::get(pair).map(|p| (p, T::BlockNumberProvider::current_block_number()))
+		let max_age_ms = Params::<T>::get()?.max_report_age_ms;
+		let point = Prices::<T>::get(pair)?;
+		(Self::now_ms().saturating_sub(point.reported_at) <= max_age_ms).then_some(point)
+	}
+
+	/// The time of [`Config::ChainTime`], in milliseconds.
+	fn now() -> u64 {
+		Self::now_ms()
+	}
+
+	/// `max_report_age_ms` of [`Params`], or `None` while the parameters are unset.
+	fn max_age() -> Option<u64> {
+		Params::<T>::get().map(|p| p.max_report_age_ms)
 	}
 }
 
 impl<T: Config> Pallet<T> {
+	/// The time of [`Config::ChainTime`], in milliseconds.
+	fn now_ms() -> u64 {
+		T::ChainTime::now().as_millis().saturated_into()
+	}
+
+	/// The median of the votes anchors, the older of the two middle ones for an even number
+	/// of votes. `None` if there are no votes.
+	fn median_anchor(votes: &[Vote<T::SignerId>]) -> Option<Anchor> {
+		let mut anchors: Vec<Anchor> = votes.iter().map(|v| v.anchor).collect();
+		anchors.sort_unstable();
+		anchors.get(anchors.len().checked_sub(1)? / 2).copied()
+	}
+
 	/// The reports of `reports` to apply: at most one per signer.
 	///
 	/// A report is dropped if:
@@ -733,6 +745,7 @@ impl<T: Config> Pallet<T> {
 	fn apply_votes(
 		reports: Vec<SignedPriceReportOf<T>>,
 		window: ReportWindow,
+		now_ms: u64,
 		params: &Parameters,
 	) {
 		let mut votes: BTreeMap<PairId, BoundedVec<Vote<T::SignerId>, T::MaxSigners>> =
@@ -769,7 +782,6 @@ impl<T: Config> Pallet<T> {
 		}
 
 		let publishing_paused = Paused::<T>::get().is_some_and(|p| p.stops_publishing());
-		let updated_at = T::BlockNumberProvider::current_block_number();
 
 		for (pair, pair_votes) in votes.iter() {
 			if pair_votes.is_empty() {
@@ -785,11 +797,21 @@ impl<T: Config> Pallet<T> {
 				continue;
 			}
 			let mut prices: Vec<Price> = pair_votes.iter().map(|v| v.price).collect();
-			let Some(price) = pricing::median(&mut prices) else { continue };
+			// A median is `None` only for a pair without votes, and such a pair was skipped above.
+			let Some(price) = pricing::median(&mut prices) else {
+				frame_support::defensive!("a pair with votes has a median price");
+				continue;
+			};
+			let Some(anchor) = Self::median_anchor(pair_votes) else {
+				frame_support::defensive!("a pair with votes has a median anchor");
+				continue;
+			};
 			let signers = pair_votes.len() as u32;
+			// An anchor may be ahead of the chain's time.
+			let reported_at = anchor.min(now_ms);
 
 			let changed = Prices::<T>::get(pair).map_or(true, |p| p.price != price);
-			Prices::<T>::insert(pair, PricePoint { price, updated_at, signers });
+			Prices::<T>::insert(pair, PricePoint { price, reported_at, signers });
 			if changed && !publishing_paused {
 				Self::deposit_event(Event::PriceUpdated { pair: *pair, price, signers });
 			}

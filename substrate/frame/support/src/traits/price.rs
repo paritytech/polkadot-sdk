@@ -20,7 +20,7 @@ use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
 use scale_info::TypeInfo;
 use sp_arithmetic::FixedU128;
 
-/// A price with its age.
+/// A price with the time of its data.
 #[derive(
 	Clone,
 	Copy,
@@ -33,12 +33,11 @@ use sp_arithmetic::FixedU128;
 	MaxEncodedLen,
 	TypeInfo,
 )]
-pub struct PricePoint<BlockNumber> {
+pub struct PricePoint<Moment> {
 	/// The price, in quote asset units per one base asset unit, with 18 decimal places.
 	pub price: FixedU128,
-	/// Block number when the price was last computed. Advances on every computation, whether or
-	/// not the price changed.
-	pub updated_at: BlockNumber,
+	/// The time the price was reported by its sources.
+	pub reported_at: Moment,
 	/// Number of independent sources the price was computed from.
 	pub signers: u32,
 }
@@ -47,12 +46,21 @@ pub struct PricePoint<BlockNumber> {
 pub trait PriceProvider {
 	/// Identifies a pair of assets.
 	type Pair;
-	/// The block number type prices are stamped with.
-	type BlockNumber;
+	/// The type the provider measures time, for example milliseconds since the Unix epoch.
+	type Moment;
 
-	/// The current price of `pair` and the current block number, or `None` if there is no price.
+	/// The current price of `pair`, or `None` if there is no price.
 	///
-	/// The block number is the current block number, from the same source as
-	/// [`PricePoint::updated_at`].
-	fn price(pair: Self::Pair) -> Option<(PricePoint<Self::BlockNumber>, Self::BlockNumber)>;
+	/// There is no price once its data is older than the provider allows. A consumer with a
+	/// stricter limit compares [`PricePoint::reported_at`] with [`Self::now`].
+	fn price(pair: Self::Pair) -> Option<PricePoint<Self::Moment>>;
+
+	/// The current time, from the same clock as [`PricePoint::reported_at`].
+	fn now() -> Self::Moment;
+
+	/// The maximum age of a price, or `None` if there is no limit.
+	///
+	/// [`Self::price`] returns `None` for a price older than this. The age of a price is
+	/// [`Self::now`] minus [`PricePoint::reported_at`].
+	fn max_age() -> Option<Self::Moment>;
 }

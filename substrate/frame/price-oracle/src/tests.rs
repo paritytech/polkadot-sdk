@@ -77,7 +77,6 @@ impl Config for Test {
 	type MaxCrossRates = ConstU32<4>;
 	type ChainTime = ChainTime;
 	type FutureTolerance = FutureTolerance;
-	type BlockNumberProvider = System;
 	type AdminOrigin = frame_system::EnsureRoot<u64>;
 	type WeightInfo = ();
 }
@@ -327,7 +326,7 @@ fn price_is_the_median_of_the_votes() {
 		process(vec![report(1, START_MS, 5), report(2, START_MS, 9), report(3, START_MS, 4)]);
 		assert_eq!(
 			Prices::<Test>::get(PAIR),
-			Some(PricePoint { price: Price::from_u32(5), updated_at: 100, signers: 3 })
+			Some(PricePoint { price: Price::from_u32(5), reported_at: START_MS, signers: 3 })
 		);
 	});
 }
@@ -348,7 +347,7 @@ fn no_price_below_quorum() {
 		process(vec![report(2, START_MS, 7)]);
 		assert_eq!(
 			Prices::<Test>::get(PAIR),
-			Some(PricePoint { price: Price::from_u32(6), updated_at: 101, signers: 2 })
+			Some(PricePoint { price: Price::from_u32(6), reported_at: START_MS, signers: 2 })
 		);
 	});
 }
@@ -379,7 +378,7 @@ fn newer_vote_moves_the_median() {
 		process(vec![report(3, START_MS, 10)]);
 		assert_eq!(
 			Prices::<Test>::get(PAIR),
-			Some(PricePoint { price: Price::from_u32(9), updated_at: 101, signers: 3 })
+			Some(PricePoint { price: Price::from_u32(9), reported_at: START_MS, signers: 3 })
 		);
 	});
 }
@@ -395,23 +394,32 @@ fn price_updated_is_emitted_only_when_price_changes() {
 		process(vec![report(1, START_MS, 5)]);
 		assert_eq!(take_events(), vec![processed.clone(), updated(5)]);
 
-		// Signer 1 reports the same price in the next block. `PriceUpdated` is not emitted, but
-		// `updated_at` is set to the current block.
+		// Signer 1 reports the same price 6 s later. `PriceUpdated` is not emitted, but
+		// `reported_at` moves to the new anchor.
 		System::set_block_number(101);
-		process(vec![report(1, START_MS, 5)]);
+		set_now(START_MS + 6_000);
+		process(vec![report(1, START_MS + 6_000, 5)]);
 		assert_eq!(take_events(), vec![processed.clone()]);
 		assert_eq!(
 			Prices::<Test>::get(PAIR),
-			Some(PricePoint { price: Price::from_u32(5), updated_at: 101, signers: 1 })
+			Some(PricePoint {
+				price: Price::from_u32(5),
+				reported_at: START_MS + 6_000,
+				signers: 1
+			})
 		);
 
 		// Signer 1 reports a different price. `PriceUpdated` is emitted again.
 		System::set_block_number(102);
-		process(vec![report(1, START_MS, 7)]);
+		process(vec![report(1, START_MS + 6_000, 7)]);
 		assert_eq!(take_events(), vec![processed, updated(7)]);
 		assert_eq!(
 			Prices::<Test>::get(PAIR),
-			Some(PricePoint { price: Price::from_u32(7), updated_at: 102, signers: 1 })
+			Some(PricePoint {
+				price: Price::from_u32(7),
+				reported_at: START_MS + 6_000,
+				signers: 1
+			})
 		);
 	});
 }
@@ -437,7 +445,7 @@ fn pairs_are_priced_independently() {
 		]);
 		assert_eq!(
 			Prices::<Test>::get(PAIR),
-			Some(PricePoint { price: Price::from_u32(6), updated_at: 100, signers: 2 })
+			Some(PricePoint { price: Price::from_u32(6), reported_at: START_MS, signers: 2 })
 		);
 		assert_eq!(Votes::<Test>::get(PAIR_B).len(), 1);
 		assert_eq!(Prices::<Test>::get(PAIR_B), None);
@@ -448,11 +456,11 @@ fn pairs_are_priced_independently() {
 		process(vec![report_quotes(2, START_MS, &[(PAIR_B, 30)])]);
 		assert_eq!(
 			Prices::<Test>::get(PAIR_B),
-			Some(PricePoint { price: Price::from_u32(25), updated_at: 101, signers: 2 })
+			Some(PricePoint { price: Price::from_u32(25), reported_at: START_MS, signers: 2 })
 		);
 		assert_eq!(
 			Prices::<Test>::get(PAIR),
-			Some(PricePoint { price: Price::from_u32(6), updated_at: 101, signers: 2 })
+			Some(PricePoint { price: Price::from_u32(6), reported_at: START_MS, signers: 2 })
 		);
 	});
 }
@@ -468,7 +476,7 @@ fn expired_votes_drop_out_of_the_median() {
 		]);
 		assert_eq!(
 			Prices::<Test>::get(PAIR),
-			Some(PricePoint { price: Price::from_u32(6), updated_at: 100, signers: 3 })
+			Some(PricePoint { price: Price::from_u32(6), reported_at: START_MS, signers: 3 })
 		);
 
 		// At block 106 the vote of signer 1 is older than `max_report_age_ms`. The price is the
@@ -479,7 +487,7 @@ fn expired_votes_drop_out_of_the_median() {
 		assert_eq!(votes(), vec![(2, START_MS), (3, START_MS)]);
 		assert_eq!(
 			Prices::<Test>::get(PAIR),
-			Some(PricePoint { price: Price::from_u32(8), updated_at: 106, signers: 2 })
+			Some(PricePoint { price: Price::from_u32(8), reported_at: START_MS, signers: 2 })
 		);
 
 		// At block 111 the other two are too old as well, and the pair has no entry in `Votes`.
@@ -491,7 +499,7 @@ fn expired_votes_drop_out_of_the_median() {
 }
 
 #[test]
-fn price_stays_after_quorum_is_lost() {
+fn price_stays_stored_after_quorum_is_lost() {
 	new_test_ext().execute_with(|| {
 		assert_ok!(PriceOracle::set_parameters(
 			RuntimeOrigin::root(),
@@ -499,8 +507,10 @@ fn price_stays_after_quorum_is_lost() {
 		));
 		// The vote of signer 1 is signed 15 s before the vote of signer 2.
 		process(vec![report(1, START_MS - 15_000, 4), report(2, START_MS, 6)]);
-		let price = PricePoint { price: Price::from_u32(5), updated_at: 100, signers: 2 };
+		let price =
+			PricePoint { price: Price::from_u32(5), reported_at: START_MS - 15_000, signers: 2 };
 		assert_eq!(Prices::<Test>::get(PAIR), Some(price));
+		assert_eq!(<PriceOracle as PriceProvider>::price(PAIR), Some(price));
 
 		// At block 106 the vote of signer 1 is older than `max_report_age_ms`, leaving one vote
 		// of the two needed. The price is not computed again and stays as it was at block 100.
@@ -509,14 +519,63 @@ fn price_stays_after_quorum_is_lost() {
 		process(vec![]);
 		assert_eq!(votes(), vec![(2, START_MS)]);
 		assert_eq!(Prices::<Test>::get(PAIR), Some(price));
+		// It was reported more than `max_report_age_ms` ago, so consumers no longer get it.
+		assert_eq!(<PriceOracle as PriceProvider>::price(PAIR), None);
 
-		// At block 111 no votes are left. The price still stays, and consumers still read it.
+		// At block 111 no votes are left. The price still stays in storage.
 		System::set_block_number(111);
 		set_now(START_MS + 30_001);
 		process(vec![]);
 		assert!(votes().is_empty());
 		assert_eq!(Prices::<Test>::get(PAIR), Some(price));
-		assert_eq!(<PriceOracle as PriceProvider>::price(PAIR), Some((price, 111)));
+	});
+}
+
+#[test]
+fn reported_at_is_the_median_anchor() {
+	new_test_ext().execute_with(|| {
+		// Three votes: the middle anchor.
+		process(vec![
+			report(1, START_MS - 9_000, 5),
+			report(2, START_MS, 5),
+			report(3, START_MS - 3_000, 5),
+		]);
+		assert_eq!(Prices::<Test>::get(PAIR).map(|p| p.reported_at), Some(START_MS - 3_000));
+
+		// Two votes, after the vote of signer 1 expired: the older of the two.
+		System::set_block_number(101);
+		set_now(START_MS + 21_001);
+		process(vec![]);
+		assert_eq!(votes(), vec![(2, START_MS), (3, START_MS - 3_000)]);
+		assert_eq!(Prices::<Test>::get(PAIR).map(|p| p.reported_at), Some(START_MS - 3_000));
+	});
+}
+
+#[test]
+fn reported_at_is_not_ahead_of_the_chain_time() {
+	new_test_ext().execute_with(|| {
+		// Signer 1 signs 10 s ahead of the chain time, within the future tolerance.
+		process(vec![report(1, START_MS + 10_000, 5)]);
+		assert_eq!(votes(), vec![(1, START_MS + 10_000)]);
+		assert_eq!(Prices::<Test>::get(PAIR).map(|p| p.reported_at), Some(START_MS));
+	});
+}
+
+#[test]
+fn price_expires_without_new_reports() {
+	new_test_ext().execute_with(|| {
+		process(vec![report(1, START_MS, 5)]);
+		let price = PricePoint { price: Price::from_u32(5), reported_at: START_MS, signers: 1 };
+
+		// No block processes reports from here on. Consumers get the price while it was
+		// reported at most `max_report_age_ms` ago.
+		set_now(START_MS + 30_000);
+		assert_eq!(<PriceOracle as PriceProvider>::now(), START_MS + 30_000);
+		assert_eq!(<PriceOracle as PriceProvider>::max_age(), Some(PARAMS.max_report_age_ms));
+		assert_eq!(<PriceOracle as PriceProvider>::price(PAIR), Some(price));
+		set_now(START_MS + 30_001);
+		assert_eq!(<PriceOracle as PriceProvider>::price(PAIR), None);
+		assert_eq!(Prices::<Test>::get(PAIR), Some(price));
 	});
 }
 
@@ -561,7 +620,7 @@ fn quote_of_unregistered_pair_is_ignored() {
 		process(vec![report_quotes(1, START_MS, &[(PAIR, 5), (unregistered, 20)])]);
 		assert_eq!(
 			Prices::<Test>::get(PAIR),
-			Some(PricePoint { price: Price::from_u32(5), updated_at: 100, signers: 1 })
+			Some(PricePoint { price: Price::from_u32(5), reported_at: START_MS, signers: 1 })
 		);
 		assert!(!Votes::<Test>::contains_key(unregistered));
 		assert_eq!(Prices::<Test>::get(unregistered), None);
@@ -731,10 +790,10 @@ fn processing_pause_ignores_reports() {
 		process(vec![report(2, START_MS, 9)]);
 		assert!(take_events().is_empty());
 		assert_eq!(votes(), vec![(1, START_MS)]);
-		// Consumers keep reading the last price.
+		// Consumers keep reading the last price, until it expires.
 		assert_eq!(
 			<PriceOracle as PriceProvider>::price(PAIR),
-			Some((PricePoint { price: Price::from_u32(5), updated_at: 100, signers: 1 }, 101))
+			Some(PricePoint { price: Price::from_u32(5), reported_at: START_MS, signers: 1 })
 		);
 	});
 }
@@ -747,7 +806,7 @@ fn publishing_pause_withholds_prices() {
 		// The price is computed.
 		assert_eq!(
 			Prices::<Test>::get(PAIR),
-			Some(PricePoint { price: Price::from_u32(5), updated_at: 100, signers: 1 })
+			Some(PricePoint { price: Price::from_u32(5), reported_at: START_MS, signers: 1 })
 		);
 		// Consumers do not get it and `PriceUpdated` is not emitted.
 		assert_eq!(<PriceOracle as PriceProvider>::price(PAIR), None);
@@ -790,7 +849,7 @@ fn lifting_the_pause_resumes() {
 		process(vec![report(1, START_MS, 5)]);
 		assert_eq!(
 			<PriceOracle as PriceProvider>::price(PAIR),
-			Some((PricePoint { price: Price::from_u32(5), updated_at: 101, signers: 1 }, 101))
+			Some(PricePoint { price: Price::from_u32(5), reported_at: START_MS, signers: 1 })
 		);
 	});
 }
@@ -816,23 +875,29 @@ fn only_admin_can_set_pause() {
 }
 
 #[test]
-fn price_from_before_a_pause_keeps_its_age() {
+fn price_from_before_a_pause_has_expired_after_it() {
 	new_test_ext().execute_with(|| {
 		process(vec![report(1, START_MS, 5)]);
-		let before = PricePoint { price: Price::from_u32(5), updated_at: 100, signers: 1 };
 		assert_ok!(PriceOracle::set_pause(RuntimeOrigin::root(), Some(Pause::Full)));
 
-		// The pause is lifted 100 blocks and 10 minutes later. Consumers get the price from
-		// before the pause, and `updated_at` against the current block tells them how old it is.
+		// The pause is lifted 10 minutes later. The price from before the pause is older than
+		// `max_report_age_ms`, so consumers do not get it.
 		System::set_block_number(200);
 		set_now(START_MS + 600_000);
 		assert_ok!(PriceOracle::set_pause(RuntimeOrigin::root(), None));
-		assert_eq!(<PriceOracle as PriceProvider>::price(PAIR), Some((before.clone(), 200)));
-		// The same in the next block: the votes from before the pause expired, so the price is
-		// not computed again.
+		assert_eq!(<PriceOracle as PriceProvider>::price(PAIR), None);
+
+		// A new report brings a price back.
 		System::set_block_number(201);
-		process(vec![]);
-		assert_eq!(<PriceOracle as PriceProvider>::price(PAIR), Some((before, 201)));
+		process(vec![report(1, START_MS + 600_000, 7)]);
+		assert_eq!(
+			<PriceOracle as PriceProvider>::price(PAIR),
+			Some(PricePoint {
+				price: Price::from_u32(7),
+				reported_at: START_MS + 600_000,
+				signers: 1
+			})
+		);
 	});
 }
 

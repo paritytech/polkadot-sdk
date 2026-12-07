@@ -6,8 +6,8 @@ runtime APIs, and aggregates the prices the nodes sign and report. Each accepted
 vote per pair, and the price of a pair is the median of its votes once enough signers have
 reported. Governance registers exchanges, pairs and markets, and can pause the oracle without a
 runtime upgrade. Consumers read prices through `frame_support::traits::PriceProvider`: `price`
-gives the price with the block it was computed in and the current block, so a consumer can
-check its age.
+gives the price with the time it was reported at, and no price once that time is older than
+the oracle allows.
 
 How a market is priced is up to the runtime. The pallet ships one method, the execution band.
 
@@ -168,8 +168,20 @@ be ahead of it, and `FutureTolerance` has to cover that lag.
 
 Each quote of an accepted report becomes the signer's vote for that pair, replacing a vote with
 an older or equal anchor. Votes that are no longer live are dropped. A pair with at least
-the signer `quorum` of `Params` gets the median as its price, stamped with the current block
-number of `BlockNumberProvider` and the number of votes. When the price differs from the stored
-one, `PriceUpdated` is emitted, unless publishing is paused. The
-inherent fails only if it carries more reports than `MaxSigners` or comes twice in a block; the
-block stays valid either way. Rejected reports are counted in `ReportsProcessed`.
+the signer `quorum` of `Params` gets the median as its price, stored with the number of votes
+and `reported_at`, the time the price was reported at. When the price differs from the stored
+one, `PriceUpdated` is emitted, unless publishing is paused. The inherent fails only if it carries
+more reports than `MaxSigners` or comes twice in a block; the block stays valid either way.
+Rejected reports are counted in `ReportsProcessed`.
+
+`reported_at` is the median of the votes' anchors, the older of the two middle ones for an even
+number of votes, and not later than the chain's time. A pair below the quorum keeps its stored
+price.
+
+## Reading prices
+
+`PriceProvider::price` gives the stored price of a pair while `C - reported_at <=
+max_report_age_ms`, the age limit of the votes. After that it gives `None`, whether or not
+blocks still process reports, and also while publishing is paused. A consumer with a stricter
+limit compares `reported_at` with `PriceProvider::now`, the chain's time `C`.
+`PriceProvider::max_age` gives `max_report_age_ms`.

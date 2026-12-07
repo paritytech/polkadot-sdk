@@ -17,7 +17,6 @@
 use crate::{AccountId, AuraId, Runtime, RELAY_CHAIN_SLOT_DURATION_MILLIS};
 use alloc::{vec, vec::Vec};
 use core::time::Duration;
-use cumulus_pallet_parachain_system::RelaychainDataProvider;
 use frame_support::{
 	ord_parameter_types, parameter_types,
 	traits::{ConstU32, EitherOfDiverse},
@@ -66,7 +65,6 @@ impl pallet_price_oracle::Config for Runtime {
 	type MaxCrossRates = ConstU32<4>;
 	type ChainTime = LatestRelayTime;
 	type FutureTolerance = FutureTolerance;
-	type BlockNumberProvider = RelaychainDataProvider<Runtime>;
 	type AdminOrigin =
 		EitherOfDiverse<EnsureRoot<AccountId>, EnsureSignedBy<OracleAdmin, AccountId>>;
 	type WeightInfo = ();
