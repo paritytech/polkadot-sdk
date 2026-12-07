@@ -1,0 +1,11 @@
+title: '`sc-rpc-server`: wait for the RPC runtime when the server is dropped on node shutdown'
+
+doc:
+- audience: [Node Dev, Node Operator]
+  description: |-
+    `Server::drop` now waits up to 60 seconds for the RPC runtime's tasks when it is not called from a runtime context.
+    Previously the node could exit while an `rpc` thread was still closing the database.
+
+crates:
+- name: sc-rpc-server
+  bump: patch

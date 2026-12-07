@@ -159,10 +159,18 @@ impl Drop for Server {
 		// This doesn't not wait for the server to be stopped but fires the signal.
 		let _ = self.handle.stop();
 
-		// Use `shutdown_background()` to avoid blocking, which would panic if
-		// we are being dropped from within an async context.
+		// Wait for the RPC tasks, which hold the client and backend, unless we are in a runtime
+		// context, where blocking would panic.
 		if let Some(runtime) = self.rpc_runtime.take() {
-			runtime.shutdown_background();
+			if tokio::runtime::Handle::try_current().is_ok() {
+				runtime.shutdown_background();
+			} else {
+				let (start, timeout) = (std::time::Instant::now(), Duration::from_secs(60));
+				runtime.shutdown_timeout(timeout);
+				if start.elapsed() >= timeout {
+					log::warn!(target: "rpc", "RPC runtime did not shut down within {timeout:?}");
+				}
+			}
 		}
 	}
 }
@@ -196,7 +204,7 @@ pub struct Config<M: Send + Sync + 'static> {
 /// `start_server` is awaited from within a runtime context, so dropping the RPC runtime on an
 /// early error return would panic: `Runtime::drop` blocks until the blocking pool has shut down,
 /// which tokio forbids on a runtime thread. Routing every exit path through this guard tears the
-/// runtime down with `shutdown_background()` instead, just like [`Server::drop`] does.
+/// runtime down with `shutdown_background()` instead, like [`Server::drop`] does inside a runtime.
 struct RuntimeGuard(Option<tokio::runtime::Runtime>);
 
 impl RuntimeGuard {
@@ -221,7 +229,7 @@ impl RuntimeGuard {
 impl Drop for RuntimeGuard {
 	fn drop(&mut self) {
 		if let Some(runtime) = self.0.take() {
-			// Same trade-off `Server::drop` accepts
+			// Always dropped inside a runtime, so it cannot wait
 			runtime.shutdown_background();
 		}
 	}
@@ -505,5 +513,32 @@ mod tests {
 
 		let res = start_server(config(vec![endpoint(taken_addr)])).await;
 		assert!(res.is_err(), "expected a bind error, got Ok");
+	}
+
+	#[test]
+	fn dropping_server_outside_runtime_waits_for_rpc_tasks() {
+		use std::sync::atomic::{AtomicBool, Ordering};
+		struct SlowDrop(Arc<AtomicBool>);
+		impl Drop for SlowDrop {
+			fn drop(&mut self) {
+				std::thread::sleep(Duration::from_millis(200));
+				self.0.store(true, Ordering::SeqCst);
+			}
+		}
+
+		let dropped = Arc::new(AtomicBool::new(false));
+		let slow_drop = SlowDrop(dropped.clone());
+		let runtime = test_runtime();
+		runtime.spawn(async move {
+			let _slow_drop = slow_drop;
+			std::future::pending::<()>().await
+		});
+		drop(Server::new(stop_channel().1, Vec::new(), runtime));
+		assert!(dropped.load(Ordering::SeqCst));
+	}
+
+	#[tokio::test]
+	async fn dropping_server_inside_runtime_does_not_panic() {
+		drop(Server::new(stop_channel().1, Vec::new(), test_runtime()));
 	}
 }
