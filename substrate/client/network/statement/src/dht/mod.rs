@@ -324,7 +324,7 @@ impl DhtOrchestrator {
 
 	/// Whether `peer` is a DHT routing target for a statement.
 	///
-	/// Checking a topic scans the connected peers, so the answer is cached per topic for the
+	/// Checking a topic scans the peer index, so the answer is cached per topic for the
 	/// predicate's lifetime.
 	pub(crate) fn dht_target_predicate(&self, peer: PeerId) -> impl Fn(&Statement) -> bool + '_ {
 		let topics = RefCell::new(HashMap::new());
@@ -333,7 +333,7 @@ impl DhtOrchestrator {
 				*topics
 					.borrow_mut()
 					.entry(*topic)
-					.or_insert_with(|| self.peers_topology.routing_targets(*topic).contains(&peer))
+					.or_insert_with(|| self.peers_topology.is_routing_target(*topic, &peer))
 			})
 		}
 	}

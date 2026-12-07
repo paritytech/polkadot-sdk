@@ -505,6 +505,7 @@ members = [
 	"substrate/frame/vesting",
 	"substrate/frame/vesting/precompiles",
 	"substrate/frame/whitelist",
+	"substrate/primitives/additional-data",
 	"substrate/primitives/api",
 	"substrate/primitives/api/proc-macro",
 	"substrate/primitives/api/test",
@@ -886,7 +887,7 @@ gum-proc-macro = { path = "polkadot/node/gum/proc-macro", default-features = fal
 handlebars = { version = "5.1.0" }
 hash-db = { version = "0.17.0", default-features = false }
 hash256-std-hasher = { version = "0.15.2", default-features = false }
-hashbrown = "0.15.3"
+hashbrown = "0.17.1"
 hex = { version = "0.4.3", default-features = false }
 hex-literal = { version = "0.4.1", default-features = false }
 hkdf = { version = "0.12.0" }
@@ -918,8 +919,8 @@ itertools = { version = "0.11" }
 jam-codec = { version = "0.1.1", default-features = false }
 jam-types = { version = "=0.1.29", default-features = false }
 jobserver = { version = "0.1.26" }
-jsonrpsee = { version = "0.24.11" }
-jsonrpsee-core = { version = "0.24.11" }
+jsonrpsee = { version = "0.26.2" }
+jsonrpsee-core = { version = "0.26.2" }
 k256 = { version = "0.13.4", default-features = false }
 kitchensink-runtime = { path = "substrate/bin/node/runtime" }
 kvdb = { version = "0.13.0" }
@@ -938,7 +939,7 @@ linked-hash-map = { version = "0.5.4" }
 linked_hash_set = { version = "0.1.4" }
 linregress = { version = "0.5.1" }
 lite-json = { version = "0.2.0", default-features = false }
-litep2p = { version = "0.17.0", features = ["rsa", "webrtc", "websocket"] }
+litep2p = { version = "0.18.0", features = ["rsa", "webrtc", "websocket"] }
 log = { version = "0.4.22", default-features = false }
 macro_magic = { version = "0.5.1" }
 maplit = { version = "1.0.2" }
@@ -1369,6 +1370,7 @@ snowbridge-test-utils = { path = "bridges/snowbridge/test-utils" }
 snowbridge-verification-primitives = { path = "bridges/snowbridge/primitives/verification", default-features = false }
 soketto = { version = "0.8.0" }
 solochain-template-runtime = { path = "templates/solochain/runtime" }
+sp-additional-data = { path = "substrate/primitives/additional-data", default-features = false }
 sp-api = { path = "substrate/primitives/api", default-features = false }
 sp-api-proc-macro = { path = "substrate/primitives/api/proc-macro", default-features = false }
 sp-application-crypto = { path = "substrate/primitives/application-crypto", default-features = false }
@@ -1480,7 +1482,7 @@ tokio-test = { version = "0.4.4" }
 tokio-tungstenite = { version = "0.26.2" }
 tokio-util = { version = "0.7.8" }
 toml = { version = "0.8.12" }
-tower = { version = "0.4.13" }
+tower = { version = "0.5.3" }
 tower-http = { version = "0.5.2" }
 tracing = { version = "0.1.37", default-features = false }
 tracing-core = { version = "0.1.32", default-features = false }
@@ -1488,8 +1490,8 @@ tracing-futures = { version = "0.2.4" }
 tracing-log = { version = "0.2.0" }
 tracing-subscriber = { version = "=0.3.20" }
 tracking-allocator = { path = "polkadot/node/tracking-allocator", default-features = false, package = "staging-tracking-allocator" }
-trie-bench = { version = "0.43.0" }
-trie-db = { version = "0.33.0", default-features = false }
+trie-bench = { version = "0.44.0" }
+trie-db = { version = "0.34.0", default-features = false }
 trie-root = { version = "0.19.0", default-features = false }
 trie-standardmap = { version = "0.17.0" }
 trybuild = { version = "1.0.103" }
