@@ -474,7 +474,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#324 id=324 data-nosnippet>324</a>
 <a href=#325 id=325 data-nosnippet>325</a>	</span><span class="doccomment">/// Whether `peer` is a DHT routing target for a statement.
 <a href=#326 id=326 data-nosnippet>326</a>	///
-<a href=#327 id=327 data-nosnippet>327</a>	/// Checking a topic scans the connected peers, so the answer is cached per topic for the
+<a href=#327 id=327 data-nosnippet>327</a>	/// Checking a topic scans the peer index, so the answer is cached per topic for the
 <a href=#328 id=328 data-nosnippet>328</a>	/// predicate's lifetime.
 <a href=#329 id=329 data-nosnippet>329</a>	</span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>dht_target_predicate(<span class="kw-2">&amp;</span><span class="self">self</span>, peer: PeerId) -&gt; <span class="kw">impl </span>Fn(<span class="kw-2">&amp;</span>Statement) -&gt; bool + <span class="lifetime">'_ </span>{
 <a href=#330 id=330 data-nosnippet>330</a>		<span class="kw">let </span>topics = RefCell::new(HashMap::new());
@@ -483,7 +483,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#333 id=333 data-nosnippet>333</a>				<span class="kw-2">*</span>topics
 <a href=#334 id=334 data-nosnippet>334</a>					.borrow_mut()
 <a href=#335 id=335 data-nosnippet>335</a>					.entry(<span class="kw-2">*</span>topic)
-<a href=#336 id=336 data-nosnippet>336</a>					.or_insert_with(|| <span class="self">self</span>.peers_topology.routing_targets(<span class="kw-2">*</span>topic).contains(<span class="kw-2">&amp;</span>peer))
+<a href=#336 id=336 data-nosnippet>336</a>					.or_insert_with(|| <span class="self">self</span>.peers_topology.is_routing_target(<span class="kw-2">*</span>topic, <span class="kw-2">&amp;</span>peer))
 <a href=#337 id=337 data-nosnippet>337</a>			})
 <a href=#338 id=338 data-nosnippet>338</a>		}
 <a href=#339 id=339 data-nosnippet>339</a>	}
