@@ -396,18 +396,19 @@ pub enum TransferAccessKind {
 	/// A transfer the access list tracks, priced by the warmth of its entries.
 	Tracked {
 		warmth: Summarized<TransferWarmth>,
-		/// Whether the callee has an account, or `None` if unknown.
-		callee_exists: Option<bool>,
+		/// Whether the callee receives the value without an existential deposit from the origin,
+		/// or `None` if unknown. See [`crate::exec::Ext::transfer_needs_ed`].
+		callee_has_ed: Option<bool>,
 	},
 	/// A transfer the access list does not track, priced by its benchmark alone.
 	Untracked { dust: bool },
 }
 
 /// Computes what a cold value transfer adds to a call.
-fn cold_transfer_surcharge<T: Config>(dust: u32, callee_exists: Option<bool>) -> Weight {
+fn cold_transfer_surcharge<T: Config>(dust: u32, callee_has_ed: Option<bool>) -> Weight {
 	let to_missing_account = T::WeightInfo::seal_call_transfer(dust);
 	let to_existing_account = T::WeightInfo::seal_call_transfer_to_existing(dust);
-	let call_with_transfer = match callee_exists {
+	let call_with_transfer = match callee_has_ed {
 		Some(true) => to_existing_account,
 		Some(false) => to_missing_account,
 		// `Weight::max` is per dimension, so ref time and proof size can each be taken from either
@@ -547,14 +548,13 @@ impl<T: Config> Token<T> for RuntimeCosts {
 			CallTransferSurcharge(TransferAccessKind::Untracked { dust }) => {
 				cold_transfer_surcharge::<T>(dust.into(), None)
 			},
-			CallTransferSurcharge(TransferAccessKind::Tracked { warmth, callee_exists }) => {
+			CallTransferSurcharge(TransferAccessKind::Tracked { warmth, callee_has_ed }) => {
 				let dust = u32::from(warmth.entries().dust);
 				weight_from_warmth_summary::<T>(
 					warmth.summary(),
-					|| cold_transfer_surcharge::<T>(dust, callee_exists),
+					|| cold_transfer_surcharge::<T>(dust, callee_has_ed),
 					|| {
-						// Creating the account is priced by whether it exists, not by warmth.
-						let account_creation = match callee_exists {
+						let ed_top_up = match callee_has_ed {
 							Some(true) => Weight::zero(),
 							Some(false) | None => T::WeightInfo::seal_call_transfer(dust)
 								.saturating_sub(T::WeightInfo::seal_call_transfer_to_existing(
@@ -563,7 +563,7 @@ impl<T: Config> Token<T> for RuntimeCosts {
 						};
 						T::WeightInfo::seal_call_transfer_hot(dust)
 							.saturating_sub(T::WeightInfo::seal_call_hot())
-							.saturating_add(account_creation)
+							.saturating_add(ed_top_up)
 					},
 				)
 			},
@@ -1064,14 +1064,14 @@ mod tests {
 	#[test]
 	fn a_value_call_prices_the_transfer_at_its_own_warmth() {
 		let write_paid = Warmth::new_write_paid();
-		let weight_of = |dust, warmth: Option<Warmth>, callee_exists| {
+		let weight_of = |dust, warmth: Option<Warmth>, callee_has_ed| {
 			weight(&RuntimeCosts::CallTransferSurcharge(match warmth {
 				Some(warmth) => TransferAccessKind::Tracked {
 					warmth: Summarized::from_warmths(
 						TransferItems { from: H160::zero(), to: H160::repeat_byte(2), dust },
 						[warmth, warmth, write_paid, warmth],
 					),
-					callee_exists,
+					callee_has_ed,
 				},
 				None => TransferAccessKind::Untracked { dust },
 			}))
@@ -1139,7 +1139,7 @@ mod tests {
 			let to_existing_account_bench =
 				<Test as Config>::WeightInfo::seal_call_transfer_to_existing(dust.into());
 			let cold = Warmth::new_cold_non_revertible();
-			for (case, warmth, callee_exists, bench) in [
+			for (case, warmth, callee_has_ed, bench) in [
 				("hot", Warmth::new_write_paid(), Some(true), hot_bench),
 				("cold, existing account", cold, Some(true), to_existing_account_bench),
 				("cold, missing account", cold, Some(false), to_missing_account_bench),
@@ -1158,7 +1158,7 @@ mod tests {
 				let charged = weight(&RuntimeCosts::CallBase(call)).saturating_add(weight(
 					&RuntimeCosts::CallTransferSurcharge(TransferAccessKind::Tracked {
 						warmth: transfer,
-						callee_exists,
+						callee_has_ed,
 					}),
 				));
 
@@ -1185,7 +1185,7 @@ mod tests {
 					transfer(dust),
 					[account_warmth, account_warmth, account_info_warmth, account_info_warmth],
 				),
-				callee_exists: Some(true),
+				callee_has_ed: Some(true),
 			}))
 		};
 
