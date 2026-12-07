@@ -240,6 +240,7 @@ pub async fn run_node_for_a_while(base_path: &Path, args: &[&str]) {
 			.stdout(process::Stdio::piped())
 			.stderr(process::Stdio::piped())
 			.args(args)
+			.arg("--disable-webrtc")
 			.arg("-d")
 			.arg(base_path)
 			.spawn()
