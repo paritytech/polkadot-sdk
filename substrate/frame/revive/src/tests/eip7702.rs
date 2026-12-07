@@ -62,7 +62,16 @@ fn expected_weight_refund(new_accounts: u32, existing_accounts: u32) -> Weight {
 /// The `DelegatedEOA` account entry's own item/byte deposit, without any code lockup.
 fn delegation_entry_deposit() -> crate::BalanceOf<Test> {
 	crate::storage::ContractInfo::<Test>::new_for_delegation(&H160::zero(), Default::default())
-		.update_base_deposit(Default::default())
+		.update_base_deposit(Default::default(), Default::default())
+}
+
+/// The base deposit of an EOA that delegates to the contract at `target`.
+///
+/// It is the base deposit of `target` itself without the part that pays for the account of a
+/// contract: the account of an EOA is not kept alive by the pallet.
+fn delegation_deposit(target: &H160) -> crate::BalanceOf<Test> {
+	get_contract(target).storage_base_deposit() -
+		crate::storage::ContractInfo::<Test>::account_deposit()
 }
 
 /// Common setup for delegation tests that call `process_authorizations` directly.
@@ -620,7 +629,7 @@ fn eth_tx_payer_change_refund_reaches_recorded_payer() {
 		let target_b = builder::bare_instantiate(Code::Upload(dummy_evm_contract()))
 			.salt(Some([1; 32]))
 			.build_and_unwrap_contract();
-		let deposit = get_contract(&target.addr).storage_base_deposit();
+		let deposit = delegation_deposit(&target.addr);
 		assert!(deposit > 0, "delegation target must carry a non-zero base deposit");
 
 		// Three distinct relayers and a pre-funded authority (ED path must not perturb the pot).
@@ -768,7 +777,7 @@ fn payer_change_redelegation_charges_new_payer_in_full() {
 		let target_b = builder::bare_instantiate(Code::Upload(dummy_evm_contract()))
 			.salt(Some([1; 32]))
 			.build_and_unwrap_contract();
-		let deposit = get_contract(&target_a.addr).storage_base_deposit();
+		let deposit = delegation_deposit(&target_a.addr);
 		assert!(deposit > 0, "delegation target must carry a non-zero base deposit");
 
 		// Two distinct relayers, both funded.
@@ -869,8 +878,8 @@ fn payer_change_redelegation_different_deposits_charges_current() {
 			.build_and_unwrap_contract();
 		let target_b =
 			builder::bare_instantiate(Code::Upload(counter_code)).build_and_unwrap_contract();
-		let deposit_a = get_contract(&target_a.addr).storage_base_deposit();
-		let deposit_b = get_contract(&target_b.addr).storage_base_deposit();
+		let deposit_a = delegation_deposit(&target_a.addr);
+		let deposit_b = delegation_deposit(&target_b.addr);
 		assert!(deposit_a > 0 && deposit_b > 0, "both targets must carry a deposit");
 		assert_ne!(deposit_a, deposit_b, "targets must have different deposits for this test");
 

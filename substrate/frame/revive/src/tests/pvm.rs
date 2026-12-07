@@ -238,8 +238,9 @@ fn instantiate_and_call_and_deposit_event() {
 				},
 				EventRecord {
 					phase: Phase::Initialization,
-					event: RuntimeEvent::Balances(pallet_balances::Event::Minted {
-						who: account_id.clone(),
+					event: RuntimeEvent::Balances(pallet_balances::Event::Transfer {
+						from: ALICE,
+						to: account_id.clone(),
 						amount: min_balance,
 					}),
 					topics: vec![],
@@ -1012,8 +1013,9 @@ fn deploy_and_call_other_contract() {
 				},
 				EventRecord {
 					phase: Phase::Initialization,
-					event: RuntimeEvent::Balances(pallet_balances::Event::Minted {
-						who: callee_account.clone(),
+					event: RuntimeEvent::Balances(pallet_balances::Event::Transfer {
+						from: ALICE,
+						to: callee_account.clone(),
 						amount: min_balance,
 					}),
 					topics: vec![],
@@ -2480,8 +2482,9 @@ fn instantiate_with_zero_balance_works() {
 				},
 				EventRecord {
 					phase: Phase::Initialization,
-					event: RuntimeEvent::Balances(pallet_balances::Event::Minted {
-						who: account_id.clone(),
+					event: RuntimeEvent::Balances(pallet_balances::Event::Transfer {
+						from: ALICE,
+						to: account_id.clone(),
 						amount: min_balance,
 					}),
 					topics: vec![],
@@ -2590,8 +2593,9 @@ fn instantiate_with_below_existential_deposit_works() {
 				},
 				EventRecord {
 					phase: Phase::Initialization,
-					event: RuntimeEvent::Balances(pallet_balances::Event::Minted {
-						who: account_id.clone(),
+					event: RuntimeEvent::Balances(pallet_balances::Event::Transfer {
+						from: ALICE,
+						to: account_id.clone(),
 						amount: min_balance,
 					}),
 					topics: vec![],
@@ -3116,14 +3120,14 @@ fn deposit_limit_in_nested_instantiate() {
 		//
 		// - callee_info_len + 2 for storing the new contract info
 		// - the deposit for depending on a code hash
+		// - the account deposit, which is the same amount as the ED
+		// - the ED the origin pays into the new contract account
 		// - the empty storage item created in the callee constructor
-		//
-		// ED is not charged: `init_contract` mints it rather than taking it from the origin.
 		let callee_min_deposit = {
 			let callee_info_len =
 				AccountInfo::<Test>::load_contract(&addr).unwrap().encoded_size() as u128;
 			let code_deposit = lockup_deposit(&code_hash_callee);
-			callee_info_len + code_deposit + 2 + empty_item_deposit
+			callee_info_len + code_deposit + 2 + ED + ED + empty_item_deposit
 		};
 
 		// The parent just stores an item of the passed size so at least
@@ -3729,11 +3733,15 @@ fn create1_with_value_works() {
 		// Call the contract: Deploys itself using create1 and the expected value
 		assert_ok!(builder::call(addr).value(value).data(code_hash.encode()).build());
 
-		// We should see the expected balance at the expected account
+		// We should see the expected balance at the expected account, on top of the ED the
+		// origin paid into it.
 		let address = crate::address::create1(&addr, 1);
 		let account_id = <Test as Config>::AddressMapper::to_account_id(&address);
-		let usable_balance = <Test as Config>::Currency::usable_balance(&account_id);
-		assert_eq!(usable_balance, value);
+		assert_eq!(Contracts::evm_balance(&address), Pallet::<Test>::convert_native_to_evm(value));
+		assert_eq!(
+			<Test as Config>::Currency::free_balance(&account_id),
+			value + Contracts::min_balance()
+		);
 	});
 }
 
@@ -4336,7 +4344,11 @@ fn mapped_address_works() {
 		assert_eq!(<Test as Config>::Currency::total_balance(&EVE), 0);
 		let deposits =
 			get_code_deposit(&code_hash) + get_balance_on_hold(&storage_hold, &account_id);
-		assert_eq!(<Test as Config>::Currency::total_balance(&ALICE), 1_000_000 - 100 - deposits);
+		// ALICE paid the ED of the contract account and of EVE_FALLBACK.
+		assert_eq!(
+			<Test as Config>::Currency::total_balance(&ALICE),
+			1_000_000 - 100 - 100 - deposits
+		);
 
 		// after mapping it will be sent to the real eve account
 		let Contract { addr, account_id } = builder::bare_instantiate(Code::Upload(code))
@@ -4349,7 +4361,11 @@ fn mapped_address_works() {
 		assert_eq!(<Test as Config>::Currency::total_balance(&EVE_FALLBACK), 200);
 		assert_eq!(<Test as Config>::Currency::total_balance(&EVE), 200);
 		let deposits = deposits + get_balance_on_hold(&storage_hold, &account_id);
-		assert_eq!(<Test as Config>::Currency::total_balance(&ALICE), 1_000_000 - 200 - deposits);
+		// ALICE also paid the ED of the second contract account and of EVE.
+		assert_eq!(
+			<Test as Config>::Currency::total_balance(&ALICE),
+			1_000_000 - 200 - 200 - deposits
+		);
 	});
 }
 
@@ -5559,11 +5575,11 @@ fn storage_deposit_from_hold_works() {
 			get_balance_on_hold(&HoldReason::StorageDepositReserve.into(), &account),
 			base_deposit,
 		);
-		// ED is minted into the contract (not withdrawn from the txfee pool) so only the base
-		// and code deposits are taken.
+		// The ED of the contract account is withdrawn from the txfee pool, like the base and code
+		// deposits.
 		assert_eq!(
 			<Test as Config>::FeeInfo::remaining_txfee(),
-			hold_initial - base_deposit - code_deposit,
+			hold_initial - base_deposit - code_deposit - ed,
 		);
 	});
 }

@@ -25,14 +25,18 @@ use crate::{
 	evm::fees::InfoT as FeeInfo,
 };
 use core::marker::PhantomData;
-use frame_support::traits::{
-	Get,
-	fungible::{
-		Balanced as _, Inspect as _, InspectHold as _, Mutate as _, MutateHold as _,
-		Unbalanced as _,
-	},
-	tokens::{
-		DepositConsequence, Fortitude, Precision, Preservation, Provenance, Restriction, fungibles,
+use frame_support::{
+	ensure,
+	traits::{
+		Get,
+		fungible::{
+			Balanced as _, Inspect as _, InspectHold as _, MutateHold as _, Unbalanced as _,
+			UnbalancedHold as _,
+		},
+		tokens::{
+			DepositConsequence, Fortitude, Precision, Preservation, Provenance, Restriction,
+			fungibles,
+		},
 	},
 };
 use sp_runtime::{
@@ -71,14 +75,17 @@ pub trait Deposit<T: Config>: sealed::Sealed {
 	/// are no-ops, since there is no PGAS asset to migrate native deposits over to.
 	const SUPPORTS_PGAS: bool;
 
-	/// Mint each backend's existential deposit into `contract`.
+	/// Set up the per-backend balance state of a new contract account.
 	///
-	/// Used by [`crate::exec`] when bringing a new contract account into existence.
+	/// Used by [`crate::exec`] when a contract is instantiated at an account that does not exist
+	/// yet. The account itself is kept alive by the provider reference the pallet holds for every
+	/// contract, so no backend has to fund it with native currency.
 	fn init_contract(contract: &T::AccountId) -> DispatchResult;
 
 	/// Tear down the per-backend balance state that [`Self::init_contract`] set up.
 	///
-	/// Used by [`crate::exec::Stack::do_terminate`] when destroying a contract.
+	/// Used by [`crate::exec::Stack::do_terminate`] when a contract is deleted in the transaction
+	/// that brought its account into existence, and no native balance is left on the account.
 	fn destroy_contract(contract: &T::AccountId) -> DispatchResult;
 
 	/// Charge `amount` from `src` to `to` and place it on hold under `reason`.
@@ -155,72 +162,67 @@ pub trait Deposit<T: Config>: sealed::Sealed {
 impl<T: Config> Deposit<T> for () {
 	const SUPPORTS_PGAS: bool = false;
 
-	/// The native ED is freshly minted and immediately
-	/// [`deactivated`](frame_support::traits::fungible::Unbalanced::deactivate) so that
-	/// active issuance, and therefore opengov conviction, inflation accounting, etc., is
-	/// undisturbed by contract creation. The contract holds a system consumer for as long as it
-	/// exists, so this minted ED is not extractable: the account cannot be reaped.
-	fn init_contract(to: &T::AccountId) -> DispatchResult {
-		let ed = T::Currency::minimum_balance();
-		T::Currency::mint_into(to, ed)?;
-		T::Currency::deactivate(ed);
+	/// The native currency needs no setup. The pallet's provider reference keeps the account
+	/// alive, and [`Self::charge_and_hold`] places deposits on hold whether or not the account
+	/// has a free balance.
+	fn init_contract(_contract: &T::AccountId) -> DispatchResult {
 		Ok(())
 	}
 
-	fn destroy_contract(contract: &T::AccountId) -> DispatchResult {
-		let ed = T::Currency::minimum_balance();
-		T::Currency::burn_from(
-			contract,
-			ed,
-			Preservation::Expendable,
-			Precision::Exact,
-			Fortitude::Polite,
-		)?;
-		// Pair with [`Self::init_contract`]: shrink the inactive pool first so the burn only
-		// nets out the mint, rather than also taking an ED off the active issuance.
-		T::Currency::reactivate(ed);
+	fn destroy_contract(_contract: &T::AccountId) -> DispatchResult {
 		Ok(())
 	}
 
+	/// Places the charge on hold on `to` without requiring `to` to have a free balance.
+	///
+	/// A contract account can exist without the existential deposit, and a deposit can be
+	/// smaller than the existential deposit. Such a deposit cannot become free balance of the
+	/// account first, not even for a moment. See [`transfer_and_hold`] and [`pallet_account`].
 	fn charge_and_hold(
 		reason: HoldReason,
 		src: Funds<T::AccountId>,
 		to: &T::AccountId,
 		amount: BalanceOf<T>,
 	) -> DispatchResult {
+		let reason = reason.into();
 		match src {
-			Funds::Balance(from) => {
-				T::Currency::transfer_and_hold(
-					&reason.into(),
-					from,
-					to,
-					amount,
-					Precision::Exact,
-					Preservation::Preserve,
-					Fortitude::Polite,
-				)?;
-			},
+			Funds::Balance(from) => transfer_and_hold::<T>(&reason, from, to, amount)?,
 			Funds::TxFee(_) => {
 				let credit = T::FeeInfo::withdraw_txfee(amount)
 					.ok_or(DispatchError::Token(TokenError::FundsUnavailable))?;
-				T::Currency::resolve(to, credit)
-					.map_err(|_| DispatchError::Token(TokenError::FundsUnavailable))?;
-				T::Currency::hold(&reason.into(), to, amount)?;
+				// The prepaid fee is not on any account, so it reaches the hold through a free
+				// balance: the one of `to` if it can take the amount, else the one of the pallet
+				// account.
+				if T::Currency::can_deposit(to, amount, Provenance::Extant) ==
+					DepositConsequence::Success
+				{
+					T::Currency::resolve(to, credit)
+						.map_err(|_| DispatchError::Token(TokenError::FundsUnavailable))?;
+					T::Currency::hold(&reason, to, amount)?;
+				} else {
+					let via = pallet_account::<T>();
+					T::Currency::resolve(&via, credit)
+						.map_err(|_| DispatchError::Token(TokenError::FundsUnavailable))?;
+					transfer_and_hold::<T>(&reason, &via, to, amount)?;
+				}
 			},
 		}
 		Ok(())
 	}
 
+	/// Releases the refund from the hold on `from` without requiring `from` to have a free
+	/// balance. See [`Self::charge_and_hold`].
 	fn refund_on_hold(
 		reason: HoldReason,
 		from: &T::AccountId,
 		dst: Funds<T::AccountId>,
 		amount: BalanceOf<T>,
 	) -> DispatchResult {
+		let reason = reason.into();
 		match dst {
 			Funds::Balance(to) => {
 				T::Currency::transfer_on_hold(
-					&reason.into(),
+					&reason,
 					from,
 					to,
 					amount,
@@ -230,15 +232,37 @@ impl<T: Config> Deposit<T> for () {
 				)?;
 			},
 			Funds::TxFee(_) => {
-				let released =
-					T::Currency::release(&reason.into(), from, amount, Precision::Exact)?;
-				let credit = T::Currency::withdraw(
-					from,
-					released,
-					Precision::Exact,
-					Preservation::Preserve,
-					Fortitude::Polite,
-				)?;
+				// The refund turns into a credit through a free balance that keeps its
+				// existential deposit: the one of `from` if it has one, else the one of the
+				// pallet account.
+				let credit = if T::Currency::balance(from) >= T::Currency::minimum_balance() {
+					let released = T::Currency::release(&reason, from, amount, Precision::Exact)?;
+					T::Currency::withdraw(
+						from,
+						released,
+						Precision::Exact,
+						Preservation::Preserve,
+						Fortitude::Polite,
+					)?
+				} else {
+					let via = pallet_account::<T>();
+					let moved = T::Currency::transfer_on_hold(
+						&reason,
+						from,
+						&via,
+						amount,
+						Precision::Exact,
+						Restriction::Free,
+						Fortitude::Polite,
+					)?;
+					T::Currency::withdraw(
+						&via,
+						moved,
+						Precision::Exact,
+						Preservation::Preserve,
+						Fortitude::Polite,
+					)?
+				};
 				T::FeeInfo::deposit_txfee(credit);
 			},
 		}
@@ -273,6 +297,44 @@ impl<T: Config> Deposit<T> for () {
 	}
 }
 
+/// Moves `amount` of the free balance of `from` onto the hold for `reason` on `to`.
+///
+/// This is [`transfer_and_hold`](frame_support::traits::fungible::MutateHold::transfer_and_hold)
+/// with `Precision::Exact`, `Preservation::Preserve` and `Fortitude::Polite`, without its check
+/// that the free balance of `to` reaches the existential deposit once `amount` is added to it.
+/// The amount goes on hold and never becomes free balance, so the check does not apply: a hold
+/// needs the account to have a provider reference, which every contract account has from the
+/// pallet, and not a free balance.
+fn transfer_and_hold<T: Config>(
+	reason: &T::RuntimeHoldReason,
+	from: &T::AccountId,
+	to: &T::AccountId,
+	amount: BalanceOf<T>,
+) -> DispatchResult {
+	ensure!(T::Currency::hold_available(reason, to), TokenError::CannotCreateHold);
+	T::Currency::decrease_balance(
+		from,
+		amount,
+		Precision::Exact,
+		Preservation::Preserve,
+		Fortitude::Polite,
+	)?;
+	T::Currency::increase_balance_on_hold(reason, to, amount, Precision::Exact)?;
+	T::Currency::done_transfer_and_hold(reason, from, to, amount);
+	Ok(())
+}
+
+/// The account a deposit passes through on its way between the prepaid fee of an Ethereum
+/// transaction and the hold on a contract account that has no existential deposit.
+///
+/// The prepaid fee is a credit and a hold is part of an account's balance. The currency traits
+/// only convert between the two through a free balance, and a free balance cannot be below the
+/// existential deposit. The pallet account holds an existential deposit of its own (genesis and
+/// migration `v2` fund it), so an amount of any size can pass through it. Nothing stays on it.
+fn pallet_account<T: Config>() -> T::AccountId {
+	crate::Pallet::<T>::account_id()
+}
+
 /// PGAS-backed payment backend. Charges prefer PGAS and fall back to the native currency;
 /// refunds return native first (capped by [`NativeDepositOf`]) then `RefundPercent` of the
 /// PGAS portion, burning the rest.
@@ -302,15 +364,12 @@ where
 {
 	const SUPPORTS_PGAS: bool = true;
 
-	/// Mints one native ED and one PGAS ED into `to`, so the account can subsequently receive
-	/// deposits in either asset without tripping existential-deposit checks. The minted native
-	/// ED is [`deactivated`](frame_support::traits::fungible::Unbalanced::deactivate) so it stays
-	/// outside active issuance. The minted PGAS ED is frozen under
-	/// [`FreezeReason::PGasMinBalance`] so the contract cannot transfer or burn it:
+	/// Mints one PGAS ED into `to`, so the account can subsequently receive PGAS deposits
+	/// without tripping the existential-deposit checks of the PGAS asset. The minted PGAS ED is
+	/// frozen under [`FreezeReason::PGasMinBalance`] so the contract cannot transfer or burn it:
 	/// pallet-assets' `reducible_balance` treats any frozen amount as untouchable, regardless
-	/// of `Preservation` / `Fortitude`.
+	/// of `Preservation` / `Fortitude`. Native deposits need no setup, see the default backend.
 	fn init_contract(to: &T::AccountId) -> DispatchResult {
-		<() as Deposit<T>>::init_contract(to)?;
 		let pgas_ed = <Mutator as fungibles::Inspect<T::AccountId>>::minimum_balance(Id::get());
 		<Mutator as fungibles::Mutate<T::AccountId>>::mint_into(Id::get(), to, pgas_ed)?;
 		<Freezer as fungibles::freeze::Mutate<T::AccountId>>::set_freeze(
@@ -322,10 +381,8 @@ where
 		Ok(())
 	}
 
-	/// Thaws and burns the PGAS ED frozen by [`Self::init_contract`], plus the native ED.
+	/// Thaws and burns the PGAS ED frozen by [`Self::init_contract`].
 	fn destroy_contract(contract: &T::AccountId) -> DispatchResult {
-		<() as Deposit<T>>::destroy_contract(contract)?;
-
 		<Freezer as fungibles::freeze::Mutate<T::AccountId>>::thaw(
 			Id::get(),
 			&FreezeReason::PGasMinBalance.into(),

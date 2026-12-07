@@ -1250,9 +1250,11 @@ mod benchmarks {
 		);
 		let mapping_deposit =
 			T::Currency::balance_on_hold(&HoldReason::AddressMapping.into(), &caller);
+		let ed = Pallet::<T>::min_balance();
+		// the caller also paid the existential deposit of the contract account
 		assert_eq!(
 			T::Currency::balance(&caller),
-			caller_funding::<T>() - value - deposit - code_deposit - mapping_deposit,
+			caller_funding::<T>() - value - deposit - code_deposit - mapping_deposit - ed,
 		);
 		// contract has the full value
 		assert_eq!(T::Currency::balance(&account_id), value + Pallet::<T>::min_balance());
@@ -1357,10 +1359,11 @@ mod benchmarks {
 		);
 		let mapping_deposit =
 			T::Currency::balance_on_hold(&HoldReason::AddressMapping.into(), &account_id);
-		// value was removed from the caller
+		let ed = Pallet::<T>::min_balance();
+		// value and the existential deposit of the contract account were removed from the caller
 		assert_eq!(
 			T::Currency::total_balance(&caller),
-			caller_funding::<T>() - value - deposit - code_deposit - mapping_deposit,
+			caller_funding::<T>() - value - deposit - code_deposit - mapping_deposit - ed,
 		);
 		// contract has the full value
 		assert_eq!(T::Currency::balance(&account_id), value + Pallet::<T>::min_balance());
@@ -1463,10 +1466,12 @@ mod benchmarks {
 		);
 		let mapping_deposit =
 			T::Currency::balance_on_hold(&HoldReason::AddressMapping.into(), &instance.caller);
-		// value and value transferred via call should be removed from the caller
+		let ed = Pallet::<T>::min_balance();
+		// value and value transferred via call should be removed from the caller, as well as the
+		// existential deposit of the contract account the caller paid when it instantiated it
 		assert_eq!(
 			T::Currency::balance(&instance.caller),
-			caller_funding::<T>() - value - deposit - code_deposit - mapping_deposit,
+			caller_funding::<T>() - value - deposit - code_deposit - mapping_deposit - ed,
 		);
 		// contract should have received the value
 		assert_eq!(T::Currency::balance(&instance.account_id), before + value);
@@ -3854,10 +3859,13 @@ mod benchmarks {
 					AccountInfoOf::<T>::get(&new_contract_addr).map(|info| info.dust),
 					Some(0)
 				);
+				// The deployer is the origin, so it also pays the existential deposit of the new
+				// contract account.
+				let ed = Pallet::<T>::convert_native_to_evm(Pallet::<T>::min_balance());
 				assert_eq!(
 					Pallet::<T>::evm_balance(&deployer),
-					deployer_balance_before - evm_value,
-					"{deployer:?} should pay only the value"
+					deployer_balance_before - evm_value - ed,
+					"{deployer:?} should pay only the value and the existential deposit"
 				);
 			};
 		};
@@ -3989,10 +3997,14 @@ mod benchmarks {
 						.expect("the create should store its runtime code")
 						.deposit(),
 				);
+				// The deployer is the origin, so it also pays the existential deposit of the new
+				// contract account.
+				let ed = Pallet::<T>::convert_native_to_evm(Pallet::<T>::min_balance());
 				assert_eq!(
 					Pallet::<T>::evm_balance(&deployer),
-					deployer_balance_before - evm_value - code_deposit,
-					"{deployer:?} should pay only the value and the code deposit"
+					deployer_balance_before - evm_value - code_deposit - ed,
+					"{deployer:?} should pay only the value, the code deposit and the existential \
+					 deposit"
 				);
 			};
 		};
