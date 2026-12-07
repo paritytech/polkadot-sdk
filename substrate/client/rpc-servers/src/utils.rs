@@ -85,7 +85,7 @@ pub(crate) struct RpcSettings {
 	pub(crate) max_payload_in_mb: u32,
 	pub(crate) max_payload_out_mb: u32,
 	pub(crate) max_subscriptions_per_connection: u32,
-	pub(crate) max_buffer_capacity_per_connection: u32,
+	pub(crate) max_buffer_capacity_per_connection: NonZeroU32,
 	pub(crate) rpc_methods: RpcMethods,
 	pub(crate) rate_limit: Option<NonZeroU32>,
 	pub(crate) rate_limit_trust_proxy_headers: bool,
@@ -110,7 +110,7 @@ pub struct RpcEndpoint {
 	/// Maximum number of subscriptions per connection.
 	pub max_subscriptions_per_connection: u32,
 	/// Maximum buffer capacity per connection.
-	pub max_buffer_capacity_per_connection: u32,
+	pub max_buffer_capacity_per_connection: NonZeroU32,
 	/// Rate limit per minute.
 	pub rate_limit: Option<NonZeroU32>,
 	/// Whether to trust proxy headers for rate limiting.
@@ -332,7 +332,7 @@ mod tests {
 			max_payload_in_mb: 1,
 			max_payload_out_mb: 1,
 			max_subscriptions_per_connection: 1,
-			max_buffer_capacity_per_connection: 1,
+			max_buffer_capacity_per_connection: NonZeroU32::MIN,
 			rate_limit: None,
 			rate_limit_trust_proxy_headers: false,
 			rate_limit_whitelisted_ips: Vec::new(),
