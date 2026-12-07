@@ -1,0 +1,10 @@
+title: 'parachain-template: charge WeightToFee for proof size as well'
+doc:
+- audience: Runtime Dev
+  description: |-
+    `WeightToFee` in the parachain template runtime now charges for the more scarce of ref time
+    and proof size instead of ref time only. `RefTimeToFee` and `ProofSizeToFee` are the two
+    underlying polynomials. `WeightToFee` itself no longer implements `WeightToFeePolynomial`.
+crates:
+- name: parachain-template-runtime
+  bump: major
