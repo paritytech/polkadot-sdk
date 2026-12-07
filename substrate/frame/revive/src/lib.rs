@@ -949,9 +949,11 @@ pub mod pallet {
 		/// Account entries (both EOAs and contracts)
 		///
 		/// The account of a contract takes the provider and the consumer reference of the pallet,
-		/// like the account of a contract created by a transaction. Every account gets its
-		/// balance from [`Pallet::set_evm_balance`]: it holds the existential deposit on top of
-		/// the configured balance, which is the balance the contract sees.
+		/// like the account of a contract created by a transaction, once per address: a later
+		/// entry for an address that is a contract already replaces the contract and takes no
+		/// further references. Every account gets its balance from [`Pallet::set_evm_balance`]: it
+		/// holds the existential deposit on top of the configured balance, which is the balance
+		/// the contract sees.
 		#[serde(default, skip_serializing_if = "Vec::is_empty")]
 		pub accounts: Vec<genesis::Account<T>>,
 
@@ -1025,14 +1027,17 @@ pub mod pallet {
 							continue;
 						};
 
+						let takes_references = !AccountInfo::<T>::is_contract(address);
 						AccountInfoOf::<T>::insert(
 							address,
 							AccountInfo { account_type: info.clone().into(), dust: 0 },
 						);
-						System::<T>::inc_providers(&account_id);
-						let _ = System::<T>::inc_consumers(&account_id).inspect_err(|err| {
-							log::error!(target: LOG_TARGET, "Failed to add a consumer reference to {address:?}: {err:?}");
-						});
+						if takes_references {
+							System::<T>::inc_providers(&account_id);
+							let _ = System::<T>::inc_consumers(&account_id).inspect_err(|err| {
+								log::error!(target: LOG_TARGET, "Failed to add a consumer reference to {address:?}: {err:?}");
+							});
+						}
 
 						<PristineCode<T>>::insert(blob.code_hash(), code.0.clone());
 						<CodeInfoOf<T>>::insert(blob.code_hash(), blob.code_info().clone());

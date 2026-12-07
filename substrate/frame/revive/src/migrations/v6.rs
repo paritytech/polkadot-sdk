@@ -40,8 +40,12 @@
 //! provides for the account.
 //!
 //! Every iteration of a step visits one row and is charged its own benchmarked weight. The cursor
-//! is the address of the last row visited. The migration fails, writing nothing for that row, on
-//! a value that does not decode in the layout of storage version 5.
+//! is the address of the last row visited. The migration fails on a value that does not decode
+//! in the layout of storage version 5, and the step that fails is rolled back as a whole.
+//!
+//! A failed step rolls back only itself: the rows converted in earlier steps keep the references
+//! v6 added. v6 is therefore resumed from the stored cursor, never restarted from the first row,
+//! which would add a second provider reference to the rows already converted.
 //!
 //! v6 relies on the pallet refusing calls and instantiations while multi-block migrations run: no
 //! contract is created in the layout of version 6 before v6 has completed.
@@ -137,10 +141,10 @@ impl<T: Config> Unchecked<T> {
 	/// them is taken to be the one of the pallet. Fails, writing nothing, if the value of the row
 	/// does not decode.
 	///
-	/// `inc_consumers` cannot fail here. It fails with `NoProviders` on an account without a
-	/// provider reference, and the account has just taken one. It fails with `TooManyConsumers`
-	/// on an account at the consumer limit, and the account has no consumer reference. An error
-	/// fails the step all the same.
+	/// `inc_consumers` cannot fail here with a `MaxConsumers` of at least 1. It fails with
+	/// `NoProviders` on an account without a provider reference, and the account has just taken
+	/// one. It fails with `TooManyConsumers` on an account at the consumer limit, and the account
+	/// has no consumer reference. An error fails the step all the same.
 	pub fn step_once(last: Option<H160>) -> Result<Option<H160>, SteppedMigrationError> {
 		let mut addresses = match last {
 			Some(last) => AccountInfoOf::<T>::iter_keys_from_key(last),
@@ -164,6 +168,35 @@ impl<T: Config> Unchecked<T> {
 			}
 		}
 		Ok(Some(address))
+	}
+}
+
+#[cfg(any(feature = "runtime-benchmarks", test))]
+impl<T: Config> Unchecked<T> {
+	/// Remove every `AccountInfoOf` row. Benchmark helper.
+	#[cfg(feature = "runtime-benchmarks")]
+	pub fn clear() {
+		let _ = AccountInfoOf::<T>::clear(u32::MAX, None);
+	}
+
+	/// Store a contract row for `address` in the layout of storage version 5, with a trie id of
+	/// the largest length. Its account is left as it is. Test/benchmark helper.
+	pub fn insert_contract_before(address: H160) {
+		let byte = address.0[0];
+		let contract_info = layout::ContractInfo::<T> {
+			trie_id: frame_support::BoundedVec::truncate_from(alloc::vec![byte; 128]),
+			code_hash: sp_core::H256::repeat_byte(byte),
+			storage_bytes: 0,
+			storage_items: 0,
+			storage_byte_deposit: Default::default(),
+			storage_item_deposit: Default::default(),
+			storage_base_deposit: Default::default(),
+			immutable_data_len: 0,
+		};
+		AccountInfoOf::<T>::insert(
+			address,
+			layout::AccountInfo { account_type: AccountType::Contract(contract_info), dust: 0 },
+		);
 	}
 }
 

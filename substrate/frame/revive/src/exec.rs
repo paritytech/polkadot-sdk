@@ -1245,12 +1245,16 @@ where
 	/// of the calling frame and the [`Frame::ed_paid_by_origin`] of the calling frame, whose
 	/// meter is `meter`. A call with value into an account that [`Self::needs_ed_from_origin`]
 	/// then gets its existential deposit (ED) here, before the new frame exists, if the calling
-	/// account can spend the value: the origin pays it, `meter` is charged for it and the calling
-	/// frame records it. The value transfer of the new frame then finds the ED in place and moves
-	/// only the value. If the new frame reverts, the ED stays on the account, the charge stays on
-	/// the calling frame and so does the record. They go away only if the calling frame reverts
-	/// as well. If the calling account cannot spend the value, no ED is paid here, and the value
-	/// transfer of the new frame fails as it does for any account.
+	/// account can spend the value once the ED is paid: the origin pays it, `meter` is charged
+	/// for it and the calling frame records it. The value transfer of the new frame then finds
+	/// the ED in place and moves only the value. If the new frame reverts, the ED stays on the
+	/// account, the charge stays on the calling frame and so does the record. They go away only
+	/// if the calling frame reverts as well.
+	///
+	/// If the calling account cannot spend the value, no ED is paid here, and the value transfer
+	/// of the new frame fails as it does for any account. That includes a calling account that
+	/// is also the account paying the ED and cannot spend the value once it paid it: the payment
+	/// is rolled back.
 	///
 	/// The first frame and a frame that runs a constructor pay the ED in their own value
 	/// transfer, see [`Self::transfer`]. It is rolled back if that frame reverts.
@@ -1415,22 +1419,25 @@ where
 			delegate.is_none() &&
 			!value_transferred.is_zero() &&
 			Self::needs_ed_from_origin(&account_id) &&
-			BalanceWithDust::<BalanceOf<T>>::from_value::<T>(value_transferred).is_ok_and(
-				|value| {
-					AccountInfo::<T>::balance_of(AccountIdOrAddress::AccountId(caller.clone())) >=
-						value
-				},
-			) {
+			let Ok(value) = BalanceWithDust::<BalanceOf<T>>::from_value::<T>(value_transferred) &&
+			Self::can_spend(caller, value)
+		{
 			let ed = <T as Config>::Currency::minimum_balance();
-			with_transaction(|| -> TransactionOutcome<DispatchResult> {
-				match Self::pay_ed(origin, &account_id, exec_config)
-					.and_then(|()| meter.charge_deposit(&StorageDeposit::Charge(ed)))
-				{
-					Ok(()) => TransactionOutcome::Commit(Ok(())),
+			let paid = with_transaction(|| -> TransactionOutcome<Result<bool, DispatchError>> {
+				if let Err(err) = Self::pay_ed(origin, &account_id, exec_config) {
+					return TransactionOutcome::Rollback(Err(err));
+				}
+				if !Self::can_spend(caller, value) {
+					return TransactionOutcome::Rollback(Ok(false));
+				}
+				match meter.charge_deposit(&StorageDeposit::Charge(ed)) {
+					Ok(()) => TransactionOutcome::Commit(Ok(true)),
 					Err(err) => TransactionOutcome::Rollback(Err(err)),
 				}
 			})?;
-			ed_paid_by_origin.insert(account_id.clone());
+			if paid {
+				ed_paid_by_origin.insert(account_id.clone());
+			}
 		}
 
 		let frame = Frame {
@@ -2083,6 +2090,11 @@ where
 		}
 		let account = frame_system::Account::<T>::get(to);
 		account.providers > 0 || account.sufficients == 0
+	}
+
+	/// Returns whether `account` can spend `value` and keep its existential deposit.
+	fn can_spend(account: &T::AccountId, value: BalanceWithDust<BalanceOf<T>>) -> bool {
+		AccountInfo::<T>::balance_of(AccountIdOrAddress::AccountId(account.clone())) >= value
 	}
 
 	/// Pays the existential deposit (ED) of `to` for `origin`.

@@ -7820,30 +7820,18 @@ mod benchmarks {
 	/// One iteration of v6: add the provider and the consumer reference of the pallet to one
 	/// contract account.
 	///
-	/// Seeds two contracts with the longest trie id, each account held by its existential deposit
-	/// alone and without a consumer reference, so the benched row takes both references. Primes
-	/// the cursor with the first, so the benched iteration takes the path from a cursor.
+	/// Seeds two contract rows in the layout of storage version 5 with the longest trie id, each
+	/// account held by its existential deposit alone and without a consumer reference, so the
+	/// benched row takes both references. Primes the cursor with the first, so the benched
+	/// iteration takes the path from a cursor.
 	#[benchmark]
 	fn v6_account_info_step() -> Result<(), BenchmarkError> {
 		use crate::migrations::v6;
 
-		let _ = AccountInfoOf::<T>::clear(u32::MAX, None);
+		v6::Unchecked::<T>::clear();
 		let addresses = [H160::from([0x41u8; 20]), H160::from([0x42u8; 20])];
 		for address in addresses {
-			let contract_info = ContractInfo::<T> {
-				trie_id: TrieId::truncate_from(vec![address.0[0]; 128]),
-				code_hash: H256::from([address.0[0]; 32]),
-				storage_bytes: 0,
-				storage_items: 0,
-				storage_byte_deposit: Zero::zero(),
-				storage_item_deposit: Zero::zero(),
-				storage_base_deposit: Zero::zero(),
-				immutable_data_len: 0,
-			};
-			AccountInfoOf::<T>::insert(
-				address,
-				AccountInfo { account_type: AccountType::Contract(contract_info), dust: 0 },
-			);
+			v6::Unchecked::<T>::insert_contract_before(address);
 			let account = T::AddressMapper::to_account_id(&address);
 			T::Currency::mint_into(&account, Pallet::<T>::min_balance())?;
 		}
