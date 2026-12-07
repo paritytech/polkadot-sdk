@@ -119,6 +119,7 @@ struct Block {
 	counts: BTreeMap<StreamId, u64>,
 	/// Streams this block sent on.
 	sent: BTreeSet<StreamId>,
+	paged: BTreeSet<StreamId>,
 	/// The newest block up to this one that sent: the one whose root this block serves under.
 	state_at: Option<u64>,
 	/// The root over `counts`, if this block sent.
@@ -160,6 +161,7 @@ fn genesis() -> Block {
 		imported_at: 0,
 		counts: BTreeMap::new(),
 		sent: BTreeSet::new(),
+		paged: BTreeSet::new(),
 		state_at: None,
 		recomputed: None,
 		served: false,
@@ -253,11 +255,28 @@ impl Sim {
 					.import_block(hash, parent_hash, number, self.clock, sends.clone(), committed)
 					.map_err(|e| format!("[apply] import #{number}: {e:?}"))?;
 				let state_at = if sent.is_empty() { parent_state } else { Some(number) };
+				let paged = sent
+					.iter()
+					.copied()
+					.filter(|stream| {
+						let mut writers = 0;
+						for block in self.chain[self.finalized as usize + 1..].iter().rev() {
+							if block.sent.contains(stream) {
+								writers += 1;
+							}
+							if block.paged.contains(stream) {
+								break;
+							}
+						}
+						writers >= crate::archive::WRITERS_PER_PAGE
+					})
+					.collect();
 				self.chain.push(Block {
 					hash,
 					imported_at: self.clock,
 					counts,
 					sent,
+					paged,
 					state_at,
 					recomputed,
 					served: recomputed.is_some() && !bad,
@@ -506,6 +525,9 @@ impl Sim {
 		want.insert(key(b's', &[&block.hash.encode()]));
 		if block.served {
 			want.insert(key(b'r', &[block.recomputed.unwrap().0.as_bytes()]));
+		}
+		for stream in &block.paged {
+			want.insert(key(b'W', &[&block.hash.encode(), &stream.encode()]));
 		}
 		for stream in &block.sent {
 			let first = before.get(stream).copied().unwrap_or(0);

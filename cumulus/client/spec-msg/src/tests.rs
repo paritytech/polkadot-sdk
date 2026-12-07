@@ -868,6 +868,112 @@ fn a_finality_jump_resumes_after_a_rejected_promotion() {
 }
 
 #[test]
+fn doubling_writer_depth_keeps_metadata_growth_near_linear() {
+	use std::sync::atomic::Ordering::Relaxed;
+	let store = Arc::new(ObservedStore::default());
+	let mut archive = Archive::open(store.clone());
+	let mut frontiers = BTreeMap::<StreamId, MmrFrontier>::new();
+	let mut previous_bytes = None;
+	for number in 1u64..=2000 {
+		let mut sends = Vec::new();
+		for peer in 0..4 {
+			let stream = channel(peer);
+			let payload = number.encode();
+			frontiers
+				.entry(stream)
+				.or_insert_with(MmrFrontier::new)
+				.append(leaf_hash(&payload));
+			sends.push((stream, vec![payload]));
+		}
+		let entries = frontiers.iter().map(|(s, f)| (*s, f.root().0)).collect();
+		let root = streams_root(&entries).unwrap();
+		archive.import_block(number, number - 1, number, 0, sends, Some(root)).unwrap();
+		if number == 1000 || number == 2000 {
+			let bytes: usize = store
+				.inner
+				.keys()
+				.iter()
+				.filter(|k| {
+					k.starts_with(b"spec-msg/archive/v2/s") ||
+						k.starts_with(b"spec-msg/archive/v2/W")
+				})
+				.map(|k| store.inner.get(k).unwrap().len())
+				.sum();
+			let mut max_reads = 0;
+			for sample in 0..32 {
+				let start = (sample * 7919) % number;
+				store.reads.store(0, Relaxed);
+				assert_eq!(
+					served(&archive, &messages(channel(0), start, root, 8)),
+					Ok(vec![(start + 1).encode()])
+				);
+				max_reads = max_reads.max(store.reads.load(Relaxed));
+			}
+			let pages = number.div_ceil(crate::archive::WRITERS_PER_PAGE as u64) as usize;
+			assert!(max_reads < pages, "a proof should skip intervening pages");
+			if let Some(previous) = previous_bytes {
+				assert!(
+					bytes <= previous * 2 + previous / 10,
+					"writer metadata grew from {previous} to {bytes}"
+				);
+			}
+			previous_bytes = Some(bytes);
+		}
+	}
+}
+
+#[test]
+fn older_writer_pages_serve_both_forks_until_finality() {
+	let store = Arc::new(MemoryStore::default());
+	let mut archive = TestArchive::open(store.clone());
+	let (active, intermittent) = (channel(0), channel(1));
+	let mut parent = Model::default();
+	import(&mut archive, &mut parent, 1, vec![(active, payloads(1, 2))]);
+	let mut forks = Vec::new();
+	for (offset, tag) in [(0, 3), (100, 4)] {
+		let mut model = parent.clone();
+		let mut previous = 1;
+		for n in 2..=67 {
+			let mut sends = vec![(active, vec![vec![tag, n as u8, 0], vec![tag, n as u8, 1]])];
+			if n % 2 == 0 {
+				sends.push((intermittent, vec![vec![tag, n as u8, 2]]));
+			}
+			let root = model.send(&sends);
+			archive.import_block(offset + n, previous, n, n, sends, Some(root)).unwrap();
+			previous = offset + n;
+		}
+		forks.push(model);
+	}
+	let check = |archive: &TestArchive, model: &Model| {
+		for s in [active, intermittent] {
+			for start in [2, 15, 17, 28] {
+				assert_eq!(
+					served(archive, &messages(s, start, model.root(), 3)),
+					Ok(vec![model.0[&s][start as usize].clone()])
+				);
+			}
+		}
+	};
+	let mut archive = TestArchive::open(store.clone());
+	for fork in &forks {
+		check(&archive, fork);
+	}
+	let marks = BTreeMap::from([(active, 2)]);
+	archive.retain(130, Some(&marks), 30).unwrap();
+	assert_eq!(served(&archive, &head(active, forks[0].root())), Err(FetchError::UnknownRoot));
+	let mut archive = TestArchive::open(store.clone());
+	check(&archive, &forks[1]);
+	archive.retain(167, Some(&marks), 67).unwrap();
+	let archive = TestArchive::open(store.clone());
+	check(&archive, &forks[1]);
+	assert_eq!(
+		served(&archive, &messages(active, 0, forks[1].root(), 3)),
+		Err(FetchError::OutsideHorizon { lowest: MessagePosition(2) })
+	);
+	assert!(!store.keys().iter().any(|k| k.starts_with(b"spec-msg/archive/v2/W")));
+}
+
+#[test]
 fn idle_ancestors_add_no_store_reads_to_a_fetch() {
 	fn read_count(idle: u64) -> usize {
 		let stream = channel(2000);

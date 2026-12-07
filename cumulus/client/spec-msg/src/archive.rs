@@ -45,7 +45,10 @@ use mmr_lib::{
 	MMRStoreReadOps, MMRStoreWriteOps, MMR,
 };
 use polkadot_core_primitives::Hash;
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+	borrow::Cow,
+	collections::{btree_map::Entry, BTreeMap, BTreeSet},
+};
 
 const PREFIX: &[u8] = b"spec-msg/archive/v2/";
 
@@ -81,6 +84,7 @@ pub struct Tip<H> {
 /// One stream's state at a block: leaf count and MMR root.
 #[derive(Encode, Decode, Clone, Debug, PartialEq, Eq)]
 struct StreamState<H> {
+	/// The latest writers by first leaf, or just the last writer on an untouched stream.
 	owners: Vec<(u64, H)>,
 	leaf_count: u64,
 	root: Hash,
@@ -205,19 +209,35 @@ fn count_key(stream: &StreamId) -> Vec<u8> {
 	key(b'F', &[&stream.encode()])
 }
 
+fn writer_key<H: Encode>(hash: &H, stream: &StreamId) -> Vec<u8> {
+	key(b'W', &[&hash.encode(), &stream.encode()])
+}
+
+// Keep short unfinalized histories in the block state so their proofs need no index reads.
+pub(crate) const WRITERS_PER_PAGE: usize = 16;
+
+#[derive(Encode, Decode)]
+struct WriterPage<H> {
+	owners: Vec<(u64, H)>,
+	/// Earlier pages at doubling distances, newest first. Each link names the writer
+	/// that spilled the page, so sibling forks can seal different histories independently.
+	ancestors: Vec<(u64, H)>,
+}
+
 /// One stream's MMR nodes, read from the store with an overlay for nodes written but not yet
 /// committed.
 struct Nodes<'a, S, H> {
 	owners: &'a [(u64, H)],
+	pages: RefCell<BTreeMap<u64, WriterPage<H>>>,
 	base: u64,
 	store: &'a S,
 	stream: StreamId,
 	pending: RefCell<BTreeMap<u64, Hash>>,
 }
 
-impl<'a, S: ArchiveStore, H: Encode> Nodes<'a, S, H> {
+impl<'a, S: ArchiveStore, H: Encode + Decode + Copy> Nodes<'a, S, H> {
 	fn new(store: &'a S, stream: StreamId, owners: &'a [(u64, H)], base: u64) -> Self {
-		Self { store, stream, owners, base, pending: Default::default() }
+		Self { store, stream, owners, base, pending: Default::default(), pages: Default::default() }
 	}
 
 	fn row(&self, pos: u64, node: bool) -> Option<Vec<u8>> {
@@ -229,11 +249,39 @@ impl<'a, S: ArchiveStore, H: Encode> Nodes<'a, S, H> {
 		if pos < base {
 			return self.store.get(&key);
 		}
-		let end = self
-			.owners
-			.partition_point(|(first, _)| (if node { mmr_size(*first) } else { *first }) <= pos);
-		let (_, writer) = self.owners.get(end.checked_sub(1)?)?;
-		self.store.get(&owned_key(writer, &key))
+		let writer = self.writer(pos, node)?;
+		self.store.get(&owned_key(&writer, &key))
+	}
+
+	fn writer(&self, pos: u64, node: bool) -> Option<H> {
+		let start = |first| if node { mmr_size(first) } else { first };
+		let direct = |owners: &[(u64, H)]| {
+			let end = owners.partition_point(|(first, _)| start(*first) <= pos);
+			owners.get(end.checked_sub(1)?).map(|(_, hash)| *hash)
+		};
+		if let Some(writer) = direct(self.owners) {
+			return Some(writer);
+		}
+		let mut page = *self.owners.first()?;
+		let mut cached = self.pages.borrow_mut();
+		loop {
+			let entry = match cached.entry(page.0) {
+				Entry::Occupied(e) => e.into_mut(),
+				Entry::Vacant(e) => {
+					let bytes = self.store.get(&writer_key(&page.1, &self.stream))?;
+					e.insert(WriterPage::<H>::decode(&mut &bytes[..]).ok()?)
+				},
+			};
+			if let Some(writer) = direct(&entry.owners) {
+				return Some(writer);
+			}
+			let end = entry.ancestors.partition_point(|(first, _)| start(*first) > pos);
+			let &prior = entry.ancestors.get(end.checked_sub(1)?)?;
+			if prior.0 >= page.0 {
+				return None;
+			}
+			page = prior;
+		}
 	}
 
 	fn get(&self, pos: u64) -> Option<Hash> {
@@ -253,13 +301,13 @@ impl<'a, S: ArchiveStore, H: Encode> Nodes<'a, S, H> {
 	}
 }
 
-impl<S: ArchiveStore, H: Encode> MMRStoreReadOps<Hash> for &Nodes<'_, S, H> {
+impl<S: ArchiveStore, H: Encode + Decode + Copy> MMRStoreReadOps<Hash> for &Nodes<'_, S, H> {
 	fn get_elem(&self, pos: u64) -> mmr_lib::Result<Option<Hash>> {
 		Ok(self.get(pos))
 	}
 }
 
-impl<S: ArchiveStore, H: Encode> MMRStoreWriteOps<Hash> for &Nodes<'_, S, H> {
+impl<S: ArchiveStore, H: Encode + Decode + Copy> MMRStoreWriteOps<Hash> for &Nodes<'_, S, H> {
 	fn append(&mut self, pos: u64, elems: Vec<Hash>) -> mmr_lib::Result<()> {
 		let mut pending = self.pending.borrow_mut();
 		for (i, elem) in elems.into_iter().enumerate() {
@@ -363,6 +411,44 @@ where
 		Ok(self.load(key)?.unwrap_or_default())
 	}
 
+	fn writers<'a>(
+		&self,
+		stream: StreamId,
+		owners: Cow<'a, [(u64, H)]>,
+		state_at: Option<H>,
+		base: u64,
+	) -> Result<Cow<'a, [(u64, H)]>, ArchiveError> {
+		if let [(first, writer)] = owners.as_ref() {
+			if *first > base && Some(*writer) != state_at {
+				let state = self.block_state(writer).ok_or(ArchiveError::UnknownBlock)?;
+				let (_, state) = state
+					.streams
+					.into_iter()
+					.find(|(id, _)| *id == stream)
+					.ok_or(ArchiveError::UnknownBlock)?;
+				return Ok(Cow::Owned(state.owners));
+			}
+		}
+		Ok(owners)
+	}
+
+	fn writer_page(
+		&self,
+		stream: &StreamId,
+		owners: Vec<(u64, H)>,
+		base: u64,
+	) -> Result<WriterPage<H>, ArchiveError> {
+		let mut ancestors = Vec::new();
+		let mut link = owners.first().copied();
+		while let Some((first, hash)) = link.filter(|(first, _)| *first > base) {
+			let page: WriterPage<H> =
+				self.load(&writer_key(&hash, stream))?.ok_or(ArchiveError::MissingNode)?;
+			link = page.ancestors.get(ancestors.len()).copied();
+			ancestors.push((first, hash));
+		}
+		Ok(WriterPage { owners, ancestors })
+	}
+
 	/// Archive sends against the state of the block's own parent.
 	pub fn import_block(
 		&mut self,
@@ -407,16 +493,25 @@ where
 		let mut streams = BTreeMap::new();
 		if let Some(at) = inherited.filter(|_| touched) {
 			let state = self.block_state(&at).ok_or(ArchiveError::UnknownBlock)?;
-			for (stream, mut s) in state.streams {
-				let base = self.base_count(&stream)?;
-				s.owners.retain(|(first, _)| *first >= base);
-				streams.insert(stream, s);
+			for (stream, mut state) in state.streams {
+				if !updates.contains_key(&stream) {
+					state.owners.drain(..state.owners.len().saturating_sub(1));
+				}
+				streams.insert(stream, state);
 			}
 		}
 		for (stream, payloads) in updates {
 			let first = streams.get(&stream).map_or(0, |s| s.leaf_count);
-			let mut owners = streams.remove(&stream).map(|s| s.owners).unwrap_or_default();
-			let nodes = Nodes::new(&self.store, stream, &owners, self.base_count(&stream)?);
+			let state = streams.remove(&stream);
+			let base = self.base_count(&stream)?;
+			let mut owners = match state {
+				Some(s) => {
+					self.writers(stream, Cow::Owned(s.owners), inherited, base)?.into_owned()
+				},
+				None => Vec::new(),
+			};
+			owners.retain(|(first, _)| *first >= base);
+			let nodes = Nodes::new(&self.store, stream, &owners, base);
 			let mut mmr = nodes.mmr(first);
 			for (i, payload) in payloads.iter().enumerate() {
 				mmr.push(leaf_hash(payload)).map_err(|_| ArchiveError::MissingNode)?;
@@ -431,6 +526,10 @@ where
 			mmr.commit().map_err(|_| ArchiveError::MissingNode)?;
 			for (pos, node) in nodes.pending.take() {
 				batch.insert.push((owned_key(&hash, &node_key(&stream, pos)), node.encode()));
+			}
+			if owners.len() >= WRITERS_PER_PAGE {
+				let page = self.writer_page(&stream, std::mem::take(&mut owners), base)?;
+				batch.insert.push((writer_key(&hash, &stream), page.encode()));
 			}
 			owners.push((first, hash));
 			streams.insert(stream, StreamState { leaf_count, root, owners });
@@ -797,6 +896,9 @@ where
 			if owner != hash {
 				continue;
 			}
+			if s.owners.len() == 1 && first > 0 {
+				batch.delete.push(writer_key(&hash, stream));
+			}
 			let payloads = (first..s.leaf_count).map(|i| payload_key(stream, i));
 			let nodes = (mmr_size(first)..mmr_size(s.leaf_count)).map(|i| node_key(stream, i));
 			for key in payloads.chain(nodes) {
@@ -838,7 +940,7 @@ where
 		for hash in owners {
 			if let Some(state) = self.block_state(&hash) {
 				if state.root == Some(req.under()) {
-					let result = self.serve_state(req, payload_cap, &state);
+					let result = self.serve_state(req, payload_cap, hash, &state);
 					if !matches!(result, Err(FetchError::UnknownRoot)) {
 						return result;
 					}
@@ -852,17 +954,17 @@ where
 		&self,
 		req: &MessagesRequest,
 		payload_cap: u32,
+		hash: H,
 		state: &BlockState<H>,
 	) -> FetchResponse {
 		let id = req.stream();
 		let stream = state.stream(&id).ok_or(FetchError::UnknownStream)?;
 		let leaf_count = stream.leaf_count;
-		let nodes = Nodes::new(
-			&self.store,
-			id,
-			&stream.owners,
-			self.base_count(&id).map_err(|_| FetchError::UnknownRoot)?,
-		);
+		let base = self.base_count(&id).map_err(|_| FetchError::UnknownRoot)?;
+		let owners = self
+			.writers(id, Cow::Borrowed(&stream.owners), Some(hash), base)
+			.map_err(|_| FetchError::UnknownRoot)?;
+		let nodes = Nodes::new(&self.store, id, &owners, base);
 		let start = match req {
 			MessagesRequest::Range { start, .. } if start.0 > leaf_count => {
 				return Err(FetchError::BeyondHead)
