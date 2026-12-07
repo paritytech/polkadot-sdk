@@ -29,7 +29,8 @@ use futures::future::BoxFuture;
 use jsonrpsee::{
 	core::BoxError,
 	server::{
-		serve_with_graceful_shutdown, stop_channel, ws, PingConfig, ServerHandle, StopHandle,
+		serve_with_graceful_shutdown, stop_channel, ws, PingConfig, ServerConfig, ServerHandle,
+		StopHandle,
 	},
 	Methods, RpcModule,
 };
@@ -301,7 +302,7 @@ where
 			.layer(NodeHealthProxyLayer::default())
 			.layer(cors);
 
-		let mut builder = jsonrpsee::server::Server::builder()
+		let mut server_config = ServerConfig::builder()
 			.max_request_body_size(max_payload_in_mb.saturating_mul(MEGABYTE))
 			.max_response_body_size(max_payload_out_mb.saturating_mul(MEGABYTE))
 			.max_connections(max_connections)
@@ -312,16 +313,19 @@ where
 					.inactive_limit(Duration::from_secs(60))
 					.max_failures(3),
 			)
-			.set_http_middleware(http_middleware)
-			.set_message_buffer_capacity(max_buffer_capacity_per_connection)
+			.set_message_buffer_capacity(max_buffer_capacity_per_connection.get())
 			.set_batch_request_config(batch_config)
 			.custom_tokio_runtime(rpc_handle.clone());
 
 		if let Some(provider) = id_provider.clone() {
-			builder = builder.set_id_provider(provider);
+			server_config = server_config.set_id_provider(provider);
 		} else {
-			builder = builder.set_id_provider(RandomStringIdProvider::new(16));
+			server_config = server_config.set_id_provider(RandomStringIdProvider::new(16));
 		};
+
+		let builder = jsonrpsee::server::Server::builder()
+			.set_config(server_config.build())
+			.set_http_middleware(http_middleware);
 
 		let service_builder = builder.to_service_builder();
 		let deny_unsafe = deny_unsafe(&local_addr, &rpc_methods);
@@ -373,16 +377,20 @@ where
 						let is_websocket = ws::is_upgrade_request(&req);
 						let transport_label = if is_websocket { "ws" } else { "http" };
 
+						let max_batch_response_size =
+							max_payload_out_mb.saturating_mul(MEGABYTE) as usize;
 						let middleware_layer = match (metrics, rate_limit_cfg) {
 							(None, None) => None,
 							(Some(metrics), None) => Some(
-								MiddlewareLayer::new()
+								MiddlewareLayer::new(max_batch_response_size)
 									.with_metrics(Metrics::new(metrics, transport_label)),
 							),
-							(None, Some(rate_limit)) =>
-								Some(MiddlewareLayer::new().with_rate_limit_per_minute(rate_limit)),
+							(None, Some(rate_limit)) => Some(
+								MiddlewareLayer::new(max_batch_response_size)
+									.with_rate_limit_per_minute(rate_limit),
+							),
 							(Some(metrics), Some(rate_limit)) => Some(
-								MiddlewareLayer::new()
+								MiddlewareLayer::new(max_batch_response_size)
 									.with_metrics(Metrics::new(metrics, transport_label))
 									.with_rate_limit_per_minute(rate_limit),
 							),
@@ -444,6 +452,7 @@ where
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use std::num::NonZeroU32;
 
 	fn test_runtime() -> tokio::runtime::Runtime {
 		tokio::runtime::Builder::new_multi_thread()
@@ -472,7 +481,7 @@ mod tests {
 			max_payload_in_mb: 1,
 			max_payload_out_mb: 1,
 			max_subscriptions_per_connection: 1,
-			max_buffer_capacity_per_connection: 1,
+			max_buffer_capacity_per_connection: NonZeroU32::MIN,
 			rate_limit: None,
 			rate_limit_trust_proxy_headers: false,
 			rate_limit_whitelisted_ips: Vec::new(),

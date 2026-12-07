@@ -233,12 +233,15 @@ pub mod accumulate_forward {
 
 pub mod locations {
 	use frame_support::parameter_types;
-	pub use westend_runtime_constants::system_parachain::{AssetHubParaId, PeopleParaId};
+	pub use westend_runtime_constants::system_parachain::{
+		AssetHubParaId, BulletinParaId, PeopleParaId, BULLETIN_ID,
+	};
 	use xcm::latest::prelude::{Location, Parachain};
 
 	parameter_types! {
 		pub AssetHubLocation: Location = Location::new(1, Parachain(westend_runtime_constants::system_parachain::ASSET_HUB_ID));
 		pub PeopleLocation: Location = Location::new(1, Parachain(westend_runtime_constants::system_parachain::PEOPLE_ID));
+		pub BulletinLocation: Location = Location::new(1, Parachain(BULLETIN_ID));
 	}
 
 	/// The governance on the AssetHub.
