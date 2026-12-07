@@ -21,8 +21,6 @@ targets = ["x86_64-unknown-linux-gnu"]
 array-bytes = { workspace = true }
 codec = { features = ["derive", "max-encoded-len"], workspace = true }
 log = { workspace = true }
-rand = { workspace = true, optional = true }
-rand_pcg = { workspace = true, optional = true }
 scale-info = { features = ["derive", "serde"], workspace = true }
 serde_json = { features = ["alloc", "arbitrary_precision"], workspace = true }
 sp-debug-derive = { workspace = true }
@@ -69,7 +67,6 @@ std = [
 	"pallet-transaction-storage/std",
 	"polkadot-sdk/std",
 	"primitive-types/std",
-	"rand?/std",
 	"registrar-primitives/std",
 	"scale-info/std",
 	"serde_json/std",
@@ -85,8 +82,6 @@ runtime-benchmarks = [
 	"pallet-registrar-relay/runtime-benchmarks",
 	"pallet-transaction-storage/runtime-benchmarks",
 	"polkadot-sdk/runtime-benchmarks",
-	"rand",
-	"rand_pcg",
 	"registrar-primitives/runtime-benchmarks",
 ]
 try-runtime = [

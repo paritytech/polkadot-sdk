@@ -438,7 +438,7 @@ pub mod pallet {
 		ItemTransferLocked { collection: T::CollectionId, item: T::ItemId },
 		/// An `item` became transferable.
 		ItemTransferUnlocked { collection: T::CollectionId, item: T::ItemId },
-		/// `item` metadata or attributes were locked.
+		/// `item` metadata or attributes were locked. The flags tell what was newly locked.
 		ItemPropertiesLocked {
 			collection: T::CollectionId,
 			item: T::ItemId,
