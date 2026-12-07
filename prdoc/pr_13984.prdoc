@@ -1,16 +1,13 @@
-title: 'statement-store: add statement/4 with the set reconciliation messages'
+title: 'statement-store: add the set reconciliation messages to statement/staging'
 doc:
-- audience: [Node Operator, Node Dev]
+- audience: Node Dev
   description: |-
-    A node with `--statement-dht` now offers `statement/4` and falls back to `statement/3`,
-    `statement/2` and `statement/1`. A node without the flag does not change. `statement/4`
-    carries the `statement/3` messages and three messages of set reconciliation: a request to
-    announce the statements of a time window, an announce of short hashes with a salt and a mark
-    on the last one, and an answer with one bit for each announced hash. The node decodes them
-    and drops them when a `statement/4` peer sends them, and reports an older peer that sends
-    them. Nothing sends them yet.
-    A peer that lists `statement/3` in its identify answer still joins the DHT index, and two
-    nodes settle on `statement/3` when one of them runs an older build.
+    `statement/staging` carries three messages of set reconciliation. A request carries an id that
+    grows within a connection. An announce carries its own id, the id of the request, and up to 4096
+    short hashes, each the first 12 bytes of a statement hash, and an announce without hashes is the
+    last one. An answer carries the id of the announce and one bit for each announced hash, and a
+    set bit asks for the body. The node decodes the messages from a staging peer and drops them, and
+    reports a peer that sends one on an older protocol. Nothing sends them yet.
 crates:
 - name: sc-network-statement
   bump: patch
