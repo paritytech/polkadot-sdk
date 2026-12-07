@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796663668478,
+  "lastUpdate": 1796671437497,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "jfanatiker@gmx.at",
-            "name": "eskimor",
-            "username": "eskimor"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "6076625415efe1550ffafbe2e657a5de28cd64b1",
-          "message": "Clock abstraction: Preparation for deterministic simulation testing (#12212)\n\nAll prod changes needed for\nhttps://github.com/paritytech/polkadot-sdk/pull/12007 . With this\nmerged, 12007 should be test code only. We skipped full determinism for\nnow on subsystems we don't have deterministic tests yet anyways. Those\nwill come later as needed.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-06-01T11:23:37Z",
-          "tree_id": "04e3b0f66b75639b8c4815d2ed95a27339c08fba",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/6076625415efe1550ffafbe2e657a5de28cd64b1"
-        },
-        "date": 1780318943247,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 128.122,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.038261844562000005,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.0885130026859999,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "statement-distribution",
             "value": 0.038644725864,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "dhiraj@parity.io",
+            "name": "Dhiraj Sah",
+            "username": "dhirajs0"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "d934f3331617236d4cbca2b5b69c52fa689c8734",
+          "message": "Clarify that scheduler priority never bypasses MaximumWeight (#14014)\n\nThe rustdoc of `schedule::HARD_DEADLINE` says tasks with priority `<=\n63` run in their requested block even if that exceeds `MaximumWeight`.\nThat hasn't been true since the bounded scheduler rewrite\n(paritytech/substrate#11649): priority only orders an agenda's tasks,\nand every dispatch is gated by the weight meter.\n\n- Rewrite the `HARD_DEADLINE` doc comment to match the current\nbehaviour.\n- Add `hard_deadline_priority_does_not_bypass_weight_limit`, a\nregression test showing tasks of priority 0 and 63 are postponed instead\nof exceeding the limit.\n\nNo runtime behaviour change.\n\n\n\n\nSupersedes #13321.\n\n---------\n\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-07T16:53:19Z",
+          "tree_id": "f2f7307e0731f8e299e11dc68ac2fc7c787462fd",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/d934f3331617236d4cbca2b5b69c52fa689c8734"
+        },
+        "date": 1796671401748,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.106,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.03846676813599999,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08268046260799994,
             "unit": "seconds"
           }
         ]
