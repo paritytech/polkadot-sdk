@@ -181,31 +181,11 @@ fn build_block_with_witness(
 
 fn build_multiple_blocks_with_witness(
 	client: &Client,
-	parent_head: Header,
-	sproof_builder: RelayStateSproofBuilder,
-	num_blocks: u32,
-	extra_extrinsics: impl Fn(u32) -> Vec<UncheckedExtrinsic>,
-	pre_digests: impl Fn(u32) -> Vec<DigestItem>,
-) -> TestBlockData {
-	build_bundle_with_pov_limit(
-		client,
-		parent_head,
-		sproof_builder,
-		num_blocks,
-		extra_extrinsics,
-		pre_digests,
-		0,
-	)
-}
-
-fn build_bundle_with_pov_limit(
-	client: &Client,
 	mut parent_head: Header,
 	mut sproof_builder: RelayStateSproofBuilder,
 	num_blocks: u32,
 	extra_extrinsics: impl Fn(u32) -> Vec<UncheckedExtrinsic>,
 	pre_digests: impl Fn(u32) -> Vec<DigestItem>,
-	max_pov_size: u32,
 ) -> TestBlockData {
 	let parent_head_root = *parent_head.state_root();
 	sproof_builder.para_id = test_runtime::PARACHAIN_ID.into();
@@ -228,7 +208,6 @@ fn build_bundle_with_pov_limit(
 	};
 
 	let validation_data = PersistedValidationData {
-		max_pov_size,
 		relay_parent_number: 1,
 		parent_head: parent_head.encode().into(),
 		..Default::default()
@@ -998,7 +977,7 @@ fn a_near_limit_bundle_validates_with_maximum_mmr_proofs() {
 		bind(extra.sender_data_stream(us), head.root().0, extension, vec![]);
 	}
 	let next_slot = client.runtime_api().get_last_timestamp(parent.hash()).unwrap() / 6000 + 1;
-	let TestBlockData { block, validation_data } = build_bundle_with_pov_limit(
+	let TestBlockData { block, validation_data } = build_multiple_blocks_with_witness(
 		&client,
 		parent.clone(),
 		RelayStateSproofBuilder { current_slot: next_slot.into(), ..Default::default() },
@@ -1012,11 +991,9 @@ fn a_near_limit_bundle_validates_with_maximum_mmr_proofs() {
 		|i| {
 			vec![BlockBundleInfo { index: i as u8, is_last: i == 1 }.to_digest_item(), core_info(6)]
 		},
-		limit as u32,
 	);
 	let candidate = with_lifts(block, LiftsBySource::try_from(lifts).unwrap());
 	let bytes = BlockData(candidate.encode()).encoded_size();
-	let limit = validation_data.max_pov_size as usize;
 	assert!((limit * 95 / 100..=limit).contains(&bytes), "{bytes} bytes at limit {limit}");
 	let head = candidate.blocks().last().unwrap().header.clone();
 	let result = call_validate_block_validation_result(
