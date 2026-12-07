@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796594312772,
+  "lastUpdate": 1796622461787,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -279167,6 +279167,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 2356577078,
             "range": "± 16188305",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "adel.prokurov@parity.io",
+            "name": "playX18",
+            "username": "playX18"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "bcaf7cdc45b853374dd1c11eafb5671fd01da35e",
+          "message": "statement-store: check one peer as a routing target in the initial sync (#14048)\n\nCloses https://github.com/paritytech/polkadot-sdk/issues/13980.\n\nThe initial sync built the full target list of every topic to see\nwhether the peer is a DHT routing target. Now there is\n`PeersTopology::is_routing_target` which can say that with one scan of\nthe peer index, and goes to slow-path of building the list only for a\nnon-replica peer closer to topic than local node.\n\nNot done as issue proposes which is build the list whenever the local\nnode is no replica of the topic, on 80 nodes this is 75% of the topics\nand it gets only ~1.13x faster, while asking about the peer directly\nmakes it 2.5x faster. ~~Benchmark on M5 Pro shows that one sync walk\n(one peer, 4096 topics, 80 nodes, replication factor 20) drops from 90ms\nto 35ms in `sync_walk` in peers_topology bench.~~ After also adding\nchange proposed by Andrei in\nhttps://github.com/paritytech/polkadot-sdk/pull/14048#pullrequestreview-6136055215\nwe get these numbers:\n\n| Benchmark | Before | Now | Speedup |\n|---|---|---|---|\n| `sync_walk/full_list` (8 peers × 4096 topics, 80 nodes) | 588 ms |\n96.5 ms | 6.1x |\n| `sync_walk/one_peer` | 209 ms | 61.2 ms | 3.4x |\n| `routing_targets/50` | 517 µs | 169 µs | 3.1x |\n| `routing_targets/200` | 658 µs | 166 µs | 4.0x |\n| `routing_targets/1000` | 1239 µs | 222 µs | 5.6x |",
+          "timestamp": "2026-12-07T04:27:52Z",
+          "tree_id": "d244f4660de6d8ea0b165cea376defa26649e5d0",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/bcaf7cdc45b853374dd1c11eafb5671fd01da35e"
+        },
+        "date": 1796622420596,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 4082885,
+            "range": "± 31238",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 298629,
+            "range": "± 1473",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 3900300,
+            "range": "± 18699",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 370367,
+            "range": "± 2267",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 4782065,
+            "range": "± 17869",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 873424,
+            "range": "± 6687",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 10298584,
+            "range": "± 48261",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 4747475,
+            "range": "± 32528",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 42564102,
+            "range": "± 326990",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 36474421,
+            "range": "± 178569",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 324007454,
+            "range": "± 3657314",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 287828414,
+            "range": "± 1125278",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 2498837349,
+            "range": "± 5399777",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 2277928978,
+            "range": "± 120045222",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 3406351,
+            "range": "± 30208",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 1898020,
+            "range": "± 16416",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 3506225,
+            "range": "± 8966",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 1986705,
+            "range": "± 12137",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 4285565,
+            "range": "± 20783",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2277375,
+            "range": "± 11322",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 7906420,
+            "range": "± 21979",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 5168682,
+            "range": "± 29443",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 37759265,
+            "range": "± 234640",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 35429809,
+            "range": "± 264685",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 307897079,
+            "range": "± 1702543",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 281267611,
+            "range": "± 1100983",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 2437307121,
+            "range": "± 5469757",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 2279959494,
+            "range": "± 23198387",
             "unit": "ns/iter"
           }
         ]
