@@ -36,8 +36,8 @@ use frame_support::traits::{
 	},
 };
 use sp_runtime::{
-	DispatchError, DispatchResult, Perbill, TokenError,
-	traits::{Saturating, Zero},
+	DispatchError, DispatchResult, Perbill, TokenError, TransactionOutcome,
+	traits::{One, Saturating, Zero},
 };
 
 mod sealed {
@@ -71,12 +71,15 @@ pub trait Deposit<T: Config>: sealed::Sealed {
 	/// skips its deposit check, since there is no PGAS asset to convert native deposits to.
 	const SUPPORTS_PGAS: bool;
 
-	/// Whether the PGAS asset is registered. Always `true` for backends without PGAS support.
+	/// Mint the PGAS minimum balance into `who` in a storage transaction that is always rolled
+	/// back. Always `Ok` for backends without PGAS support.
 	///
-	/// [`crate::migrations::native_to_pgas`] fails without it, and its `pre_upgrade` rejects a
-	/// state without it.
-	fn pgas_asset_exists() -> bool {
-		true
+	/// Fails when the PGAS asset is not registered, is frozen or is being destroyed, the states in
+	/// which every swap of [`crate::migrations::native_to_pgas`] fails. The first step of that
+	/// migration fails unless this succeeds for the pallet account, and its `pre_upgrade` rejects
+	/// such a state.
+	fn probe_pgas_mint(_who: &T::AccountId) -> DispatchResult {
+		Ok(())
 	}
 
 	/// Mint each backend's existential deposit into `contract`.
@@ -315,8 +318,17 @@ where
 {
 	const SUPPORTS_PGAS: bool = true;
 
-	fn pgas_asset_exists() -> bool {
-		<Mutator as fungibles::Inspect<T::AccountId>>::asset_exists(Id::get())
+	/// Mints at least 1, since `minimum_balance` is 0 for an asset that is not registered and a
+	/// mint of 0 succeeds without checking the asset.
+	fn probe_pgas_mint(who: &T::AccountId) -> DispatchResult {
+		let amount = <Mutator as fungibles::Inspect<T::AccountId>>::minimum_balance(Id::get())
+			.max(One::one());
+		frame_support::storage::with_transaction(|| {
+			TransactionOutcome::Rollback(
+				<Mutator as fungibles::Mutate<T::AccountId>>::mint_into(Id::get(), who, amount)
+					.map(drop),
+			)
+		})
 	}
 
 	/// Mints one native ED and one PGAS ED into `to`, so the account can subsequently receive
@@ -467,9 +479,9 @@ where
 	/// mint and freeze the PGAS ED if missing, then burn the native hold under `reason` and
 	/// replace it with the same amount of PGAS held on `contract`.
 	///
-	/// Runs in its own storage layer: [`crate::migrations::native_to_pgas`] only logs a failure,
-	/// so a partial swap (native burned, PGAS never minted) must roll back instead of being
-	/// committed.
+	/// Runs in its own storage layer: [`crate::migrations::native_to_pgas`] logs the failed swap
+	/// of a contract or delegated account and continues, so a partial swap (native burned, PGAS
+	/// never minted) must roll back instead of being committed.
 	fn migrate_native_to_pgas(
 		reason: HoldReason,
 		contract: &T::AccountId,

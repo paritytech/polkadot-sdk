@@ -63,7 +63,9 @@
 //!
 //! - the on-chain storage version equals the pallet's in-code storage version,
 //! - `Deposit` supports PGAS,
-//! - the PGAS asset exists.
+//! - PGAS can be minted into the pallet account ([`Deposit::probe_pgas_mint`]). This fails for a
+//!   PGAS asset that is not registered, is frozen or is being destroyed, with which every swap
+//!   would fail.
 //!
 //! `pallet_migrations` records a completed migration's id in its `Historic` set and skips it from
 //! then on, and it does not record a failed one. Its id ([`Migration::id`]) is a fixed byte string
@@ -75,9 +77,15 @@
 //! `Historic` with the root call `pallet_migrations::clear_historic` and start the multi-block
 //! migrations again, for example with a runtime upgrade that lists it.
 //!
-//! A swap that fails for one account rolls back, is logged and leaves that account on native, and
-//! the migration completes. `pre_upgrade` rejects a missing PGAS asset and `post_upgrade` rejects
-//! any account left on native, so `try-runtime` reports both. The pallet's `try_state` hook runs
+//! A swap that fails rolls back and is logged. For the pallet account, which holds the code
+//! deposits, the step fails with [`SteppedMigrationError::Failed`]: completing would leave the
+//! code deposits on native without rows, and `remove_code` would refund nothing.
+//! `pallet_migrations` rolls back only the failing step. A later run finds the rows phase 1
+//! rebuilt in earlier steps and reconciles against them: native whose rows the failing step had
+//! rebuilt has no row then and is converted to PGAS. For a contract or delegated account the swap
+//! leaves that account on native and the migration continues. `pre_upgrade` rejects a state
+//! the first step fails on and `post_upgrade` rejects any account left on native, so `try-runtime`
+//! reports both. The pallet's `try_state` hook runs
 //! `Migration::check_native_deposits` at the in-code storage version: it fails while the pallet
 //! account or a delegated account holds native that no row records, which is the case from the
 //! moment a PGAS `Deposit` is configured on a chain with code uploaded or delegations set before
@@ -92,6 +100,7 @@
 //!     crate::migrations::native_to_pgas::Migration::swap_unrecorded_native
 //! [`Migration::id`]: crate::migrations::native_to_pgas::Migration::id
 //! [`RowSum`]: crate::migrations::native_to_pgas::RowSum
+//! [`Deposit::probe_pgas_mint`]: crate::Deposit::probe_pgas_mint
 
 use crate::{
 	AccountInfoOf, BalanceOf, CodeInfoOf, Config, HoldReason, LOG_TARGET, NativeDepositOf, Pallet,
@@ -106,7 +115,10 @@ use frame_support::{
 };
 use scale_info::TypeInfo;
 use sp_core::{H160, H256};
-use sp_runtime::traits::{Get, Saturating, Zero};
+use sp_runtime::{
+	DispatchError, DispatchResult,
+	traits::{Get, Saturating, Zero},
+};
 
 extern crate alloc;
 
@@ -219,7 +231,7 @@ impl<T: Config> SteppedMigration for Migration<T> {
 			if meter.try_consume(Self::iteration_weight(&cursor)).is_err() {
 				break;
 			}
-			cursor = Self::step_once(cursor);
+			cursor = Self::step_once(cursor)?;
 			if cursor.is_none() {
 				break;
 			}
@@ -296,7 +308,7 @@ impl<T: Config> Migration<T> {
 	/// Why the migration cannot run on the current state, if it cannot.
 	///
 	/// It runs only at the in-code storage version, with a `Deposit` that supports PGAS, and when
-	/// the PGAS asset exists.
+	/// [`Deposit::probe_pgas_mint`] can mint PGAS into the pallet account.
 	fn ensure_runnable() -> Result<(), &'static str> {
 		let on_chain = Pallet::<T>::on_chain_storage_version();
 		let in_code = Pallet::<T>::in_code_storage_version();
@@ -310,8 +322,9 @@ impl<T: Config> Migration<T> {
 		if !T::Deposit::SUPPORTS_PGAS {
 			return Err("`Config::Deposit` does not support PGAS");
 		}
-		if !T::Deposit::pgas_asset_exists() {
-			return Err("the PGAS asset is not registered");
+		if let Err(err) = T::Deposit::probe_pgas_mint(&Pallet::<T>::account_id()) {
+			log::error!(target: LOG_TARGET, "native_to_pgas: PGAS mint probe failed: {err:?}");
+			return Err("PGAS cannot be minted into the pallet account");
 		}
 		Ok(())
 	}
@@ -332,12 +345,13 @@ impl<T: Config> Migration<T> {
 	/// The weight of the next iteration from `cursor`.
 	///
 	/// The first iteration also decides between rebuilding and reconciling the code deposits,
-	/// which takes three reads, before it does the first code entry. The PGAS asset check of the
-	/// first step takes one more.
+	/// which takes three reads, before it does the first code entry. The PGAS mint probe of the
+	/// first step takes three more: the asset, the pallet account's asset account and its system
+	/// account. The probe's writes are rolled back.
 	fn iteration_weight(cursor: &Option<CursorOf<T>>) -> Weight {
 		match cursor {
 			None => <T as Config>::WeightInfo::native_to_pgas_code_step()
-				.saturating_add(T::DbWeight::get().reads(4)),
+				.saturating_add(T::DbWeight::get().reads(6)),
 			Some(Cursor::CodeUpload(_)) => <T as Config>::WeightInfo::native_to_pgas_code_step(),
 			Some(Cursor::Contract(_)) => <T as Config>::WeightInfo::native_to_pgas_account_step(),
 			Some(Cursor::CodeRows(sum)) | Some(Cursor::ContractRows(_, sum)) if sum.complete => {
@@ -556,8 +570,15 @@ impl<T: Config> Migration<T> {
 
 	/// Run a single iteration of the migration's inner loop, returning the next cursor or
 	/// `None` if the migration is complete.
-	fn step_once(cursor: Option<CursorOf<T>>) -> Option<CursorOf<T>> {
-		match cursor {
+	///
+	/// A failed swap of the pallet account fails the migration with
+	/// [`SteppedMigrationError::Failed`]. A failed swap of a contract or delegated account was
+	/// logged by [`Self::swap_unrecorded_native`] and the migration continues with the next
+	/// account.
+	fn step_once(
+		cursor: Option<CursorOf<T>>,
+	) -> Result<Option<CursorOf<T>>, SteppedMigrationError> {
+		Ok(match cursor {
 			None if Self::code_deposits_need_reconcile() => Some(Cursor::CodeRows(RowSum::new())),
 			None => Self::step_1_code_upload(None),
 			Some(Cursor::CodeUpload(last)) => Self::step_1_code_upload(Some(last)),
@@ -567,8 +588,9 @@ impl<T: Config> Migration<T> {
 					&Pallet::<T>::account_id(),
 					sum,
 				) {
-					Some(sum) => Cursor::CodeRows(sum),
-					None => Cursor::Contract(None),
+					Ok(Some(sum)) => Cursor::CodeRows(sum),
+					Ok(None) => Cursor::Contract(None),
+					Err(_) => return Err(SteppedMigrationError::Failed),
 				},
 			),
 			Some(Cursor::Contract(last)) => Self::step_2_account(last),
@@ -578,24 +600,26 @@ impl<T: Config> Migration<T> {
 					&T::AddressMapper::to_account_id(&address),
 					sum,
 				) {
-					Some(sum) => Cursor::ContractRows(address, sum),
-					None => Cursor::Contract(Some(address)),
+					Ok(Some(sum)) => Cursor::ContractRows(address, sum),
+					Ok(None) | Err(_) => Cursor::Contract(Some(address)),
 				},
 			),
-		}
+		})
 	}
 
 	/// One reconcile iteration for `who`'s `reason` hold: sum the next [`NativeDepositOf`] row
 	/// into `sum`, or once none is left, swap. Returns the sum to continue with, or `None` once
 	/// the swap is done.
+	///
+	/// Fails only when the swap fails ([`Self::swap_unrecorded_native`]).
 	pub fn reconcile_once(
 		reason: HoldReason,
 		who: &T::AccountId,
 		mut sum: RowSum<T::AccountId, BalanceOf<T>>,
-	) -> Option<RowSum<T::AccountId, BalanceOf<T>>> {
+	) -> Result<Option<RowSum<T::AccountId, BalanceOf<T>>>, DispatchError> {
 		if sum.complete {
-			Self::swap_unrecorded_native(reason, who, sum.owed);
-			return None;
+			Self::swap_unrecorded_native(reason, who, sum.owed)?;
+			return Ok(None);
 		}
 
 		let mut rows = match &sum.last_payer {
@@ -612,7 +636,7 @@ impl<T: Config> Migration<T> {
 			},
 			None => sum.complete = true,
 		}
-		Some(sum)
+		Ok(Some(sum))
 	}
 
 	/// Swap the part of `who`'s native hold under `reason` that `owed_native`, the sum of its
@@ -620,8 +644,8 @@ impl<T: Config> Migration<T> {
 	///
 	/// The rows were written by `PGasDeposit` for native paid after it was configured, and
 	/// `refund_on_hold` refunds them from the native hold with `Precision::Exact`; swapping that
-	/// native would leave those payers unable to be refunded. A failed swap rolls back and is
-	/// logged, leaving `who` on native; `post_upgrade` reports it.
+	/// native would leave those payers unable to be refunded. A failed swap rolls back, is
+	/// logged and is returned, leaving `who` on native.
 	///
 	/// `who` is given the PGAS existential deposit, frozen, unless it already has it. With nothing
 	/// to swap and the deposit in place, nothing is written.
@@ -629,7 +653,7 @@ impl<T: Config> Migration<T> {
 		reason: HoldReason,
 		who: &T::AccountId,
 		owed_native: BalanceOf<T>,
-	) {
+	) -> DispatchResult {
 		let held = T::Currency::balance_on_hold(&reason.into(), who);
 		if owed_native > held {
 			log::warn!(
@@ -639,13 +663,13 @@ impl<T: Config> Migration<T> {
 			);
 		}
 		let to_swap = held.saturating_sub(owed_native);
-		if let Err(err) = T::Deposit::migrate_native_to_pgas(reason, who, to_swap) {
+		T::Deposit::migrate_native_to_pgas(reason, who, to_swap).inspect_err(|err| {
 			log::error!(
 				target: LOG_TARGET,
 				"native_to_pgas: failed to migrate native -> PGAS {reason:?} deposit of {who:?}: \
 				 {err:?}",
-			);
-		}
+			)
+		})
 	}
 
 	/// Phase 1 without rows: credit the deposit of the next `CodeInfoOf` entry to its owner in

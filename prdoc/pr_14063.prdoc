@@ -89,13 +89,22 @@ doc:
       version. Its id is the fixed 32 bytes `pallet-revive-mbm-native-to-pgas`.
     - Its first step fails with `SteppedMigrationError::Failed`, converting nothing, when the
       on-chain storage version is not the in-code one, when `Deposit` does not support PGAS, or
-      when the PGAS asset does not exist. `pallet_migrations` then does not record it as
-      completed, and the runtime's `FailedMigrationHandler` decides what happens next. With
-      `FreezeChainOnFailedMigration`, as on asset-hub-westend, the migrations stay stuck, blocks
-      only include inherents, and root has to reset the cursor with
-      `pallet_migrations::force_set_cursor`.
-    - A swap that fails for one account rolls back, is logged and leaves that account on native.
-      The migration still completes.
+      when PGAS cannot be minted into the pallet account. The step mints the PGAS minimum
+      balance into the pallet account in a storage transaction it always rolls back. This fails
+      when the PGAS asset does not exist, is frozen or is being destroyed. `pallet_migrations`
+      then does not record it as completed, and the runtime's `FailedMigrationHandler` decides
+      what happens next. With `FreezeChainOnFailedMigration`, as on asset-hub-westend, the
+      migrations stay stuck, blocks only include inherents, and root has to reset the cursor
+      with `pallet_migrations::force_set_cursor`.
+    - A failed swap rolls back and is logged.
+      - For the pallet account, which holds the code deposits, the migration fails with
+        `SteppedMigrationError::Failed`. Completing would leave code deposits on native without
+        `NativeDepositOf` rows, and `remove_code` would refund nothing for them. Only the
+        failing step is rolled back. A new run after the cause is removed reconciles against
+        the rows that earlier steps rebuilt. Native whose rows the failing step had rebuilt has
+        no row then and is converted to PGAS.
+      - For a contract or delegated account, that account stays on native and the migration
+        continues.
     - It is safe to run again. A later run converts only native that no row covers and freezes
       the PGAS existential deposit where it is missing. On the state a completed run leaves, it
       writes nothing. `pallet_migrations` records a completed migration in `Historic` and skips
@@ -117,9 +126,10 @@ doc:
         `PGasDeposit` needs none of these roles: it mints, holds and freezes through the
         `fungibles` traits. The roles can mint PGAS, freeze or block accounts and destroy the
         asset.
-      - Keep it live. The migration checks only that the asset exists. With a frozen asset or
-        one being destroyed, every swap fails and the migration completes with those deposits
-        in native.
+      - Keep it live. With an asset that is frozen or being destroyed, the first step fails.
+      - Do not freeze or block the pallet account in the asset. A blocked account fails the
+        first step. A frozen one fails the swap of code deposits that have no row, which fails
+        the migration.
       - `PGasDeposit` mints and freezes the minimum balance in every new contract. The migration
         freezes it in every account it reconciles that has no such freeze, and mints it first
         only when the account's PGAS balance is below it.
