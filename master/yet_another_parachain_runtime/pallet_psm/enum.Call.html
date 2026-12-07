@@ -220,7 +220,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <p>Must be <code>Signed</code> by the user performing the swap.</p>
 <h5 id="details"><a class="doc-anchor" href="#details">§</a>Details</h5>
 <p>Transfers <code>external_amount</code> of <code>external_asset</code> from the caller to the
-<code>internal_asset</code>’s PSM reserve account, then mints <code>internal_asset</code> to the
+<code>internal_asset</code>’s PSM reserve account and mints <code>internal_asset</code> to the
 caller minus the minting fee. The fee is calculated using ceiling rounding
 (<code>mul_ceil</code>), ensuring the protocol never undercharges. The fee is
 transferred to <a href="struct.PsmInfo.html#structfield.fee_destination" title="field yet_another_parachain_runtime::pallet_psm::PsmInfo::fee_destination"><code>PsmInfo::fee_destination</code></a> of the targeted instance, and waived
@@ -257,7 +257,7 @@ rounds to zero; swap would transfer nothing.</li>
 <h5 id="details-1"><a class="doc-anchor" href="#details-1">§</a>Details</h5>
 <p>Burns <code>internal_amount</code> of <code>internal_asset</code> from the caller minus fee (transferred
 to the instance’s <a href="struct.PsmInfo.html#structfield.fee_destination" title="field yet_another_parachain_runtime::pallet_psm::PsmInfo::fee_destination"><code>PsmInfo::fee_destination</code></a>, or waived if that account cannot
-receive it), then transfers the resulting amount in <code>external_asset</code> from the PSM
+receive it) and transfers the resulting amount in <code>external_asset</code> from the PSM
 reserve to the caller. The fee is
 calculated using ceiling rounding (<code>mul_ceil</code>), ensuring the protocol never
 undercharges. Redemptions use the decimals snapshotted when the PSM/external pair

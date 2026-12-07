@@ -158,7 +158,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <p>Must be <code>Signed</code> by the user performing the swap.</p>
 <h3 id="details"><a class="doc-anchor" href="#details">§</a>Details</h3>
 <p>Transfers <code>external_amount</code> of <code>external_asset</code> from the caller to the
-<code>internal_asset</code>’s PSM reserve account, then mints <code>internal_asset</code> to the
+<code>internal_asset</code>’s PSM reserve account and mints <code>internal_asset</code> to the
 caller minus the minting fee. The fee is calculated using ceiling rounding
 (<code>mul_ceil</code>), ensuring the protocol never undercharges. The fee is
 transferred to <a href="../struct.PsmInfo.html#structfield.fee_destination" title="field pallet_psm::pallet::PsmInfo::fee_destination"><code>PsmInfo::fee_destination</code></a> of the targeted instance, and waived
