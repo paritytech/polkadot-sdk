@@ -7817,11 +7817,12 @@ mod benchmarks {
 		}
 	}
 
-	/// One iteration of v6: add the provider reference of the pallet to one contract account.
+	/// One iteration of v6: add the provider and the consumer reference of the pallet to one
+	/// contract account.
 	///
 	/// Seeds two contracts with the longest trie id, each account held by its existential deposit
-	/// and a consumer reference, and primes the cursor with the first, so the benched iteration
-	/// takes the path from a cursor.
+	/// alone and without a consumer reference, so the benched row takes both references. Primes
+	/// the cursor with the first, so the benched iteration takes the path from a cursor.
 	#[benchmark]
 	fn v6_account_info_step() -> Result<(), BenchmarkError> {
 		use crate::migrations::v6;
@@ -7845,7 +7846,6 @@ mod benchmarks {
 			);
 			let account = T::AddressMapper::to_account_id(&address);
 			T::Currency::mint_into(&account, Pallet::<T>::min_balance())?;
-			frame_system::Pallet::<T>::inc_consumers(&account)?;
 		}
 		let first = v6::Unchecked::<T>::step_once(None)
 			.map_err(|_| BenchmarkError::Stop("a row does not decode"))?
@@ -7859,6 +7859,7 @@ mod benchmarks {
 		for address in addresses {
 			let account = T::AddressMapper::to_account_id(&address);
 			assert_eq!(frame_system::Pallet::<T>::providers(&account), 2, "provider added");
+			assert_eq!(frame_system::Pallet::<T>::consumers(&account), 1, "consumer added");
 		}
 		Ok(())
 	}

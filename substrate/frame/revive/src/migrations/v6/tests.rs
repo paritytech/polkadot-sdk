@@ -20,7 +20,8 @@
 //! The contracts are deployed through the pallet and then given the references and the balance
 //! of a contract account at storage version 5: the existential deposit (ED) minted into the
 //! account, a consumer reference of the pallet and no provider reference of the pallet. The ED of
-//! a contract is deactivated, the ED of a pre-compile is not.
+//! a contract is deactivated, the ED of a pre-compile is not. A contract built by the genesis
+//! config at storage version 5 has its ED and no reference of the pallet at all.
 
 use super::{Migration, Unchecked};
 use crate::{
@@ -102,6 +103,20 @@ fn contract_at_version_five(origin: AccountId32) -> Contract<Test> {
 		.origin(crate::tests::RuntimeOrigin::signed(origin))
 		.build_and_unwrap_contract();
 	to_version_five(&contract.account_id, true);
+	contract
+}
+
+/// Deploy a contract from BOB, at an address of its own salt, and give its account the state of a
+/// contract that the genesis config built at storage version 5: the ED, which provides for the
+/// account, and no consumer reference.
+fn genesis_contract_at_version_five() -> Contract<Test> {
+	let (code, _) = compile_module("dummy").unwrap();
+	let contract = builder::bare_instantiate(Code::Upload(code))
+		.origin(crate::tests::RuntimeOrigin::signed(BOB))
+		.salt(Some([0x6e; 32]))
+		.build_and_unwrap_contract();
+	to_version_five(&contract.account_id, false);
+	System::dec_consumers(&contract.account_id);
 	contract
 }
 
@@ -247,6 +262,57 @@ fn adds_a_provider_to_a_precompile_account() {
 	});
 }
 
+/// The account of a contract built by the genesis config holds its ED and no reference of the
+/// pallet. It gets both the provider and the consumer reference. Its ED, the balance the contract
+/// sees and the issuance do not change.
+#[test]
+fn adds_both_references_to_a_genesis_contract_account() {
+	ext().execute_with(|| {
+		let Contract { addr, account_id: account } = genesis_contract_at_version_five();
+		assert_eq!(refs(&account), Refs { providers: 1, consumers: 0 });
+		let (issuance_before, balance_before) = (issuance(), evm_balance(&addr));
+
+		run();
+
+		assert_eq!(refs(&account), Refs { providers: 2, consumers: 1 });
+		assert_eq!(Balances::total_balance(&account), ED, "the ED stays");
+		assert_eq!(evm_balance(&addr), balance_before);
+		assert_eq!(issuance(), issuance_before);
+	});
+}
+
+/// The account of a pre-compile without a consumer reference, as it is when the account existed
+/// before the pre-compile stored its contract info, gets both references.
+#[test]
+fn adds_both_references_to_a_precompile_account_without_a_consumer() {
+	ext().execute_with(|| {
+		let (address, account) = precompile_at_version_five();
+		System::dec_consumers(&account);
+		assert_eq!(refs(&account), Refs { providers: 1, consumers: 0 });
+		let balance_before = evm_balance(&address);
+
+		run();
+
+		assert_eq!(refs(&account), Refs { providers: 2, consumers: 1 });
+		assert_eq!(evm_balance(&address), balance_before);
+	});
+}
+
+/// An account with consumer references besides the one of the pallet keeps their number: it
+/// takes no consumer reference.
+#[test]
+fn keeps_the_consumer_count_of_an_account_with_consumers() {
+	ext().execute_with(|| {
+		let Contract { account_id: account, .. } = contract_at_version_five(BOB);
+		assert_ok!(System::inc_consumers(&account));
+		assert_eq!(refs(&account), Refs { providers: 1, consumers: 2 });
+
+		run();
+
+		assert_eq!(refs(&account), Refs { providers: 2, consumers: 2 });
+	});
+}
+
 /// Rows of plain and delegated EOAs are visited and left alone, and so are their accounts.
 #[test]
 fn leaves_eoa_accounts_alone() {
@@ -357,19 +423,21 @@ fn runs_only_at_storage_version_five() {
 }
 
 /// `pre_upgrade` and `post_upgrade` of `Migration` pass around a full run from version 5 over a
-/// contract, a contract with a hold and a pre-compile.
+/// contract, a contract with a hold, a contract built by the genesis config and a pre-compile.
 #[cfg(feature = "try-runtime")]
 #[test]
 fn pre_and_post_upgrade_pass_through_the_version_check() {
 	ext().execute_with(|| {
 		contract_at_version_five(BOB);
 		contract_at_version_five(ALICE);
+		let genesis = genesis_contract_at_version_five();
 		precompile_at_version_five();
 
 		let state = Migration::<Test>::pre_upgrade().unwrap();
 		assert_eq!(run_wrapped(), Ok(None));
 		assert_eq!(Migration::<Test>::post_upgrade(state), Ok(()));
 		assert_eq!(Pallet::<Test>::on_chain_storage_version(), 6);
+		assert_eq!(refs(&genesis.account_id), Refs { providers: 2, consumers: 1 });
 	});
 }
 
@@ -385,9 +453,9 @@ fn pre_upgrade_rejects_a_row_that_does_not_decode() {
 	});
 }
 
-/// `post_upgrade` fails when a contract account did not get its provider reference, when the
-/// balance a contract sees changed, when the issuance changed and when the number of contract
-/// accounts changed.
+/// `post_upgrade` fails when a contract account did not get its provider reference, when its
+/// consumer references changed, when the balance a contract sees changed, when the issuance
+/// changed and when the number of contract accounts changed.
 #[cfg(feature = "try-runtime")]
 #[test]
 fn post_upgrade_checks_every_contract_account() {
@@ -404,6 +472,13 @@ fn post_upgrade_checks_every_contract_account() {
 			Err("v6: a contract account is not converted as expected".into()),
 		);
 		System::inc_providers(&account);
+
+		System::dec_consumers(&account);
+		assert_eq!(
+			post_upgrade(state.clone()),
+			Err("v6: a contract account is not converted as expected".into()),
+		);
+		assert_ok!(System::inc_consumers(&account));
 
 		assert_ok!(<Test as Config>::Currency::mint_into(&account, 1));
 		assert_eq!(

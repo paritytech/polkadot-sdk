@@ -3674,13 +3674,15 @@ mod remote_test {
 			run::<pallet_revive::migrations::v5::Migration<Runtime>>("v5")
 				.expect("v5 post_upgrade");
 			let issuance_before_v6 = (Balances::total_issuance(), Balances::active_issuance());
+			let without_consumer = contracts.iter().filter(|c| System::consumers(c) == 0).count();
 			run::<pallet_revive::migrations::v6::Migration<Runtime>>("v6")
 				.expect("v6 post_upgrade");
 			println!(
-				"v6: contract accounts with two providers {} of {}; (total, active) issuance \
-				 {issuance_before_v6:?} -> {:?}",
+				"v6: contract accounts with two providers {} of {}; {without_consumer} took a \
+				 consumer, {} have one now; (total, active) issuance {issuance_before_v6:?} -> {:?}",
 				contracts.iter().filter(|c| System::providers(c) >= 2).count(),
 				contracts.len(),
+				contracts.iter().filter(|c| System::consumers(c) >= 1).count(),
 				(Balances::total_issuance(), Balances::active_issuance()),
 			);
 			let post = run::<native_to_pgas::Migration<Runtime>>("native_to_pgas");

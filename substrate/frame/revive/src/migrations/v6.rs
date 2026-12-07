@@ -17,7 +17,8 @@
 
 //! # Multi-Block Migration v6
 //!
-//! Adds the provider reference of the pallet to the account of every contract.
+//! Adds the provider reference of the pallet to the account of every contract, and its consumer
+//! reference where the account has none.
 //!
 //! From storage version 6 on, the pallet holds a provider and a consumer reference on the account
 //! of every contract, and on the account of every pre-compile with a contract info, from its
@@ -27,8 +28,12 @@
 //! calls again.
 //!
 //! v6 walks `AccountInfoOf`. For every row of type contract, which includes the contract info of a
-//! pre-compile, it adds one provider reference to the account. Rows of plain and EIP-7702
-//! delegated EOAs are left alone: the pallet holds no references on their accounts.
+//! pre-compile, it adds one provider reference to the account. If the account has no consumer
+//! reference, it adds one as well. That is the case of a contract built by the genesis config,
+//! and of a pre-compile whose account existed before its contract info was stored. An account
+//! with consumer references keeps their number, as the one of the pallet cannot be told apart
+//! from the others. Rows of plain and EIP-7702 delegated EOAs are left alone: the pallet holds no
+//! references on their accounts.
 //!
 //! v6 moves no balance. The ED stays on every account, and the total and the active issuance do
 //! not change. The balance a contract sees does not change either: it leaves the ED out whatever
@@ -61,8 +66,8 @@ use codec::{DecodeAll, Encode};
 
 extern crate alloc;
 
-/// Adds the provider reference of the pallet to every contract account, at on-chain storage
-/// version 5.
+/// Adds the provider reference of the pallet to every contract account, and its consumer
+/// reference where the account has none, at on-chain storage version 5.
 pub type Migration<T> = VersionedSteppedMigration<5, 6, Unchecked<T>, T>;
 
 /// The logic of [`Migration`], without the storage version check and write.
@@ -100,16 +105,17 @@ impl<T: Config> UncheckedSteppedMigration for Unchecked<T> {
 		let state = State::<T>::read()?;
 		log::info!(
 			target: LOG_TARGET,
-			"v6: {} contract accounts to convert, {} of them pre-compiles",
+			"v6: {} contract accounts to convert, {} of them pre-compiles, {} without a consumer",
 			state.accounts.len(),
 			state.precompiles,
+			state.accounts.iter().filter(|account| account.consumers == 0).count(),
 		);
 		Ok(state.encode())
 	}
 
 	/// Checks that every recorded account has exactly one more provider reference, the same
-	/// consumer references and at least one, and the same balance as a contract sees it, that no
-	/// contract account was added or removed, and that the total and active issuance are
+	/// consumer references or one where it had none, and the same balance as a contract sees it,
+	/// that no contract account was added or removed, and that the total and active issuance are
 	/// unchanged.
 	#[cfg(feature = "try-runtime")]
 	fn post_upgrade(state: Vec<u8>) -> Result<(), sp_runtime::TryRuntimeError> {
@@ -126,8 +132,15 @@ impl<T: Config> Unchecked<T> {
 	/// Visit the next `AccountInfoOf` row after `last`, returning its address, or `None` once no
 	/// row is left.
 	///
-	/// A row of type contract gets one provider reference on its account. Fails, writing nothing,
-	/// if the value of the row does not decode.
+	/// A row of type contract gets one provider reference on its account, and a consumer reference
+	/// if the account has none. An account with consumer references keeps their number: one of
+	/// them is taken to be the one of the pallet. Fails, writing nothing, if the value of the row
+	/// does not decode.
+	///
+	/// `inc_consumers` cannot fail here. It fails with `NoProviders` on an account without a
+	/// provider reference, and the account has just taken one. It fails with `TooManyConsumers`
+	/// on an account at the consumer limit, and the account has no consumer reference. An error
+	/// fails the step all the same.
 	pub fn step_once(last: Option<H160>) -> Result<Option<H160>, SteppedMigrationError> {
 		let mut addresses = match last {
 			Some(last) => AccountInfoOf::<T>::iter_keys_from_key(last),
@@ -141,7 +154,14 @@ impl<T: Config> Unchecked<T> {
 			SteppedMigrationError::Failed
 		})?;
 		if let AccountType::Contract(_) = info.account_type {
-			frame_system::Pallet::<T>::inc_providers(&T::AddressMapper::to_account_id(&address));
+			let account = T::AddressMapper::to_account_id(&address);
+			frame_system::Pallet::<T>::inc_providers(&account);
+			if frame_system::Pallet::<T>::consumers(&account) == 0 {
+				frame_system::Pallet::<T>::inc_consumers(&account).map_err(|err| {
+					log::error!(target: LOG_TARGET, "v6: no consumer reference on {address:?}: {err:?}");
+					SteppedMigrationError::Failed
+				})?;
+			}
 		}
 		Ok(Some(address))
 	}
@@ -273,6 +293,9 @@ mod checks {
 		}
 
 		/// Check `after`, read after the migration, against `self`, read before it.
+		///
+		/// Every contract account then has at least one provider and one consumer reference: one
+		/// provider more than before, and its consumers or one where it had none.
 		pub fn check(&self, after: &Self) -> Result<(), TryRuntimeError> {
 			if self.accounts.len() != after.accounts.len() {
 				log::error!(
@@ -287,7 +310,7 @@ mod checks {
 				let expected = Account::<T> {
 					address: before.address,
 					providers: before.providers.saturating_add(1),
-					consumers: before.consumers,
+					consumers: before.consumers.max(1),
 					balance: before.balance,
 					dust: before.dust,
 				};
@@ -307,14 +330,6 @@ mod checks {
 						expected.dust,
 					);
 					return Err("v6: a contract account is not converted as expected".into());
-				}
-				if after.consumers == 0 {
-					log::error!(
-						target: LOG_TARGET,
-						"v6: contract account {:?} has no consumer reference",
-						after.address,
-					);
-					return Err("v6: a contract account has no consumer reference".into());
 				}
 			}
 			if (after.total_issuance, after.active_issuance) !=
