@@ -267,14 +267,15 @@ impl<T: Config> Pallet<T> {
 	/// [`Self::create_inherent`]. This code is pulled out of [`Self::create_inherent`] so it can be
 	/// unit tested.
 	fn create_inherent_inner(data: &InherentData) -> Option<ParachainsInherentData<HeaderFor<T>>> {
-		let parachains_inherent_data = match data.get_data(&Self::INHERENT_IDENTIFIER) {
-			Ok(Some::<ParachainsInherentData<HeaderFor<T>>>(d)) => d,
-			Ok(None) => return None,
-			Err(_) => {
-				log::warn!(target: LOG_TARGET, "ParachainsInherentData failed to decode");
-				return None;
-			},
-		};
+		let parachains_inherent_data: ParachainsInherentData<HeaderFor<T>> =
+			match data.get_data(&Self::INHERENT_IDENTIFIER) {
+				Ok(Some(d)) => d,
+				Ok(None) => return None,
+				Err(_) => {
+					log::warn!(target: LOG_TARGET, "ParachainsInherentData failed to decode");
+					return None;
+				},
+			};
 		// `CheckWeight` also counts the current block size and the rest of the extrinsic against
 		// the block length.
 		let max_block_size = <T as frame_system::Config>::BlockLength::get()
