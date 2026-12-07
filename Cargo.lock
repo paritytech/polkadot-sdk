@@ -3139,7 +3139,7 @@ dependencies = [
  "sp-std 14.0.0",
  "sp-trie 29.0.0",
  "tracing",
- "trie-db 0.33.0",
+ "trie-db 0.34.0",
 ]
 
 [[package]]
@@ -5402,7 +5402,7 @@ dependencies = [
  "sp-version 29.0.0",
  "staging-xcm",
  "staging-xcm-builder",
- "trie-db 0.33.0",
+ "trie-db 0.34.0",
  "trie-standardmap",
 ]
 
@@ -26575,7 +26575,7 @@ dependencies = [
  "sp-trie 29.0.0",
  "thiserror 1.0.65",
  "tracing",
- "trie-db 0.33.0",
+ "trie-db 0.34.0",
 ]
 
 [[package]]
@@ -26766,7 +26766,7 @@ dependencies = [
  "thiserror 1.0.65",
  "tracing",
  "trie-bench",
- "trie-db 0.33.0",
+ "trie-db 0.34.0",
  "trie-root 0.19.0",
  "trie-standardmap",
 ]
@@ -27743,7 +27743,7 @@ dependencies = [
  "sp-runtime 31.0.1",
  "sp-state-machine 0.35.0",
  "sp-trie 29.0.0",
- "trie-db 0.33.0",
+ "trie-db 0.34.0",
 ]
 
 [[package]]
@@ -27823,7 +27823,7 @@ dependencies = [
  "substrate-test-runtime-client",
  "substrate-wasm-builder",
  "tracing",
- "trie-db 0.33.0",
+ "trie-db 0.34.0",
 ]
 
 [[package]]
@@ -29683,16 +29683,16 @@ dependencies = [
 
 [[package]]
 name = "trie-bench"
-version = "0.43.0"
+version = "0.44.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3aafc3eb1428edbf1ea0d72effdc1b6eb0512a2917cd3f7561efe0fbcc5a04d0"
+checksum = "d1aa579b39057bc4a2aa7a0b9c3749f306724aab8439e85e0444fa04548d1137"
 dependencies = [
  "criterion",
  "hash-db 0.17.0",
  "keccak-hasher",
  "memory-db 0.35.0",
  "parity-scale-codec",
- "trie-db 0.33.0",
+ "trie-db 0.34.0",
  "trie-root 0.19.0",
  "trie-standardmap",
 ]
@@ -29711,9 +29711,9 @@ dependencies = [
 
 [[package]]
 name = "trie-db"
-version = "0.33.0"
+version = "0.34.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fd8a7e7b10f4ca7f5659757b16f11c91df7c12a007907d7407e387e66dbd7d9a"
+checksum = "83024008e18236a464367834282e87016547494ac7794f7426d9f4652a31d2cb"
 dependencies = [
  "hash-db 0.17.0",
  "log",
