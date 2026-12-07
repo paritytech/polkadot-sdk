@@ -62,6 +62,50 @@ fn dust_account_removal_should_work() {
 }
 
 #[test]
+fn dust_removal_with_extra_provider_should_work() {
+	ExtBuilder::default().existential_deposit(100).build_and_execute_with(|| {
+		assert_ok!(Balances::force_set_balance(RawOrigin::Root.into(), 1, 1000));
+
+		// Account 2 is kept alive by a provider reference which doesn't come from balances.
+		System::inc_providers(&2);
+		assert_eq!(System::providers(&2), 1);
+
+		// Even though the account exists, it can't receive less than the existential deposit.
+		assert_noop!(
+			Balances::transfer_allow_death(Some(1).into(), 2, 99),
+			TokenError::BelowMinimum,
+		);
+		assert_eq!(Balances::free_balance(&2), 0);
+
+		assert_ok!(Balances::transfer_allow_death(Some(1).into(), 2, 500));
+		assert_eq!(Balances::free_balance(&2), 500);
+		assert_eq!(System::providers(&2), 2);
+
+		let issuance = Balances::total_issuance();
+		let _ = events();
+
+		// Account 2 sends such that it is left with less than the existential deposit: the
+		// remainder is dusted even though the account stays alive.
+		assert_ok!(Balances::transfer_allow_death(Some(2).into(), 3, 401));
+
+		assert_eq!(Balances::free_balance(&2), 0);
+		assert_eq!(Balances::total_balance(&2), 0);
+		assert_eq!(Balances::free_balance(&3), 401);
+		assert_eq!(Balances::total_issuance(), issuance - 99);
+		// Only the provider reference of balances is removed, the account is not reaped.
+		assert_eq!(System::providers(&2), 1);
+
+		let events = events();
+		assert!(
+			events.contains(&RuntimeEvent::Balances(Event::DustLost { account: 2, amount: 99 }))
+		);
+		assert!(
+			!events.contains(&RuntimeEvent::System(system::Event::KilledAccount { account: 2 }))
+		);
+	});
+}
+
+#[test]
 fn balance_transfer_works() {
 	ExtBuilder::default().build_and_execute_with(|| {
 		let _ = Balances::mint_into(&1, 111);
