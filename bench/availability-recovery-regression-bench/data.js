@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796595437129,
+  "lastUpdate": 1796623166515,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "serban@parity.io",
-            "name": "Serban Iorga",
-            "username": "serban300"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "75fa398d27fd995f1cffcf8eab9de0d6a4d6583a",
-          "message": "Cumulus test runtime: fix + cleanup (#12231)\n\nCloses https://github.com/paritytech/polkadot-sdk/issues/11991\nRelated to https://github.com/paritytech/polkadot-sdk/issues/11624 \n\nThis PR:\n\n- fixes the unincluded_segment_capacity for async backing flavors of the\ncumulus test runtime\n- cleans up the cumulus test runtime configs\n\n---------\n\nCo-authored-by: Iulian Barbu <14218860+iulianbarbu@users.noreply.github.com>",
-          "timestamp": "2026-06-04T06:10:25Z",
-          "tree_id": "dbcab6224cdc8cb65d6ce26280e2275bb98693dd",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/75fa398d27fd995f1cffcf8eab9de0d6a4d6583a"
-        },
-        "date": 1780561548041,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.1324440526333333,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.154287267933336,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-recovery",
             "value": 10.794568031500003,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "adel.prokurov@parity.io",
+            "name": "playX18",
+            "username": "playX18"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "bcaf7cdc45b853374dd1c11eafb5671fd01da35e",
+          "message": "statement-store: check one peer as a routing target in the initial sync (#14048)\n\nCloses https://github.com/paritytech/polkadot-sdk/issues/13980.\n\nThe initial sync built the full target list of every topic to see\nwhether the peer is a DHT routing target. Now there is\n`PeersTopology::is_routing_target` which can say that with one scan of\nthe peer index, and goes to slow-path of building the list only for a\nnon-replica peer closer to topic than local node.\n\nNot done as issue proposes which is build the list whenever the local\nnode is no replica of the topic, on 80 nodes this is 75% of the topics\nand it gets only ~1.13x faster, while asking about the peer directly\nmakes it 2.5x faster. ~~Benchmark on M5 Pro shows that one sync walk\n(one peer, 4096 topics, 80 nodes, replication factor 20) drops from 90ms\nto 35ms in `sync_walk` in peers_topology bench.~~ After also adding\nchange proposed by Andrei in\nhttps://github.com/paritytech/polkadot-sdk/pull/14048#pullrequestreview-6136055215\nwe get these numbers:\n\n| Benchmark | Before | Now | Speedup |\n|---|---|---|---|\n| `sync_walk/full_list` (8 peers × 4096 topics, 80 nodes) | 588 ms |\n96.5 ms | 6.1x |\n| `sync_walk/one_peer` | 209 ms | 61.2 ms | 3.4x |\n| `routing_targets/50` | 517 µs | 169 µs | 3.1x |\n| `routing_targets/200` | 658 µs | 166 µs | 4.0x |\n| `routing_targets/1000` | 1239 µs | 222 µs | 5.6x |",
+          "timestamp": "2026-12-07T04:27:52Z",
+          "tree_id": "d244f4660de6d8ea0b165cea376defa26649e5d0",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/bcaf7cdc45b853374dd1c11eafb5671fd01da35e"
+        },
+        "date": 1796623135437,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 10.87867241626667,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.13006486156666663,
             "unit": "seconds"
           }
         ]
