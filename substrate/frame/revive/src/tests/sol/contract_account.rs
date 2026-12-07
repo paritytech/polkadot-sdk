@@ -1877,7 +1877,7 @@ fn first_call_with_value_gives_a_precompile_the_references_of_a_contract(
 		assert_eq!(
 			refs(&account),
 			Refs { providers: 2, consumers: 1, sufficients: 0 },
-			"the pallet provides for and consumes the account, and the free balance provides for it",
+			"the pallet and the free balance provide for the account, the pallet consumes it",
 		);
 		assert_eq!(evm_balance(&precompile), VALUE);
 		assert!(ed_transferred(&ALICE, &account), "the ED comes from the origin");

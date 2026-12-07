@@ -179,11 +179,14 @@ fn evm_call_stipends_work_for_send_zero(run_call: fn(H160, Vec<u8>, U256) -> Exe
 
 /// A `transfer` gives its receiver no gas but the stipend, and here the existential deposit (ED)
 /// is worth far more than the stipend's gas. The frame that makes the `transfer` pays the ED of a
-/// receiver without native balance, also in an Ethereum transaction, so the receiver gets the
-/// value and keeps the stipend's gas for its code. A receiver that fails takes neither the value
-/// nor the ED.
-#[test]
-fn stipend_transfer_into_a_contract_without_native_balance_under_a_high_ed() {
+/// receiver without native balance, in a Substrate and in an Ethereum transaction, so the receiver
+/// gets the value and keeps the stipend's gas for its code. A receiver that fails takes neither
+/// the value nor the ED.
+/// `eth` selects the Ethereum transaction. The Substrate transaction has no deposit limit, so that
+/// the limit does not decide the outcome.
+#[test_case(false; "substrate tx")]
+#[test_case(true; "eth tx")]
+fn stipend_transfer_into_a_contract_without_native_balance_under_a_high_ed(eth: bool) {
 	const ED: u128 = 100_000_000;
 	let (code, _) = compile_module_with_type("StipendTest", FixtureType::Solc).unwrap();
 
@@ -211,11 +214,21 @@ fn stipend_transfer_into_a_contract_without_native_balance_under_a_high_ed() {
 			assert_eq!(free_balance(receiver), 0, "{receiver:?} holds no native balance");
 		}
 
-		let result = run_call_in_eth_tx(
-			addr,
-			StipendTest::testTransferCall {}.abi_encode(),
-			Pallet::<Test>::convert_native_to_evm(4u128),
-		);
+		let data = StipendTest::testTransferCall {}.abi_encode();
+		let value = Pallet::<Test>::convert_native_to_evm(4u128);
+		let result = if eth {
+			run_call_in_eth_tx(addr, data, value)
+		} else {
+			builder::bare_call(addr)
+				.data(data)
+				.evm_value(value)
+				.exec_config(Pallet::<Test>::substrate_call_exec_config())
+				.transaction_limits(TransactionLimits::WeightAndDeposit {
+					weight_limit: WEIGHT_LIMIT,
+					deposit_limit: u128::MAX,
+				})
+				.build_and_unwrap_result()
+		};
 
 		assert!(!result.did_revert());
 		for receiver in [&do_nothing_receiver, &simple_receiver] {

@@ -757,6 +757,10 @@ struct Frame<T: Config> {
 	code_address: H160,
 	/// The output of the last executed call frame.
 	last_frame_output: ExecReturnValue,
+	/// The frame runs a pre-compile with a contract info, and no contract info is stored for it
+	/// yet: [`Stack::new_frame`] created a new one. [`Stack::run`] then takes the references of
+	/// the pallet on the account of the pre-compile.
+	precompile_info_is_new: bool,
 	/// The contracts that were created during this call stack, and what their creation did to
 	/// their account.
 	contracts_created: BTreeMap<T::AccountId, CreatedAccount>,
@@ -1273,6 +1277,7 @@ where
 		// callee's delegation target, which is where the executed code (and therefore its
 		// immutable data) lives.
 		let mut delegate_code_target: Option<H160> = None;
+		let mut precompile_info_is_new = false;
 
 		let (account_id, contract_info, executable, delegate, entry_point) = match frame_args {
 			FrameArgs::Call { dest, cached_info, delegated_call } => {
@@ -1302,6 +1307,7 @@ where
 						if let Some(info) = info {
 							CachedContract::Cached(info)
 						} else {
+							precompile_info_is_new = true;
 							CachedContract::Cached(ContractInfo::new_for_precompile(&address))
 						}
 					},
@@ -1443,6 +1449,7 @@ where
 			read_only: call_protections.read_only,
 			stipend_limited: call_protections.stipend_limited,
 			last_frame_output: Default::default(),
+			precompile_info_is_new,
 			contracts_created: Default::default(),
 			ed_paid_by_origin: Default::default(),
 			contracts_to_be_destroyed: Default::default(),
@@ -1654,11 +1661,7 @@ where
 				}
 			}
 
-			if let Some(precompile) = executable.as_precompile() &&
-				precompile.has_contract_info() &&
-				frame.delegate.is_none() &&
-				!AccountInfo::<T>::is_contract(&T::AddressMapper::to_address(account_id))
-			{
+			if frame.precompile_info_is_new && frame.delegate.is_none() {
 				<System<T>>::inc_providers(account_id);
 				<System<T>>::inc_consumers(account_id)?;
 			}
