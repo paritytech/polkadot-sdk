@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796667976792,
+  "lastUpdate": 1796670563176,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -157355,6 +157355,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2711420300,
             "range": "± 21975955",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "dhiraj@parity.io",
+            "name": "Dhiraj Sah",
+            "username": "dhirajs0"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "d934f3331617236d4cbca2b5b69c52fa689c8734",
+          "message": "Clarify that scheduler priority never bypasses MaximumWeight (#14014)\n\nThe rustdoc of `schedule::HARD_DEADLINE` says tasks with priority `<=\n63` run in their requested block even if that exceeds `MaximumWeight`.\nThat hasn't been true since the bounded scheduler rewrite\n(paritytech/substrate#11649): priority only orders an agenda's tasks,\nand every dispatch is gated by the weight meter.\n\n- Rewrite the `HARD_DEADLINE` doc comment to match the current\nbehaviour.\n- Add `hard_deadline_priority_does_not_bypass_weight_limit`, a\nregression test showing tasks of priority 0 and 63 are postponed instead\nof exceeding the limit.\n\nNo runtime behaviour change.\n\n\n\n\nSupersedes #13321.\n\n---------\n\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-07T16:53:19Z",
+          "tree_id": "f2f7307e0731f8e299e11dc68ac2fc7c787462fd",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/d934f3331617236d4cbca2b5b69c52fa689c8734"
+        },
+        "date": 1796670523203,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19425260,
+            "range": "± 129667",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 19996168,
+            "range": "± 75364",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21067528,
+            "range": "± 68434",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 25381423,
+            "range": "± 130897",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 58167022,
+            "range": "± 536885",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 358252143,
+            "range": "± 3818154",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2410938328,
+            "range": "± 107969052",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 16765028,
+            "range": "± 77092",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 16875891,
+            "range": "± 62905",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 17652173,
+            "range": "± 156972",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22138650,
+            "range": "± 183419",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 59288052,
+            "range": "± 776658",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 350066875,
+            "range": "± 3898118",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2702408583,
+            "range": "± 21546168",
             "unit": "ns/iter"
           }
         ]
