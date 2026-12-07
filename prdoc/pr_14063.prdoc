@@ -7,7 +7,8 @@ doc:
     new migration `native_to_pgas`, outside the version sequence, for runtimes that configure
     `PGasDeposit`. `AccountInfoOf` and `NativeDepositOf` use `Blake2_128Concat`, like
     `System::Account`, and the new migration v5 moves their rows. While a multi-block migration
-    runs, the pallet refuses calls, instantiations, code upload and removal, and `set_code`.
+    runs, the pallet refuses calls, instantiations, code upload and removal, `set_code` and dry
+    runs. Dry runs are also refused while the on-chain storage version is below the in-code one.
 
     Storage version and migration order
 
@@ -186,8 +187,24 @@ doc:
     unless the runtime pauses `MessageQueue`. `native_to_pgas` relies on this: the rows cannot
     change while it runs.
 
-    Dry runs of calls and instantiations are still served, including those of the `call`,
-    `instantiate` and Ethereum dry-run runtime APIs. The `upload_code` runtime API is refused.
+    Dry runs are refused with `Error::MigrationsOngoing` while a multi-block migration runs and
+    while the on-chain storage version of the pallet is below the in-code one. The second case
+    covers the block that enacts the new runtime, before the multi-block migrations start. Until
+    v5 has moved a row, it reads as absent, so a dry run would return a result that looks valid:
+    a call that succeeds with empty output, a missed address collision, a gas estimate that is
+    too low.
+
+    - The `call` and `instantiate` runtime APIs return `Error::MigrationsOngoing` in the result.
+    - `eth_transact`, `eth_estimate_gas` and `trace_call` return `EthTransactError::Message`
+      naming `MigrationsOngoing`. With the prestate tracer, `trace_call` returns the state of the
+      accounts it watches, as for any failed dry run.
+    - The `upload_code` runtime API is refused.
+    - `code`, `balance`, `get_storage` and `get_storage_var_key` are served. They read a row
+      that v5 has not moved yet as absent: no code, `DoesntExist`, a balance without dust.
+    - No runtime API signature or wire type changes.
+
+    A runtime lists every versioned migration of the pallet. Until the on-chain storage version
+    reaches the in-code one, dry runs are refused.
 
     WeightInfo
 
@@ -209,10 +226,12 @@ doc:
     that builds a raw key for these maps by hand must rebuild it for the new layout.
 
     While the multi-block migrations run, the pallet refuses calls, instantiations, code upload
-    and removal, and `set_code` with `MigrationsOngoing`, including those sent by XCM. Dry runs
-    of calls and instantiations are still served. Until v5 has moved a row, dry runs and
-    runtime API reads look the row up under its new key, so an account or a native deposit can
-    read as absent until the migration completes.
+    and removal, and `set_code` with `MigrationsOngoing`, including those sent by XCM. Dry runs,
+    including `eth_call`, `eth_estimateGas` and `debug_traceCall` through the Ethereum RPC, are
+    refused with `MigrationsOngoing` from the block that enacts the upgrade until the
+    migrations have completed. Until v5 has moved a row, the `code`, `balance` and
+    `get_storage` runtime APIs look the row up under its new key, so an account can read as
+    absent until the migration completes.
 
     On Asset Hub Westend the upgrade creates the PGAS asset (id 80716583) if it does not exist,
     before the multi-block migrations start. An existing PGAS asset is left unchanged. The

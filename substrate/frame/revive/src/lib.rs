@@ -692,11 +692,19 @@ pub mod pallet {
 		/// The logs of the ethereum transaction would exceed
 		/// [`limits::MAX_RECEIPT_LOGS_BYTES`] in its receipt.
 		ReceiptTooLarge = 0x45,
-		/// A multi-block migration is running.
+		/// A multi-block migration is running, or a dry run found the pallet's storage not yet
+		/// migrated.
 		///
 		/// Calls, instantiations, code upload and removal and `set_code` are refused until it is
 		/// done, because a migration reads and rewrites deposits over several blocks and expects
 		/// them to stay as it found them.
+		///
+		/// Dry runs of calls, instantiations and Ethereum transactions are refused while a
+		/// multi-block migration is running or the on-chain storage version is below the in-code
+		/// one, because a row a migration has not moved yet reads as absent. The read-only
+		/// runtime APIs `code`, `balance`, `get_storage` and `get_storage_var_key` are served
+		/// during that time and read such a row as absent: no code, `DoesntExist`, a balance
+		/// without dust.
 		MigrationsOngoing = 0x46,
 		/// Benchmarking only error.
 		#[cfg(feature = "runtime-benchmarks")]
@@ -2264,11 +2272,8 @@ impl<T: Config> Pallet<T> {
 		data: Vec<u8>,
 		exec_config: &ExecConfig<T>,
 	) -> ContractResult<ExecReturnValue, BalanceOf<T>> {
-		if exec_config.is_dry_run.is_none() && Self::migrations_ongoing() {
-			return ContractResult {
-				result: Err(<Error<T>>::MigrationsOngoing.into()),
-				..Default::default()
-			};
+		if let Err(error) = Self::ensure_storage_migrated(exec_config.is_dry_run.is_some()) {
+			return ContractResult { result: Err(error), ..Default::default() };
 		}
 		let mut transaction_meter = match TransactionMeter::new(transaction_limits) {
 			Ok(transaction_meter) => transaction_meter,
@@ -2355,11 +2360,8 @@ impl<T: Config> Pallet<T> {
 		salt: Option<[u8; 32]>,
 		exec_config: &ExecConfig<T>,
 	) -> ContractResult<InstantiateReturnValue, BalanceOf<T>> {
-		if exec_config.is_dry_run.is_none() && Self::migrations_ongoing() {
-			return ContractResult {
-				result: Err(<Error<T>>::MigrationsOngoing.into()),
-				..Default::default()
-			};
+		if let Err(error) = Self::ensure_storage_migrated(exec_config.is_dry_run.is_some()) {
+			return ContractResult { result: Err(error), ..Default::default() };
 		}
 		let mut transaction_meter = match TransactionMeter::new(transaction_limits) {
 			Ok(transaction_meter) => transaction_meter,
@@ -2699,6 +2701,11 @@ impl<T: Config> Pallet<T> {
 	/// - `perform_balance_checks`: Whether the origin's balance is checked to cover the fees and
 	///   the transferred value.
 	/// - `state_overrides`: Optional state overrides to apply before executing the call.
+	///
+	/// Fails with a message naming [`Error::MigrationsOngoing`] while the pallet's storage is
+	/// being migrated. This covers `eth_transact`, `eth_estimate_gas` and `trace_call`. With the
+	/// prestate tracer, `trace_call` returns the state of the accounts it watches, as it does for
+	/// any dry run that fails.
 	pub fn dry_run_eth_transact(
 		mut tx: GenericTransaction,
 		timestamp_override: Option<MomentOf<T>>,
@@ -2710,6 +2717,9 @@ impl<T: Config> Pallet<T> {
 		CallOf<T>: SetWeightLimit,
 	{
 		log::debug!(target: LOG_TARGET, "dry_run_eth_transact: {tx:?}");
+
+		Self::ensure_storage_migrated(true)
+			.map_err(|err| EthTransactError::Message(format!("dry run refused: {err:?}")))?;
 
 		// The authorization deposits are charged to `tx.from`. Defaulting a missing `from` to the
 		// zero address would charge an unfunded account, so every authorization would be rolled
@@ -3504,6 +3514,28 @@ impl<T: Config> Pallet<T> {
 	/// `eth_call` processes before it calls `bare_call`.
 	fn ensure_no_migration_ongoing() -> DispatchResult {
 		ensure!(!Self::migrations_ongoing(), <Error<T>>::MigrationsOngoing);
+		Ok(())
+	}
+
+	/// Fail with [`Error::MigrationsOngoing`] while the pallet's storage is being migrated.
+	///
+	/// Every call is refused while a multi-block migration is running. A dry run is also refused
+	/// while the on-chain storage version is below the in-code one. That covers the block that
+	/// enacts new code: no migration cursor exists yet, but a row a migration has not moved reads
+	/// as absent, and a dry run would return a result that looks valid. A call that is not a dry
+	/// run does not read the storage version.
+	///
+	/// `code`, `balance`, `evm_balance`, `get_storage` and `get_storage_var_key` are not refused:
+	/// during that time they read such a row as absent, which gives no code, `DoesntExist` and a
+	/// balance without dust.
+	fn ensure_storage_migrated(dry_run: bool) -> DispatchResult {
+		use frame_support::traits::GetStorageVersion;
+
+		let behind = || Self::on_chain_storage_version() < Self::in_code_storage_version();
+		ensure!(
+			!Self::migrations_ongoing() && !(dry_run && behind()),
+			<Error<T>>::MigrationsOngoing
+		);
 		Ok(())
 	}
 
