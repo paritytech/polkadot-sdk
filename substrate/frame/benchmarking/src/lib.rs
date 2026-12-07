@@ -233,8 +233,9 @@ pub use v1::*;
 /// set otherwise.
 ///
 /// ```ignore
-/// #[benchmark(pov_mode = Measured {
-/// 	Whitelist: MaxEncodedLen,
+/// #[benchmark(pov_mode = MaxEncodedLen {
+/// 	// Skip the proof size estimate for this pallet.
+/// 	Whitelist: Ignored,
 /// 	// Use the measured size for this item only.
 /// 	Preimage::PreimageFor: Measured
 /// })]
