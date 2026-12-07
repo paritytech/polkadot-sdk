@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796663490341,
+  "lastUpdate": 1796671310796,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "82968568+miloskriz@users.noreply.github.com",
-            "name": "Milos Kriz",
-            "username": "miloskriz"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "b95ef390bb5b4c3025e244234373195e4d1c12ed",
-          "message": "Removal of IBP bootnodes (#12284)\n\nDear team, hello!\n\nPlease consider this Pull Request to remove all bootnodes from the\nInfrastructure Builders Programme (IBP) due to the shutdown of its\noperations (signaled in [referendum\n1891](https://polkadot.subsquare.io/referenda/1891))\n\nThese changes affect `polkadot`, `kusama` and `westend` relay and system\nchain chainspecs, as the `paseo` ones will be modified in their own\nrepository.\n\nMany thanks for the long standing partnership!\n\nBest regards!!\n\n**_Milos_**",
-          "timestamp": "2026-06-08T14:19:56Z",
-          "tree_id": "72a132169bca5618c8137ce26347a803dd5ef347",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/b95ef390bb5b4c3025e244234373195e4d1c12ed"
-        },
-        "date": 1780940176064,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.129182701333331,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.13303728470000004,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.12761118146666664,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "dhiraj@parity.io",
+            "name": "Dhiraj Sah",
+            "username": "dhirajs0"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "d934f3331617236d4cbca2b5b69c52fa689c8734",
+          "message": "Clarify that scheduler priority never bypasses MaximumWeight (#14014)\n\nThe rustdoc of `schedule::HARD_DEADLINE` says tasks with priority `<=\n63` run in their requested block even if that exceeds `MaximumWeight`.\nThat hasn't been true since the bounded scheduler rewrite\n(paritytech/substrate#11649): priority only orders an agenda's tasks,\nand every dispatch is gated by the weight meter.\n\n- Rewrite the `HARD_DEADLINE` doc comment to match the current\nbehaviour.\n- Add `hard_deadline_priority_does_not_bypass_weight_limit`, a\nregression test showing tasks of priority 0 and 63 are postponed instead\nof exceeding the limit.\n\nNo runtime behaviour change.\n\n\n\n\nSupersedes #13321.\n\n---------\n\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-07T16:53:19Z",
+          "tree_id": "f2f7307e0731f8e299e11dc68ac2fc7c787462fd",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/d934f3331617236d4cbca2b5b69c52fa689c8734"
+        },
+        "date": 1796671274987,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 11.068820658800004,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.1271640287333333,
             "unit": "seconds"
           }
         ]
