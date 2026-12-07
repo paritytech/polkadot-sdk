@@ -7672,6 +7672,7 @@ mod benchmarks {
 			&holder,
 			native_to_pgas::RowSum::new(),
 		)
+		.expect("summing a row does not swap")
 		.expect("a row is left to sum");
 
 		let next;
@@ -7680,7 +7681,7 @@ mod benchmarks {
 			next = native_to_pgas::Migration::<T>::reconcile_once(reason, &holder, sum);
 		}
 
-		assert!(next.is_some(), "the swap is still to come");
+		assert!(matches!(next, Ok(Some(_))), "the swap is still to come");
 		for i in 0..2 {
 			assert_eq!(
 				NativeDepositOf::<T>::get(&holder, &account::<T::AccountId>("payer", i, 0)),
@@ -7706,15 +7707,17 @@ mod benchmarks {
 		T::Currency::hold(&HoldReason::StorageDepositReserve.into(), &contract_account, deposit)
 			.unwrap();
 
+		let result;
 		#[block]
 		{
-			native_to_pgas::Migration::<T>::swap_unrecorded_native(
+			result = native_to_pgas::Migration::<T>::swap_unrecorded_native(
 				HoldReason::StorageDepositReserve,
 				&contract_account,
 				Zero::zero(),
 			);
 		}
 
+		assert_ok!(result);
 		if T::Deposit::SUPPORTS_PGAS {
 			assert_eq!(
 				T::Currency::balance_on_hold(

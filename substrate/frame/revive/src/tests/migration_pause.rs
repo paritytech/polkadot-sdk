@@ -16,24 +16,57 @@
 // limitations under the License.
 
 //! The pallet refuses calls, instantiations, code upload and removal and `set_code` while a
-//! multi-block migration is running.
+//! multi-block migration is running. It refuses dry runs also while the on-chain storage version
+//! is below the in-code one.
 
 use crate::{
-	AccountInfoOf, Code, CodeInfoOf, Config, Error, ExecConfig,
+	AccountInfoOf, Code, CodeInfoOf, Config, ContractAccessError, Error, EthTransactError,
+	ExecConfig, Pallet,
+	evm::GenericTransaction,
 	storage::AccountType,
-	test_utils::{ALICE, builder::Contract, deposit_limit},
+	test_utils::{ALICE, ALICE_ADDR, builder::Contract, deposit_limit},
 	tests::{Contracts, ExtBuilder, MigrationOngoing, RuntimeOrigin, Test, builder},
 };
-use frame_support::{assert_err_ignore_postinfo, assert_noop, assert_ok, traits::fungible::Mutate};
+use frame_support::{
+	assert_err_ignore_postinfo, assert_noop, assert_ok,
+	storage::{StoragePrefixedMap, unhashed},
+	traits::{StorageVersion, fungible::Mutate},
+};
 use pallet_revive_fixtures::compile_module;
+use sp_core::{H160, U256};
 
 fn assert_ongoing<R: core::fmt::Debug>(result: Result<R, sp_runtime::DispatchError>) {
 	assert_eq!(result.unwrap_err(), Error::<Test>::MigrationsOngoing.into());
 }
 
+/// Dry runs `addr` through the bare call and instantiate entry points and as an Ethereum
+/// transaction, and asserts that each is refused with [`Error::MigrationsOngoing`].
+fn assert_dry_runs_refused(addr: H160, binary: Vec<u8>) {
+	assert_ongoing(
+		builder::bare_call(addr)
+			.exec_config(ExecConfig::new_substrate_tx().with_dry_run(None))
+			.build()
+			.result,
+	);
+	assert_ongoing(
+		builder::bare_instantiate(Code::Upload(binary))
+			.salt(Some([9; 32]))
+			.exec_config(ExecConfig::new_substrate_tx().with_dry_run(None))
+			.build()
+			.result,
+	);
+	let tx = GenericTransaction { from: Some(ALICE_ADDR), to: Some(addr), ..Default::default() };
+	match Pallet::<Test>::dry_run_eth_transact(tx, None, true, None) {
+		Err(EthTransactError::Message(message)) => {
+			assert!(message.contains("MigrationsOngoing"), "{message}")
+		},
+		other => panic!("expected the dry run to be refused, got {other:?}"),
+	}
+}
+
 /// While a migration runs, calls and instantiations (dispatchables and bare entry points),
-/// Ethereum transactions and code management are refused and change nothing. A dry run commits
-/// nothing and is still served. Once the migration is done everything works again.
+/// Ethereum transactions, their dry runs and code management are refused and change nothing.
+/// Once the migration is done everything works again.
 #[test]
 fn state_changes_are_refused_while_migrations_run() {
 	let (binary, code_hash) = compile_module("dummy").unwrap();
@@ -106,14 +139,78 @@ fn state_changes_are_refused_while_migrations_run() {
 		assert!(CodeInfoOf::<Test>::contains_key(other_code_hash));
 		assert_eq!(contract_code_hash(), code_hash);
 
-		let dry_run = builder::bare_call(addr)
-			.exec_config(ExecConfig::new_substrate_tx().with_dry_run(None))
-			.build();
-		assert_ok!(dry_run.result);
+		assert_dry_runs_refused(addr, binary.clone());
 
 		MigrationOngoing::set(false);
 		assert_ok!(builder::bare_call(addr).build().result);
+		assert_ok!(
+			builder::bare_call(addr)
+				.exec_config(ExecConfig::new_substrate_tx().with_dry_run(None))
+				.build()
+				.result
+		);
 		assert_ok!(Contracts::remove_code(RuntimeOrigin::signed(ALICE), other_code_hash));
 		assert!(!CodeInfoOf::<Test>::contains_key(other_code_hash));
+	});
+}
+
+/// In the block that enacts new code no migration cursor exists yet, but the on-chain storage
+/// version is below the in-code one. Dry runs are refused, a call that is not a dry run is served
+/// as before. The read-only getters are served and read a row that a migration has not moved yet
+/// as absent.
+#[test]
+fn dry_runs_are_refused_below_the_in_code_storage_version() {
+	use frame_support::traits::GetStorageVersion;
+
+	let (binary, _) = compile_module("dummy").unwrap();
+
+	ExtBuilder::default().existential_deposit(100).build().execute_with(|| {
+		let _ = <Test as Config>::Currency::set_balance(&ALICE, 1_000_000);
+
+		let Contract { addr, .. } =
+			builder::bare_instantiate(Code::Upload(binary.clone())).build_and_unwrap_contract();
+		let dust: u32 = 7;
+		AccountInfoOf::<Test>::mutate(addr, |info| {
+			info.as_mut().expect("the contract was just instantiated").dust = dust
+		});
+		let code = Pallet::<Test>::code(&addr);
+		let balance = Pallet::<Test>::evm_balance(&addr);
+		assert!(!code.is_empty());
+		assert_eq!(Pallet::<Test>::get_storage(addr, [0; 32]), Ok(None));
+
+		let in_code = Pallet::<Test>::in_code_storage_version();
+		StorageVersion::new(4).put::<Pallet<Test>>();
+		assert!(!MigrationOngoing::get());
+
+		assert_dry_runs_refused(addr, binary.clone());
+		assert_ok!(builder::bare_call(addr).build().result);
+
+		let moved_key = AccountInfoOf::<Test>::hashed_key_for(addr);
+		let unmoved_key = [&AccountInfoOf::<Test>::final_prefix()[..], addr.as_bytes()].concat();
+		let row = unhashed::get_raw(&moved_key).expect("the contract has a row");
+		unhashed::kill(&moved_key);
+		unhashed::put_raw(&unmoved_key, &row);
+
+		assert!(Pallet::<Test>::code(&addr).is_empty());
+		assert_eq!(Pallet::<Test>::evm_balance(&addr), balance - U256::from(dust));
+		assert_eq!(
+			Pallet::<Test>::get_storage(addr, [0; 32]),
+			Err(ContractAccessError::DoesntExist)
+		);
+		assert_eq!(
+			Pallet::<Test>::get_storage_var_key(addr, vec![0; 32]),
+			Err(ContractAccessError::DoesntExist)
+		);
+
+		unhashed::kill(&unmoved_key);
+		unhashed::put_raw(&moved_key, &row);
+		in_code.put::<Pallet<Test>>();
+		assert_eq!(Pallet::<Test>::code(&addr), code);
+		assert_ok!(
+			builder::bare_call(addr)
+				.exec_config(ExecConfig::new_substrate_tx().with_dry_run(None))
+				.build()
+				.result
+		);
 	});
 }

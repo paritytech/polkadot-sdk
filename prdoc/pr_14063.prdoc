@@ -7,7 +7,9 @@ doc:
     new migration `native_to_pgas`, outside the version sequence, for runtimes that configure
     `PGasDeposit`. `AccountInfoOf` and `NativeDepositOf` use `Blake2_128Concat`, like
     `System::Account`, and the new migration v5 moves their rows. While a multi-block migration
-    runs, the pallet refuses calls, instantiations, code upload and removal, and `set_code`.
+    runs, the pallet refuses calls, instantiations, code upload and removal, `set_code` and the
+    dry runs of its runtime APIs. These dry runs are also refused while the on-chain storage
+    version is below the in-code one.
 
     Storage version and migration order
 
@@ -88,13 +90,22 @@ doc:
       version. Its id is the fixed 32 bytes `pallet-revive-mbm-native-to-pgas`.
     - Its first step fails with `SteppedMigrationError::Failed`, converting nothing, when the
       on-chain storage version is not the in-code one, when `Deposit` does not support PGAS, or
-      when the PGAS asset does not exist. `pallet_migrations` then does not record it as
-      completed, and the runtime's `FailedMigrationHandler` decides what happens next. With
+      when PGAS cannot be minted into the pallet account. The step mints the PGAS minimum
+      balance into the pallet account in a storage transaction it always rolls back. This fails,
+      for example, when the PGAS asset does not exist, is frozen or is being destroyed, or when
+      it blocks the pallet account. `pallet_migrations` then does not record it as completed,
+      and the runtime's `FailedMigrationHandler` decides what happens next. With
       `FreezeChainOnFailedMigration`, as on asset-hub-westend, the migrations stay stuck, blocks
       only include inherents, and root has to reset the cursor with
       `pallet_migrations::force_set_cursor`.
-    - A swap that fails for one account rolls back, is logged and leaves that account on native.
-      The migration still completes.
+    - A failed swap rolls back and is logged.
+      - For the pallet account, which holds the code deposits, the migration fails with
+        `SteppedMigrationError::Failed`. Completing would leave code deposits on native without
+        `NativeDepositOf` rows, and `remove_code` would refund nothing for them. The swap of the
+        pallet account runs in a step of its own, so only the swap is rolled back. A new run
+        after the cause is removed reconciles against the rows that earlier steps rebuilt.
+      - For a contract or delegated account, that account stays on native and the migration
+        continues.
     - It is safe to run again. A later run converts only native that no row covers and freezes
       the PGAS existential deposit where it is missing. On the state a completed run leaves, it
       writes nothing. `pallet_migrations` records a completed migration in `Historic` and skips
@@ -112,13 +123,18 @@ doc:
     - Register the PGAS asset, in the same upgrade at the latest. Without it the migration fails.
       - Create it with `force_create` from root. Asset Hub Westend uses a sufficient asset with
         minimum balance 1. A signed `create` always makes a non-sufficient asset.
+      - Use a sufficient asset, or make sure the pallet account already holds the asset before
+        the upgrade. Minting a non-sufficient asset into an account that does not hold it needs
+        a new consumer reference, and minting into the pallet account must not need one.
+        `pre_upgrade` runs the same mint probe as the first step.
       - Give its owner, issuer, admin and freezer to an account only governance controls.
         `PGasDeposit` needs none of these roles: it mints, holds and freezes through the
         `fungibles` traits. The roles can mint PGAS, freeze or block accounts and destroy the
         asset.
-      - Keep it live. The migration checks only that the asset exists. With a frozen asset or
-        one being destroyed, every swap fails and the migration completes with those deposits
-        in native.
+      - Keep it live. With an asset that is frozen or being destroyed, the first step fails.
+      - Do not freeze or block the pallet account in the asset. A blocked account fails the
+        first step. A frozen one fails the swap of code deposits that have no row, which fails
+        the migration.
       - `PGasDeposit` mints and freezes the minimum balance in every new contract. The migration
         freezes it in every account it reconciles that has no such freeze, and mints it first
         only when the account's PGAS balance is below it.
@@ -186,8 +202,25 @@ doc:
     unless the runtime pauses `MessageQueue`. `native_to_pgas` relies on this: the rows cannot
     change while it runs.
 
-    Dry runs of calls and instantiations are still served, including those of the `call`,
-    `instantiate` and Ethereum dry-run runtime APIs. The `upload_code` runtime API is refused.
+    The dry runs of the revive runtime APIs are refused with `Error::MigrationsOngoing` while a
+    multi-block migration runs and while the on-chain storage version of the pallet is below the
+    in-code one. The second case covers the block that enacts the new runtime, before the
+    multi-block migrations start. Until v5 has moved a row, it reads as absent, so a dry run
+    would return a result that looks valid: a call that succeeds with empty output, a missed
+    address collision, a gas estimate that is too low.
+
+    - The `call` and `instantiate` runtime APIs return `Error::MigrationsOngoing` in the result.
+    - `eth_transact`, `eth_estimate_gas` and `trace_call` return `EthTransactError::Message`
+      naming `MigrationsOngoing`. `trace_call` checks this before its tracer watches an account.
+    - The `upload_code` runtime API is refused while a multi-block migration runs.
+    - `xcm_runtime_apis::DryRunApi::dry_run_call` dispatches `Revive::call` as a transaction
+      does, so it is refused only while a multi-block migration runs.
+    - `code`, `balance`, `get_storage` and `get_storage_var_key` are served. They read a row
+      that v5 has not moved yet as absent: no code, `DoesntExist`, a balance without dust.
+    - No runtime API signature or wire type changes.
+
+    A runtime lists every versioned migration of the pallet. Until the on-chain storage version
+    reaches the in-code one, the dry runs of the revive runtime APIs are refused.
 
     WeightInfo
 
@@ -209,10 +242,12 @@ doc:
     that builds a raw key for these maps by hand must rebuild it for the new layout.
 
     While the multi-block migrations run, the pallet refuses calls, instantiations, code upload
-    and removal, and `set_code` with `MigrationsOngoing`, including those sent by XCM. Dry runs
-    of calls and instantiations are still served. Until v5 has moved a row, dry runs and
-    runtime API reads look the row up under its new key, so an account or a native deposit can
-    read as absent until the migration completes.
+    and removal, and `set_code` with `MigrationsOngoing`, including those sent by XCM. The dry
+    runs of the revive runtime APIs, including `eth_call`, `eth_estimateGas` and
+    `debug_traceCall` through the Ethereum RPC, are refused with `MigrationsOngoing` from the
+    block that enacts the upgrade until the migrations have completed. Until v5 has moved a
+    row, the `code`, `balance` and `get_storage` runtime APIs look the row up under its new
+    key, so an account can read as absent until the migration completes.
 
     On Asset Hub Westend the upgrade creates the PGAS asset (id 80716583) if it does not exist,
     before the multi-block migrations start. An existing PGAS asset is left unchanged. The

@@ -265,7 +265,8 @@ fn phase_one_resumes_across_blocks() {
 }
 
 /// If the PGAS mint fails (here: the PGAS asset is not registered), the native hold must stay
-/// in place. The migration only logs the error, so a partial swap would be committed.
+/// in place. The migration continues after a failed swap of a contract, so a partial swap would
+/// be committed.
 #[test]
 fn migrate_native_to_pgas_keeps_native_hold_when_pgas_mint_fails() {
 	use crate::{PGasDeposit, tests::PGasRefundPercent};
@@ -344,38 +345,205 @@ fn migrate_native_to_pgas_rolls_back_ed_when_native_burn_fails() {
 	});
 }
 
-/// A swap that fails for an account, here because the PGAS asset is being destroyed, rolls back
-/// and is logged: the migration completes, and every contract keeps its native storage deposit
-/// with no currency burned.
+/// With a PGAS asset that is frozen or being destroyed every swap would fail, so the first step
+/// fails, converting and recording nothing.
 #[test]
-fn completes_and_keeps_native_deposits_when_swaps_fail() {
-	new_test_ext().execute_with(|| {
-		pallet_assets::Asset::<Test>::mutate(PGasAssetId::get(), |details| {
-			details.as_mut().expect("the mock registers the PGAS asset").status =
-				pallet_assets::AssetStatus::Destroying;
-		});
+fn fails_with_a_frozen_or_destroying_pgas_asset() {
+	use pallet_assets::AssetStatus;
 
+	for status in [AssetStatus::Frozen, AssetStatus::Destroying] {
+		let case = format!("{status:?}");
+		new_test_ext().execute_with(|| {
+			seed_code_upload(H256::repeat_byte(0xCC), AccountId32::new([1; 32]), 300);
+			seed_contract(H160::repeat_byte(0x10), H256::repeat_byte(0xCC), 700);
+			pallet_assets::Asset::<Test>::mutate(PGasAssetId::get(), |details| {
+				details.as_mut().expect("the mock registers the PGAS asset").status = status;
+			});
+
+			let _guard = StorageNoopGuard::new();
+			assert_eq!(
+				Conversion::step(None, &mut WeightMeter::new()),
+				Err(SteppedMigrationError::Failed),
+				"{case}",
+			);
+		});
+	}
+}
+
+/// A pallet account the PGAS asset blocks cannot receive PGAS, so the first step fails,
+/// converting and recording nothing.
+#[test]
+fn fails_when_the_pgas_asset_blocks_the_pallet_account() {
+	use crate::test_utils::ALICE;
+	use frame_support::traits::tokens::fungibles::{Inspect as _, Mutate as _};
+
+	new_test_ext().execute_with(|| {
+		let pallet_account = Pallet::<Test>::account_id();
+		seed_code_upload(H256::repeat_byte(0xCC), AccountId32::new([1; 32]), 300);
+		seed_contract(H160::repeat_byte(0x10), H256::repeat_byte(0xCC), 700);
+		let pgas_ed = Assets::minimum_balance(PGasAssetId::get());
+		Assets::mint_into(PGasAssetId::get(), &pallet_account, pgas_ed).unwrap();
+		assert_ok!(Assets::block(RuntimeOrigin::signed(ALICE), PGasAssetId::get(), pallet_account));
+
+		let _guard = StorageNoopGuard::new();
+		assert_eq!(
+			Conversion::step(None, &mut WeightMeter::new()),
+			Err(SteppedMigrationError::Failed),
+		);
+	});
+}
+
+/// Freezes `who`'s PGAS account, minting the minimum balance first so the account exists. A
+/// frozen account can receive PGAS but cannot place it on hold.
+fn freeze_pgas_account(who: &AccountId32) {
+	use crate::test_utils::ALICE;
+	use frame_support::traits::tokens::fungibles::{Inspect as _, Mutate as _};
+
+	let pgas_ed = Assets::minimum_balance(PGasAssetId::get());
+	if Assets::balance(PGasAssetId::get(), who) < pgas_ed {
+		Assets::mint_into(PGasAssetId::get(), who, pgas_ed).unwrap();
+	}
+	assert_ok!(Assets::freeze(RuntimeOrigin::signed(ALICE), PGasAssetId::get(), who.clone()));
+}
+
+/// A failed swap of the pallet account fails the migration: completing would leave the code
+/// deposits on native without rows. The failing step is rolled back. Once the pallet account can
+/// take the hold again, a new run completes and converts the code deposits.
+#[test]
+fn fails_when_the_swap_of_the_code_deposits_fails() {
+	use crate::test_utils::ALICE;
+	use frame_support::traits::tokens::fungibles::InspectHold;
+
+	new_test_ext().execute_with(|| {
+		let pallet_account = Pallet::<Test>::account_id();
+		let owners = [1, 2, 3].map(|byte| AccountId32::new([byte; 32]));
+		seed_code_uploads_paid_in_both(&owners[0], &owners[1], &owners[2]);
+		freeze_pgas_account(&pallet_account);
+		let reason = HoldReason::CodeUploadDepositReserve;
+		let native_hold =
+			|| <Test as Config>::Currency::balance_on_hold(&reason.into(), &pallet_account);
+		let pgas_hold =
+			|| AssetsHolder::balance_on_hold(PGasAssetId::get(), &reason.into(), &pallet_account);
+		let total_issuance = <Test as Config>::Currency::total_issuance();
+
+		let cursor = Conversion::transactional_step(None, &mut WeightMeter::new())
+			.expect("a frozen account passes the PGAS mint probe");
+		assert!(matches!(&cursor, Some(Cursor::CodeRows(sum)) if sum.complete), "{cursor:?}");
+		assert_eq!(
+			Conversion::transactional_step(cursor, &mut WeightMeter::new()),
+			Err(SteppedMigrationError::Failed),
+		);
+		assert_eq!(native_hold(), 1_500);
+		assert_eq!(pgas_hold(), 400);
+		assert_eq!(<Test as Config>::Currency::total_issuance(), total_issuance);
+
+		assert_ok!(Assets::thaw(
+			RuntimeOrigin::signed(ALICE),
+			PGasAssetId::get(),
+			pallet_account.clone()
+		));
+		run_to_completion();
+
+		assert_eq!(native_hold(), 500);
+		assert_eq!(pgas_hold(), 1_400);
+		assert_eq!(total_issuance - <Test as Config>::Currency::total_issuance(), 1_000);
+	});
+}
+
+/// The swap of the code deposits runs in a step of its own, so when it fails after the rows were
+/// rebuilt, only the swap is rolled back and the rows stay. A new run reconciles against them,
+/// and the uploaders are still refunded in native.
+#[test]
+fn keeps_the_rebuilt_rows_when_the_swap_of_the_code_deposits_fails() {
+	use crate::test_utils::ALICE;
+	use frame_support::traits::tokens::fungibles::InspectHold;
+
+	new_test_ext().execute_with(|| {
+		let pallet_account = Pallet::<Test>::account_id();
+		let owners = [1, 2].map(|byte| AccountId32::new([byte; 32]));
+		for owner in &owners {
+			<Test as Config>::Currency::set_balance(owner, 1_000_000);
+		}
+		seed_code_upload(H256::repeat_byte(0xAA), owners[0].clone(), 1_000);
+		seed_code_upload(H256::repeat_byte(0xAB), owners[1].clone(), 500);
+		seed_code_upload(H256::repeat_byte(0xAC), pallet_account.clone(), 300);
+		freeze_pgas_account(&pallet_account);
+		let reason = HoldReason::CodeUploadDepositReserve;
+		let native_hold =
+			|| <Test as Config>::Currency::balance_on_hold(&reason.into(), &pallet_account);
+		let pgas_hold =
+			|| AssetsHolder::balance_on_hold(PGasAssetId::get(), &reason.into(), &pallet_account);
+		let rows = || {
+			assert_eq!(NativeDepositOf::<Test>::iter_prefix(&pallet_account).count(), 2);
+			owners.clone().map(|owner| NativeDepositOf::<Test>::get(&pallet_account, owner))
+		};
+
+		let cursor = Conversion::transactional_step(None, &mut WeightMeter::new())
+			.expect("rebuilding the rows does not swap");
+		assert!(matches!(&cursor, Some(Cursor::CodeRows(sum)) if sum.complete), "{cursor:?}");
+		assert_eq!(rows(), [1_000, 500]);
+		assert_eq!(
+			Conversion::transactional_step(cursor, &mut WeightMeter::new()),
+			Err(SteppedMigrationError::Failed),
+		);
+		assert_eq!(rows(), [1_000, 500]);
+		assert_eq!(native_hold(), 1_800);
+		assert_eq!(pgas_hold(), 0);
+
+		assert_ok!(Assets::thaw(
+			RuntimeOrigin::signed(ALICE),
+			PGasAssetId::get(),
+			pallet_account.clone()
+		));
+		run_to_completion();
+
+		assert_eq!(rows(), [1_000, 500]);
+		assert_eq!(native_hold(), 1_500);
+		assert_eq!(pgas_hold(), 300);
+		let free_before = owners.clone().map(|owner| <Test as Config>::Currency::balance(&owner));
+		for (owner, hash) in owners.iter().zip([0xAA, 0xAB].map(H256::repeat_byte)) {
+			assert_ok!(Pallet::<Test>::remove_code(RuntimeOrigin::signed(owner.clone()), hash));
+		}
+		assert_eq!(
+			owners.clone().map(|owner| <Test as Config>::Currency::balance(&owner)),
+			[free_before[0] + 1_000, free_before[1] + 500],
+		);
+	});
+}
+
+/// A failed swap of a contract rolls back and is logged, and the migration continues: the
+/// contract keeps its native storage deposit and the other contract is converted.
+#[test]
+fn completes_and_keeps_the_native_deposit_of_a_contract_whose_swap_fails() {
+	use frame_support::traits::tokens::fungibles::InspectHold;
+
+	new_test_ext().execute_with(|| {
 		let hash = H256::repeat_byte(0xCC);
 		seed_code_upload(hash, AccountId32::new([1; 32]), 0);
-		let c1 = H160::repeat_byte(0x10);
-		let c2 = H160::repeat_byte(0x20);
-		seed_contract(c1, hash, 700);
-		seed_contract(c2, hash, 1_300);
+		let failing = H160::repeat_byte(0x10);
+		let converted = H160::repeat_byte(0x20);
+		seed_contract(failing, hash, 700);
+		seed_contract(converted, hash, 1_300);
+		freeze_pgas_account(&<Test as Config>::AddressMapper::to_account_id(&failing));
 		let total_issuance = <Test as Config>::Currency::total_issuance();
 
 		run_to_completion();
 
-		for (address, deposit) in [(c1, 700), (c2, 1_300)] {
+		let reason = HoldReason::StorageDepositReserve;
+		for (address, native, pgas) in [(failing, 700, 0), (converted, 0, 1_300)] {
 			let contract = <Test as Config>::AddressMapper::to_account_id(&address);
 			assert_eq!(
-				<Test as Config>::Currency::balance_on_hold(
-					&HoldReason::StorageDepositReserve.into(),
-					&contract,
-				),
-				deposit,
+				<Test as Config>::Currency::balance_on_hold(&reason.into(), &contract),
+				native,
+				"{address:?}",
+			);
+			assert_eq!(
+				AssetsHolder::balance_on_hold(PGasAssetId::get(), &reason.into(), &contract),
+				pgas,
+				"{address:?}",
 			);
 		}
-		assert_eq!(<Test as Config>::Currency::total_issuance(), total_issuance);
+		assert_eq!(total_issuance - <Test as Config>::Currency::total_issuance(), 1_300);
 	});
 }
 
@@ -581,22 +749,30 @@ fn second_run_on_the_state_a_run_left_writes_nothing() {
 
 /// Runs the migration with `limit` per block until it completes and returns the number of blocks
 /// and whether any block ended with a cursor for which `in_rows` holds. A block that does not
-/// complete the migration must end only because the next iteration does not fit.
+/// complete the migration must end because the next iteration does not fit, or because the swap
+/// of the code deposits runs in a step of its own.
 fn run_with_limit(limit: Weight, in_rows: impl Fn(&CursorOf<Test>) -> bool) -> (u32, bool) {
+	let swaps_code = |cursor: &Option<CursorOf<Test>>| match cursor {
+		Some(Cursor::CodeRows(sum)) => sum.complete,
+		_ => false,
+	};
 	let mut cursor = None;
 	let (mut blocks, mut seen_rows) = (0, false);
 	loop {
 		blocks += 1;
 		let mut meter = WeightMeter::with_limit(limit);
+		let swapped_code = swaps_code(&cursor);
 		let next = Conversion::step(cursor, &mut meter).unwrap();
 		match next {
 			Some(next) => {
-				assert!(
-					!meter.can_consume(Conversion::iteration_weight(&Some(next.clone()))),
-					"block {blocks} ended with room for the next iteration",
-				);
 				seen_rows |= in_rows(&next);
 				cursor = Some(next);
+				assert!(
+					swapped_code ||
+						swaps_code(&cursor) ||
+						!meter.can_consume(Conversion::iteration_weight(&cursor)),
+					"block {blocks} ended with room for the next iteration",
+				);
 			},
 			None => return (blocks, seen_rows),
 		}
@@ -758,6 +934,11 @@ fn pre_upgrade_rejects_a_state_it_cannot_run_on() {
 		assert!(Conversion::pre_upgrade().is_err());
 		in_code.put::<Pallet<Test>>();
 		assert!(Conversion::pre_upgrade().is_ok());
+		pallet_assets::Asset::<Test>::mutate(PGasAssetId::get(), |details| {
+			details.as_mut().expect("the mock registers the PGAS asset").status =
+				pallet_assets::AssetStatus::Frozen;
+		});
+		assert!(Conversion::pre_upgrade().is_err());
 		pallet_assets::Asset::<Test>::remove(PGasAssetId::get());
 		assert!(Conversion::pre_upgrade().is_err());
 	});
