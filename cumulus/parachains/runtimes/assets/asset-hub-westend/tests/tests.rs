@@ -4538,6 +4538,61 @@ mod revive_trace_reclaim {
 	}
 }
 
+/// `trace_call` with the prestate tracer is refused like any revive dry run while a multi-block
+/// migration runs and while the on-chain storage version of revive is below the in-code one,
+/// instead of returning the state of the accounts it watches.
+#[test]
+fn prestate_trace_call_is_refused_until_revive_storage_is_migrated() {
+	use frame_support::traits::{GetStorageVersion, StorageVersion};
+	use pallet_migrations::{ActiveCursor, MigrationCursor};
+	use pallet_revive::{
+		pallet_revive_types::runtime_api::{
+			GenericTransactionV1, TraceCallInputPayloadV1, TraceCallVersionedInputPayload,
+			TracerTypeV1,
+		},
+		runtime_decl_for_revive_api::ReviveApiV2,
+		EthTransactError,
+	};
+
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		let trace_call = || {
+			Runtime::trace_call_versioned(TraceCallVersionedInputPayload::V1(
+				TraceCallInputPayloadV1 {
+					tx: GenericTransactionV1 {
+						from: Some(H160::repeat_byte(0x11)),
+						to: Some(H160::repeat_byte(0x22)),
+						..Default::default()
+					},
+					config: TracerTypeV1::PrestateTracer(None),
+					state_overrides: None,
+				},
+			))
+		};
+		let assert_refused = |case: &str| match trace_call() {
+			Err(EthTransactError::Message(message)) => {
+				assert!(message.contains("MigrationsOngoing"), "{case}: {message}")
+			},
+			other => panic!("{case}: expected the trace to be refused, got {other:?}"),
+		};
+		let in_code = Revive::in_code_storage_version();
+		in_code.put::<Revive>();
+		assert_ok!(trace_call());
+
+		pallet_migrations::Cursor::<Runtime>::put(MigrationCursor::Active(ActiveCursor {
+			index: 0,
+			inner_cursor: None,
+			started_at: 0,
+		}));
+		assert_refused("migration cursor set");
+		pallet_migrations::Cursor::<Runtime>::kill();
+
+		StorageVersion::new(4).put::<Revive>();
+		assert_refused("storage version behind");
+		in_code.put::<Revive>();
+		assert_ok!(trace_call());
+	});
+}
+
 #[test]
 fn relay_proof_request_includes_the_validator_collators_randomness_key() {
 	use cumulus_primitives_core::{
