@@ -19,9 +19,8 @@
 //! domain. Outbound, [`SpecMsgRouter`] sends to a sibling with no HRMP channel.
 
 use crate::{
-	channel_policy::OutChannelPolicy, BlockStreamsRoot, Config, DeliveryFeeFactor, Error,
-	HrmpClosing, OnSpecMsgData, OutChannels, OutboundMessages, Pallet, QueueFootprintQuery,
-	WeightInfo,
+	BlockStreamsRoot, Config, DeliveryFeeFactor, Error, HrmpClosing, OnSpecMsgData, OutChannels,
+	OutboundMessages, Pallet, QueueFootprintQuery, WeightInfo,
 };
 use alloc::vec::Vec;
 use codec::{DecodeAll, DecodeLimit, Encode};

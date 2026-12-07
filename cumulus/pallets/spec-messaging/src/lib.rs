@@ -47,9 +47,8 @@ use cumulus_primitives_spec_messaging::{
 	TreeRootEntry, LEAF_VERSION, SPMS_ENGINE_ID,
 };
 use cumulus_primitives_spec_messaging_protocol::{
-	AppliedRegister, ChannelMessage, ConsumedStreams, InChannelId, InChannelState, InboundStatus,
-	LossyRead, MessagingInherentData, OutChannelId, OutChannelState, Payload, Register,
-	RegisterStatus, INHERENT_IDENTIFIER, MAX_SPECULATIVE_MESSAGE_LEN,
+	ChannelMessage, ConsumedStreams, InChannelId, LossyRead, MessagingInherentData, OutChannelId,
+	Payload, Register, RegisterStatus, INHERENT_IDENTIFIER, MAX_SPECULATIVE_MESSAGE_LEN,
 };
 use frame_support::{
 	ensure,
@@ -63,9 +62,8 @@ use polkadot_parachain_primitives::primitives::Id as ParaId;
 use polkadot_primitives::v9::MAX_COMMITMENT_ENTRIES;
 use sp_runtime::{generic::DigestItem, SaturatedConversion};
 
+pub use channel::{AppliedRegister, InChannelState, InboundStatus, OutChannelState};
 pub use pallet::*;
-
-use channel_policy::{InChannelPolicy, OutChannelPolicy};
 
 pub const MAX_CLEANUP_CHANNELS: u32 = 32;
 
@@ -73,7 +71,7 @@ const LOG_TARGET: &str = "runtime::spec-msg";
 
 #[cfg(feature = "runtime-benchmarks")]
 mod benchmarking;
-mod channel_policy;
+mod channel;
 #[cfg(test)]
 mod mock;
 #[cfg(test)]

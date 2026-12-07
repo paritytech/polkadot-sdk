@@ -34,13 +34,15 @@ use cumulus_pallet_parachain_system::{
 	relay_state_snapshot::{MessagingStateSnapshot, RelayDispatchQueueRemainingCapacity},
 	RelevantMessagingState,
 };
-use cumulus_pallet_spec_messaging::{OutChannels, OutboundMessages};
+use cumulus_pallet_spec_messaging::{
+	AppliedRegister, OutChannelState, OutChannels, OutboundMessages,
+};
 use cumulus_primitives_core::{
 	AbridgedHrmpChannel, AggregateMessageOrigin, InboundQueueId, ParaId,
 };
 use cumulus_primitives_spec_messaging::{MessagePosition, SPMS_ENGINE_ID};
 use cumulus_primitives_spec_messaging_protocol::{
-	AppliedRegister, ChannelMessage, InChannelId, OutChannelState, Register, RegisterStatus,
+	ChannelMessage, InChannelId, Register, RegisterStatus,
 };
 use frame_support::{
 	assert_ok,

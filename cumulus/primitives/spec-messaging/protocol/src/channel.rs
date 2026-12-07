@@ -14,8 +14,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The channel layer: the formats both ends exchange, and each side's local channel state. The
-//! pallet owns the lifecycle and flow-control logic.
+//! Channel identifiers and the formats exchanged by the sender and receiver.
 //!
 //! # Formats (consensus surface)
 //!
@@ -26,7 +25,7 @@
 //!
 //! The domain identifies the channel protocol. A closed lane number cannot be reused.
 //!
-//! # Local state
+//! # Channel identifiers
 //!
 //! Distinct ID types per direction ([`OutChannelId`], [`InChannelId`]) prevent an outbound
 //! channel ID from indexing inbound state, and let the runtime API and inherent maps fix each
@@ -42,11 +41,7 @@ use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
 use polkadot_parachain_primitives::primitives::Id as ParaId;
 use scale_info::TypeInfo;
 
-use cumulus_primitives_spec_messaging::{
-	mmr::{MessagePosition, MmrFrontier},
-	stream::StreamId,
-	InboundQueueId,
-};
+use cumulus_primitives_spec_messaging::{mmr::MessagePosition, stream::StreamId, InboundQueueId};
 
 /// The payload of every channel-stream MMR leaf: userspace data or the terminal close marker.
 #[derive(Clone, Encode, Decode, DecodeWithMemTracking, PartialEq, Eq, Debug, TypeInfo)]
@@ -175,76 +170,6 @@ impl InChannelId {
 	pub fn sender_data_stream(&self, us: ParaId) -> (ParaId, StreamId) {
 		(self.sender, StreamId::Channel { recipient: us, domain: self.domain, num: self.num })
 	}
-}
-
-/// A register applied by the sender, with its position on the recipient's `Ack` stream (the ack
-/// highwater).
-#[derive(
-	Clone,
-	Copy,
-	Encode,
-	Decode,
-	DecodeWithMemTracking,
-	MaxEncodedLen,
-	PartialEq,
-	Eq,
-	Debug,
-	TypeInfo,
-)]
-pub struct AppliedRegister {
-	pub position: MessagePosition,
-	pub register: Register,
-}
-
-/// Sender side, per outbound channel.
-#[derive(
-	Clone,
-	Copy,
-	Encode,
-	Decode,
-	DecodeWithMemTracking,
-	MaxEncodedLen,
-	PartialEq,
-	Eq,
-	Debug,
-	Default,
-	TypeInfo,
-)]
-pub struct OutChannelState {
-	pub want_open: bool,
-	pub register: Option<AppliedRegister>,
-}
-
-/// Receiver-side lane status. A `Closed` lane is removed once its final register is published.
-#[derive(
-	Clone,
-	Copy,
-	Encode,
-	Decode,
-	DecodeWithMemTracking,
-	MaxEncodedLen,
-	PartialEq,
-	Eq,
-	Debug,
-	TypeInfo,
-)]
-pub enum InboundStatus {
-	Open,
-	Closing,
-	Closed,
-}
-
-/// Receiver side, per inbound channel.
-#[derive(
-	Clone, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, PartialEq, Eq, Debug, TypeInfo,
-)]
-pub struct InChannelState {
-	/// Our copy of the sender's channel stream: incoming messages are appended to it; its leaf
-	/// count is the position of the next message to consume.
-	pub frontier: MmrFrontier,
-	pub status: InboundStatus,
-	/// The advertised limit remains in force while closing.
-	pub max_message_size: u32,
 }
 
 #[cfg(test)]

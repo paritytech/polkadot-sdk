@@ -24,8 +24,8 @@ use cumulus_primitives_spec_messaging::{
 	StreamsRoot, TreeRootEntry, LEAF_VERSION,
 };
 use cumulus_primitives_spec_messaging_protocol::{
-	AppliedRegister, ChannelMessage, InChannelId, LossyRead, MessagingInherentData, OutChannelId,
-	Register, RegisterStatus,
+	ChannelMessage, InChannelId, LossyRead, MessagingInherentData, OutChannelId, Register,
+	RegisterStatus,
 };
 use frame_support::{
 	assert_err, assert_noop, assert_ok,

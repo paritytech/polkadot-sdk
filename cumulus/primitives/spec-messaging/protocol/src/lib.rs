@@ -29,10 +29,7 @@ pub mod channel;
 pub mod fetch;
 pub mod inherent;
 
-pub use channel::{
-	AppliedRegister, ChannelMessage, InChannelId, InChannelState, InboundStatus, OutChannelId,
-	OutChannelState, Register, RegisterStatus,
-};
+pub use channel::{ChannelMessage, InChannelId, OutChannelId, Register, RegisterStatus};
 pub use fetch::{
 	verify_channel_messages, verify_messages, FetchError, FetchResponse, HeadResponse, Lift,
 	MessagesRequest, MessagesResponse, RangeResponse, VerifyError, MAX_MESSAGES_PER_RESPONSE,

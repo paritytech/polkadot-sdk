@@ -51,9 +51,11 @@ doc:
     Emulated chains can inspect block writes after pallet finalization through
     `AdditionalInherentCode::on_finalize_block`.
 
-    Import lane, messaging inherent, fetch and runtime API types from
-    `cumulus-primitives-spec-messaging-protocol`. Queue origins, commitments and lift verification
-    remain in `cumulus-primitives-spec-messaging`.
+    Import channel identifiers, wire formats, the messaging inherent, fetch and runtime API types
+    from `cumulus-primitives-spec-messaging-protocol`, and the stored lane types
+    (`OutChannelState`, `InChannelState`, `InboundStatus`, `AppliedRegister`) from
+    `cumulus-pallet-spec-messaging`. Queue origins, commitments and lift verification remain in
+    `cumulus-primitives-spec-messaging`.
 
     `ConsumedStreams` and `MessagingInherentData` drop the reserved broadcast `events` maps, and
     `BroadcastId` is removed. Only `StreamId::Channel` and `StreamId::Ack` decode on the wire
