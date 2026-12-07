@@ -126,7 +126,7 @@ doc:
       - Use a sufficient asset, or make sure the pallet account already holds the asset before
         the upgrade. Minting a non-sufficient asset into an account that does not hold it needs
         a new consumer reference, and minting into the pallet account must not need one.
-        `pre_upgrade` probes the mint through `ensure_runnable`, as the first step does.
+        `pre_upgrade` runs the same mint probe as the first step.
       - Give its owner, issuer, admin and freezer to an account only governance controls.
         `PGasDeposit` needs none of these roles: it mints, holds and freezes through the
         `fungibles` traits. The roles can mint PGAS, freeze or block accounts and destroy the

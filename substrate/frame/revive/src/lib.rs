@@ -1823,7 +1823,7 @@ pub mod pallet {
 		) -> DispatchResultWithPostInfo {
 			let signer = Self::ensure_eth_signed(origin)?;
 			let origin = OriginFor::<T>::signed(signer.clone());
-			Self::ensure_storage_migrated(false)?;
+			Self::ensure_no_migration_ongoing()?;
 			Self::ensure_non_contract_if_signed(&origin)?;
 			let mut call = Call::<T>::eth_instantiate_with_code {
 				value,
@@ -1911,7 +1911,7 @@ pub mod pallet {
 			let signer = Self::ensure_eth_signed(origin)?;
 			let origin = OriginFor::<T>::signed(signer.clone());
 
-			Self::ensure_storage_migrated(false)?;
+			Self::ensure_no_migration_ongoing()?;
 			Self::ensure_non_contract_if_signed(&origin)?;
 			let mut call = Call::<T>::eth_call {
 				dest,
@@ -2067,7 +2067,7 @@ pub mod pallet {
 			code_hash: sp_core::H256,
 		) -> DispatchResultWithPostInfo {
 			let origin = ensure_signed(origin)?;
-			Self::ensure_storage_migrated(false)?;
+			Self::ensure_no_migration_ongoing()?;
 			<ContractBlob<T>>::remove(&origin, code_hash)?;
 			// we waive the fee because removing unused code is beneficial
 			Ok(Pays::No.into())
@@ -2091,7 +2091,7 @@ pub mod pallet {
 			code_hash: sp_core::H256,
 		) -> DispatchResult {
 			ensure_root(origin)?;
-			Self::ensure_storage_migrated(false)?;
+			Self::ensure_no_migration_ongoing()?;
 			<AccountInfoOf<T>>::try_mutate(&dest, |account| {
 				let Some(account) = account else {
 					return Err(<Error<T>>::ContractNotFound.into());
@@ -2272,7 +2272,12 @@ impl<T: Config> Pallet<T> {
 		data: Vec<u8>,
 		exec_config: &ExecConfig<T>,
 	) -> ContractResult<ExecReturnValue, BalanceOf<T>> {
-		if let Err(error) = Self::ensure_storage_migrated(exec_config.is_dry_run.is_some()) {
+		let migrated = if exec_config.is_dry_run.is_some() {
+			Self::ensure_storage_migrated()
+		} else {
+			Self::ensure_no_migration_ongoing()
+		};
+		if let Err(error) = migrated {
 			return ContractResult { result: Err(error), ..Default::default() };
 		}
 		let mut transaction_meter = match TransactionMeter::new(transaction_limits) {
@@ -2360,7 +2365,12 @@ impl<T: Config> Pallet<T> {
 		salt: Option<[u8; 32]>,
 		exec_config: &ExecConfig<T>,
 	) -> ContractResult<InstantiateReturnValue, BalanceOf<T>> {
-		if let Err(error) = Self::ensure_storage_migrated(exec_config.is_dry_run.is_some()) {
+		let migrated = if exec_config.is_dry_run.is_some() {
+			Self::ensure_storage_migrated()
+		} else {
+			Self::ensure_no_migration_ongoing()
+		};
+		if let Err(error) = migrated {
 			return ContractResult { result: Err(error), ..Default::default() };
 		}
 		let mut transaction_meter = match TransactionMeter::new(transaction_limits) {
@@ -2718,7 +2728,7 @@ impl<T: Config> Pallet<T> {
 	{
 		log::debug!(target: LOG_TARGET, "dry_run_eth_transact: {tx:?}");
 
-		Self::ensure_storage_migrated(true)
+		Self::ensure_storage_migrated()
 			.map_err(|err| EthTransactError::Message(format!("dry run refused: {err:?}")))?;
 
 		// The authorization deposits are charged to `tx.from`. Defaulting a missing `from` to the
@@ -3181,7 +3191,7 @@ impl<T: Config> Pallet<T> {
 		code: Vec<u8>,
 		storage_deposit_limit: BalanceOf<T>,
 	) -> CodeUploadResult<BalanceOf<T>> {
-		Self::ensure_storage_migrated(false)?;
+		Self::ensure_no_migration_ongoing()?;
 		let origin = T::UploadOrigin::ensure_origin(origin)?;
 
 		let bytecode_type = if code.starts_with(&polkavm_common::program::BLOB_MAGIC) {
@@ -3508,26 +3518,36 @@ impl<T: Config> Pallet<T> {
 		<T as frame_system::Config>::MultiBlockMigrator::ongoing()
 	}
 
-	/// Fail with [`Error::MigrationsOngoing`] while the pallet's storage is being migrated.
+	/// Fail with [`Error::MigrationsOngoing`] while a multi-block migration is running.
 	///
-	/// Everything is refused while a multi-block migration is running. With `dry_run` set, also
-	/// while the on-chain storage version is below the in-code one. That covers the block that
-	/// enacts new code: no migration cursor exists yet, but a row a migration has not moved reads
-	/// as absent, and a dry run would return a result that looks valid. Without `dry_run` the
-	/// storage version is not read.
+	/// Reads only the migration cursor. Dispatchables and calls that are not dry runs check it
+	/// before any other state change, such as the authorizations `eth_call` processes.
+	fn ensure_no_migration_ongoing() -> DispatchResult {
+		ensure!(!Self::migrations_ongoing(), <Error<T>>::MigrationsOngoing);
+		Ok(())
+	}
+
+	/// Fail with [`Error::MigrationsOngoing`] until the pallet's storage is migrated.
 	///
-	/// Callers check it before any other state change: a dispatchable before the authorizations
-	/// `eth_call` processes, the `trace_call` runtime API before its tracer watches an account.
+	/// Fails while a multi-block migration is running and while the on-chain storage version is
+	/// below the in-code one. The second case covers the block that enacts new code: no migration
+	/// cursor exists yet, but a row a migration has not moved reads as absent, and a dry run would
+	/// return a result that looks valid.
 	///
-	/// `code`, `balance`, `evm_balance`, `get_storage` and `get_storage_var_key` are not refused:
+	/// The dry runs of the runtime APIs check it: `call` and `instantiate` through
+	/// [`Self::bare_call`] and [`Self::bare_instantiate`], `eth_transact` and `eth_estimate_gas`
+	/// through [`Self::dry_run_eth_transact`], and `trace_call` before its tracer watches an
+	/// account.
+	///
+	/// `code`, `balance`, `evm_balance`, `get_storage` and `get_storage_var_key` stay served:
 	/// during that time they read such a row as absent, which gives no code, `DoesntExist` and a
 	/// balance without dust.
-	pub fn ensure_storage_migrated(dry_run: bool) -> DispatchResult {
+	pub fn ensure_storage_migrated() -> DispatchResult {
 		use frame_support::traits::GetStorageVersion;
 
-		let behind = || Self::on_chain_storage_version() < Self::in_code_storage_version();
+		Self::ensure_no_migration_ongoing()?;
 		ensure!(
-			!Self::migrations_ongoing() && !(dry_run && behind()),
+			Self::on_chain_storage_version() >= Self::in_code_storage_version(),
 			<Error<T>>::MigrationsOngoing
 		);
 		Ok(())
@@ -5041,7 +5061,7 @@ macro_rules! impl_runtime_apis_plus_revive_traits {
 					use $crate::tracing::trace;
 					use alloc::boxed::Box;
 
-					$crate::Pallet::<Self>::ensure_storage_migrated(true).map_err(|err| {
+					$crate::Pallet::<Self>::ensure_storage_migrated().map_err(|err| {
 						let message = alloc::format!("dry run refused: {err:?}");
 						$crate::EthTransactError::Message(message)
 					})?;

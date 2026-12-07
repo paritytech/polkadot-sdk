@@ -215,7 +215,9 @@ impl<T: Config> SteppedMigration for Migration<T> {
 	/// migration cannot run (see the module docs).
 	///
 	/// The swap of the pallet account's code deposits runs in a step of its own. When it fails,
-	/// the step fails and `pallet_migrations` rolls back that swap and nothing else.
+	/// the step fails and `pallet_migrations` rolls back that swap and nothing else. The step
+	/// ends before the swap when it already did other work, and right after the swap, so the swap
+	/// is the only work of its step, at the cost of one more block.
 	fn step(
 		mut cursor: Option<Self::Cursor>,
 		meter: &mut WeightMeter,
