@@ -1038,7 +1038,7 @@ dependencies = [
  "ark-std 0.5.0",
  "educe",
  "fnv",
- "hashbrown 0.15.3",
+ "hashbrown 0.15.5",
  "itertools 0.13.0",
  "num-bigint",
  "num-integer",
@@ -1361,7 +1361,7 @@ dependencies = [
  "ark-std 0.5.0",
  "educe",
  "fnv",
- "hashbrown 0.15.3",
+ "hashbrown 0.15.5",
  "rayon",
 ]
 
@@ -3139,7 +3139,7 @@ dependencies = [
  "sp-std 14.0.0",
  "sp-trie 29.0.0",
  "tracing",
- "trie-db 0.33.0",
+ "trie-db 0.34.0",
 ]
 
 [[package]]
@@ -4650,7 +4650,7 @@ dependencies = [
  "cranelift-entity",
  "cranelift-isle",
  "gimli 0.32.3",
- "hashbrown 0.15.3",
+ "hashbrown 0.15.5",
  "log",
  "pulley-interpreter",
  "regalloc2 0.12.2",
@@ -4967,7 +4967,6 @@ dependencies = [
  "cumulus-relay-chain-interface",
  "futures",
  "hex",
- "ip_network",
  "log",
  "num-traits",
  "parity-scale-codec",
@@ -5373,7 +5372,7 @@ dependencies = [
  "frame-support",
  "frame-system",
  "futures",
- "hashbrown 0.15.3",
+ "hashbrown 0.17.1",
  "hex-literal",
  "impl-trait-for-tuples",
  "log",
@@ -5403,7 +5402,7 @@ dependencies = [
  "sp-version 29.0.0",
  "staging-xcm",
  "staging-xcm-builder",
- "trie-db 0.33.0",
+ "trie-db 0.34.0",
  "trie-standardmap",
 ]
 
@@ -5660,6 +5659,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "cumulus-proof-size-hostfunction-fuzz"
+version = "0.0.0"
+dependencies = [
+ "arbitrary",
+ "cumulus-primitives-proof-size-hostfunction",
+ "libfuzzer-sys",
+ "log",
+ "parity-scale-codec",
+ "sp-core 28.0.0",
+ "sp-externalities 0.25.0",
+ "sp-io 30.0.0",
+ "sp-state-machine 0.35.0",
+ "sp-tracing 16.0.0",
+ "sp-trie 29.0.0",
+]
+
+[[package]]
 name = "cumulus-relay-chain-inprocess-interface"
 version = "0.7.0"
 dependencies = [
@@ -5696,7 +5712,7 @@ dependencies = [
  "async-trait",
  "cumulus-primitives-core",
  "futures",
- "jsonrpsee-core 0.24.11",
+ "jsonrpsee-core 0.26.2",
  "parity-scale-codec",
  "polkadot-overseer",
  "sc-client-api 28.0.0",
@@ -5753,7 +5769,7 @@ dependencies = [
  "cumulus-relay-chain-interface",
  "futures",
  "futures-timer",
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "parity-scale-codec",
  "polkadot-overseer",
  "portpicker",
@@ -5922,7 +5938,7 @@ dependencies = [
  "frame-system",
  "frame-system-rpc-runtime-api",
  "futures",
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "pallet-timestamp",
  "pallet-transaction-payment",
  "parity-scale-codec",
@@ -6003,7 +6019,7 @@ dependencies = [
  "frame-support",
  "futures",
  "hex",
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "log",
  "multihash",
  "parity-scale-codec",
@@ -6747,7 +6763,7 @@ checksum = "0017d969298eec91e3db7a2985a8cab4df6341d86e6f3a6f5878b13fb7846bc9"
 dependencies = [
  "curve25519-dalek 4.1.3",
  "ed25519",
- "hashbrown 0.15.3",
+ "hashbrown 0.15.5",
  "pkcs8",
  "rand_core 0.6.4",
  "sha2 0.10.9",
@@ -7518,9 +7534,9 @@ dependencies = [
 
 [[package]]
 name = "form_urlencoded"
-version = "1.2.2"
+version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
+checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
 ]
@@ -7866,7 +7882,7 @@ dependencies = [
  "frame-support",
  "futures",
  "indicatif",
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "log",
  "parity-scale-codec",
  "rand 0.8.8",
@@ -8745,9 +8761,9 @@ dependencies = [
 
 [[package]]
 name = "hashbrown"
-version = "0.15.3"
+version = "0.15.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "84b26c544d002229e640969970a2e74021aadf6e2f96372b9c58eff97de08eb3"
+checksum = "9229cfe53dfd69f0609a49f65461bd93001ea1ef889cd5529dd176593f5338a1"
 dependencies = [
  "allocator-api2",
  "equivalent",
@@ -8775,6 +8791,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
 dependencies = [
  "allocator-api2",
+ "equivalent",
+ "foldhash 0.2.0",
 ]
 
 [[package]]
@@ -8792,7 +8810,7 @@ version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7382cf6263419f2d8df38c55d7da83da5c18aef87fc7a7fc1fb1e344edfe14c1"
 dependencies = [
- "hashbrown 0.15.3",
+ "hashbrown 0.15.5",
 ]
 
 [[package]]
@@ -9885,7 +9903,7 @@ dependencies = [
  "futures",
  "jam-codec",
  "jam-types",
- "jsonrpsee 0.26.1",
+ "jsonrpsee 0.26.2",
  "p256",
  "rand 0.9.0",
  "rand_chacha 0.3.1",
@@ -10054,28 +10072,24 @@ checksum = "72c4b1f204b655b36b24dc4939af20366c649431d4711863bbbae5c495f3eeb4"
 dependencies = [
  "jsonrpsee-client-transport 0.24.11",
  "jsonrpsee-core 0.24.11",
- "jsonrpsee-http-client",
- "jsonrpsee-proc-macros 0.24.11",
- "jsonrpsee-server 0.24.11",
  "jsonrpsee-types 0.24.11",
- "jsonrpsee-wasm-client",
  "jsonrpsee-ws-client 0.24.11",
- "tokio",
- "tracing",
 ]
 
 [[package]]
 name = "jsonrpsee"
-version = "0.26.1"
+version = "0.26.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4826d5921c90b936eae1b0c09fef26697c4d7269ba5d6bb976f762a870a5ed82"
+checksum = "3769133682899672859b79e20d975ce26a5dd04cf945162de29c094eef217ea2"
 dependencies = [
- "jsonrpsee-client-transport 0.26.1",
- "jsonrpsee-core 0.26.1",
- "jsonrpsee-proc-macros 0.26.1",
- "jsonrpsee-server 0.26.1",
- "jsonrpsee-types 0.26.1",
- "jsonrpsee-ws-client 0.26.1",
+ "jsonrpsee-client-transport 0.26.2",
+ "jsonrpsee-core 0.26.2",
+ "jsonrpsee-http-client",
+ "jsonrpsee-proc-macros",
+ "jsonrpsee-server",
+ "jsonrpsee-types 0.26.2",
+ "jsonrpsee-wasm-client",
+ "jsonrpsee-ws-client 0.26.2",
  "tokio",
  "tracing",
 ]
@@ -10107,14 +10121,16 @@ dependencies = [
 
 [[package]]
 name = "jsonrpsee-client-transport"
-version = "0.26.1"
+version = "0.26.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "844daecf918f7dfb45ae84aa4ac1f07b514e9369bdfe0352d5369809e2c0827a"
+checksum = "112f94667ecbb991e8740d95648b5f59420dc265dbb078e56906bf629caa3e83"
 dependencies = [
  "base64 0.22.1",
+ "futures-channel",
  "futures-util",
+ "gloo-net",
  "http 1.1.0",
- "jsonrpsee-core 0.26.1",
+ "jsonrpsee-core 0.26.2",
  "pin-project",
  "rustls 0.23.31",
  "rustls-pki-types",
@@ -10135,16 +10151,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f49bfa9334963e1c85866b39dff3ffcc81f1c286eb23334267c5cb97677543a4"
 dependencies = [
  "async-trait",
- "bytes",
  "futures-timer",
  "futures-util",
- "http 1.1.0",
- "http-body 1.0.0",
- "http-body-util",
  "jsonrpsee-types 0.24.11",
- "parking_lot 0.12.5",
  "pin-project",
- "rand 0.8.8",
  "rustc-hash 2.1.1",
  "serde",
  "serde_json",
@@ -10152,14 +10162,13 @@ dependencies = [
  "tokio",
  "tokio-stream",
  "tracing",
- "wasm-bindgen-futures",
 ]
 
 [[package]]
 name = "jsonrpsee-core"
-version = "0.26.1"
+version = "0.26.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ba6e425d1828eb60a9e054f77b60e375fbf46aabff72c46b5ea24406566f7e91"
+checksum = "8c49b1d295df10c352966ec9840127498707171fe59904d0bfaf0f3809737099"
 dependencies = [
  "async-trait",
  "bytes",
@@ -10168,7 +10177,7 @@ dependencies = [
  "http 1.1.0",
  "http-body 1.0.0",
  "http-body-util",
- "jsonrpsee-types 0.26.1",
+ "jsonrpsee-types 0.26.2",
  "parking_lot 0.12.5",
  "pin-project",
  "rand 0.9.0",
@@ -10180,51 +10189,37 @@ dependencies = [
  "tokio-stream",
  "tower 0.5.3",
  "tracing",
+ "wasm-bindgen-futures",
 ]
 
 [[package]]
 name = "jsonrpsee-http-client"
-version = "0.24.11"
+version = "0.26.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c215647e43482d478a6c21f021a013b50d64cf63431c1176eda9ef925dc54ec8"
+checksum = "a5e390ac995a26382ecaa47150224d2b533c1356fff851dae58990cb3eccfbd5"
 dependencies = [
- "async-trait",
  "base64 0.22.1",
  "http-body 1.0.0",
  "hyper 1.6.0",
  "hyper-rustls 0.27.3",
  "hyper-util",
- "jsonrpsee-core 0.24.11",
- "jsonrpsee-types 0.24.11",
+ "jsonrpsee-core 0.26.2",
+ "jsonrpsee-types 0.26.2",
  "rustls 0.23.31",
  "rustls-platform-verifier 0.5.3",
  "serde",
  "serde_json",
- "thiserror 1.0.65",
+ "thiserror 2.0.21",
  "tokio",
- "tower 0.4.13",
- "tracing",
+ "tower 0.5.3",
  "url",
 ]
 
 [[package]]
 name = "jsonrpsee-proc-macros"
-version = "0.24.11"
+version = "0.26.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f5248249c016692f1465a753057ae8347681995dd490c2cb65c48b14b46215a8"
-dependencies = [
- "heck 0.5.0",
- "proc-macro-crate",
- "proc-macro2 1.0.107",
- "quote 1.0.40",
- "syn 2.0.98",
-]
-
-[[package]]
-name = "jsonrpsee-proc-macros"
-version = "0.26.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9cc1f1d4a2ed7619d08e9e86fa1759b16da756c5d8b02d62e98664417f3ac25d"
+checksum = "1e64afffb9cb9c20c75cfe74259094c7262c4c812010f3a8651f8a5323d8fbfe"
 dependencies = [
  "heck 0.5.0",
  "proc-macro-crate",
@@ -10235,9 +10230,9 @@ dependencies = [
 
 [[package]]
 name = "jsonrpsee-server"
-version = "0.24.11"
+version = "0.26.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c625c78b8d545478370b6e7a2a191b0d921f831a9eef38dc1e7efb57e7a5472f"
+checksum = "7d48af0e99382cba624723fb432ea4baea43330287013c22ebb06c2b881a076a"
 dependencies = [
  "futures-util",
  "http 1.1.0",
@@ -10245,35 +10240,8 @@ dependencies = [
  "http-body-util",
  "hyper 1.6.0",
  "hyper-util",
- "jsonrpsee-core 0.24.11",
- "jsonrpsee-types 0.24.11",
- "pin-project",
- "route-recognizer",
- "serde",
- "serde_json",
- "soketto",
- "thiserror 1.0.65",
- "tokio",
- "tokio-stream",
- "tokio-util",
- "tower 0.4.13",
- "tracing",
-]
-
-[[package]]
-name = "jsonrpsee-server"
-version = "0.26.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c01a2a627365144221ad5883ce2ea3953e152e29d102f2eeca8cbfc1be4bb286"
-dependencies = [
- "futures-util",
- "http 1.1.0",
- "http-body 1.0.0",
- "http-body-util",
- "hyper 1.6.0",
- "hyper-util",
- "jsonrpsee-core 0.26.1",
- "jsonrpsee-types 0.26.1",
+ "jsonrpsee-core 0.26.2",
+ "jsonrpsee-types 0.26.2",
  "pin-project",
  "route-recognizer",
  "serde",
@@ -10301,9 +10269,9 @@ dependencies = [
 
 [[package]]
 name = "jsonrpsee-types"
-version = "0.26.1"
+version = "0.26.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e6e6de48c2fb8ba2773f4429c28349576f98d73a3b1d647d963f96df53210312"
+checksum = "1a7204cbc9d1e6981affdf013033224d6cb5e4175b89474f812bc418752b6e58"
 dependencies = [
  "http 1.1.0",
  "serde",
@@ -10313,13 +10281,14 @@ dependencies = [
 
 [[package]]
 name = "jsonrpsee-wasm-client"
-version = "0.24.11"
+version = "0.26.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "735df2088674c87f7fecdf51c80878a7aa19a8116b32d703b000f5b1a7acf95a"
+checksum = "79e2e59eb3784c5d5793319bf5c1e60fa43478c516b5c484d6827a464f1df79a"
 dependencies = [
- "jsonrpsee-client-transport 0.24.11",
- "jsonrpsee-core 0.24.11",
- "jsonrpsee-types 0.24.11",
+ "jsonrpsee-client-transport 0.26.2",
+ "jsonrpsee-core 0.26.2",
+ "jsonrpsee-types 0.26.2",
+ "tower 0.5.3",
 ]
 
 [[package]]
@@ -10337,14 +10306,14 @@ dependencies = [
 
 [[package]]
 name = "jsonrpsee-ws-client"
-version = "0.26.1"
+version = "0.26.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "06cd5b8daf2d7c0730731a97f96c0d1d0dd38def07001ff80df1cf6063442235"
+checksum = "18458bb6f13042c6cd91d6d49950be7967a06a54a7f4975701dae9f059e5a5cb"
 dependencies = [
  "http 1.1.0",
- "jsonrpsee-client-transport 0.26.1",
- "jsonrpsee-core 0.26.1",
- "jsonrpsee-types 0.26.1",
+ "jsonrpsee-client-transport 0.26.2",
+ "jsonrpsee-core 0.26.2",
+ "jsonrpsee-types 0.26.2",
  "tower 0.5.3",
  "url",
 ]
@@ -11366,9 +11335,9 @@ dependencies = [
 
 [[package]]
 name = "litep2p"
-version = "0.17.0"
+version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "afdc06c6cc978c1cf3d0793cebf2d99bd104ae0dd000d64f6f9c22b7ca1e9f34"
+checksum = "398894708481cfebe3e7df02e63ec92b9b253f4fea7aba845dfb7ddc1862e383"
 dependencies = [
  "async-trait",
  "bs58",
@@ -11692,7 +11661,7 @@ checksum = "7e300c54e3239a86f9c61cc63ab0f03862eb40b1c6e065dc6fd6ceaeff6da93d"
 dependencies = [
  "foldhash 0.1.5",
  "hash-db 0.16.0",
- "hashbrown 0.15.3",
+ "hashbrown 0.15.5",
 ]
 
 [[package]]
@@ -11703,7 +11672,7 @@ checksum = "69736002c0e8dab5d44bcdc06144ebc0160ac56316eb6546670de562d4e02b93"
 dependencies = [
  "foldhash 0.2.0",
  "hash-db 0.17.0",
- "hashbrown 0.15.3",
+ "hashbrown 0.15.5",
 ]
 
 [[package]]
@@ -11770,7 +11739,7 @@ dependencies = [
  "docify",
  "futures",
  "futures-timer",
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "minimal-template-runtime",
  "polkadot-sdk",
 ]
@@ -11858,7 +11827,7 @@ dependencies = [
 name = "mmr-rpc"
 version = "28.0.0"
 dependencies = [
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "parity-scale-codec",
  "serde",
  "serde_json",
@@ -12274,7 +12243,7 @@ dependencies = [
 name = "node-rpc"
 version = "3.0.0-dev"
 dependencies = [
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "mmr-rpc",
  "node-primitives",
  "pallet-transaction-payment-rpc",
@@ -12615,7 +12584,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ff76201f031d8863c38aa7f905eca4f53abbfa15f609db4277d44cd8938f33fe"
 dependencies = [
  "crc32fast",
- "hashbrown 0.15.3",
+ "hashbrown 0.15.5",
  "indexmap 2.14.2",
  "memchr",
 ]
@@ -14932,7 +14901,7 @@ dependencies = [
  "governor",
  "hex",
  "humantime-serde",
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "k256",
  "libsqlite3-sys",
  "log",
@@ -15741,7 +15710,7 @@ dependencies = [
 name = "pallet-transaction-payment-rpc"
 version = "30.0.0"
 dependencies = [
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "pallet-transaction-payment-rpc-runtime-api",
  "parity-scale-codec",
  "sp-api 26.0.0",
@@ -15928,6 +15897,7 @@ dependencies = [
  "frame-system",
  "pallet-balances",
  "pallet-revive",
+ "pallet-revive-fixtures",
  "pallet-timestamp",
  "pallet-vesting",
  "parity-scale-codec",
@@ -15935,6 +15905,7 @@ dependencies = [
  "sp-core 28.0.0",
  "sp-io 30.0.0",
  "sp-runtime 31.0.1",
+ "test-case",
 ]
 
 [[package]]
@@ -16063,6 +16034,7 @@ dependencies = [
  "staging-xcm",
  "staging-xcm-builder",
  "staging-xcm-executor",
+ "test-case",
  "tracing",
  "xcm-simulator",
 ]
@@ -16082,7 +16054,7 @@ dependencies = [
  "color-print",
  "docify",
  "futures",
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "log",
  "parachain-template-runtime",
  "parity-scale-codec",
@@ -16638,7 +16610,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8701b58ea97060d5e5b155d383a69952a60943f0e6dfe30b04c287beb0b27455"
 dependencies = [
  "fixedbitset 0.5.9",
- "hashbrown 0.15.3",
+ "hashbrown 0.15.5",
  "indexmap 2.14.2",
 ]
 
@@ -17835,7 +17807,7 @@ dependencies = [
  "frame-try-runtime",
  "futures",
  "futures-timer",
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "log",
  "nix 0.29.0",
  "pallet-transaction-payment",
@@ -18028,7 +18000,7 @@ dependencies = [
 name = "polkadot-rpc"
 version = "7.0.0"
 dependencies = [
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "mmr-rpc",
  "pallet-transaction-payment-rpc",
  "polkadot-primitives",
@@ -20394,7 +20366,7 @@ checksum = "5216b1837de2149f8bc8e6d5f88a9326b63b8c836ed58ce4a0a29ec736a59734"
 dependencies = [
  "allocator-api2",
  "bumpalo",
- "hashbrown 0.15.3",
+ "hashbrown 0.15.5",
  "log",
  "rustc-hash 2.1.1",
  "smallvec",
@@ -20464,7 +20436,7 @@ dependencies = [
  "finality-relay",
  "frame-support",
  "futures",
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "num-traits",
  "pallet-transaction-payment",
  "pallet-transaction-payment-rpc-runtime-api",
@@ -20647,7 +20619,7 @@ dependencies = [
  "docify",
  "futures",
  "futures-timer",
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "polkadot-sdk",
  "revive-dev-runtime",
 ]
@@ -21318,7 +21290,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -21590,7 +21562,6 @@ dependencies = [
  "futures",
  "futures-timer",
  "hex",
- "ip_network",
  "linked_hash_set",
  "log",
  "parity-scale-codec",
@@ -21982,7 +21953,7 @@ name = "sc-consensus-babe-rpc"
 version = "0.34.0"
 dependencies = [
  "futures",
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "sc-consensus",
  "sc-consensus-babe",
  "sc-consensus-epochs",
@@ -22048,7 +22019,7 @@ name = "sc-consensus-beefy-rpc"
 version = "13.0.0"
 dependencies = [
  "futures",
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "log",
  "parity-scale-codec",
  "parking_lot 0.12.5",
@@ -22132,7 +22103,7 @@ version = "0.19.0"
 dependencies = [
  "finality-grandpa",
  "futures",
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "log",
  "parity-scale-codec",
  "sc-block-builder",
@@ -22158,7 +22129,7 @@ dependencies = [
  "async-trait",
  "futures",
  "futures-timer",
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "log",
  "parity-scale-codec",
  "sc-basic-authorship",
@@ -22399,7 +22370,7 @@ dependencies = [
  "clap",
  "futures-timer",
  "hex",
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "parity-db",
  "parity-scale-codec",
  "parking_lot 0.12.5",
@@ -22499,7 +22470,7 @@ dependencies = [
  "ip_network",
  "libp2p",
  "linked_hash_set",
- "litep2p 0.17.0",
+ "litep2p 0.18.0",
  "log",
  "mockall 0.13.1",
  "multistream-select",
@@ -22524,6 +22495,7 @@ dependencies = [
  "sp-blockchain 28.0.0",
  "sp-consensus 0.32.0",
  "sp-core 28.0.0",
+ "sp-panic-handler 13.0.0",
  "sp-runtime 31.0.1",
  "sp-tracing 16.0.0",
  "substrate-prometheus-endpoint 0.17.0",
@@ -22601,7 +22573,7 @@ dependencies = [
  "bytes",
  "cid",
  "futures",
- "litep2p 0.17.0",
+ "litep2p 0.18.0",
  "log",
  "proptest",
  "rand 0.8.8",
@@ -22823,7 +22795,7 @@ dependencies = [
  "ed25519-dalek",
  "libp2p-identity",
  "libp2p-kad",
- "litep2p 0.17.0",
+ "litep2p 0.18.0",
  "log",
  "multiaddr",
  "multihash",
@@ -22914,7 +22886,7 @@ dependencies = [
  "async-channel 1.9.0",
  "futures",
  "futures-timer",
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "log",
  "parity-scale-codec",
  "parking_lot 0.12.5",
@@ -22953,7 +22925,7 @@ dependencies = [
 name = "sc-rpc-api"
 version = "0.33.0"
 dependencies = [
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "parity-scale-codec",
  "sc-chain-spec 28.0.0",
  "sc-mixnet",
@@ -22981,7 +22953,7 @@ dependencies = [
  "http-body-util",
  "hyper 1.6.0",
  "ip_network",
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "log",
  "prometheus",
  "sc-rpc-api",
@@ -22991,7 +22963,7 @@ dependencies = [
  "sp-core 28.0.0",
  "substrate-prometheus-endpoint 0.17.0",
  "tokio",
- "tower 0.4.13",
+ "tower 0.5.3",
  "tower-http 0.5.2",
 ]
 
@@ -23007,7 +22979,7 @@ dependencies = [
  "futures-util",
  "hex",
  "itertools 0.11.0",
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "log",
  "multihash-codetable",
  "parity-scale-codec",
@@ -23089,7 +23061,7 @@ dependencies = [
  "exit-future",
  "futures",
  "futures-timer",
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "log",
  "parity-scale-codec",
  "parking_lot 0.12.5",
@@ -23276,7 +23248,7 @@ dependencies = [
 name = "sc-sync-state-rpc"
 version = "0.34.0"
 dependencies = [
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "parity-scale-codec",
  "sc-chain-spec 28.0.0",
  "sc-client-api 28.0.0",
@@ -24544,7 +24516,7 @@ dependencies = [
  "fnv",
  "futures-lite",
  "futures-util",
- "hashbrown 0.15.3",
+ "hashbrown 0.15.5",
  "hex",
  "hmac 0.12.1",
  "itertools 0.14.0",
@@ -24691,7 +24663,7 @@ dependencies = [
  "futures-channel",
  "futures-lite",
  "futures-util",
- "hashbrown 0.15.3",
+ "hashbrown 0.15.5",
  "hex",
  "itertools 0.14.0",
  "log",
@@ -24753,9 +24725,9 @@ checksum = "5e9f0ab6ef7eb7353d9119c170a436d1bf248eea575ac42d19d12f4e34130831"
 
 [[package]]
 name = "snow"
-version = "0.9.6"
+version = "0.9.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "850948bee068e713b8ab860fe1adc4d109676ab4c3b621fd8147f06b261f2f85"
+checksum = "5009f31bf053078fec5741f014e5ab0dfc17fb474a105a7bc3ff3a41b1481444"
 dependencies = [
  "aes-gcm",
  "blake2 0.10.6",
@@ -25332,7 +25304,7 @@ dependencies = [
  "frame-metadata-hash-extension",
  "frame-system",
  "futures",
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "pallet-transaction-payment",
  "pallet-transaction-payment-rpc",
  "sc-basic-authorship",
@@ -25402,6 +25374,19 @@ dependencies = [
  "sp-transaction-pool",
  "sp-version 29.0.0",
  "substrate-wasm-builder",
+]
+
+[[package]]
+name = "sp-additional-data"
+version = "0.1.0"
+dependencies = [
+ "parity-scale-codec",
+ "sp-core 28.0.0",
+ "sp-crypto-hashing 0.1.0",
+ "sp-externalities 0.25.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "sp-runtime-interface 24.0.0",
 ]
 
 [[package]]
@@ -26574,7 +26559,9 @@ dependencies = [
  "arbitrary",
  "array-bytes 6.2.2",
  "assert_matches",
+ "foldhash 0.1.5",
  "hash-db 0.17.0",
+ "indexmap 2.14.2",
  "log",
  "parity-scale-codec",
  "parking_lot 0.12.5",
@@ -26588,7 +26575,7 @@ dependencies = [
  "sp-trie 29.0.0",
  "thiserror 1.0.65",
  "tracing",
- "trie-db 0.33.0",
+ "trie-db 0.34.0",
 ]
 
 [[package]]
@@ -26764,7 +26751,7 @@ dependencies = [
  "criterion",
  "foldhash 0.1.5",
  "hash-db 0.17.0",
- "hashbrown 0.15.3",
+ "hashbrown 0.17.1",
  "memory-db 0.35.0",
  "nohash-hasher",
  "parity-scale-codec",
@@ -26779,7 +26766,7 @@ dependencies = [
  "thiserror 1.0.65",
  "tracing",
  "trie-bench",
- "trie-db 0.33.0",
+ "trie-db 0.34.0",
  "trie-root 0.19.0",
  "trie-standardmap",
 ]
@@ -26793,7 +26780,7 @@ dependencies = [
  "ahash 0.8.11",
  "foldhash 0.1.5",
  "hash-db 0.16.0",
- "hashbrown 0.15.3",
+ "hashbrown 0.15.5",
  "memory-db 0.34.0",
  "nohash-hasher",
  "parity-scale-codec",
@@ -27010,7 +26997,7 @@ dependencies = [
  "futures-intrusive",
  "futures-io",
  "futures-util",
- "hashbrown 0.15.3",
+ "hashbrown 0.15.5",
  "hashlink 0.10.0",
  "indexmap 2.14.2",
  "log",
@@ -27238,7 +27225,7 @@ dependencies = [
  "clap_complete",
  "criterion",
  "futures",
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "kitchensink-runtime",
  "log",
  "nix 0.29.0",
@@ -27623,7 +27610,7 @@ version = "29.0.0"
 dependencies = [
  "frame-support",
  "frame-system",
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "parity-scale-codec",
  "sc-rpc-api",
  "scale-info",
@@ -27642,7 +27629,7 @@ dependencies = [
  "docify",
  "frame-system-rpc-runtime-api",
  "futures",
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "log",
  "parity-scale-codec",
  "sc-rpc-api",
@@ -27734,7 +27721,7 @@ name = "substrate-rpc-client"
 version = "0.33.0"
 dependencies = [
  "async-trait",
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "log",
  "sc-rpc-api",
  "serde",
@@ -27747,7 +27734,7 @@ dependencies = [
 name = "substrate-state-trie-migration-rpc"
 version = "27.0.0"
 dependencies = [
- "jsonrpsee 0.24.11",
+ "jsonrpsee 0.26.2",
  "parity-scale-codec",
  "sc-client-api 28.0.0",
  "sc-rpc-api",
@@ -27756,7 +27743,7 @@ dependencies = [
  "sp-runtime 31.0.1",
  "sp-state-machine 0.35.0",
  "sp-trie 29.0.0",
- "trie-db 0.33.0",
+ "trie-db 0.34.0",
 ]
 
 [[package]]
@@ -27836,7 +27823,7 @@ dependencies = [
  "substrate-test-runtime-client",
  "substrate-wasm-builder",
  "tracing",
- "trie-db 0.33.0",
+ "trie-db 0.34.0",
 ]
 
 [[package]]
@@ -28059,7 +28046,7 @@ dependencies = [
  "futures",
  "hex",
  "impl-serde",
- "jsonrpsee 0.26.1",
+ "jsonrpsee 0.26.2",
  "keccak-hash",
  "parity-scale-codec",
  "primitive-types 0.13.1",
@@ -28405,7 +28392,7 @@ dependencies = [
  "futures",
  "hex",
  "impl-serde",
- "jsonrpsee 0.26.1",
+ "jsonrpsee 0.26.2",
  "parity-scale-codec",
  "primitive-types 0.13.1",
  "serde",
@@ -29696,16 +29683,16 @@ dependencies = [
 
 [[package]]
 name = "trie-bench"
-version = "0.43.0"
+version = "0.44.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3aafc3eb1428edbf1ea0d72effdc1b6eb0512a2917cd3f7561efe0fbcc5a04d0"
+checksum = "d1aa579b39057bc4a2aa7a0b9c3749f306724aab8439e85e0444fa04548d1137"
 dependencies = [
  "criterion",
  "hash-db 0.17.0",
  "keccak-hasher",
  "memory-db 0.35.0",
  "parity-scale-codec",
- "trie-db 0.33.0",
+ "trie-db 0.34.0",
  "trie-root 0.19.0",
  "trie-standardmap",
 ]
@@ -29724,9 +29711,9 @@ dependencies = [
 
 [[package]]
 name = "trie-db"
-version = "0.33.0"
+version = "0.34.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fd8a7e7b10f4ca7f5659757b16f11c91df7c12a007907d7407e387e66dbd7d9a"
+checksum = "83024008e18236a464367834282e87016547494ac7794f7426d9f4652a31d2cb"
 dependencies = [
  "hash-db 0.17.0",
  "log",
@@ -30065,9 +30052,9 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "url"
-version = "2.5.8"
+version = "2.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
+checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
 dependencies = [
  "form_urlencoded",
  "idna",
@@ -30683,7 +30670,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a9b1e81f3eb254cf7404a82cee6926a4a3ccc5aad80cc3d43608a070c67aa1d7"
 dependencies = [
  "bitflags 2.13.2",
- "hashbrown 0.15.3",
+ "hashbrown 0.15.5",
  "indexmap 2.14.2",
  "semver 1.0.18",
  "serde",
@@ -30723,7 +30710,7 @@ dependencies = [
  "cfg-if",
  "fxprof-processed-profile",
  "gimli 0.32.3",
- "hashbrown 0.15.3",
+ "hashbrown 0.15.5",
  "indexmap 2.14.2",
  "ittapi",
  "libc",
