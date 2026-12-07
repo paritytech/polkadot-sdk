@@ -2,7 +2,7 @@ title: "pallet-identity: return username deposits to the authority that paid the
 doc:
   - audience: Runtime Dev
     description: |
-      Fixes #13680. A username deposit is reserved from the authority that grants the username,
+      Fixes #14149. A username deposit is reserved from the authority that grants the username,
       but `remove_expired_approval`, `remove_username` and `kill_username` refunded or slashed
       whichever account was the authority of the suffix at that time. After the suffix was moved
       to another account with `add_username_authority`, the previous authority's deposits stayed
