@@ -421,23 +421,28 @@ impl<Config: config::Config> XcmExecutor<Config> {
 		drop(self.trader);
 
 		let mut weight_used = xcm_weight.saturating_sub(self.total_surplus);
+		let claimer = self
+			.asset_claimer
+			.as_ref()
+			.or(self.context.origin.as_ref())
+			.unwrap_or(&self.original_origin);
 
-		if !self.holding.is_empty() {
+		// `fees` still has what holding had no room for. It is trapped on its own, so that it can
+		// be claimed whatever the size of holding.
+		for assets in [self.holding, self.fees] {
+			if assets.is_empty() {
+				continue;
+			}
 			tracing::trace!(
 				target: "xcm::post_process",
-				holding_register = ?self.holding,
+				?assets,
 				context = ?self.context,
 				original_origin = ?self.original_origin,
-				"Trapping assets in holding register",
+				"Trapping leftover assets",
 			);
-			let claimer = self
-				.asset_claimer
-				.as_ref()
-				.or(self.context.origin.as_ref())
-				.unwrap_or(&self.original_origin);
-			let trap_weight = Config::AssetTrap::drop_assets(claimer, self.holding, &self.context);
+			let trap_weight = Config::AssetTrap::drop_assets(claimer, assets, &self.context);
 			weight_used.saturating_accrue(trap_weight);
-		};
+		}
 
 		match self.error {
 			None => Outcome::Complete { used: weight_used },
@@ -560,6 +565,13 @@ impl<Config: config::Config> XcmExecutor<Config> {
 		Ok(())
 	}
 
+	/// The number of assets in `fees` that holding does not have yet.
+	fn fees_new_to_holding(&self) -> usize {
+		let new_fungibles =
+			self.fees.fungible.keys().filter(|id| !self.holding.fungible.contains_key(*id));
+		new_fungibles.count() + self.fees.non_fungible.len()
+	}
+
 	/// Refund any unused weight. At the end of the message, `charge` is kept out of the refund and
 	/// counted as used, but only when the trader refunds something.
 	fn refund_surplus(&mut self, point: RefundPoint) -> Result<(), XcmError> {
@@ -580,27 +592,27 @@ impl<Config: config::Config> XcmExecutor<Config> {
 		);
 		// Mid-message, holding at capacity might not take the refund or the leftover `fees`, and a
 		// refund would then have to be bought back or trapped, so both are left to the end of the
-		// message. There holding takes them regardless, as holding is trapped right after.
+		// message.
 		if point == RefundPoint::Instruction {
 			// A trader that was never paid has nothing to refund.
 			let trader_paid = self.already_paid_fees || self.asset_used_in_buy_execution.is_some();
 			// The refund asset is only known once the trader is asked, so it is counted as new to
 			// holding.
 			let refund_len = usize::from(trader_paid && refundable.any_gt(Weight::zero()));
-			let new_fungible_fees =
-				self.fees.fungible.keys().filter(|id| !self.holding.fungible.contains_key(*id));
-			let new_fees_len = new_fungible_fees.count() + self.fees.non_fungible.len();
-			self.ensure_can_subsume_assets(refund_len + new_fees_len)?;
+			self.ensure_can_subsume_assets(refund_len + self.fees_new_to_holding())?;
 		}
 		if refundable.any_gt(Weight::zero()) {
 			if let Some(refund) = self.trader.refund_weight(refundable, &self.context) {
 				self.total_refunded.saturating_accrue(refundable);
 				self.total_surplus.saturating_reduce(charged);
-				self.holding.subsume_assets(refund);
+				self.fees.subsume_assets(refund);
 			}
 		}
-		// If there are any leftover `fees`, merge them with `holding`.
-		if !self.fees.is_empty() {
+		// Merge the refund and any leftover `fees` with `holding`. At the end of the message,
+		// holding at capacity leaves them in `fees`, which is then trapped on its own.
+		let holding_has_room = point == RefundPoint::Instruction ||
+			self.ensure_can_subsume_assets(self.fees_new_to_holding()).is_ok();
+		if holding_has_room && !self.fees.is_empty() {
 			let leftover_fees = self.fees.saturating_take(Wild(All));
 			tracing::trace!(
 				target: "xcm::refund_surplus",
