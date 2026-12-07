@@ -1040,7 +1040,7 @@ fn root_call_can_create_and_terminate_in_next_block(
 			builder::bare_instantiate(Code::Upload(code)).build_and_unwrap_contract();
 		let _ = <Test as Config>::Currency::set_balance(&account_id, 100_000_000_000_000);
 
-		// Root has no account: the pallet account pays the ED of the child's account.
+		// Root has no account: the pallet account pays the EDs a Root call stack needs.
 		fund_pallet_account();
 
 		// Snapshot balances/holds the two Root calls must not touch.
@@ -1064,8 +1064,8 @@ fn root_call_can_create_and_terminate_in_next_block(
 		assert!(AccountInfo::<Test>::load_contract(&child_addr).is_some());
 		assert_eq!(
 			<<Test as Config>::Currency as Inspect<_>>::balance(&pallet_account),
-			pallet_free_before - Pallet::<Test>::min_balance(),
-			"the pallet account paid the ED of the child",
+			pallet_free_before,
+			"the creation of the child pays no ED",
 		);
 
 		// Deposits stayed waived across the Root create.
@@ -1146,7 +1146,7 @@ fn root_call_can_create_and_destroy_in_same_tx(caller_type: FixtureType, callee_
 			builder::bare_instantiate(Code::Upload(code)).build_and_unwrap_contract();
 		let _ = <Test as Config>::Currency::set_balance(&account_id, 100_000_000_000_000);
 
-		// Root has no account: the pallet account pays the ED of the child's account.
+		// Root has no account: the pallet account pays the EDs a Root call stack needs.
 		fund_pallet_account();
 
 		let storage_hold = HoldReason::StorageDepositReserve.into();
@@ -1191,7 +1191,7 @@ fn root_call_can_create_and_destroy_in_same_tx(caller_type: FixtureType, callee_
 		assert_eq!(
 			<<Test as Config>::Currency as Inspect<_>>::balance(&pallet_account),
 			pallet_free_before,
-			"the ED of the child went back to the pallet account",
+			"the creation and deletion of the child pay no ED",
 		);
 		if caller_type == FixtureType::Solc {
 			assert_eq!(

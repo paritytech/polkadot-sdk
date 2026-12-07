@@ -1468,13 +1468,13 @@ mod benchmarks {
 			T::Currency::balance_on_hold(&HoldReason::AddressMapping.into(), &instance.caller);
 		let ed = Pallet::<T>::min_balance();
 		// value and value transferred via call should be removed from the caller, as well as the
-		// existential deposit of the contract account the caller paid when it instantiated it
+		// existential deposit the caller paid into the contract account with the value
 		assert_eq!(
 			T::Currency::balance(&instance.caller),
 			caller_funding::<T>() - value - deposit - code_deposit - mapping_deposit - ed,
 		);
-		// contract should have received the value
-		assert_eq!(T::Currency::balance(&instance.account_id), before + value);
+		// contract should have received the value on top of the existential deposit
+		assert_eq!(T::Currency::balance(&instance.account_id), before + ed + value);
 		// contract should still exist
 		instance.info()?;
 
@@ -3859,13 +3859,16 @@ mod benchmarks {
 					AccountInfoOf::<T>::get(&new_contract_addr).map(|info| info.dust),
 					Some(0)
 				);
-				// The deployer is the origin, so it also pays the existential deposit of the new
-				// contract account.
-				let ed = Pallet::<T>::convert_native_to_evm(Pallet::<T>::min_balance());
+				let ed = if evm_value.is_zero() {
+					U256::zero()
+				} else {
+					Pallet::<T>::convert_native_to_evm(Pallet::<T>::min_balance())
+				};
 				assert_eq!(
 					Pallet::<T>::evm_balance(&deployer),
 					deployer_balance_before - evm_value - ed,
-					"{deployer:?} should pay only the value and the existential deposit"
+					"{deployer:?} is the origin and should pay only the value and, with a value, \
+					 the existential deposit of the new contract account"
 				);
 			};
 		};
@@ -3997,14 +4000,16 @@ mod benchmarks {
 						.expect("the create should store its runtime code")
 						.deposit(),
 				);
-				// The deployer is the origin, so it also pays the existential deposit of the new
-				// contract account.
-				let ed = Pallet::<T>::convert_native_to_evm(Pallet::<T>::min_balance());
+				let ed = if evm_value.is_zero() {
+					U256::zero()
+				} else {
+					Pallet::<T>::convert_native_to_evm(Pallet::<T>::min_balance())
+				};
 				assert_eq!(
 					Pallet::<T>::evm_balance(&deployer),
 					deployer_balance_before - evm_value - code_deposit - ed,
-					"{deployer:?} should pay only the value, the code deposit and the existential \
-					 deposit"
+					"{deployer:?} is the origin and should pay only the value, the code deposit \
+					 and, with a value, the existential deposit of the new contract account"
 				);
 			};
 		};

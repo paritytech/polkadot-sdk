@@ -67,11 +67,11 @@ fn delegation_entry_deposit() -> crate::BalanceOf<Test> {
 
 /// The base deposit of an EOA that delegates to the contract at `target`.
 ///
-/// It is the base deposit of `target` itself. Neither includes an account deposit: the account of
-/// an EOA is not kept alive by the pallet, and the origin that created `target` paid the ED of its
-/// account.
+/// It is the base deposit of `target` without the account deposit: the pallet holds no references
+/// on the account of an EOA, so the EOA pays no account deposit.
 fn delegation_deposit(target: &H160) -> crate::BalanceOf<Test> {
-	get_contract(target).storage_base_deposit()
+	get_contract(target).storage_base_deposit() -
+		crate::storage::ContractInfo::<Test>::account_deposit()
 }
 
 /// Common setup for delegation tests that call `process_authorizations` directly.

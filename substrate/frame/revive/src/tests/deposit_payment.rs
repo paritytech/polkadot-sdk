@@ -135,11 +135,12 @@ fn refund_on_hold(from: &AccountId32, to: &AccountId32, amount: u128) -> Dispatc
 	)
 }
 
-/// Sets up `contract` the way instantiation does before any deposit is charged: the provider
-/// reference of the pallet keeps the account alive, and the deposit backend sets up its balance
-/// state. The account holds no native currency.
+/// Sets up `contract` the way instantiation does before any deposit is charged: the provider and
+/// the consumer reference of the pallet keep the account alive, and the deposit backend sets up
+/// its balance state. The account holds no native currency.
 fn init_contract(contract: &AccountId32) -> DispatchResult {
 	System::inc_providers(contract);
+	System::inc_consumers(contract)?;
 	<<Test as Config>::Deposit as Deposit<Test>>::init_contract(contract)
 }
 
@@ -375,7 +376,7 @@ fn minted_contract_can_receive_sub_ed_pgas() {
 
 /// A contract account that holds no native currency takes a native deposit of any size. The
 /// deposit goes on hold directly, so the free balance of the account stays zero and never has to
-/// reach the existential deposit. The hold depends on the provider reference of the pallet. The
+/// reach the existential deposit. The hold depends on the references of the pallet. The
 /// refund returns the whole deposit and leaves the account without any native currency again.
 #[test_case(10; "below the existential deposit")]
 #[test_case(50; "equal to the existential deposit")]
@@ -392,14 +393,14 @@ fn contract_without_native_balance_takes_native_deposit(amount: u128) {
 		assert_eq!(Balances::balance(&BOB), 0);
 		assert_eq!(Balances::balance_on_hold(&hold, &BOB), amount);
 		assert_eq!(NativeDepositOf::<Test>::get(&BOB, &ALICE), amount);
-		// The pallet provides for the account and the hold consumes it.
-		assert_eq!((System::providers(&BOB), System::consumers(&BOB)), (1, 1));
+		// The pallet provides for and consumes the account, and the hold consumes it as well.
+		assert_eq!((System::providers(&BOB), System::consumers(&BOB)), (1, 2));
 
 		assert_ok!(refund_on_hold(&BOB, &ALICE, amount));
 		assert_eq!(Balances::balance(&ALICE), 1_000);
 		assert_eq!(Balances::total_balance(&BOB), 0);
 		assert_eq!(NativeDepositOf::<Test>::get(&BOB, &ALICE), 0);
-		assert_eq!((System::providers(&BOB), System::consumers(&BOB)), (1, 0));
+		assert_eq!((System::providers(&BOB), System::consumers(&BOB)), (1, 1));
 		assert_eq!(Balances::total_issuance(), issuance);
 	});
 }
@@ -442,7 +443,7 @@ fn contract_without_native_balance_takes_native_deposit_from_tx_fee(amount: u128
 		assert_eq!(Balances::total_balance(&BOB), 0);
 		assert_eq!(NativeDepositOf::<Test>::get(&BOB, &ALICE), 0);
 		assert_eq!(Balances::total_balance(&pallet_account), 50);
-		assert_eq!((System::providers(&BOB), System::consumers(&BOB)), (1, 0));
+		assert_eq!((System::providers(&BOB), System::consumers(&BOB)), (1, 1));
 		assert_eq!(Balances::total_issuance(), issuance);
 	});
 }
@@ -490,19 +491,20 @@ fn currency_hold_helpers_require_the_existential_deposit() {
 	});
 }
 
-/// A contract does not depend on the native balance of its account. The existential deposit on
-/// the account is ordinary free balance. When it is taken away, the account and the contract
-/// stay in place: the provider reference of the pallet keeps the account alive, and the storage
-/// deposit stays on hold.
+/// A contract does not depend on the native balance of its account. The existential deposit
+/// (ED) that the account receives with its first value transfer is ordinary free balance, like
+/// the value. When the free balance is taken away, the account and the contract stay in place:
+/// the references of the pallet keep the account alive, and the storage deposit stays on hold.
 #[test]
 fn contract_outlives_the_native_balance_of_its_account() {
 	let (binary, _) = compile_module("dummy").unwrap();
 	ExtBuilder::default().existential_deposit(50).build().execute_with(|| {
 		let hold = HoldReason::StorageDepositReserve.into();
 		Balances::set_balance(&ALICE, 1_000_000);
-		let Contract { addr, account_id } =
-			builder::bare_instantiate(Code::Upload(binary)).build_and_unwrap_contract();
-		assert_eq!(Balances::balance(&account_id), 50);
+		let Contract { addr, account_id } = builder::bare_instantiate(Code::Upload(binary))
+			.native_value(10)
+			.build_and_unwrap_contract();
+		assert_eq!(Balances::balance(&account_id), 50 + 10);
 		let held = Balances::balance_on_hold(&hold, &account_id);
 		assert!(held > 0);
 		// One provider reference of the pallet and one for the free balance.
@@ -510,7 +512,7 @@ fn contract_outlives_the_native_balance_of_its_account() {
 
 		assert_ok!(Balances::burn_from(
 			&account_id,
-			50,
+			50 + 10,
 			Preservation::Expendable,
 			Precision::Exact,
 			Fortitude::Force,

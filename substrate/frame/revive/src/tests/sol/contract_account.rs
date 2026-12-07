@@ -17,14 +17,13 @@
 
 //! The account of a contract.
 //!
-//! The pallet keeps the account of every contract alive with a provider reference, so the
-//! account needs no balance to exist. The existential deposit (ED) of the native currency is only
-//! needed for the account to hold a free native balance. The origin of the transaction pays it
-//! when the contract is created, if it can, and otherwise when value is first sent to the
-//! contract. An ED the origin pays when the contract is created pays for the account. Otherwise
-//! the account costs an account deposit as part of the base deposit of the contract, paid in the
-//! currency that pays the deposit. Creating or deleting a contract neither mints nor burns native
-//! currency.
+//! The pallet holds a provider and a consumer reference on the account of every contract, so the
+//! account needs no balance to exist. The account costs an account deposit as part of the base
+//! deposit of the contract, paid in the currency that pays the deposit. The existential deposit
+//! (ED) of the native currency is only needed for the account to hold a free native balance: the
+//! origin of the transaction pays it when value is first sent to the contract. A contract that is
+//! deleted is always deleted as a whole, whatever other pallets hold on its account. Creating or
+//! deleting a contract neither mints nor burns native currency.
 
 use crate::{
 	BalanceOf, Code, Config, ContractInfo, Error, ExecConfig, ExecReturnValue, FreezeReason, H160,
@@ -48,7 +47,7 @@ use crate::{
 };
 use alloy_core::{
 	primitives::{Address, Bytes, U256},
-	sol_types::{Revert, SolCall, SolConstructor, SolError},
+	sol_types::{SolCall, SolConstructor},
 };
 use codec::Encode;
 use frame_support::{
@@ -57,7 +56,7 @@ use frame_support::{
 	traits::{
 		fungible::{Balanced, Inspect, Mutate, MutateHold},
 		tokens::{
-			Fortitude, Precision, Preservation,
+			Fortitude, Preservation,
 			fungibles::{
 				Inspect as FungiblesInspect, InspectFreeze, InspectHold as FungiblesInspectHold,
 				Mutate as FungiblesMutate,
@@ -286,13 +285,12 @@ fn without_commit<R>(operation: impl FnOnce() -> R) -> R {
 	with_transaction(|| TransactionOutcome::Rollback(Ok::<_, DispatchError>(operation()))).unwrap()
 }
 
-/// A deployer that holds native currency pays the ED of the account of its contract, which
-/// becomes the free balance of the account. That ED pays for the account: the base deposit on
-/// hold does not include the account deposit. The reported storage deposit covers the deposits
-/// and the ED, is what the origin paid, and is what a dry run reports.
+/// A deployer that holds native currency pays the account deposit as part of the base deposit,
+/// which goes on hold on the account of its contract. It pays no ED: the account has no free
+/// balance. The reported storage deposit is what the origin paid, and is what a dry run reports.
 #[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
-fn deployer_with_native_currency_pays_the_ed_and_no_account_deposit(fixture_type: FixtureType) {
+fn deployer_with_native_currency_pays_the_account_deposit(fixture_type: FixtureType) {
 	let (code, _) = compile_module_with_type("AccountHolder", fixture_type).unwrap();
 	ext(ED).execute_with(|| {
 		fund_accounts();
@@ -312,29 +310,29 @@ fn deployer_with_native_currency_pays_the_ed_and_no_account_deposit(fixture_type
 		assert!(!output.result.did_revert());
 		let account = account_of(&output.addr);
 
-		// The pallet and the free balance each provide for the account. The deposit on hold
-		// consumes it, and the PGAS ED of the account is a sufficient reference.
-		assert_eq!(refs(&account), Refs { providers: 2, consumers: 1, sufficients: 1 });
-		assert_eq!(Balances::free_balance(&account), ED, "the account holds the ED");
-		assert!(ed_transferred(&ALICE, &account), "the ED comes from the origin");
+		// The pallet provides for the account and consumes it, and so does the deposit on hold.
+		// The PGAS ED of the account is a sufficient reference.
+		assert_eq!(refs(&account), Refs { providers: 1, consumers: 2, sufficients: 1 });
+		assert_eq!(Balances::free_balance(&account), 0, "the account holds no ED");
+		assert!(!ed_transferred(&ALICE, &account), "the origin pays no ED");
 
-		// The account deposit is the same amount as the ED: whichever of the two pays for the
-		// account, the origin pays the same amount for it.
+		// The account deposit is the same amount as the ED.
 		assert_eq!(ContractInfo::<Test>::account_deposit(), ED);
 		let held = storage_deposit_held(&account);
-		assert_eq!(held, contract_base_deposit(&output.addr), "no account deposit");
+		assert_eq!(held, contract_base_deposit(&output.addr), "the account deposit is held");
 		assert_eq!(held, get_contract(&output.addr).storage_base_deposit());
+		assert_eq!(Balances::total_balance(&account), held);
 
 		let deposits = held + upload_deposits() - uploads_before;
-		assert_eq!(result.storage_deposit, StorageDeposit::Charge(deposits + ED));
-		assert_eq!(alice_before - get_balance(&ALICE), deposits + ED);
+		assert_eq!(result.storage_deposit, StorageDeposit::Charge(deposits));
+		assert_eq!(alice_before - get_balance(&ALICE), deposits);
 		assert_eq!(issuance(), issuance_before, "nothing is minted");
 	});
 }
 
 /// A deployer that holds PGAS and no native currency creates a contract, directly or through a
 /// factory. It pays the whole base deposit, the account deposit included, in PGAS. The account
-/// gets no native balance and is kept alive by the provider reference of the pallet.
+/// gets no native balance and is kept alive by the references of the pallet.
 #[test_matrix([FixtureType::Solc, FixtureType::Resolc], [false, true])]
 fn pgas_deployer_needs_no_native_currency(fixture_type: FixtureType, nested: bool) {
 	ext(ED).execute_with(|| {
@@ -364,13 +362,13 @@ fn pgas_deployer_needs_no_native_currency(fixture_type: FixtureType, nested: boo
 		let account = account_of(&addr);
 
 		assert_eq!(Balances::total_balance(&account), 0, "no native balance on the account");
-		assert_eq!(refs(&account), Refs { providers: 1, consumers: 0, sufficients: 1 });
+		assert_eq!(refs(&account), Refs { providers: 1, consumers: 1, sufficients: 1 });
 		assert_eq!(Balances::total_balance(&BOB), 0, "BOB still holds no native currency");
 
 		let held = pgas_storage_deposit_held(&account);
 		assert_eq!(
 			held,
-			contract_base_deposit(&addr) + ContractInfo::<Test>::account_deposit(),
+			contract_base_deposit(&addr),
 			"the base deposit, the account deposit included, is held in PGAS",
 		);
 		assert_eq!((upload_deposits(), pgas_upload_deposits()), uploads_before);
@@ -392,11 +390,11 @@ fn pgas_deployer_needs_no_native_currency(fixture_type: FixtureType, nested: boo
 	});
 }
 
-/// A deployer that holds both currencies pays the deposits in PGAS and the ED in the native
-/// currency. The ED pays for the account, so the deposits do not include the account deposit.
+/// A deployer that holds both currencies pays the deposits, the account deposit included, in
+/// PGAS. Its native currency is not touched.
 #[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
-fn deployer_with_both_currencies_pays_the_ed_in_native_currency(fixture_type: FixtureType) {
+fn deployer_with_both_currencies_pays_the_deposits_in_pgas(fixture_type: FixtureType) {
 	ext(ED).execute_with(|| {
 		fund_accounts();
 		let code = holder_code(fixture_type);
@@ -411,14 +409,14 @@ fn deployer_with_both_currencies_pays_the_ed_in_native_currency(fixture_type: Fi
 		let output = result.result.unwrap();
 		let account = account_of(&output.addr);
 
-		assert_eq!(Balances::free_balance(&account), ED);
+		assert_eq!(Balances::total_balance(&account), 0);
 		assert_eq!(storage_deposit_held(&account), 0, "no native storage deposit");
-		assert_eq!(refs(&account), Refs { providers: 2, consumers: 0, sufficients: 1 });
+		assert_eq!(refs(&account), Refs { providers: 1, consumers: 1, sufficients: 1 });
 		let held = pgas_storage_deposit_held(&account);
-		assert_eq!(held, contract_base_deposit(&output.addr), "no account deposit");
-		assert_eq!(get_balance(&BOB), 1_000 - ED, "BOB paid the ED in native currency");
-		assert_eq!(pgas_before - pgas(&BOB), held, "and the deposits in PGAS");
-		assert_eq!(result.storage_deposit, StorageDeposit::Charge(held + ED));
+		assert_eq!(held, contract_base_deposit(&output.addr), "the account deposit is held");
+		assert_eq!(get_balance(&BOB), 1_000, "BOB pays no native currency");
+		assert_eq!(pgas_before - pgas(&BOB), held, "BOB pays the deposits in PGAS");
+		assert_eq!(result.storage_deposit, StorageDeposit::Charge(held));
 		assert_eq!(issuance(), issuance_before);
 	});
 }
@@ -460,7 +458,7 @@ fn value_sent_to_a_contract_without_native_balance_charges_the_ed_to_the_origin(
 		assert_eq!(evm_balance(&addr), VALUE, "the contract sees the value it was sent");
 		assert!(ed_transferred(&ALICE, &account), "the ED comes from the origin");
 		// The free balance now provides for the account as well.
-		assert_eq!(refs(&account), Refs { providers: 2, consumers: 0, sufficients: 1 });
+		assert_eq!(refs(&account), Refs { providers: 2, consumers: 1, sufficients: 1 });
 		let paid =
 			(alice_before - get_balance(&ALICE), factory_before - get_balance(&factory_account));
 		assert_eq!(paid, if nested { (ED, VALUE) } else { (ED + VALUE, 0) });
@@ -506,7 +504,7 @@ fn value_is_refused_if_the_origin_cannot_pay_the_ed(fixture_type: FixtureType) {
 		assert_eq!(Balances::total_balance(&account), 0);
 		assert_eq!(get_balance(&factory_account), factory_before);
 		assert_eq!(pgas(&BOB), pgas_before);
-		assert_eq!(refs(&account), Refs { providers: 1, consumers: 0, sufficients: 1 });
+		assert_eq!(refs(&account), Refs { providers: 1, consumers: 1, sufficients: 1 });
 		assert_eq!(issuance(), issuance_before);
 	});
 }
@@ -529,7 +527,7 @@ fn balances_transfer_of_the_ed_funds_the_account(fixture_type: FixtureType) {
 		assert_noop!(transfer(ED - 1), TokenError::BelowMinimum);
 		assert_ok!(transfer(ED));
 		assert_eq!(Balances::free_balance(&account), ED);
-		assert_eq!(refs(&account), Refs { providers: 2, consumers: 0, sufficients: 1 });
+		assert_eq!(refs(&account), Refs { providers: 2, consumers: 1, sufficients: 1 });
 		assert_eq!(evm_balance(&addr), 0, "the ED is not a balance the contract can spend");
 
 		let alice_before = get_balance(&ALICE);
@@ -579,8 +577,8 @@ fn native_deposit_is_held_on_a_contract_without_native_balance(
 		assert_eq!(Balances::free_balance(&account), 0, "the free balance stays zero");
 		assert_eq!(storage_deposit_held(&account), charge);
 		assert_eq!(NativeDepositOf::<Test>::get(&account, &CHARLIE), charge);
-		// The hold consumes the account, and only the pallet provides for it.
-		assert_eq!(refs(&account), Refs { providers: 1, consumers: 1, sufficients: 1 });
+		// The hold and the pallet consume the account, and only the pallet provides for it.
+		assert_eq!(refs(&account), Refs { providers: 1, consumers: 2, sufficients: 1 });
 		let paid = (funds_before.0 - funds().0, funds_before.1 - funds().1);
 		assert_eq!(paid, if eth_tx { (0, charge) } else { (charge, 0) });
 
@@ -588,7 +586,7 @@ fn native_deposit_is_held_on_a_contract_without_native_balance(
 
 		assert_eq!(funds(), funds_before, "the whole deposit is refunded");
 		assert_eq!(Balances::total_balance(&account), 0);
-		assert_eq!(refs(&account), Refs { providers: 1, consumers: 0, sufficients: 1 });
+		assert_eq!(refs(&account), Refs { providers: 1, consumers: 1, sufficients: 1 });
 		assert_eq!(Balances::total_balance(&pallet_account), pallet_before);
 		assert_eq!(issuance(), issuance_before);
 	});
@@ -596,8 +594,8 @@ fn native_deposit_is_held_on_a_contract_without_native_balance(
 
 /// Creating a contract with value needs the ED: the value becomes free balance of the new
 /// account. If the origin cannot pay the ED, the creation fails and changes nothing. The same
-/// creation without value succeeds and pays the account deposit instead. The one with value
-/// succeeds once the origin can pay the ED, and then pays no account deposit.
+/// creation without value succeeds. The one with value succeeds once the origin can pay the ED.
+/// Both pay the account deposit.
 #[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
 fn creation_with_value_fails_if_the_origin_cannot_pay_the_ed(fixture_type: FixtureType) {
@@ -634,8 +632,8 @@ fn creation_with_value_fails_if_the_origin_cannot_pay_the_ed(fixture_type: Fixtu
 		assert_eq!(get_balance(&BOB), ED + VALUE, "no ED is paid");
 		assert_eq!(
 			pgas_storage_deposit_held(&account),
-			contract_base_deposit(&output.addr) + ContractInfo::<Test>::account_deposit(),
-			"the account deposit is paid instead",
+			contract_base_deposit(&output.addr),
+			"the account deposit is paid",
 		);
 		assert_eq!(result.storage_deposit, StorageDeposit::Charge(pgas_before - pgas(&BOB)));
 
@@ -649,7 +647,7 @@ fn creation_with_value_fails_if_the_origin_cannot_pay_the_ed(fixture_type: Fixtu
 		assert_eq!(evm_balance(&output.addr), VALUE);
 		assert_eq!(get_balance(&BOB), ED, "BOB paid the value and the ED");
 		let held = pgas_storage_deposit_held(&account);
-		assert_eq!(held, contract_base_deposit(&output.addr), "no account deposit");
+		assert_eq!(held, contract_base_deposit(&output.addr), "the account deposit is paid");
 		assert_eq!(pgas_before - pgas(&BOB), held);
 		assert_eq!(result.storage_deposit, StorageDeposit::Charge(held + ED));
 		assert_eq!(issuance(), issuance_before);
@@ -707,12 +705,14 @@ fn nested_creation_with_value_fails_if_the_origin_cannot_pay_the_ed(fixture_type
 
 /// The ED the origin pays counts against the storage deposit limit of the transaction, like the
 /// base deposit. A limit that covers the other deposits but not the whole ED fails the
-/// instantiation, and nothing is charged.
+/// instantiation with value, and nothing is charged.
 #[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
 fn ed_counts_against_the_deposit_limit(fixture_type: FixtureType) {
+	const VALUE: u128 = 7;
 	let instantiate = |code: Code, deposit_limit: u128| {
 		builder::bare_instantiate(code)
+			.native_value(VALUE)
 			.constructor_data(constructor(MODE_STAY))
 			.salt(Some([1; 32]))
 			.transaction_limits(TransactionLimits::WeightAndDeposit {
@@ -745,12 +745,12 @@ fn ed_counts_against_the_deposit_limit(fixture_type: FixtureType) {
 
 		let result = instantiate(code, required);
 		let account = account_of(&result.result.unwrap().addr);
-		assert_eq!(Balances::free_balance(&account), ED);
+		assert_eq!(Balances::free_balance(&account), ED + VALUE);
 	});
 }
 
 /// A contract that creates contracts does not pay for their accounts: the origin of the
-/// transaction pays the base deposit and the ED of each of them.
+/// transaction pays the base deposit of each of them, the account deposit included.
 #[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
 fn nested_instantiations_charge_the_origin(fixture_type: FixtureType) {
@@ -770,10 +770,10 @@ fn nested_instantiations_charge_the_origin(fixture_type: FixtureType) {
 		let mut deposits = 0;
 		for child in &children {
 			let account = account_of(child);
-			assert!(ed_transferred(&ALICE, &account), "the ED comes from the origin");
-			assert_eq!(Balances::free_balance(&account), ED);
+			assert!(!ed_transferred(&ALICE, &account), "the origin pays no ED");
+			assert_eq!(Balances::free_balance(&account), 0);
 			assert_eq!(storage_deposit_held(&account), contract_base_deposit(child));
-			assert_eq!(refs(&account), Refs { providers: 2, consumers: 1, sufficients: 1 });
+			assert_eq!(refs(&account), Refs { providers: 1, consumers: 2, sufficients: 1 });
 			deposits += storage_deposit_held(&account);
 		}
 		assert_eq!(
@@ -781,14 +781,14 @@ fn nested_instantiations_charge_the_origin(fixture_type: FixtureType) {
 			factory_before,
 			"factory pays nothing"
 		);
-		assert_eq!(result.storage_deposit, StorageDeposit::Charge(deposits + 3 * ED));
-		assert_eq!(alice_before - get_balance(&ALICE), deposits + 3 * ED);
+		assert_eq!(result.storage_deposit, StorageDeposit::Charge(deposits));
+		assert_eq!(alice_before - get_balance(&ALICE), deposits);
 		assert_eq!(issuance(), issuance_before);
 	});
 }
 
-/// A constructor that fails rolls back what its frame did to the account, the ED the origin paid
-/// included, also when the contract that created it carries on.
+/// A constructor that fails rolls back what its frame did to the account, the references of the
+/// pallet included, also when the contract that created it carries on.
 #[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
 fn failing_constructor_leaves_no_account(fixture_type: FixtureType) {
@@ -824,9 +824,10 @@ fn failing_constructor_leaves_no_account(fixture_type: FixtureType) {
 }
 
 /// A contract that is deleted in the transaction that created it gives up its account: the pallet
-/// takes back its provider reference and the origin gets back the deposits and the ED it paid.
-/// `nested` creates the contract through a factory. `in_constructor` deletes it in its
-/// constructor, otherwise a later call of the same transaction does.
+/// takes back its references, and the origin gets back the deposits and the ED it paid when the
+/// contract was created with value. `nested` creates the contract through a factory.
+/// `in_constructor` deletes it in its constructor, otherwise a later call of the same transaction
+/// does.
 #[test_matrix([FixtureType::Solc, FixtureType::Resolc], [false, true], [false, true])]
 fn deleting_a_contract_releases_its_account(
 	fixture_type: FixtureType,
@@ -1030,9 +1031,9 @@ fn account_that_only_holds_another_asset_can_host_a_contract(fixture_type: Fixtu
 			assert_eq!(Balances::total_balance(&account), 0);
 			assert_eq!(alice(), alice_before, "the origin gets everything back");
 		} else {
-			assert_eq!(refs(&account), Refs { providers: 2, consumers: 1, sufficients: 1 });
-			assert_eq!(Balances::free_balance(&account), ED);
-			assert_eq!(alice_before - alice(), ED + storage_deposit_held(&account));
+			assert_eq!(refs(&account), Refs { providers: 1, consumers: 2, sufficients: 1 });
+			assert_eq!(Balances::free_balance(&account), 0);
+			assert_eq!(alice_before - alice(), storage_deposit_held(&account));
 		}
 		assert_eq!(issuance(), issuance_before);
 	});
@@ -1110,75 +1111,54 @@ impl Held {
 	}
 }
 
-/// Another pallet can depend on a contract account: here it holds part of the balance, which
-/// gives the account a consumer reference. As long as the free balance left on the account
-/// provides for it, the contract can delete itself. The account then stays in place as a plain
-/// account with its ED and the hold.
-///
-/// If the other pallet holds the whole balance, only the provider reference of the pallet backs
-/// the consumer reference, and the pallet could not take it back when it deletes the contract.
-/// `SELFDESTRUCT` fails with `AccountInUse` then, and with it the constructor that runs it:
-/// nothing is created, held, sent or charged.
+/// Another pallet can depend on a contract account: here it holds part or all of the balance,
+/// which gives the account a consumer reference. `SELFDESTRUCT` in the constructor deletes the
+/// contract either way. The account stays in place as a plain account with the hold and the ED
+/// the origin paid when it sent the value. If the free balance provides for the account, the
+/// pallet takes back its provider reference. If the other pallet holds the whole balance, nothing
+/// else provides for the account, and the provider reference of the pallet stays.
 #[test_matrix([FixtureType::Solc, FixtureType::Resolc], [Held::Value, Held::Everything])]
-fn selfdestruct_fails_while_only_the_pallet_provides_for_an_account_in_use(
-	fixture_type: FixtureType,
-	held: Held,
-) {
+fn selfdestruct_deletes_a_contract_whose_account_is_in_use(fixture_type: FixtureType, held: Held) {
 	const VALUE: u128 = 10;
 	let (code, _) = compile_module_with_type("ConstructorCalls", fixture_type).unwrap();
 	ext(ED).execute_with(|| {
 		fund_accounts();
-		// Without a salt the address of the contract does not depend on its constructor data.
-		let instantiate = |calls: Vec<RuntimeCall>| {
-			builder::bare_instantiate(Code::Upload(code.clone()))
-				.native_value(VALUE)
-				.constructor_data(calling_and_dying(calls))
-				.salt(None)
-				.build()
-		};
-		let addr = without_commit(|| instantiate(vec![]).result.unwrap().addr);
-		let account = account_of(&addr);
 		let issuance_before = issuance();
 		let alice = || get_balance(&ALICE) + upload_deposits();
 		let alice_before = alice();
 		let django_before = get_balance(&DJANGO);
 
-		let result = instantiate(vec![hold(held.amount(VALUE))]);
+		let result = builder::bare_instantiate(Code::Upload(code))
+			.native_value(VALUE)
+			.constructor_data(calling_and_dying(vec![hold(held.amount(VALUE))]))
+			.build();
+		let addr = result.result.unwrap().addr;
+		let account = account_of(&addr);
 
-		assert!(get_contract_checked(&addr).is_none());
+		assert!(get_contract_checked(&addr).is_none(), "the contract is deleted");
 		assert_eq!(get_balance(&DJANGO), django_before, "nothing was left to send");
-		if held == Held::Everything {
-			assert_err!(result.result, Error::<Test>::AccountInUse);
-			assert_eq!(refs(&account), NO_REFS);
-			assert!(!System::account_exists(&account));
-			assert_eq!(alice(), alice_before, "nothing is charged");
-		} else {
-			assert_eq!(result.result.unwrap().addr, addr);
-			assert_eq!(Balances::free_balance(&account), ED, "the ED stays with the hold");
-			assert_eq!(foreign_hold(&account), VALUE);
-			assert_eq!(storage_deposit_held(&account), 0);
-			// The free balance provides for the account, and the other pallet's hold consumes
-			// it. The pallet took its reference back.
-			assert_eq!(refs(&account), Refs { providers: 1, consumers: 1, sufficients: 1 });
-			assert_eq!(alice_before - alice(), ED + VALUE);
-		}
+		assert_eq!(foreign_hold(&account), held.amount(VALUE));
+		assert_eq!(Balances::free_balance(&account), ED + VALUE - held.amount(VALUE));
+		assert_eq!(storage_deposit_held(&account), 0);
+		assert_eq!(refs(&account), Refs { providers: 1, consumers: 1, sufficients: 1 });
+		assert!(ed_transferred(&ALICE, &account), "the origin paid the ED");
+		assert!(!ed_transferred(&account, &ALICE), "and does not get it back");
+		assert_eq!(alice_before - alice(), ED + VALUE);
 		assert_eq!(issuance(), issuance_before);
 	});
 }
 
 /// A contract receives value and creates a contract with it. The new contract lets another
-/// pallet hold its whole balance and then runs `SELFDESTRUCT`. The opcode fails, and so does
-/// everything that led to it: the constructor, the creation, and the transfer of the value. If
-/// a contract sent the value, it sees the transfer fail and carries on.
-///
-/// If the other pallet leaves the ED on the new account, or holds nothing, the same transfer
-/// succeeds and the new contract is deleted.
+/// pallet hold part or all of its balance, or nothing, and then runs `SELFDESTRUCT`. The transfer
+/// succeeds and the new contract is deleted in every case. If a contract sent the value, it sees
+/// the transfer succeed. The receiver holds its ED before, so the transfer to it needs none. The
+/// account of the new contract stays with the hold and the ED if the other pallet holds anything.
 #[test_matrix(
 	[FixtureType::Solc, FixtureType::Resolc],
 	[false, true],
 	[Held::Nothing, Held::Value, Held::Everything]
 )]
-fn failed_selfdestruct_fails_the_transfer_that_led_to_it(
+fn contract_created_by_a_transfer_is_deleted_whatever_another_pallet_holds(
 	fixture_type: FixtureType,
 	through_contract: bool,
 	held: Held,
@@ -1214,6 +1194,7 @@ fn failed_selfdestruct_fails_the_transfer_that_led_to_it(
 					.abi_encode(),
 				)
 				.build_and_unwrap_contract();
+		let _ = <Test as Config>::Currency::set_balance(&receiver_account, ED);
 		let child_addr = create1(&receiver, System::account_nonce(&receiver_account).into());
 		let child = account_of(&child_addr);
 		let issuance_before = issuance();
@@ -1229,44 +1210,32 @@ fn failed_selfdestruct_fails_the_transfer_that_led_to_it(
 			builder::bare_call(receiver).native_value(VALUE).build()
 		};
 		let output = result.result.unwrap();
-		let transferred = if through_contract {
-			assert!(!output.did_revert(), "the sending contract carries on");
-			AccountHolderFactory::sendCall::abi_decode_returns(&output.data).unwrap()
-		} else {
-			!output.did_revert()
-		};
+		assert!(!output.did_revert());
+		if through_contract {
+			assert!(AccountHolderFactory::sendCall::abi_decode_returns(&output.data).unwrap());
+		}
 
-		assert_eq!(transferred, held != Held::Everything);
 		assert_eq!(
 			Balances::total_balance(&receiver_account),
 			receiver_before,
 			"the receiver keeps nothing"
 		);
-		assert!(get_contract_checked(&child_addr).is_none());
-		let sent = if transferred { VALUE } else { 0 };
-		let (from_alice, from_sender) = if through_contract { (0, sent) } else { (sent, 0) };
+		assert!(get_contract_checked(&child_addr).is_none(), "the new contract is deleted");
+		let (from_alice, from_sender) = if through_contract { (0, VALUE) } else { (VALUE, 0) };
 		assert_eq!(sender_before - get_balance(&sender_account), from_sender);
 		match held {
-			Held::Everything => {
-				assert_eq!(refs(&child), NO_REFS);
-				assert!(!System::account_exists(&child));
-				assert_eq!(result.storage_deposit, StorageDeposit::Charge(0));
-				assert_eq!(get_balance(&DJANGO), django_before, "nothing is sent");
-				assert_eq!(alice(), alice_before, "nothing is charged");
-			},
-			Held::Value => {
-				// The new contract is deleted. Its account stays with the ED and the hold.
-				assert_eq!(Balances::free_balance(&child), ED);
-				assert_eq!(foreign_hold(&child), VALUE);
-				assert_eq!(refs(&child), Refs { providers: 1, consumers: 1, sufficients: 1 });
-				assert_eq!(get_balance(&DJANGO), django_before, "nothing was left to send");
-				assert_eq!(alice_before - alice(), ED + from_alice);
-			},
 			Held::Nothing => {
 				assert_eq!(refs(&child), NO_REFS);
 				assert!(!System::account_exists(&child));
 				assert_eq!(get_balance(&DJANGO) - django_before, VALUE);
 				assert_eq!(alice_before - alice(), from_alice, "the origin gets the ED back");
+			},
+			_ => {
+				assert_eq!(foreign_hold(&child), held.amount(VALUE));
+				assert_eq!(Balances::total_balance(&child), ED + VALUE);
+				assert_eq!(refs(&child), Refs { providers: 1, consumers: 1, sufficients: 1 });
+				assert_eq!(get_balance(&DJANGO), django_before, "nothing was left to send");
+				assert_eq!(alice_before - alice(), ED + from_alice);
 			},
 		}
 		assert_eq!(issuance(), issuance_before);
@@ -1274,15 +1243,14 @@ fn failed_selfdestruct_fails_the_transfer_that_led_to_it(
 }
 
 /// The same for a contract that asks for its deletion in a call after the one that created it,
-/// with `SELFDESTRUCT` or through the system precompile: it fails if another pallet holds the
-/// whole balance of the account, and deletes the contract if the ED is left on the account or
-/// nothing is held. The precompile reverts with a reason.
+/// with `SELFDESTRUCT` or through the system precompile: the call succeeds and the contract is
+/// deleted, whatever another pallet holds on its account.
 #[test_matrix(
 	[FixtureType::Solc, FixtureType::Resolc],
 	[false, true],
 	[Held::Nothing, Held::Value, Held::Everything]
 )]
-fn deletion_in_a_later_call_fails_while_only_the_pallet_provides_for_an_account_in_use(
+fn deletion_in_a_later_call_deletes_a_contract_whose_account_is_in_use(
 	fixture_type: FixtureType,
 	through_precompile: bool,
 	held: Held,
@@ -1322,56 +1290,38 @@ fn deletion_in_a_later_call_fails_while_only_the_pallet_provides_for_an_account_
 			.build();
 		let output = result.result.unwrap();
 
-		assert_eq!(
-			output.did_revert(),
-			held == Held::Everything,
-			"the call that asks for the deletion fails"
-		);
-		assert!(get_contract_checked(&addr).is_none());
+		assert!(!output.did_revert(), "the call that asks for the deletion succeeds");
+		assert!(get_contract_checked(&addr).is_none(), "the contract is deleted");
+		assert_eq!(factory_before - get_balance(&factory_account), VALUE);
 		match held {
-			Held::Everything => {
-				// The contract passes on what the failed call returned: the precompile reverts
-				// with a reason, the frame that runs `SELFDESTRUCT` fails without return data.
-				let reason =
-					"cannot terminate a contract while another pallet depends on its account";
-				let expected =
-					if through_precompile { Revert::from(reason).abi_encode() } else { Vec::new() };
-				assert_eq!(output.data, expected);
-				assert_eq!(refs(&account), NO_REFS);
-				assert!(!System::account_exists(&account));
-				assert_eq!(result.storage_deposit, StorageDeposit::Charge(0));
-				assert_eq!(get_balance(&DJANGO), django_before, "nothing is sent");
-				assert_eq!(alice(), alice_before, "nothing is charged");
-				assert_eq!(get_balance(&factory_account), factory_before);
-			},
-			Held::Value => {
-				assert_eq!(Balances::free_balance(&account), ED, "the ED stays with the hold");
-				assert_eq!(foreign_hold(&account), VALUE);
-				assert_eq!(refs(&account), Refs { providers: 1, consumers: 1, sufficients: 1 });
-				assert_eq!(get_balance(&DJANGO), django_before, "nothing was left to send");
-				assert_eq!(alice_before - alice(), ED);
-				assert_eq!(factory_before - get_balance(&factory_account), VALUE);
-			},
 			Held::Nothing => {
 				assert_eq!(refs(&account), NO_REFS);
 				assert!(!System::account_exists(&account));
 				assert_eq!(get_balance(&DJANGO) - django_before, VALUE);
+				assert_eq!(result.storage_deposit, StorageDeposit::Charge(0));
 				assert_eq!(alice(), alice_before, "the origin gets the ED back");
-				assert_eq!(factory_before - get_balance(&factory_account), VALUE);
+			},
+			_ => {
+				assert_eq!(foreign_hold(&account), held.amount(VALUE));
+				assert_eq!(Balances::total_balance(&account), ED + VALUE);
+				assert_eq!(refs(&account), Refs { providers: 1, consumers: 1, sufficients: 1 });
+				assert_eq!(get_balance(&DJANGO), django_before, "nothing was left to send");
+				assert_eq!(result.storage_deposit, StorageDeposit::Charge(ED));
+				assert_eq!(alice_before - alice(), ED, "the ED stays on the account");
 			},
 		}
 		assert_eq!(issuance(), issuance_before);
 	});
 }
 
-/// Whether the account can be released is judged by what the deletion itself leaves on it, not
-/// by the reference counters alone. Here the account holds a storage deposit and no free
-/// balance when the contract runs `SELFDESTRUCT`: the hold of the deposit makes the currency
-/// count a consumer reference, and the pallet is the only provider. The deletion refunds the
-/// deposit first, which removes that reference, so the contract is deleted.
+/// The deletion refunds the storage deposit before the pallet takes back its references. Here the
+/// account holds a storage deposit and no free balance when the contract runs `SELFDESTRUCT`: the
+/// hold of the deposit makes the currency count a consumer reference, and the pallet is the only
+/// provider. Once the deposit is refunded, that reference is gone, the pallet takes back its own
+/// references, and the account is reaped.
 #[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
-fn selfdestruct_takes_the_refund_of_the_deposit_into_account(fixture_type: FixtureType) {
+fn deletion_refunds_the_deposit_before_it_releases_the_account(fixture_type: FixtureType) {
 	const DEPOSIT: u128 = 30;
 	ext(ED).execute_with(|| {
 		fund_accounts();
@@ -1416,15 +1366,13 @@ fn selfdestruct_takes_the_refund_of_the_deposit_into_account(fixture_type: Fixtu
 	});
 }
 
-/// It makes no difference to this whether the other pallet came to depend on the account before
-/// the contract was created. Here the account exists before, with its ED and a balance that
-/// another pallet holds. A contract that is created at its address can delete itself in the
-/// same transaction, because the ED provides for the account. The account is left as it was.
+/// An account that another pallet depended on before the contract was created is left as it
+/// was. Here the account exists before, with its ED and a balance that another pallet holds. A
+/// contract that is created at its address and deletes itself in the same transaction takes and
+/// gives back the references of the pallet.
 #[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
-fn account_in_use_before_the_contract_was_created_does_not_block_selfdestruct(
-	fixture_type: FixtureType,
-) {
+fn account_in_use_before_the_contract_was_created_is_left_as_it_was(fixture_type: FixtureType) {
 	const HELD: u128 = 30;
 	ext(ED).execute_with(|| {
 		fund_accounts();
@@ -1459,10 +1407,9 @@ fn account_in_use_before_the_contract_was_created_does_not_block_selfdestruct(
 	});
 }
 
-/// Only a contract that was created in the current transaction is deleted, so only such a
-/// contract is checked. For a contract from an earlier transaction, `SELFDESTRUCT` only sends
-/// what the contract can spend, also while another pallet holds its whole balance: here nothing
-/// is sent, and the contract stays.
+/// Only a contract that was created in the current transaction is deleted. For a contract from
+/// an earlier transaction, `SELFDESTRUCT` only sends what the contract can spend, also while
+/// another pallet holds its whole balance: here nothing is sent, and the contract stays.
 #[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
 fn selfdestruct_of_an_older_contract_ignores_what_depends_on_its_account(
@@ -1483,7 +1430,7 @@ fn selfdestruct_of_an_older_contract_ignores_what_depends_on_its_account(
 		let output = builder::bare_call(addr).data(forward.abi_encode()).build_and_unwrap_result();
 		assert!(!output.did_revert());
 		let refs_before = refs(&account);
-		assert_eq!(refs_before, Refs { providers: 1, consumers: 1, sufficients: 1 });
+		assert_eq!(refs_before, Refs { providers: 1, consumers: 2, sufficients: 1 });
 		let django_before = get_balance(&DJANGO);
 
 		let die = AccountHolder::dieCall { beneficiary: DJANGO_ADDR.0.into() };
@@ -1497,15 +1444,15 @@ fn selfdestruct_of_an_older_contract_ignores_what_depends_on_its_account(
 	});
 }
 
-/// The check at `SELFDESTRUCT` sees the account as it is at that moment. A contract that passes
-/// it can still let another pallet depend on its account later in the same transaction. If the
-/// other pallet then holds the whole balance, the pallet cannot take back its reference at the
-/// end of the transaction, and the contract is not deleted: it stays as a whole, with its code,
-/// its deposit and its reference. The balance it sent to the beneficiary when it ran
-/// `SELFDESTRUCT` stays sent.
+/// A contract that ran `SELFDESTRUCT` can still let another pallet depend on its account later in
+/// the same transaction. Here the other pallet then holds the whole balance. The contract is
+/// deleted at the end of the transaction all the same, with its deposit. Nothing but the pallet
+/// provides for the account, so the provider reference of the pallet stays, and the account stays
+/// in place as a plain account with the hold. The balance the contract sent to the beneficiary
+/// when it ran `SELFDESTRUCT` stays sent.
 #[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
-fn contract_is_kept_if_its_account_comes_into_use_after_selfdestruct(fixture_type: FixtureType) {
+fn contract_is_deleted_if_its_account_comes_into_use_after_selfdestruct(fixture_type: FixtureType) {
 	const VALUE: u128 = 10;
 	ext(ED).execute_with(|| {
 		fund_accounts();
@@ -1530,35 +1477,24 @@ fn contract_is_kept_if_its_account_comes_into_use_after_selfdestruct(fixture_typ
 		let addr = H160::from_slice(created.as_slice());
 		let account = account_of(&addr);
 
-		let info = get_contract_checked(&addr).expect("the contract is kept");
-		assert!(crate::PristineCode::<Test>::contains_key(info.code_hash));
+		assert!(get_contract_checked(&addr).is_none(), "the contract is deleted");
 		assert_eq!(get_balance(&DJANGO) - django_before, VALUE, "the value stays sent");
 		assert_eq!(Balances::free_balance(&account), 0);
 		assert_eq!(foreign_hold(&account), ED);
-		assert_eq!(storage_deposit_held(&account), info.storage_base_deposit());
-		// The pallet provides for the account, and both holds consume it.
+		assert_eq!(storage_deposit_held(&account), 0, "the deposit is refunded");
 		assert_eq!(refs(&account), Refs { providers: 1, consumers: 1, sufficients: 1 });
-		assert_eq!(alice_before - alice(), ED + info.storage_base_deposit());
+		assert_eq!(result.storage_deposit, StorageDeposit::Charge(ED));
+		assert_eq!(alice_before - alice(), ED, "the ED stays on the account");
 		assert_eq!(factory_before - get_balance(&factory_account), VALUE);
 		assert_eq!(issuance(), issuance_before);
-
-		// Once the other pallet lets go, the balance is free balance of the account again. The
-		// contract is still there.
-		assert_ok!(Balances::release_all(
-			&pallet_dummy::HoldReason::Foreign.into(),
-			&account,
-			Precision::Exact
-		));
-		assert_eq!(Balances::free_balance(&account), ED);
-		assert!(get_contract_checked(&addr).is_some());
 	});
 }
 
 /// If the other pallet leaves the ED on the account in that case, the free balance provides for
-/// the account and the pallet takes back its reference at the end of the transaction: the
-/// contract is deleted. The account stays in place as a plain account with what the other pallet
-/// holds and with the ED, which the origin does not get back. What reached the account after
-/// `SELFDESTRUCT` and is not held goes to the beneficiary.
+/// the account and the pallet takes back both its references at the end of the transaction. The
+/// account stays in place as a plain account with what the other pallet holds and with the ED,
+/// which the origin does not get back. What reached the account after `SELFDESTRUCT` and is not
+/// held goes to the beneficiary.
 #[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
 fn account_keeps_its_ed_if_it_comes_into_use_after_selfdestruct(fixture_type: FixtureType) {
@@ -1599,11 +1535,167 @@ fn account_keeps_its_ed_if_it_comes_into_use_after_selfdestruct(fixture_type: Fi
 		assert_eq!(foreign_hold(&account), HELD);
 		assert_eq!(storage_deposit_held(&account), 0);
 		// The free balance provides for the account, and the other pallet's hold consumes it.
-		// The pallet took its reference back.
+		// The pallet took its references back.
 		assert_eq!(refs(&account), Refs { providers: 1, consumers: 1, sufficients: 1 });
 		assert_eq!(result.storage_deposit, StorageDeposit::Charge(ED));
 		assert_eq!(alice_before - alice(), ED, "the origin does not get the ED back");
 		assert_eq!(factory_before - get_balance(&factory_account), VALUE + LATE);
+		assert_eq!(issuance(), issuance_before);
+	});
+}
+
+/// The id of an asset that takes a consumer reference on the accounts that hold it, as it is not
+/// sufficient.
+const NON_SUFFICIENT_ASSET: u32 = 7;
+
+/// Another pallet can come to depend on the account of a new contract before or after the
+/// contract asks for its deletion. Here the contract owns an asset that is not sufficient and
+/// mints it to itself, which takes a consumer reference. The contract is deleted either way.
+/// Nothing but the pallet provides for the account, so the provider reference of the pallet
+/// stays, and the account stays in place as a plain account with the asset. The PGAS ED of the
+/// account is burned.
+#[test_matrix([FixtureType::Solc, FixtureType::Resolc], [false, true])]
+fn contract_is_deleted_while_a_non_sufficient_asset_uses_its_account(
+	fixture_type: FixtureType,
+	delete_first: bool,
+) {
+	const MINTED: u128 = 1_000;
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let _ = holder_code(fixture_type);
+		let Contract { addr: factory, account_id: factory_account } =
+			deploy_factory(fixture_type, 0);
+		let addr = create1(&factory, System::account_nonce(&factory_account).into());
+		let account = account_of(&addr);
+		assert_ok!(Assets::force_create(
+			RuntimeOrigin::root(),
+			NON_SUFFICIENT_ASSET,
+			account.clone(),
+			false,
+			1,
+		));
+		let issuance_before = issuance();
+		let alice = || get_balance(&ALICE) + upload_deposits();
+		let alice_before = alice();
+
+		let mint = RuntimeCall::Assets(pallet_assets::Call::mint {
+			id: NON_SUFFICIENT_ASSET,
+			beneficiary: account.clone(),
+			amount: MINTED,
+		});
+		let mut calls = vec![(runtime_call_precompile(), dispatch(mint).to_vec())];
+		if !delete_first {
+			calls.push((
+				Address::from(addr.0),
+				AccountHolder::dieCall { beneficiary: DJANGO_ADDR.0.into() }.abi_encode(),
+			));
+		}
+		let result = builder::bare_call(factory)
+			.data(create_and_forward(0, delete_first, calls))
+			.build();
+		assert!(!result.result.unwrap().did_revert());
+
+		assert!(get_contract_checked(&addr).is_none(), "the contract is deleted");
+		assert!(System::account_exists(&account), "the account stays");
+		assert_eq!(Assets::balance(NON_SUFFICIENT_ASSET, &account), MINTED);
+		assert_eq!(refs(&account), Refs { providers: 1, consumers: 1, sufficients: 0 });
+		assert_eq!(pgas(&account), 0);
+		assert_eq!(Balances::total_balance(&account), 0);
+		assert_eq!(result.storage_deposit, StorageDeposit::Charge(0));
+		assert_eq!(alice(), alice_before, "the origin gets the deposits back");
+		assert_eq!(issuance(), issuance_before);
+	});
+}
+
+/// A contract that is created without value gets its ED when value is first sent to it. If that
+/// happens in the transaction that creates the contract, and the contract is deleted in the same
+/// transaction, the origin gets the ED back.
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn ed_paid_after_the_creation_is_refunded_on_deletion(fixture_type: FixtureType) {
+	const VALUE: u128 = 7;
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let _ = holder_code(fixture_type);
+		let Contract { addr: factory, account_id: factory_account } =
+			deploy_factory(fixture_type, 1_000);
+		let addr = create1(&factory, System::account_nonce(&factory_account).into());
+		let account = account_of(&addr);
+		let issuance_before = issuance();
+		let alice = || get_balance(&ALICE) + upload_deposits();
+		let alice_before = alice();
+		let factory_before = get_balance(&factory_account);
+		let django_before = get_balance(&DJANGO);
+
+		let calls = vec![
+			(Address::from(factory.0), send(&addr, VALUE)),
+			(
+				Address::from(addr.0),
+				AccountHolder::dieCall { beneficiary: DJANGO_ADDR.0.into() }.abi_encode(),
+			),
+		];
+		let result = builder::bare_call(factory).data(create_and_forward(0, false, calls)).build();
+		assert!(!result.result.unwrap().did_revert());
+
+		assert!(get_contract_checked(&addr).is_none(), "the contract is deleted");
+		assert_eq!(refs(&account), NO_REFS);
+		assert!(!System::account_exists(&account), "the account is reaped");
+		assert!(ed_transferred(&ALICE, &account), "the origin paid the ED");
+		assert!(ed_transferred(&account, &ALICE), "and got it back");
+		assert_eq!(get_balance(&DJANGO) - django_before, VALUE);
+		assert_eq!(factory_before - get_balance(&factory_account), VALUE);
+		assert_eq!(result.storage_deposit, StorageDeposit::Charge(0));
+		assert_eq!(alice(), alice_before);
+		assert_eq!(issuance(), issuance_before);
+	});
+}
+
+/// The ED of a contract account is free balance like any other, and another pallet can move it
+/// out of the account: here the balances pallet on behalf of the contract. The account deposit
+/// stays on hold, and the references of the pallet keep the account alive. Value sent to the
+/// contract afterwards needs a new ED from the origin.
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn ed_moved_out_through_another_pallet_leaves_the_account_deposit_on_hold(
+	fixture_type: FixtureType,
+) {
+	const VALUE: u128 = 10;
+	let (code, _) = compile_module_with_type("AccountHolder", fixture_type).unwrap();
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let Contract { addr, account_id: account } = builder::bare_instantiate(Code::Upload(code))
+			.native_value(VALUE)
+			.constructor_data(constructor(MODE_STAY))
+			.build_and_unwrap_contract();
+		assert_eq!(Balances::free_balance(&account), ED + VALUE);
+		let held = storage_deposit_held(&account);
+		assert_eq!(held, contract_base_deposit(&addr), "the account deposit is held");
+		let issuance_before = issuance();
+		let django_before = get_balance(&DJANGO);
+
+		let send_all = RuntimeCall::Balances(pallet_balances::Call::transfer_allow_death {
+			dest: DJANGO,
+			value: ED + VALUE,
+		});
+		let forward = AccountHolder::forwardCall {
+			target: runtime_call_precompile(),
+			data: dispatch(send_all),
+		};
+		let output = builder::bare_call(addr).data(forward.abi_encode()).build_and_unwrap_result();
+		assert!(!output.did_revert());
+
+		assert_eq!(get_balance(&DJANGO) - django_before, ED + VALUE);
+		assert_eq!(Balances::free_balance(&account), 0);
+		assert_eq!(storage_deposit_held(&account), held, "the account deposit stays on hold");
+		assert_eq!(refs(&account), Refs { providers: 1, consumers: 2, sufficients: 1 });
+		assert!(get_contract_checked(&addr).is_some());
+
+		let alice_before = get_balance(&ALICE);
+		let result = builder::bare_call(addr).native_value(VALUE).build();
+		assert!(!result.result.unwrap().did_revert());
+		assert_eq!(result.storage_deposit, StorageDeposit::Charge(ED));
+		assert_eq!(alice_before - get_balance(&ALICE), ED + VALUE);
+		assert_eq!(Balances::free_balance(&account), ED + VALUE);
 		assert_eq!(issuance(), issuance_before);
 	});
 }
@@ -1688,7 +1780,7 @@ fn root_pays_the_ed_from_the_pallet_account_if_it_can(fixture_type: FixtureType)
 		let account = account_of(&child);
 		assert_eq!(Balances::total_balance(&account), 0);
 		assert_eq!(pgas_storage_deposit_held(&account), 0, "Root pays no deposit");
-		assert_eq!(refs(&account), Refs { providers: 1, consumers: 0, sufficients: 1 });
+		assert_eq!(refs(&account), Refs { providers: 1, consumers: 1, sufficients: 1 });
 		assert_nested_creation_refused(
 			fixture_type,
 			create_as_root(VALUE).result,
@@ -1711,18 +1803,20 @@ fn root_pays_the_ed_from_the_pallet_account_if_it_can(fixture_type: FixtureType)
 	});
 }
 
-/// An Ethereum transaction pays the ED of a new contract account out of the fee it prepaid, like
-/// its storage deposits, and gets it back there if the contract deletes itself in the same
-/// transaction.
+/// An Ethereum transaction pays the ED of a new contract account that it sends value to out of
+/// the fee it prepaid, like its storage deposits, and gets it back there if the contract deletes
+/// itself in the same transaction. The value comes out of the free balance of the origin.
 #[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
 fn eth_transaction_pays_the_ed_from_its_fee(fixture_type: FixtureType) {
+	const VALUE: u128 = 7;
 	ext(ED).execute_with(|| {
 		fund_accounts();
 		let code = holder_code(fixture_type);
 		<Test as Config>::FeeInfo::deposit_txfee(<Test as Config>::Currency::issue(1_000_000_000));
 		let instantiate = |mode: u8, salt: u8| {
 			builder::bare_instantiate(code.clone())
+				.native_value(VALUE)
 				.constructor_data(constructor(mode))
 				.salt(Some([salt; 32]))
 				.exec_config(eth_tx_config())
@@ -1736,13 +1830,14 @@ fn eth_transaction_pays_the_ed_from_its_fee(fixture_type: FixtureType) {
 
 		let result = instantiate(MODE_STAY, 1);
 		let account = account_of(&result.result.unwrap().addr);
-		assert_eq!(Balances::free_balance(&account), ED);
+		assert_eq!(Balances::free_balance(&account), ED + VALUE);
 		let held = storage_deposit_held(&account);
 		let txfee = <Test as Config>::FeeInfo::remaining_txfee();
 		assert_eq!(txfee_before - txfee, held + ED, "the ED comes out of the fee");
 		assert_eq!(result.storage_deposit, StorageDeposit::Charge(held + ED));
-		assert_eq!(alice(), alice_before, "the free balance is not touched");
+		assert_eq!(alice_before - alice(), VALUE, "only the value leaves the free balance");
 
+		let alice_before = alice();
 		let result = instantiate(MODE_DIE, 2);
 		let account = account_of(&result.result.unwrap().addr);
 		assert_eq!(refs(&account), NO_REFS);
@@ -1750,7 +1845,7 @@ fn eth_transaction_pays_the_ed_from_its_fee(fixture_type: FixtureType) {
 		// is stored and removed again with the contract. Its deposit was paid out of the fee
 		// and, like every code deposit, goes back to the free balance of the account that
 		// uploaded it.
-		let code_refund = alice() - alice_before;
+		let code_refund = alice() + VALUE - alice_before;
 		assert_eq!(code_refund > 0, fixture_type == FixtureType::Solc);
 		assert_eq!(
 			txfee - <Test as Config>::FeeInfo::remaining_txfee(),
@@ -1786,10 +1881,11 @@ fn eth_transaction_without_prepaid_fee_cannot_pay_the_ed(fixture_type: FixtureTy
 	});
 }
 
-/// A dry run reports the ED an Ethereum transaction pays as part of its storage deposit, and
-/// includes it in the gas it estimates. The transaction with the estimated gas succeeds and pays
-/// what the dry run reported. `transfer` sends value to a contract without native balance,
-/// otherwise the transaction creates a contract through a factory.
+/// A dry run reports the deposits an Ethereum transaction pays as its storage deposit, and
+/// includes them in the gas it estimates. The transaction with the estimated gas succeeds and pays
+/// what the dry run reported. `transfer` sends value to a contract without native balance, which
+/// pays the ED. Otherwise the transaction creates a contract through a factory, which pays the
+/// base deposit and no ED.
 #[test_matrix([FixtureType::Solc, FixtureType::Resolc], [false, true])]
 fn dry_run_reports_the_deposits_the_transaction_pays(fixture_type: FixtureType, transfer: bool) {
 	const VALUE: u128 = 7;
@@ -1835,8 +1931,8 @@ fn dry_run_reports_the_deposits_the_transaction_pays(fixture_type: FixtureType, 
 			assert_eq!(Balances::free_balance(&holder_account), ED + VALUE);
 			ED
 		} else {
-			assert_eq!(Balances::free_balance(&child_account), ED);
-			storage_deposit_held(&child_account) + ED
+			assert_eq!(Balances::free_balance(&child_account), 0);
+			storage_deposit_held(&child_account)
 		};
 		assert_eq!(dry_run.storage_deposit, charged);
 		assert!(dry_run.max_storage_deposit >= charged);
@@ -1881,11 +1977,14 @@ fn gas_estimate_covers_the_ed(fixture_type: FixtureType) {
 }
 
 /// An account that holds the ED before its contract is created gets no ED from the origin, and
-/// that ED was not paid by this creation. The origin pays the account deposit instead, in the
-/// currency that pays the deposit. If the contract is deleted in the same transaction, the account
-/// deposit is refunded with the rest of the deposit, and the origin pays nothing in the end.
+/// that ED was not paid in this transaction. The origin pays the account deposit as for any
+/// contract. If the contract is deleted in the same transaction, the account deposit is refunded
+/// with the rest of the deposit, the ED stays, and the origin pays nothing in the end.
 #[test_matrix([FixtureType::Solc, FixtureType::Resolc], [false, true])]
-fn account_that_holds_the_ed_before_pays_the_account_deposit(fixture_type: FixtureType, die: bool) {
+fn account_that_holds_the_ed_before_gets_no_ed_from_the_origin(
+	fixture_type: FixtureType,
+	die: bool,
+) {
 	ext(ED).execute_with(|| {
 		fund_accounts();
 		let _ = holder_code(fixture_type);
@@ -1907,6 +2006,7 @@ fn account_that_holds_the_ed_before_pays_the_account_deposit(fixture_type: Fixtu
 
 		if die {
 			assert!(get_contract_checked(&addr).is_none(), "the contract is deleted");
+			assert_eq!(Balances::free_balance(&account), ED, "the ED stays");
 			assert_eq!(alice(), alice_before, "the account deposit is refunded");
 			// An EVM constructor that deletes its contract returns no runtime code. That empty
 			// code is stored and removed again with the contract. Its deposit is reported as
@@ -1919,10 +2019,7 @@ fn account_that_holds_the_ed_before_pays_the_account_deposit(fixture_type: Fixtu
 		} else {
 			assert_eq!(Balances::free_balance(&account), ED);
 			let held = storage_deposit_held(&account);
-			assert_eq!(
-				held,
-				contract_base_deposit(&addr) + ContractInfo::<Test>::account_deposit()
-			);
+			assert_eq!(held, contract_base_deposit(&addr));
 			assert_eq!(result.storage_deposit, StorageDeposit::Charge(held));
 			assert_eq!(alice_before - alice(), held);
 		}
@@ -1930,18 +2027,16 @@ fn account_that_holds_the_ed_before_pays_the_account_deposit(fixture_type: Fixtu
 	});
 }
 
-/// A dry run of a creation that pays the account deposit reports it as part of the storage
-/// deposit, as the creation pays it. BOB holds no native currency and pays it in PGAS. `eth`
-/// creates the contract through a factory with an Ethereum transaction instead, at an account that
-/// holds the ED already: the account deposit comes out of the prepaid fee, the gas estimate
-/// covers it, and the dry run reports the same storage deposit as for an account that gets its
-/// ED from the origin.
+/// A dry run of a creation reports the account deposit as part of the storage deposit, as the
+/// creation pays it. BOB holds no native currency and pays it in PGAS. `eth` creates the contract
+/// through a factory with an Ethereum transaction instead: the account deposit comes out of the
+/// prepaid fee, the gas estimate covers it, and the dry run reports the same storage deposit
+/// whether the account holds the ED before or not.
 #[test_matrix([FixtureType::Solc, FixtureType::Resolc], [false, true])]
 fn dry_run_reports_the_account_deposit(fixture_type: FixtureType, eth: bool) {
 	ext(ED).execute_with(|| {
 		fund_accounts();
 		let code = holder_code(fixture_type);
-		let account_deposit = ContractInfo::<Test>::account_deposit();
 
 		if !eth {
 			let instantiate = || {
@@ -1957,7 +2052,7 @@ fn dry_run_reports_the_account_deposit(fixture_type: FixtureType, eth: bool) {
 			let result = instantiate();
 			let addr = result.result.unwrap().addr;
 			let held = pgas_storage_deposit_held(&account_of(&addr));
-			assert_eq!(held, contract_base_deposit(&addr) + account_deposit);
+			assert_eq!(held, contract_base_deposit(&addr));
 			assert_eq!(pgas_before - pgas(&BOB), held);
 			assert_eq!(result.storage_deposit, StorageDeposit::Charge(held));
 			assert_eq!(dry_run.storage_deposit, result.storage_deposit);
@@ -1978,25 +2073,25 @@ fn dry_run_reports_the_account_deposit(fixture_type: FixtureType, eth: bool) {
 			without_commit(|| Pallet::<Test>::dry_run_eth_transact(tx.clone(), None, true, None))
 				.unwrap()
 		};
-		let with_ed = dry_run();
+		let empty_account = dry_run();
 		let _ = <Test as Config>::Currency::set_balance(&child_account, ED);
-		let with_account_deposit = dry_run();
-		assert_eq!(with_account_deposit.storage_deposit, with_ed.storage_deposit);
+		let account_with_ed = dry_run();
+		assert_eq!(account_with_ed.storage_deposit, empty_account.storage_deposit);
 
 		assert_ok!(dispatch_eth_transaction(GenericTransaction {
-			gas: Some(with_account_deposit.eth_gas),
+			gas: Some(account_with_ed.eth_gas),
 			..tx
 		}));
 		assert_eq!(Balances::free_balance(&child_account), ED, "the origin pays no ED");
 		let held = storage_deposit_held(&child_account);
-		assert_eq!(held, contract_base_deposit(&child) + account_deposit);
-		assert_eq!(with_account_deposit.storage_deposit, held);
+		assert_eq!(held, contract_base_deposit(&child));
+		assert_eq!(account_with_ed.storage_deposit, held);
 	});
 }
 
 /// A hold on behalf of the contract account itself, placed by another pallet through the
-/// currency's `hold`, takes the amount out of the free balance. With the provider reference of
-/// the pallet, the ED of the account can be put on hold as well.
+/// currency's `hold`, takes the amount out of the free balance. With the references of the
+/// pallet, the ED of the account can be put on hold as well.
 #[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
 fn free_balance_of_a_contract_account_can_be_held_entirely(fixture_type: FixtureType) {
@@ -2013,7 +2108,7 @@ fn free_balance_of_a_contract_account_can_be_held_entirely(fixture_type: Fixture
 
 		assert_eq!(Balances::free_balance(&account), 0);
 		assert_eq!(evm_balance(&addr), 0);
-		assert_eq!(refs(&account), Refs { providers: 1, consumers: 1, sufficients: 1 });
+		assert_eq!(refs(&account), Refs { providers: 1, consumers: 2, sufficients: 1 });
 		assert!(get_contract_checked(&addr).is_some());
 	});
 }

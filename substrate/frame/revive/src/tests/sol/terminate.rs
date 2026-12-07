@@ -367,7 +367,7 @@ fn terminate_shall_rollback_if_subsequent_frame_fails(
 		let account = <Test as Config>::AddressMapper::to_account_id(&addr);
 
 		assert!(get_contract_checked(&addr).is_some(), "contract does not exist after create");
-		assert_eq!(get_balance(&account), min_balance, "unexpected contract balance after create");
+		assert_eq!(get_balance(&account), 0, "unexpected contract balance after create");
 
 		let Contract { addr: caller_addr, .. } =
 			builder::bare_instantiate(Code::Upload(caller_code))
@@ -393,7 +393,7 @@ fn terminate_shall_rollback_if_subsequent_frame_fails(
 		);
 		assert_eq!(
 			get_balance(&account),
-			min_balance,
+			0,
 			"unexpected contract balance after reverted terminate"
 		);
 
@@ -576,7 +576,7 @@ fn sent_funds_after_terminate_shall_not_be_credited_to_beneficiary(
 		let account = <Test as Config>::AddressMapper::to_account_id(&addr);
 
 		assert!(get_contract_checked(&addr).is_some(), "contract does not exist after create");
-		assert_eq!(get_balance(&account), min_balance, "unexpected contract balance after create");
+		assert_eq!(get_balance(&account), 0, "unexpected contract balance after create");
 
 		let Contract { addr: caller_addr, .. } =
 			builder::bare_instantiate(Code::Upload(caller_code))
