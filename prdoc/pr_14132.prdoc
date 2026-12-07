@@ -1,0 +1,10 @@
+title: 'pallet-scheduler: do not store an empty agenda when cancelling a missing task'
+doc:
+- audience: Runtime Dev
+  description: |-
+    Cancelling a task at a block that has no agenda no longer leaves an empty agenda in storage
+    when the `NotFound` error is handled by the caller. Already stored empty agendas are not
+    removed and no migration is needed.
+crates:
+- name: pallet-scheduler
+  bump: patch
