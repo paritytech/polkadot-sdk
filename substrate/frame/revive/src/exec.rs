@@ -34,7 +34,10 @@ use crate::{
 	tracing::if_tracing,
 	transient_storage::TransientStorage,
 };
-use alloc::{collections::BTreeMap, vec::Vec};
+use alloc::{
+	collections::{BTreeMap, BTreeSet},
+	vec::Vec,
+};
 use core::{cmp, fmt::Debug, marker::PhantomData, mem, ops::ControlFlow};
 use frame_support::{
 	Blake2_128Concat, BoundedVec, DebugNoBound, StorageHasher,
@@ -292,12 +295,6 @@ pub trait Ext: PrecompileWithInfoExt + BuiltinPrecompileExt {
 	///
 	/// Transfer all funds to `beneficiary`.
 	/// Contract is deleted only if it was created in the same call stack.
-	///
-	/// Fails with [`Error::AccountInUse`] if the contract was created in the same call stack and
-	/// its account could not be released as things stand. Nothing is transferred or registered
-	/// then.
-	///
-	/// This function will fail if called from constructor.
 	fn terminate_if_same_tx(&mut self, beneficiary: &H160) -> Result<CodeRemoved, DispatchError>;
 
 	/// Returns the code hash of the contract being executed.
@@ -578,10 +575,6 @@ pub trait PrecompileExt: sealing::Sealed {
 	/// Transfer all funds to `beneficiary`.
 	/// Contract is deleted only if it was created in the same call stack.
 	///
-	/// Fails with [`Error::AccountInUse`] if the contract was created in the same call stack and
-	/// its account could not be released as things stand. Nothing is transferred or registered
-	/// then.
-	///
 	/// This function will fail if called from constructor.
 	fn terminate_caller(&mut self, beneficiary: &H160) -> Result<(), DispatchError>;
 
@@ -764,11 +757,25 @@ struct Frame<T: Config> {
 	/// The contracts that were created during this call stack, and what their creation did to
 	/// their account.
 	contracts_created: BTreeMap<T::AccountId, CreatedAccount>,
+	/// The accounts whose existential deposit the origin paid in this frame, see
+	/// [`Stack::transfer`].
+	///
+	/// Like [`Self::contracts_created`], it passes to the caller's frame when this frame
+	/// succeeds and is dropped when it reverts, together with the meter that charged the
+	/// existential deposits.
+	ed_paid_by_origin: BTreeSet<T::AccountId>,
 	/// The set of contracts that are registered for destruction at the end of this call stack.
 	contracts_to_be_destroyed: BTreeMap<T::AccountId, T::AccountId>,
 }
 
 /// What the creation of a contract in this call stack did to the contract's account.
+///
+/// The frame that runs the constructor records it, which covers the first frame of
+/// `run_instantiate` as well as nested instantiations. As long as a contract exists its account
+/// must exist: the pallet holds a provider and a consumer reference on every contract account,
+/// from the start of the constructor until the contract is deleted, so a correct runtime cannot
+/// remove the account, whatever its balance. The account needs no existential deposit (ED) for
+/// that. [`Stack::transfer`] asks the origin for the ED once value is sent to the contract.
 ///
 /// A contract is only deleted in the transaction that created it, so this does not need to be
 /// stored. The end of the call stack uses it to undo exactly what the creation did. If contracts
@@ -778,8 +785,6 @@ struct CreatedAccount {
 	/// The account did not exist before, so [`Deposit::init_contract`](crate::Deposit) set up
 	/// its backend balance state.
 	is_new: bool,
-	/// The origin paid the existential deposit of the account.
-	ed_from_origin: bool,
 }
 
 /// This structure is used to represent the arguments in a delegate call frame in order to
@@ -997,6 +1002,7 @@ where
 					transaction_meter,
 					exec_config,
 				)
+				.map(|_| Default::default())
 			};
 
 			if_tracing(|t| {
@@ -1395,6 +1401,7 @@ where
 			stipend_limited: call_protections.stipend_limited,
 			last_frame_output: Default::default(),
 			contracts_created: Default::default(),
+			ed_paid_by_origin: Default::default(),
 			contracts_to_be_destroyed: Default::default(),
 		};
 
@@ -1566,43 +1573,16 @@ where
 				Err(<Error<T>>::CallDataTooLarge)?;
 			}
 
-			// Whether the origin paid the existential deposit of the account this frame creates a
-			// contract at. Decides whether the base deposit includes the account deposit.
-			let mut ed_from_origin = false;
-
 			// We need to make sure that the contract's account exists before calling its
 			// constructor.
 			if entry_point == ExportedFunction::Constructor {
-				// As long as a contract exists its account must exist. The pallet holds a
-				// provider reference for the account from here until the contract is deleted, so
-				// a correct runtime cannot remove the account, whatever its balance.
 				let is_new = !<System<T>>::account_exists(account_id);
 				<System<T>>::inc_providers(account_id);
-
-				// An account can only have a free balance of at least the existential deposit
-				// (ED). The origin pays the ED of the new account now if it can, so that the
-				// contract can receive any amount later. If it cannot, the contract is created
-				// without: it needs no balance to exist, and `Self::transfer` asks for the ED
-				// again once value is sent to it. A paid ED is metered as a storage deposit, so
-				// the limits and the estimates cover it. It pays for the account, so the base
-				// deposit then leaves out the account deposit. If the constructor fails, it is
-				// rolled back together with the meter of this frame.
-				let ed = T::Currency::minimum_balance();
-				ed_from_origin = T::Currency::balance(account_id) < ed &&
-					Self::transfer_ed(&self.origin, account_id, self.exec_config).is_ok();
-				if ed_from_origin {
-					frame.frame_meter.charge_deposit(&StorageDeposit::Charge(ed))?;
-				}
-
+				<System<T>>::inc_consumers(account_id)?;
 				if is_new {
 					T::Deposit::init_contract(account_id)?;
 				}
-
-				// This frame creates its contract in this transaction. Recording it here covers
-				// the first frame of `run_instantiate` as well as nested instantiations.
-				frame
-					.contracts_created
-					.insert(account_id.clone(), CreatedAccount { is_new, ed_from_origin });
+				frame.contracts_created.insert(account_id.clone(), CreatedAccount { is_new });
 
 				// Contracts nonce starts at 1
 				<System<T>>::inc_account_nonce(account_id);
@@ -1626,7 +1606,7 @@ where
 			// Every non delegate call or instantiate also optionally transfers the balance.
 			// If it is a delegate call, then we've already transferred tokens in the
 			// last non-delegate frame.
-			if frame.delegate.is_none() {
+			if frame.delegate.is_none() &&
 				Self::transfer_from_origin(
 					&self.origin,
 					&caller,
@@ -1634,7 +1614,8 @@ where
 					frame.value_transferred,
 					&mut frame.frame_meter,
 					self.exec_config,
-				)?;
+				)? {
+				frame.ed_paid_by_origin.insert(account_id.clone());
 			}
 
 			// We need to make sure that the pre-compiles contract exist before executing it.
@@ -1649,9 +1630,10 @@ where
 				!<System<T>>::account_exists(account_id)
 			{
 				// prefix matching pre-compiles cannot have a contract info
-				// hence this runs once per pre-compile. As for a contract, a provider reference
-				// of the pallet keeps the account alive.
+				// hence this runs once per pre-compile. As for a contract, the pallet holds a
+				// provider and a consumer reference on the account.
 				<System<T>>::inc_providers(account_id);
+				<System<T>>::inc_consumers(account_id)?;
 			}
 
 			let mut code_deposit = executable
@@ -1737,18 +1719,10 @@ where
 
 				// Root pays no storage deposit, so a base deposit recorded here would never be
 				// held. It stays zero, as storage refunds are bounded by the deposit held above it.
-				//
-				// The account of the contract is paid for once: by the ED if the origin paid it
-				// when this frame started, otherwise by the account deposit.
-				let account_deposit = if ed_from_origin {
-					Zero::zero()
-				} else {
-					ContractInfo::<T>::account_deposit()
-				};
 				let deposit = match &self.origin {
-					Origin::Signed(_) => {
-						frame.contract_info().update_base_deposit(code_deposit, account_deposit)
-					},
+					Origin::Signed(_) => frame
+						.contract_info()
+						.update_base_deposit(code_deposit, ContractInfo::<T>::account_deposit()),
 					Origin::Root => Zero::zero(),
 				};
 				frame.frame_meter.charge_contract_deposit_and_transfer(
@@ -1941,6 +1915,7 @@ where
 
 			// only on success inherit the created and to be destroyed contracts
 			prev.contracts_created.extend(frame.contracts_created);
+			prev.ed_paid_by_origin.extend(frame.ed_paid_by_origin);
 			prev.contracts_to_be_destroyed.extend(frame.contracts_to_be_destroyed);
 
 			if let Some(contract) = contract {
@@ -1979,6 +1954,7 @@ where
 			}
 			// End of the callstack: destroy scheduled contracts in line with EVM semantics.
 			let contracts_created = mem::take(&mut self.first_frame.contracts_created);
+			let ed_paid_by_origin = mem::take(&mut self.first_frame.ed_paid_by_origin);
 			let contracts_to_destroy = mem::take(&mut self.first_frame.contracts_to_be_destroyed);
 			for (contract_account, beneficiary) in contracts_to_destroy {
 				let Some(created) = contracts_created.get(&contract_account).copied() else {
@@ -1991,6 +1967,7 @@ where
 					&self.origin,
 					&beneficiary,
 					created,
+					ed_paid_by_origin.contains(&contract_account),
 				);
 			}
 		}
@@ -2014,7 +1991,14 @@ where
 	/// the ED transfer succeeding but the actual transfer failing. In other words, if the ED is
 	/// needed, the transfer does fail and nothing will be sent to `to` if either `origin` can
 	/// not provide the ED or transferring `value` from `from` to `to` fails.
-	/// Note: If `origin` is root, the pallet account has to provide the ED.
+	///
+	/// The ED comes from the account that pays for `origin` (see [`Self::deposit_account`]), so
+	/// the pallet account provides it if `origin` is root, or out of the prepaid fee of an
+	/// Ethereum transaction. It is metered on `meter` as a storage deposit, after the transfer
+	/// succeeded.
+	///
+	/// Returns whether the origin paid the ED of `to`. The caller records it in
+	/// [`Frame::ed_paid_by_origin`] when `meter` is the meter of a frame.
 	fn transfer<S: State>(
 		origin: &Origin<T>,
 		from: &T::AccountId,
@@ -2023,90 +2007,50 @@ where
 		preservation: Preservation,
 		meter: &mut ResourceMeter<T, S>,
 		exec_config: &ExecConfig<T>,
-	) -> DispatchResult {
+	) -> Result<bool, DispatchError> {
 		let value = BalanceWithDust::<BalanceOf<T>>::from_value::<T>(value)
 			.map_err(|_| Error::<T>::BalanceConversionFailed)?;
 		if value.is_zero() {
-			return Ok(());
+			return Ok(false);
 		}
 
 		let ed = <T as Config>::Currency::minimum_balance();
 		let has_ed = T::Currency::balance(to) >= ed;
-		let only_sufficients = <System<T>>::providers(to) == 0 && <System<T>>::account_exists(to);
-		if has_ed || only_sufficients {
-			return transfer_with_dust::<T>(from, to, value, preservation);
+		let only_sufficients = || {
+			let account = frame_system::Account::<T>::get(to);
+			account.providers == 0 && account.sufficients > 0
+		};
+		if has_ed || only_sufficients() {
+			return transfer_with_dust::<T>(from, to, value, preservation).map(|()| false);
 		}
 
-		with_transaction(|| -> TransactionOutcome<DispatchResult> {
-			// Meter the ED deposit only after the transfer succeeds: the meter is not rolled
-			// back, so metering earlier would count an ED that was never paid.
-			match Self::transfer_ed(origin, to, exec_config)
-				.and_then(|_| transfer_with_dust::<T>(from, to, value, preservation))
-				.and_then(|_| meter.charge_deposit(&StorageDeposit::Charge(ed)))
+		let payer = Self::deposit_account(origin);
+		let pay_ed = || -> DispatchResult {
+			let paid = match exec_config.funds(&payer) {
+				Funds::TxFee(_) => T::FeeInfo::withdraw_txfee(ed)
+					.and_then(|credit| T::Currency::resolve(to, credit).ok())
+					.is_some(),
+				Funds::Balance(payer) => {
+					T::Currency::transfer(payer, to, ed, Preservation::Preserve).is_ok()
+				},
+			};
+			ensure!(paid, Error::<T>::StorageDepositNotEnoughFunds);
+			Ok(())
+		};
+		with_transaction(|| -> TransactionOutcome<Result<bool, DispatchError>> {
+			match pay_ed()
+				.and_then(|()| transfer_with_dust::<T>(from, to, value, preservation))
+				.and_then(|()| meter.charge_deposit(&StorageDeposit::Charge(ed)))
 			{
-				Ok(_) => TransactionOutcome::Commit(Ok(())),
+				Ok(()) => TransactionOutcome::Commit(Ok(true)),
 				Err(err) => TransactionOutcome::Rollback(Err(err)),
 			}
 		})
 	}
 
-	/// Moves one existential deposit to the free balance of `to`.
-	///
-	/// It comes from the account that pays for `origin` (see [`Self::deposit_account`]), or out
-	/// of the prepaid fee of an Ethereum transaction. Changes nothing if it fails. The caller
-	/// meters it.
-	fn transfer_ed(
-		origin: &Origin<T>,
-		to: &T::AccountId,
-		exec_config: &ExecConfig<T>,
-	) -> DispatchResult {
-		let payer = Self::deposit_account(origin);
-		let ed = T::Currency::minimum_balance();
-		with_transaction(|| -> TransactionOutcome<DispatchResult> {
-			let paid = match exec_config.funds(&payer) {
-				Funds::TxFee(_) => T::FeeInfo::withdraw_txfee(ed)
-					.and_then(|credit| T::Currency::resolve(to, credit).ok())
-					.is_some(),
-				Funds::Balance(from) => {
-					T::Currency::transfer(from, to, ed, Preservation::Preserve).is_ok()
-				},
-			};
-			if paid {
-				TransactionOutcome::Commit(Ok(()))
-			} else {
-				TransactionOutcome::Rollback(Err(Error::<T>::StorageDepositNotEnoughFunds.into()))
-			}
-		})
-	}
-
-	/// Returns the existential deposit of `contract_account` to where [`Self::transfer_ed`] took
-	/// it from. The account may be reaped.
-	fn refund_ed(
-		origin: &Origin<T>,
-		contract_account: &T::AccountId,
-		exec_config: &ExecConfig<T>,
-	) -> DispatchResult {
-		let payer = Self::deposit_account(origin);
-		let ed = T::Currency::minimum_balance();
-		match exec_config.funds(&payer) {
-			Funds::TxFee(_) => {
-				let credit = T::Currency::withdraw(
-					contract_account,
-					ed,
-					Precision::Exact,
-					Preservation::Expendable,
-					Fortitude::Polite,
-				)?;
-				T::FeeInfo::deposit_txfee(credit);
-			},
-			Funds::Balance(to) => {
-				T::Currency::transfer(contract_account, to, ed, Preservation::Expendable)?;
-			},
-		}
-		Ok(())
-	}
-
 	/// Same as `transfer` but `from` is an `Origin`.
+	///
+	/// Returns whether the origin paid the ED of `to`, see [`Self::transfer`].
 	fn transfer_from_origin<S: State>(
 		origin: &Origin<T>,
 		from: &Origin<T>,
@@ -2114,26 +2058,43 @@ where
 		value: U256,
 		meter: &mut ResourceMeter<T, S>,
 		exec_config: &ExecConfig<T>,
-	) -> ExecResult {
+	) -> Result<bool, ExecError> {
 		// If the from address is root there is no account to transfer from, and therefore we can't
 		// take any `value` other than 0.
 		let from = match from {
 			Origin::Signed(caller) => caller,
-			Origin::Root if value.is_zero() => return Ok(Default::default()),
+			Origin::Root if value.is_zero() => return Ok(false),
 			Origin::Root => return Err(DispatchError::RootNotAllowed.into()),
 		};
 		Self::transfer(origin, from, to, value, Preservation::Preserve, meter, exec_config)
-			.map(|_| Default::default())
 			.map_err(Into::into)
 	}
 
 	/// Performs the actual deletion of a contract at the end of a call stack.
 	///
-	/// The contract that asked for the termination is no longer on the call stack, so an error
-	/// here cannot be reported to it. The deletion happens as a whole or not at all: it needs the
-	/// pallet's provider reference to come off the account, see [`Self::release_account`]. Once
-	/// that has happened, every balance step is best effort: if it fails it is rolled back and
-	/// the teardown carries on.
+	/// The contract is always deleted. The contract that asked for the termination is no longer
+	/// on the call stack, so an error here cannot be reported to it. Every balance step is
+	/// therefore best effort: if it fails it is rolled back and the teardown carries on.
+	///
+	/// The steps, in order:
+	/// - The storage deposit is refunded to the account that pays for `origin`, as far as the
+	///   freezes on the account allow. A freeze can keep part of it on hold. That part stays on the
+	///   account.
+	/// - The pallet takes back the consumer and then the provider reference it holds on the
+	///   account. The system pallet keeps the provider reference while consumer references of other
+	///   pallets are left on the account and nothing else provides for it. The provider reference
+	///   then stays on the account, which stays in place as a plain account.
+	/// - The balance that arrived after the termination was scheduled goes to `beneficiary`.
+	/// - The existential deposit (ED) goes back to where the origin paid it from, if
+	///   `ed_paid_by_origin` is set (see [`Frame::ed_paid_by_origin`]), the account holds nothing
+	///   besides it (no other balance, no hold, no dust) and no consumer reference is left on the
+	///   account. The account is then reaped. Otherwise the ED stays, and so does the account as a
+	///   plain account. A contract deployed to the same address later takes it over. The refund is
+	///   reported to the meter, which charged the ED when the origin paid it.
+	/// - The deposit backend state is torn down on an account that this call stack brought into
+	///   existence and that holds no native balance.
+	/// - The code reference, the contract info and the immutable data are released, and the child
+	///   trie is queued for deletion.
 	fn do_terminate(
 		transaction_meter: &mut TransactionMeter<T>,
 		exec_config: &ExecConfig<T>,
@@ -2141,23 +2102,20 @@ where
 		origin: &Origin<T>,
 		beneficiary: &T::AccountId,
 		created: CreatedAccount,
+		ed_paid_by_origin: bool,
 	) {
 		let contract_address = T::AddressMapper::to_address(contract_account);
 		// Every scheduled contract has its info stored by now: popping its frame wrote it.
 		let account_info = AccountInfoOf::<T>::get(contract_address).unwrap_or_default();
 
-		// A contract can only ask for its deletion while its account can be released, see
-		// [`Self::ensure_account_can_be_released`]. The account can change afterwards, later in
-		// the same transaction: another pallet comes to depend on it, and nothing but the
-		// reference of the pallet provides for it. The account then has to stay. The contract
-		// stays as well, with its deposit and its reference, as if it had been created in an
-		// earlier transaction. Nothing is half removed, and the meter keeps the contract's
-		// charges.
-		let Some(refund) = Self::best_effort(&contract_address, "release the account", || {
-			Self::release_account(exec_config, contract_account, origin)
-		}) else {
-			return;
-		};
+		let refund = Self::best_effort(&contract_address, "refund the storage deposit", || {
+			Self::refund_on_terminate(exec_config, contract_account, origin)
+		})
+		.unwrap_or_default();
+		<System<T>>::dec_consumers(contract_account);
+		Self::best_effort(&contract_address, "release the provider reference", || {
+			<System<T>>::dec_providers(contract_account)
+		});
 
 		// Send the balance that arrived after the termination was scheduled. `Preserve` leaves
 		// the ED and anything a lock, freeze or hold pins on the account. The beneficiary
@@ -2188,23 +2146,35 @@ where
 			.map(|info| info.dust)
 			.unwrap_or_default();
 
-		// The origin gets back the ED it paid when the contract was created, but only if the
-		// account holds nothing besides it (no other balance, no hold, no dust) and no other
-		// pallet depends on the account. Otherwise the ED stays and the account stays in place
-		// as a plain account, so the balance left on it does not change. A contract deployed to
-		// the same address later takes it over.
-		//
-		// An ED the origin did not pay when the contract was created is never paid out: the one
-		// of an account that was funded before, and one that reached the account by other means.
 		let ed = T::Currency::minimum_balance();
-		let ed_refund = if created.ed_from_origin &&
+		let ed_refund = if ed_paid_by_origin &&
 			dust == 0 && T::Currency::total_balance(contract_account) == ed &&
 			<System<T>>::consumers(contract_account) == 0
 		{
 			Self::best_effort(&contract_address, "refund the existential deposit", || {
-				Self::refund_ed(origin, contract_account, exec_config)
+				let payer = Self::deposit_account(origin);
+				match exec_config.funds(&payer) {
+					Funds::TxFee(_) => {
+						let credit = T::Currency::withdraw(
+							contract_account,
+							ed,
+							Precision::Exact,
+							Preservation::Expendable,
+							Fortitude::Polite,
+						)?;
+						T::FeeInfo::deposit_txfee(credit);
+					},
+					Funds::Balance(payer) => {
+						T::Currency::transfer(
+							contract_account,
+							payer,
+							ed,
+							Preservation::Expendable,
+						)?;
+					},
+				}
+				Ok(ed)
 			})
-			.map(|()| ed)
 			.unwrap_or_default()
 		} else {
 			Zero::zero()
@@ -2261,70 +2231,6 @@ where
 		origin: &Origin<T>,
 	) -> Result<BalanceOf<T>, DispatchError> {
 		T::Deposit::refund_all(contract_account, exec_config.funds(&Self::deposit_account(origin)))
-	}
-
-	/// The first step of deleting a contract: refunds its storage deposit and takes back the
-	/// provider reference that was added when instantiating. Returns the amount refunded.
-	///
-	/// The refund goes as far as the freeze on the account allows. A freeze can keep part of it
-	/// on hold. That part stays on the account.
-	///
-	/// The system pallet refuses to take back the reference while consumer references are left
-	/// on the account and no other provider reference backs them. This fails then. The caller
-	/// rolls back the refund.
-	fn release_account(
-		exec_config: &ExecConfig<T>,
-		contract_account: &T::AccountId,
-		origin: &Origin<T>,
-	) -> Result<BalanceOf<T>, DispatchError> {
-		let contract_address = T::AddressMapper::to_address(contract_account);
-		let refund = Self::best_effort(&contract_address, "refund the storage deposit", || {
-			Self::refund_on_terminate(exec_config, contract_account, origin)
-		})
-		.unwrap_or_default();
-		<System<T>>::dec_providers(contract_account)?;
-		Ok(refund)
-	}
-
-	/// Makes sure that a contract which asks for its deletion can be deleted at the end of the
-	/// call stack.
-	///
-	/// Only a contract that was created in this call stack is deleted. Its deletion has to
-	/// release the account, see [`Self::release_account`]. If that is not possible as things
-	/// stand, this fails with [`Error::AccountInUse`]. The frame that asks for the deletion
-	/// fails then, and its caller can handle that. At the end of the call stack there is no
-	/// frame left to report it to.
-	///
-	/// With a second provider reference or without a consumer reference the release cannot
-	/// fail. In particular, a lock, a freeze or a hold on an account that holds its existential
-	/// deposit does not stand in the way. Otherwise it depends on what the refund of the deposit
-	/// leaves behind: the hold of the deposit makes the currency count a consumer reference of
-	/// its own. The release is then tried out in a storage transaction that is rolled back.
-	/// This runs the first step of the deletion one more time, so it is charged like a deletion.
-	fn ensure_account_can_be_released(
-		&mut self,
-		contract_account: &T::AccountId,
-	) -> DispatchResult {
-		if !self
-			.frames()
-			.any(|frame| frame.contracts_created.contains_key(contract_account))
-		{
-			return Ok(());
-		}
-		let account = frame_system::Account::<T>::get(contract_account);
-		if account.providers > 1 || account.consumers == 0 {
-			return Ok(());
-		}
-		self.top_frame_mut()
-			.frame_meter
-			.charge_weight_token(RuntimeCosts::Terminate { code_removed: true })?;
-		let released = with_transaction(|| {
-			TransactionOutcome::Rollback(Ok::<_, DispatchError>(
-				Self::release_account(self.exec_config, contract_account, &self.origin).is_ok(),
-			))
-		})?;
-		ensure!(released, Error::<T>::AccountInUse);
-		Ok(())
 	}
 
 	/// Runs `f` in its own storage transaction.
@@ -2559,9 +2465,6 @@ where
 	}
 
 	fn terminate_if_same_tx(&mut self, beneficiary: &H160) -> Result<CodeRemoved, DispatchError> {
-		let account_id = self.account_id().clone();
-		self.ensure_account_can_be_released(&account_id)?;
-
 		if_tracing(|tracer| {
 			let addr = T::AddressMapper::to_address(self.account_id());
 			tracer.terminate(
@@ -2581,7 +2484,7 @@ where
 		let beneficiary = T::AddressMapper::to_account_id(beneficiary);
 
 		// balance transfer is immediate
-		Self::transfer(
+		if Self::transfer(
 			&self.origin,
 			&frame.account_id,
 			&beneficiary,
@@ -2589,11 +2492,12 @@ where
 			Preservation::Preserve,
 			&mut frame.frame_meter,
 			self.exec_config,
-		)?;
+		)? {
+			frame.ed_paid_by_origin.insert(beneficiary.clone());
+		}
 
 		// schedule for delayed deletion
-		let account_id = frame.account_id.clone();
-		self.top_frame_mut().contracts_to_be_destroyed.insert(account_id, beneficiary);
+		frame.contracts_to_be_destroyed.insert(frame.account_id.clone(), beneficiary);
 		Ok(CodeRemoved::Yes)
 	}
 
@@ -2821,6 +2725,12 @@ where
 						&mut frame.frame_meter,
 						self.exec_config,
 					)
+					.map(|ed_paid| {
+						if ed_paid {
+							frame.ed_paid_by_origin.insert(dest.clone());
+						}
+						Default::default()
+					})
 				};
 
 				if_tracing(|t| {
@@ -3129,23 +3039,23 @@ where
 		let beneficiary = T::AddressMapper::to_account_id(beneficiary);
 
 		let parent_account_id = parent.account_id.clone();
-		self.ensure_account_can_be_released(&parent_account_id)?;
 
 		// balance transfer is immediate
-		Self::transfer(
+		let frame = top_frame_mut!(self);
+		if Self::transfer(
 			&self.origin,
 			&parent_account_id,
 			&beneficiary,
 			<Contracts<T>>::evm_balance(&contract_address),
 			Preservation::Preserve,
-			&mut top_frame_mut!(self).frame_meter,
+			&mut frame.frame_meter,
 			&self.exec_config,
-		)?;
+		)? {
+			frame.ed_paid_by_origin.insert(beneficiary.clone());
+		}
 
 		// schedule for delayed deletion
-		self.top_frame_mut()
-			.contracts_to_be_destroyed
-			.insert(parent_account_id, beneficiary);
+		frame.contracts_to_be_destroyed.insert(parent_account_id, beneficiary);
 
 		Ok(())
 	}
@@ -3229,7 +3139,8 @@ pub fn bench_do_terminate<T: Config>(
 		contract_account,
 		origin,
 		beneficiary,
-		CreatedAccount { is_new: true, ed_from_origin: true },
+		CreatedAccount { is_new: true },
+		true,
 	);
 }
 

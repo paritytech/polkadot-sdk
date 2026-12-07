@@ -698,12 +698,6 @@ pub mod pallet {
 		/// done, because a migration reads and rewrites deposits over several blocks and expects
 		/// them to stay as it found them.
 		MigrationsOngoing = 0x46,
-		/// A contract cannot be deleted because another pallet depends on its account.
-		///
-		/// The pallet keeps the account of a contract alive with a provider reference and takes
-		/// it back when the contract is deleted. That is not possible while other pallets hold
-		/// consumer references on the account and nothing else provides for it.
-		AccountInUse = 0x47,
 		/// Benchmarking only error.
 		#[cfg(feature = "runtime-benchmarks")]
 		BenchmarkingError = 0xFF,

@@ -86,8 +86,8 @@ pub trait Deposit<T: Config>: sealed::Sealed {
 	/// Set up the per-backend balance state of a new contract account.
 	///
 	/// Used by [`crate::exec`] when a contract is instantiated at an account that does not exist
-	/// yet. The account itself is kept alive by the provider reference the pallet holds for every
-	/// contract, so no backend has to fund it with native currency.
+	/// yet. The account itself is kept alive by the provider and the consumer reference the pallet
+	/// holds on every contract account, so no backend has to fund it with native currency.
 	fn init_contract(contract: &T::AccountId) -> DispatchResult;
 
 	/// Tear down the per-backend balance state that [`Self::init_contract`] set up.
@@ -170,9 +170,9 @@ pub trait Deposit<T: Config>: sealed::Sealed {
 impl<T: Config> Deposit<T> for () {
 	const SUPPORTS_PGAS: bool = false;
 
-	/// The native currency needs no setup. The pallet's provider reference keeps the account
-	/// alive, and [`Self::charge_and_hold`] places deposits on hold whether or not the account
-	/// has a free balance.
+	/// The native currency needs no setup. The pallet's provider and consumer reference keep the
+	/// account alive, and [`Deposit::charge_and_hold`] places deposits on hold whether or not the
+	/// account has a free balance.
 	fn init_contract(_contract: &T::AccountId) -> DispatchResult {
 		Ok(())
 	}
@@ -185,7 +185,9 @@ impl<T: Config> Deposit<T> for () {
 	///
 	/// A contract account can exist without the existential deposit, and a deposit can be
 	/// smaller than the existential deposit. Such a deposit cannot become free balance of the
-	/// account first, not even for a moment. See [`transfer_and_hold`] and [`pallet_account`].
+	/// account first, not even for a moment. It moves from the free balance of the payer
+	/// straight onto the hold. A deposit paid out of the prepaid fee of an Ethereum transaction
+	/// passes through the free balance of the pallet account if `to` cannot take it.
 	fn charge_and_hold(
 		reason: HoldReason,
 		src: Funds<T::AccountId>,
@@ -219,7 +221,7 @@ impl<T: Config> Deposit<T> for () {
 	}
 
 	/// Releases the refund from the hold on `from` without requiring `from` to have a free
-	/// balance. See [`Self::charge_and_hold`].
+	/// balance. See [`Deposit::charge_and_hold`].
 	fn refund_on_hold(
 		reason: HoldReason,
 		from: &T::AccountId,
