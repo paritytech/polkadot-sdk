@@ -1720,6 +1720,35 @@ fn ed_stays_on_the_account_of_a_callee_that_reverts(fixture_type: FixtureType) {
 	});
 }
 
+/// A value call that the caller cannot cover fails, and the origin pays no ED for the callee: a
+/// factory without native balance calls a contract without native balance with value.
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn value_call_the_caller_cannot_cover_pays_no_ed(fixture_type: FixtureType) {
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let code = holder_code(fixture_type);
+		let Contract { addr: factory, account_id: factory_account } =
+			deploy_factory(fixture_type, 0);
+		let Contract { addr, account_id: account } = deploy_without_native_balance(code);
+		assert_eq!(evm_balance(&factory), 0, "the factory cannot spend anything");
+		let refs_before = refs(&account);
+		let issuance_before = issuance();
+		let alice_before = get_balance(&ALICE);
+
+		let result = builder::bare_call(factory).data(run(vec![step(addr.0, 7, vec![])])).build();
+
+		assert_eq!(steps_succeeded(&result.result.unwrap()), vec![false], "the call fails");
+		assert_eq!(Balances::total_balance(&account), 0, "the callee holds no ED");
+		assert!(!ed_transferred(&ALICE, &account), "the origin pays no ED");
+		assert_eq!(get_balance(&ALICE), alice_before);
+		assert_eq!(result.storage_deposit, StorageDeposit::Charge(0));
+		assert_eq!(Balances::free_balance(&factory_account), 0);
+		assert_eq!(refs(&account), refs_before);
+		assert_eq!(issuance(), issuance_before);
+	});
+}
+
 /// The ED the origin pays for a value call belongs to the frame that made the call. If that frame
 /// reverts, the ED goes away with it, and so does the record that the origin paid it. An ED that
 /// another account sends to the contract later in the same transaction is not the origin's:

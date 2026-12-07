@@ -1241,14 +1241,16 @@ where
 	/// This does not take `self` because when constructing the first frame `self` is
 	/// not initialized, yet.
 	///
-	/// `caller_pays_ed` is `Some` for a frame that another frame calls: the origin and the
-	/// [`Frame::ed_paid_by_origin`] of the calling frame, whose meter is `meter`. A call with
-	/// value into an account that [`Self::needs_ed_from_origin`] then gets its existential
-	/// deposit (ED) here, before the new frame exists: the origin pays it, `meter` is charged for
-	/// it and the calling frame records it. The value transfer of the new frame then finds the ED
-	/// in place and moves only the value. If the new frame reverts, the ED stays on the account,
-	/// the charge stays on the calling frame and so does the record. They go away only if the
-	/// calling frame reverts as well.
+	/// `caller_pays_ed` is `Some` for a frame that another frame calls: the origin, the account
+	/// of the calling frame and the [`Frame::ed_paid_by_origin`] of the calling frame, whose
+	/// meter is `meter`. A call with value into an account that [`Self::needs_ed_from_origin`]
+	/// then gets its existential deposit (ED) here, before the new frame exists, if the calling
+	/// account can spend the value: the origin pays it, `meter` is charged for it and the calling
+	/// frame records it. The value transfer of the new frame then finds the ED in place and moves
+	/// only the value. If the new frame reverts, the ED stays on the account, the charge stays on
+	/// the calling frame and so does the record. They go away only if the calling frame reverts
+	/// as well. If the calling account cannot spend the value, no ED is paid here, and the value
+	/// transfer of the new frame fails as it does for any account.
 	///
 	/// The first frame and a frame that runs a constructor pay the ED in their own value
 	/// transfer, see [`Self::transfer`]. It is rolled back if that frame reverts.
@@ -1256,7 +1258,7 @@ where
 		frame_args: FrameArgs<T, E>,
 		value_transferred: U256,
 		meter: &mut ResourceMeter<T, S>,
-		caller_pays_ed: Option<(&Origin<T>, &mut BTreeSet<T::AccountId>)>,
+		caller_pays_ed: Option<(&Origin<T>, &T::AccountId, &mut BTreeSet<T::AccountId>)>,
 		call_resources: &CallResources<T>,
 		call_protections: CallProtections,
 		origin_is_caller: bool,
@@ -1406,12 +1408,17 @@ where
 			})
 			.unwrap_or(address);
 
-		if let Some((origin, ed_paid_by_origin)) = caller_pays_ed &&
+		if let Some((origin, caller, ed_paid_by_origin)) = caller_pays_ed &&
 			entry_point == ExportedFunction::Call &&
 			delegate.is_none() &&
 			!value_transferred.is_zero() &&
-			Self::needs_ed_from_origin(&account_id)
-		{
+			Self::needs_ed_from_origin(&account_id) &&
+			BalanceWithDust::<BalanceOf<T>>::from_value::<T>(value_transferred).is_ok_and(
+				|value| {
+					AccountInfo::<T>::balance_of(AccountIdOrAddress::AccountId(caller.clone())) >=
+						value
+				},
+			) {
 			let ed = <T as Config>::Currency::minimum_balance();
 			with_transaction(|| -> TransactionOutcome<DispatchResult> {
 				match Self::pay_ed(origin, &account_id, exec_config)
@@ -1488,7 +1495,7 @@ where
 			frame_args,
 			value_transferred,
 			&mut caller.frame_meter,
-			Some((&self.origin, &mut caller.ed_paid_by_origin)),
+			Some((&self.origin, &caller.account_id, &mut caller.ed_paid_by_origin)),
 			call_resources,
 			call_protections,
 			false,
@@ -2023,7 +2030,8 @@ where
 	///
 	/// The ED is paid by [`Self::pay_ed`]. It is metered on `meter` as a storage deposit, after
 	/// the transfer succeeded. A value call into a contract has its ED paid before the callee's
-	/// frame is created, see [`Self::new_frame`], so this finds it in place.
+	/// frame is created if the caller can spend the value, see [`Self::new_frame`], so this finds
+	/// it in place. If the caller cannot spend the value, no ED is paid and the transfer fails.
 	///
 	/// Returns whether the origin paid the ED of `to`. The caller records it in
 	/// [`Frame::ed_paid_by_origin`] when `meter` is the meter of a frame.
