@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796667919155,
+  "lastUpdate": 1796670503434,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -280895,6 +280895,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 2289989482,
             "range": "± 20751501",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "dhiraj@parity.io",
+            "name": "Dhiraj Sah",
+            "username": "dhirajs0"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "d934f3331617236d4cbca2b5b69c52fa689c8734",
+          "message": "Clarify that scheduler priority never bypasses MaximumWeight (#14014)\n\nThe rustdoc of `schedule::HARD_DEADLINE` says tasks with priority `<=\n63` run in their requested block even if that exceeds `MaximumWeight`.\nThat hasn't been true since the bounded scheduler rewrite\n(paritytech/substrate#11649): priority only orders an agenda's tasks,\nand every dispatch is gated by the weight meter.\n\n- Rewrite the `HARD_DEADLINE` doc comment to match the current\nbehaviour.\n- Add `hard_deadline_priority_does_not_bypass_weight_limit`, a\nregression test showing tasks of priority 0 and 63 are postponed instead\nof exceeding the limit.\n\nNo runtime behaviour change.\n\n\n\n\nSupersedes #13321.\n\n---------\n\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-07T16:53:19Z",
+          "tree_id": "f2f7307e0731f8e299e11dc68ac2fc7c787462fd",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/d934f3331617236d4cbca2b5b69c52fa689c8734"
+        },
+        "date": 1796670463112,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 4103363,
+            "range": "± 22255",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 299354,
+            "range": "± 2175",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 3933344,
+            "range": "± 31932",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 370303,
+            "range": "± 1694",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 4830724,
+            "range": "± 38259",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 879626,
+            "range": "± 8898",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 10432284,
+            "range": "± 73239",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 4849629,
+            "range": "± 39016",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 44247459,
+            "range": "± 1207415",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 37733538,
+            "range": "± 497008",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 351388446,
+            "range": "± 4239728",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 301249296,
+            "range": "± 2459787",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 2536974312,
+            "range": "± 8352675",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 2283408504,
+            "range": "± 18542653",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 3449787,
+            "range": "± 28371",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 1912060,
+            "range": "± 9120",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 3549930,
+            "range": "± 26905",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 2001041,
+            "range": "± 5413",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 4310781,
+            "range": "± 37726",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2320254,
+            "range": "± 17894",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 8046710,
+            "range": "± 86558",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 5582904,
+            "range": "± 97500",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 43990940,
+            "range": "± 565782",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 37424684,
+            "range": "± 539400",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 321548897,
+            "range": "± 3072342",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 294226105,
+            "range": "± 2707139",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 2575677784,
+            "range": "± 17434820",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 2421028949,
+            "range": "± 12812108",
             "unit": "ns/iter"
           }
         ]
