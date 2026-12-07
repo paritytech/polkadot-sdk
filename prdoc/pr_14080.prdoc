@@ -51,6 +51,10 @@ doc:
     Emulated chains can inspect block writes after pallet finalization through
     `AdditionalInherentCode::on_finalize_block`.
 
+    Import lane, messaging inherent, fetch and runtime API types from
+    `cumulus-primitives-spec-messaging-protocol`. Queue origins, commitments and lift verification
+    remain in `cumulus-primitives-spec-messaging`.
+
     `ConsumedStreams` and `MessagingInherentData` drop the reserved broadcast `events` maps, and
     `BroadcastId` is removed. Only `StreamId::Channel` and `StreamId::Ack` decode on the wire
     and as commitment-tree keys.
@@ -61,6 +65,8 @@ crates:
   bump: major
 - name: cumulus-primitives-spec-messaging
   bump: major
+- name: cumulus-primitives-spec-messaging-protocol
+  bump: minor
 - name: cumulus-pallet-parachain-system
   bump: none
 - name: polkadot-omni-node-lib
@@ -74,4 +80,6 @@ crates:
 - name: penpal-runtime
   bump: major
 - name: xcm-emulator
+  bump: minor
+- name: polkadot-sdk
   bump: minor

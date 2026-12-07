@@ -27,9 +27,8 @@ use alloc::vec::Vec;
 use codec::{DecodeAll, DecodeLimit, Encode};
 use core::marker::PhantomData;
 use cumulus_primitives_core::{ChannelStatus, GetChannelInfo};
-use cumulus_primitives_spec_messaging::{
-	ChannelMessage, InboundQueueId, MessagePosition, OutChannelId, StreamId,
-};
+use cumulus_primitives_spec_messaging::{InboundQueueId, MessagePosition, StreamId};
+use cumulus_primitives_spec_messaging_protocol::{ChannelMessage, OutChannelId};
 use frame_support::{
 	dispatch::DispatchClass,
 	pallet_prelude::Weight,

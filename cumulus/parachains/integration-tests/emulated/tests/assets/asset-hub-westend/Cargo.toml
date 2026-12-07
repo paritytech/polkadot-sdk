@@ -47,4 +47,5 @@ westend-system-emulated-network = { workspace = true }
 
 [dev-dependencies]
 cumulus-primitives-spec-messaging = { workspace = true }
+cumulus-primitives-spec-messaging-protocol = { workspace = true }
 sp-tracing = { workspace = true, default-features = true }

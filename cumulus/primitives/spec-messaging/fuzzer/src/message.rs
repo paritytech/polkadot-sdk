@@ -38,9 +38,12 @@ use arbitrary::Arbitrary;
 use codec::{Decode, Encode};
 use cumulus_primitives_spec_messaging::{
 	streams_root::{gen_stream_proof, streams_root, TreeStep},
-	verify_messages, ChannelMessage, HeadResponse, Lift, MessagePosition, MessagesRequest,
-	MessagesResponse, MessagingInherentData, MmrExtensionProof, MmrFrontier, RangeResponse,
-	Register, StreamId, StreamProof, StreamsRoot, LEAF_VERSION, MAX_SPECULATIVE_MESSAGE_LEN,
+	MessagePosition, MmrExtensionProof, MmrFrontier, StreamId, StreamProof, StreamsRoot,
+	LEAF_VERSION,
+};
+use cumulus_primitives_spec_messaging_protocol::{
+	verify_messages, ChannelMessage, HeadResponse, Lift, MessagesRequest, MessagesResponse,
+	MessagingInherentData, RangeResponse, Register, MAX_SPECULATIVE_MESSAGE_LEN,
 };
 use polkadot_parachain_primitives::primitives::Id as ParaId;
 use sp_core::{bounded::BoundedVec, H256 as Hash};
@@ -634,7 +637,7 @@ mod tests {
 
 	#[test]
 	fn inherent_decode_accepts_canonical_and_refuses_unsorted_bytes() {
-		use cumulus_primitives_spec_messaging::{InChannelId, RegisterStatus};
+		use cumulus_primitives_spec_messaging_protocol::{InChannelId, RegisterStatus};
 		let a = InChannelId { sender: ParaId::from(1000), domain: 0, num: 0 };
 		let b = InChannelId { sender: ParaId::from(2000), domain: 0, num: 0 };
 		let data = MessagingInherentData {

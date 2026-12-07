@@ -36,6 +36,7 @@ xcm-builder = { workspace = true }
 cumulus-primitives-core = { workspace = true }
 cumulus-primitives-parachain-inherent = { workspace = true }
 cumulus-primitives-spec-messaging = { workspace = true }
+cumulus-primitives-spec-messaging-protocol = { workspace = true }
 
 [dev-dependencies]
 cumulus-pallet-xcmp-queue = { workspace = true, default-features = true }
@@ -52,6 +53,7 @@ std = [
 	"codec/std",
 	"cumulus-primitives-core/std",
 	"cumulus-primitives-parachain-inherent/std",
+	"cumulus-primitives-spec-messaging-protocol/std",
 	"cumulus-primitives-spec-messaging/std",
 	"frame-benchmarking?/std",
 	"frame-support/std",

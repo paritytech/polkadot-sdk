@@ -18,7 +18,8 @@
 use crate::imports::*;
 use cumulus_pallet_spec_messaging::{Config, DeliveryFeeFactor, InChannels, OutChannels};
 use cumulus_primitives_core::AggregateMessageOrigin;
-use cumulus_primitives_spec_messaging::{InChannelId, MessagePosition, Register, RegisterStatus};
+use cumulus_primitives_spec_messaging::MessagePosition;
+use cumulus_primitives_spec_messaging_protocol::{InChannelId, Register, RegisterStatus};
 use frame_support::traits::{Get, ProcessMessageError, QueueFootprintQuery};
 use penpal_runtime::{Runtime, RuntimeOrigin, SpecMessaging};
 use westend_system_emulated_network::penpal_emulated_chain::{
@@ -775,7 +776,8 @@ fn malformed_xcm_is_consumed_and_does_not_block_following_xcm() {
 		assert_ok!(route_to_b(Xcm(vec![UnsubscribeVersion])));
 		// Model a faulty sender that commits an undecodable XCM as its first data leaf.
 		let stream = lane.data_stream();
-		let leaf = cumulus_primitives_spec_messaging::ChannelMessage::Data(vec![0xff; 4]).encode();
+		let leaf = cumulus_primitives_spec_messaging_protocol::ChannelMessage::Data(vec![0xff; 4])
+			.encode();
 		let hash = cumulus_primitives_spec_messaging::leaf_hash(&leaf);
 		cumulus_pallet_spec_messaging::OutboundMessages::<Runtime>::mutate(stream, |batch| {
 			batch[0] = leaf.try_into().expect("test leaf fits");

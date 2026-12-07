@@ -21,17 +21,13 @@
 //! that each receiver's `Requires` matches a sender's `Provides`.
 //!
 //! The relay-visible types (`StreamsRoot`, `RequiresSet`) are in `polkadot-primitives`. This crate
-//! has the parachain-side types and the off-chain wire format.
+//! has the parachain-side types for queue origins, commitments and lift verification.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
 extern crate alloc;
 
-use alloc::{collections::BTreeMap, vec::Vec};
-
 pub mod channel;
-pub mod fetch;
-pub mod inherent;
 pub mod lift;
 pub mod mmr;
 pub mod stream;
@@ -44,18 +40,7 @@ mod conformance_vectors;
 #[cfg(test)]
 mod test_utils;
 
-pub use channel::{
-	AppliedRegister, ChannelMessage, InChannelId, InChannelState, InboundQueueId, InboundStatus,
-	OutChannelId, OutChannelState, Register, RegisterStatus,
-};
-pub use fetch::{
-	verify_channel_messages, verify_messages, FetchError, FetchResponse, HeadResponse, Lift,
-	MessagesRequest, MessagesResponse, RangeResponse, VerifyError, MAX_MESSAGES_PER_RESPONSE,
-	MAX_SPECULATIVE_MESSAGE_LEN,
-};
-pub use inherent::{
-	ConsumedStreams, LossyRead, MessagingInherentData, Payload, INHERENT_IDENTIFIER,
-};
+pub use channel::InboundQueueId;
 pub use lift::{
 	build_requires, build_requires_entry, stitch, ConsumptionRecord, Interval, LiftError,
 	LiftsBySource, RequiresLift, SourceStreams,
@@ -69,32 +54,6 @@ pub use streams_root::{
 	InnerNode, NodeKey, NodeLookup, NodeStore, StreamProof, StreamsRoot, StreamsTree, TreeChild,
 	TreeError, TreeRootEntry,
 };
-
-sp_api::decl_runtime_apis! {
-	/// The speculative-messaging node/runtime boundary: everything a collator authors and serves
-	/// by. Absent on runtimes without speculative messaging; their collators then consume nothing.
-	pub trait SpecMsgApi {
-		/// This block's sends, per stream, in canonical `StreamId` order with payloads in send
-		/// order. What a collator appends to its archive. Empty for an idle block.
-		fn outbound_messages() -> Vec<(StreamId, Vec<Vec<u8>>)>;
-
-		/// Every outbound stream's frontier after this block's sends, in `StreamId` order. A node
-		/// without the state of earlier blocks seeds its archive from it.
-		fn outbound_frontiers() -> Vec<(StreamId, MmrFrontier)>;
-
-		/// Last applied ACK per outbound lane, or zero until its first ACK. At sender finality,
-		/// absence of a previously opened lane means the sender has retired it.
-		fn outbound_up_to() -> BTreeMap<OutChannelId, MessagePosition>;
-
-		/// Everything the inherent provider should fetch, and from which position on.
-		fn consumed_streams() -> ConsumedStreams;
-
-		/// The block's consumption record. The node uses it for acknowledgement checks and lift
-		/// assembly; the `validate_block` wrapper calls the same implementation in-wasm after
-		/// each block of a bundle.
-		fn consumption_record() -> ConsumptionRecord;
-	}
-}
 
 /// How `parachain-system` reads a block's consumption record without depending on the messaging
 /// pallet. `()` records nothing and rejects V3 PoVs.

@@ -30,10 +30,8 @@ use alloc::{collections::BTreeMap, vec::Vec};
 use codec::{Compact, Decode, DecodeWithMemTracking, Encode, Error as CodecError, Input};
 use scale_info::TypeInfo;
 
-use crate::{
-	channel::{InChannelId, OutChannelId},
-	mmr::{MessagePosition, MmrFrontier},
-};
+use crate::channel::{InChannelId, OutChannelId};
+use cumulus_primitives_spec_messaging::{MessagePosition, MmrFrontier};
 
 /// Key of the messaging inherent in `InherentData`.
 pub const INHERENT_IDENTIFIER: sp_inherents::InherentIdentifier = *b"specmsg0";

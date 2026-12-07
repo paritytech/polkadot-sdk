@@ -943,7 +943,7 @@ impl_runtime_apis! {
 		}
 	}
 
-	impl cumulus_primitives_spec_messaging::SpecMsgApi<Block> for Runtime {
+	impl cumulus_primitives_spec_messaging_protocol::SpecMsgApi<Block> for Runtime {
 		fn outbound_messages() -> Vec<(cumulus_primitives_spec_messaging::StreamId, Vec<Vec<u8>>)> {
 			SpecMessaging::outbound_messages()
 		}
@@ -956,13 +956,13 @@ impl_runtime_apis! {
 		}
 
 		fn outbound_up_to() -> alloc::collections::BTreeMap<
-			cumulus_primitives_spec_messaging::OutChannelId,
+			cumulus_primitives_spec_messaging_protocol::OutChannelId,
 			cumulus_primitives_spec_messaging::MessagePosition,
 		> {
 			SpecMessaging::outbound_up_to()
 		}
 
-		fn consumed_streams() -> cumulus_primitives_spec_messaging::ConsumedStreams {
+		fn consumed_streams() -> cumulus_primitives_spec_messaging_protocol::ConsumedStreams {
 			SpecMessaging::consumed_streams()
 		}
 

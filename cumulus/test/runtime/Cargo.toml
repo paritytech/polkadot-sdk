@@ -57,6 +57,7 @@ cumulus-pallet-weight-reclaim = { workspace = true }
 cumulus-primitives-aura = { workspace = true }
 cumulus-primitives-core = { workspace = true }
 cumulus-primitives-spec-messaging = { workspace = true }
+cumulus-primitives-spec-messaging-protocol = { workspace = true }
 cumulus-primitives-storage-weight-reclaim = { workspace = true }
 pallet-staking = { optional = true, workspace = true }
 parachain-info = { workspace = true }
@@ -96,6 +97,7 @@ std = [
 	"cumulus-pallet-weight-reclaim/std",
 	"cumulus-primitives-aura/std",
 	"cumulus-primitives-core/std",
+	"cumulus-primitives-spec-messaging-protocol/std",
 	"cumulus-primitives-spec-messaging/std",
 	"cumulus-primitives-storage-weight-reclaim/std",
 	"frame-benchmarking?/std",

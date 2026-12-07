@@ -23,8 +23,11 @@ use cumulus_primitives_core::{
 	CumulusDigestItem, ParaId, ParachainBlockData, PersistedValidationData,
 };
 use cumulus_primitives_spec_messaging::{
-	leaf_hash, streams_root::gen_stream_proof, ChannelMessage, InChannelId, LiftsBySource,
-	MessagingInherentData, MmrExtensionProof, MmrFrontier, RequiresLift, StreamId, StreamsRoot,
+	leaf_hash, streams_root::gen_stream_proof, LiftsBySource, MmrExtensionProof, MmrFrontier,
+	RequiresLift, StreamId, StreamsRoot,
+};
+use cumulus_primitives_spec_messaging_protocol::{
+	ChannelMessage, InChannelId, MessagingInherentData,
 };
 use cumulus_test_client::{
 	generate_extrinsic, generate_extrinsic_with_pair,
@@ -891,8 +894,9 @@ fn longest_extension(leaf: Hash) -> (MmrFrontier, MmrExtensionProof) {
 
 #[test]
 fn a_near_limit_bundle_validates_with_maximum_mmr_proofs() {
-	use cumulus_primitives_spec_messaging::{
-		LossyRead, MessagePosition, OutChannelId, Register, RegisterStatus,
+	use cumulus_primitives_spec_messaging::MessagePosition;
+	use cumulus_primitives_spec_messaging_protocol::{
+		LossyRead, OutChannelId, Register, RegisterStatus,
 	};
 	use rand::{rngs::StdRng, RngCore, SeedableRng};
 	use test_runtime::GetLastTimestamp;

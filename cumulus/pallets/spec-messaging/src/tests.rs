@@ -20,9 +20,12 @@ use cumulus_primitives_spec_messaging::{
 	leaf_hash_with_version,
 	lift::{build_requires_entry, RequiresLift},
 	streams_root::{gen_stream_proof, read_streams_root, streams_root},
-	AppliedRegister, ChannelMessage, InChannelId, Interval, LossyRead, MessagePosition,
-	MessagingInherentData, MmrExtensionProof, MmrFrontier, MmrRoot, OutChannelId, Register,
-	RegisterStatus, StreamId, StreamProof, StreamsRoot, TreeRootEntry, LEAF_VERSION,
+	Interval, MessagePosition, MmrExtensionProof, MmrFrontier, MmrRoot, StreamId, StreamProof,
+	StreamsRoot, TreeRootEntry, LEAF_VERSION,
+};
+use cumulus_primitives_spec_messaging_protocol::{
+	AppliedRegister, ChannelMessage, InChannelId, LossyRead, MessagingInherentData, OutChannelId,
+	Register, RegisterStatus,
 };
 use frame_support::{
 	assert_err, assert_noop, assert_ok,

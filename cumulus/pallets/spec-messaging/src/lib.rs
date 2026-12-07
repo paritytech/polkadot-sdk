@@ -41,13 +41,15 @@ use codec::{Compact, DecodeAll, Encode, MaxEncodedLen};
 use core::marker::PhantomData;
 use cumulus_primitives_core::CumulusDigestItem;
 use cumulus_primitives_spec_messaging::{
-	leaf_hash_with_version, streams_root::update_tree_leaf, AppliedRegister, ChannelMessage,
-	ConsumedStreams, ConsumptionRecord, InChannelId, InChannelState, InboundQueueId, InboundStatus,
-	InnerNode, Interval, LossyRead, MessagePosition, MessagingInherentData, MmrExtensionProof,
-	MmrFrontier, MmrRoot, NodeKey, NodeLookup, NodeStore, OutChannelId, OutChannelState, Payload,
-	ProvideConsumptionRecord, Register, RegisterStatus, StreamId, StreamProof, StreamsRoot,
-	TreeError, TreeRootEntry, INHERENT_IDENTIFIER, LEAF_VERSION, MAX_SPECULATIVE_MESSAGE_LEN,
-	SPMS_ENGINE_ID,
+	leaf_hash_with_version, streams_root::update_tree_leaf, ConsumptionRecord, InboundQueueId,
+	InnerNode, Interval, MessagePosition, MmrExtensionProof, MmrFrontier, MmrRoot, NodeKey,
+	NodeLookup, NodeStore, ProvideConsumptionRecord, StreamId, StreamProof, StreamsRoot, TreeError,
+	TreeRootEntry, LEAF_VERSION, SPMS_ENGINE_ID,
+};
+use cumulus_primitives_spec_messaging_protocol::{
+	AppliedRegister, ChannelMessage, ConsumedStreams, InChannelId, InChannelState, InboundStatus,
+	LossyRead, MessagingInherentData, OutChannelId, OutChannelState, Payload, Register,
+	RegisterStatus, INHERENT_IDENTIFIER, MAX_SPECULATIVE_MESSAGE_LEN,
 };
 use frame_support::{
 	ensure,
@@ -817,7 +819,7 @@ pub mod pallet {
 		type Call = Call<T>;
 		type Error = MakeFatalError<()>;
 		const INHERENT_IDENTIFIER: InherentIdentifier =
-			cumulus_primitives_spec_messaging::INHERENT_IDENTIFIER;
+			cumulus_primitives_spec_messaging_protocol::INHERENT_IDENTIFIER;
 
 		fn create_inherent(inherent_data: &InherentData) -> Option<Self::Call> {
 			let data = inherent_data

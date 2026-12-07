@@ -79,6 +79,7 @@ cumulus-pallet-xcmp-queue = { workspace = true }
 cumulus-primitives-aura = { workspace = true }
 cumulus-primitives-core = { workspace = true }
 cumulus-primitives-spec-messaging = { workspace = true }
+cumulus-primitives-spec-messaging-protocol = { workspace = true }
 cumulus-primitives-utility = { workspace = true }
 pallet-collator-selection = { workspace = true }
 pallet-message-queue = { workspace = true }
@@ -112,6 +113,7 @@ std = [
 	"cumulus-pallet-xcmp-queue/std",
 	"cumulus-primitives-aura/std",
 	"cumulus-primitives-core/std",
+	"cumulus-primitives-spec-messaging-protocol/std",
 	"cumulus-primitives-spec-messaging/std",
 	"cumulus-primitives-utility/std",
 	"frame-benchmarking?/std",

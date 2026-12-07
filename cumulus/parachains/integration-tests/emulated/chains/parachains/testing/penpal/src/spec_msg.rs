@@ -15,8 +15,9 @@
 
 //! Trusted delivery between emulated Penpal chains, without proof or relay dependency checks.
 
-use cumulus_primitives_spec_messaging::{
-	leaf_hash, LossyRead, MessagingInherentData, MmrFrontier, StreamId, INHERENT_IDENTIFIER,
+use cumulus_primitives_spec_messaging::{leaf_hash, MmrFrontier, StreamId};
+use cumulus_primitives_spec_messaging_protocol::{
+	LossyRead, MessagingInherentData, INHERENT_IDENTIFIER,
 };
 use emulated_integration_tests_common::xcm_emulator::AdditionalInherentCode;
 use frame_support::{

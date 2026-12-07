@@ -15,8 +15,9 @@
 
 //! Channel-state rules that belong to the pallet, not to the shared primitives.
 
-use cumulus_primitives_spec_messaging::{
-	InChannelState, InboundStatus, MessagePosition, OutChannelState, RegisterStatus,
+use cumulus_primitives_spec_messaging::MessagePosition;
+use cumulus_primitives_spec_messaging_protocol::{
+	InChannelState, InboundStatus, OutChannelState, RegisterStatus,
 };
 
 pub(crate) trait OutChannelPolicy {

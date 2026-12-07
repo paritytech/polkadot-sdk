@@ -38,9 +38,9 @@ use cumulus_pallet_spec_messaging::{OutChannels, OutboundMessages};
 use cumulus_primitives_core::{
 	AbridgedHrmpChannel, AggregateMessageOrigin, InboundQueueId, ParaId,
 };
-use cumulus_primitives_spec_messaging::{
-	AppliedRegister, ChannelMessage, InChannelId, MessagePosition, OutChannelState, Register,
-	RegisterStatus, SPMS_ENGINE_ID,
+use cumulus_primitives_spec_messaging::{MessagePosition, SPMS_ENGINE_ID};
+use cumulus_primitives_spec_messaging_protocol::{
+	AppliedRegister, ChannelMessage, InChannelId, OutChannelState, Register, RegisterStatus,
 };
 use frame_support::{
 	assert_ok,
@@ -229,9 +229,8 @@ fn delivery_fee_quotes_at_finalized_blocks_respect_lane_credit() {
 #[test]
 fn an_advancing_ack_lowers_the_next_finalized_fee_quote() {
 	use codec::Encode;
-	use cumulus_primitives_spec_messaging::{
-		leaf_hash_with_version, LossyRead, MessagingInherentData, MmrFrontier, LEAF_VERSION,
-	};
+	use cumulus_primitives_spec_messaging::{leaf_hash_with_version, MmrFrontier, LEAF_VERSION};
+	use cumulus_primitives_spec_messaging_protocol::{LossyRead, MessagingInherentData};
 
 	new_test_ext().execute_with(|| {
 		let channel = SpecMessaging::outbound_xcm_lane(SIBLING.into());
@@ -447,7 +446,7 @@ fn junk_and_overweight_xcm_do_not_hold_up_the_channel() {
 fn a_parked_overweight_xcm_survives_handover_in_the_shared_queue() {
 	use codec::Encode;
 	use cumulus_pallet_spec_messaging::InChannels;
-	use cumulus_primitives_spec_messaging::MessagingInherentData;
+	use cumulus_primitives_spec_messaging_protocol::MessagingInherentData;
 	use frame_support::{traits::ServiceQueues, weights::Weight};
 	use pallet_message_queue::Event;
 	new_test_ext().execute_with(|| {
@@ -511,7 +510,7 @@ fn messaging_inherent_leaves_room_for_the_encoded_validation_data() {
 	use codec::Encode;
 	use cumulus_primitives_core::{InboundDownwardMessage, InboundHrmpMessage};
 	use cumulus_primitives_parachain_inherent as para;
-	use cumulus_primitives_spec_messaging::{MessagingInherentData, INHERENT_IDENTIFIER};
+	use cumulus_primitives_spec_messaging_protocol::{MessagingInherentData, INHERENT_IDENTIFIER};
 	use frame_support::{
 		dispatch::DispatchClass,
 		inherent::{InherentData, ProvideInherent},
