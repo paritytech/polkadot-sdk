@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796637374844,
+  "lastUpdate": 1796649029272,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "adrian@parity.io",
-            "name": "Adrian Catangiu",
-            "username": "acatangiu"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "29e6c27e53c556fdc6a80b80ddc7d622c7c8f9ea",
-          "message": "pallet-beefy-mmr: align ECDSA→ETH failure sentinel between converter and consumer (#12214)\n\nBeefyEcdsaToEthereum returned an empty Vec<u8> on conversion failure,\nwhile compute_authority_set counted failures by matching [0u8; 20].\nExtract the sentinel into a shared FAILED_BEEFY_TO_ETH_ADDRESS constant\nreferenced by both sites.\nFix mock_beefy_id to derive valid ECDSA keys so tests exercise the happy\npath as well as the failure branch.\n\n---------\n\nSigned-off-by: Adrian Catangiu <adrian@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-29T14:29:47Z",
-          "tree_id": "b847239acbae6ac4dd78b16ec6ac9871d7d4096c",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/29e6c27e53c556fdc6a80b80ddc7d622c7c8f9ea"
-        },
-        "date": 1780071262429,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 128.08,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03857852093199998,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08817240505599992,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "statement-distribution",
             "value": 0.03869983428200001,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "60601340+lexnv@users.noreply.github.com",
+            "name": "Alexandru Vasile",
+            "username": "lexnv"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "7724c3acd8781ef7030085f07ce4a52b625907d6",
+          "message": "grandpa: check justification signatures before the vote ancestry (#14052)\n\n`GrandpaJustification::verify` used to compute `validate_commit` ad\nwalked a full ancestry route every precommit. Then, it checked the\nsignatures.\n\nThis PR does a cheep check on the signatures first:\n- each precommit contributes to a total weight (2x total) to avoid\npadding\n- signatures are now checked from the voter set\n- one single walk over ancestry and if the target cant be reached we\nreject the justification\n- set of headers walked must have the same size as `votes_ancestries`\n\nAnd only then we do the `validate_commit`\n\nThis doesnt change the behavior of nodes.\n\n---------\n\nSigned-off-by: Alexandru Vasile <alexandru.vasile@parity.io>",
+          "timestamp": "2026-12-07T11:31:09Z",
+          "tree_id": "e2a9eda9ae97cbd64be7de38be726fa73fe396ba",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/7724c3acd8781ef7030085f07ce4a52b625907d6"
+        },
+        "date": 1796648994327,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 128.13000000000002,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08122707021999989,
+            "unit": "seconds"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.038725502154,
             "unit": "seconds"
           }
         ]
