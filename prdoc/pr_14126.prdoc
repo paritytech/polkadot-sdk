@@ -1,0 +1,13 @@
+title: 'candidate-backing: treat unknown validation code as an invalid candidate'
+doc:
+- audience: Node Dev
+  description: |-
+    When asked to second a candidate committing to validation code the relay chain does not
+    store, `candidate-backing` aborted validation with an internal error
+    (`Error::NoValidationCode`). Such a candidate can never be backed: the relay chain only
+    backs candidates committing to the para's current code, which is always stored. Backing
+    now reports it to the collator protocol as invalid, the same way as any other candidate
+    failing validation. `Error::NoValidationCode` is removed.
+crates:
+- name: polkadot-node-core-backing
+  bump: patch
