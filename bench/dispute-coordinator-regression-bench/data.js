@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796637432397,
+  "lastUpdate": 1796649071441,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "pgherveou@gmail.com",
-            "name": "PG Herveou",
-            "username": "pgherveou"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "6ce30ddd18ecdeb59acbfaec105f6b2352bf696c",
-          "message": "pallet-revive: map account in prepare_dry_run (#12225)\n\n- Map the origin account in `prepare_dry_run` when it is not already\nmapped, so dry-running contract calls/instantiations does not fail with\n`AccountUnmapped` for callers that never registered a mapping (e.g fresh\nproduct account that does not exist on chain yet)\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-05-28T17:57:51Z",
-          "tree_id": "10b73d6208904d40c645c9018b51ecdda27cec67",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/6ce30ddd18ecdeb59acbfaec105f6b2352bf696c"
-        },
-        "date": 1779996823936,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.00954301551999998,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.011559738459999996,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.0026404629900000005,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-distribution",
             "value": 0.009364878069999994,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "60601340+lexnv@users.noreply.github.com",
+            "name": "Alexandru Vasile",
+            "username": "lexnv"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "7724c3acd8781ef7030085f07ce4a52b625907d6",
+          "message": "grandpa: check justification signatures before the vote ancestry (#14052)\n\n`GrandpaJustification::verify` used to compute `validate_commit` ad\nwalked a full ancestry route every precommit. Then, it checked the\nsignatures.\n\nThis PR does a cheep check on the signatures first:\n- each precommit contributes to a total weight (2x total) to avoid\npadding\n- signatures are now checked from the voter set\n- one single walk over ancestry and if the target cant be reached we\nreject the justification\n- set of headers walked must have the same size as `votes_ancestries`\n\nAnd only then we do the `validate_commit`\n\nThis doesnt change the behavior of nodes.\n\n---------\n\nSigned-off-by: Alexandru Vasile <alexandru.vasile@parity.io>",
+          "timestamp": "2026-12-07T11:31:09Z",
+          "tree_id": "e2a9eda9ae97cbd64be7de38be726fa73fe396ba",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/7724c3acd8781ef7030085f07ce4a52b625907d6"
+        },
+        "date": 1796649037010,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010288129020000003,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009331659619999981,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.00255945937,
             "unit": "seconds"
           }
         ]
