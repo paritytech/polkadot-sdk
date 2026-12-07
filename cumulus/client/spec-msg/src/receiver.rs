@@ -290,10 +290,13 @@ where
 		for (id, stored) in &wants.channels {
 			let stream = id.sender_data_stream(self.us).1;
 			let cursor = stored.leaf_count();
-			let Some((frontier, max_bytes)) = self.channel_start(source, &stream, stored) else {
+			let Some((frontier, mut buffered_bytes)) = self.channel_start(source, &stream, stored)
+			else {
 				continue;
 			};
-			let mut start = frontier.leaf_count();
+			let start = frontier.leaf_count();
+			let max_bytes =
+				if buffer_full(start - cursor, buffered_bytes) { 0 } else { FETCH_MAX_BYTES };
 			let mut result =
 				self.fetch_from_frontier(source, stream, root, &frontier, max_bytes).await;
 			if start > cursor {
@@ -313,7 +316,7 @@ where
 								.entry(source)
 								.or_default()
 								.drop_payloads_from(&stream, cursor);
-							start = cursor;
+							buffered_bytes = 0;
 							result = self
 								.fetch_from_frontier(source, stream, root, stored, FETCH_MAX_BYTES)
 								.await;
@@ -330,20 +333,34 @@ where
 					}
 				}
 			}
-			match result {
-				Ok(response) => {
-					let end = start + response.payloads.len() as u64;
-					let reach = match response.lift.extension.leaf_count {
-						0 => end,
-						count => count,
+			loop {
+				let Ok(response) = result else {
+					settled = false;
+					break;
+				};
+				let start = response.frontier.leaf_count();
+				let end = start + response.payloads.len() as u64;
+				let reach = match response.lift.extension.leaf_count {
+					0 => end,
+					count => count,
+				};
+				buffered_bytes += response.payloads.iter().map(|p| p.len() as u64).sum::<u64>();
+				let next =
+					if start < end && end < reach && !buffer_full(end - cursor, buffered_bytes) {
+						extended(&response.frontier, response.payloads.iter())
+					} else {
+						None
 					};
+				{
 					let mut state = self.state.lock();
 					let pool = state.sources.entry(source).or_default();
 					pool.insert_payloads(stream, start, response.payloads.into_inner());
 					pool.reach.insert(stream, reach);
 					pool.insert_binding(stream, end, root, response.lift);
-				},
-				Err(_) => settled = false,
+				}
+				let Some(next) = next else { break };
+				result =
+					self.fetch_from_frontier(source, stream, root, &next, FETCH_MAX_BYTES).await;
 			}
 		}
 
@@ -383,23 +400,20 @@ where
 		);
 	}
 
-	/// Where the next fetch of the channel `stream` starts: the frontier after the payloads the
-	/// pool holds from the cursor, with the payload budget. While the buffer is full the budget is
-	/// zero: the fetch only checks that the root's stream still runs through what the pool holds.
+	/// The frontier and buffered byte count after the contiguous payloads held from the cursor.
 	fn channel_start(
 		&self,
 		source: ParaId,
 		stream: &StreamId,
 		stored: &MmrFrontier,
-	) -> Option<(MmrFrontier, u32)> {
+	) -> Option<(MmrFrontier, u64)> {
 		let state = self.state.lock();
 		let cursor = stored.leaf_count();
 		let Some(pool) = state.sources.get(&source) else {
-			return Some((stored.clone(), FETCH_MAX_BYTES));
+			return Some((stored.clone(), 0));
 		};
-		let (count, bytes) = pool.buffered(stream, cursor);
-		let max_bytes = if buffer_full(count, bytes) { 0 } else { FETCH_MAX_BYTES };
-		Some((extended(stored, pool.contiguous_from(stream, cursor))?, max_bytes))
+		let (_, bytes) = pool.buffered(stream, cursor);
+		Some((extended(stored, pool.contiguous_from(stream, cursor))?, bytes))
 	}
 
 	/// Fetch `stream` under `root` from `frontier`, with up to `max_bytes` of payloads.

@@ -77,11 +77,12 @@ struct Sender {
 	/// Every request fails, as over a dropped connection.
 	down: RwLock<bool>,
 	forbid_requests: RwLock<bool>,
+	refuse_range_once_at: Mutex<Option<MessagePosition>>,
 	model: RwLock<Model>,
 	branch: Mutex<Vec<u64>>,
 	next_hash: AtomicU64,
 	peers: Vec<PeerId>,
-	/// Every request served, with the peer it went to.
+	/// Every request received while connected, with the peer it went to.
 	log: Mutex<Vec<(PeerId, MessagesRequest)>>,
 }
 
@@ -95,6 +96,7 @@ impl Sender {
 			archive: RwLock::new(Archive::open(Arc::new(MemoryStore::default()))),
 			down: RwLock::new(false),
 			forbid_requests: RwLock::new(false),
+			refuse_range_once_at: Mutex::default(),
 			model: RwLock::new(Model::default()),
 			branch: Mutex::new(Vec::new()),
 			next_hash: AtomicU64::new(1),
@@ -148,9 +150,13 @@ impl Transport for Sender {
 		if *self.down.read() {
 			return Err("connection closed".into());
 		}
-		self.log
-			.lock()
-			.push((peer, MessagesRequest::decode(&mut &request[..]).unwrap()));
+		let decoded = MessagesRequest::decode(&mut &request[..]).unwrap();
+		self.log.lock().push((peer, decoded.clone()));
+		if let MessagesRequest::Range { start, .. } = decoded {
+			if self.refuse_range_once_at.lock().take_if(|pos| *pos == start).is_some() {
+				return Err("page unavailable".into());
+			}
+		}
 		protocol::answer(&self.archive.read(), &request).ok_or_else(|| "refused".into())
 	}
 }
@@ -682,20 +688,83 @@ fn payloads_survive_a_best_cursor_that_a_reorg_drops() {
 }
 
 #[test]
-fn buffered_bytes_are_capped_per_channel() {
+fn a_round_fetches_all_three_pages_of_a_channel() {
 	let sender = Sender::new();
-	let budget = Budget { max_payloads: u32::MAX, max_bytes: u64::MAX, ..Budget::default() };
-	let receiver = receiver(&sender, budget);
-	let chain = Chain::default();
-	// A sender past any grant, with nothing consumed: fetching stops at the cap.
-	let leaves = vec![vec![0u8; MAX_SPECULATIVE_MESSAGE_LEN as usize]; 10];
-	for _ in 0..2 * MAX_BUFFERED_BYTES / u64::from(FETCH_MAX_BYTES) {
-		let root = sender.author(vec![(channel(US), leaves.clone())]);
-		block_on(receiver.on_root(source(), root, &chain.wants()));
+	let leaves = vec![vec![7; 64 * 1024]; 48];
+	let root = sender.author(vec![(lane(0), leaves.clone())]);
+	let receiver = receiver(
+		&sender,
+		Budget { max_payloads: 48, max_bytes: 3 * 1024 * 1024, ..Budget::default() },
+	);
+	let wants = lanes(1, false);
+	block_on(receiver.on_root(source(), root, &wants));
+	assert!(receiver.is_settled(&source(), &root, &wants));
+	assert_eq!(sender.requests(lane(0)).len(), 3);
+	let data = block_on(offer(&receiver, &view_of(wants), &[]));
+	assert_eq!(data.channels[&in_id(0)].len(), leaves.len());
+	assert_requires(&receiver, &[Chain::default().enact(&data)], root);
+}
+
+#[test]
+fn a_failed_second_page_resumes_at_the_verified_prefix() {
+	let sender = Sender::new();
+	let root = sender.author(vec![(lane(0), vec![vec![7; 64 * 1024]; 32])]);
+	let receiver = receiver(
+		&sender,
+		Budget { max_payloads: 32, max_bytes: 2 * 1024 * 1024, ..Budget::default() },
+	);
+	let wants = lanes(1, false);
+	*sender.refuse_range_once_at.lock() = Some(MessagePosition(16));
+	block_on(receiver.on_root(source(), root, &wants));
+	assert_eq!(sender.requests(lane(0)).len(), 2);
+	assert!(!receiver.is_settled(&source(), &root, &wants));
+	let partial = block_on(offer(&receiver, &view_of(wants.clone()), &[]));
+	assert_eq!(partial.channels[&in_id(0)].len(), 16);
+	assert_requires(&receiver, &[Chain::default().enact(&partial)], root);
+
+	block_on(receiver.on_root(source(), root, &wants));
+	assert!(receiver.is_settled(&source(), &root, &wants));
+	let requests = sender.requests(lane(0));
+	assert_eq!(requests.len(), 3);
+	assert!(matches!(
+		requests.last(),
+		Some(MessagesRequest::Range { start: MessagePosition(16), .. })
+	));
+}
+
+#[test]
+fn a_round_stops_at_either_channel_buffer_limit() {
+	for (size, count, per_page) in [
+		(
+			MAX_SPECULATIVE_MESSAGE_LEN as usize,
+			100,
+			FETCH_MAX_BYTES as usize / MAX_SPECULATIVE_MESSAGE_LEN as usize,
+		),
+		(1, MAX_BUFFERED_PAYLOADS + 1, crate::archive::MAX_LEAVES_PER_RESPONSE as usize),
+	] {
+		let sender = Sender::new();
+		let root = sender.author(vec![(lane(0), vec![vec![7; size]; count])]);
+		let receiver = receiver(
+			&sender,
+			Budget { max_payloads: u32::MAX, max_bytes: u64::MAX, ..Budget::default() },
+		);
+		let wants = lanes(1, false);
+		block_on(receiver.on_root(source(), root, &wants));
+		let cap = MAX_BUFFERED_PAYLOADS.min((MAX_BUFFERED_BYTES as usize).div_ceil(size));
+		let pages = cap.div_ceil(per_page);
+		assert_eq!(sender.requests(lane(0)).len(), pages);
+		let data = block_on(offer(&receiver, &view_of(wants.clone()), &[]));
+		assert_eq!(data.channels[&in_id(0)].len(), pages * per_page);
+		assert!(receiver.is_settled(&source(), &root, &wants));
+
+		let next = sender.author(vec![(ack(US), vec![register(0).encode()])]);
+		block_on(receiver.on_root(source(), next, &wants));
+		let requests = sender.requests(lane(0));
+		assert_eq!(requests.len(), pages + 1);
+		assert!(
+			matches!(requests.last(), Some(MessagesRequest::Range { max_bytes: 0, under, .. }) if *under == next)
+		);
 	}
-	let data = block_on(offer(&receiver, &chain.view(), &[]));
-	let bytes: u64 = data.channels[&in_id(0)].iter().map(|p| p.len() as u64).sum();
-	assert!((MAX_BUFFERED_BYTES..MAX_BUFFERED_BYTES + u64::from(FETCH_MAX_BYTES)).contains(&bytes));
 }
 
 #[test]
