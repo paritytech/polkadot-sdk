@@ -1,107 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796595553890,
+  "lastUpdate": 1796623278353,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "approval-voting-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "nasihudeen04@gmail.com",
-            "name": "Nasihudeen Jimoh",
-            "username": "Kanasjnr"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "d5d56f3a6265b143e35d08985bd8e4be137408db",
-          "message": "Remove deprecated AssetsToBlockAuthor from parachains-common (#12209)\n\n# Description\n\nRemoves deprecated `parachains_common::AssetsToBlockAuthor` as part of\n#11561.\n\n`AssetsToBlockAuthor` was deprecated in favor of\n`frame_support::traits::tokens::imbalance::MaybeResolveTo<BlockAuthor,\n...>`. It has no remaining usage in this repository; system parachain\nruntimes already use `MaybeResolveAssetTo<BlockAuthor<Runtime>, ...>`\nfor asset transaction fees.\n\n## Integration\n\nDownstream code using `AssetsToBlockAuthor` must migrate before\nupgrading `parachains-common`:\n\n```diff\n- type CreditHandler = AssetsToBlockAuthor<Runtime, Instance>;\n+ type CreditHandler = MaybeResolveAssetTo<BlockAuthor<Runtime>, NativeAndAssets, AccountId>;\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: muharem <ismailov.m.h@gmail.com>",
-          "timestamp": "2026-05-31T21:46:18Z",
-          "tree_id": "2fc3c8eb77649de1068ccbecd88b4149d1d70d0d",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/d5d56f3a6265b143e35d08985bd8e4be137408db"
-        },
-        "date": 1780270001550,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 52937.7,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 63631.43000000001,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 4.539670813392816,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-2",
-            "value": 2.8329012472299993,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution",
-            "value": 0.0000238596,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel",
-            "value": 14.45261607353994,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-1",
-            "value": 2.7891707290700007,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-3",
-            "value": 2.7699807599599997,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting",
-            "value": 0.000025461999999999994,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-db",
-            "value": 2.4558141986299917,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-gather-signatures",
-            "value": 0.005279662949999999,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution/test-environment",
-            "value": 0.0000238596,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting/test-environment",
-            "value": 0.000025461999999999994,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
-            "value": 0.8034874705699512,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-0",
-            "value": 2.795982005129999,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -49499,6 +49400,105 @@ window.BENCHMARK_DATA = {
           {
             "name": "approval-voting",
             "value": 0.000019545080000000002,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "adel.prokurov@parity.io",
+            "name": "playX18",
+            "username": "playX18"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "bcaf7cdc45b853374dd1c11eafb5671fd01da35e",
+          "message": "statement-store: check one peer as a routing target in the initial sync (#14048)\n\nCloses https://github.com/paritytech/polkadot-sdk/issues/13980.\n\nThe initial sync built the full target list of every topic to see\nwhether the peer is a DHT routing target. Now there is\n`PeersTopology::is_routing_target` which can say that with one scan of\nthe peer index, and goes to slow-path of building the list only for a\nnon-replica peer closer to topic than local node.\n\nNot done as issue proposes which is build the list whenever the local\nnode is no replica of the topic, on 80 nodes this is 75% of the topics\nand it gets only ~1.13x faster, while asking about the peer directly\nmakes it 2.5x faster. ~~Benchmark on M5 Pro shows that one sync walk\n(one peer, 4096 topics, 80 nodes, replication factor 20) drops from 90ms\nto 35ms in `sync_walk` in peers_topology bench.~~ After also adding\nchange proposed by Andrei in\nhttps://github.com/paritytech/polkadot-sdk/pull/14048#pullrequestreview-6136055215\nwe get these numbers:\n\n| Benchmark | Before | Now | Speedup |\n|---|---|---|---|\n| `sync_walk/full_list` (8 peers × 4096 topics, 80 nodes) | 588 ms |\n96.5 ms | 6.1x |\n| `sync_walk/one_peer` | 209 ms | 61.2 ms | 3.4x |\n| `routing_targets/50` | 517 µs | 169 µs | 3.1x |\n| `routing_targets/200` | 658 µs | 166 µs | 4.0x |\n| `routing_targets/1000` | 1239 µs | 222 µs | 5.6x |",
+          "timestamp": "2026-12-07T04:27:52Z",
+          "tree_id": "d244f4660de6d8ea0b165cea376defa26649e5d0",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/bcaf7cdc45b853374dd1c11eafb5671fd01da35e"
+        },
+        "date": 1796623247791,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 52941.7,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 63564.81,
+            "unit": "KiB"
+          },
+          {
+            "name": "approval-distribution/test-environment",
+            "value": 0.000021257690000000004,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
+            "value": 0.8495848979299435,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel",
+            "value": 13.996925307899934,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-gather-signatures",
+            "value": 0.005398856280000001,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-2",
+            "value": 2.7230235250800012,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting/test-environment",
+            "value": 0.00002185353,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-3",
+            "value": 2.6814033949300002,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution",
+            "value": 0.000021257690000000004,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-0",
+            "value": 2.7153935551800017,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting",
+            "value": 0.00002185353,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-1",
+            "value": 2.69364110326,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-db",
+            "value": 2.3284799752399903,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 4.545702167052847,
             "unit": "seconds"
           }
         ]
