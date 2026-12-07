@@ -16,6 +16,7 @@ use crate::utils::{
 	assert_candidates_version, assert_validator_backed_candidates, enable_node_features,
 };
 use anyhow::anyhow;
+use cumulus_test_runtime::{DROPPED_UPGRADE_LOG, RESUBMITTED_UPGRADE_LOG};
 use cumulus_zombienet_sdk_helpers::{
 	assert_finality_lag, assign_cores, wait_for_nth_session_change, wait_for_pvf_prepare,
 	wait_for_runtime_upgrade,
@@ -37,10 +38,6 @@ const V3_CANDIDATES: Range<u32> = 4..11;
 /// Relay config changes (node features included) enact `SESSION_DELAY` sessions after the session
 /// they are applied in. Mirrors `polkadot_runtime_parachains::shared::SESSION_DELAY`.
 const SESSION_DELAY: u32 = 2;
-
-// Logged by test-parachain's `DroppingCollatorService` (`--drop-first-runtime-upgrade-collation`).
-const DROPPED_UPGRADE_LOG: &str = "Dropping the first V2 runtime upgrade collation.";
-const RESUBMITTED_UPGRADE_LOG: &str = "Dropped V2 upgrade block resubmitted as V3.";
 
 #[rstest]
 #[case::para_rollback(0)]

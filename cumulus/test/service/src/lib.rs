@@ -63,7 +63,9 @@ use cumulus_relay_chain_inprocess_interface::RelayChainInProcessInterface;
 use cumulus_relay_chain_interface::{RelayChainError, RelayChainInterface, RelayChainResult};
 use cumulus_relay_chain_minimal_node::build_minimal_relay_chain_node_with_rpc;
 
-use cumulus_test_runtime::{Hash, Header, NodeBlock as Block, RuntimeApi};
+use cumulus_test_runtime::{
+	Hash, Header, NodeBlock as Block, RuntimeApi, DROPPED_UPGRADE_LOG, RESUBMITTED_UPGRADE_LOG,
+};
 
 use frame_system_rpc_runtime_api::AccountNonceApi;
 use polkadot_node_primitives::Collation;
@@ -165,17 +167,16 @@ impl RecoveryHandle for FailingRecoveryHandle {
 }
 
 /// Fails to build the first V2 collation carrying a runtime upgrade, so the upgrade block is
-/// imported and announced but never backed. A collator that builds on that block does not drop,
-/// so the network drops one collation per upgrade. Relies on the slot-based builder calling
-/// `check_block_status` on its build parent.
+/// imported and announced but never backed. A collator that already built on an upgrade block
+/// does not drop, so normally only one collation is dropped. Relies on the slot-based builder
+/// calling `check_block_status` on its build parent.
 #[derive(Clone)]
 pub struct DroppingCollatorService<S> {
 	/// The wrapped service.
 	inner: S,
 	/// Whether to drop at all.
 	enabled: bool,
-	/// The first runtime upgrade block this node dropped or built on. It was executed under V2, so
-	/// it must never be resubmitted as V3.
+	/// First upgrade block this node dropped or built on; must never appear in a V3 collation.
 	upgrade_block: Arc<OnceLock<Hash>>,
 }
 
@@ -222,20 +223,11 @@ impl<S: ServiceInterface<Block>> ServiceInterface<Block> for DroppingCollatorSer
 		if let Some(upgrade) = blocks.iter().find(|b| has_runtime_upgrade_digest(&b.header)) {
 			let hash = upgrade.header.hash();
 			if scheduling_proof.is_none() && self.enabled && self.upgrade_block.set(hash).is_ok() {
-				tracing::info!(
-					target: LOG_TARGET,
-					?hash,
-					"Dropping the first V2 runtime upgrade collation."
-				);
+				tracing::info!(target: LOG_TARGET, ?hash, "{DROPPED_UPGRADE_LOG}");
 				return None;
 			}
-			// Zombienet `v3_dynamic_enablement` asserts this exact text never appears.
 			if scheduling_proof.is_some() && self.upgrade_block.get() == Some(&hash) {
-				tracing::error!(
-					target: LOG_TARGET,
-					?hash,
-					"Dropped V2 upgrade block resubmitted as V3."
-				);
+				tracing::error!(target: LOG_TARGET, ?hash, "{RESUBMITTED_UPGRADE_LOG}");
 			}
 		}
 		self.inner
