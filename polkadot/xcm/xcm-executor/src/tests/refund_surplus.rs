@@ -203,6 +203,69 @@ fn leftover_fees_holding_cannot_take_fail_and_are_left_to_the_end() {
 	assert_eq!(asset_list(TRAPPED_ASSETS), [(Here, 6u128).into()]);
 }
 
+/// Withdraws `assets` from the sender into holding.
+fn withdraw_into_holding(vm: &mut XcmExecutor<XcmConfig>, assets: Vec<Asset>) {
+	for asset in &assets {
+		add_asset(SENDER, asset.clone());
+	}
+	assert!(vm.bench_process(Xcm(vec![WithdrawAsset(assets.into())])).is_ok());
+}
+
+/// Two assets other than `Here`.
+fn other_assets() -> Vec<Asset> {
+	vec![(GeneralIndex(1), 10u128).into(), (GeneralIndex(2), 10u128).into()]
+}
+
+#[test]
+fn leftover_fees_already_in_holding_need_no_free_slot() {
+	let mut vm = executor_with_leftover_fees();
+	withdraw_into_holding(&mut vm, vec![(Here, 5u128).into()]);
+	vm.set_total_surplus(Weight::from_parts(2, 2));
+	// Holding has `Here` and a single free slot, which is kept for the refund.
+	vm.set_holding_limit(1);
+
+	assert!(vm.bench_process(Xcm(vec![RefundSurplus])).is_ok());
+
+	// The `5` in holding, the refund of `4` and the leftover fees of `6`.
+	assert_eq!(get_first_fungible(vm.holding()).unwrap(), (Here, 15u128).into());
+	assert_eq!(get_first_fungible(vm.fees()), None);
+}
+
+#[test]
+fn leftover_fees_new_to_holding_need_a_free_slot() {
+	let mut vm = executor_with_leftover_fees();
+	withdraw_into_holding(&mut vm, other_assets());
+	// Holding is at capacity with two assets other than `Here`.
+	vm.set_holding_limit(1);
+
+	let error = vm.bench_process(Xcm(vec![RefundSurplus])).unwrap_err();
+
+	assert_eq!(error.xcm_error, XcmError::HoldingWouldOverflow);
+	assert_eq!(get_first_fungible(vm.fees()).unwrap(), (Here, 6u128).into());
+}
+
+#[test]
+fn refund_after_buy_execution_needs_a_free_slot() {
+	add_asset(SENDER, (Here, 4u128));
+	// `BuyExecution` spends all of `Here`, so the refund would be new to holding.
+	let xcm = Xcm::<TestCall>::builder()
+		.withdraw_asset((Here, 4u128))
+		.buy_execution((Here, 4u128), Limited(Weight::from_parts(2, 2)))
+		.build();
+	let (mut vm, _) = instantiate_executor(SENDER, xcm.clone());
+	assert!(vm.bench_process(xcm).is_ok());
+	withdraw_into_holding(&mut vm, other_assets());
+	assert_eq!(vm.holding().len(), 2);
+	vm.set_total_surplus(Weight::from_parts(2, 2));
+	// Holding is at capacity with two assets other than `Here`.
+	vm.set_holding_limit(1);
+
+	let error = vm.bench_process(Xcm(vec![RefundSurplus])).unwrap_err();
+
+	assert_eq!(error.xcm_error, XcmError::HoldingWouldOverflow);
+	assert_eq!(vm.total_refunded(), &Weight::zero());
+}
+
 #[test]
 fn implicit_refund_is_taken_by_holding_at_capacity_and_trapped() {
 	let mut vm = executor_with_leftover_fees();

@@ -584,8 +584,13 @@ impl<Config: config::Config> XcmExecutor<Config> {
 		if point == RefundPoint::Instruction {
 			// A trader that was never paid has nothing to refund.
 			let trader_paid = self.already_paid_fees || self.asset_used_in_buy_execution.is_some();
+			// The refund asset is only known once the trader is asked, so it is counted as new to
+			// holding.
 			let refund_len = usize::from(trader_paid && refundable.any_gt(Weight::zero()));
-			self.ensure_can_subsume_assets(refund_len + self.fees.len())?;
+			let new_fungible_fees =
+				self.fees.fungible.keys().filter(|id| !self.holding.fungible.contains_key(*id));
+			let new_fees_len = new_fungible_fees.count() + self.fees.non_fungible.len();
+			self.ensure_can_subsume_assets(refund_len + new_fees_len)?;
 		}
 		if refundable.any_gt(Weight::zero()) {
 			if let Some(refund) = self.trader.refund_weight(refundable, &self.context) {
