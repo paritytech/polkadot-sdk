@@ -2901,8 +2901,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `366`
 		//  Estimated: `9366`
-		// Minimum execution time: 12_014_000 picoseconds.
-		Weight::from_parts(13_064_000, 9366)
+		// Minimum execution time: 12_148_000 picoseconds.
+		Weight::from_parts(13_263_000, 9366)
 			.saturating_add(T::DbWeight::get().reads(3_u64))
 			.saturating_add(T::DbWeight::get().writes(2_u64))
 	}
@@ -5689,8 +5689,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `366`
 		//  Estimated: `9366`
-		// Minimum execution time: 12_014_000 picoseconds.
-		Weight::from_parts(13_064_000, 9366)
+		// Minimum execution time: 12_148_000 picoseconds.
+		Weight::from_parts(13_263_000, 9366)
 			.saturating_add(RocksDbWeight::get().reads(3_u64))
 			.saturating_add(RocksDbWeight::get().writes(2_u64))
 	}
