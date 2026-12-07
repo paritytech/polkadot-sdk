@@ -3139,7 +3139,7 @@ dependencies = [
  "sp-std 14.0.0",
  "sp-trie 29.0.0",
  "tracing",
- "trie-db 0.33.0",
+ "trie-db 0.34.0",
 ]
 
 [[package]]
@@ -5402,7 +5402,7 @@ dependencies = [
  "sp-version 29.0.0",
  "staging-xcm",
  "staging-xcm-builder",
- "trie-db 0.33.0",
+ "trie-db 0.34.0",
  "trie-standardmap",
 ]
 
@@ -7534,9 +7534,9 @@ dependencies = [
 
 [[package]]
 name = "form_urlencoded"
-version = "1.2.2"
+version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
+checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
 ]
@@ -11335,9 +11335,9 @@ dependencies = [
 
 [[package]]
 name = "litep2p"
-version = "0.17.0"
+version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "afdc06c6cc978c1cf3d0793cebf2d99bd104ae0dd000d64f6f9c22b7ca1e9f34"
+checksum = "398894708481cfebe3e7df02e63ec92b9b253f4fea7aba845dfb7ddc1862e383"
 dependencies = [
  "async-trait",
  "bs58",
@@ -22471,7 +22471,7 @@ dependencies = [
  "ip_network",
  "libp2p",
  "linked_hash_set",
- "litep2p 0.17.0",
+ "litep2p 0.18.0",
  "log",
  "mockall 0.13.1",
  "multistream-select",
@@ -22496,6 +22496,7 @@ dependencies = [
  "sp-blockchain 28.0.0",
  "sp-consensus 0.32.0",
  "sp-core 28.0.0",
+ "sp-panic-handler 13.0.0",
  "sp-runtime 31.0.1",
  "sp-tracing 16.0.0",
  "substrate-prometheus-endpoint 0.17.0",
@@ -22573,7 +22574,7 @@ dependencies = [
  "bytes",
  "cid",
  "futures",
- "litep2p 0.17.0",
+ "litep2p 0.18.0",
  "log",
  "proptest",
  "rand 0.8.8",
@@ -22795,7 +22796,7 @@ dependencies = [
  "ed25519-dalek",
  "libp2p-identity",
  "libp2p-kad",
- "litep2p 0.17.0",
+ "litep2p 0.18.0",
  "log",
  "multiaddr",
  "multihash",
@@ -24725,9 +24726,9 @@ checksum = "5e9f0ab6ef7eb7353d9119c170a436d1bf248eea575ac42d19d12f4e34130831"
 
 [[package]]
 name = "snow"
-version = "0.9.6"
+version = "0.9.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "850948bee068e713b8ab860fe1adc4d109676ab4c3b621fd8147f06b261f2f85"
+checksum = "5009f31bf053078fec5741f014e5ab0dfc17fb474a105a7bc3ff3a41b1481444"
 dependencies = [
  "aes-gcm",
  "blake2 0.10.6",
@@ -26575,7 +26576,7 @@ dependencies = [
  "sp-trie 29.0.0",
  "thiserror 1.0.65",
  "tracing",
- "trie-db 0.33.0",
+ "trie-db 0.34.0",
 ]
 
 [[package]]
@@ -26766,7 +26767,7 @@ dependencies = [
  "thiserror 1.0.65",
  "tracing",
  "trie-bench",
- "trie-db 0.33.0",
+ "trie-db 0.34.0",
  "trie-root 0.19.0",
  "trie-standardmap",
 ]
@@ -27743,7 +27744,7 @@ dependencies = [
  "sp-runtime 31.0.1",
  "sp-state-machine 0.35.0",
  "sp-trie 29.0.0",
- "trie-db 0.33.0",
+ "trie-db 0.34.0",
 ]
 
 [[package]]
@@ -27823,7 +27824,7 @@ dependencies = [
  "substrate-test-runtime-client",
  "substrate-wasm-builder",
  "tracing",
- "trie-db 0.33.0",
+ "trie-db 0.34.0",
 ]
 
 [[package]]
@@ -29683,16 +29684,16 @@ dependencies = [
 
 [[package]]
 name = "trie-bench"
-version = "0.43.0"
+version = "0.44.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3aafc3eb1428edbf1ea0d72effdc1b6eb0512a2917cd3f7561efe0fbcc5a04d0"
+checksum = "d1aa579b39057bc4a2aa7a0b9c3749f306724aab8439e85e0444fa04548d1137"
 dependencies = [
  "criterion",
  "hash-db 0.17.0",
  "keccak-hasher",
  "memory-db 0.35.0",
  "parity-scale-codec",
- "trie-db 0.33.0",
+ "trie-db 0.34.0",
  "trie-root 0.19.0",
  "trie-standardmap",
 ]
@@ -29711,9 +29712,9 @@ dependencies = [
 
 [[package]]
 name = "trie-db"
-version = "0.33.0"
+version = "0.34.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fd8a7e7b10f4ca7f5659757b16f11c91df7c12a007907d7407e387e66dbd7d9a"
+checksum = "83024008e18236a464367834282e87016547494ac7794f7426d9f4652a31d2cb"
 dependencies = [
  "hash-db 0.17.0",
  "log",
@@ -30052,9 +30053,9 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "url"
-version = "2.5.8"
+version = "2.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
+checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
 dependencies = [
  "form_urlencoded",
  "idna",
