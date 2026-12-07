@@ -295,6 +295,7 @@ pub trait WeightInfo {
 	fn v4_deletion_queue_step() -> Weight;
 	fn v5_account_info_step() -> Weight;
 	fn v5_native_deposit_step() -> Weight;
+	fn v6_account_info_step() -> Weight;
 	fn on_finalize_per_transaction(n: u32, ) -> Weight;
 	fn on_finalize_per_transaction_data(d: u32, ) -> Weight;
 	fn on_finalize_per_event(e: u32, ) -> Weight;
@@ -2873,6 +2874,17 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		//  Estimated: `8751`
 		// Minimum execution time: 11_643_000 picoseconds.
 		Weight::from_parts(12_510_000, 8751)
+			.saturating_add(T::DbWeight::get().reads(3_u64))
+			.saturating_add(T::DbWeight::get().writes(2_u64))
+	}
+	/// Storage: `Revive::AccountInfoOf` (r:3 w:2)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `MaxEncodedLen`)
+	fn v6_account_info_step() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `366`
+		//  Estimated: `9366`
+		// Minimum execution time: 12_014_000 picoseconds.
+		Weight::from_parts(13_064_000, 9366)
 			.saturating_add(T::DbWeight::get().reads(3_u64))
 			.saturating_add(T::DbWeight::get().writes(2_u64))
 	}
@@ -5632,6 +5644,17 @@ impl WeightInfo for () {
 		//  Estimated: `8751`
 		// Minimum execution time: 11_643_000 picoseconds.
 		Weight::from_parts(12_510_000, 8751)
+			.saturating_add(RocksDbWeight::get().reads(3_u64))
+			.saturating_add(RocksDbWeight::get().writes(2_u64))
+	}
+	/// Storage: `Revive::AccountInfoOf` (r:3 w:2)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `MaxEncodedLen`)
+	fn v6_account_info_step() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `366`
+		//  Estimated: `9366`
+		// Minimum execution time: 12_014_000 picoseconds.
+		Weight::from_parts(13_064_000, 9366)
 			.saturating_add(RocksDbWeight::get().reads(3_u64))
 			.saturating_add(RocksDbWeight::get().writes(2_u64))
 	}

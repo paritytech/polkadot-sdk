@@ -76,6 +76,9 @@ pub mod v4;
 /// Key `AccountInfoOf` and `NativeDepositOf` with `Blake2_128Concat`.
 pub mod v5;
 
+/// Add the provider reference of the pallet to every contract account.
+pub mod v6;
+
 /// Convert native storage and code deposits that no row records to PGAS.
 pub mod native_to_pgas;
 

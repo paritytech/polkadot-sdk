@@ -29,7 +29,7 @@ use frame_support::{
 use sp_runtime::AccountId32;
 
 /// Every migration that reads and writes the storage version, oldest first.
-type Enforced = (v4::Migration<Test>, v5::Migration<Test>);
+type Enforced = (v4::Migration<Test>, v5::Migration<Test>, v6::Migration<Test>);
 
 /// A migration that accepts several on-chain versions: 2, 3 and 4.
 type Ranged = VersionedSteppedMigration<2, 5, Items, Test>;
