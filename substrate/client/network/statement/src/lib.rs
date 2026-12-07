@@ -2222,7 +2222,7 @@ where
 						} else {
 							log::debug!(
 								target: LOG_TARGET,
-								"Failed to decode v2 statement message from {peer}"
+								"Failed to decode a statement message of the negotiated protocol from {peer}"
 							);
 							self.network.report_peer(peer, rep::BAD_MESSAGE);
 							if dht_enabled() {
@@ -7328,20 +7328,24 @@ mod tests {
 	}
 
 	#[test]
-	fn an_announce_over_the_hash_limit_fails_to_decode() {
-		let announce = |hashes: usize| {
-			let mut bytes = vec![3];
-			bytes.extend([0; 16]);
-			Compact(hashes as u32).encode_to(&mut bytes);
-			bytes.extend(vec![0; hashes * 12]);
+	fn reconciliation_messages_over_the_hash_limit_fail_to_decode() {
+		let message = |index: u8, ids: usize, items: usize, item_len: usize| {
+			let mut bytes = vec![index];
+			bytes.extend(vec![0; ids * 8]);
+			Compact(items as u32).encode_to(&mut bytes);
+			bytes.extend(vec![0; items * item_len]);
 			bytes
 		};
+		let announce = |hashes| message(3, 2, hashes, 12);
+		let want = |bytes| message(4, 1, bytes, 1);
 		let decode =
 			|bytes: Vec<u8>| StatementMessage::decode_from(PeerProtocolVersion::VStaging, &bytes);
 
 		assert!(decode(announce(0)).is_some(), "the last announce carries no hashes");
 		assert!(decode(announce(MAX_ANNOUNCED_HASHES)).is_some());
 		assert!(decode(announce(MAX_ANNOUNCED_HASHES + 1)).is_none());
+		assert!(decode(want(MAX_ANNOUNCED_HASHES / 8)).is_some());
+		assert!(decode(want(MAX_ANNOUNCED_HASHES / 8 + 1)).is_none());
 	}
 
 	#[test]
