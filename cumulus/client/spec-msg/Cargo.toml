@@ -36,6 +36,7 @@ polkadot-primitives = { workspace = true, default-features = true }
 cumulus-client-collator = { workspace = true, default-features = true }
 cumulus-primitives-core = { workspace = true, default-features = true }
 cumulus-primitives-spec-messaging = { workspace = true, default-features = true }
+cumulus-primitives-spec-messaging-protocol = { workspace = true, default-features = true }
 cumulus-relay-chain-interface = { workspace = true, default-features = true }
 
 [dev-dependencies]

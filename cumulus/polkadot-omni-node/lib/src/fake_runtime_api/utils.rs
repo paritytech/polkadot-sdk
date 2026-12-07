@@ -275,7 +275,7 @@ macro_rules! impl_node_runtime_apis {
 				}
 			}
 
-			impl cumulus_primitives_spec_messaging::SpecMsgApi<$block> for $runtime {
+			impl cumulus_primitives_spec_messaging_protocol::SpecMsgApi<$block> for $runtime {
 				fn outbound_messages(
 				) -> Vec<(cumulus_primitives_spec_messaging::StreamId, Vec<Vec<u8>>)> {
 					unimplemented!()
@@ -289,13 +289,13 @@ macro_rules! impl_node_runtime_apis {
 				}
 
 				fn outbound_up_to() -> std::collections::BTreeMap<
-					cumulus_primitives_spec_messaging::OutChannelId,
+					cumulus_primitives_spec_messaging_protocol::OutChannelId,
 					cumulus_primitives_spec_messaging::MessagePosition,
 				> {
 					unimplemented!()
 				}
 
-				fn consumed_streams() -> cumulus_primitives_spec_messaging::ConsumedStreams {
+				fn consumed_streams() -> cumulus_primitives_spec_messaging_protocol::ConsumedStreams {
 					unimplemented!()
 				}
 

@@ -21,10 +21,10 @@
 use crate::LOG_TARGET;
 use codec::{DecodeLimit, Encode};
 use cumulus_primitives_core::ParaId;
-use cumulus_primitives_spec_messaging::{
+use cumulus_primitives_spec_messaging::{MessagePosition, MmrFrontier, StreamId, StreamsRoot};
+use cumulus_primitives_spec_messaging_protocol::{
 	verify_channel_messages, verify_messages, FetchError, FetchResponse, HeadResponse,
-	MessagePosition, MessagesRequest, MessagesResponse, MmrFrontier, RangeResponse, StreamId,
-	StreamsRoot, VerifyError, MAX_SPECULATIVE_MESSAGE_LEN,
+	MessagesRequest, MessagesResponse, RangeResponse, VerifyError, MAX_SPECULATIVE_MESSAGE_LEN,
 };
 use parking_lot::Mutex;
 use sc_network::{IfDisconnected, NetworkRequest, PeerId, ProtocolName};

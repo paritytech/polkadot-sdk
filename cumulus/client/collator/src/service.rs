@@ -25,7 +25,8 @@ use cumulus_primitives_core::{
 	CollationInfo, CollectCollationInfo, ParachainBlockData, SchedulingProof,
 };
 
-use cumulus_primitives_spec_messaging::{ConsumptionRecord, LiftsBySource, MessagingInherentData};
+use cumulus_primitives_spec_messaging::{ConsumptionRecord, LiftsBySource};
+use cumulus_primitives_spec_messaging_protocol::MessagingInherentData;
 use sc_client_api::BlockBackend;
 use sp_api::{ApiExt, ProvideRuntimeApi, StorageProof};
 use sp_consensus::BlockStatus;

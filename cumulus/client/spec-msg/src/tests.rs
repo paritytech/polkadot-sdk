@@ -28,9 +28,11 @@ use crate::{
 use codec::{Decode, Encode};
 use cumulus_primitives_core::ParaId;
 use cumulus_primitives_spec_messaging::{
-	leaf_hash, streams_root::streams_root, verify_messages, FetchError, FetchResponse,
-	MessagePosition, MessagesRequest, MessagesResponse, MmrFrontier, RangeResponse, StreamId,
-	StreamsRoot, MAX_MESSAGES_PER_RESPONSE, MAX_SPECULATIVE_MESSAGE_LEN,
+	leaf_hash, streams_root::streams_root, MessagePosition, MmrFrontier, StreamId, StreamsRoot,
+};
+use cumulus_primitives_spec_messaging_protocol::{
+	verify_messages, FetchError, FetchResponse, MessagesRequest, MessagesResponse, RangeResponse,
+	MAX_MESSAGES_PER_RESPONSE, MAX_SPECULATIVE_MESSAGE_LEN,
 };
 use parking_lot::{Mutex, RwLock};
 use sc_network::PeerId;

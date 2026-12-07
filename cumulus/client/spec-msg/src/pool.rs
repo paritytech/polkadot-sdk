@@ -19,10 +19,10 @@
 //! material from a leaf count to a root) and advances between read contexts. All of it verified,
 //! and all of it fetchable again.
 
-pub use cumulus_primitives_spec_messaging::Lift as Binding;
 use cumulus_primitives_spec_messaging::{
 	MmrExtensionProof, MmrFrontier, StreamId, StreamProof, StreamsRoot,
 };
+pub use cumulus_primitives_spec_messaging_protocol::Lift as Binding;
 use polkadot_core_primitives::Hash;
 use std::{
 	collections::{BTreeMap, BTreeSet, VecDeque},

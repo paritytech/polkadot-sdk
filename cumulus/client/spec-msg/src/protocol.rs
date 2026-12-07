@@ -21,7 +21,7 @@
 
 use crate::{archive::Archive, store::ArchiveStore, LOG_TARGET};
 use codec::{Decode, DecodeLimit, Encode};
-use cumulus_primitives_spec_messaging::MessagesRequest;
+use cumulus_primitives_spec_messaging_protocol::MessagesRequest;
 use cumulus_relay_chain_interface::PHash;
 use futures::{
 	channel::oneshot,
@@ -623,8 +623,10 @@ mod tests {
 	fn a_full_response_fits_the_response_size() {
 		use codec::{Compact, CompactLen, MaxEncodedLen};
 		use cumulus_primitives_spec_messaging::{
-			streams_root::TreeStep, FetchError, FetchResponse, HeadResponse, Lift,
-			MessagesResponse, MmrExtensionProof, MmrFrontier, RangeResponse, StreamProof,
+			streams_root::TreeStep, MmrExtensionProof, MmrFrontier, StreamProof,
+		};
+		use cumulus_primitives_spec_messaging_protocol::{
+			FetchError, FetchResponse, HeadResponse, Lift, MessagesResponse, RangeResponse,
 			MAX_MESSAGES_PER_RESPONSE, MAX_SPECULATIVE_MESSAGE_LEN,
 		};
 		use sp_core::H256;

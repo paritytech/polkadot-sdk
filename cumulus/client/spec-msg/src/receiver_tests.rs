@@ -33,9 +33,12 @@ use crate::{
 use codec::{Decode, Encode};
 use cumulus_primitives_core::ParaId;
 use cumulus_primitives_spec_messaging::{
-	build_requires, leaf_hash, ConsumedStreams, ConsumptionRecord, InChannelId, Interval,
-	MessagePosition, MessagesRequest, MessagingInherentData, MmrFrontier, OutChannelId, Register,
-	RegisterStatus, StreamId, StreamsRoot, MAX_SPECULATIVE_MESSAGE_LEN,
+	build_requires, leaf_hash, ConsumptionRecord, Interval, MessagePosition, MmrFrontier, StreamId,
+	StreamsRoot,
+};
+use cumulus_primitives_spec_messaging_protocol::{
+	ConsumedStreams, InChannelId, MessagesRequest, MessagingInherentData, OutChannelId, Register,
+	RegisterStatus, MAX_SPECULATIVE_MESSAGE_LEN,
 };
 use futures::executor::block_on;
 use parking_lot::{Mutex, RwLock};
@@ -818,7 +821,7 @@ fn payloads_of_an_abandoned_sender_fork_are_replaced() {
 	sender.archive.write().retain(winner, Some(&BTreeMap::new()), 0).unwrap();
 	assert_eq!(
 		served(&sender.archive.read(), &messages(channel(US), 1, root2, u32::MAX)),
-		Err(cumulus_primitives_spec_messaging::FetchError::UnknownRoot)
+		Err(cumulus_primitives_spec_messaging_protocol::FetchError::UnknownRoot)
 	);
 	assert!(served(&sender.archive.read(), &messages(channel(US), 1, root2b, u32::MAX)).is_ok());
 }

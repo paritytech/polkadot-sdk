@@ -32,9 +32,8 @@ use crate::{
 };
 use cumulus_client_collator::service::{SpecMsgInputs, SpecMsgProvider};
 use cumulus_primitives_core::{CumulusDigestItem, ParaId};
-use cumulus_primitives_spec_messaging::{
-	ConsumptionRecord, MessagingInherentData, SpecMsgApi, StreamsRoot,
-};
+use cumulus_primitives_spec_messaging::{ConsumptionRecord, StreamsRoot};
+use cumulus_primitives_spec_messaging_protocol::{MessagingInherentData, SpecMsgApi};
 use cumulus_relay_chain_interface::{call_runtime_api, PHash, RelayChainInterface};
 use futures::{select, stream::FuturesUnordered, Stream, StreamExt};
 use sc_client_api::BlockchainEvents;
@@ -492,9 +491,9 @@ mod tests {
 		Archive, Budget, MemoryStore,
 	};
 	use codec::{Decode, Encode};
-	use cumulus_primitives_spec_messaging::{
-		ConsumedStreams, InChannelId, Interval, MessagePosition, MessagesRequest, MmrFrontier,
-		OutChannelId, Register, RegisterStatus, StreamId,
+	use cumulus_primitives_spec_messaging::{Interval, MessagePosition, MmrFrontier, StreamId};
+	use cumulus_primitives_spec_messaging_protocol::{
+		ConsumedStreams, InChannelId, MessagesRequest, OutChannelId, Register, RegisterStatus,
 	};
 	use futures::{
 		channel::{mpsc, oneshot},

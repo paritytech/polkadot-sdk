@@ -5005,6 +5005,7 @@ dependencies = [
  "cumulus-client-network",
  "cumulus-primitives-core",
  "cumulus-primitives-spec-messaging",
+ "cumulus-primitives-spec-messaging-protocol",
  "cumulus-test-client",
  "cumulus-test-relay-sproof-builder",
  "cumulus-test-runtime",
@@ -5334,6 +5335,7 @@ dependencies = [
  "cumulus-client-collator",
  "cumulus-primitives-core",
  "cumulus-primitives-spec-messaging",
+ "cumulus-primitives-spec-messaging-protocol",
  "cumulus-relay-chain-interface",
  "futures",
  "futures-timer",
@@ -5619,8 +5621,6 @@ dependencies = [
 name = "cumulus-primitives-spec-messaging"
 version = "0.1.0"
 dependencies = [
- "async-trait",
- "futures",
  "hex-literal",
  "parity-scale-codec",
  "polkadot-ckb-merkle-mountain-range",
@@ -5628,9 +5628,7 @@ dependencies = [
  "polkadot-parachain-primitives",
  "polkadot-primitives",
  "scale-info",
- "sp-api 26.0.0",
  "sp-core 28.0.0",
- "sp-inherents 26.0.0",
  "sp-runtime 31.0.1",
 ]
 
@@ -5640,12 +5638,31 @@ version = "0.1.0"
 dependencies = [
  "arbitrary",
  "cumulus-primitives-spec-messaging",
+ "cumulus-primitives-spec-messaging-protocol",
  "hex-literal",
  "honggfuzz",
  "parity-scale-codec",
  "polkadot-ckb-merkle-mountain-range",
  "polkadot-parachain-primitives",
  "sp-core 28.0.0",
+]
+
+[[package]]
+name = "cumulus-primitives-spec-messaging-protocol"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "cumulus-primitives-spec-messaging",
+ "futures",
+ "parity-scale-codec",
+ "polkadot-ckb-merkle-mountain-range",
+ "polkadot-core-primitives",
+ "polkadot-parachain-primitives",
+ "scale-info",
+ "sp-api 26.0.0",
+ "sp-core 28.0.0",
+ "sp-inherents 26.0.0",
+ "sp-runtime 31.0.1",
 ]
 
 [[package]]
@@ -17857,6 +17874,7 @@ dependencies = [
  "cumulus-primitives-aura",
  "cumulus-primitives-core",
  "cumulus-primitives-spec-messaging",
+ "cumulus-primitives-spec-messaging-protocol",
  "cumulus-relay-chain-interface",
  "cumulus-test-runtime",
  "docify",
@@ -18262,6 +18280,7 @@ dependencies = [
  "cumulus-primitives-parachain-inherent",
  "cumulus-primitives-proof-size-hostfunction",
  "cumulus-primitives-spec-messaging",
+ "cumulus-primitives-spec-messaging-protocol",
  "cumulus-primitives-storage-weight-reclaim",
  "cumulus-primitives-timestamp",
  "cumulus-primitives-utility",

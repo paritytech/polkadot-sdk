@@ -38,9 +38,12 @@ use crate::{
 use codec::{Decode, Encode};
 use cumulus_primitives_core::ParaId;
 use cumulus_primitives_spec_messaging::{
-	build_requires, leaf_hash, ConsumedStreams, ConsumptionRecord, FetchError, FetchResponse,
-	InChannelId, Interval, MessagePosition, MessagesRequest, MessagingInherentData, MmrFrontier,
-	OutChannelId, Register, RegisterStatus, StreamsRoot,
+	build_requires, leaf_hash, ConsumptionRecord, Interval, MessagePosition, MmrFrontier,
+	StreamsRoot,
+};
+use cumulus_primitives_spec_messaging_protocol::{
+	ConsumedStreams, FetchError, FetchResponse, InChannelId, MessagesRequest,
+	MessagingInherentData, OutChannelId, Register, RegisterStatus,
 };
 use futures::executor::block_on;
 use parking_lot::RwLock;

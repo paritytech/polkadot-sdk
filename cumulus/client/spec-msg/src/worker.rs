@@ -35,9 +35,9 @@ use crate::{
 use codec::{Decode, Encode};
 use cumulus_primitives_core::ParaId;
 use cumulus_primitives_spec_messaging::{
-	streams_root::read_streams_root, FetchError, MessagePosition, MmrFrontier, SpecMsgApi,
-	StreamId, StreamsRoot,
+	streams_root::read_streams_root, MessagePosition, MmrFrontier, StreamId, StreamsRoot,
 };
+use cumulus_primitives_spec_messaging_protocol::{FetchError, SpecMsgApi};
 use futures::{select, FutureExt, StreamExt};
 use parking_lot::RwLock;
 use sc_client_api::{Backend, BlockchainEvents, FinalityNotifications, ImportNotifications};
@@ -543,8 +543,9 @@ mod tests {
 	use super::*;
 
 	use crate::tests::{channel, messages, payloads, Model};
-	use cumulus_primitives_spec_messaging::{
-		verify_messages, ConsumedStreams, ConsumptionRecord, OutChannelId, SPMS_ENGINE_ID,
+	use cumulus_primitives_spec_messaging::{ConsumptionRecord, SPMS_ENGINE_ID};
+	use cumulus_primitives_spec_messaging_protocol::{
+		verify_messages, ConsumedStreams, OutChannelId,
 	};
 	use parking_lot::Mutex;
 	use polkadot_core_primitives::Hash;

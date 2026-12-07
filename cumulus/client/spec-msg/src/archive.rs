@@ -36,9 +36,11 @@ use cumulus_primitives_spec_messaging::{
 	leaf_hash,
 	mmr::SpecMerge,
 	streams_root::{gen_stream_proof, streams_root},
-	FetchError, FetchResponse, HeadResponse, Lift, MessagePosition, MessagesRequest,
-	MessagesResponse, MmrExtensionProof, MmrFrontier, MmrRoot, RangeResponse, StreamId,
-	StreamsRoot, MAX_MESSAGES_PER_RESPONSE,
+	MessagePosition, MmrExtensionProof, MmrFrontier, MmrRoot, StreamId, StreamsRoot,
+};
+use cumulus_primitives_spec_messaging_protocol::{
+	FetchError, FetchResponse, HeadResponse, Lift, MessagesRequest, MessagesResponse,
+	RangeResponse, MAX_MESSAGES_PER_RESPONSE,
 };
 use mmr_lib::{
 	helper::{get_peaks, leaf_index_to_mmr_size},

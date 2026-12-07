@@ -15,11 +15,14 @@ doc:
     consumption after a restart.
 - audience: Runtime Dev
   description: |
-    The collator reads outbound streams and consumption through SpecMsgApi. The API and
-    messaging inherent use the single-use lane format with Channel and Ack streams.
+    The collator reads outbound streams and consumption through `SpecMsgApi` in
+    `cumulus-primitives-spec-messaging-protocol`.
+    The API and messaging inherent use the single-use lane format with Channel and Ack streams.
 crates:
 - name: cumulus-primitives-spec-messaging
   bump: major
+- name: cumulus-primitives-spec-messaging-protocol
+  bump: minor
 - name: cumulus-client-consensus-aura
   bump: major
 - name: cumulus-client-collator

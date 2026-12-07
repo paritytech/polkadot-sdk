@@ -35,9 +35,9 @@ use crate::{
 };
 use codec::Encode;
 use cumulus_primitives_spec_messaging::{
-	leaf_hash, streams_root::streams_root, verify_messages, FetchError, MessagePosition,
-	MessagesRequest, MmrFrontier, StreamId, StreamsRoot,
+	leaf_hash, streams_root::streams_root, MessagePosition, MmrFrontier, StreamId, StreamsRoot,
 };
+use cumulus_primitives_spec_messaging_protocol::{verify_messages, FetchError, MessagesRequest};
 use mmr_lib::helper::{get_peaks, leaf_index_to_mmr_size};
 use std::{
 	collections::{BTreeMap, BTreeSet},

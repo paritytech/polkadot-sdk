@@ -31,10 +31,13 @@ use crate::{
 use codec::DecodeAll;
 use cumulus_primitives_core::ParaId;
 use cumulus_primitives_spec_messaging::{
-	build_requires_entry, leaf_hash, mmr::SpecMerge, ConsumedStreams, ConsumptionRecord,
-	FetchError, InChannelId, Interval, LiftsBySource, LossyRead, MessagePosition,
-	MessagingInherentData, MmrExtensionProof, MmrFrontier, MmrRoot, OutChannelId, RangeResponse,
-	Register, RequiresLift, SourceStreams, StreamId, StreamProof, StreamsRoot,
+	build_requires_entry, leaf_hash, mmr::SpecMerge, ConsumptionRecord, Interval, LiftsBySource,
+	MessagePosition, MmrExtensionProof, MmrFrontier, MmrRoot, RequiresLift, SourceStreams,
+	StreamId, StreamProof, StreamsRoot,
+};
+use cumulus_primitives_spec_messaging_protocol::{
+	ConsumedStreams, FetchError, InChannelId, LossyRead, MessagingInherentData, OutChannelId,
+	RangeResponse, Register,
 };
 use futures::FutureExt;
 use mmr_lib::{

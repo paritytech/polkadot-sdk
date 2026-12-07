@@ -31,7 +31,7 @@ use scale_info::TypeInfo;
 use sp_core::ConstU32;
 use sp_runtime::BoundedVec;
 
-use crate::{
+use cumulus_primitives_spec_messaging::{
 	mmr::{
 		leaf_hash, MessagePosition, MmrExtensionProof, MmrFrontier, MmrRoot, ProofError,
 		MAX_MMR_LEAF_COUNT,
@@ -280,14 +280,13 @@ fn bind_under(
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::{
+	use alloc::collections::BTreeMap;
+	use codec::Encode;
+	use cumulus_primitives_spec_messaging::{
 		lift::{build_requires, ConsumptionRecord, Interval, LiftsBySource, RequiresLift},
 		mmr::{MmrRoot, SpecMerge},
 		streams_root::{gen_stream_proof, streams_root, TreeStep},
-		test_utils::{ch, frontier_at, mmr_size},
 	};
-	use alloc::collections::BTreeMap;
-	use codec::Encode;
 	use mmr_lib::{
 		helper::get_peak_map,
 		util::{MemMMR, MemStore},
@@ -295,6 +294,89 @@ mod tests {
 	use polkadot_core_primitives::Hash;
 	use polkadot_parachain_primitives::primitives::Id as ParaId;
 	use sp_core::H256;
+
+	fn ch(recipient: u32) -> StreamId {
+		StreamId::Channel { recipient: recipient.into(), domain: 0, num: 0 }
+	}
+
+	fn claimable_counts() -> impl Iterator<Item = u64> {
+		(1..=1024)
+			.chain((1 << 47)..(1 << 47) + 64)
+			.chain(MAX_MMR_LEAF_COUNT - 64..=MAX_MMR_LEAF_COUNT)
+	}
+
+	fn frontier_at(all: &[Hash], k: usize) -> MmrFrontier {
+		let mut frontier = MmrFrontier::new();
+		for leaf in &all[..k] {
+			frontier.append(*leaf);
+		}
+		frontier
+	}
+
+	fn mmr_size(k: usize) -> u64 {
+		if k == 0 {
+			0
+		} else {
+			mmr_lib::leaf_index_to_mmr_size(k as u64 - 1)
+		}
+	}
+
+	/// A2, the head read's `frontier` leaf count. A lossy head read takes the frontier
+	/// at `m - 1` and appends the head payload to reach `m`. If a peer claims the `k` peaks of `m -
+	/// 1` leaves sit at a different count with `k` set bits, appending the head payload produces a
+	/// frontier at a forged position whose root does not match the committed `StreamsRoot`.
+	#[test]
+	fn forged_head_frontier_never_moves_a_leaf() {
+		let stream = StreamId::Channel { recipient: 2000.into(), domain: 0, num: 0 };
+		let payloads: Vec<Vec<u8>> = (0..13u8).map(|i| vec![i; 4]).collect();
+		let all: Vec<Hash> = payloads.iter().map(|p| leaf_hash(p)).collect();
+		for m in 1..=all.len() {
+			let committed_stream_root = frontier_at(&all, m).root();
+			let entries = BTreeMap::from([(stream, committed_stream_root.0)]);
+			let (under, tree_proof) = gen_stream_proof(&entries, stream).unwrap();
+			let req = MessagesRequest::Head { stream, under };
+			let honest_frontier = frontier_at(&all, m - 1);
+			let head = |frontier| {
+				MessagesResponse::Head(HeadResponse {
+					frontier,
+					payload: payloads[m - 1].clone().try_into().unwrap(),
+					tree_proof: tree_proof.clone(),
+				})
+			};
+			assert_eq!(verify_messages(&req, &head(honest_frontier.clone())), Ok(()));
+
+			for count in claimable_counts()
+				.filter(|count| *count != (m - 1) as u64 && *count < MAX_MMR_LEAF_COUNT)
+			{
+				let Some(forged_frontier) =
+					MmrFrontier::from_parts(honest_frontier.peaks().to_vec(), count)
+				else {
+					continue;
+				};
+				assert_eq!(
+					verify_messages(&req, &head(forged_frontier)),
+					Err(VerifyError::RootMismatch)
+				);
+			}
+			if let Some(ceiling_frontier) =
+				MmrFrontier::from_parts(honest_frontier.peaks().to_vec(), MAX_MMR_LEAF_COUNT)
+			{
+				assert_eq!(
+					verify_messages(&req, &head(ceiling_frontier)),
+					Err(VerifyError::MalformedResponse)
+				);
+			}
+		}
+
+		// Specifically: the single peak of 2 leaves, claimed as `2^47` leaves, puts the head at
+		// position `2^47`. The frontier after appending leaf 2 has `2^47 + 1` leaves, and its root
+		// is not the committed 3-leaf root.
+		let mut forged = MmrFrontier::from_parts(frontier_at(&all, 2).peaks().to_vec(), 1 << 47)
+			.expect("2^47 has one set bit, matching 2 leaves; qed");
+		forged.append(all[2]);
+		assert_eq!(forged.leaf_count(), (1 << 47) + 1);
+		assert_ne!(forged.root(), frontier_at(&all, 3).root());
+	}
 
 	/// The stream root of an `mmr_lib` MMR: its bag bound to the leaf count.
 	fn bound(mmr_size: u64, bag: Hash) -> Hash {
