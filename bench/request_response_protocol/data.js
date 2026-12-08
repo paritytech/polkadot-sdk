@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796670563176,
+  "lastUpdate": 1796720177867,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -157463,6 +157463,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2702408583,
             "range": "± 21546168",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "adel.prokurov@parity.io",
+            "name": "playX18",
+            "username": "playX18"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "33152610514b84f987ce7589f784d7e0fe1e8362",
+          "message": "statement-networking: add statement/staging protocol (#14101)\n\nCloses #14081\n\nAdds an experimental statement/staging protocol so new statement-store\nmessages can be merged into master while they're still being worked on,\ninstead of sitting on long-lived branches.\n\nIt iss off by default, and has to be turned on by\n`--statement-staging-protocol` (hidden by default). It should be used\nfor testnets, because nodes built from different commits might not\nunderstand each other's messages. Note that nodes that enable staging\ncan still talk to regular nodes.",
+          "timestamp": "2026-12-08T07:33:31Z",
+          "tree_id": "bd425cef3688c3fc9cb933b5960dd2b03a71d2d5",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/33152610514b84f987ce7589f784d7e0fe1e8362"
+        },
+        "date": 1796720141954,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19948283,
+            "range": "± 164699",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20828480,
+            "range": "± 167910",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21864978,
+            "range": "± 78926",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 26538848,
+            "range": "± 171650",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 60401331,
+            "range": "± 609337",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 358790035,
+            "range": "± 5618538",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2730464838,
+            "range": "± 204848680",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17454636,
+            "range": "± 134917",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17604673,
+            "range": "± 160778",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 18206962,
+            "range": "± 84469",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22945696,
+            "range": "± 220409",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 61580366,
+            "range": "± 853288",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 363167872,
+            "range": "± 3074160",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2817409157,
+            "range": "± 23462625",
             "unit": "ns/iter"
           }
         ]
