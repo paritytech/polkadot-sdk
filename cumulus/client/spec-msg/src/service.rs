@@ -467,18 +467,46 @@ where
 	}
 
 	async fn assemble(&self, blocks: &[Block], at: PHash) -> Result<SpecMsgInputs, String> {
-		let records = blocks
-			.iter()
-			.map(|block| consumption_record(&*self.chains.client, block.header().hash()))
-			.collect::<Result<Vec<_>, _>>()?;
-		let sources: std::collections::BTreeSet<_> =
-			records.iter().flat_map(|record| record.entries.keys().copied()).collect();
-		let roots = included_roots(&self.chains, at, sources).await;
-		let lifts = self
-			.receiver
-			.assemble(&records, &roots, |source| self.chains.recent_provides(at, source))
-			.await?;
-		Ok(SpecMsgInputs { records, lifts })
+		assemble_submission(blocks, at, &self.receiver, &self.chains, |hash| {
+			consumption_record(&*self.chains.client, hash)
+		})
+		.await
+	}
+}
+
+async fn assemble_submission<Block: BlockT, T: Transport + ?Sized>(
+	blocks: &[Block],
+	at: PHash,
+	receiver: &Receiver<Block::Hash, T>,
+	chains: &impl Chains,
+	record_at: impl Fn(Block::Hash) -> Result<ConsumptionRecord, String>,
+) -> Result<SpecMsgInputs, String> {
+	let records = blocks
+		.iter()
+		.map(|block| record_at(block.header().hash()))
+		.collect::<Result<Vec<_>, _>>()?;
+	let sources: std::collections::BTreeSet<_> =
+		records.iter().flat_map(|record| record.entries.keys().copied()).collect();
+	let roots = included_roots(chains, at, sources).await;
+	match receiver
+		.assemble(&records, &roots, |source| chains.recent_provides(at, source))
+		.await
+	{
+		Ok(lifts) => Ok(SpecMsgInputs { records, lifts }),
+		Err(error) => {
+			// Import or startup replay may have missed these records. Watch their sources again.
+			for (block, record) in blocks.iter().zip(records) {
+				let header = block.header();
+				receiver.note_block(
+					header.hash(),
+					*header.parent_hash(),
+					(*header.number()).saturated_into(),
+					extends_bundle(header),
+					record,
+				);
+			}
+			Err(error)
+		},
 	}
 }
 
@@ -938,6 +966,63 @@ mod tests {
 		restarted.finality.unbounded_send((1, ChainView::default())).unwrap();
 		restarted.pool.run_until_stalled();
 		assert!(!restarted.receiver.live_sources().contains(&live()));
+	}
+
+	#[test]
+	fn resubmission_recovers_a_source_missed_during_replay() {
+		use sp_runtime::{generic::Block, testing::Header, OpaqueExtrinsic};
+
+		let mut h = Harness::new();
+		let root = h.source(live()).author(vec![(channel(US), payloads(1, 4))]);
+		h.relay_block(1, &[(live(), root)]);
+		let record = recovery_record(&h);
+		let sealed = [Block::<Header, OpaqueExtrinsic> {
+			header: Header::new_from_number(1),
+			extrinsics: Vec::new(),
+		}];
+		let hash = sealed[0].header.hash();
+		let fail_once = AtomicBool::new(true);
+		let record_at = |at| {
+			assert_eq!(at, hash);
+			if fail_once.swap(false, Ordering::SeqCst) {
+				return Err("record unavailable".into());
+			}
+			Ok(record.clone())
+		};
+		let replay = unfinalized_imports(
+			[hash],
+			0,
+			|at| (at == hash).then_some((sealed[0].header.parent_hash, 1, false)),
+			&record_at,
+		);
+		assert!(replay.is_empty());
+
+		let receiver = Receiver::new(US.into(), Budget::default(), h.peers.clone());
+		*h.chains.view_override.lock() = Some(ChainView::default());
+		h.chains.roots.lock().insert((head(2), live()), root);
+		h.source(live()).log.lock().clear();
+		futures::executor::block_on(async {
+			let submit = |at| assemble_submission(&sealed, at, &receiver, &*h.chains, &record_at);
+			assert!(submit(head(1)).await.is_err());
+			assert!(h.source(live()).log.lock().is_empty());
+			assert!(receiver.live_sources().contains(&live()));
+
+			let run = drive(
+				&*h.chains,
+				&receiver,
+				futures::stream::iter([head(2)]).chain(futures::stream::pending()),
+				futures::stream::pending(),
+				futures::stream::pending(),
+			);
+			futures::pin_mut!(run);
+			assert!(futures::poll!(run.as_mut()).is_pending());
+			let inputs = submit(head(2)).await.unwrap();
+			let requires =
+				cumulus_primitives_spec_messaging::build_requires(&inputs.records, &inputs.lifts)
+					.unwrap()
+					.unwrap();
+			assert_eq!(requires.get(live()), Some(&root));
+		});
 	}
 
 	#[test]
