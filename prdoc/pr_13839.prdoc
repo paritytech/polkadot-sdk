@@ -18,6 +18,9 @@ doc:
     Contracts can now reduce the total issuance. `System.burn` bypasses `Config::OnBurn`, which
     keeps receiving the gas rounding only, and a runtime cannot disable the function.
 
+    A gas rounding below one unit of the native currency no longer emits
+    `Withdraw { amount: 0 }`.
+
     `WeightInfo` gains `fn burn(d: u32) -> Weight`. A runtime with its own weight file for
     `pallet_revive` has to regenerate it. No storage migration is needed.
 crates:
