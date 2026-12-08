@@ -20,7 +20,8 @@
 //! Converts the native storage and code deposits that no [`crate::NativeDepositOf`] row records
 //! to PGAS. A runtime that configures [`crate::PGasDeposit`] as [`crate::Config::Deposit`] lists
 //! [`Migration`] in `pallet_migrations::Config::Migrations` after every versioned migration of
-//! this pallet, in the upgrade that configures `PGasDeposit` or a later one.
+//! this pallet, in the upgrade that configures `PGasDeposit` or a later one. Listing it in the
+//! upgrade that configures `PGasDeposit` keeps the code deposits native (see below).
 //!
 //! After the migration, for every account holding a deposit and its hold reason, the native part
 //! on hold equals the sum of the account's [`crate::NativeDepositOf`] rows, and the total on hold
@@ -38,6 +39,15 @@
 //! code deposit, so code owned by the pallet account, or by a contract that runs it, gets no row.
 //! Phase 1 then reconciles the pallet account against the rows it wrote, which leaves the native
 //! hold in place.
+//!
+//! How code deposits are refunded depends on the upgrade that lists the migration:
+//!
+//! - Listed in the upgrade that configures `PGasDeposit`: no code deposit has a row and the pallet
+//!   account holds no PGAS. Phase 1 rebuilds the rows from the uploaded code. The code deposits
+//!   stay native and are refunded in full.
+//! - Listed in a later upgrade, with code uploaded in between: that code has a row or PGAS on hold.
+//!   Phase 1 converts the native code deposits that have no row. They refund `RefundPercent` in
+//!   PGAS.
 //!
 //! Phase 2 iterates [`crate::AccountInfoOf`] and reconciles the `StorageDepositReserve` hold of
 //! every contract and of every EIP-7702 delegated account. A deposit that has no row was paid in
@@ -94,7 +104,9 @@
 //! until this migration has completed.
 //!
 //! The migration also reads `OriginalAccount` through `T::AddressMapper`, which maps the address of
-//! every contract and delegated account it visits to the account that holds the deposit.
+//! every contract and delegated account it visits to the account that holds the deposit. It reads
+//! it once per account, in the iteration that moves to the account, and carries the result in the
+//! cursor.
 //!
 //! [`Migration`]: crate::migrations::native_to_pgas::Migration
 //! [`Migration::reconcile_once`]: crate::migrations::native_to_pgas::Migration::reconcile_once
@@ -165,7 +177,10 @@ pub enum Cursor<AccountId, Balance> {
 	CodeRows(RowSum<AccountId, Balance>),
 	/// Summing the [`NativeDepositOf`] rows of the account at this address in phase 2, before
 	/// swapping its unrecorded native storage deposit.
-	ContractRows(H160, RowSum<AccountId, Balance>),
+	///
+	/// Carries the account that holds the deposit, which [`Migration::step_2_account`] resolves
+	/// once from the address, so the row and swap iterations do not read `OriginalAccount`.
+	ContractRows(H160, AccountId, RowSum<AccountId, Balance>),
 }
 
 /// The [`Cursor`] for a runtime's account id and balance.
@@ -372,7 +387,7 @@ impl<T: Config> Migration<T> {
 				.saturating_add(<T as Config>::WeightInfo::native_to_pgas_swap_step()),
 			Some(Cursor::CodeUpload(_)) => <T as Config>::WeightInfo::native_to_pgas_code_step(),
 			Some(Cursor::Contract(_)) => <T as Config>::WeightInfo::native_to_pgas_account_step(),
-			Some(Cursor::CodeRows(sum)) | Some(Cursor::ContractRows(_, sum)) if sum.complete => {
+			Some(Cursor::CodeRows(sum)) | Some(Cursor::ContractRows(_, _, sum)) if sum.complete => {
 				<T as Config>::WeightInfo::native_to_pgas_swap_step()
 			},
 			Some(Cursor::CodeRows(_)) | Some(Cursor::ContractRows(..)) => {
@@ -578,7 +593,10 @@ impl<T: Config> Migration<T> {
 	/// their rows from [`CodeInfoOf`].
 	///
 	/// Rebuilding is only right when every code deposit was paid in native and none has a row yet,
-	/// which is the case until `PGasDeposit` is configured.
+	/// which is the case until `PGasDeposit` is configured. A runtime that lists the migration in
+	/// the upgrade that configures `PGasDeposit` finds this state, and the code deposits keep their
+	/// full native refund. Listed in a later upgrade, code uploaded in between has a row or PGAS on
+	/// hold, and the native code deposits without a row are converted to PGAS.
 	fn code_deposits_need_reconcile() -> bool {
 		!Self::pgas_code_deposits().is_zero() ||
 			NativeDepositOf::<T>::iter_key_prefix(&Pallet::<T>::account_id())
@@ -612,16 +630,12 @@ impl<T: Config> Migration<T> {
 				},
 			),
 			Some(Cursor::Contract(last)) => Self::step_2_account(last),
-			Some(Cursor::ContractRows(address, sum)) => Some(
-				match Self::reconcile_once(
-					HoldReason::StorageDepositReserve,
-					&T::AddressMapper::to_account_id(&address),
-					sum,
-				) {
-					Ok(Some(sum)) => Cursor::ContractRows(address, sum),
+			Some(Cursor::ContractRows(address, holder, sum)) => {
+				Some(match Self::reconcile_once(HoldReason::StorageDepositReserve, &holder, sum) {
+					Ok(Some(sum)) => Cursor::ContractRows(address, holder, sum),
 					Ok(None) | Err(_) => Cursor::Contract(Some(address)),
-				},
-			),
+				})
+			},
 		})
 	}
 
@@ -742,6 +756,9 @@ impl<T: Config> Migration<T> {
 
 	/// Phase 2: move to the next account after `last`. A contract or delegated account continues
 	/// with its rows, anything else is skipped. Returns `None` once there are no accounts left.
+	///
+	/// Resolves the account that holds the deposit of a contract or delegated account here, once,
+	/// and carries it in the cursor ([`Cursor::ContractRows`]).
 	pub fn step_2_account(last: Option<H160>) -> Option<CursorOf<T>> {
 		let mut iter = match last {
 			Some(last) => AccountInfoOf::<T>::iter_from(AccountInfoOf::<T>::hashed_key_for(last)),
@@ -752,7 +769,7 @@ impl<T: Config> Migration<T> {
 		Some(if matches!(info.account_type, AccountType::EOA) {
 			Cursor::Contract(Some(addr))
 		} else {
-			Cursor::ContractRows(addr, RowSum::new())
+			Cursor::ContractRows(addr, T::AddressMapper::to_account_id(&addr), RowSum::new())
 		})
 	}
 }

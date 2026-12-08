@@ -35,6 +35,10 @@
 //! [`crate::migrations::VersionedSteppedMigration`]: it runs at any on-chain version below 4 and
 //! is skipped at 4 or above. Its steps return no error other than `InsufficientWeight`.
 //!
+//! Its id is `{version_from: 0, version_to: 4}`. A chain that completed the earlier v4, whose id
+//! is `{3, 4}`, runs v4 again: it finds every deletion-queue slot in the new layout, changes none
+//! and puts version 4.
+//!
 //! v4 declares the storage items of this pallet it reads and writes itself.
 
 use super::{UncheckedSteppedMigration, VersionedSteppedMigration};

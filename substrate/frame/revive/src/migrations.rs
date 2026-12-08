@@ -130,8 +130,9 @@ pub trait UncheckedSteppedMigration {
 /// first migration under this scheme it uses `LOWEST = 0`. `LOWEST` must be below `TO`:
 /// code that steps or identifies an instantiation with `LOWEST >= TO` does not build.
 ///
-/// The identifier is derived from `TO`, with `version_from: TO - 1` and `version_to: TO`, so it
-/// cannot disagree with the version the migration writes.
+/// The identifier is derived from the range, with `version_from: LOWEST` and `version_to: TO`, so
+/// it cannot disagree with the versions the migration runs at and writes. v4 is `{0, 4}` and
+/// differs from the `{3, 4}` of the earlier v4, which a chain may have in its `Historic` set.
 ///
 /// The first step reads the on-chain version:
 ///
@@ -182,7 +183,7 @@ impl<const LOWEST: u8, const TO: u8, Inner: UncheckedSteppedMigration, T: Config
 
 	fn id() -> Self::Identifier {
 		let () = Self::RANGE_IS_VALID;
-		MigrationId { pallet_id: *PALLET_MIGRATIONS_ID, version_from: TO - 1, version_to: TO }
+		MigrationId { pallet_id: *PALLET_MIGRATIONS_ID, version_from: LOWEST, version_to: TO }
 	}
 
 	fn step(

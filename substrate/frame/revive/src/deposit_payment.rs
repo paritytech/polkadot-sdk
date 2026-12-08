@@ -355,7 +355,10 @@ fn pallet_account<T: Config>() -> T::AccountId {
 /// A runtime that configures it lists [`crate::migrations::native_to_pgas::Migration`] in
 /// `pallet_migrations::Config::Migrations`, after the versioned migrations of this pallet, in the
 /// upgrade that configures it or a later one. The migration converts the native deposits paid
-/// before, which have no [`NativeDepositOf`] row, to PGAS.
+/// before, which have no [`NativeDepositOf`] row, to PGAS. Listed in the upgrade that configures
+/// it, it rebuilds the rows of the code deposits, which stay native with a full refund. Listed in
+/// a later one, after code was uploaded in between, it converts the native code deposits without a
+/// row. Listing it in the upgrade that configures it is recommended (see the migration's docs).
 pub struct PGasDeposit<T, Mutator, Holder, Freezer, Id, RefundPercent>(
 	PhantomData<(T, Mutator, Holder, Freezer, Id, RefundPercent)>,
 );
@@ -538,6 +541,10 @@ where
 	/// mint and freeze the PGAS ED if missing, then burn the native hold under `reason` and
 	/// replace it with the same amount of PGAS held on `contract`.
 	///
+	/// The native is burned with `Fortitude::Force`: the burn is paired with a mint of the same
+	/// amount in PGAS, and a lock or freeze that counts the held deposit must not keep the deposit
+	/// on native.
+	///
 	/// Runs in its own storage layer: [`crate::migrations::native_to_pgas`] logs the failed swap
 	/// of a contract or delegated account and continues, so a partial swap (native burned, PGAS
 	/// never minted) must roll back instead of being committed.
@@ -593,7 +600,7 @@ where
 				contract,
 				amount,
 				Precision::Exact,
-				Fortitude::Polite,
+				Fortitude::Force,
 			)
 			.inspect_err(
 				|err| log::debug!(target: LOG_TARGET, "Failed to burn held amount {amount:?}: {err:?}"),

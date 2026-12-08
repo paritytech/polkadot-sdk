@@ -88,6 +88,43 @@ fn keeps_new_layout_deletion_queue_entries() {
 	});
 }
 
+/// On a chain that completed the earlier v4, every deletion-queue slot is in the new layout and
+/// the on-chain version is below 4. v4 changes no slot and puts version 4. The trie ids cover the
+/// lengths a slot can hold, from empty to the bound.
+#[test]
+fn leaves_an_already_rewritten_queue_unchanged_and_puts_version_4() {
+	use frame_support::{
+		migrations::SteppedMigration,
+		traits::{GetStorageVersion, StorageVersion},
+	};
+
+	ExtBuilder::default().genesis_config(None).build().execute_with(|| {
+		StorageVersion::new(3).put::<Pallet<Test>>();
+		let keys = [0u32, 1, 2, 3, 4];
+		for (key, len) in keys.into_iter().zip([0, 1, 32, 64, 128]) {
+			let trie_id: TrieId = vec![0xCC; len].try_into().unwrap();
+			let item = DeletionQueueItem::<Test>::new(trie_id, AccountId32::new([7; 32]));
+			DeletionQueue::<Test>::insert(key, item);
+		}
+		let raw = |key: u32| {
+			frame_support::storage::unhashed::get_raw(&DeletionQueue::<Test>::hashed_key_for(key))
+		};
+		let before: Vec<_> = keys.into_iter().map(raw).collect();
+		assert!(before.iter().all(Option::is_some));
+
+		let mut cursor = None;
+		while let Some(next) =
+			Migration::<Test>::step(cursor, &mut WeightMeter::new()).expect("v4 completes")
+		{
+			cursor = Some(next);
+		}
+
+		let after: Vec<_> = keys.into_iter().map(raw).collect();
+		assert_eq!(after, before);
+		assert_eq!(Pallet::<Test>::on_chain_storage_version(), StorageVersion::new(4));
+	});
+}
+
 /// Run with the minimum weight per block, v4 resumes from its cursor and visits every slot once.
 #[test]
 fn resumes_across_blocks() {

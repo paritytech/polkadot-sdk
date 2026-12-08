@@ -15,9 +15,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The pallet refuses calls, instantiations, code upload and removal and `set_code` while a
-//! multi-block migration is running. It refuses dry runs also while the on-chain storage version
-//! is below the in-code one.
+//! The pallet refuses calls, instantiations, code upload and removal, `set_code` and their dry
+//! runs while a multi-block migration is running and while the on-chain storage version is below
+//! the in-code one.
 
 use crate::{
 	AccountInfoOf, Code, CodeInfoOf, Config, ContractAccessError, Error, EthTransactError,
@@ -32,8 +32,9 @@ use frame_support::{
 	storage::{StoragePrefixedMap, unhashed},
 	traits::{StorageVersion, fungible::Mutate},
 };
-use pallet_revive_fixtures::compile_module;
+use pallet_revive_fixtures::{FixtureType, compile_module_with_type};
 use sp_core::{H160, U256};
+use test_case::{test_case, test_matrix};
 
 fn assert_ongoing<R: core::fmt::Debug>(result: Result<R, sp_runtime::DispatchError>) {
 	assert_eq!(result.unwrap_err(), Error::<Test>::MigrationsOngoing.into());
@@ -64,17 +65,32 @@ fn assert_dry_runs_refused(addr: H160, binary: Vec<u8>) {
 	}
 }
 
-/// While a migration runs, calls and instantiations (dispatchables and bare entry points),
-/// Ethereum transactions, their dry runs and code management are refused and change nothing.
-/// Once the migration is done everything works again.
-#[test]
-fn state_changes_are_refused_while_migrations_run() {
-	let (binary, code_hash) = compile_module("dummy").unwrap();
-	let (other_binary, other_code_hash) = compile_module("crypto_hash_keccak_256").unwrap();
+/// While a migration runs, or while the on-chain storage version is below the in-code one with no
+/// migration cursor, calls and instantiations (dispatchables and bare entry points), Ethereum
+/// transactions, their dry runs and code management are refused and change nothing. Once the
+/// storage is migrated everything works again.
+///
+/// `code_hash` is the code a contract deployed from `binary` runs, and `other_binary` is code as
+/// `upload_code` stores it. For Solc these are the runtime code, not the deploy code.
+#[test_matrix([FixtureType::Solc, FixtureType::Resolc], [false, true])]
+fn state_changes_are_refused_until_the_storage_is_migrated(
+	fixture_type: FixtureType,
+	version_behind: bool,
+) {
+	use frame_support::traits::GetStorageVersion;
+
+	let runtime_type = match fixture_type {
+		FixtureType::Solc => FixtureType::SolcRuntime,
+		other => other,
+	};
+	let (binary, _) = compile_module_with_type("Dummy", fixture_type).unwrap();
+	let (_, code_hash) = compile_module_with_type("Dummy", runtime_type).unwrap();
+	let (other_binary, other_code_hash) =
+		compile_module_with_type("Counter", runtime_type).unwrap();
 	assert_ne!(code_hash, other_code_hash);
 
 	ExtBuilder::default().existential_deposit(100).build().execute_with(|| {
-		let _ = <Test as Config>::Currency::set_balance(&ALICE, 1_000_000);
+		let _ = <Test as Config>::Currency::set_balance(&ALICE, 1_000_000_000_000);
 
 		let Contract { addr, .. } =
 			builder::bare_instantiate(Code::Upload(binary.clone())).build_and_unwrap_contract();
@@ -89,7 +105,12 @@ fn state_changes_are_refused_while_migrations_run() {
 		};
 		assert_eq!(contract_code_hash(), code_hash);
 
-		MigrationOngoing::set(true);
+		let in_code = Pallet::<Test>::in_code_storage_version();
+		if version_behind {
+			StorageVersion::new(4).put::<Pallet<Test>>();
+		} else {
+			MigrationOngoing::set(true);
+		}
 
 		assert_ongoing(builder::bare_call(addr).build().result);
 		assert_ongoing(
@@ -142,6 +163,7 @@ fn state_changes_are_refused_while_migrations_run() {
 		assert_dry_runs_refused(addr, binary.clone());
 
 		MigrationOngoing::set(false);
+		in_code.put::<Pallet<Test>>();
 		assert_ok!(builder::bare_call(addr).build().result);
 		assert_ok!(
 			builder::bare_call(addr)
@@ -154,18 +176,67 @@ fn state_changes_are_refused_while_migrations_run() {
 	});
 }
 
+/// `on_idle` leaves a queued deletion untouched while a migration runs or the on-chain storage
+/// version is below the in-code one, charging only the base weight of the deletion queue. Once the
+/// storage is migrated it deletes the child trie and the `NativeDepositOf` rows of the entry.
+#[test_case(false; "migration running")]
+#[test_case(true; "storage version behind")]
+fn on_idle_deletes_nothing_until_the_storage_is_migrated(version_behind: bool) {
+	use crate::{ContractInfo, DeletionQueue, NativeDepositOf, TrieId, weights::WeightInfo};
+	use frame_support::{
+		storage::child::{self, ChildInfo},
+		traits::{GetStorageVersion, Hooks},
+		weights::Weight,
+	};
+	use sp_runtime::AccountId32;
+
+	ExtBuilder::default().build().execute_with(|| {
+		let trie_id: TrieId = vec![7; 32].try_into().unwrap();
+		let trie = ChildInfo::new_default(&trie_id);
+		let account = AccountId32::new([7; 32]);
+		child::put(&trie, &[1; 32], &1u32);
+		NativeDepositOf::<Test>::insert(&account, &ALICE, 1);
+		ContractInfo::<Test>::queue_for_deletion(trie_id, account.clone());
+		let queued = || {
+			(
+				DeletionQueue::<Test>::iter().count(),
+				NativeDepositOf::<Test>::contains_key(&account, &ALICE),
+				child::get::<u32>(&trie, &[1; 32]),
+			)
+		};
+		assert_eq!(queued(), (1, true, Some(1)));
+
+		let in_code = Pallet::<Test>::in_code_storage_version();
+		if version_behind {
+			StorageVersion::new(4).put::<Pallet<Test>>();
+		} else {
+			MigrationOngoing::set(true);
+		}
+		assert_eq!(
+			Contracts::on_idle(1, Weight::MAX),
+			<Test as Config>::WeightInfo::deletion_queue_batch()
+		);
+		assert_eq!(queued(), (1, true, Some(1)));
+
+		MigrationOngoing::set(false);
+		in_code.put::<Pallet<Test>>();
+		Contracts::on_idle(1, Weight::MAX);
+		assert_eq!(queued(), (0, false, None));
+	});
+}
+
 /// In the block that enacts new code no migration cursor exists yet, but the on-chain storage
-/// version is below the in-code one. Dry runs are refused, a call that is not a dry run is served
-/// as before. The read-only getters are served and read a row that a migration has not moved yet
-/// as absent.
-#[test]
-fn dry_runs_are_refused_below_the_in_code_storage_version() {
+/// version is below the in-code one. Calls and dry runs are refused. The read-only getters are
+/// served and read a row that a migration has not moved yet as absent.
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn calls_are_refused_below_the_in_code_storage_version(fixture_type: FixtureType) {
 	use frame_support::traits::GetStorageVersion;
 
-	let (binary, _) = compile_module("dummy").unwrap();
+	let (binary, _) = compile_module_with_type("Dummy", fixture_type).unwrap();
 
 	ExtBuilder::default().existential_deposit(100).build().execute_with(|| {
-		let _ = <Test as Config>::Currency::set_balance(&ALICE, 1_000_000);
+		let _ = <Test as Config>::Currency::set_balance(&ALICE, 1_000_000_000_000);
 
 		let Contract { addr, .. } =
 			builder::bare_instantiate(Code::Upload(binary.clone())).build_and_unwrap_contract();
@@ -183,7 +254,7 @@ fn dry_runs_are_refused_below_the_in_code_storage_version() {
 		assert!(!MigrationOngoing::get());
 
 		assert_dry_runs_refused(addr, binary.clone());
-		assert_ok!(builder::bare_call(addr).build().result);
+		assert_ongoing(builder::bare_call(addr).build().result);
 
 		let moved_key = AccountInfoOf::<Test>::hashed_key_for(addr);
 		let unmoved_key = [&AccountInfoOf::<Test>::final_prefix()[..], addr.as_bytes()].concat();

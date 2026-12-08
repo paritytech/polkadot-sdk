@@ -120,29 +120,42 @@ fn write() -> Weight {
 	<Test as frame_system::Config>::DbWeight::get().writes(1)
 }
 
+/// v4 has its own id, which differs from the `{3, 4}` of the earlier v4, so a chain that has that
+/// id in its `Historic` set runs v4 again. v5 keeps `{4, 5}`.
 #[test]
-fn v4_id_is_unchanged() {
-	assert_eq!(v4::Migration::<Test>::id().encode(), b"pallet-revive-mbm\x03\x04".to_vec());
+fn v4_has_its_own_id() {
+	let earlier_v4 =
+		MigrationId { pallet_id: *PALLET_MIGRATIONS_ID, version_from: 3, version_to: 4 };
+	let v4_id = v4::Migration::<Test>::id().encode();
+	assert_eq!(v4_id, b"pallet-revive-mbm\x00\x04".to_vec());
+	assert_ne!(v4_id, earlier_v4.encode());
+	assert_eq!(v5::Migration::<Test>::id().encode(), b"pallet-revive-mbm\x04\x05".to_vec());
 }
 
 #[test]
-fn id_is_derived_from_the_produced_version() {
+fn id_is_derived_from_the_version_range() {
 	let id = Ranged::id();
 	assert_eq!(id.pallet_id, *PALLET_MIGRATIONS_ID);
-	assert_eq!((id.version_from, id.version_to), (4, 5));
+	assert_eq!((id.version_from, id.version_to), (2, 5));
 }
 
+/// v4 runs from any version below 4. Every later migration runs from the version the one before
+/// it produces and produces the next, up to the in-code storage version.
 #[test]
 fn enforced_migrations_are_consecutive_up_to_the_storage_version() {
-	let mut version_to = 3;
+	let mut version_to = None;
 	for n in 0..<Enforced as SteppedMigrations>::len() {
 		let raw = <Enforced as SteppedMigrations>::nth_id(n).expect("n is below len; qed");
 		let id = MigrationId::<17>::decode(&mut &raw[..]).expect("ids are MigrationId<17>; qed");
 		assert_eq!(id.pallet_id, *PALLET_MIGRATIONS_ID, "migration {n}");
-		assert_eq!((id.version_from, id.version_to), (version_to, version_to + 1), "migration {n}");
-		version_to = id.version_to;
+		let expected = match version_to {
+			None => (0, 4),
+			Some(previous) => (previous, previous + 1),
+		};
+		assert_eq!((id.version_from, id.version_to), expected, "migration {n}");
+		version_to = Some(id.version_to);
 	}
-	assert_eq!(Pallet::<Test>::in_code_storage_version(), u16::from(version_to));
+	assert_eq!(Pallet::<Test>::in_code_storage_version(), u16::from(version_to.unwrap_or(0)));
 }
 
 /// Each step gets a meter that affords one item, the version write and, on the first step, the

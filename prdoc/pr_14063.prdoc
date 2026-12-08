@@ -7,9 +7,8 @@ doc:
     new migration `native_to_pgas`, outside the version sequence, for runtimes that configure
     `PGasDeposit`. `AccountInfoOf` and `NativeDepositOf` use `Blake2_128Concat`, like
     `System::Account`, and the new migration v5 moves their rows. While a multi-block migration
-    runs, the pallet refuses calls, instantiations, code upload and removal, `set_code` and the
-    dry runs of its runtime APIs. These dry runs are also refused while the on-chain storage
-    version is below the in-code one.
+    runs and while the on-chain storage version is below the in-code one, the pallet refuses
+    calls, instantiations, code upload and removal, `set_code` and their dry runs.
 
     Storage version and migration order
 
@@ -36,20 +35,9 @@ doc:
 
     asset-hub-westend lists all three after v3.
 
-    A chain that completed v4 before this change has the v4 migration id in the `Historic` set
-    of `pallet_migrations`. v4 is then skipped and does not put version 4. Such a runtime puts
-    version 4 itself, in the same upgrade and before v5 runs:
-
-    ```rust
-    pub struct SetReviveStorageVersionToFour;
-    impl frame_support::traits::OnRuntimeUpgrade for SetReviveStorageVersionToFour {
-        fn on_runtime_upgrade() -> frame_support::weights::Weight {
-            frame_support::traits::StorageVersion::new(4)
-                .put::<pallet_revive::Pallet<Runtime>>();
-            <Runtime as frame_system::Config>::DbWeight::get().writes(1)
-        }
-    }
-    ```
+    v4 has the migration id `{version_from: 0, version_to: 4}`, v5 keeps `{4, 5}`. A chain that
+    completed v4 before this change lists v4 again. It leaves the already rewritten deletion
+    queue unchanged and puts storage version 4.
 
     Migration v4
 
@@ -66,11 +54,13 @@ doc:
     Migration native_to_pgas
 
     A runtime that configures `PGasDeposit` lists `migrations::native_to_pgas::Migration` after
-    the versioned migrations, in the upgrade that configures `PGasDeposit` or a later one. This
-    also applies to a chain that completed the earlier v4, which converted deposits: it converts
-    what is left. When `PGasDeposit` was configured before that v4 ran, `native_to_pgas` does not
-    change what that v4 converted, and its `post_upgrade` and the `try_state` check fail on a
-    holder whose rows exceed its native on hold, as that v4 leaves them.
+    the versioned migrations, in the upgrade that configures `PGasDeposit` or a later one. List
+    it in the upgrade that configures `PGasDeposit` to keep code deposits native (see below).
+    This also applies to a chain that completed the earlier v4, which converted deposits: it
+    converts what is left. When `PGasDeposit` was configured before that v4 ran,
+    `native_to_pgas` does not change what that v4 converted, and its `post_upgrade` and the
+    `try_state` check fail on a holder whose rows exceed its native on hold, as that v4 leaves
+    them.
 
     After it, every account holding a deposit holds exactly the native recorded in its
     `NativeDepositOf` rows. Native with no row was paid before `PGasDeposit` was configured: the
@@ -85,6 +75,14 @@ doc:
     the pallet account against them. The code of contracts placed by the genesis config gets no
     row: a code deposit is charged to the transaction origin, and code placed by the genesis
     config holds no code deposit.
+
+    How code deposits are refunded depends on the upgrade that lists the migration:
+    - Listed in the upgrade that configures `PGasDeposit`: no code deposit has a row and the
+      pallet account holds no PGAS. The migration rebuilds the rows from the uploaded code. The
+      code deposits stay native and are refunded in full.
+    - Listed in a later upgrade, with code uploaded in between: that code has a row or PGAS on
+      hold. The migration converts the native code deposits that have no row. They refund
+      `RefundPercent` in PGAS.
 
     - It is not a versioned migration: it neither reads a version range nor writes a storage
       version. Its id is the fixed 32 bytes `pallet-revive-mbm-native-to-pgas`.
@@ -195,32 +193,38 @@ doc:
 
     Calls during migrations
 
-    While a multi-block migration runs, the pallet refuses `call`, `instantiate`,
-    `instantiate_with_code`, `eth_call`, `eth_instantiate_with_code`, `upload_code`,
-    `remove_code` and `set_code` with `Error::MigrationsOngoing`. This covers XCM and scheduled
-    calls, which the executive does not pause. XCM that calls into revive fails during that time
-    unless the runtime pauses `MessageQueue`. `native_to_pgas` relies on this: the rows cannot
-    change while it runs.
-
-    The dry runs of the revive runtime APIs are refused with `Error::MigrationsOngoing` while a
-    multi-block migration runs and while the on-chain storage version of the pallet is below the
-    in-code one. The second case covers the block that enacts the new runtime, before the
-    multi-block migrations start. Until v5 has moved a row, it reads as absent, so a dry run
+    The pallet refuses `call`, `instantiate`, `instantiate_with_code`, `eth_call`,
+    `eth_instantiate_with_code`, `upload_code`, `remove_code`, `set_code` and the dry runs of
+    its runtime APIs with `Error::MigrationsOngoing` while a multi-block migration runs and while
+    the on-chain storage version of the pallet is below the in-code one. Until v5 has moved a
+    row, it reads as absent and a write would create a second row under the new key. A dry run
     would return a result that looks valid: a call that succeeds with empty output, a missed
     address collision, a gas estimate that is too low.
 
+    - The second case covers the block that enacts the new runtime, before the multi-block
+      migrations start. It also covers a chain whose `FailedMigrationHandler`, such as
+      `ForceUnstuckOnFailedMigration` or `()`, removes the cursor after a failed migration while
+      rows are still under their old keys.
+    - A runtime that takes this release lists the pallet's migrations. Otherwise its contract
+      calls are refused.
+    - The pallet's genesis config now puts the in-code storage version. Test externalities built
+      without it and without the genesis hooks start at version 0, and their contract calls are
+      refused until they put the in-code version.
+    - This covers XCM and scheduled calls, which the executive does not pause. XCM that calls
+      into revive fails during that time unless the runtime pauses `MessageQueue`.
+    - `native_to_pgas` relies on this: the rows cannot change while it runs.
+    - `on_idle` processes the deletion queue only once the storage is migrated.
+
+    Runtime APIs:
     - The `call` and `instantiate` runtime APIs return `Error::MigrationsOngoing` in the result.
     - `eth_transact`, `eth_estimate_gas` and `trace_call` return `EthTransactError::Message`
       naming `MigrationsOngoing`. `trace_call` checks this before its tracer watches an account.
-    - The `upload_code` runtime API is refused while a multi-block migration runs.
+    - The `upload_code` runtime API returns `Error::MigrationsOngoing`.
     - `xcm_runtime_apis::DryRunApi::dry_run_call` dispatches `Revive::call` as a transaction
-      does, so it is refused only while a multi-block migration runs.
+      does and is refused in the same cases.
     - `code`, `balance`, `get_storage` and `get_storage_var_key` are served. They read a row
       that v5 has not moved yet as absent: no code, `DoesntExist`, a balance without dust.
     - No runtime API signature or wire type changes.
-
-    A runtime lists every versioned migration of the pallet. Until the on-chain storage version
-    reaches the in-code one, the dry runs of the revive runtime APIs are refused.
 
     WeightInfo
 
@@ -241,18 +245,26 @@ doc:
     ids. Reads through the pallet's storage types and the runtime API need no change. A reader
     that builds a raw key for these maps by hand must rebuild it for the new layout.
 
-    While the multi-block migrations run, the pallet refuses calls, instantiations, code upload
-    and removal, and `set_code` with `MigrationsOngoing`, including those sent by XCM. The dry
-    runs of the revive runtime APIs, including `eth_call`, `eth_estimateGas` and
-    `debug_traceCall` through the Ethereum RPC, are refused with `MigrationsOngoing` from the
-    block that enacts the upgrade until the migrations have completed. Until v5 has moved a
+    From the block that enacts the upgrade until the migrations have completed, the pallet
+    refuses calls, instantiations, code upload and removal, `set_code` and their dry runs with
+    `MigrationsOngoing`. This includes calls sent by XCM and `eth_call`, `eth_estimateGas` and
+    `debug_traceCall` through the Ethereum RPC. Until v5 has moved a
     row, the `code`, `balance` and `get_storage` runtime APIs look the row up under its new
     key, so an account can read as absent until the migration completes.
 
     On Asset Hub Westend the upgrade creates the PGAS asset (id 80716583) if it does not exist,
-    before the multi-block migrations start. An existing PGAS asset is left unchanged. The
-    migration `native_to_pgas` then converts the native storage and code deposits that have no
-    `NativeDepositOf` row to PGAS.
+    before the multi-block migrations start. An existing PGAS asset is left unchanged. When
+    `Assets::NextAssetId` is set and not above the PGAS id, the creation advances it, so a
+    signed `Assets::create` continues from 80716584. The ids it skips stay available to
+    `force_create`. The migration `native_to_pgas` then converts the native storage and code
+    deposits that have no `NativeDepositOf` row to PGAS.
+
+    The storage deposits a delegated account held before the conversion, including the base
+    deposit its recorded payer paid, are converted like a contract's and refund `RefundPercent`
+    in PGAS. The migration freezes the PGAS minimum balance on a delegated account under
+    `PGasMinBalance`. It mints that balance first only when the account's PGAS balance is below
+    it, and otherwise freezes PGAS the account already holds. The freeze stays after the
+    delegation is cleared.
 crates:
 - name: pallet-revive
   bump: major
