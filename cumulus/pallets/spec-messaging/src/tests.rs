@@ -2199,8 +2199,7 @@ fn accept_and_raise_enforce_size_bounds_and_open_status() {
 		let root = RuntimeOrigin::root;
 		let leaf_cap = MaxEncodedLeafSize::get();
 
-		// Accept checks `MaxEncodedLeafSize` (bounded by queue and protocol caps via
-		// integrity_test).
+		// Accept checks `MaxEncodedLeafSize`.
 		assert_noop!(
 			SpecMessaging::accept_open_channel(root(), ch.sender, ch.domain, ch.num, leaf_cap + 1),
 			Error::<Test>::MessageTooBig
@@ -3287,7 +3286,7 @@ mod xcm_layer {
 	fn an_open_channel_without_credit_is_a_hard_error() {
 		new_test_ext().execute_with(|| {
 			open_xcm_channel();
-			// `MaxInFlight` is 4, and nothing is confirmed.
+			// Nothing is confirmed.
 			for _ in 0..MaxInFlight::get() {
 				assert_ok!(send_xcm::<Router>(sibling(), xcm()));
 			}

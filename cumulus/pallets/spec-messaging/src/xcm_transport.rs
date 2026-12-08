@@ -56,8 +56,7 @@ pub const XCM_CHANNEL_DOMAIN: u8 = 0;
 /// ```
 ///
 /// `EnqueueWeight` maps a payload length to the weight of enqueueing it. Other channels are never
-/// executed as XCM, since XCM runs with the sibling origin; they are dropped. The pallet's
-/// `integrity_test` keeps `MaxEncodedLeafSize` within the queue's `MaxMessageLen`.
+/// executed as XCM, since XCM runs with the sibling origin; they are dropped.
 pub struct EnqueueToXcmQueue<Queue, EnqueueWeight>(PhantomData<(Queue, EnqueueWeight)>);
 
 impl<Queue: EnqueueMessage<InboundQueueId>, EnqueueWeight: Convert<u32, Weight>> OnSpecMsgData
@@ -93,9 +92,8 @@ impl<Queue: EnqueueMessage<InboundQueueId>, EnqueueWeight: Convert<u32, Weight>>
 
 /// [`QueueFootprintQuery`] over a message queue that reports footprints per [`InboundQueueId`],
 /// such as `TransformOrigin<MessageQueue, AggregateMessageOrigin, InboundQueueId, QueueToSpecMsg>`.
-/// At `MaxQueueFootprint` ready pages, consumption stops for all lanes sharing that queue. With
-/// [`EnqueueToXcmQueue`], `QueryWeight` covers the queue book read and the proof of the existing
-/// tail page read by the first enqueue.
+/// With [`EnqueueToXcmQueue`], `QueryWeight` covers the queue book read and the proof of the
+/// existing tail page read by the first enqueue.
 pub struct QueueFootprintOf<Queue, QueryWeight = ()>(PhantomData<(Queue, QueryWeight)>);
 
 impl<
@@ -128,12 +126,11 @@ impl<T: Config> frame_support::traits::QueuePausedQuery<InboundQueueId> for crat
 ///   lose the XCM in `XcmpQueue`.
 /// - `Price` is usually `ExponentialPrice` over [`Pallet`], which tracks the channel's congestion
 ///   in [`DeliveryFeeFactor`].
-/// - Each delivery charges its weight to the block. A transaction's send goes to the normal class,
-///   and one it would push past that class's limit or the block's is a hard
-///   [`SendError::Transport`] too: the transaction fails and reverts. A hook's send, such as XCM
-///   the message queue executes in `on_initialize` or `on_idle`, goes to the mandatory class with
-///   no room check, as `XcmpQueue` charges nothing at send: the queue already metered the XCM, and
-///   a refused send would trap its assets. The block's send caps still bound it.
+/// - Each delivery charges its weight to the block. A send during an extrinsic returns
+///   [`SendError::Transport`] if it would exceed the normal-class or total block weight limit. A
+///   hook's send, such as XCM the message queue executes, goes to the mandatory class with no room
+///   check: the queue already metered the XCM, and a refused send would trap its assets. The
+///   block's send caps still bound it.
 ///
 /// `ChannelInfo` is usually `ParachainSystem`, `VersionWrapper` usually `PolkadotXcm` (same
 /// destination `Location` as HRMP, so negotiated versions carry over).

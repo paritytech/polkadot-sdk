@@ -107,7 +107,7 @@ impl cumulus_pallet_spec_messaging::Config for Test {
 }
 
 parameter_types! {
-	/// Messages [`RecordingQueue`] received: `(channel, message)`.
+	/// Messages [`RecordingQueue`] received: `(queue, message)`.
 	pub static Enqueued: Vec<(InboundQueueId, Vec<u8>)> = Vec::new();
 	/// [`RecordingQueue`]'s `MaxMessageLen`: above the pallet's `MaxEncodedLeafSize` by default, so every
 	/// consumed payload fits. The oversize test lowers it.

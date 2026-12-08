@@ -1215,7 +1215,6 @@ impl codec::Decode for EncodedLen {
 	}
 }
 
-/// Result of evaluating an inbound channel item against admission rules.
 struct AdmittedChannelItem {
 	/// The frontier before the item: its root and leaf count.
 	start: MmrRoot,
@@ -1226,7 +1225,6 @@ struct AdmittedChannelItem {
 	data_messages: Vec<(MessagePosition, Vec<u8>)>,
 }
 
-/// A register read that passed admission.
 struct AdmittedRegisterRead {
 	/// The read's gap from where the previous read ended, if there was one.
 	skip: Option<(u64, u64)>,
@@ -1420,7 +1418,7 @@ impl<T: Config> Pallet<T> {
 	/// initialized and its root not committed, the encoded `Data` leaf fits
 	/// [`Config::MaxEncodedLeafSize`] and the lane's `max_message_size`, the channel is open with
 	/// credit left, and the stream and the block have room. Before roll-over, this check ignores
-	/// the previous block's root and sends.
+	/// the previous block's root and sends without clearing them.
 	pub fn can_send(channel: OutChannelId, data_len: usize) -> Result<(), Error<T>> {
 		ensure!(frame_system::Pallet::<T>::execution_phase().is_some(), Error::<T>::NotInitialized);
 		let now = frame_system::Pallet::<T>::block_number();
@@ -1459,7 +1457,6 @@ impl<T: Config> Pallet<T> {
 		Ok(())
 	}
 
-	/// Send `data` on an outbound channel.
 	pub(crate) fn send(channel: OutChannelId, data: Vec<u8>) -> Result<MessagePosition, Error<T>> {
 		Self::can_send(channel, data.len())?;
 		Self::append_to_stream(channel.data_stream(), ChannelMessage::Data(data).encode())
@@ -1553,11 +1550,8 @@ impl<T: Config> Pallet<T> {
 			})
 	}
 
-	/// Admit a prefix of payloads for an inbound channel.
-	///
-	/// Shared between `create_inherent` (which cuts before the first non-admitted payload)
-	/// and `consume_channel_item` / dispatch (which requires the admitted prefix to be the
-	/// whole item).
+	/// Admit a prefix of payloads for an inbound channel. Authoring may shorten the admitted prefix
+	/// to fit the block budget. Import requires every supplied payload to be admitted.
 	fn admit_channel_item(
 		channel_id: InChannelId,
 		payloads: &[Payload],
@@ -1632,7 +1626,6 @@ impl<T: Config> Pallet<T> {
 			OutboundMessages::<T>::decode_len(stream).unwrap_or(0) as u64
 	}
 
-	/// Validate a register read for admission.
 	fn admit_register_read(
 		channel_id: OutChannelId,
 		lossy: &LossyRead,
