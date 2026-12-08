@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796721210546,
+  "lastUpdate": 1796724547633,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "14218860+iulianbarbu@users.noreply.github.com",
-            "name": "Iulian Barbu",
-            "username": "iulianbarbu"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "bde47ea0e9076ed45cb1441acb40f14e05cbca79",
-          "message": "cumulus: add SignedSchedulingInfo PVF verification (#12097)\n\n# Description\n\nVerifies the scheduling info payload in PVF, if formed by an author that\nclaims its para slot at internal scheduling parent.\n\nCloses #12152 \n\n## Integration\n\nRuntime developers that want to enable resubmissions for their\nparachains must configure the newly added associated type on\nparachain-system's `Config`: `VerifySchedulingSignature`.\n\n## Review Notes\n\nConcerns like parachain session or para slot duration changes must be\nhandled by the resubmission engine, as described here:\nhttps://github.com/paritytech/polkadot-sdk/issues/12036#issuecomment-4479412418.\n\n---------\n\nSigned-off-by: Iulian Barbu <iulian.barbu@parity.io>\nCo-authored-by: eskimor <robert@gonimo.com>\nCo-authored-by: eskimor <eskimor@noreply.com>\nCo-authored-by: eskimor <jfanatiker@gmx.at>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Serban Iorga <serban@parity.io>\nCo-authored-by: Marios <marios@parity.io>\nCo-authored-by: Serban Iorga <serban300@gmail.com>\nCo-authored-by: Alin Dima <alin@parity.io>",
-          "timestamp": "2026-06-09T08:54:25Z",
-          "tree_id": "6802bc22c97c7b695e02d0d062be82b24878657e",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/bde47ea0e9076ed45cb1441acb40f14e05cbca79"
-        },
-        "date": 1781000971487,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.009931978353333305,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14385440120666668,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.023773459953333333,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007584061933333335,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.009638629746666641,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "11329616+Klapeyron@users.noreply.github.com",
+            "name": "Tomasz",
+            "username": "Klapeyron"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "d45d52119e2cb7b7b4a93c9e7af313dfc31ce82a",
+          "message": "fix(sc-consensus-babe): keep the seal on headers used for equivocation reports (#13693)\n\n# Description\n\nFixes #13331.\n\nSince #9147, BABE equivocation detection runs in\n`BabeBlockImport::check_inherents_and_equivocations`, after\n`BabeVerifier::verify` has moved the seal from `block.header` into\n`block.post_digests`. The header kept for detection, and so both headers\nof every `EquivocationProof`, have no seal.\n`sp_consensus_babe::check_equivocation_proof` pops the last digest item\nas the seal, so every `report_equivocation_unsigned` fails with\n`InvalidEquivocationProof` and BABE equivocations cannot be punished.\n\nThis builds the proof from `block.post_header()`, the header as the\nblock is stored.\n\nAn alternative fix is open in #13500, but it has been blocked on the CLA\nsince October.\n\n## Integration\n\nNo API changes and no runtime change. Nodes with this fix submit BABE\nequivocation reports that the runtime accepts. Equivocations detected\nbefore upgrading the node are not resubmitted.\n\n## Review Notes\n\nThe functional change is one line in\n`check_inherents_and_equivocations`:\n\n```diff\n+\t\tlet header = block.post_header();\n \t\tif let Err(err) = self\n-\t\t\t.check_and_report_equivocation(slot_now, slot, &block.header, &author, &block.origin)\n+\t\t\t.check_and_report_equivocation(slot_now, slot, &header, &author, &block.origin)\n```\n\n`equivocation_detection_keeps_the_sealed_header` imports a block through\n`BabeBlockImport` and reads back, through\n`sc_consensus_slots::check_equivocation`, the header import kept for\nthat slot. It must equal the block stored by the client, seal included.\nWithout the fix the kept header has no seal and the test fails.\n\nThis also affects `stable2609`; a backport would be appreciated.\n\n# Checklist\n\n* [x] My PR includes a detailed description as outlined in the\n\"Description\" and its two subsections above.\n* [ ] My PR follows the [labeling\nrequirements](https://github.com/paritytech/polkadot-sdk/blob/master/docs/contributor/CONTRIBUTING.md#Process)\nof this project (at minimum one label for `T` required)\n    * External contributors: Use `/cmd label <label-name>` to add labels\n* [ ] I have made corresponding changes to the documentation (if\napplicable)\n* [x] I have added tests that prove my fix is effective or that my\nfeature works (if applicable)\n\n---------\n\nSigned-off-by: Tomasz Bartos <tomasz.bartos@shielded.io>",
+          "timestamp": "2026-12-08T08:31:29Z",
+          "tree_id": "9e527ae08d56ade8b79b270e37373b26da7d826a",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/d45d52119e2cb7b7b4a93c9e7af313dfc31ce82a"
+        },
+        "date": 1796724512054,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.02402376301333334,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14157297921333334,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.0074588004333333326,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.00969482694666664,
             "unit": "seconds"
           }
         ]
