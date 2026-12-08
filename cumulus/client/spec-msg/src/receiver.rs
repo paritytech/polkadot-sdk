@@ -170,6 +170,47 @@ impl<H: Copy + Eq + StdHash> State<H> {
 			.filter(move |(stream, end)| seen.insert((*stream, end.leaf_count(), end.peaks())))
 			.filter(move |(stream, end)| !pool.is_some_and(|p| lifts_to(p, stream, end, &root)))
 	}
+
+	/// The gaps that one block's reads of `source`, on `streams`, skipped since an earlier read in
+	/// the bundle ending at `parent`, where the pool has no advance yet. Only a read context the
+	/// pool fetched has a root to fetch the leaves under.
+	fn gaps<'a>(
+		&'a self,
+		parent: H,
+		source: ParaId,
+		streams: &'a [(StreamId, Interval)],
+	) -> impl Iterator<Item = Gap> + 'a {
+		streams.iter().filter_map(move |(stream, interval)| {
+			let previous = self.nearest(parent, &source, stream)?;
+			if interval.start == previous.end.root() {
+				return None;
+			}
+			let to_count = interval.end.leaf_count();
+			let pool = self.sources.get(&source)?;
+			let key = (*stream, previous.end.leaf_count(), to_count, interval.start.0);
+			if pool.advances.contains_key(&key) {
+				return None;
+			}
+			let under = *pool.read_under.get(&(*stream, to_count))?;
+			Some(Gap {
+				source,
+				stream: *stream,
+				from: previous.end.clone(),
+				to_start: interval.start,
+				to_count,
+				under,
+			})
+		})
+	}
+
+	/// The gaps live blocks still owe for `source`.
+	fn owed_gaps(&self, source: ParaId) -> impl Iterator<Item = Gap> + '_ {
+		self.live
+			.values()
+			.filter(|block| block.extends_bundle)
+			.filter_map(move |block| Some((block.parent, block.record.entries.get(&source)?)))
+			.flat_map(move |(parent, streams)| self.gaps(parent, source, streams))
+	}
 }
 
 /// A gap between two reads of a stream, and where its leaves come from.
@@ -254,7 +295,8 @@ where
 		})
 	}
 
-	/// A settled root covers the current watches and can prove every live block's endpoint.
+	/// A settled root covers the current watches, can prove every live block's endpoint and owes
+	/// no gap between a live bundle's reads.
 	pub fn is_settled(&self, source: &ParaId, root: &StreamsRoot, wants: &SourceWants) -> bool {
 		let state = self.state.lock();
 		let Some(pool) = state.sources.get(source) else { return false };
@@ -265,12 +307,13 @@ where
 				pool.heads.get(&stream).is_some_and(|head| head.under == *root)
 			}) && wants.channels.iter().all(|(id, stored)| {
 			covers(pool, &id.sender_data_stream(self.us).1, stored.leaf_count())
-		}) && state.unbound_endpoints(*source, *root).next().is_none()
+		}) && state.unbound_endpoints(*source, *root).next().is_none() &&
+			state.owed_gaps(*source).next().is_none()
 	}
 
-	/// `root` is `source`'s newest included root: fetch under it what `wants` names, and bind the
-	/// live endpoints to it. Under a root already settled this does nothing; under one whose last
-	/// round had a failed fetch, it fetches again.
+	/// `root` is `source`'s newest included root: fetch under it what `wants` names, bind the
+	/// live endpoints to it and fetch the gaps live bundles still owe. Under a root already
+	/// settled this does nothing; under one whose last round had a failed fetch, it fetches again.
 	pub async fn on_root(&self, source: ParaId, root: StreamsRoot, wants: &SourceWants) {
 		if self.is_settled(&source, &root, wants) {
 			return;
@@ -378,6 +421,8 @@ where
 		for (stream, endpoint) in unbound {
 			settled &= self.fetch_binding(source, stream, &endpoint, root).await;
 		}
+		let gaps: Vec<_> = self.state.lock().owed_gaps(source).collect();
+		settled &= self.fetch_gaps(gaps).await;
 
 		let mut state = self.state.lock();
 		if let Some(pool) = state.sources.get_mut(&source) {
@@ -648,53 +693,32 @@ where
 		if number <= state.finalized {
 			return Vec::new();
 		}
-		let mut gaps = Vec::new();
-		for (source, streams) in record.entries.iter().filter(|_| extends_bundle) {
-			for (stream, interval) in streams {
-				let Some(previous) = state.nearest(parent, source, stream) else { continue };
-				if interval.start == previous.end.root() {
-					continue;
-				}
-				let from = previous.end.clone();
-				let to_count = interval.end.leaf_count();
-				let Some(pool) = state.sources.get(source) else { continue };
-				if pool.advances.contains_key(&(
-					*stream,
-					from.leaf_count(),
-					to_count,
-					interval.start.0,
-				)) {
-					continue;
-				}
-				// Only a read context the pool fetched has a root to fetch the leaves under.
-				let Some(under) = pool.read_under.get(&(*stream, to_count)).copied() else {
-					continue;
-				};
-				gaps.push(Gap {
-					source: *source,
-					stream: *stream,
-					from,
-					to_start: interval.start,
-					to_count,
-					under,
-				});
-			}
-		}
+		let gaps = record
+			.entries
+			.iter()
+			.filter(|_| extends_bundle)
+			.flat_map(|(source, streams)| state.gaps(parent, *source, streams))
+			.collect();
 		state.live.insert(hash, LiveBlock { number, parent, extends_bundle, record });
 		gaps
 	}
 
-	/// Fetch the leaves of `gaps` and keep the advances over them.
-	pub(crate) async fn fetch_gaps(&self, gaps: Vec<Gap>) {
+	/// Fetch the leaves of `gaps` and keep the advances over them; whether every gap was fetched.
+	pub(crate) async fn fetch_gaps(&self, gaps: Vec<Gap>) -> bool {
+		let mut fetched = true;
 		for gap in gaps {
 			let key = (gap.stream, gap.from.leaf_count(), gap.to_count, gap.to_start.0);
 			let source = gap.source;
-			if let Some(extension) = self.fetch_skip_proof(gap).await {
-				let mut state = self.state.lock();
-				let pool = state.sources.entry(source).or_default();
-				pool.advances.insert(key, extension);
+			match self.fetch_skip_proof(gap).await {
+				Some(extension) => {
+					let mut state = self.state.lock();
+					let pool = state.sources.entry(source).or_default();
+					pool.advances.insert(key, extension);
+				},
+				None => fetched = false,
 			}
 		}
+		fetched
 	}
 
 	/// The extension from where the previous read ended to the start of the next read, built from
