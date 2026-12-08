@@ -1,5 +1,5 @@
 [build]
-rustc-wrapper = "probe.sh"
+rustc-wrapper = "/__w/polkadot-sdk/polkadot-sdk/.cargo/probe.sh"
 rustdocflags = [
 	"-Dwarnings",
 	"-Arustdoc::redundant_explicit_links", # stylistic
