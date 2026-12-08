@@ -15,9 +15,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The pallet refuses calls, instantiations, code upload and removal and `set_code` while a
-//! multi-block migration is running. It refuses dry runs also while the on-chain storage version
-//! is below the in-code one.
+//! The pallet refuses calls, instantiations, code upload and removal, `set_code` and their dry
+//! runs while a multi-block migration is running and while the on-chain storage version is below
+//! the in-code one.
 
 use crate::{
 	AccountInfoOf, Code, CodeInfoOf, Config, ContractAccessError, Error, EthTransactError,
@@ -34,7 +34,7 @@ use frame_support::{
 };
 use pallet_revive_fixtures::{FixtureType, compile_module_with_type};
 use sp_core::{H160, U256};
-use test_case::test_case;
+use test_case::{test_case, test_matrix};
 
 fn assert_ongoing<R: core::fmt::Debug>(result: Result<R, sp_runtime::DispatchError>) {
 	assert_eq!(result.unwrap_err(), Error::<Test>::MigrationsOngoing.into());
@@ -65,15 +65,20 @@ fn assert_dry_runs_refused(addr: H160, binary: Vec<u8>) {
 	}
 }
 
-/// While a migration runs, calls and instantiations (dispatchables and bare entry points),
-/// Ethereum transactions, their dry runs and code management are refused and change nothing.
-/// Once the migration is done everything works again.
+/// While a migration runs, or while the on-chain storage version is below the in-code one with no
+/// migration cursor, calls and instantiations (dispatchables and bare entry points), Ethereum
+/// transactions, their dry runs and code management are refused and change nothing. Once the
+/// storage is migrated everything works again.
 ///
 /// `code_hash` is the code a contract deployed from `binary` runs, and `other_binary` is code as
 /// `upload_code` stores it. For Solc these are the runtime code, not the deploy code.
-#[test_case(FixtureType::Solc)]
-#[test_case(FixtureType::Resolc)]
-fn state_changes_are_refused_while_migrations_run(fixture_type: FixtureType) {
+#[test_matrix([FixtureType::Solc, FixtureType::Resolc], [false, true])]
+fn state_changes_are_refused_until_the_storage_is_migrated(
+	fixture_type: FixtureType,
+	version_behind: bool,
+) {
+	use frame_support::traits::GetStorageVersion;
+
 	let runtime_type = match fixture_type {
 		FixtureType::Solc => FixtureType::SolcRuntime,
 		other => other,
@@ -100,7 +105,12 @@ fn state_changes_are_refused_while_migrations_run(fixture_type: FixtureType) {
 		};
 		assert_eq!(contract_code_hash(), code_hash);
 
-		MigrationOngoing::set(true);
+		let in_code = Pallet::<Test>::in_code_storage_version();
+		if version_behind {
+			StorageVersion::new(4).put::<Pallet<Test>>();
+		} else {
+			MigrationOngoing::set(true);
+		}
 
 		assert_ongoing(builder::bare_call(addr).build().result);
 		assert_ongoing(
@@ -153,6 +163,7 @@ fn state_changes_are_refused_while_migrations_run(fixture_type: FixtureType) {
 		assert_dry_runs_refused(addr, binary.clone());
 
 		MigrationOngoing::set(false);
+		in_code.put::<Pallet<Test>>();
 		assert_ok!(builder::bare_call(addr).build().result);
 		assert_ok!(
 			builder::bare_call(addr)
@@ -166,12 +177,11 @@ fn state_changes_are_refused_while_migrations_run(fixture_type: FixtureType) {
 }
 
 /// In the block that enacts new code no migration cursor exists yet, but the on-chain storage
-/// version is below the in-code one. Dry runs are refused, a call that is not a dry run is served
-/// as before. The read-only getters are served and read a row that a migration has not moved yet
-/// as absent.
+/// version is below the in-code one. Calls and dry runs are refused. The read-only getters are
+/// served and read a row that a migration has not moved yet as absent.
 #[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
-fn dry_runs_are_refused_below_the_in_code_storage_version(fixture_type: FixtureType) {
+fn calls_are_refused_below_the_in_code_storage_version(fixture_type: FixtureType) {
 	use frame_support::traits::GetStorageVersion;
 
 	let (binary, _) = compile_module_with_type("Dummy", fixture_type).unwrap();
@@ -195,7 +205,7 @@ fn dry_runs_are_refused_below_the_in_code_storage_version(fixture_type: FixtureT
 		assert!(!MigrationOngoing::get());
 
 		assert_dry_runs_refused(addr, binary.clone());
-		assert_ok!(builder::bare_call(addr).build().result);
+		assert_ongoing(builder::bare_call(addr).build().result);
 
 		let moved_key = AccountInfoOf::<Test>::hashed_key_for(addr);
 		let unmoved_key = [&AccountInfoOf::<Test>::final_prefix()[..], addr.as_bytes()].concat();

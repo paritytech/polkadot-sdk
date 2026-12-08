@@ -1857,6 +1857,7 @@ fn withdraw_and_deposit_erc20s() {
 	sp_tracing::init_for_tests();
 
 	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		put_revive_storage_version();
 		// Bring the revive account to life.
 		assert_ok!(Balances::mint_into(&revive_account, initial_wnd_amount));
 		// Fund all accounts involved.
@@ -1925,6 +1926,7 @@ fn non_existent_erc20_will_error() {
 	let non_existent_contract_address = [1u8; 20];
 
 	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		put_revive_storage_version();
 		// Bring the revive account to life.
 		assert_ok!(Balances::mint_into(&revive_account, initial_wnd_amount));
 		// Fund all accounts involved.
@@ -1963,6 +1965,7 @@ fn smart_contract_not_erc20_will_error() {
 	let initial_wnd_amount = 10_000_000_000_000u128;
 
 	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		put_revive_storage_version();
 		// Bring the revive account to life.
 		assert_ok!(Balances::mint_into(&revive_account, initial_wnd_amount));
 
@@ -2013,6 +2016,7 @@ fn smart_contract_does_not_return_bool_fails() {
 	let initial_wnd_amount = 10_000_000_000_000u128;
 
 	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		put_revive_storage_version();
 		// Bring the revive account to life.
 		assert_ok!(Balances::mint_into(&revive_account, initial_wnd_amount));
 
@@ -2068,6 +2072,7 @@ fn expensive_erc20_runs_out_of_gas() {
 	let initial_wnd_amount = 10_000_000_000_000u128;
 
 	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		put_revive_storage_version();
 		// Bring the revive account to life.
 		assert_ok!(Balances::mint_into(&revive_account, initial_wnd_amount));
 
@@ -2112,8 +2117,18 @@ fn expensive_erc20_runs_out_of_gas() {
 	});
 }
 
+/// Puts the in-code storage version of revive, as the genesis of a chain does.
+///
+/// `ExtBuilder` and the genesis configs these tests build storage from do not run the genesis
+/// hooks. That leaves the storage version of revive at 0, and revive refuses calls below its
+/// in-code storage version.
+fn put_revive_storage_version() {
+	use frame_support::traits::GetStorageVersion;
+	Revive::in_code_storage_version().put::<Revive>();
+}
+
 fn erc20_mirror_ext() -> sp_io::TestExternalities {
-	ExtBuilder::<Runtime>::default()
+	let mut ext = ExtBuilder::<Runtime>::default()
 		.with_collators(vec![AccountId::from(ALICE)])
 		.with_session_keys(vec![(
 			AccountId::from(ALICE),
@@ -2125,7 +2140,9 @@ fn erc20_mirror_ext() -> sp_io::TestExternalities {
 				),
 			},
 		)])
-		.build()
+		.build();
+	ext.execute_with(put_revive_storage_version);
+	ext
 }
 
 /// Assert the `Transfer` log mirrored for `from -> to` lands at an address that this instance's
@@ -4065,7 +4082,10 @@ mod pgas_allowance {
 		.assimilate_storage(&mut t)
 		.unwrap();
 		let mut ext: sp_io::TestExternalities = t.into();
-		ext.execute_with(|| System::set_block_number(1));
+		ext.execute_with(|| {
+			System::set_block_number(1);
+			put_revive_storage_version();
+		});
 		ext
 	}
 
@@ -4442,7 +4462,10 @@ mod revive_trace_reclaim {
 		.assimilate_storage(&mut t)
 		.unwrap();
 		let mut ext: sp_io::TestExternalities = t.into();
-		ext.execute_with(|| System::set_block_number(1));
+		ext.execute_with(|| {
+			System::set_block_number(1);
+			put_revive_storage_version();
+		});
 		ext
 	}
 

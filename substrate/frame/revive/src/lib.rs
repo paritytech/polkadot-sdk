@@ -692,19 +692,16 @@ pub mod pallet {
 		/// The logs of the ethereum transaction would exceed
 		/// [`limits::MAX_RECEIPT_LOGS_BYTES`] in its receipt.
 		ReceiptTooLarge = 0x45,
-		/// A multi-block migration is running, or a dry run found the pallet's storage not yet
-		/// migrated.
+		/// The pallet's storage is not migrated: a multi-block migration is running, or the
+		/// on-chain storage version is below the in-code one.
 		///
-		/// Calls, instantiations, code upload and removal and `set_code` are refused until it is
-		/// done, because a migration reads and rewrites deposits over several blocks and expects
-		/// them to stay as it found them.
-		///
-		/// Dry runs of calls, instantiations and Ethereum transactions are refused while a
-		/// multi-block migration is running or the on-chain storage version is below the in-code
-		/// one, because a row a migration has not moved yet reads as absent. The read-only
-		/// runtime APIs `code`, `balance`, `get_storage` and `get_storage_var_key` are served
-		/// during that time and read such a row as absent: no code, `DoesntExist`, a balance
-		/// without dust.
+		/// Calls, instantiations, code upload and removal, `set_code` and their dry runs are
+		/// refused during that time. A migration reads and rewrites deposits over several blocks
+		/// and expects them to stay as it found them, and a row a migration has not moved yet
+		/// reads as absent. A runtime that does not list the pallet's migrations has its contract
+		/// calls refused. The read-only runtime APIs `code`, `balance`, `get_storage` and
+		/// `get_storage_var_key` are served during that time and read such a row as absent: no
+		/// code, `DoesntExist`, a balance without dust.
 		MigrationsOngoing = 0x46,
 		/// Benchmarking only error.
 		#[cfg(feature = "runtime-benchmarks")]
@@ -965,9 +962,16 @@ pub mod pallet {
 
 	#[pallet::genesis_build]
 	impl<T: Config> BuildGenesisConfig for GenesisConfig<T> {
+		/// Builds the genesis state and puts the in-code storage version.
+		///
+		/// The genesis hooks put that version too, but storage built from this config alone does
+		/// not run them, and the pallet refuses calls below the in-code storage version
+		/// ([`Pallet::ensure_storage_migrated`]).
 		fn build(&self) {
 			use crate::{exec::Key, vm::ContractBlob};
-			use frame_support::traits::fungible::Mutate;
+			use frame_support::traits::{GetStorageVersion, fungible::Mutate};
+
+			Pallet::<T>::in_code_storage_version().put::<Pallet<T>>();
 
 			if !System::<T>::account_exists(&Pallet::<T>::account_id()) {
 				let _ = T::Currency::mint_into(
@@ -1249,8 +1253,17 @@ pub mod pallet {
 
 	#[pallet::hooks]
 	impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
+		/// Processes the deletion queue, unless [`Pallet::ensure_storage_migrated`] fails.
+		///
+		/// Until the migrations have run, the queue and the `NativeDepositOf` rows of its entries
+		/// can still be in the layout before them.
 		fn on_idle(_block: BlockNumberFor<T>, limit: Weight) -> Weight {
 			let mut meter = WeightMeter::with_limit(limit);
+			if meter.try_consume(T::DbWeight::get().reads(2)).is_err() ||
+				Self::ensure_storage_migrated().is_err()
+			{
+				return meter.consumed();
+			}
 			ContractInfo::<T>::process_deletion_queue_batch(&mut meter);
 			meter.consumed()
 		}
@@ -1823,7 +1836,7 @@ pub mod pallet {
 		) -> DispatchResultWithPostInfo {
 			let signer = Self::ensure_eth_signed(origin)?;
 			let origin = OriginFor::<T>::signed(signer.clone());
-			Self::ensure_no_migration_ongoing()?;
+			Self::ensure_storage_migrated()?;
 			Self::ensure_non_contract_if_signed(&origin)?;
 			let mut call = Call::<T>::eth_instantiate_with_code {
 				value,
@@ -1911,7 +1924,7 @@ pub mod pallet {
 			let signer = Self::ensure_eth_signed(origin)?;
 			let origin = OriginFor::<T>::signed(signer.clone());
 
-			Self::ensure_no_migration_ongoing()?;
+			Self::ensure_storage_migrated()?;
 			Self::ensure_non_contract_if_signed(&origin)?;
 			let mut call = Call::<T>::eth_call {
 				dest,
@@ -2067,7 +2080,7 @@ pub mod pallet {
 			code_hash: sp_core::H256,
 		) -> DispatchResultWithPostInfo {
 			let origin = ensure_signed(origin)?;
-			Self::ensure_no_migration_ongoing()?;
+			Self::ensure_storage_migrated()?;
 			<ContractBlob<T>>::remove(&origin, code_hash)?;
 			// we waive the fee because removing unused code is beneficial
 			Ok(Pays::No.into())
@@ -2091,7 +2104,7 @@ pub mod pallet {
 			code_hash: sp_core::H256,
 		) -> DispatchResult {
 			ensure_root(origin)?;
-			Self::ensure_no_migration_ongoing()?;
+			Self::ensure_storage_migrated()?;
 			<AccountInfoOf<T>>::try_mutate(&dest, |account| {
 				let Some(account) = account else {
 					return Err(<Error<T>>::ContractNotFound.into());
@@ -2272,12 +2285,7 @@ impl<T: Config> Pallet<T> {
 		data: Vec<u8>,
 		exec_config: &ExecConfig<T>,
 	) -> ContractResult<ExecReturnValue, BalanceOf<T>> {
-		let migrated = if exec_config.is_dry_run.is_some() {
-			Self::ensure_storage_migrated()
-		} else {
-			Self::ensure_no_migration_ongoing()
-		};
-		if let Err(error) = migrated {
+		if let Err(error) = Self::ensure_storage_migrated() {
 			return ContractResult { result: Err(error), ..Default::default() };
 		}
 		let mut transaction_meter = match TransactionMeter::new(transaction_limits) {
@@ -2365,12 +2373,7 @@ impl<T: Config> Pallet<T> {
 		salt: Option<[u8; 32]>,
 		exec_config: &ExecConfig<T>,
 	) -> ContractResult<InstantiateReturnValue, BalanceOf<T>> {
-		let migrated = if exec_config.is_dry_run.is_some() {
-			Self::ensure_storage_migrated()
-		} else {
-			Self::ensure_no_migration_ongoing()
-		};
-		if let Err(error) = migrated {
+		if let Err(error) = Self::ensure_storage_migrated() {
 			return ContractResult { result: Err(error), ..Default::default() };
 		}
 		let mut transaction_meter = match TransactionMeter::new(transaction_limits) {
@@ -3191,7 +3194,7 @@ impl<T: Config> Pallet<T> {
 		code: Vec<u8>,
 		storage_deposit_limit: BalanceOf<T>,
 	) -> CodeUploadResult<BalanceOf<T>> {
-		Self::ensure_no_migration_ongoing()?;
+		Self::ensure_storage_migrated()?;
 		let origin = T::UploadOrigin::ensure_origin(origin)?;
 
 		let bytecode_type = if code.starts_with(&polkavm_common::program::BLOB_MAGIC) {
@@ -3518,26 +3521,21 @@ impl<T: Config> Pallet<T> {
 		<T as frame_system::Config>::MultiBlockMigrator::ongoing()
 	}
 
-	/// Fail with [`Error::MigrationsOngoing`] while a multi-block migration is running.
-	///
-	/// Reads only the migration cursor. Dispatchables and calls that are not dry runs check it
-	/// before any other state change, such as the authorizations `eth_call` processes.
-	fn ensure_no_migration_ongoing() -> DispatchResult {
-		ensure!(!Self::migrations_ongoing(), <Error<T>>::MigrationsOngoing);
-		Ok(())
-	}
-
 	/// Fail with [`Error::MigrationsOngoing`] until the pallet's storage is migrated.
 	///
 	/// Fails while a multi-block migration is running and while the on-chain storage version is
-	/// below the in-code one. The second case covers the block that enacts new code: no migration
-	/// cursor exists yet, but a row a migration has not moved reads as absent, and a dry run would
-	/// return a result that looks valid.
+	/// below the in-code one. Until a migration has moved a row, the row reads as absent, and a
+	/// write would create a second row under the new key. The second case covers the block that
+	/// enacts new code, before the migration cursor exists, and a chain whose
+	/// `FailedMigrationHandler` removes the cursor after a failed migration, such as
+	/// `ForceUnstuckOnFailedMigration` or `()`, with the rows still under their old keys. A runtime
+	/// that does not list the pallet's migrations has its contract calls refused.
 	///
-	/// The dry runs of the runtime APIs check it: `call` and `instantiate` through
-	/// [`Self::bare_call`] and [`Self::bare_instantiate`], `eth_transact` and `eth_estimate_gas`
-	/// through [`Self::dry_run_eth_transact`], and `trace_call` before its tracer watches an
-	/// account.
+	/// Checked before any other state change by every dispatchable that calls, instantiates,
+	/// uploads or removes code or sets code, by [`Self::bare_call`], [`Self::bare_instantiate`]
+	/// and [`Self::bare_upload_code`], dry run or not, by [`Self::dry_run_eth_transact`], which
+	/// serves `eth_transact` and `eth_estimate_gas`, by the `trace_call` runtime API before its
+	/// tracer watches an account, and by `on_idle` before it processes the deletion queue.
 	///
 	/// `code`, `balance`, `evm_balance`, `get_storage` and `get_storage_var_key` stay served:
 	/// during that time they read such a row as absent, which gives no code, `DoesntExist` and a
@@ -3545,9 +3543,9 @@ impl<T: Config> Pallet<T> {
 	pub fn ensure_storage_migrated() -> DispatchResult {
 		use frame_support::traits::GetStorageVersion;
 
-		Self::ensure_no_migration_ongoing()?;
 		ensure!(
-			Self::on_chain_storage_version() >= Self::in_code_storage_version(),
+			!Self::migrations_ongoing() &&
+				Self::on_chain_storage_version() >= Self::in_code_storage_version(),
 			<Error<T>>::MigrationsOngoing
 		);
 		Ok(())
