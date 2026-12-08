@@ -27,8 +27,8 @@
 
 use crate::{
 	BalanceOf, Code, Config, ContractInfo, ContractResult, Error, EthTxInfo, ExecConfig,
-	ExecReturnValue, FreezeReason, H160, HoldReason, NativeDepositOf, Pallet, StorageDeposit, Weight,
-	WeightInfo,
+	ExecReturnValue, FreezeReason, H160, HoldReason, NativeDepositOf, Pallet, StorageDeposit,
+	Weight, WeightInfo,
 	address::{AddressMapper, create1},
 	evm::{GenericTransaction, fees::InfoT},
 	metering::TransactionLimits,
