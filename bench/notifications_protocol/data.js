@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796739616440,
+  "lastUpdate": 1796766564749,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -281663,6 +281663,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 2478679070,
             "range": "± 36651950",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "s.miasojed@gmail.com",
+            "name": "Sebastian Miasojed",
+            "username": "smiasojed"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "39ec6012b742e8eac7753de9087f796a353b58fc",
+          "message": "Add native burn to system precompile (#13839)\n\nThe DOT proceeds from JAMKB sales have to be burned in full. The sale\nruns in a contract, and a contract cannot burn native tokens today.\n\n`System` gains `burn(uint256 amount)`: a contract, or an account calling\nthe pre-compile directly, burns part of its own spendable balance and\nthe amount leaves the total issuance.\n\n## Changes\n- `ISystem.sol`: `burn(uint256 amount)`, `amount` with EVM decimals.\nHeld and frozen funds and the existential deposit are not spendable.\nReverts on a non-zero `msg.value` and on delegate call; traps in a\nstatic call and when called by the callee of a `transfer`, `send` or any\ncall with that shape, like `terminate`.\n- `PrecompileExt::burn_from_caller(value: U256)`.\n- `burn_with_dust` takes a `BurnKind`: `OnBurn` for the gas rounding as\nbefore, `Issuance` (`Currency::burn_from`) for `System.burn`. A zero\namount is skipped for both kinds, so a dust-only burn or gas rounding no\nlonger emits `Burned { amount: 0 }` or `Withdraw { amount: 0 }`.\n\n## Compatibility\n- `WeightInfo` gains the required `burn(d: u32)`; runtimes with their\nown weights have to re-run the benchmarks.\n\n## Tests\n`src/tests/sol/burn.rs`, fixture `Burn.sol`, Solc and Resolc: burning\nfrom a contract, a constructor, an EIP-7702 account, behind a proxy and\nby a direct call, each asserting the balance and total issuance; dust\nconversion; locked, frozen and held funds are not burned.\n\n`src/tests/stipends.rs`, fixture `BurningReceiver`:\n`stipend_check_denies_burning`.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-08T20:28:42Z",
+          "tree_id": "39e5474d5b4187ac7b95d872605683b3a095046f",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/39ec6012b742e8eac7753de9087f796a353b58fc"
+        },
+        "date": 1796766529062,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 4156201,
+            "range": "± 21349",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 306436,
+            "range": "± 2326",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 3979020,
+            "range": "± 33584",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 382965,
+            "range": "± 7620",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 4937501,
+            "range": "± 67426",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 898815,
+            "range": "± 9331",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 10652068,
+            "range": "± 171811",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 4975144,
+            "range": "± 84238",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 45986567,
+            "range": "± 661620",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 38891847,
+            "range": "± 452645",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 370056424,
+            "range": "± 5653367",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 308868534,
+            "range": "± 4890392",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 2597884160,
+            "range": "± 26118823",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 2344523731,
+            "range": "± 26919163",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 3527714,
+            "range": "± 34567",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 1960006,
+            "range": "± 15975",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 3634900,
+            "range": "± 32120",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 2034138,
+            "range": "± 13872",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 4412456,
+            "range": "± 36668",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2359398,
+            "range": "± 13723",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 8076718,
+            "range": "± 125161",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 5631544,
+            "range": "± 79775",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 40397586,
+            "range": "± 394962",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 38925495,
+            "range": "± 341209",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 329966281,
+            "range": "± 2608028",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 296429367,
+            "range": "± 2124998",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 2684984344,
+            "range": "± 32489268",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 2430583224,
+            "range": "± 16686354",
             "unit": "ns/iter"
           }
         ]
