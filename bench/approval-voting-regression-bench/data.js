@@ -1,107 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796740885824,
+  "lastUpdate": 1796767774114,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "approval-voting-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "82968568+miloskriz@users.noreply.github.com",
-            "name": "Milos Kriz",
-            "username": "miloskriz"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "b95ef390bb5b4c3025e244234373195e4d1c12ed",
-          "message": "Removal of IBP bootnodes (#12284)\n\nDear team, hello!\n\nPlease consider this Pull Request to remove all bootnodes from the\nInfrastructure Builders Programme (IBP) due to the shutdown of its\noperations (signaled in [referendum\n1891](https://polkadot.subsquare.io/referenda/1891))\n\nThese changes affect `polkadot`, `kusama` and `westend` relay and system\nchain chainspecs, as the `paseo` ones will be modified in their own\nrepository.\n\nMany thanks for the long standing partnership!\n\nBest regards!!\n\n**_Milos_**",
-          "timestamp": "2026-06-08T14:19:56Z",
-          "tree_id": "72a132169bca5618c8137ce26347a803dd5ef347",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/b95ef390bb5b4c3025e244234373195e4d1c12ed"
-        },
-        "date": 1780940258667,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 63620.02999999999,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 52939.2,
-            "unit": "KiB"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-2",
-            "value": 2.809078463929999,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution",
-            "value": 0.000021255939999999997,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-gather-signatures",
-            "value": 0.00513244215,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-0",
-            "value": 2.8261790051900015,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-3",
-            "value": 2.76663951545,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel",
-            "value": 14.395221887420002,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting",
-            "value": 0.00002178923,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-1",
-            "value": 2.7228980950899992,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution/test-environment",
-            "value": 0.000021255939999999997,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting/test-environment",
-            "value": 0.00002178923,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-db",
-            "value": 2.4583263248900105,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
-            "value": 0.8069680407199897,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 4.397018076692611,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -49499,6 +49400,105 @@ window.BENCHMARK_DATA = {
           {
             "name": "approval-voting-parallel/approval-voting-parallel-3",
             "value": 2.6786569812199996,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "s.miasojed@gmail.com",
+            "name": "Sebastian Miasojed",
+            "username": "smiasojed"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "39ec6012b742e8eac7753de9087f796a353b58fc",
+          "message": "Add native burn to system precompile (#13839)\n\nThe DOT proceeds from JAMKB sales have to be burned in full. The sale\nruns in a contract, and a contract cannot burn native tokens today.\n\n`System` gains `burn(uint256 amount)`: a contract, or an account calling\nthe pre-compile directly, burns part of its own spendable balance and\nthe amount leaves the total issuance.\n\n## Changes\n- `ISystem.sol`: `burn(uint256 amount)`, `amount` with EVM decimals.\nHeld and frozen funds and the existential deposit are not spendable.\nReverts on a non-zero `msg.value` and on delegate call; traps in a\nstatic call and when called by the callee of a `transfer`, `send` or any\ncall with that shape, like `terminate`.\n- `PrecompileExt::burn_from_caller(value: U256)`.\n- `burn_with_dust` takes a `BurnKind`: `OnBurn` for the gas rounding as\nbefore, `Issuance` (`Currency::burn_from`) for `System.burn`. A zero\namount is skipped for both kinds, so a dust-only burn or gas rounding no\nlonger emits `Burned { amount: 0 }` or `Withdraw { amount: 0 }`.\n\n## Compatibility\n- `WeightInfo` gains the required `burn(d: u32)`; runtimes with their\nown weights have to re-run the benchmarks.\n\n## Tests\n`src/tests/sol/burn.rs`, fixture `Burn.sol`, Solc and Resolc: burning\nfrom a contract, a constructor, an EIP-7702 account, behind a proxy and\nby a direct call, each asserting the balance and total issuance; dust\nconversion; locked, frozen and held funds are not burned.\n\n`src/tests/stipends.rs`, fixture `BurningReceiver`:\n`stipend_check_denies_burning`.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-08T20:28:42Z",
+          "tree_id": "39e5474d5b4187ac7b95d872605683b3a095046f",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/39ec6012b742e8eac7753de9087f796a353b58fc"
+        },
+        "date": 1796767730961,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 63568.490000000005,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 52938,
+            "unit": "KiB"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
+            "value": 0.8011737560599522,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting/test-environment",
+            "value": 0.000020720369999999997,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-gather-signatures",
+            "value": 0.005731074750000004,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 4.4992674325425215,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-db",
+            "value": 2.3243047050700008,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-2",
+            "value": 2.7154491479200003,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-3",
+            "value": 2.6793548364099995,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting",
+            "value": 0.000020720369999999997,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution/test-environment",
+            "value": 0.00002409322,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution",
+            "value": 0.00002409322,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-0",
+            "value": 2.6875462840699997,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-1",
+            "value": 2.6666403762099984,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel",
+            "value": 13.880200180489954,
             "unit": "seconds"
           }
         ]
