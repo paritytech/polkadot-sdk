@@ -84,7 +84,7 @@ impl Reachability {
 		// Log only on state change
 		match outcome {
 			Outcome::Reachable => {
-				gum::debug!(target: LOG_TARGET, "Peers connect to us: the node is reachable")
+				gum::info!(target: LOG_TARGET, "Peers connect to us: the node is reachable")
 			},
 			Outcome::Unreachable => gum::warn!(
 				target: LOG_TARGET,

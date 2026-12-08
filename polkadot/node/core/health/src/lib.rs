@@ -103,7 +103,7 @@ async fn run<Context>(mut ctx: Context, mut reports: HealthReceiver) {
 			observation = reports.next() => match observation {
 				Some(observation) => checks.on_observation(observation),
 				// Every producer dropped its handle: nothing more will arrive.
-				None => return,
+				None => {},
 			},
 			_ = tick => {
 				checks.on_event(Event::Tick);

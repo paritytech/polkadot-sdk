@@ -504,7 +504,7 @@ where
 		// Listen for events from `sc-network` and report every opening and closing of inbound
 		// connection from a globally routable address (from any address with `--allow-private-ip`),
 		// to the health subsystem.
-		if ext_overseer_args.is_some() {
+		if role.is_authority() && ext_overseer_args.is_some() {
 			use futures::StreamExt;
 			use polkadot_node_core_health::Observation;
 			use sc_network::{utils::is_global_address, Event, NetworkEventStream};
