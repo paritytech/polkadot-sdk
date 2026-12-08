@@ -570,6 +570,10 @@ where
 		origin: &Origin<T>,
 		exec_config: &ExecConfig<T>,
 	) -> Result<(), DispatchError> {
+		debug_assert!(
+			!self.deposits_waived || matches!(origin, Origin::Root),
+			"only a Root stack is waived; qed"
+		);
 		// Only refund or charge deposit if the origin is not root.
 		let origin = match origin {
 			Origin::Root => return Ok(()),
@@ -636,6 +640,10 @@ where
 		origin: &Origin<T>,
 		exec_config: &ExecConfig<T>,
 	) -> Result<DepositOf<T>, DispatchError> {
+		debug_assert!(
+			!self.deposits_waived || matches!(origin, Origin::Root),
+			"only a Root stack is waived; qed"
+		);
 		// Only refund or charge deposit if the origin is not root.
 		let origin = match origin {
 			Origin::Root => return Ok(Deposit::Charge(Zero::zero())),
