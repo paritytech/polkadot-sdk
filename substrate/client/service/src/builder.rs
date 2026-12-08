@@ -73,7 +73,7 @@ use sc_rpc::{
 	offchain::OffchainApiServer,
 	state::{ChildStateApiServer, StateApiServer},
 	system::SystemApiServer,
-	DenyUnsafe, SubscriptionTaskExecutor,
+	DenyUnsafe, MaxResponseSize, SubscriptionTaskExecutor,
 };
 use sc_rpc_spec_v2::{
 	archive::ArchiveApiServer,
@@ -695,6 +695,8 @@ where
 	let in_memory_rpc = {
 		let mut module = gen_rpc_module()?;
 		module.extensions_mut().insert(DenyUnsafe::No);
+		// Responses of in-memory requests are not limited in size.
+		module.extensions_mut().insert(MaxResponseSize(u32::MAX));
 		module
 	};
 
@@ -947,8 +949,13 @@ where
 	)
 	.into_rpc();
 
-	// Bitswap RPC-v2 (do not confuse with v1 from `bitswap_v1_get`).
-	let bitswap_v2 = sc_rpc_spec_v2::bitswap::Bitswap::new(client.clone(), sync_oracle).into_rpc();
+	// Bitswap RPC-v2 (`bitswap_unstable_*`; `bitswap_v1_get` is registered as an alias of
+	// `bitswap_unstable_get` during the migration). Do not confuse with the Bitswap network
+	// protocol itself, which is the IPFS-style block-exchange wire format these methods may
+	// dispatch to.
+	let bitswap_v2 =
+		sc_rpc_spec_v2::bitswap::Bitswap::new(client.clone(), sync_oracle, task_executor.clone())
+			.into_rpc();
 
 	let author = sc_rpc::author::Author::new(
 		client.clone(),
@@ -1234,9 +1241,19 @@ where
 
 	let light_client_request_protocol_config = {
 		// Allow both outgoing and incoming requests.
-		let (handler, protocol_config) =
-			LightClientRequestHandler::new::<Net>(&protocol_id, fork_id, client.clone());
-		spawn_handle.spawn("light-client-request-handler", Some("networking"), handler.run());
+		let (handler, protocol_config) = LightClientRequestHandler::new::<Net>(
+			&protocol_id,
+			fork_id,
+			client.clone(),
+			net_config.network_config.light_request_execution_timeout,
+			net_config.network_config.light_request_call_workers,
+			metrics_registry,
+		);
+		spawn_handle.spawn(
+			"light-client-request-handler",
+			Some("networking"),
+			handler.run(spawn_handle.clone()),
+		);
 		protocol_config
 	};
 
