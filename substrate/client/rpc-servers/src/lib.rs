@@ -34,6 +34,7 @@ use jsonrpsee::{
 	},
 	Methods, RpcModule,
 };
+use sc_rpc_api::MaxResponseSize;
 use tower::Service;
 use utils::{
 	build_rpc_api, deny_unsafe, format_listen_addrs, get_proxy_ip, ListenAddrError, RpcSettings,
@@ -362,6 +363,8 @@ where
 				let svc =
 					tower::service_fn(move |mut req: http::Request<hyper::body::Incoming>| {
 						req.extensions_mut().insert(deny_unsafe);
+						req.extensions_mut()
+							.insert(MaxResponseSize(max_payload_out_mb.saturating_mul(MEGABYTE)));
 
 						let PerConnection { methods, metrics, tokio_handle, stop_handle } =
 							cfg2.clone();
@@ -541,5 +544,44 @@ mod tests {
 	#[tokio::test]
 	async fn dropping_server_inside_runtime_does_not_panic() {
 		drop(Server::new(stop_channel().1, Vec::new(), test_runtime()));
+	}
+
+	#[tokio::test]
+	async fn requests_carry_the_max_response_size_of_their_endpoint() {
+		use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+		let mut rpc_api = RpcModule::new(());
+		rpc_api
+			.register_method("max_response_size", |_, _, ext| {
+				MaxResponseSize::from_extensions(ext).0
+			})
+			.expect("method name is unique; qed");
+
+		let mut endpoints = Vec::new();
+		for max_payload_out_mb in [1, 2] {
+			let mut endpoint = endpoint("127.0.0.1:0".parse().expect("valid address; qed"));
+			endpoint.max_payload_out_mb = max_payload_out_mb;
+			endpoints.push(endpoint);
+		}
+		let server = start_server(Config { rpc_api, ..config(endpoints) })
+			.await
+			.expect("server starts; qed");
+
+		for (addr, max_payload_out_mb) in server.listen_addrs().iter().zip([1, 2]) {
+			let body = r#"{"jsonrpc":"2.0","id":1,"method":"max_response_size"}"#;
+			let request = format!(
+				"POST / HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\n\
+				 Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+				body.len(),
+			);
+
+			let mut stream = tokio::net::TcpStream::connect(addr).await.expect("connects; qed");
+			stream.write_all(request.as_bytes()).await.expect("request is sent; qed");
+			let mut response = String::new();
+			stream.read_to_string(&mut response).await.expect("response is read; qed");
+
+			let expected = format!(r#""result":{}"#, max_payload_out_mb * MEGABYTE);
+			assert!(response.contains(&expected), "expected {expected} in {response}");
+		}
 	}
 }
