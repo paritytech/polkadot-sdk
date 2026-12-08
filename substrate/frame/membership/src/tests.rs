@@ -36,7 +36,10 @@ fn query_membership_works() {
 fn prime_member_works() {
 	ExtBuilder::default().build_and_execute(|| {
 		assert_noop!(Membership::set_prime(RuntimeOrigin::signed(4), 20), BadOrigin);
-		assert_noop!(Membership::set_prime(RuntimeOrigin::signed(5), 15), Error::<Test>::NotMember);
+		assert_noop!(
+			Membership::set_prime(RuntimeOrigin::signed(5), 15),
+			Error::<Test, _>::NotMember
+		);
 		assert_ok!(Membership::set_prime(RuntimeOrigin::signed(5), 20));
 		assert_eq!(crate::Prime::<Test>::get(), Some(20));
 		assert_eq!(PRIME.with(|m| *m.borrow()), crate::Prime::<Test>::get());
@@ -53,7 +56,7 @@ fn add_member_works() {
 		assert_noop!(Membership::add_member(RuntimeOrigin::signed(5), 15), BadOrigin);
 		assert_noop!(
 			Membership::add_member(RuntimeOrigin::signed(1), 10),
-			Error::<Test>::AlreadyMember
+			Error::<Test, _>::AlreadyMember
 		);
 		assert_ok!(Membership::add_member(RuntimeOrigin::signed(1), 15));
 		assert_eq!(crate::Members::<Test>::get(), vec![10, 15, 20, 30]);
@@ -67,7 +70,7 @@ fn remove_member_works() {
 		assert_noop!(Membership::remove_member(RuntimeOrigin::signed(5), 20), BadOrigin);
 		assert_noop!(
 			Membership::remove_member(RuntimeOrigin::signed(2), 15),
-			Error::<Test>::NotMember
+			Error::<Test, _>::NotMember
 		);
 		assert_ok!(Membership::set_prime(RuntimeOrigin::signed(5), 20));
 		assert_ok!(Membership::remove_member(RuntimeOrigin::signed(2), 20));
@@ -84,11 +87,11 @@ fn swap_member_works() {
 		assert_noop!(Membership::swap_member(RuntimeOrigin::signed(5), 10, 25), BadOrigin);
 		assert_noop!(
 			Membership::swap_member(RuntimeOrigin::signed(3), 15, 25),
-			Error::<Test>::NotMember
+			Error::<Test, _>::NotMember
 		);
 		assert_noop!(
 			Membership::swap_member(RuntimeOrigin::signed(3), 10, 30),
-			Error::<Test>::AlreadyMember
+			Error::<Test, _>::AlreadyMember
 		);
 
 		assert_ok!(Membership::set_prime(RuntimeOrigin::signed(5), 20));
@@ -128,11 +131,11 @@ fn change_key_works() {
 		assert_ok!(Membership::set_prime(RuntimeOrigin::signed(5), 10));
 		assert_noop!(
 			Membership::change_key(RuntimeOrigin::signed(3), 25),
-			Error::<Test>::NotMember
+			Error::<Test, _>::NotMember
 		);
 		assert_noop!(
 			Membership::change_key(RuntimeOrigin::signed(10), 20),
-			Error::<Test>::AlreadyMember
+			Error::<Test, _>::AlreadyMember
 		);
 		assert_ok!(Membership::change_key(RuntimeOrigin::signed(10), 40));
 		assert_eq!(crate::Members::<Test>::get(), vec![20, 30, 40]);

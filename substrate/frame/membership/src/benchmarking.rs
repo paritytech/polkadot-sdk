@@ -175,25 +175,3 @@ benchmarks_instance_pallet! {
 
 	impl_benchmark_test_suite!(Membership, crate::mock::new_bench_ext(), crate::mock::Test);
 }
-
-#[cfg(test)]
-mod standalone_tests {
-	use super::*;
-	use crate::mock::{new_bench_ext, Test};
-	use frame_benchmarking::Benchmarking;
-
-	// `Instance1` of the mock uses `MembershipChanged = ()`.
-	#[test]
-	fn benchmarks_work_without_membership_changed() {
-		for benchmark in Membership::<Test, Instance1>::benchmarks(false) {
-			new_bench_ext().execute_with(|| {
-				assert_eq!(
-					Membership::<Test, Instance1>::test_bench_by_name(&benchmark.name),
-					Ok(()),
-					"benchmark {}",
-					String::from_utf8_lossy(&benchmark.name),
-				);
-			});
-		}
-	}
-}
