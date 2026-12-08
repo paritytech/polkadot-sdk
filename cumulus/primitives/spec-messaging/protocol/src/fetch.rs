@@ -321,7 +321,7 @@ mod tests {
 		}
 	}
 
-	/// A2, the head read's `frontier` leaf count. A lossy head read takes the frontier
+	/// The head read's `frontier` leaf count. A lossy head read takes the frontier
 	/// at `m - 1` and appends the head payload to reach `m`. If a peer claims the `k` peaks of `m -
 	/// 1` leaves sit at a different count with `k` set bits, appending the head payload produces a
 	/// frontier at a forged position whose root does not match the committed `StreamsRoot`.

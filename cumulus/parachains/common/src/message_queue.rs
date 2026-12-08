@@ -88,8 +88,7 @@ impl sp_runtime::traits::Convert<ParaId, AggregateMessageOrigin> for ParaIdToSib
 
 /// Convert a spec-msg queue ID to the `AggregateMessageOrigin` of its queue.
 ///
-/// Spec-msg gets its own queue per sender and domain, separate from the HRMP one: HRMP backpressure
-/// ([`NarrowOriginToSibling`]) never pauses it.
+/// Spec-msg gets its own queue per sender and domain, separate from the HRMP one.
 pub struct QueueToSpecMsg;
 impl sp_runtime::traits::Convert<InboundQueueId, AggregateMessageOrigin> for QueueToSpecMsg {
 	fn convert(channel: InboundQueueId) -> AggregateMessageOrigin {
