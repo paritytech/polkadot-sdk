@@ -20,19 +20,23 @@
 pub mod env;
 
 use crate::{
-	Code, Config, Error, LOG_TARGET, Pallet, ReentrancyProtection, RuntimeCosts, SENTINEL,
+	CallProtections, Code, Config, Error, LOG_TARGET, Pallet, ReentrancyProtection, RuntimeCosts,
+	SENTINEL, StorageAccessKind,
+	access_list::{CallItems, InstantiateItems, StorageOp},
 	exec::{CallResources, ExecError, ExecResult, Ext, Key},
 	limits,
 	metering::ChargedAmount,
 	precompiles::{All as AllPrecompiles, Precompiles},
 	primitives::ExecReturnValue,
 	tracing::FrameTraceInfo,
+	vm::{adjust_instantiate_registration_charge, charge_call_transfer},
 };
 use alloc::{vec, vec::Vec};
 use codec::Encode;
 use core::{fmt, marker::PhantomData, mem};
 #[cfg(doc)]
 pub use env::SyscallDoc;
+use environmental::environmental;
 use frame_support::{ensure, weights::Weight};
 use pallet_revive_uapi::{CallFlags, ReturnErrorCode, ReturnFlags, StorageFlags};
 use sp_core::{H160, H256, U256};
@@ -60,6 +64,9 @@ pub trait Memory<T: Config> {
 	/// - requested buffer is not within the bounds of the sandbox memory.
 	fn read_into_buf(&mut self, ptr: u32, buf: &mut [u8]) -> Result<(), DispatchError>;
 
+	/// Returns whether `len` bytes starting at `ptr` are within the bounds of the sandbox memory.
+	fn is_readable(&self, ptr: u32, len: u32) -> bool;
+
 	/// Write the given buffer to the designated location in the sandbox memory.
 	///
 	/// Returns `Err` if one of the following conditions occurs:
@@ -74,12 +81,13 @@ pub trait Memory<T: Config> {
 	/// - designated area is not within the bounds of the sandbox memory.
 	fn zero(&mut self, ptr: u32, len: u32) -> Result<(), DispatchError>;
 
-	/// This will reset all compilation artifacts of the currently executing instance.
+	/// Runs `f` with this instance registered as the cache to reset when a PVM frame starts.
 	///
-	/// This is used before we call into a new contract to free up some memory. Doing
-	/// so we make sure that we only ever have to hold one compilation cache at a time
-	/// independtently of of our call stack depth.
-	fn reset_interpreter_cache(&mut self);
+	/// The contract's calls, delegate calls and instantiations run inside it. A PVM frame that
+	/// starts while `f` runs resets the interpreter cache of the innermost registered instance
+	/// (see [`reset_caller_cache`]), so only one PVM frame of a call stack holds a cache. Memory
+	/// that is not a PVM instance registers nothing.
+	fn with_caller_cache<R>(&mut self, f: impl FnOnce() -> R) -> R;
 
 	/// Read designated chunk from the sandbox memory.
 	///
@@ -87,6 +95,9 @@ pub trait Memory<T: Config> {
 	///
 	/// - requested buffer is not within the bounds of the sandbox memory.
 	fn read(&mut self, ptr: u32, len: u32) -> Result<Vec<u8>, DispatchError> {
+		if !self.is_readable(ptr, len) {
+			return Err(Error::<T>::OutOfBounds.into());
+		}
 		let mut buf = vec![0u8; len as usize];
 		self.read_into_buf(ptr, buf.as_mut_slice())?;
 		Ok(buf)
@@ -146,6 +157,10 @@ pub trait PolkaVmInstance<T: Config>: Memory<T> {
 // in the streaming implementation while it could fail with a segfault in the copy implementation.
 #[cfg(feature = "runtime-benchmarks")]
 impl<T: Config> Memory<T> for [u8] {
+	fn is_readable(&self, ptr: u32, len: u32) -> bool {
+		(ptr as usize).checked_add(len as usize).is_some_and(|end| end <= self.len())
+	}
+
 	fn read_into_buf(&mut self, ptr: u32, buf: &mut [u8]) -> Result<(), DispatchError> {
 		let ptr = ptr as usize;
 		let bound_checked =
@@ -166,10 +181,16 @@ impl<T: Config> Memory<T> for [u8] {
 		<[u8] as Memory<T>>::write(self, ptr, &vec![0; len as usize])
 	}
 
-	fn reset_interpreter_cache(&mut self) {}
+	fn with_caller_cache<R>(&mut self, f: impl FnOnce() -> R) -> R {
+		f()
+	}
 }
 
 impl<T: Config> Memory<T> for polkavm::RawInstance {
+	fn is_readable(&self, ptr: u32, len: u32) -> bool {
+		self.is_memory_accessible(ptr, len, polkavm::MemoryProtection::Read)
+	}
+
 	fn read_into_buf(&mut self, ptr: u32, buf: &mut [u8]) -> Result<(), DispatchError> {
 		self.read_memory_into(ptr, buf)
 			.map(|_| ())
@@ -184,9 +205,22 @@ impl<T: Config> Memory<T> for polkavm::RawInstance {
 		self.zero_memory(ptr, len).map_err(|_| Error::<T>::OutOfBounds.into())
 	}
 
-	fn reset_interpreter_cache(&mut self) {
-		self.reset_interpreter_cache();
+	fn with_caller_cache<R>(&mut self, f: impl FnOnce() -> R) -> R {
+		caller_cache::using(self, f)
 	}
+}
+
+environmental!(caller_cache: polkavm::RawInstance);
+
+/// Resets the interpreter cache of the innermost PVM frame that waits on a sub-call.
+///
+/// The call stack calls it when a PVM frame starts. The frames that wait on a sub-call are
+/// the ones inside [`Memory::with_caller_cache`]; EVM frames register no cache. Does nothing
+/// when no PVM frame waits on a sub-call. The interpreter compiles the code of the reset frame
+/// again, and charges for it, when the frame resumes. Fails only when the module has gas
+/// metering but no compilation cost, which `ContractBlob::prepare_call` always sets.
+pub fn reset_caller_cache() -> Result<(), polkavm::Error> {
+	caller_cache::with(|instance| instance.reset_interpreter_cache()).unwrap_or(Ok(()))
 }
 
 impl<T: Config> PolkaVmInstance<T> for polkavm::RawInstance {
@@ -271,19 +305,10 @@ macro_rules! charge_gas {
 /// The kind of call that should be performed.
 enum CallType {
 	/// Execute another instantiated contract
-	Call { value_ptr: u32 },
+	Call { value_ptr: u32, stipend_limited: bool },
 	/// Execute another contract code in the context (storage, account ID, value) of the caller
 	/// contract
-	DelegateCall,
-}
-
-impl CallType {
-	fn cost(&self) -> RuntimeCosts {
-		match self {
-			CallType::Call { .. } => RuntimeCosts::CallBase,
-			CallType::DelegateCall => RuntimeCosts::DelegateCallBase,
-		}
-	}
+	DelegateCall { stipend_limited: bool },
 }
 
 /// This is only appropriate when writing out data of constant size that does not depend on user
@@ -483,6 +508,9 @@ impl<'a, E: Ext, M: ?Sized + Memory<E::T>> Runtime<'a, E, M> {
 		value: StorageValue,
 	) -> Result<u32, TrapReason> {
 		let transient = Self::is_transient(flags)?;
+		if !transient {
+			self.ext.ensure_not_stipend_limited()?;
+		}
 
 		let value_len = match &value {
 			StorageValue::Memory { ptr: _, len } => *len,
@@ -491,24 +519,24 @@ impl<'a, E: Ext, M: ?Sized + Memory<E::T>> Runtime<'a, E, M> {
 
 		let max_size = limits::STORAGE_BYTES;
 		let key = self.decode_key(memory, key_ptr, key_len)?;
+		let cost =
+			|kind| RuntimeCosts::SetStorage { new_bytes: value_len, old_bytes: max_size, kind };
 
 		if value_len > max_size {
-			// Don't warm the slot on a failed validation as the storage was not accessed.
-			let access_kind = self.ext.peek_storage_access(transient, &key);
-			self.charge_gas(RuntimeCosts::SetStorage {
-				new_bytes: value_len,
-				old_bytes: max_size,
-				kind: access_kind,
-			})?;
+			// The failing write leaves the access list unchanged, so it prepays no rollback.
+			let access_kind = StorageAccessKind::new(transient, || {
+				self.ext
+					.warmth_of(self.ext.slot_access(&key, StorageOp::Write))
+					.to_non_revertible()
+			});
+			self.charge_gas(cost(access_kind))?;
 			return Err(Error::<E::T>::ValueTooLarge.into());
 		}
 
-		let access_kind = self.ext.touch_storage_access(transient, &key);
-		let charged = self.charge_gas(RuntimeCosts::SetStorage {
-			new_bytes: value_len,
-			old_bytes: max_size,
-			kind: access_kind,
-		})?;
+		let access_kind = StorageAccessKind::new(transient, || {
+			self.ext.warm(self.ext.slot_access(&key, StorageOp::Write))
+		});
+		let charged = self.charge_gas(cost(access_kind))?;
 		let value = match value {
 			StorageValue::Memory { ptr, len } => Some(memory.read(ptr, len)?),
 			StorageValue::Value(data) => Some(data),
@@ -539,8 +567,13 @@ impl<'a, E: Ext, M: ?Sized + Memory<E::T>> Runtime<'a, E, M> {
 		key_len: u32,
 	) -> Result<u32, TrapReason> {
 		let transient = Self::is_transient(flags)?;
+		if !transient {
+			self.ext.ensure_not_stipend_limited()?;
+		}
 		let key = self.decode_key(memory, key_ptr, key_len)?;
-		let access_kind = self.ext.touch_storage_access(transient, &key);
+		let access_kind = StorageAccessKind::new(transient, || {
+			self.ext.warm(self.ext.slot_access(&key, StorageOp::Write))
+		});
 		let charged = self.charge_gas(RuntimeCosts::ClearStorage {
 			len: limits::STORAGE_BYTES,
 			kind: access_kind,
@@ -568,7 +601,9 @@ impl<'a, E: Ext, M: ?Sized + Memory<E::T>> Runtime<'a, E, M> {
 	) -> Result<ReturnErrorCode, TrapReason> {
 		let transient = Self::is_transient(flags)?;
 		let key = self.decode_key(memory, key_ptr, key_len)?;
-		let access_kind = self.ext.touch_storage_access(transient, &key);
+		let access_kind = StorageAccessKind::new(transient, || {
+			self.ext.warm(self.ext.slot_access(&key, StorageOp::Read))
+		});
 		let charged = self.charge_gas(RuntimeCosts::GetStorage {
 			len: limits::STORAGE_BYTES,
 			kind: access_kind,
@@ -642,10 +677,18 @@ impl<'a, E: Ext, M: ?Sized + Memory<E::T>> Runtime<'a, E, M> {
 		let precompile = <AllPrecompiles<E::T>>::get::<E>(&callee.as_fixed_bytes());
 		match &precompile {
 			Some(precompile) if precompile.has_contract_info() => {
-				self.charge_gas(RuntimeCosts::PrecompileWithInfoBase)?
+				self.charge_gas(RuntimeCosts::PrecompileWithInfoBase)?;
 			},
-			Some(_) => self.charge_gas(RuntimeCosts::PrecompileBase)?,
-			None => self.charge_gas(call_type.cost())?,
+			Some(_) => {
+				self.charge_gas(RuntimeCosts::PrecompileBase)?;
+			},
+			None => {
+				let warmth = self.ext.warm(CallItems::new(
+					callee,
+					matches!(call_type, CallType::DelegateCall { .. }),
+				));
+				self.charge_gas(RuntimeCosts::CallBase(warmth))?;
+			},
 		};
 
 		// we do check this in exec.rs but we want to error out early
@@ -668,10 +711,8 @@ impl<'a, E: Ext, M: ?Sized + Memory<E::T>> Runtime<'a, E, M> {
 			memory.read(input_data_ptr, input_data_len)?
 		};
 
-		memory.reset_interpreter_cache();
-
 		let call_outcome = match call_type {
-			CallType::Call { value_ptr } => {
+			CallType::Call { value_ptr, stipend_limited } => {
 				let read_only = flags.contains(CallFlags::READ_ONLY);
 				let value = memory.read_u256(value_ptr)?;
 				if value > 0u32.into() {
@@ -680,10 +721,9 @@ impl<'a, E: Ext, M: ?Sized + Memory<E::T>> Runtime<'a, E, M> {
 					if read_only || self.ext.is_read_only() {
 						return Err(Error::<E::T>::StateChangeDenied.into());
 					}
+					self.ext.ensure_not_stipend_limited()?;
 
-					self.charge_gas(RuntimeCosts::CallTransferSurcharge {
-						dust_transfer: Pallet::<E::T>::has_dust(value),
-					})?;
+					charge_call_transfer(self.ext, callee, value, precompile.is_some())?;
 				}
 
 				let reentrancy = if flags.contains(CallFlags::ALLOW_REENTRY) {
@@ -692,13 +732,28 @@ impl<'a, E: Ext, M: ?Sized + Memory<E::T>> Runtime<'a, E, M> {
 					ReentrancyProtection::Strict
 				};
 
-				self.ext.call(resources, &callee, value, input_data, reentrancy, read_only)
+				memory.with_caller_cache(|| {
+					self.ext.call(
+						resources,
+						&callee,
+						value,
+						input_data,
+						CallProtections { reentrancy, read_only, stipend_limited },
+					)
+				})
 			},
-			CallType::DelegateCall => {
+			CallType::DelegateCall { stipend_limited } => {
 				if flags.intersects(CallFlags::ALLOW_REENTRY | CallFlags::READ_ONLY) {
 					return Err(Error::<E::T>::InvalidCallFlags.into());
 				}
-				self.ext.delegate_call(resources, callee, input_data)
+				memory.with_caller_cache(|| {
+					self.ext.delegate_call(
+						resources,
+						callee,
+						input_data,
+						CallProtections { stipend_limited, ..CallProtections::none() },
+					)
+				})
 			},
 		};
 
@@ -779,15 +834,24 @@ impl<'a, E: Ext, M: ?Sized + Memory<E::T>> Runtime<'a, E, M> {
 			Some(salt)
 		};
 
-		memory.reset_interpreter_cache();
-
-		match self.ext.instantiate(
-			&CallResources::from_weight_and_deposit(weight, deposit_limit),
-			Code::Existing(code_hash),
-			value,
-			input_data,
-			salt.as_ref(),
-		) {
+		let worst_case_registration_charge = self.charge_gas(
+			RuntimeCosts::AccessListRegistration(InstantiateItems::all_cold_revertible_summary()),
+		)?;
+		let instantiate_result = memory.with_caller_cache(|| {
+			self.ext.instantiate(
+				&CallResources::from_weight_and_deposit(weight, deposit_limit),
+				Code::Existing(code_hash),
+				value,
+				input_data,
+				salt.as_ref(),
+			)
+		});
+		adjust_instantiate_registration_charge(
+			self.ext,
+			worst_case_registration_charge,
+			&instantiate_result,
+		);
+		match instantiate_result {
 			Ok(address) => {
 				if !self.ext.last_frame_output().flags.contains(ReturnFlags::REVERT) {
 					self.write_fixed_sandbox_output(
@@ -856,33 +920,79 @@ impl<'a, E: Ext> PreparedCall<'a, E> {
 		sync_result?;
 		exec_result
 	}
+}
 
-	/// The guest memory address at which the aux data is located.
-	#[cfg(feature = "runtime-benchmarks")]
-	pub fn aux_data_base(&self) -> u32 {
-		self.instance.module().memory_map().aux_data_address()
+/// Access to the instance for the benchmarks.
+#[cfg(feature = "runtime-benchmarks")]
+impl<'a, E: Ext> PreparedCall<'a, E> {
+	/// The memory map of the contract.
+	pub fn memory_map(&self) -> &polkavm::MemoryMap {
+		self.instance.module().memory_map()
 	}
 
-	/// Copies `data` to the aux data at address `offset`.
-	///
-	/// It sets `a0` to the beginning of data inside the aux data.
-	/// It sets `a1` to the value passed.
-	///
-	/// Only used in benchmarking so far.
-	#[cfg(feature = "runtime-benchmarks")]
-	pub fn setup_aux_data(
+	/// Writes `data` to the contract's memory at `address`.
+	pub fn write_memory(
 		&mut self,
+		address: u32,
 		data: &[u8],
-		offset: u32,
-		a1: u64,
 	) -> frame_support::dispatch::DispatchResult {
-		let a0 = self.aux_data_base().saturating_add(offset);
-		self.instance.write_memory(a0, data).map_err(|err| {
-			log::debug!(target: LOG_TARGET, "failed to write aux data: {err:?}");
-			Error::<E::T>::CodeRejected
-		})?;
-		self.instance.set_reg(polkavm::Reg::A0, a0.into());
-		self.instance.set_reg(polkavm::Reg::A1, a1);
-		Ok(())
+		self.instance.write_memory(address, data).map_err(|err| {
+			log::debug!(target: LOG_TARGET, "failed to write memory: {err:?}");
+			Error::<E::T>::CodeRejected.into()
+		})
+	}
+
+	/// Sets the register `reg` to `value`.
+	pub fn set_reg(&mut self, reg: polkavm::Reg, value: u64) {
+		self.instance.set_reg(reg, value);
+	}
+
+	/// Drops the compiled code of the contract, as a PVM frame started by its sub-call does.
+	///
+	/// Fails with `ExecutionFailed` only when the module has gas metering but no compilation
+	/// cost, which `ContractBlob::prepare_call` always sets.
+	pub fn reset_interpreter_cache(&mut self) -> Result<(), DispatchError> {
+		self.instance.reset_interpreter_cache().map_err(|err| {
+			log::error!(target: LOG_TARGET, "failed to reset the interpreter cache: {err}");
+			Error::<E::T>::ExecutionFailed.into()
+		})
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::tests::Test;
+
+	struct Unreadable;
+
+	impl Memory<Test> for Unreadable {
+		fn is_readable(&self, _ptr: u32, _len: u32) -> bool {
+			false
+		}
+
+		fn read_into_buf(&mut self, _ptr: u32, _buf: &mut [u8]) -> Result<(), DispatchError> {
+			unimplemented!()
+		}
+
+		fn write(&mut self, _ptr: u32, _buf: &[u8]) -> Result<(), DispatchError> {
+			unimplemented!()
+		}
+
+		fn zero(&mut self, _ptr: u32, _len: u32) -> Result<(), DispatchError> {
+			unimplemented!()
+		}
+
+		fn with_caller_cache<R>(&mut self, _f: impl FnOnce() -> R) -> R {
+			unimplemented!()
+		}
+	}
+
+	#[test]
+	fn mem_read_early_return() {
+		assert_eq!(
+			Memory::<Test>::read(&mut Unreadable, 0, 1024 * 1024),
+			Err(Error::<Test>::OutOfBounds.into())
+		);
 	}
 }

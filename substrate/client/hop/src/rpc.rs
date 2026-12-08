@@ -22,6 +22,7 @@
 //!   see [`crate::rate_limit`] and the `--hop-*-rate` / `--hop-*-burst` CLI flags.
 
 use crate::{
+	metrics::rpc_methods,
 	pool::HopDataPool,
 	runtime_api,
 	types::{
@@ -58,8 +59,7 @@ pub trait HopApi<BlockHash> {
 	/// * `submit_timestamp`: Wall-clock timestamp (ms since unix epoch) bound into the signed
 	///   payload. The runtime rejects promotions whose timestamp is too far from on-chain time.
 	///
-	/// `data.len()` must not exceed `HopRuntimeApi::max_promotion_size()`, and
-	/// the signer must be authorized by the runtime (checked via
+	/// The signer must be authorized by the runtime (checked via
 	/// `HopRuntimeApi::can_account_promote`).
 	///
 	/// # Returns
@@ -131,7 +131,7 @@ impl<C, Block> HopRpcServer<C, Block> {
 	}
 
 	/// Decode an RPC `hash` argument: 32 raw bytes (not hex).
-	fn decode_hash(bytes: Bytes) -> RpcResult<HopHash> {
+	fn decode_hash(bytes: Bytes) -> Result<HopHash, HopError> {
 		let hash_bytes: [u8; 32] = bytes
 			.0
 			.as_slice()
@@ -155,6 +155,49 @@ where
 		signer: Bytes,
 		submit_timestamp: u64,
 	) -> RpcResult<SubmitResult> {
+		let result = self.do_submit(data, recipients, signature, signer, submit_timestamp);
+		if let Err(e) = &result {
+			self.pool.metrics().record_rpc_error(rpc_methods::SUBMIT, e);
+		}
+		Ok(result?)
+	}
+
+	fn claim(&self, raw_hash: Bytes, signature: Bytes) -> RpcResult<Bytes> {
+		let result = Self::decode_hash(raw_hash)
+			.and_then(|hash| self.pool.claim(&hash, &signature.0).map(Bytes));
+		if let Err(e) = &result {
+			self.pool.metrics().record_rpc_error(rpc_methods::CLAIM, e);
+		}
+		Ok(result?)
+	}
+
+	fn ack(&self, raw_hash: Bytes, signature: Bytes) -> RpcResult<()> {
+		let result =
+			Self::decode_hash(raw_hash).and_then(|hash| self.pool.ack(&hash, &signature.0));
+		if let Err(e) = &result {
+			self.pool.metrics().record_rpc_error(rpc_methods::ACK, e);
+		}
+		Ok(result?)
+	}
+
+	fn pool_status(&self) -> RpcResult<PoolStatus> {
+		Ok(self.pool.status())
+	}
+}
+
+impl<C, Block> HopRpcServer<C, Block>
+where
+	Block: BlockT,
+	C: HeaderBackend<Block> + CallApiAt<Block> + Send + Sync + 'static,
+{
+	fn do_submit(
+		&self,
+		data: Bytes,
+		recipients: Vec<Bytes>,
+		signature: Bytes,
+		signer: Bytes,
+		submit_timestamp: u64,
+	) -> Result<SubmitResult, HopError> {
 		let recipient_keys: RecipientVec = recipients
 			.into_iter()
 			.map(|r| {
@@ -182,10 +225,11 @@ where
 		// Reject oversized payloads before the per-account authorization lookup so
 		// a flood of too-big submits cannot force runtime state reads. The cap is
 		// the runtime-declared `max_promotion_size`; the runtime is authoritative.
+		// The crate-level `MAX_DATA_SIZE` cap in the pool still applies independently.
 		let runtime_max = runtime_api::max_promotion_size::<Block, _>(&*self.client, best_hash)
 			.map_err(HopError::from)?;
 		if data_len > runtime_max as usize {
-			return Err(HopError::DataTooLarge(data_len, runtime_max).into());
+			return Err(HopError::DataTooLarge(data_len, runtime_max as u64).into());
 		}
 
 		// Check authorization before verifying the signature: a flood of unauthorized
@@ -201,7 +245,7 @@ where
 		)
 		.map_err(HopError::from)?;
 		if !authorized {
-			return Err(HopError::NotAuthorized.into());
+			return Err(HopError::NotAuthorized);
 		}
 
 		// Domain-separated payload so a submit signature cannot be replayed as claim/ack,
@@ -210,7 +254,7 @@ where
 		let hash = H256(blake2_256(&data.0));
 		let submit_payload = submit_signing_payload(&hash, submit_timestamp);
 		if !multi_sig.verify(&submit_payload[..], &account_id) {
-			return Err(HopError::InvalidSignature.into());
+			return Err(HopError::InvalidSignature);
 		}
 
 		let sender_id: [u8; 32] = account_id.into();
@@ -218,28 +262,15 @@ where
 			.insert(data.0, recipient_keys, sender_id, signer, multi_sig, submit_timestamp)?;
 		Ok(SubmitResult { pool_status: self.pool.status() })
 	}
-
-	fn claim(&self, raw_hash: Bytes, signature: Bytes) -> RpcResult<Bytes> {
-		let hash = Self::decode_hash(raw_hash)?;
-		let data = self.pool.claim(&hash, &signature.0)?;
-		Ok(Bytes(data))
-	}
-
-	fn ack(&self, raw_hash: Bytes, signature: Bytes) -> RpcResult<()> {
-		let hash = Self::decode_hash(raw_hash)?;
-		self.pool.ack(&hash, &signature.0)?;
-		Ok(())
-	}
-
-	fn pool_status(&self) -> RpcResult<PoolStatus> {
-		Ok(self.pool.status())
-	}
 }
 
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::pool::HopDataPool;
+	use crate::{
+		pool::HopDataPool,
+		types::{entry_accounted_size, MAX_DATA_SIZE},
+	};
 	use codec::Encode;
 	use sp_api::{ApiError, CallApiAtParams};
 	use sp_blockchain::{self, Info};
@@ -255,11 +286,19 @@ mod tests {
 
 	struct MockClient {
 		authorized: AtomicBool,
+		max_promotion_size: u32,
 	}
 
 	impl MockClient {
 		fn new(authorized: bool) -> Self {
-			Self { authorized: AtomicBool::new(authorized) }
+			Self {
+				authorized: AtomicBool::new(authorized),
+				max_promotion_size: MAX_DATA_SIZE as u32,
+			}
+		}
+
+		fn with_max_promotion_size(authorized: bool, max_promotion_size: u32) -> Self {
+			Self { authorized: AtomicBool::new(authorized), max_promotion_size }
 		}
 	}
 
@@ -311,7 +350,7 @@ mod tests {
 
 		fn call_api_at(&self, params: CallApiAtParams<Block>) -> Result<Vec<u8>, ApiError> {
 			match params.function {
-				"HopRuntimeApi_max_promotion_size" => Ok((2u32 * 1024 * 1024).encode()),
+				"HopRuntimeApi_max_promotion_size" => Ok(self.max_promotion_size.encode()),
 				"HopRuntimeApi_can_account_promote" => {
 					Ok(self.authorized.load(Ordering::Relaxed).encode())
 				},
@@ -343,7 +382,32 @@ mod tests {
 		}
 	}
 
+	/// Smallest `max_size` / `max_user_size` the pool constructor accepts.
+	fn min_pool_size() -> u64 {
+		entry_accounted_size(MAX_DATA_SIZE, MAX_RECIPIENTS as usize)
+	}
+
 	fn setup(authorized: bool) -> (HopRpcServer<MockClient, Block>, Arc<HopDataPool>, TempDir) {
+		let dir = TempDir::new().unwrap();
+		let pool = Arc::new(
+			HopDataPool::new(
+				min_pool_size(),
+				min_pool_size(),
+				100,
+				dir.path().to_path_buf(),
+				crate::rate_limit::RateLimitConfig::disabled(),
+				crate::metrics::HopMetrics::disabled(),
+			)
+			.unwrap(),
+		);
+		let client = Arc::new(MockClient::new(authorized));
+		let rpc = HopRpcServer::new(pool.clone(), client);
+		(rpc, pool, dir)
+	}
+
+	/// Same as [`setup`] but with metrics registered.
+	fn setup_metered() -> (HopRpcServer<MockClient, Block>, Arc<HopDataPool>, TempDir) {
+		let registry = prometheus_endpoint::Registry::new();
 		let dir = TempDir::new().unwrap();
 		let pool = Arc::new(
 			HopDataPool::new(
@@ -352,10 +416,11 @@ mod tests {
 				100,
 				dir.path().to_path_buf(),
 				crate::rate_limit::RateLimitConfig::disabled(),
+				crate::metrics::HopMetrics::new(Some(&registry)).unwrap(),
 			)
 			.unwrap(),
 		);
-		let client = Arc::new(MockClient::new(authorized));
+		let client = Arc::new(MockClient::new(true));
 		let rpc = HopRpcServer::new(pool.clone(), client);
 		(rpc, pool, dir)
 	}
@@ -387,6 +452,21 @@ mod tests {
 		use crate::types::{signing_payload, HOP_ACK_CONTEXT};
 		let payload = signing_payload(HOP_ACK_CONTEXT, hash);
 		Bytes(MultiSignature::Ed25519(pair.sign(&payload)).encode())
+	}
+
+	#[test]
+	fn rpc_metrics_record_errors() {
+		let (rpc, pool, _dir) = setup_metered();
+		let (pair, _) = make_keypair();
+
+		// Reaches the pool and comes back `not_found`.
+		let unknown = H256([9u8; 32]);
+		assert!(rpc.claim(Bytes(unknown.0.to_vec()), claim_sig(&pair, &unknown)).is_err());
+		assert_eq!(pool.metrics().rpc_error_count(rpc_methods::CLAIM, "not_found"), 1);
+
+		// Never reaches the pool, still counted.
+		assert!(rpc.ack(Bytes(vec![0u8; 4]), Bytes(vec![0u8; 64])).is_err());
+		assert_eq!(pool.metrics().rpc_error_count(rpc_methods::ACK, "invalid_hash_length"), 1);
 	}
 
 	#[test]
@@ -486,6 +566,45 @@ mod tests {
 	}
 
 	#[test]
+	fn submit_rejects_data_over_runtime_max_promotion_size() {
+		// The runtime advertises the largest blob that fits a block when promoted
+		// via `HopRuntimeApi::max_promotion_size`; the node must reject anything
+		// larger at the RPC boundary — even for an authorized account — so data
+		// that can never be promoted is not admitted into the pool.
+		let limit: u32 = 100;
+		let dir = TempDir::new().unwrap();
+		let pool = Arc::new(
+			HopDataPool::new(
+				min_pool_size(),
+				min_pool_size(),
+				100,
+				dir.path().to_path_buf(),
+				crate::rate_limit::RateLimitConfig::disabled(),
+				crate::metrics::HopMetrics::disabled(),
+			)
+			.unwrap(),
+		);
+		let client = Arc::new(MockClient::with_max_promotion_size(true, limit));
+		let rpc = HopRpcServer::new(pool.clone(), client);
+
+		let (pair, signer) = make_keypair();
+		let data = vec![0u8; limit as usize + 1];
+		let sig = submit_sig(&pair, &data, TEST_SUBMIT_TS);
+
+		let result = rpc.submit(
+			Bytes(data),
+			vec![Bytes(signer.encode())],
+			sig,
+			Bytes(signer.encode()),
+			TEST_SUBMIT_TS,
+		);
+		assert!(result.is_err(), "oversized submission must be rejected");
+		let err = result.unwrap_err();
+		assert!(err.message().contains("Data too large"), "got: {}", err.message());
+		assert_eq!(pool.status().entry_count, 0, "rejected data must not enter the pool");
+	}
+
+	#[test]
 	fn submit_rejects_oversized_recipient_list() {
 		let (rpc, _, _dir) = setup(true);
 		let (pair, signer) = make_keypair();
@@ -544,6 +663,6 @@ mod tests {
 		let status = rpc.pool_status().unwrap();
 		assert_eq!(status.entry_count, 0);
 		assert_eq!(status.total_bytes, 0);
-		assert_eq!(status.max_bytes, 1024 * 1024);
+		assert_eq!(status.max_bytes, min_pool_size());
 	}
 }

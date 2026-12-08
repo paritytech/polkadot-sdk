@@ -22,7 +22,7 @@
 //! this module.
 
 use crate::{
-	configuration,
+	configuration, coretime,
 	disputes::DisputesHandler,
 	inclusion::{self, CandidateCheckContext},
 	initializer,
@@ -114,7 +114,11 @@ pub mod pallet {
 	#[pallet::config]
 	#[pallet::disable_frame_system_supertrait_check]
 	pub trait Config:
-		inclusion::Config + scheduler::Config + initializer::Config + pallet_babe::Config
+		inclusion::Config
+		+ scheduler::Config
+		+ initializer::Config
+		+ coretime::Config
+		+ pallet_babe::Config
 	{
 		/// Weight information for extrinsics in this pallet.
 		type WeightInfo: WeightInfo;
@@ -942,6 +946,7 @@ pub(crate) fn sanitize_bitfields<T: crate::inclusion::Config>(
 /// - for V2/V3: scheduling_session != current session
 /// - for V2/V3: the core index in descriptor doesn't match the one computed from the commitments,
 ///   or the `SelectCore` signal does not refer to a core at the top of claim queue
+/// - for V2/V3: the core index in descriptor doesn't match the one injected in `validator_indices`
 fn check_descriptor_version_and_signals<T: crate::inclusion::Config>(
 	candidate: &BackedCandidate<T::Hash>,
 	allowed_scheduling_parents: &AllowedSchedulingParentsTracker<T::Hash, BlockNumberFor<T>>,
@@ -950,7 +955,7 @@ fn check_descriptor_version_and_signals<T: crate::inclusion::Config>(
 	let current_session_index = shared::CurrentSessionIndex::<T>::get();
 	let descriptor_version = candidate.descriptor().version();
 
-	if descriptor_version == CandidateDescriptorVersion::Unknown {
+	if matches!(descriptor_version, CandidateDescriptorVersion::Unknown(_)) {
 		log::debug!(
 			target: LOG_TARGET,
 			"Candidate with unknown descriptor version. Dropping candidate {:?} for paraid {:?}.",
@@ -1049,6 +1054,20 @@ fn check_descriptor_version_and_signals<T: crate::inclusion::Config>(
 			candidate.descriptor().para_id(),
 			scheduling_session,
 			current_session_index
+		);
+		return false;
+	}
+
+	// Check the injected core index is equal to the core index in the descriptor.
+	let (_, injected_core_index) = candidate.validator_indices_and_core_index();
+	if injected_core_index != candidate.descriptor().core_index() {
+		log::debug!(
+			target: LOG_TARGET,
+			"Dropping candidate receipt {:?} for paraid {:?}, descriptor core index {:?} doesn't match the injected core index {:?}",
+			candidate.candidate().hash(),
+			candidate.descriptor().para_id(),
+			candidate.descriptor().core_index(),
+			injected_core_index,
 		);
 		return false;
 	}
@@ -1157,7 +1176,40 @@ fn sanitize_backed_candidates<T: crate::inclusion::Config>(
 		&allowed_scheduling_parents,
 	);
 
+	// Drop a candidate whose `Requires` miss the provides windows, with its descendants. Last, so
+	// only candidates that pass every other filter cost the window reads.
+	retain_candidates::<T, _, _>(&mut backed_candidates_with_core, |_, (candidate, _)| {
+		check_speculative_messaging::<T>(candidate)
+	});
+
 	backed_candidates_with_core
+}
+
+/// Whether to keep a candidate: every root its `Requires` names must be in the stored provides
+/// windows (inclusion tier).
+fn check_speculative_messaging<T: crate::inclusion::Config>(
+	candidate: &BackedCandidate<T::Hash>,
+) -> bool {
+	let Ok(signals) = candidate.candidate().commitments.ump_signals() else {
+		return false;
+	};
+
+	let Some(requires) = signals.requires() else {
+		return true;
+	};
+	let Err((source, root)) = crate::inclusion::Pallet::<T>::requires_satisfied(requires) else {
+		return true;
+	};
+
+	log::debug!(
+			target: LOG_TARGET,
+			"Dropping candidate {:?} for para {:?}: requires root {:?} not in source {:?}'s provides window.",
+			candidate.candidate().hash(),
+			candidate.descriptor().para_id(),
+			root,
+			source,
+	);
+	false
 }
 
 fn count_backed_candidates<B>(backed_candidates: &BTreeMap<ParaId, Vec<B>>) -> usize {
