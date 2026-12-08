@@ -666,6 +666,31 @@ fn a_lying_peer_is_skipped_for_an_honest_one() {
 }
 
 #[test]
+fn a_page_cut_short_of_its_budget_goes_to_the_next_peer() {
+	let mut archive = TestArchive::open(Arc::new(MemoryStore::default()));
+	let mut model = Model::default();
+	let a = channel(2000);
+	let pa = payloads(1, 3);
+	let root = import(&mut archive, &mut model, 1, vec![(a, pa.clone())]);
+	let req = messages(a, 0, root, u32::MAX);
+	let archive = Arc::new(archive);
+	let peers = ArchivePeers::new(archive.clone(), &[3, protocol::MAX_PAYLOAD_BYTES]);
+	let resp = futures::executor::block_on(fetch(&peers, 1000.into(), &req, None)).unwrap();
+	assert_eq!(expect_range(resp).payloads.into_inner(), pa);
+	assert_eq!(
+		*peers.requests.lock(),
+		[(peers.peers[0].0, req.clone()), (peers.peers[1].0, req.clone())]
+	);
+
+	let alone = ArchivePeers::new(archive, &[3]);
+	assert_eq!(
+		futures::executor::block_on(fetch(&alone, 1000.into(), &req, None)),
+		Err(RequestError::Unserved { refusals: vec![] })
+	);
+	assert_eq!(*alone.requests.lock(), [(alone.peers[0].0, req)]);
+}
+
+#[test]
 fn typed_refusals_reach_the_caller() {
 	let mut archive = TestArchive::open(Arc::new(MemoryStore::default()));
 	let mut model = Model::default();

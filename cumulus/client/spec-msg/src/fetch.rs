@@ -18,13 +18,14 @@
 //! The requester side of the fetch protocol. Responses are verified under the named root.
 //! Some refusals are expected, so no peer is penalized.
 
-use crate::LOG_TARGET;
+use crate::{protocol::MAX_PAYLOAD_BYTES, LOG_TARGET};
 use codec::{DecodeLimit, Encode};
 use cumulus_primitives_core::ParaId;
 use cumulus_primitives_spec_messaging::{MessagePosition, MmrFrontier, StreamId, StreamsRoot};
 use cumulus_primitives_spec_messaging_protocol::{
 	verify_channel_messages, verify_messages, FetchError, FetchResponse, HeadResponse,
-	MessagesRequest, MessagesResponse, RangeResponse, VerifyError, MAX_SPECULATIVE_MESSAGE_LEN,
+	MessagesRequest, MessagesResponse, RangeResponse, VerifyError, MAX_MESSAGES_PER_RESPONSE,
+	MAX_SPECULATIVE_MESSAGE_LEN,
 };
 use parking_lot::Mutex;
 use sc_network::{IfDisconnected, NetworkRequest, PeerId, ProtocolName};
@@ -127,10 +128,10 @@ pub enum RequestError {
 	Diverged,
 }
 
-/// Send `request` to `source`'s peers until one reply verifies and makes progress. A verified
-/// reply without payloads, while a leaf remains and the largest leaf fits the budget, goes to the
-/// next peer. With `stored`, a proof from another frontier at the same leaf count ends the search
-/// with [`RequestError::Diverged`].
+/// Send `request` to `source`'s peers until one reply verifies and fills its page. A verified page
+/// that stops before the head, under the payload count cap and with room left for the largest
+/// leaf, goes to the next peer. With `stored`, a proof from another frontier at the same leaf
+/// count ends the search with [`RequestError::Diverged`].
 pub async fn fetch<T: Transport + ?Sized>(
 	transport: &T,
 	source: ParaId,
@@ -176,9 +177,12 @@ pub async fn fetch<T: Transport + ?Sized>(
 				if let (MessagesRequest::Range { max_bytes, .. }, MessagesResponse::Range(range)) =
 					(request, &response)
 				{
-					if range.payloads.is_empty() &&
-						*max_bytes >= MAX_SPECULATIVE_MESSAGE_LEN &&
-						range.lift.extension.leaf_count > range.frontier.leaf_count()
+					let end = range.frontier.leaf_count() + range.payloads.len() as u64;
+					let bytes: u64 = range.payloads.iter().map(|p| p.len() as u64).sum();
+					let room = u64::from((*max_bytes).min(MAX_PAYLOAD_BYTES)).saturating_sub(bytes);
+					if range.lift.extension.leaf_count > end &&
+						range.payloads.len() < MAX_MESSAGES_PER_RESPONSE as usize &&
+						room >= u64::from(MAX_SPECULATIVE_MESSAGE_LEN)
 					{
 						continue;
 					}
