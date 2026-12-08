@@ -731,7 +731,8 @@ fn control_inherited_account_not_inheritor_fails() {
 		let call: RuntimeCall = frame_system::Call::remark { remark: vec![] }.into();
 
 		assert_noop!(
-			Recovery::control_inherited_account(signed(CHARLIE), ALICE, Box::new(call)),
+			Recovery::control_inherited_account(signed(CHARLIE), ALICE, Box::new(call))
+				.map_err(|error| error.error),
 			Error::<T>::NotInheritor
 		);
 	});
@@ -744,9 +745,78 @@ fn control_inherited_account_no_inheritor_fails() {
 		let call: RuntimeCall = frame_system::Call::remark { remark: vec![] }.into();
 
 		assert_noop!(
-			Recovery::control_inherited_account(signed(BOB), ALICE, Box::new(call)),
+			Recovery::control_inherited_account(signed(BOB), ALICE, Box::new(call))
+				.map_err(|error| error.error),
 			Error::<T>::NoInheritor
 		);
+	});
+}
+
+/// The weight of `control_inherited_account` for a call of `call_len` bytes, excluding the weight
+/// of the call itself.
+fn control_inherited_account_overhead(call_len: u32) -> Weight {
+	<() as WeightInfo>::control_inherited_account()
+		.saturating_add(<() as WeightInfo>::hash_call(call_len))
+}
+
+/// The weight charged before dispatch assumes the longest call a block can hold.
+#[test]
+fn control_inherited_account_charges_the_longest_call_before_dispatch() {
+	new_test_ext().execute_with(|| {
+		let worst_case = control_inherited_account_overhead(System::worst_case_call_len());
+		assert!(worst_case.ref_time() > control_inherited_account_overhead(0).ref_time());
+		for length in [0, 1_000] {
+			let inner: RuntimeCall = frame_system::Call::remark { remark: vec![0; length] }.into();
+			let inner_weight = inner.get_dispatch_info().call_weight;
+			let call: RuntimeCall =
+				RecoveryCall::control_inherited_account { recovered: ALICE, call: Box::new(inner) }
+					.into();
+			assert_eq!(call.get_dispatch_info().call_weight, worst_case + inner_weight);
+		}
+	});
+}
+
+/// The weight used is reported with the real length of the call.
+#[test]
+fn control_inherited_account_reports_the_real_call_length() {
+	new_test_ext().execute_with(|| {
+		let ticket = Recovery::inheritor_ticket(&FERDIE).unwrap();
+		Inheritor::<T>::insert(ALICE, (0, &FERDIE, ticket));
+
+		// The inner call succeeds without reporting its own weight.
+		let inner: RuntimeCall = frame_system::Call::remark { remark: vec![0; 100] }.into();
+		let call_len = inner.encoded_size() as u32;
+		let call_weight = inner.get_dispatch_info().call_weight;
+		let post_info =
+			Recovery::control_inherited_account(signed(FERDIE), ALICE, Box::new(inner)).unwrap();
+		assert_eq!(
+			post_info.actual_weight,
+			Some(control_inherited_account_overhead(call_len) + call_weight)
+		);
+
+		// The inner call fails: the outer call still succeeds and reports the same way.
+		let inner: RuntimeCall =
+			BalancesCall::transfer_allow_death { value: 2 * START_BALANCE, dest: FERDIE }.into();
+		let call_len = inner.encoded_size() as u32;
+		let call_weight = inner.get_dispatch_info().call_weight;
+		let post_info =
+			Recovery::control_inherited_account(signed(FERDIE), ALICE, Box::new(inner)).unwrap();
+		assert_eq!(
+			post_info.actual_weight,
+			Some(control_inherited_account_overhead(call_len) + call_weight)
+		);
+	});
+}
+
+/// A call rejected before it is hashed is charged for a call of no length.
+#[test]
+fn control_inherited_account_errors_report_no_hashing() {
+	new_test_ext().execute_with(|| {
+		let call: RuntimeCall = frame_system::Call::remark { remark: vec![0; 100] }.into();
+		let error =
+			Recovery::control_inherited_account(signed(BOB), ALICE, Box::new(call)).unwrap_err();
+		assert_eq!(error.error, Error::<T>::NoInheritor.into());
+		assert_eq!(error.post_info.actual_weight, Some(control_inherited_account_overhead(0)));
 	});
 }
 

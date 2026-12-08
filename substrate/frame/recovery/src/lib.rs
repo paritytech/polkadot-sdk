@@ -106,6 +106,7 @@ use alloc::{boxed::Box, vec, vec::Vec};
 #[cfg(any(feature = "try-runtime", test))]
 use frame::traits::fungible::hold::Inspect as _;
 use frame::{
+	deps::frame_support::dispatch::{extract_known_actual_weight, with_nested_reweighing},
 	prelude::*,
 	traits::{
 		fungible::{hold::Balanced, Credit, Inspect, MutateHold},
@@ -561,23 +562,45 @@ pub mod pallet {
 		/// The controller is not allowed to dispatch calls of the recovery pallet. Otherwise they
 		/// could mess with the recovery configuration and possibly cancel or slash attempts from
 		/// higher-priority friend groups.
+		///
+		/// Weight: the weight charged before dispatch assumes the longest call a block can hold,
+		/// so computing it never encodes `call`. The weight actually used is reported with the
+		/// real length of `call`, so the difference is refunded.
+		///
+		/// When nested deeper than [`frame::deps::frame_support::dispatch::MAX_NESTED_REWEIGHING`]
+		/// levels of calls that weigh their inner call (see
+		/// [`frame::deps::frame_support::dispatch::with_nested_reweighing`]), `call` is dispatched
+		/// without being weighed. If it then reports no actual weight, none is reported here
+		/// either, and the weight charged before dispatch stands.
 		#[pallet::call_index(0)]
 		#[pallet::weight({
 			let di = call.get_dispatch_info();
-			(T::WeightInfo::control_inherited_account().saturating_add(di.call_weight), di.class)
+			let call_len = frame_system::Pallet::<T>::worst_case_call_len();
+			(
+				Pallet::<T>::control_inherited_account_weight(call_len, di.call_weight),
+				di.class,
+			)
 		})]
 		pub fn control_inherited_account(
 			origin: OriginFor<T>,
 			recovered: AccountIdLookupOf<T>,
 			call: Box<<T as Config>::RuntimeCall>,
-		) -> DispatchResult {
-			let maybe_inheritor = ensure_signed(origin)?;
-			let recovered = T::Lookup::lookup(recovered)?;
+		) -> DispatchResultWithPostInfo {
+			// Nothing has been hashed yet when one of these checks fails.
+			let checks = || -> Result<_, DispatchError> {
+				let maybe_inheritor = ensure_signed(origin)?;
+				let recovered = T::Lookup::lookup(recovered)?;
 
-			let inheritor = Inheritor::<T>::get(&recovered)
-				.map(|(_, inheritor, _ticket)| inheritor)
-				.ok_or(Error::<T>::NoInheritor)?;
-			ensure!(maybe_inheritor == inheritor, Error::<T>::NotInheritor);
+				let inheritor = Inheritor::<T>::get(&recovered)
+					.map(|(_, inheritor, _ticket)| inheritor)
+					.ok_or(Error::<T>::NoInheritor)?;
+				ensure!(maybe_inheritor == inheritor, Error::<T>::NotInheritor);
+				Ok((recovered, inheritor))
+			};
+			let (recovered, inheritor) = checks().map_err(|error| DispatchErrorWithPostInfo {
+				post_info: Some(Self::control_inherited_account_weight(0, Weight::zero())).into(),
+				error,
+			})?;
 
 			let mut origin: T::RuntimeOrigin =
 				frame_system::RawOrigin::Signed(recovered.clone()).into();
@@ -587,19 +610,29 @@ pub mod pallet {
 				c.is_sub_type().is_none()
 			});
 
-			let call_hash = call.using_encoded(&T::Hashing::hash);
-			let call_result = call.dispatch(origin).map(|_| ()).map_err(|r| r.error);
+			let (call_len, call_hash) = Self::hash_call(&call);
+			with_nested_reweighing(|reweighing| {
+				let call_info = reweighing.weigh(&*call);
+				let result = call.dispatch(origin);
 
-			Self::deposit_event(Event::<T>::RecoveredAccountControlled {
-				recovered,
-				inheritor,
-				call_hash,
-				call_result,
-			});
+				Self::deposit_event(Event::<T>::RecoveredAccountControlled {
+					recovered,
+					inheritor,
+					call_hash,
+					call_result: result.map(|_| ()).map_err(|error| error.error),
+				});
 
-			// NOTE: We ALWAYS return okay if the caller had the permission to control the lost
-			// account regardless of the inner call result.
-			Ok(())
+				// NOTE: We ALWAYS return okay if the caller had the permission to control the lost
+				// account regardless of the inner call result.
+				//
+				// The weight is unknown when the call was not weighed and reports no weight: the
+				// weight charged before dispatch then stands.
+				Ok(extract_known_actual_weight(&result, call_info.as_ref())
+					.map(|call_weight| {
+						Self::control_inherited_account_weight(call_len, call_weight)
+					})
+					.into())
+			})
 		}
 
 		/// Revoke the inheritor of the calling (lost) account.
@@ -967,6 +1000,18 @@ pub mod pallet {
 }
 
 impl<T: Config> Pallet<T> {
+	/// The encoded length of `call` and its hash.
+	pub(crate) fn hash_call(call: &<T as Config>::RuntimeCall) -> (u32, HashOf<T>) {
+		call.using_encoded(|encoded| (encoded.len() as u32, T::Hashing::hash(encoded)))
+	}
+
+	/// Weight of `control_inherited_account` hashing a call of `call_len` bytes and dispatching a
+	/// call of the given weight.
+	fn control_inherited_account_weight(call_len: u32, call_weight: Weight) -> Weight {
+		T::WeightInfo::control_inherited_account()
+			.saturating_add(T::WeightInfo::hash_call(call_len))
+			.saturating_add(call_weight)
+	}
 	pub fn friend_group_footprint(friend_groups: &FriendGroupsOf<T>) -> Footprint {
 		if friend_groups.is_empty() {
 			defensive!("Do not call with empty friend groups");
