@@ -44,6 +44,10 @@ pub mod example {
 	use frame_support::{dispatch::WithPostDispatchInfo, pallet_prelude::*};
 	use frame_system::pallet_prelude::*;
 
+	thread_local! {
+		pub static WEIGHED: core::cell::Cell<u32> = const { core::cell::Cell::new(0) };
+	}
+
 	#[pallet::pallet]
 	pub struct Pallet<T>(_);
 
@@ -82,6 +86,12 @@ pub mod example {
 		#[pallet::call_index(2)]
 		#[pallet::weight(0)]
 		pub fn big_variant(_origin: OriginFor<T>, _arg: [u8; 400]) -> DispatchResult {
+			Ok(())
+		}
+
+		#[pallet::call_index(3)]
+		#[pallet::weight({ WEIGHED.with(|c| c.set(c.get() + 1)); Weight::zero() })]
+		pub fn weighed(_origin: OriginFor<T>) -> DispatchResult {
 			Ok(())
 		}
 	}
@@ -326,14 +336,13 @@ fn as_derivative_handles_weight_refund() {
 			index: 0,
 			call: Box::new(inner_call),
 		});
-		let info = call.get_dispatch_info();
 		let result = call.dispatch(RuntimeOrigin::signed(1));
 		assert_noop!(
 			result,
 			DispatchErrorWithPostInfo {
 				post_info: PostDispatchInfo {
 					// No weight is refunded
-					actual_weight: Some(info.call_weight),
+					actual_weight: None,
 					pays_fee: Pays::Yes,
 				},
 				error: DispatchError::Other("The cake is a lie."),
@@ -359,6 +368,20 @@ fn as_derivative_handles_weight_refund() {
 				error: DispatchError::Other("The cake is a lie."),
 			}
 		);
+	});
+}
+
+#[test]
+fn nested_as_derivative_does_not_weigh_inner_call_on_dispatch() {
+	new_test_ext().execute_with(|| {
+		let mut call = RuntimeCall::Example(ExampleCall::weighed {});
+		for index in 0..8 {
+			call = RuntimeCall::Utility(UtilityCall::as_derivative { index, call: Box::new(call) });
+		}
+		example::WEIGHED.with(|c| c.take());
+
+		assert_ok!(call.dispatch(RuntimeOrigin::signed(1)));
+		assert_eq!(example::WEIGHED.with(|c| c.take()), 0);
 	});
 }
 

@@ -66,6 +66,7 @@ use frame_support::{
 		DispatchClass::{Normal, Operational},
 		GetDispatchInfo, PostDispatchInfo,
 	},
+	encoded_call::{self, CALL_INDICES_LEN},
 	traits::{IsSubType, OriginTrait, UnfilteredDispatchable},
 };
 use sp_core::TypeId;
@@ -253,7 +254,12 @@ pub mod pallet {
 		/// The dispatch origin for this call must be _Signed_.
 		#[pallet::call_index(1)]
 		#[pallet::weight({
-			let dispatch_info = call.get_dispatch_info();
+			let dispatch_info = encoded_call::with_nested_call(
+				call,
+				CALL_INDICES_LEN + index.encoded_size(),
+				0,
+				|call| call.get_dispatch_info(),
+			);
 			(
 				T::WeightInfo::as_derivative()
 					// AccountData for inner call origin accountdata.
@@ -271,19 +277,26 @@ pub mod pallet {
 			let who = ensure_signed(origin.clone())?;
 			let pseudonym = derivative_account_id(who, index);
 			origin.set_caller_from(frame_system::RawOrigin::Signed(pseudonym));
-			let info = call.get_dispatch_info();
-			let result = call.dispatch(origin);
+			let result = encoded_call::with_nested_call(
+				call,
+				CALL_INDICES_LEN + index.encoded_size(),
+				0,
+				|call| call.dispatch(origin),
+			);
 			// Always take into account the base weight of this call.
-			let mut weight = T::WeightInfo::as_derivative()
+			let base_weight = T::WeightInfo::as_derivative()
 				.saturating_add(T::DbWeight::get().reads_writes(1, 1));
-			// Add the real weight of the dispatch.
-			weight = weight.saturating_add(extract_actual_weight(&result, &info));
+			// Without an actual weight of the dispatch, the pre-dispatch weight of this call is
+			// its actual weight. This avoids weighing the inner call again.
+			let post_info = |inner: PostDispatchInfo| -> PostDispatchInfo {
+				inner.actual_weight.map(|weight| base_weight.saturating_add(weight)).into()
+			};
 			result
 				.map_err(|mut err| {
-					err.post_info = Some(weight).into();
+					err.post_info = post_info(err.post_info);
 					err
 				})
-				.map(|_| Some(weight).into())
+				.map(post_info)
 		}
 
 		/// Send a batch of dispatch calls and atomically execute them.
@@ -360,7 +373,12 @@ pub mod pallet {
 		/// - O(1).
 		#[pallet::call_index(3)]
 		#[pallet::weight({
-			let dispatch_info = call.get_dispatch_info();
+			let dispatch_info = encoded_call::with_nested_call(
+				call,
+				CALL_INDICES_LEN + as_origin.encoded_size(),
+				0,
+				|call| call.get_dispatch_info(),
+			);
 			(
 				T::WeightInfo::dispatch_as()
 					.saturating_add(dispatch_info.call_weight),
@@ -451,7 +469,15 @@ pub mod pallet {
 		///
 		/// The dispatch origin for this call must be _Root_.
 		#[pallet::call_index(5)]
-		#[pallet::weight((*weight, call.get_dispatch_info().class))]
+		#[pallet::weight((
+			*weight,
+			encoded_call::with_nested_call(
+				call,
+				CALL_INDICES_LEN,
+				weight.encoded_size(),
+				|call| call.get_dispatch_info().class,
+			),
+		))]
 		pub fn with_weight(
 			origin: OriginFor<T>,
 			call: Box<<T as Config>::RuntimeCall>,
@@ -563,7 +589,12 @@ pub mod pallet {
 		/// The dispatch origin for this call must be _Root_.
 		#[pallet::call_index(7)]
 		#[pallet::weight({
-			let dispatch_info = call.get_dispatch_info();
+			let dispatch_info = encoded_call::with_nested_call(
+				call,
+				CALL_INDICES_LEN + as_origin.encoded_size(),
+				0,
+				|call| call.get_dispatch_info(),
+			);
 			(
 				T::WeightInfo::dispatch_as_fallible()
 					.saturating_add(dispatch_info.call_weight),

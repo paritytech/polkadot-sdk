@@ -69,12 +69,48 @@ pub mod reentrancy_mock {
 	}
 }
 
+// Mock pallet whose call argument counts how often it is encoded.
+#[frame::pallet(dev_mode)]
+pub mod encode_counter {
+	use frame::prelude::*;
+
+	thread_local! {
+		pub static ENCODED: core::cell::Cell<u32> = const { core::cell::Cell::new(0) };
+	}
+
+	#[derive(Clone, PartialEq, Eq, Debug, Decode, DecodeWithMemTracking, TypeInfo)]
+	pub struct Counted;
+
+	impl Encode for Counted {
+		fn encode_to<O: codec::Output + ?Sized>(&self, _: &mut O) {
+			ENCODED.with(|c| c.set(c.get() + 1));
+		}
+	}
+
+	#[pallet::pallet]
+	pub struct Pallet<T>(_);
+
+	#[pallet::config]
+	pub trait Config: frame_system::Config {}
+
+	#[pallet::call]
+	impl<T: Config> Pallet<T> {
+		#[pallet::call_index(0)]
+		pub fn count(origin: OriginFor<T>, counted: Counted) -> DispatchResult {
+			ensure_signed(origin)?;
+			let _ = counted;
+			Ok(())
+		}
+	}
+}
+
 construct_runtime!(
 	pub struct Test {
 		System: frame_system,
 		Balances: pallet_balances,
 		Multisig: pallet_multisig,
 		ReentrancyMock: reentrancy_mock,
+		EncodeCounter: encode_counter,
 	}
 );
 
@@ -98,6 +134,8 @@ impl Contains<RuntimeCall> for TestBaseCallFilter {
 		match *c {
 			RuntimeCall::Balances(_) => true,
 			RuntimeCall::ReentrancyMock(_) => true,
+			RuntimeCall::EncodeCounter(_) => true,
+			RuntimeCall::Multisig(Call::as_multi_threshold_1 { .. }) => true,
 			// Needed for benchmarking
 			RuntimeCall::System(frame_system::Call::remark { .. }) => true,
 			_ => false,
@@ -122,6 +160,8 @@ impl Config for Test {
 }
 
 impl reentrancy_mock::Config for Test {}
+
+impl encode_counter::Config for Test {}
 
 use pallet_balances::{Call as BalancesCall, Error as BalancesError};
 
@@ -1472,6 +1512,39 @@ fn poke_deposit_handles_insufficient_balance() {
 			Multisig::poke_deposit(RuntimeOrigin::signed(4), threshold, other_signatories, hash),
 			BalancesError::<Test, _>::InsufficientBalance
 		);
+	});
+}
+
+#[test]
+fn nested_as_multi_threshold_1_encodes_inner_call_once() {
+	new_test_ext().execute_with(|| {
+		let take_encoded = || encode_counter::ENCODED.with(|c| c.take());
+
+		let mut call = Box::new(RuntimeCall::EncodeCounter(encode_counter::Call::count {
+			counted: encode_counter::Counted,
+		}));
+		let mut expected = call.get_dispatch_info().call_weight;
+		for _ in 0..16 {
+			expected = <() as WeightInfo>::as_multi_threshold_1(call.encoded_size() as u32)
+				.saturating_add(
+					<<Test as frame_system::Config>::DbWeight as Get<
+						frame::deps::frame_support::weights::RuntimeDbWeight,
+					>>::get()
+					.reads_writes(1, 1),
+				)
+				.saturating_add(expected);
+			call = Box::new(RuntimeCall::Multisig(Call::as_multi_threshold_1 {
+				other_signatories: vec![2],
+				call,
+			}));
+		}
+		take_encoded();
+
+		assert_eq!(call.get_dispatch_info().call_weight, expected);
+		assert_eq!(take_encoded(), 1);
+
+		assert_ok!(call.dispatch(RuntimeOrigin::signed(1)));
+		assert_eq!(take_encoded(), 1);
 	});
 }
 

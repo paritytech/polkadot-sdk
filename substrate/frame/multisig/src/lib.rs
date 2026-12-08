@@ -51,6 +51,7 @@ pub mod weights;
 extern crate alloc;
 use alloc::{boxed::Box, vec, vec::Vec};
 use frame::{
+	deps::frame_support::encoded_call::{self, CALL_INDICES_LEN},
 	prelude::*,
 	traits::{Currency, ReservableCurrency},
 };
@@ -310,9 +311,14 @@ pub mod pallet {
 		/// O(Z + C) where Z is the length of the call and C its execution weight.
 		#[pallet::call_index(0)]
 		#[pallet::weight({
-			let dispatch_info = call.get_dispatch_info();
+			let (call_len, dispatch_info) = encoded_call::with_nested_call_encoded(
+				call,
+				CALL_INDICES_LEN + other_signatories.encoded_size(),
+				0,
+				|call, encoded| (encoded.len() as u32, call.get_dispatch_info()),
+			);
 			(
-				T::WeightInfo::as_multi_threshold_1(call.using_encoded(|c| c.len() as u32))
+				T::WeightInfo::as_multi_threshold_1(call_len)
 					// AccountData for inner call origin accountdata.
 					.saturating_add(T::DbWeight::get().reads_writes(1, 1))
 					.saturating_add(dispatch_info.call_weight),
@@ -329,12 +335,16 @@ pub mod pallet {
 			ensure!(!other_signatories.is_empty(), Error::<T>::TooFewSignatories);
 			let other_signatories_len = other_signatories.len();
 			ensure!(other_signatories_len < max_sigs, Error::<T>::TooManySignatories);
+			let call_offset = CALL_INDICES_LEN + other_signatories.encoded_size();
 			let signatories = Self::ensure_sorted_and_insert(other_signatories, who.clone())?;
 
 			let id = Self::multi_account_id(&signatories, 1);
 
-			let (call_len, call_hash) = call.using_encoded(|c| (c.len(), blake2_256(&c)));
-			let result = call.dispatch(RawOrigin::Signed(id.clone()).into());
+			let (call_len, call_hash, result) =
+				encoded_call::with_nested_call_encoded(call, call_offset, 0, |call, encoded| {
+					let result = call.dispatch(RawOrigin::Signed(id.clone()).into());
+					(encoded.len(), blake2_256(encoded), result)
+				});
 
 			Self::deposit_event(Event::MultisigExecuted {
 				approving: who,
@@ -410,7 +420,15 @@ pub mod pallet {
 		#[pallet::call_index(1)]
 		#[pallet::weight({
 			let s = other_signatories.len() as u32;
-			let z = call.using_encoded(|d| d.len()) as u32;
+			let z = encoded_call::with_nested_call_encoded(
+				call,
+				CALL_INDICES_LEN +
+					threshold.encoded_size() +
+					other_signatories.encoded_size() +
+					maybe_timepoint.encoded_size(),
+				max_weight.encoded_size(),
+				|_, encoded| encoded.len() as u32,
+			);
 
 			T::WeightInfo::as_multi_create(s, z)
 			.max(T::WeightInfo::as_multi_approve(s, z))
