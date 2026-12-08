@@ -431,6 +431,35 @@ fn a_bundle_lifts_to_a_newer_root_with_a_skip_proof_between_reads() {
 }
 
 #[test]
+fn a_skip_proof_that_failed_at_import_is_fetched_by_a_later_round() {
+	let sender = Sender::new();
+	let root1 =
+		sender.author(vec![(channel(US), payloads(1, 3)), (ack(US), vec![register(0).encode()])]);
+	let receiver = receiver(&sender, Budget::default());
+	let mut chain = Chain::default();
+	block_on(receiver.on_root(source(), root1, &chain.wants()));
+	let first = chain.block(&receiver);
+
+	let root2 = sender.author(vec![
+		(channel(US), payloads(2, 2)),
+		(ack(US), (1..=3).map(|i| register(i).encode()).collect()),
+	]);
+	block_on(receiver.on_root(source(), root2, &chain.wants()));
+	// The skip proof's first page, from where the first read ended, fails once at import.
+	*sender.refuse_range_once_at.lock() = Some(MessagePosition(1));
+	let second = chain.block(&receiver);
+	assert_eq!(chain.read_at, Some(3), "two leaves skipped");
+	assert!(sender.refuse_range_once_at.lock().is_none(), "the skip proof fetch failed");
+	let bundle = [first, second];
+	assert!(receiver.assemble_newest(&bundle, &BTreeMap::from([(source(), root2)])).is_err());
+
+	// The peer is back. A later round under the same root, with no restart or reimport, lets
+	// the same bundle assemble.
+	block_on(receiver.on_root(source(), root2, &chain.wants()));
+	assert_requires(&receiver, &bundle, root2);
+}
+
+#[test]
 fn skip_proofs_verify_from_the_peaks_and_the_leaves() {
 	let all = payloads(5, 40);
 	let leaves: Vec<_> = all.iter().map(|p| leaf_hash(p)).collect();
