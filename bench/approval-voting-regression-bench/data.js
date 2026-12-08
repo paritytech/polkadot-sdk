@@ -1,107 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796721267693,
+  "lastUpdate": 1796724607329,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "approval-voting-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "nasihudeen04@gmail.com",
-            "name": "Nasihudeen Jimoh",
-            "username": "Kanasjnr"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "e280d34752097ec61112bef06d10ba24306e8aa4",
-          "message": "Remove deprecated match_type macro from frame-support (#12249)\n\n# Description\n\nRemoves deprecated `frame_support::match_type!` as part of #11561.\n\n`match_type!` was a thin alias for `match_types!` with no remaining\nusage in this repository.\n\n## Integration\n\n```diff\n- frame_support::match_type! { ... }\n+ frame_support::match_types! { ... }\n```\n\nReview Notes\nSingle-file change: substrate/frame/support/src/traits/members.rs\nVerified no in-repo references before removal\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Bastian Köcher <git@kchr.de>",
-          "timestamp": "2026-06-04T20:20:23Z",
-          "tree_id": "c07e11b74bb3205b6ea8f3a895a8a88f0ded2f20",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/e280d34752097ec61112bef06d10ba24306e8aa4"
-        },
-        "date": 1780611763416,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 52936.09999999999,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 63620.31,
-            "unit": "KiB"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-2",
-            "value": 2.833884645220001,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-1",
-            "value": 2.7355858879699984,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution",
-            "value": 0.00002212032,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-3",
-            "value": 2.780193436020002,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-gather-signatures",
-            "value": 0.00534375498,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
-            "value": 0.8638759505999282,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel",
-            "value": 14.529146512639922,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting/test-environment",
-            "value": 0.000020083160000000002,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-0",
-            "value": 2.8247564867599992,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting",
-            "value": 0.000020083160000000002,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 4.460049873752722,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution/test-environment",
-            "value": 0.00002212032,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-db",
-            "value": 2.485506351089997,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -49499,6 +49400,105 @@ window.BENCHMARK_DATA = {
           {
             "name": "approval-voting-parallel/approval-voting-parallel-0",
             "value": 2.7074922811000013,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "11329616+Klapeyron@users.noreply.github.com",
+            "name": "Tomasz",
+            "username": "Klapeyron"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "d45d52119e2cb7b7b4a93c9e7af313dfc31ce82a",
+          "message": "fix(sc-consensus-babe): keep the seal on headers used for equivocation reports (#13693)\n\n# Description\n\nFixes #13331.\n\nSince #9147, BABE equivocation detection runs in\n`BabeBlockImport::check_inherents_and_equivocations`, after\n`BabeVerifier::verify` has moved the seal from `block.header` into\n`block.post_digests`. The header kept for detection, and so both headers\nof every `EquivocationProof`, have no seal.\n`sp_consensus_babe::check_equivocation_proof` pops the last digest item\nas the seal, so every `report_equivocation_unsigned` fails with\n`InvalidEquivocationProof` and BABE equivocations cannot be punished.\n\nThis builds the proof from `block.post_header()`, the header as the\nblock is stored.\n\nAn alternative fix is open in #13500, but it has been blocked on the CLA\nsince October.\n\n## Integration\n\nNo API changes and no runtime change. Nodes with this fix submit BABE\nequivocation reports that the runtime accepts. Equivocations detected\nbefore upgrading the node are not resubmitted.\n\n## Review Notes\n\nThe functional change is one line in\n`check_inherents_and_equivocations`:\n\n```diff\n+\t\tlet header = block.post_header();\n \t\tif let Err(err) = self\n-\t\t\t.check_and_report_equivocation(slot_now, slot, &block.header, &author, &block.origin)\n+\t\t\t.check_and_report_equivocation(slot_now, slot, &header, &author, &block.origin)\n```\n\n`equivocation_detection_keeps_the_sealed_header` imports a block through\n`BabeBlockImport` and reads back, through\n`sc_consensus_slots::check_equivocation`, the header import kept for\nthat slot. It must equal the block stored by the client, seal included.\nWithout the fix the kept header has no seal and the test fails.\n\nThis also affects `stable2609`; a backport would be appreciated.\n\n# Checklist\n\n* [x] My PR includes a detailed description as outlined in the\n\"Description\" and its two subsections above.\n* [ ] My PR follows the [labeling\nrequirements](https://github.com/paritytech/polkadot-sdk/blob/master/docs/contributor/CONTRIBUTING.md#Process)\nof this project (at minimum one label for `T` required)\n    * External contributors: Use `/cmd label <label-name>` to add labels\n* [ ] I have made corresponding changes to the documentation (if\napplicable)\n* [x] I have added tests that prove my fix is effective or that my\nfeature works (if applicable)\n\n---------\n\nSigned-off-by: Tomasz Bartos <tomasz.bartos@shielded.io>",
+          "timestamp": "2026-12-08T08:31:29Z",
+          "tree_id": "9e527ae08d56ade8b79b270e37373b26da7d826a",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/d45d52119e2cb7b7b4a93c9e7af313dfc31ce82a"
+        },
+        "date": 1796724572675,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 52937.5,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 63561.07000000001,
+            "unit": "KiB"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-db",
+            "value": 2.339146841289999,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
+            "value": 0.7810495282999826,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-gather-signatures",
+            "value": 0.00543501538,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-1",
+            "value": 2.6984736253499992,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 4.666820930622961,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-2",
+            "value": 2.748327562069999,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting",
+            "value": 0.00001714433,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel",
+            "value": 14.029357734569981,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-3",
+            "value": 2.7151346407499988,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting/test-environment",
+            "value": 0.00001714433,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution/test-environment",
+            "value": 0.000018873249999999998,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-0",
+            "value": 2.7417905214300005,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution",
+            "value": 0.000018873249999999998,
             "unit": "seconds"
           }
         ]
