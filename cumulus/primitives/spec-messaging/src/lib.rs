@@ -21,15 +21,13 @@
 //! that each receiver's `Requires` matches a sender's `Provides`.
 //!
 //! The relay-visible types (`StreamsRoot`, `RequiresSet`) are in `polkadot-primitives`. This crate
-//! has the parachain-side types and the off-chain wire format.
+//! has the parachain-side types for queue origins, commitments and lift verification.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
 extern crate alloc;
 
 pub mod channel;
-pub mod fetch;
-pub mod inherent;
 pub mod lift;
 pub mod mmr;
 pub mod stream;
@@ -42,17 +40,7 @@ mod conformance_vectors;
 #[cfg(test)]
 mod test_utils;
 
-pub use channel::{
-	AppliedRegister, BroadcastId, ChannelMessage, InChannelId, InChannelState, OpenSession,
-	OutChannelId, OutChannelState, Register, RegisterStatus, SessionParams,
-};
-pub use fetch::{
-	verify_channel_messages, verify_messages, FetchError, FetchResponse, MessagesRequest,
-	MessagesResponse, VerifyError, MAX_MESSAGES_PER_RESPONSE, MAX_SPECULATIVE_MESSAGE_LEN,
-};
-pub use inherent::{
-	ConsumedStreams, LossyRead, MessagingInherentData, Payload, INHERENT_IDENTIFIER,
-};
+pub use channel::InboundQueueId;
 pub use lift::{
 	build_requires, build_requires_entry, stitch, ConsumptionRecord, Interval, LiftError,
 	LiftsBySource, RequiresLift, SourceStreams,
@@ -61,7 +49,7 @@ pub use mmr::{
 	leaf_hash, leaf_hash_with_version, FrontierFull, MessagePosition, MmrExtensionProof,
 	MmrFrontier, MmrRoot, ProofError,
 };
-pub use stream::{PrivateKind, StreamId, STREAM_ID_LEN};
+pub use stream::{StreamId, STREAM_ID_LEN};
 pub use streams_root::{
 	InnerNode, NodeKey, NodeLookup, NodeStore, StreamProof, StreamsRoot, StreamsTree, TreeChild,
 	TreeError, TreeRootEntry,
