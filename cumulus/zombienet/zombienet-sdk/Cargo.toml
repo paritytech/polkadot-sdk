@@ -15,7 +15,7 @@ log = { workspace = true }
 polkadot-primitives = { workspace = true, default-features = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tokio = { workspace = true, features = ["rt-multi-thread"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "signal"] }
 futures = { workspace = true }
 zombienet-sdk = { workspace = true }
 zombienet-orchestrator = { workspace = true }
@@ -37,6 +37,8 @@ sc-executor = { workspace = true, default-features = true }
 sc-executor-common = { workspace = true, default-features = true }
 frame-support = { workspace = true }
 cumulus-primitives-core = { workspace = true }
+cumulus-primitives-spec-messaging = { workspace = true, default-features = true }
+cumulus-primitives-spec-messaging-protocol = { workspace = true, default-features = true }
 cumulus-test-runtime = { workspace = true }
 sp-runtime = { workspace = true, default-features = true }
 sp-transaction-storage-proof = { workspace = true, default-features = true }
@@ -54,6 +56,9 @@ hex = { workspace = true, default-features = true }
 multihash = { workspace = true, default-features = true }
 tempfile = { workspace = true }
 thiserror = { workspace = true }
+
+[dev-dependencies]
+cumulus-pallet-spec-messaging = { workspace = true, default-features = true }
 
 [features]
 zombie-ci = []

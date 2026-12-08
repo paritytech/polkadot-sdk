@@ -1,0 +1,45 @@
+title: Integrate speculative messaging across the parachain runtime and node
+doc:
+- audience: Runtime Dev
+  description: |-
+    The messaging pallet manages single-use lanes and provides the consumption record for PVF
+    verification. Penpal wires sibling XCM through the pallet and a shared queue per sender and
+    domain. Accept a lane only after the deployed relay runtime checks Requires against Provides.
+    The channel, inherent, fetch and runtime API types live in the spec-messaging protocol crate.
+- audience: Node Operator
+  description: |-
+    Enable the archive and fetch service with --enable-spec-msg and configure source peers with
+    --spec-msg-peer. A collator fetches messages in the background and attaches proofs for what
+    the runtime consumed. The Zombienet fixtures cover sibling XCM delivery and relay forks under
+    V3 scheduling.
+crates:
+- name: bridge-hub-common
+  bump: major
+- name: cumulus-client-collator
+  bump: major
+- name: cumulus-client-consensus-aura
+  bump: major
+- name: cumulus-client-spec-msg
+  bump: minor
+- name: cumulus-pallet-parachain-system
+  bump: none
+- name: cumulus-pallet-spec-messaging
+  bump: minor
+- name: cumulus-primitives-core
+  bump: major
+- name: cumulus-primitives-spec-messaging
+  bump: major
+- name: cumulus-primitives-spec-messaging-protocol
+  bump: minor
+- name: frame-benchmarking-cli
+  bump: none
+- name: parachains-common
+  bump: minor
+- name: penpal-runtime
+  bump: major
+- name: polkadot-omni-node-lib
+  bump: major
+- name: polkadot-sdk
+  bump: minor
+- name: xcm-emulator
+  bump: minor
