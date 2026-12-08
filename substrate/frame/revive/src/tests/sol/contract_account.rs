@@ -73,7 +73,7 @@ use frame_support::{
 };
 use pallet_revive_fixtures::{
 	AccountHolder, AccountHolderFactory, ConstructorCalls, ConstructorCallsFactory, FixtureType,
-	compile_module_with_type,
+	Terminate, compile_module_with_type,
 };
 use pallet_revive_uapi::{SYSTEM_PRECOMPILE_ADDR, precompiles::system::ISystem};
 use pretty_assertions::assert_eq;
@@ -2272,17 +2272,26 @@ fn ed_top_up_weight() -> Weight {
 	top_up
 }
 
-/// The weight a call of `to` with `value` consumes while the account of `to` does not hold the
-/// ED, and the weight the same call consumes once the account holds it. The first call is rolled
-/// back, then CHARLIE gives the account its ED.
-fn weight_without_and_with_ed(to: H160, value: u128) -> (Weight, Weight) {
+/// The weight a successful call of `to` with `data` and `value` consumes while the account of
+/// `receiver` does not hold the ED, and the weight the same call consumes once that account holds
+/// it. The first call is rolled back, then CHARLIE gives the account its ED.
+fn weight_without_and_with_ed(
+	to: H160,
+	data: Vec<u8>,
+	value: u128,
+	receiver: &H160,
+) -> (Weight, Weight) {
 	let call = || {
-		let result = builder::bare_call(to).native_value(value).build();
+		let result = builder::bare_call(to).data(data.clone()).native_value(value).build();
 		assert!(!result.result.unwrap().did_revert());
 		result.weight_consumed
 	};
 	let without_ed = without_commit(call);
-	assert_ok!(Balances::transfer_allow_death(RuntimeOrigin::signed(CHARLIE), account_of(&to), ED));
+	assert_ok!(Balances::transfer_allow_death(
+		RuntimeOrigin::signed(CHARLIE),
+		account_of(receiver),
+		ED
+	));
 	(without_ed, call())
 }
 
@@ -2299,7 +2308,7 @@ fn value_call_to_a_contract_without_the_ed_is_charged_the_weight_of_paying_it(
 		let code = holder_code(fixture_type);
 		let Contract { addr, .. } = deploy_without_native_balance(code);
 
-		let (without_ed, with_ed) = weight_without_and_with_ed(addr, value);
+		let (without_ed, with_ed) = weight_without_and_with_ed(addr, vec![], value, &addr);
 
 		let top_up = if value == 0 { Weight::zero() } else { ed_top_up_weight() };
 		assert_eq!(without_ed, with_ed.saturating_add(top_up));
@@ -2315,7 +2324,7 @@ fn value_transfer_that_creates_an_account_is_charged_the_weight_of_paying_the_ed
 		let to = H160::repeat_byte(0x42);
 		assert_eq!(refs(&account_of(&to)), NO_REFS);
 
-		let (without_ed, with_ed) = weight_without_and_with_ed(to, 7);
+		let (without_ed, with_ed) = weight_without_and_with_ed(to, vec![], 7, &to);
 
 		assert_eq!(without_ed, with_ed.saturating_add(ed_top_up_weight()));
 		assert_eq!(Balances::free_balance(&account_of(&to)), ED + 7);
@@ -2522,6 +2531,131 @@ fn ethereum_value_call_without_weight_for_paying_the_ed_pays_nothing(fixture_typ
 		fund();
 		assert!(!eth_value_call(addr, VALUE, weight_limit).result.unwrap().did_revert());
 		assert_eq!(evm_balance(&addr), VALUE);
+	});
+}
+
+/// `Terminate.METHOD_PRECOMPILE`: the contract calls `terminate` on the `System` pre-compile.
+const TERMINATE_BY_PRECOMPILE: u8 = 0;
+/// `Terminate.METHOD_SYSCALL`: the contract runs `SELFDESTRUCT`, which Resolc compiles to the
+/// `terminate` syscall.
+const TERMINATE_BY_SELFDESTRUCT: u8 = 2;
+
+/// Deploy a `Terminate` contract from ALICE with `value`, and return it with the input that
+/// makes it terminate with `method` and send its balance to `beneficiary`.
+fn deploy_terminate(
+	fixture_type: FixtureType,
+	value: u128,
+	method: u8,
+	beneficiary: &H160,
+) -> (Contract<Test>, Vec<u8>) {
+	let (code, _) = compile_module_with_type("Terminate", fixture_type).unwrap();
+	let contract = builder::bare_instantiate(Code::Upload(code))
+		.native_value(value)
+		.constructor_data(
+			Terminate::constructorCall { skip: true, method, beneficiary: beneficiary.0.into() }
+				.abi_encode(),
+		)
+		.build_and_unwrap_contract();
+	let data = Terminate::terminateCall { method, beneficiary: beneficiary.0.into() }.abi_encode();
+	(contract, data)
+}
+
+/// A contract that terminates and sends its balance to an account without the ED is charged the
+/// weight of paying the ED on top of the weight the same termination consumes once the account
+/// holds it. This holds for `SELFDESTRUCT`, the `terminate` syscall and the `terminate` function
+/// of the `System` pre-compile. A contract without balance sends nothing and is charged nothing
+/// for it. The contract was created in an earlier transaction, so it is not deleted.
+#[test_matrix(
+	[FixtureType::Solc, FixtureType::Resolc],
+	[TERMINATE_BY_PRECOMPILE, TERMINATE_BY_SELFDESTRUCT],
+	[0, 7]
+)]
+fn termination_that_pays_the_ed_of_the_beneficiary_is_charged_the_weight_of_paying_it(
+	fixture_type: FixtureType,
+	method: u8,
+	balance: u128,
+) {
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let beneficiary = H160::repeat_byte(0x42);
+		let (Contract { addr, .. }, data) =
+			deploy_terminate(fixture_type, balance, method, &beneficiary);
+
+		let (without_ed, with_ed) = weight_without_and_with_ed(addr, data, 0, &beneficiary);
+
+		let top_up = if balance == 0 { Weight::zero() } else { ed_top_up_weight() };
+		assert_eq!(without_ed, with_ed.saturating_add(top_up));
+		assert!(get_contract_checked(&addr).is_some());
+		assert_eq!(evm_balance(&addr), 0);
+		assert_eq!(Balances::free_balance(&account_of(&beneficiary)), ED + balance);
+	});
+}
+
+/// A termination whose weight limit covers the termination with a beneficiary that holds the ED,
+/// but not the weight of paying the ED, fails with a beneficiary without the ED. The balance of
+/// the contract stays, the beneficiary is not created and the origin pays no ED. `SELFDESTRUCT`
+/// and the `terminate` syscall fail the call with `OutOfGas`. The pre-compile fails its own
+/// frame, and the contract reverts when it sees the failed call. The same limit suffices once the
+/// beneficiary holds the ED. The contract was created in an earlier transaction, so it is not
+/// deleted either way.
+#[test_matrix(
+	[FixtureType::Solc, FixtureType::Resolc],
+	[TERMINATE_BY_PRECOMPILE, TERMINATE_BY_SELFDESTRUCT]
+)]
+fn termination_without_weight_for_paying_the_ed_pays_nothing(
+	fixture_type: FixtureType,
+	method: u8,
+) {
+	const BALANCE: u128 = 7;
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let beneficiary = H160::repeat_byte(0x42);
+		let beneficiary_account = account_of(&beneficiary);
+		let (Contract { addr, account_id: account }, data) =
+			deploy_terminate(fixture_type, BALANCE, method, &beneficiary);
+		let terminate = |weight_limit| {
+			builder::bare_call(addr)
+				.data(data.clone())
+				.transaction_limits(TransactionLimits::WeightAndDeposit {
+					weight_limit,
+					deposit_limit: <BalanceOf<Test>>::MAX,
+				})
+				.build()
+				.result
+		};
+		let fund = || {
+			assert_ok!(Balances::transfer_allow_death(
+				RuntimeOrigin::signed(CHARLIE),
+				beneficiary_account.clone(),
+				ED
+			));
+		};
+		let weight_limit = without_commit(|| {
+			fund();
+			builder::bare_call(addr).data(data.clone()).build().weight_required
+		});
+		assert!(weight_limit.ref_time() < WEIGHT_LIMIT.ref_time());
+		let issuance_before = issuance();
+		let alice_before = get_balance(&ALICE);
+
+		let result = terminate(weight_limit);
+
+		if method == TERMINATE_BY_SELFDESTRUCT {
+			assert_err!(result, Error::<Test>::OutOfGas);
+		} else {
+			assert!(result.unwrap().did_revert());
+		}
+		assert!(get_contract_checked(&addr).is_some());
+		assert_eq!(evm_balance(&addr), BALANCE);
+		assert_eq!(Balances::free_balance(&account), ED + BALANCE);
+		assert!(!System::account_exists(&beneficiary_account));
+		assert_eq!(get_balance(&ALICE), alice_before, "the origin pays nothing");
+		assert_eq!(issuance(), issuance_before);
+
+		fund();
+		assert!(!terminate(weight_limit).unwrap().did_revert());
+		assert_eq!(evm_balance(&addr), 0);
+		assert_eq!(Balances::free_balance(&beneficiary_account), ED + BALANCE);
 	});
 }
 

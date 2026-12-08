@@ -2043,8 +2043,10 @@ where
 	///
 	/// If `charge_top_up_weight` is set, the weight of paying the ED
 	/// ([`RuntimeCosts::ExistentialDepositTopUp`]) is charged on `meter` before the ED is paid.
-	/// A first frame that calls sets it: no other weight it pays covers the ED. Instantiation
-	/// weights contain the ED. If the charge fails, nothing is paid and nothing is transferred.
+	/// A first frame that calls sets it, and so does the termination of a contract for the
+	/// balance it sends right away: no other weight they pay covers the ED. Instantiation weights
+	/// contain the ED, and so does `seal_terminate_logic` for the balance sent at the end of the
+	/// call stack. If the charge fails, nothing is paid and nothing is transferred.
 	///
 	/// Returns whether the origin paid the ED of `to`. The caller records it in
 	/// [`Frame::ed_paid_by_origin`] when `meter` is the meter of a frame.
@@ -2596,7 +2598,7 @@ where
 			Preservation::Preserve,
 			&mut frame.frame_meter,
 			self.exec_config,
-			false,
+			true,
 		)? {
 			frame.ed_paid_by_origin.insert(beneficiary.clone());
 		}
@@ -3156,7 +3158,7 @@ where
 			Preservation::Preserve,
 			&mut frame.frame_meter,
 			&self.exec_config,
-			false,
+			true,
 		)? {
 			frame.ed_paid_by_origin.insert(beneficiary.clone());
 		}

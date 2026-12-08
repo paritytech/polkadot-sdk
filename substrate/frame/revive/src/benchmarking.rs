@@ -2342,13 +2342,21 @@ mod benchmarks {
 
 	/// Benchmark the ocst of terminating a contract.
 	///
+	/// The contract sends its balance to a beneficiary that holds its existential deposit. Paying
+	/// the existential deposit of a beneficiary that does not hold it is charged separately, see
+	/// `RuntimeCosts::ExistentialDepositTopUp`.
+	///
 	/// `r`: whether the old code will be removed as a result of this operation. (1: yes, 0: no)
 	#[benchmark(pov_mode = Measured)]
 	fn seal_terminate(r: Linear<0, 1>) -> Result<(), BenchmarkError> {
 		let delete_code = r == 1;
-		let beneficiary = account::<T::AccountId>("beneficiary", 0, 0);
+		let beneficiary = H160([0xbe; 20]);
+		let beneficiary_account = T::AddressMapper::to_account_id(&beneficiary);
+		let ed = Pallet::<T>::min_balance();
+		T::Currency::set_balance(&beneficiary_account, ed);
 
-		build_runtime!(runtime, instance, memory: [beneficiary.encode(),]);
+		build_runtime!(runtime, instance, memory: [beneficiary.as_bytes().to_vec(),]);
+		instance.set_balance(ed + ed);
 		let code_hash = instance.info()?.code_hash;
 
 		// Increment the refcount of the code hash so that it does not get deleted
@@ -2364,6 +2372,11 @@ mod benchmarks {
 		}
 
 		assert!(matches!(result, Err(crate::vm::pvm::TrapReason::Termination)));
+		assert_eq!(
+			T::Currency::balance(&beneficiary_account),
+			ed + ed,
+			"the beneficiary receives the balance of the contract and no existential deposit",
+		);
 
 		Ok(())
 	}
