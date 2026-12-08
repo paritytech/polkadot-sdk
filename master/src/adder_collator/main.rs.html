@@ -253,45 +253,46 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#103 id=103 data-nosnippet>103</a>						collator_protocol_hold_off: <span class="prelude-val">None</span>,
 <a href=#104 id=104 data-nosnippet>104</a>						experimental_collator_protocol: <span class="bool-val">false</span>,
 <a href=#105 id=105 data-nosnippet>105</a>						collator_reputation_persist_interval: <span class="prelude-val">None</span>,
-<a href=#106 id=106 data-nosnippet>106</a>					},
-<a href=#107 id=107 data-nosnippet>107</a>				)
-<a href=#108 id=108 data-nosnippet>108</a>				.map_err(|e| e.to_string())<span class="question-mark">?</span>;
-<a href=#109 id=109 data-nosnippet>109</a>				<span class="kw">let </span><span class="kw-2">mut </span>overseer_handle = full_node
-<a href=#110 id=110 data-nosnippet>110</a>					.overseer_handle
-<a href=#111 id=111 data-nosnippet>111</a>					.expect(<span class="string">"Overseer handle should be initialized for collators"</span>);
-<a href=#112 id=112 data-nosnippet>112</a>
-<a href=#113 id=113 data-nosnippet>113</a>				<span class="kw">let </span>genesis_head_hex =
-<a href=#114 id=114 data-nosnippet>114</a>					<span class="macro">format!</span>(<span class="string">"0x{:?}"</span>, HexDisplay::from(<span class="kw-2">&amp;</span>collator.genesis_head()));
-<a href=#115 id=115 data-nosnippet>115</a>				<span class="kw">let </span>validation_code_hex =
-<a href=#116 id=116 data-nosnippet>116</a>					<span class="macro">format!</span>(<span class="string">"0x{:?}"</span>, HexDisplay::from(<span class="kw-2">&amp;</span>collator.validation_code()));
-<a href=#117 id=117 data-nosnippet>117</a>
-<a href=#118 id=118 data-nosnippet>118</a>				<span class="kw">let </span>para_id = cli.run.parachain_id.map(ParaId::from).unwrap_or(DEFAULT_PARA_ID);
-<a href=#119 id=119 data-nosnippet>119</a>
-<a href=#120 id=120 data-nosnippet>120</a>				<span class="macro">log::info!</span>(<span class="string">"Running adder collator for parachain id: {}"</span>, para_id);
-<a href=#121 id=121 data-nosnippet>121</a>				<span class="macro">log::info!</span>(<span class="string">"Genesis state: {}"</span>, genesis_head_hex);
-<a href=#122 id=122 data-nosnippet>122</a>				<span class="macro">log::info!</span>(<span class="string">"Validation code: {}"</span>, validation_code_hex);
-<a href=#123 id=123 data-nosnippet>123</a>
-<a href=#124 id=124 data-nosnippet>124</a>				<span class="kw">let </span>config = CollationGenerationConfig {
-<a href=#125 id=125 data-nosnippet>125</a>					key: collator.collator_key(),
-<a href=#126 id=126 data-nosnippet>126</a>					collator: <span class="prelude-val">Some</span>(
-<a href=#127 id=127 data-nosnippet>127</a>						collator.create_collation_function(full_node.task_manager.spawn_handle()),
-<a href=#128 id=128 data-nosnippet>128</a>					),
-<a href=#129 id=129 data-nosnippet>129</a>					para_id,
-<a href=#130 id=130 data-nosnippet>130</a>				};
-<a href=#131 id=131 data-nosnippet>131</a>				overseer_handle
-<a href=#132 id=132 data-nosnippet>132</a>					.send_msg(CollationGenerationMessage::Initialize(config), <span class="string">"Collator"</span>)
-<a href=#133 id=133 data-nosnippet>133</a>					.<span class="kw">await</span>;
-<a href=#134 id=134 data-nosnippet>134</a>
-<a href=#135 id=135 data-nosnippet>135</a>				overseer_handle
-<a href=#136 id=136 data-nosnippet>136</a>					.send_msg(CollatorProtocolMessage::CollateOn(para_id), <span class="string">"Collator"</span>)
-<a href=#137 id=137 data-nosnippet>137</a>					.<span class="kw">await</span>;
-<a href=#138 id=138 data-nosnippet>138</a>
-<a href=#139 id=139 data-nosnippet>139</a>				<span class="prelude-val">Ok</span>(full_node.task_manager)
-<a href=#140 id=140 data-nosnippet>140</a>			})
-<a href=#141 id=141 data-nosnippet>141</a>		},
-<a href=#142 id=142 data-nosnippet>142</a>	}<span class="question-mark">?</span>;
-<a href=#143 id=143 data-nosnippet>143</a>	<span class="prelude-val">Ok</span>(())
-<a href=#144 id=144 data-nosnippet>144</a>}
+<a href=#106 id=106 data-nosnippet>106</a>						enable_pvf_logging: <span class="bool-val">false</span>,
+<a href=#107 id=107 data-nosnippet>107</a>					},
+<a href=#108 id=108 data-nosnippet>108</a>				)
+<a href=#109 id=109 data-nosnippet>109</a>				.map_err(|e| e.to_string())<span class="question-mark">?</span>;
+<a href=#110 id=110 data-nosnippet>110</a>				<span class="kw">let </span><span class="kw-2">mut </span>overseer_handle = full_node
+<a href=#111 id=111 data-nosnippet>111</a>					.overseer_handle
+<a href=#112 id=112 data-nosnippet>112</a>					.expect(<span class="string">"Overseer handle should be initialized for collators"</span>);
+<a href=#113 id=113 data-nosnippet>113</a>
+<a href=#114 id=114 data-nosnippet>114</a>				<span class="kw">let </span>genesis_head_hex =
+<a href=#115 id=115 data-nosnippet>115</a>					<span class="macro">format!</span>(<span class="string">"0x{:?}"</span>, HexDisplay::from(<span class="kw-2">&amp;</span>collator.genesis_head()));
+<a href=#116 id=116 data-nosnippet>116</a>				<span class="kw">let </span>validation_code_hex =
+<a href=#117 id=117 data-nosnippet>117</a>					<span class="macro">format!</span>(<span class="string">"0x{:?}"</span>, HexDisplay::from(<span class="kw-2">&amp;</span>collator.validation_code()));
+<a href=#118 id=118 data-nosnippet>118</a>
+<a href=#119 id=119 data-nosnippet>119</a>				<span class="kw">let </span>para_id = cli.run.parachain_id.map(ParaId::from).unwrap_or(DEFAULT_PARA_ID);
+<a href=#120 id=120 data-nosnippet>120</a>
+<a href=#121 id=121 data-nosnippet>121</a>				<span class="macro">log::info!</span>(<span class="string">"Running adder collator for parachain id: {}"</span>, para_id);
+<a href=#122 id=122 data-nosnippet>122</a>				<span class="macro">log::info!</span>(<span class="string">"Genesis state: {}"</span>, genesis_head_hex);
+<a href=#123 id=123 data-nosnippet>123</a>				<span class="macro">log::info!</span>(<span class="string">"Validation code: {}"</span>, validation_code_hex);
+<a href=#124 id=124 data-nosnippet>124</a>
+<a href=#125 id=125 data-nosnippet>125</a>				<span class="kw">let </span>config = CollationGenerationConfig {
+<a href=#126 id=126 data-nosnippet>126</a>					key: collator.collator_key(),
+<a href=#127 id=127 data-nosnippet>127</a>					collator: <span class="prelude-val">Some</span>(
+<a href=#128 id=128 data-nosnippet>128</a>						collator.create_collation_function(full_node.task_manager.spawn_handle()),
+<a href=#129 id=129 data-nosnippet>129</a>					),
+<a href=#130 id=130 data-nosnippet>130</a>					para_id,
+<a href=#131 id=131 data-nosnippet>131</a>				};
+<a href=#132 id=132 data-nosnippet>132</a>				overseer_handle
+<a href=#133 id=133 data-nosnippet>133</a>					.send_msg(CollationGenerationMessage::Initialize(config), <span class="string">"Collator"</span>)
+<a href=#134 id=134 data-nosnippet>134</a>					.<span class="kw">await</span>;
+<a href=#135 id=135 data-nosnippet>135</a>
+<a href=#136 id=136 data-nosnippet>136</a>				overseer_handle
+<a href=#137 id=137 data-nosnippet>137</a>					.send_msg(CollatorProtocolMessage::CollateOn(para_id), <span class="string">"Collator"</span>)
+<a href=#138 id=138 data-nosnippet>138</a>					.<span class="kw">await</span>;
+<a href=#139 id=139 data-nosnippet>139</a>
+<a href=#140 id=140 data-nosnippet>140</a>				<span class="prelude-val">Ok</span>(full_node.task_manager)
+<a href=#141 id=141 data-nosnippet>141</a>			})
+<a href=#142 id=142 data-nosnippet>142</a>		},
+<a href=#143 id=143 data-nosnippet>143</a>	}<span class="question-mark">?</span>;
+<a href=#144 id=144 data-nosnippet>144</a>	<span class="prelude-val">Ok</span>(())
+<a href=#145 id=145 data-nosnippet>145</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

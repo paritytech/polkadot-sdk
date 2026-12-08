@@ -265,63 +265,64 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#115 id=115 data-nosnippet>115</a>						collator_protocol_hold_off: <span class="prelude-val">None</span>,
 <a href=#116 id=116 data-nosnippet>116</a>						experimental_collator_protocol: <span class="bool-val">false</span>,
 <a href=#117 id=117 data-nosnippet>117</a>						collator_reputation_persist_interval: <span class="prelude-val">None</span>,
-<a href=#118 id=118 data-nosnippet>118</a>					},
-<a href=#119 id=119 data-nosnippet>119</a>				)
-<a href=#120 id=120 data-nosnippet>120</a>				.map_err(|e| e.to_string())<span class="question-mark">?</span>;
-<a href=#121 id=121 data-nosnippet>121</a>				<span class="kw">let </span><span class="kw-2">mut </span>overseer_handle = full_node
-<a href=#122 id=122 data-nosnippet>122</a>					.overseer_handle
-<a href=#123 id=123 data-nosnippet>123</a>					.clone()
-<a href=#124 id=124 data-nosnippet>124</a>					.expect(<span class="string">"Overseer handle should be initialized for collators"</span>);
-<a href=#125 id=125 data-nosnippet>125</a>
-<a href=#126 id=126 data-nosnippet>126</a>				<span class="kw">let </span>genesis_head_hex =
-<a href=#127 id=127 data-nosnippet>127</a>					<span class="macro">format!</span>(<span class="string">"0x{:?}"</span>, HexDisplay::from(<span class="kw-2">&amp;</span>collator.genesis_head()));
-<a href=#128 id=128 data-nosnippet>128</a>				<span class="kw">let </span>validation_code_hex =
-<a href=#129 id=129 data-nosnippet>129</a>					<span class="macro">format!</span>(<span class="string">"0x{:?}"</span>, HexDisplay::from(<span class="kw-2">&amp;</span>collator.validation_code()));
-<a href=#130 id=130 data-nosnippet>130</a>
-<a href=#131 id=131 data-nosnippet>131</a>				<span class="kw">let </span>para_id = ParaId::from(cli.run.parachain_id);
-<a href=#132 id=132 data-nosnippet>132</a>
-<a href=#133 id=133 data-nosnippet>133</a>				<span class="macro">log::info!</span>(<span class="string">"Running `Undying` collator for parachain id: {}"</span>, para_id);
-<a href=#134 id=134 data-nosnippet>134</a>				<span class="macro">log::info!</span>(<span class="string">"Genesis state: {}"</span>, genesis_head_hex);
-<a href=#135 id=135 data-nosnippet>135</a>				<span class="macro">log::info!</span>(<span class="string">"Validation code: {}"</span>, validation_code_hex);
-<a href=#136 id=136 data-nosnippet>136</a>
-<a href=#137 id=137 data-nosnippet>137</a>				<span class="kw">let </span>config = CollationGenerationConfig {
-<a href=#138 id=138 data-nosnippet>138</a>					key: collator.collator_key(),
-<a href=#139 id=139 data-nosnippet>139</a>					<span class="comment">// If the collator is malicious, disable the collation function
-<a href=#140 id=140 data-nosnippet>140</a>					// (set to None) and manually handle collation submission later.
-<a href=#141 id=141 data-nosnippet>141</a>					</span>collator: <span class="kw">if </span>cli.run.malus_type == MalusType::None {
-<a href=#142 id=142 data-nosnippet>142</a>						<span class="prelude-val">Some</span>(
-<a href=#143 id=143 data-nosnippet>143</a>							collator
-<a href=#144 id=144 data-nosnippet>144</a>								.create_collation_function(full_node.task_manager.spawn_handle()),
-<a href=#145 id=145 data-nosnippet>145</a>						)
-<a href=#146 id=146 data-nosnippet>146</a>					} <span class="kw">else </span>{
-<a href=#147 id=147 data-nosnippet>147</a>						<span class="prelude-val">None
-<a href=#148 id=148 data-nosnippet>148</a>					</span>},
-<a href=#149 id=149 data-nosnippet>149</a>					para_id,
-<a href=#150 id=150 data-nosnippet>150</a>				};
-<a href=#151 id=151 data-nosnippet>151</a>				overseer_handle
-<a href=#152 id=152 data-nosnippet>152</a>					.send_msg(CollationGenerationMessage::Initialize(config), <span class="string">"Collator"</span>)
-<a href=#153 id=153 data-nosnippet>153</a>					.<span class="kw">await</span>;
-<a href=#154 id=154 data-nosnippet>154</a>
-<a href=#155 id=155 data-nosnippet>155</a>				overseer_handle
-<a href=#156 id=156 data-nosnippet>156</a>					.send_msg(CollatorProtocolMessage::CollateOn(para_id), <span class="string">"Collator"</span>)
-<a href=#157 id=157 data-nosnippet>157</a>					.<span class="kw">await</span>;
-<a href=#158 id=158 data-nosnippet>158</a>
-<a href=#159 id=159 data-nosnippet>159</a>				<span class="comment">// If the collator is configured to behave maliciously, simulate the specified
-<a href=#160 id=160 data-nosnippet>160</a>				// malicious behavior.
-<a href=#161 id=161 data-nosnippet>161</a>				</span><span class="kw">if </span>cli.run.malus_type == MalusType::DuplicateCollations {
-<a href=#162 id=162 data-nosnippet>162</a>					collator.send_same_collations_to_all_assigned_cores(
-<a href=#163 id=163 data-nosnippet>163</a>						<span class="kw-2">&amp;</span>full_node,
-<a href=#164 id=164 data-nosnippet>164</a>						overseer_handle,
-<a href=#165 id=165 data-nosnippet>165</a>						para_id,
-<a href=#166 id=166 data-nosnippet>166</a>					);
-<a href=#167 id=167 data-nosnippet>167</a>				}
-<a href=#168 id=168 data-nosnippet>168</a>
-<a href=#169 id=169 data-nosnippet>169</a>				<span class="prelude-val">Ok</span>(full_node.task_manager)
-<a href=#170 id=170 data-nosnippet>170</a>			})
-<a href=#171 id=171 data-nosnippet>171</a>		},
-<a href=#172 id=172 data-nosnippet>172</a>	}<span class="question-mark">?</span>;
-<a href=#173 id=173 data-nosnippet>173</a>	<span class="prelude-val">Ok</span>(())
-<a href=#174 id=174 data-nosnippet>174</a>}
+<a href=#118 id=118 data-nosnippet>118</a>						enable_pvf_logging: <span class="bool-val">false</span>,
+<a href=#119 id=119 data-nosnippet>119</a>					},
+<a href=#120 id=120 data-nosnippet>120</a>				)
+<a href=#121 id=121 data-nosnippet>121</a>				.map_err(|e| e.to_string())<span class="question-mark">?</span>;
+<a href=#122 id=122 data-nosnippet>122</a>				<span class="kw">let </span><span class="kw-2">mut </span>overseer_handle = full_node
+<a href=#123 id=123 data-nosnippet>123</a>					.overseer_handle
+<a href=#124 id=124 data-nosnippet>124</a>					.clone()
+<a href=#125 id=125 data-nosnippet>125</a>					.expect(<span class="string">"Overseer handle should be initialized for collators"</span>);
+<a href=#126 id=126 data-nosnippet>126</a>
+<a href=#127 id=127 data-nosnippet>127</a>				<span class="kw">let </span>genesis_head_hex =
+<a href=#128 id=128 data-nosnippet>128</a>					<span class="macro">format!</span>(<span class="string">"0x{:?}"</span>, HexDisplay::from(<span class="kw-2">&amp;</span>collator.genesis_head()));
+<a href=#129 id=129 data-nosnippet>129</a>				<span class="kw">let </span>validation_code_hex =
+<a href=#130 id=130 data-nosnippet>130</a>					<span class="macro">format!</span>(<span class="string">"0x{:?}"</span>, HexDisplay::from(<span class="kw-2">&amp;</span>collator.validation_code()));
+<a href=#131 id=131 data-nosnippet>131</a>
+<a href=#132 id=132 data-nosnippet>132</a>				<span class="kw">let </span>para_id = ParaId::from(cli.run.parachain_id);
+<a href=#133 id=133 data-nosnippet>133</a>
+<a href=#134 id=134 data-nosnippet>134</a>				<span class="macro">log::info!</span>(<span class="string">"Running `Undying` collator for parachain id: {}"</span>, para_id);
+<a href=#135 id=135 data-nosnippet>135</a>				<span class="macro">log::info!</span>(<span class="string">"Genesis state: {}"</span>, genesis_head_hex);
+<a href=#136 id=136 data-nosnippet>136</a>				<span class="macro">log::info!</span>(<span class="string">"Validation code: {}"</span>, validation_code_hex);
+<a href=#137 id=137 data-nosnippet>137</a>
+<a href=#138 id=138 data-nosnippet>138</a>				<span class="kw">let </span>config = CollationGenerationConfig {
+<a href=#139 id=139 data-nosnippet>139</a>					key: collator.collator_key(),
+<a href=#140 id=140 data-nosnippet>140</a>					<span class="comment">// If the collator is malicious, disable the collation function
+<a href=#141 id=141 data-nosnippet>141</a>					// (set to None) and manually handle collation submission later.
+<a href=#142 id=142 data-nosnippet>142</a>					</span>collator: <span class="kw">if </span>cli.run.malus_type == MalusType::None {
+<a href=#143 id=143 data-nosnippet>143</a>						<span class="prelude-val">Some</span>(
+<a href=#144 id=144 data-nosnippet>144</a>							collator
+<a href=#145 id=145 data-nosnippet>145</a>								.create_collation_function(full_node.task_manager.spawn_handle()),
+<a href=#146 id=146 data-nosnippet>146</a>						)
+<a href=#147 id=147 data-nosnippet>147</a>					} <span class="kw">else </span>{
+<a href=#148 id=148 data-nosnippet>148</a>						<span class="prelude-val">None
+<a href=#149 id=149 data-nosnippet>149</a>					</span>},
+<a href=#150 id=150 data-nosnippet>150</a>					para_id,
+<a href=#151 id=151 data-nosnippet>151</a>				};
+<a href=#152 id=152 data-nosnippet>152</a>				overseer_handle
+<a href=#153 id=153 data-nosnippet>153</a>					.send_msg(CollationGenerationMessage::Initialize(config), <span class="string">"Collator"</span>)
+<a href=#154 id=154 data-nosnippet>154</a>					.<span class="kw">await</span>;
+<a href=#155 id=155 data-nosnippet>155</a>
+<a href=#156 id=156 data-nosnippet>156</a>				overseer_handle
+<a href=#157 id=157 data-nosnippet>157</a>					.send_msg(CollatorProtocolMessage::CollateOn(para_id), <span class="string">"Collator"</span>)
+<a href=#158 id=158 data-nosnippet>158</a>					.<span class="kw">await</span>;
+<a href=#159 id=159 data-nosnippet>159</a>
+<a href=#160 id=160 data-nosnippet>160</a>				<span class="comment">// If the collator is configured to behave maliciously, simulate the specified
+<a href=#161 id=161 data-nosnippet>161</a>				// malicious behavior.
+<a href=#162 id=162 data-nosnippet>162</a>				</span><span class="kw">if </span>cli.run.malus_type == MalusType::DuplicateCollations {
+<a href=#163 id=163 data-nosnippet>163</a>					collator.send_same_collations_to_all_assigned_cores(
+<a href=#164 id=164 data-nosnippet>164</a>						<span class="kw-2">&amp;</span>full_node,
+<a href=#165 id=165 data-nosnippet>165</a>						overseer_handle,
+<a href=#166 id=166 data-nosnippet>166</a>						para_id,
+<a href=#167 id=167 data-nosnippet>167</a>					);
+<a href=#168 id=168 data-nosnippet>168</a>				}
+<a href=#169 id=169 data-nosnippet>169</a>
+<a href=#170 id=170 data-nosnippet>170</a>				<span class="prelude-val">Ok</span>(full_node.task_manager)
+<a href=#171 id=171 data-nosnippet>171</a>			})
+<a href=#172 id=172 data-nosnippet>172</a>		},
+<a href=#173 id=173 data-nosnippet>173</a>	}<span class="question-mark">?</span>;
+<a href=#174 id=174 data-nosnippet>174</a>	<span class="prelude-val">Ok</span>(())
+<a href=#175 id=175 data-nosnippet>175</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 
