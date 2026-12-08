@@ -152,7 +152,7 @@ fn deposit_limit_enforced_on_plain_transfer() {
 		let result = builder::bare_call(CHARLIE_ADDR)
 			.native_value(1)
 			.transaction_limits(TransactionLimits::WeightAndDeposit {
-				weight_limit: Default::default(),
+				weight_limit: WEIGHT_LIMIT,
 				deposit_limit: 190,
 			})
 			.build();
@@ -176,7 +176,7 @@ fn deposit_limit_enforced_on_plain_transfer() {
 		let result = builder::bare_call(CHARLIE_ADDR)
 			.native_value(1)
 			.transaction_limits(TransactionLimits::WeightAndDeposit {
-				weight_limit: Default::default(),
+				weight_limit: WEIGHT_LIMIT,
 				deposit_limit: 200,
 			})
 			.build();
