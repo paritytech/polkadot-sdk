@@ -157,7 +157,9 @@ pub mod pallet {
 		type MaxInFlight: Get<u32>;
 
 		/// Per-block cap on ordinary sends. Inherent Close signals and register publications
-		/// are charged to the operation that requires them.
+		/// are charged to the operation that requires them. Sends from hooks, such as XCM the
+		/// message queue executes, skip the block-room check, so size this cap so that its
+		/// sends, one commit per stream they touch, and the next block's drain fit a block.
 		#[pallet::constant]
 		type MaxSendsPerBlock: Get<u32>;
 
