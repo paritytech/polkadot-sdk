@@ -10,8 +10,9 @@ doc:
       and reports the request and its outcome in `RelayedRequest`.
 
       `pallet-registrar-relay::Config` gains `RelayCallOrigin`, the paras that may call `relay`
-      (the new `polkadot-runtime-parachains::EnsureParachain` for any, `NeverEnsureOrigin` to keep
-      it closed until the migration). A request the transport refuses fails the call.
+      (the new `polkadot-runtime-parachains::EnsureParachain` for any), and `EnableRelay` 
+      that keeps `relay` closed until the migration and can be read from storage, so
+      opening it needs no runtime upgrade. A request the transport refuses fails the call.
 
       `pallet-registrar-para::Config` now requires a `RuntimeOrigin` built from its own `Origin`.
       `pallet-registrar-relay`'s `WeightInfo` gains `relay(h)`. `MessageToPara` no longer implements
