@@ -176,6 +176,55 @@ fn state_changes_are_refused_until_the_storage_is_migrated(
 	});
 }
 
+/// `on_idle` leaves a queued deletion untouched while a migration runs or the on-chain storage
+/// version is below the in-code one, charging only the base weight of the deletion queue. Once the
+/// storage is migrated it deletes the child trie and the `NativeDepositOf` rows of the entry.
+#[test_case(false; "migration running")]
+#[test_case(true; "storage version behind")]
+fn on_idle_deletes_nothing_until_the_storage_is_migrated(version_behind: bool) {
+	use crate::{ContractInfo, DeletionQueue, NativeDepositOf, TrieId, weights::WeightInfo};
+	use frame_support::{
+		storage::child::{self, ChildInfo},
+		traits::{GetStorageVersion, Hooks},
+		weights::Weight,
+	};
+	use sp_runtime::AccountId32;
+
+	ExtBuilder::default().build().execute_with(|| {
+		let trie_id: TrieId = vec![7; 32].try_into().unwrap();
+		let trie = ChildInfo::new_default(&trie_id);
+		let account = AccountId32::new([7; 32]);
+		child::put(&trie, &[1; 32], &1u32);
+		NativeDepositOf::<Test>::insert(&account, &ALICE, 1);
+		ContractInfo::<Test>::queue_for_deletion(trie_id, account.clone());
+		let queued = || {
+			(
+				DeletionQueue::<Test>::iter().count(),
+				NativeDepositOf::<Test>::contains_key(&account, &ALICE),
+				child::get::<u32>(&trie, &[1; 32]),
+			)
+		};
+		assert_eq!(queued(), (1, true, Some(1)));
+
+		let in_code = Pallet::<Test>::in_code_storage_version();
+		if version_behind {
+			StorageVersion::new(4).put::<Pallet<Test>>();
+		} else {
+			MigrationOngoing::set(true);
+		}
+		assert_eq!(
+			Contracts::on_idle(1, Weight::MAX),
+			<Test as Config>::WeightInfo::deletion_queue_batch()
+		);
+		assert_eq!(queued(), (1, true, Some(1)));
+
+		MigrationOngoing::set(false);
+		in_code.put::<Pallet<Test>>();
+		Contracts::on_idle(1, Weight::MAX);
+		assert_eq!(queued(), (0, false, None));
+	});
+}
+
 /// In the block that enacts new code no migration cursor exists yet, but the on-chain storage
 /// version is below the in-code one. Calls and dry runs are refused. The read-only getters are
 /// served and read a row that a migration has not moved yet as absent.

@@ -661,12 +661,17 @@ mod benchmarks {
 	use super::*;
 
 	/// The base weight consumed on processing contracts deletion queue.
+	///
+	/// Includes the check that the pallet's storage is migrated, which reads the migration cursor
+	/// and the on-chain storage version.
 	#[benchmark(pov_mode = Measured)]
 	fn deletion_queue_batch() {
 		#[block]
 		{
 			ContractInfo::<T>::process_deletion_queue_batch(&mut WeightMeter::new())
 		}
+
+		assert!(Pallet::<T>::ensure_storage_migrated().is_ok(), "the check passed");
 	}
 
 	// Benchmark for processing N EIP-7702 authorizations with empty accounts

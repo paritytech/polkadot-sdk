@@ -1253,17 +1253,10 @@ pub mod pallet {
 
 	#[pallet::hooks]
 	impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
-		/// Processes the deletion queue, unless [`Pallet::ensure_storage_migrated`] fails.
-		///
-		/// Until the migrations have run, the queue and the `NativeDepositOf` rows of its entries
-		/// can still be in the layout before them.
+		/// Processes the deletion queue once the storage is migrated
+		/// ([`ContractInfo::process_deletion_queue_batch`]).
 		fn on_idle(_block: BlockNumberFor<T>, limit: Weight) -> Weight {
 			let mut meter = WeightMeter::with_limit(limit);
-			if meter.try_consume(T::DbWeight::get().reads(2)).is_err() ||
-				Self::ensure_storage_migrated().is_err()
-			{
-				return meter.consumed();
-			}
 			ContractInfo::<T>::process_deletion_queue_batch(&mut meter);
 			meter.consumed()
 		}
@@ -3535,7 +3528,8 @@ impl<T: Config> Pallet<T> {
 	/// uploads or removes code or sets code, by [`Self::bare_call`], [`Self::bare_instantiate`]
 	/// and [`Self::bare_upload_code`], dry run or not, by [`Self::dry_run_eth_transact`], which
 	/// serves `eth_transact` and `eth_estimate_gas`, by the `trace_call` runtime API before its
-	/// tracer watches an account, and by `on_idle` before it processes the deletion queue.
+	/// tracer watches an account, and by [`ContractInfo::process_deletion_queue_batch`], which
+	/// `on_idle` runs, before it deletes anything.
 	///
 	/// `code`, `balance`, `evm_balance`, `get_storage` and `get_storage_var_key` stay served:
 	/// during that time they read such a row as absent, which gives no code, `DoesntExist` and a
