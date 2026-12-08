@@ -1492,8 +1492,8 @@ tracing-futures = { version = "0.2.4" }
 tracing-log = { version = "0.2.0" }
 tracing-subscriber = { version = "=0.3.20" }
 tracking-allocator = { path = "polkadot/node/tracking-allocator", default-features = false, package = "staging-tracking-allocator" }
-trie-bench = { version = "0.43.0" }
-trie-db = { version = "0.33.0", default-features = false }
+trie-bench = { version = "0.44.0" }
+trie-db = { version = "0.34.0", default-features = false }
 trie-root = { version = "0.19.0", default-features = false }
 trie-standardmap = { version = "0.17.0" }
 trybuild = { version = "1.0.103" }
