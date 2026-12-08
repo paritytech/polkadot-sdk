@@ -122,7 +122,9 @@ use sp_runtime::{
 };
 use sp_version::RuntimeVersion;
 
-use codec::{Decode, DecodeWithMemTracking, Encode, EncodeLike, FullCodec, MaxEncodedLen};
+use codec::{
+	Decode, DecodeLimit, DecodeWithMemTracking, Encode, EncodeLike, FullCodec, MaxEncodedLen,
+};
 #[cfg(feature = "std")]
 use frame_support::traits::BuildGenesisConfig;
 use frame_support::{
@@ -141,12 +143,12 @@ use frame_support::{
 		OnKilledAccount, OnNewAccount, OnRuntimeUpgrade, OriginTrait, PalletInfo, SortedMembers,
 		StoredMap, TypedGet,
 	},
-	Parameter,
+	Parameter, MAX_EXTRINSIC_DEPTH,
 };
 use scale_info::TypeInfo;
 use sp_core::storage::well_known_keys;
 use sp_runtime::{
-	traits::{DispatchInfoOf, PostDispatchInfoOf},
+	traits::{Checkable, DispatchInfoOf, PostDispatchInfoOf},
 	transaction_validity::TransactionValidityError,
 };
 use sp_weights::{RuntimeDbWeight, Weight, WeightMeter};
@@ -177,7 +179,9 @@ pub use extensions::{
 	check_nonce::{CheckNonce, ValidNonceInfo},
 	check_spec_version::CheckSpecVersion,
 	check_tx_version::CheckTxVersion,
-	check_weight::{calculate_consumed_extrinsic_weight, CheckWeight},
+	check_weight::{
+		calculate_consumed_extrinsic_weight, extrinsic_pre_dispatch_weight, CheckWeight,
+	},
 	weight_reclaim::WeightReclaim,
 	weights::SubstrateWeight as SubstrateExtensionsWeight,
 	WeightInfo as ExtensionsWeightInfo,
@@ -208,6 +212,30 @@ pub fn extrinsics_root<H: Hash, E: codec::Encode>(
 /// `state_version` 0 or 1.
 pub fn extrinsics_data_root<H: Hash>(xts: Vec<Vec<u8>>, state_version: StateVersion) -> H::Output {
 	H::ordered_trie_root(xts, state_version)
+}
+
+/// Decodes an extrinsic within [`MAX_EXTRINSIC_DEPTH`], checks it and weighs it: what the
+/// executive does to every extrinsic before it applies it.
+///
+/// The `extrinsic_length` benchmark of the system extensions runs it as well, so that the weight
+/// booked for the length of an extrinsic covers these steps.
+pub fn check_and_weigh_extrinsic<Extrinsic, Context>(
+	encoded: &[u8],
+	check: impl FnOnce(Extrinsic, &Context) -> Result<Extrinsic::Checked, TransactionValidityError>,
+) -> Result<(Extrinsic::Checked, DispatchInfo), TransactionValidityError>
+where
+	Extrinsic: Checkable<Context> + DecodeLimit,
+	Extrinsic::Checked: GetDispatchInfo,
+	Context: Default,
+{
+	let extrinsic = Extrinsic::decode_all_with_depth_limit(MAX_EXTRINSIC_DEPTH, &mut &encoded[..])
+		.map_err(|_| InvalidTransaction::Call)?;
+
+	// Verify that the signature is good.
+	let checked = check(extrinsic, &Context::default())?;
+
+	let dispatch_info = checked.get_dispatch_info();
+	Ok((checked, dispatch_info))
 }
 
 /// An object to track the currently used extrinsic weight in a block.

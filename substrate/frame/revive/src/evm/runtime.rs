@@ -827,7 +827,7 @@ mod test {
 				Pallet::<Test>::eth_pre_dispatch_weight(signed_transaction.signed_payload())
 					.unwrap();
 			let info = <Test as Config>::FeeInfo::dispatch_info(&call);
-			let expected = frame_system::calculate_consumed_extrinsic_weight::<CallOf<Test>>(
+			let expected = frame_system::extrinsic_pre_dispatch_weight::<Test>(
 				&<Test as frame_system::Config>::BlockWeights::get(),
 				&info,
 				encoded_len as usize,

@@ -2654,7 +2654,11 @@ sp_api::impl_runtime_apis! {
 					Some(RuntimeCall::Utility(pallet_utility::Call::batch { calls }))
 				}
 			}
-			impl frame_system_benchmarking::Config for Runtime {}
+			impl frame_system_benchmarking::Config for Runtime {
+				fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
+					Some(RuntimeCall::Utility(pallet_utility::Call::batch { calls }))
+				}
+			}
 			impl pallet_transaction_payment::BenchmarkConfig for Runtime {}
 
 			use xcm::latest::{
