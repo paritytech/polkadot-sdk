@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796724486049,
+  "lastUpdate": 1796740768459,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "41779041+alvicsam@users.noreply.github.com",
-            "name": "Alexander Samusev",
-            "username": "alvicsam"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "4d77582733fa946a4be6ceb7d635ee41ad040dd6",
-          "message": "ci: fix command-backport (#12321)\n\nUse env for variables",
-          "timestamp": "2026-06-10T08:36:11Z",
-          "tree_id": "832630a33c38bd834e897413eb9726b242c8f981",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/4d77582733fa946a4be6ceb7d635ee41ad040dd6"
-        },
-        "date": 1781086878394,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.262021796000003,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.1409330437,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-recovery",
             "value": 10.887692586866667,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "14218860+iulianbarbu@users.noreply.github.com",
+            "name": "Iulian Barbu",
+            "username": "iulianbarbu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "08e7f3b1d89bc096eb9a81e7b32723df8b5a94d8",
+          "message": "pallet-revive: build with alloy-trie 0.9.9 (#14037)\n\n`alloy-trie` 0.9.9 adds the public field `all_branch_nodes` to\n`HashBuilder`. `pallet-revive` creates `HashBuilder` with a struct\nliteral that sets all fields, so it does not compile with 0.9.9 (E0063).\n\nThe `Cargo.lock` of this repository pins `alloy-trie` 0.9.5, so CI does\nnot see the error. Builds without this lockfile resolve to 0.9.9 and\nfail. This affects the template sync\n(https://github.com/paritytech/polkadot-sdk/actions/runs/46028541523)\nand downstream users of `pallet-revive`.\n\nThis PR sets `all_branch_nodes: false` explicitly, which is the upstream\ndefault and has no effect on `pallet-revive`, because the pallet does\nnot enable updates. The struct literal still lists all fields, so a\nfuture new field is a compile error and not a silent default. The\nminimum `alloy-trie` version is now 0.9.9, in `Cargo.toml` and\n`Cargo.lock`. `alloy-trie` is a workspace dependency, so the new minimum\nalso applies to `snowbridge-verification-primitives`.\n\nThe `stable2611` fix is in #14012.\n\n---------\n\nSigned-off-by: Iulian Barbu <iulian.barbu@parity.io>",
+          "timestamp": "2026-12-08T12:48:48Z",
+          "tree_id": "b0311f55ec11a88d69439cd061a818e84c20dcdb",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/08e7f3b1d89bc096eb9a81e7b32723df8b5a94d8"
+        },
+        "date": 1796740737384,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 10.753621373966666,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.13533464253333335,
             "unit": "seconds"
           }
         ]
