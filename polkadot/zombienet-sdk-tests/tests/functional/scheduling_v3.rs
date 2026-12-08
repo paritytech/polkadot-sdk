@@ -20,7 +20,9 @@ use zombienet_sdk::{
 	NetworkConfigBuilder,
 };
 
-use crate::utils::{assert_candidates_version, assert_validator_backed_candidates};
+use crate::utils::{
+	assert_candidates_version, assert_validator_backed_candidates, babe_secondary_slots_only,
+};
 
 const RELAY_LOG_ARGS: &str = "-lparachain=debug,runtime=debug,basic-authorship=debug";
 
@@ -67,6 +69,7 @@ async fn scheduling_v2_and_v3_collator_with_v3_validators(
 				.with_default_image(images.polkadot.as_str())
 				.with_default_args(vec![RELAY_LOG_ARGS.into()])
 				.with_genesis_overrides(json!({
+					"babe": babe_secondary_slots_only(),
 					"configuration": {
 						"config": {
 							"scheduler_params": {
@@ -223,6 +226,7 @@ async fn scheduling_v3_es_collator_with_v3_validators() -> Result<(), anyhow::Er
 				.with_default_image(images.polkadot.as_str())
 				.with_default_args(vec![RELAY_LOG_ARGS.into()])
 				.with_genesis_overrides(json!({
+					"babe": babe_secondary_slots_only(),
 					"configuration": {
 						"config": {
 							"scheduler_params": {

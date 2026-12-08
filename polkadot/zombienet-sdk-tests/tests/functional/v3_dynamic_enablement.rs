@@ -13,7 +13,8 @@
 //! stays on, so the collator is still in V3 mode when the code swaps.
 
 use crate::utils::{
-	assert_candidates_version, assert_validator_backed_candidates, enable_node_features,
+	assert_candidates_version, assert_validator_backed_candidates, babe_secondary_slots_only,
+	enable_node_features,
 };
 use anyhow::anyhow;
 use cumulus_zombienet_sdk_helpers::{
@@ -110,6 +111,7 @@ async fn v3_dynamic_enablement_test(
 				.with_default_image(images.polkadot.as_str())
 				.with_default_args(vec![("-lparachain=debug,runtime=debug").into()])
 				.with_genesis_overrides(json!({
+					"babe": babe_secondary_slots_only(),
 					"configuration": {
 						"config": {
 							"scheduler_params": {
