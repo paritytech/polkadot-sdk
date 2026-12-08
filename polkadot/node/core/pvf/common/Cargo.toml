@@ -16,9 +16,9 @@ cpu-time = { workspace = true }
 futures = { workspace = true }
 gum = { workspace = true, default-features = true }
 libc = { workspace = true }
+log = { workspace = true, default-features = true }
 nix = { features = ["resource", "sched"], workspace = true }
 thiserror = { workspace = true }
-log = { workspace = true, default-features = true }
 
 codec = { features = ["derive"], workspace = true }
 
@@ -35,8 +35,8 @@ sp-crypto-ec-utils = { workspace = true, default-features = true, features = ["r
 sp-crypto-hashing = { workspace = true, default-features = true }
 sp-externalities = { workspace = true, default-features = true }
 sp-io = { workspace = true, default-features = true }
-sp-tracing = { workspace = true, default-features = true }
 sp-runtime-interface = { workspace = true, default-features = true }
+sp-tracing = { workspace = true, default-features = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 landlock = { workspace = true }
