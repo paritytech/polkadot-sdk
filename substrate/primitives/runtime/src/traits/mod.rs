@@ -2013,6 +2013,18 @@ impl<'a, T: codec::Input> codec::Input for AppendZerosInput<'a, T> {
 		}
 		Ok(())
 	}
+
+	fn descend_ref(&mut self) -> Result<(), codec::Error> {
+		self.0.descend_ref()
+	}
+
+	fn ascend_ref(&mut self) {
+		self.0.ascend_ref()
+	}
+
+	fn on_before_alloc_mem(&mut self, size: usize) -> Result<(), codec::Error> {
+		self.0.on_before_alloc_mem(size)
+	}
 }
 
 /// Input that adds infinite number of zero after wrapped input.
@@ -2536,6 +2548,30 @@ mod tests {
 		sr25519,
 	};
 	use std::sync::Arc;
+
+	#[test]
+	fn append_zeros_input_respects_resource_limits() {
+		use codec::{DecodeLimit, MemTrackingInput};
+
+		let encoded = vec![1u8; 100].encode();
+
+		let mut input = &encoded[..];
+		let mut input = MemTrackingInput::new(&mut input, 50);
+		assert!(Vec::<u8>::decode(&mut AppendZerosInput::new(&mut input)).is_err());
+		let mut input = &encoded[..];
+		let mut input = MemTrackingInput::new(&mut input, 101);
+		assert_eq!(Vec::<u8>::decode(&mut AppendZerosInput::new(&mut input)), Ok(vec![1u8; 100]));
+
+		let encoded = Box::new(Box::new(7u8)).encode();
+		struct ViaAppendZeros(Box<Box<u8>>);
+		impl Decode for ViaAppendZeros {
+			fn decode<I: Input>(input: &mut I) -> Result<Self, codec::Error> {
+				Decode::decode(&mut AppendZerosInput::new(input)).map(Self)
+			}
+		}
+		assert!(ViaAppendZeros::decode_with_depth_limit(1, &mut &encoded[..]).is_err());
+		assert!(ViaAppendZeros::decode_with_depth_limit(2, &mut &encoded[..]).is_ok());
+	}
 
 	macro_rules! signature_verify_test {
 		($algorithm:ident) => {
