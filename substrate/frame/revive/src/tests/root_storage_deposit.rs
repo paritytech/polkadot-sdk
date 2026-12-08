@@ -285,6 +285,9 @@ fn root_limit_is_enforced<T: Runtime>(fixture_type: FixtureType) {
 	let start = snap::<T>(&addr);
 	let exhausted = Err(crate::Error::<T>::StorageDepositLimitExhausted.into());
 
+	// `write_then_clear` writes from a nested frame, which gets 63/64 of the limit.
+	let churn_limit = FIFTY_SLOTS + kept_by_caller(FIFTY_SLOTS);
+
 	for signer in [None, Some(&BOB)] {
 		let below = call_with_limit::<T>(signer, addr, write(0, 50), FIFTY_SLOTS - 1);
 		assert_eq!(below.result, exhausted, "signer {signer:?}");
@@ -292,13 +295,11 @@ fn root_limit_is_enforced<T: Runtime>(fixture_type: FixtureType) {
 
 		// The nested `write` frame exceeds the limit at its end, and the caller reverts.
 		let churn_below =
-			call_with_limit::<T>(signer, addr, write_then_clear(0, 50), FIFTY_SLOTS - 1);
+			call_with_limit::<T>(signer, addr, write_then_clear(0, 50), churn_limit - 1);
 		assert_eq!(churn_below.result, Ok(true), "signer {signer:?}");
 		assert_eq!(churn_below.snap, start, "signer {signer:?}");
 	}
 
-	// `write_then_clear` writes from a nested frame, which gets 63/64 of the limit.
-	let churn_limit = FIFTY_SLOTS + kept_by_caller(FIFTY_SLOTS);
 	let root_churn = call_with_limit::<T>(None, addr, write_then_clear(0, 50), churn_limit);
 	assert_eq!(root_churn.result, Ok(false));
 	assert_eq!(root_churn.max_storage_deposit, StorageDeposit::Charge(churn_limit));
