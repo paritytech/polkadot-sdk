@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796767655453,
+  "lastUpdate": 1796771726268,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "1527017+eskimor@users.noreply.github.com",
-            "name": "eskimor",
-            "username": "eskimor"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "2ac8569fdfeb483f4effa19c8bf806f179e43e8c",
-          "message": "Pragmatic scalable Web3 Storage Design (#10731)",
-          "timestamp": "2026-06-10T12:55:11Z",
-          "tree_id": "00444f66c41a0c41428592c3dcda56bfeb41ab5f",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/2ac8569fdfeb483f4effa19c8bf806f179e43e8c"
-        },
-        "date": 1781105637867,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.405501510566666,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.14063490043333332,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.13100734239999995,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "git@kchr.de",
+            "name": "Bastian Köcher",
+            "username": "bkchr"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "6a0a830d4fd191171f7af9ebf82de609ddc9ac1c",
+          "message": "Make PVF logging optional (#14169)",
+          "timestamp": "2026-12-08T21:41:45Z",
+          "tree_id": "18890d41f8d1e0ce4dd0422fa5c3f1389dca5a47",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/6a0a830d4fd191171f7af9ebf82de609ddc9ac1c"
+        },
+        "date": 1796771694529,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.12817117616666668,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 10.917012014133334,
             "unit": "seconds"
           }
         ]
