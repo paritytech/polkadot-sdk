@@ -479,6 +479,10 @@ where
 	/// mint and freeze the PGAS ED if missing, then burn the native hold under `reason` and
 	/// replace it with the same amount of PGAS held on `contract`.
 	///
+	/// The native is burned with `Fortitude::Force`: the burn is paired with a mint of the same
+	/// amount in PGAS, and a lock or freeze that counts the held deposit must not keep the deposit
+	/// on native.
+	///
 	/// Runs in its own storage layer: [`crate::migrations::native_to_pgas`] logs the failed swap
 	/// of a contract or delegated account and continues, so a partial swap (native burned, PGAS
 	/// never minted) must roll back instead of being committed.
@@ -534,7 +538,7 @@ where
 				contract,
 				amount,
 				Precision::Exact,
-				Fortitude::Polite,
+				Fortitude::Force,
 			)
 			.inspect_err(
 				|err| log::debug!(target: LOG_TARGET, "Failed to burn held amount {amount:?}: {err:?}"),

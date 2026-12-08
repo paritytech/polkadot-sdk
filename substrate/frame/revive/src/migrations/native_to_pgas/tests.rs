@@ -720,6 +720,61 @@ fn reconcile_by_holder_and_history() {
 	}
 }
 
+/// Seeds a delegated account that holds `LEGACY` native with no row, under a balances lock over
+/// its free balance and its deposit, so that the lock exceeds its free balance. Returns the
+/// account.
+fn seed_delegated_account_locked_above_free() -> AccountId32 {
+	use frame_support::traits::{LockableCurrency, WithdrawReasons};
+
+	let (legacy, payer, pgas_payer) =
+		(AccountId32::new([1; 32]), AccountId32::new([2; 32]), AccountId32::new([3; 32]));
+	let history = History { native_after: false, pgas_after: false };
+	let (account, _) = seed_holder(Holder::Delegated, history, &legacy, &payer, &pgas_payer);
+	let ed = <Test as Config>::Currency::minimum_balance();
+	<Test as Config>::Currency::set_lock(
+		*b"locked00",
+		&account,
+		ed + LEGACY,
+		WithdrawReasons::all(),
+	);
+	let data = frame_system::Pallet::<Test>::account(&account).data;
+	assert!(data.frozen > data.free);
+	account
+}
+
+/// A lock that counts the held deposit and exceeds the free balance does not keep the deposit of
+/// a delegated account on native: the swap burns it and holds the same amount of PGAS.
+#[test]
+fn swaps_a_delegated_account_whose_lock_exceeds_its_free_balance() {
+	use frame_support::traits::tokens::fungibles::InspectHold;
+
+	new_test_ext().execute_with(|| {
+		let account = seed_delegated_account_locked_above_free();
+		let reason = HoldReason::StorageDepositReserve.into();
+
+		run_to_completion();
+
+		assert_eq!(<Test as Config>::Currency::balance_on_hold(&reason, &account), 0);
+		assert_eq!(AssetsHolder::balance_on_hold(PGasAssetId::get(), &reason, &account), LEGACY);
+	});
+}
+
+/// `post_upgrade` and `try_state` pass once the deposit of a delegated account whose lock exceeds
+/// its free balance is swapped.
+#[cfg(feature = "try-runtime")]
+#[test]
+fn try_runtime_checks_pass_on_a_delegated_account_whose_lock_exceeds_its_free_balance() {
+	new_test_ext().execute_with(|| {
+		seed_delegated_account_locked_above_free();
+		let state = Conversion::pre_upgrade().unwrap();
+
+		run_to_completion();
+
+		assert_ok!(Conversion::post_upgrade(state));
+		assert_ok!(try_state());
+	});
+}
+
 /// On the state a completed run leaves, a second run writes nothing, whatever each holder's
 /// history.
 #[test]
