@@ -1469,7 +1469,7 @@ mod head_noted {
 
 mod relay {
 	use super::*;
-	use crate::{weights::WeightInfo, RequestWindows};
+	use crate::weights::WeightInfo;
 	use frame_support::dispatch::GetDispatchInfo;
 	use registrar_primitives::{ParaRequest, ParaRequestV1};
 
@@ -1495,7 +1495,6 @@ mod relay {
 
 			assert_eq!(take_sent(), vec![relayed(PARA_A, request)]);
 			assert_eq!(registrar_events(), vec![Event::Relayed { para_id: PARA_A }]);
-			assert_eq!(RequestWindows::<Test>::get(PARA_A), Some((1, 1)));
 		});
 	}
 
@@ -1539,26 +1538,17 @@ mod relay {
 	}
 
 	#[test]
-	fn a_para_is_limited_per_window() {
+	fn a_closed_relay_refuses_the_call() {
 		new_test_ext().execute_with(|| {
-			for _ in 0..MAX_REQUESTS_PER_WINDOW {
-				assert_ok!(relay(PARA_A, ParaRequestV1::AddLock));
-			}
+			RelayEnabled::set(false);
 
-			System::set_block_number(REQUEST_WINDOW);
-			assert_noop!(relay(PARA_A, ParaRequestV1::AddLock), Error::<Test>::TooManyRequests);
-			// Others have their own window.
-			assert_ok!(relay(PARA_B, ParaRequestV1::AddLock));
-
-			// The window opened at block 1, so it is over at `1 + REQUEST_WINDOW`.
-			System::set_block_number(1 + REQUEST_WINDOW);
-			assert_ok!(relay(PARA_A, ParaRequestV1::AddLock));
-			assert_eq!(RequestWindows::<Test>::get(PARA_A), Some((1 + REQUEST_WINDOW, 1)));
+			assert_noop!(relay(PARA_A, ParaRequestV1::AddLock), Error::<Test>::RelayDisabled);
+			assert!(take_sent().is_empty());
 		});
 	}
 
 	#[test]
-	fn a_refused_send_fails_the_call_and_is_not_counted() {
+	fn a_refused_send_fails_the_call() {
 		new_test_ext().execute_with(|| {
 			SendFails::set(true);
 
@@ -1581,20 +1571,6 @@ mod relay {
 				take_sent(),
 				vec![cancel_report(PARA_A, Ok(())), relayed(PARA_A, ParaRequestV1::AddLock)]
 			);
-		});
-	}
-
-	#[test]
-	fn deregistering_drops_the_window() {
-		new_test_ext().execute_with(|| {
-			AlreadyKnown::set(vec![PARA_A]);
-			assert_ok!(relay(PARA_A, ParaRequestV1::Deregister));
-
-			let message =
-				MessageToRelay::V1(MessageToRelayV1::Deregister { para_id: PARA_A, message_id: 0 });
-			assert_ok!(Registrar::receive(RuntimeOrigin::root(), message));
-
-			assert!(!RequestWindows::<Test>::contains_key(PARA_A));
 		});
 	}
 

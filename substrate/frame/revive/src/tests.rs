@@ -21,6 +21,7 @@ mod eip7702;
 mod eth_estimate_gas;
 mod pallet_dummy;
 mod precompiles;
+pub use precompiles::{INoInfo, IWithInfo, NoInfo, WithInfo};
 mod pvm;
 mod sol;
 mod stipends;
@@ -31,6 +32,7 @@ use crate::{
 	self as pallet_revive, AccountId32Mapper, AddressMapper, BalanceOf, BalanceWithDust, Call,
 	CodeInfoOf, Config, DelegateInfo, ExecOrigin as Origin, ExecReturnValue, GenesisConfig,
 	OriginFor, Pallet, PristineCode,
+	access_list::AccessListMetrics,
 	deposit_payment::PGasDeposit,
 	evm::{
 		fees::{BlockRatioFee, Info as FeeInfo},
@@ -59,6 +61,19 @@ use sp_runtime::{
 	generic::Header,
 	traits::{BlakeTwo256, Convert, IdentityLookup, One},
 };
+
+parameter_types! {
+	/// Access-list metrics of the last call.
+	pub static LastAccessListMetrics: Option<AccessListMetrics> = None;
+}
+
+/// The access-list metrics `operation` recorded.
+pub fn access_list_metrics_of(operation: impl FnOnce()) -> AccessListMetrics {
+	LastAccessListMetrics::take();
+	operation();
+	LastAccessListMetrics::take()
+		.expect("the operation under test ran a first frame and recorded metrics")
+}
 
 pub type Address = MultiAddress<AccountId32, u32>;
 pub type Block = sp_runtime::generic::Block<Header<u64, BlakeTwo256>, UncheckedExtrinsic>;
@@ -481,6 +496,7 @@ parameter_types! {
 	pub const DepositPerItem: BalanceOf<Test> = 2;
 	pub const CodeHashLockupDepositPercent: Perbill = Perbill::from_percent(30);
 	pub static ChainId: u64 = 448;
+	pub static GasScale: u32 = crate::config_preludes::GasScale::get();
 }
 
 impl Convert<Weight, BalanceOf<Self>> for Test {
@@ -549,6 +565,7 @@ impl Config for Test {
 	type InstantiateOrigin = EnsureAccount<Self, InstantiateAccount>;
 	type CodeHashLockupDepositPercent = CodeHashLockupDepositPercent;
 	type ChainId = ChainId;
+	type GasScale = GasScale;
 	type FindAuthor = Test;
 	type Precompiles = (precompiles::WithInfo<Self>, precompiles::NoInfo<Self>);
 	type FeeInfo = FeeInfo<Address, Signature, EthExtraImpl>;
