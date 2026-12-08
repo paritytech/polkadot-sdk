@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796720113370,
+  "lastUpdate": 1796723504471,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -281279,6 +281279,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 2324394773,
             "range": "± 16178451",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "11329616+Klapeyron@users.noreply.github.com",
+            "name": "Tomasz",
+            "username": "Klapeyron"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "d45d52119e2cb7b7b4a93c9e7af313dfc31ce82a",
+          "message": "fix(sc-consensus-babe): keep the seal on headers used for equivocation reports (#13693)\n\n# Description\n\nFixes #13331.\n\nSince #9147, BABE equivocation detection runs in\n`BabeBlockImport::check_inherents_and_equivocations`, after\n`BabeVerifier::verify` has moved the seal from `block.header` into\n`block.post_digests`. The header kept for detection, and so both headers\nof every `EquivocationProof`, have no seal.\n`sp_consensus_babe::check_equivocation_proof` pops the last digest item\nas the seal, so every `report_equivocation_unsigned` fails with\n`InvalidEquivocationProof` and BABE equivocations cannot be punished.\n\nThis builds the proof from `block.post_header()`, the header as the\nblock is stored.\n\nAn alternative fix is open in #13500, but it has been blocked on the CLA\nsince October.\n\n## Integration\n\nNo API changes and no runtime change. Nodes with this fix submit BABE\nequivocation reports that the runtime accepts. Equivocations detected\nbefore upgrading the node are not resubmitted.\n\n## Review Notes\n\nThe functional change is one line in\n`check_inherents_and_equivocations`:\n\n```diff\n+\t\tlet header = block.post_header();\n \t\tif let Err(err) = self\n-\t\t\t.check_and_report_equivocation(slot_now, slot, &block.header, &author, &block.origin)\n+\t\t\t.check_and_report_equivocation(slot_now, slot, &header, &author, &block.origin)\n```\n\n`equivocation_detection_keeps_the_sealed_header` imports a block through\n`BabeBlockImport` and reads back, through\n`sc_consensus_slots::check_equivocation`, the header import kept for\nthat slot. It must equal the block stored by the client, seal included.\nWithout the fix the kept header has no seal and the test fails.\n\nThis also affects `stable2609`; a backport would be appreciated.\n\n# Checklist\n\n* [x] My PR includes a detailed description as outlined in the\n\"Description\" and its two subsections above.\n* [ ] My PR follows the [labeling\nrequirements](https://github.com/paritytech/polkadot-sdk/blob/master/docs/contributor/CONTRIBUTING.md#Process)\nof this project (at minimum one label for `T` required)\n    * External contributors: Use `/cmd label <label-name>` to add labels\n* [ ] I have made corresponding changes to the documentation (if\napplicable)\n* [x] I have added tests that prove my fix is effective or that my\nfeature works (if applicable)\n\n---------\n\nSigned-off-by: Tomasz Bartos <tomasz.bartos@shielded.io>",
+          "timestamp": "2026-12-08T08:31:29Z",
+          "tree_id": "9e527ae08d56ade8b79b270e37373b26da7d826a",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/d45d52119e2cb7b7b4a93c9e7af313dfc31ce82a"
+        },
+        "date": 1796723472033,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 4285551,
+            "range": "± 30558",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 309213,
+            "range": "± 1504",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 4279294,
+            "range": "± 38554",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 382552,
+            "range": "± 3799",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 5000680,
+            "range": "± 59543",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 939032,
+            "range": "± 16363",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 10838434,
+            "range": "± 178070",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 5480430,
+            "range": "± 99193",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 60692321,
+            "range": "± 996406",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 49163236,
+            "range": "± 1005311",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 532059656,
+            "range": "± 19235712",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 403898538,
+            "range": "± 9157620",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 4060763759,
+            "range": "± 197770697",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 3681152381,
+            "range": "± 120607708",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 6807194,
+            "range": "± 467110",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 2427563,
+            "range": "± 37599",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 4717823,
+            "range": "± 183277",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 2268401,
+            "range": "± 29516",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 5158613,
+            "range": "± 92545",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2582869,
+            "range": "± 46380",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 9458246,
+            "range": "± 196094",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 6170685,
+            "range": "± 129773",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 45031609,
+            "range": "± 1354518",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 44528483,
+            "range": "± 3614858",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 492183758,
+            "range": "± 16634762",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 426814573,
+            "range": "± 11529474",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 4197066836,
+            "range": "± 96184375",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 3539065619,
+            "range": "± 77605295",
             "unit": "ns/iter"
           }
         ]
