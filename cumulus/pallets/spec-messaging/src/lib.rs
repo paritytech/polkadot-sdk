@@ -477,6 +477,11 @@ pub mod pallet {
 				inherent.all_lte(block),
 				"the messaging inherent the caps allow ({inherent:?}) must fit the block ({block:?})",
 			);
+			let drain = T::WeightInfo::on_initialize(T::MaxSendsPerBlock::get());
+			assert!(
+				drain.all_lte(block),
+				"draining `MaxSendsPerBlock` sends ({drain:?}) must fit the block ({block:?})",
+			);
 			assert!(
 				Register::max_encoded_len() <= T::MaxEncodedLeafSize::get() as usize,
 				"`MaxEncodedLeafSize` must fit a channel register",
