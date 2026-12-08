@@ -23,6 +23,10 @@
 //! (preferred) with `statement/1` as a fallback. A node on the DHT path prefers `statement/3`
 //! and falls back to both.
 //!
+//! New wire messages use `statement/staging`, offered on top of `statement/3` by a node
+//! with [`staging_enabled`]. Once the new messages are complete, one change renames it to the next
+//! stable version.
+//!
 //! ## Propagation
 //!
 //! - During major chain synchronization, statement gossip is paused so peers prioritize downloading
@@ -204,16 +208,21 @@ enum PeerProtocolVersion {
 	V2,
 	/// V3: the V2 messages, between two nodes on the DHT path.
 	V3,
+	/// V3 plus messages still in development.
+	///
+	/// See [`staging_enabled`].
+	VStaging,
 }
 
 impl PeerProtocolVersion {
-	/// The version negotiated on a substream: `negotiated_fallback` names the fallback protocol
-	/// the peer settled for, and without one the peer speaks the main protocol, `statement/3`
-	/// when `dht` is on.
-	fn negotiated(negotiated_fallback: Option<&str>, dht: bool) -> Self {
+	/// The version negotiated on a substream: `negotiated_fallback` is the fallback protocol
+	/// the peer settled for, and without one the peer speaks the main protocol.
+	fn negotiated(negotiated_fallback: Option<&str>, dht: bool, staging: bool) -> Self {
 		match negotiated_fallback {
 			Some(name) if name.ends_with(STATEMENT_PROTOCOL_V1) => PeerProtocolVersion::V1,
+			Some(name) if name.ends_with(STATEMENT_PROTOCOL_V3) => PeerProtocolVersion::V3,
 			Some(_) => PeerProtocolVersion::V2,
+			None if dht && staging => PeerProtocolVersion::VStaging,
 			None if dht => PeerProtocolVersion::V3,
 			None => PeerProtocolVersion::V2,
 		}
@@ -223,7 +232,9 @@ impl PeerProtocolVersion {
 	fn envelope_overhead(&self) -> usize {
 		match self {
 			PeerProtocolVersion::V1 => V1_ENVELOPE_OVERHEAD,
-			PeerProtocolVersion::V2 | PeerProtocolVersion::V3 => V2_ENVELOPE_OVERHEAD,
+			PeerProtocolVersion::V2 | PeerProtocolVersion::V3 | PeerProtocolVersion::VStaging => {
+				V2_ENVELOPE_OVERHEAD
+			},
 		}
 	}
 }
@@ -282,6 +293,8 @@ mod rep {
 }
 
 const LOG_TARGET: &str = "statement-gossip";
+/// Staging protocol suffix: messages in development, renamed to the next stable version once done.
+const STATEMENT_PROTOCOL_STAGING: &str = "statement/staging";
 /// V3 statement protocol suffix: the V2 messages between two nodes on the DHT path, so the
 /// protocol a peer negotiates tells whether it routes or floods.
 const STATEMENT_PROTOCOL_V3: &str = "statement/3";
@@ -338,6 +351,21 @@ pub fn dht_enabled() -> bool {
 pub fn set_dht_enabled(enabled: bool) {
 	let fixed_now = DHT_ENABLED.set(enabled).is_ok();
 	debug_assert!(fixed_now, "the DHT gate is already fixed at {}", dht_enabled());
+}
+
+static STAGING_ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+/// Whether the node offers `statement/staging` on top of the DHT path.
+///
+/// Staging nodes from different commits may not understand each other: test networks only.
+pub fn staging_enabled() -> bool {
+	*STAGING_ENABLED.get_or_init(|| false)
+}
+
+/// Set staging enabled. Like [`set_dht_enabled`], call it once before anything reads it.
+pub fn set_staging_enabled(enabled: bool) {
+	let fixed_now = STAGING_ENABLED.set(enabled).is_ok();
+	debug_assert!(fixed_now, "the staging gate is already fixed at {}", staging_enabled());
 }
 
 struct Metrics {
@@ -603,29 +631,39 @@ impl Metrics {
 }
 
 /// The main protocol name and its fallbacks, most preferred first. Only a node on the DHT path
-/// offers `statement/3`.
+/// offers `statement/3`, and only on top of it `statement/staging`.
 fn protocol_names(
 	genesis_hash_hex: &str,
 	fork_id: Option<&str>,
 	dht: bool,
+	staging: bool,
 ) -> (String, Vec<String>) {
-	let protocol = |version: &str| match fork_id {
+	let protocol = |version: &str| versioned_protocol_name(genesis_hash_hex, fork_id, version);
+	if !dht {
+		return (protocol(STATEMENT_PROTOCOL_V2), vec![protocol(STATEMENT_PROTOCOL_V1)]);
+	}
+	let v3 = protocol(STATEMENT_PROTOCOL_V3);
+	let older = [protocol(STATEMENT_PROTOCOL_V2), protocol(STATEMENT_PROTOCOL_V1)];
+	if staging {
+		(protocol(STATEMENT_PROTOCOL_STAGING), [v3].into_iter().chain(older).collect())
+	} else {
+		(v3, older.into())
+	}
+}
+
+/// The protocol name of `version` on the chain with `genesis_hash_hex` and `fork_id`.
+fn versioned_protocol_name(genesis_hash_hex: &str, fork_id: Option<&str>, version: &str) -> String {
+	match fork_id {
 		Some(fork_id) => format!("/{genesis_hash_hex}/{fork_id}/{version}"),
 		None => format!("/{genesis_hash_hex}/{version}"),
-	};
-	if dht {
-		(
-			protocol(STATEMENT_PROTOCOL_V3),
-			vec![protocol(STATEMENT_PROTOCOL_V2), protocol(STATEMENT_PROTOCOL_V1)],
-		)
-	} else {
-		(protocol(STATEMENT_PROTOCOL_V2), vec![protocol(STATEMENT_PROTOCOL_V1)])
 	}
 }
 
 /// Prototype for a [`StatementHandler`].
 pub struct StatementHandlerPrototype {
 	protocol_name: ProtocolName,
+	/// Names that mark a peer on the DHT path: `statement/3` and `statement/staging`.
+	dht_protocols: Vec<ProtocolName>,
 	notification_service: Box<dyn NotificationService>,
 	/// Inbound slots for full peers, [`DhtConfig::in_peers`].
 	in_peers_full: u32,
@@ -649,13 +687,24 @@ impl StatementHandlerPrototype {
 	) -> (Self, Net::NotificationProtocolConfig) {
 		let genesis_hash = genesis_hash.as_ref();
 		let hex = array_bytes::bytes2hex("", genesis_hash);
-		let (protocol_name, fallback_names) = protocol_names(&hex, fork_id, dht_enabled());
+		let (protocol_name, fallback_names) =
+			protocol_names(&hex, fork_id, dht_enabled(), staging_enabled());
+		let dht_protocols = [STATEMENT_PROTOCOL_V3, STATEMENT_PROTOCOL_STAGING]
+			.map(|version| versioned_protocol_name(&hex, fork_id, version).into())
+			.into();
 		// The default set holds `--in-peers-light` only as part of its inbound total, so the
 		// light allowance is recovered the way the sync engine recovers it.
 		let default_set = &network_config.default_peers_set;
 		let in_peers_light = (default_set.in_peers + default_set.out_peers)
 			.saturating_sub(network_config.default_peers_set_num_full);
 		let in_peers_full = dht_config.map_or(DEFAULT_IN_PEERS, |config| config.in_peers);
+		if dht_enabled() && staging_enabled() {
+			log::warn!(
+				target: LOG_TARGET,
+				"Offering `statement/staging`: test networks only, every node must run the \
+				 same build.",
+			);
+		}
 		// Only litep2p emits the discovery and identify events the topology learns peers from.
 		if dht_enabled() && matches!(network_config.network_backend, NetworkBackendType::Libp2p) {
 			log::error!(
@@ -697,6 +746,7 @@ impl StatementHandlerPrototype {
 		(
 			Self {
 				protocol_name: protocol_name.into(),
+				dht_protocols,
 				notification_service,
 				in_peers_full,
 				in_peers_light,
@@ -824,6 +874,7 @@ impl StatementHandlerPrototype {
 			PropagationOutboxes::new(dht_enabled().then(|| statement_store.clone()));
 		let handler = StatementHandler {
 			protocol_name: self.protocol_name,
+			dht_protocols: self.dht_protocols,
 			notification_service: self.notification_service,
 			propagate_timeout: (Box::pin(interval(PROPAGATE_TIMEOUT))
 				as Pin<Box<dyn Stream<Item = ()> + Send>>)
@@ -880,6 +931,8 @@ pub struct StatementHandler<
 	S: SyncEventStream + sp_consensus::SyncOracle,
 > {
 	protocol_name: ProtocolName,
+	/// Names that mark a peer on the DHT path: `statement/3` and `statement/staging`.
+	dht_protocols: Vec<ProtocolName>,
 	/// Interval at which we call `propagate_statements`.
 	propagate_timeout: stream::Fuse<Pin<Box<dyn Stream<Item = ()> + Send>>>,
 	/// Pending statements verification tasks.
@@ -1298,7 +1351,7 @@ impl Peer {
 		match self.protocol_version {
 			PeerProtocolVersion::V1 => true,
 			PeerProtocolVersion::V2 => !self.is_light,
-			PeerProtocolVersion::V3 => false,
+			PeerProtocolVersion::V3 | PeerProtocolVersion::VStaging => false,
 		}
 	}
 
@@ -1323,7 +1376,7 @@ impl Peer {
 	/// Whether this peer is ready to receive statements.
 	///
 	/// Light V2 peers must set their topic affinity before receiving any statements; with the
-	/// DHT path on, every `statement/3` peer must.
+	/// DHT path on, every `statement/3` and staging peer must.
 	fn can_receive(&self) -> bool {
 		!(self.protocol_version != PeerProtocolVersion::V1 &&
 			self.topic_affinity.is_none() &&
@@ -1392,8 +1445,13 @@ where
 		);
 		let propagation_outboxes =
 			PropagationOutboxes::new(dht_enabled().then(|| statement_store.clone()));
+		let prefix = protocol_name.rsplit_once("statement/").map_or("", |(p, _)| p);
+		let dht_protocols = [STATEMENT_PROTOCOL_V3, STATEMENT_PROTOCOL_STAGING]
+			.map(|version| format!("{prefix}{version}").into())
+			.into();
 		Self {
 			protocol_name,
+			dht_protocols,
 			notification_service,
 			propagate_timeout,
 			pending_statements: FuturesUnordered::new(),
@@ -1548,9 +1606,10 @@ where
 	fn handle_network_event(&mut self, event: Event) {
 		match event {
 			Event::PeersDiscovered(peers) => self.dht.on_peers_discovered(peers),
-			Event::PeerIdentified { peer, supported_protocols } => self
-				.dht
-				.on_peer_identified(peer, supported_protocols.contains(&self.protocol_name)),
+			Event::PeerIdentified { peer, supported_protocols } => {
+				let supported = self.dht_protocols.iter().any(|p| supported_protocols.contains(p));
+				self.dht.on_peer_identified(peer, supported)
+			},
 			// The stream is filtered to `PeersDiscovered` and `PeerIdentified`, so no other
 			// variant reaches here.
 			_ => {},
@@ -1859,8 +1918,8 @@ where
 	///
 	/// - Validates inbound substreams by peer role.
 	/// - Tracks stream open/close to maintain per-peer state.
-	/// - Decodes incoming notifications: V1 peers send raw statement batches; V2 and V3 peers send
-	///   a `StatementMessage` that is either a batch of statements or an `ExplicitTopicAffinity`
+	/// - Decodes incoming notifications: V1 peers send raw statement batches; later peers send a
+	///   `StatementMessage` that is either a batch of statements or an `ExplicitTopicAffinity`
 	///   advertisement.
 	/// - Rate-limits affinity advertisements (reporting `rep::AFFINITY_FLOODING` on abuse);
 	///   otherwise stores the filter as pending until applied by the main loop.
@@ -1902,8 +1961,11 @@ where
 			} => {
 				// If negotiated_fallback is Some, the peer connected on a fallback protocol.
 				// If None, the peer connected on the main protocol.
-				let protocol_version =
-					PeerProtocolVersion::negotiated(negotiated_fallback.as_deref(), dht_enabled());
+				let protocol_version = PeerProtocolVersion::negotiated(
+					negotiated_fallback.as_deref(),
+					dht_enabled(),
+					staging_enabled(),
+				);
 				let Some(peer_role) = self.network.peer_role(peer, handshake) else {
 					log::debug!(
 						target: LOG_TARGET,
@@ -1963,7 +2025,7 @@ where
 				}
 
 				// Peers awaiting their affinity filter are synced by the pending-affinity tick.
-				// Light peers owe the filter by protocol; full peers owe it only on `statement/3`.
+				// Light peers owe the filter by protocol; full peers only on `statement/3` and up.
 				// A full `statement/2` peer floods, so with the DHT path on it is served at
 				// once.
 				if dht_enabled() && protocol_version == PeerProtocolVersion::V2 && !is_light {
@@ -2049,8 +2111,10 @@ where
 							}
 						}
 					},
-					PeerProtocolVersion::V2 | PeerProtocolVersion::V3 => {
-						// V2 and V3 peers send StatementMessage enum.
+					PeerProtocolVersion::V2 |
+					PeerProtocolVersion::V3 |
+					PeerProtocolVersion::VStaging => {
+						// V2 and later peers send StatementMessage enum.
 						if let Ok(message) = StatementMessage::decode(&mut notification.as_ref()) {
 							match message {
 								StatementMessage::Statements(statements) => {
@@ -2641,9 +2705,9 @@ where
 			let send_stmts: Vec<_> = statements.iter().map(|(_, stmt)| stmt).collect();
 			let encoded = match peer_version {
 				PeerProtocolVersion::V1 => send_stmts.encode(),
-				PeerProtocolVersion::V2 | PeerProtocolVersion::V3 => {
-					StatementMessage::encode_statement_refs(&send_stmts)
-				},
+				PeerProtocolVersion::V2 |
+				PeerProtocolVersion::V3 |
+				PeerProtocolVersion::VStaging => StatementMessage::encode_statement_refs(&send_stmts),
 			};
 			let bytes_sent = encoded.len() as u64;
 			let Some(message_sink) = self.notification_service.message_sink(&who) else {
@@ -3171,7 +3235,7 @@ where
 		let send_stmts: Vec<_> = batch.statements.iter().map(|(_, stmt)| stmt).collect();
 		let encoded = match peer_version {
 			PeerProtocolVersion::V1 => send_stmts.encode(),
-			PeerProtocolVersion::V2 | PeerProtocolVersion::V3 => {
+			PeerProtocolVersion::V2 | PeerProtocolVersion::V3 | PeerProtocolVersion::VStaging => {
 				StatementMessage::encode_statement_refs(&send_stmts)
 			},
 		};
@@ -3883,6 +3947,7 @@ mod tests {
 
 		let handler = StatementHandler {
 			protocol_name: format!("/{STATEMENT_PROTOCOL_V1}").into(),
+			dht_protocols: Vec::new(),
 			notification_service: Box::new(notification_service.clone()),
 			propagate_timeout: (Box::pin(futures::stream::pending())
 				as Pin<Box<dyn Stream<Item = ()> + Send>>)
@@ -5106,6 +5171,7 @@ mod tests {
 
 		let handler = StatementHandler {
 			protocol_name: format!("/{STATEMENT_PROTOCOL_V1}").into(),
+			dht_protocols: Vec::new(),
 			notification_service: Box::new(notification_service.clone()),
 			propagate_timeout: (Box::pin(futures::stream::pending())
 				as Pin<Box<dyn Stream<Item = ()> + Send>>)
@@ -5175,6 +5241,7 @@ mod tests {
 
 		let handler = StatementHandler {
 			protocol_name: format!("/{STATEMENT_PROTOCOL_V1}").into(),
+			dht_protocols: Vec::new(),
 			notification_service: Box::new(notification_service.clone()),
 			propagate_timeout: (Box::pin(futures::stream::pending())
 				as Pin<Box<dyn Stream<Item = ()> + Send>>)
@@ -7076,15 +7143,13 @@ mod tests {
 	}
 
 	#[test]
-	fn identify_indexes_only_a_peer_that_lists_the_main_protocol() {
+	fn identify_indexes_a_peer_on_the_dht_path() {
+		let v2: ProtocolName = format!("/aa/{STATEMENT_PROTOCOL_V2}").into();
+		let v3: ProtocolName = format!("/aa/{STATEMENT_PROTOCOL_V3}").into();
+		let staging: ProtocolName = format!("/aa/{STATEMENT_PROTOCOL_STAGING}").into();
 		let (mut handler, _statement_store, _network, _notification_service) =
 			build_handler_no_peers();
-		let main: ProtocolName = format!("/aa/{STATEMENT_PROTOCOL_V3}").into();
-		let fallbacks: HashSet<ProtocolName> = HashSet::from([
-			format!("/aa/{STATEMENT_PROTOCOL_V2}").into(),
-			format!("/aa/{STATEMENT_PROTOCOL_V1}").into(),
-		]);
-		handler.protocol_name = main.clone();
+		handler.dht_protocols = vec![v3.clone(), staging.clone()];
 		// A lone node is the replica of the topic at a peer's key until it indexes that peer.
 		let remote = PeerId::random();
 		handler.dht = DhtOrchestrator::new(
@@ -7093,47 +7158,64 @@ mod tests {
 			crate::config::DEFAULT_BLOOM_FALSE_POS_RATE,
 			PeerId::random(),
 			topology_config(1, 1),
-			main.clone(),
+			v3.clone(),
 			None,
 		);
 		let topic = Topic(sp_crypto_hashing::blake2_256(&remote.to_bytes()));
+		let mut identify = |protocol: &ProtocolName| {
+			handler.handle_network_event(Event::PeerIdentified {
+				peer: remote,
+				supported_protocols: HashSet::from([protocol.clone()]),
+			});
+			!handler.dht.is_replica_for(&[topic])
+		};
 
-		handler.handle_network_event(Event::PeerIdentified {
-			peer: remote,
-			supported_protocols: fallbacks.clone(),
-		});
-		assert!(handler.dht.is_replica_for(&[topic]), "a peer without statement/3 is not indexed");
-
-		let mut with_main = fallbacks;
-		with_main.insert(main);
-		handler.handle_network_event(Event::PeerIdentified {
-			peer: remote,
-			supported_protocols: with_main,
-		});
-		assert!(!handler.dht.is_replica_for(&[topic]));
+		assert!(!identify(&v2), "a statement/2 peer is not indexed");
+		assert!(identify(&v3));
+		assert!(!identify(&v2));
+		assert!(identify(&staging), "a staging peer is indexed");
+		assert!(!identify(&"/bb/statement/3".into()), "another chain's peer is not indexed");
 	}
 
 	#[test]
 	fn the_negotiated_protocol_tells_the_peer_version() {
 		let v1 = format!("/genesis/{STATEMENT_PROTOCOL_V1}");
 		let v2 = format!("/genesis/{STATEMENT_PROTOCOL_V2}");
-		for dht in [false, true] {
-			assert_eq!(PeerProtocolVersion::negotiated(Some(&v1), dht), PeerProtocolVersion::V1);
+		let v3 = format!("/genesis/{STATEMENT_PROTOCOL_V3}");
+		for (dht, staging) in [(false, false), (true, false), (true, true)] {
+			let negotiated = |name| PeerProtocolVersion::negotiated(name, dht, staging);
+			assert_eq!(negotiated(Some(&v1)), PeerProtocolVersion::V1);
+			assert_eq!(negotiated(Some(&v2)), PeerProtocolVersion::V2);
 		}
-		assert_eq!(PeerProtocolVersion::negotiated(Some(&v2), true), PeerProtocolVersion::V2);
-		assert_eq!(PeerProtocolVersion::negotiated(None, true), PeerProtocolVersion::V3);
-		assert_eq!(PeerProtocolVersion::negotiated(None, false), PeerProtocolVersion::V2);
+		assert_eq!(PeerProtocolVersion::negotiated(Some(&v3), true, true), PeerProtocolVersion::V3);
+		assert_eq!(
+			PeerProtocolVersion::negotiated(None, true, true),
+			PeerProtocolVersion::VStaging
+		);
+		assert_eq!(PeerProtocolVersion::negotiated(None, true, false), PeerProtocolVersion::V3);
+		assert_eq!(PeerProtocolVersion::negotiated(None, false, true), PeerProtocolVersion::V2);
+		assert_eq!(PeerProtocolVersion::negotiated(None, false, false), PeerProtocolVersion::V2);
 	}
 
 	#[test]
 	fn only_a_node_on_the_dht_path_offers_statement_3() {
-		let (main, fallbacks) = protocol_names("aa", None, false);
+		let (main, fallbacks) = protocol_names("aa", None, false, false);
 		assert_eq!(main, "/aa/statement/2");
 		assert_eq!(fallbacks, vec!["/aa/statement/1"]);
 
-		let (main, fallbacks) = protocol_names("aa", Some("fork"), true);
+		let (main, fallbacks) = protocol_names("aa", Some("fork"), true, false);
 		assert_eq!(main, "/aa/fork/statement/3");
 		assert_eq!(fallbacks, vec!["/aa/fork/statement/2", "/aa/fork/statement/1"]);
+	}
+
+	#[test]
+	fn staging_sits_on_top_of_statement_3() {
+		let (main, fallbacks) = protocol_names("aa", None, true, true);
+		assert_eq!(main, "/aa/statement/staging");
+		assert_eq!(fallbacks, vec!["/aa/statement/3", "/aa/statement/2", "/aa/statement/1"]);
+
+		let (main, _) = protocol_names("aa", None, false, true);
+		assert_eq!(main, "/aa/statement/2");
 	}
 
 	#[test]
@@ -7149,6 +7231,8 @@ mod tests {
 
 		peer.is_light = false;
 		peer.protocol_version = PeerProtocolVersion::V3;
+		assert!(!peer.without_dht());
+		peer.protocol_version = PeerProtocolVersion::VStaging;
 		assert!(!peer.without_dht());
 	}
 
@@ -7864,6 +7948,7 @@ mod tests {
 
 		let mut handler = StatementHandler {
 			protocol_name: format!("/{STATEMENT_PROTOCOL_V1}").into(),
+			dht_protocols: Vec::new(),
 			notification_service: Box::new(notification_service.clone()),
 			propagate_timeout: (Box::pin(futures::stream::pending())
 				as Pin<Box<dyn Stream<Item = ()> + Send>>)
@@ -8373,6 +8458,7 @@ mod tests {
 
 		let mut handler = StatementHandler {
 			protocol_name: "/statement/1".into(),
+			dht_protocols: Vec::new(),
 			notification_service: Box::new(notification_service),
 			propagate_timeout: (Box::pin(futures::stream::pending())
 				as Pin<Box<dyn Stream<Item = ()> + Send>>)
@@ -8533,6 +8619,7 @@ mod tests {
 
 		let mut handler = StatementHandler {
 			protocol_name: "/statement/1".into(),
+			dht_protocols: Vec::new(),
 			notification_service: Box::new(notification_service),
 			propagate_timeout: (Box::pin(futures::stream::pending())
 				as Pin<Box<dyn Stream<Item = ()> + Send>>)
@@ -8634,6 +8721,7 @@ mod tests {
 
 		let mut handler = StatementHandler {
 			protocol_name: format!("/{STATEMENT_PROTOCOL_V1}").into(),
+			dht_protocols: Vec::new(),
 			notification_service: Box::new(notification_service),
 			propagate_timeout: (Box::pin(futures::stream::pending())
 				as Pin<Box<dyn Stream<Item = ()> + Send>>)
@@ -8759,6 +8847,7 @@ mod tests {
 				peers.insert(PeerId::random(), make_peer());
 				StatementHandler {
 					protocol_name: format!("/{STATEMENT_PROTOCOL_V1}").into(),
+					dht_protocols: Vec::new(),
 					notification_service: Box::new(TestNotificationService::new()),
 					propagate_timeout: (Box::pin(futures::stream::pending())
 						as Pin<Box<dyn Stream<Item = ()> + Send>>)

@@ -54,7 +54,7 @@ pub mod tracing;
 pub mod weights;
 
 use crate::{
-	access_list::{StorageOp, Warmth},
+	access_list::{CodeLoadItems, StorageItems, StorageOp, Summarized, Warmth},
 	evm::{
 		CallTracer, CreateCallMode, ExecutionTracer, GenericTransaction, PrestateTracer,
 		StateOverrideSet, TYPE_EIP1559, TYPE_EIP7702, Tracer, TracerType,
@@ -113,8 +113,8 @@ pub use crate::{
 		block_hash::{OutsideFrameLog, ReceiptGasInfo, SyntheticTransactionInfo},
 	},
 	exec::{
-		CallResources, DelegateInfo, Executable, Key, MomentOf, Origin as ExecOrigin,
-		ReentrancyProtection,
+		CallProtections, CallResources, DelegateInfo, Executable, Key, MomentOf,
+		Origin as ExecOrigin, ReentrancyProtection,
 	},
 	limits::{
 		TRANSIENT_STORAGE_BYTES as TRANSIENT_STORAGE_LIMIT,
@@ -1309,6 +1309,11 @@ pub mod pallet {
 					ref_time_slope(T::WeightInfo::interpreter_code_map_per_byte),
 				"The PVM code load weight per byte must be at least the code map weight per byte"
 			);
+			assert!(
+				ref_time_slope(T::WeightInfo::call_with_pvm_code_per_byte_hot) >=
+					ref_time_slope(T::WeightInfo::interpreter_code_map_per_byte),
+				"The hot PVM code load weight per byte must cover the code map weight per byte"
+			);
 
 			T::FeeInfo::integrity_test();
 
@@ -1486,7 +1491,10 @@ pub mod pallet {
 			// The cheapest sequence that stores a new item: a cold write, or a cold touch of the
 			// empty slot followed by a hot write. Cold touches are priced as not revertible, which
 			// they are in the root frame or past the access-list cap.
-			let cold = StorageAccessKind::Persistent(Warmth::Cold { revertible: false });
+			let persistent = |warmth, op| {
+				StorageAccessKind::Persistent(StorageItems::summarize_single(warmth, op))
+			};
+			let cold = |op| persistent(Warmth::Cold { revertible: false }, op);
 			let write_new_item = |kind| {
 				ref_time_of(RuntimeCosts::SetStorage {
 					new_bytes: limits::STORAGE_BYTES,
@@ -1495,22 +1503,36 @@ pub mod pallet {
 				})
 			};
 			let min_new_item_ref_time = [
-				(RuntimeCosts::GetStorage { len: 0, kind: cold }, StorageOp::Read),
-				(RuntimeCosts::ContainsStorage { len: 0, kind: cold }, StorageOp::Read),
-				(RuntimeCosts::ClearStorage { len: 0, kind: cold }, StorageOp::Write),
-				(RuntimeCosts::TakeStorage { len: 0, kind: cold }, StorageOp::Write),
+				(RuntimeCosts::GetStorage { len: 0, kind: cold(StorageOp::Read) }, StorageOp::Read),
 				(
-					RuntimeCosts::SetStorage { new_bytes: 0, old_bytes: 0, kind: cold },
+					RuntimeCosts::ContainsStorage { len: 0, kind: cold(StorageOp::Read) },
+					StorageOp::Read,
+				),
+				(
+					RuntimeCosts::ClearStorage { len: 0, kind: cold(StorageOp::Write) },
+					StorageOp::Write,
+				),
+				(
+					RuntimeCosts::TakeStorage { len: 0, kind: cold(StorageOp::Write) },
+					StorageOp::Write,
+				),
+				(
+					RuntimeCosts::SetStorage {
+						new_bytes: 0,
+						old_bytes: 0,
+						kind: cold(StorageOp::Write),
+					},
 					StorageOp::Write,
 				),
 			]
 			.into_iter()
 			.map(|(touch, charged)| {
-				ref_time_of(touch).saturating_add(write_new_item(StorageAccessKind::Persistent(
+				ref_time_of(touch).saturating_add(write_new_item(persistent(
 					Warmth::Hot { charged },
+					StorageOp::Write,
 				)))
 			})
-			.fold(write_new_item(cold), u64::min);
+			.fold(write_new_item(cold(StorageOp::Write)), u64::min);
 			let max_storage_size = max_per_block(min_new_item_ref_time)
 				.saturating_mul(u64::from(limits::STORAGE_BYTES).saturating_add(max_key_size))
 				.saturating_add(max_immutable_size.into())
@@ -1583,7 +1605,7 @@ pub mod pallet {
 					deposit_limit: storage_deposit_limit,
 				},
 				data,
-				&ExecConfig::new_substrate_tx(),
+				&Self::substrate_call_exec_config(),
 			);
 
 			if let Ok(return_value) = &output.result &&
@@ -1731,11 +1753,15 @@ pub mod pallet {
 		/// via the `CheckNonce` transaction extension. In contrast, [`Self::instantiate_with_code`]
 		/// also bumps the nonce after contract instantiation, since it may be invoked multiple
 		/// times within a batch call transaction.
+		///
+		/// The weight includes depositing [`Event::EthExtrinsicRevert`], which is refunded when
+		/// the instantiation succeeds.
 		#[pallet::call_index(10)]
 		#[pallet::weight(
 			<T as Config>::WeightInfo::eth_instantiate_with_code(code.len() as u32, data.len() as u32, Pallet::<T>::has_dust(*value).into())
 			.saturating_add(*weight_limit)
 			.saturating_add(T::WeightInfo::on_finalize_block_per_tx(transaction_encoded.len() as u32))
+			.saturating_add(T::WeightInfo::deposit_eth_extrinsic_revert_event())
 		)]
 		pub fn eth_instantiate_with_code(
 			origin: OriginFor<T>,
@@ -1811,12 +1837,16 @@ pub mod pallet {
 		/// * `effective_gas_price`: the price of a unit of gas
 		/// * `encoded_len`: the byte code size of the `eth_transact` extrinsic
 		/// * `authorization_list`: EIP-7702 authorization tuples to process before execution
+		///
+		/// The weight includes depositing [`Event::EthExtrinsicRevert`], which is refunded when
+		/// the call succeeds.
 		#[pallet::call_index(11)]
 		#[pallet::weight(
 			T::WeightInfo::eth_call(Pallet::<T>::has_dust(*value).into())
 			.saturating_add(*weight_limit)
 			.saturating_add(T::WeightInfo::on_finalize_block_per_tx(transaction_encoded.len() as u32))
 			.saturating_add(evm::eip7702::worst_case_authorization_weight::<T>(authorization_list.len() as u32))
+			.saturating_add(T::WeightInfo::deposit_eth_extrinsic_revert_event())
 		)]
 		pub fn eth_call(
 			origin: OriginFor<T>,
@@ -1850,8 +1880,11 @@ pub mod pallet {
 			let base_info = T::FeeInfo::base_dispatch_info(&mut call);
 			drop(call);
 
-			let exec_config =
-				ExecConfig::new_eth_tx(effective_gas_price, encoded_len, base_info.total_weight());
+			let exec_config = Self::eth_call_exec_config(
+				effective_gas_price,
+				encoded_len,
+				base_info.total_weight(),
+			);
 			let auth_result = evm::eip7702::process_authorizations::<T>(
 				&authorization_list,
 				&signer,
@@ -1872,7 +1905,7 @@ pub mod pallet {
 						authorization_deposit: auth_result.deposit,
 					},
 					data,
-					&ExecConfig::new_eth_tx(effective_gas_price, encoded_len, extra_weight),
+					&Self::eth_call_exec_config(effective_gas_price, encoded_len, extra_weight),
 				);
 
 				block_storage::EthereumCallResult::new::<T>(
@@ -1896,11 +1929,15 @@ pub mod pallet {
 		/// * `origin`: Must be an [`Origin::EthTransaction`] origin.
 		/// * `call`: The Substrate runtime call to execute.
 		/// * `transaction_encoded`: The RLP encoding of the Ethereum transaction,
+		///
+		/// The weight includes depositing [`Event::EthExtrinsicRevert`], which is refunded when
+		/// `call` succeeds.
 		#[pallet::call_index(12)]
 		#[pallet::weight(
 			T::WeightInfo::eth_substrate_call(transaction_encoded.len() as u32)
 			.saturating_add(call.get_dispatch_info().call_weight)
 			.saturating_add(T::WeightInfo::on_finalize_block_per_tx(transaction_encoded.len() as u32))
+			.saturating_add(T::WeightInfo::deposit_eth_extrinsic_revert_event())
 		)]
 		pub fn eth_substrate_call(
 			origin: OriginFor<T>,
@@ -1912,8 +1949,10 @@ pub mod pallet {
 			let signer = Self::ensure_eth_signed(origin)?;
 			Self::ensure_non_contract_if_signed(&OriginFor::<T>::signed(signer.clone()))?;
 			let tx_len = transaction_encoded.len() as u32;
-			let weight_overhead = T::WeightInfo::eth_substrate_call(tx_len)
+			let success_overhead = T::WeightInfo::eth_substrate_call(tx_len)
 				.saturating_add(T::WeightInfo::on_finalize_block_per_tx(tx_len));
+			let failure_overhead = success_overhead
+				.saturating_add(T::WeightInfo::deposit_eth_extrinsic_revert_event());
 
 			block_storage::with_ethereum_context::<T>(transaction_encoded, || {
 				let call_weight = call.get_dispatch_info().call_weight;
@@ -1925,17 +1964,14 @@ pub mod pallet {
 						}
 					});
 
-				// Add extrinsic_overhead to the actual weight in PostDispatchInfo
-				match &mut call_result {
-					Ok(post_info) | Err(DispatchErrorWithPostInfo { post_info, .. }) => {
-						post_info.actual_weight = Some(
-							post_info
-								.actual_weight
-								.unwrap_or_else(|| call_weight)
-								.saturating_add(weight_overhead),
-						);
+				let (post_info, overhead) = match &mut call_result {
+					Ok(post_info) => (post_info, success_overhead),
+					Err(DispatchErrorWithPostInfo { post_info, .. }) => {
+						(post_info, failure_overhead)
 					},
-				}
+				};
+				post_info.actual_weight =
+					Some(post_info.actual_weight.unwrap_or(call_weight).saturating_add(overhead));
 
 				// Return zero EVM gas (Substrate dispatch, not EVM contract call).
 				// Actual weight is in `post_info.actual_weight`.
@@ -2304,7 +2340,15 @@ impl<T: Config> Pallet<T> {
 					}
 				},
 				Code::Existing(code_hash) => {
-					let executable = ContractBlob::from_storage(code_hash, &mut transaction_meter)?;
+					// A root instantiate has no access list yet, so its blob is billed cold.
+					let executable = ContractBlob::from_storage_with_warmth(
+						code_hash,
+						&mut transaction_meter,
+						Summarized::new_all_cold(CodeLoadItems::with_info_op(
+							code_hash,
+							StorageOp::Write,
+						)),
+					)?;
 					ensure!(executable.code_info().is_pvm(), <Error<T>>::EvmConstructedFromHash);
 					executable
 				},
@@ -2708,18 +2752,15 @@ impl<T: Config> Pallet<T> {
 			}
 		};
 
-		let exec_config =
-			ExecConfig::new_eth_tx(effective_gas_price, call_info.encoded_len, base_weight);
-		let auth_result =
-			evm::eip7702::process_authorizations::<T>(&authorization_list, &origin, &exec_config);
+		let auth_result = evm::eip7702::process_authorizations::<T>(
+			&authorization_list,
+			&origin,
+			&Self::eth_call_exec_config(effective_gas_price, call_info.encoded_len, base_weight),
+		);
 		base_weight = base_weight.saturating_sub(auth_result.weight_refund);
 		let actual_auth_deposit = auth_result.deposit;
 		let worst_case_auth_deposit = Self::worst_case_delegation_deposit()
 			.saturating_mul(authorization_list.len().saturated_into());
-
-		let exec_config =
-			ExecConfig::new_eth_tx(effective_gas_price, call_info.encoded_len, base_weight)
-				.with_dry_run(timestamp_override);
 
 		let transaction_limits = TransactionLimits::EthereumGas {
 			eth_gas_limit: call_info.eth_gas_limit.saturated_into(),
@@ -2774,7 +2815,12 @@ impl<T: Config> Pallet<T> {
 							value,
 							transaction_limits,
 							input.clone(),
-							&exec_config,
+							&Self::eth_call_exec_config(
+								effective_gas_price,
+								call_info.encoded_len,
+								base_weight,
+							)
+							.with_dry_run(timestamp_override),
 						);
 
 						let data = match result.result {
@@ -2819,7 +2865,12 @@ impl<T: Config> Pallet<T> {
 						Code::Upload(code.clone()),
 						data.clone(),
 						None,
-						&exec_config,
+						&ExecConfig::new_eth_tx(
+							effective_gas_price,
+							call_info.encoded_len,
+							base_weight,
+						)
+						.with_dry_run(timestamp_override),
 					);
 
 					let returned_data = match result.result {
@@ -3380,9 +3431,12 @@ impl<T: Config> Pallet<T> {
 		}
 	}
 
-	/// Ensure that the origin is neither a pre-compile nor a contract.
+	/// Ensure that the origin is neither a pre-compile nor a contract nor the zero address.
 	///
-	/// This enforces EIP-3607.
+	/// Rejecting pre-compiles and contracts enforces EIP-3607. The zero address is rejected
+	/// because contracts treat it as the address that nobody controls.
+	///
+	/// The debug setting that bypasses EIP-3607 lifts both restrictions.
 	fn ensure_non_contract_if_signed(origin: &OriginFor<T>) -> DispatchResult {
 		if DebugSettings::bypass_eip_3607::<T>() {
 			return Ok(());
@@ -3394,6 +3448,10 @@ impl<T: Config> Pallet<T> {
 		else {
 			return Ok(());
 		};
+		if address.is_zero() {
+			log::debug!(target: crate::LOG_TARGET, "reject tx from the zero address");
+			return Err(DispatchError::BadOrigin);
+		}
 		if exec::is_precompile::<T, ContractBlob<T>>(&address) ||
 			<AccountInfo<T>>::is_contract(&address)
 		{
@@ -3405,6 +3463,21 @@ impl<T: Config> Pallet<T> {
 		} else {
 			Ok(())
 		}
+	}
+
+	/// Builds the config the `call` dispatchable runs with.
+	fn substrate_call_exec_config() -> ExecConfig<T> {
+		ExecConfig::new_substrate_tx().with_first_frame_reads_paid()
+	}
+
+	/// Builds the config the `eth_call` dispatchable runs with.
+	fn eth_call_exec_config(
+		effective_gas_price: U256,
+		encoded_len: u32,
+		base_weight: Weight,
+	) -> ExecConfig<T> {
+		ExecConfig::new_eth_tx(effective_gas_price, encoded_len, base_weight)
+			.with_first_frame_reads_paid()
 	}
 }
 
@@ -4398,7 +4471,6 @@ macro_rules! impl_runtime_apis_plus_revive_traits {
 				) -> $crate::pallet_revive_types::runtime_api::CallVersionedOutputPayload<Balance> {
 					use $crate::pallet_revive_types::runtime_api::*;
 					use $crate::runtime_api::*;
-					use $crate::frame_support::traits::Get;
 					use alloc::boxed::Box;
 
 					let (input, output_wrapper): (
@@ -4411,24 +4483,7 @@ macro_rules! impl_runtime_apis_plus_revive_traits {
 						),
 					};
 
-					let blockweights: $crate::BlockWeights =
-						<Self as $crate::frame_system::Config>::BlockWeights::get();
-
-					$crate::Pallet::<Self>::prepare_dry_run(&input.origin);
-					let contract_result = $crate::Pallet::<Self>::bare_call(
-						<Self as $crate::frame_system::Config>::RuntimeOrigin::signed(input.origin),
-						input.dest,
-						$crate::Pallet::<Self>::convert_native_to_evm(input.value),
-						$crate::TransactionLimits::WeightAndDeposit {
-							weight_limit: input.gas_limit.unwrap_or(blockweights.max_block),
-							deposit_limit: input.storage_deposit_limit.unwrap_or(u128::MAX),
-						},
-						input.input_data,
-						&$crate::ExecConfig::new_substrate_tx().with_dry_run(None),
-					);
-
-					let output = CallOutputPayload { contract_result };
-					output_wrapper(output)
+					output_wrapper(dry_run_call::<Self>(input))
 				}
 
 				fn instantiate_versioned(
