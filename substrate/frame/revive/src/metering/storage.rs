@@ -397,6 +397,10 @@ where
 		contract: &T::AccountId,
 		info: Option<&mut ContractInfo<T>>,
 	) {
+		debug_assert_eq!(
+			absorbed.deposits_waived, self.deposits_waived,
+			"deposits are waived before any frame runs; qed"
+		);
 		self.update_eip_150_peak(&absorbed);
 
 		// We are now at the position to calculate the actual final net charge of `absorbed` as we
@@ -543,9 +547,6 @@ where
 	///
 	/// Must be called before the first frame is created, so that every nested meter inherits it.
 	pub fn waive_deposits(&mut self) {
-		// `total_deposit` may already hold an EIP-7702 authorization deposit recorded by
-		// `TransactionMeter::new`, so only the per-contract charges are checked.
-		debug_assert!(self.charges.is_empty(), "deposits are waived before any frame runs; qed");
 		self.deposits_waived = true;
 	}
 
