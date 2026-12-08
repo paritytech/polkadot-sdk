@@ -54,10 +54,13 @@ doc:
     Migration native_to_pgas
 
     A runtime that configures `PGasDeposit` lists `migrations::native_to_pgas::Migration` after
-    the versioned migrations, in the upgrade that configures `PGasDeposit`. This also applies to a chain that completed the earlier v4, which converted deposits: it converts
-    what is left. When `PGasDeposit` was configured before that v4 ran, `native_to_pgas` does not
-    change what that v4 converted, and its `post_upgrade` and the `try_state` check fail on a
-    holder whose rows exceed its native on hold, as that v4 leaves them.
+    the versioned migrations, in the upgrade that configures `PGasDeposit` or a later one. List
+    it in the upgrade that configures `PGasDeposit` to keep code deposits native (see below).
+    This also applies to a chain that completed the earlier v4, which converted deposits: it
+    converts what is left. When `PGasDeposit` was configured before that v4 ran,
+    `native_to_pgas` does not change what that v4 converted, and its `post_upgrade` and the
+    `try_state` check fail on a holder whose rows exceed its native on hold, as that v4 leaves
+    them.
 
     After it, every account holding a deposit holds exactly the native recorded in its
     `NativeDepositOf` rows. Native with no row was paid before `PGasDeposit` was configured: the

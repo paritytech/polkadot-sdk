@@ -20,7 +20,8 @@
 //! Converts the native storage and code deposits that no [`crate::NativeDepositOf`] row records
 //! to PGAS. A runtime that configures [`crate::PGasDeposit`] as [`crate::Config::Deposit`] lists
 //! [`Migration`] in `pallet_migrations::Config::Migrations` after every versioned migration of
-//! this pallet, in the upgrade that configures `PGasDeposit`.
+//! this pallet, in the upgrade that configures `PGasDeposit` or a later one. Listing it in the
+//! upgrade that configures `PGasDeposit` keeps the code deposits native (see below).
 //!
 //! After the migration, for every account holding a deposit and its hold reason, the native part
 //! on hold equals the sum of the account's [`crate::NativeDepositOf`] rows, and the total on hold
