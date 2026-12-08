@@ -3,7 +3,8 @@ doc:
 - audience: Runtime Dev
   description: |-
     A retry configured with a `period` of zero is now placed into the next block instead of the
-    agenda of the current block, where it was overwritten when that agenda was written back.
+    agenda of the current block, where it was overwritten when that agenda was written back. Placing a task into the
+    current block or an earlier one now fails with `TargetBlockNumberInPast`.
 - audience: Runtime User
   description: |-
     A retry configuration set with `set_retry` or `set_retry_named` and a `period` of zero now

@@ -996,6 +996,10 @@ impl<T: Config> Pallet<T> {
 		when: BlockNumberFor<T>,
 		what: ScheduledOf<T>,
 	) -> Result<TaskAddress<BlockNumberFor<T>>, (DispatchError, ScheduledOf<T>)> {
+		// A task placed into the agenda of the current block never runs
+		if when <= T::BlockNumberProvider::current_block_number() {
+			return Err((Error::<T>::TargetBlockNumberInPast.into(), what));
+		}
 		let maybe_name = what.maybe_id;
 		let index = Self::push_to_agenda(when, what)?;
 		let address = (when, index);

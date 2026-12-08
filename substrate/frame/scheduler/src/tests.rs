@@ -213,6 +213,92 @@ fn retry_with_zero_period_is_scheduled_for_the_next_block() {
 }
 
 #[test]
+fn place_task_rejects_the_current_block() {
+	new_test_ext().execute_with(|| {
+		System::run_to_block::<AllPalletsWithSystem>(4);
+		let task = Scheduled {
+			maybe_id: None,
+			priority: 127,
+			call: Preimage::bound(RuntimeCall::Logger(logger::Call::timed_log {
+				i: 42,
+				weight: Weight::from_parts(10, 0),
+			}))
+			.unwrap(),
+			maybe_periodic: None,
+			origin: root(),
+			_phantom: Default::default(),
+		};
+		assert!(Scheduler::place_task(4, task.clone()).is_err());
+		assert!(Agenda::<Test>::get(4).is_empty());
+		assert_eq!(Scheduler::place_task(5, task).map_err(|e| e.0), Ok((5, 0)));
+	});
+}
+
+#[test]
+fn zero_period_retry_from_a_late_agenda_runs_in_the_next_block() {
+	new_test_ext().execute_with(|| {
+		// task fails until block 6 is reached
+		Threshold::<Test>::put((6, 100));
+		assert_ok!(Scheduler::do_schedule(
+			DispatchTime::At(4),
+			None,
+			127,
+			root(),
+			Preimage::bound(RuntimeCall::Logger(logger::Call::timed_log {
+				i: 42,
+				weight: Weight::from_parts(10, 0)
+			}))
+			.unwrap()
+		));
+		assert_ok!(Scheduler::set_retry(root().into(), (4, 0), 3, 0));
+		System::run_to_block::<AllPalletsWithSystem>(3);
+		// `on_initialize` does not run at block 4, so agenda 4 is serviced late, at block 5
+		System::set_block_number(4);
+		System::run_to_block::<AllPalletsWithSystem>(5);
+		let dispatched = System::events()
+			.into_iter()
+			.filter(|r| matches!(r.event, RuntimeEvent::Scheduler(Event::Dispatched { .. })))
+			.count();
+		assert_eq!(dispatched, 1);
+		assert_eq!(Retries::<Test>::iter().count(), 1);
+		assert_eq!(Retries::<Test>::get((6, 0)).map(|r| r.remaining), Some(2));
+		System::run_to_block::<AllPalletsWithSystem>(6);
+		assert_eq!(logger::log(), vec![(root(), 42u32)]);
+		assert_eq!(Retries::<Test>::iter().count(), 0);
+	});
+}
+
+#[test]
+fn named_zero_period_retry_is_retried_every_block() {
+	new_test_ext().execute_with(|| {
+		// task fails until block 7 is reached
+		Threshold::<Test>::put((7, 100));
+		assert_ok!(Scheduler::do_schedule_named(
+			[1u8; 32],
+			DispatchTime::At(4),
+			None,
+			127,
+			root(),
+			Preimage::bound(RuntimeCall::Logger(logger::Call::timed_log {
+				i: 42,
+				weight: Weight::from_parts(10, 0)
+			}))
+			.unwrap()
+		));
+		assert_ok!(Scheduler::set_retry_named(root().into(), [1u8; 32], 3, 0));
+		for (block, remaining) in [(4, 2), (5, 1), (6, 0)] {
+			System::run_to_block::<AllPalletsWithSystem>(block);
+			assert!(logger::log().is_empty());
+			assert_eq!(Retries::<Test>::get((block + 1, 0)).map(|r| r.remaining), Some(remaining));
+			assert_eq!(Retries::<Test>::iter().count(), 1);
+		}
+		System::run_to_block::<AllPalletsWithSystem>(7);
+		assert_eq!(logger::log(), vec![(root(), 42u32)]);
+		assert_eq!(Retries::<Test>::iter().count(), 0);
+	});
+}
+
+#[test]
 fn retry_scheduling_works() {
 	new_test_ext().execute_with(|| {
 		// task fails until block 8 is reached
