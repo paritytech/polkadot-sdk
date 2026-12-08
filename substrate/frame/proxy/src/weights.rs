@@ -75,7 +75,7 @@ pub trait WeightInfo {
 	/// Has a default so that weight files generated without the `hash_call` benchmark keep
 	/// compiling. The default is higher than the measured weight.
 	fn hash_call(z: u32, ) -> Weight {
-		Weight::from_parts(12_000, 0).saturating_mul(z.into())
+		Weight::from_parts(16_000, 0).saturating_mul(z.into())
 	}
 	fn remove_announcement(a: u32, p: u32, ) -> Weight;
 	fn reject_announcement(a: u32, p: u32, ) -> Weight;
