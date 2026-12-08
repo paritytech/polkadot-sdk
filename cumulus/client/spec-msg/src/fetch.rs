@@ -151,14 +151,14 @@ pub async fn fetch<T: Transport + ?Sized>(
 				continue;
 			},
 		};
-		let mut input = &bytes[..];
-		let response = match FetchResponse::decode_with_depth_limit(MAX_DECODE_DEPTH, &mut input) {
-			Ok(response) if input.is_empty() => response,
-			_ => {
-				log::debug!(target: LOG_TARGET, "Peer {peer} of {source:?} sent junk");
-				continue;
-			},
-		};
+		let response =
+			match FetchResponse::decode_all_with_depth_limit(MAX_DECODE_DEPTH, &mut &bytes[..]) {
+				Ok(response) => response,
+				_ => {
+					log::debug!(target: LOG_TARGET, "Peer {peer} of {source:?} sent junk");
+					continue;
+				},
+			};
 		let response = match response {
 			Ok(response) => response,
 			Err(e) => {

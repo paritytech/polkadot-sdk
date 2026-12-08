@@ -20,7 +20,8 @@
 //! - [`Receiver::on_root`]: under a source's newest included root, fetch channel data and `Ack`
 //!   heads, and rebind every unfinalized endpoint to it.
 //! - [`Receiver::inherent_data`]: consume within a [`Budget`], only items already liftable.
-//! - [`Receiver::on_block`]: note a block's record and fetch the leaves for a read-context gap.
+//! - `Receiver::note_block` and `Receiver::fetch_gaps`: note a block's record, then fetch the
+//!   leaves for a read-context gap.
 //! - [`Receiver::assemble`]: one lift per recorded stream, checked with `build_requires_entry`.
 
 use crate::{
@@ -619,7 +620,8 @@ where
 
 	/// Note an imported block's consumption record, and fetch the leaves its reads skipped since
 	/// an earlier read in its bundle. `extends_bundle`: the block is not the first of its bundle.
-	pub async fn on_block(
+	#[cfg(test)]
+	pub(crate) async fn on_block(
 		&self,
 		hash: H,
 		parent: H,
@@ -891,14 +893,14 @@ enum Held {
 }
 
 /// The last endpoint of each stream in `records`, a bundle's in order, by source.
-fn last_endpoints(records: &[ConsumptionRecord]) -> BTreeMap<(ParaId, StreamId), MmrFrontier> {
+fn last_endpoints(records: &[ConsumptionRecord]) -> BTreeMap<(ParaId, StreamId), &MmrFrontier> {
 	records
 		.iter()
 		.flat_map(|record| &record.entries)
 		.flat_map(|(source, streams)| {
 			streams
 				.iter()
-				.map(move |(stream, interval)| ((*source, *stream), interval.end.clone()))
+				.map(move |(stream, interval)| ((*source, *stream), &interval.end))
 		})
 		.collect()
 }

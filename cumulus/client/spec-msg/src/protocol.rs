@@ -111,11 +111,8 @@ where
 	H: Encode + Decode + Copy + Eq + Debug,
 	S: ArchiveStore,
 {
-	let mut input = request;
-	let request = MessagesRequest::decode_with_depth_limit(MAX_DECODE_DEPTH, &mut input).ok()?;
-	if !input.is_empty() {
-		return None;
-	}
+	let request =
+		MessagesRequest::decode_all_with_depth_limit(MAX_DECODE_DEPTH, &mut &request[..]).ok()?;
 	Some(archive.serve_messages(&request, MAX_PAYLOAD_BYTES).encode())
 }
 
