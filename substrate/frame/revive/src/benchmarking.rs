@@ -1035,6 +1035,7 @@ mod benchmarks {
 	fn call_with_pvm_code_per_byte(c: Linear<0, { 100 * 1024 }>) -> Result<(), BenchmarkError> {
 		let instance =
 			Contract::<T>::with_caller(whitelisted_caller(), VmBinaryModule::sized(c), vec![])?;
+		instance.set_balance(Pallet::<T>::min_balance());
 		let value = Pallet::<T>::min_balance();
 		let storage_deposit = default_deposit_limit::<T>();
 
@@ -1078,6 +1079,7 @@ mod benchmarks {
 			VmBinaryModule::evm_init_code_for_runtime_size(c),
 			vec![],
 		)?;
+		instance.set_balance(Pallet::<T>::min_balance());
 		let value = Pallet::<T>::min_balance();
 		let storage_deposit = default_deposit_limit::<T>();
 
@@ -1445,12 +1447,17 @@ mod benchmarks {
 	// part of `seal_call_data_copy`. The costs for invoking a contract of a specific size are not
 	// part of this benchmark because we cannot know the size of the contract when issuing a call
 	// transaction. See `call_with_pvm_code_per_byte` for this.
+	//
+	// The contract holds its existential deposit, so the call does not pay it. A first value
+	// transfer to an account without it is charged separately, see
+	// `RuntimeCosts::ExistentialDepositTopUp`.
 	#[benchmark(pov_mode = Measured)]
 	fn call() -> Result<(), BenchmarkError> {
 		let pallet_account = whitelisted_pallet_account::<T>();
 		let data = vec![42u8; 1024];
 		let instance =
 			Contract::<T>::with_caller(whitelisted_caller(), VmBinaryModule::dummy(), vec![])?;
+		instance.set_balance(Pallet::<T>::min_balance());
 		// The callee's code read is priced by `code_load`.
 		whitelist_access::<T>(CodeLoadItems::new(instance.info()?.code_hash));
 		let value = Pallet::<T>::min_balance();
@@ -1471,16 +1478,15 @@ mod benchmarks {
 		);
 		let mapping_deposit =
 			T::Currency::balance_on_hold(&HoldReason::AddressMapping.into(), &instance.caller);
-		let ed = Pallet::<T>::min_balance();
 		assert_eq!(
 			T::Currency::balance(&instance.caller),
-			caller_funding::<T>() - value - deposit - code_deposit - mapping_deposit - ed,
-			"the caller pays the value, the deposits and the existential deposit of the contract",
+			caller_funding::<T>() - value - deposit - code_deposit - mapping_deposit,
+			"the caller pays the value and the deposits, and no existential deposit",
 		);
 		assert_eq!(
 			T::Currency::balance(&instance.account_id),
-			before + ed + value,
-			"the contract receives the value on top of its existential deposit",
+			before + value,
+			"the contract receives the value",
 		);
 		// contract should still exist
 		instance.info()?;
@@ -1489,11 +1495,14 @@ mod benchmarks {
 	}
 
 	// `d`: with or without dust value to transfer
+	//
+	// The contract holds its existential deposit, as for `call`.
 	#[benchmark(pov_mode = Measured)]
 	fn eth_call(d: Linear<0, 1>) -> Result<(), BenchmarkError> {
 		let data = vec![42u8; 1024];
 		let instance =
 			Contract::<T>::with_caller(whitelisted_caller(), VmBinaryModule::dummy(), vec![])?;
+		instance.set_balance(Pallet::<T>::min_balance());
 		// The callee's code read is priced by `code_load`.
 		whitelist_access::<T>(CodeLoadItems::new(instance.info()?.code_hash));
 

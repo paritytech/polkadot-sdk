@@ -257,6 +257,7 @@ fn transfer_works() {
 			Preservation::Preserve,
 			&mut meter,
 			&ExecConfig::new_substrate_tx(),
+			false,
 		)
 		.unwrap();
 
@@ -300,6 +301,7 @@ fn transfer_to_nonexistent_account_works() {
 			Preservation::Preserve,
 			&mut meter,
 			&ExecConfig::new_substrate_tx(),
+			false,
 		));
 		assert_eq!(get_balance(&ALICE), ed);
 		assert_eq!(get_balance(&BOB), ed);
@@ -317,6 +319,7 @@ fn transfer_to_nonexistent_account_works() {
 				Preservation::Preserve,
 				&mut meter,
 				&ExecConfig::new_substrate_tx(),
+				false,
 			),
 			<Error<Test>>::StorageDepositNotEnoughFunds,
 		);
@@ -333,6 +336,7 @@ fn transfer_to_nonexistent_account_works() {
 				Preservation::Preserve,
 				&mut meter,
 				&ExecConfig::new_substrate_tx(),
+				false,
 			),
 			<Error<Test>>::TransferFailed
 		);
@@ -527,6 +531,7 @@ fn balance_too_low() {
 			Preservation::Preserve,
 			&mut meter,
 			&ExecConfig::new_substrate_tx(),
+			false,
 		);
 
 		assert_eq!(result, Err(Error::<Test>::TransferFailed.into()));

@@ -153,6 +153,11 @@ pub enum RuntimeCosts {
 	PrecompileDecode(u32),
 	/// Weight of the transfer performed during a call.
 	CallTransferSurcharge(TransferAccessKind),
+	/// Weight of paying the existential deposit of the receiver of a value transfer in the first
+	/// frame. It is the difference between `seal_call_transfer` and
+	/// `seal_call_transfer_to_existing`. A nested call pays it as part of
+	/// [`Self::CallTransferSurcharge`].
+	ExistentialDepositTopUp { dust: bool },
 	/// Weight per byte that is cloned by supplying the `CLONE_INPUT` flag.
 	CallInputCloned(u32),
 	/// Weight of calling `seal_instantiate`.
@@ -418,6 +423,15 @@ fn cold_transfer_surcharge<T: Config>(dust: u32, callee_has_ed: Option<bool>) ->
 	call_with_transfer.saturating_sub(T::WeightInfo::seal_call(0))
 }
 
+/// Computes what paying the existential deposit of the receiver adds to a value transfer.
+///
+/// It is the difference between a transfer to an account that needs the existential deposit
+/// from the origin and one to an account that holds it.
+fn ed_top_up<T: Config>(dust: u32) -> Weight {
+	T::WeightInfo::seal_call_transfer(dust)
+		.saturating_sub(T::WeightInfo::seal_call_transfer_to_existing(dust))
+}
+
 impl<T: Config> Token<T> for RuntimeCosts {
 	fn influence_lowest_weight_limit(&self) -> bool {
 		true
@@ -554,19 +568,17 @@ impl<T: Config> Token<T> for RuntimeCosts {
 					warmth.summary(),
 					|| cold_transfer_surcharge::<T>(dust, callee_has_ed),
 					|| {
-						let ed_top_up = match callee_has_ed {
+						let top_up = match callee_has_ed {
 							Some(true) => Weight::zero(),
-							Some(false) | None => T::WeightInfo::seal_call_transfer(dust)
-								.saturating_sub(T::WeightInfo::seal_call_transfer_to_existing(
-									dust,
-								)),
+							Some(false) | None => ed_top_up::<T>(dust),
 						};
 						T::WeightInfo::seal_call_transfer_hot(dust)
 							.saturating_sub(T::WeightInfo::seal_call_hot())
-							.saturating_add(ed_top_up)
+							.saturating_add(top_up)
 					},
 				)
 			},
+			ExistentialDepositTopUp { dust } => ed_top_up::<T>(dust.into()),
 			CallInputCloned(len) => cost_args!(seal_call, len),
 			Instantiate { input_data_len, balance_transfer, dust_transfer } => {
 				let transfer = if balance_transfer || dust_transfer {

@@ -1005,6 +1005,7 @@ where
 					value,
 					transaction_meter,
 					exec_config,
+					true,
 				)
 				.map(|_| Default::default())
 			};
@@ -1680,6 +1681,7 @@ where
 					frame.value_transferred,
 					&mut frame.frame_meter,
 					self.exec_config,
+					is_first_frame && entry_point == ExportedFunction::Call,
 				)? {
 				frame.ed_paid_by_origin.insert(account_id.clone());
 			}
@@ -2039,6 +2041,11 @@ where
 	/// frame is created if the caller can spend the value, see [`Self::new_frame`], so this finds
 	/// it in place. If the caller cannot spend the value, no ED is paid and the transfer fails.
 	///
+	/// If `charge_top_up_weight` is set, the weight of paying the ED
+	/// ([`RuntimeCosts::ExistentialDepositTopUp`]) is charged on `meter` before the ED is paid.
+	/// The first frame of a call stack sets it, as no other weight it pays covers the ED. If the
+	/// charge fails, nothing is paid and nothing is transferred.
+	///
 	/// Returns whether the origin paid the ED of `to`. The caller records it in
 	/// [`Frame::ed_paid_by_origin`] when `meter` is the meter of a frame.
 	fn transfer<S: State>(
@@ -2049,6 +2056,7 @@ where
 		preservation: Preservation,
 		meter: &mut ResourceMeter<T, S>,
 		exec_config: &ExecConfig<T>,
+		charge_top_up_weight: bool,
 	) -> Result<bool, DispatchError> {
 		let value = BalanceWithDust::<BalanceOf<T>>::from_value::<T>(value)
 			.map_err(|_| Error::<T>::BalanceConversionFailed)?;
@@ -2058,6 +2066,11 @@ where
 
 		if !Self::needs_ed_from_origin(to) {
 			return transfer_with_dust::<T>(from, to, value, preservation).map(|()| false);
+		}
+
+		if charge_top_up_weight {
+			let (_, dust) = value.deconstruct();
+			meter.charge_weight_token(RuntimeCosts::ExistentialDepositTopUp { dust: dust != 0 })?;
 		}
 
 		let ed = <T as Config>::Currency::minimum_balance();
@@ -2131,6 +2144,7 @@ where
 		value: U256,
 		meter: &mut ResourceMeter<T, S>,
 		exec_config: &ExecConfig<T>,
+		charge_top_up_weight: bool,
 	) -> Result<bool, ExecError> {
 		// If the from address is root there is no account to transfer from, and therefore we can't
 		// take any `value` other than 0.
@@ -2139,8 +2153,17 @@ where
 			Origin::Root if value.is_zero() => return Ok(false),
 			Origin::Root => return Err(DispatchError::RootNotAllowed.into()),
 		};
-		Self::transfer(origin, from, to, value, Preservation::Preserve, meter, exec_config)
-			.map_err(Into::into)
+		Self::transfer(
+			origin,
+			from,
+			to,
+			value,
+			Preservation::Preserve,
+			meter,
+			exec_config,
+			charge_top_up_weight,
+		)
+		.map_err(Into::into)
 	}
 
 	/// Performs the actual deletion of a contract at the end of a call stack.
@@ -2215,6 +2238,7 @@ where
 					Preservation::Preserve,
 					transaction_meter,
 					exec_config,
+					false,
 				)
 			});
 		if beneficiary_ed_paid == Some(true) {
@@ -2572,6 +2596,7 @@ where
 			Preservation::Preserve,
 			&mut frame.frame_meter,
 			self.exec_config,
+			false,
 		)? {
 			frame.ed_paid_by_origin.insert(beneficiary.clone());
 		}
@@ -2804,6 +2829,7 @@ where
 						value,
 						&mut frame.frame_meter,
 						self.exec_config,
+						false,
 					)
 					.map(|ed_paid| {
 						if ed_paid {
@@ -3130,6 +3156,7 @@ where
 			Preservation::Preserve,
 			&mut frame.frame_meter,
 			&self.exec_config,
+			false,
 		)? {
 			frame.ed_paid_by_origin.insert(beneficiary.clone());
 		}

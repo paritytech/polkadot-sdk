@@ -27,7 +27,7 @@
 
 use crate::{
 	BalanceOf, Code, Config, ContractInfo, Error, ExecConfig, ExecReturnValue, FreezeReason, H160,
-	HoldReason, NativeDepositOf, Pallet, StorageDeposit,
+	HoldReason, NativeDepositOf, Pallet, StorageDeposit, Weight, WeightInfo,
 	address::{AddressMapper, create1},
 	evm::{GenericTransaction, fees::InfoT},
 	metering::TransactionLimits,
@@ -2258,6 +2258,116 @@ fn gas_estimate_covers_the_ed(fixture_type: FixtureType) {
 			with_ed >= without_ed + ed_in_gas,
 			"estimates: {with_ed} with the ED, {without_ed} without, the ED is {ed_in_gas} gas",
 		);
+	});
+}
+
+/// The weight the first frame is charged for paying the ED of the receiver of its value: the
+/// weight of a value transfer to an account without the ED minus that of one to an account that
+/// holds it.
+fn ed_top_up_weight() -> Weight {
+	let top_up = <Test as Config>::WeightInfo::seal_call_transfer(0)
+		.saturating_sub(<Test as Config>::WeightInfo::seal_call_transfer_to_existing(0));
+	assert!(top_up.ref_time() > 0);
+	top_up
+}
+
+/// The weight a call of `to` with `value` consumes while the account of `to` does not hold the
+/// ED, and the weight the same call consumes once the account holds it. The first call is rolled
+/// back, then CHARLIE gives the account its ED.
+fn weight_without_and_with_ed(to: H160, value: u128) -> (Weight, Weight) {
+	let call = || {
+		let result = builder::bare_call(to).native_value(value).build();
+		assert!(!result.result.unwrap().did_revert());
+		result.weight_consumed
+	};
+	let without_ed = without_commit(call);
+	assert_ok!(Balances::transfer_allow_death(RuntimeOrigin::signed(CHARLIE), account_of(&to), ED));
+	(without_ed, call())
+}
+
+/// A call that sends value to a contract without the ED is charged the weight of paying the ED
+/// on top of the weight the same call consumes once the contract holds it. A call without value
+/// pays no ED and is charged nothing for it.
+#[test_matrix([FixtureType::Solc, FixtureType::Resolc], [0, 7])]
+fn value_call_to_a_contract_without_the_ed_is_charged_the_weight_of_paying_it(
+	fixture_type: FixtureType,
+	value: u128,
+) {
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let code = holder_code(fixture_type);
+		let Contract { addr, .. } = deploy_without_native_balance(code);
+
+		let (without_ed, with_ed) = weight_without_and_with_ed(addr, value);
+
+		let top_up = if value == 0 { Weight::zero() } else { ed_top_up_weight() };
+		assert_eq!(without_ed, with_ed.saturating_add(top_up));
+	});
+}
+
+/// A transaction that sends value to an account that does not exist creates it and is charged
+/// the weight of paying its ED, as a call to a contract without the ED is.
+#[test]
+fn value_transfer_that_creates_an_account_is_charged_the_weight_of_paying_the_ed() {
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let to = H160::repeat_byte(0x42);
+		assert_eq!(refs(&account_of(&to)), NO_REFS);
+
+		let (without_ed, with_ed) = weight_without_and_with_ed(to, 7);
+
+		assert_eq!(without_ed, with_ed.saturating_add(ed_top_up_weight()));
+		assert_eq!(Balances::free_balance(&account_of(&to)), ED + 7);
+	});
+}
+
+/// A call whose weight limit covers the call to a contract that holds the ED, but not the weight
+/// of paying the ED, fails with a contract without the ED. The origin pays no ED and no value
+/// moves. The same limit suffices once the contract holds the ED.
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn value_call_without_weight_for_paying_the_ed_pays_nothing(fixture_type: FixtureType) {
+	const VALUE: u128 = 7;
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let code = holder_code(fixture_type);
+		let Contract { addr, account_id: account } = deploy_without_native_balance(code);
+		let call = |weight_limit| {
+			builder::bare_call(addr)
+				.native_value(VALUE)
+				.transaction_limits(TransactionLimits::WeightAndDeposit {
+					weight_limit,
+					deposit_limit: <BalanceOf<Test>>::MAX,
+				})
+				.build()
+		};
+		let fund = || {
+			assert_ok!(Balances::transfer_allow_death(
+				RuntimeOrigin::signed(CHARLIE),
+				account.clone(),
+				ED
+			));
+		};
+		let weight_limit = without_commit(|| {
+			fund();
+			call(WEIGHT_LIMIT).weight_required
+		});
+		assert!(weight_limit.ref_time() < WEIGHT_LIMIT.ref_time());
+		let issuance_before = issuance();
+		let alice_before = get_balance(&ALICE);
+
+		let result = call(weight_limit);
+
+		assert_err!(result.result, Error::<Test>::OutOfGas);
+		assert_eq!(get_balance(&ALICE), alice_before, "the origin pays nothing");
+		assert_eq!(Balances::total_balance(&account), 0);
+		assert!(!ed_transferred(&ALICE, &account));
+		assert_eq!(refs(&account), Refs { providers: 1, consumers: 1, sufficients: 1 });
+		assert_eq!(issuance(), issuance_before);
+
+		fund();
+		assert!(!call(weight_limit).result.unwrap().did_revert());
+		assert_eq!(evm_balance(&addr), VALUE);
 	});
 }
 
