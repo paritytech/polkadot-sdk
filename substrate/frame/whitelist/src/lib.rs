@@ -296,8 +296,8 @@ pub mod pallet {
 		#[pallet::call_index(3)]
 		#[pallet::weight({
 			let call_weight = call.get_dispatch_info().call_weight;
-			T::WeightInfo::dispatch_whitelisted_call_with_preimage(
-				Pallet::<T>::worst_case_call_len(),
+			Pallet::<T>::dispatch_with_preimage_weight(
+				frame_system::Pallet::<T>::worst_case_call_len(),
 			)
 			.saturating_add(call_weight)
 		})]
@@ -309,8 +309,7 @@ pub mod pallet {
 				call.using_encoded(|encoded| (T::Hashing::hash(encoded), encoded.len() as u32));
 			let call_hash = call_hash.into();
 			let with_weight = |error: DispatchError| DispatchErrorWithPostInfo {
-				post_info: Some(T::WeightInfo::dispatch_whitelisted_call_with_preimage(call_len))
-					.into(),
+				post_info: Some(Self::dispatch_with_preimage_weight(call_len)).into(),
 				error,
 			};
 
@@ -347,9 +346,7 @@ pub mod pallet {
 			}
 
 			let actual_weight = call_actual_weight.map(|call_actual_weight| {
-				call_actual_weight.saturating_add(
-					T::WeightInfo::dispatch_whitelisted_call_with_preimage(call_len),
-				)
+				call_actual_weight.saturating_add(Self::dispatch_with_preimage_weight(call_len))
 			});
 			Ok(PostDispatchInfo { actual_weight, pays_fee })
 		}
@@ -525,16 +522,15 @@ impl<T: Config> Pallet<T> {
 		Ok(who)
 	}
 
-	/// The length of the longest call that fits in a block, in any dispatch class.
+	/// The weight of `dispatch_whitelisted_call_with_preimage` for a call of `call_len` bytes,
+	/// excluding the weight of the call itself.
 	///
-	/// Weight functions use it in place of the length of their inner call: measuring that length
-	/// means encoding the call, and doing so on every level of nested calls costs time quadratic
-	/// in the nesting depth that the weight does not account for.
-	fn worst_case_call_len() -> u32 {
-		let max_length = <T as frame_system::Config>::BlockLength::get().max;
-		DispatchClass::all()
-			.iter()
-			.fold(0, |longest, class| longest.max(*max_length.get(*class)))
+	/// Every path hashes the call. The benchmark of `defer_dispatch` measures that with a call
+	/// that is slow to encode, while the one of `dispatch_whitelisted_call_with_preimage` has to
+	/// dispatch its call and uses one that is fast to encode, so the larger of the two is taken.
+	pub(crate) fn dispatch_with_preimage_weight(call_len: u32) -> Weight {
+		T::WeightInfo::dispatch_whitelisted_call_with_preimage(call_len)
+			.max(T::WeightInfo::defer_dispatch(call_len))
 	}
 
 	/// Clean whitelisting/preimage and dispatch call.

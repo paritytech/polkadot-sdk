@@ -1228,7 +1228,7 @@ fn remark_call(length: usize) -> Box<RuntimeCall> {
 fn dispatch_with_preimage_charges_the_longest_call_before_dispatch() {
 	new_test_ext().execute_with(|| {
 		let worst_case = <() as crate::WeightInfo>::dispatch_whitelisted_call_with_preimage(
-			crate::Pallet::<Test>::worst_case_call_len(),
+			frame_system::Pallet::<Test>::worst_case_call_len(),
 		);
 		for length in [1, 1_000] {
 			let inner = remark_call(length);
