@@ -3674,9 +3674,18 @@ mod remote_test {
 			run::<pallet_revive::migrations::v5::Migration<Runtime>>("v5")
 				.expect("v5 post_upgrade");
 			let issuance_before_v6 = (Balances::total_issuance(), Balances::active_issuance());
-			let without_consumer = contracts.iter().filter(|c| System::consumers(c) == 0).count();
+			let refs = |c: &AccountId| (System::providers(c), System::consumers(c));
+			let refs_before_v6: Vec<(u32, u32)> = contracts.iter().map(refs).collect();
+			let without_consumer = refs_before_v6.iter().filter(|r| r.1 == 0).count();
 			run::<pallet_revive::migrations::v6::Migration<Runtime>>("v6")
 				.expect("v6 post_upgrade");
+			for (contract, (providers, consumers)) in contracts.iter().zip(&refs_before_v6) {
+				assert_eq!(
+					refs(contract),
+					(providers + 1, (*consumers).max(1)),
+					"v6 adds one provider, and a consumer where there was none, to {contract:?}",
+				);
+			}
 			println!(
 				"v6: contract accounts with two providers {} of {}; {without_consumer} took a \
 				 consumer, {} have one now; (total, active) issuance {issuance_before_v6:?} -> {:?}",

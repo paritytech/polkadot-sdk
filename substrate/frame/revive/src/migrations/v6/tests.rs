@@ -473,7 +473,8 @@ fn pre_upgrade_rejects_a_row_that_does_not_decode() {
 }
 
 /// `post_upgrade` fails when a contract account has no provider or no consumer reference, when
-/// the dust of a contract account changed and when the number of contract accounts changed.
+/// the dust of a contract account changed, when a row is at another address and when the number
+/// of contract accounts changed.
 #[cfg(feature = "try-runtime")]
 #[test]
 fn post_upgrade_checks_every_contract_account() {
@@ -506,6 +507,21 @@ fn post_upgrade_checks_every_contract_account() {
 		set_dust(1);
 		assert_eq!(post_upgrade(state.clone()), not_converted);
 		set_dust(0);
+
+		let other = H160::repeat_byte(0x77);
+		let other_account = <Test as Config>::AddressMapper::to_account_id(&other);
+		let Refs { providers, consumers } = refs(&account);
+		let row = AccountInfoOf::<Test>::take(addr).expect("the contract has a row");
+		AccountInfoOf::<Test>::insert(other, row);
+		frame_system::Account::<Test>::mutate(&other_account, |info| {
+			info.providers = providers;
+			info.consumers = consumers;
+		});
+		assert_eq!(post_upgrade(state.clone()), not_converted);
+		let row = AccountInfoOf::<Test>::take(other).expect("the row was moved here");
+		AccountInfoOf::<Test>::insert(addr, row);
+		frame_system::Account::<Test>::remove(&other_account);
+		assert_eq!(post_upgrade(state.clone()), Ok(()));
 
 		contract_at_version_five(ALICE);
 		assert_eq!(post_upgrade(state), Err("v6: the number of contract accounts changed".into()));
