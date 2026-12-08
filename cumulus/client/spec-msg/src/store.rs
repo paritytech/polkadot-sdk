@@ -17,7 +17,7 @@
 
 //! Persistence for the archive: exact-key reads and atomic write batches.
 //!
-//! The archive is node-local disk, not consensus state (design § Archive Pruning). It lives in the
+//! The archive is node-local disk, not consensus state. It lives in the
 //! client's auxiliary database, which is fork-unaware; the archive handles forks itself.
 
 use parking_lot::Mutex;

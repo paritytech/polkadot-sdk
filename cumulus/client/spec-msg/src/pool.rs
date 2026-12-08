@@ -87,7 +87,6 @@ impl SourcePool {
 		self.forgotten = true;
 	}
 
-	/// The newest root.
 	pub fn newest_root(&self) -> Option<StreamsRoot> {
 		self.roots.back().copied()
 	}
@@ -112,7 +111,6 @@ impl SourcePool {
 		self.bindings.retain(|_, by_root| !by_root.is_empty());
 	}
 
-	/// Store `payloads` of `stream` from position `start`.
 	pub fn insert_payloads(&mut self, stream: StreamId, start: u64, payloads: Vec<Vec<u8>>) {
 		let stored = self.payloads.entry(stream).or_default();
 		for (i, payload) in payloads.into_iter().enumerate() {
@@ -151,7 +149,6 @@ impl SourcePool {
 		}
 	}
 
-	/// Store a binding.
 	pub fn insert_binding(
 		&mut self,
 		stream: StreamId,
@@ -162,7 +159,6 @@ impl SourcePool {
 		self.bindings.entry((stream, count)).or_default().insert(root.0, binding);
 	}
 
-	/// The binding of `stream` at `count` under `root`.
 	pub fn binding(&self, stream: &StreamId, count: u64, root: &StreamsRoot) -> Option<&Binding> {
 		self.bindings.get(&(*stream, count)).and_then(|by_root| by_root.get(&root.0))
 	}

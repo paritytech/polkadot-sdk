@@ -220,7 +220,6 @@ where
 			.collect()
 	}
 
-	/// The newest root seen for `source`.
 	#[cfg(test)]
 	pub(crate) fn newest_root(&self, source: &ParaId) -> Option<StreamsRoot> {
 		self.state.lock().sources.get(source).and_then(SourcePool::newest_root)
@@ -410,7 +409,6 @@ where
 		Some((extended(stored, pool.contiguous_from(stream, cursor))?, bytes))
 	}
 
-	/// Fetch `stream` under `root` from `frontier`, with up to `max_bytes` of payloads.
 	async fn fetch_from_frontier(
 		&self,
 		source: ParaId,

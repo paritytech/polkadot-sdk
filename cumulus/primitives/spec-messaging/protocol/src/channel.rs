@@ -23,13 +23,12 @@
 //! - [`Register`] is the SCALE payload of every ack-stream leaf: the receiver's complete voice in
 //! the channel, lossy and latest-wins, read out-of-band by the sender.
 //!
-//! The domain identifies the channel protocol. A closed lane number cannot be reused.
+//! The domain identifies the channel protocol.
 //!
 //! # Channel identifiers
 //!
 //! Distinct ID types per direction ([`OutChannelId`], [`InChannelId`]) prevent an outbound
-//! channel ID from indexing inbound state, and let the runtime API and inherent maps fix each
-//! entry's discipline by type.
+//! channel ID from indexing inbound state.
 //!
 //! Helper convention: a bare [`StreamId`] is one of this chain's own streams (a key in its own
 //! commitment tree and sender-side storage). A foreign stream is returned with its owner,
@@ -71,7 +70,6 @@ pub struct Register {
 	/// Cumulative watermark: all positions `< up_to` of the channel's data stream (data and
 	/// signals alike) have been consumed.
 	pub up_to: MessagePosition,
-	/// Current lane status.
 	pub status: RegisterStatus,
 }
 

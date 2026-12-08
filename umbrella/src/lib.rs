@@ -183,7 +183,7 @@ pub use cumulus_primitives_proof_size_hostfunction;
 #[cfg(feature = "cumulus-primitives-spec-messaging")]
 pub use cumulus_primitives_spec_messaging;
 
-/// Speculative messaging lane, inherent, fetch and runtime API types.
+/// Speculative messaging channel, inherent, fetch and runtime API types.
 #[cfg(feature = "cumulus-primitives-spec-messaging-protocol")]
 pub use cumulus_primitives_spec_messaging_protocol;
 

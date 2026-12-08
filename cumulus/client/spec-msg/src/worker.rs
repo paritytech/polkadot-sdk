@@ -53,8 +53,8 @@ use std::{
 	time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-/// How long block boundaries, and the proof material of streams without a watermark, are kept:
-/// the design's serving horizon (§ Liftability), mirroring relay-chain availability retention.
+/// How long block boundaries, and the proof material of streams without a watermark, are kept.
+/// It mirrors relay-chain availability retention.
 pub const SERVING_HORIZON: Duration = Duration::from_secs(25 * 60 * 60);
 
 fn now() -> u64 {

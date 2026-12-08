@@ -4,7 +4,7 @@ version = "0.1.0"
 authors.workspace = true
 edition.workspace = true
 license = "Apache-2.0"
-description = "Speculative messaging lane, inherent, fetch and runtime API types"
+description = "Speculative messaging channel, inherent, fetch and runtime API types"
 homepage.workspace = true
 repository.workspace = true
 
