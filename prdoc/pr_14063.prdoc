@@ -35,20 +35,9 @@ doc:
 
     asset-hub-westend lists all three after v3.
 
-    A chain that completed v4 before this change has the v4 migration id in the `Historic` set
-    of `pallet_migrations`. v4 is then skipped and does not put version 4. Such a runtime puts
-    version 4 itself, in the same upgrade and before v5 runs:
-
-    ```rust
-    pub struct SetReviveStorageVersionToFour;
-    impl frame_support::traits::OnRuntimeUpgrade for SetReviveStorageVersionToFour {
-        fn on_runtime_upgrade() -> frame_support::weights::Weight {
-            frame_support::traits::StorageVersion::new(4)
-                .put::<pallet_revive::Pallet<Runtime>>();
-            <Runtime as frame_system::Config>::DbWeight::get().writes(1)
-        }
-    }
-    ```
+    v4 has the migration id `{version_from: 0, version_to: 4}`, v5 keeps `{4, 5}`. A chain that
+    completed v4 before this change lists v4 again. It leaves the already rewritten deletion
+    queue unchanged and puts storage version 4.
 
     Migration v4
 
