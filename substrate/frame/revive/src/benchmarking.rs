@@ -2340,7 +2340,7 @@ mod benchmarks {
 		));
 	}
 
-	/// Benchmark the ocst of terminating a contract.
+	/// Benchmark the cost of terminating a contract.
 	///
 	/// The contract sends its balance to a beneficiary that holds its existential deposit. Paying
 	/// the existential deposit of a beneficiary that does not hold it is charged separately, see
@@ -2364,6 +2364,7 @@ mod benchmarks {
 			<CodeInfo<T>>::increment_refcount(code_hash).unwrap();
 		}
 		assert_account_not_whitelisted::<T>(&instance.account_id);
+		let caller_before = T::Currency::balance(&instance.caller);
 
 		let result;
 		#[block]
@@ -2373,9 +2374,14 @@ mod benchmarks {
 
 		assert!(matches!(result, Err(crate::vm::pvm::TrapReason::Termination)));
 		assert_eq!(
+			T::Currency::balance(&instance.caller),
+			caller_before,
+			"the origin pays no existential deposit",
+		);
+		assert_eq!(
 			T::Currency::balance(&beneficiary_account),
 			ed + ed,
-			"the beneficiary receives the balance of the contract and no existential deposit",
+			"the beneficiary receives the balance of the contract",
 		);
 
 		Ok(())

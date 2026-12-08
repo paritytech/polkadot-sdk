@@ -2433,7 +2433,10 @@ fn eth_value_call(
 			eth_tx_info: EthTxInfo::new(0, Weight::zero()),
 			authorization_deposit: Default::default(),
 		})
-		.exec_config(ExecConfig::new_eth_tx(Pallet::<Test>::evm_base_fee(), 0, Weight::zero()))
+		.exec_config(
+			ExecConfig::new_eth_tx(Pallet::<Test>::evm_base_fee(), 0, Weight::zero())
+				.with_first_frame_reads_paid(),
+		)
 		.build()
 }
 

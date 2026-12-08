@@ -53,9 +53,9 @@ doc:
       their fixed weight contains it. The fixed weight of `call` and `eth_call` does not
       contain it.
     - A terminating contract that pays the ED of its beneficiary with the balance it sends at
-      termination is charged the same additional weight, by the terminating frame, before the ED
-      is paid. The fixed weight of `seal_terminate` does not contain it. `seal_terminate_logic`
-      contains it for the balance sent at the end of the transaction.
+      termination is charged the same additional weight before the ED is paid. The fixed weight
+      of `seal_terminate` does not contain it. `seal_terminate_logic` contains it for the
+      balance sent at the end of the transaction.
 
     Migration v6
 
