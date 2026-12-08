@@ -243,6 +243,24 @@ fn call_proxy(real: u64, call: RuntimeCall) -> RuntimeCall {
 	RuntimeCall::Proxy(ProxyCall::proxy { real, force_proxy_type: None, call: Box::new(call) })
 }
 
+/// The weight of `proxy_announced` for a call of `call_len` bytes, excluding the weight of the call
+/// itself.
+fn proxy_announced_overhead(call_len: u32) -> Weight {
+	use frame::deps::frame_support::weights::RuntimeDbWeight;
+	let db_weight: RuntimeDbWeight = <Test as frame_system::Config>::DbWeight::get();
+	let inner_origin_account = db_weight.reads_writes(1, 1);
+	<() as WeightInfo>::proxy_announced(2, 4)
+		.saturating_add(<() as WeightInfo>::hash_call(call_len))
+		.saturating_add(inner_origin_account)
+}
+
+/// The part of the weight charged before dispatch that `proxy_announced` refunds for hashing
+/// `call` instead of the longest call a block can hold.
+fn hashing_refund(call: &RuntimeCall) -> Weight {
+	proxy_announced_overhead(System::worst_case_call_len()) -
+		proxy_announced_overhead(call.encoded_size() as u32)
+}
+
 /// Announces `call` from `delegate` and returns the `proxy_announced` call executing it.
 fn announce_call(delegate: u64, real: u64, call: RuntimeCall) -> RuntimeCall {
 	assert_ok!(Proxy::announce(RuntimeOrigin::signed(delegate), real, BlakeTwo256::hash_of(&call)));
@@ -371,7 +389,11 @@ fn delayed_requires_pre_announcement() {
 		let e = Error::<Test>::Unannounced;
 		assert_noop!(Proxy::proxy(RuntimeOrigin::signed(2), 1, None, call.clone()), e);
 		let e = Error::<Test>::Unannounced;
-		assert_noop!(Proxy::proxy_announced(RuntimeOrigin::signed(0), 2, 1, None, call.clone()), e);
+		assert_noop!(
+			Proxy::proxy_announced(RuntimeOrigin::signed(0), 2, 1, None, call.clone())
+				.map_err(|error| error.error),
+			e
+		);
 		let call_hash = BlakeTwo256::hash_of(&call);
 		assert_ok!(Proxy::announce(RuntimeOrigin::signed(2), 1, call_hash));
 		frame_system::Pallet::<Test>::set_block_number(2);
@@ -390,7 +412,11 @@ fn proxy_announced_removes_announcement_and_returns_deposit() {
 		assert_ok!(Proxy::announce(RuntimeOrigin::signed(3), 2, call_hash));
 		// Too early to execute announced call
 		let e = Error::<Test>::Unannounced;
-		assert_noop!(Proxy::proxy_announced(RuntimeOrigin::signed(0), 3, 1, None, call.clone()), e);
+		assert_noop!(
+			Proxy::proxy_announced(RuntimeOrigin::signed(0), 3, 1, None, call.clone())
+				.map_err(|error| error.error),
+			e
+		);
 
 		frame_system::Pallet::<Test>::set_block_number(2);
 		assert_ok!(Proxy::proxy_announced(RuntimeOrigin::signed(0), 3, 1, None, call.clone()));
@@ -757,19 +783,23 @@ fn proxy_announced_charges_full_weight() {
 	new_test_ext().execute_with(|| {
 		assert_ok!(Proxy::add_proxy(RuntimeOrigin::signed(1), 2, ProxyType::Any, 0));
 
-		let call = announce_call(2, 1, call_succeed(DECLARED_WEIGHT, None));
+		let inner = call_succeed(DECLARED_WEIGHT, None);
+		let refund = hashing_refund(&inner);
+		let call = announce_call(2, 1, inner);
 		let info = call.get_dispatch_info();
 		let post_info = call.dispatch(RuntimeOrigin::signed(0)).unwrap();
 		System::assert_last_event(ProxyEvent::ProxyExecuted { result: Ok(()) }.into());
-		assert_eq!(post_info.calc_actual_weight(&info), info.call_weight);
+		assert_eq!(post_info.calc_actual_weight(&info), info.call_weight - refund);
 
-		let call = announce_call(2, 1, call_fail(DECLARED_WEIGHT, None));
+		let inner = call_fail(DECLARED_WEIGHT, None);
+		let refund = hashing_refund(&inner);
+		let call = announce_call(2, 1, inner);
 		let info = call.get_dispatch_info();
 		let post_info = call.dispatch(RuntimeOrigin::signed(0)).unwrap();
 		System::assert_last_event(
 			ProxyEvent::ProxyExecuted { result: Err(DispatchError::Other("")) }.into(),
 		);
-		assert_eq!(post_info.calc_actual_weight(&info), info.call_weight);
+		assert_eq!(post_info.calc_actual_weight(&info), info.call_weight - refund);
 	});
 }
 
@@ -778,16 +808,20 @@ fn proxy_announced_refunds_unused_weight() {
 	new_test_ext().execute_with(|| {
 		assert_ok!(Proxy::add_proxy(RuntimeOrigin::signed(1), 2, ProxyType::Any, 0));
 
-		let call = announce_call(2, 1, call_succeed(DECLARED_WEIGHT, Some(ACTUAL_WEIGHT)));
+		let inner = call_succeed(DECLARED_WEIGHT, Some(ACTUAL_WEIGHT));
+		let refund = hashing_refund(&inner);
+		let call = announce_call(2, 1, inner);
 		let info = call.get_dispatch_info();
 		let post_info = call.dispatch(RuntimeOrigin::signed(0)).unwrap();
 		System::assert_last_event(ProxyEvent::ProxyExecuted { result: Ok(()) }.into());
 		assert_eq!(
 			post_info.calc_actual_weight(&info),
-			info.call_weight - DECLARED_WEIGHT + ACTUAL_WEIGHT
+			info.call_weight - DECLARED_WEIGHT + ACTUAL_WEIGHT - refund
 		);
 
-		let call = announce_call(2, 1, call_fail(DECLARED_WEIGHT, Some(ACTUAL_WEIGHT)));
+		let inner = call_fail(DECLARED_WEIGHT, Some(ACTUAL_WEIGHT));
+		let refund = hashing_refund(&inner);
+		let call = announce_call(2, 1, inner);
 		let info = call.get_dispatch_info();
 		let post_info = call.dispatch(RuntimeOrigin::signed(0)).unwrap();
 		System::assert_last_event(
@@ -795,7 +829,7 @@ fn proxy_announced_refunds_unused_weight() {
 		);
 		assert_eq!(
 			post_info.calc_actual_weight(&info),
-			info.call_weight - DECLARED_WEIGHT + ACTUAL_WEIGHT
+			info.call_weight - DECLARED_WEIGHT + ACTUAL_WEIGHT - refund
 		);
 	});
 }
@@ -1114,5 +1148,108 @@ fn poke_deposit_updates_both_proxy_and_announcement_deposits() {
 fn poke_deposit_fails_for_unsigned_origin() {
 	new_test_ext().execute_with(|| {
 		assert_noop!(Proxy::poke_deposit(RuntimeOrigin::none()), DispatchError::BadOrigin,);
+	});
+}
+
+#[test]
+fn proxy_announced_charges_the_longest_call_before_dispatch() {
+	new_test_ext().execute_with(|| {
+		let worst_case = proxy_announced_overhead(System::worst_case_call_len());
+		assert!(worst_case.ref_time() > proxy_announced_overhead(0).ref_time());
+		for length in [0, 1_000] {
+			let inner = RuntimeCall::System(SystemCall::remark { remark: vec![0; length] });
+			let inner_weight = inner.get_dispatch_info().call_weight;
+			let call = RuntimeCall::Proxy(ProxyCall::proxy_announced {
+				delegate: 2,
+				real: 1,
+				force_proxy_type: None,
+				call: Box::new(inner),
+			});
+			assert_eq!(call.get_dispatch_info().call_weight, worst_case + inner_weight);
+		}
+	});
+}
+
+#[test]
+fn proxy_announced_reports_the_real_call_length() {
+	new_test_ext().execute_with(|| {
+		assert_ok!(Proxy::add_proxy(RuntimeOrigin::signed(1), 2, ProxyType::Any, 0));
+
+		// The inner call succeeds without reporting its own weight.
+		let inner = RuntimeCall::System(SystemCall::remark { remark: vec![0; 100] });
+		let call_len = inner.encoded_size() as u32;
+		let call_weight = inner.get_dispatch_info().call_weight;
+		let post_info = announce_call(2, 1, inner).dispatch(RuntimeOrigin::signed(0)).unwrap();
+		assert_eq!(post_info.actual_weight, Some(proxy_announced_overhead(call_len) + call_weight));
+	});
+}
+
+#[test]
+fn proxy_announced_errors_report_the_hashed_length() {
+	new_test_ext().execute_with(|| {
+		let inner = Box::new(RuntimeCall::System(SystemCall::remark { remark: vec![0; 100] }));
+		let call_len = inner.encoded_size() as u32;
+
+		// Account 2 is not a proxy of account 1: the call is rejected before it is hashed.
+		let error = Proxy::proxy_announced(RuntimeOrigin::signed(0), 2, 1, None, inner.clone())
+			.unwrap_err();
+		assert_eq!(error.error, Error::<Test>::NotProxy.into());
+		assert_eq!(error.post_info.actual_weight, Some(proxy_announced_overhead(0)));
+
+		// The call is not announced: it was hashed to find that out.
+		assert_ok!(Proxy::add_proxy(RuntimeOrigin::signed(1), 2, ProxyType::Any, 0));
+		let error =
+			Proxy::proxy_announced(RuntimeOrigin::signed(0), 2, 1, None, inner).unwrap_err();
+		assert_eq!(error.error, Error::<Test>::Unannounced.into());
+		assert_eq!(error.post_info.actual_weight, Some(proxy_announced_overhead(call_len)));
+	});
+}
+
+#[test]
+fn nested_proxy_announced_is_charged_for_hashing_every_level() {
+	new_test_ext().execute_with(|| {
+		let limit = frame::deps::frame_support::dispatch::MAX_NESTED_REWEIGHING as usize;
+		let depth = limit + 3;
+		let leaf = RuntimeCall::System(SystemCall::remark { remark: vec![0; 1_000] });
+		let leaf_len = leaf.encoded_size() as u32;
+
+		// Every level has its own real account and delegate. `inner_calls[level]` is the call
+		// that the level counted from the outside hashes and dispatches.
+		let mut inner_calls = vec![];
+		let mut call = leaf;
+		for level in 0..depth as u64 {
+			let (real, delegate) = (100 + level, 200 + level);
+			Balances::make_free_balance_be(&real, 100);
+			Balances::make_free_balance_be(&delegate, 100);
+			assert_ok!(Proxy::add_proxy(RuntimeOrigin::signed(real), delegate, ProxyType::Any, 0));
+			inner_calls.push(call.clone());
+			call = announce_call(delegate, real, call);
+		}
+		inner_calls.reverse();
+
+		let info = call.get_dispatch_info();
+		let post_info = call.dispatch(RuntimeOrigin::signed(0)).unwrap();
+		let executed = System::events()
+			.into_iter()
+			.filter(|record| {
+				record.event == ProxyEvent::<Test>::ProxyExecuted { result: Ok(()) }.into()
+			})
+			.count();
+		assert_eq!(executed, depth);
+
+		// The levels that weigh their inner call report the length they hashed. The innermost of
+		// them weighs the levels below it, which are charged for the longest call a block can
+		// hold because they report nothing.
+		let weighed: Weight = inner_calls[..limit]
+			.iter()
+			.map(|inner| proxy_announced_overhead(inner.encoded_size() as u32))
+			.fold(Weight::zero(), |total, weight| total + weight);
+		let charged = post_info.calc_actual_weight(&info);
+		assert_eq!(charged, weighed + inner_calls[limit - 1].get_dispatch_info().call_weight);
+
+		// Every level is charged for hashing at least the innermost call.
+		let hashing = <() as WeightInfo>::hash_call(leaf_len);
+		assert!(hashing.ref_time() > 0);
+		assert!(charged.ref_time() >= hashing.ref_time() * depth as u64);
 	});
 }

@@ -36,6 +36,7 @@ pub mod weights;
 extern crate alloc;
 use alloc::{boxed::Box, vec};
 use frame::{
+	deps::frame_support::dispatch::{extract_known_actual_weight, with_nested_reweighing},
 	prelude::*,
 	traits::{Currency, InstanceFilter, ReservableCurrency},
 };
@@ -534,10 +535,21 @@ pub mod pallet {
 		/// - `real`: The account that the proxy will make a call on behalf of.
 		/// - `force_proxy_type`: Specify the exact proxy type to be used and checked for this call.
 		/// - `call`: The call to be made by the `real` account.
+		///
+		/// Weight: the weight charged before dispatch assumes the longest call a block can hold,
+		/// so computing it never encodes `call`. The weight actually used is reported with the
+		/// real length of `call`, so the difference is refunded.
+		///
+		/// When nested deeper than [`frame::deps::frame_support::dispatch::MAX_NESTED_REWEIGHING`]
+		/// levels of calls that weigh their inner call (see
+		/// [`frame::deps::frame_support::dispatch::with_nested_reweighing`]), `call` is dispatched
+		/// without being weighed. If it then reports no actual weight, none is reported here
+		/// either, and the weight charged before dispatch stands.
 		#[pallet::call_index(9)]
 		#[pallet::weight({
 			let di = call.get_dispatch_info();
-			(Pallet::<T>::proxy_announced_weight(di.call_weight), di.class)
+			let call_len = frame_system::Pallet::<T>::worst_case_call_len();
+			(Pallet::<T>::proxy_announced_weight(call_len, di.call_weight), di.class)
 		})]
 		pub fn proxy_announced(
 			origin: OriginFor<T>,
@@ -546,23 +558,40 @@ pub mod pallet {
 			force_proxy_type: Option<T::ProxyType>,
 			call: Box<<T as Config>::RuntimeCall>,
 		) -> DispatchResultWithPostInfo {
-			ensure_signed(origin)?;
-			let delegate = T::Lookup::lookup(delegate)?;
-			let real = T::Lookup::lookup(real)?;
-			let def = Self::find_proxy(&real, &delegate, force_proxy_type)?;
+			// The weight used when `call` is not dispatched, having hashed `call_len` bytes of it.
+			let with_weight = |call_len: u32, error: DispatchError| DispatchErrorWithPostInfo {
+				post_info: Some(Self::proxy_announced_weight(call_len, Weight::zero())).into(),
+				error,
+			};
+			// Nothing has been hashed yet when one of these checks fails.
+			let checks = || -> Result<_, DispatchError> {
+				ensure_signed(origin)?;
+				let delegate = T::Lookup::lookup(delegate)?;
+				let real = T::Lookup::lookup(real)?;
+				let def = Self::find_proxy(&real, &delegate, force_proxy_type)?;
+				Ok((delegate, real, def))
+			};
+			let (delegate, real, def) = checks().map_err(|error| with_weight(0, error))?;
 
-			let call_hash = T::CallHasher::hash_of(&call);
+			let (call_len, call_hash) = Self::hash_call(&call);
 			let now = T::BlockNumberProvider::current_block_number();
 			Self::edit_announcements(&delegate, |ann| {
 				ann.real != real ||
 					ann.call_hash != call_hash ||
 					now.saturating_sub(ann.height) < def.delay
 			})
-			.map_err(|_| Error::<T>::Unannounced)?;
+			.map_err(|_| with_weight(call_len, Error::<T>::Unannounced.into()))?;
 
-			let result = Self::do_proxy(def, real, *call);
+			with_nested_reweighing(|reweighing| {
+				let call_info = reweighing.weigh(&*call);
+				let result = Self::do_proxy(def, real, *call);
 
-			Ok(get_result_weight(result).map(Self::proxy_announced_weight).into())
+				// Unknown when the call was not weighed and reports no weight: the weight charged
+				// before dispatch then stands.
+				Ok(extract_known_actual_weight(&result, call_info.as_ref())
+					.map(|call_weight| Self::proxy_announced_weight(call_len, call_weight))
+					.into())
+			})
 		}
 
 		/// Poke / Adjust deposits made for proxies and announcements based on current values.
@@ -991,9 +1020,16 @@ impl<T: Config> Pallet<T> {
 			.saturating_add(call_weight)
 	}
 
-	/// Weight of `proxy_announced` dispatching a call of the given weight.
-	fn proxy_announced_weight(call_weight: Weight) -> Weight {
+	/// The encoded length of `call` and its hash.
+	pub(crate) fn hash_call(call: &<T as Config>::RuntimeCall) -> (u32, CallHashOf<T>) {
+		call.using_encoded(|encoded| (encoded.len() as u32, T::CallHasher::hash(encoded)))
+	}
+
+	/// Weight of `proxy_announced` hashing a call of `call_len` bytes and dispatching a call of
+	/// the given weight.
+	fn proxy_announced_weight(call_len: u32, call_weight: Weight) -> Weight {
 		T::WeightInfo::proxy_announced(T::MaxPending::get(), T::MaxProxies::get())
+			.saturating_add(T::WeightInfo::hash_call(call_len))
 			// AccountData for inner call origin accountdata.
 			.saturating_add(T::DbWeight::get().reads_writes(1, 1))
 			.saturating_add(call_weight)
