@@ -45,6 +45,10 @@ doc:
     Root clearing storage a signed origin paid for strands deposit the same way, whenever the
     pool sits above that floor. Deposit that leaves the record without being paid out stays on
     hold until the contract is terminated.
+
+    A pool funded before an increase of either price sits below that floor. Root clearing
+    storage a signed origin paid for then leaves their deposit recorded against the units that
+    remain, and whoever removes those units is credited it.
 - audience: Runtime Dev
   description: |-
     There is no `Config` change and no storage migration. `ContractInfo` keeps its layout and

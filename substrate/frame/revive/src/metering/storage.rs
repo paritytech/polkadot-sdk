@@ -278,13 +278,15 @@ fn pro_rata_refund<T: Config>(removed: u32, count: u32, pool: BalanceOf<T>) -> B
 
 /// The deposit pool that remains after a waived removal of `removed` out of `count` units.
 ///
-/// The pool shrinks by at most its pro rata share of the removed units, so deposit paid by
-/// others stays pro rata even after a price decrease. It shrinks by less when it would
-/// otherwise fall below `price` times the remaining units.
+/// A waived write adds units without adding deposit, so a pro rata shrink over all of them
+/// would take deposit a signed origin paid. The pool shrinks by at most its pro rata share of
+/// the removed units, and by less when that would take it below `price` times the units that
+/// remain.
 ///
-/// That lower bound makes a waived round trip neutral only while the pool is at or below
-/// `price` times `count`. A decrease of the deposit price can leave a pool above that. A round
-/// trip then shrinks the pool, and the difference strands deposit a signed origin paid.
+/// That lower bound stands in for what the remaining depositors paid, which it equals only at
+/// the price they paid. A decrease puts it below, so a waived round trip shrinks the pool and
+/// the difference strands. An increase puts it above, so a waived removal shrinks the pool by
+/// less than its pro rata share and the difference goes to whoever removes the rest.
 fn pool_after_waived_removal<T: Config>(
 	removed: u32,
 	count: u32,
