@@ -6,10 +6,9 @@
 //! The nodes must be built with the `short-health-tick` feature, which makes the check judge
 //! every minute instead of every ten.
 //!
-//! In a static network on one host every connection is opened at startup, so a node sees inbound
-//! connections only in its first window and is judged unreachable from the second one on. The
-//! tests therefore assert on the presence or the absence of the reachable line, never on the
-//! absence of the warning.
+//! In a static network on one host every connection is opened at startup and stays open, so a
+//! node sees new inbound connections only in its first window. From the second window on it is
+//! judged on the inbound connections it still has open.
 //!
 //! The network has five validators. Alice is the bootnode: everybody dials it, so it is judged
 //! reachable. Dave is the node under test. A node which is not a bootnode is dialed by nobody at
@@ -29,8 +28,9 @@ const UNREACHABLE_PATTERN: &str = "*the node may be unreachable*";
 const NO_LISTENER_PATTERN: &str = "*litep2p started with no listen addresses*";
 
 /// Alice and dave are dialed by at least three nodes at startup, so each sees three distinct
-/// inbound peers in its first window and is judged reachable. Dave is the control of the
-/// no-listener test: the same node in the same topology, listening.
+/// inbound peers in its first window and is judged reachable. The connections stay open, so
+/// both stay reachable in the following windows. Dave is the control of the no-listener test:
+/// the same node in the same topology, listening.
 #[tokio::test(flavor = "multi_thread")]
 async fn health_reachability_control_test() -> Result<(), anyhow::Error> {
 	let _ = env_logger::try_init_from_env(
@@ -50,6 +50,20 @@ async fn health_reachability_control_test() -> Result<(), anyhow::Error> {
 			)
 			.await?;
 		assert!(result.success(), "{name} was not judged reachable");
+	}
+
+	// Nobody is judged unreachable over two more full windows. The line count covers the whole
+	// log, so only the first node has to wait.
+	for (name, timeout) in [("alice", 150), ("dave", 1)] {
+		let result = network
+			.get_node(name)?
+			.wait_log_line_count_with_timeout(
+				UNREACHABLE_PATTERN,
+				true,
+				LogLineCountOptions::no_occurences_within_timeout(Duration::from_secs(timeout)),
+			)
+			.await?;
+		assert!(result.success(), "{name} was judged unreachable");
 	}
 
 	log::info!("Test finished successfully");

@@ -501,8 +501,9 @@ where
 				gap_sync_body_policy: None,
 			})?;
 
-		// Listen for events from `sc-network` and report every inbound connection from a globally
-		// routable address (from any address with `--allow-private-ip`) to the health subsystem.
+		// Listen for events from `sc-network` and report every opening and closing of inbound
+		// connection from a globally routable address (from any address with `--allow-private-ip`),
+		// to the health subsystem.
 		if ext_overseer_args.is_some() {
 			use futures::StreamExt;
 			use polkadot_node_core_health::Observation;
@@ -515,11 +516,21 @@ where
 				Some("health"),
 				Box::pin(async move {
 					while let Some(event) = events.next().await {
-						if let Event::ConnectionEstablished { peer, inbound: true, address } = event
-						{
-							if count_private_peers || is_global_address(&address) {
-								health_handle.report(Observation::InboundConnection { peer });
-							}
+						let (peer, address, closed) = match event {
+							Event::ConnectionEstablished { peer, inbound: true, address } => {
+								(peer, address, false)
+							},
+							Event::ConnectionClosed { peer, inbound: true, address } => {
+								(peer, address, true)
+							},
+							_ => continue,
+						};
+						if count_private_peers || is_global_address(&address) {
+							health_handle.report(if closed {
+								Observation::InboundConnectionClosed { peer }
+							} else {
+								Observation::InboundConnection { peer }
+							});
 						}
 					}
 				}),
