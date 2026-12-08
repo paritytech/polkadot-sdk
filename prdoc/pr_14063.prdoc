@@ -255,6 +255,11 @@ doc:
     signed `Assets::create` continues from 80716584. The ids it skips stay available to
     `force_create`. The migration `native_to_pgas` then converts the native storage and code
     deposits that have no `NativeDepositOf` row to PGAS.
+
+    The storage deposits a delegated account held before the conversion, including the base
+    deposit its recorded payer paid, are converted like a contract's and refund `RefundPercent`
+    in PGAS. The `PGasMinBalance` freeze on a delegated account is the PGAS minimum balance the
+    migration mints, and it stays after the delegation is cleared.
 crates:
 - name: pallet-revive
   bump: major
