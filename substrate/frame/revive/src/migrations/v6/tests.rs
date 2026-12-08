@@ -69,8 +69,11 @@ fn issuance() -> (u128, u128) {
 	(Balances::total_issuance(), Balances::inactive_issuance())
 }
 
-/// Test externalities at storage version 5 with [`ED`], native currency for ALICE and PGAS for
-/// BOB.
+/// Test externalities with [`ED`], native currency for ALICE and PGAS for BOB.
+///
+/// The on-chain storage version is the in-code one, as the pallet refuses to deploy or call
+/// contracts below it. A test that runs v6 through the version check puts version 5 after it has
+/// set up its contracts.
 fn ext() -> sp_io::TestExternalities {
 	let mut ext = ExtBuilder::default()
 		.existential_deposit(ED)
@@ -78,7 +81,6 @@ fn ext() -> sp_io::TestExternalities {
 		.build();
 	ext.execute_with(|| {
 		let _ = <Test as Config>::Currency::set_balance(&ALICE, 100_000_000_000);
-		StorageVersion::new(5).put::<Pallet<Test>>();
 	});
 	ext
 }
@@ -451,6 +453,7 @@ fn pre_and_post_upgrade_pass_through_the_version_check() {
 		contract_at_version_five(ALICE);
 		let genesis = genesis_contract_at_version_five();
 		precompile_at_version_five();
+		StorageVersion::new(5).put::<Pallet<Test>>();
 
 		let state = Migration::<Test>::pre_upgrade().unwrap();
 		assert_eq!(run_wrapped(), Ok(None));

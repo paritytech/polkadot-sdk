@@ -64,8 +64,8 @@ doc:
       that does not decode, and the whole failing step is rolled back. Rows converted in earlier
       steps keep their references, so a failed v6 is resumed from its stored cursor, never
       restarted from the first row.
-    - As for every multi-block migration, the pallet refuses calls and instantiations while v6
-      runs, so no contract is created before every account is converted.
+    - As for every multi-block migration of the pallet, calls and instantiations are refused
+      until v6 has completed, so no contract is created before every account is converted.
     - Under `try-runtime`, `post_upgrade` checks that the same contract accounts exist as
       before, each with the same dust and with at least one provider and one consumer
       reference. It does not compare balances, the issuance or exact reference counts: the
@@ -102,8 +102,8 @@ doc:
       ED, refunded when the contract is deleted. Storage deposit limits have to cover it for
       every contract a call creates.
     - Existing contracts keep their ED. Migration v6 adds the provider reference to their
-      accounts, and the consumer reference where an account has none, over several blocks,
-      during which the pallet refuses calls and instantiations.
+      accounts, and the consumer reference where an account has none, over several blocks.
+      Until v6 has completed, the pallet refuses calls and instantiations.
 crates:
 - name: pallet-revive
   bump: major
