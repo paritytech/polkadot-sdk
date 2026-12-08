@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796720177867,
+  "lastUpdate": 1796723566050,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -157571,6 +157571,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2817409157,
             "range": "± 23462625",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "11329616+Klapeyron@users.noreply.github.com",
+            "name": "Tomasz",
+            "username": "Klapeyron"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "d45d52119e2cb7b7b4a93c9e7af313dfc31ce82a",
+          "message": "fix(sc-consensus-babe): keep the seal on headers used for equivocation reports (#13693)\n\n# Description\n\nFixes #13331.\n\nSince #9147, BABE equivocation detection runs in\n`BabeBlockImport::check_inherents_and_equivocations`, after\n`BabeVerifier::verify` has moved the seal from `block.header` into\n`block.post_digests`. The header kept for detection, and so both headers\nof every `EquivocationProof`, have no seal.\n`sp_consensus_babe::check_equivocation_proof` pops the last digest item\nas the seal, so every `report_equivocation_unsigned` fails with\n`InvalidEquivocationProof` and BABE equivocations cannot be punished.\n\nThis builds the proof from `block.post_header()`, the header as the\nblock is stored.\n\nAn alternative fix is open in #13500, but it has been blocked on the CLA\nsince October.\n\n## Integration\n\nNo API changes and no runtime change. Nodes with this fix submit BABE\nequivocation reports that the runtime accepts. Equivocations detected\nbefore upgrading the node are not resubmitted.\n\n## Review Notes\n\nThe functional change is one line in\n`check_inherents_and_equivocations`:\n\n```diff\n+\t\tlet header = block.post_header();\n \t\tif let Err(err) = self\n-\t\t\t.check_and_report_equivocation(slot_now, slot, &block.header, &author, &block.origin)\n+\t\t\t.check_and_report_equivocation(slot_now, slot, &header, &author, &block.origin)\n```\n\n`equivocation_detection_keeps_the_sealed_header` imports a block through\n`BabeBlockImport` and reads back, through\n`sc_consensus_slots::check_equivocation`, the header import kept for\nthat slot. It must equal the block stored by the client, seal included.\nWithout the fix the kept header has no seal and the test fails.\n\nThis also affects `stable2609`; a backport would be appreciated.\n\n# Checklist\n\n* [x] My PR includes a detailed description as outlined in the\n\"Description\" and its two subsections above.\n* [ ] My PR follows the [labeling\nrequirements](https://github.com/paritytech/polkadot-sdk/blob/master/docs/contributor/CONTRIBUTING.md#Process)\nof this project (at minimum one label for `T` required)\n    * External contributors: Use `/cmd label <label-name>` to add labels\n* [ ] I have made corresponding changes to the documentation (if\napplicable)\n* [x] I have added tests that prove my fix is effective or that my\nfeature works (if applicable)\n\n---------\n\nSigned-off-by: Tomasz Bartos <tomasz.bartos@shielded.io>",
+          "timestamp": "2026-12-08T08:31:29Z",
+          "tree_id": "9e527ae08d56ade8b79b270e37373b26da7d826a",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/d45d52119e2cb7b7b4a93c9e7af313dfc31ce82a"
+        },
+        "date": 1796723533627,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19458193,
+            "range": "± 152422",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 19921680,
+            "range": "± 103033",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21263037,
+            "range": "± 150976",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 25443015,
+            "range": "± 140399",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 57070396,
+            "range": "± 759678",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 315908019,
+            "range": "± 3032164",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2396476650,
+            "range": "± 43010770",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17072177,
+            "range": "± 171819",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17218823,
+            "range": "± 154935",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 17698725,
+            "range": "± 75550",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22223060,
+            "range": "± 203694",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 59257579,
+            "range": "± 489499",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 337267815,
+            "range": "± 2846952",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2717076547,
+            "range": "± 26797511",
             "unit": "ns/iter"
           }
         ]
