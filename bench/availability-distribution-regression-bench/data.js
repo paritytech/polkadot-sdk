@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796724547633,
+  "lastUpdate": 1796740827340,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "jfanatiker@gmx.at",
-            "name": "eskimor",
-            "username": "eskimor"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "104e66f7114ea3322187b4b93255bb9f3f4d5005",
-          "message": "Deterministic simulation based testing for subsystems (#12007)\n\nIdeally tests should not describe implementation details, but only\nexpected actual output, vs input. This is an attempt for achieving this\nfor our subsystem tests, starting with the collator protocol - where we\nhave 2 implementations. For behavior that has not changed, the tests for\nboth legacy and experimental should be the same.\n\nThis is useful in general, but also becomes more and more important to\nbetter verify AI code.",
-          "timestamp": "2026-06-09T11:50:53Z",
-          "tree_id": "fa80c7e6ebe6dcf8b9fdbbf0815b195ff780099b",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/104e66f7114ea3322187b4b93255bb9f3f4d5005"
-        },
-        "date": 1781021511121,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.009977528493333306,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.02380092582,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007350495073333335,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14436683968000003,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.00969482694666664,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "14218860+iulianbarbu@users.noreply.github.com",
+            "name": "Iulian Barbu",
+            "username": "iulianbarbu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "08e7f3b1d89bc096eb9a81e7b32723df8b5a94d8",
+          "message": "pallet-revive: build with alloy-trie 0.9.9 (#14037)\n\n`alloy-trie` 0.9.9 adds the public field `all_branch_nodes` to\n`HashBuilder`. `pallet-revive` creates `HashBuilder` with a struct\nliteral that sets all fields, so it does not compile with 0.9.9 (E0063).\n\nThe `Cargo.lock` of this repository pins `alloy-trie` 0.9.5, so CI does\nnot see the error. Builds without this lockfile resolve to 0.9.9 and\nfail. This affects the template sync\n(https://github.com/paritytech/polkadot-sdk/actions/runs/46028541523)\nand downstream users of `pallet-revive`.\n\nThis PR sets `all_branch_nodes: false` explicitly, which is the upstream\ndefault and has no effect on `pallet-revive`, because the pallet does\nnot enable updates. The struct literal still lists all fields, so a\nfuture new field is a compile error and not a silent default. The\nminimum `alloy-trie` version is now 0.9.9, in `Cargo.toml` and\n`Cargo.lock`. `alloy-trie` is a workspace dependency, so the new minimum\nalso applies to `snowbridge-verification-primitives`.\n\nThe `stable2611` fix is in #14012.\n\n---------\n\nSigned-off-by: Iulian Barbu <iulian.barbu@parity.io>",
+          "timestamp": "2026-12-08T12:48:48Z",
+          "tree_id": "b0311f55ec11a88d69439cd061a818e84c20dcdb",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/08e7f3b1d89bc096eb9a81e7b32723df8b5a94d8"
+        },
+        "date": 1796740795740,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.009625002906666647,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.024267045673333335,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007378509766666667,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14302316338000004,
             "unit": "seconds"
           }
         ]
