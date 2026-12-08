@@ -29,18 +29,17 @@ This document specifies how JAMKB is managed on Asset Hub.
 
 JAMKB is JAM's resource-access token for state footprint: a JAM service may keep
 state up to what its balance covers. Asset Hub maintains a 1:1 representation of
-that token and provides the management layer for distribution, release, and
-return.
+the JAMKB that the Parachain Service holds (§2) and provides the management
+layer for distribution, release, and return.
 
 ### Motivation
 
 The DAO distributes JAMKB, but not on JAM directly. JAM has no user accounts
 or transactions, and a service balance moves only through the service's own
-code. So JAMKB is represented 1:1 on Asset Hub. There, the DAO can distribute
-it by referendum or through contracts that automate distribution. The
-managing pallet is exposed to contracts through a precompile, which also lets
-them redeem. That allows a secondary market to form around the asset. The
-scenarios:
+code. So the DAO distributes it on Asset Hub, by referendum or through
+contracts that automate distribution. The managing pallet is exposed to
+contracts through a precompile, which also lets them redeem. That allows a
+secondary market to form around the asset. The scenarios:
 
 - The DOT DAO deploys an adapter contract that sells JAMKB into private
   ownership; the revenue is burned per Referendum 1926.
@@ -151,9 +150,9 @@ pallet-jamkb
 
 ### 3.1 The JAMKB Asset
 
-JAMKB is an asset in `pallet-assets`. It is the representation of the DAO's
-balance on the Parachain Service. JAMKB has 3 decimals. One plank is one JAM
-balance unit, so 1 JAMKB is 1000 units. `CAP` equals 21_000_000 JAMKB
+JAMKB is an asset in `pallet-assets`. It is the representation of the
+Parachain Service's regular balance (§2). JAMKB has 3 decimals. One plank is
+one JAM balance unit, so 1 JAMKB is 1000 units. `CAP` equals 21_000_000 JAMKB
 (21 * 10^9 planks). The asset is non-sufficient with `min_balance` 1 plank.
 
 This asset is managed by `pallet-jamkb`. Its custody account (§3.2) holds the
@@ -186,9 +185,10 @@ come back to the Parachain Service are minted (§4.2). A mint can fail, for
 example into an account with no JAMKB account and no native balance to
 create one. The pallet books the amount of a failed mint as `Unclaimed` for
 that account (`UnclaimedBooked`), minted later by `claim`. A return below
-`MIN_UNCLAIMED` whose mint fails is minted to custody instead. Every
-cross-system operation is asynchronous and is finalized by settlement. On
-failure the pallet undoes what the call did.
+`MIN_TRANSFER` whose mint fails is minted to custody instead. An
+`Unclaimed` entry holds at least `MIN_TRANSFER`, so `CAP` bounds the number
+of entries. Every cross-system operation is asynchronous and is finalized by
+settlement. On failure the pallet undoes what the call did.
 
 To resolve operations, the pallet receives each operation's outcome from the
 messaging pallet (§3.4): its `parachain_log` entries. A failure entry marks
@@ -207,23 +207,18 @@ Service. The bound, `RETURN_WEIGHT` and the per-block limit (§3.4) are sized
 so that in normal operation the Parachain Service queue stays below
 `MAX_INCOMING_TRANSFERS`.
 
-After JAM launch, governance checks that the Parachain Service's regular
-balance, read from public JAM state at a defined block, equals the Asset Hub
-supply (§3.1), and records that block with `attest(anchor)`. The pallet
-stores the anchor. Until attested, every call tied to JAM state (`release`,
-`redeem`, `force_resolve`) is rejected with `NotAttested`. `grant` works
-before `attest`.
+The pallet is deployed before Asset Hub runs on the Parachain Service, with
+the pause flag set, so no operation is recorded before its message can be
+sent. The migration to the Parachain Service clears the flag. Units can be
+transferred from custody before that.
 
 ```rust
-/// The header hash of the JAM block whose state the balances were checked
-/// against. The pallet records it and does not verify it.
-type Anchor = Hash;
-
 /// The JAMKB units on JAM at genesis, in planks (§3.1).
 const CAP: Balance;
 
 /// The minimum `amount` that can be transferred by `release` and `redeem`.
-/// A smaller `amount` is rejected.
+/// A smaller `amount` is rejected. A return below it whose mint fails is
+/// minted to custody, not booked as `Unclaimed` (§3.2).
 const MIN_TRANSFER: Balance;
 
 /// The gas every deferred `TransferOut` carries (§5.2). A destination whose
@@ -254,10 +249,6 @@ const RETURN_WEIGHT: Weight;
 /// does not run; stored returns wait, and further buckets wait on the
 /// Parachain Service.
 const MAX_PENDING_RETURNS: u32;
-
-/// The least a return whose mint failed must carry to be booked as
-/// `Unclaimed` (§3.2); a smaller one is minted to custody.
-const MIN_UNCLAIMED: Balance;
 
 /// The id a message is sent with, returned by the messaging pallet (§3.4).
 /// It identifies the operation the message belongs to.
@@ -318,16 +309,15 @@ enum ReturnClass {
     Credited(AccountId),  // minted to the beneficiary
     Unclaimed(AccountId), // the beneficiary cannot receive a mint; `claim`
     Custody,              // owner unknown, or a failed mint below
-                          // `MIN_UNCLAIMED`; minted to custody
+                          // `MIN_TRANSFER`; minted to custody
 }
 
 /// Errors.
 enum Error {
-    NotAttested, Paused, BelowMinTransfer,
+    Paused, BelowMinTransfer,
     TargetIsParachainService,
     TooManyOperations, Transport, UnknownOperation, WrongState,
     InsufficientBalance, NothingToClaim,
-    AlreadyAttested,
 }
 ```
 
@@ -335,8 +325,6 @@ Typed events:
 
 ```rust
 enum Event {
-    /// The genesis attestation is recorded.
-    Attested { anchor: Anchor },
     /// Emitted for every operation recorded.
     OperationRequested { id: MessageId, kind: OperationKind },
     OperationConfirmed { id: MessageId },
@@ -351,7 +339,6 @@ enum Event {
     UnclaimedBooked { beneficiary: AccountId, amount: Balance },
     /// A beneficiary's unclaimed balance was claimed.
     Claimed { beneficiary: AccountId, amount: Balance },
-    BudgetGranted { beneficiary: AccountId, amount: Balance },
     Paused,
     Resumed,
 }
@@ -373,17 +360,11 @@ The common errors are listed in `Error`; a call's doc names only the errors
 specific to it.
 
 ```rust
-// ── Setup and control ──────────────────────────────────────────────────────
-
-/// Records the genesis attestation against JAM state. Origin: governance
-/// (Root). At `anchor` the Parachain Service's regular balance equals the
-/// Asset Hub supply (§3.2). Mints nothing. Enables operations. Rejected with
-/// `AlreadyAttested` when called again.
-fn attest(anchor: Anchor);
+// ── Control ────────────────────────────────────────────────────────────────
 
 /// Sets the pallet pause flag. Origin: governance (Root). While set, a call
-/// that records an operation or distributes units from custody is rejected.
-/// Messages already in the send queue are still processed.
+/// that records an operation is rejected. Messages already in the send
+/// queue are still processed.
 fn pause();
 
 /// Clears the pallet pause flag. Origin: governance (Root).
@@ -397,14 +378,6 @@ fn resume();
 /// `UnknownOperation` when the pallet does not hold `id`, and with
 /// `WrongState` when it is not `Requested`.
 fn force_resolve(id: MessageId, error: Option<TransferError>);
-
-// ── Distribution from custody ──────────────────────────────────────────────
-
-/// Grants a budget to a policy adapter contract (§1). Origin: governance
-/// (Root). Transfers `amount` of undistributed units from the pallet's
-/// custody to `beneficiary` on Asset Hub. A budget can return by an
-/// ordinary transfer to `custody`.
-fn grant(beneficiary: AccountId, amount: Balance);
 
 // ── Permanent release ──────────────────────────────────────────────────────
 
@@ -480,10 +453,11 @@ interface IJamkb {
 ### 3.3 pallet-assets access
 
 `pallet-assets` holds JAMKB. `pallet-jamkb` administers it through the
-runtime-internal fungibles traits: `transfer`, `burn_from` and `mint_into`.
-Every transfer or burn from custody uses `Preserve`, so custody keeps
-`min_balance` and its asset account is never removed. Policy adapters move
-their JAMKB balances through the ERC20 precompile.
+runtime-internal fungibles traits: `burn_from` and `mint_into`. Every burn
+from custody keeps `min_balance`. A governance transfer can empty custody;
+a later mint creates its asset account again, because custody holds the DOT
+existential deposit (§3.1). Policy adapters move their JAMKB balances
+through the ERC20 precompile.
 
 ### 3.4 The Generic AH→JAM Transport
 
@@ -546,8 +520,8 @@ A permanent release credits a target service's regular balance.
 
 Units reach a regular balance by two routes: the DAO releases them to a named
 service (§4.1.1), or a holder releases their own units (§4.1.2). A market sale
-uses the second route: the DAO grants an adapter contract a budget (`grant`),
-the adapter sells the units on the Hub, and the buyer releases them.
+uses the second route: the DAO grants an adapter contract a budget from
+custody, the adapter sells the units on the Hub, and the buyer releases them.
 
 #### 4.1.1 Governance-initiated Release
 
