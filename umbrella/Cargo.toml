@@ -907,7 +907,6 @@ node = [
 	"frame-support-procedural-tools",
 	"mmr-gadget",
 	"mmr-rpc",
-	"pallet-bootnodes-cli",
 	"pallet-contracts-mock-network",
 	"pallet-transaction-payment-rpc",
 	"polkadot-approval-distribution",
@@ -1398,11 +1397,6 @@ path = "../substrate/frame/beefy-mmr"
 default-features = false
 optional = true
 path = "../substrate/frame/bootnodes"
-
-[dependencies.pallet-bootnodes-cli]
-default-features = false
-optional = true
-path = "../substrate/frame/bootnodes/cli"
 
 [dependencies.pallet-bounties]
 default-features = false

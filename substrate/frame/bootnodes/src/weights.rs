@@ -30,47 +30,30 @@ use core::marker::PhantomData;
 
 /// Weight functions needed for `pallet_bootnodes`.
 pub trait WeightInfo {
-	fn add_bootnode() -> Weight;
-	fn remove_bootnode() -> Weight;
+	fn set_bootnodes() -> Weight;
+	fn clear_bootnodes() -> Weight;
 }
 
 /// Weights for `pallet_bootnodes` using the Substrate node and recommended hardware.
 pub struct SubstrateWeight<T>(PhantomData<T>);
 impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
-	/// Storage: `Bootnodes::Bootnodes` (r:1 w:1)
-	/// Proof: `Bootnodes::Bootnodes` (`max_values`: Some(1), `max_size`: Some(929), added: 1424, mode: `MaxEncodedLen`)
-	fn add_bootnode() -> Weight {
-		// Proof Size summary in bytes:
-		//  Measured:  `0`
-		//  Estimated: `1424`
-		// Minimum execution time: 70_000_000 picoseconds.
-		Weight::from_parts(70_000_000, 1424)
+	/// Storage: `System::BlockHash` (r:1 w:0)
+	fn set_bootnodes() -> Weight {
+		Weight::from_parts(70_000_000, 2_500)
 			.saturating_add(T::DbWeight::get().reads(1_u64))
-			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
-	/// Storage: `Bootnodes::Bootnodes` (r:1 w:1)
-	/// Proof: `Bootnodes::Bootnodes` (`max_values`: Some(1), `max_size`: Some(929), added: 1424, mode: `MaxEncodedLen`)
-	fn remove_bootnode() -> Weight {
-		// Proof Size summary in bytes:
-		//  Measured:  `0`
-		//  Estimated: `1424`
-		// Minimum execution time: 10_000_000 picoseconds.
-		Weight::from_parts(10_000_000, 1424)
-			.saturating_add(T::DbWeight::get().reads(1_u64))
-			.saturating_add(T::DbWeight::get().writes(1_u64))
+	fn clear_bootnodes() -> Weight {
+		Weight::from_parts(10_000_000, 0)
 	}
 }
 
 // For backwards compatibility and tests.
 impl WeightInfo for () {
-	fn add_bootnode() -> Weight {
-		Weight::from_parts(70_000_000, 1424)
+	fn set_bootnodes() -> Weight {
+		Weight::from_parts(70_000_000, 2_500)
 			.saturating_add(RocksDbWeight::get().reads(1_u64))
-			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
-	fn remove_bootnode() -> Weight {
-		Weight::from_parts(10_000_000, 1424)
-			.saturating_add(RocksDbWeight::get().reads(1_u64))
-			.saturating_add(RocksDbWeight::get().writes(1_u64))
+	fn clear_bootnodes() -> Weight {
+		Weight::from_parts(10_000_000, 0)
 	}
 }
