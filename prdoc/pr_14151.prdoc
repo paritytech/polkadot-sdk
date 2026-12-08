@@ -50,8 +50,8 @@ doc:
       frame, as it does for nested calls: `seal_call_transfer` minus
       `seal_call_transfer_to_existing`. It is charged before the ED is paid. If the weight limit
       does not cover it, the call fails and nothing is paid. Instantiations are not charged it:
-      their fixed weight contains it. The fixed weight of `call` and `eth_call` no longer
-      contains it.
+      their fixed weight contains it. The fixed weight of `call` and `eth_call` does not
+      contain it.
 
     Migration v6
 
@@ -104,7 +104,9 @@ doc:
 
     - The first value transfer to an account kept alive without the native ED, such as a
       contract account, or to an account that does not exist, charges the origin one native ED
-      as a storage deposit, on top of the value. That transfer also costs additional weight.
+      as a storage deposit, on top of the value. That transfer also costs additional weight. A
+      call whose weight limit does not cover it, such as a weight limit of zero, fails with
+      `OutOfGas` and pays nothing.
     - The base deposit of every new contract includes an account deposit equal to the native
       ED, refunded when the contract is deleted. Storage deposit limits have to cover it for
       every contract a call creates.

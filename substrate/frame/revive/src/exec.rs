@@ -2043,8 +2043,8 @@ where
 	///
 	/// If `charge_top_up_weight` is set, the weight of paying the ED
 	/// ([`RuntimeCosts::ExistentialDepositTopUp`]) is charged on `meter` before the ED is paid.
-	/// The first frame of a call stack sets it, as no other weight it pays covers the ED. If the
-	/// charge fails, nothing is paid and nothing is transferred.
+	/// A first frame that calls sets it: no other weight it pays covers the ED. Instantiation
+	/// weights contain the ED. If the charge fails, nothing is paid and nothing is transferred.
 	///
 	/// Returns whether the origin paid the ED of `to`. The caller records it in
 	/// [`Frame::ed_paid_by_origin`] when `meter` is the meter of a frame.

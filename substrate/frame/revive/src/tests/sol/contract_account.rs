@@ -26,8 +26,9 @@
 //! deleting a contract neither mints nor burns native currency.
 
 use crate::{
-	BalanceOf, Code, Config, ContractInfo, Error, ExecConfig, ExecReturnValue, FreezeReason, H160,
-	HoldReason, NativeDepositOf, Pallet, StorageDeposit, Weight, WeightInfo,
+	BalanceOf, Code, Config, ContractInfo, ContractResult, Error, EthTxInfo, ExecConfig,
+	ExecReturnValue, FreezeReason, H160, HoldReason, NativeDepositOf, Pallet, StorageDeposit, Weight,
+	WeightInfo,
 	address::{AddressMapper, create1},
 	evm::{GenericTransaction, fees::InfoT},
 	metering::TransactionLimits,
@@ -2367,6 +2368,159 @@ fn value_call_without_weight_for_paying_the_ed_pays_nothing(fixture_type: Fixtur
 
 		fund();
 		assert!(!call(weight_limit).result.unwrap().did_revert());
+		assert_eq!(evm_balance(&addr), VALUE);
+	});
+}
+
+/// A transaction that sends value to an account that does not exist, with a weight limit below
+/// the weight of paying its ED, fails with `OutOfGas`. The account is not created, and the origin
+/// pays neither the ED nor the value. A weight limit of exactly that weight suffices.
+#[test]
+fn value_transfer_without_weight_for_paying_the_ed_creates_no_account() {
+	const VALUE: u128 = 7;
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let to = H160::repeat_byte(0x42);
+		let account = account_of(&to);
+		let transfer = |weight_limit| {
+			builder::bare_call(to)
+				.native_value(VALUE)
+				.transaction_limits(TransactionLimits::WeightAndDeposit {
+					weight_limit,
+					deposit_limit: <BalanceOf<Test>>::MAX,
+				})
+				.build()
+				.result
+		};
+		let top_up = ed_top_up_weight();
+		let issuance_before = issuance();
+		let alice_before = get_balance(&ALICE);
+
+		let result = transfer(top_up.saturating_sub(Weight::from_parts(1, 0)));
+
+		assert_err!(result, Error::<Test>::OutOfGas);
+		assert!(!System::account_exists(&account));
+		assert_eq!(refs(&account), NO_REFS);
+		assert_eq!(get_balance(&ALICE), alice_before, "the origin pays nothing");
+		assert_eq!(issuance(), issuance_before);
+
+		assert_ok!(transfer(top_up));
+		assert_eq!(Balances::free_balance(&account), ED + VALUE);
+	});
+}
+
+/// Calls `to` with `value` in an Ethereum transaction whose call has `weight_limit`, as
+/// `eth_call` does. The gas limit covers any deposit, which comes out of the prepaid fee.
+fn eth_value_call(
+	to: H160,
+	value: u128,
+	weight_limit: Weight,
+) -> ContractResult<ExecReturnValue, BalanceOf<Test>> {
+	builder::bare_call(to)
+		.native_value(value)
+		.transaction_limits(TransactionLimits::EthereumGas {
+			eth_gas_limit: u64::MAX.into(),
+			weight_limit,
+			eth_tx_info: EthTxInfo::new(0, Weight::zero()),
+			authorization_deposit: Default::default(),
+		})
+		.exec_config(ExecConfig::new_eth_tx(Pallet::<Test>::evm_base_fee(), 0, Weight::zero()))
+		.build()
+}
+
+/// In an Ethereum transaction the ED comes out of the prepaid fee, and the first value call to a
+/// contract without the ED is charged the weight of paying it, as in a Substrate transaction. The
+/// weight a dry run of the transaction requires differs by the same amount.
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn ethereum_value_call_to_a_contract_without_the_ed_is_charged_the_weight_of_paying_it(
+	fixture_type: FixtureType,
+) {
+	const VALUE: u128 = 7;
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let code = holder_code(fixture_type);
+		let Contract { addr, account_id: account } = deploy_without_native_balance(code);
+		<Test as Config>::FeeInfo::deposit_txfee(<Test as Config>::Currency::issue(1_000_000_000));
+		let call = || {
+			let result = eth_value_call(addr, VALUE, WEIGHT_LIMIT);
+			assert!(!result.result.unwrap().did_revert());
+			result.weight_consumed
+		};
+		let tx = GenericTransaction {
+			from: Some(ALICE_ADDR),
+			to: Some(addr),
+			value: Some(Pallet::<Test>::convert_native_to_evm(VALUE)),
+			..Default::default()
+		};
+		let dry_run = || {
+			without_commit(|| Pallet::<Test>::dry_run_eth_transact(tx.clone(), None, true, None))
+				.unwrap()
+				.weight_required
+		};
+
+		let without_ed = without_commit(|| {
+			let txfee_before = <Test as Config>::FeeInfo::remaining_txfee();
+			let weight = call();
+			let txfee = <Test as Config>::FeeInfo::remaining_txfee();
+			assert_eq!(txfee_before - txfee, ED, "the ED comes out of the fee");
+			weight
+		});
+		let dry_run_without_ed = dry_run();
+		assert_ok!(Balances::transfer_allow_death(
+			RuntimeOrigin::signed(CHARLIE),
+			account.clone(),
+			ED
+		));
+		let with_ed = call();
+		let dry_run_with_ed = dry_run();
+
+		let top_up = ed_top_up_weight();
+		assert_eq!(without_ed, with_ed.saturating_add(top_up));
+		assert_eq!(dry_run_without_ed, dry_run_with_ed.saturating_add(top_up));
+	});
+}
+
+/// In an Ethereum transaction, a call whose weight limit covers the call to a contract that holds
+/// the ED, but not the weight of paying the ED, fails with a contract without the ED. Nothing
+/// comes out of the prepaid fee and no value moves. The same limit suffices once the contract
+/// holds the ED.
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn ethereum_value_call_without_weight_for_paying_the_ed_pays_nothing(fixture_type: FixtureType) {
+	const VALUE: u128 = 7;
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let code = holder_code(fixture_type);
+		let Contract { addr, account_id: account } = deploy_without_native_balance(code);
+		<Test as Config>::FeeInfo::deposit_txfee(<Test as Config>::Currency::issue(1_000_000_000));
+		let fund = || {
+			assert_ok!(Balances::transfer_allow_death(
+				RuntimeOrigin::signed(CHARLIE),
+				account.clone(),
+				ED
+			));
+		};
+		let weight_limit = without_commit(|| {
+			fund();
+			eth_value_call(addr, VALUE, WEIGHT_LIMIT).weight_required
+		});
+		assert!(weight_limit.ref_time() < WEIGHT_LIMIT.ref_time());
+		let issuance_before = issuance();
+		let alice_before = get_balance(&ALICE);
+		let txfee_before = <Test as Config>::FeeInfo::remaining_txfee();
+
+		let result = eth_value_call(addr, VALUE, weight_limit);
+
+		assert_err!(result.result, Error::<Test>::OutOfGas);
+		assert_eq!(<Test as Config>::FeeInfo::remaining_txfee(), txfee_before);
+		assert_eq!(get_balance(&ALICE), alice_before, "the origin pays nothing");
+		assert_eq!(Balances::total_balance(&account), 0);
+		assert_eq!(refs(&account), Refs { providers: 1, consumers: 1, sufficients: 1 });
+		assert_eq!(issuance(), issuance_before);
+
+		fund();
+		assert!(!eth_value_call(addr, VALUE, weight_limit).result.unwrap().did_revert());
 		assert_eq!(evm_balance(&addr), VALUE);
 	});
 }

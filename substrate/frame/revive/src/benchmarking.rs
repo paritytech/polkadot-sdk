@@ -1141,6 +1141,7 @@ mod benchmarks {
 			VmBinaryModule::with_entry_block(n),
 			vec![],
 		)?;
+		instance.set_balance(Pallet::<T>::min_balance());
 		let value = Pallet::<T>::min_balance();
 		let storage_deposit = default_deposit_limit::<T>();
 
@@ -1180,6 +1181,7 @@ mod benchmarks {
 			VmBinaryModule::with_branch_blocks(b),
 			vec![],
 		)?;
+		instance.set_balance(Pallet::<T>::min_balance());
 		let value = Pallet::<T>::min_balance();
 		let storage_deposit = default_deposit_limit::<T>();
 
