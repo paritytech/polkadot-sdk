@@ -1952,6 +1952,18 @@ impl<T: Config> Pallet<T> {
 		storage::unhashed::get(well_known_keys::EXTRINSIC_INDEX)
 	}
 
+	/// The length of the longest call that fits in a block, in any dispatch class.
+	///
+	/// Weight functions use it in place of the length of an inner call: measuring that length
+	/// means encoding the call, and doing so on every level of nested calls costs time quadratic
+	/// in the nesting depth that the weight does not account for.
+	pub fn worst_case_call_len() -> u32 {
+		let max_length = T::BlockLength::get().max;
+		DispatchClass::all()
+			.iter()
+			.fold(0, |longest, class| longest.max(*max_length.get(*class)))
+	}
+
 	/// Gets extrinsics count.
 	pub fn extrinsic_count() -> u32 {
 		ExtrinsicCount::<T>::get().unwrap_or_default()

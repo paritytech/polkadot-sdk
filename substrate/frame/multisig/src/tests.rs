@@ -1633,7 +1633,7 @@ fn weighing_multisig_calls_does_not_encode_the_inner_call() {
 #[test]
 fn as_multi_threshold_1_charges_the_longest_call_before_dispatch() {
 	new_test_ext().execute_with(|| {
-		let worst_case = threshold_1_overhead(Multisig::worst_case_call_len());
+		let worst_case = threshold_1_overhead(System::worst_case_call_len());
 		for length in [0, 1_000] {
 			let inner = call_remark(length);
 			let inner_weight = inner.get_dispatch_info().call_weight;
@@ -1698,7 +1698,7 @@ fn as_multi_threshold_1_checks_report_weight() {
 fn as_multi_charges_the_longest_call_before_dispatch() {
 	new_test_ext().execute_with(|| {
 		let max_weight = Weight::from_parts(1_000, 0);
-		let worst_case = Multisig::as_multi_weight(2, Multisig::worst_case_call_len());
+		let worst_case = Multisig::as_multi_weight(2, System::worst_case_call_len());
 		for length in [0, 1_000] {
 			let call = RuntimeCall::Multisig(Call::as_multi {
 				threshold: 2,

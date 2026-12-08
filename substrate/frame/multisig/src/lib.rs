@@ -314,7 +314,7 @@ pub mod pallet {
 		#[pallet::weight({
 			let dispatch_info = call.get_dispatch_info();
 			(
-				T::WeightInfo::as_multi_threshold_1(Pallet::<T>::worst_case_call_len())
+				T::WeightInfo::as_multi_threshold_1(frame_system::Pallet::<T>::worst_case_call_len())
 					// AccountData for inner call origin accountdata.
 					.saturating_add(T::DbWeight::get().reads_writes(1, 1))
 					.saturating_add(dispatch_info.call_weight),
@@ -418,7 +418,7 @@ pub mod pallet {
 		#[pallet::call_index(1)]
 		#[pallet::weight({
 			let s = other_signatories.len() as u32;
-			Pallet::<T>::as_multi_weight(s, Pallet::<T>::worst_case_call_len())
+			Pallet::<T>::as_multi_weight(s, frame_system::Pallet::<T>::worst_case_call_len())
 				.saturating_add(*max_weight)
 		})]
 		pub fn as_multi(
@@ -787,18 +787,6 @@ impl<T: Config> Pallet<T> {
 			// Call is not made, so the actual weight does not include call
 			Ok(Some(final_weight).into())
 		}
-	}
-
-	/// The length of the longest call that fits in a block, in any dispatch class.
-	///
-	/// Weight functions use it in place of the length of their inner call: measuring that length
-	/// means encoding the call, and doing so on every level of nested calls costs time quadratic
-	/// in the nesting depth that the weight does not account for.
-	fn worst_case_call_len() -> u32 {
-		let max_length = <T as frame_system::Config>::BlockLength::get().max;
-		DispatchClass::all()
-			.iter()
-			.fold(0, |longest, class| longest.max(*max_length.get(*class)))
 	}
 
 	/// The weight of `as_multi` for `s` other signatories and a call of `call_len` bytes,
