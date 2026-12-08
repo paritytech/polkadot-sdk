@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796671352543,
+  "lastUpdate": 1796721210546,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "82968568+miloskriz@users.noreply.github.com",
-            "name": "Milos Kriz",
-            "username": "miloskriz"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "b95ef390bb5b4c3025e244234373195e4d1c12ed",
-          "message": "Removal of IBP bootnodes (#12284)\n\nDear team, hello!\n\nPlease consider this Pull Request to remove all bootnodes from the\nInfrastructure Builders Programme (IBP) due to the shutdown of its\noperations (signaled in [referendum\n1891](https://polkadot.subsquare.io/referenda/1891))\n\nThese changes affect `polkadot`, `kusama` and `westend` relay and system\nchain chainspecs, as the `paseo` ones will be modified in their own\nrepository.\n\nMany thanks for the long standing partnership!\n\nBest regards!!\n\n**_Milos_**",
-          "timestamp": "2026-06-08T14:19:56Z",
-          "tree_id": "72a132169bca5618c8137ce26347a803dd5ef347",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/b95ef390bb5b4c3025e244234373195e4d1c12ed"
-        },
-        "date": 1780940217039,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.023852540866666664,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010296138506666637,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007781543959999999,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.1441282691466667,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.00969344625999997,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "adel.prokurov@parity.io",
+            "name": "playX18",
+            "username": "playX18"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "33152610514b84f987ce7589f784d7e0fe1e8362",
+          "message": "statement-networking: add statement/staging protocol (#14101)\n\nCloses #14081\n\nAdds an experimental statement/staging protocol so new statement-store\nmessages can be merged into master while they're still being worked on,\ninstead of sitting on long-lived branches.\n\nIt iss off by default, and has to be turned on by\n`--statement-staging-protocol` (hidden by default). It should be used\nfor testnets, because nodes built from different commits might not\nunderstand each other's messages. Note that nodes that enable staging\ncan still talk to regular nodes.",
+          "timestamp": "2026-12-08T07:33:31Z",
+          "tree_id": "bd425cef3688c3fc9cb933b5960dd2b03a71d2d5",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/33152610514b84f987ce7589f784d7e0fe1e8362"
+        },
+        "date": 1796721170040,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14114163060000004,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007847708733333335,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.02390235229333334,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.009638629746666641,
             "unit": "seconds"
           }
         ]
