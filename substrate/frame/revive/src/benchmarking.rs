@@ -7592,14 +7592,18 @@ mod benchmarks {
 	/// its rows.
 	///
 	/// Seeds two contracts and primes the cursor with the first stored entry so the benched
-	/// iteration exercises the `iter_from` path that dominates phase 2 in production.
+	/// iteration exercises the `iter_from` path that dominates phase 2 in production. The
+	/// contracts are at the addresses of mapped accounts, so resolving the account that holds the
+	/// deposit reads a stored `OriginalAccount` entry.
 	#[benchmark]
 	fn native_to_pgas_account_step() {
 		use crate::migrations::native_to_pgas;
 
 		let _ = AccountInfoOf::<T>::clear(u32::MAX, None);
 
-		for byte in [0x41u8, 0x42u8] {
+		let holders: Vec<T::AccountId> = (0..2).map(|i| account("holder", i, 0)).collect();
+		for (byte, holder) in [0x41u8, 0x42u8].into_iter().zip(&holders) {
+			T::AddressMapper::map_no_deposit_unchecked(holder).expect("an unmapped account maps");
 			let contract_info = ContractInfo::<T> {
 				trie_id: TrieId::truncate_from(vec![byte; 32]),
 				code_hash: H256::zero(),
@@ -7611,13 +7615,13 @@ mod benchmarks {
 				immutable_data_len: 0,
 			};
 			AccountInfoOf::<T>::insert(
-				H160::from([byte; 20]),
+				T::AddressMapper::to_address(holder),
 				AccountInfo { account_type: AccountType::Contract(contract_info), dust: 0 },
 			);
 		}
 
-		let first = match native_to_pgas::Migration::<T>::step_2_account(None) {
-			Some(native_to_pgas::Cursor::ContractRows(addr, _)) => addr,
+		let (first, first_holder) = match native_to_pgas::Migration::<T>::step_2_account(None) {
+			Some(native_to_pgas::Cursor::ContractRows(addr, holder, _)) => (addr, holder),
 			other => panic!("expected ContractRows cursor, got {other:?}"),
 		};
 
@@ -7627,10 +7631,12 @@ mod benchmarks {
 			next = native_to_pgas::Migration::<T>::step_2_account(Some(first));
 		}
 
-		assert!(
-			matches!(next, Some(native_to_pgas::Cursor::ContractRows(..))),
-			"second contract reached",
-		);
+		match next {
+			Some(native_to_pgas::Cursor::ContractRows(_, holder, _)) => {
+				assert!(holders.contains(&holder) && holder != first_holder, "second holder");
+			},
+			other => panic!("expected the second contract, got {other:?}"),
+		}
 	}
 
 	/// One iteration of a `native_to_pgas` swap that sums a single [`NativeDepositOf`] row.

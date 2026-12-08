@@ -94,7 +94,9 @@
 //! until this migration has completed.
 //!
 //! The migration also reads `OriginalAccount` through `T::AddressMapper`, which maps the address of
-//! every contract and delegated account it visits to the account that holds the deposit.
+//! every contract and delegated account it visits to the account that holds the deposit. It reads
+//! it once per account, in the iteration that moves to the account, and carries the result in the
+//! cursor.
 //!
 //! [`Migration`]: crate::migrations::native_to_pgas::Migration
 //! [`Migration::reconcile_once`]: crate::migrations::native_to_pgas::Migration::reconcile_once
@@ -165,7 +167,10 @@ pub enum Cursor<AccountId, Balance> {
 	CodeRows(RowSum<AccountId, Balance>),
 	/// Summing the [`NativeDepositOf`] rows of the account at this address in phase 2, before
 	/// swapping its unrecorded native storage deposit.
-	ContractRows(H160, RowSum<AccountId, Balance>),
+	///
+	/// Carries the account that holds the deposit, which [`Migration::step_2_account`] resolves
+	/// once from the address, so the row and swap iterations do not read `OriginalAccount`.
+	ContractRows(H160, AccountId, RowSum<AccountId, Balance>),
 }
 
 /// The [`Cursor`] for a runtime's account id and balance.
@@ -372,7 +377,7 @@ impl<T: Config> Migration<T> {
 				.saturating_add(<T as Config>::WeightInfo::native_to_pgas_swap_step()),
 			Some(Cursor::CodeUpload(_)) => <T as Config>::WeightInfo::native_to_pgas_code_step(),
 			Some(Cursor::Contract(_)) => <T as Config>::WeightInfo::native_to_pgas_account_step(),
-			Some(Cursor::CodeRows(sum)) | Some(Cursor::ContractRows(_, sum)) if sum.complete => {
+			Some(Cursor::CodeRows(sum)) | Some(Cursor::ContractRows(_, _, sum)) if sum.complete => {
 				<T as Config>::WeightInfo::native_to_pgas_swap_step()
 			},
 			Some(Cursor::CodeRows(_)) | Some(Cursor::ContractRows(..)) => {
@@ -612,16 +617,12 @@ impl<T: Config> Migration<T> {
 				},
 			),
 			Some(Cursor::Contract(last)) => Self::step_2_account(last),
-			Some(Cursor::ContractRows(address, sum)) => Some(
-				match Self::reconcile_once(
-					HoldReason::StorageDepositReserve,
-					&T::AddressMapper::to_account_id(&address),
-					sum,
-				) {
-					Ok(Some(sum)) => Cursor::ContractRows(address, sum),
+			Some(Cursor::ContractRows(address, holder, sum)) => {
+				Some(match Self::reconcile_once(HoldReason::StorageDepositReserve, &holder, sum) {
+					Ok(Some(sum)) => Cursor::ContractRows(address, holder, sum),
 					Ok(None) | Err(_) => Cursor::Contract(Some(address)),
-				},
-			),
+				})
+			},
 		})
 	}
 
@@ -742,6 +743,9 @@ impl<T: Config> Migration<T> {
 
 	/// Phase 2: move to the next account after `last`. A contract or delegated account continues
 	/// with its rows, anything else is skipped. Returns `None` once there are no accounts left.
+	///
+	/// Resolves the account that holds the deposit of a contract or delegated account here, once,
+	/// and carries it in the cursor ([`Cursor::ContractRows`]).
 	pub fn step_2_account(last: Option<H160>) -> Option<CursorOf<T>> {
 		let mut iter = match last {
 			Some(last) => AccountInfoOf::<T>::iter_from(AccountInfoOf::<T>::hashed_key_for(last)),
@@ -752,7 +756,7 @@ impl<T: Config> Migration<T> {
 		Some(if matches!(info.account_type, AccountType::EOA) {
 			Cursor::Contract(Some(addr))
 		} else {
-			Cursor::ContractRows(addr, RowSum::new())
+			Cursor::ContractRows(addr, T::AddressMapper::to_account_id(&addr), RowSum::new())
 		})
 	}
 }

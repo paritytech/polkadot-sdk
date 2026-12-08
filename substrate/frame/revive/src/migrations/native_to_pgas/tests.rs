@@ -834,6 +834,48 @@ fn run_with_limit(limit: Weight, in_rows: impl Fn(&CursorOf<Test>) -> bool) -> (
 	}
 }
 
+/// The largest cursor is the phase 2 row cursor with the address, the holder and a row sum whose
+/// last payer is set: 103 bytes with a 32-byte account id and a `u128` balance, which
+/// `MaxEncodedLen` reports.
+#[test]
+fn max_encoded_len_is_the_largest_cursor() {
+	let largest = Cursor::ContractRows(
+		H160::repeat_byte(1),
+		AccountId32::new([2; 32]),
+		RowSum { last_payer: Some(AccountId32::new([3; 32])), owed: u128::MAX, complete: true },
+	);
+	assert_eq!(largest.encode().len(), 103);
+	assert_eq!(CursorOf::<Test>::max_encoded_len(), 103);
+}
+
+/// Phase 2 resolves the account that holds the deposit when it moves to the account. The row and
+/// swap iterations reconcile the account the cursor carries, not the one the address maps to.
+#[test]
+fn rows_and_swap_reconcile_the_account_the_cursor_carries() {
+	new_test_ext().execute_with(|| {
+		let history = History { native_after: true, pgas_after: false };
+		let (legacy, payer, pgas_payer) =
+			(AccountId32::new([1; 32]), AccountId32::new([2; 32]), AccountId32::new([3; 32]));
+		let (account, reason) =
+			seed_holder(Holder::Contract, history, &legacy, &payer, &pgas_payer);
+		let address = H160::repeat_byte(0x10);
+		assert_eq!(
+			Conversion::step_2_account(None),
+			Some(Cursor::ContractRows(address, account.clone(), RowSum::new())),
+		);
+
+		let elsewhere = H160::repeat_byte(0x99);
+		assert_ne!(<Test as Config>::AddressMapper::to_account_id(&elsewhere), account);
+		let mut cursor = Some(Cursor::ContractRows(elsewhere, account.clone(), RowSum::new()));
+		while let Some(Cursor::ContractRows(..)) = cursor {
+			cursor = Conversion::step_once(cursor).unwrap();
+		}
+
+		assert_eq!(cursor, Some(Cursor::Contract(Some(elsewhere))));
+		assert_eq!(<Test as Config>::Currency::balance_on_hold(&reason.into(), &account), NATIVE);
+	});
+}
+
 /// A contract with many payers has a row per payer. They are summed across blocks, so no
 /// block reads more rows than its weight pays for, and the swap still leaves exactly the
 /// recorded native. A recorded payer is then still refunded in native.
