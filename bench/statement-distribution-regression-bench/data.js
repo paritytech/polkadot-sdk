@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796724668335,
+  "lastUpdate": 1796740942395,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "serban@parity.io",
-            "name": "Serban Iorga",
-            "username": "serban300"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "75fa398d27fd995f1cffcf8eab9de0d6a4d6583a",
-          "message": "Cumulus test runtime: fix + cleanup (#12231)\n\nCloses https://github.com/paritytech/polkadot-sdk/issues/11991\nRelated to https://github.com/paritytech/polkadot-sdk/issues/11624 \n\nThis PR:\n\n- fixes the unincluded_segment_capacity for async backing flavors of the\ncumulus test runtime\n- cleans up the cumulus test runtime configs\n\n---------\n\nCo-authored-by: Iulian Barbu <14218860+iulianbarbu@users.noreply.github.com>",
-          "timestamp": "2026-06-04T06:10:25Z",
-          "tree_id": "dbcab6224cdc8cb65d6ce26280e2275bb98693dd",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/75fa398d27fd995f1cffcf8eab9de0d6a4d6583a"
-        },
-        "date": 1780561667906,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.10800000000003,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03818244286,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08245786032199995,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "statement-distribution",
             "value": 0.03822730485599998,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "14218860+iulianbarbu@users.noreply.github.com",
+            "name": "Iulian Barbu",
+            "username": "iulianbarbu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "08e7f3b1d89bc096eb9a81e7b32723df8b5a94d8",
+          "message": "pallet-revive: build with alloy-trie 0.9.9 (#14037)\n\n`alloy-trie` 0.9.9 adds the public field `all_branch_nodes` to\n`HashBuilder`. `pallet-revive` creates `HashBuilder` with a struct\nliteral that sets all fields, so it does not compile with 0.9.9 (E0063).\n\nThe `Cargo.lock` of this repository pins `alloy-trie` 0.9.5, so CI does\nnot see the error. Builds without this lockfile resolve to 0.9.9 and\nfail. This affects the template sync\n(https://github.com/paritytech/polkadot-sdk/actions/runs/46028541523)\nand downstream users of `pallet-revive`.\n\nThis PR sets `all_branch_nodes: false` explicitly, which is the upstream\ndefault and has no effect on `pallet-revive`, because the pallet does\nnot enable updates. The struct literal still lists all fields, so a\nfuture new field is a compile error and not a silent default. The\nminimum `alloy-trie` version is now 0.9.9, in `Cargo.toml` and\n`Cargo.lock`. `alloy-trie` is a workspace dependency, so the new minimum\nalso applies to `snowbridge-verification-primitives`.\n\nThe `stable2611` fix is in #14012.\n\n---------\n\nSigned-off-by: Iulian Barbu <iulian.barbu@parity.io>",
+          "timestamp": "2026-12-08T12:48:48Z",
+          "tree_id": "b0311f55ec11a88d69439cd061a818e84c20dcdb",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/08e7f3b1d89bc096eb9a81e7b32723df8b5a94d8"
+        },
+        "date": 1796740911235,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.14399999999998,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08713344933799994,
+            "unit": "seconds"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.03860655822400001,
             "unit": "seconds"
           }
         ]
