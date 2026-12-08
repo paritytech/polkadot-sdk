@@ -111,9 +111,9 @@ pub struct RawMeter<T: Config, E, S: State> {
 	eip_150_peak: Peak<BalanceEip150<T>>,
 	/// True if nobody pays or receives storage deposit in this call stack.
 	///
-	/// Set once on the root meter and copied into every nested meter. A waived meter settles
-	/// nothing whatever origin it is settled with; a meter that was never waived still settles
-	/// nothing for `Origin::Root`, which has no account to charge.
+	/// Set once on the root meter and copied into every nested meter. A waived stack updates the
+	/// stored byte and item counts without adding to the recorded deposit. Only an `Origin::Root`
+	/// stack is waived, and settlement already collects nothing for that origin.
 	deposits_waived: bool,
 	/// Type parameter only used in impls.
 	_phantom: PhantomData<(E, S)>,
@@ -570,11 +570,7 @@ where
 		origin: &Origin<T>,
 		exec_config: &ExecConfig<T>,
 	) -> Result<(), DispatchError> {
-		if self.deposits_waived {
-			return Ok(());
-		}
-		// Root has no account to refund. A call stack never reaches here, because `Stack::new`
-		// waives a Root stack and the check above returns.
+		// Only refund or charge deposit if the origin is not root.
 		let origin = match origin {
 			Origin::Root => return Ok(()),
 			Origin::Signed(o) => o,
@@ -640,10 +636,7 @@ where
 		origin: &Origin<T>,
 		exec_config: &ExecConfig<T>,
 	) -> Result<DepositOf<T>, DispatchError> {
-		if self.deposits_waived {
-			return Ok(Deposit::Charge(Zero::zero()));
-		}
-		// Root has no account to charge. As in `Self::execute_postponed_refunds`.
+		// Only refund or charge deposit if the origin is not root.
 		let origin = match origin {
 			Origin::Root => return Ok(Deposit::Charge(Zero::zero())),
 			Origin::Signed(o) => o,
