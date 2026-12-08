@@ -16,10 +16,9 @@
 // along with Cumulus. If not, see <https://www.gnu.org/licenses/>.
 
 use super::{
-	handover::classify_bundles,
+	handover::{find_handover, Classified},
 	message::{CollationParts, CollatorMessage, CollatorMessageBuilder},
 	resubmission::resolve_session,
-	resubmittable_segment::group_into_bundles,
 };
 use crate::{
 	collator::{self as collator_util, BuildBlockAndImportParams, Collator, SlotClaim},
@@ -561,60 +560,42 @@ where
 		aura_internal::slot_author::<P>(para_slot, &authorities).cloned()
 	}
 
-	/// Who signs this slot and which resubmittable headers they cover; `None` skips the slot.
+	/// Splits the resubmittable headers between the tip's slot author and a handover.
 	///
 	/// The PVF checks a resubmission's signature against the candidate's parent state, so a bundle
-	/// from before an authority-set change needs the prior set's author. A handover outranks our
-	/// own claim since the slot has one signer; our tip bundles and a fresh build wait for a later
-	/// slot. Recovery needs a running collator that still holds the prior set's key.
-	fn slot_role(
+	/// from before an authority-set change needs the prior set's author. Recovery needs a running
+	/// collator that still holds the prior set's key.
+	/// `prior_authorities` is the set at the oldest resubmittable header's parent, if any.
+	fn split_for_handover(
 		&self,
 		para_slot: Slot,
-		v3_enabled: bool,
-		tip_author: Option<&P::Public>,
-		slot_claim: Option<SlotClaim<P::Public>>,
+		tip_authorities: &[P::Public],
+		prior_authorities: Option<&[P::Public]>,
 		headers: Vec<Block::Header>,
-	) -> Option<(SlotRole<P::Public>, Vec<Block::Header>)> {
-		let (tip_headers, handover) = match headers.first() {
-			Some(oldest) if v3_enabled => {
-				let first_author = self.author_at(*oldest.parent_hash(), para_slot);
-				if first_author.is_some() && first_author.as_ref() == tip_author {
-					(headers, None)
-				} else {
-					let mut first = Some(first_author);
-					let bundles = group_into_bundles(headers).into_iter().map(|bundle| {
-						let author = first.take().unwrap_or_else(|| {
-							let parent = *bundle.first()?.parent_hash();
-							self.author_at(parent, para_slot)
-						});
-						(author, bundle)
-					});
-					let classified = classify_bundles(bundles, tip_author, |author| {
-						self.keystore.has_keys(&[(
-							author.to_raw_vec(),
-							sp_application_crypto::key_types::AURA,
-						)])
-					});
-					(classified.tip, classified.handover)
-				}
-			},
-			_ => (headers, None),
+	) -> Classified<P::Public, Block::Header> {
+		let Some(prior) = prior_authorities else {
+			return Classified { tip: headers, handover: None };
 		};
-
-		match (handover, slot_claim) {
-			(Some((author, headers)), _) => {
-				tracing::info!(
-					target: LOG_TARGET,
-					blocks = headers.len(),
-					first = ?headers.first().map(|header| header.hash()),
-					slot = ?para_slot,
-					"Authority handover: resubmitting the prior era's blocks, building nothing.",
-				);
-				Some((SlotRole::Handover(author), headers))
+		let classified = find_handover(
+			headers,
+			aura_internal::slot_author::<P>(para_slot, prior).cloned(),
+			aura_internal::slot_author::<P>(para_slot, tip_authorities),
+			|header| self.author_at(*header.parent_hash(), para_slot),
+			|author| {
+				self.keystore
+					.has_keys(&[(author.to_raw_vec(), sp_application_crypto::key_types::AURA)])
 			},
-			(None, Some(claim)) => Some((SlotRole::Author(claim), tip_headers)),
-			(None, None) => None,
+		);
+		if let Some((_, headers)) = &classified.handover {
+			tracing::info!(
+				target: LOG_TARGET,
+				blocks = headers.len(),
+				first = ?headers.first().map(|header| header.hash()),
+				slot = ?para_slot,
+				"Authority handover: resubmitting the prior era's blocks, building nothing.",
+			);
 		}
+		classified
 	}
 
 	/// Resolve everything needed to author in the current slot, up to a successful slot claim.
@@ -680,23 +661,43 @@ where
 			tracing::error!(target: LOG_TARGET, "Failed to fetch authorities from runtime.");
 			return None;
 		};
-		self.connection_helper.update::<P>(para_slot.slot, &authorities).await;
-		let tip_author = aura_internal::slot_author::<P>(para_slot.slot, &authorities).cloned();
-		let slot_claim = crate::collators::claim_slot_among::<P>(
+		// The set a handover signs with; `None` without V3 or resubmittable headers. Empty when the
+		// read fails: that skips the shortcut, so each bundle's author is read on its own.
+		let prior_authorities = match resubmittable_headers.first() {
+			Some(oldest) if v3_enabled => Some(
+				onchain_runtime_api(&*self.para_client)
+					.authorities(*oldest.parent_hash())
+					.unwrap_or_default(),
+			),
+			_ => None,
+		};
+		self.connection_helper
+			.update_with_prior::<P>(
+				para_slot.slot,
+				&authorities,
+				prior_authorities.as_deref().unwrap_or(&authorities),
+			)
+			.await;
+		let Classified { tip, handover } = self.split_for_handover(
 			para_slot.slot,
-			para_slot.timestamp,
 			&authorities,
-			&self.keystore,
-		)
-		.await;
-
-		let Some((role, resubmittable_headers)) = self.slot_role(
-			para_slot.slot,
-			v3_enabled,
-			tip_author.as_ref(),
-			slot_claim,
+			prior_authorities.as_deref(),
 			resubmittable_headers,
-		) else {
+		);
+		// A handover outranks our claim since the slot has one signer; our tip bundles and a fresh
+		// build wait for a later slot.
+		let role = match handover {
+			Some((author, headers)) => Some((SlotRole::Handover(author), headers)),
+			None => crate::collators::claim_slot_among::<P>(
+				para_slot.slot,
+				para_slot.timestamp,
+				&authorities,
+				&self.keystore,
+			)
+			.await
+			.map(|claim| (SlotRole::Author(claim), tip)),
+		};
+		let Some((role, resubmittable_headers)) = role else {
 			tracing::debug!(
 				target: LOG_TARGET,
 				?unincluded_segment_len_at_execution,
@@ -992,35 +993,40 @@ where
 
 				// Time the core build so we can pace after submitting (send early, then sleep).
 				let core_start = Instant::now();
-				let maybe_parts = match build_collation_parts_for_core(BuildCollationParams {
-					pov_parent_header: pov_parent_header.clone(),
-					relay_parent_header: cx.relay_parent(),
-					max_pov_size: cx.max_pov_size,
-					para_id,
-					relay_client: &env.relay_client,
-					code_hash_provider: &code_hash_provider,
-					slot_claim: cx.role.claim(),
-					collator: &mut collator,
-					allowed_pov_size: cx.allowed_pov_size,
-					core_info: core_info.clone(),
-					core_index: this_core_index,
-					block_time,
-					blocks_per_core,
-					time_for_core,
-					is_last_core_in_parachain_slot: cores.is_last_core() &&
-						slot_time.is_parachain_slot_ending(cx.para_slot_duration.as_duration()),
-					collator_peer_id,
-					relay_parent_data: rp_data,
-					total_number_of_blocks: number_of_blocks,
-					included_hash_at_execution: cx.included_header_at_execution.hash(),
-					relay_slot: cx.relay_slot,
-					para_slot: cx.para_slot.slot,
-					para_client: &*env.para_client,
-				})
-				.await
-				{
-					Ok(maybe_parts) => maybe_parts,
-					Err(()) => return,
+				// A handover slot builds nothing and only resubmits.
+				let maybe_parts = match cx.role.claim() {
+					Some(slot_claim) => match build_collation_parts_for_core(BuildCollationParams {
+						pov_parent_header: pov_parent_header.clone(),
+						relay_parent_header: cx.relay_parent(),
+						max_pov_size: cx.max_pov_size,
+						para_id,
+						relay_client: &env.relay_client,
+						code_hash_provider: &code_hash_provider,
+						slot_claim,
+						collator: &mut collator,
+						allowed_pov_size: cx.allowed_pov_size,
+						core_info: core_info.clone(),
+						core_index: this_core_index,
+						block_time,
+						blocks_per_core,
+						time_for_core,
+						is_last_core_in_parachain_slot: cores.is_last_core() &&
+							slot_time
+								.is_parachain_slot_ending(cx.para_slot_duration.as_duration()),
+						collator_peer_id,
+						relay_parent_data: rp_data,
+						total_number_of_blocks: number_of_blocks,
+						included_hash_at_execution: cx.included_header_at_execution.hash(),
+						relay_slot: cx.relay_slot,
+						para_slot: cx.para_slot.slot,
+						para_client: &*env.para_client,
+					})
+					.await
+					{
+						Ok(maybe_parts) => maybe_parts,
+						Err(()) => return,
+					},
+					None => None,
 				};
 
 				let has_fresh = maybe_parts.is_some();
@@ -1127,8 +1133,7 @@ struct BuildCollationParams<
 	para_id: ParaId,
 	relay_client: &'a RelayClient,
 	code_hash_provider: &'a CHP,
-	/// `None` builds nothing.
-	slot_claim: Option<&'a SlotClaim<P::Public>>,
+	slot_claim: &'a SlotClaim<P::Public>,
 	collator: &'a mut Collator<Block, P, BI, CIDP, RelayClient, Proposer, CS>,
 	allowed_pov_size: usize,
 	core_info: CoreInfo,
@@ -1266,7 +1271,6 @@ where
 		+ ApiExt<Block>
 		+ cumulus_primitives_core::KeyToIncludeInRelayProof<Block>,
 {
-	let Some(slot_claim) = slot_claim else { return Ok(None) };
 	let core_start = Instant::now();
 
 	let pov_parent_hash = pov_parent_header.hash();
