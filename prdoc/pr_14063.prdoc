@@ -261,8 +261,10 @@ doc:
 
     The storage deposits a delegated account held before the conversion, including the base
     deposit its recorded payer paid, are converted like a contract's and refund `RefundPercent`
-    in PGAS. The `PGasMinBalance` freeze on a delegated account is the PGAS minimum balance the
-    migration mints, and it stays after the delegation is cleared.
+    in PGAS. The migration freezes the PGAS minimum balance on a delegated account under
+    `PGasMinBalance`. It mints that balance first only when the account's PGAS balance is below
+    it, and otherwise freezes PGAS the account already holds. The freeze stays after the
+    delegation is cleared.
 crates:
 - name: pallet-revive
   bump: major
