@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796739677822,
+  "lastUpdate": 1796766611332,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -157787,6 +157787,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2752948659,
             "range": "± 19746162",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "s.miasojed@gmail.com",
+            "name": "Sebastian Miasojed",
+            "username": "smiasojed"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "39ec6012b742e8eac7753de9087f796a353b58fc",
+          "message": "Add native burn to system precompile (#13839)\n\nThe DOT proceeds from JAMKB sales have to be burned in full. The sale\nruns in a contract, and a contract cannot burn native tokens today.\n\n`System` gains `burn(uint256 amount)`: a contract, or an account calling\nthe pre-compile directly, burns part of its own spendable balance and\nthe amount leaves the total issuance.\n\n## Changes\n- `ISystem.sol`: `burn(uint256 amount)`, `amount` with EVM decimals.\nHeld and frozen funds and the existential deposit are not spendable.\nReverts on a non-zero `msg.value` and on delegate call; traps in a\nstatic call and when called by the callee of a `transfer`, `send` or any\ncall with that shape, like `terminate`.\n- `PrecompileExt::burn_from_caller(value: U256)`.\n- `burn_with_dust` takes a `BurnKind`: `OnBurn` for the gas rounding as\nbefore, `Issuance` (`Currency::burn_from`) for `System.burn`. A zero\namount is skipped for both kinds, so a dust-only burn or gas rounding no\nlonger emits `Burned { amount: 0 }` or `Withdraw { amount: 0 }`.\n\n## Compatibility\n- `WeightInfo` gains the required `burn(d: u32)`; runtimes with their\nown weights have to re-run the benchmarks.\n\n## Tests\n`src/tests/sol/burn.rs`, fixture `Burn.sol`, Solc and Resolc: burning\nfrom a contract, a constructor, an EIP-7702 account, behind a proxy and\nby a direct call, each asserting the balance and total issuance; dust\nconversion; locked, frozen and held funds are not burned.\n\n`src/tests/stipends.rs`, fixture `BurningReceiver`:\n`stipend_check_denies_burning`.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-08T20:28:42Z",
+          "tree_id": "39e5474d5b4187ac7b95d872605683b3a095046f",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/39ec6012b742e8eac7753de9087f796a353b58fc"
+        },
+        "date": 1796766574974,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19971900,
+            "range": "± 194119",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 21033075,
+            "range": "± 201482",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21860658,
+            "range": "± 266293",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 26820016,
+            "range": "± 575274",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 60531247,
+            "range": "± 1646706",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 381352511,
+            "range": "± 9447847",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2483347759,
+            "range": "± 43670599",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17505340,
+            "range": "± 269003",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17418014,
+            "range": "± 253926",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 18299061,
+            "range": "± 204197",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22983753,
+            "range": "± 210423",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 63696348,
+            "range": "± 1325025",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 378683885,
+            "range": "± 7928010",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2852973553,
+            "range": "± 23287557",
             "unit": "ns/iter"
           }
         ]
