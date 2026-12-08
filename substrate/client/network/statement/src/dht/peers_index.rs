@@ -51,6 +51,12 @@ impl PeersIndex {
 		}
 	}
 
+	pub(crate) fn contains(&self, key: Key, peer: &PeerId) -> bool {
+		self.peers_by_key
+			.get(&key)
+			.is_some_and(|peers| peers.binary_search(peer).is_ok())
+	}
+
 	pub(crate) fn closest(&self, target: Key) -> Closest<'_> {
 		closest(&self.peers_by_key, target)
 	}
@@ -226,12 +232,16 @@ mod tests {
 		index.insert(key, peer(2));
 		index.insert(key, peer(2));
 		assert_eq!(index.peers_by_key[&key], vec![peer(2), peer(3)]);
+		assert!(index.contains(key, &peer(2)));
+		assert!(!index.contains([8; 32], &peer(2)));
 
 		index.remove(key, &peer(2));
 		index.remove(key, &peer(2));
 		assert_eq!(index.peers_by_key[&key], vec![peer(3)]);
+		assert!(!index.contains(key, &peer(2)));
 
 		index.remove(key, &peer(3));
 		assert!(index.peers_by_key.is_empty());
+		assert!(!index.contains(key, &peer(3)));
 	}
 }
