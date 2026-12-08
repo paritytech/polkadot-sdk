@@ -3576,6 +3576,10 @@ async fn spawn_network(
 			("--authoring", "slot-based").into(),
 			("--enable-spec-msg").into(),
 		];
+		if mode == NetworkMode::RelayForks {
+			// A relay reorg can leave the next core building on a losing parachain fork.
+			args.push(("--state-pruning", "archive").into());
+		}
 		for &(peer_id, peer_name, peer_port, _) in &nodes {
 			if peer_id != id {
 				let (name, port) =
