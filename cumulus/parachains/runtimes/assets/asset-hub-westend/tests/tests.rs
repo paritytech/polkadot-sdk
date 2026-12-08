@@ -4217,7 +4217,8 @@ mod pgas_asset_migration {
 	}
 
 	/// Without the asset, the migration creates it with the details the genesis preset gives it
-	/// and returns the weight of the lookup and of `force_create`.
+	/// and returns the weight of the lookup and of `force_create`. A set `NextAssetId` below the
+	/// PGAS id moves to the id after it.
 	#[test]
 	fn creates_the_missing_asset_as_genesis_does() {
 		let at_genesis = ext_with_asset(Some(preset()))
@@ -4243,11 +4244,16 @@ mod pgas_asset_migration {
 
 		ext_with_asset(None).execute_with(|| {
 			assert_eq!(PGASAsset::get(PGASAssetId::get()), None);
+			pallet_assets::NextAssetId::<Runtime, TrustBackedAssetsInstance>::put(1);
 
 			let weight = CreatePGASAsset::on_runtime_upgrade();
 
 			assert_eq!(PGASAsset::get(PGASAssetId::get()), Some(at_genesis));
 			assert_eq!(weight, read() + AssetsWeights::force_create());
+			assert_eq!(
+				pallet_assets::NextAssetId::<Runtime, TrustBackedAssetsInstance>::get(),
+				Some(80_716_584)
+			);
 			#[cfg(feature = "try-runtime")]
 			assert_ok!(CreatePGASAsset::post_upgrade(Vec::new()));
 		});

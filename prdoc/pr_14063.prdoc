@@ -250,9 +250,11 @@ doc:
     key, so an account can read as absent until the migration completes.
 
     On Asset Hub Westend the upgrade creates the PGAS asset (id 80716583) if it does not exist,
-    before the multi-block migrations start. An existing PGAS asset is left unchanged. The
-    migration `native_to_pgas` then converts the native storage and code deposits that have no
-    `NativeDepositOf` row to PGAS.
+    before the multi-block migrations start. An existing PGAS asset is left unchanged. When
+    `Assets::NextAssetId` is set and not above the PGAS id, the creation advances it, so a
+    signed `Assets::create` continues from 80716584. The ids it skips stay available to
+    `force_create`. The migration `native_to_pgas` then converts the native storage and code
+    deposits that have no `NativeDepositOf` row to PGAS.
 crates:
 - name: pallet-revive
   bump: major

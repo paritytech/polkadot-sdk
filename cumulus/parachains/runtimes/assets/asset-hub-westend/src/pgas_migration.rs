@@ -14,6 +14,10 @@
 // limitations under the License.
 
 //! Single-block migration that creates the PGAS asset.
+//!
+//! When `Assets::NextAssetId` is set and not above the PGAS id, `force_create` advances it to the
+//! PGAS id plus one, so a signed `Assets::create` continues from 80_716_584. The ids it skips stay
+//! available to `force_create`.
 
 use crate::{
 	AccountId, Assets, Balance, PGASAssetId, PGASAssetIsSufficient, PGASAssetMinBalance,
