@@ -86,8 +86,8 @@ const LOG_TARGET: &str = "runtime::inclusion-inherent";
 ///
 /// Max 23 bytes for the encoding overhead of the extrinsic and max 13 bytes for
 /// the timestamp inherent. The pallet cannot know the encoded size, so we
-/// reserve the maximum possible overhead.
-const INHERENT_OVERHEAD_SIZE: u32 = 23 + 13;
+/// reserve more than the maximum possible overhead.
+pub const INHERENT_OVERHEAD_SIZE: u32 = 100;
 
 /// A bitfield concerning concluded disputes for candidates
 /// associated to the core index equivalent to the bit position.

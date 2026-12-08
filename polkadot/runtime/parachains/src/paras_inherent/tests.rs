@@ -1143,11 +1143,9 @@ mod enter {
 
 	// Bytes of the block length `create_inherent` leaves to the rest of the block.
 	fn creation_overhead(data: &ParachainsInherentData) -> u32 {
-		// Reserve for the extrinsic encoding and the timestamp inherent.
-		const RESERVE: u32 = 23 + 13;
 		frame_system::Pallet::<Test>::block_size() +
 			data.parent_header.encoded_size() as u32 +
-			RESERVE
+			INHERENT_OVERHEAD_SIZE
 	}
 
 	// Time budget of the block and size budget of `create_inherent`.
