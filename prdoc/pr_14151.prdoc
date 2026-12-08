@@ -73,8 +73,9 @@ doc:
 
     Runtime integration
 
-    List v6 after v5 in `pallet_migrations::Config::Migrations`. `native_to_pgas` fails unless
-    the on-chain storage version is the in-code one, so it follows v6:
+    List v6 after v5 in `pallet_migrations::Config::Migrations`. A runtime that does not list v6
+    has its contract calls refused. `native_to_pgas` fails unless the on-chain storage version is
+    the in-code one, so it follows v6:
 
     ```rust
     pallet_revive::migrations::v5::Migration<Runtime>,
