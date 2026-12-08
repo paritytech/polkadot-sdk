@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796740768459,
+  "lastUpdate": 1796767655453,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "41779041+alvicsam@users.noreply.github.com",
-            "name": "Alexander Samusev",
-            "username": "alvicsam"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "9e89790786eded9f699d273ca8fe29c6190e7cf8",
-          "message": "ci: fix path for cmd-bot (#12322)\n\nsubj",
-          "timestamp": "2026-06-10T08:52:49Z",
-          "tree_id": "f760a717b1acb41d736ba40c5365220eacc20ffc",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/9e89790786eded9f699d273ca8fe29c6190e7cf8"
-        },
-        "date": 1781089428619,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.13505215236666668,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.280090591700002,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.13533464253333335,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "s.miasojed@gmail.com",
+            "name": "Sebastian Miasojed",
+            "username": "smiasojed"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "39ec6012b742e8eac7753de9087f796a353b58fc",
+          "message": "Add native burn to system precompile (#13839)\n\nThe DOT proceeds from JAMKB sales have to be burned in full. The sale\nruns in a contract, and a contract cannot burn native tokens today.\n\n`System` gains `burn(uint256 amount)`: a contract, or an account calling\nthe pre-compile directly, burns part of its own spendable balance and\nthe amount leaves the total issuance.\n\n## Changes\n- `ISystem.sol`: `burn(uint256 amount)`, `amount` with EVM decimals.\nHeld and frozen funds and the existential deposit are not spendable.\nReverts on a non-zero `msg.value` and on delegate call; traps in a\nstatic call and when called by the callee of a `transfer`, `send` or any\ncall with that shape, like `terminate`.\n- `PrecompileExt::burn_from_caller(value: U256)`.\n- `burn_with_dust` takes a `BurnKind`: `OnBurn` for the gas rounding as\nbefore, `Issuance` (`Currency::burn_from`) for `System.burn`. A zero\namount is skipped for both kinds, so a dust-only burn or gas rounding no\nlonger emits `Burned { amount: 0 }` or `Withdraw { amount: 0 }`.\n\n## Compatibility\n- `WeightInfo` gains the required `burn(d: u32)`; runtimes with their\nown weights have to re-run the benchmarks.\n\n## Tests\n`src/tests/sol/burn.rs`, fixture `Burn.sol`, Solc and Resolc: burning\nfrom a contract, a constructor, an EIP-7702 account, behind a proxy and\nby a direct call, each asserting the balance and total issuance; dust\nconversion; locked, frozen and held funds are not burned.\n\n`src/tests/stipends.rs`, fixture `BurningReceiver`:\n`stipend_check_denies_burning`.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-08T20:28:42Z",
+          "tree_id": "39e5474d5b4187ac7b95d872605683b3a095046f",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/39ec6012b742e8eac7753de9087f796a353b58fc"
+        },
+        "date": 1796767612328,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 10.730412588166669,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.13100734239999995,
             "unit": "seconds"
           }
         ]
