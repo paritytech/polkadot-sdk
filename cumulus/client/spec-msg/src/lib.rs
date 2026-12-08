@@ -63,6 +63,8 @@ fn mmr_size(leaf_count: u64) -> u64 {
 #[cfg(test)]
 mod archive_model;
 #[cfg(test)]
+mod network_tests;
+#[cfg(test)]
 mod receiver_model;
 #[cfg(test)]
 mod receiver_tests;
