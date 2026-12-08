@@ -573,7 +573,8 @@ where
 		if self.deposits_waived {
 			return Ok(());
 		}
-		// Only refund or charge deposit if the origin is not root.
+		// Root has no account to refund. A call stack never reaches here, because `Stack::new`
+		// waives a Root stack and the check above returns.
 		let origin = match origin {
 			Origin::Root => return Ok(()),
 			Origin::Signed(o) => o,
@@ -642,7 +643,7 @@ where
 		if self.deposits_waived {
 			return Ok(Deposit::Charge(Zero::zero()));
 		}
-		// Only refund or charge deposit if the origin is not root.
+		// Root has no account to charge. As in `Self::execute_postponed_refunds`.
 		let origin = match origin {
 			Origin::Root => return Ok(Deposit::Charge(Zero::zero())),
 			Origin::Signed(o) => o,
