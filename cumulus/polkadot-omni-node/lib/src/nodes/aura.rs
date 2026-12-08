@@ -23,6 +23,7 @@ use crate::{
 			BaseNodeSpec, BuildImportQueue, ClientBlockImport, DynNodeSpec, InitBlockImport,
 			NodeSpec, StartConsensus,
 		},
+		spec_msg::SpecMsgReceiver,
 		types::{
 			AccountId, Balance, Hash, Nonce, ParachainBackend, ParachainBlockImport,
 			ParachainClient,
@@ -48,6 +49,7 @@ use cumulus_client_consensus_aura::{
 use cumulus_client_consensus_relay_chain::Verifier as RelayChainVerifier;
 use cumulus_client_parachain_inherent::MockValidationDataInherentDataProvider;
 use cumulus_client_service::ParachainTracingExecuteBlock;
+use cumulus_client_spec_msg::provider as spec_msg_provider;
 use cumulus_primitives_core::{
 	relay_chain::ValidationCode, CollectCollationInfo, GetParachainInfo, ParaId,
 	RelayParentOffsetApi, TargetBlockRate,
@@ -284,6 +286,7 @@ where
 			ref storage_monitor,
 			ref hop,
 			collator_reserved_slots: _,
+			ref spec_msg,
 		} = node_extra_args;
 
 		// Warn about args that have no effect in dev mode (collation-specific).
@@ -298,6 +301,9 @@ where
 		}
 		if max_pov_percentage.is_some() {
 			log::warn!("`--max-pov-percentage` has no effect in dev mode (no PoVs are produced).");
+		}
+		if spec_msg.is_some() {
+			log::warn!("`--enable-spec-msg` has no effect in dev mode (no relay chain).");
 		}
 
 		let PartialComponents {
@@ -781,6 +787,7 @@ where
 		backend: Arc<ParachainBackend<Block>>,
 		node_extra_args: NodeExtraArgs,
 		block_import_handle: SlotBasedBlockImportHandle<Block>,
+		spec_msg: Option<SpecMsgReceiver>,
 	) -> Result<(), Error> {
 		let proposer = sc_basic_authorship::ProposerFactory::new(
 			task_manager.spawn_handle(),
@@ -790,7 +797,15 @@ where
 			telemetry.clone(),
 		);
 
-		let collator_service = CollatorService::new(client.clone(), announce_block, client.clone());
+		let mut collator_service =
+			CollatorService::new(client.clone(), announce_block, client.clone());
+		if let Some(receiver) = spec_msg {
+			collator_service = collator_service.with_spec_msg(spec_msg_provider(
+				client.clone(),
+				relay_chain_interface.clone(),
+				receiver,
+			));
+		}
 
 		let client_for_aura = client.clone();
 		let client_clone = client.clone();
@@ -934,6 +949,7 @@ where
 		backend: Arc<ParachainBackend<Block>>,
 		node_extra_args: NodeExtraArgs,
 		_: (),
+		spec_msg: Option<SpecMsgReceiver>,
 	) -> Result<(), Error> {
 		let proposer = sc_basic_authorship::ProposerFactory::new(
 			task_manager.spawn_handle(),
@@ -942,7 +958,15 @@ where
 			prometheus_registry,
 			telemetry.clone(),
 		);
-		let collator_service = CollatorService::new(client.clone(), announce_block, client.clone());
+		let mut collator_service =
+			CollatorService::new(client.clone(), announce_block, client.clone());
+		if let Some(receiver) = spec_msg {
+			collator_service = collator_service.with_spec_msg(spec_msg_provider(
+				client.clone(),
+				relay_chain_interface.clone(),
+				receiver,
+			));
+		}
 
 		let client_clone = client.clone();
 		let params = aura::ParamsWithExport {

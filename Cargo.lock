@@ -5007,6 +5007,8 @@ dependencies = [
  "cumulus-client-consensus-common",
  "cumulus-client-network",
  "cumulus-primitives-core",
+ "cumulus-primitives-spec-messaging",
+ "cumulus-primitives-spec-messaging-protocol",
  "cumulus-test-client",
  "cumulus-test-relay-sproof-builder",
  "cumulus-test-runtime",
@@ -5325,6 +5327,35 @@ dependencies = [
  "sp-state-machine 0.35.0",
  "sp-transaction-pool",
  "sp-trie 29.0.0",
+]
+
+[[package]]
+name = "cumulus-client-spec-msg"
+version = "0.1.0"
+dependencies = [
+ "async-channel 1.9.0",
+ "async-trait",
+ "cumulus-client-collator",
+ "cumulus-primitives-core",
+ "cumulus-primitives-spec-messaging",
+ "cumulus-primitives-spec-messaging-protocol",
+ "cumulus-relay-chain-interface",
+ "futures",
+ "futures-timer",
+ "log",
+ "parity-scale-codec",
+ "parking_lot 0.12.5",
+ "polkadot-ckb-merkle-mountain-range",
+ "polkadot-core-primitives",
+ "polkadot-primitives",
+ "sc-client-api 28.0.0",
+ "sc-network 0.34.0",
+ "sc-utils 14.0.0",
+ "sp-api 26.0.0",
+ "sp-blockchain 28.0.0",
+ "sp-consensus 0.32.0",
+ "sp-core 28.0.0",
+ "sp-runtime 31.0.1",
 ]
 
 [[package]]
@@ -17843,6 +17874,7 @@ version = "0.1.0"
 dependencies = [
  "array-bytes 6.2.2",
  "assert_cmd",
+ "async-channel 1.9.0",
  "async-trait",
  "clap",
  "color-print",
@@ -17855,8 +17887,11 @@ dependencies = [
  "cumulus-client-consensus-relay-chain",
  "cumulus-client-parachain-inherent",
  "cumulus-client-service",
+ "cumulus-client-spec-msg",
  "cumulus-primitives-aura",
  "cumulus-primitives-core",
+ "cumulus-primitives-spec-messaging",
+ "cumulus-primitives-spec-messaging-protocol",
  "cumulus-relay-chain-interface",
  "cumulus-test-runtime",
  "docify",
@@ -17876,6 +17911,7 @@ dependencies = [
  "pallet-transaction-payment-rpc-runtime-api",
  "parachains-common-types",
  "parity-scale-codec",
+ "parking_lot 0.12.5",
  "polkadot-cli",
  "polkadot-primitives",
  "sc-authority-discovery",
@@ -18246,6 +18282,7 @@ dependencies = [
  "cumulus-client-proof-size-recording",
  "cumulus-client-resubmission-store",
  "cumulus-client-service",
+ "cumulus-client-spec-msg",
  "cumulus-pallet-aura-ext",
  "cumulus-pallet-parachain-system",
  "cumulus-pallet-parachain-system-proc-macro",
