@@ -290,8 +290,10 @@ impl<T: Config> Deposit<T> for () {
 ///
 /// A runtime that configures it lists [`crate::migrations::native_to_pgas::Migration`] in
 /// `pallet_migrations::Config::Migrations`, after the versioned migrations of this pallet, in the
-/// upgrade that configures it or a later one. The migration converts the native deposits paid
-/// before, which have no [`NativeDepositOf`] row, to PGAS.
+/// upgrade that configures it. The migration converts the native deposits paid before, which have
+/// no [`NativeDepositOf`] row, to PGAS. Listed in that upgrade, it keeps the code deposits on
+/// native with a full refund. Listed in a later one, it converts the native code deposits without
+/// a row once code was uploaded in between (see the migration's docs).
 pub struct PGasDeposit<T, Mutator, Holder, Freezer, Id, RefundPercent>(
 	PhantomData<(T, Mutator, Holder, Freezer, Id, RefundPercent)>,
 );

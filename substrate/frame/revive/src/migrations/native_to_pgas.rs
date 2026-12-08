@@ -20,7 +20,7 @@
 //! Converts the native storage and code deposits that no [`crate::NativeDepositOf`] row records
 //! to PGAS. A runtime that configures [`crate::PGasDeposit`] as [`crate::Config::Deposit`] lists
 //! [`Migration`] in `pallet_migrations::Config::Migrations` after every versioned migration of
-//! this pallet, in the upgrade that configures `PGasDeposit` or a later one.
+//! this pallet, in the upgrade that configures `PGasDeposit`.
 //!
 //! After the migration, for every account holding a deposit and its hold reason, the native part
 //! on hold equals the sum of the account's [`crate::NativeDepositOf`] rows, and the total on hold
@@ -38,6 +38,15 @@
 //! code deposit, so code owned by the pallet account, or by a contract that runs it, gets no row.
 //! Phase 1 then reconciles the pallet account against the rows it wrote, which leaves the native
 //! hold in place.
+//!
+//! How code deposits are refunded depends on the upgrade that lists the migration:
+//!
+//! - Listed in the upgrade that configures `PGasDeposit`: no code deposit has a row and the pallet
+//!   account holds no PGAS. Phase 1 rebuilds the rows from the uploaded code. The code deposits
+//!   stay native and are refunded in full.
+//! - Listed in a later upgrade, with code uploaded in between: that code has a row or PGAS on hold.
+//!   Phase 1 converts the native code deposits that have no row. They refund `RefundPercent` in
+//!   PGAS.
 //!
 //! Phase 2 iterates [`crate::AccountInfoOf`] and reconciles the `StorageDepositReserve` hold of
 //! every contract and of every EIP-7702 delegated account. A deposit that has no row was paid in
@@ -583,7 +592,10 @@ impl<T: Config> Migration<T> {
 	/// their rows from [`CodeInfoOf`].
 	///
 	/// Rebuilding is only right when every code deposit was paid in native and none has a row yet,
-	/// which is the case until `PGasDeposit` is configured.
+	/// which is the case until `PGasDeposit` is configured. A runtime that lists the migration in
+	/// the upgrade that configures `PGasDeposit` finds this state, and the code deposits keep their
+	/// full native refund. Listed in a later upgrade, code uploaded in between has a row or PGAS on
+	/// hold, and the native code deposits without a row are converted to PGAS.
 	fn code_deposits_need_reconcile() -> bool {
 		!Self::pgas_code_deposits().is_zero() ||
 			NativeDepositOf::<T>::iter_key_prefix(&Pallet::<T>::account_id())
