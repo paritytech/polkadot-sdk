@@ -1664,10 +1664,11 @@ fn max_transaction_depth_is_respected() {
 
 	let mut call = RuntimeCall::System(frame_system::Call::remark { remark: vec![1, 2, 3] });
 	for _ in 0..MAX_EXTRINSIC_DEPTH {
-		call = RuntimeCall::Utility(UtilityCall::batch { calls: vec![call] });
+		call = RuntimeCall::Utility(UtilityCall::batch { calls: vec![call.into()] });
 	}
 
-	let call_one_more = RuntimeCall::Utility(UtilityCall::batch { calls: vec![call.clone()] });
+	let call_one_more =
+		RuntimeCall::Utility(UtilityCall::batch { calls: vec![call.clone().into()] });
 
 	let ext = ExtrinsicBuilder::new(call).build();
 

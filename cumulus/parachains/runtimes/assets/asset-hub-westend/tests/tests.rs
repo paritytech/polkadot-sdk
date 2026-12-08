@@ -2537,7 +2537,7 @@ fn a_transfer_under_eth_substrate_call_puts_its_mirror_on_the_receipt() {
 		});
 		assert_ok!(Revive::eth_substrate_call(
 			pallet_revive::Origin::<Runtime>::EthTransaction(owner.clone()).into(),
-			Box::new(transfer),
+			Box::new(transfer.into()),
 			vec![],
 		));
 		assert_eq!(Assets::balance(asset_id, &recipient), 400, "the transfer ran");
@@ -2945,11 +2945,11 @@ fn representative_proxy_calls() -> Vec<RuntimeCall> {
 		RuntimeCall::Utility(pallet_utility::Call::batch { calls: vec![] }),
 		RuntimeCall::Utility(pallet_utility::Call::as_derivative {
 			index: 0,
-			call: Box::new(remark()),
+			call: Box::new(remark().into()),
 		}),
 		RuntimeCall::Multisig(pallet_multisig::Call::as_multi_threshold_1 {
 			other_signatories: vec![],
-			call: Box::new(remark()),
+			call: Box::new(remark().into()),
 		}),
 		RuntimeCall::CollatorSelection(pallet_collator_selection::Call::set_desired_candidates {
 			max: 1,
@@ -3235,16 +3235,16 @@ fn staking_operator_filter_allows_validator_ops_and_session_keys() {
 	// StakingOperator cannot use non-batching utility calls
 	assert!(!operator.filter(&RuntimeCall::Utility(pallet_utility::Call::as_derivative {
 		index: 0,
-		call: Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] })),
+		call: Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] }).into()),
 	})));
 	assert!(!operator.filter(&RuntimeCall::Utility(pallet_utility::Call::dispatch_as {
 		as_origin: Box::new(asset_hub_westend_runtime::OriginCaller::system(
 			frame_system::RawOrigin::Root,
 		)),
-		call: Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] })),
+		call: Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] }).into()),
 	})));
 	assert!(!operator.filter(&RuntimeCall::Utility(pallet_utility::Call::with_weight {
-		call: Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] })),
+		call: Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] }).into()),
 		weight: Default::default(),
 	})));
 
@@ -3300,7 +3300,7 @@ fn pure_proxy_stash_can_delegate_to_staking_operator() {
 				RuntimeOrigin::signed(controller.clone()),
 				pure_stash.clone().into(),
 				None,
-				Box::new(add_operator_call),
+				Box::new(add_operator_call.into()),
 			));
 
 			// THEN: operator can call chill on behalf of pure proxy stash
@@ -3309,7 +3309,7 @@ fn pure_proxy_stash_can_delegate_to_staking_operator() {
 				RuntimeOrigin::signed(operator.clone()),
 				pure_stash.clone().into(),
 				None,
-				Box::new(chill_call),
+				Box::new(chill_call.into()),
 			));
 
 			// THEN: operator can call validate on behalf of pure proxy stash
@@ -3320,7 +3320,7 @@ fn pure_proxy_stash_can_delegate_to_staking_operator() {
 				RuntimeOrigin::signed(operator.clone()),
 				pure_stash.clone().into(),
 				None,
-				Box::new(validate_call),
+				Box::new(validate_call.into()),
 			));
 
 			// THEN: operator can call purge_keys (session key management on AssetHub)
@@ -3332,7 +3332,7 @@ fn pure_proxy_stash_can_delegate_to_staking_operator() {
 				RuntimeOrigin::signed(operator.clone()),
 				pure_stash.clone().into(),
 				None,
-				Box::new(purge_keys_call),
+				Box::new(purge_keys_call.into()),
 			));
 
 			// THEN: operator CANNOT call bond (fund management is forbidden)
@@ -3346,7 +3346,7 @@ fn pure_proxy_stash_can_delegate_to_staking_operator() {
 				RuntimeOrigin::signed(operator.clone()),
 				pure_stash.clone().into(),
 				None,
-				Box::new(bond_call),
+				Box::new(bond_call.into()),
 			));
 			// Check that the proxied call failed due to filter (CallFiltered error)
 			System::assert_last_event(

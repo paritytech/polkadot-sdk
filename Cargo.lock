@@ -5894,6 +5894,7 @@ dependencies = [
  "cumulus-test-client",
  "cumulus-test-relay-sproof-builder",
  "cumulus-test-runtime",
+ "frame-support",
  "frame-system",
  "frame-system-rpc-runtime-api",
  "futures",

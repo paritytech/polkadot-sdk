@@ -70,7 +70,7 @@ mod benchmarks {
 			result = Multisig::<T>::as_multi_threshold_1(
 				RawOrigin::Signed(caller).into(),
 				signatories,
-				call,
+				Box::new((*call).into()),
 			);
 		}
 
@@ -100,7 +100,14 @@ mod benchmarks {
 		add_to_whitelist(caller_key.into());
 
 		#[extrinsic_call]
-		as_multi(RawOrigin::Signed(caller), s as u16, signatories, None, call, Weight::zero());
+		as_multi(
+			RawOrigin::Signed(caller),
+			s as u16,
+			signatories,
+			None,
+			Box::new((*call).into()),
+			Weight::zero(),
+		);
 
 		assert!(Multisigs::<T>::contains_key(multi_account_id, call_hash));
 
@@ -127,7 +134,7 @@ mod benchmarks {
 			s as u16,
 			signatories,
 			None,
-			call.clone(),
+			Box::new((*call.clone()).into()),
 			Weight::zero(),
 		)?;
 		let caller2 = signatories2.remove(0);
@@ -141,7 +148,7 @@ mod benchmarks {
 			s as u16,
 			signatories2,
 			Some(timepoint),
-			call,
+			Box::new((*call).into()),
 			Weight::zero(),
 		);
 
@@ -172,7 +179,7 @@ mod benchmarks {
 			s as u16,
 			signatories,
 			None,
-			call.clone(),
+			Box::new((*call.clone()).into()),
 			Weight::zero(),
 		)?;
 		// Everyone except the first person approves
@@ -185,7 +192,7 @@ mod benchmarks {
 				s as u16,
 				signatories_loop,
 				Some(timepoint),
-				call.clone(),
+				Box::new((*call.clone()).into()),
 				Weight::zero(),
 			)?;
 		}
@@ -201,7 +208,7 @@ mod benchmarks {
 			s as u16,
 			signatories2,
 			Some(timepoint),
-			call,
+			Box::new((*call).into()),
 			Weight::MAX,
 		);
 
@@ -261,7 +268,7 @@ mod benchmarks {
 			s as u16,
 			signatories,
 			None,
-			call,
+			Box::new((*call).into()),
 			Weight::zero(),
 		)?;
 		let caller2 = signatories2.remove(0);
@@ -298,7 +305,14 @@ mod benchmarks {
 		let timepoint = Multisig::<T>::timepoint();
 		// Create the multi
 		let o = RawOrigin::Signed(caller.clone()).into();
-		Multisig::<T>::as_multi(o, s as u16, signatories.clone(), None, call, Weight::zero())?;
+		Multisig::<T>::as_multi(
+			o,
+			s as u16,
+			signatories.clone(),
+			None,
+			Box::new((*call).into()),
+			Weight::zero(),
+		)?;
 		assert!(Multisigs::<T>::contains_key(&multi_account_id, call_hash));
 		// Whitelist caller account from further DB operations.
 		let caller_key = frame_system::Account::<T>::hashed_key_for(&caller);
@@ -327,7 +341,7 @@ mod benchmarks {
 			s as u16,
 			signatories.clone(),
 			None,
-			call,
+			Box::new((*call).into()),
 			Weight::zero(),
 		)?;
 

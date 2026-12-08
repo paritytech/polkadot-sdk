@@ -303,7 +303,7 @@ pub mod pallet {
 		})]
 		pub fn dispatch_whitelisted_call_with_preimage(
 			origin: OriginFor<T>,
-			call: Box<<T as Config>::RuntimeCall>,
+			call: Box<Weighed<<T as Config>::RuntimeCall>>,
 		) -> DispatchResultWithPostInfo {
 			let (call_hash, call_len) =
 				call.using_encoded(|encoded| (T::Hashing::hash(encoded), encoded.len() as u32));
@@ -329,29 +329,16 @@ pub mod pallet {
 			// Relayer isn't charged; the privileged direct path still pays.
 			let pays_fee = if relayer.is_some() { Pays::No } else { Pays::Yes };
 
-			// Unknown when the call was not weighed and reports no weight: the weight charged
-			// before dispatch then stands.
-			let call_actual_weight =
-				frame::deps::frame_support::dispatch::with_nested_reweighing(|reweighing| {
-					let call_weight = reweighing.weigh(&*call).map(|info| info.call_weight);
-					match (Self::clean_and_dispatch(call_hash, *call), call_weight) {
-						(Some(actual_weight), Some(call_weight)) => {
-							Some(actual_weight.min(call_weight))
-						},
-						(Some(actual_weight), None) => Some(actual_weight),
-						(None, call_weight) => call_weight,
-					}
-				});
+			let call_info = call.get_dispatch_info();
+			let call_actual_weight = Self::clean_and_dispatch(call_hash, (*call).into_inner())
+				.map_or(call_info.call_weight, |weight| weight.min(call_info.call_weight));
 			if let Some(who) = relayer {
 				Self::deposit_event(Event::<T>::DeferredDispatchExecuted { call_hash, who });
 			}
 
-			let actual_weight = call_actual_weight.map(|call_actual_weight| {
-				call_actual_weight.saturating_add(
-					T::WeightInfo::dispatch_whitelisted_call_with_preimage(call_len),
-				)
-			});
-			Ok(PostDispatchInfo { actual_weight, pays_fee })
+			let actual_weight = call_actual_weight
+				.saturating_add(T::WeightInfo::dispatch_whitelisted_call_with_preimage(call_len));
+			Ok(PostDispatchInfo { actual_weight: Some(actual_weight), pays_fee })
 		}
 
 		#[pallet::call_index(4)]
@@ -459,7 +446,7 @@ impl<T: Config> Pallet<T> {
 	/// [`pallet::authorize`] callback for [`Pallet::dispatch_whitelisted_call_with_preimage`].
 	fn authorize_dispatch_whitelisted_call_with_preimage(
 		_source: TransactionSource,
-		call: &Box<<T as Config>::RuntimeCall>,
+		call: &Box<Weighed<<T as Config>::RuntimeCall>>,
 	) -> TransactionValidityWithRefund {
 		// Probe before hashing: non-opted-in runtimes reject without the wasted hash.
 		Self::ensure_authorized_origin()?;

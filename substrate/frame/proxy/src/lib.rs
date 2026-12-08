@@ -245,14 +245,14 @@ pub mod pallet {
 			origin: OriginFor<T>,
 			real: AccountIdLookupOf<T>,
 			force_proxy_type: Option<T::ProxyType>,
-			call: Box<<T as Config>::RuntimeCall>,
+			call: Box<Weighed<<T as Config>::RuntimeCall>>,
 		) -> DispatchResultWithPostInfo {
 			let who = ensure_signed(origin)?;
 			let real = T::Lookup::lookup(real)?;
 			let def = Self::find_proxy(&real, &who, force_proxy_type)?;
 			ensure!(def.delay.is_zero(), Error::<T>::Unannounced);
 
-			let result = Self::do_proxy(def, real, *call);
+			let result = Self::do_proxy(def, real, (*call).into_inner());
 
 			Ok(get_result_weight(result).map(Self::proxy_weight).into())
 		}
@@ -544,7 +544,7 @@ pub mod pallet {
 			delegate: AccountIdLookupOf<T>,
 			real: AccountIdLookupOf<T>,
 			force_proxy_type: Option<T::ProxyType>,
-			call: Box<<T as Config>::RuntimeCall>,
+			call: Box<Weighed<<T as Config>::RuntimeCall>>,
 		) -> DispatchResultWithPostInfo {
 			ensure_signed(origin)?;
 			let delegate = T::Lookup::lookup(delegate)?;
@@ -560,7 +560,7 @@ pub mod pallet {
 			})
 			.map_err(|_| Error::<T>::Unannounced)?;
 
-			let result = Self::do_proxy(def, real, *call);
+			let result = Self::do_proxy(def, real, (*call).into_inner());
 
 			Ok(get_result_weight(result).map(Self::proxy_announced_weight).into())
 		}

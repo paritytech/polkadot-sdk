@@ -3298,7 +3298,11 @@ mod tests {
 
 			// as part of a patch: return is OK (but it interrupted the batch)
 			assert_ok!(ctx.ext.call_runtime(RuntimeCall::Utility(UtilCall::batch {
-				calls: vec![allowed_call.clone(), forbidden_call, allowed_call]
+				calls: vec![
+					allowed_call.clone().into(),
+					forbidden_call.into(),
+					allowed_call.into()
+				]
 			})),);
 
 			// the transfer wasn't performed

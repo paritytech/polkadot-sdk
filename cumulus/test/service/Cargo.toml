@@ -28,6 +28,7 @@ tracing = { workspace = true, default-features = true }
 url = { workspace = true }
 
 # Substrate
+frame-support = { workspace = true, default-features = true }
 frame-system = { workspace = true, default-features = true }
 frame-system-rpc-runtime-api = { workspace = true, default-features = true }
 pallet-transaction-payment = { workspace = true, default-features = true }

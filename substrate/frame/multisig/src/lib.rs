@@ -51,9 +51,7 @@ pub mod weights;
 extern crate alloc;
 use alloc::{boxed::Box, vec, vec::Vec};
 use frame::{
-	deps::frame_support::dispatch::{
-		extract_actual_weight, extract_known_actual_weight, with_nested_reweighing,
-	},
+	deps::frame_support::dispatch::extract_actual_weight,
 	prelude::*,
 	traits::{Currency, ReservableCurrency},
 };
@@ -324,7 +322,7 @@ pub mod pallet {
 		pub fn as_multi_threshold_1(
 			origin: OriginFor<T>,
 			other_signatories: Vec<T::AccountId>,
-			call: Box<<T as Config>::RuntimeCall>,
+			call: Box<Weighed<<T as Config>::RuntimeCall>>,
 		) -> DispatchResultWithPostInfo {
 			// Nothing has been encoded yet when one of these checks fails.
 			let checks = || -> Result<(T::AccountId, T::AccountId), DispatchError> {
@@ -340,33 +338,28 @@ pub mod pallet {
 				error,
 			})?;
 
-			with_nested_reweighing(|reweighing| {
-				let (call_len, call_hash) = call.using_encoded(|c| (c.len(), blake2_256(&c)));
-				let call_info = reweighing.weigh(&*call);
-				let result = call.dispatch(RawOrigin::Signed(id.clone()).into());
+			let (call_len, call_hash) = call.using_encoded(|c| (c.len(), blake2_256(&c)));
+			let call_info = call.get_dispatch_info();
+			let result = call.dispatch(RawOrigin::Signed(id.clone()).into());
 
-				Self::deposit_event(Event::MultisigExecuted {
-					approving: who,
-					timepoint: Self::timepoint(),
-					multisig: id,
-					call_hash,
-					result: result.map(|_| ()).map_err(|e| e.error),
-				});
+			Self::deposit_event(Event::MultisigExecuted {
+				approving: who,
+				timepoint: Self::timepoint(),
+				multisig: id,
+				call_hash,
+				result: result.map(|_| ()).map_err(|e| e.error),
+			});
 
-				// Unknown when the call was not weighed and reports no weight: the weight charged
-				// before dispatch then stands.
-				let weight_used =
-					extract_known_actual_weight(&result, call_info.as_ref()).map(|call_weight| {
-						T::WeightInfo::as_multi_threshold_1(call_len as u32)
-							// AccountData for inner call origin accountdata.
-							.saturating_add(T::DbWeight::get().reads_writes(1, 1))
-							.saturating_add(call_weight)
-					});
-				result.map(|_| weight_used.into()).map_err(|err| DispatchErrorWithPostInfo {
-					post_info: weight_used.into(),
+			let weight_used = T::WeightInfo::as_multi_threshold_1(call_len as u32)
+				// AccountData for inner call origin accountdata.
+				.saturating_add(T::DbWeight::get().reads_writes(1, 1))
+				.saturating_add(extract_actual_weight(&result, &call_info));
+			result
+				.map(|_| Some(weight_used).into())
+				.map_err(|err| DispatchErrorWithPostInfo {
+					post_info: Some(weight_used).into(),
 					error: err.error,
 				})
-			})
 		}
 
 		/// Register approval for a dispatch to be made from a deterministic composite account if
@@ -426,7 +419,7 @@ pub mod pallet {
 			threshold: u16,
 			other_signatories: Vec<T::AccountId>,
 			maybe_timepoint: Option<Timepoint<BlockNumberFor<T>>>,
-			call: Box<<T as Config>::RuntimeCall>,
+			call: Box<Weighed<<T as Config>::RuntimeCall>>,
 			max_weight: Weight,
 		) -> DispatchResultWithPostInfo {
 			let s = other_signatories.len() as u32;
@@ -675,7 +668,7 @@ impl<T: Config> Pallet<T> {
 		maybe_timepoint: Option<Timepoint<BlockNumberFor<T>>>,
 		call_hash: CallHash,
 		call_len: usize,
-		maybe_call: Option<<T as Config>::RuntimeCall>,
+		maybe_call: Option<Weighed<<T as Config>::RuntimeCall>>,
 		max_weight: Weight,
 	) -> DispatchResultWithPostInfo {
 		ensure!(threshold >= 2, Error::<T>::MinimumThreshold);
@@ -704,33 +697,27 @@ impl<T: Config> Pallet<T> {
 
 			// We only bother fetching/decoding call if we know that we're ready to execute.
 			if let Some(call) = maybe_call.filter(|_| approvals >= threshold) {
-				// The weight is checked against `max_weight` at any nesting depth, so the call is
-				// weighed even beyond the limit of nested re-weighing.
-				with_nested_reweighing(|_| {
-					// verify weight
-					let call_info = call.get_dispatch_info();
-					ensure!(call_info.call_weight.all_lte(max_weight), Error::<T>::MaxWeightTooLow);
+				// verify weight
+				let call_info = call.get_dispatch_info();
+				ensure!(call_info.call_weight.all_lte(max_weight), Error::<T>::MaxWeightTooLow);
 
-					// Clean up storage before executing call to avoid an possibility of reentrancy
-					// attack.
-					<Multisigs<T>>::remove(&id, call_hash);
-					T::Currency::unreserve(&m.depositor, m.deposit);
+				// Clean up storage before executing call to avoid an possibility of reentrancy
+				// attack.
+				<Multisigs<T>>::remove(&id, call_hash);
+				T::Currency::unreserve(&m.depositor, m.deposit);
 
-					let result = call.dispatch(RawOrigin::Signed(id.clone()).into());
-					Self::deposit_event(Event::MultisigExecuted {
-						approving: who,
-						timepoint,
-						multisig: id,
-						call_hash,
-						result: result.map(|_| ()).map_err(|e| e.error),
-					});
-					let weight_used = T::WeightInfo::as_multi_complete(
-						other_signatories_len as u32,
-						call_len as u32,
-					)
-					.saturating_add(extract_actual_weight(&result, &call_info));
-					Ok(Some(weight_used).into())
-				})
+				let result = call.dispatch(RawOrigin::Signed(id.clone()).into());
+				Self::deposit_event(Event::MultisigExecuted {
+					approving: who,
+					timepoint,
+					multisig: id,
+					call_hash,
+					result: result.map(|_| ()).map_err(|e| e.error),
+				});
+				let weight_used =
+					T::WeightInfo::as_multi_complete(other_signatories_len as u32, call_len as u32)
+						.saturating_add(extract_actual_weight(&result, &call_info));
+				Ok(Some(weight_used).into())
 			} else {
 				// We cannot dispatch the call now; either it isn't available, or it is, but we
 				// don't have threshold approvals even with our signature.

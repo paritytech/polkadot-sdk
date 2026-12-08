@@ -2542,11 +2542,13 @@ fn failed_deposit_charge_should_roll_back_call() {
 			assert_ok!(Proxy::add_proxy(RuntimeOrigin::signed(ALICE), addr_caller.clone(), (), 0));
 
 			// Create a Proxy call that will attempt to transfer away Alice's balance.
-			let transfer_call =
-				Box::new(RuntimeCall::Balances(pallet_balances::Call::transfer_allow_death {
+			let transfer_call = Box::new(
+				RuntimeCall::Balances(pallet_balances::Call::transfer_allow_death {
 					dest: CHARLIE,
 					value: pallet_balances::Pallet::<Test>::free_balance(&ALICE) - 2 * ED,
-				}));
+				})
+				.into(),
+			);
 
 			// Wrap the transfer call in a proxy call.
 			let transfer_proxy_call = RuntimeCall::Proxy(pallet_proxy::Call::proxy {

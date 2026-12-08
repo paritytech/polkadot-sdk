@@ -1259,7 +1259,7 @@ fn eth_substrate_call_dispatches_successfully() {
 
 		assert_ok!(Pallet::<Test>::eth_substrate_call(
 			Origin::EthTransaction(ALICE).into(),
-			Box::new(transfer_call),
+			Box::new(transfer_call.into()),
 			vec![]
 		));
 
@@ -1280,7 +1280,7 @@ fn eth_substrate_call_requires_eth_origin() {
 		assert_noop!(
 			Pallet::<Test>::eth_substrate_call(
 				RuntimeOrigin::signed(ALICE),
-				Box::new(inner_call.into()),
+				Box::new(frame_support::dispatch::Weighed::new(inner_call.into())),
 				vec![]
 			),
 			sp_runtime::traits::BadOrigin
@@ -1300,7 +1300,7 @@ fn eth_substrate_call_tracks_weight_correctly() {
 
 		let result = Pallet::<Test>::eth_substrate_call(
 			Origin::EthTransaction(ALICE).into(),
-			Box::new(inner_call.clone().into()),
+			Box::new(frame_support::dispatch::Weighed::new(inner_call.clone().into())),
 			transaction_encoded,
 		);
 
@@ -2065,9 +2065,15 @@ mod emitter_logs {
 	/// when the call after it fails, and the `batch` around it returns `Ok` regardless.
 	fn batch_rolling_back(first: RuntimeCall) -> RuntimeCall {
 		RuntimeCall::Utility(pallet_utility::Call::batch {
-			calls: vec![RuntimeCall::Utility(pallet_utility::Call::batch_all {
-				calls: vec![first, RuntimeCall::Dummy(pallet_dummy::Call::fail {})],
-			})],
+			calls: vec![
+				RuntimeCall::Utility(pallet_utility::Call::batch_all {
+					calls: vec![
+						first.into(),
+						RuntimeCall::Dummy(pallet_dummy::Call::fail {}).into(),
+					],
+				})
+				.into(),
+			],
 		})
 	}
 
@@ -2095,10 +2101,13 @@ mod emitter_logs {
 
 			assert_ok!(Pallet::<Test>::eth_substrate_call(
 				Origin::EthTransaction(ALICE).into(),
-				Box::new(batch_rolling_back(RuntimeCall::Dummy(pallet_dummy::Call::emit_log {
-					contract: mirror,
-					topic,
-				}))),
+				Box::new(
+					batch_rolling_back(RuntimeCall::Dummy(pallet_dummy::Call::emit_log {
+						contract: mirror,
+						topic,
+					}))
+					.into()
+				),
 				vec![],
 			));
 
@@ -2122,7 +2131,7 @@ mod emitter_logs {
 
 			assert_ok!(Pallet::<Test>::eth_substrate_call(
 				Origin::EthTransaction(ALICE).into(),
-				Box::new(batch_rolling_back(call)),
+				Box::new(batch_rolling_back(call).into()),
 				vec![],
 			));
 
@@ -2444,7 +2453,7 @@ mod receipt_size_limit {
 
 			assert_ok!(Pallet::<Test>::eth_substrate_call(
 				Origin::EthTransaction(ALICE).into(),
-				mirror_logs(FULL_LOGS + 1),
+				Box::new((*mirror_logs(FULL_LOGS + 1)).into()),
 				vec![],
 			));
 
@@ -2464,7 +2473,7 @@ mod receipt_size_limit {
 
 			assert_ok!(Pallet::<Test>::eth_substrate_call(
 				Origin::EthTransaction(ALICE).into(),
-				mirror_logs(FULL_LOGS + 2),
+				Box::new((*mirror_logs(FULL_LOGS + 2)).into()),
 				vec![],
 			));
 
@@ -2745,7 +2754,7 @@ mod receipt_size_limit {
 
 			assert_ok!(Pallet::<Test>::eth_substrate_call(
 				Origin::EthTransaction(ALICE).into(),
-				mirror_log_sizes(data_lens),
+				Box::new((*mirror_log_sizes(data_lens)).into()),
 				vec![],
 			));
 

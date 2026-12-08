@@ -1907,10 +1907,21 @@ fn root_calls_works() {
 			i: 42,
 			weight: Weight::from_parts(10, 0),
 		}));
-		assert_ok!(
-			Scheduler::schedule_named(RuntimeOrigin::root(), [1u8; 32], 4, None, 127, call,)
-		);
-		assert_ok!(Scheduler::schedule(RuntimeOrigin::root(), 4, None, 127, call2));
+		assert_ok!(Scheduler::schedule_named(
+			RuntimeOrigin::root(),
+			[1u8; 32],
+			4,
+			None,
+			127,
+			Box::new((*call).into()),
+		));
+		assert_ok!(Scheduler::schedule(
+			RuntimeOrigin::root(),
+			4,
+			None,
+			127,
+			Box::new((*call2).into())
+		));
 		System::run_to_block::<AllPalletsWithSystem>(3);
 		// Scheduled calls are in the agenda.
 		assert_eq!(Agenda::<Test>::get(4).len(), 2);
@@ -1942,17 +1953,24 @@ fn fails_to_schedule_task_in_the_past() {
 		}));
 
 		assert_noop!(
-			Scheduler::schedule_named(RuntimeOrigin::root(), [1u8; 32], 2, None, 127, call1),
+			Scheduler::schedule_named(
+				RuntimeOrigin::root(),
+				[1u8; 32],
+				2,
+				None,
+				127,
+				Box::new((*call1).into())
+			),
 			Error::<Test>::TargetBlockNumberInPast,
 		);
 
 		assert_noop!(
-			Scheduler::schedule(RuntimeOrigin::root(), 2, None, 127, call2),
+			Scheduler::schedule(RuntimeOrigin::root(), 2, None, 127, Box::new((*call2).into())),
 			Error::<Test>::TargetBlockNumberInPast,
 		);
 
 		assert_noop!(
-			Scheduler::schedule(RuntimeOrigin::root(), 3, None, 127, call3),
+			Scheduler::schedule(RuntimeOrigin::root(), 3, None, 127, Box::new((*call3).into())),
 			Error::<Test>::TargetBlockNumberInPast,
 		);
 	});
@@ -1975,9 +1993,15 @@ fn should_use_origin() {
 			4,
 			None,
 			127,
-			call,
+			Box::new((*call).into()),
 		));
-		assert_ok!(Scheduler::schedule(system::RawOrigin::Signed(1).into(), 4, None, 127, call2,));
+		assert_ok!(Scheduler::schedule(
+			system::RawOrigin::Signed(1).into(),
+			4,
+			None,
+			127,
+			Box::new((*call2).into()),
+		));
 		System::run_to_block::<AllPalletsWithSystem>(3);
 		// Scheduled calls are in the agenda.
 		assert_eq!(Agenda::<Test>::get(4).len(), 2);
@@ -2008,12 +2032,18 @@ fn should_check_origin() {
 				4,
 				None,
 				127,
-				call
+				Box::new((*call).into())
 			),
 			BadOrigin
 		);
 		assert_noop!(
-			Scheduler::schedule(system::RawOrigin::Signed(2).into(), 4, None, 127, call2),
+			Scheduler::schedule(
+				system::RawOrigin::Signed(2).into(),
+				4,
+				None,
+				127,
+				Box::new((*call2).into())
+			),
 			BadOrigin
 		);
 	});
@@ -2036,9 +2066,15 @@ fn should_check_origin_for_cancel() {
 			4,
 			None,
 			127,
-			call,
+			Box::new((*call).into()),
 		));
-		assert_ok!(Scheduler::schedule(system::RawOrigin::Signed(1).into(), 4, None, 127, call2,));
+		assert_ok!(Scheduler::schedule(
+			system::RawOrigin::Signed(1).into(),
+			4,
+			None,
+			127,
+			Box::new((*call2).into()),
+		));
 		System::run_to_block::<AllPalletsWithSystem>(3);
 		// Scheduled calls are in the agenda.
 		assert_eq!(Agenda::<Test>::get(4).len(), 2);
@@ -3301,9 +3337,12 @@ fn postponed_task_is_still_available() {
 			4,
 			None,
 			128,
-			Box::new(RuntimeCall::from(frame_system::Call::remark {
-				remark: vec![0u8; 3 * 1024 * 1024],
-			}))
+			Box::new(
+				RuntimeCall::from(frame_system::Call::remark {
+					remark: vec![0u8; 3 * 1024 * 1024],
+				})
+				.into()
+			)
 		));
 		System::run_to_block::<AllPalletsWithSystem>(3);
 		// Scheduled calls are in the agenda.
@@ -3339,9 +3378,12 @@ fn on_initialize_misses_blocks() {
 			schedule_at,
 			None,
 			128,
-			Box::new(RuntimeCall::from(frame_system::Call::remark {
-				remark: vec![0u8; 3 * 1024 * 1024],
-			}))
+			Box::new(
+				RuntimeCall::from(frame_system::Call::remark {
+					remark: vec![0u8; 3 * 1024 * 1024],
+				})
+				.into()
+			)
 		));
 		assert_eq!(Agenda::<Test>::get(schedule_at).len(), 1);
 
@@ -3374,9 +3416,12 @@ fn on_initialize_runs_twice_for_the_same_block() {
 			now,
 			None,
 			128,
-			Box::new(RuntimeCall::from(frame_system::Call::remark {
-				remark: vec![0u8; 3 * 1024 * 1024],
-			}))
+			Box::new(
+				RuntimeCall::from(frame_system::Call::remark {
+					remark: vec![0u8; 3 * 1024 * 1024],
+				})
+				.into()
+			)
 		));
 		assert_eq!(Agenda::<Test>::get(now).len(), 1);
 

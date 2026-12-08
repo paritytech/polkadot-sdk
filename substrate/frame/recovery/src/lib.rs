@@ -569,7 +569,7 @@ pub mod pallet {
 		pub fn control_inherited_account(
 			origin: OriginFor<T>,
 			recovered: AccountIdLookupOf<T>,
-			call: Box<<T as Config>::RuntimeCall>,
+			call: Box<Weighed<<T as Config>::RuntimeCall>>,
 		) -> DispatchResult {
 			let maybe_inheritor = ensure_signed(origin)?;
 			let recovered = T::Lookup::lookup(recovered)?;

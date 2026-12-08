@@ -16,6 +16,7 @@
 // limitations under the License.
 
 use codec::Encode;
+use frame_support::dispatch::Weighed;
 use sc_block_builder::BlockBuilderBuilder;
 
 use crate::{construct_extrinsic, Client as TestClient};
@@ -239,9 +240,9 @@ pub fn set_glutton_parameters(
 		extrinsics.push(construct_extrinsic(
 			client,
 			SudoCall::sudo {
-				call: Box::new(
+				call: Box::new(Weighed::new(
 					GluttonCall::initialize_pallet { new_count: 5000, witness_count: None }.into(),
-				),
+				)),
 			},
 			Alice.into(),
 			Some(last_nonce),
@@ -253,7 +254,9 @@ pub fn set_glutton_parameters(
 	let set_compute = construct_extrinsic(
 		client,
 		SudoCall::sudo {
-			call: Box::new(GluttonCall::set_compute { compute: *compute_ratio }.into()),
+			call: Box::new(Weighed::new(
+				GluttonCall::set_compute { compute: *compute_ratio }.into(),
+			)),
 		},
 		Alice.into(),
 		Some(last_nonce),
@@ -265,7 +268,9 @@ pub fn set_glutton_parameters(
 	let set_storage = construct_extrinsic(
 		client,
 		SudoCall::sudo {
-			call: Box::new(GluttonCall::set_storage { storage: *storage_ratio }.into()),
+			call: Box::new(Weighed::new(
+				GluttonCall::set_storage { storage: *storage_ratio }.into(),
+			)),
 		},
 		Alice.into(),
 		Some(last_nonce),

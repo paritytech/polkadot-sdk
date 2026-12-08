@@ -186,7 +186,7 @@ impl ProposalProvider<AccountId, H256, RuntimeCall> for AllianceProposalProvider
 	fn propose_proposal(
 		who: AccountId,
 		threshold: u32,
-		proposal: Box<RuntimeCall>,
+		proposal: Box<frame_support::dispatch::Weighed<RuntimeCall>>,
 		length_bound: u32,
 	) -> Result<(u32, u32), DispatchError> {
 		AllianceMotion::do_propose_proposed(who, threshold, proposal, length_bound)

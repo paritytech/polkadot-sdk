@@ -47,7 +47,7 @@ where
 	fn propose_proposal(
 		who: AccountIdOf<T>,
 		threshold: u32,
-		proposal: Box<ProposalOf<T, I>>,
+		proposal: Box<frame_support::dispatch::Weighed<ProposalOf<T, I>>>,
 		length_bound: u32,
 	) -> Result<(u32, u32), DispatchError> {
 		pallet_collective::Pallet::<T, I>::do_propose_proposed(

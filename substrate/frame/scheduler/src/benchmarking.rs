@@ -304,7 +304,7 @@ mod benchmarks {
 		let periodic = Some((BlockNumberFor::<T>::one(), 100));
 		let priority = 0;
 		// Essentially a no-op call.
-		let call = Box::new(SystemCall::set_storage { items: vec![] }.into());
+		let call = Box::new(Weighed::new(SystemCall::set_storage { items: vec![] }.into()));
 
 		fill_schedule::<T>(when, s)?;
 
@@ -354,7 +354,7 @@ mod benchmarks {
 		let periodic = Some((BlockNumberFor::<T>::one(), 100));
 		let priority = 0;
 		// Essentially a no-op call.
-		let call = Box::new(SystemCall::set_storage { items: vec![] }.into());
+		let call = Box::new(Weighed::new(SystemCall::set_storage { items: vec![] }.into()));
 
 		fill_schedule::<T>(when, s)?;
 

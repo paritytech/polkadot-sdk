@@ -227,7 +227,7 @@ fn test_whitelist_call_and_execute_without_note_preimage() {
 
 		assert_ok!(Whitelist::dispatch_whitelisted_call_with_preimage(
 			RuntimeOrigin::root(),
-			call.clone()
+			Box::new((*call.clone()).into())
 		));
 
 		assert!(events().iter().any(|event| {
@@ -243,7 +243,7 @@ fn test_whitelist_call_and_execute_without_note_preimage() {
 
 		assert_ok!(Whitelist::dispatch_whitelisted_call_with_preimage(
 			RuntimeOrigin::root(),
-			call.clone()
+			Box::new((*call.clone()).into())
 		));
 
 		// Deferring via `dispatch_whitelisted_call_with_preimage` no longer notes the preimage, so
@@ -263,7 +263,7 @@ fn test_whitelist_call_and_execute_without_note_preimage() {
 
 		assert_ok!(Whitelist::dispatch_whitelisted_call_with_preimage(
 			RuntimeOrigin::signed(1),
-			call
+			Box::new((*call).into())
 		));
 
 		let emitted_events = events();
@@ -304,7 +304,7 @@ fn permissionless_dispatch_with_preimage_works() {
 		// Whitelisted: dispatchable via `Authorized`.
 		let post = Whitelist::dispatch_whitelisted_call_with_preimage(
 			RuntimeOrigin::from(frame_system::RawOrigin::Authorized),
-			call,
+			Box::new((*call).into()),
 		)
 		.expect("whitelisted dispatch succeeds");
 		// Unsigned submission: no account to charge, so `Pays::Yes` costs nothing.
@@ -322,7 +322,9 @@ fn authorize_callback_admits_whitelisted_and_rejects_unknown() {
 		InvalidTransaction, TransactionSource, TransactionValidityError,
 	};
 	new_test_ext().execute_with(|| {
-		let call = Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] }));
+		let call = Box::new(Weighed::new(RuntimeCall::System(frame_system::Call::remark {
+			remark: vec![],
+		})));
 		let call_hash = <Test as frame_system::Config>::Hashing::hash_of(&call);
 
 		// Not whitelisted: rejected at the pool.
@@ -360,7 +362,9 @@ fn authorize_rejects_when_runtime_not_opted_in() {
 	};
 	no_auth::new_test_ext().execute_with(|| {
 		let call =
-			Box::new(no_auth::RuntimeCall::System(frame_system::Call::remark { remark: vec![] }));
+			Box::new(Weighed::new(no_auth::RuntimeCall::System(frame_system::Call::remark {
+				remark: vec![],
+			})));
 		let call_hash = <no_auth::Runtime as frame_system::Config>::Hashing::hash_of(&call);
 
 		// Hash is whitelisted, so only the opt-in probe can reject.
@@ -423,7 +427,7 @@ fn unsigned_dispatch_is_authorized_by_the_extension() {
 		}));
 		let call_hash = <Test as frame_system::Config>::Hashing::hash_of(&call);
 		let outer = RuntimeCall::Whitelist(crate::Call::dispatch_whitelisted_call_with_preimage {
-			call: call.clone(),
+			call: Box::new((*call.clone()).into()),
 		});
 
 		assert_ok!(Whitelist::whitelist_call(RuntimeOrigin::root(), call_hash));
@@ -583,7 +587,7 @@ fn authorized_dispatch_is_free_but_the_privileged_and_relayer_paths_are_not() {
 		let call = Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![7] }));
 		let call_hash = <Test as frame_system::Config>::Hashing::hash_of(&call);
 		let outer = RuntimeCall::Whitelist(crate::Call::dispatch_whitelisted_call_with_preimage {
-			call: call.clone(),
+			call: Box::new((*call.clone()).into()),
 		});
 
 		assert_ok!(Whitelist::whitelist_call(RuntimeOrigin::root(), call_hash));
@@ -600,16 +604,22 @@ fn authorized_dispatch_is_free_but_the_privileged_and_relayer_paths_are_not() {
 
 		// The relayer path is explicitly free, the privileged path is not.
 		assert_eq!(
-			Whitelist::dispatch_whitelisted_call_with_preimage(RuntimeOrigin::root(), call.clone())
-				.expect("deferral succeeds")
-				.pays_fee,
+			Whitelist::dispatch_whitelisted_call_with_preimage(
+				RuntimeOrigin::root(),
+				Box::new((*call.clone()).into())
+			)
+			.expect("deferral succeeds")
+			.pays_fee,
 			Pays::Yes,
 		);
 		assert_ok!(Whitelist::whitelist_call(RuntimeOrigin::root(), call_hash));
 		assert_eq!(
-			Whitelist::dispatch_whitelisted_call_with_preimage(RuntimeOrigin::signed(1), call)
-				.expect("relayed dispatch succeeds")
-				.pays_fee,
+			Whitelist::dispatch_whitelisted_call_with_preimage(
+				RuntimeOrigin::signed(1),
+				Box::new((*call).into())
+			)
+			.expect("relayed dispatch succeeds")
+			.pays_fee,
 			Pays::No,
 		);
 	});
@@ -622,8 +632,9 @@ fn unsigned_dispatch_of_unwhitelisted_call_is_rejected_at_the_pool() {
 	};
 	new_test_ext().execute_with(|| {
 		let call = Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![4] }));
-		let outer =
-			RuntimeCall::Whitelist(crate::Call::dispatch_whitelisted_call_with_preimage { call });
+		let outer = RuntimeCall::Whitelist(crate::Call::dispatch_whitelisted_call_with_preimage {
+			call: Box::new((*call).into()),
+		});
 
 		// Never whitelisted: rejected at the pool, never applied.
 		let (_, validity, applied) = submit_unsigned(outer);
@@ -745,7 +756,7 @@ fn mis_witnessed_dispatch_is_rejected_at_the_pool() {
 		// The inline variant reads the same values off the call, so it shares the slot too.
 		let (inline, _) = crate::Pallet::<Test>::authorize_dispatch_whitelisted_call_with_preimage(
 			TransactionSource::External,
-			&Box::new(call),
+			&Box::new(call.into()),
 		)
 		.expect("whitelisted submission is admitted");
 		assert_eq!(inline.provides, honest);
@@ -874,7 +885,7 @@ fn test_deferred_dispatch_expires_after_block_delay() {
 		assert_noop!(
 			Whitelist::dispatch_whitelisted_call_with_preimage(
 				RuntimeOrigin::signed(1),
-				Box::new(call.clone())
+				Box::new(call.clone().into())
 			)
 			.map_err(|e| e.error),
 			crate::Error::<Test>::DeferredDispatchExpired
@@ -1000,7 +1011,10 @@ fn remove_deferred_dispatch_works() {
 		let call_hash = <Test as frame_system::Config>::Hashing::hash_of(&call);
 
 		// Root defers the call; it is never whitelisted.
-		assert_ok!(Whitelist::dispatch_whitelisted_call_with_preimage(RuntimeOrigin::root(), call));
+		assert_ok!(Whitelist::dispatch_whitelisted_call_with_preimage(
+			RuntimeOrigin::root(),
+			Box::new((*call).into())
+		));
 
 		// It cannot be removed until it has expired.
 		assert_noop!(
@@ -1036,15 +1050,18 @@ fn relayer_cannot_bypass_unwhitelisting() {
 
 		assert_ok!(Whitelist::dispatch_whitelisted_call_with_preimage(
 			RuntimeOrigin::root(),
-			call.clone(),
+			Box::new((*call.clone()).into()),
 		));
 		assert_ok!(Whitelist::whitelist_call(RuntimeOrigin::root(), call_hash));
 		assert_ok!(Whitelist::remove_whitelisted_call(RuntimeOrigin::root(), call_hash));
 
 		// The whitelist was revoked, so a relayer can no longer execute the still-deferred call.
 		assert_noop!(
-			Whitelist::dispatch_whitelisted_call_with_preimage(RuntimeOrigin::signed(1), call)
-				.map_err(|e| e.error),
+			Whitelist::dispatch_whitelisted_call_with_preimage(
+				RuntimeOrigin::signed(1),
+				Box::new((*call).into())
+			)
+			.map_err(|e| e.error),
 			crate::Error::<Test>::CallIsNotWhitelisted,
 		);
 	});
@@ -1060,7 +1077,7 @@ fn unwhitelisting_pauses_but_does_not_cancel_deferral() {
 		// Defer, whitelist, then revoke the whitelist.
 		assert_ok!(Whitelist::dispatch_whitelisted_call_with_preimage(
 			RuntimeOrigin::root(),
-			call.clone(),
+			Box::new((*call.clone()).into()),
 		));
 		assert_ok!(Whitelist::whitelist_call(RuntimeOrigin::root(), call_hash));
 		assert_ok!(Whitelist::remove_whitelisted_call(RuntimeOrigin::root(), call_hash));
@@ -1071,7 +1088,7 @@ fn unwhitelisting_pauses_but_does_not_cancel_deferral() {
 		assert_noop!(
 			Whitelist::dispatch_whitelisted_call_with_preimage(
 				RuntimeOrigin::signed(1),
-				call.clone()
+				Box::new((*call.clone()).into())
 			)
 			.map_err(|e| e.error),
 			crate::Error::<Test>::CallIsNotWhitelisted,
@@ -1080,9 +1097,11 @@ fn unwhitelisting_pauses_but_does_not_cancel_deferral() {
 		// Re-whitelisting within the expiration window re-arms the existing deferral, without a
 		// fresh act from `DispatchWhitelistedOrigin`. Any signed account can then relay as root.
 		assert_ok!(Whitelist::whitelist_call(RuntimeOrigin::root(), call_hash));
-		let post =
-			Whitelist::dispatch_whitelisted_call_with_preimage(RuntimeOrigin::signed(1), call)
-				.expect("re-armed relay succeeds");
+		let post = Whitelist::dispatch_whitelisted_call_with_preimage(
+			RuntimeOrigin::signed(1),
+			Box::new((*call).into()),
+		)
+		.expect("re-armed relay succeeds");
 		assert_eq!(post.pays_fee, Pays::No);
 		assert!(events().iter().any(|e| matches!(
 			e,
@@ -1104,12 +1123,12 @@ fn relay_cannot_be_replayed() {
 		// Defer, whitelist, then relay once — succeeds and consumes the deferred entry.
 		assert_ok!(Whitelist::dispatch_whitelisted_call_with_preimage(
 			RuntimeOrigin::root(),
-			call.clone(),
+			Box::new((*call.clone()).into()),
 		));
 		assert_ok!(Whitelist::whitelist_call(RuntimeOrigin::root(), call_hash));
 		let post = Whitelist::dispatch_whitelisted_call_with_preimage(
 			RuntimeOrigin::signed(1),
-			call.clone(),
+			Box::new((*call.clone()).into()),
 		)
 		.expect("relay succeeds");
 		// The relayer is not charged.
@@ -1117,8 +1136,11 @@ fn relay_cannot_be_replayed() {
 
 		// A second relay of the same hash must fail: the authorized dispatch can't be replayed.
 		assert_noop!(
-			Whitelist::dispatch_whitelisted_call_with_preimage(RuntimeOrigin::signed(1), call)
-				.map_err(|e| e.error),
+			Whitelist::dispatch_whitelisted_call_with_preimage(
+				RuntimeOrigin::signed(1),
+				Box::new((*call).into())
+			)
+			.map_err(|e| e.error),
 			crate::Error::<Test>::DeferredDispatchNotFound,
 		);
 	});
@@ -1178,7 +1200,7 @@ fn deferred_relay_nets_preimage_request_to_zero() {
 		// Deferring does not note or request the preimage.
 		assert_ok!(Whitelist::dispatch_whitelisted_call_with_preimage(
 			RuntimeOrigin::root(),
-			call.clone(),
+			Box::new((*call.clone()).into()),
 		));
 		assert!(!Preimage::is_requested(&call_hash));
 
@@ -1189,7 +1211,7 @@ fn deferred_relay_nets_preimage_request_to_zero() {
 		// Relaying the deferred call nets the request back to zero with nothing left behind.
 		assert_ok!(Whitelist::dispatch_whitelisted_call_with_preimage(
 			RuntimeOrigin::signed(1),
-			call,
+			Box::new((*call).into()),
 		));
 		assert!(!Preimage::is_requested(&call_hash));
 		assert_eq!(pallet_preimage::RequestStatusFor::<Test>::iter().count(), 0);
@@ -1204,7 +1226,10 @@ fn remove_deferred_dispatch_does_not_unwhitelist() {
 		let call_hash = <Test as frame_system::Config>::Hashing::hash_of(&call);
 
 		// Defer and whitelist the call.
-		assert_ok!(Whitelist::dispatch_whitelisted_call_with_preimage(RuntimeOrigin::root(), call));
+		assert_ok!(Whitelist::dispatch_whitelisted_call_with_preimage(
+			RuntimeOrigin::root(),
+			Box::new((*call).into())
+		));
 		assert_ok!(Whitelist::whitelist_call(RuntimeOrigin::root(), call_hash));
 		assert!(Preimage::is_requested(&call_hash));
 
@@ -1235,7 +1260,7 @@ fn dispatch_with_preimage_charges_the_longest_call_before_dispatch() {
 			let inner_weight = inner.get_dispatch_info().call_weight;
 			let call =
 				RuntimeCall::Whitelist(crate::Call::dispatch_whitelisted_call_with_preimage {
-					call: inner,
+					call: Box::new((*inner).into()),
 				});
 			assert_eq!(call.get_dispatch_info().call_weight, worst_case + inner_weight);
 		}
@@ -1252,8 +1277,11 @@ fn dispatch_with_preimage_reports_the_real_call_length() {
 		let call_hash = <Test as frame_system::Config>::Hashing::hash_of(&call);
 		assert_ok!(Whitelist::whitelist_call(RuntimeOrigin::root(), call_hash));
 
-		let post = Whitelist::dispatch_whitelisted_call_with_preimage(RuntimeOrigin::root(), call)
-			.unwrap();
+		let post = Whitelist::dispatch_whitelisted_call_with_preimage(
+			RuntimeOrigin::root(),
+			Box::new((*call).into()),
+		)
+		.unwrap();
 		assert_eq!(
 			post.actual_weight,
 			Some(
@@ -1270,41 +1298,15 @@ fn dispatch_with_preimage_errors_report_weight() {
 		// Nothing was deferred for this call, so a signed relay fails.
 		let call = remark_call(100);
 		let call_len = call.encoded_size() as u32;
-		let error =
-			Whitelist::dispatch_whitelisted_call_with_preimage(RuntimeOrigin::signed(1), call)
-				.unwrap_err();
+		let error = Whitelist::dispatch_whitelisted_call_with_preimage(
+			RuntimeOrigin::signed(1),
+			Box::new((*call).into()),
+		)
+		.unwrap_err();
 		assert_eq!(error.error, crate::Error::<Test>::DeferredDispatchNotFound.into());
 		assert_eq!(
 			error.post_info.actual_weight,
 			Some(<() as crate::WeightInfo>::dispatch_whitelisted_call_with_preimage(call_len))
 		);
-	});
-}
-
-#[test]
-fn dispatch_with_preimage_beyond_the_reweighing_limit_dispatches_without_refund() {
-	new_test_ext().execute_with(|| {
-		/// Runs `f` with `levels` levels of nested re-weighing already in use.
-		fn nested<R>(levels: u32, f: impl FnOnce() -> R) -> R {
-			if levels == 0 {
-				return f();
-			}
-			frame::deps::frame_support::dispatch::with_nested_reweighing(|_| nested(levels - 1, f))
-		}
-
-		let call = remark_call(100);
-		let call_hash = <Test as frame_system::Config>::Hashing::hash_of(&call);
-		assert_ok!(Whitelist::whitelist_call(RuntimeOrigin::root(), call_hash));
-
-		let post_info = nested(frame::deps::frame_support::dispatch::MAX_NESTED_REWEIGHING, || {
-			Whitelist::dispatch_whitelisted_call_with_preimage(RuntimeOrigin::root(), call)
-		})
-		.unwrap();
-		// The call was not weighed and reports no weight, so nothing is refunded.
-		assert_eq!(post_info.actual_weight, None);
-
-		// The call was dispatched and cleaned up.
-		assert!(!crate::WhitelistedCall::<Test>::contains_key(call_hash));
-		assert!(!Preimage::is_requested(&call_hash));
 	});
 }

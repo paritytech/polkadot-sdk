@@ -62,8 +62,9 @@ use alloc::{boxed::Box, vec::Vec};
 use codec::{Decode, Encode};
 use frame_support::{
 	dispatch::{
+		extract_actual_weight,
 		DispatchClass::{Normal, Operational},
-		DispatchInfo, GetDispatchInfo, PostDispatchInfo,
+		GetDispatchInfo, PostDispatchInfo, Weighed,
 	},
 	traits::{IsSubType, OriginTrait, UnfilteredDispatchable},
 };
@@ -141,7 +142,7 @@ pub mod pallet {
 		/// The limit on the number of batched calls.
 		fn batched_calls_limit() -> u32 {
 			let allocator_limit = sp_core::MAX_POSSIBLE_ALLOCATION;
-			let call_size = (core::mem::size_of::<<T as Config>::RuntimeCall>() as u32)
+			let call_size = (core::mem::size_of::<Weighed<<T as Config>::RuntimeCall>>() as u32)
 				.div_ceil(CALL_ALIGN) *
 				CALL_ALIGN;
 			// The margin to take into account vec doubling capacity.
@@ -189,11 +190,6 @@ pub mod pallet {
 		/// `BatchInterrupted` event is deposited, along with the number of successful calls made
 		/// and the error of the failed call. If all were successful, then the `BatchCompleted`
 		/// event is deposited.
-		///
-		/// When nested deeper than [`frame_support::dispatch::MAX_NESTED_REWEIGHING`] levels of
-		/// calls that weigh their inner calls while dispatching them (see
-		/// [`frame_support::dispatch::with_nested_reweighing`]), the inner calls are dispatched
-		/// without being weighed, and no weight is refunded unless all of them report theirs.
 		#[pallet::call_index(0)]
 		#[pallet::weight({
 			let (dispatch_weight, dispatch_class) = Pallet::<T>::weight_and_dispatch_class(&calls);
@@ -202,7 +198,7 @@ pub mod pallet {
 		})]
 		pub fn batch(
 			origin: OriginFor<T>,
-			calls: Vec<<T as Config>::RuntimeCall>,
+			calls: Vec<Weighed<<T as Config>::RuntimeCall>>,
 		) -> DispatchResultWithPostInfo {
 			// Do not allow the `None` origin.
 			if ensure_none(origin.clone()).is_ok() {
@@ -213,36 +209,33 @@ pub mod pallet {
 			let calls_len = calls.len();
 			ensure!(calls_len <= Self::batched_calls_limit() as usize, Error::<T>::TooManyCalls);
 
-			frame_support::dispatch::with_nested_reweighing(|reweighing| {
-				// Track the actual weight of each of the batch calls. It is unknown once a call
-				// that was not weighed reports no weight.
-				let mut weight = Some(Weight::zero());
-				for (index, call) in calls.into_iter().enumerate() {
-					let info = reweighing.weigh(&call);
-					// If origin is root, don't apply any dispatch filters; root can call anything.
-					let result = if is_root {
-						call.dispatch_bypass_filter(origin.clone())
-					} else {
-						call.dispatch(origin.clone())
-					};
-					// Add the weight of this call.
-					weight = Self::add_actual_weight(weight, &result, info.as_ref());
-					if let Err(e) = result {
-						Self::deposit_event(Event::BatchInterrupted {
-							index: index as u32,
-							error: e.error,
-						});
-						// Take the weight of this function itself into account.
-						let base_weight = T::WeightInfo::batch(index.saturating_add(1) as u32);
-						// Return the actual used weight + base_weight of this call.
-						return Ok(weight.map(|weight| base_weight.saturating_add(weight)).into());
-					}
-					Self::deposit_event(Event::ItemCompleted);
+			// Track the actual weight of each of the batch calls.
+			let mut weight = Weight::zero();
+			for (index, call) in calls.into_iter().enumerate() {
+				let info = call.get_dispatch_info();
+				// If origin is root, don't apply any dispatch filters; root can call anything.
+				let result = if is_root {
+					call.dispatch_bypass_filter(origin.clone())
+				} else {
+					call.dispatch(origin.clone())
+				};
+				// Add the weight of this call.
+				weight = weight.saturating_add(extract_actual_weight(&result, &info));
+				if let Err(e) = result {
+					Self::deposit_event(Event::BatchInterrupted {
+						index: index as u32,
+						error: e.error,
+					});
+					// Take the weight of this function itself into account.
+					let base_weight = T::WeightInfo::batch(index.saturating_add(1) as u32);
+					// Return the actual used weight + base_weight of this call.
+					return Ok(Some(base_weight.saturating_add(weight)).into());
 				}
-				Self::deposit_event(Event::BatchCompleted);
-				let base_weight = T::WeightInfo::batch(calls_len as u32);
-				Ok(weight.map(|weight| base_weight.saturating_add(weight)).into())
-			})
+				Self::deposit_event(Event::ItemCompleted);
+			}
+			Self::deposit_event(Event::BatchCompleted);
+			let base_weight = T::WeightInfo::batch(calls_len as u32);
+			Ok(Some(base_weight.saturating_add(weight)).into())
 		}
 
 		/// Send a call through an indexed pseudonym of the sender.
@@ -272,28 +265,25 @@ pub mod pallet {
 		pub fn as_derivative(
 			origin: OriginFor<T>,
 			index: u16,
-			call: Box<<T as Config>::RuntimeCall>,
+			call: Box<Weighed<<T as Config>::RuntimeCall>>,
 		) -> DispatchResultWithPostInfo {
 			let mut origin = origin;
 			let who = ensure_signed(origin.clone())?;
 			let pseudonym = derivative_account_id(who, index);
 			origin.set_caller_from(frame_system::RawOrigin::Signed(pseudonym));
+			let info = call.get_dispatch_info();
 			let result = call.dispatch(origin);
-			// The weight of this call on top of the weight of the inner call.
-			let own_weight = T::WeightInfo::as_derivative()
+			// Always take into account the base weight of this call.
+			let mut weight = T::WeightInfo::as_derivative()
 				.saturating_add(T::DbWeight::get().reads_writes(1, 1));
-			// When the inner call does not report its weight, neither does this call, so the
-			// weight charged before dispatch stands. That weight is `own_weight` plus the inner
-			// call's weight, so weighing the inner call here again would give the same result.
-			let weight_used = |actual_weight: Option<Weight>| {
-				actual_weight.map(|inner_weight| own_weight.saturating_add(inner_weight))
-			};
-			result.map(|post_info| weight_used(post_info.actual_weight).into()).map_err(
-				|mut err| {
-					err.post_info = weight_used(err.post_info.actual_weight).into();
+			// Add the real weight of the dispatch.
+			weight = weight.saturating_add(extract_actual_weight(&result, &info));
+			result
+				.map_err(|mut err| {
+					err.post_info = Some(weight).into();
 					err
-				},
-			)
+				})
+				.map(|_| Some(weight).into())
 		}
 
 		/// Send a batch of dispatch calls and atomically execute them.
@@ -309,11 +299,6 @@ pub mod pallet {
 		///
 		/// ## Complexity
 		/// - O(C) where C is the number of calls to be batched.
-		///
-		/// When nested deeper than [`frame_support::dispatch::MAX_NESTED_REWEIGHING`] levels of
-		/// calls that weigh their inner calls while dispatching them (see
-		/// [`frame_support::dispatch::with_nested_reweighing`]), the inner calls are dispatched
-		/// without being weighed, and no weight is refunded unless all of them report theirs.
 		#[pallet::call_index(2)]
 		#[pallet::weight({
 			let (dispatch_weight, dispatch_class) = Pallet::<T>::weight_and_dispatch_class(&calls);
@@ -322,7 +307,7 @@ pub mod pallet {
 		})]
 		pub fn batch_all(
 			origin: OriginFor<T>,
-			calls: Vec<<T as Config>::RuntimeCall>,
+			calls: Vec<Weighed<<T as Config>::RuntimeCall>>,
 		) -> DispatchResultWithPostInfo {
 			// Do not allow the `None` origin.
 			if ensure_none(origin.clone()).is_ok() {
@@ -333,42 +318,38 @@ pub mod pallet {
 			let calls_len = calls.len();
 			ensure!(calls_len <= Self::batched_calls_limit() as usize, Error::<T>::TooManyCalls);
 
-			frame_support::dispatch::with_nested_reweighing(|reweighing| {
-				// Track the actual weight of each of the batch calls. It is unknown once a call
-				// that was not weighed reports no weight.
-				let mut weight = Some(Weight::zero());
-				for (index, call) in calls.into_iter().enumerate() {
-					let info = reweighing.weigh(&call);
-					// If origin is root, bypass any dispatch filter; root can call anything.
-					let result = if is_root {
-						call.dispatch_bypass_filter(origin.clone())
-					} else {
-						let mut filtered_origin = origin.clone();
-						// Don't allow users to nest `batch_all` calls.
-						filtered_origin.add_filter(
-							move |c: &<T as frame_system::Config>::RuntimeCall| {
-								let c = <T as Config>::RuntimeCall::from_ref(c);
-								!matches!(c.is_sub_type(), Some(Call::batch_all { .. }))
-							},
-						);
-						call.dispatch(filtered_origin)
-					};
-					// Add the weight of this call.
-					weight = Self::add_actual_weight(weight, &result, info.as_ref());
-					result.map_err(|mut err| {
-						// Take the weight of this function itself into account.
-						let base_weight = T::WeightInfo::batch_all(index.saturating_add(1) as u32);
-						// Return the actual used weight + base_weight of this call.
-						err.post_info =
-							weight.map(|weight| base_weight.saturating_add(weight)).into();
-						err
-					})?;
-					Self::deposit_event(Event::ItemCompleted);
-				}
-				Self::deposit_event(Event::BatchCompleted);
-				let base_weight = T::WeightInfo::batch_all(calls_len as u32);
-				Ok(weight.map(|weight| base_weight.saturating_add(weight)).into())
-			})
+			// Track the actual weight of each of the batch calls.
+			let mut weight = Weight::zero();
+			for (index, call) in calls.into_iter().enumerate() {
+				let info = call.get_dispatch_info();
+				// If origin is root, bypass any dispatch filter; root can call anything.
+				let result = if is_root {
+					call.dispatch_bypass_filter(origin.clone())
+				} else {
+					let mut filtered_origin = origin.clone();
+					// Don't allow users to nest `batch_all` calls.
+					filtered_origin.add_filter(
+						move |c: &<T as frame_system::Config>::RuntimeCall| {
+							let c = <T as Config>::RuntimeCall::from_ref(c);
+							!matches!(c.is_sub_type(), Some(Call::batch_all { .. }))
+						},
+					);
+					call.dispatch(filtered_origin)
+				};
+				// Add the weight of this call.
+				weight = weight.saturating_add(extract_actual_weight(&result, &info));
+				result.map_err(|mut err| {
+					// Take the weight of this function itself into account.
+					let base_weight = T::WeightInfo::batch_all(index.saturating_add(1) as u32);
+					// Return the actual used weight + base_weight of this call.
+					err.post_info = Some(base_weight.saturating_add(weight)).into();
+					err
+				})?;
+				Self::deposit_event(Event::ItemCompleted);
+			}
+			Self::deposit_event(Event::BatchCompleted);
+			let base_weight = T::WeightInfo::batch_all(calls_len as u32);
+			Ok(Some(base_weight.saturating_add(weight)).into())
 		}
 
 		/// Dispatches a function call with a provided origin.
@@ -389,7 +370,7 @@ pub mod pallet {
 		pub fn dispatch_as(
 			origin: OriginFor<T>,
 			as_origin: Box<T::PalletsOrigin>,
-			call: Box<<T as Config>::RuntimeCall>,
+			call: Box<Weighed<<T as Config>::RuntimeCall>>,
 		) -> DispatchResult {
 			ensure_root(origin)?;
 
@@ -414,11 +395,6 @@ pub mod pallet {
 		///
 		/// ## Complexity
 		/// - O(C) where C is the number of calls to be batched.
-		///
-		/// When nested deeper than [`frame_support::dispatch::MAX_NESTED_REWEIGHING`] levels of
-		/// calls that weigh their inner calls while dispatching them (see
-		/// [`frame_support::dispatch::with_nested_reweighing`]), the inner calls are dispatched
-		/// without being weighed, and no weight is refunded unless all of them report theirs.
 		#[pallet::call_index(4)]
 		#[pallet::weight({
 			let (dispatch_weight, dispatch_class) = Pallet::<T>::weight_and_dispatch_class(&calls);
@@ -427,7 +403,7 @@ pub mod pallet {
 		})]
 		pub fn force_batch(
 			origin: OriginFor<T>,
-			calls: Vec<<T as Config>::RuntimeCall>,
+			calls: Vec<Weighed<<T as Config>::RuntimeCall>>,
 		) -> DispatchResultWithPostInfo {
 			// Do not allow the `None` origin.
 			if ensure_none(origin.clone()).is_ok() {
@@ -438,37 +414,34 @@ pub mod pallet {
 			let calls_len = calls.len();
 			ensure!(calls_len <= Self::batched_calls_limit() as usize, Error::<T>::TooManyCalls);
 
-			frame_support::dispatch::with_nested_reweighing(|reweighing| {
-				// Track the actual weight of each of the batch calls. It is unknown once a call
-				// that was not weighed reports no weight.
-				let mut weight = Some(Weight::zero());
-				// Track failed dispatch occur.
-				let mut has_error: bool = false;
-				for call in calls.into_iter() {
-					let info = reweighing.weigh(&call);
-					// If origin is root, don't apply any dispatch filters; root can call anything.
-					let result = if is_root {
-						call.dispatch_bypass_filter(origin.clone())
-					} else {
-						call.dispatch(origin.clone())
-					};
-					// Add the weight of this call.
-					weight = Self::add_actual_weight(weight, &result, info.as_ref());
-					if let Err(e) = result {
-						has_error = true;
-						Self::deposit_event(Event::ItemFailed { error: e.error });
-					} else {
-						Self::deposit_event(Event::ItemCompleted);
-					}
-				}
-				if has_error {
-					Self::deposit_event(Event::BatchCompletedWithErrors);
+			// Track the actual weight of each of the batch calls.
+			let mut weight = Weight::zero();
+			// Track failed dispatch occur.
+			let mut has_error: bool = false;
+			for call in calls.into_iter() {
+				let info = call.get_dispatch_info();
+				// If origin is root, don't apply any dispatch filters; root can call anything.
+				let result = if is_root {
+					call.dispatch_bypass_filter(origin.clone())
 				} else {
-					Self::deposit_event(Event::BatchCompleted);
+					call.dispatch(origin.clone())
+				};
+				// Add the weight of this call.
+				weight = weight.saturating_add(extract_actual_weight(&result, &info));
+				if let Err(e) = result {
+					has_error = true;
+					Self::deposit_event(Event::ItemFailed { error: e.error });
+				} else {
+					Self::deposit_event(Event::ItemCompleted);
 				}
-				let base_weight = T::WeightInfo::force_batch(calls_len as u32);
-				Ok(weight.map(|weight| base_weight.saturating_add(weight)).into())
-			})
+			}
+			if has_error {
+				Self::deposit_event(Event::BatchCompletedWithErrors);
+			} else {
+				Self::deposit_event(Event::BatchCompleted);
+			}
+			let base_weight = T::WeightInfo::force_batch(calls_len as u32);
+			Ok(Some(base_weight.saturating_add(weight)).into())
 		}
 
 		/// Dispatch a function call with a specified weight.
@@ -485,7 +458,7 @@ pub mod pallet {
 		#[pallet::weight((*weight, DispatchClass::Operational))]
 		pub fn with_weight(
 			origin: OriginFor<T>,
-			call: Box<<T as Config>::RuntimeCall>,
+			call: Box<Weighed<<T as Config>::RuntimeCall>>,
 			weight: Weight,
 		) -> DispatchResult {
 			ensure_root(origin)?;
@@ -518,11 +491,6 @@ pub mod pallet {
 		/// ## Use Case
 		/// - Some use cases might involve submitting a `batch` type call in either main, fallback
 		///   or both.
-		///
-		/// When nested deeper than [`frame_support::dispatch::MAX_NESTED_REWEIGHING`] levels of
-		/// calls that weigh their inner calls while dispatching them (see
-		/// [`frame_support::dispatch::with_nested_reweighing`]), the inner calls are dispatched
-		/// without being weighed, and no weight is refunded unless all of them report theirs.
 		#[pallet::call_index(6)]
 		#[pallet::weight({
 			let main = main.get_dispatch_info();
@@ -536,8 +504,8 @@ pub mod pallet {
 		})]
 		pub fn if_else(
 			origin: OriginFor<T>,
-			main: Box<<T as Config>::RuntimeCall>,
-			fallback: Box<<T as Config>::RuntimeCall>,
+			main: Box<Weighed<<T as Config>::RuntimeCall>>,
+			fallback: Box<Weighed<<T as Config>::RuntimeCall>>,
 		) -> DispatchResultWithPostInfo {
 			// Do not allow the `None` origin.
 			if ensure_none(origin.clone()).is_ok() {
@@ -546,54 +514,49 @@ pub mod pallet {
 
 			let is_root = ensure_root(origin.clone()).is_ok();
 
-			// Track the weights. They are unknown once a call that was not weighed reports no
-			// weight.
-			let mut weight = Some(T::WeightInfo::if_else());
+			// Track the weights
+			let mut weight = T::WeightInfo::if_else();
 
-			frame_support::dispatch::with_nested_reweighing(|reweighing| {
-				let main_info = reweighing.weigh(&*main);
+			let main_info = main.get_dispatch_info();
 
-				// Execute the main call first
-				let main_result = if is_root {
-					main.dispatch_bypass_filter(origin.clone())
-				} else {
-					main.dispatch(origin.clone())
-				};
+			// Execute the main call first
+			let main_result = if is_root {
+				main.dispatch_bypass_filter(origin.clone())
+			} else {
+				main.dispatch(origin.clone())
+			};
 
-				// Add weight of the main call
-				weight = Self::add_actual_weight(weight, &main_result, main_info.as_ref());
+			// Add weight of the main call
+			weight = weight.saturating_add(extract_actual_weight(&main_result, &main_info));
 
-				let Err(main_error) = main_result else {
-					// If the main result is Ok, we skip the fallback logic entirely
-					Self::deposit_event(Event::IfElseMainSuccess);
-					return Ok(weight.into());
-				};
+			let Err(main_error) = main_result else {
+				// If the main result is Ok, we skip the fallback logic entirely
+				Self::deposit_event(Event::IfElseMainSuccess);
+				return Ok(Some(weight).into());
+			};
 
-				// If the main call failed, execute the fallback call
-				let fallback_info = reweighing.weigh(&*fallback);
+			// If the main call failed, execute the fallback call
+			let fallback_info = fallback.get_dispatch_info();
 
-				let fallback_result = if is_root {
-					fallback.dispatch_bypass_filter(origin.clone())
-				} else {
-					fallback.dispatch(origin)
-				};
+			let fallback_result = if is_root {
+				fallback.dispatch_bypass_filter(origin.clone())
+			} else {
+				fallback.dispatch(origin)
+			};
 
-				// Add weight of the fallback call
-				weight = Self::add_actual_weight(weight, &fallback_result, fallback_info.as_ref());
+			// Add weight of the fallback call
+			weight = weight.saturating_add(extract_actual_weight(&fallback_result, &fallback_info));
 
-				let Err(fallback_error) = fallback_result else {
-					// Fallback succeeded.
-					Self::deposit_event(Event::IfElseFallbackCalled {
-						main_error: main_error.error,
-					});
-					return Ok(weight.into());
-				};
+			let Err(fallback_error) = fallback_result else {
+				// Fallback succeeded.
+				Self::deposit_event(Event::IfElseFallbackCalled { main_error: main_error.error });
+				return Ok(Some(weight).into());
+			};
 
-				// Both calls have failed, return fallback error
-				Err(sp_runtime::DispatchErrorWithPostInfo {
-					error: fallback_error.error,
-					post_info: weight.into(),
-				})
+			// Both calls have failed, return fallback error
+			Err(sp_runtime::DispatchErrorWithPostInfo {
+				error: fallback_error.error,
+				post_info: Some(weight).into(),
 			})
 		}
 
@@ -614,7 +577,7 @@ pub mod pallet {
 		pub fn dispatch_as_fallible(
 			origin: OriginFor<T>,
 			as_origin: Box<T::PalletsOrigin>,
-			call: Box<<T as Config>::RuntimeCall>,
+			call: Box<Weighed<<T as Config>::RuntimeCall>>,
 		) -> DispatchResult {
 			ensure_root(origin)?;
 
@@ -627,22 +590,9 @@ pub mod pallet {
 	}
 
 	impl<T: Config> Pallet<T> {
-		/// Add the actual weight of a dispatched call to `weight`.
-		///
-		/// `info` is `None` when the call was not weighed. The sum is `None` when `weight` is, or
-		/// when the call was not weighed and reports no weight.
-		fn add_actual_weight(
-			weight: Option<Weight>,
-			result: &DispatchResultWithPostInfo,
-			info: Option<&DispatchInfo>,
-		) -> Option<Weight> {
-			let call_weight = frame_support::dispatch::extract_known_actual_weight(result, info)?;
-			weight.map(|weight| weight.saturating_add(call_weight))
-		}
-
 		/// Get the accumulated `weight` and the dispatch class for the given `calls`.
 		fn weight_and_dispatch_class(
-			calls: &[<T as Config>::RuntimeCall],
+			calls: &[Weighed<<T as Config>::RuntimeCall>],
 		) -> (Weight, DispatchClass) {
 			if calls.is_empty() {
 				return (Weight::zero(), DispatchClass::Normal);
