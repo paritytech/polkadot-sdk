@@ -165,7 +165,8 @@ impl Drop for Server {
 			if tokio::runtime::Handle::try_current().is_ok() {
 				runtime.shutdown_background();
 			} else {
-				let (start, timeout) = (std::time::Instant::now(), Duration::from_secs(60));
+				let start = std::time::Instant::now();
+				let timeout = Duration::from_secs(60);
 				runtime.shutdown_timeout(timeout);
 				if start.elapsed() >= timeout {
 					log::warn!(target: "rpc", "RPC runtime did not shut down within {timeout:?}");
