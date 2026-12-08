@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796740827340,
+  "lastUpdate": 1796767714322,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "41779041+alvicsam@users.noreply.github.com",
-            "name": "Alexander Samusev",
-            "username": "alvicsam"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "4d77582733fa946a4be6ceb7d635ee41ad040dd6",
-          "message": "ci: fix command-backport (#12321)\n\nUse env for variables",
-          "timestamp": "2026-06-10T08:36:11Z",
-          "tree_id": "832630a33c38bd834e897413eb9726b242c8f981",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/4d77582733fa946a4be6ceb7d635ee41ad040dd6"
-        },
-        "date": 1781086918049,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.023677312920000002,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007404396540000001,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14411528716000005,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010158956439999972,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-store",
             "value": 0.14302316338000004,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "s.miasojed@gmail.com",
+            "name": "Sebastian Miasojed",
+            "username": "smiasojed"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "39ec6012b742e8eac7753de9087f796a353b58fc",
+          "message": "Add native burn to system precompile (#13839)\n\nThe DOT proceeds from JAMKB sales have to be burned in full. The sale\nruns in a contract, and a contract cannot burn native tokens today.\n\n`System` gains `burn(uint256 amount)`: a contract, or an account calling\nthe pre-compile directly, burns part of its own spendable balance and\nthe amount leaves the total issuance.\n\n## Changes\n- `ISystem.sol`: `burn(uint256 amount)`, `amount` with EVM decimals.\nHeld and frozen funds and the existential deposit are not spendable.\nReverts on a non-zero `msg.value` and on delegate call; traps in a\nstatic call and when called by the callee of a `transfer`, `send` or any\ncall with that shape, like `terminate`.\n- `PrecompileExt::burn_from_caller(value: U256)`.\n- `burn_with_dust` takes a `BurnKind`: `OnBurn` for the gas rounding as\nbefore, `Issuance` (`Currency::burn_from`) for `System.burn`. A zero\namount is skipped for both kinds, so a dust-only burn or gas rounding no\nlonger emits `Burned { amount: 0 }` or `Withdraw { amount: 0 }`.\n\n## Compatibility\n- `WeightInfo` gains the required `burn(d: u32)`; runtimes with their\nown weights have to re-run the benchmarks.\n\n## Tests\n`src/tests/sol/burn.rs`, fixture `Burn.sol`, Solc and Resolc: burning\nfrom a contract, a constructor, an EIP-7702 account, behind a proxy and\nby a direct call, each asserting the balance and total issuance; dust\nconversion; locked, frozen and held funds are not burned.\n\n`src/tests/stipends.rs`, fixture `BurningReceiver`:\n`stipend_check_denies_burning`.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-08T20:28:42Z",
+          "tree_id": "39e5474d5b4187ac7b95d872605683b3a095046f",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/39ec6012b742e8eac7753de9087f796a353b58fc"
+        },
+        "date": 1796767672307,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.023978587793333332,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007433218106666666,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14249129146666675,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.00956356750666663,
             "unit": "seconds"
           }
         ]
