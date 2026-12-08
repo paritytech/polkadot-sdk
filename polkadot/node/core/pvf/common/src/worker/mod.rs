@@ -129,13 +129,14 @@ macro_rules! decl_worker_main {
 					#[cfg(target_os = "linux")]
 					// SAFETY: new process is spawned within a single threaded process. This
 					// invariant is enforced by tests.
-					let status = if let Err(err) = unsafe { security::clone::check_can_fully_clone() } {
-						// Write the error to stderr, log it on the host-side.
-						eprintln!("{}", err);
-						-1
-					} else {
-						0
-					};
+					let status =
+						if let Err(err) = unsafe { security::clone::check_can_fully_clone() } {
+							// Write the error to stderr, log it on the host-side.
+							eprintln!("{err}");
+							-1
+						} else {
+							0
+						};
 					#[cfg(not(target_os = "linux"))]
 					let status = -1;
 					std::process::exit(status)
@@ -177,10 +178,7 @@ macro_rules! decl_worker_main {
 						node_version = Some(args[i + 1].as_str());
 						i += 1
 					},
-					"--enable-pvf-logging" => {
-						enable_pvf_logging = true;
-						i += 1
-					},
+					"--enable-pvf-logging" => enable_pvf_logging = true,
 					arg => panic!("Unexpected argument found: {}", arg),
 				}
 				i += 1;
@@ -574,7 +572,8 @@ fn recv_worker_handshake(stream: &mut UnixStream) -> io::Result<WorkerHandshake>
 /// Returns a `Duration` representing the total CPU time.
 pub fn get_total_cpu_usage(rusage: Usage) -> Duration {
 	let micros = (((rusage.user_time().tv_sec() + rusage.system_time().tv_sec()) * 1_000_000) +
-		(rusage.system_time().tv_usec() + rusage.user_time().tv_usec()) as i64) as u64;
+		(rusage.system_time().tv_usec() + rusage.user_time().tv_usec()) as i64)
+		as u64;
 
 	return Duration::from_micros(micros);
 }

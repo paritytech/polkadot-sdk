@@ -1103,6 +1103,7 @@ mod tests {
 			SecurityStatus::default(),
 			to_queue_rx,
 			from_queue_tx,
+			false,
 		);
 		let old_relay_parent = Hash::random();
 		let relevant_relay_parent = Hash::random();
