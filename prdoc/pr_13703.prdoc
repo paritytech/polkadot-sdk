@@ -14,8 +14,9 @@ doc:
     Storage a Root call writes still counts against the deposit limit at the list price. A Root
     call that writes more than its `storage_deposit_limit` allows fails with
     `StorageDepositLimitExhausted`. The call reports `Charge(0)` as its storage deposit, because
-    nothing is collected, and reports the notional list price as its maximum. The base deposit of a
-    contract a Root stack creates, and the code it uploads, cost nothing against that limit.
+    nothing is collected. Its maximum is the notional list price together with the share each
+    caller keeps under the 63/64 rule of #11079. The base deposit of a contract a Root stack
+    creates, and the code it uploads, cost nothing against that limit.
 
     Refunds change for everyone holding storage in a contract Root writes to. The pallet refunds
     a removal pro rata of the deposit the contract holds, over every unit it holds, and Root's
