@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796671478644,
+  "lastUpdate": 1796721382478,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "41779041+alvicsam@users.noreply.github.com",
-            "name": "Alexander Samusev",
-            "username": "alvicsam"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "8680d7c1aba4fabdd406d9a7f0356b7bac60870c",
-          "message": "ci: another attempt to fix docs workflow (#12215)\n\nLLM suggests that there might be some token leftovers. Let's check.\n\n\ncc https://github.com/paritytech/devops/issues/5306",
-          "timestamp": "2026-06-01T08:04:56Z",
-          "tree_id": "f1b81d459c372145c470daf164a746516887bcb0",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/8680d7c1aba4fabdd406d9a7f0356b7bac60870c"
-        },
-        "date": 1780309846636,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009081766009999982,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.0025445906699999997,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.009399371429999992,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-distribution",
             "value": 0.009400043429999975,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "adel.prokurov@parity.io",
+            "name": "playX18",
+            "username": "playX18"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "33152610514b84f987ce7589f784d7e0fe1e8362",
+          "message": "statement-networking: add statement/staging protocol (#14101)\n\nCloses #14081\n\nAdds an experimental statement/staging protocol so new statement-store\nmessages can be merged into master while they're still being worked on,\ninstead of sitting on long-lived branches.\n\nIt iss off by default, and has to be turned on by\n`--statement-staging-protocol` (hidden by default). It should be used\nfor testnets, because nodes built from different commits might not\nunderstand each other's messages. Note that nodes that enable staging\ncan still talk to regular nodes.",
+          "timestamp": "2026-12-08T07:33:31Z",
+          "tree_id": "bd425cef3688c3fc9cb933b5960dd2b03a71d2d5",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/33152610514b84f987ce7589f784d7e0fe1e8362"
+        },
+        "date": 1796721342367,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010433097200000007,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009462014579999983,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.0026157541800000007,
             "unit": "seconds"
           }
         ]
