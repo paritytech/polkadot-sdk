@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796671310796,
+  "lastUpdate": 1796721150842,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "14218860+iulianbarbu@users.noreply.github.com",
-            "name": "Iulian Barbu",
-            "username": "iulianbarbu"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "bde47ea0e9076ed45cb1441acb40f14e05cbca79",
-          "message": "cumulus: add SignedSchedulingInfo PVF verification (#12097)\n\n# Description\n\nVerifies the scheduling info payload in PVF, if formed by an author that\nclaims its para slot at internal scheduling parent.\n\nCloses #12152 \n\n## Integration\n\nRuntime developers that want to enable resubmissions for their\nparachains must configure the newly added associated type on\nparachain-system's `Config`: `VerifySchedulingSignature`.\n\n## Review Notes\n\nConcerns like parachain session or para slot duration changes must be\nhandled by the resubmission engine, as described here:\nhttps://github.com/paritytech/polkadot-sdk/issues/12036#issuecomment-4479412418.\n\n---------\n\nSigned-off-by: Iulian Barbu <iulian.barbu@parity.io>\nCo-authored-by: eskimor <robert@gonimo.com>\nCo-authored-by: eskimor <eskimor@noreply.com>\nCo-authored-by: eskimor <jfanatiker@gmx.at>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Serban Iorga <serban@parity.io>\nCo-authored-by: Marios <marios@parity.io>\nCo-authored-by: Serban Iorga <serban300@gmail.com>\nCo-authored-by: Alin Dima <alin@parity.io>",
-          "timestamp": "2026-06-09T08:54:25Z",
-          "tree_id": "6802bc22c97c7b695e02d0d062be82b24878657e",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/bde47ea0e9076ed45cb1441acb40f14e05cbca79"
-        },
-        "date": 1781000932031,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.283946533066668,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.14541799086666662,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.1271640287333333,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "adel.prokurov@parity.io",
+            "name": "playX18",
+            "username": "playX18"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "33152610514b84f987ce7589f784d7e0fe1e8362",
+          "message": "statement-networking: add statement/staging protocol (#14101)\n\nCloses #14081\n\nAdds an experimental statement/staging protocol so new statement-store\nmessages can be merged into master while they're still being worked on,\ninstead of sitting on long-lived branches.\n\nIt iss off by default, and has to be turned on by\n`--statement-staging-protocol` (hidden by default). It should be used\nfor testnets, because nodes built from different commits might not\nunderstand each other's messages. Note that nodes that enable staging\ncan still talk to regular nodes.",
+          "timestamp": "2026-12-08T07:33:31Z",
+          "tree_id": "bd425cef3688c3fc9cb933b5960dd2b03a71d2d5",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/33152610514b84f987ce7589f784d7e0fe1e8362"
+        },
+        "date": 1796721110651,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.12394802143333336,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 10.957879550299998,
             "unit": "seconds"
           }
         ]
