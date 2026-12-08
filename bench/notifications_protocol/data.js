@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796723504471,
+  "lastUpdate": 1796739616440,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -281471,6 +281471,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 3539065619,
             "range": "± 77605295",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "14218860+iulianbarbu@users.noreply.github.com",
+            "name": "Iulian Barbu",
+            "username": "iulianbarbu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "08e7f3b1d89bc096eb9a81e7b32723df8b5a94d8",
+          "message": "pallet-revive: build with alloy-trie 0.9.9 (#14037)\n\n`alloy-trie` 0.9.9 adds the public field `all_branch_nodes` to\n`HashBuilder`. `pallet-revive` creates `HashBuilder` with a struct\nliteral that sets all fields, so it does not compile with 0.9.9 (E0063).\n\nThe `Cargo.lock` of this repository pins `alloy-trie` 0.9.5, so CI does\nnot see the error. Builds without this lockfile resolve to 0.9.9 and\nfail. This affects the template sync\n(https://github.com/paritytech/polkadot-sdk/actions/runs/46028541523)\nand downstream users of `pallet-revive`.\n\nThis PR sets `all_branch_nodes: false` explicitly, which is the upstream\ndefault and has no effect on `pallet-revive`, because the pallet does\nnot enable updates. The struct literal still lists all fields, so a\nfuture new field is a compile error and not a silent default. The\nminimum `alloy-trie` version is now 0.9.9, in `Cargo.toml` and\n`Cargo.lock`. `alloy-trie` is a workspace dependency, so the new minimum\nalso applies to `snowbridge-verification-primitives`.\n\nThe `stable2611` fix is in #14012.\n\n---------\n\nSigned-off-by: Iulian Barbu <iulian.barbu@parity.io>",
+          "timestamp": "2026-12-08T12:48:48Z",
+          "tree_id": "b0311f55ec11a88d69439cd061a818e84c20dcdb",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/08e7f3b1d89bc096eb9a81e7b32723df8b5a94d8"
+        },
+        "date": 1796739576336,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 4056841,
+            "range": "± 18088",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 298246,
+            "range": "± 2759",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 4206416,
+            "range": "± 30017",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 372663,
+            "range": "± 1890",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 4813965,
+            "range": "± 17899",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 874026,
+            "range": "± 7337",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 10235361,
+            "range": "± 37246",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 4890151,
+            "range": "± 48680",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 43751336,
+            "range": "± 378639",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 37552884,
+            "range": "± 182607",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 341886881,
+            "range": "± 2138657",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 301212208,
+            "range": "± 10492874",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 2708119770,
+            "range": "± 19598924",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 2379072299,
+            "range": "± 25056328",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 3732333,
+            "range": "± 114392",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 1966402,
+            "range": "± 17069",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 3851987,
+            "range": "± 80302",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 2050069,
+            "range": "± 9988",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 4496500,
+            "range": "± 50934",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2409717,
+            "range": "± 24178",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 8714492,
+            "range": "± 214538",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 5674525,
+            "range": "± 90152",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 40129024,
+            "range": "± 463837",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 39749281,
+            "range": "± 572163",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 342327673,
+            "range": "± 6256690",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 296375587,
+            "range": "± 2528814",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 2714165629,
+            "range": "± 53158727",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 2478679070,
+            "range": "± 36651950",
             "unit": "ns/iter"
           }
         ]
