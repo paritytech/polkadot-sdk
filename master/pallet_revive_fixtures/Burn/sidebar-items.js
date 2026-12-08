@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["BurnCalls"],"struct":["burnAsProxyCall","burnAsProxyReturn","burnCall","burnReturn","constructorCall","tryBurnCall","tryBurnDelegateCall","tryBurnDelegateReturn","tryBurnReturn","tryBurnStaticCall","tryBurnStaticReturn","tryBurnWithValueCall","tryBurnWithValueReturn"]};

@@ -162,7 +162,14 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../../
     function terminate(address beneficiary) external;
     function sr25519Verify(uint8[64] calldata signature, bytes calldata message, bytes32 publicKey) external view returns (bool);
     function ecdsaToEthAddress(uint8[33] calldata publicKey) external view returns (bytes20);
-}</code></pre></div></div></details><h2 id="structs" class="section-header">Structs<a href="#structs" class="anchor">§</a></h2><dl class="item-table"><dt><a class="struct" href="struct.callerIsOriginCall.html" title="struct yet_another_parachain_runtime::pallet_revive_uapi::precompiles::system::ISystem::callerIsOriginCall">caller<wbr>IsOrigin<wbr>Call</a></dt><dd>Checks whether the caller of the contract calling this function is the origin
+    function burn(uint256 amount) external;
+}</code></pre></div></div></details><h2 id="structs" class="section-header">Structs<a href="#structs" class="anchor">§</a></h2><dl class="item-table"><dt><a class="struct" href="struct.burnCall.html" title="struct yet_another_parachain_runtime::pallet_revive_uapi::precompiles::system::ISystem::burnCall">burn<wbr>Call</a></dt><dd>Burn <code>amount</code> of the native token from the spendable balance of the calling contract or
+account and remove it from the total issuance. <code>amount</code> has EVM decimals. The existential
+deposit cannot be burned.
+This will revert if:</dd><dt><a class="struct" href="struct.burnReturn.html" title="struct yet_another_parachain_runtime::pallet_revive_uapi::precompiles::system::ISystem::burnReturn">burn<wbr>Return</a></dt><dd>Burn <code>amount</code> of the native token from the spendable balance of the calling contract or
+account and remove it from the total issuance. <code>amount</code> has EVM decimals. The existential
+deposit cannot be burned.
+This will revert if:</dd><dt><a class="struct" href="struct.callerIsOriginCall.html" title="struct yet_another_parachain_runtime::pallet_revive_uapi::precompiles::system::ISystem::callerIsOriginCall">caller<wbr>IsOrigin<wbr>Call</a></dt><dd>Checks whether the caller of the contract calling this function is the origin
 of the whole call stack.
 Function with signature <code>callerIsOrigin()</code> and selector <code>0x9098d8c1</code>.</dd><dt><a class="struct" href="struct.callerIsOriginReturn.html" title="struct yet_another_parachain_runtime::pallet_revive_uapi::precompiles::system::ISystem::callerIsOriginReturn">caller<wbr>IsOrigin<wbr>Return</a></dt><dd>Checks whether the caller of the contract calling this function is the origin
 of the whole call stack.
