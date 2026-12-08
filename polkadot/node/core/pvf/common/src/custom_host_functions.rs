@@ -26,7 +26,13 @@ decl_extension! {
 	pub(crate) struct EnableLogging;
 }
 
-#[runtime_interface]
+/// Returns whether [`EnableLogging`] is registered in the current externalities.
+fn logging_enabled() -> bool {
+	sp_externalities::with_externalities(|mut ext| ext.extension::<EnableLogging>().is_some())
+		.unwrap_or(false)
+}
+
+#[runtime_interface(wasm_only)]
 pub trait Logging {
 	/// Request to print a log message on the host.
 	///
@@ -40,7 +46,7 @@ pub trait Logging {
 		target: PassFatPointerAndRead<&str>,
 		message: PassFatPointerAndRead<&[u8]>,
 	) {
-		if self.extension::<EnableLogging>().is_none() {
+		if !logging_enabled() {
 			return;
 		}
 
@@ -51,10 +57,10 @@ pub trait Logging {
 
 	/// Returns the max log level used by the host.
 	fn max_level(&mut self) -> ReturnAs<LogLevelFilter, u8> {
-		if self.extension::<EnableLogging>().is_none() {
-			LogLevelFilter::Off
-		} else {
+		if logging_enabled() {
 			log::max_level().into()
+		} else {
+			LogLevelFilter::Off
 		}
 	}
 }
