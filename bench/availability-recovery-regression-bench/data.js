@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796721150842,
+  "lastUpdate": 1796724486049,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "jfanatiker@gmx.at",
-            "name": "eskimor",
-            "username": "eskimor"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "104e66f7114ea3322187b4b93255bb9f3f4d5005",
-          "message": "Deterministic simulation based testing for subsystems (#12007)\n\nIdeally tests should not describe implementation details, but only\nexpected actual output, vs input. This is an attempt for achieving this\nfor our subsystem tests, starting with the collator protocol - where we\nhave 2 implementations. For behavior that has not changed, the tests for\nboth legacy and experimental should be the same.\n\nThis is useful in general, but also becomes more and more important to\nbetter verify AI code.",
-          "timestamp": "2026-06-09T11:50:53Z",
-          "tree_id": "fa80c7e6ebe6dcf8b9fdbbf0815b195ff780099b",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/104e66f7114ea3322187b4b93255bb9f3f4d5005"
-        },
-        "date": 1781021470926,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.304343200600002,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.14182760196666666,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-recovery",
             "value": 10.957879550299998,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "11329616+Klapeyron@users.noreply.github.com",
+            "name": "Tomasz",
+            "username": "Klapeyron"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "d45d52119e2cb7b7b4a93c9e7af313dfc31ce82a",
+          "message": "fix(sc-consensus-babe): keep the seal on headers used for equivocation reports (#13693)\n\n# Description\n\nFixes #13331.\n\nSince #9147, BABE equivocation detection runs in\n`BabeBlockImport::check_inherents_and_equivocations`, after\n`BabeVerifier::verify` has moved the seal from `block.header` into\n`block.post_digests`. The header kept for detection, and so both headers\nof every `EquivocationProof`, have no seal.\n`sp_consensus_babe::check_equivocation_proof` pops the last digest item\nas the seal, so every `report_equivocation_unsigned` fails with\n`InvalidEquivocationProof` and BABE equivocations cannot be punished.\n\nThis builds the proof from `block.post_header()`, the header as the\nblock is stored.\n\nAn alternative fix is open in #13500, but it has been blocked on the CLA\nsince October.\n\n## Integration\n\nNo API changes and no runtime change. Nodes with this fix submit BABE\nequivocation reports that the runtime accepts. Equivocations detected\nbefore upgrading the node are not resubmitted.\n\n## Review Notes\n\nThe functional change is one line in\n`check_inherents_and_equivocations`:\n\n```diff\n+\t\tlet header = block.post_header();\n \t\tif let Err(err) = self\n-\t\t\t.check_and_report_equivocation(slot_now, slot, &block.header, &author, &block.origin)\n+\t\t\t.check_and_report_equivocation(slot_now, slot, &header, &author, &block.origin)\n```\n\n`equivocation_detection_keeps_the_sealed_header` imports a block through\n`BabeBlockImport` and reads back, through\n`sc_consensus_slots::check_equivocation`, the header import kept for\nthat slot. It must equal the block stored by the client, seal included.\nWithout the fix the kept header has no seal and the test fails.\n\nThis also affects `stable2609`; a backport would be appreciated.\n\n# Checklist\n\n* [x] My PR includes a detailed description as outlined in the\n\"Description\" and its two subsections above.\n* [ ] My PR follows the [labeling\nrequirements](https://github.com/paritytech/polkadot-sdk/blob/master/docs/contributor/CONTRIBUTING.md#Process)\nof this project (at minimum one label for `T` required)\n    * External contributors: Use `/cmd label <label-name>` to add labels\n* [ ] I have made corresponding changes to the documentation (if\napplicable)\n* [x] I have added tests that prove my fix is effective or that my\nfeature works (if applicable)\n\n---------\n\nSigned-off-by: Tomasz Bartos <tomasz.bartos@shielded.io>",
+          "timestamp": "2026-12-08T08:31:29Z",
+          "tree_id": "9e527ae08d56ade8b79b270e37373b26da7d826a",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/d45d52119e2cb7b7b4a93c9e7af313dfc31ce82a"
+        },
+        "date": 1796724451487,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.1299794136,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 10.887692586866667,
             "unit": "seconds"
           }
         ]
