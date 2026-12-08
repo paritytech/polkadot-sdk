@@ -325,8 +325,7 @@ pub(crate) async fn drive<H, T, S>(
 					rounds.push(round(source, head, wants));
 				}
 			},
-			// A gap that fails here is fetched again by its source's next round.
-			_ = gap_fetches.select_next_some() => {},
+			() = gap_fetches.select_next_some() => {},
 		}
 	}
 }
