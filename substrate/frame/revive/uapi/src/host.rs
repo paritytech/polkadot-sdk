@@ -12,7 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 use crate::{CallFlags, Result, ReturnFlags, StorageFlags};
-use pallet_revive_proc_macro::unstable_hostfn;
 
 #[cfg(target_arch = "riscv64")]
 mod riscv64;
@@ -89,11 +88,12 @@ pub trait HostFn: private::Sealed {
 	/// - `flags`: See [`CallFlags`] for a documentation of the supported flags.
 	/// - `callee`: The address of the callee. Should be decodable as an `T::AccountId`. Traps
 	///   otherwise.
-	/// - `ref_time_limit`: how much *ref_time* Weight to devote to the execution.
-	/// - `proof_size_limit`: how much *proof_size* Weight to devote to the execution.
-	/// - `deposit`: The storage deposit limit for instantiation. Passing `None` means setting no
-	///   specific limit for the call, which implies storage usage up to the limit of the parent
-	///   call.
+	/// - `ref_time_limit`: how much *ref_time* Weight to devote to the execution, capped at the
+	///   callee's share under the EIP-150 63/64 rule.
+	/// - `proof_size_limit`: how much *proof_size* Weight to devote to the execution, capped at the
+	///   callee's share under the EIP-150 63/64 rule.
+	/// - `deposit`: The storage deposit limit for the call. The callee gets the smaller of this
+	///   limit and 63/64 of the storage deposit the caller has left.
 	/// - `value`: The value to transfer into the contract.
 	/// - `input`: The input data buffer used to call the contract.
 	/// - `output`: A reference to the output data buffer to write the call output buffer. If `None`
@@ -114,6 +114,28 @@ pub trait HostFn: private::Sealed {
 		ref_time_limit: u64,
 		proof_size_limit: u64,
 		deposit: &[u8; 32],
+		value: &[u8; 32],
+		input_data: &[u8],
+		output: Option<&mut &mut [u8]>,
+	) -> Result;
+
+	/// Same as [HostFn::call] but receives the one-dimensional EVM gas argument.
+	///
+	/// A call shaped like Solidity's `transfer` or `send` (value with a gas of 0, or no value with
+	/// a gas of 2300) gets a call stipend: enough weight to run 2300 gas worth of EVM opcodes and
+	/// emit one event. It also limits the callee to what the stipend pays for on Ethereum: the
+	/// callee, and any contract it calls, cannot write persistent storage, transfer value, or
+	/// create or terminate a contract. Such an operation is denied with an out-of-gas error,
+	/// matching how it fails on Ethereum. Transient storage still works.
+	///
+	/// Any other call that transfers value, and a [`CallFlags::READ_ONLY`] call with a gas of 2300,
+	/// also get the stipend, but the above limits do not apply.
+	///
+	/// If gas is `u64::MAX`, the call sets no gas limit of its own.
+	fn call_evm(
+		flags: CallFlags,
+		callee: &[u8; 20],
+		gas: u64,
 		value: &[u8; 32],
 		input_data: &[u8],
 		output: Option<&mut &mut [u8]>,
@@ -180,11 +202,12 @@ pub trait HostFn: private::Sealed {
 	/// - `flags`: See [`CallFlags`] for a documentation of the supported flags.
 	/// - `address`: The address of the code to be executed. Should be decodable as an
 	///   `T::AccountId`. Traps otherwise.
-	/// - `ref_time_limit`: how much *ref_time* Weight to devote to the execution.
-	/// - `proof_size_limit`: how much *proof_size* Weight to devote to the execution.
-	/// - `deposit_limit`: The storage deposit limit for delegate call. Passing `None` means setting
-	///   no specific limit for the call, which implies storage usage up to the limit of the parent
-	///   call.
+	/// - `ref_time_limit`: how much *ref_time* Weight to devote to the execution, capped at the
+	///   callee's share under the EIP-150 63/64 rule.
+	/// - `proof_size_limit`: how much *proof_size* Weight to devote to the execution, capped at the
+	///   callee's share under the EIP-150 63/64 rule.
+	/// - `deposit_limit`: The storage deposit limit for the delegate call. The call gets the
+	///   smaller of this limit and 63/64 of the storage deposit the caller has left.
 	/// - `input`: The input data buffer used to call the contract.
 	/// - `output`: A reference to the output data buffer to write the call output buffer. If `None`
 	///   is provided then the output buffer is not copied.
@@ -207,19 +230,40 @@ pub trait HostFn: private::Sealed {
 		output: Option<&mut &mut [u8]>,
 	) -> Result;
 
-	/// Deposit a contract event with the data buffer and optional list of topics. There is a limit
-	/// on the maximum number of topics specified by `event_topics`.
+	/// Same as [HostFn::delegate_call] but receives the one-dimensional EVM gas argument.
 	///
-	/// There should not be any duplicates in `topics`.
+	/// With a gas of 2300, the delegate call gets the call stipend and its limits, as described in
+	/// [HostFn::call_evm].
+	///
+	/// If gas is `u64::MAX`, the call sets no gas limit of its own.
+	fn delegate_call_evm(
+		flags: CallFlags,
+		address: &[u8; 20],
+		gas: u64,
+		input_data: &[u8],
+		output: Option<&mut &mut [u8]>,
+	) -> Result;
+
+	/// Deposit a contract event with the data buffer and optional list of topics.
 	///
 	/// # Parameters
 	///
-	/// - `topics`: The topics list. It can't contain duplicates.
+	/// - `topics`: At most 4 topics (`NUM_EVENT_TOPICS`).
+	/// - `data`: At most 64 KiB (`EVENT_BYTES`).
+	///
+	/// # Traps
+	///
+	/// Fails the calling frame if either bound is exceeded. Inside an Ethereum transaction
+	/// (`eth_transact`, `eth_substrate_call` and their dry runs) it also fails the frame if the
+	/// event would take the transaction's receipt logs past 2 MiB (`MAX_RECEIPT_LOGS_BYTES`). That
+	/// depends on the logs the transaction already kept, from any contract or mirrored by the
+	/// runtime, not only on this call's arguments. The caller can handle the failure. The receipt
+	/// limit does not apply outside an Ethereum transaction, such as under `Revive::call`.
 	fn deposit_event(topics: &[[u8; 32]], data: &[u8]);
 
 	/// Retrieve the value under the given key from storage.
 	///
-	/// The key length must not exceed the maximum defined by the contracts module parameter.
+	/// The key length must not exceed the maximum defined by the `pallet-revive` parameter.
 	///
 	/// # Parameters
 	/// - `key`: The storage key.
@@ -288,11 +332,12 @@ pub trait HostFn: private::Sealed {
 	///
 	/// # Parameters
 	///
-	/// - `ref_time_limit`: how much *ref_time* Weight to devote to the execution.
-	/// - `proof_size_limit`: how much *proof_size* Weight to devote to the execution.
-	/// - `deposit`: The storage deposit limit for instantiation. Passing `None` means setting no
-	///   specific limit for the call, which implies storage usage up to the limit of the parent
-	///   call.
+	/// - `ref_time_limit`: how much *ref_time* Weight to devote to the execution, capped at the
+	///   callee's share under the EIP-150 63/64 rule.
+	/// - `proof_size_limit`: how much *proof_size* Weight to devote to the execution, capped at the
+	///   callee's share under the EIP-150 63/64 rule.
+	/// - `deposit`: The storage deposit limit for instantiation. The instantiation gets the smaller
+	///   of this limit and 63/64 of the storage deposit the caller has left.
 	/// - `value`: The value to transfer into the contract.
 	/// - `input`: The code hash and constructor input data buffer. The first 32 bytes are the code
 	///   hash of the code to be instantiated. The remaining bytes are the constructor call data.
@@ -355,8 +400,11 @@ pub trait HostFn: private::Sealed {
 
 	/// Set the value at the given key in the contract storage.
 	///
-	/// The key and value lengths must not exceed the maximums defined by the contracts module
+	/// The key and value lengths must not exceed the maximums defined by the `pallet-revive`
 	/// parameters.
+	///
+	/// Persistent writes trap in the callee of a `transfer`, `send` or any call with that shape,
+	/// and in any contract that callee calls. Transient writes still work.
 	///
 	/// # Parameters
 	///
@@ -368,21 +416,37 @@ pub trait HostFn: private::Sealed {
 	/// Returns the size of the pre-existing value at the specified key if any.
 	fn set_storage(flags: StorageFlags, key: &[u8], value: &[u8]) -> Option<u32>;
 
+	/// Sets the storage entry for a fixed 256‑bit key with a fixed 256‑bit value.
+	///
+	/// If the provided 32‑byte value is all zeros then the key is cleared (i.e. deleted),
+	/// mimicking Ethereum’s SSTORE behavior.
+	///
+	/// Persistent writes trap in the callee of a `transfer`, `send` or any call with that shape,
+	/// and in any contract that callee calls. Transient writes still work.
+	///
+	/// # Parameters
+	/// - `key`: The fixed 256‑bit storage key (32 bytes).
+	/// - `value`: The fixed 256‑bit storage value (32 bytes).
+	///
+	/// # Return
+	/// Returns the size (in bytes) of the pre‑existing value at the specified key, if any.
+	fn set_storage_or_clear(flags: StorageFlags, key: &[u8; 32], value: &[u8; 32]) -> Option<u32>;
+
+	/// Retrieves the storage entry for a fixed 256‑bit key.
+	///
+	/// If the key does not exist, the output buffer is filled with 32 zero bytes.
+	///
+	/// # Parameters
+	/// - `key`: The fixed 256‑bit storage key (32 bytes).
+	/// - `output`: A mutable output buffer (32 bytes) where the storage entry is written.
+	fn get_storage_or_zero(flags: StorageFlags, key: &[u8; 32], output: &mut [u8; 32]);
+
 	/// Stores the value transferred along with this call/instantiate into the supplied buffer.
 	///
 	/// # Parameters
 	///
 	/// - `output`: A reference to the output data buffer to write the transferred value.
 	fn value_transferred(output: &mut [u8; 32]);
-
-	/// Stores the price for the specified amount of gas into the supplied buffer.
-	///
-	/// # Parameters
-	///
-	/// - `ref_time_limit`: The *ref_time* Weight limit to query the price for.
-	/// - `proof_size_limit`: The *proof_size* Weight limit to query the price for.
-	/// - `output`: A reference to the output data buffer to write the price.
-	fn weight_to_fee(ref_time_limit: u64, proof_size_limit: u64, output: &mut [u8; 32]);
 
 	/// Returns the size of the returned data of the last contract call or instantiation.
 	fn return_data_size() -> u64;
@@ -394,8 +458,8 @@ pub trait HostFn: private::Sealed {
 	/// - `offset`: Byte offset into the returned data
 	fn return_data_copy(output: &mut &mut [u8], offset: u32);
 
-	/// Returns the amount of ref_time left.
-	fn ref_time_left() -> u64;
+	/// Returns the amount of ethereum gas left.
+	fn gas_left() -> u64;
 
 	/// Stores the current block author of into the supplied buffer.
 	///
@@ -411,252 +475,17 @@ pub trait HostFn: private::Sealed {
 	/// - `output`: A reference to the output data buffer to write the block number.
 	fn block_number(output: &mut [u8; 32]);
 
-	/// Retrieve the account id for a specified address.
-	///
-	/// # Parameters
-	///
-	/// - `addr`: A `H160` address.
-	/// - `output`: A reference to the output data buffer to write the account id.
-	///
-	/// # Note
-	///
-	/// If no mapping exists for `addr`, the fallback account id will be returned.
-	#[unstable_hostfn]
-	fn to_account_id(addr: &[u8; 20], output: &mut [u8]);
-
 	/// Stores the block hash of the given block number into the supplied buffer.
 	///
 	/// # Parameters
 	///
 	/// - `block_number`: A reference to the block number buffer.
 	/// - `output`: A reference to the output data buffer to write the block number.
-	#[unstable_hostfn]
 	fn block_hash(block_number: &[u8; 32], output: &mut [u8; 32]);
 
-	/// Call into the chain extension provided by the chain if any.
-	///
-	/// Handling of the input values is up to the specific chain extension and so is the
-	/// return value. The extension can decide to use the inputs as primitive inputs or as
-	/// in/out arguments by interpreting them as pointers. Any caller of this function
-	/// must therefore coordinate with the chain that it targets.
-	///
-	/// # Note
-	///
-	/// If no chain extension exists the contract will trap with the `NoChainExtension`
-	/// module error.
-	///
-	/// # Parameters
-	///
-	/// - `func_id`: The function id of the chain extension.
-	/// - `input`: The input data buffer.
-	/// - `output`: A reference to the output data buffer to write the call output buffer. If `None`
-	///   is provided then the output buffer is not copied.
-	///
-	/// # Return
-	///
-	/// The chain extension returned value, if executed successfully.
-	#[unstable_hostfn]
-	fn call_chain_extension(func_id: u32, input: &[u8], output: Option<&mut &mut [u8]>) -> u32;
-
-	/// Call some dispatchable of the runtime.
-	///
-	/// # Parameters
-	///
-	/// - `call`: The call data.
-	///
-	/// # Return
-	///
-	/// Returns `Error::Success` when the dispatchable was successfully executed and
-	/// returned `Ok`. When the dispatchable was executed but returned an error
-	/// `Error::CallRuntimeFailed` is returned. The full error is not
-	/// provided because it is not guaranteed to be stable.
-	///
-	/// # Comparison with `ChainExtension`
-	///
-	/// Just as a chain extension this API allows the runtime to extend the functionality
-	/// of contracts. While making use of this function is generally easier it cannot be
-	/// used in all cases. Consider writing a chain extension if you need to do perform
-	/// one of the following tasks:
-	///
-	/// - Return data.
-	/// - Provide functionality **exclusively** to contracts.
-	/// - Provide custom weights.
-	/// - Avoid the need to keep the `Call` data structure stable.
-	#[unstable_hostfn]
-	fn call_runtime(call: &[u8]) -> Result;
-
-	/// Checks whether the caller of the current contract is the origin of the whole call stack.
-	///
-	/// Prefer this over [`is_contract()`][`Self::is_contract`] when checking whether your contract
-	/// is being called by a contract or a plain account. The reason is that it performs better
-	/// since it does not need to do any storage lookups.
-	///
-	/// # Return
-	///
-	/// A return value of `true` indicates that this contract is being called by a plain account
-	/// and `false` indicates that the caller is another contract.
-	#[unstable_hostfn]
-	fn caller_is_origin() -> bool;
-
-	/// Checks whether the caller of the current contract is root.
-	///
-	/// Note that only the origin of the call stack can be root. Hence this function returning
-	/// `true` implies that the contract is being called by the origin.
-	///
-	/// A return value of `true` indicates that this contract is being called by a root origin,
-	/// and `false` indicates that the caller is a signed origin.
-	#[unstable_hostfn]
-	fn caller_is_root() -> bool;
-
-	/// Clear the value at the given key in the contract storage.
-	///
-	/// # Parameters
-	///
-	/// - `key`: The storage key.
-	///
-	/// # Return
-	///
-	/// Returns the size of the pre-existing value at the specified key if any.
-	#[unstable_hostfn]
-	fn clear_storage(flags: StorageFlags, key: &[u8]) -> Option<u32>;
-
-	/// Checks whether there is a value stored under the given key.
-	///
-	/// The key length must not exceed the maximum defined by the contracts module parameter.
-	///
-	/// # Parameters
-	/// - `key`: The storage key.
-	///
-	/// # Return
-	///
-	/// Returns the size of the pre-existing value at the specified key if any.
-	#[unstable_hostfn]
-	fn contains_storage(flags: StorageFlags, key: &[u8]) -> Option<u32>;
-
-	/// Calculates Ethereum address from the ECDSA compressed public key and stores
-	/// it into the supplied buffer.
-	///
-	/// # Parameters
-	///
-	/// - `pubkey`: The public key bytes.
-	/// - `output`: A reference to the output data buffer to write the address.
-	///
-	/// # Errors
-	///
-	/// - [EcdsaRecoveryFailed][`crate::ReturnErrorCode::EcdsaRecoveryFailed]
-	#[unstable_hostfn]
-	fn ecdsa_to_eth_address(pubkey: &[u8; 33], output: &mut [u8; 20]) -> Result;
-
-	/// Computes the blake2_256 32-bit hash on the given input buffer.
-	///
-	/// - The `input` and `output` buffer may overlap.
-	/// - The output buffer is expected to hold at least 32 bits.
-	/// - It is the callers responsibility to provide an output buffer that is large enough to hold
-	///   the expected amount of bytes returned by the hash function.
-	///
-	/// # Parameters
-	///											*/
-	/// - `input`: The input data buffer.
-	/// - `output`: The output buffer to write the hash result to.
-	#[unstable_hostfn]
-	fn hash_blake2_256(input: &[u8], output: &mut [u8; 32]);
-
-	/// Computes the blake2_128 16-bit hash on the given input buffer.
-	///
-	/// - The `input` and `output` buffer may overlap.
-	/// - The output buffer is expected to hold at least 16 bits.
-	/// - It is the callers responsibility to provide an output buffer that is large enough to hold
-	///   the expected amount of bytes returned by the hash function.
-	/// # Parameters
-	///
-	/// - `input`: The input data buffer.
-	/// - `output`: The output buffer to write the hash result to.
-	#[unstable_hostfn]
-	fn hash_blake2_128(input: &[u8], output: &mut [u8; 16]);
-
-	/// Checks whether a specified address belongs to a contract.
-	///
-	/// # Parameters
-	///
-	/// - `address`: The address to check
-	///
-	/// # Return
-	///
-	/// Returns `true` if the address belongs to a contract.
-	#[unstable_hostfn]
-	fn is_contract(address: &[u8; 20]) -> bool;
-
-	/// Stores the minimum balance (a.k.a. existential deposit) into the supplied buffer.
-	///
-	/// # Parameters
-	///
-	/// - `output`: A reference to the output data buffer to write the minimum balance.
-	#[unstable_hostfn]
-	fn minimum_balance(output: &mut [u8; 32]);
-
-	/// Retrieve the code hash of the currently executing contract.
-	///
-	/// # Parameters
-	///
-	/// - `output`: A reference to the output data buffer to write the code hash.
-	#[unstable_hostfn]
-	fn own_code_hash(output: &mut [u8; 32]);
-
-	/// Replace the contract code at the specified address with new code.
-	///
-	/// # Note
-	///
-	/// There are a couple of important considerations which must be taken into account when
-	/// using this API:
-	///
-	/// 1. The storage at the code address will remain untouched. This means that contract
-	/// developers must ensure that the storage layout of the new code is compatible with that of
-	/// the old code.
-	///
-	/// 2. Contracts using this API can't be assumed as having deterministic addresses. Said another
-	/// way, when using this API you lose the guarantee that an address always identifies a specific
-	/// code hash.
-	///
-	/// 3. If a contract calls into itself after changing its code the new call would use
-	/// the new code. However, if the original caller panics after returning from the sub call it
-	/// would revert the changes made by [`set_code_hash()`][`Self::set_code_hash`] and the next
-	/// caller would use the old code.
-	///
-	/// # Parameters
-	///
-	/// - `code_hash`: The hash of the new code. Should be decodable as an `T::Hash`. Traps
-	///   otherwise.
-	///
-	/// # Panics
-	///
-	/// Panics if there is no code on-chain with the specified hash.
-	#[unstable_hostfn]
-	fn set_code_hash(code_hash: &[u8; 32]);
-
-	/// Verify a sr25519 signature
-	///
-	/// # Parameters
-	///
-	/// - `signature`: The signature bytes.
-	/// - `message`: The message bytes.
-	///
-	/// # Errors
-	///
-	/// - [Sr25519VerifyFailed][`crate::ReturnErrorCode::Sr25519VerifyFailed]
-	#[unstable_hostfn]
-	fn sr25519_verify(signature: &[u8; 64], message: &[u8], pub_key: &[u8; 32]) -> Result;
-
-	/// Retrieve and remove the value under the given key from storage.
-	///
-	/// # Parameters
-	/// - `key`: The storage key.
-	/// - `output`: A reference to the output data buffer to write the storage entry.
-	///
-	/// # Errors
-	///
-	/// [KeyNotFound][`crate::ReturnErrorCode::KeyNotFound]
-	#[unstable_hostfn]
-	fn take_storage(flags: StorageFlags, key: &[u8], output: &mut &mut [u8]) -> Result;
+	/// Reverts the execution and cedes all supplied gas,
+	/// akin to the `INVALID` EVM opcode.
+	fn consume_all_gas() -> !;
 
 	/// Remove the calling account and transfer remaining **free** balance.
 	///
@@ -673,54 +502,9 @@ pub trait HostFn: private::Sealed {
 	/// - The contract is live i.e is already on the call stack.
 	/// - Failed to send the balance to the beneficiary.
 	/// - The deletion queue is full.
-	#[unstable_hostfn]
+	/// - The contract is the callee of a `transfer`, `send` or any call with that shape, or a
+	///   contract that callee calls.
 	fn terminate(beneficiary: &[u8; 20]) -> !;
-
-	/// Stores the amount of weight left into the supplied buffer.
-	/// The data is encoded as Weight.
-	///
-	/// If the available space in `output` is less than the size of the value a trap is triggered.
-	///
-	/// # Parameters
-	///
-	/// - `output`: A reference to the output data buffer to write the weight left.
-	#[unstable_hostfn]
-	fn weight_left(output: &mut &mut [u8]);
-
-	/// Execute an XCM program locally, using the contract's address as the origin.
-	/// This is equivalent to dispatching `pallet_xcm::execute` through call_runtime, except that
-	/// the function is called directly instead of being dispatched.
-	///
-	/// # Parameters
-	///
-	/// - `msg`: The message, should be decodable as a [VersionedXcm](https://paritytech.github.io/polkadot-sdk/master/staging_xcm/enum.VersionedXcm.html),
-	///   traps otherwise.
-	/// - `output`: A reference to the output data buffer to write the [Outcome](https://paritytech.github.io/polkadot-sdk/master/staging_xcm/v3/enum.Outcome.html)
-	///
-	/// # Return
-	///
-	/// Returns `Error::Success` when the XCM execution attempt is successful. When the XCM
-	/// execution fails, `ReturnCode::XcmExecutionFailed` is returned
-	#[unstable_hostfn]
-	fn xcm_execute(msg: &[u8]) -> Result;
-
-	/// Send an XCM program from the contract to the specified destination.
-	/// This is equivalent to dispatching `pallet_xcm::send` through `call_runtime`, except that
-	/// the function is called directly instead of being dispatched.
-	///
-	/// # Parameters
-	///
-	/// - `dest`: The XCM destination, should be decodable as [VersionedLocation](https://paritytech.github.io/polkadot-sdk/master/staging_xcm/enum.VersionedLocation.html),
-	///   traps otherwise.
-	/// - `msg`: The message, should be decodable as a [VersionedXcm](https://paritytech.github.io/polkadot-sdk/master/staging_xcm/enum.VersionedXcm.html),
-	///   traps otherwise.
-	///
-	/// # Return
-	///
-	/// Returns `ReturnCode::Success` when the message was successfully sent. When the XCM
-	/// execution fails, `ReturnErrorCode::XcmSendFailed` is returned.
-	#[unstable_hostfn]
-	fn xcm_send(dest: &[u8], msg: &[u8], output: &mut [u8; 32]) -> Result;
 }
 
 mod private {

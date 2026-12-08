@@ -29,7 +29,6 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 	///
 	/// Note: it's possible only to lock the setting, but not to unlock it after.
 
-	///
 	/// - `origin`: The origin of the transaction, representing the account attempting to lock the
 	///   collection.
 	/// - `collection`: The identifier of the collection to be locked.
@@ -147,6 +146,11 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 
 		ItemConfigOf::<T, I>::try_mutate(collection, item, |maybe_config| {
 			let config = maybe_config.as_mut().ok_or(Error::<T, I>::UnknownItem)?;
+
+			let lock_metadata =
+				lock_metadata && config.is_setting_enabled(ItemSetting::UnlockedMetadata);
+			let lock_attributes =
+				lock_attributes && config.is_setting_enabled(ItemSetting::UnlockedAttributes);
 
 			if lock_metadata {
 				config.disable_setting(ItemSetting::UnlockedMetadata);

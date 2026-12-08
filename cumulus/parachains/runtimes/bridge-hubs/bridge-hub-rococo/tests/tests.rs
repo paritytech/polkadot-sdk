@@ -18,7 +18,7 @@
 
 use bp_polkadot_core::Signature;
 use bridge_hub_rococo_runtime::{
-	bridge_common_config, bridge_to_bulletin_config, bridge_to_westend_config,
+	bridge_common_config, bridge_to_westend_config,
 	xcm_config::{RelayNetwork, TokenLocation, XcmConfig},
 	AllPalletsWithoutSystem, Block, BridgeRejectObsoleteHeadersAndMessages, Executive,
 	ExistentialDeposit, ParachainSystem, PolkadotXcm, Runtime, RuntimeCall, RuntimeEvent,
@@ -43,7 +43,6 @@ use xcm::latest::{prelude::*, ROCOCO_GENESIS_HASH, WESTEND_GENESIS_HASH};
 use xcm_runtime_apis::conversions::LocationToAccountHelper;
 
 parameter_types! {
-	pub CheckingAccount: AccountId = PolkadotXcm::check_account();
 	pub Governance: GovernanceOrigin<RuntimeOrigin> = GovernanceOrigin::Location(Location::parent());
 }
 
@@ -53,15 +52,18 @@ fn construct_extrinsic(
 ) -> UncheckedExtrinsic {
 	let account_id = AccountId32::from(sender.public());
 	let tx_ext: TxExtension = (
-		frame_system::CheckNonZeroSender::<Runtime>::new(),
-		frame_system::CheckSpecVersion::<Runtime>::new(),
-		frame_system::CheckTxVersion::<Runtime>::new(),
-		frame_system::CheckGenesis::<Runtime>::new(),
-		frame_system::CheckEra::<Runtime>::from(Era::immortal()),
-		frame_system::CheckNonce::<Runtime>::from(
-			frame_system::Pallet::<Runtime>::account(&account_id).nonce,
+		(
+			frame_system::AuthorizeCall::<Runtime>::new(),
+			frame_system::CheckNonZeroSender::<Runtime>::new(),
+			frame_system::CheckSpecVersion::<Runtime>::new(),
+			frame_system::CheckTxVersion::<Runtime>::new(),
+			frame_system::CheckGenesis::<Runtime>::new(),
+			frame_system::CheckEra::<Runtime>::from(Era::immortal()),
+			frame_system::CheckNonce::<Runtime>::from(
+				frame_system::Pallet::<Runtime>::account(&account_id).nonce,
+			),
+			frame_system::CheckWeight::<Runtime>::new(),
 		),
-		frame_system::CheckWeight::<Runtime>::new(),
 		pallet_transaction_payment::ChargeTransactionPayment::<Runtime>::from(0),
 		BridgeRejectObsoleteHeadersAndMessages::default(),
 		(bridge_to_westend_config::OnBridgeHubRococoRefundBridgeHubWestendMessages::default(),),
@@ -107,7 +109,7 @@ bridge_hub_test_utils::test_cases::include_teleports_for_native_asset_works!(
 	Runtime,
 	AllPalletsWithoutSystem,
 	XcmConfig,
-	CheckingAccount,
+	(),
 	WeightToFee,
 	ParachainSystem,
 	collator_session_keys(),
@@ -137,17 +139,15 @@ mod bridge_hub_westend_tests {
 		BridgeHubWestendLocation, WestendGlobalConsensusNetwork,
 		WithBridgeHubWestendMessagesInstance, XcmOverBridgeHubWestendInstance,
 	};
+	use cumulus_primitives_core::UpwardMessageSender;
 
 	// Random para id of sibling chain used in tests.
 	pub const SIBLING_PARACHAIN_ID: u32 = 2053;
-	// Random para id of sibling chain used in tests.
-	pub const SIBLING_SYSTEM_PARACHAIN_ID: u32 = 1008;
 	// Random para id of bridged chain from different global consensus used in tests.
 	pub const BRIDGED_LOCATION_PARACHAIN_ID: u32 = 1075;
 
 	parameter_types! {
 		pub SiblingParachainLocation: Location = Location::new(1, [Parachain(SIBLING_PARACHAIN_ID)]);
-		pub SiblingSystemParachainLocation: Location = Location::new(1, [Parachain(SIBLING_SYSTEM_PARACHAIN_ID)]);
 		pub BridgedUniversalLocation: InteriorLocation = [GlobalConsensus(WestendGlobalConsensusNetwork::get()), Parachain(BRIDGED_LOCATION_PARACHAIN_ID)].into();
 	}
 
@@ -163,7 +163,7 @@ mod bridge_hub_westend_tests {
 
 	#[test]
 	fn initialize_bridge_by_governance_works() {
-		// for RococoBulletin finality
+		// for Westend finality
 		bridge_hub_test_utils::test_cases::initialize_bridge_by_governance_works::<
 			Runtime,
 			BridgeGrandpaWestendInstance,
@@ -316,6 +316,7 @@ mod bridge_hub_westend_tests {
 			Runtime,
 			XcmConfig,
 			WithBridgeHubWestendMessagesInstance,
+			bridge_hub_rococo_runtime::xcm_config::LocationToAccountId,
 		>(
 			collator_session_keys(),
 			bp_bridge_hub_rococo::BRIDGE_HUB_ROCOCO_PARACHAIN_ID,
@@ -383,7 +384,7 @@ mod bridge_hub_westend_tests {
 					_ => None,
 				}
 			}),
-			|| (),
+			|| <ParachainSystem as UpwardMessageSender>::ensure_successful_delivery(),
 		)
 	}
 
@@ -513,227 +514,6 @@ mod bridge_hub_westend_tests {
 				"Estimate fee for `single message confirmation` for runtime: {:?}",
 				<Runtime as frame_system::Config>::Version::get()
 			),
-		)
-	}
-}
-
-mod bridge_hub_bulletin_tests {
-	use super::*;
-	use bp_messages::LegacyLaneId;
-	use bridge_common_config::BridgeGrandpaRococoBulletinInstance;
-	use bridge_hub_rococo_runtime::{
-		bridge_common_config::RelayersForLegacyLaneIdsMessagesInstance,
-		xcm_config::LocationToAccountId,
-	};
-	use bridge_hub_test_utils::test_cases::from_grandpa_chain;
-	use bridge_to_bulletin_config::{
-		RococoBulletinGlobalConsensusNetwork, RococoBulletinGlobalConsensusNetworkLocation,
-		WithRococoBulletinMessagesInstance, XcmOverPolkadotBulletinInstance,
-	};
-
-	// Random para id of sibling chain used in tests.
-	pub const SIBLING_PEOPLE_PARACHAIN_ID: u32 =
-		rococo_runtime_constants::system_parachain::PEOPLE_ID;
-
-	parameter_types! {
-																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																					pub SiblingPeopleParachainLocation: Location = Location::new(1, [Parachain(SIBLING_PEOPLE_PARACHAIN_ID)]);
-																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																					pub BridgedBulletinLocation: InteriorLocation = [GlobalConsensus(RococoBulletinGlobalConsensusNetwork::get())].into();
-	}
-
-	// Runtime from tests PoV
-	type RuntimeTestsAdapter = from_grandpa_chain::WithRemoteGrandpaChainHelperAdapter<
-		Runtime,
-		AllPalletsWithoutSystem,
-		BridgeGrandpaRococoBulletinInstance,
-		WithRococoBulletinMessagesInstance,
-		RelayersForLegacyLaneIdsMessagesInstance,
-	>;
-
-	#[test]
-	fn initialize_bridge_by_governance_works() {
-		// for Bulletin finality
-		bridge_hub_test_utils::test_cases::initialize_bridge_by_governance_works::<
-			Runtime,
-			BridgeGrandpaRococoBulletinInstance,
-		>(
-			collator_session_keys(),
-			bp_bridge_hub_rococo::BRIDGE_HUB_ROCOCO_PARACHAIN_ID,
-			Governance::get(),
-		)
-	}
-
-	#[test]
-	fn change_bridge_grandpa_pallet_mode_by_governance_works() {
-		// for Bulletin finality
-		bridge_hub_test_utils::test_cases::change_bridge_grandpa_pallet_mode_by_governance_works::<
-			Runtime,
-			BridgeGrandpaRococoBulletinInstance,
-		>(
-			collator_session_keys(),
-			bp_bridge_hub_rococo::BRIDGE_HUB_ROCOCO_PARACHAIN_ID,
-			Governance::get(),
-		)
-	}
-
-	#[test]
-	fn change_bridge_messages_pallet_mode_by_governance_works() {
-		// for Bulletin finality
-		bridge_hub_test_utils::test_cases::change_bridge_messages_pallet_mode_by_governance_works::<
-			Runtime,
-			WithRococoBulletinMessagesInstance,
-		>(
-			collator_session_keys(),
-			bp_bridge_hub_rococo::BRIDGE_HUB_ROCOCO_PARACHAIN_ID,
-			Governance::get(),
-		)
-	}
-
-	#[test]
-	fn handle_export_message_from_system_parachain_add_to_outbound_queue_works() {
-		// for Bulletin
-		bridge_hub_test_utils::test_cases::handle_export_message_from_system_parachain_to_outbound_queue_works::<
-			Runtime,
-			XcmConfig,
-			WithRococoBulletinMessagesInstance,
-		>(
-			collator_session_keys(),
-			bp_bridge_hub_rococo::BRIDGE_HUB_ROCOCO_PARACHAIN_ID,
-			SIBLING_PEOPLE_PARACHAIN_ID,
-			Box::new(|runtime_event_encoded: Vec<u8>| {
-				match RuntimeEvent::decode(&mut &runtime_event_encoded[..]) {
-					Ok(RuntimeEvent::BridgePolkadotBulletinMessages(event)) => Some(event),
-					_ => None,
-				}
-			}),
-			|| ExportMessage {
-				network: RococoBulletinGlobalConsensusNetwork::get(),
-				destination: Here,
-				xcm: Xcm(vec![]),
-			},
-			Some((TokenLocation::get(), ExistentialDeposit::get()).into()),
-			None,
-			|| {
-				PolkadotXcm::force_xcm_version(RuntimeOrigin::root(), Box::new(RococoBulletinGlobalConsensusNetworkLocation::get()), XCM_VERSION).expect("version saved!");
-
-				// we need to create lane between RococoPeople and RococoBulletin
-				bridge_hub_test_utils::ensure_opened_bridge::<
-					Runtime,
-					XcmOverPolkadotBulletinInstance,
-					LocationToAccountId,
-					TokenLocation,
-				>(
-					SiblingPeopleParachainLocation::get(),
-					BridgedBulletinLocation::get(),
-					false,
-					|locations, _fee| {
-						bridge_hub_test_utils::open_bridge_with_storage::<
-							Runtime,
-							XcmOverPolkadotBulletinInstance
-						>(locations, LegacyLaneId([0, 0, 0, 0]))
-					}
-				).1
-			},
-		)
-	}
-
-	#[test]
-	fn message_dispatch_routing_works() {
-		// from Bulletin
-		bridge_hub_test_utils::test_cases::message_dispatch_routing_works::<
-			Runtime,
-			AllPalletsWithoutSystem,
-			XcmConfig,
-			ParachainSystem,
-			WithRococoBulletinMessagesInstance,
-			RelayNetwork,
-			RococoBulletinGlobalConsensusNetwork,
-			ConstU8<2>,
-		>(
-			collator_session_keys(),
-			slot_durations(),
-			bp_bridge_hub_rococo::BRIDGE_HUB_ROCOCO_PARACHAIN_ID,
-			SIBLING_PEOPLE_PARACHAIN_ID,
-			Box::new(|runtime_event_encoded: Vec<u8>| {
-				match RuntimeEvent::decode(&mut &runtime_event_encoded[..]) {
-					Ok(RuntimeEvent::ParachainSystem(event)) => Some(event),
-					_ => None,
-				}
-			}),
-			Box::new(|runtime_event_encoded: Vec<u8>| {
-				match RuntimeEvent::decode(&mut &runtime_event_encoded[..]) {
-					Ok(RuntimeEvent::XcmpQueue(event)) => Some(event),
-					_ => None,
-				}
-			}),
-			|| (),
-		)
-	}
-
-	#[test]
-	fn relayed_incoming_message_works() {
-		// from Bulletin
-		from_grandpa_chain::relayed_incoming_message_works::<RuntimeTestsAdapter>(
-			collator_session_keys(),
-			slot_durations(),
-			bp_bridge_hub_rococo::BRIDGE_HUB_ROCOCO_PARACHAIN_ID,
-			SIBLING_PEOPLE_PARACHAIN_ID,
-			ByGenesis(ROCOCO_GENESIS_HASH),
-			|| {
-				// we need to create lane between RococoPeople and RococoBulletin
-				bridge_hub_test_utils::ensure_opened_bridge::<
-					Runtime,
-					XcmOverPolkadotBulletinInstance,
-					LocationToAccountId,
-					TokenLocation,
-				>(
-					SiblingPeopleParachainLocation::get(),
-					BridgedBulletinLocation::get(),
-					false,
-					|locations, _fee| {
-						bridge_hub_test_utils::open_bridge_with_storage::<
-							Runtime,
-							XcmOverPolkadotBulletinInstance,
-						>(locations, LegacyLaneId([0, 0, 0, 0]))
-					},
-				)
-				.1
-			},
-			construct_and_apply_extrinsic,
-			false,
-		)
-	}
-
-	#[test]
-	fn free_relay_extrinsic_works() {
-		// from Bulletin
-		from_grandpa_chain::free_relay_extrinsic_works::<RuntimeTestsAdapter>(
-			collator_session_keys(),
-			slot_durations(),
-			bp_bridge_hub_rococo::BRIDGE_HUB_ROCOCO_PARACHAIN_ID,
-			SIBLING_PEOPLE_PARACHAIN_ID,
-			ByGenesis(ROCOCO_GENESIS_HASH),
-			|| {
-				// we need to create lane between RococoPeople and RococoBulletin
-				bridge_hub_test_utils::ensure_opened_bridge::<
-					Runtime,
-					XcmOverPolkadotBulletinInstance,
-					LocationToAccountId,
-					TokenLocation,
-				>(
-					SiblingPeopleParachainLocation::get(),
-					BridgedBulletinLocation::get(),
-					false,
-					|locations, _fee| {
-						bridge_hub_test_utils::open_bridge_with_storage::<
-							Runtime,
-							XcmOverPolkadotBulletinInstance,
-						>(locations, LegacyLaneId([0, 0, 0, 0]))
-					},
-				)
-				.1
-			},
-			construct_and_apply_extrinsic,
-			false,
 		)
 	}
 }
@@ -998,5 +778,6 @@ fn xcm_payment_api_works() {
 		RuntimeCall,
 		RuntimeOrigin,
 		Block,
+		WeightToFee,
 	>();
 }

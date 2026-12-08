@@ -59,7 +59,7 @@ use frame_support::traits::{
 use frame_system::Config as SystemConfig;
 use sp_runtime::{
 	traits::{BlockNumberProvider, IdentifyAccount, Saturating, StaticLookup, Verify, Zero},
-	RuntimeDebug,
+	Debug,
 };
 
 pub use pallet::*;
@@ -438,7 +438,7 @@ pub mod pallet {
 		ItemTransferLocked { collection: T::CollectionId, item: T::ItemId },
 		/// An `item` became transferable.
 		ItemTransferUnlocked { collection: T::CollectionId, item: T::ItemId },
-		/// `item` metadata or attributes were locked.
+		/// `item` metadata or attributes were locked. The flags tell what was newly locked.
 		ItemPropertiesLocked {
 			collection: T::CollectionId,
 			item: T::ItemId,
@@ -688,6 +688,8 @@ pub mod pallet {
 		CollectionNotEmpty,
 		/// The witness data should be provided.
 		WitnessRequired,
+		/// The collection deposit could not be fully moved due to a lock or freeze on the owner.
+		IncompleteDepositTransfer,
 	}
 
 	#[pallet::call]
@@ -1090,10 +1092,10 @@ pub mod pallet {
 					if T::Currency::reserve(&details.deposit.account, deposit - old).is_err() {
 						// NOTE: No alterations made to collection_details in this iteration so far,
 						// so this is OK to do.
-						continue
+						continue;
 					}
 				} else {
-					continue
+					continue;
 				}
 				details.deposit.amount = deposit;
 				Item::<T, I>::insert(&collection, &item, &details);
@@ -1177,6 +1179,10 @@ pub mod pallet {
 		///
 		/// Origin must be Signed and the sender should be the Owner of the `collection`.
 		///
+		/// The collection deposit is moved from the current to the new owner. Fails with
+		/// [`Error::IncompleteDepositTransfer`] if a lock or freeze on the current owner blocks
+		/// the full transfer; clear it and retry.
+		///
 		/// - `collection`: The collection whose owner should be changed.
 		/// - `owner`: The new Owner of this collection. They must have called
 		///   `set_accept_ownership` with `collection` in order for this operation to succeed.
@@ -1233,6 +1239,10 @@ pub mod pallet {
 		/// Change the Owner of a collection.
 		///
 		/// Origin must be `ForceOrigin`.
+		///
+		/// The collection deposit is moved from the current to the new owner. Fails with
+		/// [`Error::IncompleteDepositTransfer`] if a lock or freeze on the current owner blocks
+		/// the full transfer; clear it and retry.
 		///
 		/// - `collection`: The identifier of the collection.
 		/// - `owner`: The new Owner of this collection.
@@ -1436,8 +1446,9 @@ pub mod pallet {
 		) -> DispatchResult {
 			let origin = ensure_signed(origin)?;
 			let depositor = match namespace {
-				AttributeNamespace::CollectionOwner =>
-					Self::collection_owner(collection).ok_or(Error::<T, I>::UnknownCollection)?,
+				AttributeNamespace::CollectionOwner => {
+					Self::collection_owner(collection).ok_or(Error::<T, I>::UnknownCollection)?
+				},
 				_ => origin.clone(),
 			};
 			Self::do_set_attribute(origin, collection, maybe_item, namespace, key, value, depositor)

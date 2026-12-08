@@ -280,8 +280,9 @@ impl Decode for Fungibility {
 		match UncheckedFungibility::decode(input)? {
 			UncheckedFungibility::Fungible(a) if a != 0 => Ok(Self::Fungible(a)),
 			UncheckedFungibility::NonFungible(i) => Ok(Self::NonFungible(i)),
-			UncheckedFungibility::Fungible(_) =>
-				Err("Fungible asset of zero amount is not allowed".into()),
+			UncheckedFungibility::Fungible(_) => {
+				Err("Fungible asset of zero amount is not allowed".into())
+			},
 		}
 	}
 }
@@ -569,6 +570,8 @@ impl Decode for Assets {
 	}
 }
 
+/// Fails if an asset can't be converted, or if the converted assets aren't sorted, or an asset id
+/// is repeated, which decoding would reject.
 impl TryFrom<OldAssets> for Assets {
 	type Error = ();
 	fn try_from(old: OldAssets) -> Result<Self, ()> {
@@ -577,7 +580,7 @@ impl TryFrom<OldAssets> for Assets {
 			.into_iter()
 			.map(Asset::try_from)
 			.collect::<Result<Vec<_>, ()>>()?;
-		Ok(Assets(v))
+		Self::from_sorted_and_deduplicated(v)
 	}
 }
 
@@ -600,8 +603,9 @@ impl From<Vec<Asset>> for Assets {
 						(
 							Asset { fun: Fungibility::NonFungible(a_instance), id: a_id },
 							Asset { fun: Fungibility::NonFungible(b_instance), id: b_id },
-						) if a_id == b_id && a_instance == b_instance =>
-							Asset { fun: Fungibility::NonFungible(a_instance), id: a_id },
+						) if a_id == b_id && a_instance == b_instance => {
+							Asset { fun: Fungibility::NonFungible(a_instance), id: a_id }
+						},
 						(to_push, to_remember) => {
 							res.push(to_push);
 							to_remember
@@ -635,7 +639,7 @@ impl Assets {
 	/// `From::<Vec<Asset>>::from` which is infallible.
 	pub fn from_sorted_and_deduplicated(r: Vec<Asset>) -> Result<Self, ()> {
 		if r.is_empty() {
-			return Ok(Self(Vec::new()))
+			return Ok(Self(Vec::new()));
 		}
 		r.iter().skip(1).try_fold(&r[0], |a, b| -> Result<&Asset, ()> {
 			if a.id < b.id || a < b && (a.is_non_fungible(None) || b.is_non_fungible(None)) {
@@ -677,11 +681,13 @@ impl Assets {
 			match (&a.fun, &mut asset.fun) {
 				(Fungibility::Fungible(amount), Fungibility::Fungible(balance)) => {
 					*balance = balance.saturating_add(*amount);
-					return
+					return;
 				},
 				(Fungibility::NonFungible(inst1), Fungibility::NonFungible(inst2))
 					if inst1 == inst2 =>
-					return,
+				{
+					return
+				},
 				_ => (),
 			}
 		}
@@ -791,8 +797,9 @@ impl TryFrom<OldWildAsset> for WildAsset {
 		Ok(match old {
 			AllOf { id, fun } => Self::AllOf { id: id.try_into()?, fun: fun.try_into()? },
 			All => Self::All,
-			AllOfCounted { id, fun, count } =>
-				Self::AllOfCounted { id: id.try_into()?, fun: fun.try_into()?, count },
+			AllOfCounted { id, fun, count } => {
+				Self::AllOfCounted { id: id.try_into()?, fun: fun.try_into()?, count }
+			},
 			AllCounted(count) => Self::AllCounted(count),
 		})
 	}
@@ -804,8 +811,9 @@ impl WildAsset {
 		use WildAsset::*;
 		match self {
 			AllOfCounted { count: 0, .. } | AllCounted(0) => false,
-			AllOf { fun, id } | AllOfCounted { id, fun, .. } =>
-				inner.fun.is_kind(*fun) && &inner.id == id,
+			AllOf { fun, id } | AllOfCounted { id, fun, .. } => {
+				inner.fun.is_kind(*fun) && &inner.id == id
+			},
 			All | AllCounted(_) => true,
 		}
 	}
@@ -824,8 +832,9 @@ impl WildAsset {
 	pub fn reanchor(&mut self, target: &Location, context: &InteriorLocation) -> Result<(), ()> {
 		use WildAsset::*;
 		match self {
-			AllOf { ref mut id, .. } | AllOfCounted { ref mut id, .. } =>
-				id.reanchor(target, context),
+			AllOf { ref mut id, .. } | AllOfCounted { ref mut id, .. } => {
+				id.reanchor(target, context)
+			},
 			All | AllCounted(_) => Ok(()),
 		}
 	}
@@ -1005,6 +1014,41 @@ mod tests {
 	#[test]
 	fn conversion_works() {
 		let _: Assets = (Here, 1u128).into();
+	}
+
+	#[test]
+	fn converting_from_v4_rejects_duplicate_or_unsorted_assets() {
+		use super::*;
+		use crate::{v4, v5::WESTEND_GENESIS_HASH};
+		use alloc::vec;
+		let global = |network| v4::Location::new(2, [v4::Junction::GlobalConsensus(network)]);
+		let westend = global(v4::NetworkId::Westend);
+		let westend_by_genesis = global(v4::NetworkId::ByGenesis(WESTEND_GENESIS_HASH));
+		let rococo = global(v4::NetworkId::Rococo);
+
+		// Two different v4 assets that become the same v5 asset.
+		let colliding: v4::Assets =
+			vec![(westend.clone(), 10u128).into(), (westend_by_genesis, 9u128).into()].into();
+		assert_eq!(colliding.len(), 2);
+		assert_eq!(Assets::try_from(colliding), Err(()));
+
+		// Two v4 assets whose order flips: `Westend` sorts before `Rococo` in v4, but in v5 both
+		// are `ByGenesis` and Rococo's genesis hash sorts first.
+		let flipping: v4::Assets =
+			vec![(rococo.clone(), 10u128).into(), (westend.clone(), 10u128).into()].into();
+		assert_eq!(flipping.inner()[0].id, v4::AssetId(westend.clone()));
+		assert_eq!(Assets::try_from(flipping), Err(()));
+
+		// Each converts on its own, and assets that keep their order and ids convert together.
+		for location in [westend, rococo] {
+			let single: v4::Assets = vec![(location, 10u128).into()].into();
+			assert!(Assets::try_from(single).is_ok());
+		}
+		let kept: v4::Assets =
+			vec![(v4::Location::here(), 1u128).into(), (v4::Location::parent(), 2u128).into()]
+				.into();
+		let converted = Assets::try_from(kept).expect("order and ids are kept");
+		assert_eq!(converted, vec![(Here, 1u128).into(), (Parent, 2u128).into()].into());
 	}
 
 	#[test]

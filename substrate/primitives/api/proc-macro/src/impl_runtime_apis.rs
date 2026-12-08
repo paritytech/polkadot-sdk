@@ -82,7 +82,7 @@ fn generate_impl_call(
 		quote!(
 			if !#input.is_empty() {
 				panic!(
-					"Bad input data provided to {}: expected no parameters, but input buffer is not empty.",
+					"Bad input data provided to {}: expected no parameters, but input buffer is not empty. Nothing bad happened: someone sent an invalid transaction to the node.",
 					#fn_name_str
 				);
 			}
@@ -100,12 +100,11 @@ fn generate_impl_call(
 
 		quote!(
 			#let_binding =
-				match #c::DecodeLimit::decode_all_with_depth_limit(
-					#c::MAX_EXTRINSIC_DEPTH,
+				match #c::Decode::decode(
 					&mut #input,
 				) {
 					Ok(res) => res,
-					Err(e) => panic!("Bad input data provided to {}: {}", #fn_name_str, e),
+					Err(e) => panic!("Bad input data provided to {}: {}. Nothing bad happened: someone sent an invalid transaction to the node.", #fn_name_str, e),
 				};
 		)
 	};
@@ -285,9 +284,12 @@ fn generate_runtime_api_base_structures() -> Result<TokenStream> {
 
 					*std::cell::RefCell::borrow_mut(&self.transaction_depth) += 1;
 					let res = call(self);
-					std::cell::RefCell::borrow_mut(&self.transaction_depth)
-						.checked_sub(1)
-						.expect("Transactions are opened and closed together; qed");
+					{
+						let mut depth = std::cell::RefCell::borrow_mut(&self.transaction_depth);
+						*depth = depth
+							.checked_sub(1)
+							.expect("Transactions are opened and closed together; qed");
+					}
 
 					self.commit_or_rollback_transaction(
 						std::matches!(res, #crate_::TransactionOutcome::Commit(_))
@@ -300,7 +302,7 @@ fn generate_runtime_api_base_structures() -> Result<TokenStream> {
 					&self,
 					at: <Block as #crate_::BlockT>::Hash,
 				) -> std::result::Result<bool, #crate_::ApiError> where Self: Sized {
-					#crate_::CallApiAt::<Block>::runtime_version_at(self.call, at)
+					#crate_::CallApiAt::<Block>::runtime_version_at(self.call, at, self.call_context)
 					.map(|v| #crate_::RuntimeVersion::has_api_with(&v, &A::ID, |v| v == A::VERSION))
 				}
 
@@ -309,7 +311,7 @@ fn generate_runtime_api_base_structures() -> Result<TokenStream> {
 					at: <Block as #crate_::BlockT>::Hash,
 					pred: P,
 				) -> std::result::Result<bool, #crate_::ApiError> where Self: Sized {
-					#crate_::CallApiAt::<Block>::runtime_version_at(self.call, at)
+					#crate_::CallApiAt::<Block>::runtime_version_at(self.call, at, self.call_context)
 					.map(|v| #crate_::RuntimeVersion::has_api_with(&v, &A::ID, pred))
 				}
 
@@ -317,12 +319,16 @@ fn generate_runtime_api_base_structures() -> Result<TokenStream> {
 					&self,
 					at: <Block as #crate_::BlockT>::Hash,
 				) -> std::result::Result<Option<u32>, #crate_::ApiError> where Self: Sized {
-					#crate_::CallApiAt::<Block>::runtime_version_at(self.call, at)
+					#crate_::CallApiAt::<Block>::runtime_version_at(self.call, at, self.call_context)
 					.map(|v| #crate_::RuntimeVersion::api_version(&v, &A::ID))
 				}
 
 				fn record_proof(&mut self) {
 					self.recorder = std::option::Option::Some(std::default::Default::default());
+				}
+
+				fn record_proof_with_recorder(&mut self, recorder: #crate_::ProofRecorder<Block>) {
+					self.recorder = std::option::Option::Some(recorder);
 				}
 
 				fn proof_recorder(&self) -> std::option::Option<#crate_::ProofRecorder<Block>> {
@@ -346,7 +352,7 @@ fn generate_runtime_api_base_structures() -> Result<TokenStream> {
 					#crate_::StorageChanges<Block>,
 				String
 					> where Self: Sized {
-						let state_version = #crate_::CallApiAt::<Block>::runtime_version_at(self.call, std::clone::Clone::clone(&parent_hash))
+						let state_version = #crate_::CallApiAt::<Block>::runtime_version_at(self.call, std::clone::Clone::clone(&parent_hash), self.call_context)
 							.map(|v| #crate_::RuntimeVersion::state_version(&v))
 							.map_err(|e| format!("Failed to get state version: {}", e))?;
 
@@ -363,6 +369,10 @@ fn generate_runtime_api_base_structures() -> Result<TokenStream> {
 
 				fn register_extension<E: #crate_::Extension>(&mut self, extension: E) {
 					std::cell::RefCell::borrow_mut(&self.extensions).register(extension);
+				}
+
+				fn set_overlayed_changes(&mut self, changes: #crate_::OverlayedChanges<#crate_::HashingFor<Block>>) {
+					*self.changes.borrow_mut() = changes;
 				}
 			}
 
@@ -409,6 +419,11 @@ fn generate_runtime_api_base_structures() -> Result<TokenStream> {
 							&mut std::cell::RefCell::borrow_mut(&self.changes)
 						);
 
+						#crate_::Extensions::commit_transaction(
+							&mut std::cell::RefCell::borrow_mut(&self.extensions),
+							#crate_::TransactionType::Host,
+						);
+
 						// Will panic on an `Err` below, however we should call commit
 						// on the recorder and the changes together.
 						std::result::Result::and(res, std::result::Result::map_err(res2, drop))
@@ -421,6 +436,11 @@ fn generate_runtime_api_base_structures() -> Result<TokenStream> {
 
 						let res2 = #crate_::OverlayedChanges::rollback_transaction(
 							&mut std::cell::RefCell::borrow_mut(&self.changes)
+						);
+
+						#crate_::Extensions::rollback_transaction(
+							&mut std::cell::RefCell::borrow_mut(&self.extensions),
+							#crate_::TransactionType::Host,
 						);
 
 						// Will panic on an `Err` below, however we should call commit
@@ -438,6 +458,11 @@ fn generate_runtime_api_base_structures() -> Result<TokenStream> {
 					if let Some(recorder) = &self.recorder {
 						#crate_::ProofRecorder::<Block>::start_transaction(&recorder);
 					}
+
+					#crate_::Extensions::start_transaction(
+						&mut std::cell::RefCell::borrow_mut(&self.extensions),
+						#crate_::TransactionType::Host,
+					);
 				}
 			}
 		}
@@ -571,6 +596,7 @@ impl<'a> ApiRuntimeImplToApiRuntimeApiImpl<'a> {
 					let version = #crate_::CallApiAt::<__SrApiBlock__>::runtime_version_at(
 						self.call,
 						at,
+						self.call_context,
 					)?;
 
 					match &mut *std::cell::RefCell::borrow_mut(&self.extensions_generated_for) {

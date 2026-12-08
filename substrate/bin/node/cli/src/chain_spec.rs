@@ -22,10 +22,11 @@ use polkadot_sdk::*;
 
 use crate::chain_spec::sc_service::Properties;
 use kitchensink_runtime::{
-	genesis_config_presets::{session_keys, Staker, STASH},
+	genesis_config_presets::{Staker, ENDOWMENT, STASH},
 	wasm_binary_unwrap, Block, MaxNominations, StakerStatus,
 };
 use pallet_im_online::sr25519::AuthorityId as ImOnlineId;
+use pallet_revive::AddressMapper;
 use sc_chain_spec::ChainSpecExtension;
 use sc_service::ChainType;
 use sc_telemetry::TelemetryEndpoints;
@@ -34,7 +35,7 @@ use sp_authority_discovery::AuthorityId as AuthorityDiscoveryId;
 use sp_consensus_babe::AuthorityId as BabeId;
 use sp_consensus_beefy::ecdsa_crypto::AuthorityId as BeefyId;
 use sp_consensus_grandpa::AuthorityId as GrandpaId;
-use sp_core::crypto::UncheckedInto;
+use sp_core::{crypto::UncheckedInto, Get};
 use sp_mixnet::types::AuthorityId as MixnetId;
 
 pub use kitchensink_runtime::RuntimeGenesisConfig;
@@ -209,10 +210,10 @@ fn configure_accounts_for_staging_testnet() -> (
 	(initial_authorities, root_key, endowed_accounts)
 }
 
-fn staging_testnet_config_genesis() -> serde_json::Value {
+fn staging_testnet_genesis_patch() -> serde_json::Value {
 	let (initial_authorities, root_key, endowed_accounts) =
 		configure_accounts_for_staging_testnet();
-	testnet_genesis(initial_authorities, vec![], root_key, endowed_accounts)
+	testnet_genesis_patch(initial_authorities, vec![], root_key, endowed_accounts)
 }
 
 /// Staging testnet config.
@@ -221,7 +222,8 @@ pub fn staging_testnet_config() -> ChainSpec {
 		.with_name("Staging Testnet")
 		.with_id("staging_testnet")
 		.with_chain_type(ChainType::Live)
-		.with_genesis_config_patch(staging_testnet_config_genesis())
+		.with_genesis_config_preset_name(sp_genesis_builder::LOCAL_TESTNET_RUNTIME_PRESET)
+		.with_genesis_config_patch(staging_testnet_genesis_patch())
 		.with_telemetry_endpoints(
 			TelemetryEndpoints::new(vec![(STAGING_TELEMETRY_URL.to_string(), 0)])
 				.expect("Staging telemetry url is valid; qed"),
@@ -296,7 +298,7 @@ fn configure_accounts(
 }
 
 /// Helper function to create RuntimeGenesisConfig json patch for testing.
-pub fn testnet_genesis(
+pub fn testnet_genesis_patch(
 	initial_authorities: Vec<(
 		AccountId,
 		AccountId,
@@ -314,34 +316,91 @@ pub fn testnet_genesis(
 	let (initial_authorities, endowed_accounts, stakers) =
 		configure_accounts(initial_authorities, initial_nominators, endowed_accounts, STASH);
 
-	let staking_playground_config = None;
+	let validator_count = initial_authorities.len();
+	let minimum_validator_count = validator_count;
 
-	// Todo: After #7748 is done, we can refactor this to avoid
-	// calling into the native runtime.
-	kitchensink_runtime::genesis_config_presets::kitchensink_genesis(
-		initial_authorities
+	let collective = collective(&endowed_accounts);
+
+	serde_json::json!({
+		"balances": {
+			"balances": endowed_accounts.iter().cloned().map(|x| (x, ENDOWMENT)).collect::<Vec<_>>()
+		},
+		"session": {
+			"keys": initial_authorities
 			.iter()
 			.map(|x| {
 				(
 					x.0.clone(),
 					// stash account is controller
 					x.0.clone(),
-					session_keys(
+					session_keys_json(
 						x.2.clone(),
 						x.3.clone(),
 						x.4.clone(),
 						x.5.clone(),
 						x.6.clone(),
 						x.7.clone(),
-					),
+					)
 				)
 			})
-			.collect(),
-		root_key,
-		endowed_accounts,
-		stakers,
-		staking_playground_config,
-	)
+			.collect::<Vec<_>>()
+		},
+		"elections": {
+			"members": collective.iter().cloned().map(|member| (member, STASH)).collect::<Vec<_>>(),
+		},
+		"technicalCommittee": {
+			"members": collective,
+		},
+		"staking": {
+			"validatorCount": validator_count,
+			"minimumValidatorCount": minimum_validator_count,
+			"invulnerables": initial_authorities
+				.iter()
+				.map(|x| x.0.clone())
+				.collect::<Vec<_>>(),
+			"stakers": stakers,
+		},
+		"sudo": {
+			"key": root_key,
+		},
+		"revive": {
+			"mappedAccounts": if <kitchensink_runtime::Runtime as pallet_revive::Config>::AutoMap::get() {
+				vec![]
+			} else {
+				endowed_accounts.iter().filter(|x| !<kitchensink_runtime::Runtime as pallet_revive::Config>::AddressMapper::is_eth_derived(x)).cloned().collect::<Vec<_>>()
+			}
+		}
+	})
+}
+
+/// Creates the session keys as defined by the runtime.
+fn session_keys_json(
+	grandpa: GrandpaId,
+	babe: BabeId,
+	im_online: ImOnlineId,
+	authority_discovery: AuthorityDiscoveryId,
+	mixnet: MixnetId,
+	beefy: BeefyId,
+) -> serde_json::Value {
+	serde_json::json!({
+		"authority_discovery": authority_discovery,
+		"babe": babe,
+		"beefy": beefy,
+		"grandpa": grandpa,
+		"im_online": im_online,
+		"mixnet": mixnet
+	})
+}
+
+/// Extract some accounts from endowed to be put into the collective.
+fn collective(endowed: &[AccountId]) -> Vec<AccountId> {
+	const MAX_COLLECTIVE_SIZE: usize = 50;
+	let endowed_accounts_count = endowed.len();
+	endowed
+		.iter()
+		.take((endowed_accounts_count.div_ceil(2)).min(MAX_COLLECTIVE_SIZE))
+		.cloned()
+		.collect()
 }
 
 fn props() -> Properties {
@@ -413,7 +472,13 @@ pub(crate) mod tests {
 
 		sc_service_test::connectivity(integration_test_config_with_two_authorities(), |config| {
 			let NewFullBase { task_manager, client, network, sync, transaction_pool, .. } =
-				new_full_base::<sc_network::NetworkWorker<_, _>>(config, None, false, |_, _| ())?;
+				new_full_base::<sc_network::NetworkWorker<_, _>>(
+					config,
+					None,
+					false,
+					Default::default(),
+					|_, _| (),
+				)?;
 			Ok(sc_service_test::TestNetComponents::new(
 				task_manager,
 				client,

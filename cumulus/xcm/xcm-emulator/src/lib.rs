@@ -18,7 +18,6 @@ extern crate alloc;
 
 pub use array_bytes;
 pub use codec::{Decode, Encode, EncodeLike, MaxEncodedLen};
-pub use log;
 pub use paste;
 pub use std::{
 	any::type_name,
@@ -27,9 +26,13 @@ pub use std::{
 	fmt,
 	marker::PhantomData,
 	ops::Deref,
-	sync::{LazyLock, Mutex},
+	sync::{Arc, LazyLock, Mutex},
 };
+pub use tracing;
 
+pub use cumulus_primitives_core::relay_chain::Slot;
+pub use sp_consensus_aura::AURA_ENGINE_ID;
+pub use sp_runtime::DigestItem;
 // Substrate
 pub use alloc::collections::vec_deque::VecDeque;
 pub use core::{cell::RefCell, fmt::Debug};
@@ -64,7 +67,8 @@ pub use sp_tracing;
 
 // Cumulus
 pub use cumulus_pallet_parachain_system::{
-	Call as ParachainSystemCall, Pallet as ParachainSystemPallet,
+	parachain_inherent::{deconstruct_parachain_inherent_data, InboundMessagesData},
+	Call as ParachainSystemCall, Config as ParachainSystemConfig, Pallet as ParachainSystemPallet,
 };
 pub use cumulus_primitives_core::{
 	relay_chain::{BlockNumber as RelayBlockNumber, HeadData, HrmpChannelId},
@@ -72,6 +76,7 @@ pub use cumulus_primitives_core::{
 };
 pub use cumulus_primitives_parachain_inherent::ParachainInherentData;
 pub use cumulus_test_relay_sproof_builder::RelayStateSproofBuilder;
+pub use pallet_aura;
 pub use pallet_message_queue::{Config as MessageQueueConfig, Pallet as MessageQueuePallet};
 pub use parachains_common::{AccountId, Balance};
 pub use polkadot_primitives;
@@ -79,14 +84,19 @@ pub use polkadot_runtime_parachains::inclusion::{AggregateMessageOrigin, UmpQueu
 
 // Polkadot
 pub use polkadot_parachain_primitives::primitives::RelayChainBlockNumber;
-use sp_core::crypto::AccountId32;
+use sp_core::{crypto::AccountId32, H256};
 pub use xcm::latest::prelude::{
 	AccountId32 as AccountId32Junction, Ancestor, Assets, Here, Location,
 	Parachain as ParachainJunction, Parent, WeightLimit, XcmHash,
 };
 pub use xcm_executor::traits::ConvertLocation;
+use xcm_simulator::helpers::TopicIdTracker;
 
 pub type AccountIdOf<T> = <T as frame_system::Config>::AccountId;
+
+/// Relay chain slot duration in milliseconds (6 seconds).
+/// This is used to calculate timestamps and derive parachain slots from relay chain slots.
+pub const RELAY_CHAIN_SLOT_DURATION_MILLIS: u64 = 6000;
 
 thread_local! {
 	/// Downward messages, each message is: `(to_para_id, [(relay_block_number, msg)])`
@@ -141,6 +151,54 @@ where
 	}
 }
 
+// Implement optional inherent code to be executed
+// This will be executed after on-initialize and before on-finalize
+pub trait AdditionalInherentCode {
+	fn on_new_block() -> DispatchResult {
+		Ok(())
+	}
+}
+
+impl AdditionalInherentCode for () {}
+
+/// Customizes block production inside the emulator.
+///
+/// The default impl ([`AuraBlockProducer`]) covers Aura-based parachains.
+/// Parachains using a different consensus (e.g. Nimbus) can supply a custom
+/// implementation via the `BlockProducer:` field of `decl_test_parachains!`.
+pub trait BlockProducer {
+	/// Slot duration in milliseconds, used to compute the relay-to-para block
+	/// ratio when advancing the network.
+	fn slot_duration() -> u64;
+
+	/// Pre-runtime digest prepended when initialising a new parachain block.
+	fn pre_runtime_digest(relay_block_number: u32) -> Digest;
+}
+
+/// Default `BlockProducer` implementation for Aura-based parachains.
+pub struct AuraBlockProducer<T>(PhantomData<T>);
+
+impl<T> BlockProducer for AuraBlockProducer<T>
+where
+	T: pallet_aura::Config,
+	u64: From<<T as pallet_timestamp::Config>::Moment>,
+{
+	fn slot_duration() -> u64 {
+		pallet_aura::Pallet::<T>::slot_duration().into()
+	}
+
+	fn pre_runtime_digest(relay_block_number: u32) -> Digest {
+		let slot_duration = Self::slot_duration();
+		let aura_slot: Slot =
+			(relay_block_number as u64 * RELAY_CHAIN_SLOT_DURATION_MILLIS / slot_duration).into();
+		let mut digest = Digest::default();
+		digest
+			.logs
+			.push(DigestItem::PreRuntime(AURA_ENGINE_ID, Encode::encode(&aura_slot)));
+		digest
+	}
+}
+
 pub trait TestExt {
 	fn build_new_ext(storage: Storage) -> TestExternalities;
 	fn new_ext() -> TestExternalities;
@@ -189,6 +247,7 @@ pub trait Network {
 		para_id: u32,
 		relay_parent_number: u32,
 		parent_head_data: HeadData,
+		relay_parent_offset: u64,
 	) -> ParachainInherentData;
 	fn send_horizontal_messages<I: Iterator<Item = (ParaId, RelayBlockNumber, Vec<u8>)>>(
 		to_para_id: u32,
@@ -240,6 +299,9 @@ pub trait Chain: TestExt {
 	fn account_data_of(account: AccountIdOf<Self::Runtime>) -> AccountData<Balance>;
 
 	fn events() -> Vec<<Self as Chain>::RuntimeEvent>;
+
+	/// Whether the local Total Issuance can be treated as authoritative.
+	fn native_total_issuance_source_of_truth() -> bool;
 }
 
 pub trait RelayChain: Chain {
@@ -267,7 +329,8 @@ pub trait Parachain: Chain {
 	type ParachainInfo: Get<ParaId>;
 	type ParachainSystem;
 	type MessageProcessor: ProcessMessage + ServiceQueues;
-	type DigestProvider: Convert<BlockNumberFor<Self::Runtime>, Digest>;
+	type AdditionalInherentCode: AdditionalInherentCode;
+	type BlockProducer: BlockProducer;
 
 	fn init();
 
@@ -397,6 +460,10 @@ macro_rules! decl_test_relay_chains {
 						.iter()
 						.map(|record| record.event.clone())
 						.collect()
+				}
+
+				fn native_total_issuance_source_of_truth() -> bool {
+					false
 				}
 			}
 
@@ -539,7 +606,7 @@ macro_rules! __impl_test_ext_for_relay_chain {
 
 				// Execute
 				let r = $local_ext.with(|v| {
-					$crate::log::info!(target: "xcm::emulator::execute_with", "Executing as {}", stringify!($name));
+					$crate::tracing::info!(target: "xcm::emulator::execute_with", "Executing as {}", stringify!($name));
 					v.borrow_mut().execute_with(execute)
 				});
 
@@ -565,7 +632,7 @@ macro_rules! __impl_test_ext_for_relay_chain {
 
 						// log events
 						Self::events().iter().for_each(|event| {
-							$crate::log::info!(target: concat!("events::", stringify!($name)), "{:?}", event);
+							$crate::tracing::info!(target: concat!("events::", stringify!($name)), ?event, "Event emitted");
 						});
 
 						// clean events
@@ -603,7 +670,9 @@ macro_rules! decl_test_parachains {
 					LocationToAccountId: $location_to_account:path,
 					ParachainInfo: $parachain_info:path,
 					MessageOrigin: $message_origin:path,
-					$( DigestProvider: $digest_provider:ty, )?
+					$( AdditionalInherentCode: $additional_inherent_code:ty,)?
+					$( native_total_supply_tracker: $total_supply_tracker:expr,)?
+					$( BlockProducer: $block_producer:ty,)?
 				},
 				pallets = {
 					$($pallet_name:ident: $pallet_path:path,)*
@@ -636,6 +705,10 @@ macro_rules! decl_test_parachains {
 						.map(|record| record.event.clone())
 						.collect()
 				}
+
+				fn native_total_issuance_source_of_truth() -> bool {
+					$crate::decl_test_parachains!(@inner_total_supply_tracker $($total_supply_tracker)?)
+				}
 			}
 
 			impl<N: $crate::Network> $crate::Parachain for $name<N> {
@@ -644,7 +717,8 @@ macro_rules! decl_test_parachains {
 				type ParachainSystem = $crate::ParachainSystemPallet<<Self as $crate::Chain>::Runtime>;
 				type ParachainInfo = $parachain_info;
 				type MessageProcessor = $crate::DefaultParaMessageProcessor<$name<N>, $message_origin>;
-				$crate::decl_test_parachains!(@inner_digest_provider $($digest_provider)?);
+				$crate::decl_test_parachains!(@inner_additional_inherent_code $($additional_inherent_code)?);
+				$crate::decl_test_parachains!(@inner_block_producer $runtime, $($block_producer)?);
 
 				// We run an empty block during initialisation to open HRMP channels
 				// and have them ready for the next block
@@ -665,13 +739,16 @@ macro_rules! decl_test_parachains {
 
 				fn new_block() {
 					use $crate::{
-						Dispatchable, Chain, Convert, TestExt, Zero,
+						Dispatchable, Chain, TestExt, Zero, AdditionalInherentCode, BlockProducer,
+						Parachain, RELAY_CHAIN_SLOT_DURATION_MILLIS
 					};
 
 					let para_id = Self::para_id().into();
 
 					Self::ext_wrapper(|| {
-						// Increase Relay Chain block number
+						let slot_duration =
+							<<Self as Parachain>::BlockProducer as BlockProducer>::slot_duration();
+
 						let mut relay_block_number = N::relay_block_number();
 						relay_block_number += 1;
 						N::set_relay_block_number(relay_block_number);
@@ -687,30 +764,47 @@ macro_rules! decl_test_parachains {
 							.clone()
 						);
 
-						// Initialze `System`.
-						let digest = <Self as Parachain>::DigestProvider::convert(block_number);
+						// Pre-runtime digest comes from the configured `BlockProducer`
+						// (Aura by default; Nimbus and friends can plug in).
+						let digest = <<Self as Parachain>::BlockProducer as BlockProducer>::pre_runtime_digest(relay_block_number);
 						<Self as Chain>::System::initialize(&block_number, &parent_head_data.hash(), &digest);
 
 						// Process `on_initialize` for all pallets except `System`.
-						let _ = $runtime::AllPalletsWithoutSystem::on_initialize(block_number);
+					// This must run BEFORE timestamp::set because pallet_aura's OnTimestampSet implementation
+					// checks that the timestamp slot matches CurrentSlot, and CurrentSlot is updated in on_initialize.
+					let _ = $runtime::AllPalletsWithoutSystem::on_initialize(block_number);
 
-						// Process parachain inherents:
+					// Process parachain inherents:
 
-						// 1. inherent: cumulus_pallet_parachain_system::Call::set_validation_data
+					// 1. inherent: pallet_timestamp::Call::set (we expect the parachain has `pallet_timestamp`)
+					let timestamp_set: <Self as Chain>::RuntimeCall = $crate::TimestampCall::set {
+						now: relay_block_number as u64 * RELAY_CHAIN_SLOT_DURATION_MILLIS,
+					}.into();
+					$crate::assert_ok!(
+						timestamp_set.dispatch(<Self as Chain>::RuntimeOrigin::none())
+					);
+
+					// Get RelayParentOffset from the runtime
+					let relay_parent_offset = <<<Self as $crate::Chain>::Runtime as $crate::ParachainSystemConfig>::RelayParentOffset as $crate::Get<u32>>::get();
+
+					// 2. inherent: cumulus_pallet_parachain_system::Call::set_validation_data
+						let data = N::hrmp_channel_parachain_inherent_data(para_id, relay_block_number, parent_head_data, relay_parent_offset as u64);
+						let (data, mut downward_messages, mut horizontal_messages) =
+							$crate::deconstruct_parachain_inherent_data(data);
+						let inbound_messages_data = $crate::InboundMessagesData::new(
+							downward_messages.into_abridged(&mut usize::MAX.clone()),
+							horizontal_messages.into_abridged(&mut usize::MAX.clone()),
+						);
 						let set_validation_data: <Self as Chain>::RuntimeCall = $crate::ParachainSystemCall::set_validation_data {
-							data: N::hrmp_channel_parachain_inherent_data(para_id, relay_block_number, parent_head_data),
+							data,
+							inbound_messages_data
 						}.into();
 						$crate::assert_ok!(
 							set_validation_data.dispatch(<Self as Chain>::RuntimeOrigin::none())
 						);
 
-						// 2. inherent: pallet_timestamp::Call::set (we expect the parachain has `pallet_timestamp`)
-						let timestamp_set: <Self as Chain>::RuntimeCall = $crate::TimestampCall::set {
-							// We need to satisfy `pallet_timestamp::on_finalize`.
-							now: Zero::zero(),
-						}.into();
 						$crate::assert_ok!(
-							timestamp_set.dispatch(<Self as Chain>::RuntimeOrigin::none())
+							<Self as Parachain>::AdditionalInherentCode::on_new_block()
 						);
 					});
 				}
@@ -772,8 +866,12 @@ macro_rules! decl_test_parachains {
 			$crate::__impl_check_assertion!($name, N);
 		)+
 	};
-	( @inner_digest_provider $digest_provider:ty ) => { type DigestProvider = $digest_provider; };
-	( @inner_digest_provider /* none */ ) => { type DigestProvider = (); };
+	( @inner_additional_inherent_code $additional_inherent_code:ty ) => { type AdditionalInherentCode = $additional_inherent_code; };
+	( @inner_additional_inherent_code /* none */ ) => { type AdditionalInherentCode = (); };
+	( @inner_total_supply_tracker $total_supply_tracker:expr ) => { $total_supply_tracker };
+	( @inner_total_supply_tracker /* none */ ) => { false };
+	( @inner_block_producer $runtime:ident, $block_producer:ty ) => { type BlockProducer = $block_producer; };
+	( @inner_block_producer $runtime:ident, /* none */ ) => { type BlockProducer = $crate::AuraBlockProducer<$runtime::Runtime>; };
 }
 
 #[macro_export]
@@ -876,7 +974,7 @@ macro_rules! __impl_test_ext_for_parachain {
 
 				// Execute
 				let r = $local_ext.with(|v| {
-					$crate::log::info!(target: "xcm::emulator::execute_with", "Executing as {}", stringify!($name));
+					$crate::tracing::info!(target: "xcm::emulator::execute_with", "Executing as {}", stringify!($name));
 					v.borrow_mut().execute_with(execute)
 				});
 
@@ -924,7 +1022,7 @@ macro_rules! __impl_test_ext_for_parachain {
 
 						// log events
 						<Self as $crate::Chain>::events().iter().for_each(|event| {
-							$crate::log::info!(target: concat!("events::", stringify!($name)), "{:?}", event);
+							$crate::tracing::info!(target: concat!("events::", stringify!($name)), ?event, "Event emitted");
 						});
 
 						// clean events
@@ -1079,7 +1177,7 @@ macro_rules! decl_test_networks {
 									let messages = msgs.clone().iter().map(|(block, message)| {
 										(*block, $crate::array_bytes::bytes2hex("0x", message))
 									}).collect::<Vec<_>>();
-									$crate::log::info!(target: concat!("xcm::dmp::", stringify!($name)) , "Downward messages processed by para_id {:?}: {:?}", &to_para_id, messages);
+									$crate::tracing::info!(target: concat!("xcm::dmp::", stringify!($name)), ?to_para_id, ?messages, "Downward messages processed");
 									$crate::DMP_DONE.with(|b| b.borrow_mut().get_mut(Self::name()).unwrap().push_back((to_para_id, block, msg)));
 								}
 							}
@@ -1105,7 +1203,7 @@ macro_rules! decl_test_networks {
 								let messages = messages.clone().iter().map(|(para_id, relay_block_number, message)| {
 									(*para_id, *relay_block_number, $crate::array_bytes::bytes2hex("0x", message))
 								}).collect::<Vec<_>>();
-								$crate::log::info!(target: concat!("xcm::hrmp::", stringify!($name)), "Horizontal messages processed by para_id {:?}: {:?}", &to_para_id, &messages);
+								$crate::tracing::info!(target: concat!("xcm::hrmp::", stringify!($name)), ?to_para_id, ?messages, "Horizontal messages processed");
 							}
 						)*
 					}
@@ -1125,7 +1223,7 @@ macro_rules! decl_test_networks {
 							);
 						});
 						let message = $crate::array_bytes::bytes2hex("0x", msg.clone());
-						$crate::log::info!(target: concat!("xcm::ump::", stringify!($name)) , "Upward message processed from para_id {:?}: {:?}", &from_para_id, &message);
+						$crate::tracing::info!(target: concat!("xcm::ump::", stringify!($name)), ?from_para_id, ?message, "Upward message processed");
 					}
 				}
 
@@ -1145,7 +1243,7 @@ macro_rules! decl_test_networks {
 								<<Self::Bridge as Bridge>::Source as TestExt>::ext_wrapper(|| {
 									<<Self::Bridge as Bridge>::Handler as BridgeMessageHandler>::notify_source_message_delivery(msg.lane_id.clone());
 								});
-								$crate::log::info!(target: concat!("bridge::", stringify!($name)) , "Bridged message processed {:?}", msg);
+								$crate::tracing::info!(target: concat!("bridge::", stringify!($name)), ?msg, "Bridged message processed");
 							}
 						}
 					}
@@ -1155,10 +1253,13 @@ macro_rules! decl_test_networks {
 					para_id: u32,
 					relay_parent_number: u32,
 					parent_head_data: $crate::HeadData,
+					relay_parent_offset: u64,
 				) -> $crate::ParachainInherentData {
 					let mut sproof = $crate::RelayStateSproofBuilder::default();
 					sproof.para_id = para_id.into();
 					sproof.current_slot = $crate::polkadot_primitives::Slot::from(relay_parent_number as u64);
+					sproof.host_config.max_upward_message_size = 1024 * 1024;
+					sproof.num_authorities = relay_parent_offset + 1;
 
 					// egress channel
 					let e_index = sproof.hrmp_egress_channel_index.get_or_insert_with(Vec::new);
@@ -1186,7 +1287,8 @@ macro_rules! decl_test_networks {
 							});
 					}
 
-					let (relay_storage_root, proof) = sproof.into_state_root_and_proof();
+					let (relay_storage_root, proof, relay_parent_descendants) =
+						sproof.into_state_root_proof_and_descendants(relay_parent_offset);
 
 					$crate::ParachainInherentData {
 						validation_data: $crate::PersistedValidationData {
@@ -1198,6 +1300,8 @@ macro_rules! decl_test_networks {
 						relay_chain_state: proof,
 						downward_messages: Default::default(),
 						horizontal_messages: Default::default(),
+						relay_parent_descendants,
+						collator_peer_id: None,
 					}
 				}
 			}
@@ -1301,12 +1405,14 @@ macro_rules! assert_expected_events {
 		$(
 			// We'll store a string representation of the first partially matching event.
 			let mut failure_message: Option<String> = None;
+			let mut event_received = false;
 			for index in 0..events.len() {
 				let event = &events[index];
 				match event {
 					$event_pat => {
 						let mut event_meets_conditions = true;
 						let mut conditions_message: Vec<String> = Vec::new();
+						event_received = true;
 
 						$(
 							if !$condition {
@@ -1346,7 +1452,7 @@ macro_rules! assert_expected_events {
 				}
 			}
 
-			if failure_message.is_some() {
+			if !event_received || failure_message.is_some() {
 				// No event matching the pattern was found.
 				messages.push(
 					format!(
@@ -1362,7 +1468,7 @@ macro_rules! assert_expected_events {
 		if !messages.is_empty() {
 			// Log all events (since they won't be logged after the panic).
 			<$chain as $crate::Chain>::events().iter().for_each(|event| {
-				$crate::log::info!(target: concat!("events::", stringify!($chain)), "{:?}", event);
+				$crate::tracing::info!(target: concat!("events::", stringify!($chain)), ?event, "Event emitted");
 			});
 			panic!("{}", messages.concat())
 		}
@@ -1391,6 +1497,7 @@ macro_rules! decl_test_sender_receiver_accounts_parameter_types {
 }
 
 pub struct DefaultParaMessageProcessor<T, M>(PhantomData<(T, M)>);
+
 // Process HRMP messages from sibling paraids
 impl<T, M> ProcessMessage for DefaultParaMessageProcessor<T, M>
 where
@@ -1423,6 +1530,7 @@ where
 		Ok(true)
 	}
 }
+
 impl<T, M> ServiceQueues for DefaultParaMessageProcessor<T, M>
 where
 	M: MaxEncodedLen,
@@ -1445,15 +1553,18 @@ where
 	}
 }
 
+pub type MessageOriginFor<T> =
+	<<<T as Chain>::Runtime as MessageQueueConfig>::MessageProcessor as ProcessMessage>::Origin;
+
 pub struct DefaultRelayMessageProcessor<T>(PhantomData<T>);
+
 // Process UMP messages on the relay
 impl<T> ProcessMessage for DefaultRelayMessageProcessor<T>
 where
 	T: RelayChain,
 	T::Runtime: MessageQueueConfig,
-	<<T::Runtime as MessageQueueConfig>::MessageProcessor as ProcessMessage>::Origin:
-		PartialEq<AggregateMessageOrigin>,
-	MessageQueuePallet<T::Runtime>: EnqueueMessage<AggregateMessageOrigin> + ServiceQueues,
+	MessageOriginFor<T>: From<AggregateMessageOrigin>,
+	MessageQueuePallet<T::Runtime>: EnqueueMessage<MessageOriginFor<T>> + ServiceQueues,
 {
 	type Origin = ParaId;
 
@@ -1465,7 +1576,7 @@ where
 	) -> Result<bool, ProcessMessageError> {
 		MessageQueuePallet::<T::Runtime>::enqueue_message(
 			msg.try_into().expect("Message too long"),
-			AggregateMessageOrigin::Ump(UmpQueueId::Para(para)),
+			AggregateMessageOrigin::Ump(UmpQueueId::Para(para)).into(),
 		);
 		MessageQueuePallet::<T::Runtime>::service_queues(Weight::MAX);
 
@@ -1477,9 +1588,8 @@ impl<T> ServiceQueues for DefaultRelayMessageProcessor<T>
 where
 	T: RelayChain,
 	T::Runtime: MessageQueueConfig,
-	<<T::Runtime as MessageQueueConfig>::MessageProcessor as ProcessMessage>::Origin:
-		PartialEq<AggregateMessageOrigin>,
-	MessageQueuePallet<T::Runtime>: EnqueueMessage<AggregateMessageOrigin> + ServiceQueues,
+	MessageOriginFor<T>: From<AggregateMessageOrigin>,
+	MessageQueuePallet<T::Runtime>: EnqueueMessage<MessageOriginFor<T>> + ServiceQueues,
 {
 	type OverweightMessageAddress = ();
 
@@ -1504,17 +1614,17 @@ pub struct TestAccount<R: Chain> {
 
 /// Default `Args` provided by xcm-emulator to be stored in a `Test` instance
 #[derive(Clone)]
-pub struct TestArgs {
+pub struct TestArgs<AssetId = u32> {
 	pub dest: Location,
 	pub beneficiary: Location,
 	pub amount: Balance,
 	pub assets: Assets,
-	pub asset_id: Option<u32>,
+	pub asset_id: Option<AssetId>,
 	pub fee_asset_item: u32,
 	pub weight_limit: WeightLimit,
 }
 
-impl TestArgs {
+impl<AssetId> TestArgs<AssetId> {
 	/// Returns a [`TestArgs`] instance to be used for the Relay Chain across integration tests.
 	pub fn new_relay(dest: Location, beneficiary_id: AccountId32, amount: Balance) -> Self {
 		Self {
@@ -1534,7 +1644,7 @@ impl TestArgs {
 		beneficiary_id: AccountId32,
 		amount: Balance,
 		assets: Assets,
-		asset_id: Option<u32>,
+		asset_id: Option<AssetId>,
 		fee_asset_item: u32,
 	) -> Self {
 		Self {
@@ -1581,10 +1691,30 @@ where
 	pub hops_dispatchable: HashMap<String, fn(Self) -> DispatchResult>,
 	pub hops_calls: HashMap<String, Origin::RuntimeCall>,
 	pub args: Args,
+	pub topic_id_tracker: Arc<Mutex<TopicIdTracker>>,
 	_marker: PhantomData<(Destination, Hops)>,
 }
 
 /// `Test` implementation.
+impl<Origin, Destination, Hops, Args> Test<Origin, Destination, Hops, Args>
+where
+	Args: Clone,
+	Origin: Chain + Clone,
+	Destination: Chain + Clone,
+	Origin::RuntimeOrigin: OriginTrait<AccountId = AccountIdOf<Origin::Runtime>> + Clone,
+	Destination::RuntimeOrigin: OriginTrait<AccountId = AccountIdOf<Destination::Runtime>> + Clone,
+	Hops: Clone,
+{
+	/// Asserts that a single unique topic ID exists across all chains.
+	pub fn assert_unique_topic_id(&self) {
+		self.topic_id_tracker.lock().unwrap().assert_unique();
+	}
+	/// Inserts a topic ID for a specific chain and asserts it remains globally unique.
+	pub fn insert_unique_topic_id(&mut self, chain: &str, id: H256) {
+		self.topic_id_tracker.lock().unwrap().insert_and_assert_unique(chain, id);
+	}
+}
+
 impl<Origin, Destination, Hops, Args> Test<Origin, Destination, Hops, Args>
 where
 	Args: Clone,
@@ -1611,6 +1741,7 @@ where
 			hops_dispatchable: Default::default(),
 			hops_calls: Default::default(),
 			args: test_args.args,
+			topic_id_tracker: Arc::new(Mutex::new(TopicIdTracker::new())),
 			_marker: Default::default(),
 		}
 	}

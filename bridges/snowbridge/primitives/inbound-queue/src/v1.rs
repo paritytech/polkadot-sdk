@@ -8,8 +8,8 @@ use core::marker::PhantomData;
 use frame_support::{traits::tokens::Balance as BalanceT, PalletError};
 use scale_info::TypeInfo;
 use snowbridge_core::TokenId;
-use sp_core::{Get, RuntimeDebug, H160, H256};
-use sp_runtime::{traits::MaybeEquivalence, MultiAddress};
+use sp_core::{Get, H160, H256};
+use sp_runtime::{traits::MaybeConvert, MultiAddress};
 use sp_std::prelude::*;
 use xcm::prelude::{Junction::AccountKey20, *};
 
@@ -18,14 +18,14 @@ const MINIMUM_DEPOSIT: u128 = 1;
 /// Messages from Ethereum are versioned. This is because in future,
 /// we may want to evolve the protocol so that the ethereum side sends XCM messages directly.
 /// Instead having BridgeHub transcode the messages into XCM.
-#[derive(Clone, Encode, Decode, RuntimeDebug)]
+#[derive(Clone, Encode, Decode, Debug)]
 pub enum VersionedMessage {
 	V1(MessageV1),
 }
 
 /// For V1, the ethereum side sends messages which are transcoded into XCM. These messages are
 /// self-contained, in that they can be transcoded using only information in the message.
-#[derive(Clone, Encode, Decode, RuntimeDebug)]
+#[derive(Clone, Encode, Decode, Debug)]
 pub struct MessageV1 {
 	/// EIP-155 chain id of the origin Ethereum network
 	pub chain_id: u64,
@@ -33,7 +33,7 @@ pub struct MessageV1 {
 	pub command: Command,
 }
 
-#[derive(Clone, Encode, Decode, RuntimeDebug)]
+#[derive(Clone, Encode, Decode, Debug)]
 pub enum Command {
 	/// Register a wrapped token on the AssetHub `ForeignAssets` pallet
 	RegisterToken {
@@ -67,7 +67,7 @@ pub enum Command {
 }
 
 /// Destination for bridged tokens
-#[derive(Clone, Encode, Decode, RuntimeDebug)]
+#[derive(Clone, Encode, Decode, Debug)]
 pub enum Destination {
 	/// The funds will be deposited into account `id` on AssetHub
 	AccountId32 { id: [u8; 32] },
@@ -104,7 +104,7 @@ pub struct MessageToXcm<
 	CreateAssetCall: Get<CallIndex>,
 	CreateAssetDeposit: Get<u128>,
 	Balance: BalanceT,
-	ConvertAssetId: MaybeEquivalence<TokenId, Location>,
+	ConvertAssetId: MaybeConvert<TokenId, Location>,
 	EthereumUniversalLocation: Get<InteriorLocation>,
 	GlobalAssetHubLocation: Get<Location>,
 {
@@ -121,9 +121,7 @@ pub struct MessageToXcm<
 }
 
 /// Reason why a message conversion failed.
-#[derive(
-	Copy, Clone, TypeInfo, PalletError, Encode, Decode, DecodeWithMemTracking, RuntimeDebug,
-)]
+#[derive(Copy, Clone, TypeInfo, PalletError, Encode, Decode, DecodeWithMemTracking, Debug)]
 pub enum ConvertMessageError {
 	/// The message version is not supported for conversion.
 	UnsupportedVersion,
@@ -171,7 +169,7 @@ where
 	InboundQueuePalletInstance: Get<u8>,
 	Balance: BalanceT + From<u128>,
 	AccountId: Into<[u8; 32]>,
-	ConvertAssetId: MaybeEquivalence<TokenId, Location>,
+	ConvertAssetId: MaybeConvert<TokenId, Location>,
 	EthereumUniversalLocation: Get<InteriorLocation>,
 	GlobalAssetHubLocation: Get<Location>,
 {
@@ -185,10 +183,12 @@ where
 		use Command::*;
 		use VersionedMessage::*;
 		match message {
-			V1(MessageV1 { chain_id, command: RegisterToken { token, fee } }) =>
-				Ok(Self::convert_register_token(message_id, chain_id, token, fee)),
-			V1(MessageV1 { chain_id, command: SendToken { token, destination, amount, fee } }) =>
-				Ok(Self::convert_send_token(message_id, chain_id, token, destination, amount, fee)),
+			V1(MessageV1 { chain_id, command: RegisterToken { token, fee } }) => {
+				Ok(Self::convert_register_token(message_id, chain_id, token, fee))
+			},
+			V1(MessageV1 { chain_id, command: SendToken { token, destination, amount, fee } }) => {
+				Ok(Self::convert_send_token(message_id, chain_id, token, destination, amount, fee))
+			},
 			V1(MessageV1 {
 				chain_id,
 				command: SendNativeToken { token_id, destination, amount, fee },
@@ -230,7 +230,7 @@ where
 	InboundQueuePalletInstance: Get<u8>,
 	Balance: BalanceT + From<u128>,
 	AccountId: Into<[u8; 32]>,
-	ConvertAssetId: MaybeEquivalence<TokenId, Location>,
+	ConvertAssetId: MaybeConvert<TokenId, Location>,
 	EthereumUniversalLocation: Get<InteriorLocation>,
 	GlobalAssetHubLocation: Get<Location>,
 {
@@ -309,8 +309,9 @@ where
 
 		let (dest_para_id, beneficiary, dest_para_fee) = match destination {
 			// Final destination is a 32-byte account on AssetHub
-			Destination::AccountId32 { id } =>
-				(None, Location::new(0, [AccountId32 { network: None, id }]), 0),
+			Destination::AccountId32 { id } => {
+				(None, Location::new(0, [AccountId32 { network: None, id }]), 0)
+			},
 			// Final destination is a 32-byte account on a sibling of AssetHub
 			Destination::ForeignAccountId32 { para_id, id, fee } => (
 				Some(para_id),
@@ -416,8 +417,9 @@ where
 
 		let beneficiary = match destination {
 			// Final destination is a 32-byte account on AssetHub
-			Destination::AccountId32 { id } =>
-				Ok(Location::new(0, [AccountId32 { network: None, id }])),
+			Destination::AccountId32 { id } => {
+				Ok(Location::new(0, [AccountId32 { network: None, id }]))
+			},
 			// Forwarding to a destination parachain is not allowed for PNA and is validated on the
 			// Ethereum side. https://github.com/Snowfork/snowbridge/blob/e87ddb2215b513455c844463a25323bb9c01ff36/contracts/src/Assets.sol#L216-L224
 			_ => Err(ConvertMessageError::InvalidDestination),
@@ -426,7 +428,7 @@ where
 		let total_fee_asset: Asset = (Location::parent(), asset_hub_fee).into();
 
 		let asset_loc =
-			ConvertAssetId::convert(&token_id).ok_or(ConvertMessageError::InvalidToken)?;
+			ConvertAssetId::maybe_convert(token_id).ok_or(ConvertMessageError::InvalidToken)?;
 
 		let mut reanchored_asset_loc = asset_loc.clone();
 		reanchored_asset_loc
@@ -458,33 +460,63 @@ where
 
 #[cfg(test)]
 mod tests {
-	use crate::{CallIndex, EthereumLocationsConverterFor};
+	use crate::{
+		v1::{Command, ConvertMessage, Destination, MessageToXcm, MessageV1, VersionedMessage},
+		CallIndex, EthereumLocationsConverterFor,
+	};
 	use frame_support::{assert_ok, parameter_types};
 	use hex_literal::hex;
+	use snowbridge_test_utils::mock_converter::{
+		add_location_override, reanchor_to_ethereum, LocationIdConvert,
+	};
+	use sp_core::H160;
+	use sp_runtime::{
+		traits::{IdentifyAccount, Verify},
+		MultiSignature,
+	};
 	use xcm::prelude::*;
 	use xcm_executor::traits::ConvertLocation;
 
-	const NETWORK: NetworkId = Ethereum { chain_id: 11155111 };
+	pub const CHAIN_ID: u64 = 1;
+	const NETWORK: NetworkId = Ethereum { chain_id: CHAIN_ID };
 
 	parameter_types! {
 		pub EthereumNetwork: NetworkId = NETWORK;
-
 		pub const CreateAssetCall: CallIndex = [1, 1];
 		pub const CreateAssetExecutionFee: u128 = 123;
 		pub const CreateAssetDeposit: u128 = 891;
 		pub const SendTokenExecutionFee: u128 = 592;
+		pub const InboundQueuePalletInstance: u8 = 80;
+		pub EthereumUniversalLocation: InteriorLocation =
+			[GlobalConsensus(NETWORK)].into();
+		pub AssetHubFromEthereum: Location = Location::new(1,[GlobalConsensus(Polkadot),Parachain(1000)]);
+		pub EthereumLocation: Location = Location::new(2,EthereumUniversalLocation::get());
+		pub BridgeHubContext: InteriorLocation = [GlobalConsensus(Polkadot),Parachain(1002)].into();
 	}
+
+	type AccountId = <<MultiSignature as Verify>::Signer as IdentifyAccount>::AccountId;
+	type Balance = u128;
+
+	pub type MessageConverter = MessageToXcm<
+		CreateAssetCall,
+		CreateAssetDeposit,
+		InboundQueuePalletInstance,
+		AccountId,
+		Balance,
+		LocationIdConvert,
+		EthereumUniversalLocation,
+		AssetHubFromEthereum,
+	>;
 
 	#[test]
 	fn test_contract_location_with_network_converts_successfully() {
 		let expected_account: [u8; 32] =
-			hex!("ce796ae65569a670d0c1cc1ac12515a3ce21b5fbf729d63d7b289baad070139d");
+			hex!("204dfe37731e8e2b4866ad0da9a17c49f434542c3477c5f914a3349acd88ba1a");
 		let contract_location = Location::new(2, [GlobalConsensus(NETWORK)]);
 
 		let account =
 			EthereumLocationsConverterFor::<[u8; 32]>::convert_location(&contract_location)
 				.unwrap();
-
 		assert_eq!(account, expected_account);
 	}
 
@@ -527,5 +559,117 @@ mod tests {
 			);
 			assert_eq!(reanchored_asset_with_ethereum_context, asset.clone());
 		}
+	}
+
+	#[test]
+	fn test_convert_send_weth() {
+		const WETH: H160 = H160([0xff; 20]);
+		const AMOUNT: u128 = 1_000_000;
+		const FEE: u128 = 1_000;
+		const ACCOUNT_ID: [u8; 32] = [0xBA; 32];
+		const MESSAGE: VersionedMessage = VersionedMessage::V1(MessageV1 {
+			chain_id: CHAIN_ID,
+			command: Command::SendToken {
+				token: WETH,
+				destination: Destination::AccountId32 { id: ACCOUNT_ID },
+				amount: AMOUNT,
+				fee: FEE,
+			},
+		});
+		let result = MessageConverter::convert([1; 32].into(), MESSAGE);
+		assert_ok!(&result);
+		let (xcm, fee) = result.unwrap();
+		assert_eq!(FEE, fee);
+
+		let expected_assets = ReserveAssetDeposited(
+			vec![Asset {
+				id: AssetId(Location {
+					parents: 2,
+					interior: Junctions::X2(
+						[
+							GlobalConsensus(NETWORK),
+							AccountKey20 { network: None, key: WETH.into() },
+						]
+						.into(),
+					),
+				}),
+				fun: Fungible(AMOUNT),
+			}]
+			.into(),
+		);
+		let actual_assets = xcm.into_iter().find(|x| matches!(x, ReserveAssetDeposited(..)));
+		assert_eq!(actual_assets, Some(expected_assets))
+	}
+
+	#[test]
+	fn test_convert_send_eth() {
+		const ETH: H160 = H160([0x00; 20]);
+		const AMOUNT: u128 = 1_000_000;
+		const FEE: u128 = 1_000;
+		const ACCOUNT_ID: [u8; 32] = [0xBA; 32];
+		const MESSAGE: VersionedMessage = VersionedMessage::V1(MessageV1 {
+			chain_id: CHAIN_ID,
+			command: Command::SendToken {
+				token: ETH,
+				destination: Destination::AccountId32 { id: ACCOUNT_ID },
+				amount: AMOUNT,
+				fee: FEE,
+			},
+		});
+		let result = MessageConverter::convert([1; 32].into(), MESSAGE);
+		assert_ok!(&result);
+		let (xcm, fee) = result.unwrap();
+		assert_eq!(FEE, fee);
+
+		let expected_assets = ReserveAssetDeposited(
+			vec![Asset {
+				id: AssetId(Location {
+					parents: 2,
+					interior: Junctions::X1([GlobalConsensus(NETWORK)].into()),
+				}),
+				fun: Fungible(AMOUNT),
+			}]
+			.into(),
+		);
+		let actual_assets = xcm.into_iter().find(|x| matches!(x, ReserveAssetDeposited(..)));
+		assert_eq!(actual_assets, Some(expected_assets))
+	}
+
+	#[test]
+	fn test_convert_send_dot() {
+		let dot_location = Location::parent();
+		let (token_id, _) = reanchor_to_ethereum(
+			dot_location.clone(),
+			EthereumLocation::get(),
+			BridgeHubContext::get(),
+		);
+		add_location_override(
+			dot_location.clone(),
+			EthereumLocation::get(),
+			BridgeHubContext::get(),
+		);
+		const AMOUNT: u128 = 1_000_000;
+		const FEE: u128 = 1_000;
+		const ACCOUNT_ID: [u8; 32] = [0xBA; 32];
+		let message: VersionedMessage = VersionedMessage::V1(MessageV1 {
+			chain_id: CHAIN_ID,
+			command: Command::SendNativeToken {
+				token_id,
+				destination: Destination::AccountId32 { id: ACCOUNT_ID },
+				amount: AMOUNT,
+				fee: FEE,
+			},
+		});
+
+		let result = MessageConverter::convert([1; 32].into(), message);
+		assert_ok!(&result);
+		let (xcm, fee) = result.unwrap();
+		assert_eq!(FEE, fee);
+
+		let expected_assets = WithdrawAsset(
+			vec![Asset { id: AssetId(Location::parent()), fun: Fungible(AMOUNT) }].into(),
+		);
+		let actual_assets = xcm.into_iter().find(|x| matches!(x, WithdrawAsset(..)));
+		assert_eq!(actual_assets, Some(expected_assets))
 	}
 }

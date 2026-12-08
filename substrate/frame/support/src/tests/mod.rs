@@ -469,7 +469,7 @@ fn double_map_basic_insert_remove_remove_prefix_with_commit_should_work() {
 	e.commit_all().unwrap();
 	e.execute_with(|| {
 		assert!(matches!(
-			DoubleMap::clear_prefix(&key1, u32::max_value(), None),
+			DoubleMap::clear_prefix(&key1, u32::MAX, None),
 			MultiRemovalResults { maybe_cursor: None, backend: 2, unique: 2, loops: 2 }
 		));
 		assert_eq!(DoubleMap::get(&key1, &key2), 0u64);
@@ -511,7 +511,7 @@ fn double_map_basic_insert_remove_remove_prefix_should_work() {
 		DoubleMap::insert(&(key1 + 1), &(key2 + 1), &4u64);
 		// all in overlay
 		assert!(matches!(
-			DoubleMap::clear_prefix(&key1, u32::max_value(), None),
+			DoubleMap::clear_prefix(&key1, u32::MAX, None),
 			MultiRemovalResults { maybe_cursor: None, backend: 0, unique: 0, loops: 0 }
 		));
 		// Note this is the incorrect answer (for now), since we are using v2 of
@@ -519,7 +519,7 @@ fn double_map_basic_insert_remove_remove_prefix_should_work() {
 		// When we switch to v3, then this will become:
 		//   MultiRemovalResults:: { maybe_cursor: None, backend: 0, unique: 2, loops: 2 },
 		assert!(matches!(
-			DoubleMap::clear_prefix(&key1, u32::max_value(), None),
+			DoubleMap::clear_prefix(&key1, u32::MAX, None),
 			MultiRemovalResults { maybe_cursor: None, backend: 0, unique: 0, loops: 0 }
 		));
 		assert_eq!(DoubleMap::get(&key1, &key2), 0u64);
@@ -607,7 +607,7 @@ fn expected_metadata() -> PalletStorageMetadataIR {
 				},
 				default: vec![0, 0, 0, 0, 0, 0, 0, 0],
 				docs: vec![],
-				deprecation_info: sp_metadata_ir::DeprecationStatusIR::DeprecatedWithoutNote,
+				deprecation_info: sp_metadata_ir::ItemDeprecationInfoIR::DeprecatedWithoutNote,
 			},
 			StorageEntryMetadataIR {
 				name: "OptionLinkedMap",
@@ -619,7 +619,7 @@ fn expected_metadata() -> PalletStorageMetadataIR {
 				},
 				default: vec![0],
 				docs: vec![],
-				deprecation_info: sp_metadata_ir::DeprecationStatusIR::Deprecated {
+				deprecation_info: sp_metadata_ir::ItemDeprecationInfoIR::Deprecated {
 					note: "test",
 					since: None,
 				},
@@ -634,7 +634,7 @@ fn expected_metadata() -> PalletStorageMetadataIR {
 				},
 				default: vec![0, 0, 0, 0],
 				docs: vec![],
-				deprecation_info: sp_metadata_ir::DeprecationStatusIR::Deprecated {
+				deprecation_info: sp_metadata_ir::ItemDeprecationInfoIR::Deprecated {
 					note: "test",
 					since: Some("test"),
 				},
@@ -649,7 +649,7 @@ fn expected_metadata() -> PalletStorageMetadataIR {
 				},
 				default: vec![0],
 				docs: vec![],
-				deprecation_info: sp_metadata_ir::DeprecationStatusIR::Deprecated {
+				deprecation_info: sp_metadata_ir::ItemDeprecationInfoIR::Deprecated {
 					note: "test",
 					since: None,
 				},
@@ -664,7 +664,7 @@ fn expected_metadata() -> PalletStorageMetadataIR {
 				},
 				default: vec![0, 0, 0, 0, 0, 0, 0, 0],
 				docs: vec![],
-				deprecation_info: sp_metadata_ir::DeprecationStatusIR::NotDeprecated,
+				deprecation_info: sp_metadata_ir::ItemDeprecationInfoIR::NotDeprecated,
 			},
 			StorageEntryMetadataIR {
 				name: "GenericDataDM",
@@ -676,7 +676,7 @@ fn expected_metadata() -> PalletStorageMetadataIR {
 				},
 				default: vec![0, 0, 0, 0],
 				docs: vec![],
-				deprecation_info: sp_metadata_ir::DeprecationStatusIR::NotDeprecated,
+				deprecation_info: sp_metadata_ir::ItemDeprecationInfoIR::NotDeprecated,
 			},
 			StorageEntryMetadataIR {
 				name: "GenericData2DM",
@@ -688,7 +688,7 @@ fn expected_metadata() -> PalletStorageMetadataIR {
 				},
 				default: vec![0],
 				docs: vec![],
-				deprecation_info: sp_metadata_ir::DeprecationStatusIR::NotDeprecated,
+				deprecation_info: sp_metadata_ir::ItemDeprecationInfoIR::NotDeprecated,
 			},
 			StorageEntryMetadataIR {
 				name: "AppendableDM",
@@ -703,7 +703,7 @@ fn expected_metadata() -> PalletStorageMetadataIR {
 				},
 				default: vec![0],
 				docs: vec![],
-				deprecation_info: sp_metadata_ir::DeprecationStatusIR::NotDeprecated,
+				deprecation_info: sp_metadata_ir::ItemDeprecationInfoIR::NotDeprecated,
 			},
 			StorageEntryMetadataIR {
 				name: "Total",
@@ -711,7 +711,7 @@ fn expected_metadata() -> PalletStorageMetadataIR {
 				ty: StorageEntryTypeIR::Plain(scale_info::meta_type::<(u32, u32)>()),
 				default: vec![0, 0, 0, 0, 0, 0, 0, 0],
 				docs: vec![" Some running total."],
-				deprecation_info: sp_metadata_ir::DeprecationStatusIR::NotDeprecated,
+				deprecation_info: sp_metadata_ir::ItemDeprecationInfoIR::NotDeprecated,
 			},
 			StorageEntryMetadataIR {
 				name: "Numbers",
@@ -723,7 +723,7 @@ fn expected_metadata() -> PalletStorageMetadataIR {
 				},
 				default: vec![0],
 				docs: vec![" Numbers to be added into the total."],
-				deprecation_info: sp_metadata_ir::DeprecationStatusIR::NotDeprecated,
+				deprecation_info: sp_metadata_ir::ItemDeprecationInfoIR::NotDeprecated,
 			},
 		],
 	}
@@ -746,7 +746,7 @@ fn constant_metadata() {
 			ty: scale_info::meta_type::<()>(),
 			value: vec![],
 			docs: vec![],
-			deprecation_info: sp_metadata_ir::DeprecationStatusIR::Deprecated {
+			deprecation_info: sp_metadata_ir::ItemDeprecationInfoIR::Deprecated {
 				note: "this constant is deprecated",
 				since: None
 			}

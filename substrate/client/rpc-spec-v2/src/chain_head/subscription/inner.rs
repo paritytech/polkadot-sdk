@@ -138,7 +138,7 @@ impl LimitOperations {
 		let num_ops = std::cmp::min(self.semaphore.available_permits(), to_reserve);
 
 		if num_ops == 0 {
-			return None
+			return None;
 		}
 
 		let permits = Arc::clone(&self.semaphore)
@@ -360,7 +360,7 @@ impl<Block: BlockT> SubscriptionState<Block> {
 
 				// Cannot unpin a block twice.
 				if block_state.state_machine.was_unpinned() {
-					return false
+					return false;
 				}
 
 				block_state.state_machine.advance_unpin();
@@ -383,7 +383,7 @@ impl<Block: BlockT> SubscriptionState<Block> {
 	fn contains_block(&self, hash: Block::Hash) -> bool {
 		let Some(state) = self.blocks.get(&hash) else {
 			// Block was not tracked.
-			return false
+			return false;
 		};
 
 		// Subscription no longer contains the block if `unpin` was called.
@@ -582,7 +582,7 @@ impl<Block: BlockT, BE: Backend<Block>> SubscriptionsInner<Block, BE> {
 	/// Returns true if the given subscription is also terminated.
 	fn ensure_block_space(&mut self, request_sub_id: &str) -> bool {
 		if self.global_blocks.len() < self.global_max_pinned_blocks {
-			return false
+			return false;
 		}
 
 		// Terminate all subscriptions that have blocks older than
@@ -613,7 +613,7 @@ impl<Block: BlockT, BE: Backend<Block>> SubscriptionsInner<Block, BE> {
 
 		// Make sure we have enough space after first pass of terminating subscriptions.
 		if self.global_blocks.len() < self.global_max_pinned_blocks {
-			return is_terminated
+			return is_terminated;
 		}
 
 		// Sanity check: cannot uphold `chainHead` guarantees anymore. We have not
@@ -625,7 +625,7 @@ impl<Block: BlockT, BE: Backend<Block>> SubscriptionsInner<Block, BE> {
 			}
 			self.remove_subscription(&sub_id);
 		}
-		return is_terminated
+		return is_terminated;
 	}
 
 	pub fn pin_block(
@@ -634,20 +634,20 @@ impl<Block: BlockT, BE: Backend<Block>> SubscriptionsInner<Block, BE> {
 		hash: Block::Hash,
 	) -> Result<bool, SubscriptionManagementError> {
 		let Some(sub) = self.subs.get_mut(sub_id) else {
-			return Err(SubscriptionManagementError::SubscriptionAbsent)
+			return Err(SubscriptionManagementError::SubscriptionAbsent);
 		};
 
 		// Block was already registered for this subscription and therefore
 		// globally tracked.
 		if !sub.register_block(hash) {
-			return Ok(false)
+			return Ok(false);
 		}
 
 		// Ensure we have enough space only if the hash is not globally registered.
 		if !self.global_blocks.contains_key(&hash) {
 			// Subscription ID was terminated while ensuring enough space.
 			if self.ensure_block_space(sub_id) {
-				return Err(SubscriptionManagementError::ExceededLimits)
+				return Err(SubscriptionManagementError::ExceededLimits);
 			}
 		}
 
@@ -718,14 +718,14 @@ impl<Block: BlockT, BE: Backend<Block>> SubscriptionsInner<Block, BE> {
 		Self::ensure_hash_uniqueness(hashes.clone())?;
 
 		let Some(sub) = self.subs.get_mut(sub_id) else {
-			return Err(SubscriptionManagementError::SubscriptionAbsent)
+			return Err(SubscriptionManagementError::SubscriptionAbsent);
 		};
 
 		// Ensure that all blocks are part of the subscription before removing individual
 		// blocks.
 		for hash in hashes.clone() {
 			if !sub.contains_block(hash) {
-				return Err(SubscriptionManagementError::BlockHashAbsent)
+				return Err(SubscriptionManagementError::BlockHashAbsent);
 			}
 		}
 
@@ -752,16 +752,16 @@ impl<Block: BlockT, BE: Backend<Block>> SubscriptionsInner<Block, BE> {
 		to_reserve: usize,
 	) -> Result<BlockGuard<Block, BE>, SubscriptionManagementError> {
 		let Some(sub) = self.subs.get_mut(sub_id) else {
-			return Err(SubscriptionManagementError::SubscriptionAbsent)
+			return Err(SubscriptionManagementError::SubscriptionAbsent);
 		};
 
 		if !sub.contains_block(hash) {
-			return Err(SubscriptionManagementError::BlockHashAbsent)
+			return Err(SubscriptionManagementError::BlockHashAbsent);
 		}
 
 		let Some(operation) = sub.register_operation(to_reserve) else {
 			// Error when the server cannot execute at least one operation.
-			return Err(SubscriptionManagementError::ExceededLimits)
+			return Err(SubscriptionManagementError::ExceededLimits);
 		};
 
 		BlockGuard::new(
@@ -782,6 +782,9 @@ impl<Block: BlockT, BE: Backend<Block>> SubscriptionsInner<Block, BE> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use crate::{
+		chain_head::subscription::SubscriptionManagement, common::connections::RpcConnections,
+	};
 	use jsonrpsee::ConnectionId;
 	use sc_block_builder::BlockBuilderBuilder;
 	use sc_service::client::new_with_backend;
@@ -1347,13 +1350,10 @@ mod tests {
 		)));
 
 		// Maximum 2 subscriptions per connection.
-		let rpc_connections = crate::common::connections::RpcConnections::new(2);
+		let rpc_connections = RpcConnections::new(2);
 
 		let subscription_management =
-			crate::chain_head::subscription::SubscriptionManagement::_from_inner(
-				subs.clone(),
-				rpc_connections.clone(),
-			);
+			SubscriptionManagement::_from_inner(subs.clone(), rpc_connections.clone());
 
 		let reserved_sub_first =
 			subscription_management.reserve_subscription(ConnectionId(1)).unwrap();
@@ -1390,5 +1390,32 @@ mod tests {
 		drop(reserved_sub_first);
 		drop(reserved_sub_second);
 		assert_eq!(subs.read().subs.len(), 0);
+	}
+
+	#[test]
+	fn failed_subscription_insert_preserves_existing_entry() {
+		let mut subs = SubscriptionsInner::new(
+			10,
+			Duration::from_secs(10),
+			MAX_OPERATIONS_PER_SUB,
+			TestClientBuilder::new().backend(),
+		);
+		let sub_id = "sub1".to_string();
+		let mut existing = subs
+			.insert_subscription(sub_id.clone(), true)
+			.expect("the subscription registry starts empty; qed");
+		let subs = Arc::new(parking_lot::RwLock::new(subs));
+		let management = SubscriptionManagement::_from_inner(subs.clone(), RpcConnections::new(1));
+		let connection = ConnectionId(1);
+
+		let mut reserved = management
+			.reserve_subscription(connection)
+			.expect("the connection has its one slot available; qed");
+		assert!(reserved.insert_subscription(sub_id.clone(), true).is_none());
+		drop(reserved);
+
+		assert!(subs.read().subs.contains_key(&sub_id));
+		assert_eq!(existing.rx_stop.try_recv(), Ok(None));
+		assert!(management.reserve_subscription(connection).is_some());
 	}
 }

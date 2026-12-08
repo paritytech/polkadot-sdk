@@ -3,7 +3,6 @@
 use super::*;
 
 use crate::fixture::make_submit_delivery_receipt_message;
-use bridge_hub_common::AggregateMessageOrigin;
 use codec::Encode;
 use frame_benchmarking::v2::*;
 use frame_support::{traits::Hooks, BoundedVec};
@@ -17,6 +16,7 @@ use crate::Pallet as OutboundQueue;
 #[benchmarks(
 	where
 		<T as Config>::MaxMessagePayloadSize: Get<u32>,
+		<T as frame_system::Config>::AccountId: From<[u8; 32]>,
 )]
 mod benchmarks {
 	use super::*;
@@ -66,8 +66,9 @@ mod benchmarks {
 
 	/// Initialize with a single message
 	fn initialize_with_one_message<T: Config>() {
-		let (message, outbound_message) = build_message::<T>();
-		let leaf = <T as Config>::Hashing::hash(&message.encode());
+		let (_, outbound_message) = build_message::<T>();
+		// Use the same leaf encoding as production so the benchmark stays in sync with `commit`.
+		let leaf = OutboundQueue::<T>::message_leaf(&outbound_message);
 		MessageLeaves::<T>::append(leaf);
 		Messages::<T>::append(outbound_message);
 	}
@@ -76,7 +77,7 @@ mod benchmarks {
 	#[benchmark]
 	fn do_process_message() -> Result<(), BenchmarkError> {
 		let (enqueued_message, _) = build_message::<T>();
-		let origin = AggregateMessageOrigin::SnowbridgeV2([1; 32].into());
+		let origin = T::AggregateMessageOrigin::from([1; 32].into());
 		let message = enqueued_message.encode();
 
 		#[block]
@@ -134,7 +135,7 @@ mod benchmarks {
 	#[benchmark]
 	fn process() -> Result<(), BenchmarkError> {
 		initialize_worst_case::<T>();
-		let origin = AggregateMessageOrigin::SnowbridgeV2([1; 32].into());
+		let origin = T::AggregateMessageOrigin::from([1; 32].into());
 		let (enqueued_message, _) = build_message::<T>();
 		let message = enqueued_message.encode();
 
@@ -142,7 +143,7 @@ mod benchmarks {
 		{
 			OutboundQueue::<T>::on_initialize(1_u32.into());
 			for _ in 0..T::MaxMessagesPerBlock::get() {
-				OutboundQueue::<T>::do_process_message(origin, &message).unwrap();
+				OutboundQueue::<T>::do_process_message(origin.clone(), &message).unwrap();
 			}
 			OutboundQueue::<T>::commit();
 		}

@@ -49,27 +49,24 @@
 
 use sc_client_api::{BlockBackend, BlockchainEvents, UsageProvider};
 use sc_consensus::import_queue::{ImportQueueService, IncomingBlock};
-use sp_api::RuntimeApiInfo;
 use sp_consensus::{BlockOrigin, BlockStatus, SyncOracle};
 use sp_runtime::traits::{Block as BlockT, Header as HeaderT, NumberFor};
 
 use polkadot_node_primitives::{PoV, POV_BOMB_LIMIT};
-use polkadot_node_subsystem::messages::{AvailabilityRecoveryMessage, RuntimeApiRequest};
+use polkadot_node_subsystem::messages::AvailabilityRecoveryMessage;
 use polkadot_overseer::Handle as OverseerHandle;
 use polkadot_primitives::{
-	vstaging::{
-		CandidateReceiptV2 as CandidateReceipt,
-		CommittedCandidateReceiptV2 as CommittedCandidateReceipt,
-	},
-	Id as ParaId, SessionIndex,
+	CandidateReceiptV2 as CandidateReceipt,
+	CommittedCandidateReceiptV2 as CommittedCandidateReceipt, Id as ParaId, SessionIndex,
 };
 
 use cumulus_primitives_core::ParachainBlockData;
-use cumulus_relay_chain_interface::{RelayChainInterface, RelayChainResult};
+use cumulus_relay_chain_interface::RelayChainInterface;
+use cumulus_relay_chain_streams::pending_candidates;
 
 use codec::{Decode, DecodeAll};
 use futures::{
-	channel::mpsc::Receiver, select, stream::FuturesUnordered, Future, FutureExt, Stream, StreamExt,
+	channel::mpsc::Receiver, select, stream::FuturesUnordered, Future, FutureExt, StreamExt,
 };
 use futures_timer::Delay;
 use rand::{distributions::Uniform, prelude::Distribution, thread_rng};
@@ -202,7 +199,7 @@ impl<Block: BlockT> RecoveryQueue<Block> {
 		loop {
 			if self.signaling_queue.next().await.is_some() {
 				if let Some(hash) = self.recovery_queue.pop_front() {
-					return hash
+					return hash;
 				} else {
 					tracing::error!(
 						target: LOG_TARGET,
@@ -286,18 +283,18 @@ where
 					error = ?e,
 					"Failed to decode parachain header from pending candidate",
 				);
-				return
+				return;
 			},
 		};
 
 		if *header.number() <= self.parachain_client.usage_info().chain.finalized_number {
-			return
+			return;
 		}
 
 		let hash = header.hash();
 
 		if self.candidates.contains_key(&hash) {
-			return
+			return;
 		}
 
 		tracing::debug!(target: LOG_TARGET, block_hash = ?hash, "Adding outstanding candidate");
@@ -364,7 +361,7 @@ where
 		match ParachainBlockData::<Block>::decode_all(&mut &data[..]) {
 			Ok(block_data) => {
 				if block_data.blocks().last().map_or(false, |b| b.hash() == expected_block_hash) {
-					return Some(block_data)
+					return Some(block_data);
 				}
 
 				tracing::debug!(
@@ -393,11 +390,11 @@ where
 				self.candidates_in_retry.remove(&block_hash);
 				pov
 			},
-			None =>
+			None => {
 				if self.candidates_in_retry.insert(block_hash) {
 					tracing::debug!(target: LOG_TARGET, ?block_hash, "Recovery failed, retrying.");
 					self.candidate_recovery_queue.push_recovery(block_hash);
-					return
+					return;
 				} else {
 					tracing::warn!(
 						target: LOG_TARGET,
@@ -406,8 +403,9 @@ where
 					);
 					self.candidates_in_retry.remove(&block_hash);
 					self.reset_candidate(block_hash);
-					return
-				},
+					return;
+				}
+			},
 		};
 
 		let raw_block_data =
@@ -417,14 +415,14 @@ where
 					tracing::debug!(target: LOG_TARGET, ?error, "Failed to decompress PoV");
 
 					self.reset_candidate(block_hash);
-					return
+					return;
 				},
 			};
 
 		let Some(block_data) = Self::decode_parachain_block_data(&raw_block_data, block_hash)
 		else {
 			self.reset_candidate(block_hash);
-			return
+			return;
 		};
 
 		let blocks = block_data.into_blocks();
@@ -462,7 +460,7 @@ where
 							.or_default()
 							.push(b);
 					});
-					return
+					return;
 				} else {
 					tracing::debug!(
 						target: LOG_TARGET,
@@ -472,7 +470,7 @@ where
 					);
 
 					self.reset_candidate(block_hash);
-					return
+					return;
 				}
 			},
 			Err(error) => {
@@ -484,7 +482,7 @@ where
 				);
 
 				self.reset_candidate(block_hash);
-				return
+				return;
 			},
 			// Any other status is fine to "ignore/accept"
 			_ => (),
@@ -521,7 +519,6 @@ where
 				origin: None,
 				skip_execution: false,
 				state: None,
-				indexed_body: None,
 			});
 
 			if let Some(waiting) = self.waiting_for_parent.remove(&block_hash) {
@@ -530,6 +527,8 @@ where
 		}
 
 		self.parachain_import_queue
+			// Use `ConsensusBroadcast` to inform the import pipeline that this blocks needs to be
+			// imported.
 			.import_blocks(BlockOrigin::ConsensusBroadcast, incoming_blocks);
 	}
 
@@ -547,7 +546,7 @@ where
 						block_hash = ?hash,
 						"Could not recover. Block was never announced as candidate"
 					);
-					return
+					return;
 				},
 			};
 
@@ -567,12 +566,12 @@ where
 					for hash in to_recover {
 						self.clear_waiting_recovery(&hash);
 					}
-					return
+					return;
 				},
 			}
 
 			if kind == RecoveryKind::Simple {
-				break
+				break;
 			}
 
 			hash = candidate.parent_hash;
@@ -597,7 +596,7 @@ where
 			Ok(pending_candidates_stream) => pending_candidates_stream.fuse(),
 			Err(err) => {
 				tracing::error!(target: LOG_TARGET, error = ?err, "Unable to retrieve pending candidate stream.");
-				return
+				return;
 			},
 		};
 
@@ -605,7 +604,7 @@ where
 		loop {
 			select! {
 				next_pending_candidates = pending_candidates.next() => {
-					if let Some((candidates, session_index)) = next_pending_candidates {
+					if let Some((candidates, session_index, _)) = next_pending_candidates {
 						for candidate in candidates {
 							self.handle_pending_candidate(candidate, session_index);
 						}
@@ -660,93 +659,4 @@ where
 			}
 		}
 	}
-}
-
-/// Returns a stream over pending candidates for the parachain corresponding to `para_id`.
-async fn pending_candidates(
-	relay_chain_client: impl RelayChainInterface + Clone,
-	para_id: ParaId,
-	sync_service: Arc<dyn SyncOracle + Sync + Send>,
-) -> RelayChainResult<impl Stream<Item = (Vec<CommittedCandidateReceipt>, SessionIndex)>> {
-	let import_notification_stream = relay_chain_client.import_notification_stream().await?;
-
-	let filtered_stream = import_notification_stream.filter_map(move |n| {
-		let client_for_closure = relay_chain_client.clone();
-		let sync_oracle = sync_service.clone();
-		async move {
-			let hash = n.hash();
-			if sync_oracle.is_major_syncing() {
-				tracing::debug!(
-					target: LOG_TARGET,
-					relay_hash = ?hash,
-					"Skipping candidate due to sync.",
-				);
-				return None
-			}
-
-			let runtime_api_version = client_for_closure
-				.version(hash)
-				.await
-				.map_err(|e| {
-					tracing::error!(
-						target: LOG_TARGET,
-						error = ?e,
-						"Failed to fetch relay chain runtime version.",
-					)
-				})
-				.ok()?;
-			let parachain_host_runtime_api_version = runtime_api_version
-				.api_version(
-					&<dyn polkadot_primitives::runtime_api::ParachainHost<
-						polkadot_primitives::Block,
-					>>::ID,
-				)
-				.unwrap_or_default();
-
-			// If the relay chain runtime does not support the new runtime API, fallback to the
-			// deprecated one.
-			let pending_availability_result = if parachain_host_runtime_api_version <
-				RuntimeApiRequest::CANDIDATES_PENDING_AVAILABILITY_RUNTIME_REQUIREMENT
-			{
-				#[allow(deprecated)]
-				client_for_closure
-					.candidate_pending_availability(hash, para_id)
-					.await
-					.map_err(|e| {
-						tracing::error!(
-							target: LOG_TARGET,
-							error = ?e,
-							"Failed to fetch pending candidates.",
-						)
-					})
-					.map(|candidate| candidate.into_iter().collect::<Vec<_>>())
-			} else {
-				client_for_closure.candidates_pending_availability(hash, para_id).await.map_err(
-					|e| {
-						tracing::error!(
-							target: LOG_TARGET,
-							error = ?e,
-							"Failed to fetch pending candidates.",
-						)
-					},
-				)
-			};
-
-			let session_index_result =
-				client_for_closure.session_index_for_child(hash).await.map_err(|e| {
-					tracing::error!(
-						target: LOG_TARGET,
-						error = ?e,
-						"Failed to fetch session index.",
-					)
-				});
-
-			if let Ok(candidates) = pending_availability_result {
-				session_index_result.map(|session_index| (candidates, session_index)).ok()
-			} else {
-				None
-			}
-		}
-	});
-	Ok(filtered_stream)
 }

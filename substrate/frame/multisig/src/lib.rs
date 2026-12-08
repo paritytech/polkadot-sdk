@@ -92,7 +92,7 @@ pub type BlockNumberFor<T> =
 	Decode,
 	DecodeWithMemTracking,
 	Default,
-	RuntimeDebug,
+	Debug,
 	TypeInfo,
 	MaxEncodedLen,
 )]
@@ -104,7 +104,18 @@ pub struct Timepoint<BlockNumber> {
 }
 
 /// An open multisig operation.
-#[derive(Clone, Eq, PartialEq, Encode, Decode, Default, RuntimeDebug, TypeInfo, MaxEncodedLen)]
+#[derive(
+	Clone,
+	Eq,
+	PartialEq,
+	Encode,
+	Decode,
+	Default,
+	Debug,
+	TypeInfo,
+	MaxEncodedLen,
+	DecodeWithMemTracking,
+)]
 #[scale_info(skip_type_params(MaxApprovals))]
 pub struct Multisig<BlockNumber, Balance, AccountId, MaxApprovals>
 where
@@ -318,12 +329,20 @@ pub mod pallet {
 			ensure!(!other_signatories.is_empty(), Error::<T>::TooFewSignatories);
 			let other_signatories_len = other_signatories.len();
 			ensure!(other_signatories_len < max_sigs, Error::<T>::TooManySignatories);
-			let signatories = Self::ensure_sorted_and_insert(other_signatories, who)?;
+			let signatories = Self::ensure_sorted_and_insert(other_signatories, who.clone())?;
 
 			let id = Self::multi_account_id(&signatories, 1);
 
-			let call_len = call.using_encoded(|c| c.len());
-			let result = call.dispatch(RawOrigin::Signed(id).into());
+			let (call_len, call_hash) = call.using_encoded(|c| (c.len(), blake2_256(&c)));
+			let result = call.dispatch(RawOrigin::Signed(id.clone()).into());
+
+			Self::deposit_event(Event::MultisigExecuted {
+				approving: who,
+				timepoint: Self::timepoint(),
+				multisig: id,
+				call_hash,
+				result: result.map(|_| ()).map_err(|e| e.error),
+			});
 
 			result
 				.map(|post_dispatch_info| {
@@ -349,7 +368,9 @@ pub mod pallet {
 		/// Register approval for a dispatch to be made from a deterministic composite account if
 		/// approved by a total of `threshold - 1` of `other_signatories`.
 		///
-		/// If there are enough, then dispatch the call.
+		/// **If the approval threshold is met (including the sender's approval), this will
+		/// immediately execute the call.** This is the only way to execute a multisig call -
+		/// `approve_as_multi` will never trigger execution.
 		///
 		/// Payment: `DepositBase` will be reserved if this is the first approval, plus
 		/// `threshold` times `DepositFactor`. It is returned once this dispatch happens or
@@ -365,8 +386,9 @@ pub mod pallet {
 		/// transaction index) of the first approval transaction.
 		/// - `call`: The call to be executed.
 		///
-		/// NOTE: Unless this is the final approval, you will generally want to use
-		/// `approve_as_multi` instead, since it only requires a hash of the call.
+		/// NOTE: For intermediate approvals (not the final approval), you should generally use
+		/// `approve_as_multi` instead, since it only requires a hash of the call and is more
+		/// efficient.
 		///
 		/// Result is equivalent to the dispatched result if `threshold` is exactly `1`. Otherwise
 		/// on success, result is `Ok` and the result from the interior call, if it was executed,
@@ -417,6 +439,13 @@ pub mod pallet {
 		/// Register approval for a dispatch to be made from a deterministic composite account if
 		/// approved by a total of `threshold - 1` of `other_signatories`.
 		///
+		/// **This function will NEVER execute the call, even if the approval threshold is
+		/// reached.** It only registers approval. To actually execute the call, `as_multi` must
+		/// be called with the full call data by any of the signatories.
+		///
+		/// This function is more efficient than `as_multi` for intermediate approvals since it
+		/// only requires the call hash, not the full call data.
+		///
 		/// Payment: `DepositBase` will be reserved if this is the first approval, plus
 		/// `threshold` times `DepositFactor`. It is returned once this dispatch happens or
 		/// is cancelled.
@@ -431,7 +460,8 @@ pub mod pallet {
 		/// transaction index) of the first approval transaction.
 		/// - `call_hash`: The hash of the call to be executed.
 		///
-		/// NOTE: If this is the final approval, you will want to use `as_multi` instead.
+		/// NOTE: To execute the call after approvals are gathered, any signatory must call
+		/// `as_multi` with the full call data. This function cannot execute the call.
 		///
 		/// ## Complexity
 		/// - `O(S)`.
@@ -582,7 +612,7 @@ pub mod pallet {
 						let remaining_unreserved = T::Currency::unreserve(&who, excess);
 						if !remaining_unreserved.is_zero() {
 							defensive!(
-								"Failed to unreserve for full amount for multisig. (Call Hash, Requested, Actual): ", 
+								"Failed to unreserve for full amount for multisig. (Call Hash, Requested, Actual): ",
 								(call_hash, excess, excess.saturating_sub(remaining_unreserved))
 							);
 						}

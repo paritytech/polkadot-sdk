@@ -66,7 +66,6 @@ polkadot-sdk = { features = [
 	"frame-benchmarking-cli",
 	"frame-remote-externalities",
 	"frame-support-procedural-tools",
-	"generate-bags",
 	"mmr-gadget",
 	"mmr-rpc",
 	"pallet-transaction-payment-rpc",
@@ -130,6 +129,7 @@ polkadot-sdk = { features = [
 	"sp-maybe-compressed-blob",
 	"sp-panic-handler",
 	"sp-rpc",
+	"sp-virtualization",
 	"staging-chain-spec-builder",
 	"staging-node-inspect",
 	"staging-tracking-allocator",
@@ -154,12 +154,10 @@ node-rpc = { workspace = true }
 [dev-dependencies]
 assert_cmd = { workspace = true }
 criterion = { features = ["async_tokio"], workspace = true, default-features = true }
-futures = { workspace = true }
 nix = { features = ["signal"], workspace = true }
 pretty_assertions.workspace = true
 regex = { workspace = true }
 scale-info = { features = ["derive", "serde"], workspace = true, default-features = true }
-serde_json = { workspace = true, default-features = true }
 soketto = { workspace = true }
 sp-keyring = { workspace = true }
 tempfile = { workspace = true }
@@ -181,6 +179,7 @@ node-inspect = { optional = true, workspace = true, default-features = true }
 polkadot-sdk = { features = [
 	"frame-benchmarking-cli",
 	"sc-cli",
+	"sc-statement-store",
 	"sc-storage-monitor",
 	"substrate-build-script-utils",
 ], optional = true, workspace = true, default-features = true }

@@ -34,7 +34,7 @@ use sp_arithmetic::{
 /// The denominator used for loads. Since votes are collected as u64, the smallest ratio that we
 /// might collect is `1/approval_stake` where approval stake is the sum of votes. Hence, some number
 /// bigger than u64::MAX is needed. For maximum accuracy we simply use u128;
-const DEN: ExtendedBalance = ExtendedBalance::max_value();
+const DEN: ExtendedBalance = ExtendedBalance::MAX;
 
 /// Execute sequential phragmen with potentially some rounds of `balancing`. The return type is list
 /// of winners and a weight distribution vector of all voters who contribute to the winners.
@@ -97,7 +97,7 @@ pub fn seq_phragmen<AccountId: IdentifierT, P: PerThing128>(
 		voters.into_iter().filter_map(|v| v.into_assignment()).collect::<Vec<_>>();
 	assignments
 		.iter_mut()
-		.try_for_each(|a| a.try_normalize().map_err(crate::Error::ArithmeticError))?;
+		.try_for_each(|a| a.try_normalize().map_err(|_| crate::Error::ArithmeticError))?;
 	let winners = winners
 		.into_iter()
 		.map(|w_ptr| (w_ptr.borrow().who.clone(), w_ptr.borrow().backed_stake))
@@ -176,7 +176,7 @@ pub fn seq_phragmen_core<AccountId: IdentifierT>(
 				}
 			}
 		} else {
-			break
+			break;
 		}
 	}
 
@@ -205,7 +205,7 @@ pub fn seq_phragmen_core<AccountId: IdentifierT>(
 		// edge of all candidates that eventually have a non-zero weight must be elected.
 		debug_assert!(voter.edges.iter().all(|e| e.candidate.borrow().elected));
 		// inc budget to sum the budget.
-		voter.try_normalize_elected().map_err(crate::Error::ArithmeticError)?;
+		voter.try_normalize_elected().map_err(|_| crate::Error::ArithmeticError)?;
 	}
 
 	Ok((candidates, voters))

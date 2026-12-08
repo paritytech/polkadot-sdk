@@ -30,7 +30,7 @@
 //! > Made with *Substrate*, for *Polkadot*.
 //!
 //! [![github]](https://github.com/paritytech/polkadot-sdk/tree/master/substrate/frame/examples/basic)
-//! [![polkadot]](https://polkadot.network)
+//! [![polkadot]](https://polkadot.com)
 //!
 //! [polkadot]: https://img.shields.io/badge/polkadot-E6007A?style=for-the-badge&logo=polkadot&logoColor=white
 //! [github]: https://img.shields.io/badge/github-8da0cb?style=for-the-badge&labelColor=555555&logo=github
@@ -477,7 +477,7 @@ impl<T: Config> Pallet<T> {
 // The transaction extensions are aggregated in the runtime file of a substrate chain. All
 // extensions should be aggregated in a tuple and passed to the `CheckedExtrinsic` and
 // `UncheckedExtrinsic` types defined in the runtime. Lookup `pub type TxExtension = (...)` in
-// `node/runtime` and `node-template` for an example of this.
+// `substrate/bin/node/runtime` and `templates/solochain/runtime` for an example of this.
 
 /// A simple transaction extension that checks for the `set_dummy` call. In that case, it increases
 /// the priority and prints some log.
@@ -516,13 +516,13 @@ where
 	) -> ValidateResult<Self::Val, <T as frame_system::Config>::RuntimeCall> {
 		// if the transaction is too big, just drop it.
 		if len > 200 {
-			return Err(InvalidTransaction::ExhaustsResources.into())
+			return Err(InvalidTransaction::ExhaustsResources.into());
 		}
 
 		// check for `set_dummy`
 		let validity = match call.is_sub_type() {
 			Some(Call::set_dummy { .. }) => {
-				sp_runtime::print("set_dummy was received.");
+				info!("set_dummy was received.");
 
 				let valid_tx =
 					ValidTransaction { priority: Bounded::max_value(), ..Default::default() };

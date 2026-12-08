@@ -27,7 +27,7 @@ use frame_support::{
 };
 use scale_info::{Type, TypeInfo};
 use sp_arithmetic::{Rounding::*, SignedRounding::*};
-use sp_runtime::{FixedI64, PerThing, RuntimeDebug};
+use sp_runtime::{FixedI64, PerThing};
 
 pub type BalanceOf<T, I = ()> =
 	<<T as Config<I>>::Currency as Currency<<T as frame_system::Config>::AccountId>>::Balance;
@@ -100,7 +100,9 @@ impl<T: Ord, S: Get<u32>> InsertSorted<T> for BoundedVec<T, S> {
 	}
 }
 
-#[derive(Encode, Decode, Clone, PartialEq, Eq, RuntimeDebug, TypeInfo, MaxEncodedLen)]
+#[derive(
+	Encode, Decode, DecodeWithMemTracking, Clone, PartialEq, Eq, Debug, TypeInfo, MaxEncodedLen,
+)]
 pub struct DecidingStatus<BlockNumber> {
 	/// When this referendum began being "decided". If confirming, then the
 	/// end will actually be delayed until the end of the confirmation period.
@@ -110,7 +112,9 @@ pub struct DecidingStatus<BlockNumber> {
 	pub confirming: Option<BlockNumber>,
 }
 
-#[derive(Encode, Decode, Clone, PartialEq, Eq, RuntimeDebug, TypeInfo, MaxEncodedLen)]
+#[derive(
+	Encode, Decode, DecodeWithMemTracking, Clone, PartialEq, Eq, Debug, TypeInfo, MaxEncodedLen,
+)]
 pub struct Deposit<AccountId, Balance> {
 	pub who: AccountId,
 	pub amount: Balance,
@@ -261,7 +265,9 @@ where
 }
 
 /// Info regarding an ongoing referendum.
-#[derive(Encode, Decode, Clone, PartialEq, Eq, RuntimeDebug, TypeInfo, MaxEncodedLen)]
+#[derive(
+	Encode, Decode, DecodeWithMemTracking, Clone, PartialEq, Eq, Debug, TypeInfo, MaxEncodedLen,
+)]
 pub struct ReferendumStatus<
 	TrackId: Eq + PartialEq + Debug + Encode + Decode + TypeInfo + Clone,
 	RuntimeOrigin: Eq + PartialEq + Debug + Encode + Decode + TypeInfo + Clone,
@@ -298,7 +304,9 @@ pub struct ReferendumStatus<
 }
 
 /// Info regarding a referendum, present or past.
-#[derive(Encode, Decode, Clone, PartialEq, Eq, RuntimeDebug, TypeInfo, MaxEncodedLen)]
+#[derive(
+	Encode, Decode, DecodeWithMemTracking, Clone, PartialEq, Eq, Debug, TypeInfo, MaxEncodedLen,
+)]
 pub enum ReferendumInfo<
 	TrackId: Eq + PartialEq + Debug + Encode + Decode + TypeInfo + Clone,
 	RuntimeOrigin: Eq + PartialEq + Debug + Encode + Decode + TypeInfo + Clone,
@@ -354,22 +362,25 @@ impl<
 			Ongoing(x) if x.decision_deposit.is_none() => Ok(None),
 			// Cannot refund deposit if Ongoing as this breaks assumptions.
 			Ongoing(_) => Err(()),
-			Approved(_, _, d) | Rejected(_, _, d) | TimedOut(_, _, d) | Cancelled(_, _, d) =>
-				Ok(d.take()),
+			Approved(_, _, d) | Rejected(_, _, d) | TimedOut(_, _, d) | Cancelled(_, _, d) => {
+				Ok(d.take())
+			},
 			Killed(_) => Ok(None),
 		}
 	}
 
-	/// Take the Submission Deposit from `self`, if there is one and it's in a valid state to be
-	/// taken. Returns an `Err` if `self` is not in a valid state for the Submission Deposit to be
-	/// refunded.
-	pub fn take_submission_deposit(&mut self) -> Result<Option<Deposit<AccountId, Balance>>, ()> {
+	/// Take the Submission Deposit from `self`, if there is one. Returns `None` if the deposit has
+	/// already been taken.
+	///
+	/// The caller is responsible for ensuring the referendum is in a state where the deposit can be
+	/// taken
+	pub fn take_submission_deposit(&mut self) -> Option<Deposit<AccountId, Balance>> {
 		use ReferendumInfo::*;
 		match self {
-			// Can only refund deposit if it's appoved or cancelled.
-			Approved(_, s, _) | Cancelled(_, s, _) => Ok(s.take()),
-			// Cannot refund deposit if Ongoing as this breaks assumptions.
-			Ongoing(..) | Rejected(..) | TimedOut(..) | Killed(..) => Err(()),
+			Approved(_, s, _) | Cancelled(_, s, _) | Rejected(_, s, _) | TimedOut(_, s, _) => {
+				s.take()
+			},
+			Ongoing(..) | Killed(..) => None,
 		}
 	}
 }
@@ -377,7 +388,7 @@ impl<
 /// Type for describing a curve over the 2-dimensional space of axes between 0-1, as represented
 /// by `(Perbill, Perbill)`.
 #[derive(Clone, Eq, PartialEq, Encode, Decode, DecodeWithMemTracking, TypeInfo, MaxEncodedLen)]
-#[cfg_attr(not(feature = "std"), derive(RuntimeDebug))]
+#[cfg_attr(not(feature = "std"), derive(Debug))]
 pub enum Curve {
 	/// Linear curve starting at `(0, ceil)`, proceeding linearly to `(length, floor)`, then
 	/// remaining at `floor` until the end of the period.
@@ -429,12 +440,12 @@ impl Curve {
 			(
 				FixedI64::from_u32(0),
 				Self::reciprocal_from_parts(FixedI64::from_u32(0), floor, ceil),
-				FixedI64::from_inner(i64::max_value()),
+				FixedI64::from_inner(i64::MAX),
 			),
 			(
 				FixedI64::from_u32(1),
 				Self::reciprocal_from_parts(FixedI64::from_u32(1), floor, ceil),
-				FixedI64::from_inner(i64::max_value()),
+				FixedI64::from_inner(i64::MAX),
 			),
 		);
 		const TWO: FixedI64 = FixedI64::from_u32(2);
@@ -493,11 +504,11 @@ impl Curve {
 				let minutes = p * (hours * 60);
 				if minutes < 60 {
 					format!("{} minutes", minutes)
-				} else if minutes < 8 * 60 && minutes % 60 != 0 {
+				} else if minutes < 8 * 60 && !minutes.is_multiple_of(60) {
 					format!("{} hours {} minutes", minutes / 60, minutes % 60)
 				} else if minutes < 72 * 60 {
 					format!("{} hours", minutes / 60)
-				} else if minutes / 60 % 24 == 0 {
+				} else if (minutes / 60).is_multiple_of(24) {
 					format!("{} days", minutes / 60 / 24)
 				} else {
 					format!("{} days {} hours", minutes / 60 / 24, minutes / 60 % 24)
@@ -527,10 +538,12 @@ impl Curve {
 	/// Determine the `y` value for the given `x` value.
 	pub fn threshold(&self, x: Perbill) -> Perbill {
 		match self {
-			Self::LinearDecreasing { length, floor, ceil } =>
-				*ceil - (x.min(*length).saturating_div(*length, Down) * (*ceil - *floor)),
-			Self::SteppedDecreasing { begin, end, step, period } =>
-				(*begin - (step.int_mul(x.int_div(*period))).min(*begin)).max(*end),
+			Self::LinearDecreasing { length, floor, ceil } => {
+				*ceil - (x.min(*length).saturating_div(*length, Down) * (*ceil - *floor))
+			},
+			Self::SteppedDecreasing { begin, end, step, period } => {
+				(*begin - (step.int_mul(x.int_div(*period))).min(*begin)).max(*end)
+			},
 			Self::Reciprocal { factor, x_offset, y_offset } => factor
 				.checked_rounding_div(FixedI64::from(x) + *x_offset, Low)
 				.map(|yp| (yp + *y_offset).into_clamped_perthing())
@@ -569,20 +582,22 @@ impl Curve {
 	/// ```
 	pub fn delay(&self, y: Perbill) -> Perbill {
 		match self {
-			Self::LinearDecreasing { length, floor, ceil } =>
+			Self::LinearDecreasing { length, floor, ceil } => {
 				if y < *floor {
 					Perbill::one()
 				} else if y > *ceil {
 					Perbill::zero()
 				} else {
 					(*ceil - y).saturating_div(*ceil - *floor, Up).saturating_mul(*length)
-				},
-			Self::SteppedDecreasing { begin, end, step, period } =>
+				}
+			},
+			Self::SteppedDecreasing { begin, end, step, period } => {
 				if y < *end {
 					Perbill::one()
 				} else {
 					period.int_mul((*begin - y.min(*begin) + step.less_epsilon()).int_div(*step))
-				},
+				}
+			},
 			Self::Reciprocal { factor, x_offset, y_offset } => {
 				let y = FixedI64::from(y);
 				let maybe_term = factor.checked_rounding_div(y - *y_offset, High);

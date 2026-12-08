@@ -32,7 +32,7 @@ use frame_support::{
 use frame_system::EnsureRoot;
 use pallet_collective::{EnsureProportionAtLeast, Instance1};
 use sp_runtime::{
-	traits::{BadOrigin, BlakeTwo256, Dispatchable, Hash},
+	traits::{BadOrigin, Dispatchable},
 	BuildStorage, DispatchError, TokenError,
 };
 
@@ -274,7 +274,7 @@ fn utility_events() -> Vec<Event> {
 #[test]
 fn as_derivative_works() {
 	new_test_ext().execute_with(|| {
-		let sub_1_0 = Utility::derivative_account_id(1, 0);
+		let sub_1_0 = derivative_account_id(1, 0);
 		assert_ok!(Balances::transfer_allow_death(RuntimeOrigin::signed(1), sub_1_0, 5));
 		assert_err_ignore_postinfo!(
 			Utility::as_derivative(RuntimeOrigin::signed(1), 1, Box::new(call_transfer(6, 3)),),
@@ -474,6 +474,29 @@ fn batch_weight_calculation_doesnt_overflow() {
 		});
 
 		assert_eq!(batch_call.get_dispatch_info().call_weight, Weight::MAX);
+	});
+}
+
+#[test]
+fn empty_batch_is_normal_dispatch_class() {
+	new_test_ext().execute_with(|| {
+		let batch_call = RuntimeCall::Utility(crate::Call::batch { calls: vec![] });
+		assert_eq!(
+			batch_call.get_dispatch_info().class,
+			frame_support::dispatch::DispatchClass::Normal
+		);
+
+		let batch_all_call = RuntimeCall::Utility(crate::Call::batch_all { calls: vec![] });
+		assert_eq!(
+			batch_all_call.get_dispatch_info().class,
+			frame_support::dispatch::DispatchClass::Normal
+		);
+
+		let force_batch_call = RuntimeCall::Utility(crate::Call::force_batch { calls: vec![] });
+		assert_eq!(
+			force_batch_call.get_dispatch_info().class,
+			frame_support::dispatch::DispatchClass::Normal
+		);
 	});
 }
 
@@ -818,7 +841,7 @@ fn batch_works_with_council_origin() {
 		});
 		let proposal_len: u32 = proposal.using_encoded(|p| p.len() as u32);
 		let proposal_weight = proposal.get_dispatch_info().call_weight;
-		let hash = BlakeTwo256::hash_of(&proposal);
+		let hash = Council::proposal_hash(&proposal, 3);
 
 		assert_ok!(Council::propose(
 			RuntimeOrigin::signed(1),
@@ -855,7 +878,7 @@ fn force_batch_works_with_council_origin() {
 		});
 		let proposal_len: u32 = proposal.using_encoded(|p| p.len() as u32);
 		let proposal_weight = proposal.get_dispatch_info().call_weight;
-		let hash = BlakeTwo256::hash_of(&proposal);
+		let hash = Council::proposal_hash(&proposal, 3);
 
 		assert_ok!(Council::propose(
 			RuntimeOrigin::signed(1),

@@ -16,7 +16,7 @@
 
 //! Implementation of `ProcessMessage` for an `ExecuteXcm` implementation.
 
-use codec::{Decode, DecodeLimit, FullCodec, MaxEncodedLen};
+use codec::{Decode, FullCodec, MaxEncodedLen};
 use core::{fmt::Debug, marker::PhantomData};
 use frame_support::{
 	dispatch::GetDispatchInfo,
@@ -24,7 +24,7 @@ use frame_support::{
 };
 use scale_info::TypeInfo;
 use sp_weights::{Weight, WeightMeter};
-use xcm::{prelude::*, MAX_XCM_DECODE_DEPTH};
+use xcm::prelude::*;
 
 const LOG_TARGET: &str = "xcm::process-message";
 
@@ -47,8 +47,7 @@ impl<
 		meter: &mut WeightMeter,
 		id: &mut XcmHash,
 	) -> Result<bool, ProcessMessageError> {
-		let versioned_message = VersionedXcm::<Call>::decode_all_with_depth_limit(
-			MAX_XCM_DECODE_DEPTH,
+		let versioned_message = VersionedXcm::<Call>::decode_all_with_mem_and_depth_limit(
 			&mut &message[..],
 		)
 		.map_err(|e| {
@@ -68,7 +67,7 @@ impl<
 
 			ProcessMessageError::Unsupported
 		})?;
-		let pre = XcmExecutor::prepare(message).map_err(|_| {
+		let pre = XcmExecutor::prepare(message, Weight::MAX).map_err(|_| {
 			tracing::trace!(
 				target: LOG_TARGET,
 				"Failed to prepare message.",
@@ -85,7 +84,7 @@ impl<
 				meter.remaining(),
 			);
 
-			return Err(ProcessMessageError::Overweight(required))
+			return Err(ProcessMessageError::Overweight(required));
 		}
 
 		let (consumed, result) = match XcmExecutor::execute(origin.into(), pre, id, Weight::zero())
@@ -97,18 +96,23 @@ impl<
 				);
 				(used, Ok(true))
 			},
-			Outcome::Incomplete { used, error } => {
+			Outcome::Incomplete { used, error: InstructionError { index, error } } => {
 				tracing::trace!(
 					target: LOG_TARGET,
-					"XCM message execution incomplete, used weight: {used}, error: {error:?}",
+					?error,
+					?index,
+					?used,
+					"XCM message execution incomplete",
 				);
 				(used, Ok(false))
 			},
 			// In the error-case we assume the worst case and consume all possible weight.
-			Outcome::Error { error } => {
+			Outcome::Error(InstructionError { error, index }) => {
 				tracing::trace!(
 					target: LOG_TARGET,
-					"XCM message execution error: {error:?}",
+					?error,
+					?index,
+					"XCM message execution error",
 				);
 				let error = match error {
 					xcm::latest::Error::ExceedsStackLimit => ProcessMessageError::StackLimitReached,
@@ -173,7 +177,8 @@ mod tests {
 			type Prepared = xcm_executor::WeighedMessage<()>;
 			fn prepare(
 				message: xcm::latest::Xcm<()>,
-			) -> core::result::Result<Self::Prepared, xcm::latest::Xcm<()>> {
+				_: Weight,
+			) -> core::result::Result<Self::Prepared, InstructionError> {
 				Ok(xcm_executor::WeighedMessage::new(Weight::zero(), message))
 			}
 			fn execute(
@@ -182,7 +187,10 @@ mod tests {
 				_: &mut XcmHash,
 				_: Weight,
 			) -> Outcome {
-				Outcome::Error { error: xcm::latest::Error::ExceedsStackLimit }
+				Outcome::Error(InstructionError {
+					index: 0,
+					error: xcm::latest::Error::ExceedsStackLimit,
+				})
 			}
 			fn charge_fees(_location: impl Into<Location>, _fees: Assets) -> xcm::latest::Result {
 				unreachable!()

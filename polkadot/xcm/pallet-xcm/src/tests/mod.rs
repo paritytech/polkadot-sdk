@@ -23,6 +23,7 @@ use crate::{
 	migration::data::NeedsMigration,
 	mock::*,
 	pallet::{LockedFungibles, RemoteLockedFungibles, SupportedVersion},
+	xcm_helpers::find_xcm_sent_message_id,
 	AssetTraps, AuthorizedAliasers, Config, CurrentMigration, Error, ExecuteControllerWeightInfo,
 	LatestVersionedLocation, MaxAuthorizedAliases, Pallet, Queries, QueryStatus, RecordedXcm,
 	RemoteLockedFungibleRecord, ShouldRecordXcm, VersionDiscoveryQueue, VersionMigrationStage,
@@ -30,7 +31,7 @@ use crate::{
 };
 use bounded_collections::BoundedVec;
 use frame_support::{
-	assert_err_ignore_postinfo, assert_noop, assert_ok,
+	assert_err_ignore_postinfo, assert_noop, assert_ok, assert_storage_noop,
 	traits::{ContainsPair, Currency, Hooks},
 	weights::Weight,
 };
@@ -39,12 +40,16 @@ use sp_runtime::{
 	traits::{AccountIdConversion, BlakeTwo256, BlockNumberProvider, Hash},
 	SaturatedConversion, TokenError,
 };
-use xcm::{latest::QueryResponseInfo, prelude::*};
+use xcm::{
+	latest::{QueryResponseInfo, MAX_ITEMS_IN_ASSETS},
+	prelude::*,
+};
 use xcm_builder::AllowKnownQueryResponses;
 use xcm_executor::{
 	traits::{Properties, QueryHandler, QueryResponseStatus, ShouldExecute},
 	XcmExecutor,
 };
+use xcm_simulator::fake_message_hash;
 
 const ALICE: AccountId = AccountId::new([0u8; 32]);
 const BOB: AccountId = AccountId::new([1u8; 32]);
@@ -407,6 +412,57 @@ fn execute_withdraw_to_deposit_works() {
 	});
 }
 
+/// Defense-in-depth: extrinsic failure leads to a full storage rollback, but even so, a
+/// partial-fail multi-asset `WithdrawAsset` must not leak a `Credit` imbalance across the
+/// transactional rollback and should preserve the `TotalIssuance == Σ balances` invariant.
+///
+/// The message withdraws the native asset (succeeds, producing a `NegativeImbalance`) and a
+/// foreign asset that `ALICE` does not hold (fails). The whole instruction must roll back,
+/// restoring `ALICE`'s balance _and_ leaving `TotalIssuance` untouched.
+#[test]
+fn partial_fail_withdraw_asset_preserves_total_issuance() {
+	let balances = vec![(ALICE, INITIAL_BALANCE)];
+	new_test_ext_with_balances(balances).execute_with(|| {
+		let weight = BaseXcmWeight::get() * 2;
+		let alice_location: Location = AccountId32 { network: None, id: ALICE.into() }.into();
+
+		let total_issuance_before = Balances::total_issuance();
+		assert_eq!(Balances::total_balance(&ALICE), INITIAL_BALANCE);
+
+		// Native `Here` asset sorts first and withdraws successfully (producing a live
+		// `NegativeImbalance`); the foreign asset (which `ALICE` holds none of) is withdrawn
+		// second and fails, aborting the instruction.
+		let assets: Assets = vec![Asset::from((Here, SEND_AMOUNT)), ForeignAsset::get()].into();
+		let message = Xcm(vec![WithdrawAsset(assets)]);
+		let mut hash = fake_message_hash(&message);
+
+		// Drive the executor directly: going through extrinsic masks the issue since extrinsic
+		// fully reverts any storage changes.
+		let outcome = XcmExecutor::<XcmConfig>::prepare_and_execute(
+			alice_location,
+			message,
+			&mut hash,
+			weight,
+			weight, // weight credit, so `TakeWeightCredit` lets the message through the barrier
+		);
+		// The multi-asset withdraw must fail because `ALICE` holds none of the foreign asset.
+		assert!(
+			matches!(outcome, Outcome::Incomplete { .. }),
+			"partial-fail withdraw must abort the instruction, got {:?}",
+			outcome
+		);
+
+		// Rollback must fully restore state: `ALICE`'s native balance is untouched
+		assert_eq!(Balances::total_balance(&ALICE), INITIAL_BALANCE);
+		// and total issuance is preserved.
+		assert_eq!(
+			Balances::total_issuance(),
+			total_issuance_before,
+			"TotalIssuance must be preserved after a partial-fail WithdrawAsset rollback"
+		);
+	});
+}
+
 /// Test XCM authorized aliases.
 #[test]
 fn authorized_aliases_work() {
@@ -656,7 +712,10 @@ fn trapped_assets_can_be_claimed() {
 				]))),
 				weight
 			),
-			Error::<Test>::LocalExecutionIncomplete
+			Error::<Test>::LocalExecutionIncompleteWithError {
+				index: 0,
+				error: XcmError::UnknownClaim.into()
+			}
 		);
 	});
 }
@@ -713,6 +772,82 @@ fn claim_assets_works() {
 	});
 }
 
+// Like `claim_assets_works` but claiming a trap holding more than one asset.
+#[test]
+fn claim_assets_works_with_multiple_assets() {
+	let balances = vec![(ALICE, INITIAL_BALANCE)];
+	new_test_ext_with_balances(balances).execute_with(|| {
+		use crate::tests::assets_transfer::set_up_foreign_asset;
+		let foreign_amount = 100u128;
+		let (_, _, foreign_asset_id_location) = set_up_foreign_asset(
+			FOREIGN_ASSET_RESERVE_PARA_ID,
+			Some(FOREIGN_ASSET_INNER_JUNCTION),
+			ALICE,
+			foreign_amount,
+			true,
+		);
+		let assets: Assets = vec![
+			(Here, SEND_AMOUNT).into(),
+			(foreign_asset_id_location.clone(), foreign_amount).into(),
+		]
+		.into();
+
+		// First trap both assets with a single trap.
+		let trapping_program =
+			Xcm::<RuntimeCall>::builder_unsafe().withdraw_asset(assets.clone()).build();
+		// Even though assets are trapped, the extrinsic returns success.
+		assert_ok!(XcmPallet::execute(
+			RuntimeOrigin::signed(ALICE),
+			Box::new(VersionedXcm::from(trapping_program)),
+			BaseXcmWeight::get() * 2,
+		));
+		assert_eq!(Balances::total_balance(&ALICE), INITIAL_BALANCE - SEND_AMOUNT);
+		assert_eq!(AssetsPallet::balance(foreign_asset_id_location.clone(), &ALICE), 0);
+		assert_eq!(AssetTraps::<Test>::iter().count(), 1);
+
+		// Now claim them all back with the extrinsic.
+		assert_ok!(XcmPallet::claim_assets(
+			RuntimeOrigin::signed(ALICE),
+			Box::new(VersionedAssets::from(assets)),
+			Box::new(VersionedLocation::from(Location::from(AccountId32 {
+				network: None,
+				id: ALICE.clone().into()
+			}))),
+		));
+		assert_eq!(Balances::total_balance(&ALICE), INITIAL_BALANCE);
+		assert_eq!(AssetsPallet::balance(foreign_asset_id_location, &ALICE), foreign_amount);
+		assert_eq!(AssetTraps::<Test>::iter().count(), 0);
+	});
+}
+
+/// `claim_assets` weight must grow with the number of claimed assets, otherwise a
+/// many-asset claim is underweighted and can be used to build overweight blocks.
+#[test]
+fn claim_assets_weight_scales_with_number_of_assets() {
+	use frame_support::dispatch::GetDispatchInfo;
+	let beneficiary = Box::new(VersionedLocation::from(Location::from(AccountId32 {
+		network: None,
+		id: ALICE.clone().into(),
+	})));
+	let one_asset: Assets = (Here, SEND_AMOUNT).into();
+	let many_assets: Assets = (0..MAX_ITEMS_IN_ASSETS as u128)
+		.map(|i| (Location::new(0, [GeneralIndex(i)]), SEND_AMOUNT).into())
+		.collect::<Vec<Asset>>()
+		.into();
+	let claim_one = crate::Call::<Test>::claim_assets {
+		assets: Box::new(VersionedAssets::from(one_asset)),
+		beneficiary: beneficiary.clone(),
+	};
+	let claim_many = crate::Call::<Test>::claim_assets {
+		assets: Box::new(VersionedAssets::from(many_assets)),
+		beneficiary,
+	};
+	assert!(
+		claim_many.get_dispatch_info().call_weight.ref_time() >
+			claim_one.get_dispatch_info().call_weight.ref_time()
+	);
+}
+
 /// Test failure to complete execution reverts intermediate side-effects.
 ///
 /// XCM program will withdraw and deposit some assets, then fail execution of a further withdraw.
@@ -752,8 +887,67 @@ fn incomplete_execute_reverts_side_effects() {
 					),
 					pays_fee: frame_support::dispatch::Pays::Yes,
 				},
-				error: sp_runtime::DispatchError::from(Error::<Test>::LocalExecutionIncomplete)
+				error: sp_runtime::DispatchError::from(
+					Error::<Test>::LocalExecutionIncompleteWithError {
+						index: 3,
+						error: XcmError::FailedToTransactAsset("").into()
+					}
+				)
 			})
+		);
+	});
+}
+
+/// A failed delivery rolls back the failing instruction, but its `SendFailed` event must survive
+/// the rollback and be emitted right before `ProcessXcmError`.
+#[test]
+fn send_failure_event_survives_instruction_rollback() {
+	let balances = vec![(ALICE, INITIAL_BALANCE)];
+	new_test_ext_with_balances(balances).execute_with(|| {
+		let origin: Location = AccountId32 { network: None, id: ALICE.into() }.into();
+		let dest: Location = Parachain(OTHER_PARA_ID).into();
+		let dest_sovereign: AccountId = ParaId::from(OTHER_PARA_ID).into_account_truncating();
+		// `TestSendXcm` fails to deliver any message carrying this instruction.
+		let undeliverable = Xcm(vec![ExpectError(Some((1, XcmError::Unimplemented)))]);
+		let message = Xcm(vec![TransferReserveAsset {
+			assets: (Here, SEND_AMOUNT).into(),
+			dest: dest.clone(),
+			xcm: undeliverable,
+		}]);
+		let mut hash = fake_message_hash(&message);
+		let weight = Weight::from_parts(1_000_000_000, 1_000_000_000);
+
+		let outcome = XcmExecutor::<XcmConfig>::prepare_and_execute(
+			origin.clone(),
+			message,
+			&mut hash,
+			weight,
+			weight,
+		);
+
+		let error = XcmError::Transport("Intentional deliver failure used in tests");
+		assert_eq!(outcome.ensure_complete(), Err(InstructionError { index: 0, error }));
+		// The transfer to the reserve was rolled back...
+		assert_eq!(Balances::total_balance(&ALICE), INITIAL_BALANCE);
+		assert_eq!(Balances::total_balance(&dest_sovereign), 0);
+		assert!(sent_xcm().is_empty());
+		// ...but both failure events were emitted. The `Transport` message is not encoded, so it
+		// is lost once the event is stored.
+		assert_eq!(
+			last_events(2),
+			vec![
+				RuntimeEvent::XcmPallet(crate::Event::SendFailed {
+					origin: origin.clone(),
+					destination: dest,
+					error: SendError::Transport(""),
+					message_id: hash,
+				}),
+				RuntimeEvent::XcmPallet(crate::Event::ProcessXcmError {
+					origin,
+					error: XcmError::Transport(""),
+					message_id: hash,
+				}),
+			]
 		);
 	});
 }
@@ -1036,79 +1230,81 @@ fn subscription_side_upgrades_work_without_notify() {
 
 #[test]
 fn subscriber_side_subscription_works() {
-	new_test_ext_with_balances_and_xcm_version(vec![], Some(XCM_VERSION)).execute_with(|| {
-		let remote: Location = Parachain(1000).into();
-		assert_ok!(XcmPallet::force_subscribe_version_notify(
-			RuntimeOrigin::root(),
-			Box::new(remote.clone().into()),
-		));
-		assert_eq!(XcmPallet::get_version_for(&remote), None);
-		take_sent_xcm();
+	new_test_ext_with_balances_and_xcm_version(vec![], Some(XCM_VERSION), vec![]).execute_with(
+		|| {
+			let remote: Location = Parachain(1000).into();
+			assert_ok!(XcmPallet::force_subscribe_version_notify(
+				RuntimeOrigin::root(),
+				Box::new(remote.clone().into()),
+			));
+			assert_eq!(XcmPallet::get_version_for(&remote), None);
+			take_sent_xcm();
 
-		// Assume subscription target is working ok.
+			// Assume subscription target is working ok.
 
-		let weight = BaseXcmWeight::get();
-		let message = Xcm(vec![
-			// Remote supports XCM v3
-			QueryResponse {
-				query_id: 0,
-				max_weight: Weight::zero(),
-				response: Response::Version(3),
-				querier: None,
-			},
-		]);
-		let mut hash = fake_message_hash(&message);
-		let r = XcmExecutor::<XcmConfig>::prepare_and_execute(
-			remote.clone(),
-			message,
-			&mut hash,
-			weight,
-			Weight::zero(),
-		);
-		assert_eq!(r, Outcome::Complete { used: weight });
-		assert_eq!(take_sent_xcm(), vec![]);
-		assert_eq!(XcmPallet::get_version_for(&remote), Some(3));
+			let weight = BaseXcmWeight::get();
+			let message = Xcm(vec![
+				// Remote supports XCM v3
+				QueryResponse {
+					query_id: 0,
+					max_weight: Weight::zero(),
+					response: Response::Version(3),
+					querier: None,
+				},
+			]);
+			let mut hash = fake_message_hash(&message);
+			let r = XcmExecutor::<XcmConfig>::prepare_and_execute(
+				remote.clone(),
+				message,
+				&mut hash,
+				weight,
+				Weight::zero(),
+			);
+			assert_eq!(r, Outcome::Complete { used: weight });
+			assert_eq!(take_sent_xcm(), vec![]);
+			assert_eq!(XcmPallet::get_version_for(&remote), Some(3));
 
-		// This message will be sent as v3.
-		let v4_msg = xcm::v4::Xcm::<()>(vec![xcm::v4::Instruction::Trap(0)]);
-		assert_eq!(
-			XcmPallet::wrap_version(&remote, v4_msg.clone()),
-			Ok(VersionedXcm::V3(xcm::v3::Xcm(vec![xcm::v3::Instruction::Trap(0)])))
-		);
+			// This message will be sent as v3.
+			let v4_msg = xcm::v4::Xcm::<()>(vec![xcm::v4::Instruction::Trap(0)]);
+			assert_eq!(
+				XcmPallet::wrap_version(&remote, v4_msg.clone()),
+				Ok(VersionedXcm::V3(xcm::v3::Xcm(vec![xcm::v3::Instruction::Trap(0)])))
+			);
 
-		let message = Xcm(vec![
-			// Remote upgraded to XCM v4
-			QueryResponse {
-				query_id: 0,
-				max_weight: Weight::zero(),
-				response: Response::Version(4),
-				querier: None,
-			},
-		]);
-		let mut hash = fake_message_hash(&message);
-		let r = XcmExecutor::<XcmConfig>::prepare_and_execute(
-			remote.clone(),
-			message,
-			&mut hash,
-			weight,
-			Weight::zero(),
-		);
-		assert_eq!(r, Outcome::Complete { used: weight });
-		assert_eq!(take_sent_xcm(), vec![]);
-		assert_eq!(XcmPallet::get_version_for(&remote), Some(4));
+			let message = Xcm(vec![
+				// Remote upgraded to XCM v4
+				QueryResponse {
+					query_id: 0,
+					max_weight: Weight::zero(),
+					response: Response::Version(4),
+					querier: None,
+				},
+			]);
+			let mut hash = fake_message_hash(&message);
+			let r = XcmExecutor::<XcmConfig>::prepare_and_execute(
+				remote.clone(),
+				message,
+				&mut hash,
+				weight,
+				Weight::zero(),
+			);
+			assert_eq!(r, Outcome::Complete { used: weight });
+			assert_eq!(take_sent_xcm(), vec![]);
+			assert_eq!(XcmPallet::get_version_for(&remote), Some(4));
 
-		// This message is now sent as v4.
-		assert_eq!(
-			XcmPallet::wrap_version(&remote, v4_msg.clone()),
-			Ok(VersionedXcm::from(v4_msg))
-		);
-	});
+			// This message is now sent as v4.
+			assert_eq!(
+				XcmPallet::wrap_version(&remote, v4_msg.clone()),
+				Ok(VersionedXcm::from(v4_msg))
+			);
+		},
+	);
 }
 
 /// We should auto-subscribe when we don't know the remote's version.
 #[test]
 fn auto_subscription_works() {
-	new_test_ext_with_balances_and_xcm_version(vec![], None).execute_with(|| {
+	new_test_ext_with_balances_and_xcm_version(vec![], None, vec![]).execute_with(|| {
 		let remote_v3: Location = Parachain(1000).into();
 		let remote_v4: Location = Parachain(1001).into();
 
@@ -1300,77 +1496,92 @@ fn subscription_side_upgrades_work_with_multistage_notify() {
 
 #[test]
 fn get_and_wrap_version_works() {
-	new_test_ext_with_balances_and_xcm_version(vec![], None).execute_with(|| {
-		let remote_a: Location = Parachain(1000).into();
-		let remote_b: Location = Parachain(1001).into();
-		let remote_c: Location = Parachain(1002).into();
+	let remote_a: Location = Parachain(1000).into();
+	let remote_b: Location = Parachain(1001).into();
+	let remote_c: Location = Parachain(1002).into();
+	let remote_d: Location = Parachain(1003).into();
 
-		// no `safe_xcm_version` version at `GenesisConfig`
-		assert_eq!(XcmPallet::get_version_for(&remote_a), None);
-		assert_eq!(XcmPallet::get_version_for(&remote_b), None);
-		assert_eq!(XcmPallet::get_version_for(&remote_c), None);
-		assert_eq!(VersionDiscoveryQueue::<Test>::get().into_inner(), vec![]);
+	new_test_ext_with_balances_and_xcm_version(vec![], None, vec![(remote_d.clone(), XCM_VERSION)])
+		.execute_with(|| {
+			// Versioned XCM location for `remote_d` was set in the genesis state
+			assert_eq!(XcmPallet::get_version_for(&remote_d), Some(XCM_VERSION));
 
-		// set default XCM version (a.k.a. `safe_xcm_version`)
-		assert_ok!(XcmPallet::force_default_xcm_version(RuntimeOrigin::root(), Some(1)));
-		assert_eq!(XcmPallet::get_version_for(&remote_a), None);
-		assert_eq!(XcmPallet::get_version_for(&remote_b), None);
-		assert_eq!(XcmPallet::get_version_for(&remote_c), None);
-		assert_eq!(VersionDiscoveryQueue::<Test>::get().into_inner(), vec![]);
+			// no `safe_xcm_version` version at `GenesisConfig`
+			assert_eq!(XcmPallet::get_version_for(&remote_a), None);
+			assert_eq!(XcmPallet::get_version_for(&remote_b), None);
+			assert_eq!(XcmPallet::get_version_for(&remote_c), None);
+			assert_eq!(XcmPallet::get_version_for(&remote_d), Some(XCM_VERSION));
+			assert_eq!(VersionDiscoveryQueue::<Test>::get().into_inner(), vec![]);
 
-		// set XCM version only for `remote_a`
-		assert_ok!(XcmPallet::force_xcm_version(
-			RuntimeOrigin::root(),
-			Box::new(remote_a.clone()),
-			XCM_VERSION
-		));
-		assert_eq!(XcmPallet::get_version_for(&remote_a), Some(XCM_VERSION));
-		assert_eq!(XcmPallet::get_version_for(&remote_b), None);
-		assert_eq!(XcmPallet::get_version_for(&remote_c), None);
-		assert_eq!(VersionDiscoveryQueue::<Test>::get().into_inner(), vec![]);
+			// set default XCM version (a.k.a. `safe_xcm_version`)
+			assert_ok!(XcmPallet::force_default_xcm_version(RuntimeOrigin::root(), Some(1)));
+			assert_eq!(XcmPallet::get_version_for(&remote_a), None);
+			assert_eq!(XcmPallet::get_version_for(&remote_b), None);
+			assert_eq!(XcmPallet::get_version_for(&remote_c), None);
+			assert_eq!(XcmPallet::get_version_for(&remote_d), Some(XCM_VERSION));
+			assert_eq!(VersionDiscoveryQueue::<Test>::get().into_inner(), vec![]);
 
-		let xcm = Xcm::<()>::default();
+			// set XCM version only for `remote_a`
+			assert_ok!(XcmPallet::force_xcm_version(
+				RuntimeOrigin::root(),
+				Box::new(remote_a.clone()),
+				XCM_VERSION
+			));
+			assert_eq!(XcmPallet::get_version_for(&remote_a), Some(XCM_VERSION));
+			assert_eq!(XcmPallet::get_version_for(&remote_b), None);
+			assert_eq!(XcmPallet::get_version_for(&remote_c), None);
+			assert_eq!(XcmPallet::get_version_for(&remote_d), Some(XCM_VERSION));
+			assert_eq!(VersionDiscoveryQueue::<Test>::get().into_inner(), vec![]);
 
-		// wrap version - works because remote_a has `XCM_VERSION`
-		assert_eq!(
-			XcmPallet::wrap_version(&remote_a, xcm.clone()),
-			Ok(VersionedXcm::from(xcm.clone()))
-		);
-		// does not work because remote_b has unknown version and default is set to 1, and
-		// `XCM_VERSION` cannot be wrapped to the `1`
-		assert_eq!(XcmPallet::wrap_version(&remote_b, xcm.clone()), Err(()));
-		assert_eq!(
-			VersionDiscoveryQueue::<Test>::get().into_inner(),
-			vec![(remote_b.clone().into(), 1)]
-		);
+			let xcm = Xcm::<()>::default();
 
-		// set default to the `XCM_VERSION`
-		assert_ok!(XcmPallet::force_default_xcm_version(RuntimeOrigin::root(), Some(XCM_VERSION)));
-		assert_eq!(XcmPallet::get_version_for(&remote_b), None);
-		assert_eq!(XcmPallet::get_version_for(&remote_c), None);
+			// wrap version - works because remote_a has `XCM_VERSION`
+			assert_eq!(
+				XcmPallet::wrap_version(&remote_a, xcm.clone()),
+				Ok(VersionedXcm::from(xcm.clone()))
+			);
+			// does not work because remote_b has unknown version and default is set to 1, and
+			// `XCM_VERSION` cannot be wrapped to the `1`
+			assert_eq!(XcmPallet::wrap_version(&remote_b, xcm.clone()), Err(()));
+			assert_eq!(
+				VersionDiscoveryQueue::<Test>::get().into_inner(),
+				vec![(remote_b.clone().into(), 1)]
+			);
 
-		// now works, because default is `XCM_VERSION`
-		assert_eq!(
-			XcmPallet::wrap_version(&remote_b, xcm.clone()),
-			Ok(VersionedXcm::from(xcm.clone()))
-		);
-		assert_eq!(
-			VersionDiscoveryQueue::<Test>::get().into_inner(),
-			vec![(remote_b.clone().into(), 2)]
-		);
+			// set default to the `XCM_VERSION`
+			assert_ok!(XcmPallet::force_default_xcm_version(
+				RuntimeOrigin::root(),
+				Some(XCM_VERSION)
+			));
+			assert_eq!(XcmPallet::get_version_for(&remote_b), None);
+			assert_eq!(XcmPallet::get_version_for(&remote_c), None);
+			assert_eq!(XcmPallet::get_version_for(&remote_d), Some(XCM_VERSION));
 
-		// change remote_c to `1`
-		assert_ok!(XcmPallet::force_xcm_version(
-			RuntimeOrigin::root(),
-			Box::new(remote_c.clone()),
-			1
-		));
+			// now works, because default is `XCM_VERSION`
+			assert_eq!(
+				XcmPallet::wrap_version(&remote_b, xcm.clone()),
+				Ok(VersionedXcm::from(xcm.clone()))
+			);
+			assert_eq!(
+				VersionDiscoveryQueue::<Test>::get().into_inner(),
+				vec![(remote_b.clone().into(), 2)]
+			);
 
-		// does not work because remote_c has `1` and default is `XCM_VERSION` which cannot be
-		// wrapped to the `1`
-		assert_eq!(XcmPallet::wrap_version(&remote_c, xcm.clone()), Err(()));
-		assert_eq!(VersionDiscoveryQueue::<Test>::get().into_inner(), vec![(remote_b.into(), 2)]);
-	})
+			// change remote_c to `1`
+			assert_ok!(XcmPallet::force_xcm_version(
+				RuntimeOrigin::root(),
+				Box::new(remote_c.clone()),
+				1
+			));
+
+			// does not work because remote_c has `1` and default is `XCM_VERSION` which cannot be
+			// wrapped to the `1`
+			assert_eq!(XcmPallet::wrap_version(&remote_c, xcm.clone()), Err(()));
+			assert_eq!(
+				VersionDiscoveryQueue::<Test>::get().into_inner(),
+				vec![(remote_b.into(), 2)]
+			);
+		})
 }
 
 #[test]
@@ -1584,8 +1795,9 @@ fn migrate_data_to_xcm_version_works() {
 				|left: Option<RemoteLockedFungibleRecord<_, _>>,
 				 right: Option<RemoteLockedFungibleRecord<_, _>>| {
 					match (left, right) {
-						(None, Some(_)) | (Some(_), None) =>
-							assert!(false, "Received unexpected message"),
+						(None, Some(_)) | (Some(_), None) => {
+							assert!(false, "Received unexpected message")
+						},
 						(None, None) => (),
 						(Some(l), Some(r)) => {
 							assert_eq!(l.owner, r.owner);
@@ -1679,17 +1891,18 @@ fn execute_initiate_transfer_and_check_sent_event() {
 			);
 			assert_ok!(result);
 
+			let sent_msg_id = find_xcm_sent_message_id::<Test>(all_events()).unwrap();
 			let sent_message: Xcm<()> = Xcm(vec![
 				WithdrawAsset(Assets::new()),
 				ClearOrigin,
 				BuyExecution { fees: fee_asset.clone(), weight_limit: Unlimited },
 				DepositAsset { assets: All.into(), beneficiary: beneficiary.clone() },
+				SetTopic(sent_msg_id),
 			]);
 			assert!(log_capture
 				.contains(format!("xcm::send: Sending msg msg={:?}", sent_message).as_str()));
 
 			let origin: Location = AccountId32 { network: None, id: ALICE.into() }.into();
-			let sent_msg_id = fake_message_hash(&sent_message);
 			assert_eq!(
 				last_events(2),
 				vec![
@@ -1738,8 +1951,22 @@ fn deliver_failure_with_expect_error() {
 			assert!(result.is_err());
 
 			// Check logs for send attempt and failure
-			assert!(log_capture.contains("xcm::send: Sending msg msg=Xcm([WithdrawAsset(Assets([])), ClearOrigin, ExpectError(Some((1, Unimplemented)))])"));
+			assert!(log_capture.contains("xcm::send: Sending msg msg=Xcm([WithdrawAsset(Assets([])), ClearOrigin, ExpectError(Some((1, Unimplemented))), SetTopic("));
 			assert!(log_capture.contains("xcm::send: XCM failed to deliver with error error=Transport(\"Intentional deliver failure used in tests\")"));
 		})
 	});
+}
+
+#[test]
+fn query_weight_to_asset_fee_noop() {
+	new_test_ext_with_balances(vec![]).execute_with(|| {
+		let weight = Weight::from_parts(4_000_000_000, 3800);
+		let asset_id = AssetId(Location::here());
+
+		assert_storage_noop!(XcmPallet::query_weight_to_asset_fee::<Trader>(
+			weight,
+			asset_id.into()
+		)
+		.unwrap());
+	})
 }

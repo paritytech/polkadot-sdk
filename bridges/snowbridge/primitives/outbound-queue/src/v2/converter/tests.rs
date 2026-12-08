@@ -3,11 +3,17 @@ use crate::{
 	v2::{convert::XcmConverterError, Command, Message},
 	SendError, SendMessageFeeProvider,
 };
-use frame_support::{parameter_types, BoundedVec};
+use frame_support::{
+	parameter_types,
+	traits::{Equals, EverythingBut},
+	BoundedVec,
+};
 use hex_literal::hex;
 use snowbridge_core::{AgentIdOf, TokenIdOf};
+use sp_core::H256;
 use sp_std::default::Default;
 use xcm::{latest::WESTEND_GENESIS_HASH, prelude::SendError as XcmSendError};
+use xcm_executor::traits::ConvertLocation;
 
 parameter_types! {
 	const MaxMessageSize: u32 = u32::MAX;
@@ -60,13 +66,14 @@ impl SendMessageFeeProvider for MockErrOutboundQueue {
 }
 
 pub struct MockTokenIdConvert;
-impl MaybeEquivalence<TokenId, Location> for MockTokenIdConvert {
-	fn convert(_id: &TokenId) -> Option<Location> {
+impl MaybeConvert<TokenId, Location> for MockTokenIdConvert {
+	fn maybe_convert(_id: TokenId) -> Option<Location> {
 		Some(Location::new(1, [GlobalConsensus(ByGenesis(WESTEND_GENESIS_HASH))]))
 	}
-	fn convert_back(_loc: &Location) -> Option<TokenId> {
-		None
-	}
+}
+
+parameter_types! {
+	pub AssetHubLocation: Location = Location::new(1, [Parachain(AssetHubParaId::get().into())]);
 }
 
 #[test]
@@ -82,9 +89,9 @@ fn exporter_validate_with_unknown_network_yields_not_applicable() {
 			UniversalLocation,
 			BridgedNetwork,
 			MockOkOutboundQueue,
-			AgentIdOf,
 			MockTokenIdConvert,
 			AssetHubParaId,
+			EverythingBut<Equals<AssetHubLocation>>,
 		>::validate(network, channel, &mut universal_source, &mut destination, &mut message);
 	assert_eq!(result, Err(XcmSendError::NotApplicable));
 }
@@ -102,9 +109,9 @@ fn exporter_validate_with_invalid_destination_yields_missing_argument() {
 			UniversalLocation,
 			BridgedNetwork,
 			MockOkOutboundQueue,
-			AgentIdOf,
 			MockTokenIdConvert,
 			AssetHubParaId,
+			EverythingBut<Equals<AssetHubLocation>>,
 		>::validate(network, channel, &mut universal_source, &mut destination, &mut message);
 	assert_eq!(result, Err(XcmSendError::MissingArgument));
 }
@@ -125,9 +132,9 @@ fn exporter_validate_with_x8_destination_yields_not_applicable() {
 			UniversalLocation,
 			BridgedNetwork,
 			MockOkOutboundQueue,
-			AgentIdOf,
 			MockTokenIdConvert,
 			AssetHubParaId,
+			EverythingBut<Equals<AssetHubLocation>>,
 		>::validate(network, channel, &mut universal_source, &mut destination, &mut message);
 	assert_eq!(result, Err(XcmSendError::NotApplicable));
 }
@@ -145,9 +152,9 @@ fn exporter_validate_without_universal_source_yields_missing_argument() {
 			UniversalLocation,
 			BridgedNetwork,
 			MockOkOutboundQueue,
-			AgentIdOf,
 			MockTokenIdConvert,
 			AssetHubParaId,
+			EverythingBut<Equals<AssetHubLocation>>,
 		>::validate(network, channel, &mut universal_source, &mut destination, &mut message);
 	assert_eq!(result, Err(XcmSendError::MissingArgument));
 }
@@ -165,9 +172,9 @@ fn exporter_validate_without_global_universal_location_yields_not_applicable() {
 			UniversalLocation,
 			BridgedNetwork,
 			MockOkOutboundQueue,
-			AgentIdOf,
 			MockTokenIdConvert,
 			AssetHubParaId,
+			EverythingBut<Equals<AssetHubLocation>>,
 		>::validate(network, channel, &mut universal_source, &mut destination, &mut message);
 	assert_eq!(result, Err(XcmSendError::NotApplicable));
 }
@@ -185,9 +192,9 @@ fn exporter_validate_without_global_bridge_location_yields_not_applicable() {
 			UniversalLocation,
 			BridgedNetwork,
 			MockOkOutboundQueue,
-			AgentIdOf,
 			MockTokenIdConvert,
 			AssetHubParaId,
+			EverythingBut<Equals<AssetHubLocation>>,
 		>::validate(network, channel, &mut universal_source, &mut destination, &mut message);
 	assert_eq!(result, Err(XcmSendError::NotApplicable));
 }
@@ -206,9 +213,9 @@ fn exporter_validate_with_remote_universal_source_yields_not_applicable() {
 			UniversalLocation,
 			BridgedNetwork,
 			MockOkOutboundQueue,
-			AgentIdOf,
 			MockTokenIdConvert,
 			AssetHubParaId,
+			EverythingBut<Equals<AssetHubLocation>>,
 		>::validate(network, channel, &mut universal_source, &mut destination, &mut message);
 	assert_eq!(result, Err(XcmSendError::NotApplicable));
 }
@@ -226,9 +233,9 @@ fn exporter_validate_without_para_id_in_source_yields_not_applicable() {
 			UniversalLocation,
 			BridgedNetwork,
 			MockOkOutboundQueue,
-			AgentIdOf,
 			MockTokenIdConvert,
 			AssetHubParaId,
+			EverythingBut<Equals<AssetHubLocation>>,
 		>::validate(network, channel, &mut universal_source, &mut destination, &mut message);
 	assert_eq!(result, Err(XcmSendError::NotApplicable));
 }
@@ -247,9 +254,9 @@ fn exporter_validate_complex_para_id_in_source_yields_not_applicable() {
 			UniversalLocation,
 			BridgedNetwork,
 			MockOkOutboundQueue,
-			AgentIdOf,
 			MockTokenIdConvert,
 			AssetHubParaId,
+			EverythingBut<Equals<AssetHubLocation>>,
 		>::validate(network, channel, &mut universal_source, &mut destination, &mut message);
 	assert_eq!(result, Err(XcmSendError::NotApplicable));
 }
@@ -268,9 +275,9 @@ fn exporter_validate_without_xcm_message_yields_missing_argument() {
 			UniversalLocation,
 			BridgedNetwork,
 			MockOkOutboundQueue,
-			AgentIdOf,
 			MockTokenIdConvert,
 			AssetHubParaId,
+			EverythingBut<Equals<AssetHubLocation>>,
 		>::validate(network, channel, &mut universal_source, &mut destination, &mut message);
 	assert_eq!(result, Err(XcmSendError::MissingArgument));
 }
@@ -317,9 +324,9 @@ fn exporter_validate_with_max_target_fee_yields_unroutable() {
 			UniversalLocation,
 			BridgedNetwork,
 			MockOkOutboundQueue,
-			AgentIdOf,
 			MockTokenIdConvert,
 			AssetHubParaId,
+			EverythingBut<Equals<AssetHubLocation>>,
 		>::validate(network, channel, &mut universal_source, &mut destination, &mut message);
 
 	assert_eq!(result, Err(XcmSendError::NotApplicable));
@@ -345,9 +352,9 @@ fn exporter_validate_with_unparsable_xcm_yields_unroutable() {
 			UniversalLocation,
 			BridgedNetwork,
 			MockOkOutboundQueue,
-			AgentIdOf,
 			MockTokenIdConvert,
 			AssetHubParaId,
+			EverythingBut<Equals<AssetHubLocation>>,
 		>::validate(network, channel, &mut universal_source, &mut destination, &mut message);
 
 	assert_eq!(result, Err(XcmSendError::NotApplicable));
@@ -393,9 +400,9 @@ fn exporter_validate_xcm_success_case_1() {
 			UniversalLocation,
 			BridgedNetwork,
 			MockOkOutboundQueue,
-			AgentIdOf,
 			MockTokenIdConvert,
 			AssetHubParaId,
+			EverythingBut<Equals<AssetHubLocation>>,
 		>::validate(network, channel, &mut universal_source, &mut destination, &mut message);
 
 	assert!(result.is_ok());
@@ -407,9 +414,9 @@ fn exporter_deliver_with_submit_failure_yields_unroutable() {
 		UniversalLocation,
 		BridgedNetwork,
 		MockErrOutboundQueue,
-		AgentIdOf,
 		MockTokenIdConvert,
 		AssetHubParaId,
+		EverythingBut<Equals<AssetHubLocation>>,
 	>::deliver((hex!("deadbeef").to_vec(), XcmHash::default()));
 	assert_eq!(result, Err(XcmSendError::Transport("other transport error")))
 }
@@ -452,9 +459,9 @@ fn exporter_validate_with_invalid_dest_does_not_alter_destination() {
 			UniversalLocation,
 			BridgedNetwork,
 			MockOkOutboundQueue,
-			AgentIdOf,
 			MockTokenIdConvert,
 			AssetHubParaId,
+			EverythingBut<Equals<AssetHubLocation>>,
 		>::validate(
 			network, channel, &mut universal_source_wrapper, &mut dest_wrapper, &mut msg_wrapper
 		);
@@ -506,9 +513,9 @@ fn exporter_validate_with_invalid_universal_source_does_not_alter_universal_sour
 			UniversalLocation,
 			BridgedNetwork,
 			MockOkOutboundQueue,
-			AgentIdOf,
 			MockTokenIdConvert,
 			AssetHubParaId,
+			EverythingBut<Equals<AssetHubLocation>>,
 		>::validate(
 			network, channel, &mut universal_source_wrapper, &mut dest_wrapper, &mut msg_wrapper
 		);
@@ -549,9 +556,47 @@ fn xcm_converter_convert_success() {
 		SetTopic([0; 32]),
 	]
 	.into();
-	let mut converter = XcmConverter::<MockTokenIdConvert, ()>::new(&message, network);
+	let mut converter =
+		XcmConverter::<MockTokenIdConvert, (), EverythingBut<Equals<AssetHubLocation>>>::new(
+			&message, network,
+		);
 	let result = converter.convert();
 	assert!(result.is_ok());
+}
+
+#[test]
+fn xcm_converter_convert_with_assethub_alias_origin_yields_invalid_origin() {
+	let network = BridgedNetwork::get();
+
+	let token_address: [u8; 20] = hex!("1000000000000000000000000000000000000000");
+	let beneficiary_address: [u8; 20] = hex!("2000000000000000000000000000000000000000");
+
+	let assets: Assets = vec![Asset {
+		id: AssetId([AccountKey20 { network: None, key: token_address }].into()),
+		fun: Fungible(1000),
+	}]
+	.into();
+	let filter: AssetFilter = assets.clone().into();
+	let fee_asset: Asset = Asset { id: AssetId(Here.into()), fun: Fungible(1000) }.into();
+
+	let message: Xcm<()> = vec![
+		WithdrawAsset(fee_asset.clone().into()),
+		PayFees { asset: fee_asset },
+		WithdrawAsset(assets.clone()),
+		AliasOrigin(AssetHubLocation::get()),
+		DepositAsset {
+			assets: filter,
+			beneficiary: AccountKey20 { network: None, key: beneficiary_address }.into(),
+		},
+		SetTopic([0; 32]),
+	]
+	.into();
+	let mut converter =
+		XcmConverter::<MockTokenIdConvert, (), EverythingBut<Equals<AssetHubLocation>>>::new(
+			&message, network,
+		);
+	let result = converter.convert();
+	assert_eq!(result.err(), Some(XcmConverterError::InvalidOrigin));
 }
 
 #[test]
@@ -581,7 +626,10 @@ fn xcm_converter_convert_with_wildcard_all_asset_filter_succeeds() {
 		SetTopic([0; 32]),
 	]
 	.into();
-	let mut converter = XcmConverter::<MockTokenIdConvert, ()>::new(&message, network);
+	let mut converter =
+		XcmConverter::<MockTokenIdConvert, (), EverythingBut<Equals<AssetHubLocation>>>::new(
+			&message, network,
+		);
 	let result = converter.convert();
 	assert_eq!(result.is_ok(), true);
 }
@@ -613,7 +661,10 @@ fn xcm_converter_convert_without_set_topic_yields_set_topic_expected() {
 		ClearTopic,
 	]
 	.into();
-	let mut converter = XcmConverter::<MockTokenIdConvert, ()>::new(&message, network);
+	let mut converter =
+		XcmConverter::<MockTokenIdConvert, (), EverythingBut<Equals<AssetHubLocation>>>::new(
+			&message, network,
+		);
 	let result = converter.convert();
 	assert_eq!(result.err(), Some(XcmConverterError::SetTopicExpected));
 }
@@ -630,7 +681,10 @@ fn xcm_converter_convert_with_partial_message_yields_invalid_fee_asset() {
 	.into();
 	let message: Xcm<()> = vec![WithdrawAsset(assets)].into();
 
-	let mut converter = XcmConverter::<MockTokenIdConvert, ()>::new(&message, network);
+	let mut converter =
+		XcmConverter::<MockTokenIdConvert, (), EverythingBut<Equals<AssetHubLocation>>>::new(
+			&message, network,
+		);
 	let result = converter.convert();
 	assert_eq!(result.err(), Some(XcmConverterError::UnexpectedEndOfXcm));
 }
@@ -660,7 +714,10 @@ fn xcm_converter_with_different_fee_asset_fails() {
 		SetTopic([0; 32]),
 	]
 	.into();
-	let mut converter = XcmConverter::<MockTokenIdConvert, ()>::new(&message, network);
+	let mut converter =
+		XcmConverter::<MockTokenIdConvert, (), EverythingBut<Equals<AssetHubLocation>>>::new(
+			&message, network,
+		);
 	let result = converter.convert();
 	assert_eq!(result.is_ok(), true);
 }
@@ -691,7 +748,10 @@ fn xcm_converter_with_fees_greater_than_reserve_will_fail() {
 		SetTopic([0; 32]),
 	]
 	.into();
-	let mut converter = XcmConverter::<MockTokenIdConvert, ()>::new(&message, network);
+	let mut converter =
+		XcmConverter::<MockTokenIdConvert, (), EverythingBut<Equals<AssetHubLocation>>>::new(
+			&message, network,
+		);
 	let result = converter.convert();
 	assert_eq!(result.is_ok(), true);
 }
@@ -702,7 +762,10 @@ fn xcm_converter_convert_with_empty_xcm_yields_unexpected_end_of_xcm() {
 
 	let message: Xcm<()> = vec![].into();
 
-	let mut converter = XcmConverter::<MockTokenIdConvert, ()>::new(&message, network);
+	let mut converter =
+		XcmConverter::<MockTokenIdConvert, (), EverythingBut<Equals<AssetHubLocation>>>::new(
+			&message, network,
+		);
 
 	let result = converter.convert();
 	assert_eq!(result.err(), Some(XcmConverterError::UnexpectedEndOfXcm));
@@ -736,7 +799,10 @@ fn xcm_converter_convert_with_extra_instructions_yields_end_of_xcm_message_expec
 		ClearError,
 	]
 	.into();
-	let mut converter = XcmConverter::<MockTokenIdConvert, ()>::new(&message, network);
+	let mut converter =
+		XcmConverter::<MockTokenIdConvert, (), EverythingBut<Equals<AssetHubLocation>>>::new(
+			&message, network,
+		);
 
 	let result = converter.convert();
 	assert_eq!(result.err(), Some(XcmConverterError::EndOfXcmMessageExpected));
@@ -766,7 +832,10 @@ fn xcm_converter_convert_without_withdraw_asset_yields_withdraw_expected() {
 		SetTopic([0; 32]),
 	]
 	.into();
-	let mut converter = XcmConverter::<MockTokenIdConvert, ()>::new(&message, network);
+	let mut converter =
+		XcmConverter::<MockTokenIdConvert, (), EverythingBut<Equals<AssetHubLocation>>>::new(
+			&message, network,
+		);
 
 	let result = converter.convert();
 	assert_eq!(result.err(), Some(XcmConverterError::WithdrawAssetExpected));
@@ -794,7 +863,10 @@ fn xcm_converter_convert_without_withdraw_asset_yields_deposit_expected() {
 		SetTopic([0; 32]),
 	]
 	.into();
-	let mut converter = XcmConverter::<MockTokenIdConvert, ()>::new(&message, network);
+	let mut converter =
+		XcmConverter::<MockTokenIdConvert, (), EverythingBut<Equals<AssetHubLocation>>>::new(
+			&message, network,
+		);
 
 	let result = converter.convert();
 	assert_eq!(result.err(), Some(XcmConverterError::DepositAssetExpected));
@@ -822,7 +894,10 @@ fn xcm_converter_convert_without_assets_yields_no_commands() {
 		SetTopic([0; 32]),
 	]
 	.into();
-	let mut converter = XcmConverter::<MockTokenIdConvert, ()>::new(&message, network);
+	let mut converter =
+		XcmConverter::<MockTokenIdConvert, (), EverythingBut<Equals<AssetHubLocation>>>::new(
+			&message, network,
+		);
 
 	let result = converter.convert();
 	assert_eq!(result.err(), Some(XcmConverterError::NoCommands));
@@ -862,7 +937,10 @@ fn xcm_converter_convert_with_two_assets_yields() {
 		SetTopic([0; 32]),
 	]
 	.into();
-	let mut converter = XcmConverter::<MockTokenIdConvert, ()>::new(&message, network);
+	let mut converter =
+		XcmConverter::<MockTokenIdConvert, (), EverythingBut<Equals<AssetHubLocation>>>::new(
+			&message, network,
+		);
 
 	let result = converter.convert();
 	assert_eq!(result.is_ok(), true);
@@ -895,7 +973,10 @@ fn xcm_converter_convert_without_consuming_filter_yields_filter_does_not_consume
 		SetTopic([0; 32]),
 	]
 	.into();
-	let mut converter = XcmConverter::<MockTokenIdConvert, ()>::new(&message, network);
+	let mut converter =
+		XcmConverter::<MockTokenIdConvert, (), EverythingBut<Equals<AssetHubLocation>>>::new(
+			&message, network,
+		);
 
 	let result = converter.convert();
 	assert_eq!(result.err(), Some(XcmConverterError::FilterDoesNotConsumeAllAssets));
@@ -928,7 +1009,10 @@ fn xcm_converter_convert_with_zero_amount_asset_yields_zero_asset_transfer() {
 		SetTopic([0; 32]),
 	]
 	.into();
-	let mut converter = XcmConverter::<MockTokenIdConvert, ()>::new(&message, network);
+	let mut converter =
+		XcmConverter::<MockTokenIdConvert, (), EverythingBut<Equals<AssetHubLocation>>>::new(
+			&message, network,
+		);
 
 	let result = converter.convert();
 	assert_eq!(result.err(), Some(XcmConverterError::ZeroAssetTransfer));
@@ -960,7 +1044,10 @@ fn xcm_converter_convert_non_ethereum_asset_yields_asset_resolution_failed() {
 		SetTopic([0; 32]),
 	]
 	.into();
-	let mut converter = XcmConverter::<MockTokenIdConvert, ()>::new(&message, network);
+	let mut converter =
+		XcmConverter::<MockTokenIdConvert, (), EverythingBut<Equals<AssetHubLocation>>>::new(
+			&message, network,
+		);
 
 	let result = converter.convert();
 	assert_eq!(result.err(), Some(XcmConverterError::AssetResolutionFailed));
@@ -995,7 +1082,10 @@ fn xcm_converter_convert_non_ethereum_chain_asset_yields_asset_resolution_failed
 		SetTopic([0; 32]),
 	]
 	.into();
-	let mut converter = XcmConverter::<MockTokenIdConvert, ()>::new(&message, network);
+	let mut converter =
+		XcmConverter::<MockTokenIdConvert, (), EverythingBut<Equals<AssetHubLocation>>>::new(
+			&message, network,
+		);
 
 	let result = converter.convert();
 	assert_eq!(result.err(), Some(XcmConverterError::AssetResolutionFailed));
@@ -1030,7 +1120,10 @@ fn xcm_converter_convert_non_ethereum_chain_yields_asset_resolution_failed() {
 		SetTopic([0; 32]),
 	]
 	.into();
-	let mut converter = XcmConverter::<MockTokenIdConvert, ()>::new(&message, network);
+	let mut converter =
+		XcmConverter::<MockTokenIdConvert, (), EverythingBut<Equals<AssetHubLocation>>>::new(
+			&message, network,
+		);
 
 	let result = converter.convert();
 	assert_eq!(result.err(), Some(XcmConverterError::AssetResolutionFailed));
@@ -1065,7 +1158,10 @@ fn xcm_converter_convert_with_non_ethereum_beneficiary_yields_beneficiary_resolu
 		SetTopic([0; 32]),
 	]
 	.into();
-	let mut converter = XcmConverter::<MockTokenIdConvert, ()>::new(&message, network);
+	let mut converter =
+		XcmConverter::<MockTokenIdConvert, (), EverythingBut<Equals<AssetHubLocation>>>::new(
+			&message, network,
+		);
 
 	let result = converter.convert();
 	assert_eq!(result.err(), Some(XcmConverterError::BeneficiaryResolutionFailed));
@@ -1103,7 +1199,10 @@ fn xcm_converter_convert_with_non_ethereum_chain_beneficiary_yields_beneficiary_
 		SetTopic([0; 32]),
 	]
 	.into();
-	let mut converter = XcmConverter::<MockTokenIdConvert, ()>::new(&message, network);
+	let mut converter =
+		XcmConverter::<MockTokenIdConvert, (), EverythingBut<Equals<AssetHubLocation>>>::new(
+			&message, network,
+		);
 
 	let result = converter.convert();
 	assert_eq!(result.err(), Some(XcmConverterError::BeneficiaryResolutionFailed));
@@ -1162,7 +1261,10 @@ fn xcm_converter_transfer_native_token_success() {
 		SetTopic([0; 32]),
 	]
 	.into();
-	let mut converter = XcmConverter::<MockTokenIdConvert, ()>::new(&message, network);
+	let mut converter =
+		XcmConverter::<MockTokenIdConvert, (), EverythingBut<Equals<AssetHubLocation>>>::new(
+			&message, network,
+		);
 	let expected_payload =
 		Command::MintForeignToken { recipient: beneficiary_address.into(), amount, token_id };
 	let expected_message = Message {
@@ -1205,7 +1307,102 @@ fn xcm_converter_transfer_native_token_with_invalid_location_will_fail() {
 		SetTopic([0; 32]),
 	]
 	.into();
-	let mut converter = XcmConverter::<MockTokenIdConvert, ()>::new(&message, network);
+	let mut converter =
+		XcmConverter::<MockTokenIdConvert, (), EverythingBut<Equals<AssetHubLocation>>>::new(
+			&message, network,
+		);
+	let result = converter.convert();
+	assert_eq!(result.err(), Some(XcmConverterError::InvalidAsset));
+}
+
+fn general_key_length_collision_locations() -> (Location, Location) {
+	let mut data = [0u8; 32];
+	data[0] = 0xAB;
+
+	let victim_location = Location::new(
+		1,
+		[
+			GlobalConsensus(ByGenesis(WESTEND_GENESIS_HASH)),
+			Parachain(2000),
+			GeneralKey { length: 32, data },
+		],
+	);
+
+	let attacker_location = Location::new(
+		1,
+		[
+			GlobalConsensus(ByGenesis(WESTEND_GENESIS_HASH)),
+			Parachain(2000),
+			GeneralKey { length: 1, data },
+		],
+	);
+
+	(victim_location, attacker_location)
+}
+
+/// Registry mock: only the victim TokenId is "registered".
+pub struct VictimOnlyTokenIdConvert;
+
+impl MaybeConvert<TokenId, Location> for VictimOnlyTokenIdConvert {
+	fn maybe_convert(id: TokenId) -> Option<Location> {
+		let (victim_location, _) = general_key_length_collision_locations();
+		let victim_id = TokenIdOf::convert_location(&victim_location)?;
+		if id == victim_id {
+			Some(victim_location)
+		} else {
+			None
+		}
+	}
+}
+
+#[test]
+fn xcm_converter_mints_registered_token_id_for_colliding_general_key_location() {
+	let network = BridgedNetwork::get();
+	let beneficiary_address: [u8; 20] = hex!("2000000000000000000000000000000000000000");
+	let amount = 1_000_000;
+	let fee_amount = 1_000;
+	let (victim_location, attacker_location) = general_key_length_collision_locations();
+	assert_ne!(victim_location, attacker_location, "Locations must differ");
+
+	// Deterministic collision:
+	let victim_token_id = TokenIdOf::convert_location(&victim_location).unwrap();
+	let attacker_token_id = TokenIdOf::convert_location(&attacker_location).unwrap();
+	assert_ne!(victim_token_id, attacker_token_id, "TokenIds should differ after the fix");
+
+	// Optional debug prints for report clarity
+	println!("victim_location     = {victim_location:?}");
+	println!("attacker_location   = {attacker_location:?}");
+	println!("victim_token_id     = {victim_token_id:?}");
+	println!("attacker_token_id   = {attacker_token_id:?}");
+
+	// Build XCM that reserves *attacker* asset location (but will mint under victim token_id)
+	// V2 XCM format requires: WithdrawAsset(fee), PayFees, ReserveAssetDeposited, AliasOrigin,
+	// DepositAsset, SetTopic
+	let fee_asset = Asset { id: AssetId(Location::new(0, [])), fun: Fungible(fee_amount) };
+	let assets: Assets =
+		vec![Asset { id: AssetId(attacker_location.clone()), fun: Fungible(amount) }].into();
+	let filter: AssetFilter = assets.clone().into();
+
+	// Create an origin location for AliasOrigin
+	let origin_location = Location::new(1, [Parachain(2000)]);
+
+	let message: Xcm<()> = vec![
+		WithdrawAsset(vec![fee_asset.clone()].into()),
+		PayFees { asset: fee_asset },
+		ReserveAssetDeposited(assets.clone()),
+		AliasOrigin(origin_location),
+		DepositAsset {
+			assets: filter,
+			beneficiary: AccountKey20 { network: None, key: beneficiary_address }.into(),
+		},
+		SetTopic([0; 32]),
+	]
+	.into();
+
+	let mut converter =
+		XcmConverter::<VictimOnlyTokenIdConvert, (), EverythingBut<Equals<AssetHubLocation>>>::new(
+			&message, network,
+		);
 	let result = converter.convert();
 	assert_eq!(result.err(), Some(XcmConverterError::InvalidAsset));
 }

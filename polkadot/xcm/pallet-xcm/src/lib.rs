@@ -24,8 +24,11 @@ pub mod benchmarking;
 mod mock;
 #[cfg(test)]
 mod tests;
+mod transfer_assets_validation;
 
 pub mod migration;
+#[cfg(any(test, feature = "test-utils"))]
+pub mod xcm_helpers;
 
 extern crate alloc;
 
@@ -37,6 +40,7 @@ use frame_support::{
 		DispatchErrorWithPostInfo, GetDispatchInfo, PostDispatchInfo, WithPostDispatchInfo,
 	},
 	pallet_prelude::*,
+	storage::with_transaction,
 	traits::{
 		Consideration, Contains, ContainsPair, Currency, Defensive, EnsureOrigin, Footprint, Get,
 		LockableCurrency, OriginTrait, WithdrawReasons,
@@ -52,7 +56,7 @@ use sp_runtime::{
 		AccountIdConversion, BadOrigin, BlakeTwo256, BlockNumberProvider, Dispatchable, Hash,
 		Saturating, Zero,
 	},
-	Either, RuntimeDebug, SaturatedConversion,
+	Debug, Either, SaturatedConversion, TransactionOutcome,
 };
 use xcm::{latest::QueryResponseInfo, prelude::*};
 use xcm_builder::{
@@ -74,6 +78,9 @@ use xcm_runtime_apis::{
 	fees::Error as XcmPaymentApiError,
 	trusted_query::Error as TrustedQueryApiError,
 };
+
+mod errors;
+pub use errors::ExecutionError;
 
 #[cfg(any(feature = "try-runtime", test))]
 use sp_runtime::TryRuntimeError;
@@ -98,9 +105,23 @@ pub trait WeightInfo {
 	fn migrate_and_notify_old_targets() -> Weight;
 	fn new_query() -> Weight;
 	fn take_response() -> Weight;
-	fn claim_assets() -> Weight;
+	fn claim_assets(n: u32) -> Weight;
 	fn add_authorized_alias() -> Weight;
 	fn remove_authorized_alias() -> Weight;
+
+	/// Weight of decoding and weighing an XCM message of `n` bytes.
+	///
+	/// Scales with size rather than with `MAX_INSTRUCTIONS_TO_DECODE`: a `Transact` carrying a
+	/// local call has that call decoded eagerly and weighed via `get_dispatch_info`, so a batch
+	/// call makes both costs scale with the number of nested calls.
+	///
+	/// Callers that also charge a flat small-message weight (e.g. [`Self::execute`]) pay this
+	/// base constant twice; that over-charge is deliberate.
+	fn weigh_message(n: u32) -> Weight;
+	/// Weight of decoding, but not weighing, an XCM message of `n` bytes.
+	///
+	/// Cheaper than [`Self::weigh_message`] because `Transact` payloads stay opaque.
+	fn decode_xcm(n: u32) -> Weight;
 }
 
 /// fallback implementation
@@ -182,8 +203,9 @@ impl WeightInfo for TestWeightInfo {
 		Weight::from_parts(100_000_000, 0)
 	}
 
-	fn claim_assets() -> Weight {
+	fn claim_assets(n: u32) -> Weight {
 		Weight::from_parts(100_000_000, 0)
+			.saturating_add(Weight::from_parts(10_000_000, 0).saturating_mul(n.into()))
 	}
 
 	fn add_authorized_alias() -> Weight {
@@ -192,6 +214,16 @@ impl WeightInfo for TestWeightInfo {
 
 	fn remove_authorized_alias() -> Weight {
 		Weight::from_parts(100_000, 0)
+	}
+
+	fn weigh_message(n: u32) -> Weight {
+		Weight::from_parts(100_000, 0)
+			.saturating_add(Weight::from_parts(100_000, 0).saturating_mul(n.into()))
+	}
+
+	fn decode_xcm(n: u32) -> Weight {
+		Weight::from_parts(100_000, 0)
+			.saturating_add(Weight::from_parts(20_000, 0).saturating_mul(n.into()))
 	}
 }
 
@@ -283,6 +315,7 @@ pub mod pallet {
 		type Weigher: WeightBounds<<Self as Config>::RuntimeCall>;
 
 		/// This chain's Universal Location.
+		#[pallet::constant]
 		type UniversalLocation: Get<InteriorLocation>;
 
 		/// The runtime `Origin` type.
@@ -314,9 +347,11 @@ pub mod pallet {
 		type SovereignAccountOf: ConvertLocation<Self::AccountId>;
 
 		/// The maximum number of local XCM locks that a single account may have.
+		#[pallet::constant]
 		type MaxLockers: Get<u32>;
 
 		/// The maximum number of consumers a single remote lock may have.
+		#[pallet::constant]
 		type MaxRemoteLockConsumers: Get<u32>;
 
 		/// The ID type for local consumers of remote locks.
@@ -343,7 +378,13 @@ pub mod pallet {
 			let outcome = (|| {
 				let origin_location = T::ExecuteXcmOrigin::ensure_origin(origin)?;
 				let mut hash = message.using_encoded(sp_io::hashing::blake2_256);
-				let message = (*message).try_into().map_err(|()| Error::<T>::BadVersion)?;
+				let message = (*message).try_into().map_err(|()| {
+					tracing::debug!(
+						target: "xcm::pallet_xcm::execute", id=?hash,
+						"Failed to convert VersionedXcm to Xcm",
+					);
+					Error::<T>::BadVersion
+				})?;
 				let value = (origin_location, message);
 				ensure!(T::XcmExecuteFilter::contains(&value), Error::<T>::Filtered);
 				let (origin_location, message) = value;
@@ -356,6 +397,10 @@ pub mod pallet {
 				))
 			})()
 			.map_err(|e: DispatchError| {
+				tracing::debug!(
+					target: "xcm::pallet_xcm::execute", error=?e,
+					"Failed XCM pre-execution validation or filter",
+				);
 				e.with_weight(<Self::WeightInfo as ExecuteControllerWeightInfo>::execute())
 			})?;
 
@@ -363,7 +408,11 @@ pub mod pallet {
 			let weight_used = outcome.weight_used();
 			outcome.ensure_complete().map_err(|error| {
 				tracing::error!(target: "xcm::pallet_xcm::execute", ?error, "XCM execution failed with error");
-				Error::<T>::LocalExecutionIncomplete.with_weight(
+				Error::<T>::LocalExecutionIncompleteWithError {
+					index: error.index,
+					error: error.error.into(),
+				}
+				.with_weight(
 					weight_used.saturating_add(
 						<Self::WeightInfo as ExecuteControllerWeightInfo>::execute(),
 					),
@@ -387,10 +436,27 @@ pub mod pallet {
 			message: Box<VersionedXcm<()>>,
 		) -> Result<XcmHash, DispatchError> {
 			let origin_location = T::SendXcmOrigin::ensure_origin(origin)?;
-			let interior: Junctions =
-				origin_location.clone().try_into().map_err(|_| Error::<T>::InvalidOrigin)?;
-			let dest = Location::try_from(*dest).map_err(|()| Error::<T>::BadVersion)?;
-			let message: Xcm<()> = (*message).try_into().map_err(|()| Error::<T>::BadVersion)?;
+			let interior: Junctions = origin_location.clone().try_into().map_err(|_| {
+				tracing::debug!(
+					target: "xcm::pallet_xcm::send",
+					"Failed to convert origin_location to interior Junctions",
+				);
+				Error::<T>::InvalidOrigin
+			})?;
+			let dest = Location::try_from(*dest).map_err(|()| {
+				tracing::debug!(
+					target: "xcm::pallet_xcm::send",
+					"Failed to convert destination VersionedLocation to Location",
+				);
+				Error::<T>::BadVersion
+			})?;
+			let message: Xcm<()> = (*message).try_into().map_err(|()| {
+				tracing::debug!(
+					target: "xcm::pallet_xcm::send",
+					"Failed to convert VersionedXcm message to Xcm",
+				);
+				Error::<T>::BadVersion
+			})?;
 
 			let message_id = Self::send_xcm(interior, dest.clone(), message.clone())
 				.map_err(|error| {
@@ -424,8 +490,13 @@ pub mod pallet {
 			let query_id = <Self as QueryHandler>::new_query(
 				responder,
 				timeout,
-				Location::try_from(match_querier)
-					.map_err(|_| Into::<DispatchError>::into(Error::<T>::BadVersion))?,
+				Location::try_from(match_querier).map_err(|_| {
+					tracing::debug!(
+						target: "xcm::pallet_xcm::query",
+						"Failed to convert VersionedLocation for match_querier",
+					);
+					Into::<DispatchError>::into(Error::<T>::BadVersion)
+				})?,
 			);
 
 			Ok(query_id)
@@ -584,15 +655,7 @@ pub mod pallet {
 
 	#[pallet::origin]
 	#[derive(
-		PartialEq,
-		Eq,
-		Clone,
-		Encode,
-		Decode,
-		DecodeWithMemTracking,
-		RuntimeDebug,
-		TypeInfo,
-		MaxEncodedLen,
+		PartialEq, Eq, Clone, Encode, Decode, DecodeWithMemTracking, Debug, TypeInfo, MaxEncodedLen,
 	)]
 	pub enum Origin {
 		/// It comes from somewhere in the XCM space wanting to transact.
@@ -668,6 +731,7 @@ pub mod pallet {
 		#[codec(index = 23)]
 		TooManyReserves,
 		/// Local XCM execution incomplete.
+		#[deprecated(since = "20.0.0", note = "Use `LocalExecutionIncompleteWithError` instead")]
 		#[codec(index = 24)]
 		LocalExecutionIncomplete,
 		/// Too many locations authorized to alias origin.
@@ -679,6 +743,10 @@ pub mod pallet {
 		/// The alias to remove authorization for was not found.
 		#[codec(index = 27)]
 		AliasNotFound,
+		/// Local XCM execution incomplete with the actual XCM error and the index of the
+		/// instruction that caused the error.
+		#[codec(index = 28)]
+		LocalExecutionIncompleteWithError { index: InstructionIndex, error: ExecutionError },
 	}
 
 	impl<T: Config> From<SendError> for Error<T> {
@@ -700,7 +768,7 @@ pub mod pallet {
 	}
 
 	/// The status of a query.
-	#[derive(Clone, Eq, PartialEq, Encode, Decode, RuntimeDebug, TypeInfo, MaxEncodedLen)]
+	#[derive(Clone, Eq, PartialEq, Encode, Decode, Debug, TypeInfo, MaxEncodedLen)]
 	pub enum QueryStatus<BlockNumber> {
 		/// The query was sent but no response has yet been received.
 		Pending {
@@ -914,11 +982,17 @@ pub mod pallet {
 		pub _config: core::marker::PhantomData<T>,
 		/// The default version to encode outgoing XCM messages with.
 		pub safe_xcm_version: Option<XcmVersion>,
+		/// The default versioned locations to support at genesis.
+		pub supported_version: Vec<(Location, XcmVersion)>,
 	}
 
 	impl<T: Config> Default for GenesisConfig<T> {
 		fn default() -> Self {
-			Self { safe_xcm_version: Some(XCM_VERSION), _config: Default::default() }
+			Self {
+				_config: Default::default(),
+				safe_xcm_version: Some(XCM_VERSION),
+				supported_version: Vec::new(),
+			}
 		}
 	}
 
@@ -926,6 +1000,14 @@ pub mod pallet {
 	impl<T: Config> BuildGenesisConfig for GenesisConfig<T> {
 		fn build(&self) {
 			SafeXcmVersion::<T>::set(self.safe_xcm_version);
+			// Set versioned locations to support at genesis.
+			self.supported_version.iter().for_each(|(location, version)| {
+				SupportedVersion::<T>::insert(
+					XCM_VERSION,
+					LatestVersionedLocation(location),
+					version,
+				);
+			});
 		}
 	}
 
@@ -955,7 +1037,7 @@ pub mod pallet {
 					if Self::request_version_notify(dest).is_ok() {
 						// TODO: correct weights.
 						weight_used.saturating_accrue(T::DbWeight::get().reads_writes(1, 1));
-						break
+						break;
 					}
 				}
 			}
@@ -977,7 +1059,7 @@ pub mod pallet {
 		use super::*;
 		use frame_support::traits::{PalletInfoAccess, StorageVersion};
 
-		#[derive(Clone, Eq, PartialEq, Encode, Decode, RuntimeDebug, TypeInfo)]
+		#[derive(Clone, Eq, PartialEq, Encode, Decode, Debug, TypeInfo)]
 		enum QueryStatusV0<BlockNumber> {
 			Pending {
 				responder: VersionedLocation,
@@ -1003,8 +1085,9 @@ pub mod pallet {
 						timeout,
 						maybe_match_querier: Some(Location::here().into()),
 					},
-					VersionNotifier { origin, is_active } =>
-						QueryStatus::VersionNotifier { origin, is_active },
+					VersionNotifier { origin, is_active } => {
+						QueryStatus::VersionNotifier { origin, is_active }
+					},
 					Ready { response, at } => QueryStatus::Ready { response, at },
 				}
 			}
@@ -1205,9 +1288,18 @@ pub mod pallet {
 			location: Box<VersionedLocation>,
 		) -> DispatchResult {
 			T::AdminOrigin::ensure_origin(origin)?;
-			let location: Location =
-				(*location).try_into().map_err(|()| Error::<T>::BadLocation)?;
+			let location: Location = (*location).try_into().map_err(|()| {
+				tracing::debug!(
+					target: "xcm::pallet_xcm::force_subscribe_version_notify",
+					"Failed to convert VersionedLocation for subscription target"
+				);
+				Error::<T>::BadLocation
+			})?;
 			Self::request_version_notify(location).map_err(|e| {
+				tracing::debug!(
+					target: "xcm::pallet_xcm::force_subscribe_version_notify", error=?e,
+					"Failed to subscribe for version notifications for location"
+				);
 				match e {
 					XcmError::InvalidLocation => Error::<T>::AlreadySubscribed,
 					_ => Error::<T>::InvalidOrigin,
@@ -1228,9 +1320,18 @@ pub mod pallet {
 			location: Box<VersionedLocation>,
 		) -> DispatchResult {
 			T::AdminOrigin::ensure_origin(origin)?;
-			let location: Location =
-				(*location).try_into().map_err(|()| Error::<T>::BadLocation)?;
+			let location: Location = (*location).try_into().map_err(|()| {
+				tracing::debug!(
+					target: "xcm::pallet_xcm::force_unsubscribe_version_notify",
+					"Failed to convert VersionedLocation for unsubscription target"
+				);
+				Error::<T>::BadLocation
+			})?;
 			Self::unrequest_version_notify(location).map_err(|e| {
+				tracing::debug!(
+					target: "xcm::pallet_xcm::force_unsubscribe_version_notify", error=?e,
+					"Failed to unsubscribe from version notifications for location"
+				);
 				match e {
 					XcmError::InvalidLocation => Error::<T>::NoSubscription,
 					_ => Error::<T>::InvalidOrigin,
@@ -1381,10 +1482,27 @@ pub mod pallet {
 			weight_limit: WeightLimit,
 		) -> DispatchResult {
 			let origin = T::ExecuteXcmOrigin::ensure_origin(origin)?;
-			let dest = (*dest).try_into().map_err(|()| Error::<T>::BadVersion)?;
-			let beneficiary: Location =
-				(*beneficiary).try_into().map_err(|()| Error::<T>::BadVersion)?;
-			let assets: Assets = (*assets).try_into().map_err(|()| Error::<T>::BadVersion)?;
+			let dest = (*dest).try_into().map_err(|()| {
+				tracing::debug!(
+					target: "xcm::pallet_xcm::transfer_assets",
+					"Failed to convert destination VersionedLocation",
+				);
+				Error::<T>::BadVersion
+			})?;
+			let beneficiary: Location = (*beneficiary).try_into().map_err(|()| {
+				tracing::debug!(
+					target: "xcm::pallet_xcm::transfer_assets",
+					"Failed to convert beneficiary VersionedLocation",
+				);
+				Error::<T>::BadVersion
+			})?;
+			let assets: Assets = (*assets).try_into().map_err(|()| {
+				tracing::debug!(
+					target: "xcm::pallet_xcm::transfer_assets",
+					"Failed to convert VersionedAssets",
+				);
+				Error::<T>::BadVersion
+			})?;
 			tracing::debug!(
 				target: "xcm::pallet_xcm::transfer_assets",
 				?origin, ?dest, ?beneficiary, ?assets, ?fee_asset_item, ?weight_limit,
@@ -1396,6 +1514,16 @@ pub mod pallet {
 			// Find transfer types for fee and non-fee assets.
 			let (fees_transfer_type, assets_transfer_type) =
 				Self::find_fee_and_assets_transfer_types(&assets, fee_asset_item, &dest)?;
+
+			// We check for network native asset reserve transfers in preparation for the Asset Hub
+			// Migration. This check will be removed after the migration and the determined
+			// reserve location adjusted accordingly. For more information, see https://github.com/paritytech/polkadot-sdk/issues/9054.
+			Self::ensure_network_asset_reserve_transfer_allowed(
+				&assets,
+				fee_asset_item,
+				&assets_transfer_type,
+				&fees_transfer_type,
+			)?;
 
 			Self::do_transfer_assets(
 				origin,
@@ -1415,7 +1543,10 @@ pub mod pallet {
 		/// - `assets`: The exact assets that were trapped. Use the version to specify what version
 		/// was the latest when they were trapped.
 		/// - `beneficiary`: The location/account where the claimed assets will be deposited.
+		///
+		/// The weight of this call is linear in the number of assets claimed.
 		#[pallet::call_index(12)]
+		#[pallet::weight(T::WeightInfo::claim_assets(assets.len() as u32))]
 		pub fn claim_assets(
 			origin: OriginFor<T>,
 			assets: Box<VersionedAssets>,
@@ -1425,17 +1556,30 @@ pub mod pallet {
 			tracing::debug!(target: "xcm::pallet_xcm::claim_assets", ?origin_location, ?assets, ?beneficiary);
 			// Extract version from `assets`.
 			let assets_version = assets.identify_version();
-			let assets: Assets = (*assets).try_into().map_err(|()| Error::<T>::BadVersion)?;
+			let assets: Assets = (*assets).try_into().map_err(|()| {
+				tracing::debug!(
+					target: "xcm::pallet_xcm::claim_assets",
+					"Failed to convert input VersionedAssets",
+				);
+				Error::<T>::BadVersion
+			})?;
 			let number_of_assets = assets.len() as u32;
-			let beneficiary: Location =
-				(*beneficiary).try_into().map_err(|()| Error::<T>::BadVersion)?;
+			let beneficiary: Location = (*beneficiary).try_into().map_err(|()| {
+				tracing::debug!(
+					target: "xcm::pallet_xcm::claim_assets",
+					"Failed to convert beneficiary VersionedLocation",
+				);
+				Error::<T>::BadVersion
+			})?;
 			let ticket: Location = GeneralIndex(assets_version as u128).into();
 			let mut message = Xcm(vec![
 				ClaimAsset { assets, ticket },
 				DepositAsset { assets: AllCounted(number_of_assets).into(), beneficiary },
 			]);
-			let weight =
-				T::Weigher::weight(&mut message).map_err(|()| Error::<T>::UnweighableMessage)?;
+			let weight = T::Weigher::weight(&mut message, Weight::MAX).map_err(|error| {
+				tracing::debug!(target: "xcm::pallet_xcm::claim_assets", ?error, "Failed to calculate weight");
+				Error::<T>::UnweighableMessage
+			})?;
 			let mut hash = message.using_encoded(sp_io::hashing::blake2_256);
 			let outcome = T::XcmExecutor::prepare_and_execute(
 				origin_location,
@@ -1446,7 +1590,7 @@ pub mod pallet {
 			);
 			outcome.ensure_complete().map_err(|error| {
 				tracing::error!(target: "xcm::pallet_xcm::claim_assets", ?error, "XCM execution failed with error");
-				Error::<T>::LocalExecutionIncomplete
+				Error::<T>::LocalExecutionIncompleteWithError { index: error.index, error: error.error.into()}
 			})?;
 			Ok(())
 		}
@@ -1512,12 +1656,34 @@ pub mod pallet {
 			weight_limit: WeightLimit,
 		) -> DispatchResult {
 			let origin_location = T::ExecuteXcmOrigin::ensure_origin(origin)?;
-			let dest: Location = (*dest).try_into().map_err(|()| Error::<T>::BadVersion)?;
-			let assets: Assets = (*assets).try_into().map_err(|()| Error::<T>::BadVersion)?;
-			let fees_id: AssetId =
-				(*remote_fees_id).try_into().map_err(|()| Error::<T>::BadVersion)?;
-			let remote_xcm: Xcm<()> =
-				(*custom_xcm_on_dest).try_into().map_err(|()| Error::<T>::BadVersion)?;
+			let dest: Location = (*dest).try_into().map_err(|()| {
+				tracing::debug!(
+					target: "xcm::pallet_xcm::transfer_assets_using_type_and_then",
+					"Failed to convert destination VersionedLocation",
+				);
+				Error::<T>::BadVersion
+			})?;
+			let assets: Assets = (*assets).try_into().map_err(|()| {
+				tracing::debug!(
+					target: "xcm::pallet_xcm::transfer_assets_using_type_and_then",
+					"Failed to convert VersionedAssets",
+				);
+				Error::<T>::BadVersion
+			})?;
+			let fees_id: AssetId = (*remote_fees_id).try_into().map_err(|()| {
+				tracing::debug!(
+					target: "xcm::pallet_xcm::transfer_assets_using_type_and_then",
+					"Failed to convert remote_fees_id VersionedAssetId",
+				);
+				Error::<T>::BadVersion
+			})?;
+			let remote_xcm: Xcm<()> = (*custom_xcm_on_dest).try_into().map_err(|()| {
+				tracing::debug!(
+					target: "xcm::pallet_xcm::transfer_assets_using_type_and_then",
+					"Failed to convert custom_xcm_on_dest VersionedXcm",
+				);
+				Error::<T>::BadVersion
+			})?;
 			tracing::debug!(
 				target: "xcm::pallet_xcm::transfer_assets_using_type_and_then",
 				?origin_location, ?dest, ?assets, ?assets_transfer_type, ?fees_id, ?fees_transfer_type,
@@ -1560,13 +1726,19 @@ pub mod pallet {
 		) -> DispatchResult {
 			let signed_origin = ensure_signed(origin.clone())?;
 			let origin_location: Location = T::ExecuteXcmOrigin::ensure_origin(origin)?;
-			let new_aliaser: Location =
-				(*aliaser).try_into().map_err(|()| Error::<T>::BadVersion)?;
+			let new_aliaser: Location = (*aliaser).try_into().map_err(|()| {
+				tracing::debug!(
+					target: "xcm::pallet_xcm::add_authorized_alias",
+					"Failed to convert aliaser VersionedLocation",
+				);
+				Error::<T>::BadVersion
+			})?;
 			ensure!(origin_location != new_aliaser, Error::<T>::BadLocation);
 			// remove `network` from inner `AccountId32` for easier matching
 			let origin_location = match origin_location.unpack() {
-				(0, [AccountId32 { network: _, id }]) =>
-					Location::new(0, [AccountId32 { network: None, id: *id }]),
+				(0, [AccountId32 { network: _, id }]) => {
+					Location::new(0, [AccountId32 { network: None, id: *id }])
+				},
 				_ => return Err(Error::<T>::InvalidOrigin.into()),
 			};
 			tracing::debug!(target: "xcm::pallet_xcm::add_authorized_alias", ?origin_location, ?new_aliaser, ?expires);
@@ -1592,7 +1764,13 @@ pub mod pallet {
 					// if it doesn't, we try to add it
 					let aliaser =
 						OriginAliaser { location: versioned_aliaser.clone(), expiry: expires };
-					aliasers.try_push(aliaser).map_err(|_| Error::<T>::TooManyAuthorizedAliases)?;
+					aliasers.try_push(aliaser).map_err(|_| {
+						tracing::debug!(
+							target: "xcm::pallet_xcm::add_authorized_alias",
+							"Failed to add new aliaser to existing entry",
+						);
+						Error::<T>::TooManyAuthorizedAliases
+					})?;
 					// we try to update the ticket (the storage deposit)
 					ticket = ticket.update(&signed_origin, aliasers_footprint(aliasers.len()))?;
 				}
@@ -1603,7 +1781,13 @@ pub mod pallet {
 				let aliaser =
 					OriginAliaser { location: versioned_aliaser.clone(), expiry: expires };
 				let mut aliasers = BoundedVec::<OriginAliaser, MaxAuthorizedAliases>::new();
-				aliasers.try_push(aliaser).map_err(|_| Error::<T>::TooManyAuthorizedAliases)?;
+				aliasers.try_push(aliaser).map_err(|error| {
+					tracing::debug!(
+						target: "xcm::pallet_xcm::add_authorized_alias", ?error,
+						"Failed to add first aliaser to new entry",
+					);
+					Error::<T>::TooManyAuthorizedAliases
+				})?;
 				AuthorizedAliasesEntry { aliasers, ticket }
 			};
 			// write to storage
@@ -1625,12 +1809,19 @@ pub mod pallet {
 		) -> DispatchResult {
 			let signed_origin = ensure_signed(origin.clone())?;
 			let origin_location: Location = T::ExecuteXcmOrigin::ensure_origin(origin)?;
-			let to_remove: Location = (*aliaser).try_into().map_err(|()| Error::<T>::BadVersion)?;
+			let to_remove: Location = (*aliaser).try_into().map_err(|()| {
+				tracing::debug!(
+					target: "xcm::pallet_xcm::remove_authorized_alias",
+					"Failed to convert aliaser VersionedLocation",
+				);
+				Error::<T>::BadVersion
+			})?;
 			ensure!(origin_location != to_remove, Error::<T>::BadLocation);
 			// remove `network` from inner `AccountId32` for easier matching
 			let origin_location = match origin_location.unpack() {
-				(0, [AccountId32 { network: _, id }]) =>
-					Location::new(0, [AccountId32 { network: None, id: *id }]),
+				(0, [AccountId32 { network: _, id }]) => {
+					Location::new(0, [AccountId32 { network: None, id: *id }])
+				},
 				_ => return Err(Error::<T>::InvalidOrigin.into()),
 			};
 			tracing::debug!(target: "xcm::pallet_xcm::remove_authorized_alias", ?origin_location, ?to_remove);
@@ -1679,8 +1870,9 @@ pub mod pallet {
 			let origin_location: Location = T::ExecuteXcmOrigin::ensure_origin(origin)?;
 			// remove `network` from inner `AccountId32` for easier matching
 			let origin_location = match origin_location.unpack() {
-				(0, [AccountId32 { network: _, id }]) =>
-					Location::new(0, [AccountId32 { network: None, id: *id }]),
+				(0, [AccountId32 { network: _, id }]) => {
+					Location::new(0, [AccountId32 { network: None, id: *id }])
+				},
 				_ => return Err(Error::<T>::InvalidOrigin.into()),
 			};
 			tracing::debug!(target: "xcm::pallet_xcm::remove_all_authorized_aliases", ?origin_location);
@@ -1695,6 +1887,7 @@ pub mod pallet {
 				});
 				Ok(())
 			} else {
+				tracing::debug!(target: "xcm::pallet_xcm::remove_all_authorized_aliases", "No authorized alias entry found for the origin");
 				Err(Error::<T>::AliasNotFound.into())
 			}
 		}
@@ -1748,9 +1941,14 @@ impl<T: Config> QueryHandler for Pallet<T> {
 		timeout: Self::BlockNumber,
 	) -> Result<QueryId, Self::Error> {
 		let responder = responder.into();
-		let destination = Self::UniversalLocation::get()
-			.invert_target(&responder)
-			.map_err(|()| XcmError::LocationNotInvertible)?;
+		let destination =
+			Self::UniversalLocation::get().invert_target(&responder).map_err(|()| {
+				tracing::debug!(
+					target: "xcm::pallet_xcm::report_outcome",
+					"Failed to invert responder Location",
+				);
+				XcmError::LocationNotInvertible
+			})?;
 		let query_id = Self::new_query(responder, timeout, Here);
 		let response_info = QueryResponseInfo { destination, query_id, max_weight: Weight::zero() };
 		let report_error = Xcm(vec![ReportError(response_info)]);
@@ -1767,11 +1965,29 @@ impl<T: Config> QueryHandler for Pallet<T> {
 					Self::deposit_event(Event::ResponseTaken { query_id });
 					QueryResponseStatus::Ready { response, at }
 				},
-				Err(_) => QueryResponseStatus::UnexpectedVersion,
+				Err(_) => {
+					tracing::debug!(
+						target: "xcm::pallet_xcm::take_response", ?query_id,
+						"Failed to convert VersionedResponse to Response for query",
+					);
+					QueryResponseStatus::UnexpectedVersion
+				},
 			},
 			Some(QueryStatus::Pending { timeout, .. }) => QueryResponseStatus::Pending { timeout },
-			Some(_) => QueryResponseStatus::UnexpectedVersion,
-			None => QueryResponseStatus::NotFound,
+			Some(_) => {
+				tracing::debug!(
+					target: "xcm::pallet_xcm::take_response", ?query_id,
+					"Unexpected QueryStatus variant for query",
+				);
+				QueryResponseStatus::UnexpectedVersion
+			},
+			None => {
+				tracing::debug!(
+					target: "xcm::pallet_xcm::take_response", ?query_id,
+					"Query ID not found`",
+				);
+				QueryResponseStatus::NotFound
+			},
 		}
 	}
 
@@ -1850,10 +2066,27 @@ impl<T: Config> Pallet<T> {
 		weight_limit: WeightLimit,
 	) -> DispatchResult {
 		let origin_location = T::ExecuteXcmOrigin::ensure_origin(origin)?;
-		let dest = (*dest).try_into().map_err(|()| Error::<T>::BadVersion)?;
-		let beneficiary: Location =
-			(*beneficiary).try_into().map_err(|()| Error::<T>::BadVersion)?;
-		let assets: Assets = (*assets).try_into().map_err(|()| Error::<T>::BadVersion)?;
+		let dest = (*dest).try_into().map_err(|()| {
+			tracing::debug!(
+				target: "xcm::pallet_xcm::do_reserve_transfer_assets",
+				"Failed to convert destination VersionedLocation",
+			);
+			Error::<T>::BadVersion
+		})?;
+		let beneficiary: Location = (*beneficiary).try_into().map_err(|()| {
+			tracing::debug!(
+				target: "xcm::pallet_xcm::do_reserve_transfer_assets",
+				"Failed to convert beneficiary VersionedLocation",
+			);
+			Error::<T>::BadVersion
+		})?;
+		let assets: Assets = (*assets).try_into().map_err(|()| {
+			tracing::debug!(
+				target: "xcm::pallet_xcm::do_reserve_transfer_assets",
+				"Failed to convert VersionedAssets",
+			);
+			Error::<T>::BadVersion
+		})?;
 		tracing::debug!(
 			target: "xcm::pallet_xcm::do_reserve_transfer_assets",
 			?origin_location, ?dest, ?beneficiary, ?assets, ?fee_asset_item,
@@ -1874,6 +2107,16 @@ impl<T: Config> Pallet<T> {
 		ensure!(assets_transfer_type != TransferType::Teleport, Error::<T>::Filtered);
 		// Ensure all assets (including fees) have same reserve location.
 		ensure!(assets_transfer_type == fees_transfer_type, Error::<T>::TooManyReserves);
+
+		// We check for network native asset reserve transfers in preparation for the Asset Hub
+		// Migration. This check will be removed after the migration and the determined
+		// reserve location adjusted accordingly. For more information, see https://github.com/paritytech/polkadot-sdk/issues/9054.
+		Self::ensure_network_asset_reserve_transfer_allowed(
+			&assets,
+			fee_asset_item,
+			&assets_transfer_type,
+			&fees_transfer_type,
+		)?;
 
 		let (local_xcm, remote_xcm) = Self::build_xcm_transfer_type(
 			origin.clone(),
@@ -1896,10 +2139,27 @@ impl<T: Config> Pallet<T> {
 		weight_limit: WeightLimit,
 	) -> DispatchResult {
 		let origin_location = T::ExecuteXcmOrigin::ensure_origin(origin)?;
-		let dest = (*dest).try_into().map_err(|()| Error::<T>::BadVersion)?;
-		let beneficiary: Location =
-			(*beneficiary).try_into().map_err(|()| Error::<T>::BadVersion)?;
-		let assets: Assets = (*assets).try_into().map_err(|()| Error::<T>::BadVersion)?;
+		let dest = (*dest).try_into().map_err(|()| {
+			tracing::debug!(
+				target: "xcm::pallet_xcm::do_teleport_assets",
+				"Failed to convert destination VersionedLocation",
+			);
+			Error::<T>::BadVersion
+		})?;
+		let beneficiary: Location = (*beneficiary).try_into().map_err(|()| {
+			tracing::debug!(
+				target: "xcm::pallet_xcm::do_teleport_assets",
+				"Failed to convert beneficiary VersionedLocation",
+			);
+			Error::<T>::BadVersion
+		})?;
+		let assets: Assets = (*assets).try_into().map_err(|()| {
+			tracing::debug!(
+				target: "xcm::pallet_xcm::do_teleport_assets",
+				"Failed to convert VersionedAssets",
+			);
+			Error::<T>::BadVersion
+		})?;
 		tracing::debug!(
 			target: "xcm::pallet_xcm::do_teleport_assets",
 			?origin_location, ?dest, ?beneficiary, ?assets, ?fee_asset_item, ?weight_limit,
@@ -1976,8 +2236,9 @@ impl<T: Config> Pallet<T> {
 					fees,
 					weight_limit,
 				)?,
-				TransferType::RemoteReserve(_) =>
-					return Err(Error::<T>::InvalidAssetUnsupportedReserve.into()),
+				TransferType::RemoteReserve(_) => {
+					return Err(Error::<T>::InvalidAssetUnsupportedReserve.into())
+				},
 			};
 			FeesHandling::Separate { local_xcm, remote_xcm }
 		};
@@ -2033,7 +2294,13 @@ impl<T: Config> Pallet<T> {
 				};
 				Self::remote_reserve_transfer_program(
 					origin.clone(),
-					reserve.try_into().map_err(|()| Error::<T>::BadVersion)?,
+					reserve.try_into().map_err(|()| {
+						tracing::debug!(
+							target: "xcm::pallet_xcm::build_xcm_transfer_type",
+							"Failed to convert remote reserve location",
+						);
+						Error::<T>::BadVersion
+					})?,
 					beneficiary,
 					dest.clone(),
 					assets,
@@ -2066,7 +2333,10 @@ impl<T: Config> Pallet<T> {
 		);
 
 		let weight =
-			T::Weigher::weight(&mut local_xcm).map_err(|()| Error::<T>::UnweighableMessage)?;
+			T::Weigher::weight(&mut local_xcm, Weight::MAX).map_err(|error| {
+				tracing::debug!(target: "xcm::pallet_xcm::execute_xcm_transfer", ?error, "Failed to calculate weight");
+				Error::<T>::UnweighableMessage
+			})?;
 		let mut hash = local_xcm.using_encoded(sp_io::hashing::blake2_256);
 		let outcome = T::XcmExecutor::prepare_and_execute(
 			origin.clone(),
@@ -2081,7 +2351,10 @@ impl<T: Config> Pallet<T> {
 				target: "xcm::pallet_xcm::execute_xcm_transfer",
 				?error, "XCM execution failed with error with outcome: {:?}", outcome
 			);
-			Error::<T>::LocalExecutionIncomplete
+			Error::<T>::LocalExecutionIncompleteWithError {
+				index: error.index,
+				error: error.error.into(),
+			}
 		})?;
 
 		if let Some(remote_xcm) = remote_xcm {
@@ -2154,10 +2427,13 @@ impl<T: Config> Pallet<T> {
 		ensure!(T::XcmReserveTransferFilter::contains(&value), Error::<T>::Filtered);
 
 		let context = T::UniversalLocation::get();
-		let reanchored_fees = fees
-			.clone()
-			.reanchored(&dest, &context)
-			.map_err(|_| Error::<T>::CannotReanchor)?;
+		let reanchored_fees = fees.clone().reanchored(&dest, &context).map_err(|_| {
+			tracing::debug!(
+				target: "xcm::pallet_xcm::local_reserve_fees_instructions",
+				"Failed to re-anchor fees",
+			);
+			Error::<T>::CannotReanchor
+		})?;
 
 		let local_execute_xcm = Xcm(vec![
 			// move `fees` to `dest`s local sovereign account
@@ -2583,7 +2859,7 @@ impl<T: Config> Pallet<T> {
 					}
 					weight_used.saturating_accrue(sv_migrate_weight);
 					if weight_used.any_gte(weight_cutoff) {
-						return (weight_used, Some(stage))
+						return (weight_used, Some(stage));
 					}
 				}
 			}
@@ -2597,7 +2873,7 @@ impl<T: Config> Pallet<T> {
 					}
 					weight_used.saturating_accrue(vn_migrate_weight);
 					if weight_used.any_gte(weight_cutoff) {
-						return (weight_used, Some(stage))
+						return (weight_used, Some(stage));
 					}
 				}
 			}
@@ -2619,7 +2895,7 @@ impl<T: Config> Pallet<T> {
 						// We don't early return here since we need to be certain that we
 						// make some progress.
 						weight_used.saturating_accrue(vnt_already_notified_weight);
-						continue
+						continue;
 					},
 				};
 				let response = Response::Version(xcm_version);
@@ -2645,7 +2921,7 @@ impl<T: Config> Pallet<T> {
 				weight_used.saturating_accrue(vnt_notify_weight);
 				if weight_used.any_gte(weight_cutoff) {
 					let last = Some(iter.last_raw_key().into());
-					return (weight_used, Some(NotifyCurrentTargets(last)))
+					return (weight_used, Some(NotifyCurrentTargets(last)));
 				}
 			}
 			stage = MigrateAndNotifyOldTargets;
@@ -2663,9 +2939,9 @@ impl<T: Config> Pallet<T> {
 							});
 							weight_used.saturating_accrue(vnt_migrate_fail_weight);
 							if weight_used.any_gte(weight_cutoff) {
-								return (weight_used, Some(stage))
+								return (weight_used, Some(stage));
 							}
-							continue
+							continue;
 						},
 					};
 
@@ -2706,7 +2982,7 @@ impl<T: Config> Pallet<T> {
 						weight_used.saturating_accrue(vnt_notify_migrate_weight);
 					}
 					if weight_used.any_gte(weight_cutoff) {
-						return (weight_used, Some(stage))
+						return (weight_used, Some(stage));
 					}
 				}
 			}
@@ -2805,70 +3081,77 @@ impl<T: Config> Pallet<T> {
 		RuntimeCall: Dispatchable<PostInfo = PostDispatchInfo>,
 		<RuntimeCall as Dispatchable>::RuntimeOrigin: From<OriginCaller>,
 	{
-		crate::Pallet::<Runtime>::set_record_xcm(true);
-		// Clear other messages in queues...
-		Router::clear_messages();
-		// ...and reset events to make sure we only record events from current call.
-		frame_system::Pallet::<Runtime>::reset_events();
-		let result = call.dispatch(origin.into());
-		crate::Pallet::<Runtime>::set_record_xcm(false);
-		let local_xcm = crate::Pallet::<Runtime>::recorded_xcm()
-			.map(|xcm| VersionedXcm::<()>::from(xcm).into_version(result_xcms_version))
-			.transpose()
-			.map_err(|()| {
-				tracing::error!(
-					target: "xcm::DryRunApi::dry_run_call",
-					"Local xcm version conversion failed"
-				);
-
-				XcmDryRunApiError::VersionedConversionFailed
-			})?;
-
-		// Should only get messages from this call since we cleared previous ones.
-		let forwarded_xcms =
-			Self::convert_forwarded_xcms(result_xcms_version, Router::get_messages()).inspect_err(
-				|error| {
-					tracing::error!(
+		// Run inside a transaction that is always rolled back so that storage mutations from the
+		// simulated dispatch never leak into the caller's state.
+		with_transaction(|| {
+			crate::Pallet::<Runtime>::set_record_xcm(true);
+			// Clear other messages in queues...
+			Router::clear_messages();
+			// ...and reset events to make sure we only record events from current call.
+			frame_system::Pallet::<Runtime>::reset_events();
+			let result = call.dispatch(origin.into());
+			crate::Pallet::<Runtime>::set_record_xcm(false);
+			let local_xcm = crate::Pallet::<Runtime>::recorded_xcm()
+				.map(|xcm| VersionedXcm::<()>::from(xcm).into_version(result_xcms_version))
+				.transpose()
+				.map_err(|()| {
+					tracing::debug!(
 						target: "xcm::DryRunApi::dry_run_call",
-						?error, "Forwarded xcms version conversion failed with error"
+						"Local xcm version conversion failed"
 					);
-				},
-			)?;
-		let events: Vec<<Runtime as frame_system::Config>::RuntimeEvent> =
-			frame_system::Pallet::<Runtime>::read_events_no_consensus()
-				.map(|record| record.event.clone())
-				.collect();
-		Ok(CallDryRunEffects {
-			local_xcm: local_xcm.map(VersionedXcm::<()>::from),
-			forwarded_xcms,
-			emitted_events: events,
-			execution_result: result,
+
+					XcmDryRunApiError::VersionedConversionFailed
+				});
+
+			// Should only get messages from this call since we cleared previous ones.
+			let forwarded_xcms =
+				Self::convert_forwarded_xcms(result_xcms_version, Router::get_messages())
+					.inspect_err(|error| {
+						tracing::debug!(
+							target: "xcm::DryRunApi::dry_run_call",
+							?error, "Forwarded xcms version conversion failed with error"
+						);
+					});
+			let events: Vec<<Runtime as frame_system::Config>::RuntimeEvent> =
+				frame_system::Pallet::<Runtime>::read_events_no_consensus()
+					.map(|record| record.event.clone())
+					.collect();
+
+			let outcome = local_xcm.and_then(|local_xcm| {
+				forwarded_xcms.map(|forwarded_xcms| CallDryRunEffects {
+					local_xcm: local_xcm.map(VersionedXcm::<()>::from),
+					forwarded_xcms,
+					emitted_events: events,
+					execution_result: result,
+				})
+			});
+			TransactionOutcome::Rollback(Ok::<_, DispatchError>(outcome))
 		})
+		.expect("always Ok; qed")
 	}
 
 	/// Dry-runs `xcm` with the given `origin_location`.
 	///
 	/// Returns execution result, events, and any forwarded XCMs to other locations.
 	/// Meant to be used in the `xcm_runtime_apis::dry_run::DryRunApi` runtime API.
-	pub fn dry_run_xcm<Runtime, Router, RuntimeCall: Decode + GetDispatchInfo, XcmConfig>(
+	pub fn dry_run_xcm<Router>(
 		origin_location: VersionedLocation,
-		xcm: VersionedXcm<RuntimeCall>,
-	) -> Result<XcmDryRunEffects<<Runtime as frame_system::Config>::RuntimeEvent>, XcmDryRunApiError>
+		xcm: VersionedXcm<<T as Config>::RuntimeCall>,
+	) -> Result<XcmDryRunEffects<<T as frame_system::Config>::RuntimeEvent>, XcmDryRunApiError>
 	where
-		Runtime: frame_system::Config,
 		Router: InspectMessageQueues,
-		XcmConfig: xcm_executor::Config<RuntimeCall = RuntimeCall>,
 	{
+		// Version conversions don't touch storage, so do them before the transaction.
 		let origin_location: Location = origin_location.try_into().map_err(|error| {
-			tracing::error!(
+			tracing::debug!(
 				target: "xcm::DryRunApi::dry_run_xcm",
 				?error, "Location version conversion failed with error"
 			);
 			XcmDryRunApiError::VersionedConversionFailed
 		})?;
 		let xcm_version = xcm.identify_version();
-		let xcm: Xcm<RuntimeCall> = xcm.try_into().map_err(|error| {
-			tracing::error!(
+		let xcm: Xcm<<T as Config>::RuntimeCall> = xcm.try_into().map_err(|error| {
+			tracing::debug!(
 				target: "xcm::DryRunApi::dry_run_xcm",
 				?error, "Xcm version conversion failed with error"
 			);
@@ -2876,29 +3159,40 @@ impl<T: Config> Pallet<T> {
 		})?;
 		let mut hash = xcm.using_encoded(sp_io::hashing::blake2_256);
 
-		// To make sure we only record events from current call.
-		Router::clear_messages();
-		frame_system::Pallet::<Runtime>::reset_events();
+		// Run inside a transaction that is always rolled back so that storage mutations from the
+		// simulated execution never leak into the caller's state.
+		with_transaction(|| {
+			// To make sure we only record events from current call.
+			Router::clear_messages();
+			frame_system::Pallet::<T>::reset_events();
 
-		let result = xcm_executor::XcmExecutor::<XcmConfig>::prepare_and_execute(
-			origin_location,
-			xcm,
-			&mut hash,
-			Weight::MAX, // Max limit available for execution.
-			Weight::zero(),
-		);
-		let forwarded_xcms = Self::convert_forwarded_xcms(xcm_version, Router::get_messages())
-			.inspect_err(|error| {
-				tracing::error!(
-					target: "xcm::DryRunApi::dry_run_xcm",
-					?error, "Forwarded xcms version conversion failed with error"
-				);
-			})?;
-		let events: Vec<<Runtime as frame_system::Config>::RuntimeEvent> =
-			frame_system::Pallet::<Runtime>::read_events_no_consensus()
-				.map(|record| record.event.clone())
-				.collect();
-		Ok(XcmDryRunEffects { forwarded_xcms, emitted_events: events, execution_result: result })
+			let result = <T as Config>::XcmExecutor::prepare_and_execute(
+				origin_location,
+				xcm,
+				&mut hash,
+				Weight::MAX, // Max limit available for execution.
+				Weight::zero(),
+			);
+			let forwarded_xcms = Self::convert_forwarded_xcms(xcm_version, Router::get_messages())
+				.inspect_err(|error| {
+					tracing::debug!(
+						target: "xcm::DryRunApi::dry_run_xcm",
+						?error, "Forwarded xcms version conversion failed with error"
+					);
+				});
+			let events: Vec<<T as frame_system::Config>::RuntimeEvent> =
+				frame_system::Pallet::<T>::read_events_no_consensus()
+					.map(|record| record.event.clone())
+					.collect();
+
+			let outcome = forwarded_xcms.map(|forwarded_xcms| XcmDryRunEffects {
+				forwarded_xcms,
+				emitted_events: events,
+				execution_result: result,
+			});
+			TransactionOutcome::Rollback(Ok::<_, DispatchError>(outcome))
+		})
+		.expect("always Ok; qed")
 	}
 
 	fn convert_xcms(
@@ -2923,7 +3217,13 @@ impl<T: Config> Pallet<T> {
 				Ok((dest, forwarded_xcms))
 			})
 			.collect::<Result<Vec<_>, ()>>()
-			.map_err(|()| XcmDryRunApiError::VersionedConversionFailed)
+			.map_err(|()| {
+				tracing::debug!(
+					target: "xcm::pallet_xcm::convert_forwarded_xcms",
+					"Failed to convert VersionedLocation to requested version",
+				);
+				XcmDryRunApiError::VersionedConversionFailed
+			})
 	}
 
 	/// Given a list of asset ids, returns the correct API response for
@@ -2944,20 +3244,68 @@ impl<T: Config> Pallet<T> {
 	pub fn query_xcm_weight(message: VersionedXcm<()>) -> Result<Weight, XcmPaymentApiError> {
 		let message = Xcm::<()>::try_from(message.clone())
 			.map_err(|e| {
-				tracing::error!(target: "xcm::pallet_xcm::query_xcm_weight", ?e, ?message, "Failed to convert versioned message");
+				tracing::debug!(target: "xcm::pallet_xcm::query_xcm_weight", ?e, ?message, "Failed to convert versioned message");
 				XcmPaymentApiError::VersionedConversionFailed
 			})?;
 
-		T::Weigher::weight(&mut message.clone().into()).map_err(|()| {
-			tracing::error!(target: "xcm::pallet_xcm::query_xcm_weight", ?message, "Error when querying XCM weight");
+		T::Weigher::weight(&mut message.clone().into(), Weight::MAX).map_err(|error| {
+			tracing::debug!(target: "xcm::pallet_xcm::query_xcm_weight", ?error, ?message, "Error when querying XCM weight");
 			XcmPaymentApiError::WeightNotComputable
 		})
 	}
 
+	/// Computes the weight cost using the provided `WeightTrader`.
+	/// This function is supposed to be used ONLY in `XcmPaymentApi::query_weight_to_asset_fee`.
+	///
+	/// The provided `WeightTrader` must be the same as the one used in the XcmExecutor to ensure
+	/// uniformity in the weight cost calculation.
+	///
+	/// NOTE: Currently this function uses a workaround that should be good enough for all practical
+	/// uses: passes `u128::MAX / 2 == 2^127` of the specified asset to the `WeightTrader` as
+	/// payment and computes the weight cost as the difference between this and the unspent amount.
+	///
+	/// Some weight traders could add the provided payment to some account's balance. However,
+	/// it should practically never result in overflow because even currencies with a lot of decimal
+	/// digits (say 18) usually have the total issuance of billions (`x * 10^9`) or trillions (`x *
+	/// 10^12`) at max, much less than `2^127 / 10^18 =~ 1.7 * 10^20` (170 billion billion). Thus,
+	/// any account's balance most likely holds less than `2^127`, so adding `2^127` won't result in
+	/// `u128` overflow.
+	pub fn query_weight_to_asset_fee<Trader: xcm_executor::traits::WeightTrader>(
+		weight: Weight,
+		asset_id: VersionedAssetId,
+	) -> Result<u128, XcmPaymentApiError> {
+		let asset_id: AssetId = asset_id.clone().try_into()
+			.map_err(|e| {
+				tracing::debug!(target: "xcm::pallet::query_weight_to_asset_fee", ?e, ?asset_id, "Failed to convert versioned asset");
+				XcmPaymentApiError::VersionedConversionFailed
+			})?;
+
+		let context = XcmContext::with_message_id(XcmHash::default());
+
+		let mut trader = Trader::new();
+		let required = trader.quote_weight(weight, asset_id.clone(), &context)
+			.map_err(|e| {
+				tracing::debug!(target: "xcm::pallet::query_weight_to_asset_fee", ?e, ?asset_id, "Failed to quote weight");
+				XcmPaymentApiError::AssetNotFound
+			})?;
+		match (required.id, required.fun) {
+			(required_id, Fungible(required_amount)) if required_id.eq(&asset_id) => {
+				Ok(required_amount)
+			},
+			_ => Err(XcmPaymentApiError::AssetNotFound),
+		}
+	}
+
 	/// Given a `destination` and XCM `message`, return assets to be charged as XCM delivery fees.
-	pub fn query_delivery_fees(
+	///
+	/// Meant to be called by the `XcmPaymentApi`.
+	/// It's necessary to specify the asset in which fees are desired.
+	///
+	/// NOTE: Only use this if delivery fees consist of only 1 asset, else this function will error.
+	pub fn query_delivery_fees<AssetExchanger: xcm_executor::traits::AssetExchange>(
 		destination: VersionedLocation,
 		message: VersionedXcm<()>,
+		versioned_asset_id: VersionedAssetId,
 	) -> Result<VersionedAssets, XcmPaymentApiError> {
 		let result_version = destination.identify_version().max(message.identify_version());
 
@@ -2965,27 +3313,58 @@ impl<T: Config> Pallet<T> {
 			.clone()
 			.try_into()
 			.map_err(|e| {
-				tracing::error!(target: "xcm::pallet_xcm::query_delivery_fees", ?e, ?destination, "Failed to convert versioned destination");
+				tracing::debug!(target: "xcm::pallet_xcm::query_delivery_fees", ?e, ?destination, "Failed to convert versioned destination");
 				XcmPaymentApiError::VersionedConversionFailed
 			})?;
 
 		let message: Xcm<()> =
 			message.clone().try_into().map_err(|e| {
-				tracing::error!(target: "xcm::pallet_xcm::query_delivery_fees", ?e, ?message, "Failed to convert versioned message");
+				tracing::debug!(target: "xcm::pallet_xcm::query_delivery_fees", ?e, ?message, "Failed to convert versioned message");
 				XcmPaymentApiError::VersionedConversionFailed
 			})?;
 
 		let (_, fees) = validate_send::<T::XcmRouter>(destination.clone(), message.clone()).map_err(|error| {
-			tracing::error!(target: "xcm::pallet_xcm::query_delivery_fees", ?error, ?destination, ?message, "Failed to validate send to destination");
+			tracing::debug!(target: "xcm::pallet_xcm::query_delivery_fees", ?error, ?destination, ?message, "Failed to validate send to destination");
 			XcmPaymentApiError::Unroutable
 		})?;
 
-		VersionedAssets::from(fees)
-			.into_version(result_version)
-			.map_err(|e| {
-				tracing::error!(target: "xcm::pallet_xcm::query_delivery_fees", ?e, ?result_version, "Failed to convert fees into version");
-				XcmPaymentApiError::VersionedConversionFailed
-			})
+		// This helper only works for routers that return 1 and only 1 asset for delivery fees.
+		if fees.len() != 1 {
+			return Err(XcmPaymentApiError::Unimplemented);
+		}
+
+		let fee = fees.get(0).ok_or(XcmPaymentApiError::Unimplemented)?;
+
+		let asset_id = versioned_asset_id.clone().try_into().map_err(|()| {
+			tracing::trace!(
+				target: "xcm::xcm_runtime_apis::query_delivery_fees",
+				"Failed to convert asset id: {versioned_asset_id:?}!"
+			);
+			XcmPaymentApiError::VersionedConversionFailed
+		})?;
+
+		let assets_to_pay = if fee.id == asset_id {
+			// If the fee asset is the same as the desired one, just return that.
+			fees
+		} else {
+			// We get the fees in the desired asset.
+			AssetExchanger::quote_exchange_price(
+				&fees.into(),
+				&(asset_id, Fungible(1)).into(),
+				true, // Maximal.
+			)
+			.ok_or(XcmPaymentApiError::AssetNotFound)?
+		};
+
+		VersionedAssets::from(assets_to_pay).into_version(result_version).map_err(|e| {
+			tracing::trace!(
+				target: "xcm::pallet_xcm::query_delivery_fees",
+				?e,
+				?result_version,
+				"Failed to convert fees into desired version"
+			);
+			XcmPaymentApiError::VersionedConversionFailed
+		})
 	}
 
 	/// Given an Asset and a Location, returns if the provided location is a trusted reserve for the
@@ -3138,7 +3517,7 @@ impl<T: Config> Pallet<T> {
 	/// NOTE: `notify` gets called as part of handling an incoming message, so it should be
 	/// lightweight. Its weight is estimated during this function and stored ready for
 	/// weighing `ReportOutcome` on the way back. If it turns out to be heavier once it returns
-	/// then reporting the outcome will fail. Futhermore if the estimate is too high, then it
+	/// then reporting the outcome will fail. Furthermore if the estimate is too high, then it
 	/// may be put in the overweight queue and need to be manually executed.
 	pub fn report_outcome_notify(
 		message: &mut Xcm<()>,
@@ -3147,9 +3526,13 @@ impl<T: Config> Pallet<T> {
 		timeout: BlockNumberFor<T>,
 	) -> Result<(), XcmError> {
 		let responder = responder.into();
-		let destination = T::UniversalLocation::get()
-			.invert_target(&responder)
-			.map_err(|()| XcmError::LocationNotInvertible)?;
+		let destination = T::UniversalLocation::get().invert_target(&responder).map_err(|()| {
+			tracing::debug!(
+				target: "xcm::pallet_xcm::report_outcome_notify",
+				"Failed to invert responder location to universal location",
+			);
+			XcmError::LocationNotInvertible
+		})?;
 		let notify: <T as Config>::RuntimeCall = notify.into();
 		let max_weight = notify.get_dispatch_info().call_weight;
 		let query_id = Self::new_notify_query(responder, notify, timeout, Here);
@@ -3197,8 +3580,13 @@ impl<T: Config> Pallet<T> {
 	/// - the `assets` are not known on this chain;
 	/// - the `assets` cannot be withdrawn with that location as the Origin.
 	fn charge_fees(location: Location, assets: Assets) -> DispatchResult {
-		T::XcmExecutor::charge_fees(location.clone(), assets.clone())
-			.map_err(|_| Error::<T>::FeesNotMet)?;
+		T::XcmExecutor::charge_fees(location.clone(), assets.clone()).map_err(|error| {
+			tracing::debug!(
+				target: "xcm::pallet_xcm::charge_fees", ?error,
+				"Failed to charge fees for location with assets",
+			);
+			Error::<T>::FeesNotMet
+		})?;
 		Self::deposit_event(Event::FeesPaid { paying: location, fees: assets });
 		Ok(())
 	}
@@ -3255,7 +3643,7 @@ impl<T: Config> Pallet<T> {
 		// if migration has been already scheduled, everything is ok and data will be eventually
 		// migrated
 		if CurrentMigration::<T>::exists() {
-			return Ok(())
+			return Ok(());
 		}
 
 		// if migration has NOT been scheduled yet, we need to check all operational data
@@ -3302,9 +3690,15 @@ impl<T: Config> xcm_executor::traits::Enact for LockTicket<T> {
 				locks[index].0 = locks[index].0.max(self.amount);
 			},
 			None => {
-				locks
-					.try_push((self.amount, self.unlocker.into()))
-					.map_err(|(_balance, _location)| UnexpectedState)?;
+				locks.try_push((self.amount, self.unlocker.into())).map_err(
+					|(balance, location)| {
+						tracing::debug!(
+							target: "xcm::pallet_xcm::enact", ?balance, ?location,
+							"Failed to lock fungibles",
+						);
+						UnexpectedState
+					},
+				)?;
 			},
 		}
 		LockedFungibles::<T>::insert(&self.sovereign_account, locks);
@@ -3407,7 +3801,6 @@ impl<T: Config> xcm_executor::traits::AssetLock for Pallet<T> {
 		use xcm_executor::traits::LockError::*;
 		let sovereign_account = T::SovereignAccountOf::convert_location(&owner).ok_or(BadOwner)?;
 		let amount = T::CurrencyMatcher::matches_fungible(&asset).ok_or(UnknownAsset)?;
-		ensure!(T::Currency::free_balance(&sovereign_account) >= amount, AssetNotOwned);
 		let locks = LockedFungibles::<T>::get(&sovereign_account).unwrap_or_default();
 		let item_index =
 			locks.iter().position(|x| x.1.try_as::<_>() == Ok(&unlocker)).ok_or(NotLocked)?;
@@ -3549,10 +3942,18 @@ impl<T: Config> VersionChangeNotifier for Pallet<T> {
 }
 
 impl<T: Config> DropAssets for Pallet<T> {
-	fn drop_assets(origin: &Location, assets: AssetsInHolding, _context: &XcmContext) -> Weight {
-		if assets.is_empty() {
-			return Weight::zero()
+	fn drop_assets(origin: &Location, holding: AssetsInHolding, _context: &XcmContext) -> Weight {
+		if holding.is_empty() {
+			return Weight::zero();
 		}
+		let assets: Vec<Asset> = holding.assets_iter().collect();
+		// SAFETY: "forget" about any fungible imbalances so that they are not dropped/resolved
+		// here. The mirrored asset claiming operation will "recover" the imbalances by minting
+		// back into holding, effectively duplicating the imbalance and only then dropping the
+		// duplicate. As a result, total issuance doesn't change.
+		holding.fungible.into_iter().for_each(|(_, mut accounting)| {
+			accounting.forget_imbalance();
+		});
 		let versioned = VersionedAssets::from(Assets::from(assets));
 		let hash = BlakeTwo256::hash_of(&(&origin, &versioned));
 		AssetTraps::<T>::mutate(hash, |n| *n += 1);
@@ -3571,30 +3972,58 @@ impl<T: Config> ClaimAssets for Pallet<T> {
 		origin: &Location,
 		ticket: &Location,
 		assets: &Assets,
-		_context: &XcmContext,
-	) -> bool {
+		context: &XcmContext,
+	) -> Option<AssetsInHolding> {
 		let mut versioned = VersionedAssets::from(assets.clone());
 		match ticket.unpack() {
-			(0, [GeneralIndex(i)]) =>
+			(0, [GeneralIndex(i)]) => {
 				versioned = match versioned.into_version(*i as u32) {
 					Ok(v) => v,
-					Err(()) => return false,
-				},
+					Err(()) => return None,
+				}
+			},
 			(0, []) => (),
-			_ => return false,
+			_ => return None,
 		};
 		let hash = BlakeTwo256::hash_of(&(origin.clone(), versioned.clone()));
 		match AssetTraps::<T>::get(hash) {
-			0 => return false,
+			0 => return None,
 			1 => AssetTraps::<T>::remove(hash),
 			n => AssetTraps::<T>::insert(hash, n - 1),
+		}
+		let mut claimed = AssetsInHolding::new();
+		for asset in assets.inner() {
+			match <T::XcmExecutor as XcmAssetTransfers>::AssetTransactor::mint_asset(asset, context)
+			{
+				Ok(minted) => {
+					// SAFETY: Any fungible imbalances are now effectively duplicated because they
+					// were not resolved when the asset was trapped (so total issuance tracks
+					// trapped assets too), and now a duplicate asset was just minted.
+					// To balance the system and keep total issuance constant, we drop and resolve
+					// one of the duplicates. As a result, total issuance doesn't change.
+					//
+					// Note: This may emit Burned/Minted events even though the net issuance change
+					// is zero. The mint creates a +X imbalance, and dropping the clone resolves -X,
+					// resulting in no net change but potentially two events. This is an acceptable
+					// tradeoff for the asset trap/claim mechanism.
+					minted.fungible.iter().for_each(|(_, imbalance)| {
+						let to_resolve = imbalance.unsafe_clone();
+						core::mem::drop(to_resolve);
+					});
+					claimed.subsume_assets(minted)
+				},
+				Err(error) => tracing::debug!(
+					target: "xcm::pallet_xcm::claim_assets",
+					?asset, ?error, "Asset claimed from trap but unable to mint."
+				),
+			}
 		}
 		Self::deposit_event(Event::AssetsClaimed {
 			hash,
 			origin: origin.clone(),
 			assets: versioned,
 		});
-		return true
+		Some(claimed)
 	}
 }
 
@@ -3605,15 +4034,17 @@ impl<T: Config> OnResponse for Pallet<T> {
 		querier: Option<&Location>,
 	) -> bool {
 		match Queries::<T>::get(query_id) {
-			Some(QueryStatus::Pending { responder, maybe_match_querier, .. }) =>
+			Some(QueryStatus::Pending { responder, maybe_match_querier, .. }) => {
 				Location::try_from(responder).map_or(false, |r| origin == &r) &&
 					maybe_match_querier.map_or(true, |match_querier| {
 						Location::try_from(match_querier).map_or(false, |match_querier| {
 							querier.map_or(false, |q| q == &match_querier)
 						})
-					}),
-			Some(QueryStatus::VersionNotifier { origin: r, .. }) =>
-				Location::try_from(r).map_or(false, |r| origin == &r),
+					})
+			},
+			Some(QueryStatus::VersionNotifier { origin: r, .. }) => {
+				Location::try_from(r).map_or(false, |r| origin == &r)
+			},
 			_ => false,
 		}
 	}
@@ -3640,7 +4071,7 @@ impl<T: Config> OnResponse for Pallet<T> {
 							query_id,
 							expected_location: Some(o),
 						});
-						return Weight::zero()
+						return Weight::zero();
 					},
 					_ => {
 						Self::deposit_event(Event::InvalidResponder {
@@ -3649,7 +4080,7 @@ impl<T: Config> OnResponse for Pallet<T> {
 							expected_location: None,
 						});
 						// TODO #3735: Correct weight for this.
-						return Weight::zero()
+						return Weight::zero();
 					},
 				};
 				// TODO #3735: Check max_weight is correct.
@@ -3682,7 +4113,7 @@ impl<T: Config> OnResponse for Pallet<T> {
 								origin: origin.clone(),
 								query_id,
 							});
-							return Weight::zero()
+							return Weight::zero();
 						},
 					};
 					if querier.map_or(true, |q| q != &match_querier) {
@@ -3692,7 +4123,7 @@ impl<T: Config> OnResponse for Pallet<T> {
 							expected_querier: match_querier,
 							maybe_actual_querier: querier.cloned(),
 						});
-						return Weight::zero()
+						return Weight::zero();
 					}
 				}
 				let responder = match Location::try_from(responder) {
@@ -3702,7 +4133,7 @@ impl<T: Config> OnResponse for Pallet<T> {
 							origin: origin.clone(),
 							query_id,
 						});
-						return Weight::zero()
+						return Weight::zero();
 					},
 				};
 				if origin != responder {
@@ -3711,7 +4142,7 @@ impl<T: Config> OnResponse for Pallet<T> {
 						query_id,
 						expected_location: Some(responder),
 					});
-					return Weight::zero()
+					return Weight::zero();
 				}
 				match maybe_notify {
 					Some((pallet_index, call_index)) => {
@@ -3733,7 +4164,7 @@ impl<T: Config> OnResponse for Pallet<T> {
 									max_budgeted_weight: max_weight,
 								};
 								Self::deposit_event(e);
-								return Weight::zero()
+								return Weight::zero();
 							}
 							let dispatch_origin = Origin::Response(origin.clone()).into();
 							match call.dispatch(dispatch_origin) {
@@ -3893,12 +4324,13 @@ where
 
 	fn try_origin(outer: O) -> Result<Self::Success, O> {
 		match outer.caller().try_into() {
-			Ok(Origin::Xcm(ref location)) =>
+			Ok(Origin::Xcm(ref location)) => {
 				if let Ok(location) = location.clone().try_into() {
 					if F::contains(&location) {
 						return Ok(location);
 					}
-				},
+				}
+			},
 			_ => (),
 		}
 

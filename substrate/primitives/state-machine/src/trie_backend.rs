@@ -20,9 +20,9 @@
 #[cfg(feature = "std")]
 use crate::backend::AsTrieBackend;
 use crate::{
-	backend::{IterArgs, StorageIterator},
+	backend::{EstimationTrie, IterArgs, StorageIterator},
 	trie_backend_essence::{RawIter, TrieBackendEssence, TrieBackendStorage},
-	Backend, StorageKey, StorageValue,
+	Backend, DeltaKeyOp, StorageKey, StorageValue,
 };
 
 use codec::Codec;
@@ -139,6 +139,14 @@ impl<H: Hasher> trie_db::TrieCache<NodeCodec<H>> for UnimplementedCacheProvider<
 	}
 
 	fn get_node(&mut self, _hash: &H::Out) -> Option<&NodeOwned<H::Out>> {
+		unimplemented!()
+	}
+
+	fn get_or_insert_value(
+		&mut self,
+		_hash: H::Out,
+		_fetch_value: &mut dyn FnMut() -> trie_db::Result<trie_db::Bytes, H::Out, Error<H::Out>>,
+	) -> trie_db::Result<&trie_db::Bytes, H::Out, Error<H::Out>> {
 		unimplemented!()
 	}
 }
@@ -530,6 +538,34 @@ where
 		self.essence.child_storage_root(child_info, delta, state_version)
 	}
 
+	fn record_proof_for_dirty_keys<'a>(
+		&self,
+		delta: impl Iterator<Item = (&'a [u8], DeltaKeyOp)>,
+		estimation_trie: &mut Option<EstimationTrie<H>>,
+		state_version: StateVersion,
+	) where
+		H::Out: Ord,
+	{
+		self.essence.record_proof_for_dirty_keys(delta, estimation_trie, state_version)
+	}
+
+	fn record_proof_for_child_dirty_keys<'a>(
+		&self,
+		child_info: &ChildInfo,
+		delta: impl Iterator<Item = (&'a [u8], DeltaKeyOp)>,
+		estimation_trie: &mut Option<EstimationTrie<H>>,
+		state_version: StateVersion,
+	) where
+		H::Out: Ord,
+	{
+		self.essence.record_proof_for_child_dirty_keys(
+			child_info,
+			delta,
+			estimation_trie,
+			state_version,
+		)
+	}
+
 	fn register_overlay_stats(&self, _stats: &crate::stats::StateMachineStats) {}
 
 	fn usage_info(&self) -> crate::UsageInfo {
@@ -599,19 +635,19 @@ pub mod tests {
 			fn $name() {
 				let parameters = vec![
 					(StateVersion::V0, None, None),
-					(StateVersion::V0, Some(SharedCache::new(CacheSize::unlimited())), None),
+					(StateVersion::V0, Some(SharedCache::new(CacheSize::unlimited(), None)), None),
 					(StateVersion::V0, None, Some(Recorder::default())),
 					(
 						StateVersion::V0,
-						Some(SharedCache::new(CacheSize::unlimited())),
+						Some(SharedCache::new(CacheSize::unlimited(), None)),
 						Some(Recorder::default()),
 					),
 					(StateVersion::V1, None, None),
-					(StateVersion::V1, Some(SharedCache::new(CacheSize::unlimited())), None),
+					(StateVersion::V1, Some(SharedCache::new(CacheSize::unlimited(), None)), None),
 					(StateVersion::V1, None, Some(Recorder::default())),
 					(
 						StateVersion::V1,
-						Some(SharedCache::new(CacheSize::unlimited())),
+						Some(SharedCache::new(CacheSize::unlimited(), None)),
 						Some(Recorder::default()),
 					),
 				];
@@ -624,7 +660,7 @@ pub mod tests {
 						recorder.is_some()
 					);
 
-					let cache = cache.as_ref().map(|c| c.local_cache());
+					let cache = cache.as_ref().map(|c| c.local_cache_untrusted());
 
 					$internal_name(version, cache, recorder.clone());
 				}
@@ -1148,7 +1184,7 @@ pub mod tests {
 			.clone()
 			.for_each(|i| assert_eq!(trie.storage(&[i]).unwrap().unwrap(), vec![i; size_content]));
 
-		for cache in [Some(SharedTrieCache::new(CacheSize::unlimited())), None] {
+		for cache in [Some(SharedTrieCache::new(CacheSize::unlimited(), None)), None] {
 			// Run multiple times to have a different cache conditions.
 			for i in 0..5 {
 				if let Some(cache) = &cache {
@@ -1161,7 +1197,7 @@ pub mod tests {
 
 				let proving = TrieBackendBuilder::wrap(&trie)
 					.with_recorder(Recorder::default())
-					.with_optional_cache(cache.as_ref().map(|c| c.local_cache()))
+					.with_optional_cache(cache.as_ref().map(|c| c.local_cache_untrusted()))
 					.build();
 				assert_eq!(proving.storage(&[42]).unwrap().unwrap(), vec![42; size_content]);
 
@@ -1181,7 +1217,7 @@ pub mod tests {
 		proof_record_works_with_iter_inner(StateVersion::V1);
 	}
 	fn proof_record_works_with_iter_inner(state_version: StateVersion) {
-		for cache in [Some(SharedTrieCache::new(CacheSize::unlimited())), None] {
+		for cache in [Some(SharedTrieCache::new(CacheSize::unlimited(), None)), None] {
 			// Run multiple times to have a different cache conditions.
 			for i in 0..5 {
 				if let Some(cache) = &cache {
@@ -1206,7 +1242,7 @@ pub mod tests {
 
 				let proving = TrieBackendBuilder::wrap(&trie)
 					.with_recorder(Recorder::default())
-					.with_optional_cache(cache.as_ref().map(|c| c.local_cache()))
+					.with_optional_cache(cache.as_ref().map(|c| c.local_cache_untrusted()))
 					.build();
 
 				(0..63).for_each(|i| {
@@ -1258,7 +1294,7 @@ pub mod tests {
 			assert_eq!(in_memory.child_storage(child_info_2, &[i]).unwrap().unwrap(), vec![i])
 		});
 
-		for cache in [Some(SharedTrieCache::new(CacheSize::unlimited())), None] {
+		for cache in [Some(SharedTrieCache::new(CacheSize::unlimited(), None)), None] {
 			// Run multiple times to have a different cache conditions.
 			for i in 0..5 {
 				eprintln!("Running with cache {}, iteration {}", cache.is_some(), i);
@@ -1278,7 +1314,7 @@ pub mod tests {
 
 				let proving = TrieBackendBuilder::wrap(&trie)
 					.with_recorder(Recorder::default())
-					.with_optional_cache(cache.as_ref().map(|c| c.local_cache()))
+					.with_optional_cache(cache.as_ref().map(|c| c.local_cache_untrusted()))
 					.build();
 				assert_eq!(proving.storage(&[42]).unwrap().unwrap(), vec![42]);
 
@@ -1295,7 +1331,7 @@ pub mod tests {
 
 				let proving = TrieBackendBuilder::wrap(&trie)
 					.with_recorder(Recorder::default())
-					.with_optional_cache(cache.as_ref().map(|c| c.local_cache()))
+					.with_optional_cache(cache.as_ref().map(|c| c.local_cache_untrusted()))
 					.build();
 				assert_eq!(proving.child_storage(child_info_1, &[64]), Ok(Some(vec![64])));
 				assert_eq!(proving.child_storage(child_info_1, &[25]), Ok(None));
@@ -1359,7 +1395,7 @@ pub mod tests {
 		let child_1_root =
 			in_memory.child_storage_root(child_info_1, std::iter::empty(), state_version).0;
 		let trie = in_memory.as_trie_backend();
-		let nodes = {
+		let (nodes, value) = {
 			let backend = TrieBackendBuilder::wrap(trie).with_recorder(Default::default()).build();
 			let value = backend.child_storage(child_info_1, &[65]).unwrap().unwrap();
 			let value_hash = BlakeTwo256::hash(&value);
@@ -1368,6 +1404,7 @@ pub mod tests {
 			let proof = backend.extract_proof().unwrap();
 
 			let mut nodes = Vec::new();
+			let mut value = None;
 			for node in proof.into_iter_nodes() {
 				let hash = BlakeTwo256::hash(&node);
 				// Only insert the node/value that contains the important data.
@@ -1382,17 +1419,17 @@ pub mod tests {
 							nodes.push((hash, node));
 						}
 					}
-				} else if hash == value_hash {
-					nodes.push((hash, trie_db::node::NodeOwned::Value(node.into(), hash)));
+				} else {
+					value = Some((hash, trie_db::Bytes::from(node)));
 				}
 			}
 
-			nodes
+			(nodes, value)
 		};
 
-		let cache = SharedTrieCache::<BlakeTwo256>::new(CacheSize::unlimited());
+		let cache = SharedTrieCache::<BlakeTwo256>::new(CacheSize::unlimited(), None);
 		{
-			let local_cache = cache.local_cache();
+			let local_cache = cache.local_cache_untrusted();
 			let mut trie_cache = local_cache.as_trie_db_cache(child_1_root);
 
 			// Put the value/node into the cache.
@@ -1403,13 +1440,21 @@ pub mod tests {
 					trie_cache.cache_value_for_key(&[65], (data.clone(), hash).into());
 				}
 			}
+
+			if let Some((hash, value)) = value {
+				let value = trie_cache
+					.get_or_insert_value(hash, &mut || Ok(value.clone()))
+					.unwrap()
+					.clone();
+				trie_cache.cache_value_for_key(&[65], (value, hash).into());
+			}
 		}
 
 		{
 			// Record the access
 			let proving = TrieBackendBuilder::wrap(&trie)
 				.with_recorder(Recorder::default())
-				.with_cache(cache.local_cache())
+				.with_cache(cache.local_cache_untrusted())
 				.build();
 			assert_eq!(proving.child_storage(child_info_1, &[65]), Ok(Some(vec![65; 128])));
 
@@ -1481,7 +1526,7 @@ pub mod tests {
 
 	#[test]
 	fn new_data_is_added_to_the_cache() {
-		let shared_cache = SharedTrieCache::new(CacheSize::unlimited());
+		let shared_cache = SharedTrieCache::new(CacheSize::unlimited(), None);
 		let new_data = vec![
 			(&b"new_data0"[..], Some(&b"0"[..])),
 			(&b"new_data1"[..], Some(&b"1"[..])),
@@ -1491,17 +1536,18 @@ pub mod tests {
 		];
 
 		let new_root = {
-			let trie = test_trie(StateVersion::V1, Some(shared_cache.local_cache()), None);
+			let trie =
+				test_trie(StateVersion::V1, Some(shared_cache.local_cache_untrusted()), None);
 			trie.storage_root(new_data.clone().into_iter(), StateVersion::V1).0
 		};
 
-		let local_cache = shared_cache.local_cache();
+		let local_cache = shared_cache.local_cache_untrusted();
 		let mut cache = local_cache.as_trie_db_cache(new_root);
 		// All the data should be cached now
 		for (key, value) in new_data {
 			assert_eq!(
 				value.unwrap(),
-				cache.lookup_value_for_key(key).unwrap().data().flatten().unwrap().as_ref()
+				&*cache.lookup_value_for_key(key).unwrap().data().flatten().unwrap()
 			);
 		}
 	}
@@ -1547,7 +1593,7 @@ pub mod tests {
 		assert_eq!(in_memory.child_storage(child_info_1, &key).unwrap().unwrap(), child_trie_1_val);
 		assert_eq!(in_memory.child_storage(child_info_2, &key).unwrap().unwrap(), child_trie_2_val);
 
-		for cache in [Some(SharedTrieCache::new(CacheSize::unlimited())), None] {
+		for cache in [Some(SharedTrieCache::new(CacheSize::unlimited(), None)), None] {
 			// Run multiple times to have a different cache conditions.
 			for i in 0..5 {
 				eprintln!("Running with cache {}, iteration {}", cache.is_some(), i);
@@ -1566,7 +1612,7 @@ pub mod tests {
 
 				let proving = TrieBackendBuilder::wrap(&trie)
 					.with_recorder(Recorder::default())
-					.with_optional_cache(cache.as_ref().map(|c| c.local_cache()))
+					.with_optional_cache(cache.as_ref().map(|c| c.local_cache_untrusted()))
 					.build();
 				assert_eq!(proving.storage(&key).unwrap().unwrap(), top_trie_val);
 				assert_eq!(

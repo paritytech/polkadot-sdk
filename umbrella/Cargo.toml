@@ -7,7 +7,6 @@ license = "Apache-2.0"
 [features]
 default = ["std"]
 std = [
-	"asset-test-utils?/std",
 	"assets-common?/std",
 	"binary-merkle-tree?/std",
 	"bp-header-chain?/std",
@@ -20,10 +19,9 @@ std = [
 	"bp-xcm-bridge-hub-router?/std",
 	"bp-xcm-bridge-hub?/std",
 	"bridge-hub-common?/std",
-	"bridge-hub-test-utils?/std",
 	"bridge-runtime-common?/std",
+	"cumulus-aura-authorizer-utils?/std",
 	"cumulus-pallet-aura-ext?/std",
-	"cumulus-pallet-dmp-queue?/std",
 	"cumulus-pallet-parachain-system-proc-macro?/std",
 	"cumulus-pallet-parachain-system?/std",
 	"cumulus-pallet-session-benchmarking?/std",
@@ -36,10 +34,12 @@ std = [
 	"cumulus-primitives-core?/std",
 	"cumulus-primitives-parachain-inherent?/std",
 	"cumulus-primitives-proof-size-hostfunction?/std",
+	"cumulus-primitives-spec-messaging?/std",
 	"cumulus-primitives-storage-weight-reclaim?/std",
 	"cumulus-primitives-timestamp?/std",
 	"cumulus-primitives-utility?/std",
 	"cumulus-test-relay-sproof-builder?/std",
+	"fp-coretime?/std",
 	"frame-benchmarking-pallet-pov?/std",
 	"frame-benchmarking?/std",
 	"frame-election-provider-support?/std",
@@ -51,8 +51,10 @@ std = [
 	"frame-system-rpc-runtime-api?/std",
 	"frame-system?/std",
 	"frame-try-runtime?/std",
+	"pallet-accumulate-and-forward?/std",
 	"pallet-alliance?/std",
 	"pallet-asset-conversion-ops?/std",
+	"pallet-asset-conversion-precompiles?/std",
 	"pallet-asset-conversion-tx-payment?/std",
 	"pallet-asset-conversion?/std",
 	"pallet-asset-rate?/std",
@@ -60,6 +62,7 @@ std = [
 	"pallet-asset-tx-payment?/std",
 	"pallet-assets-freezer?/std",
 	"pallet-assets-holder?/std",
+	"pallet-assets-precompiles?/std",
 	"pallet-assets?/std",
 	"pallet-atomic-swap?/std",
 	"pallet-aura?/std",
@@ -84,9 +87,12 @@ std = [
 	"pallet-contracts?/std",
 	"pallet-conviction-voting?/std",
 	"pallet-core-fellowship?/std",
+	"pallet-dap?/std",
 	"pallet-delegated-staking?/std",
 	"pallet-democracy?/std",
+	"pallet-derivatives?/std",
 	"pallet-dev-mode?/std",
+	"pallet-election-provider-multi-block?/std",
 	"pallet-election-provider-multi-phase?/std",
 	"pallet-election-provider-support-benchmarking?/std",
 	"pallet-elections-phragmen?/std",
@@ -104,6 +110,7 @@ std = [
 	"pallet-migrations?/std",
 	"pallet-mixnet?/std",
 	"pallet-mmr?/std",
+	"pallet-multi-asset-bounties?/std",
 	"pallet-multisig?/std",
 	"pallet-nft-fractionalization?/std",
 	"pallet-nfts-runtime-api?/std",
@@ -115,26 +122,33 @@ std = [
 	"pallet-nomination-pools?/std",
 	"pallet-offences-benchmarking?/std",
 	"pallet-offences?/std",
+	"pallet-on-demand-para?/std",
 	"pallet-paged-list?/std",
 	"pallet-parameters?/std",
+	"pallet-pgas-allowance?/std",
 	"pallet-preimage?/std",
 	"pallet-proxy?/std",
+	"pallet-psm?/std",
 	"pallet-ranked-collective?/std",
 	"pallet-recovery?/std",
 	"pallet-referenda?/std",
 	"pallet-remark?/std",
-	"pallet-revive-mock-network?/std",
+	"pallet-revive-types?/std",
 	"pallet-revive?/std",
 	"pallet-root-offences?/std",
 	"pallet-root-testing?/std",
 	"pallet-safe-mode?/std",
 	"pallet-salary?/std",
 	"pallet-scheduler?/std",
-	"pallet-scored-pool?/std",
 	"pallet-session-benchmarking?/std",
 	"pallet-session?/std",
 	"pallet-skip-feeless-payment?/std",
 	"pallet-society?/std",
+	"pallet-staking-async-ah-client?/std",
+	"pallet-staking-async-points-converter?/std",
+	"pallet-staking-async-rc-client?/std",
+	"pallet-staking-async-runtime-api?/std",
+	"pallet-staking-async?/std",
 	"pallet-staking-reward-fn?/std",
 	"pallet-staking-runtime-api?/std",
 	"pallet-staking?/std",
@@ -145,20 +159,23 @@ std = [
 	"pallet-tips?/std",
 	"pallet-transaction-payment-rpc-runtime-api?/std",
 	"pallet-transaction-payment?/std",
-	"pallet-transaction-storage?/std",
 	"pallet-treasury?/std",
 	"pallet-tx-pause?/std",
 	"pallet-uniques?/std",
 	"pallet-utility?/std",
+	"pallet-validator-collators?/std",
+	"pallet-validator-set-announcer?/std",
 	"pallet-verify-signature?/std",
+	"pallet-vesting-precompiles?/std",
 	"pallet-vesting?/std",
 	"pallet-whitelist?/std",
 	"pallet-xcm-benchmarks?/std",
 	"pallet-xcm-bridge-hub-router?/std",
 	"pallet-xcm-bridge-hub?/std",
+	"pallet-xcm-precompiles?/std",
 	"pallet-xcm?/std",
+	"parachains-common-types?/std",
 	"parachains-common?/std",
-	"parachains-runtimes-test-utils?/std",
 	"polkadot-core-primitives?/std",
 	"polkadot-parachain-primitives?/std",
 	"polkadot-primitives?/std",
@@ -184,9 +201,11 @@ std = [
 	"sp-core?/std",
 	"sp-crypto-ec-utils?/std",
 	"sp-crypto-hashing?/std",
+	"sp-dap?/std",
 	"sp-debug-derive?/std",
 	"sp-externalities?/std",
 	"sp-genesis-builder?/std",
+	"sp-hop?/std",
 	"sp-inherents?/std",
 	"sp-io?/std",
 	"sp-keyring?/std",
@@ -210,6 +229,7 @@ std = [
 	"sp-transaction-storage-proof?/std",
 	"sp-trie?/std",
 	"sp-version?/std",
+	"sp-virtualization?/std",
 	"sp-wasm-interface?/std",
 	"sp-weights?/std",
 	"staging-parachain-info?/std",
@@ -224,7 +244,6 @@ runtime-benchmarks = [
 	"assets-common?/runtime-benchmarks",
 	"bridge-hub-common?/runtime-benchmarks",
 	"bridge-runtime-common?/runtime-benchmarks",
-	"cumulus-pallet-dmp-queue?/runtime-benchmarks",
 	"cumulus-pallet-parachain-system?/runtime-benchmarks",
 	"cumulus-pallet-session-benchmarking?/runtime-benchmarks",
 	"cumulus-pallet-weight-reclaim?/runtime-benchmarks",
@@ -238,8 +257,10 @@ runtime-benchmarks = [
 	"frame-support?/runtime-benchmarks",
 	"frame-system-benchmarking?/runtime-benchmarks",
 	"frame-system?/runtime-benchmarks",
+	"pallet-accumulate-and-forward?/runtime-benchmarks",
 	"pallet-alliance?/runtime-benchmarks",
 	"pallet-asset-conversion-ops?/runtime-benchmarks",
+	"pallet-asset-conversion-precompiles?/runtime-benchmarks",
 	"pallet-asset-conversion-tx-payment?/runtime-benchmarks",
 	"pallet-asset-conversion?/runtime-benchmarks",
 	"pallet-asset-rate?/runtime-benchmarks",
@@ -247,6 +268,7 @@ runtime-benchmarks = [
 	"pallet-asset-tx-payment?/runtime-benchmarks",
 	"pallet-assets-freezer?/runtime-benchmarks",
 	"pallet-assets-holder?/runtime-benchmarks",
+	"pallet-assets-precompiles?/runtime-benchmarks",
 	"pallet-assets?/runtime-benchmarks",
 	"pallet-babe?/runtime-benchmarks",
 	"pallet-bags-list?/runtime-benchmarks",
@@ -266,8 +288,11 @@ runtime-benchmarks = [
 	"pallet-contracts?/runtime-benchmarks",
 	"pallet-conviction-voting?/runtime-benchmarks",
 	"pallet-core-fellowship?/runtime-benchmarks",
+	"pallet-dap?/runtime-benchmarks",
 	"pallet-delegated-staking?/runtime-benchmarks",
 	"pallet-democracy?/runtime-benchmarks",
+	"pallet-derivatives?/runtime-benchmarks",
+	"pallet-election-provider-multi-block?/runtime-benchmarks",
 	"pallet-election-provider-multi-phase?/runtime-benchmarks",
 	"pallet-election-provider-support-benchmarking?/runtime-benchmarks",
 	"pallet-elections-phragmen?/runtime-benchmarks",
@@ -283,6 +308,7 @@ runtime-benchmarks = [
 	"pallet-meta-tx?/runtime-benchmarks",
 	"pallet-migrations?/runtime-benchmarks",
 	"pallet-mmr?/runtime-benchmarks",
+	"pallet-multi-asset-bounties?/runtime-benchmarks",
 	"pallet-multisig?/runtime-benchmarks",
 	"pallet-nft-fractionalization?/runtime-benchmarks",
 	"pallet-nfts?/runtime-benchmarks",
@@ -291,40 +317,50 @@ runtime-benchmarks = [
 	"pallet-nomination-pools?/runtime-benchmarks",
 	"pallet-offences-benchmarking?/runtime-benchmarks",
 	"pallet-offences?/runtime-benchmarks",
+	"pallet-on-demand-para?/runtime-benchmarks",
 	"pallet-paged-list?/runtime-benchmarks",
 	"pallet-parameters?/runtime-benchmarks",
+	"pallet-pgas-allowance?/runtime-benchmarks",
 	"pallet-preimage?/runtime-benchmarks",
 	"pallet-proxy?/runtime-benchmarks",
+	"pallet-psm?/runtime-benchmarks",
 	"pallet-ranked-collective?/runtime-benchmarks",
 	"pallet-recovery?/runtime-benchmarks",
 	"pallet-referenda?/runtime-benchmarks",
 	"pallet-remark?/runtime-benchmarks",
-	"pallet-revive-mock-network?/runtime-benchmarks",
 	"pallet-revive?/runtime-benchmarks",
 	"pallet-root-offences?/runtime-benchmarks",
 	"pallet-safe-mode?/runtime-benchmarks",
 	"pallet-salary?/runtime-benchmarks",
 	"pallet-scheduler?/runtime-benchmarks",
 	"pallet-session-benchmarking?/runtime-benchmarks",
+	"pallet-session?/runtime-benchmarks",
 	"pallet-skip-feeless-payment?/runtime-benchmarks",
 	"pallet-society?/runtime-benchmarks",
+	"pallet-staking-async-ah-client?/runtime-benchmarks",
+	"pallet-staking-async-points-converter?/runtime-benchmarks",
+	"pallet-staking-async-rc-client?/runtime-benchmarks",
+	"pallet-staking-async?/runtime-benchmarks",
 	"pallet-staking?/runtime-benchmarks",
 	"pallet-state-trie-migration?/runtime-benchmarks",
 	"pallet-sudo?/runtime-benchmarks",
 	"pallet-timestamp?/runtime-benchmarks",
 	"pallet-tips?/runtime-benchmarks",
 	"pallet-transaction-payment?/runtime-benchmarks",
-	"pallet-transaction-storage?/runtime-benchmarks",
 	"pallet-treasury?/runtime-benchmarks",
 	"pallet-tx-pause?/runtime-benchmarks",
 	"pallet-uniques?/runtime-benchmarks",
 	"pallet-utility?/runtime-benchmarks",
+	"pallet-validator-collators?/runtime-benchmarks",
+	"pallet-validator-set-announcer?/runtime-benchmarks",
 	"pallet-verify-signature?/runtime-benchmarks",
+	"pallet-vesting-precompiles?/runtime-benchmarks",
 	"pallet-vesting?/runtime-benchmarks",
 	"pallet-whitelist?/runtime-benchmarks",
 	"pallet-xcm-benchmarks?/runtime-benchmarks",
 	"pallet-xcm-bridge-hub-router?/runtime-benchmarks",
 	"pallet-xcm-bridge-hub?/runtime-benchmarks",
+	"pallet-xcm-precompiles?/runtime-benchmarks",
 	"pallet-xcm?/runtime-benchmarks",
 	"parachains-common?/runtime-benchmarks",
 	"polkadot-cli?/runtime-benchmarks",
@@ -347,8 +383,8 @@ runtime-benchmarks = [
 	"xcm-runtime-apis?/runtime-benchmarks",
 ]
 try-runtime = [
+	"assets-common?/try-runtime",
 	"cumulus-pallet-aura-ext?/try-runtime",
-	"cumulus-pallet-dmp-queue?/try-runtime",
 	"cumulus-pallet-parachain-system?/try-runtime",
 	"cumulus-pallet-solo-to-para?/try-runtime",
 	"cumulus-pallet-weight-reclaim?/try-runtime",
@@ -361,8 +397,10 @@ try-runtime = [
 	"frame-support?/try-runtime",
 	"frame-system?/try-runtime",
 	"frame-try-runtime/try-runtime",
+	"pallet-accumulate-and-forward?/try-runtime",
 	"pallet-alliance?/try-runtime",
 	"pallet-asset-conversion-ops?/try-runtime",
+	"pallet-asset-conversion-precompiles?/try-runtime",
 	"pallet-asset-conversion-tx-payment?/try-runtime",
 	"pallet-asset-conversion?/try-runtime",
 	"pallet-asset-rate?/try-runtime",
@@ -370,6 +408,7 @@ try-runtime = [
 	"pallet-asset-tx-payment?/try-runtime",
 	"pallet-assets-freezer?/try-runtime",
 	"pallet-assets-holder?/try-runtime",
+	"pallet-assets-precompiles?/try-runtime",
 	"pallet-assets?/try-runtime",
 	"pallet-atomic-swap?/try-runtime",
 	"pallet-aura?/try-runtime",
@@ -393,9 +432,12 @@ try-runtime = [
 	"pallet-contracts?/try-runtime",
 	"pallet-conviction-voting?/try-runtime",
 	"pallet-core-fellowship?/try-runtime",
+	"pallet-dap?/try-runtime",
 	"pallet-delegated-staking?/try-runtime",
 	"pallet-democracy?/try-runtime",
+	"pallet-derivatives?/try-runtime",
 	"pallet-dev-mode?/try-runtime",
+	"pallet-election-provider-multi-block?/try-runtime",
 	"pallet-election-provider-multi-phase?/try-runtime",
 	"pallet-elections-phragmen?/try-runtime",
 	"pallet-fast-unstake?/try-runtime",
@@ -412,6 +454,7 @@ try-runtime = [
 	"pallet-migrations?/try-runtime",
 	"pallet-mixnet?/try-runtime",
 	"pallet-mmr?/try-runtime",
+	"pallet-multi-asset-bounties?/try-runtime",
 	"pallet-multisig?/try-runtime",
 	"pallet-nft-fractionalization?/try-runtime",
 	"pallet-nfts?/try-runtime",
@@ -419,25 +462,30 @@ try-runtime = [
 	"pallet-node-authorization?/try-runtime",
 	"pallet-nomination-pools?/try-runtime",
 	"pallet-offences?/try-runtime",
+	"pallet-on-demand-para?/try-runtime",
 	"pallet-paged-list?/try-runtime",
 	"pallet-parameters?/try-runtime",
+	"pallet-pgas-allowance?/try-runtime",
 	"pallet-preimage?/try-runtime",
 	"pallet-proxy?/try-runtime",
+	"pallet-psm?/try-runtime",
 	"pallet-ranked-collective?/try-runtime",
 	"pallet-recovery?/try-runtime",
 	"pallet-referenda?/try-runtime",
 	"pallet-remark?/try-runtime",
-	"pallet-revive-mock-network?/try-runtime",
 	"pallet-revive?/try-runtime",
 	"pallet-root-offences?/try-runtime",
 	"pallet-root-testing?/try-runtime",
 	"pallet-safe-mode?/try-runtime",
 	"pallet-salary?/try-runtime",
 	"pallet-scheduler?/try-runtime",
-	"pallet-scored-pool?/try-runtime",
 	"pallet-session?/try-runtime",
 	"pallet-skip-feeless-payment?/try-runtime",
 	"pallet-society?/try-runtime",
+	"pallet-staking-async-ah-client?/try-runtime",
+	"pallet-staking-async-points-converter?/try-runtime",
+	"pallet-staking-async-rc-client?/try-runtime",
+	"pallet-staking-async?/try-runtime",
 	"pallet-staking?/try-runtime",
 	"pallet-state-trie-migration?/try-runtime",
 	"pallet-statement?/try-runtime",
@@ -445,17 +493,21 @@ try-runtime = [
 	"pallet-timestamp?/try-runtime",
 	"pallet-tips?/try-runtime",
 	"pallet-transaction-payment?/try-runtime",
-	"pallet-transaction-storage?/try-runtime",
 	"pallet-treasury?/try-runtime",
 	"pallet-tx-pause?/try-runtime",
 	"pallet-uniques?/try-runtime",
 	"pallet-utility?/try-runtime",
+	"pallet-validator-collators?/try-runtime",
+	"pallet-validator-set-announcer?/try-runtime",
 	"pallet-verify-signature?/try-runtime",
+	"pallet-vesting-precompiles?/try-runtime",
 	"pallet-vesting?/try-runtime",
 	"pallet-whitelist?/try-runtime",
 	"pallet-xcm-bridge-hub-router?/try-runtime",
 	"pallet-xcm-bridge-hub?/try-runtime",
+	"pallet-xcm-precompiles?/try-runtime",
 	"pallet-xcm?/try-runtime",
+	"parachains-common?/try-runtime",
 	"polkadot-cli?/try-runtime",
 	"polkadot-omni-node-lib?/try-runtime",
 	"polkadot-runtime-common?/try-runtime",
@@ -483,7 +535,6 @@ serde = [
 	"pallet-state-trie-migration?/serde",
 	"pallet-tips?/serde",
 	"pallet-transaction-payment?/serde",
-	"pallet-transaction-storage?/serde",
 	"pallet-treasury?/serde",
 	"pallet-xcm?/serde",
 	"sp-application-crypto?/serde",
@@ -512,10 +563,7 @@ experimental = [
 ]
 with-tracing = [
 	"frame-executive?/with-tracing",
-	"frame-executive?/with-tracing",
 	"sp-io?/with-tracing",
-	"sp-io?/with-tracing",
-	"sp-tracing?/with-tracing",
 	"sp-tracing?/with-tracing",
 ]
 runtime-full = [
@@ -532,8 +580,8 @@ runtime-full = [
 	"bp-xcm-bridge-hub-router",
 	"bridge-hub-common",
 	"bridge-runtime-common",
+	"cumulus-aura-authorizer-utils",
 	"cumulus-pallet-aura-ext",
-	"cumulus-pallet-dmp-queue",
 	"cumulus-pallet-parachain-system",
 	"cumulus-pallet-parachain-system-proc-macro",
 	"cumulus-pallet-session-benchmarking",
@@ -546,9 +594,12 @@ runtime-full = [
 	"cumulus-primitives-core",
 	"cumulus-primitives-parachain-inherent",
 	"cumulus-primitives-proof-size-hostfunction",
+	"cumulus-primitives-spec-messaging",
 	"cumulus-primitives-storage-weight-reclaim",
 	"cumulus-primitives-timestamp",
 	"cumulus-primitives-utility",
+	"ethereum-standards",
+	"fp-coretime",
 	"frame-benchmarking",
 	"frame-benchmarking-pallet-pov",
 	"frame-election-provider-solution-type",
@@ -562,9 +613,11 @@ runtime-full = [
 	"frame-system-benchmarking",
 	"frame-system-rpc-runtime-api",
 	"frame-try-runtime",
+	"pallet-accumulate-and-forward",
 	"pallet-alliance",
 	"pallet-asset-conversion",
 	"pallet-asset-conversion-ops",
+	"pallet-asset-conversion-precompiles",
 	"pallet-asset-conversion-tx-payment",
 	"pallet-asset-rate",
 	"pallet-asset-rewards",
@@ -572,6 +625,7 @@ runtime-full = [
 	"pallet-assets",
 	"pallet-assets-freezer",
 	"pallet-assets-holder",
+	"pallet-assets-precompiles",
 	"pallet-atomic-swap",
 	"pallet-aura",
 	"pallet-authority-discovery",
@@ -596,9 +650,12 @@ runtime-full = [
 	"pallet-contracts-uapi",
 	"pallet-conviction-voting",
 	"pallet-core-fellowship",
+	"pallet-dap",
 	"pallet-delegated-staking",
 	"pallet-democracy",
+	"pallet-derivatives",
 	"pallet-dev-mode",
+	"pallet-election-provider-multi-block",
 	"pallet-election-provider-multi-phase",
 	"pallet-election-provider-support-benchmarking",
 	"pallet-elections-phragmen",
@@ -616,6 +673,7 @@ runtime-full = [
 	"pallet-migrations",
 	"pallet-mixnet",
 	"pallet-mmr",
+	"pallet-multi-asset-bounties",
 	"pallet-multisig",
 	"pallet-nft-fractionalization",
 	"pallet-nfts",
@@ -627,28 +685,36 @@ runtime-full = [
 	"pallet-nomination-pools-runtime-api",
 	"pallet-offences",
 	"pallet-offences-benchmarking",
+	"pallet-on-demand-para",
 	"pallet-paged-list",
 	"pallet-parameters",
+	"pallet-pgas-allowance",
 	"pallet-preimage",
 	"pallet-proxy",
+	"pallet-psm",
 	"pallet-ranked-collective",
 	"pallet-recovery",
 	"pallet-referenda",
 	"pallet-remark",
 	"pallet-revive",
 	"pallet-revive-proc-macro",
+	"pallet-revive-types",
 	"pallet-revive-uapi",
 	"pallet-root-offences",
 	"pallet-root-testing",
 	"pallet-safe-mode",
 	"pallet-salary",
 	"pallet-scheduler",
-	"pallet-scored-pool",
 	"pallet-session",
 	"pallet-session-benchmarking",
 	"pallet-skip-feeless-payment",
 	"pallet-society",
 	"pallet-staking",
+	"pallet-staking-async",
+	"pallet-staking-async-ah-client",
+	"pallet-staking-async-points-converter",
+	"pallet-staking-async-rc-client",
+	"pallet-staking-async-runtime-api",
 	"pallet-staking-reward-curve",
 	"pallet-staking-reward-fn",
 	"pallet-staking-runtime-api",
@@ -659,19 +725,23 @@ runtime-full = [
 	"pallet-tips",
 	"pallet-transaction-payment",
 	"pallet-transaction-payment-rpc-runtime-api",
-	"pallet-transaction-storage",
 	"pallet-treasury",
 	"pallet-tx-pause",
 	"pallet-uniques",
 	"pallet-utility",
+	"pallet-validator-collators",
+	"pallet-validator-set-announcer",
 	"pallet-verify-signature",
 	"pallet-vesting",
+	"pallet-vesting-precompiles",
 	"pallet-whitelist",
 	"pallet-xcm",
 	"pallet-xcm-benchmarks",
 	"pallet-xcm-bridge-hub",
 	"pallet-xcm-bridge-hub-router",
+	"pallet-xcm-precompiles",
 	"parachains-common",
+	"parachains-common-types",
 	"polkadot-core-primitives",
 	"polkadot-parachain-primitives",
 	"polkadot-primitives",
@@ -698,9 +768,11 @@ runtime-full = [
 	"sp-crypto-ec-utils",
 	"sp-crypto-hashing",
 	"sp-crypto-hashing-proc-macro",
+	"sp-dap",
 	"sp-debug-derive",
 	"sp-externalities",
 	"sp-genesis-builder",
+	"sp-hop",
 	"sp-inherents",
 	"sp-io",
 	"sp-keyring",
@@ -726,6 +798,7 @@ runtime-full = [
 	"sp-trie",
 	"sp-version",
 	"sp-version-proc-macro",
+	"sp-virtualization",
 	"sp-wasm-interface",
 	"sp-weights",
 	"staging-parachain-info",
@@ -770,9 +843,11 @@ runtime = [
 	"sp-crypto-ec-utils",
 	"sp-crypto-hashing",
 	"sp-crypto-hashing-proc-macro",
+	"sp-dap",
 	"sp-debug-derive",
 	"sp-externalities",
 	"sp-genesis-builder",
+	"sp-hop",
 	"sp-inherents",
 	"sp-io",
 	"sp-keyring",
@@ -798,40 +873,38 @@ runtime = [
 	"sp-trie",
 	"sp-version",
 	"sp-version-proc-macro",
+	"sp-virtualization",
 	"sp-wasm-interface",
 	"sp-weights",
 ]
 node = [
-	"asset-test-utils",
-	"bridge-hub-test-utils",
+	"cumulus-client-bootnodes",
 	"cumulus-client-cli",
 	"cumulus-client-collator",
+	"cumulus-client-collator-discovery",
 	"cumulus-client-consensus-aura",
 	"cumulus-client-consensus-common",
-	"cumulus-client-consensus-proposer",
 	"cumulus-client-consensus-relay-chain",
 	"cumulus-client-network",
 	"cumulus-client-parachain-inherent",
 	"cumulus-client-pov-recovery",
+	"cumulus-client-proof-size-recording",
+	"cumulus-client-resubmission-store",
 	"cumulus-client-service",
 	"cumulus-relay-chain-inprocess-interface",
 	"cumulus-relay-chain-interface",
 	"cumulus-relay-chain-minimal-node",
 	"cumulus-relay-chain-rpc-interface",
+	"cumulus-relay-chain-streams",
 	"cumulus-test-relay-sproof-builder",
-	"emulated-integration-tests-common",
 	"fork-tree",
 	"frame-benchmarking-cli",
 	"frame-remote-externalities",
 	"frame-support-procedural-tools",
-	"generate-bags",
 	"mmr-gadget",
 	"mmr-rpc",
 	"pallet-contracts-mock-network",
-	"pallet-revive-eth-rpc",
-	"pallet-revive-mock-network",
 	"pallet-transaction-payment-rpc",
-	"parachains-runtimes-test-utils",
 	"polkadot-approval-distribution",
 	"polkadot-availability-bitfield-distribution",
 	"polkadot-availability-distribution",
@@ -842,6 +915,7 @@ node = [
 	"polkadot-erasure-coding",
 	"polkadot-gossip-support",
 	"polkadot-network-bridge",
+	"polkadot-node-clock",
 	"polkadot-node-collation-generation",
 	"polkadot-node-core-approval-voting",
 	"polkadot-node-core-approval-voting-parallel",
@@ -858,8 +932,6 @@ node = [
 	"polkadot-node-core-pvf",
 	"polkadot-node-core-pvf-checker",
 	"polkadot-node-core-pvf-common",
-	"polkadot-node-core-pvf-execute-worker",
-	"polkadot-node-core-pvf-prepare-worker",
 	"polkadot-node-core-runtime-api",
 	"polkadot-node-metrics",
 	"polkadot-node-network-protocol",
@@ -869,6 +941,7 @@ node = [
 	"polkadot-node-subsystem-util",
 	"polkadot-omni-node-lib",
 	"polkadot-overseer",
+	"polkadot-primitives-test-helpers",
 	"polkadot-rpc",
 	"polkadot-service",
 	"polkadot-statement-distribution",
@@ -897,10 +970,12 @@ node = [
 	"sc-executor-common",
 	"sc-executor-polkavm",
 	"sc-executor-wasmtime",
+	"sc-hop",
 	"sc-informant",
 	"sc-keystore",
 	"sc-mixnet",
 	"sc-network",
+	"sc-network-bitswap",
 	"sc-network-common",
 	"sc-network-gossip",
 	"sc-network-light",
@@ -918,6 +993,7 @@ node = [
 	"sc-service",
 	"sc-state-db",
 	"sc-statement-store",
+	"sc-storage-chain-sync",
 	"sc-storage-monitor",
 	"sc-sync-state-rpc",
 	"sc-sysinfo",
@@ -926,6 +1002,7 @@ node = [
 	"sc-transaction-pool",
 	"sc-transaction-pool-api",
 	"sc-utils",
+	"sc-virtualization",
 	"sp-blockchain",
 	"sp-consensus",
 	"sp-core-hashing",
@@ -934,6 +1011,7 @@ node = [
 	"sp-maybe-compressed-blob",
 	"sp-panic-handler",
 	"sp-rpc",
+	"sp-virtualization-test-fixture",
 	"staging-chain-spec-builder",
 	"staging-node-inspect",
 	"staging-tracking-allocator",
@@ -953,6 +1031,10 @@ node = [
 tuples-96 = [
 	"frame-support-procedural?/tuples-96",
 	"frame-support?/tuples-96",
+]
+tuples-128 = [
+	"frame-support-procedural?/tuples-128",
+	"frame-support?/tuples-128",
 ]
 
 [package.edition]
@@ -1032,15 +1114,15 @@ default-features = false
 optional = true
 path = "../bridges/bin/runtime-common"
 
+[dependencies.cumulus-aura-authorizer-utils]
+default-features = false
+optional = true
+path = "../cumulus/jam/aura-authorizer-utils"
+
 [dependencies.cumulus-pallet-aura-ext]
 default-features = false
 optional = true
 path = "../cumulus/pallets/aura-ext"
-
-[dependencies.cumulus-pallet-dmp-queue]
-default-features = false
-optional = true
-path = "../cumulus/pallets/dmp-queue"
 
 [dependencies.cumulus-pallet-parachain-system]
 default-features = false
@@ -1102,6 +1184,11 @@ default-features = false
 optional = true
 path = "../cumulus/primitives/proof-size-hostfunction"
 
+[dependencies.cumulus-primitives-spec-messaging]
+default-features = false
+optional = true
+path = "../cumulus/primitives/spec-messaging"
+
 [dependencies.cumulus-primitives-storage-weight-reclaim]
 default-features = false
 optional = true
@@ -1116,6 +1203,16 @@ path = "../cumulus/primitives/timestamp"
 default-features = false
 optional = true
 path = "../cumulus/primitives/utility"
+
+[dependencies.ethereum-standards]
+default-features = false
+optional = true
+path = "../substrate/primitives/ethereum-standards"
+
+[dependencies.fp-coretime]
+default-features = false
+optional = true
+path = "../substrate/frame/primitives/coretime"
 
 [dependencies.frame-benchmarking]
 default-features = false
@@ -1182,6 +1279,11 @@ default-features = false
 optional = true
 path = "../substrate/frame/try-runtime"
 
+[dependencies.pallet-accumulate-and-forward]
+default-features = false
+optional = true
+path = "../substrate/frame/accumulate-and-forward"
+
 [dependencies.pallet-alliance]
 default-features = false
 optional = true
@@ -1196,6 +1298,11 @@ path = "../substrate/frame/asset-conversion"
 default-features = false
 optional = true
 path = "../substrate/frame/asset-conversion/ops"
+
+[dependencies.pallet-asset-conversion-precompiles]
+default-features = false
+optional = true
+path = "../substrate/frame/asset-conversion/precompiles"
 
 [dependencies.pallet-asset-conversion-tx-payment]
 default-features = false
@@ -1231,6 +1338,11 @@ path = "../substrate/frame/assets-freezer"
 default-features = false
 optional = true
 path = "../substrate/frame/assets-holder"
+
+[dependencies.pallet-assets-precompiles]
+default-features = false
+optional = true
+path = "../substrate/frame/assets/precompiles"
 
 [dependencies.pallet-atomic-swap]
 default-features = false
@@ -1352,6 +1464,11 @@ default-features = false
 optional = true
 path = "../substrate/frame/core-fellowship"
 
+[dependencies.pallet-dap]
+default-features = false
+optional = true
+path = "../substrate/frame/dap"
+
 [dependencies.pallet-delegated-staking]
 default-features = false
 optional = true
@@ -1362,10 +1479,20 @@ default-features = false
 optional = true
 path = "../substrate/frame/democracy"
 
+[dependencies.pallet-derivatives]
+default-features = false
+optional = true
+path = "../substrate/frame/derivatives"
+
 [dependencies.pallet-dev-mode]
 default-features = false
 optional = true
 path = "../substrate/frame/examples/dev-mode"
+
+[dependencies.pallet-election-provider-multi-block]
+default-features = false
+optional = true
+path = "../substrate/frame/election-provider-multi-block"
 
 [dependencies.pallet-election-provider-multi-phase]
 default-features = false
@@ -1452,6 +1579,11 @@ default-features = false
 optional = true
 path = "../substrate/frame/merkle-mountain-range"
 
+[dependencies.pallet-multi-asset-bounties]
+default-features = false
+optional = true
+path = "../substrate/frame/multi-asset-bounties"
+
 [dependencies.pallet-multisig]
 default-features = false
 optional = true
@@ -1507,6 +1639,11 @@ default-features = false
 optional = true
 path = "../substrate/frame/offences/benchmarking"
 
+[dependencies.pallet-on-demand-para]
+default-features = false
+optional = true
+path = "../substrate/frame/on-demand"
+
 [dependencies.pallet-paged-list]
 default-features = false
 optional = true
@@ -1517,6 +1654,11 @@ default-features = false
 optional = true
 path = "../substrate/frame/parameters"
 
+[dependencies.pallet-pgas-allowance]
+default-features = false
+optional = true
+path = "../substrate/frame/transaction-payment/pgas-allowance"
+
 [dependencies.pallet-preimage]
 default-features = false
 optional = true
@@ -1526,6 +1668,11 @@ path = "../substrate/frame/preimage"
 default-features = false
 optional = true
 path = "../substrate/frame/proxy"
+
+[dependencies.pallet-psm]
+default-features = false
+optional = true
+path = "../substrate/frame/psm"
 
 [dependencies.pallet-ranked-collective]
 default-features = false
@@ -1557,6 +1704,11 @@ default-features = false
 optional = true
 path = "../substrate/frame/revive/proc-macro"
 
+[dependencies.pallet-revive-types]
+default-features = false
+optional = true
+path = "../substrate/frame/revive/types"
+
 [dependencies.pallet-revive-uapi]
 default-features = false
 optional = true
@@ -1587,11 +1739,6 @@ default-features = false
 optional = true
 path = "../substrate/frame/scheduler"
 
-[dependencies.pallet-scored-pool]
-default-features = false
-optional = true
-path = "../substrate/frame/scored-pool"
-
 [dependencies.pallet-session]
 default-features = false
 optional = true
@@ -1616,6 +1763,31 @@ path = "../substrate/frame/society"
 default-features = false
 optional = true
 path = "../substrate/frame/staking"
+
+[dependencies.pallet-staking-async]
+default-features = false
+optional = true
+path = "../substrate/frame/staking-async"
+
+[dependencies.pallet-staking-async-ah-client]
+default-features = false
+optional = true
+path = "../substrate/frame/staking-async/ah-client"
+
+[dependencies.pallet-staking-async-points-converter]
+default-features = false
+optional = true
+path = "../substrate/frame/staking-async/points-converter"
+
+[dependencies.pallet-staking-async-rc-client]
+default-features = false
+optional = true
+path = "../substrate/frame/staking-async/rc-client"
+
+[dependencies.pallet-staking-async-runtime-api]
+default-features = false
+optional = true
+path = "../substrate/frame/staking-async/runtime-api"
 
 [dependencies.pallet-staking-reward-curve]
 default-features = false
@@ -1667,11 +1839,6 @@ default-features = false
 optional = true
 path = "../substrate/frame/transaction-payment/rpc/runtime-api"
 
-[dependencies.pallet-transaction-storage]
-default-features = false
-optional = true
-path = "../substrate/frame/transaction-storage"
-
 [dependencies.pallet-treasury]
 default-features = false
 optional = true
@@ -1692,6 +1859,16 @@ default-features = false
 optional = true
 path = "../substrate/frame/utility"
 
+[dependencies.pallet-validator-collators]
+default-features = false
+optional = true
+path = "../cumulus/pallets/validator-collators"
+
+[dependencies.pallet-validator-set-announcer]
+default-features = false
+optional = true
+path = "../cumulus/pallets/validator-set-announcer"
+
 [dependencies.pallet-verify-signature]
 default-features = false
 optional = true
@@ -1701,6 +1878,11 @@ path = "../substrate/frame/verify-signature"
 default-features = false
 optional = true
 path = "../substrate/frame/vesting"
+
+[dependencies.pallet-vesting-precompiles]
+default-features = false
+optional = true
+path = "../substrate/frame/vesting/precompiles"
 
 [dependencies.pallet-whitelist]
 default-features = false
@@ -1727,10 +1909,20 @@ default-features = false
 optional = true
 path = "../bridges/modules/xcm-bridge-hub-router"
 
+[dependencies.pallet-xcm-precompiles]
+default-features = false
+optional = true
+path = "../polkadot/xcm/pallet-xcm/precompiles"
+
 [dependencies.parachains-common]
 default-features = false
 optional = true
 path = "../cumulus/parachains/common"
+
+[dependencies.parachains-common-types]
+default-features = false
+optional = true
+path = "../cumulus/parachains/common/types"
 
 [dependencies.polkadot-core-primitives]
 default-features = false
@@ -1862,6 +2054,11 @@ default-features = false
 optional = true
 path = "../substrate/primitives/crypto/hashing/proc-macro"
 
+[dependencies.sp-dap]
+default-features = false
+optional = true
+path = "../substrate/primitives/dap"
+
 [dependencies.sp-debug-derive]
 default-features = false
 optional = true
@@ -1876,6 +2073,11 @@ path = "../substrate/primitives/externalities"
 default-features = false
 optional = true
 path = "../substrate/primitives/genesis-builder"
+
+[dependencies.sp-hop]
+default-features = false
+optional = true
+path = "../substrate/primitives/hop"
 
 [dependencies.sp-inherents]
 default-features = false
@@ -2002,6 +2204,11 @@ default-features = false
 optional = true
 path = "../substrate/primitives/version/proc-macro"
 
+[dependencies.sp-virtualization]
+default-features = false
+optional = true
+path = "../substrate/primitives/virtualization"
+
 [dependencies.sp-wasm-interface]
 default-features = false
 optional = true
@@ -2057,15 +2264,10 @@ default-features = false
 optional = true
 path = "../polkadot/xcm/xcm-runtime-apis"
 
-[dependencies.asset-test-utils]
+[dependencies.cumulus-client-bootnodes]
 default-features = false
 optional = true
-path = "../cumulus/parachains/runtimes/assets/test-utils"
-
-[dependencies.bridge-hub-test-utils]
-default-features = false
-optional = true
-path = "../cumulus/parachains/runtimes/bridge-hubs/test-utils"
+path = "../cumulus/client/bootnodes"
 
 [dependencies.cumulus-client-cli]
 default-features = false
@@ -2077,6 +2279,11 @@ default-features = false
 optional = true
 path = "../cumulus/client/collator"
 
+[dependencies.cumulus-client-collator-discovery]
+default-features = false
+optional = true
+path = "../cumulus/client/collator-discovery"
+
 [dependencies.cumulus-client-consensus-aura]
 default-features = false
 optional = true
@@ -2086,11 +2293,6 @@ path = "../cumulus/client/consensus/aura"
 default-features = false
 optional = true
 path = "../cumulus/client/consensus/common"
-
-[dependencies.cumulus-client-consensus-proposer]
-default-features = false
-optional = true
-path = "../cumulus/client/consensus/proposer"
 
 [dependencies.cumulus-client-consensus-relay-chain]
 default-features = false
@@ -2111,6 +2313,16 @@ path = "../cumulus/client/parachain-inherent"
 default-features = false
 optional = true
 path = "../cumulus/client/pov-recovery"
+
+[dependencies.cumulus-client-proof-size-recording]
+default-features = false
+optional = true
+path = "../cumulus/client/proof-size-recording"
+
+[dependencies.cumulus-client-resubmission-store]
+default-features = false
+optional = true
+path = "../cumulus/client/resubmission-store"
 
 [dependencies.cumulus-client-service]
 default-features = false
@@ -2137,15 +2349,15 @@ default-features = false
 optional = true
 path = "../cumulus/client/relay-chain-rpc-interface"
 
+[dependencies.cumulus-relay-chain-streams]
+default-features = false
+optional = true
+path = "../cumulus/client/relay-chain-streams"
+
 [dependencies.cumulus-test-relay-sproof-builder]
 default-features = false
 optional = true
 path = "../cumulus/test/relay-sproof-builder"
-
-[dependencies.emulated-integration-tests-common]
-default-features = false
-optional = true
-path = "../cumulus/parachains/integration-tests/emulated/common"
 
 [dependencies.fork-tree]
 default-features = false
@@ -2167,11 +2379,6 @@ default-features = false
 optional = true
 path = "../substrate/frame/support/procedural/tools"
 
-[dependencies.generate-bags]
-default-features = false
-optional = true
-path = "../substrate/utils/frame/generate-bags"
-
 [dependencies.mmr-gadget]
 default-features = false
 optional = true
@@ -2187,25 +2394,10 @@ default-features = false
 optional = true
 path = "../substrate/frame/contracts/mock-network"
 
-[dependencies.pallet-revive-eth-rpc]
-default-features = false
-optional = true
-path = "../substrate/frame/revive/rpc"
-
-[dependencies.pallet-revive-mock-network]
-default-features = false
-optional = true
-path = "../substrate/frame/revive/mock-network"
-
 [dependencies.pallet-transaction-payment-rpc]
 default-features = false
 optional = true
 path = "../substrate/frame/transaction-payment/rpc"
-
-[dependencies.parachains-runtimes-test-utils]
-default-features = false
-optional = true
-path = "../cumulus/parachains/runtimes/test-utils"
 
 [dependencies.polkadot-approval-distribution]
 default-features = false
@@ -2256,6 +2448,11 @@ path = "../polkadot/node/network/gossip-support"
 default-features = false
 optional = true
 path = "../polkadot/node/network/bridge"
+
+[dependencies.polkadot-node-clock]
+default-features = false
+optional = true
+path = "../polkadot/node/clock"
 
 [dependencies.polkadot-node-collation-generation]
 default-features = false
@@ -2337,16 +2534,6 @@ default-features = false
 optional = true
 path = "../polkadot/node/core/pvf/common"
 
-[dependencies.polkadot-node-core-pvf-execute-worker]
-default-features = false
-optional = true
-path = "../polkadot/node/core/pvf/execute-worker"
-
-[dependencies.polkadot-node-core-pvf-prepare-worker]
-default-features = false
-optional = true
-path = "../polkadot/node/core/pvf/prepare-worker"
-
 [dependencies.polkadot-node-core-runtime-api]
 default-features = false
 optional = true
@@ -2391,6 +2578,11 @@ path = "../cumulus/polkadot-omni-node/lib"
 default-features = false
 optional = true
 path = "../polkadot/node/overseer"
+
+[dependencies.polkadot-primitives-test-helpers]
+default-features = false
+optional = true
+path = "../polkadot/primitives/test-helpers"
 
 [dependencies.polkadot-rpc]
 default-features = false
@@ -2532,6 +2724,11 @@ default-features = false
 optional = true
 path = "../substrate/client/executor/wasmtime"
 
+[dependencies.sc-hop]
+default-features = false
+optional = true
+path = "../substrate/client/hop"
+
 [dependencies.sc-informant]
 default-features = false
 optional = true
@@ -2551,6 +2748,11 @@ path = "../substrate/client/mixnet"
 default-features = false
 optional = true
 path = "../substrate/client/network"
+
+[dependencies.sc-network-bitswap]
+default-features = false
+optional = true
+path = "../substrate/client/network/bitswap"
 
 [dependencies.sc-network-common]
 default-features = false
@@ -2637,6 +2839,11 @@ default-features = false
 optional = true
 path = "../substrate/client/statement-store"
 
+[dependencies.sc-storage-chain-sync]
+default-features = false
+optional = true
+path = "../substrate/client/storage-chain-sync"
+
 [dependencies.sc-storage-monitor]
 default-features = false
 optional = true
@@ -2677,6 +2884,11 @@ default-features = false
 optional = true
 path = "../substrate/client/utils"
 
+[dependencies.sc-virtualization]
+default-features = false
+optional = true
+path = "../substrate/client/virtualization"
+
 [dependencies.sp-blockchain]
 default-features = false
 optional = true
@@ -2716,6 +2928,11 @@ path = "../substrate/primitives/panic-handler"
 default-features = false
 optional = true
 path = "../substrate/primitives/rpc"
+
+[dependencies.sp-virtualization-test-fixture]
+default-features = false
+optional = true
+path = "../substrate/primitives/virtualization/test-fixture"
 
 [dependencies.staging-chain-spec-builder]
 default-features = false

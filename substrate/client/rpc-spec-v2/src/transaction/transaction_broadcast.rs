@@ -43,7 +43,7 @@ use std::{collections::HashMap, sync::Arc};
 use super::error::ErrorBroadcast;
 
 /// An API for transaction RPC calls.
-pub struct TransactionBroadcast<Pool: TransactionPool, Client> {
+pub struct TransactionBroadcast<Pool: TransactionPool + ?Sized, Client> {
 	/// Substrate client.
 	client: Arc<Client>,
 	/// Transactions pool.
@@ -57,14 +57,14 @@ pub struct TransactionBroadcast<Pool: TransactionPool, Client> {
 }
 
 /// The state of a broadcast operation.
-struct BroadcastState<Pool: TransactionPool> {
+struct BroadcastState<Pool: TransactionPool + ?Sized> {
 	/// Handle to abort the running future that broadcasts the transaction.
 	handle: AbortHandle,
 	/// Associated tx hash.
 	tx_hash: <Pool as TransactionPool>::Hash,
 }
 
-impl<Pool: TransactionPool, Client> TransactionBroadcast<Pool, Client> {
+impl<Pool: TransactionPool + ?Sized, Client> TransactionBroadcast<Pool, Client> {
 	/// Creates a new [`TransactionBroadcast`].
 	pub fn new(
 		client: Arc<Client>,
@@ -116,7 +116,7 @@ const TX_SOURCE: TransactionSource = TransactionSource::External;
 #[async_trait]
 impl<Pool, Client> TransactionBroadcastApiServer for TransactionBroadcast<Pool, Client>
 where
-	Pool: TransactionPool + Sync + Send + 'static,
+	Pool: TransactionPool + Sync + Send + 'static + ?Sized,
 	Pool::Error: IntoPoolError,
 	<Pool::Block as BlockT>::Hash: Unpin,
 	Client: HeaderBackend<Pool::Block> + BlockchainEvents<Pool::Block> + Send + Sync + 'static,
@@ -133,11 +133,11 @@ where
 
 		// Ensure that the connection has not reached the maximum number of active operations.
 		let Some(reserved_connection) = self.rpc_connections.reserve_space(conn_id) else {
-			return Ok(None)
+			return Ok(None);
 		};
 		let Some(reserved_identifier) = reserved_connection.register(id.clone()) else {
 			// This can only happen if the generated operation ID is not unique.
-			return Ok(None)
+			return Ok(None);
 		};
 
 		// The JSON-RPC server might check whether the transaction is valid before broadcasting it.
@@ -194,7 +194,7 @@ where
 						if pool_err.is_retriable() {
 							// Try to resubmit the transaction at a later block for
 							// recoverable errors.
-							continue
+							continue;
 						} else {
 							return;
 						}
@@ -226,20 +226,22 @@ where
 		let pool = self.pool.clone();
 		// The future expected by the executor must be `Future<Output = ()>` instead of
 		// `Future<Output = Result<(), Aborted>>`.
-		let fut = fut.map(move |result| {
-			// Connection space is cleaned when this object is dropped.
-			drop(reserved_identifier);
+		let fut = fut.then(move |result| {
+			async move {
+				// Connection space is cleaned when this object is dropped.
+				drop(reserved_identifier);
 
-			// Remove the entry from the broadcast IDs map.
-			let Some(broadcast_state) = broadcast_ids.write().remove(&drop_id) else { return };
+				// Remove the entry from the broadcast IDs map.
+				let Some(broadcast_state) = broadcast_ids.write().remove(&drop_id) else { return };
 
-			// The broadcast was not stopped.
-			if result.is_ok() {
-				return
+				// The broadcast was not stopped.
+				if result.is_ok() {
+					return;
+				}
+
+				// Best effort pool removal (tx can already be finalized).
+				pool.report_invalid(None, [(broadcast_state.tx_hash, None)].into()).await;
 			}
-
-			// Best effort pool removal (tx can already be finalized).
-			pool.report_invalid(None, [(broadcast_state.tx_hash, None)].into());
 		});
 
 		// Keep track of this entry and the abortable handle.
@@ -265,13 +267,13 @@ where
 
 		// The operation ID must correlate to the same connection ID.
 		if !self.rpc_connections.contains_identifier(conn_id, &operation_id) {
-			return Err(ErrorBroadcast::InvalidOperationID)
+			return Err(ErrorBroadcast::InvalidOperationID);
 		}
 
 		let mut broadcast_ids = self.broadcast_ids.write();
 
 		let Some(broadcast_state) = broadcast_ids.remove(&operation_id) else {
-			return Err(ErrorBroadcast::InvalidOperationID)
+			return Err(ErrorBroadcast::InvalidOperationID);
 		};
 
 		broadcast_state.handle.abort();
@@ -294,7 +296,7 @@ where
 	while let Some(next) = stream.next().now_or_never() {
 		let Some(next) = next else {
 			// Nothing to do if the stream terminated.
-			return None
+			return None;
 		};
 		element = next;
 	}

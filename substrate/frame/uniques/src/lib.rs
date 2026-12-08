@@ -39,6 +39,7 @@ mod functions;
 mod impl_nonfungibles;
 mod types;
 
+pub mod asset_ops;
 pub mod migration;
 pub mod weights;
 
@@ -52,7 +53,7 @@ use frame_support::traits::{
 use frame_system::Config as SystemConfig;
 use sp_runtime::{
 	traits::{Saturating, StaticLookup, Zero},
-	ArithmeticError, RuntimeDebug,
+	ArithmeticError, Debug,
 };
 
 pub use pallet::*;
@@ -423,6 +424,16 @@ pub mod pallet {
 		NotForSale,
 		/// The provided bid is too low.
 		BidTooLow,
+		/// No metadata is found.
+		NoMetadata,
+		/// Wrong metadata key/value bytes supplied.
+		WrongMetadata,
+		/// An attribute is not found.
+		AttributeNotFound,
+		/// Wrong attribute key/value bytes supplied.
+		WrongAttribute,
+		/// The collection deposit could not be fully moved due to a lock or freeze on the owner.
+		IncompleteDepositTransfer,
 	}
 
 	impl<T: Config<I>, I: 'static> Pallet<T, I> {
@@ -702,10 +713,10 @@ pub mod pallet {
 					if T::Currency::reserve(&collection_details.owner, deposit - old).is_err() {
 						// NOTE: No alterations made to collection_details in this iteration so far,
 						// so this is OK to do.
-						continue
+						continue;
 					}
 				} else {
-					continue
+					continue;
 				}
 				collection_details.total_deposit.saturating_accrue(deposit);
 				collection_details.total_deposit.saturating_reduce(old);
@@ -847,6 +858,10 @@ pub mod pallet {
 		///
 		/// Origin must be Signed and the sender should be the Owner of the `collection`.
 		///
+		/// The collection's total deposit is moved from the current to the new owner. Fails with
+		/// [`Error::IncompleteDepositTransfer`] if a lock or freeze on the current owner blocks
+		/// the full transfer; clear it and retry.
+		///
 		/// - `collection`: The collection whose owner should be changed.
 		/// - `owner`: The new Owner of this collection. They must have called
 		///   `set_accept_ownership` with `collection` in order for this operation to succeed.
@@ -871,16 +886,19 @@ pub mod pallet {
 				let details = maybe_details.as_mut().ok_or(Error::<T, I>::UnknownCollection)?;
 				ensure!(origin == details.owner, Error::<T, I>::NoPermission);
 				if details.owner == new_owner {
-					return Ok(())
+					return Ok(());
 				}
 
-				// Move the deposit to the new owner.
-				T::Currency::repatriate_reserved(
+				// Move the deposit to the new owner. `repatriate_reserved` is best-effort: reject
+				// any partial move so the recorded deposit stays in sync with what is actually
+				// reserved on the owner.
+				let remaining = T::Currency::repatriate_reserved(
 					&details.owner,
 					&new_owner,
 					details.total_deposit,
 					Reserved,
 				)?;
+				ensure!(remaining.is_zero(), Error::<T, I>::IncompleteDepositTransfer);
 
 				CollectionAccount::<T, I>::remove(&details.owner, &collection);
 				CollectionAccount::<T, I>::insert(&new_owner, &collection, ());
@@ -1124,8 +1142,9 @@ pub mod pallet {
 			}
 			let maybe_is_frozen = match maybe_item {
 				None => CollectionMetadataOf::<T, I>::get(collection.clone()).map(|v| v.is_frozen),
-				Some(item) =>
-					ItemMetadataOf::<T, I>::get(collection.clone(), item).map(|v| v.is_frozen),
+				Some(item) => {
+					ItemMetadataOf::<T, I>::get(collection.clone(), item).map(|v| v.is_frozen)
+				},
 			};
 			ensure!(!maybe_is_frozen.unwrap_or(false), Error::<T, I>::Frozen);
 
@@ -1187,8 +1206,9 @@ pub mod pallet {
 			}
 			let maybe_is_frozen = match maybe_item {
 				None => CollectionMetadataOf::<T, I>::get(collection.clone()).map(|v| v.is_frozen),
-				Some(item) =>
-					ItemMetadataOf::<T, I>::get(collection.clone(), item).map(|v| v.is_frozen),
+				Some(item) => {
+					ItemMetadataOf::<T, I>::get(collection.clone(), item).map(|v| v.is_frozen)
+				},
 			};
 			ensure!(!maybe_is_frozen.unwrap_or(false), Error::<T, I>::Frozen);
 

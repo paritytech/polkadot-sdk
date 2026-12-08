@@ -43,16 +43,8 @@ pub use serde;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-pub use sp_debug_derive::RuntimeDebug;
-
 #[cfg(feature = "serde")]
 pub use impl_serde::serialize as bytes;
-
-#[deprecated(
-	since = "27.0.0",
-	note = "`sp-crypto-hashing` re-exports will be removed after June 2024. Use `sp-crypto-hashing` instead."
-)]
-pub use sp_crypto_hashing::{self as hashing, *};
 
 pub mod const_hex2array;
 pub mod crypto;
@@ -64,6 +56,7 @@ pub mod hash;
 #[cfg(not(substrate_runtime))]
 mod hasher;
 pub mod offchain;
+pub mod proof_of_possession;
 pub mod testing;
 #[cfg(not(substrate_runtime))]
 pub mod traits;
@@ -110,7 +103,7 @@ pub use sp_storage as storage;
 pub use sp_std;
 
 /// Hex-serialized shim for `Vec<u8>`.
-#[derive(PartialEq, Eq, Clone, RuntimeDebug)]
+#[derive(PartialEq, Eq, Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize, Hash, PartialOrd, Ord))]
 pub struct Bytes(#[cfg_attr(feature = "serde", serde(with = "bytes"))] pub Vec<u8>);
 
@@ -178,7 +171,7 @@ impl Deref for OpaqueMetadata {
 	Encode,
 	Decode,
 	DecodeWithMemTracking,
-	RuntimeDebug,
+	Debug,
 	TypeInfo,
 )]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -200,53 +193,53 @@ pub trait TypeId {
 /// A log level matching the one from `log` crate.
 ///
 /// Used internally by `sp_io::logging::log` method.
-#[derive(Encode, Decode, Copy, Clone)]
-pub enum LogLevel {
+#[derive(Copy, Clone)]
+pub enum RuntimeInterfaceLogLevel {
 	/// `Error` log level.
-	Error = 1_isize,
+	Error = 0_isize,
 	/// `Warn` log level.
-	Warn = 2_isize,
+	Warn = 1_isize,
 	/// `Info` log level.
-	Info = 3_isize,
+	Info = 2_isize,
 	/// `Debug` log level.
-	Debug = 4_isize,
+	Debug = 3_isize,
 	/// `Trace` log level.
-	Trace = 5_isize,
+	Trace = 4_isize,
 }
 
-impl TryFrom<u8> for LogLevel {
+impl TryFrom<u8> for RuntimeInterfaceLogLevel {
 	type Error = ();
 	fn try_from(value: u8) -> Result<Self, ()> {
 		match value {
-			1 => Ok(Self::Error),
-			2 => Ok(Self::Warn),
-			3 => Ok(Self::Info),
-			4 => Ok(Self::Debug),
-			5 => Ok(Self::Trace),
+			0 => Ok(Self::Error),
+			1 => Ok(Self::Warn),
+			2 => Ok(Self::Info),
+			3 => Ok(Self::Debug),
+			4 => Ok(Self::Trace),
 			_ => Err(()),
 		}
 	}
 }
 
-impl From<LogLevel> for u8 {
-	fn from(value: LogLevel) -> Self {
+impl From<RuntimeInterfaceLogLevel> for u8 {
+	fn from(value: RuntimeInterfaceLogLevel) -> Self {
 		value as Self
 	}
 }
 
-impl From<u32> for LogLevel {
+impl From<u32> for RuntimeInterfaceLogLevel {
 	fn from(val: u32) -> Self {
 		match val {
-			x if x == LogLevel::Warn as u32 => LogLevel::Warn,
-			x if x == LogLevel::Info as u32 => LogLevel::Info,
-			x if x == LogLevel::Debug as u32 => LogLevel::Debug,
-			x if x == LogLevel::Trace as u32 => LogLevel::Trace,
-			_ => LogLevel::Error,
+			x if x == RuntimeInterfaceLogLevel::Warn as u32 => RuntimeInterfaceLogLevel::Warn,
+			x if x == RuntimeInterfaceLogLevel::Info as u32 => RuntimeInterfaceLogLevel::Info,
+			x if x == RuntimeInterfaceLogLevel::Debug as u32 => RuntimeInterfaceLogLevel::Debug,
+			x if x == RuntimeInterfaceLogLevel::Trace as u32 => RuntimeInterfaceLogLevel::Trace,
+			_ => RuntimeInterfaceLogLevel::Error,
 		}
 	}
 }
 
-impl From<log::Level> for LogLevel {
+impl From<log::Level> for RuntimeInterfaceLogLevel {
 	fn from(l: log::Level) -> Self {
 		use log::Level::*;
 		match l {
@@ -259,9 +252,9 @@ impl From<log::Level> for LogLevel {
 	}
 }
 
-impl From<LogLevel> for log::Level {
-	fn from(l: LogLevel) -> Self {
-		use self::LogLevel::*;
+impl From<RuntimeInterfaceLogLevel> for log::Level {
+	fn from(l: RuntimeInterfaceLogLevel) -> Self {
+		use self::RuntimeInterfaceLogLevel::*;
 		match l {
 			Error => Self::Error,
 			Warn => Self::Warn,
@@ -365,15 +358,7 @@ pub fn to_substrate_wasm_fn_return_value(value: &impl Encode) -> u64 {
 /// The void type - it cannot exist.
 // Oh rust, you crack me up...
 #[derive(
-	Clone,
-	Decode,
-	DecodeWithMemTracking,
-	Encode,
-	Eq,
-	PartialEq,
-	RuntimeDebug,
-	TypeInfo,
-	MaxEncodedLen,
+	Clone, Decode, DecodeWithMemTracking, Encode, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen,
 )]
 pub enum Void {}
 
@@ -518,8 +503,6 @@ macro_rules! generate_feature_enabled_macro {
 
 #[cfg(test)]
 mod tests {
-	use super::*;
-
 	generate_feature_enabled_macro!(if_test, test, $);
 	generate_feature_enabled_macro!(if_not_test, not(test), $);
 

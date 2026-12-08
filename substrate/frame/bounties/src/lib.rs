@@ -82,6 +82,7 @@
 //! - `unassign_curator` - Unassign an accepted curator from a specific earmark.
 //! - `close_bounty` - Cancel the earmark for a specific treasury amount and close the bounty.
 
+#![recursion_limit = "512"]
 #![cfg_attr(not(feature = "std"), no_std)]
 
 #[cfg(feature = "runtime-benchmarks")]
@@ -95,17 +96,24 @@ extern crate alloc;
 use alloc::vec::Vec;
 
 use frame_support::traits::{
-	Currency, ExistenceRequirement::AllowDeath, Get, Imbalance, OnUnbalanced, ReservableCurrency,
+	fungible::{self, Mutate as FungibleMutate},
+	fungibles::{
+		Create as FungiblesCreate, Inspect as FungiblesInspect, Mutate as FungiblesMutate,
+	},
+	tokens::{Fortitude, Preservation},
+	Currency,
+	ExistenceRequirement::AllowDeath,
+	Get, Imbalance, OnUnbalanced, ReservableCurrency,
 };
 
 use sp_runtime::{
 	traits::{AccountIdConversion, BadOrigin, BlockNumberProvider, Saturating, StaticLookup, Zero},
-	DispatchResult, Permill, RuntimeDebug,
+	Debug, DispatchResult, Permill,
 };
 
-use frame_support::{dispatch::DispatchResultWithPostInfo, traits::EnsureOrigin};
-
-use frame_support::pallet_prelude::*;
+use frame_support::{
+	dispatch::DispatchResultWithPostInfo, pallet_prelude::*, traits::EnsureOrigin,
+};
 use frame_system::pallet_prelude::{
 	ensure_signed, BlockNumberFor as SystemBlockNumberFor, OriginFor,
 };
@@ -127,16 +135,18 @@ type BlockNumberFor<T, I = ()> =
 	<<T as pallet_treasury::Config<I>>::BlockNumberProvider as BlockNumberProvider>::BlockNumber;
 
 /// A bounty proposal.
-#[derive(Encode, Decode, Clone, PartialEq, Eq, RuntimeDebug, TypeInfo, MaxEncodedLen)]
+#[derive(
+	Encode, Decode, DecodeWithMemTracking, Clone, PartialEq, Eq, Debug, TypeInfo, MaxEncodedLen,
+)]
 pub struct Bounty<AccountId, Balance, BlockNumber> {
 	/// The account proposing it.
-	proposer: AccountId,
+	pub proposer: AccountId,
 	/// The (total) amount that should be paid if the bounty is rewarded.
-	value: Balance,
+	pub value: Balance,
 	/// The curator fee. Included in value.
-	fee: Balance,
+	pub fee: Balance,
 	/// The deposit of curator.
-	curator_deposit: Balance,
+	pub curator_deposit: Balance,
 	/// The amount held on deposit (reserved) for making this proposal.
 	bond: Balance,
 	/// The status of this bounty.
@@ -153,7 +163,9 @@ impl<AccountId: PartialEq + Clone + Ord, Balance, BlockNumber: Clone>
 }
 
 /// The status of a bounty proposal.
-#[derive(Encode, Decode, Clone, PartialEq, Eq, RuntimeDebug, TypeInfo, MaxEncodedLen)]
+#[derive(
+	Encode, Decode, DecodeWithMemTracking, Clone, PartialEq, Eq, Debug, TypeInfo, MaxEncodedLen,
+)]
 pub enum BountyStatus<AccountId, BlockNumber> {
 	/// The bounty is proposed and waiting for approval.
 	Proposed,
@@ -201,6 +213,109 @@ pub trait ChildBountyManager<Balance> {
 	fn bounty_removed(bounty_id: BountyIndex);
 }
 
+/// Transfer all assets held by an account (e.g. a stale bounty sub-account) back to another.
+pub trait TransferAllAssets<AccountId> {
+	/// Transfer all assets from one account to another, possibly reaping `from`.
+	///
+	/// Returns `true` if any balance was actually transferred, `false` if the account was already
+	/// empty.
+	fn force_transfer_all_assets(from: &AccountId, to: &AccountId) -> Result<bool, DispatchError>;
+
+	/// Mint benchmark amounts of each relevant asset into `from`.
+	///
+	/// Called during benchmarking so that `force_transfer_all_assets` exercises real transfers
+	/// instead of being a no-op. The default implementation is a no-op.
+	#[cfg(feature = "runtime-benchmarks")]
+	fn ensure_successful(_from: &AccountId) {}
+}
+
+impl<AccountId> TransferAllAssets<AccountId> for () {
+	fn force_transfer_all_assets(_: &AccountId, _: &AccountId) -> Result<bool, DispatchError> {
+		Ok(false)
+	}
+}
+
+/// Transfer the entire balance of a single `fungible::Mutate` currency from one account to
+/// another.
+///
+/// Suitable for runtimes that expose exactly one relevant currency (e.g. native-only runtimes
+/// without multi-asset support). For runtimes with multi-asset support, prefer
+/// [`TransferAllFungibles`] with all relevant asset IDs in `RelevantAssets`.
+pub struct TransferFungible<AccountId, Currency>(core::marker::PhantomData<(AccountId, Currency)>);
+impl<AccountId, C> TransferAllAssets<AccountId> for TransferFungible<AccountId, C>
+where
+	C: FungibleMutate<AccountId>,
+	AccountId: Eq,
+{
+	fn force_transfer_all_assets(from: &AccountId, to: &AccountId) -> Result<bool, DispatchError> {
+		let balance = C::reducible_balance(from, Preservation::Expendable, Fortitude::Polite);
+		if balance.is_zero() {
+			return Ok(false);
+		}
+		C::transfer(from, to, balance, Preservation::Expendable)?;
+		Ok(true)
+	}
+
+	#[cfg(feature = "runtime-benchmarks")]
+	fn ensure_successful(from: &AccountId) {
+		let _ = C::mint_into(from, 1_000_000u32.into());
+	}
+}
+
+/// Transfer all `RelevantAssets` of the `Fungibles` from one account to another.
+///
+/// The native asset should be the first in the list of `RelevantAssets`, otherwise the transfers
+/// of the other maybe fails.
+pub struct TransferAllFungibles<AccountId, Fungibles, RelevantAssets>(
+	core::marker::PhantomData<(AccountId, Fungibles, RelevantAssets)>,
+);
+impl<AccountId, Fungibles, RelevantAssets> TransferAllAssets<AccountId>
+	for TransferAllFungibles<AccountId, Fungibles, RelevantAssets>
+where
+	Fungibles: FungiblesMutate<AccountId> + FungiblesCreate<AccountId>,
+	RelevantAssets: Get<Vec<<Fungibles as FungiblesInspect<AccountId>>::AssetId>>,
+	AccountId: Eq + Clone,
+{
+	fn force_transfer_all_assets(from: &AccountId, to: &AccountId) -> Result<bool, DispatchError> {
+		// We iterate through all assets twice in case that the Native asset was not last in the
+		// list and ED remained because of an insufficient asset at the end of the list.
+		let assets_twice =
+			RelevantAssets::get().into_iter().chain(RelevantAssets::get().into_iter());
+
+		let mut transferred_any = false;
+		for id in assets_twice {
+			let balance = Fungibles::reducible_balance(
+				id.clone(),
+				from,
+				Preservation::Expendable,
+				Fortitude::Polite,
+			);
+			if balance.is_zero() {
+				continue;
+			}
+
+			// Ignore errors since this can only fail if the receiver does not exist.
+			if Fungibles::transfer(id, from, to, balance, Preservation::Expendable).is_ok() {
+				transferred_any = true;
+			}
+		}
+		Ok(transferred_any)
+	}
+
+	#[cfg(feature = "runtime-benchmarks")]
+	fn ensure_successful(from: &AccountId) {
+		for id in RelevantAssets::get() {
+			if !Fungibles::asset_exists(id.clone()) {
+				// For native assets, Create is a no-op; for fungible assets this ensures the
+				// asset exists before minting so the benchmark exercises real transfers.
+				Fungibles::create(id.clone(), from.clone(), true, 1u32.into())
+					.expect("asset creation should succeed in benchmarks");
+			}
+			let _ = Fungibles::mint_into(id, from, 1_000u32.into());
+		}
+	}
+}
+
 #[frame_support::pallet]
 pub mod pallet {
 	use super::*;
@@ -212,7 +327,13 @@ pub mod pallet {
 	pub struct Pallet<T, I = ()>(_);
 
 	#[pallet::config]
-	pub trait Config<I: 'static = ()>: frame_system::Config + pallet_treasury::Config<I> {
+	pub trait Config<I: 'static = ()>:
+		frame_system::Config
+		+ pallet_treasury::Config<
+			I,
+			Currency: fungible::Inspect<Self::AccountId, Balance = BalanceOf<Self, I>>,
+		>
+	{
 		/// The amount held on deposit for placing a bounty proposal.
 		#[pallet::constant]
 		type BountyDepositBase: Get<BalanceOf<Self, I>>;
@@ -272,6 +393,12 @@ pub mod pallet {
 
 		/// Handler for the unbalanced decrease when slashing for a rejected bounty.
 		type OnSlash: OnUnbalanced<pallet_treasury::NegativeImbalanceOf<Self, I>>;
+
+		/// Means to transfer all assets from one account to another.
+		///
+		/// This is only used for bounty closure to ensure that all assets are returned to the
+		/// treasury.
+		type TransferAllAssets: TransferAllAssets<Self::AccountId>;
 	}
 
 	#[pallet::error]
@@ -299,6 +426,10 @@ pub mod pallet {
 		HasActiveChildBounty,
 		/// Too many approvals are already queued.
 		TooManyQueued,
+		/// User is not the proposer of the bounty.
+		NotProposer,
+		/// The bounty is still active and its account cannot be reclaimed.
+		BountyStillActive,
 	}
 
 	#[pallet::event]
@@ -326,6 +457,15 @@ pub mod pallet {
 		CuratorUnassigned { bounty_id: BountyIndex },
 		/// A bounty curator is accepted.
 		CuratorAccepted { bounty_id: BountyIndex, curator: T::AccountId },
+		/// A bounty deposit has been poked.
+		DepositPoked {
+			bounty_id: BountyIndex,
+			proposer: T::AccountId,
+			old_deposit: BalanceOf<T, I>,
+			new_deposit: BalanceOf<T, I>,
+		},
+		/// Stranded funds left in a closed bounty's account were reclaimed to the treasury.
+		BountyFundsReclaimed { bounty_id: BountyIndex },
 	}
 
 	/// Number of bounty proposals that have been made.
@@ -492,7 +632,7 @@ pub mod pallet {
 				match bounty.status {
 					BountyStatus::Proposed | BountyStatus::Approved | BountyStatus::Funded => {
 						// No curator to unassign at this point.
-						return Err(Error::<T, I>::UnexpectedStatus.into())
+						return Err(Error::<T, I>::UnexpectedStatus.into());
 					},
 					BountyStatus::ApprovedWithCurator { ref curator } => {
 						// Bounty not yet funded, but bounty was approved with curator.
@@ -526,7 +666,7 @@ pub mod pallet {
 									// Continue to change bounty status below...
 									} else {
 										// Curator has more time to give an update.
-										return Err(Error::<T, I>::Premature.into())
+										return Err(Error::<T, I>::Premature.into());
 									}
 								} else {
 									// Else this is the curator, willingly giving up their role.
@@ -672,7 +812,7 @@ pub mod pallet {
 				{
 					ensure!(Self::treasury_block_number() >= unlock_at, Error::<T, I>::Premature);
 					let bounty_account = Self::bounty_account_id(bounty_id);
-					let balance = T::Currency::free_balance(&bounty_account);
+					let balance = Self::spendable_balance(&bounty_account);
 					let fee = bounty.fee.min(balance); // just to be safe
 					let payout = balance.saturating_sub(fee);
 					let err_amount = T::Currency::unreserve(&curator, bounty.curator_deposit);
@@ -684,12 +824,8 @@ pub mod pallet {
 					debug_assert!(children_fee <= fee);
 
 					let final_fee = fee.saturating_sub(children_fee);
-					let res =
-						T::Currency::transfer(&bounty_account, &curator, final_fee, AllowDeath); // should not fail
-					debug_assert!(res.is_ok());
-					let res =
-						T::Currency::transfer(&bounty_account, &beneficiary, payout, AllowDeath); // should not fail
-					debug_assert!(res.is_ok());
+					T::Currency::transfer(&bounty_account, &curator, final_fee, AllowDeath)?;
+					T::Currency::transfer(&bounty_account, &beneficiary, payout, AllowDeath)?;
 
 					*maybe_bounty = None;
 
@@ -754,12 +890,12 @@ pub mod pallet {
 							// Return early, nothing else to do.
 							return Ok(
 								Some(<T as Config<I>>::WeightInfo::close_bounty_proposed()).into()
-							)
+							);
 						},
 						BountyStatus::Approved | BountyStatus::ApprovedWithCurator { .. } => {
 							// For weight reasons, we don't allow a council to cancel in this phase.
 							// We ask for them to wait until it is funded before they can cancel.
-							return Err(Error::<T, I>::UnexpectedStatus.into())
+							return Err(Error::<T, I>::UnexpectedStatus.into());
 						},
 						BountyStatus::Funded | BountyStatus::CuratorProposed { .. } => {
 							// Nothing extra to do besides the removal of the bounty below.
@@ -776,7 +912,7 @@ pub mod pallet {
 							// this bounty, it should mean the curator was acting maliciously.
 							// So the council should first unassign the curator, slashing their
 							// deposit.
-							return Err(Error::<T, I>::PendingPayout.into())
+							return Err(Error::<T, I>::PendingPayout.into());
 						},
 					}
 
@@ -784,14 +920,10 @@ pub mod pallet {
 
 					BountyDescriptions::<T, I>::remove(bounty_id);
 
-					let balance = T::Currency::free_balance(&bounty_account);
-					let res = T::Currency::transfer(
+					T::TransferAllAssets::force_transfer_all_assets(
 						&bounty_account,
 						&Self::account_id(),
-						balance,
-						AllowDeath,
-					); // should not fail
-					debug_assert!(res.is_ok());
+					)?;
 
 					*maybe_bounty = None;
 					T::ChildBountyManager::bounty_removed(bounty_id);
@@ -885,6 +1017,79 @@ pub mod pallet {
 
 			Ok(())
 		}
+
+		/// Poke the deposit reserved for creating a bounty proposal.
+		///
+		/// This can be used by accounts to update their reserved amount.
+		///
+		/// The dispatch origin for this call must be _Signed_.
+		///
+		/// Parameters:
+		/// - `bounty_id`: The bounty id for which to adjust the deposit.
+		///
+		/// If the deposit is updated, the difference will be reserved/unreserved from the
+		/// proposer's account.
+		///
+		/// The transaction is made free if the deposit is updated and paid otherwise.
+		///
+		/// Emits `DepositPoked` if the deposit is updated.
+		#[pallet::call_index(10)]
+		#[pallet::weight(<T as Config<I>>::WeightInfo::poke_deposit())]
+		pub fn poke_deposit(
+			origin: OriginFor<T>,
+			#[pallet::compact] bounty_id: BountyIndex,
+		) -> DispatchResultWithPostInfo {
+			ensure_signed(origin)?;
+
+			let deposit_updated = Self::poke_bounty_deposit(bounty_id)?;
+
+			Ok(if deposit_updated { Pays::No } else { Pays::Yes }.into())
+		}
+
+		/// Reclaim funds stranded in a closed bounty's account back to the treasury.
+		///
+		/// Permissionless. Moves all remaining assets from a closed bounty's account back to the
+		/// treasury in a single call. Which assets are swept depends on the `TransferAllAssets`
+		/// configuration.
+		///
+		/// The call is free if funds were reclaimed and paid otherwise, so no-op calls cannot be
+		/// used to grief the network. Emits `BountyFundsReclaimed` on success.
+		///
+		/// ## Complexity
+		/// - O(A) where A is the number of relevant assets configured in `TransferAllAssets`.
+		#[pallet::call_index(11)]
+		#[pallet::weight(<T as Config<I>>::WeightInfo::reclaim_bounty_funds())]
+		pub fn reclaim_bounty_funds(
+			origin: OriginFor<T>,
+			#[pallet::compact] bounty_id: BountyIndex,
+		) -> DispatchResultWithPostInfo {
+			ensure_signed(origin)?;
+
+			// A live bounty still manages its account, so leave it untouched.
+			ensure!(!Bounties::<T, I>::contains_key(bounty_id), Error::<T, I>::BountyStillActive);
+
+			debug_assert!(
+				T::ChildBountyManager::child_bounties_count(bounty_id) == 0,
+				"child bounties should not exist for a closed bounty"
+			);
+
+			let bounty_account = Self::bounty_account_id(bounty_id);
+			let treasury_account = Self::account_id();
+
+			let transferred = T::TransferAllAssets::force_transfer_all_assets(
+				&bounty_account,
+				&treasury_account,
+			)?;
+
+			// Free only if something moved, otherwise paid to prevent griefing.
+			if !transferred {
+				return Ok(Pays::Yes.into());
+			}
+
+			Self::deposit_event(Event::<T, I>::BountyFundsReclaimed { bounty_id });
+
+			Ok(Pays::No.into())
+		}
 	}
 
 	#[pallet::hooks]
@@ -974,6 +1179,16 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 		T::PalletId::get().into_sub_account_truncating(("bt", id))
 	}
 
+	/// The balance `who` can transfer. Anyone can lock funds in a bounty account with a vested
+	/// transfer, so payouts must not count them.
+	pub fn spendable_balance(who: &T::AccountId) -> BalanceOf<T, I> {
+		<T::Currency as fungible::Inspect<_>>::reducible_balance(
+			who,
+			Preservation::Expendable,
+			Fortitude::Polite,
+		)
+	}
+
 	fn create_bounty(
 		proposer: T::AccountId,
 		description: Vec<u8>,
@@ -986,8 +1201,7 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 		let index = BountyCount::<T, I>::get();
 
 		// reserve deposit for new bounty
-		let bond = T::BountyDepositBase::get() +
-			T::DataDepositPerByte::get() * (bounded_description.len() as u32).into();
+		let bond = Self::calculate_bounty_deposit(&bounded_description);
 		T::Currency::reserve(&proposer, bond)
 			.map_err(|_| Error::<T, I>::InsufficientProposersBalance)?;
 
@@ -1008,6 +1222,56 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 		Self::deposit_event(Event::<T, I>::BountyProposed { index });
 
 		Ok(())
+	}
+
+	/// Helper function to calculate the bounty storage deposit.
+	fn calculate_bounty_deposit(
+		description: &BoundedVec<u8, T::MaximumReasonLength>,
+	) -> BalanceOf<T, I> {
+		T::BountyDepositBase::get().saturating_add(
+			T::DataDepositPerByte::get().saturating_mul((description.len() as u32).into()),
+		)
+	}
+
+	/// Helper function to poke the deposit reserved for proposing a bounty.
+	///
+	/// Returns true if the deposit was updated and false otherwise.
+	fn poke_bounty_deposit(bounty_id: BountyIndex) -> Result<bool, DispatchError> {
+		let mut bounty = Bounties::<T, I>::get(bounty_id).ok_or(Error::<T, I>::InvalidIndex)?;
+		let bounty_description =
+			BountyDescriptions::<T, I>::get(bounty_id).ok_or(Error::<T, I>::InvalidIndex)?;
+		// ensure that the bounty status is proposed.
+		ensure!(bounty.status == BountyStatus::Proposed, Error::<T, I>::UnexpectedStatus);
+
+		let new_bond = Self::calculate_bounty_deposit(&bounty_description);
+		let old_bond = bounty.bond;
+		if new_bond == old_bond {
+			return Ok(false);
+		}
+		if new_bond > old_bond {
+			let extra = new_bond.saturating_sub(old_bond);
+			T::Currency::reserve(&bounty.proposer, extra)?;
+		} else {
+			let excess = old_bond.saturating_sub(new_bond);
+			let remaining_unreserved = T::Currency::unreserve(&bounty.proposer, excess);
+			if !remaining_unreserved.is_zero() {
+				defensive!(
+					"Failed to unreserve full amount. (Requested, Actual)",
+					(excess, excess.saturating_sub(remaining_unreserved))
+				);
+			}
+		}
+		bounty.bond = new_bond;
+		Bounties::<T, I>::insert(bounty_id, &bounty);
+
+		Self::deposit_event(Event::<T, I>::DepositPoked {
+			bounty_id,
+			proposer: bounty.proposer,
+			old_deposit: old_bond,
+			new_deposit: new_bond,
+		});
+
+		Ok(true)
 	}
 }
 

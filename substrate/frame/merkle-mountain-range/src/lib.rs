@@ -61,6 +61,8 @@ extern crate alloc;
 use alloc::vec::Vec;
 use log;
 
+#[cfg(any(feature = "try-runtime", test))]
+use frame::deps::sp_runtime::TryRuntimeError;
 use frame::prelude::*;
 
 pub use sp_mmr_primitives::{
@@ -222,7 +224,6 @@ pub mod pallet {
 
 	/// Current size of the MMR (number of leaves).
 	#[pallet::storage]
-	#[pallet::getter(fn mmr_leaves)]
 	pub type NumberOfLeaves<T, I = ()> = StorageValue<_, LeafIndex, ValueQuery>;
 
 	/// Hashes of the nodes in the MMR.
@@ -230,7 +231,6 @@ pub mod pallet {
 	/// Note this collection only contains MMR peaks, the inner nodes (and leaves)
 	/// are pruned and only stored in the Offchain DB.
 	#[pallet::storage]
-	#[pallet::getter(fn mmr_peak)]
 	pub type Nodes<T: Config<I>, I: 'static = ()> =
 		StorageMap<_, Identity, NodeIndex, HashOf<T, I>, OptionQuery>;
 
@@ -241,6 +241,11 @@ pub mod pallet {
 
 	#[pallet::hooks]
 	impl<T: Config<I>, I: 'static> Hooks<BlockNumberFor<T>> for Pallet<T, I> {
+		#[cfg(feature = "try-runtime")]
+		fn try_state(_n: BlockNumberFor<T>) -> Result<(), TryRuntimeError> {
+			Self::do_try_state()
+		}
+
 		fn on_initialize(_n: BlockNumberFor<T>) -> Weight {
 			let leaves = NumberOfLeaves::<T, I>::get();
 			let peaks_before = NodesUtils::new(leaves).number_of_peaks();
@@ -251,14 +256,14 @@ pub mod pallet {
 			// MMR push never fails, but better safe than sorry.
 			if mmr.push(data).is_none() {
 				log::error!(target: "runtime::mmr", "MMR push failed");
-				return T::WeightInfo::on_initialize(peaks_before as u32)
+				return T::WeightInfo::on_initialize(peaks_before as u32);
 			}
 			// Update the size, `mmr.finalize()` should also never fail.
 			let (leaves, root) = match mmr.finalize() {
 				Ok((leaves, root)) => (leaves, root),
 				Err(e) => {
 					log::error!(target: "runtime::mmr", "MMR finalize failed: {:?}", e);
-					return T::WeightInfo::on_initialize(peaks_before as u32)
+					return T::WeightInfo::on_initialize(peaks_before as u32);
 				},
 			};
 			<T::OnNewRoot as OnNewRoot<_>>::on_new_root(&root);
@@ -338,7 +343,7 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 		// `block_num = (current_block_num - leaves_count) + leaf_idx + 1`
 		// `parent_block_num = current_block_num - leaves_count + leaf_idx`.
 		<frame_system::Pallet<T>>::block_number()
-			.saturating_sub(Self::mmr_leaves().saturated_into())
+			.saturating_sub(NumberOfLeaves::<T, I>::get().saturated_into())
 			.saturating_add(leaf_index.saturated_into())
 	}
 
@@ -411,7 +416,7 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 		{
 			return Err(
 				Error::Verify.log_debug("The proof has incorrect number of leaves or proof items.")
-			)
+			);
 		}
 
 		let mmr: ModuleMmr<mmr::storage::OffchainStorage, T, I> = mmr::Mmr::new(proof.leaf_count);
@@ -438,11 +443,17 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 		mmr.generate_ancestry_proof(prev_leaf_count)
 	}
 
+	/// Generate a synthetic, optimal ancestry proof between `prev_leaf_count` and `leaf_count`,
+	/// together with the MMR root that it is valid against.
 	#[cfg(feature = "runtime-benchmarks")]
-	pub fn generate_mock_ancestry_proof() -> Result<AncestryProof<HashOf<T, I>>, Error> {
-		let leaf_count = Self::block_num_to_leaf_count(<frame_system::Pallet<T>>::block_number())?;
-		let mmr: ModuleMmr<mmr::storage::OffchainStorage, T, I> = mmr::Mmr::new(leaf_count);
-		mmr.generate_mock_ancestry_proof()
+	pub fn generate_synthetic_ancestry_proof(
+		prev_leaf_count: LeafIndex,
+		leaf_count: LeafIndex,
+	) -> Result<(AncestryProof<HashOf<T, I>>, HashOf<T, I>), Error> {
+		mmr::generate_synthetic_ancestry_proof::<HashingOf<T, I>, LeafOf<T, I>>(
+			prev_leaf_count,
+			leaf_count,
+		)
 	}
 
 	pub fn is_ancestry_proof_optimal(
@@ -461,5 +472,46 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 	/// Return the on-chain MMR root hash.
 	pub fn mmr_root() -> HashOf<T, I> {
 		RootHash::<T, I>::get()
+	}
+
+	/// Returns the current size of the MMR (number of leaves).
+	pub fn mmr_leaves() -> LeafIndex {
+		NumberOfLeaves::<T, I>::get()
+	}
+
+	/// Returns the hash of a node in the MMR, if one exists.
+	pub fn mmr_peak(node_index: NodeIndex) -> Option<HashOf<T, I>> {
+		Nodes::<T, I>::get(node_index)
+	}
+}
+
+#[cfg(any(feature = "try-runtime", test))]
+impl<T: Config<I>, I: 'static> Pallet<T, I> {
+	/// Ensure the correctness of the state of this pallet.
+	///
+	/// This should be valid before and after each state transition of this pallet.
+	pub fn do_try_state() -> Result<(), TryRuntimeError> {
+		Self::try_state_nodes_are_peaks()?;
+
+		Ok(())
+	}
+
+	/// # Invariants
+	///
+	/// * On-chain we keep only the peaks of the MMR; every other inner node and leaf is pruned and
+	///   lives in the offchain DB. The node indices in `Nodes` must therefore be exactly the peak
+	///   positions implied by `NumberOfLeaves`. A missing peak cannot be recovered when the next
+	///   root is computed, and a leftover one is a node that should have been pruned.
+	fn try_state_nodes_are_peaks() -> Result<(), TryRuntimeError> {
+		let size = NodesUtils::new(NumberOfLeaves::<T, I>::get()).size();
+		let expected = primitives::mmr_lib::helper::get_peaks(size)
+			.into_iter()
+			.collect::<alloc::collections::BTreeSet<_>>();
+
+		let stored = Nodes::<T, I>::iter_keys().collect::<alloc::collections::BTreeSet<_>>();
+
+		ensure!(stored == expected, "`Nodes` must hold exactly the peaks of the MMR");
+
+		Ok(())
 	}
 }

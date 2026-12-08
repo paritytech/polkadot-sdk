@@ -58,7 +58,8 @@ pub const RPC_DEFAULT_MAX_RESPONSE_SIZE_MB: u32 = 15;
 pub const RPC_DEFAULT_MAX_CONNECTIONS: u32 = 100;
 /// The default number of messages the RPC server
 /// is allowed to keep in memory per connection.
-pub const RPC_DEFAULT_MESSAGE_CAPACITY_PER_CONN: u32 = 64;
+pub const RPC_DEFAULT_MESSAGE_CAPACITY_PER_CONN: NonZeroU32 =
+	NonZeroU32::new(64).expect("64 is non-zero; qed");
 
 /// Default configuration values used by Substrate
 ///
@@ -173,7 +174,7 @@ pub trait CliConfiguration<DCV: DefaultConfigurationValues = ()>: Sized {
 		node_key: NodeKeyConfig,
 		default_listen_port: u16,
 	) -> Result<NetworkConfiguration> {
-		let network_config = if let Some(network_params) = self.network_params() {
+		let mut network_config = if let Some(network_params) = self.network_params() {
 			network_params.network_config(
 				chain_spec,
 				is_dev,
@@ -191,6 +192,11 @@ pub trait CliConfiguration<DCV: DefaultConfigurationValues = ()>: Sized {
 		// TODO: Return error here in the next release:
 		// https://github.com/paritytech/polkadot-sdk/issues/5266
 		// if is_validator && network_config.public_addresses.is_empty() {}
+
+		// Validated and completed here, before any consumer clones it.
+		network_config
+			.validate_and_complete_addresses()
+			.map_err(sc_service::Error::from)?;
 
 		Ok(network_config)
 	}
@@ -250,6 +256,16 @@ pub trait CliConfiguration<DCV: DefaultConfigurationValues = ()>: Sized {
 	/// If `None` is returned the trie cache is disabled.
 	fn trie_cache_maximum_size(&self) -> Result<Option<usize>> {
 		Ok(self.import_params().map(|x| x.trie_cache_maximum_size()).unwrap_or_default())
+	}
+
+	/// Get if we should warm up the trie cache.
+	///
+	/// By default this is retrieved from `ImportParams` if it is available. Otherwise its `None`.
+	fn warm_up_trie_cache(&self) -> Result<Option<sc_service::config::TrieCacheWarmUpStrategy>> {
+		Ok(self
+			.import_params()
+			.map(|x| x.warm_up_trie_cache().map(|x| x.into()))
+			.unwrap_or_default())
 	}
 
 	/// Get the state pruning mode.
@@ -342,7 +358,7 @@ pub trait CliConfiguration<DCV: DefaultConfigurationValues = ()>: Sized {
 	}
 
 	/// The number of messages the RPC server is allowed to keep in memory per connection.
-	fn rpc_buffer_capacity_per_connection(&self) -> Result<u32> {
+	fn rpc_buffer_capacity_per_connection(&self) -> Result<NonZeroU32> {
 		Ok(RPC_DEFAULT_MESSAGE_CAPACITY_PER_CONN)
 	}
 
@@ -528,6 +544,7 @@ pub trait CliConfiguration<DCV: DefaultConfigurationValues = ()>: Sized {
 			database: self.database_config(&config_dir, database_cache_size, database)?,
 			data_path: config_dir,
 			trie_cache_maximum_size: self.trie_cache_maximum_size()?,
+			warm_up_trie_cache: self.warm_up_trie_cache()?,
 			state_pruning: self.state_pruning()?,
 			blocks_pruning: self.blocks_pruning()?,
 			executor: ExecutorConfiguration {
@@ -552,6 +569,7 @@ pub trait CliConfiguration<DCV: DefaultConfigurationValues = ()>: Sized {
 				rate_limit: self.rpc_rate_limit()?,
 				rate_limit_whitelisted_ips: self.rpc_rate_limit_whitelisted_ips()?,
 				rate_limit_trust_proxy_headers: self.rpc_rate_limit_trust_proxy_headers()?,
+				request_logger_limit: if is_dev { 1024 * 1024 } else { 1024 },
 			},
 			prometheus_config: self
 				.prometheus_config(DCV::prometheus_listen_port(), &chain_spec)?,
@@ -648,14 +666,15 @@ pub trait CliConfiguration<DCV: DefaultConfigurationValues = ()>: Sized {
 		logger.init()?;
 
 		match fdlimit::raise_fd_limit() {
-			Ok(fdlimit::Outcome::LimitRaised { to, .. }) =>
+			Ok(fdlimit::Outcome::LimitRaised { to, .. }) => {
 				if to < RECOMMENDED_OPEN_FILE_DESCRIPTOR_LIMIT {
 					warn!(
 						"Low open file descriptor limit configured for the process. \
 						Current value: {:?}, recommended value: {:?}.",
 						to, RECOMMENDED_OPEN_FILE_DESCRIPTOR_LIMIT,
 					);
-				},
+				}
+			},
 			Ok(fdlimit::Outcome::Unsupported) => {
 				// Unsupported platform (non-Linux)
 			},
@@ -681,7 +700,7 @@ pub fn generate_node_name() -> String {
 		let count = node_name.chars().count();
 
 		if count < NODE_NAME_MAX_LENGTH {
-			return node_name
+			return node_name;
 		}
 	}
 }

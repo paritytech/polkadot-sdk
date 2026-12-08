@@ -24,6 +24,24 @@ If you want to get an example node running quickly you can execute the following
 curl --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/paritytech/polkadot-sdk/master/scripts/getting-started.sh | bash
 ```
 
+## 👩🏽‍💻 Building
+
+In order to build this project you need to install some dependencies, follow the instructions in [this guide](https://docs.polkadot.com/develop/parachains/install-polkadot-sdk).
+
+### 🎯 Build targets
+
+When building full runtimes, the WASM builder takes care of all required configuration.  
+For individual crates, however, there are a few caveats when targeting `no_std`.
+
+#### WASM
+Set `RUSTFLAGS="--cfg substrate_runtime"` when building for WASM. See the
+[WASM build](https://paritytech.github.io/polkadot-sdk/master/polkadot_sdk_docs/polkadot_sdk/substrate/index.html#wasm-build)
+in the Polkadot SDK Documentation.
+
+#### PolkaVM
+PolkaVM builds require some `riscv32` or `riscv64` target architecture.  
+See the CI example: [RiscV-build](https://github.com/paritytech/polkadot-sdk/blob/6de451a105ca0a5feb675a215d4e8de5207febf6/.github/workflows/build-misc.yml#L55).
+
 ## 📚 Documentation
 
 * [Polkadot Documentation Portal](https://docs.polkadot.com)
@@ -36,11 +54,12 @@ the API docs of our Rust crates. Includes:
   * [Templates](https://paritytech.github.io/polkadot-sdk/master/polkadot_sdk_docs/polkadot_sdk/templates/index.html)
     for starting a new project.
   * [External Resources](https://paritytech.github.io/polkadot-sdk/master/polkadot_sdk_docs/external_resources/index.html)
-Have a question? You can ask in the Polkadot SDK Developers Chat.
+* Have a question? You can ask in the Polkadot SDK Developers Chat.
 Messages from either of these channels are bridged to the other, so you can use whichever one you like.
   * [Telegram](https://t.me/substratedevs)
   * [Matrix](https://matrix.to/#/#substratedevs:matrix.org)
   * [Discord](https://discord.com/channels/722223075629727774/997505821955076196)
+  * [Polkadot and Substrate StackExchange](https://substrate.stackexchange.com/)
 
 ## 🚀 Releases
 

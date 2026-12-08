@@ -99,6 +99,11 @@ fn unbalanced_trait_set_balance_works() {
 		);
 
 		assert_ok!(<Balances as fungible::MutateHold<_>>::release(&TestId::Foo, &1337, 60, Exact));
+		System::assert_last_event(RuntimeEvent::Balances(crate::Event::Released {
+			reason: TestId::Foo,
+			who: 1337,
+			amount: 60,
+		}));
 		assert_eq!(<Balances as fungible::InspectHold<_>>::balance_on_hold(&TestId::Foo, &1337), 0);
 		assert_eq!(<Balances as fungible::InspectHold<_>>::total_balance_on_hold(&1337), 0);
 	});
@@ -110,6 +115,40 @@ fn unbalanced_trait_set_total_issuance_works() {
 		assert_eq!(<Balances as fungible::Inspect<_>>::total_issuance(), 0);
 		Balances::set_total_issuance(100);
 		assert_eq!(<Balances as fungible::Inspect<_>>::total_issuance(), 100);
+	});
+}
+
+#[test]
+fn inactive_issuance_survives_reverted_rescind() {
+	ExtBuilder::default().build_and_execute_with(|| {
+		assert_ok!(Balances::mint_into(&1, 100));
+		Balances::deactivate(80);
+		assert_eq!(Balances::active_issuance(), 20);
+
+		let debt = <Balances as fungible::Balanced<_>>::rescind(30);
+		assert_eq!(Balances::total_issuance(), 70);
+		assert_eq!(crate::InactiveIssuance::<Test>::get(), 80);
+
+		drop(debt);
+		assert_eq!(Balances::total_issuance(), 100);
+		assert_eq!(crate::InactiveIssuance::<Test>::get(), 80);
+		assert_eq!(Balances::active_issuance(), 20);
+	});
+}
+
+#[test]
+fn deactivate_zero_does_not_reduce_inactive_issuance() {
+	ExtBuilder::default().build_and_execute_with(|| {
+		assert_ok!(Balances::mint_into(&1, 100));
+		Balances::deactivate(80);
+
+		let debt = <Balances as fungible::Balanced<_>>::rescind(30);
+		assert_eq!(Balances::total_issuance(), 70);
+		assert_eq!(crate::InactiveIssuance::<Test>::get(), 80);
+
+		assert_storage_noop!(Balances::deactivate(0));
+
+		drop(debt);
 	});
 }
 
@@ -211,6 +250,31 @@ fn unbalanced_trait_increase_balance_works() {
 }
 
 #[test]
+fn increase_balance_rejects_total_balance_overflow() {
+	ExtBuilder::default().build_and_execute_with(|| {
+		// The free-balance addition is checked, but free and reserved are then combined with
+		// saturating arithmetic. That masks the aggregate overflow and accepts an account whose
+		// mathematical total cannot be represented by `Balance`.
+		let account = 1;
+
+		Balances::set_balance(&account, u64::MAX - 1);
+		assert_ok!(Balances::hold(&TestId::Foo, &account, 1));
+		assert_eq!(get_test_account_data(account).free, u64::MAX - 2);
+		assert_eq!(get_test_account_data(account).reserved, 1);
+
+		// Exact cannot credit the requested amount because it would make the aggregate overflow.
+		assert_noop!(Balances::increase_balance(&account, 2, Exact), ArithmeticError::Overflow);
+
+		// BestEffort must credit only the remaining aggregate headroom, not hide the overflow by
+		// saturating `total_balance` after writing both components.
+		assert_eq!(Balances::increase_balance(&account, 2, BestEffort), Ok(1));
+		assert_eq!(get_test_account_data(account).free, u64::MAX - 1);
+		assert_eq!(get_test_account_data(account).reserved, 1);
+		assert_eq!(Balances::total_balance(&account), u64::MAX);
+	});
+}
+
+#[test]
 fn unbalanced_trait_increase_balance_at_most_works() {
 	ExtBuilder::default().build_and_execute_with(|| {
 		assert_eq!(Balances::increase_balance(&1337, 0, BestEffort), Ok(0));
@@ -227,11 +291,11 @@ fn freezing_and_holds_should_overlap() {
 		.build_and_execute_with(|| {
 			assert_ok!(Balances::set_freeze(&TestId::Foo, &1, 10));
 			assert_ok!(Balances::hold(&TestId::Foo, &1, 9));
-			assert_eq!(Balances::account(&1).free, 1);
+			assert_eq!(get_test_account_data(1).free, 1);
 			assert_eq!(System::consumers(&1), 1);
-			assert_eq!(Balances::account(&1).free, 1);
-			assert_eq!(Balances::account(&1).frozen, 10);
-			assert_eq!(Balances::account(&1).reserved, 9);
+			assert_eq!(get_test_account_data(1).free, 1);
+			assert_eq!(get_test_account_data(1).frozen, 10);
+			assert_eq!(get_test_account_data(1).reserved, 9);
 			assert_eq!(Balances::total_balance_on_hold(&1), 9);
 		});
 }
@@ -252,7 +316,209 @@ fn frozen_hold_balance_cannot_be_moved_without_force() {
 				e
 			);
 			assert_ok!(Balances::transfer_on_hold(&TestId::Foo, &1, &2, 1, Exact, Free, Force));
+
+			assert_eq!(
+				events(),
+				[
+					RuntimeEvent::Balances(crate::Event::Frozen { who: 1, amount: 10 }),
+					RuntimeEvent::Balances(crate::Event::Held {
+						reason: TestId::Foo,
+						who: 1,
+						amount: 9
+					}),
+					RuntimeEvent::Balances(crate::Event::TransferOnHold {
+						reason: TestId::Foo,
+						source: 1,
+						dest: 2,
+						amount: 1
+					})
+				]
+			);
+
+			assert_eq!(Balances::total_balance(&2), 21);
 		});
+}
+
+#[test]
+fn zero_value_transfer_emits_no_event() {
+	ExtBuilder::default()
+		.existential_deposit(1)
+		.monied(true)
+		.build_and_execute_with(|| {
+			let _ = events();
+
+			assert_ok!(<Balances as Mutate<_>>::transfer(&1, &2, 0, Preserve));
+			assert_ok!(Balances::transfer_allow_death(Some(1).into(), 2, 0));
+			assert_eq!(events(), []);
+
+			// A non-zero transfer still emits `Transfer`.
+			assert_ok!(<Balances as Mutate<_>>::transfer(&1, &2, 1, Preserve));
+			assert_eq!(
+				events(),
+				[RuntimeEvent::Balances(crate::Event::Transfer { from: 1, to: 2, amount: 1 })]
+			);
+		});
+}
+
+#[test]
+fn transfer_and_hold() {
+	ExtBuilder::default()
+		.existential_deposit(1)
+		.monied(true)
+		.build_and_execute_with(|| {
+			// Freeze 7 units in source account (Account 1)
+			assert_ok!(Balances::hold(&TestId::Foo, &1, 7));
+			assert_ok!(Balances::hold(&TestId::Foo, &2, 2));
+
+			// Verify reducible balance
+			assert_eq!(Balances::reducible_total_balance_on_hold(&1, Force), 7);
+
+			// Force transfer_and_hold should succeed
+			assert_ok!(Balances::transfer_and_hold(
+				&TestId::Foo,
+				&1,
+				&2,
+				1,
+				Exact,
+				Preserve,
+				Polite
+			));
+
+			// Verify state changes
+			assert_eq!(Balances::free_balance(1), 2);
+			assert_eq!(Balances::balance_on_hold(&TestId::Foo, &2), 3);
+			assert_eq!(Balances::total_balance(&2), 21);
+
+			assert_eq!(
+				events(),
+				[
+					RuntimeEvent::Balances(crate::Event::Held {
+						reason: TestId::Foo,
+						who: 1,
+						amount: 7
+					}),
+					RuntimeEvent::Balances(crate::Event::Held {
+						reason: TestId::Foo,
+						who: 2,
+						amount: 2
+					}),
+					RuntimeEvent::Balances(crate::Event::TransferAndHold {
+						reason: TestId::Foo,
+						source: 1,
+						dest: 2,
+						transferred: 1
+					})
+				]
+			);
+		});
+}
+
+#[test]
+fn burn_held() {
+	ExtBuilder::default()
+		.existential_deposit(1)
+		.monied(true)
+		.build_and_execute_with(|| {
+			let account = 1;
+
+			assert_ok!(Balances::hold(&TestId::Foo, &account, 5));
+
+			// Burn the held funds
+			assert_ok!(Balances::burn_held(&TestId::Foo, &account, 4, Exact, Polite));
+
+			// Check that the BurnedHeld event is emitted with correct parameters
+			System::assert_last_event(RuntimeEvent::Balances(crate::Event::BurnedHeld {
+				reason: TestId::Foo,
+				who: account,
+				amount: 4,
+			}));
+
+			// Verify the held balance is removed and total balance is updated
+			assert_eq!(Balances::balance_on_hold(&TestId::Foo, &account), 1);
+			assert_eq!(Balances::total_balance(&account), 6);
+			assert_eq!(Balances::total_issuance(), 106);
+		});
+}
+
+#[test]
+fn best_effort_release_below_ed_does_not_lose_funds() {
+	ExtBuilder::default().existential_deposit(10).build_and_execute_with(|| {
+		// Another provider lets the free balance drop below ED while funds are held.
+		System::inc_providers(&1);
+		Balances::set_balance(&1, 15);
+		assert_ok!(Balances::hold(&TestId::Foo, &1, 15));
+		assert_ok!(Balances::burn_held(&TestId::Foo, &1, 11, Exact, Polite));
+		assert_eq!(Balances::balance(&1), 0);
+		assert_eq!(Balances::balance_on_hold(&TestId::Foo, &1), 4);
+		assert_eq!(Balances::total_issuance(), 4);
+
+		// Only 4 are held, which is below ED, so nothing can be released.
+		assert_noop!(Balances::release(&TestId::Foo, &1, 10, BestEffort), TokenError::CannotCreate);
+		assert_eq!(Balances::total_balance(&1), Balances::total_issuance());
+	});
+}
+
+#[test]
+fn negative_imbalance_drop_handled_correctly() {
+	ExtBuilder::default().build_and_execute_with(|| {
+		let account = 1;
+		let initial_balance = 100;
+		let withdraw_amount = 50;
+
+		// Set initial balance and total issuance
+		Balances::set_balance(&account, initial_balance);
+		assert_eq!(Balances::total_issuance(), initial_balance);
+
+		// Withdraw using fungible::Balanced to create a NegativeImbalance
+		let negative_imb = <Balances as fungible::Balanced<_>>::withdraw(
+			&account,
+			withdraw_amount,
+			Exact,
+			Expendable,
+			Polite,
+		)
+		.expect("Withdraw failed");
+
+		// Verify balance decreased but total issuance remains unchanged
+		assert_eq!(Balances::free_balance(&account), initial_balance - withdraw_amount);
+		assert_eq!(Balances::total_issuance(), initial_balance);
+
+		// Drop the NegativeImbalance, triggering HandleImbalanceDrop
+		drop(negative_imb);
+
+		// Check total issuance decreased and event emitted
+		assert_eq!(Balances::total_issuance(), initial_balance - withdraw_amount);
+		System::assert_last_event(RuntimeEvent::Balances(crate::Event::BurnedDebt {
+			amount: withdraw_amount,
+		}));
+	});
+}
+
+#[test]
+fn positive_imbalance_drop_handled_correctly() {
+	ExtBuilder::default().build_and_execute_with(|| {
+		let account = 1;
+		let deposit_amount = 50;
+		let initial_issuance = Balances::total_issuance();
+
+		// Deposit using fungible::Balanced to create a PositiveImbalance
+		let positive_imb =
+			<Balances as fungible::Balanced<_>>::deposit(&account, deposit_amount, Exact)
+				.expect("Deposit failed");
+
+		// Verify balance increased but total issuance remains unchanged
+		assert_eq!(Balances::free_balance(&account), deposit_amount);
+		assert_eq!(Balances::total_issuance(), initial_issuance);
+
+		// Drop the PositiveImbalance, triggering HandleImbalanceDrop
+		drop(positive_imb);
+
+		// Check total issuance increased and event emitted
+		assert_eq!(Balances::total_issuance(), initial_issuance + deposit_amount);
+		System::assert_last_event(RuntimeEvent::Balances(crate::Event::MintedCredit {
+			amount: deposit_amount,
+		}));
+	});
 }
 
 #[test]
@@ -305,7 +571,7 @@ fn thaw_should_work() {
 			assert_ok!(Balances::thaw(&TestId::Foo, &1));
 			assert_eq!(System::consumers(&1), 0);
 			assert_eq!(Balances::balance_frozen(&TestId::Foo, &1), 0);
-			assert_eq!(Balances::account(&1).frozen, 0);
+			assert_eq!(get_test_account_data(1).frozen, 0);
 			assert_ok!(<Balances as fungible::Mutate<_>>::transfer(&1, &2, 10, Expendable));
 		});
 }
@@ -320,7 +586,7 @@ fn set_freeze_zero_should_work() {
 			assert_ok!(Balances::set_freeze(&TestId::Foo, &1, 0));
 			assert_eq!(System::consumers(&1), 0);
 			assert_eq!(Balances::balance_frozen(&TestId::Foo, &1), 0);
-			assert_eq!(Balances::account(&1).frozen, 0);
+			assert_eq!(get_test_account_data(1).frozen, 0);
 			assert_ok!(<Balances as fungible::Mutate<_>>::transfer(&1, &2, 10, Expendable));
 		});
 }
@@ -349,7 +615,7 @@ fn extend_freeze_should_work() {
 		.build_and_execute_with(|| {
 			assert_ok!(Balances::set_freeze(&TestId::Foo, &1, 5));
 			assert_ok!(Balances::extend_freeze(&TestId::Foo, &1, 10));
-			assert_eq!(Balances::account(&1).frozen, 10);
+			assert_eq!(get_test_account_data(1).frozen, 10);
 			assert_eq!(Balances::balance_frozen(&TestId::Foo, &1), 10);
 			assert_noop!(
 				<Balances as fungible::Mutate<_>>::transfer(&1, &2, 1, Expendable),
@@ -483,16 +749,16 @@ fn withdraw_precision_exact_works() {
 		.monied(true)
 		.build_and_execute_with(|| {
 			assert_ok!(Balances::set_freeze(&TestId::Foo, &1, 10));
-			assert_eq!(Balances::account(&1).free, 10);
-			assert_eq!(Balances::account(&1).frozen, 10);
+			assert_eq!(get_test_account_data(1).free, 10);
+			assert_eq!(get_test_account_data(1).frozen, 10);
 
 			// `BestEffort` will not reduce anything
 			assert_ok!(<Balances as fungible::Balanced<_>>::withdraw(
 				&1, 5, BestEffort, Preserve, Polite
 			));
 
-			assert_eq!(Balances::account(&1).free, 10);
-			assert_eq!(Balances::account(&1).frozen, 10);
+			assert_eq!(get_test_account_data(1).free, 10);
+			assert_eq!(get_test_account_data(1).frozen, 10);
 
 			assert_noop!(
 				<Balances as fungible::Balanced<_>>::withdraw(&1, 5, Exact, Preserve, Polite),
@@ -653,6 +919,21 @@ fn lone_hold_consideration_works() {
 			assert_eq!(Balances::balance_on_hold(&TestId::Foo, &who), 10);
 
 			assert_ok!(Balances::hold(&TestId::Foo, &who, 5));
+			assert_eq!(
+				events(),
+				[
+					RuntimeEvent::Balances(crate::Event::Held {
+						reason: TestId::Foo,
+						who,
+						amount: 10
+					}),
+					RuntimeEvent::Balances(crate::Event::Held {
+						reason: TestId::Foo,
+						who,
+						amount: 5
+					})
+				]
+			);
 			assert_eq!(Balances::balance_on_hold(&TestId::Foo, &who), 15);
 
 			let ticket = ticket.update(&who, Footprint::from_parts(4, 1)).unwrap();

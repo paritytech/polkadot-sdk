@@ -19,7 +19,7 @@
 use frame_support::{derive_impl, traits::ConstU32};
 use scale_info::{form::MetaForm, meta_type};
 use sp_metadata_ir::{
-	DeprecationStatusIR, RuntimeApiMetadataIR, RuntimeApiMethodMetadataIR,
+	ItemDeprecationInfoIR, RuntimeApiMetadataIR, RuntimeApiMethodMetadataIR,
 	RuntimeApiMethodParamMetadataIR,
 };
 use sp_runtime::traits::Block as BlockT;
@@ -108,7 +108,7 @@ mod apis {
 			fn version() -> sp_version::RuntimeVersion {
 				unimplemented!()
 			}
-			fn execute_block(_: Block) {
+			fn execute_block(_: <Block as BlockT>::LazyBlock) {
 				unimplemented!()
 			}
 			fn initialize_block(_: &<Block as BlockT>::Header) -> sp_runtime::ExtrinsicInclusionMode {
@@ -140,7 +140,7 @@ fn runtime_metadata() {
 					}],
 					output: meta_type::<()>(),
 					docs: vec![],
-					deprecation_info: DeprecationStatusIR::NotDeprecated,
+					deprecation_info: ItemDeprecationInfoIR::NotDeprecated,
 				},
 				RuntimeApiMethodMetadataIR {
 					name: "something_with_block",
@@ -150,7 +150,7 @@ fn runtime_metadata() {
 					}],
 					output: meta_type::<Block>(),
 					docs: maybe_docs(vec![" something_with_block."]),
-					deprecation_info: DeprecationStatusIR::NotDeprecated,
+					deprecation_info: ItemDeprecationInfoIR::NotDeprecated,
 				},
 				RuntimeApiMethodMetadataIR {
 					name: "function_with_two_args",
@@ -166,7 +166,7 @@ fn runtime_metadata() {
 					],
 					output: meta_type::<()>(),
 					docs: vec![],
-					deprecation_info: DeprecationStatusIR::Deprecated {
+					deprecation_info: ItemDeprecationInfoIR::Deprecated {
 						note: "example",
 						since: None,
 					}
@@ -176,7 +176,7 @@ fn runtime_metadata() {
 					inputs: vec![],
 					output: meta_type::<()>(),
 					docs: vec![],
-					deprecation_info: DeprecationStatusIR::Deprecated {
+					deprecation_info: ItemDeprecationInfoIR::Deprecated {
 						note: "example",
 						since: Some("2.0.5"),
 					}
@@ -189,7 +189,7 @@ fn runtime_metadata() {
 					}],
 					output: meta_type::<()>(),
 					docs: vec![],
-					deprecation_info: DeprecationStatusIR::Deprecated {
+					deprecation_info: ItemDeprecationInfoIR::Deprecated {
 						                    note: "example",
 						                    since: None,
 						                }
@@ -200,7 +200,7 @@ fn runtime_metadata() {
 				"",
 				" Documentation on multiline.",
 			]),
-			deprecation_info: DeprecationStatusIR::DeprecatedWithoutNote,
+			deprecation_info: ItemDeprecationInfoIR::DeprecatedWithoutNote,
 			version: codec::Compact(1),
 
 		},
@@ -212,17 +212,17 @@ fn runtime_metadata() {
 					inputs: vec![],
 					output: meta_type::<sp_version::RuntimeVersion>(),
 					docs: maybe_docs(vec![" Returns the version of the runtime."]),
-					deprecation_info: DeprecationStatusIR::NotDeprecated,
+					deprecation_info: ItemDeprecationInfoIR::NotDeprecated,
 				},
 				RuntimeApiMethodMetadataIR {
 					name: "execute_block",
 					inputs: vec![RuntimeApiMethodParamMetadataIR::<MetaForm> {
 						name: "block",
-						ty: meta_type::<Block>(),
+						ty: meta_type::<<Block as BlockT>::LazyBlock>(),
 					}],
 					output: meta_type::<()>(),
 					docs: maybe_docs(vec![" Execute the given block."]),
-					deprecation_info: DeprecationStatusIR::NotDeprecated,
+					deprecation_info: ItemDeprecationInfoIR::NotDeprecated,
 
 				},
 				RuntimeApiMethodMetadataIR {
@@ -233,13 +233,13 @@ fn runtime_metadata() {
 					}],
 					output: meta_type::<sp_runtime::ExtrinsicInclusionMode>(),
 					docs: maybe_docs(vec![" Initialize a block with the given header and return the runtime executive mode."]),
-					deprecation_info: DeprecationStatusIR::NotDeprecated,
+					deprecation_info: ItemDeprecationInfoIR::NotDeprecated,
 				},
 			],
 			docs: maybe_docs(vec![
 				" The `Core` runtime api that every Substrate runtime needs to implement.",
 			]),
-			deprecation_info: DeprecationStatusIR::NotDeprecated,
+			deprecation_info: ItemDeprecationInfoIR::NotDeprecated,
 			version: codec::Compact(5),
 		},
 	];

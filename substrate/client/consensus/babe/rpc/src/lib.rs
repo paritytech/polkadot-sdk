@@ -224,28 +224,30 @@ mod tests {
 		let config = sc_consensus_babe::configuration(&*client).expect("config available");
 		let slot_duration = config.slot_duration();
 
-		let (block_import, link) =
-			sc_consensus_babe::block_import(config.clone(), client.clone(), client.clone())
-				.expect("can initialize block-import");
+		let (block_import, link) = sc_consensus_babe::block_import(
+			config.clone(),
+			client.clone(),
+			client.clone(),
+			move |_, _| async move {
+				Ok((InherentDataProvider::from_timestamp_and_slot_duration(
+					0.into(),
+					slot_duration,
+				),))
+			},
+			longest_chain.clone(),
+			OffchainTransactionPoolFactory::new(RejectAllTxPool::default()),
+		)
+		.expect("can initialize block-import");
 
 		let (_, babe_worker_handle) = sc_consensus_babe::import_queue(ImportQueueParams {
 			link: link.clone(),
 			block_import: block_import.clone(),
 			justification_import: None,
 			client: client.clone(),
-			select_chain: longest_chain.clone(),
-			create_inherent_data_providers: move |_, _| async move {
-				Ok((InherentDataProvider::from_timestamp_and_slot_duration(
-					0.into(),
-					slot_duration,
-				),))
-			},
+			slot_duration,
 			spawner: &task_executor,
 			registry: None,
 			telemetry: None,
-			offchain_tx_pool_factory: OffchainTransactionPoolFactory::new(
-				RejectAllTxPool::default(),
-			),
 		})
 		.unwrap();
 
@@ -262,7 +264,7 @@ mod tests {
 		let (response, _) = api.raw_json_request(request, 1).await.unwrap();
 		let expected = r#"{"jsonrpc":"2.0","id":1,"result":{"5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY":{"primary":[0],"secondary":[],"secondary_vrf":[1,2,4]}}}"#;
 
-		assert_eq!(response, expected);
+		assert_eq!(response.get(), expected);
 	}
 
 	#[tokio::test]
@@ -275,6 +277,6 @@ mod tests {
 		let (response, _) = api.raw_json_request(request, 1).await.unwrap();
 		let expected = r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"RPC call is unsafe to be called externally"}}"#;
 
-		assert_eq!(response, expected);
+		assert_eq!(response.get(), expected);
 	}
 }

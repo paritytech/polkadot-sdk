@@ -18,25 +18,36 @@
 
 //! State API backend for full nodes.
 
-use std::{collections::HashMap, marker::PhantomData, sync::Arc, time::Duration};
+use std::{
+	collections::{HashMap, HashSet},
+	marker::PhantomData,
+	sync::Arc,
+	time::Duration,
+};
 
 use super::{
 	client_err,
 	error::{Error, Result},
+	utils::{spawn_blocking_with_timeout, IsTimedOut, ResponseBudget},
 	ChildStateBackend, StateBackend,
 };
 use crate::{
 	utils::{spawn_subscription_task, BoundedVecDeque, PendingSubscription},
-	DenyUnsafe, SubscriptionTaskExecutor,
+	DenyUnsafe, MaxResponseSize, SubscriptionTaskExecutor,
 };
 
 use futures::{future, stream, StreamExt};
-use jsonrpsee::{core::async_trait, types::ErrorObject, PendingSubscriptionSink};
+use jsonrpsee::{
+	core::async_trait,
+	types::{ErrorObject, SubscriptionId, SubscriptionPayload, SubscriptionResponse},
+	PendingSubscriptionSink,
+};
 use sc_client_api::{
 	Backend, BlockBackend, BlockchainEvents, CallExecutor, ExecutorProvider, ProofProvider,
 	StorageProvider,
 };
 use sc_rpc_api::state::ReadProof;
+use sc_tracing::block::TracingExecuteBlock;
 use sp_api::{CallApiAt, Metadata, ProvideRuntimeApi};
 use sp_blockchain::{
 	CachedHeaderMetadata, Error as ClientError, HeaderBackend, HeaderMetadata,
@@ -55,7 +66,13 @@ use sp_version::RuntimeVersion;
 /// The maximum time allowed for an RPC call when running without unsafe RPC enabled.
 const MAXIMUM_SAFE_RPC_CALL_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Ranges to query in state_queryStorage.
+/// Removes repeated keys, keeping the first occurrence of each.
+fn dedup_keys(keys: Vec<StorageKey>) -> Vec<StorageKey> {
+	let mut seen = HashSet::with_capacity(keys.len());
+	keys.into_iter().filter(|key| seen.insert(key.clone())).collect()
+}
+
+/// Ranges to query in `state_queryStorage`.
 struct QueryStorageRange<Block: BlockT> {
 	/// Hashes of all the blocks in the range.
 	pub hashes: Vec<Block::Hash>,
@@ -65,7 +82,9 @@ struct QueryStorageRange<Block: BlockT> {
 pub struct FullState<BE, Block: BlockT, Client> {
 	client: Arc<Client>,
 	executor: SubscriptionTaskExecutor,
-	_phantom: PhantomData<(BE, Block)>,
+	/// Proof-size-recording block executor; `None` on nodes that do not record proof size.
+	execute_block: Option<Arc<dyn TracingExecuteBlock<Block>>>,
+	_phantom: PhantomData<BE>,
 }
 
 impl<BE, Block: BlockT, Client> FullState<BE, Block, Client>
@@ -78,8 +97,12 @@ where
 	Block: BlockT + 'static,
 {
 	/// Create new state API backend for full nodes.
-	pub fn new(client: Arc<Client>, executor: SubscriptionTaskExecutor) -> Self {
-		Self { client, executor, _phantom: PhantomData }
+	pub fn new(
+		client: Arc<Client>,
+		executor: SubscriptionTaskExecutor,
+		execute_block: Option<Arc<dyn TracingExecuteBlock<Block>>>,
+	) -> Self {
+		Self { client, executor, execute_block, _phantom: PhantomData }
 	}
 
 	/// Returns given block hash or best block hash if None is passed.
@@ -107,7 +130,7 @@ where
 				&from_meta,
 				&to_meta,
 				"from number > to number".to_owned(),
-			))
+			));
 		}
 
 		// check if we can get from `to` to `from` by going through parent_hashes.
@@ -128,7 +151,7 @@ where
 					&from_meta,
 					&to_meta,
 					"from and to are on different forks".to_owned(),
-				))
+				));
 			}
 			hashes.reverse();
 			hashes
@@ -137,13 +160,56 @@ where
 		Ok(QueryStorageRange { hashes })
 	}
 
+	/// Builds the initial notification of `state_subscribeStorage` from the values of `keys` at
+	/// the best block.
+	///
+	/// Fails as soon as the notification doesn't fit into `max_response_size` or the read timed
+	/// out.
+	fn initial_storage_changes(
+		client: &Client,
+		keys: Vec<StorageKey>,
+		method: &str,
+		subscription: SubscriptionId,
+		max_response_size: MaxResponseSize,
+		is_timed_out: &IsTimedOut,
+	) -> Result<StorageChangeSet<Block::Hash>> {
+		let block = client.info().best_hash;
+		let mut initial = StorageChangeSet { block, changes: Vec::new() };
+		let mut budget = ResponseBudget::new(max_response_size);
+
+		// The notification without any changes.
+		let envelope = SubscriptionResponse::new(
+			method.into(),
+			SubscriptionPayload { subscription, result: &initial },
+		);
+		let envelope_size =
+			serde_json::to_vec(&envelope).map_err(|e| Error::Client(Box::new(e)))?.len();
+		budget.consume_bytes(envelope_size)?;
+		// The commas between the changes.
+		budget.consume_bytes(keys.len().saturating_sub(1))?;
+
+		for key in keys {
+			is_timed_out.check_if_timed_out().map_err(|e| Error::Client(Box::new(e)))?;
+			budget.consume_bytes(b"[,]".len())?;
+			budget.consume_hex(&key.0)?;
+			let value = client.storage(block, &key).ok().flatten();
+			budget.consume_value(value.as_ref())?;
+			initial.changes.push((key, value));
+		}
+
+		Ok(initial)
+	}
+
 	/// Iterates through range.unfiltered_range and check each block for changes of keys' values.
+	///
+	/// Fails as soon as the changes don't fit into `budget`.
 	fn query_storage_unfiltered(
 		&self,
 		range: &QueryStorageRange<Block>,
 		keys: &[StorageKey],
 		last_values: &mut HashMap<StorageKey, Option<StorageData>>,
 		changes: &mut Vec<StorageChangeSet<Block::Hash>>,
+		budget: &mut ResponseBudget,
 	) -> Result<()> {
 		for block_hash in &range.hashes {
 			let mut block_changes = StorageChangeSet { block: *block_hash, changes: Vec::new() };
@@ -156,6 +222,9 @@ where
 					}
 				};
 				if has_changed {
+					budget.consume_bytes(b"[,]".len())?;
+					budget.consume_hex(&key.0)?;
+					budget.consume_value(data.as_ref())?;
 					block_changes.changes.push((key.clone(), data.clone()));
 				}
 				last_values.insert(key.clone(), data);
@@ -327,7 +396,9 @@ where
 		block: Option<Block::Hash>,
 	) -> std::result::Result<RuntimeVersion, Error> {
 		self.block_or_best(block).map_err(client_err).and_then(|block| {
-			self.client.runtime_version_at(block).map_err(|e| Error::Client(Box::new(e)))
+			self.client
+				.runtime_version_at(block, CallContext::Offchain)
+				.map_err(|e| Error::Client(Box::new(e)))
 		})
 	}
 
@@ -336,12 +407,22 @@ where
 		from: Block::Hash,
 		to: Option<Block::Hash>,
 		keys: Vec<StorageKey>,
+		max_response_size: MaxResponseSize,
 	) -> std::result::Result<Vec<StorageChangeSet<Block::Hash>>, Error> {
 		let call_fn = move || {
 			let range = self.query_storage_range(from, to)?;
+			// Repeated keys don't change the result.
+			let keys = dedup_keys(keys);
 			let mut changes = Vec::new();
 			let mut last_values = HashMap::new();
-			self.query_storage_unfiltered(&range, &keys, &mut last_values, &mut changes)?;
+			let mut budget = ResponseBudget::new(max_response_size);
+			self.query_storage_unfiltered(
+				&range,
+				&keys,
+				&mut last_values,
+				&mut changes,
+				&mut budget,
+			)?;
 			Ok(changes)
 		};
 		call_fn()
@@ -351,9 +432,10 @@ where
 		&self,
 		keys: Vec<StorageKey>,
 		at: Option<Block::Hash>,
+		max_response_size: MaxResponseSize,
 	) -> std::result::Result<Vec<StorageChangeSet<Block::Hash>>, Error> {
 		let at = at.unwrap_or_else(|| self.client.info().best_hash);
-		self.query_storage(at, Some(at), keys)
+		self.query_storage(at, Some(at), keys, max_response_size)
 	}
 
 	fn read_proof(
@@ -374,13 +456,15 @@ where
 	fn subscribe_runtime_version(&self, pending: PendingSubscriptionSink) {
 		let initial = match self
 			.block_or_best(None)
-			.and_then(|block| self.client.runtime_version_at(block).map_err(Into::into))
+			.and_then(|block| {
+				self.client.runtime_version_at(block, CallContext::Offchain).map_err(Into::into)
+			})
 			.map_err(|e| Error::Client(Box::new(e)))
 		{
 			Ok(initial) => initial,
 			Err(e) => {
 				spawn_subscription_task(&self.executor, pending.reject(e));
-				return
+				return;
 			},
 		};
 
@@ -392,8 +476,9 @@ where
 			.import_notification_stream()
 			.filter(|n| future::ready(n.is_new_best))
 			.filter_map(move |n| {
-				let version =
-					client.runtime_version_at(n.hash).map_err(|e| Error::Client(Box::new(e)));
+				let version = client
+					.runtime_version_at(n.hash, CallContext::Offchain)
+					.map_err(|e| Error::Client(Box::new(e)));
 
 				match version {
 					Ok(version) if version != previous_version => {
@@ -416,13 +501,17 @@ where
 		pending: PendingSubscriptionSink,
 		keys: Option<Vec<StorageKey>>,
 		deny_unsafe: DenyUnsafe,
+		max_response_size: MaxResponseSize,
 	) {
 		if keys.is_none() {
 			if let Err(err) = deny_unsafe.check_if_safe() {
 				spawn_subscription_task(&self.executor, pending.reject(ErrorObject::from(err)));
-				return
+				return;
 			}
 		}
+
+		// Changes are notified once per key, also when the key was passed more than once.
+		let keys = keys.map(dedup_keys);
 
 		let stream = match self.client.storage_changes_notification_stream(keys.as_deref(), None) {
 			Ok(stream) => stream,
@@ -431,21 +520,36 @@ where
 					&self.executor,
 					pending.reject(Error::Client(Box::new(blockchain_err))),
 				);
-				return
+				return;
 			},
 		};
 
-		let initial = stream::iter(keys.map(|keys| {
-			let block = self.client.info().best_hash;
-			let changes = keys
-				.into_iter()
-				.map(|key| {
-					let v = self.client.storage(block, &key).ok().flatten();
-					(key, v)
-				})
-				.collect();
-			StorageChangeSet { block, changes }
-		}));
+		let client = self.client.clone();
+		let method = pending.method_name().to_owned();
+		let subscription = pending.subscription_id();
+		let timeout = match deny_unsafe {
+			DenyUnsafe::Yes => Some(MAXIMUM_SAFE_RPC_CALL_TIMEOUT),
+			DenyUnsafe::No => None,
+		};
+		let initial = async move {
+			// Without keys there is no initial notification.
+			let Some(keys) = keys.filter(|keys| !keys.is_empty()) else { return Ok(None) };
+
+			// Reading storage blocks, so it must not run on the async threads.
+			spawn_blocking_with_timeout(timeout, move |is_timed_out| {
+				Ok(Self::initial_storage_changes(
+					&client,
+					keys,
+					&method,
+					subscription,
+					max_response_size,
+					&is_timed_out,
+				))
+			})
+			.await
+			.map_err(|e| Error::Client(Box::new(e)))?
+			.map(Some)
+		};
 
 		let storage_stream = stream.map(|storage_notif| StorageChangeSet {
 			block: storage_notif.block,
@@ -456,14 +560,19 @@ where
 				.collect(),
 		});
 
-		let stream = initial
-			.chain(storage_stream)
-			.filter(|storage| future::ready(!storage.changes.is_empty()));
+		spawn_subscription_task(&self.executor, async move {
+			let initial = match initial.await {
+				Ok(initial) => initial,
+				Err(err) => return pending.reject(err).await,
+			};
+			let stream = stream::iter(initial)
+				.chain(storage_stream)
+				.filter(|storage| future::ready(!storage.changes.is_empty()));
 
-		spawn_subscription_task(
-			&self.executor,
-			PendingSubscription::from(pending).pipe_from_stream(stream, BoundedVecDeque::default()),
-		);
+			PendingSubscription::from(pending)
+				.pipe_from_stream(stream, BoundedVecDeque::default())
+				.await
+		});
 	}
 
 	fn trace_block(
@@ -479,9 +588,32 @@ where
 			targets,
 			storage_keys,
 			methods,
+			self.execute_block.clone(),
 		)
 		.trace_block()
 		.map_err(|e| invalid_block::<Block>(block, None, e.to_string()))
+	}
+
+	fn call_recorded(
+		&self,
+		block: Block::Hash,
+		method: String,
+		call_data: Bytes,
+	) -> std::result::Result<Bytes, Error> {
+		let execute_block = self.execute_block.as_ref().ok_or(Error::CallRecordedUnsupported)?;
+		execute_block
+			.call_recorded(block, &method, &call_data.0)
+			.map(Into::into)
+			.map_err(|e| match e {
+				sp_blockchain::Error::Application(ref inner)
+					if inner
+						.downcast_ref::<sc_tracing::block::CallRecordedUnsupported>()
+						.is_some() =>
+				{
+					Error::CallRecordedUnsupported
+				},
+				e => Error::Client(Box::new(e)),
+			})
 	}
 }
 
@@ -512,8 +644,9 @@ where
 		self.block_or_best(block)
 			.and_then(|block| {
 				let child_info = match ChildType::from_prefixed_key(&storage_key) {
-					Some((ChildType::ParentKeyId, storage_key)) =>
-						ChildInfo::new_default(storage_key),
+					Some((ChildType::ParentKeyId, storage_key)) => {
+						ChildInfo::new_default(storage_key)
+					},
 					None => return Err(sp_blockchain::Error::InvalidChildStorageKey),
 				};
 				self.client
@@ -538,8 +671,9 @@ where
 		self.block_or_best(block)
 			.and_then(|block| {
 				let child_info = match ChildType::from_prefixed_key(&storage_key) {
-					Some((ChildType::ParentKeyId, storage_key)) =>
-						ChildInfo::new_default(storage_key),
+					Some((ChildType::ParentKeyId, storage_key)) => {
+						ChildInfo::new_default(storage_key)
+					},
 					None => return Err(sp_blockchain::Error::InvalidChildStorageKey),
 				};
 				self.client.child_storage_keys(block, child_info, Some(&prefix), None)
@@ -559,8 +693,9 @@ where
 		self.block_or_best(block)
 			.and_then(|block| {
 				let child_info = match ChildType::from_prefixed_key(&storage_key) {
-					Some((ChildType::ParentKeyId, storage_key)) =>
-						ChildInfo::new_default(storage_key),
+					Some((ChildType::ParentKeyId, storage_key)) => {
+						ChildInfo::new_default(storage_key)
+					},
 					None => return Err(sp_blockchain::Error::InvalidChildStorageKey),
 				};
 				self.client.child_storage_keys(
@@ -583,8 +718,9 @@ where
 		self.block_or_best(block)
 			.and_then(|block| {
 				let child_info = match ChildType::from_prefixed_key(&storage_key) {
-					Some((ChildType::ParentKeyId, storage_key)) =>
-						ChildInfo::new_default(storage_key),
+					Some((ChildType::ParentKeyId, storage_key)) => {
+						ChildInfo::new_default(storage_key)
+					},
 					None => return Err(sp_blockchain::Error::InvalidChildStorageKey),
 				};
 				self.client.child_storage(block, &child_info, &key)
@@ -597,20 +733,27 @@ where
 		block: Option<Block::Hash>,
 		storage_key: PrefixedStorageKey,
 		keys: Vec<StorageKey>,
+		max_response_size: MaxResponseSize,
 	) -> std::result::Result<Vec<Option<StorageData>>, Error> {
 		let child_info = if let Some((ChildType::ParentKeyId, storage_key)) =
 			ChildType::from_prefixed_key(&storage_key)
 		{
 			Arc::new(ChildInfo::new_default(storage_key))
 		} else {
-			return Err(client_err(sp_blockchain::Error::InvalidChildStorageKey))
+			return Err(client_err(sp_blockchain::Error::InvalidChildStorageKey));
 		};
 		let block = self.block_or_best(block).map_err(client_err)?;
 		let client = self.client.clone();
+		let mut budget = ResponseBudget::new(max_response_size);
+		// The brackets of the result and the commas between its entries.
+		budget.consume_bytes(b"[]".len() + keys.len().saturating_sub(1))?;
 
 		keys.into_iter()
 			.map(move |key| {
-				client.clone().child_storage(block, &child_info, &key).map_err(client_err)
+				let value =
+					client.clone().child_storage(block, &child_info, &key).map_err(client_err)?;
+				budget.consume_value(value.as_ref())?;
+				Ok(value)
 			})
 			.collect()
 	}
@@ -624,8 +767,9 @@ where
 		self.block_or_best(block)
 			.and_then(|block| {
 				let child_info = match ChildType::from_prefixed_key(&storage_key) {
-					Some((ChildType::ParentKeyId, storage_key)) =>
-						ChildInfo::new_default(storage_key),
+					Some((ChildType::ParentKeyId, storage_key)) => {
+						ChildInfo::new_default(storage_key)
+					},
 					None => return Err(sp_blockchain::Error::InvalidChildStorageKey),
 				};
 				self.client.child_storage_hash(block, &child_info, &key)

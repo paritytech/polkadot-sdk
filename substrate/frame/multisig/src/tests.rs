@@ -25,11 +25,56 @@ use frame::{prelude::*, runtime::prelude::*, testing_prelude::*};
 
 type Block = frame_system::mocking::MockBlockU32<Test>;
 
+// Mock pallet whose call re-enters the multisig pallet while being executed by it.
+#[frame::pallet(dev_mode)]
+pub mod reentrancy_mock {
+	use frame::prelude::*;
+
+	#[pallet::pallet]
+	pub struct Pallet<T>(_);
+
+	#[pallet::config]
+	pub trait Config: frame_system::Config + crate::Config {}
+
+	/// Arguments of the `cancel_as_multi` call dispatched by `cancel_on_execute`: the depositor,
+	/// threshold, other signatories, timepoint and call hash.
+	#[pallet::storage]
+	pub type Target<T: Config> = StorageValue<
+		_,
+		(
+			T::AccountId,
+			u16,
+			Vec<T::AccountId>,
+			crate::Timepoint<crate::BlockNumberFor<T>>,
+			[u8; 32],
+		),
+	>;
+
+	#[pallet::call]
+	impl<T: Config> Pallet<T> {
+		/// Cancels the multisig operation stored in [`Target`] on behalf of its depositor.
+		#[pallet::call_index(0)]
+		pub fn cancel_on_execute(origin: OriginFor<T>) -> DispatchResult {
+			ensure_signed(origin)?;
+			let (depositor, threshold, others, timepoint, call_hash) =
+				Target::<T>::get().ok_or(DispatchError::Other("no target"))?;
+			crate::Pallet::<T>::cancel_as_multi(
+				frame_system::RawOrigin::Signed(depositor).into(),
+				threshold,
+				others,
+				timepoint,
+				call_hash,
+			)
+		}
+	}
+}
+
 construct_runtime!(
 	pub struct Test {
 		System: frame_system,
 		Balances: pallet_balances,
 		Multisig: pallet_multisig,
+		ReentrancyMock: reentrancy_mock,
 	}
 );
 
@@ -52,6 +97,7 @@ impl Contains<RuntimeCall> for TestBaseCallFilter {
 	fn contains(c: &RuntimeCall) -> bool {
 		match *c {
 			RuntimeCall::Balances(_) => true,
+			RuntimeCall::ReentrancyMock(_) => true,
 			// Needed for benchmarking
 			RuntimeCall::System(frame_system::Call::remark { .. }) => true,
 			_ => false,
@@ -74,6 +120,8 @@ impl Config for Test {
 	type WeightInfo = ();
 	type BlockNumberProvider = frame_system::Pallet<Test>;
 }
+
+impl reentrancy_mock::Config for Test {}
 
 use pallet_balances::{Call as BalancesCall, Error as BalancesError};
 
@@ -220,6 +268,47 @@ fn timepoint_checking_works() {
 }
 
 #[test]
+fn approve_as_multi_requires_timepoint_after_first_approval() {
+	new_test_ext().execute_with(|| {
+		let call = call_transfer(6, 15).encode();
+		let hash = blake2_256(&call);
+
+		// First approval creates the multisig
+		assert_ok!(Multisig::approve_as_multi(
+			RuntimeOrigin::signed(1),
+			2,
+			vec![2, 3],
+			None,
+			hash,
+			Weight::zero()
+		));
+
+		// Second approval without timepoint should fail with NoTimepoint
+		assert_noop!(
+			Multisig::approve_as_multi(
+				RuntimeOrigin::signed(2),
+				2,
+				vec![1, 3],
+				None, // Missing timepoint
+				hash,
+				Weight::zero()
+			),
+			Error::<Test>::NoTimepoint,
+		);
+
+		// With correct timepoint, it should succeed
+		assert_ok!(Multisig::approve_as_multi(
+			RuntimeOrigin::signed(2),
+			2,
+			vec![1, 3],
+			Some(now()),
+			hash,
+			Weight::zero()
+		));
+	});
+}
+
+#[test]
 fn multisig_2_of_3_works() {
 	new_test_ext().execute_with(|| {
 		let multi = Multisig::multi_account_id(&[1, 2, 3][..], 2);
@@ -240,6 +329,18 @@ fn multisig_2_of_3_works() {
 		));
 		assert_eq!(Balances::free_balance(6), 0);
 
+		// Verify that approve_as_multi does not execute even when threshold is reached
+		assert_ok!(Multisig::approve_as_multi(
+			RuntimeOrigin::signed(2),
+			2,
+			vec![1, 3],
+			Some(now()),
+			hash,
+			Weight::zero()
+		));
+		assert_eq!(Balances::free_balance(6), 0);
+
+		// as_multi is required to execute the call
 		assert_ok!(Multisig::as_multi(
 			RuntimeOrigin::signed(2),
 			2,
@@ -319,6 +420,201 @@ fn cancel_multisig_works() {
 			Error::<Test>::NotOwner,
 		);
 		assert_ok!(Multisig::cancel_as_multi(RuntimeOrigin::signed(1), 3, vec![2, 3], now(), hash),);
+	});
+}
+
+#[test]
+fn cancel_as_multi_not_found_with_wrong_signatories() {
+	new_test_ext().execute_with(|| {
+		let call = call_transfer(6, 15).encode();
+		let hash = blake2_256(&call);
+		// Create a multisig with signatories [1, 2, 3]
+		assert_ok!(Multisig::approve_as_multi(
+			RuntimeOrigin::signed(1),
+			2,
+			vec![2, 3],
+			None,
+			hash,
+			Weight::zero()
+		));
+		// Try to cancel with wrong signatories
+		assert_noop!(
+			Multisig::cancel_as_multi(
+				RuntimeOrigin::signed(1),
+				2,
+				vec![2, 4], // Different signatories
+				now(),
+				hash
+			),
+			Error::<Test>::NotFound,
+		);
+
+		// Verify it would work with the correct signatories
+		hypothetically_ok!(Multisig::cancel_as_multi(
+			RuntimeOrigin::signed(1),
+			2,
+			vec![2, 3],
+			now(),
+			hash
+		));
+	});
+}
+
+#[test]
+fn cancel_as_multi_not_found_with_wrong_call_hash() {
+	new_test_ext().execute_with(|| {
+		let call = call_transfer(6, 15).encode();
+		let hash = blake2_256(&call);
+		// Create a multisig
+		assert_ok!(Multisig::approve_as_multi(
+			RuntimeOrigin::signed(1),
+			2,
+			vec![2, 3],
+			None,
+			hash,
+			Weight::zero()
+		));
+		// Try to cancel with wrong call hash
+		let wrong_hash = [0u8; 32];
+		assert_noop!(
+			Multisig::cancel_as_multi(RuntimeOrigin::signed(1), 2, vec![2, 3], now(), wrong_hash),
+			Error::<Test>::NotFound,
+		);
+
+		// Verify it would work with the correct hash
+		hypothetically_ok!(Multisig::cancel_as_multi(
+			RuntimeOrigin::signed(1),
+			2,
+			vec![2, 3],
+			now(),
+			hash
+		));
+	});
+}
+
+#[test]
+fn approve_as_multi_unexpected_timepoint_with_wrong_signatories() {
+	new_test_ext().execute_with(|| {
+		let call = call_transfer(6, 15).encode();
+		let hash = blake2_256(&call);
+		// Create a multisig with signatories [1, 2, 3]
+		assert_ok!(Multisig::approve_as_multi(
+			RuntimeOrigin::signed(1),
+			2,
+			vec![2, 3],
+			None,
+			hash,
+			Weight::zero()
+		));
+		// Try to approve with wrong signatories [1, 3, 4] - will generate different multisig ID
+		// Since there's no multisig with this ID and we're passing a timepoint, we get
+		// `UnexpectedTimepoint`
+		assert_noop!(
+			Multisig::approve_as_multi(
+				RuntimeOrigin::signed(3),
+				2,
+				vec![1, 4], // Different set of signatories
+				Some(now()),
+				hash,
+				Weight::zero()
+			),
+			Error::<Test>::UnexpectedTimepoint,
+		);
+
+		// Verify it would work with the correct signatories
+		hypothetically_ok!(Multisig::approve_as_multi(
+			RuntimeOrigin::signed(2),
+			2,
+			vec![1, 3],
+			Some(now()),
+			hash,
+			Weight::zero()
+		));
+	});
+}
+
+#[test]
+fn approve_as_multi_unexpected_timepoint_with_wrong_call_hash() {
+	new_test_ext().execute_with(|| {
+		let call = call_transfer(6, 15).encode();
+		let hash = blake2_256(&call);
+		// Create a multisig
+		assert_ok!(Multisig::approve_as_multi(
+			RuntimeOrigin::signed(1),
+			2,
+			vec![2, 3],
+			None,
+			hash,
+			Weight::zero()
+		));
+		// Try to approve with wrong call hash
+		// Since there's no multisig with this hash and we're passing a timepoint, we get
+		// `UnexpectedTimepoint`
+		let wrong_hash = [0u8; 32];
+		assert_noop!(
+			Multisig::approve_as_multi(
+				RuntimeOrigin::signed(2),
+				2,
+				vec![1, 3],
+				Some(now()),
+				wrong_hash,
+				Weight::zero()
+			),
+			Error::<Test>::UnexpectedTimepoint,
+		);
+
+		// Verify it would work with the correct hash
+		hypothetically_ok!(Multisig::approve_as_multi(
+			RuntimeOrigin::signed(2),
+			2,
+			vec![1, 3],
+			Some(now()),
+			hash,
+			Weight::zero()
+		));
+	});
+}
+
+#[test]
+fn as_multi_unexpected_timepoint_with_wrong_signatories() {
+	new_test_ext().execute_with(|| {
+		let call = call_transfer(6, 15);
+		let hash = blake2_256(&call.encode());
+		// Create a multisig
+		assert_ok!(Multisig::approve_as_multi(
+			RuntimeOrigin::signed(1),
+			2,
+			vec![2, 3],
+			None,
+			hash,
+			Weight::zero()
+		));
+		// Try to execute with non-existent multisig by using wrong signatories
+		// Since there's no multisig with this ID and we're passing a timepoint, we get
+		// `UnexpectedTimepoint`
+		assert_noop!(
+			Multisig::as_multi(
+				RuntimeOrigin::signed(2),
+				2,
+				vec![1, 4], // Different set - creates different multisig ID
+				Some(now()),
+				call,
+				Weight::zero()
+			),
+			Error::<Test>::UnexpectedTimepoint,
+		);
+
+		// Verify it would work with the correct signatories
+		let correct_call = call_transfer(6, 15);
+		let call_weight = correct_call.get_dispatch_info().call_weight;
+		hypothetically_ok!(Multisig::as_multi(
+			RuntimeOrigin::signed(2),
+			2,
+			vec![1, 3],
+			Some(now()),
+			correct_call,
+			call_weight
+		));
 	});
 }
 
@@ -512,10 +808,161 @@ fn too_many_signatories_fails() {
 }
 
 #[test]
-fn duplicate_approvals_are_ignored() {
+fn as_multi_with_signatories_out_of_order_fails() {
+	new_test_ext().execute_with(|| {
+		let call = call_transfer(6, 15);
+		assert_noop!(
+			Multisig::as_multi(
+				RuntimeOrigin::signed(1),
+				2,
+				vec![3, 2], // Out of order: should be [2, 3]
+				None,
+				call.clone(),
+				Weight::zero()
+			),
+			Error::<Test>::SignatoriesOutOfOrder,
+		);
+	});
+}
+
+#[test]
+fn approve_as_multi_with_signatories_out_of_order_fails() {
 	new_test_ext().execute_with(|| {
 		let call = call_transfer(6, 15).encode();
 		let hash = blake2_256(&call);
+		assert_noop!(
+			Multisig::approve_as_multi(
+				RuntimeOrigin::signed(1),
+				2,
+				vec![3, 2], // Out of order: should be [2, 3]
+				None,
+				hash,
+				Weight::zero()
+			),
+			Error::<Test>::SignatoriesOutOfOrder,
+		);
+	});
+}
+
+#[test]
+fn cancel_as_multi_with_signatories_out_of_order_fails() {
+	new_test_ext().execute_with(|| {
+		let call = call_transfer(6, 15).encode();
+		let hash = blake2_256(&call);
+
+		// First create a multisig with proper ordering
+		assert_ok!(Multisig::approve_as_multi(
+			RuntimeOrigin::signed(1),
+			2,
+			vec![2, 3],
+			None,
+			hash,
+			Weight::zero()
+		));
+
+		// Try to cancel with signatories out of order
+		assert_noop!(
+			Multisig::cancel_as_multi(
+				RuntimeOrigin::signed(1),
+				2,
+				vec![3, 2], // Out of order: should be [2, 3]
+				now(),
+				hash
+			),
+			Error::<Test>::SignatoriesOutOfOrder,
+		);
+
+		// Verify it would work with correctly ordered signatories
+		hypothetically_ok!(Multisig::cancel_as_multi(
+			RuntimeOrigin::signed(1),
+			2,
+			vec![2, 3],
+			now(),
+			hash
+		));
+	});
+}
+
+#[test]
+fn as_multi_with_sender_in_signatories_fails() {
+	new_test_ext().execute_with(|| {
+		let call = call_transfer(6, 15);
+		assert_noop!(
+			Multisig::as_multi(
+				RuntimeOrigin::signed(1),
+				2,
+				vec![1, 2], // Sender (1) is in the signatories list
+				None,
+				call.clone(),
+				Weight::zero()
+			),
+			Error::<Test>::SenderInSignatories,
+		);
+	});
+}
+
+#[test]
+fn approve_as_multi_with_sender_in_signatories_fails() {
+	new_test_ext().execute_with(|| {
+		let call = call_transfer(6, 15).encode();
+		let hash = blake2_256(&call);
+		// First, create a valid multisig with account 1
+		assert_ok!(Multisig::approve_as_multi(
+			RuntimeOrigin::signed(1),
+			2,
+			vec![2, 3],
+			None,
+			hash,
+			Weight::zero()
+		));
+		// Now account 2 tries to approve but includes themselves in the signatories
+		assert_noop!(
+			Multisig::approve_as_multi(
+				RuntimeOrigin::signed(2),
+				2,
+				vec![1, 2], // Sender (2) is in the signatories list
+				Some(now()),
+				hash,
+				Weight::zero()
+			),
+			Error::<Test>::SenderInSignatories,
+		);
+	});
+}
+
+#[test]
+fn cancel_as_multi_with_sender_in_signatories_fails() {
+	new_test_ext().execute_with(|| {
+		let call = call_transfer(6, 15).encode();
+		let hash = blake2_256(&call);
+		// Create a multisig with account 1
+		assert_ok!(Multisig::approve_as_multi(
+			RuntimeOrigin::signed(1),
+			2,
+			vec![2, 3],
+			None,
+			hash,
+			Weight::zero()
+		));
+		// Account 1 tries to cancel but includes themselves in the signatories
+		assert_noop!(
+			Multisig::cancel_as_multi(
+				RuntimeOrigin::signed(1),
+				2,
+				vec![1, 2], // Sender (1) is in the signatories list
+				now(),
+				hash
+			),
+			Error::<Test>::SenderInSignatories,
+		);
+	});
+}
+
+#[test]
+fn duplicate_approvals_are_ignored() {
+	new_test_ext().execute_with(|| {
+		let call = call_transfer(6, 15);
+		let hash = blake2_256(&call.encode());
 		assert_ok!(Multisig::approve_as_multi(
 			RuntimeOrigin::signed(1),
 			2,
@@ -531,6 +978,18 @@ fn duplicate_approvals_are_ignored() {
 				vec![2, 3],
 				Some(now()),
 				hash,
+				Weight::zero()
+			),
+			Error::<Test>::AlreadyApproved,
+		);
+		// Duplicate approval with `as_multi` also noop.
+		assert_noop!(
+			Multisig::as_multi(
+				RuntimeOrigin::signed(1),
+				2,
+				vec![2, 3],
+				Some(now()),
+				call.clone(),
 				Weight::zero()
 			),
 			Error::<Test>::AlreadyApproved,
@@ -595,6 +1054,16 @@ fn multisig_1_of_3_works() {
 			call_transfer(6, 15)
 		));
 
+		System::assert_last_event(
+			pallet_multisig::Event::MultisigExecuted {
+				approving: 1,
+				timepoint: now(),
+				multisig: multi,
+				call_hash: hash,
+				result: Ok(()),
+			}
+			.into(),
+		);
 		assert_eq!(Balances::free_balance(6), 15);
 	});
 }
@@ -1003,5 +1472,54 @@ fn poke_deposit_handles_insufficient_balance() {
 			Multisig::poke_deposit(RuntimeOrigin::signed(4), threshold, other_signatories, hash),
 			BalancesError::<Test, _>::InsufficientBalance
 		);
+	});
+}
+
+#[test]
+fn reentrant_cancel_during_execution_does_not_unreserve_deposit_twice() {
+	new_test_ext().execute_with(|| {
+		let multi = Multisig::multi_account_id(&[1, 2, 3][..], 2);
+		assert_ok!(Balances::transfer_allow_death(RuntimeOrigin::signed(3), multi, 5));
+		// An unrelated reserve of the depositor that must survive the execution.
+		assert_ok!(<Balances as ReservableCurrency<_>>::reserve(&1, 2));
+
+		let call =
+			Box::new(RuntimeCall::ReentrancyMock(reentrancy_mock::Call::cancel_on_execute {}));
+		let call_weight = call.get_dispatch_info().call_weight;
+		let hash = blake2_256(&call.encode());
+		assert_ok!(Multisig::as_multi(
+			RuntimeOrigin::signed(1),
+			2,
+			vec![2, 3],
+			None,
+			call.clone(),
+			Weight::zero()
+		));
+		assert_eq!(Balances::reserved_balance(1), 5);
+
+		// The executed call tries to cancel the very multisig operation that executes it.
+		reentrancy_mock::Target::<Test>::put((1, 2, vec![2, 3], now(), hash));
+		assert_ok!(Multisig::as_multi(
+			RuntimeOrigin::signed(2),
+			2,
+			vec![1, 3],
+			Some(now()),
+			call,
+			call_weight
+		));
+
+		System::assert_last_event(
+			pallet_multisig::Event::MultisigExecuted {
+				approving: 2,
+				timepoint: now(),
+				multisig: multi,
+				call_hash: hash,
+				result: Err(Error::<Test>::NotFound.into()),
+			}
+			.into(),
+		);
+		assert!(!Multisigs::<Test>::contains_key(multi, hash));
+		assert_eq!(Balances::reserved_balance(1), 2);
+		assert_eq!(Balances::free_balance(1), 8);
 	});
 }

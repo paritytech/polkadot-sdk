@@ -23,7 +23,6 @@ use crate::{
 use frame_support_procedural_tools::get_doc_literals;
 use syn::{spanned::Spanned, Ident};
 
-///
 /// * Add __Ignore variant on Event
 /// * Impl various trait on Event including metadata
 /// * if deposit_event is defined, implement deposit_event on module.
@@ -56,7 +55,7 @@ pub fn expand_event(def: &mut Def) -> proc_macro2::TokenStream {
 				#[doc(hidden)]
 				pub use #macro_ident as is_event_part_defined;
 			}
-		}
+		};
 	};
 
 	let event_where_clause = &event.where_clause;
@@ -98,7 +97,6 @@ pub fn expand_event(def: &mut Def) -> proc_macro2::TokenStream {
 
 	let deprecation = match crate::deprecation::get_deprecation_enum(
 		&quote::quote! {#frame_support},
-		&event.attrs,
 		event_item.variants.iter().enumerate().map(|(index, item)| {
 			let index = crate::deprecation::variant_index_for_deprecation(index as u8, item);
 

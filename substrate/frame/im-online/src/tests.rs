@@ -21,12 +21,15 @@
 
 use super::*;
 use crate::mock::*;
-use frame_support::{assert_noop, dispatch};
+use frame_support::{assert_noop, dispatch, traits::Authorize};
 use sp_core::offchain::{
 	testing::{TestOffchainExt, TestTransactionPoolExt},
 	OffchainDbExt, OffchainWorkerExt, TransactionPoolExt,
 };
-use sp_runtime::testing::UintAuthorityId;
+use sp_runtime::{
+	testing::UintAuthorityId,
+	transaction_validity::{InvalidTransaction, TransactionSource, TransactionValidityError},
+};
 
 #[test]
 fn test_unresponsiveness_slash_fraction() {
@@ -54,7 +57,7 @@ fn test_unresponsiveness_slash_fraction() {
 
 #[test]
 fn should_report_offline_validators() {
-	new_test_ext().execute_with(|| {
+	build_and_execute(|| {
 		// given
 		let block = 1;
 		System::set_block_number(block);
@@ -120,21 +123,29 @@ fn heartbeat(
 	};
 	let signature = id.sign(&heartbeat.encode()).unwrap();
 
-	ImOnline::pre_dispatch(&crate::Call::heartbeat {
-		heartbeat: heartbeat.clone(),
-		signature: signature.clone(),
-	})
-	.map_err(|e| match e {
-		TransactionValidityError::Invalid(InvalidTransaction::Custom(INVALID_VALIDATORS_LEN)) =>
-			"invalid validators len",
-		e @ _ => <&'static str>::from(e),
-	})?;
-	ImOnline::heartbeat(RuntimeOrigin::none(), heartbeat, signature)
+	let call: RuntimeCall =
+		crate::Call::heartbeat { heartbeat: heartbeat.clone(), signature: signature.clone() }
+			.into();
+
+	call.authorize(TransactionSource::External)
+		.expect("heartbeat call should have authorize logic")
+		.map_err(|e| match e {
+			TransactionValidityError::Invalid(InvalidTransaction::Custom(
+				INVALID_VALIDATORS_LEN,
+			)) => "invalid validators len",
+			e @ _ => <&'static str>::from(e),
+		})?;
+
+	ImOnline::heartbeat(
+		RuntimeOrigin::from(frame_system::RawOrigin::Authorized),
+		heartbeat,
+		signature,
+	)
 }
 
 #[test]
 fn should_mark_online_validator_when_heartbeat_is_received() {
-	new_test_ext().execute_with(|| {
+	build_and_execute(|| {
 		advance_session();
 		// given
 		Validators::mutate(|l| *l = Some(vec![1, 2, 3, 4, 5, 6]));
@@ -169,7 +180,7 @@ fn should_mark_online_validator_when_heartbeat_is_received() {
 
 #[test]
 fn late_heartbeat_and_invalid_keys_len_should_fail() {
-	new_test_ext().execute_with(|| {
+	build_and_execute(|| {
 		advance_session();
 		// given
 		Validators::mutate(|l| *l = Some(vec![1, 2, 3, 4, 5, 6]));
@@ -226,8 +237,9 @@ fn should_generate_heartbeats() {
 		// check stuff about the transaction.
 		let ex: Extrinsic = Decode::decode(&mut &*transaction).unwrap();
 		let heartbeat = match ex.function {
-			crate::mock::RuntimeCall::ImOnline(crate::Call::heartbeat { heartbeat, .. }) =>
-				heartbeat,
+			crate::mock::RuntimeCall::ImOnline(crate::Call::heartbeat { heartbeat, .. }) => {
+				heartbeat
+			},
 			e => panic!("Unexpected call: {:?}", e),
 		};
 
@@ -245,7 +257,7 @@ fn should_generate_heartbeats() {
 
 #[test]
 fn should_cleanup_received_heartbeats_on_session_end() {
-	new_test_ext().execute_with(|| {
+	build_and_execute(|| {
 		advance_session();
 
 		Validators::mutate(|l| *l = Some(vec![1, 2, 3]));
@@ -276,7 +288,7 @@ fn should_cleanup_received_heartbeats_on_session_end() {
 fn should_mark_online_validator_when_block_is_authored() {
 	use pallet_authorship::EventHandler;
 
-	new_test_ext().execute_with(|| {
+	build_and_execute(|| {
 		advance_session();
 		// given
 		Validators::mutate(|l| *l = Some(vec![1, 2, 3, 4, 5, 6]));
@@ -340,8 +352,9 @@ fn should_not_send_a_report_if_already_online() {
 		// check stuff about the transaction.
 		let ex: Extrinsic = Decode::decode(&mut &*transaction).unwrap();
 		let heartbeat = match ex.function {
-			crate::mock::RuntimeCall::ImOnline(crate::Call::heartbeat { heartbeat, .. }) =>
-				heartbeat,
+			crate::mock::RuntimeCall::ImOnline(crate::Call::heartbeat { heartbeat, .. }) => {
+				heartbeat
+			},
 			e => panic!("Unexpected call: {:?}", e),
 		};
 
@@ -349,6 +362,8 @@ fn should_not_send_a_report_if_already_online() {
 			heartbeat,
 			Heartbeat { block_number: 4, session_index: 2, authority_index: 0, validators_len: 3 }
 		);
+
+		ImOnline::do_try_state().expect("All invariants must hold after a test");
 	});
 }
 

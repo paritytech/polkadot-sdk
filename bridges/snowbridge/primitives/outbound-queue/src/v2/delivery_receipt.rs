@@ -4,7 +4,7 @@ use crate::Log;
 use alloy_core::{primitives::B256, sol, sol_types::SolEvent};
 use codec::Decode;
 use frame_support::pallet_prelude::{Encode, TypeInfo};
-use sp_core::{RuntimeDebug, H160, H256};
+use sp_core::{H160, H256};
 use sp_std::prelude::*;
 
 sol! {
@@ -12,7 +12,7 @@ sol! {
 }
 
 /// Delivery receipt
-#[derive(Clone, RuntimeDebug)]
+#[derive(Clone, Debug)]
 pub struct DeliveryReceipt {
 	/// The address of the outbound queue on Ethereum that emitted this message as an event log
 	pub gateway: H160,
@@ -38,7 +38,7 @@ impl TryFrom<&Log> for DeliveryReceipt {
 	fn try_from(log: &Log) -> Result<Self, Self::Error> {
 		let topics: Vec<B256> = log.topics.iter().map(|x| B256::from_slice(x.as_ref())).collect();
 
-		let event = InboundMessageDispatched::decode_raw_log(topics, &log.data, true)
+		let event = InboundMessageDispatched::decode_raw_log_validate(topics, &log.data)
 			.map_err(|_| DeliveryReceiptDecodeError::DecodeLogFailed)?;
 
 		Ok(Self {

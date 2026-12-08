@@ -3,28 +3,25 @@
 //! Converts messages from Solidity ABI-encoding to XCM
 
 use super::{message::*, traits::*};
-use crate::{v2::LOG_TARGET, CallIndex, EthereumLocationsConverterFor};
-use codec::{Decode, DecodeLimit, Encode};
+use crate::{v2::LOG_TARGET, CallIndex};
+use codec::{Decode, Encode};
 use core::marker::PhantomData;
 use frame_support::ensure;
-use snowbridge_core::TokenId;
-use sp_core::{Get, RuntimeDebug, H160};
+use snowbridge_core::{ParaId, TokenId};
+use sp_core::{Get, H160};
 use sp_io::hashing::blake2_256;
-use sp_runtime::{traits::MaybeEquivalence, MultiAddress};
+use sp_runtime::{traits::MaybeConvert, MultiAddress};
 use sp_std::prelude::*;
-use xcm::{
-	prelude::{Junction::*, *},
-	MAX_XCM_DECODE_DEPTH,
-};
-
-const MINIMUM_DEPOSIT: u128 = 1;
+use xcm::prelude::{Junction::*, *};
+use xcm_builder::ExternalConsensusLocationsConverterFor;
+use xcm_executor::traits::ConvertLocation;
 
 /// Topic prefix used for generating unique identifiers for messages
 const INBOUND_QUEUE_TOPIC_PREFIX: &str = "SnowbridgeInboundQueueV2";
 
 /// Representation of an intermediate parsed message, before final
 /// conversion to XCM.
-#[derive(Clone, RuntimeDebug, Encode)]
+#[derive(Clone, Debug, Encode)]
 pub struct PreparedMessage {
 	/// Ethereum account that initiated this messaging operation
 	pub origin: H160,
@@ -39,64 +36,86 @@ pub struct PreparedMessage {
 }
 
 /// An asset transfer instruction
-#[derive(Clone, RuntimeDebug, Encode)]
+#[derive(Clone, Debug, Encode)]
 pub enum AssetTransfer {
 	ReserveDeposit(Asset),
 	ReserveWithdraw(Asset),
 }
 
+#[derive(Clone, Debug, Encode)]
+pub struct CreateAssetCallInfo {
+	pub create_call: CallIndex,
+	pub deposit: u128,
+	pub min_balance: u128,
+	pub set_reserves_call: CallIndex,
+}
+
+pub struct AssetHubUniversal<LocalNetwork, AssetHubParaId>(
+	PhantomData<(LocalNetwork, AssetHubParaId)>,
+);
+impl<LocalNetwork, AssetHubParaId> Get<InteriorLocation>
+	for AssetHubUniversal<LocalNetwork, AssetHubParaId>
+where
+	LocalNetwork: Get<NetworkId>,
+	AssetHubParaId: Get<ParaId>,
+{
+	fn get() -> InteriorLocation {
+		[GlobalConsensus(LocalNetwork::get()), Parachain(AssetHubParaId::get().into())].into()
+	}
+}
+
 /// Concrete implementation of `ConvertMessage`
 pub struct MessageToXcm<
 	CreateAssetCall,
-	CreateAssetDeposit,
 	EthereumNetwork,
-	InboundQueueLocation,
-	ConvertAssetId,
+	LocalNetwork,
 	GatewayProxyAddress,
-	EthereumUniversalLocation,
-	GlobalAssetHubLocation,
+	InboundQueueLocation,
+	AssetHubParaId,
+	ConvertAssetId,
+	AccountId,
 > {
 	_phantom: PhantomData<(
 		CreateAssetCall,
-		CreateAssetDeposit,
 		EthereumNetwork,
-		InboundQueueLocation,
-		ConvertAssetId,
+		LocalNetwork,
 		GatewayProxyAddress,
-		EthereumUniversalLocation,
-		GlobalAssetHubLocation,
+		InboundQueueLocation,
+		AssetHubParaId,
+		ConvertAssetId,
+		AccountId,
 	)>,
 }
 
 impl<
 		CreateAssetCall,
-		CreateAssetDeposit,
 		EthereumNetwork,
-		InboundQueueLocation,
-		ConvertAssetId,
+		LocalNetwork,
 		GatewayProxyAddress,
-		EthereumUniversalLocation,
-		GlobalAssetHubLocation,
+		InboundQueueLocation,
+		AssetHubParaId,
+		ConvertAssetId,
+		AccountId,
 	>
 	MessageToXcm<
 		CreateAssetCall,
-		CreateAssetDeposit,
 		EthereumNetwork,
-		InboundQueueLocation,
-		ConvertAssetId,
+		LocalNetwork,
 		GatewayProxyAddress,
-		EthereumUniversalLocation,
-		GlobalAssetHubLocation,
+		InboundQueueLocation,
+		AssetHubParaId,
+		ConvertAssetId,
+		AccountId,
 	>
 where
-	CreateAssetCall: Get<CallIndex>,
-	CreateAssetDeposit: Get<u128>,
+	CreateAssetCall: Get<CreateAssetCallInfo>,
 	EthereumNetwork: Get<NetworkId>,
-	InboundQueueLocation: Get<InteriorLocation>,
-	ConvertAssetId: MaybeEquivalence<TokenId, Location>,
+	LocalNetwork: Get<NetworkId>,
 	GatewayProxyAddress: Get<H160>,
-	EthereumUniversalLocation: Get<InteriorLocation>,
-	GlobalAssetHubLocation: Get<Location>,
+	InboundQueueLocation: Get<InteriorLocation>,
+	AssetHubParaId: Get<ParaId>,
+	ConvertAssetId: MaybeConvert<TokenId, Location>,
+	AccountId: Into<[u8; 32]> + From<[u8; 32]> + Clone,
 {
 	/// Parse the message into an intermediate form, with all fields decoded
 	/// and prepared.
@@ -110,11 +129,19 @@ where
 			// Get the claimer from the message,
 			.and_then(|claimer_bytes| Location::decode(&mut claimer_bytes.as_ref()).ok())
 			// or use the Snowbridge sovereign on AH as the fallback claimer.
-			.unwrap_or_else(|| Location::new(0, [AccountId32 { network: None, id: bridge_owner }]));
+			.unwrap_or_else(|| {
+				Location::new(
+					0,
+					[AccountId32 {
+						network: Some(LocalNetwork::get()),
+						id: bridge_owner.clone().into(),
+					}],
+				)
+			});
 
-		let mut remote_xcm: Xcm<()> = match &message.xcm {
-			XcmPayload::Raw(raw) => Self::decode_raw_xcm(raw),
-			XcmPayload::CreateAsset { token, network } => Self::make_create_asset_xcm(
+		let mut remote_xcm: Xcm<()> = match &message.payload {
+			Payload::Raw(raw) => Self::decode_raw_xcm(raw),
+			Payload::CreateAsset { token, network } => Self::make_create_asset_xcm(
 				token,
 				*network,
 				message.value,
@@ -149,15 +176,21 @@ where
 					assets.push(AssetTransfer::ReserveDeposit(asset));
 				},
 				EthereumAsset::ForeignTokenERC20 { token_id, value } => {
-					let asset_loc = ConvertAssetId::convert(&token_id)
+					let asset_location = ConvertAssetId::maybe_convert(*token_id)
 						.ok_or(ConvertMessageError::InvalidAsset)?;
-					let reanchored_asset_loc = asset_loc
-						.reanchored(
-							&GlobalAssetHubLocation::get(),
-							&EthereumUniversalLocation::get(),
-						)
+					let asset_hub_from_ethereum: Location = Location::new(
+						1,
+						[
+							GlobalConsensus(LocalNetwork::get()),
+							Parachain(AssetHubParaId::get().into()),
+						],
+					);
+					let ethereum_universal: InteriorLocation =
+						[GlobalConsensus(EthereumNetwork::get())].into();
+					let reanchored_asset_location = asset_location
+						.reanchored(&asset_hub_from_ethereum, &ethereum_universal)
 						.map_err(|_| ConvertMessageError::CannotReanchor)?;
-					let asset: Asset = (reanchored_asset_loc, *value).into();
+					let asset: Asset = (reanchored_asset_location, *value).into();
 					assets.push(AssetTransfer::ReserveWithdraw(asset));
 				},
 			}
@@ -180,14 +213,16 @@ where
 		Ok(prepared_message)
 	}
 
-	/// Get the bridge owner account ID from the current Ethereum network chain ID.
-	/// Returns an error if the network is not Ethereum.
-	fn bridge_owner() -> Result<[u8; 32], ConvertMessageError> {
-		let chain_id = match EthereumNetwork::get() {
-			NetworkId::Ethereum { chain_id } => chain_id,
-			_ => return Err(ConvertMessageError::InvalidNetwork),
-		};
-		Ok(EthereumLocationsConverterFor::<[u8; 32]>::from_chain_id(&chain_id))
+	/// Get sovereign account of Ethereum on Asset Hub.
+	fn bridge_owner() -> Result<AccountId, ConvertMessageError> {
+		let account =
+			ExternalConsensusLocationsConverterFor::<
+				AssetHubUniversal<LocalNetwork, AssetHubParaId>,
+				AccountId,
+			>::convert_location(&Location::new(2, [GlobalConsensus(EthereumNetwork::get())]))
+			.ok_or(ConvertMessageError::CannotReanchor)?;
+
+		Ok(account)
 	}
 
 	/// Construct the remote XCM needed to create a new asset in the `ForeignAssets` pallet
@@ -196,16 +231,18 @@ where
 		token: &H160,
 		network: super::message::Network,
 		eth_value: u128,
-		bridge_owner: [u8; 32],
+		bridge_owner: AccountId,
 		claimer: Location,
 	) -> Result<Xcm<()>, ConvertMessageError> {
 		let dot_asset = Location::new(1, Here);
-		let dot_fee: xcm::prelude::Asset = (dot_asset, CreateAssetDeposit::get()).into();
+		let dot_fee: xcm::prelude::Asset = (dot_asset, CreateAssetCall::get().deposit).into();
 
 		let eth_asset: xcm::prelude::Asset =
 			(Location::new(2, [GlobalConsensus(EthereumNetwork::get())]), eth_value).into();
 
-		let create_call_index: [u8; 2] = CreateAssetCall::get();
+		let create_call_index: [u8; 2] = CreateAssetCall::get().create_call;
+		let create_min_blance: u128 = CreateAssetCall::get().min_balance;
+		let set_reserves_call_index: [u8; 2] = CreateAssetCall::get().set_reserves_call;
 
 		let asset_id = Location::new(
 			2,
@@ -218,6 +255,8 @@ where
 		match network {
 			super::message::Network::Polkadot => Ok(Self::make_create_asset_xcm_for_polkadot(
 				create_call_index,
+				set_reserves_call_index,
+				create_min_blance,
 				asset_id,
 				bridge_owner,
 				dot_fee,
@@ -230,12 +269,19 @@ where
 	/// Construct the asset creation XCM for the Polkdot network.
 	fn make_create_asset_xcm_for_polkadot(
 		create_call_index: [u8; 2],
+		set_reserves_call_index: [u8; 2],
+		create_min_blance: u128,
 		asset_id: Location,
-		bridge_owner: [u8; 32],
+		bridge_owner: AccountId,
 		dot_fee_asset: xcm::prelude::Asset,
 		eth_asset: xcm::prelude::Asset,
 		claimer: Location,
 	) -> Xcm<()> {
+		let bridge_owner_bytes: [u8; 32] = bridge_owner.into();
+		let reserve_data = assets_common::local_and_foreign_assets::ForeignAssetReserveData {
+			reserve: Location::new(2, [GlobalConsensus(EthereumNetwork::get())]),
+			teleportable: false,
+		};
 		vec![
 			// Exchange eth for dot to pay the asset creation deposit.
 			ExchangeAsset {
@@ -245,7 +291,10 @@ where
 			},
 			// Deposit the dot deposit into the bridge sovereign account (where the asset
 			// creation fee will be deducted from).
-			DepositAsset { assets: dot_fee_asset.clone().into(), beneficiary: bridge_owner.into() },
+			DepositAsset {
+				assets: dot_fee_asset.clone().into(),
+				beneficiary: bridge_owner_bytes.into(),
+			},
 			// Call to create the asset.
 			Transact {
 				origin_kind: OriginKind::Xcm,
@@ -253,11 +302,17 @@ where
 				call: (
 					create_call_index,
 					asset_id.clone(),
-					MultiAddress::<[u8; 32], ()>::Id(bridge_owner.into()),
-					MINIMUM_DEPOSIT,
+					MultiAddress::<[u8; 32], ()>::Id(bridge_owner_bytes.into()),
+					create_min_blance,
 				)
 					.encode()
 					.into(),
+			},
+			// Call to set Ethereum as the asset's reserve.
+			Transact {
+				origin_kind: OriginKind::Xcm,
+				fallback_max_weight: None,
+				call: (set_reserves_call_index, asset_id, vec![reserve_data]).encode().into(),
 			},
 			RefundSurplus,
 			// Deposit leftover funds to Snowbridge sovereign
@@ -273,7 +328,7 @@ where
 	fn decode_raw_xcm(raw: &[u8]) -> Xcm<()> {
 		let mut data = raw;
 		if let Ok(versioned_xcm) =
-			VersionedXcm::<()>::decode_with_depth_limit(MAX_XCM_DECODE_DEPTH, &mut data)
+			VersionedXcm::<()>::decode_all_with_mem_and_depth_limit(&mut data)
 		{
 			if let Ok(decoded_xcm) = versioned_xcm.try_into() {
 				return decoded_xcm;
@@ -285,39 +340,39 @@ where
 }
 
 impl<
-		CreateAssetCall,
-		CreateAssetDeposit,
+		CreateAsset,
 		EthereumNetwork,
-		InboundQueueLocation,
-		ConvertAssetId,
+		LocalNetwork,
 		GatewayProxyAddress,
-		EthereumUniversalLocation,
-		GlobalAssetHubLocation,
+		InboundQueueLocation,
+		AssetHubParaId,
+		ConvertAssetId,
+		AccountId,
 	> ConvertMessage
 	for MessageToXcm<
-		CreateAssetCall,
-		CreateAssetDeposit,
+		CreateAsset,
 		EthereumNetwork,
-		InboundQueueLocation,
-		ConvertAssetId,
+		LocalNetwork,
 		GatewayProxyAddress,
-		EthereumUniversalLocation,
-		GlobalAssetHubLocation,
+		InboundQueueLocation,
+		AssetHubParaId,
+		ConvertAssetId,
+		AccountId,
 	>
 where
-	CreateAssetCall: Get<CallIndex>,
-	CreateAssetDeposit: Get<u128>,
+	CreateAsset: Get<CreateAssetCallInfo>,
 	EthereumNetwork: Get<NetworkId>,
-	InboundQueueLocation: Get<InteriorLocation>,
-	ConvertAssetId: MaybeEquivalence<TokenId, Location>,
+	LocalNetwork: Get<NetworkId>,
 	GatewayProxyAddress: Get<H160>,
-	EthereumUniversalLocation: Get<InteriorLocation>,
-	GlobalAssetHubLocation: Get<Location>,
+	InboundQueueLocation: Get<InteriorLocation>,
+	AssetHubParaId: Get<ParaId>,
+	ConvertAssetId: MaybeConvert<TokenId, Location>,
+	AccountId: Into<[u8; 32]> + From<[u8; 32]> + Clone,
 {
 	fn convert(message: Message) -> Result<Xcm<()>, ConvertMessageError> {
 		let message = Self::prepare(message)?;
 
-		log::trace!(target: LOG_TARGET, "prepared message: {:?}", message);
+		tracing::trace!(target: LOG_TARGET, ?message, "prepared message");
 
 		let mut instructions = vec![
 			DescendOrigin(InboundQueueLocation::get()),
@@ -376,62 +431,61 @@ mod tests {
 	use frame_support::{assert_err, assert_ok, parameter_types};
 	use hex_literal::hex;
 	use snowbridge_core::TokenId;
+	use snowbridge_test_utils::mock_converter::{
+		add_location_override, reanchor_to_ethereum, LocationIdConvert,
+	};
 	use sp_core::{H160, H256};
-	use sp_runtime::traits::MaybeEquivalence;
-	use xcm::opaque::latest::WESTEND_GENESIS_HASH;
 	const GATEWAY_ADDRESS: [u8; 20] = hex!["eda338e4dc46038493b885327842fd3e301cab39"];
 
 	parameter_types! {
-		pub const EthereumNetwork: xcm::v5::NetworkId = xcm::v5::NetworkId::Ethereum { chain_id: 11155111 };
+		pub const EthereumNetwork: NetworkId = NetworkId::Ethereum { chain_id: 1 };
+		pub const LocalNetwork: NetworkId = NetworkId::Polkadot;
 		pub const GatewayAddress: H160 = H160(GATEWAY_ADDRESS);
 		pub InboundQueueLocation: InteriorLocation = [PalletInstance(84)].into();
-		pub UniversalLocation: InteriorLocation =
-			[GlobalConsensus(ByGenesis(WESTEND_GENESIS_HASH)), Parachain(1002)].into();
-		pub AssetHubFromEthereum: Location = Location::new(1,[GlobalConsensus(ByGenesis(WESTEND_GENESIS_HASH)),Parachain(1000)]);
-		pub const CreateAssetCall: [u8;2] = [53, 0];
+		pub EthereumUniversalLocation: InteriorLocation =
+			[GlobalConsensus(EthereumNetwork::get())].into();
+		pub AssetHubParaId: ParaId = 1000.into();
+		pub const CreateAssetCallIndex: [u8;2] = [53, 0];
+		pub const SetReservesCallIndex: [u8;2] = [53, 33];
 		pub const CreateAssetDeposit: u128 = 10_000_000_000u128;
-	}
-
-	pub struct MockTokenIdConvert;
-	impl MaybeEquivalence<TokenId, Location> for MockTokenIdConvert {
-		fn convert(_id: &TokenId) -> Option<Location> {
-			Some(Location::parent())
-		}
-		fn convert_back(_loc: &Location) -> Option<TokenId> {
-			None
-		}
+		pub const CreateAssetMinBalance: u128 = 1;
+		pub EthereumLocation: Location = Location::new(2,EthereumUniversalLocation::get());
+		pub BridgeHubContext: InteriorLocation = [GlobalConsensus(Polkadot),Parachain(1002)].into();
+		pub CreateAssetCall: CreateAssetCallInfo = CreateAssetCallInfo {
+			create_call: CreateAssetCallIndex::get(),
+			deposit: CreateAssetDeposit::get(),
+			min_balance: CreateAssetMinBalance::get(),
+			set_reserves_call: SetReservesCallIndex::get(),
+		};
 	}
 
 	pub struct MockFailedTokenConvert;
-	impl MaybeEquivalence<TokenId, Location> for MockFailedTokenConvert {
-		fn convert(_id: &TokenId) -> Option<Location> {
-			None
-		}
-		fn convert_back(_loc: &Location) -> Option<TokenId> {
+	impl MaybeConvert<TokenId, Location> for MockFailedTokenConvert {
+		fn maybe_convert(_id: TokenId) -> Option<Location> {
 			None
 		}
 	}
 
 	type Converter = MessageToXcm<
 		CreateAssetCall,
-		CreateAssetDeposit,
 		EthereumNetwork,
-		InboundQueueLocation,
-		MockTokenIdConvert,
+		LocalNetwork,
 		GatewayAddress,
-		UniversalLocation,
-		AssetHubFromEthereum,
+		InboundQueueLocation,
+		AssetHubParaId,
+		LocationIdConvert,
+		[u8; 32],
 	>;
 
 	type ConverterFailing = MessageToXcm<
 		CreateAssetCall,
-		CreateAssetDeposit,
 		EthereumNetwork,
-		InboundQueueLocation,
-		MockFailedTokenConvert,
+		LocalNetwork,
 		GatewayAddress,
-		UniversalLocation,
-		AssetHubFromEthereum,
+		InboundQueueLocation,
+		AssetHubParaId,
+		MockFailedTokenConvert,
+		[u8; 32],
 	>;
 
 	#[test]
@@ -439,8 +493,13 @@ mod tests {
 		sp_io::TestExternalities::default().execute_with(|| {
 			let origin: H160 = hex!("29e3b139f4393adda86303fcdaa35f60bb7092bf").into();
 			let native_token_id: H160 = hex!("5615deb798bb3e4dfa0139dfa1b3d433cc23b72f").into();
-			let foreign_token_id: H256 =
-				hex!("37a6c666da38711a963d938eafdd09314fd3f95a96a3baffb55f26560f4ecdd8").into();
+			let dot_location = Location::parent();
+			let (foreign_token_id, _) = reanchor_to_ethereum(
+				dot_location.clone(),
+				EthereumLocation::get(),
+				BridgeHubContext::get(),
+			);
+			add_location_override(dot_location, EthereumLocation::get(), BridgeHubContext::get());
 			let beneficiary: Location =
 				hex!("908783d8cd24c9e02cee1d26ab9c46d458621ad0150b626c536a40b9df3f09c6").into();
 			let token_value = 3_000_000_000_000u128;
@@ -466,7 +525,7 @@ mod tests {
 				nonce: 0,
 				origin,
 				assets,
-				xcm: XcmPayload::Raw(versioned_xcm.encode()),
+				payload: Payload::Raw(versioned_xcm.encode()),
 				claimer,
 				value,
 				execution_fee,
@@ -544,7 +603,7 @@ mod tests {
 				}
 				if let WithdrawAsset(ref withdraw_assets) = instruction {
 					withdraw_assets_found += 1;
-					let token_asset = Location::new(2, Here);
+					let token_asset = Location::new(1, Here);
 					let token: Asset = (token_asset, token_value).into();
 					let token_assets: Assets = token.into();
 					assert_eq!(token_assets, withdraw_assets.clone());
@@ -579,17 +638,13 @@ mod tests {
 	fn test_message_with_gateway_origin_does_not_descend_origin_into_sender() {
 		let origin: H160 = GatewayAddress::get();
 		let native_token_id: H160 = hex!("5615deb798bb3e4dfa0139dfa1b3d433cc23b72f").into();
-		let foreign_token_id: H256 =
-			hex!("37a6c666da38711a963d938eafdd09314fd3f95a96a3baffb55f26560f4ecdd8").into();
 		let beneficiary =
 			hex!("908783d8cd24c9e02cee1d26ab9c46d458621ad0150b626c536a40b9df3f09c6").into();
 		let message_id: H256 =
 			hex!("8b69c7e376e28114618e829a7ec768dbda28357d359ba417a3bd79b11215059d").into();
 		let token_value = 3_000_000_000_000u128;
-		let assets = vec![
-			EthereumAsset::NativeTokenERC20 { token_id: native_token_id, value: token_value },
-			EthereumAsset::ForeignTokenERC20 { token_id: foreign_token_id, value: token_value },
-		];
+		let assets =
+			vec![EthereumAsset::NativeTokenERC20 { token_id: native_token_id, value: token_value }];
 		let instructions = vec![
 			DepositAsset { assets: Wild(AllCounted(1).into()), beneficiary },
 			SetTopic(message_id.into()),
@@ -607,7 +662,7 @@ mod tests {
 			nonce: 0,
 			origin,
 			assets,
-			xcm: XcmPayload::Raw(versioned_xcm.encode()),
+			payload: Payload::Raw(versioned_xcm.encode()),
 			claimer,
 			value,
 			execution_fee,
@@ -659,7 +714,7 @@ mod tests {
 			nonce: 0,
 			origin,
 			assets,
-			xcm: XcmPayload::Raw(versioned_xcm.encode()),
+			payload: Payload::Raw(versioned_xcm.encode()),
 			claimer,
 			value,
 			execution_fee,
@@ -673,12 +728,14 @@ mod tests {
 	fn test_invalid_claimer() {
 		sp_io::TestExternalities::default().execute_with(|| {
 			let origin: H160 = hex!("29e3b139f4393adda86303fcdaa35f60bb7092bf").into();
-			let token_id: H256 =
-				hex!("37a6c666da38711a963d938eafdd09314fd3f95a96a3baffb55f26560f4ecdd8").into();
+			let native_token_id: H160 = hex!("5615deb798bb3e4dfa0139dfa1b3d433cc23b72f").into();
 			let beneficiary =
 				hex!("908783d8cd24c9e02cee1d26ab9c46d458621ad0150b626c536a40b9df3f09c6").into();
 			let token_value = 3_000_000_000_000u128;
-			let assets = vec![EthereumAsset::ForeignTokenERC20 { token_id, value: token_value }];
+			let assets = vec![EthereumAsset::NativeTokenERC20 {
+				token_id: native_token_id,
+				value: token_value,
+			}];
 			let instructions =
 				vec![DepositAsset { assets: Wild(AllCounted(1).into()), beneficiary }];
 			let xcm: Xcm<()> = instructions.into();
@@ -694,7 +751,7 @@ mod tests {
 				nonce: 0,
 				origin,
 				assets,
-				xcm: XcmPayload::Raw(versioned_xcm.encode()),
+				payload: Payload::Raw(versioned_xcm.encode()),
 				claimer,
 				value,
 				execution_fee,
@@ -725,15 +782,85 @@ mod tests {
 			}
 
 			// actual claimer should default to Snowbridge sovereign account
-			let chain_id = match EthereumNetwork::get() {
-				NetworkId::Ethereum { chain_id } => chain_id,
-				_ => 0,
-			};
-			let bridge_owner = EthereumLocationsConverterFor::<[u8; 32]>::from_chain_id(&chain_id);
+			// pinned to the local network, so the location remains unambiguous if
+			// it is reanchored or forwarded across consensus systems.
+			let bridge_owner = ExternalConsensusLocationsConverterFor::<
+				AssetHubUniversal<LocalNetwork, AssetHubParaId>,
+				[u8; 32],
+			>::convert_location(&Location::new(
+				2,
+				[GlobalConsensus(EthereumNetwork::get())],
+			))
+			.unwrap();
 			assert_eq!(
 				actual_claimer,
-				Some(Location::new(0, [AccountId32 { network: None, id: bridge_owner }]))
+				Some(Location::new(
+					0,
+					[AccountId32 { network: Some(LocalNetwork::get()), id: bridge_owner }]
+				))
 			);
+		});
+	}
+
+	#[test]
+	fn test_missing_claimer_defaults_to_bridge_owner_on_local_network() {
+		sp_io::TestExternalities::default().execute_with(|| {
+			let origin: H160 = hex!("29e3b139f4393adda86303fcdaa35f60bb7092bf").into();
+			let native_token_id: H160 = hex!("5615deb798bb3e4dfa0139dfa1b3d433cc23b72f").into();
+			let beneficiary =
+				hex!("908783d8cd24c9e02cee1d26ab9c46d458621ad0150b626c536a40b9df3f09c6").into();
+			let token_value = 3_000_000_000_000u128;
+			let assets = vec![EthereumAsset::NativeTokenERC20 {
+				token_id: native_token_id,
+				value: token_value,
+			}];
+			let instructions =
+				vec![DepositAsset { assets: Wild(AllCounted(1).into()), beneficiary }];
+			let xcm: Xcm<()> = instructions.into();
+			let versioned_xcm = VersionedXcm::V5(xcm);
+
+			let message = Message {
+				gateway: H160::zero(),
+				nonce: 0,
+				origin,
+				assets,
+				payload: Payload::Raw(versioned_xcm.encode()),
+				// No claimer supplied — fallback path should be used.
+				claimer: None,
+				value: 6_000_000_000_000u128,
+				execution_fee: 1_000_000_000_000u128,
+				relayer_fee: 5_000_000_000_000u128,
+			};
+
+			let xcm = Converter::convert(message).expect("conversion succeeds");
+
+			let bridge_owner = ExternalConsensusLocationsConverterFor::<
+				AssetHubUniversal<LocalNetwork, AssetHubParaId>,
+				[u8; 32],
+			>::convert_location(&Location::new(
+				2,
+				[GlobalConsensus(EthereumNetwork::get())],
+			))
+			.unwrap();
+			let expected_claimer = Location::new(
+				0,
+				[AccountId32 { network: Some(LocalNetwork::get()), id: bridge_owner }],
+			);
+
+			let claimer = xcm
+				.into_iter()
+				.find_map(|instruction| match instruction {
+					SetHints { hints } => hints
+						.into_iter()
+						.map(|hint| match hint {
+							AssetClaimer { location } => location,
+						})
+						.next(),
+					_ => None,
+				})
+				.expect("AssetClaimer hint should be present");
+
+			assert_eq!(claimer, expected_claimer);
 		});
 	}
 
@@ -741,10 +868,12 @@ mod tests {
 	fn test_invalid_xcm() {
 		sp_io::TestExternalities::default().execute_with(|| {
 			let origin: H160 = hex!("29e3b139f4393adda86303fcdaa35f60bb7092bf").into();
-			let token_id: H256 =
-				hex!("37a6c666da38711a963d938eafdd09314fd3f95a96a3baffb55f26560f4ecdd8").into();
+			let native_token_id: H160 = hex!("5615deb798bb3e4dfa0139dfa1b3d433cc23b72f").into();
 			let token_value = 3_000_000_000_000u128;
-			let assets = vec![EthereumAsset::ForeignTokenERC20 { token_id, value: token_value }];
+			let assets = vec![EthereumAsset::NativeTokenERC20 {
+				token_id: native_token_id,
+				value: token_value,
+			}];
 			// invalid xcm
 			let versioned_xcm = hex!("8b69c7e376e28114618e829a7ec7").to_vec();
 			let claimer_account = AccountId32 { network: None, id: H256::random().into() };
@@ -758,7 +887,7 @@ mod tests {
 				nonce: 0,
 				origin,
 				assets,
-				xcm: XcmPayload::Raw(versioned_xcm),
+				payload: Payload::Raw(versioned_xcm),
 				claimer: Some(claimer.encode()),
 				value,
 				execution_fee,
@@ -794,7 +923,7 @@ mod tests {
 				nonce: 0,
 				origin,
 				assets: vec![],
-				xcm: XcmPayload::Raw(versioned_xcm.encode()),
+				payload: Payload::Raw(versioned_xcm.encode()),
 				claimer: None,
 				value,
 				execution_fee,
@@ -831,7 +960,7 @@ mod tests {
 				nonce: 0,
 				origin,
 				assets: vec![],
-				xcm: XcmPayload::Raw(vec![]),
+				payload: Payload::Raw(vec![]),
 				claimer: None,
 				value,
 				execution_fee,
@@ -872,7 +1001,7 @@ mod tests {
 				nonce: 0,
 				origin,
 				assets: vec![],
-				xcm: XcmPayload::Raw(versioned_xcm.encode()),
+				payload: Payload::Raw(versioned_xcm.encode()),
 				claimer: None,
 				value,
 				execution_fee,

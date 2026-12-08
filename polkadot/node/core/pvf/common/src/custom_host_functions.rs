@@ -14,7 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with Polkadot.  If not, see <http://www.gnu.org/licenses/>.
 
-use sp_core::{LogLevel, LogLevelFilter};
+use sp_core::{LogLevelFilter, RuntimeInterfaceLogLevel};
 use sp_externalities::{decl_extension, ExternalitiesExt};
 use sp_runtime_interface::{
 	pass_by::{PassAs, PassFatPointerAndRead, ReturnAs},
@@ -36,12 +36,12 @@ pub trait Logging {
 	/// Instead of using directly, prefer setting up `RuntimeLogger` and using `log` macros.
 	fn log(
 		&mut self,
-		level: PassAs<LogLevel, u8>,
+		level: PassAs<RuntimeInterfaceLogLevel, u8>,
 		target: PassFatPointerAndRead<&str>,
 		message: PassFatPointerAndRead<&[u8]>,
 	) {
 		if self.extension::<EnableLogging>().is_none() {
-			return
+			return;
 		}
 
 		if let Ok(message) = core::str::from_utf8(message) {

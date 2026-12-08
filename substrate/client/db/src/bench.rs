@@ -30,7 +30,8 @@ use sp_core::{
 use sp_runtime::{traits::Hash, StateVersion, Storage};
 use sp_state_machine::{
 	backend::Backend as StateBackend, BackendTransaction, ChildStorageCollection, DBValue,
-	IterArgs, StorageCollection, StorageIterator, StorageKey, StorageValue,
+	DeltaKeyOp, EstimationTrie, IterArgs, StorageCollection, StorageIterator, StorageKey,
+	StorageValue,
 };
 use sp_trie::{
 	cache::{CacheSize, SharedTrieCache},
@@ -154,7 +155,7 @@ impl<Hasher: Hash> BenchmarkingState<Hasher> {
 			proof_recorder: record_proof.then(Default::default),
 			proof_recorder_root: Cell::new(root),
 			// Enable the cache, but do not sync anything to the shared state.
-			shared_trie_cache: SharedTrieCache::new(CacheSize::new(0)),
+			shared_trie_cache: SharedTrieCache::new(CacheSize::new(0), None),
 		};
 
 		state.add_whitelist_to_tracker();
@@ -172,7 +173,7 @@ impl<Hasher: Hash> BenchmarkingState<Hasher> {
 				child_delta,
 				state_version,
 			);
-		state.genesis = transaction.clone().drain();
+		state.genesis = transaction.clone().drain().into_iter().collect();
 		state.genesis_root = root;
 		state.commit(root, transaction, Vec::new(), Vec::new())?;
 		state.record.take();
@@ -199,7 +200,7 @@ impl<Hasher: Hash> BenchmarkingState<Hasher> {
 		*self.state.borrow_mut() = Some(
 			DbStateBuilder::<Hasher>::new(storage_db, self.root.get())
 				.with_optional_recorder(self.proof_recorder.clone())
-				.with_cache(self.shared_trie_cache.local_cache())
+				.with_cache(self.shared_trie_cache.local_cache_trusted())
 				.build(),
 		);
 		Ok(())
@@ -234,14 +235,21 @@ impl KeyTracker {
 		whitelist.iter().for_each(|key| {
 			let mut whitelisted = TrackedStorageKey::new(key.key.clone());
 			whitelisted.whitelist();
-			self.main_keys.insert(key.key.clone(), whitelisted);
+			if let Some(child_trie_key) = &key.child_trie_key {
+				self.child_keys
+					.entry(child_trie_key.clone())
+					.or_default()
+					.insert(key.key.clone(), whitelisted);
+			} else {
+				self.main_keys.insert(key.key.clone(), whitelisted);
+			}
 		});
 	}
 
 	// Childtrie is identified by its storage key (i.e. `ChildInfo::storage_key`)
 	fn add_read_key(&mut self, childtrie: Option<&[u8]>, key: &[u8]) {
 		if !self.enable_tracking {
-			return
+			return;
 		}
 
 		let child_key_tracker = &mut self.child_keys;
@@ -282,7 +290,7 @@ impl KeyTracker {
 	// Childtrie is identified by its storage key (i.e. `ChildInfo::storage_key`)
 	fn add_write_key(&mut self, childtrie: Option<&[u8]>, key: &[u8]) {
 		if !self.enable_tracking {
-			return
+			return;
 		}
 
 		let child_key_tracker = &mut self.child_keys;
@@ -397,7 +405,7 @@ impl<Hasher: Hash> StateBackend<Hasher> for BenchmarkingState<Hasher> {
 		child_info: &ChildInfo,
 		key: &[u8],
 	) -> Result<Option<MerkleValue<Hasher::Output>>, Self::Error> {
-		self.add_read_key(None, key);
+		self.add_read_key(Some(child_info.storage_key()), key);
 		self.state
 			.borrow()
 			.as_ref()
@@ -464,6 +472,29 @@ impl<Hasher: Hash> StateBackend<Hasher> for BenchmarkingState<Hasher> {
 			.map_or(Default::default(), |s| s.child_storage_root(child_info, delta, state_version))
 	}
 
+	fn record_proof_for_dirty_keys<'a>(
+		&self,
+		delta: impl Iterator<Item = (&'a [u8], DeltaKeyOp)>,
+		estimation_trie: &mut Option<EstimationTrie<Hasher>>,
+		state_version: StateVersion,
+	) {
+		self.state.borrow().as_ref().map_or(Default::default(), |s| {
+			s.record_proof_for_dirty_keys(delta, estimation_trie, state_version)
+		})
+	}
+
+	fn record_proof_for_child_dirty_keys<'a>(
+		&self,
+		child_info: &ChildInfo,
+		delta: impl Iterator<Item = (&'a [u8], DeltaKeyOp)>,
+		estimation_trie: &mut Option<EstimationTrie<Hasher>>,
+		state_version: StateVersion,
+	) {
+		self.state.borrow().as_ref().map_or(Default::default(), |s| {
+			s.record_proof_for_child_dirty_keys(child_info, delta, estimation_trie, state_version)
+		})
+	}
+
 	fn raw_iter(&self, args: IterArgs) -> Result<Self::RawIter, Self::Error> {
 		let child_trie =
 			args.child_info.as_ref().map(|child_info| child_info.storage_key().to_vec());
@@ -516,7 +547,7 @@ impl<Hasher: Hash> StateBackend<Hasher> for BenchmarkingState<Hasher> {
 				})
 			});
 		} else {
-			return Err("Trying to commit to a closed db".into())
+			return Err("Trying to commit to a closed db".into());
 		}
 		self.reopen()
 	}

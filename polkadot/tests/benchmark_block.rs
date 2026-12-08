@@ -68,6 +68,7 @@ async fn build_chain(runtime: &str, base_path: &Path) {
 		.arg("-d")
 		.arg(base_path)
 		.arg("--no-hardware-benchmarks")
+		.arg("--disable-webrtc")
 		.spawn()
 		.unwrap();
 
@@ -94,7 +95,7 @@ fn benchmark_block(runtime: &str, base_path: &Path, block: u32) -> Result<(), St
 		.map_err(|e| format!("command failed: {:?}", e))?;
 
 	if !status.success() {
-		return Err("Command failed".into())
+		return Err("Command failed".into());
 	}
 
 	Ok(())

@@ -24,7 +24,7 @@ use crate::{
 	disputes, dmp, hrmp,
 	paras::{self, UpgradeStrategy},
 	scheduler,
-	shared::{self, AllowedRelayParentsTracker},
+	shared::{self, AllowedSchedulingParentsTracker},
 	util::make_persisted_validation_data_with_parent,
 };
 use alloc::{
@@ -38,21 +38,18 @@ use core::fmt;
 use frame_support::{
 	defensive,
 	pallet_prelude::*,
-	traits::{EnqueueMessage, Footprint, QueueFootprint},
+	traits::{EnqueueMessage, Footprint, QueueFootprint, QueueFootprintQuery},
 	BoundedSlice,
 };
 use frame_system::pallet_prelude::*;
 use pallet_message_queue::OnQueueChanged;
 use polkadot_primitives::{
-	effective_minimum_backing_votes, supermajority_threshold,
-	vstaging::{
-		skip_ump_signals, BackedCandidate, CandidateDescriptorV2 as CandidateDescriptor,
-		CandidateReceiptV2 as CandidateReceipt,
-		CommittedCandidateReceiptV2 as CommittedCandidateReceipt,
-	},
-	well_known_keys, CandidateCommitments, CandidateHash, CoreIndex, GroupIndex, HeadData,
-	Id as ParaId, SignedAvailabilityBitfields, SigningContext, UpwardMessage, ValidatorId,
-	ValidatorIndex, ValidityAttestation,
+	effective_minimum_backing_votes, skip_ump_signals, supermajority_threshold, well_known_keys,
+	BackedCandidate, CandidateCommitments, CandidateDescriptorV2 as CandidateDescriptor,
+	CandidateHash, CandidateReceiptV2 as CandidateReceipt,
+	CommittedCandidateReceiptV2 as CommittedCandidateReceipt, CoreIndex, GroupIndex, HeadData,
+	Id as ParaId, RequiresSet, SignedAvailabilityBitfields, SigningContext, StreamsRoot,
+	UpwardMessage, ValidatorId, ValidatorIndex, ValidityAttestation,
 };
 use scale_info::TypeInfo;
 use sp_runtime::{traits::One, DispatchError, SaturatedConversion, Saturating};
@@ -69,22 +66,31 @@ pub mod migration;
 
 pub trait WeightInfo {
 	/// Weight for `enact_candidate` extrinsic given the number of sent messages
-	/// (ump, hrmp) and whether there is a new code for a runtime upgrade.
+	/// (ump, hrmp), whether there is a new code for a runtime upgrade, and whether the candidate
+	/// records a `Provides` root.
 	///
 	/// NOTE: due to a shortcoming of the current benchmarking framework,
-	/// we use `u32` for the code upgrade, even though it is a `bool`.
-	fn enact_candidate(u: u32, h: u32, c: u32) -> Weight;
+	/// we use `u32` for the code upgrade and `Provides` flags, even though they are `bool`s.
+	fn enact_candidate(u: u32, h: u32, c: u32, p: u32) -> Weight;
+	/// Weight of matching a `Requires` set of `r` entries against the provides windows.
+	fn requires_satisfied(r: u32) -> Weight;
 }
 
 pub struct TestWeightInfo;
 impl WeightInfo for TestWeightInfo {
-	fn enact_candidate(_u: u32, _h: u32, _c: u32) -> Weight {
+	fn enact_candidate(_u: u32, _h: u32, _c: u32, _p: u32) -> Weight {
+		Weight::zero()
+	}
+	fn requires_satisfied(_r: u32) -> Weight {
 		Weight::zero()
 	}
 }
 
 impl WeightInfo for () {
-	fn enact_candidate(_u: u32, _h: u32, _c: u32) -> Weight {
+	fn enact_candidate(_u: u32, _h: u32, _c: u32, _p: u32) -> Weight {
+		Weight::zero()
+	}
+	fn requires_satisfied(_r: u32) -> Weight {
 		Weight::zero()
 	}
 }
@@ -153,6 +159,12 @@ impl<H, N> CandidatePendingAvailability<H, N> {
 		&self.commitments
 	}
 
+	/// Mutable access to the candidate commitments, for tests that add UMP signals.
+	#[cfg(all(test, not(feature = "runtime-benchmarks")))]
+	pub(crate) fn candidate_commitments_mut(&mut self) -> &mut CandidateCommitments {
+		&mut self.commitments
+	}
+
 	/// Get the candidate's relay parent's number.
 	pub(crate) fn relay_parent_number(&self) -> N
 	where
@@ -197,6 +209,11 @@ pub trait RewardValidators {
 	fn reward_bitfields(validators: impl IntoIterator<Item = ValidatorIndex>);
 }
 
+impl RewardValidators for () {
+	fn reward_backing(_: impl IntoIterator<Item = ValidatorIndex>) {}
+	fn reward_bitfields(_: impl IntoIterator<Item = ValidatorIndex>) {}
+}
+
 /// Reads the footprint of queues for a specific origin type.
 pub trait QueueFootprinter {
 	type Origin;
@@ -217,15 +234,7 @@ impl QueueFootprinter for () {
 /// Can be extended to serve further use-cases besides just UMP. Is stored in storage, so any change
 /// to existing values will require a migration.
 #[derive(
-	Encode,
-	Decode,
-	DecodeWithMemTracking,
-	Clone,
-	MaxEncodedLen,
-	Eq,
-	PartialEq,
-	RuntimeDebug,
-	TypeInfo,
+	Encode, Decode, DecodeWithMemTracking, Clone, MaxEncodedLen, Eq, PartialEq, Debug, TypeInfo,
 )]
 pub enum AggregateMessageOrigin {
 	/// Inbound upward message.
@@ -238,15 +247,7 @@ pub enum AggregateMessageOrigin {
 /// It is written in verbose form since future variants like `Here` and `Bridged` are already
 /// foreseeable.
 #[derive(
-	Encode,
-	Decode,
-	DecodeWithMemTracking,
-	Clone,
-	MaxEncodedLen,
-	Eq,
-	PartialEq,
-	RuntimeDebug,
-	TypeInfo,
+	Encode, Decode, DecodeWithMemTracking, Clone, MaxEncodedLen, Eq, PartialEq, Debug, TypeInfo,
 )]
 pub enum UmpQueueId {
 	/// The message originated from this parachain.
@@ -296,7 +297,8 @@ pub mod pallet {
 		/// The message queue provides general queueing and processing functionality. Currently it
 		/// replaces the old `UMP` dispatch queue. Other use-cases can be implemented as well by
 		/// adding new variants to `AggregateMessageOrigin`.
-		type MessageQueue: EnqueueMessage<AggregateMessageOrigin>;
+		type MessageQueue: EnqueueMessage<AggregateMessageOrigin>
+			+ QueueFootprintQuery<AggregateMessageOrigin, MaxMessageLen = MaxUmpMessageLenOf<Self>>;
 
 		/// Weight info for the calls of this pallet.
 		type WeightInfo: WeightInfo;
@@ -330,8 +332,10 @@ pub mod pallet {
 		/// The candidate's relay-parent was not allowed. Either it was
 		/// not recent enough or it didn't advance based on the last parachain block.
 		DisallowedRelayParent,
+		/// The candidate's scheduling-parent was not allowed.
+		DisallowedSchedulingParent,
 		/// Failed to compute group index for the core: either it's out of bounds
-		/// or the relay parent doesn't belong to the current session.
+		/// or the scheduling parent doesn't belong to the current session.
 		InvalidAssignment,
 		/// Invalid group index in core assignment.
 		InvalidGroupIndex,
@@ -370,11 +374,30 @@ pub mod pallet {
 		VecDeque<CandidatePendingAvailability<T::Hash, BlockNumberFor<T>>>,
 	>;
 
+	/// Per-sender window of recently committed `StreamsRoot`s for speculative messaging, newest
+	/// last, at most [`MAX_PROVIDES_WINDOW_SIZE`]. A receiver's `Requires` matches a root in it.
+	/// Dropped when the sender offboards.
+	/// After `force_set_current_head`, roots from the old chain still match while in the window.
+	#[pallet::storage]
+	pub(crate) type RecentProvides<T: Config> = StorageMap<
+		_,
+		Twox64Concat,
+		ParaId,
+		BoundedVec<StreamsRoot, ConstU32<MAX_PROVIDES_WINDOW_SIZE>>,
+		ValueQuery,
+	>;
+
 	#[pallet::call]
 	impl<T: Config> Pallet<T> {}
 }
 
 const LOG_TARGET: &str = "runtime::inclusion";
+
+/// A sender adds at most one root per assigned core per relay block. A receiver lifts to a root at
+/// its relay parent, and the relay chain matches its `Requires` when the candidate is backed on
+/// chain. To keep that root, the window must exceed the most cores a sender can be assigned times
+/// the relay blocks between the receiver's relay parent and that check.
+pub const MAX_PROVIDES_WINDOW_SIZE: u32 = 128;
 
 /// The reason that a candidate's outputs were rejected for.
 #[derive(Debug)]
@@ -484,6 +507,10 @@ impl<T: Config> Pallet<T> {
 		for _ in PendingAvailability::<T>::drain() {}
 
 		Self::cleanup_outgoing_ump_dispatch_queues(outgoing_paras);
+
+		for outgoing_para in outgoing_paras {
+			RecentProvides::<T>::remove(outgoing_para);
+		}
 	}
 
 	pub(crate) fn cleanup_outgoing_ump_dispatch_queues(outgoing: &[ParaId]) {
@@ -591,16 +618,7 @@ impl<T: Config> Pallet<T> {
 								commitments: candidate.commitments,
 							};
 
-							let has_runtime_upgrade =
-								receipt.commitments.new_validation_code.as_ref().map_or(0, |_| 1);
-							let u = receipt.commitments.upward_messages.len() as u32;
-							let h = receipt.commitments.horizontal_messages.len() as u32;
-							let enact_weight = <T as Config>::WeightInfo::enact_candidate(
-								u,
-								h,
-								has_runtime_upgrade,
-							);
-							Self::enact_candidate(
+							let enact_weight = Self::enact_candidate(
 								candidate.relay_parent_number,
 								receipt,
 								candidate.backers,
@@ -614,8 +632,12 @@ impl<T: Config> Pallet<T> {
 				}
 			});
 		}
-
-		(weight, freed_cores)
+		// For relay chain blocks, we're (ab)using the proof size
+		// to limit the raw transaction size of `ParaInherent` and
+		// there's no state proof (aka PoV) associated with it.
+		// Since we already accounted for bitfields size, we should
+		// not include `enact_candidate` PoV impact here.
+		(weight.set_proof_size(0), freed_cores)
 	}
 
 	/// Process candidates that have been backed. Provide a set of
@@ -623,10 +645,15 @@ impl<T: Config> Pallet<T> {
 	///
 	/// Candidates of the same paraid should be sorted according to their dependency order (they
 	/// should form a chain). If this condition is not met, this function will return an error.
-	/// (This really should not happen here, if the candidates were properly sanitised in
+	/// (This really should not happen here, if the candidates were properly sanitized in
 	/// paras_inherent).
+	///
+	/// Precondition: all candidates must have passed `sanitize_backed_candidates` in
+	/// `paras_inherent`, which enforces version gating, relay/scheduling parent validity,
+	/// and session restrictions via `check_descriptor_version_and_signals`.
+	/// See the pipeline documentation on `sanitize_backed_candidates` for details.
 	pub(crate) fn process_candidates<GV>(
-		allowed_relay_parents: &AllowedRelayParentsTracker<T::Hash, BlockNumberFor<T>>,
+		allowed_scheduling_parents: &AllowedSchedulingParentsTracker<T::Hash, BlockNumberFor<T>>,
 		candidates: &BTreeMap<ParaId, Vec<(BackedCandidate<T::Hash>, CoreIndex)>>,
 		group_validators: GV,
 	) -> Result<
@@ -637,7 +664,7 @@ impl<T: Config> Pallet<T> {
 		GV: Fn(GroupIndex) -> Option<Vec<ValidatorIndex>>,
 	{
 		if candidates.is_empty() {
-			return Ok(Default::default())
+			return Ok(Default::default());
 		}
 
 		let now = frame_system::Pallet::<T>::block_number();
@@ -651,7 +678,7 @@ impl<T: Config> Pallet<T> {
 			let mut latest_head_data = match Self::para_latest_head_data(para_id) {
 				None => {
 					defensive!("Latest included head data for paraid {:?} is None", para_id);
-					continue
+					continue;
 				},
 				Some(latest_head_data) => latest_head_data,
 			};
@@ -662,19 +689,22 @@ impl<T: Config> Pallet<T> {
 				// The previous context is None, as it's already checked during candidate
 				// sanitization.
 				let check_ctx = CandidateCheckContext::<T>::new(None);
-				let relay_parent_number = check_ctx.verify_backed_candidate(
-					&allowed_relay_parents,
-					candidate.candidate(),
-					latest_head_data.clone(),
-				)?;
+				let relay_parent_number = check_ctx
+					.verify_backed_candidate(candidate.candidate(), latest_head_data.clone())?;
 
-				// The candidate based upon relay parent `N` should be backed by a
+				let scheduling_parent = candidate.descriptor().scheduling_parent();
+
+				let (_, scheduling_parent_number) = allowed_scheduling_parents
+					.acquire_info(scheduling_parent)
+					.ok_or(Error::<T>::DisallowedSchedulingParent)?;
+
+				// The candidate based upon scheduling parent `N` should be backed by a
 				// group assigned to core at block `N + 1`. Thus,
-				// `relay_parent_number + 1` will always land in the current
+				// `scheduling_parent_number + 1` will always land in the current
 				// session.
 				let group_idx = scheduler::Pallet::<T>::group_assigned_to_core(
 					*core,
-					relay_parent_number + One::one(),
+					scheduling_parent_number + One::one(),
 				)
 				.ok_or_else(|| {
 					log::warn!(
@@ -761,7 +791,7 @@ impl<T: Config> Pallet<T> {
 
 		let mut backers = bitvec::bitvec![u8, BitOrderLsb0; 0; validators.len()];
 		let signing_context = SigningContext {
-			parent_hash: backed_candidate.descriptor().relay_parent(),
+			parent_hash: backed_candidate.candidate().descriptor.scheduling_parent(),
 			session_index: shared::CurrentSessionIndex::<T>::get(),
 		};
 
@@ -850,10 +880,18 @@ impl<T: Config> Pallet<T> {
 		availability_votes: BitVec<u8, BitOrderLsb0>,
 		core_index: CoreIndex,
 		backing_group: GroupIndex,
-	) {
+	) -> Weight {
 		let plain = receipt.to_plain();
 		let commitments = receipt.commitments;
 		let config = configuration::ActiveConfig::<T>::get();
+
+		let (upward_messages, provides) = Self::upward_message_weight_inputs(&commitments);
+		let weight = <T as Config>::WeightInfo::enact_candidate(
+			upward_messages,
+			commitments.horizontal_messages.len() as u32,
+			commitments.new_validation_code.is_some() as u32,
+			provides.is_some() as u32,
+		);
 
 		T::RewardValidators::reward_backing(
 			backers
@@ -902,6 +940,10 @@ impl<T: Config> Pallet<T> {
 			commitments.horizontal_messages,
 		);
 
+		if let Some(root) = provides {
+			Self::record_provides(receipt.descriptor.para_id(), root);
+		}
+
 		Self::deposit_event(Event::<T>::CandidateIncluded(
 			plain,
 			commitments.head_data.clone(),
@@ -914,6 +956,52 @@ impl<T: Config> Pallet<T> {
 			commitments.head_data,
 			relay_parent_number,
 		);
+
+		weight
+	}
+
+	fn upward_message_weight_inputs(
+		commitments: &CandidateCommitments,
+	) -> (u32, Option<StreamsRoot>) {
+		let messages = skip_ump_signals(commitments.upward_messages.iter()).count() as u32;
+		let provides =
+			commitments.ump_signals().ok().and_then(|signals| signals.provides().copied());
+		(messages, provides)
+	}
+
+	/// Whether `root` is present in `source`'s provides window.
+	fn provides_contains(source: ParaId, root: &StreamsRoot) -> bool {
+		RecentProvides::<T>::get(source).iter().rev().any(|committed| committed == root)
+	}
+
+	/// The newest entry of `source`'s provides window: its latest `StreamsRoot` committed in an
+	/// included candidate, if any.
+	pub(crate) fn newest_provides(source: ParaId) -> Option<StreamsRoot> {
+		RecentProvides::<T>::get(source).last().copied()
+	}
+
+	pub(crate) fn recent_provides(source: ParaId) -> Vec<StreamsRoot> {
+		RecentProvides::<T>::get(source).into_inner()
+	}
+
+	/// Whether every `(source, root)` of `requires` is in that source's window; `Err` names the
+	/// first miss.
+	pub(crate) fn requires_satisfied(requires: &RequiresSet) -> Result<(), (ParaId, StreamsRoot)> {
+		for (source, expected) in requires.iter() {
+			if !Self::provides_contains(*source, expected) {
+				return Err((*source, *expected));
+			}
+		}
+		Ok(())
+	}
+
+	/// Push a sender's `StreamsRoot` into its window, dropping the oldest when full.
+	pub(crate) fn record_provides(source: ParaId, root: StreamsRoot) {
+		log::debug!(target: LOG_TARGET, "Recording provides root {root:?} of para {source:?}");
+		RecentProvides::<T>::mutate(source, |window| {
+			// Appending at `len` never fails.
+			let _evicted = window.force_insert_keep_right(window.len(), root);
+		});
 	}
 
 	pub(crate) fn relay_dispatch_queue_size(para_id: ParaId) -> (u32, u32) {
@@ -940,7 +1028,7 @@ impl<T: Config> Pallet<T> {
 			return Err(UmpAcceptanceCheckErr::MoreMessagesThanPermitted {
 				sent: additional_msgs,
 				permitted: config.max_upward_message_num_per_candidate,
-			})
+			});
 		}
 
 		let (para_queue_count, mut para_queue_size) = Self::relay_dispatch_queue_size(para);
@@ -949,7 +1037,7 @@ impl<T: Config> Pallet<T> {
 			return Err(UmpAcceptanceCheckErr::CapacityExceeded {
 				count: para_queue_count.saturating_add(additional_msgs).into(),
 				limit: config.max_upward_queue_count.into(),
-			})
+			});
 		}
 
 		for (idx, msg) in upward_messages.into_iter().enumerate() {
@@ -959,7 +1047,7 @@ impl<T: Config> Pallet<T> {
 					idx: idx as u32,
 					msg_size,
 					max_size: config.max_upward_message_size,
-				})
+				});
 			}
 			// make sure that the queue is not overfilled.
 			// we do it here only once since returning false invalidates the whole relay-chain
@@ -968,7 +1056,7 @@ impl<T: Config> Pallet<T> {
 				return Err(UmpAcceptanceCheckErr::TotalSizeExceeded {
 					total_size: para_queue_size.saturating_add(msg_size).into(),
 					limit: config.max_upward_queue_size.into(),
-				})
+				});
 			}
 			para_queue_size.saturating_accrue(msg_size);
 		}
@@ -1001,7 +1089,7 @@ impl<T: Config> Pallet<T> {
 	) {
 		let count = messages.len() as u32;
 		if count == 0 {
-			return
+			return;
 		}
 
 		T::MessageQueue::enqueue_messages(
@@ -1221,26 +1309,49 @@ impl<T: Config> CandidateCheckContext<T> {
 	///
 	/// Assures:
 	///  * relay-parent in-bounds
+	///  * persisted validation data hash matches
 	///  * code hash of commitments matches current code hash
 	///  * para head in the descriptor and commitments match
+	///
+	/// Precondition: candidates must have passed `check_descriptor_version_and_signals`
+	/// (in `paras_inherent`) which enforces session restrictions:
+	///  * V1/V2: relay parent is in the current session
+	///  * V2: scheduling_session == current_session (so session_index() == current_session)
+	///  * V3: relay parent exists in the session indicated by session_index()
 	///
 	/// Returns the relay-parent block number.
 	pub(crate) fn verify_backed_candidate(
 		&self,
-		allowed_relay_parents: &AllowedRelayParentsTracker<T::Hash, BlockNumberFor<T>>,
 		backed_candidate_receipt: &CommittedCandidateReceipt<<T as frame_system::Config>::Hash>,
 		parent_head_data: HeadData,
 	) -> Result<BlockNumberFor<T>, Error<T>> {
 		let para_id = backed_candidate_receipt.descriptor.para_id();
 		let relay_parent = backed_candidate_receipt.descriptor.relay_parent();
 
+		// For V1: session_index() returns None, falls back to current session.
+		// For V2: session_index() returns the embedded value, which
+		//   check_descriptor_version_and_signals already verified == current session.
+		// For V3: session_index() returns the embedded value, which may differ from
+		//   current session (cross-session relay parents).
+		let session_index = backed_candidate_receipt
+			.descriptor
+			.session_index()
+			.unwrap_or_else(|| shared::CurrentSessionIndex::<T>::get());
+
 		// Check that the relay-parent is one of the allowed relay-parents.
 		let (state_root, relay_parent_number) = {
-			match allowed_relay_parents.acquire_info(relay_parent, self.prev_context) {
+			match shared::Pallet::<T>::get_relay_parent_info(session_index, relay_parent) {
 				None => return Err(Error::<T>::DisallowedRelayParent),
-				Some((info, relay_parent_number)) => (info.state_root, relay_parent_number),
+				Some(info) => (info.state_root, info.number),
 			}
 		};
+
+		// Candidate's relay parent cannot move backwards.
+		if let Some(prev_context) = self.prev_context {
+			if relay_parent_number < prev_context {
+				return Err(Error::<T>::DisallowedRelayParent);
+			}
+		}
 
 		{
 			let persisted_validation_data = make_persisted_validation_data_with_parent::<T>(

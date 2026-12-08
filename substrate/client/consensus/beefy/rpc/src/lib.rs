@@ -204,7 +204,7 @@ mod tests {
 		let expected_response = r#"{"jsonrpc":"2.0","id":1,"error":{"code":1,"message":"BEEFY RPC endpoint not ready"}}"#;
 		let (response, _) = rpc.raw_json_request(&request, 1).await.unwrap();
 
-		assert_eq!(expected_response, response);
+		assert_eq!(expected_response, response.get());
 	}
 
 	#[tokio::test]
@@ -232,10 +232,10 @@ mod tests {
 		let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
 		while std::time::Instant::now() < deadline {
 			let (response, _) = io.raw_json_request(request, 1).await.expect("RPC requests work");
-			if response != not_ready {
-				assert_eq!(response, expected);
+			if response.get() != not_ready {
+				assert_eq!(response.get(), expected);
 				// Success
-				return
+				return;
 			}
 			tokio::time::sleep(std::time::Duration::from_millis(50)).await;
 		}
@@ -264,7 +264,7 @@ mod tests {
 			.unwrap();
 		let expected = r#"{"jsonrpc":"2.0","id":1,"result":false}"#;
 
-		assert_eq!(response, expected);
+		assert_eq!(response.get(), expected);
 	}
 
 	fn create_finality_proof() -> BeefyVersionedFinalityProof<Block, ecdsa_crypto::AuthorityId> {

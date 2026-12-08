@@ -23,27 +23,24 @@ use crate::{
 	},
 	paras::{ParaGenesisArgs, ParaKind},
 	paras_inherent::DisputedBitfield,
-	shared::AllowedRelayParentsTracker,
+	shared::AllowedSchedulingParentsTracker,
 };
 use polkadot_primitives::{
-	effective_minimum_backing_votes,
-	vstaging::{
-		CandidateDescriptorV2, CandidateDescriptorVersion, ClaimQueueOffset, CoreSelector,
-		UMPSignal, UMP_SEPARATOR,
-	},
-	AvailabilityBitfield, CandidateDescriptor, SignedAvailabilityBitfields,
-	UncheckedSignedAvailabilityBitfields,
+	effective_minimum_backing_votes, vstaging::RelayParentInfo, AvailabilityBitfield,
+	CandidateDescriptorV2, CandidateDescriptorVersion, ClaimQueueOffset, CoreSelector,
+	SessionIndex, SignedAvailabilityBitfields, UMPSignal, UncheckedSignedAvailabilityBitfields,
+	UMP_SEPARATOR,
 };
 
 use assert_matches::assert_matches;
 use codec::DecodeAll;
 use frame_support::assert_noop;
 use polkadot_primitives::{
-	vstaging::MutateDescriptorV2, BlockNumber, CandidateCommitments, CollatorId, CollatorSignature,
-	CompactStatement as Statement, Hash, SignedAvailabilityBitfield, SignedStatement,
-	ValidationCode, ValidatorId, ValidityAttestation, PARACHAIN_KEY_TYPE_ID,
+	BlockNumber, CandidateCommitments, CollatorId, CollatorSignature,
+	CompactStatement as Statement, Hash, MutateDescriptorV2, SignedAvailabilityBitfield,
+	SignedStatement, ValidationCode, ValidatorId, ValidityAttestation, PARACHAIN_KEY_TYPE_ID,
 };
-use polkadot_primitives_test_helpers::dummy_validation_code;
+use polkadot_primitives_test_helpers::{dummy_validation_code, CandidateDescriptor};
 use sc_keystore::LocalKeystore;
 use sp_core::ByteArray;
 use sp_keyring::Sr25519Keyring;
@@ -82,13 +79,24 @@ pub(crate) fn genesis_config(paras: Vec<(ParaId, ParaKind)>) -> MockGenesisConfi
 	}
 }
 
-fn default_allowed_relay_parent_tracker() -> AllowedRelayParentsTracker<Hash, BlockNumber> {
-	let mut allowed = AllowedRelayParentsTracker::default();
+fn default_allowed_scheduling_parent_tracker() -> AllowedSchedulingParentsTracker<Hash, BlockNumber>
+{
+	let mut allowed = AllowedSchedulingParentsTracker::default();
 
 	let relay_parent = System::parent_hash();
 	let parent_number = System::block_number().saturating_sub(1);
 
-	allowed.update(relay_parent, Hash::zero(), Default::default(), parent_number, 1);
+	allowed.update(relay_parent, Default::default(), parent_number, 1);
+
+	// Also populate the AllowedRelayParents DoubleMap so that
+	// verify_backed_candidate can look up the relay parent info.
+	let session_index = shared::CurrentSessionIndex::<Test>::get();
+	shared::AllowedRelayParents::<Test>::insert(
+		session_index,
+		relay_parent,
+		RelayParentInfo { number: parent_number, state_root: Default::default() },
+	);
+
 	allowed
 }
 
@@ -271,6 +279,14 @@ pub(crate) struct TestCandidateBuilder {
 	pub(crate) core_index: Option<CoreIndex>,
 	/// The core selector to use.
 	pub(crate) core_selector: Option<u8>,
+	/// Creates a v3 descriptor if set (requires core_index to also be set).
+	/// The scheduling_parent is the relay chain block that determines scheduling.
+	pub(crate) scheduling_parent: Option<Hash>,
+	/// Session index to embed in the V2/V3 descriptor.
+	pub(crate) descriptor_session_index: Option<SessionIndex>,
+	/// Scheduling session offset for V3 descriptors.
+	/// scheduling_session = descriptor_session_index + scheduling_session_offset.
+	pub(crate) scheduling_session_offset: Option<u8>,
 }
 
 impl std::default::Default for TestCandidateBuilder {
@@ -288,18 +304,38 @@ impl std::default::Default for TestCandidateBuilder {
 			hrmp_watermark: 0u32.into(),
 			core_index: None,
 			core_selector: None,
+			scheduling_parent: None,
+			descriptor_session_index: None,
+			scheduling_session_offset: None,
 		}
 	}
 }
 
 impl TestCandidateBuilder {
 	pub(crate) fn build(self) -> CommittedCandidateReceipt {
-		let descriptor = if let Some(core_index) = self.core_index {
+		let descriptor = if let (Some(core_index), Some(scheduling_parent)) =
+			(self.core_index, self.scheduling_parent)
+		{
+			// V3 descriptor with explicit scheduling_parent.
+			CandidateDescriptorV2::new_v3(
+				self.para_id,
+				self.relay_parent,
+				core_index,
+				self.descriptor_session_index.unwrap_or(0),
+				self.descriptor_session_index.unwrap_or(0), // scheduling_session_index
+				self.persisted_validation_data_hash,
+				self.pov_hash,
+				Default::default(),
+				self.para_head_hash.unwrap_or_else(|| self.head_data.hash()),
+				self.validation_code.hash(),
+				scheduling_parent,
+			)
+		} else if let Some(core_index) = self.core_index {
 			CandidateDescriptorV2::new(
 				self.para_id,
 				self.relay_parent,
 				core_index,
-				0,
+				self.descriptor_session_index.unwrap_or(0),
 				self.persisted_validation_data_hash,
 				self.pov_hash,
 				Default::default(),
@@ -336,7 +372,13 @@ impl TestCandidateBuilder {
 			},
 		};
 
-		if ccr.descriptor.version() == CandidateDescriptorVersion::V2 {
+		// Apply scheduling_session_offset for V3 descriptors if specified.
+		if let Some(offset) = self.scheduling_session_offset {
+			ccr.descriptor.set_scheduling_session_offset(offset);
+		}
+
+		let version = ccr.descriptor.version();
+		if version == CandidateDescriptorVersion::V2 || version == CandidateDescriptorVersion::V3 {
 			ccr.commitments.upward_messages.force_push(UMP_SEPARATOR);
 
 			ccr.commitments.upward_messages.force_push(
@@ -1039,7 +1081,7 @@ fn supermajority_bitfields_trigger_availability() {
 					bare_bitfield
 				} else {
 					// sign nothing.
-					return None
+					return None;
 				};
 
 				Some(
@@ -1257,12 +1299,12 @@ fn candidate_checks() {
 		let chain_b_assignment = (chain_b, CoreIndex::from(1));
 
 		let thread_a_assignment = (thread_a, CoreIndex::from(2));
-		let allowed_relay_parents = default_allowed_relay_parent_tracker();
+		let allowed_scheduling_parents = default_allowed_scheduling_parent_tracker();
 
 		// no candidates.
 		assert_eq!(
 			ParaInclusion::process_candidates(
-				&allowed_relay_parents,
+				&allowed_scheduling_parents,
 				&BTreeMap::new(),
 				&group_validators,
 			),
@@ -1341,7 +1383,7 @@ fn candidate_checks() {
 			// candidates are required to be sorted in dependency order.
 			assert_noop!(
 				ParaInclusion::process_candidates(
-					&allowed_relay_parents,
+					&allowed_scheduling_parents,
 					&vec![(
 						chain_b,
 						vec![
@@ -1358,7 +1400,7 @@ fn candidate_checks() {
 
 			// candidates are no longer required to be sorted by core index.
 			ParaInclusion::process_candidates(
-				&allowed_relay_parents,
+				&allowed_scheduling_parents,
 				&vec![
 					(
 						chain_b,
@@ -1405,7 +1447,7 @@ fn candidate_checks() {
 
 			assert_noop!(
 				ParaInclusion::process_candidates(
-					&allowed_relay_parents,
+					&allowed_scheduling_parents,
 					&vec![(chain_b, vec![(backed_b_3, CoreIndex(3))])].into_iter().collect(),
 					&group_validators,
 				),
@@ -1438,7 +1480,7 @@ fn candidate_checks() {
 
 			assert_noop!(
 				ParaInclusion::process_candidates(
-					&allowed_relay_parents,
+					&allowed_scheduling_parents,
 					&vec![(chain_a_assignment.0, vec![(backed, chain_a_assignment.1)])]
 						.into_iter()
 						.collect(),
@@ -1460,7 +1502,7 @@ fn candidate_checks() {
 
 			assert_noop!(
 				ParaInclusion::process_candidates(
-					&allowed_relay_parents,
+					&allowed_scheduling_parents,
 					&vec![(chain_a_assignment.0, vec![(backed, chain_a_assignment.1)])]
 						.into_iter()
 						.collect(),
@@ -1516,7 +1558,7 @@ fn candidate_checks() {
 
 			assert_noop!(
 				ParaInclusion::process_candidates(
-					&allowed_relay_parents,
+					&allowed_scheduling_parents,
 					&vec![
 						(chain_b_assignment.0, vec![(backed_b, chain_b_assignment.1)]),
 						(chain_a_assignment.0, vec![(backed_a, chain_a_assignment.1)])
@@ -1558,7 +1600,7 @@ fn candidate_checks() {
 
 			let candidate_receipt_with_backing_validator_indices =
 				ParaInclusion::process_candidates(
-					&allowed_relay_parents,
+					&allowed_scheduling_parents,
 					&vec![(thread_a_assignment.0, vec![(backed.clone(), thread_a_assignment.1)])]
 						.into_iter()
 						.collect(),
@@ -1640,7 +1682,7 @@ fn candidate_checks() {
 
 			assert_noop!(
 				ParaInclusion::process_candidates(
-					&allowed_relay_parents,
+					&allowed_scheduling_parents,
 					&vec![(chain_a_assignment.0, vec![(backed, chain_a_assignment.1)])]
 						.into_iter()
 						.collect(),
@@ -1674,7 +1716,7 @@ fn candidate_checks() {
 
 			assert_noop!(
 				ParaInclusion::process_candidates(
-					&allowed_relay_parents,
+					&allowed_scheduling_parents,
 					&vec![(chain_a_assignment.0, vec![(backed, chain_a_assignment.1)])]
 						.into_iter()
 						.collect(),
@@ -1709,7 +1751,7 @@ fn candidate_checks() {
 
 			assert_noop!(
 				ParaInclusion::process_candidates(
-					&allowed_relay_parents,
+					&allowed_scheduling_parents,
 					&vec![(chain_a_assignment.0, vec![(backed, chain_a_assignment.1)])]
 						.into_iter()
 						.collect(),
@@ -1744,7 +1786,7 @@ fn candidate_checks() {
 
 			assert_noop!(
 				ParaInclusion::process_candidates(
-					&allowed_relay_parents,
+					&allowed_scheduling_parents,
 					&vec![(chain_a_assignment.0, vec![(backed, chain_a_assignment.1)])]
 						.into_iter()
 						.collect(),
@@ -1815,7 +1857,7 @@ fn backing_works() {
 		];
 		Scheduler::set_validator_groups(validator_groups);
 
-		let allowed_relay_parents = default_allowed_relay_parent_tracker();
+		let allowed_scheduling_parents = default_allowed_scheduling_parent_tracker();
 
 		let chain_a_assignment = (chain_a, CoreIndex::from(0));
 		let chain_b_assignment = (chain_b, CoreIndex::from(1));
@@ -1911,7 +1953,7 @@ fn backing_works() {
 		};
 
 		let candidate_receipt_with_backing_validator_indices = ParaInclusion::process_candidates(
-			&allowed_relay_parents,
+			&allowed_scheduling_parents,
 			&backed_candidates,
 			&group_validators,
 		)
@@ -2040,7 +2082,7 @@ fn backing_works() {
 }
 
 #[test]
-fn backing_works_with_elastic_scaling_mvp() {
+fn backing_works_with_elastic_scaling() {
 	let chain_a = ParaId::from(1_u32);
 	let chain_b = ParaId::from(2_u32);
 	let thread_a = ParaId::from(3_u32);
@@ -2098,7 +2140,7 @@ fn backing_works_with_elastic_scaling_mvp() {
 		];
 		Scheduler::set_validator_groups(validator_groups);
 
-		let allowed_relay_parents = default_allowed_relay_parent_tracker();
+		let allowed_scheduling_parents = default_allowed_scheduling_parent_tracker();
 
 		let candidate_a = TestCandidateBuilder {
 			para_id: chain_a,
@@ -2198,7 +2240,7 @@ fn backing_works_with_elastic_scaling_mvp() {
 		};
 
 		let candidate_receipt_with_backing_validator_indices = ParaInclusion::process_candidates(
-			&allowed_relay_parents,
+			&allowed_scheduling_parents,
 			&backed_candidates,
 			&group_validators,
 		)
@@ -2359,7 +2401,7 @@ fn can_include_candidate_with_ok_code_upgrade() {
 		]];
 		Scheduler::set_validator_groups(validator_groups);
 
-		let allowed_relay_parents = default_allowed_relay_parent_tracker();
+		let allowed_scheduling_parents = default_allowed_scheduling_parent_tracker();
 		let chain_a_assignment = (chain_a, CoreIndex::from(0));
 		let candidate_a = TestCandidateBuilder {
 			para_id: chain_a,
@@ -2383,7 +2425,7 @@ fn can_include_candidate_with_ok_code_upgrade() {
 		);
 
 		let _ = ParaInclusion::process_candidates(
-			&allowed_relay_parents,
+			&allowed_scheduling_parents,
 			&vec![(chain_a_assignment.0, vec![(backed_a, chain_a_assignment.1)])]
 				.into_iter()
 				.collect::<BTreeMap<_, _>>(),
@@ -2420,7 +2462,7 @@ fn can_include_candidate_with_ok_code_upgrade() {
 }
 
 #[test]
-fn check_allowed_relay_parents() {
+fn check_allowed_scheduling_parents() {
 	let chain_a = ParaId::from(1);
 	let chain_b = ParaId::from(2);
 	let thread_a = ParaId::from(3);
@@ -2490,29 +2532,35 @@ fn check_allowed_relay_parents() {
 		let relay_parent_b = (2, Hash::repeat_byte(0x2));
 		let relay_parent_c = (3, Hash::repeat_byte(0x3));
 
-		let mut allowed_relay_parents = AllowedRelayParentsTracker::default();
+		let mut allowed_scheduling_parents = AllowedSchedulingParentsTracker::default();
 		let max_ancestry_len = 3;
-		allowed_relay_parents.update(
+		allowed_scheduling_parents.update(
 			relay_parent_a.1,
-			Hash::zero(),
 			Default::default(),
 			relay_parent_a.0,
 			max_ancestry_len,
 		);
-		allowed_relay_parents.update(
+		allowed_scheduling_parents.update(
 			relay_parent_b.1,
-			Hash::zero(),
 			Default::default(),
 			relay_parent_b.0,
 			max_ancestry_len,
 		);
-		allowed_relay_parents.update(
+		allowed_scheduling_parents.update(
 			relay_parent_c.1,
-			Hash::zero(),
 			Default::default(),
 			relay_parent_c.0,
 			max_ancestry_len,
 		);
+
+		// Also populate the AllowedRelayParents DoubleMap for relay parent lookups.
+		for (number, hash) in [relay_parent_a, relay_parent_b, relay_parent_c] {
+			shared::AllowedRelayParents::<Test>::insert(
+				5,
+				hash,
+				RelayParentInfo { number, state_root: Default::default() },
+			);
+		}
 
 		let chain_a_assignment = (chain_a, CoreIndex::from(0));
 
@@ -2603,7 +2651,7 @@ fn check_allowed_relay_parents() {
 		.collect::<BTreeMap<_, _>>();
 
 		ParaInclusion::process_candidates(
-			&allowed_relay_parents,
+			&allowed_scheduling_parents,
 			&backed_candidates,
 			&group_validators,
 		)
@@ -2779,7 +2827,7 @@ fn para_upgrade_delay_scheduled_from_inclusion() {
 		]];
 		Scheduler::set_validator_groups(validator_groups);
 
-		let allowed_relay_parents = default_allowed_relay_parent_tracker();
+		let allowed_scheduling_parents = default_allowed_scheduling_parent_tracker();
 
 		let chain_a_assignment = (chain_a, CoreIndex::from(0));
 		let candidate_a = TestCandidateBuilder {
@@ -2805,7 +2853,7 @@ fn para_upgrade_delay_scheduled_from_inclusion() {
 
 		let _ =
 			ParaInclusion::process_candidates(
-				&allowed_relay_parents,
+				&allowed_scheduling_parents,
 				&vec![(chain_a_assignment.0, vec![(backed_a, chain_a_assignment.1)])]
 					.into_iter()
 					.collect::<BTreeMap<_, _>>(),
@@ -2855,4 +2903,515 @@ fn para_upgrade_delay_scheduled_from_inclusion() {
 				if id == &chain_a && included_at == &7
 		);
 	});
+}
+
+/// Test that verify_backed_candidate succeeds for a V3 candidate whose relay_parent
+/// is from a previous session.
+/// Note: rejection of V3 candidates when the feature is disabled is handled by
+/// `check_version_acceptance` in the sanitization pipeline, not by `verify_backed_candidate`.
+#[test]
+fn cross_session_relay_parent_v3() {
+	let chain_a = ParaId::from(1_u32);
+	let paras = vec![(chain_a, ParaKind::Parachain)];
+
+	new_test_ext(genesis_config(paras)).execute_with(|| {
+		shared::Pallet::<Test>::set_session_index(5);
+		run_to_block(5, |_| None);
+
+		// Relay parent from the PREVIOUS session (session 4).
+		let old_relay_parent = Hash::repeat_byte(0xAA);
+		let old_relay_parent_number: BlockNumber = 1;
+
+		// Insert this old relay parent into the DoubleMap under session 4.
+		shared::AllowedRelayParents::<Test>::insert(
+			4u32, // session 4
+			old_relay_parent,
+			RelayParentInfo { number: old_relay_parent_number, state_root: Default::default() },
+		);
+
+		// Compute PVD hash matching the old relay parent's block number.
+		let pvd_hash = make_vdata_hash_with_block_number(chain_a, old_relay_parent_number).unwrap();
+
+		// Build a V3 candidate: relay_parent from session 4, scheduling_parent from
+		// current session 5 (the System::parent_hash()).
+		let scheduling_parent = System::parent_hash();
+		let candidate = TestCandidateBuilder {
+			para_id: chain_a,
+			relay_parent: old_relay_parent,
+			pov_hash: Hash::repeat_byte(1),
+			persisted_validation_data_hash: pvd_hash,
+			hrmp_watermark: old_relay_parent_number,
+			core_index: Some(CoreIndex(0)),
+			scheduling_parent: Some(scheduling_parent),
+			descriptor_session_index: Some(4), // points to session 4
+			..Default::default()
+		}
+		.build();
+
+		let parent_head = paras::Heads::<Test>::get(chain_a).unwrap_or_default();
+
+		// verify_backed_candidate uses version() which correctly identifies this as V3
+		// and looks up the relay parent in session 4's DoubleMap via session_index().
+		let check_ctx = CandidateCheckContext::<Test>::new(None);
+		let result = check_ctx.verify_backed_candidate(&candidate, parent_head);
+		assert!(result.is_ok(), "V3 cross-session relay parent should succeed");
+		assert_eq!(result.unwrap(), old_relay_parent_number);
+	});
+}
+
+/// Test that verify_backed_candidate fails when the relay parent's session has been pruned.
+#[test]
+fn cross_session_relay_parent_pruned_session_fails() {
+	let chain_a = ParaId::from(1_u32);
+	let paras = vec![(chain_a, ParaKind::Parachain)];
+
+	new_test_ext(genesis_config(paras)).execute_with(|| {
+		shared::Pallet::<Test>::set_session_index(5);
+		run_to_block(5, |_| None);
+
+		// Relay parent claims to be from session 2, but we DON'T insert it in the DoubleMap.
+		// (Simulates the session having been pruned.)
+		let old_relay_parent = Hash::repeat_byte(0xBB);
+		let old_relay_parent_number: BlockNumber = 2;
+		let pvd_hash = make_vdata_hash_with_block_number(chain_a, old_relay_parent_number).unwrap();
+
+		let candidate = TestCandidateBuilder {
+			para_id: chain_a,
+			relay_parent: old_relay_parent,
+			pov_hash: Hash::repeat_byte(1),
+			persisted_validation_data_hash: pvd_hash,
+			hrmp_watermark: old_relay_parent_number,
+			core_index: Some(CoreIndex(0)),
+			scheduling_parent: Some(System::parent_hash()),
+			descriptor_session_index: Some(2), // session 2, which is pruned
+			..Default::default()
+		}
+		.build();
+
+		let parent_head = paras::Heads::<Test>::get(chain_a).unwrap_or_default();
+
+		let check_ctx = CandidateCheckContext::<Test>::new(None);
+		let result = check_ctx.verify_backed_candidate(&candidate, parent_head);
+		assert_matches!(result, Err(Error::<Test>::DisallowedRelayParent));
+	});
+}
+
+/// Test that verify_backed_candidate fails if the V3 descriptor has the wrong session_index
+/// (e.g., session 5 but relay parent is only in session 4).
+#[test]
+fn cross_session_relay_parent_wrong_session_index_fails() {
+	let chain_a = ParaId::from(1_u32);
+	let paras = vec![(chain_a, ParaKind::Parachain)];
+
+	new_test_ext(genesis_config(paras)).execute_with(|| {
+		shared::Pallet::<Test>::set_session_index(5);
+		run_to_block(5, |_| None);
+
+		let old_relay_parent = Hash::repeat_byte(0xCC);
+		let old_relay_parent_number: BlockNumber = 2;
+
+		// Insert relay parent in session 4 only.
+		shared::AllowedRelayParents::<Test>::insert(
+			4u32,
+			old_relay_parent,
+			RelayParentInfo { number: old_relay_parent_number, state_root: Default::default() },
+		);
+
+		let pvd_hash = make_vdata_hash_with_block_number(chain_a, old_relay_parent_number).unwrap();
+
+		// V3 descriptor with session_index=5 (wrong — relay parent is in session 4).
+		let candidate = TestCandidateBuilder {
+			para_id: chain_a,
+			relay_parent: old_relay_parent,
+			pov_hash: Hash::repeat_byte(1),
+			persisted_validation_data_hash: pvd_hash,
+			hrmp_watermark: old_relay_parent_number,
+			core_index: Some(CoreIndex(0)),
+			scheduling_parent: Some(System::parent_hash()),
+			descriptor_session_index: Some(5), // wrong session
+			..Default::default()
+		}
+		.build();
+
+		let parent_head = paras::Heads::<Test>::get(chain_a).unwrap_or_default();
+
+		// Should fail: relay parent is in session 4 but descriptor says session 5.
+		let check_ctx = CandidateCheckContext::<Test>::new(None);
+		let result = check_ctx.verify_backed_candidate(&candidate, parent_head);
+		assert_matches!(result, Err(Error::<Test>::DisallowedRelayParent));
+	});
+}
+
+/// Process_candidates with a V3 candidate built on a relay parent
+/// from a previous session, while the scheduling parent is in the current session.
+#[test]
+fn cross_session_process_candidates_v3() {
+	let chain_a = ParaId::from(1_u32);
+	let paras = vec![(chain_a, ParaKind::Parachain)];
+
+	let validators = vec![Sr25519Keyring::Alice, Sr25519Keyring::Bob, Sr25519Keyring::Charlie];
+	let keystore: KeystorePtr = Arc::new(LocalKeystore::in_memory());
+	for validator in validators.iter() {
+		Keystore::sr25519_generate_new(
+			&*keystore,
+			PARACHAIN_KEY_TYPE_ID,
+			Some(&validator.to_seed()),
+		)
+		.unwrap();
+	}
+	let validator_public = validator_pubkeys(&validators);
+
+	new_test_ext(genesis_config(paras)).execute_with(|| {
+		shared::Pallet::<Test>::set_active_validators_ascending(validator_public.clone());
+		shared::Pallet::<Test>::set_session_index(5);
+
+		run_to_block(5, |_| None);
+
+		let group_validators = |group_index: GroupIndex| {
+			match group_index {
+				group_index if group_index == GroupIndex::from(0) => Some(vec![0, 1, 2]),
+				_ => None,
+			}
+			.map(|vs| vs.into_iter().map(ValidatorIndex).collect::<Vec<_>>())
+		};
+
+		Scheduler::set_validator_groups(vec![vec![
+			ValidatorIndex(0),
+			ValidatorIndex(1),
+			ValidatorIndex(2),
+		]]);
+
+		// The scheduling parent is in the current session's scheduling tracker.
+		let scheduling_parent = System::parent_hash();
+		let scheduling_parent_number: BlockNumber = 4;
+
+		let mut allowed_scheduling_parents = AllowedSchedulingParentsTracker::default();
+		allowed_scheduling_parents.update(
+			scheduling_parent,
+			Default::default(),
+			scheduling_parent_number,
+			10,
+		);
+
+		// The relay parent is from the PREVIOUS session (4).
+		let old_relay_parent = Hash::repeat_byte(0xDD);
+		let old_relay_parent_number: BlockNumber = 2;
+
+		// Insert relay parent in session 4 DoubleMap.
+		shared::AllowedRelayParents::<Test>::insert(
+			4u32,
+			old_relay_parent,
+			RelayParentInfo { number: old_relay_parent_number, state_root: Default::default() },
+		);
+
+		let pvd_hash = make_vdata_hash_with_block_number(chain_a, old_relay_parent_number).unwrap();
+
+		// Build a V3 candidate with cross-session relay parent.
+		let candidate = TestCandidateBuilder {
+			para_id: chain_a,
+			relay_parent: old_relay_parent,
+			pov_hash: Hash::repeat_byte(1),
+			persisted_validation_data_hash: pvd_hash,
+			hrmp_watermark: old_relay_parent_number,
+			core_index: Some(CoreIndex(0)),
+			scheduling_parent: Some(scheduling_parent),
+			descriptor_session_index: Some(4), // relay parent's session
+			..Default::default()
+		}
+		.build();
+
+		// Sign with the scheduling_parent as context (V3 signing uses scheduling parent).
+		let signing_context = SigningContext { parent_hash: scheduling_parent, session_index: 5 };
+
+		let backed = back_candidate(
+			candidate.clone(),
+			&validators,
+			group_validators(GroupIndex::from(0)).unwrap().as_ref(),
+			&keystore,
+			&signing_context,
+			BackingKind::Threshold,
+			CoreIndex(0),
+		);
+
+		let backed_candidates = vec![(chain_a, vec![(backed, CoreIndex(0))])]
+			.into_iter()
+			.collect::<BTreeMap<_, _>>();
+
+		// process_candidates should succeed with v3_enabled=true.
+		let result = ParaInclusion::process_candidates(
+			&allowed_scheduling_parents,
+			&backed_candidates,
+			&group_validators,
+		);
+
+		assert!(
+			result.is_ok(),
+			"V3 cross-session process_candidates should succeed, got: {:?}",
+			result.err()
+		);
+	});
+}
+
+/// `verify_backed_candidate` rejects a candidate whose `new_validation_code` exceeds the
+/// on-chain `HostConfiguration.max_code_size`.
+#[test]
+fn verify_backed_candidate_rejects_oversized_new_validation_code() {
+	let chain_a = ParaId::from(1_u32);
+	let paras = vec![(chain_a, ParaKind::Parachain)];
+
+	new_test_ext(genesis_config(paras)).execute_with(|| {
+		run_to_block(2, |_| None);
+		let _ = default_allowed_scheduling_parent_tracker();
+
+		let max_code_size = configuration::ActiveConfig::<Test>::get().max_code_size as usize;
+		let oversized_code = vec![0u8; max_code_size + 1];
+
+		let parent_number = System::block_number().saturating_sub(1);
+		let candidate = TestCandidateBuilder {
+			para_id: chain_a,
+			relay_parent: System::parent_hash(),
+			pov_hash: Hash::repeat_byte(1),
+			persisted_validation_data_hash: make_vdata_hash(chain_a).unwrap(),
+			hrmp_watermark: parent_number,
+			new_validation_code: Some(oversized_code.into()),
+			..Default::default()
+		}
+		.build();
+
+		let parent_head = paras::Heads::<Test>::get(chain_a).unwrap_or_default();
+
+		let check_ctx = CandidateCheckContext::<Test>::new(None);
+		assert_matches!(
+			check_ctx.verify_backed_candidate(&candidate, parent_head),
+			Err(Error::<Test>::NewCodeTooLarge)
+		);
+	});
+}
+
+/// `check_validation_outputs_for_runtime_api` returns `false` when the commitments contain a
+/// `new_validation_code` larger than the on-chain `HostConfiguration.max_code_size`.
+#[test]
+fn check_validation_outputs_for_runtime_api_rejects_oversized_new_validation_code() {
+	let chain_a = ParaId::from(1_u32);
+	let paras = vec![(chain_a, ParaKind::Parachain)];
+
+	new_test_ext(genesis_config(paras)).execute_with(|| {
+		run_to_block(2, |_| None);
+
+		let max_code_size = configuration::ActiveConfig::<Test>::get().max_code_size as usize;
+		let oversized_code = vec![0u8; max_code_size + 1];
+
+		let commitments = CandidateCommitments {
+			new_validation_code: Some(oversized_code.into()),
+			..Default::default()
+		};
+
+		assert!(!ParaInclusion::check_validation_outputs_for_runtime_api(chain_a, 1, commitments,));
+	});
+}
+
+#[cfg(test)]
+mod speculative_provides_window {
+	//! Isolation tests for the relay-side speculative-messaging provides window: window
+	//! advance/trim and requires matching by root.
+	use super::*;
+	use polkadot_primitives::{RequiresSet, StreamsRoot};
+
+	fn sr(b: u8) -> StreamsRoot {
+		StreamsRoot(Hash::repeat_byte(b))
+	}
+
+	fn requires(entries: &[(u32, u8)]) -> RequiresSet {
+		RequiresSet::try_from_iter(
+			entries.iter().map(|(src, root)| (ParaId::from(*src), sr(*root))),
+		)
+		.unwrap()
+	}
+
+	#[test]
+	fn enactment_counts_only_queued_upward_messages() {
+		let root = sr(1);
+		for (messages, count) in [(vec![], 0), (vec![vec![1]], 1)] {
+			let mut commitments = CandidateCommitments {
+				upward_messages: messages.try_into().expect("at most one ordinary message; qed"),
+				..Default::default()
+			};
+			commitments.upward_messages.force_push(UMP_SEPARATOR);
+			commitments.upward_messages.force_push(UMPSignal::Provides(root).encode());
+
+			assert_eq!(
+				ParaInclusion::upward_message_weight_inputs(&commitments),
+				(count, Some(root))
+			);
+		}
+	}
+
+	#[test]
+	fn record_provides_trims_to_window_and_keeps_newest() {
+		new_test_ext(genesis_config(Vec::new())).execute_with(|| {
+			let source = ParaId::from(1000);
+			let total = MAX_PROVIDES_WINDOW_SIZE + 3;
+			for i in 0..total {
+				ParaInclusion::record_provides(source, sr(i as u8));
+			}
+			// The window holds exactly `MAX_PROVIDES_WINDOW_SIZE` entries.
+			assert_eq!(
+				RecentProvides::<Test>::get(source).len(),
+				MAX_PROVIDES_WINDOW_SIZE as usize
+			);
+			// The 3 oldest roots were dropped; roots from index 3 onward are retained.
+			assert!(ParaInclusion::requires_satisfied(&requires(&[(1000, 0)])).is_err());
+			assert!(ParaInclusion::requires_satisfied(&requires(&[(1000, 2)])).is_err());
+			assert!(ParaInclusion::requires_satisfied(&requires(&[(1000, 3)])).is_ok());
+			assert!(
+				ParaInclusion::requires_satisfied(&requires(&[(1000, (total - 1) as u8)])).is_ok()
+			);
+		});
+	}
+
+	#[test]
+	fn requires_satisfied_needs_all_sources_and_exact_roots() {
+		new_test_ext(genesis_config(Vec::new())).execute_with(|| {
+			let (a, b) = (ParaId::from(1), ParaId::from(2));
+			ParaInclusion::record_provides(a, sr(0xA));
+			ParaInclusion::record_provides(b, sr(0xB));
+			// Both sources present with the right roots → satisfied.
+			assert!(ParaInclusion::requires_satisfied(&requires(&[(1, 0xA), (2, 0xB)])).is_ok());
+			// Wrong root for a present source → Err names that (source, root).
+			assert_eq!(
+				ParaInclusion::requires_satisfied(&requires(&[(1, 0xA), (2, 0xC)])),
+				Err((ParaId::from(2), sr(0xC))),
+			);
+			// Unknown source → Err names it.
+			assert_eq!(
+				ParaInclusion::requires_satisfied(&requires(&[(1, 0xA), (3, 0xB)])),
+				Err((ParaId::from(3), sr(0xB))),
+			);
+			// No empty case: a `RequiresSet` is non-empty by construction. A candidate that
+			// requires nothing carries no `Requires` signal, so `paras_inherent` never calls this.
+		});
+	}
+
+	#[test]
+	fn newest_included_provides_is_the_window_head() {
+		new_test_ext(genesis_config(Vec::new())).execute_with(|| {
+			use crate::runtime_api_impl::vstaging::newest_included_provides;
+			let source = ParaId::from(1000);
+			// Never provided.
+			assert_eq!(newest_included_provides::<Test>(source), None);
+
+			// The newest entry wins, including after the window trims.
+			for i in 0..MAX_PROVIDES_WINDOW_SIZE + 3 {
+				ParaInclusion::record_provides(source, sr(i as u8));
+				assert_eq!(newest_included_provides::<Test>(source), Some(sr(i as u8)));
+			}
+			// Other sources are independent.
+			assert_eq!(newest_included_provides::<Test>(ParaId::from(1001)), None);
+		});
+	}
+
+	#[test]
+	fn recent_provides_returns_only_the_retained_roots_oldest_first() {
+		new_test_ext(genesis_config(Vec::new())).execute_with(|| {
+			use crate::runtime_api_impl::vstaging::recent_provides;
+			let source = ParaId::from(1000);
+			assert!(recent_provides::<Test>(source).is_empty());
+			for i in 0..=MAX_PROVIDES_WINDOW_SIZE {
+				ParaInclusion::record_provides(source, sr(i as u8));
+			}
+			let expected: Vec<_> = (1..=MAX_PROVIDES_WINDOW_SIZE).map(|i| sr(i as u8)).collect();
+			assert_eq!(recent_provides::<Test>(source), expected);
+			assert!(recent_provides::<Test>(ParaId::from(1001)).is_empty());
+		});
+	}
+
+	#[test]
+	fn newest_included_provides_is_none_while_offboarding() {
+		new_test_ext(genesis_config(vec![(ParaId::from(1000), ParaKind::Parachain)])).execute_with(
+			|| {
+				use crate::runtime_api_impl::vstaging::{
+					newest_included_provides, recent_provides,
+				};
+				let source = ParaId::from(1000);
+				ParaInclusion::record_provides(source, sr(0xA));
+				assert_eq!(newest_included_provides::<Test>(source), Some(sr(0xA)));
+
+				paras::Pallet::<Test>::schedule_para_cleanup(source).unwrap();
+				assert_eq!(newest_included_provides::<Test>(source), None);
+				assert_eq!(recent_provides::<Test>(source), vec![sr(0xA)]);
+			},
+		);
+	}
+
+	#[test]
+	fn offboarding_clears_provides_window() {
+		new_test_ext(genesis_config(Vec::new())).execute_with(|| {
+			let (staying, leaving) = (ParaId::from(1), ParaId::from(2));
+			ParaInclusion::record_provides(staying, sr(0xA));
+			ParaInclusion::record_provides(leaving, sr(0xB));
+			assert!(!RecentProvides::<Test>::get(leaving).is_empty());
+
+			// A session change that offboards `leaving` drops its window; `staying` is untouched.
+			let notification = crate::initializer::SessionChangeNotification::default();
+			ParaInclusion::initializer_on_new_session(&notification, &[leaving]);
+
+			assert!(RecentProvides::<Test>::get(leaving).is_empty());
+			assert!(!RecentProvides::<Test>::get(staying).is_empty());
+		});
+	}
+
+	/// Seeded random pushes and offboardings across a few senders, checked after every
+	/// step against a plain model: window length, newest root and membership of a random root.
+	#[test]
+	fn window_matches_a_model_under_random_operations() {
+		use std::collections::{BTreeMap, VecDeque};
+
+		new_test_ext(genesis_config(Vec::new())).execute_with(|| {
+			// Few distinct roots, so repeated roots and the eviction of a repeated one both occur.
+			let root = |n: u64| StreamsRoot(Hash::from_low_u64_be(n));
+			let distinct_roots = 3 * MAX_PROVIDES_WINDOW_SIZE as u64;
+			let sources: Vec<ParaId> = (1..=3u32).map(ParaId::from).collect();
+			let mut model: BTreeMap<ParaId, VecDeque<StreamsRoot>> = BTreeMap::new();
+			// xorshift64, so a failure replays from the same seed.
+			let mut state = 0x2545_f491_4f6c_dd1d_u64;
+			let mut next = |bound: u64| {
+				state ^= state << 13;
+				state ^= state >> 7;
+				state ^= state << 17;
+				state % bound
+			};
+
+			for _ in 0..20_000 {
+				let source = sources[next(sources.len() as u64) as usize];
+				match next(1000) {
+					0 | 1 => {
+						let notification = crate::initializer::SessionChangeNotification::default();
+						ParaInclusion::initializer_on_new_session(&notification, &[source]);
+						model.remove(&source);
+					},
+					_ => {
+						let pushed = root(next(distinct_roots));
+						ParaInclusion::record_provides(source, pushed);
+						let window = model.entry(source).or_default();
+						window.push_back(pushed);
+						if window.len() > MAX_PROVIDES_WINDOW_SIZE as usize {
+							window.pop_front();
+						}
+					},
+				}
+
+				for source in &sources {
+					let window = model.get(source).cloned().unwrap_or_default();
+					assert_eq!(RecentProvides::<Test>::get(source).len(), window.len());
+					assert_eq!(ParaInclusion::newest_provides(*source), window.back().copied());
+					let probe = root(next(distinct_roots));
+					let set = RequiresSet::try_from_iter([(*source, probe)]).unwrap();
+					assert_eq!(
+						ParaInclusion::requires_satisfied(&set).is_ok(),
+						window.contains(&probe)
+					);
+				}
+			}
+		});
+	}
 }

@@ -24,12 +24,15 @@ use crate::{
 	BlockNumberOps, GrandpaJustification, SharedAuthoritySet,
 };
 use sc_client_api::Backend as ClientBackend;
-use sc_network_sync::strategy::warp::{EncodedProof, VerificationResult, WarpSyncProvider};
+use sc_network_sync::strategy::warp::{
+	EncodedProof, VerificationResult, Verifier, WarpSyncProvider,
+};
 use sp_blockchain::{Backend as BlockchainBackend, HeaderBackend};
 use sp_consensus_grandpa::{AuthorityList, SetId, GRANDPA_ENGINE_ID};
 use sp_runtime::{
 	generic::BlockId,
 	traits::{Block as BlockT, Header as HeaderT, NumberFor, One},
+	Justifications,
 };
 
 use std::{collections::HashMap, sync::Arc};
@@ -95,7 +98,7 @@ impl<Block: BlockT> WarpSyncProof<Block> {
 			.ok_or_else(|| Error::InvalidRequest("Missing start block".to_string()))?;
 
 		if begin_number > blockchain.info().finalized_number {
-			return Err(Error::InvalidRequest("Start block is not finalized".to_string()))
+			return Err(Error::InvalidRequest("Start block is not finalized".to_string()));
 		}
 
 		let canon_hash = blockchain.hash(begin_number)?.expect(
@@ -107,7 +110,7 @@ impl<Block: BlockT> WarpSyncProof<Block> {
 		if canon_hash != begin {
 			return Err(Error::InvalidRequest(
 				"Start block is not in the finalized chain".to_string(),
-			))
+			));
 		}
 
 		let mut proofs = Vec::new();
@@ -130,7 +133,7 @@ impl<Block: BlockT> WarpSyncProof<Block> {
 				// if it doesn't contain a signal for standard change then the set must have changed
 				// through a forced changed, in which case we stop collecting proofs as the chain of
 				// trust in authority handoffs was broken.
-				break
+				break;
 			}
 
 			let justification = blockchain
@@ -148,7 +151,7 @@ impl<Block: BlockT> WarpSyncProof<Block> {
 			// room for rest of the data (the size of the `Vec` and the boolean).
 			if proofs_encoded_len + proof_size >= MAX_WARP_SYNC_PROOF_SIZE - 50 {
 				proof_limit_reached = true;
-				break
+				break;
 			}
 
 			proofs_encoded_len += proof_size;
@@ -215,7 +218,12 @@ impl<Block: BlockT> WarpSyncProof<Block> {
 			let hash = proof.header.hash();
 			let number = *proof.header.number();
 
-			if let Some((set_id, list)) = hard_forks.get(&(hash, number)) {
+			let is_target = fragment_num == self.proofs.len() - 1 && self.is_finished;
+
+			if let Some((set_id, list)) = hard_forks
+				.get(&(hash, number))
+				.filter(|(set_id, _)| *set_id > current_set_id && !is_target)
+			{
 				current_set_id = *set_id;
 				current_authorities = list.clone();
 			} else {
@@ -227,18 +235,18 @@ impl<Block: BlockT> WarpSyncProof<Block> {
 				if proof.justification.target().1 != hash {
 					return Err(Error::InvalidProof(
 						"Mismatch between header and justification".to_owned(),
-					))
+					));
 				}
 
 				if let Some(scheduled_change) = find_scheduled_change::<Block>(&proof.header) {
 					current_authorities = scheduled_change.next_authorities;
 					current_set_id += 1;
-				} else if fragment_num != self.proofs.len() - 1 || !self.is_finished {
+				} else if !is_target {
 					// Only the last fragment of the last proof message is allowed to be missing the
 					// authority set change.
 					return Err(Error::InvalidProof(
 						"Header is missing authority set change digest".to_string(),
-					))
+					));
 				}
 			}
 		}
@@ -277,6 +285,79 @@ where
 	}
 }
 
+/// Verifier state for GRANDPA warp sync.
+struct VerifierState<Block: BlockT> {
+	set_id: SetId,
+	authorities: AuthorityList,
+	next_proof_context: Block::Hash,
+}
+
+/// Verifier implementation for GRANDPA warp sync.
+struct GrandpaVerifier<Block: BlockT> {
+	state: VerifierState<Block>,
+	hard_forks: HashMap<(Block::Hash, NumberFor<Block>), (SetId, AuthorityList)>,
+	eras_synced: u64,
+}
+
+impl<Block: BlockT> Verifier<Block> for GrandpaVerifier<Block>
+where
+	NumberFor<Block>: BlockNumberOps,
+{
+	fn verify(
+		&mut self,
+		proof: &EncodedProof,
+	) -> Result<VerificationResult<Block>, Box<dyn std::error::Error + Send + Sync>> {
+		let EncodedProof(proof) = proof;
+		let proof = WarpSyncProof::<Block>::decode_all(&mut proof.as_slice())
+			.map_err(|e| format!("Proof decoding error: {:?}", e))?;
+		let last_header = proof
+			.proofs
+			.last()
+			.map(|p| p.header.clone())
+			.ok_or_else(|| "Empty proof".to_string())?;
+
+		let (current_set_id, current_authorities) =
+			(self.state.set_id, self.state.authorities.clone());
+
+		let (next_set_id, next_authorities) = proof
+			.verify(current_set_id, current_authorities, &self.hard_forks)
+			.map_err(Box::new)?;
+
+		self.state = VerifierState {
+			set_id: next_set_id,
+			authorities: next_authorities,
+			next_proof_context: last_header.hash(),
+		};
+
+		// Track eras synced
+		self.eras_synced += proof.proofs.len() as u64;
+
+		let justifications = proof
+			.proofs
+			.into_iter()
+			.map(|p| {
+				let justifications =
+					Justifications::new(vec![(GRANDPA_ENGINE_ID, p.justification.encode())]);
+				(p.header, justifications)
+			})
+			.collect::<Vec<_>>();
+
+		if proof.is_finished {
+			Ok(VerificationResult::Complete(last_header, justifications))
+		} else {
+			Ok(VerificationResult::Partial(justifications))
+		}
+	}
+
+	fn next_proof_context(&self) -> Block::Hash {
+		self.state.next_proof_context
+	}
+
+	fn status(&self) -> Option<String> {
+		Some(format!("{} eras synced", self.eras_synced))
+	}
+}
+
 impl<Block: BlockT, Backend: ClientBackend<Block>> WarpSyncProvider<Block>
 	for NetworkProvider<Block, Backend>
 where
@@ -295,35 +376,18 @@ where
 		Ok(EncodedProof(proof.encode()))
 	}
 
-	fn verify(
-		&self,
-		proof: &EncodedProof,
-		set_id: SetId,
-		authorities: AuthorityList,
-	) -> Result<VerificationResult<Block>, Box<dyn std::error::Error + Send + Sync>> {
-		let EncodedProof(proof) = proof;
-		let proof = WarpSyncProof::<Block>::decode_all(&mut proof.as_slice())
-			.map_err(|e| format!("Proof decoding error: {:?}", e))?;
-		let last_header = proof
-			.proofs
-			.last()
-			.map(|p| p.header.clone())
-			.ok_or_else(|| "Empty proof".to_string())?;
-		let (next_set_id, next_authorities) =
-			proof.verify(set_id, authorities, &self.hard_forks).map_err(Box::new)?;
-		if proof.is_finished {
-			Ok(VerificationResult::<Block>::Complete(next_set_id, next_authorities, last_header))
-		} else {
-			Ok(VerificationResult::<Block>::Partial(
-				next_set_id,
-				next_authorities,
-				last_header.hash(),
-			))
-		}
-	}
-
-	fn current_authorities(&self) -> AuthorityList {
-		self.authority_set.inner().current_authorities.clone()
+	fn create_verifier(&self) -> Box<dyn Verifier<Block>> {
+		let authority_set = self.authority_set.inner();
+		let genesis_hash = self.backend.blockchain().info().genesis_hash;
+		Box::new(GrandpaVerifier {
+			state: VerifierState {
+				set_id: authority_set.set_id,
+				authorities: authority_set.current_authorities.clone(),
+				next_proof_context: genesis_hash,
+			},
+			hard_forks: self.hard_forks.clone(),
+			eras_synced: 0,
+		})
 	}
 }
 
@@ -456,5 +520,75 @@ mod tests {
 
 		assert_eq!(new_set_id, current_set_id);
 		assert_eq!(new_authorities, expected_authorities);
+	}
+
+	#[test]
+	fn warp_sync_proof_hard_fork_must_advance_set_and_not_be_target() {
+		use super::WarpSyncFragment;
+		use sp_runtime::traits::Header as _;
+		use substrate_test_runtime_client::runtime::{Block, Header};
+
+		let header = Header::new(
+			1,
+			Default::default(),
+			Default::default(),
+			Default::default(),
+			Default::default(),
+		);
+		let justification: GrandpaJustification<Block> =
+			sp_consensus_grandpa::GrandpaJustification {
+				round: 1,
+				commit: finality_grandpa::Commit {
+					target_hash: header.hash(),
+					target_number: 1,
+					precommits: Vec::new(),
+				},
+				votes_ancestries: Vec::new(),
+			}
+			.into();
+		let authorities = vec![(Ed25519Keyring::Alice.public().into(), 1)];
+		let hard_forks: std::collections::HashMap<_, _> =
+			[((header.hash(), 1), (5, authorities.clone()))].into_iter().collect();
+		let proof = |is_finished| WarpSyncProof::<Block> {
+			proofs: vec![WarpSyncFragment {
+				header: header.clone(),
+				justification: justification.clone(),
+			}],
+			is_finished,
+		};
+
+		assert_eq!(
+			proof(false).verify(2, authorities.clone(), &hard_forks).unwrap(),
+			(5, authorities.clone())
+		);
+		assert!(proof(false).verify(5, authorities.clone(), &hard_forks).is_err());
+		assert!(proof(false).verify(9, authorities.clone(), &hard_forks).is_err());
+		assert!(proof(true).verify(2, authorities.clone(), &hard_forks).is_err());
+
+		// Consecutive hard forks apply in order, but not replayed in reverse.
+		let next = Header::new(
+			2,
+			Default::default(),
+			Default::default(),
+			header.hash(),
+			Default::default(),
+		);
+		let mut hard_forks = hard_forks;
+		hard_forks.insert((next.hash(), 2), (6, authorities.clone()));
+		let proof = |headers: [&Header; 2]| WarpSyncProof::<Block> {
+			proofs: headers
+				.into_iter()
+				.map(|header| WarpSyncFragment {
+					header: header.clone(),
+					justification: justification.clone(),
+				})
+				.collect(),
+			is_finished: false,
+		};
+		assert_eq!(
+			proof([&header, &next]).verify(2, authorities.clone(), &hard_forks).unwrap(),
+			(6, authorities.clone())
+		);
+		assert!(proof([&next, &header]).verify(2, authorities.clone(), &hard_forks).is_err());
 	}
 }

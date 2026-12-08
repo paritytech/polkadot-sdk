@@ -34,6 +34,7 @@ pub use sp_tracing;
 const LOG_TARGET: &str = "parachain::pvf-common";
 
 use codec::{Decode, Encode};
+use sp_core::H256;
 use std::{
 	io::{self, Read, Write},
 	mem,
@@ -45,6 +46,36 @@ pub mod tests {
 
 	pub const TEST_EXECUTION_TIMEOUT: Duration = Duration::from_secs(3);
 	pub const TEST_PREPARATION_TIMEOUT: Duration = Duration::from_secs(30);
+}
+
+#[cfg(all(test, not(feature = "test-utils")))]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn default_secure_status() {
+		let status = SecurityStatus::default();
+		assert!(
+			!status.secure_validator_mode,
+			"secure_validator_mode is false for default security status"
+		);
+		assert!(
+			!status.can_enable_landlock,
+			"can_enable_landlock is false for default security status"
+		);
+		assert!(
+			!status.can_enable_seccomp,
+			"can_enable_seccomp is false for default security status"
+		);
+		assert!(
+			!status.can_unshare_user_namespace_and_change_root,
+			"can_unshare_user_namespace_and_change_root is false for default security status"
+		);
+		assert!(
+			!status.can_do_secure_clone,
+			"can_do_secure_clone is false for default security status"
+		);
+	}
 }
 
 /// Status of security features on the current system.
@@ -89,32 +120,11 @@ pub fn framed_recv_blocking(r: &mut (impl Read + Unpin)) -> io::Result<Vec<u8>> 
 	Ok(buf)
 }
 
-#[cfg(all(test, not(feature = "test-utils")))]
-mod tests {
-	use super::*;
+#[derive(Debug, Default, Clone, Copy, Encode, Decode, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct ArtifactChecksum(H256);
 
-	#[test]
-	fn default_secure_status() {
-		let status = SecurityStatus::default();
-		assert!(
-			!status.secure_validator_mode,
-			"secure_validator_mode is false for default security status"
-		);
-		assert!(
-			!status.can_enable_landlock,
-			"can_enable_landlock is false for default security status"
-		);
-		assert!(
-			!status.can_enable_seccomp,
-			"can_enable_seccomp is false for default security status"
-		);
-		assert!(
-			!status.can_unshare_user_namespace_and_change_root,
-			"can_unshare_user_namespace_and_change_root is false for default security status"
-		);
-		assert!(
-			!status.can_do_secure_clone,
-			"can_do_secure_clone is false for default security status"
-		);
-	}
+/// Compute the checksum of the given artifact.
+pub fn compute_checksum(data: &[u8]) -> ArtifactChecksum {
+	ArtifactChecksum(H256::from_slice(&sp_crypto_hashing::twox_256(data)))
 }

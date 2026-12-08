@@ -27,12 +27,12 @@ use crate::{
 };
 use alloc::{vec, vec::Vec};
 use pallet_im_online::sr25519::AuthorityId as ImOnlineId;
-use pallet_revive::is_eth_derived;
+use pallet_revive::AddressMapper;
 use sp_authority_discovery::AuthorityId as AuthorityDiscoveryId;
 use sp_consensus_babe::AuthorityId as BabeId;
 use sp_consensus_beefy::ecdsa_crypto::AuthorityId as BeefyId;
 use sp_consensus_grandpa::AuthorityId as GrandpaId;
-use sp_core::{crypto::get_public_from_string_or_panic, sr25519};
+use sp_core::{crypto::get_public_from_string_or_panic, sr25519, Get};
 use sp_genesis_builder::PresetId;
 use sp_keyring::Sr25519Keyring;
 use sp_mixnet::types::AuthorityId as MixnetId;
@@ -40,11 +40,6 @@ use sp_runtime::Perbill;
 
 pub const ENDOWMENT: Balance = 10_000_000 * DOLLARS;
 pub const STASH: Balance = ENDOWMENT / 1000;
-
-pub struct StakingPlaygroundConfig {
-	pub validator_count: u32,
-	pub minimum_validator_count: u32,
-}
 
 /// The staker type as supplied ot the Staking config.
 pub type Staker = (AccountId, AccountId, Balance, StakerStatus<AccountId>);
@@ -55,15 +50,9 @@ pub fn kitchensink_genesis(
 	root_key: AccountId,
 	endowed_accounts: Vec<AccountId>,
 	stakers: Vec<Staker>,
-	staking_playground_config: Option<StakingPlaygroundConfig>,
 ) -> serde_json::Value {
-	let (validator_count, min_validator_count) = match staking_playground_config {
-		Some(c) => (c.validator_count, c.minimum_validator_count),
-		None => {
-			let authorities_count = initial_authorities.len() as u32;
-			(authorities_count, authorities_count)
-		},
-	};
+	let validator_count = initial_authorities.len() as u32;
+	let minimum_validator_count = validator_count;
 
 	let collective = collective(&endowed_accounts);
 
@@ -80,7 +69,7 @@ pub fn kitchensink_genesis(
 		},
 		staking: StakingConfig {
 			validator_count,
-			minimum_validator_count: min_validator_count,
+			minimum_validator_count,
 			invulnerables: initial_authorities
 				.iter()
 				.map(|x| x.0.clone())
@@ -106,7 +95,19 @@ pub fn kitchensink_genesis(
 			min_create_bond: 10 * DOLLARS,
 			min_join_bond: 1 * DOLLARS,
 		},
-		revive: ReviveConfig { mapped_accounts: endowed_accounts.iter().filter(|x| ! is_eth_derived(x)).cloned().collect() },
+		revive: ReviveConfig {
+			mapped_accounts: if <crate::Runtime as pallet_revive::Config>::AutoMap::get() {
+				vec![]
+			} else {
+				endowed_accounts
+					.iter()
+					.filter(|x| {
+						!<crate::Runtime as pallet_revive::Config>::AddressMapper::is_eth_derived(x)
+					})
+					.cloned()
+					.collect()
+			},
+		},
 	})
 }
 
@@ -126,7 +127,6 @@ pub fn get_preset(id: &PresetId) -> Option<Vec<u8>> {
 			alice.clone(),
 			endowed,
 			vec![validator(alice_stash.clone())],
-			None,
 		),
 		sp_genesis_builder::LOCAL_TESTNET_RUNTIME_PRESET => kitchensink_genesis(
 			vec![
@@ -138,7 +138,6 @@ pub fn get_preset(id: &PresetId) -> Option<Vec<u8>> {
 			alice,
 			endowed,
 			vec![validator(alice_stash), validator(bob_stash)],
-			None,
 		),
 		_ => return None,
 	};

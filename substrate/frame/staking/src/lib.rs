@@ -17,6 +17,8 @@
 
 //! # Staking Pallet
 //!
+//! NOTE: This pallet is deprecated and no longer maintained in favour of `pallet-staking-async`.
+//!
 //! The Staking pallet is used to manage funds at stake by network maintainers.
 //!
 //! - [`Config`]
@@ -160,12 +162,14 @@
 //!
 //! ```
 //! use pallet_staking::{self as staking};
+//! use frame_support::traits::RewardsReporter;
 //!
 //! #[frame_support::pallet(dev_mode)]
 //! pub mod pallet {
 //!   use super::*;
 //!   use frame_support::pallet_prelude::*;
 //!   use frame_system::pallet_prelude::*;
+//!   # use frame_support::traits::RewardsReporter;
 //!
 //!   #[pallet::pallet]
 //!   pub struct Pallet<T>(_);
@@ -219,8 +223,8 @@
 //! [here](https://research.web3.foundation/en/latest/polkadot/Token%20Economics.html#inflation-model).
 //!
 //! Total reward is split among validators and their nominators depending on the number of points
-//! they received during the era. Points are added to a validator using
-//! [`reward_by_ids`](Pallet::reward_by_ids).
+//! they received during the era. Points are added to a validator using the method
+//! [`frame_support::traits::RewardsReporter::reward_by_ids`] implemented by the [`Pallet`].
 //!
 //! [`Pallet`] implements [`pallet_authorship::EventHandler`] to add reward points to block producer
 //! and block producer of referenced uncles.
@@ -308,9 +312,8 @@ mod pallet;
 extern crate alloc;
 
 use alloc::{collections::btree_map::BTreeMap, vec, vec::Vec};
-use codec::{
-	Decode, DecodeWithMemTracking, Encode, EncodeLike, HasCompact, Input, MaxEncodedLen, Output,
-};
+use codec::{Decode, DecodeWithMemTracking, Encode, HasCompact, MaxEncodedLen};
+use frame_election_provider_support::ElectionProvider;
 use frame_support::{
 	defensive, defensive_assert,
 	traits::{
@@ -318,20 +321,19 @@ use frame_support::{
 		ConstU32, Contains, Defensive, DefensiveMax, DefensiveSaturating, Get, LockIdentifier,
 	},
 	weights::Weight,
-	BoundedVec, CloneNoBound, EqNoBound, PartialEqNoBound, RuntimeDebugNoBound,
+	BoundedVec, CloneNoBound, DebugNoBound, EqNoBound, PartialEqNoBound,
 };
 use scale_info::TypeInfo;
 use sp_runtime::{
 	curve::PiecewiseLinear,
 	traits::{AtLeast32BitUnsigned, Convert, StaticLookup, Zero},
-	Perbill, Perquintill, Rounding, RuntimeDebug, Saturating,
+	Debug, Perbill, Perquintill, Rounding, Saturating,
 };
 use sp_staking::{
 	offence::{Offence, OffenceError, OffenceSeverity, ReportOffence},
 	EraIndex, ExposurePage, OnStakingUpdate, Page, PagedExposureMetadata, SessionIndex,
-	StakingAccount,
 };
-pub use sp_staking::{Exposure, IndividualExposure, StakerStatus};
+pub use sp_staking::{EraPayout, Exposure, IndividualExposure, StakerStatus};
 pub use weights::WeightInfo;
 
 pub use pallet::{pallet::*, UseNominatorsAndValidatorsMap, UseValidatorsMap};
@@ -350,9 +352,12 @@ macro_rules! log {
 	};
 }
 
-/// Maximum number of winners (aka. active validators), as defined in the election provider of this
-/// pallet.
-pub type MaxWinnersOf<T> = <<T as Config>::ElectionProvider as frame_election_provider_support::ElectionProviderBase>::MaxWinners;
+/// Alias for the maximum number of winners (aka. active validators), as defined in by this pallet's
+/// config.
+pub type MaxWinnersOf<T> = <T as Config>::MaxValidatorSet;
+
+/// Alias for the maximum number of winners per page, as expected by the election provider.
+pub type MaxWinnersPerPageOf<P> = <P as ElectionProvider>::MaxWinnersPerPage;
 
 /// Maximum number of nominations per nominator.
 pub type MaxNominationsOf<T> =
@@ -371,7 +376,9 @@ pub type NegativeImbalanceOf<T> =
 type AccountIdLookupOf<T> = <<T as frame_system::Config>::Lookup as StaticLookup>::Source;
 
 /// Information regarding the active era (era in used in session).
-#[derive(Encode, Decode, RuntimeDebug, TypeInfo, MaxEncodedLen)]
+#[derive(
+	Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, MaxEncodedLen, PartialEq, Eq,
+)]
 pub struct ActiveEraInfo {
 	/// Index of era.
 	pub index: EraIndex,
@@ -385,7 +392,7 @@ pub struct ActiveEraInfo {
 /// Reward points of an era. Used to split era total payout between validators.
 ///
 /// This points will be used to reward validators and their respective nominators.
-#[derive(PartialEq, Encode, Decode, RuntimeDebug, TypeInfo)]
+#[derive(Encode, Decode, DecodeWithMemTracking, Debug, TypeInfo, Clone, PartialEq, Eq)]
 pub struct EraRewardPoints<AccountId: Ord> {
 	/// Total number of points. Equals the sum of reward points for each validator.
 	pub total: RewardPoint,
@@ -408,7 +415,7 @@ impl<AccountId: Ord> Default for EraRewardPoints<AccountId> {
 	Encode,
 	Decode,
 	DecodeWithMemTracking,
-	RuntimeDebug,
+	Debug,
 	TypeInfo,
 	MaxEncodedLen,
 )]
@@ -435,7 +442,7 @@ pub enum RewardDestination<AccountId> {
 	Encode,
 	Decode,
 	DecodeWithMemTracking,
-	RuntimeDebug,
+	Debug,
 	TypeInfo,
 	Default,
 	MaxEncodedLen,
@@ -453,23 +460,15 @@ pub struct ValidatorPrefs {
 
 /// Just a Balance/BlockNumber tuple to encode when a chunk of funds will be unlocked.
 #[derive(
-	PartialEq,
-	Eq,
-	Clone,
-	Encode,
-	Decode,
-	DecodeWithMemTracking,
-	RuntimeDebug,
-	TypeInfo,
-	MaxEncodedLen,
+	PartialEq, Eq, Clone, Encode, Decode, DecodeWithMemTracking, Debug, TypeInfo, MaxEncodedLen,
 )]
 pub struct UnlockChunk<Balance: HasCompact + MaxEncodedLen> {
 	/// Amount of funds to be unlocked.
 	#[codec(compact)]
-	value: Balance,
+	pub value: Balance,
 	/// Era number at which point it'll be unlocked.
 	#[codec(compact)]
-	era: EraIndex,
+	pub era: EraIndex,
 }
 
 /// The ledger of a (bonded) stash.
@@ -487,7 +486,8 @@ pub struct UnlockChunk<Balance: HasCompact + MaxEncodedLen> {
 	CloneNoBound,
 	Encode,
 	Decode,
-	RuntimeDebugNoBound,
+	DecodeWithMemTracking,
+	DebugNoBound,
 	TypeInfo,
 	MaxEncodedLen,
 )]
@@ -521,9 +521,9 @@ pub struct StakingLedger<T: Config> {
 	/// The controller associated with this ledger's stash.
 	///
 	/// This is not stored on-chain, and is only bundled when the ledger is read from storage.
-	/// Use [`controller`] function to get the controller associated with the ledger.
+	/// Use [`Self::controller()`] function to get the controller associated with the ledger.
 	#[codec(skip)]
-	controller: Option<T::AccountId>,
+	pub controller: Option<T::AccountId>,
 }
 
 /// State of a ledger with regards with its data and metadata integrity.
@@ -593,7 +593,7 @@ impl<T: Config> StakingLedger<T> {
 		// first we try to remove stake from active
 		if self.active >= to_withdraw {
 			self.active -= to_withdraw;
-			return self
+			return self;
 		} else {
 			withdrawn += self.active;
 			self.active = BalanceOf::<T>::zero();
@@ -611,7 +611,7 @@ impl<T: Config> StakingLedger<T> {
 			}
 
 			if withdrawn >= to_withdraw {
-				break
+				break;
 			}
 		}
 
@@ -638,7 +638,7 @@ impl<T: Config> StakingLedger<T> {
 			}
 
 			if unlocking_balance >= value {
-				break
+				break;
 			}
 		}
 
@@ -675,7 +675,7 @@ impl<T: Config> StakingLedger<T> {
 		slash_era: EraIndex,
 	) -> BalanceOf<T> {
 		if slash_amount.is_zero() {
-			return Zero::zero()
+			return Zero::zero();
 		}
 
 		use sp_runtime::PerThing as _;
@@ -768,7 +768,7 @@ impl<T: Config> StakingLedger<T> {
 		let mut slashed_unlocking = BTreeMap::<_, _>::new();
 		for i in slash_chunks_priority {
 			if remaining_slash.is_zero() {
-				break
+				break;
 			}
 
 			if let Some(chunk) = self.unlocking.get_mut(i).defensive() {
@@ -776,7 +776,7 @@ impl<T: Config> StakingLedger<T> {
 				// write the new slashed value of this chunk to the map.
 				slashed_unlocking.insert(chunk.era, chunk.value);
 			} else {
-				break
+				break;
 			}
 		}
 
@@ -796,7 +796,15 @@ impl<T: Config> StakingLedger<T> {
 
 /// A record of the nominations made by a specific account.
 #[derive(
-	PartialEqNoBound, EqNoBound, Clone, Encode, Decode, RuntimeDebugNoBound, TypeInfo, MaxEncodedLen,
+	PartialEqNoBound,
+	EqNoBound,
+	Clone,
+	Encode,
+	Decode,
+	DecodeWithMemTracking,
+	DebugNoBound,
+	TypeInfo,
+	MaxEncodedLen,
 )]
 #[codec(mel_bound())]
 #[scale_info(skip_type_params(T))]
@@ -818,7 +826,7 @@ pub struct Nominations<T: Config> {
 ///
 /// This is useful where we need to take into account the validator's own stake and total exposure
 /// in consideration, in addition to the individual nominators backing them.
-#[derive(Encode, Decode, RuntimeDebug, TypeInfo, PartialEq, Eq)]
+#[derive(Encode, Decode, Debug, TypeInfo, PartialEq, Eq)]
 pub struct PagedExposure<AccountId, Balance: HasCompact + codec::MaxEncodedLen> {
 	exposure_metadata: PagedExposureMetadata<Balance>,
 	exposure_page: ExposurePage<AccountId, Balance>,
@@ -863,18 +871,18 @@ impl<AccountId, Balance: HasCompact + Copy + AtLeast32BitUnsigned + codec::MaxEn
 
 /// A pending slash record. The value of the slash has been computed but not applied yet,
 /// rather deferred for several eras.
-#[derive(Encode, Decode, RuntimeDebug, TypeInfo)]
+#[derive(Encode, Decode, Debug, TypeInfo, PartialEq, Eq, Clone, DecodeWithMemTracking)]
 pub struct UnappliedSlash<AccountId, Balance: HasCompact> {
 	/// The stash ID of the offending validator.
-	validator: AccountId,
+	pub validator: AccountId,
 	/// The validator's own slash.
-	own: Balance,
+	pub own: Balance,
 	/// All other slashed stakers and amounts.
-	others: Vec<(AccountId, Balance)>,
+	pub others: Vec<(AccountId, Balance)>,
 	/// Reporters of the offence; bounty payout recipients.
-	reporters: Vec<AccountId>,
+	pub reporters: Vec<AccountId>,
 	/// The amount of payout.
-	payout: Balance,
+	pub payout: Balance,
 }
 
 impl<AccountId, Balance: HasCompact + Zero> UnappliedSlash<AccountId, Balance> {
@@ -971,33 +979,10 @@ impl<AccountId> SessionInterface<AccountId> for () {
 	}
 }
 
-/// Handler for determining how much of a balance should be paid out on the current era.
-pub trait EraPayout<Balance> {
-	/// Determine the payout for this era.
-	///
-	/// Returns the amount to be paid to stakers in this era, as well as whatever else should be
-	/// paid out ("the rest").
-	fn era_payout(
-		total_staked: Balance,
-		total_issuance: Balance,
-		era_duration_millis: u64,
-	) -> (Balance, Balance);
-}
-
-impl<Balance: Default> EraPayout<Balance> for () {
-	fn era_payout(
-		_total_staked: Balance,
-		_total_issuance: Balance,
-		_era_duration_millis: u64,
-	) -> (Balance, Balance) {
-		(Default::default(), Default::default())
-	}
-}
-
 /// Adaptor to turn a `PiecewiseLinear` curve definition into an `EraPayout` impl, used for
 /// backwards compatibility.
 pub struct ConvertCurve<T>(core::marker::PhantomData<T>);
-impl<Balance, T> EraPayout<Balance> for ConvertCurve<T>
+impl<Balance, T> sp_staking::EraPayout<Balance> for ConvertCurve<T>
 where
 	Balance: AtLeast32BitUnsigned + Clone + Copy,
 	T: Get<&'static PiecewiseLinear<'static>>,
@@ -1028,7 +1013,7 @@ where
 	Encode,
 	Decode,
 	DecodeWithMemTracking,
-	RuntimeDebug,
+	Debug,
 	TypeInfo,
 	MaxEncodedLen,
 	serde::Serialize,
@@ -1053,97 +1038,49 @@ impl Default for Forcing {
 	}
 }
 
-/// A `Convert` implementation that finds the stash of the given controller account,
-/// if any.
-pub struct StashOf<T>(core::marker::PhantomData<T>);
-
-impl<T: Config> Convert<T::AccountId, Option<T::AccountId>> for StashOf<T> {
-	fn convert(controller: T::AccountId) -> Option<T::AccountId> {
-		StakingLedger::<T>::paired_account(StakingAccount::Controller(controller))
-	}
-}
-
-/// A typed conversion from stash account ID to the active exposure of nominators
-/// on that account.
+/// Identify a current validator with a default [`Exposure`].
 ///
-/// Active exposure is the exposure of the validator set currently validating, i.e. in
-/// `active_era`. It can differ from the latest planned exposure in `current_era`.
-#[deprecated(note = "Use `ExistenceOf` or `ExistenceOrLegacyExposureOf` instead")]
-pub struct ExposureOf<T>(core::marker::PhantomData<T>);
+/// Returns `Some(Exposure::default())` when the account is in the active validator set, and `None`
+/// otherwise. This keeps `FullIdentification = Exposure<..>` for runtimes that still need to decode
+/// historical session identification data of that shape, without constructing a full exposure for
+/// new identification requests.
+///
+/// Prefer [`UnitIdentificationOf`] for fresh runtimes that do not need exposure-shaped
+/// identification.
+///
+/// A typical usage of this type is:
+///
+/// ```ignore
+/// impl pallet_session::historical::Config for Runtime {
+///     type FullIdentification = sp_staking::Exposure<AccountId, Balance>;
+///     type IdentificationOf = pallet_staking::DefaultExposureOf<Self>
+/// }
+/// ```
+pub struct DefaultExposureOf<T>(core::marker::PhantomData<T>);
 
-#[allow(deprecated)]
 impl<T: Config> Convert<T::AccountId, Option<Exposure<T::AccountId, BalanceOf<T>>>>
-	for ExposureOf<T>
+	for DefaultExposureOf<T>
 {
 	fn convert(validator: T::AccountId) -> Option<Exposure<T::AccountId, BalanceOf<T>>> {
-		ActiveEra::<T>::get()
-			.map(|active_era| <Pallet<T>>::eras_stakers(active_era.index, &validator))
+		T::SessionInterface::validators()
+			.contains(&validator)
+			.then_some(Default::default())
 	}
 }
 
-/// A type representing the presence of a validator. Encodes as a unit type.
-pub type Existence = ();
-
-/// A converter type that returns `Some(())` if the validator exists in the current active era,
-/// otherwise `None`. This serves as a lightweight presence check for validators.
-pub struct ExistenceOf<T>(core::marker::PhantomData<T>);
-impl<T: Config> Convert<T::AccountId, Option<Existence>> for ExistenceOf<T> {
-	fn convert(validator: T::AccountId) -> Option<Existence> {
-		Validators::<T>::contains_key(&validator).then_some(())
-	}
-}
-
-/// A compatibility wrapper type used to represent the presence of a validator in the current era.
-/// Encodes as type [`Existence`] but can decode from legacy [`Exposure`] values for backward
-/// compatibility.
-#[derive(PartialEq, Eq, PartialOrd, Ord, Clone, RuntimeDebug, TypeInfo, DecodeWithMemTracking)]
-pub enum ExistenceOrLegacyExposure<A, B: HasCompact> {
-	/// Validator exists in the current era.
-	Exists,
-	/// Legacy `Exposure` data, retained for decoding compatibility.
-	Exposure(Exposure<A, B>),
-}
-
-/// Converts a validator account ID to a Some([`ExistenceOrLegacyExposure::Exists`]) if the
-/// validator exists in the current era, otherwise `None`.
-pub struct ExistenceOrLegacyExposureOf<T>(core::marker::PhantomData<T>);
-
-impl<T: Config> Convert<T::AccountId, Option<ExistenceOrLegacyExposure<T::AccountId, BalanceOf<T>>>>
-	for ExistenceOrLegacyExposureOf<T>
-{
-	fn convert(
-		validator: T::AccountId,
-	) -> Option<ExistenceOrLegacyExposure<T::AccountId, BalanceOf<T>>> {
-		ActiveEra::<T>::get()
-			.map(|active_era| ErasStakersOverview::<T>::contains_key(active_era.index, &validator))
-			.unwrap_or(false)
-			.then_some(ExistenceOrLegacyExposure::Exists)
-	}
-}
-
-impl<A, B: HasCompact> Encode for ExistenceOrLegacyExposure<A, B>
-where
-	Exposure<A, B>: Encode,
-{
-	fn encode_to<T: Output + ?Sized>(&self, dest: &mut T) {
-		match self {
-			ExistenceOrLegacyExposure::Exists => (),
-			ExistenceOrLegacyExposure::Exposure(exposure) => exposure.encode_to(dest),
-		}
-	}
-}
-
-impl<A, B: HasCompact> EncodeLike for ExistenceOrLegacyExposure<A, B> where Exposure<A, B>: Encode {}
-
-impl<A, B: HasCompact> Decode for ExistenceOrLegacyExposure<A, B>
-where
-	Exposure<A, B>: Decode,
-{
-	fn decode<I: Input>(input: &mut I) -> Result<Self, codec::Error> {
-		match input.remaining_len() {
-			Ok(Some(x)) if x > 0 => Ok(ExistenceOrLegacyExposure::Exposure(Decode::decode(input)?)),
-			_ => Ok(ExistenceOrLegacyExposure::Exists),
-		}
+/// An identification type that signifies the existence of a validator by returning `Some(())`, and
+/// `None` otherwise. Also see the documentation of [`DefaultExposureOf`] for more info.
+///
+/// ```ignore
+/// impl pallet_session::historical::Config for Runtime {
+///     type FullIdentification = ();
+///     type IdentificationOf = pallet_staking::UnitIdentificationOf<Self>
+/// }
+/// ```
+pub struct UnitIdentificationOf<T>(core::marker::PhantomData<T>);
+impl<T: Config> Convert<T::AccountId, Option<()>> for UnitIdentificationOf<T> {
+	fn convert(validator: T::AccountId) -> Option<()> {
+		DefaultExposureOf::<T>::convert(validator).map(|_default_exposure| ())
 	}
 }
 
@@ -1174,12 +1111,12 @@ where
 		}
 	}
 
-	fn is_known_offence(offenders: &[Offender], time_slot: &O::TimeSlot) -> bool {
+	fn is_known_offence(offenders: &[Offender], time_slot: &O::Slot) -> bool {
 		R::is_known_offence(offenders, time_slot)
 	}
 }
 
-/// Wrapper struct for Era related information. It is not a pure encapsulation as these storage
+/// Wrapper struct for Era-related information. It is not a pure encapsulation as these storage
 /// items can be accessed directly but nevertheless, its recommended to use `EraInfo` where we
 /// can and add more functions to it as needed.
 pub struct EraInfo<T>(core::marker::PhantomData<T>);
@@ -1195,7 +1132,7 @@ impl<T: Config> EraInfo<T> {
 				1
 			} else {
 				// if no exposure, then no rewards to claim.
-				return false
+				return false;
 			}
 		};
 
@@ -1204,7 +1141,7 @@ impl<T: Config> EraInfo<T> {
 			.map(|l| l.legacy_claimed_rewards.contains(&era))
 			.unwrap_or_default()
 		{
-			return false
+			return false;
 		}
 
 		ClaimedRewards::<T>::get(era, validator).len() < page_count as usize
@@ -1248,12 +1185,12 @@ impl<T: Config> EraInfo<T> {
 		// return clipped exposure if page zero and paged exposure does not exist
 		// exists for backward compatibility and can be removed as part of #13034
 		if overview.is_none() && page == 0 {
-			return Some(PagedExposure::from_clipped(<ErasStakersClipped<T>>::get(era, validator)))
+			return Some(PagedExposure::from_clipped(<ErasStakersClipped<T>>::get(era, validator)));
 		}
 
 		// no exposure for this validator
 		if overview.is_none() {
-			return None
+			return None;
 		}
 
 		let overview = overview.expect("checked above; qed");
@@ -1262,7 +1199,7 @@ impl<T: Config> EraInfo<T> {
 		let validator_stake = if page == 0 { overview.own } else { Zero::zero() };
 
 		// since overview is present, paged exposure will always be present except when a
-		// validator has only own stake and no nominator stake.
+		// validator only has its own stake and no nominator stake.
 		let exposure_page = <ErasStakersPaged<T>>::get((era, validator, page)).unwrap_or_default();
 
 		// build the exposure
@@ -1280,7 +1217,7 @@ impl<T: Config> EraInfo<T> {
 		let overview = <ErasStakersOverview<T>>::get(&era, validator);
 
 		if overview.is_none() {
-			return ErasStakers::<T>::get(era, validator)
+			return ErasStakers::<T>::get(era, validator);
 		}
 
 		let overview = overview.expect("checked above; qed");
@@ -1325,7 +1262,7 @@ impl<T: Config> EraInfo<T> {
 				Ok(_) => None,
 				// Non-paged exposure is considered as a single page
 				Err(_) => Some(0),
-			}
+			};
 		}
 
 		// Find next claimable page of paged exposure.
@@ -1349,16 +1286,16 @@ impl<T: Config> EraInfo<T> {
 		<ErasValidatorPrefs<T>>::get(&era, validator_stash).commission
 	}
 
-	/// Creates an entry to track validator reward has been claimed for a given era and page.
-	/// Noop if already claimed.
+	/// Creates an entry to track whether validator reward has been claimed for a given era and
+	/// page. Noop if already claimed.
 	pub(crate) fn set_rewards_as_claimed(era: EraIndex, validator: &T::AccountId, page: Page) {
 		let mut claimed_pages = ClaimedRewards::<T>::get(era, validator);
 
 		// this should never be called if the reward has already been claimed
 		if claimed_pages.contains(&page) {
 			defensive!("Trying to set an already claimed reward");
-			// nevertheless don't do anything since the page already exist in claimed rewards.
-			return
+			// nevertheless don't do anything since the page already exists in claimed rewards.
+			return;
 		}
 
 		// add page to claimed entries
@@ -1431,53 +1368,4 @@ pub struct TestBenchmarkingConfig;
 impl BenchmarkingConfig for TestBenchmarkingConfig {
 	type MaxValidators = frame_support::traits::ConstU32<100>;
 	type MaxNominators = frame_support::traits::ConstU32<100>;
-}
-
-#[cfg(test)]
-mod test {
-	use crate::ExistenceOrLegacyExposure;
-	use codec::{Decode, Encode};
-	use sp_staking::{Exposure, IndividualExposure};
-
-	#[test]
-	fn existence_encodes_decodes_correctly() {
-		let encoded_existence = ExistenceOrLegacyExposure::<u32, u32>::Exists.encode();
-		assert!(encoded_existence.is_empty());
-
-		// try decoding the existence
-		let decoded_existence =
-			ExistenceOrLegacyExposure::<u32, u32>::decode(&mut encoded_existence.as_slice())
-				.unwrap();
-		assert!(matches!(decoded_existence, ExistenceOrLegacyExposure::Exists));
-
-		// check that round-trip encoding works
-		assert_eq!(encoded_existence, decoded_existence.encode());
-	}
-
-	#[test]
-	fn legacy_existence_encodes_decodes_correctly() {
-		let legacy_exposure = Exposure::<u32, u32> {
-			total: 1,
-			own: 2,
-			others: vec![IndividualExposure { who: 3, value: 4 }],
-		};
-
-		let encoded_legacy_exposure = legacy_exposure.encode();
-
-		// try decoding the legacy exposure
-		let decoded_legacy_exposure =
-			ExistenceOrLegacyExposure::<u32, u32>::decode(&mut encoded_legacy_exposure.as_slice())
-				.unwrap();
-		assert_eq!(
-			decoded_legacy_exposure,
-			ExistenceOrLegacyExposure::Exposure(Exposure {
-				total: 1,
-				own: 2,
-				others: vec![IndividualExposure { who: 3, value: 4 }]
-			})
-		);
-
-		// round trip encoding works
-		assert_eq!(encoded_legacy_exposure, decoded_legacy_exposure.encode());
-	}
 }

@@ -24,8 +24,10 @@ use frame_support::{
 	traits::{
 		fungible::{Balanced, Credit, Inspect, ItemOf, Mutate},
 		nonfungible::Inspect as NftInspect,
+		tokens::{Fortitude, Precision, Preservation},
 		EitherOfDiverse, Hooks, OnUnbalanced,
 	},
+	weights::Weight,
 	PalletId,
 };
 use frame_system::{EnsureRoot, EnsureSignedBy};
@@ -70,6 +72,11 @@ parameter_types! {
 	pub static CoretimeWorkplan: BTreeMap<(u32, CoreIndex), Vec<(CoreAssignment, PartsOf57600)>> = Default::default();
 	pub static CoretimeUsage: BTreeMap<CoreIndex, Vec<(CoreAssignment, PartsOf57600)>> = Default::default();
 	pub static CoretimeInPool: CoreMaskBitCount = 0;
+	/// The funds the on-demand market can pay revenue out of, or `None` for unlimited funds.
+	pub static RevenueClaimFunds: Option<u64> = None;
+	/// Whether `TestLocalRevenue` is enabled, so the revenue is claimed from it rather than
+	/// requested from `TestCoretimeProvider`.
+	pub static OnDemandEnabled: bool = true;
 }
 
 pub struct TestCoretimeProvider;
@@ -100,11 +107,16 @@ impl CoretimeInterface for TestCoretimeProvider {
 				}
 			})
 		});
+		// When the credit is spent, we mint this amount back into the pot (on a real network this
+		// will be a teleport).
 		mint_to_pot(total);
 		RevenueInbox::<Test>::put(OnDemandRevenueRecord { until: when, amount: total });
 	}
 	fn credit_account(who: Self::AccountId, amount: Self::Balance) {
+		// When the account is credited, we burn the associated funds in their account (on a real
+		// network this will be a teleport).
 		CoretimeCredit::mutate(|c| c.entry(who).or_default().saturating_accrue(amount));
+		burn_from_pot(amount);
 	}
 	fn assign_core(
 		core: CoreIndex,
@@ -126,11 +138,62 @@ impl CoretimeInterface for TestCoretimeProvider {
 	}
 }
 
+/// Stands in for the on-demand Coretime market living on this chain, such as
+/// `pallet-on-demand-para`.
+pub struct TestLocalRevenue;
+impl OnDemandRevenue<u64, u64> for TestLocalRevenue {
+	fn is_enabled() -> bool {
+		OnDemandEnabled::get()
+	}
+
+	fn claim_revenue(up_to: Timeslice, beneficiary: &u64) -> RevenueClaim<u64> {
+		assert_eq!(*beneficiary, Broker::account_id(), "Revenue is paid into the broker pot");
+
+		let period = <<Test as crate::Config>::TimeslicePeriod as Get<u64>>::get();
+		let mut booked = BTreeMap::<Timeslice, u64>::new();
+		for (n, a) in CoretimeSpending::get() {
+			let when = (n as u64 / period) as Timeslice;
+			if when <= up_to {
+				*booked.entry(when).or_default() += a;
+			}
+		}
+
+		// Pay out the revenue of as many timeslices as the market's funds allow, oldest first.
+		let mut funds = RevenueClaimFunds::get().unwrap_or(u64::MAX);
+		let mut paid = BTreeMap::new();
+		for (when, amount) in booked {
+			if amount > funds {
+				break;
+			}
+			funds -= amount;
+			paid.insert(when, amount);
+		}
+		let timeslice_of = |n: &u32| (*n as u64 / period) as Timeslice;
+		CoretimeSpending::mutate(|s| s.retain(|(n, _)| !paid.contains_key(&timeslice_of(n))));
+		// Once all revenue up to `up_to` is paid out, `up_to` is settled even without revenue.
+		let complete = CoretimeSpending::get().iter().all(|(n, _)| timeslice_of(n) > up_to);
+		if complete {
+			paid.entry(up_to).or_insert(0);
+		}
+
+		// The market holds the revenue on this chain, so paying it out is a transfer rather than a
+		// teleport. `mint_to_pot` stands in for the transfer out of the market's pot.
+		mint_to_pot(paid.values().sum());
+		RevenueClaim { paid, weight: Weight::zero() }
+	}
+}
+
 impl TestCoretimeProvider {
-	pub fn spend_instantaneous(_who: u64, price: u64) -> Result<(), ()> {
-		let c = CoretimeCredit::get();
-		ensure!(CoretimeInPool::get() > 0, ());
-		// c.insert(who, c.get(&who).ok_or(())?.checked_sub(price).ok_or(())?);
+	pub fn spend_instantaneous(who: u64, price: u64) -> Result<(), &'static str> {
+		let mut c = CoretimeCredit::get();
+		ensure!(CoretimeInPool::get() > 0, "None in pool");
+		c.insert(
+			who,
+			c.get(&who)
+				.ok_or("Account not there")?
+				.checked_sub(price)
+				.ok_or("Checked sub failed")?,
+		);
 		CoretimeCredit::set(c);
 		CoretimeSpending::mutate(|v| {
 			v.push((RCBlockNumberProviderOf::<Self>::current_block_number() as u32, price))
@@ -177,7 +240,7 @@ impl OnUnbalanced<Credit<u64, <Test as Config>::Currency>> for IntoZero {
 
 ord_parameter_types! {
 	pub const One: u64 = 1;
-	pub const MinimumCreditPurchase: u64 = 50;
+	pub const MinimumCreditPurchase: u64 = 20;
 }
 type EnsureOneOrRoot = EitherOfDiverse<EnsureRoot<u64>, EnsureSignedBy<One, u64>>;
 
@@ -197,6 +260,7 @@ impl crate::Config for Test {
 	type MaxLeasedCores = ConstU32<5>;
 	type MaxReservedCores = ConstU32<5>;
 	type Coretime = TestCoretimeProvider;
+	type OnDemandRevenue = TestLocalRevenue;
 	type ConvertBalance = Identity;
 	type WeightInfo = ();
 	type PalletId = TestBrokerId;
@@ -231,6 +295,17 @@ pub fn pot() -> u64 {
 pub fn mint_to_pot(amount: u64) {
 	let imb = <Test as crate::Config>::Currency::issue(amount);
 	let _ = <Test as crate::Config>::Currency::resolve(&Broker::account_id(), imb);
+}
+
+pub fn burn_from_pot(amount: u64) {
+	let _ = <Test as crate::Config>::Currency::burn_from(
+		&Broker::account_id(),
+		amount,
+		Preservation::Expendable,
+		Precision::Exact,
+		Fortitude::Polite,
+	)
+	.expect("Broker pot should have sufficient balance to burn.");
 }
 
 pub fn revenue() -> u64 {

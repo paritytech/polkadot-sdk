@@ -15,12 +15,13 @@
 
 use super::*;
 use crate as xcmp_queue;
-use core::{cmp::max, marker::PhantomData};
+use alloc::collections::BTreeMap;
+use core::marker::PhantomData;
 use cumulus_pallet_parachain_system::AnyRelayNumber;
 use cumulus_primitives_core::{ChannelInfo, IsSystem, ParaId};
 use frame_support::{
 	derive_impl, parameter_types,
-	traits::{ConstU32, Everything, OriginTrait},
+	traits::{BatchesFootprints, ConstU32, Everything, OriginTrait},
 	BoundedSlice,
 };
 use frame_system::EnsureRoot;
@@ -104,7 +105,9 @@ impl cumulus_pallet_parachain_system::Config for Test {
 	type ReservedXcmpWeight = ();
 	type CheckAssociatedRelayNumber = AnyRelayNumber;
 	type ConsensusHook = cumulus_pallet_parachain_system::consensus_hook::ExpectParentIncluded;
-	type SelectCore = cumulus_pallet_parachain_system::DefaultCoreSelector<Test>;
+	type RelayParentOffset = ConstU32<0>;
+	type SchedulingSignatureVerifier = ();
+	type ConsumptionRecordSource = ();
 }
 
 parameter_types! {
@@ -137,7 +140,27 @@ impl<RuntimeOrigin: OriginTrait> ConvertOrigin<RuntimeOrigin>
 }
 
 parameter_types! {
-	pub static EnqueuedMessages: Vec<(ParaId, Vec<u8>)> = Default::default();
+	// pub static EnqueuedMessages: Vec<(ParaId, Vec<u8>)> = Default::default();
+	pub static FirstPagePos: BTreeMap<ParaId, usize> = Default::default();
+}
+
+pub struct EnqueuedMessages {}
+
+impl EnqueuedMessages {
+	pub fn set(msgs: Vec<(ParaId, Vec<u8>)>) {
+		frame_support::storage::unhashed::put(b"TestEnqueuedMessages", &msgs)
+	}
+
+	pub fn reset() {
+		frame_support::storage::unhashed::put(
+			b"TestEnqueuedMessages",
+			&Vec::<(ParaId, Vec<u8>)>::new(),
+		)
+	}
+
+	pub fn get() -> Vec<(ParaId, Vec<u8>)> {
+		frame_support::storage::unhashed::get(b"TestEnqueuedMessages").unwrap_or(vec![])
+	}
 }
 
 /// An `EnqueueMessage` implementation that puts all messages in thread-local storage.
@@ -160,6 +183,7 @@ impl<T: OnQueueChanged<ParaId>> EnqueueMessage<ParaId> for EnqueueToLocalStorage
 		let mut msgs = EnqueuedMessages::get();
 		msgs.extend(iter.map(|m| (origin, m.to_vec())));
 		EnqueuedMessages::set(msgs);
+
 		T::on_queue_changed(origin, Self::footprint(origin));
 	}
 
@@ -169,6 +193,10 @@ impl<T: OnQueueChanged<ParaId>> EnqueueMessage<ParaId> for EnqueueToLocalStorage
 		EnqueuedMessages::set(msgs);
 		T::on_queue_changed(origin, Self::footprint(origin));
 	}
+}
+
+impl<T: OnQueueChanged<ParaId>> QueueFootprintQuery<ParaId> for EnqueueToLocalStorage<T> {
+	type MaxMessageLen = sp_core::ConstU32<256>;
 
 	fn footprint(origin: ParaId) -> QueueFootprint {
 		let msgs = EnqueuedMessages::get();
@@ -179,13 +207,31 @@ impl<T: OnQueueChanged<ParaId>> EnqueueMessage<ParaId> for EnqueueToLocalStorage
 				footprint.storage.size += m.len() as u64;
 			}
 		}
-		footprint.pages =
-			(footprint.storage.size as u32).div_ceil(<Self::MaxMessageLen as Get<u32>>::get());
-		if footprint.storage.count > 0 {
-			footprint.pages = max(footprint.pages, 1);
-		}
+		// Let's consider that we add one message per page
+		footprint.pages = footprint.storage.count as u32;
 		footprint.ready_pages = footprint.pages;
 		footprint
+	}
+
+	fn get_batches_footprints<'a>(
+		origin: ParaId,
+		msgs: impl Iterator<Item = BoundedSlice<'a, u8, Self::MaxMessageLen>>,
+		total_pages_limit: u32,
+	) -> BatchesFootprints {
+		// Let's consider that we add one message per page
+		let footprint = Self::footprint(origin);
+		let mut batches_footprints = BatchesFootprints {
+			first_page_pos: *FirstPagePos::get().entry(origin).or_default(),
+			footprints: vec![],
+		};
+		for (idx, msg) in msgs.enumerate() {
+			if footprint.pages + idx as u32 + 1 > total_pages_limit {
+				break;
+			}
+
+			batches_footprints.push(msg.into(), true);
+		}
+		batches_footprints
 	}
 }
 
@@ -264,8 +310,6 @@ pub(crate) fn mk_page() -> Vec<u8> {
 			0 => versioned_xcm(older_xcm_version).encode(),
 			1 => versioned_xcm(newer_xcm_version).encode(),
 			// We cannot push an undecodable XCM here since it would break the decode stream.
-			// This is expected and the whole reason to introduce `MaybeDoubleEncodedVersionedXcm`
-			// instead.
 			_ => unreachable!(),
 		});
 	}

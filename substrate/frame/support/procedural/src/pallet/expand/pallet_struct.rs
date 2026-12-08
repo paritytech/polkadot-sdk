@@ -18,7 +18,6 @@
 use crate::pallet::{expand::merge_where_clauses, Def};
 use frame_support_procedural_tools::get_doc_literals;
 
-///
 /// * Add derive trait on Pallet
 /// * Implement GetStorageVersion on Pallet
 /// * Implement OnGenesis on Pallet
@@ -79,7 +78,7 @@ pub fn expand_pallet_struct(def: &mut Def) -> proc_macro2::TokenStream {
 			#frame_support::CloneNoBound,
 			#frame_support::EqNoBound,
 			#frame_support::PartialEqNoBound,
-			#frame_support::RuntimeDebugNoBound,
+			#frame_support::DebugNoBound,
 		)]
 	));
 
@@ -300,7 +299,7 @@ pub fn expand_pallet_struct(def: &mut Def) -> proc_macro2::TokenStream {
 		impl<#type_use_gen> #pallet_ident<#type_use_gen> {
 			#[allow(dead_code)]
 			#[doc(hidden)]
-			pub fn deprecation_info() -> #frame_support::__private::metadata_ir::DeprecationStatusIR {
+			pub fn deprecation_info() -> #frame_support::__private::metadata_ir::ItemDeprecationInfoIR {
 				#deprecation_status
 			}
 		}
