@@ -472,51 +472,62 @@ fn pre_upgrade_rejects_a_row_that_does_not_decode() {
 	});
 }
 
-/// `post_upgrade` fails when a contract account did not get its provider reference, when its
-/// consumer references changed, when the balance a contract sees changed, when the issuance
-/// changed and when the number of contract accounts changed.
+/// `post_upgrade` fails when a contract account has no provider or no consumer reference, when
+/// the dust of a contract account changed and when the number of contract accounts changed.
 #[cfg(feature = "try-runtime")]
 #[test]
 fn post_upgrade_checks_every_contract_account() {
 	let post_upgrade = |state| <Unchecked<Test> as UncheckedSteppedMigration>::post_upgrade(state);
+	let not_converted = Err("v6: a contract account is not converted as expected".into());
 	ext().execute_with(|| {
-		let Contract { account_id: account, .. } = contract_at_version_five(BOB);
+		let Contract { addr, account_id: account } = contract_at_version_five(BOB);
 		let state = <Unchecked<Test> as UncheckedSteppedMigration>::pre_upgrade().unwrap();
 		run();
 		assert_eq!(post_upgrade(state.clone()), Ok(()));
+		let set_refs = |refs: Refs| {
+			frame_system::Account::<Test>::mutate(&account, |info| {
+				info.providers = refs.providers;
+				info.consumers = refs.consumers;
+			})
+		};
+		let converted = refs(&account);
 
-		assert_ok!(System::dec_providers(&account));
-		assert_eq!(
-			post_upgrade(state.clone()),
-			Err("v6: a contract account is not converted as expected".into()),
-		);
-		System::inc_providers(&account);
+		set_refs(Refs { providers: 0, consumers: converted.consumers });
+		assert_eq!(post_upgrade(state.clone()), not_converted);
+		set_refs(Refs { providers: converted.providers, consumers: 0 });
+		assert_eq!(post_upgrade(state.clone()), not_converted);
+		set_refs(converted);
 
-		System::dec_consumers(&account);
-		assert_eq!(
-			post_upgrade(state.clone()),
-			Err("v6: a contract account is not converted as expected".into()),
-		);
-		assert_ok!(System::inc_consumers(&account));
-
-		assert_ok!(<Test as Config>::Currency::mint_into(&account, 1));
-		assert_eq!(
-			post_upgrade(state.clone()),
-			Err("v6: a contract account is not converted as expected".into()),
-		);
-		assert_ok!(<Test as Config>::Currency::burn_from(
-			&account,
-			1,
-			Preservation::Preserve,
-			Precision::Exact,
-			Fortitude::Polite,
-		));
-
-		Balances::deactivate(1);
-		assert_eq!(post_upgrade(state.clone()), Err("v6: the issuance changed".into()));
-		Balances::reactivate(1);
+		let set_dust = |dust| {
+			AccountInfoOf::<Test>::mutate(addr, |info| {
+				info.as_mut().expect("the contract has a row").dust = dust
+			})
+		};
+		set_dust(1);
+		assert_eq!(post_upgrade(state.clone()), not_converted);
+		set_dust(0);
 
 		contract_at_version_five(ALICE);
 		assert_eq!(post_upgrade(state), Err("v6: the number of contract accounts changed".into()));
+	});
+}
+
+/// `post_upgrade` passes when, between `pre_upgrade` and `post_upgrade`, a contract account
+/// receives a transfer, takes a provider and a consumer reference of another pallet, and the
+/// issuance changes, as the hooks of other pallets can do on a live chain.
+#[cfg(feature = "try-runtime")]
+#[test]
+fn post_upgrade_ignores_what_other_pallets_change() {
+	ext().execute_with(|| {
+		let Contract { account_id: account, .. } = contract_at_version_five(BOB);
+		let state = <Unchecked<Test> as UncheckedSteppedMigration>::pre_upgrade().unwrap();
+
+		assert_ok!(<Test as Config>::Currency::mint_into(&account, 1_000));
+		System::inc_providers(&account);
+		assert_ok!(System::inc_consumers(&account));
+		Balances::deactivate(1);
+		run();
+
+		assert_eq!(<Unchecked<Test> as UncheckedSteppedMigration>::post_upgrade(state), Ok(()));
 	});
 }

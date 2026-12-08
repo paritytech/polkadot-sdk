@@ -57,17 +57,19 @@ doc:
       pallet. These are the accounts of contracts built by the genesis config, and of
       pre-compiles whose account existed before their contract info was stored. An account
       with consumer references keeps their number.
-    - v6 moves no balance. The native ED stays on every existing contract account, and the
-      total and active issuance do not change. The balance a contract sees does not change.
+    - v6 moves no balance. The native ED stays on every existing contract account, and v6
+      changes neither the total nor the active issuance. The balance a contract sees does not
+      change.
     - Each iteration of a step visits one row at its own benchmarked weight. v6 fails on a row
       that does not decode, and the whole failing step is rolled back. Rows converted in earlier
       steps keep their references, so a failed v6 is resumed from its stored cursor, never
       restarted from the first row.
     - As for every multi-block migration, the pallet refuses calls and instantiations while v6
       runs, so no contract is created before every account is converted.
-    - Under `try-runtime`, `post_upgrade` checks that every contract account has exactly one
-      more provider reference, the same consumer references or one where it had none, and the
-      same balance as a contract sees it, and that the issuance is unchanged.
+    - Under `try-runtime`, `post_upgrade` checks that the same contract accounts exist as
+      before, each with the same dust and with at least one provider and one consumer
+      reference. It does not compare balances, the issuance or exact reference counts: the
+      hooks of other pallets and message processing in the blocks v6 runs in can change them.
 
     Runtime integration
 

@@ -35,9 +35,10 @@
 //! from the others. Rows of plain and EIP-7702 delegated EOAs are left alone: the pallet holds no
 //! references on their accounts.
 //!
-//! v6 moves no balance. The ED stays on every account, and the total and the active issuance do
-//! not change. The balance a contract sees does not change either: it leaves the ED out whatever
-//! provides for the account.
+//! v6 moves no balance. The ED stays on every account, and v6 changes neither the total nor the
+//! active issuance. The balance a contract sees does not change either: it leaves the ED out
+//! whatever provides for the account. The `try-runtime` checks do not compare balances or the
+//! issuance: other pallets can change both in the blocks v6 runs in.
 //!
 //! Every iteration of a step visits one row and is charged its own benchmarked weight. The cursor
 //! is the address of the last row visited. The migration fails on a value that does not decode
@@ -102,11 +103,11 @@ impl<T: Config> UncheckedSteppedMigration for Unchecked<T> {
 		Ok(cursor)
 	}
 
-	/// Records every contract account with its references and the balance a contract sees, and
-	/// the total and active issuance. Fails on a row the migration would fail on.
+	/// Records every contract account with its references and its dust. Fails on a row the
+	/// migration would fail on.
 	#[cfg(feature = "try-runtime")]
 	fn pre_upgrade() -> Result<Vec<u8>, sp_runtime::TryRuntimeError> {
-		let state = State::<T>::read()?;
+		let state = State::read::<T>()?;
 		log::info!(
 			target: LOG_TARGET,
 			"v6: {} contract accounts to convert, {} of them pre-compiles, {} without a consumer",
@@ -117,15 +118,15 @@ impl<T: Config> UncheckedSteppedMigration for Unchecked<T> {
 		Ok(state.encode())
 	}
 
-	/// Checks that every recorded account has exactly one more provider reference, the same
-	/// consumer references or one where it had none, and the same balance as a contract sees it,
-	/// that no contract account was added or removed, and that the total and active issuance are
-	/// unchanged.
+	/// Checks that no contract account was added or removed, and that every recorded account has
+	/// the same dust and at least one provider and one consumer reference. Balances, the issuance
+	/// and exact reference counts are not checked: in the blocks between `pre_upgrade` and
+	/// `post_upgrade` other pallets can change them.
 	#[cfg(feature = "try-runtime")]
 	fn post_upgrade(state: Vec<u8>) -> Result<(), sp_runtime::TryRuntimeError> {
-		let before = State::<T>::decode_all(&mut &state[..])
+		let before = State::decode_all(&mut &state[..])
 			.map_err(|_| "v6: pre_upgrade state does not decode")?;
-		let after = State::<T>::read()?;
+		let after = State::read::<T>()?;
 		before.check(&after)?;
 		log::info!(target: LOG_TARGET, "v6: converted {} contract accounts", after.accounts.len());
 		Ok(())
@@ -255,42 +256,31 @@ mod layout {
 #[cfg(feature = "try-runtime")]
 mod checks {
 	use super::layout::{AccountInfoOf, AccountType};
-	use crate::{AddressMapper, BalanceOf, Config, LOG_TARGET};
+	use crate::{AddressMapper, Config, LOG_TARGET};
 	use alloc::vec::Vec;
 	use codec::{Decode, Encode};
-	use frame_support::{
-		PartialEqNoBound,
-		traits::{
-			fungible::Inspect,
-			tokens::{Fortitude, Preservation},
-		},
-	};
 	use sp_core::H160;
 	use sp_runtime::TryRuntimeError;
 
 	/// A contract account as the checks see it.
-	#[derive(Encode, Decode, PartialEqNoBound)]
-	pub struct Account<T: Config> {
+	#[derive(Encode, Decode)]
+	pub struct Account {
 		pub address: H160,
 		pub providers: u32,
 		pub consumers: u32,
-		/// The balance a contract sees: the free balance it can spend while it keeps its ED.
-		pub balance: BalanceOf<T>,
 		pub dust: u32,
 	}
 
-	/// Every contract account, and the issuance of the native currency.
+	/// Every contract account.
 	#[derive(Encode, Decode)]
-	pub struct State<T: Config> {
-		pub accounts: Vec<Account<T>>,
+	pub struct State {
+		pub accounts: Vec<Account>,
 		pub precompiles: u32,
-		pub total_issuance: BalanceOf<T>,
-		pub active_issuance: BalanceOf<T>,
 	}
 
-	impl<T: Config> State<T> {
+	impl State {
 		/// Read the state. Fails on a row of `AccountInfoOf` that does not decode.
-		pub fn read() -> Result<Self, TryRuntimeError> {
+		pub fn read<T: Config>() -> Result<Self, TryRuntimeError> {
 			let mut accounts = Vec::new();
 			let mut precompiles = 0u32;
 			for address in AccountInfoOf::<T>::iter_keys() {
@@ -309,26 +299,23 @@ mod checks {
 					address,
 					providers: frame_system::Pallet::<T>::providers(&account),
 					consumers: frame_system::Pallet::<T>::consumers(&account),
-					balance: T::Currency::reducible_balance(
-						&account,
-						Preservation::Preserve,
-						Fortitude::Polite,
-					),
 					dust: info.dust,
 				});
 			}
-			Ok(Self {
-				accounts,
-				precompiles,
-				total_issuance: T::Currency::total_issuance(),
-				active_issuance: T::Currency::active_issuance(),
-			})
+			Ok(Self { accounts, precompiles })
 		}
 
 		/// Check `after`, read after the migration, against `self`, read before it.
 		///
-		/// Every contract account then has at least one provider and one consumer reference: one
-		/// provider more than before, and its consumers or one where it had none.
+		/// Passes if the same contract accounts are listed, each with the same dust and with at
+		/// least one provider and one consumer reference.
+		///
+		/// On a live chain `pre_upgrade` and `post_upgrade` are blocks apart, and those blocks run
+		/// the hooks of other pallets and process messages. These can mint and burn, transfer to a
+		/// contract account, and add or remove references of other pallets on it, so the balances,
+		/// the issuance and the exact reference counts are not checked. They cannot run a contract
+		/// while the migration runs, so the rows of `AccountInfoOf`, and the dust in them, stay as
+		/// they are. Only the pallet removes the provider reference v6 adds.
 		pub fn check(&self, after: &Self) -> Result<(), TryRuntimeError> {
 			if self.accounts.len() != after.accounts.len() {
 				log::error!(
@@ -340,43 +327,24 @@ mod checks {
 				return Err("v6: the number of contract accounts changed".into());
 			}
 			for (before, after) in self.accounts.iter().zip(&after.accounts) {
-				let expected = Account::<T> {
-					address: before.address,
-					providers: before.providers.saturating_add(1),
-					consumers: before.consumers.max(1),
-					balance: before.balance,
-					dust: before.dust,
-				};
-				if *after != expected {
+				if after.address != before.address ||
+					after.dust != before.dust ||
+					after.providers == 0 ||
+					after.consumers == 0
+				{
 					log::error!(
 						target: LOG_TARGET,
-						"v6: contract account {:?} has providers {}, consumers {}, balance {:?}, \
-						 dust {}; expected providers {}, consumers {}, balance {:?}, dust {}",
+						"v6: contract account {:?} has providers {}, consumers {}, dust {}; \
+						 expected {:?} with at least one provider and one consumer, dust {}",
 						after.address,
 						after.providers,
 						after.consumers,
-						after.balance,
 						after.dust,
-						expected.providers,
-						expected.consumers,
-						expected.balance,
-						expected.dust,
+						before.address,
+						before.dust,
 					);
 					return Err("v6: a contract account is not converted as expected".into());
 				}
-			}
-			if (after.total_issuance, after.active_issuance) !=
-				(self.total_issuance, self.active_issuance)
-			{
-				log::error!(
-					target: LOG_TARGET,
-					"v6: total issuance {:?} -> {:?}, active issuance {:?} -> {:?}",
-					self.total_issuance,
-					after.total_issuance,
-					self.active_issuance,
-					after.active_issuance,
-				);
-				return Err("v6: the issuance changed".into());
 			}
 			Ok(())
 		}
