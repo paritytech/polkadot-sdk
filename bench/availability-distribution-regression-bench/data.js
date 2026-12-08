@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796767714322,
+  "lastUpdate": 1796771783062,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "41779041+alvicsam@users.noreply.github.com",
-            "name": "Alexander Samusev",
-            "username": "alvicsam"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "9e89790786eded9f699d273ca8fe29c6190e7cf8",
-          "message": "ci: fix path for cmd-bot (#12322)\n\nsubj",
-          "timestamp": "2026-06-10T08:52:49Z",
-          "tree_id": "f760a717b1acb41d736ba40c5365220eacc20ffc",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/9e89790786eded9f699d273ca8fe29c6190e7cf8"
-        },
-        "date": 1781089468986,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.023596658346666667,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14306794500666664,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.009854665806666652,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007620644566666668,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.00956356750666663,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "git@kchr.de",
+            "name": "Bastian Köcher",
+            "username": "bkchr"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "6a0a830d4fd191171f7af9ebf82de609ddc9ac1c",
+          "message": "Make PVF logging optional (#14169)",
+          "timestamp": "2026-12-08T21:41:45Z",
+          "tree_id": "18890d41f8d1e0ce4dd0422fa5c3f1389dca5a47",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/6a0a830d4fd191171f7af9ebf82de609ddc9ac1c"
+        },
+        "date": 1796771751651,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007472512626666669,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14181824542000002,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.024017605866666666,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.00996965795333331,
             "unit": "seconds"
           }
         ]
