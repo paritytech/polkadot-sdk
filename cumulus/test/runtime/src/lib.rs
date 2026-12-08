@@ -51,6 +51,7 @@ use cumulus_primitives_core::{ParaId, RelayProofRequest, VerifySchedulingSignatu
 define_flavors!(consts wasm);
 
 // A few exports that help ease life for downstream crates.
+pub use cumulus_pallet_spec_messaging::Call as SpecMessagingCall;
 pub use frame_support::{
 	construct_runtime,
 	dispatch::DispatchClass,
@@ -226,10 +227,13 @@ impl frame_system::Config for Runtime {
 	type SS58Prefix = SS58Prefix;
 	type OnSetCode = cumulus_pallet_parachain_system::ParachainSetCode<Self>;
 	type MaxConsumers = frame_support::traits::ConstU32<16>;
-	type PreInherents = cumulus_pallet_parachain_system::block_weight::DynamicMaxBlockWeightHooks<
-		Runtime,
-		ConstU32<{ block_processing_velocity() }>,
-	>;
+	type PreInherents = (
+		cumulus_pallet_parachain_system::block_weight::DynamicMaxBlockWeightHooks<
+			Runtime,
+			ConstU32<{ block_processing_velocity() }>,
+		>,
+		SpecMessaging,
+	);
 	type SingleBlockMigrations = SingleBlockMigrations;
 }
 
@@ -329,6 +333,9 @@ impl VerifySchedulingSignature for SchedulingVerifier {
 	}
 }
 
+#[cfg(feature = "runtime-benchmarks")]
+frame_benchmarking::define_benchmarks!([cumulus_pallet_spec_messaging, SpecMessaging]);
+
 type ConsensusHook = cumulus_pallet_aura_ext::FixedVelocityConsensusHook<
 	Runtime,
 	RELAY_CHAIN_SLOT_DURATION_MILLIS,
@@ -351,7 +358,37 @@ impl cumulus_pallet_parachain_system::Config for Runtime {
 	type ConsensusHook = ConsensusHook;
 	type RelayParentOffset = ConstU32<{ relay_parent_offset() }>;
 	type SchedulingSignatureVerifier = SchedulingVerifier;
+	// Reuse the sync-backing fixture to test V3 validation on a chain that has not opted in.
+	#[cfg(feature = "sync-backing")]
 	type ConsumptionRecordSource = ();
+	#[cfg(not(feature = "sync-backing"))]
+	type ConsumptionRecordSource = SpecMessaging;
+}
+
+parameter_types! {
+	pub TestInherentReserve: Weight = Perbill::from_percent(10) * MaximumBlockWeight::get();
+}
+
+impl cumulus_pallet_spec_messaging::Config for Runtime {
+	type SelfParaId = ParachainInfo;
+	type OtherInherentsWeight = TestInherentReserve;
+	type MigrationServiceWeight = ();
+	type MaxEncodedLeafSize = ConstU32<{ 100 * 1024 }>;
+	type MaxMessagesPerBlock = ConstU32<256>;
+	type MaxInFlight = ConstU32<128>;
+	type MaxSendsPerBlock = ConstU32<1024>;
+	type MaxTouchedStreams = ConstU32<14>;
+	type MaxBundleStreams = ConstU32<3000>;
+	// A full inherent of maximum-size messages, with its worst-case commit, must fit the PoV limit.
+	type MaxInboundMessagesPerItem = ConstU32<4>;
+	type MaxQueueFootprint = ConstU32<48>;
+	type QueueFootprint = ();
+	type DataHandler = ();
+	type WeightInfo = ();
+	// Channel lifecycle is governance-driven on the test chain.
+	type OpenChannelOrigin = EnsureRoot<AccountId>;
+	type AcceptChannelOrigin = EnsureRoot<AccountId>;
+	type ChannelManagementOrigin = EnsureRoot<AccountId>;
 }
 
 impl parachain_info::Config for Runtime {}
@@ -396,6 +433,7 @@ construct_runtime! {
 	{
 		System: frame_system,
 		ParachainSystem: cumulus_pallet_parachain_system,
+		SpecMessaging: cumulus_pallet_spec_messaging,
 		Timestamp: pallet_timestamp,
 		ParachainInfo: parachain_info,
 		Balances: pallet_balances,
@@ -881,6 +919,59 @@ impl_runtime_apis! {
 					RelayStorageKey::Top(test_pallet::relay_alice_account_key()),
 				],
 			}
+		}
+	}
+
+	#[cfg(feature = "runtime-benchmarks")]
+	impl frame_benchmarking::Benchmark<Block> for Runtime {
+		fn benchmark_metadata(extra: bool) -> (
+			Vec<frame_benchmarking::BenchmarkList>,
+			Vec<frame_support::traits::StorageInfo>,
+		) {
+			use frame_benchmarking::BenchmarkList;
+			use frame_support::traits::StorageInfoTrait;
+			let mut list = Vec::<BenchmarkList>::new();
+			list_benchmarks!(list, extra);
+			(list, AllPalletsWithSystem::storage_info())
+		}
+
+		fn dispatch_benchmark(
+			config: frame_benchmarking::BenchmarkConfig,
+		) -> Result<Vec<frame_benchmarking::BenchmarkBatch>, alloc::string::String> {
+			use frame_benchmarking::BenchmarkBatch;
+			let whitelist = Vec::new();
+			let mut batches = Vec::<BenchmarkBatch>::new();
+			let params = (&config, &whitelist);
+			add_benchmarks!(params, batches);
+			Ok(batches)
+		}
+	}
+
+	impl cumulus_primitives_spec_messaging_protocol::SpecMsgApi<Block> for Runtime {
+		fn outbound_messages() -> Vec<(cumulus_primitives_spec_messaging::StreamId, Vec<Vec<u8>>)> {
+			SpecMessaging::outbound_messages()
+		}
+
+		fn outbound_frontiers() -> Vec<(
+			cumulus_primitives_spec_messaging::StreamId,
+			cumulus_primitives_spec_messaging::MmrFrontier,
+		)> {
+			SpecMessaging::outbound_frontiers()
+		}
+
+		fn outbound_up_to() -> alloc::collections::BTreeMap<
+			cumulus_primitives_spec_messaging_protocol::OutChannelId,
+			cumulus_primitives_spec_messaging::MessagePosition,
+		> {
+			SpecMessaging::outbound_up_to()
+		}
+
+		fn consumed_streams() -> cumulus_primitives_spec_messaging_protocol::ConsumedStreams {
+			SpecMessaging::consumed_streams()
+		}
+
+		fn consumption_record() -> cumulus_primitives_spec_messaging::ConsumptionRecord {
+			SpecMessaging::consumption_record()
 		}
 	}
 

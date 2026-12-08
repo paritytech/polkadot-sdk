@@ -26,6 +26,7 @@ std = [
 	"cumulus-pallet-parachain-system?/std",
 	"cumulus-pallet-session-benchmarking?/std",
 	"cumulus-pallet-solo-to-para?/std",
+	"cumulus-pallet-spec-messaging?/std",
 	"cumulus-pallet-weight-reclaim?/std",
 	"cumulus-pallet-xcm?/std",
 	"cumulus-pallet-xcmp-queue?/std",
@@ -247,6 +248,7 @@ runtime-benchmarks = [
 	"bridge-runtime-common?/runtime-benchmarks",
 	"cumulus-pallet-parachain-system?/runtime-benchmarks",
 	"cumulus-pallet-session-benchmarking?/runtime-benchmarks",
+	"cumulus-pallet-spec-messaging?/runtime-benchmarks",
 	"cumulus-pallet-weight-reclaim?/runtime-benchmarks",
 	"cumulus-pallet-xcmp-queue?/runtime-benchmarks",
 	"cumulus-primitives-core?/runtime-benchmarks",
@@ -388,6 +390,7 @@ try-runtime = [
 	"cumulus-pallet-aura-ext?/try-runtime",
 	"cumulus-pallet-parachain-system?/try-runtime",
 	"cumulus-pallet-solo-to-para?/try-runtime",
+	"cumulus-pallet-spec-messaging?/try-runtime",
 	"cumulus-pallet-weight-reclaim?/try-runtime",
 	"cumulus-pallet-xcm?/try-runtime",
 	"cumulus-pallet-xcmp-queue?/try-runtime",
@@ -587,6 +590,7 @@ runtime-full = [
 	"cumulus-pallet-parachain-system-proc-macro",
 	"cumulus-pallet-session-benchmarking",
 	"cumulus-pallet-solo-to-para",
+	"cumulus-pallet-spec-messaging",
 	"cumulus-pallet-weight-reclaim",
 	"cumulus-pallet-xcm",
 	"cumulus-pallet-xcmp-queue",
@@ -1145,6 +1149,11 @@ path = "../cumulus/pallets/session-benchmarking"
 default-features = false
 optional = true
 path = "../cumulus/pallets/solo-to-para"
+
+[dependencies.cumulus-pallet-spec-messaging]
+default-features = false
+optional = true
+path = "../cumulus/pallets/spec-messaging"
 
 [dependencies.cumulus-pallet-weight-reclaim]
 default-features = false

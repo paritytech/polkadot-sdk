@@ -45,7 +45,7 @@ pub use frame_support::{
 	},
 	traits::{
 		EnqueueMessage, ExecuteOverweightError, Get, Hooks, OnFinalize, OnIdle, OnInitialize,
-		OriginTrait, ProcessMessage, ProcessMessageError, ServiceQueues,
+		OriginTrait, PreInherents, ProcessMessage, ProcessMessageError, ServiceQueues,
 	},
 	weights::{Weight, WeightMeter},
 };
@@ -157,6 +157,9 @@ pub trait AdditionalInherentCode {
 	fn on_new_block() -> DispatchResult {
 		Ok(())
 	}
+
+	/// Runs after the block's `on_finalize`, while its state still holds what the block wrote.
+	fn on_finalize_block() {}
 }
 
 impl AdditionalInherentCode for () {}
@@ -774,6 +777,8 @@ macro_rules! decl_test_parachains {
 					// checks that the timestamp slot matches CurrentSlot, and CurrentSlot is updated in on_initialize.
 					let _ = $runtime::AllPalletsWithoutSystem::on_initialize(block_number);
 
+					<<<Self as $crate::Chain>::Runtime as $crate::SystemConfig>::PreInherents as $crate::PreInherents>::pre_inherents();
+
 					// Process parachain inherents:
 
 					// 1. inherent: pallet_timestamp::Call::set (we expect the parachain has `pallet_timestamp`)
@@ -825,6 +830,7 @@ macro_rules! decl_test_parachains {
 
 						// Process `on_finalize` for all pallets except `System`.
 						$runtime::AllPalletsWithoutSystem::on_finalize(block_number);
+						<<Self as $crate::Parachain>::AdditionalInherentCode as $crate::AdditionalInherentCode>::on_finalize_block();
 					});
 
 					Self::set_last_head();

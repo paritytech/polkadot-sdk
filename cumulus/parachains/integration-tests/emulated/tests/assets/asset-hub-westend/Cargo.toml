@@ -38,10 +38,14 @@ xcm-runtime-apis = { workspace = true }
 # Cumulus
 asset-test-utils = { workspace = true, default-features = true }
 cumulus-pallet-parachain-system = { workspace = true }
+cumulus-pallet-spec-messaging = { workspace = true }
 cumulus-pallet-xcmp-queue = { workspace = true }
+cumulus-primitives-core = { workspace = true }
 emulated-integration-tests-common = { workspace = true }
 parachains-common = { workspace = true, default-features = true }
 westend-system-emulated-network = { workspace = true }
 
 [dev-dependencies]
+cumulus-primitives-spec-messaging = { workspace = true }
+cumulus-primitives-spec-messaging-protocol = { workspace = true }
 sp-tracing = { workspace = true, default-features = true }
