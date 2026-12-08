@@ -32,8 +32,9 @@ use frame_support::{
 	storage::{StoragePrefixedMap, unhashed},
 	traits::{StorageVersion, fungible::Mutate},
 };
-use pallet_revive_fixtures::compile_module;
+use pallet_revive_fixtures::{FixtureType, compile_module_with_type};
 use sp_core::{H160, U256};
+use test_case::test_case;
 
 fn assert_ongoing<R: core::fmt::Debug>(result: Result<R, sp_runtime::DispatchError>) {
 	assert_eq!(result.unwrap_err(), Error::<Test>::MigrationsOngoing.into());
@@ -67,14 +68,24 @@ fn assert_dry_runs_refused(addr: H160, binary: Vec<u8>) {
 /// While a migration runs, calls and instantiations (dispatchables and bare entry points),
 /// Ethereum transactions, their dry runs and code management are refused and change nothing.
 /// Once the migration is done everything works again.
-#[test]
-fn state_changes_are_refused_while_migrations_run() {
-	let (binary, code_hash) = compile_module("dummy").unwrap();
-	let (other_binary, other_code_hash) = compile_module("crypto_hash_keccak_256").unwrap();
+///
+/// `code_hash` is the code a contract deployed from `binary` runs, and `other_binary` is code as
+/// `upload_code` stores it. For Solc these are the runtime code, not the deploy code.
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn state_changes_are_refused_while_migrations_run(fixture_type: FixtureType) {
+	let runtime_type = match fixture_type {
+		FixtureType::Solc => FixtureType::SolcRuntime,
+		other => other,
+	};
+	let (binary, _) = compile_module_with_type("Dummy", fixture_type).unwrap();
+	let (_, code_hash) = compile_module_with_type("Dummy", runtime_type).unwrap();
+	let (other_binary, other_code_hash) =
+		compile_module_with_type("Counter", runtime_type).unwrap();
 	assert_ne!(code_hash, other_code_hash);
 
 	ExtBuilder::default().existential_deposit(100).build().execute_with(|| {
-		let _ = <Test as Config>::Currency::set_balance(&ALICE, 1_000_000);
+		let _ = <Test as Config>::Currency::set_balance(&ALICE, 1_000_000_000_000);
 
 		let Contract { addr, .. } =
 			builder::bare_instantiate(Code::Upload(binary.clone())).build_and_unwrap_contract();
@@ -158,14 +169,15 @@ fn state_changes_are_refused_while_migrations_run() {
 /// version is below the in-code one. Dry runs are refused, a call that is not a dry run is served
 /// as before. The read-only getters are served and read a row that a migration has not moved yet
 /// as absent.
-#[test]
-fn dry_runs_are_refused_below_the_in_code_storage_version() {
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn dry_runs_are_refused_below_the_in_code_storage_version(fixture_type: FixtureType) {
 	use frame_support::traits::GetStorageVersion;
 
-	let (binary, _) = compile_module("dummy").unwrap();
+	let (binary, _) = compile_module_with_type("Dummy", fixture_type).unwrap();
 
 	ExtBuilder::default().existential_deposit(100).build().execute_with(|| {
-		let _ = <Test as Config>::Currency::set_balance(&ALICE, 1_000_000);
+		let _ = <Test as Config>::Currency::set_balance(&ALICE, 1_000_000_000_000);
 
 		let Contract { addr, .. } =
 			builder::bare_instantiate(Code::Upload(binary.clone())).build_and_unwrap_contract();
