@@ -32,6 +32,7 @@ frame_support::construct_runtime!(
 	{
 		System: frame_system,
 		Membership: pallet_membership,
+		StandaloneMembership: pallet_membership::<Instance1>,
 	}
 );
 
@@ -89,6 +90,20 @@ impl Config for Test {
 	type PrimeOrigin = EnsureSignedBy<Five, u64>;
 	type MembershipInitialized = TestChangeMembers;
 	type MembershipChanged = TestChangeMembers;
+	type MaxMembers = ConstU32<10>;
+	type WeightInfo = ();
+}
+
+// Not paired with another pallet, as in issue #5353.
+impl Config<Instance1> for Test {
+	type RuntimeEvent = RuntimeEvent;
+	type AddOrigin = EnsureSignedBy<One, u64>;
+	type RemoveOrigin = EnsureSignedBy<Two, u64>;
+	type SwapOrigin = EnsureSignedBy<Three, u64>;
+	type ResetOrigin = EnsureSignedBy<Four, u64>;
+	type PrimeOrigin = EnsureSignedBy<Five, u64>;
+	type MembershipInitialized = ();
+	type MembershipChanged = ();
 	type MaxMembers = ConstU32<10>;
 	type WeightInfo = ();
 }
