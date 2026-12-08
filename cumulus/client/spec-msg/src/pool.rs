@@ -208,12 +208,12 @@ impl SourcePool {
 	/// noted as live, or one the runtime cut (lifted by rebasing a later binding), may need them.
 	pub fn retain_endpoints(
 		&mut self,
-		live: &BTreeMap<(StreamId, u64), MmrFrontier>,
+		live: &BTreeSet<(StreamId, u64)>,
 		finalized: &BTreeMap<StreamId, u64>,
 	) {
 		let heads: BTreeSet<_> =
 			self.heads.iter().map(|(stream, head)| (*stream, head.end_count())).collect();
-		let keep = |key: &(StreamId, u64)| live.contains_key(key) || heads.contains(key);
+		let keep = |key: &(StreamId, u64)| live.contains(key) || heads.contains(key);
 		self.read_under.retain(|key, _| keep(key));
 		self.advances.retain(|(stream, _, to, _), _| keep(&(*stream, *to)));
 		self.bindings.retain(|key @ (stream, count), _| {

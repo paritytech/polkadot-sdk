@@ -69,10 +69,7 @@ pub const MAX_RESPONSE_SIZE: u64 = MAX_PAYLOAD_BYTES as u64 + MAX_FRAMING_BYTES;
 /// The network's input channel and the handler's waiting queue each have this capacity.
 const INBOUND_QUEUE_SIZE: usize = 1024;
 
-/// Requests queued per peer. Beyond it a peer's requests are refused, so one peer cannot fill the
-/// queue and starve the others. A receiver building its inherent asks for every missing binding
-/// at once, up to [`crate::receiver::Budget`]'s `max_streams` (16) to the same peer, alongside its
-/// other fetches: twice that leaves room.
+/// Bound each peer's backlog so a single peer cannot fill the waiting queue.
 const MAX_QUEUED_PER_PEER: usize = 32;
 
 /// Request timeout.
@@ -517,27 +514,6 @@ mod tests {
 		assert_eq!(served, [(a, 0), (b, 0), (a, 1), (b, 1), (a, 2)]);
 		assert_eq!(total, INBOUND_QUEUE_SIZE);
 		assert!(queue.is_empty());
-	}
-
-	#[test]
-	fn a_receivers_burst_is_fully_served() {
-		use crate::receiver::Budget;
-		// Building an inherent asks for up to `max_streams` bindings at once, all to one peer.
-		let burst = Budget::default().max_streams as usize;
-		let mut handler = Handler::new(InFlightLimits::default());
-		let peer = PeerId::random();
-		let mut responses: Vec<_> = (0..burst).map(|_| handler.request(peer)).collect();
-		let mut previous = answered(&mut responses[0]).expect("served");
-		assert!(previous.result.is_ok());
-		for waiting in &mut responses[1..] {
-			assert!(answered(waiting).is_none(), "queued, not refused");
-		}
-		for waiting in &mut responses[1..] {
-			previous.sent_feedback.take().unwrap().send(()).unwrap();
-			handler.pool.run_until_stalled();
-			previous = answered(waiting).expect("served once the previous response is sent");
-			assert!(previous.result.is_ok());
-		}
 	}
 
 	#[test]

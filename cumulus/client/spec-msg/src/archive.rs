@@ -27,6 +27,7 @@
 //! [`Archive::retain`] prunes channels below their watermark and the rest past the serving horizon.
 
 use crate::{
+	mmr_size,
 	store::{ArchiveStore, Batch},
 	LOG_TARGET,
 };
@@ -42,10 +43,7 @@ use cumulus_primitives_spec_messaging_protocol::{
 	FetchError, FetchResponse, HeadResponse, Lift, MessagesRequest, MessagesResponse,
 	RangeResponse, MAX_MESSAGES_PER_RESPONSE,
 };
-use mmr_lib::{
-	helper::{get_peaks, leaf_index_to_mmr_size},
-	MMRStoreReadOps, MMRStoreWriteOps, MMR,
-};
+use mmr_lib::{helper::get_peaks, MMRStoreReadOps, MMRStoreWriteOps, MMR};
 use polkadot_core_primitives::Hash;
 use std::{
 	borrow::Cow,
@@ -136,15 +134,6 @@ struct Floors {
 	node: u64,
 }
 
-/// The `mmr_lib` node count for `leaf_count` leaves.
-fn mmr_size(leaf_count: u64) -> u64 {
-	if leaf_count == 0 {
-		0
-	} else {
-		leaf_index_to_mmr_size(leaf_count - 1)
-	}
-}
-
 fn key(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
 	let mut key = PREFIX.to_vec();
 	key.push(kind);
@@ -152,6 +141,14 @@ fn key(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
 		key.extend_from_slice(part);
 	}
 	key
+}
+
+fn anchor_key() -> Vec<u8> {
+	key(b'a', &[])
+}
+
+fn origin_key() -> Vec<u8> {
+	key(b'i', &[])
 }
 
 fn tip_key() -> Vec<u8> {
@@ -345,11 +342,11 @@ where
 	}
 
 	pub(crate) fn anchor(&self) -> Result<Option<Tip<H>>, ArchiveError> {
-		self.load(&key(b'a', &[]))
+		self.load(&anchor_key())
 	}
 
 	pub(crate) fn is_origin_parent(&self, parent: &H, number: u64) -> bool {
-		self.store.get(&key(b'i', &[])) == Some((parent, number).encode())
+		self.store.get(&origin_key()) == Some((parent, number).encode())
 	}
 
 	/// Whether `hash` is archived.
@@ -461,7 +458,7 @@ where
 		sends: Vec<(StreamId, Vec<Vec<u8>>)>,
 		committed: Option<StreamsRoot>,
 	) -> Result<(), ArchiveError> {
-		if self.load::<Boundary<H>>(&boundary_key(&hash))?.is_some() {
+		if self.has_boundary(&hash)? {
 			return Ok(());
 		}
 		let anchor = self.anchor()?;
@@ -475,7 +472,7 @@ where
 				return Err(ArchiveError::NotChild);
 			}
 		} else {
-			let origin_key = key(b'i', &[]);
+			let origin_key = origin_key();
 			match self.load::<(H, u64)>(&origin_key)? {
 				Some(origin) if origin == (parent, number) && anchor.is_none() => {},
 				None if anchor.is_none() => {
@@ -599,7 +596,7 @@ where
 			}
 			anchor.hash
 		} else {
-			let origin_key = key(b'i', &[]);
+			let origin_key = origin_key();
 			let (parent, _): (H, u64) =
 				self.load(&origin_key)?.ok_or(ArchiveError::UnknownBlock)?;
 			batch.delete.push(origin_key);
@@ -720,7 +717,7 @@ where
 		batch.insert.push((boundary_key(&hash), boundary.encode()));
 		let tip = Tip { hash, number };
 		batch.insert.push((tip_key(), tip.encode()));
-		batch.insert.push((key(b'a', &[]), tip.encode()));
+		batch.insert.push((anchor_key(), tip.encode()));
 		batch.insert.push((canon_key(number), hash.encode()));
 		batch.insert.push((oldest_key(), number.encode()));
 		if replacing {
@@ -875,11 +872,11 @@ where
 			self.writer_rows(&mut batch, hash, &state, true)?;
 		}
 		let anchor = Tip { hash, number: boundary.number };
-		batch.insert.push((key(b'a', &[]), anchor.encode()));
+		batch.insert.push((anchor_key(), anchor.encode()));
 		batch.insert.push((canon_key(boundary.number), hash.encode()));
 		if self.load::<u64>(&oldest_key())?.is_none() {
 			batch.insert.push((oldest_key(), boundary.number.encode()));
-			batch.delete.push(key(b'i', &[]));
+			batch.delete.push(origin_key());
 		}
 		let tip = tip.unwrap_or(anchor);
 		batch.insert.push((tip_key(), tip.encode()));
@@ -1090,8 +1087,7 @@ where
 				return Err(ArchiveError::NotChild);
 			}
 			let parent = b.parent;
-			let origin = anchor.is_none() &&
-				self.store.get(&key(b'i', &[])) == Some((parent, b.number).encode());
+			let origin = anchor.is_none() && self.is_origin_parent(&parent, b.number);
 			path.push((cursor, b));
 			if origin {
 				break;

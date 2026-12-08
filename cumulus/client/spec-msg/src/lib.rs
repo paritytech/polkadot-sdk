@@ -31,7 +31,7 @@
 
 pub mod archive;
 pub mod fetch;
-pub mod pool;
+mod pool;
 pub mod protocol;
 pub mod receiver;
 pub mod relay;
@@ -50,6 +50,15 @@ pub use worker::{run_archiver, run_backfill, SERVING_HORIZON};
 
 /// Log target of this crate.
 pub const LOG_TARGET: &str = "spec-msg";
+
+/// The `mmr_lib` node count for `leaf_count` leaves.
+fn mmr_size(leaf_count: u64) -> u64 {
+	if leaf_count == 0 {
+		0
+	} else {
+		mmr_lib::helper::leaf_index_to_mmr_size(leaf_count - 1)
+	}
+}
 
 #[cfg(test)]
 mod archive_model;

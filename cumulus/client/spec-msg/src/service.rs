@@ -463,7 +463,7 @@ where
 			},
 		};
 		let roots = included_roots(&self.chains, at, view.sources.keys().copied()).await;
-		self.receiver.inherent_data(&view, &roots, &bundle).await
+		self.receiver.inherent_data(&view, &roots, &bundle)
 	}
 
 	async fn assemble(&self, blocks: &[Block], at: PHash) -> Result<SpecMsgInputs, String> {
@@ -742,8 +742,7 @@ mod tests {
 
 	fn recovery_record(h: &Harness) -> ConsumptionRecord {
 		let roots = futures::executor::block_on(included_roots(&*h.chains, head(1), [live()]));
-		let data =
-			futures::executor::block_on(h.receiver.inherent_data(&h.chains.view, &roots, &[]));
+		let data = h.receiver.inherent_data(&h.chains.view, &roots, &[]);
 		let payloads = &data.channels[&InChannelId { sender: live(), domain: 0, num: 0 }];
 		assert_eq!(payloads.len(), 4);
 		let mut end = MmrFrontier::new();
@@ -789,8 +788,7 @@ mod tests {
 		let receiver = h.receiver.clone();
 		let roots_at = |parent| block_on(included_roots(&*chains, parent, [live()]));
 		let id = InChannelId { sender: live(), domain: 0, num: 0 };
-		let offer =
-			|roots: &BTreeMap<_, _>| block_on(receiver.inherent_data(&chains.view, roots, &[]));
+		let offer = |roots: &BTreeMap<_, _>| receiver.inherent_data(&chains.view, roots, &[]);
 		let roots = roots_at(left_parent);
 		let data = offer(&roots);
 		assert_eq!(data.channels[&id], payloads(1, 4));

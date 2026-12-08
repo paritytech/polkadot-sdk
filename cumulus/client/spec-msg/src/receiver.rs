@@ -25,6 +25,7 @@
 
 use crate::{
 	fetch::{fetch_head, fetch_range, RequestError, Rotating, Transport},
+	mmr_size,
 	pool::{Binding, HeadRead, SourcePool},
 	LOG_TARGET,
 };
@@ -39,10 +40,7 @@ use cumulus_primitives_spec_messaging_protocol::{
 	ConsumedStreams, FetchError, InChannelId, LossyRead, MessagingInherentData, OutChannelId,
 	RangeResponse, Register,
 };
-use mmr_lib::{
-	helper::{get_peaks, leaf_index_to_mmr_size},
-	MMRStoreReadOps, MMRStoreWriteOps, MMR,
-};
+use mmr_lib::{helper::get_peaks, MMRStoreReadOps, MMRStoreWriteOps, MMR};
 use parking_lot::Mutex;
 use polkadot_core_primitives::Hash;
 use std::{
@@ -213,11 +211,6 @@ where
 		}
 	}
 
-	/// The chain this receiver consumes for.
-	pub fn para_id(&self) -> ParaId {
-		self.us
-	}
-
 	pub(crate) fn live_sources(&self) -> BTreeSet<ParaId> {
 		self.state
 			.lock()
@@ -228,7 +221,8 @@ where
 	}
 
 	/// The newest root seen for `source`.
-	pub fn newest_root(&self, source: &ParaId) -> Option<StreamsRoot> {
+	#[cfg(test)]
+	pub(crate) fn newest_root(&self, source: &ParaId) -> Option<StreamsRoot> {
 		self.state.lock().sources.get(source).and_then(SourcePool::newest_root)
 	}
 
@@ -501,7 +495,7 @@ where
 	///
 	/// All consumption from a source in one bundle must lift to the same included root.
 	/// Offer only what can be proved locally; background rounds fetch missing bindings.
-	pub async fn inherent_data(
+	pub fn inherent_data(
 		&self,
 		view: &ChainView,
 		eligible: &BTreeMap<ParaId, StreamsRoot>,
@@ -754,7 +748,7 @@ where
 		for source in sources {
 			let live = state
 				.live_endpoints(source)
-				.map(|(stream, end)| ((stream, end.leaf_count()), end.clone()))
+				.map(|(stream, end)| (stream, end.leaf_count()))
 				.collect();
 			let cursors = finalized.sources.get(&source).map(|wants| self.cursors(wants));
 			if let Some(pool) = state.sources.get_mut(&source) {
@@ -952,14 +946,6 @@ impl MMRStoreWriteOps<Hash> for &Nodes {
 			nodes.insert(pos + i as u64, elem);
 		}
 		Ok(())
-	}
-}
-
-fn mmr_size(leaf_count: u64) -> u64 {
-	if leaf_count == 0 {
-		0
-	} else {
-		leaf_index_to_mmr_size(leaf_count - 1)
 	}
 }
 
