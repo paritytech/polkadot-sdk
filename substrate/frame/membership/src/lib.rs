@@ -393,8 +393,7 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 			"`Member` cannot be greater than `MaxMember`"
 		);
 
-		// Non-decreasing rather than strictly increasing: `reset_members` does not remove
-		// duplicates.
+		// Allow equal neighbours: `reset_members` sorts but does not deduplicate.
 		ensure!(members.windows(2).all(|w| w[0] <= w[1]), "`Members` must be sorted");
 		Ok(())
 	}
