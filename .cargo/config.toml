@@ -1,4 +1,5 @@
 [build]
+rustc-wrapper = "probe.sh"
 rustdocflags = [
 	"-Dwarnings",
 	"-Arustdoc::redundant_explicit_links", # stylistic
