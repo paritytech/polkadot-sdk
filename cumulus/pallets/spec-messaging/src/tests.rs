@@ -1388,8 +1388,7 @@ fn first_lift_bytes() -> u64 {
 	(Compact(polkadot_primitives::v9::MAX_COMMITMENT_ENTRIES).encoded_size() +
 		ParaId::max_encoded_len() +
 		Compact::<u32>::max_encoded_len() +
-		2 + MmrExtensionProof::max_encoded_len() +
-		StreamProof::max_encoded_len()) as u64
+		lift_len()) as u64
 }
 
 fn open_register() -> Register {
@@ -1447,7 +1446,7 @@ fn enact_reserves_one_lift_per_stream_and_bundle() {
 }
 
 #[test]
-fn enact_reserves_the_exact_skip_proof_for_a_later_register_read() {
+fn enact_rejects_a_second_register_read_in_a_bundle() {
 	new_test_ext().execute_with(|| {
 		let ch = out_channel();
 		want_open(ch);
@@ -1456,19 +1455,21 @@ fn enact_reserves_the_exact_skip_proof_for_a_later_register_read() {
 		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), registers(ch, read)));
 		assert_eq!(reserved_proof(), first_lift_bytes());
 
-		// The previous read ended at 1 leaf; this one starts at 5, so the lift needs a skip proof.
-		// `create_inherent` never reads a register twice in a bundle, but a block authored
-		// elsewhere may, and import accepts it.
+		// A block authored elsewhere may read it again later in the bundle.
 		roll_in_bundle(1);
 		let mut frontier = MmrFrontier::new();
 		for i in 0u8..5 {
 			frontier.append(leaf_hash_with_version(LEAF_VERSION, &[i]));
 		}
 		let read = LossyRead { frontier, payloads: vec![open_register().encode()] };
+		assert_noop!(
+			SpecMessaging::enact_messages(RuntimeOrigin::none(), registers(ch, read.clone())),
+			Error::<Test>::NotAdmitted
+		);
+
+		// The next bundle reads it.
+		roll_in_bundle(0);
 		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), registers(ch, read)));
-		let skip = MmrExtensionProof::encoded_len_for(1, 5).unwrap() as u64;
-		assert!(skip > 0);
-		assert_eq!(reserved_proof(), skip);
 	});
 }
 
@@ -1513,8 +1514,7 @@ fn create_inherent_reads_a_register_once_per_bundle() {
 		enact(created(&register_read(0)).expect("the bundle's first read is taken"));
 		assert_eq!(applied_position(ch), MessagePosition(0));
 
-		// Later in the bundle, newer registers are offered. The one at 2 skips a leaf, so the
-		// candidate would need an advance over it. The one at 1 skips none and waits as well.
+		// Later in the bundle, newer registers wait for the next bundle.
 		roll_in_bundle(1);
 		assert_eq!(created(&register_read(2)), None);
 		assert_eq!(created(&register_read(1)), None);
@@ -3503,9 +3503,8 @@ fn reserved_proof_bytes_cover_a_serialized_bundle_at_the_pov_limit() {
 			.rev()
 			.map(|split_bit| TreeStep { split_bit, sibling: Default::default() })
 			.collect::<Vec<_>>();
-		// Maximize the skip and endpoint extension independently to bound any valid pair.
 		let lift = RequiresLift {
-			advances: vec![proof.clone()],
+			advances: Vec::new(),
 			extension: proof,
 			tree_proof: StreamProof { steps: steps.try_into().unwrap() },
 		};
@@ -3513,23 +3512,18 @@ fn reserved_proof_bytes_cover_a_serialized_bundle_at_the_pov_limit() {
 		let mut budget = BundleBudget::load::<Test>();
 		let mut sources = BTreeMap::new();
 		let mut blocks = Vec::new();
-		for skip in [None, Some(gap)] {
-			for i in 0..MAX_COMMITMENT_ENTRIES {
-				if i % MaxTouchedStreams::get() == 0 {
-					budget.touched = 0;
-					blocks.push(frame_system::mocking::MockBlock::<Test> {
-						header: Header::new_from_number(blocks.len() as u64 + 1),
-						extrinsics: vec![],
-					});
-				}
-				let source = ParaId::from(i);
-				let bytes =
-					SpecMessaging::lift_reservation(&budget, (source, register), skip).unwrap();
-				budget.record((source, register), bytes);
-				if skip.is_none() {
-					sources.insert(source, vec![lift.clone()]);
-				}
+		for i in 0..MAX_COMMITMENT_ENTRIES {
+			if i % MaxTouchedStreams::get() == 0 {
+				budget.touched = 0;
+				blocks.push(frame_system::mocking::MockBlock::<Test> {
+					header: Header::new_from_number(blocks.len() as u64 + 1),
+					extrinsics: vec![],
+				});
 			}
+			let source = ParaId::from(i);
+			let bytes = SpecMessaging::lift_reservation(&budget, (source, register)).unwrap();
+			budget.record((source, register), bytes);
+			sources.insert(source, vec![lift.clone()]);
 		}
 
 		let lifts = LiftsBySource::try_from(sources).unwrap();

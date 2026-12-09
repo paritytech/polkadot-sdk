@@ -318,8 +318,7 @@ pub mod pallet {
 		StorageValue<_, Vec<(ParaId, StreamId, Interval)>, ValueQuery>;
 
 	/// Streams touched across blocks in the candidate bundle: a stream's first touch reserves its
-	/// lift, and the touched sources are their parachains. Cleared on index 0. `create_inherent`
-	/// reads no register whose stream is here, so its bundles need no `advances`.
+	/// lift, and the touched sources are their parachains. Cleared on index 0.
 	#[pallet::storage]
 	pub type BundleStreams<T: Config> =
 		StorageValue<_, BoundedBTreeSet<(ParaId, StreamId), T::MaxBundleStreams>, ValueQuery>;
@@ -521,15 +520,17 @@ pub mod pallet {
 					Error::<T>::TooManyInboundMessages
 				);
 				let stream = channel_id.sender_data_stream(us);
-				let bytes = Self::lift_reservation(&budget, stream, None)?;
+				let bytes = Self::lift_reservation(&budget, stream)?;
 				Self::consume_channel_item(channel_id, payloads)?;
 				budget.record(stream, bytes);
 			}
 
 			for (channel_id, lossy) in data.registers {
 				let stream = channel_id.peer_ack_stream(us);
-				let skip = Self::consume_register_item(channel_id, lossy)?;
-				let bytes = Self::lift_reservation(&budget, stream, skip)?;
+				// One read per register per bundle, so no lift needs an `advances` proof.
+				ensure!(!budget.streams.contains(&stream), Error::<T>::NotAdmitted);
+				Self::consume_register_item(channel_id, lossy)?;
+				let bytes = Self::lift_reservation(&budget, stream)?;
 				budget.record(stream, bytes);
 			}
 
@@ -945,16 +946,13 @@ impl InherentTrim {
 		lossy: &LossyRead,
 	) -> bool {
 		let stream = channel_id.peer_ack_stream(us);
-		// Read a register once per bundle: the node may lack the advance proof for a second read.
 		if self.bundle.streams.contains(&stream) {
 			return false;
 		}
-		let Ok(AdmittedRegisterRead { skip, .. }) =
-			Pallet::<T>::admit_register_read(channel_id, lossy)
-		else {
+		if Pallet::<T>::admit_register_read(channel_id, lossy).is_err() {
 			return false;
-		};
-		let Ok(bytes) = Pallet::<T>::lift_reservation(&self.bundle, stream, skip) else {
+		}
+		let Ok(bytes) = Pallet::<T>::lift_reservation(&self.bundle, stream) else {
 			return false;
 		};
 		let entry = (channel_id, lossy).encoded_size() as u64;
@@ -976,7 +974,7 @@ impl InherentTrim {
 	) -> Option<Vec<Payload>> {
 		let accepted_len = Pallet::<T>::admit_channel_item(channel_id, &payloads)?.accepted_len;
 		let stream = channel_id.sender_data_stream(us);
-		let bytes = Pallet::<T>::lift_reservation(&self.bundle, stream, None).ok()?;
+		let bytes = Pallet::<T>::lift_reservation(&self.bundle, stream).ok()?;
 		// Any prefix of an admitted prefix is admitted, so trimming to the budget is safe.
 		let mut key_and_payloads = channel_id.encoded_size() as u64;
 		let mut item = EnactTally { channels: self.tally.channels.saturating_add(1), ..self.tally };
@@ -1152,10 +1150,9 @@ impl EnactTally {
 	}
 }
 
-/// The proof bytes one lift without advances reserves; a bundle has at most 256 blocks, so the
-/// `advances` length prefix takes 2 bytes.
+/// The proof bytes one lift reserves; its `advances` is empty.
 fn lift_len() -> usize {
-	2 + MmrExtensionProof::max_encoded_len() + StreamProof::max_encoded_len()
+	1 + MmrExtensionProof::max_encoded_len() + StreamProof::max_encoded_len()
 }
 
 /// The candidate bundle's touched sources and streams, plus this inherent's touches and the proof
@@ -1233,8 +1230,6 @@ struct AdmittedChannelItem {
 }
 
 struct AdmittedRegisterRead {
-	/// The read's gap from where the previous read ended, if there was one.
-	skip: Option<(u64, u64)>,
 	state: OutChannelState,
 	sent: u64,
 	register: Register,
@@ -1487,13 +1482,10 @@ impl<T: Config> Pallet<T> {
 	}
 
 	/// Checks the stream and source caps for touching `stream`, and returns the proof bytes the
-	/// candidate attaches for it after the block is built. `skip` is a lossy read's gap from where
-	/// the previous read ended. It costs bytes only when the bundle already read the stream, which
-	/// only a block authored elsewhere does: `create_inherent` reads a register once per bundle.
+	/// candidate attaches for it after the block is built.
 	fn lift_reservation(
 		budget: &BundleBudget,
 		stream: (ParaId, StreamId),
-		skip: Option<(u64, u64)>,
 	) -> Result<u64, Error<T>> {
 		ensure!(budget.touched < T::MaxTouchedStreams::get(), Error::<T>::TooManyStreams);
 		ensure!(
@@ -1516,9 +1508,6 @@ impl<T: Config> Pallet<T> {
 		}
 		if !budget.streams.contains(&stream) {
 			bytes += lift_len();
-		} else if let Some((n1, n2)) = skip {
-			bytes += MmrExtensionProof::encoded_len_for(n1, n2)
-				.unwrap_or_else(MmrExtensionProof::max_encoded_len);
 		}
 		Ok(bytes as u64)
 	}
@@ -1670,8 +1659,7 @@ impl<T: Config> Pallet<T> {
 				_ => return Err(Error::<T>::BadRegister),
 			}
 		}
-		let skip = state.register.map(|r| (r.position.0 + 1, read_pos.0));
-		Ok(AdmittedRegisterRead { skip, state, sent, register, read_pos, end: frontier })
+		Ok(AdmittedRegisterRead { state, sent, register, read_pos, end: frontier })
 	}
 
 	/// Consume an inbound channel item in `enact_messages`.
@@ -1708,13 +1696,9 @@ impl<T: Config> Pallet<T> {
 		Ok(())
 	}
 
-	/// Consume a register read item in `enact_messages`. Returns the read's gap
-	/// ([`AdmittedRegisterRead::skip`]).
-	fn consume_register_item(
-		channel_id: OutChannelId,
-		lossy: LossyRead,
-	) -> Result<Option<(u64, u64)>, Error<T>> {
-		let AdmittedRegisterRead { skip, mut state, sent, register, read_pos, end } =
+	/// Consume a register read item in `enact_messages`.
+	fn consume_register_item(channel_id: OutChannelId, lossy: LossyRead) -> Result<(), Error<T>> {
+		let AdmittedRegisterRead { mut state, sent, register, read_pos, end } =
 			Self::admit_register_read(channel_id, &lossy)?;
 		let start = lossy.frontier.root();
 		let previous = state.acknowledged_up_to();
@@ -1737,7 +1721,7 @@ impl<T: Config> Pallet<T> {
 		}
 		let foreign_ack = channel_id.peer_ack_stream(T::SelfParaId::get());
 		ConsumptionOutbox::<T>::append((foreign_ack.0, foreign_ack.1, Interval { start, end }));
-		Ok(skip)
+		Ok(())
 	}
 
 	/// This block's outbound sends per stream, in [`StreamId`] order.

@@ -951,13 +951,11 @@ fn a_near_limit_bundle_validates_with_maximum_mmr_proofs() {
 		status: RegisterStatus::Open { max_message_size: 102400 },
 	}
 	.encode();
-	let (far, skip) = longest_extension(leaf_hash(&register));
 	let mut reads = vec![MessagingInherentData::default(); 2];
-	for (i, frontier) in [(0, MmrFrontier::new()), (1, far.clone())] {
-		reads[i]
-			.registers
-			.insert(outbound, LossyRead { frontier, payloads: vec![register.clone()] });
-	}
+	reads[0].registers.insert(
+		outbound,
+		LossyRead { frontier: MmrFrontier::new(), payloads: vec![register.clone()] },
+	);
 	let mut committed = BTreeMap::new();
 	let mut lifts = BTreeMap::new();
 	let mut bind = |(source, stream): (ParaId, StreamId), root: Hash, extension, advances| {
@@ -974,9 +972,9 @@ fn a_near_limit_bundle_validates_with_maximum_mmr_proofs() {
 		committed.insert(source, root);
 		lifts.insert(source, vec![RequiresLift { advances, extension, tree_proof }]);
 	};
-	let mut end = far;
-	end.append(leaf_hash(&register));
-	bind(outbound.peer_ack_stream(us), end.root().0, MmrExtensionProof::identity(&end), vec![skip]);
+	// A bundle reads the register once; its lift takes the longest extension instead.
+	let (far, extension) = longest_extension(leaf_hash(&register));
+	bind(outbound.peer_ack_stream(us), far.root().0, extension, vec![]);
 
 	let limit = 5 * 1024 * 1024usize;
 	// Leave room for the two headers, storage witness and lifts.
