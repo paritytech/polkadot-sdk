@@ -408,6 +408,15 @@ impl<
 		Delegation::agent_balance(pool_account.into())
 	}
 
+	/// A migrated pool stays an agent until it is dissolved, even after its stash is removed from
+	/// staking.
+	fn pool_strategy(pool_account: Pool<Self::AccountId>) -> StakeStrategyType {
+		match Delegation::agent_balance(pool_account.into()) {
+			Some(_) => StakeStrategyType::Delegate,
+			None => StakeStrategyType::Transfer,
+		}
+	}
+
 	fn member_delegation_balance(member_account: Member<T::AccountId>) -> Option<BalanceOf<T>> {
 		Delegation::delegator_balance(member_account.into())
 	}

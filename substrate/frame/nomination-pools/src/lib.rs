@@ -2074,8 +2074,8 @@ pub mod pallet {
 		RewardPoolNotFound,
 		/// A sub pool does not exist.
 		SubPoolsNotFound,
-		/// The bonded account should only be killed by the staking system when the depositor is
-		/// withdrawing
+		/// The bonded account should only be killed by the staking system when the pool is
+		/// destroying.
 		BondedStashKilledPrematurely,
 		/// The delegation feature is unsupported.
 		DelegationUnsupported,
@@ -2415,6 +2415,11 @@ pub mod pallet {
 
 			let mut member =
 				PoolMembers::<T>::get(&member_account).ok_or(Error::<T>::PoolMemberNotFound)?;
+			// ensure pool is not in an un-migrated state.
+			ensure!(
+				!Self::api_pool_needs_delegate_migration(member.pool_id),
+				Error::<T>::NotMigrated
+			);
 			let active_era = T::StakeAdapter::current_era();
 
 			let bonded_pool = BondedPool::<T>::get(member.pool_id)
@@ -2459,13 +2464,10 @@ pub mod pallet {
 				false
 			};
 
-			// The depositor's bond keeps the stash alive until they leave. A slash can still take
-			// it below the existential deposit, so in a destroying pool any withdrawal may remove
-			// the stash.
+			// The stash can be removed before the depositor leaves. In a destroying pool any
+			// withdrawal may remove it.
 			ensure!(
-				!stash_killed ||
-					caller == bonded_pool.roles.depositor ||
-					bonded_pool.is_destroying(),
+				!stash_killed || bonded_pool.is_destroying(),
 				Error::<T>::Defensive(DefensiveError::BondedStashKilledPrematurely)
 			);
 

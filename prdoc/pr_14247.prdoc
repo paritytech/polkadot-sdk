@@ -3,9 +3,11 @@ doc:
 - audience: Runtime Dev
   description: |-
     `unbond` and `withdraw_unbonded` skip the staking call when the pool stash is no longer
-    bonded. `withdraw_unbonded` skips the member withdrawal when the amount is zero. Adds
-    `StakeStrategy::is_bonded`. In a destroying pool, any member's `withdraw_unbonded` may remove
-    the pool stash.
+    bonded. `withdraw_unbonded` skips the member withdrawal when the amount is zero and requires
+    the pool to be migrated. `DelegateStake` reads a pool's strategy from its delegated-staking
+    agent, so the pool still counts as migrated after its stash is removed. `withdraw_unbonded` may
+    remove the pool stash only in a destroying pool, for any caller. Adds
+    `StakeStrategy::is_bonded`.
 crates:
 - name: pallet-nomination-pools
   bump: minor
