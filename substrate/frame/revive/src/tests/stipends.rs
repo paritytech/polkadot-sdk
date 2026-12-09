@@ -24,7 +24,8 @@ use crate::{
 		deposit_limit,
 	},
 	tests::{
-		ExtBuilder, GasScale, RuntimeOrigin, Test, builder, test_utils::dispatch_eth_transaction,
+		Balances, ExtBuilder, GasScale, RuntimeOrigin, Test, builder,
+		test_utils::{dispatch_eth_transaction, evm_value},
 	},
 	tracing::trace,
 };
@@ -32,7 +33,7 @@ use alloy_core::sol_types::{SolCall, SolConstructor, SolValue};
 use codec::Encode;
 use frame_support::traits::fungible::Mutate;
 use pallet_revive_fixtures::{
-	BumpableCounter, CreatingReceiver, CreatingReceiver::Creation, FixtureType,
+	BumpableCounter, BurningReceiver, CreatingReceiver, CreatingReceiver::Creation, FixtureType,
 	NestedWritingReceiver, NestedWritingReceiver::Nesting, SendAndTransferTest, StipendSender,
 	StipendTest, TerminatingReceiver, TerminatingReceiver::Termination, ValueForwardingReceiver,
 	WarmWriteSender, compile_module, compile_module_with_type,
@@ -927,6 +928,46 @@ fn stipend_check_denies_terminating_contracts(fixture_type: FixtureType, termina
 			"only a `send` denies terminating a contract"
 		);
 	}
+}
+
+#[test_case(FixtureType::Solc;   "solc")]
+#[test_case(FixtureType::Resolc; "resolc")]
+fn stipend_check_denies_burning(fixture_type: FixtureType) {
+	const BURNED: u128 = 5;
+	let (receiver_code, _) = compile_module_with_type("BurningReceiver", fixture_type).unwrap();
+
+	// Returns the innermost frame's error and the amount removed from the total issuance.
+	let burn = |gas_limit: u64| {
+		ExtBuilder::default().build().execute_with(|| {
+			let _ = <Test as Config>::Currency::set_balance(&ALICE, 10_000_000_000_000);
+			let Contract { addr: receiver, .. } =
+				builder::bare_instantiate(Code::Upload(receiver_code.clone()))
+					.native_value(1_000)
+					.constructor_data(
+						BurningReceiver::constructorCall {
+							_amount: alloy_core::primitives::U256::from_limbs(
+								evm_value(BURNED, 0).0,
+							),
+						}
+						.abi_encode(),
+					)
+					.build_and_unwrap_contract();
+			let sender = deploy_stipend_sender(fixture_type, receiver);
+			let issuance = Balances::total_issuance();
+
+			let call_trace = innermost_frame(trace_call_with_gas(sender, gas_limit));
+			(call_trace.error, issuance - Balances::total_issuance())
+		})
+	};
+
+	let (with_2300_gas, with_other_gas) =
+		with_gas_scale(50_000_000, || (burn(2300), [burn(2299), burn(2301)]));
+	assert_eq!(
+		with_2300_gas,
+		(Some("OutOfGas".into()), 0),
+		"the receiver of a `send` should not burn"
+	);
+	assert_eq!(with_other_gas, [(None, BURNED), (None, BURNED)], "only a `send` denies burning");
 }
 
 #[test_case(FixtureType::Solc;   "solc")]

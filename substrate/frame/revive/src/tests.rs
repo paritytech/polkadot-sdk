@@ -19,12 +19,14 @@ mod block_hash;
 mod deposit_payment;
 mod eip7702;
 mod eth_estimate_gas;
+mod migration_pause;
 mod pallet_dummy;
 mod precompiles;
 pub use precompiles::{INoInfo, IWithInfo, NoInfo, WithInfo};
 mod pvm;
 mod sol;
 mod stipends;
+mod storage_layout;
 
 use std::collections::HashMap;
 
@@ -168,7 +170,7 @@ macro_rules! assert_refcount {
 pub mod test_utils {
 	use super::{
 		BalanceWithDust, CodeHashLockupDepositPercent, Contracts, DepositPerByte, DepositPerItem,
-		RuntimeEvent, RuntimeOrigin, System, Test,
+		RuntimeEvent, RuntimeOrigin, System, Test, U256,
 	};
 	use crate::{
 		AccountInfo, AccountInfoOf, BalanceOf, CodeInfo, CodeInfoOf, Config, ContractInfo, Pallet,
@@ -192,6 +194,16 @@ pub mod test_utils {
 	}
 	pub fn set_balance(who: &AccountIdOf<Test>, amount: u128) {
 		let _ = <Test as Config>::Currency::set_balance(who, amount);
+	}
+	/// The EVM value of `value` in the native currency plus `dust`.
+	pub fn evm_value(value: u128, dust: u32) -> U256 {
+		Contracts::convert_native_to_evm(BalanceWithDust::new_unchecked::<Test>(value, dust))
+	}
+	/// Decode a contract return value into an error string.
+	pub fn decode_error(output: &[u8]) -> String {
+		use alloy_core::sol_types::SolError;
+		alloy_core::sol! { error Error(string); }
+		Error::abi_decode_validate(output).unwrap().0
 	}
 	pub fn get_balance(who: &AccountIdOf<Test>) -> u128 {
 		<Test as Config>::Currency::free_balance(who)
@@ -388,6 +400,20 @@ impl frame_system::Config for Test {
 	type AccountData = pallet_balances::AccountData<u128>;
 	type OnNewAccount = crate::AutoMapper<Test>;
 	type OnKilledAccount = crate::AutoMapper<Test>;
+	type MultiBlockMigrator = OngoingMigration;
+}
+
+/// Reports a multi-block migration as running while [`MigrationOngoing`] is set.
+pub struct OngoingMigration;
+
+impl frame_support::migrations::MultiStepMigrator for OngoingMigration {
+	fn ongoing() -> bool {
+		MigrationOngoing::get()
+	}
+
+	fn step() -> Weight {
+		Weight::zero()
+	}
 }
 
 #[derive_impl(pallet_balances::config_preludes::TestDefaultConfig)]
@@ -540,6 +566,7 @@ parameter_types! {
 	pub static AutoMapFlag: bool = false;
 	pub static MaxOutsideFrameLogsFlag: u32 = 1024;
 	pub static MirrorAssetTransfers: bool = false;
+	pub static MigrationOngoing: bool = false;
 }
 
 impl FindAuthor<<Test as frame_system::Config>::AccountId> for Test {
@@ -665,6 +692,7 @@ impl ExtBuilder {
 		// the thread.
 		MaxOutsideFrameLogsFlag::set(1024);
 		MirrorAssetTransfers::set(false);
+		MigrationOngoing::set(false);
 	}
 	pub fn with_genesis_state_overrides(mut self, storage: Storage) -> Self {
 		self.genesis_state_overrides = Some(storage);
