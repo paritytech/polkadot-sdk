@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796829229254,
+  "lastUpdate": 1796834821933,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "1527017+eskimor@users.noreply.github.com",
-            "name": "eskimor",
-            "username": "eskimor"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "968eaa447002e599ee1c9deac6d41eca230204ae",
-          "message": "Move storage design to web3-storage repo (#12355)\n\nThe design should live along-side its implementation. A bit dumb, that I\nrealize this after the merge, but anyways. Here we go. The design was\nalready copied to the implementation repo and this is also where it\nshould belong. Removing it here.\n\nhttps://github.com/paritytech/web3-storage/pull/170",
-          "timestamp": "2026-06-12T14:22:44Z",
-          "tree_id": "e41a81390ff4e6d2439bafa13a093082b5ff44c4",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/968eaa447002e599ee1c9deac6d41eca230204ae"
-        },
-        "date": 1781280046786,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.024107940293333324,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007287229439999999,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.1503359714866667,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010495327113333303,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.009737659279999982,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "14218860+iulianbarbu@users.noreply.github.com",
+            "name": "Iulian Barbu",
+            "username": "iulianbarbu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "0630c4f31c433345247e77587b63f0cff8563dda",
+          "message": "templates: remove the try-runtime feature from the nodes (#14162)\n\n# Description\n\nThe parachain and solochain template nodes have a `try-runtime` feature\nthat no node code uses. #4017 removed the `try-runtime` subcommand and\nleft the feature in the manifests. This PR removes it.\n\nThe feature also did not build in the solochain node: `pallet-session`\ngot `try-runtime` and `pallet-staking` did not, which fails with a\nmissing `peek_disabled`.\n\n## Integration\n\nTo use `try-runtime`, build the runtime package with the feature, not\nthe node, and pass the Wasm file to the try-runtime CLI.\n\n## Review Notes\n\n- Remove `try-runtime` from `templates/solochain/node/Cargo.toml` and\n`templates/parachain/node/Cargo.toml`.\n- `checks.yml`: `check-try-runtime` now checks\n`parachain-template-runtime` and `solochain-template-runtime`, each\nbuilt alone, in place of `parachain-template-node`.\n\nSigned-off-by: Iulian Barbu <iulian.barbu@parity.io>",
+          "timestamp": "2026-12-09T15:08:04Z",
+          "tree_id": "d7ab45138d3d918b7623585c1680f16c75023cca",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/0630c4f31c433345247e77587b63f0cff8563dda"
+        },
+        "date": 1796834782677,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14297701606666677,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.0076395098399999984,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.02445727466666666,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.00970615113333332,
             "unit": "seconds"
           }
         ]
