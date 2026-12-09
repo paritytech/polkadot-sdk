@@ -16,8 +16,7 @@
 // along with Cumulus. If not, see <https://www.gnu.org/licenses/>.
 
 //! The receiver's pool, per source: channel payloads by position, `Ack` head reads, bindings (lift
-//! material from a leaf count to a root) and advances between read contexts. All of it verified,
-//! and all of it fetchable again.
+//! material from a leaf count to a root). All of it verified, and all of it fetchable again.
 
 use cumulus_primitives_spec_messaging::{
 	MmrExtensionProof, MmrFrontier, StreamId, StreamProof, StreamsRoot,
@@ -64,17 +63,11 @@ pub struct SourcePool {
 	pub(crate) heads: BTreeMap<StreamId, HeadRead>,
 	/// Bindings by `(stream, leaf count)` and root hash.
 	pub(crate) bindings: BTreeMap<(StreamId, u64), BTreeMap<Hash, Binding>>,
-	/// Advances by `(stream, from leaf count, to leaf count)` and the stream root they reach, the
-	/// start of the read they lead to: two forks' reads can share the leaf counts.
-	pub(crate) advances: BTreeMap<(StreamId, u64, u64, Hash), MmrExtensionProof>,
-	/// The root each read context was fetched under, by `(stream, leaf count)`. An advance to that
-	/// context is fetched under it.
-	pub(crate) read_under: BTreeMap<(StreamId, u64), StreamsRoot>,
 	/// Per channel stream, the leaf count proved under the newest root.
 	pub(crate) reach: BTreeMap<StreamId, u64>,
 	/// The relay chain has no root for the source: nothing new is planned from it. Its roots,
-	/// bindings, advances and payloads stay, for blocks already built: a cut one lifts by
-	/// rebasing over the payloads.
+	/// bindings and payloads stay, for blocks already built: a cut one lifts by rebasing over the
+	/// payloads.
 	pub(crate) forgotten: bool,
 }
 
@@ -192,13 +185,12 @@ impl SourcePool {
 				tree_proof,
 			},
 		);
-		self.read_under.insert((stream, count), head.under);
 		self.heads.insert(stream, head);
 	}
 
-	/// Keep the bindings, advances and read contexts that `live` still names, plus those of the
-	/// newest head reads. `live` holds `(stream, leaf count)` endpoints of unfinalized blocks, and
-	/// `finalized` each stream's cursor at the finalized block.
+	/// Keep the bindings that `live` still names, plus those of the newest head reads. `live` holds
+	/// `(stream, leaf count)` endpoints of unfinalized blocks, and `finalized` each stream's cursor
+	/// at the finalized block.
 	///
 	/// Bindings above the finalized cursor stay under every kept root: a block built but not yet
 	/// noted as live, or one the runtime cut (lifted by rebasing a later binding), may need them.
@@ -210,8 +202,6 @@ impl SourcePool {
 		let heads: BTreeSet<_> =
 			self.heads.iter().map(|(stream, head)| (*stream, head.end_count())).collect();
 		let keep = |key: &(StreamId, u64)| live.contains(key) || heads.contains(key);
-		self.read_under.retain(|key, _| keep(key));
-		self.advances.retain(|(stream, _, to, _), _| keep(&(*stream, *to)));
 		self.bindings.retain(|key @ (stream, count), _| {
 			keep(key) || finalized.get(stream).is_none_or(|cursor| count > cursor)
 		});

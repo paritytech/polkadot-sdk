@@ -20,32 +20,27 @@
 //! - [`Receiver::on_root`]: under a source's newest included root, fetch channel data and `Ack`
 //!   heads, and rebind every unfinalized endpoint to it.
 //! - [`Receiver::inherent_data`]: consume within a [`Budget`], only items already liftable.
-//! - `Receiver::note_block` and `Receiver::fetch_gaps`: note a block's record, then fetch the
-//!   leaves for a read-context gap.
+//! - `Receiver::note_block`: note an imported block's record.
 //! - [`Receiver::assemble`]: one lift per recorded stream, checked with `build_requires_entry`.
 
 use crate::{
 	fetch::{fetch_head, fetch_range, RequestError, Rotating, Transport},
-	mmr_size,
 	pool::{Binding, HeadRead, SourcePool},
 	LOG_TARGET,
 };
 use codec::DecodeAll;
 use cumulus_primitives_core::ParaId;
 use cumulus_primitives_spec_messaging::{
-	build_requires_entry, leaf_hash, mmr::SpecMerge, ConsumptionRecord, Interval, LiftsBySource,
-	MessagePosition, MmrExtensionProof, MmrFrontier, MmrRoot, RequiresLift, SourceStreams,
-	StreamId, StreamProof, StreamsRoot,
+	build_requires_entry, leaf_hash, ConsumptionRecord, Interval, LiftsBySource, MessagePosition,
+	MmrExtensionProof, MmrFrontier, RequiresLift, SourceStreams, StreamId, StreamProof,
+	StreamsRoot,
 };
 use cumulus_primitives_spec_messaging_protocol::{
 	ConsumedStreams, FetchError, InChannelId, LossyRead, MessagingInherentData, OutChannelId,
 	RangeResponse, Register,
 };
-use mmr_lib::{helper::get_peaks, MMRStoreReadOps, MMRStoreWriteOps, MMR};
 use parking_lot::Mutex;
-use polkadot_core_primitives::Hash;
 use std::{
-	cell::RefCell,
 	collections::{BTreeMap, BTreeSet, HashMap},
 	fmt::Debug,
 	hash::Hash as StdHash,
@@ -116,40 +111,18 @@ impl ChainView {
 }
 
 /// An unfinalized block's consumption.
-struct LiveBlock<H> {
+struct LiveBlock {
 	number: u64,
-	parent: H,
-	/// The block is not the first of its bundle: its candidate holds its parent.
-	extends_bundle: bool,
 	record: ConsumptionRecord,
 }
 
 struct State<H> {
 	finalized: u64,
 	sources: BTreeMap<ParaId, SourcePool>,
-	live: HashMap<H, LiveBlock<H>>,
+	live: HashMap<H, LiveBlock>,
 }
 
 impl<H: Copy + Eq + StdHash> State<H> {
-	/// The interval of the nearest live block at or above `from`, in `from`'s bundle, that touched
-	/// `stream`. Only reads within a candidate are stitched.
-	fn nearest(&self, mut from: H, source: &ParaId, stream: &StreamId) -> Option<&Interval> {
-		for _ in 0..self.live.len() {
-			let block = self.live.get(&from)?;
-			let touched = block.record.entries.get(source).and_then(|streams| {
-				streams
-					.iter()
-					.find(|(touched, _)| touched == stream)
-					.map(|(_, interval)| interval)
-			});
-			if touched.is_some() || !block.extends_bundle {
-				return touched;
-			}
-			from = block.parent;
-		}
-		None
-	}
-
 	fn live_endpoints(&self, source: ParaId) -> impl Iterator<Item = (StreamId, &MmrFrontier)> {
 		self.live
 			.values()
@@ -170,57 +143,6 @@ impl<H: Copy + Eq + StdHash> State<H> {
 			.filter(move |(stream, end)| seen.insert((*stream, end.leaf_count(), end.peaks())))
 			.filter(move |(stream, end)| !pool.is_some_and(|p| lifts_to(p, stream, end, &root)))
 	}
-
-	/// The gaps that one block's reads of `source`, on `streams`, skipped since an earlier read in
-	/// the bundle ending at `parent`, where the pool has no advance yet. Only a read context the
-	/// pool fetched has a root to fetch the leaves under.
-	fn gaps<'a>(
-		&'a self,
-		parent: H,
-		source: ParaId,
-		streams: &'a [(StreamId, Interval)],
-	) -> impl Iterator<Item = Gap> + 'a {
-		streams.iter().filter_map(move |(stream, interval)| {
-			let previous = self.nearest(parent, &source, stream)?;
-			if interval.start == previous.end.root() {
-				return None;
-			}
-			let to_count = interval.end.leaf_count();
-			let pool = self.sources.get(&source)?;
-			let key = (*stream, previous.end.leaf_count(), to_count, interval.start.0);
-			if pool.advances.contains_key(&key) {
-				return None;
-			}
-			let under = *pool.read_under.get(&(*stream, to_count))?;
-			Some(Gap {
-				source,
-				stream: *stream,
-				from: previous.end.clone(),
-				to_start: interval.start,
-				to_count,
-				under,
-			})
-		})
-	}
-
-	/// The gaps live blocks still owe for `source`.
-	fn owed_gaps(&self, source: ParaId) -> impl Iterator<Item = Gap> + '_ {
-		self.live
-			.values()
-			.filter(|block| block.extends_bundle)
-			.filter_map(move |block| Some((block.parent, block.record.entries.get(&source)?)))
-			.flat_map(move |(parent, streams)| self.gaps(parent, source, streams))
-	}
-}
-
-/// A gap between two reads of a stream, and where its leaves come from.
-pub(crate) struct Gap {
-	source: ParaId,
-	stream: StreamId,
-	from: MmrFrontier,
-	to_start: MmrRoot,
-	to_count: u64,
-	under: StreamsRoot,
 }
 
 /// The receiver side of chain `us`, fetching over `T`. `H` is the chain's block hash.
@@ -280,23 +202,7 @@ where
 		self.state.lock().live.contains_key(hash)
 	}
 
-	/// Whether the pool holds the advance of `source`'s `stream` from `from` to `to` leaves.
-	#[cfg(test)]
-	pub(crate) fn has_advance(
-		&self,
-		source: &ParaId,
-		stream: StreamId,
-		from: u64,
-		to: u64,
-	) -> bool {
-		let state = self.state.lock();
-		state.sources.get(source).is_some_and(|pool| {
-			pool.advances.keys().any(|key| (key.0, key.1, key.2) == (stream, from, to))
-		})
-	}
-
-	/// A settled root covers the current watches, can prove every live block's endpoint and owes
-	/// no gap between a live bundle's reads.
+	/// A settled root covers the current watches and can prove every live block's endpoint.
 	pub fn is_settled(&self, source: &ParaId, root: &StreamsRoot, wants: &SourceWants) -> bool {
 		let state = self.state.lock();
 		let Some(pool) = state.sources.get(source) else { return false };
@@ -307,12 +213,11 @@ where
 				pool.heads.get(&stream).is_some_and(|head| head.under == *root)
 			}) && wants.channels.iter().all(|(id, stored)| {
 			covers(pool, &id.sender_data_stream(self.us).1, stored.leaf_count())
-		}) && state.unbound_endpoints(*source, *root).next().is_none() &&
-			state.owed_gaps(*source).next().is_none()
+		}) && state.unbound_endpoints(*source, *root).next().is_none()
 	}
 
-	/// `root` is `source`'s newest included root: fetch under it what `wants` names, bind the
-	/// live endpoints to it and fetch the gaps live bundles still owe. Under a root already
+	/// `root` is `source`'s newest included root: fetch under it what `wants` names and bind the
+	/// live endpoints to it. Under a root already
 	/// settled this does nothing; under one whose last round had a failed fetch, it fetches again.
 	pub async fn on_root(&self, source: ParaId, root: StreamsRoot, wants: &SourceWants) {
 		if self.is_settled(&source, &root, wants) {
@@ -421,8 +326,6 @@ where
 		for (stream, endpoint) in unbound {
 			settled &= self.fetch_binding(source, stream, &endpoint, root).await;
 		}
-		let gaps: Vec<_> = self.state.lock().owed_gaps(source).collect();
-		settled &= self.fetch_gaps(gaps).await;
 
 		let mut state = self.state.lock();
 		if let Some(pool) = state.sources.get_mut(&source) {
@@ -663,92 +566,12 @@ where
 		data
 	}
 
-	/// Note an imported block's consumption record, and fetch the leaves its reads skipped since
-	/// an earlier read in its bundle. `extends_bundle`: the block is not the first of its bundle.
-	#[cfg(test)]
-	pub(crate) async fn on_block(
-		&self,
-		hash: H,
-		parent: H,
-		number: u64,
-		extends_bundle: bool,
-		record: ConsumptionRecord,
-	) {
-		let gaps = self.note_block(hash, parent, number, extends_bundle, record);
-		self.fetch_gaps(gaps).await;
-	}
-
-	/// Note an imported block's consumption record; return the gaps its reads skipped since an
-	/// earlier read in its bundle, for [`Self::fetch_gaps`]. Reads in different candidates are
-	/// never stitched, so no gap spans a bundle boundary.
-	pub(crate) fn note_block(
-		&self,
-		hash: H,
-		parent: H,
-		number: u64,
-		extends_bundle: bool,
-		record: ConsumptionRecord,
-	) -> Vec<Gap> {
+	/// Note an imported block's consumption record.
+	pub(crate) fn note_block(&self, hash: H, number: u64, record: ConsumptionRecord) {
 		let mut state = self.state.lock();
-		if number <= state.finalized {
-			return Vec::new();
+		if number > state.finalized {
+			state.live.insert(hash, LiveBlock { number, record });
 		}
-		let gaps = record
-			.entries
-			.iter()
-			.filter(|_| extends_bundle)
-			.flat_map(|(source, streams)| state.gaps(parent, *source, streams))
-			.collect();
-		state.live.insert(hash, LiveBlock { number, parent, extends_bundle, record });
-		gaps
-	}
-
-	/// Fetch the leaves of `gaps` and keep the advances over them; whether every gap was fetched.
-	pub(crate) async fn fetch_gaps(&self, gaps: Vec<Gap>) -> bool {
-		let mut fetched = true;
-		for gap in gaps {
-			let key = (gap.stream, gap.from.leaf_count(), gap.to_count, gap.to_start.0);
-			let source = gap.source;
-			match self.fetch_skip_proof(gap).await {
-				Some(extension) => {
-					let mut state = self.state.lock();
-					let pool = state.sources.entry(source).or_default();
-					pool.advances.insert(key, extension);
-				},
-				None => fetched = false,
-			}
-		}
-		fetched
-	}
-
-	/// The extension from where the previous read ended to the start of the next read, built from
-	/// the leaves between them.
-	async fn fetch_skip_proof(&self, gap: Gap) -> Option<MmrExtensionProof> {
-		let Gap { source, stream, from, to_start, to_count, under } = gap;
-		// The next read's own leaf is not part of the gap.
-		let read_position = to_count.checked_sub(1)?;
-		let mut frontier = from.clone();
-		let mut leaves = Vec::new();
-		while frontier.leaf_count() < read_position {
-			let response = self
-				.fetch_from_frontier(source, stream, under, &frontier, FETCH_MAX_BYTES)
-				.await
-				.ok()?;
-			let wanted = (read_position - frontier.leaf_count()) as usize;
-			let payloads = &response.payloads[..response.payloads.len().min(wanted)];
-			if payloads.is_empty() {
-				return None;
-			}
-			for payload in payloads {
-				let leaf = leaf_hash(payload);
-				frontier.try_append(leaf).ok()?;
-				leaves.push(leaf);
-			}
-		}
-		if frontier.root() != to_start {
-			return None;
-		}
-		skip_proof(&from, &leaves)
 	}
 
 	/// Blocks up to `number` are final: drop their consumption and the material only they used.
@@ -825,7 +648,7 @@ where
 				let prove = |pool: &SourcePool, root: &StreamsRoot| {
 					streams
 						.iter()
-						.map(|(stream, intervals)| lift(pool, stream, intervals, root))
+						.map(|(stream, intervals)| lift(pool, stream, &intervals.last()?.end, root))
 						.collect::<Option<Vec<_>>>()
 						.filter(|lifts| build_requires_entry(streams, lifts) == Ok(*root))
 				};
@@ -953,101 +776,32 @@ fn extended<'a>(
 	Some(frontier)
 }
 
-/// MMR nodes held in memory for [`skip_proof`].
-#[derive(Default)]
-struct Nodes(RefCell<BTreeMap<u64, Hash>>);
-
-impl MMRStoreReadOps<Hash> for &Nodes {
-	fn get_elem(&self, pos: u64) -> mmr_lib::Result<Option<Hash>> {
-		Ok(self.0.borrow().get(&pos).copied())
-	}
-}
-
-impl MMRStoreWriteOps<Hash> for &Nodes {
-	fn append(&mut self, pos: u64, elems: Vec<Hash>) -> mmr_lib::Result<()> {
-		let mut nodes = self.0.borrow_mut();
-		for (i, elem) in elems.into_iter().enumerate() {
-			nodes.insert(pos + i as u64, elem);
-		}
-		Ok(())
-	}
-}
-
-/// The extension from `from` to the stream after `leaves` are appended, built from `from`'s peaks
-/// and the leaves alone.
-pub(crate) fn skip_proof(from: &MmrFrontier, leaves: &[Hash]) -> Option<MmrExtensionProof> {
-	let to = from.leaf_count() + leaves.len() as u64;
-	if leaves.is_empty() {
-		return None;
-	}
-	if from.leaf_count() == 0 {
-		let mut frontier = from.clone();
-		for leaf in leaves {
-			frontier.try_append(*leaf).ok()?;
-		}
-		return Some(MmrExtensionProof {
-			leaf_count: to,
-			connecting_nodes: frontier.peaks().to_vec().try_into().ok()?,
-		});
-	}
-	let nodes = Nodes::default();
-	let old_size = mmr_size(from.leaf_count());
-	nodes
-		.0
-		.borrow_mut()
-		.extend(get_peaks(old_size).into_iter().zip(from.peaks().iter().copied()));
-	let mut mmr = MMR::<Hash, SpecMerge, _>::new(old_size, &nodes);
-	for leaf in leaves {
-		mmr.push(*leaf).ok()?;
-	}
-	mmr.commit().ok()?;
-	let proof = MMR::<Hash, SpecMerge, _>::new(mmr_size(to), &nodes)
-		.gen_ancestry_proof(old_size)
-		.ok()?;
-	Some(MmrExtensionProof {
-		leaf_count: to,
-		connecting_nodes: proof
-			.prev_peaks_proof
-			.proof_items()
-			.iter()
-			.map(|(_, hash)| *hash)
-			.collect::<Vec<_>>()
-			.try_into()
-			.ok()?,
-	})
-}
-
-/// The lift of one stream's `intervals` to `root`, from the pool's material.
+/// The lift of one stream's reads ending at `end` to `root`, from the pool's material. A bundle
+/// reads a register once and a channel contiguously, so the lift needs no advances.
 fn lift(
 	pool: &SourcePool,
 	stream: &StreamId,
-	intervals: &[Interval],
+	end: &MmrFrontier,
 	root: &StreamsRoot,
 ) -> Option<RequiresLift> {
-	let advances = intervals
-		.windows(2)
-		.filter(|pair| pair[1].start != pair[0].end.root())
-		.map(|pair| {
-			let key =
-				(*stream, pair[0].end.leaf_count(), pair[1].end.leaf_count(), pair[1].start.0);
-			pool.advances.get(&key).cloned()
-		})
-		.collect::<Option<Vec<_>>>()?;
-	let end = &intervals.last()?.end;
 	let binding = match pool.binding(stream, end.leaf_count(), root) {
 		Some(binding) => binding.clone(),
 		None => rebased_binding(pool, stream, end, root)?,
 	};
-	Some(RequiresLift { advances, extension: binding.extension, tree_proof: binding.tree_proof })
+	Some(RequiresLift {
+		advances: Vec::new(),
+		extension: binding.extension,
+		tree_proof: binding.tree_proof,
+	})
 }
 
 /// Whether the pool's material lifts `stream`'s endpoint `end` to `root`, as the PVF checks it. A
 /// lift rebased over payloads of another fork of the source does not.
 fn lifts_to(pool: &SourcePool, stream: &StreamId, end: &MmrFrontier, root: &StreamsRoot) -> bool {
-	let interval = Interval { start: end.root(), end: end.clone() };
-	let Some(lift) = lift(pool, stream, std::slice::from_ref(&interval), root) else {
+	let Some(lift) = lift(pool, stream, end, root) else {
 		return false;
 	};
+	let interval = Interval { start: end.root(), end: end.clone() };
 	let streams = SourceStreams::from([(*stream, vec![interval])]);
 	build_requires_entry(&streams, &[lift]) == Ok(*root)
 }

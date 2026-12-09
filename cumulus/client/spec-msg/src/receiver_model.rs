@@ -515,14 +515,7 @@ impl World {
 			}
 			self.receiver.on_finalized(self.finalized.number, &self.finalized.view());
 		}
-		let extends = !earlier.is_empty();
-		block_on(self.receiver.on_block(
-			chain.hash,
-			parent.hash,
-			chain.number,
-			extends,
-			record.clone(),
-		));
+		self.receiver.note_block(chain.hash, chain.number, record.clone());
 		if !record.entries.is_empty() {
 			self.last_online_round = None;
 		}

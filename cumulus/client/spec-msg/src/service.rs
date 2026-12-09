@@ -134,10 +134,7 @@ where
 /// An imported block's consumption.
 pub(crate) struct Imported<H> {
 	pub(crate) hash: H,
-	pub(crate) parent: H,
 	pub(crate) number: u64,
-	/// The block is not the first of its bundle.
-	pub(crate) extends_bundle: bool,
 	pub(crate) record: ConsumptionRecord,
 }
 
@@ -167,9 +164,7 @@ pub async fn run_receiver<Block, C, B, T>(
 			let imported = match consumption_record(&*client, import.hash) {
 				Ok(record) => Some(Imported {
 					hash: import.hash,
-					parent: *import.header.parent_hash(),
 					number: (*import.header.number()).saturated_into(),
-					extends_bundle: extends_bundle(&import.header),
 					record,
 				}),
 				Err(e) => {
@@ -206,11 +201,7 @@ pub async fn run_receiver<Block, C, B, T>(
 		finalized,
 		|hash| {
 			let header = client.header(hash).ok().flatten()?;
-			Some((
-				*header.parent_hash(),
-				(*header.number()).saturated_into(),
-				extends_bundle(&header),
-			))
+			Some((*header.parent_hash(), (*header.number()).saturated_into()))
 		},
 		|hash| consumption_record(&*client, hash),
 	);
@@ -220,12 +211,12 @@ pub async fn run_receiver<Block, C, B, T>(
 }
 
 /// The blocks from each of `leaves` down to the finalized number `finalized`, parents first.
-/// `header` gives a block's parent, number and whether it extends its bundle; a block whose
-/// header is unknown ends that walk, and one whose record fails is skipped, as a live import is.
+/// `header` gives a block's parent and number; a block whose header is unknown ends that walk,
+/// and one whose record fails is skipped, as a live import is.
 fn unfinalized_imports<H: Copy + Eq + StdHash + Debug>(
 	leaves: impl IntoIterator<Item = H>,
 	finalized: u64,
-	mut header: impl FnMut(H) -> Option<(H, u64, bool)>,
+	mut header: impl FnMut(H) -> Option<(H, u64)>,
 	mut record: impl FnMut(H) -> Result<ConsumptionRecord, String>,
 ) -> Vec<Imported<H>> {
 	let mut seen = HashSet::new();
@@ -233,7 +224,7 @@ fn unfinalized_imports<H: Copy + Eq + StdHash + Debug>(
 	for leaf in leaves {
 		let mut hash = leaf;
 		while seen.insert(hash) {
-			let Some((parent, number, extends_bundle)) = header(hash) else {
+			let Some((parent, number)) = header(hash) else {
 				log::warn!(target: LOG_TARGET, "Header of unfinalized {hash:?} unknown: replay stops");
 				break;
 			};
@@ -241,9 +232,7 @@ fn unfinalized_imports<H: Copy + Eq + StdHash + Debug>(
 				break;
 			}
 			match record(hash) {
-				Ok(record) => {
-					imports.push(Imported { hash, parent, number, extends_bundle, record })
-				},
+				Ok(record) => imports.push(Imported { hash, number, record }),
 				Err(e) => {
 					log::warn!(target: LOG_TARGET, "consumption_record at {hash:?} failed: {e}")
 				},
@@ -260,9 +249,8 @@ fn unfinalized_imports<H: Copy + Eq + StdHash + Debug>(
 ///
 /// Nothing in it waits on the network. Each source's round runs beside the loop, one at a time
 /// per source; a source still busy when a newer relay block arrives gets one more round, on the
-/// newest, once done. The leaves of a block's read gaps are fetched beside it as well. A source
-/// whose peers stall thus delays only its own rounds, never another source's, an import or
-/// finality.
+/// newest, once done. A source whose peers stall thus delays only its own rounds, never another
+/// source's, an import or finality.
 pub(crate) async fn drive<H, T, S>(
 	chains: &S,
 	receiver: &Receiver<H, T>,
@@ -277,7 +265,6 @@ pub(crate) async fn drive<H, T, S>(
 	let (mut heads, mut imports, mut finality) = (heads.fuse(), imports.fuse(), finality.fuse());
 	let mut slots = RoundSlots::default();
 	let mut rounds = FuturesUnordered::new();
-	let mut gap_fetches = FuturesUnordered::new();
 	// Closed channels can still have sealed blocks whose dependencies need recovery.
 	let watched = || {
 		let mut view = chains.view().unwrap_or_default();
@@ -306,13 +293,8 @@ pub(crate) async fn drive<H, T, S>(
 				}
 			},
 			import = imports.next() => {
-				let Some(Imported { hash, parent, number, extends_bundle, record }) = import else {
-					return
-				};
-				let gaps = receiver.note_block(hash, parent, number, extends_bundle, record);
-				if !gaps.is_empty() {
-					gap_fetches.push(receiver.fetch_gaps(gaps));
-				}
+				let Some(Imported { hash, number, record }) = import else { return };
+				receiver.note_block(hash, number, record);
 			},
 			finalized = finality.next() => {
 				let Some((number, view)) = finalized else { return };
@@ -325,8 +307,6 @@ pub(crate) async fn drive<H, T, S>(
 					rounds.push(round(source, head, wants));
 				}
 			},
-			// A gap that fails here is fetched again by its source's next round.
-			_ = gap_fetches.select_next_some() => {},
 		}
 	}
 }
@@ -498,13 +478,7 @@ async fn assemble_submission<Block: BlockT, T: Transport + ?Sized>(
 			// Import or startup replay may have missed these records. Watch their sources again.
 			for (block, record) in blocks.iter().zip(records) {
 				let header = block.header();
-				receiver.note_block(
-					header.hash(),
-					*header.parent_hash(),
-					(*header.number()).saturated_into(),
-					extends_bundle(header),
-					record,
-				);
+				receiver.note_block(header.hash(), (*header.number()).saturated_into(), record);
 			}
 			Err(error)
 		},
@@ -516,13 +490,13 @@ mod tests {
 	use super::*;
 	use crate::{
 		protocol,
-		tests::{ack, channel, frontier_at, import, payloads, Model, TestArchive},
+		tests::{channel, frontier_at, import, payloads, Model, TestArchive},
 		Archive, Budget, MemoryStore,
 	};
-	use codec::{Decode, Encode};
+	use codec::Decode;
 	use cumulus_primitives_spec_messaging::{Interval, MessagePosition, MmrFrontier, StreamId};
 	use cumulus_primitives_spec_messaging_protocol::{
-		ConsumedStreams, InChannelId, MessagesRequest, OutChannelId, Register, RegisterStatus,
+		ConsumedStreams, InChannelId, MessagesRequest, OutChannelId,
 	};
 	use futures::{
 		channel::{mpsc, oneshot},
@@ -555,13 +529,12 @@ mod tests {
 			hash => hash - 1,
 		};
 		let number = |hash: u64| if hash == 23 { 3 } else { hash };
-		let header = |hash: u64| Some((parent(hash), number(hash), hash == 4));
+		let header = |hash: u64| Some((parent(hash), number(hash)));
 		let imports =
 			unfinalized_imports([4u64, 23], 1, header, |_| Ok(ConsumptionRecord::default()));
 		let hashes: Vec<_> = imports.iter().map(|block| block.hash).collect();
 		assert_eq!(hashes, vec![2, 3, 23, 4]);
 		assert!(imports.iter().all(|block| block.number > 1));
-		assert!(imports.iter().find(|block| block.hash == 4).unwrap().extends_bundle);
 
 		// A failed record skips its block only; an unknown header ends that walk.
 		let skipped = unfinalized_imports([4u64], 1, header, |hash| {
@@ -754,19 +727,9 @@ mod tests {
 		}
 
 		fn import(&mut self, hash: u64, record: ConsumptionRecord) {
-			let imported =
-				Imported { hash, parent: hash - 1, number: hash, extends_bundle: true, record };
-			self.imports.unbounded_send(imported).unwrap();
+			self.imports.unbounded_send(Imported { hash, number: hash, record }).unwrap();
 			self.pool.run_until_stalled();
 		}
-	}
-
-	fn register(up_to: u64) -> Vec<u8> {
-		Register {
-			up_to: MessagePosition(up_to),
-			status: RegisterStatus::Open { max_message_size: 1024 },
-		}
-		.encode()
 	}
 
 	fn recovery_record(h: &Harness) -> ConsumptionRecord {
@@ -993,7 +956,7 @@ mod tests {
 		let replay = unfinalized_imports(
 			[hash],
 			0,
-			|at| (at == hash).then_some((sealed[0].header.parent_hash, 1, false)),
+			|at| (at == hash).then_some((sealed[0].header.parent_hash, 1)),
 			&record_at,
 		);
 		assert!(replay.is_empty());
@@ -1090,48 +1053,5 @@ mod tests {
 		let unders = h.source(stalled()).unders();
 		assert!(!unders.contains(&roots[1]), "{unders:?}");
 		assert_eq!(unders.last(), Some(&roots[2]));
-	}
-
-	#[test]
-	fn a_gap_fetch_that_never_completes_does_not_hold_up_the_loop() {
-		let mut h = Harness::new();
-		// The stalled source serves at first: its register head is read under two roots, at
-		// positions 0 and 3.
-		let registers: Vec<_> = (0..4).map(register).collect();
-		let root1 = h.source(stalled()).author(vec![(ack(US), registers[..1].to_vec())]);
-		h.relay_block(1, &[(stalled(), root1)]);
-		let root2 = h.source(stalled()).author(vec![(ack(US), registers[1..].to_vec())]);
-		h.relay_block(2, &[(stalled(), root2)]);
-		assert!(h.receiver.is_settled(&stalled(), &root2, h.wants(stalled())));
-
-		// Then it stops answering. Two blocks read its register at positions 0 and 3: the
-		// second read skipped two leaves, and fetching them waits.
-		h.source(stalled()).hold.store(true, Ordering::SeqCst);
-		let read = |start: usize, end: usize| ConsumptionRecord {
-			entries: BTreeMap::from([(
-				stalled(),
-				vec![(
-					ack(US),
-					Interval {
-						start: frontier_at(&registers, start).root(),
-						end: frontier_at(&registers, end),
-					},
-				)],
-			)]),
-		};
-		h.import(1, read(0, 1));
-		h.import(2, read(3, 4));
-		assert_eq!(h.source(stalled()).held.lock().len(), 1, "the gap fetch waits");
-
-		// The other source's new root is fetched meanwhile.
-		let live1 = h.source(live()).author(vec![(channel(US), payloads(1, 2))]);
-		h.relay_block(3, &[(stalled(), root2), (live(), live1)]);
-		assert!(h.receiver.is_settled(&live(), &live1, h.wants(live())));
-
-		// Once the peer answers, the advance over the gap is kept.
-		h.source(stalled()).hold.store(false, Ordering::SeqCst);
-		h.source(stalled()).release();
-		h.pool.run_until_stalled();
-		assert!(h.receiver.has_advance(&stalled(), ack(US), 1, 4));
 	}
 }
