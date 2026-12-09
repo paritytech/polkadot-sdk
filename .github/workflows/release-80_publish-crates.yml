@@ -178,7 +178,11 @@ jobs:
       - name: Install parity-publish
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends libcurl4-openssl-dev pkg-config
+<<<<<<< HEAD
           cargo install parity-publish@0.10.17 --locked -q
+=======
+          cargo install parity-publish@0.10.19 --locked -q
+>>>>>>> f0f46430 (Bump parity-publish to the latest version (0.10.19) (#14229))
 
       - name: Run parity-publish plan
         if: inputs.resume_from == 'full'
