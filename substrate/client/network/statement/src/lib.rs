@@ -175,8 +175,8 @@ use sp_runtime::{
 	BoundedVec,
 };
 use sp_statement_store::{
-	AdmittedBatch, FilterDecision, Hash, HashWalkCursor, HashesBatch, ShortHash, Statement,
-	StatementSource, StatementStore, SubmitResult,
+	AdmittedBatch, FilterDecision, Hash, ShortHash, Statement, StatementSource, StatementStore,
+	SubmitResult,
 };
 use std::{
 	collections::{hash_map::Entry, HashMap, HashSet, VecDeque},
@@ -3334,7 +3334,7 @@ mod tests {
 	use super::*;
 	use crate::test_helpers::{filter_over, topic, topology_config};
 	use governor::clock::FakeRelativeClock;
-	use sp_statement_store::Topic;
+	use sp_statement_store::{HashWalkCursor, HashesBatch, Topic};
 	use std::{
 		sync::{
 			atomic::{AtomicBool, AtomicUsize, Ordering},
