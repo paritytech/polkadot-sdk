@@ -1,3 +1,5 @@
+// This file is part of Substrate.
+
 // Copyright (C) Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: Apache-2.0
 
@@ -24,7 +26,7 @@
 //! `pallet_bulletin_transaction_storage::WeightInfo::store`, so no `promote`
 //! weight is needed here.
 
-use polkadot_sdk_frame::weights_prelude::*;
+use frame::weights_prelude::*;
 
 /// Weight functions needed for `pallet-bulletin-hop-promotion`.
 pub trait WeightInfo {

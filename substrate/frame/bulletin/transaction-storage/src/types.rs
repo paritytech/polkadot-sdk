@@ -1,3 +1,5 @@
+// This file is part of Substrate.
+
 // Copyright (C) Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: Apache-2.0
 
@@ -23,14 +25,14 @@ use bulletin_transaction_storage_primitives::{
 	ContentHash,
 };
 use codec::{Decode, Encode, MaxEncodedLen};
-use pallet_bulletin_transaction_storage_runtime_api::AccountAuthorization;
 #[cfg(feature = "runtime-benchmarks")]
-use polkadot_sdk_frame::deps::frame_benchmarking;
-use polkadot_sdk_frame::{
+use frame::deps::frame_benchmarking;
+use frame::{
 	deps::*,
 	prelude::*,
 	traits::fungible::{Credit, Inspect},
 };
+use pallet_bulletin_transaction_storage_runtime_api::AccountAuthorization;
 use sp_transaction_storage_proof::ChunkIndex;
 
 use crate::{AllowedAuthorizers, Config, Pallet};

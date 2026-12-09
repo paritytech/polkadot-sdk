@@ -15,10 +15,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Weights for the data-renewal pallet. Concrete numbers live in the runtime
-//! at `runtimes/<runtime>/src/weights/pallet_bulletin_data_renewal.rs`.
+//! Weights for the data-renewal pallet. Concrete numbers live in each runtime
+//! at `src/weights/pallet_bulletin_data_renewal.rs`.
 
-use polkadot_sdk_frame::deps::frame_support::weights::Weight;
+use frame::deps::frame_support::weights::Weight;
 
 pub trait WeightInfo {
 	fn renew() -> Weight;

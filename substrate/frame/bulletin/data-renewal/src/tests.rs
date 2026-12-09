@@ -25,11 +25,7 @@ use bulletin_transaction_storage_primitives::{
 	EntryKind,
 };
 use codec::{Decode, Encode};
-use pallet_bulletin_transaction_storage::{
-	self as txs, pallet::Origin, AuthorizationExtent, AuthorizationScope, TransactionInfo,
-	TransactionRef,
-};
-use polkadot_sdk_frame::{
+use frame::{
 	deps::{
 		frame_support::{storage::storage_prefix, traits::OnRuntimeUpgrade},
 		sp_io,
@@ -37,6 +33,10 @@ use polkadot_sdk_frame::{
 	},
 	hashing::blake2_256,
 	testing_prelude::*,
+};
+use pallet_bulletin_transaction_storage::{
+	self as txs, pallet::Origin, AuthorizationExtent, AuthorizationScope, TransactionInfo,
+	TransactionRef,
 };
 use sp_transaction_storage_proof::{num_chunks, registration::build_proof};
 
@@ -49,10 +49,10 @@ fn pallet_compiles_and_storage_is_separate_from_transaction_storage() {
 	new_test_ext().execute_with(|| {
 		assert!(Renewals::<Test>::iter().next().is_none());
 		assert!(PendingRenewals::<Test>::get().is_empty());
-		use polkadot_sdk_frame::deps::frame_support::traits::GetStorageVersion;
+		use frame::deps::frame_support::traits::GetStorageVersion;
 		assert_eq!(
 			crate::Pallet::<Test>::on_chain_storage_version(),
-			polkadot_sdk_frame::deps::frame_support::traits::StorageVersion::new(1),
+			frame::deps::frame_support::traits::StorageVersion::new(1),
 		);
 	});
 }
@@ -60,8 +60,8 @@ fn pallet_compiles_and_storage_is_separate_from_transaction_storage() {
 #[test]
 fn on_obsolete_callback_queues_pending_renewals_for_is_latest_entries_with_registrations() {
 	use bulletin_transaction_storage_primitives::{cids::HashingAlgorithm, ContentHash};
+	use frame::deps::sp_runtime::traits::{BlakeTwo256, Hash};
 	use pallet_bulletin_transaction_storage::OnObsoleteTransactions;
-	use polkadot_sdk_frame::deps::sp_runtime::traits::{BlakeTwo256, Hash};
 
 	new_test_ext().execute_with(|| {
 		let acct: u64 = 7;
@@ -92,8 +92,8 @@ fn on_obsolete_callback_queues_pending_renewals_for_is_latest_entries_with_regis
 #[test]
 fn on_obsolete_callback_skips_stale_shadow_entries() {
 	use bulletin_transaction_storage_primitives::{cids::HashingAlgorithm, ContentHash};
+	use frame::deps::sp_runtime::traits::{BlakeTwo256, Hash};
 	use pallet_bulletin_transaction_storage::OnObsoleteTransactions;
-	use polkadot_sdk_frame::deps::sp_runtime::traits::{BlakeTwo256, Hash};
 
 	new_test_ext().execute_with(|| {
 		let acct: u64 = 7;
@@ -120,7 +120,7 @@ fn on_obsolete_callback_skips_stale_shadow_entries() {
 
 #[test]
 fn relocation_migration_moves_legacy_entries_under_new_prefix() {
-	use polkadot_sdk_frame::deps::frame_support::traits::StorageVersion;
+	use frame::deps::frame_support::traits::StorageVersion;
 	new_test_ext().execute_with(|| {
 		StorageVersion::new(0).put::<crate::Pallet<Test>>();
 		let old_prefix = storage_prefix(b"TransactionStorage", b"AutoRenewals");
@@ -147,7 +147,7 @@ fn relocation_migration_moves_legacy_entries_under_new_prefix() {
 /// plain `move_prefix` could not handle. Covers a chain still at tx-storage v3.
 #[test]
 fn relocation_migration_reshapes_legacy_v3_layout() {
-	use polkadot_sdk_frame::deps::frame_support::traits::StorageVersion;
+	use frame::deps::frame_support::traits::StorageVersion;
 	new_test_ext().execute_with(|| {
 		StorageVersion::new(0).put::<crate::Pallet<Test>>();
 		let old_prefix = storage_prefix(b"TransactionStorage", b"AutoRenewals");
@@ -179,7 +179,7 @@ fn relocation_migration_reshapes_legacy_v3_layout() {
 /// which a prefix-vs-prefix comparison cannot detect.
 #[test]
 fn relocation_migration_moves_permanent_storage_used() {
-	use polkadot_sdk_frame::deps::frame_support::traits::StorageVersion;
+	use frame::deps::frame_support::traits::StorageVersion;
 	new_test_ext().execute_with(|| {
 		StorageVersion::new(0).put::<crate::Pallet<Test>>();
 		let old_key = storage_prefix(b"TransactionStorage", b"PermanentStorageUsed");
@@ -203,7 +203,7 @@ fn relocation_migration_moves_permanent_storage_used() {
 #[test]
 fn relocation_migration_moves_pending_renewals() {
 	use bulletin_transaction_storage_primitives::ContentHash;
-	use polkadot_sdk_frame::deps::{
+	use frame::deps::{
 		frame_support::traits::StorageVersion,
 		sp_runtime::traits::{BlakeTwo256, Hash},
 	};
@@ -254,7 +254,7 @@ fn relocation_migration_moves_pending_renewals() {
 #[test]
 fn relocation_migration_try_runtime_checks_pass() {
 	use bulletin_transaction_storage_primitives::ContentHash;
-	use polkadot_sdk_frame::deps::sp_runtime::traits::{BlakeTwo256, Hash};
+	use frame::deps::sp_runtime::traits::{BlakeTwo256, Hash};
 	new_test_ext().execute_with(|| {
 		// Legacy `AutoRenewals` entry.
 		let hash: ContentHash = BlakeTwo256::hash(b"try-runtime-relocation").into();
@@ -301,7 +301,7 @@ fn relocation_migration_try_runtime_checks_pass() {
 #[test]
 fn relocation_migration_try_runtime_checks_pass_when_already_relocated() {
 	use bulletin_transaction_storage_primitives::ContentHash;
-	use polkadot_sdk_frame::deps::sp_runtime::traits::{BlakeTwo256, Hash};
+	use frame::deps::sp_runtime::traits::{BlakeTwo256, Hash};
 	new_test_ext().execute_with(|| {
 		let hash: ContentHash = BlakeTwo256::hash(b"already-relocated").into();
 		Renewals::<Test>::insert(
@@ -447,9 +447,9 @@ fn disable_auto_renew_root_override() {
 	});
 }
 
-/// Issue #531 / PR #557 regression: storing the same content hash twice must not
-/// cause a paid auto-renewal registration to double-charge `PermanentStorageUsed`
-/// when the duplicate store moves `TransactionByContentHash` forward.
+/// Regression for `paritytech/polkadot-bulletin-chain` issue #531 / PR #557: storing the same
+/// content hash twice must not cause a paid auto-renewal registration to double-charge
+/// `PermanentStorageUsed` when the duplicate store moves `TransactionByContentHash` forward.
 #[test]
 fn duplicate_store_does_not_double_charge_auto_renew() {
 	new_test_ext().execute_with(|| {
@@ -489,8 +489,8 @@ fn duplicate_store_does_not_double_charge_auto_renew() {
 #[test]
 fn pending_auto_renewals_populated_only_for_registered_items() {
 	use bulletin_transaction_storage_primitives::{cids::HashingAlgorithm, ContentHash};
+	use frame::deps::sp_runtime::traits::{BlakeTwo256, Hash};
 	use pallet_bulletin_transaction_storage::OnObsoleteTransactions;
-	use polkadot_sdk_frame::deps::sp_runtime::traits::{BlakeTwo256, Hash};
 
 	new_test_ext().execute_with(|| {
 		let alice: u64 = 1;
@@ -539,11 +539,11 @@ fn process_auto_renewals_rejects_signed_origin() {
 		run_to_block(1, || None);
 		assert_noop!(
 			DataRenewal::process_pending_renewals(RuntimeOrigin::signed(1)),
-			polkadot_sdk_frame::deps::sp_runtime::DispatchError::BadOrigin,
+			frame::deps::sp_runtime::DispatchError::BadOrigin,
 		);
 		assert_noop!(
 			DataRenewal::process_pending_renewals(RuntimeOrigin::root()),
-			polkadot_sdk_frame::deps::sp_runtime::DispatchError::BadOrigin,
+			frame::deps::sp_runtime::DispatchError::BadOrigin,
 		);
 	});
 }
@@ -884,7 +884,7 @@ fn preimage_authorize_store_with_cid_config_and_renew() {
 	new_test_ext().execute_with(|| {
 		let data = vec![42u8; 2000];
 		let sha2_config = CidConfig { codec: 0x55, hashing: HashingAlgorithm::Sha2_256 };
-		let sha2_hash = polkadot_sdk_frame::hashing::sha2_256(&data);
+		let sha2_hash = frame::hashing::sha2_256(&data);
 
 		// check_unsigned / check_store_renew_unsigned use the CID config's hashing
 		// algorithm for preimage authorization lookup.
@@ -1813,7 +1813,7 @@ fn on_finalize_panics_when_inherent_missing() {
 
 		// on_finalize must panic on the PendingRenewals invariant. The assert
 		// now lives on the renewal pallet (the inherent moved there in the split).
-		<DataRenewal as polkadot_sdk_frame::traits::Hooks<u64>>::on_finalize(13);
+		<DataRenewal as frame::traits::Hooks<u64>>::on_finalize(13);
 	});
 }
 
@@ -1825,7 +1825,7 @@ fn on_finalize_panics_when_inherent_missing() {
 /// proof) are pending, the chain would panic at on_finalize without any test catching it.
 #[test]
 fn create_inherent_emits_call_when_pending_renewals_present() {
-	use polkadot_sdk_frame::{deps::sp_inherents::InherentData, runtime::prelude::ProvideInherent};
+	use frame::{deps::sp_inherents::InherentData, runtime::prelude::ProvideInherent};
 
 	new_test_ext().execute_with(|| {
 		run_to_block(1, || None);
@@ -2142,7 +2142,7 @@ fn obsolete_sweep_emits_single_used_updated_event_per_block() {
 #[test]
 fn transaction_info_encoding_matches_pre_split_layout() {
 	use crate::RenewMeta;
-	use polkadot_sdk_frame::deps::sp_runtime::traits::{BlakeTwo256, Hash};
+	use frame::deps::sp_runtime::traits::{BlakeTwo256, Hash};
 
 	// This pallet's writes must hit the frozen `Renew` byte.
 	assert_eq!(EntryKind::renew(), EntryKind::Renew);

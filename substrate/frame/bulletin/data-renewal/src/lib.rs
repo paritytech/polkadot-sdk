@@ -71,12 +71,12 @@ pub use types::{PermanentExtent, RenewMeta, RenewalData};
 pub use weights::WeightInfo;
 
 use bulletin_transaction_storage_primitives::ContentHash;
+use frame::{deps::*, prelude::*};
 use pallet_bulletin_transaction_storage::{
 	AuthorizationScope, AuthorizationScopeFor, AuthorizedCaller, CheckContext,
 	OnObsoleteTransactions, TransactionInfoFor, TransactionRef, ValidTransactionParams,
 	BAD_DATA_SIZE,
 };
-use polkadot_sdk_frame::{deps::*, prelude::*};
 
 #[cfg(feature = "try-runtime")]
 const LOG_TARGET: &str = "runtime::data-renewal";
@@ -108,7 +108,7 @@ pub const CANNOT_DISABLE_PREPAID_AUTO_RENEWAL: InvalidTransaction = InvalidTrans
 /// can use this as a "raise the cap or coordinate another bulletin chain" trigger.
 pub const PERMANENT_STORAGE_NEAR_CAP_PERCENT: u64 = 80;
 
-#[polkadot_sdk_frame::pallet]
+#[frame::pallet]
 pub mod pallet {
 	use super::*;
 
@@ -707,7 +707,7 @@ impl<T: Config> Pallet<T> {
 	/// - `PermanentStorageUsed <= MaxPermanentStorageSize`.
 	#[cfg(any(feature = "try-runtime", test))]
 	pub(crate) fn do_try_state(_n: BlockNumberFor<T>) -> Result<(), sp_runtime::TryRuntimeError> {
-		use polkadot_sdk_frame::prelude::ensure;
+		use frame::prelude::ensure;
 
 		let used = PermanentStorageUsed::<T>::get();
 

@@ -1,3 +1,5 @@
+// This file is part of Substrate.
+
 // Copyright (C) Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: Apache-2.0
 
@@ -21,7 +23,7 @@ use crate::{
 	DEFAULT_MAX_TRANSACTION_SIZE,
 };
 use bulletin_pallets_common::NoCurrency;
-use polkadot_sdk_frame::{
+use frame::{
 	deps::{frame_support, frame_system},
 	prelude::*,
 	runtime::prelude::*,
@@ -61,8 +63,8 @@ mod runtime {
 }
 
 parameter_types! {
-	pub const TestDbWeight: polkadot_sdk_frame::deps::frame_support::weights::RuntimeDbWeight =
-		polkadot_sdk_frame::deps::frame_support::weights::RuntimeDbWeight {
+	pub const TestDbWeight: frame::deps::frame_support::weights::RuntimeDbWeight =
+		frame::deps::frame_support::weights::RuntimeDbWeight {
 			read: 1_000_000,
 			write: 5_000_000,
 		};

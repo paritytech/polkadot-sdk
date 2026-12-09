@@ -4,10 +4,8 @@
 //! XCM `Transact` policy tests: storage-mutating calls must not be reachable
 //! via XCM from other chains.
 
-use crate::{
-	chains::{asset_hub_westend, AssetHubWestend},
-	BulletinWestend, WestendMockNet, BULLETIN_PARA_ID,
-};
+use crate::{BulletinWestend, WestendMockNet, BULLETIN_PARA_ID};
+use asset_hub_westend_emulated_chain::{genesis::PARA_ID as ASSET_HUB_PARA_ID, AssetHubWestend};
 use codec::Encode;
 use cumulus_primitives_core::AggregateMessageOrigin;
 use emulated_integration_tests_common::xcm_helpers::xcm_transact_unpaid_execution;
@@ -37,7 +35,7 @@ fn xcm_transact_store_from_asset_hub_is_blocked() {
 	// `OriginKind::SovereignAccount`) if the filter let the call through.
 	let ah_sovereign = BulletinWestendNet::sovereign_account_id_of(Location::new(
 		1,
-		[Parachain(asset_hub_westend::PARA_ID)],
+		[Parachain(ASSET_HUB_PARA_ID)],
 	));
 
 	// Authorize the sovereign account so the call filter is the only blocker.
@@ -92,7 +90,7 @@ fn xcm_transact_store_from_asset_hub_is_blocked() {
 					origin, success: false, ..
 				}) => {
 					origin: *origin ==
-						AggregateMessageOrigin::Sibling(asset_hub_westend::PARA_ID.into()),
+						AggregateMessageOrigin::Sibling(ASSET_HUB_PARA_ID.into()),
 				},
 			]
 		);

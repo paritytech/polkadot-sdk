@@ -1,3 +1,5 @@
+// This file is part of Substrate.
+
 // Copyright (C) Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: Apache-2.0
 
@@ -17,13 +19,13 @@
 
 use crate as pallet_bulletin_hop_promotion;
 use bulletin_pallets_common::NoCurrency;
-use pallet_bulletin_transaction_storage::{AsAuthorizer, ValidTransactionParams};
-use polkadot_sdk_frame::{
+use frame::{
 	deps::{frame_support, frame_system},
 	prelude::*,
 	runtime::prelude::*,
 	testing_prelude::*,
 };
+use pallet_bulletin_transaction_storage::{AsAuthorizer, ValidTransactionParams};
 use sp_runtime::{traits::IdentityLookup, AccountId32};
 
 type Block = MockBlock<Test>;

@@ -8,10 +8,10 @@
 //! with an id below 2000 the same way, which covers Bulletin Westend (para 1010).
 
 use crate::{
-	chains::{asset_hub_westend::PARA_ID as ASSET_HUB_PARA_ID, AssetHubWestend},
 	AssetHubWestendParaReceiver, AssetHubWestendParaSender, BulletinWestend,
 	BulletinWestendParaReceiver, BulletinWestendParaSender, WestendMockNet, BULLETIN_PARA_ID,
 };
+use asset_hub_westend_emulated_chain::{genesis::PARA_ID as ASSET_HUB_PARA_ID, AssetHubWestend};
 use frame_support::{assert_ok, traits::fungible::Inspect};
 use parachains_common::Balance;
 use xcm::{latest::prelude::*, VersionedXcm};

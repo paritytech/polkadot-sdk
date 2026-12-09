@@ -3,10 +3,8 @@
 
 //! Wiring of `pallet-validator-collators` with Asset Hub Westend.
 
-use crate::{
-	chains::{asset_hub_westend, AssetHubWestend},
-	BulletinWestend, WestendMockNet,
-};
+use crate::{BulletinWestend, WestendMockNet};
+use asset_hub_westend_emulated_chain::{genesis::PARA_ID as ASSET_HUB_PARA_ID, AssetHubWestend};
 use codec::{Decode, Encode};
 use cumulus_primitives_core::AggregateMessageOrigin;
 use emulated_integration_tests_common::{collators, xcm_emulator::pallet_aura};
@@ -112,7 +110,7 @@ fn era_start_on_asset_hub_makes_validators_with_keys_collators_on_bulletin() {
 					origin, success: true, ..
 				}) => {
 					origin: *origin ==
-						AggregateMessageOrigin::Sibling(asset_hub_westend::PARA_ID.into()),
+						AggregateMessageOrigin::Sibling(ASSET_HUB_PARA_ID.into()),
 				},
 			]
 		);

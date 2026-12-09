@@ -1,3 +1,5 @@
+// This file is part of Substrate.
+
 // Copyright (C) Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: Apache-2.0
 
@@ -192,7 +194,8 @@ mod tests {
 		let data = "Hello, Bulletin with PAPI - Fri Nov 21 2025 11:09:18 GMT+0000";
 		let expected_content_hash = sp_io::hashing::blake2_256(data.as_bytes());
 
-		// Expected raw CID calculated for the same data with `examples/common.js`.
+		// Expected raw CID calculated for the same data with `examples/common.js` in
+		// `paritytech/polkadot-bulletin-chain`.
 		let expected_cid_base32 = "bafk2bzacedvk4eijklisgdjijnxky24pmkg7jgk5vsct4mwndj3nmx7plzz7m";
 		let expected_cid = CidGeneric::<32>::from_str(expected_cid_base32).expect("valid_cid");
 		assert_eq!(expected_cid.codec(), 0x55);
@@ -236,7 +239,7 @@ mod tests {
 	fn test_cid_various_codecs_and_hashes() {
 		let data = "Hello, Bulletin with PAPI - Fri Nov 21 2025 11:09:18 GMT+0000";
 
-		// Expected results from `examples/common.js`.
+		// Expected results from `examples/common.js` in `paritytech/polkadot-bulletin-chain`.
 		let expected_cids = vec![
 			// raw + blake2b_256
 			("bafk2bzacedvk4eijklisgdjijnxky24pmkg7jgk5vsct4mwndj3nmx7plzz7m", 0x55, 0xb220),

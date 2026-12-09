@@ -29,7 +29,7 @@ use crate::{Config, RenewalData};
 use codec::{Decode, Encode};
 use pallet_bulletin_transaction_storage as txs;
 
-use polkadot_sdk_frame::deps::{
+use frame::deps::{
 	frame_support::{
 		pallet_prelude::PhantomData,
 		storage::{storage_prefix, StoragePrefixedMap},
@@ -170,9 +170,8 @@ impl<T: Config> OnRuntimeUpgrade for RelocateFromTransactionStorage<T> {
 	}
 
 	#[cfg(feature = "try-runtime")]
-	fn pre_upgrade(
-	) -> Result<alloc::vec::Vec<u8>, polkadot_sdk_frame::deps::sp_runtime::TryRuntimeError> {
-		use polkadot_sdk_frame::prelude::ensure;
+	fn pre_upgrade() -> Result<alloc::vec::Vec<u8>, frame::deps::sp_runtime::TryRuntimeError> {
+		use frame::prelude::ensure;
 
 		let renewals = count_keys(&old_prefix::<T>(b"AutoRenewals"));
 		let already_relocated = count_keys(&crate::Renewals::<T>::final_prefix());
@@ -196,8 +195,8 @@ impl<T: Config> OnRuntimeUpgrade for RelocateFromTransactionStorage<T> {
 	#[cfg(feature = "try-runtime")]
 	fn post_upgrade(
 		state: alloc::vec::Vec<u8>,
-	) -> Result<(), polkadot_sdk_frame::deps::sp_runtime::TryRuntimeError> {
-		use polkadot_sdk_frame::prelude::ensure;
+	) -> Result<(), frame::deps::sp_runtime::TryRuntimeError> {
+		use frame::prelude::ensure;
 		let pre = PreUpgradeState::decode(&mut &state[..])
 			.map_err(|_| "pre_upgrade state decode failed")?;
 

@@ -1,3 +1,5 @@
+// This file is part of Substrate.
+
 // Copyright (C) Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: Apache-2.0
 
@@ -36,7 +38,7 @@ use super::{
 use crate::mock::RuntimeGenesisConfig;
 use bulletin_transaction_storage_primitives::cids::{CidConfig, HashingAlgorithm};
 use codec::Encode;
-use polkadot_sdk_frame::{
+use frame::{
 	deps::frame_support::{
 		storage::unhashed,
 		traits::{GetStorageVersion, OnRuntimeUpgrade},
@@ -1010,7 +1012,7 @@ fn ensure_authorized_extracts_custom_origin() {
 
 #[test]
 fn authorize_storage_extension_transforms_origin() {
-	use polkadot_sdk_frame::{
+	use frame::{
 		prelude::TransactionSource,
 		traits::{DispatchInfoOf, TransactionExtension, TxBaseImplication},
 	};
@@ -1079,7 +1081,7 @@ fn authorize_storage_extension_transforms_origin() {
 
 #[test]
 fn authorize_storage_extension_transforms_origin_with_preimage_auth() {
-	use polkadot_sdk_frame::{
+	use frame::{
 		prelude::TransactionSource,
 		traits::{DispatchInfoOf, TransactionExtension, TxBaseImplication},
 	};
@@ -1129,7 +1131,7 @@ fn authorize_storage_extension_transforms_origin_with_preimage_auth() {
 
 #[test]
 fn authorize_storage_extension_passes_through_non_storage_calls() {
-	use polkadot_sdk_frame::{
+	use frame::{
 		prelude::{TransactionSource, ValidTransaction},
 		traits::{AsSystemOriginSigner, DispatchInfoOf, TransactionExtension, TxBaseImplication},
 	};
@@ -1431,9 +1433,7 @@ fn authorize_preimage_does_not_push_expiry() {
 /// Drive the v1→v2 stepped migration to completion against the test externalities.
 fn drive_v2_to_v3_migration() {
 	use crate::migrations::v3::MigrateV2ToV3;
-	use polkadot_sdk_frame::deps::frame_support::{
-		migrations::SteppedMigration, weights::WeightMeter,
-	};
+	use frame::deps::frame_support::{migrations::SteppedMigration, weights::WeightMeter};
 
 	let mut meter = WeightMeter::new();
 	let mut cursor: Option<<MigrateV2ToV3<Test> as SteppedMigration>::Cursor> = None;
@@ -1449,7 +1449,7 @@ fn drive_v2_to_v3_migration() {
 /// `Transactions::hashed_key_for(block)`. `count` items are produced with synthetic field values.
 fn insert_v2_format_transactions(block: u64, count: u32) {
 	use crate::migrations::v3::V2TransactionInfo;
-	use polkadot_sdk_frame::deps::sp_runtime::traits::{BlakeTwo256, Hash};
+	use frame::deps::sp_runtime::traits::{BlakeTwo256, Hash};
 
 	let v2_txs: Vec<V2TransactionInfo> = (0..count)
 		.map(|i| V2TransactionInfo {
@@ -1470,9 +1470,7 @@ fn insert_v2_format_transactions(block: u64, count: u32) {
 #[test]
 fn migrate_v2_to_v3_sets_sentinel_for_existing_entries() {
 	use crate::migrations::v3::MigrateV2ToV3;
-	use polkadot_sdk_frame::deps::frame_support::{
-		migrations::SteppedMigration, weights::WeightMeter,
-	};
+	use frame::deps::frame_support::{migrations::SteppedMigration, weights::WeightMeter};
 	new_test_ext().execute_with(|| {
 		StorageVersion::new(2).put::<TransactionStorage>();
 		insert_v2_format_transactions(1, 3);
@@ -1502,9 +1500,7 @@ fn migrate_v2_to_v3_sets_sentinel_for_existing_entries() {
 #[test]
 fn migrate_v2_to_v3_resumes_across_steps() {
 	use crate::{migrations::v3::MigrateV2ToV3, weights::WeightInfo};
-	use polkadot_sdk_frame::deps::frame_support::{
-		migrations::SteppedMigration, weights::WeightMeter,
-	};
+	use frame::deps::frame_support::{migrations::SteppedMigration, weights::WeightMeter};
 	new_test_ext().execute_with(|| {
 		StorageVersion::new(2).put::<TransactionStorage>();
 		for block in 1..=20u64 {
@@ -1537,7 +1533,7 @@ fn migrate_v2_to_v3_resumes_across_steps() {
 #[test]
 fn migrate_v2_to_v3_insufficient_weight_returns_err() {
 	use crate::migrations::v3::MigrateV2ToV3;
-	use polkadot_sdk_frame::deps::frame_support::{
+	use frame::deps::frame_support::{
 		migrations::{SteppedMigration, SteppedMigrationError},
 		weights::WeightMeter,
 	};
@@ -1558,7 +1554,7 @@ fn migrate_v2_to_v3_insufficient_weight_returns_err() {
 #[test]
 fn migrate_v2_to_v3_post_upgrade_allows_pruned_entries() {
 	use crate::migrations::v3::MigrateV2ToV3;
-	use polkadot_sdk_frame::deps::frame_support::migrations::SteppedMigration;
+	use frame::deps::frame_support::migrations::SteppedMigration;
 
 	new_test_ext().execute_with(|| {
 		StorageVersion::new(2).put::<TransactionStorage>();
@@ -1578,7 +1574,7 @@ fn migrate_v2_to_v3_post_upgrade_allows_pruned_entries() {
 #[test]
 fn migrate_v2_to_v3_skips_already_v3_entries() {
 	use crate::migrations::v3::MigrateV2ToV3;
-	use polkadot_sdk_frame::deps::{
+	use frame::deps::{
 		frame_support::{migrations::SteppedMigration, weights::WeightMeter},
 		sp_runtime::traits::{BlakeTwo256, Hash},
 	};
@@ -1713,7 +1709,7 @@ fn transactions_at_decodes_v2_entry_with_sentinel() {
 
 #[test]
 fn transactions_at_handles_mixed_v2_and_v3_entries() {
-	use polkadot_sdk_frame::deps::sp_runtime::traits::{BlakeTwo256, Hash};
+	use frame::deps::sp_runtime::traits::{BlakeTwo256, Hash};
 	new_test_ext().execute_with(|| {
 		// Block 1: pre-migration v2-shape (no `extrinsic_index`).
 		insert_v2_format_transactions(1, 2);
@@ -2202,7 +2198,7 @@ fn store_records_extrinsic_index_in_transaction_info() {
 fn transaction_info_projects_into_upstream_runtime_api_type() {
 	use bulletin_transaction_storage_primitives::cids::HashingAlgorithm as PalletHashingAlgorithm;
 	use codec::{Decode, Encode};
-	use polkadot_sdk_frame::deps::sp_runtime::traits::{BlakeTwo256, Hash};
+	use frame::deps::sp_runtime::traits::{BlakeTwo256, Hash};
 
 	type ContentHash = [u8; 32];
 	type CidCodec = u64;

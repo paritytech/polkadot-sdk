@@ -7,6 +7,9 @@ description = "XCM integration tests for Bulletin Westend parachain"
 license = "GPL-3.0-only"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 codec = { workspace = true, default-features = true }
 frame-support = { workspace = true, default-features = true }
@@ -27,22 +30,17 @@ xcm = { workspace = true, default-features = true }
 xcm-executor = { workspace = true, default-features = true }
 
 # Emulator framework
-xcm-emulator = { workspace = true }
-emulated-integration-tests-common = { workspace = true }
+emulated-integration-tests-common = { workspace = true, default-features = true }
+xcm-emulator = { workspace = true, default-features = true }
 
-# Runtimes used in emulated chains (defined locally in src/chains/)
-westend-runtime = { workspace = true }
+# Emulated chains and the Asset Hub runtime
+asset-hub-westend-emulated-chain = { workspace = true }
 asset-hub-westend-runtime = { workspace = true }
+westend-emulated-chain = { workspace = true, default-features = true }
 
-# Dependencies for local chain definitions
-sc-consensus-grandpa = { workspace = true }
-sp-consensus-babe = { workspace = true, default-features = true }
-sp-consensus-beefy = { workspace = true, default-features = true }
-sp-authority-discovery = { workspace = true, default-features = true }
-polkadot-primitives = { workspace = true, default-features = true }
-westend-runtime-constants = { workspace = true, default-features = true }
-testnet-parachains-constants = { workspace = true, default-features = true }
+# Shared constants and types
 parachains-common = { workspace = true, default-features = true }
+testnet-parachains-constants = { workspace = true, default-features = true }
 
 # Local runtime
 bulletin-westend-runtime = { workspace = true, default-features = true }
@@ -66,11 +64,9 @@ runtime-benchmarks = [
 	"pallet-validator-set-announcer/runtime-benchmarks",
 	"pallet-xcm/runtime-benchmarks",
 	"parachains-common/runtime-benchmarks",
-	"polkadot-primitives/runtime-benchmarks",
 	"sp-runtime/runtime-benchmarks",
 	"sp-staking/runtime-benchmarks",
-	"westend-runtime-constants/runtime-benchmarks",
-	"westend-runtime/runtime-benchmarks",
+	"westend-emulated-chain/runtime-benchmarks",
 	"xcm-executor/runtime-benchmarks",
 	"xcm/runtime-benchmarks",
 ]
@@ -90,5 +86,5 @@ try-runtime = [
 	"pallet-xcm/try-runtime",
 	"parachains-common/try-runtime",
 	"sp-runtime/try-runtime",
-	"westend-runtime/try-runtime",
+	"westend-emulated-chain/try-runtime",
 ]

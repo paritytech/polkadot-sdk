@@ -27,10 +27,10 @@
 
 use crate::{Call, Config, Pallet, WeightInfo as _};
 use core::marker::PhantomData;
+use frame::{deps::*, prelude::*};
 use pallet_bulletin_transaction_storage::{
 	self as txs, extension::LeafValidator, AuthorizationScope,
 };
-use polkadot_sdk_frame::{deps::*, prelude::*};
 
 type RuntimeCallOf<T> = <T as frame_system::Config>::RuntimeCall;
 
@@ -152,8 +152,9 @@ impl<T: Config> Pallet<T> {
 					match &scope {
 						// Preimage renewals are submitter-agnostic: tag on the content
 						// hash alone so they don't dedup against the account path.
-						AuthorizationScope::Preimage(hash) =>
-							<T as Config>::RenewTxParams::get().provides(*hash),
+						AuthorizationScope::Preimage(hash) => {
+							<T as Config>::RenewTxParams::get().provides(*hash)
+						},
 						_ => <T as Config>::RenewTxParams::get().provides((who, info.content_hash)),
 					}
 				} else {

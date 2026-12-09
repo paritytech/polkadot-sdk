@@ -1,3 +1,5 @@
+// This file is part of Substrate.
+
 // Copyright (C) Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: Apache-2.0
 
@@ -17,7 +19,7 @@ use crate::{Config, RetentionPeriod, LOG_TARGET};
 use alloc::vec::Vec;
 use codec::{Decode, Encode, MaxEncodedLen};
 use core::marker::PhantomData;
-use polkadot_sdk_frame::{
+use frame::{
 	prelude::{BlockNumberFor, Weight},
 	traits::{Get, OnRuntimeUpgrade, Zero},
 };
@@ -51,8 +53,8 @@ impl<T: Config, NewValue: Get<BlockNumberFor<T>>> OnRuntimeUpgrade
 	#[cfg(feature = "try-runtime")]
 	fn post_upgrade(
 		_state: alloc::vec::Vec<u8>,
-	) -> Result<(), polkadot_sdk_frame::deps::sp_runtime::DispatchError> {
-		polkadot_sdk_frame::prelude::ensure!(
+	) -> Result<(), frame::deps::sp_runtime::DispatchError> {
+		frame::prelude::ensure!(
 			!RetentionPeriod::<T>::get().is_zero(),
 			"must be migrate to the `NewValue`."
 		);
@@ -76,7 +78,7 @@ pub mod v1 {
 		cids::{CidCodec, HashingAlgorithm, RAW_CODEC},
 		ContentHash,
 	};
-	use polkadot_sdk_frame::deps::{
+	use frame::deps::{
 		frame_support::{
 			migrations::VersionedMigration,
 			storage::{unhashed, StoragePrefixedMap},
@@ -166,7 +168,7 @@ pub mod v1 {
 						else {
 							// Unreachable: decoded N items from a BoundedVec with the same
 							// bound, mapped 1:1. Log defensively and skip.
-							polkadot_sdk_frame::deps::frame_support::defensive!(
+							frame::deps::frame_support::defensive!(
 								"v0->v1: BoundedVec conversion failed"
 							);
 							continue;
@@ -203,7 +205,7 @@ pub mod v1 {
 		}
 
 		#[cfg(feature = "try-runtime")]
-		fn pre_upgrade() -> Result<Vec<u8>, polkadot_sdk_frame::deps::sp_runtime::TryRuntimeError> {
+		fn pre_upgrade() -> Result<Vec<u8>, frame::deps::sp_runtime::TryRuntimeError> {
 			let prefix = Transactions::<T>::final_prefix();
 			let mut previous_key = prefix.to_vec();
 			let mut count: u64 = 0;
@@ -218,15 +220,13 @@ pub mod v1 {
 		}
 
 		#[cfg(feature = "try-runtime")]
-		fn post_upgrade(
-			state: Vec<u8>,
-		) -> Result<(), polkadot_sdk_frame::deps::sp_runtime::TryRuntimeError> {
+		fn post_upgrade(state: Vec<u8>) -> Result<(), frame::deps::sp_runtime::TryRuntimeError> {
 			let old_count =
 				u64::decode(&mut &state[..]).map_err(|_| "Failed to decode pre_upgrade state")?;
 			// iter() decodes every entry — if any fail, they are skipped and the
 			// count drops, which the check below will catch.
 			let new_count = Transactions::<T>::iter().count() as u64;
-			polkadot_sdk_frame::prelude::ensure!(
+			frame::prelude::ensure!(
 				new_count <= old_count,
 				"post_upgrade: more entries than before migration"
 			);
@@ -242,7 +242,7 @@ pub mod v1 {
 		1,
 		VersionUncheckedMigrateV0ToV1<T>,
 		Pallet<T>,
-		<T as polkadot_sdk_frame::deps::frame_system::Config>::DbWeight,
+		<T as frame::deps::frame_system::Config>::DbWeight,
 	>;
 
 	/// Run the v0→v1 `TransactionInfo` migration if the on-chain storage version
@@ -252,7 +252,7 @@ pub mod v1 {
 	/// Returns the weight consumed. On subsequent blocks (version already ≥ 1)
 	/// this is a single storage read.
 	pub fn maybe_migrate_v0_to_v1<T: Config>() -> Weight {
-		use polkadot_sdk_frame::prelude::{GetStorageVersion, StorageVersion};
+		use frame::prelude::{GetStorageVersion, StorageVersion};
 
 		let on_chain = Pallet::<T>::on_chain_storage_version();
 		if on_chain >= 1 {
@@ -297,7 +297,7 @@ pub mod v2 {
 		cids::{CidCodec, HashingAlgorithm},
 		ContentHash,
 	};
-	use polkadot_sdk_frame::deps::{
+	use frame::deps::{
 		frame_support::{
 			migrations::VersionedMigration, traits::UncheckedOnRuntimeUpgrade, BoundedVec,
 		},
@@ -442,7 +442,7 @@ pub mod v2 {
 		2,
 		VersionUncheckedMigrateV1ToV2<T>,
 		Pallet<T>,
-		<T as polkadot_sdk_frame::deps::frame_system::Config>::DbWeight,
+		<T as frame::deps::frame_system::Config>::DbWeight,
 	>;
 }
 
@@ -470,7 +470,7 @@ pub mod v3 {
 		cids::{CidCodec, HashingAlgorithm},
 		ContentHash,
 	};
-	use polkadot_sdk_frame::deps::{
+	use frame::deps::{
 		frame_support::{
 			migrations::{MigrationId, SteppedMigration, SteppedMigrationError},
 			weights::WeightMeter,
@@ -499,7 +499,7 @@ pub mod v3 {
 	pub struct MigrateV2ToV3<T: Config>(PhantomData<T>);
 
 	impl<T: Config> SteppedMigration for MigrateV2ToV3<T> {
-		type Cursor = polkadot_sdk_frame::prelude::BlockNumberFor<T>;
+		type Cursor = frame::prelude::BlockNumberFor<T>;
 		type Identifier = MigrationId<24>;
 
 		fn id() -> Self::Identifier {
@@ -510,7 +510,7 @@ pub mod v3 {
 			mut cursor: Option<Self::Cursor>,
 			meter: &mut WeightMeter,
 		) -> Result<Option<Self::Cursor>, SteppedMigrationError> {
-			use polkadot_sdk_frame::prelude::Saturating;
+			use frame::prelude::Saturating;
 
 			let required = T::WeightInfo::migrate_v2_to_v3_step();
 			if meter.remaining().any_lt(required) {
@@ -526,14 +526,15 @@ pub mod v3 {
 
 				let mut iter = match cursor.as_ref() {
 					None => Transactions::<T>::iter_keys(),
-					Some(last) =>
-						Transactions::<T>::iter_keys_from(Transactions::<T>::hashed_key_for(last)),
+					Some(last) => {
+						Transactions::<T>::iter_keys_from(Transactions::<T>::hashed_key_for(last))
+					},
 				};
 
 				let Some(block_number) = iter.next() else {
 					// Never downgrade — this MBM can be re-run against state already
 					// at/beyond v3 (e.g. by try-runtime, whose id isn't in `Historic`).
-					use polkadot_sdk_frame::prelude::{GetStorageVersion, StorageVersion};
+					use frame::prelude::{GetStorageVersion, StorageVersion};
 					if Pallet::<T>::on_chain_storage_version() < 3 {
 						StorageVersion::new(3).put::<Pallet<T>>();
 					}
@@ -595,8 +596,8 @@ pub mod v3 {
 		}
 
 		#[cfg(feature = "try-runtime")]
-		fn pre_upgrade() -> Result<Vec<u8>, polkadot_sdk_frame::deps::sp_runtime::TryRuntimeError> {
-			use polkadot_sdk_frame::deps::frame_support::storage::StoragePrefixedMap;
+		fn pre_upgrade() -> Result<Vec<u8>, frame::deps::sp_runtime::TryRuntimeError> {
+			use frame::deps::frame_support::storage::StoragePrefixedMap;
 			let prefix = Transactions::<T>::final_prefix();
 			let mut previous_key = prefix.to_vec();
 			let mut count: u64 = 0;
@@ -611,10 +612,8 @@ pub mod v3 {
 		}
 
 		#[cfg(feature = "try-runtime")]
-		fn post_upgrade(
-			state: Vec<u8>,
-		) -> Result<(), polkadot_sdk_frame::deps::sp_runtime::TryRuntimeError> {
-			use polkadot_sdk_frame::deps::frame_support::storage::StoragePrefixedMap;
+		fn post_upgrade(state: Vec<u8>) -> Result<(), frame::deps::sp_runtime::TryRuntimeError> {
+			use frame::deps::frame_support::storage::StoragePrefixedMap;
 
 			let old_count =
 				u64::decode(&mut &state[..]).map_err(|_| "Failed to decode pre_upgrade state")?;
@@ -633,7 +632,7 @@ pub mod v3 {
 				new_count += 1;
 			}
 
-			polkadot_sdk_frame::prelude::ensure!(
+			frame::prelude::ensure!(
 				new_count <= old_count,
 				"v2->v3 post_upgrade: entry count increased"
 			);
@@ -662,7 +661,7 @@ pub mod v3 {
 pub mod v4 {
 	use super::*;
 	use crate::pallet::Pallet;
-	use polkadot_sdk_frame::deps::frame_support::{
+	use frame::deps::frame_support::{
 		migrations::VersionedMigration, traits::UncheckedOnRuntimeUpgrade,
 	};
 
@@ -681,7 +680,7 @@ pub mod v4 {
 		4,
 		VersionUncheckedMigrateV3ToV4<T>,
 		Pallet<T>,
-		<T as polkadot_sdk_frame::deps::frame_system::Config>::DbWeight,
+		<T as frame::deps::frame_system::Config>::DbWeight,
 	>;
 }
 
@@ -700,7 +699,7 @@ pub mod v5 {
 		pallet::{AllowedAuthorizers, Pallet},
 		AuthorizerBudget, Quota,
 	};
-	use polkadot_sdk_frame::deps::frame_support::{
+	use frame::deps::frame_support::{
 		migrations::VersionedMigration, traits::UncheckedOnRuntimeUpgrade,
 	};
 
@@ -740,12 +739,12 @@ pub mod v5 {
 		}
 
 		#[cfg(feature = "try-runtime")]
-		fn pre_upgrade() -> Result<Vec<u8>, polkadot_sdk_frame::deps::sp_runtime::TryRuntimeError> {
-			use polkadot_sdk_frame::deps::frame_support::storage::StoragePrefixedMap;
+		fn pre_upgrade() -> Result<Vec<u8>, frame::deps::sp_runtime::TryRuntimeError> {
+			use frame::deps::frame_support::storage::StoragePrefixedMap;
 			let prefix = AllowedAuthorizers::<T>::final_prefix();
 			let mut previous_key = prefix.to_vec();
 			let mut count: u64 = 0;
-			while let Some(key) = polkadot_sdk_frame::deps::sp_io::storage::next_key(&previous_key)
+			while let Some(key) = frame::deps::sp_io::storage::next_key(&previous_key)
 				.filter(|k| k.starts_with(&prefix))
 			{
 				previous_key = key;
@@ -760,13 +759,11 @@ pub mod v5 {
 		}
 
 		#[cfg(feature = "try-runtime")]
-		fn post_upgrade(
-			state: Vec<u8>,
-		) -> Result<(), polkadot_sdk_frame::deps::sp_runtime::TryRuntimeError> {
+		fn post_upgrade(state: Vec<u8>) -> Result<(), frame::deps::sp_runtime::TryRuntimeError> {
 			let old_count =
 				u64::decode(&mut &state[..]).map_err(|_| "Failed to decode pre_upgrade state")?;
 			let new_count = AllowedAuthorizers::<T>::iter().count() as u64;
-			polkadot_sdk_frame::prelude::ensure!(
+			frame::prelude::ensure!(
 				new_count == old_count,
 				"v4->v5 post_upgrade: entry count changed",
 			);
@@ -786,6 +783,6 @@ pub mod v5 {
 		5,
 		VersionUncheckedMigrateV4ToV5<T>,
 		Pallet<T>,
-		<T as polkadot_sdk_frame::deps::frame_system::Config>::DbWeight,
+		<T as frame::deps::frame_system::Config>::DbWeight,
 	>;
 }

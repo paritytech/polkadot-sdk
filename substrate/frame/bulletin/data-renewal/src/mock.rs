@@ -22,16 +22,16 @@
 
 use crate as pallet_bulletin_data_renewal;
 use bulletin_pallets_common::NoCurrency;
-use pallet_bulletin_transaction_storage::{
-	AsAuthorizer, EnsureAllowedAuthorizers, ValidTransactionParams, DEFAULT_MAX_BLOCK_TRANSACTIONS,
-	DEFAULT_MAX_TRANSACTION_SIZE,
-};
-use polkadot_sdk_frame::{
+use frame::{
 	deps::{frame_support, frame_system},
 	prelude::*,
 	runtime::prelude::*,
 	testing_prelude::*,
 	traits::EitherOf,
+};
+use pallet_bulletin_transaction_storage::{
+	AsAuthorizer, EnsureAllowedAuthorizers, ValidTransactionParams, DEFAULT_MAX_BLOCK_TRANSACTIONS,
+	DEFAULT_MAX_TRANSACTION_SIZE,
 };
 
 type Block = MockBlock<Test>;
@@ -68,8 +68,8 @@ mod runtime {
 }
 
 parameter_types! {
-	pub const TestDbWeight: polkadot_sdk_frame::deps::frame_support::weights::RuntimeDbWeight =
-		polkadot_sdk_frame::deps::frame_support::weights::RuntimeDbWeight {
+	pub const TestDbWeight: frame::deps::frame_support::weights::RuntimeDbWeight =
+		frame::deps::frame_support::weights::RuntimeDbWeight {
 			read: 1_000_000,
 			write: 5_000_000,
 		};
@@ -178,7 +178,7 @@ pub fn run_to_block(
 /// manually with [`init_block`].
 pub fn apply_block_inherents_full(
 	proof: Option<sp_transaction_storage_proof::TransactionStorageProof>,
-) -> polkadot_sdk_frame::deps::sp_runtime::DispatchResult {
+) -> frame::deps::sp_runtime::DispatchResult {
 	TransactionStorage::apply_block_inherents(RuntimeOrigin::none(), proof)
 		.map(|_| ())
 		.map_err(|e| e.error)?;
@@ -201,7 +201,7 @@ pub fn init_block(n: u64) {
 	let weight = TransactionStorage::on_initialize(n);
 	frame_system::Pallet::<Test>::register_extra_weight_unchecked(
 		weight,
-		polkadot_sdk_frame::deps::frame_support::dispatch::DispatchClass::Mandatory,
+		frame::deps::frame_support::dispatch::DispatchClass::Mandatory,
 	);
 }
 
@@ -212,7 +212,7 @@ pub fn init_block(n: u64) {
 pub fn enable_auto_renew_via_extension(
 	who: <Test as frame_system::Config>::AccountId,
 	content_hash: bulletin_transaction_storage_primitives::ContentHash,
-) -> polkadot_sdk_frame::deps::sp_runtime::DispatchResult {
+) -> frame::deps::sp_runtime::DispatchResult {
 	let call = crate::Call::<Test>::enable_auto_renew { content_hash };
 	DataRenewal::pre_dispatch_renewal_signed(&who, &call)
 		.expect("pre_dispatch_renewal_signed must succeed for the via-extension test helper");
@@ -230,7 +230,7 @@ pub fn enable_auto_renew_via_extension(
 pub fn disable_auto_renew_via_extension(
 	who: <Test as frame_system::Config>::AccountId,
 	content_hash: bulletin_transaction_storage_primitives::ContentHash,
-) -> polkadot_sdk_frame::deps::sp_runtime::DispatchResult {
+) -> frame::deps::sp_runtime::DispatchResult {
 	let origin: RuntimeOrigin = pallet_bulletin_transaction_storage::Origin::<Test>::Authorized {
 		who,
 		scope: pallet_bulletin_transaction_storage::AuthorizationScope::Account(who),
@@ -244,7 +244,7 @@ pub fn disable_auto_renew_via_extension(
 pub fn renew_via_extension(
 	who: <Test as frame_system::Config>::AccountId,
 	entry: pallet_bulletin_transaction_storage::TransactionRef<BlockNumberFor<Test>>,
-) -> polkadot_sdk_frame::deps::sp_runtime::DispatchResult {
+) -> frame::deps::sp_runtime::DispatchResult {
 	let call = crate::Call::<Test>::renew { entry: entry.clone() };
 	DataRenewal::pre_dispatch_renewal_signed(&who, &call)
 		.expect("pre_dispatch_renewal_signed must succeed for the via-extension test helper");

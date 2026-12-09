@@ -1,3 +1,5 @@
+// This file is part of Substrate.
+
 // Copyright (C) Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: Apache-2.0
 
@@ -43,7 +45,7 @@ use bulletin_transaction_storage_primitives::{
 };
 use codec::Decode;
 use core::fmt::Debug;
-use polkadot_sdk_frame::{
+use frame::{
 	deps::*,
 	prelude::*,
 	traits::{
@@ -94,7 +96,7 @@ pub const AUTHORIZATION_NOT_EXHAUSTED: InvalidTransaction = InvalidTransaction::
 
 pub use extension::{CallInspector, MAX_WRAPPER_DEPTH};
 
-#[polkadot_sdk_frame::pallet]
+#[frame::pallet]
 pub mod pallet {
 	use super::*;
 
@@ -1434,8 +1436,9 @@ pub mod pallet {
 		) -> Result<TransactionInfoFor<T>, Error<T>> {
 			let (block, index) = match entry {
 				TransactionRef::Position { block, index } => (*block, *index),
-				TransactionRef::ContentHash(hash) =>
-					TransactionByContentHash::<T>::get(hash).ok_or(Error::<T>::RenewedNotFound)?,
+				TransactionRef::ContentHash(hash) => {
+					TransactionByContentHash::<T>::get(hash).ok_or(Error::<T>::RenewedNotFound)?
+				},
 			};
 			Self::transaction_info(block, index).ok_or(Error::<T>::RenewedNotFound)
 		}
@@ -1623,8 +1626,9 @@ pub mod pallet {
 					|| sp_io::hashing::blake2_256(data),
 					context,
 				),
-				Call::<T>::store_with_cid_config { cid, data } =>
-					Self::check_store_unsigned(data.len(), || cid.hashing.hash(data), context),
+				Call::<T>::store_with_cid_config { cid, data } => {
+					Self::check_store_unsigned(data.len(), || cid.hashing.hash(data), context)
+				},
 				Call::<T>::remove_expired_account_authorization { who } => {
 					Self::check_authorization_expired(&AuthorizationScope::Account(who.clone()))?;
 					Ok(context

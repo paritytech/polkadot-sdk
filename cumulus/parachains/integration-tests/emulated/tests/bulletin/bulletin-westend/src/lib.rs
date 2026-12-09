@@ -9,10 +9,8 @@
 #[cfg(test)]
 mod tests;
 
-mod chains;
-
+use asset_hub_westend_emulated_chain::AssetHubWestend;
 use bulletin_westend_runtime::SessionKeys;
-use chains::{AssetHubWestend, Westend};
 use cumulus_primitives_core::ParaId;
 use emulated_integration_tests_common::{
 	accounts::{self, ALICE, BOB},
@@ -22,6 +20,7 @@ use emulated_integration_tests_common::{
 };
 use frame_support::traits::OnInitialize;
 use parachains_common::Balance;
+use westend_emulated_chain::Westend;
 use xcm_emulator::{
 	decl_test_networks, decl_test_sender_receiver_accounts_parameter_types, Parachain,
 };

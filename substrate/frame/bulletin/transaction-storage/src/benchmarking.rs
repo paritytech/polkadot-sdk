@@ -1,3 +1,5 @@
+// This file is part of Substrate.
+
 // Copyright (C) Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: Apache-2.0
 
@@ -18,7 +20,7 @@
 use super::{Pallet as TransactionStorage, *};
 use crate::extension::ValidateAuthorizedCalls;
 use alloc::vec;
-use polkadot_sdk_frame::{
+use frame::{
 	benchmarking::prelude::*,
 	deps::{
 		frame_support::dispatch::{DispatchInfo, PostDispatchInfo},
@@ -589,7 +591,7 @@ mod benchmarks {
 	fn migrate_v2_to_v3_step() -> Result<(), BenchmarkError> {
 		use crate::migrations::v3::{MigrateV2ToV3, V2TransactionInfo};
 		use bulletin_transaction_storage_primitives::cids::HashingAlgorithm;
-		use polkadot_sdk_frame::deps::{
+		use frame::deps::{
 			frame_support::{migrations::SteppedMigration, weights::WeightMeter, BoundedVec},
 			sp_runtime::traits::{BlakeTwo256, Hash},
 		};

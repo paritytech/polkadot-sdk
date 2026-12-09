@@ -20,6 +20,8 @@ std = [
 	"bp-xcm-bridge-hub?/std",
 	"bridge-hub-common?/std",
 	"bridge-runtime-common?/std",
+	"bulletin-pallets-common?/std",
+	"bulletin-transaction-storage-primitives?/std",
 	"cumulus-aura-authorizer-utils?/std",
 	"cumulus-pallet-aura-ext?/std",
 	"cumulus-pallet-parachain-system-proc-macro?/std",
@@ -79,6 +81,10 @@ std = [
 	"pallet-bridge-parachains?/std",
 	"pallet-bridge-relayers?/std",
 	"pallet-broker?/std",
+	"pallet-bulletin-data-renewal?/std",
+	"pallet-bulletin-hop-promotion?/std",
+	"pallet-bulletin-transaction-storage-runtime-api?/std",
+	"pallet-bulletin-transaction-storage?/std",
 	"pallet-child-bounties?/std",
 	"pallet-collator-selection?/std",
 	"pallet-collective-content?/std",
@@ -244,6 +250,7 @@ runtime-benchmarks = [
 	"assets-common?/runtime-benchmarks",
 	"bridge-hub-common?/runtime-benchmarks",
 	"bridge-runtime-common?/runtime-benchmarks",
+	"bulletin-pallets-common?/runtime-benchmarks",
 	"cumulus-pallet-parachain-system?/runtime-benchmarks",
 	"cumulus-pallet-session-benchmarking?/runtime-benchmarks",
 	"cumulus-pallet-weight-reclaim?/runtime-benchmarks",
@@ -280,6 +287,9 @@ runtime-benchmarks = [
 	"pallet-bridge-parachains?/runtime-benchmarks",
 	"pallet-bridge-relayers?/runtime-benchmarks",
 	"pallet-broker?/runtime-benchmarks",
+	"pallet-bulletin-data-renewal?/runtime-benchmarks",
+	"pallet-bulletin-hop-promotion?/runtime-benchmarks",
+	"pallet-bulletin-transaction-storage?/runtime-benchmarks",
 	"pallet-child-bounties?/runtime-benchmarks",
 	"pallet-collator-selection?/runtime-benchmarks",
 	"pallet-collective-content?/runtime-benchmarks",
@@ -384,6 +394,7 @@ runtime-benchmarks = [
 ]
 try-runtime = [
 	"assets-common?/try-runtime",
+	"bulletin-pallets-common?/try-runtime",
 	"cumulus-pallet-aura-ext?/try-runtime",
 	"cumulus-pallet-parachain-system?/try-runtime",
 	"cumulus-pallet-solo-to-para?/try-runtime",
@@ -425,6 +436,9 @@ try-runtime = [
 	"pallet-bridge-parachains?/try-runtime",
 	"pallet-bridge-relayers?/try-runtime",
 	"pallet-broker?/try-runtime",
+	"pallet-bulletin-data-renewal?/try-runtime",
+	"pallet-bulletin-hop-promotion?/try-runtime",
+	"pallet-bulletin-transaction-storage?/try-runtime",
 	"pallet-child-bounties?/try-runtime",
 	"pallet-collator-selection?/try-runtime",
 	"pallet-collective-content?/try-runtime",
@@ -580,6 +594,8 @@ runtime-full = [
 	"bp-xcm-bridge-hub-router",
 	"bridge-hub-common",
 	"bridge-runtime-common",
+	"bulletin-pallets-common",
+	"bulletin-transaction-storage-primitives",
 	"cumulus-aura-authorizer-utils",
 	"cumulus-pallet-aura-ext",
 	"cumulus-pallet-parachain-system",
@@ -641,6 +657,10 @@ runtime-full = [
 	"pallet-bridge-parachains",
 	"pallet-bridge-relayers",
 	"pallet-broker",
+	"pallet-bulletin-data-renewal",
+	"pallet-bulletin-hop-promotion",
+	"pallet-bulletin-transaction-storage",
+	"pallet-bulletin-transaction-storage-runtime-api",
 	"pallet-child-bounties",
 	"pallet-collator-selection",
 	"pallet-collective",
@@ -1114,6 +1134,16 @@ default-features = false
 optional = true
 path = "../bridges/bin/runtime-common"
 
+[dependencies.bulletin-pallets-common]
+default-features = false
+optional = true
+path = "../substrate/frame/bulletin/common"
+
+[dependencies.bulletin-transaction-storage-primitives]
+default-features = false
+optional = true
+path = "../substrate/frame/bulletin/transaction-storage/primitives"
+
 [dependencies.cumulus-aura-authorizer-utils]
 default-features = false
 optional = true
@@ -1418,6 +1448,26 @@ path = "../bridges/modules/relayers"
 default-features = false
 optional = true
 path = "../substrate/frame/broker"
+
+[dependencies.pallet-bulletin-data-renewal]
+default-features = false
+optional = true
+path = "../substrate/frame/bulletin/data-renewal"
+
+[dependencies.pallet-bulletin-hop-promotion]
+default-features = false
+optional = true
+path = "../substrate/frame/bulletin/hop-promotion"
+
+[dependencies.pallet-bulletin-transaction-storage]
+default-features = false
+optional = true
+path = "../substrate/frame/bulletin/transaction-storage"
+
+[dependencies.pallet-bulletin-transaction-storage-runtime-api]
+default-features = false
+optional = true
+path = "../substrate/frame/bulletin/transaction-storage/runtime-api"
 
 [dependencies.pallet-child-bounties]
 default-features = false
