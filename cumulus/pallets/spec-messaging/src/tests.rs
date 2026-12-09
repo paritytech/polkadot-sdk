@@ -3338,7 +3338,6 @@ fn reserved_proof_bytes_cover_a_serialized_bundle_at_the_pov_limit() {
 			extension: proof,
 			tree_proof: StreamProof { steps: steps.try_into().unwrap() },
 		};
-		let register = StreamId::Ack { recipient: SELF_PARA.into(), domain: 0, num: 0 };
 		let mut budget = LiftBudget::default();
 		let mut sources = BTreeMap::new();
 		let blocks = vec![frame_system::mocking::MockBlock::<Test> {
@@ -3347,8 +3346,8 @@ fn reserved_proof_bytes_cover_a_serialized_bundle_at_the_pov_limit() {
 		}];
 		for i in 0..MaxTouchedStreams::get() {
 			let source = ParaId::from(i);
-			let bytes = SpecMessaging::lift_reservation(&budget, (source, register)).unwrap();
-			budget.record((source, register), bytes);
+			let bytes = SpecMessaging::lift_reservation(&budget, source).unwrap();
+			budget.record(source, bytes);
 			sources.insert(source, vec![lift.clone()]);
 		}
 

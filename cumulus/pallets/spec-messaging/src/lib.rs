@@ -495,7 +495,6 @@ pub mod pallet {
 			let weight = enact_weight::<T>(&data)
 				.saturating_add_proof_size(bare_extrinsic_len(data.encoded_size() as u64));
 
-			let us = T::SelfParaId::get();
 			let mut budget = LiftBudget::default();
 
 			for (channel_id, payloads) in data.channels {
@@ -504,17 +503,15 @@ pub mod pallet {
 					payloads.len() as u32 <= T::MaxInboundMessagesPerItem::get(),
 					Error::<T>::TooManyInboundMessages
 				);
-				let stream = channel_id.sender_data_stream(us);
-				let bytes = Self::lift_reservation(&budget, stream)?;
+				let bytes = Self::lift_reservation(&budget, channel_id.sender)?;
 				Self::consume_channel_item(channel_id, payloads)?;
-				budget.record(stream, bytes);
+				budget.record(channel_id.sender, bytes);
 			}
 
 			for (channel_id, lossy) in data.registers {
-				let stream = channel_id.peer_ack_stream(us);
 				Self::consume_register_item(channel_id, lossy)?;
-				let bytes = Self::lift_reservation(&budget, stream)?;
-				budget.record(stream, bytes);
+				let bytes = Self::lift_reservation(&budget, channel_id.recipient)?;
+				budget.record(channel_id.recipient, bytes);
 			}
 
 			ensure!(
@@ -813,7 +810,6 @@ pub mod pallet {
 				return None;
 			}
 
-			let us = T::SelfParaId::get();
 			let (other_data, other_overhead) = Self::other_inherent_bytes(inherent_data);
 			let mut weight_left = InherentBudget::<T>::get()?;
 			// Large author-side inputs can exceed the fixed reserve, even before framing.
@@ -843,12 +839,12 @@ pub mod pallet {
 			for (id, read) in rotated_items(data.registers, number) {
 				if trim.lifts.touched >= register_slots {
 					deferred.push((id, read));
-				} else if trim.take_register::<T>(us, id, &read) {
+				} else if trim.take_register::<T>(id, &read) {
 					filtered.registers.insert(id, read);
 				}
 			}
 			for (id, payloads) in rotated_items(data.channels, number) {
-				if let Some(prefix) = trim.channel_prefix::<T>(us, id, payloads) {
+				if let Some(prefix) = trim.channel_prefix::<T>(id, payloads) {
 					filtered.channels.insert(id, prefix);
 				}
 			}
@@ -856,7 +852,7 @@ pub mod pallet {
 				if trim.lifts.touched >= T::MaxTouchedStreams::get() {
 					break;
 				}
-				if trim.take_register::<T>(us, id, &read) {
+				if trim.take_register::<T>(id, &read) {
 					filtered.registers.insert(id, read);
 				}
 			}
@@ -918,17 +914,11 @@ impl InherentTrim {
 			len <= self.length_limit
 	}
 
-	fn take_register<T: Config>(
-		&mut self,
-		us: ParaId,
-		channel_id: OutChannelId,
-		lossy: &LossyRead,
-	) -> bool {
-		let stream = channel_id.peer_ack_stream(us);
+	fn take_register<T: Config>(&mut self, channel_id: OutChannelId, lossy: &LossyRead) -> bool {
 		if Pallet::<T>::admit_register_read(channel_id, lossy).is_err() {
 			return false;
 		}
-		let Ok(bytes) = Pallet::<T>::lift_reservation(&self.lifts, stream) else {
+		let Ok(bytes) = Pallet::<T>::lift_reservation(&self.lifts, channel_id.recipient) else {
 			return false;
 		};
 		let entry = (channel_id, lossy).encoded_size() as u64;
@@ -938,19 +928,17 @@ impl InherentTrim {
 		}
 		self.entry_bytes += entry;
 		self.tally = item;
-		self.lifts.record(stream, bytes);
+		self.lifts.record(channel_id.recipient, bytes);
 		true
 	}
 
 	fn channel_prefix<T: Config>(
 		&mut self,
-		us: ParaId,
 		channel_id: InChannelId,
 		mut payloads: Vec<Payload>,
 	) -> Option<Vec<Payload>> {
 		let accepted_len = Pallet::<T>::admit_channel_item(channel_id, &payloads)?.accepted_len;
-		let stream = channel_id.sender_data_stream(us);
-		let bytes = Pallet::<T>::lift_reservation(&self.lifts, stream).ok()?;
+		let bytes = Pallet::<T>::lift_reservation(&self.lifts, channel_id.sender).ok()?;
 		// Any prefix of an admitted prefix is admitted, so trimming to the budget is safe.
 		let mut key_and_payloads = channel_id.encoded_size() as u64;
 		let mut item = EnactTally { channels: self.tally.channels.saturating_add(1), ..self.tally };
@@ -973,7 +961,7 @@ impl InherentTrim {
 		payloads.truncate(keep);
 		self.entry_bytes += key_and_payloads + Compact(keep as u32).encoded_size() as u64;
 		self.tally = item;
-		self.lifts.record(stream, bytes);
+		self.lifts.record(channel_id.sender, bytes);
 		Some(payloads)
 	}
 }
@@ -1141,9 +1129,9 @@ struct LiftBudget {
 }
 
 impl LiftBudget {
-	fn record(&mut self, stream: (ParaId, StreamId), bytes: u64) {
+	fn record(&mut self, source: ParaId, bytes: u64) {
 		self.touched += 1;
-		self.sources.insert(stream.0);
+		self.sources.insert(source);
 		self.reserved = self.reserved.saturating_add(bytes);
 	}
 }
@@ -1443,16 +1431,16 @@ impl<T: Config> Pallet<T> {
 		}
 	}
 
-	/// Checks the stream cap for touching `stream`, and returns the proof bytes the candidate
-	/// attaches for it after the block is built. A block touches a stream at most once, and its
-	/// sources stay within `MAX_COMMITMENT_ENTRIES` because `MaxTouchedStreams` does.
-	fn lift_reservation(budget: &LiftBudget, stream: (ParaId, StreamId)) -> Result<u64, Error<T>> {
+	/// Checks the stream cap for touching one more stream of `source`, and returns the proof bytes
+	/// the candidate attaches for it after the block is built. A block touches a stream at most
+	/// once, and its sources stay within `MAX_COMMITMENT_ENTRIES` because `MaxTouchedStreams` does.
+	fn lift_reservation(budget: &LiftBudget, source: ParaId) -> Result<u64, Error<T>> {
 		ensure!(budget.touched < T::MaxTouchedStreams::get(), Error::<T>::TooManyStreams);
 		let mut bytes = lift_len();
 		if budget.sources.is_empty() {
 			bytes += Compact(MAX_COMMITMENT_ENTRIES).encoded_size();
 		}
-		if !budget.sources.contains(&stream.0) {
+		if !budget.sources.contains(&source) {
 			bytes += ParaId::max_encoded_len() + Compact::<u32>::max_encoded_len();
 		}
 		Ok(bytes as u64)
