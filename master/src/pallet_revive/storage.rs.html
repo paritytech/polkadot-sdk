@@ -865,252 +865,258 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#715 id=715 data-nosnippet>715</a>
 <a href=#716 id=716 data-nosnippet>716</a>	<span class="doccomment">/// Delete as many items from the deletion queue as possible within the supplied weight
 <a href=#717 id=717 data-nosnippet>717</a>	/// limit.
-<a href=#718 id=718 data-nosnippet>718</a>	</span><span class="kw">pub fn </span>process_deletion_queue_batch(meter: <span class="kw-2">&amp;mut </span>WeightMeter) {
-<a href=#719 id=719 data-nosnippet>719</a>		<span class="kw">if </span>meter.try_consume(T::WeightInfo::deletion_queue_batch()).is_err() {
-<a href=#720 id=720 data-nosnippet>720</a>			<span class="kw">return</span>;
-<a href=#721 id=721 data-nosnippet>721</a>		};
-<a href=#722 id=722 data-nosnippet>722</a>
-<a href=#723 id=723 data-nosnippet>723</a>		<span class="kw">let </span><span class="kw-2">mut </span>queue = &lt;DeletionQueueManager&lt;T&gt;&gt;::load();
-<a href=#724 id=724 data-nosnippet>724</a>		<span class="kw">if </span>queue.is_empty() {
-<a href=#725 id=725 data-nosnippet>725</a>			<span class="kw">return</span>;
-<a href=#726 id=726 data-nosnippet>726</a>		}
-<a href=#727 id=727 data-nosnippet>727</a>
-<a href=#728 id=728 data-nosnippet>728</a>		<span class="kw">let </span>weight_per_entry = T::WeightInfo::deletion_queue_per_entry()
-<a href=#729 id=729 data-nosnippet>729</a>			.saturating_sub(T::WeightInfo::deletion_queue_batch());
-<a href=#730 id=730 data-nosnippet>730</a>		<span class="kw">let </span>weight_per_native_key = T::WeightInfo::deletion_queue_per_native_deposit_key(<span class="number">1</span>)
-<a href=#731 id=731 data-nosnippet>731</a>			.saturating_sub(T::WeightInfo::deletion_queue_per_native_deposit_key(<span class="number">0</span>));
-<a href=#732 id=732 data-nosnippet>732</a>		<span class="kw">let </span>weight_per_trie_key = T::WeightInfo::deletion_queue_per_trie_key(<span class="number">1</span>)
-<a href=#733 id=733 data-nosnippet>733</a>			.saturating_sub(T::WeightInfo::deletion_queue_per_trie_key(<span class="number">0</span>));
-<a href=#734 id=734 data-nosnippet>734</a>
-<a href=#735 id=735 data-nosnippet>735</a>		<span class="kw">let </span>budget = <span class="self">Self</span>::deletion_budget(<span class="kw-2">&amp;</span>meter);
-<a href=#736 id=736 data-nosnippet>736</a>		<span class="kw">let </span><span class="kw-2">mut </span>remaining = budget;
-<a href=#737 id=737 data-nosnippet>737</a>
-<a href=#738 id=738 data-nosnippet>738</a>		<span class="kw">let </span>key_budget_for = |remaining: Weight, w: Weight| -&gt; u32 {
-<a href=#739 id=739 data-nosnippet>739</a>			<span class="comment">// `w == 0` would be a benchmark misconfiguration; refuse to touch keys in that case
-<a href=#740 id=740 data-nosnippet>740</a>			// rather than loop forever.
-<a href=#741 id=741 data-nosnippet>741</a>			</span>remaining.checked_div_per_component(<span class="kw-2">&amp;</span>w).unwrap_or(<span class="number">0</span>).min(u32::MAX <span class="kw">as </span>u64) <span class="kw">as </span>u32
-<a href=#742 id=742 data-nosnippet>742</a>		};
+<a href=#718 id=718 data-nosnippet>718</a>	///
+<a href=#719 id=719 data-nosnippet>719</a>	/// Deletes nothing until [`crate::Pallet::ensure_storage_migrated`] passes: until the
+<a href=#720 id=720 data-nosnippet>720</a>	/// migrations have run, the queue and the [`NativeDepositOf`] rows of its entries can still be
+<a href=#721 id=721 data-nosnippet>721</a>	/// in the layout before them. [`WeightInfo::deletion_queue_batch`] includes that check.
+<a href=#722 id=722 data-nosnippet>722</a>	</span><span class="kw">pub fn </span>process_deletion_queue_batch(meter: <span class="kw-2">&amp;mut </span>WeightMeter) {
+<a href=#723 id=723 data-nosnippet>723</a>		<span class="kw">if </span>meter.try_consume(T::WeightInfo::deletion_queue_batch()).is_err() ||
+<a href=#724 id=724 data-nosnippet>724</a>			<span class="kw">crate</span>::Pallet::&lt;T&gt;::ensure_storage_migrated().is_err()
+<a href=#725 id=725 data-nosnippet>725</a>		{
+<a href=#726 id=726 data-nosnippet>726</a>			<span class="kw">return</span>;
+<a href=#727 id=727 data-nosnippet>727</a>		};
+<a href=#728 id=728 data-nosnippet>728</a>
+<a href=#729 id=729 data-nosnippet>729</a>		<span class="kw">let </span><span class="kw-2">mut </span>queue = &lt;DeletionQueueManager&lt;T&gt;&gt;::load();
+<a href=#730 id=730 data-nosnippet>730</a>		<span class="kw">if </span>queue.is_empty() {
+<a href=#731 id=731 data-nosnippet>731</a>			<span class="kw">return</span>;
+<a href=#732 id=732 data-nosnippet>732</a>		}
+<a href=#733 id=733 data-nosnippet>733</a>
+<a href=#734 id=734 data-nosnippet>734</a>		<span class="kw">let </span>weight_per_entry = T::WeightInfo::deletion_queue_per_entry()
+<a href=#735 id=735 data-nosnippet>735</a>			.saturating_sub(T::WeightInfo::deletion_queue_batch());
+<a href=#736 id=736 data-nosnippet>736</a>		<span class="kw">let </span>weight_per_native_key = T::WeightInfo::deletion_queue_per_native_deposit_key(<span class="number">1</span>)
+<a href=#737 id=737 data-nosnippet>737</a>			.saturating_sub(T::WeightInfo::deletion_queue_per_native_deposit_key(<span class="number">0</span>));
+<a href=#738 id=738 data-nosnippet>738</a>		<span class="kw">let </span>weight_per_trie_key = T::WeightInfo::deletion_queue_per_trie_key(<span class="number">1</span>)
+<a href=#739 id=739 data-nosnippet>739</a>			.saturating_sub(T::WeightInfo::deletion_queue_per_trie_key(<span class="number">0</span>));
+<a href=#740 id=740 data-nosnippet>740</a>
+<a href=#741 id=741 data-nosnippet>741</a>		<span class="kw">let </span>budget = <span class="self">Self</span>::deletion_budget(<span class="kw-2">&amp;</span>meter);
+<a href=#742 id=742 data-nosnippet>742</a>		<span class="kw">let </span><span class="kw-2">mut </span>remaining = budget;
 <a href=#743 id=743 data-nosnippet>743</a>
-<a href=#744 id=744 data-nosnippet>744</a>		<span class="kw">loop </span>{
-<a href=#745 id=745 data-nosnippet>745</a>			<span class="kw">let </span><span class="prelude-val">Some</span>(entry) = queue.next() <span class="kw">else </span>{ <span class="kw">break </span>};
-<a href=#746 id=746 data-nosnippet>746</a>
-<a href=#747 id=747 data-nosnippet>747</a>			<span class="comment">// Charge the per-entry overhead.
-<a href=#748 id=748 data-nosnippet>748</a>			</span><span class="kw">let </span><span class="prelude-val">Some</span>(after_entry) = remaining.checked_sub(<span class="kw-2">&amp;</span>weight_per_entry) <span class="kw">else </span>{ <span class="kw">break </span>};
-<a href=#749 id=749 data-nosnippet>749</a>			remaining = after_entry;
-<a href=#750 id=750 data-nosnippet>750</a>
-<a href=#751 id=751 data-nosnippet>751</a>			<span class="comment">// Phase 1: drain `NativeDepositOf` rows for this contract. Skipped while a contract is
-<a href=#752 id=752 data-nosnippet>752</a>			// live at the address, because the rows then belong to it. See `DeletionQueueItem`.
-<a href=#753 id=753 data-nosnippet>753</a>			</span><span class="kw">let </span>address = T::AddressMapper::to_address(<span class="kw-2">&amp;</span>entry.value.account_id);
-<a href=#754 id=754 data-nosnippet>754</a>			<span class="kw">if </span>!AccountInfo::&lt;T&gt;::is_contract(<span class="kw-2">&amp;</span>address) {
-<a href=#755 id=755 data-nosnippet>755</a>				<span class="kw">let </span>key_budget = key_budget_for(remaining, weight_per_native_key);
-<a href=#756 id=756 data-nosnippet>756</a>				<span class="kw">if </span>key_budget == <span class="number">0 </span>{
-<a href=#757 id=757 data-nosnippet>757</a>					<span class="kw">break</span>;
-<a href=#758 id=758 data-nosnippet>758</a>				}
-<a href=#759 id=759 data-nosnippet>759</a>				<span class="kw">let </span>result =
-<a href=#760 id=760 data-nosnippet>760</a>					NativeDepositOf::&lt;T&gt;::clear_prefix(<span class="kw-2">&amp;</span>entry.value.account_id, key_budget, <span class="prelude-val">None</span>);
-<a href=#761 id=761 data-nosnippet>761</a>				remaining = remaining
-<a href=#762 id=762 data-nosnippet>762</a>					.saturating_sub(weight_per_native_key.saturating_mul(u64::from(result.unique)));
-<a href=#763 id=763 data-nosnippet>763</a>				<span class="kw">if </span>result.maybe_cursor.is_some() {
-<a href=#764 id=764 data-nosnippet>764</a>					<span class="kw">break</span>;
-<a href=#765 id=765 data-nosnippet>765</a>				}
-<a href=#766 id=766 data-nosnippet>766</a>			}
-<a href=#767 id=767 data-nosnippet>767</a>
-<a href=#768 id=768 data-nosnippet>768</a>			<span class="comment">// Phase 2: kill the child trie.
-<a href=#769 id=769 data-nosnippet>769</a>			</span><span class="kw">let </span>key_budget = key_budget_for(remaining, weight_per_trie_key);
-<a href=#770 id=770 data-nosnippet>770</a>			<span class="kw">if </span>key_budget == <span class="number">0 </span>{
-<a href=#771 id=771 data-nosnippet>771</a>				<span class="kw">break</span>;
+<a href=#744 id=744 data-nosnippet>744</a>		<span class="kw">let </span>key_budget_for = |remaining: Weight, w: Weight| -&gt; u32 {
+<a href=#745 id=745 data-nosnippet>745</a>			<span class="comment">// `w == 0` would be a benchmark misconfiguration; refuse to touch keys in that case
+<a href=#746 id=746 data-nosnippet>746</a>			// rather than loop forever.
+<a href=#747 id=747 data-nosnippet>747</a>			</span>remaining.checked_div_per_component(<span class="kw-2">&amp;</span>w).unwrap_or(<span class="number">0</span>).min(u32::MAX <span class="kw">as </span>u64) <span class="kw">as </span>u32
+<a href=#748 id=748 data-nosnippet>748</a>		};
+<a href=#749 id=749 data-nosnippet>749</a>
+<a href=#750 id=750 data-nosnippet>750</a>		<span class="kw">loop </span>{
+<a href=#751 id=751 data-nosnippet>751</a>			<span class="kw">let </span><span class="prelude-val">Some</span>(entry) = queue.next() <span class="kw">else </span>{ <span class="kw">break </span>};
+<a href=#752 id=752 data-nosnippet>752</a>
+<a href=#753 id=753 data-nosnippet>753</a>			<span class="comment">// Charge the per-entry overhead.
+<a href=#754 id=754 data-nosnippet>754</a>			</span><span class="kw">let </span><span class="prelude-val">Some</span>(after_entry) = remaining.checked_sub(<span class="kw-2">&amp;</span>weight_per_entry) <span class="kw">else </span>{ <span class="kw">break </span>};
+<a href=#755 id=755 data-nosnippet>755</a>			remaining = after_entry;
+<a href=#756 id=756 data-nosnippet>756</a>
+<a href=#757 id=757 data-nosnippet>757</a>			<span class="comment">// Phase 1: drain `NativeDepositOf` rows for this contract. Skipped while a contract is
+<a href=#758 id=758 data-nosnippet>758</a>			// live at the address, because the rows then belong to it. See `DeletionQueueItem`.
+<a href=#759 id=759 data-nosnippet>759</a>			</span><span class="kw">let </span>address = T::AddressMapper::to_address(<span class="kw-2">&amp;</span>entry.value.account_id);
+<a href=#760 id=760 data-nosnippet>760</a>			<span class="kw">if </span>!AccountInfo::&lt;T&gt;::is_contract(<span class="kw-2">&amp;</span>address) {
+<a href=#761 id=761 data-nosnippet>761</a>				<span class="kw">let </span>key_budget = key_budget_for(remaining, weight_per_native_key);
+<a href=#762 id=762 data-nosnippet>762</a>				<span class="kw">if </span>key_budget == <span class="number">0 </span>{
+<a href=#763 id=763 data-nosnippet>763</a>					<span class="kw">break</span>;
+<a href=#764 id=764 data-nosnippet>764</a>				}
+<a href=#765 id=765 data-nosnippet>765</a>				<span class="kw">let </span>result =
+<a href=#766 id=766 data-nosnippet>766</a>					NativeDepositOf::&lt;T&gt;::clear_prefix(<span class="kw-2">&amp;</span>entry.value.account_id, key_budget, <span class="prelude-val">None</span>);
+<a href=#767 id=767 data-nosnippet>767</a>				remaining = remaining
+<a href=#768 id=768 data-nosnippet>768</a>					.saturating_sub(weight_per_native_key.saturating_mul(u64::from(result.unique)));
+<a href=#769 id=769 data-nosnippet>769</a>				<span class="kw">if </span>result.maybe_cursor.is_some() {
+<a href=#770 id=770 data-nosnippet>770</a>					<span class="kw">break</span>;
+<a href=#771 id=771 data-nosnippet>771</a>				}
 <a href=#772 id=772 data-nosnippet>772</a>			}
-<a href=#773 id=773 data-nosnippet>773</a>			<span class="attr">#[allow(deprecated)]
-<a href=#774 id=774 data-nosnippet>774</a>			</span><span class="kw">let </span>outcome = child::kill_storage(
-<a href=#775 id=775 data-nosnippet>775</a>				<span class="kw-2">&amp;</span>ChildInfo::new_default(<span class="kw-2">&amp;</span>entry.value.trie_id),
-<a href=#776 id=776 data-nosnippet>776</a>				<span class="prelude-val">Some</span>(key_budget),
-<a href=#777 id=777 data-nosnippet>777</a>			);
-<a href=#778 id=778 data-nosnippet>778</a>			<span class="kw">match </span>outcome {
-<a href=#779 id=779 data-nosnippet>779</a>				KillStorageResult::SomeRemaining(keys_removed) =&gt; {
-<a href=#780 id=780 data-nosnippet>780</a>					remaining = remaining
-<a href=#781 id=781 data-nosnippet>781</a>						.saturating_sub(weight_per_trie_key.saturating_mul(keys_removed.into()));
-<a href=#782 id=782 data-nosnippet>782</a>					<span class="kw">break</span>;
-<a href=#783 id=783 data-nosnippet>783</a>				},
-<a href=#784 id=784 data-nosnippet>784</a>				KillStorageResult::AllRemoved(keys_removed) =&gt; {
-<a href=#785 id=785 data-nosnippet>785</a>					remaining = remaining.saturating_sub(
-<a href=#786 id=786 data-nosnippet>786</a>						weight_per_trie_key.saturating_mul(u64::from(keys_removed)),
-<a href=#787 id=787 data-nosnippet>787</a>					);
-<a href=#788 id=788 data-nosnippet>788</a>					entry.remove();
+<a href=#773 id=773 data-nosnippet>773</a>
+<a href=#774 id=774 data-nosnippet>774</a>			<span class="comment">// Phase 2: kill the child trie.
+<a href=#775 id=775 data-nosnippet>775</a>			</span><span class="kw">let </span>key_budget = key_budget_for(remaining, weight_per_trie_key);
+<a href=#776 id=776 data-nosnippet>776</a>			<span class="kw">if </span>key_budget == <span class="number">0 </span>{
+<a href=#777 id=777 data-nosnippet>777</a>				<span class="kw">break</span>;
+<a href=#778 id=778 data-nosnippet>778</a>			}
+<a href=#779 id=779 data-nosnippet>779</a>			<span class="attr">#[allow(deprecated)]
+<a href=#780 id=780 data-nosnippet>780</a>			</span><span class="kw">let </span>outcome = child::kill_storage(
+<a href=#781 id=781 data-nosnippet>781</a>				<span class="kw-2">&amp;</span>ChildInfo::new_default(<span class="kw-2">&amp;</span>entry.value.trie_id),
+<a href=#782 id=782 data-nosnippet>782</a>				<span class="prelude-val">Some</span>(key_budget),
+<a href=#783 id=783 data-nosnippet>783</a>			);
+<a href=#784 id=784 data-nosnippet>784</a>			<span class="kw">match </span>outcome {
+<a href=#785 id=785 data-nosnippet>785</a>				KillStorageResult::SomeRemaining(keys_removed) =&gt; {
+<a href=#786 id=786 data-nosnippet>786</a>					remaining = remaining
+<a href=#787 id=787 data-nosnippet>787</a>						.saturating_sub(weight_per_trie_key.saturating_mul(keys_removed.into()));
+<a href=#788 id=788 data-nosnippet>788</a>					<span class="kw">break</span>;
 <a href=#789 id=789 data-nosnippet>789</a>				},
-<a href=#790 id=790 data-nosnippet>790</a>			};
-<a href=#791 id=791 data-nosnippet>791</a>		}
-<a href=#792 id=792 data-nosnippet>792</a>
-<a href=#793 id=793 data-nosnippet>793</a>		meter.consume(budget.saturating_sub(remaining));
-<a href=#794 id=794 data-nosnippet>794</a>	}
-<a href=#795 id=795 data-nosnippet>795</a>
-<a href=#796 id=796 data-nosnippet>796</a>	<span class="doccomment">/// Returns the code hash of the contract specified by `account` ID.
-<a href=#797 id=797 data-nosnippet>797</a>	</span><span class="kw">pub fn </span>load_code_hash(account: <span class="kw-2">&amp;</span>AccountIdOf&lt;T&gt;) -&gt; <span class="prelude-ty">Option</span>&lt;sp_core::H256&gt; {
-<a href=#798 id=798 data-nosnippet>798</a>		&lt;AccountInfo&lt;T&gt;&gt;::load_contract(<span class="kw-2">&amp;</span>T::AddressMapper::to_address(account)).map(|i| i.code_hash)
-<a href=#799 id=799 data-nosnippet>799</a>	}
-<a href=#800 id=800 data-nosnippet>800</a>
-<a href=#801 id=801 data-nosnippet>801</a>	<span class="doccomment">/// Returns the amount of immutable bytes of this contract.
-<a href=#802 id=802 data-nosnippet>802</a>	</span><span class="kw">pub fn </span>immutable_data_len(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u32 {
-<a href=#803 id=803 data-nosnippet>803</a>		<span class="self">self</span>.immutable_data_len
-<a href=#804 id=804 data-nosnippet>804</a>	}
-<a href=#805 id=805 data-nosnippet>805</a>
-<a href=#806 id=806 data-nosnippet>806</a>	<span class="doccomment">/// Set the number of immutable bytes of this contract.
-<a href=#807 id=807 data-nosnippet>807</a>	</span><span class="kw">pub fn </span>set_immutable_data_len(<span class="kw-2">&amp;mut </span><span class="self">self</span>, immutable_data_len: u32) {
-<a href=#808 id=808 data-nosnippet>808</a>		<span class="self">self</span>.immutable_data_len = immutable_data_len;
-<a href=#809 id=809 data-nosnippet>809</a>	}
-<a href=#810 id=810 data-nosnippet>810</a>}
+<a href=#790 id=790 data-nosnippet>790</a>				KillStorageResult::AllRemoved(keys_removed) =&gt; {
+<a href=#791 id=791 data-nosnippet>791</a>					remaining = remaining.saturating_sub(
+<a href=#792 id=792 data-nosnippet>792</a>						weight_per_trie_key.saturating_mul(u64::from(keys_removed)),
+<a href=#793 id=793 data-nosnippet>793</a>					);
+<a href=#794 id=794 data-nosnippet>794</a>					entry.remove();
+<a href=#795 id=795 data-nosnippet>795</a>				},
+<a href=#796 id=796 data-nosnippet>796</a>			};
+<a href=#797 id=797 data-nosnippet>797</a>		}
+<a href=#798 id=798 data-nosnippet>798</a>
+<a href=#799 id=799 data-nosnippet>799</a>		meter.consume(budget.saturating_sub(remaining));
+<a href=#800 id=800 data-nosnippet>800</a>	}
+<a href=#801 id=801 data-nosnippet>801</a>
+<a href=#802 id=802 data-nosnippet>802</a>	<span class="doccomment">/// Returns the code hash of the contract specified by `account` ID.
+<a href=#803 id=803 data-nosnippet>803</a>	</span><span class="kw">pub fn </span>load_code_hash(account: <span class="kw-2">&amp;</span>AccountIdOf&lt;T&gt;) -&gt; <span class="prelude-ty">Option</span>&lt;sp_core::H256&gt; {
+<a href=#804 id=804 data-nosnippet>804</a>		&lt;AccountInfo&lt;T&gt;&gt;::load_contract(<span class="kw-2">&amp;</span>T::AddressMapper::to_address(account)).map(|i| i.code_hash)
+<a href=#805 id=805 data-nosnippet>805</a>	}
+<a href=#806 id=806 data-nosnippet>806</a>
+<a href=#807 id=807 data-nosnippet>807</a>	<span class="doccomment">/// Returns the amount of immutable bytes of this contract.
+<a href=#808 id=808 data-nosnippet>808</a>	</span><span class="kw">pub fn </span>immutable_data_len(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u32 {
+<a href=#809 id=809 data-nosnippet>809</a>		<span class="self">self</span>.immutable_data_len
+<a href=#810 id=810 data-nosnippet>810</a>	}
 <a href=#811 id=811 data-nosnippet>811</a>
-<a href=#812 id=812 data-nosnippet>812</a><span class="doccomment">/// Information about what happened to the pre-existing value when calling [`ContractInfo::write`].
-<a href=#813 id=813 data-nosnippet>813</a></span><span class="attr">#[derive(Clone, Eq, PartialEq, Encode, Decode, Debug, TypeInfo)]
-<a href=#814 id=814 data-nosnippet>814</a></span><span class="kw">pub enum </span>WriteOutcome {
-<a href=#815 id=815 data-nosnippet>815</a>	<span class="doccomment">/// No value existed at the specified key.
-<a href=#816 id=816 data-nosnippet>816</a>	</span>New,
-<a href=#817 id=817 data-nosnippet>817</a>	<span class="doccomment">/// A value of the returned length was overwritten.
-<a href=#818 id=818 data-nosnippet>818</a>	</span>Overwritten(u32),
-<a href=#819 id=819 data-nosnippet>819</a>	<span class="doccomment">/// The returned value was taken out of storage before being overwritten.
-<a href=#820 id=820 data-nosnippet>820</a>	///
-<a href=#821 id=821 data-nosnippet>821</a>	/// This is only returned when specifically requested because it causes additional work
-<a href=#822 id=822 data-nosnippet>822</a>	/// depending on the size of the pre-existing value. When not requested [`Self::Overwritten`]
-<a href=#823 id=823 data-nosnippet>823</a>	/// is returned instead.
-<a href=#824 id=824 data-nosnippet>824</a>	</span>Taken(Vec&lt;u8&gt;),
-<a href=#825 id=825 data-nosnippet>825</a>}
-<a href=#826 id=826 data-nosnippet>826</a>
-<a href=#827 id=827 data-nosnippet>827</a><span class="kw">impl </span>WriteOutcome {
-<a href=#828 id=828 data-nosnippet>828</a>	<span class="doccomment">/// Extracts the size of the overwritten value or `0` if there
-<a href=#829 id=829 data-nosnippet>829</a>	/// was no value in storage.
-<a href=#830 id=830 data-nosnippet>830</a>	</span><span class="kw">pub fn </span>old_len(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u32 {
-<a href=#831 id=831 data-nosnippet>831</a>		<span class="kw">match </span><span class="self">self </span>{
-<a href=#832 id=832 data-nosnippet>832</a>			<span class="self">Self</span>::New =&gt; <span class="number">0</span>,
-<a href=#833 id=833 data-nosnippet>833</a>			<span class="self">Self</span>::Overwritten(len) =&gt; <span class="kw-2">*</span>len,
-<a href=#834 id=834 data-nosnippet>834</a>			<span class="self">Self</span>::Taken(value) =&gt; value.len() <span class="kw">as </span>u32,
-<a href=#835 id=835 data-nosnippet>835</a>		}
-<a href=#836 id=836 data-nosnippet>836</a>	}
-<a href=#837 id=837 data-nosnippet>837</a>
-<a href=#838 id=838 data-nosnippet>838</a>	<span class="doccomment">/// Extracts the size of the overwritten value or `SENTINEL` if there
-<a href=#839 id=839 data-nosnippet>839</a>	/// was no value in storage.
-<a href=#840 id=840 data-nosnippet>840</a>	///
-<a href=#841 id=841 data-nosnippet>841</a>	/// # Note
-<a href=#842 id=842 data-nosnippet>842</a>	///
-<a href=#843 id=843 data-nosnippet>843</a>	/// We cannot use `0` as sentinel value because there could be a zero sized
-<a href=#844 id=844 data-nosnippet>844</a>	/// storage entry which is different from a non existing one.
-<a href=#845 id=845 data-nosnippet>845</a>	</span><span class="kw">pub fn </span>old_len_with_sentinel(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u32 {
-<a href=#846 id=846 data-nosnippet>846</a>		<span class="kw">match </span><span class="self">self </span>{
-<a href=#847 id=847 data-nosnippet>847</a>			<span class="self">Self</span>::New =&gt; SENTINEL,
-<a href=#848 id=848 data-nosnippet>848</a>			<span class="self">Self</span>::Overwritten(len) =&gt; <span class="kw-2">*</span>len,
-<a href=#849 id=849 data-nosnippet>849</a>			<span class="self">Self</span>::Taken(value) =&gt; value.len() <span class="kw">as </span>u32,
-<a href=#850 id=850 data-nosnippet>850</a>		}
-<a href=#851 id=851 data-nosnippet>851</a>	}
-<a href=#852 id=852 data-nosnippet>852</a>}
-<a href=#853 id=853 data-nosnippet>853</a>
-<a href=#854 id=854 data-nosnippet>854</a><span class="doccomment">/// Manage the removal of contracts storage that are marked for deletion.
-<a href=#855 id=855 data-nosnippet>855</a>///
-<a href=#856 id=856 data-nosnippet>856</a>/// When a contract is deleted by calling `seal_terminate` it becomes inaccessible
-<a href=#857 id=857 data-nosnippet>857</a>/// immediately, but the deletion of the storage items it has accumulated is performed
-<a href=#858 id=858 data-nosnippet>858</a>/// later by pulling the contract from the queue in the `on_idle` hook.
-<a href=#859 id=859 data-nosnippet>859</a></span><span class="attr">#[derive(Encode, Decode, TypeInfo, MaxEncodedLen, DefaultNoBound, Clone)]
-<a href=#860 id=860 data-nosnippet>860</a>#[scale_info(skip_type_params(T))]
-<a href=#861 id=861 data-nosnippet>861</a></span><span class="kw">pub struct </span>DeletionQueueManager&lt;T: Config&gt; {
-<a href=#862 id=862 data-nosnippet>862</a>	<span class="doccomment">/// Counter used as a key for inserting a new deleted contract in the queue.
-<a href=#863 id=863 data-nosnippet>863</a>	/// The counter is incremented after each insertion, wrapping on overflow.
-<a href=#864 id=864 data-nosnippet>864</a>	///
-<a href=#865 id=865 data-nosnippet>865</a>	/// [`ContractInfo::new`] mixes it into the child trie id of every contract it creates, so it
-<a href=#866 id=866 data-nosnippet>866</a>	/// must never decrease or be reset, apart from wrapping.
-<a href=#867 id=867 data-nosnippet>867</a>	</span>insert_counter: u32,
-<a href=#868 id=868 data-nosnippet>868</a>	<span class="doccomment">/// The index used to read the next element to be deleted in the queue.
-<a href=#869 id=869 data-nosnippet>869</a>	/// The counter is incremented after each deletion, wrapping on overflow.
-<a href=#870 id=870 data-nosnippet>870</a>	</span>delete_counter: u32,
-<a href=#871 id=871 data-nosnippet>871</a>
-<a href=#872 id=872 data-nosnippet>872</a>	_phantom: PhantomData&lt;T&gt;,
-<a href=#873 id=873 data-nosnippet>873</a>}
-<a href=#874 id=874 data-nosnippet>874</a>
-<a href=#875 id=875 data-nosnippet>875</a><span class="doccomment">/// A contract queued for lazy cleanup.
-<a href=#876 id=876 data-nosnippet>876</a>///
-<a href=#877 id=877 data-nosnippet>877</a>/// Holds the data needed to drain both the contract's [`NativeDepositOf`] rows and its child
-<a href=#878 id=878 data-nosnippet>878</a>/// trie. Cleanup runs in two phases per batch (native rows first, then the trie); the entry
-<a href=#879 id=879 data-nosnippet>879</a>/// stays in the queue until both phases have finished for it.
-<a href=#880 id=880 data-nosnippet>880</a>///
-<a href=#881 id=881 data-nosnippet>881</a>/// The native rows are keyed by `account_id`, the fallback account of the address, which every
-<a href=#882 id=882 data-nosnippet>882</a>/// contract created at that address shares. [`ContractInfo::new`] refuses to create a contract
-<a href=#883 id=883 data-nosnippet>883</a>/// at an address that still has rows, so a new contract cannot inherit the per-payer
-<a href=#884 id=884 data-nosnippet>884</a>/// entitlements of a terminated one. Once a contract is live at the address again, every row
-<a href=#885 id=885 data-nosnippet>885</a>/// under `account_id` belongs to it. Therefore the first phase only runs while no contract is
-<a href=#886 id=886 data-nosnippet>886</a>/// live at the address; otherwise only the child trie is removed.
-<a href=#887 id=887 data-nosnippet>887</a></span><span class="attr">#[derive(Encode, Decode, TypeInfo, MaxEncodedLen, CloneNoBound, DebugNoBound, PartialEq, Eq)]
-<a href=#888 id=888 data-nosnippet>888</a>#[scale_info(skip_type_params(T))]
-<a href=#889 id=889 data-nosnippet>889</a></span><span class="kw">pub struct </span>DeletionQueueItem&lt;T: Config&gt; {
-<a href=#890 id=890 data-nosnippet>890</a>	<span class="doccomment">/// The contract's child trie.
-<a href=#891 id=891 data-nosnippet>891</a>	</span><span class="kw">pub </span>trie_id: TrieId,
-<a href=#892 id=892 data-nosnippet>892</a>	<span class="doccomment">/// The contract account whose [`NativeDepositOf`] entries must be cleared.
-<a href=#893 id=893 data-nosnippet>893</a>	</span><span class="kw">pub </span>account_id: AccountIdOf&lt;T&gt;,
-<a href=#894 id=894 data-nosnippet>894</a>}
-<a href=#895 id=895 data-nosnippet>895</a>
-<a href=#896 id=896 data-nosnippet>896</a><span class="kw">impl</span>&lt;T: Config&gt; DeletionQueueItem&lt;T&gt; {
-<a href=#897 id=897 data-nosnippet>897</a>	<span class="kw">pub fn </span>new(trie_id: TrieId, account_id: AccountIdOf&lt;T&gt;) -&gt; <span class="self">Self </span>{
-<a href=#898 id=898 data-nosnippet>898</a>		<span class="self">Self </span>{ trie_id, account_id }
-<a href=#899 id=899 data-nosnippet>899</a>	}
+<a href=#812 id=812 data-nosnippet>812</a>	<span class="doccomment">/// Set the number of immutable bytes of this contract.
+<a href=#813 id=813 data-nosnippet>813</a>	</span><span class="kw">pub fn </span>set_immutable_data_len(<span class="kw-2">&amp;mut </span><span class="self">self</span>, immutable_data_len: u32) {
+<a href=#814 id=814 data-nosnippet>814</a>		<span class="self">self</span>.immutable_data_len = immutable_data_len;
+<a href=#815 id=815 data-nosnippet>815</a>	}
+<a href=#816 id=816 data-nosnippet>816</a>}
+<a href=#817 id=817 data-nosnippet>817</a>
+<a href=#818 id=818 data-nosnippet>818</a><span class="doccomment">/// Information about what happened to the pre-existing value when calling [`ContractInfo::write`].
+<a href=#819 id=819 data-nosnippet>819</a></span><span class="attr">#[derive(Clone, Eq, PartialEq, Encode, Decode, Debug, TypeInfo)]
+<a href=#820 id=820 data-nosnippet>820</a></span><span class="kw">pub enum </span>WriteOutcome {
+<a href=#821 id=821 data-nosnippet>821</a>	<span class="doccomment">/// No value existed at the specified key.
+<a href=#822 id=822 data-nosnippet>822</a>	</span>New,
+<a href=#823 id=823 data-nosnippet>823</a>	<span class="doccomment">/// A value of the returned length was overwritten.
+<a href=#824 id=824 data-nosnippet>824</a>	</span>Overwritten(u32),
+<a href=#825 id=825 data-nosnippet>825</a>	<span class="doccomment">/// The returned value was taken out of storage before being overwritten.
+<a href=#826 id=826 data-nosnippet>826</a>	///
+<a href=#827 id=827 data-nosnippet>827</a>	/// This is only returned when specifically requested because it causes additional work
+<a href=#828 id=828 data-nosnippet>828</a>	/// depending on the size of the pre-existing value. When not requested [`Self::Overwritten`]
+<a href=#829 id=829 data-nosnippet>829</a>	/// is returned instead.
+<a href=#830 id=830 data-nosnippet>830</a>	</span>Taken(Vec&lt;u8&gt;),
+<a href=#831 id=831 data-nosnippet>831</a>}
+<a href=#832 id=832 data-nosnippet>832</a>
+<a href=#833 id=833 data-nosnippet>833</a><span class="kw">impl </span>WriteOutcome {
+<a href=#834 id=834 data-nosnippet>834</a>	<span class="doccomment">/// Extracts the size of the overwritten value or `0` if there
+<a href=#835 id=835 data-nosnippet>835</a>	/// was no value in storage.
+<a href=#836 id=836 data-nosnippet>836</a>	</span><span class="kw">pub fn </span>old_len(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u32 {
+<a href=#837 id=837 data-nosnippet>837</a>		<span class="kw">match </span><span class="self">self </span>{
+<a href=#838 id=838 data-nosnippet>838</a>			<span class="self">Self</span>::New =&gt; <span class="number">0</span>,
+<a href=#839 id=839 data-nosnippet>839</a>			<span class="self">Self</span>::Overwritten(len) =&gt; <span class="kw-2">*</span>len,
+<a href=#840 id=840 data-nosnippet>840</a>			<span class="self">Self</span>::Taken(value) =&gt; value.len() <span class="kw">as </span>u32,
+<a href=#841 id=841 data-nosnippet>841</a>		}
+<a href=#842 id=842 data-nosnippet>842</a>	}
+<a href=#843 id=843 data-nosnippet>843</a>
+<a href=#844 id=844 data-nosnippet>844</a>	<span class="doccomment">/// Extracts the size of the overwritten value or `SENTINEL` if there
+<a href=#845 id=845 data-nosnippet>845</a>	/// was no value in storage.
+<a href=#846 id=846 data-nosnippet>846</a>	///
+<a href=#847 id=847 data-nosnippet>847</a>	/// # Note
+<a href=#848 id=848 data-nosnippet>848</a>	///
+<a href=#849 id=849 data-nosnippet>849</a>	/// We cannot use `0` as sentinel value because there could be a zero sized
+<a href=#850 id=850 data-nosnippet>850</a>	/// storage entry which is different from a non existing one.
+<a href=#851 id=851 data-nosnippet>851</a>	</span><span class="kw">pub fn </span>old_len_with_sentinel(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u32 {
+<a href=#852 id=852 data-nosnippet>852</a>		<span class="kw">match </span><span class="self">self </span>{
+<a href=#853 id=853 data-nosnippet>853</a>			<span class="self">Self</span>::New =&gt; SENTINEL,
+<a href=#854 id=854 data-nosnippet>854</a>			<span class="self">Self</span>::Overwritten(len) =&gt; <span class="kw-2">*</span>len,
+<a href=#855 id=855 data-nosnippet>855</a>			<span class="self">Self</span>::Taken(value) =&gt; value.len() <span class="kw">as </span>u32,
+<a href=#856 id=856 data-nosnippet>856</a>		}
+<a href=#857 id=857 data-nosnippet>857</a>	}
+<a href=#858 id=858 data-nosnippet>858</a>}
+<a href=#859 id=859 data-nosnippet>859</a>
+<a href=#860 id=860 data-nosnippet>860</a><span class="doccomment">/// Manage the removal of contracts storage that are marked for deletion.
+<a href=#861 id=861 data-nosnippet>861</a>///
+<a href=#862 id=862 data-nosnippet>862</a>/// When a contract is deleted by calling `seal_terminate` it becomes inaccessible
+<a href=#863 id=863 data-nosnippet>863</a>/// immediately, but the deletion of the storage items it has accumulated is performed
+<a href=#864 id=864 data-nosnippet>864</a>/// later by pulling the contract from the queue in the `on_idle` hook.
+<a href=#865 id=865 data-nosnippet>865</a></span><span class="attr">#[derive(Encode, Decode, TypeInfo, MaxEncodedLen, DefaultNoBound, Clone)]
+<a href=#866 id=866 data-nosnippet>866</a>#[scale_info(skip_type_params(T))]
+<a href=#867 id=867 data-nosnippet>867</a></span><span class="kw">pub struct </span>DeletionQueueManager&lt;T: Config&gt; {
+<a href=#868 id=868 data-nosnippet>868</a>	<span class="doccomment">/// Counter used as a key for inserting a new deleted contract in the queue.
+<a href=#869 id=869 data-nosnippet>869</a>	/// The counter is incremented after each insertion, wrapping on overflow.
+<a href=#870 id=870 data-nosnippet>870</a>	///
+<a href=#871 id=871 data-nosnippet>871</a>	/// [`ContractInfo::new`] mixes it into the child trie id of every contract it creates, so it
+<a href=#872 id=872 data-nosnippet>872</a>	/// must never decrease or be reset, apart from wrapping.
+<a href=#873 id=873 data-nosnippet>873</a>	</span>insert_counter: u32,
+<a href=#874 id=874 data-nosnippet>874</a>	<span class="doccomment">/// The index used to read the next element to be deleted in the queue.
+<a href=#875 id=875 data-nosnippet>875</a>	/// The counter is incremented after each deletion, wrapping on overflow.
+<a href=#876 id=876 data-nosnippet>876</a>	</span>delete_counter: u32,
+<a href=#877 id=877 data-nosnippet>877</a>
+<a href=#878 id=878 data-nosnippet>878</a>	_phantom: PhantomData&lt;T&gt;,
+<a href=#879 id=879 data-nosnippet>879</a>}
+<a href=#880 id=880 data-nosnippet>880</a>
+<a href=#881 id=881 data-nosnippet>881</a><span class="doccomment">/// A contract queued for lazy cleanup.
+<a href=#882 id=882 data-nosnippet>882</a>///
+<a href=#883 id=883 data-nosnippet>883</a>/// Holds the data needed to drain both the contract's [`NativeDepositOf`] rows and its child
+<a href=#884 id=884 data-nosnippet>884</a>/// trie. Cleanup runs in two phases per batch (native rows first, then the trie); the entry
+<a href=#885 id=885 data-nosnippet>885</a>/// stays in the queue until both phases have finished for it.
+<a href=#886 id=886 data-nosnippet>886</a>///
+<a href=#887 id=887 data-nosnippet>887</a>/// The native rows are keyed by `account_id`, the fallback account of the address, which every
+<a href=#888 id=888 data-nosnippet>888</a>/// contract created at that address shares. [`ContractInfo::new`] refuses to create a contract
+<a href=#889 id=889 data-nosnippet>889</a>/// at an address that still has rows, so a new contract cannot inherit the per-payer
+<a href=#890 id=890 data-nosnippet>890</a>/// entitlements of a terminated one. Once a contract is live at the address again, every row
+<a href=#891 id=891 data-nosnippet>891</a>/// under `account_id` belongs to it. Therefore the first phase only runs while no contract is
+<a href=#892 id=892 data-nosnippet>892</a>/// live at the address; otherwise only the child trie is removed.
+<a href=#893 id=893 data-nosnippet>893</a></span><span class="attr">#[derive(Encode, Decode, TypeInfo, MaxEncodedLen, CloneNoBound, DebugNoBound, PartialEq, Eq)]
+<a href=#894 id=894 data-nosnippet>894</a>#[scale_info(skip_type_params(T))]
+<a href=#895 id=895 data-nosnippet>895</a></span><span class="kw">pub struct </span>DeletionQueueItem&lt;T: Config&gt; {
+<a href=#896 id=896 data-nosnippet>896</a>	<span class="doccomment">/// The contract's child trie.
+<a href=#897 id=897 data-nosnippet>897</a>	</span><span class="kw">pub </span>trie_id: TrieId,
+<a href=#898 id=898 data-nosnippet>898</a>	<span class="doccomment">/// The contract account whose [`NativeDepositOf`] entries must be cleared.
+<a href=#899 id=899 data-nosnippet>899</a>	</span><span class="kw">pub </span>account_id: AccountIdOf&lt;T&gt;,
 <a href=#900 id=900 data-nosnippet>900</a>}
 <a href=#901 id=901 data-nosnippet>901</a>
-<a href=#902 id=902 data-nosnippet>902</a><span class="doccomment">/// View on a contract that is marked for deletion.
-<a href=#903 id=903 data-nosnippet>903</a></span><span class="kw">struct </span>DeletionQueueEntry&lt;<span class="lifetime">'a</span>, T: Config&gt; {
-<a href=#904 id=904 data-nosnippet>904</a>	<span class="doccomment">/// The queued deletion record.
-<a href=#905 id=905 data-nosnippet>905</a>	</span>value: DeletionQueueItem&lt;T&gt;,
-<a href=#906 id=906 data-nosnippet>906</a>
-<a href=#907 id=907 data-nosnippet>907</a>	<span class="doccomment">/// A mutable reference on the queue so that the contract can be removed, and none can be added
-<a href=#908 id=908 data-nosnippet>908</a>	/// or read in the meantime.
-<a href=#909 id=909 data-nosnippet>909</a>	</span>queue: <span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="kw-2">mut </span>DeletionQueueManager&lt;T&gt;,
-<a href=#910 id=910 data-nosnippet>910</a>}
-<a href=#911 id=911 data-nosnippet>911</a>
-<a href=#912 id=912 data-nosnippet>912</a><span class="kw">impl</span>&lt;<span class="lifetime">'a</span>, T: Config&gt; DeletionQueueEntry&lt;<span class="lifetime">'a</span>, T&gt; {
-<a href=#913 id=913 data-nosnippet>913</a>	<span class="doccomment">/// Remove the contract from the deletion queue.
-<a href=#914 id=914 data-nosnippet>914</a>	</span><span class="kw">fn </span>remove(<span class="self">self</span>) {
-<a href=#915 id=915 data-nosnippet>915</a>		&lt;DeletionQueue&lt;T&gt;&gt;::remove(<span class="self">self</span>.queue.delete_counter);
-<a href=#916 id=916 data-nosnippet>916</a>		<span class="self">self</span>.queue.delete_counter = <span class="self">self</span>.queue.delete_counter.wrapping_add(<span class="number">1</span>);
-<a href=#917 id=917 data-nosnippet>917</a>		&lt;DeletionQueueCounter&lt;T&gt;&gt;::set(<span class="self">self</span>.queue.clone());
-<a href=#918 id=918 data-nosnippet>918</a>	}
-<a href=#919 id=919 data-nosnippet>919</a>}
-<a href=#920 id=920 data-nosnippet>920</a>
-<a href=#921 id=921 data-nosnippet>921</a><span class="kw">impl</span>&lt;T: Config&gt; DeletionQueueManager&lt;T&gt; {
-<a href=#922 id=922 data-nosnippet>922</a>	<span class="doccomment">/// Load the `DeletionQueueCounter`, so we can perform read or write operations on the
-<a href=#923 id=923 data-nosnippet>923</a>	/// DeletionQueue storage.
-<a href=#924 id=924 data-nosnippet>924</a>	</span><span class="kw">fn </span>load() -&gt; <span class="self">Self </span>{
-<a href=#925 id=925 data-nosnippet>925</a>		&lt;DeletionQueueCounter&lt;T&gt;&gt;::get()
-<a href=#926 id=926 data-nosnippet>926</a>	}
-<a href=#927 id=927 data-nosnippet>927</a>
-<a href=#928 id=928 data-nosnippet>928</a>	<span class="doccomment">/// Returns `true` if the queue contains no elements.
-<a href=#929 id=929 data-nosnippet>929</a>	</span><span class="kw">fn </span>is_empty(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
-<a href=#930 id=930 data-nosnippet>930</a>		<span class="self">self</span>.insert_counter.wrapping_sub(<span class="self">self</span>.delete_counter) == <span class="number">0
-<a href=#931 id=931 data-nosnippet>931</a>	</span>}
-<a href=#932 id=932 data-nosnippet>932</a>
-<a href=#933 id=933 data-nosnippet>933</a>	<span class="doccomment">/// Insert a contract in the deletion queue.
-<a href=#934 id=934 data-nosnippet>934</a>	</span><span class="kw">fn </span>insert(<span class="kw-2">&amp;mut </span><span class="self">self</span>, value: DeletionQueueItem&lt;T&gt;) {
-<a href=#935 id=935 data-nosnippet>935</a>		&lt;DeletionQueue&lt;T&gt;&gt;::insert(<span class="self">self</span>.insert_counter, value);
-<a href=#936 id=936 data-nosnippet>936</a>		<span class="self">self</span>.insert_counter = <span class="self">self</span>.insert_counter.wrapping_add(<span class="number">1</span>);
-<a href=#937 id=937 data-nosnippet>937</a>		&lt;DeletionQueueCounter&lt;T&gt;&gt;::set(<span class="self">self</span>.clone());
-<a href=#938 id=938 data-nosnippet>938</a>	}
-<a href=#939 id=939 data-nosnippet>939</a>
-<a href=#940 id=940 data-nosnippet>940</a>	<span class="doccomment">/// Fetch the next contract to be deleted.
-<a href=#941 id=941 data-nosnippet>941</a>	///
-<a href=#942 id=942 data-nosnippet>942</a>	/// Note:
-<a href=#943 id=943 data-nosnippet>943</a>	/// we use the delete counter to get the next value to read from the queue and thus don't pay
-<a href=#944 id=944 data-nosnippet>944</a>	/// the cost of an extra call to `sp_io::storage::next_key` to lookup the next entry in the map
-<a href=#945 id=945 data-nosnippet>945</a>	</span><span class="kw">fn </span>next(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;DeletionQueueEntry&lt;<span class="lifetime">'_</span>, T&gt;&gt; {
-<a href=#946 id=946 data-nosnippet>946</a>		<span class="kw">if </span><span class="self">self</span>.is_empty() {
-<a href=#947 id=947 data-nosnippet>947</a>			<span class="kw">return </span><span class="prelude-val">None</span>;
-<a href=#948 id=948 data-nosnippet>948</a>		}
-<a href=#949 id=949 data-nosnippet>949</a>
-<a href=#950 id=950 data-nosnippet>950</a>		<span class="kw">let </span>entry = &lt;DeletionQueue&lt;T&gt;&gt;::get(<span class="self">self</span>.delete_counter);
-<a href=#951 id=951 data-nosnippet>951</a>		entry.map(|value| DeletionQueueEntry { value, queue: <span class="self">self </span>})
-<a href=#952 id=952 data-nosnippet>952</a>	}
-<a href=#953 id=953 data-nosnippet>953</a>}
-<a href=#954 id=954 data-nosnippet>954</a>
-<a href=#955 id=955 data-nosnippet>955</a><span class="attr">#[cfg(test)]
-<a href=#956 id=956 data-nosnippet>956</a></span><span class="kw">impl</span>&lt;T: Config&gt; DeletionQueueManager&lt;T&gt; {
-<a href=#957 id=957 data-nosnippet>957</a>	<span class="kw">pub fn </span>from_test_values(insert_counter: u32, delete_counter: u32) -&gt; <span class="self">Self </span>{
-<a href=#958 id=958 data-nosnippet>958</a>		<span class="self">Self </span>{ insert_counter, delete_counter, _phantom: Default::default() }
-<a href=#959 id=959 data-nosnippet>959</a>	}
-<a href=#960 id=960 data-nosnippet>960</a>	<span class="kw">pub fn </span>as_test_tuple(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; (u32, u32) {
-<a href=#961 id=961 data-nosnippet>961</a>		(<span class="self">self</span>.insert_counter, <span class="self">self</span>.delete_counter)
-<a href=#962 id=962 data-nosnippet>962</a>	}
-<a href=#963 id=963 data-nosnippet>963</a>}
+<a href=#902 id=902 data-nosnippet>902</a><span class="kw">impl</span>&lt;T: Config&gt; DeletionQueueItem&lt;T&gt; {
+<a href=#903 id=903 data-nosnippet>903</a>	<span class="kw">pub fn </span>new(trie_id: TrieId, account_id: AccountIdOf&lt;T&gt;) -&gt; <span class="self">Self </span>{
+<a href=#904 id=904 data-nosnippet>904</a>		<span class="self">Self </span>{ trie_id, account_id }
+<a href=#905 id=905 data-nosnippet>905</a>	}
+<a href=#906 id=906 data-nosnippet>906</a>}
+<a href=#907 id=907 data-nosnippet>907</a>
+<a href=#908 id=908 data-nosnippet>908</a><span class="doccomment">/// View on a contract that is marked for deletion.
+<a href=#909 id=909 data-nosnippet>909</a></span><span class="kw">struct </span>DeletionQueueEntry&lt;<span class="lifetime">'a</span>, T: Config&gt; {
+<a href=#910 id=910 data-nosnippet>910</a>	<span class="doccomment">/// The queued deletion record.
+<a href=#911 id=911 data-nosnippet>911</a>	</span>value: DeletionQueueItem&lt;T&gt;,
+<a href=#912 id=912 data-nosnippet>912</a>
+<a href=#913 id=913 data-nosnippet>913</a>	<span class="doccomment">/// A mutable reference on the queue so that the contract can be removed, and none can be added
+<a href=#914 id=914 data-nosnippet>914</a>	/// or read in the meantime.
+<a href=#915 id=915 data-nosnippet>915</a>	</span>queue: <span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="kw-2">mut </span>DeletionQueueManager&lt;T&gt;,
+<a href=#916 id=916 data-nosnippet>916</a>}
+<a href=#917 id=917 data-nosnippet>917</a>
+<a href=#918 id=918 data-nosnippet>918</a><span class="kw">impl</span>&lt;<span class="lifetime">'a</span>, T: Config&gt; DeletionQueueEntry&lt;<span class="lifetime">'a</span>, T&gt; {
+<a href=#919 id=919 data-nosnippet>919</a>	<span class="doccomment">/// Remove the contract from the deletion queue.
+<a href=#920 id=920 data-nosnippet>920</a>	</span><span class="kw">fn </span>remove(<span class="self">self</span>) {
+<a href=#921 id=921 data-nosnippet>921</a>		&lt;DeletionQueue&lt;T&gt;&gt;::remove(<span class="self">self</span>.queue.delete_counter);
+<a href=#922 id=922 data-nosnippet>922</a>		<span class="self">self</span>.queue.delete_counter = <span class="self">self</span>.queue.delete_counter.wrapping_add(<span class="number">1</span>);
+<a href=#923 id=923 data-nosnippet>923</a>		&lt;DeletionQueueCounter&lt;T&gt;&gt;::set(<span class="self">self</span>.queue.clone());
+<a href=#924 id=924 data-nosnippet>924</a>	}
+<a href=#925 id=925 data-nosnippet>925</a>}
+<a href=#926 id=926 data-nosnippet>926</a>
+<a href=#927 id=927 data-nosnippet>927</a><span class="kw">impl</span>&lt;T: Config&gt; DeletionQueueManager&lt;T&gt; {
+<a href=#928 id=928 data-nosnippet>928</a>	<span class="doccomment">/// Load the `DeletionQueueCounter`, so we can perform read or write operations on the
+<a href=#929 id=929 data-nosnippet>929</a>	/// DeletionQueue storage.
+<a href=#930 id=930 data-nosnippet>930</a>	</span><span class="kw">fn </span>load() -&gt; <span class="self">Self </span>{
+<a href=#931 id=931 data-nosnippet>931</a>		&lt;DeletionQueueCounter&lt;T&gt;&gt;::get()
+<a href=#932 id=932 data-nosnippet>932</a>	}
+<a href=#933 id=933 data-nosnippet>933</a>
+<a href=#934 id=934 data-nosnippet>934</a>	<span class="doccomment">/// Returns `true` if the queue contains no elements.
+<a href=#935 id=935 data-nosnippet>935</a>	</span><span class="kw">fn </span>is_empty(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#936 id=936 data-nosnippet>936</a>		<span class="self">self</span>.insert_counter.wrapping_sub(<span class="self">self</span>.delete_counter) == <span class="number">0
+<a href=#937 id=937 data-nosnippet>937</a>	</span>}
+<a href=#938 id=938 data-nosnippet>938</a>
+<a href=#939 id=939 data-nosnippet>939</a>	<span class="doccomment">/// Insert a contract in the deletion queue.
+<a href=#940 id=940 data-nosnippet>940</a>	</span><span class="kw">fn </span>insert(<span class="kw-2">&amp;mut </span><span class="self">self</span>, value: DeletionQueueItem&lt;T&gt;) {
+<a href=#941 id=941 data-nosnippet>941</a>		&lt;DeletionQueue&lt;T&gt;&gt;::insert(<span class="self">self</span>.insert_counter, value);
+<a href=#942 id=942 data-nosnippet>942</a>		<span class="self">self</span>.insert_counter = <span class="self">self</span>.insert_counter.wrapping_add(<span class="number">1</span>);
+<a href=#943 id=943 data-nosnippet>943</a>		&lt;DeletionQueueCounter&lt;T&gt;&gt;::set(<span class="self">self</span>.clone());
+<a href=#944 id=944 data-nosnippet>944</a>	}
+<a href=#945 id=945 data-nosnippet>945</a>
+<a href=#946 id=946 data-nosnippet>946</a>	<span class="doccomment">/// Fetch the next contract to be deleted.
+<a href=#947 id=947 data-nosnippet>947</a>	///
+<a href=#948 id=948 data-nosnippet>948</a>	/// Note:
+<a href=#949 id=949 data-nosnippet>949</a>	/// we use the delete counter to get the next value to read from the queue and thus don't pay
+<a href=#950 id=950 data-nosnippet>950</a>	/// the cost of an extra call to `sp_io::storage::next_key` to lookup the next entry in the map
+<a href=#951 id=951 data-nosnippet>951</a>	</span><span class="kw">fn </span>next(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;DeletionQueueEntry&lt;<span class="lifetime">'_</span>, T&gt;&gt; {
+<a href=#952 id=952 data-nosnippet>952</a>		<span class="kw">if </span><span class="self">self</span>.is_empty() {
+<a href=#953 id=953 data-nosnippet>953</a>			<span class="kw">return </span><span class="prelude-val">None</span>;
+<a href=#954 id=954 data-nosnippet>954</a>		}
+<a href=#955 id=955 data-nosnippet>955</a>
+<a href=#956 id=956 data-nosnippet>956</a>		<span class="kw">let </span>entry = &lt;DeletionQueue&lt;T&gt;&gt;::get(<span class="self">self</span>.delete_counter);
+<a href=#957 id=957 data-nosnippet>957</a>		entry.map(|value| DeletionQueueEntry { value, queue: <span class="self">self </span>})
+<a href=#958 id=958 data-nosnippet>958</a>	}
+<a href=#959 id=959 data-nosnippet>959</a>}
+<a href=#960 id=960 data-nosnippet>960</a>
+<a href=#961 id=961 data-nosnippet>961</a><span class="attr">#[cfg(test)]
+<a href=#962 id=962 data-nosnippet>962</a></span><span class="kw">impl</span>&lt;T: Config&gt; DeletionQueueManager&lt;T&gt; {
+<a href=#963 id=963 data-nosnippet>963</a>	<span class="kw">pub fn </span>from_test_values(insert_counter: u32, delete_counter: u32) -&gt; <span class="self">Self </span>{
+<a href=#964 id=964 data-nosnippet>964</a>		<span class="self">Self </span>{ insert_counter, delete_counter, _phantom: Default::default() }
+<a href=#965 id=965 data-nosnippet>965</a>	}
+<a href=#966 id=966 data-nosnippet>966</a>	<span class="kw">pub fn </span>as_test_tuple(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; (u32, u32) {
+<a href=#967 id=967 data-nosnippet>967</a>		(<span class="self">self</span>.insert_counter, <span class="self">self</span>.delete_counter)
+<a href=#968 id=968 data-nosnippet>968</a>	}
+<a href=#969 id=969 data-nosnippet>969</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

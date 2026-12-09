@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["Cursor"],"struct":["Migration"]};
+window.SIDEBAR_ITEMS = {"struct":["Unchecked"],"type":["Migration"]};

@@ -1,0 +1,234 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Convert native storage and code deposits that no row records to PGAS."><title>pallet_revive::migrations::native_to_pgas - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-ca0dd0c4.css"><script id="default-settings" 
+data-use_system_theme="false"
+data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="pallet_revive" data-themes="" data-resource-suffix="" data-rustdoc-version="1.93.0 (254b59607 2026-01-19)" data-channel="1.93.0" data-search-js="search-9e2438ea.js" data-stringdex-js="stringdex-a3946164.js" data-settings-js="settings-c38705f0.js" ><script src="../../../static.files/storage-e2aeef58.js"></script><script defer src="../sidebar-items.js"></script><script defer src="../../../static.files/main-a410ff4d.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-263c88ec.css"></noscript><link rel="stylesheet" href="../../../theme.css"><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"><script>
+	function createToC() {
+		let sidebar = document.querySelector(".sidebar");
+		let headers = document.querySelectorAll("#main-content h2, #main-content h3, #main-content h4");
+		console.log(`detected polkadot_sdk_docs: headers: ${headers.length}`);
+
+		let toc = document.createElement("div");
+		toc.classList.add("sidebar-table-of-contents");
+		toc.appendChild(document.createElement("h2").appendChild(document.createTextNode("Table of Contents")).parentNode);
+
+		let modules = document.querySelectorAll("main .item-table a.mod");
+
+		// the first two headers are always junk
+		headers.forEach(header => {
+			let link = document.createElement("a");
+			link.href = "#" + header.id;
+			const headerTextContent = header.textContent.replace("§", "")
+			link.textContent = headerTextContent;
+			link.className = header.tagName.toLowerCase();
+
+			toc.appendChild(link);
+
+			if (header.id == "modules" && headerTextContent == "Modules") {
+				modules.forEach(module => {
+					let link = document.createElement("a");
+					link.href = module.href;
+					link.textContent = module.textContent;
+					link.className = "h3";
+
+					toc.appendChild(link);
+				});
+			}
+		});
+
+		// insert toc as the second child in sidebar
+		let sidebar_children = sidebar.children;
+		if (sidebar_children.length > 1) {
+			sidebar.insertBefore(toc, sidebar_children[1]);
+		} else {
+			sidebar.appendChild(toc);
+		}
+	}
+
+	function hideSidebarElements() {
+		// Create the 'Expand for More' button
+		var expandButton = document.createElement('button');
+		expandButton.innerText = 'Expand More Items';
+		expandButton.classList.add('expand-button');
+
+		// Insert the button at the top of the sidebar or before the '.sidebar-elems'
+		var sidebarElems = document.querySelector('.sidebar-elems');
+		sidebarElems.parentNode.insertBefore(expandButton, sidebarElems);
+
+		// Initially hide the '.sidebar-elems'
+		sidebarElems.style.display = 'none';
+
+		// Add click event listener to the button
+		expandButton.addEventListener('click', function () {
+			// Toggle the display of the '.sidebar-elems'
+			if (sidebarElems.style.display === 'none') {
+				sidebarElems.style.display = 'block';
+				expandButton.innerText = 'Collapse';
+			} else {
+				sidebarElems.style.display = 'none';
+				expandButton.innerText = 'Expand for More';
+			}
+		});
+	}
+
+	window.addEventListener("DOMContentLoaded", (event) => {
+		// if the crate is one that starts with `polkadot_sdk_docs`
+		let crate_name = document.querySelector("#main-content > div > h1 > a:nth-child(1)");
+		if (!crate_name.textContent.startsWith("polkadot_sdk_docs")) {
+			console.log("skipping -- not `polkadot_sdk_docs`");
+			return;
+		} else {
+			// insert class 'sdk-docs' to the body, so it enables the custom css rules.
+			document.body.classList.add("sdk-docs");
+		}
+
+		createToC();
+		hideSidebarElements();
+
+		console.log("updating page based on being `polkadot_sdk_docs` crate");
+	});
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
+
+<style>
+	body.sdk-docs {
+		nav.side-bar {
+			width: 300px;
+		}
+
+		.sidebar-table-of-contents {
+			margin-bottom: 1em;
+			padding: 0.5em;
+		}
+
+		.sidebar-table-of-contents a {
+			display: block;
+			margin: 0.2em 0;
+		}
+
+		.sidebar-table-of-contents .h2 {
+			font-weight: bold;
+			margin-left: 0;
+		}
+
+		.sidebar-table-of-contents .h3 {
+			margin-left: 1em;
+		}
+
+		.sidebar-table-of-contents .h4 {
+			margin-left: 2em;
+		}
+
+		.sidebar h2.location {
+			display: none;
+		}
+
+		.sidebar-elems {
+			display: none;
+		}
+
+		/* Center the 'Expand for More' button */
+		.expand-button {
+			display: inline-block;
+			/* Use inline-block for sizing */
+			margin: 10px auto;
+			/* Auto margins for horizontal centering */
+			padding: 5px 10px;
+			background-color: #007bff;
+			color: white;
+			text-align: center;
+			cursor: pointer;
+			border: none;
+			border-radius: 5px;
+			width: auto;
+			/* Centering the button within its parent container */
+			position: relative;
+			left: 50%;
+			transform: translateX(-50%);
+		}
+	}
+</style>
+
+<script async defer src=https://apisa.parity.io/latest.js></script><noscript><img src=https://apisa.parity.io/latest.js alt= referrerpolicy=no-referrer-when-downgrade /></noscript></head><body class="rustdoc mod"><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">Module native_to_pgas</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../../pallet_revive/index.html">pallet_<wbr>revive</a><span class="version">0.1.0</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">Module native_<wbr>to_<wbr>pgas</a></h2><h3><a href="#">Sections</a></h3><ul class="block top-toc"><li><a href="#multi-block-migration-native_to_pgas" title="Multi-block migration `native_to_pgas`">Multi-block migration <code>native_to_pgas</code></a><ul><li><a href="#outside-the-storage-version-sequence" title="Outside the storage version sequence">Outside the storage version sequence</a></li></ul></li></ul><h3><a href="#structs">Module Items</a></h3><ul class="block"><li><a href="#structs" title="Structs">Structs</a></li><li><a href="#enums" title="Enums">Enums</a></li><li><a href="#types" title="Type Aliases">Type Aliases</a></li></ul></section><div id="rustdoc-modnav"><h2><a href="../index.html">In pallet_<wbr>revive::<wbr>migrations</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../../index.html">pallet_revive</a>::<wbr><a href="../index.html">migrations</a></div><h1>Module <span>native_<wbr>to_<wbr>pgas</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../../src/pallet_revive/migrations/native_to_pgas.rs.html#18-778">Source</a> </span></div><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Convert native storage and code deposits that no row records to PGAS.</p>
+<h2 id="multi-block-migration-native_to_pgas"><a class="doc-anchor" href="#multi-block-migration-native_to_pgas">§</a>Multi-block migration <code>native_to_pgas</code></h2>
+<p>Converts the native storage and code deposits that no [<code>crate::NativeDepositOf</code>] row records
+to PGAS. A runtime that configures <a href="../../struct.PGasDeposit.html" title="struct pallet_revive::PGasDeposit"><code>crate::PGasDeposit</code></a> as <a href="../../pallet/trait.Config.html#associatedtype.Deposit" title="associated type pallet_revive::pallet::Config::Deposit"><code>crate::Config::Deposit</code></a> lists
+<a href="struct.Migration.html" title="struct pallet_revive::migrations::native_to_pgas::Migration"><code>Migration</code></a> in <code>pallet_migrations::Config::Migrations</code> after every versioned migration of
+this pallet, in the upgrade that configures <code>PGasDeposit</code> or a later one. Listing it in the
+upgrade that configures <code>PGasDeposit</code> keeps the code deposits native (see below).</p>
+<p>After the migration, for every account holding a deposit and its hold reason, the native part
+on hold equals the sum of the account’s [<code>crate::NativeDepositOf</code>] rows, and the total on hold
+is unchanged. <code>refund_on_hold</code> refunds a payer’s row from the native hold and everything else
+from PGAS. To reconcile a holder, the migration sums its rows, one per iteration, with
+<a href="struct.Migration.html#method.reconcile_once" title="associated function pallet_revive::migrations::native_to_pgas::Migration::reconcile_once"><code>Migration::reconcile_once</code></a>. Then <a href="struct.Migration.html#method.swap_unrecorded_native" title="associated function pallet_revive::migrations::native_to_pgas::Migration::swap_unrecorded_native"><code>Migration::swap_unrecorded_native</code></a> burns the native hold
+the rows do not account for and holds the same amount of PGAS under the same reason.</p>
+<p>Phase 1 reconciles the pallet account’s <code>CodeUploadDepositReserve</code> hold, which carries every
+code deposit. [<code>crate::CodeInfoOf</code>] does not record which asset paid a code deposit, so the
+rows cannot be rebuilt from it in general. The one case where they can is a pallet account
+with no rows and no PGAS on hold: every code deposit was then paid in native, and phase 1
+first records the uploader’s deposit under [<code>crate::NativeDepositOf</code>] for each code. A code
+deposit is charged to the transaction origin, and code placed by the genesis config holds no
+code deposit, so code owned by the pallet account, or by a contract that runs it, gets no row.
+Phase 1 then reconciles the pallet account against the rows it wrote, which leaves the native
+hold in place.</p>
+<p>How code deposits are refunded depends on the upgrade that lists the migration:</p>
+<ul>
+<li>Listed in the upgrade that configures <code>PGasDeposit</code>: no code deposit has a row and the pallet
+account holds no PGAS. Phase 1 rebuilds the rows from the uploaded code. The code deposits
+stay native and are refunded in full.</li>
+<li>Listed in a later upgrade, with code uploaded in between: that code has a row or PGAS on hold.
+Phase 1 converts the native code deposits that have no row. They refund <code>RefundPercent</code> in
+PGAS.</li>
+</ul>
+<p>Phase 2 iterates [<code>crate::AccountInfoOf</code>] and reconciles the <code>StorageDepositReserve</code> hold of
+every contract and of every EIP-7702 delegated account. A deposit that has no row was paid in
+native before <code>PGasDeposit</code> was configured and is refunded in PGAS from then on.</p>
+<p>A PGAS hold needs the PGAS existential deposit free beside it, so every reconciled account is
+given one, frozen, as a new contract is.</p>
+<p>A contract, or the pallet account for code deposits, has one [<code>crate::NativeDepositOf</code>] row per
+payer, and nothing bounds how many. Every iteration of a step therefore does one item of work
+and is charged its own benchmarked weight: a code entry, an account, one row, or the swap once
+the rows are summed. The cursor keeps the payer of the last row read and the native summed so
+far (<a href="struct.RowSum.html" title="struct pallet_revive::migrations::native_to_pgas::RowSum"><code>RowSum</code></a>), and nothing is written until the swap. While migrations run the pallet
+refuses the calls that charge or refund storage and code deposits
+(<a href="../../pallet/enum.Error.html#variant.MigrationsOngoing" title="variant pallet_revive::pallet::Error::MigrationsOngoing"><code>crate::Error::MigrationsOngoing</code></a>), so the rows cannot change between iterations.</p>
+<h3 id="outside-the-storage-version-sequence"><a class="doc-anchor" href="#outside-the-storage-version-sequence">§</a>Outside the storage version sequence</h3>
+<p>Whether a chain needs the conversion depends on its <code>Deposit</code>, not on its storage version, so
+the migration neither reads a version range nor writes a version. It uses the pallet’s live
+storage items and value types, and its first step fails with
+[<code>SteppedMigrationError::Failed</code>], converting nothing, unless:</p>
+<ul>
+<li>the on-chain storage version equals the pallet’s in-code storage version,</li>
+<li><code>Deposit</code> supports PGAS,</li>
+<li>PGAS can be minted into the pallet account (<a href="../../trait.Deposit.html#method.probe_pgas_mint" title="associated function pallet_revive::Deposit::probe_pgas_mint"><code>Deposit::probe_pgas_mint</code></a>). This fails, for
+example, for a PGAS asset that is not registered, is frozen or is being destroyed, and for a
+pallet account the asset blocks. The swap of the code deposits would fail then.</li>
+</ul>
+<p><code>pallet_migrations</code> records a completed migration’s id in its <code>Historic</code> set and skips it from
+then on, and it does not record a failed one. Its id (<a href="struct.Migration.html#method.id" title="associated function pallet_revive::migrations::native_to_pgas::Migration::id"><code>Migration::id</code></a>) is a fixed byte string
+whose encoding is longer than the ids of the versioned migrations, so it cannot equal one.</p>
+<p>The migration is safe to run again. A later run converts only native on hold that no row
+covers and adds the frozen PGAS existential deposit where it is missing. On the state a
+completed run leaves, it writes nothing. To run it again after it completed, remove its id from
+<code>Historic</code> with the root call <code>pallet_migrations::clear_historic</code> and start the multi-block
+migrations again, for example with a runtime upgrade that lists it.</p>
+<p>A swap that fails rolls back and is logged. For a contract or delegated account, that account
+stays on native and the migration continues.</p>
+<p>For the pallet account, which holds the code deposits, the step fails with
+[<code>SteppedMigrationError::Failed</code>]: completing would leave the code deposits on native without
+rows, and <code>remove_code</code> would refund nothing. That swap runs in a step of its own, so
+<code>pallet_migrations</code> rolls back the swap and nothing else. A later run finds the rows phase 1
+rebuilt and reconciles against them.</p>
+<p><code>pre_upgrade</code> rejects a state the first step fails on and <code>post_upgrade</code> rejects any account
+left on native, so <code>try-runtime</code> reports both. The pallet’s <code>try_state</code> hook runs
+<code>Migration::check_native_deposits</code> at the in-code storage version. It fails while the pallet
+account or a delegated account holds native that no row records, which is the case from the
+moment a PGAS <code>Deposit</code> is configured on a chain with code uploaded or delegations set before
+until this migration has completed.</p>
+<p>The migration also reads <code>OriginalAccount</code> through <code>T::AddressMapper</code>, which maps the address of
+every contract and delegated account it visits to the account that holds the deposit. It reads
+it once per account, in the iteration that moves to the account, and carries the result in the
+cursor.</p>
+</div></details><h2 id="structs" class="section-header">Structs<a href="#structs" class="anchor">§</a></h2><dl class="item-table"><dt><a class="struct" href="struct.Migration.html" title="struct pallet_revive::migrations::native_to_pgas::Migration">Migration</a></dt><dd>Converts the native deposits that no [<code>NativeDepositOf</code>] row records to PGAS.</dd><dt><a class="struct" href="struct.RowSum.html" title="struct pallet_revive::migrations::native_to_pgas::RowSum">RowSum</a></dt><dd>The [<code>NativeDepositOf</code>] rows of one account that a swap has summed so far.</dd></dl><h2 id="enums" class="section-header">Enums<a href="#enums" class="anchor">§</a></h2><dl class="item-table"><dt><a class="enum" href="enum.Cursor.html" title="enum pallet_revive::migrations::native_to_pgas::Cursor">Cursor</a></dt><dd>Cursor: code deposits, then contracts and delegated accounts.</dd></dl><h2 id="types" class="section-header">Type Aliases<a href="#types" class="anchor">§</a></h2><dl class="item-table"><dt><a class="type" href="type.CursorOf.html" title="type pallet_revive::migrations::native_to_pgas::CursorOf">Cursor<wbr>Of</a></dt><dd>The <a href="enum.Cursor.html" title="enum pallet_revive::migrations::native_to_pgas::Cursor"><code>Cursor</code></a> for a runtime’s account id and balance.</dd></dl></section></div></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
+
+
+</body></html>
