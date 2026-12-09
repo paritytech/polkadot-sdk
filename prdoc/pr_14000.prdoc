@@ -1,0 +1,22 @@
+title: 'sc-service: check and store block additional data'
+doc:
+- audience: Node Dev
+  description: |-
+    `IncomingBlock` and `BlockImportParams` get an `additional_data` field, and the import queue
+    copies it across. Struct literals must set it to `None`.
+
+    `Client::import_block` checks the data against the `addt` header commitment and stores it if
+    the check passes. A header-only import can omit the data. A producer re-executes its blocks in
+    its own block-import wrapper, because the client does not register the producer's extension.
+
+    The network does not carry the data yet, so nodes without the producer's import reject blocks
+    that commit to additional data.
+crates:
+- name: sc-consensus
+  bump: major
+- name: sc-service
+  bump: minor
+- name: sc-network-sync
+  bump: patch
+- name: cumulus-client-pov-recovery
+  bump: patch

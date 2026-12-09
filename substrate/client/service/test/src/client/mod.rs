@@ -32,6 +32,7 @@ use sc_consensus::{
 use sc_executor::WasmExecutor;
 use sc_service::client::{new_with_backend, Client, LocalCallExecutor};
 use sp_api::ProvideRuntimeApi;
+use sp_blockchain::Backend as _;
 use sp_consensus::{BlockOrigin, Error as ConsensusError, SelectChain};
 use sp_core::{testing::TaskExecutor, traits::CallContext, H256};
 use sp_runtime::{
@@ -2504,4 +2505,228 @@ fn forged_body_is_rejected_when_applying_storage_changes() {
 	assert_forged_body_rejected_without_execution(|_, built| {
 		StateAction::ApplyChanges(StorageChanges::Changes(built.storage_changes))
 	});
+}
+
+fn additional_data() -> sp_additional_data::AdditionalData {
+	[("test".to_string(), vec![1u8, 2, 3])].into()
+}
+
+/// Build block `#1` and add the commitment to [`additional_data`] to its header.
+///
+/// The runtime keeps only pre-runtime logs it is given, so a block carrying this log cannot be
+/// executed. Paths that execute are only used to check rejection, which happens before execution.
+fn block_committing_to_additional_data(
+	client: &substrate_test_runtime_client::TestClient,
+) -> sc_block_builder::BuiltBlock<Block> {
+	let mut built = BlockBuilderBuilder::new(client)
+		.on_parent_block(client.chain_info().genesis_hash)
+		.with_parent_block_number(0)
+		.build()
+		.unwrap()
+		.build()
+		.unwrap();
+	let commitment = sp_additional_data::hash_additional_data(&additional_data()).unwrap();
+	built.block.header.digest.push(sp_additional_data::digest_item(commitment));
+	built
+}
+
+fn import_params(
+	origin: BlockOrigin,
+	block: Block,
+	state_action: StateAction<Block>,
+	data: Option<sp_additional_data::AdditionalData>,
+) -> BlockImportParams<Block> {
+	let (header, body) = block.deconstruct();
+	let mut import = BlockImportParams::new(origin, header);
+	import.body = Some(body);
+	import.state_action = state_action;
+	import.additional_data = data;
+	import.fork_choice = Some(ForkChoiceStrategy::LongestChain);
+	import
+}
+
+fn import_with_additional_data(
+	client: &substrate_test_runtime_client::TestClient,
+	block: Block,
+	state_action: StateAction<Block>,
+	data: Option<sp_additional_data::AdditionalData>,
+) -> Result<ImportResult, ConsensusError> {
+	block_on(client.import_block(import_params(BlockOrigin::Own, block, state_action, data)))
+}
+
+fn assert_additional_data_error(result: Result<ImportResult, ConsensusError>) {
+	assert!(
+		matches!(&result, Err(ConsensusError::ClientImport(e)) if e.contains("additional data")),
+		"{result:?}",
+	);
+}
+
+#[test]
+fn additional_data_is_stored_with_an_authored_block() {
+	let (client, backend) = TestClientBuilder::new().build_with_backend();
+	let built = block_committing_to_additional_data(&client);
+	let hash = built.block.hash();
+	let changes = StateAction::ApplyChanges(StorageChanges::Changes(built.storage_changes));
+
+	let result =
+		import_with_additional_data(&client, built.block, changes, Some(additional_data()));
+	assert!(matches!(result, Ok(ImportResult::Imported(_))), "{result:?}");
+	assert_eq!(backend.blockchain().block_additional_data(hash).unwrap(), Some(additional_data()));
+}
+
+#[test]
+fn additional_data_is_stored_when_execution_is_skipped() {
+	let (client, backend) = TestClientBuilder::new().build_with_backend();
+	let block = block_committing_to_additional_data(&client).block;
+	let hash = block.hash();
+
+	let result =
+		import_with_additional_data(&client, block, StateAction::Skip, Some(additional_data()));
+	assert!(matches!(result, Ok(ImportResult::Imported(_))), "{result:?}");
+	assert_eq!(backend.blockchain().block_additional_data(hash).unwrap(), Some(additional_data()));
+}
+
+#[test]
+fn block_without_additional_data_is_imported_unchanged() {
+	let (client, backend) = TestClientBuilder::new().build_with_backend();
+	let block = BlockBuilderBuilder::new(&client)
+		.on_parent_block(client.chain_info().genesis_hash)
+		.with_parent_block_number(0)
+		.build()
+		.unwrap()
+		.build()
+		.unwrap()
+		.block;
+	let hash = block.hash();
+
+	let result = import_with_additional_data(&client, block, StateAction::Execute, None);
+	assert!(matches!(result, Ok(ImportResult::Imported(_))), "{result:?}");
+	assert_eq!(backend.blockchain().block_additional_data(hash).unwrap(), None);
+}
+
+#[test]
+fn additional_data_not_matching_the_commitment_is_rejected_on_every_path() {
+	let mut tampered = additional_data();
+	tampered.insert("extra".to_string(), vec![0xff]);
+	let origins = [
+		BlockOrigin::Own,
+		BlockOrigin::NetworkInitialSync,
+		BlockOrigin::NetworkBroadcast,
+		BlockOrigin::GapSync,
+		BlockOrigin::File,
+	];
+
+	for data in [None, Some(tampered)] {
+		for origin in origins {
+			for action in 0..3 {
+				let client = substrate_test_runtime_client::new();
+				let built = block_committing_to_additional_data(&client);
+				let hash = built.block.hash();
+				let state_action = match action {
+					0 => StateAction::Execute,
+					1 => StateAction::Skip,
+					_ => StateAction::ApplyChanges(StorageChanges::Changes(built.storage_changes)),
+				};
+
+				let import = import_params(origin, built.block, state_action, data.clone());
+				assert_additional_data_error(block_on(client.import_block(import)));
+				assert_eq!(client.header(hash).unwrap(), None);
+			}
+		}
+	}
+}
+
+#[test]
+fn additional_data_without_a_commitment_is_rejected() {
+	let client = substrate_test_runtime_client::new();
+	let block = BlockBuilderBuilder::new(&client)
+		.on_parent_block(client.chain_info().genesis_hash)
+		.with_parent_block_number(0)
+		.build()
+		.unwrap()
+		.build()
+		.unwrap()
+		.block;
+	let hash = block.hash();
+
+	let result =
+		import_with_additional_data(&client, block, StateAction::Execute, Some(additional_data()));
+	assert_additional_data_error(result);
+	assert_eq!(client.header(hash).unwrap(), None);
+}
+
+/// Warp-proof headers and header-only gap sync import neither a body nor additional data.
+#[test]
+fn header_only_import_without_additional_data_is_accepted() {
+	let client = substrate_test_runtime_client::new();
+	let (header, _) = block_committing_to_additional_data(&client).block.deconstruct();
+	let hash = header.hash();
+
+	let mut import = BlockImportParams::new(BlockOrigin::NetworkInitialSync, header);
+	import.state_action = StateAction::Skip;
+	import.fork_choice = Some(ForkChoiceStrategy::LongestChain);
+	let result = block_on(client.import_block(import));
+	assert!(matches!(result, Ok(ImportResult::Imported(_))), "{result:?}");
+	assert!(client.header(hash).unwrap().is_some());
+}
+
+#[test]
+fn header_only_import_stores_matching_additional_data() {
+	let (client, backend) = TestClientBuilder::new().build_with_backend();
+	let mut import = import_params(
+		BlockOrigin::NetworkInitialSync,
+		block_committing_to_additional_data(&client).block,
+		StateAction::Skip,
+		Some(additional_data()),
+	);
+	import.body = None;
+	let hash = import.header.hash();
+
+	let result = block_on(client.import_block(import));
+	assert!(matches!(result, Ok(ImportResult::Imported(_))), "{result:?}");
+	assert_eq!(backend.blockchain().block_additional_data(hash).unwrap(), Some(additional_data()));
+}
+
+#[test]
+fn additional_data_of_a_known_block_is_not_stored() {
+	let (client, backend) = TestClientBuilder::new().build_with_backend();
+	let block = block_committing_to_additional_data(&client).block;
+	let hash = block.hash();
+
+	let mut header_only =
+		import_params(BlockOrigin::NetworkInitialSync, block.clone(), StateAction::Skip, None);
+	header_only.body = None;
+	let result = block_on(client.import_block(header_only));
+	assert!(matches!(result, Ok(ImportResult::Imported(_))), "{result:?}");
+
+	let result =
+		import_with_additional_data(&client, block, StateAction::Skip, Some(additional_data()));
+	assert!(matches!(result, Ok(ImportResult::AlreadyInChain)), "{result:?}");
+	assert_eq!(backend.blockchain().block_additional_data(hash).unwrap(), None);
+}
+
+#[test]
+fn additional_data_is_not_stored_when_import_fails_after_the_check() {
+	// The parent is unknown.
+	let (client, backend) = TestClientBuilder::new().build_with_backend();
+	let mut block = block_committing_to_additional_data(&client).block;
+	block.header.parent_hash = H256::repeat_byte(1);
+	let hash = block.hash();
+	let result =
+		import_with_additional_data(&client, block, StateAction::Execute, Some(additional_data()));
+	assert!(matches!(result, Ok(ImportResult::UnknownParent)), "{result:?}");
+	assert_eq!(backend.blockchain().block_additional_data(hash).unwrap(), None);
+
+	// Execution fails, because the runtime does not produce the commitment log.
+	let (client, backend) = TestClientBuilder::new().build_with_backend();
+	let block = block_committing_to_additional_data(&client).block;
+	let hash = block.hash();
+	let result =
+		import_with_additional_data(&client, block, StateAction::Execute, Some(additional_data()));
+	assert!(
+		matches!(&result, Err(ConsensusError::ClientImport(e)) if e.contains("Core_execute_block")),
+		"{result:?}",
+	);
+	assert_eq!(client.header(hash).unwrap(), None);
+	assert_eq!(backend.blockchain().block_additional_data(hash).unwrap(), None);
 }
