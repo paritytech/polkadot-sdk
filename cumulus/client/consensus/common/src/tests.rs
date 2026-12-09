@@ -17,7 +17,7 @@
 
 use crate::*;
 
-use crate::parachain_consensus::run_parachain_consensus;
+use crate::parachain_consensus::{finalized_head_stream_worker, run_parachain_consensus};
 use async_trait::async_trait;
 use codec::Encode;
 use cumulus_client_pov_recovery::RecoveryKind;
