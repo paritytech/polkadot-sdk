@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796852688865,
+  "lastUpdate": 1796855785120,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -158867,6 +158867,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2739761136,
             "range": "± 25118154",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "dharjeezy@gmail.com",
+            "name": "dharjeezy",
+            "username": "dharjeezy"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "249ed3e8c5aec8e542dd8915de57a1897d39d254",
+          "message": "fatxpool: add transactions from retracted blocks to the mempool (#13482)\n\nTransactions from retracted blocks were only resubmitted to the new view\nand never reached the mempool, so when the pool was at its limits they\ncould later be pushed out by mempool transactions regardless of their\npriority. They are now added to the mempool as well, reusing the\npriority obtained while resubmitting them, and go through the usual\nreplacement path when the mempool is full, so a higher priority\nretracted transaction evicts lower ones and a lower priority one is\nsimply dropped. Retracted transactions are also resubmitted when the\nenacted block already has a view, which previously lost them for that\nview and its descendants.\n\ncloses #6831",
+          "timestamp": "2026-12-09T21:11:45Z",
+          "tree_id": "8bd8e977f91b5b86132d91a4cb5238573c6e2b42",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/249ed3e8c5aec8e542dd8915de57a1897d39d254"
+        },
+        "date": 1796855743044,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19686038,
+            "range": "± 167438",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20183573,
+            "range": "± 180549",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21345655,
+            "range": "± 134054",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 25591750,
+            "range": "± 153435",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 57793028,
+            "range": "± 979909",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 326403157,
+            "range": "± 4533376",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2420171742,
+            "range": "± 101592656",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17105479,
+            "range": "± 89875",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17169473,
+            "range": "± 135727",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 17702428,
+            "range": "± 146500",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22411443,
+            "range": "± 91961",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 58994428,
+            "range": "± 836824",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 344211302,
+            "range": "± 2036725",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2688029602,
+            "range": "± 11691676",
             "unit": "ns/iter"
           }
         ]
