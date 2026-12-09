@@ -1,0 +1,11 @@
+title: 'nomination-pools: handle a pool stash removed from staking'
+doc:
+- audience: Runtime Dev
+  description: |-
+    `unbond` and `withdraw_unbonded` skip the staking call when the pool stash is no longer
+    bonded. `withdraw_unbonded` skips the member withdrawal when the amount is zero. Adds
+    `StakeStrategy::is_bonded`. In a destroying pool, any member's `withdraw_unbonded` may remove
+    the pool stash.
+crates:
+- name: pallet-nomination-pools
+  bump: minor
