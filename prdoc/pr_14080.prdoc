@@ -9,6 +9,8 @@ doc:
 
     Run the pallet last in `PreInherents`. Without this hook, the pallet creates no messaging
     inherent. Authoring and import use the same weight budget after initialization.
+    Only a bundle's first block consumes, so `MaxTouchedStreams` and `MaxInboundMessagesPerItem`
+    cap a whole bundle.
     Reserve weight for other inherents and the migrator's `MaxServiceWeight` while a migration
     is active.
 

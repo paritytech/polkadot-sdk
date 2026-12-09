@@ -917,7 +917,7 @@ fn a_near_limit_bundle_validates_with_maximum_mmr_proofs() {
 	sp_tracing::try_init_simple();
 
 	let (client, genesis) = create_elastic_scaling_test_client();
-	let channels: Vec<_> = (2000u32..2014)
+	let channels: Vec<_> = (2000u32..2013)
 		.map(|i| InChannelId { sender: ParaId::from(i), domain: 0, num: 0 })
 		.collect();
 	let outbound = OutChannelId { recipient: 3000.into(), domain: 0, num: 0 };
@@ -945,14 +945,17 @@ fn a_near_limit_bundle_validates_with_maximum_mmr_proofs() {
 	let parent = configure_channels(&client, genesis, vec![core_info(12)], calls);
 
 	let us = test_runtime::PARACHAIN_ID.into();
-	let first_leaf = ChannelMessage::Data(vec![0]).encode();
+	// Payloads stop at 100 KiB; a larger first leaf fills the rest.
+	let first_leaf = ChannelMessage::Data(vec![0; 15 * 1024]).encode();
 	let register = Register {
 		up_to: MessagePosition(0),
 		status: RegisterStatus::Open { max_message_size: 102400 },
 	}
 	.encode();
-	let mut reads = vec![MessagingInherentData::default(); 2];
-	reads[0].registers.insert(
+	// Only a bundle's first block consumes. Its inherents may take the full core, which ends the
+	// bundle there.
+	let mut read = MessagingInherentData::default();
+	read.registers.insert(
 		outbound,
 		LossyRead { frontier: MmrFrontier::new(), payloads: vec![register.clone()] },
 	);
@@ -972,29 +975,24 @@ fn a_near_limit_bundle_validates_with_maximum_mmr_proofs() {
 		committed.insert(source, root);
 		lifts.insert(source, vec![RequiresLift { advances, extension, tree_proof }]);
 	};
-	// A bundle reads the register once; its lift takes the longest extension instead.
 	let (far, extension) = longest_extension(leaf_hash(&register));
 	bind(outbound.peer_ack_stream(us), far.root().0, extension, vec![]);
 
 	let limit = 5 * 1024 * 1024usize;
 	// Leave room for the two headers, storage witness and lifts.
-	let body_len = (limit - 128 * 1024) / (reads.len() * 12 * 3);
+	let body_len = ((limit - 128 * 1024) / (12 * 4)).min(100 * 1024 - 8);
 	let mut rng = StdRng::seed_from_u64(3);
 	for channel in &channels[..12] {
 		let mut frontier = MmrFrontier::new();
-		for (i, data) in reads.iter_mut().enumerate() {
-			let payloads = data.channels.entry(*channel).or_default();
-			if i == 0 {
-				payloads.push(first_leaf.clone());
-			}
-			for _ in 0..3 {
-				let mut body = vec![0; body_len];
-				rng.fill_bytes(&mut body);
-				payloads.push(ChannelMessage::Data(body).encode());
-			}
-			for payload in payloads {
-				frontier.append(leaf_hash(payload));
-			}
+		let payloads = read.channels.entry(*channel).or_default();
+		payloads.push(first_leaf.clone());
+		for _ in 0..4 {
+			let mut body = vec![0; body_len];
+			rng.fill_bytes(&mut body);
+			payloads.push(ChannelMessage::Data(body).encode());
+		}
+		for payload in payloads {
+			frontier.append(leaf_hash(payload));
 		}
 		bind(
 			channel.sender_data_stream(us),
@@ -1003,8 +1001,8 @@ fn a_near_limit_bundle_validates_with_maximum_mmr_proofs() {
 			vec![],
 		);
 	}
-	for (data, extra) in reads.iter_mut().zip(&channels[12..]) {
-		data.channels.insert(*extra, vec![first_leaf.clone()]);
+	for extra in &channels[12..] {
+		read.channels.insert(*extra, vec![first_leaf.clone()]);
 		let (head, extension) = longest_extension(leaf_hash(&first_leaf));
 		bind(extra.sender_data_stream(us), head.root().0, extension, vec![]);
 	}
@@ -1013,16 +1011,13 @@ fn a_near_limit_bundle_validates_with_maximum_mmr_proofs() {
 		&client,
 		parent.clone(),
 		RelayStateSproofBuilder { current_slot: next_slot.into(), ..Default::default() },
-		2,
-		|i| {
+		1,
+		|_| {
 			vec![UncheckedExtrinsic::new_bare(
-				test_runtime::SpecMessagingCall::enact_messages { data: reads[i as usize].clone() }
-					.into(),
+				test_runtime::SpecMessagingCall::enact_messages { data: read.clone() }.into(),
 			)]
 		},
-		|i| {
-			vec![BlockBundleInfo { index: i as u8, is_last: i == 1 }.to_digest_item(), core_info(6)]
-		},
+		|_| vec![BlockBundleInfo { index: 0, is_last: true }.to_digest_item(), core_info(6)],
 	);
 	let candidate = with_lifts(block, LiftsBySource::try_from(lifts).unwrap());
 	let bytes = BlockData(candidate.encode()).encoded_size();

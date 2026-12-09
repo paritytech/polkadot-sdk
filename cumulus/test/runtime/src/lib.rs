@@ -378,9 +378,8 @@ impl cumulus_pallet_spec_messaging::Config for Runtime {
 	type MaxInFlight = ConstU32<128>;
 	type MaxSendsPerBlock = ConstU32<1024>;
 	type MaxTouchedStreams = ConstU32<14>;
-	type MaxBundleStreams = ConstU32<3000>;
 	// A full inherent of maximum-size messages, with its worst-case commit, must fit the PoV limit.
-	type MaxInboundMessagesPerItem = ConstU32<4>;
+	type MaxInboundMessagesPerItem = ConstU32<5>;
 	type MaxQueueFootprint = ConstU32<48>;
 	type QueueFootprint = ();
 	type DataHandler = ();

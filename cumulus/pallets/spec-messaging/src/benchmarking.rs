@@ -51,21 +51,6 @@ fn mark_rolled_over<T: Config>() {
 	RolledOver::<T>::put((now, 0));
 }
 
-/// Fills the bundle's touched streams to the bound, leaving `room` for the benchmark's own. The
-/// fillers are unrelated keys, so the benchmarked streams are still first touches.
-fn fill_bundle_streams<T: Config>(room: u32) {
-	Pallet::<T>::pre_inherents();
-	let filler = ParaId::from(u32::MAX);
-	let streams: BTreeSet<_> = (0..T::MaxBundleStreams::get().saturating_sub(room))
-		.map(|i| (filler, deep_stream(i)))
-		.collect();
-	BundleStreams::<T>::put(BoundedBTreeSet::try_from(streams).expect("within the bound; qed"));
-}
-
-fn assert_bundle_full<T: Config>() {
-	assert_eq!(BundleStreams::<T>::get().len() as u32, T::MaxBundleStreams::get());
-}
-
 /// Spread recipients over the high bits so the benchmarked streams share few tree nodes.
 fn deep_stream(index: u32) -> StreamId {
 	StreamId::Channel { recipient: index.reverse_bits().into(), domain: 0, num: 0 }
@@ -411,13 +396,12 @@ mod benchmarks {
 			data.channels.insert(channel, vec![ChannelMessage::Data(Vec::new()).encode()]);
 		}
 		mark_rolled_over::<T>();
-		fill_bundle_streams::<T>(c);
+		Pallet::<T>::pre_inherents();
 
 		#[extrinsic_call]
 		enact_messages(RawOrigin::None, data);
 
 		assert_eq!(ConsumptionOutbox::<T>::get().len() as u32, c);
-		assert_bundle_full::<T>();
 	}
 
 	/// One channel consumed with `n` messages beyond the first.
@@ -440,13 +424,12 @@ mod benchmarks {
 			..Default::default()
 		};
 		mark_rolled_over::<T>();
-		fill_bundle_streams::<T>(1);
+		Pallet::<T>::pre_inherents();
 
 		#[extrinsic_call]
 		enact_messages(RawOrigin::None, data);
 
 		assert_eq!(ConsumptionOutbox::<T>::get().len(), 1);
-		assert_bundle_full::<T>();
 	}
 
 	/// One channel consumed with a `b`-byte message.
@@ -462,13 +445,12 @@ mod benchmarks {
 			..Default::default()
 		};
 		mark_rolled_over::<T>();
-		fill_bundle_streams::<T>(1);
+		Pallet::<T>::pre_inherents();
 
 		#[extrinsic_call]
 		enact_messages(RawOrigin::None, data);
 
 		assert_eq!(ConsumptionOutbox::<T>::get().len(), 1);
-		assert_bundle_full::<T>();
 	}
 
 	/// Each register lowers its recipient's fee factor and appends a `Close` on a new stream.
@@ -506,7 +488,7 @@ mod benchmarks {
 			data.registers.insert(channel, read);
 		}
 		mark_rolled_over::<T>();
-		fill_bundle_streams::<T>(r);
+		Pallet::<T>::pre_inherents();
 
 		#[extrinsic_call]
 		enact_messages(RawOrigin::None, data);
@@ -515,7 +497,6 @@ mod benchmarks {
 		for j in 0..r {
 			assert!(DeliveryFeeFactor::<T>::get(sibling::<T>(j)) < raised(j));
 		}
-		assert_bundle_full::<T>();
 	}
 
 	/// `on_initialize` draining `d` leaf hashes, each in its own stream with a wide frontier.
