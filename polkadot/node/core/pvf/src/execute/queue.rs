@@ -170,6 +170,9 @@ struct Queue {
 
 	/// Active leaves and their ancestors to check the viability of backing jobs.
 	active_leaves: HashMap<Hash, Vec<Hash>>,
+
+	/// Enable logging support for PVFs?
+	enable_pvf_logging: bool,
 }
 
 impl Queue {
@@ -183,6 +186,7 @@ impl Queue {
 		security_status: SecurityStatus,
 		to_queue_rx: mpsc::Receiver<ToQueue>,
 		from_queue_tx: mpsc::UnboundedSender<FromQueue>,
+		enable_pvf_logging: bool,
 	) -> Self {
 		Self {
 			metrics,
@@ -201,6 +205,7 @@ impl Queue {
 				capacity: worker_capacity,
 			},
 			active_leaves: Default::default(),
+			enable_pvf_logging,
 		}
 	}
 
@@ -618,6 +623,7 @@ fn spawn_extra_worker(queue: &mut Queue, job: ExecuteJob) {
 			queue.spawn_timeout,
 			queue.node_version.clone(),
 			queue.security_status.clone(),
+			queue.enable_pvf_logging,
 		)
 		.boxed(),
 	);
@@ -638,6 +644,7 @@ async fn spawn_worker_task(
 	spawn_timeout: Duration,
 	node_version: Option<String>,
 	security_status: SecurityStatus,
+	enable_pvf_logging: bool,
 ) -> QueueEvent {
 	use futures_timer::Delay;
 
@@ -649,6 +656,7 @@ async fn spawn_worker_task(
 			spawn_timeout,
 			node_version.as_deref(),
 			security_status.clone(),
+			enable_pvf_logging,
 		)
 		.await
 		{
@@ -717,6 +725,7 @@ pub fn start(
 	spawn_timeout: Duration,
 	node_version: Option<String>,
 	security_status: SecurityStatus,
+	enable_pvf_logging: bool,
 ) -> (mpsc::Sender<ToQueue>, mpsc::UnboundedReceiver<FromQueue>, impl Future<Output = ()>) {
 	let (to_queue_tx, to_queue_rx) = mpsc::channel(20);
 	let (from_queue_tx, from_queue_rx) = mpsc::unbounded();
@@ -731,6 +740,7 @@ pub fn start(
 		security_status,
 		to_queue_rx,
 		from_queue_tx,
+		enable_pvf_logging,
 	)
 	.run();
 	(to_queue_tx, from_queue_rx, run)
@@ -1093,6 +1103,7 @@ mod tests {
 			SecurityStatus::default(),
 			to_queue_rx,
 			from_queue_tx,
+			false,
 		);
 		let old_relay_parent = Hash::random();
 		let relevant_relay_parent = Hash::random();
