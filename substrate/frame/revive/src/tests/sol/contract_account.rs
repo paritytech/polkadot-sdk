@@ -1954,9 +1954,15 @@ fn ethereum_value_call_into_a_callee_that_reverts_takes_nothing_from_the_fee(
 /// calling frame is charged for it while the callee runs. `eth` runs the call in an Ethereum
 /// transaction with the gas the dry run estimates. A Substrate transaction runs once with each
 /// limit of the dry run, and the other limit as in the dry run.
-#[test_matrix([FixtureType::Solc, FixtureType::Resolc], [false, true], [false, true])]
+#[test_matrix(
+	[FixtureType::Solc, FixtureType::Resolc],
+	[Callee::Contract, Callee::DelegatedEoa, Callee::Precompile],
+	[false, true],
+	[false, true]
+)]
 fn dry_run_covers_a_value_call_whose_callee_reverts_or_takes_it(
 	fixture_type: FixtureType,
+	callee: Callee,
 	callee_reverts: bool,
 	eth: bool,
 ) {
@@ -1965,7 +1971,7 @@ fn dry_run_covers_a_value_call_whose_callee_reverts_or_takes_it(
 		fund_accounts();
 		let code = holder_code(fixture_type);
 		let Contract { addr: factory, .. } = deploy_factory(fixture_type, 1_000);
-		let ValueCallee { addr, account, reverts, takes_value } = Callee::Contract.set_up(code);
+		let ValueCallee { addr, account, reverts, takes_value } = callee.set_up(code);
 		let data =
 			run(vec![step(addr.0, VALUE, if callee_reverts { reverts } else { takes_value })]);
 
@@ -2214,6 +2220,59 @@ fn first_call_with_value_gives_a_precompile_the_references_of_a_contract(
 	});
 }
 
+/// The account of a pre-compile with a contract info can exist on sufficient references alone
+/// before the first call to the pre-compile. A value call from a contract then pays the ED once,
+/// and the ED counts against the deposit limit of the transaction. The frame of the pre-compile is
+/// charged for it, out of the part of the limit the calling frame passes on. `limit_covers_ed`
+/// sets the deposit limit to twice the ED, otherwise to one less than the ED: the call fails, and
+/// nothing is paid.
+#[test_matrix([FixtureType::Solc, FixtureType::Resolc], [false, true])]
+fn value_call_into_a_precompile_held_by_sufficients_pays_one_ed(
+	fixture_type: FixtureType,
+	limit_covers_ed: bool,
+) {
+	const VALUE: u128 = 7;
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let _ = holder_code(fixture_type);
+		let Contract { addr: factory, account_id: factory_account } =
+			deploy_factory(fixture_type, 1_000);
+		let precompile = H160(WithInfo::<Test>::MATCHER.base_address());
+		let account = account_of(&precompile);
+		System::inc_sufficients(&account);
+		let refs_before = Refs { providers: 0, consumers: 0, sufficients: 1 };
+		assert_eq!(refs(&account), refs_before);
+		let issuance_before = issuance();
+		let alice_before = get_balance(&ALICE);
+		let factory_before = get_balance(&factory_account);
+		let deposit_limit = if limit_covers_ed { 2 * ED } else { ED - 1 };
+
+		let result = builder::bare_call(factory)
+			.data(run(vec![step(precompile.0, VALUE, IWithInfo::dummyCall {}.abi_encode())]))
+			.transaction_limits(TransactionLimits::WeightAndDeposit {
+				weight_limit: WEIGHT_LIMIT,
+				deposit_limit,
+			})
+			.build();
+
+		assert_eq!(steps_succeeded(&result.result.unwrap()), vec![limit_covers_ed]);
+		assert_eq!(issuance(), issuance_before);
+		if limit_covers_ed {
+			assert_eq!(Balances::free_balance(&account), ED + VALUE);
+			assert_eq!(alice_before - get_balance(&ALICE), ED, "the origin paid one ED");
+			assert_eq!(result.storage_deposit, StorageDeposit::Charge(ED));
+			assert_eq!(factory_before - get_balance(&factory_account), VALUE);
+			assert_eq!(refs(&account), Refs { providers: 2, consumers: 1, sufficients: 1 });
+		} else {
+			assert_eq!(Balances::total_balance(&account), 0);
+			assert_eq!(get_balance(&ALICE), alice_before, "the origin paid nothing");
+			assert_eq!(result.storage_deposit, StorageDeposit::Charge(0));
+			assert_eq!(get_balance(&factory_account), factory_before);
+			assert_eq!(refs(&account), refs_before);
+		}
+	});
+}
+
 /// The ED of a contract account is free balance like any other, and another pallet can move it
 /// out of the account: here the balances pallet on behalf of the contract. The account deposit
 /// stays on hold, and the references of the pallet keep the account alive. Value sent to the
@@ -2373,6 +2432,56 @@ fn root_pays_the_ed_from_the_pallet_account_if_it_can(fixture_type: FixtureType)
 		assert_eq!(Balances::free_balance(&pallet_account), pallet_before - ED);
 		assert_eq!(factory_before - get_balance(&factory_account), VALUE);
 		assert_eq!(issuance(), issuance_before, "nothing is minted");
+	});
+}
+
+/// Under `Origin::Root` the pallet account pays the ED of a value call. A value call into a
+/// callee that reverts leaves the pallet account as it was. A value call into the same account
+/// that succeeds then pays one ED out of it.
+#[test_matrix(
+	[FixtureType::Solc, FixtureType::Resolc],
+	[Callee::Contract, Callee::DelegatedEoa, Callee::Precompile]
+)]
+fn root_value_call_into_a_callee_that_reverts_leaves_the_pallet_account_as_it_was(
+	fixture_type: FixtureType,
+	callee: Callee,
+) {
+	const VALUE: u128 = 7;
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let code = holder_code(fixture_type);
+		let Contract { addr: factory, account_id: factory_account } =
+			deploy_factory(fixture_type, 1_000);
+		let ValueCallee { addr, account, reverts, takes_value } = callee.set_up(code);
+		fund_pallet_account();
+		let pallet_account = Pallet::<Test>::account_id();
+		let pallet_before = Balances::total_balance(&pallet_account);
+		let refs_before = refs(&account);
+		let issuance_before = issuance();
+		let factory_before = get_balance(&factory_account);
+		let call_as_root = |data: Vec<u8>| {
+			builder::bare_call(factory).origin(RuntimeOrigin::root()).data(data).build()
+		};
+
+		let result = call_as_root(run(vec![step(addr.0, VALUE, reverts)]));
+
+		assert_eq!(steps_succeeded(&result.result.unwrap()), vec![false], "the callee reverts");
+		assert_eq!(Balances::total_balance(&pallet_account), pallet_before);
+		assert_eq!(Balances::total_balance(&account), 0, "the callee holds nothing");
+		assert!(!ed_transferred(&pallet_account, &account));
+		assert_eq!(result.storage_deposit, StorageDeposit::Charge(0));
+		assert_eq!(get_balance(&factory_account), factory_before);
+		assert_eq!(refs(&account), refs_before);
+		assert_eq!(issuance(), issuance_before);
+
+		let result = call_as_root(run(vec![step(addr.0, VALUE, takes_value)]));
+
+		assert_eq!(steps_succeeded(&result.result.unwrap()), vec![true]);
+		assert_eq!(pallet_before - Balances::total_balance(&pallet_account), ED);
+		assert!(ed_transferred(&pallet_account, &account));
+		assert_eq!(Balances::free_balance(&account), ED + VALUE);
+		assert_eq!(factory_before - get_balance(&factory_account), VALUE);
+		assert_eq!(issuance(), issuance_before);
 	});
 }
 
