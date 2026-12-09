@@ -902,12 +902,11 @@ impl PalletCmd {
 			}
 
 			if !self.no_storage_info {
-				let mut storage_per_prefix = HashMap::<Vec<u8>, Vec<BenchmarkResult>>::new();
 				let pov_mode =
 					pov_modes.get(&(pallet, benchmark.clone())).cloned().unwrap_or_default();
 
 				let comments = writer::process_storage_results(
-					&mut storage_per_prefix,
+					&mut Default::default(),
 					&batch.db_results,
 					storage_info,
 					&pov_mode,

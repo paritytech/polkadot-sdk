@@ -119,6 +119,82 @@ struct ComponentSlope {
 	error: u128,
 }
 
+/// The proof size samples of one benchmark, as collected by [`process_storage_results`].
+///
+/// The calculated proof size is the sum of the fitted `independent` contributions, plus the
+/// maximum of the fitted `recorded` ones. With `P` the recorded proof, `L` the `MaxEncodedLen`
+/// estimates and `H` the trie overhead of `Measured` prefixes, this results in `L` if all prefixes
+/// use `MaxEncodedLen`, in `P + H` if all use `Measured`, and in `P + H + L` for mixed modes.
+#[derive(Default, Debug)]
+pub(crate) struct ProofSizeSamples {
+	/// Per `MaxEncodedLen` storage prefix, its worst case proof size including trie overhead.
+	pub independent: HashMap<Vec<u8>, Vec<BenchmarkResult>>,
+	/// Per storage prefix that relies on the recorded proof size (`Measured`, or `Ignored` for
+	/// some but not all keys), the samples in which it was accessed. Their proof size is the
+	/// recorded proof size plus the trie overhead of all such prefixes accessed in the sample.
+	///
+	/// Fitting the recorded proof size together with the overhead keeps the fit of a single
+	/// `Measured` prefix as before. Keeping the samples per prefix retains a recorded proof size
+	/// that is only large in the samples where some prefix is accessed, which a fit over all
+	/// samples could smooth away.
+	///
+	/// The recorded proof size covers all prefixes accessed in a sample, including those using
+	/// `MaxEncodedLen`. With mixed modes, the actual size of `MaxEncodedLen` values is therefore
+	/// counted both in the recorded proof and in their worst case. This over-estimates, but avoids
+	/// missing the measured values when they are larger than the bounded ones.
+	pub recorded: HashMap<Vec<u8>, Vec<BenchmarkResult>>,
+	/// The same samples as in `recorded`, but with only the trie overhead of the prefix itself.
+	/// This is the per-prefix result of the previous maximum-based accounting. Fits are not
+	/// monotonic in their samples, so the fit of `recorded` can be lower than this one, e.g. when
+	/// another prefix is only accessed for small components. Including both in the maximum keeps
+	/// the result at least as large as before.
+	pub recorded_own: HashMap<Vec<u8>, Vec<BenchmarkResult>>,
+}
+
+/// Converts a proof size estimate to `u32`, capping it at `u32::MAX`. This only ever
+/// over-estimates, and such a proof would be far beyond any block limit anyway. Adds a warning
+/// comment once per `what`.
+fn capped_proof_size(
+	size: u64,
+	what: impl FnOnce() -> String,
+	warned: &mut HashSet<String>,
+	comments: &mut Vec<String>,
+) -> u32 {
+	u32::try_from(size).unwrap_or_else(|_| {
+		let what = what();
+		if warned.insert(what.clone()) {
+			comments.push(format!(
+				"WARNING: the proof size estimate of {what} exceeds `u32::MAX` and was capped"
+			));
+		}
+		u32::MAX
+	})
+}
+
+/// A fitted proof size: a base and a slope per component.
+#[derive(Default, Debug)]
+struct ProofSizeFit {
+	base: u128,
+	slopes: Vec<ComponentSlope>,
+}
+
+impl ProofSizeFit {
+	/// Combine the base, slopes and errors of `self` and `other` with `op`. A component missing on
+	/// one side counts as zero there.
+	fn combine(&mut self, other: ProofSizeFit, op: fn(u128, u128) -> u128) {
+		self.base = op(self.base, other.base);
+		for component in other.slopes {
+			match self.slopes.iter_mut().find(|c| c.name == component.name) {
+				Some(c) => {
+					c.slope = op(c.slope, component.slope);
+					c.error = op(c.error, component.error);
+				},
+				None => self.slopes.push(component),
+			}
+		}
+	}
+}
+
 // Small helper to create an `io::Error` from a string.
 fn io_error(s: &str) -> std::io::Error {
 	use std::io::{Error, ErrorKind};
@@ -306,12 +382,12 @@ fn get_benchmark_data(
 		});
 	used_recorded_proof_size.sort_by(|a, b| a.name.cmp(&b.name));
 
-	// We add additional comments showing which storage items were touched.
-	// We find the worst case proof size, and use that as the final proof size result.
-	let mut storage_per_prefix = HashMap::<Vec<u8>, Vec<BenchmarkResult>>::new();
+	// We add additional comments showing which storage items were touched, and collect the proof
+	// size samples from which the calculated proof size is derived.
+	let mut proof_samples = ProofSizeSamples::default();
 	let pov_mode = pov_modes.get(&(pallet.clone(), benchmark.clone())).cloned().unwrap_or_default();
 	let comments = process_storage_results(
-		&mut storage_per_prefix,
+		&mut proof_samples,
 		&batch.db_results,
 		storage_info,
 		&pov_mode,
@@ -322,52 +398,49 @@ fn get_benchmark_data(
 
 	// The samples touching a storage prefix need not cover every component, e.g. a key touched
 	// only at the component max. Components with a single value across them determine no slope.
-	for results in storage_per_prefix.values_mut() {
+	for results in proof_samples
+		.independent
+		.values_mut()
+		.chain(proof_samples.recorded.values_mut())
+		.chain(proof_samples.recorded_own.values_mut())
+	{
 		remove_constant_components(results);
 	}
 
-	let proof_size_per_components: Vec<_> = storage_per_prefix
-		.iter()
-		.map(|(prefix, results)| {
-			let proof_size = analysis_function(results, BenchmarkSelector::ProofSize)
-				.context(format!("benchmark '{pallet}::{benchmark}'"))
-				.map_err(|e| sc_cli::Error::Application(e.into()))?;
-			let slope = proof_size
-				.slopes
-				.into_iter()
-				.zip(proof_size.names.iter())
-				.zip(extract_errors(&proof_size.errors))
-				.map(|((slope, name), error)| ComponentSlope { name: name.clone(), slope, error })
-				.collect::<Vec<_>>();
-			Ok((prefix.clone(), slope, proof_size.base))
-		})
-		.collect::<Result<_, sc_cli::Error>>()?;
+	let fit = |results: &Vec<BenchmarkResult>| -> Result<ProofSizeFit, sc_cli::Error> {
+		let proof_size = analysis_function(results, BenchmarkSelector::ProofSize)
+			.context(format!("benchmark '{pallet}::{benchmark}'"))
+			.map_err(|e| sc_cli::Error::Application(e.into()))?;
+		let slopes = proof_size
+			.slopes
+			.into_iter()
+			.zip(proof_size.names.iter())
+			.zip(extract_errors(&proof_size.errors))
+			.map(|((slope, name), error)| ComponentSlope { name: name.clone(), slope, error })
+			.collect();
+		Ok(ProofSizeFit { base: proof_size.base, slopes })
+	};
 
-	let mut base_calculated_proof_size = 0;
-	// Sum up the proof sizes per component
-	for (_, slope, base) in proof_size_per_components.iter() {
-		base_calculated_proof_size = base_calculated_proof_size.max(*base);
-		for component in slope.iter() {
-			let mut found = false;
-			for used_component in used_calculated_proof_size.iter_mut() {
-				if used_component.name == component.name {
-					used_component.slope = used_component.slope.max(component.slope);
-					found = true;
-					break;
-				}
-			}
-			if !found && !component.slope.is_zero() {
-				if !used_components.contains(&&component.name) {
-					used_components.push(&component.name);
-				}
-				used_calculated_proof_size.push(ComponentSlope {
-					name: component.name.clone(),
-					slope: component.slope,
-					error: component.error,
-				});
-			}
-		}
+	// Each prefix's own contribution is fitted on the samples that touch it. These contributions
+	// come from distinct storage prefixes, so they add up.
+	let mut calculated_proof_size = ProofSizeFit::default();
+	for results in proof_samples.independent.values() {
+		calculated_proof_size.combine(fit(results)?, u128::saturating_add);
 	}
+	// All samples in `recorded` and `recorded_own` describe the same recorded proof of the whole
+	// benchmark, only restricted to the samples that touch the respective prefix. Adding them up
+	// would count the recorded proof once per prefix, see
+	// <https://github.com/paritytech/substrate/issues/13765>. So we take their maximum and count
+	// it once.
+	let mut recorded_proof_fit = ProofSizeFit::default();
+	for results in proof_samples.recorded.values().chain(proof_samples.recorded_own.values()) {
+		recorded_proof_fit.combine(fit(results)?, u128::max);
+	}
+	calculated_proof_size.combine(recorded_proof_fit, u128::saturating_add);
+
+	let base_calculated_proof_size = calculated_proof_size.base;
+	used_calculated_proof_size
+		.extend(calculated_proof_size.slopes.into_iter().filter(|c| !c.slope.is_zero()));
 	used_calculated_proof_size.sort_by(|a, b| a.name.cmp(&b.name));
 
 	// This puts a marker on any component which is entirely unused in the weight formula.
@@ -376,7 +449,8 @@ fn get_benchmark_data(
 		.iter()
 		.map(|(name, _)| -> Component {
 			let name_string = name.to_string();
-			let is_used = used_components.contains(&&name_string);
+			let is_used = used_components.contains(&&name_string) ||
+				used_calculated_proof_size.iter().any(|c| c.name == name_string);
 			Component { name: name_string, is_used }
 		})
 		.collect::<Vec<_>>();
@@ -549,9 +623,10 @@ pub(crate) fn write_results(
 /// from the pallets, and creates comments with information about the storage keys touched during
 /// each benchmark.
 ///
-/// It returns informational comments for human consumption.
+/// It fills `proof_samples` with the proof size samples per storage prefix, see
+/// [`ProofSizeSamples`]. It returns informational comments for human consumption.
 pub(crate) fn process_storage_results(
-	storage_per_prefix: &mut HashMap<Vec<u8>, Vec<BenchmarkResult>>,
+	proof_samples: &mut ProofSizeSamples,
 	results: &[BenchmarkResult],
 	storage_info: &[StorageInfo],
 	pov_modes: &HashMap<(String, String), PovEstimationMode>,
@@ -588,6 +663,8 @@ pub(crate) fn process_storage_results(
 	// This tracks the keys we already identified, so we only generate a single comment.
 	let mut identified_prefix = HashSet::<Vec<u8>>::new();
 	let mut identified_key = HashSet::<Vec<u8>>::new();
+	// The estimates that had to be capped.
+	let mut capped = HashSet::<String>::new();
 
 	// We don't warn about unused `pov_modes` keys: proactively setting a PoV mode for a storage
 	// item not accessed by every benchmark is legitimate, and truly unknown keys are already
@@ -596,6 +673,11 @@ pub(crate) fn process_storage_results(
 	// We have to iterate in reverse order to catch the largest values for read/write since the
 	// components start low and then increase and only the first value is used.
 	for result in results.iter().rev() {
+		// The prefixes of this sample relying on the recorded proof size with their own trie
+		// overhead, and the total trie overhead of all of them.
+		let mut recorded_prefixes = Vec::<(Vec<u8>, u64)>::new();
+		let mut recorded_overhead = 0u64;
+
 		for (key, reads, writes, whitelisted) in &result.keys {
 			// skip keys which are whitelisted
 			if *whitelisted {
@@ -607,7 +689,6 @@ pub(crate) fn process_storage_results(
 			let is_key_identified = identified_key.contains(key);
 			let is_prefix_identified = identified_prefix.contains(&prefix);
 
-			let mut prefix_result = result.clone();
 			let key_info = storage_info_map.get(&prefix);
 			let pallet_name = match key_info {
 				Some(k) => String::from_utf8(k.pallet_name.clone()).expect("encoded from string"),
@@ -638,26 +719,35 @@ pub(crate) fn process_storage_results(
 				panic!("The syntax currently does not allow to exclude single keys from a top-level `Ignored` pov-mode.");
 			}
 
-			let pov_overhead = single_read_pov_overhead(
+			let pov_overhead = u64::from(single_read_pov_overhead(
 				key_info.and_then(|i| i.max_values),
 				worst_case_map_values,
-			);
-
-			let used_pov_mode = match (override_pov_mode, max_size, default_pov_mode) {
+			));
+			let reads_u64 = u64::from(*reads);
+			// The additional trie layer overhead, once for every prefix that is read.
+			let trie_layers_overhead =
+				if *reads > 0 { 15 * 33 * u64::from(additional_trie_layers) } else { 0 };
+			let mode_key = (override_pov_mode, max_size, default_pov_mode);
+			// The overhead this prefix adds to the recorded proof size, if it relies on it.
+			let mut relies_on_recorded = |overhead: u64| {
+				match recorded_prefixes.iter_mut().find(|(p, _)| *p == prefix) {
+					Some((_, own)) => *own = own.saturating_add(overhead),
+					None => recorded_prefixes.push((prefix.clone(), overhead)),
+				}
+				recorded_overhead = recorded_overhead.saturating_add(overhead);
+			};
+			let (used_pov_mode, mel_proof_size) = match mode_key {
 				// All is ignored by default and no override:
-				(None, _, PovEstimationMode::Ignored)  => {
-					prefix_result.proof_size = 0;
-					PovEstimationMode::Ignored
-				},
+				(None, _, PovEstimationMode::Ignored)  => (PovEstimationMode::Ignored, None),
 				// Some is ignored by override, maybe all:
 				(Some(PovEstimationMode::Ignored), _, _) => {
-					// If this is applied to All keys, then we also remove the base weight and just set all to zero.
-					if is_all_ignored {
-						prefix_result.proof_size = 0;
-					} else {
-						// Otherwise we just don't *increase* `proof_size` for this key.
+					// The key adds no estimate of its own. If it is applied to all keys, then the
+					// result is zero. Otherwise the recorded proof size, which contains the
+					// measured size of this key, is still counted, with the additional trie layers.
+					if !is_all_ignored {
+						relies_on_recorded(trie_layers_overhead);
 					}
-					PovEstimationMode::Ignored
+					(PovEstimationMode::Ignored, None)
 				},
 				(Some(PovEstimationMode::Measured), _, _)|
 				(None, _, PovEstimationMode::Measured) |
@@ -665,23 +755,34 @@ pub(crate) fn process_storage_results(
 				(None, None, PovEstimationMode::MaxEncodedLen) => {
 					// We add the overhead for a single read each time. In a more advanced version
 					// we could take node re-using into account and over-estimate a bit less.
-					prefix_result.proof_size += pov_overhead * *reads;
-					PovEstimationMode::Measured
+					let overhead = pov_overhead.saturating_mul(reads_u64);
+					relies_on_recorded(overhead.saturating_add(trie_layers_overhead));
+					(PovEstimationMode::Measured, None)
 				},
 				(Some(PovEstimationMode::MaxEncodedLen), Some(max_size), _) |
 				(None, Some(max_size), PovEstimationMode::MaxEncodedLen) => {
-					prefix_result.proof_size = (pov_overhead + max_size) * *reads;
-					PovEstimationMode::MaxEncodedLen
+					let worst_case = pov_overhead.saturating_add(u64::from(max_size));
+					(PovEstimationMode::MaxEncodedLen, Some(worst_case.saturating_mul(reads_u64)))
 				},
 				(Some(PovEstimationMode::MaxEncodedLen), None, _) => {
 					panic!("Key does not have MEL bound but MEL PoV estimation mode was specified {:?}", &key);
 				},
 			};
-			// Add the additional trie layer overhead for every new prefix.
-			if *reads > 0 && !is_all_ignored {
-				prefix_result.proof_size += 15 * 33 * additional_trie_layers as u32;
+			if let Some(proof_size) = mel_proof_size {
+				let proof_size = capped_proof_size(
+					proof_size.saturating_add(trie_layers_overhead),
+					|| format!("`0x{}`", HexDisplay::from(&prefix)),
+					&mut capped,
+					&mut comments,
+				);
+				proof_samples.independent.entry(prefix.clone()).or_default().push(
+					BenchmarkResult {
+						components: result.components.clone(),
+						proof_size,
+						..Default::default()
+					},
+				);
 			}
-			storage_per_prefix.entry(prefix.clone()).or_default().push(prefix_result);
 
 			match (is_key_identified, is_prefix_identified) {
 				// We already did everything, move on...
@@ -764,6 +865,23 @@ pub(crate) fn process_storage_results(
 				}
 			}
 		}
+
+		let mut with_overhead = |overhead: u64| BenchmarkResult {
+			components: result.components.clone(),
+			proof_size: capped_proof_size(
+				u64::from(result.proof_size).saturating_add(overhead),
+				|| "the recorded proof".into(),
+				&mut capped,
+				&mut comments,
+			),
+			..Default::default()
+		};
+		for (prefix, own_overhead) in recorded_prefixes {
+			let sample = with_overhead(recorded_overhead);
+			proof_samples.recorded.entry(prefix.clone()).or_default().push(sample);
+			let sample = with_overhead(own_overhead);
+			proof_samples.recorded_own.entry(prefix).or_default().push(sample);
+		}
 	}
 
 	comments
@@ -799,7 +917,7 @@ fn worst_case_pov(
 			0
 		};
 
-		Some(trie_size + max_size)
+		Some(trie_size.saturating_add(max_size))
 	} else {
 		None
 	}
@@ -1282,13 +1400,698 @@ mod test {
 			mapped_results.get(&("scheduler".to_string(), "instance".to_string())).unwrap()[0]
 				.clone();
 
-		// The proof size is one read overhead plus one per `n`.
+		// One read overhead per read and `n` for `per_n`. The single `at_max` sample becomes a
+		// constant: the overhead of all six reads of that sample, from both prefixes.
 		let overhead = single_read_pov_overhead(None, 1_000_000) as u128;
-		assert_eq!(result.base_calculated_proof_size, overhead);
+		assert_eq!(result.base_calculated_proof_size, 6 * overhead);
 		assert_eq!(
 			result.component_calculated_proof_size,
 			vec![ComponentSlope { name: "n".to_string(), slope: overhead, error: 0 }]
 		);
+	}
+
+	/// Helpers for the proof size accounting tests below. All of them run the real
+	/// `map_results` on a `scheduler::first_benchmark`, with the same analysis choice for the
+	/// time and proof size analysis.
+	mod accounting {
+		use super::*;
+		use BenchmarkParameter::{m, n, s};
+
+		/// The trie overhead of a single read from a map with at most 16 values.
+		pub const OV16: u128 = 15 * 33;
+		/// The trie overhead of a single read from a map with the default `--map-size`.
+		pub const OV_DEFAULT: u128 = 5 * 15 * 33;
+
+		pub const ALL_ANALYSES: [AnalysisChoice; 3] =
+			[AnalysisChoice::MinSquares, AnalysisChoice::MedianSlopes, AnalysisChoice::Max];
+
+		/// The analysis function of `choice`, as used by `map_results`.
+		pub fn analysis_fn(
+			choice: &AnalysisChoice,
+		) -> fn(&Vec<BenchmarkResult>, BenchmarkSelector) -> Result<Analysis, anyhow::Error> {
+			match choice {
+				AnalysisChoice::MinSquares => Analysis::min_squares_iqr,
+				AnalysisChoice::MedianSlopes => Analysis::median_slopes,
+				AnalysisChoice::Max => Analysis::max,
+			}
+		}
+
+		/// A sample with the given components, recorded proof size and `(prefix, reads)` keys.
+		pub fn sample(
+			components: &[(BenchmarkParameter, u32)],
+			proof_size: u32,
+			keys: &[(&[u8], u32)],
+		) -> BenchmarkResult {
+			BenchmarkResult {
+				components: components.to_vec(),
+				extrinsic_time: 1_000 +
+					10 * components.iter().map(|(_, v)| *v as u128).sum::<u128>(),
+				reads: keys.iter().map(|(_, r)| *r).sum(),
+				writes: keys.len() as u32,
+				proof_size,
+				keys: keys.iter().map(|(k, r)| (k.to_vec(), *r, 0, false)).collect(),
+				..Default::default()
+			}
+		}
+
+		/// Samples over `s` in `0..5`, as produced by `f(s)`.
+		pub fn sweep(f: impl Fn(u32) -> (u32, Vec<(&'static [u8], u32)>)) -> Vec<BenchmarkResult> {
+			(0..5)
+				.map(|v| {
+					let (proof_size, keys) = f(v);
+					sample(&[(s, v)], proof_size, &keys)
+				})
+				.collect()
+		}
+
+		pub fn info(name: &[u8], max_values: Option<u32>, max_size: Option<u32>) -> StorageInfo {
+			StorageInfo {
+				pallet_name: b"scheduler".to_vec(),
+				storage_name: name.to_vec(),
+				prefix: name.to_vec(),
+				max_values,
+				max_size,
+			}
+		}
+
+		pub fn analyze(
+			results: Vec<BenchmarkResult>,
+			storage_info: &[StorageInfo],
+			overrides: &[(&str, &str, PovEstimationMode)],
+			default_pov_mode: PovEstimationMode,
+			analysis: &AnalysisChoice,
+			additional_trie_layers: u8,
+		) -> BenchmarkData {
+			let mut pov_modes = PovModesMap::new();
+			for (pallet, storage, mode) in overrides {
+				pov_modes
+					.entry(("scheduler".into(), "first_benchmark".into()))
+					.or_default()
+					.insert((pallet.to_string(), storage.to_string()), *mode);
+			}
+			let data = BenchmarkBatchSplitResults {
+				pallet: b"scheduler".to_vec(),
+				instance: b"instance".to_vec(),
+				benchmark: b"first_benchmark".to_vec(),
+				time_results: results.clone(),
+				db_results: results,
+			};
+			let mapped = map_results(
+				&[data],
+				storage_info,
+				&Default::default(),
+				pov_modes,
+				default_pov_mode,
+				analysis,
+				analysis,
+				1_000_000,
+				additional_trie_layers,
+			)
+			.unwrap();
+			mapped.get(&("scheduler".to_string(), "instance".to_string())).unwrap()[0].clone()
+		}
+
+		/// The calculated proof size as `(base, [(component, slope)])`.
+		pub fn proof(data: &BenchmarkData) -> (u128, Vec<(String, u128)>) {
+			(
+				data.base_calculated_proof_size,
+				data.component_calculated_proof_size
+					.iter()
+					.map(|c| (c.name.clone(), c.slope))
+					.collect(),
+			)
+		}
+
+		pub fn expect(base: u128, slopes: &[(&str, u128)]) -> (u128, Vec<(String, u128)>) {
+			(base, slopes.iter().map(|(name, slope)| (name.to_string(), *slope)).collect())
+		}
+
+		/// Two components swept separately, each with the other one at its maximum.
+		pub fn two_sweeps(
+			f: impl Fn(u32, u32) -> (u32, Vec<(&'static [u8], u32)>),
+		) -> Vec<BenchmarkResult> {
+			let mut results = Vec::new();
+			for v in 0..5 {
+				let (proof_size, keys) = f(v, 4);
+				results.push(sample(&[(n, v), (m, 4)], proof_size, &keys));
+			}
+			for v in 0..4 {
+				let (proof_size, keys) = f(4, v);
+				results.push(sample(&[(n, 4), (m, v)], proof_size, &keys));
+			}
+			results
+		}
+	}
+
+	/// The worst cases of `MaxEncodedLen` prefixes add up, for both the base and the slopes. The
+	/// previous maximum over prefixes kept only the largest one.
+	#[test]
+	fn pov_accounting_mel_prefixes_add_up() {
+		use accounting::*;
+		let storage_info = [info(b"small", None, Some(4096)), info(b"large", None, Some(8192))];
+		for analysis in &ALL_ANALYSES {
+			// One read from each prefix: 4096 + 2475 + 8192 + 2475 = 17238, not 10667.
+			let data = analyze(
+				sweep(|_| (0, vec![(b"small", 1), (b"large", 1)])),
+				&storage_info,
+				&[],
+				PovEstimationMode::MaxEncodedLen,
+				analysis,
+				0,
+			);
+			assert_eq!(proof(&data), expect(17238, &[]), "{analysis:?}");
+			assert_eq!(17238, 4096 + 8192 + 2 * OV_DEFAULT);
+
+			// `1 + s` reads from each prefix: the slopes add up as well.
+			let data = analyze(
+				sweep(|v| (0, vec![(b"small", 1 + v), (b"large", 1 + v)])),
+				&storage_info,
+				&[],
+				PovEstimationMode::MaxEncodedLen,
+				analysis,
+				0,
+			);
+			assert_eq!(proof(&data), expect(17238, &[("s", 17238)]), "{analysis:?}");
+		}
+	}
+
+	/// Five `Measured` prefixes count the recorded proof size once, including its slope, plus the
+	/// trie overhead of every prefix. Adding up the per-prefix results of the previous
+	/// implementation would count the recorded proof five times, see
+	/// <https://github.com/paritytech/substrate/issues/13765>.
+	#[test]
+	fn pov_accounting_measured_prefixes_count_recorded_proof_once() {
+		use accounting::*;
+		let prefixes: [&'static [u8]; 5] = [b"p1", b"p2", b"p3", b"p4", b"p5"];
+		let storage_info = prefixes.map(|p| info(p, Some(16), Some(100)));
+		for analysis in &ALL_ANALYSES {
+			let data = analyze(
+				sweep(|v| (1000 + 500 * v, prefixes.iter().map(|p| (*p, 1 + v)).collect())),
+				&storage_info,
+				&[],
+				PovEstimationMode::Measured,
+				analysis,
+				0,
+			);
+			assert_eq!(
+				proof(&data),
+				expect(1000 + 5 * OV16, &[("s", 500 + 5 * OV16)]),
+				"{analysis:?}"
+			);
+		}
+	}
+
+	/// A large measured payload with several bounded prefixes results in `P + H + L`. The previous
+	/// maximum drops the bounded prefixes, and adding up the previous per-prefix results counts
+	/// the payload twice.
+	#[test]
+	fn pov_accounting_mixed_modes() {
+		use accounting::*;
+		let storage_info = [
+			info(b"payload1", Some(16), None),
+			info(b"payload2", Some(16), None),
+			info(b"a", Some(16), Some(100)),
+			info(b"b", Some(16), Some(200)),
+		];
+		for analysis in &ALL_ANALYSES {
+			let data = analyze(
+				sweep(|v| {
+					(
+						100_000 + 10_000 * v,
+						vec![(b"payload1", 1), (b"payload2", 1), (b"a", 1), (b"b", v)],
+					)
+				}),
+				&storage_info,
+				&[],
+				PovEstimationMode::MaxEncodedLen,
+				analysis,
+				0,
+			);
+			// P = 100_000 + 10_000 * s, H = 2 * OV16, L = (OV16 + 100) + (OV16 + 200) * s.
+			assert_eq!(
+				proof(&data),
+				expect(100_000 + 2 * OV16 + OV16 + 100, &[("s", 10_000 + OV16 + 200)]),
+				"{analysis:?}"
+			);
+		}
+	}
+
+	/// A single `Measured` prefix is fitted together with the recorded proof, as before this
+	/// accounting: fitting `P` and `H` separately and adding them can be lower, since the median
+	/// and IQR based analyses are not additive.
+	#[test]
+	fn pov_accounting_single_measured_prefix_is_fitted_with_recorded_proof() {
+		use accounting::*;
+		let storage_info = [info(b"measured", Some(16), None)];
+		let reads = [0, 0, 0, 2, 2];
+		let recorded = [1000, 1000, 1000, 1000, 2000];
+		for analysis in &ALL_ANALYSES {
+			let data = analyze(
+				sweep(|v| (recorded[v as usize], vec![(b"measured", reads[v as usize])])),
+				&storage_info,
+				&[],
+				PovEstimationMode::MaxEncodedLen,
+				analysis,
+				2,
+			);
+			// The joint fit of `P + H`, with `H` the read overhead plus two trie layers.
+			let joint = sweep(|v| {
+				let r = reads[v as usize];
+				let layers = if r > 0 { 2 * 15 * 33 } else { 0 };
+				(recorded[v as usize] + r * OV16 as u32 + layers, vec![])
+			});
+			let analysis_fn = match analysis {
+				AnalysisChoice::MinSquares => Analysis::min_squares_iqr,
+				AnalysisChoice::MedianSlopes => Analysis::median_slopes,
+				AnalysisChoice::Max => Analysis::max,
+			};
+			let fit = analysis_fn(&joint, BenchmarkSelector::ProofSize).unwrap();
+			let slopes =
+				fit.slopes.iter().filter(|s| **s != 0).map(|s| ("s", *s)).collect::<Vec<_>>();
+			assert_eq!(proof(&data), expect(fit.base, &slopes), "{analysis:?}");
+		}
+	}
+
+	/// The result is never below the maximum-based accounting before: the fit of the recorded
+	/// proof plus the overhead of all `Measured` prefixes can be lower than the previous per-prefix
+	/// fit, since fits are not monotonic in their samples.
+	#[test]
+	fn pov_accounting_never_below_previous_maximum() {
+		use accounting::*;
+		let storage_info = [info(b"a", Some(16), None), info(b"b", Some(16), None)];
+		// Recorded proof sizes over `s` in `0..5` and the values of `s` touching `a` and `b`.
+		let cases: [([u32; 5], &[u32], &[u32]); 3] = [
+			([1000, 1000, 1000, 1000, 4000], &[1, 3, 4], &[0, 1]),
+			([1000, 1500, 2000, 2500, 5000], &[0, 1, 2, 3, 4], &[0, 1]),
+			([1000, 1000, 1000, 2000, 3000], &[2, 4], &[0, 1, 2, 3]),
+		];
+		let mut joint_alone_is_lower = false;
+		for (recorded, at_a, at_b) in cases {
+			let keys = |v: u32| {
+				let mut keys: Vec<(&'static [u8], u32)> = Vec::new();
+				if at_a.contains(&v) {
+					keys.push((b"a", 1));
+				}
+				if at_b.contains(&v) {
+					keys.push((b"b", 1));
+				}
+				keys
+			};
+			for analysis in &ALL_ANALYSES {
+				let data = analyze(
+					sweep(|v| (recorded[v as usize], keys(v))),
+					&storage_info,
+					&[],
+					PovEstimationMode::MaxEncodedLen,
+					analysis,
+					0,
+				);
+				let (base, slopes) = proof(&data);
+				let slope = slopes.first().map_or(0, |(_, slope)| *slope);
+				// Componentwise maximum over prefixes of the fit of `P + overhead` on the samples
+				// touching it, with the overhead of only that prefix (`own`) or of all (`joint`).
+				let fit_max = |overhead_of: &dyn Fn(u32) -> u32| {
+					[at_a, at_b]
+						.iter()
+						.map(|at| {
+							let samples = at
+								.iter()
+								.map(|v| {
+									let proof_size = recorded[*v as usize] + overhead_of(*v);
+									sample(&[(BenchmarkParameter::s, *v)], proof_size, &[])
+								})
+								.collect::<Vec<_>>();
+							let fit = analysis_fn(analysis)(&samples, BenchmarkSelector::ProofSize)
+								.unwrap();
+							(fit.base, fit.slopes[0])
+						})
+						.fold((0, 0), |(b, s), (fb, fs)| (b.max(fb), s.max(fs)))
+				};
+				let own = fit_max(&|_| OV16 as u32);
+				let joint = fit_max(&|v| OV16 as u32 * keys(v).len() as u32);
+				assert!(base >= own.0 && slope >= own.1, "{analysis:?}: {base} + {slope} * s");
+				assert_eq!((base, slope), (own.0.max(joint.0), own.1.max(joint.1)));
+				joint_alone_is_lower |= joint.0 < own.0 || joint.1 < own.1;
+			}
+		}
+		assert!(joint_alone_is_lower, "the cases cover a lower joint fit");
+	}
+
+	/// A `Measured` prefix touched only at the component maximum keeps the recorded proof of
+	/// that sample, even though fitting the recorded proof over all samples would smooth it away.
+	#[test]
+	fn pov_accounting_conditional_measured_prefix() {
+		use accounting::*;
+		let storage_info = [info(b"always", Some(16), Some(10)), info(b"rare", Some(16), None)];
+		for analysis in &ALL_ANALYSES {
+			let data = analyze(
+				sweep(|v| match v {
+					4 => (50_100, vec![(b"always", 1), (b"rare", 1)]),
+					_ => (100, vec![(b"always", 1)]),
+				}),
+				&storage_info,
+				&[],
+				PovEstimationMode::MaxEncodedLen,
+				analysis,
+				0,
+			);
+			// `always`: OV16 + 10, `rare`: OV16 and its recorded proof size of 50_100.
+			assert_eq!(proof(&data), expect(OV16 + 10 + OV16 + 50_100, &[]), "{analysis:?}");
+		}
+		// In contrast, fitting the recorded proof over all samples loses the spike.
+		let all = sweep(|v| (if v == 4 { 50_100 } else { 100 }, vec![]));
+		let fit = Analysis::median_slopes(&all, BenchmarkSelector::ProofSize).unwrap();
+		assert!(fit.base + fit.slopes[0] * 4 < 50_100);
+	}
+
+	/// The recorded proof is counted once even if the `Measured` prefixes relying on it are
+	/// touched in different samples: the largest fit is used. Since only one of them is accessed
+	/// per sample, their overheads do not add up either.
+	#[test]
+	fn pov_accounting_measured_prefixes_in_different_samples() {
+		use accounting::*;
+		let storage_info = [info(b"low", Some(16), None), info(b"high", Some(16), None)];
+		for analysis in &ALL_ANALYSES {
+			let data = analyze(
+				sweep(|v| match v {
+					0..=2 => (1000 * v, vec![(b"low", 1)]),
+					_ => (1000 * v, vec![(b"high", 1)]),
+				}),
+				&storage_info,
+				&[],
+				PovEstimationMode::MaxEncodedLen,
+				analysis,
+				0,
+			);
+			let (base, slopes) = proof(&data);
+			// Both fit `OV16 + 1000 * s`.
+			assert_eq!(slopes, expect(0, &[("s", 1000)]).1, "{analysis:?}");
+			assert_eq!(base, OV16, "{analysis:?}");
+		}
+	}
+
+	/// A prefix observed only at the component maximum is a constant cost.
+	#[test]
+	fn pov_accounting_prefix_observed_once() {
+		use accounting::*;
+		let storage_info =
+			[info(b"per_s", Some(16), Some(100)), info(b"at_max", Some(16), Some(1000))];
+		for analysis in &ALL_ANALYSES {
+			let data = analyze(
+				sweep(|v| match v {
+					4 => (0, vec![(b"per_s", v), (b"at_max", 1)]),
+					_ => (0, vec![(b"per_s", v)]),
+				}),
+				&storage_info,
+				&[],
+				PovEstimationMode::MaxEncodedLen,
+				analysis,
+				0,
+			);
+			assert_eq!(proof(&data), expect(OV16 + 1000, &[("s", OV16 + 100)]), "{analysis:?}");
+		}
+	}
+
+	/// The slopes of several prefixes add up per component, with multiple components.
+	#[test]
+	fn pov_accounting_multiple_components() {
+		use accounting::*;
+		let storage_info = [
+			info(b"a", Some(16), Some(100)),
+			info(b"b", Some(16), Some(200)),
+			info(b"c", Some(16), Some(50)),
+		];
+		for analysis in &ALL_ANALYSES {
+			let data = analyze(
+				two_sweeps(|n, m| (0, vec![(b"a", n), (b"b", m), (b"c", n)])),
+				&storage_info,
+				&[],
+				PovEstimationMode::MaxEncodedLen,
+				analysis,
+				0,
+			);
+			assert_eq!(
+				proof(&data),
+				expect(0, &[("m", OV16 + 200), ("n", OV16 + 100 + OV16 + 50)]),
+				"{analysis:?}"
+			);
+			assert!(data.components.iter().all(|c| c.is_used));
+		}
+	}
+
+	/// `reads` counts the distinct keys read per prefix. The benchmarking backend already counts
+	/// repeated reads of the same key once (see `get_read_and_written_keys` in `sc-client-db`), so
+	/// here one read is charged once and three distinct keys thrice, for both modes. The recorded
+	/// proof is still counted once.
+	#[test]
+	fn pov_accounting_distinct_keys_in_one_prefix() {
+		use accounting::*;
+		let storage_info = [info(b"mel", Some(16), Some(100)), info(b"measured", Some(16), None)];
+		for (reads, analysis) in
+			[1, 3].into_iter().flat_map(|r| ALL_ANALYSES.iter().map(move |a| (r, a)))
+		{
+			let data = analyze(
+				sweep(|_| (700, vec![(b"mel", reads), (b"measured", reads)])),
+				&storage_info,
+				&[],
+				PovEstimationMode::MaxEncodedLen,
+				analysis,
+				0,
+			);
+			let reads = reads as u128;
+			assert_eq!(
+				proof(&data),
+				expect(reads * (OV16 + 100) + 700 + reads * OV16, &[]),
+				"{analysis:?}"
+			);
+		}
+	}
+
+	/// A benchmark-wide `Ignored` results in zero, also with additional trie layers.
+	#[test]
+	fn pov_accounting_all_ignored_is_zero() {
+		use accounting::*;
+		let storage_info = [info(b"mel", Some(16), Some(100)), info(b"measured", Some(16), None)];
+		for analysis in &ALL_ANALYSES {
+			let data = analyze(
+				sweep(|v| (1000 + v, vec![(b"mel", 1 + v), (b"measured", 1)])),
+				&storage_info,
+				&[("ALL", "ALL", PovEstimationMode::Ignored)],
+				PovEstimationMode::MaxEncodedLen,
+				analysis,
+				3,
+			);
+			assert_eq!(proof(&data), expect(0, &[]), "{analysis:?}");
+		}
+	}
+
+	/// With `Ignored` as default mode, only the overridden prefixes count. Prefixes without an
+	/// override add neither an estimate nor the recorded proof.
+	#[test]
+	fn pov_accounting_default_ignored_with_overrides() {
+		use accounting::*;
+		let storage_info = [
+			info(b"mel", Some(16), Some(100)),
+			info(b"measured", Some(16), Some(100)),
+			info(b"other", Some(16), Some(100)),
+		];
+		let results =
+			|keys: Vec<(&'static [u8], u32)>| sweep(move |v| (1000 + 100 * v, keys.clone()));
+		for analysis in &ALL_ANALYSES {
+			// No override: nothing counts.
+			let data = analyze(
+				results(vec![(b"other", 1)]),
+				&storage_info,
+				&[],
+				PovEstimationMode::Ignored,
+				analysis,
+				2,
+			);
+			assert_eq!(proof(&data), expect(0, &[]), "{analysis:?}");
+
+			// A `MaxEncodedLen` override: only its estimate, with the trie layers.
+			let data = analyze(
+				results(vec![(b"mel", 1), (b"other", 1)]),
+				&storage_info,
+				&[("scheduler", "mel", PovEstimationMode::MaxEncodedLen)],
+				PovEstimationMode::Ignored,
+				analysis,
+				2,
+			);
+			assert_eq!(proof(&data), expect(OV16 + 100 + 2 * OV16, &[]), "{analysis:?}");
+
+			// Both overrides: `P + H + L`.
+			let data = analyze(
+				results(vec![(b"mel", 1), (b"measured", 1), (b"other", 1)]),
+				&storage_info,
+				&[
+					("scheduler", "mel", PovEstimationMode::MaxEncodedLen),
+					("scheduler", "measured", PovEstimationMode::Measured),
+				],
+				PovEstimationMode::Ignored,
+				analysis,
+				0,
+			);
+			assert_eq!(
+				proof(&data),
+				expect(1000 + OV16 + OV16 + 100, &[("s", 100)]),
+				"{analysis:?}"
+			);
+		}
+	}
+
+	/// A prefix ignored by override adds no estimate of its own, but as before the recorded proof,
+	/// which contains its measured size, still counts, with the additional trie layers.
+	#[test]
+	fn pov_accounting_partially_ignored() {
+		use accounting::*;
+		let storage_info = [info(b"mel", Some(16), Some(100)), info(b"ignored", Some(16), None)];
+		for analysis in &ALL_ANALYSES {
+			let data = analyze(
+				sweep(|v| (500 + 50 * v, vec![(b"mel", 1), (b"ignored", 1 + v)])),
+				&storage_info,
+				&[("scheduler", "ignored", PovEstimationMode::Ignored)],
+				PovEstimationMode::MaxEncodedLen,
+				analysis,
+				1,
+			);
+			// P, the `mel` estimate with one layer, and one layer for `ignored`.
+			let expected = expect(500 + (OV16 + 100 + OV16) + OV16, &[("s", 50)]);
+			assert_eq!(proof(&data), expected, "{analysis:?}");
+		}
+	}
+
+	/// Whitelisted keys are skipped. Prefixes without a MEL bound or without storage info fall
+	/// back to `Measured`, the latter with the default `--map-size` overhead.
+	#[test]
+	fn pov_accounting_whitelist_and_missing_metadata() {
+		use accounting::*;
+		let storage_info = [info(b"mel", Some(16), Some(100)), info(b"unbounded", Some(16), None)];
+		for analysis in &ALL_ANALYSES {
+			let mut results =
+				sweep(|v| (2000 + v, vec![(b"mel", 1), (b"unbounded", 1), (b"unknown", 1)]));
+			for result in results.iter_mut() {
+				result.keys.push((b"whitelisted".to_vec(), 100, 100, true));
+			}
+			let data =
+				analyze(results, &storage_info, &[], PovEstimationMode::MaxEncodedLen, analysis, 0);
+			assert_eq!(
+				proof(&data),
+				expect(OV16 + 100 + 2000 + OV16 + OV_DEFAULT, &[("s", 1)]),
+				"{analysis:?}"
+			);
+		}
+	}
+
+	/// Additional trie layers are added once per prefix that is read, independent of the number
+	/// of reads, and not for prefixes that are only written.
+	#[test]
+	fn pov_accounting_additional_trie_layers_per_read_prefix() {
+		use accounting::*;
+		let storage_info = [
+			info(b"a", Some(16), Some(100)),
+			info(b"b", Some(16), Some(100)),
+			info(b"written", Some(16), Some(100)),
+		];
+		let results = || sweep(|v| (0, vec![(b"a", 1 + v), (b"b", 1), (b"written", 0)]));
+		for analysis in &ALL_ANALYSES {
+			let without = analyze(
+				results(),
+				&storage_info,
+				&[],
+				PovEstimationMode::MaxEncodedLen,
+				analysis,
+				0,
+			);
+			let with = analyze(
+				results(),
+				&storage_info,
+				&[],
+				PovEstimationMode::MaxEncodedLen,
+				analysis,
+				3,
+			);
+			assert_eq!(
+				proof(&without),
+				expect(2 * (OV16 + 100), &[("s", OV16 + 100)]),
+				"{analysis:?}"
+			);
+			assert_eq!(
+				proof(&with),
+				expect(2 * (OV16 + 100) + 2 * 3 * 15 * 33, &[("s", OV16 + 100)]),
+				"{analysis:?}"
+			);
+		}
+	}
+
+	/// Estimates that do not fit into a `u32` are capped instead of overflowing, and the capped
+	/// contributions of several prefixes still add up.
+	#[test]
+	fn pov_accounting_arithmetic_boundaries() {
+		use accounting::*;
+		let huge = u32::MAX - 10;
+		let storage_info = [info(b"x", None, Some(huge)), info(b"y", None, Some(huge))];
+		for analysis in &ALL_ANALYSES {
+			let data = analyze(
+				sweep(|_| (u32::MAX, vec![(b"x", 3), (b"y", 1)])),
+				&storage_info,
+				&[],
+				PovEstimationMode::MaxEncodedLen,
+				analysis,
+				u8::MAX,
+			);
+			assert_eq!(proof(&data), expect(2 * u32::MAX as u128, &[]), "{analysis:?}");
+			assert!(data.comments.iter().any(|c| c.contains("was capped")));
+		}
+	}
+
+	/// The time, read, write and recorded proof size analysis does not depend on the proof size
+	/// accounting.
+	#[test]
+	fn pov_accounting_leaves_other_analysis_unchanged() {
+		use accounting::*;
+		let storage_info = [info(b"mel", Some(16), Some(100)), info(b"measured", Some(16), None)];
+		let results = sweep(|v| (300 + 7 * v, vec![(b"mel", 1 + 2 * v), (b"measured", 1)]));
+		for analysis in &ALL_ANALYSES {
+			let analysis_fn = match analysis {
+				AnalysisChoice::MinSquares => Analysis::min_squares_iqr,
+				AnalysisChoice::MedianSlopes => Analysis::median_slopes,
+				AnalysisChoice::Max => Analysis::max,
+			};
+			let time = analysis_fn(&results, BenchmarkSelector::ExtrinsicTime).unwrap();
+			let reads = analysis_fn(&results, BenchmarkSelector::Reads).unwrap();
+			let writes = analysis_fn(&results, BenchmarkSelector::Writes).unwrap();
+			// The recorded proof size uses the PoV analysis, the same choice here.
+			let recorded = analysis_fn(&results, BenchmarkSelector::ProofSize).unwrap();
+			let modes = [
+				PovEstimationMode::MaxEncodedLen,
+				PovEstimationMode::Measured,
+				PovEstimationMode::Ignored,
+			];
+			for mode in modes {
+				let data = analyze(results.clone(), &storage_info, &[], mode, analysis, 2);
+				assert_eq!(data.base_weight, time.base);
+				assert_eq!(
+					data.component_weight.iter().map(|c| c.slope).collect::<Vec<_>>(),
+					time.slopes
+				);
+				assert_eq!(data.base_reads, reads.base);
+				assert_eq!(
+					data.component_reads.iter().map(|c| c.slope).collect::<Vec<_>>(),
+					reads.slopes
+				);
+				assert_eq!(data.base_writes, writes.base);
+				assert_eq!(
+					data.component_writes.iter().map(|c| c.slope).collect::<Vec<_>>(),
+					writes.slopes.iter().copied().filter(|s| *s != 0).collect::<Vec<_>>()
+				);
+				assert_eq!(data.base_recorded_proof_size, recorded.base);
+				assert_eq!(
+					data.component_recorded_proof_size.iter().map(|c| c.slope).collect::<Vec<_>>(),
+					recorded.slopes.iter().copied().filter(|s| *s != 0).collect::<Vec<_>>()
+				);
+			}
+		}
 	}
 
 	#[test]
