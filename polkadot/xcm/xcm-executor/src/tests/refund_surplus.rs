@@ -135,7 +135,7 @@ fn surplus_accrued_after_explicit_refund_is_charged_at_the_end() {
 }
 
 #[test]
-fn implicit_refund_is_charged_per_dimension() {
+fn implicit_refund_is_charged_in_every_dimension() {
 	let mut vm = executor_with_leftover_fees();
 	vm.set_total_surplus(Weight::from_parts(6, 3));
 
@@ -146,6 +146,54 @@ fn implicit_refund_is_charged_per_dimension() {
 	// of `Here`.
 	assert_eq!(outcome.weight_used(), Weight::from_parts(6, 9));
 	assert_eq!(asset_list(TRAPPED_ASSETS), [(Here, 8u128).into()]);
+}
+
+/// Ends a message with `surplus`, which covers the `(2, 2)` of a `RefundSurplus` in only one
+/// dimension, and checks that nothing is refunded and nothing is charged.
+fn assert_implicit_refund_is_skipped(surplus: Weight) {
+	let mut vm = executor_with_leftover_fees();
+	vm.set_total_surplus(surplus);
+
+	let xcm_weight = Weight::from_parts(10, 10);
+	let outcome = vm.bench_post_process(xcm_weight);
+	assert!(matches!(outcome, Outcome::Complete { .. }));
+
+	// The refund work would not be paid for in one dimension: only the leftover fees of `6` are
+	// trapped.
+	assert_eq!(outcome.weight_used(), xcm_weight.saturating_sub(surplus));
+	assert_eq!(asset_list(TRAPPED_ASSETS), [(Here, 6u128).into()]);
+}
+
+#[test]
+fn implicit_refund_is_skipped_when_the_surplus_does_not_cover_its_proof_size() {
+	assert_implicit_refund_is_skipped(Weight::from_parts(6, 1));
+}
+
+#[test]
+fn implicit_refund_is_skipped_when_the_surplus_does_not_cover_its_ref_time() {
+	assert_implicit_refund_is_skipped(Weight::from_parts(1, 6));
+}
+
+#[test]
+fn implicit_refund_is_charged_when_a_paid_trader_refunds_nothing() {
+	let mut vm = executor_with_leftover_fees();
+	vm.set_total_surplus(Weight::from_parts(2, 2));
+
+	// The trader refunds the whole `(2, 2)` it was paid for and has nothing left.
+	assert!(vm.bench_process(Xcm(vec![RefundSurplus])).is_ok());
+	assert_eq!(vm.total_refunded(), &Weight::from_parts(2, 2));
+
+	// More surplus after the explicit refund, e.g. from an error handler that never ran.
+	vm.set_total_surplus(Weight::from_parts(5, 5));
+
+	let outcome = vm.bench_post_process(Weight::from_parts(10, 10));
+	assert!(matches!(outcome, Outcome::Complete { .. }));
+
+	// `(3, 3)` is left to refund. The trader is asked for `(1, 1)` and refunds nothing, but the
+	// `(2, 2)` of asking it is still charged. Holding has the refund of `4` and the leftover fees
+	// of `6`.
+	assert_eq!(outcome.weight_used(), Weight::from_parts(7, 7));
+	assert_eq!(asset_list(TRAPPED_ASSETS), [(Here, 10u128).into()]);
 }
 
 #[test]

@@ -560,16 +560,23 @@ impl<Config: config::Config> XcmExecutor<Config> {
 		Ok(())
 	}
 
-	/// Refund any unused weight. At the end of the message, `charge` is kept out of the refund and
-	/// counted as used, but only when the trader refunds something.
+	/// Refund any unused weight.
+	///
+	/// At the end of the message, `charge` is kept out of the refund and counted as used whenever
+	/// a trader that was paid is asked for the refund, even if it then refunds nothing: it may have
+	/// done the work regardless, e.g. a swap that failed. The refund is skipped when the surplus
+	/// doesn't cover `charge` in every weight dimension.
 	fn refund_surplus(&mut self, point: RefundPoint) -> Result<(), XcmError> {
 		let current_surplus = self.total_surplus.saturating_sub(self.total_refunded);
 		let charge = match point {
 			RefundPoint::Instruction => Weight::zero(),
 			RefundPoint::End { charge } => charge,
 		};
-		let charged = charge.min(current_surplus);
-		let refundable = current_surplus.saturating_sub(charged);
+		let refundable = if charge.all_lte(current_surplus) {
+			current_surplus.saturating_sub(charge)
+		} else {
+			Weight::zero()
+		};
 		tracing::trace!(
 			target: "xcm::refund_surplus",
 			total_surplus = ?self.total_surplus,
@@ -578,19 +585,23 @@ impl<Config: config::Config> XcmExecutor<Config> {
 			?refundable,
 			"Refunding surplus",
 		);
+		// A trader that was never paid has nothing to refund.
+		let trader_paid = self.already_paid_fees || self.asset_used_in_buy_execution.is_some();
 		// Mid-message, holding at capacity might not take the refund or the leftover `fees`, and a
 		// refund would then have to be bought back or trapped, so both are left to the end of the
 		// message. There holding takes them regardless, as holding is trapped right after.
 		if point == RefundPoint::Instruction {
-			// A trader that was never paid has nothing to refund.
-			let trader_paid = self.already_paid_fees || self.asset_used_in_buy_execution.is_some();
 			let refund_len = usize::from(trader_paid && refundable.any_gt(Weight::zero()));
 			self.ensure_can_subsume_assets(refund_len + self.fees.len())?;
 		}
 		if refundable.any_gt(Weight::zero()) {
-			if let Some(refund) = self.trader.refund_weight(refundable, &self.context) {
+			let refund = self.trader.refund_weight(refundable, &self.context);
+			// The work of a paid trader is charged whether or not it refunds anything.
+			if refund.is_some() || trader_paid {
+				self.total_surplus.saturating_reduce(charge);
+			}
+			if let Some(refund) = refund {
 				self.total_refunded.saturating_accrue(refundable);
-				self.total_surplus.saturating_reduce(charged);
 				self.holding.subsume_assets(refund);
 			}
 		}
