@@ -6,9 +6,8 @@ doc:
     from the new `cumulus-primitives-spec-messaging-protocol`. Queue origins, commitments and lift
     verification remain in `cumulus-primitives-spec-messaging`.
 
-    Lift verification requires each stream's intervals in a bundle to be contiguous and every
-    `RequiresLift::advances` to be empty; the field stays for the encoding. `stitch` takes only the
-    intervals, `LiftError::MissingAdvance` and `MmrExtensionProof::encoded_len_for` are removed.
+    Inclusion requires contiguous intervals and an empty `RequiresLift::advances`.
+    The low-level `stitch` function still verifies a forward proof for each gap.
 
     Channels follow the single-use lanes of the inclusion tier design: a lane carries data and
     ends with one `Close`, and the receiver's `Register` reports `Open`, `Closing` or `Closed`.
