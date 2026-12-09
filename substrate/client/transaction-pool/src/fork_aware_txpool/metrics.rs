@@ -85,6 +85,8 @@ pub struct Metrics {
 	pub non_cloned_views: Counter<U64>,
 	/// Histograms to track the timing distribution of individual transaction pool events.
 	pub events_histograms: EventsHistograms,
+	/// Total number of transactions tracked for event timings.
+	pub events_tracked_txs: Gauge<U64>,
 }
 
 /// Represents a collection of histogram timings for different transaction statuses.
@@ -444,6 +446,13 @@ impl MetricsRegistrant for Metrics {
 				registry,
 			)?,
 			events_histograms: EventsHistograms::register(registry)?,
+			events_tracked_txs: register(
+				Gauge::new(
+					"substrate_sub_txpool_events_tracked_txs",
+					"Number of transactions tracked for event timings.",
+				)?,
+				registry,
+			)?,
 		}))
 	}
 }
@@ -656,6 +665,9 @@ where
 					return; // ?
 				},
 			};
+			metrics.report(|metrics| {
+				metrics.events_tracked_txs.set(submitted_timestamp_map.len() as u64)
+			});
 		}
 	}
 
