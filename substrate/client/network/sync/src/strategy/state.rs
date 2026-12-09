@@ -438,7 +438,7 @@ mod test {
 	use codec::Decode;
 	use sc_block_builder::BlockBuilderBuilder;
 	use sc_client_api::partial_state::{PartialStateTarget, ResumablePartialState};
-	use sc_consensus::{ImportedAux, ImportedState};
+	use sc_consensus::ImportedAux;
 	use sp_core::H256;
 	use sp_runtime::traits::Zero;
 	use substrate_test_runtime_client::{
@@ -890,7 +890,7 @@ mod test {
 			allow_missing_state: true,
 			import_existing: true,
 			skip_execution: true,
-			state: Some(ImportedState),
+			state_synced: true,
 		};
 
 		// Prepare `StateSync`
@@ -955,7 +955,7 @@ mod test {
 		assert!(matches!(
 			actions.as_slice(),
 			[SyncingAction::ImportBlocks { blocks, .. }]
-				if blocks.len() == 1 && blocks[0].hash == target_hash && blocks[0].state.is_some()
+				if blocks.len() == 1 && blocks[0].hash == target_hash && blocks[0].state_synced
 		));
 		assert_eq!(state_strategy.actions(&network_handle).count(), 0, "no request, one import");
 

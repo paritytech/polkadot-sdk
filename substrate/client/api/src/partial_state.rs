@@ -57,8 +57,8 @@ pub struct ResumablePartialState<Block: BlockT> {
 /// Writes the verified state of a block that is being state-synced, one chunk at a time.
 ///
 /// `begin_partial_state` records the target, `import_partial_state` writes one chunk per state
-/// response, and importing the target block with `ImportedState` ends the sync: the client checks
-/// that the state is complete ([`PartialStateStore::check_complete`]) and marks the block's
+/// response, and importing the target block with `StorageChanges::Import` ends the sync: the client
+/// checks that the state is complete ([`PartialStateStore::check_complete`]) and marks the block's
 /// import operation as carrying it
 /// ([`BlockImportOperation::mark_state_synced`](crate::backend::BlockImportOperation::mark_state_synced)).
 /// Until then `state_at` cannot see the nodes. A chunk is the nodes of one verified range proof

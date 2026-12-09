@@ -29,7 +29,7 @@ use sc_client_api::{
 	partial_state::{PartialStateTarget, ResumablePartialState, StateSyncChunkFor},
 	CompactProof, PartialStateImport, ProofProvider,
 };
-use sc_consensus::{ImportedState, IncomingBlock};
+use sc_consensus::IncomingBlock;
 use smallvec::SmallVec;
 use sp_runtime::{
 	traits::{Block as BlockT, Header, NumberFor},
@@ -175,7 +175,7 @@ impl<B: BlockT> StateSyncMetadata<B> {
 			allow_missing_state: true,
 			import_existing: true,
 			skip_execution: true,
-			state: Some(ImportedState),
+			state_synced: true,
 		}
 	}
 
@@ -558,7 +558,7 @@ mod tests {
 			ImportResult::Import(block) => {
 				assert_eq!(block.hash, header.hash());
 				assert_eq!(block.header, Some(header.clone()));
-				assert!(block.state.is_some() && block.import_existing && block.skip_execution);
+				assert!(block.state_synced && block.import_existing && block.skip_execution);
 				assert!(block.allow_missing_state);
 			},
 			_ => panic!("expected the target block import"),

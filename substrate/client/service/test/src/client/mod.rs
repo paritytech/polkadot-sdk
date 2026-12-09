@@ -29,7 +29,7 @@ use sc_client_api::{
 use sc_client_db::{Backend, BlocksPruning, DatabaseSettings, DatabaseSource, PruningMode};
 use sc_consensus::{
 	BlockCheckParams, BlockImport, BlockImportParams, ForkChoiceStrategy, ImportResult,
-	ImportedState, StateAction, StorageChanges,
+	StateAction, StorageChanges,
 };
 use sc_executor::WasmExecutor;
 use sc_service::client::{new_with_backend, Client, LocalCallExecutor};
@@ -2473,7 +2473,7 @@ fn forged_body_is_rejected_when_execution_is_skipped() {
 }
 
 /// Warp/state sync writes the state of the target block to the database first, then imports
-/// the block with the `ImportedState` marker.
+/// the block with `StorageChanges::Import`.
 #[test]
 fn forged_body_is_rejected_when_importing_state() {
 	assert_forged_body_rejected_without_execution(|remote, header, built| {
@@ -2504,7 +2504,7 @@ fn forged_body_is_rejected_when_importing_state() {
 			})
 			.unwrap();
 
-		(client, StateAction::ApplyChanges(StorageChanges::Import(ImportedState)))
+		(client, StateAction::ApplyChanges(StorageChanges::Import))
 	});
 }
 

@@ -415,7 +415,7 @@ where
 					skip_execution: true,
 					// Shouldn't already exist in the database.
 					import_existing: false,
-					state: None,
+					state_synced: false,
 				}
 			};
 
@@ -1379,7 +1379,7 @@ pub(crate) mod test {
 				allow_missing_state: true,
 				skip_execution: true,
 				import_existing: false,
-				state: None,
+				state_synced: false,
 			}
 		);
 		assert!(matches!(warp_sync.phase, Phase::WarpProof { .. }));
@@ -1498,7 +1498,7 @@ pub(crate) mod test {
 				allow_missing_state: true,
 				skip_execution: true,
 				import_existing: false,
-				state: None,
+				state_synced: false,
 			}
 		);
 		assert!(matches!(&warp_sync.phase, Phase::TargetBlock(header) if *header == target_header));

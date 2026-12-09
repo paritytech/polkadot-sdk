@@ -1493,7 +1493,7 @@ where
 										// store bodies if gap sync requested them.
 										import_existing: true,
 										skip_execution: true,
-										state: None,
+										state_synced: false,
 									}
 								})
 								.collect();
@@ -1542,7 +1542,7 @@ where
 									allow_missing_state: true,
 									import_existing: self.import_existing,
 									skip_execution: self.skip_execution(),
-									state: None,
+									state_synced: false,
 								}
 							})
 							.collect()
@@ -1683,7 +1683,7 @@ where
 							allow_missing_state: true,
 							import_existing: false,
 							skip_execution: true,
-							state: None,
+							state_synced: false,
 						}
 					})
 					.collect()
@@ -2065,7 +2065,7 @@ where
 					allow_missing_state: true,
 					import_existing: self.import_existing,
 					skip_execution: self.skip_execution(),
-					state: None,
+					state_synced: false,
 				}
 			})
 			.collect()

@@ -123,21 +123,9 @@ pub struct BlockCheckParams<Block: BlockT> {
 pub enum StorageChanges<Block: BlockT> {
 	/// Changes coming from block execution.
 	Changes(sp_state_machine::StorageChanges<HashingFor<Block>>),
-	/// The state was written to the database by state sync before the block.
-	Import(ImportedState),
+	/// State sync already wrote the state to the database, chunk by chunk, before the block.
+	Import,
 }
-
-/// Marker for a block whose state was already written to the database by state sync.
-///
-/// The state was written chunk by chunk, before the block itself. Importing the block executes
-/// nothing: the client checks that the state is complete and marks it present
-/// (`PartialStateStore::check_complete` and `BlockImportOperation::mark_state_synced` in
-/// `sc_client_api`).
-///
-/// It once carried the downloaded key-values; now it only keeps the shape of `StorageChanges` and
-/// `IncomingBlock`, which still tell a state-synced block apart.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ImportedState;
 
 /// Defines how a new state is computed for a given imported block.
 pub enum StateAction<Block: BlockT> {
@@ -344,7 +332,7 @@ impl<Block: BlockT> BlockImportParams<Block> {
 
 	/// Check if this block contains state import action
 	pub fn with_state(&self) -> bool {
-		matches!(self.state_action, StateAction::ApplyChanges(StorageChanges::Import(_)))
+		matches!(self.state_action, StateAction::ApplyChanges(StorageChanges::Import))
 	}
 }
 

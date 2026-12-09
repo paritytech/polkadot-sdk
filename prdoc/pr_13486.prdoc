@@ -26,8 +26,9 @@ doc:
     resumes the download, and the backend discards one that never completed. A warp sync that
     starts over calls `abandon_partial_state` first, so no restart resumes the old target. Each
     node position is written exactly once, as parity-db's reference counting needs. The target
-    block imports with the `ImportedState` marker, now a unit struct, and
-    `BlockImportOperation::mark_state_synced`.
+    block imports with `StorageChanges::Import`, now a unit variant, and
+    `BlockImportOperation::mark_state_synced`. `sc_consensus::ImportedState` is removed, and
+    `IncomingBlock::state` becomes the `state_synced` flag.
     `SyncMode::LightState` loses `skip_proofs`, `ProofProvider::verify_range_proof` also returns
     the decoded trie nodes, and the syncing strategies require `PartialStateImport` of the client.
     Supersedes #9247.
@@ -56,3 +57,5 @@ crates:
   bump: major
 - name: cumulus-client-service
   bump: major
+- name: cumulus-client-pov-recovery
+  bump: patch

@@ -48,8 +48,7 @@ use sc_client_api::{
 	UsageProvider,
 };
 use sc_consensus::{
-	BlockCheckParams, BlockImportParams, ForkChoiceStrategy, ImportResult, ImportedState,
-	StateAction,
+	BlockCheckParams, BlockImportParams, ForkChoiceStrategy, ImportResult, StateAction,
 };
 use sc_executor::RuntimeVersion;
 use sc_telemetry::{telemetry, TelemetryHandle, SUBSTRATE_INFO};
@@ -655,7 +654,7 @@ where
 
 				Some((main_sc, child_sc))
 			},
-			Some(sc_consensus::StorageChanges::Import(ImportedState)) => {
+			Some(sc_consensus::StorageChanges::Import) => {
 				let state_root = *import_headers.post().state_root();
 				partial_state_store(&*self.backend)?.check_complete(state_root)?;
 				operation.op.mark_state_synced()?;

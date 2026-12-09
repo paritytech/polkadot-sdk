@@ -28,7 +28,7 @@ use rstest::rstest;
 use sc_block_builder::BlockBuilderBuilder;
 use sc_client_api::partial_state::{PartialStateTarget, StateSyncChunkFor};
 use sc_consensus::{
-	BlockImport, BlockImportParams, ForkChoiceStrategy, ImportedState, StateAction, StorageChanges,
+	BlockImport, BlockImportParams, ForkChoiceStrategy, StateAction, StorageChanges,
 };
 use sc_network::RequestFailure;
 use sc_network_common::sync::message::{BlockAnnounce, BlockData, BlockState, FromBlock};
@@ -1778,7 +1778,7 @@ fn state_sync_is_not_attempted_over_an_existing_state() {
 	// The state lands as the import of a state sync target lands it.
 	record_complete_state(&remote, &client, &header).unwrap();
 	let mut params = BlockImportParams::new(BlockOrigin::NetworkInitialSync, header);
-	params.state_action = StateAction::ApplyChanges(StorageChanges::Import(ImportedState));
+	params.state_action = StateAction::ApplyChanges(StorageChanges::Import);
 	params.import_existing = true;
 	params.finalized = true;
 	params.fork_choice = Some(ForkChoiceStrategy::LongestChain);
@@ -1810,7 +1810,7 @@ fn complete_recorded_state_sync_imports_the_target_and_restarts_in_full_mode() {
 	assert!(matches!(
 		actions.as_slice(),
 		[SyncingAction::ImportBlocks { blocks, .. }]
-			if blocks.len() == 1 && blocks[0].hash == block.hash() && blocks[0].state.is_some()
+			if blocks.len() == 1 && blocks[0].hash == block.hash() && blocks[0].state_synced
 	));
 	assert!(sync.state_sync.is_some(), "the strategy waits for the import");
 	assert!(sync.state_request().is_none(), "nothing is left to download");
