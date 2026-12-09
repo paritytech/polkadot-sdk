@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796844067777,
+  "lastUpdate": 1796849839048,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "jfanatiker@gmx.at",
-            "name": "eskimor",
-            "username": "eskimor"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "104e66f7114ea3322187b4b93255bb9f3f4d5005",
-          "message": "Deterministic simulation based testing for subsystems (#12007)\n\nIdeally tests should not describe implementation details, but only\nexpected actual output, vs input. This is an attempt for achieving this\nfor our subsystem tests, starting with the collator protocol - where we\nhave 2 implementations. For behavior that has not changed, the tests for\nboth legacy and experimental should be the same.\n\nThis is useful in general, but also becomes more and more important to\nbetter verify AI code.",
-          "timestamp": "2026-06-09T11:50:53Z",
-          "tree_id": "fa80c7e6ebe6dcf8b9fdbbf0815b195ff780099b",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/104e66f7114ea3322187b4b93255bb9f3f4d5005"
-        },
-        "date": 1781021632167,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.0024997277400000003,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009292175479999987,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.01030116960999999,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-distribution",
             "value": 0.009842086769999984,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "eresav@me.com",
+            "name": "Andrei Eres",
+            "username": "AndreiEres"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "7854ac6e6e755233a9a11bf9da27c59b7332d90a",
+          "message": "statement-store: add the set reconciliation messages to statement/staging (#13984)\n\nStatement/staging now carries the three messages of set reconciliation.\nA request carries an id that grows within a connection. An announce\ncarries its own id, the id of the request, and up to 4096 short hashes,\neach the first 12 bytes of a statement hash, and an announce without\nhashes is the last one. An answer carries the id of the announce and one\nbit for each announced hash, and a set bit asks for the body. The node\ndecodes the messages from a staging peer and drops them, and reports a\npeer that sends one on an older protocol. Nothing sends them yet.\n\nCloses https://github.com/paritytech/polkadot-sdk/issues/13981\n\n## Why\n\nA peer that does not know a message fails to decode it and reports the\nsender, so a node may send these messages only to a peer that\nunderstands them. They are still expected to change, so they live on\nstatement/staging from\nhttps://github.com/paritytech/polkadot-sdk/pull/14101 and leave\nstatement/3 stable. The final announce and the request exist from the\nstart, so that the PR that sends them changes no bytes.\n\n## Integration\n\nA node without the staging flag does not change.\n\n---------\n\nCo-authored-by: Adel Prokurov <adel.prokurov@parity.io>",
+          "timestamp": "2026-12-09T17:19:53Z",
+          "tree_id": "becc916be4f1f3e167b6bef6a73af190191cd329",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/7854ac6e6e755233a9a11bf9da27c59b7332d90a"
+        },
+        "date": 1796849797396,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.01046261343,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009909056699999991,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.0025362077,
             "unit": "seconds"
           }
         ]
