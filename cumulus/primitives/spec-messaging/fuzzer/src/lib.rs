@@ -269,10 +269,12 @@ impl Oracle {
 				self.check_extension(&self.frontiers[k as usize % (N + 1)], &proof)
 			},
 			1 => {
-				let Ok(intervals) = <Vec<Interval>>::decode(input) else {
+				let Ok((intervals, advances)) =
+					<(Vec<Interval>, Vec<MmrExtensionProof>)>::decode(input)
+				else {
 					return Outcome::Skipped;
 				};
-				match stitch(&intervals) {
+				match stitch(&intervals, &advances) {
 					Ok(endpoint) => {
 						assert_eq!(
 							Some(&endpoint),

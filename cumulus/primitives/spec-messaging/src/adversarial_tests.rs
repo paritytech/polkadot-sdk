@@ -176,5 +176,7 @@ fn range_read_cannot_be_relabelled_to_a_lower_position() {
 
 	let read = Interval { start: claimed.root(), end: relabelled };
 	let next = Interval { start: genuine.root(), end: frontier_at(&all, G + 3) };
-	assert_eq!(stitch(&[read, next]), Err(LiftError::BrokenChain));
+	assert_eq!(stitch(&[read.clone(), next.clone()], &[]), Err(LiftError::MissingAdvance));
+	let advance = extension(&all, 24, G + 2);
+	assert_eq!(stitch(&[read, next], &[advance]), Err(LiftError::BrokenChain));
 }
