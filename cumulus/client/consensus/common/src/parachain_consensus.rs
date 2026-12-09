@@ -119,14 +119,15 @@ pub async fn finalized_head_stream_worker<Block: BlockT>(
 /// corresponding to `para_id` and will finalize it in the parachain.
 async fn follow_finalized_head<P, Block, B>(
 	parachain: Arc<P>,
-	finalized_head_stream: Box<impl Stream<Item = Block::Header> + Unpin + Send>,
+	finalized_head_stream: impl Stream<Item = Block::Header> + Send,
 ) where
 	Block: BlockT,
 	P: Finalizer<Block, B> + UsageProvider<Block> + BlockchainEvents<Block>,
 	B: Backend<Block>,
 {
 	let mut imported_blocks = parachain.import_notification_stream().fuse();
-	let mut finalized_head_stream = finalized_head_stream.fuse();
+	let finalized_head_stream = finalized_head_stream.fuse();
+	pin_mut!(finalized_head_stream);
 
 	// We use this cache to finalize blocks that are imported late.
 	// For example, a block that has been recovered via PoV-Recovery
@@ -244,8 +245,8 @@ pub fn spawn_parachain_consensus_tasks<P, R, Block, B, S>(
 				run_parachain_consensus(
 					parachain,
 					announce_block,
-					Box::new(best_heads_stream.boxed()),
-					Box::new(rx),
+					decode_best_heads::<Block>(best_heads_stream),
+					rx,
 					recovery_chan_tx,
 				)
 				.await
@@ -266,12 +267,29 @@ pub fn spawn_parachain_consensus_tasks<P, R, Block, B, S>(
 	);
 }
 
+/// Decodes new best parachain heads, skipping the ones that do not decode.
+pub(crate) fn decode_best_heads<Block: BlockT>(
+	best_heads: impl Stream<Item = Vec<u8>> + Send,
+) -> impl Stream<Item = Block::Header> + Send {
+	best_heads.filter_map(|head| {
+		let header = Block::Header::decode(&mut &head[..])
+			.inspect_err(|err| {
+				tracing::debug!(
+					target: LOG_TARGET,
+					error = ?err,
+					"Could not decode Parachain header while following best heads.",
+				)
+			})
+			.ok();
+		futures::future::ready(header)
+	})
+}
+
 /// Run the parachain consensus.
 ///
 /// This will follow the injected best/finalized head streams to act as consensus for the
 /// parachain. It will set the new best block of the parachain as it gets aware of it. The same
-/// happens for the finalized block. The caller decides where the heads come from; the raw
-/// best-head bytes are decoded to headers here.
+/// happens for the finalized block. The caller decides where the heads come from.
 ///
 /// # Note
 ///
@@ -280,8 +298,8 @@ pub fn spawn_parachain_consensus_tasks<P, R, Block, B, S>(
 pub async fn run_parachain_consensus<P, Block, B>(
 	parachain: Arc<P>,
 	announce_block: Arc<dyn Fn(Block::Hash, Option<Vec<u8>>) + Send + Sync>,
-	new_best_head_stream: Box<impl Stream<Item = Vec<u8>> + Unpin + Send>,
-	finalized_head_stream: Box<impl Stream<Item = Block::Header> + Unpin + Send>,
+	new_best_head_stream: impl Stream<Item = Block::Header> + Send,
+	finalized_head_stream: impl Stream<Item = Block::Header> + Send,
 	recovery_chan_tx: Option<Sender<RecoveryRequest<Block>>>,
 ) where
 	Block: BlockT,
@@ -307,7 +325,7 @@ pub async fn run_parachain_consensus<P, Block, B>(
 async fn follow_new_best<P, Block, B>(
 	parachain: Arc<P>,
 	announce_block: Arc<dyn Fn(Block::Hash, Option<Vec<u8>>) + Send + Sync>,
-	new_best_heads: Box<impl Stream<Item = Vec<u8>> + Unpin + Send>,
+	new_best_heads: impl Stream<Item = Block::Header> + Send,
 	mut recovery_chan_tx: Option<Sender<RecoveryRequest<Block>>>,
 ) where
 	Block: BlockT,
@@ -432,7 +450,7 @@ async fn handle_new_block_imported<Block, P>(
 
 /// Handle the new best parachain head as extracted from the new best relay chain.
 async fn handle_new_best_parachain_head<Block, P>(
-	head: Vec<u8>,
+	parachain_head: Block::Header,
 	parachain: &P,
 	unset_best_header: &mut Option<Block::Header>,
 	mut recovery_chan_tx: Option<&mut Sender<RecoveryRequest<Block>>>,
@@ -441,18 +459,6 @@ async fn handle_new_best_parachain_head<Block, P>(
 	P: UsageProvider<Block> + Send + Sync + BlockBackend<Block>,
 	for<'a> &'a P: BlockImport<Block>,
 {
-	let parachain_head = match <<Block as BlockT>::Header>::decode(&mut &head[..]) {
-		Ok(header) => header,
-		Err(err) => {
-			tracing::debug!(
-				target: LOG_TARGET,
-				error = ?err,
-				"Could not decode Parachain header while following best heads.",
-			);
-			return;
-		},
-	};
-
 	let hash = parachain_head.hash();
 
 	if parachain.usage_info().chain.best_hash == hash {

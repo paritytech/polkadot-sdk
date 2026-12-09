@@ -17,7 +17,9 @@
 
 use crate::*;
 
-use crate::parachain_consensus::{finalized_head_stream_worker, run_parachain_consensus};
+use crate::parachain_consensus::{
+	decode_best_heads, finalized_head_stream_worker, run_parachain_consensus,
+};
 use async_trait::async_trait;
 use codec::Encode;
 use cumulus_client_pov_recovery::RecoveryKind;
@@ -463,6 +465,29 @@ fn build_and_import_block(mut client: Arc<Client>, import_as_best: bool) -> Bloc
 	)
 }
 
+async fn best_headers(relay_chain: Relaychain) -> impl Stream<Item = Header> + Send {
+	let best_heads = cumulus_relay_chain_streams::new_best_heads(relay_chain, 100.into())
+		.await
+		.expect("mock stream");
+	decode_best_heads::<Block>(best_heads)
+}
+
+#[test]
+fn undecodable_best_heads_are_skipped() {
+	let header = Header::new(
+		1,
+		Default::default(),
+		Default::default(),
+		Default::default(),
+		Default::default(),
+	);
+	let best_heads = futures::stream::iter([vec![0xff], header.encode()]);
+
+	let decoded = block_on(decode_best_heads::<Block>(best_heads).collect::<Vec<_>>());
+
+	assert_eq!(decoded, vec![header]);
+}
+
 #[tokio::test]
 async fn follow_new_best_works() {
 	sp_tracing::try_init_simple();
@@ -477,13 +502,8 @@ async fn follow_new_best_works() {
 	let consensus = run_parachain_consensus(
 		client.clone(),
 		Arc::new(|_, _| {}),
-		Box::new(
-			cumulus_relay_chain_streams::new_best_heads(relay_chain, 100.into())
-				.await
-				.expect("mock stream")
-				.boxed(),
-		),
-		Box::new(finalized_receiver),
+		best_headers(relay_chain).await,
+		finalized_receiver,
 		None,
 	);
 
@@ -521,13 +541,8 @@ async fn follow_new_best_with_dummy_recovery_works() {
 	let consensus = run_parachain_consensus(
 		client.clone(),
 		Arc::new(|_, _| {}),
-		Box::new(
-			cumulus_relay_chain_streams::new_best_heads(relay_chain, 100.into())
-				.await
-				.expect("mock stream")
-				.boxed(),
-		),
-		Box::new(finalized_receiver),
+		best_headers(relay_chain).await,
+		finalized_receiver,
 		Some(recovery_chan_tx),
 	);
 
@@ -591,13 +606,8 @@ async fn follow_finalized_works() {
 	let consensus = run_parachain_consensus(
 		client.clone(),
 		Arc::new(|_, _| {}),
-		Box::new(
-			cumulus_relay_chain_streams::new_best_heads(relay_chain, 100.into())
-				.await
-				.expect("mock stream")
-				.boxed(),
-		),
-		Box::new(finalized_receiver),
+		best_headers(relay_chain).await,
+		finalized_receiver,
 		None,
 	);
 
@@ -646,13 +656,8 @@ async fn follow_finalized_does_not_stop_on_unknown_block() {
 	let consensus = run_parachain_consensus(
 		client.clone(),
 		Arc::new(|_, _| {}),
-		Box::new(
-			cumulus_relay_chain_streams::new_best_heads(relay_chain, 100.into())
-				.await
-				.expect("mock stream")
-				.boxed(),
-		),
-		Box::new(finalized_receiver),
+		best_headers(relay_chain).await,
+		finalized_receiver,
 		None,
 	);
 
@@ -710,13 +715,8 @@ async fn follow_new_best_sets_best_after_it_is_imported() {
 	let consensus = run_parachain_consensus(
 		client.clone(),
 		Arc::new(|_, _| {}),
-		Box::new(
-			cumulus_relay_chain_streams::new_best_heads(relay_chain, 100.into())
-				.await
-				.expect("mock stream")
-				.boxed(),
-		),
-		Box::new(finalized_receiver),
+		best_headers(relay_chain).await,
+		finalized_receiver,
 		None,
 	);
 
@@ -795,13 +795,8 @@ async fn do_not_set_best_block_to_older_block() {
 	let consensus = run_parachain_consensus(
 		client.clone(),
 		Arc::new(|_, _| {}),
-		Box::new(
-			cumulus_relay_chain_streams::new_best_heads(relay_chain, 100.into())
-				.await
-				.expect("mock stream")
-				.boxed(),
-		),
-		Box::new(finalized_receiver),
+		best_headers(relay_chain).await,
+		finalized_receiver,
 		None,
 	);
 
