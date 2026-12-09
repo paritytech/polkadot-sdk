@@ -10,3 +10,11 @@ crates:
   bump: minor
 - name: sp-runtime
   bump: minor
+- name: pallet-treasury
+  bump: none
+- name: pallet-scheduler
+  bump: none
+- name: snowbridge-pallet-outbound-queue
+  bump: none
+- name: snowbridge-pallet-outbound-queue-v2
+  bump: none

@@ -2562,7 +2562,7 @@ mod tests {
 		let mut input = MemTrackingInput::new(&mut input, 101);
 		assert_eq!(Vec::<u8>::decode(&mut AppendZerosInput::new(&mut input)), Ok(vec![1u8; 100]));
 
-		let encoded = Box::new(Box::new(7u8)).encode();
+		let encoded = 7u8.encode();
 		struct ViaAppendZeros(Box<Box<u8>>);
 		impl Decode for ViaAppendZeros {
 			fn decode<I: Input>(input: &mut I) -> Result<Self, codec::Error> {
@@ -2570,7 +2570,7 @@ mod tests {
 			}
 		}
 		assert!(ViaAppendZeros::decode_with_depth_limit(1, &mut &encoded[..]).is_err());
-		assert!(ViaAppendZeros::decode_with_depth_limit(2, &mut &encoded[..]).is_ok());
+		assert_eq!(**ViaAppendZeros::decode_with_depth_limit(2, &mut &encoded[..]).unwrap().0, 7);
 	}
 
 	macro_rules! signature_verify_test {
