@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796805007590,
+  "lastUpdate": 1796821670392,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "nasihudeen04@gmail.com",
-            "name": "Nasihudeen Jimoh",
-            "username": "Kanasjnr"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "4c3f27eabec8cad635195d61ebf9fa00f347e2ac",
-          "message": "Remove deprecated AllowAll, DenyAll, and Filter from frame-support (#12250)\n\n# Description\n\nRemoves deprecated `frame_support::AllowAll`, `DenyAll`, and `Filter` as\npart of #11561.\n\nThese were legacy aliases for `Everything`, `Nothing`, and `Contains`.\nThey have no remaining usage in this repository.\n\n## Integration\n\n```diff\n- use frame_support::traits::AllowAll;\n+ use frame_support::traits::Everything;\n\n- use frame_support::traits::DenyAll;\n+ use frame_support::traits::Nothing;\n\n- impl frame_support::traits::Filter<MyType> for MyFilter { ... }\n+ impl frame_support::traits::Contains<MyType> for MyFilter { ... }\n```\nReview Notes\n`2 files: substrate/frame/support/src/traits/members.rs, traits.rs\n`\nVerified no in-repo references before removal\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: muharem <ismailov.m.h@gmail.com>",
-          "timestamp": "2026-06-04T10:45:01Z",
-          "tree_id": "429c7f01390b308f47aff269e604ccf5038bcfc8",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/4c3f27eabec8cad635195d61ebf9fa00f347e2ac"
-        },
-        "date": 1780578542520,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010121422249999994,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.00920233743999999,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.00250782831,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.010743541140000007,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "cyrill@parity.io",
+            "name": "xermicus",
+            "username": "xermicus"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "f8aa731431d929c996bf626710ca0ecee180dc70",
+          "message": "pallet-revive: prepare for the PGas ED reclaim incentive (#14151)\n\nContract accounts are kept alive by references the pallet holds, and the\ncost of the account is a storage deposit that comes back when the\ncontract is deleted. This prepares the incentive to delete contracts\nthat are no longer needed.\n\nStacked on #14063. Until that is merged, this diff shows both.\n\n## Motivation\n\n- The pallet no longer mints native balance into a contract account. The\naccount holds only what was sent to it.\n- The cost of the account is part of the base storage deposit. It is\npaid in the currency `Deposit` charges and refunded on deletion.\n- A contract that never receives value needs no native balance.\n\n## Changes\n\n- The pallet holds a provider and a consumer reference on every contract\naccount. This includes pre-compiles with a contract info and contracts\nbuilt by the genesis config.\n- The base deposit of a contract includes an account deposit equal to\nthe native ED.\n- The first value transfer to an account without the ED charges the\norigin one ED as storage deposit:\n- for a call into a contract, it is paid with the value in the callee's\nframe and charged to the calling frame, so a stipend-only call can pay\nit;\n- when the value transfer fails or the callee reverts, nothing is paid\nor charged.\n- The weight of paying that ED (`seal_call_transfer` minus\n`seal_call_transfer_to_existing`) is charged in the first frame of a\ncall and when a terminating contract sends its balance. Nested calls and\ninstantiations already have it in their weight. The `call`, `eth_call`\nand `seal_terminate` benchmarks send value to an account that holds its\nED.\n- An ED the origin paid for a contract that is created and deleted in\nthe same transaction goes back to the origin.\n- Migration v6 adds the provider reference to existing contract\naccounts, and the consumer reference where an account has none. It moves\nno balance. Runtimes list it after v5.\n- `WeightInfo` gains `v6_account_info_step`.\n\n## Verification\n\nv4, v5 and v6 with `try-runtime` on Asset Hub state snapshots, in blocks\nper migration:\n\n| State | v4 | v5 | v6 | Contract accounts converted by v6 |\n| --- | --- | --- | --- | --- |\n| Westend | 1 | 12 | 6 | 6652 of 6652 |\n| Polkadot | 1 | 3 | 1 | 692 of 692 |\n| Kusama | 1 | 1 | 1 | 366 of 366 |\n\n- `pre_upgrade` and `post_upgrade` pass on all three, and v6 leaves the\nissuance unchanged.\n- All three ran with the asset-hub-westend runtime, so the Polkadot and\nKusama block counts use its weights and block limits.\n\n---------\n\nSigned-off-by: Cyrill Leutwiler <bigcyrill@hotmail.com>\nSigned-off-by: xermicus <cyrill@parity.io>\nCo-authored-by: Bolaji Ahmad <56865496+bolajahmad@users.noreply.github.com>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Alexander Theißen <alex@theissen.io>",
+          "timestamp": "2026-12-09T11:22:05Z",
+          "tree_id": "1afaacdcc83d2af2a6600cce075a0a686d117b51",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/f8aa731431d929c996bf626710ca0ecee180dc70"
+        },
+        "date": 1796821585284,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009663830389999984,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.011447863410000002,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.00263301185,
             "unit": "seconds"
           }
         ]
