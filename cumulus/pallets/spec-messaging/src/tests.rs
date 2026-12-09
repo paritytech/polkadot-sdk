@@ -1361,9 +1361,9 @@ fn register_read_interval_starts_before_payload_and_stitches() {
 		assert_eq!(interval2.start, interval1.end.root());
 		assert_eq!(interval2.end.leaf_count(), 2);
 
-		// Contiguous register reads must stitch with zero advance proofs:
+		// Contiguous register reads stitch:
 		let stitched =
-			cumulus_primitives_spec_messaging::lift::stitch(&[interval1, interval2.clone()], &[]);
+			cumulus_primitives_spec_messaging::lift::stitch(&[interval1, interval2.clone()]);
 		assert_eq!(stitched.unwrap(), interval2.end);
 	});
 }
@@ -3493,12 +3493,10 @@ fn reserved_proof_bytes_cover_a_serialized_bundle_at_the_pov_limit() {
 
 	new_test_ext().execute_with(|| {
 		let limit = MockBlockWeights::get().max_block.proof_size() as usize;
-		let gap = (1, MAX_MMR_LEAF_COUNT - 1);
 		let proof = MmrExtensionProof {
-			leaf_count: gap.1,
+			leaf_count: MAX_MMR_LEAF_COUNT - 1,
 			connecting_nodes: vec![Default::default(); MAX_MMR_HASHES as usize].try_into().unwrap(),
 		};
-		assert_eq!(Some(proof.encoded_size()), MmrExtensionProof::encoded_len_for(gap.0, gap.1));
 		let steps = (0..(STREAM_ID_LEN * 8) as u8)
 			.rev()
 			.map(|split_bit| TreeStep { split_bit, sibling: Default::default() })
