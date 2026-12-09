@@ -22,7 +22,7 @@
 //!
 //! - [`MessagesRequest`] / [`MessagesResponse`] and [`FetchError`] are the single request/response
 //! pair for all off-chain reads: ordered channel consumption, lossy head reads,
-//! range reads, gap leaves and proofs-only lift material (`max_bytes: 0`).
+//! range reads and proofs-only lift material (`max_bytes: 0`).
 //! - [`verify_messages`] authenticates a [`MessagesResponse`] against its [`MessagesRequest`].
 
 use alloc::vec::Vec;

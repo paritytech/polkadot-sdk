@@ -296,28 +296,6 @@ impl MmrExtensionProof {
 		Self { leaf_count: from.leaf_count(), connecting_nodes: BoundedVec::new() }
 	}
 
-	/// Exact encoded byte size of a skip/extension proof from `n1` leaves to `n2` leaves, computed
-	/// from the same `ancestry_proof_positions` count that [`Self::calculate_root`] enforces.
-	///
-	/// Returns `Some(0)` when `n1 == n2` (no gap, so no proof is added to `advances`), and `None`
-	/// outside `1 <= n1 <= n2 <= MAX_MMR_LEAF_COUNT`. Never panics.
-	pub fn encoded_len_for(n1: u64, n2: u64) -> Option<usize> {
-		if n1 == 0 || n1 > n2 || n2 > MAX_MMR_LEAF_COUNT {
-			return None;
-		}
-		if n1 == n2 {
-			return Some(0);
-		}
-		let nodes = mmr_lib::ancestry_proof::ancestry_proof_positions(mmr_size(n1), mmr_size(n2))
-			.ok()?
-			.len();
-		Some(
-			codec::Compact(n2).encoded_size() +
-				codec::Compact(nodes as u32).encoded_size() +
-				nodes * Hash::len_bytes(),
-		)
-	}
-
 	/// Extend `from` and return the new root, computed from `from`'s peaks and the connecting
 	/// nodes; `Err` if the proof does not fit that placement. The identity extension yields
 	/// `from`'s own root. Comparing the root is the caller's job. `from`'s contents are not
