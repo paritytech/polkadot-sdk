@@ -1,4 +1,4 @@
-title: '[JAM] cumulus-client-consensus-common: take parachain head streams as arguments'
+title: 'cumulus-client-consensus-common: take parachain head streams as arguments'
 doc:
 - audience: Node Dev
   description: |-
