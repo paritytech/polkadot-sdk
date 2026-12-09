@@ -54,7 +54,7 @@ use frame_support::{
 	inherent::InherentData,
 	pallet_prelude::Weight,
 	traits::{EnsureOrigin, Get, PreInherents},
-	BoundedBTreeSet, BoundedVec,
+	BoundedVec,
 };
 use polkadot_core_primitives::Hash;
 use polkadot_parachain_primitives::primitives::Id as ParaId;
@@ -163,16 +163,13 @@ pub mod pallet {
 		#[pallet::constant]
 		type MaxSendsPerBlock: Get<u32>;
 
-		/// Per-block cap on streams the inherent may touch; `<= MAX_COMMITMENT_ENTRIES`.
+		/// Cap on streams the inherent may touch; `<= MAX_COMMITMENT_ENTRIES`. Only a bundle's
+		/// first block consumes, so this also caps a bundle.
 		#[pallet::constant]
 		type MaxTouchedStreams: Get<u32>;
 
-		/// Cap on distinct streams the candidate bundle may touch. It must cover the block proof
-		/// size divided by a lift's reservation, so the proof size always binds first.
-		#[pallet::constant]
-		type MaxBundleStreams: Get<u32>;
-
-		/// Per-item cap on inbound messages consumed.
+		/// Per-item cap on inbound messages consumed. Only a bundle's first block consumes, so this
+		/// also caps a channel's consumption per bundle.
 		#[pallet::constant]
 		type MaxInboundMessagesPerItem: Get<u32>;
 
@@ -307,6 +304,7 @@ pub mod pallet {
 	>;
 
 	/// Captured after block initialization and consumed by the block's only messaging inherent.
+	/// Only a bundle's first block has one, so a candidate consumes in one block.
 	#[pallet::storage]
 	pub type InherentBudget<T: Config> = StorageValue<_, Weight, OptionQuery>;
 
@@ -316,12 +314,6 @@ pub mod pallet {
 	#[pallet::unbounded]
 	pub type ConsumptionOutbox<T: Config> =
 		StorageValue<_, Vec<(ParaId, StreamId, Interval)>, ValueQuery>;
-
-	/// Streams touched across blocks in the candidate bundle: a stream's first touch reserves its
-	/// lift, and the touched sources are their parachains. Cleared on index 0.
-	#[pallet::storage]
-	pub type BundleStreams<T: Config> =
-		StorageValue<_, BoundedBTreeSet<(ParaId, StreamId), T::MaxBundleStreams>, ValueQuery>;
 
 	/// Inbound channels whose latest register must be checked for publication at block end.
 	#[pallet::storage]
@@ -392,8 +384,8 @@ pub mod pallet {
 		BadFrontier,
 		/// This block's `StreamsRoot` is already committed; a later send could not be served.
 		RootCommitted,
-		/// `enact_messages` already ran this block.
-		AlreadyEnacted,
+		/// `enact_messages` already ran this block, or the block is not its bundle's first.
+		NoInherentBudget,
 		/// A channel to this chain itself.
 		ChannelToSelf,
 		/// The channel is not open for sending.
@@ -414,8 +406,6 @@ pub mod pallet {
 		NotAdmitted,
 		/// Inbound messages in one item exceed [`Config::MaxInboundMessagesPerItem`].
 		TooManyInboundMessages,
-		/// Candidate bundle exceeded `MAX_COMMITMENT_ENTRIES` distinct sources.
-		MaxCommitmentEntriesExceeded,
 		/// The data handler does not serve this inbound lane.
 		UnsupportedLane,
 		/// The messaging inherent exceeds this block's remaining weight allocation.
@@ -465,11 +455,6 @@ pub mod pallet {
 				T::MaxTouchedStreams::get() <= MAX_COMMITMENT_ENTRIES,
 				"`MaxTouchedStreams` must not exceed `MAX_COMMITMENT_ENTRIES`",
 			);
-			assert!(
-				T::MaxBundleStreams::get() as u64 * lift_len() as u64 >=
-					T::BlockWeights::get().max_block.proof_size(),
-				"`MaxBundleStreams` lifts must cover the block proof size",
-			);
 			// The stream caps must also be usable in a block with no competing work.
 			let (inherent, block) = (max_inherent_weight::<T>(), T::BlockWeights::get().max_block);
 			assert!(
@@ -506,12 +491,12 @@ pub mod pallet {
 		pub fn enact_messages(origin: OriginFor<T>, data: MessagingInherentData) -> DispatchResult {
 			ensure_none(origin)?;
 			Self::roll_over();
-			let limit = InherentBudget::<T>::take().ok_or(Error::<T>::AlreadyEnacted)?;
+			let limit = InherentBudget::<T>::take().ok_or(Error::<T>::NoInherentBudget)?;
 			let weight = enact_weight::<T>(&data)
 				.saturating_add_proof_size(bare_extrinsic_len(data.encoded_size() as u64));
 
 			let us = T::SelfParaId::get();
-			let mut budget = BundleBudget::load::<T>();
+			let mut budget = LiftBudget::default();
 
 			for (channel_id, payloads) in data.channels {
 				ensure!(!payloads.is_empty(), Error::<T>::EmptyItem);
@@ -527,8 +512,6 @@ pub mod pallet {
 
 			for (channel_id, lossy) in data.registers {
 				let stream = channel_id.peer_ack_stream(us);
-				// One read per register per bundle, so no lift needs an `advances` proof.
-				ensure!(!budget.streams.contains(&stream), Error::<T>::NotAdmitted);
 				Self::consume_register_item(channel_id, lossy)?;
 				let bytes = Self::lift_reservation(&budget, stream)?;
 				budget.record(stream, bytes);
@@ -537,10 +520,6 @@ pub mod pallet {
 			ensure!(
 				weight.saturating_add_proof_size(budget.reserved).all_lte(limit),
 				Error::<T>::InherentOverweight
-			);
-			BundleStreams::<T>::put(
-				BoundedBTreeSet::try_from(budget.streams)
-					.map_err(|_| Error::<T>::TooManyStreams)?,
 			);
 			// Lifts are attached after the block is built, so their proof size is charged here.
 			// Extra weight is outside the call's declared weight, so weight reclaim cannot refund
@@ -849,7 +828,7 @@ pub mod pallet {
 			.saturating_sub(other_data)
 			.saturating_sub(other_overhead);
 			let mut trim = InherentTrim {
-				bundle: BundleBudget::load::<T>(),
+				lifts: LiftBudget::default(),
 				weight_left,
 				length_limit,
 				entry_bytes: 0,
@@ -859,16 +838,10 @@ pub mod pallet {
 			let mut filtered = MessagingInherentData::default();
 			let mut deferred = Vec::new();
 
-			// Give ACKs first use of half the stream slots and half the bundle's free source slots.
+			// Give ACKs first use of half the stream slots.
 			let register_slots = T::MaxTouchedStreams::get() / 2;
-			let used_sources = trim.bundle.sources.len();
-			let first_pass_sources =
-				used_sources + (MAX_COMMITMENT_ENTRIES as usize - used_sources) / 2;
 			for (id, read) in rotated_items(data.registers, number) {
-				if trim.bundle.touched >= register_slots ||
-					(trim.bundle.sources.len() >= first_pass_sources &&
-						!trim.bundle.sources.contains(&id.recipient))
-				{
+				if trim.lifts.touched >= register_slots {
 					deferred.push((id, read));
 				} else if trim.take_register::<T>(us, id, &read) {
 					filtered.registers.insert(id, read);
@@ -880,7 +853,7 @@ pub mod pallet {
 				}
 			}
 			for (id, read) in deferred {
-				if trim.bundle.touched >= T::MaxTouchedStreams::get() {
+				if trim.lifts.touched >= T::MaxTouchedStreams::get() {
 					break;
 				}
 				if trim.take_register::<T>(us, id, &read) {
@@ -904,6 +877,12 @@ impl<T: Config> PreInherents for Pallet<T> {
 	fn pre_inherents() {
 		use frame_support::migrations::MultiStepMigrator;
 		let weights = T::BlockWeights::get();
+		if !CumulusDigestItem::find_block_bundle_info(&frame_system::Pallet::<T>::digest())
+			.map_or(true, |info| info.index == 0)
+		{
+			InherentBudget::<T>::kill();
+			return;
+		}
 		let mut available = weights
 			.max_block
 			.saturating_sub(frame_system::Pallet::<T>::block_weight().total())
@@ -924,7 +903,7 @@ fn bare_extrinsic_len(data_len: u64) -> u64 {
 }
 
 struct InherentTrim {
-	bundle: BundleBudget,
+	lifts: LiftBudget,
 	tally: EnactTally,
 	entry_bytes: u64,
 	weight_left: Weight,
@@ -934,7 +913,7 @@ struct InherentTrim {
 impl InherentTrim {
 	fn fits<T: Config>(&self, tally: &EnactTally, proof: u64, entry: u64) -> bool {
 		let len = tally.bare_extrinsic_len(self.entry_bytes + entry);
-		let proof = self.bundle.reserved.saturating_add(proof).saturating_add(len);
+		let proof = self.lifts.reserved.saturating_add(proof).saturating_add(len);
 		tally.weight::<T>().saturating_add_proof_size(proof).all_lte(self.weight_left) &&
 			len <= self.length_limit
 	}
@@ -946,13 +925,10 @@ impl InherentTrim {
 		lossy: &LossyRead,
 	) -> bool {
 		let stream = channel_id.peer_ack_stream(us);
-		if self.bundle.streams.contains(&stream) {
-			return false;
-		}
 		if Pallet::<T>::admit_register_read(channel_id, lossy).is_err() {
 			return false;
 		}
-		let Ok(bytes) = Pallet::<T>::lift_reservation(&self.bundle, stream) else {
+		let Ok(bytes) = Pallet::<T>::lift_reservation(&self.lifts, stream) else {
 			return false;
 		};
 		let entry = (channel_id, lossy).encoded_size() as u64;
@@ -962,7 +938,7 @@ impl InherentTrim {
 		}
 		self.entry_bytes += entry;
 		self.tally = item;
-		self.bundle.record(stream, bytes);
+		self.lifts.record(stream, bytes);
 		true
 	}
 
@@ -974,7 +950,7 @@ impl InherentTrim {
 	) -> Option<Vec<Payload>> {
 		let accepted_len = Pallet::<T>::admit_channel_item(channel_id, &payloads)?.accepted_len;
 		let stream = channel_id.sender_data_stream(us);
-		let bytes = Pallet::<T>::lift_reservation(&self.bundle, stream).ok()?;
+		let bytes = Pallet::<T>::lift_reservation(&self.lifts, stream).ok()?;
 		// Any prefix of an admitted prefix is admitted, so trimming to the budget is safe.
 		let mut key_and_payloads = channel_id.encoded_size() as u64;
 		let mut item = EnactTally { channels: self.tally.channels.saturating_add(1), ..self.tally };
@@ -997,17 +973,18 @@ impl InherentTrim {
 		payloads.truncate(keep);
 		self.entry_bytes += key_and_payloads + Compact(keep as u32).encoded_size() as u64;
 		self.tally = item;
-		self.bundle.record(stream, bytes);
+		self.lifts.record(stream, bytes);
 		Some(payloads)
 	}
 }
 
 /// Scramble the starting key so runtime trimming does not rotate in step with the node's offers.
+/// The hash keeps fixed strides of block numbers, such as bundle starts, from favouring one key.
 fn rotated_items<K, V>(items: BTreeMap<K, V>, number: u64) -> Vec<(K, V)> {
 	let mut items: Vec<_> = items.into_iter().collect();
 	if !items.is_empty() {
-		let mixed = number.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-		let start = ((mixed ^ (mixed >> 29)) % items.len() as u64) as usize;
+		let mixed = u64::from_le_bytes(sp_io::hashing::twox_64(&number.to_le_bytes()));
+		let start = (mixed % items.len() as u64) as usize;
 		items.rotate_left(start);
 	}
 	items
@@ -1155,26 +1132,18 @@ fn lift_len() -> usize {
 	1 + MmrExtensionProof::max_encoded_len() + StreamProof::max_encoded_len()
 }
 
-/// The candidate bundle's touched sources and streams, plus this inherent's touches and the proof
-/// bytes it reserved for lifts.
-struct BundleBudget {
+/// The inherent's touched streams and sources, and the proof bytes it reserved for their lifts.
+#[derive(Default)]
+struct LiftBudget {
 	touched: u32,
 	sources: BTreeSet<ParaId>,
-	streams: BTreeSet<(ParaId, StreamId)>,
 	reserved: u64,
 }
 
-impl BundleBudget {
-	fn load<T: Config>() -> Self {
-		let streams = BundleStreams::<T>::get().into_inner();
-		let sources = streams.iter().map(|(source, _)| *source).collect();
-		Self { touched: 0, sources, streams, reserved: 0 }
-	}
-
+impl LiftBudget {
 	fn record(&mut self, stream: (ParaId, StreamId), bytes: u64) {
 		self.touched += 1;
 		self.sources.insert(stream.0);
-		self.streams.insert(stream);
 		self.reserved = self.reserved.saturating_add(bytes);
 	}
 }
@@ -1251,13 +1220,6 @@ impl<T: Config> Pallet<T> {
 
 		BlockStreamsRoot::<T>::kill();
 		ConsumptionOutbox::<T>::kill();
-
-		let is_first =
-			CumulusDigestItem::find_block_bundle_info(&frame_system::Pallet::<T>::digest())
-				.map_or(true, |info| info.index == 0);
-		if is_first {
-			BundleStreams::<T>::kill();
-		}
 
 		let drained = Self::drain_outbound_messages();
 		RolledOver::<T>::put((now, drained));
@@ -1481,33 +1443,17 @@ impl<T: Config> Pallet<T> {
 		}
 	}
 
-	/// Checks the stream and source caps for touching `stream`, and returns the proof bytes the
-	/// candidate attaches for it after the block is built.
-	fn lift_reservation(
-		budget: &BundleBudget,
-		stream: (ParaId, StreamId),
-	) -> Result<u64, Error<T>> {
+	/// Checks the stream cap for touching `stream`, and returns the proof bytes the candidate
+	/// attaches for it after the block is built. A block touches a stream at most once, and its
+	/// sources stay within `MAX_COMMITMENT_ENTRIES` because `MaxTouchedStreams` does.
+	fn lift_reservation(budget: &LiftBudget, stream: (ParaId, StreamId)) -> Result<u64, Error<T>> {
 		ensure!(budget.touched < T::MaxTouchedStreams::get(), Error::<T>::TooManyStreams);
-		ensure!(
-			budget.streams.contains(&stream) ||
-				budget.streams.len() < T::MaxBundleStreams::get() as usize,
-			Error::<T>::TooManyStreams
-		);
-		let new_source = !budget.sources.contains(&stream.0);
-		ensure!(
-			!new_source || budget.sources.len() < MAX_COMMITMENT_ENTRIES as usize,
-			Error::<T>::MaxCommitmentEntriesExceeded
-		);
-
-		let mut bytes = 0usize;
+		let mut bytes = lift_len();
 		if budget.sources.is_empty() {
 			bytes += Compact(MAX_COMMITMENT_ENTRIES).encoded_size();
 		}
-		if new_source {
+		if !budget.sources.contains(&stream.0) {
 			bytes += ParaId::max_encoded_len() + Compact::<u32>::max_encoded_len();
-		}
-		if !budget.streams.contains(&stream) {
-			bytes += lift_len();
 		}
 		Ok(bytes as u64)
 	}

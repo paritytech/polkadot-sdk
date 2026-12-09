@@ -2663,16 +2663,13 @@ fn bundles(blocks: &[BundleBlock]) -> Vec<Vec<BundleBlock>> {
 	out
 }
 
-fn consuming_blocks(bundle: &[BundleBlock]) -> usize {
-	bundle.iter().filter(|block| block.consumed).count()
-}
-
-fn has_completed_bundle(blocks: &[BundleBlock], min_consuming: usize) -> bool {
-	// The next bundle's first block marks the end of the previous one.
-	bundles(blocks).windows(2).any(|pair| {
-		let bundle = &pair[0];
-		bundle[0].index.unwrap_or(0) == 0 && consuming_blocks(bundle) >= min_consuming
-	})
+/// The bundles seen whole: the next bundle's first block ends one, and the first bundle seen may
+/// have started before tracking did.
+fn completed_bundles(blocks: &[BundleBlock]) -> Vec<Vec<BundleBlock>> {
+	let mut all = bundles(blocks);
+	all.pop();
+	all.retain(|bundle| bundle[0].index.unwrap_or(0) == 0);
+	all
 }
 
 /// Observe candidates on both cores in the same finalized relay block for each endpoint.
@@ -2711,11 +2708,11 @@ async fn assert_multicore_inclusions(relay: &OnlineClient<PolkadotConfig>) -> an
 		.map_err(|_| anyhow!("no two-core inclusion for {pending:?}"))?
 }
 
-/// The receiver consumes in several blocks of one bundle, whose single `Requires` the relay
-/// must accept. The sender reads the receiver's register at most once per bundle. The receiver
-/// must consume and settle the whole stream.
+/// Only a bundle's first block consumes. The receiver must build bundles of several blocks that
+/// consume in block 0 alone, and drain a backlog over several bundles; the sender reads the
+/// receiver's register in block 0 alone. The receiver must consume and settle the whole stream.
 #[tokio::test(flavor = "multi_thread")]
-async fn spec_msg_consumes_across_bundled_blocks() -> Result<(), anyhow::Error> {
+async fn spec_msg_consumes_in_each_bundles_first_block() -> Result<(), anyhow::Error> {
 	let _ = env_logger::try_init_from_env(
 		env_logger::Env::default().filter_or(env_logger::DEFAULT_FILTER_ENV, "info"),
 	);
@@ -2734,8 +2731,11 @@ async fn spec_msg_consumes_across_bundled_blocks() -> Result<(), anyhow::Error> 
 	let deadline = std::time::Instant::now() + Duration::from_secs(bundle_secs());
 	let mut batches = 0u32;
 	while std::time::Instant::now() < deadline {
-		if has_completed_bundle(&consuming.lock().unwrap(), 2) &&
-			has_completed_bundle(&reading.lock().unwrap(), 1)
+		let consumed = completed_bundles(&consuming.lock().unwrap());
+		let read = completed_bundles(&reading.lock().unwrap());
+		if consumed.iter().any(|bundle| bundle.len() > 1 && bundle[0].consumed) &&
+			consumed.iter().filter(|bundle| bundle[0].consumed).count() >= 2 &&
+			read.iter().any(|bundle| bundle[0].consumed)
 		{
 			break;
 		}
@@ -2765,33 +2765,39 @@ async fn spec_msg_consumes_across_bundled_blocks() -> Result<(), anyhow::Error> 
 		tokio::time::sleep(Duration::from_secs(5)).await;
 	}
 
-	// Per bundle: how many of its blocks consumed from the other chain.
-	let summary = |name: &str, blocks: &[BundleBlock]| {
-		let bundles = bundles(blocks);
-		let per_bundle: Vec<usize> = bundles.iter().map(|b| consuming_blocks(b)).collect();
-		let multi = bundles.iter().filter(|b| b.len() > 1).count();
+	// Per chain: no later block of a bundle consumed; how many whole bundles had several blocks
+	// with block 0 consuming, and how many consumed at all.
+	let check = |name: &str, blocks: &[BundleBlock]| -> Result<(usize, usize), anyhow::Error> {
+		if let Some(late) = blocks.iter().find(|b| b.consumed && b.index.unwrap_or(0) > 0) {
+			return Err(anyhow!(
+				"{name}: block #{} consumed at bundle index {:?}",
+				late.number,
+				late.index
+			));
+		}
+		let whole = completed_bundles(blocks);
+		let multi = whole.iter().filter(|b| b.len() > 1 && b[0].consumed).count();
+		let consuming = whole.iter().filter(|b| b[0].consumed).count();
 		log::info!(
-			"{name}: {} finalized blocks in {} bundles, {multi} with several blocks; bundles where \
-			 1, 2+ blocks consumed: {}, {}",
+			"{name}: {} finalized blocks, {} whole bundles; {consuming} consumed, {multi} of them \
+			 with several blocks",
 			blocks.len(),
-			bundles.len(),
-			per_bundle.iter().filter(|n| **n == 1).count(),
-			per_bundle.iter().filter(|n| **n > 1).count(),
+			whole.len(),
 		);
-		(multi, per_bundle)
+		Ok((multi, consuming))
 	};
 	let (multi, consuming) =
-		summary(&format!("{RECEIVER}, consuming {SENDER}'s channel"), &consuming.lock().unwrap());
+		check(&format!("{RECEIVER}, consuming {SENDER}'s channel"), &consuming.lock().unwrap())?;
 	let (_, reading) =
-		summary(&format!("{SENDER}, reading {RECEIVER}'s register"), &reading.lock().unwrap());
-	if multi == 0 || !consuming.iter().any(|n| *n > 1) {
-		return Err(anyhow!("no {RECEIVER} bundle consumed in more than one of its blocks"));
+		check(&format!("{SENDER}, reading {RECEIVER}'s register"), &reading.lock().unwrap())?;
+	if multi == 0 {
+		return Err(anyhow!("no {RECEIVER} bundle of several blocks consumed in its block 0"));
 	}
-	if !reading.iter().any(|n| *n > 0) {
+	if consuming < 2 {
+		return Err(anyhow!("{RECEIVER} drained the backlog in fewer than two bundles"));
+	}
+	if reading == 0 {
 		return Err(anyhow!("{SENDER} read no register of {RECEIVER}"));
-	}
-	if let Some(reads) = reading.iter().copied().find(|n| *n > 1) {
-		return Err(anyhow!("a {SENDER} bundle read {RECEIVER}'s register {reads} times"));
 	}
 	if !delivered {
 		return Err(anyhow!("{RECEIVER} did not consume and settle {SENDER}'s stream"));

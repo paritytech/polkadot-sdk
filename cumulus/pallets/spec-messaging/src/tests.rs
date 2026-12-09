@@ -49,23 +49,6 @@ fn stream(num: u16) -> StreamId {
 	StreamId::Channel { recipient: ParaId::from(SELF_PARA), domain: 0, num }
 }
 
-/// Replaces the bundle's touched streams with `count` streams from `make`.
-fn fill_bundle_streams(count: u32, make: impl Fn(u32) -> (ParaId, StreamId)) {
-	let streams: BTreeSet<_> = (0..count).map(make).collect();
-	BundleStreams::<Test>::put(BoundedBTreeSet::try_from(streams).unwrap());
-}
-
-/// Fills the bundle's touched streams up to `MaxBundleStreams`, with `taken` of them left to the
-/// caller.
-fn fill_bundle_to_bound(taken: u32) {
-	fill_bundle_streams(MaxBundleStreams::get() - taken, |i| {
-		(
-			ParaId::from(9000),
-			StreamId::Channel { recipient: ParaId::from(9000), domain: 0, num: i as u16 },
-		)
-	});
-}
-
 fn src() -> ParaId {
 	ParaId::from(1000u32)
 }
@@ -1182,45 +1165,6 @@ fn force_close_abandons_the_old_tail_and_allows_the_replacement() {
 }
 
 #[test]
-fn bundle_streams_retained_across_bundle_blocks_and_reset_on_index_0() {
-	new_test_ext().execute_with(|| {
-		let ch = in_channel();
-		assert_ok!(SpecMessaging::accept_open_channel(
-			RuntimeOrigin::root(),
-			ch.sender,
-			ch.domain,
-			ch.num,
-			MaxEncodedLeafSize::get()
-		));
-
-		// Index 0 block:
-		let first_leaf = ChannelMessage::Data(vec![1]);
-		let mut data = MessagingInherentData::default();
-		data.channels.insert(ch, vec![first_leaf.encode()]);
-		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), data));
-		assert_eq!(BundleStreams::<Test>::get().len(), 1);
-
-		// Roll over to block 2 with an index-1 digest: retained.
-		SpecMessaging::on_finalize(1);
-		let mut digest1 = sp_runtime::generic::Digest::default();
-		let info1 = BlockBundleInfo { index: 1, is_last: true };
-		digest1.push(CumulusDigestItem::BlockBundleInfo(info1).to_digest_item());
-		System::initialize(&2, &Default::default(), &digest1);
-		SpecMessaging::on_initialize(2);
-		assert_eq!(BundleStreams::<Test>::get().len(), 1);
-
-		// Roll over to block 3 with an index-0 digest: reset.
-		SpecMessaging::on_finalize(2);
-		let mut digest0 = sp_runtime::generic::Digest::default();
-		let info0 = BlockBundleInfo { index: 0, is_last: false };
-		digest0.push(CumulusDigestItem::BlockBundleInfo(info0).to_digest_item());
-		System::initialize(&3, &Default::default(), &digest0);
-		SpecMessaging::on_initialize(3);
-		assert_eq!(BundleStreams::<Test>::get().len(), 0);
-	});
-}
-
-#[test]
 fn create_inherent_cuts_at_violation_and_drops_empty_items() {
 	new_test_ext().execute_with(|| {
 		let ch = in_channel();
@@ -1383,7 +1327,7 @@ fn reserved_proof() -> u64 {
 	System::block_weight().get(DispatchClass::Mandatory).proof_size()
 }
 
-/// A bundle's first lift: the transport's outer prefix, the source's framing and one lift.
+/// A block's first lift: the transport's outer prefix, the source's framing and one lift.
 fn first_lift_bytes() -> u64 {
 	(Compact(polkadot_primitives::v9::MAX_COMMITMENT_ENTRIES).encoded_size() +
 		ParaId::max_encoded_len() +
@@ -1415,61 +1359,43 @@ fn want_open(ch: OutChannelId) {
 }
 
 #[test]
-fn enact_reserves_one_lift_per_stream_and_bundle() {
+fn only_a_bundles_first_block_consumes() {
 	new_test_ext().execute_with(|| {
 		let ch = in_channel();
-		assert_ok!(SpecMessaging::accept_open_channel(
-			RuntimeOrigin::root(),
-			ch.sender,
-			ch.domain,
-			ch.num,
-			MaxEncodedLeafSize::get()
-		));
-		let first_leaf = ChannelMessage::Data(vec![1]).encode();
-		let data = MessagingInherentData {
-			channels: BTreeMap::from([(ch, vec![first_leaf])]),
-			..Default::default()
+		accept(ch);
+		want_open(out_channel());
+		let offered = || {
+			let mut offered = channel_item(ch, vec![data(&[1])]);
+			offered.registers = register_read(0).registers;
+			offered
 		};
-		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), data));
-		assert_eq!(reserved_proof(), first_lift_bytes());
 
-		// A later block of the same bundle: the candidate's one lift already covers the channel.
+		roll_in_bundle(0);
+		let taken = created(&offered()).expect("the bundle's first block consumes");
+		assert_eq!(taken, offered());
+		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), taken));
+		assert_eq!(reserved_proof(), first_lift_bytes() + lift_len() as u64);
+
+		// Later blocks of the bundle consume nothing, even if built elsewhere.
 		roll_in_bundle(1);
-		let msg = ChannelMessage::Data(b"x".to_vec()).encode();
-		let data = MessagingInherentData {
-			channels: BTreeMap::from([(ch, vec![msg])]),
-			..Default::default()
-		};
-		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), data));
-		assert_eq!(reserved_proof(), 0);
-	});
-}
-
-#[test]
-fn enact_rejects_a_second_register_read_in_a_bundle() {
-	new_test_ext().execute_with(|| {
-		let ch = out_channel();
-		want_open(ch);
-		let read =
-			LossyRead { frontier: MmrFrontier::new(), payloads: vec![open_register().encode()] };
-		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), registers(ch, read)));
-		assert_eq!(reserved_proof(), first_lift_bytes());
-
-		// A block authored elsewhere may read it again later in the bundle.
-		roll_in_bundle(1);
-		let mut frontier = MmrFrontier::new();
-		for i in 0u8..5 {
-			frontier.append(leaf_hash_with_version(LEAF_VERSION, &[i]));
-		}
-		let read = LossyRead { frontier, payloads: vec![open_register().encode()] };
+		let later = channel_item(ch, vec![data(b"a")]);
+		assert_eq!(created(&later), None);
 		assert_noop!(
-			SpecMessaging::enact_messages(RuntimeOrigin::none(), registers(ch, read.clone())),
-			Error::<Test>::NotAdmitted
+			SpecMessaging::enact_messages(RuntimeOrigin::none(), later.clone()),
+			Error::<Test>::NoInherentBudget
 		);
 
-		// The next bundle reads it.
 		roll_in_bundle(0);
-		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), registers(ch, read)));
+		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), later.clone()));
+
+		// A first block that consumes nothing leaves no budget to a later block.
+		roll_in_bundle(0);
+		roll_in_bundle(1);
+		assert_eq!(created(&later), None);
+		assert_noop!(
+			SpecMessaging::enact_messages(RuntimeOrigin::none(), later),
+			Error::<Test>::NoInherentBudget
+		);
 	});
 }
 
@@ -1499,31 +1425,6 @@ fn created(data: &MessagingInherentData) -> Option<MessagingInherentData> {
 
 fn applied_position(ch: OutChannelId) -> MessagePosition {
 	OutChannels::<Test>::get(ch).unwrap().register.unwrap().position
-}
-
-#[test]
-fn create_inherent_reads_a_register_once_per_bundle() {
-	new_test_ext().execute_with(|| {
-		let ch = out_channel();
-		want_open(ch);
-		let enact = |data| {
-			assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), data));
-		};
-
-		roll_in_bundle(0);
-		enact(created(&register_read(0)).expect("the bundle's first read is taken"));
-		assert_eq!(applied_position(ch), MessagePosition(0));
-
-		// Later in the bundle, newer registers wait for the next bundle.
-		roll_in_bundle(1);
-		assert_eq!(created(&register_read(2)), None);
-		assert_eq!(created(&register_read(1)), None);
-
-		// The next bundle reads it.
-		roll_in_bundle(0);
-		enact(created(&register_read(2)).expect("a new bundle reads the register"));
-		assert_eq!(applied_position(ch), MessagePosition(2));
-	});
 }
 
 #[test]
@@ -1855,34 +1756,6 @@ fn register_reads_share_slots_with_channels_and_reclaim_unused_slots() {
 }
 
 #[test]
-fn registers_leave_a_new_source_slot_for_channels_in_a_nearly_full_bundle() {
-	new_test_ext().execute_with(|| {
-		let ch = InChannelId { sender: 3000u32.into(), ..in_channel() };
-		accept(ch);
-		fill_bundle_streams(MAX_COMMITMENT_ENTRIES - 1, |i| {
-			(
-				ParaId::from(5000 + i),
-				StreamId::Channel { recipient: SelfParaId::get(), domain: 0, num: 0 },
-			)
-		});
-		let new = out_channel();
-		let existing = OutChannelId { recipient: 5000u32.into(), ..new };
-		let read = register_read(0).registers.into_values().next().unwrap();
-		let mut offered = channel_item(ch, vec![data(&[1])]);
-		for id in [new, existing] {
-			want_open(id);
-			offered.registers.insert(id, read.clone());
-		}
-		let selected = created(&offered).unwrap();
-		assert_eq!(selected.registers.into_keys().collect::<Vec<_>>(), vec![existing]);
-		assert_eq!(selected.channels, offered.channels);
-
-		offered.channels.clear();
-		assert_eq!(created(&offered).unwrap().registers, offered.registers);
-	});
-}
-
-#[test]
 fn a_ref_time_trim_does_not_always_cut_the_same_channels() {
 	new_test_ext().execute_with(|| {
 		let channels: Vec<_> = (0..3)
@@ -1897,7 +1770,7 @@ fn a_ref_time_trim_does_not_always_cut_the_same_channels() {
 		let one = enact_weight::<Test>(&channel_item(channels[0], vec![data(&[1]), data(b"a")]));
 		let max = <Test as frame_system::Config>::BlockWeights::get().max_block.ref_time();
 		let mut served = BTreeSet::new();
-		for n in 1..=6 {
+		for n in 1..=8 {
 			System::set_block_number(n);
 			frame_system::BlockWeight::<Test>::kill();
 			System::register_extra_weight_unchecked(
@@ -1909,7 +1782,43 @@ fn a_ref_time_trim_does_not_always_cut_the_same_channels() {
 			assert_eq!(data.channels.len(), 1);
 			served.extend(data.channels.keys().copied());
 		}
-		assert_eq!(served.len(), 3, "every channel is served within six blocks");
+		assert_eq!(served.len(), 3, "every channel is served within eight blocks");
+	});
+}
+
+#[test]
+fn two_lanes_competing_for_one_slot_both_win_under_fixed_bundle_lengths() {
+	new_test_ext().execute_with(|| {
+		let channels: Vec<_> = (0..2)
+			.map(|i| InChannelId { sender: ParaId::from(3000u32 + i), ..in_channel() })
+			.collect();
+		let mut offered = MessagingInherentData::default();
+		for ch in &channels {
+			accept(*ch);
+			offered.channels.insert(*ch, vec![data(&[1]), data(b"a")]);
+		}
+		let one = enact_weight::<Test>(&channel_item(channels[0], vec![data(&[1]), data(b"a")]));
+		let max = <Test as frame_system::Config>::BlockWeights::get().max_block.ref_time();
+		// Only bundle starts consume, so the trimmer sees every `len`-th block number.
+		for len in 1..=6u64 {
+			let mut served = BTreeSet::new();
+			for start in (1..=8).map(|k| k * len) {
+				System::set_block_number(start);
+				frame_system::BlockWeight::<Test>::kill();
+				System::register_extra_weight_unchecked(
+					Weight::from_parts(max - (inherent_overhead::<Test>() + one).ref_time(), 0),
+					DispatchClass::Mandatory,
+				);
+				SpecMessaging::pre_inherents();
+				let data = created(&offered).expect("one channel item fits");
+				served.extend(data.channels.into_keys());
+			}
+			assert_eq!(
+				served.len(),
+				2,
+				"bundles of {len} blocks serve both lanes in eight bundles"
+			);
+		}
 	});
 }
 
@@ -2036,7 +1945,7 @@ fn strict_on_import_rejects_bad_items() {
 
 		roll_one_block();
 		assert_ok!(enact(channel_item(ch, vec![data(&[1])])));
-		assert_err!(enact(MessagingInherentData::default()), Error::<Test>::AlreadyEnacted);
+		assert_err!(enact(MessagingInherentData::default()), Error::<Test>::NoInherentBudget);
 	});
 }
 
@@ -2065,83 +1974,6 @@ fn too_many_touched_streams_is_rejected() {
 			SpecMessaging::enact_messages(RuntimeOrigin::none(), data),
 			Error::<Test>::TooManyStreams
 		);
-	});
-}
-
-#[test]
-fn a_new_source_over_the_commitment_cap_is_rejected() {
-	new_test_ext().execute_with(|| {
-		let ch = in_channel();
-		accept(ch);
-		SpecMessaging::roll_over();
-		fill_bundle_streams(polkadot_primitives::v9::MAX_COMMITMENT_ENTRIES, |i| {
-			(
-				ParaId::from(5000 + i),
-				StreamId::Channel { recipient: SelfParaId::get(), domain: 0, num: 0 },
-			)
-		});
-
-		let mut inherent = InherentData::new();
-		inherent
-			.put_data(INHERENT_IDENTIFIER, &channel_item(ch, vec![data(&[1])]))
-			.unwrap();
-		assert!(SpecMessaging::create_inherent(&inherent).is_none());
-		assert_err!(
-			SpecMessaging::enact_messages(
-				RuntimeOrigin::none(),
-				channel_item(ch, vec![data(&[1])])
-			),
-			Error::<Test>::MaxCommitmentEntriesExceeded
-		);
-	});
-}
-
-#[test]
-fn a_new_stream_over_the_bundle_bound_is_refused() {
-	new_test_ext().execute_with(|| {
-		let ch = in_channel();
-		accept(ch);
-		SpecMessaging::roll_over();
-		fill_bundle_to_bound(0);
-
-		let mut inherent = InherentData::new();
-		inherent
-			.put_data(INHERENT_IDENTIFIER, &channel_item(ch, vec![data(&[1])]))
-			.unwrap();
-		assert!(SpecMessaging::create_inherent(&inherent).is_none());
-		assert_err!(
-			SpecMessaging::enact_messages(
-				RuntimeOrigin::none(),
-				channel_item(ch, vec![data(&[1])])
-			),
-			Error::<Test>::TooManyStreams
-		);
-	});
-}
-
-#[test]
-fn a_stream_already_in_a_full_bundle_is_still_accepted() {
-	new_test_ext().execute_with(|| {
-		let ch = in_channel();
-		accept(ch);
-		SpecMessaging::roll_over();
-		fill_bundle_to_bound(1);
-		let stream = ch.sender_data_stream(SelfParaId::get());
-		BundleStreams::<Test>::mutate(|set| {
-			set.try_insert(stream).unwrap();
-		});
-		assert_eq!(BundleStreams::<Test>::get().len() as u32, MaxBundleStreams::get());
-
-		let mut inherent = InherentData::new();
-		inherent
-			.put_data(INHERENT_IDENTIFIER, &channel_item(ch, vec![data(&[1])]))
-			.unwrap();
-		assert!(SpecMessaging::create_inherent(&inherent).is_some());
-		assert_ok!(SpecMessaging::enact_messages(
-			RuntimeOrigin::none(),
-			channel_item(ch, vec![data(&[1])])
-		));
-		assert_eq!(BundleStreams::<Test>::get().len() as u32, MaxBundleStreams::get());
 	});
 }
 
@@ -3507,17 +3339,13 @@ fn reserved_proof_bytes_cover_a_serialized_bundle_at_the_pov_limit() {
 			tree_proof: StreamProof { steps: steps.try_into().unwrap() },
 		};
 		let register = StreamId::Ack { recipient: SELF_PARA.into(), domain: 0, num: 0 };
-		let mut budget = BundleBudget::load::<Test>();
+		let mut budget = LiftBudget::default();
 		let mut sources = BTreeMap::new();
-		let mut blocks = Vec::new();
-		for i in 0..MAX_COMMITMENT_ENTRIES {
-			if i % MaxTouchedStreams::get() == 0 {
-				budget.touched = 0;
-				blocks.push(frame_system::mocking::MockBlock::<Test> {
-					header: Header::new_from_number(blocks.len() as u64 + 1),
-					extrinsics: vec![],
-				});
-			}
+		let blocks = vec![frame_system::mocking::MockBlock::<Test> {
+			header: Header::new_from_number(1),
+			extrinsics: vec![],
+		}];
+		for i in 0..MaxTouchedStreams::get() {
 			let source = ParaId::from(i);
 			let bytes = SpecMessaging::lift_reservation(&budget, (source, register)).unwrap();
 			budget.record((source, register), bytes);

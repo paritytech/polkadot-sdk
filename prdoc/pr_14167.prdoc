@@ -3,7 +3,7 @@ doc:
 - audience: Runtime Dev
   description: |-
     The messaging pallet manages single-use lanes and provides the consumption record for PVF
-    verification. Penpal wires sibling XCM through the pallet and a shared queue per sender and
+    verification. Only a bundle's first block consumes. Penpal wires sibling XCM through the pallet and a shared queue per sender and
     domain. Open, close or accept lanes only after the deployed relay runtime checks Requires
     against Provides and every collator runs a node that appends Provides.
     The channel, inherent, fetch and runtime API types live in the spec-messaging protocol crate.

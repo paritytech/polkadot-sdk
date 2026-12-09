@@ -51,7 +51,7 @@ impl frame_system::Config for Test {
 
 parameter_types! {
 	pub const MockDbWeight: RuntimeDbWeight = RuntimeDbWeight { read: 1_000, write: 2_000 };
-	// A finite proof limit, which `MaxBundleStreams` must cover.
+	// A finite proof limit.
 	pub MockBlockWeights: frame_system::limits::BlockWeights =
 		frame_system::limits::BlockWeights::with_sensible_defaults(
 			Weight::from_parts(2 * WEIGHT_REF_TIME_PER_SECOND, 2 << 20),
@@ -80,7 +80,6 @@ parameter_types! {
 	pub const MaxInFlight: u32 = 4;
 	pub const MaxSendsPerBlock: u32 = 32;
 	pub const MaxTouchedStreams: u32 = 8;
-	pub const MaxBundleStreams: u32 = 1024;
 	pub const MaxInboundMessagesPerItem: u32 = 16;
 	pub const MaxQueueFootprint: u32 = 4;
 	pub SelfParaId: ParaId = ParaId::from(SELF_PARA);
@@ -95,7 +94,6 @@ impl cumulus_pallet_spec_messaging::Config for Test {
 	type MaxInFlight = MaxInFlight;
 	type MaxSendsPerBlock = MaxSendsPerBlock;
 	type MaxTouchedStreams = MaxTouchedStreams;
-	type MaxBundleStreams = MaxBundleStreams;
 	type MaxInboundMessagesPerItem = MaxInboundMessagesPerItem;
 	type MaxQueueFootprint = MaxQueueFootprint;
 	type QueueFootprint = MockQueueFootprint;

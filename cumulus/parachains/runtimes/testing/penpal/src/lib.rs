@@ -728,7 +728,6 @@ impl cumulus_pallet_spec_messaging::Config for Runtime {
 	// Bound the work from hook-driven sends, which can run without a block-room check.
 	type MaxSendsPerBlock = ConstU32<512>;
 	type MaxTouchedStreams = ConstU32<14>;
-	type MaxBundleStreams = ConstU32<3000>;
 	// Stay below `MaxInFlight` to exercise partial consumption across blocks.
 	type MaxInboundMessagesPerItem = ConstU32<8>;
 	type MaxQueueFootprint = ConstU32<48>;
