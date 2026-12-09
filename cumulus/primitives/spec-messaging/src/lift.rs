@@ -24,9 +24,8 @@
 //! can match.
 //!
 //! The invariant [`build_requires`] enforces, per stream and candidate: the recorded intervals form
-//! a proven forward chain (each block continues where the previous ended, or a PoV proof shows the
-//! gap is a forward extension, see [`stitch`]), and one lift binds the chain's endpoint to a
-//! committed root, which binds everything consumed.
+//! a contiguous chain ([`stitch`]), and one lift binds the chain's endpoint to a committed root,
+//! which binds everything consumed.
 //!
 //! The record is STF output and trusted; the lifts are PoV data and verified here.
 
@@ -47,16 +46,14 @@ use crate::{
 /// Per stream and block: consumption entered the block at `start` and left it at `end`.
 ///
 /// The candidate's lift binds only the last state to a committed root; the intervals extend that
-/// guarantee back over the bundle. Each block must start where the previous ended, or prove the
-/// jump moved forward ([`stitch`]).
+/// guarantee back over the bundle ([`stitch`]).
 ///
 /// - Channels: `start` is the frontier root before the block's incoming messages, `end` the
-/// frontier after. `start == previous end` holds by construction, so the chain check is free.
+/// frontier after.
 /// - Register reads: `start` is the root of the frontier before the read's payloads, and
-/// `end` is the frontier after appending them. Contexts can skip leaves between blocks, so a skip
-/// is a gap and must be proven forward.
+/// `end` is the frontier after appending them.
 ///
-/// `end` is a full frontier because the next gap check, or the lift, extends from it.
+/// `end` is a full frontier because the lift extends from it.
 #[derive(
 	Clone, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, PartialEq, Eq, Debug, TypeInfo,
 )]
@@ -84,8 +81,7 @@ pub type SourceStreams = BTreeMap<StreamId, Vec<Interval>>;
 /// streams.
 #[derive(Clone, Encode, Decode, DecodeWithMemTracking, PartialEq, Eq, Debug, TypeInfo)]
 pub struct RequiresLift {
-	/// One extension per gap in the stream's interval chain, in gap order. Empty when there are no
-	/// gaps.
+	/// Must be empty: a bundle's intervals of one stream are contiguous. Kept for the encoding.
 	pub advances: Vec<MmrExtensionProof>,
 	/// Extends the chain's endpoint to the stream's current root. The identity of the endpoint's
 	/// frontier when it already is that root.
@@ -157,11 +153,9 @@ pub enum LiftError {
 	EmptyRecord,
 	/// A block's record listed a source's streams out of order or more than once.
 	UnsortedRecord,
-	/// A gap needed a forward-extension proof but `advances` was exhausted.
-	MissingAdvance,
-	/// `advances` carried more proofs than there were gaps.
+	/// A lift's `advances` was not empty.
 	StrayAdvance,
-	/// A gap's proof did not forward-extend the previous endpoint to the next start.
+	/// An interval did not start where the stream's previous interval ended.
 	BrokenChain,
 	/// The endpoint extension did not verify against the stitched endpoint.
 	BadExtension,
@@ -177,35 +171,19 @@ pub enum LiftError {
 	TooManySources,
 }
 
-/// Stitch one stream's intervals, in bundle order, into its endpoint frontier. `advances` must hold
-/// exactly one extension per gap (a `start` that is not the previous `end`'s root), in gap order.
-/// Gaps are proven forward, so within a candidate verified states cannot regress; across candidates
-/// that is the STF's to hold.
-pub fn stitch(
-	intervals: &[Interval],
-	advances: &[MmrExtensionProof],
-) -> Result<MmrFrontier, LiftError> {
+/// Stitch one stream's intervals, in bundle order, into its endpoint frontier. Within a candidate,
+/// successive intervals of a stream must be contiguous. Across candidates, the runtime enforces the
+/// channel's stored frontier or the register cursor.
+pub fn stitch(intervals: &[Interval]) -> Result<MmrFrontier, LiftError> {
 	let (first, rest) = intervals.split_first().ok_or(LiftError::EmptyRecord)?;
-	let mut gaps = advances.iter();
 	// `first.start` is the boundary with the previous candidate; nothing here can check it, and
 	// nothing needs to: everything consumed is bound through the chain from `first.end`.
-	// Cross-candidate continuity is the STF's (the stored frontier for channels; for register
-	// reads, the last applied position and the register's monotonic fields).
 	let mut current = &first.end;
 	for next in rest {
-		let current_root = current.root();
-		if next.start != current_root {
-			// A gap must be a proven forward extension of where we ended.
-			let proof = gaps.next().ok_or(LiftError::MissingAdvance)?;
-			let extended = proof.calculate_root(current).map_err(|_| LiftError::BrokenChain)?;
-			if extended != next.start {
-				return Err(LiftError::BrokenChain);
-			}
+		if next.start != current.root() {
+			return Err(LiftError::BrokenChain);
 		}
 		current = &next.end;
-	}
-	if gaps.next().is_some() {
-		return Err(LiftError::StrayAdvance);
 	}
 	Ok(current.clone())
 }
@@ -223,7 +201,10 @@ pub fn build_requires_entry(
 	}
 	let mut entry: Option<StreamsRoot> = None;
 	for ((stream, intervals), lift) in streams.iter().zip(lifts) {
-		let endpoint = stitch(intervals, &lift.advances)?;
+		if !lift.advances.is_empty() {
+			return Err(LiftError::StrayAdvance);
+		}
+		let endpoint = stitch(intervals)?;
 		// The endpoint is contained in the stream's current root, computed rather than declared,
 		let current =
 			lift.extension.calculate_root(&endpoint).map_err(|_| LiftError::BadExtension)?;
@@ -285,7 +266,7 @@ pub fn build_requires(
 mod tests {
 	use super::*;
 	use crate::{
-		mmr::{ProofError, MAX_MMR_LEAF_COUNT},
+		mmr::ProofError,
 		streams_root::{gen_stream_proof, streams_root, TreeStep},
 		test_utils::{ch, extension, frontier_at, leaves},
 	};
@@ -299,62 +280,35 @@ mod tests {
 	}
 
 	#[test]
-	fn stitch_caught_up_needs_no_advance() {
+	fn stitch_joins_contiguous_intervals() {
 		let all = leaves(5);
 		let i1 = Interval { start: MmrRoot(H256::zero()), end: frontier_at(&all, 2) };
 		let i2 = Interval { start: root_at(&all, 2), end: frontier_at(&all, 5) };
-		assert_eq!(stitch(&[i1, i2], &[]).unwrap(), frontier_at(&all, 5));
+		assert_eq!(stitch(&[i1, i2]).unwrap(), frontier_at(&all, 5));
 	}
 
 	#[test]
-	fn stitch_bridges_a_gap_and_flags_bad_advance_counts() {
-		let all = leaves(5);
-		let i1 = Interval { start: MmrRoot(H256::zero()), end: frontier_at(&all, 2) };
+	fn stitch_rejects_a_gap() {
 		// Block 2 jumped forward to context @4 before continuing to @5.
-		let i2 = Interval { start: root_at(&all, 4), end: frontier_at(&all, 5) };
-		let advance = extension(&all, 2, 4);
-
-		assert_eq!(
-			stitch(&[i1.clone(), i2.clone()], &[advance.clone()]).unwrap(),
-			frontier_at(&all, 5)
-		);
-		// Missing the gap proof.
-		assert_eq!(stitch(&[i1.clone(), i2.clone()], &[]), Err(LiftError::MissingAdvance));
-		// A stray advance where the chain was already continuous.
-		let cont = Interval { start: root_at(&all, 2), end: frontier_at(&all, 5) };
-		assert_eq!(stitch(&[i1, cont], &[advance]), Err(LiftError::StrayAdvance));
-	}
-
-	#[test]
-	fn stitch_rejects_a_gap_bridged_to_the_wrong_context() {
-		// The advance is all that binds the earlier read to the stream: a context the chain does
-		// not reach must fail, or a fabricated read could hide behind a later genuine one.
 		let all = leaves(5);
 		let i1 = Interval { start: MmrRoot(H256::zero()), end: frontier_at(&all, 2) };
 		let i2 = Interval { start: root_at(&all, 4), end: frontier_at(&all, 5) };
-		// A genuine extension of @2, but to @3, not to the context @4 block 2 started from.
-		assert_eq!(
-			stitch(&[i1.clone(), i2.clone()], &[extension(&all, 2, 3)]),
-			Err(LiftError::BrokenChain)
-		);
-		// An extension that does not fit @2 at all (built from @1).
-		assert_eq!(stitch(&[i1, i2], &[extension(&all, 1, 4)]), Err(LiftError::BrokenChain));
+		assert_eq!(stitch(&[i1, i2]), Err(LiftError::BrokenChain));
 	}
 
 	#[test]
 	fn stitch_rejects_a_backward_step() {
-		// A later block read an older context. Extensions only go forward, so nothing can bridge
-		// it; the pallet does not record an ignored stale read for this reason.
+		// A later block read an older context; the pallet does not record an ignored stale read
+		// for this reason.
 		let all = leaves(5);
 		let i1 = Interval { start: MmrRoot(H256::zero()), end: frontier_at(&all, 4) };
 		let i2 = Interval { start: root_at(&all, 2), end: frontier_at(&all, 2) };
-		assert_eq!(stitch(&[i1.clone(), i2.clone()], &[]), Err(LiftError::MissingAdvance));
-		assert_eq!(stitch(&[i1, i2], &[extension(&all, 4, 5)]), Err(LiftError::BrokenChain));
+		assert_eq!(stitch(&[i1, i2]), Err(LiftError::BrokenChain));
 	}
 
 	#[test]
 	fn nothing_recorded_lifts_nothing() {
-		assert_eq!(stitch(&[], &[]), Err(LiftError::EmptyRecord));
+		assert_eq!(stitch(&[]), Err(LiftError::EmptyRecord));
 		assert_eq!(build_requires_entry(&SourceStreams::new(), &[]), Err(LiftError::EmptyRecord));
 	}
 
@@ -559,14 +513,13 @@ mod tests {
 	}
 
 	#[test]
-	fn build_requires_entry_stitches_a_bundle_gap() {
-		// A bundle whose second block jumped @2 → @4: an advance bridges the gap, then the
-		// extension reaches the committed @5.
+	fn build_requires_entry_rejects_a_bridged_bundle_gap() {
+		// A bundle whose second block jumped @2 → @4: an advance proof that bridges the gap is
+		// still refused.
 		let all = leaves(5);
 		let stream = ch(2000);
 		let committed = root_at(&all, 5);
 		let entries = BTreeMap::from([(stream, committed.0)]);
-		let expected = streams_root(&entries).unwrap();
 		let (_r, tree_proof) = gen_stream_proof(&entries, stream).unwrap();
 
 		let intervals = vec![
@@ -580,7 +533,7 @@ mod tests {
 			tree_proof,
 		};
 		let streams = SourceStreams::from([(stream, intervals)]);
-		assert_eq!(build_requires_entry(&streams, &[lift]).unwrap(), expected);
+		assert_eq!(build_requires_entry(&streams, &[lift]), Err(LiftError::StrayAdvance));
 	}
 
 	#[test]
@@ -634,7 +587,7 @@ mod tests {
 		let garbage =
 			Interval { start: MmrRoot(H256::repeat_byte(0xEE)), end: frontier_at(&all, 2) };
 		let cont = Interval { start: root_at(&all, 2), end: frontier_at(&all, 5) };
-		assert_eq!(stitch(&[garbage, cont], &[]).unwrap(), frontier_at(&all, 5));
+		assert_eq!(stitch(&[garbage, cont]).unwrap(), frontier_at(&all, 5));
 	}
 
 	#[test]
@@ -660,8 +613,7 @@ mod tests {
 	}
 
 	#[test]
-	fn build_requires_entry_flags_missing_and_stray_advances() {
-		// stitch's advance-count errors, reached through the entry path rather than in isolation.
+	fn build_requires_entry_rejects_gaps_and_any_advance() {
 		let all = leaves(5);
 		let stream = ch(2000);
 		let (_r, tree_proof) =
@@ -675,14 +627,14 @@ mod tests {
 			build_requires_entry(&SourceStreams::from([(stream, intervals)]), &[lift])
 		};
 
-		// Gap @2 → @4 with no advance to bridge it.
+		// Gap @2 → @4.
 		let gapped = vec![
 			Interval { start: MmrRoot(H256::zero()), end: frontier_at(&all, 2) },
 			Interval { start: root_at(&all, 4), end: frontier_at(&all, 5) },
 		];
-		assert_eq!(mk(gapped, Vec::new()), Err(LiftError::MissingAdvance));
+		assert_eq!(mk(gapped, Vec::new()), Err(LiftError::BrokenChain));
 
-		// Continuous @2 → @2 but an advance supplied anyway.
+		// Contiguous @2 → @2 with an advance supplied anyway.
 		let continuous = vec![
 			Interval { start: MmrRoot(H256::zero()), end: frontier_at(&all, 2) },
 			Interval { start: root_at(&all, 2), end: frontier_at(&all, 5) },
@@ -716,33 +668,13 @@ mod tests {
 	}
 
 	#[test]
-	fn encoded_len_for_matches_generated_proofs_and_rejects_other_node_counts() {
-		// Out-of-range inputs return None without panicking.
-		assert_eq!(MmrExtensionProof::encoded_len_for(0, 1), None);
-		assert_eq!(MmrExtensionProof::encoded_len_for(5, 4), None);
-		assert_eq!(MmrExtensionProof::encoded_len_for(1, MAX_MMR_LEAF_COUNT + 1), None);
-		assert_eq!(
-			MmrExtensionProof::encoded_len_for(MAX_MMR_LEAF_COUNT + 1, MAX_MMR_LEAF_COUNT + 1),
-			None,
-		);
-
-		// Equal counts need no skip proof (0 bytes).
-		for n in [1, 2, 64, 1 << 20, MAX_MMR_LEAF_COUNT] {
-			assert_eq!(MmrExtensionProof::encoded_len_for(n, n), Some(0));
-		}
-
-		// Exhaustively check every pair up to 64 leaves against real generated proofs, and verify
-		// that padded or truncated connecting_nodes are rejected by `verify`.
+	fn extension_proofs_reject_other_node_counts() {
+		// Every pair up to 64 leaves: padded or truncated connecting_nodes are rejected.
 		let all = leaves(64);
 		for n2 in 2..=64usize {
 			for n1 in 1..n2 {
 				let from = frontier_at(&all, n1);
 				let proof = extension(&all, n1, n2);
-				assert_eq!(
-					MmrExtensionProof::encoded_len_for(n1 as u64, n2 as u64),
-					Some(proof.encoded_size()),
-					"encoded_len_for mismatch at {n1} -> {n2}"
-				);
 				assert!(proof.encoded_size() <= MmrExtensionProof::max_encoded_len());
 
 				// Truncated proof must fail verify.
@@ -757,80 +689,11 @@ mod tests {
 			}
 		}
 
-		// Power-of-two and worst-case edge pairs up to MAX_MMR_LEAF_COUNT.
-		let edge_counts = [
-			1,
-			2,
-			3,
-			(1 << 16) - 1,
-			1 << 16,
-			(1 << 32) - 1,
-			1 << 32,
-			(1 << 47) - 1,
-			1 << 47,
-			MAX_MMR_LEAF_COUNT - 1,
-			MAX_MMR_LEAF_COUNT,
-		];
-		for (i, &n1) in edge_counts.iter().enumerate() {
-			for &n2 in &edge_counts[i + 1..] {
-				let len = MmrExtensionProof::encoded_len_for(n1, n2).unwrap();
-				assert!(
-					len <= MmrExtensionProof::max_encoded_len(),
-					"{n1} -> {n2}: {len} > {}",
-					MmrExtensionProof::max_encoded_len()
-				);
-			}
-		}
 		// Worst-case extension (1 -> 2^48 - 1) takes 48 hashes: 7 + 1 + 48*32 = 1,544 bytes
 		// (`Compact(2^48 - 1)` is 7 bytes; `MaxEncodedLen` reserves 8 bytes for `#[codec(compact)]
 		// u64` = 1,545 bytes).
-		assert_eq!(MmrExtensionProof::encoded_len_for(1, MAX_MMR_LEAF_COUNT - 1), Some(1_544));
 		assert_eq!(MmrExtensionProof::max_encoded_len(), 1_545);
 		assert_eq!(StreamProof::max_encoded_len(), 2_114);
-	}
-
-	/// The PoV reservation for a lossy read is `encoded_len_for(previous end, read start)`. Over
-	/// random read sequences (adjacent reads, skips, cut reads), the reserved bytes must equal the
-	/// encoded advances that `stitch` accepts.
-	#[test]
-	fn reserved_skip_bytes_equal_the_advances_stitch_accepts() {
-		const N: usize = 256;
-		let all = leaves(N as u64);
-		let mut seed = 0x9E37_79B9_7F4A_7C15u64;
-		let mut next = |bound: usize| {
-			seed ^= seed << 13;
-			seed ^= seed >> 7;
-			seed ^= seed << 17;
-			seed as usize % bound
-		};
-
-		for _ in 0..300 {
-			let first = next(N / 2);
-			let mut prev_end = first + 1 + next(8);
-			let mut intervals =
-				vec![Interval { start: root_at(&all, first), end: frontier_at(&all, prev_end) }];
-			let (mut reserved, mut advances) = (0, Vec::new());
-			loop {
-				// A third of reads continue where the last one ended; the rest skip ahead.
-				let skip_bound = 1 << next(7);
-				let start = prev_end + if next(3) == 0 { 0 } else { 1 + next(skip_bound) };
-				let end = start + 1 + next(8);
-				if end > N {
-					break;
-				}
-				reserved += MmrExtensionProof::encoded_len_for(prev_end as u64, start as u64)
-					.expect("1 <= prev_end <= start <= N; qed");
-				if start > prev_end {
-					advances.push(extension(&all, prev_end, start));
-				}
-				intervals
-					.push(Interval { start: root_at(&all, start), end: frontier_at(&all, end) });
-				prev_end = end;
-			}
-
-			assert_eq!(stitch(&intervals, &advances), Ok(frontier_at(&all, prev_end)));
-			assert_eq!(reserved, advances.iter().map(Encode::encoded_size).sum::<usize>());
-		}
 	}
 
 	#[test]
