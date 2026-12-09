@@ -364,44 +364,17 @@ async fn included_roots(
 	.collect()
 }
 
-/// The consumption records of the blocks before a block built on `parent` in its bundle, oldest
-/// first. None when `parent` ends its bundle (or bundles nothing): the block starts the next one.
-fn bundle_records<Block, C>(
-	client: &C,
-	parent: Block::Hash,
-) -> Result<Vec<ConsumptionRecord>, String>
+/// Whether a block built on `parent` starts a bundle, the only block of it that may consume.
+fn starts_bundle<Block, C>(client: &C, parent: Block::Hash) -> Result<bool, String>
 where
 	Block: BlockT,
-	C: ProvideRuntimeApi<Block> + HeaderBackend<Block>,
-	C::Api: SpecMsgApi<Block>,
+	C: HeaderBackend<Block>,
 {
-	let header_of = |hash: Block::Hash| {
-		client
-			.header(hash)
-			.map_err(|e| e.to_string())?
-			.ok_or_else(|| format!("no header of {hash:?}"))
-	};
-	let mut at = parent;
-	let mut header = header_of(at)?;
-	let mut records = Vec::new();
-	if CumulusDigestItem::is_last_block_in_core(header.digest()) != Some(false) {
-		return Ok(records);
-	}
-	loop {
-		records.push(consumption_record(client, at)?);
-		if !extends_bundle(&header) {
-			break;
-		}
-		at = *header.parent_hash();
-		header = header_of(at)?;
-	}
-	records.reverse();
-	Ok(records)
-}
-
-/// Whether the block of `header` is not the first of its bundle: its candidate holds its parent.
-fn extends_bundle<H: HeaderT>(header: &H) -> bool {
-	CumulusDigestItem::find_block_bundle_info(header.digest()).is_some_and(|info| info.index > 0)
+	let header = client
+		.header(parent)
+		.map_err(|e| e.to_string())?
+		.ok_or_else(|| format!("no header of {parent:?}"))?;
+	Ok(CumulusDigestItem::is_last_block_in_core(header.digest()) != Some(false))
 }
 
 struct Provider<Block: BlockT, C, T: ?Sized> {
@@ -436,15 +409,16 @@ where
 		let Some(view) = chain_view(&*self.chains.client, parent) else {
 			return MessagingInherentData::default();
 		};
-		let bundle = match bundle_records(&*self.chains.client, parent) {
-			Ok(bundle) => bundle,
+		match starts_bundle(&*self.chains.client, parent) {
+			Ok(true) => {},
+			Ok(false) => return MessagingInherentData::default(),
 			Err(e) => {
 				log::warn!(target: LOG_TARGET, "Bundle of a block on {parent:?} unknown: {e}");
 				return MessagingInherentData::default();
 			},
-		};
+		}
 		let roots = included_roots(&self.chains, at, view.sources.keys().copied()).await;
-		self.receiver.inherent_data(&view, &roots, &bundle)
+		self.receiver.inherent_data(&view, &roots)
 	}
 
 	async fn assemble(&self, blocks: &[Block], at: PHash) -> Result<SpecMsgInputs, String> {
@@ -734,7 +708,7 @@ mod tests {
 
 	fn recovery_record(h: &Harness) -> ConsumptionRecord {
 		let roots = futures::executor::block_on(included_roots(&*h.chains, head(1), [live()]));
-		let data = h.receiver.inherent_data(&h.chains.view, &roots, &[]);
+		let data = h.receiver.inherent_data(&h.chains.view, &roots);
 		let payloads = &data.channels[&InChannelId { sender: live(), domain: 0, num: 0 }];
 		assert_eq!(payloads.len(), 4);
 		let mut end = MmrFrontier::new();
@@ -780,7 +754,7 @@ mod tests {
 		let receiver = h.receiver.clone();
 		let roots_at = |parent| block_on(included_roots(&*chains, parent, [live()]));
 		let id = InChannelId { sender: live(), domain: 0, num: 0 };
-		let offer = |roots: &BTreeMap<_, _>| receiver.inherent_data(&chains.view, roots, &[]);
+		let offer = |roots: &BTreeMap<_, _>| receiver.inherent_data(&chains.view, roots);
 		let roots = roots_at(left_parent);
 		let data = offer(&roots);
 		assert_eq!(data.channels[&id], payloads(1, 4));

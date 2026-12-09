@@ -11,8 +11,8 @@ doc:
     Use the newest included sender root at the selected relay parent for authoring. On resubmission,
     try that attempt’s newest root first. If it lacks a lift, reuse a cached lift only when
     the relay confirms its root is still in the sender’s window at that parent.
-    Supply the messaging inherent and its lifts to the collator, and recover unfinalized
-    consumption after a restart.
+    Supply the messaging inherent for the first block of each bundle, and its lifts, to the
+    collator, and recover unfinalized consumption after a restart.
 - audience: Runtime Dev
   description: |
     The collator reads outbound streams and consumption through `SpecMsgApi` in

@@ -437,33 +437,22 @@ where
 		}
 	}
 
-	/// The messaging inherent for a block whose parent has `view`. `bundle` holds the records of
-	/// the blocks before it in its bundle, oldest first.
+	/// The messaging inherent for a block whose parent has `view`, the first of its bundle.
 	///
-	/// All consumption from a source in one bundle must lift to the same included root.
 	/// Offer only what can be proved locally; background rounds fetch missing bindings.
 	pub fn inherent_data(
 		&self,
 		view: &ChainView,
 		eligible: &BTreeMap<ParaId, StreamsRoot>,
-		bundle: &[ConsumptionRecord],
 	) -> MessagingInherentData {
-		let bundle = last_endpoints(bundle);
 		let Budget { max_streams, max_reads, max_payloads, max_bytes } = self.budget;
 		let mut data = MessagingInherentData::default();
 		let rotation = self.rotation.fetch_add(1, Ordering::Relaxed);
 		let state = self.state.lock();
-		let mut sources: BTreeMap<_, _> = eligible
+		let sources: BTreeMap<_, _> = eligible
 			.iter()
 			.filter_map(|(source, root)| Some((*source, (state.sources.get(source)?, root))))
 			.collect();
-		for ((source, stream), end) in &bundle {
-			if let Some((pool, root)) = sources.get(source) {
-				if !lifts_to(pool, stream, end, root) {
-					sources.remove(source);
-				}
-			}
-		}
 
 		// Match the runtime's trim order: registers get half the slots first, then channels,
 		// then any registers that still fit. Rotate within each list between blocks.
@@ -482,10 +471,6 @@ where
 				break;
 			}
 			let stream = id.peer_ack_stream(self.us).1;
-			// `create_inherent` reads a register once per bundle.
-			if bundle.contains_key(&(*source, stream)) {
-				continue;
-			}
 			let Some(&(pool, root)) = sources.get(source) else { continue };
 			let Some(head) = pool.heads.get(&stream) else { continue };
 			// The pallet rejects the block on a head at or below the applied one, and on an
@@ -739,19 +724,6 @@ enum Held {
 	Unknown,
 }
 
-/// The last endpoint of each stream in `records`, a bundle's in order, by source.
-fn last_endpoints(records: &[ConsumptionRecord]) -> BTreeMap<(ParaId, StreamId), &MmrFrontier> {
-	records
-		.iter()
-		.flat_map(|record| &record.entries)
-		.flat_map(|(source, streams)| {
-			streams
-				.iter()
-				.map(move |(stream, interval)| ((*source, *stream), &interval.end))
-		})
-		.collect()
-}
-
 fn buffer_full(count: u64, bytes: u64) -> bool {
 	count >= MAX_BUFFERED_PAYLOADS as u64 || bytes >= MAX_BUFFERED_BYTES
 }
@@ -776,8 +748,8 @@ fn extended<'a>(
 	Some(frontier)
 }
 
-/// The lift of one stream's reads ending at `end` to `root`, from the pool's material. A bundle
-/// reads a register once and a channel contiguously, so the lift needs no advances.
+/// The lift of one stream's reads ending at `end` to `root`, from the pool's material. Only a
+/// bundle's first block consumes, so the lift needs no advances.
 fn lift(
 	pool: &SourcePool,
 	stream: &StreamId,

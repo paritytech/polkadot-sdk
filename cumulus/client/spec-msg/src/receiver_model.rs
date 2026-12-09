@@ -422,7 +422,7 @@ impl World {
 		let wants = &view.sources[&source()];
 		assert!(!self.receiver.is_settled(&source(), &root, wants));
 		self.round();
-		let offer = self.receiver.inherent_data(&view, &self.roots(), &[]);
+		let offer = self.receiver.inherent_data(&view, &self.roots());
 		let payloads = offer.channels.get(&in_id()).expect("the same root was retried");
 		assert!(
 			!payloads.is_empty() && self.blocks[self.included - 1].channel.starts_with(payloads)
@@ -475,9 +475,12 @@ impl World {
 			self.close_bundle();
 		}
 		let parent = self.bundle.last().map_or_else(|| self.tip().clone(), |b| b.chain.clone());
-		let earlier: Vec<_> = self.bundle.iter().map(|b| b.record.clone()).collect();
-		let roots = self.roots();
-		let mut data = self.receiver.inherent_data(&parent.view(), &roots, &earlier);
+		// Only a bundle's first block consumes.
+		let mut data = if self.bundle.is_empty() {
+			self.receiver.inherent_data(&parent.view(), &self.roots())
+		} else {
+			MessagingInherentData::default()
+		};
 		// `create_inherent` may admit a prefix of a channel item, or drop a register read.
 		if let Some(payloads) = data.channels.get_mut(&in_id()) {
 			if payloads.len() > 1 && self.rng.chance(40) {
@@ -488,17 +491,6 @@ impl World {
 		if self.rng.chance(10) {
 			data.registers.clear();
 		}
-		let ack = out_id().peer_ack_stream(US.into()).1;
-		assert!(
-			data.registers.is_empty() ||
-				!earlier.iter().any(|record| {
-					record
-						.entries
-						.get(&source())
-						.is_some_and(|s| s.iter().any(|(id, _)| *id == ack))
-				}),
-			"the planner offered a register the bundle read already",
-		);
 		let (mut chain, record) = parent.enact(&data);
 		chain.number = parent.number + 1;
 		chain.hash = self.next_hash;
