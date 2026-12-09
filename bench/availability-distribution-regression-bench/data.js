@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796804829161,
+  "lastUpdate": 1796821299272,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "49718502+alexggh@users.noreply.github.com",
-            "name": "Alexandru Gheorghe",
-            "username": "alexggh"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "78ee0b52ad51f9aefe160a983a3626119623a037",
-          "message": "approval-voting: cleanup coalescing logic (#12314)\n\nrefactor approval coalescing logic to get the runtime value through\nExtendedSessionInfo.\n\nChanges are fully backwards compatible with the existing logic, tested\n50-50% split of old nodes and new nodes and new nodes with old runtime\nand new runtime with old nodes.\n\n---------\n\nSigned-off-by: Alexandru Gheorghe <alexandru.gheorghe@parity.io>",
-          "timestamp": "2026-06-11T07:30:31Z",
-          "tree_id": "457671524bce28004770ef86d8723b8d22d13df6",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/78ee0b52ad51f9aefe160a983a3626119623a037"
-        },
-        "date": 1781169369518,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010167765279999994,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.0077571223733333364,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.023971087826666668,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.1507402135533333,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-store",
             "value": 0.142687788,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "cyrill@parity.io",
+            "name": "xermicus",
+            "username": "xermicus"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "f8aa731431d929c996bf626710ca0ecee180dc70",
+          "message": "pallet-revive: prepare for the PGas ED reclaim incentive (#14151)\n\nContract accounts are kept alive by references the pallet holds, and the\ncost of the account is a storage deposit that comes back when the\ncontract is deleted. This prepares the incentive to delete contracts\nthat are no longer needed.\n\nStacked on #14063. Until that is merged, this diff shows both.\n\n## Motivation\n\n- The pallet no longer mints native balance into a contract account. The\naccount holds only what was sent to it.\n- The cost of the account is part of the base storage deposit. It is\npaid in the currency `Deposit` charges and refunded on deletion.\n- A contract that never receives value needs no native balance.\n\n## Changes\n\n- The pallet holds a provider and a consumer reference on every contract\naccount. This includes pre-compiles with a contract info and contracts\nbuilt by the genesis config.\n- The base deposit of a contract includes an account deposit equal to\nthe native ED.\n- The first value transfer to an account without the ED charges the\norigin one ED as storage deposit:\n- for a call into a contract, it is paid with the value in the callee's\nframe and charged to the calling frame, so a stipend-only call can pay\nit;\n- when the value transfer fails or the callee reverts, nothing is paid\nor charged.\n- The weight of paying that ED (`seal_call_transfer` minus\n`seal_call_transfer_to_existing`) is charged in the first frame of a\ncall and when a terminating contract sends its balance. Nested calls and\ninstantiations already have it in their weight. The `call`, `eth_call`\nand `seal_terminate` benchmarks send value to an account that holds its\nED.\n- An ED the origin paid for a contract that is created and deleted in\nthe same transaction goes back to the origin.\n- Migration v6 adds the provider reference to existing contract\naccounts, and the consumer reference where an account has none. It moves\nno balance. Runtimes list it after v5.\n- `WeightInfo` gains `v6_account_info_step`.\n\n## Verification\n\nv4, v5 and v6 with `try-runtime` on Asset Hub state snapshots, in blocks\nper migration:\n\n| State | v4 | v5 | v6 | Contract accounts converted by v6 |\n| --- | --- | --- | --- | --- |\n| Westend | 1 | 12 | 6 | 6652 of 6652 |\n| Polkadot | 1 | 3 | 1 | 692 of 692 |\n| Kusama | 1 | 1 | 1 | 366 of 366 |\n\n- `pre_upgrade` and `post_upgrade` pass on all three, and v6 leaves the\nissuance unchanged.\n- All three ran with the asset-hub-westend runtime, so the Polkadot and\nKusama block counts use its weights and block limits.\n\n---------\n\nSigned-off-by: Cyrill Leutwiler <bigcyrill@hotmail.com>\nSigned-off-by: xermicus <cyrill@parity.io>\nCo-authored-by: Bolaji Ahmad <56865496+bolajahmad@users.noreply.github.com>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Alexander Theißen <alex@theissen.io>",
+          "timestamp": "2026-12-09T11:22:05Z",
+          "tree_id": "1afaacdcc83d2af2a6600cce075a0a686d117b51",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/f8aa731431d929c996bf626710ca0ecee180dc70"
+        },
+        "date": 1796821224299,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.009737350686666637,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14139091689333344,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007327315126666666,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.02401235045999999,
             "unit": "seconds"
           }
         ]
