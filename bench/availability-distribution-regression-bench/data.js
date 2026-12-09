@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796853475404,
+  "lastUpdate": 1796856366360,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "paolo@parity.io",
-            "name": "Paolo La Camera",
-            "username": "sigurpol"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "4beb26c386f2a0ab3023574a9ef019bfec7d82f1",
-          "message": "nomination-pools: snapshot rewards before set_commission_max lowers current commission (#12397)\n\n`set_commission_max` force-lowers `commission.current` (via\n`try_update_max`) when the new max is below the active rate, but did not\nfirst call `update_records`. Rewards accrued at the higher rate since\nthe last snapshot were therefore re-rated at the new lower rate on the\nnext `update_records`, crediting the differential `(old_current -\nnew_max) * accrued` to members instead of the commission payee.\n\nThe fix snapshots the reward pool at the current commission before the\ncut, mirroring the ordering already used in `set_commission`.",
-          "timestamp": "2026-06-17T08:12:31Z",
-          "tree_id": "8b868908a0a9cf5c16d9a9cfe4001ddfa52b2605",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/4beb26c386f2a0ab3023574a9ef019bfec7d82f1"
-        },
-        "date": 1781689539938,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007755635186666666,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.009963398886666641,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.1447222523533334,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.02360039348666667,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-distribution",
             "value": 0.00785916242,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "dharjeezy@gmail.com",
+            "name": "dharjeezy",
+            "username": "dharjeezy"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "249ed3e8c5aec8e542dd8915de57a1897d39d254",
+          "message": "fatxpool: add transactions from retracted blocks to the mempool (#13482)\n\nTransactions from retracted blocks were only resubmitted to the new view\nand never reached the mempool, so when the pool was at its limits they\ncould later be pushed out by mempool transactions regardless of their\npriority. They are now added to the mempool as well, reusing the\npriority obtained while resubmitting them, and go through the usual\nreplacement path when the mempool is full, so a higher priority\nretracted transaction evicts lower ones and a lower priority one is\nsimply dropped. Retracted transactions are also resubmitted when the\nenacted block already has a view, which previously lost them for that\nview and its descendants.\n\ncloses #6831",
+          "timestamp": "2026-12-09T21:11:45Z",
+          "tree_id": "8bd8e977f91b5b86132d91a4cb5238573c6e2b42",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/249ed3e8c5aec8e542dd8915de57a1897d39d254"
+        },
+        "date": 1796856334691,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.02299969752,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14149749152666669,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007409333479999997,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.009610769586666668,
             "unit": "seconds"
           }
         ]
