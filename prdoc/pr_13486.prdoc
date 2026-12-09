@@ -13,6 +13,8 @@ doc:
     head, other chains once three state requests in a row fail. Both discard the old download.
     If the state sync of a warp sync fails, the node now stops with an error instead of falling
     back to a full sync that its database, which has no state, cannot run.
+    Warp sync checks the body of its target block against the header's extrinsics root when it
+    downloads it. It drops a peer that sends another body and asks the next one.
     `--sync fast-unsafe` is a deprecated alias of `--sync fast`: the state is always downloaded
     with proofs.
 - audience: Node Dev
