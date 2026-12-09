@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796829398171,
+  "lastUpdate": 1796835020296,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "tsvetomir@parity.io",
-            "name": "Tsvetomir Dimitrov",
-            "username": "tdimitrov"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "2599d4889c34608bb17069f8a3c2eaaf1b38aa75",
-          "message": "In `glutton_westend_config` patch the genesis config with the passed para_id (#12275)\n\nWhile running tests on Versi I noticed that while generating chainspec\nfor e.g. `glutton-westend-local-1301` I noticed that the para id in the\nspec id is ignored and always set to 1300.\n\nNot sure if there is a good reason for this behaviour but it's\nmisleading.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-06-06T11:03:47Z",
-          "tree_id": "2e446b00dce72385860f3b82a36851caad5f27e4",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/2599d4889c34608bb17069f8a3c2eaaf1b38aa75"
-        },
-        "date": 1780749613854,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009527118969999988,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.01132489763999999,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.00264642976,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-distribution",
             "value": 0.00957588452999999,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "14218860+iulianbarbu@users.noreply.github.com",
+            "name": "Iulian Barbu",
+            "username": "iulianbarbu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "0630c4f31c433345247e77587b63f0cff8563dda",
+          "message": "templates: remove the try-runtime feature from the nodes (#14162)\n\n# Description\n\nThe parachain and solochain template nodes have a `try-runtime` feature\nthat no node code uses. #4017 removed the `try-runtime` subcommand and\nleft the feature in the manifests. This PR removes it.\n\nThe feature also did not build in the solochain node: `pallet-session`\ngot `try-runtime` and `pallet-staking` did not, which fails with a\nmissing `peek_disabled`.\n\n## Integration\n\nTo use `try-runtime`, build the runtime package with the feature, not\nthe node, and pass the Wasm file to the try-runtime CLI.\n\n## Review Notes\n\n- Remove `try-runtime` from `templates/solochain/node/Cargo.toml` and\n`templates/parachain/node/Cargo.toml`.\n- `checks.yml`: `check-try-runtime` now checks\n`parachain-template-runtime` and `solochain-template-runtime`, each\nbuilt alone, in place of `parachain-template-node`.\n\nSigned-off-by: Iulian Barbu <iulian.barbu@parity.io>",
+          "timestamp": "2026-12-09T15:08:04Z",
+          "tree_id": "d7ab45138d3d918b7623585c1680f16c75023cca",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/0630c4f31c433345247e77587b63f0cff8563dda"
+        },
+        "date": 1796834985029,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009557126759999984,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.011172259149999997,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.002554384869999999,
             "unit": "seconds"
           }
         ]
