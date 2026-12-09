@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796843325321,
+  "lastUpdate": 1796848812330,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -283199,6 +283199,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 2315072462,
             "range": "± 13446453",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "eresav@me.com",
+            "name": "Andrei Eres",
+            "username": "AndreiEres"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "7854ac6e6e755233a9a11bf9da27c59b7332d90a",
+          "message": "statement-store: add the set reconciliation messages to statement/staging (#13984)\n\nStatement/staging now carries the three messages of set reconciliation.\nA request carries an id that grows within a connection. An announce\ncarries its own id, the id of the request, and up to 4096 short hashes,\neach the first 12 bytes of a statement hash, and an announce without\nhashes is the last one. An answer carries the id of the announce and one\nbit for each announced hash, and a set bit asks for the body. The node\ndecodes the messages from a staging peer and drops them, and reports a\npeer that sends one on an older protocol. Nothing sends them yet.\n\nCloses https://github.com/paritytech/polkadot-sdk/issues/13981\n\n## Why\n\nA peer that does not know a message fails to decode it and reports the\nsender, so a node may send these messages only to a peer that\nunderstands them. They are still expected to change, so they live on\nstatement/staging from\nhttps://github.com/paritytech/polkadot-sdk/pull/14101 and leave\nstatement/3 stable. The final announce and the request exist from the\nstart, so that the PR that sends them changes no bytes.\n\n## Integration\n\nA node without the staging flag does not change.\n\n---------\n\nCo-authored-by: Adel Prokurov <adel.prokurov@parity.io>",
+          "timestamp": "2026-12-09T17:19:53Z",
+          "tree_id": "becc916be4f1f3e167b6bef6a73af190191cd329",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/7854ac6e6e755233a9a11bf9da27c59b7332d90a"
+        },
+        "date": 1796848776660,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 4056186,
+            "range": "± 32482",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 299190,
+            "range": "± 4510",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 3878114,
+            "range": "± 25321",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 374821,
+            "range": "± 2316",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 4603796,
+            "range": "± 18774",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 881064,
+            "range": "± 11814",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 10437028,
+            "range": "± 101917",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 4790933,
+            "range": "± 84410",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 45083269,
+            "range": "± 384642",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 37671784,
+            "range": "± 390950",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 358277869,
+            "range": "± 3255372",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 315583031,
+            "range": "± 3954840",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 2622760236,
+            "range": "± 22836546",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 2333612617,
+            "range": "± 18872725",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 3491045,
+            "range": "± 21547",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 1958953,
+            "range": "± 16807",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 3582050,
+            "range": "± 12711",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 2011184,
+            "range": "± 8528",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 4175723,
+            "range": "± 25674",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2324392,
+            "range": "± 15896",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 7919086,
+            "range": "± 71978",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 5436493,
+            "range": "± 43535",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 38599217,
+            "range": "± 303158",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 37372466,
+            "range": "± 508654",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 321278067,
+            "range": "± 2295419",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 287911909,
+            "range": "± 1808419",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 2585054737,
+            "range": "± 23049102",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 2369842163,
+            "range": "± 16792678",
             "unit": "ns/iter"
           }
         ]
