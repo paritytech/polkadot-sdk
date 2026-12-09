@@ -21,7 +21,7 @@ use std::collections::BTreeMap;
 
 use frame_support::{
 	assert_noop, assert_ok, derive_impl, parameter_types,
-	traits::{ConstU16, EitherOf, MapSuccess, Polling},
+	traits::{ConstU16, EitherOf, Equals, MapSuccess, Polling},
 };
 use sp_core::Get;
 use sp_runtime::{
@@ -704,6 +704,40 @@ fn vote_weight_converters_do_not_overflow_at_max_rank() {
 	// Voting power stays monotonic across the boundary.
 	assert!(Linear::convert(Rank::MAX) > Linear::convert(Rank::MAX - 1));
 	assert!(Geometric::convert(Rank::MAX) > Geometric::convert(Rank::MAX - 1));
+}
+
+#[test]
+fn flat_on_vote_weight_is_class_dependent() {
+	// Class 7 is flat: every eligible member gets exactly one vote, regardless of rank.
+	type Scheme = FlatOn<Equals<ConstU16<7>>, Geometric>;
+
+	assert_eq!(<Scheme as VoteWeightOfClass<Class>>::vote_weight(&7, 0), 1);
+	assert_eq!(<Scheme as VoteWeightOfClass<Class>>::vote_weight(&7, 4), 1);
+	assert_eq!(<Scheme as VoteWeightOfClass<Class>>::vote_weight(&7, Rank::MAX), 1);
+
+	// Every other class falls back to the inner scheme (`Geometric` here) unchanged.
+	for class in [0, 1, 6, 8, Class::MAX] {
+		for rank_delta in [0, 1, 4, Rank::MAX] {
+			assert_eq!(
+				<Scheme as VoteWeightOfClass<Class>>::vote_weight(&class, rank_delta),
+				Geometric::convert(rank_delta),
+			);
+		}
+	}
+}
+
+#[test]
+fn vote_weight_converters_still_implement_vote_weight_of_class() {
+	// Any existing `Convert<Rank, Votes>` keeps working as a `VoteWeightOfClass` via the
+	// blanket impl, ignoring the class entirely.
+	for class in [0, 1, Class::MAX] {
+		assert_eq!(<Unit as VoteWeightOfClass<Class>>::vote_weight(&class, 4), Unit::convert(4));
+		assert_eq!(<Linear as VoteWeightOfClass<Class>>::vote_weight(&class, 4), Linear::convert(4));
+		assert_eq!(
+			<Geometric as VoteWeightOfClass<Class>>::vote_weight(&class, 4),
+			Geometric::convert(4)
+		);
+	}
 }
 
 #[test]

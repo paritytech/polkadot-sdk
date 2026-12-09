@@ -33,7 +33,8 @@
 //!
 //! Two `Config` trait items control these "rank privileges": `MinRankOfClass` and `VoteWeight`.
 //! The first controls which ranks are allowed to vote on a particular class of poll. The second
-//! controls the weight of a vote given the voter's rank compared to the minimum rank of the poll.
+//! controls the weight of a vote given the voter's rank compared to the minimum rank of the poll,
+//! and may also vary by the poll's class (see [`VoteWeightOfClass`] and [`FlatOn`]).
 //!
 //! An origin control, `EnsureRank`, ensures that the origin is a member of the collective of at
 //! least a particular rank.
@@ -48,8 +49,8 @@ use frame_support::{
 	dispatch::{DispatchResultWithPostInfo, PostDispatchInfo},
 	ensure, impl_ensure_origin_with_arg_ignoring_arg,
 	traits::{
-		EnsureOrigin, EnsureOriginWithArg, OriginTrait, PollStatus, Polling, RankedMembers,
-		RankedMembersSwapHandler, VoteTally,
+		Contains, EnsureOrigin, EnsureOriginWithArg, OriginTrait, PollStatus, Polling,
+		RankedMembers, RankedMembersSwapHandler, VoteTally,
 	},
 	CloneNoBound, DebugNoBound, EqNoBound, PartialEqNoBound,
 };
@@ -262,6 +263,39 @@ impl Convert<Rank, Votes> for Geometric {
 	}
 }
 
+/// How many votes a member gets on a poll of a given class, `rank_delta` ranks above the
+/// minimum required to vote on it.
+///
+/// Implemented for every existing `Convert<Rank, Votes>` (`Unit`, `Linear`, `Geometric`, and any
+/// custom scheme), so a `VoteWeight` that doesn't care about the poll's class keeps working
+/// unchanged. [`FlatOn`] is provided for schemes that do.
+pub trait VoteWeightOfClass<Class> {
+	/// Return the number of votes a member `rank_delta` ranks above the poll's minimum gets on a
+	/// poll of `class`.
+	fn vote_weight(class: &Class, rank_delta: Rank) -> Votes;
+}
+
+impl<Class, T: Convert<Rank, Votes>> VoteWeightOfClass<Class> for T {
+	fn vote_weight(_: &Class, rank_delta: Rank) -> Votes {
+		T::convert(rank_delta)
+	}
+}
+
+/// A [`VoteWeightOfClass`] that gives one vote per member, regardless of rank, on any class in
+/// `Flat`, and falls back to `Inner` for every other class.
+pub struct FlatOn<Flat, Inner>(PhantomData<(Flat, Inner)>);
+impl<Class, Flat: Contains<Class>, Inner: Convert<Rank, Votes>> VoteWeightOfClass<Class>
+	for FlatOn<Flat, Inner>
+{
+	fn vote_weight(class: &Class, rank_delta: Rank) -> Votes {
+		if Flat::contains(class) {
+			1
+		} else {
+			Inner::convert(rank_delta)
+		}
+	}
+}
+
 /// Trait for getting the maximum number of voters for a given poll class.
 pub trait GetMaxVoters {
 	/// Poll class type.
@@ -451,11 +485,14 @@ pub mod pallet {
 			<Pallet<Self, I> as RankedMembers>::Rank,
 		>;
 
-		/// Convert a rank_delta into a number of votes the rank gets.
+		/// Convert a rank_delta into a number of votes the rank gets, optionally depending on the
+		/// poll's class.
 		///
 		/// Rank_delta is defined as the number of ranks above the minimum required to take part
-		/// in the poll.
-		type VoteWeight: Convert<Rank, Votes>;
+		/// in the poll. Any existing `Convert<Rank, Votes>` (`Unit`, `Linear`, `Geometric`, or a
+		/// custom one) keeps working here unchanged; see [`FlatOn`] for a scheme that varies by
+		/// class.
+		type VoteWeight: VoteWeightOfClass<ClassOf<Self, I>>;
 
 		/// The maximum number of members for a given rank in the collective.
 		///
@@ -661,8 +698,8 @@ pub mod pallet {
 								Some(Nay(votes)) => tally.nays.saturating_reduce(votes),
 								None => pays = Pays::No,
 							}
-							let min_rank = T::MinRankOfClass::convert(class);
-							let votes = Self::rank_to_votes(record.rank, min_rank)?;
+							let min_rank = T::MinRankOfClass::convert(class.clone());
+							let votes = Self::rank_to_votes(record.rank, min_rank, class)?;
 							let vote = VoteRecord::from((aye, votes));
 							match aye {
 								true => {
@@ -765,9 +802,13 @@ pub mod pallet {
 			Members::<T, I>::get(who).ok_or(Error::<T, I>::NotMember.into())
 		}
 
-		fn rank_to_votes(rank: Rank, min: Rank) -> Result<Votes, DispatchError> {
+		fn rank_to_votes(
+			rank: Rank,
+			min: Rank,
+			class: ClassOf<T, I>,
+		) -> Result<Votes, DispatchError> {
 			let excess = rank.checked_sub(min).ok_or(Error::<T, I>::RankTooLow)?;
-			Ok(T::VoteWeight::convert(excess))
+			Ok(T::VoteWeight::vote_weight(&class, excess))
 		}
 
 		fn remove_from_rank(who: &T::AccountId, rank: Rank) -> DispatchResult {
