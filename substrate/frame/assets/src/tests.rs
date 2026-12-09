@@ -102,6 +102,102 @@ fn fungibles_transfer_of_fully_issued_asset() {
 }
 
 #[test]
+fn fungibles_transfer_at_max_issuance_creates_destination_account() {
+	with_max_issuance_asset(|| {
+		let transferred_events = || {
+			System::events()
+				.into_iter()
+				.filter(|record| {
+					matches!(record.event, RuntimeEvent::Assets(crate::Event::Transferred { .. }))
+				})
+				.count()
+		};
+
+		assert!(Account::<Test>::get(0, 3).is_none());
+		assert_eq!(asset_account_counts(0), (2, 2));
+		assert_eq!(System::sufficients(&3), 0);
+		System::reset_events();
+		storage::clear(AssetsCallbackHandle::TRANSFERRED.as_bytes());
+
+		// Below-minimum transfers to a nonexistent destination are still rejected.
+		assert_noop!(
+			<Assets as fungibles::Mutate<_>>::transfer(0, &1, &3, 4, Protect),
+			TokenError::BelowMinimum
+		);
+		assert!(Account::<Test>::get(0, 3).is_none());
+		assert_eq!(transferred_events(), 0);
+		assert!(AssetsCallbackHandle::calls(AssetsCallbackHandle::TRANSFERRED).is_empty());
+
+		// Creating a new sufficient destination account succeeds at max supply.
+		assert_eq!(<Assets as fungibles::Mutate<_>>::transfer(0, &1, &3, 7, Protect), Ok(7));
+		assert_eq!(Assets::balance(0, 1), u64::MAX - 17);
+		assert_eq!(Assets::balance(0, 3), 7);
+		assert_eq!(Assets::total_supply(0), u64::MAX);
+		let dest_account = Account::<Test>::get(0, 3).expect("destination account was created");
+		assert_eq!(dest_account.balance, 7);
+		assert_eq!(dest_account.reason, ExistenceReason::Sufficient);
+		assert_eq!(asset_account_counts(0), (3, 3));
+		assert_eq!(System::sufficients(&3), 1);
+		assert_eq!(transferred_events(), 1);
+		System::assert_last_event(RuntimeEvent::Assets(crate::Event::Transferred {
+			asset_id: 0,
+			from: 1,
+			to: 3,
+			amount: 7,
+		}));
+		assert_eq!(
+			AssetsCallbackHandle::calls(AssetsCallbackHandle::TRANSFERRED),
+			vec![(0u32, 1u64, 3u64, 7u64).encode()],
+		);
+
+		// Creating a new consumer destination account (non-sufficient asset) also succeeds at
+		// max supply.
+		assert_ok!(Assets::force_create(RuntimeOrigin::root(), 1, 1, false, 5));
+		Balances::make_free_balance_be(&1, 100);
+		Balances::make_free_balance_be(&4, 100);
+		assert_ok!(Assets::mint(RuntimeOrigin::signed(1), 1, 1, u64::MAX));
+		assert_eq!(Assets::total_supply(1), u64::MAX);
+		assert!(Account::<Test>::get(1, 4).is_none());
+		assert_eq!(System::consumers(&4), 0);
+
+		assert_eq!(<Assets as fungibles::Mutate<_>>::transfer(1, &1, &4, 7, Protect), Ok(7));
+		assert_eq!(Assets::balance(1, 1), u64::MAX - 7);
+		assert_eq!(Assets::balance(1, 4), 7);
+		assert_eq!(Assets::total_supply(1), u64::MAX);
+		let consumer_account = Account::<Test>::get(1, 4).expect("consumer account was created");
+		assert_eq!(consumer_account.balance, 7);
+		assert_eq!(consumer_account.reason, ExistenceReason::Consumer);
+		assert_eq!(asset_account_counts(1), (2, 0));
+		assert_eq!(System::consumers(&4), 1);
+	});
+}
+
+#[test]
+fn fungibles_transfer_when_supply_plus_amount_overflows() {
+	build_and_execute(|| {
+		assert_ok!(Assets::force_create(RuntimeOrigin::root(), 0, 1, true, 5));
+		assert_ok!(Assets::mint(RuntimeOrigin::signed(1), 0, 1, u64::MAX - 5));
+		assert_eq!(Assets::total_supply(0), u64::MAX - 5);
+
+		// `supply < u64::MAX`, yet `supply + 10` overflows `u64`. The transfer moves existing
+		// units and must succeed, creating destination `2` without changing `total_supply`.
+		assert_eq!(<Assets as fungibles::Mutate<_>>::transfer(0, &1, &2, 10, Protect), Ok(10));
+		assert_eq!(Assets::balance(0, 1), u64::MAX - 15);
+		assert_eq!(Assets::balance(0, 2), 10);
+		assert_eq!(Assets::total_supply(0), u64::MAX - 5);
+
+		// Mint headroom enforcement remains exact: 6 overflows, 5 fills the remaining headroom.
+		assert_noop!(
+			<Assets as fungibles::Mutate<_>>::mint_into(0, &2, 6),
+			ArithmeticError::Overflow
+		);
+		assert_eq!(<Assets as fungibles::Mutate<_>>::mint_into(0, &2, 5), Ok(5));
+		assert_eq!(Assets::balance(0, 2), 15);
+		assert_eq!(Assets::total_supply(0), u64::MAX);
+	});
+}
+
+#[test]
 fn signed_transfer_of_fully_issued_asset() {
 	with_max_issuance_asset(|| {
 		assert_ok!(Assets::transfer(RuntimeOrigin::signed(1), 0, 2, 7));

@@ -505,8 +505,8 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 	/// LOW-LEVEL: Must only be used for units the supply already accounts for, such as the credit
 	/// side of a transfer. Does not alter the supply of asset or emit an event.
 	///
-	/// The destination is validated like for a mint, except that the supply is not required to have
-	/// room for `amount` more units.
+	/// The destination is validated as for a mint, except that `supply + amount` is not checked
+	/// for overflow because the transfer does not increase total issuance.
 	pub(super) fn credit_existing(
 		id: T::AssetId,
 		beneficiary: &T::AccountId,
@@ -515,8 +515,8 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 		Self::increase_balance_with(id, beneficiary, amount, false, |_| Ok(()))
 	}
 
-	/// `increase_supply` requires the supply to have room for `amount` more units. Clearing it is
-	/// only valid for crediting units the supply already counts.
+	/// When `increase_supply` is `true`, requires `supply + amount` not to overflow `T::Balance`.
+	/// Passing `false` is only valid when crediting units already counted in `supply`.
 	fn increase_balance_with(
 		id: T::AssetId,
 		beneficiary: &T::AccountId,

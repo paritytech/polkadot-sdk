@@ -146,9 +146,11 @@ impl<T: Config<I>, I: 'static> fungibles::Mutate<<T as SystemConfig>::AccountId>
 		T::CallbackHandle::transferred(&asset_id, source, dest, amount);
 	}
 
-	/// Same semantics as the trait's default, but the credit moves units the supply already counts
-	/// instead of requiring room to mint `amount` more, which the default does and which rejects a
-	/// transfer whenever the supply already fills the balance type.
+	/// Preserves the precondition (`Extant`), no-op (`source == dest || amount.is_zero()`),
+	/// `TokenError`, and swept-dust return semantics of the default [`fungibles::Mutate::transfer`]
+	/// (unlike `Self::do_transfer`), while crediting `actual` via `Self::credit_existing` so an
+	/// issuance-neutral transfer does not fail whenever `total_issuance + actual` would overflow
+	/// `Self::Balance`.
 	fn transfer(
 		asset: Self::AssetId,
 		source: &<T as SystemConfig>::AccountId,
