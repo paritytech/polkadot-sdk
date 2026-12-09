@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796804768106,
+  "lastUpdate": 1796821189652,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "54316454+sandreim@users.noreply.github.com",
-            "name": "Andrei",
-            "username": "sandreim"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "22be42c9199bb2dabbb445cc28f94467623dd45e",
-          "message": "Cumulus: introduce authority discovery for parachains (#11954)\n\nAdd authority discovery to parachains. Collators now run an\n`authority_discovery` worker for the parachain network, publishing their\naddress to the parachain DHT and resolving each other from it.\nEvery parachain authority connects directly to every other authority,\nforming a full collator-to-collator mesh on the block-announce protocol.\n\n ## Why\n\nThe mesh fixes a real problem on large parachain networks. Without it, a\nfreshly built block needs to go through multiple hops until it reaches\nthe next author. Each hop adds 3x the latency between the two peers\n(block announce, block request, block response).\nWhen blocks arrive too late, next authors are forced to build on stale\nparents, and the chain forks, reducing block confidence and increasing\nparachain block times.\n\n**A followup PR will enable this for AH and PC.**\n\n---------\n\nSigned-off-by: Andrei Sandu <andrei-mihail@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Bastian Köcher <git@kchr.de>",
-          "timestamp": "2026-06-11T18:50:57Z",
-          "tree_id": "da29455cf2ddd3059fc4f5e837e311b5f4afc9a5",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/22be42c9199bb2dabbb445cc28f94467623dd45e"
-        },
-        "date": 1781210543987,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.1418408340333333,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 10.880168905799998,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.12786708926666668,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "cyrill@parity.io",
+            "name": "xermicus",
+            "username": "xermicus"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "f8aa731431d929c996bf626710ca0ecee180dc70",
+          "message": "pallet-revive: prepare for the PGas ED reclaim incentive (#14151)\n\nContract accounts are kept alive by references the pallet holds, and the\ncost of the account is a storage deposit that comes back when the\ncontract is deleted. This prepares the incentive to delete contracts\nthat are no longer needed.\n\nStacked on #14063. Until that is merged, this diff shows both.\n\n## Motivation\n\n- The pallet no longer mints native balance into a contract account. The\naccount holds only what was sent to it.\n- The cost of the account is part of the base storage deposit. It is\npaid in the currency `Deposit` charges and refunded on deletion.\n- A contract that never receives value needs no native balance.\n\n## Changes\n\n- The pallet holds a provider and a consumer reference on every contract\naccount. This includes pre-compiles with a contract info and contracts\nbuilt by the genesis config.\n- The base deposit of a contract includes an account deposit equal to\nthe native ED.\n- The first value transfer to an account without the ED charges the\norigin one ED as storage deposit:\n- for a call into a contract, it is paid with the value in the callee's\nframe and charged to the calling frame, so a stipend-only call can pay\nit;\n- when the value transfer fails or the callee reverts, nothing is paid\nor charged.\n- The weight of paying that ED (`seal_call_transfer` minus\n`seal_call_transfer_to_existing`) is charged in the first frame of a\ncall and when a terminating contract sends its balance. Nested calls and\ninstantiations already have it in their weight. The `call`, `eth_call`\nand `seal_terminate` benchmarks send value to an account that holds its\nED.\n- An ED the origin paid for a contract that is created and deleted in\nthe same transaction goes back to the origin.\n- Migration v6 adds the provider reference to existing contract\naccounts, and the consumer reference where an account has none. It moves\nno balance. Runtimes list it after v5.\n- `WeightInfo` gains `v6_account_info_step`.\n\n## Verification\n\nv4, v5 and v6 with `try-runtime` on Asset Hub state snapshots, in blocks\nper migration:\n\n| State | v4 | v5 | v6 | Contract accounts converted by v6 |\n| --- | --- | --- | --- | --- |\n| Westend | 1 | 12 | 6 | 6652 of 6652 |\n| Polkadot | 1 | 3 | 1 | 692 of 692 |\n| Kusama | 1 | 1 | 1 | 366 of 366 |\n\n- `pre_upgrade` and `post_upgrade` pass on all three, and v6 leaves the\nissuance unchanged.\n- All three ran with the asset-hub-westend runtime, so the Polkadot and\nKusama block counts use its weights and block limits.\n\n---------\n\nSigned-off-by: Cyrill Leutwiler <bigcyrill@hotmail.com>\nSigned-off-by: xermicus <cyrill@parity.io>\nCo-authored-by: Bolaji Ahmad <56865496+bolajahmad@users.noreply.github.com>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Alexander Theißen <alex@theissen.io>",
+          "timestamp": "2026-12-09T11:22:05Z",
+          "tree_id": "1afaacdcc83d2af2a6600cce075a0a686d117b51",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/f8aa731431d929c996bf626710ca0ecee180dc70"
+        },
+        "date": 1796821114374,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 10.834379649166667,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.12729830426666666,
             "unit": "seconds"
           }
         ]
