@@ -826,22 +826,17 @@ fn bounded_refund_counts_against_eth_gas_limit(fixture_type: FixtureType) {
 		});
 }
 
-/// A caller is charged all the weight of a callee that fails, also when storage deposit refunds
-/// paid for more of it than the gas the callee was called with.
+/// A caller is charged all the weight of a callee that fails.
 ///
 /// `Multicall3` clears the slots of `StorageSlots` in one call each and then makes a call that
-/// fails, so it reverts. Called by ALICE, it gets nothing refunded, and its gas consumed is the
-/// price of its weight. An outer `Caller` then calls a second `Caller` with a quarter of that gas,
-/// which calls `Multicall3` with the gas it has left. Each slot that is cleared now adds its refund
-/// to the gas of `Multicall3`, which pays for clearing the next one. The revert drops the refunds
-/// but not the weight. That leaves the second `Caller` with more weight consumed than its gas pays
-/// for, so it runs out of gas. The outer `Caller` must still be charged the weight `Multicall3`
-/// consumes, and so more than the gas it passed on.
+/// fails, so it reverts. ALICE calls it directly to measure the weight and gas it consumes. An
+/// outer `Caller` then calls a second `Caller` with a quarter of that gas, and the second
+/// `Caller` calls `Multicall3` with the same gas limit. The second `Caller` fails, and the
+/// transaction consumes at least the weight and the gas of the direct call.
 ///
-/// The second `Caller` passes on the gas it was called with instead of `u64::MAX`. A PolkaVM call
-/// with a gas of `u64::MAX` fixes the weight limit of its callee to the weight its caller's gas
-/// pays for at that point, which a refund does not raise. The low fee multiplier makes the refund
-/// of a slot worth more gas than the call that clears it.
+/// The second `Caller` passes a gas limit instead of `u64::MAX`, because a PolkaVM call with a
+/// gas of `u64::MAX` sets the weight limit of its callee to the weight its share of the caller's
+/// gas pays for.
 #[test_case(FixtureType::Solc  , FixtureType::Solc   ; "solc callers, solc callees")]
 #[test_case(FixtureType::Solc  , FixtureType::Resolc ; "solc callers, resolc callees")]
 #[test_case(FixtureType::Resolc, FixtureType::Solc   ; "resolc callers, solc callees")]

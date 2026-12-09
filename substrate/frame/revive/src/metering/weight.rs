@@ -243,7 +243,10 @@ pub struct WeightMeter<T: Config> {
 	/// of resources. This weight limit needs to be adapted whenever the metering runs in ethereum
 	/// mode and there is a charge on the deposit meter.
 	effective_weight_limit: Weight,
-	/// Amount of weight already consumed. Must be < `weight_limit`.
+	/// Amount of weight already consumed.
+	///
+	/// It never exceeds `weight_limit`. It can exceed `effective_weight_limit` after a nested
+	/// frame that failed was absorbed.
 	weight_consumed: Weight,
 	/// Due to `adjust_weight` and `nested` the `weight_consumed` can temporarily peak above its
 	/// final value.
