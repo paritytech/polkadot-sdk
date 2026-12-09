@@ -46,6 +46,8 @@ use std::{fmt, sync::Arc};
 pub(crate) const STALE_TARGET_DISTANCE: u32 = 256;
 
 /// A resumed target whose state requests failed this many times in a row is too old to download.
+///
+/// A timeout or a closed connection counts like the refusal of a peer that no longer has the state.
 pub(crate) const STALE_TARGET_FAILED_REQUESTS: u32 = 3;
 
 /// Begins the state sync of `target` on `client` and waits for the client's task, for tests that
