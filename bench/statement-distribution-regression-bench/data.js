@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796829341503,
+  "lastUpdate": 1796834957041,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "14218860+iulianbarbu@users.noreply.github.com",
-            "name": "Iulian Barbu",
-            "username": "iulianbarbu"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "bde47ea0e9076ed45cb1441acb40f14e05cbca79",
-          "message": "cumulus: add SignedSchedulingInfo PVF verification (#12097)\n\n# Description\n\nVerifies the scheduling info payload in PVF, if formed by an author that\nclaims its para slot at internal scheduling parent.\n\nCloses #12152 \n\n## Integration\n\nRuntime developers that want to enable resubmissions for their\nparachains must configure the newly added associated type on\nparachain-system's `Config`: `VerifySchedulingSignature`.\n\n## Review Notes\n\nConcerns like parachain session or para slot duration changes must be\nhandled by the resubmission engine, as described here:\nhttps://github.com/paritytech/polkadot-sdk/issues/12036#issuecomment-4479412418.\n\n---------\n\nSigned-off-by: Iulian Barbu <iulian.barbu@parity.io>\nCo-authored-by: eskimor <robert@gonimo.com>\nCo-authored-by: eskimor <eskimor@noreply.com>\nCo-authored-by: eskimor <jfanatiker@gmx.at>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Serban Iorga <serban@parity.io>\nCo-authored-by: Marios <marios@parity.io>\nCo-authored-by: Serban Iorga <serban300@gmail.com>\nCo-authored-by: Alin Dima <alin@parity.io>",
-          "timestamp": "2026-06-09T08:54:25Z",
-          "tree_id": "6802bc22c97c7b695e02d0d062be82b24878657e",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/bde47ea0e9076ed45cb1441acb40f14e05cbca79"
-        },
-        "date": 1781001052722,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.124,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.038303097096000015,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08599750898999997,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "statement-distribution",
             "value": 0.038647147442,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "14218860+iulianbarbu@users.noreply.github.com",
+            "name": "Iulian Barbu",
+            "username": "iulianbarbu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "0630c4f31c433345247e77587b63f0cff8563dda",
+          "message": "templates: remove the try-runtime feature from the nodes (#14162)\n\n# Description\n\nThe parachain and solochain template nodes have a `try-runtime` feature\nthat no node code uses. #4017 removed the `try-runtime` subcommand and\nleft the feature in the manifests. This PR removes it.\n\nThe feature also did not build in the solochain node: `pallet-session`\ngot `try-runtime` and `pallet-staking` did not, which fails with a\nmissing `peek_disabled`.\n\n## Integration\n\nTo use `try-runtime`, build the runtime package with the feature, not\nthe node, and pass the Wasm file to the try-runtime CLI.\n\n## Review Notes\n\n- Remove `try-runtime` from `templates/solochain/node/Cargo.toml` and\n`templates/parachain/node/Cargo.toml`.\n- `checks.yml`: `check-try-runtime` now checks\n`parachain-template-runtime` and `solochain-template-runtime`, each\nbuilt alone, in place of `parachain-template-node`.\n\nSigned-off-by: Iulian Barbu <iulian.barbu@parity.io>",
+          "timestamp": "2026-12-09T15:08:04Z",
+          "tree_id": "d7ab45138d3d918b7623585c1680f16c75023cca",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/0630c4f31c433345247e77587b63f0cff8563dda"
+        },
+        "date": 1796834922459,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.122,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08873384203999997,
+            "unit": "seconds"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.03882595385599998,
             "unit": "seconds"
           }
         ]
