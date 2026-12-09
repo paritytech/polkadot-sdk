@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796853561850,
+  "lastUpdate": 1796856476344,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "49718502+alexggh@users.noreply.github.com",
-            "name": "Alexandru Gheorghe",
-            "username": "alexggh"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "78ee0b52ad51f9aefe160a983a3626119623a037",
-          "message": "approval-voting: cleanup coalescing logic (#12314)\n\nrefactor approval coalescing logic to get the runtime value through\nExtendedSessionInfo.\n\nChanges are fully backwards compatible with the existing logic, tested\n50-50% split of old nodes and new nodes and new nodes with old runtime\nand new runtime with old nodes.\n\n---------\n\nSigned-off-by: Alexandru Gheorghe <alexandru.gheorghe@parity.io>",
-          "timestamp": "2026-06-11T07:30:31Z",
-          "tree_id": "457671524bce28004770ef86d8723b8d22d13df6",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/78ee0b52ad51f9aefe160a983a3626119623a037"
-        },
-        "date": 1781169450264,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 128.134,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03865773884800001,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08273395595599992,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.08479619041799996,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "dharjeezy@gmail.com",
+            "name": "dharjeezy",
+            "username": "dharjeezy"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "249ed3e8c5aec8e542dd8915de57a1897d39d254",
+          "message": "fatxpool: add transactions from retracted blocks to the mempool (#13482)\n\nTransactions from retracted blocks were only resubmitted to the new view\nand never reached the mempool, so when the pool was at its limits they\ncould later be pushed out by mempool transactions regardless of their\npriority. They are now added to the mempool as well, reusing the\npriority obtained while resubmitting them, and go through the usual\nreplacement path when the mempool is full, so a higher priority\nretracted transaction evicts lower ones and a lower priority one is\nsimply dropped. Retracted transactions are also resubmitted when the\nenacted block already has a view, which previously lost them for that\nview and its descendants.\n\ncloses #6831",
+          "timestamp": "2026-12-09T21:11:45Z",
+          "tree_id": "8bd8e977f91b5b86132d91a4cb5238573c6e2b42",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/249ed3e8c5aec8e542dd8915de57a1897d39d254"
+        },
+        "date": 1796856445086,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 128.12799999999993,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.04012716063,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08737199032799986,
             "unit": "seconds"
           }
         ]
