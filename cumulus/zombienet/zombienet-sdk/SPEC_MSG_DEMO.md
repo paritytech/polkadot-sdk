@@ -56,7 +56,8 @@ SPEC_MSG_STEPS=deliver cargo test --release -p cumulus-zombienet-sdk-tests --fea
   a talk, so the audience sees the channel open. After a test-only change, keep step 1 running.
 - Run the `cargo test` command once before the talk, so the test crate is compiled.
 
-For the functional tests, run each name in its own harness process. The networks use the same ports.
+Run the functional tests with `./run-spec-msg.sh [test ...]`: it builds the binaries and runs each test in its own
+process, waiting for the fixed ports between networks. With no names it runs every test that is not ignored.
 The default delivery test covers `deliver,batch,limits`. The other delivery cases are
 `spec_msg_delivers_through_a_sender_outage`, `spec_msg_backpressure` and `spec_msg_lane_handover`. To run
 them all on one network, set `SPEC_MSG_STEPS=deliver,batch,limits,outage,backpressure,handover` on
