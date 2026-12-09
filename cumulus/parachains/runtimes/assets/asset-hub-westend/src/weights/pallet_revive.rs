@@ -18,7 +18,7 @@
 //! THIS FILE WAS AUTO-GENERATED USING THE SUBSTRATE BENCHMARK CLI VERSION 32.0.0
 //! DATE: 2026-12-08, STEPS: `50`, REPEAT: `20`, LOW RANGE: `[]`, HIGH RANGE: `[]`
 //! WORST CASE MAP SIZE: `1000000`
-//! HOSTNAME: `fecc89265bfa`, CPU: `Intel(R) Xeon(R) CPU @ 2.60GHz`
+//! HOSTNAME: `09486289ebee`, CPU: `Intel(R) Xeon(R) CPU @ 2.60GHz`
 //! WASM-EXECUTION: `Compiled`, CHAIN: `None`, DB CACHE: 1024
 
 // Executed Command:
@@ -50,23 +50,27 @@ use core::marker::PhantomData;
 /// Weight functions for `pallet_revive`.
 pub struct WeightInfo<T>(PhantomData<T>);
 impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
+	/// Storage: `MultiBlockMigrations::Cursor` (r:1 w:0)
+	/// Proof: `MultiBlockMigrations::Cursor` (`max_values`: Some(1), `max_size`: Some(65550), added: 66045, mode: `Measured`)
+	/// Storage: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
+	/// Proof: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
 	/// Storage: `Revive::DeletionQueueCounter` (r:1 w:0)
 	/// Proof: `Revive::DeletionQueueCounter` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `Measured`)
 	fn deletion_queue_batch() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `0`
-		//  Estimated: `1485`
-		// Minimum execution time: 976_000 picoseconds.
-		Weight::from_parts(1_136_000, 0)
-			.saturating_add(Weight::from_parts(0, 1485))
-			.saturating_add(T::DbWeight::get().reads(1))
+		//  Measured:  `109`
+		//  Estimated: `3574`
+		// Minimum execution time: 7_503_000 picoseconds.
+		Weight::from_parts(8_309_000, 0)
+			.saturating_add(Weight::from_parts(0, 3574))
+			.saturating_add(T::DbWeight::get().reads(3))
 	}
 	/// Storage: `Revive::OriginalAccount` (r:255 w:0)
 	/// Proof: `Revive::OriginalAccount` (`max_values`: None, `max_size`: Some(52), added: 2527, mode: `Measured`)
 	/// Storage: `System::Account` (r:255 w:255)
 	/// Proof: `System::Account` (`max_values`: None, `max_size`: Some(128), added: 2603, mode: `Measured`)
 	/// Storage: `Revive::AccountInfoOf` (r:510 w:255)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
 	/// Storage: `Revive::CodeInfoOf` (r:255 w:255)
 	/// Proof: `Revive::CodeInfoOf` (`max_values`: None, `max_size`: Some(97), added: 2572, mode: `Measured`)
 	/// Storage: `Assets::Asset` (r:1 w:0)
@@ -76,32 +80,32 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// Storage: `Balances::Holds` (r:255 w:255)
 	/// Proof: `Balances::Holds` (`max_values`: None, `max_size`: Some(409), added: 2884, mode: `Measured`)
 	/// Storage: `Revive::NativeDepositOf` (r:255 w:255)
-	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(80), added: 2555, mode: `Measured`)
+	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(112), added: 2587, mode: `Measured`)
 	/// The range of component `n` is `[0, 255]`.
 	fn process_new_account_authorization(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `51726 + n * (1417 ±0)`
-		//  Estimated: `50141 + n * (6388 ±23)`
-		// Minimum execution time: 272_000 picoseconds.
-		Weight::from_parts(292_000, 0)
-			.saturating_add(Weight::from_parts(0, 50141))
-			// Standard Error: 93_099
-			.saturating_add(Weight::from_parts(194_039_633, 0).saturating_mul(n.into()))
+		//  Measured:  `52013 + n * (1441 ±0)`
+		//  Estimated: `50632 + n * (6412 ±24)`
+		// Minimum execution time: 273_000 picoseconds.
+		Weight::from_parts(295_000, 0)
+			.saturating_add(Weight::from_parts(0, 50632))
+			// Standard Error: 108_346
+			.saturating_add(Weight::from_parts(196_552_291, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().reads((7_u64).saturating_mul(n.into())))
 			.saturating_add(T::DbWeight::get().writes((5_u64).saturating_mul(n.into())))
-			.saturating_add(Weight::from_parts(0, 6388).saturating_mul(n.into()))
+			.saturating_add(Weight::from_parts(0, 6412).saturating_mul(n.into()))
 	}
 	/// Storage: `Revive::OriginalAccount` (r:255 w:0)
 	/// Proof: `Revive::OriginalAccount` (`max_values`: None, `max_size`: Some(52), added: 2527, mode: `Measured`)
 	/// Storage: `System::Account` (r:257 w:257)
 	/// Proof: `System::Account` (`max_values`: None, `max_size`: Some(128), added: 2603, mode: `Measured`)
 	/// Storage: `Revive::AccountInfoOf` (r:510 w:255)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
 	/// Storage: `Revive::CodeInfoOf` (r:510 w:510)
 	/// Proof: `Revive::CodeInfoOf` (`max_values`: None, `max_size`: Some(97), added: 2572, mode: `Measured`)
 	/// Storage: `Revive::NativeDepositOf` (r:765 w:765)
-	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(80), added: 2555, mode: `Measured`)
+	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(112), added: 2587, mode: `Measured`)
 	/// Storage: `Balances::Holds` (r:256 w:256)
 	/// Proof: `Balances::Holds` (`max_values`: None, `max_size`: Some(409), added: 2884, mode: `Measured`)
 	/// Storage: `Assets::Asset` (r:1 w:0)
@@ -113,18 +117,18 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// The range of component `n` is `[0, 255]`.
 	fn process_existing_account_authorization(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `54401 + n * (1972 ±0)`
-		//  Estimated: `54220 + n * (9421 ±22)`
-		// Minimum execution time: 302_000 picoseconds.
-		Weight::from_parts(350_000, 0)
-			.saturating_add(Weight::from_parts(0, 54220))
-			// Standard Error: 227_410
-			.saturating_add(Weight::from_parts(296_674_631, 0).saturating_mul(n.into()))
+		//  Measured:  `53913 + n * (2058 ±0)`
+		//  Estimated: `54077 + n * (9506 ±22)`
+		// Minimum execution time: 274_000 picoseconds.
+		Weight::from_parts(307_000, 0)
+			.saturating_add(Weight::from_parts(0, 54077))
+			// Standard Error: 223_980
+			.saturating_add(Weight::from_parts(304_111_909, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads(5))
 			.saturating_add(T::DbWeight::get().reads((10_u64).saturating_mul(n.into())))
 			.saturating_add(T::DbWeight::get().writes(3))
 			.saturating_add(T::DbWeight::get().writes((9_u64).saturating_mul(n.into())))
-			.saturating_add(Weight::from_parts(0, 9421).saturating_mul(n.into()))
+			.saturating_add(Weight::from_parts(0, 9506).saturating_mul(n.into()))
 	}
 	/// Storage: `Revive::OriginalAccount` (r:255 w:0)
 	/// Proof: `Revive::OriginalAccount` (`max_values`: None, `max_size`: Some(52), added: 2527, mode: `Measured`)
@@ -135,30 +139,34 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `33342 + n * (916 ±0)`
 		//  Estimated: `31609 + n * (3402 ±15)`
-		// Minimum execution time: 538_000 picoseconds.
-		Weight::from_parts(151_086_806, 0)
+		// Minimum execution time: 491_000 picoseconds.
+		Weight::from_parts(171_974_362, 0)
 			.saturating_add(Weight::from_parts(0, 31609))
-			// Standard Error: 46_343
-			.saturating_add(Weight::from_parts(66_486_925, 0).saturating_mul(n.into()))
+			// Standard Error: 46_135
+			.saturating_add(Weight::from_parts(66_363_992, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads((2_u64).saturating_mul(n.into())))
 			.saturating_add(Weight::from_parts(0, 3402).saturating_mul(n.into()))
 	}
+	/// Storage: `MultiBlockMigrations::Cursor` (r:1 w:0)
+	/// Proof: `MultiBlockMigrations::Cursor` (`max_values`: Some(1), `max_size`: Some(65550), added: 66045, mode: `Measured`)
+	/// Storage: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
+	/// Proof: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
 	/// Storage: `Revive::DeletionQueueCounter` (r:1 w:1)
 	/// Proof: `Revive::DeletionQueueCounter` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `Measured`)
 	/// Storage: `Revive::DeletionQueue` (r:1 w:1)
 	/// Proof: `Revive::DeletionQueue` (`max_values`: None, `max_size`: Some(174), added: 2649, mode: `Measured`)
 	/// Storage: `Revive::AccountInfoOf` (r:1 w:0)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `MaxEncodedLen`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `MaxEncodedLen`)
 	/// Storage: `Revive::NativeDepositOf` (r:1 w:1)
-	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(80), added: 2555, mode: `Measured`)
+	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(112), added: 2587, mode: `Measured`)
 	fn deletion_queue_per_entry() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `265`
-		//  Estimated: `3766`
-		// Minimum execution time: 27_931_000 picoseconds.
-		Weight::from_parts(29_884_000, 0)
-			.saturating_add(Weight::from_parts(0, 3766))
-			.saturating_add(T::DbWeight::get().reads(4))
+		//  Measured:  `447`
+		//  Estimated: `3912`
+		// Minimum execution time: 35_284_000 picoseconds.
+		Weight::from_parts(37_560_000, 0)
+			.saturating_add(Weight::from_parts(0, 3912))
+			.saturating_add(T::DbWeight::get().reads(6))
 			.saturating_add(T::DbWeight::get().writes(3))
 	}
 	/// Storage: `Skipped::Metadata` (r:0 w:0)
@@ -166,14 +174,14 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// The range of component `k` is `[0, 1024]`.
 	fn deletion_queue_per_trie_key(k: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `398 + k * (69 ±0)`
-		//  Estimated: `388 + k * (70 ±0)`
-		// Minimum execution time: 28_567_000 picoseconds.
-		Weight::from_parts(9_321_276, 0)
-			.saturating_add(Weight::from_parts(0, 388))
-			// Standard Error: 1_508
-			.saturating_add(Weight::from_parts(1_509_357, 0).saturating_mul(k.into()))
-			.saturating_add(T::DbWeight::get().reads(4))
+		//  Measured:  `580 + k * (69 ±0)`
+		//  Estimated: `570 + k * (70 ±0)`
+		// Minimum execution time: 36_087_000 picoseconds.
+		Weight::from_parts(14_579_089, 0)
+			.saturating_add(Weight::from_parts(0, 570))
+			// Standard Error: 1_524
+			.saturating_add(Weight::from_parts(1_526_872, 0).saturating_mul(k.into()))
+			.saturating_add(T::DbWeight::get().reads(6))
 			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(k.into())))
 			.saturating_add(T::DbWeight::get().writes(3))
 			.saturating_add(T::DbWeight::get().writes((1_u64).saturating_mul(k.into())))
@@ -184,21 +192,25 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// The range of component `k` is `[0, 1024]`.
 	fn deletion_queue_per_native_deposit_key(k: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `290 + k * (52 ±0)`
-		//  Estimated: `305 + k * (53 ±0)`
-		// Minimum execution time: 28_875_000 picoseconds.
-		Weight::from_parts(9_650_719, 0)
-			.saturating_add(Weight::from_parts(0, 305))
-			// Standard Error: 1_122
-			.saturating_add(Weight::from_parts(1_376_283, 0).saturating_mul(k.into()))
-			.saturating_add(T::DbWeight::get().reads(4))
+		//  Measured:  `506 + k * (70 ±0)`
+		//  Estimated: `499 + k * (71 ±0)`
+		// Minimum execution time: 36_468_000 picoseconds.
+		Weight::from_parts(20_557_598, 0)
+			.saturating_add(Weight::from_parts(0, 499))
+			// Standard Error: 1_301
+			.saturating_add(Weight::from_parts(1_433_965, 0).saturating_mul(k.into()))
+			.saturating_add(T::DbWeight::get().reads(6))
 			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(k.into())))
 			.saturating_add(T::DbWeight::get().writes(3))
 			.saturating_add(T::DbWeight::get().writes((1_u64).saturating_mul(k.into())))
-			.saturating_add(Weight::from_parts(0, 53).saturating_mul(k.into()))
+			.saturating_add(Weight::from_parts(0, 71).saturating_mul(k.into()))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:2 w:1)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
+	/// Storage: `MultiBlockMigrations::Cursor` (r:1 w:0)
+	/// Proof: `MultiBlockMigrations::Cursor` (`max_values`: Some(1), `max_size`: Some(65550), added: 66045, mode: `Measured`)
+	/// Storage: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
+	/// Proof: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
 	/// Storage: `Revive::OriginalAccount` (r:2 w:0)
 	/// Proof: `Revive::OriginalAccount` (`max_values`: None, `max_size`: Some(52), added: 2527, mode: `Measured`)
 	/// Storage: `Revive::CodeInfoOf` (r:1 w:0)
@@ -212,14 +224,14 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// The range of component `c` is `[0, 102400]`.
 	fn call_with_pvm_code_per_byte(c: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `4608 + c * (1 ±0)`
-		//  Estimated: `10497 + c * (1 ±0)`
-		// Minimum execution time: 137_912_000 picoseconds.
-		Weight::from_parts(184_881_294, 0)
-			.saturating_add(Weight::from_parts(0, 10497))
+		//  Measured:  `4733 + c * (1 ±0)`
+		//  Estimated: `10622 + c * (1 ±0)`
+		// Minimum execution time: 145_998_000 picoseconds.
+		Weight::from_parts(198_618_730, 0)
+			.saturating_add(Weight::from_parts(0, 10622))
 			// Standard Error: 15
-			.saturating_add(Weight::from_parts(1_769, 0).saturating_mul(c.into()))
-			.saturating_add(T::DbWeight::get().reads(8))
+			.saturating_add(Weight::from_parts(1_836, 0).saturating_mul(c.into()))
+			.saturating_add(T::DbWeight::get().reads(10))
 			.saturating_add(T::DbWeight::get().writes(2))
 			.saturating_add(Weight::from_parts(0, 1).saturating_mul(c.into()))
 	}
@@ -228,14 +240,18 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 35_588_000 picoseconds.
-		Weight::from_parts(84_204_679, 0)
+		// Minimum execution time: 38_322_000 picoseconds.
+		Weight::from_parts(87_969_163, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			// Standard Error: 12
-			.saturating_add(Weight::from_parts(1_277, 0).saturating_mul(c.into()))
+			.saturating_add(Weight::from_parts(1_287, 0).saturating_mul(c.into()))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:2 w:1)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
+	/// Storage: `MultiBlockMigrations::Cursor` (r:1 w:0)
+	/// Proof: `MultiBlockMigrations::Cursor` (`max_values`: Some(1), `max_size`: Some(65550), added: 66045, mode: `Measured`)
+	/// Storage: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
+	/// Proof: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
 	/// Storage: `Revive::OriginalAccount` (r:2 w:0)
 	/// Proof: `Revive::OriginalAccount` (`max_values`: None, `max_size`: Some(52), added: 2527, mode: `Measured`)
 	/// Storage: `Revive::CodeInfoOf` (r:1 w:0)
@@ -249,14 +265,14 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// The range of component `c` is `[1, 24576]`.
 	fn call_with_evm_code_per_byte(c: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `4604`
-		//  Estimated: `10542 + c * (1 ±0)`
-		// Minimum execution time: 129_451_000 picoseconds.
-		Weight::from_parts(135_873_508, 0)
-			.saturating_add(Weight::from_parts(0, 10542))
-			// Standard Error: 6
-			.saturating_add(Weight::from_parts(2_132, 0).saturating_mul(c.into()))
-			.saturating_add(T::DbWeight::get().reads(8))
+		//  Measured:  `4729`
+		//  Estimated: `10667 + c * (1 ±0)`
+		// Minimum execution time: 135_559_000 picoseconds.
+		Weight::from_parts(144_341_607, 0)
+			.saturating_add(Weight::from_parts(0, 10667))
+			// Standard Error: 7
+			.saturating_add(Weight::from_parts(2_059, 0).saturating_mul(c.into()))
+			.saturating_add(T::DbWeight::get().reads(10))
 			.saturating_add(T::DbWeight::get().writes(2))
 			.saturating_add(Weight::from_parts(0, 1).saturating_mul(c.into()))
 	}
@@ -265,14 +281,18 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 29_457_000 picoseconds.
-		Weight::from_parts(30_623_810, 0)
+		// Minimum execution time: 30_804_000 picoseconds.
+		Weight::from_parts(31_787_377, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 3
-			.saturating_add(Weight::from_parts(1_987, 0).saturating_mul(c.into()))
+			// Standard Error: 8
+			.saturating_add(Weight::from_parts(1_760, 0).saturating_mul(c.into()))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:2 w:1)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
+	/// Storage: `MultiBlockMigrations::Cursor` (r:1 w:0)
+	/// Proof: `MultiBlockMigrations::Cursor` (`max_values`: Some(1), `max_size`: Some(65550), added: 66045, mode: `Measured`)
+	/// Storage: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
+	/// Proof: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
 	/// Storage: `Revive::OriginalAccount` (r:2 w:0)
 	/// Proof: `Revive::OriginalAccount` (`max_values`: None, `max_size`: Some(52), added: 2527, mode: `Measured`)
 	/// Storage: `Revive::CodeInfoOf` (r:1 w:0)
@@ -286,18 +306,22 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// The range of component `n` is `[2, 1000]`.
 	fn interpreter_compile_per_instruction(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `15863`
-		//  Estimated: `21723`
-		// Minimum execution time: 146_026_000 picoseconds.
-		Weight::from_parts(152_752_464, 0)
-			.saturating_add(Weight::from_parts(0, 21723))
-			// Standard Error: 241
-			.saturating_add(Weight::from_parts(55_481, 0).saturating_mul(n.into()))
-			.saturating_add(T::DbWeight::get().reads(8))
+		//  Measured:  `15988`
+		//  Estimated: `21848`
+		// Minimum execution time: 152_923_000 picoseconds.
+		Weight::from_parts(162_983_862, 0)
+			.saturating_add(Weight::from_parts(0, 21848))
+			// Standard Error: 269
+			.saturating_add(Weight::from_parts(55_180, 0).saturating_mul(n.into()))
+			.saturating_add(T::DbWeight::get().reads(10))
 			.saturating_add(T::DbWeight::get().writes(2))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:2 w:1)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
+	/// Storage: `MultiBlockMigrations::Cursor` (r:1 w:0)
+	/// Proof: `MultiBlockMigrations::Cursor` (`max_values`: Some(1), `max_size`: Some(65550), added: 66045, mode: `Measured`)
+	/// Storage: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
+	/// Proof: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
 	/// Storage: `Revive::OriginalAccount` (r:2 w:0)
 	/// Proof: `Revive::OriginalAccount` (`max_values`: None, `max_size`: Some(52), added: 2527, mode: `Measured`)
 	/// Storage: `Revive::CodeInfoOf` (r:1 w:0)
@@ -311,14 +335,14 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// The range of component `b` is `[0, 16000]`.
 	fn interpreter_compile_per_block(b: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `58670`
-		//  Estimated: `64632`
-		// Minimum execution time: 219_556_000 picoseconds.
-		Weight::from_parts(248_474_239, 0)
-			.saturating_add(Weight::from_parts(0, 64632))
-			// Standard Error: 161
-			.saturating_add(Weight::from_parts(175_657, 0).saturating_mul(b.into()))
-			.saturating_add(T::DbWeight::get().reads(8))
+		//  Measured:  `58795`
+		//  Estimated: `64757`
+		// Minimum execution time: 226_885_000 picoseconds.
+		Weight::from_parts(259_566_091, 0)
+			.saturating_add(Weight::from_parts(0, 64757))
+			// Standard Error: 165
+			.saturating_add(Weight::from_parts(178_470, 0).saturating_mul(b.into()))
+			.saturating_add(T::DbWeight::get().reads(10))
 			.saturating_add(T::DbWeight::get().writes(2))
 	}
 	/// The range of component `c` is `[0, 520192]`.
@@ -326,14 +350,18 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 4_630_000 picoseconds.
-		Weight::from_parts(4_902_000, 0)
+		// Minimum execution time: 4_243_000 picoseconds.
+		Weight::from_parts(1_844_196, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			// Standard Error: 0
-			.saturating_add(Weight::from_parts(452, 0).saturating_mul(c.into()))
+			.saturating_add(Weight::from_parts(471, 0).saturating_mul(c.into()))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:2 w:1)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
+	/// Storage: `MultiBlockMigrations::Cursor` (r:1 w:0)
+	/// Proof: `MultiBlockMigrations::Cursor` (`max_values`: Some(1), `max_size`: Some(65550), added: 66045, mode: `Measured`)
+	/// Storage: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
+	/// Proof: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
 	/// Storage: `Revive::CodeInfoOf` (r:1 w:1)
 	/// Proof: `Revive::CodeInfoOf` (`max_values`: None, `max_size`: Some(97), added: 2572, mode: `Measured`)
 	/// Storage: `Assets::Asset` (r:1 w:1)
@@ -343,7 +371,7 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// Storage: `Balances::Holds` (r:2 w:2)
 	/// Proof: `Balances::Holds` (`max_values`: None, `max_size`: Some(409), added: 2884, mode: `Measured`)
 	/// Storage: `Revive::NativeDepositOf` (r:3 w:2)
-	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(80), added: 2555, mode: `Measured`)
+	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(112), added: 2587, mode: `Measured`)
 	/// Storage: `Revive::OriginalAccount` (r:1 w:0)
 	/// Proof: `Revive::OriginalAccount` (`max_values`: None, `max_size`: Some(52), added: 2527, mode: `Measured`)
 	/// Storage: `Revive::DeletionQueueCounter` (r:1 w:0)
@@ -362,20 +390,24 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// The range of component `i` is `[0, 131072]`.
 	fn instantiate_with_code(c: u32, i: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `6256`
-		//  Estimated: `14753`
-		// Minimum execution time: 919_323_000 picoseconds.
-		Weight::from_parts(180_229_861, 0)
-			.saturating_add(Weight::from_parts(0, 14753))
+		//  Measured:  `6365`
+		//  Estimated: `14862`
+		// Minimum execution time: 904_025_000 picoseconds.
+		Weight::from_parts(190_963_835, 0)
+			.saturating_add(Weight::from_parts(0, 14862))
 			// Standard Error: 50
-			.saturating_add(Weight::from_parts(22_614, 0).saturating_mul(c.into()))
+			.saturating_add(Weight::from_parts(22_843, 0).saturating_mul(c.into()))
 			// Standard Error: 39
-			.saturating_add(Weight::from_parts(5_239, 0).saturating_mul(i.into()))
-			.saturating_add(T::DbWeight::get().reads(17))
+			.saturating_add(Weight::from_parts(5_217, 0).saturating_mul(i.into()))
+			.saturating_add(T::DbWeight::get().reads(19))
 			.saturating_add(T::DbWeight::get().writes(12))
 	}
+	/// Storage: `MultiBlockMigrations::Cursor` (r:1 w:0)
+	/// Proof: `MultiBlockMigrations::Cursor` (`max_values`: Some(1), `max_size`: Some(65550), added: 66045, mode: `Measured`)
+	/// Storage: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
+	/// Proof: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
 	/// Storage: `Revive::AccountInfoOf` (r:2 w:2)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
 	/// Storage: `Revive::CodeInfoOf` (r:1 w:1)
 	/// Proof: `Revive::CodeInfoOf` (`max_values`: None, `max_size`: Some(97), added: 2572, mode: `Measured`)
 	/// Storage: `Assets::Asset` (r:1 w:1)
@@ -387,7 +419,7 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// Storage: `Balances::Holds` (r:2 w:2)
 	/// Proof: `Balances::Holds` (`max_values`: None, `max_size`: Some(409), added: 2884, mode: `Measured`)
 	/// Storage: `Revive::NativeDepositOf` (r:3 w:2)
-	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(80), added: 2555, mode: `Measured`)
+	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(112), added: 2587, mode: `Measured`)
 	/// Storage: `Revive::OriginalAccount` (r:1 w:0)
 	/// Proof: `Revive::OriginalAccount` (`max_values`: None, `max_size`: Some(52), added: 2527, mode: `Measured`)
 	/// Storage: `Revive::DeletionQueueCounter` (r:1 w:0)
@@ -409,34 +441,38 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// The range of component `d` is `[0, 1]`.
 	fn eth_instantiate_with_code(c: u32, i: u32, d: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `8192`
-		//  Estimated: `16607`
-		// Minimum execution time: 619_295_000 picoseconds.
-		Weight::from_parts(475_696_104, 0)
-			.saturating_add(Weight::from_parts(0, 16607))
-			// Standard Error: 59
-			.saturating_add(Weight::from_parts(18_495, 0).saturating_mul(c.into()))
-			// Standard Error: 46
-			.saturating_add(Weight::from_parts(750, 0).saturating_mul(i.into()))
-			// Standard Error: 3_916_226
-			.saturating_add(Weight::from_parts(23_607_561, 0).saturating_mul(d.into()))
-			.saturating_add(T::DbWeight::get().reads(20))
+		//  Measured:  `8301`
+		//  Estimated: `16716`
+		// Minimum execution time: 608_637_000 picoseconds.
+		Weight::from_parts(437_601_504, 0)
+			.saturating_add(Weight::from_parts(0, 16716))
+			// Standard Error: 67
+			.saturating_add(Weight::from_parts(18_843, 0).saturating_mul(c.into()))
+			// Standard Error: 52
+			.saturating_add(Weight::from_parts(981, 0).saturating_mul(i.into()))
+			// Standard Error: 4_397_068
+			.saturating_add(Weight::from_parts(46_961_608, 0).saturating_mul(d.into()))
+			.saturating_add(T::DbWeight::get().reads(22))
 			.saturating_add(T::DbWeight::get().writes(17))
 	}
 	fn deposit_eth_extrinsic_revert_event() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 3_694_000 picoseconds.
-		Weight::from_parts(4_060_000, 0)
+		// Minimum execution time: 3_778_000 picoseconds.
+		Weight::from_parts(4_171_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:2 w:1)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
+	/// Storage: `MultiBlockMigrations::Cursor` (r:1 w:0)
+	/// Proof: `MultiBlockMigrations::Cursor` (`max_values`: Some(1), `max_size`: Some(65550), added: 66045, mode: `Measured`)
+	/// Storage: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
+	/// Proof: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
 	/// Storage: `Revive::OriginalAccount` (r:1 w:0)
 	/// Proof: `Revive::OriginalAccount` (`max_values`: None, `max_size`: Some(52), added: 2527, mode: `Measured`)
 	/// Storage: `Revive::NativeDepositOf` (r:2 w:1)
-	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(80), added: 2555, mode: `Measured`)
+	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(112), added: 2587, mode: `Measured`)
 	/// Storage: `Revive::DeletionQueueCounter` (r:1 w:0)
 	/// Proof: `Revive::DeletionQueueCounter` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `Measured`)
 	/// Storage: `Timestamp::Now` (r:1 w:0)
@@ -456,14 +492,14 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// The range of component `i` is `[0, 131072]`.
 	fn instantiate(i: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `5005`
-		//  Estimated: `10860`
-		// Minimum execution time: 267_640_000 picoseconds.
-		Weight::from_parts(285_396_227, 0)
-			.saturating_add(Weight::from_parts(0, 10860))
-			// Standard Error: 6
-			.saturating_add(Weight::from_parts(4_269, 0).saturating_mul(i.into()))
-			.saturating_add(T::DbWeight::get().reads(14))
+		//  Measured:  `5149`
+		//  Estimated: `11001`
+		// Minimum execution time: 273_638_000 picoseconds.
+		Weight::from_parts(289_094_256, 0)
+			.saturating_add(Weight::from_parts(0, 11001))
+			// Standard Error: 5
+			.saturating_add(Weight::from_parts(4_221, 0).saturating_mul(i.into()))
+			.saturating_add(T::DbWeight::get().reads(16))
 			.saturating_add(T::DbWeight::get().writes(8))
 	}
 	/// Storage: `Revive::CodeInfoOf` (r:1 w:1)
@@ -475,35 +511,39 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `623`
 		//  Estimated: `4088`
-		// Minimum execution time: 12_178_000 picoseconds.
-		Weight::from_parts(13_271_315, 0)
+		// Minimum execution time: 11_985_000 picoseconds.
+		Weight::from_parts(13_067_545, 0)
 			.saturating_add(Weight::from_parts(0, 4088))
-			// Standard Error: 13_534
-			.saturating_add(Weight::from_parts(3_068_712, 0).saturating_mul(w.into()))
+			// Standard Error: 11_938
+			.saturating_add(Weight::from_parts(3_011_045, 0).saturating_mul(w.into()))
 			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().writes((1_u64).saturating_mul(w.into())))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:1 w:0)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
 	fn chained_delegation_check() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `269`
-		//  Estimated: `3734`
-		// Minimum execution time: 8_215_000 picoseconds.
-		Weight::from_parts(9_088_000, 0)
-			.saturating_add(Weight::from_parts(0, 3734))
+		//  Measured:  `286`
+		//  Estimated: `3751`
+		// Minimum execution time: 8_986_000 picoseconds.
+		Weight::from_parts(9_777_000, 0)
+			.saturating_add(Weight::from_parts(0, 3751))
 			.saturating_add(T::DbWeight::get().reads(1))
 	}
 	fn chained_delegation_check_hot() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 3_948_000 picoseconds.
-		Weight::from_parts(4_602_000, 0)
+		// Minimum execution time: 4_451_000 picoseconds.
+		Weight::from_parts(5_130_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:2 w:1)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
+	/// Storage: `MultiBlockMigrations::Cursor` (r:1 w:0)
+	/// Proof: `MultiBlockMigrations::Cursor` (`max_values`: Some(1), `max_size`: Some(65550), added: 66045, mode: `Measured`)
+	/// Storage: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
+	/// Proof: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
 	/// Storage: `Revive::OriginalAccount` (r:2 w:0)
 	/// Proof: `Revive::OriginalAccount` (`max_values`: None, `max_size`: Some(52), added: 2527, mode: `Measured`)
 	/// Storage: `Timestamp::Now` (r:1 w:0)
@@ -512,16 +552,20 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// Proof: `System::Account` (`max_values`: None, `max_size`: Some(128), added: 2603, mode: `Measured`)
 	fn call() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `4559`
-		//  Estimated: `10499`
-		// Minimum execution time: 130_595_000 picoseconds.
-		Weight::from_parts(138_540_000, 0)
-			.saturating_add(Weight::from_parts(0, 10499))
-			.saturating_add(T::DbWeight::get().reads(6))
+		//  Measured:  `4684`
+		//  Estimated: `10624`
+		// Minimum execution time: 134_905_000 picoseconds.
+		Weight::from_parts(141_780_000, 0)
+			.saturating_add(Weight::from_parts(0, 10624))
+			.saturating_add(T::DbWeight::get().reads(8))
 			.saturating_add(T::DbWeight::get().writes(2))
 	}
+	/// Storage: `MultiBlockMigrations::Cursor` (r:1 w:0)
+	/// Proof: `MultiBlockMigrations::Cursor` (`max_values`: Some(1), `max_size`: Some(65550), added: 66045, mode: `Measured`)
+	/// Storage: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
+	/// Proof: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
 	/// Storage: `Revive::AccountInfoOf` (r:2 w:2)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
 	/// Storage: `Revive::OriginalAccount` (r:2 w:0)
 	/// Proof: `Revive::OriginalAccount` (`max_values`: None, `max_size`: Some(52), added: 2527, mode: `Measured`)
 	/// Storage: `Timestamp::Now` (r:1 w:0)
@@ -535,18 +579,18 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// The range of component `d` is `[0, 1]`.
 	fn eth_call(d: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `5970`
-		//  Estimated: `11910`
-		// Minimum execution time: 245_903_000 picoseconds.
-		Weight::from_parts(260_501_948, 0)
-			.saturating_add(Weight::from_parts(0, 11910))
-			// Standard Error: 418_031
-			.saturating_add(Weight::from_parts(5_653_237, 0).saturating_mul(d.into()))
-			.saturating_add(T::DbWeight::get().reads(8))
+		//  Measured:  `6096`
+		//  Estimated: `12036`
+		// Minimum execution time: 252_766_000 picoseconds.
+		Weight::from_parts(265_861_263, 0)
+			.saturating_add(Weight::from_parts(0, 12036))
+			// Standard Error: 373_737
+			.saturating_add(Weight::from_parts(5_285_965, 0).saturating_mul(d.into()))
+			.saturating_add(T::DbWeight::get().reads(10))
 			.saturating_add(T::DbWeight::get().writes(6))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:1 w:0)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
 	/// Storage: `Revive::EthBlockBuilderIR` (r:1 w:1)
 	/// Proof: `Revive::EthBlockBuilderIR` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `Revive::EthBlockBuilderFirstValues` (r:0 w:1)
@@ -556,16 +600,20 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `23`
 		//  Estimated: `3488`
-		// Minimum execution time: 22_446_000 picoseconds.
-		Weight::from_parts(17_764_041, 0)
+		// Minimum execution time: 22_710_000 picoseconds.
+		Weight::from_parts(18_492_333, 0)
 			.saturating_add(Weight::from_parts(0, 3488))
-			// Standard Error: 4
-			.saturating_add(Weight::from_parts(6_404, 0).saturating_mul(c.into()))
+			// Standard Error: 3
+			.saturating_add(Weight::from_parts(6_405, 0).saturating_mul(c.into()))
 			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().writes(2))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:1 w:0)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
+	/// Storage: `MultiBlockMigrations::Cursor` (r:1 w:0)
+	/// Proof: `MultiBlockMigrations::Cursor` (`max_values`: Some(1), `max_size`: Some(65550), added: 66045, mode: `Measured`)
+	/// Storage: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
+	/// Proof: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
 	/// Storage: `Revive::CodeInfoOf` (r:1 w:1)
 	/// Proof: `Revive::CodeInfoOf` (`max_values`: None, `max_size`: Some(97), added: 2572, mode: `Measured`)
 	/// Storage: `Assets::Asset` (r:1 w:0)
@@ -575,46 +623,54 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// Storage: `Balances::Holds` (r:1 w:1)
 	/// Proof: `Balances::Holds` (`max_values`: None, `max_size`: Some(409), added: 2884, mode: `Measured`)
 	/// Storage: `Revive::NativeDepositOf` (r:1 w:1)
-	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(80), added: 2555, mode: `Measured`)
+	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(112), added: 2587, mode: `Measured`)
 	/// Storage: `Revive::PristineCode` (r:0 w:1)
 	/// Proof: `Revive::PristineCode` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// The range of component `c` is `[0, 102400]`.
 	fn upload_code(c: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `2026`
-		//  Estimated: `5491`
-		// Minimum execution time: 85_678_000 picoseconds.
-		Weight::from_parts(74_091_210, 0)
-			.saturating_add(Weight::from_parts(0, 5491))
-			// Standard Error: 26
-			.saturating_add(Weight::from_parts(16_370, 0).saturating_mul(c.into()))
-			.saturating_add(T::DbWeight::get().reads(6))
+		//  Measured:  `2135`
+		//  Estimated: `5600`
+		// Minimum execution time: 90_104_000 picoseconds.
+		Weight::from_parts(83_235_380, 0)
+			.saturating_add(Weight::from_parts(0, 5600))
+			// Standard Error: 28
+			.saturating_add(Weight::from_parts(16_517, 0).saturating_mul(c.into()))
+			.saturating_add(T::DbWeight::get().reads(8))
 			.saturating_add(T::DbWeight::get().writes(4))
 	}
+	/// Storage: `MultiBlockMigrations::Cursor` (r:1 w:0)
+	/// Proof: `MultiBlockMigrations::Cursor` (`max_values`: Some(1), `max_size`: Some(65550), added: 66045, mode: `Measured`)
+	/// Storage: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
+	/// Proof: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
 	/// Storage: `Revive::CodeInfoOf` (r:1 w:1)
 	/// Proof: `Revive::CodeInfoOf` (`max_values`: None, `max_size`: Some(97), added: 2572, mode: `Measured`)
 	/// Storage: `Revive::NativeDepositOf` (r:1 w:1)
-	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(80), added: 2555, mode: `Measured`)
+	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(112), added: 2587, mode: `Measured`)
 	/// Storage: `Balances::Holds` (r:1 w:1)
 	/// Proof: `Balances::Holds` (`max_values`: None, `max_size`: Some(409), added: 2884, mode: `Measured`)
 	/// Storage: `Revive::PristineCode` (r:0 w:1)
 	/// Proof: `Revive::PristineCode` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	fn remove_code() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `1866`
-		//  Estimated: `5331`
-		// Minimum execution time: 69_040_000 picoseconds.
-		Weight::from_parts(73_985_000, 0)
-			.saturating_add(Weight::from_parts(0, 5331))
-			.saturating_add(T::DbWeight::get().reads(3))
+		//  Measured:  `2032`
+		//  Estimated: `5497`
+		// Minimum execution time: 75_133_000 picoseconds.
+		Weight::from_parts(79_871_000, 0)
+			.saturating_add(Weight::from_parts(0, 5497))
+			.saturating_add(T::DbWeight::get().reads(5))
 			.saturating_add(T::DbWeight::get().writes(4))
 	}
+	/// Storage: `MultiBlockMigrations::Cursor` (r:1 w:0)
+	/// Proof: `MultiBlockMigrations::Cursor` (`max_values`: Some(1), `max_size`: Some(65550), added: 66045, mode: `Measured`)
+	/// Storage: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
+	/// Proof: UNKNOWN KEY `0x735f040a5d490f1107ad9c56f5ca00d24e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
 	/// Storage: `Revive::AccountInfoOf` (r:1 w:1)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
 	/// Storage: `Revive::CodeInfoOf` (r:2 w:2)
 	/// Proof: `Revive::CodeInfoOf` (`max_values`: None, `max_size`: Some(97), added: 2572, mode: `Measured`)
 	/// Storage: `Revive::NativeDepositOf` (r:1 w:1)
-	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(80), added: 2555, mode: `Measured`)
+	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(112), added: 2587, mode: `Measured`)
 	/// Storage: `Balances::Holds` (r:1 w:1)
 	/// Proof: `Balances::Holds` (`max_values`: None, `max_size`: Some(409), added: 2884, mode: `Measured`)
 	/// Storage: `System::Account` (r:1 w:1)
@@ -623,16 +679,16 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// Proof: `Revive::PristineCode` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	fn set_code() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `2947`
-		//  Estimated: `8887`
-		// Minimum execution time: 88_706_000 picoseconds.
-		Weight::from_parts(95_120_000, 0)
-			.saturating_add(Weight::from_parts(0, 8887))
-			.saturating_add(T::DbWeight::get().reads(6))
+		//  Measured:  `3129`
+		//  Estimated: `9069`
+		// Minimum execution time: 96_962_000 picoseconds.
+		Weight::from_parts(102_236_000, 0)
+			.saturating_add(Weight::from_parts(0, 9069))
+			.saturating_add(T::DbWeight::get().reads(8))
 			.saturating_add(T::DbWeight::get().writes(7))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:1 w:0)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
 	/// Storage: `Revive::OriginalAccount` (r:1 w:1)
 	/// Proof: `Revive::OriginalAccount` (`max_values`: None, `max_size`: Some(52), added: 2527, mode: `Measured`)
 	/// Storage: `Balances::Holds` (r:1 w:1)
@@ -641,8 +697,8 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `3616`
 		//  Estimated: `7081`
-		// Minimum execution time: 74_350_000 picoseconds.
-		Weight::from_parts(79_090_000, 0)
+		// Minimum execution time: 72_565_000 picoseconds.
+		Weight::from_parts(77_196_000, 0)
 			.saturating_add(Weight::from_parts(0, 7081))
 			.saturating_add(T::DbWeight::get().reads(3))
 			.saturating_add(T::DbWeight::get().writes(2))
@@ -655,14 +711,14 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `1793`
 		//  Estimated: `5258`
-		// Minimum execution time: 38_700_000 picoseconds.
-		Weight::from_parts(41_923_000, 0)
+		// Minimum execution time: 38_168_000 picoseconds.
+		Weight::from_parts(40_856_000, 0)
 			.saturating_add(Weight::from_parts(0, 5258))
 			.saturating_add(T::DbWeight::get().reads(1))
 			.saturating_add(T::DbWeight::get().writes(2))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:1 w:0)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
 	/// Storage: `System::Account` (r:1024 w:1024)
 	/// Proof: `System::Account` (`max_values`: None, `max_size`: Some(128), added: 2603, mode: `Measured`)
 	/// Storage: `Revive::OriginalAccount` (r:1024 w:0)
@@ -674,24 +730,24 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `238694 + a * (810 ±0)`
 		//  Estimated: `189699 + a * (3349 ±23)`
-		// Minimum execution time: 7_755_000 picoseconds.
-		Weight::from_parts(8_200_000, 0)
+		// Minimum execution time: 8_433_000 picoseconds.
+		Weight::from_parts(8_555_000, 0)
 			.saturating_add(Weight::from_parts(0, 189699))
-			// Standard Error: 37_755
-			.saturating_add(Weight::from_parts(70_778_964, 0).saturating_mul(a.into()))
+			// Standard Error: 40_329
+			.saturating_add(Weight::from_parts(71_650_587, 0).saturating_mul(a.into()))
 			.saturating_add(T::DbWeight::get().reads(1))
 			.saturating_add(T::DbWeight::get().reads((3_u64).saturating_mul(a.into())))
 			.saturating_add(T::DbWeight::get().writes((2_u64).saturating_mul(a.into())))
 			.saturating_add(Weight::from_parts(0, 3349).saturating_mul(a.into()))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:1 w:0)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
 	fn dispatch_as_fallback_account() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `23`
 		//  Estimated: `3488`
-		// Minimum execution time: 11_056_000 picoseconds.
-		Weight::from_parts(12_190_000, 0)
+		// Minimum execution time: 11_170_000 picoseconds.
+		Weight::from_parts(12_349_000, 0)
 			.saturating_add(Weight::from_parts(0, 3488))
 			.saturating_add(T::DbWeight::get().reads(1))
 	}
@@ -700,26 +756,26 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 12_223_000 picoseconds.
-		Weight::from_parts(15_097_509, 0)
+		// Minimum execution time: 12_027_000 picoseconds.
+		Weight::from_parts(14_337_884, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 81
-			.saturating_add(Weight::from_parts(148_610, 0).saturating_mul(r.into()))
+			// Standard Error: 69
+			.saturating_add(Weight::from_parts(152_008, 0).saturating_mul(r.into()))
 	}
 	fn seal_caller() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 430_000 picoseconds.
-		Weight::from_parts(656_000, 0)
+		// Minimum execution time: 487_000 picoseconds.
+		Weight::from_parts(660_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn seal_origin() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 445_000 picoseconds.
-		Weight::from_parts(632_000, 0)
+		// Minimum execution time: 467_000 picoseconds.
+		Weight::from_parts(653_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	/// Storage: `Revive::OriginalAccount` (r:1 w:0)
@@ -728,112 +784,112 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `1871`
 		//  Estimated: `5336`
-		// Minimum execution time: 16_377_000 picoseconds.
-		Weight::from_parts(17_602_000, 0)
+		// Minimum execution time: 16_683_000 picoseconds.
+		Weight::from_parts(17_950_000, 0)
 			.saturating_add(Weight::from_parts(0, 5336))
 			.saturating_add(T::DbWeight::get().reads(1))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:1 w:0)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
 	fn seal_code_hash() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `124`
-		//  Estimated: `3589`
-		// Minimum execution time: 6_088_000 picoseconds.
-		Weight::from_parts(6_854_000, 0)
-			.saturating_add(Weight::from_parts(0, 3589))
+		//  Measured:  `141`
+		//  Estimated: `3606`
+		// Minimum execution time: 6_720_000 picoseconds.
+		Weight::from_parts(7_424_000, 0)
+			.saturating_add(Weight::from_parts(0, 3606))
 			.saturating_add(T::DbWeight::get().reads(1))
 	}
 	fn own_code_hash() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 5_020_000 picoseconds.
-		Weight::from_parts(5_693_000, 0)
+		// Minimum execution time: 5_163_000 picoseconds.
+		Weight::from_parts(5_917_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:1 w:0)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
 	/// Storage: `Revive::CodeInfoOf` (r:1 w:0)
 	/// Proof: `Revive::CodeInfoOf` (`max_values`: None, `max_size`: Some(97), added: 2572, mode: `Measured`)
 	fn seal_code_size() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `194`
-		//  Estimated: `3659`
-		// Minimum execution time: 9_980_000 picoseconds.
-		Weight::from_parts(10_971_000, 0)
-			.saturating_add(Weight::from_parts(0, 3659))
+		//  Measured:  `211`
+		//  Estimated: `3676`
+		// Minimum execution time: 10_586_000 picoseconds.
+		Weight::from_parts(11_621_000, 0)
+			.saturating_add(Weight::from_parts(0, 3676))
 			.saturating_add(T::DbWeight::get().reads(2))
 	}
 	fn caller_is_origin() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_799_000 picoseconds.
-		Weight::from_parts(2_129_000, 0)
+		// Minimum execution time: 1_782_000 picoseconds.
+		Weight::from_parts(2_139_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn caller_is_root() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_721_000 picoseconds.
-		Weight::from_parts(2_073_000, 0)
+		// Minimum execution time: 1_776_000 picoseconds.
+		Weight::from_parts(2_117_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn origin_is_root() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_673_000 picoseconds.
-		Weight::from_parts(2_091_000, 0)
+		// Minimum execution time: 1_766_000 picoseconds.
+		Weight::from_parts(2_099_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn seal_address() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 414_000 picoseconds.
-		Weight::from_parts(607_000, 0)
+		// Minimum execution time: 456_000 picoseconds.
+		Weight::from_parts(613_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn weight_left() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_739_000 picoseconds.
-		Weight::from_parts(2_149_000, 0)
+		// Minimum execution time: 1_913_000 picoseconds.
+		Weight::from_parts(2_255_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn seal_ref_time_left() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_961_000 picoseconds.
-		Weight::from_parts(3_408_000, 0)
+		// Minimum execution time: 2_779_000 picoseconds.
+		Weight::from_parts(3_261_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn seal_balance() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 5_384_000 picoseconds.
-		Weight::from_parts(6_102_000, 0)
+		// Minimum execution time: 5_630_000 picoseconds.
+		Weight::from_parts(6_318_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	/// Storage: `Revive::OriginalAccount` (r:1 w:0)
 	/// Proof: `Revive::OriginalAccount` (`max_values`: None, `max_size`: Some(52), added: 2527, mode: `Measured`)
 	/// Storage: `Revive::AccountInfoOf` (r:1 w:0)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
 	/// Storage: `System::Account` (r:1 w:0)
 	/// Proof: `System::Account` (`max_values`: None, `max_size`: Some(128), added: 2603, mode: `Measured`)
 	fn seal_balance_of() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `3112`
-		//  Estimated: `6577`
-		// Minimum execution time: 27_194_000 picoseconds.
-		Weight::from_parts(29_192_000, 0)
-			.saturating_add(Weight::from_parts(0, 6577))
+		//  Measured:  `3125`
+		//  Estimated: `6590`
+		// Minimum execution time: 28_848_000 picoseconds.
+		Weight::from_parts(30_788_000, 0)
+			.saturating_add(Weight::from_parts(0, 6590))
 			.saturating_add(T::DbWeight::get().reads(3))
 	}
 	/// Storage: `Revive::ImmutableDataOf` (r:1 w:0)
@@ -844,10 +900,10 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		//  Measured:  `13 + n * (1 ±0)`
 		//  Estimated: `3478 + n * (1 ±0)`
 		// Minimum execution time: 6_507_000 picoseconds.
-		Weight::from_parts(7_259_179, 0)
+		Weight::from_parts(7_275_641, 0)
 			.saturating_add(Weight::from_parts(0, 3478))
 			// Standard Error: 1
-			.saturating_add(Weight::from_parts(536, 0).saturating_mul(n.into()))
+			.saturating_add(Weight::from_parts(585, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads(1))
 			.saturating_add(Weight::from_parts(0, 1).saturating_mul(n.into()))
 	}
@@ -858,27 +914,27 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_935_000 picoseconds.
-		Weight::from_parts(3_476_262, 0)
+		// Minimum execution time: 3_071_000 picoseconds.
+		Weight::from_parts(3_530_430, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 1
-			.saturating_add(Weight::from_parts(529, 0).saturating_mul(n.into()))
+			// Standard Error: 0
+			.saturating_add(Weight::from_parts(551, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().writes(1))
 	}
 	fn seal_value_transferred() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 347_000 picoseconds.
-		Weight::from_parts(539_000, 0)
+		// Minimum execution time: 373_000 picoseconds.
+		Weight::from_parts(530_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn minimum_balance() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_963_000 picoseconds.
-		Weight::from_parts(2_321_000, 0)
+		// Minimum execution time: 2_076_000 picoseconds.
+		Weight::from_parts(2_413_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:1 w:1)
@@ -903,48 +959,48 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 353_000 picoseconds.
-		Weight::from_parts(490_000, 0)
+		// Minimum execution time: 358_000 picoseconds.
+		Weight::from_parts(471_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn seal_call_data_size() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 347_000 picoseconds.
-		Weight::from_parts(523_000, 0)
+		// Minimum execution time: 350_000 picoseconds.
+		Weight::from_parts(482_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn seal_gas_limit() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 364_000 picoseconds.
-		Weight::from_parts(512_000, 0)
+		// Minimum execution time: 362_000 picoseconds.
+		Weight::from_parts(518_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn seal_gas_price() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_373_000 picoseconds.
-		Weight::from_parts(1_692_000, 0)
+		// Minimum execution time: 1_301_000 picoseconds.
+		Weight::from_parts(1_626_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn seal_base_fee() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_396_000 picoseconds.
-		Weight::from_parts(1_709_000, 0)
+		// Minimum execution time: 1_261_000 picoseconds.
+		Weight::from_parts(1_620_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn seal_block_number() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 355_000 picoseconds.
-		Weight::from_parts(529_000, 0)
+		// Minimum execution time: 388_000 picoseconds.
+		Weight::from_parts(498_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	/// Storage: `Aura::Authorities` (r:1 w:0)
@@ -955,8 +1011,8 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `439`
 		//  Estimated: `1924`
-		// Minimum execution time: 27_591_000 picoseconds.
-		Weight::from_parts(29_226_000, 0)
+		// Minimum execution time: 27_956_000 picoseconds.
+		Weight::from_parts(29_752_000, 0)
 			.saturating_add(Weight::from_parts(0, 1924))
 			.saturating_add(T::DbWeight::get().reads(2))
 	}
@@ -966,8 +1022,8 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `22`
 		//  Estimated: `3487`
-		// Minimum execution time: 5_470_000 picoseconds.
-		Weight::from_parts(6_032_000, 0)
+		// Minimum execution time: 5_427_000 picoseconds.
+		Weight::from_parts(6_012_000, 0)
 			.saturating_add(Weight::from_parts(0, 3487))
 			.saturating_add(T::DbWeight::get().reads(1))
 	}
@@ -975,8 +1031,8 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 382_000 picoseconds.
-		Weight::from_parts(547_000, 0)
+		// Minimum execution time: 391_000 picoseconds.
+		Weight::from_parts(538_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	/// The range of component `n` is `[0, 1048572]`.
@@ -984,18 +1040,18 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 612_000 picoseconds.
-		Weight::from_parts(135_941, 0)
+		// Minimum execution time: 629_000 picoseconds.
+		Weight::from_parts(713_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			// Standard Error: 0
-			.saturating_add(Weight::from_parts(242, 0).saturating_mul(n.into()))
+			.saturating_add(Weight::from_parts(243, 0).saturating_mul(n.into()))
 	}
 	fn seal_call_data_load() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 372_000 picoseconds.
-		Weight::from_parts(538_000, 0)
+		// Minimum execution time: 361_000 picoseconds.
+		Weight::from_parts(506_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	/// The range of component `n` is `[0, 1048576]`.
@@ -1003,8 +1059,8 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 395_000 picoseconds.
-		Weight::from_parts(128_688, 0)
+		// Minimum execution time: 436_000 picoseconds.
+		Weight::from_parts(479_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			// Standard Error: 0
 			.saturating_add(Weight::from_parts(151, 0).saturating_mul(n.into()))
@@ -1014,8 +1070,8 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 433_000 picoseconds.
-		Weight::from_parts(742_481, 0)
+		// Minimum execution time: 451_000 picoseconds.
+		Weight::from_parts(715_761, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			// Standard Error: 0
 			.saturating_add(Weight::from_parts(238, 0).saturating_mul(n.into()))
@@ -1029,8 +1085,8 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `4049`
 		//  Estimated: `9989`
-		// Minimum execution time: 30_998_000 picoseconds.
-		Weight::from_parts(33_311_945, 0)
+		// Minimum execution time: 31_694_000 picoseconds.
+		Weight::from_parts(33_934_423, 0)
 			.saturating_add(Weight::from_parts(0, 9989))
 			.saturating_add(T::DbWeight::get().reads(3))
 	}
@@ -1055,7 +1111,7 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// Storage: `Revive::CodeInfoOf` (r:1 w:1)
 	/// Proof: `Revive::CodeInfoOf` (`max_values`: None, `max_size`: Some(97), added: 2572, mode: `Measured`)
 	/// Storage: `Revive::NativeDepositOf` (r:1 w:1)
-	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(80), added: 2555, mode: `Measured`)
+	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(112), added: 2587, mode: `Measured`)
 	/// Storage: `Revive::DeletionQueueCounter` (r:1 w:1)
 	/// Proof: `Revive::DeletionQueueCounter` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `Measured`)
 	/// Storage: `Revive::DeletionQueue` (r:0 w:1)
@@ -1066,11 +1122,11 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// Proof: `Revive::ImmutableDataOf` (`max_values`: None, `max_size`: Some(4118), added: 6593, mode: `Measured`)
 	fn seal_terminate_logic() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `9589`
-		//  Estimated: `18004`
-		// Minimum execution time: 416_400_000 picoseconds.
-		Weight::from_parts(437_974_000, 0)
-			.saturating_add(Weight::from_parts(0, 18004))
+		//  Measured:  `9621`
+		//  Estimated: `18036`
+		// Minimum execution time: 414_580_000 picoseconds.
+		Weight::from_parts(437_517_000, 0)
+			.saturating_add(Weight::from_parts(0, 18036))
 			.saturating_add(T::DbWeight::get().reads(16))
 			.saturating_add(T::DbWeight::get().writes(18))
 	}
@@ -1080,11 +1136,11 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 14_609_000 picoseconds.
-		Weight::from_parts(15_022_000, 0)
+		// Minimum execution time: 14_293_000 picoseconds.
+		Weight::from_parts(14_724_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			// Standard Error: 2
-			.saturating_add(Weight::from_parts(1_537, 0).saturating_mul(n.into()))
+			.saturating_add(Weight::from_parts(1_566, 0).saturating_mul(n.into()))
 	}
 	/// Storage: `Skipped::Metadata` (r:0 w:0)
 	/// Proof: `Skipped::Metadata` (`max_values`: None, `max_size`: None, mode: `Measured`)
@@ -1092,8 +1148,8 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `653`
 		//  Estimated: `653`
-		// Minimum execution time: 9_887_000 picoseconds.
-		Weight::from_parts(10_701_000, 0)
+		// Minimum execution time: 9_965_000 picoseconds.
+		Weight::from_parts(10_868_000, 0)
 			.saturating_add(Weight::from_parts(0, 653))
 			.saturating_add(T::DbWeight::get().reads(1))
 	}
@@ -1103,8 +1159,8 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `10663`
 		//  Estimated: `10663`
-		// Minimum execution time: 45_545_000 picoseconds.
-		Weight::from_parts(48_599_000, 0)
+		// Minimum execution time: 46_404_000 picoseconds.
+		Weight::from_parts(49_328_000, 0)
 			.saturating_add(Weight::from_parts(0, 10663))
 			.saturating_add(T::DbWeight::get().reads(1))
 	}
@@ -1114,8 +1170,8 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `653`
 		//  Estimated: `653`
-		// Minimum execution time: 11_631_000 picoseconds.
-		Weight::from_parts(12_747_000, 0)
+		// Minimum execution time: 11_897_000 picoseconds.
+		Weight::from_parts(13_023_000, 0)
 			.saturating_add(Weight::from_parts(0, 653))
 			.saturating_add(T::DbWeight::get().reads(1))
 			.saturating_add(T::DbWeight::get().writes(1))
@@ -1126,8 +1182,8 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `10663`
 		//  Estimated: `10663`
-		// Minimum execution time: 47_939_000 picoseconds.
-		Weight::from_parts(51_459_000, 0)
+		// Minimum execution time: 49_095_000 picoseconds.
+		Weight::from_parts(52_091_000, 0)
 			.saturating_add(Weight::from_parts(0, 10663))
 			.saturating_add(T::DbWeight::get().reads(1))
 			.saturating_add(T::DbWeight::get().writes(1))
@@ -1139,11 +1195,11 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_507_962_000 picoseconds.
-		Weight::from_parts(2_634_427_346, 0)
+		// Minimum execution time: 2_522_427_000 picoseconds.
+		Weight::from_parts(2_720_342_429, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 2_013
-			.saturating_add(Weight::from_parts(1_817_338, 0).saturating_mul(n.into()))
+			// Standard Error: 4_010
+			.saturating_add(Weight::from_parts(1_867_082, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().writes(4096))
 	}
 	/// Storage: `Skipped::Metadata` (r:0 w:0)
@@ -1153,11 +1209,11 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 685_000 picoseconds.
-		Weight::from_parts(28_103_485, 0)
+		// Minimum execution time: 700_000 picoseconds.
+		Weight::from_parts(69_096_444, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 929
-			.saturating_add(Weight::from_parts(1_625_273, 0).saturating_mul(n.into()))
+			// Standard Error: 1_610
+			.saturating_add(Weight::from_parts(1_675_629, 0).saturating_mul(n.into()))
 	}
 	/// Storage: `Skipped::Metadata` (r:0 w:0)
 	/// Proof: `Skipped::Metadata` (`max_values`: None, `max_size`: None, mode: `Measured`)
@@ -1167,13 +1223,13 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `253 + o * (1 ±0)`
 		//  Estimated: `252 + o * (1 ±0)`
-		// Minimum execution time: 15_159_000 picoseconds.
-		Weight::from_parts(16_552_951, 0)
+		// Minimum execution time: 15_117_000 picoseconds.
+		Weight::from_parts(16_467_999, 0)
 			.saturating_add(Weight::from_parts(0, 252))
-			// Standard Error: 37
-			.saturating_add(Weight::from_parts(583, 0).saturating_mul(n.into()))
-			// Standard Error: 37
-			.saturating_add(Weight::from_parts(419, 0).saturating_mul(o.into()))
+			// Standard Error: 29
+			.saturating_add(Weight::from_parts(639, 0).saturating_mul(n.into()))
+			// Standard Error: 29
+			.saturating_add(Weight::from_parts(770, 0).saturating_mul(o.into()))
 			.saturating_add(T::DbWeight::get().reads(1))
 			.saturating_add(T::DbWeight::get().writes(1))
 			.saturating_add(Weight::from_parts(0, 1).saturating_mul(o.into()))
@@ -1186,13 +1242,13 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 5_975_000 picoseconds.
-		Weight::from_parts(6_818_446, 0)
+		// Minimum execution time: 6_026_000 picoseconds.
+		Weight::from_parts(6_879_796, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 23
-			.saturating_add(Weight::from_parts(365, 0).saturating_mul(n.into()))
-			// Standard Error: 23
-			.saturating_add(Weight::from_parts(45, 0).saturating_mul(o.into()))
+			// Standard Error: 16
+			.saturating_add(Weight::from_parts(358, 0).saturating_mul(n.into()))
+			// Standard Error: 16
+			.saturating_add(Weight::from_parts(146, 0).saturating_mul(o.into()))
 	}
 	/// Storage: `Skipped::Metadata` (r:0 w:0)
 	/// Proof: `Skipped::Metadata` (`max_values`: None, `max_size`: None, mode: `Measured`)
@@ -1201,11 +1257,11 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `253 + n * (1 ±0)`
 		//  Estimated: `252 + n * (1 ±0)`
-		// Minimum execution time: 17_374_000 picoseconds.
-		Weight::from_parts(19_041_305, 0)
+		// Minimum execution time: 17_371_000 picoseconds.
+		Weight::from_parts(19_185_136, 0)
 			.saturating_add(Weight::from_parts(0, 252))
-			// Standard Error: 33
-			.saturating_add(Weight::from_parts(955, 0).saturating_mul(n.into()))
+			// Standard Error: 32
+			.saturating_add(Weight::from_parts(912, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads(1))
 			.saturating_add(T::DbWeight::get().writes(1))
 			.saturating_add(Weight::from_parts(0, 1).saturating_mul(n.into()))
@@ -1213,13 +1269,15 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// Storage: `Skipped::Metadata` (r:0 w:0)
 	/// Proof: `Skipped::Metadata` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// The range of component `n` is `[0, 416]`.
-	fn clear_storage_hot(_n: u32, ) -> Weight {
+	fn clear_storage_hot(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 8_260_000 picoseconds.
-		Weight::from_parts(9_239_575, 0)
+		// Minimum execution time: 8_290_000 picoseconds.
+		Weight::from_parts(9_231_183, 0)
 			.saturating_add(Weight::from_parts(0, 0))
+			// Standard Error: 17
+			.saturating_add(Weight::from_parts(231, 0).saturating_mul(n.into()))
 	}
 	/// Storage: `Skipped::Metadata` (r:0 w:0)
 	/// Proof: `Skipped::Metadata` (`max_values`: None, `max_size`: None, mode: `Measured`)
@@ -1228,11 +1286,11 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `253 + n * (1 ±0)`
 		//  Estimated: `252 + n * (1 ±0)`
-		// Minimum execution time: 13_476_000 picoseconds.
-		Weight::from_parts(14_953_852, 0)
+		// Minimum execution time: 13_271_000 picoseconds.
+		Weight::from_parts(15_011_878, 0)
 			.saturating_add(Weight::from_parts(0, 252))
-			// Standard Error: 28
-			.saturating_add(Weight::from_parts(1_400, 0).saturating_mul(n.into()))
+			// Standard Error: 27
+			.saturating_add(Weight::from_parts(1_273, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads(1))
 			.saturating_add(Weight::from_parts(0, 1).saturating_mul(n.into()))
 	}
@@ -1243,11 +1301,11 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 3_986_000 picoseconds.
-		Weight::from_parts(4_634_775, 0)
+		// Minimum execution time: 4_047_000 picoseconds.
+		Weight::from_parts(4_628_030, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 10
-			.saturating_add(Weight::from_parts(574, 0).saturating_mul(n.into()))
+			// Standard Error: 9
+			.saturating_add(Weight::from_parts(674, 0).saturating_mul(n.into()))
 	}
 	/// Storage: `Skipped::Metadata` (r:0 w:0)
 	/// Proof: `Skipped::Metadata` (`max_values`: None, `max_size`: None, mode: `Measured`)
@@ -1256,24 +1314,26 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `253 + n * (1 ±0)`
 		//  Estimated: `252 + n * (1 ±0)`
-		// Minimum execution time: 15_076_000 picoseconds.
-		Weight::from_parts(16_631_229, 0)
+		// Minimum execution time: 15_009_000 picoseconds.
+		Weight::from_parts(16_623_027, 0)
 			.saturating_add(Weight::from_parts(0, 252))
 			// Standard Error: 27
-			.saturating_add(Weight::from_parts(469, 0).saturating_mul(n.into()))
+			.saturating_add(Weight::from_parts(908, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads(1))
 			.saturating_add(Weight::from_parts(0, 1).saturating_mul(n.into()))
 	}
 	/// Storage: `Skipped::Metadata` (r:0 w:0)
 	/// Proof: `Skipped::Metadata` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// The range of component `n` is `[0, 416]`.
-	fn contains_storage_hot(_n: u32, ) -> Weight {
+	fn contains_storage_hot(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 6_119_000 picoseconds.
-		Weight::from_parts(6_887_260, 0)
+		// Minimum execution time: 6_012_000 picoseconds.
+		Weight::from_parts(6_673_987, 0)
 			.saturating_add(Weight::from_parts(0, 0))
+			// Standard Error: 11
+			.saturating_add(Weight::from_parts(269, 0).saturating_mul(n.into()))
 	}
 	/// Storage: `Skipped::Metadata` (r:0 w:0)
 	/// Proof: `Skipped::Metadata` (`max_values`: None, `max_size`: None, mode: `Measured`)
@@ -1282,11 +1342,11 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `253 + n * (1 ±0)`
 		//  Estimated: `252 + n * (1 ±0)`
-		// Minimum execution time: 18_151_000 picoseconds.
-		Weight::from_parts(20_031_887, 0)
+		// Minimum execution time: 17_695_000 picoseconds.
+		Weight::from_parts(20_080_924, 0)
 			.saturating_add(Weight::from_parts(0, 252))
-			// Standard Error: 34
-			.saturating_add(Weight::from_parts(1_308, 0).saturating_mul(n.into()))
+			// Standard Error: 37
+			.saturating_add(Weight::from_parts(1_420, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads(1))
 			.saturating_add(T::DbWeight::get().writes(1))
 			.saturating_add(Weight::from_parts(0, 1).saturating_mul(n.into()))
@@ -1298,146 +1358,146 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 8_366_000 picoseconds.
-		Weight::from_parts(9_565_586, 0)
+		// Minimum execution time: 8_225_000 picoseconds.
+		Weight::from_parts(9_434_071, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 22
-			.saturating_add(Weight::from_parts(733, 0).saturating_mul(n.into()))
+			// Standard Error: 19
+			.saturating_add(Weight::from_parts(932, 0).saturating_mul(n.into()))
 	}
 	fn access_list_touch_cold_empty() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 510_000 picoseconds.
-		Weight::from_parts(619_000, 0)
+		// Minimum execution time: 540_000 picoseconds.
+		Weight::from_parts(658_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn access_list_touch_cold_address_empty() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 389_000 picoseconds.
-		Weight::from_parts(478_000, 0)
+		// Minimum execution time: 413_000 picoseconds.
+		Weight::from_parts(523_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn access_list_touch_hot_single_element() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 445_000 picoseconds.
-		Weight::from_parts(519_000, 0)
+		// Minimum execution time: 440_000 picoseconds.
+		Weight::from_parts(521_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn access_list_touch_hot_address_single_element() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 279_000 picoseconds.
-		Weight::from_parts(343_000, 0)
+		// Minimum execution time: 265_000 picoseconds.
+		Weight::from_parts(340_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn access_list_touch_cold_full() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 4_782_000 picoseconds.
-		Weight::from_parts(5_394_000, 0)
+		// Minimum execution time: 4_982_000 picoseconds.
+		Weight::from_parts(5_596_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn access_list_touch_hot_full() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 4_502_000 picoseconds.
-		Weight::from_parts(5_484_000, 0)
+		// Minimum execution time: 4_924_000 picoseconds.
+		Weight::from_parts(5_594_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn access_list_touch_cold_address_full() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_334_000 picoseconds.
-		Weight::from_parts(1_542_000, 0)
+		// Minimum execution time: 1_350_000 picoseconds.
+		Weight::from_parts(1_471_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn access_list_touch_hot_address_full() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_370_000 picoseconds.
-		Weight::from_parts(1_552_000, 0)
+		// Minimum execution time: 1_306_000 picoseconds.
+		Weight::from_parts(1_429_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn access_list_touch_hot_upgrade() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 5_323_000 picoseconds.
-		Weight::from_parts(6_038_000, 0)
+		// Minimum execution time: 5_437_000 picoseconds.
+		Weight::from_parts(6_264_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn access_list_touch_hot_address_upgrade() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_564_000 picoseconds.
-		Weight::from_parts(1_781_000, 0)
+		// Minimum execution time: 1_488_000 picoseconds.
+		Weight::from_parts(1_707_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn access_list_rollback_amortization() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 5_392_000 picoseconds.
-		Weight::from_parts(6_158_000, 0)
+		// Minimum execution time: 5_540_000 picoseconds.
+		Weight::from_parts(6_308_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn access_list_rollback_address_amortization() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_510_000 picoseconds.
-		Weight::from_parts(1_754_000, 0)
+		// Minimum execution time: 1_414_000 picoseconds.
+		Weight::from_parts(1_650_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn set_transient_storage_empty() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_874_000 picoseconds.
-		Weight::from_parts(2_223_000, 0)
+		// Minimum execution time: 1_922_000 picoseconds.
+		Weight::from_parts(2_200_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn set_transient_storage_full() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_328_000 picoseconds.
-		Weight::from_parts(2_732_000, 0)
+		// Minimum execution time: 2_243_000 picoseconds.
+		Weight::from_parts(2_580_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn get_transient_storage_empty() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_740_000 picoseconds.
-		Weight::from_parts(2_063_000, 0)
+		// Minimum execution time: 1_717_000 picoseconds.
+		Weight::from_parts(2_006_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn get_transient_storage_full() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_939_000 picoseconds.
-		Weight::from_parts(2_282_000, 0)
+		// Minimum execution time: 1_846_000 picoseconds.
+		Weight::from_parts(2_188_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn rollback_transient_storage() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_500_000 picoseconds.
-		Weight::from_parts(1_806_000, 0)
+		// Minimum execution time: 1_497_000 picoseconds.
+		Weight::from_parts(1_871_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	/// The range of component `n` is `[0, 416]`.
@@ -1446,70 +1506,70 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_966_000 picoseconds.
-		Weight::from_parts(3_475_713, 0)
+		// Minimum execution time: 3_025_000 picoseconds.
+		Weight::from_parts(3_361_277, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 8
-			.saturating_add(Weight::from_parts(283, 0).saturating_mul(n.into()))
-			// Standard Error: 8
-			.saturating_add(Weight::from_parts(315, 0).saturating_mul(o.into()))
+			// Standard Error: 6
+			.saturating_add(Weight::from_parts(346, 0).saturating_mul(n.into()))
+			// Standard Error: 6
+			.saturating_add(Weight::from_parts(397, 0).saturating_mul(o.into()))
 	}
 	/// The range of component `n` is `[0, 416]`.
 	fn seal_clear_transient_storage(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 4_990_000 picoseconds.
-		Weight::from_parts(5_734_601, 0)
+		// Minimum execution time: 4_943_000 picoseconds.
+		Weight::from_parts(5_589_298, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 10
-			.saturating_add(Weight::from_parts(336, 0).saturating_mul(n.into()))
+			// Standard Error: 9
+			.saturating_add(Weight::from_parts(465, 0).saturating_mul(n.into()))
 	}
 	/// The range of component `n` is `[0, 416]`.
 	fn seal_get_transient_storage(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_543_000 picoseconds.
-		Weight::from_parts(2_968_092, 0)
+		// Minimum execution time: 2_510_000 picoseconds.
+		Weight::from_parts(2_925_829, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 7
-			.saturating_add(Weight::from_parts(439, 0).saturating_mul(n.into()))
+			// Standard Error: 6
+			.saturating_add(Weight::from_parts(400, 0).saturating_mul(n.into()))
 	}
 	/// The range of component `n` is `[0, 416]`.
 	fn seal_contains_transient_storage(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 4_395_000 picoseconds.
-		Weight::from_parts(5_000_761, 0)
+		// Minimum execution time: 4_363_000 picoseconds.
+		Weight::from_parts(4_871_763, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 9
-			.saturating_add(Weight::from_parts(312, 0).saturating_mul(n.into()))
+			// Standard Error: 7
+			.saturating_add(Weight::from_parts(181, 0).saturating_mul(n.into()))
 	}
 	/// The range of component `n` is `[0, 416]`.
 	fn seal_take_transient_storage(_n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 5_438_000 picoseconds.
-		Weight::from_parts(6_238_366, 0)
+		// Minimum execution time: 5_458_000 picoseconds.
+		Weight::from_parts(6_117_803, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	/// Storage: `Revive::OriginalAccount` (r:1 w:0)
 	/// Proof: `Revive::OriginalAccount` (`max_values`: None, `max_size`: Some(52), added: 2527, mode: `Measured`)
 	/// Storage: `Revive::AccountInfoOf` (r:1 w:1)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
 	/// The range of component `i` is `[0, 131072]`.
 	fn seal_call(i: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `1857`
-		//  Estimated: `5322`
-		// Minimum execution time: 49_087_000 picoseconds.
-		Weight::from_parts(52_148_282, 0)
-			.saturating_add(Weight::from_parts(0, 5322))
+		//  Measured:  `1874`
+		//  Estimated: `5339`
+		// Minimum execution time: 50_326_000 picoseconds.
+		Weight::from_parts(53_289_802, 0)
+			.saturating_add(Weight::from_parts(0, 5339))
 			// Standard Error: 0
-			.saturating_add(Weight::from_parts(159, 0).saturating_mul(i.into()))
+			.saturating_add(Weight::from_parts(156, 0).saturating_mul(i.into()))
 			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().writes(1))
 	}
@@ -1518,17 +1578,17 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// Storage: `System::Account` (r:2 w:2)
 	/// Proof: `System::Account` (`max_values`: None, `max_size`: Some(128), added: 2603, mode: `Measured`)
 	/// Storage: `Revive::AccountInfoOf` (r:1 w:1)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
 	/// The range of component `d` is `[0, 1]`.
 	fn seal_call_transfer(d: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `4337`
-		//  Estimated: `10277`
-		// Minimum execution time: 164_052_000 picoseconds.
-		Weight::from_parts(174_774_112, 0)
-			.saturating_add(Weight::from_parts(0, 10277))
-			// Standard Error: 361_405
-			.saturating_add(Weight::from_parts(42_918_121, 0).saturating_mul(d.into()))
+		//  Measured:  `4354`
+		//  Estimated: `10294`
+		// Minimum execution time: 160_044_000 picoseconds.
+		Weight::from_parts(170_437_138, 0)
+			.saturating_add(Weight::from_parts(0, 10294))
+			// Standard Error: 358_116
+			.saturating_add(Weight::from_parts(43_607_644, 0).saturating_mul(d.into()))
 			.saturating_add(T::DbWeight::get().reads(4))
 			.saturating_add(T::DbWeight::get().writes(3))
 	}
@@ -1537,17 +1597,17 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// Storage: `System::Account` (r:2 w:2)
 	/// Proof: `System::Account` (`max_values`: None, `max_size`: Some(128), added: 2603, mode: `Measured`)
 	/// Storage: `Revive::AccountInfoOf` (r:1 w:1)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
 	/// The range of component `d` is `[0, 1]`.
 	fn seal_call_transfer_to_existing(d: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `4472`
-		//  Estimated: `10412`
-		// Minimum execution time: 122_814_000 picoseconds.
-		Weight::from_parts(131_444_246, 0)
-			.saturating_add(Weight::from_parts(0, 10412))
-			// Standard Error: 251_041
-			.saturating_add(Weight::from_parts(42_892_486, 0).saturating_mul(d.into()))
+		//  Measured:  `4489`
+		//  Estimated: `10429`
+		// Minimum execution time: 122_543_000 picoseconds.
+		Weight::from_parts(129_119_095, 0)
+			.saturating_add(Weight::from_parts(0, 10429))
+			// Standard Error: 293_111
+			.saturating_add(Weight::from_parts(43_308_921, 0).saturating_mul(d.into()))
 			.saturating_add(T::DbWeight::get().reads(4))
 			.saturating_add(T::DbWeight::get().writes(3))
 	}
@@ -1555,8 +1615,8 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 35_917_000 picoseconds.
-		Weight::from_parts(39_047_000, 0)
+		// Minimum execution time: 36_922_000 picoseconds.
+		Weight::from_parts(38_846_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	/// The range of component `d` is `[0, 1]`.
@@ -1564,49 +1624,49 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 91_096_000 picoseconds.
-		Weight::from_parts(97_232_337, 0)
+		// Minimum execution time: 89_638_000 picoseconds.
+		Weight::from_parts(95_350_502, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 188_437
-			.saturating_add(Weight::from_parts(43_268_745, 0).saturating_mul(d.into()))
+			// Standard Error: 198_937
+			.saturating_add(Weight::from_parts(43_188_381, 0).saturating_mul(d.into()))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:1 w:1)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
 	/// Storage: `System::Account` (r:1 w:0)
 	/// Proof: `System::Account` (`max_values`: None, `max_size`: Some(128), added: 2603, mode: `Measured`)
 	/// The range of component `d` is `[0, 1]`.
 	/// The range of component `i` is `[0, 130972]`.
 	fn seal_call_precompile(d: u32, i: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `0 + d * (1380 ±0)`
-		//  Estimated: `4845`
-		// Minimum execution time: 31_844_000 picoseconds.
-		Weight::from_parts(15_027_657, 0)
-			.saturating_add(Weight::from_parts(0, 4845))
-			// Standard Error: 31_208
-			.saturating_add(Weight::from_parts(20_076_688, 0).saturating_mul(d.into()))
+		//  Measured:  `0 + d * (1397 ±0)`
+		//  Estimated: `4862`
+		// Minimum execution time: 32_876_000 picoseconds.
+		Weight::from_parts(15_226_623, 0)
+			.saturating_add(Weight::from_parts(0, 4862))
+			// Standard Error: 23_068
+			.saturating_add(Weight::from_parts(20_387_909, 0).saturating_mul(d.into()))
 			// Standard Error: 0
-			.saturating_add(Weight::from_parts(402, 0).saturating_mul(i.into()))
+			.saturating_add(Weight::from_parts(407, 0).saturating_mul(i.into()))
 			.saturating_add(T::DbWeight::get().reads((2_u64).saturating_mul(d.into())))
 			.saturating_add(T::DbWeight::get().writes((1_u64).saturating_mul(d.into())))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:1 w:0)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
 	fn seal_delegate_call() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `177`
-		//  Estimated: `3642`
-		// Minimum execution time: 36_013_000 picoseconds.
-		Weight::from_parts(39_524_000, 0)
-			.saturating_add(Weight::from_parts(0, 3642))
+		//  Measured:  `194`
+		//  Estimated: `3659`
+		// Minimum execution time: 37_353_000 picoseconds.
+		Weight::from_parts(39_771_000, 0)
+			.saturating_add(Weight::from_parts(0, 3659))
 			.saturating_add(T::DbWeight::get().reads(1))
 	}
 	fn seal_delegate_call_hot() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 33_323_000 picoseconds.
-		Weight::from_parts(36_830_000, 0)
+		// Minimum execution time: 34_866_000 picoseconds.
+		Weight::from_parts(37_228_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	/// Storage: `Revive::OriginalAccount` (r:1 w:0)
@@ -1614,9 +1674,9 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// Storage: `System::Account` (r:2 w:2)
 	/// Proof: `System::Account` (`max_values`: None, `max_size`: Some(128), added: 2603, mode: `Measured`)
 	/// Storage: `Revive::AccountInfoOf` (r:1 w:1)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
 	/// Storage: `Revive::NativeDepositOf` (r:1 w:0)
-	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(80), added: 2555, mode: `Measured`)
+	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(112), added: 2587, mode: `Measured`)
 	/// Storage: `Revive::DeletionQueueCounter` (r:1 w:0)
 	/// Proof: `Revive::DeletionQueueCounter` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `Measured`)
 	/// Storage: `Assets::Asset` (r:1 w:1)
@@ -1630,13 +1690,13 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// The range of component `i` is `[0, 131072]`.
 	fn seal_instantiate(i: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `4858`
-		//  Estimated: `10727`
-		// Minimum execution time: 185_972_000 picoseconds.
-		Weight::from_parts(197_886_451, 0)
-			.saturating_add(Weight::from_parts(0, 10727))
+		//  Measured:  `4847`
+		//  Estimated: `10756`
+		// Minimum execution time: 186_094_000 picoseconds.
+		Weight::from_parts(197_583_555, 0)
+			.saturating_add(Weight::from_parts(0, 10756))
 			// Standard Error: 5
-			.saturating_add(Weight::from_parts(4_134, 0).saturating_mul(i.into()))
+			.saturating_add(Weight::from_parts(4_107, 0).saturating_mul(i.into()))
 			.saturating_add(T::DbWeight::get().reads(10))
 			.saturating_add(T::DbWeight::get().writes(7))
 	}
@@ -1645,9 +1705,9 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// Storage: `System::Account` (r:2 w:2)
 	/// Proof: `System::Account` (`max_values`: None, `max_size`: Some(128), added: 2603, mode: `Measured`)
 	/// Storage: `Revive::AccountInfoOf` (r:1 w:1)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
 	/// Storage: `Revive::NativeDepositOf` (r:1 w:0)
-	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(80), added: 2555, mode: `Measured`)
+	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(112), added: 2587, mode: `Measured`)
 	/// Storage: `Revive::DeletionQueueCounter` (r:1 w:0)
 	/// Proof: `Revive::DeletionQueueCounter` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `Measured`)
 	/// Storage: `Assets::Asset` (r:1 w:1)
@@ -1661,24 +1721,25 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// The range of component `d` is `[0, 1]`.
 	fn seal_instantiate_transfer(d: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `4284`
-		//  Estimated: `10224`
-		// Minimum execution time: 224_972_000 picoseconds.
-		Weight::from_parts(236_719_631, 0)
-			.saturating_add(Weight::from_parts(0, 10224))
-			// Standard Error: 492_053
-			.saturating_add(Weight::from_parts(39_422_508, 0).saturating_mul(d.into()))
+		//  Measured:  `4400 + d * (12 ±0)`
+		//  Estimated: `10340 + d * (12 ±0)`
+		// Minimum execution time: 220_407_000 picoseconds.
+		Weight::from_parts(234_752_532, 0)
+			.saturating_add(Weight::from_parts(0, 10340))
+			// Standard Error: 469_912
+			.saturating_add(Weight::from_parts(42_525_147, 0).saturating_mul(d.into()))
 			.saturating_add(T::DbWeight::get().reads(10))
 			.saturating_add(T::DbWeight::get().writes(7))
+			.saturating_add(Weight::from_parts(0, 12).saturating_mul(d.into()))
 	}
 	/// Storage: `Revive::OriginalAccount` (r:1 w:0)
 	/// Proof: `Revive::OriginalAccount` (`max_values`: None, `max_size`: Some(52), added: 2527, mode: `Measured`)
 	/// Storage: `System::Account` (r:3 w:3)
 	/// Proof: `System::Account` (`max_values`: None, `max_size`: Some(128), added: 2603, mode: `Measured`)
 	/// Storage: `Revive::AccountInfoOf` (r:1 w:1)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
 	/// Storage: `Revive::NativeDepositOf` (r:2 w:1)
-	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(80), added: 2555, mode: `Measured`)
+	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(112), added: 2587, mode: `Measured`)
 	/// Storage: `Revive::DeletionQueueCounter` (r:1 w:0)
 	/// Proof: `Revive::DeletionQueueCounter` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `Measured`)
 	/// Storage: `Assets::Asset` (r:1 w:1)
@@ -1700,13 +1761,13 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// The range of component `i` is `[1, 49152]`.
 	fn evm_instantiate(i: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `7501`
-		//  Estimated: `15742`
-		// Minimum execution time: 372_439_000 picoseconds.
-		Weight::from_parts(389_201_904, 0)
-			.saturating_add(Weight::from_parts(0, 15742))
-			// Standard Error: 22
-			.saturating_add(Weight::from_parts(7_856, 0).saturating_mul(i.into()))
+		//  Measured:  `7530`
+		//  Estimated: `15798`
+		// Minimum execution time: 375_816_000 picoseconds.
+		Weight::from_parts(388_083_390, 0)
+			.saturating_add(Weight::from_parts(0, 15798))
+			// Standard Error: 19
+			.saturating_add(Weight::from_parts(7_448, 0).saturating_mul(i.into()))
 			.saturating_add(T::DbWeight::get().reads(17))
 			.saturating_add(T::DbWeight::get().writes(12))
 	}
@@ -1715,9 +1776,9 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// Storage: `System::Account` (r:3 w:3)
 	/// Proof: `System::Account` (`max_values`: None, `max_size`: Some(128), added: 2603, mode: `Measured`)
 	/// Storage: `Revive::AccountInfoOf` (r:1 w:1)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
 	/// Storage: `Revive::NativeDepositOf` (r:2 w:1)
-	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(80), added: 2555, mode: `Measured`)
+	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(112), added: 2587, mode: `Measured`)
 	/// Storage: `Revive::DeletionQueueCounter` (r:1 w:0)
 	/// Proof: `Revive::DeletionQueueCounter` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `Measured`)
 	/// Storage: `Assets::Asset` (r:1 w:1)
@@ -1739,123 +1800,124 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// The range of component `d` is `[0, 1]`.
 	fn evm_instantiate_transfer(d: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `7152`
-		//  Estimated: `15567`
-		// Minimum execution time: 406_212_000 picoseconds.
-		Weight::from_parts(445_433_025, 0)
-			.saturating_add(Weight::from_parts(0, 15567))
-			// Standard Error: 1_218_621
-			.saturating_add(Weight::from_parts(37_063_191, 0).saturating_mul(d.into()))
+		//  Measured:  `7238 + d * (13 ±0)`
+		//  Estimated: `15653 + d * (13 ±0)`
+		// Minimum execution time: 403_686_000 picoseconds.
+		Weight::from_parts(441_384_694, 0)
+			.saturating_add(Weight::from_parts(0, 15653))
+			// Standard Error: 1_095_508
+			.saturating_add(Weight::from_parts(40_353_005, 0).saturating_mul(d.into()))
 			.saturating_add(T::DbWeight::get().reads(17))
 			.saturating_add(T::DbWeight::get().writes(12))
+			.saturating_add(Weight::from_parts(0, 13).saturating_mul(d.into()))
 	}
 	/// The range of component `n` is `[0, 1048576]`.
 	fn sha2_256(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_120_000 picoseconds.
-		Weight::from_parts(13_428_792, 0)
+		// Minimum execution time: 2_124_000 picoseconds.
+		Weight::from_parts(14_416_935, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			// Standard Error: 0
-			.saturating_add(Weight::from_parts(1_296, 0).saturating_mul(n.into()))
+			.saturating_add(Weight::from_parts(1_298, 0).saturating_mul(n.into()))
 	}
 	/// The range of component `n` is `[0, 1048576]`.
 	fn identity(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_335_000 picoseconds.
-		Weight::from_parts(1_381_893, 0)
+		// Minimum execution time: 1_329_000 picoseconds.
+		Weight::from_parts(1_076_696, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			// Standard Error: 0
-			.saturating_add(Weight::from_parts(149, 0).saturating_mul(n.into()))
+			.saturating_add(Weight::from_parts(151, 0).saturating_mul(n.into()))
 	}
 	/// The range of component `n` is `[0, 1048576]`.
 	fn ripemd_160(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_052_000 picoseconds.
-		Weight::from_parts(5_916_037, 0)
+		// Minimum execution time: 2_084_000 picoseconds.
+		Weight::from_parts(6_678_898, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			// Standard Error: 0
-			.saturating_add(Weight::from_parts(3_774, 0).saturating_mul(n.into()))
+			.saturating_add(Weight::from_parts(3_782, 0).saturating_mul(n.into()))
 	}
 	/// The range of component `n` is `[0, 1048576]`.
 	fn seal_hash_keccak_256(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_456_000 picoseconds.
-		Weight::from_parts(14_846_386, 0)
+		// Minimum execution time: 1_409_000 picoseconds.
+		Weight::from_parts(13_684_661, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			// Standard Error: 0
-			.saturating_add(Weight::from_parts(3_588, 0).saturating_mul(n.into()))
+			.saturating_add(Weight::from_parts(3_601, 0).saturating_mul(n.into()))
 	}
 	/// The range of component `n` is `[0, 1048576]`.
 	fn hash_blake2_256(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_792_000 picoseconds.
-		Weight::from_parts(14_725_300, 0)
+		// Minimum execution time: 2_875_000 picoseconds.
+		Weight::from_parts(15_465_281, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			// Standard Error: 0
-			.saturating_add(Weight::from_parts(1_457, 0).saturating_mul(n.into()))
+			.saturating_add(Weight::from_parts(1_451, 0).saturating_mul(n.into()))
 	}
 	/// The range of component `n` is `[0, 1048576]`.
 	fn hash_blake2_128(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_760_000 picoseconds.
-		Weight::from_parts(15_495_169, 0)
+		// Minimum execution time: 2_802_000 picoseconds.
+		Weight::from_parts(16_288_659, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			// Standard Error: 0
-			.saturating_add(Weight::from_parts(1_460, 0).saturating_mul(n.into()))
+			.saturating_add(Weight::from_parts(1_459, 0).saturating_mul(n.into()))
 	}
 	/// The range of component `n` is `[0, 1048321]`.
 	fn seal_sr25519_verify(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 44_216_000 picoseconds.
-		Weight::from_parts(83_898_093, 0)
+		// Minimum execution time: 44_301_000 picoseconds.
+		Weight::from_parts(92_644_278, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			// Standard Error: 4
-			.saturating_add(Weight::from_parts(5_017, 0).saturating_mul(n.into()))
+			.saturating_add(Weight::from_parts(5_006, 0).saturating_mul(n.into()))
 	}
 	fn ecdsa_recover() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 49_832_000 picoseconds.
-		Weight::from_parts(50_915_000, 0)
+		// Minimum execution time: 49_562_000 picoseconds.
+		Weight::from_parts(50_785_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn p256_verify() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_786_574_000 picoseconds.
-		Weight::from_parts(1_810_435_000, 0)
+		// Minimum execution time: 1_777_277_000 picoseconds.
+		Weight::from_parts(1_796_286_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn bn128_add() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 17_111_000 picoseconds.
-		Weight::from_parts(18_441_000, 0)
+		// Minimum execution time: 17_059_000 picoseconds.
+		Weight::from_parts(18_468_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn bn128_mul() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 980_918_000 picoseconds.
-		Weight::from_parts(996_919_000, 0)
+		// Minimum execution time: 972_284_000 picoseconds.
+		Weight::from_parts(990_981_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	/// The range of component `n` is `[0, 20]`.
@@ -1863,29 +1925,29 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_517_000 picoseconds.
-		Weight::from_parts(4_774_148_681, 0)
+		// Minimum execution time: 1_478_000 picoseconds.
+		Weight::from_parts(4_914_377_949, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 10_699_565
-			.saturating_add(Weight::from_parts(5_951_122_918, 0).saturating_mul(n.into()))
+			// Standard Error: 10_364_112
+			.saturating_add(Weight::from_parts(5_920_427_733, 0).saturating_mul(n.into()))
 	}
 	/// The range of component `n` is `[0, 1200]`.
 	fn blake2f(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_573_000 picoseconds.
-		Weight::from_parts(2_080_532, 0)
+		// Minimum execution time: 1_602_000 picoseconds.
+		Weight::from_parts(2_022_771, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			// Standard Error: 2
-			.saturating_add(Weight::from_parts(29_527, 0).saturating_mul(n.into()))
+			.saturating_add(Weight::from_parts(29_339, 0).saturating_mul(n.into()))
 	}
 	fn seal_ecdsa_to_eth_address() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 13_368_000 picoseconds.
-		Weight::from_parts(13_754_000, 0)
+		// Minimum execution time: 13_352_000 picoseconds.
+		Weight::from_parts(13_685_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	/// The range of component `r` is `[0, 49152]`.
@@ -1893,165 +1955,165 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_134_000 picoseconds.
-		Weight::from_parts(876_850, 0)
+		// Minimum execution time: 1_052_000 picoseconds.
+		Weight::from_parts(1_248_135, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 6
-			.saturating_add(Weight::from_parts(10_716, 0).saturating_mul(r.into()))
+			// Standard Error: 8
+			.saturating_add(Weight::from_parts(10_747, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[1, 11]`.
 	fn evm_jump_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 907_000 picoseconds.
-		Weight::from_parts(1_015_340, 0)
+		// Minimum execution time: 826_000 picoseconds.
+		Weight::from_parts(978_975, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 208
-			.saturating_add(Weight::from_parts(53_721, 0).saturating_mul(r.into()))
+			// Standard Error: 245
+			.saturating_add(Weight::from_parts(55_948, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[1, 11]`.
 	fn evm_jumpi_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 940_000 picoseconds.
-		Weight::from_parts(1_093_538, 0)
+		// Minimum execution time: 884_000 picoseconds.
+		Weight::from_parts(1_042_717, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 250
-			.saturating_add(Weight::from_parts(66_752, 0).saturating_mul(r.into()))
+			// Standard Error: 254
+			.saturating_add(Weight::from_parts(63_840, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 1024]`.
 	fn evm_pc_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 577_000 picoseconds.
-		Weight::from_parts(1_876_003, 0)
+		// Minimum execution time: 552_000 picoseconds.
+		Weight::from_parts(1_714_025, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 54
-			.saturating_add(Weight::from_parts(20_965, 0).saturating_mul(r.into()))
+			// Standard Error: 58
+			.saturating_add(Weight::from_parts(21_225, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 1024]`.
 	fn evm_push_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 593_000 picoseconds.
-		Weight::from_parts(3_891_260, 0)
+		// Minimum execution time: 520_000 picoseconds.
+		Weight::from_parts(3_363_878, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 70
-			.saturating_add(Weight::from_parts(35_358, 0).saturating_mul(r.into()))
+			// Standard Error: 71
+			.saturating_add(Weight::from_parts(35_398, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 1024]`.
 	fn evm_pop_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 574_000 picoseconds.
-		Weight::from_parts(942_466, 0)
+		// Minimum execution time: 548_000 picoseconds.
+		Weight::from_parts(905_183, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 6
-			.saturating_add(Weight::from_parts(11_581, 0).saturating_mul(r.into()))
+			// Standard Error: 4
+			.saturating_add(Weight::from_parts(12_183, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 1008]`.
 	fn evm_dup_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 568_000 picoseconds.
-		Weight::from_parts(2_947_280, 0)
+		// Minimum execution time: 624_000 picoseconds.
+		Weight::from_parts(2_908_670, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 59
-			.saturating_add(Weight::from_parts(34_362, 0).saturating_mul(r.into()))
+			// Standard Error: 61
+			.saturating_add(Weight::from_parts(34_539, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 49152]`.
 	fn evm_swap_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 606_000 picoseconds.
-		Weight::from_parts(1_431_705, 0)
+		// Minimum execution time: 581_000 picoseconds.
+		Weight::from_parts(1_549_226, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 6
-			.saturating_add(Weight::from_parts(24_040, 0).saturating_mul(r.into()))
+			// Standard Error: 4
+			.saturating_add(Weight::from_parts(24_197, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 1024]`.
 	fn evm_chainid_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 579_000 picoseconds.
-		Weight::from_parts(1_948_585, 0)
+		// Minimum execution time: 573_000 picoseconds.
+		Weight::from_parts(1_895_590, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 54
-			.saturating_add(Weight::from_parts(19_717, 0).saturating_mul(r.into()))
+			// Standard Error: 60
+			.saturating_add(Weight::from_parts(20_141, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 1024]`.
 	fn evm_difficulty_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 594_000 picoseconds.
-		Weight::from_parts(1_931_903, 0)
+		// Minimum execution time: 497_000 picoseconds.
+		Weight::from_parts(1_907_821, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 54
-			.saturating_add(Weight::from_parts(19_729, 0).saturating_mul(r.into()))
+			// Standard Error: 61
+			.saturating_add(Weight::from_parts(20_097, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 1024]`.
 	fn evm_codesize_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 600_000 picoseconds.
-		Weight::from_parts(1_947_401, 0)
+		// Minimum execution time: 592_000 picoseconds.
+		Weight::from_parts(1_656_433, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 56
-			.saturating_add(Weight::from_parts(20_235, 0).saturating_mul(r.into()))
+			// Standard Error: 61
+			.saturating_add(Weight::from_parts(21_326, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 1024]`.
 	fn evm_calldatasize_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 605_000 picoseconds.
-		Weight::from_parts(1_948_073, 0)
+		// Minimum execution time: 557_000 picoseconds.
+		Weight::from_parts(1_817_499, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 57
-			.saturating_add(Weight::from_parts(19_839, 0).saturating_mul(r.into()))
+			// Standard Error: 61
+			.saturating_add(Weight::from_parts(20_521, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 1024]`.
 	fn evm_returndatasize_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 576_000 picoseconds.
-		Weight::from_parts(1_886_377, 0)
+		// Minimum execution time: 532_000 picoseconds.
+		Weight::from_parts(1_739_664, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 53
-			.saturating_add(Weight::from_parts(20_272, 0).saturating_mul(r.into()))
+			// Standard Error: 60
+			.saturating_add(Weight::from_parts(21_175, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 31]`.
 	fn evm_calldataload_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 543_000 picoseconds.
-		Weight::from_parts(902_502, 0)
+		// Minimum execution time: 509_000 picoseconds.
+		Weight::from_parts(865_463, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 144
-			.saturating_add(Weight::from_parts(64_803, 0).saturating_mul(r.into()))
+			// Standard Error: 143
+			.saturating_add(Weight::from_parts(64_751, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 341]`.
 	fn evm_calldatacopy_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 574_000 picoseconds.
-		Weight::from_parts(1_632_016, 0)
+		// Minimum execution time: 647_000 picoseconds.
+		Weight::from_parts(1_695_868, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			// Standard Error: 43
-			.saturating_add(Weight::from_parts(64_082, 0).saturating_mul(r.into()))
+			.saturating_add(Weight::from_parts(64_376, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 341]`.
 	fn evm_codecopy_opcode(r: u32, ) -> Weight {
@@ -2059,117 +2121,117 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		//  Measured:  `0`
 		//  Estimated: `0`
 		// Minimum execution time: 578_000 picoseconds.
-		Weight::from_parts(1_600_995, 0)
+		Weight::from_parts(1_675_887, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 39
-			.saturating_add(Weight::from_parts(65_837, 0).saturating_mul(r.into()))
+			// Standard Error: 41
+			.saturating_add(Weight::from_parts(64_619, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 341]`.
 	fn evm_returndatacopy_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 601_000 picoseconds.
-		Weight::from_parts(1_628_346, 0)
+		// Minimum execution time: 617_000 picoseconds.
+		Weight::from_parts(1_571_024, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 37
-			.saturating_add(Weight::from_parts(67_730, 0).saturating_mul(r.into()))
+			// Standard Error: 35
+			.saturating_add(Weight::from_parts(71_341, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `n` is `[1, 16383]`.
 	fn evm_memory_grow(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 451_000 picoseconds.
-		Weight::from_parts(537_361, 0)
+		// Minimum execution time: 446_000 picoseconds.
+		Weight::from_parts(524_347, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 1
-			.saturating_add(Weight::from_parts(2_903, 0).saturating_mul(n.into()))
+			// Standard Error: 3
+			.saturating_add(Weight::from_parts(3_027, 0).saturating_mul(n.into()))
 	}
 	/// The range of component `n` is `[256, 32768]`.
 	fn evm_memory_reallocate(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_197_000 picoseconds.
-		Weight::from_parts(830_801, 0)
+		// Minimum execution time: 1_229_000 picoseconds.
+		Weight::from_parts(967_780, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 0
-			.saturating_add(Weight::from_parts(2_377, 0).saturating_mul(n.into()))
+			// Standard Error: 1
+			.saturating_add(Weight::from_parts(2_394, 0).saturating_mul(n.into()))
 	}
 	/// The range of component `n` is `[0, 1048576]`.
 	fn evm_memory_copy_out(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 398_000 picoseconds.
-		Weight::from_parts(384_175, 0)
+		// Minimum execution time: 362_000 picoseconds.
+		Weight::from_parts(316_226, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			// Standard Error: 0
-			.saturating_add(Weight::from_parts(150, 0).saturating_mul(n.into()))
+			.saturating_add(Weight::from_parts(152, 0).saturating_mul(n.into()))
 	}
 	/// The range of component `r` is `[0, 255]`.
 	fn evm_mload_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 589_000 picoseconds.
-		Weight::from_parts(1_185_809, 0)
+		// Minimum execution time: 597_000 picoseconds.
+		Weight::from_parts(1_144_980, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 48
-			.saturating_add(Weight::from_parts(47_555, 0).saturating_mul(r.into()))
+			// Standard Error: 65
+			.saturating_add(Weight::from_parts(48_366, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 1024]`.
 	fn evm_msize_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 585_000 picoseconds.
-		Weight::from_parts(1_825_619, 0)
+		// Minimum execution time: 604_000 picoseconds.
+		Weight::from_parts(1_912_988, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 55
-			.saturating_add(Weight::from_parts(19_722, 0).saturating_mul(r.into()))
+			// Standard Error: 77
+			.saturating_add(Weight::from_parts(21_046, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 255]`.
 	fn evm_mstore_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 608_000 picoseconds.
-		Weight::from_parts(1_172_883, 0)
+		// Minimum execution time: 629_000 picoseconds.
+		Weight::from_parts(1_352_596, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 32
-			.saturating_add(Weight::from_parts(41_640, 0).saturating_mul(r.into()))
+			// Standard Error: 50
+			.saturating_add(Weight::from_parts(39_878, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 255]`.
 	fn evm_mstore8_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 607_000 picoseconds.
-		Weight::from_parts(1_226_467, 0)
+		// Minimum execution time: 590_000 picoseconds.
+		Weight::from_parts(1_323_355, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 33
-			.saturating_add(Weight::from_parts(38_534, 0).saturating_mul(r.into()))
+			// Standard Error: 49
+			.saturating_add(Weight::from_parts(36_876, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 63]`.
 	fn evm_mcopy_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 646_000 picoseconds.
-		Weight::from_parts(1_329_071, 0)
+		// Minimum execution time: 594_000 picoseconds.
+		Weight::from_parts(1_442_317, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 253
-			.saturating_add(Weight::from_parts(133_053, 0).saturating_mul(r.into()))
+			// Standard Error: 657
+			.saturating_add(Weight::from_parts(140_322, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `n` is `[4028, 1044421]`.
 	fn evm_mcopy_per_byte(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_468_000 picoseconds.
-		Weight::from_parts(2_642_000, 0)
+		// Minimum execution time: 2_520_000 picoseconds.
+		Weight::from_parts(2_649_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			// Standard Error: 0
 			.saturating_add(Weight::from_parts(361, 0).saturating_mul(n.into()))
@@ -2179,495 +2241,495 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 599_000 picoseconds.
-		Weight::from_parts(926_314, 0)
+		// Minimum execution time: 574_000 picoseconds.
+		Weight::from_parts(836_198, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 10
-			.saturating_add(Weight::from_parts(23_390, 0).saturating_mul(r.into()))
+			// Standard Error: 11
+			.saturating_add(Weight::from_parts(22_515, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 1023]`.
 	fn evm_gt_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 576_000 picoseconds.
-		Weight::from_parts(947_179, 0)
+		// Minimum execution time: 587_000 picoseconds.
+		Weight::from_parts(853_519, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 9
-			.saturating_add(Weight::from_parts(23_263, 0).saturating_mul(r.into()))
+			// Standard Error: 10
+			.saturating_add(Weight::from_parts(22_566, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 1023]`.
 	fn evm_eq_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 534_000 picoseconds.
-		Weight::from_parts(754_982, 0)
+		// Minimum execution time: 606_000 picoseconds.
+		Weight::from_parts(792_675, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 8
-			.saturating_add(Weight::from_parts(46_979, 0).saturating_mul(r.into()))
+			// Standard Error: 9
+			.saturating_add(Weight::from_parts(46_988, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 1024]`.
 	fn evm_iszero_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 612_000 picoseconds.
-		Weight::from_parts(1_134_652, 0)
+		// Minimum execution time: 572_000 picoseconds.
+		Weight::from_parts(1_076_022, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			// Standard Error: 10
-			.saturating_add(Weight::from_parts(31_128, 0).saturating_mul(r.into()))
+			.saturating_add(Weight::from_parts(32_410, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 1023]`.
 	fn evm_and_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 584_000 picoseconds.
-		Weight::from_parts(920_230, 0)
+		// Minimum execution time: 580_000 picoseconds.
+		Weight::from_parts(963_411, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 4
-			.saturating_add(Weight::from_parts(16_059, 0).saturating_mul(r.into()))
+			// Standard Error: 5
+			.saturating_add(Weight::from_parts(16_001, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 1023]`.
 	fn evm_or_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 586_000 picoseconds.
-		Weight::from_parts(936_529, 0)
+		// Minimum execution time: 622_000 picoseconds.
+		Weight::from_parts(962_330, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 4
-			.saturating_add(Weight::from_parts(16_710, 0).saturating_mul(r.into()))
+			// Standard Error: 5
+			.saturating_add(Weight::from_parts(16_022, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 1023]`.
 	fn evm_xor_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 553_000 picoseconds.
-		Weight::from_parts(926_831, 0)
+		// Minimum execution time: 606_000 picoseconds.
+		Weight::from_parts(948_223, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			// Standard Error: 4
-			.saturating_add(Weight::from_parts(16_741, 0).saturating_mul(r.into()))
+			.saturating_add(Weight::from_parts(16_446, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 49152]`.
 	fn evm_not_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 554_000 picoseconds.
-		Weight::from_parts(661_000, 0)
+		// Minimum execution time: 552_000 picoseconds.
+		Weight::from_parts(956_276, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 3
-			.saturating_add(Weight::from_parts(13_455, 0).saturating_mul(r.into()))
+			// Standard Error: 6
+			.saturating_add(Weight::from_parts(13_469, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_byte_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 613_000 picoseconds.
-		Weight::from_parts(1_160_181, 0)
+		// Minimum execution time: 559_000 picoseconds.
+		Weight::from_parts(1_172_699, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 15
-			.saturating_add(Weight::from_parts(33_236, 0).saturating_mul(r.into()))
+			// Standard Error: 18
+			.saturating_add(Weight::from_parts(33_980, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 1024]`.
 	fn evm_clz_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 599_000 picoseconds.
-		Weight::from_parts(1_171_057, 0)
+		// Minimum execution time: 563_000 picoseconds.
+		Weight::from_parts(1_187_031, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 12
-			.saturating_add(Weight::from_parts(33_417, 0).saturating_mul(r.into()))
+			// Standard Error: 13
+			.saturating_add(Weight::from_parts(32_628, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_slt_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 580_000 picoseconds.
-		Weight::from_parts(1_301_433, 0)
+		// Minimum execution time: 578_000 picoseconds.
+		Weight::from_parts(1_187_424, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 25
-			.saturating_add(Weight::from_parts(44_352, 0).saturating_mul(r.into()))
+			// Standard Error: 23
+			.saturating_add(Weight::from_parts(44_124, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_sgt_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 594_000 picoseconds.
-		Weight::from_parts(1_265_260, 0)
+		// Minimum execution time: 584_000 picoseconds.
+		Weight::from_parts(1_183_838, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 22
-			.saturating_add(Weight::from_parts(43_708, 0).saturating_mul(r.into()))
+			// Standard Error: 24
+			.saturating_add(Weight::from_parts(44_819, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_shl_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 597_000 picoseconds.
-		Weight::from_parts(1_441_648, 0)
+		// Minimum execution time: 610_000 picoseconds.
+		Weight::from_parts(1_530_971, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 21
-			.saturating_add(Weight::from_parts(45_162, 0).saturating_mul(r.into()))
+			// Standard Error: 23
+			.saturating_add(Weight::from_parts(42_709, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_shr_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 604_000 picoseconds.
-		Weight::from_parts(1_374_758, 0)
+		// Minimum execution time: 636_000 picoseconds.
+		Weight::from_parts(1_401_867, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 18
-			.saturating_add(Weight::from_parts(40_819, 0).saturating_mul(r.into()))
+			// Standard Error: 19
+			.saturating_add(Weight::from_parts(41_845, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_sar_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 609_000 picoseconds.
-		Weight::from_parts(1_514_065, 0)
+		// Minimum execution time: 535_000 picoseconds.
+		Weight::from_parts(1_519_112, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 22
-			.saturating_add(Weight::from_parts(48_261, 0).saturating_mul(r.into()))
+			// Standard Error: 26
+			.saturating_add(Weight::from_parts(47_873, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 341]`.
 	fn evm_addmod_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 590_000 picoseconds.
-		Weight::from_parts(2_576_362, 0)
+		// Minimum execution time: 510_000 picoseconds.
+		Weight::from_parts(2_486_839, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 402
-			.saturating_add(Weight::from_parts(823_733, 0).saturating_mul(r.into()))
+			// Standard Error: 508
+			.saturating_add(Weight::from_parts(841_179, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 341]`.
 	fn evm_addmod_opcode_one_limb_variant(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 547_000 picoseconds.
-		Weight::from_parts(2_157_429, 0)
+		// Minimum execution time: 605_000 picoseconds.
+		Weight::from_parts(2_325_350, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 276
-			.saturating_add(Weight::from_parts(460_557, 0).saturating_mul(r.into()))
+			// Standard Error: 271
+			.saturating_add(Weight::from_parts(457_627, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 341]`.
 	fn evm_addmod_opcode_three_limb_variant(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 568_000 picoseconds.
-		Weight::from_parts(2_588_697, 0)
+		// Minimum execution time: 639_000 picoseconds.
+		Weight::from_parts(2_419_693, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 301
-			.saturating_add(Weight::from_parts(603_042, 0).saturating_mul(r.into()))
+			// Standard Error: 426
+			.saturating_add(Weight::from_parts(617_223, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 341]`.
 	fn evm_addmod_opcode_mixed_variant(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 589_000 picoseconds.
-		Weight::from_parts(3_953_635, 0)
+		// Minimum execution time: 601_000 picoseconds.
+		Weight::from_parts(3_708_110, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 358
-			.saturating_add(Weight::from_parts(677_739, 0).saturating_mul(r.into()))
+			// Standard Error: 448
+			.saturating_add(Weight::from_parts(693_506, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 341]`.
 	fn evm_addmod_opcode_fixed_knuth_variant(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 560_000 picoseconds.
-		Weight::from_parts(1_330_126, 0)
+		// Minimum execution time: 635_000 picoseconds.
+		Weight::from_parts(1_451_042, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 438
-			.saturating_add(Weight::from_parts(839_379, 0).saturating_mul(r.into()))
+			// Standard Error: 610
+			.saturating_add(Weight::from_parts(857_274, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_div_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 598_000 picoseconds.
-		Weight::from_parts(2_158_704, 0)
+		// Minimum execution time: 602_000 picoseconds.
+		Weight::from_parts(1_648_147, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 167
-			.saturating_add(Weight::from_parts(426_900, 0).saturating_mul(r.into()))
+			// Standard Error: 284
+			.saturating_add(Weight::from_parts(432_322, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_div_opcode_one_limb_variant(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 617_000 picoseconds.
-		Weight::from_parts(1_608_716, 0)
+		// Minimum execution time: 556_000 picoseconds.
+		Weight::from_parts(1_668_980, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 98
-			.saturating_add(Weight::from_parts(251_585, 0).saturating_mul(r.into()))
+			// Standard Error: 135
+			.saturating_add(Weight::from_parts(244_853, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_div_opcode_three_limb_variant(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 568_000 picoseconds.
-		Weight::from_parts(1_988_267, 0)
+		// Minimum execution time: 583_000 picoseconds.
+		Weight::from_parts(1_792_410, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 144
-			.saturating_add(Weight::from_parts(319_487, 0).saturating_mul(r.into()))
+			// Standard Error: 160
+			.saturating_add(Weight::from_parts(323_179, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_div_opcode_mixed_variant(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 634_000 picoseconds.
-		Weight::from_parts(3_852_767, 0)
+		// Minimum execution time: 674_000 picoseconds.
+		Weight::from_parts(3_619_361, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 218
-			.saturating_add(Weight::from_parts(347_601, 0).saturating_mul(r.into()))
+			// Standard Error: 328
+			.saturating_add(Weight::from_parts(352_866, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_div_opcode_fixed_knuth_variant(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 580_000 picoseconds.
-		Weight::from_parts(1_482_985, 0)
+		// Minimum execution time: 625_000 picoseconds.
+		Weight::from_parts(1_592_687, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 177
-			.saturating_add(Weight::from_parts(429_789, 0).saturating_mul(r.into()))
+			// Standard Error: 232
+			.saturating_add(Weight::from_parts(433_708, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 1023]`.
 	fn evm_add_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 632_000 picoseconds.
-		Weight::from_parts(931_096, 0)
+		// Minimum execution time: 502_000 picoseconds.
+		Weight::from_parts(918_465, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 5
-			.saturating_add(Weight::from_parts(24_409, 0).saturating_mul(r.into()))
+			// Standard Error: 7
+			.saturating_add(Weight::from_parts(25_281, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 1023]`.
 	fn evm_sub_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 590_000 picoseconds.
-		Weight::from_parts(923_625, 0)
+		// Minimum execution time: 599_000 picoseconds.
+		Weight::from_parts(946_928, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 7
-			.saturating_add(Weight::from_parts(25_249, 0).saturating_mul(r.into()))
+			// Standard Error: 6
+			.saturating_add(Weight::from_parts(25_188, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 1023]`.
 	fn evm_mul_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 556_000 picoseconds.
-		Weight::from_parts(971_239, 0)
+		// Minimum execution time: 564_000 picoseconds.
+		Weight::from_parts(982_013, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 29
-			.saturating_add(Weight::from_parts(53_723, 0).saturating_mul(r.into()))
+			// Standard Error: 21
+			.saturating_add(Weight::from_parts(54_433, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_sdiv_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 625_000 picoseconds.
-		Weight::from_parts(2_312_329, 0)
+		// Minimum execution time: 603_000 picoseconds.
+		Weight::from_parts(1_717_668, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 212
-			.saturating_add(Weight::from_parts(463_970, 0).saturating_mul(r.into()))
+			// Standard Error: 282
+			.saturating_add(Weight::from_parts(477_102, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_sdiv_opcode_one_limb_variant(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 590_000 picoseconds.
-		Weight::from_parts(1_902_199, 0)
+		// Minimum execution time: 640_000 picoseconds.
+		Weight::from_parts(1_193_827, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 104
-			.saturating_add(Weight::from_parts(281_031, 0).saturating_mul(r.into()))
+			// Standard Error: 187
+			.saturating_add(Weight::from_parts(291_712, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_sdiv_opcode_three_limb_variant(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 588_000 picoseconds.
-		Weight::from_parts(2_496_468, 0)
+		// Minimum execution time: 593_000 picoseconds.
+		Weight::from_parts(2_124_003, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 176
-			.saturating_add(Weight::from_parts(355_497, 0).saturating_mul(r.into()))
+			// Standard Error: 179
+			.saturating_add(Weight::from_parts(362_486, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_sdiv_opcode_mixed_variant(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 553_000 picoseconds.
-		Weight::from_parts(3_023_841, 0)
+		// Minimum execution time: 569_000 picoseconds.
+		Weight::from_parts(2_912_812, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 186
-			.saturating_add(Weight::from_parts(377_016, 0).saturating_mul(r.into()))
+			// Standard Error: 219
+			.saturating_add(Weight::from_parts(388_088, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_sdiv_opcode_fixed_knuth_variant(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 567_000 picoseconds.
-		Weight::from_parts(1_595_533, 0)
+		// Minimum execution time: 579_000 picoseconds.
+		Weight::from_parts(1_671_564, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 207
-			.saturating_add(Weight::from_parts(463_153, 0).saturating_mul(r.into()))
+			// Standard Error: 305
+			.saturating_add(Weight::from_parts(472_294, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_mod_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 610_000 picoseconds.
-		Weight::from_parts(2_119_547, 0)
+		// Minimum execution time: 575_000 picoseconds.
+		Weight::from_parts(1_847_353, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 224
-			.saturating_add(Weight::from_parts(418_253, 0).saturating_mul(r.into()))
+			// Standard Error: 286
+			.saturating_add(Weight::from_parts(426_442, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_mod_opcode_one_limb_variant(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 583_000 picoseconds.
-		Weight::from_parts(1_586_962, 0)
+		// Minimum execution time: 593_000 picoseconds.
+		Weight::from_parts(1_823_544, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 155
-			.saturating_add(Weight::from_parts(245_470, 0).saturating_mul(r.into()))
+			// Standard Error: 106
+			.saturating_add(Weight::from_parts(242_040, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_mod_opcode_three_limb_variant(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 611_000 picoseconds.
-		Weight::from_parts(2_059_349, 0)
+		// Minimum execution time: 624_000 picoseconds.
+		Weight::from_parts(2_039_739, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 185
-			.saturating_add(Weight::from_parts(312_625, 0).saturating_mul(r.into()))
+			// Standard Error: 170
+			.saturating_add(Weight::from_parts(314_963, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_mod_opcode_mixed_variant(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 619_000 picoseconds.
-		Weight::from_parts(3_913_766, 0)
+		// Minimum execution time: 607_000 picoseconds.
+		Weight::from_parts(3_622_736, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 342
-			.saturating_add(Weight::from_parts(346_484, 0).saturating_mul(r.into()))
+			// Standard Error: 200
+			.saturating_add(Weight::from_parts(349_635, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_mod_opcode_fixed_knuth_variant(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 630_000 picoseconds.
-		Weight::from_parts(1_450_398, 0)
+		// Minimum execution time: 580_000 picoseconds.
+		Weight::from_parts(1_542_316, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 284
-			.saturating_add(Weight::from_parts(425_905, 0).saturating_mul(r.into()))
+			// Standard Error: 259
+			.saturating_add(Weight::from_parts(428_808, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_smod_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 595_000 picoseconds.
-		Weight::from_parts(2_169_249, 0)
+		// Minimum execution time: 637_000 picoseconds.
+		Weight::from_parts(2_364_384, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 167
-			.saturating_add(Weight::from_parts(432_832, 0).saturating_mul(r.into()))
+			// Standard Error: 256
+			.saturating_add(Weight::from_parts(436_116, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_smod_opcode_one_limb_variant(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 564_000 picoseconds.
-		Weight::from_parts(1_860_238, 0)
+		// Minimum execution time: 626_000 picoseconds.
+		Weight::from_parts(1_612_991, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 120
-			.saturating_add(Weight::from_parts(250_983, 0).saturating_mul(r.into()))
+			// Standard Error: 115
+			.saturating_add(Weight::from_parts(250_467, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_smod_opcode_three_limb_variant(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 532_000 picoseconds.
-		Weight::from_parts(2_196_046, 0)
+		// Minimum execution time: 612_000 picoseconds.
+		Weight::from_parts(2_225_587, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 123
-			.saturating_add(Weight::from_parts(319_432, 0).saturating_mul(r.into()))
+			// Standard Error: 162
+			.saturating_add(Weight::from_parts(326_718, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_smod_opcode_mixed_variant(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 615_000 picoseconds.
-		Weight::from_parts(3_167_067, 0)
+		// Minimum execution time: 617_000 picoseconds.
+		Weight::from_parts(3_327_824, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 160
-			.saturating_add(Weight::from_parts(345_126, 0).saturating_mul(r.into()))
+			// Standard Error: 228
+			.saturating_add(Weight::from_parts(346_842, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_smod_opcode_fixed_knuth_variant(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 573_000 picoseconds.
-		Weight::from_parts(1_809_283, 0)
+		// Minimum execution time: 619_000 picoseconds.
+		Weight::from_parts(1_264_148, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 134
-			.saturating_add(Weight::from_parts(427_241, 0).saturating_mul(r.into()))
+			// Standard Error: 375
+			.saturating_add(Weight::from_parts(436_793, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 341]`.
 	fn evm_mulmod_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 661_000 picoseconds.
-		Weight::from_parts(2_544_296, 0)
+		// Minimum execution time: 576_000 picoseconds.
+		Weight::from_parts(2_286_507, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 137
-			.saturating_add(Weight::from_parts(540_013, 0).saturating_mul(r.into()))
+			// Standard Error: 294
+			.saturating_add(Weight::from_parts(546_351, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 1023]`.
 	fn evm_exp_zero_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 583_000 picoseconds.
-		Weight::from_parts(1_340_758, 0)
+		// Minimum execution time: 573_000 picoseconds.
+		Weight::from_parts(1_355_968, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 24
-			.saturating_add(Weight::from_parts(40_892, 0).saturating_mul(r.into()))
+			// Standard Error: 22
+			.saturating_add(Weight::from_parts(42_364, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 1023]`.
 	fn evm_exp_opcode(r: u32, ) -> Weight {
@@ -2675,145 +2737,145 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		//  Measured:  `0`
 		//  Estimated: `0`
 		// Minimum execution time: 584_000 picoseconds.
-		Weight::from_parts(1_587_763, 0)
+		Weight::from_parts(1_732_737, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 41
-			.saturating_add(Weight::from_parts(88_484, 0).saturating_mul(r.into()))
+			// Standard Error: 28
+			.saturating_add(Weight::from_parts(88_773, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `b` is `[0, 255]`.
 	fn evm_exp_per_bit(b: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 846_000 picoseconds.
-		Weight::from_parts(1_252_513, 0)
+		// Minimum execution time: 862_000 picoseconds.
+		Weight::from_parts(1_314_864, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 25
-			.saturating_add(Weight::from_parts(59_478, 0).saturating_mul(b.into()))
+			// Standard Error: 23
+			.saturating_add(Weight::from_parts(59_861, 0).saturating_mul(b.into()))
 	}
 	/// The range of component `r` is `[0, 512]`.
 	fn evm_signextend_opcode(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 613_000 picoseconds.
-		Weight::from_parts(1_437_631, 0)
+		// Minimum execution time: 581_000 picoseconds.
+		Weight::from_parts(1_296_515, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 21
-			.saturating_add(Weight::from_parts(44_389, 0).saturating_mul(r.into()))
+			// Standard Error: 22
+			.saturating_add(Weight::from_parts(44_212, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[0, 614]`.
 	fn evm_dispatch_mix(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 605_000 picoseconds.
-		Weight::from_parts(2_270_558, 0)
+		// Minimum execution time: 574_000 picoseconds.
+		Weight::from_parts(2_570_862, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 766
-			.saturating_add(Weight::from_parts(2_319_797, 0).saturating_mul(r.into()))
+			// Standard Error: 534
+			.saturating_add(Weight::from_parts(2_323_713, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[1, 20]`.
 	fn instr_load_chain_0(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 69_219_000 picoseconds.
-		Weight::from_parts(65_648_863, 0)
+		// Minimum execution time: 70_917_000 picoseconds.
+		Weight::from_parts(67_026_923, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 7_912
-			.saturating_add(Weight::from_parts(7_635_129, 0).saturating_mul(r.into()))
+			// Standard Error: 9_135
+			.saturating_add(Weight::from_parts(8_044_917, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[1, 20]`.
 	fn instr_load_chain_1(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 70_243_000 picoseconds.
-		Weight::from_parts(66_882_092, 0)
+		// Minimum execution time: 70_473_000 picoseconds.
+		Weight::from_parts(66_410_193, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 8_049
-			.saturating_add(Weight::from_parts(7_613_646, 0).saturating_mul(r.into()))
+			// Standard Error: 9_880
+			.saturating_add(Weight::from_parts(8_057_563, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[1, 20]`.
 	fn instr_load_chain_2(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 68_931_000 picoseconds.
-		Weight::from_parts(65_614_293, 0)
+		// Minimum execution time: 74_127_000 picoseconds.
+		Weight::from_parts(66_471_985, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 10_856
-			.saturating_add(Weight::from_parts(7_694_479, 0).saturating_mul(r.into()))
+			// Standard Error: 9_981
+			.saturating_add(Weight::from_parts(10_475_773, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[1, 20]`.
 	fn instr_load_chain_3(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 70_295_000 picoseconds.
-		Weight::from_parts(66_797_555, 0)
+		// Minimum execution time: 72_066_000 picoseconds.
+		Weight::from_parts(67_587_896, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 7_740
-			.saturating_add(Weight::from_parts(7_573_987, 0).saturating_mul(r.into()))
+			// Standard Error: 8_660
+			.saturating_add(Weight::from_parts(8_024_556, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[1, 20]`.
 	fn instr_load_chain_4(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 69_707_000 picoseconds.
-		Weight::from_parts(66_297_456, 0)
+		// Minimum execution time: 70_356_000 picoseconds.
+		Weight::from_parts(66_002_784, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 8_064
-			.saturating_add(Weight::from_parts(7_636_022, 0).saturating_mul(r.into()))
+			// Standard Error: 8_799
+			.saturating_add(Weight::from_parts(8_042_861, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[1, 20]`.
 	fn instr_load_chain_5(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 72_473_000 picoseconds.
-		Weight::from_parts(66_438_873, 0)
+		// Minimum execution time: 70_582_000 picoseconds.
+		Weight::from_parts(66_552_938, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 9_458
-			.saturating_add(Weight::from_parts(10_225_947, 0).saturating_mul(r.into()))
+			// Standard Error: 9_888
+			.saturating_add(Weight::from_parts(8_084_510, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[1, 20]`.
 	fn instr_load_chain_6(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 69_687_000 picoseconds.
-		Weight::from_parts(65_265_957, 0)
+		// Minimum execution time: 71_406_000 picoseconds.
+		Weight::from_parts(67_864_401, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 9_712
-			.saturating_add(Weight::from_parts(7_675_353, 0).saturating_mul(r.into()))
+			// Standard Error: 8_545
+			.saturating_add(Weight::from_parts(8_064_739, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[1, 20]`.
 	fn instr_load_chain_7(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 69_028_000 picoseconds.
-		Weight::from_parts(65_886_436, 0)
+		// Minimum execution time: 70_462_000 picoseconds.
+		Weight::from_parts(66_468_482, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 9_771
-			.saturating_add(Weight::from_parts(7_656_448, 0).saturating_mul(r.into()))
+			// Standard Error: 9_532
+			.saturating_add(Weight::from_parts(8_090_733, 0).saturating_mul(r.into()))
 	}
 	/// The range of component `r` is `[1, 133]`.
 	fn instr_indirect_jump(r: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 684_315_000 picoseconds.
-		Weight::from_parts(598_500_998, 0)
+		// Minimum execution time: 696_829_000 picoseconds.
+		Weight::from_parts(650_056_087, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 63_276
-			.saturating_add(Weight::from_parts(100_487_313, 0).saturating_mul(r.into()))
+			// Standard Error: 263_212
+			.saturating_add(Weight::from_parts(100_920_274, 0).saturating_mul(r.into()))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:1 w:0)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `Measured`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
 	/// Storage: `Revive::CodeInfoOf` (r:1 w:0)
 	/// Proof: `Revive::CodeInfoOf` (`max_values`: None, `max_size`: Some(97), added: 2572, mode: `Measured`)
 	/// Storage: `Revive::PristineCode` (r:1 w:0)
@@ -2821,13 +2883,13 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// The range of component `n` is `[1000, 102400]`.
 	fn extcodecopy(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `365 + n * (1 ±0)`
-		//  Estimated: `3829 + n * (1 ±0)`
-		// Minimum execution time: 21_284_000 picoseconds.
-		Weight::from_parts(17_345_088, 0)
-			.saturating_add(Weight::from_parts(0, 3829))
-			// Standard Error: 6
-			.saturating_add(Weight::from_parts(1_136, 0).saturating_mul(n.into()))
+		//  Measured:  `382 + n * (1 ±0)`
+		//  Estimated: `3846 + n * (1 ±0)`
+		// Minimum execution time: 21_798_000 picoseconds.
+		Weight::from_parts(18_349_532, 0)
+			.saturating_add(Weight::from_parts(0, 3846))
+			// Standard Error: 5
+			.saturating_add(Weight::from_parts(1_167, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads(3))
 			.saturating_add(Weight::from_parts(0, 1).saturating_mul(n.into()))
 	}
@@ -2841,8 +2903,8 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `3308`
 		//  Estimated: `6758`
-		// Minimum execution time: 79_557_000 picoseconds.
-		Weight::from_parts(84_123_000, 0)
+		// Minimum execution time: 79_040_000 picoseconds.
+		Weight::from_parts(83_189_000, 0)
 			.saturating_add(Weight::from_parts(0, 6758))
 			.saturating_add(T::DbWeight::get().reads(5))
 			.saturating_add(T::DbWeight::get().writes(4))
@@ -2857,30 +2919,52 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `3525`
 		//  Estimated: `6196`
-		// Minimum execution time: 113_338_000 picoseconds.
-		Weight::from_parts(119_205_000, 0)
+		// Minimum execution time: 111_426_000 picoseconds.
+		Weight::from_parts(117_993_000, 0)
 			.saturating_add(Weight::from_parts(0, 6196))
 			.saturating_add(T::DbWeight::get().reads(4))
 			.saturating_add(T::DbWeight::get().writes(3))
 	}
 	/// Storage: `Revive::CodeInfoOf` (r:2 w:0)
 	/// Proof: `Revive::CodeInfoOf` (`max_values`: None, `max_size`: Some(97), added: 2572, mode: `MaxEncodedLen`)
+	/// Storage: `Revive::AccountInfoOf` (r:1 w:0)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `MaxEncodedLen`)
 	/// Storage: `Revive::NativeDepositOf` (r:1 w:1)
-	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(80), added: 2555, mode: `MaxEncodedLen`)
-	fn v4_code_upload_step() -> Weight {
+	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(112), added: 2587, mode: `MaxEncodedLen`)
+	fn native_to_pgas_code_step() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `206`
+		//  Measured:  `432`
 		//  Estimated: `6134`
-		// Minimum execution time: 15_850_000 picoseconds.
-		Weight::from_parts(17_128_000, 0)
+		// Minimum execution time: 24_436_000 picoseconds.
+		Weight::from_parts(26_273_000, 0)
 			.saturating_add(Weight::from_parts(0, 6134))
-			.saturating_add(T::DbWeight::get().reads(3))
+			.saturating_add(T::DbWeight::get().reads(4))
 			.saturating_add(T::DbWeight::get().writes(1))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:2 w:0)
-	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(301), added: 2776, mode: `MaxEncodedLen`)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `MaxEncodedLen`)
 	/// Storage: `Revive::OriginalAccount` (r:1 w:0)
 	/// Proof: `Revive::OriginalAccount` (`max_values`: None, `max_size`: Some(52), added: 2527, mode: `MaxEncodedLen`)
+	fn native_to_pgas_account_step() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `2006`
+		//  Estimated: `6574`
+		// Minimum execution time: 21_781_000 picoseconds.
+		Weight::from_parts(23_491_000, 0)
+			.saturating_add(Weight::from_parts(0, 6574))
+			.saturating_add(T::DbWeight::get().reads(3))
+	}
+	/// Storage: `Revive::NativeDepositOf` (r:2 w:0)
+	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(112), added: 2587, mode: `MaxEncodedLen`)
+	fn native_to_pgas_row_step() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `178`
+		//  Estimated: `6164`
+		// Minimum execution time: 12_653_000 picoseconds.
+		Weight::from_parts(13_760_000, 0)
+			.saturating_add(Weight::from_parts(0, 6164))
+			.saturating_add(T::DbWeight::get().reads(2))
+	}
 	/// Storage: `Balances::Holds` (r:1 w:1)
 	/// Proof: `Balances::Holds` (`max_values`: None, `max_size`: Some(409), added: 2884, mode: `MaxEncodedLen`)
 	/// Storage: `Assets::Asset` (r:1 w:1)
@@ -2897,14 +2981,14 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 	/// Proof: `AssetsHolder::BalancesOnHold` (`max_values`: None, `max_size`: Some(84), added: 2559, mode: `MaxEncodedLen`)
 	/// Storage: `AssetsHolder::Holds` (r:1 w:1)
 	/// Proof: `AssetsHolder::Holds` (`max_values`: None, `max_size`: Some(429), added: 2904, mode: `MaxEncodedLen`)
-	fn v4_contract_step() -> Weight {
+	fn native_to_pgas_swap_step() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `6023`
-		//  Estimated: `6542`
-		// Minimum execution time: 187_756_000 picoseconds.
-		Weight::from_parts(198_338_000, 0)
-			.saturating_add(Weight::from_parts(0, 6542))
-			.saturating_add(T::DbWeight::get().reads(11))
+		//  Measured:  `3494`
+		//  Estimated: `3894`
+		// Minimum execution time: 157_599_000 picoseconds.
+		Weight::from_parts(166_268_000, 0)
+			.saturating_add(Weight::from_parts(0, 3894))
+			.saturating_add(T::DbWeight::get().reads(8))
 			.saturating_add(T::DbWeight::get().writes(8))
 	}
 	/// Storage: `Revive::DeletionQueue` (r:2 w:1)
@@ -2913,11 +2997,35 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `67`
 		//  Estimated: `6288`
-		// Minimum execution time: 10_242_000 picoseconds.
-		Weight::from_parts(11_210_000, 0)
+		// Minimum execution time: 11_482_000 picoseconds.
+		Weight::from_parts(12_611_000, 0)
 			.saturating_add(Weight::from_parts(0, 6288))
 			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().writes(1))
+	}
+	/// Storage: `Revive::AccountInfoOf` (r:3 w:2)
+	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `MaxEncodedLen`)
+	fn v5_account_info_step() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `366`
+		//  Estimated: `9366`
+		// Minimum execution time: 13_107_000 picoseconds.
+		Weight::from_parts(14_254_000, 0)
+			.saturating_add(Weight::from_parts(0, 9366))
+			.saturating_add(T::DbWeight::get().reads(3))
+			.saturating_add(T::DbWeight::get().writes(2))
+	}
+	/// Storage: `Revive::NativeDepositOf` (r:3 w:2)
+	/// Proof: `Revive::NativeDepositOf` (`max_values`: None, `max_size`: Some(112), added: 2587, mode: `MaxEncodedLen`)
+	fn v5_native_deposit_step() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `192`
+		//  Estimated: `8751`
+		// Minimum execution time: 14_350_000 picoseconds.
+		Weight::from_parts(15_512_000, 0)
+			.saturating_add(Weight::from_parts(0, 8751))
+			.saturating_add(T::DbWeight::get().reads(3))
+			.saturating_add(T::DbWeight::get().writes(2))
 	}
 	/// Storage: `Revive::EthBlockBuilderIR` (r:1 w:1)
 	/// Proof: `Revive::EthBlockBuilderIR` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
@@ -2936,11 +3044,11 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `2637 + n * (98 ±0)`
 		//  Estimated: `5929 + n * (104 ±1)`
-		// Minimum execution time: 29_497_000 picoseconds.
-		Weight::from_parts(60_568_721, 0)
+		// Minimum execution time: 29_109_000 picoseconds.
+		Weight::from_parts(60_873_834, 0)
 			.saturating_add(Weight::from_parts(0, 5929))
-			// Standard Error: 5_947
-			.saturating_add(Weight::from_parts(576_095, 0).saturating_mul(n.into()))
+			// Standard Error: 5_082
+			.saturating_add(Weight::from_parts(563_282, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads(4))
 			.saturating_add(T::DbWeight::get().writes(5))
 			.saturating_add(Weight::from_parts(0, 104).saturating_mul(n.into()))
@@ -2962,11 +3070,11 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `3213 + d * (3 ±0)`
 		//  Estimated: `6672 + d * (3 ±0)`
-		// Minimum execution time: 62_813_000 picoseconds.
-		Weight::from_parts(66_142_569, 0)
+		// Minimum execution time: 62_724_000 picoseconds.
+		Weight::from_parts(65_471_295, 0)
 			.saturating_add(Weight::from_parts(0, 6672))
-			// Standard Error: 89
-			.saturating_add(Weight::from_parts(11_979, 0).saturating_mul(d.into()))
+			// Standard Error: 118
+			.saturating_add(Weight::from_parts(12_646, 0).saturating_mul(d.into()))
 			.saturating_add(T::DbWeight::get().reads(4))
 			.saturating_add(T::DbWeight::get().writes(5))
 			.saturating_add(Weight::from_parts(0, 3).saturating_mul(d.into()))
@@ -2992,11 +3100,11 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `1827 + e * (24 ±0)`
 		//  Estimated: `5291 + e * (24 ±0)`
-		// Minimum execution time: 51_590_000 picoseconds.
-		Weight::from_parts(54_599_521, 0)
+		// Minimum execution time: 52_178_000 picoseconds.
+		Weight::from_parts(54_020_876, 0)
 			.saturating_add(Weight::from_parts(0, 5291))
-			// Standard Error: 386
-			.saturating_add(Weight::from_parts(134_562, 0).saturating_mul(e.into()))
+			// Standard Error: 451
+			.saturating_add(Weight::from_parts(139_356, 0).saturating_mul(e.into()))
 			.saturating_add(T::DbWeight::get().reads(5))
 			.saturating_add(T::DbWeight::get().writes(6))
 			.saturating_add(Weight::from_parts(0, 24).saturating_mul(e.into()))
@@ -3022,11 +3130,11 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `1860 + d * (1 ±0)`
 		//  Estimated: `5324 + d * (1 ±0)`
-		// Minimum execution time: 52_184_000 picoseconds.
-		Weight::from_parts(54_425_145, 0)
+		// Minimum execution time: 51_977_000 picoseconds.
+		Weight::from_parts(53_729_349, 0)
 			.saturating_add(Weight::from_parts(0, 5324))
-			// Standard Error: 4
-			.saturating_add(Weight::from_parts(5_767, 0).saturating_mul(d.into()))
+			// Standard Error: 5
+			.saturating_add(Weight::from_parts(5_824, 0).saturating_mul(d.into()))
 			.saturating_add(T::DbWeight::get().reads(5))
 			.saturating_add(T::DbWeight::get().writes(6))
 			.saturating_add(Weight::from_parts(0, 1).saturating_mul(d.into()))
@@ -3050,11 +3158,11 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `127`
 		//  Estimated: `3592`
-		// Minimum execution time: 29_119_000 picoseconds.
-		Weight::from_parts(48_235_243, 0)
+		// Minimum execution time: 28_292_000 picoseconds.
+		Weight::from_parts(48_100_452, 0)
 			.saturating_add(Weight::from_parts(0, 3592))
-			// Standard Error: 1_591
-			.saturating_add(Weight::from_parts(995_227, 0).saturating_mul(n.into()))
+			// Standard Error: 1_730
+			.saturating_add(Weight::from_parts(991_626, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads(3))
 			.saturating_add(T::DbWeight::get().writes(6))
 	}
@@ -3077,11 +3185,11 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `127`
 		//  Estimated: `3592`
-		// Minimum execution time: 47_095_000 picoseconds.
-		Weight::from_parts(49_267_411, 0)
+		// Minimum execution time: 46_628_000 picoseconds.
+		Weight::from_parts(49_166_989, 0)
 			.saturating_add(Weight::from_parts(0, 3592))
-			// Standard Error: 5_010
-			.saturating_add(Weight::from_parts(1_050_743, 0).saturating_mul(t.into()))
+			// Standard Error: 5_871
+			.saturating_add(Weight::from_parts(1_033_228, 0).saturating_mul(t.into()))
 			.saturating_add(T::DbWeight::get().reads(3))
 			.saturating_add(T::DbWeight::get().writes(6))
 	}
@@ -3104,11 +3212,11 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `127`
 		//  Estimated: `3592`
-		// Minimum execution time: 47_473_000 picoseconds.
-		Weight::from_parts(34_884_403, 0)
+		// Minimum execution time: 46_906_000 picoseconds.
+		Weight::from_parts(35_379_211, 0)
 			.saturating_add(Weight::from_parts(0, 3592))
-			// Standard Error: 11
-			.saturating_add(Weight::from_parts(8_235, 0).saturating_mul(d.into()))
+			// Standard Error: 10
+			.saturating_add(Weight::from_parts(8_215, 0).saturating_mul(d.into()))
 			.saturating_add(T::DbWeight::get().reads(3))
 			.saturating_add(T::DbWeight::get().writes(6))
 	}

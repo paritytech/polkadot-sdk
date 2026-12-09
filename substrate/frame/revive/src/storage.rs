@@ -715,8 +715,14 @@ impl<T: Config> ContractInfo<T> {
 
 	/// Delete as many items from the deletion queue as possible within the supplied weight
 	/// limit.
+	///
+	/// Deletes nothing until [`crate::Pallet::ensure_storage_migrated`] passes: until the
+	/// migrations have run, the queue and the [`NativeDepositOf`] rows of its entries can still be
+	/// in the layout before them. [`WeightInfo::deletion_queue_batch`] includes that check.
 	pub fn process_deletion_queue_batch(meter: &mut WeightMeter) {
-		if meter.try_consume(T::WeightInfo::deletion_queue_batch()).is_err() {
+		if meter.try_consume(T::WeightInfo::deletion_queue_batch()).is_err() ||
+			crate::Pallet::<T>::ensure_storage_migrated().is_err()
+		{
 			return;
 		};
 
