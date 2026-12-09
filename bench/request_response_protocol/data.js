@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796828270268,
+  "lastUpdate": 1796834024368,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -158327,6 +158327,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2699988778,
             "range": "± 81038407",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "14218860+iulianbarbu@users.noreply.github.com",
+            "name": "Iulian Barbu",
+            "username": "iulianbarbu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "0630c4f31c433345247e77587b63f0cff8563dda",
+          "message": "templates: remove the try-runtime feature from the nodes (#14162)\n\n# Description\n\nThe parachain and solochain template nodes have a `try-runtime` feature\nthat no node code uses. #4017 removed the `try-runtime` subcommand and\nleft the feature in the manifests. This PR removes it.\n\nThe feature also did not build in the solochain node: `pallet-session`\ngot `try-runtime` and `pallet-staking` did not, which fails with a\nmissing `peek_disabled`.\n\n## Integration\n\nTo use `try-runtime`, build the runtime package with the feature, not\nthe node, and pass the Wasm file to the try-runtime CLI.\n\n## Review Notes\n\n- Remove `try-runtime` from `templates/solochain/node/Cargo.toml` and\n`templates/parachain/node/Cargo.toml`.\n- `checks.yml`: `check-try-runtime` now checks\n`parachain-template-runtime` and `solochain-template-runtime`, each\nbuilt alone, in place of `parachain-template-node`.\n\nSigned-off-by: Iulian Barbu <iulian.barbu@parity.io>",
+          "timestamp": "2026-12-09T15:08:04Z",
+          "tree_id": "d7ab45138d3d918b7623585c1680f16c75023cca",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/0630c4f31c433345247e77587b63f0cff8563dda"
+        },
+        "date": 1796833984040,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 20114803,
+            "range": "± 226924",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20943923,
+            "range": "± 396168",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 22194795,
+            "range": "± 228187",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 26423510,
+            "range": "± 340139",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 59034102,
+            "range": "± 589339",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 360416708,
+            "range": "± 7617329",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2678333470,
+            "range": "± 109169376",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17081569,
+            "range": "± 121676",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17308509,
+            "range": "± 164249",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 17783924,
+            "range": "± 117595",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22621765,
+            "range": "± 166677",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 62710194,
+            "range": "± 2103862",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 349954713,
+            "range": "± 4413540",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2724636317,
+            "range": "± 29801922",
             "unit": "ns/iter"
           }
         ]
