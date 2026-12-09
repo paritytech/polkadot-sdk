@@ -121,7 +121,10 @@ doc:
 crates:
 - name: pallet-revive
   bump: major
+  validate: false
 - name: pallet-revive-fixtures
   bump: minor
+  validate: false
 - name: asset-hub-westend-runtime
   bump: patch
+  validate: false

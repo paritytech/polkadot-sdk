@@ -268,7 +268,10 @@ doc:
 crates:
 - name: pallet-revive
   bump: major
+  validate: false
 - name: asset-hub-westend-runtime
   bump: minor
+  validate: false
 - name: revive-dev-runtime
   bump: none
+  validate: false
