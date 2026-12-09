@@ -781,6 +781,7 @@ where
 		match self.view_store.submit_and_watch(at, insertion.source, xt).await {
 			Err(e) => {
 				self.mempool.remove_transactions(&[insertion.hash]).await;
+				self.events_metrics_collector.report_rejected(insertion.hash);
 				Err(e.into())
 			},
 			Ok(mut outcome) => {
@@ -889,6 +890,7 @@ where
 					},
 					Err(e) => {
 						mempool.remove_transactions(&[hash]).await;
+						self.events_metrics_collector.report_rejected(hash);
 						final_results.push(Err(e));
 					},
 				},
