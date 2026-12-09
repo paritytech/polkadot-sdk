@@ -3361,6 +3361,422 @@ fn pure_proxy_stash_can_delegate_to_staking_operator() {
 mod remote_test {
 	use super::*;
 
+<<<<<<< HEAD
+=======
+	/// Runs the revive migrations v4, v5, v6 and `native_to_pgas` on live Westend Asset Hub state,
+	/// after the runtime's `CreatePGASAsset` single-block migration, the way an upgrade runs them,
+	/// and then the pallet's `try_state` check.
+	///
+	/// - `CreatePGASAsset` creates the PGAS asset if the state lacks it, as the upgrade does before
+	///   the multi-block migrations start.
+	/// - v4, v5, v6 and `native_to_pgas` run in that order as `pallet-migrations` runs them: in
+	///   transactional steps of at most `MbmServiceWeight` each, between their own `pre_upgrade`
+	///   and `post_upgrade` checks.
+	/// - The test prints the state the migrations find and leave, the blocks each migration takes
+	///   and the number of holders whose native deposit `native_to_pgas` swapped to PGAS.
+	/// - It runs the `try_state` check of `pallet_revive` on the migrated state.
+	/// - It then removes one code blob whose owner had no native row before the migrations and
+	///   checks the refund: the owner's row after `native_to_pgas` in native, the rest at
+	///   `PGasRefundPercent` in PGAS.
+	///
+	/// Only the pallets the migrations touch are scraped, without child tries. `SNAP` names a
+	/// snapshot file: it is written on the first run and read on later ones. `WS` overrides the
+	/// RPC endpoint of the first run.
+	///
+	/// ```bash
+	/// SNAP=<PATH> cargo test -r -p asset-hub-westend-runtime --features try-runtime \
+	///   --test tests revive_migrations_on_live_state -- --ignored --nocapture
+	/// ```
+	#[cfg(feature = "try-runtime")]
+	#[tokio::test]
+	#[ignore]
+	async fn revive_migrations_on_live_state() {
+		use asset_hub_westend_runtime::{
+			AssetsHolder, CreatePGASAsset, MbmServiceWeight, PGASAssetId, PGasRefundPercent,
+			RuntimeHoldReason,
+		};
+		use frame_support::{
+			migrations::SteppedMigration,
+			pallet_prelude::ValueQuery,
+			storage::{storage_prefix, PrefixIterator},
+			storage_alias,
+			traits::{
+				fungible::{Inspect as _, InspectHold as _},
+				fungibles, OnRuntimeUpgrade, TryState, TryStateSelect,
+			},
+			weights::{Weight, WeightMeter},
+			Blake2_128Concat, Identity,
+		};
+		use pallet_revive::{migrations::native_to_pgas, AddressMapper, HoldReason};
+		use remote_externalities::{Builder, Mode, OfflineConfig, OnlineConfig, SnapshotConfig};
+		use std::collections::{BTreeMap, BTreeSet};
+
+		/// Leading fields of `pallet_revive::CodeInfo`, which is not exported.
+		#[derive(Encode, Decode)]
+		struct CodeInfoHead {
+			owner: AccountId,
+			#[codec(compact)]
+			deposit: Balance,
+			#[codec(compact)]
+			refcount: u64,
+		}
+		#[storage_alias]
+		type CodeInfoOf = StorageMap<Revive, Identity, H256, CodeInfoHead>;
+		/// `NativeDepositOf` before v5.
+		mod before {
+			use frame_support::{pallet_prelude::ValueQuery, storage_alias, Identity};
+			use parachains_common::{AccountId, Balance};
+
+			#[storage_alias]
+			pub type NativeDepositOf = StorageDoubleMap<
+				Revive,
+				Identity,
+				AccountId,
+				Identity,
+				AccountId,
+				Balance,
+				ValueQuery,
+			>;
+		}
+		/// `NativeDepositOf` from v5 on.
+		#[storage_alias]
+		type NativeDepositOf = StorageDoubleMap<
+			Revive,
+			Blake2_128Concat,
+			AccountId,
+			Blake2_128Concat,
+			AccountId,
+			Balance,
+			ValueQuery,
+		>;
+
+		/// Every `(key suffix, value)` of a Revive storage map, undecoded.
+		fn raw_map(item: &[u8]) -> Vec<(Vec<u8>, Vec<u8>)> {
+			let prefix = storage_prefix(b"Revive", item).to_vec();
+			PrefixIterator::<(Vec<u8>, Vec<u8>)>::new(prefix.clone(), prefix, |k, v| {
+				Ok((k.to_vec(), v.to_vec()))
+			})
+			.collect()
+		}
+		fn native(reason: HoldReason, who: &AccountId) -> Balance {
+			Balances::balance_on_hold(&RuntimeHoldReason::from(reason), who)
+		}
+		fn pgas(reason: HoldReason, who: &AccountId) -> Balance {
+			<AssetsHolder as fungibles::InspectHold<AccountId>>::balance_on_hold(
+				PGASAssetId::get(),
+				&RuntimeHoldReason::from(reason),
+				who,
+			)
+		}
+		/// `(address, account, AccountType variant)` of every revive account before v5: 0 is a
+		/// contract, 1 a plain EOA and 2 an EIP-7702 delegated EOA.
+		fn revive_accounts() -> Vec<(H160, AccountId, u8)> {
+			raw_map(b"AccountInfoOf")
+				.into_iter()
+				.map(|(k, v)| {
+					let addr = H160::from_slice(&k[..20]);
+					(
+						addr,
+						<Runtime as pallet_revive::Config>::AddressMapper::to_account_id(&addr),
+						v[0],
+					)
+				})
+				.collect()
+		}
+		/// `(legacy, new)` counts of `DeletionQueue` slots: a legacy slot is a bare `TrieId`, a
+		/// new one is followed by a 32 byte account.
+		fn deletion_queue() -> (usize, usize) {
+			let mut counts = (0, 0);
+			for (_, v) in raw_map(b"DeletionQueue") {
+				let len = codec::Compact::<u32>::decode(&mut &v[..]).expect("trie id length").0;
+				let prefix = codec::Compact(len).encode().len();
+				match v.len() - prefix - len as usize {
+					0 => counts.0 += 1,
+					32 => counts.1 += 1,
+					other => panic!("DeletionQueue slot with {other} trailing bytes"),
+				}
+			}
+			counts
+		}
+		/// Holders whose native hold under `reason` differs from the sum of their rows, with
+		/// `(native held, rows)`.
+		fn mismatches(
+			reason: HoldReason,
+			holders: &[AccountId],
+			rows: &BTreeMap<AccountId, (u32, Balance)>,
+		) -> Vec<(AccountId, Balance, Balance)> {
+			holders
+				.iter()
+				.filter_map(|h| {
+					let held = native(reason, h);
+					let owed = rows.get(h).map_or(0, |r| r.1);
+					(held != owed).then(|| (h.clone(), held, owed))
+				})
+				.collect()
+		}
+		/// `(row count, sum)` per holder, from `(holder, payer, amount)` rows.
+		fn by_holder(
+			rows: impl Iterator<Item = (AccountId, AccountId, Balance)>,
+		) -> BTreeMap<AccountId, (u32, Balance)> {
+			let mut by_holder: BTreeMap<AccountId, (u32, Balance)> = BTreeMap::new();
+			for (holder, _payer, amount) in rows {
+				let entry = by_holder.entry(holder).or_default();
+				entry.0 += 1;
+				entry.1 += amount;
+			}
+			by_holder
+		}
+		/// Runs `M` as `pallet-migrations` does, between its `pre_upgrade` and `post_upgrade`,
+		/// and returns the result of `post_upgrade`. Prints the blocks it took, the heaviest
+		/// block and the cursor variants it passed through.
+		fn run<M: SteppedMigration>(name: &str) -> Result<(), sp_runtime::TryRuntimeError>
+		where
+			M::Cursor: core::fmt::Debug,
+		{
+			let state = M::pre_upgrade();
+			println!("== {name}\npre_upgrade: {:?}", state.as_ref().map(|_| ()));
+			let state = state.expect("pre_upgrade");
+			let limit = MbmServiceWeight::get();
+			let mut cursor = None;
+			let mut blocks = 0u32;
+			let mut heaviest = Weight::zero();
+			let mut phases = BTreeSet::new();
+			loop {
+				blocks += 1;
+				let mut meter = WeightMeter::with_limit(limit);
+				let next = M::transactional_step(cursor, &mut meter).expect("step");
+				heaviest = heaviest.max(meter.consumed());
+				match next {
+					Some(next) => {
+						let name = format!("{next:?}");
+						phases.insert(name.split('(').next().unwrap_or_default().to_string());
+						cursor = Some(next);
+					},
+					None => break,
+				}
+			}
+			println!("{blocks} blocks; cursor phases {phases:?}");
+			println!("heaviest block {heaviest:?} of limit {limit:?}");
+			let post = M::post_upgrade(state);
+			println!("post_upgrade: {post:?}");
+			post
+		}
+
+		sp_tracing::try_init_simple();
+		let snap = std::env::var("SNAP").expect("SNAP env var not set");
+		let mode = if std::path::Path::new(&snap).exists() {
+			Mode::Offline(OfflineConfig { state_snapshot: SnapshotConfig::new(snap) })
+		} else {
+			Mode::Online(OnlineConfig {
+				transport_uris: vec![std::env::var("WS")
+					.unwrap_or_else(|_| "wss://westend-asset-hub-rpc.polkadot.io:443".into())],
+				pallets: [
+					"System",
+					"Balances",
+					"Revive",
+					"Assets",
+					"AssetsHolder",
+					"AssetsFreezer",
+				]
+				.map(String::from)
+				.to_vec(),
+				child_trie: false,
+				disable_root_check: true,
+				state_snapshot: Some(SnapshotConfig::new(snap)),
+				..Default::default()
+			})
+		};
+		let mut ext = Builder::<Block>::new().mode(mode).build().await.expect("state");
+
+		ext.execute_with(|| {
+			let code = HoldReason::CodeUploadDepositReserve;
+			let storage = HoldReason::StorageDepositReserve;
+			let pallet_account = Revive::account_id();
+			let accounts = revive_accounts();
+			let of_kind = |kind: u8| -> Vec<AccountId> {
+				accounts.iter().filter(|a| a.2 == kind).map(|a| a.1.clone()).collect()
+			};
+			let (contracts, delegated) = (of_kind(0), of_kind(2));
+			let sum = |reason: HoldReason,
+			           f: fn(HoldReason, &AccountId) -> Balance,
+			           who: &[AccountId]|
+			 -> Balance { who.iter().map(|w| f(reason, w)).sum() };
+			let asset_exists =
+				|| <Assets as fungibles::Inspect<AccountId>>::asset_exists(PGASAssetId::get());
+			let pgas_issuance =
+				|| <Assets as fungibles::Inspect<AccountId>>::total_issuance(PGASAssetId::get());
+
+			println!("== CreatePGASAsset");
+			println!("PGAS asset registered: {}", asset_exists());
+			let created = CreatePGASAsset::on_runtime_upgrade();
+			let created_post = CreatePGASAsset::post_upgrade(Vec::new());
+			println!("weight {created:?}; post_upgrade: {created_post:?}");
+			created_post.expect("CreatePGASAsset post_upgrade");
+
+			let rows = by_holder(before::NativeDepositOf::iter());
+			let code_infos: Vec<(H256, CodeInfoHead)> = CodeInfoOf::iter().collect();
+			let issuance_before = Balances::total_issuance();
+			let pgas_issuance_before = pgas_issuance();
+			let code_native_before = native(code, &pallet_account);
+			let code_pgas_before = pgas(code, &pallet_account);
+			let holders: Vec<(HoldReason, AccountId)> =
+				core::iter::once((code, pallet_account.clone()))
+					.chain(contracts.iter().chain(&delegated).map(|who| (storage, who.clone())))
+					.collect();
+			let native_holds_before: Vec<Balance> =
+				holders.iter().map(|(reason, who)| native(*reason, who)).collect();
+			println!("== before the migrations");
+			println!("PGAS asset registered: {}", asset_exists());
+			println!(
+				"pallet account: code native {code_native_before}, code PGAS {code_pgas_before}, \
+				 rows {:?}; CodeInfoOf {} entries, deposits {}",
+				rows.get(&pallet_account),
+				code_infos.len(),
+				code_infos.iter().map(|c| c.1.deposit).sum::<Balance>(),
+			);
+			println!(
+				"accounts: {} contracts, {} plain EOAs, {} delegated EOAs",
+				contracts.len(),
+				of_kind(1).len(),
+				delegated.len(),
+			);
+			println!(
+				"contracts: native {} PGAS {}; {} with rows",
+				sum(storage, native, &contracts),
+				sum(storage, pgas, &contracts),
+				contracts.iter().filter(|c| rows.contains_key(*c)).count(),
+			);
+			println!(
+				"delegated EOAs: native {} PGAS {}; {} with a native hold, {} with rows",
+				sum(storage, native, &delegated),
+				sum(storage, pgas, &delegated),
+				delegated.iter().filter(|d| native(storage, d) > 0).count(),
+				delegated.iter().filter(|d| rows.contains_key(*d)).count(),
+			);
+			let max_rows = rows.iter().max_by_key(|r| r.1 .0);
+			println!(
+				"NativeDepositOf: {} rows over {} holders; most rows on one holder: {:?}",
+				rows.values().map(|r| r.0).sum::<u32>(),
+				rows.len(),
+				max_rows.map(|r| r.1 .0),
+			);
+			let over =
+				mismatches(storage, &contracts, &rows).into_iter().filter(|m| m.2 > m.1).count();
+			println!("contracts whose rows already exceed their native hold: {over}");
+			println!("DeletionQueue (legacy, new): {:?}", deletion_queue());
+
+			let legacy = code_infos
+				.iter()
+				.find(|(_, info)| {
+					info.refcount == 0 &&
+						info.deposit > 0 && before::NativeDepositOf::get(&pallet_account, &info.owner) ==
+						0
+				})
+				.map(|(hash, info)| (*hash, info.owner.clone(), info.deposit));
+
+			run::<pallet_revive::migrations::v4::Migration<Runtime>>("v4")
+				.expect("v4 post_upgrade");
+			println!("DeletionQueue (legacy, new): {:?}", deletion_queue());
+			run::<pallet_revive::migrations::v5::Migration<Runtime>>("v5")
+				.expect("v5 post_upgrade");
+			let issuance_before_v6 = (Balances::total_issuance(), Balances::active_issuance());
+			let refs = |c: &AccountId| (System::providers(c), System::consumers(c));
+			let refs_before_v6: Vec<(u32, u32)> = contracts.iter().map(refs).collect();
+			let without_consumer = refs_before_v6.iter().filter(|r| r.1 == 0).count();
+			run::<pallet_revive::migrations::v6::Migration<Runtime>>("v6")
+				.expect("v6 post_upgrade");
+			for (contract, (providers, consumers)) in contracts.iter().zip(&refs_before_v6) {
+				assert_eq!(
+					refs(contract),
+					(providers + 1, (*consumers).max(1)),
+					"v6 adds one provider, and a consumer where there was none, to {contract:?}",
+				);
+			}
+			println!(
+				"v6: contract accounts with two providers {} of {}; {without_consumer} took a \
+				 consumer, {} have one now; (total, active) issuance {issuance_before_v6:?} -> {:?}",
+				contracts.iter().filter(|c| System::providers(c) >= 2).count(),
+				contracts.len(),
+				contracts.iter().filter(|c| System::consumers(c) >= 1).count(),
+				(Balances::total_issuance(), Balances::active_issuance()),
+			);
+			let post = run::<native_to_pgas::Migration<Runtime>>("native_to_pgas");
+
+			let rows_after = by_holder(NativeDepositOf::iter());
+			let swaps = holders
+				.iter()
+				.zip(&native_holds_before)
+				.filter(|((reason, who), before)| native(*reason, who) < **before)
+				.count();
+			println!("== after native_to_pgas");
+			println!("native deposits swapped to PGAS: {swaps} of {} holders", holders.len());
+			println!(
+				"native issuance {issuance_before} -> {} (burned {}); PGAS issuance {} -> {} \
+				 (minted {})",
+				Balances::total_issuance(),
+				issuance_before - Balances::total_issuance(),
+				pgas_issuance_before,
+				pgas_issuance(),
+				pgas_issuance() - pgas_issuance_before,
+			);
+			println!(
+				"pallet account: code native {code_native_before} -> {}, code PGAS \
+				 {code_pgas_before} -> {}, rows {:?} -> {:?}",
+				native(code, &pallet_account),
+				pgas(code, &pallet_account),
+				rows.get(&pallet_account),
+				rows_after.get(&pallet_account),
+			);
+			println!(
+				"contracts: native {} PGAS {}; native hold != rows on {}",
+				sum(storage, native, &contracts),
+				sum(storage, pgas, &contracts),
+				mismatches(storage, &contracts, &rows_after).len(),
+			);
+			let stranded = mismatches(storage, &delegated, &rows_after);
+			println!(
+				"delegated EOAs: native {} PGAS {}; native hold != rows on {} (unrecorded native {})",
+				sum(storage, native, &delegated),
+				sum(storage, pgas, &delegated),
+				stranded.len(),
+				stranded.iter().map(|m| m.1.saturating_sub(m.2)).sum::<Balance>(),
+			);
+			let try_state =
+				<Revive as TryState<_>>::try_state(System::block_number(), TryStateSelect::All);
+			println!("== try_state of Revive: {try_state:?}");
+			let legacy_row = legacy
+				.as_ref()
+				.map_or(0, |(_, owner, _)| NativeDepositOf::get(&pallet_account, owner));
+
+			let Some((hash, owner, deposit)) = legacy else {
+				println!("no unused code without a native row to remove");
+				post.expect("native_to_pgas post_upgrade");
+				try_state.expect("try_state");
+				return;
+			};
+			let pgas_free =
+				|| <Assets as fungibles::Inspect<AccountId>>::balance(PGASAssetId::get(), &owner);
+			let (native_before, pgas_before) = (Balances::balance(&owner), pgas_free());
+			let removed = Revive::remove_code(RuntimeOrigin::signed(owner.clone()), hash);
+			let refunded = (Balances::balance(&owner) - native_before, pgas_free() - pgas_before);
+			println!(
+				"remove_code {hash:?} (deposit {deposit}, owner's row after native_to_pgas \
+				 {legacy_row}): {removed:?}; owner refunded native {} PGAS {}",
+				refunded.0, refunded.1,
+			);
+			post.expect("native_to_pgas post_upgrade");
+			try_state.expect("try_state");
+			assert_ok!(removed);
+			let native_refund = deposit.min(legacy_row);
+			assert_eq!(
+				refunded,
+				(native_refund, PGasRefundPercent::get().mul_floor(deposit - native_refund)),
+				"the owner's row is refunded in native, the rest at `PGasRefundPercent` in PGAS",
+			);
+		});
+	}
+
+>>>>>>> f8aa7314 (pallet-revive: prepare for the PGas ED reclaim incentive (#14151))
 	/// Test claim_trapped_balance for all pool members using a state snapshot.
 	///
 	/// The test iterates through all pool members, computes trapped amounts, and calls

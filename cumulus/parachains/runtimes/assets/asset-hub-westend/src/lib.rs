@@ -1588,6 +1588,14 @@ impl pallet_migrations::Config for Runtime {
 			weights::pallet_assets_precompiles::WeightInfo<Runtime>,
 		>,
 		pallet_revive::migrations::v3::Migration<Runtime>,
+<<<<<<< HEAD
+=======
+		pallet_revive::migrations::v4::Migration<Runtime>,
+		pallet_revive::migrations::v5::Migration<Runtime>,
+		pallet_revive::migrations::v6::Migration<Runtime>,
+		// Fails unless `pallet_revive` is at its in-code storage version, so it follows v6.
+		pallet_revive::migrations::native_to_pgas::Migration<Runtime>,
+>>>>>>> f8aa7314 (pallet-revive: prepare for the PGas ED reclaim incentive (#14151))
 	);
 	// Benchmarks need mocked migrations to guarantee that they succeed.
 	#[cfg(feature = "runtime-benchmarks")]

@@ -148,8 +148,17 @@ pub enum RuntimeCosts {
 	/// Weight of reading and decoding the input to a precompile.
 	PrecompileDecode(u32),
 	/// Weight of the transfer performed during a call.
+<<<<<<< HEAD
 	/// parameter `dust_transfer` indicates whether the transfer has a `dust` value.
 	CallTransferSurcharge { dust_transfer: bool },
+=======
+	CallTransferSurcharge(TransferAccessKind),
+	/// Weight of paying the existential deposit of the receiver of a value transfer in the first
+	/// frame. It is the difference between `seal_call_transfer` and
+	/// `seal_call_transfer_to_existing`. A nested call pays it as part of
+	/// [`Self::CallTransferSurcharge`].
+	ExistentialDepositTopUp { dust: bool },
+>>>>>>> f8aa7314 (pallet-revive: prepare for the PGas ED reclaim incentive (#14151))
 	/// Weight per byte that is cloned by supplying the `CLONE_INPUT` flag.
 	CallInputCloned(u32),
 	/// Weight of calling `seal_instantiate`.
@@ -313,6 +322,47 @@ impl RuntimeCosts {
 	}
 }
 
+<<<<<<< HEAD
+=======
+/// How a call's value transfer is priced.
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+pub enum TransferAccessKind {
+	/// A transfer the access list tracks, priced by the warmth of its entries.
+	Tracked {
+		warmth: Summarized<TransferWarmth>,
+		/// Whether the callee receives the value without an existential deposit from the origin,
+		/// or `None` if unknown. See [`crate::exec::Ext::transfer_needs_ed`].
+		callee_has_ed: Option<bool>,
+	},
+	/// A transfer the access list does not track, priced by its benchmark alone.
+	Untracked { dust: bool },
+}
+
+/// Computes what a cold value transfer adds to a call.
+fn cold_transfer_surcharge<T: Config>(dust: u32, callee_has_ed: Option<bool>) -> Weight {
+	let to_missing_account = T::WeightInfo::seal_call_transfer(dust);
+	let to_existing_account = T::WeightInfo::seal_call_transfer_to_existing(dust);
+	let call_with_transfer = match callee_has_ed {
+		Some(true) => to_existing_account,
+		Some(false) => to_missing_account,
+		// `Weight::max` is per dimension, so ref time and proof size can each be taken from either
+		// of the two benches.
+		None => to_missing_account.max(to_existing_account),
+	};
+	call_with_transfer.saturating_sub(T::WeightInfo::seal_call(0))
+}
+
+/// Computes what paying the existential deposit of the receiver adds to a value transfer.
+///
+/// It is the difference between a transfer to an account that needs the existential deposit
+/// from the origin and one to an account that holds it.
+fn ed_top_up<T: Config>(dust: u32) -> Weight {
+	T::WeightInfo::seal_call_transfer(dust)
+		.saturating_sub(T::WeightInfo::seal_call_transfer_to_existing(dust))
+}
+
+>>>>>>> f8aa7314 (pallet-revive: prepare for the PGas ED reclaim incentive (#14151))
 impl<T: Config> Token<T> for RuntimeCosts {
 	fn influence_lowest_weight_limit(&self) -> bool {
 		true
@@ -433,13 +483,35 @@ impl<T: Config> Token<T> for RuntimeCosts {
 			PrecompileBase => T::WeightInfo::seal_call_precompile(0, 0),
 			PrecompileWithInfoBase => T::WeightInfo::seal_call_precompile(1, 0),
 			PrecompileDecode(len) => cost_args!(seal_call_precompile, 0, len),
+<<<<<<< HEAD
 			CallTransferSurcharge { dust_transfer } => {
 				// `Weight::max` is per dimension, so ref time and proof size can each be taken from
 				// either of the two benches.
 				T::WeightInfo::seal_call_transfer(dust_transfer.into())
 					.max(T::WeightInfo::seal_call_transfer_to_existing(dust_transfer.into()))
 					.saturating_sub(T::WeightInfo::seal_call(0))
+=======
+			CallTransferSurcharge(TransferAccessKind::Untracked { dust }) => {
+				cold_transfer_surcharge::<T>(dust.into(), None)
 			},
+			CallTransferSurcharge(TransferAccessKind::Tracked { warmth, callee_has_ed }) => {
+				let dust = u32::from(warmth.entries().dust);
+				weight_from_warmth_summary::<T>(
+					warmth.summary(),
+					|| cold_transfer_surcharge::<T>(dust, callee_has_ed),
+					|| {
+						let top_up = match callee_has_ed {
+							Some(true) => Weight::zero(),
+							Some(false) | None => ed_top_up::<T>(dust),
+						};
+						T::WeightInfo::seal_call_transfer_hot(dust)
+							.saturating_sub(T::WeightInfo::seal_call_hot())
+							.saturating_add(top_up)
+					},
+				)
+>>>>>>> f8aa7314 (pallet-revive: prepare for the PGas ED reclaim incentive (#14151))
+			},
+			ExistentialDepositTopUp { dust } => ed_top_up::<T>(dust.into()),
 			CallInputCloned(len) => cost_args!(seal_call, len),
 			Instantiate { input_data_len, balance_transfer, dust_transfer } => {
 				let transfer = if balance_transfer || dust_transfer {
@@ -627,8 +699,236 @@ mod tests {
 	fn hot_storage_overlay_overhead_is_not_zero() {
 		let overhead = RuntimeCosts::hot_storage_overlay_overhead::<Test>();
 		assert!(
+<<<<<<< HEAD
 			overhead.ref_time() > 0,
 			"the per-read cost of overlay_probe_full must stay above overlay_probe_empty",
+=======
+			plain_hot.ref_time() > delegate_hot.ref_time(),
+			"plain={plain_hot:?} delegate={delegate_hot:?}",
+		);
+		let (plain_cold, delegate_cold) = (plain_call_weight(cold), delegate_call_weight(cold));
+		assert!(
+			plain_cold.proof_size() > delegate_cold.proof_size(),
+			"plain={plain_cold:?} delegate={delegate_cold:?}",
+		);
+
+		for (call_kind, cold_weight, hot_weight) in [
+			("plain", plain_call_weight(cold), plain_call_weight(hot)),
+			("delegate", delegate_call_weight(cold), delegate_call_weight(hot)),
+		] {
+			assert!(
+				cold_weight.ref_time() > hot_weight.ref_time(),
+				"{call_kind}: cold={cold_weight:?} hot={hot_weight:?}",
+			);
+			assert_eq!(hot_weight.proof_size(), 0, "{call_kind}");
+			assert!(cold_weight.proof_size() > 0, "{call_kind}: cold={cold_weight:?}");
+		}
+	}
+
+	#[test]
+	fn a_partly_cold_call_pays_only_the_cold_bench_and_the_access_list_overhead() {
+		let cold = Warmth::new_cold_non_revertible();
+		let read_paid = Warmth::new_read_paid();
+		let write_paid = Warmth::new_write_paid();
+		let cold_bench = <Test as Config>::WeightInfo::seal_call(0);
+		// The entries in the order the call visits them: `OriginalAccount`, then `AccountInfo`,
+		// which the call writes.
+		for (case, original_account, account_info) in [
+			("cold original account, cold info", cold, cold),
+			("cold original account, read-paid info", cold, read_paid),
+			("cold original account, write-paid info", cold, write_paid),
+			("read-paid original account, cold info", read_paid, cold),
+		] {
+			let call_warmth = Summarized::from_warmths(
+				CallItems::new(H160::repeat_byte(2), false),
+				[original_account, account_info],
+			);
+			assert_eq!(
+				weight(&RuntimeCosts::CallBase(call_warmth)),
+				cold_bench.saturating_add(access_list_overhead::<Test>(call_warmth.summary())),
+				"{case}",
+			);
+		}
+	}
+
+	#[test]
+	fn a_chained_delegation_check_pays_the_bench_of_its_warmth() {
+		let check_cost = |warmth| {
+			weight(&RuntimeCosts::ChainedDelegationCheck(Summarized::from_warmth(
+				KeyFamily::PalletStorageSlot,
+				warmth,
+				StorageOp::Read,
+			)))
+		};
+		let cold_cost = check_cost(Warmth::new_cold_non_revertible());
+		let hot_cost = check_cost(Warmth::new_read_paid());
+		let cold_bench_weight = <Test as Config>::WeightInfo::chained_delegation_check();
+		let hot_bench_weight = <Test as Config>::WeightInfo::chained_delegation_check_hot();
+
+		assert!(
+			cold_cost.all_gte(cold_bench_weight),
+			"cold_cost={cold_cost:?} cold_bench_weight={cold_bench_weight:?}",
+		);
+		assert!(
+			hot_cost.all_gte(hot_bench_weight),
+			"hot_cost={hot_cost:?} hot_bench_weight={hot_bench_weight:?}",
+		);
+		assert!(
+			cold_cost.ref_time() > hot_cost.ref_time(),
+			"a cold check also reads from storage: cold_cost={cold_cost:?} hot_cost={hot_cost:?}",
+		);
+		assert_eq!(hot_cost.proof_size(), 0, "a hot entry is already in the proof");
+	}
+
+	#[test]
+	fn a_value_call_prices_the_transfer_at_its_own_warmth() {
+		let write_paid = Warmth::new_write_paid();
+		let weight_of = |dust, warmth: Option<Warmth>, callee_has_ed| {
+			weight(&RuntimeCosts::CallTransferSurcharge(match warmth {
+				Some(warmth) => TransferAccessKind::Tracked {
+					warmth: Summarized::from_warmths(
+						TransferItems { from: H160::zero(), to: H160::repeat_byte(2), dust },
+						[warmth, warmth, write_paid, warmth],
+					),
+					callee_has_ed,
+				},
+				None => TransferAccessKind::Untracked { dust },
+			}))
+		};
+
+		for (case, warmth) in [
+			("hot", Some(write_paid)),
+			("cold", Some(Warmth::new_cold_non_revertible())),
+			("untracked (precompile)", None),
+		] {
+			let (with_dust, without_dust) =
+				(weight_of(true, warmth, Some(true)), weight_of(false, warmth, Some(true)));
+			assert!(
+				with_dust.ref_time() > without_dust.ref_time(),
+				"{case}: with_dust={with_dust:?} without_dust={without_dust:?}",
+			);
+		}
+
+		let untracked = weight_of(false, None, None);
+		let tracked_cold = weight_of(false, Some(Warmth::new_cold_non_revertible()), None);
+		assert!(
+			untracked.ref_time() < tracked_cold.ref_time(),
+			"untracked pays no access-list overhead: \
+			 untracked={untracked:?} tracked_cold={tracked_cold:?}",
+		);
+
+		for dust in [false, true] {
+			let hot_transfer_charge = weight_of(dust, Some(write_paid), Some(true));
+			let cold_transfer_charge =
+				weight_of(dust, Some(Warmth::new_cold_non_revertible()), Some(true));
+			assert!(
+				cold_transfer_charge.ref_time() > hot_transfer_charge.ref_time(),
+				"dust={dust}: cold={cold_transfer_charge:?} hot={hot_transfer_charge:?}",
+			);
+
+			let to_missing_account = weight_of(dust, Some(write_paid), Some(false));
+			let account_creation = <Test as Config>::WeightInfo::seal_call_transfer(dust.into())
+				.saturating_sub(<Test as Config>::WeightInfo::seal_call_transfer_to_existing(
+					dust.into(),
+				));
+			assert_eq!(
+				to_missing_account.saturating_sub(hot_transfer_charge),
+				account_creation,
+				"dust={dust}",
+			);
+			assert_eq!(
+				weight_of(dust, Some(write_paid), None),
+				to_missing_account,
+				"dust={dust}: an unknown callee pays as a missing one",
+			);
+		}
+	}
+
+	#[test]
+	fn a_value_call_pays_its_bench_once() {
+		let target = H160::repeat_byte(2);
+		let overhead_only_cost = |summary: WarmthSummary| {
+			weight_from_warmth_summary::<Test>(summary, Weight::zero, Weight::zero)
+		};
+
+		for dust in [false, true] {
+			let hot_bench = <Test as Config>::WeightInfo::seal_call_transfer_hot(dust.into());
+			let to_missing_account_bench =
+				<Test as Config>::WeightInfo::seal_call_transfer(dust.into());
+			let to_existing_account_bench =
+				<Test as Config>::WeightInfo::seal_call_transfer_to_existing(dust.into());
+			let cold = Warmth::new_cold_non_revertible();
+			for (case, warmth, callee_has_ed, bench) in [
+				("hot", Warmth::new_write_paid(), Some(true), hot_bench),
+				("cold, existing account", cold, Some(true), to_existing_account_bench),
+				("cold, missing account", cold, Some(false), to_missing_account_bench),
+				(
+					"cold, unknown account",
+					cold,
+					None,
+					to_missing_account_bench.max(to_existing_account_bench),
+				),
+			] {
+				let call = Summarized::from_warmths(CallItems::new(target, false), [warmth; 2]);
+				let transfer = Summarized::from_warmths(
+					TransferItems { from: H160::zero(), to: target, dust },
+					[warmth; 4],
+				);
+				let charged = weight(&RuntimeCosts::CallBase(call)).saturating_add(weight(
+					&RuntimeCosts::CallTransferSurcharge(TransferAccessKind::Tracked {
+						warmth: transfer,
+						callee_has_ed,
+					}),
+				));
+
+				assert_eq!(
+					charged
+						.saturating_sub(overhead_only_cost(call.summary()))
+						.saturating_sub(overhead_only_cost(transfer.summary())),
+					bench,
+					"{case}, dust={dust}: the call and its transfer pay their bench once",
+				);
+			}
+		}
+	}
+
+	#[test]
+	fn a_transfer_owes_the_surcharge_and_an_upgrade_for_each_read_paid_key() {
+		let read_paid = Warmth::new_read_paid();
+		let write_paid = Warmth::new_write_paid();
+		let transfer = |dust| TransferItems { from: H160::zero(), to: H160::repeat_byte(2), dust };
+		// Each pair at the same paid level, so a difference is only what the writes owe.
+		let weight_of = |dust, account_warmth, account_info_warmth| {
+			weight(&RuntimeCosts::CallTransferSurcharge(TransferAccessKind::Tracked {
+				warmth: Summarized::from_warmths(
+					transfer(dust),
+					[account_warmth, account_warmth, account_info_warmth, account_info_warmth],
+				),
+				callee_has_ed: Some(true),
+			}))
+		};
+
+		let surcharge_and_upgrade = deferred_write_cost::<Test>()
+			.saturating_add(access_list_upgrade_overhead::<Test>(KeyFamily::PalletStorageSlot));
+		let write_paid_dust_transfer = weight_of(true, write_paid, write_paid);
+
+		assert_eq!(
+			weight_of(true, read_paid, write_paid).saturating_sub(write_paid_dust_transfer),
+			surcharge_and_upgrade.saturating_mul(2),
+			"the read-paid `System::Account` entries each owe the surcharge and an upgrade",
+		);
+
+		assert_eq!(
+			weight_of(true, write_paid, read_paid).saturating_sub(write_paid_dust_transfer),
+			surcharge_and_upgrade.saturating_mul(2),
+			"with dust, the read-paid `AccountInfoOf` entries each owe the surcharge and an upgrade",
+		);
+
+		assert_eq!(
+			weight_of(false, write_paid, read_paid),
+			weight_of(false, write_paid, write_paid),
+			"without dust the `AccountInfoOf` entries are only read, so nothing is owed"
+>>>>>>> f8aa7314 (pallet-revive: prepare for the PGas ED reclaim incentive (#14151))
 		);
 		assert_eq!(overhead.proof_size(), 0, "the overlay probe is in-memory only: {overhead:?}");
 	}

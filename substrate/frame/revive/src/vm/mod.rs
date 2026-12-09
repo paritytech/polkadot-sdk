@@ -399,3 +399,275 @@ pub(crate) fn exec_error_into_return_code<E: Ext>(
 		(err, _) => Err(err),
 	}
 }
+<<<<<<< HEAD
+=======
+
+/// Charges the transfer of `value` to `callee`.
+pub fn charge_call_transfer<E: Ext>(
+	ext: &mut E,
+	callee: H160,
+	value: U256,
+	callee_is_precompile: bool,
+) -> Result<(), DispatchError> {
+	let dust = Pallet::<E::T>::has_dust(value);
+	// A precompile's account state is untracked, so its transfer has no warmth and pays cold.
+	if callee_is_precompile {
+		ext.frame_meter_mut().charge_weight_token(RuntimeCosts::CallTransferSurcharge(
+			TransferAccessKind::Untracked { dust },
+		))?;
+	} else {
+		let warmth = ext.warm(TransferItems { from: ext.address(), to: callee, dust });
+		let charged =
+			ext.frame_meter_mut().charge_weight_token(RuntimeCosts::CallTransferSurcharge(
+				TransferAccessKind::Tracked { warmth, callee_has_ed: None },
+			))?;
+		// Look the account up only after the charge has paid for reading it.
+		let callee_has_ed = Some(!ext.transfer_needs_ed(&callee));
+		ext.frame_meter_mut().adjust_weight(
+			charged,
+			RuntimeCosts::CallTransferSurcharge(TransferAccessKind::Tracked {
+				warmth,
+				callee_has_ed,
+			}),
+		);
+	}
+	Ok(())
+}
+
+/// Warms the entries of the contract `instantiate_result` created, if any, and lowers the
+/// worst-case registration charge to what they cost.
+pub fn adjust_instantiate_registration_charge<E: Ext>(
+	ext: &mut E,
+	worst_case_charge: ChargedAmount,
+	instantiate_result: &Result<H160, ExecError>,
+) {
+	let summary = match instantiate_result {
+		// EIP-2929 warms the new contract, whose entries are in the overlay or prepaid.
+		Ok(address) if !ext.last_frame_output().did_revert() => ext
+			.warm(InstantiateItems { address: *address, deployer: ext.address() })
+			.summary(),
+		Ok(_) | Err(_) => WarmthSummary::new(InstantiateItems::KEY_FAMILY),
+	};
+	ext.frame_meter_mut()
+		.adjust_weight(worst_case_charge, RuntimeCosts::AccessListRegistration(summary));
+}
+
+/// The stipend and protections a call gets from its value, gas limit and read-only flag.
+pub struct StipendAndProtections {
+	moves_value: bool,
+	has_transfer_or_send_shape: bool,
+	read_only: bool,
+}
+
+impl StipendAndProtections {
+	/// Builds a call's stipend and protections from its `value`, `gas_limit` and `read_only` flag.
+	///
+	/// Solidity's `transfer` and `send` cap the callee at the stipend. For a zero value solc passes
+	/// `gas_limit = 2300` explicitly; when value moves it passes 0 and relies on the stipend the
+	/// EVM grants any call that moves value. We use a heuristic to detect both patterns. Such a
+	/// call gets the stipend, because the fixed 2300 is tailored to Ethereum's gas scale. Its
+	/// callee, and every frame the callee creates, cannot write persistent storage, move value,
+	/// or create or terminate contracts, none of which the stipend pays for on Ethereum. A
+	/// read-only call is never a `transfer` or `send`, but still gets the stipend at 2300 gas.
+	pub fn new(value: U256, gas_limit: Option<u64>, read_only: bool) -> Self {
+		use revm::interpreter::gas::CALL_STIPEND;
+		let moves_value = !value.is_zero();
+		let has_transfer_or_send_shape =
+			matches!((moves_value, gas_limit), (false, Some(CALL_STIPEND)) | (true, Some(0)));
+		Self { moves_value, has_transfer_or_send_shape, read_only }
+	}
+
+	/// Returns whether the call gets the stipend.
+	pub fn gets_stipend(&self) -> bool {
+		self.moves_value || self.has_transfer_or_send_shape
+	}
+
+	/// Returns whether the callee is stipend-limited.
+	pub fn is_stipend_limited(&self) -> bool {
+		self.has_transfer_or_send_shape && !self.read_only
+	}
+
+	/// Returns the protections the call sets for the callee.
+	pub fn protections(&self) -> CallProtections {
+		CallProtections {
+			reentrancy: ReentrancyProtection::AllowReentry,
+			read_only: self.read_only,
+			stipend_limited: self.is_stipend_limited(),
+		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::{
+		access_list::{Access, CodeLoadItems, StorageOp, Warmth},
+		metering::TransactionMeter,
+		test_utils::ALICE,
+		tests::{ExtBuilder, Test},
+	};
+
+	fn load_warmth(info: Warmth, blob: Warmth) -> Summarized<CodeLoadWarmth> {
+		Summarized::from_warmths(CodeLoadItems::new(H256::zero()), [info, blob])
+	}
+
+	fn load_warmth_at(both: Warmth) -> Summarized<CodeLoadWarmth> {
+		load_warmth(both, both)
+	}
+
+	#[test]
+	fn code_load_cold_hot_pricing() {
+		let code_len = 1024_u32;
+		for code_type in [BytecodeType::Pvm, BytecodeType::Evm] {
+			let cold = code_load_weight(
+				code_len,
+				code_type,
+				load_warmth_at(Warmth::new_cold_non_revertible()),
+			);
+			let hot =
+				code_load_weight(code_len, code_type, load_warmth_at(Warmth::new_read_paid()));
+			assert!(cold.ref_time() > hot.ref_time(), "{code_type:?}: cold={cold:?} hot={hot:?}");
+			assert_eq!(hot.proof_size(), 0, "{code_type:?}: {hot:?}");
+			let both_reads_proof = <Test as Config>::WeightInfo::code_load(0).proof_size();
+			assert!(
+				cold.proof_size() >= both_reads_proof + u64::from(code_len),
+				"{code_type:?}: cold={cold:?} both_reads_proof={both_reads_proof} \
+				 code_len={code_len}",
+			);
+			let hot_info_cold_blob = code_load_weight(
+				code_len,
+				code_type,
+				load_warmth(Warmth::new_read_paid(), Warmth::new_cold_non_revertible()),
+			);
+			assert!(
+				hot_info_cold_blob.proof_size() >= both_reads_proof + u64::from(code_len),
+				"{code_type:?}: hot_info_cold_blob={hot_info_cold_blob:?} \
+				 both_reads_proof={both_reads_proof} code_len={code_len}",
+			);
+
+			let twice_as_long = code_load_weight(
+				code_len * 2,
+				code_type,
+				load_warmth_at(Warmth::new_cold_non_revertible()),
+			);
+			assert!(
+				twice_as_long.proof_size().saturating_sub(cold.proof_size()) >= u64::from(code_len),
+				"{code_type:?}: twice={twice_as_long:?} cold={cold:?} code_len={code_len}",
+			);
+
+			// The bytes alone, with the entries' touches subtracted out.
+			let bytes_of = |load: Summarized<CodeLoadWarmth>| {
+				code_load_weight(code_len, code_type, load)
+					.saturating_sub(code_load_weight(0, code_type, load))
+			};
+			let hot_blob = Warmth::new_read_paid();
+			let hot_blob_bytes = bytes_of(load_warmth_at(hot_blob));
+			assert!(hot_blob_bytes.ref_time() > 0, "{code_type:?}: {hot_blob_bytes:?}");
+			let empty_blob = Token::<Test>::weight(&CodeLoadToken::Blob {
+				warmth: hot_blob,
+				code_len: 0,
+				code_type,
+			});
+			assert_eq!(empty_blob.proof_size(), 0, "{code_type:?}");
+			if matches!(code_type, BytecodeType::Evm) {
+				assert_eq!(empty_blob, Weight::zero());
+			}
+		}
+
+		let rollback = <Test as Config>::WeightInfo::access_list_rollback_address_amortization();
+		let empty_blob = |load| code_load_weight(0, BytecodeType::Evm, load);
+		assert_eq!(
+			empty_blob(load_warmth_at(Warmth::new_cold_revertible()))
+				.saturating_sub(empty_blob(load_warmth_at(Warmth::new_cold_non_revertible()))),
+			rollback.saturating_mul(CodeLoadItems::new(H256::zero()).entry_count().into()),
+		);
+	}
+
+	#[test]
+	fn an_instantiate_load_pays_for_the_code_info_write_exactly_when_owed() {
+		let flat_cost = |info_op, info, blob| {
+			let load = CodeLoadItems::with_info_op(H256::zero(), info_op);
+			<CodeLoadToken as Token<Test>>::weight(&CodeLoadToken::Flat(Summarized::from_warmths(
+				load,
+				[info, blob],
+			)))
+		};
+		// What a writing load costs on top of one that only reads.
+		let owed_for_the_info_write = |info, blob| {
+			flat_cost(StorageOp::Write, info, blob).saturating_sub(flat_cost(
+				StorageOp::Read,
+				info,
+				blob,
+			))
+		};
+		let cold = Warmth::new_cold_non_revertible();
+		let read_paid = Warmth::new_read_paid();
+		let write_paid = Warmth::new_write_paid();
+		// The cold bench measures the write; the hot bench writes nothing.
+		let info_write_at_cold = <Test as Config>::WeightInfo::code_load(1)
+			.saturating_sub(<Test as Config>::WeightInfo::code_load(0));
+		let info_write_at_hot = runtime_costs::deferred_write_cost::<Test>();
+		let journal = runtime_costs::access_list_upgrade_overhead::<Test>(
+			crate::access_list::KeyFamily::PalletStorageSlot,
+		);
+
+		for (case, info, blob, owed) in [
+			("cold info, cold blob", cold, cold, info_write_at_cold),
+			("cold info, hot blob", cold, read_paid, info_write_at_cold),
+			("read-paid info, hot blob", read_paid, read_paid, info_write_at_hot + journal),
+			("read-paid info, cold blob", read_paid, cold, info_write_at_cold),
+			("write-paid info, hot blob", write_paid, read_paid, Weight::zero()),
+			("write-paid info, cold blob", write_paid, cold, Weight::zero()),
+		] {
+			assert_eq!(owed_for_the_info_write(info, blob), owed, "{case}");
+		}
+	}
+
+	#[test]
+	fn a_load_charges_each_read_before_making_it() {
+		ExtBuilder::default().build().execute_with(|| {
+			let code = vec![0u8; 1024];
+			let code_len = code.len() as u32;
+			let mut code_info = CodeInfo::<Test>::new(ALICE);
+			code_info.code_len = code_len;
+			let stored = H256::repeat_byte(1);
+			<CodeInfoOf<Test>>::insert(stored, code_info.clone());
+			<PristineCode<Test>>::insert(stored, code.clone());
+			let blob_missing = H256::repeat_byte(2);
+			<CodeInfoOf<Test>>::insert(blob_missing, code_info);
+
+			let cold = load_warmth_at(Warmth::new_cold_non_revertible());
+			let new_meter = |weight_limit| {
+				TransactionMeter::<Test>::new_from_limits(weight_limit, u128::MAX)
+					.expect("a weight-and-deposit meter always builds")
+			};
+
+			let mut meter = new_meter(Weight::MAX);
+			let loaded = ContractBlob::<Test>::from_storage_with_warmth(stored, &mut meter, cold)
+				.expect("the load fits");
+			assert_eq!(loaded.code(), &code[..]);
+			assert_eq!(
+				meter.weight_consumed(),
+				code_load_weight(code_len, BytecodeType::Pvm, cold)
+			);
+
+			let flat_cost = Token::<Test>::weight(&CodeLoadToken::Flat(cold));
+			let mut meter = new_meter(flat_cost);
+			assert_eq!(
+				ContractBlob::<Test>::from_storage_with_warmth(blob_missing, &mut meter, cold)
+					.map(|_| ()),
+				Err(Error::<Test>::OutOfGas.into()),
+			);
+			assert_eq!(meter.weight_consumed(), flat_cost);
+
+			let mut meter = new_meter(Weight::zero());
+			let info_missing = H256::repeat_byte(3);
+			assert_eq!(
+				ContractBlob::<Test>::from_storage_with_warmth(info_missing, &mut meter, cold)
+					.map(|_| ()),
+				Err(Error::<Test>::OutOfGas.into()),
+			);
+		});
+	}
+}
+>>>>>>> f8aa7314 (pallet-revive: prepare for the PGas ED reclaim incentive (#14151))

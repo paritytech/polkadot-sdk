@@ -29,5 +29,21 @@ pub mod v3;
 /// Switch storage deposits from native currency to PGAS.
 pub mod v4;
 
+<<<<<<< HEAD
+=======
+/// Key `AccountInfoOf` and `NativeDepositOf` with `Blake2_128Concat`.
+pub mod v5;
+
+/// Add the provider reference of the pallet to every contract account, and its consumer reference
+/// where the account has none.
+pub mod v6;
+
+/// Convert native storage and code deposits that no row records to PGAS.
+pub mod native_to_pgas;
+
+#[cfg(test)]
+mod tests;
+
+>>>>>>> f8aa7314 (pallet-revive: prepare for the PGas ED reclaim incentive (#14151))
 /// A unique identifier across all pallets.
 const PALLET_MIGRATIONS_ID: &[u8; 17] = b"pallet-revive-mbm";

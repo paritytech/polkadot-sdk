@@ -47,6 +47,7 @@ mod arithmetic;
 mod bitwise;
 mod block_info;
 mod contract;
+mod contract_account;
 mod control;
 mod host;
 mod memory;

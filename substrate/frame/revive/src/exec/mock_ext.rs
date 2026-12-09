@@ -323,4 +323,21 @@ impl<T: Config> Ext for MockExt<T> {
 	fn set_immutable_data(&mut self, _data: ImmutableData) -> Result<(), DispatchError> {
 		panic!("MockExt::set_immutable_data")
 	}
+<<<<<<< HEAD
+=======
+
+	fn transfer_needs_ed(&self, _address: &H160) -> bool {
+		panic!("MockExt::transfer_needs_ed")
+	}
+}
+
+impl<T: Config> BuiltinPrecompileExt for MockExt<T> {
+	fn warm<A: Access>(&mut self, _access: A) -> Summarized<A::Warmth> {
+		panic!("MockExt::warm")
+	}
+
+	fn warmth_of<A: Access>(&self, _access: A) -> Summarized<A::Warmth> {
+		panic!("MockExt::warmth_of")
+	}
+>>>>>>> f8aa7314 (pallet-revive: prepare for the PGas ED reclaim incentive (#14151))
 }
