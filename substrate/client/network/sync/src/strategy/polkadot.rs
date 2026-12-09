@@ -561,6 +561,25 @@ where
 			if state.is_succeeded() {
 				info!(target: LOG_TARGET, "State sync is complete, continuing with block sync.");
 			} else {
+				// The record of a download survives a failed import, so that a restart imports
+				// again without downloading. A run that starts from a completed download is that
+				// second try. If its import fails, the record goes and the next start warp syncs
+				// from scratch. Otherwise the same import would fail at every start.
+				if state.resumed_complete() {
+					match self.client.abandon_partial_state() {
+						Ok(()) => warn!(
+							target: LOG_TARGET,
+							"The target block of the state sync completed earlier failed to \
+							 import again. Its download is dropped, the next start warp syncs \
+							 from scratch.",
+						),
+						Err(e) => warn!(
+							target: LOG_TARGET,
+							"Failed to abandon the state sync whose target block does not \
+							 import, the next start tries the import again: {e}",
+						),
+					}
+				}
 				// Warp sync leaves the database without any state, the genesis one included, so a
 				// block sync has nothing to execute blocks on. The error ends the syncing engine,
 				// and the node stops.
@@ -611,7 +630,7 @@ mod test {
 			warp::test::MockWarpSyncProvider,
 		},
 	};
-	use sc_client_api::partial_state::PartialStateTarget;
+	use sc_client_api::partial_state::{PartialStateTarget, ResumablePartialState};
 	use substrate_test_runtime_client::{
 		runtime::{Block, Header as TestHeader},
 		DefaultTestClientBuilderExt, TestClientBuilder, TestClientBuilderExt,
@@ -761,5 +780,64 @@ mod test {
 			}
 		};
 		assert!(result.is_err());
+	}
+
+	/// The record of a download outlives a failed import of its target block, so a restart tries
+	/// the import again. If the import of a download completed by an earlier run fails, the
+	/// record is abandoned: the next start warp syncs from scratch and does not fail the same
+	/// import forever.
+	#[test]
+	fn failed_import_abandons_a_download_completed_by_an_earlier_run() {
+		let network_provider = NetworkServiceProvider::new();
+		let network_handle = network_provider.handle();
+		// Resume the recorded state sync of block 1 and fail the import of its target.
+		let fail_import = |complete| {
+			let client = Arc::new(TestClientBuilder::new().set_no_genesis().build());
+			let target = PartialStateTarget { header: header(1), body: None, justifications: None };
+			begin_and_wait(&*client, target.clone()).unwrap();
+			let mut strategy = PolkadotSyncingStrategy::new(
+				warp_mode_config(),
+				client.clone(),
+				Some(WarpSyncConfig::WithTarget(header(5))),
+				None,
+			)
+			.unwrap();
+			strategy.state = Some(StateStrategy::new_with_provider(
+				Box::new(StateSync::resume(
+					client.clone(),
+					ResumablePartialState { target, cursor: vec![], complete },
+				)),
+				std::iter::empty(),
+				ProtocolName::from("/state/2"),
+			));
+
+			// A download completed earlier has only the import left, and queues it at once.
+			let actions = strategy.actions(&network_handle).unwrap();
+			assert_eq!(
+				actions
+					.iter()
+					.any(|action| matches!(action, SyncingAction::ImportBlocks { .. })),
+				complete,
+			);
+			strategy.on_blocks_processed(
+				0,
+				1,
+				vec![(
+					Err(BlockImportError::VerificationFailed(None, String::from("test-error"))),
+					header(1).hash(),
+				)],
+			);
+			assert!(strategy.actions(&network_handle).is_err(), "the node stops either way");
+			client
+		};
+
+		let client = fail_import(false);
+		assert!(
+			client.resumable_partial_state().unwrap().is_some(),
+			"the next start imports again"
+		);
+
+		let client = fail_import(true);
+		assert!(client.resumable_partial_state().unwrap().is_none(), "abandoned");
 	}
 }

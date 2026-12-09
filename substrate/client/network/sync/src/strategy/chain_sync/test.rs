@@ -1894,6 +1894,71 @@ fn refused_chunk_aborts_the_state_sync() {
 	assert!(sync.state_sync.is_some(), "the next finalized block starts a state sync again");
 }
 
+/// The record of a download outlives a failed import of its target block, so the next attempt
+/// imports again without downloading. If the import of a download completed by an earlier run
+/// fails, the record is abandoned and the next finalized block starts a new state sync: fast sync
+/// does not import the same block at every start and every finalized block forever.
+#[test]
+fn failed_import_abandons_a_state_sync_completed_earlier() {
+	let remote = TestClientBuilder::new().build();
+	let header = build_block(&remote, None, true).header().clone();
+	let client = client_knowing_header_only(&header);
+	let fail_target_import = |sync: &mut ChainSync<Block, TestClient>| {
+		sync.on_blocks_processed(
+			0,
+			1,
+			vec![(
+				Err(BlockImportError::VerificationFailed(None, String::from("test-error"))),
+				header.hash(),
+			)],
+		)
+	};
+	let is_import = |action: &SyncingAction<Block>| {
+		matches!(
+			action,
+			SyncingAction::ImportBlocks { blocks, .. }
+				if blocks.len() == 1 && blocks[0].hash == header.hash() && blocks[0].state.is_some()
+		)
+	};
+
+	// This run downloads the whole state in one chunk, and the import of the target fails.
+	let mut sync = new_test_sync_with_mode(client.clone(), ChainSyncMode::LightState);
+	for _ in 0..2 {
+		sync.add_peer(PeerId::random(), header.hash(), 1);
+	}
+	sync.attempt_state_sync(header.hash(), 1);
+	sync.state_sync.as_mut().expect("the state sync started").wait_for_begin();
+	let (peer, _) = sync.state_request().expect("the download starts");
+	let (proof, _) = remote.read_proof_collection(header.hash(), &[], usize::MAX).unwrap();
+	let response = StateResponse { entries: vec![], proof: proof.encode() }.encode_to_vec();
+	assert!(sync.on_state_data(&peer, &response).is_ok());
+	assert!(sync.take_actions().any(|action| is_import(&action)), "the import is queued");
+	fail_target_import(&mut sync);
+	let recorded = client.resumable_partial_state().unwrap().expect("still recorded");
+	assert!(recorded.complete, "the next attempt only imports");
+
+	// The next run starts from the completed download. Its import fails too.
+	let mut sync = new_test_sync_with_mode(client.clone(), ChainSyncMode::LightState);
+	for _ in 0..2 {
+		sync.add_peer(PeerId::random(), header.hash(), 1);
+	}
+	sync.attempt_state_sync(header.hash(), 1);
+	let actions = sync.take_actions().collect::<Vec<_>>();
+	assert!(matches!(actions.as_slice(), [action] if is_import(action)));
+	assert!(sync.state_request().is_none(), "nothing is left to download");
+	fail_target_import(&mut sync);
+	assert!(sync.state_sync.is_none(), "the state sync is dropped");
+	assert!(client.resumable_partial_state().unwrap().is_none(), "abandoned");
+	assert!(matches!(sync.mode, ChainSyncMode::LightState));
+
+	// The next finalized block starts a new state sync, which downloads from the start.
+	sync.on_block_finalized(&header.hash(), 1);
+	let state_sync = sync.state_sync.as_mut().expect("a new state sync started");
+	assert!(matches!(state_sync.wait_for_begin(), Some(ImportResult::Continue)));
+	let recorded = client.resumable_partial_state().unwrap().expect("recorded again");
+	assert!(!recorded.complete && recorded.cursor.is_empty());
+}
+
 /// Replacing a block download must let another peer retry it before ancestry search finishes.
 #[rstest]
 #[case::regular(false)]

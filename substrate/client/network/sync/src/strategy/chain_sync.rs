@@ -467,6 +467,8 @@ pub struct ChainSync<B: BlockT, Client> {
 	downloaded_blocks: usize,
 	/// State sync in progress, if any.
 	state_sync: Option<StateSync<B, Client>>,
+	/// An earlier run wrote every chunk of `state_sync`, and this one only imports its target.
+	state_sync_resumed_complete: bool,
 	/// Enable importing existing blocks. This is used after the state download to
 	/// catch up to the latest state while re-importing blocks.
 	import_existing: bool,
@@ -842,6 +844,10 @@ where
 
 			has_error |= result.is_err();
 
+			if result.is_err() {
+				self.drop_state_sync_that_failed_to_import_again(&hash);
+			}
+
 			match result {
 				Ok(BlockImportStatus::ImportedKnown(number, peer_id)) => {
 					if let Some(peer) = peer_id {
@@ -1150,6 +1156,7 @@ where
 			state_request_protocol_name,
 			downloaded_blocks: 0,
 			state_sync: None,
+			state_sync_resumed_complete: false,
 			import_existing: false,
 			block_downloader,
 			gap_sync_body_policy,
@@ -2365,6 +2372,37 @@ where
 		self.restart();
 	}
 
+	/// The import of `hash` failed. Does nothing unless `hash` is the state sync target.
+	///
+	/// If this run downloaded the state itself, this is the first failed import. Nothing is
+	/// dropped: the download stays in the database, and the next attempt only has to import the
+	/// block again.
+	///
+	/// If the download was already complete when this run started, this counts as the second
+	/// failed import. The download is abandoned and the state sync dropped, or every start and
+	/// every finalized block would import the same block again. The next finalized block starts
+	/// a new state sync, which removes the old download first.
+	fn drop_state_sync_that_failed_to_import_again(&mut self, hash: &B::Hash) {
+		let is_target = self.state_sync.as_ref().is_some_and(|sync| sync.target_hash() == *hash);
+		if !is_target || !self.state_sync_resumed_complete {
+			return;
+		}
+		match self.client.abandon_partial_state() {
+			Ok(()) => warn!(
+				target: LOG_TARGET,
+				"The target block {hash:?} of the state sync completed earlier failed to import \
+				 again. Its download is dropped, the next finalized block starts a new state sync.",
+			),
+			Err(e) => warn!(
+				target: LOG_TARGET,
+				"Failed to abandon the state sync whose target block {hash:?} does not import, \
+				 the next attempt tries the import again: {e}",
+			),
+		}
+		// No state request is in flight for a download that was complete, so nothing to cancel.
+		self.state_sync = None;
+	}
+
 	/// Queue the import of the state sync target. Its whole state is in the database, and the
 	/// block import checks that it is complete and marks it present.
 	fn queue_target_import(&mut self, block: IncomingBlock<B>) {
@@ -2423,7 +2461,9 @@ where
 					Ok(mut state_sync) => {
 						// Every chunk was written before the restart, so only the import is left.
 						// Queue it and wait for it like for the import of a final chunk.
-						if let Some(block) = state_sync.take_target_import() {
+						let target_import = state_sync.take_target_import();
+						self.state_sync_resumed_complete = target_import.is_some();
+						if let Some(block) = target_import {
 							self.queue_target_import(block);
 						}
 						self.state_sync = Some(state_sync);

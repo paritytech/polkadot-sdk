@@ -82,6 +82,8 @@ pub struct StateStrategy<B: BlockT> {
 	aborted: bool,
 	/// State requests that failed since the last accepted chunk.
 	failed_requests: u32,
+	/// An earlier run wrote every chunk, and this one started with only the import left.
+	resumed_complete: bool,
 }
 
 impl<B: BlockT> StateStrategy<B> {
@@ -128,6 +130,7 @@ impl<B: BlockT> StateStrategy<B> {
 			succeeded: false,
 			aborted: false,
 			failed_requests: 0,
+			resumed_complete: false,
 		}
 	}
 
@@ -380,6 +383,7 @@ impl<B: BlockT> StateStrategy<B> {
 	) -> impl Iterator<Item = SyncingAction<B>> {
 		// A download that completed in an earlier run has only the import left.
 		if let Some(block) = self.state_sync.take_target_import() {
+			self.resumed_complete = true;
 			self.queue_target_import(block);
 		}
 		// The client records the target in a task. If that failed, the sync is over.
@@ -424,6 +428,12 @@ impl<B: BlockT> StateStrategy<B> {
 	/// state drops the request. A bad response neither counts nor resets it.
 	pub(crate) fn failed_requests(&self) -> u32 {
 		self.failed_requests
+	}
+
+	/// Whether an earlier run wrote every chunk, so that this one only imports the target block.
+	/// A failed import then drops the download, see `PolkadotSyncingStrategy::proceed_to_next`.
+	pub(crate) fn resumed_complete(&self) -> bool {
+		self.resumed_complete
 	}
 }
 
@@ -921,6 +931,7 @@ mod test {
 			SyncingAction::ImportBlocks { origin, blocks }
 				if *origin == expected_origin && *blocks == expected_blocks,
 		));
+		assert!(!state_strategy.resumed_complete(), "this run completed the download");
 	}
 
 	/// A download completed in an earlier run: one import at once, no request, done when it lands.
@@ -958,6 +969,7 @@ mod test {
 				if blocks.len() == 1 && blocks[0].hash == target_hash && blocks[0].state_synced
 		));
 		assert_eq!(state_strategy.actions(&network_handle).count(), 0, "no request, one import");
+		assert!(state_strategy.resumed_complete());
 
 		state_strategy.on_blocks_processed(
 			1,
