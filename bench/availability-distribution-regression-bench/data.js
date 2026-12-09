@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796843898196,
+  "lastUpdate": 1796849662779,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "mail@skunert.dev",
-            "name": "Sebastian Kunert",
-            "username": "skunert"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "8ae2e6a47aef16e392b4a951b7165c87d9f1e75b",
-          "message": "Bump litep2p to 0.14.2 (#12358)\n\nBump litep2p to get latest [bitswap\nfixes](https://github.com/paritytech/litep2p/releases/tag/v0.14.2).",
-          "timestamp": "2026-06-12T19:51:10Z",
-          "tree_id": "b0a894727df7f6b92ddafe6ddc6fa4a932f2cb64",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/8ae2e6a47aef16e392b4a951b7165c87d9f1e75b"
-        },
-        "date": 1781300952115,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.024033501633333336,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007303771313333331,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14788304776666678,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010190042106666646,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.00980207094000002,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "eresav@me.com",
+            "name": "Andrei Eres",
+            "username": "AndreiEres"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "7854ac6e6e755233a9a11bf9da27c59b7332d90a",
+          "message": "statement-store: add the set reconciliation messages to statement/staging (#13984)\n\nStatement/staging now carries the three messages of set reconciliation.\nA request carries an id that grows within a connection. An announce\ncarries its own id, the id of the request, and up to 4096 short hashes,\neach the first 12 bytes of a statement hash, and an announce without\nhashes is the last one. An answer carries the id of the announce and one\nbit for each announced hash, and a set bit asks for the body. The node\ndecodes the messages from a staging peer and drops them, and reports a\npeer that sends one on an older protocol. Nothing sends them yet.\n\nCloses https://github.com/paritytech/polkadot-sdk/issues/13981\n\n## Why\n\nA peer that does not know a message fails to decode it and reports the\nsender, so a node may send these messages only to a peer that\nunderstands them. They are still expected to change, so they live on\nstatement/staging from\nhttps://github.com/paritytech/polkadot-sdk/pull/14101 and leave\nstatement/3 stable. The final announce and the request exist from the\nstart, so that the PR that sends them changes no bytes.\n\n## Integration\n\nA node without the staging flag does not change.\n\n---------\n\nCo-authored-by: Adel Prokurov <adel.prokurov@parity.io>",
+          "timestamp": "2026-12-09T17:19:53Z",
+          "tree_id": "becc916be4f1f3e167b6bef6a73af190191cd329",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/7854ac6e6e755233a9a11bf9da27c59b7332d90a"
+        },
+        "date": 1796849621712,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.00990159165333333,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.02302760938666667,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14154936365999998,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007671743946666665,
             "unit": "seconds"
           }
         ]
