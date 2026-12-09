@@ -1,0 +1,39 @@
+[package]
+name = "bulletin-pallets-common"
+version = "0.1.0"
+authors = ["Parity Technologies <admin@parity.io>"]
+edition.workspace = true
+license = "Apache-2.0"
+description = "Common utilities for pallets and/or runtime"
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
+
+[dependencies]
+codec = { workspace = true }
+scale-info = { features = ["derive"], workspace = true }
+
+polkadot-sdk-frame = { workspace = true, default-features = false, features = [
+	"runtime",
+] }
+pallet-utility = { workspace = true }
+
+[features]
+default = ["std"]
+runtime-benchmarks = [
+	"pallet-utility/runtime-benchmarks",
+	"polkadot-sdk-frame/runtime-benchmarks",
+]
+std = [
+	"codec/std",
+	"pallet-utility/std",
+	"polkadot-sdk-frame/std",
+	"scale-info/std",
+]
+try-runtime = [
+	"pallet-utility/try-runtime",
+	"polkadot-sdk-frame/try-runtime",
+]
