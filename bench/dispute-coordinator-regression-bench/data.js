@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796849839048,
+  "lastUpdate": 1796853606357,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "41779041+alvicsam@users.noreply.github.com",
-            "name": "Alexander Samusev",
-            "username": "alvicsam"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "4d77582733fa946a4be6ceb7d635ee41ad040dd6",
-          "message": "ci: fix command-backport (#12321)\n\nUse env for variables",
-          "timestamp": "2026-06-10T08:36:11Z",
-          "tree_id": "832630a33c38bd834e897413eb9726b242c8f981",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/4d77582733fa946a4be6ceb7d635ee41ad040dd6"
-        },
-        "date": 1781087038073,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009349946329999977,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.011240257829999989,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.00255087658,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-coordinator",
             "value": 0.0025362077,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "mail@skunert.dev",
+            "name": "Sebastian Kunert",
+            "username": "skunert"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "1fb549f907af85223c7416a7302b4b4cc09987a6",
+          "message": "conviction-voting: clean up storage access (#13986)\n\nContains some minor changes to the storage access. Now uses\n`mutate_exists` instead of mutate.",
+          "timestamp": "2026-12-09T19:28:08Z",
+          "tree_id": "7e9a3e60a50bbd6e811ebd8a4a2cd26ac6743221",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/1fb549f907af85223c7416a7302b4b4cc09987a6"
+        },
+        "date": 1796853567825,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.012226782500000002,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.010367807869999992,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.0025917699200000005,
             "unit": "seconds"
           }
         ]
