@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796821551878,
+  "lastUpdate": 1796829341503,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "82968568+miloskriz@users.noreply.github.com",
-            "name": "Milos Kriz",
-            "username": "miloskriz"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "b95ef390bb5b4c3025e244234373195e4d1c12ed",
-          "message": "Removal of IBP bootnodes (#12284)\n\nDear team, hello!\n\nPlease consider this Pull Request to remove all bootnodes from the\nInfrastructure Builders Programme (IBP) due to the shutdown of its\noperations (signaled in [referendum\n1891](https://polkadot.subsquare.io/referenda/1891))\n\nThese changes affect `polkadot`, `kusama` and `westend` relay and system\nchain chainspecs, as the `paseo` ones will be modified in their own\nrepository.\n\nMany thanks for the long standing partnership!\n\nBest regards!!\n\n**_Milos_**",
-          "timestamp": "2026-06-08T14:19:56Z",
-          "tree_id": "72a132169bca5618c8137ce26347a803dd5ef347",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/b95ef390bb5b4c3025e244234373195e4d1c12ed"
-        },
-        "date": 1780940300328,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 128.144,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08709760007999996,
-            "unit": "seconds"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.038400163714000006,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "statement-distribution",
             "value": 0.039061895560000004,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "paolo@parity.io",
+            "name": "Paolo La Camera",
+            "username": "sigurpol"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "9aee002d4ab98dc9323dc70b4bb73577a02fd4ce",
+          "message": "nomination-pools: check stash_killed in pool_withdraw_unbonded (#14226)\n\n`withdraw_unbonded` rejects a withdrawal that would remove the pool's\nstash unless the depositor is leaving, with\n`Defensive(BondedStashKilledPrematurely)`. `pool_withdraw_unbonded` did\nnot read the same flag from the stake adapter. This PR adds the check\nthere. The call only runs on pools that are not `Destroying`, so there\nis no depositor exception.",
+          "timestamp": "2026-12-09T13:32:32Z",
+          "tree_id": "19db9e1a55353d8c89e38f9a72385dde6958cb4d",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/9aee002d4ab98dc9323dc70b4bb73577a02fd4ce"
+        },
+        "date": 1796829301825,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.13,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08680901630799993,
+            "unit": "seconds"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.038647147442,
             "unit": "seconds"
           }
         ]
