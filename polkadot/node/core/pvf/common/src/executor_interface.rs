@@ -111,10 +111,15 @@ pub unsafe fn execute_artifact(
 	compiled_artifact_blob: &[u8],
 	executor_params: &ExecutorParams,
 	params: &[u8],
+	enable_pvf_logging: bool,
 ) -> Result<Vec<u8>, ExecuteError> {
 	let mut extensions = sp_externalities::Extensions::new();
 
 	extensions.register(sp_core::traits::ReadRuntimeVersionExt::new(ReadRuntimeVersion));
+
+	if enable_pvf_logging {
+		extensions.register(crate::custom_host_functions::EnableLogging);
+	}
 
 	let mut ext = ValidationExternalities(extensions);
 
@@ -225,8 +230,8 @@ type HostFunctions = (
 	sp_io::crypto::HostFunctions,
 	sp_io::hashing::HostFunctions,
 	sp_io::allocator::HostFunctions,
-	sp_io::logging::HostFunctions,
 	sp_io::trie::HostFunctions,
+	crate::custom_host_functions::logging::HostFunctions,
 );
 
 /// Host functions with ECC (elliptic curve cryptography) support.
@@ -306,6 +311,10 @@ impl sp_externalities::Externalities for ValidationExternalities {
 		panic!("child_storage_root_with_version: unsupported feature for parachain validation")
 	}
 
+	fn child_storage_root_v3(&mut self, _: &ChildInfo) -> Vec<u8> {
+		panic!("child_storage_root_v3: unsupported feature for parachain validation")
+	}
+
 	fn next_child_storage_key(&mut self, _: &ChildInfo, _: &[u8]) -> Option<Vec<u8>> {
 		panic!("next_child_storage_key: unsupported feature for parachain validation")
 	}
@@ -316,6 +325,10 @@ impl sp_externalities::Externalities for ValidationExternalities {
 
 	fn storage_append(&mut self, _key: Vec<u8>, _value: Vec<u8>) {
 		panic!("storage_append: unsupported feature for parachain validation")
+	}
+
+	fn storage_append_v2(&mut self, _key: Vec<u8>, _value: Vec<u8>) {
+		panic!("storage_append_v2: unsupported feature for parachain validation")
 	}
 
 	fn storage_start_transaction(&mut self) {
@@ -360,6 +373,10 @@ impl sp_externalities::Externalities for ValidationExternalities {
 
 	fn get_read_and_written_keys(&self) -> Vec<(Vec<u8>, u32, u32, bool)> {
 		panic!("get_read_and_written_keys: unsupported feature for parachain validation")
+	}
+
+	fn record_proof_for_dirty_keys(&mut self) {
+		panic!("record_proof_for_dirty_keys: unsupported feature for parachain validation")
 	}
 }
 

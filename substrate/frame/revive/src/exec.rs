@@ -17,12 +17,14 @@
 
 use crate::{
 	AccountInfo, AccountInfoOf, BalanceOf, BalanceWithDust, Code, CodeInfo, CodeInfoOf,
-	CodeRemoved, Config, ContractInfo, Error, Event, ImmutableData, ImmutableDataOf, LOG_TARGET,
-	Pallet as Contracts, RuntimeCosts,
-	access_list::{AccessEntry, AccessList, StorageOp, Warmth},
+	CodeRemoved, Config, ContractInfo, ContractLogTopics, Error, Event, ImmutableData,
+	ImmutableDataOf, LOG_TARGET, Pallet as Contracts, RuntimeCosts,
+	access_list::{
+		self, Access, AccessList, CallItems, CodeLoadWarmth, StorageItems, StorageOp, Summarized,
+	},
 	address::{self, AddressMapper},
 	deposit_payment::Deposit as _,
-	evm::{block_storage, fees::InfoT as _, transfer_with_dust},
+	evm::{BurnKind, block_storage, burn_with_dust, fees::InfoT as _, transfer_with_dust},
 	limits,
 	metering::{ChargedAmount, Diff, FrameMeter, ResourceMeter, State, Token, TransactionMeter},
 	precompiles::{All as AllPrecompiles, Instance as PrecompileInstance, Precompiles},
@@ -40,7 +42,7 @@ use core::{cmp, fmt::Debug, marker::PhantomData, mem, ops::ControlFlow};
 use frame_support::{
 	Blake2_128Concat, BoundedVec, DebugNoBound, StorageHasher,
 	crypto::ecdsa::ECDSAExt,
-	defensive,
+	defensive, defensive_assert,
 	dispatch::DispatchResult,
 	ensure,
 	storage::{TransactionOutcome, with_transaction},
@@ -132,14 +134,40 @@ pub enum ReentrancyProtection {
 	/// Activate strict reentrancy protection. The direct callee and none of its own recursive
 	/// callees must be the calling contract.
 	Strict,
-	/// Activate reentrancy protection where the direct callee can be the same contract as the
-	/// caller but none of the recursive callees of the callee must be the caller.
-	///
-	/// This is used for calls that transfer value but restrict gas so that the callee only has a
-	/// stipend gas amount. In Ethereum that is not sufficient for the callee to make another call.
-	/// However, due to gas scale differences that guarantee does not automatically hold in revive
-	/// and we enforce it explicitly here.
-	AllowNext,
+}
+
+/// The protections a caller sets for its callee.
+#[derive(Copy, Clone)]
+pub struct CallProtections {
+	/// The reentrancy protection to enforce on the callee.
+	pub reentrancy: ReentrancyProtection,
+	/// Whether the callee and every frame it creates cannot change state.
+	pub read_only: bool,
+	/// Whether the callee and every frame it creates cannot write persistent storage, move value,
+	/// or create or terminate contracts. Set for calls shaped like a `transfer` or `send`, and for
+	/// delegate calls with a gas limit of exactly 2300.
+	pub stipend_limited: bool,
+}
+
+impl CallProtections {
+	/// Builds an empty `CallProtections`.
+	pub fn none() -> Self {
+		Self {
+			reentrancy: ReentrancyProtection::AllowReentry,
+			read_only: false,
+			stipend_limited: false,
+		}
+	}
+
+	/// Combines the provided protections with the restrictions the caller runs under, which the
+	/// callee cannot lift.
+	fn inherit<T: Config>(self, caller: &Frame<T>) -> Self {
+		Self {
+			reentrancy: self.reentrancy,
+			read_only: self.read_only || caller.read_only,
+			stipend_limited: self.stipend_limited || caller.stipend_limited,
+		}
+	}
 }
 
 /// Origin of the error.
@@ -220,7 +248,8 @@ impl<T: Config> Origin<T> {
 /// call.
 #[derive(DebugNoBound)]
 pub enum CallResources<T: Config> {
-	/// Resources are not limited
+	/// The caller sets no limit, so the callee gets as much of the caller's remaining resources as
+	/// the EIP-150 63/64 rule allows.
 	NoLimits,
 	/// Resources encoded using their actual values.
 	WeightDeposit { weight: Weight, deposit_limit: BalanceOf<T> },
@@ -250,7 +279,7 @@ impl<T: Config> Default for CallResources<T> {
 }
 
 /// Environment functions only available to host functions.
-pub trait Ext: PrecompileWithInfoExt {
+pub trait Ext: PrecompileWithInfoExt + BuiltinPrecompileExt {
 	/// Execute code in the current frame.
 	///
 	/// Returns the code size of the called contract.
@@ -259,6 +288,7 @@ pub trait Ext: PrecompileWithInfoExt {
 		call_resources: &CallResources<Self::T>,
 		address: H160,
 		input_data: Vec<u8>,
+		call_protections: CallProtections,
 	) -> Result<(), ExecError>;
 
 	/// Register the contract for destruction at the end of the call stack.
@@ -285,10 +315,31 @@ pub trait Ext: PrecompileWithInfoExt {
 
 	/// Set the immutable data of the current contract.
 	///
-	/// Returns `Err(InvalidImmutableAccess)` if not called from a constructor.
+	/// Returns `Err(InvalidImmutableAccess)` if not called from a constructor. The value is
+	/// stored under the address of the contract being constructed and a later call overwrites
+	/// it, so an instantiation stores at most one value.
 	///
 	/// Note: Requires &mut self to access the contract info.
 	fn set_immutable_data(&mut self, data: ImmutableData) -> Result<(), DispatchError>;
+
+	/// Returns whether `address` has a `frame_system` account.
+	fn has_system_account(&self, address: &H160) -> bool;
+}
+
+/// Environment functions available to builtin pre-compiles and host functions, but not to
+/// external pre-compiles.
+pub trait BuiltinPrecompileExt: PrecompileExt {
+	/// Warms the state items the access touches, returning the warmth each had
+	/// **before** this call, with its entries counted.
+	fn warm<A: Access>(&mut self, access: A) -> Summarized<A::Warmth>;
+
+	/// Reports the warmth of the state items the access touches, without recording anything.
+	fn warmth_of<A: Access>(&self, access: A) -> Summarized<A::Warmth>;
+
+	/// Builds the access for `op` of the executing contract's storage slot `key`.
+	fn slot_access(&self, key: &Key, op: StorageOp) -> StorageItems {
+		StorageItems::new(self.address(), key, op)
+	}
 }
 
 /// Environment functions which are available to pre-compiles with `HAS_CONTRACT_INFO = true`.
@@ -341,8 +392,7 @@ pub trait PrecompileExt: sealing::Sealed {
 		to: &H160,
 		value: U256,
 		input_data: Vec<u8>,
-		reentrancy: ReentrancyProtection,
-		read_only: bool,
+		call_protections: CallProtections,
 	) -> Result<(), ExecError>;
 
 	/// Returns the transient storage entry of the executing account for the given `key`.
@@ -359,6 +409,8 @@ pub trait PrecompileExt: sealing::Sealed {
 
 	/// Sets the transient storage entry for the given key to the specified value. If `value` is
 	/// `None` then the storage entry is deleted.
+	///
+	/// Returns `StateChangeDenied` if the current frame is read-only.
 	fn set_transient_storage(
 		&mut self,
 		key: &Key,
@@ -426,14 +478,19 @@ pub trait PrecompileExt: sealing::Sealed {
 
 	/// Deposit an event with the given topics.
 	///
-	/// There should not be any duplicates in `topics`.
+	/// There should not be any duplicates in `topics`. [`ContractLogTopics`] bounds `topics` to
+	/// [`limits::NUM_EVENT_TOPICS`], so no event with more topics reaches the event sink.
 	///
 	/// Fails with [`Error::ReceiptTooLarge`] when the log would take the open ethereum
 	/// transaction's receipt past [`limits::MAX_RECEIPT_LOGS_BYTES`]. Nothing is deposited then.
 	/// The frame fails with the same error when it returns, also if the error is ignored here,
 	/// unless a storage layer opened inside the frame around this call is rolled back: the
 	/// overflow then rolls back with that layer's changes.
-	fn deposit_event(&mut self, topics: Vec<H256>, data: Vec<u8>) -> Result<(), DispatchError>;
+	fn deposit_event(
+		&mut self,
+		topics: ContractLogTopics,
+		data: Vec<u8>,
+	) -> Result<(), DispatchError>;
 
 	/// Returns the current block number.
 	fn block_number(&self) -> U256;
@@ -489,6 +546,12 @@ pub trait PrecompileExt: sealing::Sealed {
 	/// Check if running in read-only context.
 	fn is_read_only(&self) -> bool;
 
+	/// Returns `OutOfGas` if the current frame is stipend-limited.
+	///
+	/// A precompile that changes state by calling into another pallet, for example to move
+	/// balances or assets, must call this first.
+	fn ensure_not_stipend_limited(&self) -> Result<(), DispatchError>;
+
 	/// Check if running as a delegate call.
 	fn is_delegate_call(&self) -> bool;
 
@@ -517,6 +580,13 @@ pub trait PrecompileExt: sealing::Sealed {
 	/// This function will fail if called from constructor.
 	fn terminate_caller(&mut self, beneficiary: &H160) -> Result<(), DispatchError>;
 
+	/// Burn `value` from the balance of the caller of the current contract.
+	/// `value` has EVM decimals. The amount is removed from the total issuance.
+	/// This is supposed to be used by `burn` on the `System` pre-compile.
+	///
+	/// This function will fail if called via delegate call or if the caller is the root origin.
+	fn burn_from_caller(&mut self, value: U256) -> Result<(), DispatchError>;
+
 	/// Returns the effective gas price of this transaction.
 	fn effective_gas_price(&self) -> U256;
 
@@ -537,22 +607,15 @@ pub trait PrecompileExt: sealing::Sealed {
 
 	/// Sets the storage entry by the given key to the specified value. If `value` is `None` then
 	/// the storage entry is deleted.
+	///
+	/// Returns `StateChangeDenied` if the current frame is read-only, and `OutOfGas` if it is
+	/// stipend-limited.
 	fn set_storage(
 		&mut self,
 		key: &Key,
 		value: Option<Vec<u8>>,
 		take_old: bool,
 	) -> Result<WriteOutcome, DispatchError>;
-
-	/// Checks if the persistent storage slot `key` was already accessed in this transaction
-	/// and inserts it otherwise, so subsequent accesses to the same slot bill as hot. Returns
-	/// the slot's [`Warmth`]. `op` is the operation being performed: a write upgrades a slot
-	/// that had only paid for a read.
-	fn touch_storage_access(&mut self, key: &Key, op: StorageOp) -> Warmth;
-
-	/// Non-mutating sibling of `touch_storage_access`: reports the persistent storage
-	/// slot's warmth without warming it.
-	fn peek_storage_access(&self, key: &Key) -> Warmth;
 
 	/// Charges `diff` from the meter.
 	fn charge_storage(&mut self, diff: &Diff) -> DispatchResult;
@@ -590,6 +653,17 @@ pub trait Executable<T: Config>: Sized {
 		code_hash: H256,
 		meter: &mut ResourceMeter<T, S>,
 	) -> Result<Self, DispatchError>;
+
+	/// Load the executable from storage, charging the code load at the code's `warmth`.
+	/// The default implementation ignores `warmth` and calls [`Self::from_storage`].
+	#[doc(hidden)]
+	fn from_storage_with_warmth<S: State>(
+		code_hash: H256,
+		meter: &mut ResourceMeter<T, S>,
+		_warmth: Summarized<CodeLoadWarmth>,
+	) -> Result<Self, DispatchError> {
+		Self::from_storage(code_hash, meter)
+	}
 
 	/// Load the executable from EVM bytecode
 	fn from_evm_init_code(code: Vec<u8>, owner: AccountIdOf<T>) -> Result<Self, DispatchError>;
@@ -675,6 +749,9 @@ struct Frame<T: Config> {
 	allows_reentry: bool,
 	/// If `true` subsequent calls cannot modify storage.
 	read_only: bool,
+	/// If `true` this frame and every frame it creates cannot write persistent storage, move
+	/// value, or create or terminate contracts.
+	stipend_limited: bool,
 	/// The delegate call info of the currently executing frame which was spawned by
 	/// `delegate_call`.
 	delegate: Option<DelegateInfo<T>>,
@@ -1020,15 +1097,21 @@ where
 		input_data: &Vec<u8>,
 	) -> Result<Option<(Self, ExecutableOrPrecompile<T, E, Self>)>, ExecError> {
 		origin.ensure_mapped()?;
+		let mut access_list = if exec_config.first_frame_reads_paid {
+			Self::new_access_list_with_warm_target(&args, &origin, value)
+		} else {
+			AccessList::new()
+		};
 		let Some((first_frame, executable)) = Self::new_frame(
 			args,
 			value,
 			transaction_meter,
 			&CallResources::NoLimits,
-			false,
+			CallProtections::none(),
 			true,
 			input_data,
 			exec_config,
+			&mut access_list,
 		)?
 		else {
 			return Ok(None);
@@ -1054,11 +1137,50 @@ where
 			first_frame,
 			frames: Default::default(),
 			transient_storage: TransientStorage::new(limits::TRANSIENT_STORAGE_BYTES),
-			access_list: AccessList::new(),
+			access_list,
 			exec_config,
 			_phantom: Default::default(),
 		};
 		Ok(Some((stack, executable)))
+	}
+
+	/// Creates the access list with the target's entries warm, plus the transfer's when the call
+	/// moves value.
+	fn new_access_list_with_warm_target(
+		args: &FrameArgs<T, E>,
+		origin: &Origin<T>,
+		value: U256,
+	) -> AccessList {
+		let mut access_list = AccessList::new();
+		let FrameArgs::Call { dest, delegated_call: None, .. } = args else { return access_list };
+		let address = T::AddressMapper::to_address(dest);
+		if is_precompile::<T, E>(&address) {
+			return access_list;
+		}
+		access_list.warm_each(CallItems::new(address, false));
+		// Only a signed origin has a sender account, and a Root origin cannot move value.
+		if !value.is_zero() &&
+			let Origin::Signed(account) = origin
+		{
+			access_list.warm_each(access_list::TransferItems {
+				from: T::AddressMapper::to_address(account),
+				to: address,
+				dust: Contracts::<T>::has_dust(value),
+			});
+		}
+		access_list
+	}
+
+	/// Loads code, warming the code info and blob on success.
+	fn load_code<S: State>(
+		access_list: &mut AccessList,
+		meter: &mut ResourceMeter<T, S>,
+		code_load_items: access_list::CodeLoadItems,
+	) -> Result<E, DispatchError> {
+		let warmth = access_list.warmth_of(code_load_items);
+		let executable = E::from_storage_with_warmth(code_load_items.hash, meter, warmth)?;
+		access_list.warm_each(code_load_items);
+		Ok(executable)
 	}
 
 	/// EIP-7702 chained delegation check for an account with no loadable code.
@@ -1070,10 +1192,18 @@ where
 	/// delegated, the spec resolves one hop, retrieves the target's indicator bytes
 	/// `0xef0100 || ..`, and traps on the leading `0xef` invalid opcode. Otherwise the
 	/// resolved code is genuinely empty and the call falls through to the transfer path.
-	fn fail_if_chained_delegation(target: Option<H160>) -> Result<(), ExecError> {
-		if let Some(target) = target &&
-			AccountInfo::<T>::is_delegated(&target)
-		{
+	pub fn ensure_not_chained_delegation<S: State>(
+		access_list: &mut AccessList,
+		meter: &mut ResourceMeter<T, S>,
+		target: Option<H160>,
+	) -> Result<(), ExecError> {
+		let Some(target) = target else { return Ok(()) };
+		access_list.charge_and_warm(
+			access_list::AccessEntry::AccountInfo { address: target },
+			StorageOp::Read,
+			|warmth| meter.charge_weight_token(RuntimeCosts::ChainedDelegationCheck(warmth)),
+		)?;
+		if AccountInfo::<T>::is_delegated(&target) {
 			return Err(ExecError {
 				error: <Error<T>>::ContractTrapped.into(),
 				origin: ErrorOrigin::Callee,
@@ -1091,10 +1221,11 @@ where
 		value_transferred: U256,
 		meter: &mut ResourceMeter<T, S>,
 		call_resources: &CallResources<T>,
-		read_only: bool,
+		call_protections: CallProtections,
 		origin_is_caller: bool,
 		input_data: &[u8],
 		exec_config: &ExecConfig<T>,
+		access_list: &mut AccessList,
 	) -> Result<Option<(Frame<T>, ExecutableOrPrecompile<T, E, Self>)>, ExecError> {
 		// `Some` once the account entry has been read: the delegation target it carried, so
 		// `code_address` below does not decode the same entry a second time.
@@ -1120,7 +1251,7 @@ where
 						if let Some(info) = info {
 							CachedContract::Cached(info)
 						} else {
-							Self::fail_if_chained_delegation(target)?;
+							Self::ensure_not_chained_delegation(access_list, meter, target)?;
 							return Ok(None);
 						}
 					},
@@ -1132,8 +1263,7 @@ where
 						if let Some(info) = info {
 							CachedContract::Cached(info)
 						} else {
-							let info = ContractInfo::new(&address, 0u32.into(), H256::zero())?;
-							CachedContract::Cached(info)
+							CachedContract::Cached(ContractInfo::new_for_precompile(&address))
 						}
 					},
 					// A precompile address can never be delegated: skip the `code_address`
@@ -1162,29 +1292,33 @@ where
 						let (info, target) =
 							AccountInfo::<T>::load_contract_with_delegation(&delegated_call.callee);
 						let Some(info) = info else {
-							Self::fail_if_chained_delegation(target)?;
+							Self::ensure_not_chained_delegation(access_list, meter, target)?;
 							return Ok(None);
 						};
 						delegate_code_target = target;
-						let executable = E::from_storage(info.code_hash, meter)?;
-						ExecutableOrPrecompile::Executable(executable)
-					}
-				} else {
-					if let Some(precompile) = precompile {
-						ExecutableOrPrecompile::Precompile {
-							instance: precompile,
-							_phantom: Default::default(),
-						}
-					} else {
-						let executable = E::from_storage(
-							contract
-								.as_contract()
-								.expect("When not a precompile the contract was loaded above; qed")
-								.code_hash,
+						let executable = Self::load_code(
+							access_list,
 							meter,
+							access_list::CodeLoadItems::new(info.code_hash),
 						)?;
 						ExecutableOrPrecompile::Executable(executable)
 					}
+				} else if let Some(precompile) = precompile {
+					ExecutableOrPrecompile::Precompile {
+						instance: precompile,
+						_phantom: Default::default(),
+					}
+				} else {
+					let code_hash = contract
+						.as_contract()
+						.expect("When not a precompile the contract was loaded above; qed")
+						.code_hash;
+					let executable = Self::load_code(
+						access_list,
+						meter,
+						access_list::CodeLoadItems::new(code_hash),
+					)?;
+					ExecutableOrPrecompile::Executable(executable)
 				};
 
 				(dest, contract, executable, delegated_call, ExportedFunction::Call)
@@ -1207,11 +1341,7 @@ where
 						},
 					)
 				};
-				let contract = ContractInfo::new(
-					&address,
-					<System<T>>::account_nonce(&sender),
-					*executable.code_hash(),
-				)?;
+				let contract = ContractInfo::new(&address, account_nonce, *executable.code_hash())?;
 				(
 					T::AddressMapper::to_fallback_account_id(&address),
 					CachedContract::Cached(contract),
@@ -1255,7 +1385,8 @@ where
 			code_address,
 			frame_meter: meter.new_nested(call_resources)?,
 			allows_reentry: true,
-			read_only,
+			read_only: call_protections.read_only,
+			stipend_limited: call_protections.stipend_limited,
 			last_frame_output: Default::default(),
 			contracts_created,
 			contracts_to_be_destroyed: Default::default(),
@@ -1265,12 +1396,16 @@ where
 	}
 
 	/// Create a subsequent nested frame.
+	///
+	/// When the new frame runs PVM code, the interpreter cache of the innermost PVM frame that
+	/// waits on a sub-call is reset first (see `vm::pvm::reset_caller_cache`), so that only one
+	/// PVM frame of the call stack holds a cache. Pre-compiles and EVM frames reset nothing.
 	fn push_frame(
 		&mut self,
 		frame_args: FrameArgs<T, E>,
 		value_transferred: U256,
 		call_resources: &CallResources<T>,
-		read_only: bool,
+		call_protections: CallProtections,
 		input_data: &[u8],
 	) -> Result<Option<ExecutableOrPrecompile<T, E, Self>>, ExecError> {
 		if self.frames.len() as u32 == limits::CALL_STACK_DEPTH {
@@ -1306,10 +1441,11 @@ where
 			value_transferred,
 			meter,
 			call_resources,
-			read_only,
+			call_protections,
 			false,
 			input_data,
 			self.exec_config,
+			&mut self.access_list,
 		)? {
 			// EIP-684: an in-construction address is not in `AccountInfoOf` yet, so the
 			// `is_contract` guard in `ContractInfo::new` misses this re-entrant collision.
@@ -1319,6 +1455,12 @@ where
 						f.account_id == frame.account_id
 				}) {
 				return Err(Error::<T>::DuplicateContract.into());
+			}
+			if executable.is_pvm() {
+				crate::vm::pvm::reset_caller_cache().map_err(|err| {
+					log::error!(target: LOG_TARGET, "failed to reset the interpreter cache: {err}");
+					Error::<T>::ExecutionFailed
+				})?;
 			}
 			self.frames.try_push(frame).map_err(|_| Error::<T>::MaxCallDepthReached)?;
 			Ok(Some(executable))
@@ -1544,7 +1686,18 @@ where
 							)?
 						},
 					};
-					module.store_code(&self.exec_config, &mut frame.frame_meter)?;
+
+					if module.store_code(&self.exec_config, &mut frame.frame_meter)?.is_some() {
+						// New code is in the storage overlay, so its entries can be warmed.
+						let warmth =
+							self.access_list.warm(access_list::CodeLoadItems::with_info_op(
+								*module.code_hash(),
+								StorageOp::Write,
+							));
+						frame.frame_meter.charge_weight_token(
+							RuntimeCosts::AccessListRegistration(warmth.summary()),
+						)?;
+					}
 					code_deposit = module.code_info().deposit();
 
 					let code_hash = *module.code_hash();
@@ -1670,6 +1823,8 @@ where
 		// checkpoint. Nested frames commit or roll back the checkpoint they opened.
 		if is_first_frame {
 			let m = self.access_list.metrics();
+			#[cfg(test)]
+			crate::tests::LastAccessListMetrics::set(Some(m));
 			log::trace!(
 				target: LOG_TARGET,
 				"access list metrics: size={size} cold={cold} hot={hot}",
@@ -1680,9 +1835,8 @@ where
 		} else {
 			self.access_list.rollback_frame();
 		}
-		debug_assert_eq!(
-			self.access_list.frame_depth(),
-			access_list_checkpoints_len,
+		defensive_assert!(
+			self.access_list.frame_depth() == access_list_checkpoints_len,
 			"this frame closed exactly the checkpoint it opened",
 		);
 		log::trace!(target: LOG_TARGET, "frame finished with: {output:?}");
@@ -2086,6 +2240,11 @@ where
 		self.block_number = block_number;
 	}
 
+	#[cfg(test)]
+	pub fn access_list_metrics(&self) -> crate::access_list::AccessListMetrics {
+		self.access_list.metrics()
+	}
+
 	fn block_hash(&self, block_number: U256) -> Option<H256> {
 		let Ok(block_number) = BlockNumberFor::<T>::try_from(block_number) else {
 			return None;
@@ -2190,6 +2349,7 @@ where
 		call_resources: &CallResources<T>,
 		address: H160,
 		input_data: Vec<u8>,
+		call_protections: CallProtections,
 	) -> Result<(), ExecError> {
 		// We reset the return data now, so it is cleared out even if no new frame was executed.
 		// This is for example the case for unknown code hashes or creating the frame fails.
@@ -2214,7 +2374,7 @@ where
 			},
 			value,
 			call_resources,
-			self.is_read_only(),
+			call_protections.inherit(self.top_frame()),
 			&input_data,
 		)? {
 			self.run(executable, input_data)
@@ -2293,6 +2453,24 @@ where
 		<ImmutableDataOf<T>>::insert(T::AddressMapper::to_address(&frame.account_id), &data);
 		Ok(())
 	}
+
+	fn has_system_account(&self, address: &H160) -> bool {
+		System::<T>::account_exists(&account_id_of::<T, E>(address))
+	}
+}
+
+impl<'a, T, E> BuiltinPrecompileExt for Stack<'a, T, E>
+where
+	T: Config,
+	E: Executable<T>,
+{
+	fn warm<A: Access>(&mut self, access: A) -> Summarized<A::Warmth> {
+		self.access_list.warm(access)
+	}
+
+	fn warmth_of<A: Access>(&self, access: A) -> Summarized<A::Warmth> {
+		self.access_list.warmth_of(access)
+	}
 }
 
 impl<'a, T, E> PrecompileWithInfoExt for Stack<'a, T, E>
@@ -2312,6 +2490,9 @@ where
 		// This is for example the case when creating the frame fails.
 		*self.last_frame_output_mut() = Default::default();
 
+		ensure!(!self.is_read_only(), Error::<T>::StateChangeDenied);
+		self.ensure_not_stipend_limited()?;
+
 		let sender = self.top_frame().account_id.clone();
 		let executable = {
 			let executable = match &mut code {
@@ -2325,7 +2506,11 @@ where
 					E::from_evm_init_code(initcode, sender.clone())?
 				},
 				Code::Existing(hash) => {
-					let executable = E::from_storage(*hash, self.frame_meter_mut())?;
+					let executable = Self::load_code(
+						&mut self.access_list,
+						&mut top_frame_mut!(self).frame_meter,
+						access_list::CodeLoadItems::with_info_op(*hash, StorageOp::Write),
+					)?;
 					ensure!(executable.code_info().is_pvm(), <Error<T>>::EvmConstructedFromHash);
 					executable
 				},
@@ -2339,7 +2524,7 @@ where
 				},
 				value,
 				call_resources,
-				self.is_read_only(),
+				CallProtections::none().inherit(self.top_frame()),
 				&input_data,
 			)?
 		};
@@ -2364,38 +2549,37 @@ where
 		dest_addr: &H160,
 		value: U256,
 		input_data: Vec<u8>,
-		allows_reentry: ReentrancyProtection,
-		read_only: bool,
+		call_protections: CallProtections,
 	) -> Result<(), ExecError> {
 		// We reset the return data now, so it is cleared out even if no new frame was executed.
 		// This is for example the case for balance transfers or when creating the frame fails.
 		*self.last_frame_output_mut() = Default::default();
 
+		if !value.is_zero() {
+			ensure!(
+				!call_protections.read_only && !self.is_read_only(),
+				Error::<T>::StateChangeDenied
+			);
+			// Checks the caller's frame, not the callee's, so a `transfer` or `send` still
+			// moves value.
+			self.ensure_not_stipend_limited()?;
+		}
+
 		// Before pushing the new frame: Protect the caller contract against reentrancy attacks.
 		// It is important to do this before calling `allows_reentry` so that a direct recursion
 		// is caught by it.
 
-		if allows_reentry == ReentrancyProtection::Strict {
+		if call_protections.reentrancy == ReentrancyProtection::Strict {
 			self.top_frame_mut().allows_reentry = false;
 		}
 
 		let try_call = || {
-			// Enable read-only access if requested; cannot disable it if already set.
-			let is_read_only = read_only || self.is_read_only();
+			let call_protections = call_protections.inherit(self.top_frame());
 
-			// We can skip the stateful lookup for pre-compiles.
-			let dest = if <AllPrecompiles<T>>::get::<Self>(dest_addr.as_fixed_bytes()).is_some() {
-				T::AddressMapper::to_fallback_account_id(dest_addr)
-			} else {
-				T::AddressMapper::to_account_id(dest_addr)
-			};
+			let dest = account_id_of::<T, E>(dest_addr);
 
 			if !self.allows_reentry(&dest) {
 				return Err(<Error<T>>::ReentranceDenied.into());
-			}
-
-			if allows_reentry == ReentrancyProtection::AllowNext {
-				self.top_frame_mut().allows_reentry = false;
 			}
 
 			// We ignore instantiate frames in our search for a cached contract.
@@ -2421,7 +2605,7 @@ where
 				FrameArgs::Call { dest: dest.clone(), cached_info, delegated_call: None },
 				value,
 				call_resources,
-				is_read_only,
+				call_protections,
 				&input_data,
 			)? {
 				self.run(executable, input_data)
@@ -2432,7 +2616,7 @@ where
 						T::AddressMapper::to_address(&dest),
 						None,
 						false,
-						is_read_only,
+						call_protections.read_only,
 						value,
 						&input_data,
 						Default::default(),
@@ -2447,10 +2631,8 @@ where
 					}) {
 					*self.last_frame_output_mut() = mock_answer.clone();
 					Ok(mock_answer)
-				} else if is_read_only && value.is_zero() {
+				} else if value.is_zero() {
 					Ok(Default::default())
-				} else if is_read_only {
-					Err(Error::<T>::StateChangeDenied.into())
 				} else {
 					let account_id = self.account_id().clone();
 					let frame = top_frame_mut!(self);
@@ -2510,6 +2692,7 @@ where
 		value: Option<Vec<u8>>,
 		take_old: bool,
 	) -> Result<WriteOutcome, DispatchError> {
+		ensure!(!self.is_read_only(), Error::<T>::StateChangeDenied);
 		let account_id = self.account_id().clone();
 		self.with_transient_storage_mut(|transient_storage| {
 			transient_storage.write(&account_id, key, value, take_old)
@@ -2618,7 +2801,11 @@ where
 		crate::Pallet::<T>::convert_native_to_evm(min)
 	}
 
-	fn deposit_event(&mut self, topics: Vec<H256>, data: Vec<u8>) -> Result<(), DispatchError> {
+	fn deposit_event(
+		&mut self,
+		topics: ContractLogTopics,
+		data: Vec<u8>,
+	) -> Result<(), DispatchError> {
 		let contract = T::AddressMapper::to_address(self.account_id());
 		block_storage::capture_frame_log::<T>(&contract, &data, &topics)?;
 
@@ -2627,7 +2814,11 @@ where
 			tracer.log_event(contract, &topics, &data, log_index);
 		});
 
-		Contracts::<Self::T>::deposit_event(Event::ContractEmitted { contract, data, topics });
+		Contracts::<Self::T>::deposit_event(Event::ContractEmitted {
+			contract,
+			data,
+			topics: topics.into_inner(),
+		});
 		Ok(())
 	}
 
@@ -2701,6 +2892,11 @@ where
 		self.top_frame().read_only
 	}
 
+	fn ensure_not_stipend_limited(&self) -> Result<(), DispatchError> {
+		ensure!(!self.top_frame().stipend_limited, Error::<T>::OutOfGas);
+		Ok(())
+	}
+
 	fn is_delegate_call(&self) -> bool {
 		self.top_frame().delegate.is_some()
 	}
@@ -2739,6 +2935,8 @@ where
 
 	fn terminate_caller(&mut self, beneficiary: &H160) -> Result<(), DispatchError> {
 		ensure!(self.top_frame().delegate.is_none(), Error::<T>::PrecompileDelegateDenied);
+		ensure!(!self.is_read_only(), Error::<T>::StateChangeDenied);
+		self.ensure_not_stipend_limited()?;
 		let parent = self.frames_mut().nth(1).ok_or_else(|| Error::<T>::ContractNotFound)?;
 		ensure!(parent.entry_point == ExportedFunction::Call, Error::<T>::TerminatedInConstructor);
 		ensure!(parent.delegate.is_none(), Error::<T>::PrecompileDelegateDenied);
@@ -2774,6 +2972,16 @@ where
 		Ok(())
 	}
 
+	fn burn_from_caller(&mut self, value: U256) -> Result<(), DispatchError> {
+		ensure!(self.top_frame().delegate.is_none(), Error::<T>::PrecompileDelegateDenied);
+		self.ensure_not_stipend_limited()?;
+		let caller = self.caller();
+		let from = caller.account_id()?;
+		let value = BalanceWithDust::<BalanceOf<T>>::from_value::<T>(value)
+			.map_err(|_| Error::<T>::BalanceConversionFailed)?;
+		burn_with_dust::<T>(from, value, BurnKind::Issuance)
+	}
+
 	fn effective_gas_price(&self) -> U256 {
 		self.exec_config
 			.effective_gas_price
@@ -2803,6 +3011,8 @@ where
 		take_old: bool,
 	) -> Result<WriteOutcome, DispatchError> {
 		assert!(self.has_contract_info());
+		ensure!(!self.is_read_only(), Error::<T>::StateChangeDenied);
+		self.ensure_not_stipend_limited()?;
 		let frame = self.top_frame_mut();
 		frame.contract_info.get(&frame.account_id).write(
 			key.into(),
@@ -2810,16 +3020,6 @@ where
 			Some(&mut frame.frame_meter),
 			take_old,
 		)
-	}
-
-	fn touch_storage_access(&mut self, key: &Key, op: StorageOp) -> Warmth {
-		let address = self.address();
-		self.access_list.touch(AccessEntry { address, slot: key.into() }, op)
-	}
-
-	fn peek_storage_access(&self, key: &Key) -> Warmth {
-		let address = self.address();
-		self.access_list.peek(&AccessEntry { address, slot: key.into() })
 	}
 
 	fn charge_storage(&mut self, diff: &Diff) -> DispatchResult {
@@ -2831,6 +3031,16 @@ where
 /// Returns true if the address has a precompile contract, else false.
 pub fn is_precompile<T: Config, E: Executable<T>>(address: &H160) -> bool {
 	<AllPrecompiles<T>>::get::<Stack<'_, T, E>>(address.as_fixed_bytes()).is_some()
+}
+
+/// Returns the account id of `address`.
+fn account_id_of<T: Config, E: Executable<T>>(address: &H160) -> T::AccountId {
+	// We can skip the stateful lookup for pre-compiles.
+	if is_precompile::<T, E>(address) {
+		T::AddressMapper::to_fallback_account_id(address)
+	} else {
+		T::AddressMapper::to_account_id(address)
+	}
 }
 
 /// Runs the teardown of a terminated contract at the end of the call stack.
