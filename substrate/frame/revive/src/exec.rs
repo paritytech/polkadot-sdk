@@ -772,12 +772,11 @@ struct Frame<T: Config> {
 	/// their account.
 	contracts_created: BTreeMap<T::AccountId, CreatedAccount>,
 	/// The accounts whose existential deposit the origin paid in this frame, see
-	/// [`Stack::transfer`]. This includes the callees of value calls made by this frame, see
-	/// [`Stack::new_frame`].
+	/// [`Stack::transfer`]. This includes the account of the frame itself if its own value
+	/// transfer paid it.
 	///
 	/// Like [`Self::contracts_created`], it passes to the caller's frame when this frame
-	/// succeeds and is dropped when it reverts, together with the meter that charged the
-	/// existential deposits.
+	/// succeeds and is dropped when it reverts, together with the payments it records.
 	ed_paid_by_origin: BTreeSet<T::AccountId>,
 	/// The set of contracts that are registered for destruction at the end of this call stack.
 	contracts_to_be_destroyed: BTreeMap<T::AccountId, T::AccountId>,
@@ -1010,7 +1009,7 @@ where
 					&origin,
 					&dest,
 					value,
-					transaction_meter,
+					Some(transaction_meter),
 					exec_config,
 					true,
 				)
@@ -1137,7 +1136,6 @@ where
 			args,
 			value,
 			transaction_meter,
-			None,
 			&CallResources::NoLimits,
 			CallProtections::none(),
 			true,
@@ -1249,28 +1247,15 @@ where
 	/// This does not take `self` because when constructing the first frame `self` is
 	/// not initialized, yet.
 	///
-	/// `caller_pays_ed` is `Some` for a frame that another frame calls: the origin, the account
-	/// of the calling frame and the [`Frame::ed_paid_by_origin`] of the calling frame, whose
-	/// meter is `meter`. A call with value into an account that [`Self::needs_ed_from_origin`]
-	/// then gets its existential deposit (ED) here, before the new frame exists, if the calling
-	/// account can spend the value once the ED is paid: the origin pays it, `meter` is charged
-	/// for it and the calling frame records it. The value transfer of the new frame then finds
-	/// the ED in place and moves only the value. If the new frame reverts, the ED stays on the
-	/// account, the charge stays on the calling frame and so does the record. They go away only
-	/// if the calling frame reverts as well.
-	///
-	/// If the calling account cannot spend the value, no ED is paid here, and the value transfer
-	/// of the new frame fails as it does for any account. That includes a calling account that
-	/// is also the account paying the ED and cannot spend the value once it paid it: the payment
-	/// is rolled back.
-	///
-	/// The first frame and a frame that runs a constructor pay the ED in their own value
-	/// transfer, see [`Self::transfer`]. It is rolled back if that frame reverts.
+	/// `meter` is the meter of the calling frame, or the transaction meter if `origin_is_caller`
+	/// is set, which it is for the first frame only. For a frame that another frame calls with
+	/// value, `meter` is charged for the existential deposit (ED) of the account the frame runs on
+	/// before the meter of the new frame is created from it, see
+	/// [`Self::ed_is_charged_to_caller`].
 	fn new_frame<S: State>(
 		frame_args: FrameArgs<T, E>,
 		value_transferred: U256,
 		meter: &mut ResourceMeter<T, S>,
-		caller_pays_ed: Option<(&Origin<T>, &T::AccountId, &mut BTreeSet<T::AccountId>)>,
 		call_resources: &CallResources<T>,
 		call_protections: CallProtections,
 		origin_is_caller: bool,
@@ -1422,31 +1407,23 @@ where
 			})
 			.unwrap_or(address);
 
-		if let Some((origin, caller, ed_paid_by_origin)) = caller_pays_ed &&
-			entry_point == ExportedFunction::Call &&
-			delegate.is_none() &&
-			!value_transferred.is_zero() &&
-			Self::needs_ed_from_origin(&account_id) &&
-			let Ok(value) = BalanceWithDust::<BalanceOf<T>>::from_value::<T>(value_transferred) &&
-			Self::can_spend(caller, value)
-		{
-			let ed = <T as Config>::Currency::minimum_balance();
-			let paid = with_transaction(|| -> TransactionOutcome<Result<bool, DispatchError>> {
-				if let Err(err) = Self::pay_ed(origin, &account_id, exec_config) {
-					return TransactionOutcome::Rollback(Err(err));
-				}
-				if !Self::can_spend(caller, value) {
-					return TransactionOutcome::Rollback(Ok(false));
-				}
-				match meter.charge_deposit(&StorageDeposit::Charge(ed)) {
-					Ok(()) => TransactionOutcome::Commit(Ok(true)),
-					Err(err) => TransactionOutcome::Rollback(Err(err)),
-				}
-			})?;
-			if paid {
-				ed_paid_by_origin.insert(account_id.clone());
-			}
+		let ed_charged_to_caller = !origin_is_caller &&
+			Self::ed_is_charged_to_caller(
+				entry_point,
+				delegate.is_some(),
+				value_transferred,
+				&account_id,
+			);
+		if ed_charged_to_caller {
+			meter.charge_deposit(&StorageDeposit::Charge(
+				<T as Config>::Currency::minimum_balance(),
+			))?;
 		}
+		let frame_meter = meter.new_nested(call_resources).inspect_err(|_| {
+			if ed_charged_to_caller {
+				Self::refund_ed_to_caller(meter);
+			}
+		})?;
 
 		let frame = Frame {
 			delegate,
@@ -1455,7 +1432,7 @@ where
 			account_id,
 			entry_point,
 			code_address,
-			frame_meter: meter.new_nested(call_resources)?,
+			frame_meter,
 			allows_reentry: true,
 			read_only: call_protections.read_only,
 			stipend_limited: call_protections.stipend_limited,
@@ -1508,12 +1485,10 @@ where
 			);
 		}
 
-		let caller = top_frame_mut!(self);
 		if let Some((frame, executable)) = Self::new_frame(
 			frame_args,
 			value_transferred,
-			&mut caller.frame_meter,
-			Some((&self.origin, &caller.account_id, &mut caller.ed_paid_by_origin)),
+			&mut top_frame_mut!(self).frame_meter,
 			call_resources,
 			call_protections,
 			false,
@@ -1530,11 +1505,12 @@ where
 				}) {
 				return Err(Error::<T>::DuplicateContract.into());
 			}
-			if executable.is_pvm() {
-				crate::vm::pvm::reset_caller_cache().map_err(|err| {
-					log::error!(target: LOG_TARGET, "failed to reset the interpreter cache: {err}");
-					Error::<T>::ExecutionFailed
-				})?;
+			if executable.is_pvm() &&
+				let Err(err) = crate::vm::pvm::reset_caller_cache()
+			{
+				log::error!(target: LOG_TARGET, "failed to reset the interpreter cache: {err}");
+				Self::refund_ed_charged_for(&frame, &mut top_frame_mut!(self).frame_meter);
+				return Err(Error::<T>::ExecutionFailed.into());
 			}
 			self.frames.try_push(frame).map_err(|_| Error::<T>::MaxCallDepthReached)?;
 			Ok(Some(executable))
@@ -1680,13 +1656,14 @@ where
 			// Every non delegate call or instantiate also optionally transfers the balance.
 			// If it is a delegate call, then we've already transferred tokens in the
 			// last non-delegate frame.
+			let ed_charged_to_caller = !is_first_frame && entry_point == ExportedFunction::Call;
 			if frame.delegate.is_none() &&
 				Self::transfer_from_origin(
 					&self.origin,
 					&caller,
 					account_id,
 					frame.value_transferred,
-					&mut frame.frame_meter,
+					(!ed_charged_to_caller).then_some(&mut frame.frame_meter),
 					self.exec_config,
 					is_first_frame && entry_point == ExportedFunction::Call,
 				)? {
@@ -1957,6 +1934,7 @@ where
 
 			// Only weight counter changes are persisted in case of a failure.
 			if !persist {
+				Self::refund_ed_charged_for(&frame, &mut prev.frame_meter);
 				prev.frame_meter.absorb_weight_meter_only(frame.frame_meter);
 				return;
 			}
@@ -2044,26 +2022,28 @@ where
 	/// not provide the ED or transferring `value` from `from` to `to` fails.
 	///
 	/// The ED is paid by [`Self::pay_ed`]. It is metered on `meter` as a storage deposit, after
-	/// the transfer succeeded. A value call into a contract has its ED paid before the callee's
-	/// frame is created if the caller can spend the value, see [`Self::new_frame`], so this finds
-	/// it in place. If the caller cannot spend the value, no ED is paid and the transfer fails.
+	/// the transfer succeeded. `meter` is `None` for the value transfer of a frame that another
+	/// frame calls: [`Self::new_frame`] charged the calling frame for the ED already, see
+	/// [`Self::ed_is_charged_to_caller`]. The transfer runs in the storage transaction of that
+	/// frame, so the ED is paid only if the frame completes.
 	///
 	/// If `charge_top_up_weight` is set, the weight of paying the ED
 	/// ([`RuntimeCosts::ExistentialDepositTopUp`]) is charged on `meter` before the ED is paid.
 	/// A first frame that calls sets it, and so does the termination of a contract for the
 	/// balance it sends right away: no other weight they pay covers the ED. Instantiation weights
 	/// contain the ED, and so does `seal_terminate_logic` for the balance sent at the end of the
-	/// call stack. If the charge fails, nothing is paid and nothing is transferred.
+	/// call stack. If the charge fails, nothing is paid and nothing is transferred. A value call
+	/// from a frame pays this weight before the call, see [`Ext::transfer_needs_ed`].
 	///
 	/// Returns whether the origin paid the ED of `to`. The caller records it in
-	/// [`Frame::ed_paid_by_origin`] when `meter` is the meter of a frame.
+	/// [`Frame::ed_paid_by_origin`] when the transfer is made by or for a frame.
 	fn transfer<S: State>(
 		origin: &Origin<T>,
 		from: &T::AccountId,
 		to: &T::AccountId,
 		value: U256,
 		preservation: Preservation,
-		meter: &mut ResourceMeter<T, S>,
+		mut meter: Option<&mut ResourceMeter<T, S>>,
 		exec_config: &ExecConfig<T>,
 		charge_top_up_weight: bool,
 	) -> Result<bool, DispatchError> {
@@ -2077,7 +2057,7 @@ where
 			return transfer_with_dust::<T>(from, to, value, preservation).map(|()| false);
 		}
 
-		if charge_top_up_weight {
+		if charge_top_up_weight && let Some(meter) = meter.as_deref_mut() {
 			let (_, dust) = value.deconstruct();
 			meter.charge_weight_token(RuntimeCosts::ExistentialDepositTopUp { dust: dust != 0 })?;
 		}
@@ -2086,8 +2066,9 @@ where
 		with_transaction(|| -> TransactionOutcome<Result<bool, DispatchError>> {
 			match Self::pay_ed(origin, to, exec_config)
 				.and_then(|()| transfer_with_dust::<T>(from, to, value, preservation))
-				.and_then(|()| meter.charge_deposit(&StorageDeposit::Charge(ed)))
-			{
+				.and_then(|()| {
+					meter.map_or(Ok(()), |meter| meter.charge_deposit(&StorageDeposit::Charge(ed)))
+				}) {
 				Ok(()) => TransactionOutcome::Commit(Ok(true)),
 				Err(err) => TransactionOutcome::Rollback(Err(err)),
 			}
@@ -2104,8 +2085,8 @@ where
 	/// native currency) needs no ED from the origin. A transfer to it has to reach the ED by
 	/// itself.
 	///
-	/// The ED top-up in [`Self::transfer`] and [`Self::new_frame`] and the weight of a value
-	/// transfer (see [`Ext::transfer_needs_ed`]) all decide by this.
+	/// The ED top-up in [`Self::transfer`], the charge in [`Self::ed_is_charged_to_caller`] and the
+	/// weight of a value transfer (see [`Ext::transfer_needs_ed`]) all decide by this.
 	fn needs_ed_from_origin(to: &T::AccountId) -> bool {
 		if T::Currency::balance(to) >= <T as Config>::Currency::minimum_balance() {
 			return false;
@@ -2114,9 +2095,50 @@ where
 		account.providers > 0 || account.sufficients == 0
 	}
 
-	/// Returns whether `account` can spend `value` and keep its existential deposit.
-	fn can_spend(account: &T::AccountId, value: BalanceWithDust<BalanceOf<T>>) -> bool {
-		AccountInfo::<T>::balance_of(AccountIdOrAddress::AccountId(account.clone())) >= value
+	/// Returns whether [`Self::new_frame`] charges the calling frame for the existential deposit
+	/// (ED) of `account`, the account of a frame that another frame calls.
+	///
+	/// It does for a call with value that is not a delegate call, into an account that
+	/// [`Self::needs_ed_from_origin`]. The value transfer of the new frame pays the ED, see
+	/// [`Self::transfer`], but the deposit limit of the new frame cannot be relied on to cover
+	/// it: a call with only the stipend has a deposit limit of zero. The charge is made before the
+	/// meter of the new frame is created, so that the limits of the new frame leave room for it.
+	///
+	/// If the new frame does not complete, its storage changes are rolled back, which includes
+	/// the payment of the ED, and the calling frame is refunded the charge, see
+	/// [`Self::refund_ed_charged_for`]. Storage is as it was when the charge was made, so this
+	/// returns the same then.
+	fn ed_is_charged_to_caller(
+		entry_point: ExportedFunction,
+		is_delegate_call: bool,
+		value: U256,
+		account: &T::AccountId,
+	) -> bool {
+		entry_point == ExportedFunction::Call &&
+			!is_delegate_call &&
+			!value.is_zero() &&
+			Self::needs_ed_from_origin(account)
+	}
+
+	/// Refunds the charge for the existential deposit (ED) that [`Self::new_frame`] made on
+	/// `meter`, the meter of the calling frame, for `frame` if it made one. `frame` does not
+	/// complete, and its storage changes are rolled back already.
+	fn refund_ed_charged_for<S: State>(frame: &Frame<T>, meter: &mut ResourceMeter<T, S>) {
+		if Self::ed_is_charged_to_caller(
+			frame.entry_point,
+			frame.delegate.is_some(),
+			frame.value_transferred,
+			&frame.account_id,
+		) {
+			Self::refund_ed_to_caller(meter);
+		}
+	}
+
+	/// Refunds `meter` the charge for an existential deposit that [`Self::new_frame`] made on it.
+	fn refund_ed_to_caller<S: State>(meter: &mut ResourceMeter<T, S>) {
+		let refunded = meter
+			.charge_deposit(&StorageDeposit::Refund(<T as Config>::Currency::minimum_balance()));
+		defensive_assert!(refunded.is_ok(), "a refund only raises the resources left");
 	}
 
 	/// Pays the existential deposit (ED) of `to` for `origin`.
@@ -2151,7 +2173,7 @@ where
 		from: &Origin<T>,
 		to: &T::AccountId,
 		value: U256,
-		meter: &mut ResourceMeter<T, S>,
+		meter: Option<&mut ResourceMeter<T, S>>,
 		exec_config: &ExecConfig<T>,
 		charge_top_up_weight: bool,
 	) -> Result<bool, ExecError> {
@@ -2245,7 +2267,7 @@ where
 					beneficiary,
 					balance,
 					Preservation::Preserve,
-					transaction_meter,
+					Some(&mut *transaction_meter),
 					exec_config,
 					false,
 				)
@@ -2603,7 +2625,7 @@ where
 			&beneficiary,
 			<Contracts<T>>::evm_balance(&contract_address),
 			Preservation::Preserve,
-			&mut frame.frame_meter,
+			Some(&mut frame.frame_meter),
 			self.exec_config,
 			true,
 		)? {
@@ -2836,7 +2858,7 @@ where
 						&Origin::from_account_id(account_id),
 						&dest,
 						value,
-						&mut frame.frame_meter,
+						Some(&mut frame.frame_meter),
 						self.exec_config,
 						false,
 					)
@@ -3163,7 +3185,7 @@ where
 			&beneficiary,
 			<Contracts<T>>::evm_balance(&contract_address),
 			Preservation::Preserve,
-			&mut frame.frame_meter,
+			Some(&mut frame.frame_meter),
 			&self.exec_config,
 			true,
 		)? {

@@ -74,7 +74,7 @@ use frame_support::{
 };
 use pallet_revive_fixtures::{
 	AccountHolder, AccountHolderFactory, Burn, ConstructorCalls, ConstructorCallsFactory,
-	FixtureType, Terminate, compile_module_with_type,
+	FixtureType, StipendSender, Terminate, compile_module_with_type,
 };
 use pallet_revive_uapi::{SYSTEM_PRECOMPILE_ADDR, precompiles::system::ISystem};
 use pretty_assertions::assert_eq;
@@ -1694,41 +1694,326 @@ fn die(beneficiary: &H160) -> Vec<u8> {
 	AccountHolder::dieCall { beneficiary: beneficiary.0.into() }.abi_encode()
 }
 
-/// A value call into a contract without native balance has the ED paid before the callee runs,
-/// and charged to the calling frame. If the callee reverts, the value goes back to the caller,
-/// and the ED stays on the account, charged to the origin. The contract cannot spend it.
-#[test_case(FixtureType::Solc)]
-#[test_case(FixtureType::Resolc)]
-fn ed_stays_on_the_account_of_a_callee_that_reverts(fixture_type: FixtureType) {
+/// The kinds of account a contract sends value to in the tests below. None of them holds native
+/// currency.
+#[derive(Clone, Copy, Debug)]
+enum Callee {
+	/// A contract.
+	Contract,
+	/// An account delegated to a contract (EIP-7702). The account does not exist.
+	DelegatedEoa,
+	/// A pre-compile with a contract info that was never called. Its account does not exist.
+	Precompile,
+}
+
+/// An account of a [`Callee`] kind, with the call data of a call it reverts and of a call it
+/// takes value with.
+struct ValueCallee {
+	addr: H160,
+	account: AccountId32,
+	reverts: Vec<u8>,
+	takes_value: Vec<u8>,
+}
+
+impl Callee {
+	/// Sets up an account of this kind. `code` is the code of `AccountHolder`, see
+	/// [`holder_code`]. The account the EOA delegates to is a contract without native balance.
+	fn set_up(self, code: Code) -> ValueCallee {
+		let reject = AccountHolder::rejectCall {}.abi_encode();
+		match self {
+			Self::Contract => {
+				let Contract { addr, account_id } = deploy_without_native_balance(code);
+				ValueCallee { addr, account: account_id, reverts: reject, takes_value: vec![] }
+			},
+			Self::DelegatedEoa => {
+				let Contract { addr: target, .. } = deploy_without_native_balance(code);
+				let addr = H160::repeat_byte(0x42);
+				assert_ok!(AccountInfo::<Test>::set_delegation(&addr, Some(target), &ALICE));
+				ValueCallee {
+					addr,
+					account: account_of(&addr),
+					reverts: reject,
+					takes_value: vec![],
+				}
+			},
+			Self::Precompile => {
+				let addr = H160(WithInfo::<Test>::MATCHER.base_address());
+				ValueCallee {
+					addr,
+					account: account_of(&addr),
+					reverts: b"not a call the pre-compile knows".to_vec(),
+					takes_value: IWithInfo::dummyCall {}.abi_encode(),
+				}
+			},
+		}
+	}
+}
+
+/// What a value call into a callee that reverts leaves behind: nothing. The callee gets neither
+/// the value nor an ED, the origin pays nothing, and no references or storage deposit remain. A
+/// later value call into the same account pays the ED once.
+#[test_matrix(
+	[FixtureType::Solc, FixtureType::Resolc],
+	[Callee::Contract, Callee::DelegatedEoa, Callee::Precompile]
+)]
+fn value_call_into_a_callee_that_reverts_pays_no_ed(fixture_type: FixtureType, callee: Callee) {
 	const VALUE: u128 = 7;
 	ext(ED).execute_with(|| {
 		fund_accounts();
 		let code = holder_code(fixture_type);
 		let Contract { addr: factory, account_id: factory_account } =
 			deploy_factory(fixture_type, 1_000);
-		let Contract { addr, account_id: account } = deploy_without_native_balance(code);
+		let ValueCallee { addr, account, reverts, takes_value } = callee.set_up(code);
+		let refs_before = refs(&account);
 		let issuance_before = issuance();
 		let alice_before = get_balance(&ALICE);
 		let factory_before = get_balance(&factory_account);
 
-		let reject = AccountHolder::rejectCall {}.abi_encode();
-		let result =
-			builder::bare_call(factory).data(run(vec![step(addr.0, VALUE, reject)])).build();
+		let result = builder::bare_call(factory)
+			.data(run(vec![step(addr.0, VALUE, reverts)]))
+			.build();
 
 		assert_eq!(steps_succeeded(&result.result.unwrap()), vec![false], "the callee reverts");
-		assert_eq!(Balances::free_balance(&account), ED, "the ED stays on the account");
-		assert_eq!(evm_balance(&addr), 0, "the contract cannot spend the ED");
-		assert!(ed_transferred(&ALICE, &account), "the ED comes from the origin");
+		assert_eq!(Balances::total_balance(&account), 0, "the callee holds nothing");
+		assert!(!ed_transferred(&ALICE, &account), "the origin pays no ED");
+		assert_eq!(get_balance(&ALICE), alice_before);
+		assert_eq!(result.storage_deposit, StorageDeposit::Charge(0));
+		assert_eq!(get_balance(&factory_account), factory_before, "the value went back");
+		assert_eq!(refs(&account), refs_before);
+		assert_eq!(issuance(), issuance_before);
+
+		let result = builder::bare_call(factory)
+			.data(run(vec![step(addr.0, VALUE, takes_value)]))
+			.build();
+
+		assert_eq!(steps_succeeded(&result.result.unwrap()), vec![true]);
+		assert_eq!(Balances::free_balance(&account), ED + VALUE);
+		assert_eq!(evm_balance(&addr), VALUE);
 		assert_eq!(alice_before - get_balance(&ALICE), ED, "the origin paid one ED");
 		assert_eq!(result.storage_deposit, StorageDeposit::Charge(ED));
-		assert_eq!(get_balance(&factory_account), factory_before, "the value went back");
-		assert_eq!(refs(&account), Refs { providers: 2, consumers: 1, sufficients: 1 });
 		assert_eq!(issuance(), issuance_before);
 	});
 }
 
+/// A value call into a callee that reverts pays no ED, and a value call into the same account
+/// later in the same transaction pays it once.
+#[test_matrix(
+	[FixtureType::Solc, FixtureType::Resolc],
+	[Callee::Contract, Callee::DelegatedEoa, Callee::Precompile]
+)]
+fn callee_that_reverts_and_then_takes_value_gets_one_ed(fixture_type: FixtureType, callee: Callee) {
+	const VALUE: u128 = 7;
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let code = holder_code(fixture_type);
+		let Contract { addr: factory, account_id: factory_account } =
+			deploy_factory(fixture_type, 1_000);
+		let ValueCallee { addr, account, reverts, takes_value } = callee.set_up(code);
+		let issuance_before = issuance();
+		let alice_before = get_balance(&ALICE);
+		let factory_before = get_balance(&factory_account);
+
+		let steps = vec![step(addr.0, VALUE, reverts), step(addr.0, VALUE, takes_value)];
+		let result = builder::bare_call(factory).data(run(steps)).build();
+
+		assert_eq!(steps_succeeded(&result.result.unwrap()), vec![false, true]);
+		assert_eq!(Balances::free_balance(&account), ED + VALUE);
+		assert_eq!(alice_before - get_balance(&ALICE), ED, "the origin paid one ED");
+		assert_eq!(result.storage_deposit, StorageDeposit::Charge(ED));
+		assert_eq!(factory_before - get_balance(&factory_account), VALUE);
+		assert_eq!(issuance(), issuance_before);
+	});
+}
+
+/// A value call whose callee takes the value and whose calling frame then reverts leaves
+/// nothing behind either.
+#[test_matrix(
+	[FixtureType::Solc, FixtureType::Resolc],
+	[Callee::Contract, Callee::DelegatedEoa, Callee::Precompile]
+)]
+fn value_call_whose_caller_reverts_pays_no_ed(fixture_type: FixtureType, callee: Callee) {
+	const VALUE: u128 = 7;
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let code = holder_code(fixture_type);
+		let Contract { addr: factory, account_id: factory_account } =
+			deploy_factory(fixture_type, 1_000);
+		let ValueCallee { addr, account, takes_value, .. } = callee.set_up(code);
+		let refs_before = refs(&account);
+		let issuance_before = issuance();
+		let alice_before = get_balance(&ALICE);
+		let factory_before = get_balance(&factory_account);
+
+		let send_and_revert = AccountHolderFactory::runAndRevertCall {
+			steps: vec![step(addr.0, VALUE, takes_value)],
+		};
+		let result = builder::bare_call(factory)
+			.data(run(vec![step(factory.0, 0, send_and_revert.abi_encode())]))
+			.build();
+
+		assert_eq!(steps_succeeded(&result.result.unwrap()), vec![false], "the caller reverts");
+		assert_eq!(Balances::total_balance(&account), 0, "the callee holds nothing");
+		assert!(!ed_transferred(&ALICE, &account), "the origin pays no ED");
+		assert_eq!(get_balance(&ALICE), alice_before);
+		assert_eq!(result.storage_deposit, StorageDeposit::Charge(0));
+		assert_eq!(get_balance(&factory_account), factory_before);
+		assert_eq!(refs(&account), refs_before);
+		assert_eq!(issuance(), issuance_before);
+	});
+}
+
+/// A value call with only the stipend (Solidity's `transfer`) into an account without native
+/// balance succeeds, although the deposit limit of the callee is zero: the calling frame is
+/// charged for the ED. `eth` runs the call in an Ethereum transaction, which pays the ED out of
+/// its prepaid fee.
+#[test_matrix(
+	[FixtureType::Solc, FixtureType::Resolc],
+	[Callee::Contract, Callee::DelegatedEoa],
+	[false, true]
+)]
+fn stipend_value_call_pays_the_ed_of_the_callee(
+	fixture_type: FixtureType,
+	callee: Callee,
+	eth: bool,
+) {
+	const VALUE: u128 = 7;
+	let (sender_code, _) = compile_module_with_type("StipendSender", fixture_type).unwrap();
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let code = holder_code(fixture_type);
+		let ValueCallee { addr, account, .. } = callee.set_up(code);
+		let Contract { addr: sender, account_id: sender_account } =
+			builder::bare_instantiate(Code::Upload(sender_code))
+				.constructor_data(
+					StipendSender::constructorCall { _receiver: addr.0.into() }.abi_encode(),
+				)
+				.build_and_unwrap_contract();
+		assert_ok!(Balances::transfer_allow_death(
+			RuntimeOrigin::signed(CHARLIE),
+			sender_account.clone(),
+			ED
+		));
+		<Test as Config>::FeeInfo::deposit_txfee(<Test as Config>::Currency::issue(1_000_000_000));
+		let issuance_before = issuance();
+		let alice_before = get_balance(&ALICE);
+		let txfee_before = <Test as Config>::FeeInfo::remaining_txfee();
+		let data = StipendSender::transferToReceiverCall {}.abi_encode();
+
+		let result = if eth {
+			eth_value_call(sender, data, VALUE, WEIGHT_LIMIT)
+		} else {
+			builder::bare_call(sender).data(data).native_value(VALUE).build()
+		};
+
+		assert!(!result.result.unwrap().did_revert());
+		assert_eq!(Balances::free_balance(&account), ED + VALUE);
+		assert_eq!(Balances::free_balance(&sender_account), ED);
+		assert_eq!(result.storage_deposit, StorageDeposit::Charge(ED));
+		let ed_from_fee = txfee_before - <Test as Config>::FeeInfo::remaining_txfee();
+		assert_eq!(alice_before - get_balance(&ALICE), VALUE + if eth { 0 } else { ED });
+		assert_eq!(ed_from_fee, if eth { ED } else { 0 });
+		assert_eq!(issuance(), issuance_before);
+	});
+}
+
+/// In an Ethereum transaction, a value call into a callee that reverts takes nothing out of the
+/// prepaid fee. The gas the transaction consumes is that of its weight alone. The ED counts
+/// toward the deposit the transaction needs while the callee runs.
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn ethereum_value_call_into_a_callee_that_reverts_takes_nothing_from_the_fee(
+	fixture_type: FixtureType,
+) {
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let code = holder_code(fixture_type);
+		let Contract { addr: factory, .. } = deploy_factory(fixture_type, 1_000);
+		let ValueCallee { addr, account, reverts, .. } = Callee::Contract.set_up(code);
+		<Test as Config>::FeeInfo::deposit_txfee(<Test as Config>::Currency::issue(1_000_000_000));
+		let issuance_before = issuance();
+		let txfee_before = <Test as Config>::FeeInfo::remaining_txfee();
+
+		let result = eth_value_call(factory, run(vec![step(addr.0, 7, reverts)]), 0, WEIGHT_LIMIT);
+
+		assert_eq!(steps_succeeded(&result.result.unwrap()), vec![false]);
+		assert_eq!(<Test as Config>::FeeInfo::remaining_txfee(), txfee_before);
+		assert_eq!(Balances::total_balance(&account), 0);
+		assert_eq!(result.storage_deposit, StorageDeposit::Charge(0));
+		assert_eq!(result.max_storage_deposit, StorageDeposit::Charge(ED));
+		let weight_gas = EthTxInfo::<Test>::new(0, Weight::zero())
+			.gas_consumption(&result.weight_consumed, &StorageDeposit::Charge(0))
+			.to_ethereum_gas()
+			.unwrap();
+		assert_eq!(result.gas_consumed, weight_gas);
+		assert_eq!(issuance(), issuance_before);
+	});
+}
+
+/// The limits a dry run reports for a value call suffice for the call, whether its callee
+/// reverts or takes the value. The deposit a dry run reports includes the ED in both cases: the
+/// calling frame is charged for it while the callee runs. `eth` runs the call in an Ethereum
+/// transaction with the gas the dry run estimates. A Substrate transaction runs once with each
+/// limit of the dry run, and the other limit as in the dry run.
+#[test_matrix([FixtureType::Solc, FixtureType::Resolc], [false, true], [false, true])]
+fn dry_run_covers_a_value_call_whose_callee_reverts_or_takes_it(
+	fixture_type: FixtureType,
+	callee_reverts: bool,
+	eth: bool,
+) {
+	const VALUE: u128 = 7;
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let code = holder_code(fixture_type);
+		let Contract { addr: factory, .. } = deploy_factory(fixture_type, 1_000);
+		let ValueCallee { addr, account, reverts, takes_value } = Callee::Contract.set_up(code);
+		let data =
+			run(vec![step(addr.0, VALUE, if callee_reverts { reverts } else { takes_value })]);
+
+		if eth {
+			let tx = GenericTransaction {
+				from: Some(ALICE_ADDR),
+				to: Some(factory),
+				input: data.into(),
+				..Default::default()
+			};
+			let dry_run = without_commit(|| {
+				Pallet::<Test>::dry_run_eth_transact(tx.clone(), None, true, None)
+			})
+			.unwrap();
+			assert_ok!(dispatch_eth_transaction(GenericTransaction {
+				gas: Some(dry_run.eth_gas),
+				..tx
+			}));
+		} else {
+			let call = |weight_limit, deposit_limit| {
+				builder::bare_call(factory)
+					.data(data.clone())
+					.transaction_limits(TransactionLimits::WeightAndDeposit {
+						weight_limit,
+						deposit_limit,
+					})
+					.build()
+			};
+			let dry_run = without_commit(|| call(WEIGHT_LIMIT, <BalanceOf<Test>>::MAX));
+			assert_eq!(dry_run.max_storage_deposit, StorageDeposit::Charge(ED));
+			let with_weight_required =
+				without_commit(|| call(dry_run.weight_required, <BalanceOf<Test>>::MAX));
+			assert_eq!(
+				steps_succeeded(&with_weight_required.result.unwrap()),
+				vec![!callee_reverts]
+			);
+			let result = call(WEIGHT_LIMIT, dry_run.max_storage_deposit.charge_or_zero());
+			assert_eq!(steps_succeeded(&result.result.unwrap()), vec![!callee_reverts]);
+		}
+
+		let expected = if callee_reverts { 0 } else { ED + VALUE };
+		assert_eq!(Balances::total_balance(&account), expected);
+	});
+}
+
 /// A value call that the caller cannot cover fails, and the origin pays no ED for the callee: a
-/// factory without native balance calls a contract without native balance with value.
+/// factory without native balance calls a contract without native balance with value. The ED is
+/// paid together with the value, and neither moves.
 #[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
 fn value_call_the_caller_cannot_cover_pays_no_ed(fixture_type: FixtureType) {
@@ -1759,7 +2044,8 @@ fn value_call_the_caller_cannot_cover_pays_no_ed(fixture_type: FixtureType) {
 /// A value call from an account that also pays the ED of the callee pays no ED if the account
 /// cannot spend the value once it paid the ED, and the call fails: ALICE, delegated to the
 /// factory, is the origin of a call to herself whose code sends value to a contract without
-/// native balance. ALICE can spend the value, and the ED, but not both.
+/// native balance. ALICE can spend the value, and the ED, but not both. The ED is paid together
+/// with the value, and neither moves.
 #[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
 fn value_call_of_the_account_that_pays_the_ed_checks_the_value_after_the_ed(
@@ -2419,14 +2705,16 @@ fn value_transfer_without_weight_for_paying_the_ed_creates_no_account() {
 	});
 }
 
-/// Calls `to` with `value` in an Ethereum transaction whose call has `weight_limit`, as
-/// `eth_call` does. The gas limit covers any deposit, which comes out of the prepaid fee.
+/// Calls `to` with `data` and `value` in an Ethereum transaction whose call has `weight_limit`,
+/// as `eth_call` does. The gas limit covers any deposit, which comes out of the prepaid fee.
 fn eth_value_call(
 	to: H160,
+	data: Vec<u8>,
 	value: u128,
 	weight_limit: Weight,
 ) -> ContractResult<ExecReturnValue, BalanceOf<Test>> {
 	builder::bare_call(to)
+		.data(data)
 		.native_value(value)
 		.transaction_limits(TransactionLimits::EthereumGas {
 			eth_gas_limit: u64::MAX.into(),
@@ -2456,7 +2744,7 @@ fn ethereum_value_call_to_a_contract_without_the_ed_is_charged_the_weight_of_pay
 		let Contract { addr, account_id: account } = deploy_without_native_balance(code);
 		<Test as Config>::FeeInfo::deposit_txfee(<Test as Config>::Currency::issue(1_000_000_000));
 		let call = || {
-			let result = eth_value_call(addr, VALUE, WEIGHT_LIMIT);
+			let result = eth_value_call(addr, vec![], VALUE, WEIGHT_LIMIT);
 			assert!(!result.result.unwrap().did_revert());
 			result.weight_consumed
 		};
@@ -2516,14 +2804,14 @@ fn ethereum_value_call_without_weight_for_paying_the_ed_pays_nothing(fixture_typ
 		};
 		let weight_limit = without_commit(|| {
 			fund();
-			eth_value_call(addr, VALUE, WEIGHT_LIMIT).weight_required
+			eth_value_call(addr, vec![], VALUE, WEIGHT_LIMIT).weight_required
 		});
 		assert!(weight_limit.ref_time() < WEIGHT_LIMIT.ref_time());
 		let issuance_before = issuance();
 		let alice_before = get_balance(&ALICE);
 		let txfee_before = <Test as Config>::FeeInfo::remaining_txfee();
 
-		let result = eth_value_call(addr, VALUE, weight_limit);
+		let result = eth_value_call(addr, vec![], VALUE, weight_limit);
 
 		assert_err!(result.result, Error::<Test>::OutOfGas);
 		assert_eq!(<Test as Config>::FeeInfo::remaining_txfee(), txfee_before);
@@ -2533,7 +2821,7 @@ fn ethereum_value_call_without_weight_for_paying_the_ed_pays_nothing(fixture_typ
 		assert_eq!(issuance(), issuance_before);
 
 		fund();
-		assert!(!eth_value_call(addr, VALUE, weight_limit).result.unwrap().did_revert());
+		assert!(!eth_value_call(addr, vec![], VALUE, weight_limit).result.unwrap().did_revert());
 		assert_eq!(evm_balance(&addr), VALUE);
 	});
 }

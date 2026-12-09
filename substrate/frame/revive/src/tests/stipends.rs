@@ -179,10 +179,10 @@ fn evm_call_stipends_work_for_send_zero(run_call: fn(H160, Vec<u8>, U256) -> Exe
 }
 
 /// A `transfer` gives its receiver no gas but the stipend, and here the existential deposit (ED)
-/// is worth far more than the stipend's gas. The frame that makes the `transfer` pays the ED of a
-/// receiver without native balance, in a Substrate and in an Ethereum transaction, so the receiver
-/// gets the value and keeps the stipend's gas for its code. A receiver that fails takes neither
-/// the value nor the ED.
+/// is worth far more than the stipend's gas. The frame that makes the `transfer` is charged for the
+/// ED of a receiver without native balance, in a Substrate and in an Ethereum transaction, so the
+/// receiver gets the value and keeps the stipend's gas for its code. A receiver that fails takes
+/// neither the value nor the ED.
 /// `eth` selects the Ethereum transaction. The Substrate transaction has no deposit limit, so that
 /// the limit does not decide the outcome.
 #[test_case(false; "substrate tx")]

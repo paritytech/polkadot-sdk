@@ -29,11 +29,11 @@ doc:
       any account with a provider reference and a free balance below the ED, such as a contract
       account without native balance. An account that exists on sufficient references alone
       gets no ED from the origin.
-    - A value call into a contract gets the ED before the callee runs, if the caller can still
-      spend the value once the origin paid the ED. It is charged to the calling frame. If the
-      caller cannot spend the value, nothing is paid or charged and the value transfer fails.
-      The ED and its charge stay when the callee reverts. They are rolled back only when the
-      calling frame reverts as well.
+    - A value call into a contract, a delegated account or a pre-compile pays the ED together
+      with the value, in the frame of the callee. The ED is charged to the calling frame, before
+      the callee's limits are derived, so a call with only the stipend can pay it. If the value
+      transfer fails or the callee reverts, nothing is paid and the charge is removed: the
+      callee's account is left as it was.
     - An instantiation with value charges the ED to the new frame. It is rolled back when the
       constructor reverts.
     - When a contract created in the same transaction is deleted, its account holds nothing but
