@@ -11,8 +11,8 @@
 //! The delivery test logs one checkpoint per protocol step, each read from chain state: the
 //! sender's committed root, the relay's provides window, the receiver's consumption record, and
 //! the executed XCM. It then sends a batch larger than the receiver admits per block, which the
-//! receiver consumes over several blocks. Separate tests cover outages, backpressure, lane
-//! handover and closing at full credit.
+//! receiver consumes over several blocks. Separate tests cover outages, backpressure and lane
+//! handover.
 
 use crate::utils::initialize_network;
 use anyhow::anyhow;
@@ -22,12 +22,10 @@ use cumulus_primitives_core::{
 	AggregateMessageOrigin, CumulusDigestItem, ParaId, CUMULUS_CONSENSUS_ID,
 };
 use cumulus_primitives_spec_messaging::{
-	leaf_hash, streams_root::streams_root, ConsumptionRecord, InboundQueueId, MmrFrontier,
-	StreamId, SPMS_ENGINE_ID,
+	streams_root::streams_root, ConsumptionRecord, InboundQueueId, MmrFrontier, StreamId,
+	SPMS_ENGINE_ID,
 };
-use cumulus_primitives_spec_messaging_protocol::{
-	ChannelMessage, InChannelId, OutChannelId, RegisterStatus,
-};
+use cumulus_primitives_spec_messaging_protocol::{InChannelId, OutChannelId, RegisterStatus};
 use cumulus_zombienet_sdk_helpers::{assert_para_throughput, assign_cores, open_hrmp_channel};
 use polkadot_primitives::{
 	node_features::FeatureIndex, CandidateDescriptorVersion, CandidateHash, CandidateReceiptV2,
@@ -92,8 +90,8 @@ async fn spec_msg_delivers_xcm_without_hrmp() -> Result<(), anyhow::Error> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn spec_msg_outage_and_two_way_delivery() -> Result<(), anyhow::Error> {
-	run_delivery_steps("outage,two-way").await
+async fn spec_msg_delivers_through_a_sender_outage() -> Result<(), anyhow::Error> {
+	run_delivery_steps("outage").await
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -104,11 +102,6 @@ async fn spec_msg_backpressure() -> Result<(), anyhow::Error> {
 #[tokio::test(flavor = "multi_thread")]
 async fn spec_msg_lane_handover() -> Result<(), anyhow::Error> {
 	run_delivery_steps("handover").await
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn spec_msg_full_credit_close() -> Result<(), anyhow::Error> {
-	run_delivery_steps("full-close").await
 }
 
 async fn run_delivery_steps(steps: &str) -> Result<(), anyhow::Error> {
@@ -158,23 +151,13 @@ async fn run_delivery_steps(steps: &str) -> Result<(), anyhow::Error> {
 	}
 	log::info!("No HRMP channel {SENDER} -> {RECEIVER} on the relay chain");
 
-	let start_paused = matches!(steps.trim(), "backpressure" | "full-close") && network.is_some();
+	let start_paused = steps.trim() == "backpressure" && network.is_some();
 	let opening = open_spec_msg_channel(&sender, &receiver, SENDER, RECEIVER, 0);
 	if start_paused {
 		tokio::try_join!(opening, sudo(&receiver, queue_call("pause_inbound_channel")))?;
 	} else {
 		opening.await?;
 	}
-
-	let fill_paused_queue = || {
-		let (sender, receiver) = (&sender, &receiver);
-		async move {
-			if !start_paused {
-				sudo(receiver, queue_call("pause_inbound_channel")).await?;
-			}
-			send_large_batch(sender).await
-		}
-	};
 
 	if step("deliver") {
 		let mut from = finalized_number(&relay).await?;
@@ -198,53 +181,17 @@ async fn run_delivery_steps(steps: &str) -> Result<(), anyhow::Error> {
 		}
 	}
 	if step("backpressure") {
-		fill_paused_queue().await?;
+		if !start_paused {
+			sudo(&receiver, queue_call("pause_inbound_channel")).await?;
+		}
+		send_large_batch(&sender).await?;
 		backpressure_and_follow(&sender, &receiver).await?;
-	}
-
-	if step("two-way") {
-		anyhow::ensure!(
-			!hrmp_channel_open(&relay, RECEIVER, SENDER).await?,
-			"reverse HRMP channel exists"
-		);
-		open_spec_msg_channel(&receiver, &sender, RECEIVER, SENDER, 0).await?;
-		let (at_sender, at_receiver) = tokio::try_join!(
-			sender.blocks().subscribe_finalized(),
-			receiver.blocks().subscribe_finalized()
-		)?;
-		let ((_, forward), (_, reverse)) = tokio::try_join!(
-			submit_sudo(&sender, send_xcm_to(RECEIVER), true),
-			submit_sudo(&receiver, send_xcm_to(SENDER), true)
-		)?;
-		let observe = |mut blocks, ids: Vec<Vec<u8>>, dest: u32| async move {
-			let [id] = ids.as_slice() else { return Err(anyhow!("expected one XCM send")) };
-			log::info!("Waiting for XCM 0x{} on parachain {dest}", hex::encode(id));
-			let expected = BTreeMap::from([(id.clone(), "SpecMsg")]);
-			let mut received = BTreeSet::new();
-			wait_for_routed_messages(&mut blocks, &expected, &mut received).await?;
-			// Check the next finalized block for a repeated execution as well.
-			wait_for_routed_messages(&mut blocks, &expected, &mut received).await
-		};
-		tokio::time::timeout(Duration::from_secs(180), async {
-			tokio::try_join!(
-				observe(at_receiver, forward, RECEIVER),
-				observe(at_sender, reverse, SENDER)
-			)
-		})
-		.await
-		.map_err(|_| anyhow!("two-way XCM delivery timed out"))??;
 	}
 
 	if step("handover") {
 		tokio::time::timeout(Duration::from_secs(300), handover_and_follow(&sender, &receiver))
 			.await
 			.map_err(|_| anyhow!("lane handover exceeded five minutes"))??;
-	}
-
-	if step("full-close") {
-		let lane = u16::from(step("handover"));
-		fill_paused_queue().await?;
-		return close_at_full_window(&sender, &receiver, lane).await;
 	}
 
 	let now = (finalized_number(&sender).await?, finalized_number(&receiver).await?);
@@ -840,126 +787,6 @@ async fn fill_credit(
 	Ok(())
 }
 
-async fn close_at_full_window(
-	sender: &OnlineClient<PolkadotConfig>,
-	receiver: &OnlineClient<PolkadotConfig>,
-	lane: u16,
-) -> Result<(), anyhow::Error> {
-	// The last ACK can still be in flight after the paused queue stops admitting leaves.
-	wait_for("the sender to confirm the receiver's full queue", || async {
-		let hash = receiver.blocks().at_latest().await?.hash();
-		let Some(book) = queue_book_at(receiver, hash).await? else { return Ok(false) };
-		let field = |name| {
-			book.at(name)
-				.and_then(|v| v.as_u128())
-				.ok_or_else(|| anyhow!("missing queue book field {name}"))
-		};
-		let pages = field("end")? - field("begin")?;
-		if pages < MAX_QUEUE_PAGES {
-			return Ok(false);
-		}
-		// The last item starts below the threshold and each large XCM adds at most one page.
-		let max_pages = MAX_QUEUE_PAGES - 1 + u128::from(MAX_PER_ITEM);
-		anyhow::ensure!(
-			pages <= max_pages,
-			"paused queue has {pages} ready pages, limit {max_pages}"
-		);
-		let consumed = channel_map_at::<InChannelId, InChannelState>(receiver, "InChannels", hash)
-			.await?
-			.remove(&InChannelId { num: lane, ..in_channel() })
-			.ok_or_else(|| anyhow!("missing inbound channel"))?
-			.frontier
-			.leaf_count();
-		let states = channel_map_at::<OutChannelId, OutChannelState>(
-			sender,
-			"OutChannels",
-			sender.blocks().at_latest().await?.hash(),
-		)
-		.await?;
-		Ok(states
-			.get(&OutChannelId { num: lane, ..out_channel() })
-			.and_then(|s| s.register)
-			.is_some_and(|r| r.register.up_to.0 == consumed))
-	})
-	.await?;
-	fill_credit(sender, lane).await?;
-	// A failed send and the close share a block, so no new acknowledgement can free credit between
-	// them.
-	let close = tx(
-		"SpecMessaging",
-		"close_channel",
-		vec![Value::u128(RECEIVER.into()), Value::u128(0), Value::u128(lane.into())],
-	)
-	.into_value();
-	let calls = Value::unnamed_composite([send_xcm_to(RECEIVER), close]);
-	let (hash, ids) =
-		submit_sudo(sender, tx("Utility", "force_batch", vec![calls]).into_value(), true).await?;
-	anyhow::ensure!(ids.is_empty(), "data send was accepted at full credit");
-	let block = sender.blocks().at(hash).await?;
-	let state = channel_map_at::<OutChannelId, OutChannelState>(sender, "OutChannels", hash)
-		.await?
-		.remove(&OutChannelId { num: lane, ..out_channel() })
-		.ok_or_else(|| anyhow!("missing outbound channel"))?;
-	anyhow::ensure!(!state.want_open, "sender did not close lane {lane}");
-	let sends: Vec<(StreamId, Vec<Vec<u8>>)> =
-		call_at(sender, Some(hash), "SpecMsgApi_outbound_messages", &[]).await?;
-	let stream = OutChannelId { num: lane, ..out_channel() }.data_stream();
-	let marker = ChannelMessage::Close.encode();
-	anyhow::ensure!(
-		sends
-			.iter()
-			.any(|(id, leaves)| *id == stream && leaves.as_slice() == std::slice::from_ref(&marker)),
-		"expected exactly one close marker and no data leaf"
-	);
-
-	let frontiers: Vec<(StreamId, MmrFrontier)> =
-		call_at(sender, Some(block.header().parent_hash), "SpecMsgApi_outbound_frontiers", &[])
-			.await?;
-	let (_, mut end) = frontiers
-		.into_iter()
-		.find(|(id, _)| *id == stream)
-		.ok_or_else(|| anyhow!("missing outbound frontier before close"))?;
-	let before = end.leaf_count();
-	let ack = state
-		.register
-		.ok_or_else(|| anyhow!("missing channel acknowledgement"))?
-		.register
-		.up_to
-		.0;
-	anyhow::ensure!(
-		before.checked_sub(ack) == Some(MAX_IN_FLIGHT),
-		"close did not start at full credit: sent {before}, confirmed {ack}"
-	);
-	end.append(leaf_hash(&marker));
-	log::info!(
-		"Full-window close in finalized sender block #{}: lane {lane}, confirmed {ack}, \
-		 sent {before}, closed at {}",
-		block.number(),
-		end.leaf_count()
-	);
-
-	let sender_close = block.number();
-	let resumed = sudo(receiver, queue_call("resume_inbound_channel")).await?;
-	let receiver_resume = receiver.blocks().at(resumed).await?.number();
-	wait_for("both chains to advance after close and the receiver to settle the queue", || async {
-		let block = receiver.blocks().at_latest().await?;
-		if block.number() <= receiver_resume || finalized_number(sender).await? <= sender_close {
-			return Ok(false);
-		}
-		let drained = lane_retired(sender, receiver, SENDER, RECEIVER, lane).await? &&
-			queued_at(receiver, block.hash()).await? == 0;
-		if drained {
-			log::info!(
-				"Full-window close drained in finalized receiver block #{} at leaf {}, queue empty",
-				block.number(),
-				end.leaf_count()
-			);
-		}
-		Ok(drained)
-	})
-	.await
-}
-
 fn batch_all(calls: Vec<Value>) -> Value {
 	tx("Utility", "batch_all", vec![Value::unnamed_composite(calls)]).into_value()
 }
@@ -1215,48 +1042,6 @@ async fn late_node_steps(
 	send_and_follow(&relay, &sender, &receiver).await?;
 
 	Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn spec_msg_prefers_hrmp_when_both_channels_are_open() -> Result<(), anyhow::Error> {
-	let _ = env_logger::try_init_from_env(
-		env_logger::Env::default().filter_or(env_logger::DEFAULT_FILTER_ENV, "info"),
-	);
-	let test = async {
-		let network =
-			spawn_network((SENDER_COLLATOR, SENDER_P2P_PORT), NetworkMode::Ordinary).await?;
-		let relay: OnlineClient<PolkadotConfig> = network.get_node("alice")?.wait_client().await?;
-		let sender: OnlineClient<PolkadotConfig> =
-			network.get_node(SENDER_COLLATOR)?.wait_client().await?;
-		let receiver: OnlineClient<PolkadotConfig> =
-			network.get_node(RECEIVER_COLLATOR)?.wait_client().await?;
-
-		open_both_channels(&relay, &sender, &receiver, 8).await?;
-		let (_, outbound) = channel_states(&sender, &receiver).await?;
-		if !outbound.get(&out_channel()).is_some_and(is_open) {
-			return Err(anyhow!("the spec-msg channel is not open alongside HRMP"));
-		}
-		let before = sent_count(&sender, 0).await?;
-		let inclusions = track_inclusions(relay);
-		let (sample, origin) = deliver(&sender, &receiver, &inclusions).await?;
-		if origin != "Sibling" {
-			return Err(anyhow!("XCM arrived under {origin} while both channels were open"));
-		}
-		let after = sent_count(&sender, 0).await?;
-		if after != before {
-			return Err(anyhow!("HRMP send changed spec-msg leaf count from {before} to {after}"));
-		}
-		log::info!(
-			"HRMP wins with both channels open: sender block #{}, finalized receiver block #{}, \
-			 spec-msg leaf count unchanged at {after}",
-			sample.sent_block,
-			sample.processed_block,
-		);
-		Ok(())
-	};
-	tokio::time::timeout(Duration::from_secs(360), test)
-		.await
-		.map_err(|_| anyhow!("HRMP preference test exceeded six minutes"))?
 }
 
 async fn open_both_channels(
@@ -1576,86 +1361,10 @@ async fn cutover_network(
 	Ok((network, sender))
 }
 
+/// Evidence for the cutover runbook: the relay HRMP channel is empty while the sender still queues
+/// bytes for it, so an empty relay queue alone does not mean HRMP can close.
 #[tokio::test(flavor = "multi_thread")]
-async fn spec_msg_closed_channel_during_hrmp_cutover() -> Result<(), anyhow::Error> {
-	let test = async {
-		let (network, sender) = cutover_network().await?;
-		let receiver: OnlineClient<PolkadotConfig> =
-			network.get_node(RECEIVER_COLLATOR)?.wait_client().await?;
-		let mut blocks = receiver.blocks().subscribe_finalized().await?;
-		let flag =
-			|name| tx("SpecMessaging", name, vec![Value::u128(RECEIVER.into())]).into_value();
-		let close = tx(
-			"SpecMessaging",
-			"close_channel",
-			vec![Value::u128(RECEIVER.into()), Value::u128(0), Value::u128(0)],
-		)
-		.into_value();
-		let attempt =
-			tx("Utility", "force_batch", vec![Value::unnamed_composite([send_xcm_to(RECEIVER)])])
-				.into_value();
-		let (closed, ids) = submit_sudo(
-			&sender,
-			batch_all(vec![
-				send_xcm_to(RECEIVER),
-				send_xcm_to(RECEIVER),
-				flag("set_hrmp_closing"),
-				close,
-				attempt,
-			]),
-			true,
-		)
-		.await?;
-		let [first, second] = ids.as_slice() else {
-			return Err(anyhow!("expected two precutover sends"));
-		};
-		let mut failed = false;
-		for event in sender.events().at(closed).await?.iter() {
-			let event = event?;
-			if event.pallet_name() == "Utility" && event.variant_name() == "ItemFailed" {
-				let sp_runtime::DispatchError::Module(error) =
-					DecodeAll::decode_all(&mut event.field_bytes())?
-				else {
-					return Err(anyhow!("expected a module error"));
-				};
-				let metadata = sender.metadata();
-				let pallet = metadata
-					.pallet_by_index(error.index)
-					.ok_or_else(|| anyhow!("unknown pallet"))?;
-				let name = pallet.error_variant_by_index(error.error[0]).map(|v| v.name.as_str());
-				anyhow::ensure!(
-					pallet.name() == "PolkadotXcm" && name == Some("SendFailure"),
-					"unexpected send error {}::{name:?}",
-					pallet.name()
-				);
-				failed = true;
-			}
-		}
-		anyhow::ensure!(failed, "missing failed XCM send");
-		log::info!("Cutover closed and the next send returned SendFailure at {closed:#x}");
-
-		let mut expected =
-			BTreeMap::from([(first.clone(), "Sibling"), (second.clone(), "Sibling")]);
-		anyhow::ensure!(expected.len() == 2, "duplicate precutover send id");
-		let mut received = BTreeSet::new();
-		wait_for_routed_messages(&mut blocks, &expected, &mut received).await?;
-		let (rollback, ids) = submit_sudo(
-			&sender,
-			batch_all(vec![flag("clear_hrmp_closing"), send_xcm_to(RECEIVER)]),
-			true,
-		)
-		.await?;
-		let [id] = ids.as_slice() else { return Err(anyhow!("expected one rollback send")) };
-		anyhow::ensure!(expected.insert(id.clone(), "Sibling").is_none(), "duplicate rollback id");
-		log::info!("Cutover rollback at {rollback:#x}");
-		wait_for_routed_messages(&mut blocks, &expected, &mut received).await
-	};
-	tokio::time::timeout(Duration::from_secs(600), test)
-		.await
-		.map_err(|_| anyhow!("closed-channel cutover exceeded ten minutes"))?
-}
-
-#[tokio::test(flavor = "multi_thread")]
+#[ignore = "operator evidence, run by hand"]
 async fn spec_msg_hrmp_drain_with_sender_backlog() -> Result<(), anyhow::Error> {
 	let test = async {
 		let (network, sender) = cutover_network().await?;

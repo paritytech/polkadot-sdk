@@ -58,9 +58,8 @@ SPEC_MSG_STEPS=deliver cargo test --release -p cumulus-zombienet-sdk-tests --fea
 
 For the functional tests, run each name in its own harness process. The networks use the same ports.
 The default delivery test covers `deliver,batch,limits`. The other delivery cases are
-`spec_msg_outage_and_two_way_delivery`, `spec_msg_backpressure`, `spec_msg_lane_handover` and
-`spec_msg_full_credit_close`. To run the original sequence on one network, set
-`SPEC_MSG_STEPS=deliver,batch,limits,outage,backpressure,two-way,handover,full-close` on
+`spec_msg_delivers_through_a_sender_outage`, `spec_msg_backpressure` and `spec_msg_lane_handover`. To run
+them all on one network, set `SPEC_MSG_STEPS=deliver,batch,limits,outage,backpressure,handover` on
 `spec_msg_delivers_xcm_without_hrmp`.
 
 The test prints six checkpoints. Each one is read from chain state:
@@ -137,25 +136,22 @@ The following trace predates single-use lanes. Today 2001 publishes one `Open` r
 
 ## Log targets
 
-The test sets the node log filters in `build_network_config`, at `debug` level. Collators: `spec-msg`,
+The test sets the node log filters in `spawn_network`, at `debug` level. Collators: `spec-msg`,
 `cumulus-collator`, `runtime::spec-msg`, `runtime::parachain-system`. Relay validators: `runtime::inclusion`,
 `runtime::inclusion-inherent`.
 
-## HRMP preference
+## HRMP cutover
 
-`spec_msg_prefers_hrmp_when_both_channels_are_open` opens both transports, sends one XCM and requires
-successful processing under the sibling origin without adding a spec-msg stream leaf. It uses a fresh
-network and has a six-minute deadline:
+`spec_msg_hrmp_cutover_and_rollback` opens both transports and follows HRMP and spec-msg sends through cutover,
+rollback and relay channel closure. It checks each message ID and transport in finalized receiver blocks:
 
 ```
-cargo test --release -p cumulus-zombienet-sdk-tests --features zombie-ci --test tests spec_msg_prefers_hrmp_when_both_channels_are_open -- --nocapture --test-threads=1
+cargo test --release -p cumulus-zombienet-sdk-tests --features zombie-ci --test tests spec_msg_hrmp_cutover_and_rollback -- --nocapture --test-threads=1
 ```
 
-Run the same command with `spec_msg_hrmp_cutover_and_rollback` to follow queued HRMP and spec-msg sends through cutover, rollback, and relay channel closure. The test checks each message ID and transport in finalized receiver blocks.
-Use `spec_msg_closed_channel_during_hrmp_cutover` for send refusal and recovery on a closed
-spec-msg lane. Use `spec_msg_hrmp_drain_with_sender_backlog` for a drain snapshot with bytes
-queued on the sender and an empty relay channel.
-
+`spec_msg_hrmp_drain_with_sender_backlog -- --ignored --nocapture` records the runbook evidence: a finalized relay
+block whose HRMP channel is empty, paired with the sender head it included, which still queues bytes for the
+receiver. An empty relay channel alone does not show that HRMP can close.
 
 ## Latency against HRMP
 
