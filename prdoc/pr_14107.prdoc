@@ -10,6 +10,7 @@ doc:
 
     `spawn_parachain_consensus_tasks` keeps its signature and builds the streams from the relay
     chain as before, so existing nodes are unaffected.
+    `finalized_head_stream_worker` now stops when its stream ends, instead of spinning forever.
 crates:
 - name: cumulus-client-consensus-common
   bump: minor
