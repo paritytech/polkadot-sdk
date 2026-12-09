@@ -1,107 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796843954561,
+  "lastUpdate": 1796849721206,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "approval-voting-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "1527017+eskimor@users.noreply.github.com",
-            "name": "eskimor",
-            "username": "eskimor"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "968eaa447002e599ee1c9deac6d41eca230204ae",
-          "message": "Move storage design to web3-storage repo (#12355)\n\nThe design should live along-side its implementation. A bit dumb, that I\nrealize this after the merge, but anyways. Here we go. The design was\nalready copied to the implementation repo and this is also where it\nshould belong. Removing it here.\n\nhttps://github.com/paritytech/web3-storage/pull/170",
-          "timestamp": "2026-06-12T14:22:44Z",
-          "tree_id": "e41a81390ff4e6d2439bafa13a093082b5ff44c4",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/968eaa447002e599ee1c9deac6d41eca230204ae"
-        },
-        "date": 1781280083717,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 52943.90000000001,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 63598.69,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 4.38508591394274,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-0",
-            "value": 2.79718340465,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution",
-            "value": 0.00002240374,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-1",
-            "value": 2.7188961124599986,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel",
-            "value": 14.201503231819938,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting/test-environment",
-            "value": 0.000022086830000000002,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting",
-            "value": 0.000022086830000000002,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution/test-environment",
-            "value": 0.00002240374,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-gather-signatures",
-            "value": 0.005360735140000002,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-2",
-            "value": 2.790007022820001,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-3",
-            "value": 2.7573555371199996,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-db",
-            "value": 2.4050229661400016,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
-            "value": 0.7276774534899404,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -49499,6 +49400,105 @@ window.BENCHMARK_DATA = {
           {
             "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
             "value": 0.8757138877199793,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "eresav@me.com",
+            "name": "Andrei Eres",
+            "username": "AndreiEres"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "7854ac6e6e755233a9a11bf9da27c59b7332d90a",
+          "message": "statement-store: add the set reconciliation messages to statement/staging (#13984)\n\nStatement/staging now carries the three messages of set reconciliation.\nA request carries an id that grows within a connection. An announce\ncarries its own id, the id of the request, and up to 4096 short hashes,\neach the first 12 bytes of a statement hash, and an announce without\nhashes is the last one. An answer carries the id of the announce and one\nbit for each announced hash, and a set bit asks for the body. The node\ndecodes the messages from a staging peer and drops them, and reports a\npeer that sends one on an older protocol. Nothing sends them yet.\n\nCloses https://github.com/paritytech/polkadot-sdk/issues/13981\n\n## Why\n\nA peer that does not know a message fails to decode it and reports the\nsender, so a node may send these messages only to a peer that\nunderstands them. They are still expected to change, so they live on\nstatement/staging from\nhttps://github.com/paritytech/polkadot-sdk/pull/14101 and leave\nstatement/3 stable. The final announce and the request exist from the\nstart, so that the PR that sends them changes no bytes.\n\n## Integration\n\nA node without the staging flag does not change.\n\n---------\n\nCo-authored-by: Adel Prokurov <adel.prokurov@parity.io>",
+          "timestamp": "2026-12-09T17:19:53Z",
+          "tree_id": "becc916be4f1f3e167b6bef6a73af190191cd329",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/7854ac6e6e755233a9a11bf9da27c59b7332d90a"
+        },
+        "date": 1796849680012,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 52938.3,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 63566.58,
+            "unit": "KiB"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-2",
+            "value": 2.70170402887,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting/test-environment",
+            "value": 0.000020987929999999998,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-3",
+            "value": 2.679651645469998,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel",
+            "value": 13.972375390989964,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution/test-environment",
+            "value": 0.000019897590000000003,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-0",
+            "value": 2.6901393200799997,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution",
+            "value": 0.000019897590000000003,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
+            "value": 0.8458299221799684,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 4.548137243322969,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting",
+            "value": 0.000020987929999999998,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-db",
+            "value": 2.3920529751099973,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-gather-signatures",
+            "value": 0.005590441980000004,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-1",
+            "value": 2.6574070573000004,
             "unit": "seconds"
           }
         ]
