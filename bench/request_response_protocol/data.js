@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796843386403,
+  "lastUpdate": 1796848873397,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -158651,6 +158651,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2666002697,
             "range": "± 18209417",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "eresav@me.com",
+            "name": "Andrei Eres",
+            "username": "AndreiEres"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "7854ac6e6e755233a9a11bf9da27c59b7332d90a",
+          "message": "statement-store: add the set reconciliation messages to statement/staging (#13984)\n\nStatement/staging now carries the three messages of set reconciliation.\nA request carries an id that grows within a connection. An announce\ncarries its own id, the id of the request, and up to 4096 short hashes,\neach the first 12 bytes of a statement hash, and an announce without\nhashes is the last one. An answer carries the id of the announce and one\nbit for each announced hash, and a set bit asks for the body. The node\ndecodes the messages from a staging peer and drops them, and reports a\npeer that sends one on an older protocol. Nothing sends them yet.\n\nCloses https://github.com/paritytech/polkadot-sdk/issues/13981\n\n## Why\n\nA peer that does not know a message fails to decode it and reports the\nsender, so a node may send these messages only to a peer that\nunderstands them. They are still expected to change, so they live on\nstatement/staging from\nhttps://github.com/paritytech/polkadot-sdk/pull/14101 and leave\nstatement/3 stable. The final announce and the request exist from the\nstart, so that the PR that sends them changes no bytes.\n\n## Integration\n\nA node without the staging flag does not change.\n\n---------\n\nCo-authored-by: Adel Prokurov <adel.prokurov@parity.io>",
+          "timestamp": "2026-12-09T17:19:53Z",
+          "tree_id": "becc916be4f1f3e167b6bef6a73af190191cd329",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/7854ac6e6e755233a9a11bf9da27c59b7332d90a"
+        },
+        "date": 1796848838072,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 21180494,
+            "range": "± 293265",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 21218943,
+            "range": "± 178154",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 22826401,
+            "range": "± 244761",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 27302737,
+            "range": "± 248980",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 61223360,
+            "range": "± 1417323",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 359766414,
+            "range": "± 9583999",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 3085267998,
+            "range": "± 47003601",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 18398871,
+            "range": "± 189648",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 18095217,
+            "range": "± 168434",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 18747647,
+            "range": "± 125972",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 23667242,
+            "range": "± 124813",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 64237391,
+            "range": "± 1014137",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 381576732,
+            "range": "± 2688874",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2904268624,
+            "range": "± 27118477",
             "unit": "ns/iter"
           }
         ]
