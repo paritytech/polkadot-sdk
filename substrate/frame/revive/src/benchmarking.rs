@@ -661,12 +661,17 @@ mod benchmarks {
 	use super::*;
 
 	/// The base weight consumed on processing contracts deletion queue.
+	///
+	/// Includes the check that the pallet's storage is migrated, which reads the migration cursor
+	/// and the on-chain storage version.
 	#[benchmark(pov_mode = Measured)]
 	fn deletion_queue_batch() {
 		#[block]
 		{
 			ContractInfo::<T>::process_deletion_queue_batch(&mut WeightMeter::new())
 		}
+
+		assert!(Pallet::<T>::ensure_storage_migrated().is_ok(), "the check passed");
 	}
 
 	// Benchmark for processing N EIP-7702 authorizations with empty accounts
@@ -7547,13 +7552,19 @@ mod benchmarks {
 		assert_eq!(meter.consumed(), <T as Config>::WeightInfo::v3_migration_step() * 2);
 	}
 
-	/// One iteration of v4 phase 1: credit the uploader's [`NativeDepositOf`] bucket.
+	/// One iteration of `native_to_pgas` phase 1: credit the uploader's [`NativeDepositOf`]
+	/// bucket.
 	///
 	/// Seeds two codes and primes the cursor with the first stored entry so the benched
-	/// iteration exercises the `iter_from` path that dominates phase 1 in production.
+	/// iteration exercises the `iter_from` path that dominates phase 1 in production. The owner
+	/// is a contract running other code, so the iteration reads a stored `AccountInfoOf` entry
+	/// and still credits the deposit.
+	///
+	/// The benchmarks of `native_to_pgas` call its iterations directly, not its first step, so
+	/// they also run on runtimes whose `Deposit` does not support PGAS.
 	#[benchmark]
-	fn v4_code_upload_step() {
-		use crate::migrations::v4;
+	fn native_to_pgas_code_step() {
+		use crate::migrations::native_to_pgas;
 
 		let _ = CodeInfoOf::<T>::clear(u32::MAX, None);
 
@@ -7566,24 +7577,35 @@ mod benchmarks {
 		T::Currency::hold(&HoldReason::CodeUploadDepositReserve.into(), &pallet_account, deposit)
 			.unwrap();
 
-		CodeInfoOf::<T>::insert(
-			H256::from([1u8; 32]),
-			CodeInfo::<T>::new_with_deposit(owner.clone(), deposit),
-		);
-		CodeInfoOf::<T>::insert(
-			H256::from([2u8; 32]),
-			CodeInfo::<T>::new_with_deposit(owner.clone(), deposit),
+		for byte in [1u8, 2u8] {
+			CodeInfoOf::<T>::insert(
+				H256::from([byte; 32]),
+				CodeInfo::<T>::new_with_deposit(owner.clone(), deposit),
+			);
+		}
+		let owner_contract = ContractInfo::<T> {
+			trie_id: TrieId::truncate_from(vec![0u8; 32]),
+			code_hash: H256::zero(),
+			storage_bytes: 0,
+			storage_items: 0,
+			storage_byte_deposit: Zero::zero(),
+			storage_item_deposit: Zero::zero(),
+			storage_base_deposit: Zero::zero(),
+			immutable_data_len: 0,
+		};
+		AccountInfoOf::<T>::insert(
+			T::AddressMapper::to_address(&owner),
+			AccountInfo { account_type: AccountType::Contract(owner_contract), dust: 0 },
 		);
 
-		let first = match v4::Migration::<T>::step_once(None) {
-			Some(v4::Cursor::CodeUpload(h)) => h,
+		let first = match native_to_pgas::Migration::<T>::step_1_code_upload(None) {
+			Some(native_to_pgas::Cursor::CodeUpload(h)) => h,
 			other => panic!("expected CodeUpload cursor, got {other:?}"),
 		};
-		let cursor = Some(v4::Cursor::CodeUpload(first));
 
 		#[block]
 		{
-			let _ = v4::Migration::<T>::step_once(cursor);
+			let _ = native_to_pgas::Migration::<T>::step_1_code_upload(Some(first));
 		}
 
 		assert_eq!(
@@ -7593,72 +7615,137 @@ mod benchmarks {
 		);
 	}
 
-	/// One iteration of v4 phase 2: burn native hold, mint and hold PGAS for a single contract.
+	/// One iteration of `native_to_pgas` phase 2 over an account: find the next one and start on
+	/// its rows.
 	///
 	/// Seeds two contracts and primes the cursor with the first stored entry so the benched
-	/// iteration exercises the `iter_from` path that dominates phase 2 in production.
+	/// iteration exercises the `iter_from` path that dominates phase 2 in production. The
+	/// contracts are at the addresses of mapped accounts, so resolving the account that holds the
+	/// deposit reads a stored `OriginalAccount` entry.
 	#[benchmark]
-	fn v4_contract_step() {
-		use crate::migrations::v4;
+	fn native_to_pgas_account_step() {
+		use crate::migrations::native_to_pgas;
 
 		let _ = AccountInfoOf::<T>::clear(u32::MAX, None);
 
-		let code_hash = H256::from([0u8; 32]);
-		let deposit: BalanceOf<T> = 1_000u32.into();
-
-		for byte in [0x41u8, 0x42u8] {
-			let addr = H160::from([byte; 20]);
-			let contract_account = T::AddressMapper::to_account_id(&addr);
-			let info =
-				ContractInfo::<T>::new(&addr, 1u32.into(), code_hash).expect("fresh contract info");
+		let holders: Vec<T::AccountId> = (0..2).map(|i| account("holder", i, 0)).collect();
+		for (byte, holder) in [0x41u8, 0x42u8].into_iter().zip(&holders) {
+			T::AddressMapper::map_no_deposit_unchecked(holder).expect("an unmapped account maps");
+			let contract_info = ContractInfo::<T> {
+				trie_id: TrieId::truncate_from(vec![byte; 32]),
+				code_hash: H256::zero(),
+				storage_bytes: 0,
+				storage_items: 0,
+				storage_byte_deposit: Zero::zero(),
+				storage_item_deposit: Zero::zero(),
+				storage_base_deposit: Zero::zero(),
+				immutable_data_len: 0,
+			};
 			AccountInfoOf::<T>::insert(
-				addr,
-				crate::storage::AccountInfo::<T> {
-					account_type: crate::storage::AccountType::Contract(info),
-					dust: 0,
-				},
+				T::AddressMapper::to_address(holder),
+				AccountInfo { account_type: AccountType::Contract(contract_info), dust: 0 },
 			);
-			T::Currency::mint_into(&contract_account, Pallet::<T>::min_balance()).unwrap();
-			T::Currency::mint_into(&contract_account, deposit).unwrap();
-			T::Currency::hold(
-				&HoldReason::StorageDepositReserve.into(),
-				&contract_account,
-				deposit,
-			)
-			.unwrap();
 		}
 
-		let first = match v4::Migration::<T>::step_once(Some(v4::Cursor::Contract(None))) {
-			Some(v4::Cursor::Contract(Some(addr))) => addr,
-			other => panic!("expected Contract cursor, got {other:?}"),
+		let (first, first_holder) = match native_to_pgas::Migration::<T>::step_2_account(None) {
+			Some(native_to_pgas::Cursor::ContractRows(addr, holder, _)) => (addr, holder),
+			other => panic!("expected ContractRows cursor, got {other:?}"),
 		};
-		let cursor = Some(v4::Cursor::Contract(Some(first)));
 
+		let next;
 		#[block]
 		{
-			let _ = v4::Migration::<T>::step_once(cursor);
+			next = native_to_pgas::Migration::<T>::step_2_account(Some(first));
 		}
 
-		// `migrate_native_to_pgas` is a no-op for `Deposit = ()`, so the hold only clears on
-		// PGAS-backed runtimes. On non-PGAS runtimes the benchmark still measures the iter cost.
-		if T::Deposit::SUPPORTS_PGAS {
-			for byte in [0x41u8, 0x42u8] {
-				let addr = H160::from([byte; 20]);
-				let contract_account = T::AddressMapper::to_account_id(&addr);
-				assert_eq!(
-					T::Currency::balance_on_hold(
-						&HoldReason::StorageDepositReserve.into(),
-						&contract_account,
-					),
-					0u32.into(),
-					"native storage deposit burned for {addr:?}",
-				);
-			}
+		match next {
+			Some(native_to_pgas::Cursor::ContractRows(_, holder, _)) => {
+				assert!(holders.contains(&holder) && holder != first_holder, "second holder");
+			},
+			other => panic!("expected the second contract, got {other:?}"),
 		}
 	}
 
-	/// One iteration of v4 phase 3: rewrite a legacy [`v4::old::DeletionQueue`] entry into the
-	/// new [`DeletionQueue`] format.
+	/// One iteration of a `native_to_pgas` swap that sums a single [`NativeDepositOf`] row.
+	///
+	/// Seeds two rows and sums the first, so the benched iteration exercises the `iter_prefix_from`
+	/// path.
+	#[benchmark]
+	fn native_to_pgas_row_step() {
+		use crate::migrations::native_to_pgas;
+
+		let holder: T::AccountId = account("holder", 0, 0);
+		let reason = HoldReason::StorageDepositReserve;
+		let amount: BalanceOf<T> = 5u32.into();
+		for i in 0..2 {
+			NativeDepositOf::<T>::insert(&holder, &account::<T::AccountId>("payer", i, 0), amount);
+		}
+
+		let sum = native_to_pgas::Migration::<T>::reconcile_once(
+			reason,
+			&holder,
+			native_to_pgas::RowSum::new(),
+		)
+		.expect("summing a row does not swap")
+		.expect("a row is left to sum");
+
+		let next;
+		#[block]
+		{
+			next = native_to_pgas::Migration::<T>::reconcile_once(reason, &holder, sum);
+		}
+
+		assert!(matches!(next, Ok(Some(_))), "the swap is still to come");
+		for i in 0..2 {
+			assert_eq!(
+				NativeDepositOf::<T>::get(&holder, &account::<T::AccountId>("payer", i, 0)),
+				amount
+			);
+		}
+	}
+
+	/// The `native_to_pgas` swap once the rows are summed: burn the unrecorded native hold, mint
+	/// and hold PGAS.
+	///
+	/// `migrate_native_to_pgas` does nothing for `Deposit = ()`, so the hold only clears on
+	/// PGAS-backed runtimes. On other runtimes the benchmark measures the call.
+	#[benchmark]
+	fn native_to_pgas_swap_step() {
+		use crate::migrations::native_to_pgas;
+
+		let addr = H160::from([0x41u8; 20]);
+		let contract_account = T::AddressMapper::to_account_id(&addr);
+		let deposit: BalanceOf<T> = 1_000u32.into();
+		T::Currency::mint_into(&contract_account, Pallet::<T>::min_balance()).unwrap();
+		T::Currency::mint_into(&contract_account, deposit).unwrap();
+		T::Currency::hold(&HoldReason::StorageDepositReserve.into(), &contract_account, deposit)
+			.unwrap();
+
+		let result;
+		#[block]
+		{
+			result = native_to_pgas::Migration::<T>::swap_unrecorded_native(
+				HoldReason::StorageDepositReserve,
+				&contract_account,
+				Zero::zero(),
+			);
+		}
+
+		assert_ok!(result);
+		if T::Deposit::SUPPORTS_PGAS {
+			assert_eq!(
+				T::Currency::balance_on_hold(
+					&HoldReason::StorageDepositReserve.into(),
+					&contract_account,
+				),
+				0u32.into(),
+				"native storage deposit burned",
+			);
+		}
+	}
+
+	/// One iteration of v4: rewrite a deletion-queue entry in the layout before v4 into the
+	/// [`DeletionQueue`] format.
 	///
 	/// Seeds two legacy entries and primes the cursor with the first stored entry so the benched
 	/// iteration exercises the `iter_from` path.
@@ -7666,28 +7753,85 @@ mod benchmarks {
 	fn v4_deletion_queue_step() {
 		use crate::migrations::v4;
 
-		let _ = v4::old::DeletionQueue::<T>::clear(u32::MAX, None);
+		v4::Unchecked::<T>::clear_deletion_queue();
 
 		let trie_a: TrieId = vec![0xAAu8; 16].try_into().unwrap();
 		let trie_b: TrieId = vec![0xBBu8; 24].try_into().unwrap();
-		v4::old::DeletionQueue::<T>::insert(0u32, trie_a);
-		v4::old::DeletionQueue::<T>::insert(1u32, trie_b);
+		v4::Unchecked::<T>::insert_legacy_deletion_queue_item(0, trie_a);
+		v4::Unchecked::<T>::insert_legacy_deletion_queue_item(1, trie_b);
 
-		let first = match v4::Migration::<T>::step_once(Some(v4::Cursor::DeletionQueue(None))) {
-			Some(v4::Cursor::DeletionQueue(Some(key))) => key,
-			other => panic!("expected DeletionQueue cursor, got {other:?}"),
-		};
-		let cursor = Some(v4::Cursor::DeletionQueue(Some(first)));
+		let first = v4::Unchecked::<T>::step_once(None).expect("a legacy entry");
 
 		#[block]
 		{
-			let _ = v4::Migration::<T>::step_once(cursor);
+			let _ = v4::Unchecked::<T>::step_once(Some(first));
 		}
 
 		assert!(
-			DeletionQueue::<T>::get(0u32).is_some() && DeletionQueue::<T>::get(1u32).is_some(),
+			v4::Unchecked::<T>::has_deletion_queue_item(0) &&
+				v4::Unchecked::<T>::has_deletion_queue_item(1),
 			"both legacy entries rewritten into the new format",
 		);
+	}
+
+	/// One iteration of v5 phase 1: move one `AccountInfoOf` row to its `Blake2_128Concat` key.
+	///
+	/// Seeds two rows of the largest encoded size and primes the cursor with the first, so the
+	/// benched iteration takes the `next_key` path from a cursor.
+	#[benchmark]
+	fn v5_account_info_step() {
+		use crate::migrations::v5;
+
+		v5::Unchecked::<T>::clear();
+		let value = vec![0u8; AccountInfo::<T>::max_encoded_len()];
+		for byte in [0x41u8, 0x42u8] {
+			v5::Unchecked::<T>::insert_account_info_before(H160::from([byte; 20]), &value);
+		}
+		let first = v5::Unchecked::<T>::step_once(None)
+			.expect("the first key fits the cursor")
+			.expect("a row is left to move");
+
+		#[block]
+		{
+			let _ = v5::Unchecked::<T>::step_once(Some(first));
+		}
+
+		for byte in [0x41u8, 0x42u8] {
+			assert!(v5::Unchecked::<T>::account_info_is_moved(H160::from([byte; 20])), "row moved");
+		}
+	}
+
+	/// One iteration of v5 phase 2: move one `NativeDepositOf` row to its `Blake2_128Concat` key.
+	///
+	/// Seeds two rows of one holder and primes the cursor with the first, so the benched iteration
+	/// takes the `next_key` path from a cursor.
+	#[benchmark]
+	fn v5_native_deposit_step() {
+		use crate::migrations::v5;
+
+		v5::Unchecked::<T>::clear();
+		let holder: T::AccountId = account("holder", 0, 0);
+		let value = vec![0u8; BalanceOf::<T>::max_encoded_len()];
+		for i in 0..2 {
+			v5::Unchecked::<T>::insert_native_deposit_before(
+				&holder,
+				&account("payer", i, 0),
+				&value,
+			);
+		}
+		let first = v5::Unchecked::<T>::step_once(Some(v5::Cursor::NativeDeposit(None)))
+			.expect("the first key fits the cursor")
+			.expect("a row is left to move");
+
+		#[block]
+		{
+			let _ = v5::Unchecked::<T>::step_once(Some(first));
+		}
+
+		for i in 0..2 {
+			let payer: T::AccountId = account("payer", i, 0);
+			assert!(v5::Unchecked::<T>::native_deposit_is_moved(&holder, &payer), "row moved");
+		}
 	}
 
 	/// Helper function to create a test signer for finalize_block benchmark
