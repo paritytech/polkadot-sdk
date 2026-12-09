@@ -5,8 +5,8 @@ doc:
     Also make the `Input` implementations forward calls to the inner `inputs` and adapt the `spec-messaging` codec code to the `scale-codec` changes.
 crates:
 - name: cumulus-primitives-core
-  bump: patch
+  bump: minor
 - name: cumulus-primitives-spec-messaging
-  bump: patch
+  bump: minor
 - name: sp-runtime
-  bump: patch
+  bump: minor
