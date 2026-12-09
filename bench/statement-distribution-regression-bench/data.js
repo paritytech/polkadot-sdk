@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796838036988,
+  "lastUpdate": 1796844011503,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "41779041+alvicsam@users.noreply.github.com",
-            "name": "Alexander Samusev",
-            "username": "alvicsam"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "4d77582733fa946a4be6ceb7d635ee41ad040dd6",
-          "message": "ci: fix command-backport (#12321)\n\nUse env for variables",
-          "timestamp": "2026-06-10T08:36:11Z",
-          "tree_id": "832630a33c38bd834e897413eb9726b242c8f981",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/4d77582733fa946a4be6ceb7d635ee41ad040dd6"
-        },
-        "date": 1781086998297,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 128.166,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03901490252200002,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08946352017799991,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "statement-distribution",
             "value": 0.039938579989999994,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "egor@parity.io",
+            "name": "Egor_P",
+            "username": "EgorPopelyaev"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "f0f464303845d5a96abb7cd47c49420df7850020",
+          "message": "Bump parity-publish to the latest version (0.10.19) (#14229)",
+          "timestamp": "2026-12-09T16:42:28Z",
+          "tree_id": "1239b3b21f63c990f8b74764f44b932e5cec2071",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/f0f464303845d5a96abb7cd47c49420df7850020"
+        },
+        "date": 1796843969837,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.08800000000002,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.040339151059999995,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08566251789799993,
             "unit": "seconds"
           }
         ]
