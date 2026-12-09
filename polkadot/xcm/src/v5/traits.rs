@@ -479,7 +479,8 @@ pub trait SendXcm {
 
 	/// Ensure `[Self::delivery]` is successful for the given `location` when called in benchmarks.
 	///
-	/// Senders that don't handle `location` do nothing.
+	/// Where applicable, this also sets up the most costly delivery path, so that benchmarks
+	/// measure the worst case. Senders that don't handle `location` do nothing.
 	#[cfg(feature = "runtime-benchmarks")]
 	fn ensure_successful_delivery(_location: Option<Location>) {}
 }

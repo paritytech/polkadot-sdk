@@ -253,7 +253,8 @@ impl<
 
 		// allow more initialization for target parachain
 		ToParachainHelper::ensure(Parachain::get());
-		// Ensure routers
+		// Ensure routers. This may also change the outbound queue (e.g. to set up the worst case),
+		// which can raise the delivery fee factor. So it must be called before estimating the fees.
 		XcmConfig::XcmSender::ensure_successful_delivery(Some(dest.clone()));
 
 		let mut fees_mode = None;
