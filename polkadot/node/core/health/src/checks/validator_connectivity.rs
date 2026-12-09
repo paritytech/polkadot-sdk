@@ -19,6 +19,9 @@
 //! The input for the check is the authorities we hold a validation peer set connection with. At
 //! every tick, the check passes when the share of the session's other validators among them is
 //! above the threshold. It is not judged when we are not a validator of the session.
+//!
+//! The first snapshot is not judged: the first leaf after a long sync can arrive right before a
+//! tick, when gossip support has only just requested the connections.
 
 use crate::LOG_TARGET;
 use polkadot_primitives::AuthorityDiscoveryId;
@@ -47,6 +50,8 @@ pub struct ValidatorConnectivity {
 	connected: Option<HashSet<AuthorityDiscoveryId>>,
 	/// The result from the last check. `None` when it was not judged.
 	outcome: Option<Outcome>,
+	/// Whether the first snapshot was already skipped.
+	warmed_up: bool,
 }
 
 impl ValidatorConnectivity {
@@ -78,6 +83,12 @@ impl ValidatorConnectivity {
 			);
 			return;
 		};
+		// The first snapshot may be taken before the connections had time to establish, so the
+		// first verdict comes at least one full tick after the first leaf.
+		if !self.warmed_up {
+			self.warmed_up = true;
+			return;
+		}
 
 		let total = validators.len();
 		let connected = validators.intersection(&snapshot).count();
@@ -129,9 +140,14 @@ mod tests {
 		range.map(|i| AuthorityDiscoveryId::from_slice(&[i; 32]).unwrap()).collect()
 	}
 
+	/// A check which has already skipped its first snapshot.
+	fn warmed_up() -> ValidatorConnectivity {
+		ValidatorConnectivity { warmed_up: true, ..Default::default() }
+	}
+
 	/// The outcome at a tick in a session of `total` validators with `connected` of them connected.
 	fn outcome_with(connected: u8, total: u8) -> Option<Outcome> {
-		let mut check = ValidatorConnectivity::default();
+		let mut check = warmed_up();
 		check.on_new_session(Some(authorities(0..total)));
 		check.on_connected_validators(authorities(0..connected));
 		check.on_tick();
@@ -156,8 +172,26 @@ mod tests {
 	}
 
 	#[test]
-	fn not_judged_without_validators() {
+	fn the_first_snapshot_is_not_judged() {
 		let mut check = ValidatorConnectivity::default();
+		check.on_new_session(Some(authorities(0..20)));
+
+		// A tick without a snapshot does not count as the warm up.
+		check.on_tick();
+		assert_eq!(check.outcome, None);
+
+		check.on_connected_validators(authorities(0..0));
+		check.on_tick();
+		assert_eq!(check.outcome, None);
+
+		check.on_connected_validators(authorities(0..20));
+		check.on_tick();
+		assert_eq!(check.outcome, Some(Outcome::WellConnected));
+	}
+
+	#[test]
+	fn not_judged_without_validators() {
+		let mut check = warmed_up();
 		check.on_connected_validators(authorities(0..20));
 		check.on_tick();
 		assert_eq!(check.outcome, None);
@@ -169,7 +203,7 @@ mod tests {
 
 	#[test]
 	fn not_judged_without_a_new_snapshot() {
-		let mut check = ValidatorConnectivity::default();
+		let mut check = warmed_up();
 
 		// New session, but no report
 		check.on_new_session(Some(authorities(0..20)));
@@ -195,7 +229,7 @@ mod tests {
 
 	#[test]
 	fn the_outcome_follows_the_session_validators() {
-		let mut check = ValidatorConnectivity::default();
+		let mut check = warmed_up();
 		check.on_new_session(Some(authorities(0..20)));
 		check.on_connected_validators(authorities(0..20));
 		check.on_tick();
@@ -214,7 +248,7 @@ mod tests {
 
 	#[test]
 	fn authorities_outside_the_session_do_not_count() {
-		let mut check = ValidatorConnectivity::default();
+		let mut check = warmed_up();
 		check.on_new_session(Some(authorities(0..20)));
 		check.on_connected_validators(authorities(10..40));
 		check.on_tick();
