@@ -44,8 +44,9 @@ use crate::{
 		PGAS_ASSET_ID, RuntimeCall, RuntimeEvent, RuntimeOrigin, System, Test, WithInfo, builder,
 		pallet_dummy,
 		test_utils::{
-			contract_base_deposit, dispatch_eth_transaction, expected_deposit, fund_pallet_account,
-			get_balance, get_balance_on_hold, get_contract, get_contract_checked,
+			contract_base_deposit, decode_error, dispatch_eth_transaction, expected_deposit,
+			fund_pallet_account, get_balance, get_balance_on_hold, get_contract,
+			get_contract_checked,
 		},
 	},
 };
@@ -2814,23 +2815,29 @@ fn burn_keeps_the_ed_the_origin_paid(fixture_type: FixtureType) {
 			.constructor_data(Burn::constructorCall { amount: U256::ZERO }.abi_encode())
 			.build_and_unwrap_contract();
 		let try_burn = |value: u128| {
-			let output = builder::bare_call(addr)
+			let result = builder::bare_call(addr)
 				.data(Burn::tryBurnCall { amount: evm(value) }.abi_encode())
 				.build_and_unwrap_result();
-			Burn::tryBurnCall::abi_decode_returns(&output.data).unwrap().success
+			let burn = Burn::tryBurnCall::abi_decode_returns(&result.data).unwrap();
+			if burn.success { Ok(()) } else { Err(decode_error(&burn.output)) }
 		};
+		let insufficient_balance = Err("insufficient balance".to_string());
 		let send_value = || {
 			let result = builder::bare_call(addr).native_value(VALUE).build();
 			assert!(!result.result.unwrap().did_revert());
 			result.storage_deposit
 		};
 		assert_eq!(Balances::free_balance(&account), 0);
-		assert!(!try_burn(1), "a contract without native balance has nothing to burn");
+		assert_eq!(
+			try_burn(1),
+			insufficient_balance,
+			"a contract without native balance has nothing to burn",
+		);
 
 		assert_eq!(send_value(), StorageDeposit::Charge(ED));
 		let total_issuance = Balances::total_issuance();
-		assert!(!try_burn(VALUE + 1), "the ED is not burned");
-		assert!(try_burn(VALUE));
+		assert_eq!(try_burn(VALUE + 1), insufficient_balance, "the ED is not burned");
+		assert_eq!(try_burn(VALUE), Ok(()));
 
 		assert_eq!(Balances::free_balance(&account), ED);
 		assert_eq!(evm_balance(&addr), 0);
