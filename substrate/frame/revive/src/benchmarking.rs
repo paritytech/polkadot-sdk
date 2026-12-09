@@ -1035,6 +1035,7 @@ mod benchmarks {
 	fn call_with_pvm_code_per_byte(c: Linear<0, { 100 * 1024 }>) -> Result<(), BenchmarkError> {
 		let instance =
 			Contract::<T>::with_caller(whitelisted_caller(), VmBinaryModule::sized(c), vec![])?;
+		instance.set_balance(Pallet::<T>::min_balance());
 		let value = Pallet::<T>::min_balance();
 		let storage_deposit = default_deposit_limit::<T>();
 
@@ -1078,6 +1079,7 @@ mod benchmarks {
 			VmBinaryModule::evm_init_code_for_runtime_size(c),
 			vec![],
 		)?;
+		instance.set_balance(Pallet::<T>::min_balance());
 		let value = Pallet::<T>::min_balance();
 		let storage_deposit = default_deposit_limit::<T>();
 
@@ -1139,6 +1141,7 @@ mod benchmarks {
 			VmBinaryModule::with_entry_block(n),
 			vec![],
 		)?;
+		instance.set_balance(Pallet::<T>::min_balance());
 		let value = Pallet::<T>::min_balance();
 		let storage_deposit = default_deposit_limit::<T>();
 
@@ -1178,6 +1181,7 @@ mod benchmarks {
 			VmBinaryModule::with_branch_blocks(b),
 			vec![],
 		)?;
+		instance.set_balance(Pallet::<T>::min_balance());
 		let value = Pallet::<T>::min_balance();
 		let storage_deposit = default_deposit_limit::<T>();
 
@@ -1255,9 +1259,11 @@ mod benchmarks {
 		);
 		let mapping_deposit =
 			T::Currency::balance_on_hold(&HoldReason::AddressMapping.into(), &caller);
+		let ed = Pallet::<T>::min_balance();
+		// the caller also paid the existential deposit of the contract account
 		assert_eq!(
 			T::Currency::balance(&caller),
-			caller_funding::<T>() - value - deposit - code_deposit - mapping_deposit,
+			caller_funding::<T>() - value - deposit - code_deposit - mapping_deposit - ed,
 		);
 		// contract has the full value
 		assert_eq!(T::Currency::balance(&account_id), value + Pallet::<T>::min_balance());
@@ -1362,10 +1368,11 @@ mod benchmarks {
 		);
 		let mapping_deposit =
 			T::Currency::balance_on_hold(&HoldReason::AddressMapping.into(), &account_id);
-		// value was removed from the caller
+		let ed = Pallet::<T>::min_balance();
+		// value and the existential deposit of the contract account were removed from the caller
 		assert_eq!(
 			T::Currency::total_balance(&caller),
-			caller_funding::<T>() - value - deposit - code_deposit - mapping_deposit,
+			caller_funding::<T>() - value - deposit - code_deposit - mapping_deposit - ed,
 		);
 		// contract has the full value
 		assert_eq!(T::Currency::balance(&account_id), value + Pallet::<T>::min_balance());
@@ -1442,12 +1449,17 @@ mod benchmarks {
 	// part of `seal_call_data_copy`. The costs for invoking a contract of a specific size are not
 	// part of this benchmark because we cannot know the size of the contract when issuing a call
 	// transaction. See `call_with_pvm_code_per_byte` for this.
+	//
+	// The contract holds its existential deposit, so the call does not pay it. A first value
+	// transfer to an account without it is charged separately, see
+	// `RuntimeCosts::ExistentialDepositTopUp`.
 	#[benchmark(pov_mode = Measured)]
 	fn call() -> Result<(), BenchmarkError> {
 		let pallet_account = whitelisted_pallet_account::<T>();
 		let data = vec![42u8; 1024];
 		let instance =
 			Contract::<T>::with_caller(whitelisted_caller(), VmBinaryModule::dummy(), vec![])?;
+		instance.set_balance(Pallet::<T>::min_balance());
 		// The callee's code read is priced by `code_load`.
 		whitelist_access::<T>(CodeLoadItems::new(instance.info()?.code_hash));
 		let value = Pallet::<T>::min_balance();
@@ -1468,13 +1480,16 @@ mod benchmarks {
 		);
 		let mapping_deposit =
 			T::Currency::balance_on_hold(&HoldReason::AddressMapping.into(), &instance.caller);
-		// value and value transferred via call should be removed from the caller
 		assert_eq!(
 			T::Currency::balance(&instance.caller),
 			caller_funding::<T>() - value - deposit - code_deposit - mapping_deposit,
+			"the caller pays the value and the deposits, and no existential deposit",
 		);
-		// contract should have received the value
-		assert_eq!(T::Currency::balance(&instance.account_id), before + value);
+		assert_eq!(
+			T::Currency::balance(&instance.account_id),
+			before + value,
+			"the contract receives the value",
+		);
 		// contract should still exist
 		instance.info()?;
 
@@ -1482,11 +1497,14 @@ mod benchmarks {
 	}
 
 	// `d`: with or without dust value to transfer
+	//
+	// The contract holds its existential deposit, as for `call`.
 	#[benchmark(pov_mode = Measured)]
 	fn eth_call(d: Linear<0, 1>) -> Result<(), BenchmarkError> {
 		let data = vec![42u8; 1024];
 		let instance =
 			Contract::<T>::with_caller(whitelisted_caller(), VmBinaryModule::dummy(), vec![])?;
+		instance.set_balance(Pallet::<T>::min_balance());
 		// The callee's code read is priced by `code_load`.
 		whitelist_access::<T>(CodeLoadItems::new(instance.info()?.code_hash));
 
@@ -2362,15 +2380,23 @@ mod benchmarks {
 		));
 	}
 
-	/// Benchmark the ocst of terminating a contract.
+	/// Benchmark the cost of terminating a contract.
+	///
+	/// The contract sends its balance to a beneficiary that holds its existential deposit. Paying
+	/// the existential deposit of a beneficiary that does not hold it is charged separately, see
+	/// `RuntimeCosts::ExistentialDepositTopUp`.
 	///
 	/// `r`: whether the old code will be removed as a result of this operation. (1: yes, 0: no)
 	#[benchmark(pov_mode = Measured)]
 	fn seal_terminate(r: Linear<0, 1>) -> Result<(), BenchmarkError> {
 		let delete_code = r == 1;
-		let beneficiary = account::<T::AccountId>("beneficiary", 0, 0);
+		let beneficiary = H160([0xbe; 20]);
+		let beneficiary_account = T::AddressMapper::to_account_id(&beneficiary);
+		let ed = Pallet::<T>::min_balance();
+		T::Currency::set_balance(&beneficiary_account, ed);
 
-		build_runtime!(runtime, instance, memory: [beneficiary.encode(),]);
+		build_runtime!(runtime, instance, memory: [beneficiary.as_bytes().to_vec(),]);
+		instance.set_balance(ed + ed);
 		let code_hash = instance.info()?.code_hash;
 
 		// Increment the refcount of the code hash so that it does not get deleted
@@ -2378,6 +2404,7 @@ mod benchmarks {
 			<CodeInfo<T>>::increment_refcount(code_hash).unwrap();
 		}
 		assert_account_not_whitelisted::<T>(&instance.account_id);
+		let caller_before = T::Currency::balance(&instance.caller);
 
 		let result;
 		#[block]
@@ -2386,6 +2413,16 @@ mod benchmarks {
 		}
 
 		assert!(matches!(result, Err(crate::vm::pvm::TrapReason::Termination)));
+		assert_eq!(
+			T::Currency::balance(&instance.caller),
+			caller_before,
+			"the origin pays no existential deposit",
+		);
+		assert_eq!(
+			T::Currency::balance(&beneficiary_account),
+			ed + ed,
+			"the beneficiary receives the balance of the contract",
+		);
 
 		Ok(())
 	}
@@ -3899,10 +3936,16 @@ mod benchmarks {
 					AccountInfoOf::<T>::get(&new_contract_addr).map(|info| info.dust),
 					Some(0)
 				);
+				let ed = if evm_value.is_zero() {
+					U256::zero()
+				} else {
+					Pallet::<T>::convert_native_to_evm(Pallet::<T>::min_balance())
+				};
 				assert_eq!(
 					Pallet::<T>::evm_balance(&deployer),
-					deployer_balance_before - evm_value,
-					"{deployer:?} should pay only the value"
+					deployer_balance_before - evm_value - ed,
+					"{deployer:?} is the origin and should pay only the value and, with a value, \
+					 the existential deposit of the new contract account"
 				);
 			};
 		};
@@ -4034,10 +4077,16 @@ mod benchmarks {
 						.expect("the create should store its runtime code")
 						.deposit(),
 				);
+				let ed = if evm_value.is_zero() {
+					U256::zero()
+				} else {
+					Pallet::<T>::convert_native_to_evm(Pallet::<T>::min_balance())
+				};
 				assert_eq!(
 					Pallet::<T>::evm_balance(&deployer),
-					deployer_balance_before - evm_value - code_deposit,
-					"{deployer:?} should pay only the value and the code deposit"
+					deployer_balance_before - evm_value - code_deposit - ed,
+					"{deployer:?} is the origin and should pay only the value, the code deposit \
+					 and, with a value, the existential deposit of the new contract account"
 				);
 			};
 		};
@@ -7850,6 +7899,41 @@ mod benchmarks {
 			let payer: T::AccountId = account("payer", i, 0);
 			assert!(v5::Unchecked::<T>::native_deposit_is_moved(&holder, &payer), "row moved");
 		}
+	}
+
+	/// One iteration of v6: add the provider and the consumer reference of the pallet to one
+	/// contract account.
+	///
+	/// Seeds two contract rows in the layout of storage version 5 with the longest trie id, each
+	/// account held by its existential deposit alone and without a consumer reference, so the
+	/// benched row takes both references. Primes the cursor with the first, so the benched
+	/// iteration takes the path from a cursor.
+	#[benchmark]
+	fn v6_account_info_step() -> Result<(), BenchmarkError> {
+		use crate::migrations::v6;
+
+		v6::Unchecked::<T>::clear();
+		let addresses = [H160::from([0x41u8; 20]), H160::from([0x42u8; 20])];
+		for address in addresses {
+			v6::Unchecked::<T>::insert_contract_before(address);
+			let account = T::AddressMapper::to_account_id(&address);
+			T::Currency::mint_into(&account, Pallet::<T>::min_balance())?;
+		}
+		let first = v6::Unchecked::<T>::step_once(None)
+			.map_err(|_| BenchmarkError::Stop("a row does not decode"))?
+			.ok_or(BenchmarkError::Stop("no row to visit"))?;
+
+		#[block]
+		{
+			let _ = v6::Unchecked::<T>::step_once(Some(first));
+		}
+
+		for address in addresses {
+			let account = T::AddressMapper::to_account_id(&address);
+			assert_eq!(frame_system::Pallet::<T>::providers(&account), 2, "provider added");
+			assert_eq!(frame_system::Pallet::<T>::consumers(&account), 1, "consumer added");
+		}
+		Ok(())
 	}
 
 	/// Helper function to create a test signer for finalize_block benchmark
