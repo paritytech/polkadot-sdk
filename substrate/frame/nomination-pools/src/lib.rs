@@ -2269,6 +2269,11 @@ pub mod pallet {
 
 			let (mut member, mut bonded_pool, mut reward_pool) =
 				Self::get_member_with_pools(&member_account)?;
+			// ensure pool is not in an un-migrated state.
+			ensure!(
+				!Self::api_pool_needs_delegate_migration(member.pool_id),
+				Error::<T>::NotMigrated
+			);
 
 			bonded_pool.ok_to_unbond_with(&who, &member_account, &member, unbonding_points)?;
 

@@ -1081,6 +1081,10 @@ fn destroying_pool_members_and_depositor_leave_after_stash_killed() {
 
 		// AND the pool is still seen as migrated.
 		assert!(!Pools::api_pool_needs_delegate_migration(1));
+		assert_noop!(
+			Pools::claim_commission(RuntimeOrigin::signed(10), 1),
+			PoolsError::<Runtime>::NoPendingCommission
+		);
 		assert_ok!(Pools::do_try_state(255));
 		staking_events_since_last_call();
 		pool_events_since_last_call();
@@ -1177,7 +1181,7 @@ fn fully_slashed_pool_stash_removed_on_destroy() {
 }
 
 #[test]
-fn withdraw_unbonded_requires_migration() {
+fn unbond_and_withdraw_require_pool_migration() {
 	new_test_ext().execute_with(|| {
 		// GIVEN pool 1 created with `TransferStake`, depositor 10 (50), members 20 (10) and 21
 		// (10), both unbonding in era 2.
@@ -1194,6 +1198,13 @@ fn withdraw_unbonded_requires_migration() {
 		// AND the runtime switches to `DelegateStake`.
 		LegacyAdapter::set(false);
 		Staking::set_era(5);
+
+		// WHEN the depositor unbonds before the pool is migrated.
+		// THEN it fails.
+		assert_noop!(
+			Pools::unbond(RuntimeOrigin::signed(10), 10, 10),
+			PoolsError::<Runtime>::NotMigrated
+		);
 
 		// WHEN member 20 withdraws before the pool is migrated.
 		// THEN it fails.
