@@ -1,107 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796771839336,
+  "lastUpdate": 1796804888785,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "approval-voting-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "jfanatiker@gmx.at",
-            "name": "eskimor",
-            "username": "eskimor"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "104e66f7114ea3322187b4b93255bb9f3f4d5005",
-          "message": "Deterministic simulation based testing for subsystems (#12007)\n\nIdeally tests should not describe implementation details, but only\nexpected actual output, vs input. This is an attempt for achieving this\nfor our subsystem tests, starting with the collator protocol - where we\nhave 2 implementations. For behavior that has not changed, the tests for\nboth legacy and experimental should be the same.\n\nThis is useful in general, but also becomes more and more important to\nbetter verify AI code.",
-          "timestamp": "2026-06-09T11:50:53Z",
-          "tree_id": "fa80c7e6ebe6dcf8b9fdbbf0815b195ff780099b",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/104e66f7114ea3322187b4b93255bb9f3f4d5005"
-        },
-        "date": 1781021551194,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 52940.8,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 63623.42,
-            "unit": "KiB"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-0",
-            "value": 2.8090680260300016,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting",
-            "value": 0.00002007129,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting/test-environment",
-            "value": 0.00002007129,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution",
-            "value": 0.00001912178,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution/test-environment",
-            "value": 0.00001912178,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-3",
-            "value": 2.7381796963299996,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-2",
-            "value": 2.8206913376499996,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-db",
-            "value": 2.4642807997499925,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 4.397225495532581,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-1",
-            "value": 2.7482973229499996,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
-            "value": 0.7790831773499665,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel",
-            "value": 14.36553412942996,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-gather-signatures",
-            "value": 0.005933769370000002,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -49499,6 +49400,105 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 4.389263047122888,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "alex.theissen@me.com",
+            "name": "Alexander Theißen",
+            "username": "athei"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "521920fc5c38e931fb415b4e230ab21e907cfdd4",
+          "message": "pallet-revive: order migrations, split PGAS conversion from v4, rekey account maps (#14063)\n\nSupersedes #13674 and contains its commits. Closes #13607.\n\nFixes the conversion of native storage deposits to PGAS and moves it out\nof migration v4 into its own migration, runs the revive migrations in\nstorage version order, and moves `AccountInfoOf` and `NativeDepositOf`\nto `Blake2_128Concat`.\n\n## Motivation\n\n- On AH Westend, `remove_code` on code uploaded before the switch to\n`PGasDeposit` refunds nothing, and the deposit stays held on the pallet\naccount (#13607).\n- Freeing storage of a contract created before the switch refunds\nnothing either.\n- v4 is not scheduled on AH Westend, and the v4 on master cannot be:\n  - it credits code deposits twice when `NativeDepositOf` rows exist;\n  - a failed swap burns native without minting PGAS.\n- v4 converts deposits only when `PGasDeposit` is configured at the time\nit runs. Storage version 4 therefore does not say whether the deposits\nwere converted, and a runtime that switches to `PGasDeposit` after v4\nnever gets the conversion.\n- v4 on master reads through the pallet's live storage declarations, so\na later type change alters what it does.\n- v4 on master converts only `AccountType::Contract`, so delegated\naccounts keep their native deposits.\n- Nothing enforces migration order. A runtime can list a migration\nwithout its predecessor, and it then runs on storage its predecessor\nnever migrated.\n- Both maps move to `Blake2_128Concat`, like `System::Account`. The\nmigration that moves their rows must run after v4 and must not depend on\nlive declarations, so it needs the fixes above.\n\n## Changes\n\n- Conversion rework by @bolajahmad, from #13674:\n  - one item of work per step;\n- the pallet account, contracts and delegated accounts are reconciled\nagainst their `NativeDepositOf` rows;\n  - a failed swap rolls back;\n  - `try-runtime` checks.\n- The conversion moves from v4 into `migrations::native_to_pgas`, a\nstepped migration outside the storage version sequence:\n- a runtime with `PGasDeposit` lists it after the versioned migrations,\nin the upgrade that configures `PGasDeposit` or a later one;\n- listed in the upgrade that configures `PGasDeposit`, it rebuilds the\ncode deposit rows and code deposits stay native with a full refund;\n- listed in a later upgrade, after code was uploaded in between, it\nconverts the native code deposits without a row, which then refund\n`RefundPercent` in PGAS;\n- listing it in the upgrade that configures `PGasDeposit` is\nrecommended;\n- the native burn of a swap uses `Fortitude::Force`, so a lock or freeze\nthat counts the held deposit does not keep it on native;\n- phase 2 resolves the account that holds a deposit once per account and\ncarries it in the cursor;\n- it works on the live storage items, which match the stored layout\nbecause its first step fails unless the pallet is at its in-code storage\nversion;\n- its first step also fails when `Deposit` does not support PGAS or PGAS\ncannot be minted into the pallet account, for example when the asset is\nmissing, frozen or being destroyed, or blocks the pallet account (probed\nin a rolled-back transaction), so it is not recorded as completed;\n- a failed swap of the pallet account's code deposits fails the\nmigration, since completing would leave them on native without rows;\n- that swap runs in a step of its own, so a failure rolls back only the\nswap and keeps the rows earlier steps rebuilt;\n- a failed swap of a contract or delegated account is logged and the\nmigration continues;\n- it is safe to run again: it converts only native that no\n`NativeDepositOf` row covers and freezes the PGAS minimum balance where\nit is missing;\n- when the pallet account holds code deposits with no rows yet, it\nrebuilds the rows from the uploaded code; code placed by the genesis\nconfig holds no code deposit, so it gets no row.\n- v4 only rewrites the deletion queue.\n- `try_state` check for runtimes with a PGAS `Deposit`:\n- the native on hold of the pallet account and of every delegated\naccount equals its `NativeDepositOf` rows, and a contract holds at least\nits rows;\n- at the in-code storage version, it fails on a chain with code uploaded\nor delegations set before `PGasDeposit` was configured, until\n`native_to_pgas` has completed.\n- `call`, `instantiate`, `instantiate_with_code`, `eth_call`,\n`eth_instantiate_with_code`, `upload_code`, `remove_code`, `set_code`\nand the dry runs of the revive runtime APIs return\n`Error::MigrationsOngoing` while a multi-block migration runs or the\non-chain storage version is below the in-code one:\n- a row v5 has not moved reads as absent, and a write would create a\nsecond row under the new key;\n- the second case covers the block that enacts the upgrade and a chain\nwhose `FailedMigrationHandler` removes the cursor after a failed\nmigration;\n- a runtime that takes this release lists the migrations, or its\ncontract calls are refused;\n- `bare_call`, `bare_instantiate`, `bare_upload_code` and\n`dry_run_eth_transact` check it, which covers `eth_transact`,\n`eth_estimate_gas` and `xcm_runtime_apis::DryRunApi::dry_run_call`;\n  - `trace_call` checks it before its tracer watches an account;\n- `on_idle` processes the deletion queue only once the storage is\nmigrated;\n  - the pallet's genesis build puts the in-code storage version;\n- `code`, `balance`, `get_storage` and `get_storage_var_key` are still\nserved and read such a row as absent;\n  - no runtime API or wire type change.\n- `VersionedSteppedMigration` wraps v4 and v5:\n  - the id is `{LOWEST, TO}`: v4 is `{0, 4}`, v5 is `{4, 5}`;\n  - v4 runs below storage version 4 and puts 4;\n  - v5 runs at 4 and puts 5;\n  - a version already reached is skipped;\n  - a migration listed before its predecessor fails.\n- v2 and v4 declare the storage items and value types they migrate. v5\nbuilds the raw keys itself and moves value bytes without decoding them.\n- v5 moves the rows of both maps to their new keys.\n- asset-hub-westend:\n  - lists v4, v5 and `native_to_pgas` after v3;\n- a single-block migration, `CreatePGASAsset`, creates the PGAS asset\nwith the genesis parameters when it does not exist, so the conversion\nhas an asset to swap into;\n- an existing asset is left unchanged, and `post_upgrade` fails when it\nhas other parameters;\n- when `Assets::NextAssetId` is set and not above the PGAS id, creating\nthe asset advances it, so a signed `Assets::create` continues from the\nPGAS id + 1.\n- `WeightInfo`: `v4_contract_step` and `v4_code_upload_step` removed.\n`native_to_pgas_code_step`, `native_to_pgas_account_step`,\n`native_to_pgas_row_step`, `native_to_pgas_swap_step`,\n`v5_account_info_step` and `v5_native_deposit_step` added.\n\n## Notes for review\n\n- A chain that completed v4 before this change has `{3, 4}` in\n`Historic` and lists v4 again. v4 leaves the already rewritten deletion\nqueue unchanged and puts storage version 4. With `PGasDeposit` it also\nlists `native_to_pgas`.\n- On asset-hub-westend (`FreezeChainOnFailedMigration`), a failed first\nstep of `native_to_pgas` leaves the multi-block migrations stuck, and\nblocks include only inherents until root resets the cursor with\n`pallet_migrations::force_set_cursor`.\n- try-runtime-cli runs `try_state` once, after all multi-block\nmigrations completed, so the check sees the converted state.\n`check-runtime-migration` runs it with `--checks=all`.\n- The `try_state` rule for contracts is \"at least\": native left on hold\nwhen an earlier contract at the same address was terminated has no row.\n\n## Verification\n\nLive run of `revive_migrations_on_live_state` on Westend Asset Hub state\n(6652 contracts, 2305 code entries, 196 `NativeDepositOf` rows, PGAS\nasset not registered):\n\n| Step | Result |\n|---|---|\n| `CreatePGASAsset` | asset created, `post_upgrade` ok |\n| v4 | 1 block, `pre_upgrade` and `post_upgrade` ok |\n| v5 | 12 blocks, `pre_upgrade` and `post_upgrade` ok |\n| `native_to_pgas` | 16 blocks, `pre_upgrade` and `post_upgrade` ok,\n6462 of 6653 deposit holders swapped |\n| issuance | 424_570_787_500_019 native burned, 424_570_787_506_672 PGAS\nminted. The difference of 6653 is the PGAS minimum balance of 1 for each\nholder |\n| `try_state` afterwards | ok |\n| `remove_code` afterwards | deposit 20_044_500_000, refunded\n2_004_450_000 PGAS (10%) and 0 native |\n\n---------\n\nCo-authored-by: Bolaji Ahmad <56865496+bolajahmad@users.noreply.github.com>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-09T06:51:30Z",
+          "tree_id": "4a6e2b51ceb87de86618c3309590c50fad84110f",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/521920fc5c38e931fb415b4e230ab21e907cfdd4"
+        },
+        "date": 1796804854393,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 63554.54,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 52937.8,
+            "unit": "KiB"
+          },
+          {
+            "name": "approval-voting",
+            "value": 0.000020812390000000004,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-gather-signatures",
+            "value": 0.005570069919999996,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 4.530176741002837,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
+            "value": 0.8095231458799812,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution",
+            "value": 0.000020433909999999998,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-1",
+            "value": 2.6945424868200005,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution/test-environment",
+            "value": 0.000020433909999999998,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting/test-environment",
+            "value": 0.000020812390000000004,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel",
+            "value": 13.998817806219972,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-0",
+            "value": 2.706897235080002,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-3",
+            "value": 2.697772114500001,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-2",
+            "value": 2.745283679009998,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-db",
+            "value": 2.3392290750099916,
             "unit": "seconds"
           }
         ]
