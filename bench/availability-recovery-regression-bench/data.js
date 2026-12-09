@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796834755207,
+  "lastUpdate": 1796837908158,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "49718502+alexggh@users.noreply.github.com",
-            "name": "Alexandru Gheorghe",
-            "username": "alexggh"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "f8d8077162583e5c7c422fd9db997b035b8796aa",
-          "message": "statement-store: log account when statements get rejected (#12357)\n\n... to make debugging easier\n\nSigned-off-by: Alexandru Gheorghe <alexandru.gheorghe@parity.io>",
-          "timestamp": "2026-06-12T18:09:45Z",
-          "tree_id": "4a2ea8619305e706e24116d4391e6ac9bcebc76e",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/f8d8077162583e5c7c422fd9db997b035b8796aa"
-        },
-        "date": 1781294278483,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.030166817966663,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.13673998786666666,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.1355589779,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "git@kchr.de",
+            "name": "Bastian Köcher",
+            "username": "bkchr"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "d42ae8c690dd3ba10e37a16e525a631ded55750b",
+          "message": "Update `scale-codec` & `bounded-collections` (#14174)\n\nAlso make the `Input` implementations forward calls to the inner\n`inputs` and adapt the `spec-messaging` codec code to the `scale-codec`\nchanges.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-09T15:53:19Z",
+          "tree_id": "e941d83f65439dd0c31238c8a64b0c4ac351fc1c",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/d42ae8c690dd3ba10e37a16e525a631ded55750b"
+        },
+        "date": 1796837871895,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 10.684585317266665,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.13457084360000002,
             "unit": "seconds"
           }
         ]
