@@ -17,7 +17,8 @@
 
 //! The spec-msg fetch request-response protocol. Nothing is trusted by connection: the requester
 //! verifies each response under the `StreamsRoot` it named. A server that cannot serve answers with
-//! a typed `FetchError`; a request that does not decode is refused without detail.
+//! a typed `FetchError`; a request that does not decode is refused without detail and costs the
+//! peer reputation.
 
 use crate::{archive::Archive, store::ArchiveStore, LOG_TARGET};
 use codec::{Decode, DecodeLimit, Encode};
@@ -34,7 +35,7 @@ use futures_timer::Delay;
 use parking_lot::RwLock;
 use sc_network::{
 	config::OutgoingResponse, request_responses::IncomingRequest, service::traits::NetworkBackend,
-	PeerId, ProtocolName,
+	PeerId, ProtocolName, ReputationChange,
 };
 use sp_runtime::traits::Block as BlockT;
 use std::{
@@ -280,13 +281,24 @@ async fn serve<H, S>(
 			queue.release(peer);
 			continue;
 		}
-		let Some(response) = answer(&archive.read(), &payload).filter(|r| r.len() <= remaining)
-		else {
+		let Some(response) = answer(&archive.read(), &payload) else {
+			log::debug!(target: LOG_TARGET, "Undecodable spec-msg fetch request from {peer}");
+			// An honest requester never sends one; repeated requests are normal polling.
+			let bad_request = ReputationChange::new(-(1 << 12), "bad spec-msg fetch request");
+			let _ = pending_response.send(OutgoingResponse {
+				result: Err(()),
+				reputation_changes: vec![bad_request],
+				sent_feedback: None,
+			});
+			queue.release(peer);
+			continue;
+		};
+		if response.len() > remaining {
 			log::debug!(target: LOG_TARGET, "Refused a spec-msg fetch request from {peer}");
 			respond(peer, pending_response, Err(()), None);
 			queue.release(peer);
 			continue;
-		};
+		}
 		let bytes = response.len();
 		log::debug!(
 			target: LOG_TARGET,
@@ -430,6 +442,24 @@ mod tests {
 		assert!(queue.pop().is_none());
 		queue.release(a);
 		assert_eq!(queue.pop().map(|(_, r)| r.peer), Some(a));
+	}
+
+	#[test]
+	fn an_undecodable_request_costs_reputation_and_a_valid_one_does_not() {
+		let mut handler = Handler::new(InFlightLimits::default());
+		let peer = PeerId::random();
+		let (incoming, mut bad) = request(peer, vec![0xff; 3]);
+		handler.requests.try_send(incoming).unwrap();
+		handler.pool.run_until_stalled();
+		let bad = answered(&mut bad).expect("refused");
+		assert_eq!(bad.result, Err(()));
+		assert_eq!(bad.reputation_changes.len(), 1);
+		assert!(bad.reputation_changes[0].value < 0);
+
+		// The refusal releases the peer, so its next request is served.
+		let good = answered(&mut handler.request(peer)).expect("served");
+		assert!(good.result.is_ok());
+		assert!(good.reputation_changes.is_empty());
 	}
 
 	#[test]
