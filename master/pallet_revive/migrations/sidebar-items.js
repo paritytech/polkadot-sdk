@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["native_to_pgas","v2","v3","v4","v5"],"struct":["VersionedSteppedMigration"],"trait":["UncheckedSteppedMigration"]};
+window.SIDEBAR_ITEMS = {"mod":["native_to_pgas","v2","v3","v4","v5","v6"],"struct":["VersionedSteppedMigration"],"trait":["UncheckedSteppedMigration"]};

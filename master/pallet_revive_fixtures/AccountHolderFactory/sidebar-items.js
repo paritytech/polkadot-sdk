@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["AccountHolderFactoryCalls"],"struct":["Step","constructorCall","createAndDeleteCall","createAndDeleteReturn","createAndForwardCall","createAndForwardReturn","createCall","createReturn","runAndRevertCall","runAndRevertReturn","runCall","runReturn","runStepsCall","runStepsReturn","sendCall","sendReturn","tryCreateCall","tryCreateReturn"]};

@@ -629,15 +629,15 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#479 id=479 data-nosnippet>479</a>		<span class="kw">let </span>warmth = ext.warm(TransferItems { from: ext.address(), to: callee, dust });
 <a href=#480 id=480 data-nosnippet>480</a>		<span class="kw">let </span>charged =
 <a href=#481 id=481 data-nosnippet>481</a>			ext.frame_meter_mut().charge_weight_token(RuntimeCosts::CallTransferSurcharge(
-<a href=#482 id=482 data-nosnippet>482</a>				TransferAccessKind::Tracked { warmth, callee_exists: <span class="prelude-val">None </span>},
+<a href=#482 id=482 data-nosnippet>482</a>				TransferAccessKind::Tracked { warmth, callee_has_ed: <span class="prelude-val">None </span>},
 <a href=#483 id=483 data-nosnippet>483</a>			))<span class="question-mark">?</span>;
 <a href=#484 id=484 data-nosnippet>484</a>		<span class="comment">// Look the account up only after the charge has paid for reading it.
-<a href=#485 id=485 data-nosnippet>485</a>		</span><span class="kw">let </span>callee_exists = <span class="prelude-val">Some</span>(ext.has_system_account(<span class="kw-2">&amp;</span>callee));
+<a href=#485 id=485 data-nosnippet>485</a>		</span><span class="kw">let </span>callee_has_ed = <span class="prelude-val">Some</span>(!ext.transfer_needs_ed(<span class="kw-2">&amp;</span>callee));
 <a href=#486 id=486 data-nosnippet>486</a>		ext.frame_meter_mut().adjust_weight(
 <a href=#487 id=487 data-nosnippet>487</a>			charged,
 <a href=#488 id=488 data-nosnippet>488</a>			RuntimeCosts::CallTransferSurcharge(TransferAccessKind::Tracked {
 <a href=#489 id=489 data-nosnippet>489</a>				warmth,
-<a href=#490 id=490 data-nosnippet>490</a>				callee_exists,
+<a href=#490 id=490 data-nosnippet>490</a>				callee_has_ed,
 <a href=#491 id=491 data-nosnippet>491</a>			}),
 <a href=#492 id=492 data-nosnippet>492</a>		);
 <a href=#493 id=493 data-nosnippet>493</a>	}
