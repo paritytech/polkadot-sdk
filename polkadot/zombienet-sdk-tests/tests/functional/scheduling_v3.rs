@@ -41,10 +41,10 @@ const RELAY_LOG_ARGS: &str = "-lparachain=debug,runtime=debug,basic-authorship=d
 #[rstest]
 #[case::rpo_0_max_session_age_0("v3", 0, 20, 16..21)]
 #[case::rpo_2_max_session_age_0("v3-rpo-2", 0, 20, 6..20)]
-#[case::rpo_2_max_session_age_1("v3-rpo-2", 1, 40, 15..30)]
-#[case::rpo_4_max_session_age_1("v3-rpo-4", 1, 40, 15..30)]
-#[case::rpo_6_max_session_age_1("v3-rpo-6", 1, 40, 15..30)]
-#[case::rpo_15_max_session_age_2("v3-rpo-15", 2, 60, 24..40)]
+#[case::rpo_2_max_session_age_1("v3-rpo-2", 1, 40, 28..37)]
+#[case::rpo_4_max_session_age_1("v3-rpo-4", 1, 40, 28..37)]
+#[case::rpo_6_max_session_age_1("v3-rpo-6", 1, 40, 28..37)]
+#[case::rpo_15_max_session_age_2("v3-rpo-15", 2, 60, 41..52)]
 #[tokio::test(flavor = "multi_thread")]
 async fn scheduling_v2_and_v3_collator_with_v3_validators(
 	#[case] parachain: &str,
