@@ -28,8 +28,9 @@ use std::{
 	ops::Bound,
 };
 
-/// Source roots kept per source, newest last. Lifts target the newest root the material covers,
-/// so older roots only matter while their material is all a bundle has.
+/// Source roots kept per source, newest last. Lifts target the newest root the material covers.
+/// An older root can still prove a sealed candidate's consumption while its lift remains cached
+/// and the root remains in the relay window.
 pub const ROOTS_KEPT: usize = 8;
 
 /// A verified head read of an `Ack` stream: what one register read carries.

@@ -406,9 +406,6 @@ where
 	T: Transport + ?Sized,
 {
 	async fn inherent_data(&self, parent: Block::Hash, at: PHash) -> MessagingInherentData {
-		let Some(view) = chain_view(&*self.chains.client, parent) else {
-			return MessagingInherentData::default();
-		};
 		match starts_bundle(&*self.chains.client, parent) {
 			Ok(true) => {},
 			Ok(false) => return MessagingInherentData::default(),
@@ -417,6 +414,9 @@ where
 				return MessagingInherentData::default();
 			},
 		}
+		let Some(view) = chain_view(&*self.chains.client, parent) else {
+			return MessagingInherentData::default();
+		};
 		let roots = included_roots(&self.chains, at, view.sources.keys().copied()).await;
 		self.receiver.inherent_data(&view, &roots)
 	}
