@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796821356452,
+  "lastUpdate": 1796828270268,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -158219,6 +158219,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2780709962,
             "range": "± 25444381",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "paolo@parity.io",
+            "name": "Paolo La Camera",
+            "username": "sigurpol"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "9aee002d4ab98dc9323dc70b4bb73577a02fd4ce",
+          "message": "nomination-pools: check stash_killed in pool_withdraw_unbonded (#14226)\n\n`withdraw_unbonded` rejects a withdrawal that would remove the pool's\nstash unless the depositor is leaving, with\n`Defensive(BondedStashKilledPrematurely)`. `pool_withdraw_unbonded` did\nnot read the same flag from the stake adapter. This PR adds the check\nthere. The call only runs on pools that are not `Destroying`, so there\nis no depositor exception.",
+          "timestamp": "2026-12-09T13:32:32Z",
+          "tree_id": "19db9e1a55353d8c89e38f9a72385dde6958cb4d",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/9aee002d4ab98dc9323dc70b4bb73577a02fd4ce"
+        },
+        "date": 1796828228893,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 20039524,
+            "range": "± 191074",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20572848,
+            "range": "± 207490",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 22257000,
+            "range": "± 379747",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 26407380,
+            "range": "± 231526",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 61156936,
+            "range": "± 552798",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 339099856,
+            "range": "± 14486964",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2854903180,
+            "range": "± 218122868",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 18422438,
+            "range": "± 438358",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17640683,
+            "range": "± 155456",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 18281157,
+            "range": "± 251867",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 23235408,
+            "range": "± 252580",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 62143544,
+            "range": "± 960852",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 372139542,
+            "range": "± 6959958",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2699988778,
+            "range": "± 81038407",
             "unit": "ns/iter"
           }
         ]
