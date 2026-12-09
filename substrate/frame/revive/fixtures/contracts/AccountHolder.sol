@@ -40,6 +40,18 @@ contract AccountHolder {
         }
     }
 
+    /// Free the storage slots `first` to `first + count - 1`, then send `value` to `to`. Returns
+    /// whether the value call succeeded.
+    function clearAndSend(uint256 first, uint256 count, address payable to, uint256 value)
+        external
+        returns (bool ok)
+    {
+        for (uint256 i = 0; i < count; i++) {
+            delete slots[first + i];
+        }
+        (ok, ) = to.call{value: value}("");
+    }
+
     /// Delete the contract and send its balance to `beneficiary`.
     function die(address payable beneficiary) external {
         selfdestruct(beneficiary);

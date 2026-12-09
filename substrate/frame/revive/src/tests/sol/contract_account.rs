@@ -3242,3 +3242,130 @@ fn burn_keeps_the_ed_the_origin_paid(fixture_type: FixtureType) {
 		assert_eq!(send_value(), StorageDeposit::Charge(0), "the account keeps its ED");
 	});
 }
+
+/// A value call from a frame that does not have the gas for the ED of the callee fails, and the
+/// transaction is charged no ED. The gas limit of the Ethereum transaction is the price of the ED
+/// in gas, so the frame cannot pay for the ED once it has run any code. The limit covers the
+/// rest of the call: the same call succeeds once the callee holds the ED. The calling frame
+/// frees storage before the call, so that its refund keeps the frame within its gas limit when
+/// it returns.
+///
+/// An EVM contract gets a zero from the failed `CALL` and goes on, and the transaction reports
+/// the refund for the storage only. A PolkaVM contract traps when its own frame runs out of gas,
+/// and the transaction fails.
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn value_call_without_gas_for_the_ed_charges_no_ed(fixture_type: FixtureType) {
+	const VALUE: u128 = 7;
+	const SLOTS: u64 = 8;
+	// The ED costs more gas than the whole call, and less than freeing the storage refunds.
+	const ED: u128 = 500_000_000_000;
+	const DEPOSIT_PER_BYTE: u128 = ED / 100;
+	const FUNDS: u128 = 1_000_000 * ED;
+	ExtBuilder::default()
+		.existential_deposit(ED)
+		.with_pgas_balances(vec![(BOB, FUNDS)])
+		.build()
+		.execute_with(|| {
+			let _ = <Test as Config>::Currency::set_balance(&ALICE, FUNDS);
+			let no_limits = TransactionLimits::WeightAndDeposit {
+				weight_limit: WEIGHT_LIMIT,
+				deposit_limit: <BalanceOf<Test>>::MAX,
+			};
+			let (binary, _) = compile_module_with_type("AccountHolder", fixture_type).unwrap();
+			let deploy = |code: Code, origin: AccountId32, value: u128| {
+				builder::bare_instantiate(code)
+					.origin(RuntimeOrigin::signed(origin))
+					.native_value(value)
+					.constructor_data(constructor(MODE_STAY))
+					.transaction_limits(no_limits.clone())
+					.build_and_unwrap_contract()
+			};
+			let Contract { addr: caller, account_id: caller_account } =
+				deploy(Code::Upload(binary.clone()), ALICE, 1_000);
+			let code = match fixture_type {
+				FixtureType::Resolc => Code::Existing(get_contract(&caller).code_hash),
+				_ => Code::Upload(binary),
+			};
+			// BOB holds no native currency, so the account of his contract has no native balance.
+			let Contract { addr: callee, account_id: callee_account } = deploy(code, BOB, 0);
+			assert_eq!(Balances::total_balance(&callee_account), 0);
+			crate::tests::DepositPerByte::set(DEPOSIT_PER_BYTE);
+			builder::bare_call(caller)
+				.data(store(SLOTS))
+				.transaction_limits(no_limits)
+				.build_and_unwrap_result();
+			<Test as Config>::FeeInfo::deposit_txfee(<Test as Config>::Currency::issue(FUNDS));
+
+			let ed_in_gas = (Pallet::<Test>::convert_native_to_evm(ED) /
+				Pallet::<Test>::evm_base_fee())
+			.as_u128();
+			let call = || {
+				builder::bare_call(caller)
+					.data(
+						AccountHolder::clearAndSendCall {
+							first: U256::ZERO,
+							count: U256::from(SLOTS),
+							to: callee.0.into(),
+							value: evm(VALUE),
+						}
+						.abi_encode(),
+					)
+					.transaction_limits(TransactionLimits::EthereumGas {
+						eth_gas_limit: ed_in_gas,
+						weight_limit: WEIGHT_LIMIT,
+						eth_tx_info: EthTxInfo::new(0, Weight::zero()),
+						authorization_deposit: Default::default(),
+					})
+					.exec_config(
+						ExecConfig::new_eth_tx(Pallet::<Test>::evm_base_fee(), 0, Weight::zero())
+							.with_first_frame_reads_paid(),
+					)
+					.build()
+			};
+			let sent = |result: ExecReturnValue| {
+				assert!(!result.did_revert());
+				AccountHolder::clearAndSendCall::abi_decode_returns(&result.data).unwrap()
+			};
+
+			// The gas limit covers the call when no ED has to be paid.
+			without_commit(|| {
+				assert_ok!(Balances::transfer_allow_death(
+					RuntimeOrigin::signed(ALICE),
+					callee_account.clone(),
+					ED
+				));
+				assert!(sent(call().result.unwrap()), "the value call succeeds");
+				assert_eq!(Balances::free_balance(&callee_account), ED + VALUE);
+			});
+
+			let refs_before = refs(&callee_account);
+			let issuance_before = issuance();
+			let caller_before = get_balance(&caller_account);
+			let held_before = storage_deposit_held(&caller_account);
+			let txfee_before = <Test as Config>::FeeInfo::remaining_txfee();
+
+			let result = call();
+
+			let txfee = <Test as Config>::FeeInfo::remaining_txfee();
+			let held = storage_deposit_held(&caller_account);
+			match fixture_type {
+				FixtureType::Resolc => {
+					assert_err!(result.result, Error::<Test>::OutOfGas);
+					assert_eq!(held, held_before, "the storage is not freed");
+					assert_eq!(result.storage_deposit, StorageDeposit::Charge(0));
+				},
+				_ => {
+					assert!(!sent(result.result.unwrap()), "the value call fails");
+					let refund = held_before - held;
+					assert!(refund >= ED, "freeing the storage refunds more than the ED");
+					assert_eq!(result.storage_deposit, StorageDeposit::Refund(refund));
+				},
+			}
+			assert_eq!(txfee - txfee_before, held_before - held, "the fee gets the refund only");
+			assert_eq!(Balances::total_balance(&callee_account), 0, "the callee holds no ED");
+			assert_eq!(get_balance(&caller_account), caller_before, "no value moves");
+			assert_eq!(refs(&callee_account), refs_before);
+			assert_eq!(issuance(), issuance_before);
+		});
+}

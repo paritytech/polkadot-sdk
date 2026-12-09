@@ -1426,9 +1426,10 @@ where
 			!value_transferred.is_zero() &&
 			Self::needs_ed_from_origin(&account_id);
 		if ed_charged_to_caller {
-			meter.charge_deposit(&StorageDeposit::Charge(
-				<T as Config>::Currency::minimum_balance(),
-			))?;
+			// The meter records the charge before it checks that the gas covers it.
+			meter
+				.charge_deposit(&StorageDeposit::Charge(<T as Config>::Currency::minimum_balance()))
+				.inspect_err(|_| Self::refund_ed_to_caller(meter))?;
 		}
 		let frame_meter = meter.new_nested(call_resources).inspect_err(|_| {
 			if ed_charged_to_caller {
