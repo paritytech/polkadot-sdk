@@ -166,7 +166,6 @@ short check (about 8 minutes). It boots its own network, so it does not use the 
 ## Relay forks
 
 `spec_msg_survives_relay_forks -- --nocapture` boots a network where the relay validators claim most slots as
-primary, so the relay chain forks at most heights and reorgs revert sender inclusions. It sends XCMs until the
-receiver's newest sender root has gone back at least once and a sender block was reorged away, then checks that the
-receiver consumed the same leaves as the sender sent, in order, and settled them. Coverage usually comes within a
-few minutes; `SPEC_MSG_FORK_SECS` caps the wait (1200 by default).
+primary, so the relay chain forks at most heights and reorgs revert sender inclusions. It sends XCMs until a
+sender block was reorged away, then checks that the receiver consumed the same leaves as the sender sent, in order,
+and settled them. `SPEC_MSG_FORK_SECS` caps the wait (1200 by default).

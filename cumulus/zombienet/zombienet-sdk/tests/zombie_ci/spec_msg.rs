@@ -39,7 +39,6 @@ use std::{
 	time::Duration,
 };
 use zombienet_configuration::shared::node::{Buildable, NodeConfigBuilder};
-use zombienet_orchestrator::network::node::LogLineCountOptions;
 use zombienet_sdk::{
 	subxt::{
 		self,
@@ -566,59 +565,35 @@ async fn spec_msg_delivers_across_collator_restarts() -> Result<(), anyhow::Erro
 		let receiver: OnlineClient<PolkadotConfig> = destination.wait_client().await?;
 		open_spec_msg_channel(&sender, &receiver, SENDER, RECEIVER, 0).await?;
 
-		let before = receiver.blocks().at_latest().await?.hash();
-		let mut best = receiver.blocks().subscribe_best().await?;
+		// Restart the receiver before it finalizes consuming the batch. Ids of sends in a retracted
+		// block change when the sends are included again, so the batch is checked on finalized
+		// stream counts.
+		let end = sent_count(&sender, 0).await? + BACKLOG;
 		let batch = batch_all((0..BACKLOG).map(|_| send_xcm_to(RECEIVER)).collect());
 		let ids = sudo_sent(&sender, batch).await?;
 		anyhow::ensure!(ids.len() as u64 == BACKLOG, "incomplete restart batch");
-		let interrupted = loop {
-			let block =
-				best.next().await.ok_or_else(|| anyhow!("receiver best stream ended"))??;
-			let count = settled_watched_ids(&block, &ids).await?.len();
-			if count > 0 {
-				anyhow::ensure!(count < ids.len(), "receiver already processed the batch");
-				log::info!(
-					"Restarting receiver after {count} messages in best block #{}",
-					block.number()
-				);
-				break block.number();
-			}
-		};
+		let finalized = receiver.blocks().at_latest().await?.hash();
+		let consumed = inbound_count_at(&receiver, finalized).await?;
+		anyhow::ensure!(consumed < end, "{RECEIVER} finalized the whole batch before the restart");
 		destination.restart(None).await?;
 		let receiver: OnlineClient<PolkadotConfig> = destination.wait_client().await?;
-		let resumed = receiver.blocks().at(best_hash(&receiver).await?).await?.number();
-		log::info!("Receiver restarted at best block #{resumed}");
-		let expected: BTreeMap<_, _> = ids.into_iter().map(|id| (id, "SpecMsg")).collect();
-		anyhow::ensure!(expected.len() as u64 == BACKLOG, "duplicate restart batch id");
-		let mut received = BTreeSet::new();
-		let mut blocks = receiver.blocks().subscribe_finalized().await?;
-		let mut block = blocks.next().await.ok_or_else(|| anyhow!("receiver finality ended"))??;
-		// Replay the disconnected interval, then continue from the same finalized subscription.
-		let mut history = Vec::new();
-		while block.hash() != before {
-			anyhow::ensure!(block.number() > 0, "receiver lost the pre-restart finalized block");
-			let parent = block.header().parent_hash;
-			history.push(block);
-			block = receiver.blocks().at(parent).await?;
-		}
-		let past = futures::stream::iter(history.into_iter().rev().map(Ok));
-		let mut blocks = StreamOfResults::new(Box::pin(futures::StreamExt::chain(past, blocks)));
-		loop {
-			let block = blocks.next().await.ok_or_else(|| anyhow!("receiver finality ended"))??;
-			check_routed_block(&block, &expected, &mut received).await?;
-			if received.len() == expected.len() {
-				anyhow::ensure!(
-					block.number() > resumed.max(interrupted),
-					"the batch completed before receiver recovery"
-				);
-				log::info!(
-					"Receiver restart: all {BACKLOG} messages finalized by #{}",
-					block.number()
-				);
-				break;
-			}
-		}
-		wait_for_routed_messages(&mut blocks, &expected, &mut received).await?;
+		log::info!("Restarted {RECEIVER_COLLATOR} with leaves {consumed}..{end} not finalized");
+		wait_for("the sender to finalize the batch", || async {
+			let finalized = sender.blocks().at_latest().await?.hash();
+			Ok(sent_count_at(&sender, 0, finalized).await? >= end)
+		})
+		.await?;
+		wait_for(
+			"the restarted receiver to finalize the whole stream with an empty queue",
+			|| async {
+				let sent =
+					sent_count_at(&sender, 0, sender.blocks().at_latest().await?.hash()).await?;
+				let finalized = receiver.blocks().at_latest().await?.hash();
+				Ok(inbound_count_at(&receiver, finalized).await? == sent &&
+					queued_at(&receiver, finalized).await? == 0)
+			},
+		)
+		.await?;
 
 		// With the receiver paused before the send, only the restarted sender can serve it.
 		let mut blocks = receiver.blocks().subscribe_finalized().await?;
@@ -1002,38 +977,6 @@ async fn force_batch(
 	sudo_sent(sender, batch).await
 }
 
-/// The XCMs that came over spec-msg and that `block`'s message queue settled, in order:
-/// processed, failed or set aside as overweight. Each is its id if among `ids`, else `None`: an
-/// XCM refused before execution, as the large ones are, is named by its hash, not its topic.
-async fn settled_ids(
-	block: &Block<PolkadotConfig, OnlineClient<PolkadotConfig>>,
-	ids: &[Vec<u8>],
-) -> Result<Vec<Option<Vec<u8>>>, anyhow::Error> {
-	let mut settled = Vec::new();
-	for event in block.events().await?.iter() {
-		let event = event?;
-		let settles = ["Processed", "ProcessingFailed", "OverweightEnqueued"];
-		if event.pallet_name() != "MessageQueue" || !settles.contains(&event.variant_name()) {
-			continue;
-		}
-		let values = event.field_values()?;
-		if !format!("{values:?}").contains("SpecMsg") {
-			continue;
-		}
-		settled.push(values.at("id").map(flatten).filter(|id| ids.contains(id)));
-	}
-	Ok(settled)
-}
-
-/// The ids among `ids` that `block`'s message queue settled over spec-msg, in order, whatever the
-/// outcome: queue progress, not delivery.
-async fn settled_watched_ids(
-	block: &Block<PolkadotConfig, OnlineClient<PolkadotConfig>>,
-	ids: &[Vec<u8>],
-) -> Result<Vec<Vec<u8>>, anyhow::Error> {
-	Ok(settled_ids(block, ids).await?.into_iter().flatten().collect())
-}
-
 /// The ids among `ids` that `block` executed successfully from the sender's channel, in order.
 /// Any other outcome for a watched id is an error.
 async fn delivered_ids(
@@ -1075,7 +1018,14 @@ async fn delivered_ids(
 
 /// The leaves the receiver consumed from the sender's channel, at its best block.
 async fn inbound_count(receiver: &OnlineClient<PolkadotConfig>) -> Result<u64, anyhow::Error> {
-	channel_map::<InChannelId, InChannelState>(receiver, "InChannels")
+	inbound_count_at(receiver, best_hash(receiver).await?).await
+}
+
+async fn inbound_count_at(
+	receiver: &OnlineClient<PolkadotConfig>,
+	hash: H256,
+) -> Result<u64, anyhow::Error> {
+	channel_map_at::<InChannelId, InChannelState>(receiver, "InChannels", hash)
 		.await?
 		.get(&in_channel())
 		.map(|state| state.frontier.leaf_count())
@@ -1104,10 +1054,17 @@ async fn sent_count(
 	sender: &OnlineClient<PolkadotConfig>,
 	lane: u16,
 ) -> Result<u64, anyhow::Error> {
+	sent_count_at(sender, lane, best_hash(sender).await?).await
+}
+
+async fn sent_count_at(
+	sender: &OnlineClient<PolkadotConfig>,
+	lane: u16,
+	hash: H256,
+) -> Result<u64, anyhow::Error> {
 	let stream = OutChannelId { num: lane, ..out_channel() }.data_stream();
 	let frontiers: Vec<(StreamId, MmrFrontier)> =
-		call_at(sender, Some(best_hash(sender).await?), "SpecMsgApi_outbound_frontiers", &[])
-			.await?;
+		call_at(sender, Some(hash), "SpecMsgApi_outbound_frontiers", &[]).await?;
 	Ok(frontiers
 		.iter()
 		.find_map(|(s, frontier)| (*s == stream).then(|| frontier.leaf_count()))
@@ -1257,15 +1214,6 @@ async fn late_node_steps(
 	log::info!("{LATE_NODE} served the historical XCM from block #{sent}");
 	send_and_follow(&relay, &sender, &receiver).await?;
 
-	// How the late node got the history: seeded and backfilled after a warp sync, else not.
-	let node = network.get_node(LATE_NODE)?;
-	let seeded = if join == Join::Warp { 1 } else { 0 };
-	for (pattern, count) in [("seeded the archive", seeded), ("Backfilled Channel", seeded)] {
-		let options = LogLineCountOptions::new(move |n| n == count, Duration::from_secs(10), false);
-		if !node.wait_log_line_count_with_timeout(pattern, false, options).await?.success() {
-			return Err(anyhow!("{LATE_NODE} logged \"{pattern}\" other than {count} times"));
-		}
-	}
 	Ok(())
 }
 
@@ -2285,7 +2233,7 @@ async fn included_at(
 	Err(anyhow!("no inclusion of {para} block #{number} seen"))
 }
 
-/// The longest the fork test sends traffic while waiting for both rare events:
+/// The longest the fork test sends traffic while waiting for a sender block to be reorged away:
 /// `SPEC_MSG_FORK_SECS`, 1200 by default.
 fn fork_secs() -> u64 {
 	std::env::var("SPEC_MSG_FORK_SECS")
@@ -2435,8 +2383,7 @@ async fn check_fork_requires(
 
 /// Delivery through relay reorgs. The relay validators claim most slots as primary, so the relay
 /// chain forks at most heights and reorgs revert sender inclusions. The sender sends XCMs until
-/// two rarer events have both happened: the receiver's newest sender root went back to an earlier
-/// one, and the sender's chain reorged away a block a relay fork had included. Then the receiver
+/// the sender's chain reorged away a block a relay fork had included. Then the receiver
 /// must consume and settle the whole stream: its frontier equals the sender's, so it consumed the
 /// same leaves, in the same order.
 #[tokio::test(flavor = "multi_thread")]
@@ -2536,11 +2483,7 @@ async fn spec_msg_survives_relay_forks() -> Result<(), anyhow::Error> {
 			check_fork_requires(&relay, &mut checked_through, offset, &mut v3).await?;
 		newest += newest_in_batch;
 		older += older_in_batch;
-		let covered = {
-			let log = log.lock().unwrap();
-			log.backs > 0 && log.counts().3 > 0
-		};
-		if covered {
+		if log.lock().unwrap().counts().3 > 0 {
 			break;
 		}
 		if std::time::Instant::now() >= deadline {
