@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796803851596,
+  "lastUpdate": 1796821290126,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -282239,6 +282239,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 2474841298,
             "range": "± 31075217",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "cyrill@parity.io",
+            "name": "xermicus",
+            "username": "xermicus"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "f8aa731431d929c996bf626710ca0ecee180dc70",
+          "message": "pallet-revive: prepare for the PGas ED reclaim incentive (#14151)\n\nContract accounts are kept alive by references the pallet holds, and the\ncost of the account is a storage deposit that comes back when the\ncontract is deleted. This prepares the incentive to delete contracts\nthat are no longer needed.\n\nStacked on #14063. Until that is merged, this diff shows both.\n\n## Motivation\n\n- The pallet no longer mints native balance into a contract account. The\naccount holds only what was sent to it.\n- The cost of the account is part of the base storage deposit. It is\npaid in the currency `Deposit` charges and refunded on deletion.\n- A contract that never receives value needs no native balance.\n\n## Changes\n\n- The pallet holds a provider and a consumer reference on every contract\naccount. This includes pre-compiles with a contract info and contracts\nbuilt by the genesis config.\n- The base deposit of a contract includes an account deposit equal to\nthe native ED.\n- The first value transfer to an account without the ED charges the\norigin one ED as storage deposit:\n- for a call into a contract, it is paid with the value in the callee's\nframe and charged to the calling frame, so a stipend-only call can pay\nit;\n- when the value transfer fails or the callee reverts, nothing is paid\nor charged.\n- The weight of paying that ED (`seal_call_transfer` minus\n`seal_call_transfer_to_existing`) is charged in the first frame of a\ncall and when a terminating contract sends its balance. Nested calls and\ninstantiations already have it in their weight. The `call`, `eth_call`\nand `seal_terminate` benchmarks send value to an account that holds its\nED.\n- An ED the origin paid for a contract that is created and deleted in\nthe same transaction goes back to the origin.\n- Migration v6 adds the provider reference to existing contract\naccounts, and the consumer reference where an account has none. It moves\nno balance. Runtimes list it after v5.\n- `WeightInfo` gains `v6_account_info_step`.\n\n## Verification\n\nv4, v5 and v6 with `try-runtime` on Asset Hub state snapshots, in blocks\nper migration:\n\n| State | v4 | v5 | v6 | Contract accounts converted by v6 |\n| --- | --- | --- | --- | --- |\n| Westend | 1 | 12 | 6 | 6652 of 6652 |\n| Polkadot | 1 | 3 | 1 | 692 of 692 |\n| Kusama | 1 | 1 | 1 | 366 of 366 |\n\n- `pre_upgrade` and `post_upgrade` pass on all three, and v6 leaves the\nissuance unchanged.\n- All three ran with the asset-hub-westend runtime, so the Polkadot and\nKusama block counts use its weights and block limits.\n\n---------\n\nSigned-off-by: Cyrill Leutwiler <bigcyrill@hotmail.com>\nSigned-off-by: xermicus <cyrill@parity.io>\nCo-authored-by: Bolaji Ahmad <56865496+bolajahmad@users.noreply.github.com>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Alexander Theißen <alex@theissen.io>",
+          "timestamp": "2026-12-09T11:22:05Z",
+          "tree_id": "1afaacdcc83d2af2a6600cce075a0a686d117b51",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/f8aa731431d929c996bf626710ca0ecee180dc70"
+        },
+        "date": 1796821250093,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 4101092,
+            "range": "± 29920",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 297215,
+            "range": "± 2599",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 3929467,
+            "range": "± 25667",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 369836,
+            "range": "± 3424",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 4851086,
+            "range": "± 49098",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 880723,
+            "range": "± 5788",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 10313802,
+            "range": "± 26102",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 4775434,
+            "range": "± 68785",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 43769935,
+            "range": "± 626464",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 37092252,
+            "range": "± 351796",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 346184169,
+            "range": "± 3015608",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 296722573,
+            "range": "± 1908640",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 2529358163,
+            "range": "± 7459386",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 2299876529,
+            "range": "± 150032027",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 3459705,
+            "range": "± 17691",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 1917585,
+            "range": "± 8515",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 3555546,
+            "range": "± 21453",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 2002341,
+            "range": "± 15824",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 4299917,
+            "range": "± 26298",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2297555,
+            "range": "± 8776",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 7982783,
+            "range": "± 72188",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 5341491,
+            "range": "± 70802",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 39587034,
+            "range": "± 401526",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 36903550,
+            "range": "± 320387",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 315312393,
+            "range": "± 2166360",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 288326244,
+            "range": "± 2814170",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 2527626339,
+            "range": "± 14144840",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 2390603429,
+            "range": "± 14301264",
             "unit": "ns/iter"
           }
         ]
