@@ -369,7 +369,7 @@ fn a_block_cut_before_an_inadmissible_payload_lifts() {
 }
 
 #[test]
-fn blocks_cut_short_of_a_proofs_only_binding_lift_as_a_bundle() {
+fn blocks_cut_short_of_a_proofs_only_binding_lift() {
 	let sender = Sender::new();
 	let root = sender.author(vec![(channel(US), payloads(1, 6))]);
 	// Four payloads per block: each planned endpoint is behind the root, bound by a proofs-only
@@ -386,8 +386,8 @@ fn blocks_cut_short_of_a_proofs_only_binding_lift_as_a_bundle() {
 		matches!(r, MessagesRequest::Range { start: MessagePosition(1 | 3), .. })
 	};
 	assert!(!sender.requests(channel(US)).iter().any(cut), "no cut endpoint is fetched");
-	assert_requires(&receiver, &[first.clone()], root);
-	assert_requires(&receiver, &[first, second], root);
+	assert_requires(&receiver, &[first], root);
+	assert_requires(&receiver, &[second], root);
 }
 
 #[test]
@@ -1118,7 +1118,7 @@ impl Rng {
 }
 
 #[test]
-fn runtime_cuts_in_every_block_keep_consuming_and_every_bundle_lifts() {
+fn first_block_budget_cuts_preserve_delivery_and_every_bundle_lifts() {
 	for seed in 1..=8u64 {
 		let sender = Sender::new();
 		let receiver = receiver(&sender, Budget { max_payloads: 8, ..Budget::default() });
