@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796771949205,
+  "lastUpdate": 1796805007590,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "11329616+Klapeyron@users.noreply.github.com",
-            "name": "Klapeyron",
-            "username": "Klapeyron"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "f31d358f6bfed627a5f11b2bccbcc63d5d3a19cc",
-          "message": "Make BEEFY aware of duplicated authorities (#8964)\n\nAs a follow-up to\nhttps://github.com/paritytech/polkadot-sdk/issues/8705, we would like to\npropose an adjustment to the BEEFY RoundTracker, allowing it to count\nduplicated authorities as non-equal weight votes, in a similar way as\nhandled by [GRANDPA's\nVoterSet](https://docs.rs/finality-grandpa/latest/finality_grandpa/voter_set/struct.VoterSet.html#method.new).\n\nWe choose this approach because adapting the interfaces related to\nOneSessionHandler would be significantly more invasive. Since GRANDPA\nalready supports handling duplicated authorities in this manner, we\ndecided to implement a similar solution here for consistency and\nsimplicity.\n\nThis change should not affect how equivocations (double voting) are\nhandled, nor does it alter the structure of commitments. It only impacts\nhow votes from duplicated authorities are accounted for when calculating\nthe threshold.\n\n---------\n\nSigned-off-by: Tomasz Bartos <tomasz.bartos@iohk.io>\nCo-authored-by: Serban Iorga <serban300@gmail.com>",
-          "timestamp": "2026-06-04T10:16:00Z",
-          "tree_id": "b9fdfe2faccca3d48edaaa86ba9b045cd2e8e2ae",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/f31d358f6bfed627a5f11b2bccbcc63d5d3a19cc"
-        },
-        "date": 1780574917414,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.00255024634,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.011404380119999984,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009460420669999988,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-coordinator",
             "value": 0.0025803767799999996,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "alex.theissen@me.com",
+            "name": "Alexander Theißen",
+            "username": "athei"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "521920fc5c38e931fb415b4e230ab21e907cfdd4",
+          "message": "pallet-revive: order migrations, split PGAS conversion from v4, rekey account maps (#14063)\n\nSupersedes #13674 and contains its commits. Closes #13607.\n\nFixes the conversion of native storage deposits to PGAS and moves it out\nof migration v4 into its own migration, runs the revive migrations in\nstorage version order, and moves `AccountInfoOf` and `NativeDepositOf`\nto `Blake2_128Concat`.\n\n## Motivation\n\n- On AH Westend, `remove_code` on code uploaded before the switch to\n`PGasDeposit` refunds nothing, and the deposit stays held on the pallet\naccount (#13607).\n- Freeing storage of a contract created before the switch refunds\nnothing either.\n- v4 is not scheduled on AH Westend, and the v4 on master cannot be:\n  - it credits code deposits twice when `NativeDepositOf` rows exist;\n  - a failed swap burns native without minting PGAS.\n- v4 converts deposits only when `PGasDeposit` is configured at the time\nit runs. Storage version 4 therefore does not say whether the deposits\nwere converted, and a runtime that switches to `PGasDeposit` after v4\nnever gets the conversion.\n- v4 on master reads through the pallet's live storage declarations, so\na later type change alters what it does.\n- v4 on master converts only `AccountType::Contract`, so delegated\naccounts keep their native deposits.\n- Nothing enforces migration order. A runtime can list a migration\nwithout its predecessor, and it then runs on storage its predecessor\nnever migrated.\n- Both maps move to `Blake2_128Concat`, like `System::Account`. The\nmigration that moves their rows must run after v4 and must not depend on\nlive declarations, so it needs the fixes above.\n\n## Changes\n\n- Conversion rework by @bolajahmad, from #13674:\n  - one item of work per step;\n- the pallet account, contracts and delegated accounts are reconciled\nagainst their `NativeDepositOf` rows;\n  - a failed swap rolls back;\n  - `try-runtime` checks.\n- The conversion moves from v4 into `migrations::native_to_pgas`, a\nstepped migration outside the storage version sequence:\n- a runtime with `PGasDeposit` lists it after the versioned migrations,\nin the upgrade that configures `PGasDeposit` or a later one;\n- listed in the upgrade that configures `PGasDeposit`, it rebuilds the\ncode deposit rows and code deposits stay native with a full refund;\n- listed in a later upgrade, after code was uploaded in between, it\nconverts the native code deposits without a row, which then refund\n`RefundPercent` in PGAS;\n- listing it in the upgrade that configures `PGasDeposit` is\nrecommended;\n- the native burn of a swap uses `Fortitude::Force`, so a lock or freeze\nthat counts the held deposit does not keep it on native;\n- phase 2 resolves the account that holds a deposit once per account and\ncarries it in the cursor;\n- it works on the live storage items, which match the stored layout\nbecause its first step fails unless the pallet is at its in-code storage\nversion;\n- its first step also fails when `Deposit` does not support PGAS or PGAS\ncannot be minted into the pallet account, for example when the asset is\nmissing, frozen or being destroyed, or blocks the pallet account (probed\nin a rolled-back transaction), so it is not recorded as completed;\n- a failed swap of the pallet account's code deposits fails the\nmigration, since completing would leave them on native without rows;\n- that swap runs in a step of its own, so a failure rolls back only the\nswap and keeps the rows earlier steps rebuilt;\n- a failed swap of a contract or delegated account is logged and the\nmigration continues;\n- it is safe to run again: it converts only native that no\n`NativeDepositOf` row covers and freezes the PGAS minimum balance where\nit is missing;\n- when the pallet account holds code deposits with no rows yet, it\nrebuilds the rows from the uploaded code; code placed by the genesis\nconfig holds no code deposit, so it gets no row.\n- v4 only rewrites the deletion queue.\n- `try_state` check for runtimes with a PGAS `Deposit`:\n- the native on hold of the pallet account and of every delegated\naccount equals its `NativeDepositOf` rows, and a contract holds at least\nits rows;\n- at the in-code storage version, it fails on a chain with code uploaded\nor delegations set before `PGasDeposit` was configured, until\n`native_to_pgas` has completed.\n- `call`, `instantiate`, `instantiate_with_code`, `eth_call`,\n`eth_instantiate_with_code`, `upload_code`, `remove_code`, `set_code`\nand the dry runs of the revive runtime APIs return\n`Error::MigrationsOngoing` while a multi-block migration runs or the\non-chain storage version is below the in-code one:\n- a row v5 has not moved reads as absent, and a write would create a\nsecond row under the new key;\n- the second case covers the block that enacts the upgrade and a chain\nwhose `FailedMigrationHandler` removes the cursor after a failed\nmigration;\n- a runtime that takes this release lists the migrations, or its\ncontract calls are refused;\n- `bare_call`, `bare_instantiate`, `bare_upload_code` and\n`dry_run_eth_transact` check it, which covers `eth_transact`,\n`eth_estimate_gas` and `xcm_runtime_apis::DryRunApi::dry_run_call`;\n  - `trace_call` checks it before its tracer watches an account;\n- `on_idle` processes the deletion queue only once the storage is\nmigrated;\n  - the pallet's genesis build puts the in-code storage version;\n- `code`, `balance`, `get_storage` and `get_storage_var_key` are still\nserved and read such a row as absent;\n  - no runtime API or wire type change.\n- `VersionedSteppedMigration` wraps v4 and v5:\n  - the id is `{LOWEST, TO}`: v4 is `{0, 4}`, v5 is `{4, 5}`;\n  - v4 runs below storage version 4 and puts 4;\n  - v5 runs at 4 and puts 5;\n  - a version already reached is skipped;\n  - a migration listed before its predecessor fails.\n- v2 and v4 declare the storage items and value types they migrate. v5\nbuilds the raw keys itself and moves value bytes without decoding them.\n- v5 moves the rows of both maps to their new keys.\n- asset-hub-westend:\n  - lists v4, v5 and `native_to_pgas` after v3;\n- a single-block migration, `CreatePGASAsset`, creates the PGAS asset\nwith the genesis parameters when it does not exist, so the conversion\nhas an asset to swap into;\n- an existing asset is left unchanged, and `post_upgrade` fails when it\nhas other parameters;\n- when `Assets::NextAssetId` is set and not above the PGAS id, creating\nthe asset advances it, so a signed `Assets::create` continues from the\nPGAS id + 1.\n- `WeightInfo`: `v4_contract_step` and `v4_code_upload_step` removed.\n`native_to_pgas_code_step`, `native_to_pgas_account_step`,\n`native_to_pgas_row_step`, `native_to_pgas_swap_step`,\n`v5_account_info_step` and `v5_native_deposit_step` added.\n\n## Notes for review\n\n- A chain that completed v4 before this change has `{3, 4}` in\n`Historic` and lists v4 again. v4 leaves the already rewritten deletion\nqueue unchanged and puts storage version 4. With `PGasDeposit` it also\nlists `native_to_pgas`.\n- On asset-hub-westend (`FreezeChainOnFailedMigration`), a failed first\nstep of `native_to_pgas` leaves the multi-block migrations stuck, and\nblocks include only inherents until root resets the cursor with\n`pallet_migrations::force_set_cursor`.\n- try-runtime-cli runs `try_state` once, after all multi-block\nmigrations completed, so the check sees the converted state.\n`check-runtime-migration` runs it with `--checks=all`.\n- The `try_state` rule for contracts is \"at least\": native left on hold\nwhen an earlier contract at the same address was terminated has no row.\n\n## Verification\n\nLive run of `revive_migrations_on_live_state` on Westend Asset Hub state\n(6652 contracts, 2305 code entries, 196 `NativeDepositOf` rows, PGAS\nasset not registered):\n\n| Step | Result |\n|---|---|\n| `CreatePGASAsset` | asset created, `post_upgrade` ok |\n| v4 | 1 block, `pre_upgrade` and `post_upgrade` ok |\n| v5 | 12 blocks, `pre_upgrade` and `post_upgrade` ok |\n| `native_to_pgas` | 16 blocks, `pre_upgrade` and `post_upgrade` ok,\n6462 of 6653 deposit holders swapped |\n| issuance | 424_570_787_500_019 native burned, 424_570_787_506_672 PGAS\nminted. The difference of 6653 is the PGAS minimum balance of 1 for each\nholder |\n| `try_state` afterwards | ok |\n| `remove_code` afterwards | deposit 20_044_500_000, refunded\n2_004_450_000 PGAS (10%) and 0 native |\n\n---------\n\nCo-authored-by: Bolaji Ahmad <56865496+bolajahmad@users.noreply.github.com>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-09T06:51:30Z",
+          "tree_id": "4a6e2b51ceb87de86618c3309590c50fad84110f",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/521920fc5c38e931fb415b4e230ab21e907cfdd4"
+        },
+        "date": 1796804973220,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009457386289999982,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.0025166926199999993,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010743541140000007,
             "unit": "seconds"
           }
         ]
