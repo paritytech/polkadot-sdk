@@ -134,6 +134,42 @@ Regenerate affected weights when the measured work changes. Follow the [weight-g
 procedure](../../../docs/contributor/weight-generation.md). Do not claim existing weights cover a
 changed benchmark merely because the tests pass.
 
+## Migrations
+
+The pallet's on-chain storage version records which multi-block migrations have run: a migration
+that is already applied is skipped, and one listed before its predecessor fails instead of being
+recorded as executed. A new migration is a `VersionedSteppedMigration` around an
+`UncheckedSteppedMigration`, and the change that adds it bumps `STORAGE_VERSION` to the version it
+produces. The wrapper owns the version check and the version write, so a migration author
+implements only the inner trait, including its `try-runtime` checks. The
+[migrations module](src/migrations.rs) documents the scheme and why v1, v2 and v3 are outside it.
+
+A migration declares the storage items it touches with its own `#[storage_alias]`, or works on raw
+keys it builds itself, and keeps its own copies of the value types it decodes or encodes, as they
+are at the version it starts from. It does not use the pallet's live storage items or stored types.
+A migration that borrows live types changes meaning when those types change later, without a
+compile error. Config projections and behavior (`T::Currency`, `T::Deposit`, `T::AddressMapper`,
+hold reasons, weights) cannot be redeclared and stay live. Behavior a migration calls can itself
+read this pallet's storage: `AccountId32Mapper` reads `OriginalAccount`. A migration names such a
+dependency in its module docs, and a change to the layout of that storage accounts for every
+migration that can still run, because they reach it through live code.
+
+When a stored type gains a compatible addition without a storage version bump, update the copies of
+that type in every migration that can still run, so they decode and encode what the chain stores.
+
+A migration that converts state because a runtime switches a `Config` option, such as
+`native_to_pgas` for `PGasDeposit`, is outside the version sequence: whether a chain needs it
+depends on its configuration, and a chain can switch the option in any upgrade. Such a migration
+implements `SteppedMigration` directly, with a fixed identifier that cannot equal a versioned one,
+and does not read or write the storage version. It uses the pallet's live storage items and types,
+because it runs at the current layout by definition, and its first step fails unless the on-chain
+storage version equals `STORAGE_VERSION`, so a runtime lists it after the versioned migrations. It
+fails instead of completing as a no-op when the configuration does not need it or a prerequisite is
+missing: `pallet_migrations` records a completed migration and does not run it again. It is safe to
+run again, and on the state a completed run leaves it writes nothing. It comes with a check in the
+pallet's `try_state` hook that fails on a runtime that needs the migration and has not completed
+it.
+
 ## Documentation and review
 
 Explain contracts and non-obvious invariants, not a history of how the change was developed. Follow
@@ -184,6 +220,11 @@ Check the change against these rules and record the relevant results:
   and preserve interoperability across versions.
 - Feature combinations preserve defaults; new contract behavior has Solidity coverage across
   backends, including relevant failure cases.
+- A new migration goes through the versioned wrapper with a `STORAGE_VERSION` bump, implements
+  both `try-runtime` checks, and uses its own storage aliases or raw keys and its own value type
+  copies. A migration for a switched `Config` option is outside the version sequence instead: it
+  uses live storage, fails unless the on-chain version equals `STORAGE_VERSION`, is listed after
+  the versioned migrations, is safe to run again, and has a `try_state` check.
 - The applicable checks ran with the required fixtures and configurations. Missing coverage or
   blocked checks are identified, and performance claims have measurements.
 - Documentation and affected weights are current. The PR has the required component label and a
