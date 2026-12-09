@@ -24,6 +24,29 @@ use codec::Encode;
 /// [`OnRuntimeUpgrade`](frame_support::traits::OnRuntimeUpgrade) works as expected.
 pub const TEST_RUNTIME_UPGRADE_KEY: &[u8] = b"+test_runtime_upgrade_key+";
 
+/// Size of one stack frame of [`recurse_and_access_storage`].
+pub const RECURSION_STACK_FRAME_SIZE: usize = 1024;
+
+/// Recurses `depth` times with stack frames of [`RECURSION_STACK_FRAME_SIZE`] bytes and accesses
+/// the storage in the deepest call.
+#[inline(never)]
+fn recurse_and_access_storage(depth: u32) {
+	let mut frame = [0u8; RECURSION_STACK_FRAME_SIZE];
+	core::hint::black_box(&mut frame);
+
+	if depth > 0 {
+		recurse_and_access_storage(depth - 1);
+	} else {
+		sp_io::storage::set(b"recurse_and_access_storage", &[1]);
+		sp_io::storage::get(b"recurse_and_access_storage");
+		sp_io::storage::next_key(&[]);
+		sp_io::storage::append(b"recurse_and_access_storage_append", 1u8.encode());
+		let _ = sp_io::storage::clear_prefix(b"recurse_and_access_storage_clear", None);
+	}
+
+	core::hint::black_box(&frame);
+}
+
 /// Generates the storage key for Alice's account on the relay chain.
 pub fn relay_alice_account_key() -> alloc::vec::Vec<u8> {
 	use sp_keyring::Sr25519Keyring;
@@ -205,6 +228,15 @@ pub mod pallet {
 			sp_io::default_child_storage::set(first_trie, key, &first_value);
 			sp_io::default_child_storage::set(second_trie, key, &second_value);
 
+			Ok(())
+		}
+
+		/// Recurses `depth` times with stack frames of
+		/// [`RECURSION_STACK_FRAME_SIZE`](super::RECURSION_STACK_FRAME_SIZE) bytes and accesses the
+		/// storage in the deepest call.
+		#[pallet::weight(0)]
+		pub fn recurse_and_access_storage(_: OriginFor<T>, depth: u32) -> DispatchResult {
+			super::recurse_and_access_storage(depth);
 			Ok(())
 		}
 

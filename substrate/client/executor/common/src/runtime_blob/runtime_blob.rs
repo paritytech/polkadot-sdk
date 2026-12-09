@@ -22,6 +22,17 @@ use wasm_instrument::parity_wasm::elements::{
 	deserialize_buffer, serialize, ExportEntry, External, Internal, MemorySection, MemoryType,
 	Module, Section,
 };
+use wasmparser::{BinaryReader, Name, NameSectionReader};
+
+/// Name under which [`RuntimeBlob::prepare_for_block_building_limits`] exports the stack pointer.
+pub const STACK_POINTER_EXPORT: &str = "__sc_executor_stack_pointer";
+
+/// Name under which [`RuntimeBlob::prepare_for_block_building_limits`] exports the counter of the
+/// stack depth metering.
+pub const STACK_HEIGHT_EXPORT: &str = "__sc_executor_stack_height";
+
+/// Stack depth limit [`RuntimeBlob::prepare_for_block_building_limits`] instruments a module with.
+pub const STACK_HEIGHT_LIMIT: u32 = 1 << 31;
 
 /// A program blob containing a Substrate runtime.
 #[derive(Clone)]
@@ -88,6 +99,40 @@ impl RuntimeBlob {
 		Ok(Self(BlobKind::WebAssembly(injected_module)))
 	}
 
+	/// Prepares this module for calls with
+	/// [`BlockBuildingLimits`](crate::wasm_runtime::BlockBuildingLimits).
+	///
+	/// It exports the stack pointer as [`STACK_POINTER_EXPORT`]. The stack pointer is the global
+	/// that the name section names `__stack_pointer`. Without such a global, the stack pointer is
+	/// not exported.
+	///
+	/// It injects the stack depth metering (see [`Self::inject_stack_depth_metering`]) with the
+	/// limit [`STACK_HEIGHT_LIMIT`] and exports its counter as [`STACK_HEIGHT_EXPORT`].
+	///
+	/// Only valid for WASM programs; will return an error if the blob is a PolkaVM program.
+	pub fn prepare_for_block_building_limits(mut self) -> Result<Self, WasmError> {
+		if let Some(index) = self.global_index("__stack_pointer") {
+			push_export(
+				self.as_webassembly_blob_mut()?,
+				ExportEntry::new(STACK_POINTER_EXPORT.into(), Internal::Global(index)),
+			);
+		}
+
+		self = self.inject_stack_depth_metering(STACK_HEIGHT_LIMIT)?;
+
+		// The metering appends its counter as the last entry of the global section. Its code refers
+		// to the counter by the position of that entry, ignoring imported globals, so the counter
+		// is exported under the same index.
+		let module = self.as_webassembly_blob_mut()?;
+		let index = module
+			.global_section()
+			.map(|globals| globals.entries().len() as u32 - 1)
+			.expect("the metering adds a global section if there is none; qed");
+		push_export(module, ExportEntry::new(STACK_HEIGHT_EXPORT.into(), Internal::Global(index)));
+
+		Ok(self)
+	}
+
 	/// Converts a WASM memory import into a memory section and exports it.
 	///
 	/// Does nothing if there's no memory import.
@@ -122,18 +167,7 @@ impl RuntimeBlob {
 				))
 				})?;
 
-			if raw_module.export_section_mut().is_none() {
-				// A module without an export section is somewhat unrealistic, but let's do this
-				// just in case to cover all of our bases.
-				raw_module
-					.insert_section(Section::Export(Default::default()))
-					.expect("an export section can be always inserted if it doesn't exist; qed");
-			}
-			raw_module
-				.export_section_mut()
-				.expect("export section already existed or we just added it above, so it always exists; qed")
-				.entries_mut()
-				.push(ExportEntry::new(memory_name, Internal::Memory(0)));
+			push_export(raw_module, ExportEntry::new(memory_name, Internal::Memory(0)));
 
 			break;
 		}
@@ -192,6 +226,19 @@ impl RuntimeBlob {
 		Ok(())
 	}
 
+	/// Returns the index of the global that the name section names `name`.
+	fn global_index(&self, name: &str) -> Option<u32> {
+		let names = self.custom_section_contents("name")?;
+		NameSectionReader::new(BinaryReader::new(names, 0))
+			.into_iter()
+			.find_map(|subsection| {
+				let Name::Global(globals) = subsection.ok()? else { return None };
+				globals.into_iter().find_map(|global| {
+					global.ok().filter(|global| global.name == name).map(|global| global.index)
+				})
+			})
+	}
+
 	/// Scans the wasm blob for the first section with the name that matches the given. Returns the
 	/// contents of the custom section if found or `None` otherwise.
 	///
@@ -248,4 +295,22 @@ impl RuntimeBlob {
 			BlobKind::PolkaVM((ref blob, _)) => Some(blob),
 		}
 	}
+}
+
+/// Adds `export` to the export section of `module`.
+fn push_export(module: &mut Module, export: ExportEntry) {
+	if module.export_section_mut().is_none() {
+		// A module without an export section is somewhat unrealistic, but let's do this
+		// just in case to cover all of our bases.
+		module
+			.insert_section(Section::Export(Default::default()))
+			.expect("an export section can be always inserted if it doesn't exist; qed");
+	}
+	module
+		.export_section_mut()
+		.expect(
+			"export section already existed or we just added it above, so it always exists; qed",
+		)
+		.entries_mut()
+		.push(export);
 }

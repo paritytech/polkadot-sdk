@@ -31,7 +31,7 @@ use sc_executor_common::{
 	error::{Error, Result, WasmError},
 	runtime_blob::RuntimeBlob,
 	util::checked_range,
-	wasm_runtime::{HeapAllocStrategy, WasmInstance, WasmModule},
+	wasm_runtime::{BlockBuildingLimits, HeapAllocStrategy, WasmInstance, WasmModule},
 };
 use sp_runtime_interface::unpack_ptr_and_len;
 use sp_wasm_interface::{HostFunctions, Pointer, WordSize};
@@ -82,6 +82,7 @@ struct InstanceCreator {
 	instance_pre: Arc<wasmtime::InstancePre<StoreData>>,
 	instance_counter: Arc<InstanceCounter>,
 	heap_alloc_strategy: HeapAllocStrategy,
+	block_building_limits: BlockBuildingLimits,
 }
 
 impl InstanceCreator {
@@ -164,6 +165,7 @@ impl WasmModule for WasmtimeRuntime {
 				instance_pre: self.instance_pre.clone(),
 				instance_counter: self.instance_counter.clone(),
 				heap_alloc_strategy,
+				block_building_limits: Default::default(),
 			}),
 		};
 
@@ -198,6 +200,8 @@ impl WasmtimeInstance {
 		match &mut self.strategy {
 			Strategy::RecreateInstance(ref mut instance_creator) => {
 				let mut instance_wrapper = instance_creator.instantiate()?;
+				instance_wrapper
+					.apply_block_building_limits(instance_creator.block_building_limits)?;
 				if let Some(ticks) = epoch_deadline {
 					instance_wrapper.store_mut().set_epoch_deadline(ticks);
 				}
@@ -235,6 +239,14 @@ impl WasmInstance for WasmtimeInstance {
 		match &mut self.strategy {
 			Strategy::RecreateInstance(ref mut creator) => {
 				creator.heap_alloc_strategy = heap_alloc_strategy;
+			},
+		}
+	}
+
+	fn set_block_building_limits(&mut self, limits: BlockBuildingLimits) {
+		match &mut self.strategy {
+			Strategy::RecreateInstance(ref mut creator) => {
+				creator.block_building_limits = limits;
 			},
 		}
 	}

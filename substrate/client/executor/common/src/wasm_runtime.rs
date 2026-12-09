@@ -31,6 +31,18 @@ pub const DEFAULT_HEAP_ALLOC_STRATEGY: HeapAllocStrategy =
 /// Default heap allocation pages.
 pub const DEFAULT_HEAP_ALLOC_PAGES: u32 = 2048;
 
+/// Limits for runtime calls that build a block.
+///
+/// [`Default`] sets no limits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct BlockBuildingLimits {
+	/// Bytes at the top of the runtime's stack that are left unused.
+	pub stack_reserve: u32,
+	/// Maximum number of logical values on the runtime's stack, as counted by the stack depth
+	/// metering of [`RuntimeBlob`](crate::runtime_blob::RuntimeBlob).
+	pub logical_stack_max: Option<u32>,
+}
+
 /// A trait that defines an abstract WASM runtime module.
 ///
 /// This can be implemented by an execution engine.
@@ -96,6 +108,12 @@ pub trait WasmInstance: Send {
 	/// This is used when an instance is reused from a pool but the caller needs
 	/// a different memory limit than what the instance was originally created with.
 	fn set_heap_alloc_strategy(&mut self, _heap_alloc_strategy: HeapAllocStrategy) {}
+
+	/// Apply `limits` to subsequent calls.
+	///
+	/// The module has to be prepared for them, see
+	/// [`RuntimeBlob`](crate::runtime_blob::RuntimeBlob).
+	fn set_block_building_limits(&mut self, _limits: BlockBuildingLimits) {}
 }
 
 /// Defines the heap pages allocation strategy the wasm runtime should use.

@@ -898,6 +898,55 @@ fn import_doubles_heap_strategy(wasm_method: WasmExecutionMethod) {
 	assert!(result.is_ok(), "Doubled strategy (64 pages) should allow 3 MiB allocation");
 }
 
+/// Calls `method` with `data` in all contexts and returns if the calls succeeded.
+fn call_in_all_contexts(
+	wasm_method: WasmExecutionMethod,
+	block_building_limits: crate::BlockBuildingLimits,
+	method: &str,
+	data: &[u8],
+) -> [bool; 3] {
+	let executor = crate::WasmExecutor::<HostFunctions>::builder()
+		.with_execution_method(wasm_method)
+		.with_block_building_limits(block_building_limits)
+		.with_allow_missing_host_functions(true)
+		.build();
+
+	let code_fetcher = CodeFetcher(wasm_binary_unwrap());
+	let runtime_code = runtime_code(&code_fetcher, None);
+	let mut ext = TestExternalities::default();
+
+	[
+		CallContext::Onchain { import: false },
+		CallContext::Onchain { import: true },
+		CallContext::Offchain,
+	]
+	.map(|context| executor.call(&mut ext.ext(), &runtime_code, method, data, context).0.is_ok())
+}
+
+test_wasm_execution!(block_building_stack_limit_only_applies_to_block_building);
+fn block_building_stack_limit_only_applies_to_block_building(wasm_method: WasmExecutionMethod) {
+	let call = |logical_stack_max| {
+		let limits = crate::BlockBuildingLimits { stack_reserve: 0, logical_stack_max };
+		call_in_all_contexts(wasm_method, limits, "test_blake2_256", &b"Hello".to_vec().encode())
+	};
+
+	// No call fits into a single logical stack value.
+	assert_eq!(call(Some(1)), [false, true, true]);
+	assert_eq!(call(Some(1 << 20)), [true, true, true]);
+}
+
+test_wasm_execution!(block_building_stack_reserve_only_applies_to_block_building);
+fn block_building_stack_reserve_only_applies_to_block_building(wasm_method: WasmExecutionMethod) {
+	let call = |stack_reserve| {
+		let limits = crate::BlockBuildingLimits { stack_reserve, logical_stack_max: None };
+		call_in_all_contexts(wasm_method, limits, "allocates_huge_stack_array", &false.encode())
+	};
+
+	// `allocates_huge_stack_array` uses 768 KiB of the 1 MiB stack.
+	assert_eq!(call(512 * 1024), [false, true, true]);
+	assert_eq!(call(64 * 1024), [true, true, true]);
+}
+
 test_wasm_execution!(timed_call_times_out);
 fn timed_call_times_out(wasm_method: WasmExecutionMethod) {
 	let executor = crate::WasmExecutor::<HostFunctions>::builder()

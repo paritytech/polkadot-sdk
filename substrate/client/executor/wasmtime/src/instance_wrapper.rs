@@ -24,10 +24,11 @@ use std::sync::Arc;
 use crate::runtime::{InstanceCounter, ReleaseInstanceHandle, Store, StoreData};
 use sc_executor_common::{
 	error::{Backtrace, Error, MessageWithBacktrace, Result, WasmError},
-	wasm_runtime::HeapAllocStrategy,
+	runtime_blob::{STACK_HEIGHT_EXPORT, STACK_HEIGHT_LIMIT, STACK_POINTER_EXPORT},
+	wasm_runtime::{BlockBuildingLimits, HeapAllocStrategy},
 };
 use sp_wasm_interface::{Pointer, WordSize};
-use wasmtime::{AsContext, AsContextMut, Engine, Instance, InstancePre, Memory, Trap};
+use wasmtime::{AsContext, AsContextMut, Engine, Global, Instance, InstancePre, Memory, Trap, Val};
 
 /// Wasm blob entry point.
 pub struct EntryPoint(wasmtime::TypedFunc<(u32, u32), u64>);
@@ -229,6 +230,52 @@ impl InstanceWrapper {
 			.ok_or_else(|| Error::from("__heap_base is not a i32"))?;
 
 		Ok(heap_base as u32)
+	}
+
+	/// Applies `limits` to this instance before calling into it.
+	///
+	/// Lowers the stack pointer by the `stack_reserve`, rounded up to the 16 byte stack alignment.
+	/// Starts the counter of the stack depth metering at [`STACK_HEIGHT_LIMIT`] minus the
+	/// `logical_stack_max`.
+	pub(crate) fn apply_block_building_limits(
+		&mut self,
+		limits: BlockBuildingLimits,
+	) -> Result<()> {
+		if limits.stack_reserve > 0 {
+			let stack_pointer = self.global(STACK_POINTER_EXPORT)?;
+			let top = stack_pointer
+				.get(&mut self.store)
+				.i32()
+				.ok_or_else(|| Error::from("the stack pointer is not an i32"))?;
+			let lowered = (top as u32)
+				.checked_sub(limits.stack_reserve.next_multiple_of(16))
+				.ok_or_else(|| Error::from("the stack reserve exceeds the stack"))?;
+			self.set_global(stack_pointer, lowered)?;
+		}
+
+		if let Some(logical_stack_max) = limits.logical_stack_max {
+			let stack_height = self.global(STACK_HEIGHT_EXPORT)?;
+			let start = STACK_HEIGHT_LIMIT
+				.checked_sub(logical_stack_max)
+				.ok_or_else(|| Error::from("the logical stack maximum is too large"))?;
+			self.set_global(stack_height, start)?;
+		}
+
+		Ok(())
+	}
+
+	/// Returns the exported global `name`.
+	fn global(&mut self, name: &str) -> Result<Global> {
+		self.instance
+			.get_global(&mut self.store, name)
+			.ok_or_else(|| Error::from(format!("the global {name} is not exported")))
+	}
+
+	/// Sets the `i32` `global` to `value`.
+	fn set_global(&mut self, global: Global, value: u32) -> Result<()> {
+		global
+			.set(&mut self.store, Val::I32(value as i32))
+			.map_err(|error| Error::from(format!("failed to set a global: {error:#}")))
 	}
 }
 

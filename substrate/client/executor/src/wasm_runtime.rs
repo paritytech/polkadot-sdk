@@ -27,7 +27,7 @@ use codec::Decode;
 use parking_lot::Mutex;
 use sc_executor_common::{
 	runtime_blob::RuntimeBlob,
-	wasm_runtime::{HeapAllocStrategy, WasmInstance, WasmModule},
+	wasm_runtime::{BlockBuildingLimits, HeapAllocStrategy, WasmInstance, WasmModule},
 };
 use schnellru::{ByLength, LruMap};
 use sp_core::traits::{Externalities, FetchRuntimeCode, RuntimeCode};
@@ -138,6 +138,7 @@ impl VersionedRuntime {
 		&self,
 		ext: &mut dyn Externalities,
 		heap_alloc_strategy: HeapAllocStrategy,
+		block_building_limits: BlockBuildingLimits,
 		f: F,
 	) -> Result<R, Error>
 	where
@@ -168,6 +169,7 @@ impl VersionedRuntime {
 				if !new_inst {
 					instance.set_heap_alloc_strategy(heap_alloc_strategy);
 				}
+				instance.set_block_building_limits(block_building_limits);
 
 				let result = f(&*self.module, &mut *instance, self.version.as_ref(), ext);
 				if let Err(e) = &result {
@@ -204,6 +206,7 @@ impl VersionedRuntime {
 
 				// Allocate a new instance
 				let mut instance = self.module.new_instance(heap_alloc_strategy)?;
+				instance.set_block_building_limits(block_building_limits);
 
 				f(&*self.module, &mut *instance, self.version.as_ref(), ext)
 			},
@@ -219,6 +222,7 @@ impl VersionedRuntime {
 		&self,
 		ext: &mut dyn Externalities,
 		heap_alloc_strategy: HeapAllocStrategy,
+		block_building_limits: BlockBuildingLimits,
 		f: F,
 	) -> Result<R, Error>
 	where
@@ -229,6 +233,7 @@ impl VersionedRuntime {
 		) -> Result<R, Error>,
 	{
 		let mut instance = self.interruptible_module.get()?.new_instance(heap_alloc_strategy)?;
+		instance.set_block_building_limits(block_building_limits);
 
 		f(&mut *instance, self.version.as_ref(), ext)
 	}
@@ -288,6 +293,8 @@ impl RuntimeCache {
 	///
 	/// `heap_alloc_strategy` - The heap allocation strategy to use.
 	///
+	/// `block_building_limits` - The block building limits to apply to the call.
+	///
 	/// `allow_missing_func_imports` - Ignore missing function imports.
 	///
 	/// `f` - Function to execute.
@@ -307,6 +314,7 @@ impl RuntimeCache {
 		ext: &mut dyn Externalities,
 		wasm_method: WasmExecutionMethod,
 		heap_alloc_strategy: HeapAllocStrategy,
+		block_building_limits: BlockBuildingLimits,
 		allow_missing_func_imports: bool,
 		f: F,
 	) -> Result<Result<R, Error>, Error>
@@ -327,7 +335,7 @@ impl RuntimeCache {
 			allow_missing_func_imports,
 		)?;
 
-		Ok(versioned_runtime.with_instance(ext, heap_alloc_strategy, f))
+		Ok(versioned_runtime.with_instance(ext, heap_alloc_strategy, block_building_limits, f))
 	}
 
 	/// Prepares a fresh WASM module instance supporting execution timeouts and executes given
@@ -345,6 +353,7 @@ impl RuntimeCache {
 		ext: &mut dyn Externalities,
 		wasm_method: WasmExecutionMethod,
 		heap_alloc_strategy: HeapAllocStrategy,
+		block_building_limits: BlockBuildingLimits,
 		allow_missing_func_imports: bool,
 		f: F,
 	) -> Result<Result<R, Error>, Error>
@@ -364,7 +373,12 @@ impl RuntimeCache {
 			allow_missing_func_imports,
 		)?;
 
-		Ok(versioned_runtime.with_interruptible_instance(ext, heap_alloc_strategy, f))
+		Ok(versioned_runtime.with_interruptible_instance(
+			ext,
+			heap_alloc_strategy,
+			block_building_limits,
+			f,
+		))
 	}
 
 	/// Get the cached [`VersionedRuntime`] for the given code, creating and caching it first if
@@ -515,6 +529,7 @@ where
 		return Ok((module, interruptible_module));
 	}
 
+	let blob = blob.prepare_for_block_building_limits()?;
 	let interruptible_blob = blob.clone();
 	let runtime = create_wasm_runtime_with_code::<H>(
 		wasm_method,
