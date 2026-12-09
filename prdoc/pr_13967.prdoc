@@ -1,0 +1,40 @@
+title: Validator service monitoring - Inbound reachability (networking check)
+doc:
+- audience: Node Dev
+  description: |-
+    Introduces the Health subsystem which is responsible for the validator/collator/metanode service quality monitoring.
+
+    # The health subsystem
+
+    The Health subsystem collects Observations from various points (subsystems) and implements concrete Checks. Each Observation is related to one or more Checks. Its the Health subsystem job to route them accordingly.
+
+    A Check collects  one or more Observations and makes a judgement. The purpose of the Check is to give actionable advise to the node operator.
+
+    All checks are judged at a fixed time interval (10mins), called a tick.
+
+    At the moment the check only provides a log which doesn't satisfy the "actionable advise for the operator" requirement. It will be a follow up.
+
+    # The inbound reachability check
+
+    To implement the check the following subsystems were changed:
+    - litep2p and libp2p wrappers generate `ConnectionEstablished` event to indicate new connections. The event contains the local and peer multiaddresses and the direction of the connection.
+    - service builder spawns a task which listens for these events, filters the inbound ones and forwards them to the health subsystem.
+
+    The check itself keeps track on the inbound connections we receive (per peer). On tick the node is considered reachable if there are at least 3 incoming connections from distinct peers.
+crates:
+- name: polkadot-node-core-health
+  bump: minor
+- name: polkadot-overseer
+  bump: minor
+- name: polkadot-service
+  bump: minor
+- name: polkadot-node-subsystem-types
+  bump: minor
+- name: polkadot-sdk
+  bump: minor
+- name: sc-network
+  bump: minor
+- name: polkadot
+  bump: minor
+- name: polkadot-cli
+  bump: minor
