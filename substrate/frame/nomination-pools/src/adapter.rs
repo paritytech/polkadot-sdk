@@ -135,6 +135,11 @@ pub trait StakeStrategy {
 		Self::CoreStaking::total_stake(&pool_account.0).unwrap_or_default()
 	}
 
+	/// Whether the pool account is still a staker in [`Self::CoreStaking`].
+	fn is_bonded(pool_account: Pool<Self::AccountId>) -> bool {
+		Self::CoreStaking::stake(&pool_account.0).is_ok()
+	}
+
 	/// Which strategy the pool account is using.
 	///
 	/// This can be different from the [`Self::strategy_type`] of the adapter if the pool has not

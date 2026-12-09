@@ -2292,7 +2292,10 @@ pub mod pallet {
 
 			// Unbond in the actual underlying nominator.
 			let unbonding_balance = bonded_pool.dissolve(unbonding_points);
-			T::StakeAdapter::unbond(Pool::from(bonded_pool.bonded_account()), unbonding_balance)?;
+			let pool_account = Pool::from(bonded_pool.bonded_account());
+			if T::StakeAdapter::is_bonded(pool_account.clone()) {
+				T::StakeAdapter::unbond(pool_account, unbonding_balance)?;
+			}
 
 			// Note that we lazily create the unbonding pools here if they don't already exist
 			let mut sub_pools = SubPoolsStorage::<T>::get(member.pool_id)
@@ -2444,16 +2447,25 @@ pub mod pallet {
 			ensure!(!withdrawn_points.is_empty(), Error::<T>::CannotWithdrawAny);
 
 			// Before calculating the `balance_to_unbond`, we call withdraw unbonded to ensure the
-			// `transferable_balance` is correct.
-			let stash_killed = T::StakeAdapter::withdraw_unbonded(
-				Pool::from(bonded_pool.bonded_account()),
-				num_slashing_spans,
-			)?;
+			// `transferable_balance` is correct. If the pool stash is already gone from staking, an
+			// earlier withdrawal released all unlocked funds to the pool and there is nothing left
+			// to withdraw.
+			let stash_killed = if T::StakeAdapter::is_bonded(Pool::from(pool_account.clone())) {
+				T::StakeAdapter::withdraw_unbonded(
+					Pool::from(pool_account.clone()),
+					num_slashing_spans,
+				)?
+			} else {
+				false
+			};
 
-			// defensive-only: the depositor puts enough funds into the stash so that it will only
-			// be destroyed when they are leaving.
+			// The depositor's bond keeps the stash alive until they leave. A slash can still take
+			// it below the existential deposit, so in a destroying pool any withdrawal may remove
+			// the stash.
 			ensure!(
-				!stash_killed || caller == bonded_pool.roles.depositor,
+				!stash_killed ||
+					caller == bonded_pool.roles.depositor ||
+					bonded_pool.is_destroying(),
 				Error::<T>::Defensive(DefensiveError::BondedStashKilledPrematurely)
 			);
 
@@ -2502,12 +2514,14 @@ pub mod pallet {
 
 			// this can fail if the pool uses `DelegateStake` strategy and the member delegation
 			// is not claimed yet. See `Call::migrate_delegation()`.
-			T::StakeAdapter::member_withdraw(
-				Member::from(member_account.clone()),
-				Pool::from(bonded_pool.bonded_account()),
-				balance_to_unbond,
-				num_slashing_spans,
-			)?;
+			if !balance_to_unbond.is_zero() {
+				T::StakeAdapter::member_withdraw(
+					Member::from(member_account.clone()),
+					Pool::from(bonded_pool.bonded_account()),
+					balance_to_unbond,
+					num_slashing_spans,
+				)?;
+			}
 
 			Self::deposit_event(Event::<T>::Withdrawn {
 				member: member_account.clone(),

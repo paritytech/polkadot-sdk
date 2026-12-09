@@ -1021,6 +1021,141 @@ fn pool_withdraw_unbonded_cannot_kill_pool_stash() {
 }
 
 #[test]
+fn destroying_pool_members_and_depositor_leave_after_stash_killed() {
+	new_test_ext().execute_with(|| {
+		ExistentialDeposit::set(1);
+		BondingDuration::set(28);
+		assert_active_era(0);
+
+		// GIVEN pool 1 with depositor 10 (40) and members 20 (20) and 21 (20).
+		assert_ok!(Pools::create(RuntimeOrigin::signed(10), 40, 10, 10, 10));
+		assert_ok!(Pools::join(RuntimeOrigin::signed(20), 20, 1));
+		assert_ok!(Pools::join(RuntimeOrigin::signed(21), 20, 1));
+
+		// AND members 20 and 21 unbond everything in eras 98 and 99.
+		Staking::set_era(98);
+		assert_ok!(Pools::unbond(RuntimeOrigin::signed(20), 20, 20));
+		Staking::set_era(99);
+		assert_ok!(Pools::unbond(RuntimeOrigin::signed(21), 21, 20));
+
+		// AND a slash in era 100 takes all the active stake and leaves both chunks.
+		Staking::set_era(100);
+		pallet_staking_async::slashing::do_slash::<Runtime>(
+			&POOL1_BONDED,
+			40,
+			&mut Default::default(),
+			&mut Default::default(),
+			100,
+		);
+		let ledger = pallet_staking_async::Ledger::<Runtime>::get(POOL1_BONDED).unwrap();
+		assert_eq!((ledger.active, ledger.total), (0, 40));
+
+		// WHEN both chunks unlock and member 20 withdraws from the open pool.
+		Staking::set_era(127);
+
+		// THEN it fails since it would kill the pool stash.
+		assert_noop!(
+			Pools::withdraw_unbonded(RuntimeOrigin::signed(20), 20, 0),
+			PoolsError::<Runtime>::Defensive(DefensiveError::BondedStashKilledPrematurely)
+		);
+
+		// WHEN anyone destroys the pool and member 20 withdraws again.
+		assert_ok!(Pools::set_state(RuntimeOrigin::signed(99), 1, PoolState::Destroying));
+		assert_ok!(Pools::withdraw_unbonded(RuntimeOrigin::signed(20), 20, 0));
+
+		// THEN both chunks are withdrawn from staking, the pool stash is killed and member 20
+		// gets its 20 back.
+		assert!(!pallet_staking_async::Ledger::<Runtime>::contains_key(POOL1_BONDED));
+		assert_eq!(Balances::total_balance_on_hold(&20), 0);
+		assert_eq!(Balances::free_balance(20), 100);
+		staking_events_since_last_call();
+		pool_events_since_last_call();
+
+		// WHEN member 21 withdraws.
+		assert_ok!(Pools::withdraw_unbonded(RuntimeOrigin::signed(21), 21, 0));
+
+		// THEN member 21 gets its 20 back and nothing stays held.
+		assert_eq!(Balances::total_balance_on_hold(&21), 0);
+		assert_eq!(Balances::free_balance(21), 100);
+		assert_eq!(
+			pool_events_since_last_call(),
+			vec![
+				PoolsEvent::Withdrawn { member: 21, pool_id: 1, balance: 20, points: 20 },
+				PoolsEvent::MemberRemoved { pool_id: 1, member: 21, released_balance: 0 },
+			]
+		);
+
+		// WHEN the depositor, whose stake was fully slashed, unbonds.
+		assert_ok!(Pools::unbond(RuntimeOrigin::signed(10), 10, 40));
+
+		// THEN nothing is unbonded in staking.
+		assert_eq!(
+			pool_events_since_last_call(),
+			vec![PoolsEvent::Unbonded { member: 10, pool_id: 1, balance: 0, points: 0, era: 155 }]
+		);
+
+		// WHEN the depositor withdraws.
+		Staking::set_era(155);
+		assert_ok!(Pools::withdraw_unbonded(RuntimeOrigin::signed(10), 10, 0));
+
+		// THEN the slash is applied, the pool is destroyed and nothing stays held.
+		assert_eq!(Balances::total_balance_on_hold(&10), 0);
+		assert_eq!(Balances::free_balance(10), 100 - 40);
+		assert!(!BondedPools::<Runtime>::contains_key(1));
+		assert!(!pallet_delegated_staking::Agents::<Runtime>::contains_key(POOL1_BONDED));
+		assert_eq!(staking_events_since_last_call(), vec![]);
+		assert_eq!(
+			pool_events_since_last_call(),
+			vec![
+				PoolsEvent::Withdrawn { member: 10, pool_id: 1, balance: 0, points: 0 },
+				PoolsEvent::MemberRemoved { pool_id: 1, member: 10, released_balance: 0 },
+				PoolsEvent::Destroyed { pool_id: 1 },
+			]
+		);
+	});
+}
+
+#[test]
+fn fully_slashed_pool_stash_removed_on_destroy() {
+	new_test_ext().execute_with(|| {
+		ExistentialDeposit::set(1);
+		BondingDuration::set(28);
+		assert_active_era(0);
+
+		// GIVEN pool 1 with depositor 10 (40) and member 20 (20), who unbonds in era 99.
+		assert_ok!(Pools::create(RuntimeOrigin::signed(10), 40, 10, 10, 10));
+		assert_ok!(Pools::join(RuntimeOrigin::signed(20), 20, 1));
+		Staking::set_era(99);
+		assert_ok!(Pools::unbond(RuntimeOrigin::signed(20), 20, 20));
+
+		// AND a slash in era 100 takes all the stake, but the pool stash stays bonded.
+		Staking::set_era(100);
+		pallet_staking_async::slashing::do_slash::<Runtime>(
+			&POOL1_BONDED,
+			60,
+			&mut Default::default(),
+			&mut Default::default(),
+			100,
+		);
+		let ledger = pallet_staking_async::Ledger::<Runtime>::get(POOL1_BONDED).unwrap();
+		assert_eq!((ledger.active, ledger.total), (0, 0));
+
+		// WHEN all members leave the destroying pool.
+		Staking::set_era(127);
+		assert_ok!(Pools::set_state(RuntimeOrigin::signed(10), 1, PoolState::Destroying));
+		assert_ok!(Pools::withdraw_unbonded(RuntimeOrigin::signed(10), 20, 0));
+		assert_ok!(Pools::unbond(RuntimeOrigin::signed(10), 10, 40));
+		Staking::set_era(155);
+		assert_ok!(Pools::withdraw_unbonded(RuntimeOrigin::signed(10), 10, 0));
+
+		// THEN the pool and its stash are removed.
+		assert!(!BondedPools::<Runtime>::contains_key(1));
+		assert!(!pallet_staking_async::Ledger::<Runtime>::contains_key(POOL1_BONDED));
+		assert!(!pallet_staking_async::VirtualStakers::<Runtime>::contains_key(POOL1_BONDED));
+	});
+}
+
+#[test]
 fn pool_migration_e2e() {
 	new_test_ext().execute_with(|| {
 		LegacyAdapter::set(true);
