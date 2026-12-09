@@ -943,7 +943,10 @@ fn root_call_can_create_and_terminate_in_next_block(
 		AccountInfo, HoldReason, Pallet,
 		address::AddressMapper,
 		test_utils::DJANGO_ADDR,
-		tests::{System, initialize_block, test_utils::get_balance_on_hold},
+		tests::{
+			System, initialize_block,
+			test_utils::{fund_pallet_account, get_balance_on_hold},
+		},
 	};
 	use alloy_core::primitives::Address;
 	use pallet_revive_fixtures::{
@@ -970,6 +973,8 @@ fn root_call_can_create_and_terminate_in_next_block(
 			builder::bare_instantiate(Code::Upload(code)).build_and_unwrap_contract();
 		let _ = <Test as Config>::Currency::set_balance(&account_id, 100_000_000_000_000);
 
+		fund_pallet_account();
+
 		// Snapshot balances/holds the two Root calls must not touch.
 		let storage_hold = HoldReason::StorageDepositReserve.into();
 		let upload_hold = HoldReason::CodeUploadDepositReserve.into();
@@ -977,6 +982,8 @@ fn root_call_can_create_and_terminate_in_next_block(
 		let deployer_storage_hold_before = get_balance_on_hold(&storage_hold, &account_id);
 		let deployer_free_before = <<Test as Config>::Currency as Inspect<_>>::balance(&account_id);
 		let pallet_upload_hold_before = get_balance_on_hold(&upload_hold, &pallet_account);
+		let pallet_free_before =
+			<<Test as Config>::Currency as Inspect<_>>::balance(&pallet_account);
 
 		// Block 1: Root creates the child via nested CREATE.
 		let create_result = builder::bare_call(addr)
@@ -987,6 +994,11 @@ fn root_call_can_create_and_terminate_in_next_block(
 		let returned: Address = deployChildCall::abi_decode_returns(&create_result.data).unwrap();
 		let child_addr = H160::from_slice(returned.as_slice());
 		assert!(AccountInfo::<Test>::load_contract(&child_addr).is_some());
+		assert_eq!(
+			<<Test as Config>::Currency as Inspect<_>>::balance(&pallet_account),
+			pallet_free_before,
+			"the creation of the child pays no ED",
+		);
 
 		// Deposits stayed waived across the Root create.
 		let child_id = <Test as crate::Config>::AddressMapper::to_account_id(&child_addr);
@@ -1039,8 +1051,10 @@ fn root_call_can_create_and_terminate_in_next_block(
 #[test_case(FixtureType::Resolc, FixtureType::Resolc; "resolc->resolc")]
 fn root_call_can_create_and_destroy_in_same_tx(caller_type: FixtureType, callee_type: FixtureType) {
 	use crate::{
-		AccountInfo, HoldReason, Pallet, address::AddressMapper, test_utils::DJANGO_ADDR,
-		tests::test_utils::get_balance_on_hold,
+		AccountInfo, HoldReason, Pallet,
+		address::AddressMapper,
+		test_utils::DJANGO_ADDR,
+		tests::test_utils::{fund_pallet_account, get_balance_on_hold},
 	};
 	use alloy_core::primitives::Address;
 	use pallet_revive_fixtures::NestedDeployer::{NestedDeployerCalls, deployAndDestroyChildCall};
@@ -1064,12 +1078,16 @@ fn root_call_can_create_and_destroy_in_same_tx(caller_type: FixtureType, callee_
 			builder::bare_instantiate(Code::Upload(code)).build_and_unwrap_contract();
 		let _ = <Test as Config>::Currency::set_balance(&account_id, 100_000_000_000_000);
 
+		fund_pallet_account();
+
 		let storage_hold = HoldReason::StorageDepositReserve.into();
 		let upload_hold = HoldReason::CodeUploadDepositReserve.into();
 		let pallet_account = Pallet::<Test>::account_id();
 		let deployer_storage_hold_before = get_balance_on_hold(&storage_hold, &account_id);
 		let deployer_free_before = <<Test as Config>::Currency as Inspect<_>>::balance(&account_id);
 		let pallet_upload_hold_before = get_balance_on_hold(&upload_hold, &pallet_account);
+		let pallet_free_before =
+			<<Test as Config>::Currency as Inspect<_>>::balance(&pallet_account);
 
 		let result = builder::bare_call(addr)
 			.origin(RuntimeOrigin::root())
@@ -1100,6 +1118,11 @@ fn root_call_can_create_and_destroy_in_same_tx(caller_type: FixtureType, callee_
 		assert_eq!(
 			<<Test as Config>::Currency as Inspect<_>>::balance(&account_id),
 			deployer_free_before,
+		);
+		assert_eq!(
+			<<Test as Config>::Currency as Inspect<_>>::balance(&pallet_account),
+			pallet_free_before,
+			"the creation and deletion of the child pay no ED",
 		);
 		if caller_type == FixtureType::Solc {
 			assert_eq!(
@@ -1613,6 +1636,8 @@ mod eip_150 {
 
 	/// A value call without a gas limit of its own (gas `u64::MAX`) gets as much gas as one with
 	/// the highest explicit limit (`u64::MAX - 1`).
+	///
+	/// The receiver holds its existential deposit, so neither call has its caller pay one.
 	#[test_matrix(
 		[FixtureType::Solc],
 		[ethereum_limits(ETH_GAS_LIMIT, WEIGHT_LIMIT), substrate_limits(WEIGHT_LIMIT)]
@@ -1628,6 +1653,10 @@ mod eip_150 {
 	) {
 		ExtBuilder::default().build().execute_with(|| {
 			let [receiver, caller] = deploy_caller_and_gas_left_receiver(fixture_type);
+			let _ = <Test as Config>::Currency::set_balance(
+				&<Test as Config>::AddressMapper::to_account_id(&receiver),
+				<Test as Config>::Currency::minimum_balance(),
+			);
 
 			// Both gas limits exceed the 63/64 share, so each call gets the share plus the stipend.
 			assert_eq!(

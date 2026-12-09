@@ -195,6 +195,11 @@ pub mod test_utils {
 	pub fn set_balance(who: &AccountIdOf<Test>, amount: u128) {
 		let _ = <Test as Config>::Currency::set_balance(who, amount);
 	}
+	/// Fund the pallet account. It pays the existential deposit of the accounts that calls by
+	/// `Origin::Root` send value to, since Root has no account.
+	pub fn fund_pallet_account() {
+		set_balance(&Pallet::<Test>::account_id(), 1_000_000_000);
+	}
 	pub fn get_balance(who: &AccountIdOf<Test>) -> u128 {
 		<Test as Config>::Currency::free_balance(who)
 	}
@@ -224,7 +229,8 @@ pub mod test_utils {
 		let deposit = DepositPerByte::get()
 			.saturating_mul(info_size)
 			.saturating_add(DepositPerItem::get())
-			.saturating_add(code_deposit);
+			.saturating_add(code_deposit)
+			.saturating_add(ContractInfo::<Test>::account_deposit());
 		let immutable_size = contract_info.immutable_data_len() as u128;
 		if immutable_size > 0 {
 			let immutable_deposit = DepositPerByte::get()
@@ -810,6 +816,8 @@ impl<T: crate::pallet::Config> MockHandler<T> for MockHandlerImpl<T> {
 	}
 }
 
+/// The genesis config places an EOA and two contracts, one of them listed twice. Every contract
+/// account takes the references of the pallet once, and every contract answers a call.
 #[test]
 fn ext_builder_with_genesis_config_works() {
 	let pvm_contract = Account {
@@ -844,7 +852,12 @@ fn ext_builder_with_genesis_config_works() {
 
 	let config = GenesisConfig::<Test> {
 		mapped_accounts: vec![EVE],
-		accounts: vec![eoa.clone(), pvm_contract.clone(), evm_contract.clone()],
+		accounts: vec![
+			eoa.clone(),
+			pvm_contract.clone(),
+			evm_contract.clone(),
+			pvm_contract.clone(),
+		],
 		..Default::default()
 	};
 
@@ -864,9 +877,13 @@ fn ext_builder_with_genesis_config_works() {
 			let contract_data = contract.contract_data.unwrap();
 			let contract_info = test_utils::get_contract(&contract.address);
 
-			assert!(System::account_exists(&<Test as Config>::AddressMapper::to_account_id(
-				&contract.address
-			)));
+			let account = <Test as Config>::AddressMapper::to_account_id(&contract.address);
+			assert!(System::account_exists(&account));
+			assert_eq!(
+				(System::providers(&account), System::consumers(&account)),
+				(2, 1),
+				"the balance and the pallet provide, the pallet consumes, once per address",
+			);
 
 			assert_eq!(
 				PristineCode::<Test>::get(&contract_info.code_hash).unwrap(),

@@ -154,8 +154,8 @@ fn id_is_fixed_and_differs_in_length_from_versioned_ids() {
 /// in-code one.
 #[test]
 fn fails_unless_the_on_chain_version_is_the_in_code_version() {
-	assert_eq!(Pallet::<Test>::in_code_storage_version(), 5);
-	for version in [StorageVersion::new(4), StorageVersion::new(6)] {
+	assert_eq!(Pallet::<Test>::in_code_storage_version(), 6);
+	for version in [StorageVersion::new(5), StorageVersion::new(7)] {
 		new_test_ext().execute_with(|| {
 			seed_contract(H160::repeat_byte(0x10), H256::repeat_byte(0xCC), 700);
 			version.put::<Pallet<Test>>();

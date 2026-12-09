@@ -48,6 +48,7 @@ mod bitwise;
 mod block_info;
 mod cold_hot;
 mod contract;
+mod contract_account;
 mod control;
 mod host;
 mod memory;

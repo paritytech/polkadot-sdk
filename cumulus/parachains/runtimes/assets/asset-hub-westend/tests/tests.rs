@@ -3378,13 +3378,13 @@ fn pure_proxy_stash_can_delegate_to_staking_operator() {
 mod remote_test {
 	use super::*;
 
-	/// Runs the revive migrations v4, v5 and `native_to_pgas` on live Westend Asset Hub state,
+	/// Runs the revive migrations v4, v5, v6 and `native_to_pgas` on live Westend Asset Hub state,
 	/// after the runtime's `CreatePGASAsset` single-block migration, the way an upgrade runs them,
 	/// and then the pallet's `try_state` check.
 	///
 	/// - `CreatePGASAsset` creates the PGAS asset if the state lacks it, as the upgrade does before
 	///   the multi-block migrations start.
-	/// - v4, v5 and `native_to_pgas` run in that order as `pallet-migrations` runs them: in
+	/// - v4, v5, v6 and `native_to_pgas` run in that order as `pallet-migrations` runs them: in
 	///   transactional steps of at most `MbmServiceWeight` each, between their own `pre_upgrade`
 	///   and `post_upgrade` checks.
 	/// - The test prints the state the migrations find and leave, the blocks each migration takes
@@ -3694,6 +3694,27 @@ mod remote_test {
 			println!("DeletionQueue (legacy, new): {:?}", deletion_queue());
 			run::<pallet_revive::migrations::v5::Migration<Runtime>>("v5")
 				.expect("v5 post_upgrade");
+			let issuance_before_v6 = (Balances::total_issuance(), Balances::active_issuance());
+			let refs = |c: &AccountId| (System::providers(c), System::consumers(c));
+			let refs_before_v6: Vec<(u32, u32)> = contracts.iter().map(refs).collect();
+			let without_consumer = refs_before_v6.iter().filter(|r| r.1 == 0).count();
+			run::<pallet_revive::migrations::v6::Migration<Runtime>>("v6")
+				.expect("v6 post_upgrade");
+			for (contract, (providers, consumers)) in contracts.iter().zip(&refs_before_v6) {
+				assert_eq!(
+					refs(contract),
+					(providers + 1, (*consumers).max(1)),
+					"v6 adds one provider, and a consumer where there was none, to {contract:?}",
+				);
+			}
+			println!(
+				"v6: contract accounts with two providers {} of {}; {without_consumer} took a \
+				 consumer, {} have one now; (total, active) issuance {issuance_before_v6:?} -> {:?}",
+				contracts.iter().filter(|c| System::providers(c) >= 2).count(),
+				contracts.len(),
+				contracts.iter().filter(|c| System::consumers(c) >= 1).count(),
+				(Balances::total_issuance(), Balances::active_issuance()),
+			);
 			let post = run::<native_to_pgas::Migration<Runtime>>("native_to_pgas");
 
 			let rows_after = by_holder(NativeDepositOf::iter());

@@ -1599,7 +1599,8 @@ impl pallet_migrations::Config for Runtime {
 		pallet_revive::migrations::v3::Migration<Runtime>,
 		pallet_revive::migrations::v4::Migration<Runtime>,
 		pallet_revive::migrations::v5::Migration<Runtime>,
-		// Fails unless `pallet_revive` is at its in-code storage version, so it follows v5.
+		pallet_revive::migrations::v6::Migration<Runtime>,
+		// Fails unless `pallet_revive` is at its in-code storage version, so it follows v6.
 		pallet_revive::migrations::native_to_pgas::Migration<Runtime>,
 	);
 	// Benchmarks need mocked migrations to guarantee that they succeed.
