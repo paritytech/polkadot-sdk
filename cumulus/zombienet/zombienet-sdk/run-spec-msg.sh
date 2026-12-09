@@ -38,7 +38,8 @@ failed=()
 for path in "${tests[@]}"; do
 	name=${path##*::}
 	for _ in $(seq 1 60); do
-		{ ss -Htan 2>/dev/null || netstat -an; } | grep -qE "[.:]$PORTS[[:space:]]" || break
+		# Only a socket bound locally to one of the ports blocks the next network.
+		{ ss -Htan 2>/dev/null || netstat -an; } | awk '{print $4}' | grep -qE "[.:]$PORTS\$" || break
 		sleep 5
 	done
 	start=$SECONDS
