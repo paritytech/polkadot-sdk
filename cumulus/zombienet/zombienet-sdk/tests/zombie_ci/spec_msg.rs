@@ -2218,38 +2218,51 @@ struct Sample {
 }
 
 /// The relay block number of each included candidate, by parachain and the number of the
-/// candidate's head, which is the last block of its bundle.
-type Inclusions = std::sync::Arc<std::sync::Mutex<BTreeMap<(u32, u32), u32>>>;
+/// candidate's head, which is the last block of its bundle; or why tracking stopped, since a
+/// missed inclusion would make [`included_at`] report a later one.
+type Inclusions = std::sync::Arc<std::sync::Mutex<Result<BTreeMap<(u32, u32), u32>, String>>>;
 
 /// Record every `ParaInclusion::CandidateIncluded` on the relay chain's finalized blocks.
 fn track_inclusions(relay: OnlineClient<PolkadotConfig>) -> Inclusions {
-	let inclusions = Inclusions::default();
+	let inclusions = Inclusions::new(std::sync::Mutex::new(Ok(BTreeMap::new())));
 	let map = inclusions.clone();
 	tokio::spawn(async move {
-		let Ok(mut blocks) = relay.blocks().subscribe_finalized().await else { return };
-		while let Some(Ok(block)) = blocks.next().await {
-			let Ok(events) = block.events().await else { continue };
-			for event in events.iter().flatten() {
-				if event.pallet_name() != "ParaInclusion" ||
-					event.variant_name() != "CandidateIncluded"
-				{
-					continue;
-				}
-				let Ok(fields) = event.field_values() else { continue };
-				let para = fields.at(0).and_then(|r| r.at("descriptor")).and_then(|d| {
-					d.at("para_id").and_then(|id| id.at(0).or(Some(id))).and_then(|v| v.as_u128())
-				});
-				// A head is the encoded header: the parent hash, then the compact block number.
-				let number = fields.at(1).map(flatten).and_then(|head| {
-					codec::Compact::<u32>::decode(&mut head.get(32..)?).ok().map(|n| n.0)
-				});
-				if let (Some(para), Some(number)) = (para, number) {
-					map.lock().unwrap().insert((para as u32, number), block.number());
-				}
-			}
-		}
+		let e = record_inclusions(&relay, &map).await.unwrap_err();
+		*map.lock().unwrap() = Err(format!("inclusion tracking stopped: {e}"));
 	});
 	inclusions
+}
+
+async fn record_inclusions(
+	relay: &OnlineClient<PolkadotConfig>,
+	map: &Inclusions,
+) -> Result<std::convert::Infallible, anyhow::Error> {
+	let mut blocks = relay.blocks().subscribe_finalized().await?;
+	while let Some(block) = blocks.next().await {
+		let block = block?;
+		for event in block.events().await?.iter() {
+			let event = event?;
+			if event.pallet_name() != "ParaInclusion" || event.variant_name() != "CandidateIncluded"
+			{
+				continue;
+			}
+			let fields = event.field_values()?;
+			let para = fields.at(0).and_then(|r| r.at("descriptor")).and_then(|d| {
+				d.at("para_id").and_then(|id| id.at(0).or(Some(id))).and_then(|v| v.as_u128())
+			});
+			// A head is the encoded header: the parent hash, then the compact block number.
+			let number = fields.at(1).map(flatten).and_then(|head| {
+				codec::Compact::<u32>::decode(&mut head.get(32..)?).ok().map(|n| n.0)
+			});
+			let (Some(para), Some(number)) = (para, number) else {
+				return Err(anyhow!("undecodable inclusion at relay #{}", block.number()));
+			};
+			if let Ok(map) = map.lock().unwrap().as_mut() {
+				map.insert((para as u32, number), block.number());
+			}
+		}
+	}
+	Err(anyhow!("the finalized block subscription ended"))
 }
 
 /// The relay block that included `para`'s block `number`: the first inclusion of a candidate
@@ -2260,10 +2273,12 @@ async fn included_at(
 	number: u32,
 ) -> Result<u32, anyhow::Error> {
 	for _ in 0..60 {
-		if let Some((_, relay)) =
-			inclusions.lock().unwrap().range((para, number)..=(para, u32::MAX)).next()
 		{
-			return Ok(*relay);
+			let tracked = inclusions.lock().unwrap();
+			let map = tracked.as_ref().map_err(|e| anyhow!("{e}"))?;
+			if let Some((_, relay)) = map.range((para, number)..=(para, u32::MAX)).next() {
+				return Ok(*relay);
+			}
 		}
 		tokio::time::sleep(Duration::from_secs(1)).await;
 	}
@@ -2622,30 +2637,51 @@ fn bundle_index(block: &Block<PolkadotConfig, OnlineClient<PolkadotConfig>>) -> 
 	})
 }
 
+/// The finalized blocks [`track_bundles`] has seen, or why it stopped: a block it could not read
+/// would otherwise count as one that consumed nothing.
+type BundleTracker = std::sync::Arc<std::sync::Mutex<Result<Vec<BundleBlock>, String>>>;
+
 /// Record every finalized block of `client` with its bundle index and whether it consumed from
 /// `from`.
-fn track_bundles(
-	client: OnlineClient<PolkadotConfig>,
-	from: u32,
-) -> std::sync::Arc<std::sync::Mutex<Vec<BundleBlock>>> {
-	let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+fn track_bundles(client: OnlineClient<PolkadotConfig>, from: u32) -> BundleTracker {
+	let seen = BundleTracker::new(std::sync::Mutex::new(Ok(Vec::new())));
 	let out = seen.clone();
 	tokio::spawn(async move {
-		let Ok(mut blocks) = client.blocks().subscribe_finalized().await else { return };
-		while let Some(Ok(block)) = blocks.next().await {
-			let record: Option<ConsumptionRecord> =
-				call_at(&client, Some(block.hash()), "SpecMsgApi_consumption_record", &[])
-					.await
-					.ok();
-			let consumed = record.is_some_and(|r| {
-				r.entries.get(&ParaId::from(from)).is_some_and(|streams| !streams.is_empty())
-			});
-			let entry =
-				BundleBlock { number: block.number(), index: bundle_index(&block), consumed };
-			out.lock().unwrap().push(entry);
-		}
+		let e = record_bundles(&client, from, &out).await.unwrap_err();
+		*out.lock().unwrap() = Err(format!("bundle tracking stopped: {e}"));
 	});
 	seen
+}
+
+async fn record_bundles(
+	client: &OnlineClient<PolkadotConfig>,
+	from: u32,
+	out: &BundleTracker,
+) -> Result<std::convert::Infallible, anyhow::Error> {
+	let mut blocks = client.blocks().subscribe_finalized().await?;
+	while let Some(block) = blocks.next().await {
+		let block = block?;
+		let record: ConsumptionRecord =
+			call_at(client, Some(block.hash()), "SpecMsgApi_consumption_record", &[])
+				.await
+				.map_err(|e| {
+					anyhow!("consumption record of #{} ({:?}): {e}", block.number(), block.hash())
+				})?;
+		let consumed = record
+			.entries
+			.get(&ParaId::from(from))
+			.is_some_and(|streams| !streams.is_empty());
+		let entry = BundleBlock { number: block.number(), index: bundle_index(&block), consumed };
+		if let Ok(seen) = out.lock().unwrap().as_mut() {
+			seen.push(entry);
+		}
+	}
+	Err(anyhow!("the finalized block subscription ended"))
+}
+
+/// The blocks `tracker` has seen, or its error.
+fn seen_blocks(tracker: &BundleTracker) -> Result<Vec<BundleBlock>, anyhow::Error> {
+	tracker.lock().unwrap().clone().map_err(|e| anyhow!("{e}"))
 }
 
 /// Split `blocks`, in number order, into PoV bundles: a new bundle starts at index 0 or at a
@@ -2731,8 +2767,8 @@ async fn spec_msg_consumes_in_each_bundles_first_block() -> Result<(), anyhow::E
 	let deadline = std::time::Instant::now() + Duration::from_secs(bundle_secs());
 	let mut batches = 0u32;
 	while std::time::Instant::now() < deadline {
-		let consumed = completed_bundles(&consuming.lock().unwrap());
-		let read = completed_bundles(&reading.lock().unwrap());
+		let consumed = completed_bundles(&seen_blocks(&consuming)?);
+		let read = completed_bundles(&seen_blocks(&reading)?);
 		if consumed.iter().any(|bundle| bundle.len() > 1 && bundle[0].consumed) &&
 			consumed.iter().filter(|bundle| bundle[0].consumed).count() >= 2 &&
 			read.iter().any(|bundle| bundle[0].consumed)
@@ -2787,9 +2823,9 @@ async fn spec_msg_consumes_in_each_bundles_first_block() -> Result<(), anyhow::E
 		Ok((multi, consuming))
 	};
 	let (multi, consuming) =
-		check(&format!("{RECEIVER}, consuming {SENDER}'s channel"), &consuming.lock().unwrap())?;
+		check(&format!("{RECEIVER}, consuming {SENDER}'s channel"), &seen_blocks(&consuming)?)?;
 	let (_, reading) =
-		check(&format!("{SENDER}, reading {RECEIVER}'s register"), &reading.lock().unwrap())?;
+		check(&format!("{SENDER}, reading {RECEIVER}'s register"), &seen_blocks(&reading)?)?;
 	if multi == 0 {
 		return Err(anyhow!("no {RECEIVER} bundle of several blocks consumed in its block 0"));
 	}
