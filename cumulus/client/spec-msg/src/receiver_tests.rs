@@ -23,7 +23,7 @@
 use crate::{
 	fetch::Transport,
 	protocol,
-	receiver::{skip_proof, FETCH_MAX_BYTES, MAX_BUFFERED_BYTES, MAX_BUFFERED_PAYLOADS},
+	receiver::{FETCH_MAX_BYTES, MAX_BUFFERED_BYTES, MAX_BUFFERED_PAYLOADS},
 	tests::{ack, channel, frontier_at, messages, payloads, served, Model, TestArchive},
 	Archive, Budget, ChainView, MemoryStore, Receiver, SourceWants,
 };
@@ -257,14 +257,7 @@ impl Chain {
 	) -> ConsumptionRecord {
 		let record = self.enact(data);
 		self.number += 1;
-		// Every block extends the bundle: the tests choose which records they assemble together.
-		block_on(receiver.on_block(
-			self.number,
-			self.number - 1,
-			self.number,
-			true,
-			record.clone(),
-		));
+		receiver.note_block(self.number, self.number, record.clone());
 		record
 	}
 }
@@ -402,7 +395,7 @@ fn blocks_cut_short_of_a_proofs_only_binding_lift_as_a_bundle() {
 }
 
 #[test]
-fn a_bundle_lifts_to_a_newer_root_with_a_skip_proof_between_reads() {
+fn a_block_lifts_to_a_newer_root_once_its_endpoints_are_rebound() {
 	let sender = Sender::new();
 	let root1 =
 		sender.author(vec![(channel(US), payloads(1, 3)), (ack(US), vec![register(0).encode()])]);
@@ -424,56 +417,9 @@ fn a_bundle_lifts_to_a_newer_root_with_a_skip_proof_between_reads() {
 	assert_eq!(chain.register, Some(register(3)));
 	assert_eq!(chain.read_at, Some(3), "two leaves skipped");
 
-	// The first block alone now lifts to the newer root as well: its endpoints were rebound.
-	assert_requires(&receiver, &[first.clone()], root2);
-	// Both blocks: the second read skipped leaves, and the skip proof verifies.
-	assert_requires(&receiver, &[first, second], root2);
-}
-
-#[test]
-fn a_skip_proof_that_failed_at_import_is_fetched_by_a_later_round() {
-	let sender = Sender::new();
-	let root1 =
-		sender.author(vec![(channel(US), payloads(1, 3)), (ack(US), vec![register(0).encode()])]);
-	let receiver = receiver(&sender, Budget::default());
-	let mut chain = Chain::default();
-	block_on(receiver.on_root(source(), root1, &chain.wants()));
-	let first = chain.block(&receiver);
-
-	let root2 = sender.author(vec![
-		(channel(US), payloads(2, 2)),
-		(ack(US), (1..=3).map(|i| register(i).encode()).collect()),
-	]);
-	block_on(receiver.on_root(source(), root2, &chain.wants()));
-	// The skip proof's first page, from where the first read ended, fails once at import.
-	*sender.refuse_range_once_at.lock() = Some(MessagePosition(1));
-	let second = chain.block(&receiver);
-	assert_eq!(chain.read_at, Some(3), "two leaves skipped");
-	assert!(sender.refuse_range_once_at.lock().is_none(), "the skip proof fetch failed");
-	let bundle = [first, second];
-	assert!(receiver.assemble_newest(&bundle, &BTreeMap::from([(source(), root2)])).is_err());
-
-	// The peer is back. A later round under the same root, with no restart or reimport, lets
-	// the same bundle assemble.
-	block_on(receiver.on_root(source(), root2, &chain.wants()));
-	assert_requires(&receiver, &bundle, root2);
-}
-
-#[test]
-fn skip_proofs_verify_from_the_peaks_and_the_leaves() {
-	let all = payloads(5, 40);
-	let leaves: Vec<_> = all.iter().map(|p| leaf_hash(p)).collect();
-	for from in 0..12usize {
-		for to in from + 1..=40 {
-			let start = frontier_at(&all, from);
-			let proof = skip_proof(&start, &leaves[from..to]).expect("a proof");
-			assert_eq!(
-				proof.calculate_root(&start),
-				Ok(frontier_at(&all, to).root()),
-				"{from} to {to}"
-			);
-		}
-	}
+	// The first block now lifts to the newer root as well: its endpoints were rebound.
+	assert_requires(&receiver, &[first], root2);
+	assert_requires(&receiver, &[second], root2);
 }
 
 #[test]
@@ -978,7 +924,7 @@ fn a_late_import_cannot_restore_a_finalized_source_watch() {
 	assert!(receiver.live_sources().contains(&source()));
 
 	receiver.on_finalized(1, &chain.view());
-	receiver.note_block(1, 0, 1, true, record);
+	receiver.note_block(1, 1, record);
 	assert!(!receiver.live_sources().contains(&source()));
 }
 
@@ -1107,34 +1053,6 @@ fn payloads_ahead_of_an_older_root_are_kept() {
 	assert_eq!(consumed.channels[&in_id(0)], data);
 }
 
-#[test]
-fn an_advance_is_not_reused_for_another_forks_read() {
-	let sender = Sender::new();
-	let receiver = receiver(&sender, Budget::default());
-	let mut chain = Chain::default();
-	let root1 = sender.author(vec![(ack(US), vec![register(0).encode()])]);
-	block_on(receiver.on_root(source(), root1, &chain.wants()));
-	let first = chain.block(&receiver);
-	let (at_one, at_fork) = (chain.clone(), sender.model.read().clone());
-
-	// Block 2 reads the register at 3: the advance over 1 and 2 is fetched.
-	let root2 = sender.author(vec![(ack(US), (1..=3).map(|i| register(i).encode()).collect())]);
-	block_on(receiver.on_root(source(), root2, &chain.wants()));
-	let second = chain.block(&receiver);
-	assert_requires(&receiver, &[first.clone(), second], root2);
-
-	// A relay reorg includes another source block 2, with other registers at 1 to 3. A sibling of
-	// our block 2 reads its register at 3: the same leaf counts, another advance.
-	sender.fork_at(1, at_fork);
-	let root2b = sender.author(vec![(ack(US), (4..=6).map(|i| register(i).encode()).collect())]);
-	let mut fork = at_one;
-	block_on(receiver.on_root(source(), root2b, &fork.wants()));
-	let sibling = fork.enact(&offer(&receiver, &fork.view(), &[]));
-	assert_eq!(fork.read_at, Some(3));
-	block_on(receiver.on_block(102, 1, 2, true, sibling.clone()));
-	assert_requires(&receiver, &[first, sibling], root2b);
-}
-
 /// Block 1 of a bundle reads the register under `root1`; a newer root's round runs before block 1
 /// is imported, so it binds nothing of block 1. Return block 1's record and both roots.
 fn a_round_before_block_one_is_imported(
@@ -1152,7 +1070,7 @@ fn a_round_before_block_one_is_imported(
 	block_on(receiver.on_root(source(), root2, &wants));
 	assert!(receiver.is_settled(&source(), &root2, &wants));
 	chain.number += 1;
-	block_on(receiver.on_block(1, 0, 1, false, first.clone()));
+	receiver.note_block(1, 1, first.clone());
 	(first, root1, root2)
 }
 
@@ -1196,7 +1114,7 @@ fn same_count_sibling_ack_reads_bind_on_their_respective_forks() {
 			Interval { start: MmrFrontier::new().root(), end: frontier_at(&payloads, 1) };
 		let record =
 			ConsumptionRecord { entries: BTreeMap::from([(source(), vec![(stream, interval)])]) };
-		block_on(receiver.on_block(tag, 0, 1, false, record.clone()));
+		receiver.note_block(tag, 1, record.clone());
 		forks.push((root, record));
 	}
 
@@ -1230,7 +1148,6 @@ fn the_receiver_futures_are_send() {
 	let chain = Chain::default();
 	send(&receiver.on_root(source(), StreamsRoot(Default::default()), &chain.wants()));
 	send(&offer(&receiver, &chain.view(), &[]));
-	send(&receiver.on_block(1, 0, 1, false, ConsumptionRecord::default()));
 }
 
 #[test]
@@ -1254,29 +1171,6 @@ fn a_register_read_in_the_bundle_leaves_its_slot_to_a_channel() {
 	// In the next bundle the newer register is read.
 	let data = offer(&receiver, &view, &[]);
 	assert_eq!(data.registers[&out_id()].frontier.leaf_count(), 1);
-}
-
-#[test]
-fn reads_in_different_bundles_fetch_no_advance() {
-	let sender = Sender::new();
-	let receiver = receiver(&sender, Budget::default());
-	let mut chain = Chain::default();
-	let root1 = sender.author(vec![(ack(US), vec![register(0).encode()])]);
-	block_on(receiver.on_root(source(), root1, &chain.wants()));
-	let first = chain.enact(&offer(&receiver, &chain.view(), &[]));
-	block_on(receiver.on_block(1, 0, 1, false, first));
-
-	// Block 2 starts the next bundle and reads the register at 3: its candidate does not stitch
-	// it to block 1's read, so the two leaves it skipped are not fetched.
-	let root2 = sender.author(vec![(ack(US), (1..=3).map(|i| register(i).encode()).collect())]);
-	block_on(receiver.on_root(source(), root2, &chain.wants()));
-	let second = chain.enact(&offer(&receiver, &chain.view(), &[]));
-	assert_eq!(chain.read_at, Some(3));
-	let fetched = sender.requests(ack(US)).len();
-	block_on(receiver.on_block(2, 1, 2, false, second.clone()));
-	assert_eq!(sender.requests(ack(US)).len(), fetched);
-	assert!(!receiver.has_advance(&source(), ack(US), 1, 4));
-	assert_requires(&receiver, &[second], root2);
 }
 
 /// A deterministic xorshift, so a failing run replays.
@@ -1323,7 +1217,7 @@ fn runtime_cuts_in_every_block_keep_consuming_and_every_bundle_lifts() {
 			let mut planned_root = None;
 			let size = 1 + rng.below(4);
 			let mut records = Vec::new();
-			for index in 0..size {
+			for _ in 0..size {
 				if rng.below(3) == 0 {
 					let root = author(&sender, &mut rng, &mut sent);
 					block_on(receiver.on_root(source(), root, &chain.wants()));
@@ -1355,13 +1249,7 @@ fn runtime_cuts_in_every_block_keep_consuming_and_every_bundle_lifts() {
 					*sender.down.write() = false;
 				}
 				chain.number += 1;
-				block_on(receiver.on_block(
-					chain.number,
-					chain.number - 1,
-					chain.number,
-					index > 0,
-					record.clone(),
-				));
+				receiver.note_block(chain.number, chain.number, record.clone());
 				states.push(chain.clone());
 				records.push(record);
 			}
