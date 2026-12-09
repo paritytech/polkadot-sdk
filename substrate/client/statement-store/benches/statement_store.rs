@@ -249,6 +249,12 @@ fn topics_01_filter() -> OptimizedTopicFilter {
 	OptimizedTopicFilter::MatchAll(std::collections::HashSet::from([topic(0), topic(1)]))
 }
 
+/// Subscribes to `filter` and reads its whole snapshot. Dropping the returned stream unsubscribes.
+fn read_snapshot(store: &Store, filter: OptimizedTopicFilter) {
+	let (mut cursor, _stream) = store.subscribe_statement(filter).expect("Subscribes to the store");
+	while !store.next_snapshot_batch(&mut cursor).expect("Reads the snapshot").done {}
+}
+
 fn create_signed_statement(
 	id: u64,
 	topics: &[Topic],
@@ -586,9 +592,6 @@ fn bench_mixed_workload(c: &mut Criterion) {
 
 								// Read the subscription snapshot, the drop unsubscribes inside the
 								// timing
-								store
-									.subscribe_statement(filter.clone())
-									.expect("Subscribes to the store");
 							}
 						});
 					}
@@ -614,7 +617,7 @@ fn bench_read_scaling(c: &mut Criterion) {
 		// Subscription snapshot (index scan + body fetch); its result set grows with the
 		// store.
 		group.bench_with_input(BenchmarkId::new("subscribe_statement", size), &size, |b, _| {
-			b.iter(|| store.subscribe_statement(filter.clone()).expect("Subscribes to the store"))
+			b.iter(|| read_snapshot(&store, filter.clone()))
 		});
 		// Point existence check (pure index lookup, constant-size result).
 		group.bench_with_input(BenchmarkId::new("has_statement", size), &size, |b, _| {
@@ -663,7 +666,7 @@ fn setup_diverse_topics(
 }
 
 /// The primary retrieval user story: subscribe with a single topic and pull the matching statements
-/// out of a near-limit store. `subscribe_statement` runs the snapshot scan (smallest index set +
+/// out of a near-limit store. Reading the snapshot runs the index walk (smallest index set +
 /// membership probes) and reads the matching bodies, all against a full-size on-disk index.
 fn bench_subscribe_topic(c: &mut Criterion) {
 	let keypair = sp_core::ed25519::Pair::from_string("//Bench", None).unwrap();
@@ -677,7 +680,7 @@ fn bench_subscribe_topic(c: &mut Criterion) {
 		// Dropping the returned stream unsubscribes, so subscribers never pile up. The timing
 		// covers the snapshot retrieval and the unsubscribe.
 		b.iter(|| {
-			store.subscribe_statement(filter.clone()).expect("Subscribes to the store");
+			read_snapshot(&store, filter.clone());
 		})
 	});
 	group.finish();
@@ -761,9 +764,7 @@ fn bench_contention(c: &mut Criterion) {
 								start_line.wait();
 								let start = std::time::Instant::now();
 								for _ in 0..OPS_PER_THREAD {
-									store
-										.subscribe_statement(filter.clone())
-										.expect("Subscribes to the store");
+									read_snapshot(&store, filter.clone());
 								}
 								start.elapsed()
 							})

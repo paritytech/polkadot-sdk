@@ -101,7 +101,7 @@ fn point_reads(c: &mut Criterion, store: &Arc<Store>) {
 /// snapshot retrieval and the unsubscribe.
 fn subscribe(b: &mut Bencher, store: &Store, topics: &[Topic]) {
 	let filter = match_all(topics);
-	b.iter(|| store.subscribe_statement(filter.clone()).expect("subscribes to the store"))
+	b.iter(|| read_snapshot(store, filter.clone()))
 }
 
 /// Subscription snapshots: a bounded and a diverse topic set, then the scaled ~10% set.
@@ -210,7 +210,7 @@ fn mixed_benches(c: &mut Criterion, store: &Arc<Store>) {
 							for statement in chunk {
 								let result = store.submit(statement, StatementSource::Local);
 								assert!(matches!(result, SubmitResult::New));
-								let _ = store.subscribe_statement(filter.clone());
+								read_snapshot(&store, filter.clone());
 							}
 						});
 					}
@@ -253,7 +253,7 @@ fn mixed_benches(c: &mut Criterion, store: &Arc<Store>) {
 						let filter = match_all(&t01());
 						s.spawn(move || {
 							for _ in 0..OPS_PER_THREAD {
-								let _ = store.subscribe_statement(filter.clone());
+								read_snapshot(&store, filter.clone());
 							}
 						});
 					}

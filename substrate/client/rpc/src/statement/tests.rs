@@ -278,116 +278,238 @@ async fn subscribe_rejects_more_than_4_topics_in_match_all() {
 	);
 }
 
-#[tokio::test]
-async fn send_in_chunks_empty_input() {
-	let (sender, receiver) = async_channel::bounded(16);
-	send_in_chunks(vec![], sender).await;
-	assert!(receiver.try_recv().is_err(), "No messages should be sent for empty input");
+/// Large enough that a few statements fill an initial-set notification.
+const LARGE_DATA_LEN: usize = 600_000;
+/// Five notifications' worth of statements.
+const LARGE_STATEMENTS: u8 = 15;
+/// Raw statement bytes per initial-set notification, keeping its hex-encoded JSON within ~4 MiB.
+const MAX_NOTIFICATION_RAW_BYTES: usize = 2 * 1024 * 1024;
+
+type Message = (Vec<Statement>, Option<u32>);
+
+fn signer() -> sp_core::ed25519::Pair {
+	use sp_core::Pair;
+	sp_core::ed25519::Pair::from_string("//Alice", None).expect("Valid seed")
 }
 
-#[tokio::test]
-async fn send_in_chunks_single_small_statement() {
-	let (sender, receiver) = async_channel::bounded(16);
-	let statement = vec![1u8, 2, 3];
-	send_in_chunks(vec![statement.clone()], sender).await;
-
-	let StatementEvent::NewStatements { statements: bytes, .. } =
-		receiver.try_recv().expect("Should receive one chunk");
-	assert_eq!(bytes.len(), 1);
-	assert_eq!(bytes[0].0, statement);
-	assert!(receiver.try_recv().is_err(), "No more messages expected");
+fn shared_topic() -> Topic {
+	[5u8; 32].into()
 }
 
-#[tokio::test]
-async fn send_in_chunks_multiple_small_statements_fit_in_one_chunk() {
-	let (sender, receiver) = async_channel::bounded(16);
-	let statements: Vec<Vec<u8>> = (0..10).map(|i| vec![i; 100]).collect();
-	send_in_chunks(statements.clone(), sender).await;
+fn signed_statement(index: u8, data_len: usize) -> Statement {
+	let mut statement = Statement::new();
+	statement.set_topic(0, shared_topic());
+	statement.set_plain_data(vec![index; data_len]);
+	statement.set_expiry_from_parts(u32::MAX, index.into());
+	statement.sign_ed25519_private(&signer());
+	statement
+}
 
-	let StatementEvent::NewStatements { statements: bytes, .. } =
-		receiver.try_recv().expect("Should receive one chunk");
-	assert_eq!(bytes.len(), 10);
-	for (i, b) in bytes.iter().enumerate() {
-		assert_eq!(b.0, statements[i]);
+fn shared_topic_filter() -> TopicFilter {
+	TopicFilter::MatchAll(vec![shared_topic()].try_into().expect("Single topic"))
+}
+
+/// A real store whose `signer()` account may hold all test statements, and its RPC.
+fn setup() -> (Arc<Store>, StatementStore, tempfile::TempDir) {
+	use sp_core::Pair;
+	let executor = test_executor();
+	let client = Arc::new(
+		TestClientBuilder::with_default_backend()
+			.add_extra_storage(
+				statement_allowance_key(signer().public()),
+				StatementAllowance { max_count: 1000, max_size: 100_000_000 }.encode(),
+			)
+			.build(),
+	);
+	let temp_dir = tempfile::tempdir().expect("Failed to create temp dir");
+	let store = Store::new_shared(
+		temp_dir.path(),
+		Default::default(),
+		client as Arc<_>,
+		Arc::new(sc_keystore::LocalKeystore::in_memory()),
+		None,
+		Box::new(executor.as_ref().clone()),
+	)
+	.expect("Failed to create statement store");
+	let api = StatementStore::new(Arc::clone(&store) as Arc<_>, executor);
+	(store, api, temp_dir)
+}
+
+fn submit(store: &Store, statement: &Statement) {
+	assert_eq!(
+		sp_statement_store::StatementStore::submit(
+			store,
+			statement.clone(),
+			StatementSource::Local
+		),
+		SubmitResult::New
+	);
+}
+
+fn submit_large_statements(store: &Store) -> Vec<Statement> {
+	let statements: Vec<_> = (0..LARGE_STATEMENTS)
+		.map(|index| signed_statement(index, LARGE_DATA_LEN))
+		.collect();
+	statements.iter().for_each(|statement| submit(store, statement));
+	statements
+}
+
+/// `None` when the subscription ended.
+async fn next_message(subscription: &mut Subscription) -> Option<Message> {
+	let item = tokio::time::timeout(
+		std::time::Duration::from_secs(10),
+		subscription.next::<StatementEvent>(),
+	)
+	.await
+	.expect("No message within the timeout")?;
+	let StatementEvent::NewStatements { statements, remaining } =
+		item.expect("Valid notification").0;
+	let statements = statements
+		.iter()
+		.map(|bytes| Statement::decode(&mut &bytes[..]).expect("Valid statement"))
+		.collect();
+	Some((statements, remaining))
+}
+
+/// Reads up to and including the message with `remaining: Some(0)`.
+async fn read_initial_set(subscription: &mut Subscription) -> Vec<Message> {
+	let mut messages = Vec::new();
+	loop {
+		let message =
+			next_message(subscription).await.expect("Subscription ended in the initial set");
+		let is_last = message.1 == Some(0);
+		messages.push(message);
+		if is_last {
+			return messages;
+		}
 	}
-	assert!(receiver.try_recv().is_err(), "No more messages expected");
 }
 
-#[tokio::test]
-async fn send_in_chunks_splits_large_statements() {
-	let (sender, receiver) = async_channel::bounded(16);
-	// Each statement is 1 MB of SCALE bytes → 2 MB estimated JSON size.
-	// MAX_CHUNK_BYTES_LIMIT is 4 MB, so at most 2 statements per chunk.
-	let statement_size = 1024 * 1024;
-	let statements: Vec<Vec<u8>> = (0u8..5).map(|i| vec![i; statement_size]).collect();
-	send_in_chunks(statements.clone(), sender).await;
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn initial_set_messages_count_down_to_zero() {
+	// Clients such as the Polkadot Android app keep reading while `remaining > 0` and stop at 0,
+	// so `remaining` must never overstate what follows, must reach exactly 0, and no message
+	// before the last may be empty.
+	let (store, api, _temp_dir) = setup();
+	let submitted = submit_large_statements(&store);
+	let mut subscription = api
+		.into_rpc()
+		.subscribe_unbounded("statement_subscribeStatement", (shared_topic_filter(),))
+		.await
+		.expect("Failed to subscribe");
 
-	let mut all_received = Vec::new();
-	while let Ok(StatementEvent::NewStatements { statements: bytes, .. }) = receiver.try_recv() {
-		// Each chunk's total JSON estimate must not exceed MAX_CHUNK_BYTES_LIMIT
-		let json_size: usize = bytes.iter().map(|b| b.0.len() * 2).sum();
+	let messages = read_initial_set(&mut subscription).await;
+
+	assert!(messages.len() > 1, "the test needs several messages, got {}", messages.len());
+	for (index, (statements, remaining)) in messages.iter().enumerate() {
+		assert!(!statements.is_empty(), "message {index} is empty");
+		let raw_bytes: usize = statements.iter().map(|statement| statement.encoded_size()).sum();
 		assert!(
-			json_size <= MAX_CHUNK_BYTES_LIMIT,
-			"Chunk JSON size {} exceeds limit {}",
-			json_size,
-			MAX_CHUNK_BYTES_LIMIT
+			raw_bytes <= MAX_NOTIFICATION_RAW_BYTES,
+			"message {index} carries {raw_bytes} bytes"
 		);
-		all_received.extend(bytes);
+		let statements_after: usize =
+			messages[index + 1..].iter().map(|(statements, _)| statements.len()).sum();
+		let remaining = remaining.expect("Initial-set messages carry `remaining`") as usize;
+		assert!(remaining <= statements_after, "message {index} overstates `remaining`");
+		assert_eq!(remaining == 0, index == messages.len() - 1, "message {index}");
 	}
-	assert_eq!(all_received.len(), 5);
-	for (i, b) in all_received.iter().enumerate() {
-		assert_eq!(b.0, statements[i]);
-	}
+	let mut delivered: Vec<_> =
+		messages.into_iter().flat_map(|(statements, _)| statements).collect();
+	delivered.sort_by_key(|statement| statement.hash());
+	let mut expected = submitted;
+	expected.sort_by_key(|statement| statement.hash());
+	assert_eq!(delivered, expected);
 }
 
-#[tokio::test]
-async fn send_in_chunks_oversized_statement_is_skipped() {
-	let (sender, receiver) = async_channel::bounded(16);
-	// A single statement whose JSON estimate exceeds MAX_CHUNK_BYTES_LIMIT.
-	// The function skips it because the chunk is empty and the statement alone exceeds the limit.
-	let oversized = vec![0u8; MAX_CHUNK_BYTES_LIMIT];
-	send_in_chunks(vec![oversized], sender).await;
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn empty_initial_set_is_one_empty_message() {
+	let (_store, api, _temp_dir) = setup();
+	let mut subscription = api
+		.into_rpc()
+		.subscribe_unbounded("statement_subscribeStatement", (shared_topic_filter(),))
+		.await
+		.expect("Failed to subscribe");
 
-	assert!(receiver.try_recv().is_err(), "Oversized statement should be silently dropped");
+	assert_eq!(next_message(&mut subscription).await, Some((vec![], Some(0))));
+	assert!(
+		tokio::time::timeout(
+			std::time::Duration::from_secs(1),
+			subscription.next::<StatementEvent>()
+		)
+		.await
+		.is_err(),
+		"no further messages expected"
+	);
 }
 
-#[tokio::test]
-async fn send_in_chunks_oversized_statement_between_normal_ones() {
-	let (sender, receiver) = async_channel::bounded(16);
-	let small1 = vec![1u8; 100];
-	// JSON estimate = MAX_CHUNK_BYTES_LIMIT * 2, exceeds limit
-	let oversized = vec![0u8; MAX_CHUNK_BYTES_LIMIT];
-	let small2 = vec![2u8; 100];
-	send_in_chunks(vec![small1.clone(), oversized, small2.clone()], sender).await;
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn live_statement_follows_the_initial_set() {
+	// A client that stops reading at `remaining: Some(0)` must not have missed a live statement
+	// sent before it.
+	let (store, api, _temp_dir) = setup();
+	submit_large_statements(&store);
+	let mut subscription = api
+		.into_rpc()
+		.subscribe_unbounded("statement_subscribeStatement", (shared_topic_filter(),))
+		.await
+		.expect("Failed to subscribe");
+	let live = signed_statement(LARGE_STATEMENTS, 10);
+	submit(&store, &live);
 
-	// The oversized statement is skipped; small1 and small2 are sent together in one chunk.
-	let StatementEvent::NewStatements { statements: bytes, .. } =
-		receiver.try_recv().expect("Should receive chunk with both small statements");
-	assert_eq!(bytes.len(), 2);
-	assert_eq!(bytes[0].0, small1);
-	assert_eq!(bytes[1].0, small2);
-	assert!(receiver.try_recv().is_err(), "No more messages expected");
+	let initial_set = read_initial_set(&mut subscription).await;
+
+	assert!(initial_set.iter().all(|(statements, _)| !statements.contains(&live)));
+	assert_eq!(next_message(&mut subscription).await, Some((vec![live], None)));
 }
 
-#[tokio::test]
-async fn send_in_chunks_boundary_exact_fit() {
-	let (sender, receiver) = async_channel::bounded(16);
-	// Create statements that exactly fill the limit: each is MAX_CHUNK_BYTES_LIMIT / 2 SCALE
-	// bytes → MAX_CHUNK_BYTES_LIMIT JSON bytes estimate per statement.
-	let half_limit = MAX_CHUNK_BYTES_LIMIT / 2;
-	let s1 = vec![1u8; half_limit];
-	let s2 = vec![2u8; half_limit];
-	let s3 = vec![3u8; half_limit];
-	send_in_chunks(vec![s1.clone(), s2.clone(), s3.clone()], sender).await;
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn initial_set_is_read_as_the_client_reads() {
+	// A client that does not read must not make the node hold the whole initial set in memory:
+	// statements are read from the store only shortly before they can be sent.
+	let (store, api, _temp_dir) = setup();
+	let submitted = submit_large_statements(&store);
+	let mut subscription = api
+		.into_rpc()
+		.subscribe("statement_subscribeStatement", (shared_topic_filter(),), 1)
+		.await
+		.expect("Failed to subscribe");
 
-	let mut chunks = Vec::new();
-	while let Ok(StatementEvent::NewStatements { statements: bytes, .. }) = receiver.try_recv() {
-		chunks.push(bytes);
+	tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+	for statement in &submitted {
+		sp_statement_store::StatementStore::remove(&*store, &statement.hash())
+			.expect("Removes the statement");
 	}
 
-	assert_eq!(chunks.len(), 3, "Each statement should be its own chunk");
-	assert_eq!(chunks[0].len(), 1);
-	assert_eq!(chunks[0][0].0, s1);
-	assert_eq!(chunks[1][0].0, s2);
-	assert_eq!(chunks[2][0].0, s3);
+	let delivered: usize = read_initial_set(&mut subscription)
+		.await
+		.iter()
+		.map(|(statements, _)| statements.len())
+		.sum();
+	// Read before the removal: one message queued for the client, one waiting to be queued and
+	// one read ahead, three statements each.
+	assert!(delivered <= 9, "{delivered} statements were read before the client asked for them");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stalled_subscription_ends_after_timeout() {
+	// A client that keeps the connection open without reading must not keep initial-set
+	// messages piling up in the connection's queue.
+	let (store, api, _temp_dir) = setup();
+	submit_large_statements(&store);
+	let api = StatementStore { queue_stall_timeout: std::time::Duration::from_millis(300), ..api };
+	let mut subscription = api
+		.into_rpc()
+		.subscribe("statement_subscribeStatement", (shared_topic_filter(),), 16)
+		.await
+		.expect("Failed to subscribe");
+
+	tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+
+	let mut received = Vec::new();
+	while let Some(message) = next_message(&mut subscription).await {
+		received.push(message);
+	}
+	assert!(received.len() <= 2, "{} messages were queued", received.len());
+	assert!(received.iter().all(|(_, remaining)| *remaining != Some(0)));
 }

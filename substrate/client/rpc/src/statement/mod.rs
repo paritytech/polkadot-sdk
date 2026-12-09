@@ -19,81 +19,108 @@
 //! Substrate statement store API.
 
 use codec::Decode;
-use futures::FutureExt;
 use jsonrpsee::{
 	core::{async_trait, RpcResult},
 	Extensions, PendingSubscriptionSink,
 };
 /// Re-export the API for backward compatibility.
 pub use sc_rpc_api::statement::{error::Error, StatementApiServer};
+use sc_statement_store::SnapshotCursor;
 use sp_core::Bytes;
 use sp_statement_store::{
 	OptimizedTopicFilter, StatementEvent, StatementSource, SubmitResult, TopicFilter,
 };
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
+use tokio::sync::Semaphore;
 const LOG_TARGET: &str = "statement-store-rpc";
-// The maximum size of a chunk of statements to send in a single JSON response. This is needed to
-// avoid hitting the maximum JSON size limit in the RPC response. Each statement is SCALE-encoded
-// and then hex-encoded in the JSON response, so the size of the JSON response is approximately 2x.
-// This value is chosen to be large enough to send a reasonable number of statements in a single
-// chunk, but small enough to avoid hitting the JSON size limit.
-const MAX_CHUNK_BYTES_LIMIT: usize = 4 * 1024 * 1024;
+/// How long a client may leave initial-set messages unread before its subscription ends. Long
+/// enough to receive one ~4 MiB message over a slow mobile link.
+const QUEUE_STALL_TIMEOUT: Duration = Duration::from_secs(120);
 
 use crate::{
-	utils::{spawn_subscription_task, BoundedVecDeque, PendingSubscription},
+	utils::{spawn_subscription_task, BoundedVecDeque, Subscription},
 	SubscriptionTaskExecutor,
 };
 
 #[cfg(test)]
 mod tests;
 
-/// Send existing statements in chunks over the subscription channel.
-///
-/// Splits the statements into chunks that fit within [`MAX_CHUNK_BYTES_LIMIT`] to avoid
-/// exceeding the RPC max response size, then sends each chunk as a
-/// [`StatementEvent::NewStatements`].
-async fn send_in_chunks(
-	existing_statements: Vec<Vec<u8>>,
-	subscription_sender: async_channel::Sender<StatementEvent>,
-) {
-	let mut iter = existing_statements.into_iter().peekable();
-	loop {
-		let mut chunk = Vec::<Bytes>::new();
-		let mut chunk_json_size = 0usize;
-		while let Some(statement) = iter.peek() {
-			// Each SCALE-encoded byte becomes 2 hex chars in the JSON response
-			let json_size_estimate = statement.len() * 2;
-			// If a single statement exceeds the max chunk size, skip it but continue sending the
-			// rest of the statements. This would never happen in practice because the statement
-			// store should reject statements that are too large, but we add this check to be safe.
-			if json_size_estimate > MAX_CHUNK_BYTES_LIMIT {
-				iter.next();
-				continue;
+/// Why sending a subscription's initial set stopped early.
+#[derive(Debug)]
+enum InitialSetError {
+	Disconnected,
+	Stalled,
+	Read(String),
+}
+
+/// The statements stored before a subscription started, read from the store only as fast as the
+/// client takes them.
+struct InitialSet {
+	store: Arc<dyn StatementStoreApi>,
+	/// `None` once every batch has been read.
+	cursor: Option<SnapshotCursor>,
+	read_permits: Arc<Semaphore>,
+}
+
+impl InitialSet {
+	/// Each batch is sent once the next one is read, so that `remaining` can count it; the last
+	/// message carries `remaining: Some(0)`, and is the only one that may be empty.
+	async fn send(
+		mut self,
+		subscription: &Subscription,
+		queue_stall_timeout: Duration,
+	) -> Result<(), InitialSetError> {
+		let mut current = self.next_batch(subscription).await?.unwrap_or_default();
+		loop {
+			let next = self.next_batch(subscription).await?;
+			let remaining = next.as_ref().map_or(0, Vec::len) as u32;
+			let message =
+				StatementEvent::NewStatements { statements: current, remaining: Some(remaining) };
+			let queued = async {
+				subscription.queued_at_most(1).await;
+				subscription.send(&message).await
+			};
+			tokio::time::timeout(queue_stall_timeout, queued)
+				.await
+				.map_err(|_| InitialSetError::Stalled)?
+				.map_err(|_| InitialSetError::Disconnected)?;
+			match next {
+				Some(next) => current = next,
+				None => return Ok(()),
 			}
-			if chunk_json_size + json_size_estimate > MAX_CHUNK_BYTES_LIMIT {
-				break;
+		}
+	}
+
+	/// The next non-empty batch, or `None` when there is none.
+	async fn next_batch(
+		&mut self,
+		subscription: &Subscription,
+	) -> Result<Option<Vec<Bytes>>, InitialSetError> {
+		while let Some(mut cursor) = self.cursor.take() {
+			if subscription.is_closed() {
+				return Err(InitialSetError::Disconnected);
 			}
-			let Some(statement) = iter.next() else { break };
-			chunk_json_size += json_size_estimate;
-			chunk.push(statement.into());
-		}
-		if chunk.is_empty() {
-			break;
-		}
-		let remaining = iter.len();
-		if let Err(e) = subscription_sender
-			.send(StatementEvent::NewStatements {
-				statements: chunk,
-				remaining: Some(remaining as u32),
+			let permit = Arc::clone(&self.read_permits)
+				.acquire_owned()
+				.await
+				.map_err(|error| InitialSetError::Read(error.to_string()))?;
+			let store = Arc::clone(&self.store);
+			let (cursor, batch) = tokio::task::spawn_blocking(move || {
+				let _permit = permit;
+				let batch = store.next_snapshot_batch(&mut cursor);
+				(cursor, batch)
 			})
 			.await
-		{
-			log::warn!(
-				target: LOG_TARGET,
-				"Failed to send existing statement in subscription: {:?}", e
-			);
-			break;
+			.map_err(|error| InitialSetError::Read(error.to_string()))?;
+			let batch = batch.map_err(|error| InitialSetError::Read(error.to_string()))?;
+			if !batch.done {
+				self.cursor = Some(cursor);
+			}
+			if !batch.statements.is_empty() {
+				return Ok(Some(batch.statements.into_iter().map(Bytes::from).collect()));
+			}
 		}
+		Ok(None)
 	}
 }
 
@@ -110,12 +137,21 @@ impl<T> StatementStoreApi for T where
 pub struct StatementStore {
 	store: Arc<dyn StatementStoreApi>,
 	executor: SubscriptionTaskExecutor,
+	/// Caps the blocking threads reading initial sets, across all subscriptions.
+	read_permits: Arc<Semaphore>,
+	queue_stall_timeout: Duration,
 }
 
 impl StatementStore {
 	/// Create new instance of Offchain API.
 	pub fn new(store: Arc<dyn StatementStoreApi>, executor: SubscriptionTaskExecutor) -> Self {
-		StatementStore { store, executor }
+		let parallelism = std::thread::available_parallelism().map_or(1, |threads| threads.get());
+		StatementStore {
+			store,
+			executor,
+			read_permits: Arc::new(Semaphore::new(parallelism)),
+			queue_stall_timeout: QUEUE_STALL_TIMEOUT,
+		}
 	}
 }
 
@@ -140,14 +176,14 @@ impl StatementApiServer for StatementStore {
 	) {
 		let optimized_topic_filter: OptimizedTopicFilter = topic_filter.into();
 
-		let (existing_statements, subscription_sender, subscription_stream) =
+		let (cursor, subscription_stream) =
 			match self.store.subscribe_statement(optimized_topic_filter) {
 				Ok(res) => res,
 				Err(err) => {
 					spawn_subscription_task(
 						&self.executor,
 						pending.reject(Error::StatementStore(format!(
-							"Error collecting existing statements: {:?}",
+							"Error subscribing to statements: {:?}",
 							err
 						))),
 					);
@@ -155,16 +191,30 @@ impl StatementApiServer for StatementStore {
 				},
 			};
 
-		spawn_subscription_task(
-			&self.executor,
-			PendingSubscription::from(pending)
-				.pipe_from_stream(subscription_stream, BoundedVecDeque::new(128)),
-		);
-
-		self.executor.spawn(
-			"statement-store-rpc-send",
-			Some("rpc"),
-			send_in_chunks(existing_statements, subscription_sender).boxed(),
-		)
+		let initial_set = InitialSet {
+			store: Arc::clone(&self.store),
+			cursor: Some(cursor),
+			read_permits: Arc::clone(&self.read_permits),
+		};
+		let queue_stall_timeout = self.queue_stall_timeout;
+		spawn_subscription_task(&self.executor, async move {
+			let Ok(sink) = pending.accept().await else { return };
+			let subscription = Subscription::from(sink);
+			match initial_set.send(&subscription, queue_stall_timeout).await {
+				Ok(()) => {
+					subscription
+						.pipe_from_stream(subscription_stream, BoundedVecDeque::new(128))
+						.await
+				},
+				Err(InitialSetError::Read(error)) => log::warn!(
+					target: LOG_TARGET,
+					"Failed to read existing statements for a subscription: {error}"
+				),
+				Err(error) => log::debug!(
+					target: LOG_TARGET,
+					"Statement subscription ended while sending existing statements: {error:?}"
+				),
+			}
+		});
 	}
 }
