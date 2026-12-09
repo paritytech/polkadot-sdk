@@ -1307,7 +1307,7 @@ fn register_read_interval_starts_before_payload_and_stitches() {
 
 		// Contiguous register reads stitch:
 		let stitched =
-			cumulus_primitives_spec_messaging::lift::stitch(&[interval1, interval2.clone()]);
+			cumulus_primitives_spec_messaging::lift::stitch(&[interval1, interval2.clone()], &[]);
 		assert_eq!(stitched.unwrap(), interval2.end);
 	});
 }
