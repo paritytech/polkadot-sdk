@@ -709,7 +709,8 @@ struct QueryIndex {
 	/// re-admission.
 	held: HashMap<Hash, usize>,
 	/// Number of stored and banned statements per short hash, so that an announce is answered
-	/// without a database read.
+	/// without a database read. A count, as two statements may share a short hash: unlikely, but
+	/// the entry must stay until the last of them leaves.
 	known_short: HashMap<ShortHash, u8>,
 }
 
@@ -2552,7 +2553,7 @@ impl Store {
 	fn drain_due_evicted(&self, current_time: u64) -> Result<usize> {
 		let mut commit: Vec<(u8, Vec<u8>, Option<Vec<u8>>)> = Vec::new();
 		let mut drained = Vec::new();
-		// A resubmission lifts a ban itself.
+		// Blocks resubmissions, which lift a ban themselves, so a ban is not forgotten twice.
 		let _submit_index = self.submit_index.read();
 		{
 			let mut iter =
@@ -3080,7 +3081,8 @@ impl StatementStore for Store {
 		scan_limit: usize,
 		wanted: &mut dyn FnMut(&Topic) -> bool,
 	) -> Result<HashesBatch> {
-		debug_assert!(scan_limit > 0, "a zero scan limit cannot advance the walk");
+		// A zero limit would never advance the walk.
+		let scan_limit = scan_limit.max(1);
 		let mut hashes = Vec::new();
 		let mut taken = HashSet::new();
 		let mut scanned = 0usize;

@@ -536,9 +536,8 @@ pub trait StatementStore: Send + Sync {
 	) -> Result<HashesBatch>;
 
 	/// For each short hash, whether the store holds a statement with it, or has removed one and
-	/// still refuses it. A peer has no reason to send such a statement.
-	///
-	/// NOTE: does not read database, answers from memory.
+	/// still refuses it. A peer has no reason to send such a statement. Answers from memory,
+	/// without a database read.
 	fn known_short_hashes(&self, short_hashes: &[ShortHash]) -> Vec<bool>;
 
 	/// Return the data of all known statements which include all topics and have no `DecryptionKey`
