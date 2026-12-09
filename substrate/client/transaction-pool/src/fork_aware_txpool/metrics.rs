@@ -465,6 +465,8 @@ enum EventMetricsMessage<Hash, BlockHash> {
 	/// Message indicating the new status of a transaction, including the timestamp and transaction
 	/// hash.
 	Status(Instant, Hash, TransactionStatus<Hash, BlockHash>),
+	/// Message indicating a transaction was rejected at submission and will get no status events.
+	Rejected(Hash),
 }
 
 /// Collects metrics related to transaction events.
@@ -519,6 +521,15 @@ impl<ChainApi: graph::ChainApi> EventsMetricsCollector<ChainApi> {
 					.expect("timestamp is set in fork-aware pool. qed"),
 				insertion_info.hash,
 			)) {
+				trace!(target: LOG_TARGET, %error, "tx status metrics message send failed")
+			}
+		});
+	}
+
+	/// Reports that a submitted transaction was rejected and removed from the mempool.
+	pub fn report_rejected(&self, tx_hash: ExtrinsicHash<ChainApi>) {
+		self.metrics_message_sink.as_ref().map(|sink| {
+			if let Err(error) = sink.unbounded_send(EventMetricsMessage::Rejected(tx_hash)) {
 				trace!(target: LOG_TARGET, %error, "tx status metrics message send failed")
 			}
 		});
@@ -660,6 +671,9 @@ where
 						&mut submitted_timestamp_map,
 						&metrics,
 					);
+				},
+				Some(EventMetricsMessage::Rejected(hash)) => {
+					submitted_timestamp_map.remove(&hash);
 				},
 				None => {
 					return; // ?
