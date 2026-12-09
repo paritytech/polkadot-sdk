@@ -199,3 +199,5 @@ crates:
   bump: patch
 - name: asset-hub-westend-runtime
   bump: patch
+- name: revive-dev-runtime
+  bump: none
