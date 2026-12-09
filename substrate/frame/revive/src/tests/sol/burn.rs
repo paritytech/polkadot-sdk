@@ -101,12 +101,9 @@ fn constructor_burns_received_value(fixture_type: FixtureType) {
 			.build_and_unwrap_contract();
 
 		assert_eq!(Pallet::<Test>::evm_balance(&addr), evm_value(5, 0) - evm_value(2, 3));
-		// Two units and the unit converted into dust, less the existential deposit minted for the
-		// new contract.
-		assert_eq!(
-			issuance - Balances::total_issuance(),
-			3 - <Test as Config>::Currency::minimum_balance()
-		);
+		// Two units and the unit converted into dust. The existential deposit of the new contract
+		// comes from the origin, which leaves the issuance as it is.
+		assert_eq!(issuance - Balances::total_issuance(), 3);
 	});
 }
 

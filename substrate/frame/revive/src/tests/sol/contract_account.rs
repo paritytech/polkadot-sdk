@@ -72,8 +72,8 @@ use frame_support::{
 	weights::WeightMeter,
 };
 use pallet_revive_fixtures::{
-	AccountHolder, AccountHolderFactory, ConstructorCalls, ConstructorCallsFactory, FixtureType,
-	Terminate, compile_module_with_type,
+	AccountHolder, AccountHolderFactory, Burn, ConstructorCalls, ConstructorCallsFactory,
+	FixtureType, Terminate, compile_module_with_type,
 };
 use pallet_revive_uapi::{SYSTEM_PRECOMPILE_ADDR, precompiles::system::ISystem};
 use pretty_assertions::assert_eq;
@@ -2796,5 +2796,45 @@ fn free_balance_of_a_contract_account_can_be_held_entirely(fixture_type: Fixture
 		assert_eq!(evm_balance(&addr), 0);
 		assert_eq!(refs(&account), Refs { providers: 1, consumers: 2, sufficients: 1 });
 		assert!(get_contract_checked(&addr).is_some());
+	});
+}
+
+/// The `burn` function of the `System` pre-compile keeps the ED on the account it burns from. A
+/// contract without native balance has nothing to burn. Once value sent to it paid its ED, the
+/// contract burns all of the value and keeps the ED, so value sent to it afterwards needs no ED
+/// from the origin.
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn burn_keeps_the_ed_the_origin_paid(fixture_type: FixtureType) {
+	const VALUE: u128 = 7;
+	let (code, _) = compile_module_with_type("Burn", fixture_type).unwrap();
+	ext(ED).execute_with(|| {
+		fund_accounts();
+		let Contract { addr, account_id: account } = builder::bare_instantiate(Code::Upload(code))
+			.constructor_data(Burn::constructorCall { amount: U256::ZERO }.abi_encode())
+			.build_and_unwrap_contract();
+		let try_burn = |value: u128| {
+			let output = builder::bare_call(addr)
+				.data(Burn::tryBurnCall { amount: evm(value) }.abi_encode())
+				.build_and_unwrap_result();
+			Burn::tryBurnCall::abi_decode_returns(&output.data).unwrap().success
+		};
+		let send_value = || {
+			let result = builder::bare_call(addr).native_value(VALUE).build();
+			assert!(!result.result.unwrap().did_revert());
+			result.storage_deposit
+		};
+		assert_eq!(Balances::free_balance(&account), 0);
+		assert!(!try_burn(1), "a contract without native balance has nothing to burn");
+
+		assert_eq!(send_value(), StorageDeposit::Charge(ED));
+		let total_issuance = Balances::total_issuance();
+		assert!(!try_burn(VALUE + 1), "the ED is not burned");
+		assert!(try_burn(VALUE));
+
+		assert_eq!(Balances::free_balance(&account), ED);
+		assert_eq!(evm_balance(&addr), 0);
+		assert_eq!(total_issuance - Balances::total_issuance(), VALUE);
+		assert_eq!(send_value(), StorageDeposit::Charge(0), "the account keeps its ED");
 	});
 }
