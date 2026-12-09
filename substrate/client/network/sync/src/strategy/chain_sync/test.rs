@@ -1917,7 +1917,7 @@ fn failed_import_abandons_a_state_sync_completed_earlier() {
 		matches!(
 			action,
 			SyncingAction::ImportBlocks { blocks, .. }
-				if blocks.len() == 1 && blocks[0].hash == header.hash() && blocks[0].state.is_some()
+				if blocks.len() == 1 && blocks[0].hash == header.hash() && blocks[0].state_synced
 		)
 	};
 
