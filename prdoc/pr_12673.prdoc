@@ -189,19 +189,13 @@ crates:
   validate: false
 - name: pallet-revive-uapi
   bump: patch
-  validate: false
 - name: pallet-assets-precompiles
   bump: patch
-  validate: false
 - name: pallet-asset-conversion-precompiles
   bump: patch
-  validate: false
 - name: pallet-xcm-precompiles
   bump: patch
-  validate: false
 - name: pallet-vesting-precompiles
   bump: patch
-  validate: false
 - name: asset-hub-westend-runtime
   bump: patch
-  validate: false

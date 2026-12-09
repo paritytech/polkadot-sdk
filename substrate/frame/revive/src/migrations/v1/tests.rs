@@ -107,7 +107,7 @@ fn v1_replaces_an_existing_row_of_the_same_address() {
 		let address = H160::from([1; 20]);
 		new::AccountInfoOf::<Test>::insert(
 			address,
-			new::AccountInfo { account_type: new::AccountType::EOA, dust: 7 },
+			new::AccountInfo { account_type: new::AccountType::EOA, dust: 0 },
 		);
 		Migration::<Test>::insert_contract_before(address);
 		let contract_info = old::ContractInfoOf::<Test>::get(address).unwrap();

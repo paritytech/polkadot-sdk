@@ -23,6 +23,9 @@
 //! rows under their `Identity` keys, and v5 moves them to their `Blake2_128Concat` keys with every
 //! other row of `AccountInfoOf`.
 //!
+//! A runtime that lists v1 lists it before v4 and v5. v1 does not check the storage version: run
+//! after v5, it leaves its rows under `Identity` keys, which the pallet does not read.
+//!
 //! v1 declares the storage items it reads and writes and their value types itself, in the layout
 //! of storage version 0. It calls no code that reads the storage of this pallet.
 

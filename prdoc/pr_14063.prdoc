@@ -17,9 +17,11 @@ doc:
     - A migration whose version is already reached is skipped without doing any work.
     - A migration listed before its predecessor fails with `SteppedMigrationError::Failed` and
       writes nothing. The runtime's `FailedMigrationHandler` decides what happens next.
-    - v2 and v4 declare the storage items and value types they read and write themselves. v5
-      builds the raw keys itself and moves value bytes without decoding them. Later changes to the
-      pallet's storage types do not change what any of the three does.
+    - v1, v2 and v4 declare the storage items and value types they read and write themselves, v1
+      in the layout of storage version 0. v5 builds the raw keys itself and moves value bytes
+      without decoding them. Later changes to the pallet's storage types do not change what any
+      of the four does.
+    - `pallet_revive::migrations::v1::old` is no longer public.
 
     Runtime integration
 
@@ -34,6 +36,10 @@ doc:
     ```
 
     asset-hub-westend lists all three after v3.
+
+    A runtime that still lists `migrations::v1::Migration` lists it before v4 and v5. v1 writes
+    `AccountInfoOf` rows under `Identity` keys and v5 moves them to their `Blake2_128Concat`
+    keys. Listed after v5, v1 leaves its rows under keys the pallet does not read.
 
     v4 has the migration id `{version_from: 0, version_to: 4}`, v5 keeps `{4, 5}`. A chain that
     completed v4 before this change lists v4 again. It leaves the already rewritten deletion
@@ -271,7 +277,5 @@ crates:
   validate: false
 - name: asset-hub-westend-runtime
   bump: minor
-  validate: false
 - name: revive-dev-runtime
   bump: none
-  validate: false

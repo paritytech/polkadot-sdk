@@ -124,7 +124,5 @@ crates:
   validate: false
 - name: pallet-revive-fixtures
   bump: minor
-  validate: false
 - name: asset-hub-westend-runtime
   bump: patch
-  validate: false
