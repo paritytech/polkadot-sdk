@@ -29,7 +29,7 @@ use frame_support::{
 use sp_runtime::AccountId32;
 
 /// Every migration that reads and writes the storage version, oldest first.
-type Enforced = (v4::Migration<Test>, v5::Migration<Test>);
+type Enforced = (v4::Migration<Test>, v5::Migration<Test>, v6::Migration<Test>);
 
 /// A migration that accepts several on-chain versions: 2, 3 and 4.
 type Ranged = VersionedSteppedMigration<2, 5, Items, Test>;
@@ -121,7 +121,7 @@ fn write() -> Weight {
 }
 
 /// v4 has its own id, which differs from the `{3, 4}` of the earlier v4, so a chain that has that
-/// id in its `Historic` set runs v4 again. v5 keeps `{4, 5}`.
+/// id in its `Historic` set runs v4 again. v5 keeps `{4, 5}`, and v6 is `{5, 6}`.
 #[test]
 fn v4_has_its_own_id() {
 	let earlier_v4 =
@@ -130,6 +130,7 @@ fn v4_has_its_own_id() {
 	assert_eq!(v4_id, b"pallet-revive-mbm\x00\x04".to_vec());
 	assert_ne!(v4_id, earlier_v4.encode());
 	assert_eq!(v5::Migration::<Test>::id().encode(), b"pallet-revive-mbm\x04\x05".to_vec());
+	assert_eq!(v6::Migration::<Test>::id().encode(), b"pallet-revive-mbm\x05\x06".to_vec());
 }
 
 #[test]
