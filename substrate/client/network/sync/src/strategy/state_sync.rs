@@ -42,7 +42,8 @@ use std::{fmt, sync::Arc};
 /// Peers keep the state of the last 256 finalized blocks by default
 /// (`sc_state_db::DEFAULT_MAX_BLOCK_CONSTRAINT`) and refuse an older one. A parachain in warp
 /// sync measures from the finalized head it is given at startup, fast sync from the finalized
-/// block it would start a new state sync at.
+/// block it would start a new state sync at. Fast sync resumes below half the distance only, to
+/// keep the rest for the download.
 pub(crate) const STALE_TARGET_DISTANCE: u32 = 256;
 
 /// A resumed target whose state requests failed this many times in a row is too old to download.

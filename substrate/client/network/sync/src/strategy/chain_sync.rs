@@ -2394,7 +2394,10 @@ where
 						let target = *resumable.target.header.number();
 						let age = finalized_number.saturating_sub(target);
 						// With every chunk written no peer is needed, only the import is left.
-						let stale = !resumable.complete && age >= STALE_TARGET_DISTANCE.into();
+						// Otherwise the download needs time, and peers prune the target at the
+						// whole distance. Half of it must be left.
+						let stale =
+							!resumable.complete && age >= (STALE_TARGET_DISTANCE / 2).into();
 						if stale {
 							info!(
 								target: LOG_TARGET,

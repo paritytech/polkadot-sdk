@@ -1827,8 +1827,9 @@ fn complete_recorded_state_sync_imports_the_target_and_restarts_in_full_mode() {
 	assert!(matches!(sync.mode, ChainSyncMode::Full));
 }
 
-/// Fast sync resumes a recorded target less than `STALE_TARGET_DISTANCE` blocks below the
-/// finalized block. Peers no longer serve an older one, so the finalized block replaces it.
+/// Fast sync resumes a recorded target less than half of `STALE_TARGET_DISTANCE` blocks below
+/// the finalized block. Peers would prune an older one too soon, so the finalized block replaces
+/// it.
 #[test]
 fn recorded_state_sync_too_old_is_replaced_by_the_finalized_block() {
 	let header = |number| {
@@ -1840,7 +1841,7 @@ fn recorded_state_sync_too_old_is_replaced_by_the_finalized_block() {
 			Default::default(),
 		)
 	};
-	let finalized = header(1 + STALE_TARGET_DISTANCE as u64);
+	let finalized = header(1 + STALE_TARGET_DISTANCE as u64 / 2);
 	for (recorded, expected) in [(header(2), header(2)), (header(1), finalized.clone())] {
 		let client = client_knowing_header_only(&finalized);
 		let target = PartialStateTarget { header: recorded, body: None, justifications: None };
