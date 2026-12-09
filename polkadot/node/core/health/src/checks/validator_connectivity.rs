@@ -50,6 +50,8 @@ pub struct ValidatorConnectivity {
 	connected: Option<HashSet<AuthorityDiscoveryId>>,
 	/// The result from the last check. `None` when it was not judged.
 	outcome: Option<Outcome>,
+	/// The percent of the last judged check.
+	percent: Option<usize>,
 	/// Whether the first snapshot was already skipped.
 	warmed_up: bool,
 }
@@ -107,11 +109,16 @@ impl ValidatorConnectivity {
 			"Validator connectivity judged",
 		);
 
-		if self.outcome.replace(outcome) == Some(outcome) {
+		let same_outcome = self.outcome.replace(outcome) == Some(outcome);
+		let same_percent = self.percent.replace(percent) == Some(percent);
+		// Log when the outcome changes. While the connectivity is low, log also every time the
+		// percent changes: otherwise the operator keeps seeing the value from the first warning,
+		// even if the connectivity got much worse (or better) since then. This is at most one line
+		// per tick. While well connected the exact percent is not interesting, so we stay quiet.
+		if same_outcome && (same_percent || outcome == Outcome::WellConnected) {
 			return;
 		}
 
-		// Log only on state change
 		match outcome {
 			Outcome::WellConnected => gum::debug!(
 				target: LOG_TARGET,
