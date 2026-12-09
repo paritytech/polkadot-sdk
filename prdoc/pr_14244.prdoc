@@ -1,0 +1,8 @@
+title: 'pallet-revive: monotonic consumed weight'
+doc:
+- audience: Runtime Dev
+  description: ' Cosmetic nit: `WeightMeter::sync_from_executor` and `WeightMeter::consume_all`
+    assigned the effective weight limit to `weight_consumed` when a frame runs out
+    of gas. Both now take the maximum of the two values, so the weight consumed is
+    aligned with the EVM.'
+crates: []
