@@ -24,7 +24,7 @@ use crate::{
 	},
 	address::{self, AddressMapper},
 	deposit_payment::{Deposit as _, Funds},
-	evm::{block_storage, fees::InfoT as _, transfer_with_dust},
+	evm::{BurnKind, block_storage, burn_with_dust, fees::InfoT as _, transfer_with_dust},
 	limits,
 	metering::{ChargedAmount, Diff, FrameMeter, ResourceMeter, State, Token, TransactionMeter},
 	precompiles::{All as AllPrecompiles, Instance as PrecompileInstance, Precompiles},
@@ -580,6 +580,13 @@ pub trait PrecompileExt: sealing::Sealed {
 	///
 	/// This function will fail if called from constructor.
 	fn terminate_caller(&mut self, beneficiary: &H160) -> Result<(), DispatchError>;
+
+	/// Burn `value` from the balance of the caller of the current contract.
+	/// `value` has EVM decimals. The amount is removed from the total issuance.
+	/// This is supposed to be used by `burn` on the `System` pre-compile.
+	///
+	/// This function will fail if called via delegate call or if the caller is the root origin.
+	fn burn_from_caller(&mut self, value: U256) -> Result<(), DispatchError>;
 
 	/// Returns the effective gas price of this transaction.
 	fn effective_gas_price(&self) -> U256;
@@ -3167,6 +3174,16 @@ where
 		frame.contracts_to_be_destroyed.insert(parent_account_id, beneficiary);
 
 		Ok(())
+	}
+
+	fn burn_from_caller(&mut self, value: U256) -> Result<(), DispatchError> {
+		ensure!(self.top_frame().delegate.is_none(), Error::<T>::PrecompileDelegateDenied);
+		self.ensure_not_stipend_limited()?;
+		let caller = self.caller();
+		let from = caller.account_id()?;
+		let value = BalanceWithDust::<BalanceOf<T>>::from_value::<T>(value)
+			.map_err(|_| Error::<T>::BalanceConversionFailed)?;
+		burn_with_dust::<T>(from, value, BurnKind::Issuance)
 	}
 
 	fn effective_gas_price(&self) -> U256 {

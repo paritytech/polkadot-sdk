@@ -239,6 +239,10 @@ impl<T: Config> PrecompileExt for MockExt<T> {
 		panic!("MockExt::terminate_caller")
 	}
 
+	fn burn_from_caller(&mut self, _value: U256) -> Result<(), DispatchError> {
+		panic!("MockExt::burn_from_caller")
+	}
+
 	fn to_account_id(&self, _address: &H160) -> AccountIdOf<Self::T> {
 		panic!("MockExt::to_account_id")
 	}
