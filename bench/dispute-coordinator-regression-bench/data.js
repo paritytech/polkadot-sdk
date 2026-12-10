@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796892390672,
+  "lastUpdate": 1796910569723,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "49718502+alexggh@users.noreply.github.com",
-            "name": "Alexandru Gheorghe",
-            "username": "alexggh"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "78ee0b52ad51f9aefe160a983a3626119623a037",
-          "message": "approval-voting: cleanup coalescing logic (#12314)\n\nrefactor approval coalescing logic to get the runtime value through\nExtendedSessionInfo.\n\nChanges are fully backwards compatible with the existing logic, tested\n50-50% split of old nodes and new nodes and new nodes with old runtime\nand new runtime with old nodes.\n\n---------\n\nSigned-off-by: Alexandru Gheorghe <alexandru.gheorghe@parity.io>",
-          "timestamp": "2026-06-11T07:30:31Z",
-          "tree_id": "457671524bce28004770ef86d8723b8d22d13df6",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/78ee0b52ad51f9aefe160a983a3626119623a037"
-        },
-        "date": 1781169490179,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.01176522532,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.002672928690000001,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009719770409999995,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.010045780510000003,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "monica@parity.io",
+            "name": "Monica Jin",
+            "username": "mokita-j"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "8063df84cf8ded1979e5bebf26a6ed03148a7ad2",
+          "message": "[pallet-revive] Record no storage deposit for writes under Root (#13703)\n\nA call stack started by `Origin::Root` priced its storage writes at the\nlist price and added them to `ContractInfo`, but settlement charges Root\nnothing, so the contract recorded more deposit than it held and refunds\npaid out deposit other users had put down.\n\nFixes\n[paritytech/contract-issues#284](https://github.com/paritytech/contract-issues/issues/284)\n\n## What changes\n\n`Stack::new` waives deposits for the whole stack when the origin is\nRoot. A waived stack updates `storage_bytes` and `storage_items` and\nleaves `storage_byte_deposit` and `storage_item_deposit` alone. A waived\nremoval leaves the larger of the pro rata remainder and the list price\nof the units that remain, capped at the pool.\n\nRoot's writes still count against the deposit limit at the list price.\nThe call reports `Charge(0)` as its storage deposit, and as its maximum\nthe notional amount together with the share each caller keeps under the\n63/64 rule of #11079. `root_limit_is_enforced` and\n`root_created_child_records_zero_base` pin both.\n\n## Economic effects\n\n**Dilution.** Refunds are pro rata over every unit a contract holds, and\nRoot's units count toward that total without having added to the pool. A\ndepositor who paid for `a` units of a contract that also holds `r`\nRoot-written units gets back `a / (a + r)` of what they paid.\n\n**Collecting on Root's storage.** Whoever removes Root-written units is\ncredited a pro rata share of a pool they did not fund. In the fixture\nALICE pays 132 for two slots and Root writes fifty; BOB clearing all\nfifty is credited 126 of her 132. With `Config::Deposit` at the default\n`()` he receives it. Under `PGasDeposit` the `NativeDepositOf` cap\nreleases nothing to him and the call reports `Charge(0)`.\n\n**Stranding.** Deposit that leaves the record without being paid out\nstays on hold until the contract is terminated. It leaves the record\nwhen a removal under Root runs on a pool sitting above the list price of\nthe units that remain. Root removing units a signed origin paid for can\ndo that, and so can a Root round trip after a decrease of\n`DepositPerByte` or `DepositPerChildTrieItem`. A pool funded before an\nincrease of either price sits below that line instead. The deposit then\nstays recorded against the units that remain, and whoever removes those\nunits is credited it.\n\n## What this does not do\n\nNo migration. Contracts that already record more deposit than they hold\nkeep those records; #13621 bounds their refunds by the deposit held\nabove the base deposit.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-10T11:35:32Z",
+          "tree_id": "0069e4f654871bbf97b59ab400a78653adc8d4aa",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/8063df84cf8ded1979e5bebf26a6ed03148a7ad2"
+        },
+        "date": 1796910527193,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.0025479272000000002,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010716618549999998,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009868216899999992,
             "unit": "seconds"
           }
         ]
