@@ -27,12 +27,28 @@ use codec::{Decode, Error, Input};
 
 const DEPTH_LIMIT_EXCEEDED: &str = "Depth limit exceeded while decoding";
 
-environmental::environmental!(remaining_depth: u32);
+struct DepthLimit {
+	remaining: u32,
+	/// Set while a nesting level is forwarded to the wrapped input, so that it is only charged
+	/// once when the wrapped input is a [`DepthLimitedInput`] as well.
+	forwarding: bool,
+}
 
-/// Charges every nesting level against `remaining_depth`.
-struct DepthLimitedInput<'a, I>(&'a mut I);
+environmental::environmental!(depth_limit: DepthLimit);
 
-impl<I: Input> Input for DepthLimitedInput<'_, I> {
+/// Charges every nesting level against `depth_limit`.
+struct DepthLimitedInput<'a, I: ?Sized>(&'a mut I);
+
+impl<I: Input + ?Sized> DepthLimitedInput<'_, I> {
+	fn forward<R>(&mut self, f: impl FnOnce(&mut I) -> R) -> R {
+		let forwarding = depth_limit::with(|limit| core::mem::replace(&mut limit.forwarding, true));
+		let res = f(self.0);
+		depth_limit::with(|limit| limit.forwarding = forwarding.unwrap_or_default());
+		res
+	}
+}
+
+impl<I: Input + ?Sized> Input for DepthLimitedInput<'_, I> {
 	fn remaining_len(&mut self) -> Result<Option<usize>, Error> {
 		self.0.remaining_len()
 	}
@@ -46,18 +62,23 @@ impl<I: Input> Input for DepthLimitedInput<'_, I> {
 	}
 
 	fn descend_ref(&mut self) -> Result<(), Error> {
-		remaining_depth::with(|remaining| {
-			*remaining = remaining.checked_sub(1)?;
-			Some(())
+		depth_limit::with(|limit| {
+			if !limit.forwarding {
+				limit.remaining = limit.remaining.checked_sub(1).ok_or(DEPTH_LIMIT_EXCEEDED)?;
+			}
+			Ok::<_, Error>(())
 		})
-		.flatten()
-		.ok_or(DEPTH_LIMIT_EXCEEDED)?;
-		self.0.descend_ref()
+		.unwrap_or(Ok(()))?;
+		self.forward(|input| input.descend_ref())
 	}
 
 	fn ascend_ref(&mut self) {
-		remaining_depth::with(|remaining| *remaining = remaining.saturating_add(1));
-		self.0.ascend_ref()
+		depth_limit::with(|limit| {
+			if !limit.forwarding {
+				limit.remaining = limit.remaining.saturating_add(1);
+			}
+		});
+		self.forward(|input| input.ascend_ref())
 	}
 
 	fn on_before_alloc_mem(&mut self, size: usize) -> Result<(), Error> {
@@ -68,10 +89,16 @@ impl<I: Input> Input for DepthLimitedInput<'_, I> {
 /// Decode `T` from `input` with at most `limit` nesting levels.
 ///
 /// When called while another decode of this module is running, the depth still available to
-/// that decode is the upper bound for `limit`.
-pub fn decode_with_depth_limit<T: Decode, I: Input>(limit: u32, input: &mut I) -> Result<T, Error> {
-	let mut remaining = remaining_depth::with(|remaining| limit.min(*remaining)).unwrap_or(limit);
-	remaining_depth::using(&mut remaining, || T::decode(&mut DepthLimitedInput(input)))
+/// that decode is the upper bound for `limit`. Nesting levels are charged once, also when `input`
+/// belongs to that decode.
+pub fn decode_with_depth_limit<T: Decode, I: Input + ?Sized>(
+	limit: u32,
+	input: &mut I,
+) -> Result<T, Error> {
+	let remaining = depth_limit::with(|outer| limit.min(outer.remaining)).unwrap_or(limit);
+	depth_limit::using(&mut DepthLimit { remaining, forwarding: false }, || {
+		T::decode(&mut DepthLimitedInput(input))
+	})
 }
 
 /// Like [`decode_with_depth_limit`], but fails if `input` is not fully consumed.
@@ -96,7 +123,18 @@ mod tests {
 	enum Nested {
 		Boxed(Box<Self>),
 		Opaque(WrapperOpaque<Box<Self>>),
+		Limited(Limited),
 		Done,
+	}
+
+	#[derive(Encode)]
+	struct Limited(Box<Nested>);
+
+	impl Decode for Limited {
+		fn decode<I: Input>(input: &mut I) -> Result<Self, Error> {
+			// `dyn` stops `Nested` from instantiating a new input type on every level.
+			decode_with_depth_limit::<_, dyn Input>(2, input).map(Self)
+		}
 	}
 
 	fn boxed(depth: usize, inner: Nested) -> Nested {
@@ -122,5 +160,22 @@ mod tests {
 		// With codec's `DecodeLimit` the content of `WrapperOpaque` starts with a fresh limit, so
 		// only the two outer levels count.
 		assert!(Nested::decode_all_with_depth_limit(2, &mut &encoded[..]).is_ok());
+	}
+
+	#[test]
+	fn nested_limit_is_charged_once() {
+		// One outer level, the `Box` in `Limited` and one inner level.
+		let encoded = boxed(1, Nested::Limited(Limited(Box::new(boxed(1, Nested::Done))))).encode();
+
+		assert!(decode_all_with_depth_limit::<Nested>(3, &mut &encoded[..]).is_ok());
+		assert!(decode_all_with_depth_limit::<Nested>(2, &mut &encoded[..]).is_err());
+	}
+
+	#[test]
+	fn nested_limit_applies_with_more_outer_depth() {
+		let encoded = Nested::Limited(Limited(Box::new(boxed(2, Nested::Done)))).encode();
+
+		assert!(decode_all_with_depth_limit::<Nested>(10, &mut &encoded[..]).is_err());
+		assert!(Nested::decode(&mut &encoded[..]).is_err());
 	}
 }

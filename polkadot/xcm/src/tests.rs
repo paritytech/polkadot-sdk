@@ -373,6 +373,30 @@ fn transacts_share_the_decode_depth_limit() {
 }
 
 #[test]
+fn decode_applies_depth_and_size_limits() {
+	use crate::latest::{Instruction, OriginKind, Xcm};
+
+	fn decode(xcm: Xcm<()>) -> Result<VersionedXcm<()>, codec::Error> {
+		VersionedXcm::decode(&mut &VersionedXcm::V5(xcm).encode()[..])
+	}
+
+	let nested =
+		|depth| (1..depth).fold(Xcm(vec![]), |xcm, _| Xcm(vec![Instruction::SetAppendix(xcm)]));
+	assert!(decode(nested(MAX_XCM_DECODE_DEPTH)).is_ok());
+	assert!(decode(nested(MAX_XCM_DECODE_DEPTH + 1)).is_err());
+
+	let transact = |len| {
+		Xcm(vec![Instruction::Transact {
+			origin_kind: OriginKind::Native,
+			fallback_max_weight: None,
+			call: vec![0; len].into(),
+		}])
+	};
+	assert!(decode(transact(MAX_XCM_SIZE / 2)).is_ok());
+	assert!(decode(transact(MAX_XCM_SIZE)).is_err());
+}
+
+#[test]
 fn double_encoded_depth_is_charged_against_enclosing_decode() {
 	let xcm = VersionedXcm::V5(latest::Xcm::<TestCall>(vec![new_local_transact(
 		TestCall::new_xcm_from_instrs(vec![new_local_transact(TestCall::Empty)]),
