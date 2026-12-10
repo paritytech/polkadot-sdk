@@ -1,107 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796892274369,
+  "lastUpdate": 1796910448765,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "approval-voting-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "tsvetomir@parity.io",
-            "name": "Tsvetomir Dimitrov",
-            "username": "tdimitrov"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "81e6d5ac17544a9b11a177e5e16c8ca5c3887a6f",
-          "message": "Logging improvements for the collator revamp (#12282)\n\nSome logging updates:\n\n- Decrease log levels in `wait_for_first_leaf` to DEBUG, to avoid\nstartup spam\n- Use `warn_if_frequent` for fetch errors\n- Log assignment changes on view change\n- pick_best_advertisement: trace logs for each outcome\n- update_view: log scheduling parent <-> assigned core mapping\n- update_view: log sp removal\n- handle_seconded_collation: logs for each error case\n- PeerManager: log reputation updates\n\nPartially addresses\nhttps://github.com/paritytech/polkadot-sdk/issues/10402\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-06-15T12:53:09Z",
-          "tree_id": "556214ed9b85c112876cb7a4238f6be37b5641fb",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/81e6d5ac17544a9b11a177e5e16c8ca5c3887a6f"
-        },
-        "date": 1781533475964,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 52934.7,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 63581.630000000005,
-            "unit": "KiB"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-gather-signatures",
-            "value": 0.005333664299999996,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting",
-            "value": 0.000026513109999999996,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-3",
-            "value": 2.744480957090001,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-db",
-            "value": 2.4339081634899955,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution",
-            "value": 0.0000343512,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-2",
-            "value": 2.7975356634500015,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-0",
-            "value": 2.8154500919400007,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
-            "value": 0.8013191405899514,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting/test-environment",
-            "value": 0.000026513109999999996,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution/test-environment",
-            "value": 0.0000343512,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel",
-            "value": 14.34540167733995,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-1",
-            "value": 2.747373996480001,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 4.577198279502625,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -49499,6 +49400,105 @@ window.BENCHMARK_DATA = {
           {
             "name": "approval-voting-parallel/approval-voting-gather-signatures",
             "value": 0.00583580364,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "monica@parity.io",
+            "name": "Monica Jin",
+            "username": "mokita-j"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "8063df84cf8ded1979e5bebf26a6ed03148a7ad2",
+          "message": "[pallet-revive] Record no storage deposit for writes under Root (#13703)\n\nA call stack started by `Origin::Root` priced its storage writes at the\nlist price and added them to `ContractInfo`, but settlement charges Root\nnothing, so the contract recorded more deposit than it held and refunds\npaid out deposit other users had put down.\n\nFixes\n[paritytech/contract-issues#284](https://github.com/paritytech/contract-issues/issues/284)\n\n## What changes\n\n`Stack::new` waives deposits for the whole stack when the origin is\nRoot. A waived stack updates `storage_bytes` and `storage_items` and\nleaves `storage_byte_deposit` and `storage_item_deposit` alone. A waived\nremoval leaves the larger of the pro rata remainder and the list price\nof the units that remain, capped at the pool.\n\nRoot's writes still count against the deposit limit at the list price.\nThe call reports `Charge(0)` as its storage deposit, and as its maximum\nthe notional amount together with the share each caller keeps under the\n63/64 rule of #11079. `root_limit_is_enforced` and\n`root_created_child_records_zero_base` pin both.\n\n## Economic effects\n\n**Dilution.** Refunds are pro rata over every unit a contract holds, and\nRoot's units count toward that total without having added to the pool. A\ndepositor who paid for `a` units of a contract that also holds `r`\nRoot-written units gets back `a / (a + r)` of what they paid.\n\n**Collecting on Root's storage.** Whoever removes Root-written units is\ncredited a pro rata share of a pool they did not fund. In the fixture\nALICE pays 132 for two slots and Root writes fifty; BOB clearing all\nfifty is credited 126 of her 132. With `Config::Deposit` at the default\n`()` he receives it. Under `PGasDeposit` the `NativeDepositOf` cap\nreleases nothing to him and the call reports `Charge(0)`.\n\n**Stranding.** Deposit that leaves the record without being paid out\nstays on hold until the contract is terminated. It leaves the record\nwhen a removal under Root runs on a pool sitting above the list price of\nthe units that remain. Root removing units a signed origin paid for can\ndo that, and so can a Root round trip after a decrease of\n`DepositPerByte` or `DepositPerChildTrieItem`. A pool funded before an\nincrease of either price sits below that line instead. The deposit then\nstays recorded against the units that remain, and whoever removes those\nunits is credited it.\n\n## What this does not do\n\nNo migration. Contracts that already record more deposit than they hold\nkeep those records; #13621 bounds their refunds by the deposit held\nabove the base deposit.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-10T11:35:32Z",
+          "tree_id": "0069e4f654871bbf97b59ab400a78653adc8d4aa",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/8063df84cf8ded1979e5bebf26a6ed03148a7ad2"
+        },
+        "date": 1796910406381,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 63560.9,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 52941.2,
+            "unit": "KiB"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-gather-signatures",
+            "value": 0.005625009689999999,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-db",
+            "value": 2.3595791434800026,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-0",
+            "value": 2.66920951721,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-3",
+            "value": 2.6523570316799994,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting",
+            "value": 0.000020154039999999997,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution",
+            "value": 0.000022504839999999998,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-2",
+            "value": 2.6898854301400026,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
+            "value": 0.8356465546599878,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-1",
+            "value": 2.636368478000001,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel",
+            "value": 13.848671164859994,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 4.610270441162957,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting/test-environment",
+            "value": 0.000020154039999999997,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution/test-environment",
+            "value": 0.000022504839999999998,
             "unit": "seconds"
           }
         ]
