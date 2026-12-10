@@ -54,7 +54,7 @@ pub mod tracing;
 pub mod weights;
 
 use crate::{
-	access_list::{StorageOp, Warmth},
+	access_list::{CodeLoadItems, StorageItems, StorageOp, Summarized, Warmth},
 	evm::{
 		CallTracer, CreateCallMode, ExecutionTracer, GenericTransaction, PrestateTracer,
 		StateOverrideSet, TYPE_EIP1559, TYPE_EIP7702, Tracer, TracerType,
@@ -113,8 +113,8 @@ pub use crate::{
 		block_hash::{OutsideFrameLog, ReceiptGasInfo, SyntheticTransactionInfo},
 	},
 	exec::{
-		CallResources, DelegateInfo, Executable, Key, MomentOf, Origin as ExecOrigin,
-		ReentrancyProtection,
+		CallProtections, CallResources, DelegateInfo, Executable, Key, MomentOf,
+		Origin as ExecOrigin, ReentrancyProtection,
 	},
 	limits::{
 		TRANSIENT_STORAGE_BYTES as TRANSIENT_STORAGE_LIMIT,
@@ -180,7 +180,7 @@ pub mod pallet {
 	use sp_runtime::Perbill;
 
 	/// The in-code storage version.
-	pub(crate) const STORAGE_VERSION: StorageVersion = StorageVersion::new(0);
+	pub(crate) const STORAGE_VERSION: StorageVersion = StorageVersion::new(6);
 
 	#[pallet::pallet]
 	#[pallet::storage_version(STORAGE_VERSION)]
@@ -692,6 +692,17 @@ pub mod pallet {
 		/// The logs of the ethereum transaction would exceed
 		/// [`limits::MAX_RECEIPT_LOGS_BYTES`] in its receipt.
 		ReceiptTooLarge = 0x45,
+		/// The pallet's storage is not migrated: a multi-block migration is running, or the
+		/// on-chain storage version is below the in-code one.
+		///
+		/// Calls, instantiations, code upload and removal, `set_code` and their dry runs are
+		/// refused during that time. A migration reads and rewrites deposits over several blocks
+		/// and expects them to stay as it found them, and a row a migration has not moved yet
+		/// reads as absent. A runtime that does not list the pallet's migrations has its contract
+		/// calls refused. The read-only runtime APIs `code`, `balance`, `get_storage` and
+		/// `get_storage_var_key` are served during that time and read such a row as absent: no
+		/// code, `DoesntExist`, a balance without dust.
+		MigrationsOngoing = 0x46,
 		/// Benchmarking only error.
 		#[cfg(feature = "runtime-benchmarks")]
 		BenchmarkingError = 0xFF,
@@ -739,7 +750,8 @@ pub mod pallet {
 
 	/// The data associated to a contract or externally owned account.
 	#[pallet::storage]
-	pub(crate) type AccountInfoOf<T: Config> = StorageMap<_, Identity, H160, AccountInfo<T>>;
+	pub(crate) type AccountInfoOf<T: Config> =
+		StorageMap<_, Blake2_128Concat, H160, AccountInfo<T>>;
 
 	/// Native currency storage deposit contributed by a user into a contract.
 	///
@@ -754,9 +766,9 @@ pub mod pallet {
 	#[pallet::storage]
 	pub(crate) type NativeDepositOf<T: Config> = StorageDoubleMap<
 		_,
-		Identity,
+		Blake2_128Concat,
 		T::AccountId,
-		Identity,
+		Blake2_128Concat,
 		T::AccountId,
 		BalanceOf<T>,
 		ValueQuery,
@@ -940,6 +952,13 @@ pub mod pallet {
 		pub mapped_accounts: Vec<T::AccountId>,
 
 		/// Account entries (both EOAs and contracts)
+		///
+		/// The account of a contract takes the provider and the consumer reference of the pallet,
+		/// like the account of a contract created by a transaction, once per address: a later
+		/// entry for an address that is a contract already replaces the contract and takes no
+		/// further references. Every account gets its balance from [`Pallet::set_evm_balance`]: it
+		/// holds the existential deposit on top of the configured balance, which is the balance
+		/// the contract sees.
 		#[serde(default, skip_serializing_if = "Vec::is_empty")]
 		pub accounts: Vec<genesis::Account<T>>,
 
@@ -950,9 +969,16 @@ pub mod pallet {
 
 	#[pallet::genesis_build]
 	impl<T: Config> BuildGenesisConfig for GenesisConfig<T> {
+		/// Builds the genesis state and puts the in-code storage version.
+		///
+		/// The genesis hooks put that version too, but storage built from this config alone does
+		/// not run them, and the pallet refuses calls below the in-code storage version
+		/// ([`Pallet::ensure_storage_migrated`]).
 		fn build(&self) {
 			use crate::{exec::Key, vm::ContractBlob};
-			use frame_support::traits::fungible::Mutate;
+			use frame_support::traits::{GetStorageVersion, fungible::Mutate};
+
+			Pallet::<T>::in_code_storage_version().put::<Pallet<T>>();
 
 			if !System::<T>::account_exists(&Pallet::<T>::account_id()) {
 				let _ = T::Currency::mint_into(
@@ -994,7 +1020,7 @@ pub mod pallet {
 									log::error!(target: LOG_TARGET, "Failed to create PVM ContractBlob for {address:?}: {err:?}");
 								})
 						} else {
-							ContractBlob::<T>::from_evm_runtime_code(code.0.clone(), account_id)
+							ContractBlob::<T>::from_evm_runtime_code(code.0.clone(), account_id.clone())
 								.inspect_err(|err| {
 									log::error!(target: LOG_TARGET, "Failed to create EVM ContractBlob for {address:?}: {err:?}");
 								})
@@ -1013,10 +1039,17 @@ pub mod pallet {
 							continue;
 						};
 
+						let takes_references = !AccountInfo::<T>::is_contract(address);
 						AccountInfoOf::<T>::insert(
 							address,
 							AccountInfo { account_type: info.clone().into(), dust: 0 },
 						);
+						if takes_references {
+							System::<T>::inc_providers(&account_id);
+							let _ = System::<T>::inc_consumers(&account_id).inspect_err(|err| {
+								log::error!(target: LOG_TARGET, "Failed to add a consumer reference to {address:?}: {err:?}");
+							});
+						}
 
 						<PristineCode<T>>::insert(blob.code_hash(), code.0.clone());
 						<CodeInfoOf<T>>::insert(blob.code_hash(), blob.code_info().clone());
@@ -1234,6 +1267,8 @@ pub mod pallet {
 
 	#[pallet::hooks]
 	impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
+		/// Processes the deletion queue once the storage is migrated
+		/// ([`ContractInfo::process_deletion_queue_batch`]).
 		fn on_idle(_block: BlockNumberFor<T>, limit: Weight) -> Weight {
 			let mut meter = WeightMeter::with_limit(limit);
 			ContractInfo::<T>::process_deletion_queue_batch(&mut meter);
@@ -1256,6 +1291,38 @@ pub mod pallet {
 
 		fn on_finalize(block_number: BlockNumberFor<T>) {
 			Self::finalize_eth_block(block_number);
+		}
+
+		/// With a `Deposit` that supports PGAS, checks the native deposits against their
+		/// `NativeDepositOf` rows
+		/// ([`migrations::native_to_pgas::Migration::check_native_deposits`]):
+		///
+		/// - the native the pallet account holds under `CodeUploadDepositReserve` equals the sum of
+		///   its rows;
+		/// - the native every delegated account holds under `StorageDepositReserve` equals the sum
+		///   of its rows;
+		/// - the native every contract holds under `StorageDepositReserve` is at least the sum of
+		///   its rows.
+		///
+		/// A contract is not held to equality, because native left on hold when an earlier
+		/// contract at its address was terminated has no row.
+		///
+		/// At the in-code storage version, on a chain with code uploaded or delegations set before
+		/// a PGAS `Deposit` is configured, the check fails from the moment it is configured until
+		/// [`migrations::native_to_pgas`] has completed, also when `try_state` runs while the
+		/// conversion is in progress, for example on a block in the middle of the migration. At
+		/// any other on-chain storage version it is skipped, since the pallet's storage
+		/// declarations only read the maps at the in-code one.
+		#[cfg(feature = "try-runtime")]
+		fn try_state(_n: BlockNumberFor<T>) -> Result<(), sp_runtime::TryRuntimeError> {
+			use frame_support::traits::GetStorageVersion;
+
+			if !<T::Deposit as deposit_payment::Deposit<T>>::SUPPORTS_PGAS ||
+				Self::on_chain_storage_version() != Self::in_code_storage_version()
+			{
+				return Ok(());
+			}
+			migrations::native_to_pgas::Migration::<T>::check_native_deposits()
 		}
 
 		/// Check the configuration against the weights and the memory limits.
@@ -1308,6 +1375,11 @@ pub mod pallet {
 				ref_time_slope(T::WeightInfo::call_with_pvm_code_per_byte) >=
 					ref_time_slope(T::WeightInfo::interpreter_code_map_per_byte),
 				"The PVM code load weight per byte must be at least the code map weight per byte"
+			);
+			assert!(
+				ref_time_slope(T::WeightInfo::call_with_pvm_code_per_byte_hot) >=
+					ref_time_slope(T::WeightInfo::interpreter_code_map_per_byte),
+				"The hot PVM code load weight per byte must cover the code map weight per byte"
 			);
 
 			T::FeeInfo::integrity_test();
@@ -1486,7 +1558,10 @@ pub mod pallet {
 			// The cheapest sequence that stores a new item: a cold write, or a cold touch of the
 			// empty slot followed by a hot write. Cold touches are priced as not revertible, which
 			// they are in the root frame or past the access-list cap.
-			let cold = StorageAccessKind::Persistent(Warmth::Cold { revertible: false });
+			let persistent = |warmth, op| {
+				StorageAccessKind::Persistent(StorageItems::summarize_single(warmth, op))
+			};
+			let cold = |op| persistent(Warmth::Cold { revertible: false }, op);
 			let write_new_item = |kind| {
 				ref_time_of(RuntimeCosts::SetStorage {
 					new_bytes: limits::STORAGE_BYTES,
@@ -1495,22 +1570,36 @@ pub mod pallet {
 				})
 			};
 			let min_new_item_ref_time = [
-				(RuntimeCosts::GetStorage { len: 0, kind: cold }, StorageOp::Read),
-				(RuntimeCosts::ContainsStorage { len: 0, kind: cold }, StorageOp::Read),
-				(RuntimeCosts::ClearStorage { len: 0, kind: cold }, StorageOp::Write),
-				(RuntimeCosts::TakeStorage { len: 0, kind: cold }, StorageOp::Write),
+				(RuntimeCosts::GetStorage { len: 0, kind: cold(StorageOp::Read) }, StorageOp::Read),
 				(
-					RuntimeCosts::SetStorage { new_bytes: 0, old_bytes: 0, kind: cold },
+					RuntimeCosts::ContainsStorage { len: 0, kind: cold(StorageOp::Read) },
+					StorageOp::Read,
+				),
+				(
+					RuntimeCosts::ClearStorage { len: 0, kind: cold(StorageOp::Write) },
+					StorageOp::Write,
+				),
+				(
+					RuntimeCosts::TakeStorage { len: 0, kind: cold(StorageOp::Write) },
+					StorageOp::Write,
+				),
+				(
+					RuntimeCosts::SetStorage {
+						new_bytes: 0,
+						old_bytes: 0,
+						kind: cold(StorageOp::Write),
+					},
 					StorageOp::Write,
 				),
 			]
 			.into_iter()
 			.map(|(touch, charged)| {
-				ref_time_of(touch).saturating_add(write_new_item(StorageAccessKind::Persistent(
+				ref_time_of(touch).saturating_add(write_new_item(persistent(
 					Warmth::Hot { charged },
+					StorageOp::Write,
 				)))
 			})
-			.fold(write_new_item(cold), u64::min);
+			.fold(write_new_item(cold(StorageOp::Write)), u64::min);
 			let max_storage_size = max_per_block(min_new_item_ref_time)
 				.saturating_mul(u64::from(limits::STORAGE_BYTES).saturating_add(max_key_size))
 				.saturating_add(max_immutable_size.into())
@@ -1583,7 +1672,7 @@ pub mod pallet {
 					deposit_limit: storage_deposit_limit,
 				},
 				data,
-				&ExecConfig::new_substrate_tx(),
+				&Self::substrate_call_exec_config(),
 			);
 
 			if let Ok(return_value) = &output.result &&
@@ -1750,6 +1839,7 @@ pub mod pallet {
 		) -> DispatchResultWithPostInfo {
 			let signer = Self::ensure_eth_signed(origin)?;
 			let origin = OriginFor::<T>::signed(signer.clone());
+			Self::ensure_storage_migrated()?;
 			Self::ensure_non_contract_if_signed(&origin)?;
 			let mut call = Call::<T>::eth_instantiate_with_code {
 				value,
@@ -1833,6 +1923,7 @@ pub mod pallet {
 			let signer = Self::ensure_eth_signed(origin)?;
 			let origin = OriginFor::<T>::signed(signer.clone());
 
+			Self::ensure_storage_migrated()?;
 			Self::ensure_non_contract_if_signed(&origin)?;
 			let mut call = Call::<T>::eth_call {
 				dest,
@@ -1850,8 +1941,11 @@ pub mod pallet {
 			let base_info = T::FeeInfo::base_dispatch_info(&mut call);
 			drop(call);
 
-			let exec_config =
-				ExecConfig::new_eth_tx(effective_gas_price, encoded_len, base_info.total_weight());
+			let exec_config = Self::eth_call_exec_config(
+				effective_gas_price,
+				encoded_len,
+				base_info.total_weight(),
+			);
 			let auth_result = evm::eip7702::process_authorizations::<T>(
 				&authorization_list,
 				&signer,
@@ -1872,7 +1966,7 @@ pub mod pallet {
 						authorization_deposit: auth_result.deposit,
 					},
 					data,
-					&ExecConfig::new_eth_tx(effective_gas_price, encoded_len, extra_weight),
+					&Self::eth_call_exec_config(effective_gas_price, encoded_len, extra_weight),
 				);
 
 				block_storage::EthereumCallResult::new::<T>(
@@ -1982,6 +2076,7 @@ pub mod pallet {
 			code_hash: sp_core::H256,
 		) -> DispatchResultWithPostInfo {
 			let origin = ensure_signed(origin)?;
+			Self::ensure_storage_migrated()?;
 			<ContractBlob<T>>::remove(&origin, code_hash)?;
 			// we waive the fee because removing unused code is beneficial
 			Ok(Pays::No.into())
@@ -2005,6 +2100,7 @@ pub mod pallet {
 			code_hash: sp_core::H256,
 		) -> DispatchResult {
 			ensure_root(origin)?;
+			Self::ensure_storage_migrated()?;
 			<AccountInfoOf<T>>::try_mutate(&dest, |account| {
 				let Some(account) = account else {
 					return Err(<Error<T>>::ContractNotFound.into());
@@ -2185,6 +2281,9 @@ impl<T: Config> Pallet<T> {
 		data: Vec<u8>,
 		exec_config: &ExecConfig<T>,
 	) -> ContractResult<ExecReturnValue, BalanceOf<T>> {
+		if let Err(error) = Self::ensure_storage_migrated() {
+			return ContractResult { result: Err(error), ..Default::default() };
+		}
 		let mut transaction_meter = match TransactionMeter::new(transaction_limits) {
 			Ok(transaction_meter) => transaction_meter,
 			Err(error) => return ContractResult { result: Err(error), ..Default::default() },
@@ -2270,6 +2369,9 @@ impl<T: Config> Pallet<T> {
 		salt: Option<[u8; 32]>,
 		exec_config: &ExecConfig<T>,
 	) -> ContractResult<InstantiateReturnValue, BalanceOf<T>> {
+		if let Err(error) = Self::ensure_storage_migrated() {
+			return ContractResult { result: Err(error), ..Default::default() };
+		}
 		let mut transaction_meter = match TransactionMeter::new(transaction_limits) {
 			Ok(transaction_meter) => transaction_meter,
 			Err(error) => return ContractResult { result: Err(error), ..Default::default() },
@@ -2304,7 +2406,15 @@ impl<T: Config> Pallet<T> {
 					}
 				},
 				Code::Existing(code_hash) => {
-					let executable = ContractBlob::from_storage(code_hash, &mut transaction_meter)?;
+					// A root instantiate has no access list yet, so its blob is billed cold.
+					let executable = ContractBlob::from_storage_with_warmth(
+						code_hash,
+						&mut transaction_meter,
+						Summarized::new_all_cold(CodeLoadItems::with_info_op(
+							code_hash,
+							StorageOp::Write,
+						)),
+					)?;
 					ensure!(executable.code_info().is_pvm(), <Error<T>>::EvmConstructedFromHash);
 					executable
 				},
@@ -2601,6 +2711,11 @@ impl<T: Config> Pallet<T> {
 	/// - `perform_balance_checks`: Whether the origin's balance is checked to cover the fees and
 	///   the transferred value.
 	/// - `state_overrides`: Optional state overrides to apply before executing the call.
+	///
+	/// Fails with a message naming [`Error::MigrationsOngoing`] while the pallet's storage is
+	/// being migrated ([`Self::ensure_storage_migrated`]). This covers `eth_transact` and
+	/// `eth_estimate_gas`. The `trace_call` runtime API checks the same before its tracer watches
+	/// an account and fails with the same error.
 	pub fn dry_run_eth_transact(
 		mut tx: GenericTransaction,
 		timestamp_override: Option<MomentOf<T>>,
@@ -2612,6 +2727,9 @@ impl<T: Config> Pallet<T> {
 		CallOf<T>: SetWeightLimit,
 	{
 		log::debug!(target: LOG_TARGET, "dry_run_eth_transact: {tx:?}");
+
+		Self::ensure_storage_migrated()
+			.map_err(|err| EthTransactError::Message(format!("dry run refused: {err:?}")))?;
 
 		// The authorization deposits are charged to `tx.from`. Defaulting a missing `from` to the
 		// zero address would charge an unfunded account, so every authorization would be rolled
@@ -2709,18 +2827,15 @@ impl<T: Config> Pallet<T> {
 			}
 		};
 
-		let exec_config =
-			ExecConfig::new_eth_tx(effective_gas_price, call_info.encoded_len, base_weight);
-		let auth_result =
-			evm::eip7702::process_authorizations::<T>(&authorization_list, &origin, &exec_config);
+		let auth_result = evm::eip7702::process_authorizations::<T>(
+			&authorization_list,
+			&origin,
+			&Self::eth_call_exec_config(effective_gas_price, call_info.encoded_len, base_weight),
+		);
 		base_weight = base_weight.saturating_sub(auth_result.weight_refund);
 		let actual_auth_deposit = auth_result.deposit;
 		let worst_case_auth_deposit = Self::worst_case_delegation_deposit()
 			.saturating_mul(authorization_list.len().saturated_into());
-
-		let exec_config =
-			ExecConfig::new_eth_tx(effective_gas_price, call_info.encoded_len, base_weight)
-				.with_dry_run(timestamp_override);
 
 		let transaction_limits = TransactionLimits::EthereumGas {
 			eth_gas_limit: call_info.eth_gas_limit.saturated_into(),
@@ -2775,7 +2890,12 @@ impl<T: Config> Pallet<T> {
 							value,
 							transaction_limits,
 							input.clone(),
-							&exec_config,
+							&Self::eth_call_exec_config(
+								effective_gas_price,
+								call_info.encoded_len,
+								base_weight,
+							)
+							.with_dry_run(timestamp_override),
 						);
 
 						let data = match result.result {
@@ -2820,7 +2940,12 @@ impl<T: Config> Pallet<T> {
 						Code::Upload(code.clone()),
 						data.clone(),
 						None,
-						&exec_config,
+						&ExecConfig::new_eth_tx(
+							effective_gas_price,
+							call_info.encoded_len,
+							base_weight,
+						)
+						.with_dry_run(timestamp_override),
 					);
 
 					let returned_data = match result.result {
@@ -3066,6 +3191,7 @@ impl<T: Config> Pallet<T> {
 		code: Vec<u8>,
 		storage_deposit_limit: BalanceOf<T>,
 	) -> CodeUploadResult<BalanceOf<T>> {
+		Self::ensure_storage_migrated()?;
 		let origin = T::UploadOrigin::ensure_origin(origin)?;
 
 		let bytecode_type = if code.starts_with(&polkavm_common::program::BLOB_MAGIC) {
@@ -3381,9 +3507,54 @@ impl<T: Config> Pallet<T> {
 		}
 	}
 
-	/// Ensure that the origin is neither a pre-compile nor a contract.
+	/// Whether a multi-block migration is running.
 	///
-	/// This enforces EIP-3607.
+	/// This is the same condition under which the executive only accepts inherents, but it also
+	/// covers the work that reaches the pallet outside of an extrinsic, like XCM execution and
+	/// scheduled calls.
+	fn migrations_ongoing() -> bool {
+		use frame_support::migrations::MultiStepMigrator;
+
+		<T as frame_system::Config>::MultiBlockMigrator::ongoing()
+	}
+
+	/// Fail with [`Error::MigrationsOngoing`] until the pallet's storage is migrated.
+	///
+	/// Fails while a multi-block migration is running and while the on-chain storage version is
+	/// below the in-code one. Until a migration has moved a row, the row reads as absent, and a
+	/// write would create a second row under the new key. The second case covers the block that
+	/// enacts new code, before the migration cursor exists, and a chain whose
+	/// `FailedMigrationHandler` removes the cursor after a failed migration, such as
+	/// `ForceUnstuckOnFailedMigration` or `()`, with the rows still under their old keys. A runtime
+	/// that does not list the pallet's migrations has its contract calls refused.
+	///
+	/// Checked before any other state change by every dispatchable that calls, instantiates,
+	/// uploads or removes code or sets code, by [`Self::bare_call`], [`Self::bare_instantiate`]
+	/// and [`Self::bare_upload_code`], dry run or not, by [`Self::dry_run_eth_transact`], which
+	/// serves `eth_transact` and `eth_estimate_gas`, by the `trace_call` runtime API before its
+	/// tracer watches an account, and by [`ContractInfo::process_deletion_queue_batch`], which
+	/// `on_idle` runs, before it deletes anything.
+	///
+	/// `code`, `balance`, `evm_balance`, `get_storage` and `get_storage_var_key` stay served:
+	/// during that time they read such a row as absent, which gives no code, `DoesntExist` and a
+	/// balance without dust.
+	pub fn ensure_storage_migrated() -> DispatchResult {
+		use frame_support::traits::GetStorageVersion;
+
+		ensure!(
+			!Self::migrations_ongoing() &&
+				Self::on_chain_storage_version() >= Self::in_code_storage_version(),
+			<Error<T>>::MigrationsOngoing
+		);
+		Ok(())
+	}
+
+	/// Ensure that the origin is neither a pre-compile nor a contract nor the zero address.
+	///
+	/// Rejecting pre-compiles and contracts enforces EIP-3607. The zero address is rejected
+	/// because contracts treat it as the address that nobody controls.
+	///
+	/// The debug setting that bypasses EIP-3607 lifts both restrictions.
 	fn ensure_non_contract_if_signed(origin: &OriginFor<T>) -> DispatchResult {
 		if DebugSettings::bypass_eip_3607::<T>() {
 			return Ok(());
@@ -3395,6 +3566,10 @@ impl<T: Config> Pallet<T> {
 		else {
 			return Ok(());
 		};
+		if address.is_zero() {
+			log::debug!(target: crate::LOG_TARGET, "reject tx from the zero address");
+			return Err(DispatchError::BadOrigin);
+		}
 		if exec::is_precompile::<T, ContractBlob<T>>(&address) ||
 			<AccountInfo<T>>::is_contract(&address)
 		{
@@ -3406,6 +3581,21 @@ impl<T: Config> Pallet<T> {
 		} else {
 			Ok(())
 		}
+	}
+
+	/// Builds the config the `call` dispatchable runs with.
+	fn substrate_call_exec_config() -> ExecConfig<T> {
+		ExecConfig::new_substrate_tx().with_first_frame_reads_paid()
+	}
+
+	/// Builds the config the `eth_call` dispatchable runs with.
+	fn eth_call_exec_config(
+		effective_gas_price: U256,
+		encoded_len: u32,
+		base_weight: Weight,
+	) -> ExecConfig<T> {
+		ExecConfig::new_eth_tx(effective_gas_price, encoded_len, base_weight)
+			.with_first_frame_reads_paid()
 	}
 }
 
@@ -4399,7 +4589,6 @@ macro_rules! impl_runtime_apis_plus_revive_traits {
 				) -> $crate::pallet_revive_types::runtime_api::CallVersionedOutputPayload<Balance> {
 					use $crate::pallet_revive_types::runtime_api::*;
 					use $crate::runtime_api::*;
-					use $crate::frame_support::traits::Get;
 					use alloc::boxed::Box;
 
 					let (input, output_wrapper): (
@@ -4412,24 +4601,7 @@ macro_rules! impl_runtime_apis_plus_revive_traits {
 						),
 					};
 
-					let blockweights: $crate::BlockWeights =
-						<Self as $crate::frame_system::Config>::BlockWeights::get();
-
-					$crate::Pallet::<Self>::prepare_dry_run(&input.origin);
-					let contract_result = $crate::Pallet::<Self>::bare_call(
-						<Self as $crate::frame_system::Config>::RuntimeOrigin::signed(input.origin),
-						input.dest,
-						$crate::Pallet::<Self>::convert_native_to_evm(input.value),
-						$crate::TransactionLimits::WeightAndDeposit {
-							weight_limit: input.gas_limit.unwrap_or(blockweights.max_block),
-							deposit_limit: input.storage_deposit_limit.unwrap_or(u128::MAX),
-						},
-						input.input_data,
-						&$crate::ExecConfig::new_substrate_tx().with_dry_run(None),
-					);
-
-					let output = CallOutputPayload { contract_result };
-					output_wrapper(output)
+					output_wrapper(dry_run_call::<Self>(input))
 				}
 
 				fn instantiate_versioned(
@@ -4884,6 +5056,11 @@ macro_rules! impl_runtime_apis_plus_revive_traits {
 					use $crate::runtime_api::*;
 					use $crate::tracing::trace;
 					use alloc::boxed::Box;
+
+					$crate::Pallet::<Self>::ensure_storage_migrated().map_err(|err| {
+						let message = alloc::format!("dry run refused: {err:?}");
+						$crate::EthTransactError::Message(message)
+					})?;
 
 					let (input, output_wrapper): (
 						_,
