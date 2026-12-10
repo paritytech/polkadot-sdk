@@ -4,4 +4,4 @@ doc:
   description: This was falling behind a bunch of minor releases.
 crates:
 - name: pallet-revive
-  bump: patch
+  bump: minor
