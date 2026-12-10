@@ -397,7 +397,7 @@ impl<T: Config> AccountInfo<T> {
 					// `new_deposit` stays at zero and the failing `increment_refcount`
 					// below propagates the malformed-state error.
 					target_code_deposit
-						.map(|d| contract_info.update_base_deposit(d))
+						.map(|d| contract_info.update_base_deposit(d, Zero::zero()))
 						.unwrap_or(Zero::zero())
 				},
 				None => {
@@ -406,7 +406,7 @@ impl<T: Config> AccountInfo<T> {
 					// refcount/deposit. Still non-zero: only the code lockup drops
 					// out, the account entry stays charged.
 					contract_info.code_hash = Default::default();
-					contract_info.update_base_deposit(Zero::zero())
+					contract_info.update_base_deposit(Zero::zero(), Zero::zero())
 				},
 			};
 			*stored_payer = if new_deposit.is_zero() { None } else { Some(payer.clone()) };
@@ -672,12 +672,32 @@ impl<T: Config> ContractInfo<T> {
 		})
 	}
 
+	/// The part of a contract's base deposit that pays for its account.
+	///
+	/// The pallet keeps the account of a contract alive with a provider and a consumer reference,
+	/// so the account does not have to hold the existential deposit (ED) of the native currency.
+	/// The origin pays the same amount as the ED as part of the base deposit of the contract
+	/// instead. Like the rest of the base deposit it is paid in whichever currency
+	/// [`Config::Deposit`] charges, and is refunded when the contract is deleted. `Origin::Root`
+	/// pays no base deposit, so it pays no account deposit either.
+	pub fn account_deposit() -> BalanceOf<T> {
+		T::Currency::minimum_balance()
+	}
+
 	/// Sets and returns the contract base deposit.
 	///
 	/// The base deposit is updated when the `code_hash` of the contract changes, as it depends on
 	/// the deposit paid to upload the contract's code. It also depends on the size of immutable
 	/// storage which is also changed when the code hash of a contract is changed.
-	pub fn update_base_deposit(&mut self, code_deposit: BalanceOf<T>) -> BalanceOf<T> {
+	///
+	/// `account_deposit` is [`Self::account_deposit`] for a contract, whose account the pallet
+	/// keeps alive. It is zero for an account the pallet does not keep alive, like a delegated
+	/// EOA.
+	pub fn update_base_deposit(
+		&mut self,
+		code_deposit: BalanceOf<T>,
+		account_deposit: BalanceOf<T>,
+	) -> BalanceOf<T> {
 		let contract_deposit = {
 			let bytes_added: u32 =
 				(self.encoded_size() as u32).saturating_add(self.immutable_data_len);
@@ -693,7 +713,7 @@ impl<T: Config> ContractInfo<T> {
 		// to prevent abuse.
 		let code_deposit = T::CodeHashLockupDepositPercent::get().mul_ceil(code_deposit);
 
-		let deposit = contract_deposit.saturating_add(code_deposit);
+		let deposit = contract_deposit.saturating_add(code_deposit).saturating_add(account_deposit);
 		self.storage_base_deposit = deposit;
 		deposit
 	}
@@ -715,8 +735,14 @@ impl<T: Config> ContractInfo<T> {
 
 	/// Delete as many items from the deletion queue as possible within the supplied weight
 	/// limit.
+	///
+	/// Deletes nothing until [`crate::Pallet::ensure_storage_migrated`] passes: until the
+	/// migrations have run, the queue and the [`NativeDepositOf`] rows of its entries can still be
+	/// in the layout before them. [`WeightInfo::deletion_queue_batch`] includes that check.
 	pub fn process_deletion_queue_batch(meter: &mut WeightMeter) {
-		if meter.try_consume(T::WeightInfo::deletion_queue_batch()).is_err() {
+		if meter.try_consume(T::WeightInfo::deletion_queue_batch()).is_err() ||
+			crate::Pallet::<T>::ensure_storage_migrated().is_err()
+		{
 			return;
 		};
 
