@@ -68,6 +68,7 @@ use sc_client_api::{
 	IoInfo, MemoryInfo, MemorySize, TrieCacheContext, UsageInfo,
 };
 use sc_state_db::{IsPruned, LastCanonicalized, StateDb};
+use sp_additional_data::AdditionalData;
 use sp_arithmetic::traits::Saturating;
 use sp_blockchain::{
 	Backend as _, CachedHeaderMetadata, DisplacedLeavesAfterFinalization, Error as ClientError,
@@ -501,6 +502,7 @@ pub(crate) mod columns {
 	/// Transactions
 	pub const TRANSACTION: u32 = 11;
 	pub const BODY_INDEX: u32 = 12;
+	pub const ADDITIONAL_DATA: u32 = 13;
 }
 
 struct PendingBlock<Block: BlockT> {
@@ -644,6 +646,34 @@ impl<Block: BlockT> BlockchainDb<Block> {
 		let body = self.body_uncached(hash)?;
 		cache.insert_body(hash, body);
 		Ok(())
+	}
+
+	/// Load the additional data of a block from the db into the cache of pinned items.
+	/// Reference count of the item will not be increased.
+	fn insert_persisted_additional_data_if_pinned(&self, hash: Block::Hash) -> ClientResult<()> {
+		let mut cache = self.pinned_blocks_cache.write();
+		if !cache.contains(hash) {
+			return Ok(());
+		}
+
+		let data = self.additional_data_uncached(hash)?;
+		cache.insert_additional_data(hash, data);
+		Ok(())
+	}
+
+	fn additional_data_uncached(&self, hash: Block::Hash) -> ClientResult<Option<AdditionalData>> {
+		read_db(
+			&*self.db,
+			columns::KEY_LOOKUP,
+			columns::ADDITIONAL_DATA,
+			BlockId::<Block>::Hash(hash),
+		)?
+		.map(|bytes| {
+			AdditionalData::decode(&mut &bytes[..]).map_err(|e| {
+				sp_blockchain::Error::Backend(format!("Failed to decode additional data: {e}"))
+			})
+		})
+		.transpose()
 	}
 
 	/// Bump reference count for pinned item.
@@ -888,6 +918,15 @@ impl<Block: BlockT> sc_client_api::blockchain::Backend<Block> for BlockchainDb<B
 			Err(err) => Err(err),
 		}
 	}
+
+	fn block_additional_data(&self, hash: Block::Hash) -> ClientResult<Option<AdditionalData>> {
+		let cache = self.pinned_blocks_cache.read();
+		if let Some(result) = cache.additional_data(&hash) {
+			return Ok(result.clone());
+		}
+
+		self.additional_data_uncached(hash)
+	}
 }
 
 impl<Block: BlockT> HeaderMetadata<Block> for BlockchainDb<Block> {
@@ -942,6 +981,7 @@ pub struct BlockImportOperation<Block: BlockT> {
 	reset_storage: bool,
 	index_ops: Vec<IndexOperation>,
 	prefetched_indexed_transactions: HashMap<DbHash, Vec<u8>>,
+	additional_data: Option<AdditionalData>,
 }
 
 impl<Block: BlockT> BlockImportOperation<Block> {
@@ -1105,6 +1145,11 @@ impl<Block: BlockT> sc_client_api::backend::BlockImportOperation<Block>
 
 	fn set_create_gap(&mut self, create_gap: bool) {
 		self.create_gap = create_gap;
+	}
+
+	fn set_additional_data(&mut self, data: AdditionalData) -> ClientResult<()> {
+		self.additional_data = Some(data);
+		Ok(())
 	}
 }
 
@@ -1735,6 +1780,9 @@ impl<Block: BlockT> Backend<Block> {
 					justifications.encode(),
 				);
 			}
+			if let Some(data) = &operation.additional_data {
+				transaction.set_from_vec(columns::ADDITIONAL_DATA, &lookup_key, data.encode());
+			}
 
 			if number.is_zero() {
 				transaction.set(columns::META, meta_keys::GENESIS_HASH, hash.as_ref());
@@ -2163,6 +2211,7 @@ impl<Block: BlockT> Backend<Block> {
 					}
 
 					self.blockchain.insert_persisted_body_if_pinned(hash)?;
+					self.blockchain.insert_persisted_additional_data_if_pinned(hash)?;
 
 					// If the block was finalized in this transaction, it will not be in the db
 					// yet.
@@ -2188,6 +2237,7 @@ impl<Block: BlockT> Backend<Block> {
 		for &hash in displaced.displaced_blocks.iter() {
 			self.blockchain.insert_persisted_body_if_pinned(hash)?;
 			self.blockchain.insert_persisted_justifications_if_pinned(hash)?;
+			self.blockchain.insert_persisted_additional_data_if_pinned(hash)?;
 			self.prune_block(transaction, BlockId::<Block>::hash(hash))?;
 		}
 		Ok(())
@@ -2211,6 +2261,13 @@ impl<Block: BlockT> Backend<Block> {
 			&*self.storage.db,
 			columns::KEY_LOOKUP,
 			columns::JUSTIFICATIONS,
+			id,
+		)?;
+		utils::remove_from_db(
+			transaction,
+			&*self.storage.db,
+			columns::KEY_LOOKUP,
+			columns::ADDITIONAL_DATA,
 			id,
 		)?;
 		if let Some(index) =
@@ -2423,6 +2480,7 @@ impl<Block: BlockT> sc_client_api::backend::Backend<Block> for Backend<Block> {
 			reset_storage: false,
 			index_ops: Default::default(),
 			prefetched_indexed_transactions: Default::default(),
+			additional_data: None,
 		})
 	}
 
@@ -7646,5 +7704,201 @@ pub(crate) mod tests {
 				"second op",
 			);
 		}
+	}
+
+	fn additional_data(tag: u8) -> AdditionalData {
+		[("test".to_string(), vec![tag])].into()
+	}
+
+	/// Insert a block with an empty body. `extrinsics_root` makes forks get distinct hashes.
+	fn insert_block_with_additional_data(
+		backend: &Backend<Block>,
+		number: u64,
+		parent_hash: H256,
+		extrinsics_root: H256,
+		data: Option<AdditionalData>,
+	) -> H256 {
+		let mut header = Header {
+			number,
+			parent_hash,
+			state_root: Default::default(),
+			digest: Default::default(),
+			extrinsics_root,
+		};
+		let state_hash = if number == 0 { Default::default() } else { parent_hash };
+		let mut op = backend.begin_operation().unwrap();
+		backend.begin_state_operation(&mut op, state_hash).unwrap();
+		let (root, overlay) = op.old_state.storage_root(
+			vec![(state_hash.as_ref(), Some(state_hash.as_ref()))].into_iter(),
+			StateVersion::V1,
+		);
+		op.update_db_storage(overlay).unwrap();
+		header.state_root = root.into();
+		op.set_block_data(header.clone(), Some(vec![]), None, NewBlockState::Best, true)
+			.unwrap();
+		if let Some(data) = data {
+			op.set_additional_data(data).unwrap();
+		}
+		backend.commit_operation(op).unwrap();
+		header.hash()
+	}
+
+	fn finalize_block(backend: &Backend<Block>, hash: H256) {
+		let mut op = backend.begin_operation().unwrap();
+		backend.begin_state_operation(&mut op, hash).unwrap();
+		op.mark_finalized(hash, None).unwrap();
+		backend.commit_operation(op).unwrap();
+	}
+
+	#[test]
+	fn additional_data_is_stored_and_pruned_with_the_body() {
+		let backend = Backend::<Block>::new_test_with_tx_storage(BlocksPruning::Some(1), 0);
+		let bc = backend.blockchain();
+
+		let hash0 = insert_block_with_additional_data(
+			&backend,
+			0,
+			Default::default(),
+			Default::default(),
+			Some(additional_data(0)),
+		);
+		let hash1 = insert_block_with_additional_data(&backend, 1, hash0, Default::default(), None);
+		assert_eq!(bc.block_additional_data(hash0).unwrap(), Some(additional_data(0)));
+		assert_eq!(bc.block_additional_data(hash1).unwrap(), None);
+
+		finalize_block(&backend, hash1);
+		assert_eq!(bc.body(hash0).unwrap(), None);
+		assert_eq!(bc.block_additional_data(hash0).unwrap(), None);
+	}
+
+	#[test]
+	fn additional_data_is_kept_without_block_pruning() {
+		let backend = Backend::<Block>::new_test_with_tx_storage(BlocksPruning::KeepAll, 0);
+		let bc = backend.blockchain();
+
+		let mut hashes = vec![];
+		let mut parent = Default::default();
+		for i in 0..3 {
+			parent = insert_block_with_additional_data(
+				&backend,
+				i,
+				parent,
+				Default::default(),
+				Some(additional_data(i as u8)),
+			);
+			hashes.push(parent);
+		}
+		finalize_block(&backend, hashes[2]);
+
+		for (i, hash) in hashes.into_iter().enumerate() {
+			assert_eq!(bc.block_additional_data(hash).unwrap(), Some(additional_data(i as u8)));
+		}
+	}
+
+	#[test]
+	fn additional_data_of_a_displaced_branch_is_pruned() {
+		let backend = Backend::<Block>::new_test_with_tx_storage(BlocksPruning::Some(10), 0);
+		let bc = backend.blockchain();
+
+		// 0 -> 1 -> 2
+		//   \-> 1'
+		let hash0 = insert_block_with_additional_data(
+			&backend,
+			0,
+			Default::default(),
+			Default::default(),
+			None,
+		);
+		let hash1 = insert_block_with_additional_data(&backend, 1, hash0, Default::default(), None);
+		let fork1 = insert_block_with_additional_data(
+			&backend,
+			1,
+			hash0,
+			H256::repeat_byte(1),
+			Some(additional_data(1)),
+		);
+		let hash2 = insert_block_with_additional_data(&backend, 2, hash1, Default::default(), None);
+		assert_eq!(bc.block_additional_data(fork1).unwrap(), Some(additional_data(1)));
+
+		finalize_block(&backend, hash2);
+		assert_eq!(bc.body(fork1).unwrap(), None);
+		assert_eq!(bc.block_additional_data(fork1).unwrap(), None);
+	}
+
+	#[test]
+	fn additional_data_of_a_reverted_block_is_removed() {
+		let backend = Backend::<Block>::new_test_with_tx_storage(BlocksPruning::KeepAll, 0);
+		let bc = backend.blockchain();
+
+		let hash0 = insert_block_with_additional_data(
+			&backend,
+			0,
+			Default::default(),
+			Default::default(),
+			None,
+		);
+		let hash1 = insert_block_with_additional_data(
+			&backend,
+			1,
+			hash0,
+			Default::default(),
+			Some(additional_data(1)),
+		);
+		assert_eq!(bc.block_additional_data(hash1).unwrap(), Some(additional_data(1)));
+
+		assert_eq!(backend.revert(1, false).unwrap().0, 1);
+		assert_eq!(bc.block_additional_data(hash1).unwrap(), None);
+	}
+
+	#[test]
+	fn additional_data_of_a_pinned_block_survives_pruning() {
+		let backend = Backend::<Block>::new_test_with_tx_storage(BlocksPruning::Some(1), 0);
+		let bc = backend.blockchain();
+
+		let hash0 = insert_block_with_additional_data(
+			&backend,
+			0,
+			Default::default(),
+			Default::default(),
+			Some(additional_data(0)),
+		);
+		backend.pin_block(hash0).unwrap();
+		let hash1 = insert_block_with_additional_data(&backend, 1, hash0, Default::default(), None);
+
+		finalize_block(&backend, hash1);
+		assert_eq!(bc.block_additional_data(hash0).unwrap(), Some(additional_data(0)));
+
+		backend.unpin_block(hash0);
+		assert_eq!(bc.block_additional_data(hash0).unwrap(), None);
+	}
+
+	#[test]
+	fn additional_data_of_a_pinned_displaced_block_survives_pruning() {
+		// The canonicalization delay keeps the fork state, which pinning requires.
+		let backend = Backend::<Block>::new_test_with_tx_storage(BlocksPruning::Some(10), 10);
+		let bc = backend.blockchain();
+
+		let hash0 = insert_block_with_additional_data(
+			&backend,
+			0,
+			Default::default(),
+			Default::default(),
+			None,
+		);
+		let hash1 = insert_block_with_additional_data(&backend, 1, hash0, Default::default(), None);
+		let fork1 = insert_block_with_additional_data(
+			&backend,
+			1,
+			hash0,
+			H256::repeat_byte(1),
+			Some(additional_data(1)),
+		);
+		backend.pin_block(fork1).unwrap();
+
+		finalize_block(&backend, hash1);
+		assert_eq!(bc.block_additional_data(fork1).unwrap(), Some(additional_data(1)));
+
+		backend.unpin_block(fork1);
+		assert_eq!(bc.block_additional_data(fork1).unwrap(), None);
 	}
 }
