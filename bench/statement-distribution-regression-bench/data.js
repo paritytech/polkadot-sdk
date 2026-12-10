@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796913460559,
+  "lastUpdate": 1796936325844,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "49718502+alexggh@users.noreply.github.com",
-            "name": "Alexandru Gheorghe",
-            "username": "alexggh"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "f8d8077162583e5c7c422fd9db997b035b8796aa",
-          "message": "statement-store: log account when statements get rejected (#12357)\n\n... to make debugging easier\n\nSigned-off-by: Alexandru Gheorghe <alexandru.gheorghe@parity.io>",
-          "timestamp": "2026-06-12T18:09:45Z",
-          "tree_id": "4a2ea8619305e706e24116d4391e6ac9bcebc76e",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/f8d8077162583e5c7c422fd9db997b035b8796aa"
-        },
-        "date": 1781294386695,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.10999999999999,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03828925591200001,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08436838354999994,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.08816115919399994,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "robertvaneerdewijk@gmail.com",
+            "name": "0xRVE",
+            "username": "0xRVE"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "b3c40e7e0d6e28da9e5ea4a85e692d7f2d9b83c5",
+          "message": "[asset-hub-westend] XCM fee benchmarks on the swap trader (#13334)\n\nAsset Hub Westend's `pallet_xcm_benchmarks::generic` worst case for\n`BuyExecution`, `PayFees` and `RefundSurplus` pays fees in WND. That\npath is `UsingComponents`, which never touches the pool. Fees paid in\nany other asset go through `SwapFirstAssetTrader`, which swaps against\n`pallet_asset_conversion`, and the runtime charges the WND weight for\nthat swap. `BuyExecution` is charged about 28 µs today and benchmarks at\nabout 316 µs on the swap path.\n\n## Changes\n\n- `worst_case_for_trader` pays in a foreign asset with a pool against\nWND, so the benchmarks measure the swap. The pool setup is shared with\n`worst_case_asset_exchange`, which already created the same asset and\npool inline. `worst_case_holding` gains that asset so the holding\nregister can pay with it.\n- The setup gives the staking pot its existential deposit. The trader\nthen settles its fee with a balance update, as on a live chain. Without\nit the benchmark would create the pot account or burn a fee below the\nexistential deposit.\n- The `pallet_xcm_benchmarks::generic` weights of Asset Hub Westend are\nregenerated. The weigher is unchanged, so every fee asset is charged the\nswap weight, WND included. A cheaper weight for WND payers is left to a\nfollow-up.\n- `SwapFirstAssetTrader::refund_weight` asks the swap for at least 1\nunit of the fee asset. A refund too small to buy any stays in the fee\nthe trader holds. Before, it put a zero-amount asset into holding, where\nit ended up trapped.\n\n## Weights\n\nWith the runtime's `InMemoryDbWeight`:\n\n| Instruction | Ref time before | Ref time after | Proof size before |\nProof size after |\n|---|---|---|---|---|\n| `BuyExecution` | 28 µs | 316 µs | 3593 | 6196 |\n| `PayFees` | 104 µs | 316 µs | 3593 | 6196 |\n| `RefundSurplus` | 2 µs | 285 µs | 0 | 4689 |\n\n## Impact on senders\n\n- A hard-coded `Limited` weight limit may now fail with `Overweight` and\nshould be raised.\n- A hard-coded fee amount can fail with `TooExpensive` whatever the\nweight limit, `Unlimited` included. The barrier raises the limit to the\nmessage weight and `PayFees` always buys the message weight.\n- Senders that quote both through `XcmPaymentApi` need no change.\n\n## Origin\n\nSplit out of #12581 at reviewer request, since the under-benchmarked\nswap exists on master independently of that PR and should be reviewable\nand backportable on its own. Supersedes #13551.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-10T16:25:23Z",
+          "tree_id": "f429b49322c4307721e788f55a8698f8c50769c3",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/b3c40e7e0d6e28da9e5ea4a85e692d7f2d9b83c5"
+        },
+        "date": 1796936284283,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 128.08199999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.040310651062,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08351699577999992,
             "unit": "seconds"
           }
         ]
