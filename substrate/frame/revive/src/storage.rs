@@ -65,8 +65,8 @@ pub struct AccountInfo<T: Config> {
 	/// The type of the account.
 	pub account_type: AccountType<T>,
 
-	// The  amount that was transferred to this account that is less than the
-	// NativeToEthRatio, and can be represented in the native currency
+	// The amount that was transferred to this account that is less than the
+	// NativeToEthRatio, and cannot be represented in the native currency
 	pub dust: u32,
 }
 
@@ -397,7 +397,7 @@ impl<T: Config> AccountInfo<T> {
 					// `new_deposit` stays at zero and the failing `increment_refcount`
 					// below propagates the malformed-state error.
 					target_code_deposit
-						.map(|d| contract_info.update_base_deposit(d))
+						.map(|d| contract_info.update_base_deposit(d, Zero::zero()))
 						.unwrap_or(Zero::zero())
 				},
 				None => {
@@ -406,7 +406,7 @@ impl<T: Config> AccountInfo<T> {
 					// refcount/deposit. Still non-zero: only the code lockup drops
 					// out, the account entry stays charged.
 					contract_info.code_hash = Default::default();
-					contract_info.update_base_deposit(Zero::zero())
+					contract_info.update_base_deposit(Zero::zero(), Zero::zero())
 				},
 			};
 			*stored_payer = if new_deposit.is_zero() { None } else { Some(payer.clone()) };
@@ -444,8 +444,16 @@ impl<T: Config> AccountInfo<T> {
 impl<T: Config> ContractInfo<T> {
 	/// Constructs a new contract info **without** writing it to storage.
 	///
-	/// This returns an `Err` if an contract with the supplied `account` already exists
-	/// in storage.
+	/// This returns an `Err` if a contract with the supplied `address` already exists in storage
+	/// ([`Error::DuplicateContract`]), or if [`NativeDepositOf`] still holds rows under the
+	/// fallback account of `address` ([`Error::PendingDepositCleanup`]).
+	///
+	/// The child trie id is a hash of `address`, `nonce` and the deletion queue insert counter.
+	/// `nonce` is hashed into the id, but the id is unique because of `address` and the insert
+	/// counter alone. Only the child trie is separate per contract: `NativeDepositOf` rows are
+	/// keyed by the fallback account of `address`, which every contract at `address` shares.
+	///
+	/// Precompiles get their contract info from [`Self::new_for_precompile`] instead.
 	pub fn new(
 		address: &H160,
 		nonce: T::Nonce,
@@ -455,22 +463,24 @@ impl<T: Config> ContractInfo<T> {
 			return Err(Error::<T>::DuplicateContract.into());
 		}
 
-		// Reject reuse of an address whose previous occupant still has unflushed
-		// `NativeDepositOf` rows in the deletion queue. The on_idle drain will eventually
-		// clear them; until it does, instantiating here would let the new contract inherit
-		// stale per-payer entitlements.
+		// Reject reuse of an address whose previous occupant still has `NativeDepositOf` rows
+		// that the deletion queue has not cleared yet. `DeletionQueueItem` explains why.
 		let account_id = T::AddressMapper::to_fallback_account_id(address);
 		if NativeDepositOf::<T>::iter_prefix(&account_id).next().is_some() {
 			return Err(Error::<T>::PendingDepositCleanup.into());
 		}
 
-		let trie_id = {
-			let buf = ("bcontract_trie_v1", address, nonce).using_encoded(T::Hashing::hash);
-			buf.as_ref()
-				.to_vec()
-				.try_into()
-				.expect("Runtime uses a reasonable hash size. Hence sizeof(T::Hash) <= 128; qed")
-		};
+		// The address is part of the derivation, so the trie id only has to be unique per address.
+		// A contract is only created where none is live: `is_contract` above rejects a stored one,
+		// and the EIP-684 check in `Stack::push_frame` rejects one still in construction. Every
+		// earlier contract at this address was therefore removed by `Stack::do_terminate`, which
+		// queues its trie and increments the insert counter. As long as the counter never
+		// decreases or resets, the value read here differs from the one read for any earlier
+		// contract at this address, so the trie id does too. This does not depend on `nonce`. The
+		// counter is a wrapping `u32`, so a repeat needs 2^32 terminations between two creations
+		// at the same address.
+		let insert_counter = DeletionQueueManager::<T>::load().insert_counter;
+		let trie_id = Self::hash_trie_id(("bcontract_trie_v2", address, nonce, insert_counter));
 
 		let contract = Self {
 			trie_id,
@@ -492,16 +502,8 @@ impl<T: Config> ContractInfo<T> {
 	/// of the target contract they delegate to. The trie_id is derived solely from the
 	/// address so that storage persists across re-delegations to different targets.
 	pub fn new_for_delegation(address: &H160, target_code_hash: sp_core::H256) -> Self {
-		let trie_id = {
-			let buf = ("delegated_trie_v1", address).using_encoded(T::Hashing::hash);
-			buf.as_ref()
-				.to_vec()
-				.try_into()
-				.expect("Runtime uses a reasonable hash size. Hence sizeof(T::Hash) <= 128; qed")
-		};
-
 		Self {
-			trie_id,
+			trie_id: Self::hash_trie_id(("delegated_trie_v1", address)),
 			code_hash: target_code_hash,
 			storage_bytes: 0,
 			storage_items: 0,
@@ -510,6 +512,36 @@ impl<T: Config> ContractInfo<T> {
 			storage_base_deposit: Zero::zero(),
 			immutable_data_len: 0,
 		}
+	}
+
+	/// Constructs the contract info of a precompile that has `HAS_CONTRACT_INFO` set.
+	///
+	/// Only use it when no contract info is stored at `address`. The child trie id is a hash of
+	/// `address` and a zero nonce. Unlike [`Self::new`], it does not mix in the deletion queue
+	/// insert counter and reads no storage. A precompile's contract info is never removed, because
+	/// a precompile frame is never a constructor and so cannot be terminated. Its child trie is
+	/// therefore never queued for deletion and cannot be inherited by later contract info at
+	/// `address`.
+	pub fn new_for_precompile(address: &H160) -> Self {
+		Self {
+			trie_id: Self::hash_trie_id(("bcontract_trie_v1", address, T::Nonce::zero())),
+			code_hash: sp_core::H256::zero(),
+			storage_bytes: 0,
+			storage_items: 0,
+			storage_byte_deposit: Zero::zero(),
+			storage_item_deposit: Zero::zero(),
+			storage_base_deposit: Zero::zero(),
+			immutable_data_len: 0,
+		}
+	}
+
+	/// Hashes `seed` into a child trie id.
+	fn hash_trie_id(seed: impl Encode) -> TrieId {
+		seed.using_encoded(T::Hashing::hash)
+			.as_ref()
+			.to_vec()
+			.try_into()
+			.expect("Runtime uses a reasonable hash size. Hence sizeof(T::Hash) <= 128; qed")
 	}
 
 	/// Associated child trie unique id is built from the hash part of the trie id.
@@ -640,12 +672,32 @@ impl<T: Config> ContractInfo<T> {
 		})
 	}
 
+	/// The part of a contract's base deposit that pays for its account.
+	///
+	/// The pallet keeps the account of a contract alive with a provider and a consumer reference,
+	/// so the account does not have to hold the existential deposit (ED) of the native currency.
+	/// The origin pays the same amount as the ED as part of the base deposit of the contract
+	/// instead. Like the rest of the base deposit it is paid in whichever currency
+	/// [`Config::Deposit`] charges, and is refunded when the contract is deleted. `Origin::Root`
+	/// pays no base deposit, so it pays no account deposit either.
+	pub fn account_deposit() -> BalanceOf<T> {
+		T::Currency::minimum_balance()
+	}
+
 	/// Sets and returns the contract base deposit.
 	///
 	/// The base deposit is updated when the `code_hash` of the contract changes, as it depends on
 	/// the deposit paid to upload the contract's code. It also depends on the size of immutable
 	/// storage which is also changed when the code hash of a contract is changed.
-	pub fn update_base_deposit(&mut self, code_deposit: BalanceOf<T>) -> BalanceOf<T> {
+	///
+	/// `account_deposit` is [`Self::account_deposit`] for a contract, whose account the pallet
+	/// keeps alive. It is zero for an account the pallet does not keep alive, like a delegated
+	/// EOA.
+	pub fn update_base_deposit(
+		&mut self,
+		code_deposit: BalanceOf<T>,
+		account_deposit: BalanceOf<T>,
+	) -> BalanceOf<T> {
 		let contract_deposit = {
 			let bytes_added: u32 =
 				(self.encoded_size() as u32).saturating_add(self.immutable_data_len);
@@ -661,7 +713,7 @@ impl<T: Config> ContractInfo<T> {
 		// to prevent abuse.
 		let code_deposit = T::CodeHashLockupDepositPercent::get().mul_ceil(code_deposit);
 
-		let deposit = contract_deposit.saturating_add(code_deposit);
+		let deposit = contract_deposit.saturating_add(code_deposit).saturating_add(account_deposit);
 		self.storage_base_deposit = deposit;
 		deposit
 	}
@@ -683,8 +735,14 @@ impl<T: Config> ContractInfo<T> {
 
 	/// Delete as many items from the deletion queue as possible within the supplied weight
 	/// limit.
+	///
+	/// Deletes nothing until [`crate::Pallet::ensure_storage_migrated`] passes: until the
+	/// migrations have run, the queue and the [`NativeDepositOf`] rows of its entries can still be
+	/// in the layout before them. [`WeightInfo::deletion_queue_batch`] includes that check.
 	pub fn process_deletion_queue_batch(meter: &mut WeightMeter) {
-		if meter.try_consume(T::WeightInfo::deletion_queue_batch()).is_err() {
+		if meter.try_consume(T::WeightInfo::deletion_queue_batch()).is_err() ||
+			crate::Pallet::<T>::ensure_storage_migrated().is_err()
+		{
 			return;
 		};
 
@@ -716,17 +774,21 @@ impl<T: Config> ContractInfo<T> {
 			let Some(after_entry) = remaining.checked_sub(&weight_per_entry) else { break };
 			remaining = after_entry;
 
-			// Phase 1: drain `NativeDepositOf` rows for this contract.
-			let key_budget = key_budget_for(remaining, weight_per_native_key);
-			if key_budget == 0 {
-				break;
-			}
-			let result =
-				NativeDepositOf::<T>::clear_prefix(&entry.value.account_id, key_budget, None);
-			remaining = remaining
-				.saturating_sub(weight_per_native_key.saturating_mul(u64::from(result.unique)));
-			if result.maybe_cursor.is_some() {
-				break;
+			// Phase 1: drain `NativeDepositOf` rows for this contract. Skipped while a contract is
+			// live at the address, because the rows then belong to it. See `DeletionQueueItem`.
+			let address = T::AddressMapper::to_address(&entry.value.account_id);
+			if !AccountInfo::<T>::is_contract(&address) {
+				let key_budget = key_budget_for(remaining, weight_per_native_key);
+				if key_budget == 0 {
+					break;
+				}
+				let result =
+					NativeDepositOf::<T>::clear_prefix(&entry.value.account_id, key_budget, None);
+				remaining = remaining
+					.saturating_sub(weight_per_native_key.saturating_mul(u64::from(result.unique)));
+				if result.maybe_cursor.is_some() {
+					break;
+				}
 			}
 
 			// Phase 2: kill the child trie.
@@ -824,10 +886,13 @@ impl WriteOutcome {
 #[scale_info(skip_type_params(T))]
 pub struct DeletionQueueManager<T: Config> {
 	/// Counter used as a key for inserting a new deleted contract in the queue.
-	/// The counter is incremented after each insertion.
+	/// The counter is incremented after each insertion, wrapping on overflow.
+	///
+	/// [`ContractInfo::new`] mixes it into the child trie id of every contract it creates, so it
+	/// must never decrease or be reset, apart from wrapping.
 	insert_counter: u32,
 	/// The index used to read the next element to be deleted in the queue.
-	/// The counter is incremented after each deletion.
+	/// The counter is incremented after each deletion, wrapping on overflow.
 	delete_counter: u32,
 
 	_phantom: PhantomData<T>,
@@ -838,6 +903,13 @@ pub struct DeletionQueueManager<T: Config> {
 /// Holds the data needed to drain both the contract's [`NativeDepositOf`] rows and its child
 /// trie. Cleanup runs in two phases per batch (native rows first, then the trie); the entry
 /// stays in the queue until both phases have finished for it.
+///
+/// The native rows are keyed by `account_id`, the fallback account of the address, which every
+/// contract created at that address shares. [`ContractInfo::new`] refuses to create a contract
+/// at an address that still has rows, so a new contract cannot inherit the per-payer
+/// entitlements of a terminated one. Once a contract is live at the address again, every row
+/// under `account_id` belongs to it. Therefore the first phase only runs while no contract is
+/// live at the address; otherwise only the child trie is removed.
 #[derive(Encode, Decode, TypeInfo, MaxEncodedLen, CloneNoBound, DebugNoBound, PartialEq, Eq)]
 #[scale_info(skip_type_params(T))]
 pub struct DeletionQueueItem<T: Config> {

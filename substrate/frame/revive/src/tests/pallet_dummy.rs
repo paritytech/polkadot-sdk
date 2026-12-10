@@ -23,6 +23,7 @@ pub mod pallet {
 		dispatch::{Pays, PostDispatchInfo},
 		ensure,
 		pallet_prelude::{DispatchResult, DispatchResultWithPostInfo},
+		traits::fungible::MutateHold,
 		weights::Weight,
 	};
 	use frame_system::pallet_prelude::*;
@@ -33,7 +34,24 @@ pub mod pallet {
 	pub struct Pallet<T>(_);
 
 	#[pallet::config]
-	pub trait Config: frame_system::Config + crate::Config {}
+	pub trait Config:
+		frame_system::Config + crate::Config<RuntimeHoldReason: From<HoldReason>>
+	{
+	}
+
+	/// Freezes placed by a pallet other than pallet-revive.
+	#[pallet::composite_enum]
+	pub enum FreezeReason {
+		/// A freeze on a contract account that the contract did not place.
+		Foreign,
+	}
+
+	/// Holds placed by a pallet other than pallet-revive.
+	#[pallet::composite_enum]
+	pub enum HoldReason {
+		/// A hold on a contract account that the contract did not place.
+		Foreign,
+	}
 
 	#[pallet::call]
 	impl<T: Config> Pallet<T> {
@@ -64,11 +82,40 @@ pub mod pallet {
 			Ok(())
 		}
 
+		/// Mirror one log without topics per entry of `data_lens`, with that many bytes of data,
+		/// from outside any contract frame.
+		#[pallet::call_index(4)]
+		pub fn emit_logs(
+			origin: OriginFor<T>,
+			contract: H160,
+			data_lens: Vec<u32>,
+		) -> DispatchResult {
+			ensure_signed(origin)?;
+			for data_len in data_lens {
+				crate::Pallet::<T>::emit_contract_log_outside_frame(
+					contract,
+					Default::default(),
+					vec![0u8; data_len as usize]
+						.try_into()
+						.map_err(|_| DispatchError::Other("data exceeds the LOG limit"))?,
+				);
+			}
+			Ok(())
+		}
+
 		/// Fail, so that a `batch_all` around this call rolls back what it dispatched before.
 		#[pallet::call_index(3)]
 		pub fn fail(origin: OriginFor<T>) -> DispatchResult {
 			ensure_signed(origin)?;
 			Err(DispatchError::Other("dummy failure"))
+		}
+
+		/// Put `amount` of the signer's balance on hold under [`HoldReason::Foreign`], like a
+		/// pallet that takes a deposit from the account.
+		#[pallet::call_index(5)]
+		pub fn hold_foreign(origin: OriginFor<T>, amount: crate::BalanceOf<T>) -> DispatchResult {
+			let who = ensure_signed(origin)?;
+			<T as crate::Config>::Currency::hold(&HoldReason::Foreign.into(), &who, amount)
 		}
 	}
 }

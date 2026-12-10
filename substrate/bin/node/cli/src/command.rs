@@ -82,6 +82,8 @@ impl SubstrateCli for Cli {
 /// Parse command line arguments into service configuration.
 pub fn run() -> Result<()> {
 	let cli = Cli::from_args();
+	sc_network_statement::set_dht_enabled(cli.statement_dht);
+	sc_network_statement::set_staging_enabled(cli.statement_staging_protocol);
 
 	match &cli.subcommand {
 		None => {

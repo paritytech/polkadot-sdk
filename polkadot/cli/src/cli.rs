@@ -65,18 +65,6 @@ pub struct RunCmd {
 	#[clap(flatten)]
 	pub base: sc_cli::RunCmd,
 
-	/// Force using Kusama native runtime.
-	#[arg(long = "force-kusama")]
-	pub force_kusama: bool,
-
-	/// Force using Westend native runtime.
-	#[arg(long = "force-westend")]
-	pub force_westend: bool,
-
-	/// Force using Rococo native runtime.
-	#[arg(long = "force-rococo")]
-	pub force_rococo: bool,
-
 	/// Disable the BEEFY gadget.
 	///
 	/// Currently enabled by default.
@@ -147,6 +135,7 @@ pub struct RunCmd {
 	pub disable_worker_version_check: bool,
 
 	/// How long finalized data should be kept in the availability store (in hours).
+	///
 	/// Only used for testnets. If not specified, set to 1 hour. Always set to 25 hours for live
 	/// networks.
 	#[arg(long)]
@@ -159,8 +148,7 @@ pub struct RunCmd {
 	#[arg(long, hide = true)]
 	pub collator_protocol_hold_off: Option<u64>,
 
-	/// Enable experimental collator protocol. TESTING ONLY! Don't use on production
-	/// Defaults to enabled on Kusama and disabled everywhere else. Pass `=false` to opt out.
+	/// Enable experimental collator protocol. Defaults to enabled. Pass `=false` to opt out.
 	#[arg(
 		long,
 		hide = true,
@@ -177,10 +165,17 @@ pub struct RunCmd {
 
 	/// Collator reputation persistence interval in seconds.
 	/// If not specified, defaults to 600 seconds (10 minutes).
-	/// This should be used only with experimental_collator_protocol
-	/// and only on validators.
-	#[arg(long, requires = "experimental_collator_protocol", requires = "validator")]
+	/// Requires the experimental collator protocol (enabled by default, see
+	/// `--experimental-collator-protocol`) and only applies to validators.
+	#[arg(long, requires = "validator")]
 	pub collator_reputation_persist_interval: Option<u64>,
+
+	/// Enable logging for PVFs.
+	///
+	/// When enabled, the logging host functions exposed to PVFs will be allowed to forward the
+	/// logging messages. Should only be used for debugging purposes.
+	#[arg(long)]
+	pub enable_pvf_logging: bool,
 }
 
 #[allow(missing_docs)]

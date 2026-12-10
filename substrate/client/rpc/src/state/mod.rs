@@ -29,7 +29,7 @@ use jsonrpsee::{core::async_trait, Extensions, PendingSubscriptionSink};
 use sc_client_api::{
 	Backend, BlockBackend, BlockchainEvents, ExecutorProvider, ProofProvider, StorageProvider,
 };
-use sc_rpc_api::{check_if_safe, DenyUnsafe};
+use sc_rpc_api::{check_if_safe, DenyUnsafe, MaxResponseSize};
 use sc_tracing::block::TracingExecuteBlock;
 use sp_api::{CallApiAt, Metadata, ProvideRuntimeApi};
 use sp_blockchain::{HeaderBackend, HeaderMetadata};
@@ -119,18 +119,24 @@ where
 	///
 	/// NOTE This first returned result contains the initial state of storage for all keys.
 	/// Subsequent values in the vector represent changes to the previous state (diffs).
+	///
+	/// Fails if the result doesn't fit into `max_response_size`.
 	fn query_storage(
 		&self,
 		from: Block::Hash,
 		to: Option<Block::Hash>,
 		keys: Vec<StorageKey>,
+		max_response_size: MaxResponseSize,
 	) -> Result<Vec<StorageChangeSet<Block::Hash>>, Error>;
 
 	/// Query storage entries (by key) starting at block hash given as the second parameter.
+	///
+	/// Fails if the result doesn't fit into `max_response_size`.
 	fn query_storage_at(
 		&self,
 		keys: Vec<StorageKey>,
 		at: Option<Block::Hash>,
+		max_response_size: MaxResponseSize,
 	) -> Result<Vec<StorageChangeSet<Block::Hash>>, Error>;
 
 	/// Returns proof of storage entries at a specific block's state.
@@ -162,11 +168,15 @@ where
 	fn subscribe_runtime_version(&self, pending: PendingSubscriptionSink);
 
 	/// New storage subscription
+	///
+	/// The subscription is rejected if the current values of `keys` don't fit into
+	/// `max_response_size`.
 	fn subscribe_storage(
 		&self,
 		pending: PendingSubscriptionSink,
 		keys: Option<Vec<StorageKey>>,
 		deny_unsafe: DenyUnsafe,
+		max_response_size: MaxResponseSize,
 	);
 }
 
@@ -230,9 +240,11 @@ where
 
 	fn storage_keys(
 		&self,
+		ext: &Extensions,
 		key_prefix: StorageKey,
 		block: Option<Block::Hash>,
 	) -> Result<Vec<StorageKey>, Error> {
+		check_if_safe(ext)?;
 		self.backend.storage_keys(block, key_prefix).map_err(Into::into)
 	}
 
@@ -306,15 +318,20 @@ where
 		to: Option<Block::Hash>,
 	) -> Result<Vec<StorageChangeSet<Block::Hash>>, Error> {
 		check_if_safe(ext)?;
-		self.backend.query_storage(from, to, keys).map_err(Into::into)
+		self.backend
+			.query_storage(from, to, keys, MaxResponseSize::from_extensions(ext))
+			.map_err(Into::into)
 	}
 
 	fn query_storage_at(
 		&self,
+		ext: &Extensions,
 		keys: Vec<StorageKey>,
 		at: Option<Block::Hash>,
 	) -> Result<Vec<StorageChangeSet<Block::Hash>>, Error> {
-		self.backend.query_storage_at(keys, at).map_err(Into::into)
+		self.backend
+			.query_storage_at(keys, at, MaxResponseSize::from_extensions(ext))
+			.map_err(Into::into)
 	}
 
 	fn read_proof(
@@ -369,7 +386,12 @@ where
 			.get::<DenyUnsafe>()
 			.cloned()
 			.expect("DenyUnsafe extension is always set by the substrate rpc server; qed");
-		self.backend.subscribe_storage(pending, keys, deny_unsafe)
+		self.backend.subscribe_storage(
+			pending,
+			keys,
+			deny_unsafe,
+			MaxResponseSize::from_extensions(ext),
+		)
 	}
 }
 
@@ -415,11 +437,14 @@ where
 	) -> Result<Option<StorageData>, Error>;
 
 	/// Returns child storage entries at a specific block's state.
+	///
+	/// Fails if the result doesn't fit into `max_response_size`.
 	fn storage_entries(
 		&self,
 		block: Option<Block::Hash>,
 		storage_key: PrefixedStorageKey,
 		keys: Vec<StorageKey>,
+		max_response_size: MaxResponseSize,
 	) -> Result<Vec<Option<StorageData>>, Error>;
 
 	/// Returns the hash of a child storage entry at a block's state.
@@ -453,10 +478,12 @@ where
 {
 	fn storage_keys(
 		&self,
+		ext: &Extensions,
 		storage_key: PrefixedStorageKey,
 		key_prefix: StorageKey,
 		block: Option<Block::Hash>,
 	) -> Result<Vec<StorageKey>, Error> {
+		check_if_safe(ext)?;
 		self.backend.storage_keys(block, storage_key, key_prefix).map_err(Into::into)
 	}
 
@@ -484,11 +511,14 @@ where
 
 	fn storage_entries(
 		&self,
+		ext: &Extensions,
 		storage_key: PrefixedStorageKey,
 		keys: Vec<StorageKey>,
 		block: Option<Block::Hash>,
 	) -> Result<Vec<Option<StorageData>>, Error> {
-		self.backend.storage_entries(block, storage_key, keys).map_err(Into::into)
+		self.backend
+			.storage_entries(block, storage_key, keys, MaxResponseSize::from_extensions(ext))
+			.map_err(Into::into)
 	}
 
 	fn storage_hash(
