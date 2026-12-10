@@ -66,15 +66,6 @@ pub struct FeesMode {
 	pub jit_withdraw: bool,
 }
 
-/// Where the surplus is refunded.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum RefundPoint {
-	/// The `RefundSurplus` instruction, which the message was weighed for.
-	Instruction,
-	/// The end of the message, which was not weighed for the refund and is charged `charge`.
-	End { charge: Weight },
-}
-
 environmental::environmental!(recursion_count: u8);
 
 /// The XCM executor.
@@ -413,11 +404,10 @@ impl<Config: config::Config> XcmExecutor<Config> {
 	/// This includes refunding surplus weight, trapping extra holding funds, and returning any
 	/// errors during execution.
 	pub fn post_process(mut self, xcm_weight: Weight) -> Outcome {
-		// We silently drop any error from our attempt to refund the surplus as it's a charitable
-		// thing so best-effort is all we will do. The message was not weighed for this refund, so
-		// it is charged the weight of a `RefundSurplus`.
-		let charge = Config::Weigher::instr_weight(&mut RefundSurplus).unwrap_or_default();
-		let _ = self.refund_surplus(RefundPoint::End { charge });
+		// Refund the surplus the message did not ask for itself. The work is paid for by the
+		// `BuyExecution` or `PayFees` of the message, whose weights include that of a
+		// `RefundSurplus`.
+		self.refund_surplus();
 		drop(self.trader);
 
 		let mut weight_used = xcm_weight.saturating_sub(self.total_surplus);
@@ -572,58 +562,35 @@ impl<Config: config::Config> XcmExecutor<Config> {
 		new_fungibles.count() + self.fees.non_fungible.len()
 	}
 
-	/// Refund any unused weight.
+	/// Refund any unused weight and move it, with any leftover `fees`, into holding.
 	///
-	/// At the end of the message, `charge` is kept out of the refund and counted as used whenever
-	/// a trader that was paid is asked for the refund, even if it then refunds nothing: it may have
-	/// done the work regardless, e.g. a swap that failed. The refund is skipped when the surplus
-	/// doesn't cover `charge` in every weight dimension.
-	fn refund_surplus(&mut self, point: RefundPoint) -> Result<(), XcmError> {
-		let current_surplus = self.total_surplus.saturating_sub(self.total_refunded);
-		let charge = match point {
-			RefundPoint::Instruction => Weight::zero(),
-			RefundPoint::End { charge } => charge,
-		};
-		let refundable = if charge.all_lte(current_surplus) {
-			current_surplus.saturating_sub(charge)
-		} else {
-			Weight::zero()
-		};
+	/// When holding has no room for them, they stay in `fees` and are trapped on their own at the
+	/// end of the message, still claimable. This never fails, and a `RefundSurplus` in a message
+	/// with holding at capacity does not put the refund in holding for the instructions after it.
+	///
+	/// That is a deliberate trade-off. Holding only gets that full when a message fills it on
+	/// purpose, so honest users never get here and the sender is the only one who could lose out.
+	/// A single code path is worth more than being exhaustively fair to such a message: failing the
+	/// instruction, or guessing up front whether the trader's refund would fit, would need separate
+	/// handling mid-message and at the end of the message.
+	fn refund_surplus(&mut self) {
+		let refundable = self.total_surplus.saturating_sub(self.total_refunded);
 		tracing::trace!(
 			target: "xcm::refund_surplus",
 			total_surplus = ?self.total_surplus,
 			total_refunded = ?self.total_refunded,
-			?current_surplus,
 			?refundable,
 			"Refunding surplus",
 		);
-		// A trader that was never paid has nothing to refund.
-		let trader_paid = self.already_paid_fees || self.asset_used_in_buy_execution.is_some();
-		// Mid-message, holding at capacity might not take the refund or the leftover `fees`, and a
-		// refund would then have to be bought back or trapped, so both are left to the end of the
-		// message.
-		if point == RefundPoint::Instruction {
-			// The refund asset is only known once the trader is asked, so it is counted as new to
-			// holding.
-			let refund_len = usize::from(trader_paid && refundable.any_gt(Weight::zero()));
-			self.ensure_can_subsume_assets(refund_len + self.fees_new_to_holding())?;
-		}
 		if refundable.any_gt(Weight::zero()) {
-			let refund = self.trader.refund_weight(refundable, &self.context);
-			// The work of a paid trader is charged whether or not it refunds anything.
-			if refund.is_some() || trader_paid {
-				self.total_surplus.saturating_reduce(charge);
-			}
-			if let Some(refund) = refund {
+			if let Some(refund) = self.trader.refund_weight(refundable, &self.context) {
 				self.total_refunded.saturating_accrue(refundable);
 				self.fees.subsume_assets(refund);
 			}
 		}
-		// Merge the refund and any leftover `fees` with `holding`. At the end of the message,
-		// holding at capacity leaves them in `fees`, which is then trapped on its own.
-		let holding_has_room = point == RefundPoint::Instruction ||
-			self.ensure_can_subsume_assets(self.fees_new_to_holding()).is_ok();
-		if holding_has_room && !self.fees.is_empty() {
+		if !self.fees.is_empty() &&
+			self.ensure_can_subsume_assets(self.fees_new_to_holding()).is_ok()
+		{
 			let leftover_fees = self.fees.saturating_take(Wild(All));
 			tracing::trace!(
 				target: "xcm::refund_surplus",
@@ -635,7 +602,6 @@ impl<Config: config::Config> XcmExecutor<Config> {
 			target: "xcm::refund_surplus",
 			total_refunded = ?self.total_refunded,
 		);
-		Ok(())
 	}
 
 	/// Takes `fees` from holding or fees registers.
@@ -1584,7 +1550,10 @@ impl<Config: config::Config> XcmExecutor<Config> {
 					},
 				)
 			},
-			RefundSurplus => self.refund_surplus(RefundPoint::Instruction),
+			RefundSurplus => {
+				self.refund_surplus();
+				Ok(())
+			},
 			SetErrorHandler(mut handler) => {
 				let handler_weight = Config::Weigher::weight(&mut handler, Weight::MAX)
 					.map_err(|error| {

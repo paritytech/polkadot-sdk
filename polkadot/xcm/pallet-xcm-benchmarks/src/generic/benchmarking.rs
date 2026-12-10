@@ -128,12 +128,17 @@ mod benchmarks {
 		// fee asset and weight
 		let (fee_asset, weight_limit) = T::worst_case_for_trader()?;
 
-		let instruction = Instruction::<XcmCallOf<T>>::BuyExecution {
-			fees: fee_asset,
-			weight_limit: weight_limit.into(),
-		};
+		// The weight bought is all surplus, so that the refund below has work to do.
+		if let Limited(weight) = weight_limit {
+			executor.set_total_surplus(weight);
+		}
 
-		let xcm = Xcm(vec![instruction]);
+		let instruction =
+			Instruction::<XcmCallOf<T>>::BuyExecution { fees: fee_asset, weight_limit };
+
+		// A paid message is refunded its surplus when it ends, which is not weighed on its own, so
+		// the weight of `BuyExecution` includes that of a `RefundSurplus`.
+		let xcm = Xcm(vec![instruction, RefundSurplus]);
 		#[block]
 		{
 			executor.bench_process(xcm)?;
@@ -149,13 +154,18 @@ mod benchmarks {
 		let mut executor = new_executor::<T>(Default::default());
 		executor.set_holding(holding);
 		// Set some weight to be paid for.
-		executor.set_message_weight(Weight::from_parts(100_000_000, 100_000));
+		let message_weight = Weight::from_parts(100_000_000, 100_000);
+		executor.set_message_weight(message_weight);
+		// The weight bought is all surplus, so that the refund below has work to do.
+		executor.set_total_surplus(message_weight);
 
 		let (fee_asset, _): (Asset, WeightLimit) = T::worst_case_for_trader().unwrap();
 
 		let instruction = Instruction::<XcmCallOf<T>>::PayFees { asset: fee_asset };
 
-		let xcm = Xcm(vec![instruction]);
+		// A paid message is refunded its surplus when it ends, which is not weighed on its own, so
+		// the weight of `PayFees` includes that of a `RefundSurplus`.
+		let xcm = Xcm(vec![instruction, RefundSurplus]);
 		#[block]
 		{
 			executor.bench_process(xcm)?;

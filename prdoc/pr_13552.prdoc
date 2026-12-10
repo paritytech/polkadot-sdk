@@ -1,19 +1,24 @@
-title: 'xcm-executor: charge for the end-of-message refund and stop buying back refunds'
+title: 'xcm-executor: pay for the end-of-message refund and stop buying back refunds'
 doc:
 - audience: Runtime Dev
   description: |-
-    The executor refunds unused weight at the end of every message, and this work was free. It
-    now costs the weight of one `RefundSurplus`, taken out of the refund. If the unused weight
-    does not cover that cost, no refund is made.
+    The executor refunds unused weight at the end of every paid message, and this work was free.
+    The benchmarked weights of `BuyExecution` and `PayFees` now include the weight of one
+    `RefundSurplus`, so every message that pays for execution also pays for that refund.
+    Runtimes get this when they regenerate their XCM weights.
 
-    `RefundSurplus` now fails with `HoldingWouldOverflow` when holding has no room for the refund
-    and the leftover fees. Both are then left to the end of the message, where they join holding
-    if it has room, or are trapped on their own if it doesn't, so they can always be claimed.
-    Before, the refund was sold back to the trader or lost, and the leftover fees were lost.
+    A refund is no longer sold back to the trader when holding has no room for it. The refund
+    and the leftover fees then stay in the fees register and are trapped on their own at the end
+    of the message, so they can always be claimed. A `RefundSurplus` in such a message succeeds
+    without adding the refund to holding. Holding only gets that full when a message fills it on
+    purpose, so this keeps the code simple and does not try to do more for that case. Before,
+    the refund was sold back to the trader or lost, and the leftover fees were lost.
 - audience: Runtime User
   description: |-
-    The refund of unused weight at the end of a message is smaller by the cost of one
-    `RefundSurplus`. If the unused weight does not cover that cost, there is no refund.
+    `BuyExecution` and `PayFees` cost slightly more, as they now also pay for the refund of
+    unused weight at the end of the message.
 crates:
 - name: staging-xcm-executor
+  bump: patch
+- name: pallet-xcm-benchmarks
   bump: patch
