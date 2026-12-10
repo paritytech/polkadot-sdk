@@ -243,7 +243,10 @@ pub struct WeightMeter<T: Config> {
 	/// of resources. This weight limit needs to be adapted whenever the metering runs in ethereum
 	/// mode and there is a charge on the deposit meter.
 	effective_weight_limit: Weight,
-	/// Amount of weight already consumed. Must be < `weight_limit`.
+	/// Amount of weight already consumed.
+	///
+	/// It never exceeds `weight_limit`. It can exceed `effective_weight_limit` after a nested
+	/// frame that failed was absorbed.
 	weight_consumed: Weight,
 	/// Due to `adjust_weight` and `nested` the `weight_consumed` can temporarily peak above its
 	/// final value.
@@ -368,13 +371,18 @@ impl<T: Config> WeightMeter<T> {
 	///
 	/// The executor can leave its gas negative when it charges more than is left. All of the
 	/// gas it was given is then consumed and `OutOfGas` is returned.
+	///
+	/// The weight consumed before the executor ran is never lowered. It can be above the
+	/// effective weight limit already: a nested frame that fails keeps the weight it consumed, but
+	/// not the storage deposit refunds that paid for it.
 	pub fn sync_from_executor(&mut self, engine_fuel: polkavm::Gas) -> Result<(), DispatchError> {
 		let fuel_left = u64::try_from(engine_fuel).ok();
 		let weight_consumed = self.engine_meter.set_fuel(fuel_left.unwrap_or(0));
+		let weight_consumed_before = self.weight_consumed;
 
 		self.weight_consumed.saturating_accrue(weight_consumed);
 		if self.weight_consumed.any_gt(self.effective_weight_limit) {
-			self.weight_consumed = self.effective_weight_limit;
+			self.weight_consumed = self.effective_weight_limit.max(weight_consumed_before);
 			return Err(<Error<T>>::OutOfGas.into());
 		}
 
@@ -414,8 +422,11 @@ impl<T: Config> WeightMeter<T> {
 		self.weight_consumed
 	}
 
+	/// Consumes all the weight that is left.
+	///
+	/// Like [`Self::sync_from_executor`], it never lowers the weight consumed.
 	pub fn consume_all(&mut self) {
-		self.weight_consumed = self.effective_weight_limit;
+		self.weight_consumed = self.effective_weight_limit.max(self.weight_consumed);
 	}
 
 	/// Returns how much weight left from the initial budget.
