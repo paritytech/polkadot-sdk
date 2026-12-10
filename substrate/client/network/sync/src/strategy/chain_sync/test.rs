@@ -1725,7 +1725,7 @@ fn new_test_sync(client: Arc<TestClient>) -> ChainSync<Block, TestClient> {
 
 /// A client without genesis state that knows `header` but holds no state for it, as a node that
 /// fast-syncs does: the header is imported without execution.
-fn client_knowing_header_only(header: &Header) -> Arc<TestClient> {
+pub(crate) fn client_knowing_header_only(header: &Header) -> Arc<TestClient> {
 	let client = Arc::new(TestClientBuilder::new().set_no_genesis().build());
 	let mut params = BlockImportParams::new(BlockOrigin::NetworkInitialSync, header.clone());
 	params.state_action = StateAction::Skip;
@@ -1957,6 +1957,57 @@ fn failed_import_abandons_a_state_sync_completed_earlier() {
 	assert!(matches!(state_sync.wait_for_begin(), Some(ImportResult::Continue)));
 	let recorded = client.resumable_partial_state().unwrap().expect("recorded again");
 	assert!(!recorded.complete && recorded.cursor.is_empty());
+}
+
+/// Peers may no longer serve a target resumed from an earlier run. Once
+/// `STALE_TARGET_FAILED_REQUESTS` state requests in a row fail, its download is abandoned. An
+/// accepted chunk starts the count over, and a target this run started is kept.
+#[test]
+fn resumed_state_sync_is_abandoned_after_failed_requests() {
+	let remote = TestClientBuilder::new().build();
+	let header = build_block(&remote, None, true).header().clone();
+	// A fast sync at `header`, whose state sync an earlier run recorded or not.
+	let syncing = |resumed: bool| {
+		let client = client_knowing_header_only(&header);
+		if resumed {
+			let target =
+				PartialStateTarget { header: header.clone(), body: None, justifications: None };
+			begin_and_wait(&*client, target).unwrap();
+		}
+		let mut sync = new_test_sync_with_mode(client.clone(), ChainSyncMode::LightState);
+		for _ in 0..2 * STALE_TARGET_FAILED_REQUESTS {
+			sync.add_peer(PeerId::random(), header.hash(), 1);
+		}
+		sync.attempt_state_sync(header.hash(), 1);
+		sync.state_sync.as_mut().expect("the state sync started").wait_for_begin();
+		(client, sync)
+	};
+	// The engine reports the failed request, then disconnects its peer.
+	let fail_requests = |sync: &mut ChainSync<Block, TestClient>, count| {
+		for _ in 0..count {
+			let (peer, _) = sync.state_request().expect("a peer is asked");
+			sync.on_request_failed(&peer, ChainSync::<Block, TestClient>::STRATEGY_KEY);
+			sync.remove_peer(&peer);
+		}
+	};
+
+	let (client, mut sync) = syncing(false);
+	fail_requests(&mut sync, STALE_TARGET_FAILED_REQUESTS);
+	assert!(sync.state_sync.is_some(), "a target of this run is kept");
+	assert!(client.resumable_partial_state().unwrap().is_some(), "still recorded");
+
+	let (client, mut sync) = syncing(true);
+	fail_requests(&mut sync, STALE_TARGET_FAILED_REQUESTS - 1);
+	let (peer, _) = sync.state_request().expect("a peer is asked");
+	let (proof, _) = remote.read_proof_collection(header.hash(), &[], 1).unwrap();
+	let chunk = StateResponse { entries: vec![], proof: proof.encode() }.encode_to_vec();
+	assert!(sync.on_state_data(&peer, &chunk).is_ok());
+	fail_requests(&mut sync, STALE_TARGET_FAILED_REQUESTS - 1);
+	assert!(sync.state_sync.is_some(), "the accepted chunk started the count over");
+
+	fail_requests(&mut sync, 1);
+	assert!(sync.state_sync.is_none(), "the state sync is dropped");
+	assert!(client.resumable_partial_state().unwrap().is_none(), "abandoned");
 }
 
 /// Replacing a block download must let another peer retry it before ancestry search finishes.

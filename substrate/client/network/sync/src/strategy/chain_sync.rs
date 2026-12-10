@@ -36,7 +36,10 @@ use crate::{
 	service::network::NetworkServiceHandle,
 	strategy::{
 		disconnected_peers::DisconnectedPeers,
-		state_sync::{ImportResult, StateSync, StateSyncProvider, STALE_TARGET_DISTANCE},
+		state_sync::{
+			ImportResult, StateSync, StateSyncProvider, STALE_TARGET_DISTANCE,
+			STALE_TARGET_FAILED_REQUESTS,
+		},
 		warp::{WarpSyncPhase, WarpSyncProgress},
 		StrategyKey, SyncingAction, SyncingStrategy,
 	},
@@ -75,7 +78,7 @@ use std::{
 };
 
 #[cfg(test)]
-mod test;
+pub(crate) mod test;
 
 /// Maximum blocks to store in the import queue.
 const MAX_IMPORTING_BLOCKS: usize = 2048;
@@ -469,6 +472,9 @@ pub struct ChainSync<B: BlockT, Client> {
 	state_sync: Option<StateSync<B, Client>>,
 	/// An earlier run wrote every chunk of `state_sync`, and this one only imports its target.
 	state_sync_resumed_complete: bool,
+	/// State requests that failed since the last accepted chunk. Counted only for a target
+	/// resumed from an earlier run, which peers may no longer serve: `None` otherwise.
+	state_sync_failed_requests: Option<u32>,
 	/// Enable importing existing blocks. This is used after the state download to
 	/// catch up to the latest state while re-importing blocks.
 	import_existing: bool,
@@ -817,6 +823,50 @@ where
 		}
 	}
 
+	fn on_request_failed(&mut self, peer_id: &PeerId, _key: StrategyKey) {
+		// Only the state requests of a target resumed from an earlier run are handled. Every other
+		// request is released when its peer is removed.
+		let (Some(sync), Some(failed)) = (&self.state_sync, &mut self.state_sync_failed_requests)
+		else {
+			return;
+		};
+		let Some(peer) = self.peers.get_mut(peer_id) else { return };
+		if peer.state != PeerSyncState::DownloadingState {
+			return;
+		}
+		// A reserved peer stays connected: it would stay in `DownloadingState`, and no other state
+		// request would go out.
+		peer.state = PeerSyncState::Available;
+		if let Some(bad_peer) = self.disconnected_peers.on_disconnect_during_request(*peer_id) {
+			self.actions.push(SyncingAction::DropPeer(bad_peer));
+		}
+		self.allowed_requests.set_all();
+
+		// Peers may no longer serve the target, and no finalized block replaces it while block
+		// requests wait for the state sync. After enough failures in a row the download is
+		// abandoned, and the next finalized block starts a new state sync.
+		*failed += 1;
+		if *failed < STALE_TARGET_FAILED_REQUESTS {
+			return;
+		}
+		let target = sync.target_number();
+		// The record goes first, so no later start resumes this target. If that fails, the state
+		// sync goes on and the next failed request tries again.
+		if let Err(e) = self.client.abandon_partial_state() {
+			warn!(
+				target: LOG_TARGET,
+				"Failed to abandon the state sync of #{target}, it goes on: {e}",
+			);
+			return;
+		}
+		info!(
+			target: LOG_TARGET,
+			"The resumed state sync of #{target} is too old for the peers to serve. The next \
+			 finalized block starts a new state sync.",
+		);
+		self.state_sync = None;
+	}
+
 	fn on_blocks_processed(
 		&mut self,
 		imported: usize,
@@ -1157,6 +1207,7 @@ where
 			downloaded_blocks: 0,
 			state_sync: None,
 			state_sync_resumed_complete: false,
+			state_sync_failed_requests: None,
 			import_existing: false,
 			block_downloader,
 			gap_sync_body_policy,
@@ -2350,7 +2401,13 @@ where
 				self.queue_target_import(block);
 				Ok(())
 			},
-			ImportResult::Continue => Ok(()),
+			ImportResult::Continue => {
+				// Only an accepted chunk shows that a peer still has the state.
+				if let Some(failed) = &mut self.state_sync_failed_requests {
+					*failed = 0;
+				}
+				Ok(())
+			},
 			ImportResult::Abort => {
 				self.abort_state_sync();
 				Ok(())
@@ -2446,23 +2503,26 @@ where
 						!stale
 					});
 					match resumable {
-						Some(resumable) => StateSync::resume(self.client.clone(), resumable),
+						Some(resumable) => {
+							(true, StateSync::resume(self.client.clone(), resumable))
+						},
 						// Recording the target removes an older download first.
 						None => {
 							log::debug!(
 								target: LOG_TARGET,
 								"Starting state sync for #{finalized_number} ({finalized_hash})",
 							);
-							StateSync::new(self.client.clone(), header, None, None)
+							(false, StateSync::new(self.client.clone(), header, None, None))
 						},
 					}
 				});
 				match state_sync {
-					Ok(mut state_sync) => {
+					Ok((resumed, mut state_sync)) => {
 						// Every chunk was written before the restart, so only the import is left.
 						// Queue it and wait for it like for the import of a final chunk.
 						let target_import = state_sync.take_target_import();
 						self.state_sync_resumed_complete = target_import.is_some();
+						self.state_sync_failed_requests = resumed.then_some(0);
 						if let Some(block) = target_import {
 							self.queue_target_import(block);
 						}

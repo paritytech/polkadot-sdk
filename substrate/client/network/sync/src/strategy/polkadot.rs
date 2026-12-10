@@ -250,10 +250,14 @@ where
 	}
 
 	fn on_request_failed(&mut self, peer_id: &PeerId, key: StrategyKey) {
-		// `WarpSync` and `ChainSync` only learn of it when the peer is disconnected.
+		// `WarpSync` only learns of it when the peer is disconnected.
 		if key == StateStrategy::<B>::STRATEGY_KEY {
 			if let Some(state) = &mut self.state {
 				state.on_request_failed(peer_id);
+			}
+		} else if key == ChainSync::<B, Client>::STRATEGY_KEY {
+			if let Some(chain_sync) = &mut self.chain_sync {
+				chain_sync.on_request_failed(peer_id, key);
 			}
 		}
 	}
@@ -626,7 +630,8 @@ mod test {
 		mock::MockBlockDownloader,
 		service::network::NetworkServiceProvider,
 		strategy::{
-			chain_sync::GapSyncBodyPolicy, state_sync::begin_and_wait,
+			chain_sync::{test::client_knowing_header_only, GapSyncBodyPolicy},
+			state_sync::begin_and_wait,
 			warp::test::MockWarpSyncProvider,
 		},
 	};
@@ -746,6 +751,44 @@ mod test {
 		strategy.actions(&network_handle).unwrap();
 		assert!(strategy.warp.is_some() && strategy.state.is_none(), "no peer serves it");
 		assert!(strategy.client.resumable_partial_state().unwrap().is_none(), "abandoned");
+	}
+
+	/// A failed request reaches `ChainSync` as well. Fast sync counts the failed state requests of
+	/// a target it resumed, and abandons the target once peers no longer serve it.
+	#[test]
+	fn fast_mode_abandons_a_resumed_target_that_peers_no_longer_serve() {
+		let network_provider = NetworkServiceProvider::new();
+		let network_handle = network_provider.handle();
+		let target = header(1);
+		let client = client_knowing_header_only(&target);
+		begin_and_wait(
+			&*client,
+			PartialStateTarget { header: target.clone(), body: None, justifications: None },
+		)
+		.unwrap();
+		let config =
+			PolkadotSyncingStrategyConfig { mode: SyncMode::LightState, ..warp_mode_config() };
+		let mut strategy =
+			PolkadotSyncingStrategy::new(config, client.clone(), None, None).unwrap();
+		for _ in 0..STALE_TARGET_FAILED_REQUESTS {
+			strategy.add_peer(PeerId::random(), target.hash(), 1);
+		}
+		// The finalized block starts the state sync, which resumes the recorded target.
+		strategy.on_block_finalized(&target.hash(), 1);
+
+		for _ in 0..STALE_TARGET_FAILED_REQUESTS {
+			assert!(client.resumable_partial_state().unwrap().is_some(), "still asking");
+			let actions = strategy.actions(&network_handle).unwrap();
+			let (peer_id, key) = actions
+				.iter()
+				.find_map(|action| match action {
+					SyncingAction::StartRequest { peer_id, key, .. } => Some((*peer_id, *key)),
+					_ => None,
+				})
+				.expect("a peer is asked for the state");
+			strategy.on_request_failed(&peer_id, key);
+		}
+		assert!(client.resumable_partial_state().unwrap().is_none(), "abandoned");
 	}
 
 	/// A state sync that fails is an error, which stops the node: there is no state for a block
