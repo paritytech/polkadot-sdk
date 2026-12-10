@@ -20,7 +20,8 @@ but only run when explicitly requested with `--ignored`.
 
 ## Chain-spec provenance
 
-The bulletin runtime is **not** in `polkadot-sdk`. The parachain chain-spec is referenced by URL
+The test does not build the bulletin runtime from this repository
+(`cumulus/parachains/runtimes/bulletin/bulletin-westend`). The parachain chain-spec is referenced by URL
 (`common.rs::CHAIN_SPEC_BULLETIN`) from smoldot's checked-in copy,
 `paritytech/smoldot:e2e-tests/chain-specs/bulletin-westend-local-spec.json`, pinned to a commit.
 That file is itself generated upstream by
