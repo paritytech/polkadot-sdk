@@ -20,13 +20,16 @@
 #![cfg(feature = "runtime-benchmarks")]
 use crate::{
 	Pallet as Contracts,
-	access_list::{AccessEntry, AccessList, MAX_ACCESS_LIST_ENTRIES, StorageOp, Warmth},
+	access_list::{
+		Access, AccessEntry, AccessList, CallItems, CodeLoadItems, InstantiateItems, KeyFamily,
+		MAX_ACCESS_LIST_ENTRIES, StorageOp, TransferItems, Warmth,
+	},
 	call_builder::{CallSetup, Contract, VmBinaryModule, caller_funding, default_deposit_limit},
 	evm::{
 		TransactionLegacyUnsigned, TransactionSigned, TransactionUnsigned,
 		block_hash::EthereumBlockBuilder, block_storage,
 	},
-	exec::{Ext, Key, Origin as ExecOrigin, PrecompileExt},
+	exec::{BuiltinPrecompileExt, Ext, Key, Origin as ExecOrigin, PrecompileExt, Stack},
 	limits::{self, CALLDATA_BYTES, EVM_MEMORY_BYTES, EVM_STACK_LIMIT},
 	precompiles::{
 		self, BenchmarkStorage, BenchmarkSystem, BuiltinPrecompile,
@@ -121,16 +124,55 @@ fn whitelisted_pallet_account<T: Config>() -> T::AccountId {
 	pallet_account
 }
 
-/// Asserts that `account` is not whitelisted, so the benchmark measures its storage accesses.
+/// Whitelists every entry of the access.
+fn whitelist_access<T: Config>(access: impl Access) {
+	access.expand(|entry, _op| {
+		if let Some(key) = entry.storage_key::<T>() {
+			frame_benchmarking::benchmarking::add_to_whitelist(key.into());
+		}
+		Warmth::new_cold_non_revertible()
+	});
+}
+
+/// Returns whether the benchmark whitelist holds `key`.
 ///
 /// Effective only in benchmark runs (e.g. `frame-omni-bencher`): the externalities backend used
 /// by `cargo test` does not track the whitelist.
+fn is_whitelisted(key: &[u8]) -> bool {
+	frame_benchmarking::benchmarking::get_whitelist()
+		.iter()
+		.any(|tracked| tracked.child_trie_key.is_none() && tracked.key == key)
+}
+
+/// Asserts that `account` is not whitelisted, so the benchmark measures its storage accesses.
 fn assert_account_not_whitelisted<T: Config>(account: &T::AccountId) {
 	let key = frame_system::Account::<T>::hashed_key_for(account);
-	let whitelisted = frame_benchmarking::benchmarking::get_whitelist()
-		.iter()
-		.any(|tracked| tracked.child_trie_key.is_none() && tracked.key == key);
+	let whitelisted = is_whitelisted(&key);
 	assert!(!whitelisted, "the account is whitelisted, so the benchmark does not measure it");
+}
+
+/// Asserts that no entry of the access is whitelisted, except those listed in `except`.
+fn assert_access_items_not_whitelisted<T: Config>(access: impl Access, except: &[AccessEntry]) {
+	access.expand(|entry, _op| {
+		let whitelisted = entry.storage_key::<T>().is_some_and(|key| is_whitelisted(&key));
+		assert!(
+			!whitelisted || except.contains(&entry),
+			"{entry:?} is whitelisted, so the benchmark does not measure its read",
+		);
+		Warmth::new_cold_non_revertible()
+	});
+}
+
+/// Asserts that the bench measures every entry marked hot before the transaction's first call
+/// runs.
+fn assert_first_call_items_not_whitelisted<T: Config>(contract: &Contract<T>, dust: bool) {
+	let caller = T::AddressMapper::to_address(&contract.caller);
+	assert_access_items_not_whitelisted::<T>(CallItems::new(contract.address, false), &[]);
+	// Every signed transaction already reads and writes the signer's account, for nonce and fee.
+	assert_access_items_not_whitelisted::<T>(
+		TransferItems { from: caller, to: contract.address, dust },
+		&[AccessEntry::Account { address: caller }],
+	);
 }
 
 /// Delegate `address` to `target` (EIP-7702) without going through signature recovery.
@@ -142,6 +184,16 @@ fn delegated_eoa<T: Config>(address: H160, target: H160) -> Result<T::AccountId,
 	AccountInfo::<T>::set_delegation(&address, Some(target), &account_id)
 		.map_err(|_| "set_delegation failed")?;
 	Ok(account_id)
+}
+
+/// Delegates an account, so the chained-delegation check refuses it, and builds an unlimited meter.
+fn chained_delegation_setup<T: Config>() -> Result<(H160, TransactionMeter<T>), BenchmarkError> {
+	let contract = Contract::<T>::with_index(1, VmBinaryModule::dummy(), vec![])?;
+	let address = H160([0x42; 20]);
+	delegated_eoa::<T>(address, contract.address)?;
+	let meter = TransactionMeter::<T>::new_from_limits(Weight::MAX, BalanceOf::<T>::max_value())
+		.map_err(|_| BenchmarkError::Stop("could not build the meter"))?;
+	Ok((address, meter))
 }
 
 /// Queues `contract` for deletion as a terminated contract that left dust on its account.
@@ -609,12 +661,17 @@ mod benchmarks {
 	use super::*;
 
 	/// The base weight consumed on processing contracts deletion queue.
+	///
+	/// Includes the check that the pallet's storage is migrated, which reads the migration cursor
+	/// and the on-chain storage version.
 	#[benchmark(pov_mode = Measured)]
 	fn deletion_queue_batch() {
 		#[block]
 		{
 			ContractInfo::<T>::process_deletion_queue_batch(&mut WeightMeter::new())
 		}
+
+		assert!(Pallet::<T>::ensure_storage_migrated().is_ok(), "the check passed");
 	}
 
 	// Benchmark for processing N EIP-7702 authorizations with empty accounts
@@ -859,6 +916,111 @@ mod benchmarks {
 		Ok(())
 	}
 
+	/// Shared setup of the hot call benches: deploys `$module` as the callee,
+	/// makes it hot (access list warmed, keys whitelisted), and binds
+	/// `$do_call` to a call that forwards value when `$t` is 1 and dust when `$d` is 1 (or, with
+	/// the `delegate` prefix, to a delegate call, which cannot transfer).
+	macro_rules! hot_call_setup {
+		($do_call:ident, $module:expr) => {
+			hot_call_setup!($do_call, _transferred, $module, 0, 0);
+		};
+		($do_call:ident, $assert_transferred:ident, $module:expr, $t:expr, $d:expr) => {
+			hot_call_setup!(@setup runtime, memory, callee_len, deposit_len,
+				$assert_transferred, $module, false, $t, $d);
+			let mut $do_call = || {
+				runtime.bench_call(
+					memory.as_mut_slice(),
+					pack_hi_lo(CallFlags::CLONE_INPUT.bits(), 0),     // flags + callee_ptr
+					u64::MAX,                                         // ref_time_limit
+					u64::MAX,                                         // proof_size_limit
+					pack_hi_lo(callee_len, callee_len + deposit_len), // deposit_ptr + value_ptr
+					pack_hi_lo(0, 0),                                 // input len + input ptr
+					pack_hi_lo(0, SENTINEL),                          // output ptrs (skipped)
+				)
+			};
+		};
+		(delegate $do_call:ident, $module:expr) => {
+			hot_call_setup!(@setup runtime, memory, callee_len, _deposit_len,
+				_transferred, $module, true, 0, 0);
+			let mut $do_call = || {
+				runtime.bench_delegate_call(
+					memory.as_mut_slice(),
+					pack_hi_lo(0, 0),        // flags + address_ptr
+					u64::MAX,                // ref_time_limit
+					u64::MAX,                // proof_size_limit
+					callee_len,              // deposit_ptr
+					pack_hi_lo(0, 0),        // input len + input ptr
+					pack_hi_lo(0, SENTINEL), // output ptrs (skipped)
+				)
+			};
+		};
+		(@setup $runtime:ident, $memory:ident, $callee_len:ident, $deposit_len:ident,
+			$assert_transferred:ident, $module:expr, $delegate:expr, $t:expr, $d:expr) => {
+			let callee_contract = Contract::<T>::with_index(1, $module, vec![])?;
+			let code_hash = callee_contract.info()?.code_hash;
+			// Delegated callee, the same worst case the cold benches measure. See `call_setup!`.
+			let callee_addr = H160([0x42; 20]);
+			let callee = delegated_eoa::<T>(callee_addr, callee_contract.address)?;
+			// A fresh EOA would make the origin pay its ED, leaving nothing to burn into dust.
+			T::Currency::set_balance(&callee, Pallet::<T>::min_balance());
+
+			let callee_bytes = callee.encode();
+			let $callee_len = callee_bytes.len() as u32;
+
+			// Same transfer as `seal_call_transfer_to_existing`, so both take the same branches.
+			let native: BalanceOf<T> = (1_000_000u32 * $t).into();
+			let dust = 100u32 * $d;
+			if dust != 0 {
+				set_dust_so_transfer_mints::<T>(&callee_addr, dust);
+			}
+			let value = BalanceWithDust::new_unchecked::<T>(native, dust);
+			let evm_value = Pallet::<T>::convert_native_to_evm(value);
+			let value_bytes = evm_value.encode();
+
+			let deposit: BalanceOf<T> = (u32::MAX - 100).into();
+			let deposit_bytes = Into::<U256>::into(deposit).encode();
+			let $deposit_len = deposit_bytes.len() as u32;
+
+			let mut setup = CallSetup::<T>::default();
+			setup.set_storage_deposit_limit(deposit);
+			setup.set_origin(ExecOrigin::from_account_id(setup.contract().account_id.clone()));
+			setup.set_balance(native + 1u32.into() + Pallet::<T>::min_balance());
+
+			let transfer = (!value.is_zero()).then(|| TransferItems {
+				from: setup.contract().address,
+				to: callee_addr,
+				dust: dust != 0,
+			});
+
+			let call_items = CallItems::new(callee_addr, $delegate);
+			whitelist_access::<T>(call_items);
+			let code_items = CodeLoadItems::new(code_hash);
+			whitelist_access::<T>(code_items);
+			if let Some(transfer) = transfer {
+				whitelist_access::<T>(transfer);
+			}
+
+			let (mut ext, _) = setup.ext();
+			ext.warm(call_items);
+			ext.warm(code_items);
+			if let Some(transfer) = transfer {
+				ext.warm(transfer);
+			}
+			let mut $runtime = pvm::Runtime::<_, [u8]>::new(&mut ext, vec![]);
+			let mut $memory = memory!(callee_bytes, deposit_bytes, value_bytes,);
+
+			let before = Pallet::<T>::evm_balance(&callee_addr);
+			let $assert_transferred = || {
+				assert!(!evm_value.is_zero(), "the bench has no transfer to measure");
+				assert_eq!(
+					Pallet::<T>::evm_balance(&callee_addr),
+					before + evm_value,
+				);
+				assert_eq!(AccountInfoOf::<T>::get(&callee_addr).map(|info| info.dust), Some(0));
+			};
+		};
+	}
+
 	/// Measures loading PVM code of `c` bytes from storage into the execution engine.
 	///
 	/// The slope per byte of the code blob is charged to the caller for loading PVM code. It
@@ -873,6 +1035,7 @@ mod benchmarks {
 	fn call_with_pvm_code_per_byte(c: Linear<0, { 100 * 1024 }>) -> Result<(), BenchmarkError> {
 		let instance =
 			Contract::<T>::with_caller(whitelisted_caller(), VmBinaryModule::sized(c), vec![])?;
+		instance.set_balance(Pallet::<T>::min_balance());
 		let value = Pallet::<T>::min_balance();
 		let storage_deposit = default_deposit_limit::<T>();
 
@@ -889,6 +1052,21 @@ mod benchmarks {
 		Ok(())
 	}
 
+	// c: code size in bytes.
+	#[benchmark(pov_mode = Measured)]
+	fn call_with_pvm_code_per_byte_hot(c: Linear<0, { 100 * 1024 }>) -> Result<(), BenchmarkError> {
+		hot_call_setup!(do_call, VmBinaryModule::sized(c));
+
+		let result;
+		#[block]
+		{
+			result = do_call();
+		}
+
+		assert_eq!(result.unwrap(), ReturnErrorCode::Success);
+		Ok(())
+	}
+
 	// This benchmarks the overhead of loading a code of size `c` byte from storage and into
 	// the execution engine.
 	/// This is similar to `call_with_pvm_code_per_byte` but for EVM bytecode.
@@ -901,6 +1079,7 @@ mod benchmarks {
 			VmBinaryModule::evm_init_code_for_runtime_size(c),
 			vec![],
 		)?;
+		instance.set_balance(Pallet::<T>::min_balance());
 		let value = Pallet::<T>::min_balance();
 		let storage_deposit = default_deposit_limit::<T>();
 
@@ -925,6 +1104,23 @@ mod benchmarks {
 		Ok(())
 	}
 
+	// c: code size in bytes.
+	#[benchmark(pov_mode = Measured)]
+	fn call_with_evm_code_per_byte_hot(
+		c: Linear<1, { MAX_CODE_SIZE as u32 }>,
+	) -> Result<(), BenchmarkError> {
+		hot_call_setup!(do_call, VmBinaryModule::evm_init_code_for_runtime_size(c));
+
+		let result;
+		#[block]
+		{
+			result = do_call();
+		}
+
+		assert_eq!(result.unwrap(), ReturnErrorCode::Success);
+		Ok(())
+	}
+
 	/// Measures the time the interpreter needs to compile one instruction of a basic block.
 	///
 	/// The interpreter compiles a basic block when execution first enters it. The called
@@ -945,6 +1141,7 @@ mod benchmarks {
 			VmBinaryModule::with_entry_block(n),
 			vec![],
 		)?;
+		instance.set_balance(Pallet::<T>::min_balance());
 		let value = Pallet::<T>::min_balance();
 		let storage_deposit = default_deposit_limit::<T>();
 
@@ -984,6 +1181,7 @@ mod benchmarks {
 			VmBinaryModule::with_branch_blocks(b),
 			vec![],
 		)?;
+		instance.set_balance(Pallet::<T>::min_balance());
 		let value = Pallet::<T>::min_balance();
 		let storage_deposit = default_deposit_limit::<T>();
 
@@ -1061,9 +1259,11 @@ mod benchmarks {
 		);
 		let mapping_deposit =
 			T::Currency::balance_on_hold(&HoldReason::AddressMapping.into(), &caller);
+		let ed = Pallet::<T>::min_balance();
+		// the caller also paid the existential deposit of the contract account
 		assert_eq!(
 			T::Currency::balance(&caller),
-			caller_funding::<T>() - value - deposit - code_deposit - mapping_deposit,
+			caller_funding::<T>() - value - deposit - code_deposit - mapping_deposit - ed,
 		);
 		// contract has the full value
 		assert_eq!(T::Currency::balance(&account_id), value + Pallet::<T>::min_balance());
@@ -1153,6 +1353,8 @@ mod benchmarks {
 		let addr = crate::address::create2(&deployer, &code, &input, &salt);
 		let hash = Contracts::<T>::bare_upload_code(origin.clone().into(), code, storage_deposit)?
 			.code_hash;
+		// The code load prices these reads.
+		whitelist_access::<T>(CodeLoadItems::new(hash));
 		let account_id = T::AddressMapper::to_fallback_account_id(&addr);
 
 		#[extrinsic_call]
@@ -1166,14 +1368,77 @@ mod benchmarks {
 		);
 		let mapping_deposit =
 			T::Currency::balance_on_hold(&HoldReason::AddressMapping.into(), &account_id);
-		// value was removed from the caller
+		let ed = Pallet::<T>::min_balance();
+		// value and the existential deposit of the contract account were removed from the caller
 		assert_eq!(
 			T::Currency::total_balance(&caller),
-			caller_funding::<T>() - value - deposit - code_deposit - mapping_deposit,
+			caller_funding::<T>() - value - deposit - code_deposit - mapping_deposit - ed,
 		);
 		// contract has the full value
 		assert_eq!(T::Currency::balance(&account_id), value + Pallet::<T>::min_balance());
 
+		Ok(())
+	}
+
+	// w: with or without the refcount bump of an instantiate from an existing hash
+	#[benchmark(pov_mode = Measured)]
+	fn code_load(w: Linear<0, 1>) -> Result<(), BenchmarkError> {
+		let contract = Contract::<T>::with_index(1, VmBinaryModule::dummy(), vec![])?;
+		let code_hash = contract.info()?.code_hash;
+		let mut meter =
+			TransactionMeter::<T>::new_from_limits(Weight::MAX, BalanceOf::<T>::max_value())
+				.map_err(|_| BenchmarkError::Stop("could not build the meter"))?;
+		let blob;
+		#[block]
+		{
+			blob = ContractBlob::<T>::from_storage(code_hash, &mut meter);
+			if w == 1 {
+				CodeInfo::<T>::increment_refcount(code_hash)?;
+			}
+		}
+		assert!(blob.is_ok(), "{:?}", blob.err());
+		Ok(())
+	}
+
+	#[benchmark(pov_mode = Measured)]
+	fn chained_delegation_check() -> Result<(), BenchmarkError> {
+		let (address, mut meter) = chained_delegation_setup::<T>()?;
+		let mut access_list = AccessList::new();
+
+		let result;
+		#[block]
+		{
+			result = Stack::<T, ContractBlob<T>>::ensure_not_chained_delegation(
+				&mut access_list,
+				&mut meter,
+				Some(address),
+			);
+		}
+		assert!(result.is_err(), "the target is itself delegated, so the check must refuse it");
+		assert_eq!(access_list.metrics().cold, 1, "the check touched the target's entry");
+		Ok(())
+	}
+
+	#[benchmark(pov_mode = Measured)]
+	fn chained_delegation_check_hot() -> Result<(), BenchmarkError> {
+		let (address, mut meter) = chained_delegation_setup::<T>()?;
+		let entry = AccessEntry::AccountInfo { address };
+		let key = entry.storage_key::<T>().ok_or(BenchmarkError::Stop("no storage key"))?;
+		frame_benchmarking::benchmarking::add_to_whitelist(key.into());
+		let mut access_list = AccessList::new();
+		access_list.touch(entry, StorageOp::Read);
+
+		let result;
+		#[block]
+		{
+			result = Stack::<T, ContractBlob<T>>::ensure_not_chained_delegation(
+				&mut access_list,
+				&mut meter,
+				Some(address),
+			);
+		}
+		assert!(result.is_err(), "the target is itself delegated, so the check must refuse it");
+		assert_eq!(access_list.metrics().hot, 1, "the check found the target's entry warm");
 		Ok(())
 	}
 
@@ -1184,16 +1449,25 @@ mod benchmarks {
 	// part of `seal_call_data_copy`. The costs for invoking a contract of a specific size are not
 	// part of this benchmark because we cannot know the size of the contract when issuing a call
 	// transaction. See `call_with_pvm_code_per_byte` for this.
+	//
+	// The contract holds its existential deposit, so the call does not pay it. A first value
+	// transfer to an account without it is charged separately, see
+	// `RuntimeCosts::ExistentialDepositTopUp`.
 	#[benchmark(pov_mode = Measured)]
 	fn call() -> Result<(), BenchmarkError> {
 		let pallet_account = whitelisted_pallet_account::<T>();
 		let data = vec![42u8; 1024];
 		let instance =
 			Contract::<T>::with_caller(whitelisted_caller(), VmBinaryModule::dummy(), vec![])?;
+		instance.set_balance(Pallet::<T>::min_balance());
+		// The callee's code read is priced by `code_load`.
+		whitelist_access::<T>(CodeLoadItems::new(instance.info()?.code_hash));
 		let value = Pallet::<T>::min_balance();
 		let origin = RawOrigin::Signed(instance.caller.clone());
 		let before = T::Currency::balance(&instance.account_id);
 		let storage_deposit = default_deposit_limit::<T>();
+		assert_first_call_items_not_whitelisted(&instance, false);
+
 		#[extrinsic_call]
 		_(origin, instance.address, value, Weight::MAX, storage_deposit, data);
 		let deposit = T::Currency::balance_on_hold(
@@ -1206,13 +1480,16 @@ mod benchmarks {
 		);
 		let mapping_deposit =
 			T::Currency::balance_on_hold(&HoldReason::AddressMapping.into(), &instance.caller);
-		// value and value transferred via call should be removed from the caller
 		assert_eq!(
 			T::Currency::balance(&instance.caller),
 			caller_funding::<T>() - value - deposit - code_deposit - mapping_deposit,
+			"the caller pays the value and the deposits, and no existential deposit",
 		);
-		// contract should have received the value
-		assert_eq!(T::Currency::balance(&instance.account_id), before + value);
+		assert_eq!(
+			T::Currency::balance(&instance.account_id),
+			before + value,
+			"the contract receives the value",
+		);
 		// contract should still exist
 		instance.info()?;
 
@@ -1220,11 +1497,16 @@ mod benchmarks {
 	}
 
 	// `d`: with or without dust value to transfer
+	//
+	// The contract holds its existential deposit, as for `call`.
 	#[benchmark(pov_mode = Measured)]
 	fn eth_call(d: Linear<0, 1>) -> Result<(), BenchmarkError> {
 		let data = vec![42u8; 1024];
 		let instance =
 			Contract::<T>::with_caller(whitelisted_caller(), VmBinaryModule::dummy(), vec![])?;
+		instance.set_balance(Pallet::<T>::min_balance());
+		// The callee's code read is priced by `code_load`.
+		whitelist_access::<T>(CodeLoadItems::new(instance.info()?.code_hash));
 
 		// Use an `effective_gas_price` that is not a multiple of `T::NativeToEthRatio`
 		// to hit the code that charge the rounding error so that tx_cost == effective_gas_price *
@@ -1242,6 +1524,7 @@ mod benchmarks {
 
 		let origin = Origin::EthTransaction(instance.caller.clone());
 		let before = Pallet::<T>::evm_balance(&instance.address);
+		assert_first_call_items_not_whitelisted(&instance, dust != 0);
 
 		#[extrinsic_call]
 		_(
@@ -1687,7 +1970,7 @@ mod benchmarks {
 		));
 		// A `transfer` or `send` receiver runs on a stipend too small for a storage read, and must
 		// still be able to read its own balance. In a contract called without value by another
-		// contract, the read is unpaid until #12673 removes this whitelist.
+		// contract, the read is unpaid until a follow-up extends cold/hot pricing to `BALANCE`.
 		let account_id = &contract.account_id;
 		whitelist_account!(account_id);
 
@@ -1818,6 +2101,46 @@ mod benchmarks {
 			crate::precompiles::alloy::primitives::aliases::U256::abi_decode(&raw_data)
 				.expect("decoding failed");
 		assert_eq!(returned_min, min);
+	}
+
+	// d: with or without dust value to burn
+	#[benchmark(pov_mode = Measured)]
+	fn burn(d: Linear<0, 1>) -> Result<(), BenchmarkError> {
+		// The contract holds no dust, so burning dust has to convert it from the balance first.
+		let amount = BalanceWithDust::new_unchecked::<T>(1_000_000u32.into(), 100u32 * d);
+		let evm_amount = Pallet::<T>::convert_native_to_evm(amount);
+		let input_bytes = ISystem::ISystemCalls::burn(ISystem::burnCall {
+			amount: crate::precompiles::alloy::primitives::U256::from_be_bytes(
+				evm_amount.to_big_endian(),
+			),
+		})
+		.abi_encode();
+
+		// `CallSetup` whitelists the account info of its own contract, so the burner is another
+		// one. The weight then covers loading the account info of the burner, which a caller
+		// outside of a contract frame has not paid for. The assertion guards the system account
+		// of the burner against a future whitelist.
+		let burner = Contract::<T>::with_index(1, VmBinaryModule::dummy(), vec![])?;
+		burner.set_balance(caller_funding::<T>());
+		assert_account_not_whitelisted::<T>(&burner.account_id);
+		let mut call_setup = CallSetup::<T>::default();
+		call_setup.set_origin(ExecOrigin::from_account_id(burner.account_id.clone()));
+		let (mut ext, _) = call_setup.ext();
+		let balance_before = Pallet::<T>::evm_balance(&burner.address);
+
+		let result;
+		#[block]
+		{
+			result = run_builtin_precompile(
+				&mut ext,
+				H160(BenchmarkSystem::<T>::MATCHER.base_address()).as_fixed_bytes(),
+				input_bytes,
+			);
+		}
+
+		assert!(!result.unwrap().did_revert());
+		assert_eq!(Pallet::<T>::evm_balance(&burner.address), balance_before - evm_amount);
+		Ok(())
 	}
 
 	#[benchmark(pov_mode = Measured)]
@@ -2057,15 +2380,23 @@ mod benchmarks {
 		));
 	}
 
-	/// Benchmark the ocst of terminating a contract.
+	/// Benchmark the cost of terminating a contract.
+	///
+	/// The contract sends its balance to a beneficiary that holds its existential deposit. Paying
+	/// the existential deposit of a beneficiary that does not hold it is charged separately, see
+	/// `RuntimeCosts::ExistentialDepositTopUp`.
 	///
 	/// `r`: whether the old code will be removed as a result of this operation. (1: yes, 0: no)
 	#[benchmark(pov_mode = Measured)]
 	fn seal_terminate(r: Linear<0, 1>) -> Result<(), BenchmarkError> {
 		let delete_code = r == 1;
-		let beneficiary = account::<T::AccountId>("beneficiary", 0, 0);
+		let beneficiary = H160([0xbe; 20]);
+		let beneficiary_account = T::AddressMapper::to_account_id(&beneficiary);
+		let ed = Pallet::<T>::min_balance();
+		T::Currency::set_balance(&beneficiary_account, ed);
 
-		build_runtime!(runtime, instance, memory: [beneficiary.encode(),]);
+		build_runtime!(runtime, instance, memory: [beneficiary.as_bytes().to_vec(),]);
+		instance.set_balance(ed + ed);
 		let code_hash = instance.info()?.code_hash;
 
 		// Increment the refcount of the code hash so that it does not get deleted
@@ -2073,6 +2404,7 @@ mod benchmarks {
 			<CodeInfo<T>>::increment_refcount(code_hash).unwrap();
 		}
 		assert_account_not_whitelisted::<T>(&instance.account_id);
+		let caller_before = T::Currency::balance(&instance.caller);
 
 		let result;
 		#[block]
@@ -2081,6 +2413,16 @@ mod benchmarks {
 		}
 
 		assert!(matches!(result, Err(crate::vm::pvm::TrapReason::Termination)));
+		assert_eq!(
+			T::Currency::balance(&instance.caller),
+			caller_before,
+			"the origin pays no existential deposit",
+		);
+		assert_eq!(
+			T::Currency::balance(&beneficiary_account),
+			ed + ed,
+			"the beneficiary receives the balance of the contract",
+		);
 
 		Ok(())
 	}
@@ -2477,7 +2819,8 @@ mod benchmarks {
 		);
 
 		// Add the key to access list so the op's touch is hot.
-		runtime.ext().touch_storage_access(&key, StorageOp::Write);
+		let access = runtime.ext().slot_access(&key, StorageOp::Write);
+		runtime.ext().warm(access);
 
 		let result;
 		#[block]
@@ -2530,7 +2873,7 @@ mod benchmarks {
 		ext.set_storage(&key, Some(vec![42u8; n as usize]), false)
 			.map_err(|_| "Failed to write to storage during setup.")?;
 
-		ext.touch_storage_access(&key, StorageOp::Write);
+		ext.warm(ext.slot_access(&key, StorageOp::Write));
 
 		let result;
 		#[block]
@@ -2593,7 +2936,8 @@ mod benchmarks {
 			key.hash(),
 		);
 
-		runtime.ext().touch_storage_access(&key, StorageOp::Read);
+		let access = runtime.ext().slot_access(&key, StorageOp::Read);
+		runtime.ext().warm(access);
 
 		let out_ptr = max_key_len + 4;
 		let result;
@@ -2647,7 +2991,7 @@ mod benchmarks {
 		ext.set_storage(&key, Some(vec![42u8; n as usize]), false)
 			.map_err(|_| "Failed to write to storage during setup.")?;
 
-		ext.touch_storage_access(&key, StorageOp::Read);
+		ext.warm(ext.slot_access(&key, StorageOp::Read));
 
 		let result;
 		#[block]
@@ -2697,7 +3041,7 @@ mod benchmarks {
 		ext.set_storage(&key, Some(vec![42u8; n as usize]), false)
 			.map_err(|_| "Failed to write to storage during setup.")?;
 
-		ext.touch_storage_access(&key, StorageOp::Write);
+		ext.warm(ext.slot_access(&key, StorageOp::Write));
 
 		let result;
 		#[block]
@@ -2714,106 +3058,173 @@ mod benchmarks {
 		Ok(())
 	}
 
-	fn worst_case_slot() -> crate::access_list::Slot {
-		let key = Key::try_from_var(vec![0xFFu8; limits::STORAGE_KEY_BYTES as usize])
-			.expect("key fits STORAGE_KEY_BYTES bound; qed");
-		crate::access_list::Slot::from(&key)
-	}
-
-	fn near_full_access_list() -> crate::access_list::AccessList {
-		let mut al = AccessList::new();
-		for i in 0..(MAX_ACCESS_LIST_ENTRIES - 1) {
-			al.touch(
-				AccessEntry { slot: worst_case_slot(), address: H160::from_low_u64_be(i as u64) },
-				StorageOp::Read,
-			);
-		}
-		al
-	}
-
-	#[benchmark(pov_mode = Ignored)]
-	fn access_list_touch_cold_full() -> Result<(), BenchmarkError> {
-		let mut al = near_full_access_list();
-		// Insert a new entry (u64::MAX is past the fill range, so the touch is cold).
-		let entry =
-			AccessEntry { slot: worst_case_slot(), address: H160::from_low_u64_be(u64::MAX) };
-		let outcome;
-		#[block]
-		{
-			outcome = al.touch(entry, StorageOp::Read);
-		}
-		assert!(outcome.is_cold());
-		Ok(())
-	}
-
-	#[benchmark(pov_mode = Ignored)]
-	fn access_list_touch_hot_full() -> Result<(), BenchmarkError> {
-		let mut al = near_full_access_list();
-		// Worst-case hot touch: the rightmost key and the write upgrades the read-paid entry.
-		let entry = AccessEntry {
-			slot: worst_case_slot(),
-			address: H160::from_low_u64_be(MAX_ACCESS_LIST_ENTRIES as u64 - 2),
-		};
-
-		let touched = entry.clone();
-		let outcome;
-		#[block]
-		{
-			outcome = al.touch(touched, StorageOp::Write);
-		}
-		assert_eq!(
-			outcome,
-			Warmth::Hot { charged: StorageOp::Read },
-			"the fill seeded this entry read-paid"
-		);
-		assert_eq!(
-			al.peek(&entry),
-			Warmth::Hot { charged: StorageOp::Write },
-			"the write upgraded the entry"
-		);
-		Ok(())
-	}
-
 	#[benchmark(pov_mode = Ignored)]
 	fn access_list_touch_cold_empty() -> Result<(), BenchmarkError> {
 		let mut al = AccessList::new();
-		let entry =
-			AccessEntry { slot: worst_case_slot(), address: H160::from_low_u64_be(u64::MAX) };
+		let entry = AccessEntry::with_index(0, KeyFamily::ContractStorageSlot);
 		let outcome;
 		#[block]
 		{
 			outcome = al.touch(entry, StorageOp::Read);
 		}
-		assert!(outcome.is_cold());
+		assert!(!outcome.is_hot());
+		Ok(())
+	}
+
+	#[benchmark(pov_mode = Ignored)]
+	fn access_list_touch_cold_address_empty() -> Result<(), BenchmarkError> {
+		let mut al = AccessList::new();
+		let entry = AccessEntry::with_index(0, KeyFamily::PalletStorageSlot);
+		let outcome;
+		#[block]
+		{
+			outcome = al.touch(entry, StorageOp::Read);
+		}
+		assert!(!outcome.is_hot());
 		Ok(())
 	}
 
 	#[benchmark(pov_mode = Ignored)]
 	fn access_list_touch_hot_single_element() -> Result<(), BenchmarkError> {
-		let mut al = AccessList::new();
-		let entry =
-			AccessEntry { slot: worst_case_slot(), address: H160::from_low_u64_be(u64::MAX) };
-		al.touch(entry.clone(), StorageOp::Read);
+		let mut al = AccessList::with_entries(1, KeyFamily::ContractStorageSlot);
+		let entry = al.first();
 		let outcome;
 		#[block]
 		{
 			outcome = al.touch(entry, StorageOp::Read);
 		}
-		assert!(!outcome.is_cold());
+		assert!(outcome.is_hot(), "the fill seeded this entry");
 		Ok(())
 	}
 
-	// Per-entry rollback cost, prepaid by every cold touch since a frame revert
-	// can't charge gas itself. Isolated by reverting a frame with exactly one
-	// journaled entry on top of a near-full `AccessList`.
+	#[benchmark(pov_mode = Ignored)]
+	fn access_list_touch_hot_address_single_element() -> Result<(), BenchmarkError> {
+		let mut al = AccessList::with_entries(1, KeyFamily::PalletStorageSlot);
+		let entry = al.first();
+		let outcome;
+		#[block]
+		{
+			outcome = al.touch(entry, StorageOp::Read);
+		}
+		assert!(outcome.is_hot(), "the fill seeded this entry");
+		Ok(())
+	}
+
+	#[benchmark(pov_mode = Ignored)]
+	fn access_list_touch_cold_full() -> Result<(), BenchmarkError> {
+		let mut al =
+			AccessList::with_entries(MAX_ACCESS_LIST_ENTRIES - 1, KeyFamily::ContractStorageSlot);
+		let entry =
+			AccessEntry::with_index(MAX_ACCESS_LIST_ENTRIES - 1, KeyFamily::ContractStorageSlot);
+		let outcome;
+		#[block]
+		{
+			outcome = al.touch(entry, StorageOp::Read);
+		}
+		assert!(!outcome.is_hot());
+		assert_eq!(al.metrics().size, MAX_ACCESS_LIST_ENTRIES);
+		Ok(())
+	}
+
+	#[benchmark(pov_mode = Ignored)]
+	fn access_list_touch_hot_full() -> Result<(), BenchmarkError> {
+		let mut al =
+			AccessList::with_entries(MAX_ACCESS_LIST_ENTRIES, KeyFamily::ContractStorageSlot);
+		let entry = al.last();
+		let outcome;
+		#[block]
+		{
+			outcome = al.touch(entry, StorageOp::Read);
+		}
+		assert!(outcome.is_hot(), "the fill seeded this entry");
+		Ok(())
+	}
+
+	#[benchmark(pov_mode = Ignored)]
+	fn access_list_touch_cold_address_full() -> Result<(), BenchmarkError> {
+		let mut al =
+			AccessList::with_entries(MAX_ACCESS_LIST_ENTRIES - 1, KeyFamily::PalletStorageSlot);
+		let entry =
+			AccessEntry::with_index(MAX_ACCESS_LIST_ENTRIES - 1, KeyFamily::PalletStorageSlot);
+		let outcome;
+		#[block]
+		{
+			outcome = al.touch(entry, StorageOp::Read);
+		}
+		assert!(!outcome.is_hot());
+		assert_eq!(al.metrics().size, MAX_ACCESS_LIST_ENTRIES);
+		Ok(())
+	}
+
+	#[benchmark(pov_mode = Ignored)]
+	fn access_list_touch_hot_address_full() -> Result<(), BenchmarkError> {
+		let mut al =
+			AccessList::with_entries(MAX_ACCESS_LIST_ENTRIES, KeyFamily::PalletStorageSlot);
+		let entry = al.last();
+		let outcome;
+		#[block]
+		{
+			outcome = al.touch(entry, StorageOp::Read);
+		}
+		assert!(outcome.is_hot(), "the fill seeded this entry");
+		Ok(())
+	}
+
+	#[benchmark(pov_mode = Ignored)]
+	fn access_list_touch_hot_upgrade() -> Result<(), BenchmarkError> {
+		let mut al =
+			AccessList::with_entries(MAX_ACCESS_LIST_ENTRIES, KeyFamily::ContractStorageSlot);
+		let entry = al.last();
+		let outcome;
+		#[block]
+		{
+			outcome = al.touch(entry, StorageOp::Write);
+		}
+		assert!(outcome.is_hot(), "the fill seeded this entry");
+		Ok(())
+	}
+
+	#[benchmark(pov_mode = Ignored)]
+	fn access_list_touch_hot_address_upgrade() -> Result<(), BenchmarkError> {
+		let mut al =
+			AccessList::with_entries(MAX_ACCESS_LIST_ENTRIES, KeyFamily::PalletStorageSlot);
+		let entry = al.last();
+		let outcome;
+		#[block]
+		{
+			outcome = al.touch(entry, StorageOp::Write);
+		}
+		assert!(outcome.is_hot(), "the fill seeded this entry");
+		Ok(())
+	}
+
 	#[benchmark(pov_mode = Ignored)]
 	fn access_list_rollback_amortization() -> Result<(), BenchmarkError> {
-		let mut al = near_full_access_list();
+		let mut al =
+			AccessList::with_entries(MAX_ACCESS_LIST_ENTRIES - 1, KeyFamily::ContractStorageSlot);
 		al.enter_frame();
-		al.touch(
-			AccessEntry { slot: worst_case_slot(), address: H160::from_low_u64_be(u64::MAX) },
+		let outcome = al.touch(
+			AccessEntry::with_index(MAX_ACCESS_LIST_ENTRIES - 1, KeyFamily::ContractStorageSlot),
 			StorageOp::Read,
 		);
+		assert!(!outcome.is_hot());
+		#[block]
+		{
+			al.rollback_frame();
+		}
+		Ok(())
+	}
+
+	#[benchmark(pov_mode = Ignored)]
+	fn access_list_rollback_address_amortization() -> Result<(), BenchmarkError> {
+		let mut al =
+			AccessList::with_entries(MAX_ACCESS_LIST_ENTRIES - 1, KeyFamily::PalletStorageSlot);
+		al.enter_frame();
+		let outcome = al.touch(
+			AccessEntry::with_index(MAX_ACCESS_LIST_ENTRIES - 1, KeyFamily::PalletStorageSlot),
+			StorageOp::Read,
+		);
+		assert!(!outcome.is_hot());
 		#[block]
 		{
 			al.rollback_frame();
@@ -3140,6 +3551,8 @@ mod benchmarks {
 			let target = Contract::<T>::with_index(1, VmBinaryModule::dummy(), vec![])?;
 			let callee_addr = H160([0x42; 20]);
 			let callee = delegated_eoa::<T>(callee_addr, target.address)?;
+			// The code read is priced by `code_load`.
+			whitelist_access::<T>(CodeLoadItems::new(target.info()?.code_hash));
 			if $callee_exists {
 				T::Currency::set_balance(&callee, Pallet::<T>::min_balance());
 			}
@@ -3284,6 +3697,40 @@ mod benchmarks {
 		Ok(())
 	}
 
+	#[benchmark(pov_mode = Measured)]
+	fn seal_call_hot() -> Result<(), BenchmarkError> {
+		hot_call_setup!(do_call, VmBinaryModule::dummy());
+
+		// Inside an ethereum transaction, the worst case: the callee's successful exit also checks
+		// the open receipt, see `block_storage::ensure_receipt_within_limit`.
+		let result;
+		#[block]
+		{
+			result = block_storage::bench_with_ethereum_context(|| do_call());
+		}
+
+		assert_eq!(result.unwrap(), ReturnErrorCode::Success);
+		Ok(())
+	}
+
+	// d: with or without dust value to transfer
+	#[benchmark(pov_mode = Measured)]
+	fn seal_call_transfer_hot(d: Linear<0, 1>) -> Result<(), BenchmarkError> {
+		hot_call_setup!(do_call, assert_transferred, VmBinaryModule::dummy(), 1, d);
+
+		// Inside an ethereum transaction, the worst case: the callee's successful exit also checks
+		// the open receipt, see `block_storage::ensure_receipt_within_limit`.
+		let result;
+		#[block]
+		{
+			result = block_storage::bench_with_ethereum_context(|| do_call());
+		}
+
+		assert_eq!(result.unwrap(), ReturnErrorCode::Success);
+		assert_transferred();
+		Ok(())
+	}
+
 	// d: 1 if the associated pre-compile has a contract info that needs to be loaded
 	// i: size of the input data
 	#[benchmark(pov_mode = Measured)]
@@ -3354,6 +3801,9 @@ mod benchmarks {
 		let target = Contract::<T>::with_index(1, VmBinaryModule::dummy(), vec![])?;
 		let address = delegated_eoa::<T>(H160([0x43; 20]), target.address)?;
 
+		// The code read is priced by `code_load`.
+		whitelist_access::<T>(CodeLoadItems::new(target.info()?.code_hash));
+
 		let address_bytes = address.encode();
 		let address_len = address_bytes.len() as u32;
 
@@ -3390,6 +3840,22 @@ mod benchmarks {
 		Ok(())
 	}
 
+	#[benchmark(pov_mode = Measured)]
+	fn seal_delegate_call_hot() -> Result<(), BenchmarkError> {
+		hot_call_setup!(delegate do_call, VmBinaryModule::dummy());
+
+		// Inside an ethereum transaction, the worst case: the callee's successful exit also checks
+		// the open receipt, see `block_storage::ensure_receipt_within_limit`.
+		let result;
+		#[block]
+		{
+			result = block_storage::bench_with_ethereum_context(|| do_call());
+		}
+
+		assert_eq!(result.unwrap(), ReturnErrorCode::Success);
+		Ok(())
+	}
+
 	// Sets up an instantiate that sends `$value` plus `$dust` with an input of `$input_len` bytes.
 	// Defines `$do_instantiate` to run it and `$assert_instantiated` to check that the value
 	// arrived.
@@ -3401,6 +3867,8 @@ mod benchmarks {
 			let code = VmBinaryModule::dummy();
 			let hash =
 				Contract::<T>::with_index(1, VmBinaryModule::dummy(), vec![])?.info()?.code_hash;
+			// The code load prices these reads.
+			whitelist_access::<T>(CodeLoadItems::new(hash));
 			let hash_bytes = hash.encode();
 
 			let value: BalanceOf<T> = $value.into();
@@ -3434,12 +3902,19 @@ mod benchmarks {
 			let salt_ptr = value_ptr + value_len;
 
 			assert!(AccountInfoOf::<T>::get(&new_contract_addr).is_none());
+			// The `instantiate` syscall marks these entries hot, so this bench must measure them.
+			assert_access_items_not_whitelisted::<T>(
+				InstantiateItems { address: new_contract_addr, deployer },
+				&[],
+			);
 			if $dust != 0 {
 				set_dust_so_transfer_mints::<T>(&new_contract_addr, $dust);
 			}
 			let new_contract_balance_before = Pallet::<T>::evm_balance(&new_contract_addr);
 
 			let mut $do_instantiate = || {
+				// Charges for the `OriginalAccount` entry the instantiate warms but never reads.
+				let _ = T::AddressMapper::to_account_id(&new_contract_addr);
 				runtime.bench_instantiate(
 					memory.as_mut_slice(),
 					u64::MAX,                           // ref_time_limit
@@ -3461,13 +3936,18 @@ mod benchmarks {
 					AccountInfoOf::<T>::get(&new_contract_addr).map(|info| info.dust),
 					Some(0)
 				);
+				let ed = if evm_value.is_zero() {
+					U256::zero()
+				} else {
+					Pallet::<T>::convert_native_to_evm(Pallet::<T>::min_balance())
+				};
 				assert_eq!(
 					Pallet::<T>::evm_balance(&deployer),
-					deployer_balance_before - evm_value,
-					"{deployer:?} should pay only the value"
+					deployer_balance_before - evm_value - ed,
+					"{deployer:?} is the origin and should pay only the value and, with a value, \
+					 the existential deposit of the new contract account"
 				);
 			};
-			assert_account_not_whitelisted::<T>(account_id);
 		};
 	}
 
@@ -3531,7 +4011,6 @@ mod benchmarks {
 			let mut setup = CallSetup::<T>::new(VmBinaryModule::evm_init_code_for_runtime_size(0));
 			setup.set_origin(ExecOrigin::from_account_id(setup.contract().account_id.clone()));
 			setup.set_balance(caller_funding::<T>());
-			let deployer_account = setup.contract().account_id.clone();
 			let deployer = setup.contract().address;
 			let deployer_balance_before = Pallet::<T>::evm_balance(&deployer);
 
@@ -3564,12 +4043,25 @@ mod benchmarks {
 			let _ = interpreter.stack.push(U256::from(init_code.len()));
 			let _ = interpreter.stack.push(U256::zero());
 			let _ = interpreter.stack.push(evm_value);
+			// The `CREATE2` opcode marks these entries hot, so this bench must measure them.
+			assert_access_items_not_whitelisted::<T>(
+				InstantiateItems { address: new_contract_addr, deployer },
+				&[],
+			);
 
-			let mut $do_instantiate =
-				|| instructions::contract::create::<true, _>(&mut interpreter);
+			let mut $do_instantiate = || {
+				// Charges for the `OriginalAccount` entry the instantiate warms but never reads.
+				let _ = T::AddressMapper::to_account_id(&new_contract_addr);
+				instructions::contract::create::<true, _>(&mut interpreter)
+			};
 			let $assert_instantiated = || {
 				let new_contract = AccountInfo::<T>::load_contract(&new_contract_addr)
 					.expect("the create should deploy a contract");
+				// The stored code starts warm, so only this bench pays for its entries.
+				assert_access_items_not_whitelisted::<T>(
+					CodeLoadItems::new(new_contract.code_hash),
+					&[],
+				);
 				assert_eq!(Pallet::<T>::code(&new_contract_addr).len(), MAX_CODE_SIZE);
 				assert_eq!(
 					Pallet::<T>::evm_balance(&new_contract_addr),
@@ -3585,13 +4077,18 @@ mod benchmarks {
 						.expect("the create should store its runtime code")
 						.deposit(),
 				);
+				let ed = if evm_value.is_zero() {
+					U256::zero()
+				} else {
+					Pallet::<T>::convert_native_to_evm(Pallet::<T>::min_balance())
+				};
 				assert_eq!(
 					Pallet::<T>::evm_balance(&deployer),
-					deployer_balance_before - evm_value - code_deposit,
-					"{deployer:?} should pay only the value and the code deposit"
+					deployer_balance_before - evm_value - code_deposit - ed,
+					"{deployer:?} is the origin and should pay only the value, the code deposit \
+					 and, with a value, the existential deposit of the new contract account"
 				);
 			};
-			assert_account_not_whitelisted::<T>(&deployer_account);
 		};
 	}
 
@@ -7070,28 +7567,6 @@ mod benchmarks {
 	}
 
 	#[benchmark]
-	fn v1_migration_step() {
-		use crate::migrations::v1;
-		let addr = H160::from([1u8; 20]);
-		let contract_info = ContractInfo::new(&addr, 1u32.into(), Default::default()).unwrap();
-
-		v1::old::ContractInfoOf::<T>::insert(addr, contract_info.clone());
-		let mut meter = WeightMeter::new();
-		assert_eq!(AccountInfo::<T>::load_contract(&addr), None);
-
-		#[block]
-		{
-			v1::Migration::<T>::step(None, &mut meter).unwrap();
-		}
-
-		assert_eq!(v1::old::ContractInfoOf::<T>::get(&addr), None);
-		assert_eq!(AccountInfo::<T>::load_contract(&addr).unwrap(), contract_info);
-
-		// uses twice the weight once for migration and then for checking if there is another key.
-		assert_eq!(meter.consumed(), <T as Config>::WeightInfo::v1_migration_step() * 2);
-	}
-
-	#[benchmark]
 	fn v2_migration_step() {
 		use crate::migrations::v2;
 		let code_hash = H256::from([0; 32]);
@@ -7144,13 +7619,19 @@ mod benchmarks {
 		assert_eq!(meter.consumed(), <T as Config>::WeightInfo::v3_migration_step() * 2);
 	}
 
-	/// One iteration of v4 phase 1: credit the uploader's [`NativeDepositOf`] bucket.
+	/// One iteration of `native_to_pgas` phase 1: credit the uploader's [`NativeDepositOf`]
+	/// bucket.
 	///
 	/// Seeds two codes and primes the cursor with the first stored entry so the benched
-	/// iteration exercises the `iter_from` path that dominates phase 1 in production.
+	/// iteration exercises the `iter_from` path that dominates phase 1 in production. The owner
+	/// is a contract running other code, so the iteration reads a stored `AccountInfoOf` entry
+	/// and still credits the deposit.
+	///
+	/// The benchmarks of `native_to_pgas` call its iterations directly, not its first step, so
+	/// they also run on runtimes whose `Deposit` does not support PGAS.
 	#[benchmark]
-	fn v4_code_upload_step() {
-		use crate::migrations::v4;
+	fn native_to_pgas_code_step() {
+		use crate::migrations::native_to_pgas;
 
 		let _ = CodeInfoOf::<T>::clear(u32::MAX, None);
 
@@ -7163,24 +7644,35 @@ mod benchmarks {
 		T::Currency::hold(&HoldReason::CodeUploadDepositReserve.into(), &pallet_account, deposit)
 			.unwrap();
 
-		CodeInfoOf::<T>::insert(
-			H256::from([1u8; 32]),
-			CodeInfo::<T>::new_with_deposit(owner.clone(), deposit),
-		);
-		CodeInfoOf::<T>::insert(
-			H256::from([2u8; 32]),
-			CodeInfo::<T>::new_with_deposit(owner.clone(), deposit),
+		for byte in [1u8, 2u8] {
+			CodeInfoOf::<T>::insert(
+				H256::from([byte; 32]),
+				CodeInfo::<T>::new_with_deposit(owner.clone(), deposit),
+			);
+		}
+		let owner_contract = ContractInfo::<T> {
+			trie_id: TrieId::truncate_from(vec![0u8; 32]),
+			code_hash: H256::zero(),
+			storage_bytes: 0,
+			storage_items: 0,
+			storage_byte_deposit: Zero::zero(),
+			storage_item_deposit: Zero::zero(),
+			storage_base_deposit: Zero::zero(),
+			immutable_data_len: 0,
+		};
+		AccountInfoOf::<T>::insert(
+			T::AddressMapper::to_address(&owner),
+			AccountInfo { account_type: AccountType::Contract(owner_contract), dust: 0 },
 		);
 
-		let first = match v4::Migration::<T>::step_once(None) {
-			Some(v4::Cursor::CodeUpload(h)) => h,
+		let first = match native_to_pgas::Migration::<T>::step_1_code_upload(None) {
+			Some(native_to_pgas::Cursor::CodeUpload(h)) => h,
 			other => panic!("expected CodeUpload cursor, got {other:?}"),
 		};
-		let cursor = Some(v4::Cursor::CodeUpload(first));
 
 		#[block]
 		{
-			let _ = v4::Migration::<T>::step_once(cursor);
+			let _ = native_to_pgas::Migration::<T>::step_1_code_upload(Some(first));
 		}
 
 		assert_eq!(
@@ -7190,72 +7682,137 @@ mod benchmarks {
 		);
 	}
 
-	/// One iteration of v4 phase 2: burn native hold, mint and hold PGAS for a single contract.
+	/// One iteration of `native_to_pgas` phase 2 over an account: find the next one and start on
+	/// its rows.
 	///
 	/// Seeds two contracts and primes the cursor with the first stored entry so the benched
-	/// iteration exercises the `iter_from` path that dominates phase 2 in production.
+	/// iteration exercises the `iter_from` path that dominates phase 2 in production. The
+	/// contracts are at the addresses of mapped accounts, so resolving the account that holds the
+	/// deposit reads a stored `OriginalAccount` entry.
 	#[benchmark]
-	fn v4_contract_step() {
-		use crate::migrations::v4;
+	fn native_to_pgas_account_step() {
+		use crate::migrations::native_to_pgas;
 
 		let _ = AccountInfoOf::<T>::clear(u32::MAX, None);
 
-		let code_hash = H256::from([0u8; 32]);
-		let deposit: BalanceOf<T> = 1_000u32.into();
-
-		for byte in [0x41u8, 0x42u8] {
-			let addr = H160::from([byte; 20]);
-			let contract_account = T::AddressMapper::to_account_id(&addr);
-			let info =
-				ContractInfo::<T>::new(&addr, 1u32.into(), code_hash).expect("fresh contract info");
+		let holders: Vec<T::AccountId> = (0..2).map(|i| account("holder", i, 0)).collect();
+		for (byte, holder) in [0x41u8, 0x42u8].into_iter().zip(&holders) {
+			T::AddressMapper::map_no_deposit_unchecked(holder).expect("an unmapped account maps");
+			let contract_info = ContractInfo::<T> {
+				trie_id: TrieId::truncate_from(vec![byte; 32]),
+				code_hash: H256::zero(),
+				storage_bytes: 0,
+				storage_items: 0,
+				storage_byte_deposit: Zero::zero(),
+				storage_item_deposit: Zero::zero(),
+				storage_base_deposit: Zero::zero(),
+				immutable_data_len: 0,
+			};
 			AccountInfoOf::<T>::insert(
-				addr,
-				crate::storage::AccountInfo::<T> {
-					account_type: crate::storage::AccountType::Contract(info),
-					dust: 0,
-				},
+				T::AddressMapper::to_address(holder),
+				AccountInfo { account_type: AccountType::Contract(contract_info), dust: 0 },
 			);
-			T::Currency::mint_into(&contract_account, Pallet::<T>::min_balance()).unwrap();
-			T::Currency::mint_into(&contract_account, deposit).unwrap();
-			T::Currency::hold(
-				&HoldReason::StorageDepositReserve.into(),
-				&contract_account,
-				deposit,
-			)
-			.unwrap();
 		}
 
-		let first = match v4::Migration::<T>::step_once(Some(v4::Cursor::Contract(None))) {
-			Some(v4::Cursor::Contract(Some(addr))) => addr,
-			other => panic!("expected Contract cursor, got {other:?}"),
+		let (first, first_holder) = match native_to_pgas::Migration::<T>::step_2_account(None) {
+			Some(native_to_pgas::Cursor::ContractRows(addr, holder, _)) => (addr, holder),
+			other => panic!("expected ContractRows cursor, got {other:?}"),
 		};
-		let cursor = Some(v4::Cursor::Contract(Some(first)));
 
+		let next;
 		#[block]
 		{
-			let _ = v4::Migration::<T>::step_once(cursor);
+			next = native_to_pgas::Migration::<T>::step_2_account(Some(first));
 		}
 
-		// `migrate_native_to_pgas` is a no-op for `Deposit = ()`, so the hold only clears on
-		// PGAS-backed runtimes. On non-PGAS runtimes the benchmark still measures the iter cost.
-		if T::Deposit::SUPPORTS_PGAS {
-			for byte in [0x41u8, 0x42u8] {
-				let addr = H160::from([byte; 20]);
-				let contract_account = T::AddressMapper::to_account_id(&addr);
-				assert_eq!(
-					T::Currency::balance_on_hold(
-						&HoldReason::StorageDepositReserve.into(),
-						&contract_account,
-					),
-					0u32.into(),
-					"native storage deposit burned for {addr:?}",
-				);
-			}
+		match next {
+			Some(native_to_pgas::Cursor::ContractRows(_, holder, _)) => {
+				assert!(holders.contains(&holder) && holder != first_holder, "second holder");
+			},
+			other => panic!("expected the second contract, got {other:?}"),
 		}
 	}
 
-	/// One iteration of v4 phase 3: rewrite a legacy [`v4::old::DeletionQueue`] entry into the
-	/// new [`DeletionQueue`] format.
+	/// One iteration of a `native_to_pgas` swap that sums a single [`NativeDepositOf`] row.
+	///
+	/// Seeds two rows and sums the first, so the benched iteration exercises the `iter_prefix_from`
+	/// path.
+	#[benchmark]
+	fn native_to_pgas_row_step() {
+		use crate::migrations::native_to_pgas;
+
+		let holder: T::AccountId = account("holder", 0, 0);
+		let reason = HoldReason::StorageDepositReserve;
+		let amount: BalanceOf<T> = 5u32.into();
+		for i in 0..2 {
+			NativeDepositOf::<T>::insert(&holder, &account::<T::AccountId>("payer", i, 0), amount);
+		}
+
+		let sum = native_to_pgas::Migration::<T>::reconcile_once(
+			reason,
+			&holder,
+			native_to_pgas::RowSum::new(),
+		)
+		.expect("summing a row does not swap")
+		.expect("a row is left to sum");
+
+		let next;
+		#[block]
+		{
+			next = native_to_pgas::Migration::<T>::reconcile_once(reason, &holder, sum);
+		}
+
+		assert!(matches!(next, Ok(Some(_))), "the swap is still to come");
+		for i in 0..2 {
+			assert_eq!(
+				NativeDepositOf::<T>::get(&holder, &account::<T::AccountId>("payer", i, 0)),
+				amount
+			);
+		}
+	}
+
+	/// The `native_to_pgas` swap once the rows are summed: burn the unrecorded native hold, mint
+	/// and hold PGAS.
+	///
+	/// `migrate_native_to_pgas` does nothing for `Deposit = ()`, so the hold only clears on
+	/// PGAS-backed runtimes. On other runtimes the benchmark measures the call.
+	#[benchmark]
+	fn native_to_pgas_swap_step() {
+		use crate::migrations::native_to_pgas;
+
+		let addr = H160::from([0x41u8; 20]);
+		let contract_account = T::AddressMapper::to_account_id(&addr);
+		let deposit: BalanceOf<T> = 1_000u32.into();
+		T::Currency::mint_into(&contract_account, Pallet::<T>::min_balance()).unwrap();
+		T::Currency::mint_into(&contract_account, deposit).unwrap();
+		T::Currency::hold(&HoldReason::StorageDepositReserve.into(), &contract_account, deposit)
+			.unwrap();
+
+		let result;
+		#[block]
+		{
+			result = native_to_pgas::Migration::<T>::swap_unrecorded_native(
+				HoldReason::StorageDepositReserve,
+				&contract_account,
+				Zero::zero(),
+			);
+		}
+
+		assert_ok!(result);
+		if T::Deposit::SUPPORTS_PGAS {
+			assert_eq!(
+				T::Currency::balance_on_hold(
+					&HoldReason::StorageDepositReserve.into(),
+					&contract_account,
+				),
+				0u32.into(),
+				"native storage deposit burned",
+			);
+		}
+	}
+
+	/// One iteration of v4: rewrite a deletion-queue entry in the layout before v4 into the
+	/// [`DeletionQueue`] format.
 	///
 	/// Seeds two legacy entries and primes the cursor with the first stored entry so the benched
 	/// iteration exercises the `iter_from` path.
@@ -7263,28 +7820,120 @@ mod benchmarks {
 	fn v4_deletion_queue_step() {
 		use crate::migrations::v4;
 
-		let _ = v4::old::DeletionQueue::<T>::clear(u32::MAX, None);
+		v4::Unchecked::<T>::clear_deletion_queue();
 
 		let trie_a: TrieId = vec![0xAAu8; 16].try_into().unwrap();
 		let trie_b: TrieId = vec![0xBBu8; 24].try_into().unwrap();
-		v4::old::DeletionQueue::<T>::insert(0u32, trie_a);
-		v4::old::DeletionQueue::<T>::insert(1u32, trie_b);
+		v4::Unchecked::<T>::insert_legacy_deletion_queue_item(0, trie_a);
+		v4::Unchecked::<T>::insert_legacy_deletion_queue_item(1, trie_b);
 
-		let first = match v4::Migration::<T>::step_once(Some(v4::Cursor::DeletionQueue(None))) {
-			Some(v4::Cursor::DeletionQueue(Some(key))) => key,
-			other => panic!("expected DeletionQueue cursor, got {other:?}"),
-		};
-		let cursor = Some(v4::Cursor::DeletionQueue(Some(first)));
+		let first = v4::Unchecked::<T>::step_once(None).expect("a legacy entry");
 
 		#[block]
 		{
-			let _ = v4::Migration::<T>::step_once(cursor);
+			let _ = v4::Unchecked::<T>::step_once(Some(first));
 		}
 
 		assert!(
-			DeletionQueue::<T>::get(0u32).is_some() && DeletionQueue::<T>::get(1u32).is_some(),
+			v4::Unchecked::<T>::has_deletion_queue_item(0) &&
+				v4::Unchecked::<T>::has_deletion_queue_item(1),
 			"both legacy entries rewritten into the new format",
 		);
+	}
+
+	/// One iteration of v5 phase 1: move one `AccountInfoOf` row to its `Blake2_128Concat` key.
+	///
+	/// Seeds two rows of the largest encoded size and primes the cursor with the first, so the
+	/// benched iteration takes the `next_key` path from a cursor.
+	#[benchmark]
+	fn v5_account_info_step() {
+		use crate::migrations::v5;
+
+		v5::Unchecked::<T>::clear();
+		let value = vec![0u8; AccountInfo::<T>::max_encoded_len()];
+		for byte in [0x41u8, 0x42u8] {
+			v5::Unchecked::<T>::insert_account_info_before(H160::from([byte; 20]), &value);
+		}
+		let first = v5::Unchecked::<T>::step_once(None)
+			.expect("the first key fits the cursor")
+			.expect("a row is left to move");
+
+		#[block]
+		{
+			let _ = v5::Unchecked::<T>::step_once(Some(first));
+		}
+
+		for byte in [0x41u8, 0x42u8] {
+			assert!(v5::Unchecked::<T>::account_info_is_moved(H160::from([byte; 20])), "row moved");
+		}
+	}
+
+	/// One iteration of v5 phase 2: move one `NativeDepositOf` row to its `Blake2_128Concat` key.
+	///
+	/// Seeds two rows of one holder and primes the cursor with the first, so the benched iteration
+	/// takes the `next_key` path from a cursor.
+	#[benchmark]
+	fn v5_native_deposit_step() {
+		use crate::migrations::v5;
+
+		v5::Unchecked::<T>::clear();
+		let holder: T::AccountId = account("holder", 0, 0);
+		let value = vec![0u8; BalanceOf::<T>::max_encoded_len()];
+		for i in 0..2 {
+			v5::Unchecked::<T>::insert_native_deposit_before(
+				&holder,
+				&account("payer", i, 0),
+				&value,
+			);
+		}
+		let first = v5::Unchecked::<T>::step_once(Some(v5::Cursor::NativeDeposit(None)))
+			.expect("the first key fits the cursor")
+			.expect("a row is left to move");
+
+		#[block]
+		{
+			let _ = v5::Unchecked::<T>::step_once(Some(first));
+		}
+
+		for i in 0..2 {
+			let payer: T::AccountId = account("payer", i, 0);
+			assert!(v5::Unchecked::<T>::native_deposit_is_moved(&holder, &payer), "row moved");
+		}
+	}
+
+	/// One iteration of v6: add the provider and the consumer reference of the pallet to one
+	/// contract account.
+	///
+	/// Seeds two contract rows in the layout of storage version 5 with the longest trie id, each
+	/// account held by its existential deposit alone and without a consumer reference, so the
+	/// benched row takes both references. Primes the cursor with the first, so the benched
+	/// iteration takes the path from a cursor.
+	#[benchmark]
+	fn v6_account_info_step() -> Result<(), BenchmarkError> {
+		use crate::migrations::v6;
+
+		v6::Unchecked::<T>::clear();
+		let addresses = [H160::from([0x41u8; 20]), H160::from([0x42u8; 20])];
+		for address in addresses {
+			v6::Unchecked::<T>::insert_contract_before(address);
+			let account = T::AddressMapper::to_account_id(&address);
+			T::Currency::mint_into(&account, Pallet::<T>::min_balance())?;
+		}
+		let first = v6::Unchecked::<T>::step_once(None)
+			.map_err(|_| BenchmarkError::Stop("a row does not decode"))?
+			.ok_or(BenchmarkError::Stop("no row to visit"))?;
+
+		#[block]
+		{
+			let _ = v6::Unchecked::<T>::step_once(Some(first));
+		}
+
+		for address in addresses {
+			let account = T::AddressMapper::to_account_id(&address);
+			assert_eq!(frame_system::Pallet::<T>::providers(&account), 2, "provider added");
+			assert_eq!(frame_system::Pallet::<T>::consumers(&account), 1, "consumer added");
+		}
+		Ok(())
 	}
 
 	/// Helper function to create a test signer for finalize_block benchmark

@@ -18,6 +18,7 @@
 #[cfg(test)]
 mod tests;
 
+use super::math::eip_150::{self, Peak, WeightEip150};
 use crate::{Config, Error, limits::code::BASIC_BLOCK_SIZE, vm::evm::Halt, weights::WeightInfo};
 use core::{marker::PhantomData, ops::ControlFlow};
 use frame_support::{DefaultNoBound, weights::Weight};
@@ -242,7 +243,10 @@ pub struct WeightMeter<T: Config> {
 	/// of resources. This weight limit needs to be adapted whenever the metering runs in ethereum
 	/// mode and there is a charge on the deposit meter.
 	effective_weight_limit: Weight,
-	/// Amount of weight already consumed. Must be < `weight_limit`.
+	/// Amount of weight already consumed.
+	///
+	/// It never exceeds `weight_limit`. It can exceed `effective_weight_limit` after a nested
+	/// frame that failed was absorbed.
 	weight_consumed: Weight,
 	/// Due to `adjust_weight` and `nested` the `weight_consumed` can temporarily peak above its
 	/// final value.
@@ -251,6 +255,10 @@ pub struct WeightMeter<T: Config> {
 	/// We have to track it separately in order to avoid the loss of precision that happens when
 	/// converting from ref_time to the execution engine unit.
 	engine_meter: EngineMeter<T>,
+	/// EIP-150 63/64 peak tracking for dry-run weight estimation.
+	eip_150_peak: Peak<WeightEip150>,
+	/// The call stipend this meter got on top of its 63/64 share (zero without one).
+	stipend: Weight,
 	_phantom: PhantomData<T>,
 	#[cfg(test)]
 	tokens: Vec<ErasedToken>,
@@ -258,12 +266,15 @@ pub struct WeightMeter<T: Config> {
 
 impl<T: Config> WeightMeter<T> {
 	pub fn new(weight_limit: Weight, stipend: Option<Weight>) -> Self {
+		let stipend = stipend.unwrap_or_default();
 		WeightMeter {
 			weight_limit,
 			effective_weight_limit: weight_limit,
 			weight_consumed: Default::default(),
-			weight_consumed_highest: stipend.unwrap_or_default(),
+			weight_consumed_highest: stipend,
 			engine_meter: EngineMeter::new(),
+			eip_150_peak: Default::default(),
+			stipend,
 			_phantom: PhantomData,
 			#[cfg(test)]
 			tokens: Vec::new(),
@@ -275,12 +286,28 @@ impl<T: Config> WeightMeter<T> {
 	}
 
 	/// Absorb the remaining weight of a nested meter after we are done using it.
-	pub fn absorb_nested(&mut self, nested: Self) {
-		self.weight_consumed_highest = self
-			.weight_consumed
-			.saturating_add(nested.weight_required())
-			.max(self.weight_consumed_highest);
-		self.weight_consumed += nested.weight_consumed;
+	///
+	/// `rule` must be the `State::EIP_150_RULE` of the meter that created `nested`.
+	pub fn absorb_nested(&mut self, nested: Self, rule: eip_150::Rule) {
+		let current_weight_consumed_highest =
+			self.weight_consumed.saturating_add(nested.weight_required());
+
+		// Include the nested call's cumulative EIP-150 63/64 overhead.
+		let current_eip_150_peak =
+			current_weight_consumed_highest.saturating_add(nested.eip_150_total_overhead(rule));
+		self.eip_150_peak.update(current_eip_150_peak);
+
+		self.weight_consumed_highest =
+			current_weight_consumed_highest.max(self.weight_consumed_highest);
+		self.weight_consumed = self.weight_consumed.saturating_add(nested.weight_consumed);
+	}
+
+	/// Returns the extra weight the parent needs beyond `weight_required()` to cover the part
+	/// each caller keeps at and below this level.
+	///
+	/// `rule` must be the `State::EIP_150_RULE` of the meter that created this one.
+	fn eip_150_total_overhead(&self, rule: eip_150::Rule) -> Weight {
+		self.eip_150_peak.total_overhead(self.weight_required(), rule, self.stipend)
 	}
 
 	/// Account for used weight.
@@ -344,13 +371,18 @@ impl<T: Config> WeightMeter<T> {
 	///
 	/// The executor can leave its gas negative when it charges more than is left. All of the
 	/// gas it was given is then consumed and `OutOfGas` is returned.
+	///
+	/// The weight consumed before the executor ran is never lowered. It can be above the
+	/// effective weight limit already: a nested frame that fails keeps the weight it consumed, but
+	/// not the storage deposit refunds that paid for it.
 	pub fn sync_from_executor(&mut self, engine_fuel: polkavm::Gas) -> Result<(), DispatchError> {
 		let fuel_left = u64::try_from(engine_fuel).ok();
 		let weight_consumed = self.engine_meter.set_fuel(fuel_left.unwrap_or(0));
+		let weight_consumed_before = self.weight_consumed;
 
 		self.weight_consumed.saturating_accrue(weight_consumed);
 		if self.weight_consumed.any_gt(self.effective_weight_limit) {
-			self.weight_consumed = self.effective_weight_limit;
+			self.weight_consumed = self.effective_weight_limit.max(weight_consumed_before);
 			return Err(<Error<T>>::OutOfGas.into());
 		}
 
@@ -380,13 +412,21 @@ impl<T: Config> WeightMeter<T> {
 		self.weight_consumed_highest.max(self.weight_consumed)
 	}
 
+	/// Returns the weight required, including the part each caller keeps under the 63/64 rule.
+	pub fn weight_required_with_eip_150(&self) -> Weight {
+		self.weight_required().max(self.eip_150_peak.get())
+	}
+
 	/// Returns how much weight was spent
 	pub fn weight_consumed(&self) -> Weight {
 		self.weight_consumed
 	}
 
+	/// Consumes all the weight that is left.
+	///
+	/// Like [`Self::sync_from_executor`], it never lowers the weight consumed.
 	pub fn consume_all(&mut self) {
-		self.weight_consumed = self.effective_weight_limit;
+		self.weight_consumed = self.effective_weight_limit.max(self.weight_consumed);
 	}
 
 	/// Returns how much weight left from the initial budget.
