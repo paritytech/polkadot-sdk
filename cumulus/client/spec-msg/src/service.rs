@@ -364,6 +364,22 @@ async fn included_roots(
 	.collect()
 }
 
+async fn authoring_data<H: Copy + Eq + StdHash + Debug, T: Transport + ?Sized>(
+	chains: &impl Chains,
+	receiver: &Receiver<H, T>,
+	at: PHash,
+	view: &ChainView,
+) -> MessagingInherentData {
+	let roots = included_roots(chains, at, view.sources.keys().copied()).await;
+	let data = receiver
+		.author_with_window(view, roots, |source| chains.recent_provides(at, source))
+		.await;
+	if !data.is_empty() {
+		log::debug!(target: LOG_TARGET, "Messaging inherent: {} streams", data.len());
+	}
+	data
+}
+
 /// Whether a block built on `parent` starts a bundle, the only block of it that may consume.
 fn starts_bundle<Block, C>(client: &C, parent: Block::Hash) -> Result<bool, String>
 where
@@ -417,8 +433,7 @@ where
 		let Some(view) = chain_view(&*self.chains.client, parent) else {
 			return MessagingInherentData::default();
 		};
-		let roots = included_roots(&self.chains, at, view.sources.keys().copied()).await;
-		self.receiver.inherent_data(&view, &roots)
+		authoring_data(&self.chains, &self.receiver, at, &view).await
 	}
 
 	async fn assemble(&self, blocks: &[Block], at: PHash) -> Result<SpecMsgInputs, String> {
@@ -647,6 +662,10 @@ mod tests {
 
 	impl Harness {
 		fn new() -> Self {
+			Self::with_budget(Budget::default())
+		}
+
+		fn with_budget(budget: Budget) -> Self {
 			let sources = [stalled(), live()];
 			let consumed = ConsumedStreams {
 				channels: BTreeMap::from([(
@@ -667,7 +686,7 @@ mod tests {
 				failing: AtomicBool::new(false),
 			});
 			let peers = Arc::new(Peers(sources.iter().map(|id| (*id, Source::new())).collect()));
-			let receiver = Arc::new(Receiver::new(US.into(), Budget::default(), peers.clone()));
+			let receiver = Arc::new(Receiver::new(US.into(), budget, peers.clone()));
 			let (heads, heads_rx) = mpsc::unbounded();
 			let (imports, imports_rx) = mpsc::unbounded();
 			let (finality, finality_rx) = mpsc::unbounded();
@@ -835,6 +854,90 @@ mod tests {
 		assert!(offer(&unavailable).is_empty());
 		assert!(h.receiver.assemble_newest(&records, &unavailable).is_err());
 		assert!(h.receiver.assemble_newest(&[], &unavailable).unwrap().is_empty());
+	}
+
+	#[test]
+	fn authoring_uses_cached_work_only_within_the_parents_window() {
+		use cumulus_primitives_spec_messaging::build_requires;
+		use futures::{executor::block_on, FutureExt};
+
+		let mut h = Harness::with_budget(Budget { max_streams: 1, ..Budget::default() });
+		let id = InChannelId { sender: stalled(), domain: 0, num: 0 };
+		let other = InChannelId { sender: live(), ..id };
+		let mut view = ChainView::new(ConsumedStreams {
+			channels: BTreeMap::from([(id, MmrFrontier::new()), (other, MmrFrontier::new())]),
+			registers: BTreeMap::new(),
+		});
+		*h.chains.view_override.lock() = Some(view.clone());
+		let payloads = payloads(1, 3);
+		let older = h.source(stalled()).author(vec![(channel(US), payloads[..1].to_vec())]);
+		h.relay_block(0, &[(stalled(), older)]);
+		let x = h.source(stalled()).author(vec![(channel(US), payloads[1..].to_vec())]);
+		let z = h.source(live()).author(vec![(channel(US), vec![vec![42]])]);
+		h.relay_block(1, &[(stalled(), x), (live(), z)]);
+		// A reorg makes the local observation order differ from the later relay window.
+		h.relay_block(3, &[(stalled(), older), (live(), z)]);
+		let y = h.source(stalled()).author(vec![(channel(US), vec![vec![99]])]);
+		h.source(stalled()).hold.store(true, Ordering::SeqCst);
+		h.relay_block(2, &[(stalled(), y), (live(), z)]);
+		assert!(!h.source(stalled()).held.lock().is_empty());
+		let chains = &*h.chains;
+		let requests = || (h.source(stalled()).log.lock().len(), h.source(live()).log.lock().len());
+		let before = requests();
+		let offer = |view: &ChainView| {
+			authoring_data(chains, &h.receiver, head(2), view)
+				.now_or_never()
+				.expect("authoring must finish while the source peer is held")
+		};
+		chains.windows.lock().insert((head(2), stalled()), vec![older, x, y]);
+
+		// Isolate the older-root offer and assemble exactly the endpoint returned for it.
+		let mut one = view.clone();
+		one.sources.remove(&live());
+		let newest = block_on(authoring_data(chains, &h.receiver, head(1), &one));
+		assert_eq!(newest.channels.get(&id), Some(&payloads));
+		assert!(chains.window_reads.lock().is_empty(), "newest already lifts");
+		let data = offer(&one);
+		assert_eq!(data.channels.get(&id), Some(&payloads));
+		assert_eq!(*chains.window_reads.lock(), [(head(2), stalled())]);
+		let end = frontier_at(&data.channels[&id], data.channels[&id].len());
+		let records = [ConsumptionRecord {
+			entries: BTreeMap::from([(
+				stalled(),
+				vec![(
+					channel(US),
+					Interval { start: MmrFrontier::new().root(), end: end.clone() },
+				)],
+			)]),
+		}];
+		let roots = block_on(included_roots(chains, head(2), [stalled()]));
+		let lifts = block_on(
+			h.receiver
+				.assemble(&records, &roots, |source| chains.recent_provides(head(2), source)),
+		)
+		.unwrap();
+		assert_eq!(build_requires(&records, &lifts).unwrap().unwrap().get(stalled()), Some(&x));
+
+		chains.windows.lock().insert((head(2), stalled()), vec![y]);
+		let data = offer(&view);
+		assert_eq!(data.channels, BTreeMap::from([(other, vec![vec![42]])]));
+		let roots = block_on(included_roots(chains, head(2), view.sources.keys().copied()));
+		let failed = block_on(h.receiver.author_with_window(&view, roots, |_| {
+			std::future::ready(Err("window unavailable".into()))
+		}));
+		assert_eq!(failed.channels, data.channels);
+		chains.window_reads.lock().clear();
+		chains.windows.lock().insert((head(2), stalled()), vec![older, x, y]);
+		view.sources.get_mut(&stalled()).unwrap().channels.insert(id, end);
+		assert_eq!(offer(&view).channels, data.channels);
+		assert!(
+			chains.window_reads.lock().is_empty(),
+			"idle and locally bound sources need no window"
+		);
+		chains.roots.lock().remove(&(head(2), stalled()));
+		assert!(offer(&one).is_empty(), "an offboarding source cannot start new work");
+		assert!(chains.window_reads.lock().is_empty());
+		assert_eq!(requests(), before, "authoring and assembly must not fetch from a peer");
 	}
 
 	#[test]

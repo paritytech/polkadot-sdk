@@ -437,19 +437,27 @@ where
 		}
 	}
 
-	/// The messaging inherent for a block whose parent has `view`, the first of its bundle.
-	///
-	/// Offer only what can be proved locally; background rounds fetch missing bindings.
-	pub fn inherent_data(
+	/// The offer under exactly `eligible`, without the window fallback.
+	#[cfg(test)]
+	pub(crate) fn inherent_data(
 		&self,
 		view: &ChainView,
 		eligible: &BTreeMap<ParaId, StreamsRoot>,
 	) -> MessagingInherentData {
+		let rotation = self.rotation.fetch_add(1, Ordering::Relaxed);
+		self.plan_locked(&self.state.lock(), view, eligible, rotation)
+	}
+
+	fn plan_locked(
+		&self,
+		state: &State<H>,
+		view: &ChainView,
+		roots: &BTreeMap<ParaId, StreamsRoot>,
+		rotation: usize,
+	) -> MessagingInherentData {
 		let Budget { max_streams, max_reads, max_payloads, max_bytes } = self.budget;
 		let mut data = MessagingInherentData::default();
-		let rotation = self.rotation.fetch_add(1, Ordering::Relaxed);
-		let state = self.state.lock();
-		let sources: BTreeMap<_, _> = eligible
+		let sources: BTreeMap<_, _> = roots
 			.iter()
 			.filter_map(|(source, root)| Some((*source, (state.sources.get(source)?, root))))
 			.collect();
@@ -472,18 +480,7 @@ where
 			}
 			let stream = id.peer_ack_stream(self.us).1;
 			let Some(&(pool, root)) = sources.get(source) else { continue };
-			let Some(head) = pool.heads.get(&stream) else { continue };
-			// The pallet rejects the block on a head at or below the applied one, and on an
-			// undecodable register.
-			if head.frontier.leaf_count() < cursor.0 ||
-				Register::decode_all(&mut &head.payload[..]).is_err()
-			{
-				continue;
-			}
-			let Some(endpoint) = extended(&head.frontier, std::iter::once(&head.payload)) else {
-				continue;
-			};
-			if lifts_to(pool, &stream, &endpoint, root) {
+			if let Some(head) = ready_head(pool, stream, *cursor, root) {
 				ready.push((
 					*id,
 					LossyRead {
@@ -512,43 +509,115 @@ where
 			}
 			let Some(&(pool, root)) = sources.get(source) else { continue };
 			let stream = id.sender_data_stream(self.us).1;
-			let start = stored.leaf_count();
-			let buffered_end = start + pool.contiguous_from(&stream, start).count() as u64;
-			let Some((bound, _)) = pool
-				.bindings_above(&stream, start, root)
-				.take_while(|(position, _)| *position <= buffered_end)
-				.last()
-			else {
-				continue;
-			};
-			let mut taken = Vec::new();
-			let mut bytes = 0;
-			let limit = payloads_left.min((bound - start) as usize);
-			for payload in pool.contiguous_from(&stream, start).take(limit) {
-				let len = payload.len() as u64;
-				if bytes + len > bytes_left {
-					break;
-				}
-				bytes += len;
-				taken.push(payload.clone());
-			}
-			if taken.is_empty() {
-				continue;
-			}
-			let Some(endpoint) = extended(stored, taken.iter()) else { continue };
-			if lifts_to(pool, &stream, &endpoint, root) {
+			if let Some((count, bytes)) =
+				ready_prefix(pool, stream, stored, root, payloads_left, bytes_left)
+			{
+				let payloads = pool
+					.contiguous_from(&stream, stored.leaf_count())
+					.take(count)
+					.cloned()
+					.collect();
 				slots -= 1;
-				payloads_left -= taken.len();
+				payloads_left -= count;
 				bytes_left -= bytes;
-				data.channels.insert(*id, taken);
+				data.channels.insert(*id, payloads);
 			}
 		}
 
 		data.registers.extend(ready.into_iter().take(reserved + slots));
-		if !data.is_empty() {
-			log::debug!(target: LOG_TARGET, "Messaging inherent: {} streams", data.len());
-		}
 		data
+	}
+
+	/// Apply the same cursor, proof and size checks as a full offer. One stream suffices.
+	fn ready_root<'a>(
+		&self,
+		wants: &SourceWants,
+		pool: &SourcePool,
+		roots: impl Iterator<Item = &'a StreamsRoot>,
+	) -> Option<StreamsRoot> {
+		if self.budget.max_streams == 0 {
+			return None;
+		}
+		roots
+			.filter(|r| pool.roots.contains(r))
+			.find(|root| {
+				(self.budget.max_reads > 0 &&
+					wants.registers.iter().any(|(id, cursor)| {
+						ready_head(pool, id.peer_ack_stream(self.us).1, *cursor, root).is_some()
+					})) || wants.channels.iter().any(|(id, stored)| {
+					ready_prefix(
+						pool,
+						id.sender_data_stream(self.us).1,
+						stored,
+						root,
+						self.budget.max_payloads as usize,
+						self.budget.max_bytes,
+					)
+					.is_some()
+				})
+			})
+			.copied()
+	}
+
+	/// The messaging inherent for a block whose parent has `view`, the first of its bundle.
+	///
+	/// Offer only what can be proved locally; background rounds fetch missing bindings. Try older
+	/// roots only for a source with buffered work that its preferred root cannot lift.
+	pub(crate) async fn author_with_window<Fut>(
+		&self,
+		view: &ChainView,
+		mut roots: BTreeMap<ParaId, StreamsRoot>,
+		window: impl Fn(ParaId) -> Fut,
+	) -> MessagingInherentData
+	where
+		Fut: std::future::Future<Output = Result<Vec<StreamsRoot>, String>>,
+	{
+		let rotation = self.rotation.fetch_add(1, Ordering::Relaxed);
+		let (preferred, queries) = {
+			let state = self.state.lock();
+			let preferred = self.plan_locked(&state, view, &roots, rotation);
+			let offered: BTreeSet<_> = preferred
+				.channels
+				.keys()
+				.map(|id| id.sender)
+				.chain(preferred.registers.keys().map(|id| id.recipient))
+				.collect();
+			let queries: Vec<_> = roots
+				.iter()
+				.filter_map(|(source, newest)| {
+					let pool = state.sources.get(source)?;
+					if offered.contains(source) || pool.roots.iter().all(|r| r == newest) {
+						return None;
+					}
+					let order = std::iter::once(newest)
+						.chain(pool.roots.iter().rev().filter(|r| *r != newest));
+					let usable = self.ready_root(&view.sources[source], pool, order)?;
+					(usable != *newest).then_some(*source)
+				})
+				.collect();
+			(preferred, queries)
+		};
+		if queries.is_empty() {
+			return preferred;
+		}
+		let windows = futures::future::join_all(queries.into_iter().map(|source| {
+			let read = window(source);
+			async move { (source, read.await) }
+		}))
+		.await;
+
+		// A round can complete while the relay answers. Select again against the current pool.
+		let state = self.state.lock();
+		for (source, result) in windows {
+			let (Ok(eligible), Some(pool)) = (result, state.sources.get(&source)) else { continue };
+			let newest = roots[&source];
+			let order =
+				std::iter::once(&newest).chain(eligible.iter().rev().filter(|r| **r != newest));
+			if let Some(root) = self.ready_root(&view.sources[&source], pool, order) {
+				roots.insert(source, root);
+			}
+		}
+		self.plan_locked(&state, view, &roots, rotation)
 	}
 
 	/// Note an imported block's consumption record.
@@ -746,6 +815,53 @@ fn extended<'a>(
 		frontier.try_append(leaf_hash(payload)).ok()?;
 	}
 	Some(frontier)
+}
+
+fn ready_head<'a>(
+	pool: &'a SourcePool,
+	stream: StreamId,
+	cursor: MessagePosition,
+	root: &StreamsRoot,
+) -> Option<&'a HeadRead> {
+	let head = pool.heads.get(&stream)?;
+	if head.frontier.leaf_count() < cursor.0 ||
+		Register::decode_all(&mut &head.payload[..]).is_err()
+	{
+		return None;
+	}
+	let end = extended(&head.frontier, std::iter::once(&head.payload))?;
+	lifts_to(pool, &stream, &end, root).then_some(head)
+}
+
+/// Check the actual budget-cut endpoint, including when cached payloads came from a sibling fork.
+fn ready_prefix(
+	pool: &SourcePool,
+	stream: StreamId,
+	stored: &MmrFrontier,
+	root: &StreamsRoot,
+	max_payloads: usize,
+	max_bytes: u64,
+) -> Option<(usize, u64)> {
+	let start = stored.leaf_count();
+	let mut bindings = pool.bindings_above(&stream, start, root).peekable();
+	bindings.peek()?;
+	let buffered_end = start + pool.contiguous_from(&stream, start).count() as u64;
+	let (bound, _) = bindings.take_while(|(pos, _)| *pos <= buffered_end).last()?;
+	let mut end = stored.clone();
+	let mut bytes = 0;
+	for payload in pool
+		.contiguous_from(&stream, start)
+		.take(max_payloads.min((bound - start) as usize))
+	{
+		let len = payload.len() as u64;
+		if bytes + len > max_bytes {
+			break;
+		}
+		end.try_append(leaf_hash(payload)).ok()?;
+		bytes += len;
+	}
+	let count = (end.leaf_count() - start) as usize;
+	(count > 0 && lifts_to(pool, &stream, &end, root)).then_some((count, bytes))
 }
 
 /// The lift of one stream's reads ending at `end` to `root`, from the pool's material. Only a

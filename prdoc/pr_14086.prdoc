@@ -8,9 +8,9 @@ doc:
     the latest ACK. If finalized state was pruned while the archive lagged, resume at a
     finalized checkpoint and backfill the missing history from peers.
     Fetch a stream's latest leaf with a Head request. Use Range for ordered reads and proof-only lifts.
-    Use the newest included sender root at the selected relay parent for authoring. On resubmission,
-    try that attempt’s newest root first. If it lacks a lift, reuse a cached lift only when
-    the relay confirms its root is still in the sender’s window at that parent.
+    Authoring prefers the newest included sender root at the block’s relay parent. If it cannot
+    prove any ready item for that sender, use the newest eligible cached root that can.
+    Resubmission checks cached lifts against the window at that attempt’s relay context.
     Supply the messaging inherent for the first block of each bundle, and its lifts, to the
     collator, and recover unfinalized consumption after a restart.
 - audience: Runtime Dev
