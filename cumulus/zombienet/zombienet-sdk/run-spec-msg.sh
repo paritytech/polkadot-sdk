@@ -19,7 +19,7 @@ cargo build --release -p polkadot --bin polkadot --bin polkadot-prepare-worker \
 export PATH=$PWD/target/release:$PATH ZOMBIE_PROVIDER=native RUST_LOG=${RUST_LOG:-info}
 
 TEST=(cargo test -q --release -p cumulus-zombienet-sdk-tests --features zombie-ci --test tests)
-list() { "${TEST[@]}" -- --list "$@" 2>/dev/null | sed -n 's/^\(.*::spec_msg::spec_msg_[a-z0-9_]*\): test$/\1/p'; }
+list() { "${TEST[@]}" -- --list "$@" 2>/dev/null | sed -n 's/^\(.*::spec_msg::\(discovery::\)\{0,1\}spec_msg_[a-z0-9_]*\): test$/\1/p'; }
 all=$(list) || exit 1
 [ -n "$all" ] || { echo "no spec-msg tests found"; exit 1; }
 
@@ -48,6 +48,9 @@ for path in "${tests[@]}"; do
 	# Cargo exits 0 when nothing ran: count a test as passed only if one did.
 	if [ $status = 0 ] && grep -qE "^test result: ok\. [1-9][0-9]* passed" "$LOGS/$name.log"; then
 		echo "ok   $name $((SECONDS - start))s"
+		# Each network keeps every node's database: drop a passing test's, or they fill the disk.
+		dir=$(grep -oEm1 '/[^ ]*/zombie-[0-9a-f-]{36}' "$LOGS/$name.log" | head -1)
+		[ -n "$dir" ] && rm -rf "$dir"
 	else
 		echo "FAIL $name $((SECONDS - start))s, see $LOGS/$name.log"
 		failed+=("$name")

@@ -16,7 +16,8 @@
 // along with Cumulus. If not, see <https://www.gnu.org/licenses/>.
 
 //! The requester side of the fetch protocol. Responses are verified under the named root.
-//! Some refusals are expected, so no peer is penalized.
+//! Some refusals are expected, so a refusal is reported only once another peer served the same
+//! request; a response that does not verify is always reported.
 
 use crate::{protocol::MAX_PAYLOAD_BYTES, LOG_TARGET};
 use codec::{DecodeLimit, Encode};
@@ -34,6 +35,24 @@ use std::{collections::BTreeMap, sync::Arc};
 /// Decoding depth limit for responses. They hold flat vectors; this only blocks crafted nesting.
 const MAX_DECODE_DEPTH: u32 = 16;
 
+/// How a request to one of a source's peers went, for the [`Transport`] to act on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+	/// The peer answered with a response that verified.
+	Served,
+	/// The request failed: the peer could not be reached, or did not answer in time.
+	Failed,
+	/// The peer answered with junk, or with a response that does not verify under the root the
+	/// request named.
+	Bad,
+	/// The peer refused, with a [`FetchError`], a request another peer then served.
+	Refused,
+	/// The peer refused, with a [`FetchError`], a request no peer served. Some refusals are
+	/// expected, e.g. of a root too new for every peer, so this alone is no failure; but a peer
+	/// that only ever refuses serves nothing.
+	Declined,
+}
+
 /// How a request reaches a source's collators.
 #[async_trait::async_trait]
 pub trait Transport: Send + Sync {
@@ -42,6 +61,10 @@ pub trait Transport: Send + Sync {
 
 	/// Send one encoded request to `peer` and return the encoded response.
 	async fn request(&self, peer: PeerId, request: Vec<u8>) -> Result<Vec<u8>, String>;
+
+	/// Note how a request to `source`'s `peer` went. A refusal is reported, as
+	/// [`Outcome::Refused`], only when another peer served the request.
+	fn report(&self, _source: ParaId, _peer: PeerId, _outcome: Outcome) {}
 }
 
 /// Rotates the first peer asked so a slow peer does not delay every round.
@@ -74,6 +97,10 @@ impl<T: Transport + ?Sized> Transport for Rotating<T> {
 
 	async fn request(&self, peer: PeerId, request: Vec<u8>) -> Result<Vec<u8>, String> {
 		self.inner.request(peer, request).await
+	}
+
+	fn report(&self, source: ParaId, peer: PeerId, outcome: Outcome) {
+		self.inner.report(source, peer, outcome)
 	}
 }
 
@@ -149,6 +176,7 @@ pub async fn fetch<T: Transport + ?Sized>(
 			Ok(bytes) => bytes,
 			Err(e) => {
 				log::debug!(target: LOG_TARGET, "Peer {peer} of {source:?} did not serve: {e}");
+				transport.report(source, peer, Outcome::Failed);
 				continue;
 			},
 		};
@@ -157,6 +185,7 @@ pub async fn fetch<T: Transport + ?Sized>(
 				Ok(response) => response,
 				_ => {
 					log::debug!(target: LOG_TARGET, "Peer {peer} of {source:?} sent junk");
+					transport.report(source, peer, Outcome::Bad);
 					continue;
 				},
 			};
@@ -184,9 +213,12 @@ pub async fn fetch<T: Transport + ?Sized>(
 						range.payloads.len() < MAX_MESSAGES_PER_RESPONSE as usize &&
 						room >= u64::from(MAX_SPECULATIVE_MESSAGE_LEN)
 					{
+						// A short page still verified: the peer served what it has.
+						transport.report(source, peer, Outcome::Served);
 						continue;
 					}
 				}
+				served(transport, source, peer, &refusals);
 				return Ok(response);
 			},
 			Err(VerifyError::FrontierMismatch)
@@ -201,6 +233,8 @@ pub async fn fetch<T: Transport + ?Sized>(
 					request.stream(),
 					request.under(),
 				);
+				// The response verifies on its own: the peer served the stream it was asked for.
+				served(transport, source, peer, &refusals);
 				return Err(RequestError::Diverged);
 			},
 			Err(e) => {
@@ -208,10 +242,27 @@ pub async fn fetch<T: Transport + ?Sized>(
 					target: LOG_TARGET,
 					"Response of peer {peer} of {source:?} does not verify: {e:?}",
 				);
+				transport.report(source, peer, Outcome::Bad);
 			},
 		}
 	}
+	for (refused, _) in &refusals {
+		transport.report(source, *refused, Outcome::Declined);
+	}
 	Err(RequestError::Unserved { refusals })
+}
+
+/// Report that `peer` served a request, and that each of `refusals` refused it.
+fn served<T: Transport + ?Sized>(
+	transport: &T,
+	source: ParaId,
+	peer: PeerId,
+	refusals: &[(PeerId, FetchError)],
+) {
+	transport.report(source, peer, Outcome::Served);
+	for (refused, _) in refusals {
+		transport.report(source, *refused, Outcome::Refused);
+	}
 }
 
 pub(crate) async fn fetch_head<T: Transport + ?Sized>(

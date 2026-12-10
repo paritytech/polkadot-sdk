@@ -452,6 +452,10 @@ pub(crate) trait NodeSpec: BaseNodeSpec {
 				),
 				None => None,
 			};
+			let allow_private_ip = matches!(
+				parachain_config.network.transport,
+				sc_network::config::TransportConfig::Normal { allow_private_ip: true, .. },
+			);
 
 			let (network, system_rpc_tx, tx_handler_controller, sync_service, bitswap_handle) =
 				build_network(BuildNetworkParams {
@@ -507,7 +511,13 @@ pub(crate) trait NodeSpec: BaseNodeSpec {
 							config,
 							client.clone(),
 							backend.clone(),
-							network.clone(),
+							spec_msg::SpecMsgNetwork {
+								network: network.clone(),
+								sync_service: sync_service.clone(),
+								relay_chain_network: relay_chain_network.clone(),
+								relay_chain_fork_id: relay_chain_fork_id.clone(),
+								allow_private_ip,
+							},
 							relay_chain_interface.clone(),
 							&task_manager,
 							protocol,

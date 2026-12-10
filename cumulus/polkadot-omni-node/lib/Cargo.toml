@@ -28,6 +28,8 @@ log = { workspace = true, default-features = true }
 parking_lot = { workspace = true, default-features = true }
 serde = { features = ["derive"], workspace = true, default-features = true }
 serde_json = { workspace = true, default-features = true }
+tokio = { workspace = true, features = ["macros", "time"] }
+tracing = { workspace = true, default-features = true }
 
 # Local
 frame-metadata = { workspace = true, default-features = true }
@@ -125,6 +127,8 @@ sc-consensus-aura = { workspace = true }
 [dev-dependencies]
 assert_cmd = { workspace = true }
 cumulus-test-runtime = { workspace = true }
+# The para peers' tests build Kademlia handles whose instances never run.
+litep2p = { workspace = true }
 nix = { features = ["signal"], workspace = true }
 tokio = { workspace = true, features = ["macros", "parking_lot", "time"] }
 wait-timeout = { workspace = true }

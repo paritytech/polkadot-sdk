@@ -176,7 +176,9 @@ cargo build --release -p polkadot-test-malus --bin malus
 cumulus/zombienet/zombienet-sdk/run-spec-msg.sh spec_msg_resubmits_a_sealed_head_under_an_older_root
 ```
 
-The test withholds the receiver’s first candidate and pauses its only sender archive before creating a
-new sender root. It requires the relay to include the same parachain head with a different scheduling
-parent while the archive is still paused. The retry must require the older root, which the test checks
-against the relay window at that attempt. After the archive resumes, both XCMs must execute.
+The test withholds the receiver’s first candidate, then sends again. Once the relay backed the sender
+block with the second send, it pauses the sender collator, the sender’s only node, so no node can serve
+the new root the receiver reads. It requires the relay to include the same parachain head with a
+different scheduling parent while the collator is still paused. The retry must require the older root,
+which the test checks against the relay window at that attempt. After the collator resumes, both XCMs
+must execute.

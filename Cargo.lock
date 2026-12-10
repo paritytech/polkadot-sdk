@@ -4979,6 +4979,7 @@ dependencies = [
  "parity-scale-codec",
  "prost 0.12.6",
  "prost-build 0.13.2",
+ "rand 0.8.8",
  "sc-network 0.34.0",
  "sc-service",
  "sp-consensus-babe",
@@ -11431,8 +11432,7 @@ dependencies = [
 [[package]]
 name = "litep2p"
 version = "0.18.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "398894708481cfebe3e7df02e63ec92b9b253f4fea7aba845dfb7ddc1862e383"
+source = "git+https://github.com/alistair-singh/litep2p?rev=b3a44b8ee780b5bce9ceb844e07d7e63f44a1af9#b3a44b8ee780b5bce9ceb844e07d7e63f44a1af9"
 dependencies = [
  "async-trait",
  "bs58",
@@ -17912,6 +17912,7 @@ dependencies = [
  "futures",
  "futures-timer",
  "jsonrpsee 0.26.2",
+ "litep2p 0.18.0",
  "log",
  "nix 0.29.0",
  "pallet-transaction-payment",
@@ -17980,6 +17981,7 @@ dependencies = [
  "substrate-state-trie-migration-rpc",
  "subxt-metadata 0.51.1",
  "tokio",
+ "tracing",
  "wait-timeout",
 ]
 
