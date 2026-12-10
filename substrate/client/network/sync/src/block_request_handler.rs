@@ -90,42 +90,37 @@ pub fn generate_protocol_config<
 	fork_id: Option<&str>,
 	inbound_queue: async_channel::Sender<IncomingRequest>,
 ) -> N::RequestResponseProtocolConfig {
-	N::request_response_config(
-		generate_protocol_name(genesis_hash, fork_id).into(),
-		std::iter::once(generate_legacy_protocol_name(protocol_id).into()).collect(),
-		1024 * 1024,
-		MAX_RESPONSE_SIZE,
-		Duration::from_secs(20),
-		Some(inbound_queue),
+	generate_versioned_protocol_config::<_, B, N>(
+		genesis_hash,
+		fork_id,
+		2,
+		vec![generate_legacy_protocol_name(protocol_id).into()],
+		inbound_queue,
 	)
 }
 
-/// Generates the `RequestResponseProtocolConfig` for the `/sync/3` block request protocol.
+/// Generates a `RequestResponseProtocolConfig` for the given block request protocol version.
 ///
-/// Requests on it may carry [`BlockAttributes::ADDITIONAL_DATA`], which `/sync/2` peers reject,
-/// so it has no fallback names.
-fn generate_v3_protocol_config<
+/// All versions share the same size and time limits.
+fn generate_versioned_protocol_config<
 	Hash: AsRef<[u8]>,
 	B: BlockT,
 	N: NetworkBackend<B, <B as BlockT>::Hash>,
 >(
 	genesis_hash: Hash,
 	fork_id: Option<&str>,
+	version: u32,
+	fallback_names: Vec<ProtocolName>,
 	inbound_queue: async_channel::Sender<IncomingRequest>,
 ) -> N::RequestResponseProtocolConfig {
 	N::request_response_config(
-		generate_versioned_protocol_name(genesis_hash, fork_id, 3).into(),
-		Vec::new(),
+		generate_versioned_protocol_name(genesis_hash, fork_id, version).into(),
+		fallback_names,
 		1024 * 1024,
 		MAX_RESPONSE_SIZE,
 		Duration::from_secs(20),
 		Some(inbound_queue),
 	)
-}
-
-/// Generate the block protocol name from the genesis hash and fork id.
-fn generate_protocol_name<Hash: AsRef<[u8]>>(genesis_hash: Hash, fork_id: Option<&str>) -> String {
-	generate_versioned_protocol_name(genesis_hash, fork_id, 2)
 }
 
 /// Generate the block protocol name of the given version from the genesis hash and fork id.
@@ -257,7 +252,15 @@ where
 		// A node that syncs additional data requests only on `/sync/3`. It still serves `/sync/2`
 		// for clients that do not know `/sync/3`, such as light clients.
 		let (downloader, request_response_configs) = if sync_additional_data {
-			let v3_config = generate_v3_protocol_config::<_, B, N>(genesis_hash, fork_id, tx);
+			// Requests on `/sync/3` may carry the additional-data bit, which `/sync/2` peers
+			// reject, so `/sync/3` has no fallback names.
+			let v3_config = generate_versioned_protocol_config::<_, B, N>(
+				genesis_hash,
+				fork_id,
+				3,
+				Vec::new(),
+				tx,
+			);
 			let v3_name = v3_config.protocol_name().clone();
 			(FullBlockDownloader::new(v3_name, network, true), vec![v3_config, v2_config])
 		} else {
