@@ -252,7 +252,7 @@ pub(super) fn send_xcm_leaf<T: Config>(
 }
 
 /// Charge lane selection and the fee-factor update alongside the send.
-fn delivery_weight<T: Config>(channel: OutChannelId, len: u32) -> Weight {
+pub fn delivery_weight<T: Config>(channel: OutChannelId, len: u32) -> Weight {
 	Pallet::<T>::send_weight(channel, len)
 		.saturating_add(T::WeightInfo::outbound_xcm_lane())
 		.saturating_add(T::DbWeight::get().reads_writes(1, 1))

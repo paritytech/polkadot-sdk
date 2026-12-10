@@ -52,8 +52,11 @@ xcm-simulator = { workspace = true, default-features = true }
 # Cumulus
 asset-test-utils = { workspace = true, default-features = true }
 cumulus-pallet-parachain-system = { workspace = true, default-features = true }
+cumulus-pallet-spec-messaging = { workspace = true, default-features = true }
 cumulus-pallet-xcmp-queue = { workspace = true, default-features = true }
 cumulus-primitives-core = { workspace = true, default-features = true }
+cumulus-primitives-spec-messaging = { workspace = true, default-features = true }
+cumulus-primitives-spec-messaging-protocol = { workspace = true, default-features = true }
 parachains-common = { workspace = true, default-features = true }
 xcm-emulator = { workspace = true, default-features = true }
 
@@ -71,8 +74,11 @@ std = [
 	"bp-xcm-bridge-hub/std",
 	"codec/std",
 	"cumulus-pallet-parachain-system/std",
+	"cumulus-pallet-spec-messaging/std",
 	"cumulus-pallet-xcmp-queue/std",
 	"cumulus-primitives-core/std",
+	"cumulus-primitives-spec-messaging-protocol/std",
+	"cumulus-primitives-spec-messaging/std",
 	"frame-support/std",
 	"frame-system/std",
 	"pallet-asset-conversion/std",
@@ -101,6 +107,7 @@ std = [
 runtime-benchmarks = [
 	"asset-test-utils/runtime-benchmarks",
 	"cumulus-pallet-parachain-system/runtime-benchmarks",
+	"cumulus-pallet-spec-messaging/runtime-benchmarks",
 	"cumulus-pallet-xcmp-queue/runtime-benchmarks",
 	"cumulus-primitives-core/runtime-benchmarks",
 	"frame-support/runtime-benchmarks",
@@ -128,6 +135,7 @@ runtime-benchmarks = [
 try-runtime = [
 	"asset-test-utils/try-runtime",
 	"cumulus-pallet-parachain-system/try-runtime",
+	"cumulus-pallet-spec-messaging/try-runtime",
 	"cumulus-pallet-xcmp-queue/try-runtime",
 	"frame-support/try-runtime",
 	"frame-system/try-runtime",

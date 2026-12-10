@@ -13,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! XCM between PenpalA and PenpalB over Speculative Messaging instead of HRMP.
+//! Sibling XCM over Speculative Messaging on Penpal and Asset Hub Westend.
 
 use crate::imports::*;
 use cumulus_pallet_spec_messaging::{Config, DeliveryFeeFactor, InChannels, OutChannels};
@@ -89,6 +89,145 @@ fn xcm_goes_from_penpal_a_to_penpal_b_over_spec_msg() {
 				}) => { channel: channel.sender == PARA_ID_A.into(), },
 			]
 		);
+	});
+}
+
+#[test]
+fn penpal_reserve_transfers_wnd_to_asset_hub_westend_over_spec_msg() {
+	use asset_hub_westend_runtime as ah;
+
+	let hub = AssetHubWestend::para_id();
+	let sender = PenpalASender::get();
+	let beneficiary = AssetHubWestendReceiver::get();
+	let amount = 1000 * ASSET_HUB_WESTEND_ED;
+	PenpalA::mint_foreign_asset(
+		RuntimeOrigin::signed(PenpalAssetOwner::get()),
+		RelayLocation::get(),
+		sender.clone(),
+		amount * 2,
+	);
+	let sovereign = AssetHubWestend::sovereign_account_id_of(AssetHubWestend::sibling_location_of(
+		PenpalA::para_id(),
+	));
+	AssetHubWestend::fund_accounts(vec![(sovereign, amount * 2)]);
+	let before = AssetHubWestend::execute_with(|| ah::Balances::free_balance(&beneficiary));
+
+	PenpalA::execute_with(|| {
+		assert_ok!(SpecMessaging::open_channel(RuntimeOrigin::root(), hub, 0, 0));
+	});
+	AssetHubWestend::execute_with(|| {
+		assert_ok!(ah::SpecMessaging::accept_open_channel(
+			ah::RuntimeOrigin::root(),
+			PARA_ID_A.into(),
+			0,
+			0,
+			<ah::Runtime as Config>::MaxEncodedLeafSize::get(),
+		));
+	});
+	let message_id = PenpalA::execute_with(|| {
+		assert!(xcm_channel_open(hub.into()));
+		assert_ok!(SpecMessaging::set_hrmp_closing(RuntimeOrigin::root(), hub));
+		let asset = AssetId(RelayLocation::get());
+		let debited_from = penpal_runtime::Assets::balance(RelayLocation::get(), &sender);
+		let to: Location = AccountId32 { network: None, id: beneficiary.clone().into() }.into();
+		assert_ok!(penpal_runtime::PolkadotXcm::transfer_assets_using_type_and_then(
+			RuntimeOrigin::signed(sender.clone()),
+			bx!(PenpalA::sibling_location_of(hub).into()),
+			bx!(vec![(asset.clone(), amount).into()].into()),
+			bx!(TransferType::DestinationReserve),
+			bx!(asset.into()),
+			bx!(TransferType::DestinationReserve),
+			bx!(VersionedXcm::from(Xcm::<()>(vec![DepositAsset {
+				assets: Wild(AllCounted(1)),
+				beneficiary: to
+			}]))),
+			Unlimited,
+		));
+		assert_eq!(
+			penpal_runtime::Assets::balance(RelayLocation::get(), &sender),
+			debited_from - amount
+		);
+		PenpalA::events()
+			.into_iter()
+			.find_map(|event| match event {
+				penpal_runtime::RuntimeEvent::SpecMessaging(
+					cumulus_pallet_spec_messaging::Event::XcmSent { channel, message_id, .. },
+				) if channel.recipient == hub => Some(message_id),
+				_ => None,
+			})
+			.expect("the reserve transfer used the spec-msg lane")
+	});
+	AssetHubWestend::execute_with(|| {
+		let credited = ah::Balances::free_balance(&beneficiary) - before;
+		assert!(credited > 0 && credited <= amount);
+		assert!(AssetHubWestend::events().into_iter().any(|event| matches!(event,
+			ah::RuntimeEvent::MessageQueue(pallet_message_queue::Event::Processed {
+				id, origin: AggregateMessageOrigin::SpecMsg(queue), success: true, ..
+			}) if id.as_bytes() == message_id && queue.sender == PARA_ID_A.into() && queue.domain == 0
+		)));
+	});
+}
+
+#[test]
+fn asset_hub_westend_reserve_transfers_wnd_to_penpal_over_spec_msg() {
+	use asset_hub_westend_runtime as ah;
+	use cumulus_primitives_core::{ChannelStatus, GetChannelInfo};
+
+	let hub = AssetHubWestend::para_id();
+	let peer = PenpalA::para_id();
+	let beneficiary = PenpalAReceiver::get();
+	let amount = 2000 * ASSET_HUB_WESTEND_ED;
+	let before = PenpalA::execute_with(|| {
+		penpal_runtime::Assets::balance(RelayLocation::get(), &beneficiary)
+	});
+	AssetHubWestend::execute_with(|| {
+		assert_ok!(ah::SpecMessaging::open_channel(ah::RuntimeOrigin::root(), peer, 0, 0));
+	});
+	PenpalA::execute_with(|| {
+		assert_ok!(SpecMessaging::accept_open_channel(
+			RuntimeOrigin::root(),
+			hub,
+			0,
+			0,
+			<Runtime as Config>::MaxEncodedLeafSize::get(),
+		));
+	});
+	let message_id = AssetHubWestend::execute_with(|| {
+		assert!(matches!(ah::ParachainSystem::get_channel_status(peer), ChannelStatus::Ready(..)));
+		assert_ok!(ah::SpecMessaging::set_hrmp_closing(ah::RuntimeOrigin::root(), peer));
+		let asset = AssetId(RelayLocation::get());
+		let to: Location = AccountId32 { network: None, id: beneficiary.clone().into() }.into();
+		assert_ok!(ah::PolkadotXcm::transfer_assets_using_type_and_then(
+			ah::RuntimeOrigin::signed(AssetHubWestendSender::get()),
+			bx!(AssetHubWestend::sibling_location_of(peer).into()),
+			bx!(vec![(asset.clone(), amount).into()].into()),
+			bx!(TransferType::LocalReserve),
+			bx!(asset.into()),
+			bx!(TransferType::LocalReserve),
+			bx!(VersionedXcm::from(Xcm::<()>(vec![DepositAsset {
+				assets: Wild(AllCounted(1)),
+				beneficiary: to,
+			}]))),
+			Unlimited,
+		));
+		AssetHubWestend::events()
+			.into_iter()
+			.find_map(|event| match event {
+				ah::RuntimeEvent::SpecMessaging(
+					cumulus_pallet_spec_messaging::Event::XcmSent { channel, message_id, .. },
+				) if channel.recipient == peer => Some(message_id),
+				_ => None,
+			})
+			.expect("Asset Hub routed the transfer over spec-msg after cutover")
+	});
+	PenpalA::execute_with(|| {
+		let credited = penpal_runtime::Assets::balance(RelayLocation::get(), &beneficiary) - before;
+		assert!(credited > 0 && credited <= amount);
+		assert!(PenpalA::events().into_iter().any(|event| matches!(event,
+			penpal_runtime::RuntimeEvent::MessageQueue(pallet_message_queue::Event::Processed {
+				id, origin: AggregateMessageOrigin::SpecMsg(queue), success: true, ..
+			}) if id.as_bytes() == message_id && queue.sender == hub && queue.domain == 0
+		)));
 	});
 }
 

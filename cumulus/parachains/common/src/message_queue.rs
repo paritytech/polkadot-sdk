@@ -18,7 +18,10 @@
 
 use core::marker::PhantomData;
 use cumulus_primitives_core::{AggregateMessageOrigin, InboundQueueId, ParaId};
-use frame_support::traits::{QueueFootprint, QueuePausedQuery};
+use frame_support::{
+	traits::{Get, QueueFootprint, QueuePausedQuery},
+	weights::Weight,
+};
 use pallet_message_queue::OnQueueChanged;
 
 /// Narrow the scope of the `Inner` query from `AggregateMessageOrigin` to `ParaId`.
@@ -93,6 +96,24 @@ pub struct QueueToSpecMsg;
 impl sp_runtime::traits::Convert<InboundQueueId, AggregateMessageOrigin> for QueueToSpecMsg {
 	fn convert(channel: InboundQueueId) -> AggregateMessageOrigin {
 		AggregateMessageOrigin::SpecMsg(channel)
+	}
+}
+
+/// Reserve the existing tail page once per inbound queue with the queue book.
+pub struct SpecMsgChannelQueueWeight<T>(PhantomData<T>);
+impl<T: pallet_message_queue::Config> Get<Weight> for SpecMsgChannelQueueWeight<T> {
+	fn get() -> Weight {
+		use codec::MaxEncodedLen;
+		use frame_support::{StorageHasher, Twox64Concat};
+		let origin_key = Twox64Concat::max_len::<AggregateMessageOrigin>();
+		let book = origin_key +
+			pallet_message_queue::BookState::<AggregateMessageOrigin>::max_encoded_len();
+		let page = origin_key +
+			Twox64Concat::max_len::<u32>() +
+			pallet_message_queue::PageOf::<T>::max_encoded_len();
+		T::DbWeight::get()
+			.reads(1)
+			.saturating_add(Weight::from_parts(0, 2 * 2475 + (book + page) as u64))
 	}
 }
 

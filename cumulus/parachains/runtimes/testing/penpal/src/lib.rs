@@ -686,24 +686,6 @@ impl cumulus_pallet_xcmp_queue::Config for Runtime {
 	type PriceForSiblingDelivery = PriceForSiblingParachainDelivery;
 }
 
-/// Reserve the existing tail page once per inbound queue with the queue book.
-pub struct SpecMsgChannelQueueWeight;
-impl frame_support::traits::Get<Weight> for SpecMsgChannelQueueWeight {
-	fn get() -> Weight {
-		use codec::MaxEncodedLen;
-		use frame_support::{StorageHasher, Twox64Concat};
-		let origin_key = Twox64Concat::max_len::<AggregateMessageOrigin>();
-		let book = origin_key +
-			pallet_message_queue::BookState::<AggregateMessageOrigin>::max_encoded_len();
-		let page = origin_key +
-			Twox64Concat::max_len::<u32>() +
-			pallet_message_queue::PageOf::<Runtime>::max_encoded_len();
-		RocksDbWeight::get()
-			.reads(1)
-			.saturating_add(Weight::from_parts(0, 2 * 2475 + (book + page) as u64))
-	}
-}
-
 /// Reuse the HRMP weight for the same message-queue work.
 pub struct SpecMsgEnqueueWeight;
 impl sp_runtime::traits::Convert<u32, Weight> for SpecMsgEnqueueWeight {
@@ -730,7 +712,7 @@ impl cumulus_pallet_spec_messaging::Config for Runtime {
 	type MaxQueueFootprint = ConstU32<48>;
 	type QueueFootprint = cumulus_pallet_spec_messaging::QueueFootprintOf<
 		TransformOrigin<MessageQueue, AggregateMessageOrigin, InboundQueueId, QueueToSpecMsg>,
-		SpecMsgChannelQueueWeight,
+		parachains_common::message_queue::SpecMsgChannelQueueWeight<Runtime>,
 	>;
 	type DataHandler = cumulus_pallet_spec_messaging::EnqueueToXcmQueue<
 		TransformOrigin<MessageQueue, AggregateMessageOrigin, InboundQueueId, QueueToSpecMsg>,
