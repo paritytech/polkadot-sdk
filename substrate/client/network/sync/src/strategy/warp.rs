@@ -1447,7 +1447,7 @@ mod test {
 		};
 		assert_eq!(request_peer_id, peer_id);
 		pending.insert(request_peer_id, key, request);
-		let ToServiceCommand::StartRequest(_, protocol, _, _, response_tx, _) =
+		let ToServiceCommand::StartRequest(_, protocol, _, response_tx, _) =
 			block_on(rx.next()).unwrap()
 		else {
 			panic!("Expected network request.");

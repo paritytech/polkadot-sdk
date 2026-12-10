@@ -321,6 +321,9 @@ pub enum ChainSyncMode {
 }
 
 /// Returns the base block attributes required for chain sync.
+///
+/// The block downloader drops [`BlockAttributes::ADDITIONAL_DATA`] unless the node syncs
+/// additional data.
 fn required_block_attributes() -> BlockAttributes {
 	BlockAttributes::HEADER |
 		BlockAttributes::JUSTIFICATION |

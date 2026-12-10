@@ -784,10 +784,8 @@ pub struct FullPeerConfig {
 	pub force_genesis: bool,
 	/// If true, the import queue will not handle justification imports.
 	pub disable_justification_import: bool,
-	/// If true, block requests are only served on `/sync/2`, as by nodes predating `/sync/3`.
-	///
-	/// Such a peer cannot download blocks itself, so it can only serve as a sync source.
-	pub block_request_v2_only: bool,
+	/// If true, the peer syncs block additional data over `/sync/3`.
+	pub sync_additional_data: bool,
 }
 
 #[async_trait::async_trait]
@@ -917,13 +915,15 @@ pub trait TestNetFactory: Default + Sized + Send {
 
 		let chain_sync_network_provider = NetworkServiceProvider::new();
 		let chain_sync_network_handle = chain_sync_network_provider.handle();
-		let mut block_relay_params = BlockRequestHandler::new::<NetworkWorker<_, _>>(
+		let mut block_relay_params = BlockRequestHandler::builder(
 			chain_sync_network_handle.clone(),
 			&protocol_id,
 			None,
 			client.clone(),
 			50,
-		);
+		)
+		.sync_additional_data(config.sync_additional_data)
+		.build::<NetworkWorker<_, _>>();
 		self.spawn_task(Box::pin(async move {
 			block_relay_params.server.run().await;
 		}));
@@ -1042,11 +1042,7 @@ pub trait TestNetFactory: Default + Sized + Send {
 		for config in config.request_response_protocols {
 			full_net_config.add_request_response_protocol(config);
 		}
-		let block_request_v2_only = config.block_request_v2_only;
 		for protocol in block_relay_params.request_response_configs {
-			if block_request_v2_only && protocol.name.ends_with("/sync/3") {
-				continue;
-			}
 			full_net_config.add_request_response_protocol(protocol);
 		}
 		for config in [

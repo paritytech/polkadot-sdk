@@ -1531,7 +1531,13 @@ fn import_block_with_additional_data(
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn syncs_additional_data() {
 	sp_tracing::try_init_simple();
-	let mut net = TestNet::new(2);
+	let mut net = TestNet::new(0);
+	for _ in 0..2 {
+		net.add_full_peer_with_config(FullPeerConfig {
+			sync_additional_data: true,
+			..Default::default()
+		});
+	}
 	let with_data = import_block_with_additional_data(net.peer(0), additional_data());
 	let without_data = net.peer(0).push_blocks(2, false);
 	net.run_until_sync().await;
@@ -1541,19 +1547,4 @@ async fn syncs_additional_data() {
 	for hash in without_data {
 		assert_eq!(synced.block_additional_data(hash).unwrap(), None);
 	}
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn syncs_from_a_peer_without_sync_v3() {
-	sp_tracing::try_init_simple();
-	let mut net = TestNet::new(0);
-	net.add_full_peer_with_config(FullPeerConfig {
-		block_request_v2_only: true,
-		..Default::default()
-	});
-	net.add_full_peer();
-	net.peer(0).push_blocks(10, false);
-	net.run_until_sync().await;
-
-	assert_eq!(net.peer(1).client().info().best_number, 10);
 }
