@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796909409497,
+  "lastUpdate": 1796912307280,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -284159,6 +284159,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 2278096023,
             "range": "± 17119989",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "79002163+gab8i@users.noreply.github.com",
+            "name": "gab",
+            "username": "gab8i"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8c56687e225540534fb43a0850531d0275802a80",
+          "message": "State sync: streams chunks direclty to database (#13486)\n\n# Description\n\nThe goal of #9247 was to have the state sync to stop holding the whole\ndownloaded state in memory (#5053, OOM).\n- Walker in sp-trie (PartialStatePrefixer). It started from the state\nroot and kept a list of nodes it had not received yet. On each chunk it\ntook the nodes it was waiting for, queued their children, and returned\nthe nodes with their database prefix.\n- Frontier stored in STATE_META (partial_state_keys). sc-client-db\nrewrote this list on every chunk. That made a chunk import idempotent,\nso parity-db never counted a reference twice.\n- New Backend methods. `import_partial_state` and\n`check_have_complete_state` on Backend, plus\n`set_partial_state_completed` on BlockImportOperation.\n\nThe goal remains the same but it does so in a different way.\n\n## Integration\n\n- `PartialStateImport` is implemented by Client and called by the sync\nstrategies. Its methods are `begin_partial_state`,\n`import_partial_state` and `resumable_partial_state`.\n`begin_partial_state` and `import_partial_state` run under the import\nlock.\n- `PartialStateStore` is the backend side, reached through\n`Backend::partial_state()`, which returns `None` by default. A backend\nwithout a store cannot state-sync, and other backend implementations\nstill compile unchanged.\n\n## Review Notes\nHow Sync works now:\n- Write before advancing. Each verified response is written to the\ndatabase before the cursor moves, so nothing piles up in memory.\n- A failed write ends the state sync. Nothing is written on an error and\nthe cursor stays, so the next attempt resumes from it.\n- No-progress responses are rejected. A response that does not move the\ncursor used to make the strategy ask the same peer forever.\n- fast-unsafe is a deprecated alias of fast. Nodes can't be written\nwithout a proof.\n\nChunks, replacing the walker:\n- Range rule. A node is written only if its subtree lies after start and\nnot after end, in nested sync order. Over a whole download each node\nposition is written exactly once, which parity-db's reference counting\nneeds. No frontier is stored anywhere.\n- Bug fixed: node keys. Nodes are now keyed the same way reads key them\n(StorageDb::state_key): prefix ++ hash on kvdb/RocksDB, the bare hash on\nparity-db.\n- Bug fixed: twin child tries. Two child tries can share a root. The\nserver sends that content only once per request, so the old walker\nwaited forever for the second copy.\n\nDatabase side:\n- Records in STATE_META:\n  - TARGET: header, body and justifications of the target block.\n  - CURSOR: written in the same transaction as the chunk.\n  - DOWNLOADED: set by the final chunk.\n  - DISCARDING: present while a discard is in progress.\n- Resume after a restart. The sync resumes whatever the age of the\ntarget. If the download had already finished, only the block import\nruns.\n- Abandoned attempts are discarded by the backend. This happens when a\nnew sync begins, when the first block state is committed by other means,\nor when the target import finds a node missing. The discard walks the\ntrie and removes nodes in batches of 100k. If the node crashes\nmid-discard, the DISCARDING marker lets the next start finish the job.\n\n---------\n\nCo-authored-by: turuslan <turuslan.devbox@gmail.com>",
+          "timestamp": "2026-12-10T11:43:52Z",
+          "tree_id": "6d379622cff57a44993c08e180338ead4c47518a",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/8c56687e225540534fb43a0850531d0275802a80"
+        },
+        "date": 1796912270855,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 4121833,
+            "range": "± 44142",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 300921,
+            "range": "± 2000",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 3878096,
+            "range": "± 19148",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 370645,
+            "range": "± 4013",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 4666774,
+            "range": "± 13291",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 884228,
+            "range": "± 6714",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 10360777,
+            "range": "± 65707",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 4907241,
+            "range": "± 41715",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 44641548,
+            "range": "± 443194",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 38267006,
+            "range": "± 215878",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 360954877,
+            "range": "± 2850582",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 303972572,
+            "range": "± 1889717",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 2578860877,
+            "range": "± 4102335",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 2332602352,
+            "range": "± 21406003",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 3478459,
+            "range": "± 27027",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 1924836,
+            "range": "± 9561",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 3567763,
+            "range": "± 18282",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 2015209,
+            "range": "± 8784",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 4371478,
+            "range": "± 28233",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2314877,
+            "range": "± 10378",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 7921074,
+            "range": "± 53367",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 5414031,
+            "range": "± 40943",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 39495228,
+            "range": "± 385855",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 37508648,
+            "range": "± 416971",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 321043292,
+            "range": "± 2120650",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 292926137,
+            "range": "± 2566890",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 2573223274,
+            "range": "± 39265641",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 2405006016,
+            "range": "± 12118699",
             "unit": "ns/iter"
           }
         ]
