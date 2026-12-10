@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796910388797,
+  "lastUpdate": 1796913372061,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "363911+pepoviola@users.noreply.github.com",
-            "name": "Javier Viola",
-            "username": "pepoviola"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "937316cac406ee38a91cde16d300075595f0b2b7",
-          "message": "changes to use zombie-bite (#12247)\n\nIn order to use [zombie-bite](https://github.com/paritytech/zombie-bite)\n(to fork and spawn a live network with the _state_) with the same client\nbinaries (for testing releases), we need to allow to set this value\n`DISPUTE_CANDIDATE_LIFETIME_AFTER_FINALIZATION` to __1__. I think the\nbest approach here is to use an _env var_, since we _only_ need it for\nour use case. Cc @eskimor wdyt?\n\nThx!\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-06-18T16:07:10Z",
-          "tree_id": "e4da49aaa10cf6fa1b1532b045f59c33ea1652f9",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/937316cac406ee38a91cde16d300075595f0b2b7"
-        },
-        "date": 1781804531206,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.02389814466666667,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.00743706010666667,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14997977810000002,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010327503166666646,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-distribution",
             "value": 0.00741327106666667,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "79002163+gab8i@users.noreply.github.com",
+            "name": "gab",
+            "username": "gab8i"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8c56687e225540534fb43a0850531d0275802a80",
+          "message": "State sync: streams chunks direclty to database (#13486)\n\n# Description\n\nThe goal of #9247 was to have the state sync to stop holding the whole\ndownloaded state in memory (#5053, OOM).\n- Walker in sp-trie (PartialStatePrefixer). It started from the state\nroot and kept a list of nodes it had not received yet. On each chunk it\ntook the nodes it was waiting for, queued their children, and returned\nthe nodes with their database prefix.\n- Frontier stored in STATE_META (partial_state_keys). sc-client-db\nrewrote this list on every chunk. That made a chunk import idempotent,\nso parity-db never counted a reference twice.\n- New Backend methods. `import_partial_state` and\n`check_have_complete_state` on Backend, plus\n`set_partial_state_completed` on BlockImportOperation.\n\nThe goal remains the same but it does so in a different way.\n\n## Integration\n\n- `PartialStateImport` is implemented by Client and called by the sync\nstrategies. Its methods are `begin_partial_state`,\n`import_partial_state` and `resumable_partial_state`.\n`begin_partial_state` and `import_partial_state` run under the import\nlock.\n- `PartialStateStore` is the backend side, reached through\n`Backend::partial_state()`, which returns `None` by default. A backend\nwithout a store cannot state-sync, and other backend implementations\nstill compile unchanged.\n\n## Review Notes\nHow Sync works now:\n- Write before advancing. Each verified response is written to the\ndatabase before the cursor moves, so nothing piles up in memory.\n- A failed write ends the state sync. Nothing is written on an error and\nthe cursor stays, so the next attempt resumes from it.\n- No-progress responses are rejected. A response that does not move the\ncursor used to make the strategy ask the same peer forever.\n- fast-unsafe is a deprecated alias of fast. Nodes can't be written\nwithout a proof.\n\nChunks, replacing the walker:\n- Range rule. A node is written only if its subtree lies after start and\nnot after end, in nested sync order. Over a whole download each node\nposition is written exactly once, which parity-db's reference counting\nneeds. No frontier is stored anywhere.\n- Bug fixed: node keys. Nodes are now keyed the same way reads key them\n(StorageDb::state_key): prefix ++ hash on kvdb/RocksDB, the bare hash on\nparity-db.\n- Bug fixed: twin child tries. Two child tries can share a root. The\nserver sends that content only once per request, so the old walker\nwaited forever for the second copy.\n\nDatabase side:\n- Records in STATE_META:\n  - TARGET: header, body and justifications of the target block.\n  - CURSOR: written in the same transaction as the chunk.\n  - DOWNLOADED: set by the final chunk.\n  - DISCARDING: present while a discard is in progress.\n- Resume after a restart. The sync resumes whatever the age of the\ntarget. If the download had already finished, only the block import\nruns.\n- Abandoned attempts are discarded by the backend. This happens when a\nnew sync begins, when the first block state is committed by other means,\nor when the target import finds a node missing. The discard walks the\ntrie and removes nodes in batches of 100k. If the node crashes\nmid-discard, the DISCARDING marker lets the next start finish the job.\n\n---------\n\nCo-authored-by: turuslan <turuslan.devbox@gmail.com>",
+          "timestamp": "2026-12-10T11:43:52Z",
+          "tree_id": "6d379622cff57a44993c08e180338ead4c47518a",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/8c56687e225540534fb43a0850531d0275802a80"
+        },
+        "date": 1796913334167,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.1434518634133334,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007948483939999999,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.02320165656000001,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.009904111786666659,
             "unit": "seconds"
           }
         ]
