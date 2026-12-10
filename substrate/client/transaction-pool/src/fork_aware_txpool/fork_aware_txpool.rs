@@ -1591,7 +1591,7 @@ where
 		let included_xts = self.txs_included_since_finalized(&view.at).await;
 
 		let view_hash = view.at.hash;
-		let (hashes, xts_filtered): (Vec<_>, Vec<_>) = self
+		let mut eligible = self
 			.mempool
 			.with_transactions(|iter| {
 				iter.filter(|(hash, _)| {
@@ -1611,11 +1611,23 @@ where
 					!included_xts.contains(hash)
 				})
 				.map(|(k, v)| (*k, v.clone()))
-				// todo [#8835]: better approach is needed - maybe time-budget approach?
-				.take(MEMPOOL_TO_VIEW_BATCH_SIZE)
-				.collect::<HashMap<_, _>>()
+				.collect::<Vec<_>>()
 			})
-			.await
+			.await;
+
+		// todo [#8835]: better approach is needed - maybe time-budget approach?
+		let skipped = eligible.split_off(eligible.len().min(MEMPOOL_TO_VIEW_BATCH_SIZE));
+		// the batch is not picked by priority, so this shows how often it leaves out
+		// transactions that outrank something it took.
+		let skipped_higher_priority_count =
+			eligible.iter().filter_map(|(_, tx)| tx.priority()).min().map_or(0, |lowest| {
+				skipped
+					.iter()
+					.filter(|(_, tx)| tx.priority().is_some_and(|p| p > lowest))
+					.count()
+			});
+
+		let (hashes, xts_filtered): (Vec<_>, Vec<_>) = eligible
 			.into_iter()
 			.map(|(tx_hash, tx)| (tx_hash, (tx.source(), tx.tx())))
 			.unzip();
@@ -1652,12 +1664,19 @@ where
 			target: LOG_TARGET,
 			view_at_hash = ?view.at.hash,
 			submitted_count,
+			skipped_count = skipped.len(),
+			skipped_higher_priority_count,
 			mempool_len = self.mempool.len(),
 			"update_view_with_mempool"
 		);
 
-		self.metrics
-			.report(|metrics| metrics.submitted_from_mempool_txs.inc_by(submitted_count as _));
+		self.metrics.report(|metrics| {
+			metrics.submitted_from_mempool_txs.inc_by(submitted_count as _);
+			metrics.skipped_from_mempool_txs.inc_by(skipped.len() as _);
+			metrics
+				.skipped_from_mempool_higher_priority_txs
+				.inc_by(skipped_higher_priority_count as _);
+		});
 
 		// if there are no views yet, and a single newly created view is reporting error, just send
 		// out the invalid event, and remove transaction.
