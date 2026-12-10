@@ -157,5 +157,6 @@ pub use universal_exports::{
 
 mod weight;
 pub use weight::{
-	FixedRateOfFungible, FixedWeightBounds, TakeRevenue, UsingComponents, WeightInfoBounds,
+	weight_refund, FixedRateOfFungible, FixedWeightBounds, TakeRevenue, UsingComponents,
+	WeightInfoBounds, WeightRefund,
 };
