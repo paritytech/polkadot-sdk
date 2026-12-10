@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796892216218,
+  "lastUpdate": 1796910388797,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "luka.ciric2106@gmail.com",
-            "name": "Luka Ciric",
-            "username": "cirko33"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "fc2028840cf2a2dc2d44f41f099492797269c63d",
-          "message": "Decouple unbonding pool bound from bonding duration (#12323)\n\nThe with_era map is now bounded by the fixed MaxUnbondingPools, and the\nmerge cutoff uses an effective window of MaxUnbondingPools -\nbonding_duration. This prevents a lowered bonding duration from\nshrinking the bound and making stored state undecodable.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Paolo La Camera <paolo@parity.io>\nCo-authored-by: Ankan <ankan.anurag@gmail.com>",
-          "timestamp": "2026-06-17T10:54:30Z",
-          "tree_id": "e6f09cad55565dee7111bfcdebe0eadedf3956b1",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/fc2028840cf2a2dc2d44f41f099492797269c63d"
-        },
-        "date": 1781701379406,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007883389593333333,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010550774426666645,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.023793872819999992,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14645942475333343,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-distribution",
             "value": 0.00785556177333333,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "monica@parity.io",
+            "name": "Monica Jin",
+            "username": "mokita-j"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "8063df84cf8ded1979e5bebf26a6ed03148a7ad2",
+          "message": "[pallet-revive] Record no storage deposit for writes under Root (#13703)\n\nA call stack started by `Origin::Root` priced its storage writes at the\nlist price and added them to `ContractInfo`, but settlement charges Root\nnothing, so the contract recorded more deposit than it held and refunds\npaid out deposit other users had put down.\n\nFixes\n[paritytech/contract-issues#284](https://github.com/paritytech/contract-issues/issues/284)\n\n## What changes\n\n`Stack::new` waives deposits for the whole stack when the origin is\nRoot. A waived stack updates `storage_bytes` and `storage_items` and\nleaves `storage_byte_deposit` and `storage_item_deposit` alone. A waived\nremoval leaves the larger of the pro rata remainder and the list price\nof the units that remain, capped at the pool.\n\nRoot's writes still count against the deposit limit at the list price.\nThe call reports `Charge(0)` as its storage deposit, and as its maximum\nthe notional amount together with the share each caller keeps under the\n63/64 rule of #11079. `root_limit_is_enforced` and\n`root_created_child_records_zero_base` pin both.\n\n## Economic effects\n\n**Dilution.** Refunds are pro rata over every unit a contract holds, and\nRoot's units count toward that total without having added to the pool. A\ndepositor who paid for `a` units of a contract that also holds `r`\nRoot-written units gets back `a / (a + r)` of what they paid.\n\n**Collecting on Root's storage.** Whoever removes Root-written units is\ncredited a pro rata share of a pool they did not fund. In the fixture\nALICE pays 132 for two slots and Root writes fifty; BOB clearing all\nfifty is credited 126 of her 132. With `Config::Deposit` at the default\n`()` he receives it. Under `PGasDeposit` the `NativeDepositOf` cap\nreleases nothing to him and the call reports `Charge(0)`.\n\n**Stranding.** Deposit that leaves the record without being paid out\nstays on hold until the contract is terminated. It leaves the record\nwhen a removal under Root runs on a pool sitting above the list price of\nthe units that remain. Root removing units a signed origin paid for can\ndo that, and so can a Root round trip after a decrease of\n`DepositPerByte` or `DepositPerChildTrieItem`. A pool funded before an\nincrease of either price sits below that line instead. The deposit then\nstays recorded against the units that remain, and whoever removes those\nunits is credited it.\n\n## What this does not do\n\nNo migration. Contracts that already record more deposit than they hold\nkeep those records; #13621 bounds their refunds by the deposit held\nabove the base deposit.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-10T11:35:32Z",
+          "tree_id": "0069e4f654871bbf97b59ab400a78653adc8d4aa",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/8063df84cf8ded1979e5bebf26a6ed03148a7ad2"
+        },
+        "date": 1796910346450,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14384949430666674,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.023358791340000008,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.009740179406666665,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.00741327106666667,
             "unit": "seconds"
           }
         ]
