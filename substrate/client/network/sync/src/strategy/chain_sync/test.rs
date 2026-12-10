@@ -2005,9 +2005,23 @@ fn resumed_state_sync_is_abandoned_after_failed_requests() {
 	fail_requests(&mut sync, STALE_TARGET_FAILED_REQUESTS - 1);
 	assert!(sync.state_sync.is_some(), "the accepted chunk started the count over");
 
+	// A failed request of another kind is not counted, and its peer stays busy.
+	let other = *sync.peers.keys().next().expect("peers are left");
+	sync.peers.get_mut(&other).expect("just read").state =
+		PeerSyncState::DownloadingJustification(header.hash());
+	sync.on_request_failed(&other, ChainSync::<Block, TestClient>::STRATEGY_KEY);
+	assert!(!sync.peers[&other].state.is_available(), "its peer stays busy");
+	assert!(sync.state_sync.is_some(), "not counted");
+
 	fail_requests(&mut sync, 1);
 	assert!(sync.state_sync.is_none(), "the state sync is dropped");
 	assert!(client.resumable_partial_state().unwrap().is_none(), "abandoned");
+
+	// The next finalized block starts a new state sync, whose failed requests are not counted.
+	sync.on_block_finalized(&header.hash(), 1);
+	let state_sync = sync.state_sync.as_mut().expect("a new state sync started");
+	assert!(matches!(state_sync.wait_for_begin(), Some(ImportResult::Continue)));
+	assert!(sync.state_sync_failed_requests.is_none());
 }
 
 /// Replacing a block download must let another peer retry it before ancestry search finishes.

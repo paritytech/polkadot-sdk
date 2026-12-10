@@ -473,7 +473,7 @@ pub struct ChainSync<B: BlockT, Client> {
 	/// An earlier run wrote every chunk of `state_sync`, and this one only imports its target.
 	state_sync_resumed_complete: bool,
 	/// State requests that failed since the last accepted chunk. Counted only for a target
-	/// resumed from an earlier run, which peers may no longer serve: `None` otherwise.
+	/// resumed from its record, which peers may no longer serve: `None` otherwise.
 	state_sync_failed_requests: Option<u32>,
 	/// Enable importing existing blocks. This is used after the state download to
 	/// catch up to the latest state while re-importing blocks.
@@ -824,8 +824,8 @@ where
 	}
 
 	fn on_request_failed(&mut self, peer_id: &PeerId, _key: StrategyKey) {
-		// Only the state requests of a target resumed from an earlier run are handled. Every other
-		// request is released when its peer is removed.
+		// Only the state requests of a resumed target are handled. Every other request is
+		// released when its peer is removed.
 		let (Some(sync), Some(failed)) = (&self.state_sync, &mut self.state_sync_failed_requests)
 		else {
 			return;
