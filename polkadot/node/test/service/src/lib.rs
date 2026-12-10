@@ -104,6 +104,7 @@ pub fn new_full<OverseerGenerator: OverseerGen>(
 		collator_protocol_hold_off: None,
 		experimental_collator_protocol: false,
 		collator_reputation_persist_interval: None,
+		enable_pvf_logging: false,
 	};
 
 	match config.network.network_backend {

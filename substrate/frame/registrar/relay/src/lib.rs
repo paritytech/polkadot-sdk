@@ -59,10 +59,9 @@
 //! at once as [`MessageToParaV1::Relayed`], under the para id of the caller's origin, and the
 //! parachain decides whether it is allowed.
 //!
-//! [`Config::RelayCallOrigin`] picks the paras that may call it. [`Config::EnableRelay`] keeps it
-//! closed until the registry has moved to the parachain: a barrier that still lets paid XCM in
-//! would let a para call it without paying for the send. How often a para may call it is left to
-//! the XCM barrier that lets its message in, such as `AllowUnpaidTransact`.
+//! [`Config::RelayCallOrigin`] picks the paras that may call it, so a runtime can keep it closed
+//! until the registry has moved to the parachain. How often a para may call it is left to the XCM
+//! barrier that lets its message in, such as `AllowUnpaidTransact`.
 //!
 //! ## Reports
 //!
@@ -256,11 +255,8 @@ pub mod pallet {
 		#[pallet::constant]
 		type UnsignedPriority: Get<TransactionPriority>;
 
-		/// The paras that may [`Pallet::relay`].
+		/// The paras that may [`Pallet::relay`]. `NeverEnsureOrigin` keeps the call closed.
 		type RelayCallOrigin: EnsureOrigin<Self::RuntimeOrigin, Success = Id>;
-
-		/// Whether [`Pallet::relay`] is open; a storage value opens it with no runtime upgrade.
-		type EnableRelay: Get<bool>;
 
 		/// How many reports the transport refused may wait to be retried.
 		#[pallet::constant]
@@ -361,8 +357,6 @@ pub mod pallet {
 		SendFailed,
 		/// The head data is larger than this pallet will relay.
 		HeadDataTooLarge,
-		/// Relaying is switched off.
-		RelayDisabled,
 	}
 
 	#[pallet::hooks]
@@ -512,7 +506,6 @@ pub mod pallet {
 		}))]
 		pub fn relay(origin: OriginFor<T>, request: ParaRequest) -> DispatchResult {
 			let para_id: ParaId = T::RelayCallOrigin::ensure_origin(origin)?.into();
-			ensure!(T::EnableRelay::get(), Error::<T>::RelayDisabled);
 			let ParaRequest::V1(request) = request;
 			if let ParaRequestV1::SetCurrentHead { head } = &request {
 				ensure!(
@@ -711,7 +704,6 @@ pub mod pallet {
 				Error::<T>::CannotUpgradeCode => 5,
 				Error::<T>::SendFailed => 6,
 				Error::<T>::HeadDataTooLarge => 7,
-				Error::<T>::RelayDisabled => 8,
 			}
 		}
 

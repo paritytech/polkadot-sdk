@@ -241,6 +241,13 @@ pub struct Delegations<Balance> {
 	pub capital: Balance,
 }
 
+impl<Balance: Zero> Delegations<Balance> {
+	/// Whether no voting power is delegated.
+	pub fn is_zero(&self) -> bool {
+		self.votes.is_zero() && self.capital.is_zero()
+	}
+}
+
 impl<Balance: Saturating> Saturating for Delegations<Balance> {
 	fn saturating_add(self, o: Self) -> Self {
 		Self {
