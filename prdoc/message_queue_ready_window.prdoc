@@ -1,0 +1,12 @@
+title: "message-queue: update the ready window after overweight execution"
+doc:
+  - audience: [Runtime Dev, Runtime User]
+    description: |
+      Executing the last overweight message on a queue's current begin page now advances the
+      ready window. If that was the final ready page, the queue also leaves the ready ring.
+      This keeps queue state and subsequent message servicing consistent. Callers budgeting
+      weight for execute_overweight should include the ready-ring removal overhead. No storage
+      migration is required.
+crates:
+  - name: pallet-message-queue
+    bump: patch
