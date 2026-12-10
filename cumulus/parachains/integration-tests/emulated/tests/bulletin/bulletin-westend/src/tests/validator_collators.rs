@@ -274,7 +274,7 @@ fn report_call_decodes_on_asset_hub() {
 	// GIVEN the largest call Bulletin sends to report blocks
 	type MaxEntries =
 		<bulletin_westend_runtime::Runtime as pallet_validator_collators::Config>::MaxValidators;
-	let blocks = (0..MaxEntries::get())
+	let blocks = (0..<MaxEntries as Get<u32>>::get())
 		.map(|i| {
 			let mut account = [0u8; 32];
 			account[..4].copy_from_slice(&i.to_le_bytes());
