@@ -1,0 +1,12 @@
+title: "backing: keep the PoV fallbacks when another Seconded statement arrives"
+
+doc:
+  - audience: Node Operator
+    description: |
+      A second `Seconded` statement received while the PoV of a candidate was still being fetched
+      discarded the other backers to fetch it from. If that fetch failed, the validator did not
+      retry and never attested the candidate.
+
+crates:
+  - name: polkadot-node-core-backing
+    bump: patch
