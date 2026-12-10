@@ -947,3 +947,197 @@ fn nonlinear_measured_median_slopes_reproducer() {
 	let formula = fit(bench, &training, PovCfg::Measured, &AnalysisChoice::MedianSlopes, 2);
 	assert!(u128::from(actual) <= formula.eval(0, 1), "actual {actual} > formula {formula}");
 }
+
+/// The number of child hashes that the overhead model `M1` allows for `k` distinct reads from a
+/// map with `d = easy_log_16(max_values)` layers: with `n_0 = 1`, `n_i = min(16^i, k)` for
+/// `0 < i < d` and `n_d = k`, the visited branch nodes of layer `i` contain at most
+/// `16 n_i - n_{i + 1}` hashes of children that are not visited.
+fn m1_hashes(d: u32, k: u64) -> u64 {
+	let n = |i: u32| match i {
+		0 => 1,
+		i if i == d => k,
+		i => 16u64.pow(i).min(k),
+	};
+	(0..d).map(|i| (16 * n(i)).saturating_sub(n(i + 1))).sum()
+}
+
+/// The decoded size breakdown of a compact proof.
+#[derive(Clone, Copy, Debug, Default)]
+struct ProofShape {
+	/// The encoded size of the compact proof.
+	size: u64,
+	/// The number of trie nodes in the proof.
+	nodes: u64,
+	/// The number of child hashes, each encoded in 33 bytes.
+	hashes: u64,
+}
+
+/// Decodes the nodes of `proof` with the codec of `L`, to count the included child hashes.
+fn proof_shape<L: sp_trie::TrieLayout>(proof: &sp_trie::CompactProof) -> ProofShape {
+	use trie_db::{
+		node::{NodeHandlePlan, NodePlan},
+		NodeCodec,
+	};
+	let mut shape = ProofShape { size: proof.encoded_size() as u64, ..Default::default() };
+	for node in proof.iter_compact_encoded_nodes() {
+		shape.nodes += 1;
+		let plan = L::Codec::decode_plan(node).expect("nodes of a valid proof decode; qed");
+		let children = match plan {
+			NodePlan::Branch { children, .. } | NodePlan::NibbledBranch { children, .. } => {
+				children
+			},
+			_ => continue,
+		};
+		shape.hashes +=
+			children.iter().filter(|c| matches!(c, Some(NodeHandlePlan::Hash(_)))).count() as u64;
+	}
+	shape
+}
+
+/// Measures the compact proof of `k` distinct random reads from one map with `N` entries of 32
+/// byte values, to validate the overhead model `M1` against the current one. The map is either
+/// the whole trie (`bare`), or below a FRAME-like prefix next to 200 other top-level items
+/// (`framed`). The map sizes are taken from `FUZZ_MAP_SIZES`, by default `4096,65536`, and the
+/// number of random key sets per point from `FUZZ_SEEDS`, by default 5.
+#[test]
+#[ignore]
+fn single_map_overhead_model() {
+	const VALUE: usize = 32;
+	// `Blake2_128Concat` of a `u32` key, and the value.
+	const MEL: u64 = 16 + 4 + VALUE as u64;
+	const FILLERS: u32 = 200;
+	let sizes: Vec<u32> = std::env::var("FUZZ_MAP_SIZES")
+		.map(|s| s.split(',').map(|x| x.parse().expect("comma separated numbers")).collect())
+		.unwrap_or_else(|_| vec![4096, 65536]);
+	let seeds: u64 = std::env::var("FUZZ_SEEDS").map_or(5, |s| s.parse().expect("a number"));
+	for map_size in sizes {
+		let d = easy_log_16(map_size);
+		let mut results = BTreeMap::<(u64, bool), Vec<ProofShape>>::new();
+		for framed in [false, true] {
+			let start = std::time::Instant::now();
+			let prefix = if framed { prefix_of("Map", "Values") } else { Vec::new() };
+			let key = |i: u32| {
+				let encoded = i.encode();
+				[&prefix[..], &blake2_128(&encoded)[..], &encoded[..]].concat()
+			};
+			let mut rng = Pcg64::seed_from_u64(u64::from(map_size));
+			let mut db = MemoryDB::<Blake2Hasher>::default();
+			let mut root = H256::default();
+			{
+				let mut trie = TrieDBMutBuilder::<Layout>::new(&mut db, &mut root).build();
+				for i in 0..map_size {
+					let value = random_value(&mut rng, VALUE as u32);
+					trie.insert(&key(i), &value).expect("in-memory insertion succeeds; qed");
+				}
+				if framed {
+					for f in 0..FILLERS {
+						let filler =
+							prefix_of(&format!("Filler{}", f / 4), &format!("Item{}", f % 4));
+						let len = rng.gen_range(1..=64);
+						let value = random_value(&mut rng, len);
+						trie.insert(&filler, &value).expect("in-memory insertion succeeds; qed");
+					}
+				}
+			}
+			println!("N={map_size} framed={framed}: built in {:?}", start.elapsed());
+			for k in [1u64, 2, 4, 16, 64, 256, 512, 1000, 4096] {
+				if k > u64::from(map_size) {
+					continue;
+				}
+				for seed in 0..seeds {
+					// The same keys with and without frame.
+					let mut rng = Pcg64::seed_from_u64(seed * 1_000_003 + k);
+					let indices = rand::seq::index::sample(&mut rng, map_size as usize, k as usize);
+					let recorder = Recorder::<Blake2Hasher>::default();
+					{
+						let mut trie_recorder = recorder.as_trie_recorder(root);
+						let trie = TrieDBBuilder::<Layout>::new(&db, &root)
+							.with_recorder(&mut trie_recorder)
+							.build();
+						for i in indices.iter() {
+							let value = trie.get(&key(i as u32)).expect("nodes are in the db; qed");
+							assert!(value.is_some());
+						}
+					}
+					let compact = recorder
+						.to_storage_proof()
+						.into_compact_proof::<Blake2Hasher>(root)
+						.expect("all recorded nodes are from the trie of `root`; qed");
+					results.entry((k, framed)).or_default().push(proof_shape::<Layout>(&compact));
+				}
+			}
+		}
+
+		println!(
+			"N={map_size} d={d} MEL={MEL}: sizes as max/median over {seeds} seeds; \
+			bounds include k*MEL; framed adds 990 (2 trie layers) to the bounds"
+		);
+		println!(
+			"{:>5} | {:>13} {:>11} {:>8} | {:>9} {:>9} {:>4} | {:>13} {:>9} {:>4} | {:>13}",
+			"k",
+			"bare size",
+			"hashes",
+			"other/k",
+			"current",
+			"M1",
+			"flag",
+			"framed size",
+			"M1+990",
+			"flag",
+			"framed-bare",
+		);
+		let max_median = |values: &mut Vec<u64>| {
+			values.sort();
+			(values[values.len() - 1], values[values.len() / 2])
+		};
+		for ((k, framed), shapes) in &results {
+			if *framed {
+				continue;
+			}
+			let framed_shapes = &results[&(*k, true)];
+			let (size_max, size_med) = max_median(&mut shapes.iter().map(|s| s.size).collect());
+			let (hash_max, hash_med) = max_median(&mut shapes.iter().map(|s| s.hashes).collect());
+			let (other_max, _) = max_median(
+				&mut shapes.iter().map(|s| (s.size - 33 * s.hashes).div_ceil(*k)).collect(),
+			);
+			let (fsize_max, fsize_med) =
+				max_median(&mut framed_shapes.iter().map(|s| s.size).collect());
+			let (diff_max, diff_min) = {
+				let mut diffs: Vec<_> = shapes
+					.iter()
+					.zip(framed_shapes)
+					.map(|(b, f)| f.size as i64 - b.size as i64)
+					.collect();
+				diffs.sort();
+				(diffs[diffs.len() - 1], diffs[0])
+			};
+			let current = k * (495 * u64::from(d) + MEL);
+			let m1 = 33 * m1_hashes(d, *k) + k * MEL;
+			let flag = |actual: u64, bound: u64| if actual > bound { "OVER" } else { "" };
+			println!(
+				"{:>5} | {:>6}/{:<6} {:>5}/{:<5} {:>8} | {:>9} {:>9} {:>4} | {:>6}/{:<6} {:>9} {:>4} \
+				| {:>6}..{:<6}",
+				k,
+				size_max,
+				size_med,
+				hash_max,
+				hash_med,
+				other_max,
+				current,
+				m1,
+				flag(size_max, m1),
+				fsize_max,
+				fsize_med,
+				m1 + 990,
+				flag(fsize_max, m1 + 990),
+				diff_min,
+				diff_max,
+			);
+			println!(
+				"      | M1 hashes {:>6}, bare nodes max {:>6}",
+				m1_hashes(d, *k),
+				shapes.iter().map(|s| s.nodes).max().unwrap_or(0)
+			);
+		}
+	}
+}

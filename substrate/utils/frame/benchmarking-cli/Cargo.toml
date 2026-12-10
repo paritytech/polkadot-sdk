@@ -83,6 +83,7 @@ thousands = { workspace = true }
 [dev-dependencies]
 cumulus-test-runtime = { workspace = true, default-features = true }
 substrate-test-runtime = { workspace = true, default-features = true }
+trie-db = { workspace = true, default-features = true }
 westend-runtime = { workspace = true, default-features = true }
 
 [features]

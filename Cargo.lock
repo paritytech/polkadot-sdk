@@ -7677,6 +7677,7 @@ dependencies = [
  "subxt-signer 0.51.1",
  "thiserror 1.0.65",
  "thousands",
+ "trie-db 0.34.0",
  "westend-runtime",
 ]
 
