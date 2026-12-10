@@ -56,12 +56,9 @@ mod tests;
 pub const MAX_XCM_SIZE: usize = 8 * 1024 * 1024;
 /// Maximum nesting level for XCM decoding.
 ///
-/// The `DoubleEncoded<T>` calls found within the XCM instructions are ignored when applying this
-/// limit. So from this perspective, they are treated as if they don't have depth.
+/// Includes the nesting of the calls in `DoubleEncoded<T>` that are decoded locally.
 pub const MAX_XCM_DECODE_DEPTH: u32 = 8;
-/// The maximum nesting depth allowed for `DoubleEncoded<T>` calls found within XCM instructions.
-///
-/// The limit is applied only for nested `DoubleEncoded<T>`
+/// Maximum recursion level when executing nested XCMs.
 pub const RECURSION_LIMIT: u8 = 10;
 /// The maximal number of instructions in an XCM before decoding fails.
 ///
@@ -393,8 +390,10 @@ impl<C: Decode> VersionedXcm<C> {
 		// Adds 1 byte to the `MAX_XCM_SIZE` as the decoding fails exactly at the given value and
 		// the maximum should be allowed to fit in.
 		let mut mem_tracking_input = MemTrackingInput::new(input, MAX_XCM_SIZE.saturating_add(1));
-		let xcm =
-			VersionedXcm::decode_with_depth_limit(MAX_XCM_DECODE_DEPTH, &mut mem_tracking_input)?;
+		let xcm = frame_support::decode_depth::decode_with_depth_limit(
+			MAX_XCM_DECODE_DEPTH,
+			&mut mem_tracking_input,
+		)?;
 		// We need to also make sure that we consumed all the input data, but we can't use
 		// `decode_all()`, because it only accepts a byte slice as input.
 		if !input.is_empty() {
@@ -411,8 +410,9 @@ impl<C: Decode> VersionedXcm<C> {
 	/// Note that this is a best effort and it has limitations. For example:
 	/// - this uses the limit of the sender - not the receiver
 	/// - if the XCM contains double encoded calls to be executed on the remote chain, they won't be
-	///   decoded here. So the `RECURSION_LIMIT` will not be checked for them, and also their
-	///   decoded heap memory will not be included when checking the `MAX_XCM_SIZE`.
+	///   decoded here. So their depth will not be included when checking the
+	///   `MAX_XCM_DECODE_DEPTH`, and their decoded heap memory will not be included when checking
+	///   the `MAX_XCM_SIZE`.
 	pub fn check_is_decodable(&self) -> Result<(), ()> {
 		self.using_encoded(|mut enc| {
 			Self::decode_all_with_mem_and_depth_limit(&mut enc).map(|_| ())

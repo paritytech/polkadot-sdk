@@ -110,6 +110,7 @@ extern crate alloc;
 use codec::{Codec, Encode};
 use core::marker::PhantomData;
 use frame_support::{
+	decode_depth::decode_all_with_depth_limit,
 	defensive_assert,
 	dispatch::{DispatchClass, DispatchInfo, GetDispatchInfo, PostDispatchInfo},
 	migrations::MultiStepMigrator,
@@ -870,7 +871,7 @@ where
 			ext=?sp_core::hexdisplay::HexDisplay::from(&encoded)
 		));
 
-		let uxt = <Block::Extrinsic as codec::DecodeLimit>::decode_all_with_depth_limit(
+		let uxt = decode_all_with_depth_limit::<Block::Extrinsic>(
 			MAX_EXTRINSIC_DEPTH,
 			&mut &encoded[..],
 		)
@@ -969,7 +970,7 @@ where
 			uxt.encode()
 		};
 
-		let uxt = <Block::Extrinsic as codec::DecodeLimit>::decode_all_with_depth_limit(
+		let uxt = decode_all_with_depth_limit::<Block::Extrinsic>(
 			MAX_EXTRINSIC_DEPTH,
 			&mut &encoded[..],
 		)
