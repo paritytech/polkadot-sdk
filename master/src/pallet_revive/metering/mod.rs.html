@@ -826,185 +826,190 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#676 id=676 data-nosnippet>676</a>		<span class="self">self</span>.deposit.execute_postponed_charges(origin, exec_config)
 <a href=#677 id=677 data-nosnippet>677</a>	}
 <a href=#678 id=678 data-nosnippet>678</a>
-<a href=#679 id=679 data-nosnippet>679</a>	<span class="doccomment">/// Mark a contract as terminated
-<a href=#680 id=680 data-nosnippet>680</a>	///
-<a href=#681 id=681 data-nosnippet>681</a>	/// This will signal to the meter to discard all charged and refunds incured by this
-<a href=#682 id=682 data-nosnippet>682</a>	/// contract. Furthermore it will record that there was a refund of `refunded` and adapt the
-<a href=#683 id=683 data-nosnippet>683</a>	/// total deposit accordingly
-<a href=#684 id=684 data-nosnippet>684</a>	</span><span class="kw">pub fn </span>terminate(<span class="kw-2">&amp;mut </span><span class="self">self</span>, contract_account: T::AccountId, refunded: BalanceOf&lt;T&gt;) {
-<a href=#685 id=685 data-nosnippet>685</a>		<span class="self">self</span>.deposit.terminate(contract_account, refunded);
-<a href=#686 id=686 data-nosnippet>686</a>	}
-<a href=#687 id=687 data-nosnippet>687</a>}
-<a href=#688 id=688 data-nosnippet>688</a>
-<a href=#689 id=689 data-nosnippet>689</a><span class="kw">impl</span>&lt;T: Config&gt; FrameMeter&lt;T&gt; {
-<a href=#690 id=690 data-nosnippet>690</a>	<span class="doccomment">/// Record a contract's storage deposit and schedule the transfer.
-<a href=#691 id=691 data-nosnippet>691</a>	///
-<a href=#692 id=692 data-nosnippet>692</a>	/// Updates the frame's deposit accounting and schedules the actual token transfer
-<a href=#693 id=693 data-nosnippet>693</a>	/// for later execution – at the end of the transaction execution.
-<a href=#694 id=694 data-nosnippet>694</a>	</span><span class="kw">pub fn </span>charge_contract_deposit_and_transfer(
-<a href=#695 id=695 data-nosnippet>695</a>		<span class="kw-2">&amp;mut </span><span class="self">self</span>,
-<a href=#696 id=696 data-nosnippet>696</a>		contract: T::AccountId,
-<a href=#697 id=697 data-nosnippet>697</a>		amount: DepositOf&lt;T&gt;,
-<a href=#698 id=698 data-nosnippet>698</a>	) -&gt; DispatchResult {
-<a href=#699 id=699 data-nosnippet>699</a>		<span class="macro">log::trace!</span>(
-<a href=#700 id=700 data-nosnippet>700</a>			target: LOG_TARGET,
-<a href=#701 id=701 data-nosnippet>701</a>			<span class="string">"Charge deposit and transfer: \
-<a href=#702 id=702 data-nosnippet>702</a>				amount={:?}, \
-<a href=#703 id=703 data-nosnippet>703</a>				deposit_left={:?}, \
-<a href=#704 id=704 data-nosnippet>704</a>				deposit_consumed={:?}, \
-<a href=#705 id=705 data-nosnippet>705</a>				max_charged={:?}"</span>,
-<a href=#706 id=706 data-nosnippet>706</a>			amount,
-<a href=#707 id=707 data-nosnippet>707</a>			<span class="self">self</span>.deposit_left(),
-<a href=#708 id=708 data-nosnippet>708</a>			<span class="self">self</span>.deposit_consumed(),
-<a href=#709 id=709 data-nosnippet>709</a>			<span class="self">self</span>.deposit.max_charged(),
-<a href=#710 id=710 data-nosnippet>710</a>		);
-<a href=#711 id=711 data-nosnippet>711</a>
-<a href=#712 id=712 data-nosnippet>712</a>		<span class="self">self</span>.deposit.charge_deposit(contract, amount);
-<a href=#713 id=713 data-nosnippet>713</a>		<span class="self">self</span>.adjust_effective_weight_limit()
-<a href=#714 id=714 data-nosnippet>714</a>	}
-<a href=#715 id=715 data-nosnippet>715</a>
-<a href=#716 id=716 data-nosnippet>716</a>	<span class="doccomment">/// Record storage changes of a contract.
-<a href=#717 id=717 data-nosnippet>717</a>	</span><span class="kw">pub fn </span>record_contract_storage_changes(<span class="kw-2">&amp;mut </span><span class="self">self</span>, diff: <span class="kw-2">&amp;</span>Diff) -&gt; DispatchResult {
-<a href=#718 id=718 data-nosnippet>718</a>		<span class="macro">log::trace!</span>(
-<a href=#719 id=719 data-nosnippet>719</a>			target: LOG_TARGET,
-<a href=#720 id=720 data-nosnippet>720</a>			<span class="string">"Charge contract storage: \
-<a href=#721 id=721 data-nosnippet>721</a>				diff={:?}, \
-<a href=#722 id=722 data-nosnippet>722</a>				deposit_left={:?}, \
-<a href=#723 id=723 data-nosnippet>723</a>				deposit_consumed={:?}, \
-<a href=#724 id=724 data-nosnippet>724</a>				max_charged={:?}"</span>,
-<a href=#725 id=725 data-nosnippet>725</a>			diff,
-<a href=#726 id=726 data-nosnippet>726</a>			<span class="self">self</span>.deposit_left(),
-<a href=#727 id=727 data-nosnippet>727</a>			<span class="self">self</span>.deposit_consumed(),
-<a href=#728 id=728 data-nosnippet>728</a>			<span class="self">self</span>.deposit.max_charged(),
-<a href=#729 id=729 data-nosnippet>729</a>		);
-<a href=#730 id=730 data-nosnippet>730</a>
-<a href=#731 id=731 data-nosnippet>731</a>		<span class="self">self</span>.deposit.charge(diff);
-<a href=#732 id=732 data-nosnippet>732</a>		<span class="self">self</span>.adjust_effective_weight_limit()
-<a href=#733 id=733 data-nosnippet>733</a>	}
-<a href=#734 id=734 data-nosnippet>734</a>
-<a href=#735 id=735 data-nosnippet>735</a>	<span class="doccomment">/// [`Self::charge_contract_deposit_and_transfer`] and [`Self::record_contract_storage_changes`]
-<a href=#736 id=736 data-nosnippet>736</a>	/// does not enforce the storage limit since we want to do this check as late as possible to
-<a href=#737 id=737 data-nosnippet>737</a>	/// allow later refunds to offset earlier charges.
-<a href=#738 id=738 data-nosnippet>738</a>	</span><span class="kw">pub fn </span>finalize(<span class="kw-2">&amp;mut </span><span class="self">self</span>, info: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;mut </span>ContractInfo&lt;T&gt;&gt;) -&gt; DispatchResult {
-<a href=#739 id=739 data-nosnippet>739</a>		<span class="self">self</span>.deposit.finalize_own_contributions(info);
-<a href=#740 id=740 data-nosnippet>740</a>
-<a href=#741 id=741 data-nosnippet>741</a>		<span class="kw">if </span><span class="self">self</span>.deposit_left().is_none() {
-<a href=#742 id=742 data-nosnippet>742</a>			<span class="kw">return </span><span class="prelude-val">Err</span>(&lt;Error&lt;T&gt;&gt;::StorageDepositLimitExhausted.into());
-<a href=#743 id=743 data-nosnippet>743</a>		}
-<a href=#744 id=744 data-nosnippet>744</a>
-<a href=#745 id=745 data-nosnippet>745</a>		<span class="prelude-val">Ok</span>(())
-<a href=#746 id=746 data-nosnippet>746</a>	}
-<a href=#747 id=747 data-nosnippet>747</a>
-<a href=#748 id=748 data-nosnippet>748</a>	<span class="doccomment">/// Apply pending storage changes to a ContractInfo without finalizing the meter.
-<a href=#749 id=749 data-nosnippet>749</a>	///
-<a href=#750 id=750 data-nosnippet>750</a>	/// This is used before creating a nested frame to ensure the child frame can see
-<a href=#751 id=751 data-nosnippet>751</a>	/// the parent's pending storage changes when calculating refunds. This fixes the issue
-<a href=#752 id=752 data-nosnippet>752</a>	/// where storage deposit refunds fail in subframes because the parent's pending
-<a href=#753 id=753 data-nosnippet>753</a>	/// charges haven't been committed to ContractInfo yet.
+<a href=#679 id=679 data-nosnippet>679</a>	<span class="doccomment">/// Waive storage deposits for this transaction because its origin has no account.
+<a href=#680 id=680 data-nosnippet>680</a>	</span><span class="kw">pub fn </span>waive_storage_deposits(<span class="kw-2">&amp;mut </span><span class="self">self</span>) {
+<a href=#681 id=681 data-nosnippet>681</a>		<span class="self">self</span>.deposit.waive_deposits();
+<a href=#682 id=682 data-nosnippet>682</a>	}
+<a href=#683 id=683 data-nosnippet>683</a>
+<a href=#684 id=684 data-nosnippet>684</a>	<span class="doccomment">/// Mark a contract as terminated
+<a href=#685 id=685 data-nosnippet>685</a>	///
+<a href=#686 id=686 data-nosnippet>686</a>	/// This will signal to the meter to discard all charged and refunds incured by this
+<a href=#687 id=687 data-nosnippet>687</a>	/// contract. Furthermore it will record that there was a refund of `refunded` and adapt the
+<a href=#688 id=688 data-nosnippet>688</a>	/// total deposit accordingly
+<a href=#689 id=689 data-nosnippet>689</a>	</span><span class="kw">pub fn </span>terminate(<span class="kw-2">&amp;mut </span><span class="self">self</span>, contract_account: T::AccountId, refunded: BalanceOf&lt;T&gt;) {
+<a href=#690 id=690 data-nosnippet>690</a>		<span class="self">self</span>.deposit.terminate(contract_account, refunded);
+<a href=#691 id=691 data-nosnippet>691</a>	}
+<a href=#692 id=692 data-nosnippet>692</a>}
+<a href=#693 id=693 data-nosnippet>693</a>
+<a href=#694 id=694 data-nosnippet>694</a><span class="kw">impl</span>&lt;T: Config&gt; FrameMeter&lt;T&gt; {
+<a href=#695 id=695 data-nosnippet>695</a>	<span class="doccomment">/// Record a contract's storage deposit and schedule the transfer.
+<a href=#696 id=696 data-nosnippet>696</a>	///
+<a href=#697 id=697 data-nosnippet>697</a>	/// Updates the frame's deposit accounting and schedules the actual token transfer
+<a href=#698 id=698 data-nosnippet>698</a>	/// for later execution – at the end of the transaction execution.
+<a href=#699 id=699 data-nosnippet>699</a>	</span><span class="kw">pub fn </span>charge_contract_deposit_and_transfer(
+<a href=#700 id=700 data-nosnippet>700</a>		<span class="kw-2">&amp;mut </span><span class="self">self</span>,
+<a href=#701 id=701 data-nosnippet>701</a>		contract: T::AccountId,
+<a href=#702 id=702 data-nosnippet>702</a>		amount: DepositOf&lt;T&gt;,
+<a href=#703 id=703 data-nosnippet>703</a>	) -&gt; DispatchResult {
+<a href=#704 id=704 data-nosnippet>704</a>		<span class="macro">log::trace!</span>(
+<a href=#705 id=705 data-nosnippet>705</a>			target: LOG_TARGET,
+<a href=#706 id=706 data-nosnippet>706</a>			<span class="string">"Charge deposit and transfer: \
+<a href=#707 id=707 data-nosnippet>707</a>				amount={:?}, \
+<a href=#708 id=708 data-nosnippet>708</a>				deposit_left={:?}, \
+<a href=#709 id=709 data-nosnippet>709</a>				deposit_consumed={:?}, \
+<a href=#710 id=710 data-nosnippet>710</a>				max_charged={:?}"</span>,
+<a href=#711 id=711 data-nosnippet>711</a>			amount,
+<a href=#712 id=712 data-nosnippet>712</a>			<span class="self">self</span>.deposit_left(),
+<a href=#713 id=713 data-nosnippet>713</a>			<span class="self">self</span>.deposit_consumed(),
+<a href=#714 id=714 data-nosnippet>714</a>			<span class="self">self</span>.deposit.max_charged(),
+<a href=#715 id=715 data-nosnippet>715</a>		);
+<a href=#716 id=716 data-nosnippet>716</a>
+<a href=#717 id=717 data-nosnippet>717</a>		<span class="self">self</span>.deposit.charge_deposit(contract, amount);
+<a href=#718 id=718 data-nosnippet>718</a>		<span class="self">self</span>.adjust_effective_weight_limit()
+<a href=#719 id=719 data-nosnippet>719</a>	}
+<a href=#720 id=720 data-nosnippet>720</a>
+<a href=#721 id=721 data-nosnippet>721</a>	<span class="doccomment">/// Record storage changes of a contract.
+<a href=#722 id=722 data-nosnippet>722</a>	</span><span class="kw">pub fn </span>record_contract_storage_changes(<span class="kw-2">&amp;mut </span><span class="self">self</span>, diff: <span class="kw-2">&amp;</span>Diff) -&gt; DispatchResult {
+<a href=#723 id=723 data-nosnippet>723</a>		<span class="macro">log::trace!</span>(
+<a href=#724 id=724 data-nosnippet>724</a>			target: LOG_TARGET,
+<a href=#725 id=725 data-nosnippet>725</a>			<span class="string">"Charge contract storage: \
+<a href=#726 id=726 data-nosnippet>726</a>				diff={:?}, \
+<a href=#727 id=727 data-nosnippet>727</a>				deposit_left={:?}, \
+<a href=#728 id=728 data-nosnippet>728</a>				deposit_consumed={:?}, \
+<a href=#729 id=729 data-nosnippet>729</a>				max_charged={:?}"</span>,
+<a href=#730 id=730 data-nosnippet>730</a>			diff,
+<a href=#731 id=731 data-nosnippet>731</a>			<span class="self">self</span>.deposit_left(),
+<a href=#732 id=732 data-nosnippet>732</a>			<span class="self">self</span>.deposit_consumed(),
+<a href=#733 id=733 data-nosnippet>733</a>			<span class="self">self</span>.deposit.max_charged(),
+<a href=#734 id=734 data-nosnippet>734</a>		);
+<a href=#735 id=735 data-nosnippet>735</a>
+<a href=#736 id=736 data-nosnippet>736</a>		<span class="self">self</span>.deposit.charge(diff);
+<a href=#737 id=737 data-nosnippet>737</a>		<span class="self">self</span>.adjust_effective_weight_limit()
+<a href=#738 id=738 data-nosnippet>738</a>	}
+<a href=#739 id=739 data-nosnippet>739</a>
+<a href=#740 id=740 data-nosnippet>740</a>	<span class="doccomment">/// [`Self::charge_contract_deposit_and_transfer`] and [`Self::record_contract_storage_changes`]
+<a href=#741 id=741 data-nosnippet>741</a>	/// does not enforce the storage limit since we want to do this check as late as possible to
+<a href=#742 id=742 data-nosnippet>742</a>	/// allow later refunds to offset earlier charges.
+<a href=#743 id=743 data-nosnippet>743</a>	</span><span class="kw">pub fn </span>finalize(<span class="kw-2">&amp;mut </span><span class="self">self</span>, info: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;mut </span>ContractInfo&lt;T&gt;&gt;) -&gt; DispatchResult {
+<a href=#744 id=744 data-nosnippet>744</a>		<span class="self">self</span>.deposit.finalize_own_contributions(info);
+<a href=#745 id=745 data-nosnippet>745</a>
+<a href=#746 id=746 data-nosnippet>746</a>		<span class="kw">if </span><span class="self">self</span>.deposit_left().is_none() {
+<a href=#747 id=747 data-nosnippet>747</a>			<span class="kw">return </span><span class="prelude-val">Err</span>(&lt;Error&lt;T&gt;&gt;::StorageDepositLimitExhausted.into());
+<a href=#748 id=748 data-nosnippet>748</a>		}
+<a href=#749 id=749 data-nosnippet>749</a>
+<a href=#750 id=750 data-nosnippet>750</a>		<span class="prelude-val">Ok</span>(())
+<a href=#751 id=751 data-nosnippet>751</a>	}
+<a href=#752 id=752 data-nosnippet>752</a>
+<a href=#753 id=753 data-nosnippet>753</a>	<span class="doccomment">/// Apply pending storage changes to a ContractInfo without finalizing the meter.
 <a href=#754 id=754 data-nosnippet>754</a>	///
-<a href=#755 id=755 data-nosnippet>755</a>	/// See: &lt;https://github.com/paritytech/contract-issues/issues/213&gt;
-<a href=#756 id=756 data-nosnippet>756</a>	</span><span class="kw">pub fn </span>apply_pending_storage_changes(<span class="kw-2">&amp;</span><span class="self">self</span>, info: <span class="kw-2">&amp;mut </span>ContractInfo&lt;T&gt;) {
-<a href=#757 id=757 data-nosnippet>757</a>		<span class="self">self</span>.deposit.apply_pending_changes_to_contract(info);
-<a href=#758 id=758 data-nosnippet>758</a>	}
-<a href=#759 id=759 data-nosnippet>759</a>
-<a href=#760 id=760 data-nosnippet>760</a>	<span class="doccomment">/// See [`storage::RawMeter::bank_pending_changes`].
-<a href=#761 id=761 data-nosnippet>761</a>	</span><span class="kw">pub fn </span>bank_pending_storage_changes(
-<a href=#762 id=762 data-nosnippet>762</a>		<span class="kw-2">&amp;mut </span><span class="self">self</span>,
-<a href=#763 id=763 data-nosnippet>763</a>		contract: T::AccountId,
-<a href=#764 id=764 data-nosnippet>764</a>		info: <span class="kw-2">&amp;mut </span>ContractInfo&lt;T&gt;,
-<a href=#765 id=765 data-nosnippet>765</a>	) {
-<a href=#766 id=766 data-nosnippet>766</a>		<span class="self">self</span>.deposit.bank_pending_changes(contract, info);
-<a href=#767 id=767 data-nosnippet>767</a>	}
-<a href=#768 id=768 data-nosnippet>768</a>}
-<a href=#769 id=769 data-nosnippet>769</a>
-<a href=#770 id=770 data-nosnippet>770</a><span class="doccomment">/// Ethereum transaction context for gas conversions.
-<a href=#771 id=771 data-nosnippet>771</a>///
-<a href=#772 id=772 data-nosnippet>772</a>/// Contains the parameters needed to convert between ethereum gas and substrate resources
-<a href=#773 id=773 data-nosnippet>773</a>/// (weight/deposit)
-<a href=#774 id=774 data-nosnippet>774</a></span><span class="attr">#[derive(DebugNoBound, Clone)]
-<a href=#775 id=775 data-nosnippet>775</a></span><span class="kw">pub struct </span>EthTxInfo&lt;T: Config&gt; {
-<a href=#776 id=776 data-nosnippet>776</a>	<span class="doccomment">/// The encoding length of the extrinsic
-<a href=#777 id=777 data-nosnippet>777</a>	</span><span class="kw">pub </span>encoded_len: u32,
-<a href=#778 id=778 data-nosnippet>778</a>	<span class="doccomment">/// The extra weight of the transaction. The total weight of the extrinsic is `extra_weight` +
-<a href=#779 id=779 data-nosnippet>779</a>	/// the weight consumed during smart contract execution.
-<a href=#780 id=780 data-nosnippet>780</a>	</span><span class="kw">pub </span>extra_weight: Weight,
-<a href=#781 id=781 data-nosnippet>781</a>	_phantom: PhantomData&lt;T&gt;,
-<a href=#782 id=782 data-nosnippet>782</a>}
-<a href=#783 id=783 data-nosnippet>783</a>
-<a href=#784 id=784 data-nosnippet>784</a><span class="kw">impl</span>&lt;T: Config&gt; EthTxInfo&lt;T&gt; {
-<a href=#785 id=785 data-nosnippet>785</a>	<span class="doccomment">/// Create a new ethereum transaction context with the given parameters.
-<a href=#786 id=786 data-nosnippet>786</a>	</span><span class="kw">pub fn </span>new(encoded_len: u32, extra_weight: Weight) -&gt; <span class="self">Self </span>{
-<a href=#787 id=787 data-nosnippet>787</a>		<span class="self">Self </span>{ encoded_len, extra_weight, _phantom: PhantomData }
-<a href=#788 id=788 data-nosnippet>788</a>	}
-<a href=#789 id=789 data-nosnippet>789</a>
-<a href=#790 id=790 data-nosnippet>790</a>	<span class="doccomment">/// Calculate total gas consumed by weight and storage operations.
-<a href=#791 id=791 data-nosnippet>791</a>	</span><span class="kw">pub fn </span>gas_consumption(
-<a href=#792 id=792 data-nosnippet>792</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#793 id=793 data-nosnippet>793</a>		consumed_weight: <span class="kw-2">&amp;</span>Weight,
-<a href=#794 id=794 data-nosnippet>794</a>		consumed_deposit: <span class="kw-2">&amp;</span>DepositOf&lt;T&gt;,
-<a href=#795 id=795 data-nosnippet>795</a>	) -&gt; SignedGas&lt;T&gt; {
-<a href=#796 id=796 data-nosnippet>796</a>		<span class="self">self</span>.deposit_and_fixed_fee_gas(consumed_deposit)
-<a href=#797 id=797 data-nosnippet>797</a>			.saturating_add(<span class="kw-2">&amp;</span><span class="self">self</span>.weight_gas_consumption(consumed_weight))
-<a href=#798 id=798 data-nosnippet>798</a>	}
-<a href=#799 id=799 data-nosnippet>799</a>
-<a href=#800 id=800 data-nosnippet>800</a>	<span class="doccomment">/// Returns the gas that `consumed_deposit` and the transaction's fixed fee cost.
-<a href=#801 id=801 data-nosnippet>801</a>	</span><span class="kw">fn </span>deposit_and_fixed_fee_gas(<span class="kw-2">&amp;</span><span class="self">self</span>, consumed_deposit: <span class="kw-2">&amp;</span>DepositOf&lt;T&gt;) -&gt; SignedGas&lt;T&gt; {
-<a href=#802 id=802 data-nosnippet>802</a>		<span class="kw">let </span>fixed_fee = T::FeeInfo::fixed_fee(<span class="self">self</span>.encoded_len);
-<a href=#803 id=803 data-nosnippet>803</a>		<span class="kw">let </span>deposit_and_fixed_fee =
-<a href=#804 id=804 data-nosnippet>804</a>			consumed_deposit.saturating_add(<span class="kw-2">&amp;</span>DepositOf::&lt;T&gt;::Charge(fixed_fee));
-<a href=#805 id=805 data-nosnippet>805</a>		SignedGas::from_adjusted_deposit_charge(<span class="kw-2">&amp;</span>deposit_and_fixed_fee)
-<a href=#806 id=806 data-nosnippet>806</a>	}
-<a href=#807 id=807 data-nosnippet>807</a>
-<a href=#808 id=808 data-nosnippet>808</a>	<span class="doccomment">/// Returns the gas that `consumed_weight` and the transaction's extra weight cost.
-<a href=#809 id=809 data-nosnippet>809</a>	</span><span class="kw">fn </span>weight_gas_consumption(<span class="kw-2">&amp;</span><span class="self">self</span>, consumed_weight: <span class="kw-2">&amp;</span>Weight) -&gt; SignedGas&lt;T&gt; {
-<a href=#810 id=810 data-nosnippet>810</a>		SignedGas::from_weight_fee(T::FeeInfo::weight_to_fee(
-<a href=#811 id=811 data-nosnippet>811</a>			<span class="kw-2">&amp;</span>consumed_weight.saturating_add(<span class="self">self</span>.extra_weight),
-<a href=#812 id=812 data-nosnippet>812</a>		))
-<a href=#813 id=813 data-nosnippet>813</a>	}
-<a href=#814 id=814 data-nosnippet>814</a>
-<a href=#815 id=815 data-nosnippet>815</a>	<span class="doccomment">/// Compute the maximum deposit available from a gas budget assuming zero execution weight
-<a href=#816 id=816 data-nosnippet>816</a>	/// and zero deposit consumed. This is the upper bound on how much deposit the transaction
-<a href=#817 id=817 data-nosnippet>817</a>	/// could ever spend.
-<a href=#818 id=818 data-nosnippet>818</a>	</span><span class="kw">pub fn </span>max_deposit(<span class="kw-2">&amp;</span><span class="self">self</span>, eth_gas_limit: BalanceOf&lt;T&gt;) -&gt; BalanceOf&lt;T&gt; {
-<a href=#819 id=819 data-nosnippet>819</a>		<span class="kw">let </span>max_gas = SignedGas::&lt;T&gt;::from_ethereum_gas(eth_gas_limit);
-<a href=#820 id=820 data-nosnippet>820</a>		<span class="kw">let </span>overhead_gas =
-<a href=#821 id=821 data-nosnippet>821</a>			<span class="self">self</span>.gas_consumption(<span class="kw-2">&amp;</span>Weight::zero(), <span class="kw-2">&amp;</span>DepositOf::&lt;T&gt;::Charge(Zero::zero()));
-<a href=#822 id=822 data-nosnippet>822</a>		<span class="kw">let </span>remaining = max_gas.saturating_sub(<span class="kw-2">&amp;</span>overhead_gas);
-<a href=#823 id=823 data-nosnippet>823</a>		remaining.to_adjusted_deposit_charge().unwrap_or_default()
-<a href=#824 id=824 data-nosnippet>824</a>	}
-<a href=#825 id=825 data-nosnippet>825</a>
-<a href=#826 id=826 data-nosnippet>826</a>	<span class="doccomment">/// Calculate maximal possible remaining weight that can be consumed given a particular gas
-<a href=#827 id=827 data-nosnippet>827</a>	/// limit.
-<a href=#828 id=828 data-nosnippet>828</a>	///
-<a href=#829 id=829 data-nosnippet>829</a>	/// Returns None if remaining gas would not allow any more weight consumption.
-<a href=#830 id=830 data-nosnippet>830</a>	</span><span class="kw">pub fn </span>weight_remaining(
-<a href=#831 id=831 data-nosnippet>831</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#832 id=832 data-nosnippet>832</a>		max_total_gas: <span class="kw-2">&amp;</span>SignedGas&lt;T&gt;,
-<a href=#833 id=833 data-nosnippet>833</a>		total_weight_consumption: <span class="kw-2">&amp;</span>Weight,
-<a href=#834 id=834 data-nosnippet>834</a>		total_deposit_consumption: <span class="kw-2">&amp;</span>DepositOf&lt;T&gt;,
-<a href=#835 id=835 data-nosnippet>835</a>	) -&gt; <span class="prelude-ty">Option</span>&lt;Weight&gt; {
-<a href=#836 id=836 data-nosnippet>836</a>		<span class="self">self</span>.weight_remaining_with_deposit_and_fixed_fee_gas(
-<a href=#837 id=837 data-nosnippet>837</a>			max_total_gas,
-<a href=#838 id=838 data-nosnippet>838</a>			total_weight_consumption,
-<a href=#839 id=839 data-nosnippet>839</a>			<span class="kw-2">&amp;</span><span class="self">self</span>.deposit_and_fixed_fee_gas(total_deposit_consumption),
-<a href=#840 id=840 data-nosnippet>840</a>		)
-<a href=#841 id=841 data-nosnippet>841</a>	}
-<a href=#842 id=842 data-nosnippet>842</a>
-<a href=#843 id=843 data-nosnippet>843</a>	<span class="doccomment">/// Returns what `weight_remaining` returns, given the gas that the consumed deposit and the
-<a href=#844 id=844 data-nosnippet>844</a>	/// fixed fee cost.
-<a href=#845 id=845 data-nosnippet>845</a>	</span><span class="kw">fn </span>weight_remaining_with_deposit_and_fixed_fee_gas(
-<a href=#846 id=846 data-nosnippet>846</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#847 id=847 data-nosnippet>847</a>		max_total_gas: <span class="kw-2">&amp;</span>SignedGas&lt;T&gt;,
-<a href=#848 id=848 data-nosnippet>848</a>		total_weight_consumption: <span class="kw-2">&amp;</span>Weight,
-<a href=#849 id=849 data-nosnippet>849</a>		deposit_and_fixed_fee_gas: <span class="kw-2">&amp;</span>SignedGas&lt;T&gt;,
-<a href=#850 id=850 data-nosnippet>850</a>	) -&gt; <span class="prelude-ty">Option</span>&lt;Weight&gt; {
-<a href=#851 id=851 data-nosnippet>851</a>		<span class="kw">let </span>consumable_fee =
-<a href=#852 id=852 data-nosnippet>852</a>			max_total_gas.saturating_sub(deposit_and_fixed_fee_gas).to_weight_fee()<span class="question-mark">?</span>;
-<a href=#853 id=853 data-nosnippet>853</a>
-<a href=#854 id=854 data-nosnippet>854</a>		T::FeeInfo::fee_to_weight(consumable_fee)
-<a href=#855 id=855 data-nosnippet>855</a>			.checked_sub(<span class="kw-2">&amp;</span>total_weight_consumption.saturating_add(<span class="self">self</span>.extra_weight))
-<a href=#856 id=856 data-nosnippet>856</a>	}
-<a href=#857 id=857 data-nosnippet>857</a>}
+<a href=#755 id=755 data-nosnippet>755</a>	/// This is used before creating a nested frame to ensure the child frame can see
+<a href=#756 id=756 data-nosnippet>756</a>	/// the parent's pending storage changes when calculating refunds. This fixes the issue
+<a href=#757 id=757 data-nosnippet>757</a>	/// where storage deposit refunds fail in subframes because the parent's pending
+<a href=#758 id=758 data-nosnippet>758</a>	/// charges haven't been committed to ContractInfo yet.
+<a href=#759 id=759 data-nosnippet>759</a>	///
+<a href=#760 id=760 data-nosnippet>760</a>	/// See: &lt;https://github.com/paritytech/contract-issues/issues/213&gt;
+<a href=#761 id=761 data-nosnippet>761</a>	</span><span class="kw">pub fn </span>apply_pending_storage_changes(<span class="kw-2">&amp;</span><span class="self">self</span>, info: <span class="kw-2">&amp;mut </span>ContractInfo&lt;T&gt;) {
+<a href=#762 id=762 data-nosnippet>762</a>		<span class="self">self</span>.deposit.apply_pending_changes_to_contract(info);
+<a href=#763 id=763 data-nosnippet>763</a>	}
+<a href=#764 id=764 data-nosnippet>764</a>
+<a href=#765 id=765 data-nosnippet>765</a>	<span class="doccomment">/// See [`storage::RawMeter::bank_pending_changes`].
+<a href=#766 id=766 data-nosnippet>766</a>	</span><span class="kw">pub fn </span>bank_pending_storage_changes(
+<a href=#767 id=767 data-nosnippet>767</a>		<span class="kw-2">&amp;mut </span><span class="self">self</span>,
+<a href=#768 id=768 data-nosnippet>768</a>		contract: T::AccountId,
+<a href=#769 id=769 data-nosnippet>769</a>		info: <span class="kw-2">&amp;mut </span>ContractInfo&lt;T&gt;,
+<a href=#770 id=770 data-nosnippet>770</a>	) {
+<a href=#771 id=771 data-nosnippet>771</a>		<span class="self">self</span>.deposit.bank_pending_changes(contract, info);
+<a href=#772 id=772 data-nosnippet>772</a>	}
+<a href=#773 id=773 data-nosnippet>773</a>}
+<a href=#774 id=774 data-nosnippet>774</a>
+<a href=#775 id=775 data-nosnippet>775</a><span class="doccomment">/// Ethereum transaction context for gas conversions.
+<a href=#776 id=776 data-nosnippet>776</a>///
+<a href=#777 id=777 data-nosnippet>777</a>/// Contains the parameters needed to convert between ethereum gas and substrate resources
+<a href=#778 id=778 data-nosnippet>778</a>/// (weight/deposit)
+<a href=#779 id=779 data-nosnippet>779</a></span><span class="attr">#[derive(DebugNoBound, Clone)]
+<a href=#780 id=780 data-nosnippet>780</a></span><span class="kw">pub struct </span>EthTxInfo&lt;T: Config&gt; {
+<a href=#781 id=781 data-nosnippet>781</a>	<span class="doccomment">/// The encoding length of the extrinsic
+<a href=#782 id=782 data-nosnippet>782</a>	</span><span class="kw">pub </span>encoded_len: u32,
+<a href=#783 id=783 data-nosnippet>783</a>	<span class="doccomment">/// The extra weight of the transaction. The total weight of the extrinsic is `extra_weight` +
+<a href=#784 id=784 data-nosnippet>784</a>	/// the weight consumed during smart contract execution.
+<a href=#785 id=785 data-nosnippet>785</a>	</span><span class="kw">pub </span>extra_weight: Weight,
+<a href=#786 id=786 data-nosnippet>786</a>	_phantom: PhantomData&lt;T&gt;,
+<a href=#787 id=787 data-nosnippet>787</a>}
+<a href=#788 id=788 data-nosnippet>788</a>
+<a href=#789 id=789 data-nosnippet>789</a><span class="kw">impl</span>&lt;T: Config&gt; EthTxInfo&lt;T&gt; {
+<a href=#790 id=790 data-nosnippet>790</a>	<span class="doccomment">/// Create a new ethereum transaction context with the given parameters.
+<a href=#791 id=791 data-nosnippet>791</a>	</span><span class="kw">pub fn </span>new(encoded_len: u32, extra_weight: Weight) -&gt; <span class="self">Self </span>{
+<a href=#792 id=792 data-nosnippet>792</a>		<span class="self">Self </span>{ encoded_len, extra_weight, _phantom: PhantomData }
+<a href=#793 id=793 data-nosnippet>793</a>	}
+<a href=#794 id=794 data-nosnippet>794</a>
+<a href=#795 id=795 data-nosnippet>795</a>	<span class="doccomment">/// Calculate total gas consumed by weight and storage operations.
+<a href=#796 id=796 data-nosnippet>796</a>	</span><span class="kw">pub fn </span>gas_consumption(
+<a href=#797 id=797 data-nosnippet>797</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#798 id=798 data-nosnippet>798</a>		consumed_weight: <span class="kw-2">&amp;</span>Weight,
+<a href=#799 id=799 data-nosnippet>799</a>		consumed_deposit: <span class="kw-2">&amp;</span>DepositOf&lt;T&gt;,
+<a href=#800 id=800 data-nosnippet>800</a>	) -&gt; SignedGas&lt;T&gt; {
+<a href=#801 id=801 data-nosnippet>801</a>		<span class="self">self</span>.deposit_and_fixed_fee_gas(consumed_deposit)
+<a href=#802 id=802 data-nosnippet>802</a>			.saturating_add(<span class="kw-2">&amp;</span><span class="self">self</span>.weight_gas_consumption(consumed_weight))
+<a href=#803 id=803 data-nosnippet>803</a>	}
+<a href=#804 id=804 data-nosnippet>804</a>
+<a href=#805 id=805 data-nosnippet>805</a>	<span class="doccomment">/// Returns the gas that `consumed_deposit` and the transaction's fixed fee cost.
+<a href=#806 id=806 data-nosnippet>806</a>	</span><span class="kw">fn </span>deposit_and_fixed_fee_gas(<span class="kw-2">&amp;</span><span class="self">self</span>, consumed_deposit: <span class="kw-2">&amp;</span>DepositOf&lt;T&gt;) -&gt; SignedGas&lt;T&gt; {
+<a href=#807 id=807 data-nosnippet>807</a>		<span class="kw">let </span>fixed_fee = T::FeeInfo::fixed_fee(<span class="self">self</span>.encoded_len);
+<a href=#808 id=808 data-nosnippet>808</a>		<span class="kw">let </span>deposit_and_fixed_fee =
+<a href=#809 id=809 data-nosnippet>809</a>			consumed_deposit.saturating_add(<span class="kw-2">&amp;</span>DepositOf::&lt;T&gt;::Charge(fixed_fee));
+<a href=#810 id=810 data-nosnippet>810</a>		SignedGas::from_adjusted_deposit_charge(<span class="kw-2">&amp;</span>deposit_and_fixed_fee)
+<a href=#811 id=811 data-nosnippet>811</a>	}
+<a href=#812 id=812 data-nosnippet>812</a>
+<a href=#813 id=813 data-nosnippet>813</a>	<span class="doccomment">/// Returns the gas that `consumed_weight` and the transaction's extra weight cost.
+<a href=#814 id=814 data-nosnippet>814</a>	</span><span class="kw">fn </span>weight_gas_consumption(<span class="kw-2">&amp;</span><span class="self">self</span>, consumed_weight: <span class="kw-2">&amp;</span>Weight) -&gt; SignedGas&lt;T&gt; {
+<a href=#815 id=815 data-nosnippet>815</a>		SignedGas::from_weight_fee(T::FeeInfo::weight_to_fee(
+<a href=#816 id=816 data-nosnippet>816</a>			<span class="kw-2">&amp;</span>consumed_weight.saturating_add(<span class="self">self</span>.extra_weight),
+<a href=#817 id=817 data-nosnippet>817</a>		))
+<a href=#818 id=818 data-nosnippet>818</a>	}
+<a href=#819 id=819 data-nosnippet>819</a>
+<a href=#820 id=820 data-nosnippet>820</a>	<span class="doccomment">/// Compute the maximum deposit available from a gas budget assuming zero execution weight
+<a href=#821 id=821 data-nosnippet>821</a>	/// and zero deposit consumed. This is the upper bound on how much deposit the transaction
+<a href=#822 id=822 data-nosnippet>822</a>	/// could ever spend.
+<a href=#823 id=823 data-nosnippet>823</a>	</span><span class="kw">pub fn </span>max_deposit(<span class="kw-2">&amp;</span><span class="self">self</span>, eth_gas_limit: BalanceOf&lt;T&gt;) -&gt; BalanceOf&lt;T&gt; {
+<a href=#824 id=824 data-nosnippet>824</a>		<span class="kw">let </span>max_gas = SignedGas::&lt;T&gt;::from_ethereum_gas(eth_gas_limit);
+<a href=#825 id=825 data-nosnippet>825</a>		<span class="kw">let </span>overhead_gas =
+<a href=#826 id=826 data-nosnippet>826</a>			<span class="self">self</span>.gas_consumption(<span class="kw-2">&amp;</span>Weight::zero(), <span class="kw-2">&amp;</span>DepositOf::&lt;T&gt;::Charge(Zero::zero()));
+<a href=#827 id=827 data-nosnippet>827</a>		<span class="kw">let </span>remaining = max_gas.saturating_sub(<span class="kw-2">&amp;</span>overhead_gas);
+<a href=#828 id=828 data-nosnippet>828</a>		remaining.to_adjusted_deposit_charge().unwrap_or_default()
+<a href=#829 id=829 data-nosnippet>829</a>	}
+<a href=#830 id=830 data-nosnippet>830</a>
+<a href=#831 id=831 data-nosnippet>831</a>	<span class="doccomment">/// Calculate maximal possible remaining weight that can be consumed given a particular gas
+<a href=#832 id=832 data-nosnippet>832</a>	/// limit.
+<a href=#833 id=833 data-nosnippet>833</a>	///
+<a href=#834 id=834 data-nosnippet>834</a>	/// Returns None if remaining gas would not allow any more weight consumption.
+<a href=#835 id=835 data-nosnippet>835</a>	</span><span class="kw">pub fn </span>weight_remaining(
+<a href=#836 id=836 data-nosnippet>836</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#837 id=837 data-nosnippet>837</a>		max_total_gas: <span class="kw-2">&amp;</span>SignedGas&lt;T&gt;,
+<a href=#838 id=838 data-nosnippet>838</a>		total_weight_consumption: <span class="kw-2">&amp;</span>Weight,
+<a href=#839 id=839 data-nosnippet>839</a>		total_deposit_consumption: <span class="kw-2">&amp;</span>DepositOf&lt;T&gt;,
+<a href=#840 id=840 data-nosnippet>840</a>	) -&gt; <span class="prelude-ty">Option</span>&lt;Weight&gt; {
+<a href=#841 id=841 data-nosnippet>841</a>		<span class="self">self</span>.weight_remaining_with_deposit_and_fixed_fee_gas(
+<a href=#842 id=842 data-nosnippet>842</a>			max_total_gas,
+<a href=#843 id=843 data-nosnippet>843</a>			total_weight_consumption,
+<a href=#844 id=844 data-nosnippet>844</a>			<span class="kw-2">&amp;</span><span class="self">self</span>.deposit_and_fixed_fee_gas(total_deposit_consumption),
+<a href=#845 id=845 data-nosnippet>845</a>		)
+<a href=#846 id=846 data-nosnippet>846</a>	}
+<a href=#847 id=847 data-nosnippet>847</a>
+<a href=#848 id=848 data-nosnippet>848</a>	<span class="doccomment">/// Returns what `weight_remaining` returns, given the gas that the consumed deposit and the
+<a href=#849 id=849 data-nosnippet>849</a>	/// fixed fee cost.
+<a href=#850 id=850 data-nosnippet>850</a>	</span><span class="kw">fn </span>weight_remaining_with_deposit_and_fixed_fee_gas(
+<a href=#851 id=851 data-nosnippet>851</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#852 id=852 data-nosnippet>852</a>		max_total_gas: <span class="kw-2">&amp;</span>SignedGas&lt;T&gt;,
+<a href=#853 id=853 data-nosnippet>853</a>		total_weight_consumption: <span class="kw-2">&amp;</span>Weight,
+<a href=#854 id=854 data-nosnippet>854</a>		deposit_and_fixed_fee_gas: <span class="kw-2">&amp;</span>SignedGas&lt;T&gt;,
+<a href=#855 id=855 data-nosnippet>855</a>	) -&gt; <span class="prelude-ty">Option</span>&lt;Weight&gt; {
+<a href=#856 id=856 data-nosnippet>856</a>		<span class="kw">let </span>consumable_fee =
+<a href=#857 id=857 data-nosnippet>857</a>			max_total_gas.saturating_sub(deposit_and_fixed_fee_gas).to_weight_fee()<span class="question-mark">?</span>;
+<a href=#858 id=858 data-nosnippet>858</a>
+<a href=#859 id=859 data-nosnippet>859</a>		T::FeeInfo::fee_to_weight(consumable_fee)
+<a href=#860 id=860 data-nosnippet>860</a>			.checked_sub(<span class="kw-2">&amp;</span>total_weight_consumption.saturating_add(<span class="self">self</span>.extra_weight))
+<a href=#861 id=861 data-nosnippet>861</a>	}
+<a href=#862 id=862 data-nosnippet>862</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

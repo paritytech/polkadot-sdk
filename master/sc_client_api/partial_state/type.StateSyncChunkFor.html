@@ -1,0 +1,173 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="The state sync chunk of a block, the verified nodes of one range of its state and the range they cover, over the block’s hashing."><title>StateSyncChunkFor in sc_client_api::partial_state - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-ca0dd0c4.css"><script id="default-settings" 
+data-use_system_theme="false"
+data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="sc_client_api" data-themes="" data-resource-suffix="" data-rustdoc-version="1.93.0 (254b59607 2026-01-19)" data-channel="1.93.0" data-search-js="search-9e2438ea.js" data-stringdex-js="stringdex-a3946164.js" data-settings-js="settings-c38705f0.js" ><script src="../../static.files/storage-e2aeef58.js"></script><script defer src="sidebar-items.js"></script><script defer src="../../static.files/main-a410ff4d.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-263c88ec.css"></noscript><link rel="stylesheet" href="../../theme.css"><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"><script>
+	function createToC() {
+		let sidebar = document.querySelector(".sidebar");
+		let headers = document.querySelectorAll("#main-content h2, #main-content h3, #main-content h4");
+		console.log(`detected polkadot_sdk_docs: headers: ${headers.length}`);
+
+		let toc = document.createElement("div");
+		toc.classList.add("sidebar-table-of-contents");
+		toc.appendChild(document.createElement("h2").appendChild(document.createTextNode("Table of Contents")).parentNode);
+
+		let modules = document.querySelectorAll("main .item-table a.mod");
+
+		// the first two headers are always junk
+		headers.forEach(header => {
+			let link = document.createElement("a");
+			link.href = "#" + header.id;
+			const headerTextContent = header.textContent.replace("§", "")
+			link.textContent = headerTextContent;
+			link.className = header.tagName.toLowerCase();
+
+			toc.appendChild(link);
+
+			if (header.id == "modules" && headerTextContent == "Modules") {
+				modules.forEach(module => {
+					let link = document.createElement("a");
+					link.href = module.href;
+					link.textContent = module.textContent;
+					link.className = "h3";
+
+					toc.appendChild(link);
+				});
+			}
+		});
+
+		// insert toc as the second child in sidebar
+		let sidebar_children = sidebar.children;
+		if (sidebar_children.length > 1) {
+			sidebar.insertBefore(toc, sidebar_children[1]);
+		} else {
+			sidebar.appendChild(toc);
+		}
+	}
+
+	function hideSidebarElements() {
+		// Create the 'Expand for More' button
+		var expandButton = document.createElement('button');
+		expandButton.innerText = 'Expand More Items';
+		expandButton.classList.add('expand-button');
+
+		// Insert the button at the top of the sidebar or before the '.sidebar-elems'
+		var sidebarElems = document.querySelector('.sidebar-elems');
+		sidebarElems.parentNode.insertBefore(expandButton, sidebarElems);
+
+		// Initially hide the '.sidebar-elems'
+		sidebarElems.style.display = 'none';
+
+		// Add click event listener to the button
+		expandButton.addEventListener('click', function () {
+			// Toggle the display of the '.sidebar-elems'
+			if (sidebarElems.style.display === 'none') {
+				sidebarElems.style.display = 'block';
+				expandButton.innerText = 'Collapse';
+			} else {
+				sidebarElems.style.display = 'none';
+				expandButton.innerText = 'Expand for More';
+			}
+		});
+	}
+
+	window.addEventListener("DOMContentLoaded", (event) => {
+		// if the crate is one that starts with `polkadot_sdk_docs`
+		let crate_name = document.querySelector("#main-content > div > h1 > a:nth-child(1)");
+		if (!crate_name.textContent.startsWith("polkadot_sdk_docs")) {
+			console.log("skipping -- not `polkadot_sdk_docs`");
+			return;
+		} else {
+			// insert class 'sdk-docs' to the body, so it enables the custom css rules.
+			document.body.classList.add("sdk-docs");
+		}
+
+		createToC();
+		hideSidebarElements();
+
+		console.log("updating page based on being `polkadot_sdk_docs` crate");
+	});
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
+
+<style>
+	body.sdk-docs {
+		nav.side-bar {
+			width: 300px;
+		}
+
+		.sidebar-table-of-contents {
+			margin-bottom: 1em;
+			padding: 0.5em;
+		}
+
+		.sidebar-table-of-contents a {
+			display: block;
+			margin: 0.2em 0;
+		}
+
+		.sidebar-table-of-contents .h2 {
+			font-weight: bold;
+			margin-left: 0;
+		}
+
+		.sidebar-table-of-contents .h3 {
+			margin-left: 1em;
+		}
+
+		.sidebar-table-of-contents .h4 {
+			margin-left: 2em;
+		}
+
+		.sidebar h2.location {
+			display: none;
+		}
+
+		.sidebar-elems {
+			display: none;
+		}
+
+		/* Center the 'Expand for More' button */
+		.expand-button {
+			display: inline-block;
+			/* Use inline-block for sizing */
+			margin: 10px auto;
+			/* Auto margins for horizontal centering */
+			padding: 5px 10px;
+			background-color: #007bff;
+			color: white;
+			text-align: center;
+			cursor: pointer;
+			border: none;
+			border-radius: 5px;
+			width: auto;
+			/* Centering the button within its parent container */
+			position: relative;
+			left: 50%;
+			transform: translateX(-50%);
+		}
+	}
+</style>
+
+<script async defer src=https://apisa.parity.io/latest.js></script><noscript><img src=https://apisa.parity.io/latest.js alt= referrerpolicy=no-referrer-when-downgrade /></noscript></head><body class="rustdoc type"><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">StateSyncChunkFor</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../sc_client_api/index.html">sc_<wbr>client_<wbr>api</a><span class="version">28.0.0</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">State<wbr>Sync<wbr>Chunk<wbr>For</a></h2><h3><a href="#aliased-type">Aliased Type</a></h3><h3><a href="#fields">Fields</a></h3><ul class="block field"><li><a href="#structfield.block_hash" title="block_hash">block_hash</a></li><li><a href="#structfield.child_trie_copies" title="child_trie_copies">child_trie_copies</a></li><li><a href="#structfield.end" title="end">end</a></li><li><a href="#structfield.nodes" title="nodes">nodes</a></li><li><a href="#structfield.start" title="start">start</a></li><li><a href="#structfield.state_root" title="state_root">state_root</a></li></ul></section><div id="rustdoc-modnav"><h2><a href="index.html">In sc_<wbr>client_<wbr>api::<wbr>partial_<wbr>state</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../index.html">sc_client_api</a>::<wbr><a href="index.html">partial_state</a></div><h1>Type Alias <span class="type">State<wbr>Sync<wbr>Chunk<wbr>For</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../src/sc_client_api/partial_state.rs.html#32">Source</a> </span></div><pre class="rust item-decl"><code>pub type StateSyncChunkFor&lt;Block&gt; = <a class="struct" href="../../sp_trie/state_sync/struct.StateSyncChunk.html" title="struct sp_trie::state_sync::StateSyncChunk">StateSyncChunk</a>&lt;<a class="type" href="../../sp_runtime/traits/type.HashingFor.html" title="type sp_runtime::traits::HashingFor">HashingFor</a>&lt;Block&gt;&gt;;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>The state sync chunk of a block, the verified nodes of one range of its state and the range
+they cover, over the block’s hashing.</p>
+</div></details><h2 id="aliased-type" class="section-header">Aliased Type<a href="#aliased-type" class="anchor">§</a></h2><pre class="rust item-decl"><code>pub struct StateSyncChunkFor&lt;Block&gt; {
+    pub block_hash: &lt;&lt;&lt;Block as <a class="trait" href="../../sp_runtime/traits/trait.Block.html" title="trait sp_runtime::traits::Block">Block</a>&gt;::<a class="associatedtype" href="../../sp_runtime/traits/trait.Block.html#associatedtype.Header" title="type sp_runtime::traits::Block::Header">Header</a> as <a class="trait" href="../../sp_runtime/traits/trait.Header.html" title="trait sp_runtime::traits::Header">Header</a>&gt;::<a class="associatedtype" href="../../sp_runtime/traits/trait.Header.html#associatedtype.Hashing" title="type sp_runtime::traits::Header::Hashing">Hashing</a> as Hasher&gt;::Out,
+    pub state_root: &lt;&lt;&lt;Block as <a class="trait" href="../../sp_runtime/traits/trait.Block.html" title="trait sp_runtime::traits::Block">Block</a>&gt;::<a class="associatedtype" href="../../sp_runtime/traits/trait.Block.html#associatedtype.Header" title="type sp_runtime::traits::Block::Header">Header</a> as <a class="trait" href="../../sp_runtime/traits/trait.Header.html" title="trait sp_runtime::traits::Header">Header</a>&gt;::<a class="associatedtype" href="../../sp_runtime/traits/trait.Header.html#associatedtype.Hashing" title="type sp_runtime::traits::Header::Hashing">Hashing</a> as Hasher&gt;::Out,
+    pub nodes: MemoryDB&lt;&lt;&lt;Block as <a class="trait" href="../../sp_runtime/traits/trait.Block.html" title="trait sp_runtime::traits::Block">Block</a>&gt;::<a class="associatedtype" href="../../sp_runtime/traits/trait.Block.html#associatedtype.Header" title="type sp_runtime::traits::Block::Header">Header</a> as <a class="trait" href="../../sp_runtime/traits/trait.Header.html" title="trait sp_runtime::traits::Header">Header</a>&gt;::<a class="associatedtype" href="../../sp_runtime/traits/trait.Header.html#associatedtype.Hashing" title="type sp_runtime::traits::Header::Hashing">Hashing</a>, HashKey&lt;&lt;&lt;Block as <a class="trait" href="../../sp_runtime/traits/trait.Block.html" title="trait sp_runtime::traits::Block">Block</a>&gt;::<a class="associatedtype" href="../../sp_runtime/traits/trait.Block.html#associatedtype.Header" title="type sp_runtime::traits::Block::Header">Header</a> as <a class="trait" href="../../sp_runtime/traits/trait.Header.html" title="trait sp_runtime::traits::Header">Header</a>&gt;::<a class="associatedtype" href="../../sp_runtime/traits/trait.Header.html#associatedtype.Hashing" title="type sp_runtime::traits::Header::Hashing">Hashing</a>&gt;, <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.93.0/std/primitive.u8.html">u8</a>&gt;&gt;,
+    pub start: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.93.0/std/primitive.u8.html">u8</a>&gt;&gt;,
+    pub end: <a class="enum" href="https://doc.rust-lang.org/1.93.0/core/option/enum.Option.html" title="enum core::option::Option">Option</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.93.0/std/primitive.u8.html">u8</a>&gt;&gt;&gt;,
+    pub child_trie_copies: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;(<a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.93.0/std/primitive.u8.html">u8</a>&gt;, <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.93.0/std/primitive.u8.html">u8</a>&gt;)&gt;,
+}</code></pre><h2 id="fields" class="fields section-header">Fields<a href="#fields" class="anchor">§</a></h2><span id="structfield.block_hash" class="structfield section-header"><a href="#structfield.block_hash" class="anchor field">§</a><code>block_hash: &lt;&lt;&lt;Block as <a class="trait" href="../../sp_runtime/traits/trait.Block.html" title="trait sp_runtime::traits::Block">Block</a>&gt;::<a class="associatedtype" href="../../sp_runtime/traits/trait.Block.html#associatedtype.Header" title="type sp_runtime::traits::Block::Header">Header</a> as <a class="trait" href="../../sp_runtime/traits/trait.Header.html" title="trait sp_runtime::traits::Header">Header</a>&gt;::<a class="associatedtype" href="../../sp_runtime/traits/trait.Header.html#associatedtype.Hashing" title="type sp_runtime::traits::Header::Hashing">Hashing</a> as Hasher&gt;::Out</code></span><div class="docblock"><p>The block whose state is being synced.</p>
+</div><span id="structfield.state_root" class="structfield section-header"><a href="#structfield.state_root" class="anchor field">§</a><code>state_root: &lt;&lt;&lt;Block as <a class="trait" href="../../sp_runtime/traits/trait.Block.html" title="trait sp_runtime::traits::Block">Block</a>&gt;::<a class="associatedtype" href="../../sp_runtime/traits/trait.Block.html#associatedtype.Header" title="type sp_runtime::traits::Block::Header">Header</a> as <a class="trait" href="../../sp_runtime/traits/trait.Header.html" title="trait sp_runtime::traits::Header">Header</a>&gt;::<a class="associatedtype" href="../../sp_runtime/traits/trait.Header.html#associatedtype.Hashing" title="type sp_runtime::traits::Header::Hashing">Hashing</a> as Hasher&gt;::Out</code></span><div class="docblock"><p>Root of that block’s state trie. Every chunk contains it, since a range proof carries all
+nodes from the root down to the keys it covers.</p>
+</div><span id="structfield.nodes" class="structfield section-header"><a href="#structfield.nodes" class="anchor field">§</a><code>nodes: MemoryDB&lt;&lt;&lt;Block as <a class="trait" href="../../sp_runtime/traits/trait.Block.html" title="trait sp_runtime::traits::Block">Block</a>&gt;::<a class="associatedtype" href="../../sp_runtime/traits/trait.Block.html#associatedtype.Header" title="type sp_runtime::traits::Block::Header">Header</a> as <a class="trait" href="../../sp_runtime/traits/trait.Header.html" title="trait sp_runtime::traits::Header">Header</a>&gt;::<a class="associatedtype" href="../../sp_runtime/traits/trait.Header.html#associatedtype.Hashing" title="type sp_runtime::traits::Header::Hashing">Hashing</a>, HashKey&lt;&lt;&lt;Block as <a class="trait" href="../../sp_runtime/traits/trait.Block.html" title="trait sp_runtime::traits::Block">Block</a>&gt;::<a class="associatedtype" href="../../sp_runtime/traits/trait.Block.html#associatedtype.Header" title="type sp_runtime::traits::Block::Header">Header</a> as <a class="trait" href="../../sp_runtime/traits/trait.Header.html" title="trait sp_runtime::traits::Header">Header</a>&gt;::<a class="associatedtype" href="../../sp_runtime/traits/trait.Header.html#associatedtype.Hashing" title="type sp_runtime::traits::Header::Hashing">Hashing</a>&gt;, <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.93.0/std/primitive.u8.html">u8</a>&gt;&gt;</code></span><div class="docblock"><p>The proof’s nodes, keyed by hash only, no database prefixes.</p>
+</div><span id="structfield.start" class="structfield section-header"><a href="#structfield.start" class="anchor field">§</a><code>start: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.93.0/std/primitive.u8.html">u8</a>&gt;&gt;</code></span><div class="docblock"><p>Cursor the range was requested from, exclusive. Empty for the first chunk.</p>
+</div><span id="structfield.end" class="structfield section-header"><a href="#structfield.end" class="anchor field">§</a><code>end: <a class="enum" href="https://doc.rust-lang.org/1.93.0/core/option/enum.Option.html" title="enum core::option::Option">Option</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.93.0/std/primitive.u8.html">u8</a>&gt;&gt;&gt;</code></span><div class="docblock"><p>Cursor the range ends at, inclusive, where the next request starts. <code>None</code> on the final
+chunk, which means the state is complete.</p>
+</div><span id="structfield.child_trie_copies" class="structfield section-header"><a href="#structfield.child_trie_copies" class="anchor field">§</a><code>child_trie_copies: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;(<a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.93.0/std/primitive.u8.html">u8</a>&gt;, <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.93.0/std/primitive.u8.html">u8</a>&gt;)&gt;</code></span><div class="docblock"><p>Child tries whose content the proof does not carry because another key has the same root
+and the server sends a root’s content only once per request. <code>(key, source key)</code> pairs:
+the writer copies the source’s nodes.</p>
+</div><script src="../../type.impl/sp_trie/state_sync/struct.StateSyncChunk.js" data-self-path="sc_client_api::partial_state::StateSyncChunkFor" async></script></section></div></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
+
+
+</body></html>

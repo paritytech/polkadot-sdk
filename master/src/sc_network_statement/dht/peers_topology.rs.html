@@ -300,8 +300,8 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#150 id=150 data-nosnippet>150</a>	}
 <a href=#151 id=151 data-nosnippet>151</a>
 <a href=#152 id=152 data-nosnippet>152</a>	<span class="doccomment">/// Drop `peer` from the DHT index and the connected set: it speaks the protocol without the
-<a href=#153 id=153 data-nosnippet>153</a>	/// DHT path. It returns only when identify lists `statement/3` or staging, or such a
-<a href=#154 id=154 data-nosnippet>154</a>	/// substream opens.
+<a href=#153 id=153 data-nosnippet>153</a>	/// DHT path. It returns only when identify lists Kademlia with `statement/3` or staging, or
+<a href=#154 id=154 data-nosnippet>154</a>	/// such a substream opens.
 <a href=#155 id=155 data-nosnippet>155</a>	</span><span class="kw">pub fn </span>on_peer_without_dht(<span class="kw-2">&amp;mut </span><span class="self">self</span>, peer: PeerId) {
 <a href=#156 id=156 data-nosnippet>156</a>		<span class="kw">let </span><span class="prelude-val">Some</span>(info) = <span class="self">self</span>.discovered.get_mut(<span class="kw-2">&amp;</span>peer) <span class="kw">else </span>{ <span class="kw">return </span>};
 <a href=#157 id=157 data-nosnippet>157</a>		<span class="kw">let </span>key = info.key;

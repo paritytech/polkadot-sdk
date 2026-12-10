@@ -1,0 +1,200 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Writes the verified state of a block that is being state-synced, one chunk at a time."><title>PartialStateImport in sc_client_api::partial_state - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-ca0dd0c4.css"><script id="default-settings" 
+data-use_system_theme="false"
+data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="sc_client_api" data-themes="" data-resource-suffix="" data-rustdoc-version="1.93.0 (254b59607 2026-01-19)" data-channel="1.93.0" data-search-js="search-9e2438ea.js" data-stringdex-js="stringdex-a3946164.js" data-settings-js="settings-c38705f0.js" ><script src="../../static.files/storage-e2aeef58.js"></script><script defer src="sidebar-items.js"></script><script defer src="../../static.files/main-a410ff4d.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-263c88ec.css"></noscript><link rel="stylesheet" href="../../theme.css"><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"><script>
+	function createToC() {
+		let sidebar = document.querySelector(".sidebar");
+		let headers = document.querySelectorAll("#main-content h2, #main-content h3, #main-content h4");
+		console.log(`detected polkadot_sdk_docs: headers: ${headers.length}`);
+
+		let toc = document.createElement("div");
+		toc.classList.add("sidebar-table-of-contents");
+		toc.appendChild(document.createElement("h2").appendChild(document.createTextNode("Table of Contents")).parentNode);
+
+		let modules = document.querySelectorAll("main .item-table a.mod");
+
+		// the first two headers are always junk
+		headers.forEach(header => {
+			let link = document.createElement("a");
+			link.href = "#" + header.id;
+			const headerTextContent = header.textContent.replace("§", "")
+			link.textContent = headerTextContent;
+			link.className = header.tagName.toLowerCase();
+
+			toc.appendChild(link);
+
+			if (header.id == "modules" && headerTextContent == "Modules") {
+				modules.forEach(module => {
+					let link = document.createElement("a");
+					link.href = module.href;
+					link.textContent = module.textContent;
+					link.className = "h3";
+
+					toc.appendChild(link);
+				});
+			}
+		});
+
+		// insert toc as the second child in sidebar
+		let sidebar_children = sidebar.children;
+		if (sidebar_children.length > 1) {
+			sidebar.insertBefore(toc, sidebar_children[1]);
+		} else {
+			sidebar.appendChild(toc);
+		}
+	}
+
+	function hideSidebarElements() {
+		// Create the 'Expand for More' button
+		var expandButton = document.createElement('button');
+		expandButton.innerText = 'Expand More Items';
+		expandButton.classList.add('expand-button');
+
+		// Insert the button at the top of the sidebar or before the '.sidebar-elems'
+		var sidebarElems = document.querySelector('.sidebar-elems');
+		sidebarElems.parentNode.insertBefore(expandButton, sidebarElems);
+
+		// Initially hide the '.sidebar-elems'
+		sidebarElems.style.display = 'none';
+
+		// Add click event listener to the button
+		expandButton.addEventListener('click', function () {
+			// Toggle the display of the '.sidebar-elems'
+			if (sidebarElems.style.display === 'none') {
+				sidebarElems.style.display = 'block';
+				expandButton.innerText = 'Collapse';
+			} else {
+				sidebarElems.style.display = 'none';
+				expandButton.innerText = 'Expand for More';
+			}
+		});
+	}
+
+	window.addEventListener("DOMContentLoaded", (event) => {
+		// if the crate is one that starts with `polkadot_sdk_docs`
+		let crate_name = document.querySelector("#main-content > div > h1 > a:nth-child(1)");
+		if (!crate_name.textContent.startsWith("polkadot_sdk_docs")) {
+			console.log("skipping -- not `polkadot_sdk_docs`");
+			return;
+		} else {
+			// insert class 'sdk-docs' to the body, so it enables the custom css rules.
+			document.body.classList.add("sdk-docs");
+		}
+
+		createToC();
+		hideSidebarElements();
+
+		console.log("updating page based on being `polkadot_sdk_docs` crate");
+	});
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
+
+<style>
+	body.sdk-docs {
+		nav.side-bar {
+			width: 300px;
+		}
+
+		.sidebar-table-of-contents {
+			margin-bottom: 1em;
+			padding: 0.5em;
+		}
+
+		.sidebar-table-of-contents a {
+			display: block;
+			margin: 0.2em 0;
+		}
+
+		.sidebar-table-of-contents .h2 {
+			font-weight: bold;
+			margin-left: 0;
+		}
+
+		.sidebar-table-of-contents .h3 {
+			margin-left: 1em;
+		}
+
+		.sidebar-table-of-contents .h4 {
+			margin-left: 2em;
+		}
+
+		.sidebar h2.location {
+			display: none;
+		}
+
+		.sidebar-elems {
+			display: none;
+		}
+
+		/* Center the 'Expand for More' button */
+		.expand-button {
+			display: inline-block;
+			/* Use inline-block for sizing */
+			margin: 10px auto;
+			/* Auto margins for horizontal centering */
+			padding: 5px 10px;
+			background-color: #007bff;
+			color: white;
+			text-align: center;
+			cursor: pointer;
+			border: none;
+			border-radius: 5px;
+			width: auto;
+			/* Centering the button within its parent container */
+			position: relative;
+			left: 50%;
+			transform: translateX(-50%);
+		}
+	}
+</style>
+
+<script async defer src=https://apisa.parity.io/latest.js></script><noscript><img src=https://apisa.parity.io/latest.js alt= referrerpolicy=no-referrer-when-downgrade /></noscript></head><body class="rustdoc trait"><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">PartialStateImport</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../sc_client_api/index.html">sc_<wbr>client_<wbr>api</a><span class="version">28.0.0</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">Partial<wbr>State<wbr>Import</a></h2><h3><a href="#required-methods">Required Methods</a></h3><ul class="block"><li><a href="#tymethod.abandon_partial_state" title="abandon_partial_state">abandon_partial_state</a></li><li><a href="#tymethod.begin_partial_state" title="begin_partial_state">begin_partial_state</a></li><li><a href="#tymethod.import_partial_state" title="import_partial_state">import_partial_state</a></li><li><a href="#tymethod.resumable_partial_state" title="resumable_partial_state">resumable_partial_state</a></li></ul><h3><a href="#implementors">Implementors</a></h3></section><div id="rustdoc-modnav"><h2><a href="index.html">In sc_<wbr>client_<wbr>api::<wbr>partial_<wbr>state</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../index.html">sc_client_api</a>::<wbr><a href="index.html">partial_state</a></div><h1>Trait <span class="trait">Partial<wbr>State<wbr>Import</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../src/sc_client_api/partial_state.rs.html#73-101">Source</a> </span></div><pre class="rust item-decl"><code>pub trait PartialStateImport&lt;Block: <a class="trait" href="../../sp_runtime/traits/trait.Block.html" title="trait sp_runtime::traits::Block">BlockT</a>&gt; {
+    // Required methods
+    fn <a href="#tymethod.begin_partial_state" class="fn">begin_partial_state</a>(
+        &amp;self,
+        target: <a class="struct" href="struct.PartialStateTarget.html" title="struct sc_client_api::partial_state::PartialStateTarget">PartialStateTarget</a>&lt;Block&gt;,
+    ) -&gt; Receiver&lt;Result&lt;<a class="primitive" href="https://doc.rust-lang.org/1.93.0/std/primitive.unit.html">()</a>&gt;&gt;;
+<span class="item-spacer"></span>    fn <a href="#tymethod.import_partial_state" class="fn">import_partial_state</a>(
+        &amp;self,
+        chunk: &amp;<a class="type" href="type.StateSyncChunkFor.html" title="type sc_client_api::partial_state::StateSyncChunkFor">StateSyncChunkFor</a>&lt;Block&gt;,
+    ) -&gt; Result&lt;<a class="primitive" href="https://doc.rust-lang.org/1.93.0/std/primitive.unit.html">()</a>&gt;;
+<span class="item-spacer"></span>    fn <a href="#tymethod.resumable_partial_state" class="fn">resumable_partial_state</a>(
+        &amp;self,
+    ) -&gt; Result&lt;<a class="enum" href="https://doc.rust-lang.org/1.93.0/core/option/enum.Option.html" title="enum core::option::Option">Option</a>&lt;<a class="struct" href="struct.ResumablePartialState.html" title="struct sc_client_api::partial_state::ResumablePartialState">ResumablePartialState</a>&lt;Block&gt;&gt;&gt;;
+<span class="item-spacer"></span>    fn <a href="#tymethod.abandon_partial_state" class="fn">abandon_partial_state</a>(&amp;self) -&gt; Result&lt;<a class="primitive" href="https://doc.rust-lang.org/1.93.0/std/primitive.unit.html">()</a>&gt;;
+}</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Writes the verified state of a block that is being state-synced, one chunk at a time.</p>
+<p><code>begin_partial_state</code> records the target, <code>import_partial_state</code> writes one chunk per state
+response, and importing the target block with <code>StorageChanges::Import</code> ends the sync: the client
+checks that the state is complete (<a href="trait.PartialStateStore.html#tymethod.check_complete" title="method sc_client_api::partial_state::PartialStateStore::check_complete"><code>PartialStateStore::check_complete</code></a>) and marks the block’s
+import operation as carrying it
+(<a href="../backend/trait.BlockImportOperation.html#method.mark_state_synced" title="method sc_client_api::backend::BlockImportOperation::mark_state_synced"><code>BlockImportOperation::mark_state_synced</code></a>).
+Until then <code>state_at</code> cannot see the nodes. A chunk is the nodes of one verified range proof
+plus the range it covers, see <a href="type.StateSyncChunkFor.html" title="type sc_client_api::partial_state::StateSyncChunkFor"><code>StateSyncChunkFor</code></a>.</p>
+<p>The client implements this on top of the <a href="trait.PartialStateStore.html" title="trait sc_client_api::partial_state::PartialStateStore"><code>PartialStateStore</code></a> its backend hands out, adding
+the import lock. A backend without a store cannot state-sync, and every method fails.</p>
+<p>The database records the target and the cursor every chunk leaves, so after a restart
+<code>resumable_partial_state</code> says where to continue, unless <code>abandon_partial_state</code> gave the
+sync up.</p>
+</div></details><h2 id="required-methods" class="section-header">Required Methods<a href="#required-methods" class="anchor">§</a></h2><div class="methods"><details class="toggle method-toggle" open><summary><section id="tymethod.begin_partial_state" class="method"><a class="src rightside" href="../../src/sc_client_api/partial_state.rs.html#79-82">Source</a><h4 class="code-header">fn <a href="#tymethod.begin_partial_state" class="fn">begin_partial_state</a>(
+    &amp;self,
+    target: <a class="struct" href="struct.PartialStateTarget.html" title="struct sc_client_api::partial_state::PartialStateTarget">PartialStateTarget</a>&lt;Block&gt;,
+) -&gt; Receiver&lt;Result&lt;<a class="primitive" href="https://doc.rust-lang.org/1.93.0/std/primitive.unit.html">()</a>&gt;&gt;</h4></section></summary><div class="docblock"><p>Record the target of a new sync. An earlier sync that never completed is discarded first.
+This returns and the work runs in a blocking task, and the receiver gets its result.
+Fails, and records nothing, if the database already holds block state. Dropping the
+receiver gives the request up, and a task that has not started the work by then does
+nothing.</p>
+</div></details><details class="toggle method-toggle" open><summary><section id="tymethod.import_partial_state" class="method"><a class="src rightside" href="../../src/sc_client_api/partial_state.rs.html#89">Source</a><h4 class="code-header">fn <a href="#tymethod.import_partial_state" class="fn">import_partial_state</a>(&amp;self, chunk: &amp;<a class="type" href="type.StateSyncChunkFor.html" title="type sc_client_api::partial_state::StateSyncChunkFor">StateSyncChunkFor</a>&lt;Block&gt;) -&gt; Result&lt;<a class="primitive" href="https://doc.rust-lang.org/1.93.0/std/primitive.unit.html">()</a>&gt;</h4></section></summary><div class="docblock"><p>Write the chunk’s nodes and its range end as the new cursor, in one transaction.</p>
+<p>A chunk with no end marks the download complete. On <code>Err</code> nothing was written and the
+cursor did not move. A chunk for another block or state root, one not starting at the
+cursor, one whose end is not after its start, or one after the final chunk is refused.</p>
+</div></details><details class="toggle method-toggle" open><summary><section id="tymethod.resumable_partial_state" class="method"><a class="src rightside" href="../../src/sc_client_api/partial_state.rs.html#93-95">Source</a><h4 class="code-header">fn <a href="#tymethod.resumable_partial_state" class="fn">resumable_partial_state</a>(
+    &amp;self,
+) -&gt; Result&lt;<a class="enum" href="https://doc.rust-lang.org/1.93.0/core/option/enum.Option.html" title="enum core::option::Option">Option</a>&lt;<a class="struct" href="struct.ResumablePartialState.html" title="struct sc_client_api::partial_state::ResumablePartialState">ResumablePartialState</a>&lt;Block&gt;&gt;&gt;</h4></section></summary><div class="docblock"><p>The sync recorded by <code>begin_partial_state</code> and not completed, with its cursor. <code>None</code> if
+nothing is recorded, or while an earlier sync is still being discarded.</p>
+</div></details><details class="toggle method-toggle" open><summary><section id="tymethod.abandon_partial_state" class="method"><a class="src rightside" href="../../src/sc_client_api/partial_state.rs.html#100">Source</a><h4 class="code-header">fn <a href="#tymethod.abandon_partial_state" class="fn">abandon_partial_state</a>(&amp;self) -&gt; Result&lt;<a class="primitive" href="https://doc.rust-lang.org/1.93.0/std/primitive.unit.html">()</a>&gt;</h4></section></summary><div class="docblock"><p>Give up the recorded sync. From here on <code>resumable_partial_state</code> returns <code>None</code>. The
+nodes stay until the next <code>begin_partial_state</code>, the next start, or the first block state
+committed removes them. Does nothing if no sync is recorded.</p>
+</div></details></div><h2 id="implementors" class="section-header">Implementors<a href="#implementors" class="anchor">§</a></h2><div id="implementors-list"></div><script src="../../trait.impl/sc_client_api/partial_state/trait.PartialStateImport.js" async></script></section></div></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
+
+
+</body></html>

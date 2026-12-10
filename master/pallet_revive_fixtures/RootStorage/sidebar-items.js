@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["RootStorageCalls"],"struct":["clearCall","clearReturn","destroyCall","destroyReturn","slotsCall","slotsReturn","writeCall","writeReturn","writeThenClearCall","writeThenClearReturn"]};

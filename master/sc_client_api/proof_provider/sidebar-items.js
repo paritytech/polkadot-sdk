@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"trait":["ProofProvider"]};
+window.SIDEBAR_ITEMS = {"trait":["ProofProvider"],"type":["DecodedCompactProof"]};

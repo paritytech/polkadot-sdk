@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"struct":["PartialStateTarget","ResumablePartialState"],"trait":["PartialStateImport","PartialStateStore"],"type":["StateSyncChunkFor"]};

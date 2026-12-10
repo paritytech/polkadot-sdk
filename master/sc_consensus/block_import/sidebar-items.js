@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["ForkChoiceStrategy","ImportResult","StateAction","StorageChanges"],"struct":["BlockCheckParams","BlockImportParams","ImportedAux","ImportedState"],"trait":["BlockImport","JustificationImport","JustificationSyncLink"]};
+window.SIDEBAR_ITEMS = {"enum":["ForkChoiceStrategy","ImportResult","StateAction","StorageChanges"],"struct":["BlockCheckParams","BlockImportParams","ImportedAux"],"trait":["BlockImport","JustificationImport","JustificationSyncLink"]};
