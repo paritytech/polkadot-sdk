@@ -25,7 +25,11 @@ use std::collections::HashSet;
 pub enum Observation {
 	/// The authorities we hold a validation peer set connection with, a snapshot gossip support
 	/// reports at every active leaf. May contain authorities of past, current and next sessions.
-	ConnectedValidators { authorities: HashSet<AuthorityDiscoveryId> },
+	/// `resolved` are the authorities gossip support knows an address of.
+	ConnectedValidators {
+		connected: HashSet<AuthorityDiscoveryId>,
+		resolved: HashSet<AuthorityDiscoveryId>,
+	},
 	/// A peer opened a connection to us.
 	InboundConnection { peer: PeerId },
 }

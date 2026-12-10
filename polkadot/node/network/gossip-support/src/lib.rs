@@ -218,10 +218,11 @@ where
 						gum::debug!(target: LOG_TARGET, error = ?e);
 					}
 
-					// On each new leaf send the currently connected authorities to the health
-					// subsystem
+					// On each new leaf send the currently connected and the resolved authorities
+					// to the health subsystem
 					self.health.report(Observation::ConnectedValidators {
-						authorities: self.connected_authorities.keys().cloned().collect(),
+						connected: self.connected_authorities.keys().cloned().collect(),
+						resolved: self.resolved_authorities.keys().cloned().collect(),
 					});
 				},
 				FromOrchestra::Signal(OverseerSignal::BlockFinalized(_hash, _number)) => {

@@ -22,7 +22,7 @@ use zombienet_orchestrator::network::node::LogLineCountOptions;
 use zombienet_sdk::{Arg, NetworkConfig, NetworkConfigBuilder};
 
 const CONNECTED_PATTERN: &str = "*Connected to enough validators of the session*";
-const LOW_CONNECTIVITY_PATTERN: &str = "*means low connectivity*";
+const LOW_CONNECTIVITY_PATTERN: &str = "*Low connectivity: connected to*";
 
 /// Every validator listens, so everybody gets connected to everybody. Dave and eve are the
 /// control of the no-listener test: the same nodes in the same network, listening.

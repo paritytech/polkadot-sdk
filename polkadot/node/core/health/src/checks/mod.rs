@@ -52,8 +52,8 @@ impl Checks {
 		gum::trace!(target: LOG_TARGET, ?observation, "Applying report");
 
 		match observation {
-			Observation::ConnectedValidators { authorities } => {
-				self.validator_connectivity.on_connected_validators(authorities)
+			Observation::ConnectedValidators { connected, resolved } => {
+				self.validator_connectivity.on_connected_validators(connected, resolved)
 			},
 			Observation::InboundConnection { peer } => {
 				self.reachability.on_inbound_connection(peer)
