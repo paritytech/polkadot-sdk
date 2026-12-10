@@ -358,11 +358,6 @@ members = [
 	"substrate/frame/broker",
 	"substrate/frame/child-bounties",
 	"substrate/frame/collective",
-	"substrate/frame/contracts",
-	"substrate/frame/contracts/fixtures",
-	"substrate/frame/contracts/mock-network",
-	"substrate/frame/contracts/proc-macro",
-	"substrate/frame/contracts/uapi",
 	"substrate/frame/conviction-voting",
 	"substrate/frame/core-fellowship",
 	"substrate/frame/dap",
@@ -1011,10 +1006,6 @@ pallet-child-bounties = { path = "substrate/frame/child-bounties", default-featu
 pallet-collator-selection = { path = "cumulus/pallets/collator-selection", default-features = false }
 pallet-collective = { path = "substrate/frame/collective", default-features = false }
 pallet-collective-content = { path = "cumulus/parachains/pallets/collective-content", default-features = false }
-pallet-contracts = { path = "substrate/frame/contracts", default-features = false }
-pallet-contracts-fixtures = { path = "substrate/frame/contracts/fixtures", default-features = false }
-pallet-contracts-proc-macro = { path = "substrate/frame/contracts/proc-macro", default-features = false }
-pallet-contracts-uapi = { path = "substrate/frame/contracts/uapi", default-features = false }
 pallet-conviction-voting = { path = "substrate/frame/conviction-voting", default-features = false }
 pallet-core-fellowship = { path = "substrate/frame/core-fellowship", default-features = false }
 pallet-dap = { path = "substrate/frame/dap", default-features = false }
