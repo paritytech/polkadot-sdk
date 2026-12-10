@@ -417,8 +417,8 @@ fn first_core_backed_early_drains() {
 	let backed = &replay.backed_per_block;
 	let change = SESSION_CHANGE as usize;
 	assert_eq!(backed[change - 2..=change + 3], [3, 3, 0, 1, 2, 3]);
-	// Visiting cores in selector order, the first core keeps the extra candidate for good and
-	// backing settles at 1, 2, 3, 3, 3 per relay block.
+	// Backing returns to 3 per relay block. With the selector order, the first core keeps the
+	// extra candidate and backing stays at 1, 2, 3, 3, 3 per relay block.
 	assert!(backed[ROUNDS as usize - 19..].iter().all(|n| *n == 3), "{backed:?}");
 }
 
