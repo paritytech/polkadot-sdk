@@ -43,8 +43,8 @@ use frame_support::{
 	traits::fungible::{Balanced, Mutate},
 };
 use pallet_revive_fixtures::{
-	CallThenWrite, CatchConstructorTest, DepositPrecompile, FixtureType, ReentryStorage,
-	StorageSlots, StorageSlotsFactory, compile_module_with_type,
+	CallThenWrite, Caller, CatchConstructorTest, DepositPrecompile, FixtureType, Multicall3,
+	ReentryStorage, StorageSlots, StorageSlotsFactory, compile_module_with_type,
 };
 use sp_runtime::{DispatchError, FixedU128, StateVersion, Weight};
 use test_case::{test_case, test_matrix};
@@ -823,6 +823,115 @@ fn bounded_refund_counts_against_eth_gas_limit(fixture_type: FixtureType) {
 			assert_eq!(held(), held_before - refundable, "the base deposit stays held");
 			assert_eq!(result.storage_deposit, StorageDeposit::Charge(paid));
 			assert_eq!(balance_before - Balances::free_balance(ALICE), paid);
+		});
+}
+
+/// A caller is charged all the weight of a callee that fails.
+///
+/// `Multicall3` clears the slots of `StorageSlots` in one call each and then makes a call that
+/// fails, so it reverts. ALICE calls it directly to measure the weight and gas it consumes. An
+/// outer `Caller` then calls a second `Caller` with a quarter of that gas, and the second
+/// `Caller` calls `Multicall3` with the same gas limit. The second `Caller` fails, and the
+/// transaction consumes at least the weight and the gas of the direct call.
+///
+/// The second `Caller` passes a gas limit instead of `u64::MAX`, because a PolkaVM call with a
+/// gas of `u64::MAX` sets the weight limit of its callee to the weight its share of the caller's
+/// gas pays for.
+#[test_case(FixtureType::Solc  , FixtureType::Solc   ; "solc callers, solc callees")]
+#[test_case(FixtureType::Solc  , FixtureType::Resolc ; "solc callers, resolc callees")]
+#[test_case(FixtureType::Resolc, FixtureType::Solc   ; "resolc callers, solc callees")]
+#[test_case(FixtureType::Resolc, FixtureType::Resolc ; "resolc callers, resolc callees")]
+fn failed_callee_weight_paid_by_refunds_is_charged_to_caller(
+	caller_type: FixtureType,
+	callee_type: FixtureType,
+) {
+	const SLOTS: u32 = 64;
+	let (caller_code, _) = compile_module_with_type("Caller", caller_type).unwrap();
+	let (multicall_code, _) = compile_module_with_type("Multicall3", callee_type).unwrap();
+
+	ExtBuilder::default()
+		.with_next_fee_multiplier(FixedU128::from_rational(1, 1_000_000_000))
+		.build()
+		.execute_with(|| {
+			let _ = <Test as Config>::Currency::set_balance(&ALICE, 100_000_000_000);
+
+			let slots_addr = instantiate_storage_slots(callee_type, false).addr;
+			let [multicall_addr, forwarder_addr, outer_addr] =
+				[(multicall_code, 0), (caller_code.clone(), 0), (caller_code, 1)].map(
+					|(code, salt)| {
+						builder::bare_instantiate(Code::Upload(code))
+							.salt(Some([salt; 32]))
+							.build_and_unwrap_contract()
+							.addr
+					},
+				);
+
+			let write = StorageSlots::writeCall { from: U256::from(0), to: U256::from(SLOTS) };
+			let result = builder::bare_call(slots_addr)
+				.data(write.abi_encode())
+				.build_and_unwrap_result();
+			assert!(!result.did_revert());
+
+			let mut calls: Vec<_> = (0..SLOTS)
+				.map(|slot| Multicall3::Call3 {
+					target: slots_addr.0.into(),
+					allowFailure: false,
+					callData: StorageSlots::clearCall {
+						from: U256::from(slot),
+						to: U256::from(slot + 1),
+					}
+					.abi_encode()
+					.into(),
+				})
+				.collect();
+			// `StorageSlots` has no fallback function, so a call without data fails.
+			calls.push(Multicall3::Call3 {
+				target: slots_addr.0.into(),
+				allowFailure: false,
+				callData: Default::default(),
+			});
+			let clear_then_fail = Multicall3::aggregate3Call { calls }.abi_encode();
+
+			let call = |addr: H160, data: Vec<u8>| {
+				builder::bare_call(addr)
+					.data(data)
+					.transaction_limits(TransactionLimits::EthereumGas {
+						eth_gas_limit: u64::MAX.into(),
+						weight_limit: WEIGHT_LIMIT,
+						eth_tx_info: EthTxInfo::new(0, Default::default()),
+						authorization_deposit: Default::default(),
+					})
+					.build()
+			};
+
+			let direct = call(multicall_addr, clear_then_fail.clone());
+			assert!(direct.result.unwrap().did_revert());
+
+			let gas = u64::try_from(direct.gas_consumed / 4).unwrap();
+			let forward = |callee: H160, data: Vec<u8>| {
+				Caller::normalCall {
+					_callee: callee.0.into(),
+					_value: 0,
+					_data: data.into(),
+					_gas: gas,
+				}
+				.abi_encode()
+			};
+			let forwarded =
+				call(outer_addr, forward(forwarder_addr, forward(multicall_addr, clear_then_fail)));
+			let output = forwarded.result.unwrap();
+			assert!(!output.did_revert());
+			let returned = Caller::normalCall::abi_decode_returns(&output.data).unwrap();
+			assert!(!returned.success, "the second `Caller` runs out of gas");
+			assert!(returned.output.is_empty());
+
+			assert!(
+				forwarded.weight_consumed.all_gte(direct.weight_consumed),
+				"charged {:?} for a callee that consumes {:?}",
+				forwarded.weight_consumed,
+				direct.weight_consumed,
+			);
+			assert!(forwarded.gas_consumed >= direct.gas_consumed);
 		});
 }
 

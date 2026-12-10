@@ -73,7 +73,7 @@ use sc_rpc::{
 	offchain::OffchainApiServer,
 	state::{ChildStateApiServer, StateApiServer},
 	system::SystemApiServer,
-	DenyUnsafe, SubscriptionTaskExecutor,
+	DenyUnsafe, MaxResponseSize, SubscriptionTaskExecutor,
 };
 use sc_rpc_spec_v2::{
 	archive::ArchiveApiServer,
@@ -697,6 +697,8 @@ where
 	let in_memory_rpc = {
 		let mut module = gen_rpc_module()?;
 		module.extensions_mut().insert(DenyUnsafe::No);
+		// Responses of in-memory requests are not limited in size.
+		module.extensions_mut().insert(MaxResponseSize(u32::MAX));
 		module
 	};
 

@@ -21,13 +21,12 @@ use crate::{
 };
 use alloc::{vec, vec::Vec};
 use cumulus_primitives_core::ParaId;
-use frame_support::{build_struct_json_patch, PalletId};
+use frame_support::build_struct_json_patch;
 use hex_literal::hex;
 use parachains_common::{AccountId, AuraId};
 use sp_core::crypto::UncheckedInto;
 use sp_genesis_builder::PresetId;
 use sp_keyring::Sr25519Keyring;
-use sp_runtime::traits::AccountIdConversion;
 use sp_staking::ServiceKind;
 use testnet_parachains_constants::westend::{
 	currency::UNITS as WND, xcm_version::SAFE_XCM_VERSION,
@@ -104,9 +103,9 @@ fn asset_hub_westend_genesis(
 		assets: AssetsConfig {
 			assets: vec![(
 				PGASAssetId::get(),
-				PalletId(*b"py/pgasa").into_account_truncating(),
-				true,
-				1,
+				PGASAssetOwner::get(),
+				PGASAssetIsSufficient::get(),
+				PGASAssetMinBalance::get(),
 			)],
 			..Default::default()
 		},
