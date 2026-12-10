@@ -30,7 +30,7 @@ use crate::{
 		request_response::{on_demand_justifications_protocol_config, BeefyJustifsRequestHandler},
 	},
 	error::Error,
-	finality_notification_transformer_future, gossip_protocol_name,
+	finality_notification_transformer_future, gossip_protocol_name, has_beefy_justification,
 	justification::*,
 	wait_for_runtime_pallet,
 	worker::PersistedState,
@@ -1294,6 +1294,17 @@ async fn should_initialize_voter_at_custom_genesis_when_state_unavailable() {
 	assert!(verify_persisted_version(&*backend));
 	let state = load_and_migrate_persistent(&*backend).unwrap().unwrap();
 	assert_eq!(state, persisted_state);
+}
+
+#[test]
+fn voter_recovery_distinguishes_missing_justification_from_lookup_error() {
+	assert_eq!(has_beefy_justification(Ok(None)), Ok(false));
+	assert_eq!(has_beefy_justification(Ok(Some((*b"FRNK", vec![]).into()))), Ok(false));
+	assert_eq!(has_beefy_justification(Ok(Some((BEEFY_ENGINE_ID, vec![]).into()))), Ok(true));
+
+	let lookup_error = sp_blockchain::Error::Backend("justification lookup failed".into());
+	let expected = Error::Backend(lookup_error.to_string());
+	assert_eq!(has_beefy_justification(Err(lookup_error)), Err(expected));
 }
 
 #[tokio::test]
