@@ -1220,25 +1220,17 @@ impl<T: Config> Pallet<T> {
 	///   status which is still `Partial` must genuinely leave part of the core unassigned. If it
 	///   covered the whole core it would have been recorded as `Complete` instead, and the workload
 	///   would be wrongly withheld from renewal.
-	/// * Conversely, the workload of a `Complete` status must cover the whole core, since
-	///   `do_renew` hands it straight to the workplan as the core's entire schedule.
+	///
+	/// Note: the workload of a `Complete` status is not required to cover the whole core.
+	/// `do_assign` marks the status complete from the masks assigned so far, but stores the
+	/// current workplan, which can lack some of them (for example after `remove_assignment`).
 	fn try_state_potential_renewals() -> Result<(), TryRuntimeError> {
 		for (_, record) in PotentialRenewals::<T>::iter() {
-			match record.completion {
-				CompletionStatus::Partial(mask) => {
-					frame_support::ensure!(
-						!mask.is_complete(),
-						"a partial renewal workload covers the whole core"
-					);
-				},
-				CompletionStatus::Complete(schedule) => {
-					let assigned =
-						schedule.iter().fold(CoreMask::void(), |acc, item| acc | item.mask);
-					frame_support::ensure!(
-						assigned.is_complete(),
-						"a complete renewal workload does not cover the whole core"
-					);
-				},
+			if let CompletionStatus::Partial(mask) = record.completion {
+				frame_support::ensure!(
+					!mask.is_complete(),
+					"a partial renewal workload covers the whole core"
+				);
 			}
 		}
 
@@ -1286,15 +1278,16 @@ impl<T: Config> Pallet<T> {
 
 	/// # Invariants
 	///
-	/// * The cores with auto-renewal enabled are held in ascending order of core index. Both
-	///   enabling and disabling auto-renewal locate a core by binary search, which would silently
-	///   look at the wrong record, or miss one altogether, were the order to be broken.
+	/// * The cores with auto-renewal enabled are held in strictly ascending order of core index, so
+	///   each core appears at most once. Both enabling and disabling auto-renewal locate a core by
+	///   binary search, which would silently look at the wrong record, or miss one altogether, were
+	///   the order to be broken, and enabling rejects a core which is already present.
 	fn try_state_auto_renewals() -> Result<(), TryRuntimeError> {
 		let renewals = AutoRenewals::<T>::get();
 
 		frame_support::ensure!(
-			renewals.windows(2).all(|w| w[0].core <= w[1].core),
-			"the auto-renewal records are not sorted by ascending core index"
+			renewals.windows(2).all(|w| w[0].core < w[1].core),
+			"the auto-renewal records are not strictly sorted by ascending core index"
 		);
 
 		Ok(())
