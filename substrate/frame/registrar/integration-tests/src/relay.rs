@@ -228,7 +228,6 @@ impl pallet_registrar_relay::Config for Runtime {
 	type CodeUpgradeValidPeriod = frame_support::traits::ConstU32<CODE_UPGRADE_VALID_PERIOD>;
 	type UnsignedPriority = RegistrarUnsignedPriority;
 	type RelayCallOrigin = polkadot_runtime_parachains::EnsureParachain<RuntimeOrigin>;
-	type EnableRelay = frame_support::traits::ConstBool<true>;
 	type WeightInfo = ();
 }
 

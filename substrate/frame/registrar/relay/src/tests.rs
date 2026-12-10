@@ -1416,16 +1416,6 @@ mod relay {
 	}
 
 	#[test]
-	fn a_closed_relay_refuses_the_call() {
-		new_test_ext().execute_with(|| {
-			RelayEnabled::set(false);
-
-			assert_noop!(relay(PARA_A, ParaRequestV1::AddLock), Error::<Test>::RelayDisabled);
-			assert!(take_sent().is_empty());
-		});
-	}
-
-	#[test]
 	fn a_refused_send_fails_the_call() {
 		new_test_ext().execute_with(|| {
 			SendFails::set(true);

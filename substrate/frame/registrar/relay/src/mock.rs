@@ -96,8 +96,6 @@ parameter_types! {
 	pub static ScheduledUpgrades: Vec<(ParaId, Vec<u8>)> = Vec::new();
 	/// When true, `MockRegistrar::schedule_code_upgrade` fails.
 	pub static ScheduleFails: bool = false;
-	/// When false, `relay` is closed.
-	pub static RelayEnabled: bool = true;
 }
 
 /// Stands in for the relay chain's `paras_registrar`.
@@ -218,7 +216,6 @@ impl pallet_registrar_relay::Config for Test {
 	type CodeUpgradeValidPeriod = ConstU32<CODE_UPGRADE_VALID_PERIOD>;
 	type UnsignedPriority = ConstU64<100>;
 	type RelayCallOrigin = polkadot_runtime_parachains::EnsureParachain<RuntimeOrigin>;
-	type EnableRelay = RelayEnabled;
 	type WeightInfo = ();
 }
 
@@ -236,7 +233,6 @@ pub fn new_test_ext() -> sp_io::TestExternalities {
 	UpgradeCheckFails::set(false);
 	ScheduledUpgrades::set(Vec::new());
 	ScheduleFails::set(false);
-	RelayEnabled::set(true);
 
 	let t = frame_system::GenesisConfig::<Test>::default().build_storage().unwrap();
 	let mut ext = sp_io::TestExternalities::new(t);
