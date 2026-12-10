@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796913504161,
+  "lastUpdate": 1796936384456,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "1527017+eskimor@users.noreply.github.com",
-            "name": "eskimor",
-            "username": "eskimor"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "968eaa447002e599ee1c9deac6d41eca230204ae",
-          "message": "Move storage design to web3-storage repo (#12355)\n\nThe design should live along-side its implementation. A bit dumb, that I\nrealize this after the merge, but anyways. Here we go. The design was\nalready copied to the implementation repo and this is also where it\nshould belong. Removing it here.\n\nhttps://github.com/paritytech/web3-storage/pull/170",
-          "timestamp": "2026-06-12T14:22:44Z",
-          "tree_id": "e41a81390ff4e6d2439bafa13a093082b5ff44c4",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/968eaa447002e599ee1c9deac6d41eca230204ae"
-        },
-        "date": 1781280156684,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.011725935919999986,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009733242429999992,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.002644638,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-coordinator",
             "value": 0.0025126367299999996,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "robertvaneerdewijk@gmail.com",
+            "name": "0xRVE",
+            "username": "0xRVE"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "b3c40e7e0d6e28da9e5ea4a85e692d7f2d9b83c5",
+          "message": "[asset-hub-westend] XCM fee benchmarks on the swap trader (#13334)\n\nAsset Hub Westend's `pallet_xcm_benchmarks::generic` worst case for\n`BuyExecution`, `PayFees` and `RefundSurplus` pays fees in WND. That\npath is `UsingComponents`, which never touches the pool. Fees paid in\nany other asset go through `SwapFirstAssetTrader`, which swaps against\n`pallet_asset_conversion`, and the runtime charges the WND weight for\nthat swap. `BuyExecution` is charged about 28 µs today and benchmarks at\nabout 316 µs on the swap path.\n\n## Changes\n\n- `worst_case_for_trader` pays in a foreign asset with a pool against\nWND, so the benchmarks measure the swap. The pool setup is shared with\n`worst_case_asset_exchange`, which already created the same asset and\npool inline. `worst_case_holding` gains that asset so the holding\nregister can pay with it.\n- The setup gives the staking pot its existential deposit. The trader\nthen settles its fee with a balance update, as on a live chain. Without\nit the benchmark would create the pot account or burn a fee below the\nexistential deposit.\n- The `pallet_xcm_benchmarks::generic` weights of Asset Hub Westend are\nregenerated. The weigher is unchanged, so every fee asset is charged the\nswap weight, WND included. A cheaper weight for WND payers is left to a\nfollow-up.\n- `SwapFirstAssetTrader::refund_weight` asks the swap for at least 1\nunit of the fee asset. A refund too small to buy any stays in the fee\nthe trader holds. Before, it put a zero-amount asset into holding, where\nit ended up trapped.\n\n## Weights\n\nWith the runtime's `InMemoryDbWeight`:\n\n| Instruction | Ref time before | Ref time after | Proof size before |\nProof size after |\n|---|---|---|---|---|\n| `BuyExecution` | 28 µs | 316 µs | 3593 | 6196 |\n| `PayFees` | 104 µs | 316 µs | 3593 | 6196 |\n| `RefundSurplus` | 2 µs | 285 µs | 0 | 4689 |\n\n## Impact on senders\n\n- A hard-coded `Limited` weight limit may now fail with `Overweight` and\nshould be raised.\n- A hard-coded fee amount can fail with `TooExpensive` whatever the\nweight limit, `Unlimited` included. The barrier raises the limit to the\nmessage weight and `PayFees` always buys the message weight.\n- Senders that quote both through `XcmPaymentApi` need no change.\n\n## Origin\n\nSplit out of #12581 at reviewer request, since the under-benchmarked\nswap exists on master independently of that PR and should be reviewable\nand backportable on its own. Supersedes #13551.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-10T16:25:23Z",
+          "tree_id": "f429b49322c4307721e788f55a8698f8c50769c3",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/b3c40e7e0d6e28da9e5ea4a85e692d7f2d9b83c5"
+        },
+        "date": 1796936342879,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.00258086871,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.00992363252000001,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009886589369999995,
             "unit": "seconds"
           }
         ]
