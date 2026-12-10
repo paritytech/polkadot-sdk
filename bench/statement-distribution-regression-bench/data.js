@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796892332519,
+  "lastUpdate": 1796910509101,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "1527017+eskimor@users.noreply.github.com",
-            "name": "eskimor",
-            "username": "eskimor"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "968eaa447002e599ee1c9deac6d41eca230204ae",
-          "message": "Move storage design to web3-storage repo (#12355)\n\nThe design should live along-side its implementation. A bit dumb, that I\nrealize this after the merge, but anyways. Here we go. The design was\nalready copied to the implementation repo and this is also where it\nshould belong. Removing it here.\n\nhttps://github.com/paritytech/web3-storage/pull/170",
-          "timestamp": "2026-06-12T14:22:44Z",
-          "tree_id": "e41a81390ff4e6d2439bafa13a093082b5ff44c4",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/968eaa447002e599ee1c9deac6d41eca230204ae"
-        },
-        "date": 1781280120446,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.13599999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08921194379599992,
-            "unit": "seconds"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.039281140782,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "statement-distribution",
             "value": 0.039957469308,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "monica@parity.io",
+            "name": "Monica Jin",
+            "username": "mokita-j"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "8063df84cf8ded1979e5bebf26a6ed03148a7ad2",
+          "message": "[pallet-revive] Record no storage deposit for writes under Root (#13703)\n\nA call stack started by `Origin::Root` priced its storage writes at the\nlist price and added them to `ContractInfo`, but settlement charges Root\nnothing, so the contract recorded more deposit than it held and refunds\npaid out deposit other users had put down.\n\nFixes\n[paritytech/contract-issues#284](https://github.com/paritytech/contract-issues/issues/284)\n\n## What changes\n\n`Stack::new` waives deposits for the whole stack when the origin is\nRoot. A waived stack updates `storage_bytes` and `storage_items` and\nleaves `storage_byte_deposit` and `storage_item_deposit` alone. A waived\nremoval leaves the larger of the pro rata remainder and the list price\nof the units that remain, capped at the pool.\n\nRoot's writes still count against the deposit limit at the list price.\nThe call reports `Charge(0)` as its storage deposit, and as its maximum\nthe notional amount together with the share each caller keeps under the\n63/64 rule of #11079. `root_limit_is_enforced` and\n`root_created_child_records_zero_base` pin both.\n\n## Economic effects\n\n**Dilution.** Refunds are pro rata over every unit a contract holds, and\nRoot's units count toward that total without having added to the pool. A\ndepositor who paid for `a` units of a contract that also holds `r`\nRoot-written units gets back `a / (a + r)` of what they paid.\n\n**Collecting on Root's storage.** Whoever removes Root-written units is\ncredited a pro rata share of a pool they did not fund. In the fixture\nALICE pays 132 for two slots and Root writes fifty; BOB clearing all\nfifty is credited 126 of her 132. With `Config::Deposit` at the default\n`()` he receives it. Under `PGasDeposit` the `NativeDepositOf` cap\nreleases nothing to him and the call reports `Charge(0)`.\n\n**Stranding.** Deposit that leaves the record without being paid out\nstays on hold until the contract is terminated. It leaves the record\nwhen a removal under Root runs on a pool sitting above the list price of\nthe units that remain. Root removing units a signed origin paid for can\ndo that, and so can a Root round trip after a decrease of\n`DepositPerByte` or `DepositPerChildTrieItem`. A pool funded before an\nincrease of either price sits below that line instead. The deposit then\nstays recorded against the units that remain, and whoever removes those\nunits is credited it.\n\n## What this does not do\n\nNo migration. Contracts that already record more deposit than they hold\nkeep those records; #13621 bounds their refunds by the deposit held\nabove the base deposit.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-10T11:35:32Z",
+          "tree_id": "0069e4f654871bbf97b59ab400a78653adc8d4aa",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/8063df84cf8ded1979e5bebf26a6ed03148a7ad2"
+        },
+        "date": 1796910466563,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 128.11599999999999,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.04057360777199999,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08682729022199989,
             "unit": "seconds"
           }
         ]
