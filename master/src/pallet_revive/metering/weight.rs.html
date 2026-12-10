@@ -393,196 +393,207 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#243 id=243 data-nosnippet>243</a>	/// of resources. This weight limit needs to be adapted whenever the metering runs in ethereum
 <a href=#244 id=244 data-nosnippet>244</a>	/// mode and there is a charge on the deposit meter.
 <a href=#245 id=245 data-nosnippet>245</a>	</span>effective_weight_limit: Weight,
-<a href=#246 id=246 data-nosnippet>246</a>	<span class="doccomment">/// Amount of weight already consumed. Must be &lt; `weight_limit`.
-<a href=#247 id=247 data-nosnippet>247</a>	</span>weight_consumed: Weight,
-<a href=#248 id=248 data-nosnippet>248</a>	<span class="doccomment">/// Due to `adjust_weight` and `nested` the `weight_consumed` can temporarily peak above its
-<a href=#249 id=249 data-nosnippet>249</a>	/// final value.
-<a href=#250 id=250 data-nosnippet>250</a>	</span>weight_consumed_highest: Weight,
-<a href=#251 id=251 data-nosnippet>251</a>	<span class="doccomment">/// The amount of resources that was consumed by the execution engine.
-<a href=#252 id=252 data-nosnippet>252</a>	/// We have to track it separately in order to avoid the loss of precision that happens when
-<a href=#253 id=253 data-nosnippet>253</a>	/// converting from ref_time to the execution engine unit.
-<a href=#254 id=254 data-nosnippet>254</a>	</span>engine_meter: EngineMeter&lt;T&gt;,
-<a href=#255 id=255 data-nosnippet>255</a>	<span class="doccomment">/// EIP-150 63/64 peak tracking for dry-run weight estimation.
-<a href=#256 id=256 data-nosnippet>256</a>	</span>eip_150_peak: Peak&lt;WeightEip150&gt;,
-<a href=#257 id=257 data-nosnippet>257</a>	<span class="doccomment">/// The call stipend this meter got on top of its 63/64 share (zero without one).
-<a href=#258 id=258 data-nosnippet>258</a>	</span>stipend: Weight,
-<a href=#259 id=259 data-nosnippet>259</a>	_phantom: PhantomData&lt;T&gt;,
-<a href=#260 id=260 data-nosnippet>260</a>	<span class="attr">#[cfg(test)]
-<a href=#261 id=261 data-nosnippet>261</a>	</span>tokens: Vec&lt;ErasedToken&gt;,
-<a href=#262 id=262 data-nosnippet>262</a>}
-<a href=#263 id=263 data-nosnippet>263</a>
-<a href=#264 id=264 data-nosnippet>264</a><span class="kw">impl</span>&lt;T: Config&gt; WeightMeter&lt;T&gt; {
-<a href=#265 id=265 data-nosnippet>265</a>	<span class="kw">pub fn </span>new(weight_limit: Weight, stipend: <span class="prelude-ty">Option</span>&lt;Weight&gt;) -&gt; <span class="self">Self </span>{
-<a href=#266 id=266 data-nosnippet>266</a>		<span class="kw">let </span>stipend = stipend.unwrap_or_default();
-<a href=#267 id=267 data-nosnippet>267</a>		WeightMeter {
-<a href=#268 id=268 data-nosnippet>268</a>			weight_limit,
-<a href=#269 id=269 data-nosnippet>269</a>			effective_weight_limit: weight_limit,
-<a href=#270 id=270 data-nosnippet>270</a>			weight_consumed: Default::default(),
-<a href=#271 id=271 data-nosnippet>271</a>			weight_consumed_highest: stipend,
-<a href=#272 id=272 data-nosnippet>272</a>			engine_meter: EngineMeter::new(),
-<a href=#273 id=273 data-nosnippet>273</a>			eip_150_peak: Default::default(),
-<a href=#274 id=274 data-nosnippet>274</a>			stipend,
-<a href=#275 id=275 data-nosnippet>275</a>			_phantom: PhantomData,
-<a href=#276 id=276 data-nosnippet>276</a>			<span class="attr">#[cfg(test)]
-<a href=#277 id=277 data-nosnippet>277</a>			</span>tokens: Vec::new(),
-<a href=#278 id=278 data-nosnippet>278</a>		}
-<a href=#279 id=279 data-nosnippet>279</a>	}
-<a href=#280 id=280 data-nosnippet>280</a>
-<a href=#281 id=281 data-nosnippet>281</a>	<span class="kw">pub fn </span>set_effective_weight_limit(<span class="kw-2">&amp;mut </span><span class="self">self</span>, limit: Weight) {
-<a href=#282 id=282 data-nosnippet>282</a>		<span class="self">self</span>.effective_weight_limit = limit;
-<a href=#283 id=283 data-nosnippet>283</a>	}
-<a href=#284 id=284 data-nosnippet>284</a>
-<a href=#285 id=285 data-nosnippet>285</a>	<span class="doccomment">/// Absorb the remaining weight of a nested meter after we are done using it.
-<a href=#286 id=286 data-nosnippet>286</a>	///
-<a href=#287 id=287 data-nosnippet>287</a>	/// `rule` must be the `State::EIP_150_RULE` of the meter that created `nested`.
-<a href=#288 id=288 data-nosnippet>288</a>	</span><span class="kw">pub fn </span>absorb_nested(<span class="kw-2">&amp;mut </span><span class="self">self</span>, nested: <span class="self">Self</span>, rule: eip_150::Rule) {
-<a href=#289 id=289 data-nosnippet>289</a>		<span class="kw">let </span>current_weight_consumed_highest =
-<a href=#290 id=290 data-nosnippet>290</a>			<span class="self">self</span>.weight_consumed.saturating_add(nested.weight_required());
-<a href=#291 id=291 data-nosnippet>291</a>
-<a href=#292 id=292 data-nosnippet>292</a>		<span class="comment">// Include the nested call's cumulative EIP-150 63/64 overhead.
-<a href=#293 id=293 data-nosnippet>293</a>		</span><span class="kw">let </span>current_eip_150_peak =
-<a href=#294 id=294 data-nosnippet>294</a>			current_weight_consumed_highest.saturating_add(nested.eip_150_total_overhead(rule));
-<a href=#295 id=295 data-nosnippet>295</a>		<span class="self">self</span>.eip_150_peak.update(current_eip_150_peak);
-<a href=#296 id=296 data-nosnippet>296</a>
-<a href=#297 id=297 data-nosnippet>297</a>		<span class="self">self</span>.weight_consumed_highest =
-<a href=#298 id=298 data-nosnippet>298</a>			current_weight_consumed_highest.max(<span class="self">self</span>.weight_consumed_highest);
-<a href=#299 id=299 data-nosnippet>299</a>		<span class="self">self</span>.weight_consumed = <span class="self">self</span>.weight_consumed.saturating_add(nested.weight_consumed);
-<a href=#300 id=300 data-nosnippet>300</a>	}
-<a href=#301 id=301 data-nosnippet>301</a>
-<a href=#302 id=302 data-nosnippet>302</a>	<span class="doccomment">/// Returns the extra weight the parent needs beyond `weight_required()` to cover the part
-<a href=#303 id=303 data-nosnippet>303</a>	/// each caller keeps at and below this level.
-<a href=#304 id=304 data-nosnippet>304</a>	///
-<a href=#305 id=305 data-nosnippet>305</a>	/// `rule` must be the `State::EIP_150_RULE` of the meter that created this one.
-<a href=#306 id=306 data-nosnippet>306</a>	</span><span class="kw">fn </span>eip_150_total_overhead(<span class="kw-2">&amp;</span><span class="self">self</span>, rule: eip_150::Rule) -&gt; Weight {
-<a href=#307 id=307 data-nosnippet>307</a>		<span class="self">self</span>.eip_150_peak.total_overhead(<span class="self">self</span>.weight_required(), rule, <span class="self">self</span>.stipend)
-<a href=#308 id=308 data-nosnippet>308</a>	}
-<a href=#309 id=309 data-nosnippet>309</a>
-<a href=#310 id=310 data-nosnippet>310</a>	<span class="doccomment">/// Account for used weight.
-<a href=#311 id=311 data-nosnippet>311</a>	///
-<a href=#312 id=312 data-nosnippet>312</a>	/// Amount is calculated by the given `token`.
-<a href=#313 id=313 data-nosnippet>313</a>	///
-<a href=#314 id=314 data-nosnippet>314</a>	/// Returns `OutOfGas` if there is not enough weight or addition of the specified
-<a href=#315 id=315 data-nosnippet>315</a>	/// amount of weight has lead to overflow.
+<a href=#246 id=246 data-nosnippet>246</a>	<span class="doccomment">/// Amount of weight already consumed.
+<a href=#247 id=247 data-nosnippet>247</a>	///
+<a href=#248 id=248 data-nosnippet>248</a>	/// It never exceeds `weight_limit`. It can exceed `effective_weight_limit` after a nested
+<a href=#249 id=249 data-nosnippet>249</a>	/// frame that failed was absorbed.
+<a href=#250 id=250 data-nosnippet>250</a>	</span>weight_consumed: Weight,
+<a href=#251 id=251 data-nosnippet>251</a>	<span class="doccomment">/// Due to `adjust_weight` and `nested` the `weight_consumed` can temporarily peak above its
+<a href=#252 id=252 data-nosnippet>252</a>	/// final value.
+<a href=#253 id=253 data-nosnippet>253</a>	</span>weight_consumed_highest: Weight,
+<a href=#254 id=254 data-nosnippet>254</a>	<span class="doccomment">/// The amount of resources that was consumed by the execution engine.
+<a href=#255 id=255 data-nosnippet>255</a>	/// We have to track it separately in order to avoid the loss of precision that happens when
+<a href=#256 id=256 data-nosnippet>256</a>	/// converting from ref_time to the execution engine unit.
+<a href=#257 id=257 data-nosnippet>257</a>	</span>engine_meter: EngineMeter&lt;T&gt;,
+<a href=#258 id=258 data-nosnippet>258</a>	<span class="doccomment">/// EIP-150 63/64 peak tracking for dry-run weight estimation.
+<a href=#259 id=259 data-nosnippet>259</a>	</span>eip_150_peak: Peak&lt;WeightEip150&gt;,
+<a href=#260 id=260 data-nosnippet>260</a>	<span class="doccomment">/// The call stipend this meter got on top of its 63/64 share (zero without one).
+<a href=#261 id=261 data-nosnippet>261</a>	</span>stipend: Weight,
+<a href=#262 id=262 data-nosnippet>262</a>	_phantom: PhantomData&lt;T&gt;,
+<a href=#263 id=263 data-nosnippet>263</a>	<span class="attr">#[cfg(test)]
+<a href=#264 id=264 data-nosnippet>264</a>	</span>tokens: Vec&lt;ErasedToken&gt;,
+<a href=#265 id=265 data-nosnippet>265</a>}
+<a href=#266 id=266 data-nosnippet>266</a>
+<a href=#267 id=267 data-nosnippet>267</a><span class="kw">impl</span>&lt;T: Config&gt; WeightMeter&lt;T&gt; {
+<a href=#268 id=268 data-nosnippet>268</a>	<span class="kw">pub fn </span>new(weight_limit: Weight, stipend: <span class="prelude-ty">Option</span>&lt;Weight&gt;) -&gt; <span class="self">Self </span>{
+<a href=#269 id=269 data-nosnippet>269</a>		<span class="kw">let </span>stipend = stipend.unwrap_or_default();
+<a href=#270 id=270 data-nosnippet>270</a>		WeightMeter {
+<a href=#271 id=271 data-nosnippet>271</a>			weight_limit,
+<a href=#272 id=272 data-nosnippet>272</a>			effective_weight_limit: weight_limit,
+<a href=#273 id=273 data-nosnippet>273</a>			weight_consumed: Default::default(),
+<a href=#274 id=274 data-nosnippet>274</a>			weight_consumed_highest: stipend,
+<a href=#275 id=275 data-nosnippet>275</a>			engine_meter: EngineMeter::new(),
+<a href=#276 id=276 data-nosnippet>276</a>			eip_150_peak: Default::default(),
+<a href=#277 id=277 data-nosnippet>277</a>			stipend,
+<a href=#278 id=278 data-nosnippet>278</a>			_phantom: PhantomData,
+<a href=#279 id=279 data-nosnippet>279</a>			<span class="attr">#[cfg(test)]
+<a href=#280 id=280 data-nosnippet>280</a>			</span>tokens: Vec::new(),
+<a href=#281 id=281 data-nosnippet>281</a>		}
+<a href=#282 id=282 data-nosnippet>282</a>	}
+<a href=#283 id=283 data-nosnippet>283</a>
+<a href=#284 id=284 data-nosnippet>284</a>	<span class="kw">pub fn </span>set_effective_weight_limit(<span class="kw-2">&amp;mut </span><span class="self">self</span>, limit: Weight) {
+<a href=#285 id=285 data-nosnippet>285</a>		<span class="self">self</span>.effective_weight_limit = limit;
+<a href=#286 id=286 data-nosnippet>286</a>	}
+<a href=#287 id=287 data-nosnippet>287</a>
+<a href=#288 id=288 data-nosnippet>288</a>	<span class="doccomment">/// Absorb the remaining weight of a nested meter after we are done using it.
+<a href=#289 id=289 data-nosnippet>289</a>	///
+<a href=#290 id=290 data-nosnippet>290</a>	/// `rule` must be the `State::EIP_150_RULE` of the meter that created `nested`.
+<a href=#291 id=291 data-nosnippet>291</a>	</span><span class="kw">pub fn </span>absorb_nested(<span class="kw-2">&amp;mut </span><span class="self">self</span>, nested: <span class="self">Self</span>, rule: eip_150::Rule) {
+<a href=#292 id=292 data-nosnippet>292</a>		<span class="kw">let </span>current_weight_consumed_highest =
+<a href=#293 id=293 data-nosnippet>293</a>			<span class="self">self</span>.weight_consumed.saturating_add(nested.weight_required());
+<a href=#294 id=294 data-nosnippet>294</a>
+<a href=#295 id=295 data-nosnippet>295</a>		<span class="comment">// Include the nested call's cumulative EIP-150 63/64 overhead.
+<a href=#296 id=296 data-nosnippet>296</a>		</span><span class="kw">let </span>current_eip_150_peak =
+<a href=#297 id=297 data-nosnippet>297</a>			current_weight_consumed_highest.saturating_add(nested.eip_150_total_overhead(rule));
+<a href=#298 id=298 data-nosnippet>298</a>		<span class="self">self</span>.eip_150_peak.update(current_eip_150_peak);
+<a href=#299 id=299 data-nosnippet>299</a>
+<a href=#300 id=300 data-nosnippet>300</a>		<span class="self">self</span>.weight_consumed_highest =
+<a href=#301 id=301 data-nosnippet>301</a>			current_weight_consumed_highest.max(<span class="self">self</span>.weight_consumed_highest);
+<a href=#302 id=302 data-nosnippet>302</a>		<span class="self">self</span>.weight_consumed = <span class="self">self</span>.weight_consumed.saturating_add(nested.weight_consumed);
+<a href=#303 id=303 data-nosnippet>303</a>	}
+<a href=#304 id=304 data-nosnippet>304</a>
+<a href=#305 id=305 data-nosnippet>305</a>	<span class="doccomment">/// Returns the extra weight the parent needs beyond `weight_required()` to cover the part
+<a href=#306 id=306 data-nosnippet>306</a>	/// each caller keeps at and below this level.
+<a href=#307 id=307 data-nosnippet>307</a>	///
+<a href=#308 id=308 data-nosnippet>308</a>	/// `rule` must be the `State::EIP_150_RULE` of the meter that created this one.
+<a href=#309 id=309 data-nosnippet>309</a>	</span><span class="kw">fn </span>eip_150_total_overhead(<span class="kw-2">&amp;</span><span class="self">self</span>, rule: eip_150::Rule) -&gt; Weight {
+<a href=#310 id=310 data-nosnippet>310</a>		<span class="self">self</span>.eip_150_peak.total_overhead(<span class="self">self</span>.weight_required(), rule, <span class="self">self</span>.stipend)
+<a href=#311 id=311 data-nosnippet>311</a>	}
+<a href=#312 id=312 data-nosnippet>312</a>
+<a href=#313 id=313 data-nosnippet>313</a>	<span class="doccomment">/// Account for used weight.
+<a href=#314 id=314 data-nosnippet>314</a>	///
+<a href=#315 id=315 data-nosnippet>315</a>	/// Amount is calculated by the given `token`.
 <a href=#316 id=316 data-nosnippet>316</a>	///
-<a href=#317 id=317 data-nosnippet>317</a>	/// NOTE that amount isn't consumed if there is not enough weight. This is considered
-<a href=#318 id=318 data-nosnippet>318</a>	/// safe because we always charge weight before performing any resource-spending action.
-<a href=#319 id=319 data-nosnippet>319</a>	</span><span class="attr">#[inline]
-<a href=#320 id=320 data-nosnippet>320</a>	</span><span class="kw">pub fn </span>charge&lt;Tok: Token&lt;T&gt;&gt;(<span class="kw-2">&amp;mut </span><span class="self">self</span>, token: Tok) -&gt; <span class="prelude-ty">Result</span>&lt;ChargedAmount, DispatchError&gt; {
-<a href=#321 id=321 data-nosnippet>321</a>		<span class="attr">#[cfg(test)]
-<a href=#322 id=322 data-nosnippet>322</a>		</span>{
-<a href=#323 id=323 data-nosnippet>323</a>			<span class="comment">// Unconditionally add the token to the storage.
-<a href=#324 id=324 data-nosnippet>324</a>			</span><span class="kw">let </span>erased_tok =
-<a href=#325 id=325 data-nosnippet>325</a>				ErasedToken { description: <span class="macro">format!</span>(<span class="string">"{:?}"</span>, token), token: Box::new(token) };
-<a href=#326 id=326 data-nosnippet>326</a>			<span class="self">self</span>.tokens.push(erased_tok);
-<a href=#327 id=327 data-nosnippet>327</a>		}
-<a href=#328 id=328 data-nosnippet>328</a>
-<a href=#329 id=329 data-nosnippet>329</a>		<span class="kw">let </span>amount = token.weight();
-<a href=#330 id=330 data-nosnippet>330</a>		<span class="comment">// It is OK to not charge anything on failure because we always charge _before_ we perform
-<a href=#331 id=331 data-nosnippet>331</a>		// any action
-<a href=#332 id=332 data-nosnippet>332</a>		</span><span class="kw">let </span>new_consumed = <span class="self">self</span>.weight_consumed.saturating_add(amount);
-<a href=#333 id=333 data-nosnippet>333</a>		<span class="kw">if </span>new_consumed.any_gt(<span class="self">self</span>.effective_weight_limit) {
-<a href=#334 id=334 data-nosnippet>334</a>			<span class="kw">return </span><span class="prelude-val">Err</span>(&lt;Error&lt;T&gt;&gt;::OutOfGas.into());
-<a href=#335 id=335 data-nosnippet>335</a>		}
-<a href=#336 id=336 data-nosnippet>336</a>
-<a href=#337 id=337 data-nosnippet>337</a>		<span class="self">self</span>.weight_consumed = new_consumed;
-<a href=#338 id=338 data-nosnippet>338</a>		<span class="prelude-val">Ok</span>(ChargedAmount(amount))
-<a href=#339 id=339 data-nosnippet>339</a>	}
-<a href=#340 id=340 data-nosnippet>340</a>
-<a href=#341 id=341 data-nosnippet>341</a>	<span class="doccomment">/// Charge the specified token amount of weight or halt if not enough weight is left.
-<a href=#342 id=342 data-nosnippet>342</a>	</span><span class="attr">#[inline]
-<a href=#343 id=343 data-nosnippet>343</a>	</span><span class="kw">pub fn </span>charge_or_halt&lt;Tok: Token&lt;T&gt;&gt;(
-<a href=#344 id=344 data-nosnippet>344</a>		<span class="kw-2">&amp;mut </span><span class="self">self</span>,
-<a href=#345 id=345 data-nosnippet>345</a>		token: Tok,
-<a href=#346 id=346 data-nosnippet>346</a>	) -&gt; ControlFlow&lt;Halt, ChargedAmount&gt; {
-<a href=#347 id=347 data-nosnippet>347</a>		<span class="self">self</span>.charge(token)
-<a href=#348 id=348 data-nosnippet>348</a>			.map_or_else(|<span class="kw">_</span>| ControlFlow::Break(Error::&lt;T&gt;::OutOfGas.into()), ControlFlow::Continue)
-<a href=#349 id=349 data-nosnippet>349</a>	}
-<a href=#350 id=350 data-nosnippet>350</a>
-<a href=#351 id=351 data-nosnippet>351</a>	<span class="doccomment">/// Adjust a previously charged amount down to its actual amount.
-<a href=#352 id=352 data-nosnippet>352</a>	///
-<a href=#353 id=353 data-nosnippet>353</a>	/// This is when a maximum a priori amount was charged and then should be partially
-<a href=#354 id=354 data-nosnippet>354</a>	/// refunded to match the actual amount.
-<a href=#355 id=355 data-nosnippet>355</a>	</span><span class="kw">pub fn </span>adjust_weight&lt;Tok: Token&lt;T&gt;&gt;(<span class="kw-2">&amp;mut </span><span class="self">self</span>, charged_amount: ChargedAmount, token: Tok) {
-<a href=#356 id=356 data-nosnippet>356</a>		<span class="kw">if </span>token.influence_lowest_weight_limit() {
-<a href=#357 id=357 data-nosnippet>357</a>			<span class="self">self</span>.weight_consumed_highest = <span class="self">self</span>.weight_required();
-<a href=#358 id=358 data-nosnippet>358</a>		}
-<a href=#359 id=359 data-nosnippet>359</a>		<span class="kw">let </span>adjustment = charged_amount.<span class="number">0</span>.saturating_sub(token.weight());
-<a href=#360 id=360 data-nosnippet>360</a>		<span class="self">self</span>.weight_consumed = <span class="self">self</span>.weight_consumed.saturating_sub(adjustment);
-<a href=#361 id=361 data-nosnippet>361</a>	}
-<a href=#362 id=362 data-nosnippet>362</a>
-<a href=#363 id=363 data-nosnippet>363</a>	<span class="doccomment">/// Hand over the gas metering responsibility from the executor to this meter.
-<a href=#364 id=364 data-nosnippet>364</a>	///
-<a href=#365 id=365 data-nosnippet>365</a>	/// Needs to be called when entering a host function to update this meter with the
-<a href=#366 id=366 data-nosnippet>366</a>	/// gas that was tracked by the executor. It tracks the latest seen total value
-<a href=#367 id=367 data-nosnippet>367</a>	/// in order to compute the delta that needs to be charged.
-<a href=#368 id=368 data-nosnippet>368</a>	///
-<a href=#369 id=369 data-nosnippet>369</a>	/// The executor can leave its gas negative when it charges more than is left. All of the
-<a href=#370 id=370 data-nosnippet>370</a>	/// gas it was given is then consumed and `OutOfGas` is returned.
-<a href=#371 id=371 data-nosnippet>371</a>	</span><span class="kw">pub fn </span>sync_from_executor(<span class="kw-2">&amp;mut </span><span class="self">self</span>, engine_fuel: polkavm::Gas) -&gt; <span class="prelude-ty">Result</span>&lt;(), DispatchError&gt; {
-<a href=#372 id=372 data-nosnippet>372</a>		<span class="kw">let </span>fuel_left = u64::try_from(engine_fuel).ok();
-<a href=#373 id=373 data-nosnippet>373</a>		<span class="kw">let </span>weight_consumed = <span class="self">self</span>.engine_meter.set_fuel(fuel_left.unwrap_or(<span class="number">0</span>));
-<a href=#374 id=374 data-nosnippet>374</a>
-<a href=#375 id=375 data-nosnippet>375</a>		<span class="self">self</span>.weight_consumed.saturating_accrue(weight_consumed);
-<a href=#376 id=376 data-nosnippet>376</a>		<span class="kw">if </span><span class="self">self</span>.weight_consumed.any_gt(<span class="self">self</span>.effective_weight_limit) {
-<a href=#377 id=377 data-nosnippet>377</a>			<span class="self">self</span>.weight_consumed = <span class="self">self</span>.effective_weight_limit;
-<a href=#378 id=378 data-nosnippet>378</a>			<span class="kw">return </span><span class="prelude-val">Err</span>(&lt;Error&lt;T&gt;&gt;::OutOfGas.into());
-<a href=#379 id=379 data-nosnippet>379</a>		}
-<a href=#380 id=380 data-nosnippet>380</a>
-<a href=#381 id=381 data-nosnippet>381</a>		<span class="kw">match </span>fuel_left {
-<a href=#382 id=382 data-nosnippet>382</a>			<span class="prelude-val">Some</span>(<span class="kw">_</span>) =&gt; <span class="prelude-val">Ok</span>(()),
-<a href=#383 id=383 data-nosnippet>383</a>			<span class="prelude-val">None </span>=&gt; <span class="prelude-val">Err</span>(&lt;Error&lt;T&gt;&gt;::OutOfGas.into()),
-<a href=#384 id=384 data-nosnippet>384</a>		}
-<a href=#385 id=385 data-nosnippet>385</a>	}
-<a href=#386 id=386 data-nosnippet>386</a>
-<a href=#387 id=387 data-nosnippet>387</a>	<span class="doccomment">/// Hand over the gas metering responsibility from this meter to the executor.
-<a href=#388 id=388 data-nosnippet>388</a>	///
-<a href=#389 id=389 data-nosnippet>389</a>	/// Needs to be called when leaving a host function in order to calculate how much
-<a href=#390 id=390 data-nosnippet>390</a>	/// gas needs to be charged from the **executor**. It updates the last seen executor
-<a href=#391 id=391 data-nosnippet>391</a>	/// total value so that it is correct when `sync_from_executor` is called the next time.
-<a href=#392 id=392 data-nosnippet>392</a>	///
-<a href=#393 id=393 data-nosnippet>393</a>	/// It is important that this does **not** actually sync with the executor. That has
-<a href=#394 id=394 data-nosnippet>394</a>	/// to be done by the caller.
-<a href=#395 id=395 data-nosnippet>395</a>	</span><span class="kw">pub fn </span>sync_to_executor(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; polkavm::Gas {
-<a href=#396 id=396 data-nosnippet>396</a>		<span class="self">self</span>.engine_meter.sync_remaining_ref_time(<span class="self">self</span>.weight_left().ref_time())
-<a href=#397 id=397 data-nosnippet>397</a>	}
-<a href=#398 id=398 data-nosnippet>398</a>
-<a href=#399 id=399 data-nosnippet>399</a>	<span class="doccomment">/// Returns the amount of weight that is required to run the same call.
+<a href=#317 id=317 data-nosnippet>317</a>	/// Returns `OutOfGas` if there is not enough weight or addition of the specified
+<a href=#318 id=318 data-nosnippet>318</a>	/// amount of weight has lead to overflow.
+<a href=#319 id=319 data-nosnippet>319</a>	///
+<a href=#320 id=320 data-nosnippet>320</a>	/// NOTE that amount isn't consumed if there is not enough weight. This is considered
+<a href=#321 id=321 data-nosnippet>321</a>	/// safe because we always charge weight before performing any resource-spending action.
+<a href=#322 id=322 data-nosnippet>322</a>	</span><span class="attr">#[inline]
+<a href=#323 id=323 data-nosnippet>323</a>	</span><span class="kw">pub fn </span>charge&lt;Tok: Token&lt;T&gt;&gt;(<span class="kw-2">&amp;mut </span><span class="self">self</span>, token: Tok) -&gt; <span class="prelude-ty">Result</span>&lt;ChargedAmount, DispatchError&gt; {
+<a href=#324 id=324 data-nosnippet>324</a>		<span class="attr">#[cfg(test)]
+<a href=#325 id=325 data-nosnippet>325</a>		</span>{
+<a href=#326 id=326 data-nosnippet>326</a>			<span class="comment">// Unconditionally add the token to the storage.
+<a href=#327 id=327 data-nosnippet>327</a>			</span><span class="kw">let </span>erased_tok =
+<a href=#328 id=328 data-nosnippet>328</a>				ErasedToken { description: <span class="macro">format!</span>(<span class="string">"{:?}"</span>, token), token: Box::new(token) };
+<a href=#329 id=329 data-nosnippet>329</a>			<span class="self">self</span>.tokens.push(erased_tok);
+<a href=#330 id=330 data-nosnippet>330</a>		}
+<a href=#331 id=331 data-nosnippet>331</a>
+<a href=#332 id=332 data-nosnippet>332</a>		<span class="kw">let </span>amount = token.weight();
+<a href=#333 id=333 data-nosnippet>333</a>		<span class="comment">// It is OK to not charge anything on failure because we always charge _before_ we perform
+<a href=#334 id=334 data-nosnippet>334</a>		// any action
+<a href=#335 id=335 data-nosnippet>335</a>		</span><span class="kw">let </span>new_consumed = <span class="self">self</span>.weight_consumed.saturating_add(amount);
+<a href=#336 id=336 data-nosnippet>336</a>		<span class="kw">if </span>new_consumed.any_gt(<span class="self">self</span>.effective_weight_limit) {
+<a href=#337 id=337 data-nosnippet>337</a>			<span class="kw">return </span><span class="prelude-val">Err</span>(&lt;Error&lt;T&gt;&gt;::OutOfGas.into());
+<a href=#338 id=338 data-nosnippet>338</a>		}
+<a href=#339 id=339 data-nosnippet>339</a>
+<a href=#340 id=340 data-nosnippet>340</a>		<span class="self">self</span>.weight_consumed = new_consumed;
+<a href=#341 id=341 data-nosnippet>341</a>		<span class="prelude-val">Ok</span>(ChargedAmount(amount))
+<a href=#342 id=342 data-nosnippet>342</a>	}
+<a href=#343 id=343 data-nosnippet>343</a>
+<a href=#344 id=344 data-nosnippet>344</a>	<span class="doccomment">/// Charge the specified token amount of weight or halt if not enough weight is left.
+<a href=#345 id=345 data-nosnippet>345</a>	</span><span class="attr">#[inline]
+<a href=#346 id=346 data-nosnippet>346</a>	</span><span class="kw">pub fn </span>charge_or_halt&lt;Tok: Token&lt;T&gt;&gt;(
+<a href=#347 id=347 data-nosnippet>347</a>		<span class="kw-2">&amp;mut </span><span class="self">self</span>,
+<a href=#348 id=348 data-nosnippet>348</a>		token: Tok,
+<a href=#349 id=349 data-nosnippet>349</a>	) -&gt; ControlFlow&lt;Halt, ChargedAmount&gt; {
+<a href=#350 id=350 data-nosnippet>350</a>		<span class="self">self</span>.charge(token)
+<a href=#351 id=351 data-nosnippet>351</a>			.map_or_else(|<span class="kw">_</span>| ControlFlow::Break(Error::&lt;T&gt;::OutOfGas.into()), ControlFlow::Continue)
+<a href=#352 id=352 data-nosnippet>352</a>	}
+<a href=#353 id=353 data-nosnippet>353</a>
+<a href=#354 id=354 data-nosnippet>354</a>	<span class="doccomment">/// Adjust a previously charged amount down to its actual amount.
+<a href=#355 id=355 data-nosnippet>355</a>	///
+<a href=#356 id=356 data-nosnippet>356</a>	/// This is when a maximum a priori amount was charged and then should be partially
+<a href=#357 id=357 data-nosnippet>357</a>	/// refunded to match the actual amount.
+<a href=#358 id=358 data-nosnippet>358</a>	</span><span class="kw">pub fn </span>adjust_weight&lt;Tok: Token&lt;T&gt;&gt;(<span class="kw-2">&amp;mut </span><span class="self">self</span>, charged_amount: ChargedAmount, token: Tok) {
+<a href=#359 id=359 data-nosnippet>359</a>		<span class="kw">if </span>token.influence_lowest_weight_limit() {
+<a href=#360 id=360 data-nosnippet>360</a>			<span class="self">self</span>.weight_consumed_highest = <span class="self">self</span>.weight_required();
+<a href=#361 id=361 data-nosnippet>361</a>		}
+<a href=#362 id=362 data-nosnippet>362</a>		<span class="kw">let </span>adjustment = charged_amount.<span class="number">0</span>.saturating_sub(token.weight());
+<a href=#363 id=363 data-nosnippet>363</a>		<span class="self">self</span>.weight_consumed = <span class="self">self</span>.weight_consumed.saturating_sub(adjustment);
+<a href=#364 id=364 data-nosnippet>364</a>	}
+<a href=#365 id=365 data-nosnippet>365</a>
+<a href=#366 id=366 data-nosnippet>366</a>	<span class="doccomment">/// Hand over the gas metering responsibility from the executor to this meter.
+<a href=#367 id=367 data-nosnippet>367</a>	///
+<a href=#368 id=368 data-nosnippet>368</a>	/// Needs to be called when entering a host function to update this meter with the
+<a href=#369 id=369 data-nosnippet>369</a>	/// gas that was tracked by the executor. It tracks the latest seen total value
+<a href=#370 id=370 data-nosnippet>370</a>	/// in order to compute the delta that needs to be charged.
+<a href=#371 id=371 data-nosnippet>371</a>	///
+<a href=#372 id=372 data-nosnippet>372</a>	/// The executor can leave its gas negative when it charges more than is left. All of the
+<a href=#373 id=373 data-nosnippet>373</a>	/// gas it was given is then consumed and `OutOfGas` is returned.
+<a href=#374 id=374 data-nosnippet>374</a>	///
+<a href=#375 id=375 data-nosnippet>375</a>	/// The weight consumed before the executor ran is never lowered. It can be above the
+<a href=#376 id=376 data-nosnippet>376</a>	/// effective weight limit already: a nested frame that fails keeps the weight it consumed, but
+<a href=#377 id=377 data-nosnippet>377</a>	/// not the storage deposit refunds that paid for it.
+<a href=#378 id=378 data-nosnippet>378</a>	</span><span class="kw">pub fn </span>sync_from_executor(<span class="kw-2">&amp;mut </span><span class="self">self</span>, engine_fuel: polkavm::Gas) -&gt; <span class="prelude-ty">Result</span>&lt;(), DispatchError&gt; {
+<a href=#379 id=379 data-nosnippet>379</a>		<span class="kw">let </span>fuel_left = u64::try_from(engine_fuel).ok();
+<a href=#380 id=380 data-nosnippet>380</a>		<span class="kw">let </span>weight_consumed = <span class="self">self</span>.engine_meter.set_fuel(fuel_left.unwrap_or(<span class="number">0</span>));
+<a href=#381 id=381 data-nosnippet>381</a>		<span class="kw">let </span>weight_consumed_before = <span class="self">self</span>.weight_consumed;
+<a href=#382 id=382 data-nosnippet>382</a>
+<a href=#383 id=383 data-nosnippet>383</a>		<span class="self">self</span>.weight_consumed.saturating_accrue(weight_consumed);
+<a href=#384 id=384 data-nosnippet>384</a>		<span class="kw">if </span><span class="self">self</span>.weight_consumed.any_gt(<span class="self">self</span>.effective_weight_limit) {
+<a href=#385 id=385 data-nosnippet>385</a>			<span class="self">self</span>.weight_consumed = <span class="self">self</span>.effective_weight_limit.max(weight_consumed_before);
+<a href=#386 id=386 data-nosnippet>386</a>			<span class="kw">return </span><span class="prelude-val">Err</span>(&lt;Error&lt;T&gt;&gt;::OutOfGas.into());
+<a href=#387 id=387 data-nosnippet>387</a>		}
+<a href=#388 id=388 data-nosnippet>388</a>
+<a href=#389 id=389 data-nosnippet>389</a>		<span class="kw">match </span>fuel_left {
+<a href=#390 id=390 data-nosnippet>390</a>			<span class="prelude-val">Some</span>(<span class="kw">_</span>) =&gt; <span class="prelude-val">Ok</span>(()),
+<a href=#391 id=391 data-nosnippet>391</a>			<span class="prelude-val">None </span>=&gt; <span class="prelude-val">Err</span>(&lt;Error&lt;T&gt;&gt;::OutOfGas.into()),
+<a href=#392 id=392 data-nosnippet>392</a>		}
+<a href=#393 id=393 data-nosnippet>393</a>	}
+<a href=#394 id=394 data-nosnippet>394</a>
+<a href=#395 id=395 data-nosnippet>395</a>	<span class="doccomment">/// Hand over the gas metering responsibility from this meter to the executor.
+<a href=#396 id=396 data-nosnippet>396</a>	///
+<a href=#397 id=397 data-nosnippet>397</a>	/// Needs to be called when leaving a host function in order to calculate how much
+<a href=#398 id=398 data-nosnippet>398</a>	/// gas needs to be charged from the **executor**. It updates the last seen executor
+<a href=#399 id=399 data-nosnippet>399</a>	/// total value so that it is correct when `sync_from_executor` is called the next time.
 <a href=#400 id=400 data-nosnippet>400</a>	///
-<a href=#401 id=401 data-nosnippet>401</a>	/// This can be different from `weight_spent` because due to `adjust_weight` the amount of
-<a href=#402 id=402 data-nosnippet>402</a>	/// spent weight can temporarily drop and be refunded later.
-<a href=#403 id=403 data-nosnippet>403</a>	</span><span class="kw">pub fn </span>weight_required(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Weight {
-<a href=#404 id=404 data-nosnippet>404</a>		<span class="self">self</span>.weight_consumed_highest.max(<span class="self">self</span>.weight_consumed)
+<a href=#401 id=401 data-nosnippet>401</a>	/// It is important that this does **not** actually sync with the executor. That has
+<a href=#402 id=402 data-nosnippet>402</a>	/// to be done by the caller.
+<a href=#403 id=403 data-nosnippet>403</a>	</span><span class="kw">pub fn </span>sync_to_executor(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; polkavm::Gas {
+<a href=#404 id=404 data-nosnippet>404</a>		<span class="self">self</span>.engine_meter.sync_remaining_ref_time(<span class="self">self</span>.weight_left().ref_time())
 <a href=#405 id=405 data-nosnippet>405</a>	}
 <a href=#406 id=406 data-nosnippet>406</a>
-<a href=#407 id=407 data-nosnippet>407</a>	<span class="doccomment">/// Returns the weight required, including the part each caller keeps under the 63/64 rule.
-<a href=#408 id=408 data-nosnippet>408</a>	</span><span class="kw">pub fn </span>weight_required_with_eip_150(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Weight {
-<a href=#409 id=409 data-nosnippet>409</a>		<span class="self">self</span>.weight_required().max(<span class="self">self</span>.eip_150_peak.get())
-<a href=#410 id=410 data-nosnippet>410</a>	}
-<a href=#411 id=411 data-nosnippet>411</a>
-<a href=#412 id=412 data-nosnippet>412</a>	<span class="doccomment">/// Returns how much weight was spent
-<a href=#413 id=413 data-nosnippet>413</a>	</span><span class="kw">pub fn </span>weight_consumed(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Weight {
-<a href=#414 id=414 data-nosnippet>414</a>		<span class="self">self</span>.weight_consumed
-<a href=#415 id=415 data-nosnippet>415</a>	}
-<a href=#416 id=416 data-nosnippet>416</a>
-<a href=#417 id=417 data-nosnippet>417</a>	<span class="kw">pub fn </span>consume_all(<span class="kw-2">&amp;mut </span><span class="self">self</span>) {
-<a href=#418 id=418 data-nosnippet>418</a>		<span class="self">self</span>.weight_consumed = <span class="self">self</span>.effective_weight_limit;
-<a href=#419 id=419 data-nosnippet>419</a>	}
-<a href=#420 id=420 data-nosnippet>420</a>
-<a href=#421 id=421 data-nosnippet>421</a>	<span class="doccomment">/// Returns how much weight left from the initial budget.
-<a href=#422 id=422 data-nosnippet>422</a>	</span><span class="kw">pub fn </span>weight_left(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Weight {
-<a href=#423 id=423 data-nosnippet>423</a>		<span class="self">self</span>.effective_weight_limit.saturating_sub(<span class="self">self</span>.weight_consumed)
-<a href=#424 id=424 data-nosnippet>424</a>	}
-<a href=#425 id=425 data-nosnippet>425</a>
-<a href=#426 id=426 data-nosnippet>426</a>	<span class="attr">#[cfg(test)]
-<a href=#427 id=427 data-nosnippet>427</a>	</span><span class="kw">pub fn </span>tokens(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>[ErasedToken] {
-<a href=#428 id=428 data-nosnippet>428</a>		<span class="kw-2">&amp;</span><span class="self">self</span>.tokens
-<a href=#429 id=429 data-nosnippet>429</a>	}
-<a href=#430 id=430 data-nosnippet>430</a>
-<a href=#431 id=431 data-nosnippet>431</a>	<span class="attr">#[cfg(test)]
-<a href=#432 id=432 data-nosnippet>432</a>	</span><span class="kw">pub fn </span>nested(<span class="kw-2">&amp;mut </span><span class="self">self</span>, amount: Weight) -&gt; <span class="self">Self </span>{
-<a href=#433 id=433 data-nosnippet>433</a>		<span class="self">Self</span>::new(<span class="self">self</span>.weight_left().min(amount), <span class="prelude-val">None</span>)
-<a href=#434 id=434 data-nosnippet>434</a>	}
-<a href=#435 id=435 data-nosnippet>435</a>}
+<a href=#407 id=407 data-nosnippet>407</a>	<span class="doccomment">/// Returns the amount of weight that is required to run the same call.
+<a href=#408 id=408 data-nosnippet>408</a>	///
+<a href=#409 id=409 data-nosnippet>409</a>	/// This can be different from `weight_spent` because due to `adjust_weight` the amount of
+<a href=#410 id=410 data-nosnippet>410</a>	/// spent weight can temporarily drop and be refunded later.
+<a href=#411 id=411 data-nosnippet>411</a>	</span><span class="kw">pub fn </span>weight_required(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Weight {
+<a href=#412 id=412 data-nosnippet>412</a>		<span class="self">self</span>.weight_consumed_highest.max(<span class="self">self</span>.weight_consumed)
+<a href=#413 id=413 data-nosnippet>413</a>	}
+<a href=#414 id=414 data-nosnippet>414</a>
+<a href=#415 id=415 data-nosnippet>415</a>	<span class="doccomment">/// Returns the weight required, including the part each caller keeps under the 63/64 rule.
+<a href=#416 id=416 data-nosnippet>416</a>	</span><span class="kw">pub fn </span>weight_required_with_eip_150(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Weight {
+<a href=#417 id=417 data-nosnippet>417</a>		<span class="self">self</span>.weight_required().max(<span class="self">self</span>.eip_150_peak.get())
+<a href=#418 id=418 data-nosnippet>418</a>	}
+<a href=#419 id=419 data-nosnippet>419</a>
+<a href=#420 id=420 data-nosnippet>420</a>	<span class="doccomment">/// Returns how much weight was spent
+<a href=#421 id=421 data-nosnippet>421</a>	</span><span class="kw">pub fn </span>weight_consumed(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Weight {
+<a href=#422 id=422 data-nosnippet>422</a>		<span class="self">self</span>.weight_consumed
+<a href=#423 id=423 data-nosnippet>423</a>	}
+<a href=#424 id=424 data-nosnippet>424</a>
+<a href=#425 id=425 data-nosnippet>425</a>	<span class="doccomment">/// Consumes all the weight that is left.
+<a href=#426 id=426 data-nosnippet>426</a>	///
+<a href=#427 id=427 data-nosnippet>427</a>	/// Like [`Self::sync_from_executor`], it never lowers the weight consumed.
+<a href=#428 id=428 data-nosnippet>428</a>	</span><span class="kw">pub fn </span>consume_all(<span class="kw-2">&amp;mut </span><span class="self">self</span>) {
+<a href=#429 id=429 data-nosnippet>429</a>		<span class="self">self</span>.weight_consumed = <span class="self">self</span>.effective_weight_limit.max(<span class="self">self</span>.weight_consumed);
+<a href=#430 id=430 data-nosnippet>430</a>	}
+<a href=#431 id=431 data-nosnippet>431</a>
+<a href=#432 id=432 data-nosnippet>432</a>	<span class="doccomment">/// Returns how much weight left from the initial budget.
+<a href=#433 id=433 data-nosnippet>433</a>	</span><span class="kw">pub fn </span>weight_left(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Weight {
+<a href=#434 id=434 data-nosnippet>434</a>		<span class="self">self</span>.effective_weight_limit.saturating_sub(<span class="self">self</span>.weight_consumed)
+<a href=#435 id=435 data-nosnippet>435</a>	}
+<a href=#436 id=436 data-nosnippet>436</a>
+<a href=#437 id=437 data-nosnippet>437</a>	<span class="attr">#[cfg(test)]
+<a href=#438 id=438 data-nosnippet>438</a>	</span><span class="kw">pub fn </span>tokens(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>[ErasedToken] {
+<a href=#439 id=439 data-nosnippet>439</a>		<span class="kw-2">&amp;</span><span class="self">self</span>.tokens
+<a href=#440 id=440 data-nosnippet>440</a>	}
+<a href=#441 id=441 data-nosnippet>441</a>
+<a href=#442 id=442 data-nosnippet>442</a>	<span class="attr">#[cfg(test)]
+<a href=#443 id=443 data-nosnippet>443</a>	</span><span class="kw">pub fn </span>nested(<span class="kw-2">&amp;mut </span><span class="self">self</span>, amount: Weight) -&gt; <span class="self">Self </span>{
+<a href=#444 id=444 data-nosnippet>444</a>		<span class="self">Self</span>::new(<span class="self">self</span>.weight_left().min(amount), <span class="prelude-val">None</span>)
+<a href=#445 id=445 data-nosnippet>445</a>	}
+<a href=#446 id=446 data-nosnippet>446</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 
