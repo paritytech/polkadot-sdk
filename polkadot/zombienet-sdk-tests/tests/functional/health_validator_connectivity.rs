@@ -11,7 +11,9 @@
 //!
 //! The first windows of a node may be judged as low connectivity, while the addresses of the
 //! other validators are still being resolved. The tests therefore assert on the presence or the
-//! absence of the connected line, never on the absence of the warning.
+//! absence of the connected line, never on the absence of the warning. The warning is logged again
+//! every time the percent changes, so the final state of a node gets its own line, which carries
+//! the numbers.
 
 use crate::utils::{
 	env_or_default, initialize_network, BLOCK_HEIGHT_FINALIZED_METRIC, INTEGRATION_IMAGE_ENV,
@@ -22,7 +24,9 @@ use zombienet_orchestrator::network::node::LogLineCountOptions;
 use zombienet_sdk::{Arg, NetworkConfig, NetworkConfigBuilder};
 
 const CONNECTED_PATTERN: &str = "*Connected to enough validators of the session*";
-const LOW_CONNECTIVITY_PATTERN: &str = "*Low connectivity: connected to*";
+/// The warning of a node which is connected to three of the four other validators.
+const LOW_CONNECTIVITY_PATTERN: &str =
+	"*Low connectivity: connected to 3 out of 4 other validators*";
 
 /// Every validator listens, so everybody gets connected to everybody. Dave and eve are the
 /// control of the no-listener test: the same nodes in the same network, listening.
@@ -81,7 +85,7 @@ async fn health_validator_connectivity_no_listener_test() -> Result<(), anyhow::
 				LogLineCountOptions::new(|n| n >= 1, Duration::from_secs(300), false),
 			)
 			.await?;
-		assert!(result.success(), "{name} was not judged as having low connectivity");
+		assert!(result.success(), "{name} was not judged as connected to 3 out of 4 validators");
 	}
 
 	// Neither of them is ever judged connected, over three more windows.
