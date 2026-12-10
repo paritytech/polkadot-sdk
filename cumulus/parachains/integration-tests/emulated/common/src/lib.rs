@@ -17,6 +17,7 @@ pub mod dap_helpers;
 pub mod impls;
 pub mod macros;
 pub mod pools;
+pub mod spec_msg;
 pub mod xcm_helpers;
 
 pub use xcm_emulator;

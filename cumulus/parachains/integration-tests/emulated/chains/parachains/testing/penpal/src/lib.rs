@@ -18,7 +18,10 @@ pub use penpal_runtime::{
 };
 
 mod genesis;
-pub mod spec_msg;
+pub mod spec_msg {
+	pub type SpecMsgTransport =
+		emulated_integration_tests_common::spec_msg::SpecMsgTransport<penpal_runtime::Runtime>;
+}
 pub use genesis::{genesis, PenpalAssetOwner, PenpalSudoAccount, ED, PARA_ID_A, PARA_ID_B};
 
 // Substrate

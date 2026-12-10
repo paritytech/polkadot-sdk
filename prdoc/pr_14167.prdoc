@@ -3,8 +3,8 @@ doc:
 - audience: Runtime Dev
   description: |-
     The messaging pallet manages single-use lanes and provides the consumption record for PVF
-    verification. Only a bundle's first block consumes. Penpal wires sibling XCM through the pallet and a shared queue per sender and
-    domain. Open, close or accept lanes only after the deployed relay runtime checks Requires
+    verification. Only a bundle's first block consumes. Penpal and Asset Hub Westend wire sibling XCM through the pallet and a shared queue
+    per sender and domain; existing HRMP channels keep priority until governance marks them for cutover. Open, close or accept lanes only after the deployed relay runtime checks Requires
     against Provides and every collator runs a node that appends Provides.
     The channel, inherent, fetch and runtime API types live in the spec-messaging protocol crate.
 - audience: Node Operator
@@ -14,6 +14,8 @@ doc:
     the runtime consumed. The Zombienet fixtures cover sibling XCM delivery and relay forks under
     V3 scheduling.
 crates:
+- name: asset-hub-westend-runtime
+  bump: major
 - name: bridge-hub-common
   bump: major
 - name: cumulus-client-collator
@@ -31,6 +33,8 @@ crates:
 - name: cumulus-primitives-spec-messaging
   bump: major
 - name: cumulus-primitives-spec-messaging-protocol
+  bump: minor
+- name: emulated-integration-tests-common
   bump: minor
 - name: frame-benchmarking-cli
   bump: none
