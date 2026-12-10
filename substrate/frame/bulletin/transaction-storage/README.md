@@ -1,7 +1,6 @@
 # pallet-bulletin-transaction-storage
 
-Transaction storage pallet for the [Polkadot Bulletin Chain](https://github.com/paritytech/polkadot-bulletin-chain).
-Indexes transactions and manages storage proofs.
+Transaction storage pallet for the Bulletin Chain. Indexes transactions and manages storage proofs.
 
 ## Overview
 
