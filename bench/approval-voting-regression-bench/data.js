@@ -1,107 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796910448765,
+  "lastUpdate": 1796913416149,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "approval-voting-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "paolo@parity.io",
-            "name": "Paolo La Camera",
-            "username": "sigurpol"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "4beb26c386f2a0ab3023574a9ef019bfec7d82f1",
-          "message": "nomination-pools: snapshot rewards before set_commission_max lowers current commission (#12397)\n\n`set_commission_max` force-lowers `commission.current` (via\n`try_update_max`) when the new max is below the active rate, but did not\nfirst call `update_records`. Rewards accrued at the higher rate since\nthe last snapshot were therefore re-rated at the new lower rate on the\nnext `update_records`, crediting the differential `(old_current -\nnew_max) * accrued` to members instead of the commission payee.\n\nThe fix snapshots the reward pool at the current commission before the\ncut, mirroring the ordering already used in `set_commission`.",
-          "timestamp": "2026-06-17T08:12:31Z",
-          "tree_id": "8b868908a0a9cf5c16d9a9cfe4001ddfa52b2605",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/4beb26c386f2a0ab3023574a9ef019bfec7d82f1"
-        },
-        "date": 1781689573713,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 63601.81,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 52943.40000000001,
-            "unit": "KiB"
-          },
-          {
-            "name": "approval-voting/test-environment",
-            "value": 0.000020386539999999998,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
-            "value": 0.7347404642699381,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-3",
-            "value": 2.7420659224499992,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-2",
-            "value": 2.7700790000800013,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 4.394109116682778,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution/test-environment",
-            "value": 0.000022002260000000005,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel",
-            "value": 14.197531146829935,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution",
-            "value": 0.000022002260000000005,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting",
-            "value": 0.000020386539999999998,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-gather-signatures",
-            "value": 0.005825912850000009,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-0",
-            "value": 2.788730112649999,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-1",
-            "value": 2.7069661244999996,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-db",
-            "value": 2.4491236100299956,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -49499,6 +49400,105 @@ window.BENCHMARK_DATA = {
           {
             "name": "approval-distribution/test-environment",
             "value": 0.000022504839999999998,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "79002163+gab8i@users.noreply.github.com",
+            "name": "gab",
+            "username": "gab8i"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8c56687e225540534fb43a0850531d0275802a80",
+          "message": "State sync: streams chunks direclty to database (#13486)\n\n# Description\n\nThe goal of #9247 was to have the state sync to stop holding the whole\ndownloaded state in memory (#5053, OOM).\n- Walker in sp-trie (PartialStatePrefixer). It started from the state\nroot and kept a list of nodes it had not received yet. On each chunk it\ntook the nodes it was waiting for, queued their children, and returned\nthe nodes with their database prefix.\n- Frontier stored in STATE_META (partial_state_keys). sc-client-db\nrewrote this list on every chunk. That made a chunk import idempotent,\nso parity-db never counted a reference twice.\n- New Backend methods. `import_partial_state` and\n`check_have_complete_state` on Backend, plus\n`set_partial_state_completed` on BlockImportOperation.\n\nThe goal remains the same but it does so in a different way.\n\n## Integration\n\n- `PartialStateImport` is implemented by Client and called by the sync\nstrategies. Its methods are `begin_partial_state`,\n`import_partial_state` and `resumable_partial_state`.\n`begin_partial_state` and `import_partial_state` run under the import\nlock.\n- `PartialStateStore` is the backend side, reached through\n`Backend::partial_state()`, which returns `None` by default. A backend\nwithout a store cannot state-sync, and other backend implementations\nstill compile unchanged.\n\n## Review Notes\nHow Sync works now:\n- Write before advancing. Each verified response is written to the\ndatabase before the cursor moves, so nothing piles up in memory.\n- A failed write ends the state sync. Nothing is written on an error and\nthe cursor stays, so the next attempt resumes from it.\n- No-progress responses are rejected. A response that does not move the\ncursor used to make the strategy ask the same peer forever.\n- fast-unsafe is a deprecated alias of fast. Nodes can't be written\nwithout a proof.\n\nChunks, replacing the walker:\n- Range rule. A node is written only if its subtree lies after start and\nnot after end, in nested sync order. Over a whole download each node\nposition is written exactly once, which parity-db's reference counting\nneeds. No frontier is stored anywhere.\n- Bug fixed: node keys. Nodes are now keyed the same way reads key them\n(StorageDb::state_key): prefix ++ hash on kvdb/RocksDB, the bare hash on\nparity-db.\n- Bug fixed: twin child tries. Two child tries can share a root. The\nserver sends that content only once per request, so the old walker\nwaited forever for the second copy.\n\nDatabase side:\n- Records in STATE_META:\n  - TARGET: header, body and justifications of the target block.\n  - CURSOR: written in the same transaction as the chunk.\n  - DOWNLOADED: set by the final chunk.\n  - DISCARDING: present while a discard is in progress.\n- Resume after a restart. The sync resumes whatever the age of the\ntarget. If the download had already finished, only the block import\nruns.\n- Abandoned attempts are discarded by the backend. This happens when a\nnew sync begins, when the first block state is committed by other means,\nor when the target import finds a node missing. The discard walks the\ntrie and removes nodes in batches of 100k. If the node crashes\nmid-discard, the DISCARDING marker lets the next start finish the job.\n\n---------\n\nCo-authored-by: turuslan <turuslan.devbox@gmail.com>",
+          "timestamp": "2026-12-10T11:43:52Z",
+          "tree_id": "6d379622cff57a44993c08e180338ead4c47518a",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/8c56687e225540534fb43a0850531d0275802a80"
+        },
+        "date": 1796913377994,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 52942.2,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 63564.85,
+            "unit": "KiB"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-db",
+            "value": 2.360501583149997,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 4.557965020072864,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting/test-environment",
+            "value": 0.00002011366,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-2",
+            "value": 2.7165589030300015,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel",
+            "value": 13.936083122459959,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-gather-signatures",
+            "value": 0.0054845081399999985,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-3",
+            "value": 2.6818781870499993,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution",
+            "value": 0.00001923934,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
+            "value": 0.8181660098699627,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-0",
+            "value": 2.694402747679999,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution/test-environment",
+            "value": 0.00001923934,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting",
+            "value": 0.00002011366,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-1",
+            "value": 2.6590911835399997,
             "unit": "seconds"
           }
         ]
