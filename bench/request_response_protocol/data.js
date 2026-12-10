@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796891484161,
+  "lastUpdate": 1796909454969,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -159083,6 +159083,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2752950247,
             "range": "± 20479192",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "monica@parity.io",
+            "name": "Monica Jin",
+            "username": "mokita-j"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "8063df84cf8ded1979e5bebf26a6ed03148a7ad2",
+          "message": "[pallet-revive] Record no storage deposit for writes under Root (#13703)\n\nA call stack started by `Origin::Root` priced its storage writes at the\nlist price and added them to `ContractInfo`, but settlement charges Root\nnothing, so the contract recorded more deposit than it held and refunds\npaid out deposit other users had put down.\n\nFixes\n[paritytech/contract-issues#284](https://github.com/paritytech/contract-issues/issues/284)\n\n## What changes\n\n`Stack::new` waives deposits for the whole stack when the origin is\nRoot. A waived stack updates `storage_bytes` and `storage_items` and\nleaves `storage_byte_deposit` and `storage_item_deposit` alone. A waived\nremoval leaves the larger of the pro rata remainder and the list price\nof the units that remain, capped at the pool.\n\nRoot's writes still count against the deposit limit at the list price.\nThe call reports `Charge(0)` as its storage deposit, and as its maximum\nthe notional amount together with the share each caller keeps under the\n63/64 rule of #11079. `root_limit_is_enforced` and\n`root_created_child_records_zero_base` pin both.\n\n## Economic effects\n\n**Dilution.** Refunds are pro rata over every unit a contract holds, and\nRoot's units count toward that total without having added to the pool. A\ndepositor who paid for `a` units of a contract that also holds `r`\nRoot-written units gets back `a / (a + r)` of what they paid.\n\n**Collecting on Root's storage.** Whoever removes Root-written units is\ncredited a pro rata share of a pool they did not fund. In the fixture\nALICE pays 132 for two slots and Root writes fifty; BOB clearing all\nfifty is credited 126 of her 132. With `Config::Deposit` at the default\n`()` he receives it. Under `PGasDeposit` the `NativeDepositOf` cap\nreleases nothing to him and the call reports `Charge(0)`.\n\n**Stranding.** Deposit that leaves the record without being paid out\nstays on hold until the contract is terminated. It leaves the record\nwhen a removal under Root runs on a pool sitting above the list price of\nthe units that remain. Root removing units a signed origin paid for can\ndo that, and so can a Root round trip after a decrease of\n`DepositPerByte` or `DepositPerChildTrieItem`. A pool funded before an\nincrease of either price sits below that line instead. The deposit then\nstays recorded against the units that remain, and whoever removes those\nunits is credited it.\n\n## What this does not do\n\nNo migration. Contracts that already record more deposit than they hold\nkeep those records; #13621 bounds their refunds by the deposit held\nabove the base deposit.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-10T11:35:32Z",
+          "tree_id": "0069e4f654871bbf97b59ab400a78653adc8d4aa",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/8063df84cf8ded1979e5bebf26a6ed03148a7ad2"
+        },
+        "date": 1796909416151,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 21147427,
+            "range": "± 119016",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 21277138,
+            "range": "± 144528",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 22925655,
+            "range": "± 157467",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 26830652,
+            "range": "± 201679",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 60713506,
+            "range": "± 639296",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 340739909,
+            "range": "± 3926573",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2559310495,
+            "range": "± 69755225",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17377158,
+            "range": "± 103995",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17394835,
+            "range": "± 103566",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 17908178,
+            "range": "± 86847",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22508452,
+            "range": "± 134868",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 59578181,
+            "range": "± 228234",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 351480228,
+            "range": "± 4791613",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2711530590,
+            "range": "± 14310859",
             "unit": "ns/iter"
           }
         ]
