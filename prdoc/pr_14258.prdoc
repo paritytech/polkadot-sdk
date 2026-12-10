@@ -4,4 +4,4 @@ doc:
   description: Store the size of the PendingUpwardMessages queue for efficiency
 crates:
 - name: cumulus-pallet-parachain-system
-  bump: patch
+  bump: minor
