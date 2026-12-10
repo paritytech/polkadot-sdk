@@ -732,7 +732,10 @@ fn vote_weight_converters_still_implement_vote_weight_of_class() {
 	// blanket impl, ignoring the class entirely.
 	for class in [0, 1, Class::MAX] {
 		assert_eq!(<Unit as VoteWeightOfClass<Class>>::vote_weight(&class, 4), Unit::convert(4));
-		assert_eq!(<Linear as VoteWeightOfClass<Class>>::vote_weight(&class, 4), Linear::convert(4));
+		assert_eq!(
+			<Linear as VoteWeightOfClass<Class>>::vote_weight(&class, 4),
+			Linear::convert(4)
+		);
 		assert_eq!(
 			<Geometric as VoteWeightOfClass<Class>>::vote_weight(&class, 4),
 			Geometric::convert(4)
