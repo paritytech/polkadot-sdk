@@ -863,6 +863,39 @@ fn fuzz_quick() {
 	assert!(unknown.is_empty(), "unexpected violations: {unknown:#?}");
 }
 
+/// Reports, per benchmark, PoV mode and number of layers, how often and by how much the actual
+/// proof exceeds the pointwise accounting of the training sample at the same components, i.e. the
+/// overhead model itself before any regression. The fitted formulas can hide such gaps by
+/// over-estimating elsewhere, so [`run`] only classifies them for violations of the formula.
+#[test]
+#[ignore]
+fn pointwise_gaps() {
+	let mut gaps = BTreeMap::<(&str, PovCfg, u8), (usize, usize, u128)>::new();
+	let mut rng = Pcg64::seed_from_u64(7);
+	for bench in &BENCHES {
+		for layers in LAYERS {
+			for _ in 0..100 {
+				let case = Case::random(&mut rng, layers);
+				let actual = u128::from(case.actual(bench, false));
+				let train = training_sample(bench, case.n, case.m, false);
+				for pov in POV_CFGS {
+					let bound = pointwise(train.clone(), pov, layers);
+					let entry = gaps.entry((bench.name, pov, layers)).or_default();
+					entry.0 += 1;
+					if actual > bound {
+						entry.1 += 1;
+						entry.2 = entry.2.max(actual - bound);
+					}
+				}
+			}
+		}
+	}
+	println!("{:<40} {:>6} {:>8} {:>8}", "bench/pov/layers", "cases", "exceeded", "max gap");
+	for ((bench, pov, layers), (cases, exceeded, gap)) in gaps {
+		println!("{:<40} {cases:>6} {exceeded:>8} {gap:>8}", format!("{bench}/{pov:?}/{layers}"));
+	}
+}
+
 #[test]
 #[ignore]
 fn fuzz_long() {
