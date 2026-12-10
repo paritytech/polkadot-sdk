@@ -1,0 +1,24 @@
+title: 'sc-network-sync: sync block additional data over /sync/3'
+doc:
+- audience: Node Dev
+  description: |-
+    A new `/sync/3` block request protocol serves block additional data. `BlockData` gets an
+    `additional_data` field, and `BlockAttributes::ADDITIONAL_DATA` requests it.
+
+    `BlockRequestHandler::builder(..).sync_additional_data(true).build()` turns this on. The
+    default is off, and `BlockRequestHandler::new` keeps using `/sync/2` only. A node with the
+    option on serves `/sync/2` and `/sync/3`, but requests blocks only on `/sync/3`. Every node of
+    a chain that uses additional data must turn the option on. Such nodes can now import blocks
+    that commit to additional data, which closes the gap noted in #14000.
+
+    `BlockRelayParams::request_response_configs` is now a `Vec`, because a node with the option on
+    registers two protocols. Register each config in the list.
+crates:
+- name: sc-network-sync
+  bump: major
+- name: sc-network-common
+  bump: major
+- name: sc-client-api
+  bump: minor
+- name: sc-service
+  bump: patch
