@@ -57,9 +57,8 @@ pub fn env_or_default(var: &str, default: &str) -> String {
 /// A zero primary probability gives each relay chain slot exactly one author, so BABE creates
 /// no forks. A slot stays empty if its author is offline.
 ///
-/// TODO: Remove this when collators advertise to all sibling scheduling parents:
-/// - https://github.com/paritytech/polkadot-sdk/issues/14263
-/// - https://github.com/paritytech/polkadot-sdk/issues/13199
+/// TODO: Remove this when collators advertise to all scheduling parents:
+/// https://github.com/paritytech/polkadot-sdk/issues/13199
 pub fn babe_secondary_slots_only() -> serde_json::Value {
 	serde_json::json!({
 		"epochConfig": {
