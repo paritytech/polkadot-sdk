@@ -1173,7 +1173,7 @@ impl cumulus_pallet_spec_messaging::Config for Runtime {
 		TransformOrigin<MessageQueue, AggregateMessageOrigin, InboundQueueId, QueueToSpecMsg>,
 		SpecMsgEnqueueWeight,
 	>;
-	type WeightInfo = cumulus_pallet_spec_messaging::weights::SubstrateWeight<Runtime>;
+	type WeightInfo = weights::cumulus_pallet_spec_messaging::WeightInfo<Runtime>;
 	type OpenChannelOrigin = EnsureRoot<AccountId>;
 	type AcceptChannelOrigin = EnsureRoot<AccountId>;
 	type ChannelManagementOrigin = EnsureRoot<AccountId>;
