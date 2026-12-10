@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796910509101,
+  "lastUpdate": 1796913460559,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "41779041+alvicsam@users.noreply.github.com",
-            "name": "Alexander Samusev",
-            "username": "alvicsam"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "50ba9b430d435a064a29a8a9a26c90f04b788445",
-          "message": "ci: fix zombienet logging (#12344)\n\ncc https://github.com/paritytech/devops/issues/5376\n\n---------\n\nCo-authored-by: Javier Viola <javier@parity.io>",
-          "timestamp": "2026-06-12T16:06:36Z",
-          "tree_id": "3397561f0775d85d83edaf1a1ab642c47a49a71e",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/50ba9b430d435a064a29a8a9a26c90f04b788445"
-        },
-        "date": 1781286111628,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 128.09599999999998,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03858219970599999,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08610241969799994,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.08682729022199989,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "79002163+gab8i@users.noreply.github.com",
+            "name": "gab",
+            "username": "gab8i"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8c56687e225540534fb43a0850531d0275802a80",
+          "message": "State sync: streams chunks direclty to database (#13486)\n\n# Description\n\nThe goal of #9247 was to have the state sync to stop holding the whole\ndownloaded state in memory (#5053, OOM).\n- Walker in sp-trie (PartialStatePrefixer). It started from the state\nroot and kept a list of nodes it had not received yet. On each chunk it\ntook the nodes it was waiting for, queued their children, and returned\nthe nodes with their database prefix.\n- Frontier stored in STATE_META (partial_state_keys). sc-client-db\nrewrote this list on every chunk. That made a chunk import idempotent,\nso parity-db never counted a reference twice.\n- New Backend methods. `import_partial_state` and\n`check_have_complete_state` on Backend, plus\n`set_partial_state_completed` on BlockImportOperation.\n\nThe goal remains the same but it does so in a different way.\n\n## Integration\n\n- `PartialStateImport` is implemented by Client and called by the sync\nstrategies. Its methods are `begin_partial_state`,\n`import_partial_state` and `resumable_partial_state`.\n`begin_partial_state` and `import_partial_state` run under the import\nlock.\n- `PartialStateStore` is the backend side, reached through\n`Backend::partial_state()`, which returns `None` by default. A backend\nwithout a store cannot state-sync, and other backend implementations\nstill compile unchanged.\n\n## Review Notes\nHow Sync works now:\n- Write before advancing. Each verified response is written to the\ndatabase before the cursor moves, so nothing piles up in memory.\n- A failed write ends the state sync. Nothing is written on an error and\nthe cursor stays, so the next attempt resumes from it.\n- No-progress responses are rejected. A response that does not move the\ncursor used to make the strategy ask the same peer forever.\n- fast-unsafe is a deprecated alias of fast. Nodes can't be written\nwithout a proof.\n\nChunks, replacing the walker:\n- Range rule. A node is written only if its subtree lies after start and\nnot after end, in nested sync order. Over a whole download each node\nposition is written exactly once, which parity-db's reference counting\nneeds. No frontier is stored anywhere.\n- Bug fixed: node keys. Nodes are now keyed the same way reads key them\n(StorageDb::state_key): prefix ++ hash on kvdb/RocksDB, the bare hash on\nparity-db.\n- Bug fixed: twin child tries. Two child tries can share a root. The\nserver sends that content only once per request, so the old walker\nwaited forever for the second copy.\n\nDatabase side:\n- Records in STATE_META:\n  - TARGET: header, body and justifications of the target block.\n  - CURSOR: written in the same transaction as the chunk.\n  - DOWNLOADED: set by the final chunk.\n  - DISCARDING: present while a discard is in progress.\n- Resume after a restart. The sync resumes whatever the age of the\ntarget. If the download had already finished, only the block import\nruns.\n- Abandoned attempts are discarded by the backend. This happens when a\nnew sync begins, when the first block state is committed by other means,\nor when the target import finds a node missing. The discard walks the\ntrie and removes nodes in batches of 100k. If the node crashes\nmid-discard, the DISCARDING marker lets the next start finish the job.\n\n---------\n\nCo-authored-by: turuslan <turuslan.devbox@gmail.com>",
+          "timestamp": "2026-12-10T11:43:52Z",
+          "tree_id": "6d379622cff57a44993c08e180338ead4c47518a",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/8c56687e225540534fb43a0850531d0275802a80"
+        },
+        "date": 1796913422519,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 128.12599999999998,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.04006169085800002,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08816115919399994,
             "unit": "seconds"
           }
         ]
