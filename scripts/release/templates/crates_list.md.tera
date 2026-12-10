@@ -3,8 +3,57 @@ The following crates were updated to the corresponding versions:
 <details>
   <summary>Changed crates: </summary>
 
-- pallet-revive-uapi@0.15.6
-- pallet-revive-fixtures@0.15.3
-- pallet-revive@0.21.1
+- pallet-revive-uapi@0.15.9
+- pallet-revive-fixtures@0.19.0
+- sp-mmr-primitives@43.1.0
+- frame-support@48.1.2
+- frame-system@48.0.1
+- pallet-assets@53.0.2
+- pallet-election-provider-multi-block@0.15.0
+- pallet-multi-asset-bounties@0.6.2
+- staging-xcm-executor@28.1.2
+- pallet-revive@0.24.0
+- staging-xcm-builder@29.1.0
+- pallet-asset-conversion-precompiles@0.11.0
+- pallet-assets-precompiles@0.16.0
+- pallet-bounties@52.0.0
+- pallet-mmr@49.0.1
+- pallet-vesting-precompiles@0.10.0
+- pallet-xcm@29.2.0
+- pallet-beefy-mmr@50.1.0
+- pallet-child-bounties@52.0.0
+- pallet-xcm-precompiles@0.15.0
+- sc-consensus-grandpa@0.46.1
+- cumulus-pallet-parachain-system@0.30.1
+- cumulus-pallet-xcmp-queue@0.34.1
+- cumulus-primitives-utility@0.34.2
+- rococo-runtime@42.0.0
+- westend-runtime@39.0.2
+- assets-common@0.44.0
+- asset-test-utils@46.0.0
+- penpal-runtime@0.52.0
+- snowbridge-inbound-queue-primitives@0.25.0
+- asset-hub-rococo-runtime@0.48.0
+- asset-hub-westend-runtime@0.61.0
+- bridge-hub-test-utils@0.45.0
+- emulated-integration-tests-common@45.0.0
+- snowbridge-pallet-inbound-queue-fixtures@0.44.0
+- snowbridge-pallet-inbound-queue-v2-fixtures@0.25.0
+- snowbridge-pallet-inbound-queue@0.36.0
+- snowbridge-pallet-inbound-queue-v2@0.25.0
+- bridge-hub-rococo-runtime@0.43.0
+- bridge-hub-westend-runtime@0.40.0
+- polkadot-service@45.0.0
+- cumulus-relay-chain-minimal-node@0.45.0
+- polkadot-cli@45.0.0
+- cumulus-relay-chain-inprocess-interface@0.45.0
+- polkadot-jemalloc-shim@0.15.0
+- cumulus-client-service@0.45.0
+- frame-omni-bencher@0.31.0
+- polkadot@44.0.0
+- polkadot-omni-node-lib@0.27.0
+- polkadot-omni-node@0.27.0
+- polkadot-sdk@2606.7.0
+- pallet-revive-eth-rpc@0.23.1
 
 </details>
