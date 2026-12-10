@@ -166,3 +166,17 @@ short check (about 8 minutes). It boots its own network, so it does not use the 
 primary, so the relay chain forks at most heights and reorgs revert sender inclusions. It sends XCMs until a
 sender block was reorged away, then checks that the receiver consumed the same leaves as the sender sent, in order,
 and settled them. `SPEC_MSG_FORK_SECS` caps the wait (1200 by default).
+
+## V3 retry under an older sender root
+
+Build Malus and run the named case from the workspace root with the native provider:
+
+```sh
+cargo build --release -p polkadot-test-malus --bin malus
+cumulus/zombienet/zombienet-sdk/run-spec-msg.sh spec_msg_resubmits_a_sealed_head_under_an_older_root
+```
+
+The test withholds the receiver’s first candidate and pauses its only sender archive before creating a
+new sender root. It requires the relay to include the same parachain head with a different scheduling
+parent while the archive is still paused. The retry must require the older root, which the test checks
+against the relay window at that attempt. After the archive resumes, both XCMs must execute.

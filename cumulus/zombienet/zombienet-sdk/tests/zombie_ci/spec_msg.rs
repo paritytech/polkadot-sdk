@@ -1015,6 +1015,20 @@ async fn late_node_steps(
 	})
 	.await?;
 
+	add_sender_archive(network, join).await?;
+
+	check_destination(blocks, RECEIVER, &BTreeMap::from([(id.clone(), (SENDER, RECEIVER))]))
+		.await?;
+	log::info!("{LATE_NODE} served the historical XCM from block #{sent}");
+	send_and_follow(&relay, &sender, &receiver).await?;
+
+	Ok(())
+}
+
+async fn add_sender_archive(
+	network: &mut Network<LocalFileSystem>,
+	join: Join,
+) -> anyhow::Result<()> {
 	log::info!("Adding {LATE_NODE}, a {join:?}-syncing full node of {SENDER}");
 	let mut args: Vec<zombienet_sdk::Arg> = vec![
 		("-lsync=info,spec-msg=debug").into(),
@@ -1035,12 +1049,6 @@ async fn late_node_steps(
 		..Default::default()
 	};
 	network.add_collator(LATE_NODE, options, SENDER).await?;
-
-	check_destination(blocks, RECEIVER, &BTreeMap::from([(id.clone(), (SENDER, RECEIVER))]))
-		.await?;
-	log::info!("{LATE_NODE} served the historical XCM from block #{sent}");
-	send_and_follow(&relay, &sender, &receiver).await?;
-
 	Ok(())
 }
 
@@ -1469,9 +1477,11 @@ async fn spec_msg_waits_for_a_withheld_sender_candidate() -> Result<(), anyhow::
 	);
 	let control = tempfile::tempdir()?;
 	let gate = control.path().join("withhold");
-	let network =
-		spawn_network((SENDER_COLLATOR, SENDER_P2P_PORT), NetworkMode::Withhold(gate.clone()))
-			.await?;
+	let network = spawn_network(
+		(SENDER_COLLATOR, SENDER_P2P_PORT),
+		NetworkMode::Withhold { para: SENDER, gate: gate.clone() },
+	)
+	.await?;
 	let relay: OnlineClient<PolkadotConfig> = network.get_node("alice")?.wait_client().await?;
 	let sender: OnlineClient<PolkadotConfig> =
 		network.get_node(SENDER_COLLATOR)?.wait_client().await?;
@@ -2008,6 +2018,71 @@ impl V3Receipts {
 	}
 }
 
+struct BackedRead {
+	receipt: CandidateReceiptV2<H256>,
+	required: H256,
+	newest: Option<H256>,
+}
+
+/// Read consuming receiver receipts and verify each requirement at its own submission context.
+async fn backed_reads(
+	relay: &OnlineClient<PolkadotConfig>,
+	block: &Block<PolkadotConfig, OnlineClient<PolkadotConfig>>,
+	relay_parent_offset: u32,
+) -> anyhow::Result<Vec<BackedRead>> {
+	let mut reads = Vec::new();
+	for xt in block.extrinsics().await?.iter() {
+		if xt.pallet_name()? != "ParaInherent" || xt.variant_name()? != "enter" {
+			continue;
+		}
+		let inherent: polkadot_primitives::InherentData =
+			DecodeAll::decode_all(&mut xt.field_bytes())?;
+		for backed in inherent.backed_candidates {
+			let candidate = backed.candidate();
+			if candidate.descriptor.para_id() != RECEIVER.into() {
+				continue;
+			}
+			let signals = candidate.commitments.ump_signals().map_err(|e| anyhow!("{e:?}"))?;
+			let Some(required) = signals.requires().and_then(|set| set.get(SENDER.into())) else {
+				continue;
+			};
+			let mut at = candidate.descriptor.scheduling_parent();
+			if candidate.descriptor.version() == polkadot_primitives::CandidateDescriptorVersion::V3
+			{
+				for _ in 0..relay_parent_offset {
+					at = relay.blocks().at(at).await?.header().parent_hash;
+				}
+			}
+			let newest: Option<polkadot_primitives::StreamsRoot> = call_at(
+				relay,
+				Some(at),
+				"ParachainHost_newest_included_provides",
+				&ParaId::from(SENDER).encode(),
+			)
+			.await?;
+			if newest.as_ref() != Some(required) {
+				let window: Vec<polkadot_primitives::StreamsRoot> = call_at(
+					relay,
+					Some(at),
+					"ParachainHost_recent_provides",
+					&ParaId::from(SENDER).encode(),
+				)
+				.await?;
+				anyhow::ensure!(
+					window.contains(required),
+					"receiver requires {required:?} outside the sender's window at {at:?}"
+				);
+			}
+			reads.push(BackedRead {
+				receipt: candidate.to_plain(),
+				required: required.0,
+				newest: newest.map(|root| root.0),
+			});
+		}
+	}
+	Ok(reads)
+}
+
 /// Check the receiver's Requires against the roots eligible at each submission parent.
 async fn check_fork_requires(
 	relay: &OnlineClient<PolkadotConfig>,
@@ -2032,62 +2107,154 @@ async fn check_fork_requires(
 				}
 			}
 		}
-		for xt in block.extrinsics().await?.iter() {
-			if xt.pallet_name()? != "ParaInherent" || xt.variant_name()? != "enter" {
-				continue;
+		for read in backed_reads(relay, &block, relay_parent_offset).await? {
+			if read.newest == Some(read.required) {
+				newest_count += 1;
+			} else {
+				older_count += 1;
 			}
-			let inherent: polkadot_primitives::InherentData =
-				DecodeAll::decode_all(&mut xt.field_bytes())?;
-			for backed in inherent.backed_candidates {
-				let candidate = backed.candidate();
-				if candidate.descriptor.para_id() != RECEIVER.into() {
-					continue;
-				}
-				let signals = candidate.commitments.ump_signals().map_err(|e| anyhow!("{e:?}"))?;
-				let Some(required) = signals.requires().and_then(|set| set.get(SENDER.into()))
-				else {
-					continue;
-				};
-				let mut at = candidate.descriptor.scheduling_parent();
-				if candidate.descriptor.version() ==
-					polkadot_primitives::CandidateDescriptorVersion::V3
-				{
-					for _ in 0..relay_parent_offset {
-						at = relay.blocks().at(at).await?.header().parent_hash;
-					}
-				}
-				let newest: Option<polkadot_primitives::StreamsRoot> = call_at(
-					relay,
-					Some(at),
-					"ParachainHost_newest_included_provides",
-					&ParaId::from(SENDER).encode(),
-				)
-				.await?;
-				if newest.as_ref() == Some(required) {
-					newest_count += 1;
-				} else {
-					let window: Vec<polkadot_primitives::StreamsRoot> = call_at(
-						relay,
-						Some(at),
-						"ParachainHost_recent_provides",
-						&ParaId::from(SENDER).encode(),
-					)
-					.await?;
-					anyhow::ensure!(
-						window.contains(required),
-						"receiver requires {required:?} outside the sender's window at {at:?}"
-					);
-					older_count += 1;
-				}
-				if candidate.descriptor.version() == CandidateDescriptorVersion::V3 {
-					v3.verified.insert(candidate.hash());
-				}
+			if read.receipt.descriptor.version() == CandidateDescriptorVersion::V3 {
+				v3.verified.insert(read.receipt.hash());
 			}
 		}
 		block = relay.blocks().at(block.header().parent_hash).await?;
 	}
 	*checked_through = finalized;
 	Ok((newest_count, older_count))
+}
+
+/// Keep the receiver's original candidate unavailable and its only fetch peer offline until
+/// the relay includes the same sealed head under an older, still eligible sender root.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires the malus binary"]
+async fn spec_msg_resubmits_a_sealed_head_under_an_older_root() -> anyhow::Result<()> {
+	let _ = env_logger::try_init_from_env(
+		env_logger::Env::default().filter_or(env_logger::DEFAULT_FILTER_ENV, "info"),
+	);
+	let control = tempfile::tempdir()?;
+	let gate = control.path().join("withhold");
+	let mut network = spawn_network(
+		(LATE_NODE, LATE_P2P_PORT),
+		NetworkMode::Withhold { para: RECEIVER, gate: gate.clone() },
+	)
+	.await?;
+	let test = async {
+		add_sender_archive(&mut network, Join::Full).await?;
+		let relay: OnlineClient<PolkadotConfig> = network.get_node("alice")?.wait_client().await?;
+		let sender: OnlineClient<PolkadotConfig> =
+			network.get_node(SENDER_COLLATOR)?.wait_client().await?;
+		let receiver: OnlineClient<PolkadotConfig> =
+			network.get_node(RECEIVER_COLLATOR)?.wait_client().await?;
+		open_spec_msg_channel(&sender, &receiver, SENDER, RECEIVER, 0).await?;
+		let offset =
+			call_at(&receiver, None, "RelayParentOffsetApi_relay_parent_offset", &[]).await?;
+		let mut blocks = relay.blocks().subscribe_finalized().await?;
+		let delivered = receiver.blocks().subscribe_finalized().await?;
+		// From here the validators withhold the receiver's candidates, so its first consuming
+		// candidate stays unincluded.
+		std::fs::write(&gate, [])?;
+		let (sent, first_ids) = submit_sudo(&sender, send_xcm_to(RECEIVER), true).await?;
+		let sent_end = sent_count_at(&sender, 0, sent).await?;
+		anyhow::ensure!(sent_end > 0, "missing first send");
+		// Version discovery can publish another root before the receiver reads the transfer.
+		// Identify the sealed bundle by what it consumed, then take its root from the actual
+		// receipt.
+		let (first, first_root) = 'backed: loop {
+			let block = blocks
+				.next()
+				.await
+				.ok_or_else(|| anyhow!("relay finality ended before backing"))??;
+			for read in backed_reads(&relay, &block, offset).await? {
+				if read.receipt.descriptor.version() != CandidateDescriptorVersion::V3 ||
+					read.newest != Some(read.required)
+				{
+					continue;
+				}
+				let lanes = channel_map_at::<InChannelId, InChannelState>(
+					&receiver,
+					"InChannels",
+					read.receipt.descriptor.para_head(),
+				)
+				.await?;
+				if lanes
+					.get(&in_channel())
+					.is_some_and(|lane| lane.frontier.leaf_count() >= sent_end)
+				{
+					break 'backed (read.receipt, read.required);
+				}
+			}
+		};
+		let head = first.descriptor.para_head();
+		log::info!("Original receiver head {head:?} backed under {first_root:?}");
+		let archive = network.get_node(LATE_NODE)?;
+		archive.pause().await?;
+		let (sent, second_ids) = submit_sudo(&sender, send_xcm_to(RECEIVER), true).await?;
+		let second_root = committed_root(&sender.blocks().at(sent).await?)
+			.ok_or_else(|| anyhow!("second send had no root"))?;
+		anyhow::ensure!(first_root != second_root, "the sender root did not advance");
+		log::info!("Only fetch peer paused before sender published {second_root:?}");
+
+		let mut retries = BTreeSet::new();
+		'included: loop {
+			let block = blocks
+				.next()
+				.await
+				.ok_or_else(|| anyhow!("relay finality ended before retry"))??;
+			for read in backed_reads(&relay, &block, offset).await? {
+				let descriptor = &read.receipt.descriptor;
+				if descriptor.para_head() == head &&
+					descriptor.version() == CandidateDescriptorVersion::V3 &&
+					descriptor.scheduling_parent() != first.descriptor.scheduling_parent() &&
+					read.newest == Some(second_root)
+				{
+					anyhow::ensure!(read.required == first_root, "retry used an unexpected root");
+					anyhow::ensure!(
+						descriptor.relay_parent() == first.descriptor.relay_parent(),
+						"execution parent changed"
+					);
+					if retries.is_empty() {
+						std::fs::remove_file(&gate)?;
+						log::info!("Retry of {head:?} used cached {first_root:?} with newest {second_root:?}");
+					}
+					retries.insert(read.receipt.hash());
+				}
+			}
+			for event in block.events().await?.iter() {
+				let event = event?;
+				if event.pallet_name() == "ParaInclusion" &&
+					event.variant_name() == "CandidateIncluded"
+				{
+					let receipt = CandidateReceiptV2::<H256>::decode(&mut event.field_bytes())?;
+					if receipt.descriptor.para_id() == RECEIVER.into() &&
+						receipt.descriptor.para_head() == head
+					{
+						anyhow::ensure!(
+							retries.contains(&receipt.hash()),
+							"included head without a verified older-root retry"
+						);
+						log::info!(
+							"Older-root retry included at finalized relay #{}",
+							block.number()
+						);
+						break 'included;
+					}
+				}
+			}
+		}
+		archive.resume().await?;
+		let ([first_id], [second_id]) = (first_ids.as_slice(), second_ids.as_slice()) else {
+			return Err(anyhow!("expected one XCM from each send"));
+		};
+		let routes = BTreeMap::from([
+			(first_id.clone(), (SENDER, RECEIVER)),
+			(second_id.clone(), (SENDER, RECEIVER)),
+		]);
+		anyhow::ensure!(routes.len() == 2, "duplicate send IDs");
+		check_destination(delivered, RECEIVER, &routes).await
+	};
+	let result = tokio::time::timeout(Duration::from_secs(600), test).await;
+	network.destroy().await?;
+	result.map_err(|_| anyhow!("older-root resubmission exceeded ten minutes"))?
 }
 
 /// Delivery through relay reorgs. The relay validators claim most slots as primary, so the relay
@@ -3188,7 +3355,10 @@ enum NetworkMode {
 	Restarts,
 	ThreeParachains,
 	/// The validators run Malus `withhold-availability` for the sender, gated by this file.
-	Withhold(std::path::PathBuf),
+	Withhold {
+		para: u32,
+		gate: std::path::PathBuf,
+	},
 }
 
 /// Peers fetch the sender's streams from `sender_node`, which can be a late full node.
@@ -3206,9 +3376,9 @@ async fn spawn_network(
 	}
 	// `with_args` replaces the default arguments.
 	let gate: Option<Vec<zombienet_sdk::Arg>> = match &mode {
-		NetworkMode::Withhold(gate) => Some(vec![
+		NetworkMode::Withhold { para, gate } => Some(vec![
 			"-lparachain=debug,runtime::inclusion=debug,runtime::inclusion-inherent=debug,MALUS=info".into(),
-			("--withhold-para", SENDER.to_string().as_str()).into(),
+			("--withhold-para", para.to_string().as_str()).into(),
 			("--availability-gate", gate.to_string_lossy().as_ref()).into(),
 		]),
 		_ => None,
@@ -3218,6 +3388,12 @@ async fn spawn_network(
 			"num_cores": 2, "max_validators_per_core": 1
 		} } }
 	});
+	if matches!(mode, NetworkMode::Withhold { para: RECEIVER, .. }) {
+		// Expire withheld candidates within the retry test; keep their execution parents eligible.
+		genesis["configuration"]["config"]["scheduler_params"]["group_rotation_frequency"] =
+			6.into();
+		genesis["configuration"]["config"]["max_relay_parent_session_age"] = 2.into();
+	}
 	let features = [
 		FeatureIndex::ElasticScalingMVP,
 		FeatureIndex::EnableAssignmentsV2,
