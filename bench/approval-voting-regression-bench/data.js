@@ -1,107 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796913416149,
+  "lastUpdate": 1796936267431,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "approval-voting-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "1728078+michalkucharczyk@users.noreply.github.com",
-            "name": "Michal Kucharczyk",
-            "username": "michalkucharczyk"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "831741222650ee43920cc3564deff0f47a524a47",
-          "message": "fatxpool: preserve order of same-priority transactions on re-orgs (#12362)\n\nThis PR improves handling the order of transactions during re-orgs.\nPreviously transactions from retracted blocks were resubmitted in\nreverse order (old best → common ancestor); now they are resubmitted in\nexecution order (common ancestor → old best), so equal-priority\ntransactions keep their original order via the pool's FIFO tie-break.\n\nThe original order is not always preserved; this is a best-effort\napproach (not a guarantee) that works well for most typical forks,\npreserving order where possible:\n\n#### Works — equal priority (e.g. same call, no tips)\n\n```\nretracted:           B1[TA0]  B2[TB0]  B3[TA1]  B4[TB1]\nresubmitted order:   B'x[TA0, TB0, TA1, TB1]\n```\n\nBoth per-account nonce order **and** the cross-account interleaving are\npreserved.\n\n#### Doesn't work — different priority (tips / different weights)\n\nPriority wins over original order. With `TA1` boosted (lower weight or\nhigher tip):\n\n```\nretracted:           B1[TA0]  B2[TB0]  B3[TA1]  B4[TB1]\nresubmitted order:   B'x[TA0, TA1, TB0, TB1]\n```\n\nPer-account nonce order is still safe (`TA1` never beats `TA0`), but the\ncross-account order follows priority, not the blocks.\n\n#### Note: Where does priority come from?\nFor a signed transaction, priority is set by `ChargeTransactionPayment`\nbased on the tip per unit of the scarcer resource (weight or length):\n```\npriority = (tip + 1) * max_tx_per_block      \n```\nFor more details refer to\n[`get_priority`](https://github.com/paritytech/polkadot-sdk/blob/968eaa447002e599ee1c9deac6d41eca230204ae/substrate/frame/transaction-payment/src/lib.rs#L871)\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-06-17T10:38:15Z",
-          "tree_id": "d91a7d80f61b59fc5b6eeb99f2a9fffe86029ff2",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/831741222650ee43920cc3564deff0f47a524a47"
-        },
-        "date": 1781699149637,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 52938.5,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 63594.130000000005,
-            "unit": "KiB"
-          },
-          {
-            "name": "approval-voting/test-environment",
-            "value": 0.000020107319999999998,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-gather-signatures",
-            "value": 0.004956277510000002,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-db",
-            "value": 2.4381945775799956,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-0",
-            "value": 2.757031445979999,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting",
-            "value": 0.000020107319999999998,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-1",
-            "value": 2.78523600643,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution",
-            "value": 0.00002023287,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
-            "value": 0.8007257762999128,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-3",
-            "value": 2.7439268660800002,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-2",
-            "value": 2.8018129191400005,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution/test-environment",
-            "value": 0.00002023287,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel",
-            "value": 14.331883869019908,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 4.4429565727527915,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -49499,6 +49400,105 @@ window.BENCHMARK_DATA = {
           {
             "name": "approval-voting-parallel/approval-voting-parallel-1",
             "value": 2.6590911835399997,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "robertvaneerdewijk@gmail.com",
+            "name": "0xRVE",
+            "username": "0xRVE"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "b3c40e7e0d6e28da9e5ea4a85e692d7f2d9b83c5",
+          "message": "[asset-hub-westend] XCM fee benchmarks on the swap trader (#13334)\n\nAsset Hub Westend's `pallet_xcm_benchmarks::generic` worst case for\n`BuyExecution`, `PayFees` and `RefundSurplus` pays fees in WND. That\npath is `UsingComponents`, which never touches the pool. Fees paid in\nany other asset go through `SwapFirstAssetTrader`, which swaps against\n`pallet_asset_conversion`, and the runtime charges the WND weight for\nthat swap. `BuyExecution` is charged about 28 µs today and benchmarks at\nabout 316 µs on the swap path.\n\n## Changes\n\n- `worst_case_for_trader` pays in a foreign asset with a pool against\nWND, so the benchmarks measure the swap. The pool setup is shared with\n`worst_case_asset_exchange`, which already created the same asset and\npool inline. `worst_case_holding` gains that asset so the holding\nregister can pay with it.\n- The setup gives the staking pot its existential deposit. The trader\nthen settles its fee with a balance update, as on a live chain. Without\nit the benchmark would create the pot account or burn a fee below the\nexistential deposit.\n- The `pallet_xcm_benchmarks::generic` weights of Asset Hub Westend are\nregenerated. The weigher is unchanged, so every fee asset is charged the\nswap weight, WND included. A cheaper weight for WND payers is left to a\nfollow-up.\n- `SwapFirstAssetTrader::refund_weight` asks the swap for at least 1\nunit of the fee asset. A refund too small to buy any stays in the fee\nthe trader holds. Before, it put a zero-amount asset into holding, where\nit ended up trapped.\n\n## Weights\n\nWith the runtime's `InMemoryDbWeight`:\n\n| Instruction | Ref time before | Ref time after | Proof size before |\nProof size after |\n|---|---|---|---|---|\n| `BuyExecution` | 28 µs | 316 µs | 3593 | 6196 |\n| `PayFees` | 104 µs | 316 µs | 3593 | 6196 |\n| `RefundSurplus` | 2 µs | 285 µs | 0 | 4689 |\n\n## Impact on senders\n\n- A hard-coded `Limited` weight limit may now fail with `Overweight` and\nshould be raised.\n- A hard-coded fee amount can fail with `TooExpensive` whatever the\nweight limit, `Unlimited` included. The barrier raises the limit to the\nmessage weight and `PayFees` always buys the message weight.\n- Senders that quote both through `XcmPaymentApi` need no change.\n\n## Origin\n\nSplit out of #12581 at reviewer request, since the under-benchmarked\nswap exists on master independently of that PR and should be reviewable\nand backportable on its own. Supersedes #13551.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-10T16:25:23Z",
+          "tree_id": "f429b49322c4307721e788f55a8698f8c50769c3",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/b3c40e7e0d6e28da9e5ea4a85e692d7f2d9b83c5"
+        },
+        "date": 1796936226210,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 63560.61,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 52939.7,
+            "unit": "KiB"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
+            "value": 0.776479707879943,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution",
+            "value": 0.000019881279999999997,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution/test-environment",
+            "value": 0.000019881279999999997,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-2",
+            "value": 2.663881251209998,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-gather-signatures",
+            "value": 0.00540034017,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting",
+            "value": 0.000019212239999999995,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-3",
+            "value": 2.629174764089998,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-0",
+            "value": 2.6491711864600007,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-1",
+            "value": 2.611244898469999,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-db",
+            "value": 2.390760239170006,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 4.540694516642914,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting/test-environment",
+            "value": 0.000019212239999999995,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel",
+            "value": 13.726112387449945,
             "unit": "seconds"
           }
         ]
