@@ -414,6 +414,7 @@ where
 						res.target_header,
 						res.target_body,
 						res.target_justifications,
+						res.target_additional_data,
 						false,
 						self.peer_best_blocks
 							.iter()

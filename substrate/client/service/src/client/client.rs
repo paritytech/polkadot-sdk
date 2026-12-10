@@ -2082,6 +2082,13 @@ where
 	fn requires_full_sync(&self) -> bool {
 		self.backend.requires_full_sync()
 	}
+
+	fn block_additional_data(
+		&self,
+		hash: Block::Hash,
+	) -> sp_blockchain::Result<Option<AdditionalData>> {
+		self.backend.blockchain().block_additional_data(hash)
+	}
 }
 
 impl<B, E, Block, RA> backend::AuxStore for Client<B, E, Block, RA>

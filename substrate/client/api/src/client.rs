@@ -170,6 +170,14 @@ pub trait BlockBackend<Block: BlockT> {
 
 	/// Tells whether the current client configuration requires full-sync mode.
 	fn requires_full_sync(&self) -> bool;
+
+	/// Get the additional data stored for the block with the given hash, if any.
+	fn block_additional_data(
+		&self,
+		_hash: Block::Hash,
+	) -> sp_blockchain::Result<Option<sp_additional_data::AdditionalData>> {
+		Ok(None)
+	}
 }
 
 /// Provide a list of potential uncle headers for a given block.

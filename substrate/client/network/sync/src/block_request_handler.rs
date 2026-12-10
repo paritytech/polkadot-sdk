@@ -53,6 +53,7 @@ use sp_runtime::{
 use std::{
 	cmp::min,
 	hash::{Hash, Hasher},
+	marker::PhantomData,
 	sync::Arc,
 	time::{Duration, Instant},
 };
@@ -89,9 +90,32 @@ pub fn generate_protocol_config<
 	fork_id: Option<&str>,
 	inbound_queue: async_channel::Sender<IncomingRequest>,
 ) -> N::RequestResponseProtocolConfig {
+	generate_versioned_protocol_config::<_, B, N>(
+		genesis_hash,
+		fork_id,
+		2,
+		vec![generate_legacy_protocol_name(protocol_id).into()],
+		inbound_queue,
+	)
+}
+
+/// Generates a `RequestResponseProtocolConfig` for the given block request protocol version.
+///
+/// All versions share the same size and time limits.
+fn generate_versioned_protocol_config<
+	Hash: AsRef<[u8]>,
+	B: BlockT,
+	N: NetworkBackend<B, <B as BlockT>::Hash>,
+>(
+	genesis_hash: Hash,
+	fork_id: Option<&str>,
+	version: u32,
+	fallback_names: Vec<ProtocolName>,
+	inbound_queue: async_channel::Sender<IncomingRequest>,
+) -> N::RequestResponseProtocolConfig {
 	N::request_response_config(
-		generate_protocol_name(genesis_hash, fork_id).into(),
-		std::iter::once(generate_legacy_protocol_name(protocol_id).into()).collect(),
+		generate_versioned_protocol_name(genesis_hash, fork_id, version).into(),
+		fallback_names,
 		1024 * 1024,
 		MAX_RESPONSE_SIZE,
 		Duration::from_secs(20),
@@ -99,13 +123,17 @@ pub fn generate_protocol_config<
 	)
 }
 
-/// Generate the block protocol name from the genesis hash and fork id.
-fn generate_protocol_name<Hash: AsRef<[u8]>>(genesis_hash: Hash, fork_id: Option<&str>) -> String {
+/// Generate the block protocol name of the given version from the genesis hash and fork id.
+fn generate_versioned_protocol_name<Hash: AsRef<[u8]>>(
+	genesis_hash: Hash,
+	fork_id: Option<&str>,
+	version: u32,
+) -> String {
 	let genesis_hash = genesis_hash.as_ref();
 	if let Some(fork_id) = fork_id {
-		format!("/{}/{}/sync/2", array_bytes::bytes2hex("", genesis_hash), fork_id)
+		format!("/{}/{}/sync/{version}", array_bytes::bytes2hex("", genesis_hash), fork_id)
 	} else {
-		format!("/{}/sync/2", array_bytes::bytes2hex("", genesis_hash))
+		format!("/{}/sync/{version}", array_bytes::bytes2hex("", genesis_hash))
 	}
 }
 
@@ -164,7 +192,9 @@ where
 	B: BlockT,
 	Client: HeaderBackend<B> + BlockBackend<B> + Send + Sync + 'static,
 {
-	/// Create a new [`BlockRequestHandler`].
+	/// Create a new [`BlockRequestHandler`] with the default options.
+	///
+	/// Use [`BlockRequestHandler::builder`] to change the options.
 	pub fn new<N: NetworkBackend<B, <B as BlockT>::Hash>>(
 		network: NetworkServiceHandle,
 		protocol_id: &ProtocolId,
@@ -172,32 +202,79 @@ where
 		client: Arc<Client>,
 		num_peer_hint: usize,
 	) -> BlockRelayParams<B, N> {
+		Self::builder(network, protocol_id, fork_id, client, num_peer_hint).build()
+	}
+
+	/// Start building a [`BlockRequestHandler`] with the default options.
+	pub fn builder<'a>(
+		network: NetworkServiceHandle,
+		protocol_id: &'a ProtocolId,
+		fork_id: Option<&'a str>,
+		client: Arc<Client>,
+		num_peer_hint: usize,
+	) -> BlockRequestHandlerBuilder<'a, B, Client> {
+		BlockRequestHandlerBuilder {
+			network,
+			protocol_id,
+			fork_id,
+			client,
+			num_peer_hint,
+			sync_additional_data: false,
+			_phantom: PhantomData,
+		}
+	}
+
+	fn build<N: NetworkBackend<B, <B as BlockT>::Hash>>(
+		builder: BlockRequestHandlerBuilder<B, Client>,
+	) -> BlockRelayParams<B, N> {
+		let BlockRequestHandlerBuilder {
+			network,
+			protocol_id,
+			fork_id,
+			client,
+			num_peer_hint,
+			sync_additional_data,
+			..
+		} = builder;
+
 		// Reserve enough request slots for one request per peer when we are at the maximum
 		// number of peers.
 		let capacity = std::cmp::max(num_peer_hint, 1);
 		let (tx, request_receiver) = async_channel::bounded(capacity);
 
-		let protocol_config = generate_protocol_config::<_, B, N>(
-			protocol_id,
-			client
-				.block_hash(0u32.into())
-				.ok()
-				.flatten()
-				.expect("Genesis block exists; qed"),
-			fork_id,
-			tx,
-		);
+		let genesis_hash = client
+			.block_hash(0u32.into())
+			.ok()
+			.flatten()
+			.expect("Genesis block exists; qed");
+		let v2_config =
+			generate_protocol_config::<_, B, N>(protocol_id, genesis_hash, fork_id, tx.clone());
+		// A node that syncs additional data requests only on `/sync/3`. It still serves `/sync/2`
+		// for clients that do not know `/sync/3`, such as light clients.
+		let (downloader, request_response_configs) = if sync_additional_data {
+			// Requests on `/sync/3` may carry the additional-data bit, which `/sync/2` peers
+			// reject, so `/sync/3` has no fallback names.
+			let v3_config = generate_versioned_protocol_config::<_, B, N>(
+				genesis_hash,
+				fork_id,
+				3,
+				Vec::new(),
+				tx,
+			);
+			let v3_name = v3_config.protocol_name().clone();
+			(FullBlockDownloader::new(v3_name, network, true), vec![v3_config, v2_config])
+		} else {
+			let v2_name = v2_config.protocol_name().clone();
+			(FullBlockDownloader::new(v2_name, network, false), vec![v2_config])
+		};
 
 		let capacity = ByLength::new(num_peer_hint.max(1) as u32 * 2);
 		let seen_requests = LruMap::new(capacity);
 
 		BlockRelayParams {
 			server: Box::new(Self { client, request_receiver, seen_requests }),
-			downloader: Arc::new(FullBlockDownloader::new(
-				protocol_config.protocol_name().clone(),
-				network,
-			)),
-			request_response_config: protocol_config,
+			downloader: Arc::new(downloader),
+			request_response_configs,
 		}
 	}
 
@@ -358,6 +435,7 @@ where
 		let get_header = attributes.contains(BlockAttributes::HEADER);
 		let get_body = attributes.contains(BlockAttributes::BODY);
 		let get_justification = attributes.contains(BlockAttributes::JUSTIFICATION);
+		let get_additional_data = attributes.contains(BlockAttributes::ADDITIONAL_DATA);
 
 		let mut blocks = Vec::new();
 
@@ -418,6 +496,15 @@ where
 				Vec::new()
 			};
 
+			let additional_data = if get_additional_data {
+				self.client
+					.block_additional_data(hash)?
+					.map(|data| data.encode())
+					.unwrap_or_default()
+			} else {
+				Vec::new()
+			};
+
 			let block_data = crate::schema::v1::BlockData {
 				hash: hash.encode(),
 				header: if get_header { header.encode() } else { Vec::new() },
@@ -427,6 +514,7 @@ where
 				justification,
 				is_empty_justification,
 				justifications,
+				additional_data,
 			};
 
 			let new_total_size = total_size + block_data.encoded_len();
@@ -496,16 +584,58 @@ enum HandleRequestError {
 	SendResponse,
 }
 
+/// Builder for a [`BlockRequestHandler`] and its [`FullBlockDownloader`].
+///
+/// Create it with [`BlockRequestHandler::builder`].
+pub struct BlockRequestHandlerBuilder<'a, B: BlockT, Client> {
+	network: NetworkServiceHandle,
+	protocol_id: &'a ProtocolId,
+	fork_id: Option<&'a str>,
+	client: Arc<Client>,
+	num_peer_hint: usize,
+	sync_additional_data: bool,
+	_phantom: PhantomData<B>,
+}
+
+impl<'a, B, Client> BlockRequestHandlerBuilder<'a, B, Client>
+where
+	B: BlockT,
+	Client: HeaderBackend<B> + BlockBackend<B> + Send + Sync + 'static,
+{
+	/// Sync block additional data over `/sync/3`. Off by default.
+	///
+	/// When on, the node registers `/sync/3` next to `/sync/2` and serves additional data on it.
+	/// It requests blocks only on `/sync/3`, so it cannot sync from peers without `/sync/3`.
+	/// When off, the node uses only `/sync/2` and cannot import blocks that commit to additional
+	/// data.
+	pub fn sync_additional_data(mut self, enable: bool) -> Self {
+		self.sync_additional_data = enable;
+		self
+	}
+
+	/// Build the handler, its downloader and the protocol configs to register.
+	pub fn build<N: NetworkBackend<B, <B as BlockT>::Hash>>(self) -> BlockRelayParams<B, N> {
+		BlockRequestHandler::build(self)
+	}
+}
+
 /// The full block downloader implementation of [`BlockDownloader].
 #[derive(Debug)]
 pub struct FullBlockDownloader {
+	/// `/sync/3` when syncing additional data, `/sync/2` otherwise.
 	protocol_name: ProtocolName,
 	network: NetworkServiceHandle,
+	/// Whether requests may ask for additional data. Only `/sync/3` peers accept the bit.
+	sync_additional_data: bool,
 }
 
 impl FullBlockDownloader {
-	fn new(protocol_name: ProtocolName, network: NetworkServiceHandle) -> Self {
-		Self { protocol_name, network }
+	fn new(
+		protocol_name: ProtocolName,
+		network: NetworkServiceHandle,
+		sync_additional_data: bool,
+	) -> Self {
+		Self { protocol_name, network, sync_additional_data }
 	}
 
 	/// Extracts the blocks from the response schema.
@@ -558,6 +688,13 @@ impl FullBlockDownloader {
 					} else {
 						None
 					},
+					additional_data: if request.fields.contains(BlockAttributes::ADDITIONAL_DATA) &&
+						!block_data.additional_data.is_empty()
+					{
+						Some(DecodeAll::decode_all(&mut block_data.additional_data.as_ref())?)
+					} else {
+						None
+					},
 				})
 			})
 			.collect::<Result<_, _>>()
@@ -576,9 +713,16 @@ impl<B: BlockT> BlockDownloader<B> for FullBlockDownloader {
 		who: PeerId,
 		request: BlockRequest<B>,
 	) -> Result<Result<(Vec<u8>, ProtocolName), RequestFailure>, oneshot::Canceled> {
+		// A `/sync/2` peer rejects the additional-data bit.
+		let fields = if self.sync_additional_data {
+			request.fields
+		} else {
+			request.fields - BlockAttributes::ADDITIONAL_DATA
+		};
+
 		// Build the request protobuf.
 		let bytes = BlockRequestSchema {
-			fields: request.fields.to_be_u32(),
+			fields: fields.to_be_u32(),
 			from_block: match request.from {
 				FromBlock::Hash(h) => Some(FromBlockSchema::Hash(h.encode())),
 				FromBlock::Number(n) => Some(FromBlockSchema::Number(n.encode())),
@@ -618,6 +762,7 @@ impl<B: BlockT> BlockDownloader<B> for FullBlockDownloader {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use crate::service::network::ToServiceCommand;
 	use futures::executor::block_on;
 	use sc_block_builder::BlockBuilderBuilder;
 	use sp_consensus::BlockOrigin;
@@ -743,5 +888,175 @@ mod tests {
 		let decoded = BlockResponseSchema::decode(&response.result.unwrap()[..]).unwrap();
 		assert_eq!(decoded.blocks.len(), 1);
 		assert!(!decoded.blocks[0].header.is_empty());
+	}
+
+	fn additional_data() -> sp_additional_data::AdditionalData {
+		[("test".to_string(), vec![1u8, 2, 3])].into()
+	}
+
+	/// A handler whose block `#1` carries [`additional_data`], committed to by the runtime.
+	fn handler_with_additional_data() -> BlockRequestHandler<Block, TestClient> {
+		use sc_consensus::{BlockImport, BlockImportParams, ForkChoiceStrategy};
+		use substrate_test_runtime_client::runtime::ExtrinsicBuilder;
+
+		let client = Arc::new(TestClientBuilder::new().build());
+		let commitment = sp_additional_data::hash_additional_data(&additional_data()).unwrap();
+		let mut builder = BlockBuilderBuilder::new(&*client)
+			.on_parent_block(client.chain_info().genesis_hash)
+			.with_parent_block_number(0)
+			.build()
+			.unwrap();
+		builder
+			.push(
+				ExtrinsicBuilder::new_deposit_log_digest_item(sp_additional_data::digest_item(
+					commitment,
+				))
+				.build(),
+			)
+			.unwrap();
+		let (header, body) = builder.build().unwrap().block.deconstruct();
+
+		let mut import = BlockImportParams::new(BlockOrigin::Own, header);
+		import.body = Some(body);
+		import.additional_data = Some(additional_data());
+		import.fork_choice = Some(ForkChoiceStrategy::LongestChain);
+		block_on(client.import_block(import)).unwrap();
+
+		let (_tx, request_receiver) = async_channel::bounded(1);
+		BlockRequestHandler {
+			client,
+			request_receiver,
+			seen_requests: LruMap::new(ByLength::new(16)),
+		}
+	}
+
+	fn served_additional_data(
+		handler: &mut BlockRequestHandler<Block, TestClient>,
+		attributes: BlockAttributes,
+	) -> Vec<u8> {
+		let response = send_request(handler, &PeerId::random(), attributes);
+		let response = BlockResponseSchema::decode(&response.result.unwrap()[..]).unwrap();
+		assert_eq!(response.blocks.len(), 1);
+		response.blocks[0].additional_data.clone()
+	}
+
+	#[test]
+	fn additional_data_is_served_only_when_requested() {
+		let mut handler = handler_with_additional_data();
+		let attributes = BlockAttributes::HEADER | BlockAttributes::BODY;
+
+		assert_eq!(
+			served_additional_data(&mut handler, attributes | BlockAttributes::ADDITIONAL_DATA),
+			additional_data().encode(),
+		);
+		assert!(served_additional_data(&mut handler, attributes).is_empty());
+	}
+
+	#[test]
+	fn block_without_additional_data_serves_an_empty_field() {
+		let mut handler = test_handler();
+		let attributes =
+			BlockAttributes::HEADER | BlockAttributes::BODY | BlockAttributes::ADDITIONAL_DATA;
+
+		assert!(served_additional_data(&mut handler, attributes).is_empty());
+	}
+
+	/// The names of the block request protocols that the handler registers.
+	fn registered_protocols(sync_additional_data: bool) -> Vec<String> {
+		type Net = sc_network::NetworkWorker<Block, <Block as BlockT>::Hash>;
+		let (tx, _rx) = sc_utils::mpsc::tracing_unbounded("test", 16);
+		let client = Arc::new(TestClientBuilder::new().build());
+		BlockRequestHandler::builder(
+			NetworkServiceHandle::new(tx),
+			&ProtocolId::from("test"),
+			None,
+			client,
+			1,
+		)
+		.sync_additional_data(sync_additional_data)
+		.build::<Net>()
+		.request_response_configs
+		.iter()
+		.map(|config| config.protocol_name().split('/').last().unwrap_or_default().to_string())
+		.collect()
+	}
+
+	#[test]
+	fn sync_v3_is_registered_only_when_syncing_additional_data() {
+		assert_eq!(registered_protocols(false), ["2"]);
+		assert_eq!(registered_protocols(true), ["3", "2"]);
+	}
+
+	fn block_request(fields: BlockAttributes) -> BlockRequest<Block> {
+		BlockRequest::<Block> {
+			id: 0,
+			fields,
+			from: FromBlock::Number(1),
+			direction: sc_network_common::sync::message::Direction::Ascending,
+			max: Some(1),
+		}
+	}
+
+	/// Start a download of `fields` with a downloader that does or does not sync additional data.
+	///
+	/// Returns the protocol and the fields of the request it sends.
+	fn sent_request(sync_additional_data: bool, fields: BlockAttributes) -> (ProtocolName, u32) {
+		let (tx, mut rx) = sc_utils::mpsc::tracing_unbounded("test", 16);
+		let protocol = if sync_additional_data { "/sync/3" } else { "/sync/2" };
+		let downloader = FullBlockDownloader::new(
+			protocol.into(),
+			NetworkServiceHandle::new(tx),
+			sync_additional_data,
+		);
+		let download = BlockDownloader::<Block>::download_blocks(
+			&downloader,
+			PeerId::random(),
+			block_request(fields),
+		);
+		let mut download = Box::pin(download);
+		assert!(futures::FutureExt::now_or_never(download.as_mut()).is_none());
+
+		let Some(ToServiceCommand::StartRequest(_, protocol, request, _, _)) = block_on(rx.next())
+		else {
+			panic!("expected a request");
+		};
+		(protocol, BlockRequestSchema::decode(&request[..]).unwrap().fields)
+	}
+
+	#[test]
+	fn additional_data_is_requested_only_on_sync_v3() {
+		let fields =
+			BlockAttributes::HEADER | BlockAttributes::BODY | BlockAttributes::ADDITIONAL_DATA;
+		let without = (BlockAttributes::HEADER | BlockAttributes::BODY).to_be_u32();
+		assert_eq!(sent_request(true, fields), ("/sync/3".into(), fields.to_be_u32()));
+		assert_eq!(sent_request(false, fields), ("/sync/2".into(), without));
+	}
+
+	#[test]
+	fn empty_additional_data_decodes_to_none() {
+		let (tx, _rx) = sc_utils::mpsc::tracing_unbounded("test", 16);
+		let downloader =
+			FullBlockDownloader::new("/sync/3".into(), NetworkServiceHandle::new(tx), true);
+		let fields = BlockAttributes::HEADER | BlockAttributes::ADDITIONAL_DATA;
+		let block = |additional_data: Vec<u8>| crate::schema::v1::BlockData {
+			hash: <Block as BlockT>::Hash::default().encode(),
+			additional_data,
+			..Default::default()
+		};
+		let decode = |fields, additional_data| {
+			let response = BlockResponseSchema { blocks: vec![block(additional_data)] };
+			BlockDownloader::<Block>::block_response_into_blocks(
+				&downloader,
+				&block_request(fields),
+				response.encode_to_vec(),
+			)
+			.unwrap()
+			.remove(0)
+			.additional_data
+		};
+
+		assert_eq!(decode(fields, Vec::new()), None);
+		assert_eq!(decode(fields, additional_data().encode()), Some(additional_data()));
+		assert_eq!(decode(BlockAttributes::HEADER, additional_data().encode()), None);
 	}
 }

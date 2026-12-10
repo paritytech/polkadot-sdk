@@ -27,6 +27,7 @@ use log::debug;
 use sc_client_api::{CompactProof, KeyValueStates, ProofProvider};
 use sc_consensus::ImportedState;
 use smallvec::SmallVec;
+use sp_additional_data::AdditionalData;
 use sp_core::storage::well_known_keys;
 use sp_runtime::{
 	traits::{Block as BlockT, Header, NumberFor},
@@ -82,7 +83,14 @@ pub struct StateSyncProgress {
 /// Import state chunk result.
 pub enum ImportResult<B: BlockT> {
 	/// State is complete and ready for import.
-	Import(B::Hash, B::Header, ImportedState<B>, Option<Vec<B::Extrinsic>>, Option<Justifications>),
+	Import(
+		B::Hash,
+		B::Header,
+		ImportedState<B>,
+		Option<Vec<B::Extrinsic>>,
+		Option<Justifications>,
+		Option<AdditionalData>,
+	),
 	/// Continue downloading.
 	Continue,
 	/// Bad state chunk.
@@ -94,6 +102,7 @@ struct StateSyncMetadata<B: BlockT> {
 	target_header: B::Header,
 	target_body: Option<Vec<B::Extrinsic>>,
 	target_justifications: Option<Justifications>,
+	target_additional_data: Option<AdditionalData>,
 	complete: bool,
 	imported_bytes: u64,
 	skip_proof: bool,
@@ -156,6 +165,7 @@ where
 		target_header: B::Header,
 		target_body: Option<Vec<B::Extrinsic>>,
 		target_justifications: Option<Justifications>,
+		target_additional_data: Option<AdditionalData>,
 		skip_proof: bool,
 	) -> Self {
 		Self {
@@ -165,6 +175,7 @@ where
 				target_header,
 				target_body,
 				target_justifications,
+				target_additional_data,
 				complete: false,
 				imported_bytes: 0,
 				skip_proof,
@@ -311,6 +322,7 @@ where
 				ImportedState { block: target_hash, state: std::mem::take(&mut self.state).into() },
 				self.metadata.target_body.clone(),
 				self.metadata.target_justifications.clone(),
+				self.metadata.target_additional_data.clone(),
 			)
 		} else {
 			ImportResult::Continue

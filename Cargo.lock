@@ -22652,6 +22652,7 @@ version = "0.33.0"
 dependencies = [
  "bitflags 1.3.2",
  "parity-scale-codec",
+ "sp-additional-data",
  "sp-runtime 31.0.1",
 ]
 
@@ -22771,6 +22772,7 @@ dependencies = [
  "sc-utils 14.0.0",
  "schnellru",
  "smallvec",
+ "sp-additional-data",
  "sp-arithmetic 23.0.0",
  "sp-blockchain 28.0.0",
  "sp-consensus 0.32.0",
@@ -22807,6 +22809,7 @@ dependencies = [
  "sc-network-types 0.10.0",
  "sc-service",
  "sc-utils 14.0.0",
+ "sp-additional-data",
  "sp-blockchain 28.0.0",
  "sp-consensus 0.32.0",
  "sp-core 28.0.0",

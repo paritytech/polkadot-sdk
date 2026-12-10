@@ -68,6 +68,8 @@ message BlockData {
 	// Removed field, reserved to stay wire-compatible.
 	reserved 9;
 	reserved "indexed_body";
+	// SCALE-encoded additional data if requested. Empty if absent.
+	bytes additional_data = 10; // optional
 }
 
 // Request storage data from a peer.

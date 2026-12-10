@@ -287,6 +287,7 @@ fn create_block_response(blocks: Vec<Block>) -> BlockResponse<Block> {
 				message_queue: None,
 				justification: None,
 				justifications: None,
+				additional_data: None,
 			})
 			.collect(),
 	}
@@ -1397,7 +1398,10 @@ fn sync_gap_filled_regardless_of_blocks_origin() {
 fn gap_sync_body_request_depends_on_policy() {
 	sp_tracing::try_init_simple();
 
-	let bodies = BlockAttributes::HEADER | BlockAttributes::BODY | BlockAttributes::JUSTIFICATION;
+	let bodies = BlockAttributes::HEADER |
+		BlockAttributes::BODY |
+		BlockAttributes::JUSTIFICATION |
+		BlockAttributes::ADDITIONAL_DATA;
 	let headers_only = BlockAttributes::HEADER | BlockAttributes::JUSTIFICATION;
 
 	// Blocks #1..=#10 exist, #10 is finalized (unless the case exercises lagging
@@ -1631,6 +1635,7 @@ fn gap_sync_pauses_above_body_cutoff_while_major_syncing() {
 			message_queue: None,
 			justification: None,
 			justifications: None,
+			additional_data: None,
 		}],
 	};
 	sync.on_block_data(&peer_gap, Some(request), response).unwrap();
@@ -2075,8 +2080,10 @@ fn regular_sync_always_requests_bodies_regardless_of_pruning() {
 			let (_peer, request) = &requests[0];
 
 			// Verify exact expected fields for Full mode
-			let expected_fields =
-				BlockAttributes::HEADER | BlockAttributes::BODY | BlockAttributes::JUSTIFICATION;
+			let expected_fields = BlockAttributes::HEADER |
+				BlockAttributes::BODY |
+				BlockAttributes::JUSTIFICATION |
+				BlockAttributes::ADDITIONAL_DATA;
 
 			assert_eq!(
 				request.fields, expected_fields,

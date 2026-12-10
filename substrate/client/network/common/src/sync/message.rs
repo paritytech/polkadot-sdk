@@ -55,6 +55,11 @@ bitflags! {
 		/// Deprecated indexed-body attribute bit. Kept so that requests from older peers
 		/// still decode; the bit is ignored.
 		const DEPRECATED_INDEXED_BODY = 0b00100000;
+		/// Include the block's additional data.
+		///
+		/// Only valid on the `/sync/3` block request protocol. Peers that only know `/sync/2`
+		/// reject requests carrying this bit.
+		const ADDITIONAL_DATA = 0b01000000;
 	}
 }
 
@@ -129,6 +134,7 @@ pub mod generic {
 	use super::{BlockAttributes, BlockState, Direction};
 	use crate::message::RequestId;
 	use codec::{Decode, Encode, Input, Output};
+	use sp_additional_data::AdditionalData;
 	use sp_runtime::{EncodedJustification, Justifications};
 
 	/// Block data sent in the response.
@@ -148,6 +154,8 @@ pub mod generic {
 		pub justification: Option<EncodedJustification>,
 		/// Justifications if requested.
 		pub justifications: Option<Justifications>,
+		/// Additional data if requested and the block has any.
+		pub additional_data: Option<AdditionalData>,
 	}
 
 	/// Request block data from a peer.
@@ -241,5 +249,21 @@ impl<B: BlockT> BlockAnnouncesHandshake<B> {
 		genesis_hash: B::Hash,
 	) -> Self {
 		Self { genesis_hash, roles, best_number, best_hash }
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::BlockAttributes;
+
+	#[test]
+	fn additional_data_attribute_round_trips() {
+		let attributes = BlockAttributes::HEADER | BlockAttributes::ADDITIONAL_DATA;
+		assert_eq!(BlockAttributes::from_be_u32(attributes.to_be_u32()).unwrap(), attributes);
+	}
+
+	#[test]
+	fn unknown_attribute_is_rejected() {
+		assert!(BlockAttributes::from_be_u32(0b1000_0000 << 24).is_err());
 	}
 }

@@ -1486,3 +1486,65 @@ async fn fork_block_announcement_does_not_cause_unknown_parent() {
 	// fork.
 	assert_eq!(net.peer(1).import_error_count(), 0);
 }
+
+fn additional_data() -> sp_additional_data::AdditionalData {
+	[("test".to_string(), vec![1u8, 2, 3])].into()
+}
+
+/// Import on `peer` a block on top of its best block, whose runtime commits to `data`.
+fn import_block_with_additional_data(
+	peer: &mut Peer<(), PeersClient>,
+	data: sp_additional_data::AdditionalData,
+) -> H256 {
+	use substrate_test_runtime_client::runtime::ExtrinsicBuilder;
+
+	let client = peer.client().as_client();
+	let best = client.chain_info().best_hash;
+	let commitment = sp_additional_data::hash_additional_data(&data).unwrap();
+	let mut builder = BlockBuilderBuilder::new(&*client)
+		.on_parent_block(best)
+		.fetch_parent_block_number(&*client)
+		.unwrap()
+		.build()
+		.unwrap();
+	builder
+		.push(
+			ExtrinsicBuilder::new_deposit_log_digest_item(sp_additional_data::digest_item(
+				commitment,
+			))
+			.build(),
+		)
+		.unwrap();
+	let (header, body) = builder.build().unwrap().block.deconstruct();
+	let hash = header.hash();
+	let number = *header.number();
+
+	let mut import = BlockImportParams::new(BlockOrigin::Own, header);
+	import.body = Some(body);
+	import.additional_data = Some(data);
+	import.fork_choice = Some(ForkChoiceStrategy::LongestChain);
+	futures::executor::block_on(BlockImport::import_block(&*client, import)).unwrap();
+	peer.sync_service().new_best_block_imported(hash, number);
+	hash
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn syncs_additional_data() {
+	sp_tracing::try_init_simple();
+	let mut net = TestNet::new(0);
+	for _ in 0..2 {
+		net.add_full_peer_with_config(FullPeerConfig {
+			sync_additional_data: true,
+			..Default::default()
+		});
+	}
+	let with_data = import_block_with_additional_data(net.peer(0), additional_data());
+	let without_data = net.peer(0).push_blocks(2, false);
+	net.run_until_sync().await;
+
+	let synced = net.peer(1).client().as_client();
+	assert_eq!(synced.block_additional_data(with_data).unwrap(), Some(additional_data()));
+	for hash in without_data {
+		assert_eq!(synced.block_additional_data(hash).unwrap(), None);
+	}
+}
