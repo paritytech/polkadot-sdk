@@ -24,7 +24,7 @@ use alloc::{
 
 use bitvec::{field::BitField, prelude::*, slice::BitSlice};
 
-use codec::{Decode, DecodeWithMemTracking, Encode};
+use codec::{Decode, DecodeAll, DecodeWithMemTracking, Encode};
 use scale_info::TypeInfo;
 
 use core::{
@@ -2781,9 +2781,10 @@ impl CandidateUMPSignals {
 
 	fn try_decode_signal(
 		&mut self,
-		buffer: &mut impl codec::Input,
+		buffer: &mut &[u8],
 	) -> Result<(), CommittedCandidateReceiptError> {
-		match UMPSignal::decode(buffer)
+		// Trailing data is not allowed.
+		match UMPSignal::decode_all(buffer)
 			.map_err(|_| CommittedCandidateReceiptError::UmpSignalDecode)?
 		{
 			UMPSignal::ApprovedPeer(approved_peer_id) if self.approved_peer.is_none() => {
