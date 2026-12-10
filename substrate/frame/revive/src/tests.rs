@@ -19,11 +19,14 @@ mod block_hash;
 mod deposit_payment;
 mod eip7702;
 mod eth_estimate_gas;
+mod migration_pause;
 mod pallet_dummy;
 mod precompiles;
+pub use precompiles::{INoInfo, IWithInfo, NoInfo, WithInfo};
 mod pvm;
 mod sol;
 mod stipends;
+mod storage_layout;
 
 use std::collections::HashMap;
 
@@ -31,6 +34,7 @@ use crate::{
 	self as pallet_revive, AccountId32Mapper, AddressMapper, BalanceOf, BalanceWithDust, Call,
 	CodeInfoOf, Config, DelegateInfo, ExecOrigin as Origin, ExecReturnValue, GenesisConfig,
 	OriginFor, Pallet, PristineCode,
+	access_list::AccessListMetrics,
 	deposit_payment::PGasDeposit,
 	evm::{
 		fees::{BlockRatioFee, Info as FeeInfo},
@@ -59,6 +63,19 @@ use sp_runtime::{
 	generic::Header,
 	traits::{BlakeTwo256, Convert, IdentityLookup, One},
 };
+
+parameter_types! {
+	/// Access-list metrics of the last call.
+	pub static LastAccessListMetrics: Option<AccessListMetrics> = None;
+}
+
+/// The access-list metrics `operation` recorded.
+pub fn access_list_metrics_of(operation: impl FnOnce()) -> AccessListMetrics {
+	LastAccessListMetrics::take();
+	operation();
+	LastAccessListMetrics::take()
+		.expect("the operation under test ran a first frame and recorded metrics")
+}
 
 pub type Address = MultiAddress<AccountId32, u32>;
 pub type Block = sp_runtime::generic::Block<Header<u64, BlakeTwo256>, UncheckedExtrinsic>;
@@ -153,7 +170,7 @@ macro_rules! assert_refcount {
 pub mod test_utils {
 	use super::{
 		BalanceWithDust, CodeHashLockupDepositPercent, Contracts, DepositPerByte, DepositPerItem,
-		RuntimeEvent, RuntimeOrigin, System, Test,
+		RuntimeEvent, RuntimeOrigin, System, Test, U256,
 	};
 	use crate::{
 		AccountInfo, AccountInfoOf, BalanceOf, CodeInfo, CodeInfoOf, Config, ContractInfo, Pallet,
@@ -177,6 +194,21 @@ pub mod test_utils {
 	}
 	pub fn set_balance(who: &AccountIdOf<Test>, amount: u128) {
 		let _ = <Test as Config>::Currency::set_balance(who, amount);
+	}
+	/// Fund the pallet account. It pays the existential deposit of the accounts that calls by
+	/// `Origin::Root` send value to, since Root has no account.
+	pub fn fund_pallet_account() {
+		set_balance(&Pallet::<Test>::account_id(), 1_000_000_000);
+	}
+	/// The EVM value of `value` in the native currency plus `dust`.
+	pub fn evm_value(value: u128, dust: u32) -> U256 {
+		Contracts::convert_native_to_evm(BalanceWithDust::new_unchecked::<Test>(value, dust))
+	}
+	/// Decode a contract return value into an error string.
+	pub fn decode_error(output: &[u8]) -> String {
+		use alloy_core::sol_types::SolError;
+		alloy_core::sol! { error Error(string); }
+		Error::abi_decode_validate(output).unwrap().0
 	}
 	pub fn get_balance(who: &AccountIdOf<Test>) -> u128 {
 		<Test as Config>::Currency::free_balance(who)
@@ -207,7 +239,8 @@ pub mod test_utils {
 		let deposit = DepositPerByte::get()
 			.saturating_mul(info_size)
 			.saturating_add(DepositPerItem::get())
-			.saturating_add(code_deposit);
+			.saturating_add(code_deposit)
+			.saturating_add(ContractInfo::<Test>::account_deposit());
 		let immutable_size = contract_info.immutable_data_len() as u128;
 		if immutable_size > 0 {
 			let immutable_deposit = DepositPerByte::get()
@@ -259,14 +292,6 @@ pub mod test_utils {
 	/// Returns the error of the first Ethereum transaction that failed, if any.
 	pub fn eth_extrinsic_revert() -> Option<DispatchError> {
 		System::events().into_iter().find_map(|record| match record.event {
-			// Benchmark builds emit this event for successful transactions too, so it is not a
-			// failure.
-			#[cfg(feature = "runtime-benchmarks")]
-			RuntimeEvent::Contracts(crate::Event::EthExtrinsicRevert { dispatch_error })
-				if dispatch_error == crate::Error::<Test>::BenchmarkingError.into() =>
-			{
-				None
-			},
 			RuntimeEvent::Contracts(crate::Event::EthExtrinsicRevert { dispatch_error }) => {
 				Some(dispatch_error)
 			},
@@ -381,6 +406,20 @@ impl frame_system::Config for Test {
 	type AccountData = pallet_balances::AccountData<u128>;
 	type OnNewAccount = crate::AutoMapper<Test>;
 	type OnKilledAccount = crate::AutoMapper<Test>;
+	type MultiBlockMigrator = OngoingMigration;
+}
+
+/// Reports a multi-block migration as running while [`MigrationOngoing`] is set.
+pub struct OngoingMigration;
+
+impl frame_support::migrations::MultiStepMigrator for OngoingMigration {
+	fn ongoing() -> bool {
+		MigrationOngoing::get()
+	}
+
+	fn step() -> Weight {
+		Weight::zero()
+	}
 }
 
 #[derive_impl(pallet_balances::config_preludes::TestDefaultConfig)]
@@ -489,6 +528,7 @@ parameter_types! {
 	pub const DepositPerItem: BalanceOf<Test> = 2;
 	pub const CodeHashLockupDepositPercent: Perbill = Perbill::from_percent(30);
 	pub static ChainId: u64 = 448;
+	pub static GasScale: u32 = crate::config_preludes::GasScale::get();
 }
 
 impl Convert<Weight, BalanceOf<Self>> for Test {
@@ -532,6 +572,7 @@ parameter_types! {
 	pub static AutoMapFlag: bool = false;
 	pub static MaxOutsideFrameLogsFlag: u32 = 1024;
 	pub static MirrorAssetTransfers: bool = false;
+	pub static MigrationOngoing: bool = false;
 }
 
 impl FindAuthor<<Test as frame_system::Config>::AccountId> for Test {
@@ -557,6 +598,7 @@ impl Config for Test {
 	type InstantiateOrigin = EnsureAccount<Self, InstantiateAccount>;
 	type CodeHashLockupDepositPercent = CodeHashLockupDepositPercent;
 	type ChainId = ChainId;
+	type GasScale = GasScale;
 	type FindAuthor = Test;
 	type Precompiles = (precompiles::WithInfo<Self>, precompiles::NoInfo<Self>);
 	type FeeInfo = FeeInfo<Address, Signature, EthExtraImpl>;
@@ -656,6 +698,7 @@ impl ExtBuilder {
 		// the thread.
 		MaxOutsideFrameLogsFlag::set(1024);
 		MirrorAssetTransfers::set(false);
+		MigrationOngoing::set(false);
 	}
 	pub fn with_genesis_state_overrides(mut self, storage: Storage) -> Self {
 		self.genesis_state_overrides = Some(storage);
@@ -775,6 +818,8 @@ impl<T: crate::pallet::Config> MockHandler<T> for MockHandlerImpl<T> {
 	}
 }
 
+/// The genesis config places an EOA and two contracts, one of them listed twice. Every contract
+/// account takes the references of the pallet once, and every contract answers a call.
 #[test]
 fn ext_builder_with_genesis_config_works() {
 	let pvm_contract = Account {
@@ -809,7 +854,12 @@ fn ext_builder_with_genesis_config_works() {
 
 	let config = GenesisConfig::<Test> {
 		mapped_accounts: vec![EVE],
-		accounts: vec![eoa.clone(), pvm_contract.clone(), evm_contract.clone()],
+		accounts: vec![
+			eoa.clone(),
+			pvm_contract.clone(),
+			evm_contract.clone(),
+			pvm_contract.clone(),
+		],
 		..Default::default()
 	};
 
@@ -829,9 +879,13 @@ fn ext_builder_with_genesis_config_works() {
 			let contract_data = contract.contract_data.unwrap();
 			let contract_info = test_utils::get_contract(&contract.address);
 
-			assert!(System::account_exists(&<Test as Config>::AddressMapper::to_account_id(
-				&contract.address
-			)));
+			let account = <Test as Config>::AddressMapper::to_account_id(&contract.address);
+			assert!(System::account_exists(&account));
+			assert_eq!(
+				(System::providers(&account), System::consumers(&account)),
+				(2, 1),
+				"the balance and the pallet provide, the pallet consumes, once per address",
+			);
 
 			assert_eq!(
 				PristineCode::<Test>::get(&contract_info.code_hash).unwrap(),

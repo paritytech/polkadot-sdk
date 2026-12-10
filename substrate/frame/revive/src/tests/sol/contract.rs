@@ -98,6 +98,73 @@ fn staticcall_works(caller_type: FixtureType, callee_type: FixtureType) {
 	});
 }
 
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn modexp_with_empty_modulus_is_charged(caller_type: FixtureType) {
+	use crate::{
+		evm::CallTracer,
+		metering::{SignedGas, Token},
+		tracing::trace,
+		vm::RuntimeCosts,
+	};
+
+	let (caller_code, _) = compile_module_with_type("Caller", caller_type).unwrap();
+	let modexp = H160::from_low_u64_be(5);
+
+	// 32 byte base and exponent with an empty modulus. EIP-2565 prices a zero exponent at 200
+	// gas and an all-0xff one at 1360.
+	let input = |exp_byte: u8| {
+		let mut input = vec![0u8; 96];
+		input[31] = 32;
+		input[63] = 32;
+		input.extend([0xff; 32]);
+		input.extend([exp_byte; 32]);
+		input
+	};
+	let to_eth_gas = |gas: u64| {
+		let fee = <Test as Config>::FeeInfo::weight_to_fee_average(&Token::<Test>::weight(
+			&RuntimeCosts::Modexp(gas),
+		));
+		SignedGas::<Test>::from_weight_fee(fee).to_ethereum_gas().unwrap() as u64
+	};
+
+	ExtBuilder::default().build().execute_with(|| {
+		let _ = <Test as Config>::Currency::set_balance(&ALICE, 100_000_000_000);
+
+		let Contract { addr: caller_addr, .. } =
+			builder::bare_instantiate(Code::Upload(caller_code)).build_and_unwrap_contract();
+
+		let static_call = |data: Vec<u8>, gas: u64| {
+			let mut tracer = CallTracer::new(Default::default());
+			let result = trace(&mut tracer, || {
+				builder::bare_call(caller_addr)
+					.data(
+						Caller::staticCallCall {
+							_callee: modexp.0.into(),
+							_data: data.into(),
+							_gas: gas,
+						}
+						.abi_encode(),
+					)
+					.build_and_unwrap_result()
+			});
+			let result = Caller::staticCallCall::abi_decode_returns(&result.data).unwrap();
+			(result, tracer.collect_trace().unwrap().calls[0].gas_used)
+		};
+
+		for (exp_byte, gas) in [(0x00, 200), (0xff, 1360)] {
+			let (result, gas_used) = static_call(input(exp_byte), u64::MAX);
+			assert!(result.success);
+			assert!(result.output.is_empty());
+			assert_eq!(gas_used, to_eth_gas(gas));
+		}
+
+		// Enough for the 200 gas input but not for the 1360 gas one.
+		assert!(static_call(input(0x00), 10_000_000).0.success);
+		assert!(!static_call(input(0xff), 10_000_000).0.success);
+	});
+}
+
 #[test_case(FixtureType::Solc,   FixtureType::Solc;   "solc->solc")]
 #[test_case(FixtureType::Solc,   FixtureType::Resolc; "solc->resolc")]
 #[test_case(FixtureType::Resolc, FixtureType::Solc;   "resolc->solc")]
@@ -943,7 +1010,10 @@ fn root_call_can_create_and_terminate_in_next_block(
 		AccountInfo, HoldReason, Pallet,
 		address::AddressMapper,
 		test_utils::DJANGO_ADDR,
-		tests::{System, initialize_block, test_utils::get_balance_on_hold},
+		tests::{
+			System, initialize_block,
+			test_utils::{fund_pallet_account, get_balance_on_hold},
+		},
 	};
 	use alloy_core::primitives::Address;
 	use pallet_revive_fixtures::{
@@ -970,6 +1040,8 @@ fn root_call_can_create_and_terminate_in_next_block(
 			builder::bare_instantiate(Code::Upload(code)).build_and_unwrap_contract();
 		let _ = <Test as Config>::Currency::set_balance(&account_id, 100_000_000_000_000);
 
+		fund_pallet_account();
+
 		// Snapshot balances/holds the two Root calls must not touch.
 		let storage_hold = HoldReason::StorageDepositReserve.into();
 		let upload_hold = HoldReason::CodeUploadDepositReserve.into();
@@ -977,6 +1049,8 @@ fn root_call_can_create_and_terminate_in_next_block(
 		let deployer_storage_hold_before = get_balance_on_hold(&storage_hold, &account_id);
 		let deployer_free_before = <<Test as Config>::Currency as Inspect<_>>::balance(&account_id);
 		let pallet_upload_hold_before = get_balance_on_hold(&upload_hold, &pallet_account);
+		let pallet_free_before =
+			<<Test as Config>::Currency as Inspect<_>>::balance(&pallet_account);
 
 		// Block 1: Root creates the child via nested CREATE.
 		let create_result = builder::bare_call(addr)
@@ -987,6 +1061,11 @@ fn root_call_can_create_and_terminate_in_next_block(
 		let returned: Address = deployChildCall::abi_decode_returns(&create_result.data).unwrap();
 		let child_addr = H160::from_slice(returned.as_slice());
 		assert!(AccountInfo::<Test>::load_contract(&child_addr).is_some());
+		assert_eq!(
+			<<Test as Config>::Currency as Inspect<_>>::balance(&pallet_account),
+			pallet_free_before,
+			"the creation of the child pays no ED",
+		);
 
 		// Deposits stayed waived across the Root create.
 		let child_id = <Test as crate::Config>::AddressMapper::to_account_id(&child_addr);
@@ -1039,8 +1118,10 @@ fn root_call_can_create_and_terminate_in_next_block(
 #[test_case(FixtureType::Resolc, FixtureType::Resolc; "resolc->resolc")]
 fn root_call_can_create_and_destroy_in_same_tx(caller_type: FixtureType, callee_type: FixtureType) {
 	use crate::{
-		AccountInfo, HoldReason, Pallet, address::AddressMapper, test_utils::DJANGO_ADDR,
-		tests::test_utils::get_balance_on_hold,
+		AccountInfo, HoldReason, Pallet,
+		address::AddressMapper,
+		test_utils::DJANGO_ADDR,
+		tests::test_utils::{fund_pallet_account, get_balance_on_hold},
 	};
 	use alloy_core::primitives::Address;
 	use pallet_revive_fixtures::NestedDeployer::{NestedDeployerCalls, deployAndDestroyChildCall};
@@ -1064,12 +1145,16 @@ fn root_call_can_create_and_destroy_in_same_tx(caller_type: FixtureType, callee_
 			builder::bare_instantiate(Code::Upload(code)).build_and_unwrap_contract();
 		let _ = <Test as Config>::Currency::set_balance(&account_id, 100_000_000_000_000);
 
+		fund_pallet_account();
+
 		let storage_hold = HoldReason::StorageDepositReserve.into();
 		let upload_hold = HoldReason::CodeUploadDepositReserve.into();
 		let pallet_account = Pallet::<Test>::account_id();
 		let deployer_storage_hold_before = get_balance_on_hold(&storage_hold, &account_id);
 		let deployer_free_before = <<Test as Config>::Currency as Inspect<_>>::balance(&account_id);
 		let pallet_upload_hold_before = get_balance_on_hold(&upload_hold, &pallet_account);
+		let pallet_free_before =
+			<<Test as Config>::Currency as Inspect<_>>::balance(&pallet_account);
 
 		let result = builder::bare_call(addr)
 			.origin(RuntimeOrigin::root())
@@ -1100,6 +1185,11 @@ fn root_call_can_create_and_destroy_in_same_tx(caller_type: FixtureType, callee_
 		assert_eq!(
 			<<Test as Config>::Currency as Inspect<_>>::balance(&account_id),
 			deployer_free_before,
+		);
+		assert_eq!(
+			<<Test as Config>::Currency as Inspect<_>>::balance(&pallet_account),
+			pallet_free_before,
+			"the creation and deletion of the child pay no ED",
 		);
 		if caller_type == FixtureType::Solc {
 			assert_eq!(
@@ -1299,7 +1389,7 @@ mod eip_150 {
 		CallResources, ContractResult, EthTxInfo, FrameMeter, Pallet, TransactionMeter,
 		evm::{CallTracer, GenericTransaction},
 		metering::SignedGas,
-		test_utils::ETH_GAS_LIMIT,
+		test_utils::{ETH_GAS_LIMIT, with_parameter},
 		tests::{DepositPerByte, TestSigner, test_utils::dispatch_eth_transaction},
 		tracing::trace,
 	};
@@ -1343,31 +1433,6 @@ mod eip_150 {
 	fn without_commit<R>(operation: impl FnOnce() -> R) -> R {
 		with_transaction(|| TransactionOutcome::Rollback(Ok::<_, DispatchError>(operation())))
 			.unwrap()
-	}
-
-	/// Runs `test` with a `parameter_types!` static set to `value`, and restores the previous
-	/// value when `test` ends, whether it returns or panics.
-	///
-	/// `get` and `set` are the accessors `parameter_types!` generates for the static, for example
-	/// `DepositPerByte::get` and `DepositPerByte::set`.
-	fn with_parameter<T: Clone, R>(
-		get: fn() -> T,
-		set: fn(T),
-		value: T,
-		test: impl FnOnce() -> R,
-	) -> R {
-		struct RestoreParameter<T: Clone> {
-			set: fn(T),
-			previous: T,
-		}
-		impl<T: Clone> Drop for RestoreParameter<T> {
-			fn drop(&mut self) {
-				(self.set)(self.previous.clone());
-			}
-		}
-		let _restore = RestoreParameter { set, previous: get() };
-		set(value);
-		test()
 	}
 
 	/// Runs `input` on `contract` in an Ethereum transaction with the gas that a dry run without a
@@ -1638,6 +1703,8 @@ mod eip_150 {
 
 	/// A value call without a gas limit of its own (gas `u64::MAX`) gets as much gas as one with
 	/// the highest explicit limit (`u64::MAX - 1`).
+	///
+	/// The receiver holds its existential deposit, so neither call has its caller pay one.
 	#[test_matrix(
 		[FixtureType::Solc],
 		[ethereum_limits(ETH_GAS_LIMIT, WEIGHT_LIMIT), substrate_limits(WEIGHT_LIMIT)]
@@ -1653,6 +1720,10 @@ mod eip_150 {
 	) {
 		ExtBuilder::default().build().execute_with(|| {
 			let [receiver, caller] = deploy_caller_and_gas_left_receiver(fixture_type);
+			let _ = <Test as Config>::Currency::set_balance(
+				&<Test as Config>::AddressMapper::to_account_id(&receiver),
+				<Test as Config>::Currency::minimum_balance(),
+			);
 
 			// Both gas limits exceed the 63/64 share, so each call gets the share plus the stipend.
 			assert_eq!(
