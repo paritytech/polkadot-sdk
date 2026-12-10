@@ -125,7 +125,7 @@ async fn run<Context>(mut ctx: Context, keystore: KeystorePtr, mut reports: Heal
 				}))) => if let Err(err) =
 					handle_active_leaf(&mut ctx, &mut state, &mut checks, leaf.hash).await
 				{
-					gum::warn!(target: LOG_TARGET, leaf = ?leaf.hash, ?err, "Failed to process the leaf");
+					gum::debug!(target: LOG_TARGET, leaf = ?leaf.hash, ?err, "Failed to process the leaf");
 				},
 				Ok(_) => {},
 			},
