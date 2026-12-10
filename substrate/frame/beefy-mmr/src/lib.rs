@@ -43,7 +43,10 @@ use sp_runtime::{
 
 use alloc::vec::Vec;
 use codec::Decode;
-use pallet_mmr::{primitives::AncestryProof, LeafDataProvider, NodesUtils, ParentNumberAndHash};
+use pallet_mmr::{
+	primitives::{AncestryProof, LeafIndex},
+	LeafDataProvider, NodesUtils, ParentNumberAndHash,
+};
 use sp_consensus_beefy::{
 	known_payloads,
 	mmr::{BeefyAuthoritySet, BeefyDataProvider, BeefyNextAuthoritySet, MmrLeaf, MmrLeafVersion},
@@ -51,6 +54,8 @@ use sp_consensus_beefy::{
 	ValidatorSet as BeefyValidatorSet,
 };
 
+#[cfg(any(feature = "try-runtime", test))]
+use frame_support::ensure;
 use frame_support::{crypto::ecdsa::ECDSAExt, pallet_prelude::Weight, traits::Get};
 use frame_system::pallet_prelude::{BlockNumberFor, HeaderFor};
 
@@ -83,6 +88,13 @@ where
 	}
 }
 
+/// Sentinel returned by [`BeefyEcdsaToEthereum`] when an ECDSA public key cannot be
+/// converted to an Ethereum address. Both producer and consumer must reference this
+/// constant so the two ends of the conversion can never drift to different sentinels
+/// (see `Pallet::compute_authority_set`, which counts failed conversions by matching
+/// against this value).
+pub const FAILED_BEEFY_TO_ETH_ADDRESS: [u8; 20] = [0u8; 20];
+
 /// Convert BEEFY secp256k1 public keys into Ethereum addresses
 pub struct BeefyEcdsaToEthereum;
 impl Convert<sp_consensus_beefy::ecdsa_crypto::AuthorityId, Vec<u8>> for BeefyEcdsaToEthereum {
@@ -90,14 +102,23 @@ impl Convert<sp_consensus_beefy::ecdsa_crypto::AuthorityId, Vec<u8>> for BeefyEc
 		sp_core::ecdsa::Public::from(beefy_id)
 			.to_eth_address()
 			.map(|v| v.to_vec())
-			.map_err(|_| {
+			.unwrap_or_else(|_| {
 				log::debug!(target: "runtime::beefy", "Failed to convert BEEFY PublicKey to ETH address!");
+				FAILED_BEEFY_TO_ETH_ADDRESS.to_vec()
 			})
-			.unwrap_or_default()
 	}
 }
 
 type MerkleRootOf<T> = <<T as pallet_mmr::Config>::Hashing as sp_runtime::traits::Hash>::Output;
+
+/// Data extracted from a canonical header, used for validating ancestry proofs against it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AncestryValidationContext<Hash> {
+	/// The number of leaves of the MMR at the header.
+	pub leaf_count: LeafIndex,
+	/// The MMR root contained in the header digest.
+	pub mmr_root: Hash,
+}
 
 #[frame_support::pallet]
 pub mod pallet {
@@ -148,6 +169,14 @@ pub mod pallet {
 	#[pallet::storage]
 	pub type BeefyNextAuthorities<T: Config> =
 		StorageValue<_, BeefyNextAuthoritySet<MerkleRootOf<T>>, ValueQuery>;
+
+	#[pallet::hooks]
+	impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
+		#[cfg(feature = "try-runtime")]
+		fn try_state(_n: BlockNumberFor<T>) -> Result<(), sp_runtime::TryRuntimeError> {
+			Self::do_try_state()
+		}
+	}
 }
 
 impl<T: Config> LeafDataProvider for Pallet<T> {
@@ -190,18 +219,10 @@ where
 	T: pallet_mmr::Config<Hashing = sp_consensus_beefy::MmrHashing>,
 {
 	type Proof = AncestryProof<MerkleRootOf<T>>;
-	type ValidationContext = MerkleRootOf<T>;
+	type ValidationContext = AncestryValidationContext<MerkleRootOf<T>>;
 
 	fn is_proof_optimal(proof: &Self::Proof) -> bool {
-		let is_proof_optimal = pallet_mmr::Pallet::<T>::is_ancestry_proof_optimal(proof);
-
-		// We don't check the proof size when running benchmarks, since we use mock proofs
-		// which would cause the test to fail.
-		if cfg!(feature = "runtime-benchmarks") {
-			return true;
-		}
-
-		is_proof_optimal
+		pallet_mmr::Pallet::<T>::is_ancestry_proof_optimal(proof)
 	}
 
 	fn extract_validation_context(header: HeaderFor<T>) -> Option<Self::ValidationContext> {
@@ -211,14 +232,16 @@ where
 			return None;
 		}
 
-		// Extract the MMR root from the header digest
-		header.digest().convert_first(|l| {
+		let mmr_root = header.digest().convert_first(|l| {
 			l.try_to(OpaqueDigestItemId::Consensus(&sp_consensus_beefy::BEEFY_ENGINE_ID))
 				.and_then(|log: ConsensusLog<<T as pallet_beefy::Config>::BeefyId>| match log {
 					ConsensusLog::MmrRoot(mmr_root) => Some(mmr_root),
 					_ => None,
 				})
-		})
+		})?;
+		let leaf_count = pallet_mmr::Pallet::<T>::block_num_to_leaf_count(*header.number()).ok()?;
+
+		Some(AncestryValidationContext { leaf_count, mmr_root })
 	}
 
 	fn is_non_canonical(
@@ -241,7 +264,14 @@ where
 			return false;
 		}
 
-		let canonical_mmr_root = context;
+		// The proof has to be sized after the header that provided the root.
+		if context.leaf_count != proof.leaf_count {
+			// Can't prove that the commitment is non-canonical if the proof is not sized
+			// after the header that provided the root.
+			return false;
+		}
+
+		let canonical_mmr_root = context.mmr_root;
 		let canonical_prev_root =
 			match pallet_mmr::Pallet::<T>::verify_ancestry_proof(canonical_mmr_root, proof) {
 				Ok(canonical_prev_root) => canonical_prev_root,
@@ -304,8 +334,7 @@ where
 		<T as Config>::WeightInfo::n_items_proof_is_non_canonical(
 			proof.items.len().saturating_add(proof.prev_peaks.len()).saturated_into(),
 		)
-		// `n_items_proof_is_non_canonical()` uses inflated proofs that contain all the leafs,
-		// where no peak needs to be read. So we need to also add the cost of reading the peaks.
+		// Add the cost of reading the peaks as well.
 		.saturating_add(<T as Config>::WeightInfo::read_peak().saturating_mul(num_peaks))
 	}
 }
@@ -336,11 +365,10 @@ impl<T: Config> Pallet<T> {
 			.cloned()
 			.map(T::BeefyAuthorityToMerkleLeaf::convert)
 			.collect::<Vec<_>>();
-		let default_eth_addr = [0u8; 20];
 		let len = beefy_addresses.len() as u32;
 		let uninitialized_addresses = beefy_addresses
 			.iter()
-			.filter(|&addr| addr.as_slice().eq(&default_eth_addr))
+			.filter(|&addr| addr.as_slice().eq(&FAILED_BEEFY_TO_ETH_ADDRESS))
 			.count();
 		if uninitialized_addresses > 0 {
 			log::error!(
@@ -356,6 +384,20 @@ impl<T: Config> Pallet<T> {
 		>(beefy_addresses)
 		.into();
 		BeefyAuthoritySet { id, len, keyset_commitment }
+	}
+
+	/// Validates the invariants of this pallet's storage.
+	#[cfg(any(feature = "try-runtime", test))]
+	pub fn do_try_state() -> Result<(), sp_runtime::TryRuntimeError> {
+		let current = BeefyAuthorities::<T>::get();
+		let next = BeefyNextAuthorities::<T>::get();
+
+		ensure!(next.id == current.id + 1, "Next authority set id must be one ahead of current");
+
+		ensure!(current.len > 0, "Current authority set must not be empty");
+		ensure!(next.len > 0, "Next authority set must not be empty");
+
+		Ok(())
 	}
 }
 

@@ -37,7 +37,7 @@ use cumulus_relay_chain_interface::{
 	ChildInfo, RelayChainError, RelayChainInterface, RelayChainResult,
 };
 use futures::{FutureExt, Stream, StreamExt};
-use polkadot_primitives::CandidateEvent;
+use polkadot_primitives::{vstaging::RelayParentInfo, CandidateEvent, NodeFeatures};
 use polkadot_service::{
 	builder::PolkadotServiceBuilder, CollatorOverseerGen, CollatorPair, Configuration, FullBackend,
 	FullClient, Handle, NewFull, NewFullParams, TaskManager,
@@ -348,6 +348,27 @@ impl RelayChainInterface for RelayChainInProcessInterface {
 	async fn candidate_events(&self, hash: PHash) -> RelayChainResult<Vec<CandidateEvent>> {
 		Ok(self.full_client.runtime_api().candidate_events(hash)?)
 	}
+
+	async fn max_relay_parent_session_age(&self, at: PHash) -> RelayChainResult<u32> {
+		Ok(self.full_client.runtime_api().max_relay_parent_session_age(at)?)
+	}
+
+	async fn node_features(&self, at: PHash) -> RelayChainResult<NodeFeatures> {
+		Ok(self.full_client.runtime_api().node_features(at)?)
+	}
+
+	async fn ancestor_relay_parent_info(
+		&self,
+		at: PHash,
+		session_index: SessionIndex,
+		relay_parent: PHash,
+	) -> RelayChainResult<Option<RelayParentInfo<PHash, BlockNumber>>> {
+		Ok(self.full_client.runtime_api().ancestor_relay_parent_info(
+			at,
+			session_index,
+			relay_parent,
+		)?)
+	}
 }
 
 pub enum BlockCheckStatus {
@@ -431,10 +452,11 @@ fn build_polkadot_full_node(
 		execute_workers_max_num: None,
 		prepare_workers_hard_max_num: None,
 		prepare_workers_soft_max_num: None,
+		experimental_collator_protocol: false,
 		keep_finalized_for: None,
+		enable_pvf_logging: false,
 		invulnerable_ah_collators: HashSet::new(),
 		collator_protocol_hold_off: None,
-		experimental_collator_protocol: false,
 		collator_reputation_persist_interval: None,
 	};
 

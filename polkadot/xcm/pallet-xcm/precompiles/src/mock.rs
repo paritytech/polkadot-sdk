@@ -26,7 +26,7 @@ use frame_support::{
 use frame_system::EnsureRoot;
 use polkadot_parachain_primitives::primitives::Id as ParaId;
 use sp_runtime::{
-	traits::{Convert, IdentityLookup},
+	traits::{Convert, Identity, IdentityLookup, TryConvertInto},
 	AccountId32, BuildStorage,
 };
 use xcm::prelude::*;
@@ -36,10 +36,7 @@ use xcm_builder::{
 	EnsureDecodableXcm, FixedWeightBounds, FungibleAdapter, FungiblesAdapter, HashedDescription,
 	IsConcrete, MatchedConvertedConcreteId, NoChecking, TakeWeightCredit,
 };
-use xcm_executor::{
-	traits::{Identity, JustTry},
-	XcmExecutor,
-};
+use xcm_executor::XcmExecutor;
 use xcm_simulator::helpers::derive_topic_id;
 
 use crate::XcmPrecompile;
@@ -147,8 +144,6 @@ impl pallet_balances::Config for Test {
 	type ExistentialDeposit = ExistentialDeposit;
 	type AccountStore = System;
 	type RuntimeFreezeReason = RuntimeFreezeReason;
-	type FreezeIdentifier = RuntimeFreezeReason;
-	type MaxFreezes = frame_support::traits::VariantCountOf<RuntimeFreezeReason>;
 }
 
 #[cfg(feature = "runtime-benchmarks")]
@@ -199,7 +194,7 @@ pub type ForeignAssetsConvertedConcreteId = MatchedConvertedConcreteId<
 	// Excludes relay/parent chain currency
 	EverythingBut<(Equals<RelayLocation>,)>,
 	Identity,
-	JustTry,
+	TryConvertInto,
 >;
 
 pub type AssetTransactors = (
@@ -261,6 +256,7 @@ pub type LocalOriginToLocation = xcm_builder::SignedToAccountId32<RuntimeOrigin,
 parameter_types! {
 	pub static AdvertisedXcmVersion: xcm::prelude::XcmVersion = 4;
 	pub const AuthorizeAliasHoldReason: RuntimeHoldReason = RuntimeHoldReason::XcmPallet(pallet_xcm::HoldReason::AuthorizeAlias);
+	pub static GasScale: u32 = pallet_revive::config_preludes::GasScale::get();
 }
 
 pub struct ConvertDeposit;
@@ -307,6 +303,7 @@ impl pallet_revive::Config for Test {
 	type Time = Timestamp;
 	type UploadOrigin = frame_system::EnsureSigned<AccountId>;
 	type InstantiateOrigin = frame_system::EnsureSigned<AccountId>;
+	type GasScale = GasScale;
 }
 
 pub(crate) fn buy_execution<C>(fees: impl Into<Asset>) -> Instruction<C> {

@@ -30,7 +30,7 @@ use frame_support::{
 };
 use mock::*;
 use pallet_nomination_pools::{
-	BondExtra, BondedPools, CommissionChangeRate, ConfigOp, Error as PoolsError,
+	BondExtra, BondedPools, CommissionChangeRate, ConfigOp, DefensiveError, Error as PoolsError,
 	Event as PoolsEvent, LastPoolId, PoolMember, PoolMembers, PoolState,
 };
 use pallet_staking_async::{
@@ -113,8 +113,8 @@ fn pool_lifecycle_e2e() {
 		assert_eq!(
 			staking_events_since_last_call(),
 			vec![
-				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10 },
-				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10 },
+				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10, era: 3 },
+				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10, era: 3 },
 			]
 		);
 		assert_eq!(
@@ -175,7 +175,7 @@ fn pool_lifecycle_e2e() {
 			staking_events_since_last_call(),
 			vec![
 				StakingEvent::Chilled { stash: POOL1_BONDED },
-				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 50 },
+				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 50, era: 6 },
 			]
 		);
 		assert_eq!(
@@ -265,6 +265,7 @@ fn pool_chill_e2e() {
 			pallet_staking_async::ConfigOp::Noop,
 			pallet_staking_async::ConfigOp::Noop,
 			pallet_staking_async::ConfigOp::Noop, // are_nominators_slashable
+			pallet_staking_async::ConfigOp::Noop
 		));
 
 		// members can unbond as long as total stake of the pool is above min nominator bond
@@ -322,9 +323,9 @@ fn pool_chill_e2e() {
 		assert_eq!(
 			staking_events_since_last_call(),
 			vec![
-				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10 },
+				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10, era: 3 },
 				StakingEvent::Chilled { stash: POOL1_BONDED },
-				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10 },
+				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10, era: 3 },
 				StakingEvent::Bonded { stash: POOL1_BONDED, amount: 10 }, // other member bonding
 				StakingEvent::Bonded { stash: POOL1_BONDED, amount: 10 }, // depositor bond extra
 				StakingEvent::Withdrawn { stash: POOL1_BONDED, amount: 20 },
@@ -390,8 +391,8 @@ fn pool_slash_e2e() {
 		assert_eq!(
 			staking_events_since_last_call(),
 			vec![
-				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10 },
-				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10 }
+				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10, era: 4 },
+				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10, era: 4 }
 			]
 		);
 		assert_eq!(
@@ -413,9 +414,9 @@ fn pool_slash_e2e() {
 		assert_eq!(
 			staking_events_since_last_call(),
 			vec![
-				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10 },
-				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10 },
-				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10 },
+				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10, era: 5 },
+				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10, era: 5 },
+				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10, era: 5 },
 			]
 		);
 
@@ -467,7 +468,7 @@ fn pool_slash_e2e() {
 		);
 		assert_eq!(
 			staking_events_since_last_call(),
-			vec![StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 5 }]
+			vec![StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 5, era: 6 }]
 		);
 		assert_eq!(
 			pool_events_since_last_call(),
@@ -502,7 +503,7 @@ fn pool_slash_e2e() {
 
 		assert_eq!(
 			staking_events_since_last_call(),
-			vec![StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10 }]
+			vec![StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10, era: 9 }]
 		);
 		assert_eq!(
 			pool_events_since_last_call(),
@@ -628,7 +629,7 @@ fn pool_slash_proportional() {
 
 		assert_eq!(
 			staking_events_since_last_call(),
-			vec![StakingEvent::Unbonded { stash: POOL1_BONDED, amount: bond },]
+			vec![StakingEvent::Unbonded { stash: POOL1_BONDED, amount: bond, era: 127 },]
 		);
 		assert_eq!(
 			pool_events_since_last_call(),
@@ -645,7 +646,7 @@ fn pool_slash_proportional() {
 		assert_ok!(Pools::unbond(RuntimeOrigin::signed(21), 21, bond));
 		assert_eq!(
 			staking_events_since_last_call(),
-			vec![StakingEvent::Unbonded { stash: POOL1_BONDED, amount: bond },]
+			vec![StakingEvent::Unbonded { stash: POOL1_BONDED, amount: bond, era: 128 },]
 		);
 		assert_eq!(
 			pool_events_since_last_call(),
@@ -662,7 +663,7 @@ fn pool_slash_proportional() {
 		assert_ok!(Pools::unbond(RuntimeOrigin::signed(22), 22, bond));
 		assert_eq!(
 			staking_events_since_last_call(),
-			vec![StakingEvent::Unbonded { stash: POOL1_BONDED, amount: bond },]
+			vec![StakingEvent::Unbonded { stash: POOL1_BONDED, amount: bond, era: 129 },]
 		);
 		assert_eq!(
 			pool_events_since_last_call(),
@@ -830,7 +831,7 @@ fn pool_slash_non_proportional_only_bonded_pool() {
 		assert_ok!(Pools::unbond(RuntimeOrigin::signed(20), 20, bond));
 		assert_eq!(
 			staking_events_since_last_call(),
-			vec![StakingEvent::Unbonded { stash: POOL1_BONDED, amount: bond }]
+			vec![StakingEvent::Unbonded { stash: POOL1_BONDED, amount: bond, era: 127 }]
 		);
 		assert_eq!(
 			pool_events_since_last_call(),
@@ -909,7 +910,7 @@ fn pool_slash_non_proportional_bonded_pool_and_chunks() {
 		assert_ok!(Pools::unbond(RuntimeOrigin::signed(20), 20, bond));
 		assert_eq!(
 			staking_events_since_last_call(),
-			vec![StakingEvent::Unbonded { stash: POOL1_BONDED, amount: bond }]
+			vec![StakingEvent::Unbonded { stash: POOL1_BONDED, amount: bond, era: 127 }]
 		);
 		assert_eq!(
 			pool_events_since_last_call(),
@@ -944,6 +945,76 @@ fn pool_slash_non_proportional_bonded_pool_and_chunks() {
 				PoolsEvent::UnbondingPoolSlashed { pool_id: 1, era: 127, balance: 10 },
 				// out of 40, all was taken.
 				PoolsEvent::PoolSlashed { pool_id: 1, balance: 0 }
+			]
+		);
+	});
+}
+
+#[test]
+fn pool_withdraw_unbonded_cannot_kill_pool_stash() {
+	new_test_ext().execute_with(|| {
+		ExistentialDeposit::set(1);
+		BondingDuration::set(28);
+		assert_active_era(0);
+
+		// GIVEN pool 1 with depositor 10 (40) and member 20 (20).
+		assert_ok!(Pools::create(RuntimeOrigin::signed(10), 40, 10, 10, 10));
+		let bond = 20;
+		assert_ok!(Pools::join(RuntimeOrigin::signed(20), bond, 1));
+
+		// AND member 20 unbonds everything in era 99, unlocking at era 127.
+		Staking::set_era(99);
+		assert_ok!(Pools::unbond(RuntimeOrigin::signed(20), 20, bond));
+
+		// AND a slash in era 100 leaves the pool with no active stake and a chunk of 10.
+		Staking::set_era(100);
+		pallet_staking_async::slashing::do_slash::<Runtime>(
+			&POOL1_BONDED,
+			50,
+			&mut Default::default(),
+			&mut Default::default(),
+			100,
+		);
+		let ledger = pallet_staking_async::Ledger::<Runtime>::get(POOL1_BONDED).unwrap();
+		assert_eq!((ledger.active, ledger.total), (0, 10));
+		assert_eq!(
+			ledger.unlocking.into_inner(),
+			vec![pallet_staking_async::UnlockChunk { value: 10, era: 127 }]
+		);
+		staking_events_since_last_call();
+		pool_events_since_last_call();
+
+		// WHEN the chunk unlocks and `pool_withdraw_unbonded` is called.
+		Staking::set_era(127);
+
+		// THEN the call fails and the pool stash is kept.
+		assert_noop!(
+			Pools::pool_withdraw_unbonded(RuntimeOrigin::signed(99), 1, 0),
+			PoolsError::<Runtime>::Defensive(DefensiveError::BondedStashKilledPrematurely)
+		);
+		assert!(pallet_staking_async::Ledger::<Runtime>::contains_key(POOL1_BONDED));
+		assert!(pallet_staking_async::VirtualStakers::<Runtime>::contains_key(POOL1_BONDED));
+
+		// WHEN the depositor destroys the pool and withdraws for member 20.
+		assert_ok!(Pools::set_state(RuntimeOrigin::signed(10), 1, PoolState::Destroying));
+		assert_ok!(Pools::withdraw_unbonded(RuntimeOrigin::signed(10), 20, 0));
+
+		// THEN member 20 gets the 10 left after the slash and nothing stays held.
+		assert_eq!(Balances::total_balance_on_hold(&20), 0);
+		assert_eq!(Balances::free_balance(20), 100 - 10);
+		assert_eq!(
+			staking_events_since_last_call(),
+			vec![
+				StakingEvent::StakerRemoved { stash: POOL1_BONDED },
+				StakingEvent::Withdrawn { stash: POOL1_BONDED, amount: 10 },
+			]
+		);
+		assert_eq!(
+			pool_events_since_last_call(),
+			vec![
+				PoolsEvent::StateChanged { pool_id: 1, new_state: PoolState::Destroying },
+				PoolsEvent::Withdrawn { member: 20, pool_id: 1, balance: 10, points: 20 },
+				PoolsEvent::MemberRemoved { pool_id: 1, member: 20, released_balance: 0 },
 			]
 		);
 	});
@@ -1021,8 +1092,8 @@ fn pool_migration_e2e() {
 		assert_eq!(
 			staking_events_since_last_call(),
 			vec![
-				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 5 },
-				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10 },
+				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 5, era: 5 },
+				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10, era: 6 },
 			]
 		);
 		assert_eq!(
@@ -1198,7 +1269,7 @@ fn pool_migration_e2e() {
 			staking_events_since_last_call(),
 			vec![
 				StakingEvent::Withdrawn { stash: POOL1_BONDED, amount: 10 },
-				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 5 },
+				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 5, era: 9 },
 				StakingEvent::Withdrawn { stash: POOL1_BONDED, amount: 5 }
 			]
 		);
@@ -1500,7 +1571,7 @@ fn pool_no_dangling_delegation() {
 
 		assert_eq!(
 			staking_events_since_last_call(),
-			vec![StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 20 },]
+			vec![StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 20, era: 4 },]
 		);
 		assert_eq!(
 			pool_events_since_last_call(),
@@ -1516,8 +1587,8 @@ fn pool_no_dangling_delegation() {
 		assert_eq!(
 			staking_events_since_last_call(),
 			vec![
-				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10 },
-				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10 },
+				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10, era: 5 },
+				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10, era: 5 },
 			]
 		);
 
@@ -1594,7 +1665,8 @@ fn pool_no_dangling_delegation() {
 			]
 		);
 
-		// go forward to an era after PostUnbondingPoolsWindow = 10 ends for era 5.
+		// go forward to an era after the effective post-unbonding window
+		// (MaxUnbondingPools(13) - bonding_duration(3) = 10) ends for era 5.
 		Staking::set_era(15);
 		// At this point subpools will all be merged in no-era causing Bob to lose some value while
 		// Alice and Charlie will gain some value.
@@ -1612,7 +1684,7 @@ fn pool_no_dangling_delegation() {
 
 		assert_eq!(
 			staking_events_since_last_call(),
-			vec![StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 5 }]
+			vec![StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 5, era: 18 }]
 		);
 		assert_eq!(
 			pool_events_since_last_call(),
@@ -1689,7 +1761,7 @@ fn pool_no_dangling_delegation() {
 
 		assert_eq!(
 			staking_events_since_last_call(),
-			vec![StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 15 }]
+			vec![StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 15, era: 21 }]
 		);
 		assert_eq!(
 			pool_events_since_last_call(),
@@ -1797,7 +1869,7 @@ fn pool_members_unbond_in_one_era_when_nominators_not_slashable() {
 		assert_eq!(
 			staking_events_since_last_call(),
 			vec![
-				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10 },
+				StakingEvent::Unbonded { stash: POOL1_BONDED, amount: 10, era: 3 },
 				StakingEvent::Withdrawn { stash: POOL1_BONDED, amount: 10 },
 			]
 		);

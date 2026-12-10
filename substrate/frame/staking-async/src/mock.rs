@@ -81,8 +81,11 @@ impl Get<SessionIndex> for PlanningEraOffset {
 }
 
 parameter_types! {
+	pub static BlockWeights: frame_system::limits::BlockWeights = Default::default();
 	pub static ExistentialDeposit: Balance = 1;
 	pub static SlashDeferDuration: EraIndex = 0;
+	pub static SlashRewardDecayFn: fn(EraIndex) -> Perbill =
+		<() as SlashRewardDecay>::reward_portion;
 	pub static MaxControllersInDeprecationBatch: u32 = 5900;
 	pub static BondingDuration: EraIndex = 3;
 	pub static NominatorFastUnbondDuration: EraIndex = 2;
@@ -102,6 +105,7 @@ parameter_types! {
 
 #[derive_impl(frame_system::config_preludes::TestDefaultConfig)]
 impl frame_system::Config for Test {
+	type BlockWeights = BlockWeights;
 	type DbWeight = RocksDbWeight;
 	type Block = frame_system::mocking::MockBlock<Test>;
 	type AccountData = pallet_balances::AccountData<Balance>;
@@ -234,6 +238,49 @@ impl OnStakingUpdate<AccountId, Balance> for EventListenerMock {
 		SlashObserver::mutate(|map| {
 			map.insert(*pool_account, map.get(pool_account).unwrap_or(&0) + total_slashed)
 		});
+	}
+}
+
+parameter_types! {
+	pub static StartedEras: Vec<(EraIndex, Vec<AccountId>)> = Vec::new();
+}
+
+parameter_types! {
+	/// The check of [`MockIsValidatorInactive`]: whether a validator with these points per service
+	/// is inactive. By default, if it earned no points at all.
+	pub static InactivityCheck: fn(&[(ServiceKind, RewardPoint)]) -> bool =
+		|points| points.iter().all(|(_, points)| *points == 0);
+}
+
+/// Decides inactivity with [`InactivityCheck`].
+pub struct MockIsValidatorInactive;
+impl crate::IsValidatorInactive<AccountId> for MockIsValidatorInactive {
+	fn is_inactive(
+		_era: EraIndex,
+		_stash: &AccountId,
+		points: &[(ServiceKind, RewardPoint)],
+	) -> bool {
+		InactivityCheck::get()(points)
+	}
+}
+
+/// Decays the reporter reward with [`SlashRewardDecayFn`], which is no decay unless a test sets
+/// one with [`ExtBuilder::slash_reward_decay`].
+pub struct MockSlashRewardDecay;
+impl SlashRewardDecay for MockSlashRewardDecay {
+	fn reward_portion(elapsed: EraIndex) -> Perbill {
+		SlashRewardDecayFn::get()(elapsed)
+	}
+}
+
+pub struct EraStartMock;
+impl crate::OnEraStart<AccountId> for EraStartMock {
+	fn on_era_start(era: EraIndex, validators: &[AccountId]) {
+		StartedEras::mutate(|eras| eras.push((era, validators.to_vec())));
+	}
+
+	fn weight(_validators: u32) -> Weight {
+		Weight::zero()
 	}
 }
 
@@ -533,6 +580,7 @@ impl Config for Test {
 	type Reward = MockReward;
 	type SessionsPerEra = SessionsPerEra;
 	type SlashDeferDuration = SlashDeferDuration;
+	type SlashRewardDecay = MockSlashRewardDecay;
 	type AdminOrigin = EitherOfDiverse<EnsureRoot<AccountId>, EnsureSignedBy<One, AccountId>>;
 	type EraPayout = TestEraPayout;
 	type MaxExposurePageSize = MaxExposurePageSize;
@@ -561,6 +609,8 @@ impl Config for Test {
 	type Slash = Dap;
 	type RuntimeHoldReason = RuntimeHoldReason;
 	type WeightInfo = ();
+	type IsValidatorInactive = MockIsValidatorInactive;
+	type OnEraStart = EraStartMock;
 }
 
 pub struct WeightedNominationsQuota<const MAX: u32>;
@@ -603,13 +653,18 @@ pub struct ExtBuilder {
 
 impl Default for ExtBuilder {
 	fn default() -> Self {
+		// Default both min bonds strictly above ED — and to different values — to
+		// 1. mimic the situation we live in (ED < MinNominatorBond < MinValidatorBond on Polkadot /
+		//    Kusama / Westend AH).
+		// 2. avoid tests from accidentally passing because `min_chilled_bond` happens to
+		// collapse to ED when all three are equal.
 		Self {
 			nominate: true,
 			validator_count: 2,
 			balance_factor: 1,
 			has_stakers: true,
-			min_nominator_bond: ExistentialDeposit::get(),
-			min_validator_bond: ExistentialDeposit::get(),
+			min_nominator_bond: ExistentialDeposit::get() + 1,
+			min_validator_bond: ExistentialDeposit::get() + 2,
 			status: Default::default(),
 			stakes: Default::default(),
 			stakers: Default::default(),
@@ -664,6 +719,10 @@ impl ExtBuilder {
 	}
 	pub(crate) fn slash_defer_duration(self, eras: EraIndex) -> Self {
 		SlashDeferDuration::set(eras);
+		self
+	}
+	pub(crate) fn slash_reward_decay<D: SlashRewardDecay>(self) -> Self {
+		SlashRewardDecayFn::set(D::reward_portion);
 		self
 	}
 	pub(crate) fn set_nominators_slashable(mut self, slashable: bool) -> Self {
@@ -735,10 +794,16 @@ impl ExtBuilder {
 		MaxWinnersPerPage::set(max);
 		self
 	}
+	/// Do NOT use this. Disabling try-state means the test stops proving that storage
+	/// invariants hold at the end, which hides real corruption. A test that deliberately
+	/// corrupts storage to exercise a code path must restore valid state before its closure
+	/// returns so this hook still runs and passes. Existing `false` call sites are bugs to
+	/// be fixed.
 	pub(crate) fn try_state(self, enable: bool) -> Self {
 		SkipTryStateCheck::set(!enable);
 		self
 	}
+
 	fn build(self) -> sp_io::TestExternalities {
 		sp_tracing::try_init_simple();
 		let mut storage = frame_system::GenesisConfig::<Test>::default().build_storage().unwrap();
@@ -933,9 +998,19 @@ pub(crate) fn add_slash(who: AccountId) {
 }
 
 pub(crate) fn add_slash_in_era(who: AccountId, era: EraIndex, p: Perbill) {
+	add_slash_in_era_with_reporters(who, era, p, vec![]);
+}
+
+/// Same as [`add_slash_in_era`], with `reporters` as the reporters of the offence.
+pub(crate) fn add_slash_in_era_with_reporters(
+	who: AccountId,
+	era: EraIndex,
+	p: Perbill,
+	reporters: Vec<AccountId>,
+) {
 	let _ = <Staking as rc_client::AHStakingInterface>::on_new_offences(
 		Rotator::<T>::era_start_session_index(era).unwrap(),
-		vec![rc_client::Offence { offender: who, reporters: vec![], slash_fraction: p }],
+		vec![rc_client::Offence { offender: who, reporters, slash_fraction: p }],
 	);
 }
 

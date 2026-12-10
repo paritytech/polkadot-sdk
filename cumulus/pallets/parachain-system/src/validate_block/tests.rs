@@ -272,7 +272,7 @@ fn build_multiple_blocks_with_witness(
 	let proof = proof.into_compact_proof::<BlakeTwo256>(parent_head_root).unwrap();
 
 	TestBlockData {
-		block: ParachainBlockData::new(blocks, proof),
+		block: ParachainBlockData::new(blocks, proof, None),
 		validation_data: persisted_validation_data.unwrap(),
 	}
 }
@@ -295,6 +295,30 @@ fn validate_block_works() {
 		call_validate_block(parent_head, block, validation_data.relay_parent_storage_root)
 			.expect("Calls `validate_block`");
 	assert_eq!(header, res_header);
+}
+
+#[test]
+fn validate_block_rejects_v3_without_spec_messaging() {
+	sp_tracing::try_init_simple();
+	let (client, parent_head) = create_test_client();
+	let TestBlockData { block, validation_data } = build_block_with_witness(
+		&client,
+		Vec::new(),
+		parent_head.clone(),
+		Default::default(),
+		Default::default(),
+	);
+	let (blocks, proof, _) = block.into_inner();
+	let pov = ParachainBlockData::new_with_lifts(blocks, proof, None, Default::default());
+	let logs = capture_test_logs!({
+		call_validate_block(parent_head, pov, validation_data.relay_parent_storage_root)
+			.expect_err("V3 requires opt-in even with empty lifts");
+	});
+	assert!(
+		logs.contains("V3 requires speculative messaging to be enabled"),
+		"{}",
+		logs.get_logs()
+	);
 }
 
 #[test]
@@ -857,7 +881,7 @@ fn validate_block_rejects_incomplete_bundle() {
 
 	// Validation with only first block should fail (incomplete bundle)
 	let first_block_only =
-		ParachainBlockData::new(vec![block.blocks()[0].clone()], block.proof().clone());
+		ParachainBlockData::new(vec![block.blocks()[0].clone()], block.proof().clone(), None);
 	let log_capture = capture_test_logs!({
 		call_validate_block_elastic_scaling(
 			parent_head.clone(),

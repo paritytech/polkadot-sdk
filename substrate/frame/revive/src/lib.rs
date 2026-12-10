@@ -22,6 +22,7 @@
 
 extern crate alloc;
 
+mod access_list;
 mod address;
 mod benchmarking;
 #[cfg(any(feature = "runtime-benchmarks", test))]
@@ -33,6 +34,8 @@ mod impl_fungibles;
 mod limits;
 mod metering;
 mod primitives;
+#[doc(hidden)]
+pub mod runtime_api;
 #[doc(hidden)]
 pub mod state_overrides;
 mod storage;
@@ -51,20 +54,24 @@ pub mod tracing;
 pub mod weights;
 
 use crate::{
+	access_list::{CodeLoadItems, StorageItems, StorageOp, Summarized, Warmth},
 	evm::{
 		CallTracer, CreateCallMode, ExecutionTracer, GenericTransaction, PrestateTracer,
-		TYPE_EIP1559, Trace, Tracer, TracerType, block_hash::EthereumBlockBuilderIR, block_storage,
-		fees::InfoT as FeeInfo, runtime::SetWeightLimit,
+		StateOverrideSet, TYPE_EIP1559, TYPE_EIP7702, Tracer, TracerType,
+		block_hash::{CommittedReceiptLogs, EthereumBlockBuilderIR},
+		block_storage,
+		fees::InfoT as FeeInfo,
+		runtime::SetWeightLimit,
 	},
-	exec::{AccountIdOf, ExecError, ReentrancyProtection, Stack as ExecStack},
+	exec::{AccountIdOf, ExecError, Stack as ExecStack},
 	sp_runtime::TransactionOutcome,
 	storage::{AccountType, DeletionQueueManager},
 	tracing::if_tracing,
-	vm::{CodeInfo, RuntimeCosts, pvm::extract_code_and_data},
+	vm::{CodeInfo, RuntimeCosts, StorageAccessKind, evm::EvmDispatch, pvm::extract_code_and_data},
 	weightinfo_extension::OnFinalizeBlockParts,
 };
 use alloc::{boxed::Box, format, vec};
-use codec::{Codec, Decode, Encode};
+use codec::{Codec, Decode, Encode, MaxEncodedLen};
 use environmental::*;
 use frame_support::{
 	BoundedVec,
@@ -87,6 +94,7 @@ use frame_system::{
 	Pallet as System, ensure_signed,
 	pallet_prelude::{BlockNumberFor, OriginFor},
 };
+use pallet_revive_types::runtime_api::*;
 use scale_info::TypeInfo;
 use sp_runtime::{
 	AccountId32, DispatchError, FixedPointNumber, FixedU128, SaturatedConversion,
@@ -101,11 +109,17 @@ pub use crate::{
 	debug::DebugSettings,
 	deposit_payment::{Deposit, PGasDeposit},
 	evm::{
-		Address as EthAddress, Block as EthBlock, DryRunConfig, ReceiptInfo, TracingConfig,
-		block_hash::ReceiptGasInfo,
+		Address as EthAddress, Block as EthBlock,
+		block_hash::{OutsideFrameLog, ReceiptGasInfo, SyntheticTransactionInfo},
 	},
-	exec::{CallResources, DelegateInfo, Executable, Key, MomentOf, Origin as ExecOrigin},
-	limits::TRANSIENT_STORAGE_BYTES as TRANSIENT_STORAGE_LIMIT,
+	exec::{
+		CallProtections, CallResources, DelegateInfo, Executable, Key, MomentOf,
+		Origin as ExecOrigin, ReentrancyProtection,
+	},
+	limits::{
+		TRANSIENT_STORAGE_BYTES as TRANSIENT_STORAGE_LIMIT,
+		code::{CodeRejection, check_pvm_code},
+	},
 	metering::{
 		EthTxInfo, FrameMeter, ResourceMeter, Token as WeightToken, TransactionLimits,
 		TransactionMeter,
@@ -116,12 +130,17 @@ pub use crate::{
 	vm::{BytecodeType, ContractBlob},
 };
 pub use codec;
+use frame_support::traits::tokens::Precision;
 pub use frame_support::{self, dispatch::DispatchInfo, traits::Time, weights::Weight};
 pub use frame_system::{self, limits::BlockWeights};
 pub use primitives::*;
-pub use sp_core::{H160, H256, U256, keccak_256};
+pub use sp_core::{H160, H256, U256};
+pub use sp_crypto_hashing::keccak_256;
 pub use sp_runtime;
 pub use weights::WeightInfo;
+
+// Types re-export, needed to make it easier for runtimes to implement the pallet-revive runtime API
+pub extern crate pallet_revive_types;
 
 #[cfg(doc)]
 pub use crate::vm::pvm::SyscallDoc;
@@ -131,6 +150,11 @@ pub type CreditOf<T> = Credit<<T as frame_system::Config>::AccountId, <T as Conf
 type TrieId = BoundedVec<u8, ConstU32<128>>;
 type ImmutableData = BoundedVec<u8, ConstU32<{ limits::IMMUTABLE_BYTES }>>;
 type CallOf<T> = <T as Config>::RuntimeCall;
+
+/// Topics of a contract log, bounded to the limit the `LOG` opcode enforces.
+pub type ContractLogTopics = BoundedVec<H256, ConstU32<{ limits::NUM_EVENT_TOPICS }>>;
+/// Data payload of a contract log, bounded to the limit the `LOG` opcode enforces.
+pub type ContractLogData = BoundedVec<u8, ConstU32<{ limits::EVENT_BYTES }>>;
 
 /// Used as a sentinel value when reading and writing contract memory.
 ///
@@ -156,7 +180,7 @@ pub mod pallet {
 	use sp_runtime::Perbill;
 
 	/// The in-code storage version.
-	pub(crate) const STORAGE_VERSION: StorageVersion = StorageVersion::new(0);
+	pub(crate) const STORAGE_VERSION: StorageVersion = StorageVersion::new(6);
 
 	#[pallet::pallet]
 	#[pallet::storage_version(STORAGE_VERSION)]
@@ -387,6 +411,15 @@ pub mod pallet {
 		#[pallet::constant]
 		#[pallet::no_default_bounds]
 		type GasScale: Get<u32>;
+
+		/// Maximum number of logs that may be buffered outside any ethereum transaction within a
+		/// single block, for the block's synthetic transaction.
+		///
+		/// Each log's drain is charged where it is emitted, so this bounds the buffer's size, not
+		/// its cost. Zero disables the buffer; a log arriving past a non-zero cap is likewise not
+		/// buffered, so the block's bloom omits it while its `ContractEmitted` still stands.
+		#[pallet::constant]
+		type MaxOutsideFrameLogs: Get<u32>;
 	}
 
 	/// Container for different types that implement [`DefaultConfig`]` of this pallet.
@@ -473,6 +506,7 @@ pub mod pallet {
 			type AutoMap = ConstBool<false>;
 			type GasScale = GasScale;
 			type OnBurn = ();
+			type MaxOutsideFrameLogs = ConstU32<1024>;
 		}
 	}
 
@@ -652,6 +686,23 @@ pub mod pallet {
 		/// [`NativeDepositOf`] entries from a previously terminated contract that the deletion
 		/// queue has not yet drained.
 		PendingDepositCleanup = 0x43,
+		/// `seal_terminate` was invoked on an EIP-7702 delegated EOA. Delegated accounts
+		/// cannot be torn down via the contract-termination path.
+		CannotTerminateDelegatedAccount = 0x44,
+		/// The logs of the ethereum transaction would exceed
+		/// [`limits::MAX_RECEIPT_LOGS_BYTES`] in its receipt.
+		ReceiptTooLarge = 0x45,
+		/// The pallet's storage is not migrated: a multi-block migration is running, or the
+		/// on-chain storage version is below the in-code one.
+		///
+		/// Calls, instantiations, code upload and removal, `set_code` and their dry runs are
+		/// refused during that time. A migration reads and rewrites deposits over several blocks
+		/// and expects them to stay as it found them, and a row a migration has not moved yet
+		/// reads as absent. A runtime that does not list the pallet's migrations has its contract
+		/// calls refused. The read-only runtime APIs `code`, `balance`, `get_storage` and
+		/// `get_storage_var_key` are served during that time and read such a row as absent: no
+		/// code, `DoesntExist`, a balance without dust.
+		MigrationsOngoing = 0x46,
 		/// Benchmarking only error.
 		#[cfg(feature = "runtime-benchmarks")]
 		BenchmarkingError = 0xFF,
@@ -699,7 +750,8 @@ pub mod pallet {
 
 	/// The data associated to a contract or externally owned account.
 	#[pallet::storage]
-	pub(crate) type AccountInfoOf<T: Config> = StorageMap<_, Identity, H160, AccountInfo<T>>;
+	pub(crate) type AccountInfoOf<T: Config> =
+		StorageMap<_, Blake2_128Concat, H160, AccountInfo<T>>;
 
 	/// Native currency storage deposit contributed by a user into a contract.
 	///
@@ -714,9 +766,9 @@ pub mod pallet {
 	#[pallet::storage]
 	pub(crate) type NativeDepositOf<T: Config> = StorageDoubleMap<
 		_,
-		Identity,
+		Blake2_128Concat,
 		T::AccountId,
-		Identity,
+		Blake2_128Concat,
 		T::AccountId,
 		BalanceOf<T>,
 		ValueQuery,
@@ -735,8 +787,12 @@ pub mod pallet {
 	pub(crate) type DeletionQueue<T: Config> =
 		StorageMap<_, Twox64Concat, u32, crate::storage::DeletionQueueItem<T>>;
 
-	/// A pair of monotonic counters used to track the latest contract marked for deletion
+	/// A pair of counters used to track the latest contract marked for deletion
 	/// and the latest deleted contract in queue.
+	///
+	/// Both counters only ever increment, wrapping on overflow. `ContractInfo::new` mixes the
+	/// insert counter into the child trie id of every contract it creates, so it must never
+	/// decrease or be reset, apart from wrapping.
 	#[pallet::storage]
 	pub(crate) type DeletionQueueCounter<T: Config> =
 		StorageValue<_, DeletionQueueManager<T>, ValueQuery>;
@@ -780,6 +836,36 @@ pub mod pallet {
 	#[pallet::unbounded]
 	pub(crate) type ReceiptInfoData<T: Config> = StorageValue<_, Vec<ReceiptGasInfo>, ValueQuery>;
 
+	/// What the block committed to its synthetic transaction, if it has one.
+	///
+	/// Separate from [`ReceiptInfoData`] rather than a field alongside it, so that item's encoding
+	/// is unchanged: a runtime upgrade enacts mid-block, and a runtime API call at the enacting
+	/// block reads what the previous runtime wrote.
+	#[pallet::storage]
+	#[pallet::unbounded]
+	type SyntheticReceiptInfo<T: Config> = StorageValue<_, SyntheticTransactionInfo, OptionQuery>;
+
+	/// What the open ethereum transaction has committed to its receipt, see
+	/// `block_storage::capture_into_receipt`. Taken when the transaction's receipt is built, so it
+	/// is empty between transactions.
+	///
+	/// Accessed only while a receipt is open, in an ethereum transaction or its dry run. Read on
+	/// every log, and written as well until a log overflows the receipt. Read, for its overflow
+	/// flag, see `block_storage::ensure_receipt_within_limit`:
+	/// - at the successful end of every contract frame;
+	/// - after the storage deposits in `bare_call` and a successful `bare_instantiate`;
+	/// - after the runtime call dispatched by `eth_substrate_call`;
+	/// - after the runtime call dispatched by a dry run.
+	///
+	/// Whitelisted like `frame_system::Events`: accessed this often, yet never in a block's
+	/// pre-state, so a block pays one absence lookup for it however many logs and frames it holds.
+	/// Without the whitelist the benchmark bills each `LOG` and each frame for that lookup as if it
+	/// were the first access of the block.
+	#[pallet::storage]
+	#[pallet::whitelist_storage]
+	pub(crate) type ReceiptLogsCommitted<T: Config> =
+		StorageValue<_, CommittedReceiptLogs, ValueQuery>;
+
 	/// Incremental ethereum block builder.
 	#[pallet::storage]
 	#[pallet::unbounded]
@@ -794,6 +880,34 @@ pub mod pallet {
 	#[pallet::unbounded]
 	pub(crate) type EthBlockBuilderFirstValues<T: Config> =
 		StorageValue<_, Option<(Vec<u8>, Vec<u8>)>, ValueQuery>;
+
+	/// Logs emitted during the block outside of any ethereum transaction (e.g. by pallet-assets
+	/// balance-change callbacks on non-`eth_transact` paths), in emission order.
+	///
+	/// One value grown with `append`, like `frame_system::Events`: buffering a log extends the
+	/// encoding in place at the cost of that log's bytes. Written and taken within one block, so
+	/// it is never in the pre-state and the proof holds one absence lookup for the key, nothing
+	/// per entry. Drained in `on_finalize` and flushed
+	/// as a single synthetic transaction receipt, so the logs enter the block's `logs_bloom`,
+	/// `receipts_root` and transaction trie.
+	///
+	/// Whitelisted like `frame_system::Events` and for the same reason: a block pays that one
+	/// lookup however many logs it buffers, so counting it in every producer's benchmark would
+	/// bill each mirrored balance change for a database access the block makes once.
+	///
+	/// NOTE: unbounded; accumulated across the block and consumed in `on_finalize`.
+	#[pallet::storage]
+	#[pallet::unbounded]
+	#[pallet::whitelist_storage]
+	type OutsideFrameLogs<T: Config> = StorageValue<_, Vec<OutsideFrameLog>, ValueQuery>;
+
+	/// The bytes the logs in [`OutsideFrameLogs`] take up on the synthetic transaction's receipt,
+	/// counted like an ethereum transaction's logs against [`limits::MAX_RECEIPT_LOGS_BYTES`].
+	///
+	/// Written and taken together with [`OutsideFrameLogs`], and whitelisted for the same reason.
+	#[pallet::storage]
+	#[pallet::whitelist_storage]
+	type OutsideFrameLogsBytes<T: Config> = StorageValue<_, u32, ValueQuery>;
 
 	/// Debugging settings that can be configured when DebugEnabled config is true.
 	#[pallet::storage]
@@ -838,6 +952,13 @@ pub mod pallet {
 		pub mapped_accounts: Vec<T::AccountId>,
 
 		/// Account entries (both EOAs and contracts)
+		///
+		/// The account of a contract takes the provider and the consumer reference of the pallet,
+		/// like the account of a contract created by a transaction, once per address: a later
+		/// entry for an address that is a contract already replaces the contract and takes no
+		/// further references. Every account gets its balance from [`Pallet::set_evm_balance`]: it
+		/// holds the existential deposit on top of the configured balance, which is the balance
+		/// the contract sees.
 		#[serde(default, skip_serializing_if = "Vec::is_empty")]
 		pub accounts: Vec<genesis::Account<T>>,
 
@@ -848,9 +969,16 @@ pub mod pallet {
 
 	#[pallet::genesis_build]
 	impl<T: Config> BuildGenesisConfig for GenesisConfig<T> {
+		/// Builds the genesis state and puts the in-code storage version.
+		///
+		/// The genesis hooks put that version too, but storage built from this config alone does
+		/// not run them, and the pallet refuses calls below the in-code storage version
+		/// ([`Pallet::ensure_storage_migrated`]).
 		fn build(&self) {
 			use crate::{exec::Key, vm::ContractBlob};
-			use frame_support::traits::fungible::Mutate;
+			use frame_support::traits::{GetStorageVersion, fungible::Mutate};
+
+			Pallet::<T>::in_code_storage_version().put::<Pallet<T>>();
 
 			if !System::<T>::account_exists(&Pallet::<T>::account_id()) {
 				let _ = T::Currency::mint_into(
@@ -860,7 +988,7 @@ pub mod pallet {
 			}
 
 			for id in &self.mapped_accounts {
-				if let Err(err) = T::AddressMapper::map_no_deposit(id) {
+				if let Err(err) = T::AddressMapper::map_no_deposit_unchecked(id) {
 					log::error!(target: LOG_TARGET, "Failed to map account {id:?}: {err:?}");
 				}
 			}
@@ -892,7 +1020,7 @@ pub mod pallet {
 									log::error!(target: LOG_TARGET, "Failed to create PVM ContractBlob for {address:?}: {err:?}");
 								})
 						} else {
-							ContractBlob::<T>::from_evm_runtime_code(code.0.clone(), account_id)
+							ContractBlob::<T>::from_evm_runtime_code(code.0.clone(), account_id.clone())
 								.inspect_err(|err| {
 									log::error!(target: LOG_TARGET, "Failed to create EVM ContractBlob for {address:?}: {err:?}");
 								})
@@ -911,10 +1039,17 @@ pub mod pallet {
 							continue;
 						};
 
+						let takes_references = !AccountInfo::<T>::is_contract(address);
 						AccountInfoOf::<T>::insert(
 							address,
 							AccountInfo { account_type: info.clone().into(), dust: 0 },
 						);
+						if takes_references {
+							System::<T>::inc_providers(&account_id);
+							let _ = System::<T>::inc_consumers(&account_id).inspect_err(|err| {
+								log::error!(target: LOG_TARGET, "Failed to add a consumer reference to {address:?}: {err:?}");
+							});
+						}
 
 						<PristineCode<T>>::insert(blob.code_hash(), code.0.clone());
 						<CodeInfoOf<T>>::insert(blob.code_hash(), blob.code_info().clone());
@@ -932,7 +1067,7 @@ pub mod pallet {
 			}
 
 			// Build genesis block
-			block_storage::on_finalize_build_eth_block::<T>(
+			Pallet::<T>::finalize_eth_block(
 				// Make sure to use the block number from storage instead of the hardcoded 0.
 				// This enables testing tools like anvil to customise the genesis block number.
 				frame_system::Pallet::<T>::block_number(),
@@ -945,8 +1080,195 @@ pub mod pallet {
 		}
 	}
 
+	impl<T: Config> Pallet<T> {
+		/// What the block committed to its synthetic transaction, if it has one.
+		pub fn eth_synthetic_transaction() -> Option<SyntheticTransactionInfo> {
+			SyntheticReceiptInfo::<T>::get()
+		}
+
+		/// Emit an EVM log attributed to `contract` from outside any contract call frame: traced
+		/// via the outside-frame hook, captured into the current ethereum receipt — or buffered
+		/// for the block's synthetic transaction when outside an ethereum transaction — and
+		/// deposited as [`Event::ContractEmitted`]. For log-mirroring runtime components. Contract
+		/// execution keeps its own in-frame path (`Ext::deposit_event`), which captures into an
+		/// open receipt only: a contract log emitted outside an ethereum transaction stays a
+		/// substrate-only event, see `block_storage::capture_frame_log`.
+		///
+		/// `topics` and `data` are bounded to the limits the `LOG` opcode enforces, so
+		/// [`Event::ContractEmitted`] keeps its documented topic cap on either path.
+		///
+		/// The receipt the log goes to is bounded by [`limits::MAX_RECEIPT_LOGS_BYTES`]. A log that
+		/// would take an ethereum transaction's receipt past it fails the contract frame it was
+		/// emitted in with [`Error::ReceiptTooLarge`] when that frame returns, or the transaction
+		/// when it was emitted outside any frame, unless a storage layer inside that frame or
+		/// transaction is rolled back and takes the overflow with it. A log that would take the
+		/// synthetic transaction's receipt past it is not buffered and stays a substrate-only
+		/// event.
+		///
+		/// Not for an `on_finalize` that `construct_runtime!` orders after this pallet's: the
+		/// block's buffer is drained by then, and a log arriving after the drain is not buffered,
+		/// its event standing with no receipt. `on_initialize` and `on_idle` run before any
+		/// `on_finalize` and are safe.
+		pub fn emit_contract_log_outside_frame(
+			contract: H160,
+			topics: ContractLogTopics,
+			data: ContractLogData,
+		) {
+			match block_storage::capture_into_receipt::<T>(&contract, &data, &topics) {
+				Some(Ok(())) => {},
+				None => Self::buffer_outside_frame_log(&contract, &topics, &data),
+				// A log that does not fit the receipt fails the frame or the transaction it was
+				// emitted in, see `block_storage::ensure_receipt_within_limit`. Like a log emitted
+				// from inside a frame, it is neither traced nor deposited.
+				Some(Err(_)) => return,
+			}
+
+			if_tracing(|tracer| {
+				let log_index = frame_system::Pallet::<T>::event_count();
+				tracer.log_event_outside_frame(contract, &topics, &data, log_index);
+			});
+
+			Self::deposit_event(Event::ContractEmitted {
+				contract,
+				data: data.into_inner(),
+				topics: topics.into_inner(),
+			});
+		}
+
+		/// Drop what the block has buffered so far, so that a benchmark measures only the logs it
+		/// sets up itself.
+		#[cfg(feature = "runtime-benchmarks")]
+		pub fn clear_outside_frame_logs() {
+			OutsideFrameLogs::<T>::kill();
+			OutsideFrameLogsBytes::<T>::kill();
+		}
+
+		/// Buffer a log for the block's synthetic transaction without the checks of
+		/// `buffer_outside_frame_log`: `MaxOutsideFrameLogs`, the first-log check and weight
+		/// registration, and the receipt size limit. `OutsideFrameLogsBytes` is not updated, so a
+		/// benchmark can build a buffer that admission would refuse and measures exactly the
+		/// entries it sets up.
+		#[cfg(feature = "runtime-benchmarks")]
+		pub fn bench_buffer_outside_frame_log(contract: H160, topics: Vec<H256>, data: Vec<u8>) {
+			OutsideFrameLogs::<T>::append(OutsideFrameLog {
+				event_index: frame_system::Pallet::<T>::event_count(),
+				contract,
+				topics,
+				data,
+			});
+		}
+
+		/// Buffer a log emitted outside any ethereum transaction for the block's synthetic
+		/// transaction. A log the buffer cannot take, because it is off, full, or the synthetic
+		/// transaction's receipt would exceed [`limits::MAX_RECEIPT_LOGS_BYTES`], stays a
+		/// substrate-only event.
+		fn buffer_outside_frame_log(contract: &H160, topics: &[H256], data: &[u8]) {
+			let cap = T::MaxOutsideFrameLogs::get();
+			if cap.is_zero() {
+				return;
+			}
+			let index = OutsideFrameLogs::<T>::decode_len().unwrap_or(0) as u32;
+			if index >= cap {
+				// The block then commits a bloom that omits this log while its event still stands.
+				log::warn!(
+					target: LOG_TARGET,
+					"outside-of-frame log buffer full ({index} logs); log for {contract:?} stays substrate-only",
+				);
+				return;
+			}
+
+			// The drain has run once the block's hash is stored. A log arriving after it, from an
+			// `on_finalize` ordered after this pallet's, is not buffered: committed a block late,
+			// its event index would point at an unrelated event. Only the first log needs the
+			// check, since a first log before the drain puts every later one before it too. Every
+			// mirroring extrinsic's benchmark starts from an empty buffer and so carries this
+			// read, though in a block only the first log performs it.
+			if index.is_zero() &&
+				BlockHash::<T>::contains_key(frame_system::Pallet::<T>::block_number())
+			{
+				log::warn!(
+					target: LOG_TARGET,
+					"outside-of-frame log for {contract:?} emitted after the block's drain stays substrate-only",
+				);
+				return;
+			}
+
+			let buffered_bytes = OutsideFrameLogsBytes::<T>::get().saturating_add(
+				evm::block_hash::AccumulateReceipt::encoded_log_len(contract, data, topics)
+					.saturated_into(),
+			);
+			if buffered_bytes > limits::MAX_RECEIPT_LOGS_BYTES {
+				log::warn!(
+					target: LOG_TARGET,
+					"outside-of-frame logs reached the receipt size limit; log for {contract:?} stays substrate-only",
+				);
+				return;
+			}
+			OutsideFrameLogsBytes::<T>::put(buffered_bytes);
+
+			// The index the `ContractEmitted` deposited right after this lands at, which is how
+			// the serving layer picks the buffered logs out of the block's events.
+			let entry = OutsideFrameLog {
+				event_index: frame_system::Pallet::<T>::event_count(),
+				contract: *contract,
+				topics: topics.to_vec(),
+				data: data.to_vec(),
+			};
+			let entry_bytes = Weight::from_parts(0, entry.encoded_size() as u64);
+			OutsideFrameLogs::<T>::append(entry);
+
+			// This log's share of the `on_finalize` drain, charged to the block that emitted it,
+			// since `on_initialize` reserves only the fixed part of `on_finalize`. The append
+			// itself is measured by the emitting pallet's own benchmark.
+			//
+			// The floor at the entry's bytes is an admission charge, not a cost the drain pays:
+			// the buffer is written and taken within one block, so it is never in the pre-state
+			// and the drain reads it from the overlay, not the proof. The charge still binds,
+			// because an unchecked registration lands in `BlockWeight` and proof-size reclaim
+			// only swaps out the extrinsic's own weight. That gives the buffer a bound in proof
+			// bytes per entry without a per-producer weight.
+			frame_system::Pallet::<T>::register_extra_weight_unchecked(
+				T::WeightInfo::per_outside_frame_log(
+					topics.len().saturated_into(),
+					data.len().saturated_into(),
+				)
+				.max(entry_bytes),
+				DispatchClass::Normal,
+			);
+
+			// The first buffered log is also what makes `on_finalize` build the synthetic
+			// transaction at all. That step is one extra transaction's worth of work — keccak over
+			// the payload, receipt encoding, the trie builders — and no per-transaction charge
+			// covers it, since the synthetic transaction goes through no extrinsic.
+			if index.is_zero() {
+				frame_system::Pallet::<T>::register_extra_weight_unchecked(
+					T::WeightInfo::on_finalize_block_per_tx(
+						block_storage::SYNTHETIC_LOG_TX_MAX_LEN,
+					),
+					DispatchClass::Normal,
+				);
+			}
+		}
+
+		/// Build the ethereum block from what the block did and store it, the buffered
+		/// outside-of-frame logs flushed as its synthetic transaction.
+		fn finalize_eth_block(block_number: BlockNumberFor<T>) {
+			let outside_frame_logs = OutsideFrameLogs::<T>::take();
+			OutsideFrameLogsBytes::<T>::kill();
+			if let Some(synthetic) =
+				block_storage::on_finalize_build_eth_block::<T>(block_number, outside_frame_logs)
+			{
+				// Only when there is one: `on_initialize` cleared it, so a block with no mirrored
+				// logs — the common case — writes nothing here.
+				SyntheticReceiptInfo::<T>::put(synthetic);
+			}
+		}
+	}
+
 	#[pallet::hooks]
 	impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
+		/// Processes the deletion queue once the storage is migrated
+		/// ([`ContractInfo::process_deletion_queue_batch`]).
 		fn on_idle(_block: BlockNumberFor<T>, limit: Weight) -> Weight {
 			let mut meter = WeightMeter::with_limit(limit);
 			ContractInfo::<T>::process_deletion_queue_batch(&mut meter);
@@ -956,24 +1278,113 @@ pub mod pallet {
 		fn on_initialize(_n: BlockNumberFor<T>) -> Weight {
 			// Kill related ethereum block storage items.
 			block_storage::on_initialize::<T>();
+			SyntheticReceiptInfo::<T>::kill();
 
 			// Warm up the pallet account.
 			System::<T>::account_exists(&Pallet::<T>::account_id());
-			// Account for the fixed part of the costs incurred in `on_finalize`.
+			// Only the fixed part of `on_finalize`. Everything that scales with what the block
+			// actually did is charged as it happens: per transaction and per event through the gas
+			// meter, per outside-of-frame log — plus the one synthetic transaction those logs are
+			// flushed as — at the emit site.
 			<T as Config>::WeightInfo::on_finalize_block_fixed()
 		}
 
 		fn on_finalize(block_number: BlockNumberFor<T>) {
-			// Build the ethereum block and place it in storage.
-			block_storage::on_finalize_build_eth_block::<T>(block_number);
+			Self::finalize_eth_block(block_number);
 		}
 
+		/// With a `Deposit` that supports PGAS, checks the native deposits against their
+		/// `NativeDepositOf` rows
+		/// ([`migrations::native_to_pgas::Migration::check_native_deposits`]):
+		///
+		/// - the native the pallet account holds under `CodeUploadDepositReserve` equals the sum of
+		///   its rows;
+		/// - the native every delegated account holds under `StorageDepositReserve` equals the sum
+		///   of its rows;
+		/// - the native every contract holds under `StorageDepositReserve` is at least the sum of
+		///   its rows.
+		///
+		/// A contract is not held to equality, because native left on hold when an earlier
+		/// contract at its address was terminated has no row.
+		///
+		/// At the in-code storage version, on a chain with code uploaded or delegations set before
+		/// a PGAS `Deposit` is configured, the check fails from the moment it is configured until
+		/// [`migrations::native_to_pgas`] has completed, also when `try_state` runs while the
+		/// conversion is in progress, for example on a block in the middle of the migration. At
+		/// any other on-chain storage version it is skipped, since the pallet's storage
+		/// declarations only read the maps at the in-code one.
+		#[cfg(feature = "try-runtime")]
+		fn try_state(_n: BlockNumberFor<T>) -> Result<(), sp_runtime::TryRuntimeError> {
+			use frame_support::traits::GetStorageVersion;
+
+			if !<T::Deposit as deposit_payment::Deposit<T>>::SUPPORTS_PGAS ||
+				Self::on_chain_storage_version() != Self::in_code_storage_version()
+			{
+				return Ok(());
+			}
+			migrations::native_to_pgas::Migration::<T>::check_native_deposits()
+		}
+
+		/// Check the configuration against the weights and the memory limits.
+		///
+		/// The storage check bounds the bytes of new storage one block can write and asserts that
+		/// they fit half the difference between [`Config::PVFMemory`] and
+		/// [`Config::RuntimeMemory`]. Each term assumes the whole block ref_time is spent on it,
+		/// and the terms are summed:
+		///
+		/// - Contract storage items written by `set_storage`.
+		/// - Immutable data, each value paying for the cheapest PVM constructor run.
+		/// - EVM runtime code. Each `CREATE`, `CREATE2` or extrinsic that uploads EVM init code
+		///   stores a new `PristineCode` and `CodeInfoOf` entry of up to
+		///   [`revm::primitives::eip170::MAX_CODE_SIZE`] bytes and a new contract account. A
+		///   constructor can make every copy unique, so code deduplication is not counted. The
+		///   `CREATE` charge includes storing code of that size, see the `evm_instantiate`
+		///   benchmark. Skipped when [`Config::AllowEVMBytecode`] is false. Code taken from the
+		///   extrinsic payload (`upload_code`, PVM code) is bounded by the block length and not
+		///   counted here.
+		/// - The eth block builder.
+		///
+		/// Events are checked separately against the same limit.
 		fn integrity_test() {
 			assert!(T::ChainId::get() > 0, "ChainId must be greater than 0");
 
 			assert!(T::GasScale::get() > 0u32.into(), "GasScale must not be 0");
 
+			assert!(
+				crate::metering::EngineMeter::<T>::ref_time_per_fuel() > 0,
+				"The ref time per PolkaVM gas derived from the weights must not be 0"
+			);
+
+			let compilation_cost =
+				crate::metering::EngineMeter::<T>::interpreter_compilation_cost();
+			assert!(
+				compilation_cost.per_block > 0,
+				"The interpreter compile weight per block must exceed per instruction plus one gas"
+			);
+			assert!(
+				compilation_cost.per_instruction_millis > 0,
+				"The interpreter compile weight per instruction must not be 0"
+			);
+			assert!(
+				compilation_cost.per_code_byte_millis > 0,
+				"The interpreter code map weight per byte must not be 0"
+			);
+			let ref_time_slope =
+				|weight: fn(u32) -> Weight| crate::metering::slope(weight, 1).ref_time();
+			assert!(
+				ref_time_slope(T::WeightInfo::call_with_pvm_code_per_byte) >=
+					ref_time_slope(T::WeightInfo::interpreter_code_map_per_byte),
+				"The PVM code load weight per byte must be at least the code map weight per byte"
+			);
+			assert!(
+				ref_time_slope(T::WeightInfo::call_with_pvm_code_per_byte_hot) >=
+					ref_time_slope(T::WeightInfo::interpreter_code_map_per_byte),
+				"The hot PVM code load weight per byte must cover the code map weight per byte"
+			);
+
 			T::FeeInfo::integrity_test();
+
+			EvmDispatch::integrity_test::<T>();
 
 			// The memory available in the block building runtime
 			let max_runtime_mem: u64 = T::RuntimeMemory::get().into();
@@ -999,36 +1410,114 @@ pub mod pallet {
 					.try_into()
 					.unwrap();
 
-			let max_immutable_key_size: u64 = T::AccountId::max_encoded_len().try_into().unwrap();
-			let max_immutable_size: u64 = max_block_weight
-				.checked_div_per_component(&<RuntimeCosts as WeightToken<T>>::weight(
-					&RuntimeCosts::SetImmutableData(limits::IMMUTABLE_BYTES),
-				))
-				.unwrap()
-				.saturating_mul(
-					u64::from(limits::IMMUTABLE_BYTES)
-						.saturating_add(max_immutable_key_size)
-						.into(),
+			// Operations that store data are counted by ref_time only. Storage weight reclaim
+			// replaces the charged proof size with the measured one after dispatch, so the
+			// benchmarked proof size does not limit how many of them fit into a block.
+			let ref_time_of =
+				|cost: RuntimeCosts| <RuntimeCosts as WeightToken<T>>::weight(&cost).ref_time();
+			let max_per_block = |op_ref_time: u64| {
+				max_block_weight
+					.ref_time()
+					.checked_div(op_ref_time)
+					.expect("The ref_time weight of an operation that stores data must not be 0")
+			};
+			let key_and_value_len = |key: Vec<u8>, value_len: usize| -> u64 {
+				key.len().saturating_add(value_len).saturated_into()
+			};
+
+			// `set_immutable_data` works only in a constructor and stores under the contract's own
+			// address, so each stored value costs at least the cheapest way to run a PVM
+			// constructor: a nested `instantiate` or one of the instantiate extrinsics. A
+			// successful eth instantiation is refunded its pre-charged revert event.
+			let min_instantiate_with_code_ref_time =
+				T::WeightInfo::instantiate_with_code(0, 0).ref_time().min(
+					T::WeightInfo::eth_instantiate_with_code(0, 0, 0)
+						.saturating_add(T::WeightInfo::on_finalize_block_per_tx(0))
+						.saturating_sub(T::WeightInfo::deposit_eth_extrinsic_revert_event())
+						.ref_time(),
 				);
+			let min_instantiate_ref_time = ref_time_of(RuntimeCosts::Instantiate {
+				input_data_len: 0,
+				balance_transfer: false,
+				dust_transfer: false,
+			})
+			.min(T::WeightInfo::instantiate(0).ref_time())
+			.min(min_instantiate_with_code_ref_time);
+			// Entries an instantiation creates under new keys: the contract's `AccountInfoOf` and
+			// `frame_system::Account` entries and, with PGAS deposits, its `NativeDepositOf`
+			// entry. Entries of the currency and asset pallets are not counted because their
+			// storage layout is not known to this pallet.
+			let contract_account = T::AddressMapper::to_fallback_account_id(&H160::zero());
+			let instantiation_bytes = key_and_value_len(
+				AccountInfoOf::<T>::hashed_key_for(H160::zero()),
+				AccountInfo::<T>::max_encoded_len(),
+			)
+			.saturating_add(key_and_value_len(
+				frame_system::Account::<T>::hashed_key_for(&contract_account),
+				frame_system::AccountInfo::<T::Nonce, T::AccountData>::max_encoded_len(),
+			))
+			.saturating_add(if T::Deposit::SUPPORTS_PGAS {
+				key_and_value_len(
+					NativeDepositOf::<T>::hashed_key_for(&contract_account, &contract_account),
+					BalanceOf::<T>::max_encoded_len(),
+				)
+			} else {
+				0
+			});
+			let max_immutable_key_size: u64 =
+				ImmutableDataOf::<T>::hashed_key_for(H160::zero()).len().saturated_into();
+			let max_immutable_size: u64 = max_per_block(
+				ref_time_of(RuntimeCosts::SetImmutableData(limits::IMMUTABLE_BYTES))
+					.saturating_add(min_instantiate_ref_time),
+			)
+			.saturating_mul(
+				u64::from(limits::IMMUTABLE_BYTES)
+					.saturating_add(max_immutable_key_size)
+					.saturating_add(instantiation_bytes),
+			);
+			let max_evm_code_size: u64 = if T::AllowEVMBytecode::get() {
+				let code_len = revm::primitives::eip170::MAX_CODE_SIZE;
+				let code_bytes = key_and_value_len(
+					PristineCode::<T>::hashed_key_for(H256::zero()),
+					code_len.saturating_add(
+						codec::Compact(code_len.saturated_into::<u32>()).encoded_size(),
+					),
+				)
+				.saturating_add(key_and_value_len(
+					CodeInfoOf::<T>::hashed_key_for(H256::zero()),
+					CodeInfo::<T>::max_encoded_len(),
+				));
+				max_per_block(
+					ref_time_of(RuntimeCosts::Create {
+						init_code_len: 0,
+						balance_transfer: false,
+						dust_transfer: false,
+					})
+					.min(min_instantiate_with_code_ref_time),
+				)
+				.saturating_mul(code_bytes.saturating_add(instantiation_bytes))
+			} else {
+				0
+			};
 
 			let max_pvf_mem: u64 = T::PVFMemory::get().into();
 			let storage_size_limit = max_pvf_mem.saturating_sub(max_runtime_mem) / 2;
 
 			// We can use storage to store events using the available block ref_time with the
-			// `deposit_event` host function. The overhead of stored events, which is around 100B,
-			// is not taken into account to simplify calculations, as it does not change much.
-			let max_events_size = max_block_weight
-				.checked_div_per_component(
-					&(<RuntimeCosts as WeightToken<T>>::weight(&RuntimeCosts::DepositEvent {
-						num_topic: 0,
-						len: limits::EVENT_BYTES,
-					})
-					.saturating_add(<RuntimeCosts as WeightToken<T>>::weight(
-						&RuntimeCosts::HostFn,
-					))),
-				)
-				.unwrap()
-				.saturating_mul(limits::EVENT_BYTES.into());
+			// `deposit_event` host function. Each event stores its topics (32 bytes each) and its
+			// data. The overhead of stored events, which is around 100B, is not taken into account
+			// to simplify calculations, as it does not change much.
+			let max_event_bytes = u64::from(limits::NUM_EVENT_TOPICS)
+				.saturating_mul(H256::len_bytes() as u64)
+				.saturating_add(limits::EVENT_BYTES.into());
+			let max_events_size = max_per_block(
+				ref_time_of(RuntimeCosts::DepositEvent {
+					num_topic: limits::NUM_EVENT_TOPICS,
+					len: limits::EVENT_BYTES,
+				})
+				.saturating_add(ref_time_of(RuntimeCosts::HostFn)),
+			)
+			.saturating_mul(max_event_bytes);
 
 			assert!(
 				max_events_size <= storage_size_limit,
@@ -1037,48 +1526,16 @@ pub mod pallet {
 				storage_size_limit
 			);
 
-			// The incremental block builder uses 3 x maximum entry size for receipts and
-			// for transactions. Transactions are bounded to `MAX_TRANSACTION_PAYLOAD_SIZE`.
-			//
-			// To determine the maximum size of the receipts, we know the following:
-			// - (I) first receipt is stored into pallet storage and not given to the hasher until
-			//   finalization.
-			// - (II) the hasher will not consume more memory than the receipts we are giving it.
-			// - (III) the hasher is capped by 3 x maximum entry for 3 or more transactions.
-			//
-			// # Case 1. One transaction with maximum receipts
-			//
-			// The worst case scenario for having one single transaction is for the transaction
-			// to emit the maximum receipt size (ie `max_events_size`). In this case,
-			// the maximum storage (and memory) consumed is bounded by `max_events_size` (II). The
-			// receipt is stored in pallet storage, and loaded from storage in the
-			// `on_finalize` hook (I).
-			//
-			// # Case 2. Two transactions
-			//
-			// The sum of the receipt size of both transactions cannot exceed `max_events_size`,
-			// otherwise one transaction will be reverted. From (II), the bytes utilized
-			// by the builder are capped to `max_events_size`.
-			//
-			// # Case 3. Three or more transactions
-			//
-			// Similar to the above case, the sum of all receipt size is bounded to
-			// `max_events_size`. Therefore, the bytes are capped to `max_events_size`.
-			//
-			// On average, a transaction could emit `max_events_size / num_tx`. The would
-			// consume `max_events_size / num_tx * 3` bytes, which is lower than
-			// `max_events_size` for more than 3 transactions.
-			//
-			// In practice, the builder will consume even lower amounts considering
-			// it is unlikely for a transaction to utilize all the weight of the block for events.
-			let max_eth_block_builder_bytes =
-				block_storage::block_builder_bytes_usage(max_events_size.try_into().unwrap());
+			// The incremental block builder holds at most 3 entries, each a transaction bounded by
+			// `MAX_TRANSACTION_PAYLOAD_SIZE` and a receipt whose logs are bounded by
+			// `MAX_RECEIPT_LOGS_BYTES`, see `block_storage::BLOCK_BUILDER_BYTES`.
+			let max_eth_block_builder_bytes = block_storage::BLOCK_BUILDER_BYTES;
 
 			log::debug!(
 				target: LOG_TARGET,
-				"Integrity check: max_eth_block_builder_bytes={} KB using max_events_size={} KB",
-				max_eth_block_builder_bytes / 1024,
+				"Integrity check: max_events_size={} KB, max_eth_block_builder_bytes={} KB",
 				max_events_size / 1024,
+				max_eth_block_builder_bytes / 1024,
 			);
 
 			// Check that the configured memory limits fit into runtime memory.
@@ -1098,18 +1555,55 @@ pub mod pallet {
 				memory_left.saturating_mul(TOTAL_MEMORY_DEVIDER.into()).abs() / 1024
 			);
 
-			// We can use storage to store items using the available block ref_time with the
-			// `set_storage` host function.
-			let max_storage_size = max_block_weight
-				.checked_div_per_component(
-					&<RuntimeCosts as WeightToken<T>>::weight(&RuntimeCosts::SetStorage {
-						new_bytes: limits::STORAGE_BYTES,
+			// The cheapest sequence that stores a new item: a cold write, or a cold touch of the
+			// empty slot followed by a hot write. Cold touches are priced as not revertible, which
+			// they are in the root frame or past the access-list cap.
+			let persistent = |warmth, op| {
+				StorageAccessKind::Persistent(StorageItems::summarize_single(warmth, op))
+			};
+			let cold = |op| persistent(Warmth::Cold { revertible: false }, op);
+			let write_new_item = |kind| {
+				ref_time_of(RuntimeCosts::SetStorage {
+					new_bytes: limits::STORAGE_BYTES,
+					old_bytes: 0,
+					kind,
+				})
+			};
+			let min_new_item_ref_time = [
+				(RuntimeCosts::GetStorage { len: 0, kind: cold(StorageOp::Read) }, StorageOp::Read),
+				(
+					RuntimeCosts::ContainsStorage { len: 0, kind: cold(StorageOp::Read) },
+					StorageOp::Read,
+				),
+				(
+					RuntimeCosts::ClearStorage { len: 0, kind: cold(StorageOp::Write) },
+					StorageOp::Write,
+				),
+				(
+					RuntimeCosts::TakeStorage { len: 0, kind: cold(StorageOp::Write) },
+					StorageOp::Write,
+				),
+				(
+					RuntimeCosts::SetStorage {
+						new_bytes: 0,
 						old_bytes: 0,
-					})
-					.saturating_mul(u64::from(limits::STORAGE_BYTES).saturating_add(max_key_size)),
-				)
-				.unwrap()
+						kind: cold(StorageOp::Write),
+					},
+					StorageOp::Write,
+				),
+			]
+			.into_iter()
+			.map(|(touch, charged)| {
+				ref_time_of(touch).saturating_add(write_new_item(persistent(
+					Warmth::Hot { charged },
+					StorageOp::Write,
+				)))
+			})
+			.fold(write_new_item(cold(StorageOp::Write)), u64::min);
+			let max_storage_size = max_per_block(min_new_item_ref_time)
+				.saturating_mul(u64::from(limits::STORAGE_BYTES).saturating_add(max_key_size))
 				.saturating_add(max_immutable_size.into())
+				.saturating_add(max_evm_code_size)
 				.saturating_add(max_eth_block_builder_bytes.into());
 
 			assert!(
@@ -1178,7 +1672,7 @@ pub mod pallet {
 					deposit_limit: storage_deposit_limit,
 				},
 				data,
-				&ExecConfig::new_substrate_tx(),
+				&Self::substrate_call_exec_config(),
 			);
 
 			if let Ok(return_value) = &output.result &&
@@ -1319,18 +1813,22 @@ pub mod pallet {
 		/// * `transaction_encoded`: The RLP encoding of the signed Ethereum transaction,
 		///   represented as [crate::evm::TransactionSigned], provided by the Ethereum wallet. This
 		///   is used for building the Ethereum transaction root.
-		/// * effective_gas_price: the price of a unit of gas
-		/// * encoded len: the byte code size of the `eth_transact` extrinsic
+		/// * `effective_gas_price`: the price of a unit of gas
+		/// * `encoded_len`: the byte code size of the `eth_transact` extrinsic
 		///
 		/// Calling this dispatchable ensures that the origin's nonce is bumped only once,
 		/// via the `CheckNonce` transaction extension. In contrast, [`Self::instantiate_with_code`]
 		/// also bumps the nonce after contract instantiation, since it may be invoked multiple
 		/// times within a batch call transaction.
+		///
+		/// The weight includes depositing [`Event::EthExtrinsicRevert`], which is refunded when
+		/// the instantiation succeeds.
 		#[pallet::call_index(10)]
 		#[pallet::weight(
 			<T as Config>::WeightInfo::eth_instantiate_with_code(code.len() as u32, data.len() as u32, Pallet::<T>::has_dust(*value).into())
 			.saturating_add(*weight_limit)
 			.saturating_add(T::WeightInfo::on_finalize_block_per_tx(transaction_encoded.len() as u32))
+			.saturating_add(T::WeightInfo::deposit_eth_extrinsic_revert_event())
 		)]
 		pub fn eth_instantiate_with_code(
 			origin: OriginFor<T>,
@@ -1345,6 +1843,7 @@ pub mod pallet {
 		) -> DispatchResultWithPostInfo {
 			let signer = Self::ensure_eth_signed(origin)?;
 			let origin = OriginFor::<T>::signed(signer.clone());
+			Self::ensure_storage_migrated()?;
 			Self::ensure_non_contract_if_signed(&origin)?;
 			let mut call = Call::<T>::eth_instantiate_with_code {
 				value,
@@ -1370,6 +1869,7 @@ pub mod pallet {
 						eth_gas_limit: eth_gas_limit.saturated_into(),
 						weight_limit,
 						eth_tx_info: EthTxInfo::new(encoded_len, extra_weight),
+						authorization_deposit: Default::default(),
 					},
 					Code::Upload(code),
 					data,
@@ -1402,13 +1902,19 @@ pub mod pallet {
 		/// * `transaction_encoded`: The RLP encoding of the signed Ethereum transaction,
 		///   represented as [crate::evm::TransactionSigned], provided by the Ethereum wallet. This
 		///   is used for building the Ethereum transaction root.
-		/// * effective_gas_price: the price of a unit of gas
-		/// * encoded len: the byte code size of the `eth_transact` extrinsic
+		/// * `effective_gas_price`: the price of a unit of gas
+		/// * `encoded_len`: the byte code size of the `eth_transact` extrinsic
+		/// * `authorization_list`: EIP-7702 authorization tuples to process before execution
+		///
+		/// The weight includes depositing [`Event::EthExtrinsicRevert`], which is refunded when
+		/// the call succeeds.
 		#[pallet::call_index(11)]
 		#[pallet::weight(
 			T::WeightInfo::eth_call(Pallet::<T>::has_dust(*value).into())
 			.saturating_add(*weight_limit)
 			.saturating_add(T::WeightInfo::on_finalize_block_per_tx(transaction_encoded.len() as u32))
+			.saturating_add(evm::eip7702::worst_case_authorization_weight::<T>(authorization_list.len() as u32))
+			.saturating_add(T::WeightInfo::deposit_eth_extrinsic_revert_event())
 		)]
 		pub fn eth_call(
 			origin: OriginFor<T>,
@@ -1420,10 +1926,12 @@ pub mod pallet {
 			transaction_encoded: Vec<u8>,
 			effective_gas_price: U256,
 			encoded_len: u32,
+			authorization_list: Vec<evm::AuthorizationListEntry>,
 		) -> DispatchResultWithPostInfo {
 			let signer = Self::ensure_eth_signed(origin)?;
 			let origin = OriginFor::<T>::signed(signer.clone());
 
+			Self::ensure_storage_migrated()?;
 			Self::ensure_non_contract_if_signed(&origin)?;
 			let mut call = Call::<T>::eth_call {
 				dest,
@@ -1434,14 +1942,27 @@ pub mod pallet {
 				transaction_encoded: transaction_encoded.clone(),
 				effective_gas_price,
 				encoded_len,
+				authorization_list: authorization_list.clone(),
 			}
 			.into();
 			let info = T::FeeInfo::dispatch_info(&call);
 			let base_info = T::FeeInfo::base_dispatch_info(&mut call);
 			drop(call);
 
+			let exec_config = Self::eth_call_exec_config(
+				effective_gas_price,
+				encoded_len,
+				base_info.total_weight(),
+			);
+			let auth_result = evm::eip7702::process_authorizations::<T>(
+				&authorization_list,
+				&signer,
+				&exec_config,
+			);
+			let extra_weight = base_info.total_weight().saturating_sub(auth_result.weight_refund);
+			let base_call_weight = base_info.call_weight.saturating_sub(auth_result.weight_refund);
+
 			block_storage::with_ethereum_context::<T>(transaction_encoded, || {
-				let extra_weight = base_info.total_weight();
 				let output = Self::bare_call(
 					origin,
 					dest,
@@ -1450,15 +1971,16 @@ pub mod pallet {
 						eth_gas_limit: eth_gas_limit.saturated_into(),
 						weight_limit,
 						eth_tx_info: EthTxInfo::new(encoded_len, extra_weight),
+						authorization_deposit: auth_result.deposit,
 					},
 					data,
-					&ExecConfig::new_eth_tx(effective_gas_price, encoded_len, extra_weight),
+					&Self::eth_call_exec_config(effective_gas_price, encoded_len, extra_weight),
 				);
 
 				block_storage::EthereumCallResult::new::<T>(
 					signer,
 					output,
-					base_info.call_weight,
+					base_call_weight,
 					encoded_len,
 					&info,
 					effective_gas_price,
@@ -1476,11 +1998,15 @@ pub mod pallet {
 		/// * `origin`: Must be an [`Origin::EthTransaction`] origin.
 		/// * `call`: The Substrate runtime call to execute.
 		/// * `transaction_encoded`: The RLP encoding of the Ethereum transaction,
+		///
+		/// The weight includes depositing [`Event::EthExtrinsicRevert`], which is refunded when
+		/// `call` succeeds.
 		#[pallet::call_index(12)]
 		#[pallet::weight(
 			T::WeightInfo::eth_substrate_call(transaction_encoded.len() as u32)
 			.saturating_add(call.get_dispatch_info().call_weight)
 			.saturating_add(T::WeightInfo::on_finalize_block_per_tx(transaction_encoded.len() as u32))
+			.saturating_add(T::WeightInfo::deposit_eth_extrinsic_revert_event())
 		)]
 		pub fn eth_substrate_call(
 			origin: OriginFor<T>,
@@ -1492,24 +2018,29 @@ pub mod pallet {
 			let signer = Self::ensure_eth_signed(origin)?;
 			Self::ensure_non_contract_if_signed(&OriginFor::<T>::signed(signer.clone()))?;
 			let tx_len = transaction_encoded.len() as u32;
-			let weight_overhead = T::WeightInfo::eth_substrate_call(tx_len)
+			let success_overhead = T::WeightInfo::eth_substrate_call(tx_len)
 				.saturating_add(T::WeightInfo::on_finalize_block_per_tx(tx_len));
+			let failure_overhead = success_overhead
+				.saturating_add(T::WeightInfo::deposit_eth_extrinsic_revert_event());
 
 			block_storage::with_ethereum_context::<T>(transaction_encoded, || {
 				let call_weight = call.get_dispatch_info().call_weight;
-				let mut call_result = call.dispatch(RawOrigin::Signed(signer).into());
+				let mut call_result =
+					call.dispatch(RawOrigin::Signed(signer).into()).and_then(|post_info| {
+						match block_storage::ensure_receipt_within_limit::<T>() {
+							Ok(()) => Ok(post_info),
+							Err(error) => Err(DispatchErrorWithPostInfo { post_info, error }),
+						}
+					});
 
-				// Add extrinsic_overhead to the actual weight in PostDispatchInfo
-				match &mut call_result {
-					Ok(post_info) | Err(DispatchErrorWithPostInfo { post_info, .. }) => {
-						post_info.actual_weight = Some(
-							post_info
-								.actual_weight
-								.unwrap_or_else(|| call_weight)
-								.saturating_add(weight_overhead),
-						);
+				let (post_info, overhead) = match &mut call_result {
+					Ok(post_info) => (post_info, success_overhead),
+					Err(DispatchErrorWithPostInfo { post_info, .. }) => {
+						(post_info, failure_overhead)
 					},
-				}
+				};
+				post_info.actual_weight =
+					Some(post_info.actual_weight.unwrap_or(call_weight).saturating_add(overhead));
 
 				// Return zero EVM gas (Substrate dispatch, not EVM contract call).
 				// Actual weight is in `post_info.actual_weight`.
@@ -1556,6 +2087,7 @@ pub mod pallet {
 			code_hash: sp_core::H256,
 		) -> DispatchResultWithPostInfo {
 			let origin = ensure_signed(origin)?;
+			Self::ensure_storage_migrated()?;
 			<ContractBlob<T>>::remove(&origin, code_hash)?;
 			// we waive the fee because removing unused code is beneficial
 			Ok(Pays::No.into())
@@ -1579,6 +2111,7 @@ pub mod pallet {
 			code_hash: sp_core::H256,
 		) -> DispatchResult {
 			ensure_root(origin)?;
+			Self::ensure_storage_migrated()?;
 			<AccountInfoOf<T>>::try_mutate(&dest, |account| {
 				let Some(account) = account else {
 					return Err(<Error<T>>::ContractNotFound.into());
@@ -1614,6 +2147,74 @@ pub mod pallet {
 			Self::ensure_non_contract_if_signed(&origin)?;
 			let origin = ensure_signed(origin)?;
 			T::AddressMapper::map(&origin)
+		}
+
+		/// Map many accounts and make the TX free if at least 90% were unmapped or held deposits.
+		#[pallet::call_index(13)]
+		#[pallet::weight(<T as Config>::WeightInfo::batch_map_accounts(accounts.len().saturated_into::<u32>()))]
+		pub fn batch_map_accounts(
+			origin: OriginFor<T>,
+			accounts: Vec<T::AccountId>,
+		) -> DispatchResultWithPostInfo {
+			ensure_signed(origin.clone())?;
+			Self::ensure_non_contract_if_signed(&origin)?;
+
+			let total: u32 = accounts.len().saturated_into();
+			let mut mapped = 0;
+
+			for account_id in accounts
+				.iter()
+				// Eth-derived accounts are stateless mapped, nothing to do.
+				.filter(|&a| !T::AddressMapper::is_eth_derived(a))
+				// Skip non-existent accounts: otherwise any caller could permanently
+				// insert mappings for arbitrary AccountIds at no cost.
+				.filter(|&a| frame_system::Pallet::<T>::account_exists(a))
+			{
+				let mut useful = false;
+
+				match T::AddressMapper::map_no_deposit_unchecked(account_id) {
+					Ok(()) => {
+						useful = true;
+					},
+					Err(err) => log::debug!(
+						target: LOG_TARGET,
+						"Failed to map account {account_id:?}: {err:?}",
+					),
+				}
+
+				match T::Currency::release_all(
+					&HoldReason::AddressMapping.into(),
+					account_id,
+					Precision::BestEffort,
+				) {
+					// `release_all` returns `Ok(0)` when there is no hold to release,
+					// which is not useful work and must not earn a fee refund.
+					Ok(released) if !released.is_zero() => {
+						useful = true;
+					},
+					Ok(_) => {},
+					Err(err) => log::debug!(
+						target: LOG_TARGET,
+						"Failed to release mapping deposit for {account_id:?}: {err:?}",
+					),
+				}
+
+				if useful {
+					mapped = mapped.saturating_add(1);
+				}
+			}
+
+			// guard against 0 division below
+			if total == 0 || mapped == 0 {
+				return Ok(Pays::Yes.into());
+			}
+
+			let proportion_mapped = Perbill::from_rational(mapped, total);
+			if proportion_mapped >= Perbill::from_percent(90) {
+				Ok(Pays::No.into())
+			} else {
+				Ok(Pays::Yes.into())
+			}
 		}
 
 		/// Unregister the callers account id in order to free the deposit.
@@ -1691,6 +2292,9 @@ impl<T: Config> Pallet<T> {
 		data: Vec<u8>,
 		exec_config: &ExecConfig<T>,
 	) -> ContractResult<ExecReturnValue, BalanceOf<T>> {
+		if let Err(error) = Self::ensure_storage_migrated() {
+			return ContractResult { result: Err(error), ..Default::default() };
+		}
 		let mut transaction_meter = match TransactionMeter::new(transaction_limits) {
 			Ok(transaction_meter) => transaction_meter,
 			Err(error) => return ContractResult { result: Err(error), ..Default::default() },
@@ -1708,11 +2312,14 @@ impl<T: Config> Pallet<T> {
 				&exec_config,
 			)?;
 
-			storage_deposit = transaction_meter
+			let deposit = transaction_meter
 				.execute_postponed_deposits(&origin, &exec_config)
 				.inspect_err(|err| {
-				log::debug!(target: LOG_TARGET, "Failed to transfer deposit: {err:?}");
-			})?;
+					log::debug!(target: LOG_TARGET, "Failed to transfer deposit: {err:?}");
+				})?;
+			// Paying the deposits can mirror logs, outside any frame.
+			block_storage::ensure_receipt_within_limit::<T>()?;
+			storage_deposit = deposit;
 
 			Ok(result)
 		};
@@ -1751,6 +2358,12 @@ impl<T: Config> Pallet<T> {
 		// Bump the  nonce to simulate what would happen
 		// `pre-dispatch` if the transaction was executed.
 		frame_system::Pallet::<T>::inc_account_nonce(account);
+
+		// Map the account if it is not mapped already so we don't hit
+		// `AccountUnmapped` from the origin when dry-running.
+		if !T::AddressMapper::is_mapped(account) {
+			let _ = T::AddressMapper::map_no_deposit_unchecked(account);
+		}
 	}
 
 	/// A generalized version of [`Self::instantiate`] or [`Self::instantiate_with_code`].
@@ -1767,6 +2380,9 @@ impl<T: Config> Pallet<T> {
 		salt: Option<[u8; 32]>,
 		exec_config: &ExecConfig<T>,
 	) -> ContractResult<InstantiateReturnValue, BalanceOf<T>> {
+		if let Err(error) = Self::ensure_storage_migrated() {
+			return ContractResult { result: Err(error), ..Default::default() };
+		}
 		let mut transaction_meter = match TransactionMeter::new(transaction_limits) {
 			Ok(transaction_meter) => transaction_meter,
 			Err(error) => return ContractResult { result: Err(error), ..Default::default() },
@@ -1801,7 +2417,15 @@ impl<T: Config> Pallet<T> {
 					}
 				},
 				Code::Existing(code_hash) => {
-					let executable = ContractBlob::from_storage(code_hash, &mut transaction_meter)?;
+					// A root instantiate has no access list yet, so its blob is billed cold.
+					let executable = ContractBlob::from_storage_with_warmth(
+						code_hash,
+						&mut transaction_meter,
+						Summarized::new_all_cold(CodeLoadItems::with_info_op(
+							code_hash,
+							StorageOp::Write,
+						)),
+					)?;
 					ensure!(executable.code_info().is_pvm(), <Error<T>>::EvmConstructedFromHash);
 					executable
 				},
@@ -1817,11 +2441,16 @@ impl<T: Config> Pallet<T> {
 				&exec_config,
 			);
 
-			storage_deposit = transaction_meter
+			let deposit = transaction_meter
 				.execute_postponed_deposits(&instantiate_origin, &exec_config)
 				.inspect_err(|err| {
 					log::debug!(target: LOG_TARGET, "Failed to transfer deposit: {err:?}");
 				})?;
+			// Paying the deposits can mirror logs, outside any frame.
+			if result.is_ok() {
+				block_storage::ensure_receipt_within_limit::<T>()?;
+			}
+			storage_deposit = deposit;
 			result
 		};
 		let output = Self::run_guarded(try_instantiate);
@@ -1863,7 +2492,8 @@ impl<T: Config> Pallet<T> {
 	/// amount of storage deposits needed without any kind of caching from the previous dry runs.
 	pub fn eth_estimate_gas(
 		tx: GenericTransaction,
-		config: DryRunConfig<<<T as Config>::Time as Time>::Moment>,
+		timestamp_override: Option<MomentOf<T>>,
+		state_overrides: Option<StateOverrideSet>,
 	) -> Result<U256, EthTransactError>
 	where
 		T::Nonce: Into<U256> + TryFrom<U256>,
@@ -1904,26 +2534,51 @@ impl<T: Config> Pallet<T> {
 			}
 		}
 
-		// TODO: Implement a short circuit for simple transfers. We just need to determine the gas
-		// needed for it.
+		// Run one gas probe in a rolled-back transaction. Overrides are passed along so that
+		// `dry_run_eth_transact` applies them *after* `prepare_dry_run` bumps the nonce, keeping a
+		// nonce override at the exact value it sets.
+		let dry_run_at = |gas: U256| {
+			let mut transaction = tx.clone();
+			transaction.gas = Some(gas);
+			with_transaction(|| {
+				TransactionOutcome::Rollback(Ok::<_, DispatchError>(Self::dry_run_eth_transact(
+					transaction,
+					timestamp_override,
+					perform_balance_checks,
+					state_overrides.clone(),
+				)))
+			})
+			.expect("Rollback shouldn't error out")
+		};
+
+		// Classify against post-override state (a code override can make the destination a
+		// contract) in a rolled-back probe, so the overrides don't leak into the dry runs.
+		let is_simple_transfer = with_transaction(|| {
+			let probe = state_overrides
+				.clone()
+				.map_or(Ok(()), state_overrides::apply_state_overrides::<T>)
+				.map(|()| Self::is_simple_transfer(&tx));
+			TransactionOutcome::Rollback(Ok::<_, DispatchError>(probe))
+		})
+		.expect("Rollback shouldn't error out")?;
+
+		if is_simple_transfer {
+			let dry_run_result = dry_run_at(high)?;
+			log::trace!(
+				target: LOG_TARGET,
+				"eth_estimate_gas short-circuited simple transfer to {:?} with eth_gas={}",
+				tx.to,
+				dry_run_result.eth_gas,
+			);
+			return Ok(dry_run_result.eth_gas);
+		}
 
 		// Perform the first dry run with the gas limit of the binary search's high bound. If it
 		// fails then we attempt again with the max extrinsic weight in gas which we do since some
 		// transactions fail the dry run with the highest gas limit. If both of these fail then we
 		// return early as it means that the transaction simply can't succeed.
-		let dry_run_results = [high, Self::evm_max_extrinsic_weight_in_gas()].map(|gas_limit| {
-			let mut transaction = tx.clone();
-			transaction.gas = Some(gas_limit);
-			let dry_run_config = config.clone().with_perform_balance_checks(perform_balance_checks);
-			let eth_transact_result = with_transaction(|| {
-				TransactionOutcome::Rollback(Ok::<_, DispatchError>(Self::dry_run_eth_transact(
-					transaction,
-					dry_run_config,
-				)))
-			})
-			.expect("Rollback shouldn't error out");
-			(gas_limit, eth_transact_result)
-		});
+		let dry_run_results = [high, Self::evm_max_extrinsic_weight_in_gas()]
+			.map(|gas_limit| (gas_limit, dry_run_at(gas_limit)));
 		let (gas_limit, first_dry_run_result) = match dry_run_results {
 			[(gas_limit1, Ok(dry_run_result1)), (gas_limit2, Ok(dry_run_result2))] => {
 				if dry_run_result2.eth_gas >= gas_limit2 {
@@ -1945,6 +2600,10 @@ impl<T: Config> Pallet<T> {
 		low = first_dry_run_result.eth_gas;
 		high = gas_limit;
 
+		// TODO: each iteration re-runs `process_authorizations`, which re-recovers every
+		// authority via `ecdsa_recover`. The recovered addresses are invariant across iterations
+		// (they're a function of the signatures, not gas) — cache them once outside the loop and
+		// thread them into `dry_run_eth_transact` to save N * iterations ECDSA recoveries.
 		while low + U256::one() < high {
 			log::trace!(target: LOG_TARGET, "eth_estimate_gas estimation iteration with low={low} high={high}");
 			let error_ratio = high
@@ -1981,16 +2640,7 @@ impl<T: Config> Pallet<T> {
 				}
 			};
 
-			let mut transaction = tx.clone();
-			transaction.gas = Some(midpoint);
-			let dry_run_config = config.clone().with_perform_balance_checks(perform_balance_checks);
-			let dry_run_result = with_transaction(|| {
-				TransactionOutcome::Rollback(Ok::<_, DispatchError>(Self::dry_run_eth_transact(
-					transaction,
-					dry_run_config,
-				)))
-			})
-			.expect("Rollback shouldn't error out");
+			let dry_run_result = dry_run_at(midpoint);
 			log::trace!(target: LOG_TARGET, "eth_estimate_gas dry run result with midpoint={midpoint} is dry_run_result={dry_run_result:?}");
 			match dry_run_result {
 				Ok(..) => {
@@ -2006,6 +2656,23 @@ impl<T: Config> Pallet<T> {
 
 		log::trace!(target: LOG_TARGET, "eth_estimate_gas completed. high={high}");
 		Ok(high)
+	}
+
+	/// Returns true when `tx` is a plain value transfer that executes no code at its destination.
+	pub(crate) fn is_simple_transfer(tx: &GenericTransaction) -> bool {
+		tx.to
+			.map(|to| tx.has_simple_transfer_fields() && Self::address_runs_no_code(&to))
+			.unwrap_or(false)
+	}
+
+	/// Returns true when a value transfer can target `address` without triggering any code
+	/// execution: it is neither the runtime pallets address, a precompile, a contract, nor an
+	/// EIP-7702 delegated EOA (a transfer to one executes the delegate's code).
+	fn address_runs_no_code(address: &H160) -> bool {
+		*address != RUNTIME_PALLETS_ADDR &&
+			!exec::is_precompile::<T, ContractBlob<T>>(address) &&
+			!<AccountInfo<T>>::is_contract(address) &&
+			!<AccountInfo<T>>::is_delegated(address)
 	}
 
 	/// Return the pre-dispatch weight booked for the signed Ethereum transaction payload.
@@ -2047,10 +2714,23 @@ impl<T: Config> Pallet<T> {
 	///
 	/// # Parameters
 	///
-	/// - `tx`: The Ethereum transaction to simulate.
+	/// - `tx`: The Ethereum transaction to simulate. Must carry a `from` address when its
+	///   `authorization_list` is non-empty, since the authorization deposits are charged to it.
+	/// - `timestamp_override`: An optional timestamp to report to the contract instead of the
+	///   current one.
+	/// - `perform_balance_checks`: Whether the origin's balance is checked to cover the fees and
+	///   the transferred value.
+	/// - `state_overrides`: Optional state overrides to apply before executing the call.
+	///
+	/// Fails with a message naming [`Error::MigrationsOngoing`] while the pallet's storage is
+	/// being migrated ([`Self::ensure_storage_migrated`]). This covers `eth_transact` and
+	/// `eth_estimate_gas`. The `trace_call` runtime API checks the same before its tracer watches
+	/// an account and fails with the same error.
 	pub fn dry_run_eth_transact(
 		mut tx: GenericTransaction,
-		mut dry_run_config: DryRunConfig<<<T as Config>::Time as Time>::Moment>,
+		timestamp_override: Option<MomentOf<T>>,
+		perform_balance_checks: bool,
+		state_overrides: Option<StateOverrideSet>,
 	) -> Result<EthTransactInfo<BalanceOf<T>>, EthTransactError>
 	where
 		T::Nonce: Into<U256> + TryFrom<U256>,
@@ -2058,10 +2738,24 @@ impl<T: Config> Pallet<T> {
 	{
 		log::debug!(target: LOG_TARGET, "dry_run_eth_transact: {tx:?}");
 
+		Self::ensure_storage_migrated()
+			.map_err(|err| EthTransactError::Message(format!("dry run refused: {err:?}")))?;
+
+		// The authorization deposits are charged to `tx.from`. Defaulting a missing `from` to the
+		// zero address would charge an unfunded account, so every authorization would be rolled
+		// back post-validation and silently dropped from the estimate.
+		if !tx.authorization_list.is_empty() && tx.from.is_none() {
+			return Err(EthTransactError::Message(
+				"a transaction with an authorization list requires a `from` address: \
+				 the authorization deposits are charged to it"
+					.into(),
+			));
+		}
+
 		let origin = T::AddressMapper::to_account_id(&tx.from.unwrap_or_default());
 		Self::prepare_dry_run(&origin);
 
-		if let Some(overrides) = dry_run_config.state_overrides.take() {
+		if let Some(overrides) = state_overrides {
 			state_overrides::apply_state_overrides::<T>(overrides)?;
 		}
 
@@ -2095,10 +2789,13 @@ impl<T: Config> Pallet<T> {
 			tx.gas = Some(Self::evm_block_gas_limit());
 		}
 		if tx.r#type.is_none() {
-			tx.r#type = Some(TYPE_EIP1559.into());
+			tx.r#type = Some(
+				if tx.authorization_list.is_empty() { TYPE_EIP1559 } else { TYPE_EIP7702 }.into(),
+			);
 		}
 
 		// Store values before moving the tx
+		let authorization_list = tx.authorization_list.clone();
 		let value = tx.value.unwrap_or_default();
 		let input = tx.input.clone().to_vec();
 		let from = tx.from;
@@ -2114,20 +2811,12 @@ impl<T: Config> Pallet<T> {
 		// in those cases we skip the check that the caller has enough balance
 		// to pay for the fees
 		let base_info = T::FeeInfo::base_dispatch_info(&mut call_info.call);
-		let base_weight = base_info.total_weight();
-		let perform_balance_checks = dry_run_config.perform_balance_checks;
-		let exec_config =
-			ExecConfig::new_eth_tx(effective_gas_price, call_info.encoded_len, base_weight)
-				.with_dry_run(dry_run_config);
+		let mut base_weight = base_info.total_weight();
 
 		// emulate transaction behavior
 		let fees = call_info.tx_fee.saturating_add(call_info.storage_deposit);
 		if let Some(from) = &from {
-			let fees = if gas.is_some() && matches!(perform_balance_checks, Some(true)) {
-				fees
-			} else {
-				Zero::zero()
-			};
+			let fees = if gas.is_some() && perform_balance_checks { fees } else { Zero::zero() };
 			let balance = Self::evm_balance(from);
 			if balance < Pallet::<T>::convert_native_to_evm(fees).saturating_add(value) {
 				return Err(EthTransactError::Message(format!(
@@ -2148,108 +2837,159 @@ impl<T: Config> Pallet<T> {
 			}
 		};
 
+		let auth_result = evm::eip7702::process_authorizations::<T>(
+			&authorization_list,
+			&origin,
+			&Self::eth_call_exec_config(effective_gas_price, call_info.encoded_len, base_weight),
+		);
+		base_weight = base_weight.saturating_sub(auth_result.weight_refund);
+		let actual_auth_deposit = auth_result.deposit;
+		let worst_case_auth_deposit = Self::worst_case_delegation_deposit()
+			.saturating_mul(authorization_list.len().saturated_into());
+
 		let transaction_limits = TransactionLimits::EthereumGas {
 			eth_gas_limit: call_info.eth_gas_limit.saturated_into(),
-			weight_limit: Self::evm_max_extrinsic_weight(),
+			// The weight the dry run reports as required can reach this limit, and the transaction
+			// adds its base weight on top, so the limit leaves room for it.
+			weight_limit: Self::evm_max_extrinsic_weight()
+				.saturating_sub(base_info.total_weight())
+				// The transaction sets the call's weight limit before its authorizations run, so
+				// their refund does not give the call more weight. The dry run uses the same limit.
+				.min(call_info.weight_limit),
 			eth_tx_info: EthTxInfo::new(call_info.encoded_len, base_weight),
+			authorization_deposit: actual_auth_deposit,
 		};
 
-		// Dry run the call
-		let mut dry_run = match to {
-			// A contract call.
-			Some(dest) => {
-				if dest == RUNTIME_PALLETS_ADDR {
-					let Ok(dispatch_call) = <CallOf<T>>::decode(&mut &input[..]) else {
-						return Err(EthTransactError::Message(format!(
-							"Failed to decode pallet-call {input:?}"
-						)));
+		// Dry run the call with a receipt open, so that its logs count against the receipt size
+		// limit as they do when the transaction is included.
+		let (mut dry_run, weight_consumed) = block_storage::with_receipt_scope::<T, _>(|| {
+			let dry_run = match to {
+				// A contract call.
+				Some(dest) => {
+					if dest == RUNTIME_PALLETS_ADDR {
+						let Some(Call::<T>::eth_substrate_call { call: dispatch_call, .. }) =
+							call_info.call.is_sub_type()
+						else {
+							return Err(EthTransactError::Message(
+								"Unexpected call for the runtime pallets address".into(),
+							));
+						};
+
+						if let Err(result) = dispatch_call
+							.as_ref()
+							.clone()
+							.dispatch(RawOrigin::Signed(origin).into())
+						{
+							return Err(EthTransactError::Message(format!(
+								"Failed to dispatch call: {:?}",
+								result.error,
+							)));
+						};
+						if let Err(err) = block_storage::ensure_receipt_within_limit::<T>() {
+							return Err(EthTransactError::Message(format!(
+								"Failed to dispatch call: {err:?}"
+							)));
+						}
+
+						Default::default()
+					} else {
+						// Dry run the call.
+						let result = crate::Pallet::<T>::bare_call(
+							OriginFor::<T>::signed(origin),
+							dest,
+							value,
+							transaction_limits,
+							input.clone(),
+							&Self::eth_call_exec_config(
+								effective_gas_price,
+								call_info.encoded_len,
+								base_weight,
+							)
+							.with_dry_run(timestamp_override),
+						);
+
+						let data = match result.result {
+							Ok(return_value) => {
+								if return_value.did_revert() {
+									return Err(EthTransactError::Data(return_value.data));
+								}
+								return_value.data
+							},
+							Err(err) => {
+								log::debug!(target: LOG_TARGET, "Failed to execute call: {err:?}");
+								return extract_error(err);
+							},
+						};
+
+						(
+							EthTransactInfo {
+								weight_required: result.weight_required,
+								storage_deposit: result.storage_deposit.charge_or_zero(),
+								max_storage_deposit: result.max_storage_deposit.charge_or_zero(),
+								data,
+								eth_gas: Default::default(),
+							},
+							result.weight_consumed,
+						)
+					}
+				},
+				// A contract deployment
+				None => {
+					// Extract code and data from the input.
+					let (code, data) = if input.starts_with(&polkavm_common::program::BLOB_MAGIC) {
+						extract_code_and_data(&input).unwrap_or_else(|| (input, Default::default()))
+					} else {
+						(input, vec![])
 					};
 
-					if let Err(result) =
-						dispatch_call.clone().dispatch(RawOrigin::Signed(origin).into())
-					{
-						return Err(EthTransactError::Message(format!(
-							"Failed to dispatch call: {:?}",
-							result.error,
-						)));
-					};
-
-					Default::default()
-				} else {
 					// Dry run the call.
-					let result = crate::Pallet::<T>::bare_call(
+					let result = crate::Pallet::<T>::bare_instantiate(
 						OriginFor::<T>::signed(origin),
-						dest,
 						value,
 						transaction_limits,
-						input.clone(),
-						&exec_config,
+						Code::Upload(code.clone()),
+						data.clone(),
+						None,
+						&ExecConfig::new_eth_tx(
+							effective_gas_price,
+							call_info.encoded_len,
+							base_weight,
+						)
+						.with_dry_run(timestamp_override),
 					);
 
-					let data = match result.result {
+					let returned_data = match result.result {
 						Ok(return_value) => {
-							if return_value.did_revert() {
-								return Err(EthTransactError::Data(return_value.data));
+							if return_value.result.did_revert() {
+								return Err(EthTransactError::Data(return_value.result.data));
 							}
-							return_value.data
+							return_value.result.data
 						},
 						Err(err) => {
-							log::debug!(target: LOG_TARGET, "Failed to execute call: {err:?}");
+							log::debug!(target: LOG_TARGET, "Failed to instantiate: {err:?}");
 							return extract_error(err);
 						},
 					};
 
-					EthTransactInfo {
-						weight_required: result.weight_required,
-						storage_deposit: result.storage_deposit.charge_or_zero(),
-						max_storage_deposit: result.max_storage_deposit.charge_or_zero(),
-						data,
-						eth_gas: Default::default(),
-					}
-				}
-			},
-			// A contract deployment
-			None => {
-				// Extract code and data from the input.
-				let (code, data) = if input.starts_with(&polkavm_common::program::BLOB_MAGIC) {
-					extract_code_and_data(&input).unwrap_or_else(|| (input, Default::default()))
-				} else {
-					(input, vec![])
-				};
+					(
+						EthTransactInfo {
+							weight_required: result.weight_required,
+							storage_deposit: result.storage_deposit.charge_or_zero(),
+							max_storage_deposit: result.max_storage_deposit.charge_or_zero(),
+							data: returned_data,
+							eth_gas: Default::default(),
+						},
+						result.weight_consumed,
+					)
+				},
+			};
+			Ok(dry_run)
+		})?;
 
-				// Dry run the call.
-				let result = crate::Pallet::<T>::bare_instantiate(
-					OriginFor::<T>::signed(origin),
-					value,
-					transaction_limits,
-					Code::Upload(code.clone()),
-					data.clone(),
-					None,
-					&exec_config,
-				);
-
-				let returned_data = match result.result {
-					Ok(return_value) => {
-						if return_value.result.did_revert() {
-							return Err(EthTransactError::Data(return_value.result.data));
-						}
-						return_value.result.data
-					},
-					Err(err) => {
-						log::debug!(target: LOG_TARGET, "Failed to instantiate: {err:?}");
-						return extract_error(err);
-					},
-				};
-
-				EthTransactInfo {
-					weight_required: result.weight_required,
-					storage_deposit: result.storage_deposit.charge_or_zero(),
-					max_storage_deposit: result.max_storage_deposit.charge_or_zero(),
-					data: returned_data,
-					eth_gas: Default::default(),
-				}
-			},
-		};
+		// Ensure max_storage_deposit covers worst-case authorization cost for pool validation.
+		// The meter already includes the actual auth deposit; this bumps it to worst case
+		// so that the gas estimate produces a transaction that passes pool validation.
+		dry_run.max_storage_deposit = dry_run.max_storage_deposit.max(worst_case_auth_deposit);
 
 		// replace the weight passed in the transaction with the dry_run result
 		call_info.call.set_weight_limit(dry_run.weight_required);
@@ -2275,15 +3015,23 @@ impl<T: Config> Pallet<T> {
 		}
 
 		// not enough gas supplied to pay for both the tx fees and the storage deposit
-		let transaction_fee = T::FeeInfo::tx_fee(call_info.encoded_len, &call_info.call);
+		// A transaction pays for the weight it consumed. `weight_required` also includes the part
+		// callers keep under the 63/64 rule, so deposits paid from that part would count twice.
+		let actual_fee = T::FeeInfo::tx_fee_from_weight(
+			call_info.encoded_len,
+			&weight_consumed.saturating_add(base_weight),
+		);
 		let available_fee = T::FeeInfo::remaining_txfee();
-		if transaction_fee > available_fee {
+		if actual_fee > available_fee {
 			Err(EthTransactError::Message(format!(
 				"Not enough gas supplied: Off by: {:?}",
-				transaction_fee.saturating_sub(available_fee),
+				actual_fee.saturating_sub(available_fee),
 			)))?;
 		}
 
+		// The estimated gas must cover `weight_required`, including the part callers keep. Deposits
+		// paid from that part count twice, which only raises the estimate; unused gas is refunded.
+		let transaction_fee = T::FeeInfo::tx_fee(call_info.encoded_len, &call_info.call);
 		let total_cost = transaction_fee.saturating_add(dry_run.max_storage_deposit);
 		let total_cost_wei = Pallet::<T>::convert_native_to_evm(total_cost);
 		let (mut eth_gas, rest) = total_cost_wei.div_mod(base_fee);
@@ -2294,6 +3042,7 @@ impl<T: Config> Pallet<T> {
 		log::debug!(target: LOG_TARGET, "\
 			dry_run_eth_transact finished: \
 			weight_limit={}, \
+			weight_consumed={weight_consumed}, \
 			total_weight={total_weight}, \
 			max_weight={max_weight}, \
 			weight_left={}, \
@@ -2452,6 +3201,7 @@ impl<T: Config> Pallet<T> {
 		code: Vec<u8>,
 		storage_deposit_limit: BalanceOf<T>,
 	) -> CodeUploadResult<BalanceOf<T>> {
+		Self::ensure_storage_migrated()?;
 		let origin = T::UploadOrigin::ensure_origin(origin)?;
 
 		let bytecode_type = if code.starts_with(&polkavm_common::program::BLOB_MAGIC) {
@@ -2505,6 +3255,7 @@ impl<T: Config> Pallet<T> {
 	/// # Warning
 	///
 	/// Does not collect any storage deposit. Not safe to be called by user controlled code.
+	/// Immutables belong to deployed contracts only — do not target delegated EOAs.
 	pub fn set_immutables(address: H160, data: ImmutableData) -> Result<(), ContractAccessError> {
 		AccountInfo::<T>::load_contract(&address).ok_or(ContractAccessError::DoesntExist)?;
 		<ImmutableDataOf<T>>::insert(address, data);
@@ -2603,15 +3354,24 @@ impl<T: Config> Pallet<T> {
 	/// Returns the code at `address`.
 	///
 	/// This takes pre-compiles into account.
+	/// For EIP-7702 delegated accounts, returns the delegation indicator (0xef0100 || target).
 	pub fn code(address: &H160) -> Vec<u8> {
 		use precompiles::{All, Precompiles};
 		if let Some(code) = <All<T>>::code(address.as_fixed_bytes()) {
 			return code.into();
 		}
-		AccountInfo::<T>::load_contract(&address)
-			.and_then(|contract| <PristineCode<T>>::get(contract.code_hash))
-			.map(|code| code.into())
-			.unwrap_or_default()
+
+		let Some(info) = <AccountInfoOf<T>>::get(address) else { return Vec::new() };
+
+		match info.account_type {
+			AccountType::Contract(contract) => <PristineCode<T>>::get(contract.code_hash)
+				.map(|code| code.into())
+				.unwrap_or_default(),
+			AccountType::DelegatedEOA { delegate_target: Some(target), .. } => {
+				AccountInfo::<T>::delegation_indicator(&target).to_vec()
+			},
+			AccountType::EOA | AccountType::DelegatedEOA { .. } => Vec::new(),
+		}
 	}
 
 	/// Uploads new code and returns the Vm binary contract blob and deposit amount collected.
@@ -2673,7 +3433,7 @@ impl<T: Config> Pallet<T> {
 	///
 	/// `dst` is usually the transaction origin and `from` a contract or
 	/// the pallets own account.
-	fn refund_deposit(
+	pub(crate) fn refund_deposit(
 		hold_reason: HoldReason,
 		from: &T::AccountId,
 		dst: deposit_payment::Funds<T::AccountId>,
@@ -2728,6 +3488,19 @@ impl<T: Config> Pallet<T> {
 		<T::Currency as Inspect<AccountIdOf<T>>>::minimum_balance()
 	}
 
+	/// Worst-case storage deposit for a single EIP-7702 authorization.
+	///
+	/// Assumes a new account delegating to a contract with the maximum code size.
+	pub(crate) fn worst_case_delegation_deposit() -> BalanceOf<T> {
+		let ed = <T as Config>::Currency::minimum_balance();
+		let contract_deposit = T::DepositPerByte::get()
+			.saturating_mul((<ContractInfo<T>>::max_encoded_len() as u32).into())
+			.saturating_add(T::DepositPerItem::get());
+		let max_code_deposit = vm::calculate_code_deposit::<T>(limits::code::BLOB_BYTES);
+		let code_lockup = T::CodeHashLockupDepositPercent::get().mul_ceil(max_code_deposit);
+		ed.saturating_add(contract_deposit).saturating_add(code_lockup)
+	}
+
 	/// Deposit a pallet revive event.
 	///
 	/// This method will be called by the EVM to deposit events emitted by the contract.
@@ -2744,9 +3517,54 @@ impl<T: Config> Pallet<T> {
 		}
 	}
 
-	/// Ensure that the origin is neither a pre-compile nor a contract.
+	/// Whether a multi-block migration is running.
 	///
-	/// This enforces EIP-3607.
+	/// This is the same condition under which the executive only accepts inherents, but it also
+	/// covers the work that reaches the pallet outside of an extrinsic, like XCM execution and
+	/// scheduled calls.
+	fn migrations_ongoing() -> bool {
+		use frame_support::migrations::MultiStepMigrator;
+
+		<T as frame_system::Config>::MultiBlockMigrator::ongoing()
+	}
+
+	/// Fail with [`Error::MigrationsOngoing`] until the pallet's storage is migrated.
+	///
+	/// Fails while a multi-block migration is running and while the on-chain storage version is
+	/// below the in-code one. Until a migration has moved a row, the row reads as absent, and a
+	/// write would create a second row under the new key. The second case covers the block that
+	/// enacts new code, before the migration cursor exists, and a chain whose
+	/// `FailedMigrationHandler` removes the cursor after a failed migration, such as
+	/// `ForceUnstuckOnFailedMigration` or `()`, with the rows still under their old keys. A runtime
+	/// that does not list the pallet's migrations has its contract calls refused.
+	///
+	/// Checked before any other state change by every dispatchable that calls, instantiates,
+	/// uploads or removes code or sets code, by [`Self::bare_call`], [`Self::bare_instantiate`]
+	/// and [`Self::bare_upload_code`], dry run or not, by [`Self::dry_run_eth_transact`], which
+	/// serves `eth_transact` and `eth_estimate_gas`, by the `trace_call` runtime API before its
+	/// tracer watches an account, and by [`ContractInfo::process_deletion_queue_batch`], which
+	/// `on_idle` runs, before it deletes anything.
+	///
+	/// `code`, `balance`, `evm_balance`, `get_storage` and `get_storage_var_key` stay served:
+	/// during that time they read such a row as absent, which gives no code, `DoesntExist` and a
+	/// balance without dust.
+	pub fn ensure_storage_migrated() -> DispatchResult {
+		use frame_support::traits::GetStorageVersion;
+
+		ensure!(
+			!Self::migrations_ongoing() &&
+				Self::on_chain_storage_version() >= Self::in_code_storage_version(),
+			<Error<T>>::MigrationsOngoing
+		);
+		Ok(())
+	}
+
+	/// Ensure that the origin is neither a pre-compile nor a contract nor the zero address.
+	///
+	/// Rejecting pre-compiles and contracts enforces EIP-3607. The zero address is rejected
+	/// because contracts treat it as the address that nobody controls.
+	///
+	/// The debug setting that bypasses EIP-3607 lifts both restrictions.
 	fn ensure_non_contract_if_signed(origin: &OriginFor<T>) -> DispatchResult {
 		if DebugSettings::bypass_eip_3607::<T>() {
 			return Ok(());
@@ -2758,6 +3576,10 @@ impl<T: Config> Pallet<T> {
 		else {
 			return Ok(());
 		};
+		if address.is_zero() {
+			log::debug!(target: crate::LOG_TARGET, "reject tx from the zero address");
+			return Err(DispatchError::BadOrigin);
+		}
 		if exec::is_precompile::<T, ContractBlob<T>>(&address) ||
 			<AccountInfo<T>>::is_contract(&address)
 		{
@@ -2769,6 +3591,21 @@ impl<T: Config> Pallet<T> {
 		} else {
 			Ok(())
 		}
+	}
+
+	/// Builds the config the `call` dispatchable runs with.
+	fn substrate_call_exec_config() -> ExecConfig<T> {
+		ExecConfig::new_substrate_tx().with_first_frame_reads_paid()
+	}
+
+	/// Builds the config the `eth_call` dispatchable runs with.
+	fn eth_call_exec_config(
+		effective_gas_price: U256,
+		encoded_len: u32,
+		base_weight: Weight,
+	) -> ExecConfig<T> {
+		ExecConfig::new_eth_tx(effective_gas_price, encoded_len, base_weight)
+			.with_first_frame_reads_paid()
 	}
 }
 
@@ -2784,7 +3621,7 @@ environmental!(executing_contract: bool);
 
 sp_api::decl_runtime_apis! {
 	/// The API used to dry-run contract interactions.
-	#[api_version(1)]
+	#[api_version(2)]
 	pub trait ReviveApi<AccountId, Balance, Nonce, BlockNumber, Moment> where
 		AccountId: Codec,
 		Balance: Codec,
@@ -2795,36 +3632,48 @@ sp_api::decl_runtime_apis! {
 		/// Returns the current ETH block.
 		///
 		/// This is one block behind the substrate block.
-		fn eth_block() -> EthBlock;
+		#[deprecated(note = "Use the versioned equivalent `eth_block_versioned` if available on your runtime")]
+		fn eth_block() -> BlockV1;
 
 		/// Returns the ETH block hash for the given block number.
+		#[deprecated(note = "Use the versioned equivalent `eth_block_hash_versioned` if available on your runtime")]
 		fn eth_block_hash(number: U256) -> Option<H256>;
 
 		/// The details needed to reconstruct the receipt information offchain.
 		///
 		/// # Note
 		///
-		/// Each entry corresponds to the appropriate Ethereum transaction in the current block.
-		fn eth_receipt_data() -> Vec<ReceiptGasInfo>;
+		/// Each entry corresponds to the appropriate Ethereum transaction in the current block. A
+		/// block may also carry a synthetic transaction for the logs emitted outside any ethereum
+		/// transaction; it has no entry here, and only `eth_receipt_data_versioned` at version 2
+		/// or above reports it.
+		#[deprecated(note = "Use the versioned equivalent `eth_receipt_data_versioned` if available on your runtime")]
+		fn eth_receipt_data() -> Vec<ReceiptGasInfoV1>;
 
 		/// Returns the block gas limit.
+		#[deprecated(note = "Use the versioned equivalent `block_gas_limit_versioned` if available on your runtime")]
 		fn block_gas_limit() -> U256;
 
 		/// Returns the block gas limit as calculated from the weights.
+		#[deprecated(note = "Use the versioned equivalent `max_extrinsic_weight_in_gas_versioned` if available on your runtime")]
 		fn max_extrinsic_weight_in_gas() -> U256;
 
 		/// Returns the free balance of the given `[H160]` address, using EVM decimals.
+		#[deprecated(note = "Use the versioned equivalent `balance_versioned` if available on your runtime")]
 		fn balance(address: H160) -> U256;
 
 		/// Returns the gas price.
+		#[deprecated(note = "Use the versioned equivalent `gas_price_versioned` if available on your runtime")]
 		fn gas_price() -> U256;
 
 		/// Returns the nonce of the given `[H160]` address.
+		#[deprecated(note = "Use the versioned equivalent `nonce_versioned` if available on your runtime")]
 		fn nonce(address: H160) -> Nonce;
 
 		/// Perform a call from a specified account to a given contract.
 		///
 		/// See [`crate::Pallet::bare_call`].
+		#[deprecated(note = "Use the versioned equivalent `call_versioned` if available on your runtime")]
 		fn call(
 			origin: AccountId,
 			dest: H160,
@@ -2832,63 +3681,69 @@ sp_api::decl_runtime_apis! {
 			gas_limit: Option<Weight>,
 			storage_deposit_limit: Option<Balance>,
 			input_data: Vec<u8>,
-		) -> ContractResult<ExecReturnValue, Balance>;
+		) -> ContractResultV1<ExecReturnValueV1, Balance>;
 
 		/// Instantiate a new contract.
 		///
 		/// See `[crate::Pallet::bare_instantiate]`.
+		#[deprecated(note = "Use the versioned equivalent `instantiate_versioned` if available on your runtime")]
 		fn instantiate(
 			origin: AccountId,
 			value: Balance,
 			gas_limit: Option<Weight>,
 			storage_deposit_limit: Option<Balance>,
-			code: Code,
+			code: CodeV1,
 			data: Vec<u8>,
 			salt: Option<[u8; 32]>,
-		) -> ContractResult<InstantiateReturnValue, Balance>;
+		) -> ContractResultV1<InstantiateReturnValueV1, Balance>;
 
 
 		/// Perform an Ethereum call.
 		///
-		/// Deprecated use `v2` version instead.
 		/// See [`crate::Pallet::dry_run_eth_transact`]
-		fn eth_transact(tx: GenericTransaction) -> Result<EthTransactInfo<Balance>, EthTransactError>;
+		#[deprecated(note = "Use the versioned equivalent `eth_transact_versioned` if available on your runtime")]
+		fn eth_transact(tx: GenericTransactionV1) -> Result<EthTransactInfoV1<Balance>, EthTransactError>;
 
 		/// Perform an Ethereum call.
 		///
 		/// See [`crate::Pallet::dry_run_eth_transact`]
+		#[deprecated(note = "Use the versioned equivalent `eth_transact_versioned` if available on your runtime")]
 		fn eth_transact_with_config(
-			tx: GenericTransaction,
-			config: DryRunConfig<Moment>,
-		) -> Result<EthTransactInfo<Balance>, EthTransactError>;
+			tx: GenericTransactionV1,
+			config: DryRunConfigV1<Moment>,
+		) -> Result<EthTransactInfoV1<Balance>, EthTransactError>;
 
 		/// Estimates the amount of gas that a transactions requires.
 		///
 		/// This function estimates the gas of the transaction according to the same binary search
 		/// algorithm that's implemented in Geth. It stops when with an acceptable error ratio of
 		/// 1.5% so that the algorithm terminates early.
+		#[deprecated(note = "Use the versioned equivalent `eth_estimate_gas_versioned` if available on your runtime")]
 		fn eth_estimate_gas(
-			tx: GenericTransaction,
-			config: DryRunConfig<Moment>
+			tx: GenericTransactionV1,
+			config: DryRunConfigV1<Moment>
 		) -> Result<U256, EthTransactError>;
 
 		/// Return the pre-dispatch weight booked for the signed Ethereum transaction payload.
+		#[deprecated(note = "Use the versioned equivalent `eth_pre_dispatch_weight_versioned` if available on your runtime")]
 		fn eth_pre_dispatch_weight(tx: Vec<u8>) -> Result<Weight, EthTransactError>;
 
 		/// Upload new code without instantiating a contract from it.
 		///
 		/// See [`crate::Pallet::bare_upload_code`].
+		#[deprecated(note = "Use the versioned equivalent `upload_code_versioned` if available on your runtime")]
 		fn upload_code(
 			origin: AccountId,
 			code: Vec<u8>,
 			storage_deposit_limit: Option<Balance>,
-		) -> CodeUploadResult<Balance>;
+		) -> Result<CodeUploadReturnValueV1<Balance>, DispatchError>;
 
 		/// Query a given storage key in a given contract.
 		///
 		/// Returns `Ok(Some(Vec<u8>))` if the storage value exists under the given key in the
 		/// specified account and `Ok(None)` if it doesn't. If the account specified by the address
 		/// doesn't exist, or doesn't have a contract then `Err` is returned.
+		#[deprecated(note = "Use the versioned equivalent `get_storage_versioned` if available on your runtime")]
 		fn get_storage(
 			address: H160,
 			key: [u8; 32],
@@ -2899,6 +3754,7 @@ sp_api::decl_runtime_apis! {
 		/// Returns `Ok(Some(Vec<u8>))` if the storage value exists under the given key in the
 		/// specified account and `Ok(None)` if it doesn't. If the account specified by the address
 		/// doesn't exist, or doesn't have a contract then `Err` is returned.
+		#[deprecated(note = "Use the versioned equivalent `get_storage_versioned` if available on your runtime")]
 		fn get_storage_var_key(
 			address: H160,
 			key: Vec<u8>,
@@ -2910,10 +3766,11 @@ sp_api::decl_runtime_apis! {
 		/// parent block.
 		///
 		/// See eth-rpc `debug_traceBlockByNumber` for usage.
+		#[deprecated(note = "Use the versioned equivalent `trace_block_versioned` if available on your runtime")]
 		fn trace_block(
 			block: Block,
-			config: TracerType
-		) -> Vec<(u32, Trace)>;
+			config: TracerTypeV1
+		) -> Vec<(u32, TraceV1)>;
 
 		/// Traces the execution of a specific transaction within a block.
 		///
@@ -2921,45 +3778,154 @@ sp_api::decl_runtime_apis! {
 		/// parent hash up to the transaction.
 		///
 		/// See eth-rpc `debug_traceTransaction` for usage.
+		#[deprecated(note = "Use the versioned equivalent `trace_tx_versioned` if available on your runtime")]
 		fn trace_tx(
 			block: Block,
 			tx_index: u32,
-			config: TracerType
-		) -> Option<Trace>;
+			config: TracerTypeV1
+		) -> Option<TraceV1>;
 
 		/// Dry run and return the trace of the given call.
 		///
 		/// See eth-rpc `debug_traceCall` for usage.
-		fn trace_call(tx: GenericTransaction, config: TracerType) -> Result<Trace, EthTransactError>;
+		#[deprecated(note = "Use the versioned equivalent `trace_call_versioned` if available on your runtime")]
+		fn trace_call(tx: GenericTransactionV1, config: TracerTypeV1) -> Result<TraceV1, EthTransactError>;
 
 		/// Dry run and return the trace of the given call with additional configuration.
 		///
-		/// Like [`Self::trace_call`], but accepts a [`TracingConfig`] that can carry state
-		/// overrides and future extensibility. The config must be the **last argument** for
-		/// backwards compatibility — see [`TracingConfig`] documentation.
+		/// Like [`Self::trace_call`], but accepts a [`TracingConfigV1`] that can carry state
+		/// overrides. The config must be the **last argument** for backwards compatibility.
+		#[deprecated(note = "Use the versioned equivalent `trace_call_versioned` if available on your runtime")]
 		fn trace_call_with_config(
-			tx: GenericTransaction,
-			tracer_type: TracerType,
-			config: TracingConfig,
-		) -> Result<Trace, EthTransactError>;
+			tx: GenericTransactionV1,
+			tracer_type: TracerTypeV1,
+			config: TracingConfigV1,
+		) -> Result<TraceV1, EthTransactError>;
 
 		/// The address of the validator that produced the current block.
+		#[deprecated(note = "Use the versioned equivalent `block_author_versioned` if available on your runtime")]
 		fn block_author() -> H160;
 
 		/// Get the H160 address associated to this account id
+		#[deprecated(note = "Use the versioned equivalent `address_versioned` if available on your runtime")]
 		fn address(account_id: AccountId) -> H160;
 
 		/// Get the account id associated to this H160 address.
+		#[deprecated(note = "Use the versioned equivalent `account_id_versioned` if available on your runtime")]
 		fn account_id(address: H160) -> AccountId;
 
 		/// The address used to call the runtime's pallets dispatchables
+		#[deprecated(note = "Use the versioned equivalent `runtime_pallets_address_versioned` if available on your runtime")]
 		fn runtime_pallets_address() -> H160;
 
 		/// The code at the specified address taking pre-compiles into account.
+		#[deprecated(note = "Use the versioned equivalent `code_versioned` if available on your runtime")]
 		fn code(address: H160) -> Vec<u8>;
 
 		/// Construct the new balance and dust components of this EVM balance.
+		#[deprecated(note = "Use the versioned equivalent `new_balance_with_dust_versioned` if available on your runtime")]
 		fn new_balance_with_dust(balance: U256) -> Result<(Balance, u32), BalanceConversionError>;
+
+		/* Versioned Runtime APIs */
+
+		#[api_version(2)]
+		fn version_declarations() -> ReviveRuntimeApiVersionDeclarations;
+
+		#[api_version(2)]
+		fn eth_block_versioned(input: BlockVersionedInputPayload) -> BlockVersionedOutputPayload;
+
+		#[api_version(2)]
+		fn eth_block_hash_versioned(input: BlockHashVersionedInputPayload) -> BlockHashVersionedOutputPayload;
+
+		#[api_version(2)]
+		fn eth_receipt_data_versioned(input: ReceiptDataVersionedInputPayload) -> ReceiptDataVersionedOutputPayload;
+
+		#[api_version(2)]
+		fn block_gas_limit_versioned(
+			input: BlockGasLimitVersionedInputPayload
+		) -> BlockGasLimitVersionedOutputPayload;
+
+		#[api_version(2)]
+		fn max_extrinsic_weight_in_gas_versioned(
+			input: MaxExtrinsicWeightInGasVersionedInputPayload
+		) -> MaxExtrinsicWeightInGasVersionedOutputPayload;
+
+		#[api_version(2)]
+		fn balance_versioned(input: BalanceVersionedInputPayload) -> BalanceVersionedOutputPayload;
+
+		#[api_version(2)]
+		fn gas_price_versioned(input: GasPriceVersionedInputPayload) -> GasPriceVersionedOutputPayload;
+
+		#[api_version(2)]
+		fn nonce_versioned(input: NonceVersionedInputPayload) -> NonceVersionedOutputPayload<Nonce>;
+
+		#[api_version(2)]
+		fn call_versioned(
+			input: CallVersionedInputPayload<AccountId, Balance>
+		) -> CallVersionedOutputPayload<Balance>;
+
+		#[api_version(2)]
+		fn instantiate_versioned(
+			input: InstantiateVersionedInputPayload<AccountId, Balance>
+		) -> InstantiateVersionedOutputPayload<Balance>;
+
+		#[api_version(2)]
+		fn eth_transact_versioned(
+			input: TransactVersionedInputPayload<Moment>
+		) -> Result<TransactVersionedOutputPayload<Balance>, EthTransactError>;
+
+		#[api_version(2)]
+		fn eth_estimate_gas_versioned(
+			input: EstimateGasVersionedInputPayload<Moment>
+		) -> Result<EstimateGasVersionedOutputPayload, EthTransactError>;
+
+		#[api_version(2)]
+		fn eth_pre_dispatch_weight_versioned(
+			input: PreDispatchWeightVersionedInputPayload
+		) -> Result<PreDispatchWeightVersionedOutputPayload, EthTransactError>;
+
+		#[api_version(2)]
+		fn upload_code_versioned(
+			input: UploadCodeVersionedInputPayload<AccountId, Balance>
+		) -> Result<UploadCodeVersionedOutputPayload<Balance>, DispatchError>;
+
+		#[api_version(2)]
+		fn get_storage_versioned(
+			input: GetStorageVersionedInputPayload
+		) -> Result<GetStorageVersionedOutputPayload, ContractAccessError>;
+
+		#[api_version(2)]
+		fn runtime_pallets_address_versioned(
+			input: RuntimePalletsAddressVersionedInputPayload
+		) -> RuntimePalletsAddressVersionedOutputPayload;
+
+		#[api_version(2)]
+		fn code_versioned(input: CodeVersionedInputPayload) -> CodeVersionedOutputPayload;
+
+		#[api_version(2)]
+		fn account_id_versioned(input: AccountIdVersionedInputPayload) -> AccountIdVersionedOutputPayload<AccountId>;
+
+		#[api_version(2)]
+		fn new_balance_with_dust_versioned(
+			input: NewBalanceWithDustVersionedInputPayload
+		) -> Result<NewBalanceWithDustVersionedOutputPayload<Balance>, BalanceConversionError>;
+
+		#[api_version(2)]
+		fn block_author_versioned(input: BlockAuthorVersionedInputPayload) -> BlockAuthorVersionedOutputPayload;
+
+		#[api_version(2)]
+		fn address_versioned(input: AddressVersionedInputPayload<AccountId>) -> AddressVersionedOutputPayload;
+
+		#[api_version(2)]
+		fn trace_block_versioned(input: TraceBlockVersionedInputPayload<Block>) -> TraceBlockVersionedOutputPayload;
+
+		#[api_version(2)]
+		fn trace_tx_versioned(input: TraceTxVersionedInputPayload<Block>) -> TraceTxVersionedOutputPayload;
+
+		#[api_version(2)]
+		fn trace_call_versioned(
+			input: TraceCallVersionedInputPayload
+		) -> Result<TraceCallVersionedOutputPayload, EthTransactError>;
 	}
 }
 
@@ -2980,7 +3946,7 @@ sp_api::decl_runtime_apis! {
 macro_rules! impl_runtime_apis_plus_revive_traits {
 	($Runtime: ty, $Revive: ident, $Executive: ty, $EthExtra: ty, $($rest:tt)*) => {
 
-		type __ReviveMacroMoment = <<$Runtime as $crate::Config>::Time as $crate::Time>::Moment;
+		type __ReviveMacroMoment = $crate::MomentOf<$Runtime>;
 
 		impl $crate::evm::runtime::SetWeightLimit for RuntimeCall {
 			fn set_weight_limit(&mut self, new_weight_limit: Weight) -> Weight {
@@ -3002,91 +3968,189 @@ macro_rules! impl_runtime_apis_plus_revive_traits {
 		impl_runtime_apis! {
 			$($rest)*
 
-
+			#[api_version(2)]
 			impl pallet_revive::ReviveApi<Block, AccountId, Balance, Nonce, BlockNumber, __ReviveMacroMoment> for $Runtime
 			{
-				fn eth_block() -> $crate::EthBlock {
-					$crate::Pallet::<Self>::eth_block()
+				fn eth_block() -> $crate::pallet_revive_types::runtime_api::BlockV1 {
+					use $crate::pallet_revive_types::runtime_api::*;
+
+					let input = BlockVersionedInputPayload::from(BlockInputPayloadV1);
+					let output = Self::eth_block_versioned(input);
+					BlockOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.block
 				}
 
 				fn eth_block_hash(number: $crate::U256) -> Option<$crate::H256> {
-					$crate::Pallet::<Self>::eth_block_hash_from_number(number)
+					use $crate::pallet_revive_types::runtime_api::*;
+
+					let input = BlockHashVersionedInputPayload::from(BlockHashInputPayloadV1 {
+						block_number: number
+					});
+					let output = Self::eth_block_hash_versioned(input);
+					BlockHashOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.block_hash
 				}
 
-				fn eth_receipt_data() -> Vec<$crate::ReceiptGasInfo> {
-					$crate::Pallet::<Self>::eth_receipt_data()
+				fn eth_receipt_data() -> Vec<$crate::pallet_revive_types::runtime_api::ReceiptGasInfoV1> {
+					use $crate::pallet_revive_types::runtime_api::*;
+
+					let input = ReceiptDataVersionedInputPayload::from(ReceiptDataInputPayloadV1);
+					let output = Self::eth_receipt_data_versioned(input);
+					ReceiptDataOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.receipt_data
 				}
 
 				fn balance(address: $crate::H160) -> $crate::U256 {
-					$crate::Pallet::<Self>::evm_balance(&address)
+					use $crate::pallet_revive_types::runtime_api::*;
+
+					let input = BalanceVersionedInputPayload::from(BalanceInputPayloadV1 { address });
+					let output = Self::balance_versioned(input);
+					BalanceOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.balance
 				}
 
 				fn block_author() -> $crate::H160 {
-					$crate::Pallet::<Self>::block_author()
+					use $crate::pallet_revive_types::runtime_api::*;
+
+					let input = BlockAuthorVersionedInputPayload::from(BlockAuthorInputPayloadV1);
+					let output = Self::block_author_versioned(input);
+					BlockAuthorOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.block_author
 				}
 
 				fn block_gas_limit() -> $crate::U256 {
-					$crate::Pallet::<Self>::evm_block_gas_limit()
+					use $crate::pallet_revive_types::runtime_api::*;
+
+					let input = BlockGasLimitVersionedInputPayload::from(BlockGasLimitInputPayloadV1);
+					let output = Self::block_gas_limit_versioned(input);
+					BlockGasLimitOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.block_gas_limit
 				}
 
 				fn max_extrinsic_weight_in_gas() -> $crate::U256 {
-					$crate::Pallet::<Self>::evm_max_extrinsic_weight_in_gas()
+					use $crate::pallet_revive_types::runtime_api::*;
+
+					let input = MaxExtrinsicWeightInGasVersionedInputPayload::from(
+						MaxExtrinsicWeightInGasInputPayloadV1
+					);
+					let output = Self::max_extrinsic_weight_in_gas_versioned(input);
+					MaxExtrinsicWeightInGasOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.max_extrinsic_weight_in_gas
 				}
 
 				fn gas_price() -> $crate::U256 {
-					$crate::Pallet::<Self>::evm_base_fee()
+					use $crate::pallet_revive_types::runtime_api::*;
+
+					let input = GasPriceVersionedInputPayload::from(GasPriceInputPayloadV1);
+					let output = Self::gas_price_versioned(input);
+					GasPriceOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.gas_price
 				}
 
 				fn nonce(address: $crate::H160) -> Nonce {
-					use $crate::AddressMapper;
-					let account = <Self as $crate::Config>::AddressMapper::to_account_id(&address);
-					$crate::frame_system::Pallet::<Self>::account_nonce(account)
+					use $crate::pallet_revive_types::runtime_api::*;
+
+					let input = NonceVersionedInputPayload::from(NonceInputPayloadV1 { address });
+					let output = Self::nonce_versioned(input);
+					NonceOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.nonce
 				}
 
 				fn address(account_id: AccountId) -> $crate::H160 {
-					use $crate::AddressMapper;
-					<Self as $crate::Config>::AddressMapper::to_address(&account_id)
+					use $crate::pallet_revive_types::runtime_api::*;
+
+					let input = AddressVersionedInputPayload::from(AddressInputPayloadV1 { account_id });
+					let output = Self::address_versioned(input);
+					AddressOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.address
 				}
 
 				fn eth_transact(
-					tx: $crate::evm::GenericTransaction,
-				) -> Result<$crate::EthTransactInfo<Balance>, $crate::EthTransactError> {
-					use $crate::{
-						codec::Encode, evm::runtime::EthExtra, frame_support::traits::Get,
-						sp_runtime::traits::TransactionExtension,
-						sp_runtime::traits::Block as BlockT
-					};
-					$crate::Pallet::<Self>::dry_run_eth_transact(tx, Default::default())
+					tx: $crate::pallet_revive_types::runtime_api::GenericTransactionV1,
+				) -> Result<
+					$crate::pallet_revive_types::runtime_api::EthTransactInfoV1<Balance>,
+					$crate::EthTransactError
+				> {
+					use $crate::pallet_revive_types::runtime_api::*;
+
+					let input = TransactVersionedInputPayload::from(TransactInputPayloadV1 {
+						tx,
+						timestamp_override: None,
+						perform_balance_checks: true,
+						state_overrides: None
+					});
+					let output = Self::eth_transact_versioned(input)?;
+					Ok(TransactOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.transact_info)
 				}
 
 				fn eth_transact_with_config(
-					tx: $crate::evm::GenericTransaction,
-					config: $crate::DryRunConfig<__ReviveMacroMoment>,
-				) -> Result<$crate::EthTransactInfo<Balance>, $crate::EthTransactError> {
-					use $crate::{
-						codec::Encode, evm::runtime::EthExtra, frame_support::traits::Get,
-						sp_runtime::traits::TransactionExtension,
-						sp_runtime::traits::Block as BlockT
-					};
-					$crate::Pallet::<Self>::dry_run_eth_transact(tx, config)
+					tx: $crate::pallet_revive_types::runtime_api::GenericTransactionV1,
+					config: $crate::pallet_revive_types::runtime_api::DryRunConfigV1<__ReviveMacroMoment>,
+				) -> Result<
+					$crate::pallet_revive_types::runtime_api::EthTransactInfoV1<Balance>,
+					$crate::EthTransactError
+				> {
+					use $crate::pallet_revive_types::runtime_api::*;
+
+					let DryRunConfigV1 { timestamp_override, perform_balance_checks, state_overrides } =
+						config;
+
+					let input = TransactVersionedInputPayload::from(TransactInputPayloadV1 {
+						tx,
+						timestamp_override,
+						perform_balance_checks: perform_balance_checks.unwrap_or(false),
+						state_overrides
+					});
+					let output = Self::eth_transact_versioned(input)?;
+					Ok(TransactOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.transact_info)
 				}
 
 				fn eth_estimate_gas(
-					tx: $crate::evm::GenericTransaction,
-					config: $crate::DryRunConfig<__ReviveMacroMoment>,
+					tx: $crate::pallet_revive_types::runtime_api::GenericTransactionV1,
+					config: $crate::pallet_revive_types::runtime_api::DryRunConfigV1<__ReviveMacroMoment>,
 				) -> Result<$crate::U256, $crate::EthTransactError>  {
-					use $crate::{
-						codec::Encode, evm::runtime::EthExtra, frame_support::traits::Get,
-						sp_runtime::traits::TransactionExtension,
-						sp_runtime::traits::Block as BlockT
-					};
-					$crate::Pallet::<Self>::eth_estimate_gas(tx, config)
+					use $crate::pallet_revive_types::runtime_api::*;
+
+					let DryRunConfigV1 { timestamp_override, perform_balance_checks: _, state_overrides } =
+						config;
+
+					let input = EstimateGasVersionedInputPayload::from(EstimateGasInputPayloadV1 {
+						tx,
+						timestamp_override,
+						state_overrides
+					});
+					let output = Self::eth_estimate_gas_versioned(input)?;
+					Ok(EstimateGasOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.gas_estimate)
 				}
 
 				fn eth_pre_dispatch_weight(
 					tx: Vec<u8>,
 				) -> Result<$crate::Weight, $crate::EthTransactError> {
-					$crate::Pallet::<Self>::eth_pre_dispatch_weight(tx)
+					use $crate::pallet_revive_types::runtime_api::*;
+
+					let input = PreDispatchWeightVersionedInputPayload::from(
+						PreDispatchWeightInputPayloadV1 { tx }
+					);
+					let output = Self::eth_pre_dispatch_weight_versioned(input)?;
+					Ok(PreDispatchWeightOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.weight)
 				}
 
 				fn call(
@@ -3096,23 +4160,24 @@ macro_rules! impl_runtime_apis_plus_revive_traits {
 					weight_limit: Option<$crate::Weight>,
 					storage_deposit_limit: Option<Balance>,
 					input_data: Vec<u8>,
-				) -> $crate::ContractResult<$crate::ExecReturnValue, Balance> {
-					use $crate::frame_support::traits::Get;
-					let blockweights: $crate::BlockWeights =
-						<Self as $crate::frame_system::Config>::BlockWeights::get();
+				) -> $crate::pallet_revive_types::runtime_api::ContractResultV1<
+					$crate::pallet_revive_types::runtime_api::ExecReturnValueV1,
+					Balance
+				> {
+					use $crate::pallet_revive_types::runtime_api::*;
 
-					$crate::Pallet::<Self>::prepare_dry_run(&origin);
-					$crate::Pallet::<Self>::bare_call(
-						<Self as $crate::frame_system::Config>::RuntimeOrigin::signed(origin),
+					let input = CallVersionedInputPayload::from(CallInputPayloadV1 {
+						origin,
 						dest,
-						$crate::Pallet::<Self>::convert_native_to_evm(value),
-						$crate::TransactionLimits::WeightAndDeposit {
-							weight_limit: weight_limit.unwrap_or(blockweights.max_block),
-							deposit_limit: storage_deposit_limit.unwrap_or(u128::MAX),
-						},
-						input_data,
-						&$crate::ExecConfig::new_substrate_tx().with_dry_run(Default::default()),
-					)
+						value,
+						gas_limit: weight_limit,
+						storage_deposit_limit,
+						input_data
+					});
+					let output = Self::call_versioned(input);
+					CallOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.contract_result
 				}
 
 				fn instantiate(
@@ -3120,169 +4185,936 @@ macro_rules! impl_runtime_apis_plus_revive_traits {
 					value: Balance,
 					weight_limit: Option<$crate::Weight>,
 					storage_deposit_limit: Option<Balance>,
-					code: $crate::Code,
+					code: $crate::pallet_revive_types::runtime_api::CodeV1,
 					data: Vec<u8>,
 					salt: Option<[u8; 32]>,
-				) -> $crate::ContractResult<$crate::InstantiateReturnValue, Balance> {
-					use $crate::frame_support::traits::Get;
-					let blockweights: $crate::BlockWeights =
-						<Self as $crate::frame_system::Config>::BlockWeights::get();
+				) -> $crate::pallet_revive_types::runtime_api::ContractResultV1<
+					$crate::pallet_revive_types::runtime_api::InstantiateReturnValueV1,
+					Balance
+				> {
+					use $crate::pallet_revive_types::runtime_api::*;
 
-					$crate::Pallet::<Self>::prepare_dry_run(&origin);
-					$crate::Pallet::<Self>::bare_instantiate(
-						<Self as $crate::frame_system::Config>::RuntimeOrigin::signed(origin),
-						$crate::Pallet::<Self>::convert_native_to_evm(value),
-						$crate::TransactionLimits::WeightAndDeposit {
-							weight_limit: weight_limit.unwrap_or(blockweights.max_block),
-							deposit_limit: storage_deposit_limit.unwrap_or(u128::MAX),
-						},
+					let input = InstantiateVersionedInputPayload::from(InstantiateInputPayloadV1 {
+						origin,
+						value,
+						gas_limit: weight_limit,
+						storage_deposit_limit,
 						code,
 						data,
-						salt,
-						&$crate::ExecConfig::new_substrate_tx().with_dry_run(Default::default()),
-					)
+						salt
+					});
+					let output = Self::instantiate_versioned(input);
+					InstantiateOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.contract_result
 				}
 
 				fn upload_code(
 					origin: AccountId,
 					code: Vec<u8>,
 					storage_deposit_limit: Option<Balance>,
-				) -> $crate::CodeUploadResult<Balance> {
-					let origin =
-						<Self as $crate::frame_system::Config>::RuntimeOrigin::signed(origin);
-					$crate::Pallet::<Self>::bare_upload_code(
+				) -> Result<$crate::pallet_revive_types::runtime_api::CodeUploadReturnValueV1<Balance>, $crate::sp_runtime::DispatchError> {
+					use $crate::pallet_revive_types::runtime_api::*;
+
+					let input = UploadCodeVersionedInputPayload::from(UploadCodeInputPayloadV1 {
 						origin,
 						code,
-						storage_deposit_limit.unwrap_or(u128::MAX),
-					)
+						storage_deposit_limit
+					});
+					let output = Self::upload_code_versioned(input)?;
+					Ok(UploadCodeOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.code_upload_return_value)
 				}
 
 				fn get_storage_var_key(
 					address: $crate::H160,
 					key: Vec<u8>,
 				) -> $crate::GetStorageResult {
-					$crate::Pallet::<Self>::get_storage_var_key(address, key)
+					use $crate::pallet_revive_types::runtime_api::*;
+
+					let input = GetStorageVersionedInputPayload::from(GetStorageInputPayloadV1 {
+						address,
+						key: StorageKeyV1::Variable(key)
+					});
+					let output = Self::get_storage_versioned(input)?;
+					Ok(GetStorageOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.storage)
 				}
 
 				fn get_storage(address: $crate::H160, key: [u8; 32]) -> $crate::GetStorageResult {
-					$crate::Pallet::<Self>::get_storage(address, key)
+					use $crate::pallet_revive_types::runtime_api::*;
+
+					let input = GetStorageVersionedInputPayload::from(GetStorageInputPayloadV1 {
+						address,
+						key: StorageKeyV1::Fixed(key)
+					});
+					let output = Self::get_storage_versioned(input)?;
+					Ok(GetStorageOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.storage)
 				}
 
 				fn trace_block(
 					block: Block,
-					tracer_type: $crate::evm::TracerType,
-				) -> Vec<(u32, $crate::evm::Trace)> {
-					use $crate::{sp_runtime::traits::Block, tracing::trace};
+					tracer_type: $crate::pallet_revive_types::runtime_api::TracerTypeV1,
+				) -> Vec<(u32, $crate::pallet_revive_types::runtime_api::TraceV1)> {
+					use $crate::pallet_revive_types::runtime_api::*;
 
-					if matches!(tracer_type, $crate::evm::TracerType::ExecutionTracer(_)) &&
-						!$crate::DebugSettings::is_execution_tracing_enabled::<Runtime>()
-					{
-						return Default::default()
-					}
-
-					let mut traces = vec![];
-					let (header, extrinsics) = block.deconstruct();
-					<$Executive>::initialize_block(&header);
-					for (index, ext) in extrinsics.into_iter().enumerate() {
-						let mut tracer = $crate::Pallet::<Self>::evm_tracer(tracer_type.clone());
-						let t = tracer.as_tracing();
-						let _ = trace(t, || <$Executive>::apply_extrinsic(ext));
-
-						if let Some(tx_trace) = tracer.collect_trace() {
-							traces.push((index as u32, tx_trace));
-						}
-					}
-
-					traces
+					let input = TraceBlockVersionedInputPayload::from(TraceBlockInputPayloadV1 {
+						block,
+						config: tracer_type
+					});
+					let output = Self::trace_block_versioned(input);
+					TraceBlockOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.traces
 				}
 
 				fn trace_tx(
 					block: Block,
 					tx_index: u32,
-					tracer_type: $crate::evm::TracerType,
-				) -> Option<$crate::evm::Trace> {
-					use $crate::{sp_runtime::traits::Block, tracing::trace};
+					tracer_type: $crate::pallet_revive_types::runtime_api::TracerTypeV1,
+				) -> Option<$crate::pallet_revive_types::runtime_api::TraceV1> {
+					use $crate::pallet_revive_types::runtime_api::*;
 
-					if matches!(tracer_type, $crate::evm::TracerType::ExecutionTracer(_)) &&
+					let input = TraceTxVersionedInputPayload::from(TraceTxInputPayloadV1 {
+						block,
+						tx_index,
+						config: tracer_type
+					});
+					let output = Self::trace_tx_versioned(input);
+					TraceTxOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.trace
+				}
+
+				fn trace_call(
+					tx: $crate::pallet_revive_types::runtime_api::GenericTransactionV1,
+					tracer_type: $crate::pallet_revive_types::runtime_api::TracerTypeV1,
+				) -> Result<$crate::pallet_revive_types::runtime_api::TraceV1, $crate::EthTransactError> {
+					use $crate::pallet_revive_types::runtime_api::*;
+
+					let input = TraceCallVersionedInputPayload::from(TraceCallInputPayloadV1 {
+						tx,
+						config: tracer_type,
+						state_overrides: None
+					});
+					let output = Self::trace_call_versioned(input)?;
+					Ok(TraceCallOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.trace)
+				}
+
+				fn trace_call_with_config(
+					tx: $crate::pallet_revive_types::runtime_api::GenericTransactionV1,
+					tracer_type: $crate::pallet_revive_types::runtime_api::TracerTypeV1,
+					config: $crate::pallet_revive_types::runtime_api::TracingConfigV1,
+				) -> Result<$crate::pallet_revive_types::runtime_api::TraceV1, $crate::EthTransactError> {
+					use $crate::pallet_revive_types::runtime_api::*;
+
+					let TracingConfigV1 { state_overrides } = config;
+
+					let input = TraceCallVersionedInputPayload::from(TraceCallInputPayloadV1 {
+						tx,
+						config: tracer_type,
+						state_overrides
+					});
+					let output = Self::trace_call_versioned(input)?;
+					Ok(TraceCallOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.trace)
+				}
+
+				fn runtime_pallets_address() -> $crate::H160 {
+					use $crate::pallet_revive_types::runtime_api::*;
+
+					let input = RuntimePalletsAddressVersionedInputPayload::from(
+						RuntimePalletsAddressInputPayloadV1
+					);
+					let output = Self::runtime_pallets_address_versioned(input);
+					RuntimePalletsAddressOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.runtime_pallets_address
+				}
+
+				fn code(address: $crate::H160) -> Vec<u8> {
+					use $crate::pallet_revive_types::runtime_api::*;
+
+					let input = CodeVersionedInputPayload::from(CodeInputPayloadV1 { address });
+					let output = Self::code_versioned(input);
+					CodeOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.code
+				}
+
+				fn account_id(address: $crate::H160) -> AccountId {
+					use $crate::pallet_revive_types::runtime_api::*;
+
+					let input = AccountIdVersionedInputPayload::from(AccountIdInputPayloadV1 { address });
+					let output = Self::account_id_versioned(input);
+					AccountIdOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed")
+						.account_id
+				}
+
+				fn new_balance_with_dust(balance: $crate::U256) -> Result<(Balance, u32), $crate::BalanceConversionError> {
+					use $crate::pallet_revive_types::runtime_api::*;
+
+					let input = NewBalanceWithDustVersionedInputPayload::from(
+						NewBalanceWithDustInputPayloadV1 { balance }
+					);
+					let output = Self::new_balance_with_dust_versioned(input)?;
+					let output = NewBalanceWithDustOutputPayloadV1::try_from(output)
+						.expect("v1 input must produce v1 output; qed");
+					Ok((output.new_balance, output.dust))
+				}
+
+				/* Versioned Runtime APIs */
+
+				fn version_declarations()
+					-> $crate::pallet_revive_types::runtime_api::ReviveRuntimeApiVersionDeclarations
+				{
+					use $crate::pallet_revive_types::runtime_api::*;
+
+					ReviveRuntimeApiVersionDeclarations::new()
+						.insert("eth_block_versioned", 1)
+						.insert("eth_block_hash_versioned", 1)
+						.insert("eth_receipt_data_versioned", 2)
+						.insert("block_gas_limit_versioned", 1)
+						.insert("max_extrinsic_weight_in_gas_versioned", 1)
+						.insert("balance_versioned", 1)
+						.insert("gas_price_versioned", 1)
+						.insert("nonce_versioned", 1)
+						.insert("call_versioned", 1)
+						.insert("instantiate_versioned", 1)
+						.insert("eth_transact_versioned", 1)
+						.insert("eth_estimate_gas_versioned", 1)
+						.insert("eth_pre_dispatch_weight_versioned", 1)
+						.insert("upload_code_versioned", 1)
+						.insert("get_storage_versioned", 1)
+						.insert("runtime_pallets_address_versioned", 1)
+						.insert("code_versioned", 1)
+						.insert("account_id_versioned", 1)
+						.insert("new_balance_with_dust_versioned", 1)
+						.insert("block_author_versioned", 1)
+						.insert("address_versioned", 1)
+						.insert("trace_block_versioned", 2)
+						.insert("trace_tx_versioned", 2)
+						.insert("trace_call_versioned", 2)
+				}
+
+				fn eth_block_versioned(
+					input: $crate::pallet_revive_types::runtime_api::BlockVersionedInputPayload
+				) -> $crate::pallet_revive_types::runtime_api::BlockVersionedOutputPayload {
+					use $crate::pallet_revive_types::runtime_api::*;
+					use $crate::runtime_api::*;
+					use alloc::boxed::Box;
+
+					let (_input, output_wrapper): (
+						_,
+						Box<dyn Fn(BlockOutputPayload) -> BlockVersionedOutputPayload>,
+					) = match input {
+						BlockVersionedInputPayload::V1(payload) => (
+							BlockInputPayload::from(payload),
+							Box::new(|output| BlockVersionedOutputPayload::V1(output.into())),
+						),
+					};
+
+					let output = BlockOutputPayload { block: $crate::Pallet::<Self>::eth_block() };
+					output_wrapper(output)
+				}
+
+				fn eth_block_hash_versioned(
+					input: $crate::pallet_revive_types::runtime_api::BlockHashVersionedInputPayload
+				) -> $crate::pallet_revive_types::runtime_api::BlockHashVersionedOutputPayload {
+					use $crate::pallet_revive_types::runtime_api::*;
+					use $crate::runtime_api::*;
+					use alloc::boxed::Box;
+
+					let (input, output_wrapper): (
+						_,
+						Box<dyn Fn(BlockHashOutputPayload) -> BlockHashVersionedOutputPayload>,
+					) = match input {
+						BlockHashVersionedInputPayload::V1(payload) => (
+							BlockHashInputPayload::from(payload),
+							Box::new(|output| BlockHashVersionedOutputPayload::V1(output.into())),
+						),
+					};
+
+					let output = BlockHashOutputPayload {
+						block_hash: $crate::Pallet::<Self>::eth_block_hash_from_number(input.block_number)
+					};
+					output_wrapper(output)
+				}
+
+				fn eth_receipt_data_versioned(
+					input: $crate::pallet_revive_types::runtime_api::ReceiptDataVersionedInputPayload
+				) -> $crate::pallet_revive_types::runtime_api::ReceiptDataVersionedOutputPayload {
+					use $crate::pallet_revive_types::runtime_api::*;
+					use $crate::runtime_api::*;
+					use alloc::boxed::Box;
+
+					let (_input, output_wrapper): (
+						_,
+						Box<dyn Fn(ReceiptDataOutputPayload) -> ReceiptDataVersionedOutputPayload>,
+					) = match input {
+						ReceiptDataVersionedInputPayload::V1(payload) => (
+							ReceiptDataInputPayload::from(payload),
+							Box::new(|output| ReceiptDataVersionedOutputPayload::V1(output.into())),
+						),
+						ReceiptDataVersionedInputPayload::V2(payload) => (
+							ReceiptDataInputPayload::from(payload),
+							Box::new(|output| ReceiptDataVersionedOutputPayload::V2(output.into())),
+						),
+					};
+
+					let output = ReceiptDataOutputPayload {
+						receipt_data: $crate::Pallet::<Self>::eth_receipt_data(),
+						synthetic: $crate::Pallet::<Self>::eth_synthetic_transaction(),
+					};
+					output_wrapper(output)
+				}
+
+				fn block_gas_limit_versioned(
+					input: $crate::pallet_revive_types::runtime_api::BlockGasLimitVersionedInputPayload
+				) -> $crate::pallet_revive_types::runtime_api::BlockGasLimitVersionedOutputPayload {
+					use $crate::pallet_revive_types::runtime_api::*;
+					use $crate::runtime_api::*;
+					use alloc::boxed::Box;
+
+					let (_input, output_wrapper): (
+						_,
+						Box<dyn Fn(BlockGasLimitOutputPayload) -> BlockGasLimitVersionedOutputPayload>,
+					) = match input {
+						BlockGasLimitVersionedInputPayload::V1(payload) => (
+							BlockGasLimitInputPayload::from(payload),
+							Box::new(|output| BlockGasLimitVersionedOutputPayload::V1(output.into())),
+						),
+					};
+
+					let output = BlockGasLimitOutputPayload {
+						block_gas_limit: $crate::Pallet::<Self>::evm_block_gas_limit()
+					};
+					output_wrapper(output)
+				}
+
+				fn max_extrinsic_weight_in_gas_versioned(
+					input: $crate::pallet_revive_types::runtime_api::MaxExtrinsicWeightInGasVersionedInputPayload
+				) -> $crate::pallet_revive_types::runtime_api::MaxExtrinsicWeightInGasVersionedOutputPayload {
+					use $crate::pallet_revive_types::runtime_api::*;
+					use $crate::runtime_api::*;
+					use alloc::boxed::Box;
+
+					let (_input, output_wrapper): (
+						_,
+						Box<dyn Fn(MaxExtrinsicWeightInGasOutputPayload) -> MaxExtrinsicWeightInGasVersionedOutputPayload>,
+					) = match input {
+						MaxExtrinsicWeightInGasVersionedInputPayload::V1(payload) => (
+							MaxExtrinsicWeightInGasInputPayload::from(payload),
+							Box::new(|output| MaxExtrinsicWeightInGasVersionedOutputPayload::V1(output.into())),
+						),
+					};
+
+					let output = MaxExtrinsicWeightInGasOutputPayload {
+						max_extrinsic_weight_in_gas: $crate::Pallet::<Self>::evm_max_extrinsic_weight_in_gas()
+					};
+					output_wrapper(output)
+				}
+
+				fn balance_versioned(
+					input: $crate::pallet_revive_types::runtime_api::BalanceVersionedInputPayload
+				) -> $crate::pallet_revive_types::runtime_api::BalanceVersionedOutputPayload {
+					use $crate::pallet_revive_types::runtime_api::*;
+					use $crate::runtime_api::*;
+					use alloc::boxed::Box;
+
+					let (input, output_wrapper): (
+						_,
+						Box<dyn Fn(BalanceOutputPayload) -> BalanceVersionedOutputPayload>,
+					) = match input {
+						BalanceVersionedInputPayload::V1(payload) => (
+							BalanceInputPayload::from(payload),
+							Box::new(|output| BalanceVersionedOutputPayload::V1(output.into())),
+						),
+					};
+
+					let output = BalanceOutputPayload {
+						balance: $crate::Pallet::<Self>::evm_balance(&input.address)
+					};
+					output_wrapper(output)
+				}
+
+				fn gas_price_versioned(
+					input: $crate::pallet_revive_types::runtime_api::GasPriceVersionedInputPayload
+				) -> $crate::pallet_revive_types::runtime_api::GasPriceVersionedOutputPayload {
+					use $crate::pallet_revive_types::runtime_api::*;
+					use $crate::runtime_api::*;
+					use alloc::boxed::Box;
+
+					let (_input, output_wrapper): (
+						_,
+						Box<dyn Fn(GasPriceOutputPayload) -> GasPriceVersionedOutputPayload>,
+					) = match input {
+						GasPriceVersionedInputPayload::V1(payload) => (
+							GasPriceInputPayload::from(payload),
+							Box::new(|output| GasPriceVersionedOutputPayload::V1(output.into())),
+						),
+					};
+
+					let output = GasPriceOutputPayload {
+						gas_price: $crate::Pallet::<Self>::evm_base_fee()
+					};
+					output_wrapper(output)
+				}
+
+				fn nonce_versioned(
+					input: $crate::pallet_revive_types::runtime_api::NonceVersionedInputPayload
+				) -> $crate::pallet_revive_types::runtime_api::NonceVersionedOutputPayload<Nonce> {
+					use $crate::pallet_revive_types::runtime_api::*;
+					use $crate::runtime_api::*;
+					use $crate::AddressMapper;
+					use alloc::boxed::Box;
+
+					let (input, output_wrapper): (
+						_,
+						Box<dyn Fn(NonceOutputPayload<Nonce>) -> NonceVersionedOutputPayload<Nonce>>,
+					) = match input {
+						NonceVersionedInputPayload::V1(payload) => (
+							NonceInputPayload::from(payload),
+							Box::new(|output| NonceVersionedOutputPayload::V1(output.into())),
+						),
+					};
+
+					let account = <Self as $crate::Config>::AddressMapper::to_account_id(&input.address);
+					let output = NonceOutputPayload {
+						nonce: $crate::frame_system::Pallet::<Self>::account_nonce(account)
+					};
+					output_wrapper(output)
+				}
+
+				fn call_versioned(
+					input: $crate::pallet_revive_types::runtime_api::CallVersionedInputPayload<AccountId, Balance>
+				) -> $crate::pallet_revive_types::runtime_api::CallVersionedOutputPayload<Balance> {
+					use $crate::pallet_revive_types::runtime_api::*;
+					use $crate::runtime_api::*;
+					use alloc::boxed::Box;
+
+					let (input, output_wrapper): (
+						_,
+						Box<dyn Fn(CallOutputPayload<Balance>) -> CallVersionedOutputPayload<Balance>>,
+					) = match input {
+						CallVersionedInputPayload::V1(payload) => (
+							CallInputPayload::from(payload),
+							Box::new(|output| CallVersionedOutputPayload::V1(output.into())),
+						),
+					};
+
+					output_wrapper(dry_run_call::<Self>(input))
+				}
+
+				fn instantiate_versioned(
+					input: $crate::pallet_revive_types::runtime_api::InstantiateVersionedInputPayload<AccountId, Balance>
+				) -> $crate::pallet_revive_types::runtime_api::InstantiateVersionedOutputPayload<Balance> {
+					use $crate::pallet_revive_types::runtime_api::*;
+					use $crate::runtime_api::*;
+					use $crate::frame_support::traits::Get;
+					use alloc::boxed::Box;
+
+					let (input, output_wrapper): (
+						_,
+						Box<dyn Fn(InstantiateOutputPayload<Balance>) -> InstantiateVersionedOutputPayload<Balance>>,
+					) = match input {
+						InstantiateVersionedInputPayload::V1(payload) => (
+							InstantiateInputPayload::from(payload),
+							Box::new(|output| InstantiateVersionedOutputPayload::V1(output.into())),
+						),
+					};
+
+					let blockweights: $crate::BlockWeights =
+						<Self as $crate::frame_system::Config>::BlockWeights::get();
+
+					$crate::Pallet::<Self>::prepare_dry_run(&input.origin);
+					let contract_result = $crate::Pallet::<Self>::bare_instantiate(
+						<Self as $crate::frame_system::Config>::RuntimeOrigin::signed(input.origin),
+						$crate::Pallet::<Self>::convert_native_to_evm(input.value),
+						$crate::TransactionLimits::WeightAndDeposit {
+							weight_limit: input.gas_limit.unwrap_or(blockweights.max_block),
+							deposit_limit: input.storage_deposit_limit.unwrap_or(u128::MAX),
+						},
+						input.code,
+						input.data,
+						input.salt,
+						&$crate::ExecConfig::new_substrate_tx().with_dry_run(None),
+					);
+
+					let output = InstantiateOutputPayload { contract_result };
+					output_wrapper(output)
+				}
+
+				fn eth_transact_versioned(
+					input: $crate::pallet_revive_types::runtime_api::TransactVersionedInputPayload<__ReviveMacroMoment>
+				) -> Result<
+					$crate::pallet_revive_types::runtime_api::TransactVersionedOutputPayload<Balance>,
+					$crate::EthTransactError
+				> {
+					use $crate::pallet_revive_types::runtime_api::*;
+					use $crate::runtime_api::*;
+					use $crate::{
+						codec::Encode, evm::runtime::EthExtra, frame_support::traits::Get,
+						sp_runtime::traits::TransactionExtension,
+						sp_runtime::traits::Block as BlockT
+					};
+					use alloc::boxed::Box;
+
+					let (input, output_wrapper): (
+						_,
+						Box<dyn Fn(TransactOutputPayload<Balance>) -> TransactVersionedOutputPayload<Balance>>,
+					) = match input {
+						TransactVersionedInputPayload::V1(payload) => (
+							TransactInputPayload::from(payload),
+							Box::new(|output| TransactVersionedOutputPayload::V1(output.into())),
+						),
+					};
+
+					let transact_info = $crate::Pallet::<Self>::dry_run_eth_transact(
+						input.tx,
+						input.timestamp_override,
+						input.perform_balance_checks,
+						input.state_overrides,
+					)?;
+					let output = TransactOutputPayload { transact_info };
+					Ok(output_wrapper(output))
+				}
+
+				fn eth_estimate_gas_versioned(
+					input: $crate::pallet_revive_types::runtime_api::EstimateGasVersionedInputPayload<__ReviveMacroMoment>
+				) -> Result<
+					$crate::pallet_revive_types::runtime_api::EstimateGasVersionedOutputPayload,
+					$crate::EthTransactError
+				> {
+					use $crate::pallet_revive_types::runtime_api::*;
+					use $crate::runtime_api::*;
+					use $crate::{
+						codec::Encode, evm::runtime::EthExtra, frame_support::traits::Get,
+						sp_runtime::traits::TransactionExtension,
+						sp_runtime::traits::Block as BlockT
+					};
+					use alloc::boxed::Box;
+
+					let (input, output_wrapper): (
+						_,
+						Box<dyn Fn(EstimateGasOutputPayload) -> EstimateGasVersionedOutputPayload>,
+					) = match input {
+						EstimateGasVersionedInputPayload::V1(payload) => (
+							EstimateGasInputPayload::from(payload),
+							Box::new(|output| EstimateGasVersionedOutputPayload::V1(output.into())),
+						),
+					};
+
+					let gas_estimate = $crate::Pallet::<Self>::eth_estimate_gas(
+						input.tx,
+						input.timestamp_override,
+						input.state_overrides,
+					)?;
+					let output = EstimateGasOutputPayload { gas_estimate };
+					Ok(output_wrapper(output))
+				}
+
+				fn eth_pre_dispatch_weight_versioned(
+					input: $crate::pallet_revive_types::runtime_api::PreDispatchWeightVersionedInputPayload
+				) -> Result<
+					$crate::pallet_revive_types::runtime_api::PreDispatchWeightVersionedOutputPayload,
+					$crate::EthTransactError
+				> {
+					use $crate::pallet_revive_types::runtime_api::*;
+					use $crate::runtime_api::*;
+					use alloc::boxed::Box;
+
+					let (input, output_wrapper): (
+						_,
+						Box<dyn Fn(PreDispatchWeightOutputPayload) -> PreDispatchWeightVersionedOutputPayload>,
+					) = match input {
+						PreDispatchWeightVersionedInputPayload::V1(payload) => (
+							PreDispatchWeightInputPayload::from(payload),
+							Box::new(|output| PreDispatchWeightVersionedOutputPayload::V1(output.into())),
+						),
+					};
+
+					let output = PreDispatchWeightOutputPayload {
+						weight: $crate::Pallet::<Self>::eth_pre_dispatch_weight(input.tx)?
+					};
+					Ok(output_wrapper(output))
+				}
+
+				fn upload_code_versioned(
+					input: $crate::pallet_revive_types::runtime_api::UploadCodeVersionedInputPayload<AccountId, Balance>
+				) -> Result<
+					$crate::pallet_revive_types::runtime_api::UploadCodeVersionedOutputPayload<Balance>,
+					$crate::sp_runtime::DispatchError
+				> {
+					use $crate::pallet_revive_types::runtime_api::*;
+					use $crate::runtime_api::*;
+					use alloc::boxed::Box;
+
+					let (input, output_wrapper): (
+						_,
+						Box<dyn Fn(UploadCodeOutputPayload<Balance>) -> UploadCodeVersionedOutputPayload<Balance>>,
+					) = match input {
+						UploadCodeVersionedInputPayload::V1(payload) => (
+							UploadCodeInputPayload::from(payload),
+							Box::new(|output| UploadCodeVersionedOutputPayload::V1(output.into())),
+						),
+					};
+
+					let origin =
+						<Self as $crate::frame_system::Config>::RuntimeOrigin::signed(input.origin);
+					let code_upload_return_value = $crate::Pallet::<Self>::bare_upload_code(
+						origin,
+						input.code,
+						input.storage_deposit_limit.unwrap_or(u128::MAX),
+					)?;
+					let output = UploadCodeOutputPayload { code_upload_return_value };
+					Ok(output_wrapper(output))
+				}
+
+				fn get_storage_versioned(
+					input: $crate::pallet_revive_types::runtime_api::GetStorageVersionedInputPayload
+				) -> Result<
+					$crate::pallet_revive_types::runtime_api::GetStorageVersionedOutputPayload,
+					$crate::ContractAccessError
+				> {
+					use $crate::pallet_revive_types::runtime_api::*;
+					use $crate::runtime_api::*;
+					use alloc::boxed::Box;
+
+					let (input, output_wrapper): (
+						_,
+						Box<dyn Fn(GetStorageOutputPayload) -> GetStorageVersionedOutputPayload>,
+					) = match input {
+						GetStorageVersionedInputPayload::V1(payload) => (
+							GetStorageInputPayload::from(payload),
+							Box::new(|output| GetStorageVersionedOutputPayload::V1(output.into())),
+						),
+					};
+
+					let storage = match input.key {
+						StorageKey::Fixed(key) => $crate::Pallet::<Self>::get_storage(input.address, key)?,
+						StorageKey::Variable(key) => $crate::Pallet::<Self>::get_storage_var_key(input.address, key)?,
+					};
+					let output = GetStorageOutputPayload { storage };
+					Ok(output_wrapper(output))
+				}
+
+				fn runtime_pallets_address_versioned(
+					input: $crate::pallet_revive_types::runtime_api::RuntimePalletsAddressVersionedInputPayload
+				) -> $crate::pallet_revive_types::runtime_api::RuntimePalletsAddressVersionedOutputPayload {
+					use $crate::pallet_revive_types::runtime_api::*;
+					use $crate::runtime_api::*;
+					use alloc::boxed::Box;
+
+					let (_input, output_wrapper): (
+						_,
+						Box<dyn Fn(RuntimePalletsAddressOutputPayload) -> RuntimePalletsAddressVersionedOutputPayload>,
+					) = match input {
+						RuntimePalletsAddressVersionedInputPayload::V1(payload) => (
+							RuntimePalletsAddressInputPayload::from(payload),
+							Box::new(|output| RuntimePalletsAddressVersionedOutputPayload::V1(output.into())),
+						),
+					};
+
+					let output = RuntimePalletsAddressOutputPayload {
+						runtime_pallets_address: $crate::RUNTIME_PALLETS_ADDR
+					};
+					output_wrapper(output)
+				}
+
+				fn code_versioned(
+					input: $crate::pallet_revive_types::runtime_api::CodeVersionedInputPayload
+				) -> $crate::pallet_revive_types::runtime_api::CodeVersionedOutputPayload {
+					use $crate::pallet_revive_types::runtime_api::*;
+					use $crate::runtime_api::*;
+					use alloc::boxed::Box;
+
+					let (input, output_wrapper): (
+						_,
+						Box<dyn Fn(CodeOutputPayload) -> CodeVersionedOutputPayload>,
+					) = match input {
+						CodeVersionedInputPayload::V1(payload) => (
+							CodeInputPayload::from(payload),
+							Box::new(|output| CodeVersionedOutputPayload::V1(output.into())),
+						),
+					};
+
+					let output = CodeOutputPayload {
+						code: $crate::Pallet::<Self>::code(&input.address)
+					};
+					output_wrapper(output)
+				}
+
+				fn account_id_versioned(
+					input: $crate::pallet_revive_types::runtime_api::AccountIdVersionedInputPayload
+				) -> $crate::pallet_revive_types::runtime_api::AccountIdVersionedOutputPayload<AccountId> {
+					use $crate::pallet_revive_types::runtime_api::*;
+					use $crate::runtime_api::*;
+					use $crate::AddressMapper;
+					use alloc::boxed::Box;
+
+					let (input, output_wrapper): (
+						_,
+						Box<dyn Fn(AccountIdOutputPayload<AccountId>) -> AccountIdVersionedOutputPayload<AccountId>>,
+					) = match input {
+						AccountIdVersionedInputPayload::V1(payload) => (
+							AccountIdInputPayload::from(payload),
+							Box::new(|output| AccountIdVersionedOutputPayload::V1(output.into())),
+						),
+					};
+
+					let output = AccountIdOutputPayload {
+						account_id: <Self as $crate::Config>::AddressMapper::to_account_id(&input.address)
+					};
+					output_wrapper(output)
+				}
+
+				fn new_balance_with_dust_versioned(
+					input: $crate::pallet_revive_types::runtime_api::NewBalanceWithDustVersionedInputPayload
+				) -> Result<
+					$crate::pallet_revive_types::runtime_api::NewBalanceWithDustVersionedOutputPayload<Balance>,
+					$crate::BalanceConversionError
+				> {
+					use $crate::pallet_revive_types::runtime_api::*;
+					use $crate::runtime_api::*;
+					use alloc::boxed::Box;
+
+					let (input, output_wrapper): (
+						_,
+						Box<
+							dyn Fn(NewBalanceWithDustOutputPayload<Balance>) -> NewBalanceWithDustVersionedOutputPayload<Balance>,
+						>,
+					) = match input {
+						NewBalanceWithDustVersionedInputPayload::V1(payload) => (
+							NewBalanceWithDustInputPayload::from(payload),
+							Box::new(|output| NewBalanceWithDustVersionedOutputPayload::V1(output.into())),
+						),
+					};
+
+					let (new_balance, dust) = $crate::Pallet::<Self>::new_balance_with_dust(input.balance)?;
+					let output = NewBalanceWithDustOutputPayload { new_balance, dust };
+					Ok(output_wrapper(output))
+				}
+
+				fn block_author_versioned(
+					input: $crate::pallet_revive_types::runtime_api::BlockAuthorVersionedInputPayload
+				) -> $crate::pallet_revive_types::runtime_api::BlockAuthorVersionedOutputPayload {
+					use $crate::pallet_revive_types::runtime_api::*;
+					use $crate::runtime_api::*;
+					use alloc::boxed::Box;
+
+					let (_input, output_wrapper): (
+						_,
+						Box<dyn Fn(BlockAuthorOutputPayload) -> BlockAuthorVersionedOutputPayload>,
+					) = match input {
+						BlockAuthorVersionedInputPayload::V1(payload) => (
+							BlockAuthorInputPayload::from(payload),
+							Box::new(|output| BlockAuthorVersionedOutputPayload::V1(output.into())),
+						),
+					};
+
+					let output = BlockAuthorOutputPayload {
+						block_author: $crate::Pallet::<Self>::block_author()
+					};
+					output_wrapper(output)
+				}
+
+				fn address_versioned(
+					input: $crate::pallet_revive_types::runtime_api::AddressVersionedInputPayload<AccountId>
+				) -> $crate::pallet_revive_types::runtime_api::AddressVersionedOutputPayload {
+					use $crate::pallet_revive_types::runtime_api::*;
+					use $crate::runtime_api::*;
+					use $crate::AddressMapper;
+					use alloc::boxed::Box;
+
+					let (input, output_wrapper): (
+						_,
+						Box<dyn Fn(AddressOutputPayload) -> AddressVersionedOutputPayload>,
+					) = match input {
+						AddressVersionedInputPayload::V1(payload) => (
+							AddressInputPayload::from(payload),
+							Box::new(|output| AddressVersionedOutputPayload::V1(output.into())),
+						),
+					};
+
+					let output = AddressOutputPayload {
+						address: <Self as $crate::Config>::AddressMapper::to_address(&input.account_id)
+					};
+					output_wrapper(output)
+				}
+
+				fn trace_block_versioned(
+					input: $crate::pallet_revive_types::runtime_api::TraceBlockVersionedInputPayload<Block>
+				) -> $crate::pallet_revive_types::runtime_api::TraceBlockVersionedOutputPayload {
+					use $crate::{
+						sp_runtime::traits::Block,
+						tracing::trace,
+						evm::TraceEntry,
+						runtime_api::*,
+						pallet_revive_types::runtime_api::*
+					};
+					use alloc::boxed::Box;
+
+					let (input, output_wrapper): (_, Box<dyn Fn(TraceBlockOutputPayload) -> TraceBlockVersionedOutputPayload>) = match input {
+						TraceBlockVersionedInputPayload::V1(payload) => (
+							TraceBlockInputPayload::from(payload),
+							Box::new(|output| TraceBlockVersionedOutputPayload::V1(output.into()))
+						),
+						TraceBlockVersionedInputPayload::V2(payload) => (
+							TraceBlockInputPayload::from(payload),
+							Box::new(|output| TraceBlockVersionedOutputPayload::V2(output.into()))
+						),
+					};
+
+					if matches!(input.config, $crate::evm::TracerType::ExecutionTracer(_)) &&
 						!$crate::DebugSettings::is_execution_tracing_enabled::<Runtime>()
 					{
-						return None
+						return output_wrapper(Default::default())
 					}
 
-					let mut tracer = $crate::Pallet::<Self>::evm_tracer(tracer_type);
-					let (header, extrinsics) = block.deconstruct();
-
+					// Faithful proof-size accounting needs a PoV recorder registered for this call
+					// (e.g. the node's `state_callRecorded` RPC); without one the block tail may hit
+					// `ExhaustsResources`. V1 drops such traces; V2 reports them as `NotTraced`.
+					let mut entries = vec![];
+					let (header, extrinsics) = input.block.deconstruct();
 					<$Executive>::initialize_block(&header);
 					for (index, ext) in extrinsics.into_iter().enumerate() {
-						if index as u32 == tx_index {
+						let mut tracer = $crate::Pallet::<Self>::evm_tracer(input.config.clone());
+						let t = tracer.as_tracing();
+						let result = trace(t, || <$Executive>::apply_extrinsic(ext));
+
+						if let Some(tx_trace) = tracer.collect_trace() {
+							entries.push((index as u32, TraceEntry::Traced(tx_trace)));
+						} else if let Some(entry) = TraceEntry::for_untraced(&result) {
+							entries.push((index as u32, entry));
+						}
+					}
+
+					let output = TraceBlockOutputPayload { entries };
+					output_wrapper(output)
+				}
+
+				fn trace_tx_versioned(
+					input: $crate::pallet_revive_types::runtime_api::TraceTxVersionedInputPayload<Block>
+				) -> $crate::pallet_revive_types::runtime_api::TraceTxVersionedOutputPayload {
+					use $crate::pallet_revive_types::runtime_api::*;
+					use $crate::runtime_api::*;
+					use $crate::{evm::TraceEntry, sp_runtime::traits::Block, tracing::trace};
+					use alloc::boxed::Box;
+
+					let (input, output_wrapper): (
+						_,
+						Box<dyn Fn(TraceTxOutputPayload) -> TraceTxVersionedOutputPayload>,
+					) = match input {
+						TraceTxVersionedInputPayload::V1(payload) => (
+							TraceTxInputPayload::from(payload),
+							Box::new(|output| TraceTxVersionedOutputPayload::V1(output.into())),
+						),
+						TraceTxVersionedInputPayload::V2(payload) => (
+							TraceTxInputPayload::from(payload),
+							Box::new(|output| TraceTxVersionedOutputPayload::V2(output.into())),
+						),
+					};
+
+					if matches!(&input.config, $crate::evm::TracerType::ExecutionTracer(_)) &&
+						!$crate::DebugSettings::is_execution_tracing_enabled::<Runtime>()
+					{
+						return output_wrapper(TraceTxOutputPayload { entry: None })
+					}
+
+					// Faithful proof-size accounting needs a PoV recorder registered for this call
+					// (e.g. the node's `state_callRecorded` RPC); without one the block tail may hit
+					// `ExhaustsResources`. V1 drops such traces; V2 reports them as `NotTraced`.
+					let mut tracer = $crate::Pallet::<Self>::evm_tracer(input.config);
+					let (header, extrinsics) = input.block.deconstruct();
+
+					<$Executive>::initialize_block(&header);
+					let mut entry = None;
+					for (index, ext) in extrinsics.into_iter().enumerate() {
+						if index as u32 == input.tx_index {
 							let t = tracer.as_tracing();
-							let _ = trace(t, || <$Executive>::apply_extrinsic(ext));
+							let result = trace(t, || <$Executive>::apply_extrinsic(ext));
+							entry = match tracer.collect_trace() {
+								Some(tx_trace) => Some(TraceEntry::Traced(tx_trace)),
+								None => TraceEntry::for_untraced(&result),
+							};
 							break;
 						} else {
 							let _ = <$Executive>::apply_extrinsic(ext);
 						}
 					}
 
-					tracer.collect_trace()
+					let output = TraceTxOutputPayload { entry };
+					output_wrapper(output)
 				}
 
-				fn trace_call(
-					tx: $crate::evm::GenericTransaction,
-					tracer_type: $crate::evm::TracerType,
-				) -> Result<$crate::evm::Trace, $crate::EthTransactError> {
+				fn trace_call_versioned(
+					input: $crate::pallet_revive_types::runtime_api::TraceCallVersionedInputPayload
+				) -> Result<
+					$crate::pallet_revive_types::runtime_api::TraceCallVersionedOutputPayload,
+					$crate::EthTransactError
+				> {
+					use $crate::pallet_revive_types::runtime_api::*;
+					use $crate::runtime_api::*;
 					use $crate::tracing::trace;
+					use alloc::boxed::Box;
 
-					if matches!(tracer_type, $crate::evm::TracerType::ExecutionTracer(_)) &&
+					$crate::Pallet::<Self>::ensure_storage_migrated().map_err(|err| {
+						let message = alloc::format!("dry run refused: {err:?}");
+						$crate::EthTransactError::Message(message)
+					})?;
+
+					let (input, output_wrapper): (
+						_,
+						Box<dyn Fn(TraceCallOutputPayload) -> TraceCallVersionedOutputPayload>,
+					) = match input {
+						TraceCallVersionedInputPayload::V1(payload) => (
+							TraceCallInputPayload::from(payload),
+							Box::new(|output| TraceCallVersionedOutputPayload::V1(output.into())),
+						),
+						TraceCallVersionedInputPayload::V2(payload) => (
+							TraceCallInputPayload::from(payload),
+							Box::new(|output| TraceCallVersionedOutputPayload::V2(output.into())),
+						),
+					};
+
+					if let Some(overrides) = input.state_overrides {
+						$crate::state_overrides::apply_state_overrides::<Runtime>(overrides)?;
+					}
+
+					if matches!(input.config, $crate::evm::TracerType::ExecutionTracer(_)) &&
 						!$crate::DebugSettings::is_execution_tracing_enabled::<Runtime>()
 					{
 						return Err($crate::EthTransactError::Message("Execution Tracing is disabled".into()))
 					}
 
-					let mut tracer = $crate::Pallet::<Self>::evm_tracer(tracer_type.clone());
+					let mut tracer = $crate::Pallet::<Self>::evm_tracer(input.config.clone());
 					let t = tracer.as_tracing();
 
-					t.watch_address(&tx.from.unwrap_or_default());
+					t.watch_address(&input.tx.from.unwrap_or_default());
 					t.watch_address(&$crate::Pallet::<Self>::block_author());
-					let result = trace(t, || Self::eth_transact(tx));
+					let result = trace(t, || {
+						$crate::Pallet::<Self>::dry_run_eth_transact(input.tx, None, true, None)
+					});
 
-					if let Some(trace) = tracer.collect_trace() {
+					let trace = if let Some(trace) = tracer.collect_trace() {
 						Ok(trace)
 					} else if let Err(err) = result {
 						Err(err)
 					} else {
-						Ok($crate::Pallet::<Self>::evm_tracer(tracer_type).empty_trace())
-					}
-				}
+						Ok($crate::Pallet::<Self>::evm_tracer(input.config).empty_trace())
+					}?;
 
-				fn trace_call_with_config(
-					tx: $crate::evm::GenericTransaction,
-					tracer_type: $crate::evm::TracerType,
-					config: $crate::evm::TracingConfig,
-				) -> Result<$crate::evm::Trace, $crate::EthTransactError> {
-					let $crate::evm::TracingConfig { state_overrides } = config;
-
-					if let Some(overrides) = state_overrides {
-						$crate::state_overrides::apply_state_overrides::<Runtime>(overrides)?;
-					}
-
-					Self::trace_call(tx, tracer_type)
-				}
-
-				fn runtime_pallets_address() -> $crate::H160 {
-					$crate::RUNTIME_PALLETS_ADDR
-				}
-
-				fn code(address: $crate::H160) -> Vec<u8> {
-					$crate::Pallet::<Self>::code(&address)
-				}
-
-				fn account_id(address: $crate::H160) -> AccountId {
-					use $crate::AddressMapper;
-					<Self as $crate::Config>::AddressMapper::to_account_id(&address)
-				}
-
-				fn new_balance_with_dust(balance: $crate::U256) -> Result<(Balance, u32), $crate::BalanceConversionError> {
-					$crate::Pallet::<Self>::new_balance_with_dust(balance)
+					let output = TraceCallOutputPayload { trace };
+					Ok(output_wrapper(output))
 				}
 			}
 		}
