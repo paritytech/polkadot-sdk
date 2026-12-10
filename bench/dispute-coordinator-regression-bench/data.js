@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796856530356,
+  "lastUpdate": 1796892390672,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "1527017+eskimor@users.noreply.github.com",
-            "name": "eskimor",
-            "username": "eskimor"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "2ac8569fdfeb483f4effa19c8bf806f179e43e8c",
-          "message": "Pragmatic scalable Web3 Storage Design (#10731)",
-          "timestamp": "2026-06-10T12:55:11Z",
-          "tree_id": "00444f66c41a0c41428592c3dcda56bfeb41ab5f",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/2ac8569fdfeb483f4effa19c8bf806f179e43e8c"
-        },
-        "date": 1781105804208,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.00257817927,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009424853759999987,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010271720909999997,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.010864938770000008,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "cyrill@parity.io",
+            "name": "xermicus",
+            "username": "xermicus"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "9aa4e66a552e40c439a0c74195f7513e066f2135",
+          "message": "pallet-revive: monotonic consumed weight (#14244)\n\nCosmetic nit: `WeightMeter::sync_from_executor` and\n`WeightMeter::consume_all` assigned the effective weight limit to\n`weight_consumed` when a frame runs out of gas. Both now take the\nmaximum of the two values, so the weight consumed is aligned with the\nEVM.\n\n---------\n\nSigned-off-by: Cyrill Leutwiler <bigcyrill@hotmail.com>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Alexander Theißen <alex@theissen.io>",
+          "timestamp": "2026-12-10T07:03:18Z",
+          "tree_id": "d1ab2d247d87cbcedd80fcca01a9e2a331422fd0",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/9aa4e66a552e40c439a0c74195f7513e066f2135"
+        },
+        "date": 1796892348507,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009776204749999986,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.0025329449599999993,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010045780510000003,
             "unit": "seconds"
           }
         ]
