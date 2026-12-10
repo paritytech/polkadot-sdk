@@ -367,7 +367,7 @@ fn terminate_shall_rollback_if_subsequent_frame_fails(
 		let account = <Test as Config>::AddressMapper::to_account_id(&addr);
 
 		assert!(get_contract_checked(&addr).is_some(), "contract does not exist after create");
-		assert_eq!(get_balance(&account), min_balance, "unexpected contract balance after create");
+		assert_eq!(get_balance(&account), 0, "unexpected contract balance after create");
 
 		let Contract { addr: caller_addr, .. } =
 			builder::bare_instantiate(Code::Upload(caller_code))
@@ -393,7 +393,7 @@ fn terminate_shall_rollback_if_subsequent_frame_fails(
 		);
 		assert_eq!(
 			get_balance(&account),
-			min_balance,
+			0,
 			"unexpected contract balance after reverted terminate"
 		);
 
@@ -576,7 +576,7 @@ fn sent_funds_after_terminate_shall_not_be_credited_to_beneficiary(
 		let account = <Test as Config>::AddressMapper::to_account_id(&addr);
 
 		assert!(get_contract_checked(&addr).is_some(), "contract does not exist after create");
-		assert_eq!(get_balance(&account), min_balance, "unexpected contract balance after create");
+		assert_eq!(get_balance(&account), 0, "unexpected contract balance after create");
 
 		let Contract { addr: caller_addr, .. } =
 			builder::bare_instantiate(Code::Upload(caller_code))
@@ -813,6 +813,9 @@ fn encumber(account_id: &<Test as frame_system::Config>::AccountId, encumbrance:
 	}
 }
 
+/// Deploy a `TerminateCaller` and fund the account of the `Terminate` contract it creates next
+/// with [`SPENDABLE`] on top of the ED, then apply `encumbrance`. The account therefore exists
+/// before its constructor runs: the origin does not pay its ED and does not get it back.
 fn encumbered_same_tx(
 	fixture_type: FixtureType,
 	encumbrance: Encumbrance,
@@ -878,8 +881,10 @@ fn precompile_terminate_with_encumbered_balance(
 			)
 			.build_and_unwrap_result();
 
+		// The account existed before the constructor ran, so its ED was not paid in this
+		// transaction and stays on the account.
 		let (paid_out, left) = match encumbrance {
-			Encumbrance::None => (SPENDABLE, 0),
+			Encumbrance::None => (SPENDABLE, ed),
 			Encumbrance::Lock(frozen) | Encumbrance::Freeze(frozen) if frozen <= ed + SPENDABLE => {
 				let pinned = frozen.max(ed);
 				(ed + SPENDABLE - pinned, pinned)
@@ -951,8 +956,10 @@ fn precompile_terminate_with_encumbered_balance_and_late_funds(
 			)
 			.build_and_unwrap_result();
 
+		// The account existed before the constructor ran, so its ED was not paid in this
+		// transaction and stays on the account.
 		let (paid_out, swept, left) = match encumbrance {
-			Encumbrance::None => (SPENDABLE, late, 0),
+			Encumbrance::None => (SPENDABLE, late, ed),
 			Encumbrance::Lock(frozen) | Encumbrance::Freeze(frozen) if frozen <= ed + SPENDABLE => {
 				let pinned = frozen.max(ed);
 				(ed + SPENDABLE - pinned, late, pinned)
@@ -1218,7 +1225,7 @@ fn burned(before: u128) -> u128 {
 #[test_matrix(
 	[FixtureType::Solc, FixtureType::Resolc],
 	[
-		(Encumbrance::None, 0, 0, 0, 0),
+		(Encumbrance::None, 0, 0, 0, 50),
 		(Encumbrance::None, 43, 0, 0, 50 + 43),
 		(Encumbrance::None, 43, 7, 0, 50 + 50),
 		(Encumbrance::None, 57, 0, 0, 50 + 57),
@@ -1383,8 +1390,10 @@ fn terminate_twice_late_funds_stay_or_go_to_last_beneficiary(
 			.build_and_unwrap_result();
 
 		let ed = Contracts::min_balance();
+		// The account existed before the constructor ran, so its ED was not paid in this
+		// transaction and stays on the account.
 		let (to_beneficiary, left, seen) =
-			if itself_last { (SPENDABLE, ed + late, late) } else { (SPENDABLE + late, 0, 0) };
+			if itself_last { (SPENDABLE, ed + late, late) } else { (SPENDABLE + late, ed, 0) };
 		assert!(!result.did_revert(), "call must succeed: {}", decode_error(&result.data));
 		assert!(get_contract_checked(&addr).is_none(), "contract must be deleted");
 		assert_eq!(get_balance(&DJANGO) - django_before, to_beneficiary, "beneficiary payout");
