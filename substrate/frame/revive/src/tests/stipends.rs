@@ -18,6 +18,7 @@
 use crate::{
 	AccountInfo, Code, Config, Error, EthTxInfo, ExecConfig, ExecReturnValue, H160, Pallet,
 	TransactionLimits, U256, Weight,
+	address::{AddressMapper, create1},
 	evm::{CallTrace, CallTracer, GenericTransaction},
 	test_utils::{
 		self, ALICE, ALICE_ADDR, BOB, BOB_ADDR, ETH_GAS_LIMIT, WEIGHT_LIMIT, builder::Contract,
@@ -31,7 +32,7 @@ use crate::{
 };
 use alloy_core::sol_types::{SolCall, SolConstructor, SolValue};
 use codec::Encode;
-use frame_support::traits::fungible::Mutate;
+use frame_support::traits::fungible::{Inspect, Mutate};
 use pallet_revive_fixtures::{
 	BumpableCounter, BurningReceiver, CreatingReceiver, CreatingReceiver::Creation, FixtureType,
 	NestedWritingReceiver, NestedWritingReceiver::Nesting, SendAndTransferTest, StipendSender,
@@ -174,6 +175,71 @@ fn evm_call_stipends_work_for_send_zero(run_call: fn(H160, Vec<u8>, U256) -> Exe
 		let result = run_call(addr, StipendTest::testSendZeroCall {}.abi_encode(), U256::zero());
 
 		assert!(!result.did_revert());
+	});
+}
+
+/// A `transfer` gives its receiver no gas but the stipend, and here the existential deposit (ED)
+/// is worth far more than the stipend's gas. The frame that makes the `transfer` is charged for the
+/// ED of a receiver without native balance, in a Substrate and in an Ethereum transaction, so the
+/// receiver gets the value and keeps the stipend's gas for its code. A receiver that fails takes
+/// neither the value nor the ED.
+/// `eth` selects the Ethereum transaction. The Substrate transaction has no deposit limit, so that
+/// the limit does not decide the outcome.
+#[test_case(false; "substrate tx")]
+#[test_case(true; "eth tx")]
+fn stipend_transfer_into_a_contract_without_native_balance_under_a_high_ed(eth: bool) {
+	const ED: u128 = 100_000_000;
+	let (code, _) = compile_module_with_type("StipendTest", FixtureType::Solc).unwrap();
+
+	ExtBuilder::default().existential_deposit(ED).build().execute_with(|| {
+		assert!(
+			U256::from(2_300) * Pallet::<Test>::evm_base_fee() * 1_000 <
+				Pallet::<Test>::convert_native_to_evm(ED),
+			"the ED is worth more than 1000 times the stipend's gas",
+		);
+		let _ = <Test as Config>::Currency::set_balance(&ALICE, 10_000_000_000_000);
+		let Contract { addr, .. } = builder::bare_instantiate(Code::Upload(code))
+			.transaction_limits(TransactionLimits::WeightAndDeposit {
+				weight_limit: WEIGHT_LIMIT,
+				deposit_limit: u128::MAX,
+			})
+			.build_and_unwrap_contract();
+		let [do_nothing_receiver, simple_receiver, complex_receiver] =
+			[1, 2, 3].map(|nonce| create1(&addr, nonce));
+		let free_balance = |receiver: &H160| {
+			<Test as Config>::Currency::balance(&<Test as Config>::AddressMapper::to_account_id(
+				receiver,
+			))
+		};
+		for receiver in [&do_nothing_receiver, &simple_receiver, &complex_receiver] {
+			assert_eq!(free_balance(receiver), 0, "{receiver:?} holds no native balance");
+		}
+
+		let data = StipendTest::testTransferCall {}.abi_encode();
+		let value = Pallet::<Test>::convert_native_to_evm(4u128);
+		let result = if eth {
+			run_call_in_eth_tx(addr, data, value)
+		} else {
+			builder::bare_call(addr)
+				.data(data)
+				.evm_value(value)
+				.exec_config(Pallet::<Test>::substrate_call_exec_config())
+				.transaction_limits(TransactionLimits::WeightAndDeposit {
+					weight_limit: WEIGHT_LIMIT,
+					deposit_limit: u128::MAX,
+				})
+				.build_and_unwrap_result()
+		};
+
+		assert!(!result.did_revert());
+		for receiver in [&do_nothing_receiver, &simple_receiver] {
+			assert_eq!(free_balance(receiver), ED + 1, "{receiver:?} holds the ED and the value");
+			assert_eq!(
+				Pallet::<Test>::evm_balance(receiver),
+				Pallet::<Test>::convert_native_to_evm(1u128)
+			);
+		}
+		assert_eq!(free_balance(&complex_receiver), 0, "the failed transfer leaves nothing");
 	});
 }
 

@@ -34,7 +34,10 @@ mod bag_thresholds;
 pub mod governance;
 #[cfg(not(feature = "runtime-benchmarks"))]
 mod migrations;
+mod pgas_migration;
 pub mod staking;
+
+pub use pgas_migration::CreatePGASAsset;
 
 use governance::{pallet_custom_origins, GeneralAdmin, StakingAdmin};
 
@@ -1315,6 +1318,12 @@ impl pallet_asset_conversion_tx_payment::Config for Runtime {
 parameter_types! {
 	/// Asset id of the PGAS gas-allowance asset, registered on AH as a trusted asset.
 	pub const PGASAssetId: AssetIdForTrustBackedAssets = 80_716_583;
+	/// Owner, issuer, admin and freezer of the PGAS asset.
+	pub PGASAssetOwner: AccountId = PalletId(*b"py/pgasa").into_account_truncating();
+	/// Whether the PGAS asset gives a holder a provider reference.
+	pub const PGASAssetIsSufficient: bool = true;
+	/// Minimum balance of the PGAS asset. Every account with a PGAS-backed deposit holds it frozen.
+	pub const PGASAssetMinBalance: Balance = 1;
 	/// Fraction of a PGAS-backed storage deposit refunded when the deposit is released.
 	/// The rest is burned, so contracts cannot mint free PGAS via storage churn.
 	pub const PGasRefundPercent: Perbill = Perbill::from_percent(10);
@@ -1589,6 +1598,11 @@ impl pallet_migrations::Config for Runtime {
 			weights::pallet_assets_precompiles::WeightInfo<Runtime>,
 		>,
 		pallet_revive::migrations::v3::Migration<Runtime>,
+		pallet_revive::migrations::v4::Migration<Runtime>,
+		pallet_revive::migrations::v5::Migration<Runtime>,
+		pallet_revive::migrations::v6::Migration<Runtime>,
+		// Fails unless `pallet_revive` is at its in-code storage version, so it follows v6.
+		pallet_revive::migrations::native_to_pgas::Migration<Runtime>,
 	);
 	// Benchmarks need mocked migrations to guarantee that they succeed.
 	#[cfg(feature = "runtime-benchmarks")]
@@ -1997,6 +2011,10 @@ pub type Migrations = (
 	pallet_election_provider_multi_block::signed::migrations::v1::MigrateV0ToV1<Runtime>,
 	// Moves `MaxCollators` to `CollatorDraw` and draws the collators again under the default cap.
 	pallet_validator_collators::migrations::v1::MigrateV0ToV1<Runtime>,
+	// unreleased
+	// Creates the PGAS asset if it does not exist, before `pallet_revive`'s multi-block migration
+	// `native_to_pgas` converts deposits into it.
+	CreatePGASAsset,
 );
 
 /// Executive: handles dispatch to the various modules.

@@ -199,6 +199,14 @@ pub type Statements = Vec<Statement>;
 
 type StatementBatch = BoundedVec<Statement, ConstU32<{ MAX_STATEMENTS_PER_NOTIFICATION as u32 }>>;
 
+/// The first bytes of a statement hash.
+type ShortHash = [u8; 12];
+
+type AnnouncedHashes = BoundedVec<ShortHash, ConstU32<{ MAX_ANNOUNCED_HASHES as u32 }>>;
+
+/// One bit per announced hash, the lowest bit of a byte first.
+type WantedBitmap = BoundedVec<u8, ConstU32<{ MAX_ANNOUNCED_HASHES.div_ceil(8) as u32 }>>;
+
 /// The protocol version that was negotiated with a peer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PeerProtocolVersion {
@@ -246,6 +254,18 @@ enum StatementMessage {
 	/// Bloom filter bytes representing the topics this peer is interested in.
 	#[codec(index = 1)]
 	ExplicitTopicAffinity(AffinityFilter),
+	/// Asks the peer to announce the statements it holds for this node. The id grows within a
+	/// connection.
+	#[codec(index = 2)]
+	AnnounceRequest { id: u64 },
+	/// Short hashes of statements the sender holds for this peer, sent ahead of their bodies in
+	/// answer to the request `request_id`. An announce without hashes is the last one.
+	#[codec(index = 3)]
+	Announce { id: u64, request_id: u64, hashes: AnnouncedHashes },
+	/// The answer to the announce `announce_id`: a set bit asks for the body of the hash at that
+	/// position.
+	#[codec(index = 4)]
+	Want { announce_id: u64, wanted: WantedBitmap },
 }
 
 /// Codec variant index for `StatementMessage::Statements`, kept in sync with `#[codec(index)]`.
@@ -263,6 +283,19 @@ impl StatementMessage {
 		STATEMENTS_VARIANT_INDEX.encode_to(&mut out);
 		statements.encode_to(&mut out);
 		out
+	}
+
+	/// Decode a notification from a peer that negotiated `version`. Only a staging peer may send
+	/// the messages of set reconciliation.
+	fn decode_from(version: PeerProtocolVersion, mut notification: &[u8]) -> Option<Self> {
+		match Self::decode(&mut notification).ok()? {
+			Self::AnnounceRequest { .. } | Self::Announce { .. } | Self::Want { .. }
+				if version != PeerProtocolVersion::VStaging =>
+			{
+				None
+			},
+			message => Some(message),
+		}
 	}
 }
 
@@ -323,6 +356,8 @@ const INITIAL_SYNC_BURST_INTERVAL: std::time::Duration = std::time::Duration::fr
 /// Maximum admission-journal entries one initial-sync fetch visits, so that a peer whose
 /// affinity matches nothing cannot make one burst walk the whole journal in the event loop.
 const INITIAL_SYNC_SCAN_LIMIT: usize = 4096;
+/// Most hashes one announce carries.
+const MAX_ANNOUNCED_HASHES: usize = 4096;
 /// Interval for processing pending topic affinity changes from peers.
 const PENDING_AFFINITIES_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
 /// Interval between sweeps that evict statement-store peers unseen for the staleness TTL, so the
@@ -2115,7 +2150,10 @@ where
 					PeerProtocolVersion::V3 |
 					PeerProtocolVersion::VStaging => {
 						// V2 and later peers send StatementMessage enum.
-						if let Ok(message) = StatementMessage::decode(&mut notification.as_ref()) {
+						if let Some(message) = StatementMessage::decode_from(
+							peer_data.protocol_version,
+							notification.as_ref(),
+						) {
 							match message {
 								StatementMessage::Statements(statements) => {
 									self.on_statements(peer, statements.into_inner());
@@ -2161,11 +2199,30 @@ where
 										peer_data.pending_topic_affinity = Some(filter);
 									}
 								},
+								StatementMessage::AnnounceRequest { id } => {
+									log::trace!(
+										target: LOG_TARGET,
+										"Dropping announce request {id} from {peer}",
+									);
+								},
+								StatementMessage::Announce { id, hashes, .. } => {
+									log::trace!(
+										target: LOG_TARGET,
+										"Dropping announce {id} of {} hashes from {peer}",
+										hashes.len(),
+									);
+								},
+								StatementMessage::Want { announce_id, .. } => {
+									log::trace!(
+										target: LOG_TARGET,
+										"Dropping want for announce {announce_id} from {peer}",
+									);
+								},
 							}
 						} else {
 							log::debug!(
 								target: LOG_TARGET,
-								"Failed to decode v2 statement message from {peer}"
+								"Failed to decode a statement message of the negotiated protocol from {peer}"
 							);
 							self.network.report_peer(peer, rep::BAD_MESSAGE);
 							if dht_enabled() {
@@ -7206,6 +7263,89 @@ mod tests {
 		let (main, fallbacks) = protocol_names("aa", Some("fork"), true, false);
 		assert_eq!(main, "/aa/fork/statement/3");
 		assert_eq!(fallbacks, vec!["/aa/fork/statement/2", "/aa/fork/statement/1"]);
+	}
+
+	#[test]
+	fn reconciliation_messages_encoding_snapshot() {
+		let request = StatementMessage::AnnounceRequest { id: 1 };
+		assert_eq!(request.encode(), vec![2, 1, 0, 0, 0, 0, 0, 0, 0]);
+
+		let announce = StatementMessage::Announce {
+			id: 2,
+			request_id: 1,
+			hashes: vec![[0xAA; 12]].try_into().unwrap(),
+		};
+		let mut expected = vec![3, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 4];
+		expected.extend([0xAA; 12]);
+		assert_eq!(announce.encode(), expected);
+
+		let want =
+			StatementMessage::Want { announce_id: 2, wanted: vec![0b101].try_into().unwrap() };
+		assert_eq!(want.encode(), vec![4, 2, 0, 0, 0, 0, 0, 0, 0, 4, 0b101]);
+	}
+
+	#[tokio::test]
+	async fn only_a_staging_peer_sends_the_reconciliation_messages_without_a_report() {
+		let (mut handler, _statement_store, network, notification_service) =
+			build_handler_no_peers();
+		let peer_id = PeerId::random();
+		handler
+			.handle_notification_event(NotificationEvent::NotificationStreamOpened {
+				peer: peer_id,
+				direction: sc_network::service::traits::Direction::Inbound,
+				handshake: vec![],
+				negotiated_fallback: None,
+			})
+			.await;
+
+		let request = StatementMessage::AnnounceRequest { id: 1 };
+		let announce = StatementMessage::Announce {
+			id: 1,
+			request_id: 1,
+			hashes: vec![[1; 12]].try_into().unwrap(),
+		};
+		let want = StatementMessage::Want { announce_id: 1, wanted: vec![1].try_into().unwrap() };
+		let messages = [request.encode(), announce.encode(), want.encode()];
+
+		for version in
+			[PeerProtocolVersion::VStaging, PeerProtocolVersion::V2, PeerProtocolVersion::V3]
+		{
+			handler.peers.get_mut(&peer_id).unwrap().protocol_version = version;
+			for message in messages.clone() {
+				handler
+					.handle_notification_event(NotificationEvent::NotificationReceived {
+						peer: peer_id,
+						notification: message.into(),
+					})
+					.await;
+			}
+			if version == PeerProtocolVersion::VStaging {
+				assert!(network.get_reports().is_empty());
+				assert!(notification_service.get_sent_notifications().is_empty());
+			}
+		}
+		assert_eq!(network.get_reports().len(), 6);
+	}
+
+	#[test]
+	fn reconciliation_messages_over_the_hash_limit_fail_to_decode() {
+		let message = |index: u8, ids: usize, items: usize, item_len: usize| {
+			let mut bytes = vec![index];
+			bytes.extend(vec![0; ids * 8]);
+			Compact(items as u32).encode_to(&mut bytes);
+			bytes.extend(vec![0; items * item_len]);
+			bytes
+		};
+		let announce = |hashes| message(3, 2, hashes, 12);
+		let want = |bytes| message(4, 1, bytes, 1);
+		let decode =
+			|bytes: Vec<u8>| StatementMessage::decode_from(PeerProtocolVersion::VStaging, &bytes);
+
+		assert!(decode(announce(0)).is_some(), "the last announce carries no hashes");
+		assert!(decode(announce(MAX_ANNOUNCED_HASHES)).is_some());
+		assert!(decode(announce(MAX_ANNOUNCED_HASHES + 1)).is_none());
+		assert!(decode(want(MAX_ANNOUNCED_HASHES / 8)).is_some());
+		assert!(decode(want(MAX_ANNOUNCED_HASHES / 8 + 1)).is_none());
 	}
 
 	#[test]
