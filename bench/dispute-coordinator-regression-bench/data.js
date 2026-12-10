@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796910569723,
+  "lastUpdate": 1796913504161,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "54316454+sandreim@users.noreply.github.com",
-            "name": "Andrei",
-            "username": "sandreim"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "22be42c9199bb2dabbb445cc28f94467623dd45e",
-          "message": "Cumulus: introduce authority discovery for parachains (#11954)\n\nAdd authority discovery to parachains. Collators now run an\n`authority_discovery` worker for the parachain network, publishing their\naddress to the parachain DHT and resolving each other from it.\nEvery parachain authority connects directly to every other authority,\nforming a full collator-to-collator mesh on the block-announce protocol.\n\n ## Why\n\nThe mesh fixes a real problem on large parachain networks. Without it, a\nfreshly built block needs to go through multiple hops until it reaches\nthe next author. Each hop adds 3x the latency between the two peers\n(block announce, block request, block response).\nWhen blocks arrive too late, next authors are forced to build on stale\nparents, and the chain forks, reducing block confidence and increasing\nparachain block times.\n\n**A followup PR will enable this for AH and PC.**\n\n---------\n\nSigned-off-by: Andrei Sandu <andrei-mihail@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Bastian Köcher <git@kchr.de>",
-          "timestamp": "2026-06-11T18:50:57Z",
-          "tree_id": "da29455cf2ddd3059fc4f5e837e311b5f4afc9a5",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/22be42c9199bb2dabbb445cc28f94467623dd45e"
-        },
-        "date": 1781210716789,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009254594939999986,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.009758842659999996,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.0025928538299999997,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-distribution",
             "value": 0.009868216899999992,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "79002163+gab8i@users.noreply.github.com",
+            "name": "gab",
+            "username": "gab8i"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8c56687e225540534fb43a0850531d0275802a80",
+          "message": "State sync: streams chunks direclty to database (#13486)\n\n# Description\n\nThe goal of #9247 was to have the state sync to stop holding the whole\ndownloaded state in memory (#5053, OOM).\n- Walker in sp-trie (PartialStatePrefixer). It started from the state\nroot and kept a list of nodes it had not received yet. On each chunk it\ntook the nodes it was waiting for, queued their children, and returned\nthe nodes with their database prefix.\n- Frontier stored in STATE_META (partial_state_keys). sc-client-db\nrewrote this list on every chunk. That made a chunk import idempotent,\nso parity-db never counted a reference twice.\n- New Backend methods. `import_partial_state` and\n`check_have_complete_state` on Backend, plus\n`set_partial_state_completed` on BlockImportOperation.\n\nThe goal remains the same but it does so in a different way.\n\n## Integration\n\n- `PartialStateImport` is implemented by Client and called by the sync\nstrategies. Its methods are `begin_partial_state`,\n`import_partial_state` and `resumable_partial_state`.\n`begin_partial_state` and `import_partial_state` run under the import\nlock.\n- `PartialStateStore` is the backend side, reached through\n`Backend::partial_state()`, which returns `None` by default. A backend\nwithout a store cannot state-sync, and other backend implementations\nstill compile unchanged.\n\n## Review Notes\nHow Sync works now:\n- Write before advancing. Each verified response is written to the\ndatabase before the cursor moves, so nothing piles up in memory.\n- A failed write ends the state sync. Nothing is written on an error and\nthe cursor stays, so the next attempt resumes from it.\n- No-progress responses are rejected. A response that does not move the\ncursor used to make the strategy ask the same peer forever.\n- fast-unsafe is a deprecated alias of fast. Nodes can't be written\nwithout a proof.\n\nChunks, replacing the walker:\n- Range rule. A node is written only if its subtree lies after start and\nnot after end, in nested sync order. Over a whole download each node\nposition is written exactly once, which parity-db's reference counting\nneeds. No frontier is stored anywhere.\n- Bug fixed: node keys. Nodes are now keyed the same way reads key them\n(StorageDb::state_key): prefix ++ hash on kvdb/RocksDB, the bare hash on\nparity-db.\n- Bug fixed: twin child tries. Two child tries can share a root. The\nserver sends that content only once per request, so the old walker\nwaited forever for the second copy.\n\nDatabase side:\n- Records in STATE_META:\n  - TARGET: header, body and justifications of the target block.\n  - CURSOR: written in the same transaction as the chunk.\n  - DOWNLOADED: set by the final chunk.\n  - DISCARDING: present while a discard is in progress.\n- Resume after a restart. The sync resumes whatever the age of the\ntarget. If the download had already finished, only the block import\nruns.\n- Abandoned attempts are discarded by the backend. This happens when a\nnew sync begins, when the first block state is committed by other means,\nor when the target import finds a node missing. The discard walks the\ntrie and removes nodes in batches of 100k. If the node crashes\nmid-discard, the DISCARDING marker lets the next start finish the job.\n\n---------\n\nCo-authored-by: turuslan <turuslan.devbox@gmail.com>",
+          "timestamp": "2026-12-10T11:43:52Z",
+          "tree_id": "6d379622cff57a44993c08e180338ead4c47518a",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/8c56687e225540534fb43a0850531d0275802a80"
+        },
+        "date": 1796913466144,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.010002589229999977,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.011413633420000001,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.0025126367299999996,
             "unit": "seconds"
           }
         ]
