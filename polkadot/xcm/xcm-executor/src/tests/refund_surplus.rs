@@ -16,6 +16,7 @@
 
 //! Unit tests for refunding surplus weight, through `RefundSurplus` and at the end of a message.
 
+use codec::{Decode, Encode};
 use xcm::prelude::*;
 
 use super::mock::*;
@@ -214,8 +215,8 @@ fn refund_holding_cannot_take_fails_and_is_left_to_the_end() {
 
 	let outcome = vm.bench_post_process(Weight::from_parts(10, 10));
 
-	// The end of the message refunds `(2, 2)` of the surplus, `4` of `Here`, into holding with the
-	// leftover fees of `6`, and holding is trapped.
+	// The end of the message refunds `(2, 2)` of the surplus, `4` of `Here`. Holding still has no
+	// room, so the refund and the leftover fees of `6` are trapped on their own.
 	assert_eq!(outcome.weight_used(), Weight::from_parts(8, 8));
 	assert_eq!(asset_list(TRAPPED_ASSETS), [(Here, 10u128).into()]);
 }
@@ -251,15 +252,107 @@ fn leftover_fees_holding_cannot_take_fail_and_are_left_to_the_end() {
 	assert_eq!(asset_list(TRAPPED_ASSETS), [(Here, 6u128).into()]);
 }
 
+/// Withdraws `assets` from the sender into holding.
+fn withdraw_into_holding(vm: &mut XcmExecutor<XcmConfig>, assets: Vec<Asset>) {
+	for asset in &assets {
+		add_asset(SENDER, asset.clone());
+	}
+	assert!(vm.bench_process(Xcm(vec![WithdrawAsset(assets.into())])).is_ok());
+}
+
+/// `count` assets other than `Here`.
+fn other_assets(count: u128) -> Vec<Asset> {
+	(1..=count).map(|index| (GeneralIndex(index), 10u128).into()).collect()
+}
+
+/// Asserts that a `ClaimAsset` can name every trapped batch.
+fn assert_trapped_batches_are_claimable() {
+	for batch in trapped_asset_batches() {
+		let encoded = Assets::from(batch).encode();
+		assert!(Assets::decode(&mut &encoded[..]).is_ok());
+	}
+}
+
 #[test]
-fn implicit_refund_is_taken_by_holding_at_capacity_and_trapped() {
+fn leftover_fees_already_in_holding_need_no_free_slot() {
 	let mut vm = executor_with_leftover_fees();
+	withdraw_into_holding(&mut vm, vec![(Here, 5u128).into()]);
+	vm.set_total_surplus(Weight::from_parts(2, 2));
+	// Holding has `Here` and a single free slot, which is kept for the refund.
+	vm.set_holding_limit(1);
+
+	assert!(vm.bench_process(Xcm(vec![RefundSurplus])).is_ok());
+
+	// The `5` in holding, the refund of `4` and the leftover fees of `6`.
+	assert_eq!(get_first_fungible(vm.holding()).unwrap(), (Here, 15u128).into());
+	assert_eq!(get_first_fungible(vm.fees()), None);
+}
+
+#[test]
+fn leftover_fees_new_to_holding_need_a_free_slot() {
+	let mut vm = executor_with_leftover_fees();
+	withdraw_into_holding(&mut vm, other_assets(2));
+	// Holding is at capacity with two assets other than `Here`.
+	vm.set_holding_limit(1);
+
+	let error = vm.bench_process(Xcm(vec![RefundSurplus])).unwrap_err();
+
+	assert_eq!(error.xcm_error, XcmError::HoldingWouldOverflow);
+	assert_eq!(get_first_fungible(vm.fees()).unwrap(), (Here, 6u128).into());
+}
+
+#[test]
+fn refund_after_buy_execution_needs_a_free_slot() {
+	add_asset(SENDER, (Here, 4u128));
+	// `BuyExecution` spends all of `Here`, so the refund would be new to holding.
+	let xcm = Xcm::<TestCall>::builder()
+		.withdraw_asset((Here, 4u128))
+		.buy_execution((Here, 4u128), Limited(Weight::from_parts(2, 2)))
+		.build();
+	let (mut vm, _) = instantiate_executor(SENDER, xcm.clone());
+	assert!(vm.bench_process(xcm).is_ok());
+	withdraw_into_holding(&mut vm, other_assets(2));
+	assert_eq!(vm.holding().len(), 2);
+	vm.set_total_surplus(Weight::from_parts(2, 2));
+	// Holding is at capacity with two assets other than `Here`.
+	vm.set_holding_limit(1);
+
+	let error = vm.bench_process(Xcm(vec![RefundSurplus])).unwrap_err();
+
+	assert_eq!(error.xcm_error, XcmError::HoldingWouldOverflow);
+	assert_eq!(vm.total_refunded(), &Weight::zero());
+}
+
+#[test]
+fn refund_and_fees_holding_cannot_take_are_trapped_on_their_own() {
+	let mut vm = executor_with_leftover_fees();
+	// Holding is at capacity with 20 assets other than `Here`, the most a `ClaimAsset` can name.
+	let others = other_assets(20);
+	withdraw_into_holding(&mut vm, others.clone());
 	vm.set_total_surplus(Weight::from_parts(4, 4));
-	vm.set_holding_limit(0);
 
 	let outcome = vm.bench_post_process(Weight::from_parts(10, 10));
 	assert!(matches!(outcome, Outcome::Complete { .. }));
 
+	// The refund of `4` and the leftover fees of `6` leave the trapped holding as it was.
 	assert_eq!(outcome.weight_used(), Weight::from_parts(8, 8));
-	assert_eq!(asset_list(TRAPPED_ASSETS), [(Here, 10u128).into()]);
+	assert_eq!(trapped_asset_batches(), [others, vec![(Here, 10u128).into()]]);
+	assert_trapped_batches_are_claimable();
+}
+
+#[test]
+fn refund_and_fees_join_the_holding_trap_when_they_fit() {
+	let mut vm = executor_with_leftover_fees();
+	// Holding has one free slot.
+	withdraw_into_holding(&mut vm, other_assets(19));
+	vm.set_total_surplus(Weight::from_parts(4, 4));
+
+	let outcome = vm.bench_post_process(Weight::from_parts(10, 10));
+	assert!(matches!(outcome, Outcome::Complete { .. }));
+
+	let batches = trapped_asset_batches();
+	assert_eq!(batches.len(), 1);
+	assert_eq!(batches[0].len(), 20);
+	assert!(batches[0].contains(&(Here, 10u128).into()));
+	assert_trapped_batches_are_claimable();
 }

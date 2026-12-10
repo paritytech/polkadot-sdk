@@ -7,9 +7,10 @@ doc:
     does not cover that cost, no refund is made.
 
     `RefundSurplus` now fails with `HoldingWouldOverflow` when holding has no room for the refund
-    and the leftover fees. Both are then added to holding at the end of the message and trapped,
-    so they can be claimed. Before, the refund was sold back to the trader or lost, and the
-    leftover fees were lost.
+    and the leftover fees (fees in an asset holding already has need no room). Both are then left
+    to the end of the message, where they join holding if it has room, or are trapped on their
+    own if it doesn't, so they can always be claimed. Before, the refund was sold back to the
+    trader or lost, and the leftover fees were lost.
 - audience: Runtime User
   description: |-
     The refund of unused weight at the end of a message is smaller by the cost of one
