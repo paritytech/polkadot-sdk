@@ -296,8 +296,8 @@ pub mod pallet {
 		#[pallet::call_index(3)]
 		#[pallet::weight({
 			let call_weight = call.get_dispatch_info().call_weight;
-			T::WeightInfo::dispatch_whitelisted_call_with_preimage(
-				Pallet::<T>::worst_case_call_len(),
+			Pallet::<T>::dispatch_with_preimage_weight(
+				frame_system::Pallet::<T>::worst_case_call_len(),
 			)
 			.saturating_add(call_weight)
 		})]
@@ -309,8 +309,7 @@ pub mod pallet {
 				call.using_encoded(|encoded| (T::Hashing::hash(encoded), encoded.len() as u32));
 			let call_hash = call_hash.into();
 			let with_weight = |error: DispatchError| DispatchErrorWithPostInfo {
-				post_info: Some(T::WeightInfo::dispatch_whitelisted_call_with_preimage(call_len))
-					.into(),
+				post_info: Some(Self::dispatch_with_preimage_weight(call_len)).into(),
 				error,
 			};
 
@@ -329,16 +328,27 @@ pub mod pallet {
 			// Relayer isn't charged; the privileged direct path still pays.
 			let pays_fee = if relayer.is_some() { Pays::No } else { Pays::Yes };
 
-			let call_info = call.get_dispatch_info();
-			let call_actual_weight = Self::clean_and_dispatch(call_hash, *call)
-				.map_or(call_info.call_weight, |weight| weight.min(call_info.call_weight));
+			// Unknown when the call was not weighed and reports no weight: the weight charged
+			// before dispatch then stands.
+			let call_actual_weight =
+				frame::deps::frame_support::dispatch::with_nested_reweighing(|reweighing| {
+					let call_weight = reweighing.weigh(&*call).map(|info| info.call_weight);
+					match (Self::clean_and_dispatch(call_hash, *call), call_weight) {
+						(Some(actual_weight), Some(call_weight)) => {
+							Some(actual_weight.min(call_weight))
+						},
+						(Some(actual_weight), None) => Some(actual_weight),
+						(None, call_weight) => call_weight,
+					}
+				});
 			if let Some(who) = relayer {
 				Self::deposit_event(Event::<T>::DeferredDispatchExecuted { call_hash, who });
 			}
 
-			let actual_weight = call_actual_weight
-				.saturating_add(T::WeightInfo::dispatch_whitelisted_call_with_preimage(call_len));
-			Ok(PostDispatchInfo { actual_weight: Some(actual_weight), pays_fee })
+			let actual_weight = call_actual_weight.map(|call_actual_weight| {
+				call_actual_weight.saturating_add(Self::dispatch_with_preimage_weight(call_len))
+			});
+			Ok(PostDispatchInfo { actual_weight, pays_fee })
 		}
 
 		#[pallet::call_index(4)]
@@ -512,16 +522,15 @@ impl<T: Config> Pallet<T> {
 		Ok(who)
 	}
 
-	/// The length of the longest call that fits in a block, in any dispatch class.
+	/// The weight of `dispatch_whitelisted_call_with_preimage` for a call of `call_len` bytes,
+	/// excluding the weight of the call itself.
 	///
-	/// Weight functions use it in place of the length of their inner call: measuring that length
-	/// means encoding the call, and doing so on every level of nested calls costs time quadratic
-	/// in the nesting depth that the weight does not account for.
-	fn worst_case_call_len() -> u32 {
-		let max_length = <T as frame_system::Config>::BlockLength::get().max;
-		DispatchClass::all()
-			.iter()
-			.fold(0, |longest, class| longest.max(*max_length.get(*class)))
+	/// Every path hashes the call. The benchmark of `defer_dispatch` measures that with a call
+	/// that is slow to encode, while the one of `dispatch_whitelisted_call_with_preimage` has to
+	/// dispatch its call and uses one that is fast to encode, so the larger of the two is taken.
+	pub(crate) fn dispatch_with_preimage_weight(call_len: u32) -> Weight {
+		T::WeightInfo::dispatch_whitelisted_call_with_preimage(call_len)
+			.max(T::WeightInfo::defer_dispatch(call_len))
 	}
 
 	/// Clean whitelisting/preimage and dispatch call.

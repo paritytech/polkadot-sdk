@@ -59,8 +59,10 @@ where
 		len: usize,
 	) -> Result<(), TransactionValidityError> {
 		let max = T::BlockWeights::get().get(info.class).max_extrinsic;
-		let total_weight_including_length =
-			info.total_weight().saturating_add_proof_size(len as u64);
+		let total_weight_including_length = info
+			.total_weight()
+			.saturating_add(extrinsic_length_weight::<T>(len))
+			.saturating_add_proof_size(len as u64);
 		match max {
 			Some(max) if total_weight_including_length.any_gt(max) => {
 				log::debug!(
@@ -135,8 +137,7 @@ where
 	) -> Result<(), TransactionValidityError> {
 		let all_weight = Pallet::<T>::block_weight();
 		let maximum_weight = T::BlockWeights::get();
-		let next_weight =
-			calculate_consumed_weight::<T::RuntimeCall>(&maximum_weight, all_weight, info, len)?;
+		let next_weight = calculate_consumed_weight::<T>(&maximum_weight, all_weight, info, len)?;
 		// Extrinsic weight already checked in `validate`.
 
 		crate::BlockSize::<T>::put(next_len);
@@ -153,7 +154,38 @@ where
 	}
 }
 
-/// Returns the weight that `CheckWeight` books for an extrinsic before dispatch.
+/// The weight that `CheckWeight` books for the length of an extrinsic.
+///
+/// An extrinsic is decoded, encoded, weighed and dropped whatever its call does, and for a call
+/// made of many small calls that takes time that grows with its length. This is
+/// [`WeightInfo::extrinsic_length`](super::WeightInfo::extrinsic_length) for `len`, without its
+/// part for a length of zero, which the base extrinsic weight covers. It is reference time only,
+/// and it is not part of the weight of the call, so the weight a call reports after its dispatch
+/// does not reduce it.
+fn extrinsic_length_weight<T: Config>(len: usize) -> Weight {
+	let ref_time = |length: u32| {
+		<T::ExtensionsWeightInfo as super::WeightInfo>::extrinsic_length(length).ref_time()
+	};
+	let len = u32::try_from(len).unwrap_or(u32::MAX);
+	Weight::from_parts(ref_time(len).saturating_sub(ref_time(0)), 0)
+}
+
+/// Returns the weight that `CheckWeight` books for an extrinsic before dispatch: the weight of
+/// its call and extensions, the base extrinsic weight of its class, the weight for its length, and
+/// its length as proof size.
+pub fn extrinsic_pre_dispatch_weight<T: Config>(
+	maximum_weight: &BlockWeights,
+	info: &DispatchInfo,
+	len: usize,
+) -> Weight {
+	info.total_weight()
+		.saturating_add(maximum_weight.get(info.class).base_extrinsic)
+		.saturating_add(extrinsic_length_weight::<T>(len))
+		.saturating_add_proof_size(len as u64)
+}
+
+/// Returns the weight that `CheckWeight` books for an extrinsic before dispatch, without the
+/// weight for the length of the extrinsic. [`extrinsic_pre_dispatch_weight`] includes it.
 pub fn calculate_consumed_extrinsic_weight<Call>(
 	maximum_weight: &BlockWeights,
 	info: &DispatchInfoOf<Call>,
@@ -170,17 +202,14 @@ where
 /// Checks if the current extrinsic can fit into the block with respect to block weight limits.
 ///
 /// Upon successes, it returns the new block weight as a `Result`.
-pub fn calculate_consumed_weight<Call>(
+pub fn calculate_consumed_weight<T: Config>(
 	maximum_weight: &BlockWeights,
 	mut all_weight: crate::ConsumedWeight,
-	info: &DispatchInfoOf<Call>,
+	info: &DispatchInfo,
 	len: usize,
-) -> Result<crate::ConsumedWeight, TransactionValidityError>
-where
-	Call: Dispatchable<Info = DispatchInfo, PostInfo = PostDispatchInfo>,
-{
+) -> Result<crate::ConsumedWeight, TransactionValidityError> {
 	// Also consider extrinsic length as proof weight.
-	let extrinsic_weight = calculate_consumed_extrinsic_weight::<Call>(maximum_weight, info, len);
+	let extrinsic_weight = extrinsic_pre_dispatch_weight::<T>(maximum_weight, info, len);
 	let limit_per_class = maximum_weight.get(info.class);
 
 	// add the weight. If class is unlimited, use saturating add instead of checked one.
@@ -955,19 +984,14 @@ mod tests {
 		};
 
 		// when
-		assert_ok!(calculate_consumed_weight::<<Test as Config>::RuntimeCall>(
+		assert_ok!(calculate_consumed_weight::<Test>(
 			&maximum_weight,
 			all_weight.clone(),
 			&mandatory1,
 			0
 		));
 		assert_err!(
-			calculate_consumed_weight::<<Test as Config>::RuntimeCall>(
-				&maximum_weight,
-				all_weight,
-				&mandatory2,
-				0
-			),
+			calculate_consumed_weight::<Test>(&maximum_weight, all_weight, &mandatory2, 0),
 			InvalidTransaction::ExhaustsResources
 		);
 	}
@@ -1081,46 +1105,30 @@ mod tests {
 		};
 
 		// Using 0 length extrinsics.
-		let consumed = calculate_consumed_weight::<<Test as Config>::RuntimeCall>(
-			&maximum_weight,
-			all_weight.clone(),
-			&normal,
-			0,
-		)
-		.unwrap();
+		let consumed =
+			calculate_consumed_weight::<Test>(&maximum_weight, all_weight.clone(), &normal, 0)
+				.unwrap();
 
 		assert_eq!(consumed.total().saturating_sub(all_weight.total()), normal.total_weight());
 
-		let consumed = calculate_consumed_weight::<<Test as Config>::RuntimeCall>(
-			&maximum_weight,
-			all_weight.clone(),
-			&mandatory,
-			0,
-		)
-		.unwrap();
+		let consumed =
+			calculate_consumed_weight::<Test>(&maximum_weight, all_weight.clone(), &mandatory, 0)
+				.unwrap();
 		assert_eq!(consumed.total().saturating_sub(all_weight.total()), mandatory.total_weight());
 
 		// Using non zero length extrinsics.
-		let consumed = calculate_consumed_weight::<<Test as Config>::RuntimeCall>(
-			&maximum_weight,
-			all_weight.clone(),
-			&normal,
-			100,
-		)
-		.unwrap();
+		let consumed =
+			calculate_consumed_weight::<Test>(&maximum_weight, all_weight.clone(), &normal, 100)
+				.unwrap();
 		// Must account for the len in the proof size
 		assert_eq!(
 			consumed.total().saturating_sub(all_weight.total()),
 			normal.total_weight().add_proof_size(100)
 		);
 
-		let consumed = calculate_consumed_weight::<<Test as Config>::RuntimeCall>(
-			&maximum_weight,
-			all_weight.clone(),
-			&mandatory,
-			100,
-		)
-		.unwrap();
+		let consumed =
+			calculate_consumed_weight::<Test>(&maximum_weight, all_weight.clone(), &mandatory, 100)
+				.unwrap();
 		// Must account for the len in the proof size
 		assert_eq!(
 			consumed.total().saturating_sub(all_weight.total()),
@@ -1128,17 +1136,13 @@ mod tests {
 		);
 
 		// Using oversized zero length extrinsics.
-		let consumed = calculate_consumed_weight::<<Test as Config>::RuntimeCall>(
-			&maximum_weight,
-			all_weight.clone(),
-			&normal,
-			2000,
-		);
+		let consumed =
+			calculate_consumed_weight::<Test>(&maximum_weight, all_weight.clone(), &normal, 2000);
 		// errors out
 		assert_eq!(consumed, Err(InvalidTransaction::ExhaustsResources.into()));
 
 		// Using oversized zero length extrinsics.
-		let consumed = calculate_consumed_weight::<<Test as Config>::RuntimeCall>(
+		let consumed = calculate_consumed_weight::<Test>(
 			&maximum_weight,
 			all_weight.clone(),
 			&mandatory,

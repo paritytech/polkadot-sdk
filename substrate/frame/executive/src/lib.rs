@@ -870,16 +870,7 @@ where
 			ext=?sp_core::hexdisplay::HexDisplay::from(&encoded)
 		));
 
-		let uxt = <Block::Extrinsic as codec::DecodeLimit>::decode_all_with_depth_limit(
-			MAX_EXTRINSIC_DEPTH,
-			&mut &encoded[..],
-		)
-		.map_err(|_| InvalidTransaction::Call)?;
-
-		// Verify that the signature is good.
-		let xt = check(uxt, &Context::default())?;
-
-		let dispatch_info = xt.get_dispatch_info();
+		let (xt, dispatch_info) = frame_system::check_and_weigh_extrinsic(&encoded, check)?;
 
 		if !is_inherent && !<frame_system::Pallet<System>>::inherents_applied() {
 			Self::inherents_applied();

@@ -284,6 +284,88 @@ impl GetDispatchInfo for () {
 	}
 }
 
+/// How many calls that weigh their inner call while dispatching it may be nested in one dispatch
+/// and still weigh it.
+///
+/// Weighing a call takes time that grows with the calls nested in it, so only the outermost
+/// `MAX_NESTED_REWEIGHING` of these calls weigh. See [`with_nested_reweighing`].
+pub const MAX_NESTED_REWEIGHING: u32 = 4;
+
+/// How many calls that weigh their inner call are being dispatched, one inside the other.
+#[derive(Default)]
+struct ReweighingDepth(u32);
+
+/// Whether a call run by [`with_nested_reweighing`] may weigh its inner call.
+pub struct NestedReweighing {
+	within_limit: bool,
+}
+
+impl NestedReweighing {
+	/// Whether at most [`MAX_NESTED_REWEIGHING`] calls that weigh their inner call are being
+	/// dispatched, this one included.
+	pub fn is_within_limit(&self) -> bool {
+		self.within_limit
+	}
+
+	/// Weigh `call`, or return `None` without weighing it when beyond the limit.
+	pub fn weigh<Call: GetDispatchInfo>(&self, call: &Call) -> Option<DispatchInfo> {
+		self.within_limit.then(|| call.get_dispatch_info())
+	}
+}
+
+/// Run `weigh_and_dispatch` one level deeper in the nesting of calls that weigh their inner call.
+///
+/// A dispatchable that calls [`GetDispatchInfo::get_dispatch_info`] on an inner call it is about
+/// to dispatch must do both inside `weigh_and_dispatch`, and weigh through
+/// [`NestedReweighing::weigh`]. The nesting is counted across all pallets for the whole dispatch,
+/// including calls decoded during it.
+///
+/// Beyond [`MAX_NESTED_REWEIGHING`] levels the inner call is dispatched without being weighed.
+/// When it then reports no actual weight, the dispatchable must report none either (see
+/// [`extract_known_actual_weight`]): the weight charged before dispatch stands, and only the
+/// refund is lost. Nesting never makes a call fail, so the outermost caller cannot make a call
+/// nested below it fail by wrapping it.
+pub fn with_nested_reweighing<R>(weigh_and_dispatch: impl FnOnce(NestedReweighing) -> R) -> R {
+	crate::dispatch_context::run_in_context(|| {
+		let within_limit = crate::dispatch_context::with_context::<ReweighingDepth, _>(|depth| {
+			let depth = depth.or_default();
+			depth.0 = depth.0.saturating_add(1);
+			depth.0 <= MAX_NESTED_REWEIGHING
+		});
+		// `run_in_context` always provides a context, so `within_limit` is `Some`.
+		let within_limit = within_limit == Some(true);
+
+		let result = weigh_and_dispatch(NestedReweighing { within_limit });
+
+		crate::dispatch_context::with_context::<ReweighingDepth, _>(|depth| {
+			let depth = depth.or_default();
+			depth.0 = depth.0.saturating_sub(1);
+		});
+		result
+	})
+}
+
+/// Extract the actual weight from a dispatch result, falling back to the weight in `info`.
+///
+/// Returns `None` when the result reports no actual weight and `info` is `None`, which is the
+/// case for a call that [`NestedReweighing::weigh`] did not weigh. The caller must then report no
+/// actual weight itself.
+pub fn extract_known_actual_weight(
+	result: &DispatchResultWithPostInfo,
+	info: Option<&DispatchInfo>,
+) -> Option<Weight> {
+	match info {
+		Some(info) => Some(extract_actual_weight(result, info)),
+		None => {
+			match result {
+				Ok(post_info) => post_info,
+				Err(err) => &err.post_info,
+			}
+			.actual_weight
+		},
+	}
+}
+
 /// Extract the actual weight from a dispatch result if any or fall back to the default weight.
 pub fn extract_actual_weight(result: &DispatchResultWithPostInfo, info: &DispatchInfo) -> Weight {
 	match result {

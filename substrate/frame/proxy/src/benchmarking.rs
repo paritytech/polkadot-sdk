@@ -108,6 +108,23 @@ mod benchmarks {
 		Ok(())
 	}
 
+	/// `z`: Length of the call.
+	#[benchmark]
+	fn hash_call(z: Linear<0, 100_000>) {
+		// A call of about `z` bytes that is as slow to encode as possible per byte: every byte is
+		// a separate empty key. A byte array such as a `remark` would only measure a memory copy.
+		let call: <T as Config>::RuntimeCall =
+			frame_system::Call::<T>::kill_storage { keys: vec![vec![]; z as usize] }.into();
+		let hashed;
+
+		#[block]
+		{
+			hashed = Proxy::<T>::hash_call(&call);
+		}
+
+		assert!(hashed.0 >= z);
+	}
+
 	#[benchmark]
 	fn proxy_announced(
 		a: Linear<0, { T::MaxPending::get() - 1 }>,

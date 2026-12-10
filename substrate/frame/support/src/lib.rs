@@ -36,7 +36,7 @@ extern crate self as frame_support;
 extern crate alloc;
 
 /// Maximum nesting level for extrinsics.
-pub const MAX_EXTRINSIC_DEPTH: u32 = 256;
+pub const MAX_EXTRINSIC_DEPTH: u32 = 64;
 
 /// Private exports that are being used by macros.
 ///

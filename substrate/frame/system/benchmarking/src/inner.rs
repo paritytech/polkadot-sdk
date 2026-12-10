@@ -49,6 +49,16 @@ pub trait Config: frame_system::Config {
 
 		System::<Self>::assert_last_event(want);
 	}
+
+	/// Wraps `calls` into a single call that holds all of them, such as `utility.batch`, for the
+	/// `extrinsic_length` benchmark of the system extensions.
+	///
+	/// Decoding is slowest per byte for a call made of many short calls. If `None`, the benchmark
+	/// measures the slowest call of the system pallet, a list of empty storage keys, which is
+	/// faster. A runtime that has a call holding a list of calls should implement this.
+	fn batch_call(_calls: Vec<Self::RuntimeCall>) -> Option<Self::RuntimeCall> {
+		None
+	}
 }
 
 #[benchmarks]

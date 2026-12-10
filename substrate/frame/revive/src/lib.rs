@@ -2560,7 +2560,8 @@ impl<T: Config> Pallet<T> {
 	/// transaction on an otherwise empty block:
 	/// - the revive call's total dispatch weight, including extension weight,
 	/// - the dispatch class base extrinsic weight,
-	/// - and the extrinsic-length proof-size charge.
+	/// - the extrinsic-length proof-size charge,
+	/// - and the weight booked for the length of the extrinsic.
 	pub fn eth_pre_dispatch_weight(transaction_encoded: Vec<u8>) -> Result<Weight, EthTransactError>
 	where
 		CallOf<T>: SetWeightLimit,
@@ -2582,7 +2583,7 @@ impl<T: Config> Pallet<T> {
 			.map_err(|err| EthTransactError::Message(format!("Invalid call: {err:?}")))?;
 		let info = T::FeeInfo::dispatch_info(&call_info.call);
 
-		Ok(frame_system::calculate_consumed_extrinsic_weight::<CallOf<T>>(
+		Ok(frame_system::extrinsic_pre_dispatch_weight::<T>(
 			&T::BlockWeights::get(),
 			&info,
 			call_info.encoded_len as usize,
