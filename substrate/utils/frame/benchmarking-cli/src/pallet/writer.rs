@@ -121,14 +121,20 @@ struct ComponentSlope {
 
 /// The proof size samples of one benchmark, as collected by [`process_storage_results`].
 ///
-/// The calculated proof size is the sum of the fitted `independent` contributions, plus the
-/// maximum of the fitted `recorded` ones. With `P` the recorded proof, `L` the `MaxEncodedLen`
-/// estimates and `H` the trie overhead of `Measured` prefixes, this results in `L` if all prefixes
-/// use `MaxEncodedLen`, in `P + H` if all use `Measured`, and in `P + H + L` for mixed modes.
+/// The calculated proof size is the sum of the fitted `independent` contributions and
+/// `layers_base`, plus the maximum of the fitted `recorded` ones. With `P` the recorded proof, `L`
+/// the `MaxEncodedLen` estimates and `H` the trie overhead of `Measured` prefixes, this results in
+/// `L` if all prefixes use `MaxEncodedLen`, in `P + H` if all use `Measured`, and in `P + H + L`
+/// for mixed modes. The trie overhead counts trie nodes shared by several reads once, see
+/// [`charge_accesses`].
 #[derive(Default, Debug)]
 pub(crate) struct ProofSizeSamples {
 	/// Per `MaxEncodedLen` storage prefix, its worst case proof size including trie overhead.
 	pub independent: HashMap<Vec<u8>, Vec<BenchmarkResult>>,
+	/// The constant part of the overhead of the additional trie layers, in bytes. The trie layers
+	/// above the read prefixes are shared by them; each prefix is charged its share per read
+	/// prefix in its own samples.
+	pub layers_base: u64,
 	/// Per storage prefix that relies on the recorded proof size (`Measured`, or `Ignored` for
 	/// some but not all keys), the samples in which it was accessed. Their proof size is the
 	/// recorded proof size plus the trie overhead of all such prefixes accessed in the sample.
@@ -144,10 +150,9 @@ pub(crate) struct ProofSizeSamples {
 	/// missing the measured values when they are larger than the bounded ones.
 	pub recorded: HashMap<Vec<u8>, Vec<BenchmarkResult>>,
 	/// The same samples as in `recorded`, but with only the trie overhead of the prefix itself.
-	/// This is the per-prefix result of the previous maximum-based accounting. Fits are not
-	/// monotonic in their samples, so the fit of `recorded` can be lower than this one, e.g. when
-	/// another prefix is only accessed for small components. Including both in the maximum keeps
-	/// the result at least as large as before.
+	/// Fits are not monotonic in their samples, so the fit of `recorded` can be lower than this
+	/// one, e.g. when another prefix is only accessed for small components. Including both in the
+	/// maximum keeps the result at least as large as the fit for each prefix alone.
 	pub recorded_own: HashMap<Vec<u8>, Vec<BenchmarkResult>>,
 }
 
@@ -427,6 +432,8 @@ fn get_benchmark_data(
 	for results in proof_samples.independent.values() {
 		calculated_proof_size.combine(fit(results)?, u128::saturating_add);
 	}
+	calculated_proof_size.base =
+		calculated_proof_size.base.saturating_add(proof_samples.layers_base.into());
 	// All samples in `recorded` and `recorded_own` describe the same recorded proof of the whole
 	// benchmark, only restricted to the samples that touch the respective prefix. Adding them up
 	// would count the recorded proof once per prefix, see
@@ -670,14 +677,12 @@ pub(crate) fn process_storage_results(
 	// item not accessed by every benchmark is legitimate, and truly unknown keys are already
 	// caught by `PalletCmd::check_pov_modes`.
 
+	// The storage accesses to charge, see `charge_accesses`.
+	let mut accesses = Vec::<Access>::new();
+
 	// We have to iterate in reverse order to catch the largest values for read/write since the
 	// components start low and then increase and only the first value is used.
-	for result in results.iter().rev() {
-		// The prefixes of this sample relying on the recorded proof size with their own trie
-		// overhead, and the total trie overhead of all of them.
-		let mut recorded_prefixes = Vec::<(Vec<u8>, u64)>::new();
-		let mut recorded_overhead = 0u64;
-
+	for (sample, result) in results.iter().enumerate().rev() {
 		for (key, reads, writes, whitelisted) in &result.keys {
 			// skip keys which are whitelisted
 			if *whitelisted {
@@ -719,24 +724,8 @@ pub(crate) fn process_storage_results(
 				panic!("The syntax currently does not allow to exclude single keys from a top-level `Ignored` pov-mode.");
 			}
 
-			let pov_overhead = u64::from(single_read_pov_overhead(
-				key_info.and_then(|i| i.max_values),
-				worst_case_map_values,
-			));
-			let reads_u64 = u64::from(*reads);
-			// The additional trie layer overhead, once for every prefix that is read.
-			let trie_layers_overhead =
-				if *reads > 0 { 15 * 33 * u64::from(additional_trie_layers) } else { 0 };
 			let mode_key = (override_pov_mode, max_size, default_pov_mode);
-			// The overhead this prefix adds to the recorded proof size, if it relies on it.
-			let mut relies_on_recorded = |overhead: u64| {
-				match recorded_prefixes.iter_mut().find(|(p, _)| *p == prefix) {
-					Some((_, own)) => *own = own.saturating_add(overhead),
-					None => recorded_prefixes.push((prefix.clone(), overhead)),
-				}
-				recorded_overhead = recorded_overhead.saturating_add(overhead);
-			};
-			let (used_pov_mode, mel_proof_size) = match mode_key {
+			let (used_pov_mode, charge) = match mode_key {
 				// All is ignored by default and no override:
 				(None, _, PovEstimationMode::Ignored)  => (PovEstimationMode::Ignored, None),
 				// Some is ignored by override, maybe all:
@@ -744,44 +733,34 @@ pub(crate) fn process_storage_results(
 					// The key adds no estimate of its own. If it is applied to all keys, then the
 					// result is zero. Otherwise the recorded proof size, which contains the
 					// measured size of this key, is still counted, with the additional trie layers.
-					if !is_all_ignored {
-						relies_on_recorded(trie_layers_overhead);
-					}
-					(PovEstimationMode::Ignored, None)
+					let charge = (!is_all_ignored).then_some(Charge::PartiallyIgnored);
+					(PovEstimationMode::Ignored, charge)
 				},
 				(Some(PovEstimationMode::Measured), _, _)|
 				(None, _, PovEstimationMode::Measured) |
 				// Use best effort in this case since failing would be really annoying.
 				(None, None, PovEstimationMode::MaxEncodedLen) => {
-					// We add the overhead for a single read each time. In a more advanced version
-					// we could take node re-using into account and over-estimate a bit less.
-					let overhead = pov_overhead.saturating_mul(reads_u64);
-					relies_on_recorded(overhead.saturating_add(trie_layers_overhead));
-					(PovEstimationMode::Measured, None)
+					(PovEstimationMode::Measured, Some(Charge::Measured))
 				},
 				(Some(PovEstimationMode::MaxEncodedLen), Some(max_size), _) |
 				(None, Some(max_size), PovEstimationMode::MaxEncodedLen) => {
-					let worst_case = pov_overhead.saturating_add(u64::from(max_size));
-					(PovEstimationMode::MaxEncodedLen, Some(worst_case.saturating_mul(reads_u64)))
+					(PovEstimationMode::MaxEncodedLen, Some(Charge::MaxEncodedLen(max_size)))
 				},
 				(Some(PovEstimationMode::MaxEncodedLen), None, _) => {
 					panic!("Key does not have MEL bound but MEL PoV estimation mode was specified {:?}", &key);
 				},
 			};
-			if let Some(proof_size) = mel_proof_size {
-				let proof_size = capped_proof_size(
-					proof_size.saturating_add(trie_layers_overhead),
-					|| format!("`0x{}`", HexDisplay::from(&prefix)),
-					&mut capped,
-					&mut comments,
-				);
-				proof_samples.independent.entry(prefix.clone()).or_default().push(
-					BenchmarkResult {
-						components: result.components.clone(),
-						proof_size,
-						..Default::default()
-					},
-				);
+			if let Some(charge) = charge {
+				accesses.push(Access {
+					sample,
+					prefix: prefix.clone(),
+					reads: *reads,
+					depth: easy_log_16(
+						key_info.and_then(|i| i.max_values).unwrap_or(worst_case_map_values),
+					),
+					known: key_info.is_some(),
+					charge,
+				});
 			}
 
 			match (is_key_identified, is_prefix_identified) {
@@ -865,26 +844,215 @@ pub(crate) fn process_storage_results(
 				}
 			}
 		}
+	}
 
-		let mut with_overhead = |overhead: u64| BenchmarkResult {
-			components: result.components.clone(),
-			proof_size: capped_proof_size(
+	charge_accesses(
+		proof_samples,
+		results,
+		&accesses,
+		additional_trie_layers,
+		&mut capped,
+		&mut comments,
+	);
+
+	comments
+}
+
+/// How a storage prefix accessed in a benchmark sample is charged.
+enum Charge {
+	/// Its worst case value size, the given `MaxEncodedLen`, per read, plus its trie overhead.
+	MaxEncodedLen(u32),
+	/// Its trie overhead, on top of the recorded proof size.
+	Measured,
+	/// Nothing of its own, but the recorded proof size, which contains its measured size, counts.
+	PartiallyIgnored,
+}
+
+/// A storage prefix accessed in a benchmark sample.
+struct Access {
+	/// The index of the sample.
+	sample: usize,
+	prefix: Vec<u8>,
+	/// The number of distinct keys read.
+	reads: u32,
+	/// The assumed number of trie levels below the prefix, see [`easy_log_16`].
+	depth: u32,
+	/// Whether the prefix is a known storage item. Unknown prefixes include keys of child tries,
+	/// which the benchmarks report alongside the main trie keys, grouped by their first 32 bytes.
+	known: bool,
+	charge: Charge,
+}
+
+/// Fills `proof_samples` with the proof size samples of `accesses`, see [`ProofSizeSamples`].
+///
+/// The trie overhead is charged with lines bounding [`trie_proof_hashes`], see
+/// [`shared_reads_line`]: per known prefix for its reads, selected by its largest number of reads
+/// across all samples, and for the additional trie layers above the read prefixes, selected by the
+/// largest number of read prefixes in a sample. Using the same line in all samples of a prefix
+/// keeps its overhead linear in its reads, so that fitting it does not under-estimate. The overhead
+/// stays in the samples of its prefix, so that a prefix accessed only in some samples is not
+/// smoothed away by fitting over all samples. Unknown prefixes are charged per read, with their own
+/// additional trie layers, as their keys need not share any trie nodes.
+fn charge_accesses(
+	proof_samples: &mut ProofSizeSamples,
+	results: &[BenchmarkResult],
+	accesses: &[Access],
+	additional_trie_layers: u8,
+	capped: &mut HashSet<String>,
+	comments: &mut Vec<String>,
+) {
+	let mut max_reads = HashMap::<&[u8], u64>::new();
+	let mut by_sample = vec![Vec::<&Access>::new(); results.len()];
+	for access in accesses {
+		let max = max_reads.entry(access.prefix.as_slice()).or_default();
+		*max = (*max).max(access.reads.into());
+		by_sample[access.sample].push(access);
+	}
+	let max_read_prefixes = by_sample
+		.iter()
+		.map(|accesses| accesses.iter().filter(|a| a.known && a.reads > 0).count() as u64)
+		.max()
+		.unwrap_or(0);
+
+	// The additional trie layers above `p` read prefixes are bounded by `base + slope * p`. The
+	// base is charged once, and the slope in the samples of every known prefix which is read in
+	// any sample, so that a prefix accessed only in some samples keeps its share there.
+	let layers = u32::from(additional_trie_layers);
+	let (layers_base, layers_slope) = shared_reads_line(max_read_prefixes, layers);
+	proof_samples.layers_base = HASH_BYTES.saturating_mul(layers_base);
+
+	// The trie overhead of an access in bytes, including its share of the additional trie layers.
+	let overhead = |access: &Access| -> u64 {
+		let reads = u64::from(access.reads);
+		if !access.known {
+			let own_layers = if reads > 0 { 15 * u64::from(layers) } else { 0 };
+			let hashes =
+				(15 * u64::from(access.depth)).saturating_mul(reads).saturating_add(own_layers);
+			return HASH_BYTES.saturating_mul(hashes);
+		}
+		// The prefix is charged in all its samples if it is read in any, so that the same lines
+		// apply to all of them.
+		let max = max_reads[access.prefix.as_slice()];
+		if max == 0 {
+			return 0;
+		}
+		let (base, slope) = match access.charge {
+			Charge::PartiallyIgnored => (0, 0),
+			Charge::MaxEncodedLen(_) | Charge::Measured => shared_reads_line(max, access.depth),
+		};
+		let hashes = base.saturating_add(slope.saturating_mul(reads)).saturating_add(layers_slope);
+		HASH_BYTES.saturating_mul(hashes)
+	};
+
+	for (result, accesses) in results.iter().zip(&by_sample) {
+		// The prefixes of this sample relying on the recorded proof size with their own trie
+		// overhead, and the total trie overhead of all of them.
+		let mut recorded_prefixes = Vec::<(&[u8], u64)>::new();
+		let mut recorded_overhead = 0u64;
+
+		for access in accesses {
+			if let Charge::MaxEncodedLen(max_size) = access.charge {
+				let size = u64::from(max_size)
+					.saturating_mul(access.reads.into())
+					.saturating_add(overhead(access));
+				let proof_size = capped_proof_size(
+					size,
+					|| format!("`0x{}`", HexDisplay::from(&access.prefix)),
+					capped,
+					comments,
+				);
+				proof_samples
+					.independent
+					.entry(access.prefix.clone())
+					.or_default()
+					.push(proof_size_sample(result, proof_size));
+				continue;
+			}
+			let overhead = overhead(access);
+			match recorded_prefixes.iter_mut().find(|(p, _)| *p == access.prefix.as_slice()) {
+				Some((_, own)) => *own = own.saturating_add(overhead),
+				None => recorded_prefixes.push((&access.prefix, overhead)),
+			}
+			recorded_overhead = recorded_overhead.saturating_add(overhead);
+		}
+
+		let mut with_overhead = |overhead: u64| {
+			let proof_size = capped_proof_size(
 				u64::from(result.proof_size).saturating_add(overhead),
 				|| "the recorded proof".into(),
-				&mut capped,
-				&mut comments,
-			),
-			..Default::default()
+				capped,
+				comments,
+			);
+			proof_size_sample(result, proof_size)
 		};
 		for (prefix, own_overhead) in recorded_prefixes {
 			let sample = with_overhead(recorded_overhead);
-			proof_samples.recorded.entry(prefix.clone()).or_default().push(sample);
+			proof_samples.recorded.entry(prefix.to_vec()).or_default().push(sample);
 			let sample = with_overhead(own_overhead);
-			proof_samples.recorded_own.entry(prefix).or_default().push(sample);
+			proof_samples.recorded_own.entry(prefix.to_vec()).or_default().push(sample);
 		}
 	}
+}
 
-	comments
+/// A sample with the components of `result` and the given proof size.
+fn proof_size_sample(result: &BenchmarkResult, proof_size: u32) -> BenchmarkResult {
+	BenchmarkResult { components: result.components.clone(), proof_size, ..Default::default() }
+}
+
+/// The bytes of a child hash in a compact proof: the hash and its compact length prefix.
+const HASH_BYTES: u64 = 33;
+
+/// The largest constant term, in child hashes, of the line chosen by [`shared_reads_line`].
+///
+/// A larger constant allows a smaller slope, see [`shared_reads_line`]. The constant is charged
+/// whenever the prefix is read, so it is limited to keep the over-estimation of calls charged for
+/// few reads small: 256 hashes are 8448 bytes, the cost of about 3.4 reads from a map of `16^5`
+/// entries.
+const MAX_SHARED_READS_BASE: u64 = 256;
+
+/// The number of child hashes needed to prove `k` distinct keys of a trie with `depth` levels of
+/// full branch nodes.
+///
+/// Level `i` holds at most `n_i = min(16^i, k)` of the visited branch nodes. Each of them includes
+/// the hashes of its 16 children, except for the visited children, whose hashes are recomputed from
+/// the proof. This gives `Σ_{i < depth} (16 n_i - n_{i+1})`, with `n_0 = 1` and `n_depth = k`. For
+/// a single key, this is `15 * depth`.
+fn trie_proof_hashes(k: u64, depth: u32) -> u64 {
+	if k == 0 {
+		return 0;
+	}
+	let nodes = |level: u32| if level == depth { k } else { 16u64.saturating_pow(level).min(k) };
+	(0..depth)
+		.map(|level| (16 * nodes(level)).saturating_sub(nodes(level + 1)))
+		.fold(0, u64::saturating_add)
+}
+
+/// A line `(base, slope)`, in child hashes, with `base + slope * k >= trie_proof_hashes(k, depth)`
+/// for all `k >= 1`.
+///
+/// [`trie_proof_hashes`] is concave and piecewise linear in `k`, with a segment between each two
+/// consecutive powers of 16. So each segment, extended to a line, bounds it for all `k`. Segment
+/// `j` is `16^(j+1) + (15 (depth - 1 - j) - 1) k`; the first one is exact for a single key. The
+/// last segment decreases, so instead of it the maximum `15 * 16^(depth - 1)` of the bound, at
+/// `16^(depth - 1)` keys, is used as a constant line. Of these lines with a base of at most
+/// [`MAX_SHARED_READS_BASE`], this returns the one lowest at `max_k`.
+fn shared_reads_line(max_k: u64, depth: u32) -> (u64, u64) {
+	if max_k == 0 || depth == 0 {
+		return (0, 0);
+	}
+	let segments = (0..depth.saturating_sub(1))
+		.map(|j| (16u64.saturating_pow(j + 1), u64::from(15 * (depth - 1 - j) - 1)));
+	let maximum = (15u64.saturating_mul(16u64.saturating_pow(depth - 1)), 0);
+	let line = segments
+		.chain(core::iter::once(maximum))
+		.filter(|(base, _)| *base <= MAX_SHARED_READS_BASE)
+		.min_by_key(|(base, slope)| (base.saturating_add(slope.saturating_mul(max_k)), *base))
+		.unwrap_or(maximum);
+	debug_assert!(
+		line.0.saturating_add(line.1.saturating_mul(max_k)) >= trie_proof_hashes(max_k, depth),
+		"the line bounds the trie proof at `max_k`; qed"
+	);
+	line
 }
 
 /// The PoV overhead when reading a key the first time out of a map with `max_values` entries.
@@ -1177,9 +1345,10 @@ mod test {
 		let base = result.base_calculated_proof_size;
 		assert_eq!(result.component_calculated_proof_size.len(), 1, "There is a slope");
 		let slope = result.component_calculated_proof_size[0].clone().slope;
-		assert_eq!(base, 0);
-		// It's a map with 5 layers overhead:
-		assert_eq!(slope, (1 << 22) + 15 * 33 * 5);
+		// It's a map with 5 trie levels, read up to 4 times. The shared trie overhead is bounded by
+		// `16 + 59 * reads` hashes of 33 bytes, also charged where it is not read.
+		assert_eq!(base, 33 * 16);
+		assert_eq!(slope, (1 << 22) + 33 * 59);
 	}
 
 	#[test]
@@ -1289,9 +1458,10 @@ mod test {
 		let base = result.base_calculated_proof_size;
 		assert_eq!(result.component_calculated_proof_size.len(), 1, "There is a slope");
 		let slope = result.component_calculated_proof_size[0].clone().slope;
-		assert_eq!(base, 0);
-		// It's a map with 5 layers overhead:
-		assert_eq!(slope, 1024 + 15 * 33 * 5);
+		// The recorded proof plus the shared trie overhead of a map with 5 trie levels, read up to
+		// 4 times: `16 + 59 * reads` hashes of 33 bytes.
+		assert_eq!(base, 33 * 16);
+		assert_eq!(slope, 1024 + 33 * 59);
 	}
 
 	#[test]
@@ -1562,7 +1732,8 @@ mod test {
 			assert_eq!(proof(&data), expect(17238, &[]), "{analysis:?}");
 			assert_eq!(17238, 4096 + 8192 + 2 * OV_DEFAULT);
 
-			// `1 + s` reads from each prefix: the slopes add up as well.
+			// `1 + s` reads from each prefix: the slopes add up as well. Further reads from the
+			// same map share trie nodes and cost `59` instead of `75` hashes of 33 bytes each.
 			let data = analyze(
 				sweep(|v| (0, vec![(b"small", 1 + v), (b"large", 1 + v)])),
 				&storage_info,
@@ -1571,12 +1742,17 @@ mod test {
 				analysis,
 				0,
 			);
-			assert_eq!(proof(&data), expect(17238, &[("s", 17238)]), "{analysis:?}");
+			assert_eq!(
+				proof(&data),
+				expect(17238, &[("s", 4096 + 8192 + 2 * 33 * 59)]),
+				"{analysis:?}"
+			);
 		}
 	}
 
 	/// Five `Measured` prefixes count the recorded proof size once, including its slope, plus the
-	/// trie overhead of every prefix. Adding up the per-prefix results of the previous
+	/// trie overhead of every prefix. The single trie node of a map with 16 values covers all of
+	/// its reads. Adding up the per-prefix results of the previous
 	/// implementation would count the recorded proof five times, see
 	/// <https://github.com/paritytech/substrate/issues/13765>.
 	#[test]
@@ -1593,11 +1769,7 @@ mod test {
 				analysis,
 				0,
 			);
-			assert_eq!(
-				proof(&data),
-				expect(1000 + 5 * OV16, &[("s", 500 + 5 * OV16)]),
-				"{analysis:?}"
-			);
+			assert_eq!(proof(&data), expect(1000 + 5 * OV16, &[("s", 500)]), "{analysis:?}");
 		}
 	}
 
@@ -1627,10 +1799,11 @@ mod test {
 				analysis,
 				0,
 			);
-			// P = 100_000 + 10_000 * s, H = 2 * OV16, L = (OV16 + 100) + (OV16 + 200) * s.
+			// P = 100_000 + 10_000 * s, H = 2 * OV16, L = (OV16 + 100) + (OV16 + 200 * s): the
+			// single trie node of `b` is charged once for all its reads.
 			assert_eq!(
 				proof(&data),
-				expect(100_000 + 2 * OV16 + OV16 + 100, &[("s", 10_000 + OV16 + 200)]),
+				expect(100_000 + 2 * OV16 + OV16 + 100 + OV16, &[("s", 10_000 + 200)]),
 				"{analysis:?}"
 			);
 		}
@@ -1638,11 +1811,12 @@ mod test {
 
 	/// A single `Measured` prefix is fitted together with the recorded proof, as before this
 	/// accounting: fitting `P` and `H` separately and adding them can be lower, since the median
-	/// and IQR based analyses are not additive.
+	/// and IQR based analyses are not additive. `H` includes the prefix's share of the additional
+	/// trie layers.
 	#[test]
 	fn pov_accounting_single_measured_prefix_is_fitted_with_recorded_proof() {
 		use accounting::*;
-		let storage_info = [info(b"measured", Some(16), None)];
+		let storage_info = [info(b"measured", None, None)];
 		let reads = [0, 0, 0, 2, 2];
 		let recorded = [1000, 1000, 1000, 1000, 2000];
 		for analysis in &ALL_ANALYSES {
@@ -1654,11 +1828,13 @@ mod test {
 				analysis,
 				2,
 			);
-			// The joint fit of `P + H`, with `H` the read overhead plus two trie layers.
+			// The joint fit of `P + H`, with `H` the shared trie overhead of up to 2 reads from a
+			// map with 5 trie levels, `16 + 59 * reads` hashes, plus the prefix's share of 2
+			// additional trie layers, 14 hashes, charged in all samples. The layers' constant of 16
+			// hashes is added once.
 			let joint = sweep(|v| {
 				let r = reads[v as usize];
-				let layers = if r > 0 { 2 * 15 * 33 } else { 0 };
-				(recorded[v as usize] + r * OV16 as u32 + layers, vec![])
+				(recorded[v as usize] + 33 * (16 + 59 * r + 14), vec![])
 			});
 			let analysis_fn = match analysis {
 				AnalysisChoice::MinSquares => Analysis::min_squares_iqr,
@@ -1668,15 +1844,54 @@ mod test {
 			let fit = analysis_fn(&joint, BenchmarkSelector::ProofSize).unwrap();
 			let slopes =
 				fit.slopes.iter().filter(|s| **s != 0).map(|s| ("s", *s)).collect::<Vec<_>>();
-			assert_eq!(proof(&data), expect(fit.base, &slopes), "{analysis:?}");
+			assert_eq!(proof(&data), expect(fit.base + 33 * 16, &slopes), "{analysis:?}");
 		}
 	}
 
-	/// The result is never below the maximum-based accounting before: the fit of the recorded
-	/// proof plus the overhead of all `Measured` prefixes can be lower than the previous per-prefix
-	/// fit, since fits are not monotonic in their samples.
+	/// The additional trie layers of a prefix read only in some samples are not smoothed away by
+	/// fitting over all samples.
 	#[test]
-	fn pov_accounting_never_below_previous_maximum() {
+	fn pov_accounting_additional_trie_layers_of_conditional_prefix() {
+		use accounting::*;
+		let storage_info =
+			[info(b"always", Some(16), Some(10)), info(b"rare", Some(16), Some(100))];
+		for analysis in &ALL_ANALYSES {
+			let only_rare = analyze(
+				sweep(|v| (0, if v == 4 { vec![(b"rare", 1)] } else { vec![] })),
+				&storage_info,
+				&[],
+				PovEstimationMode::MaxEncodedLen,
+				analysis,
+				2,
+			);
+			// At `s = 4`: 100 + OV16 and 2 layers for 1 prefix, `16 + 14` hashes.
+			assert_eq!(proof(&only_rare), expect(100 + OV16 + 33 * 30, &[]), "{analysis:?}");
+
+			let with_always = analyze(
+				sweep(|v| {
+					let mut keys: Vec<(&'static [u8], u32)> = vec![(b"always", 1)];
+					if v == 4 {
+						keys.push((b"rare", 1));
+					}
+					(0, keys)
+				}),
+				&storage_info,
+				&[],
+				PovEstimationMode::MaxEncodedLen,
+				analysis,
+				2,
+			);
+			// At `s = 4`: both estimates and 2 layers for 2 prefixes, `16 + 14 * 2` hashes.
+			let expected = (10 + OV16) + (100 + OV16) + 33 * (16 + 14 * 2);
+			assert_eq!(proof(&with_always), expect(expected, &[]), "{analysis:?}");
+		}
+	}
+
+	/// The recorded proof is fitted with the overhead of each prefix alone too: the fit of the
+	/// recorded proof plus the overhead of all `Measured` prefixes can be lower than the fit with
+	/// the overhead of one prefix, since fits are not monotonic in their samples.
+	#[test]
+	fn pov_accounting_recorded_proof_includes_per_prefix_fits() {
 		use accounting::*;
 		let storage_info = [info(b"a", Some(16), None), info(b"b", Some(16), None)];
 		// Recorded proof sizes over `s` in `0..5` and the values of `s` touching `a` and `b`.
@@ -1790,7 +2005,8 @@ mod test {
 		}
 	}
 
-	/// A prefix observed only at the component maximum is a constant cost.
+	/// A prefix observed only at the component maximum is a constant cost. The single trie node of
+	/// a map with 16 values is charged once for all its reads, also where it is not read.
 	#[test]
 	fn pov_accounting_prefix_observed_once() {
 		use accounting::*;
@@ -1808,11 +2024,12 @@ mod test {
 				analysis,
 				0,
 			);
-			assert_eq!(proof(&data), expect(OV16 + 1000, &[("s", OV16 + 100)]), "{analysis:?}");
+			assert_eq!(proof(&data), expect(OV16 + 1000 + OV16, &[("s", 100)]), "{analysis:?}");
 		}
 	}
 
-	/// The slopes of several prefixes add up per component, with multiple components.
+	/// The slopes of several prefixes add up per component, with multiple components. Each map of
+	/// 16 values has a single trie node, charged once.
 	#[test]
 	fn pov_accounting_multiple_components() {
 		use accounting::*;
@@ -1832,7 +2049,7 @@ mod test {
 			);
 			assert_eq!(
 				proof(&data),
-				expect(0, &[("m", OV16 + 200), ("n", OV16 + 100 + OV16 + 50)]),
+				expect(3 * OV16, &[("m", 200), ("n", 100 + 50)]),
 				"{analysis:?}"
 			);
 			assert!(data.components.iter().all(|c| c.is_used));
@@ -1841,12 +2058,12 @@ mod test {
 
 	/// `reads` counts the distinct keys read per prefix. The benchmarking backend already counts
 	/// repeated reads of the same key once (see `get_read_and_written_keys` in `sc-client-db`), so
-	/// here one read is charged once and three distinct keys thrice, for both modes. The recorded
-	/// proof is still counted once.
+	/// here one read is charged once and three distinct keys thrice, for both modes, sharing trie
+	/// nodes. The recorded proof is still counted once.
 	#[test]
 	fn pov_accounting_distinct_keys_in_one_prefix() {
 		use accounting::*;
-		let storage_info = [info(b"mel", Some(16), Some(100)), info(b"measured", Some(16), None)];
+		let storage_info = [info(b"mel", None, Some(100)), info(b"measured", None, None)];
 		for (reads, analysis) in
 			[1, 3].into_iter().flat_map(|r| ALL_ANALYSES.iter().map(move |a| (r, a)))
 		{
@@ -1858,12 +2075,17 @@ mod test {
 				analysis,
 				0,
 			);
+			// Each map has 5 trie levels: `16 + 59 * reads` hashes, `75` for a single read.
 			let reads = reads as u128;
+			let overhead = 33 * (16 + 59 * reads);
 			assert_eq!(
 				proof(&data),
-				expect(reads * (OV16 + 100) + 700 + reads * OV16, &[]),
+				expect(reads * 100 + overhead + 700 + overhead, &[]),
 				"{analysis:?}"
 			);
+			if reads == 1 {
+				assert_eq!(overhead, OV_DEFAULT);
+			}
 		}
 	}
 
@@ -1941,7 +2163,7 @@ mod test {
 	}
 
 	/// A prefix ignored by override adds no estimate of its own, but as before the recorded proof,
-	/// which contains its measured size, still counts, with the additional trie layers.
+	/// which contains its measured size, still counts, and so do the additional trie layers.
 	#[test]
 	fn pov_accounting_partially_ignored() {
 		use accounting::*;
@@ -1955,8 +2177,9 @@ mod test {
 				analysis,
 				1,
 			);
-			// P, the `mel` estimate with one layer, and one layer for `ignored`.
-			let expected = expect(500 + (OV16 + 100 + OV16) + OV16, &[("s", 50)]);
+			// P, the `mel` estimate, and one additional layer, a single node shared by both
+			// prefixes.
+			let expected = expect(500 + (OV16 + 100) + OV16, &[("s", 50)]);
 			assert_eq!(proof(&data), expected, "{analysis:?}");
 		}
 	}
@@ -1983,10 +2206,10 @@ mod test {
 		}
 	}
 
-	/// Additional trie layers are added once per prefix that is read, independent of the number
-	/// of reads, and not for prefixes that are only written.
+	/// Additional trie layers are shared by the prefixes read in a sample, independent of their
+	/// number of reads, and not charged for prefixes that are only written.
 	#[test]
-	fn pov_accounting_additional_trie_layers_per_read_prefix() {
+	fn pov_accounting_additional_trie_layers_shared_by_read_prefixes() {
 		use accounting::*;
 		let storage_info = [
 			info(b"a", Some(16), Some(100)),
@@ -2011,21 +2234,19 @@ mod test {
 				analysis,
 				3,
 			);
-			assert_eq!(
-				proof(&without),
-				expect(2 * (OV16 + 100), &[("s", OV16 + 100)]),
-				"{analysis:?}"
-			);
+			assert_eq!(proof(&without), expect(2 * (OV16 + 100), &[("s", 100)]), "{analysis:?}");
+			// 3 layers above 2 read prefixes: at most `16 + 29 * 2` hashes, instead of
+			// `2 * 3 * 15` for two independent paths.
 			assert_eq!(
 				proof(&with),
-				expect(2 * (OV16 + 100) + 2 * 3 * 15 * 33, &[("s", OV16 + 100)]),
+				expect(2 * (OV16 + 100) + 33 * (16 + 29 * 2), &[("s", 100)]),
 				"{analysis:?}"
 			);
 		}
 	}
 
 	/// Estimates that do not fit into a `u32` are capped instead of overflowing, and the capped
-	/// contributions of several prefixes still add up.
+	/// contributions of several prefixes still add up, with the additional trie layers on top.
 	#[test]
 	fn pov_accounting_arithmetic_boundaries() {
 		use accounting::*;
@@ -2040,7 +2261,9 @@ mod test {
 				analysis,
 				u8::MAX,
 			);
-			assert_eq!(proof(&data), expect(2 * u32::MAX as u128, &[]), "{analysis:?}");
+			// 255 layers above 2 prefixes: `16 + (15 * 254 - 1) * 2` hashes. Each prefix's share is
+			// part of its capped estimate, the constant is added once.
+			assert_eq!(proof(&data), expect(2 * u32::MAX as u128 + 33 * 16, &[]), "{analysis:?}");
 			assert!(data.comments.iter().any(|c| c.contains("was capped")));
 		}
 	}
@@ -2094,6 +2317,109 @@ mod test {
 		}
 	}
 
+	/// The number of child hashes needed to prove `k` keys, for known values.
+	#[test]
+	fn trie_proof_hashes_works() {
+		// A single read is the previous per-read overhead of 15 hashes per trie level.
+		for depth in 0..=8 {
+			assert_eq!(trie_proof_hashes(1, depth), u64::from(15 * depth));
+		}
+		assert_eq!(trie_proof_hashes(0, 5), 0);
+		// Reads share the upper nodes: 134 hashes for 2 keys and 18944 for 512 keys, against 150
+		// and 38400 for independent reads. Proofs of random keys in real tries with `2^20` entries
+		// stayed within these bounds.
+		assert_eq!(trie_proof_hashes(2, 5), 134);
+		assert_eq!(trie_proof_hashes(512, 5), 18944);
+		assert_eq!(trie_proof_hashes(1000, 5), 33096);
+		// All 16 children of a single node are visited: nothing to include.
+		assert_eq!(trie_proof_hashes(16, 1), 0);
+	}
+
+	/// The lines bound the proof for any number of reads, are exact for a single read and never
+	/// exceed the previous per-read overhead at the largest number of reads.
+	#[test]
+	fn shared_reads_line_works() {
+		assert_eq!(shared_reads_line(0, 5), (0, 0));
+		assert_eq!(shared_reads_line(7, 0), (0, 0));
+		assert_eq!(shared_reads_line(1, 5), (16, 59));
+		assert_eq!(shared_reads_line(16, 5), (16, 59));
+		assert_eq!(shared_reads_line(17, 5), (256, 44));
+		// The constant is limited, so `4096 + 29 * k` is not used.
+		assert_eq!(shared_reads_line(1000, 5), (256, 44));
+		// A single node: its 15 hashes cover any number of reads.
+		assert_eq!(shared_reads_line(1, 1), (15, 0));
+		assert_eq!(shared_reads_line(9, 1), (15, 0));
+		// Two levels: at most 240 hashes, however many keys.
+		assert_eq!(shared_reads_line(2, 2), (16, 14));
+		assert_eq!(shared_reads_line(17, 2), (240, 0));
+
+		for depth in 1..=5u32 {
+			for max_k in [1u64, 2, 15, 16, 17, 100, 255, 256, 257, 1000, 4096, 5000] {
+				let (base, slope) = shared_reads_line(max_k, depth);
+				assert!(base <= MAX_SHARED_READS_BASE);
+				let line = |k: u64| base + slope * k;
+				assert!(line(max_k) <= u64::from(15 * depth) * max_k, "{depth} {max_k}");
+				let keys = 16u64.pow(depth).min(5000);
+				for k in 1..=keys {
+					assert!(line(k) >= trie_proof_hashes(k, depth), "{depth} {max_k} {k}");
+				}
+			}
+			assert_eq!(
+				shared_reads_line(1, depth).0 + shared_reads_line(1, depth).1,
+				15 * depth as u64
+			);
+		}
+	}
+
+	/// Many reads from a large map share trie nodes. The overhead is charged with the lowest line
+	/// for the largest number of reads, also in the samples with fewer reads.
+	#[test]
+	fn pov_accounting_bulk_reads_share_trie_nodes() {
+		use accounting::*;
+		let storage_info = [info(b"bulk", None, Some(100))];
+		for analysis in &ALL_ANALYSES {
+			let data = analyze(
+				sweep(|v| (0, vec![(b"bulk", 128 * v)])),
+				&storage_info,
+				&[],
+				PovEstimationMode::MaxEncodedLen,
+				analysis,
+				0,
+			);
+			// Up to 512 reads from a map with 5 trie levels: `256 + 44 * reads` hashes, against
+			// `75 * reads` independently.
+			assert_eq!(
+				proof(&data),
+				expect(33 * 256, &[("s", 128 * (100 + 33 * 44))]),
+				"{analysis:?}"
+			);
+		}
+	}
+
+	/// Keys of unknown prefixes, such as child trie keys, are charged per read with their own
+	/// additional trie layers, while known prefixes share them.
+	#[test]
+	fn pov_accounting_unknown_prefixes_share_nothing() {
+		use accounting::*;
+		let storage_info = [info(b"a", Some(16), Some(100)), info(b"b", Some(16), Some(100))];
+		for analysis in &ALL_ANALYSES {
+			let data = analyze(
+				sweep(|_| (1000, vec![(b"a", 1), (b"b", 1), (b"unknown1", 3), (b"unknown2", 1)])),
+				&storage_info,
+				&[],
+				PovEstimationMode::MaxEncodedLen,
+				analysis,
+				2,
+			);
+			// `a`, `b`: OV16 + 100 each, sharing `16 + 14 * 2` hashes of additional trie layers.
+			// The unknown prefixes rely on the recorded proof, with `OV_DEFAULT` per read and
+			// `2 * 15` hashes of additional trie layers each.
+			let known = 2 * (OV16 + 100) + 33 * (16 + 14 * 2);
+			let unknown = 4 * OV_DEFAULT + 2 * 33 * 2 * 15;
+			assert_eq!(proof(&data), expect(known + 1000 + unknown, &[]), "{analysis:?}");
+		}
+	}
+
 	#[test]
 	fn map_results_works() {
 		let mapped_results = map_results(
@@ -2137,12 +2463,13 @@ mod test {
 			.unwrap()[0];
 		assert_eq!(bounded_pallet_benchmark.name, "bounded_benchmark");
 		check_data(bounded_pallet_benchmark, "d", 4, 6);
-		// (5 * 15 * 33 + 32) * 4 = 10028
-		assert_eq!(bounded_pallet_benchmark.base_calculated_proof_size, 10028);
-		// (5 * 15 * 33 + 32) * 6 = 15042
+		// `4 + 6 * d` reads, up to 28, of 32 bytes from a map with 5 trie levels. For 28 reads, the
+		// lowest line bounding the shared trie overhead is `256 + 44 * reads` hashes of 33 bytes:
+		// 33 * 256 + (32 + 33 * 44) * 4 = 14384, and (32 + 33 * 44) * 6 = 8904.
+		assert_eq!(bounded_pallet_benchmark.base_calculated_proof_size, 14384);
 		assert_eq!(
 			bounded_pallet_benchmark.component_calculated_proof_size,
-			vec![ComponentSlope { name: "d".into(), slope: 15042, error: 0 }]
+			vec![ComponentSlope { name: "d".into(), slope: 8904, error: 0 }]
 		);
 	}
 

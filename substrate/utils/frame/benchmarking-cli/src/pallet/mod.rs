@@ -259,9 +259,10 @@ pub struct PalletCmd {
 	///
 	/// This should be set to `log16(n)` where `n` is the number of top-level storage items in the
 	/// runtime, eg. `StorageMap`s and `StorageValue`s. A value of 2 to 3 is usually sufficient.
-	/// Each layer will result in an additional 495 bytes PoV per distinct top-level access.
-	/// Therefore multiple `StorageMap` accesses only suffer from this increase once. The exact
-	/// number of storage items depends on the runtime and the deployed pallets.
+	/// Each layer will result in an additional 495 bytes PoV for a single distinct top-level
+	/// access. Accesses to several storage items share the trie nodes of these layers, which are
+	/// counted once. Therefore multiple `StorageMap` accesses only suffer from this increase once.
+	/// The exact number of storage items depends on the runtime and the deployed pallets.
 	#[clap(long, default_value = "2")]
 	pub additional_trie_layers: u8,
 
