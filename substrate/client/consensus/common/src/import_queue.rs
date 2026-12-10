@@ -41,7 +41,7 @@ use sp_runtime::{
 
 use crate::{
 	block_import::{
-		BlockCheckParams, BlockImport, BlockImportParams, ImportResult, ImportedAux, ImportedState,
+		BlockCheckParams, BlockImport, BlockImportParams, ImportResult, ImportedAux,
 		JustificationImport, StateAction,
 	},
 	metrics::Metrics,
@@ -89,8 +89,9 @@ pub struct IncomingBlock<B: BlockT> {
 	pub skip_execution: bool,
 	/// Re-validate existing block.
 	pub import_existing: bool,
-	/// Do not compute new state, but rather set it to the given set.
-	pub state: Option<ImportedState<B>>,
+	/// Do not compute a new state: state sync already wrote it, the import only checks that it is
+	/// complete.
+	pub state_synced: bool,
 }
 
 /// Verify a justification of a block
@@ -352,7 +353,7 @@ pub(crate) async fn verify_single_block_metered<B: BlockT, V: Verifier<B>>(
 				parent_hash,
 				allow_missing_state: block.allow_missing_state,
 				import_existing: block.import_existing,
-				allow_missing_parent: block.state.is_some(),
+				allow_missing_parent: block.state_synced,
 			})
 			.await,
 	)? {
@@ -371,8 +372,8 @@ pub(crate) async fn verify_single_block_metered<B: BlockT, V: Verifier<B>>(
 	import_block.post_hash = Some(hash);
 	import_block.import_existing = block.import_existing;
 
-	if let Some(state) = block.state {
-		let changes = crate::block_import::StorageChanges::Import(state);
+	if block.state_synced {
+		let changes = crate::block_import::StorageChanges::Import;
 		import_block.state_action = StateAction::ApplyChanges(changes);
 	} else if block.skip_execution {
 		import_block.state_action = StateAction::Skip;
