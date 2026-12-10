@@ -2,13 +2,15 @@ title: 'pallet-ranked-collective: let VoteWeight depend on the poll''s class'
 doc:
 - audience: Runtime Dev
   description: |-
-    ## Summary
+    `Config::VoteWeight` used to only see the voter's rank relative to the poll's minimum rank
+    (`Convert<Rank, Votes>`). It now also sees the poll's class, via a new `VoteWeightOfClass`
+    trait, so a runtime can give flat (one-member-one-vote) weighting on some poll classes while
+    keeping rank-weighted voting on others.
 
-    `Config::VoteWeight` currently only sees the voter's rank relative to the poll's minimum rank (`Convert<Rank, Votes>`). This adds a way for the vote-weight scheme to also depend on the poll's class, which is needed for cases where some poll classes should use flat (one-member-one-vote) weighting while others keep the usual rank-weighted schemes.
-
-    - `Config::VoteWeight` now requires `VoteWeightOfClass<ClassOf<Self, I>>` instead of `Convert<Rank, Votes>`.
-    - A blanket impl (`impl<Class, T: Convert<Rank, Votes>> VoteWeightOfClass<Class> for T`) means every existing `Convert` implementor - `Unit`, `Linear`, `Geometric`, or any custom one - keeps satisfying the new bound automatically. No runtime using this pallet needs to change anything.
-    - `FlatOn<Flat, Inner>` is added as a ready-made scheme: flat voting (weight 1) for any class in `Flat`, falling back to `Inner` for everything else.
-
-    Checked every existing `Config` impl in the repo (collectives-westend's ambassador/fellowship/secretary, rococo's fellowship, kitchensink, and the core-fellowship/salary integration test mocks) - they all use `Linear` or `Geometric` directly, so all compile unchanged against the new bound.
-crates: []
+    A blanket impl means every existing `Convert<Rank, Votes>` implementor - `Unit`, `Linear`,
+    `Geometric`, or a custom one - keeps satisfying the new bound unchanged, so no runtime using
+    this pallet needs to change anything. `FlatOn<Flat, Inner>` is added as a ready-made scheme
+    for the class-dependent case.
+crates:
+- name: pallet-ranked-collective
+  bump: major
