@@ -72,7 +72,7 @@ name = "pallet_vesting_precompiles"
 path = "src/lib.rs"
 
 [dependencies.alloy-core]
-version = "1.2.1"
+version = "1.7.3"
 features = ["sol-types"]
 default-features = false
 
