@@ -25,7 +25,7 @@
 extern crate alloc;
 
 use codec::{
-	Decode, DecodeLimit, DecodeWithMemTracking, Encode, Error as CodecError, Input, MaxEncodedLen,
+	Decode, DecodeWithMemTracking, Encode, Error as CodecError, Input, MaxEncodedLen,
 	MemTrackingInput,
 };
 use derive_where::derive_where;

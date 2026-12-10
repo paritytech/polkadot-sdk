@@ -16,7 +16,7 @@
 
 use crate::*;
 use alloc::vec;
-use codec::MemTrackingInput;
+use codec::{DecodeLimit, MemTrackingInput};
 
 #[derive(Encode, Decode)]
 enum TestCall {

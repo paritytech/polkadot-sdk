@@ -871,11 +871,9 @@ where
 			ext=?sp_core::hexdisplay::HexDisplay::from(&encoded)
 		));
 
-		let uxt = decode_all_with_depth_limit::<Block::Extrinsic>(
-			MAX_EXTRINSIC_DEPTH,
-			&mut &encoded[..],
-		)
-		.map_err(|_| InvalidTransaction::Call)?;
+		let uxt =
+			decode_all_with_depth_limit::<Block::Extrinsic>(MAX_EXTRINSIC_DEPTH, &mut &encoded[..])
+				.map_err(|_| InvalidTransaction::Call)?;
 
 		// Verify that the signature is good.
 		let xt = check(uxt, &Context::default())?;
@@ -970,11 +968,9 @@ where
 			uxt.encode()
 		};
 
-		let uxt = decode_all_with_depth_limit::<Block::Extrinsic>(
-			MAX_EXTRINSIC_DEPTH,
-			&mut &encoded[..],
-		)
-		.map_err(|_| InvalidTransaction::Call)?;
+		let uxt =
+			decode_all_with_depth_limit::<Block::Extrinsic>(MAX_EXTRINSIC_DEPTH, &mut &encoded[..])
+				.map_err(|_| InvalidTransaction::Call)?;
 
 		let xt = within_span! { sp_tracing::Level::TRACE, "check";
 			uxt.check(&Default::default())
