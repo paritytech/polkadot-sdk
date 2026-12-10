@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796912370104,
+  "lastUpdate": 1796935449381,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -159299,6 +159299,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2720412564,
             "range": "± 22876104",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "robertvaneerdewijk@gmail.com",
+            "name": "0xRVE",
+            "username": "0xRVE"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "b3c40e7e0d6e28da9e5ea4a85e692d7f2d9b83c5",
+          "message": "[asset-hub-westend] XCM fee benchmarks on the swap trader (#13334)\n\nAsset Hub Westend's `pallet_xcm_benchmarks::generic` worst case for\n`BuyExecution`, `PayFees` and `RefundSurplus` pays fees in WND. That\npath is `UsingComponents`, which never touches the pool. Fees paid in\nany other asset go through `SwapFirstAssetTrader`, which swaps against\n`pallet_asset_conversion`, and the runtime charges the WND weight for\nthat swap. `BuyExecution` is charged about 28 µs today and benchmarks at\nabout 316 µs on the swap path.\n\n## Changes\n\n- `worst_case_for_trader` pays in a foreign asset with a pool against\nWND, so the benchmarks measure the swap. The pool setup is shared with\n`worst_case_asset_exchange`, which already created the same asset and\npool inline. `worst_case_holding` gains that asset so the holding\nregister can pay with it.\n- The setup gives the staking pot its existential deposit. The trader\nthen settles its fee with a balance update, as on a live chain. Without\nit the benchmark would create the pot account or burn a fee below the\nexistential deposit.\n- The `pallet_xcm_benchmarks::generic` weights of Asset Hub Westend are\nregenerated. The weigher is unchanged, so every fee asset is charged the\nswap weight, WND included. A cheaper weight for WND payers is left to a\nfollow-up.\n- `SwapFirstAssetTrader::refund_weight` asks the swap for at least 1\nunit of the fee asset. A refund too small to buy any stays in the fee\nthe trader holds. Before, it put a zero-amount asset into holding, where\nit ended up trapped.\n\n## Weights\n\nWith the runtime's `InMemoryDbWeight`:\n\n| Instruction | Ref time before | Ref time after | Proof size before |\nProof size after |\n|---|---|---|---|---|\n| `BuyExecution` | 28 µs | 316 µs | 3593 | 6196 |\n| `PayFees` | 104 µs | 316 µs | 3593 | 6196 |\n| `RefundSurplus` | 2 µs | 285 µs | 0 | 4689 |\n\n## Impact on senders\n\n- A hard-coded `Limited` weight limit may now fail with `Overweight` and\nshould be raised.\n- A hard-coded fee amount can fail with `TooExpensive` whatever the\nweight limit, `Unlimited` included. The barrier raises the limit to the\nmessage weight and `PayFees` always buys the message weight.\n- Senders that quote both through `XcmPaymentApi` need no change.\n\n## Origin\n\nSplit out of #12581 at reviewer request, since the under-benchmarked\nswap exists on master independently of that PR and should be reviewable\nand backportable on its own. Supersedes #13551.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-10T16:25:23Z",
+          "tree_id": "f429b49322c4307721e788f55a8698f8c50769c3",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/b3c40e7e0d6e28da9e5ea4a85e692d7f2d9b83c5"
+        },
+        "date": 1796935402363,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 21528406,
+            "range": "± 483915",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 21847480,
+            "range": "± 439262",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 23242072,
+            "range": "± 356695",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 27970052,
+            "range": "± 309212",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 64132118,
+            "range": "± 972008",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 366370294,
+            "range": "± 8023716",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2762087579,
+            "range": "± 214379066",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 18407760,
+            "range": "± 164186",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 18585544,
+            "range": "± 332586",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 19199471,
+            "range": "± 243289",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 25165751,
+            "range": "± 202574",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 71392309,
+            "range": "± 1433135",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 380247837,
+            "range": "± 7329900",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2901427293,
+            "range": "± 52303208",
             "unit": "ns/iter"
           }
         ]
