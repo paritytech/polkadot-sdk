@@ -665,7 +665,8 @@ mod benchmarks {
 			.into(),
 		);
 		assert_has_event::<T>(
-			Event::<T>::PrimaryUsernameSet { who: who_account, username: bounded_username }.into(),
+			Event::<T>::PrimaryUsernameSet { who: who_account, username: bounded_username.clone() }
+				.into(),
 		);
 		if use_allocation {
 			let suffix: Suffix<T> = suffix.try_into().unwrap();
@@ -675,6 +676,7 @@ mod benchmarks {
 				T::Currency::free_balance(&authority),
 				BalanceOf::<T>::max_value() - T::UsernameDeposit::get()
 			);
+			assert_eq!(UsernameDepositor::<T>::get(&bounded_username), Some(authority));
 		}
 		Ok(())
 	}
@@ -717,6 +719,7 @@ mod benchmarks {
 		let provider = match p {
 			0 => {
 				let _ = T::Currency::reserve(&authority, username_deposit);
+				UsernameDepositor::<T>::insert(&username, authority.clone());
 				Provider::AuthorityDeposit(username_deposit)
 			},
 			1 => Provider::Allocation,
@@ -810,6 +813,8 @@ mod benchmarks {
 		let username = bounded_username::<T>(bench_username(), suffix.clone());
 
 		let username_deposit = T::UsernameDeposit::get();
+		let _ = T::Currency::reserve(&authority, username_deposit);
+		UsernameDepositor::<T>::insert(&username, authority.clone());
 		Identity::<T>::insert_username(
 			&caller,
 			username.clone(),
@@ -825,6 +830,7 @@ mod benchmarks {
 		_(RawOrigin::Signed(caller), username.clone());
 
 		assert_last_event::<T>(Event::<T>::UsernameRemoved { username }.into());
+		assert_eq!(T::Currency::free_balance(&authority), BalanceOf::<T>::max_value());
 		Ok(())
 	}
 
@@ -852,6 +858,7 @@ mod benchmarks {
 		let provider = match p {
 			0 => {
 				let _ = T::Currency::reserve(&authority, username_deposit);
+				UsernameDepositor::<T>::insert(&username, authority.clone());
 				Provider::AuthorityDeposit(username_deposit)
 			},
 			1 => Provider::Allocation,
