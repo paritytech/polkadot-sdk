@@ -464,8 +464,9 @@ impl pallet_collator_selection::Config for Runtime {
 }
 
 parameter_types! {
-	/// The validators of a set, the invulnerables and candidates of collator selection, and a
-	/// buffer for the authors that leave the collators before the next report.
+	/// Only drawn validators are counted, so the validators of a set and a buffer for the
+	/// validators of an earlier draw would be enough. The bound is larger by the invulnerables
+	/// and candidates of collator selection.
 	pub MaxEntriesPerReport: u32 =
 		testnet_parachains_constants::westend::staking::MAX_VALIDATOR_SET
 			+ <<Runtime as pallet_collator_selection::Config>::MaxInvulnerables as frame_support::traits::Get<u32>>::get()
