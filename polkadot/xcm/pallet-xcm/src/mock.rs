@@ -148,6 +148,11 @@ construct_runtime!(
 		ParasOrigin: origin,
 		XcmPallet: pallet_xcm,
 		TestNotifier: pallet_test_notifier,
+<<<<<<< HEAD
+=======
+		Utility: pallet_utility,
+		MessageQueue: pallet_message_queue,
+>>>>>>> 19564ddf (Nested error on message queue was not being mapped (#14120))
 	}
 );
 
@@ -286,6 +291,71 @@ impl pallet_balances::Config for Test {
 	type AccountStore = System;
 }
 
+<<<<<<< HEAD
+=======
+// Lets the `weigh_message` benchmark build the same batched worst case real runtimes do;
+// see `benchmarking::Config::batch_call`.
+impl pallet_utility::Config for Test {
+	type RuntimeEvent = RuntimeEvent;
+	type RuntimeCall = RuntimeCall;
+	type PalletsOrigin = OriginCaller;
+	type WeightInfo = ();
+}
+
+/// Zero-cost weights, so that only the weight of the messages themselves decides whether they
+/// are overweight.
+pub struct ZeroMessageQueueWeights;
+impl pallet_message_queue::WeightInfo for ZeroMessageQueueWeights {
+	fn ready_ring_knit() -> Weight {
+		Weight::zero()
+	}
+	fn ready_ring_unknit() -> Weight {
+		Weight::zero()
+	}
+	fn service_queue_base() -> Weight {
+		Weight::zero()
+	}
+	fn service_page_base_completion() -> Weight {
+		Weight::zero()
+	}
+	fn service_page_base_no_completion() -> Weight {
+		Weight::zero()
+	}
+	fn service_page_item() -> Weight {
+		Weight::zero()
+	}
+	fn bump_service_head() -> Weight {
+		Weight::zero()
+	}
+	fn set_service_head() -> Weight {
+		Weight::zero()
+	}
+	fn reap_page() -> Weight {
+		Weight::zero()
+	}
+	fn execute_overweight_page_removed() -> Weight {
+		Weight::zero()
+	}
+	fn execute_overweight_page_updated() -> Weight {
+		Weight::zero()
+	}
+}
+
+impl pallet_message_queue::Config for Test {
+	type RuntimeEvent = RuntimeEvent;
+	type WeightInfo = ZeroMessageQueueWeights;
+	type MessageProcessor =
+		xcm_builder::ProcessXcmMessage<Junction, XcmExecutor<XcmConfig>, RuntimeCall>;
+	type Size = u32;
+	type QueueChangeHandler = ();
+	type QueuePausedQuery = ();
+	type HeapSize = ConstU32<{ 64 * 1024 }>;
+	type MaxStale = ConstU32<8>;
+	type ServiceWeight = ();
+	type IdleMaxServiceWeight = ();
+}
+
+>>>>>>> 19564ddf (Nested error on message queue was not being mapped (#14120))
 #[cfg(feature = "runtime-benchmarks")]
 /// Simple conversion of `u32` into an `AssetId` for use in benchmarking.
 pub struct XcmBenchmarkHelper;

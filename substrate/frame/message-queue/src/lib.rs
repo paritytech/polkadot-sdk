@@ -1575,6 +1575,7 @@ impl<T: Config> Pallet<T> {
 					Ok(_) => TransactionOutcome::Commit(Ok(res)),
 					Err(_) => TransactionOutcome::Rollback(Ok(res)),
 				}
+<<<<<<< HEAD
 			});
 
 		let transaction = match transaction {
@@ -1586,6 +1587,11 @@ impl<T: Config> Pallet<T> {
 				return MessageExecutionStatus::Unprocessable { permanent: true }
 			},
 		};
+=======
+			})
+			// The closure never returns an error, so this is the transactional layer limit.
+			.unwrap_or_else(|_: DispatchError| Err(StackLimitReached));
+>>>>>>> 19564ddf (Nested error on message queue was not being mapped (#14120))
 
 		match transaction {
 			Err(Overweight(w)) if w.any_gt(overweight_limit) => {
