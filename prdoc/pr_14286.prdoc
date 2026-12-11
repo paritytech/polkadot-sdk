@@ -1,0 +1,14 @@
+title: 'FRAME: Introduce a max dispatch depth'
+doc:
+- audience: Runtime Dev
+  description: |-
+    Similar to the decoding depth, we will now have a max dispatch depth. It will use the same value as the decoding depth. By limiting the dispatch depth, the stack depth will also be limited.
+
+    If there is no room left for another dispatch, it fails with `frame_system::Error::DispatchDepthExceeded`.
+crates:
+- name: frame-support
+  bump: minor
+- name: frame-support-procedural
+  bump: patch
+- name: frame-system
+  bump: major

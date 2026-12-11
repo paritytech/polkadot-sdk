@@ -48,6 +48,33 @@ pub type DispatchResult = Result<(), sp_runtime::DispatchError>;
 /// The error type contained in a `DispatchResultWithPostInfo`.
 pub type DispatchErrorWithPostInfo = sp_runtime::DispatchErrorWithPostInfo<PostDispatchInfo>;
 
+environmental::environmental!(dispatch_depth: u32);
+
+/// Runs `dispatch` as one more nested dispatch.
+///
+/// Returns `None` without running `dispatch` if it would be nested in more than
+/// [`MAX_EXTRINSIC_DEPTH`](crate::MAX_EXTRINSIC_DEPTH) other dispatches. This is the same nesting
+/// that decoding allows, because every nested call needs at least one depth level.
+pub fn with_dispatch_depth_limit<R>(dispatch: impl FnOnce() -> R) -> Option<R> {
+	dispatch_depth::using_once(&mut 0, || {
+		let has_room = dispatch_depth::with(|depth| {
+			if *depth > crate::MAX_EXTRINSIC_DEPTH {
+				return false;
+			}
+			*depth += 1;
+			true
+		})
+		.unwrap_or_default();
+		if !has_room {
+			return None;
+		}
+
+		let result = dispatch();
+		dispatch_depth::with(|depth| *depth -= 1);
+		Some(result)
+	})
+}
+
 /// Serializable version of pallet dispatchable.
 pub trait Callable<T> {
 	type RuntimeCall: UnfilteredDispatchable + Codec + Clone + PartialEq + Eq;
@@ -745,6 +772,8 @@ mod weight_tests {
 		pub enum Error<T> {
 			/// Required by construct_runtime
 			CallFiltered,
+			/// Required by construct_runtime
+			DispatchDepthExceeded,
 		}
 
 		#[pallet::origin]

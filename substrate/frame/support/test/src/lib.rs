@@ -90,6 +90,8 @@ pub mod pallet {
 		AnotherError,
 		/// Required by construct_runtime
 		CallFiltered,
+		/// Required by construct_runtime
+		DispatchDepthExceeded,
 	}
 
 	/// The event type.

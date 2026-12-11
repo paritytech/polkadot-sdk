@@ -76,6 +76,8 @@ mod tests {
 		pub enum Error<T> {
 			/// Required by construct_runtime
 			CallFiltered,
+			/// Required by construct_runtime
+			DispatchDepthExceeded,
 		}
 
 		#[pallet::call]

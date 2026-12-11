@@ -531,7 +531,7 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 				origin: Self::RuntimeOrigin
 			) -> #frame_support::dispatch::DispatchResultWithPostInfo {
 				#frame_support::dispatch_context::run_in_context(|| {
-					match self {
+					#frame_support::dispatch::with_dispatch_depth_limit(|| match self {
 						#(
 							#cfg_attrs
 							Self::#fn_name { #( #args_name_pattern, )* } => {
@@ -548,7 +548,10 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 							let _ = origin; // Use origin for empty Call enum
 							unreachable!("__PhantomItem cannot be used.");
 						},
-					}
+					})
+					.unwrap_or_else(|| ::core::result::Result::Err(
+						#frame_system::Error::<T>::DispatchDepthExceeded.into()
+					))
 				})
 			}
 		}
