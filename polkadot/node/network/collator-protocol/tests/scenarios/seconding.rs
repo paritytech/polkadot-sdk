@@ -234,6 +234,99 @@ mod child_blocked_from_seconding_by_parent {
 	}
 }
 
+/// Elastic scaling: a para holds several cores and the collator picks the one its candidate
+/// commits to (`descriptor.core_index`). Only the backing group of that core can get the
+/// candidate on chain: the runtime checks the backing votes against that core's group. A
+/// collation committing to another of the para's cores must be rejected before seconding, and
+/// the rejection must release the claim-queue position the collation holds. Backing refuses to
+/// import a `Seconded` statement for a core other than its group's without answering the
+/// `Second`, so a collation that reached backing would hold the position until the scheduling
+/// parent leaves the view.
+mod foreign_core_index {
+	use crate::common::{
+		builders::{Candidate, ProtocolVersion::V2},
+		chain::CoreSchedule,
+		contract::Effect,
+		harness::CollatorSut,
+		world::{bootstrap_world, collator_world_config, World, WorldExt as _},
+	};
+	use polkadot_primitives::{
+		CandidateDescriptorVersion, CoreIndex, HeadData, Id as ParaId, MutateDescriptorV2,
+		ValidatorIndex,
+	};
+
+	const PARA: ParaId = ParaId::new(2000);
+	const OTHER: ParaId = ParaId::new(2001);
+
+	/// Core of our group: group 0 (Alice), rotation frozen.
+	const OUR_CORE: CoreIndex = CoreIndex(0);
+	/// The para's other core, served by group 1.
+	const FOREIGN_CORE: CoreIndex = CoreIndex(1);
+
+	fn world<S: CollatorSut>() -> World<S> {
+		let config = collator_world_config()
+			.with_validator_groups(vec![vec![ValidatorIndex(0)], vec![ValidatorIndex(1)]])
+			.with_group_rotation_frequency(1000)
+			.with_schedule(OUR_CORE, CoreSchedule::always(PARA))
+			.with_schedule(FOREIGN_CORE, CoreSchedule::always(PARA));
+		bootstrap_world::<S>(config, None)
+	}
+
+	/// `PARA` holds a single claim on each of the two cores at the leaf. The attacker's
+	/// collation commits to the foreign core and takes our claim; the honest collation
+	/// advertised afterwards must still get it.
+	#[crate::sim_test]
+	fn foreign_core_collation_releases_its_claim<S: CollatorSut>() {
+		let mut w = world::<S>();
+		w.new_block()
+			.with_claim_queue_at(OUR_CORE, [PARA, OTHER, OTHER])
+			.with_claim_queue_at(FOREIGN_CORE, [PARA, OTHER, OTHER])
+			.activate();
+		let leaf = w.leaf();
+
+		let attacker = w.declared_peer(PARA, V2);
+		let mut bad = w
+			.candidate_at(leaf)
+			.para(PARA)
+			.head_data(HeadData(vec![0xba]))
+			.approved_peer(attacker.peer_id)
+			.build();
+		bad.receipt.descriptor.set_core_index(FOREIGN_CORE);
+		assert_eq!(bad.receipt.descriptor.version(), CandidateDescriptorVersion::V2);
+		// Valid in every other respect: handed to backing, it would validate.
+		w.outputs.insert(bad.hash(), bad.commitments.clone(), bad.pvd.clone());
+		w.advertise_with_parent_head(&attacker, leaf, bad.hash(), bad.parent_head_hash());
+		let request = w.fetch_request(&bad);
+		w.respond_fetch_v2(request, bad.receipt.clone(), Candidate::empty_pov());
+
+		let honest = w.declared_peer(PARA, V2);
+		let good = w
+			.candidate_at(leaf)
+			.para(PARA)
+			.head_data(HeadData(vec![1]))
+			.approved_peer(honest.peer_id)
+			.build();
+		assert_eq!(good.receipt.descriptor.core_index(), Some(OUR_CORE));
+		w.outputs.insert(good.hash(), good.commitments.clone(), good.pvd.clone());
+		w.advertise_with_parent_head(&honest, leaf, good.hash(), good.parent_head_hash());
+		let request = w.expect_fetch_to(honest.peer_id);
+		w.respond_fetch_v2(request, good.receipt.clone(), Candidate::empty_pov());
+		w.expect_second(&good);
+
+		// Rejected by the collator protocol itself: never handed to backing.
+		w.base.sim.expect_count(
+			|e| {
+				matches!(
+					e,
+					Effect::SecondCandidate { candidate_hash, .. } if *candidate_hash == bad.hash()
+				)
+			},
+			0,
+			"SecondCandidate for the foreign-core collation",
+		);
+	}
+}
+
 mod v1_full_seconding_with_back_notification {
 	use crate::common::{
 		builders::{Candidate, ProtocolVersion::V1},
