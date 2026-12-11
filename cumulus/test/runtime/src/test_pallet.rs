@@ -24,7 +24,7 @@ use codec::Encode;
 /// [`OnRuntimeUpgrade`](frame_support::traits::OnRuntimeUpgrade) works as expected.
 pub const TEST_RUNTIME_UPGRADE_KEY: &[u8] = b"+test_runtime_upgrade_key+";
 
-/// Size of one stack frame of [`recurse_and_access_storage`].
+/// Size of one stack frame of `recurse_and_access_storage`.
 pub const RECURSION_STACK_FRAME_SIZE: usize = 1024;
 
 /// Recurses `depth` times with stack frames of [`RECURSION_STACK_FRAME_SIZE`] bytes and accesses
