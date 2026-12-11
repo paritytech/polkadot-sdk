@@ -811,20 +811,30 @@ impl StatementHandlerPrototype {
 			let mut queue_receiver = queue_receiver.clone();
 			executor(
 				async move {
-					loop {
-						let task: Option<(Statement, oneshot::Sender<SubmitResult>)> =
-							queue_receiver.next().await;
-						match task {
-							None => return,
-							Some((statement, completion)) => {
-								let result = store.submit(statement, StatementSource::Network);
-								if completion.send(result).is_err() {
-									log::debug!(
-										target: LOG_TARGET,
-										"Error sending validation completion"
-									);
-								}
-							},
+					while let Some(task) = queue_receiver.next().await {
+						// Take this worker's share of what is already queued, without waiting: a
+						// lone statement is not delayed, and a burst still spreads its signature
+						// checks over all workers.
+						let share = queue_receiver.len().div_ceil(num_submission_workers);
+						let mut tasks = vec![task];
+						while tasks.len() <= share.min(MAX_SUBMIT_BATCH - 1) {
+							match queue_receiver.try_recv() {
+								Ok(task) => tasks.push(task),
+								Err(_) => break,
+							}
+						}
+						let (batch, completions): (Vec<_>, Vec<oneshot::Sender<SubmitResult>>) =
+							tasks
+								.into_iter()
+								.map(|(statement, completion)| {
+									((statement, StatementSource::Network), completion)
+								})
+								.unzip();
+						let results = store.submit_batch(batch);
+						for (completion, result) in completions.into_iter().zip(results) {
+							if completion.send(result).is_err() {
+								log::debug!(target: LOG_TARGET, "Error sending validation completion");
+							}
 						}
 					}
 				}
