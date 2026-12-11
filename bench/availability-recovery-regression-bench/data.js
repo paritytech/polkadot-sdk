@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797023186086,
+  "lastUpdate": 1797027904008,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "79002163+gab8i@users.noreply.github.com",
-            "name": "gab",
-            "username": "gab8i"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "182e7b93b4311362be1a95003c1fa3fae7ae6d8f",
-          "message": "feat(webrtc): add experimental WebRTC transport to litep2p backend (#12315)\n\n# Description\n\nAdd webrtc-direct support to the litep2p backend\n\n- webrtc-direct support gated behind a new `--experimental-webrtc` CLI\nflag.\n- WebRTC `listen_addr` entries are skipped with a warning unless\nenabled.\n- Persist the DTLS certificate to `<net_config_path>/webrtc_certificate`\nso the node keeps a stable identity across restarts. Fall back to an\nephemeral cert otherwise.\n- update network type to support `WebRTCDirect`\n\n## Integration\n\nNo behavioral change unless --experimental-webrtc is explicitly enabled.\n\n## Review Notes\n\nThis PR adds experimental webrtc-direct transport support to the litep2p\nnetwork backend. It is fully opt-in: nothing changes for existing nodes\nunless the operator explicitly passes --experimental-webrtc and supplies\na webrtc-direct listen address. Default backend (litep2p) behavior, the\nlibp2p backend, and all existing transports are untouched.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Sebastian Kunert <mail@skunert.dev>",
-          "timestamp": "2026-06-23T16:23:39Z",
-          "tree_id": "a55797ee6ef62676e447fb959473a3aef790f42e",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/182e7b93b4311362be1a95003c1fa3fae7ae6d8f"
-        },
-        "date": 1782237459544,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 10.891520264799999,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.14542036236666667,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.11520671846666666,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "robertvaneerdewijk@gmail.com",
+            "name": "0xRVE",
+            "username": "0xRVE"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "bc16e51de4bb6539caffb213b013e9bb81513d98",
+          "message": "xcm-executor: pay for the end-of-message refund and stop buying back refunds (#13552)\n\nThe executor refunds unused weight at the end of every paid message and\ntraps what is left in its registers, and this work was free. The\nbenchmarks of `BuyExecution` and `PayFees` now also run that\nend-of-message processing, so every message that pays for execution pays\nfor it too. Runtimes get this when they regenerate their XCM weights.\nThe `BuyExecution` benchmark buys a fixed weight when\n`worst_case_for_trader` gives no limit, where it used touy nothing.\n\nA refund is no longer sold back to the trader when holding has no room\nfor it. The trader is now not asked for a refund when holding has no\nfree slot, and keeps it. Leftover fees that holding has no room for stay\nin the fees register and are trapped on their own at the end of the\nmessage, so they can be claimed. Before, they were lost. `RefundSurplus`\nsucceeds either way. Holding only gets that full when a message fills it\non purpose, so this keeps the code simple and does not try to do more\nfor that case.\n\n`BuyExecution` and `PayFees` cost slightly more, as they now also pay\nfor the refund of unused weight and the trapping of leftover assets at\nthe end of the message.\n\n---------\n\nSigned-off-by: Adrian Catangiu <adrian@parity.io>\nCo-authored-by: Adrian Catangiu <adrian@parity.io>\nCo-authored-by: Claude Fable 5.2 <noreply@anthropic.com>\nCo-authored-by: Francisco Aguirre <francisco@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Francisco Aguirre <franciscoaguirreperez@gmail.com>",
+          "timestamp": "2026-12-11T20:21:24Z",
+          "tree_id": "bf8310c41cb4da102c7d668bf5777cb4238b703a",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/bc16e51de4bb6539caffb213b013e9bb81513d98"
+        },
+        "date": 1797027865452,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.1299588551,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 10.872336187633337,
             "unit": "seconds"
           }
         ]
