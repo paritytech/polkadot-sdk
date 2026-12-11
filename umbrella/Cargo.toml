@@ -85,8 +85,6 @@ std = [
 	"pallet-collator-selection?/std",
 	"pallet-collective-content?/std",
 	"pallet-collective?/std",
-	"pallet-contracts-mock-network?/std",
-	"pallet-contracts?/std",
 	"pallet-conviction-voting?/std",
 	"pallet-core-fellowship?/std",
 	"pallet-dap?/std",
@@ -287,8 +285,6 @@ runtime-benchmarks = [
 	"pallet-collator-selection?/runtime-benchmarks",
 	"pallet-collective-content?/runtime-benchmarks",
 	"pallet-collective?/runtime-benchmarks",
-	"pallet-contracts-mock-network?/runtime-benchmarks",
-	"pallet-contracts?/runtime-benchmarks",
 	"pallet-conviction-voting?/runtime-benchmarks",
 	"pallet-core-fellowship?/runtime-benchmarks",
 	"pallet-dap?/runtime-benchmarks",
@@ -433,7 +429,6 @@ try-runtime = [
 	"pallet-collator-selection?/try-runtime",
 	"pallet-collective-content?/try-runtime",
 	"pallet-collective?/try-runtime",
-	"pallet-contracts?/try-runtime",
 	"pallet-conviction-voting?/try-runtime",
 	"pallet-core-fellowship?/try-runtime",
 	"pallet-dap?/try-runtime",
@@ -527,7 +522,6 @@ serde = [
 	"pallet-asset-tx-payment?/serde",
 	"pallet-beefy-mmr?/serde",
 	"pallet-beefy?/serde",
-	"pallet-contracts?/serde",
 	"pallet-conviction-voting?/serde",
 	"pallet-democracy?/serde",
 	"pallet-message-queue?/serde",
@@ -651,9 +645,6 @@ runtime-full = [
 	"pallet-collator-selection",
 	"pallet-collective",
 	"pallet-collective-content",
-	"pallet-contracts",
-	"pallet-contracts-proc-macro",
-	"pallet-contracts-uapi",
 	"pallet-conviction-voting",
 	"pallet-core-fellowship",
 	"pallet-dap",
@@ -909,7 +900,6 @@ node = [
 	"frame-support-procedural-tools",
 	"mmr-gadget",
 	"mmr-rpc",
-	"pallet-contracts-mock-network",
 	"pallet-transaction-payment-rpc",
 	"polkadot-approval-distribution",
 	"polkadot-availability-bitfield-distribution",
@@ -1454,21 +1444,6 @@ path = "../substrate/frame/collective"
 default-features = false
 optional = true
 path = "../cumulus/parachains/pallets/collective-content"
-
-[dependencies.pallet-contracts]
-default-features = false
-optional = true
-path = "../substrate/frame/contracts"
-
-[dependencies.pallet-contracts-proc-macro]
-default-features = false
-optional = true
-path = "../substrate/frame/contracts/proc-macro"
-
-[dependencies.pallet-contracts-uapi]
-default-features = false
-optional = true
-path = "../substrate/frame/contracts/uapi"
 
 [dependencies.pallet-conviction-voting]
 default-features = false
@@ -2404,11 +2379,6 @@ path = "../substrate/client/merkle-mountain-range"
 default-features = false
 optional = true
 path = "../substrate/client/merkle-mountain-range/rpc"
-
-[dependencies.pallet-contracts-mock-network]
-default-features = false
-optional = true
-path = "../substrate/frame/contracts/mock-network"
 
 [dependencies.pallet-transaction-payment-rpc]
 default-features = false

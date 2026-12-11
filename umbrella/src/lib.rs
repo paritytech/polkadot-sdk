@@ -440,22 +440,6 @@ pub use pallet_collective;
 #[cfg(feature = "pallet-collective-content")]
 pub use pallet_collective_content;
 
-/// FRAME pallet for WASM contracts.
-#[cfg(feature = "pallet-contracts")]
-pub use pallet_contracts;
-
-/// A mock network for testing pallet-contracts.
-#[cfg(feature = "pallet-contracts-mock-network")]
-pub use pallet_contracts_mock_network;
-
-/// Procedural macros used in pallet_contracts.
-#[cfg(feature = "pallet-contracts-proc-macro")]
-pub use pallet_contracts_proc_macro;
-
-/// Exposes all the host functions that a contract can import.
-#[cfg(feature = "pallet-contracts-uapi")]
-pub use pallet_contracts_uapi;
-
 /// FRAME pallet for conviction voting in referenda.
 #[cfg(feature = "pallet-conviction-voting")]
 pub use pallet_conviction_voting;
