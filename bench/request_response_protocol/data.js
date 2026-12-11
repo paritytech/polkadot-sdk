@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796990450652,
+  "lastUpdate": 1797000536266,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -159947,6 +159947,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 3112299287,
             "range": "± 64133622",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "yrong1997@proton.me",
+            "name": "Ron",
+            "username": "yrong"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "3294ac64741ff831cf0ab21074cc9a89dcb0d4c4",
+          "message": "spec-msg: Move the protocol types into their own crate and switch them to single-use lanes (#14158)\n\n## Context\n\n`cumulus-primitives-spec-messaging-protocol` holds the channel types,\nmessaging inherent, fetch wire types and `SpecMsgApi`, which the\nparachain runtime and client share. The base crate,\n`cumulus-primitives-spec-messaging`, keeps queue origins, stream IDs,\ncommitments and lift verification, which the runtime and PVF use.\n\nThe protocol types follow the single-use lanes of #13989 instead of the\nv0.6 sessions: `ChannelMessage` is `Data` or `Close`, and\n`RegisterStatus` is `Open`, `Closing` or `Closed`. Fetch has separate\n`Head` and `Range` variants. A `Head` reply carries the last payload,\nits preceding frontier and a tree proof; a `Range` reply carries its\nproofs in `Lift`. Only `Channel` and `Ack` streams decode.\n\n#14080 (runtime) and #14086 (client) both carry this change; please\nreview it here first. I'll rebase both onto `master` once this merges.\n\n## Review notes\n\n<details>\n<summary>Rules the primitives enforce and the tests that prove\nthem</summary>\n\nTests are in `protocol/src/` and `src/` under\n`cumulus/primitives/spec-messaging`, and in its `fuzzer`.\n\n**Fetch verification**\n\n| Rule | Enforced by | Tests |\n|---|---|---|\n| A range response must start at the requested position, fit the byte\nbudget and verify under the named root; a forged tail after a genuine\nprefix fails | `verify_messages`, `verify_range_response` |\n`verify_messages_binds_base_to_request_start`,\n`zero_budget_refuses_even_empty_payloads`,\n`messages_response_rejects_wrong_root_or_tampered_payload`,\n`material_of_another_stream_is_a_root_mismatch`,\n`tree_proof_failure_surfaces_as_treeproof`,\n`a_forged_tail_after_a_genuine_prefix_does_not_verify` |\n| A channel response must also start from the requester's stored\nfrontier | `verify_channel_messages` |\n`verify_channel_messages_enforces_stored_frontier_equality` |\n| A head response binds exactly the stream's last leaf, and the response\nvariant must match the request | `verify_messages`, `bind_under` |\n`verify_head_binds_the_last_leaf_and_response_variant`,\n`forged_head_frontier_never_moves_a_leaf` |\n| Payload count, payload size and leaf count stay within their bounds,\nwithout panics | `MessagesResponse` decode, `verify_range_response` |\n`a_response_past_the_payload_cap_fails_to_decode`,\n`a_messages_payload_past_the_bound_is_too_large`,\n`frontier_at_ceiling_rejects_extra_payload_without_panicking` |\n| An empty response verifies and advances nothing |\n`verify_range_response` |\n`a_response_without_payloads_verifies_and_advances_nothing` |\n| Verified responses feed `build_requires_entry` end to end |\n`verify_messages` | `composition_fetch_verify_then_build_requires`,\n`messages_response_round_trips_under_streams_root`, fuzzer\n`honest_fetches_are_real` |\n| The wire layout and `FetchError` indices are frozen |\n`MessagesRequest`, `MessagesResponse`, `FetchError` |\n`fetch_wire_frozen_layout`, `fetch_error_variant_indices_are_frozen` |\n\n**Messaging inherent**\n\n| Rule | Enforced by | Tests |\n|---|---|---|\n| Maps decode only with strictly increasing keys, within the depth and\nmemory limits | `decode_strict_map` |\n`inherent_round_trips_and_rejects_unsorted_or_duplicate_keys`,\n`register_keys_must_strictly_increase`,\n`inherent_memory_limit_accounts_for_map_nodes`,\n`strict_map_balances_depth_on_success_and_errors`, fuzzer\n`inherent_decode_accepts_canonical_and_refuses_unsorted_bytes` |\n| Empty data places no inherent, and the layout is frozen |\n`MessagingInherentData` |\n`empty_data_places_no_inherent_and_non_empty_round_trips`,\n`inherent_frozen_layout` |\n\n**Channels and streams**\n\n| Rule | Enforced by | Tests |\n|---|---|---|\n| A typed channel ID maps to its own or the peer's stream, and IDs order\nby peer, then domain and lane | `OutChannelId`, `InChannelId` |\n`typed_ids_map_to_own_and_foreign_streams`,\n`id_ordering_is_by_peer_then_discriminator` |\n| `ChannelMessage` and `Register` encodings are frozen; data at the\nprotocol bound takes five bytes of framing | `ChannelMessage`,\n`Register` | `channel_message_encoding`, `register_encoding`,\n`data_at_the_protocol_bound_takes_five_bytes_of_framing` |\n| Only `Channel` and `Ack` decode, in both the SCALE and tree-key\nencodings, and `StreamId` orders as its tree key | `StreamId` decode,\n`StreamId::from_bytes` | `both_encodings_reject_reserved_kinds`,\n`decode_rejects_truncated`, `tree_key_layout_is_exact`,\n`ord_equals_tree_key_order` |\n| Forged counts, extensions, tree proofs and relabelled reads never\nverify | lift verification | `forged_count_never_reproduces_a_root`,\n`forged_extension_never_reaches_the_committed_root`,\n`tree_proof_never_verifies_under_another_key`,\n`range_read_cannot_be_relabelled_to_a_lower_position` |\n| Within a candidate, inclusion requires a stream's intervals to be\ncontiguous and every lift's `advances` to be empty |\n`build_requires_entry` |\n`build_requires_entry_rejects_a_bridged_bundle_gap`,\n`build_requires_entry_rejects_gaps_and_any_advance` |\n\n</details>",
+          "timestamp": "2026-12-11T13:08:18Z",
+          "tree_id": "8bf04d5bcbdec2b02b37f599d63c55101c82a08e",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/3294ac64741ff831cf0ab21074cc9a89dcb0d4c4"
+        },
+        "date": 1797000492846,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19613169,
+            "range": "± 150973",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20210066,
+            "range": "± 161043",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21415889,
+            "range": "± 136305",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 26008142,
+            "range": "± 300703",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 59788602,
+            "range": "± 843259",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 366328356,
+            "range": "± 3590194",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2679388506,
+            "range": "± 27526915",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17660929,
+            "range": "± 171348",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17465420,
+            "range": "± 233490",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 18111936,
+            "range": "± 139910",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22647241,
+            "range": "± 171388",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 61741311,
+            "range": "± 841805",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 367147593,
+            "range": "± 6457288",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2807874137,
+            "range": "± 23219445",
             "unit": "ns/iter"
           }
         ]
