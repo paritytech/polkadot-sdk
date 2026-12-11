@@ -10444,6 +10444,7 @@ dependencies = [
  "primitive-types 0.13.1",
  "registrar-primitives",
  "scale-info",
+ "serde",
  "serde_json",
  "sp-debug-derive 14.0.0",
  "static_assertions",
