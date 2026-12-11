@@ -65,6 +65,10 @@ fn staking_async_parachain_genesis(params: GenesisParams, preset: String) -> ser
 	// `Preservation::Preserve`, so it needs spendable balance above ED, sized in rounds of
 	// `RewardBase` rather than tracking whatever endowment a preset picked.
 	balances.push((dap_buffer, STAKING_ASYNC_PARA_ED + crate::staking::RewardBase::get() * 1_000));
+	balances.push((
+		PolkadotXcm::trap_account().expect("the trap location converts to an account; qed"),
+		STAKING_ASYNC_PARA_ED,
+	));
 	// Deposits below ED into a missing account fail, so staging starts with ED.
 	balances.push((Dap::staging_account(), STAKING_ASYNC_PARA_ED));
 

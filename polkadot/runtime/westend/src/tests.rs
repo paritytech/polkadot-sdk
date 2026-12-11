@@ -422,3 +422,78 @@ mod drain_legacy_treasury_migration {
 		});
 	}
 }
+
+/// The trap account migration of `pallet_xcm` keeps existing traps in the legacy map (they were
+/// recorded under its storage prefix), funds the trap account, and the pallet's trap account
+/// try-state check passes afterwards.
+#[test]
+// Covers the deprecated legacy asset traps on purpose.
+#[allow(deprecated)]
+fn pallet_xcm_trap_account_migration_works() {
+	use frame_support::traits::{Currency, OnRuntimeUpgrade, StorageVersion};
+	use sp_runtime::traits::{BlakeTwo256, Hash};
+	use xcm::prelude::*;
+	use xcm_executor::traits::{ClaimAssets, TransactAsset};
+
+	new_test_ext().execute_with(|| {
+		let trap_account = XcmPallet::trap_account().expect("the trap location converts");
+		let ed = ExistentialDeposit::get();
+		let amount = 10 * ed;
+		let origin = Location::new(0, [Parachain(2000)]);
+		let assets: Assets = (Here, amount).into();
+
+		// A chain from before the trap account existed (this externalities only builds the
+		// system genesis): no balance, storage version 1, and a trap made under XCM v4 whose
+		// amount is counted in total issuance but held by nobody.
+		assert_eq!(<Balances as Inspect<AccountId>>::balance(&trap_account), 0);
+		StorageVersion::new(1).put::<XcmPallet>();
+		let versioned_assets = VersionedAssets::from(assets.clone()).into_version(4).unwrap();
+		let VersionedLocation::V4(origin_v4) =
+			VersionedLocation::from(origin.clone()).into_version(4).unwrap()
+		else {
+			panic!("converted to v4")
+		};
+		let hash = BlakeTwo256::hash_of(&(origin_v4, versioned_assets));
+		// Recorded under the `AssetTraps` prefix, which `LegacyAssetTraps` uses now.
+		pallet_xcm::LegacyAssetTraps::<Runtime>::insert(hash, 1);
+		core::mem::forget(<Balances as Currency<AccountId>>::issue(amount));
+		let issuance_before = <Balances as Inspect<AccountId>>::total_issuance();
+		assert!(XcmPallet::try_state_trap_account().is_err());
+
+		pallet_xcm::migration::v2::MigrateToV2::<Runtime>::on_runtime_upgrade();
+
+		assert_eq!(StorageVersion::get::<XcmPallet>(), 2);
+		assert_ok!(XcmPallet::try_state_trap_account());
+		assert_eq!(<Balances as Inspect<AccountId>>::balance(&trap_account), ed);
+		// Only the existential deposit was issued.
+		assert_eq!(<Balances as Inspect<AccountId>>::total_issuance(), issuance_before + ed);
+		assert!(pallet_xcm::HeldAssetTraps::<Runtime>::iter().next().is_none());
+		assert_eq!(pallet_xcm::LegacyAssetTraps::<Runtime>::get(hash), 1);
+
+		// The legacy trap is claimable through its v4 ticket. The claim mints back the amount the
+		// trap kept counted in total issuance, so total issuance doesn't change, and depositing
+		// the claimed assets puts that amount back into a balance.
+		let context = XcmContext { origin: Some(origin.clone()), message_id: [0; 32], topic: None };
+		let ticket: Location = GeneralIndex(4).into();
+		let claimed = <XcmPallet as ClaimAssets>::claim_assets(&origin, &ticket, &assets, &context)
+			.expect("legacy traps are claimable");
+		assert!(claimed.ensure_contains(&assets).is_ok());
+		assert_eq!(pallet_xcm::LegacyAssetTraps::<Runtime>::get(hash), 0);
+		assert_eq!(<Balances as Inspect<AccountId>>::total_issuance(), issuance_before + ed);
+		// Deposited as a `DepositAsset` following the `ClaimAsset` instruction would.
+		let beneficiary_account = AccountId::from([7u8; 32]);
+		let beneficiary: Location =
+			AccountId32 { network: None, id: beneficiary_account.clone().into() }.into();
+		<xcm_config::XcmConfig as xcm_executor::Config>::AssetTransactor::deposit_asset(
+			claimed,
+			&beneficiary,
+			Some(&context),
+		)
+		.map_err(|(_, error)| error)
+		.expect("claimed assets can be deposited");
+		assert_eq!(<Balances as Inspect<AccountId>>::balance(&beneficiary_account), amount);
+		assert_eq!(<Balances as Inspect<AccountId>>::balance(&trap_account), ed);
+		assert_eq!(<Balances as Inspect<AccountId>>::total_issuance(), issuance_before + ed);
+		assert_ok!(XcmPallet::try_state_trap_account());
+	});
+}
