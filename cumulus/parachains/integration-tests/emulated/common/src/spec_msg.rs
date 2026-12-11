@@ -66,7 +66,7 @@ fn inherent_data<T: Config>() -> MessagingInherentData {
 				let head = leaves.len() - 1;
 				let read = LossyRead {
 					frontier: frontier(&leaves[..head]),
-					payloads: vec![leaves[head].clone()],
+					payload: leaves[head].clone(),
 				};
 				data.registers.insert(channel, read);
 			}

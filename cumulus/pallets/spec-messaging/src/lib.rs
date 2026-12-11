@@ -392,7 +392,7 @@ pub mod pallet {
 		NotOpen,
 		/// The send would exceed the `MaxInFlight` credit gate.
 		NoCredit,
-		/// A register read is not exactly one leaf, or does not decode as a [`Register`].
+		/// A register read does not decode as exactly one [`Register`].
 		BadRegister,
 		/// No such channel exists.
 		UnknownChannel,
@@ -1020,11 +1020,9 @@ fn max_inherent_item_bytes<T: Config>(channels: u32, registers: u32) -> u64 {
 		InChannelId,
 		BoundedVec<BoundedVec<u8, T::MaxEncodedLeafSize>, T::MaxInboundMessagesPerItem>,
 	)>::max_encoded_len();
-	// An admitted LossyRead carries a frontier and exactly one encoded register payload.
 	let register = Register::max_encoded_len();
 	let read = OutChannelId::max_encoded_len() +
 		MmrFrontier::max_encoded_len() +
-		Compact(1u32).encoded_size() +
 		Compact(register as u32).encoded_size() +
 		register;
 	u64::from(channels)
@@ -1564,9 +1562,7 @@ impl<T: Config> Pallet<T> {
 			return Err(Error::<T>::UnknownChannel);
 		};
 		let cursor = state.register_cursor().ok_or(Error::<T>::NotAdmitted)?;
-		let [payload] = lossy.payloads.as_slice() else {
-			return Err(Error::<T>::BadRegister);
-		};
+		let payload = &lossy.payload;
 		let register =
 			Register::decode_all(&mut &payload[..]).map_err(|_| Error::<T>::BadRegister)?;
 

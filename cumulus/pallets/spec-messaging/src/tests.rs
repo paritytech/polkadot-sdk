@@ -685,7 +685,7 @@ fn register_validation_rejects_up_to_greater_than_sent() {
 		};
 		let mut data = MessagingInherentData::default();
 		data.registers
-			.insert(ch, LossyRead { frontier: MmrFrontier::new(), payloads: vec![reg.encode()] });
+			.insert(ch, LossyRead { frontier: MmrFrontier::new(), payload: reg.encode() });
 		assert_err!(
 			SpecMessaging::enact_messages(RuntimeOrigin::none(), data),
 			Error::<Test>::NotAdmitted
@@ -805,8 +805,7 @@ fn lossy_read_highwater_rule_rejects_non_monotonic_positions() {
 		)
 		.unwrap();
 		let mut data = MessagingInherentData::default();
-		data.registers
-			.insert(ch, LossyRead { frontier: f, payloads: vec![reg.encode()] });
+		data.registers.insert(ch, LossyRead { frontier: f, payload: reg.encode() });
 		assert_err!(
 			SpecMessaging::enact_messages(RuntimeOrigin::none(), data),
 			Error::<Test>::NotAdmitted
@@ -815,7 +814,7 @@ fn lossy_read_highwater_rule_rejects_non_monotonic_positions() {
 }
 
 #[test]
-fn lossy_read_rejects_empty_and_multiple_payloads() {
+fn register_read_rejects_empty_payload_and_trailing_bytes() {
 	new_test_ext().execute_with(|| {
 		let ch = out_channel();
 		assert_ok!(SpecMessaging::open_channel(
@@ -825,29 +824,13 @@ fn lossy_read_rejects_empty_and_multiple_payloads() {
 			ch.num
 		));
 
-		// Empty payloads:
-		let mut data = MessagingInherentData::default();
-		data.registers
-			.insert(ch, LossyRead { frontier: MmrFrontier::new(), payloads: vec![] });
-		assert_err!(
-			SpecMessaging::enact_messages(RuntimeOrigin::none(), data),
-			Error::<Test>::BadRegister
-		);
-
-		// 2 payloads:
-		let reg = Register {
-			up_to: MessagePosition(0),
-			status: RegisterStatus::Open { max_message_size: 1024 },
-		};
-		let mut data2 = MessagingInherentData::default();
-		data2.registers.insert(
-			ch,
-			LossyRead { frontier: MmrFrontier::new(), payloads: vec![reg.encode(), reg.encode()] },
-		);
-		assert_err!(
-			SpecMessaging::enact_messages(RuntimeOrigin::none(), data2),
-			Error::<Test>::BadRegister
-		);
+		for payload in [Vec::new(), (open_register(), open_register()).encode()] {
+			let data = registers(ch, LossyRead { frontier: MmrFrontier::new(), payload });
+			assert_err!(
+				SpecMessaging::enact_messages(RuntimeOrigin::none(), data),
+				Error::<Test>::BadRegister
+			);
+		}
 	});
 }
 
@@ -1267,8 +1250,7 @@ fn register_read_interval_starts_before_payload_and_stitches() {
 			status: RegisterStatus::Open { max_message_size: 1024 },
 			up_to: MessagePosition(0),
 		};
-		let lossy1 =
-			LossyRead { frontier: initial_frontier.clone(), payloads: vec![reg1.encode()] };
+		let lossy1 = LossyRead { frontier: initial_frontier.clone(), payload: reg1.encode() };
 		let data1 = MessagingInherentData {
 			channels: BTreeMap::new(),
 			registers: BTreeMap::from([(ch, lossy1)]),
@@ -1290,7 +1272,7 @@ fn register_read_interval_starts_before_payload_and_stitches() {
 			status: RegisterStatus::Open { max_message_size: 1024 },
 			up_to: MessagePosition(0),
 		};
-		let lossy2 = LossyRead { frontier: interval1.end.clone(), payloads: vec![reg2.encode()] };
+		let lossy2 = LossyRead { frontier: interval1.end.clone(), payload: reg2.encode() };
 		roll_one_block();
 		let data2 = MessagingInherentData {
 			channels: BTreeMap::new(),
@@ -1351,7 +1333,7 @@ fn next_register(
 	let payload = register.encode();
 	let before = frontier.clone();
 	frontier.append(leaf_hash_with_version(LEAF_VERSION, &payload));
-	registers(ch, LossyRead { frontier: before, payloads: vec![payload] })
+	registers(ch, LossyRead { frontier: before, payload })
 }
 
 fn want_open(ch: OutChannelId) {
@@ -1410,7 +1392,7 @@ fn register_read(position: usize) -> MessagingInherentData {
 	for register in &all[..position] {
 		frontier.append(leaf_hash_with_version(LEAF_VERSION, &register.encode()));
 	}
-	registers(out_channel(), LossyRead { frontier, payloads: vec![all[position].encode()] })
+	registers(out_channel(), LossyRead { frontier, payload: all[position].encode() })
 }
 
 /// What `create_inherent` keeps of `data`.
@@ -1612,7 +1594,7 @@ fn integrity_bound_covers_encoded_channel_and_register_items() {
 	let frontier =
 		MmrFrontier::from_parts(vec![Hash::default(); leaves.count_ones() as usize], leaves)
 			.expect("one peak for each set bit");
-	let read = (out_channel(), LossyRead { frontier, payloads: vec![open_register().encode()] });
+	let read = (out_channel(), LossyRead { frontier, payload: open_register().encode() });
 	for registers in 0..=MaxTouchedStreams::get() {
 		let channels = MaxTouchedStreams::get() - registers;
 		let encoded = u64::from(channels) * channel.encoded_size() as u64 +
@@ -1953,8 +1935,7 @@ fn strict_on_import_rejects_bad_items() {
 fn too_many_touched_streams_is_rejected() {
 	new_test_ext().execute_with(|| {
 		let max = MaxTouchedStreams::get() as u16;
-		let read =
-			|| LossyRead { frontier: MmrFrontier::new(), payloads: vec![open_register().encode()] };
+		let read = || LossyRead { frontier: MmrFrontier::new(), payload: open_register().encode() };
 		let mut data = MessagingInherentData::default();
 		for num in 0..=max {
 			let ch = OutChannelId { recipient: src(), domain: 0, num };
@@ -2236,7 +2217,7 @@ fn a_closing_register_requests_one_close_marker() {
 		let ch = out_channel();
 		want_open(ch);
 		let request = Register { up_to: MessagePosition(0), status: RegisterStatus::Closing };
-		let read = LossyRead { frontier: MmrFrontier::new(), payloads: vec![request.encode()] };
+		let read = LossyRead { frontier: MmrFrontier::new(), payload: request.encode() };
 		assert_ok!(SpecMessaging::enact_messages(
 			RuntimeOrigin::none(),
 			registers(ch, read.clone())
@@ -2314,7 +2295,7 @@ fn a_forged_register_position_lifts_to_no_committed_root() {
 
 		let read = |frontier: MmrFrontier| {
 			roll_one_block();
-			let read = LossyRead { frontier, payloads: vec![register.clone()] };
+			let read = LossyRead { frontier, payload: register.clone() };
 			assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), registers(ch, read)));
 			let streams = SpecMessaging::consumption_record().entries[&peer]
 				.iter()
@@ -2421,7 +2402,7 @@ fn check_saturated_block(ordinary_first: bool) {
 		for i in 0..MaxTouchedStreams::get() / 2 {
 			let out = OutChannelId { recipient: ParaId::from(4000 + i), ..out_channel() };
 			want_open(out);
-			let read = LossyRead { frontier: MmrFrontier::new(), payloads: vec![closing.encode()] };
+			let read = LossyRead { frontier: MmrFrontier::new(), payload: closing.encode() };
 			inherent.registers.insert(out, read);
 			leaves.insert(out.data_stream(), vec![ChannelMessage::Close.encode()]);
 
@@ -2794,10 +2775,7 @@ mod xcm_layer {
 				RuntimeOrigin::none(),
 				registers(
 					next,
-					LossyRead {
-						frontier: MmrFrontier::new(),
-						payloads: vec![open_register().encode()]
-					}
+					LossyRead { frontier: MmrFrontier::new(), payload: open_register().encode() }
 				)
 			));
 			for _ in 0..MaxInFlight::get() {

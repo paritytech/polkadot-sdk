@@ -955,10 +955,8 @@ fn a_near_limit_bundle_validates_with_maximum_mmr_proofs() {
 	// Only a bundle's first block consumes. Its inherents may take the full core, which ends the
 	// bundle there.
 	let mut read = MessagingInherentData::default();
-	read.registers.insert(
-		outbound,
-		LossyRead { frontier: MmrFrontier::new(), payloads: vec![register.clone()] },
-	);
+	read.registers
+		.insert(outbound, LossyRead { frontier: MmrFrontier::new(), payload: register.clone() });
 	let mut committed = BTreeMap::new();
 	let mut lifts = BTreeMap::new();
 	let mut bind = |(source, stream): (ParaId, StreamId), root: Hash, extension, advances| {
