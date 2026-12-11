@@ -1138,7 +1138,7 @@ impl<T: Config> XcmpMessageSource for Pallet<T> {
 					let page = <SignalMessages<T>>::get(*para_id);
 					defensive_assert!(!page.is_empty(), "Signals must exist");
 
-					if page.len() < max_size_now {
+					if page.len() <= max_size_now {
 						<SignalMessages<T>>::remove(*para_id);
 						*signals_exist = false;
 						break 'page_fetch page;
@@ -1155,7 +1155,7 @@ impl<T: Config> XcmpMessageSource for Pallet<T> {
 
 				if last_index > first_index {
 					let page = <OutboundXcmpMessages<T>>::get(*para_id, *first_index);
-					if page.len() < max_size_now {
+					if page.len() <= max_size_now {
 						<OutboundXcmpMessages<T>>::remove(*para_id, *first_index);
 						*first_index += 1;
 						*queued_bytes = queued_bytes.saturating_sub(page.len() as u32);

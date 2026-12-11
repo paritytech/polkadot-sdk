@@ -452,13 +452,15 @@ pub mod pallet {
 					Self::send_ump_signals(core_info);
 				}
 
+				let remaining_total_size: usize = up.iter().map(UpwardMessage::len).sum();
+				PendingUpwardMessagesSize::<T>::set(remaining_total_size.saturated_into());
+
 				// If the total size of the pending messages is less than the threshold,
 				// we decrease the fee factor, since the queue is less congested.
 				// This makes delivery of new messages cheaper.
 				let threshold = host_config
 					.max_upward_queue_size
 					.saturating_div(ump_constants::THRESHOLD_FACTOR);
-				let remaining_total_size: usize = up.iter().map(UpwardMessage::len).sum();
 				if remaining_total_size <= threshold as usize {
 					Self::decrease_fee_factor(());
 				}
@@ -1057,6 +1059,11 @@ pub mod pallet {
 	/// Upward messages that are still pending and not yet sent to the relay chain.
 	#[pallet::storage]
 	pub type PendingUpwardMessages<T: Config> = StorageValue<_, Vec<UpwardMessage>, ValueQuery>;
+
+	/// The total size of the upward messages that are still pending and not yet sent to
+	/// the relay chain.
+	#[pallet::storage]
+	pub type PendingUpwardMessagesSize<T: Config> = StorageValue<_, u64, ValueQuery>;
 
 	/// Upward signals that are still pending and not yet sent to the relay chain.
 	///
@@ -1843,39 +1850,32 @@ impl<T: Config> Pallet<T> {
 		// may change so that the message is no longer valid.
 		//
 		// However, changing this setting is expected to be rare.
-		if let Some(cfg) = HostConfiguration::<T>::get() {
-			if message_len > cfg.max_upward_message_size as usize {
-				return Err(MessageSendError::TooBig);
-			}
-			let threshold =
-				cfg.max_upward_queue_size.saturating_div(ump_constants::THRESHOLD_FACTOR);
-			// We check the threshold against total size and not number of messages since messages
-			// could be big or small.
-			<PendingUpwardMessages<T>>::append(message.clone());
-			let pending_messages = PendingUpwardMessages::<T>::get();
-			let total_size: usize = pending_messages.iter().map(UpwardMessage::len).sum();
-			if total_size > threshold as usize {
-				// We increase the fee factor by a factor based on the new message's size in KB
-				Self::increase_fee_factor((), message_len as u128);
-			}
-		} else {
+
+		let Some(cfg) = HostConfiguration::<T>::get() else {
 			// This storage field should carry over from the previous block. So if it's None
 			// then it must be that this is an edge-case where a message is attempted to be
 			// sent at the first block.
-			//
-			// Let's pass this message through. I think it's not unreasonable to expect that
-			// the message is not huge and it comes through, but if it doesn't it can be
-			// returned back to the sender.
-			//
-			// Thus fall through here.
-			<PendingUpwardMessages<T>>::append(message.clone());
+			// Let's stay safe and reject this message.
+			return Err(MessageSendError::NoChannel);
 		};
+		if message_len > cfg.max_upward_message_size as usize {
+			return Err(MessageSendError::TooBig);
+		}
 
-		// The relay ump does not use using_encoded
-		// We apply the same this to use the same hash
-		let hash = sp_io::hashing::blake2_256(&message);
-		Self::deposit_event(Event::UpwardMessageSent { message_hash: Some(hash) });
-		Ok((0, hash))
+		let message_hash = sp_io::hashing::blake2_256(&message);
+		PendingUpwardMessages::<T>::append(message);
+		let total_size =
+			PendingUpwardMessagesSize::<T>::get().saturating_add(message_len.saturated_into());
+		PendingUpwardMessagesSize::<T>::set(total_size);
+
+		let threshold = cfg.max_upward_queue_size.saturating_div(ump_constants::THRESHOLD_FACTOR);
+		if total_size > threshold as u64 {
+			// We increase the fee factor by a factor based on the new message's size in KB
+			Self::increase_fee_factor((), message_len as u128);
+		}
+
+		Self::deposit_event(Event::UpwardMessageSent { message_hash: Some(message_hash) });
+		Ok((0, message_hash))
 	}
 
 	/// Get the relay chain block number which was used as an anchor for the last block in this
@@ -1930,6 +1930,7 @@ impl<T: Config> UpwardMessageSender for Pallet<T> {
 
 impl<T: Config> InspectMessageQueues for Pallet<T> {
 	fn clear_messages() {
+		PendingUpwardMessagesSize::<T>::set(0);
 		PendingUpwardMessages::<T>::kill();
 	}
 
