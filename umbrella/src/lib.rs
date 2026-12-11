@@ -179,6 +179,10 @@ pub use cumulus_primitives_proof_size_hostfunction;
 #[cfg(feature = "cumulus-primitives-spec-messaging")]
 pub use cumulus_primitives_spec_messaging;
 
+/// Speculative messaging channel, inherent, fetch and runtime API types.
+#[cfg(feature = "cumulus-primitives-spec-messaging-protocol")]
+pub use cumulus_primitives_spec_messaging_protocol;
+
 /// Utilities to reclaim storage weight.
 #[cfg(feature = "cumulus-primitives-storage-weight-reclaim")]
 pub use cumulus_primitives_storage_weight_reclaim;

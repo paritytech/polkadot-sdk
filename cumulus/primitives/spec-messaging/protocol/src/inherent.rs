@@ -18,8 +18,8 @@
 //! ([`ConsumedStreams`], via the `consumed_streams()` runtime API) and what the node delivers in
 //! the messaging inherent ([`MessagingInherentData`] and [`LossyRead`]).
 //!
-//! Both sides are keyed by the consumer-side typed IDs ([`InChannelId`], [`OutChannelId`],
-//! [`BroadcastId`]), one map per stream kind, so kind/discipline mismatches and duplicate entries
+//! Both sides are keyed by the consumer-side typed IDs ([`InChannelId`], [`OutChannelId`]), one
+//! map per stream kind, so kind/discipline mismatches and duplicate entries
 //! for the same stream are unrepresentable.
 //!
 //! The inherent carries payloads and placement hints (`LossyRead::frontier`). No roots, no proofs.
@@ -30,10 +30,8 @@ use alloc::{collections::BTreeMap, vec::Vec};
 use codec::{Compact, Decode, DecodeWithMemTracking, Encode, Error as CodecError, Input};
 use scale_info::TypeInfo;
 
-use crate::{
-	channel::{BroadcastId, InChannelId, OutChannelId},
-	mmr::{MessagePosition, MmrFrontier},
-};
+use crate::channel::{InChannelId, OutChannelId};
+use cumulus_primitives_spec_messaging::{MessagePosition, MmrFrontier};
 
 /// Key of the messaging inherent in `InherentData`.
 pub const INHERENT_IDENTIFIER: sp_inherents::InherentIdentifier = *b"specmsg0";
@@ -51,29 +49,25 @@ pub struct ConsumedStreams {
 	/// Outbound channels whose recipient's register should be read, mapped to the cursor
 	/// (the position after the last applied register).
 	pub registers: BTreeMap<OutChannelId, MessagePosition>,
-	/// Active broadcast subscriptions, mapped to the cursor (`highwater + 1`, or `0` before the
-	/// first read).
-	pub events: BTreeMap<BroadcastId, MessagePosition>,
 }
 
 impl ConsumedStreams {
 	pub fn is_empty(&self) -> bool {
-		self.channels.is_empty() && self.registers.is_empty() && self.events.is_empty()
+		self.channels.is_empty() && self.registers.is_empty()
 	}
 
 	pub fn len(&self) -> usize {
-		self.channels.len() + self.registers.len() + self.events.len()
+		self.channels.len() + self.registers.len()
 	}
 }
 
-/// Lossy consumption item (register or event read): carries the stream's frontier just before its
-/// first payload, standing in for the frontier a lossy consumer does not store.
+/// A register head and the stream frontier immediately before it.
 ///
 /// Trust-free: a false `frontier` yields an endpoint no lift can bind.
 #[derive(Clone, Encode, Decode, DecodeWithMemTracking, PartialEq, Eq, Debug, TypeInfo, Default)]
 pub struct LossyRead {
 	pub frontier: MmrFrontier,
-	pub payloads: Vec<Payload>,
+	pub payload: Payload,
 }
 
 /// The messaging inherent: this block's consumption, keyed by the typed consumer-side IDs.
@@ -88,19 +82,17 @@ pub struct MessagingInherentData {
 	pub channels: BTreeMap<InChannelId, Vec<Payload>>,
 	/// Register reads on our outbound channels' `Ack` streams (lossy discipline).
 	pub registers: BTreeMap<OutChannelId, LossyRead>,
-	/// Event reads on active broadcast subscriptions (lossy discipline).
-	pub events: BTreeMap<BroadcastId, LossyRead>,
 }
 
 impl MessagingInherentData {
 	/// Whether this block consumed nothing. Then no inherent is placed.
 	pub fn is_empty(&self) -> bool {
-		self.channels.is_empty() && self.registers.is_empty() && self.events.is_empty()
+		self.channels.is_empty() && self.registers.is_empty()
 	}
 
-	/// Total number of streams touched across all three maps.
+	/// Total number of streams touched across both maps.
 	pub fn len(&self) -> usize {
-		self.channels.len() + self.registers.len() + self.events.len()
+		self.channels.len() + self.registers.len()
 	}
 }
 
@@ -149,11 +141,7 @@ fn decode_strict_map<K: Decode + Ord, V: Decode, I: Input>(
 
 impl Decode for MessagingInherentData {
 	fn decode<I: Input>(input: &mut I) -> Result<Self, CodecError> {
-		Ok(Self {
-			channels: decode_strict_map(input)?,
-			registers: decode_strict_map(input)?,
-			events: decode_strict_map(input)?,
-		})
+		Ok(Self { channels: decode_strict_map(input)?, registers: decode_strict_map(input)? })
 	}
 }
 
@@ -192,16 +180,11 @@ mod tests {
 	fn sample_inherent() -> MessagingInherentData {
 		let in_id = InChannelId { sender: ParaId::from(1000), domain: 0, num: 1 };
 		let out_id = OutChannelId { recipient: ParaId::from(2000), domain: 0, num: 0 };
-		let bcast_id = BroadcastId { sender: ParaId::from(3000), domain: 1, subdomain: 0, num: 7 };
 		MessagingInherentData {
 			channels: BTreeMap::from([(in_id, alloc::vec![alloc::vec![1, 2, 3]])]),
 			registers: BTreeMap::from([(
 				out_id,
-				LossyRead { frontier: MmrFrontier::new(), payloads: alloc::vec![alloc::vec![4]] },
-			)]),
-			events: BTreeMap::from([(
-				bcast_id,
-				LossyRead { frontier: MmrFrontier::new(), payloads: alloc::vec![alloc::vec![5]] },
+				LossyRead { frontier: MmrFrontier::new(), payload: alloc::vec![4] },
 			)]),
 		}
 	}
@@ -234,7 +217,7 @@ mod tests {
 	fn inherent_round_trips_and_rejects_unsorted_or_duplicate_keys() {
 		let data = sample_inherent();
 		assert_eq!(MessagingInherentData::decode(&mut &data.encode()[..]).unwrap(), data);
-		assert_eq!(data.len(), 3);
+		assert_eq!(data.len(), 2);
 
 		let a = InChannelId { sender: ParaId::from(1000), domain: 0, num: 0 };
 		let b = InChannelId { sender: ParaId::from(2000), domain: 0, num: 0 };
@@ -243,7 +226,6 @@ mod tests {
 		let unsorted = (
 			alloc::vec![(b, alloc::vec![alloc::vec![1u8]]), (a, alloc::vec![alloc::vec![2u8]])],
 			Vec::<(OutChannelId, LossyRead)>::new(),
-			Vec::<(BroadcastId, LossyRead)>::new(),
 		)
 			.encode();
 		assert!(MessagingInherentData::decode(&mut &unsorted[..]).is_err());
@@ -252,28 +234,21 @@ mod tests {
 		let duplicate = (
 			alloc::vec![(a, alloc::vec![alloc::vec![1u8]]), (a, alloc::vec![alloc::vec![2u8]])],
 			Vec::<(OutChannelId, LossyRead)>::new(),
-			Vec::<(BroadcastId, LossyRead)>::new(),
 		)
 			.encode();
 		assert!(MessagingInherentData::decode(&mut &duplicate[..]).is_err());
 	}
 
 	#[test]
-	fn register_and_event_keys_must_strictly_increase() {
+	fn register_keys_must_strictly_increase() {
 		let o1 = OutChannelId { recipient: ParaId::from(1000), domain: 0, num: 0 };
 		let o2 = OutChannelId { recipient: ParaId::from(2000), domain: 0, num: 0 };
-		let b1 = BroadcastId { sender: ParaId::from(1000), domain: 0, subdomain: 0, num: 0 };
-		let b2 = BroadcastId { sender: ParaId::from(2000), domain: 0, subdomain: 0, num: 0 };
 		let read = LossyRead::default();
 		let no_channels = Vec::<(InChannelId, Vec<Payload>)>::new;
 
 		for registers in [vec![(o2, read.clone()), (o1, read.clone())], vec![(o1, read.clone()); 2]]
 		{
-			let bytes = (no_channels(), registers, Vec::<(BroadcastId, LossyRead)>::new()).encode();
-			assert!(MessagingInherentData::decode(&mut &bytes[..]).is_err());
-		}
-		for events in [vec![(b2, read.clone()), (b1, read.clone())], vec![(b1, read.clone()); 2]] {
-			let bytes = (no_channels(), Vec::<(OutChannelId, LossyRead)>::new(), events).encode();
+			let bytes = (no_channels(), registers).encode();
 			assert!(MessagingInherentData::decode(&mut &bytes[..]).is_err());
 		}
 	}
@@ -367,9 +342,8 @@ mod tests {
 	#[test]
 	fn inherent_frozen_layout() {
 		let empty_frontier = [0u8, 0, 0, 0, 0, 0, 0, 0, 0x00]; // leaf count 0, no peaks
-		let read =
-			LossyRead { frontier: MmrFrontier::new(), payloads: alloc::vec![alloc::vec![4]] };
-		let read_bytes = [&empty_frontier[..], &[0x04, 0x04, 0x04]].concat();
+		let read = LossyRead { frontier: MmrFrontier::new(), payload: alloc::vec![4] };
+		let read_bytes = [&empty_frontier[..], &[0x04, 0x04]].concat();
 		assert_eq!(read.encode(), read_bytes);
 
 		let data = sample_inherent();
@@ -379,11 +353,7 @@ mod tests {
 			// registers: 1 entry, `OutChannelId { 2000, 0, 0 }`, then the read
 			&[0x04, 0xD0, 0x07, 0, 0, 0x00, 0x00, 0x00],
 			&empty_frontier,
-			&[0x04, 0x04, 0x04],
-			// events: 1 entry, `BroadcastId { 3000, 1, 0, 7 }`, then the read
-			&[0x04, 0xB8, 0x0B, 0, 0, 0x01, 0x00, 0x00, 0x07, 0, 0, 0],
-			&empty_frontier,
-			&[0x04, 0x04, 0x05],
+			&[0x04, 0x04],
 		]
 		.concat();
 		assert_eq!(data.encode(), expected);
