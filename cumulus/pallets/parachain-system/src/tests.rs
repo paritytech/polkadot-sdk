@@ -1014,11 +1014,16 @@ fn send_upward_message_num_per_candidate() {
 			1,
 			|| {
 				ParachainSystem::send_upward_message(b"Mr F was here".to_vec()).unwrap();
+				assert_eq!(PendingUpwardMessagesSize::<Test>::get(), 13);
 				ParachainSystem::send_upward_message(b"message 2".to_vec()).unwrap();
+				assert_eq!(PendingUpwardMessagesSize::<Test>::get(), 13 + 9);
 			},
 			|| {
 				let v = UpwardMessages::<Test>::get();
 				assert_eq!(v, vec![b"Mr F was here".to_vec()]);
+				// Only "message 2" is still pending.
+				assert_eq!(PendingUpwardMessages::<Test>::get(), vec![b"message 2".to_vec()]);
+				assert_eq!(PendingUpwardMessagesSize::<Test>::get(), 9);
 			},
 		)
 		.add_with_post_test(
@@ -1030,6 +1035,8 @@ fn send_upward_message_num_per_candidate() {
 			|| {
 				let v = UpwardMessages::<Test>::get();
 				assert_eq!(v, vec![b"message 2".to_vec()]);
+				assert!(PendingUpwardMessages::<Test>::get().is_empty());
+				assert_eq!(PendingUpwardMessagesSize::<Test>::get(), 0);
 			},
 		);
 }
@@ -1056,6 +1063,7 @@ fn send_upward_message_relay_bottleneck() {
 				// The message won't be sent because there is already one message in queue.
 				let v = UpwardMessages::<Test>::get();
 				assert!(v.is_empty());
+				assert_eq!(PendingUpwardMessagesSize::<Test>::get(), 8);
 			},
 		)
 		.add_with_post_test(
@@ -1064,6 +1072,7 @@ fn send_upward_message_relay_bottleneck() {
 			|| {
 				let v = UpwardMessages::<Test>::get();
 				assert_eq!(v, vec![vec![0u8; 8]]);
+				assert_eq!(PendingUpwardMessagesSize::<Test>::get(), 0);
 			},
 		);
 }
@@ -1093,7 +1102,35 @@ fn send_upward_message_check_size() {
 				ParachainSystem::send_upward_message(vec![0u8; 129]),
 				Err(MessageSendError::TooBig)
 			);
+			// The rejected message is not accounted for.
+			assert!(PendingUpwardMessages::<Test>::get().is_empty());
+			assert_eq!(PendingUpwardMessagesSize::<Test>::get(), 0);
 		});
+}
+
+#[test]
+fn send_upward_message_fails_without_host_config() {
+	new_test_ext().execute_with(|| {
+		assert!(HostConfiguration::<Test>::get().is_none());
+		assert_eq!(
+			ParachainSystem::send_upward_message(b"Test".to_vec()),
+			Err(MessageSendError::NoChannel)
+		);
+		assert!(PendingUpwardMessages::<Test>::get().is_empty());
+		assert_eq!(PendingUpwardMessagesSize::<Test>::get(), 0);
+	});
+}
+
+#[test]
+fn clear_messages_resets_pending_upward_messages_size() {
+	BlockTests::new().add(1, || {
+		ParachainSystem::send_upward_message(b"Test".to_vec()).unwrap();
+		assert_eq!(PendingUpwardMessagesSize::<Test>::get(), 4);
+
+		<ParachainSystem as InspectMessageQueues>::clear_messages();
+		assert!(PendingUpwardMessages::<Test>::get().is_empty());
+		assert_eq!(PendingUpwardMessagesSize::<Test>::get(), 0);
+	});
 }
 
 #[test]
@@ -1721,12 +1758,14 @@ fn ump_fee_factor_increases_and_decreases() {
 			|| {
 				// Fee factor increases in `send_upward_message`
 				ParachainSystem::send_upward_message(b"Test".to_vec()).unwrap();
+				assert_eq!(PendingUpwardMessagesSize::<Test>::get(), 4);
 				assert_eq!(UpwardDeliveryFeeFactor::<Test>::get(), FixedU128::from_u32(1));
 
 				ParachainSystem::send_upward_message(
 					b"This message will be enough to increase the fee factor".to_vec(),
 				)
 				.unwrap();
+				assert_eq!(PendingUpwardMessagesSize::<Test>::get(), 4 + 54);
 				assert_eq!(
 					UpwardDeliveryFeeFactor::<Test>::get(),
 					FixedU128::from_rational(105, 100)
@@ -1736,6 +1775,7 @@ fn ump_fee_factor_increases_and_decreases() {
 				// Factor decreases in `on_finalize`, but only if we are below the threshold
 				let messages = UpwardMessages::<Test>::get();
 				assert_eq!(messages, vec![b"Test".to_vec()]);
+				assert_eq!(PendingUpwardMessagesSize::<Test>::get(), 54);
 				assert_eq!(
 					UpwardDeliveryFeeFactor::<Test>::get(),
 					FixedU128::from_rational(105, 100)
@@ -1753,6 +1793,7 @@ fn ump_fee_factor_increases_and_decreases() {
 					messages,
 					vec![b"This message will be enough to increase the fee factor".to_vec()]
 				);
+				assert_eq!(PendingUpwardMessagesSize::<Test>::get(), 0);
 				// Now the delivery fee factor is decreased, since we are below the threshold
 				assert_eq!(UpwardDeliveryFeeFactor::<Test>::get(), FixedU128::from_u32(1));
 			},
