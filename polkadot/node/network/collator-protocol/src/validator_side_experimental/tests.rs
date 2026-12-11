@@ -3108,7 +3108,7 @@ async fn test_blocked_from_seconding_by_parent(#[case] valid_parent: bool) {
 	let third_peer = peer_id(3);
 	state.handle_peer_connected(&mut sender, third_peer, CollationVersion::V2).await;
 	state.handle_declare(&mut sender, third_peer, para_id).await;
-	let (_, pending_adv_1) = dummy_candidate(
+	let (pending_ccr_1, pending_adv_1) = dummy_candidate(
 		active_leaf,
 		para_id,
 		third_peer,
@@ -3116,7 +3116,7 @@ async fn test_blocked_from_seconding_by_parent(#[case] valid_parent: bool) {
 		leaf_info.session_index,
 		Hash::from_low_u64_be(0),
 	);
-	let (_, pending_adv_2) = dummy_candidate(
+	let (pending_ccr_2, pending_adv_2) = dummy_candidate(
 		active_leaf,
 		para_id,
 		third_peer,
@@ -3195,6 +3195,31 @@ async fn test_blocked_from_seconding_by_parent(#[case] valid_parent: bool) {
 		test_state
 			.assert_collation_requests([pending_adv_1, pending_adv_2].into())
 			.await;
+
+		// The second collation is dropped.
+		for (ccr, adv) in [(pending_ccr_1, pending_adv_1), (pending_ccr_2, pending_adv_2)] {
+			let res = Ok(CollationFetchingResponse::Collation(ccr.to_plain(), dummy_pov()));
+			futures::join!(
+				state.handle_fetched_collation(&mut sender, (adv, res)),
+				test_state.assert_pvd_request(adv, None, adv.scheduling_parent)
+			);
+		}
+		assert!(db.witnessed_slash().is_none());
+
+		let (_, pending_adv_3) = dummy_candidate(
+			active_leaf,
+			para_id,
+			second_peer,
+			leaf_info.assigned_core,
+			leaf_info.session_index,
+			Hash::from_low_u64_be(2),
+		);
+		test_state.handle_advertisement(&mut state, pending_adv_3).await;
+		state
+			.try_launch_new_fetch_requests(&mut sender, &test_state.pp_known_output_heads)
+			.await;
+		test_state.assert_collation_requests([pending_adv_3].into()).await;
+		test_state.assert_no_messages().await;
 	}
 }
 
