@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796981462656,
+  "lastUpdate": 1796990450652,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -159839,6 +159839,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2928318003,
             "range": "± 17923235",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "141152972+Stephenlawrence00@users.noreply.github.com",
+            "name": "html//stephlou",
+            "username": "Stephenlawrence00"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "4f5b4ba5f9e5652133377b50aa7554f51bef3d2d",
+          "message": "pallet-accumulate-and-forward: split credit passed to DealWithFeesSplit::on_unbalanced (#14256)\n\nImplements `on_nonzero_unbalanced` for `DealWithFeesSplit` so a single\ncredit passed to `on_unbalanced` (as the XCM trader `UsingComponents`\ndoes) is split instead of burned, with a test. Closes #14255.",
+          "timestamp": "2026-12-11T09:38:34Z",
+          "tree_id": "aed5a0c2fb7e632ae7f92a291fe245f05051d21e",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/4f5b4ba5f9e5652133377b50aa7554f51bef3d2d"
+        },
+        "date": 1796990414078,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 33225859,
+            "range": "± 1525274",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 37275203,
+            "range": "± 3235132",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 31226354,
+            "range": "± 2385010",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 43273405,
+            "range": "± 3277915",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 102320974,
+            "range": "± 6173699",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 506365129,
+            "range": "± 16525011",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 3150300171,
+            "range": "± 113025480",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 21760268,
+            "range": "± 415507",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 20002127,
+            "range": "± 859282",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 20380423,
+            "range": "± 811609",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 28268784,
+            "range": "± 786989",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 70215089,
+            "range": "± 2692051",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 436954207,
+            "range": "± 11032012",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 3112299287,
+            "range": "± 64133622",
             "unit": "ns/iter"
           }
         ]
