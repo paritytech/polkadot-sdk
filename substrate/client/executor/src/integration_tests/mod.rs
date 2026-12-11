@@ -459,6 +459,7 @@ fn mk_test_runtime(
 		blob,
 		true,
 		None,
+		false,
 	)
 	.expect("failed to instantiate wasm runtime")
 }
@@ -684,6 +685,7 @@ fn memory_is_cleared_between_invocations(wasm_method: WasmExecutionMethod) {
 		RuntimeBlob::uncompress_if_needed(&binary[..]).unwrap(),
 		true,
 		None,
+		false,
 	)
 	.unwrap();
 
@@ -901,7 +903,7 @@ fn import_doubles_heap_strategy(wasm_method: WasmExecutionMethod) {
 /// Calls `method` with `data` in all contexts and returns if the calls succeeded.
 fn call_in_all_contexts(
 	wasm_method: WasmExecutionMethod,
-	block_building_limits: crate::BlockBuildingLimits,
+	block_building_limits: crate::StackLimits,
 	method: &str,
 	data: &[u8],
 ) -> [bool; 3] {
@@ -926,7 +928,7 @@ fn call_in_all_contexts(
 test_wasm_execution!(block_building_stack_limit_only_applies_to_block_building);
 fn block_building_stack_limit_only_applies_to_block_building(wasm_method: WasmExecutionMethod) {
 	let call = |logical_stack_max| {
-		let limits = crate::BlockBuildingLimits { stack_reserve: 0, logical_stack_max };
+		let limits = crate::StackLimits { stack_reserve: 0, logical_stack_max };
 		call_in_all_contexts(wasm_method, limits, "test_blake2_256", &b"Hello".to_vec().encode())
 	};
 
@@ -938,7 +940,7 @@ fn block_building_stack_limit_only_applies_to_block_building(wasm_method: WasmEx
 test_wasm_execution!(block_building_stack_reserve_only_applies_to_block_building);
 fn block_building_stack_reserve_only_applies_to_block_building(wasm_method: WasmExecutionMethod) {
 	let call = |stack_reserve| {
-		let limits = crate::BlockBuildingLimits { stack_reserve, logical_stack_max: None };
+		let limits = crate::StackLimits { stack_reserve, logical_stack_max: None };
 		call_in_all_contexts(wasm_method, limits, "allocates_huge_stack_array", &false.encode())
 	};
 

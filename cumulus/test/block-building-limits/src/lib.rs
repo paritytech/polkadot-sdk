@@ -32,7 +32,7 @@ use cumulus_primitives_parachain_inherent::{ParachainInherentData, INHERENT_IDEN
 use cumulus_test_relay_sproof_builder::RelayStateSproofBuilder;
 use polkadot_parachain_primitives::primitives::{BlockData, HeadData, ValidationParams};
 use sc_consensus_aura::{find_pre_digest, standalone::slot_author};
-use sc_executor::{BlockBuildingLimits, WasmExecutor};
+use sc_executor::{StackLimits, WasmExecutor};
 use sp_api::{ConstructRuntimeApi, ProofRecorder, ProvideRuntimeApi};
 use sp_block_builder::BlockBuilder;
 use sp_blockchain::HeaderBackend;
@@ -76,7 +76,7 @@ const MAX_POV_SIZE: u32 = 10 * 1024 * 1024;
 
 /// Bytes of the stack that building and `validate_block` leave unused, see the [crate]
 /// documentation.
-const BASELINE_STACK_RESERVE: u32 = 512 * 1024;
+pub const BASELINE_STACK_RESERVE: u32 = 512 * 1024;
 
 /// Depth up to which [`deepest`] searches for a depth that does not work.
 const MAX_DEPTH: u32 = 1 << 20;
@@ -106,15 +106,12 @@ pub fn assert_stack_margin<RuntimeApi>(
 	let limited = TestParachain::new(
 		genesis.clone(),
 		para_id,
-		BlockBuildingLimits {
-			stack_reserve: limits.stack_reserve + BASELINE_STACK_RESERVE,
-			..limits
-		},
+		StackLimits { stack_reserve: limits.stack_reserve + BASELINE_STACK_RESERVE, ..limits },
 	);
 	let baseline = TestParachain::new(
 		genesis,
 		para_id,
-		BlockBuildingLimits { stack_reserve: BASELINE_STACK_RESERVE, ..limits },
+		StackLimits { stack_reserve: BASELINE_STACK_RESERVE, ..limits },
 	);
 	let genesis_hash = limited.client.info().genesis_hash;
 	let build = |parachain: &TestParachain<RuntimeApi>, depth| {
@@ -201,7 +198,7 @@ where
 	RuntimeApi::RuntimeApi:
 		BlockBuilder<Block> + AuraApi<Block, AuthorityId> + RelayParentOffsetApi<Block>,
 {
-	fn new(genesis: Storage, para_id: u32, limits: BlockBuildingLimits) -> Self {
+	fn new(genesis: Storage, para_id: u32, limits: StackLimits) -> Self {
 		let executor = WasmExecutor::<HostFunctions>::builder()
 			.with_allow_missing_host_functions(true)
 			.with_block_building_limits(limits)
@@ -321,7 +318,7 @@ where
 fn validate_block(wasm: &[u8], stack_reserve: u32, block: BuiltBlock) -> Result<(), String> {
 	let executor = WasmExecutor::<HostFunctions>::builder()
 		.with_allow_missing_host_functions(true)
-		.with_block_building_limits(BlockBuildingLimits { stack_reserve, logical_stack_max: None })
+		.with_block_building_limits(StackLimits { stack_reserve, logical_stack_max: None })
 		.build();
 	let params = ValidationParams {
 		block_data: BlockData(block.data.encode()),

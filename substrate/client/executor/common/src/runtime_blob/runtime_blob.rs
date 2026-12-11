@@ -24,15 +24,12 @@ use wasm_instrument::parity_wasm::elements::{
 };
 use wasmparser::{BinaryReader, Name, NameSectionReader};
 
-/// Name under which [`RuntimeBlob::prepare_for_block_building_limits`] exports the stack pointer.
+/// Name under which [`RuntimeBlob::inject_stack_depth_metering`] exports the stack pointer.
 pub const STACK_POINTER_EXPORT: &str = "__sc_executor_stack_pointer";
 
-/// Name under which [`RuntimeBlob::prepare_for_block_building_limits`] exports the counter of the
+/// Name under which [`RuntimeBlob::inject_stack_depth_metering`] exports the counter of the
 /// stack depth metering.
 pub const STACK_HEIGHT_EXPORT: &str = "__sc_executor_stack_height";
-
-/// Stack depth limit [`RuntimeBlob::prepare_for_block_building_limits`] instruments a module with.
-pub const STACK_HEIGHT_LIMIT: u32 = 1 << 31;
 
 /// A program blob containing a Substrate runtime.
 #[derive(Clone)]
@@ -88,49 +85,47 @@ impl RuntimeBlob {
 	/// The stack cost of a function is computed based on how much locals there are and the maximum
 	/// depth of the wasm operand stack.
 	///
-	/// Only valid for WASM programs; will return an error if the blob is a PolkaVM program.
-	pub fn inject_stack_depth_metering(self, stack_depth_limit: u32) -> Result<Self, WasmError> {
-		let injected_module =
-			wasm_instrument::inject_stack_limiter(self.into_webassembly_blob()?, stack_depth_limit)
-				.map_err(|e| {
-					WasmError::Other(format!("cannot inject the stack limiter: {:?}", e))
-				})?;
-
-		Ok(Self(BlobKind::WebAssembly(injected_module)))
-	}
-
-	/// Prepares this module for calls with
-	/// [`BlockBuildingLimits`](crate::wasm_runtime::BlockBuildingLimits).
-	///
-	/// It exports the stack pointer as [`STACK_POINTER_EXPORT`]. The stack pointer is the global
-	/// that the name section names `__stack_pointer`. Without such a global, the stack pointer is
-	/// not exported.
-	///
-	/// It injects the stack depth metering (see [`Self::inject_stack_depth_metering`]) with the
-	/// limit [`STACK_HEIGHT_LIMIT`] and exports its counter as [`STACK_HEIGHT_EXPORT`].
+	/// To support [`StackLimits`](crate::wasm_runtime::StackLimits), it exports the counter as
+	/// [`STACK_HEIGHT_EXPORT`] and the stack pointer as [`STACK_POINTER_EXPORT`]. The stack
+	/// pointer is the global that the name section names `__stack_pointer`. Without such a global,
+	/// the stack pointer is not exported.
 	///
 	/// Only valid for WASM programs; will return an error if the blob is a PolkaVM program.
-	pub fn prepare_for_block_building_limits(mut self) -> Result<Self, WasmError> {
-		if let Some(index) = self.global_index("__stack_pointer") {
+	pub fn inject_stack_depth_metering(
+		mut self,
+		stack_depth_limit: u32,
+	) -> Result<Self, WasmError> {
+		if let Some(index) = self.find_global_index_in_name_section("__stack_pointer") {
 			push_export(
 				self.as_webassembly_blob_mut()?,
 				ExportEntry::new(STACK_POINTER_EXPORT.into(), Internal::Global(index)),
 			);
 		}
 
-		self = self.inject_stack_depth_metering(STACK_HEIGHT_LIMIT)?;
+		let global_count =
+			|module: &Module| module.global_section().map_or(0, |globals| globals.entries().len());
+		let index = global_count(self.as_webassembly_blob()?);
+
+		let mut module =
+			wasm_instrument::inject_stack_limiter(self.into_webassembly_blob()?, stack_depth_limit)
+				.map_err(|e| {
+					WasmError::Other(format!("cannot inject the stack limiter: {:?}", e))
+				})?;
 
 		// The metering appends its counter as the last entry of the global section. Its code refers
 		// to the counter by the position of that entry, ignoring imported globals, so the counter
 		// is exported under the same index.
-		let module = self.as_webassembly_blob_mut()?;
-		let index = module
-			.global_section()
-			.map(|globals| globals.entries().len() as u32 - 1)
-			.expect("the metering adds a global section if there is none; qed");
-		push_export(module, ExportEntry::new(STACK_HEIGHT_EXPORT.into(), Internal::Global(index)));
+		if global_count(&module) != index + 1 {
+			return Err(WasmError::Other(
+				"the stack limiter did not append its counter to the global section".into(),
+			));
+		}
+		push_export(
+			&mut module,
+			ExportEntry::new(STACK_HEIGHT_EXPORT.into(), Internal::Global(index as u32)),
+		);
 
-		Ok(self)
+		Ok(Self(BlobKind::WebAssembly(module)))
 	}
 
 	/// Converts a WASM memory import into a memory section and exports it.
@@ -227,7 +222,7 @@ impl RuntimeBlob {
 	}
 
 	/// Returns the index of the global that the name section names `name`.
-	fn global_index(&self, name: &str) -> Option<u32> {
+	fn find_global_index_in_name_section(&self, name: &str) -> Option<u32> {
 		let names = self.custom_section_contents("name")?;
 		NameSectionReader::new(BinaryReader::new(names, 0))
 			.into_iter()

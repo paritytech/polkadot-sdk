@@ -27,7 +27,7 @@ use codec::Decode;
 use parking_lot::Mutex;
 use sc_executor_common::{
 	runtime_blob::RuntimeBlob,
-	wasm_runtime::{BlockBuildingLimits, HeapAllocStrategy, WasmInstance, WasmModule},
+	wasm_runtime::{HeapAllocStrategy, StackLimits, WasmInstance, WasmModule},
 };
 use schnellru::{ByLength, LruMap};
 use sp_core::traits::{Externalities, FetchRuntimeCode, RuntimeCode};
@@ -138,7 +138,7 @@ impl VersionedRuntime {
 		&self,
 		ext: &mut dyn Externalities,
 		heap_alloc_strategy: HeapAllocStrategy,
-		block_building_limits: BlockBuildingLimits,
+		stack_limits: StackLimits,
 		f: F,
 	) -> Result<R, Error>
 	where
@@ -169,7 +169,7 @@ impl VersionedRuntime {
 				if !new_inst {
 					instance.set_heap_alloc_strategy(heap_alloc_strategy);
 				}
-				instance.set_block_building_limits(block_building_limits);
+				instance.set_stack_limits(stack_limits);
 
 				let result = f(&*self.module, &mut *instance, self.version.as_ref(), ext);
 				if let Err(e) = &result {
@@ -206,7 +206,7 @@ impl VersionedRuntime {
 
 				// Allocate a new instance
 				let mut instance = self.module.new_instance(heap_alloc_strategy)?;
-				instance.set_block_building_limits(block_building_limits);
+				instance.set_stack_limits(stack_limits);
 
 				f(&*self.module, &mut *instance, self.version.as_ref(), ext)
 			},
@@ -222,7 +222,7 @@ impl VersionedRuntime {
 		&self,
 		ext: &mut dyn Externalities,
 		heap_alloc_strategy: HeapAllocStrategy,
-		block_building_limits: BlockBuildingLimits,
+		stack_limits: StackLimits,
 		f: F,
 	) -> Result<R, Error>
 	where
@@ -233,7 +233,7 @@ impl VersionedRuntime {
 		) -> Result<R, Error>,
 	{
 		let mut instance = self.interruptible_module.get()?.new_instance(heap_alloc_strategy)?;
-		instance.set_block_building_limits(block_building_limits);
+		instance.set_stack_limits(stack_limits);
 
 		f(&mut *instance, self.version.as_ref(), ext)
 	}
@@ -258,6 +258,9 @@ pub struct RuntimeCache {
 	/// The size of the instances cache for each runtime.
 	max_runtime_instances: usize,
 	cache_path: Option<PathBuf>,
+	/// Compile the runtimes with the stack depth metering, required for non-default
+	/// [`StackLimits`].
+	stack_metering: bool,
 }
 
 impl RuntimeCache {
@@ -271,13 +274,22 @@ impl RuntimeCache {
 	///
 	/// `runtime_cache_size` specifies the number of different runtimes versions preserved in an
 	/// in-memory cache, must always be at least 1.
+	///
+	/// `stack_metering` compiles the runtimes with the stack depth metering, required for
+	/// non-default [`StackLimits`].
 	pub fn new(
 		max_runtime_instances: usize,
 		cache_path: Option<PathBuf>,
 		runtime_cache_size: u8,
+		stack_metering: bool,
 	) -> RuntimeCache {
 		let cap = ByLength::new(runtime_cache_size.max(1) as u32);
-		RuntimeCache { runtimes: Mutex::new(LruMap::new(cap)), max_runtime_instances, cache_path }
+		RuntimeCache {
+			runtimes: Mutex::new(LruMap::new(cap)),
+			max_runtime_instances,
+			cache_path,
+			stack_metering,
+		}
 	}
 
 	/// Prepares a WASM module instance and executes given function for it.
@@ -293,7 +305,7 @@ impl RuntimeCache {
 	///
 	/// `heap_alloc_strategy` - The heap allocation strategy to use.
 	///
-	/// `block_building_limits` - The block building limits to apply to the call.
+	/// `stack_limits` - The stack limits to apply to the call.
 	///
 	/// `allow_missing_func_imports` - Ignore missing function imports.
 	///
@@ -314,7 +326,7 @@ impl RuntimeCache {
 		ext: &mut dyn Externalities,
 		wasm_method: WasmExecutionMethod,
 		heap_alloc_strategy: HeapAllocStrategy,
-		block_building_limits: BlockBuildingLimits,
+		stack_limits: StackLimits,
 		allow_missing_func_imports: bool,
 		f: F,
 	) -> Result<Result<R, Error>, Error>
@@ -335,7 +347,7 @@ impl RuntimeCache {
 			allow_missing_func_imports,
 		)?;
 
-		Ok(versioned_runtime.with_instance(ext, heap_alloc_strategy, block_building_limits, f))
+		Ok(versioned_runtime.with_instance(ext, heap_alloc_strategy, stack_limits, f))
 	}
 
 	/// Prepares a fresh WASM module instance supporting execution timeouts and executes given
@@ -353,7 +365,7 @@ impl RuntimeCache {
 		ext: &mut dyn Externalities,
 		wasm_method: WasmExecutionMethod,
 		heap_alloc_strategy: HeapAllocStrategy,
-		block_building_limits: BlockBuildingLimits,
+		stack_limits: StackLimits,
 		allow_missing_func_imports: bool,
 		f: F,
 	) -> Result<Result<R, Error>, Error>
@@ -373,12 +385,7 @@ impl RuntimeCache {
 			allow_missing_func_imports,
 		)?;
 
-		Ok(versioned_runtime.with_interruptible_instance(
-			ext,
-			heap_alloc_strategy,
-			block_building_limits,
-			f,
-		))
+		Ok(versioned_runtime.with_interruptible_instance(ext, heap_alloc_strategy, stack_limits, f))
 	}
 
 	/// Get the cached [`VersionedRuntime`] for the given code, creating and caching it first if
@@ -417,6 +424,7 @@ impl RuntimeCache {
 			allow_missing_func_imports,
 			self.max_runtime_instances,
 			self.cache_path.as_deref(),
+			self.stack_metering,
 		);
 
 		match result {
@@ -442,11 +450,18 @@ impl RuntimeCache {
 	}
 }
 
+/// [`DeterministicStackLimit::logical_max`](sc_executor_wasmtime::DeterministicStackLimit) of the
+/// runtimes.
+///
+/// It is never reached, calls are limited by [`StackLimits::logical_stack_max`].
+const LOGICAL_STACK_MAX: u32 = 1 << 31;
+
 fn wasmtime_config(
 	heap_alloc_strategy: HeapAllocStrategy,
 	instantiation_strategy: sc_executor_wasmtime::InstantiationStrategy,
 	allow_missing_func_imports: bool,
 	cache_path: Option<&Path>,
+	stack_metering: bool,
 ) -> sc_executor_wasmtime::Config {
 	sc_executor_wasmtime::Config {
 		allow_missing_func_imports,
@@ -454,7 +469,12 @@ fn wasmtime_config(
 		semantics: sc_executor_wasmtime::Semantics {
 			heap_alloc_strategy,
 			instantiation_strategy,
-			deterministic_stack_limit: None,
+			deterministic_stack_limit: stack_metering.then_some(
+				sc_executor_wasmtime::DeterministicStackLimit {
+					logical_max: LOGICAL_STACK_MAX,
+					native_stack_max: 1024 * 1024,
+				},
+			),
 			canonicalize_nans: false,
 			parallel_compilation: true,
 			wasm_multi_value: false,
@@ -467,12 +487,16 @@ fn wasmtime_config(
 }
 
 /// Create a wasm runtime with the given `code`.
+///
+/// `stack_metering` compiles it with the stack depth metering, required for non-default
+/// [`StackLimits`].
 pub fn create_wasm_runtime_with_code<H>(
 	wasm_method: WasmExecutionMethod,
 	heap_alloc_strategy: HeapAllocStrategy,
 	blob: RuntimeBlob,
 	allow_missing_func_imports: bool,
 	cache_path: Option<&Path>,
+	stack_metering: bool,
 ) -> Result<Box<dyn WasmModule>, WasmError>
 where
 	H: HostFunctions,
@@ -491,6 +515,7 @@ where
 					instantiation_strategy,
 					allow_missing_func_imports,
 					cache_path,
+					stack_metering,
 				),
 			)
 			.map(|runtime| -> Box<dyn WasmModule> { Box::new(runtime) })
@@ -506,6 +531,7 @@ fn create_wasm_runtimes<H>(
 	blob: RuntimeBlob,
 	allow_missing_func_imports: bool,
 	cache_path: Option<&Path>,
+	stack_metering: bool,
 ) -> Result<(Box<dyn WasmModule>, InterruptibleModule), WasmError>
 where
 	H: HostFunctions,
@@ -529,7 +555,6 @@ where
 		return Ok((module, interruptible_module));
 	}
 
-	let blob = blob.prepare_for_block_building_limits()?;
 	let interruptible_blob = blob.clone();
 	let runtime = create_wasm_runtime_with_code::<H>(
 		wasm_method,
@@ -537,6 +562,7 @@ where
 		blob,
 		allow_missing_func_imports,
 		cache_path,
+		stack_metering,
 	)?;
 
 	let WasmExecutionMethod::Compiled { instantiation_strategy } = wasm_method;
@@ -548,6 +574,7 @@ where
 		instantiation_strategy,
 		allow_missing_func_imports,
 		cache_path,
+		stack_metering,
 	);
 	config.semantics.epoch_interruption = true;
 
@@ -644,6 +671,7 @@ fn create_versioned_wasm_runtime<H>(
 	allow_missing_func_imports: bool,
 	max_instances: usize,
 	cache_path: Option<&Path>,
+	stack_metering: bool,
 ) -> Result<VersionedRuntime, WasmError>
 where
 	H: HostFunctions,
@@ -663,6 +691,7 @@ where
 		blob,
 		allow_missing_func_imports,
 		cache_path,
+		stack_metering,
 	)?;
 
 	// If the runtime blob doesn't embed the runtime version then use the legacy version query

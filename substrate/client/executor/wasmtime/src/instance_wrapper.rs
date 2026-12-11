@@ -24,8 +24,8 @@ use std::sync::Arc;
 use crate::runtime::{InstanceCounter, ReleaseInstanceHandle, Store, StoreData};
 use sc_executor_common::{
 	error::{Backtrace, Error, MessageWithBacktrace, Result, WasmError},
-	runtime_blob::{STACK_HEIGHT_EXPORT, STACK_HEIGHT_LIMIT, STACK_POINTER_EXPORT},
-	wasm_runtime::{BlockBuildingLimits, HeapAllocStrategy},
+	runtime_blob::{STACK_HEIGHT_EXPORT, STACK_POINTER_EXPORT},
+	wasm_runtime::{HeapAllocStrategy, StackLimits},
 };
 use sp_wasm_interface::{Pointer, WordSize};
 use wasmtime::{AsContext, AsContextMut, Engine, Global, Instance, InstancePre, Memory, Trap, Val};
@@ -235,11 +235,12 @@ impl InstanceWrapper {
 	/// Applies `limits` to this instance before calling into it.
 	///
 	/// Lowers the stack pointer by the `stack_reserve`, rounded up to the 16 byte stack alignment.
-	/// Starts the counter of the stack depth metering at [`STACK_HEIGHT_LIMIT`] minus the
-	/// `logical_stack_max`.
-	pub(crate) fn apply_block_building_limits(
+	/// Starts the counter of the stack depth metering at the `logical_max` the module was compiled
+	/// with minus the `logical_stack_max`.
+	pub(crate) fn apply_stack_limits(
 		&mut self,
-		limits: BlockBuildingLimits,
+		limits: StackLimits,
+		logical_max: Option<u32>,
 	) -> Result<()> {
 		if limits.stack_reserve > 0 {
 			let stack_pointer = self.global(STACK_POINTER_EXPORT)?;
@@ -255,7 +256,8 @@ impl InstanceWrapper {
 
 		if let Some(logical_stack_max) = limits.logical_stack_max {
 			let stack_height = self.global(STACK_HEIGHT_EXPORT)?;
-			let start = STACK_HEIGHT_LIMIT
+			let start = logical_max
+				.ok_or_else(|| Error::from("the module has no deterministic stack limit"))?
 				.checked_sub(logical_stack_max)
 				.ok_or_else(|| Error::from("the logical stack maximum is too large"))?;
 			self.set_global(stack_height, start)?;

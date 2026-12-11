@@ -19,7 +19,7 @@
 use crate::{
 	error::{Error, Result},
 	wasm_runtime::{RuntimeCache, WasmExecutionMethod},
-	BlockBuildingLimits, RuntimeVersionOf,
+	RuntimeVersionOf, StackLimits,
 };
 
 use std::{
@@ -75,7 +75,7 @@ pub struct WasmExecutorBuilder<H = sp_io::SubstrateHostFunctions> {
 	onchain_heap_alloc_strategy: Option<HeapAllocStrategy>,
 	offchain_heap_alloc_strategy: Option<HeapAllocStrategy>,
 	ignore_onchain_heap_pages: bool,
-	block_building_limits: BlockBuildingLimits,
+	block_building_limits: StackLimits,
 	max_runtime_instances: usize,
 	cache_path: Option<PathBuf>,
 	allow_missing_host_functions: bool,
@@ -140,8 +140,9 @@ impl<H> WasmExecutorBuilder<H> {
 	/// These are the calls in the [`CallContext::Onchain`] context with `import: false`. All other
 	/// calls run without these limits.
 	///
-	/// By default block building runs without these limits.
-	pub fn with_block_building_limits(mut self, limits: BlockBuildingLimits) -> Self {
+	/// By default block building runs without these limits. Other limits compile the runtimes with
+	/// the stack depth metering, which slows down all calls.
+	pub fn with_block_building_limits(mut self, limits: StackLimits) -> Self {
 		self.block_building_limits = limits;
 		self
 	}
@@ -208,6 +209,7 @@ impl<H> WasmExecutorBuilder<H> {
 				self.max_runtime_instances,
 				self.cache_path.clone(),
 				self.runtime_cache_size,
+				self.block_building_limits != StackLimits::default(),
 			)),
 			cache_path: self.cache_path,
 			allow_missing_host_functions: self.allow_missing_host_functions,
@@ -228,7 +230,7 @@ pub struct WasmExecutor<H = sp_io::SubstrateHostFunctions> {
 	/// Ignore onchain heap pages value.
 	ignore_onchain_heap_pages: bool,
 	/// The limits for calls that build a block.
-	block_building_limits: BlockBuildingLimits,
+	block_building_limits: StackLimits,
 	/// WASM runtime cache.
 	cache: Arc<RuntimeCache>,
 	/// The path to a directory which the executor can leverage for a file cache, e.g. put there
@@ -302,6 +304,7 @@ impl<H> WasmExecutor<H> {
 				max_runtime_instances,
 				cache_path.clone(),
 				runtime_cache_size,
+				false,
 			)),
 			cache_path,
 			allow_missing_host_functions: false,
@@ -354,8 +357,8 @@ where
 		}
 	}
 
-	/// Block building limits for calling into the runtime in the given `context`.
-	fn block_building_limits(&self, context: CallContext) -> BlockBuildingLimits {
+	/// Stack limits for calling into the runtime in the given `context`.
+	fn stack_limits(&self, context: CallContext) -> StackLimits {
 		match context {
 			CallContext::Onchain { import: false } => self.block_building_limits,
 			CallContext::Onchain { import: true } | CallContext::Offchain => Default::default(),
@@ -380,7 +383,7 @@ where
 		runtime_code: &RuntimeCode,
 		ext: &mut dyn Externalities,
 		heap_alloc_strategy: HeapAllocStrategy,
-		block_building_limits: BlockBuildingLimits,
+		stack_limits: StackLimits,
 		f: F,
 	) -> Result<R>
 	where
@@ -396,7 +399,7 @@ where
 			ext,
 			self.method,
 			heap_alloc_strategy,
-			block_building_limits,
+			stack_limits,
 			self.allow_missing_host_functions,
 			|module, instance, version, ext| {
 				let module = AssertUnwindSafe(module);
@@ -430,7 +433,7 @@ where
 		runtime_code: &RuntimeCode,
 		ext: &mut dyn Externalities,
 		heap_alloc_strategy: HeapAllocStrategy,
-		block_building_limits: BlockBuildingLimits,
+		stack_limits: StackLimits,
 		f: F,
 	) -> Result<R>
 	where
@@ -445,7 +448,7 @@ where
 			ext,
 			self.method,
 			heap_alloc_strategy,
-			block_building_limits,
+			stack_limits,
 			self.allow_missing_host_functions,
 			|instance, version, ext| {
 				let instance = AssertUnwindSafe(instance);
@@ -521,6 +524,7 @@ where
 			runtime_blob,
 			allow_missing_host_functions,
 			self.cache_path.as_deref(),
+			false,
 		)
 		.map_err(|e| format!("Failed to create module: {}", e))?;
 
@@ -606,7 +610,7 @@ where
 			runtime_code,
 			ext,
 			heap_alloc_strategy,
-			self.block_building_limits(context),
+			self.stack_limits(context),
 			|_, mut instance, _on_chain_version, mut ext| {
 				with_externalities_safe(&mut **ext, move || instance.call_export(method, data))
 			},
@@ -640,7 +644,7 @@ where
 			runtime_code,
 			ext,
 			heap_alloc_strategy,
-			self.block_building_limits(context),
+			self.stack_limits(context),
 			|mut instance, _on_chain_version, mut ext| {
 				with_externalities_safe(&mut **ext, move || {
 					instance.call_with_timeout(method, data, timeout)

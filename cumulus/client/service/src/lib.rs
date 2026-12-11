@@ -42,7 +42,7 @@ use sc_consensus::{
 	import_queue::{ImportQueue, ImportQueueService},
 	BlockImport,
 };
-use sc_executor::BlockBuildingLimits;
+use sc_executor::StackLimits;
 use sc_network::{
 	config::SyncMode, request_responses::IncomingRequest, service::traits::NetworkService,
 	NetworkBackend,
@@ -88,7 +88,7 @@ pub const BLOCK_BUILDING_STACK_RESERVE: u32 = 64 * 1024;
 /// Number of logical stack values that block building has less than relay chain validators.
 ///
 /// See [`block_building_limits`].
-const BLOCK_BUILDING_LOGICAL_STACK_REDUCTION: u32 = 16 * 1024;
+pub const BLOCK_BUILDING_LOGICAL_STACK_REDUCTION: u32 = 16 * 1024;
 
 /// Limits for building parachain blocks.
 ///
@@ -100,8 +100,8 @@ const BLOCK_BUILDING_LOGICAL_STACK_REDUCTION: u32 = 16 * 1024;
 /// - It leaves [`BLOCK_BUILDING_STACK_RESERVE`] bytes at the top of the runtime's stack unused.
 /// - Validators limit the stack to [`DEFAULT_LOGICAL_STACK_MAX`] logical values. Block building
 ///   limits it to [`BLOCK_BUILDING_LOGICAL_STACK_REDUCTION`] logical values less.
-pub fn block_building_limits() -> BlockBuildingLimits {
-	BlockBuildingLimits {
+pub fn block_building_limits() -> StackLimits {
+	StackLimits {
 		stack_reserve: BLOCK_BUILDING_STACK_RESERVE,
 		logical_stack_max: Some(DEFAULT_LOGICAL_STACK_MAX - BLOCK_BUILDING_LOGICAL_STACK_REDUCTION),
 	}

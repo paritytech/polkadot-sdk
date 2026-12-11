@@ -48,6 +48,4 @@
 
 mod runtime_blob;
 
-pub use runtime_blob::{
-	RuntimeBlob, STACK_HEIGHT_EXPORT, STACK_HEIGHT_LIMIT, STACK_POINTER_EXPORT,
-};
+pub use runtime_blob::{RuntimeBlob, STACK_HEIGHT_EXPORT, STACK_POINTER_EXPORT};

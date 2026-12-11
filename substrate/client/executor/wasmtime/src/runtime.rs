@@ -31,7 +31,7 @@ use sc_executor_common::{
 	error::{Error, Result, WasmError},
 	runtime_blob::RuntimeBlob,
 	util::checked_range,
-	wasm_runtime::{BlockBuildingLimits, HeapAllocStrategy, WasmInstance, WasmModule},
+	wasm_runtime::{HeapAllocStrategy, StackLimits, WasmInstance, WasmModule},
 };
 use sp_runtime_interface::unpack_ptr_and_len;
 use sp_wasm_interface::{HostFunctions, Pointer, WordSize};
@@ -82,7 +82,9 @@ struct InstanceCreator {
 	instance_pre: Arc<wasmtime::InstancePre<StoreData>>,
 	instance_counter: Arc<InstanceCounter>,
 	heap_alloc_strategy: HeapAllocStrategy,
-	block_building_limits: BlockBuildingLimits,
+	stack_limits: StackLimits,
+	/// [`DeterministicStackLimit::logical_max`] the module was compiled with.
+	logical_max: Option<u32>,
 }
 
 impl InstanceCreator {
@@ -152,6 +154,8 @@ pub struct WasmtimeRuntime {
 	instance_counter: Arc<InstanceCounter>,
 	/// Whether the module was compiled with [`Semantics::epoch_interruption`].
 	epoch_interruption: bool,
+	/// [`DeterministicStackLimit::logical_max`] the module was compiled with.
+	logical_max: Option<u32>,
 }
 
 impl WasmModule for WasmtimeRuntime {
@@ -165,7 +169,8 @@ impl WasmModule for WasmtimeRuntime {
 				instance_pre: self.instance_pre.clone(),
 				instance_counter: self.instance_counter.clone(),
 				heap_alloc_strategy,
-				block_building_limits: Default::default(),
+				stack_limits: Default::default(),
+				logical_max: self.logical_max,
 			}),
 		};
 
@@ -200,8 +205,10 @@ impl WasmtimeInstance {
 		match &mut self.strategy {
 			Strategy::RecreateInstance(ref mut instance_creator) => {
 				let mut instance_wrapper = instance_creator.instantiate()?;
-				instance_wrapper
-					.apply_block_building_limits(instance_creator.block_building_limits)?;
+				instance_wrapper.apply_stack_limits(
+					instance_creator.stack_limits,
+					instance_creator.logical_max,
+				)?;
 				if let Some(ticks) = epoch_deadline {
 					instance_wrapper.store_mut().set_epoch_deadline(ticks);
 				}
@@ -243,10 +250,10 @@ impl WasmInstance for WasmtimeInstance {
 		}
 	}
 
-	fn set_block_building_limits(&mut self, limits: BlockBuildingLimits) {
+	fn set_stack_limits(&mut self, limits: StackLimits) {
 		match &mut self.strategy {
 			Strategy::RecreateInstance(ref mut creator) => {
-				creator.block_building_limits = limits;
+				creator.stack_limits = limits;
 			},
 		}
 	}
@@ -463,6 +470,8 @@ pub struct Semantics {
 	///
 	/// This is achieved by a combination of running an instrumentation pass on input code and
 	/// configuring wasmtime accordingly.
+	///
+	/// Required to call instances with non-default [`StackLimits`].
 	///
 	/// Since this feature depends on instrumentation, it can be set only if runtime is
 	/// instantiated using the runtime blob, e.g. using [`create_runtime`].
@@ -693,6 +702,11 @@ where
 		instantiation_strategy,
 		instance_counter: Default::default(),
 		epoch_interruption,
+		logical_max: config
+			.semantics
+			.deterministic_stack_limit
+			.as_ref()
+			.map(|limit| limit.logical_max),
 	})
 }
 
