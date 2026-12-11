@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797023366828,
+  "lastUpdate": 1797028036848,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "363911+pepoviola@users.noreply.github.com",
-            "name": "Javier Viola",
-            "username": "pepoviola"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "9144026267b5af450ce7cd8ddf72b38d1c84b3d5",
-          "message": "Zombienet CI improvements (#12372)\n\n- Fix loki url\n- Add debug for sending logs to loki\n- Add retries for additional setup.",
-          "timestamp": "2026-06-19T18:40:06Z",
-          "tree_id": "cd4811a247a4dd30ddcf75c979baf5a0d0441d6e",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/9144026267b5af450ce7cd8ddf72b38d1c84b3d5"
-        },
-        "date": 1781900805493,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 128.10400000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03883646278800001,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08619726407999995,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.08253724779199992,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "robertvaneerdewijk@gmail.com",
+            "name": "0xRVE",
+            "username": "0xRVE"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "bc16e51de4bb6539caffb213b013e9bb81513d98",
+          "message": "xcm-executor: pay for the end-of-message refund and stop buying back refunds (#13552)\n\nThe executor refunds unused weight at the end of every paid message and\ntraps what is left in its registers, and this work was free. The\nbenchmarks of `BuyExecution` and `PayFees` now also run that\nend-of-message processing, so every message that pays for execution pays\nfor it too. Runtimes get this when they regenerate their XCM weights.\nThe `BuyExecution` benchmark buys a fixed weight when\n`worst_case_for_trader` gives no limit, where it used touy nothing.\n\nA refund is no longer sold back to the trader when holding has no room\nfor it. The trader is now not asked for a refund when holding has no\nfree slot, and keeps it. Leftover fees that holding has no room for stay\nin the fees register and are trapped on their own at the end of the\nmessage, so they can be claimed. Before, they were lost. `RefundSurplus`\nsucceeds either way. Holding only gets that full when a message fills it\non purpose, so this keeps the code simple and does not try to do more\nfor that case.\n\n`BuyExecution` and `PayFees` cost slightly more, as they now also pay\nfor the refund of unused weight and the trapping of leftover assets at\nthe end of the message.\n\n---------\n\nSigned-off-by: Adrian Catangiu <adrian@parity.io>\nCo-authored-by: Adrian Catangiu <adrian@parity.io>\nCo-authored-by: Claude Fable 5.2 <noreply@anthropic.com>\nCo-authored-by: Francisco Aguirre <francisco@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Francisco Aguirre <franciscoaguirreperez@gmail.com>",
+          "timestamp": "2026-12-11T20:21:24Z",
+          "tree_id": "bf8310c41cb4da102c7d668bf5777cb4238b703a",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/bc16e51de4bb6539caffb213b013e9bb81513d98"
+        },
+        "date": 1797027998400,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 128.09599999999998,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.039933585737999995,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08557117352399997,
             "unit": "seconds"
           }
         ]
