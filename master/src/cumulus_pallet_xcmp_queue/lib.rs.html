@@ -1401,7 +1401,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#1251 id=1251 data-nosnippet>1251</a>					<span class="kw">let </span>page = &lt;SignalMessages&lt;T&gt;&gt;::get(<span class="kw-2">*</span>para_id);
 <a href=#1252 id=1252 data-nosnippet>1252</a>					<span class="macro">defensive_assert!</span>(!page.is_empty(), <span class="string">"Signals must exist"</span>);
 <a href=#1253 id=1253 data-nosnippet>1253</a>
-<a href=#1254 id=1254 data-nosnippet>1254</a>					<span class="kw">if </span>page.len() &lt; max_size_now {
+<a href=#1254 id=1254 data-nosnippet>1254</a>					<span class="kw">if </span>page.len() &lt;= max_size_now {
 <a href=#1255 id=1255 data-nosnippet>1255</a>						&lt;SignalMessages&lt;T&gt;&gt;::remove(<span class="kw-2">*</span>para_id);
 <a href=#1256 id=1256 data-nosnippet>1256</a>						<span class="kw-2">*</span>signals_exist = <span class="bool-val">false</span>;
 <a href=#1257 id=1257 data-nosnippet>1257</a>						<span class="kw">break </span><span class="lifetime">'page_fetch </span>page;
@@ -1418,7 +1418,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#1268 id=1268 data-nosnippet>1268</a>
 <a href=#1269 id=1269 data-nosnippet>1269</a>				<span class="kw">if </span>last_index &gt; first_index {
 <a href=#1270 id=1270 data-nosnippet>1270</a>					<span class="kw">let </span>page = &lt;OutboundXcmpMessages&lt;T&gt;&gt;::get(<span class="kw-2">*</span>para_id, <span class="kw-2">*</span>first_index);
-<a href=#1271 id=1271 data-nosnippet>1271</a>					<span class="kw">if </span>page.len() &lt; max_size_now {
+<a href=#1271 id=1271 data-nosnippet>1271</a>					<span class="kw">if </span>page.len() &lt;= max_size_now {
 <a href=#1272 id=1272 data-nosnippet>1272</a>						&lt;OutboundXcmpMessages&lt;T&gt;&gt;::remove(<span class="kw-2">*</span>para_id, <span class="kw-2">*</span>first_index);
 <a href=#1273 id=1273 data-nosnippet>1273</a>						<span class="kw-2">*</span>first_index += <span class="number">1</span>;
 <a href=#1274 id=1274 data-nosnippet>1274</a>						<span class="kw-2">*</span>queued_bytes = queued_bytes.saturating_sub(page.len() <span class="kw">as </span>u32);

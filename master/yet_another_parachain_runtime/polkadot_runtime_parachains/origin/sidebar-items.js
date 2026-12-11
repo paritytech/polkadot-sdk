@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["Call","Origin"],"fn":["ensure_parachain"],"mod":["pallet"],"struct":["Pallet"],"trait":["Config"],"type":["Module"]};
+window.SIDEBAR_ITEMS = {"enum":["Call","Origin"],"fn":["ensure_parachain"],"mod":["pallet"],"struct":["EnsureParachain","Pallet"],"trait":["Config"],"type":["Module"]};

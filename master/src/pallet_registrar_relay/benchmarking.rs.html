@@ -173,7 +173,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#23 id=23 data-nosnippet>23</a><span class="kw">use </span>frame_system::RawOrigin;
 <a href=#24 id=24 data-nosnippet>24</a><span class="comment">// The registry refuses smaller code, and both upgrade benchmarks go through it.
 <a href=#25 id=25 data-nosnippet>25</a></span><span class="kw">use </span>polkadot_primitives::MIN_CODE_SIZE;
-<a href=#26 id=26 data-nosnippet>26</a><span class="kw">use </span>registrar_primitives::{MessageToRelay, MessageToRelayV1};
+<a href=#26 id=26 data-nosnippet>26</a><span class="kw">use </span>registrar_primitives::{MessageToRelay, MessageToRelayV1, ParaRequest, ParaRequestV1};
 <a href=#27 id=27 data-nosnippet>27</a><span class="kw">use </span>sp_runtime::traits::{BlakeTwo256, Hash, Saturating};
 <a href=#28 id=28 data-nosnippet>28</a>
 <a href=#29 id=29 data-nosnippet>29</a><span class="doccomment">/// A para id no benchmark setup will collide on.
@@ -415,8 +415,29 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#265 id=265 data-nosnippet>265</a>		<span class="prelude-val">Ok</span>(())
 <a href=#266 id=266 data-nosnippet>266</a>	}
 <a href=#267 id=267 data-nosnippet>267</a>
-<a href=#268 id=268 data-nosnippet>268</a>	<span class="macro">impl_benchmark_test_suite!</span>(Pallet, <span class="kw">crate</span>::mock::new_test_ext(), <span class="kw">crate</span>::mock::Test);
-<a href=#269 id=269 data-nosnippet>269</a>}
+<a href=#268 id=268 data-nosnippet>268</a>	<span class="doccomment">/// Relaying a para's request. Setting the head is the worst case: it carries the head data and
+<a href=#269 id=269 data-nosnippet>269</a>	/// is the only request with a check of its own.
+<a href=#270 id=270 data-nosnippet>270</a>	</span><span class="attr">#[benchmark]
+<a href=#271 id=271 data-nosnippet>271</a>	</span><span class="kw">fn </span>relay(h: Linear&lt;<span class="number">0</span>, { T::MaxHeadDataSize::get() }&gt;) -&gt; <span class="prelude-ty">Result</span>&lt;(), BenchmarkError&gt; {
+<a href=#272 id=272 data-nosnippet>272</a>		<span class="kw">let </span>origin =
+<a href=#273 id=273 data-nosnippet>273</a>			T::RelayCallOrigin::try_successful_origin().map_err(|<span class="kw">_</span>| BenchmarkError::Weightless)<span class="question-mark">?</span>;
+<a href=#274 id=274 data-nosnippet>274</a>		<span class="kw">let </span>para_id: ParaId = T::RelayCallOrigin::ensure_origin(origin.clone())
+<a href=#275 id=275 data-nosnippet>275</a>			.map_err(|<span class="kw">_</span>| BenchmarkError::Weightless)<span class="question-mark">?
+<a href=#276 id=276 data-nosnippet>276</a>			</span>.into();
+<a href=#277 id=277 data-nosnippet>277</a>		<span class="kw">let </span>request =
+<a href=#278 id=278 data-nosnippet>278</a>			ParaRequest::V1(ParaRequestV1::SetCurrentHead { head: <span class="macro">alloc::vec!</span>[<span class="number">2u8</span>; h <span class="kw">as </span>usize] });
+<a href=#279 id=279 data-nosnippet>279</a>
+<a href=#280 id=280 data-nosnippet>280</a>		<span class="attr">#[extrinsic_call]
+<a href=#281 id=281 data-nosnippet>281</a>		</span><span class="kw">_</span>(origin <span class="kw">as </span>T::RuntimeOrigin, request);
+<a href=#282 id=282 data-nosnippet>282</a>
+<a href=#283 id=283 data-nosnippet>283</a>		frame_system::Pallet::&lt;T&gt;::assert_last_event(
+<a href=#284 id=284 data-nosnippet>284</a>			&lt;T <span class="kw">as </span>Config&gt;::RuntimeEvent::from(Event::&lt;T&gt;::Relayed { para_id }).into(),
+<a href=#285 id=285 data-nosnippet>285</a>		);
+<a href=#286 id=286 data-nosnippet>286</a>		<span class="prelude-val">Ok</span>(())
+<a href=#287 id=287 data-nosnippet>287</a>	}
+<a href=#288 id=288 data-nosnippet>288</a>
+<a href=#289 id=289 data-nosnippet>289</a>	<span class="macro">impl_benchmark_test_suite!</span>(Pallet, <span class="kw">crate</span>::mock::new_test_ext(), <span class="kw">crate</span>::mock::Test);
+<a href=#290 id=290 data-nosnippet>290</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

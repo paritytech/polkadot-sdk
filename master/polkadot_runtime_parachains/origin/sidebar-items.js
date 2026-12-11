@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["ensure_parachain"],"mod":["pallet"]};
+window.SIDEBAR_ITEMS = {"fn":["ensure_parachain"],"mod":["pallet"],"struct":["EnsureParachain"]};

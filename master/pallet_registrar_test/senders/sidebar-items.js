@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["PARA_ID","RELAY_REPORTS_LOST"],"enum":["ParaRuntimePallets","RegistrarParaCalls","RegistrarRelayCalls","RelayRuntimePallets"],"struct":["EnsureRegistrarPara","ParaSendToRelay","RegistrarParaId","RelayReportsLost","RelaySendToPara"]};
+window.SIDEBAR_ITEMS = {"constant":["PARA_ID","RELAY_REPORTS_LOST"],"enum":["ParaRuntimePallets","RegistrarParaCalls","RegistrarRelayCalls","RelayRuntimePallets"],"struct":["EnsureRegistrarPara","EnsureSiblingPara","ParaSendToRelay","RegistrarParaId","RelayReportsLost","RelaySendToPara"]};
