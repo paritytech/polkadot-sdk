@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797022441744,
+  "lastUpdate": 1797027101064,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -286079,6 +286079,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 2630879159,
             "range": "± 28371831",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "robertvaneerdewijk@gmail.com",
+            "name": "0xRVE",
+            "username": "0xRVE"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "bc16e51de4bb6539caffb213b013e9bb81513d98",
+          "message": "xcm-executor: pay for the end-of-message refund and stop buying back refunds (#13552)\n\nThe executor refunds unused weight at the end of every paid message and\ntraps what is left in its registers, and this work was free. The\nbenchmarks of `BuyExecution` and `PayFees` now also run that\nend-of-message processing, so every message that pays for execution pays\nfor it too. Runtimes get this when they regenerate their XCM weights.\nThe `BuyExecution` benchmark buys a fixed weight when\n`worst_case_for_trader` gives no limit, where it used touy nothing.\n\nA refund is no longer sold back to the trader when holding has no room\nfor it. The trader is now not asked for a refund when holding has no\nfree slot, and keeps it. Leftover fees that holding has no room for stay\nin the fees register and are trapped on their own at the end of the\nmessage, so they can be claimed. Before, they were lost. `RefundSurplus`\nsucceeds either way. Holding only gets that full when a message fills it\non purpose, so this keeps the code simple and does not try to do more\nfor that case.\n\n`BuyExecution` and `PayFees` cost slightly more, as they now also pay\nfor the refund of unused weight and the trapping of leftover assets at\nthe end of the message.\n\n---------\n\nSigned-off-by: Adrian Catangiu <adrian@parity.io>\nCo-authored-by: Adrian Catangiu <adrian@parity.io>\nCo-authored-by: Claude Fable 5.2 <noreply@anthropic.com>\nCo-authored-by: Francisco Aguirre <francisco@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Francisco Aguirre <franciscoaguirreperez@gmail.com>",
+          "timestamp": "2026-12-11T20:21:24Z",
+          "tree_id": "bf8310c41cb4da102c7d668bf5777cb4238b703a",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/bc16e51de4bb6539caffb213b013e9bb81513d98"
+        },
+        "date": 1797027063390,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 4556283,
+            "range": "± 64015",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 326574,
+            "range": "± 4040",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 4573413,
+            "range": "± 41262",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 402556,
+            "range": "± 3521",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 5179785,
+            "range": "± 76016",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 942853,
+            "range": "± 7297",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 10928414,
+            "range": "± 198821",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 5131993,
+            "range": "± 53478",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 47691407,
+            "range": "± 967922",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 39768703,
+            "range": "± 744042",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 389916253,
+            "range": "± 5186873",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 316500220,
+            "range": "± 2479045",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 2701270209,
+            "range": "± 32919624",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 2917353325,
+            "range": "± 60021795",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 3842309,
+            "range": "± 94960",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 2027797,
+            "range": "± 29587",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 4030169,
+            "range": "± 65170",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 2068210,
+            "range": "± 18264",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 4732506,
+            "range": "± 61092",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2486078,
+            "range": "± 23319",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 8851987,
+            "range": "± 190446",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 5712393,
+            "range": "± 50972",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 39850305,
+            "range": "± 497488",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 39624278,
+            "range": "± 864878",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 338839773,
+            "range": "± 4241439",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 298045619,
+            "range": "± 3483553",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 2721747693,
+            "range": "± 22033869",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 2471574462,
+            "range": "± 31592719",
             "unit": "ns/iter"
           }
         ]
