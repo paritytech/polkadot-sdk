@@ -4791,6 +4791,125 @@ fn pallet_xcm_trap_account_migration_works() {
 	)
 }
 
+/// Non-sufficient foreign and trust-backed assets left in holding are held by the `pallet_xcm`
+/// trap account, each through its own asset transactor, and their claimer gets them back in
+/// parts or as a whole. Nothing is minted or burned on the way.
+#[test]
+fn trapped_foreign_and_trust_backed_assets_are_held_and_claimable() {
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		let alice = AccountId::from(ALICE);
+		let trap_account = PolkadotXcm::trap_account().expect("the trap location converts");
+		assert_ok!(Balances::mint_into(&alice, 100 * UNITS));
+		assert_ok!(Balances::mint_into(&trap_account, ExistentialDeposit::get()));
+		assert_ok!(PolkadotXcm::try_state_trap_account());
+
+		let foreign_id = Location::new(1, [Parachain(1234), GeneralIndex(12345)]);
+		assert_ok!(ForeignAssets::force_create(
+			RuntimeHelper::root_origin(),
+			foreign_id.clone(),
+			alice.clone().into(),
+			false,
+			1
+		));
+		assert_ok!(ForeignAssets::mint(
+			RuntimeHelper::origin_of(alice.clone()),
+			foreign_id.clone(),
+			alice.clone().into(),
+			1_000
+		));
+		let local_id: AssetIdForTrustBackedAssets = 7;
+		assert_ok!(Assets::force_create(
+			RuntimeHelper::root_origin(),
+			local_id.into(),
+			alice.clone().into(),
+			false,
+			1
+		));
+		assert_ok!(Assets::mint(
+			RuntimeHelper::origin_of(alice.clone()),
+			local_id.into(),
+			alice.clone().into(),
+			1_000
+		));
+		let local_location = TrustBackedAssetsPalletLocation::get()
+			.pushed_with_interior(GeneralIndex(local_id.into()))
+			.expect("the location has room for a junction");
+		let balances = |who: &AccountId| {
+			(ForeignAssets::balance(foreign_id.clone(), who), Assets::balance(local_id, who))
+		};
+		let issuances = || {
+			(ForeignAssets::total_issuance(foreign_id.clone()), Assets::total_issuance(local_id))
+		};
+		let recorded = || {
+			let mut traps: Vec<(Location, u128)> = pallet_xcm::HeldAssetTraps::<Runtime>::iter()
+				.map(|(_, id, amount)| {
+					let AssetId(id) = id.try_into().expect("recorded in the current XCM version");
+					(id, amount)
+				})
+				.collect();
+			traps.sort();
+			traps
+		};
+		let assets = |amount: u128| -> XcmAssets {
+			vec![(foreign_id.clone(), amount).into(), (local_location.clone(), amount).into()]
+				.into()
+		};
+		let sorted = |mut traps: Vec<(Location, u128)>| {
+			traps.sort();
+			traps
+		};
+
+		// Alice leaves 400 of each asset in holding.
+		assert_ok!(PolkadotXcm::execute(
+			RuntimeHelper::origin_of(alice.clone()),
+			Box::new(VersionedXcm::from(Xcm(vec![WithdrawAsset(assets(400))]))),
+			Weight::from_parts(500_000_000_000, 10 * 1024 * 1024),
+		));
+		assert_eq!(balances(&alice), (600, 600));
+		assert_eq!(balances(&trap_account), (400, 400));
+		assert_eq!(issuances(), (1_000, 1_000));
+		assert_eq!(
+			recorded(),
+			sorted(vec![(foreign_id.clone(), 400), (local_location.clone(), 400)])
+		);
+		// The trap account holds each non-sufficient asset through a consumer reference.
+		assert_eq!(System::consumers(&trap_account), 2);
+
+		// She claims a part of each, then the rest.
+		let beneficiary: Location = AccountId32 { network: None, id: ALICE }.into();
+		assert_ok!(PolkadotXcm::claim_assets(
+			RuntimeHelper::origin_of(alice.clone()),
+			Box::new(assets(150).into()),
+			Box::new(beneficiary.clone().into()),
+		));
+		assert_eq!(balances(&alice), (750, 750));
+		assert_eq!(balances(&trap_account), (250, 250));
+		assert_eq!(
+			recorded(),
+			sorted(vec![(foreign_id.clone(), 250), (local_location.clone(), 250)])
+		);
+		// No more than what is recorded.
+		assert!(PolkadotXcm::claim_assets(
+			RuntimeHelper::origin_of(alice.clone()),
+			Box::new(assets(251).into()),
+			Box::new(beneficiary.clone().into()),
+		)
+		.is_err());
+		assert_ok!(PolkadotXcm::claim_assets(
+			RuntimeHelper::origin_of(alice.clone()),
+			Box::new(assets(250).into()),
+			Box::new(beneficiary.into()),
+		));
+		assert_eq!(balances(&alice), (1_000, 1_000));
+		assert_eq!(balances(&trap_account), (0, 0));
+		assert_eq!(issuances(), (1_000, 1_000));
+		assert!(recorded().is_empty());
+		// The emptied asset accounts are gone, and their consumer references with them.
+		assert_eq!(System::consumers(&trap_account), 0);
+		assert_ok!(PolkadotXcm::try_state_trap_account());
+	});
+}
+
 #[test]
 fn bulletin_report_message_executes_unpaid_and_credits_points() {
 	use asset_hub_westend_runtime::StakingPointsConverter;

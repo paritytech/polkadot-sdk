@@ -1128,6 +1128,183 @@ fn asset_the_trap_account_cannot_receive_is_burned() {
 	});
 }
 
+/// The account issuing the non-sufficient assets of the tests below.
+const ASSET_ISSUER: AccountId = AccountId::new([9u8; 32]);
+
+/// Creates a non-sufficient asset issued by [`ASSET_ISSUER`] and mints `amount` of it to `who`.
+fn non_sufficient_asset(index: u128, min_balance: u128, who: AccountId, amount: u128) -> Location {
+	let id = Location::new(1, [Parachain(FOREIGN_ASSET_RESERVE_PARA_ID), GeneralIndex(index)]);
+	assert_ok!(AssetsPallet::force_create(
+		RuntimeOrigin::root(),
+		id.clone(),
+		ASSET_ISSUER,
+		false,
+		min_balance
+	));
+	mint_asset(&id, who, amount);
+	id
+}
+
+/// Has [`ASSET_ISSUER`] mint `amount` of asset `id` to `who`.
+fn mint_asset(id: &Location, who: AccountId, amount: u128) {
+	assert_ok!(AssetsPallet::mint(RuntimeOrigin::signed(ASSET_ISSUER), id.clone(), who, amount));
+}
+
+/// Has `who` withdraw `assets` and leave them in holding, which traps them for `who`.
+fn trap_assets(who: AccountId, assets: Assets) {
+	assert_ok!(XcmPallet::execute(
+		RuntimeOrigin::signed(who),
+		Box::new(VersionedXcm::from(Xcm(vec![WithdrawAsset(assets)]))),
+		BaseXcmWeight::get() * 2,
+	));
+}
+
+/// Claims `assets` for `who` and deposits them into the account of `who`, returning whether the
+/// claim succeeded.
+fn claim_trapped_assets(who: AccountId, assets: Assets) -> bool {
+	let location: Location = AccountId32 { network: None, id: who.clone().into() }.into();
+	XcmPallet::claim_assets(
+		RuntimeOrigin::signed(who),
+		Box::new(VersionedAssets::from(assets)),
+		Box::new(VersionedLocation::from(location)),
+	)
+	.is_ok()
+}
+
+/// Uses up the consumer references of the trap account: `ALICE` traps one unit of as many
+/// distinct non-sufficient assets as the trap account can hold through consumer references.
+/// Returns how many that is.
+fn fill_trap_account_consumers() -> u32 {
+	use frame_support::traits::Get;
+	// `pallet_assets` always leaves one consumer reference unused.
+	let slots = <<Test as frame_system::Config>::MaxConsumers as Get<u32>>::get() - 1;
+	for index in 0..slots {
+		let id = non_sufficient_asset(1_000 + index as u128, 1, ALICE, 1);
+		trap_assets(ALICE, (id, 1u128).into());
+	}
+	assert_eq!(System::consumers(&trap_account()), slots);
+	slots
+}
+
+/// Whether an `AssetsTrapFailed` event was emitted for `amount` of asset `id` trapped by `origin`.
+fn trap_failed_event_emitted(origin: &Location, id: &Location, amount: u128) -> bool {
+	let expected: Asset = (id.clone(), amount).into();
+	all_events().iter().any(|event| {
+		matches!(
+			event,
+			RuntimeEvent::XcmPallet(crate::Event::AssetsTrapFailed {
+				origin: event_origin,
+				asset,
+				error: XcmError::FailedToTransactAsset(_),
+				..
+			}) if event_origin == origin && asset == &expected
+		)
+	})
+}
+
+/// The trap account holds each non-sufficient asset through a consumer reference, of which it
+/// has a limited number. Anyone can use them all up by trapping the minimum balance of enough
+/// distinct non-sufficient assets. From then on, another non-sufficient asset is burned when
+/// trapped, unless an account was created for it in the trap account beforehand with
+/// `touch_other`.
+#[test]
+fn trap_account_out_of_consumers_burns_non_sufficient_assets() {
+	let balances =
+		vec![(ALICE, INITIAL_BALANCE), (BOB, INITIAL_BALANCE), (ASSET_ISSUER, INITIAL_BALANCE)];
+	new_test_ext_with_balances(balances).execute_with(|| {
+		let slots = fill_trap_account_consumers();
+		let bob: Location = AccountId32 { network: None, id: BOB.into() }.into();
+
+		// Two more non-sufficient assets. The issuer of the first one created its account in
+		// the trap account, held by a deposit instead of a consumer reference.
+		let touched = non_sufficient_asset(1, 1, BOB, 50);
+		let untouched = non_sufficient_asset(2, 1, BOB, 50);
+		assert_ok!(AssetsPallet::touch_other(
+			RuntimeOrigin::signed(ASSET_ISSUER),
+			touched.clone(),
+			trap_account(),
+		));
+		assert_eq!(System::consumers(&trap_account()), slots);
+
+		System::reset_events();
+		trap_assets(
+			BOB,
+			vec![(touched.clone(), 50u128).into(), (untouched.clone(), 50u128).into()].into(),
+		);
+
+		// The touched asset is held by the trap account.
+		assert_eq!(AssetsPallet::balance(touched.clone(), &trap_account()), 50);
+		assert_eq!(AssetsPallet::total_supply(touched.clone()), 50);
+		assert!(!trap_failed_event_emitted(&bob, &touched, 50));
+		// The other one is burned: no consumer reference is left for its account. It is still
+		// recorded for Bob and reported.
+		assert_eq!(AssetsPallet::balance(untouched.clone(), &trap_account()), 0);
+		assert_eq!(AssetsPallet::total_supply(untouched.clone()), 0);
+		assert!(trap_failed_event_emitted(&bob, &untouched, 50));
+		assert_eq!(XcmPallet::held_asset_trap(&bob, &AssetId(touched.clone())), 50);
+		assert_eq!(XcmPallet::held_asset_trap(&bob, &AssetId(untouched.clone())), 50);
+		assert_eq!(System::consumers(&trap_account()), slots);
+
+		// The burned asset cannot be claimed; the held one can.
+		assert!(!claim_trapped_assets(BOB, (untouched.clone(), 50u128).into()));
+		assert_eq!(XcmPallet::held_asset_trap(&bob, &AssetId(untouched.clone())), 50);
+		assert!(claim_trapped_assets(BOB, (touched.clone(), 50u128).into()));
+		assert_eq!(AssetsPallet::balance(touched.clone(), &BOB), 50);
+		// The touched account stays in place for the next trap of this asset.
+		trap_assets(BOB, (touched.clone(), 50u128).into());
+		assert_eq!(AssetsPallet::balance(touched, &trap_account()), 50);
+
+		// Bob cannot free a consumer reference: the assets using them are recorded for Alice.
+		let filler =
+			Location::new(1, [Parachain(FOREIGN_ASSET_RESERVE_PARA_ID), GeneralIndex(1_000)]);
+		assert!(!claim_trapped_assets(BOB, (filler.clone(), 1u128).into()));
+		// Once Alice claims one of them, another non-sufficient asset can be held again.
+		assert!(claim_trapped_assets(ALICE, (filler, 1u128).into()));
+		assert_eq!(System::consumers(&trap_account()), slots - 1);
+		mint_asset(&untouched, BOB, 50);
+		trap_assets(BOB, (untouched.clone(), 50u128).into());
+		assert_eq!(AssetsPallet::balance(untouched, &trap_account()), 50);
+		assert_eq!(System::consumers(&trap_account()), slots);
+	});
+}
+
+/// An asset burned when trapped becomes claimable by its claimer once its issuer creates the
+/// trap account's account for it and mints the amount reported by `AssetsTrapFailed` into it.
+#[test]
+fn asset_burned_on_trap_is_claimable_once_the_trap_account_is_funded() {
+	let balances =
+		vec![(ALICE, INITIAL_BALANCE), (BOB, INITIAL_BALANCE), (ASSET_ISSUER, INITIAL_BALANCE)];
+	new_test_ext_with_balances(balances).execute_with(|| {
+		let slots = fill_trap_account_consumers();
+		let bob: Location = AccountId32 { network: None, id: BOB.into() }.into();
+		let id = non_sufficient_asset(1, 1, BOB, 50);
+
+		System::reset_events();
+		trap_assets(BOB, (id.clone(), 50u128).into());
+		assert!(trap_failed_event_emitted(&bob, &id, 50));
+		assert_eq!(AssetsPallet::total_supply(id.clone()), 0);
+		assert!(!claim_trapped_assets(BOB, (id.clone(), 50u128).into()));
+
+		// The issuer funds the trap account with the reported amount. The account is held by
+		// the issuer's deposit, as no consumer reference is left.
+		assert_ok!(AssetsPallet::touch_other(
+			RuntimeOrigin::signed(ASSET_ISSUER),
+			id.clone(),
+			trap_account(),
+		));
+		mint_asset(&id, trap_account(), 50);
+		assert_eq!(System::consumers(&trap_account()), slots);
+
+		// Only the claimer the asset is recorded for can claim it.
+		assert!(!claim_trapped_assets(ALICE, (id.clone(), 50u128).into()));
+		assert!(claim_trapped_assets(BOB, (id.clone(), 50u128).into()));
+		assert_eq!(AssetsPallet::balance(id.clone(), &BOB), 50);
+		assert_eq!(AssetsPallet::balance(id.clone(), &trap_account()), 0);
+		assert_eq!(AssetsPallet::total_supply(id.clone()), 50);
+		assert_eq!(XcmPallet::held_asset_trap(&bob, &AssetId(id)), 0);
+	});
+}
+
 /// A claim is all or nothing: if one asset cannot be withdrawn from the trap account, the ones
 /// already withdrawn go back, the trap stays claimable and nothing is burned.
 #[test]
