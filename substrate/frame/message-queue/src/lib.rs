@@ -705,7 +705,7 @@ pub mod pallet {
 		}
 
 		/// Check all compile-time assumptions about [`crate::Config`].
-		#[cfg(test)]
+		#[cfg(any(feature = "std", test))]
 		fn integrity_test() {
 			Self::do_integrity_test().expect("Pallet config is valid; qed")
 		}
@@ -952,7 +952,7 @@ impl<T: Config> Pallet<T> {
 	/// Checks invariants of the pallet config.
 	///
 	/// The results of this can only be relied upon if the config values are set to constants.
-	#[cfg(test)]
+	#[cfg(any(feature = "std", test))]
 	fn do_integrity_test() -> Result<(), String> {
 		ensure!(!MaxMessageLenOf::<T>::get().is_zero(), "HeapSize too low");
 
