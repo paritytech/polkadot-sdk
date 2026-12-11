@@ -3323,7 +3323,11 @@ mod tests {
 		// falling behind in the new set doesn't wait for the old request to time out.
 		let (_, _, requests, _) = val.inner.write().import_neighbor_message(
 			&peer,
-			NeighborPacket { round: Round(10), set_id: SetId(new_set_id), commit_finalized_height: 1 },
+			NeighborPacket {
+				round: Round(10),
+				set_id: SetId(new_set_id),
+				commit_finalized_height: 1,
+			},
 		);
 		assert_eq!(requests.into_iter().map(|(to, _)| to).collect::<Vec<_>>(), vec![peer]);
 	}

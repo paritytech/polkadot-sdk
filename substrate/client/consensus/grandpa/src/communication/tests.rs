@@ -885,8 +885,12 @@ impl CatchUpTester {
 		let (incoming, _) = tester.net_handle.global_communication(SetId(0), voters, false);
 		let bridge = tester.net_handle.clone();
 
-		let mut catch_up_tester =
-			CatchUpTester { tester, bridge, incoming: Box::pin(incoming), rounds: Default::default() };
+		let mut catch_up_tester = CatchUpTester {
+			tester,
+			bridge,
+			incoming: Box::pin(incoming),
+			rounds: Default::default(),
+		};
 
 		for peer in peers {
 			let _ = catch_up_tester.tester.notification_tx.unbounded_send(
