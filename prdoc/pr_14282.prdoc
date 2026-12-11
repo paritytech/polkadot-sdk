@@ -5,9 +5,6 @@ doc:
     `note_author` counts a block only if its author is in `DrawnCollators` when the block is
     authored. Blocks of invulnerables, candidates and undrawn validators are not counted, and a
     later redraw does not change which counts are reported.
-
-    A `BlockReporter` must not filter the counts by `DrawnCollators`. pallet-authorship must
-    initialize before pallet-session.
 crates:
 - name: pallet-validator-collators
   bump: minor

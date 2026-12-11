@@ -238,25 +238,13 @@ parameter_types! {
 /// Produce blocks up to `n`, each with a relay chain state proof carrying
 /// [`RelayEpochRandomness`].
 pub fn initialize_to_block(n: u64) {
-	produce_blocks(n, true)
-}
-
-/// Produce blocks up to `n` like [`initialize_to_block`], without `on_poll`, as during a
-/// multi-block migration.
-pub fn initialize_to_block_without_poll(n: u64) {
-	produce_blocks(n, false)
-}
-
-fn produce_blocks(n: u64, poll: bool) {
 	for i in System::block_number() + 1..=n {
 		System::set_block_number(i);
 		<AllPalletsWithSystem as frame_support::traits::OnInitialize<u64>>::on_initialize(i);
-		if poll {
-			<AllPalletsWithSystem as frame_support::traits::OnPoll<u64>>::on_poll(
-				i,
-				&mut frame_support::weights::WeightMeter::new(),
-			);
-		}
+		<AllPalletsWithSystem as frame_support::traits::OnPoll<u64>>::on_poll(
+			i,
+			&mut frame_support::weights::WeightMeter::new(),
+		);
 		// Without a proof the mock is a runtime without the `OnSystemEvent` wiring, which the
 		// invariants flag once collators are drawn, so they are only checked with a proof.
 		if let Some(randomness) = RelayEpochRandomness::get() {

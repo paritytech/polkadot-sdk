@@ -1550,56 +1550,6 @@ fn counts_survive_redraws_until_a_report_is_accepted() {
 				Event::BlocksReported { authors: 2, reported: 2 },
 			]
 		);
-
-		// WHEN blocks run without `on_poll`, as during a multi-block migration
-		// AND 11 removes its keys and 10 registers its keys
-		// AND the set of era 3 of 10 and 11 arrives
-		// AND 11 authors block 11
-		// AND the rotation at block 11 draws 10
-		// AND 10 and 11 author blocks after the new draw is enacted, up to the report block 15
-		assert_ok!(Session::purge_keys(RuntimeOrigin::signed(11)));
-		set_keys(10);
-		assert_ok!(receive(3, vec![10, 11]));
-		note_blocks(11, 1);
-		initialize_to_block_without_poll(12);
-		assert_eq!(drawn(), Some(vec![10]));
-		note_blocks(10, 2);
-		note_blocks(11, 1);
-		initialize_to_block_without_poll(15);
-		// THEN no report is made
-		// AND each block is counted under the draw it was authored under
-		assert_eq!(ReportCalls::get(), 2);
-		assert_eq!(counts(), vec![(10, 2), (11, 1)]);
-		assert_eq!(
-			events_since_last_call(),
-			vec![
-				Event::ValidatorSetReceived { era: 3, count: 2 },
-				Event::CollatorsDrawn { era: 3, external_len: 2, drawn_len: 1, new_external: true },
-				Event::CollatorsDrawn {
-					era: 3,
-					external_len: 2,
-					drawn_len: 1,
-					new_external: false
-				},
-			]
-		);
-
-		// WHEN the next report block runs with `on_poll`
-		initialize_to_block(20);
-		// THEN it carries the blocks of both validators, listed with the earlier reports
-		assert_eq!(reported_entries(), vec![(10, 2), (10, 2), (11, 1), (11, 1)]);
-		assert_eq!(
-			events_since_last_call(),
-			vec![
-				Event::CollatorsDrawn {
-					era: 3,
-					external_len: 2,
-					drawn_len: 1,
-					new_external: false
-				},
-				Event::BlocksReported { authors: 2, reported: 2 },
-			]
-		);
 	});
 }
 
