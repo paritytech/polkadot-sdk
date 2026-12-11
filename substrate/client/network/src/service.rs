@@ -519,7 +519,7 @@ where
 				match result {
 					Ok(b) => b,
 					Err(crate::request_responses::RegisterError::DuplicateProtocol(proto)) => {
-						return Err(Error::DuplicateRequestResponseProtocol { protocol: proto });
+						return Err(Error::DuplicateRequestResponseProtocol { protocol: proto })
 					},
 				}
 			};
