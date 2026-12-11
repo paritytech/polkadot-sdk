@@ -25,6 +25,7 @@
 
 use crate::{
 	fetch::{fetch_head, fetch_range, RequestError, Rotating, Transport},
+	metrics::{FetchKind, Metrics},
 	pool::{Binding, HeadRead, SourcePool},
 	LOG_TARGET,
 };
@@ -153,6 +154,7 @@ pub struct Receiver<H, T: ?Sized> {
 	state: Mutex<State<H>>,
 	/// Where the next block starts handing out budget.
 	rotation: AtomicUsize,
+	metrics: Metrics,
 }
 
 impl<H, T> Receiver<H, T>
@@ -172,7 +174,14 @@ where
 				live: HashMap::new(),
 			}),
 			rotation: AtomicUsize::new(0),
+			metrics: Metrics::default(),
 		}
+	}
+
+	/// Record fetch outcomes in the node's shared metrics registry.
+	pub fn with_metrics(mut self, metrics: Metrics) -> Self {
+		self.metrics = metrics;
+		self
 	}
 
 	pub(crate) fn live_sources(&self) -> BTreeSet<ParaId> {
@@ -306,9 +315,9 @@ where
 			}
 		}
 
-		for id in wants.registers.keys() {
+		for (id, cursor) in &wants.registers {
 			let stream = id.peer_ack_stream(self.us).1;
-			match self.fetch_head(source, stream, root).await {
+			match self.fetch_head(source, stream, root, cursor.0 == 0).await {
 				Ok((head, tree_proof)) => {
 					let mut state = self.state.lock();
 					state.sources.entry(source).or_default().insert_head(stream, head, tree_proof);
@@ -366,6 +375,11 @@ where
 		frontier: &MmrFrontier,
 		max_bytes: u32,
 	) -> Result<RangeResponse, RequestError> {
+		let kind = if max_bytes == 0 {
+			FetchKind::Proof
+		} else {
+			FetchKind::Channel { pending: frontier.leaf_count() == 0 }
+		};
 		fetch_range(
 			&self.transport,
 			source,
@@ -374,6 +388,8 @@ where
 			MessagePosition(frontier.leaf_count()),
 			max_bytes,
 			Some(frontier),
+			&self.metrics,
+			kind,
 		)
 		.await
 	}
@@ -402,7 +418,10 @@ where
 			return Held::Unknown;
 		}
 		// The stream may end within the payloads held: compare where its head ends.
-		let Ok(head) = fetch_head(&self.transport, source, stream, root).await else {
+		let Ok(head) =
+			fetch_head(&self.transport, source, stream, root, &self.metrics, FetchKind::Proof)
+				.await
+		else {
 			return Held::Unknown;
 		};
 		let mut known = head.frontier;
@@ -771,8 +790,17 @@ where
 		source: ParaId,
 		stream: StreamId,
 		root: StreamsRoot,
+		pending: bool,
 	) -> Result<(HeadRead, StreamProof), RequestError> {
-		let head = fetch_head(&self.transport, source, stream, root).await?;
+		let head = fetch_head(
+			&self.transport,
+			source,
+			stream,
+			root,
+			&self.metrics,
+			FetchKind::Register { pending },
+		)
+		.await?;
 		Ok((
 			HeadRead { under: root, frontier: head.frontier, payload: head.payload.into_inner() },
 			head.tree_proof,

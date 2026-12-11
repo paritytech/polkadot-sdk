@@ -19,7 +19,11 @@
 //! Some refusals are expected, so a refusal is reported only once another peer served the same
 //! request; a response that does not verify is always reported.
 
-use crate::{protocol::MAX_PAYLOAD_BYTES, LOG_TARGET};
+use crate::{
+	metrics::{FetchKind, Metrics},
+	protocol::MAX_PAYLOAD_BYTES,
+	LOG_TARGET,
+};
 use codec::{DecodeLimit, Encode};
 use cumulus_primitives_core::ParaId;
 use cumulus_primitives_spec_messaging::{MessagePosition, MmrFrontier, StreamId, StreamsRoot};
@@ -165,16 +169,35 @@ pub async fn fetch<T: Transport + ?Sized>(
 	request: &MessagesRequest,
 	stored: Option<&MmrFrontier>,
 ) -> Result<MessagesResponse, RequestError> {
+	fetch_with_metrics(transport, source, request, stored, &Metrics::default(), FetchKind::Other)
+		.await
+}
+
+/// The instrumented requester. A logical fetch has one outcome even when it tries several peers.
+pub(crate) async fn fetch_with_metrics<T: Transport + ?Sized>(
+	transport: &T,
+	source: ParaId,
+	request: &MessagesRequest,
+	stored: Option<&MmrFrontier>,
+	metrics: &Metrics,
+	kind: FetchKind,
+) -> Result<MessagesResponse, RequestError> {
+	let mut observation = metrics.fetch(source, kind);
 	let peers = transport.peers(source);
 	if peers.is_empty() {
+		observation.finish("no_peers");
 		return Err(RequestError::NoPeers);
 	}
 	let encoded = request.encode();
 	let mut refusals = Vec::new();
+	let mut only_pending = kind.expects_unknown_stream();
 	for peer in peers {
+		observation.start_attempt();
 		let bytes = match transport.request(peer, encoded.clone()).await {
 			Ok(bytes) => bytes,
 			Err(e) => {
+				observation.attempt("transport_error");
+				only_pending = false;
 				log::debug!(target: LOG_TARGET, "Peer {peer} of {source:?} did not serve: {e}");
 				transport.report(source, peer, Outcome::Failed);
 				continue;
@@ -184,6 +207,8 @@ pub async fn fetch<T: Transport + ?Sized>(
 			match FetchResponse::decode_all_with_depth_limit(MAX_DECODE_DEPTH, &mut &bytes[..]) {
 				Ok(response) => response,
 				_ => {
+					observation.attempt("decode_error");
+					only_pending = false;
 					log::debug!(target: LOG_TARGET, "Peer {peer} of {source:?} sent junk");
 					transport.report(source, peer, Outcome::Bad);
 					continue;
@@ -192,6 +217,17 @@ pub async fn fetch<T: Transport + ?Sized>(
 		let response = match response {
 			Ok(response) => response,
 			Err(e) => {
+				let result = match e {
+					FetchError::UnknownStream if kind.expects_unknown_stream() => {
+						"unknown_stream_pending"
+					},
+					FetchError::UnknownStream => "unknown_stream",
+					FetchError::UnknownRoot => "unknown_root",
+					FetchError::OutsideHorizon { .. } => "outside_horizon",
+					FetchError::BeyondHead => "beyond_head",
+				};
+				observation.attempt(result);
+				only_pending &= result == "unknown_stream_pending";
 				log::debug!(target: LOG_TARGET, "Peer {peer} of {source:?} refused: {e:?}");
 				refusals.push((peer, e));
 				continue;
@@ -213,12 +249,16 @@ pub async fn fetch<T: Transport + ?Sized>(
 						range.payloads.len() < MAX_MESSAGES_PER_RESPONSE as usize &&
 						room >= u64::from(MAX_SPECULATIVE_MESSAGE_LEN)
 					{
+						observation.attempt("short_page");
+						only_pending = false;
 						// A short page still verified: the peer served what it has.
 						transport.report(source, peer, Outcome::Served);
 						continue;
 					}
 				}
 				served(transport, source, peer, &refusals);
+				observation.attempt("success");
+				observation.finish("success");
 				return Ok(response);
 			},
 			Err(VerifyError::FrontierMismatch)
@@ -235,9 +275,13 @@ pub async fn fetch<T: Transport + ?Sized>(
 				);
 				// The response verifies on its own: the peer served the stream it was asked for.
 				served(transport, source, peer, &refusals);
+				observation.attempt("diverged");
+				observation.finish("diverged");
 				return Err(RequestError::Diverged);
 			},
 			Err(e) => {
+				observation.attempt("invalid_proof");
+				only_pending = false;
 				log::debug!(
 					target: LOG_TARGET,
 					"Response of peer {peer} of {source:?} does not verify: {e:?}",
@@ -249,6 +293,7 @@ pub async fn fetch<T: Transport + ?Sized>(
 	for (refused, _) in &refusals {
 		transport.report(source, *refused, Outcome::Declined);
 	}
+	observation.finish(if only_pending { "unknown_stream_pending" } else { "unserved" });
 	Err(RequestError::Unserved { refusals })
 }
 
@@ -270,9 +315,11 @@ pub(crate) async fn fetch_head<T: Transport + ?Sized>(
 	source: ParaId,
 	stream: StreamId,
 	under: StreamsRoot,
+	metrics: &Metrics,
+	kind: FetchKind,
 ) -> Result<HeadResponse, RequestError> {
 	let request = MessagesRequest::Head { stream, under };
-	match fetch(transport, source, &request, None).await? {
+	match fetch_with_metrics(transport, source, &request, None, metrics, kind).await? {
 		MessagesResponse::Head(head) => Ok(head),
 		MessagesResponse::Range(_) => unreachable!("fetch verifies the response variant; qed"),
 	}
@@ -286,9 +333,11 @@ pub(crate) async fn fetch_range<T: Transport + ?Sized>(
 	start: MessagePosition,
 	max_bytes: u32,
 	stored: Option<&MmrFrontier>,
+	metrics: &Metrics,
+	kind: FetchKind,
 ) -> Result<RangeResponse, RequestError> {
 	let request = MessagesRequest::Range { stream, under, start, max_bytes };
-	match fetch(transport, source, &request, stored).await? {
+	match fetch_with_metrics(transport, source, &request, stored, metrics, kind).await? {
 		MessagesResponse::Range(range) => Ok(range),
 		MessagesResponse::Head(_) => unreachable!("fetch verifies the response variant; qed"),
 	}

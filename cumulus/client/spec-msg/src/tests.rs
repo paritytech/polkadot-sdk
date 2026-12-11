@@ -1441,9 +1441,15 @@ fn a_register_head_fetches_one_full_size_leaf_in_one_request() {
 	let leaf = vec![0xab; MAX_SPECULATIVE_MESSAGE_LEN as usize];
 	let root = import(&mut archive, &mut Model::default(), 1, vec![(stream, vec![leaf.clone()])]);
 	let peers = ArchivePeers::new(Arc::new(archive), &[u32::MAX, u32::MAX]);
-	let read =
-		futures::executor::block_on(crate::fetch::fetch_head(&peers, 2000.into(), stream, root))
-			.unwrap();
+	let read = futures::executor::block_on(crate::fetch::fetch_head(
+		&peers,
+		2000.into(),
+		stream,
+		root,
+		&crate::Metrics::default(),
+		crate::metrics::FetchKind::Proof,
+	))
+	.unwrap();
 	assert_eq!(read.payload.as_slice(), leaf);
 	assert_eq!(*peers.requests.lock(), [(peers.peers[0].0, head(stream, root))]);
 }

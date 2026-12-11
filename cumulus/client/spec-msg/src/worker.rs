@@ -28,6 +28,7 @@
 use crate::{
 	archive::Archive,
 	fetch::{self, RequestError, Rotating, Transport},
+	metrics::{FetchKind, Metrics},
 	protocol::MAX_PAYLOAD_BYTES,
 	store::ArchiveStore,
 	LOG_TARGET,
@@ -57,7 +58,7 @@ use std::{
 /// It mirrors relay-chain availability retention.
 pub const SERVING_HORIZON: Duration = Duration::from_secs(25 * 60 * 60);
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
 	SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
@@ -441,7 +442,10 @@ pub(crate) async fn backfill<H, S, T>(
 	S: ArchiveStore,
 	T: Transport + ?Sized,
 {
-	let pending = archive.read().backfill_pending();
+	let (pending, metrics) = {
+		let archive = archive.read();
+		(archive.backfill_pending(), archive.metrics())
+	};
 	for stream in pending {
 		let (under, count, range) = {
 			let archive = archive.read();
@@ -454,7 +458,7 @@ pub(crate) async fn backfill<H, S, T>(
 			None
 		} else {
 			let Some((frontier, payloads)) =
-				fetch_range(transport, us, stream, under, target, floor).await
+				fetch_range(transport, us, stream, under, target, floor, &metrics).await
 			else {
 				log::debug!(target: LOG_TARGET, "No own peer served {stream:?} below {floor}");
 				continue;
@@ -496,6 +500,7 @@ async fn fetch_range<T: Transport + ?Sized>(
 	under: StreamsRoot,
 	start: u64,
 	end: u64,
+	metrics: &Metrics,
 ) -> Option<(MmrFrontier, Vec<Vec<u8>>)> {
 	let (mut at, mut frontier, mut payloads) = (start, None, Vec::new());
 	while at < end {
@@ -507,6 +512,8 @@ async fn fetch_range<T: Transport + ?Sized>(
 			MessagePosition(at),
 			MAX_PAYLOAD_BYTES,
 			None,
+			metrics,
+			FetchKind::Backfill,
 		)
 		.await
 		{

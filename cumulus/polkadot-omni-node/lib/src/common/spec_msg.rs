@@ -33,14 +33,15 @@ use crate::common::{
 };
 use cumulus_client_spec_msg::{
 	fetch_protocol_config, protocol_name, run_archiver, run_backfill, run_receiver,
-	run_request_handler, Archive, AuxArchiveStore, Budget, NetworkTransport, Outcome, Receiver,
-	Transport,
+	run_request_handler, Archive, AuxArchiveStore, Budget, Metrics, NetworkTransport, Outcome,
+	Receiver, Transport,
 };
 use cumulus_primitives_core::{relay_chain::Hash as RelayHash, ParaId};
 use cumulus_primitives_spec_messaging_protocol::SpecMsgApi;
 use cumulus_relay_chain_interface::RelayChainInterface;
 use futures::StreamExt;
 use parachains_common_types::Hash;
+use prometheus_endpoint::Registry;
 use sc_client_api::BlockchainEvents;
 use sc_network::{
 	config::{ClientKademlia, FullNetworkConfiguration, IncomingRequest},
@@ -131,13 +132,19 @@ pub(crate) fn start<Block, RuntimeApi>(
 	registered: SpecMsgProtocol,
 	para_id: ParaId,
 	collator: bool,
+	registry: Option<&Registry>,
 ) -> Option<SpecMsgReceiver>
 where
 	Block: NodeBlock,
 	RuntimeApi: ConstructNodeRuntimeApi<Block, ParachainClient<Block, RuntimeApi>>,
 {
-	let archive =
-		Arc::new(parking_lot::RwLock::new(Archive::open(AuxArchiveStore::new(client.clone()))));
+	let metrics = Metrics::register(registry).unwrap_or_else(|error| {
+		log::warn!(target: "spec-msg", "Failed to register spec-msg metrics: {error}");
+		Metrics::default()
+	});
+	let archive = Arc::new(parking_lot::RwLock::new(
+		Archive::open(AuxArchiveStore::new(client.clone())).with_metrics(metrics.clone()),
+	));
 
 	let spawner = task_manager.spawn_handle();
 	let metrics = Metrics::register(net.prometheus_registry.as_ref()).unwrap_or_else(|error| {
@@ -199,7 +206,8 @@ where
 		return None;
 	}
 
-	let receiver: SpecMsgReceiver = Arc::new(Receiver::new(para_id, Budget::default(), transport));
+	let receiver: SpecMsgReceiver =
+		Arc::new(Receiver::new(para_id, Budget::default(), transport).with_metrics(metrics));
 	spawner.spawn(
 		"spec-msg-receiver",
 		Some("spec-msg"),

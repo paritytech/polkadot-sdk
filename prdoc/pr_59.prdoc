@@ -1,0 +1,17 @@
+title: 'Add spec-msg delivery metrics'
+doc:
+- audience: Node Operator
+  description: |-
+    Adds `parachain_spec_msg_*` Prometheus metrics to spec-msg-enabled omni-nodes for
+    finalized outbound Data messages, receiver confirmations, pending messages and their age,
+    and logical fetch outcomes versus individual peer attempts. Delivery means receiver enqueueing;
+    application execution is separate. Counters cover sends finalized after a process-local baseline.
+    Pending gauges include retained startup backlog, with age measured from observation in this run;
+    they wait for historical backfill when needed. Unknown message variants are ignored. Missing
+    payloads or malformed known variants suppress delivery metrics until restart.
+    See `cumulus/client/spec-msg/src/metrics.rs` for labels and queries.
+crates:
+- name: cumulus-client-spec-msg
+  bump: minor
+- name: polkadot-omni-node-lib
+  bump: patch
