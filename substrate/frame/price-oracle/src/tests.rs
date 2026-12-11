@@ -73,7 +73,7 @@ impl Config for Test {
 	type SignerSignature = sp_runtime::testing::TestSignature;
 	type Signers = TestSigners;
 	type MaxSigners = ConstU32<10>;
-	type MarketPricing = order_book::OrderBookPricing;
+	type PricingMethod = order_book::OrderBookPricing;
 	type MaxCrossRates = ConstU32<4>;
 	type ChainTime = ChainTime;
 	type FutureTolerance = FutureTolerance;

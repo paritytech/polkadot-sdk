@@ -15,7 +15,191 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#![doc = include_str!("../README.md")]
+//! # Price Oracle Pallet
+//! 
+//! The on-chain half of the Price Oracle: it discovers prices for registered asset pairs together
+//! with a counterpart service running within a validator or collator client.
+//!
+//! ## Pallet API
+//!
+//! See the [`pallet`] module for more information about the interfaces this pallet exposes,
+//! including its configuration trait, dispatchables, storage items, events and errors.
+//!
+//! ## Overview
+//!
+//! The Price Oracle is composed of two parts. The first one lives on chain as a pallet: runtime
+//! code and persisted data. The second one is a service running within a validator or a collator
+//! node.
+//!
+//! Read the docs of `sc-price-oracle` to learn more about the node side.
+//!
+//! The pallet provides prices for the registered asset pairs (e.g. DOT/USD). The runtime provides
+//! the pricing method like a volume weighted average, or the execution band. An owner (e.g. the
+//! Polkadot DAO) registers asset pairs, markets (e.g. the Binance DOT/USDT perp) and various
+//! configurations for a pricing machinery.
+//!
+//! The node service fetches the markets with their configurations through a runtime API, queries
+//! the endpoints given for the markets, and forwards the responses to the runtime API functions
+//! that parse them and price the pairs. Every oracle node does this periodically, as configured by
+//! the pallet. It sends its own results (price reports) to the nodes that author the next blocks,
+//! and receives and keeps the latest reports from its peers. When a node authors a block, it
+//! includes all the price reports available to it in the block, with an inherent provided by the
+//! pallet.
+//!
+//! The pallet verifies the reports and publishes the prices for the registered pairs.
+//!
+//! The current version of the pallet ships one pricing method, the execution band.
+//!
+//! ## Data flow
+//!
+//! ```text
+//! governance ──venues, pairs, markets──▶ storage
+//!                                            │ markets, settings
+//!                                            ▼
+//!                                       oracle nodes
+//!                                            │ responses
+//!                                            ▼
+//!                          runtime APIs `parse`, `aggregate`
+//!                                            │ quotes
+//!                                            ▼
+//!                                      signed report
+//!                                            │ delivery, inherent
+//!                                            ▼
+//! block author ──▶ process_reports ──filter, vote, median──▶ Prices
+//!                                                              │
+//!                                                PriceProvider │
+//!                                                              ▼
+//!                                                          consumers
+//! ```
+//!
+//! ## Terminology
+//!
+//! - **Pair**: links two trading assets, like DOT/USD, where DOT is the base asset and USD the
+//!   quote asset, the asset used to price the base asset.
+//! - **Venue**: an exchange, like Binance or Kraken.
+//! - **Market**: a trading pair on a specific venue under a certain contract, e.g. the DOT/USDT
+//!   perp on Binance. Defines the queries with their response schemas, and the pricing parameters.
+//! - **Query**: an HTTPS request with its response schema, for example to an order book or last
+//!   trades.
+//! - **Pricing method**: a method to discover a price for a pair from the market data (e.g. a
+//!   volume or time weighted average, or the execution band). Defined by `Config::PricingMethod`.
+//! - **Cross rate**: a relation that obtains a price for a pair (e.g. DOT/USD) from two other
+//!   related pairs (e.g. DOT/USDT and USDT/USD).
+//! - **Oracle node**: a host running a client (validator or collator) with the Price Oracle
+//!   service, participating in the price discovery for a pair.
+//! - **Signer**: an oracle node that can sign and provide a price report. Generally a member of the
+//!   current validator or collator set.
+//! - **Tick**: one round of the oracle service: querying the markets, pricing the pairs and sharing
+//!   its price report. The cadence is defined by the `tick_interval_ms` configuration.
+//! - **Quote**: a pair price provided by a node.
+//! - **Report**: or price report, the quotes obtained by a signing node, with an anchor and its
+//!   signature.
+//! - **Anchor**: a time mark (e.g. a timestamp or the best block number) of a price report.
+//! - **Report age**: how long a report stays valid and contributes to an on-chain price. Generally
+//!   longer than a single block.
+//! - **Vote**: a quote of a signer that, together with the quotes of the other signers, forms a
+//!   price.
+//! - **Market quorum**: the minimum number of markets data a node needs to form a quote for a pair.
+//! - **Signer quorum**: the minimum number of votes required to provide an on-chain price for a
+//!   pair.
+//!
+//! ## Pallet API / Implementation Details
+//!
+//! ### Pricing a market
+//!
+//! The pricing method is a type implementing `PairPricing`. From the parameters stored with a
+//! market, it defines the queries to fetch, and prices the market from their responses. It also
+//! aggregates the market outputs into pair prices, and may keep a state from one tick to the next,
+//! such as the last prices. The node holds that state between ticks without reading it. Before
+//! pricing, the pallet only checks that each response belongs to one of the market's queries and is
+//! not larger than the query allows.
+//!
+//! ```ignore
+//! impl pallet_price_oracle::Config for Runtime {
+//! 	type PricingMethod = pallet_price_oracle::order_book::OrderBookPricing;
+//! 	// ...
+//! }
+//! ```
+//!
+//! A runtime can bring its own method, for example one that reads the last price from a ticker
+//! response.
+//!
+//! ## Execution band pricing
+//!
+//! The pallet ships one pricing method, the execution band, as `order_book::OrderBookPricing`. The
+//! algorithm is described step by step in the docs of the `order_book` module. In short:
+//!
+//! - Each market gives an interval: the average prices at which `impact_size` quote units are sold
+//!   into the bids, the lower edge, and bought from the asks, the upper edge. A side that cannot
+//!   fill has no edge. A market is left out if its book is empty, crossed or its trades are stale;
+//!   a wide spread does not leave it out.
+//! - A pair's band is the median of its markets' lower edges, `L`, and the median of their upper
+//!   edges, `U`, if it has at least its market quorum of markets and more than half of them fill
+//!   each side. The markets of a cross rate count with both edges multiplied by this tick's price
+//!   of the rate.
+//! - The price is the node's previous price if that is inside the band, otherwise the nearest edge
+//!   of the band. Without a previous price, it is the middle of the band. A pair without a band is
+//!   left out of the report and keeps its previous price. The previous prices are the pricing
+//!   state, which the node passes from each tick to the next.
+//!
+//! ### Reading responses
+//!
+//! Each response is read with the `ResponseSchema` of its query, a path into the JSON document plus
+//! the layout of an order book level or the timestamp field of a trade. Any malformed element
+//! rejects the whole response. For example, this response and schema:
+//!
+//! ```text
+//! {"bids": [["4.00", "1000"], ["3.99", "5000"]], "asks": [["4.02", "1000"], ["4.03", "5000"]]}
+//!
+//! ResponseSchema::OrderBook {
+//!     bids: ["bids"],
+//!     asks: ["asks"],
+//!     layout: Array { price: 0, amount: 1 },
+//! }
+//! ```
+//!
+//! The `pallet-price-oracle-venues` crate has tested market definitions for well-known exchanges.
+//!
+//! ## Processing reports
+//!
+//! The block author includes the inherent `process_reports` with the reports it collected in every
+//! block it builds, possibly with none. It is an operational inherent, not a mandatory one: a block
+//! without it is valid, and processing happens at most once per block.
+//! Nothing is processed while `Params` is unset or processing is paused. A report is ignored if it
+//! is not live, if its signer is not in `Signers::signers()`, or if its signature does not verify.
+//! Of several reports from one signer in a block, the one with the latest anchor is kept. At equal
+//! anchors the later one in the block wins.
+//!
+//! A report or vote is live while its anchor `T` is within two bounds of the chain's time `C`,
+//! the time of `ChainTime`:
+//!
+//! - `C - T <= max_report_age_ms`: it is not too old. `max_report_age_ms` is one of `Params`.
+//! - `T - C <= FutureTolerance`: it is not signed too far ahead. `FutureTolerance` is a constant of
+//!   the runtime.
+//!
+//! The chain's time is not the signer's clock. It can lag behind real time, so a fresh report can
+//! be ahead of it, and `FutureTolerance` has to cover that lag.
+//!
+//! Each quote of an accepted report becomes the signer's vote for that pair, replacing a vote with
+//! an older or equal anchor. Votes that are no longer live are dropped. A pair with at least the
+//! signer `quorum` of `Params` gets the median as its price, stored with the number of votes and
+//! `reported_at`, the time the price was reported at. When the price differs from the stored one,
+//! `PriceUpdated` is emitted, unless publishing is paused. The inherent fails only if it carries
+//! more reports than `MaxSigners` or comes twice in a block; the block stays valid either way.
+//! Rejected reports are counted in `ReportsProcessed`.
+//!
+//! `reported_at` is the median of the votes' anchors, the older of the two middle ones for an even
+//! number of votes, and not later than the chain's time. A pair below the quorum keeps its stored
+//! price.
+//!
+//! ## Reading prices
+//!
+//! `PriceProvider::price` gives the stored price of a pair while `C - reported_at <=
+//! max_report_age_ms`, the age limit of the votes. After that it gives `None`, whether or not
+//! blocks still process reports, and also while publishing is paused. A consumer with a stricter
+//! limit compares `reported_at` with `PriceProvider::now`, the chain's time `C`.
+//! `PriceProvider::max_age` gives `max_report_age_ms`.
+
 #![cfg_attr(not(feature = "std"), no_std)]
 
 extern crate alloc;
@@ -52,13 +236,13 @@ pub type SignedPriceReportOf<T> =
 	SignedPriceReport<<T as Config>::SignerId, <T as Config>::SignerSignature>;
 
 pub use pallet::*;
-pub use pricing::MarketPricing;
+pub use pricing::PairPricing;
 pub use registry::{StoredMarket, Venue};
 pub use signers::Signers;
 pub use weights::WeightInfo;
 
-/// A stored market, with the pricing parameters of [`Config::MarketPricing`].
-pub type StoredMarketOf<T> = StoredMarket<<<T as Config>::MarketPricing as MarketPricing>::Params>;
+/// A stored market, with the pricing parameters of [`Config::PricingMethod`].
+pub type StoredMarketOf<T> = StoredMarket<<<T as Config>::PricingMethod as PairPricing>::Params>;
 
 /// The latest price one signer reported for a pair.
 #[derive(Clone, PartialEq, Eq, Debug, Encode, Decode, MaxEncodedLen, TypeInfo)]
@@ -92,7 +276,7 @@ pub struct Parameters {
 )]
 pub struct PairConfig {
 	/// The fewest markets an oracle node needs to quote the pair. What counts as one is up to
-	/// [`Config::MarketPricing`]. Used by the nodes, not by the on-chain vote.
+	/// [`Config::PricingMethod`]. Used by the nodes, not by the on-chain vote.
 	pub market_quorum: u32,
 }
 
@@ -155,7 +339,7 @@ pub mod pallet {
 		type MaxSigners: Get<u32>;
 
 		/// How markets are priced.
-		type MarketPricing: MarketPricing;
+		type PricingMethod: PairPricing;
 
 		/// Maximum number of cross rates of a pair.
 		#[pallet::constant]
@@ -415,7 +599,7 @@ pub mod pallet {
 			T::AdminOrigin::ensure_origin(origin)?;
 			ensure!(Venues::<T>::contains_key(market.venue), Error::<T>::UnknownVenue);
 			ensure!(Pairs::<T>::contains_key(market.pair), Error::<T>::UnknownPair);
-			ensure!(T::MarketPricing::validate(&market.pricing), Error::<T>::InvalidParameters);
+			ensure!(T::PricingMethod::validate(&market.pricing), Error::<T>::InvalidParameters);
 			Markets::<T>::insert(id, market);
 			Self::deposit_event(Event::MarketSet { id });
 			Ok(())
@@ -552,7 +736,7 @@ impl<T: Config> Pallet<T> {
 	pub fn active_markets() -> Vec<Market> {
 		Markets::<T>::iter()
 			.filter(|(_, m)| m.active)
-			.map(|(id, m)| m.to_wire::<T::MarketPricing>(id))
+			.map(|(id, m)| m.to_wire::<T::PricingMethod>(id))
 			.collect()
 	}
 
@@ -568,7 +752,7 @@ impl<T: Config> Pallet<T> {
 	) -> Result<MarketOutput, ParseError> {
 		let err = |s: &str| ParseError(s.as_bytes().to_vec());
 		let market = Markets::<T>::get(id).ok_or_else(|| err("unknown_market"))?;
-		crate::parse_market::<T::MarketPricing>(&market, responses, now_ms)
+		crate::parse_market::<T::PricingMethod>(&market, responses, now_ms)
 			.map(|output| MarketOutput(output.encode()))
 	}
 
@@ -598,8 +782,8 @@ impl<T: Config> Pallet<T> {
 		outputs: Vec<(MarketId, MarketOutput)>,
 		state: PricingState,
 	) -> (Vec<PairAggregate>, PricingState) {
-		type Output<T> = <<T as Config>::MarketPricing as MarketPricing>::Output;
-		type State<T> = <<T as Config>::MarketPricing as MarketPricing>::State;
+		type Output<T> = <<T as Config>::PricingMethod as PairPricing>::Output;
+		type State<T> = <<T as Config>::PricingMethod as PairPricing>::State;
 
 		let markets = outputs
 			.into_iter()
@@ -613,7 +797,7 @@ impl<T: Config> Pallet<T> {
 		let cross_rates = |pair| CrossRates::<T>::get(pair).into_inner();
 		let quorum = |pair| Pairs::<T>::get(pair).map_or(u32::MAX, |c| c.market_quorum);
 		let (aggregates, state) =
-			T::MarketPricing::aggregate(markets, &pairs, cross_rates, quorum, state);
+			T::PricingMethod::aggregate(markets, &pairs, cross_rates, quorum, state);
 		(aggregates, PricingState(state.encode()))
 	}
 }
@@ -622,12 +806,12 @@ impl<T: Config> Pallet<T> {
 ///
 /// Rejects responses to unknown queries and responses larger than their query allows. The rest is
 /// up to `P`.
-pub fn parse_market<P: MarketPricing>(
+pub fn parse_market<P: PairPricing>(
 	market: &StoredMarket<P::Params>,
 	responses: Vec<(QueryTag, Vec<u8>)>,
 	now_ms: u64,
 ) -> Result<P::Output, ParseError> {
-	// The text is the node's metric label and log text: see `MarketPricing::Error`.
+	// The text is the node's metric label and log text: see `PairPricing::Error`.
 	let err = |s: &str| ParseError(s.as_bytes().to_vec());
 
 	let queries = P::queries(&market.pricing);

@@ -21,7 +21,7 @@
 //! Bounds are constants of this module: they are enforced on admin input only, and raising one
 //! is a runtime upgrade with no effect on the nodes, which receive unbounded wire types.
 
-use crate::MarketPricing;
+use crate::PairPricing;
 use alloc::vec::Vec;
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
 use frame_support::{traits::ConstU32, BoundedVec};
@@ -94,7 +94,7 @@ pub struct StoredQuery {
 pub struct StoredMarket<PricingParams> {
 	pub venue: VenueId,
 	pub pair: PairId,
-	/// The pricing parameters of the market. See [`crate::MarketPricing`].
+	/// The pricing parameters of the market. See [`crate::PairPricing`].
 	pub pricing: PricingParams,
 	/// Inactive markets are kept in storage but not served to the nodes.
 	pub active: bool,
@@ -136,7 +136,7 @@ impl From<StoredQuery> for Query {
 impl<PricingParams> StoredMarket<PricingParams> {
 	/// The wire form of this market, as served to the oracle nodes, with the queries of the
 	/// pricing method `P`.
-	pub fn to_wire<P: MarketPricing<Params = PricingParams>>(self, id: MarketId) -> Market {
+	pub fn to_wire<P: PairPricing<Params = PricingParams>>(self, id: MarketId) -> Market {
 		Market {
 			id,
 			venue: self.venue,

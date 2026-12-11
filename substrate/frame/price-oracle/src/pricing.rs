@@ -25,7 +25,7 @@ use sp_price_oracle::{market::QueryTag, PairAggregate, PairId, Price};
 use sp_runtime::traits::{Member, Zero};
 
 /// How markets are priced, and how their outputs are aggregated into pair prices.
-pub trait MarketPricing {
+pub trait PairPricing {
 	/// The pricing parameters, stored with each market.
 	type Params: Member + Parameter + MaxEncodedLen;
 

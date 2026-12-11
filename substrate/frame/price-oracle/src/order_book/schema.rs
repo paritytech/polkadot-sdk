@@ -146,7 +146,7 @@ pub enum ResponseSchemaError {
 	NoTrades,
 }
 
-// The text of an error is the node's metric label and log text: see `MarketPricing::Error`.
+// The text of an error is the node's metric label and log text: see `PairPricing::Error`.
 impl core::fmt::Display for ResponseSchemaError {
 	fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
 		f.write_str(match self {

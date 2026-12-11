@@ -7,7 +7,6 @@ license = "GPL-3.0-or-later WITH Classpath-exception-2.0"
 homepage.workspace = true
 repository.workspace = true
 description = "Price oracle node service: fetches, signs, delivers and provides price reports."
-readme = "README.md"
 
 [lints]
 workspace = true

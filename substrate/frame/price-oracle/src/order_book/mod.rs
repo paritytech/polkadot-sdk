@@ -70,7 +70,7 @@ pub mod schema;
 
 use crate::{
 	registry::{MaxQueries, StoredQuery},
-	MarketPricing,
+	PairPricing,
 };
 use alloc::vec::Vec;
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
@@ -161,7 +161,7 @@ pub enum HealthError {
 	Overflow,
 }
 
-// The text of an error is the node's metric label and log text: see `MarketPricing::Error`.
+// The text of an error is the node's metric label and log text: see `PairPricing::Error`.
 impl core::fmt::Display for Error {
 	fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
 		match self {
@@ -175,7 +175,7 @@ impl core::fmt::Display for Error {
 	}
 }
 
-// The text of an error is the node's metric label and log text: see `MarketPricing::Error`.
+// The text of an error is the node's metric label and log text: see `PairPricing::Error`.
 impl core::fmt::Display for HealthError {
 	fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
 		f.write_str(match self {
@@ -187,7 +187,7 @@ impl core::fmt::Display for HealthError {
 	}
 }
 
-impl MarketPricing for OrderBookPricing {
+impl PairPricing for OrderBookPricing {
 	type Params = OrderBookParams;
 	type Output = Interval;
 	type State = band::Prices;

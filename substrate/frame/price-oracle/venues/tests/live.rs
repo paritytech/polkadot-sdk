@@ -27,7 +27,7 @@ use pallet_price_oracle::{
 	parse_market,
 	pricing::parse_decimal,
 	registry::StoredMarket,
-	MarketPricing,
+	PairPricing,
 };
 use pallet_price_oracle_venues as venues;
 use sc_price_oracle::fetcher::{Fetcher, MarketFailure};
