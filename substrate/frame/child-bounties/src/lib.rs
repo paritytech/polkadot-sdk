@@ -991,5 +991,6 @@ impl<T: Config> pallet_bounties::ChildBountyManager<BalanceOf<T>> for Pallet<T> 
 		debug_assert!(ChildBountyDescriptionsV1::<T>::iter_key_prefix(bounty_id).count().is_zero());
 		ParentChildBounties::<T>::remove(bounty_id);
 		ParentTotalChildBounties::<T>::remove(bounty_id);
+		ChildrenCuratorFees::<T>::remove(bounty_id);
 	}
 }
