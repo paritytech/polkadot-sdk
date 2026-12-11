@@ -3674,10 +3674,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "bulletin-westend-emulated-chain"
+version = "0.1.0"
+dependencies = [
+ "bulletin-westend-runtime",
+ "cumulus-primitives-core",
+ "emulated-integration-tests-common",
+ "frame-support",
+ "parachains-common",
+ "sp-core 28.0.0",
+ "testnet-parachains-constants",
+]
+
+[[package]]
 name = "bulletin-westend-integration-tests"
 version = "0.1.0"
 dependencies = [
- "asset-hub-westend-emulated-chain",
  "asset-hub-westend-runtime",
  "bulletin-westend-runtime",
  "cumulus-primitives-core",
@@ -3702,8 +3714,7 @@ dependencies = [
  "sp-staking",
  "staging-xcm",
  "staging-xcm-executor",
- "testnet-parachains-constants",
- "westend-emulated-chain",
+ "westend-system-emulated-network",
  "xcm-emulator",
 ]
 
@@ -31357,6 +31368,7 @@ version = "0.0.0"
 dependencies = [
  "asset-hub-westend-emulated-chain",
  "bridge-hub-westend-emulated-chain",
+ "bulletin-westend-emulated-chain",
  "collectives-westend-emulated-chain",
  "coretime-westend-emulated-chain",
  "emulated-integration-tests-common",

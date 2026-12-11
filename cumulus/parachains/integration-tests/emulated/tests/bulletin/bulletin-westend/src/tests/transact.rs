@@ -16,12 +16,15 @@
 //! XCM `Transact` policy tests: storage-mutating calls must not be reachable
 //! via XCM from other chains.
 
-use crate::{BulletinWestend, WestendMockNet, BULLETIN_PARA_ID};
-use asset_hub_westend_emulated_chain::{genesis::PARA_ID as ASSET_HUB_PARA_ID, AssetHubWestend};
 use codec::Encode;
 use cumulus_primitives_core::AggregateMessageOrigin;
 use emulated_integration_tests_common::xcm_helpers::xcm_transact_unpaid_execution;
 use frame_support::assert_ok;
+use westend_system_emulated_network::{
+	asset_hub_westend_emulated_chain::{genesis::PARA_ID as ASSET_HUB_PARA_ID, AssetHubWestend},
+	bulletin_westend_emulated_chain::{genesis::PARA_ID as BULLETIN_PARA_ID, BulletinWestend},
+	WestendMockNet,
+};
 use xcm::latest::prelude::*;
 use xcm_emulator::{assert_expected_events, Chain, Network, Parachain, TestExt};
 
