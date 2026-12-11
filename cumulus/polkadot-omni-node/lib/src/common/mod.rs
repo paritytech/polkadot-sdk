@@ -21,6 +21,7 @@
 pub(crate) mod aura;
 pub mod chain_spec;
 pub mod command;
+mod discovery_metrics;
 pub(crate) mod para_peers;
 pub(crate) mod relay_peers;
 pub mod rpc;
