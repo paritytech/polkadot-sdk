@@ -7,6 +7,14 @@ doc:
     A transaction removed with `author_removeExtrinsic` is now taken out of the mempool even when
     no view holds it, and is banned in every view with a ban that neither a reorg nor mempool
     revalidation lifts.
+    `TransactionPool::report_invalid` now returns the hashes of the removed transactions instead of
+    pool records, and includes a transaction that was removed only from the mempool.
 crates:
 - name: sc-transaction-pool
-  bump: minor
+  bump: major
+- name: sc-transaction-pool-api
+  bump: major
+- name: sc-rpc
+  bump: patch
+- name: sc-rpc-spec-v2
+  bump: patch

@@ -513,7 +513,7 @@ fn fatp_invalid_report_future_dont_remove_from_pool() {
 
 	// future does not cause tx to be removed from the pool
 	assert!(result.len() == 1);
-	assert!(result[0].hash == pool.api().hash_and_length(&xt4).0);
+	assert!(result[0] == pool.api().hash_and_length(&xt4).0);
 	assert_ready_iterator!(header01.hash(), pool, [xt2, xt3]);
 
 	assert_pool_status!(header02.hash(), &pool, 4, 0);
@@ -557,7 +557,7 @@ fn fatp_invalid_tx_is_removed_from_the_pool() {
 	let xt1_report = (pool.api().hash_and_length(&xt1).0, None);
 	let invalid_txs = [xt0_report, xt1_report].into();
 	let result = block_on(pool.report_invalid(Some(header01.hash()), invalid_txs));
-	assert!(result.iter().any(|tx| tx.hash == pool.api().hash_and_length(&xt0).0));
+	assert!(result.contains(&pool.api().hash_and_length(&xt0).0));
 	assert_pool_status!(header01.hash(), &pool, 2, 0);
 	assert_ready_iterator!(header01.hash(), pool, [xt2, xt3]);
 
@@ -600,7 +600,7 @@ fn fatp_invalid_tx_is_removed_from_the_pool_future_subtree_stays() {
 	);
 	let invalid_txs = [xt0_report].into();
 	let result = block_on(pool.report_invalid(Some(header01.hash()), invalid_txs));
-	assert_eq!(result[0].hash, pool.api().hash_and_length(&xt0).0);
+	assert_eq!(result[0], pool.api().hash_and_length(&xt0).0);
 	assert_pool_status!(header01.hash(), &pool, 0, 0);
 	assert_ready_iterator!(header01.hash(), pool, []);
 
@@ -658,7 +658,7 @@ fn fatp_invalid_tx_is_removed_from_the_pool2() {
 	let xt1_report = (pool.api().hash_and_length(&xt1).0, None);
 	let invalid_txs = [xt0_report, xt1_report].into();
 	let result = block_on(pool.report_invalid(Some(header01.hash()), invalid_txs));
-	assert!(result.iter().any(|tx| tx.hash == pool.api().hash_and_length(&xt0).0));
+	assert!(result.contains(&pool.api().hash_and_length(&xt0).0));
 	assert_ready_iterator!(header01.hash(), pool, [xt2, xt3]);
 	assert_pool_status!(header02a.hash(), &pool, 2, 0);
 	assert_ready_iterator!(header02a.hash(), pool, [xt2, xt3]);
@@ -830,6 +830,56 @@ fn fatp_explicit_removal_removes_viewless_tx_from_mempool() {
 	block_on(pool.report_invalid(None, explicit_removal));
 
 	assert_eq!(block_on(pool.mempool_len()), (0, 0));
+}
+
+/// The operator who requested an explicit removal must be told what was removed, also when the
+/// transaction was only in the mempool.
+#[test]
+fn fatp_explicit_removal_reports_removed_viewless_tx() {
+	sp_tracing::try_init_simple();
+
+	let (pool, _api, _last_finalized, xt, _watcher, _executor) = setup_viewless_banned_tx();
+
+	let xt_hash = pool.api().hash_and_length(&xt).0;
+	let removed = block_on(pool.report_invalid(None, [(xt_hash, None)].into()));
+
+	assert_eq!(removed, vec![xt_hash]);
+}
+
+/// An explicit removal of a transaction the pool never held removes nothing, so it must not be
+/// reported as removed.
+#[test]
+fn fatp_explicit_removal_of_unknown_tx_reports_nothing() {
+	sp_tracing::try_init_simple();
+
+	let (pool, _api, _last_finalized, _xt, _watcher, _executor) = setup_viewless_banned_tx();
+
+	let unknown_hash = pool.api().hash_and_length(&uxt(Bob, 0)).0;
+	let removed = block_on(pool.report_invalid(None, [(unknown_hash, None)].into()));
+
+	assert!(removed.is_empty());
+	assert_eq!(block_on(pool.mempool_len()), (0, 1));
+}
+
+/// A transaction removed from both a view and the mempool is one removal, so it must be reported
+/// once.
+#[test]
+fn fatp_explicit_removal_reports_tx_in_view_once() {
+	sp_tracing::try_init_simple();
+
+	let (pool, api, _) = pool();
+
+	let header01 = api.push_block(1, vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, None, header01.hash())));
+
+	let xt = uxt(Alice, 200);
+	block_on(pool.submit_one(header01.hash(), SOURCE, xt.clone())).unwrap();
+	assert_pool_status!(header01.hash(), &pool, 1, 0);
+
+	let xt_hash = pool.api().hash_and_length(&xt).0;
+	let removed = block_on(pool.report_invalid(None, [(xt_hash, None)].into()));
+
+	assert_eq!(removed, vec![xt_hash]);
 }
 
 /// An explicitly removed viewless transaction must not come back once the mempool revalidation

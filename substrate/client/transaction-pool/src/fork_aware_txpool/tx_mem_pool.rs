@@ -630,12 +630,19 @@ where
 	}
 
 	/// Removes transactions with given hashes from the memory pool.
-	pub(super) async fn remove_transactions(&self, tx_hashes: &[ExtrinsicHash<ChainApi>]) {
+	///
+	/// Returns the hashes of the transactions that were actually removed.
+	pub(super) async fn remove_transactions(
+		&self,
+		tx_hashes: &[ExtrinsicHash<ChainApi>],
+	) -> Vec<ExtrinsicHash<ChainApi>> {
 		log_xt_trace!(target: LOG_TARGET, tx_hashes, "mempool::remove_transaction");
 		let mut transactions = self.transactions.write().await;
-		for tx_hash in tx_hashes {
-			transactions.remove(tx_hash);
-		}
+		tx_hashes
+			.iter()
+			.filter(|tx_hash| transactions.remove(*tx_hash).is_some())
+			.copied()
+			.collect()
 	}
 
 	/// Revalidates a batch of transactions against the provided finalized block.

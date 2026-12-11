@@ -1072,7 +1072,7 @@ where
 		&self,
 		at: Option<<Self::Block as BlockT>::Hash>,
 		invalid_tx_errors: TxInvalidityReportMap<TxHash<Self>>,
-	) -> Vec<Arc<Self::InPoolTransaction>> {
+	) -> Vec<TxHash<Self>> {
 		debug!(target: LOG_TARGET, len = ?invalid_tx_errors.len(), "fatp::report_invalid");
 		log_xt_debug!(data: tuple, target:LOG_TARGET, invalid_tx_errors.iter(), "fatp::report_invalid {:?}");
 		self.metrics
@@ -1084,11 +1084,20 @@ where
 			.map(|(hash, _)| *hash)
 			.collect::<Vec<_>>();
 
-		let removed = self.view_store.report_invalid(at, invalid_tx_errors);
+		let mut removed = self
+			.view_store
+			.report_invalid(at, invalid_tx_errors)
+			.into_iter()
+			.map(|tx| tx.hash)
+			.collect::<Vec<_>>();
 
+		let removed_by_views = removed.iter().copied().collect::<HashSet<_>>();
 		let removed_hashes =
-			removed.iter().map(|tx| tx.hash).chain(explicitly_removed).collect::<Vec<_>>();
-		self.mempool.remove_transactions(&removed_hashes).await;
+			removed.iter().copied().chain(explicitly_removed).collect::<Vec<_>>();
+		let removed_from_mempool = self.mempool.remove_transactions(&removed_hashes).await;
+		removed.extend(
+			removed_from_mempool.into_iter().filter(|hash| !removed_by_views.contains(hash)),
+		);
 		self.import_notification_sink.clean_notified_items(&removed_hashes);
 		self.view_store
 			.dropped_stream_controller
