@@ -193,6 +193,8 @@ pub mod pallet {
 		type WeightInfo: WeightInfo;
 
 		/// Origin allowed to open an outbound channel.
+		/// Open a lane only after the relay runtime checks the receiver's `Requires` against the
+		/// sender's `Provides`.
 		type OpenChannelOrigin: EnsureOrigin<Self::RuntimeOrigin>;
 
 		/// Origin allowed to accept and close an inbound channel.
@@ -559,6 +561,9 @@ pub mod pallet {
 
 		/// Accept a fresh inbound lane from `sender` with an encoded-leaf limit of
 		/// `max_message_size`.
+		///
+		/// Accept the lane number the sender opened. A lane it never opens stays the oldest and
+		/// blocks its later lanes until `force_close_inbound`.
 		#[pallet::call_index(2)]
 		#[pallet::weight(
 			T::WeightInfo::accept_open_channel()

@@ -193,7 +193,8 @@ where
 		let encoded = versioned.encode();
 		let capacity = match Pallet::<T>::can_send(channel, encoded.len()) {
 			// A fee query runs after finalization. Upgrade hooks also run without an execution
-			// phase, but their sends must fail validation before fees are taken.
+			// phase, but their sends must fail validation before fees are taken. In the block that
+			// sets new code, the migration has not run, so fee queries fail until the next block.
 			Err(Error::<T>::NotInitialized)
 				if frame_system::LastRuntimeUpgrade::<T>::get()
 					.is_some_and(|last| !last.was_upgraded(&T::Version::get())) =>

@@ -17,6 +17,8 @@ doc:
     Only `SpecMsgRouter` sends XCM on the single-use lanes in domain 0.
     Opening a higher lane closes the predecessor. The receiver can accept the new lane early and
     starts consuming it once every earlier lane is closed and the shared queue has room.
+    Accept only a lane number the sender opened, and force-close any lower lane it never used:
+    the oldest lane blocks every later one.
     The receiver chooses each lane's message size on acceptance and can raise it in place; lowering
     it needs a new lane.
     If a peer loses state, choose a number above the last one used by either peer.
@@ -45,7 +47,7 @@ doc:
     and queue control. After offboarding, queued XCM on a paused queue stays pending until
     governance calls `resume_inbound_channel` for that sender and domain.
     Restrict `AcceptChannelOrigin` to a privileged origin, since accepting a lane creates state
-    without a deposit. Accept an inbound lane only after the relay runtime checks the receiver's
+    without a deposit. Open or accept a lane only after the relay runtime checks the receiver's
     `Requires` against the sender's `Provides`.
 
     For sibling XCM benchmarks, use the pallet as the `ToParachainDeliveryHelper` setup type,
