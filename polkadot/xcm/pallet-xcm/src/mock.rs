@@ -139,6 +139,43 @@ pub mod pallet_test_notifier {
 	}
 }
 
+/// Executes an encoded XCM, like a contract calling the XCM precompile.
+///
+/// The message is only decoded when the call is dispatched, so it is not decoded together with an
+/// XCM that `Transact`s the call.
+#[frame_support::pallet]
+pub mod pallet_encoded_xcm {
+	use frame_support::pallet_prelude::*;
+	use frame_system::pallet_prelude::*;
+	use xcm::VersionedXcm;
+
+	#[pallet::pallet]
+	pub struct Pallet<T>(_);
+
+	#[pallet::config]
+	pub trait Config: frame_system::Config + crate::Config {}
+
+	#[pallet::error]
+	pub enum Error<T> {
+		UndecodableMessage,
+	}
+
+	#[pallet::call]
+	impl<T: Config> Pallet<T> {
+		#[pallet::call_index(0)]
+		#[pallet::weight(*max_weight)]
+		pub fn execute(
+			origin: OriginFor<T>,
+			message: Vec<u8>,
+			max_weight: Weight,
+		) -> DispatchResultWithPostInfo {
+			let message = VersionedXcm::decode_all_with_mem_and_depth_limit(&mut &message[..])
+				.map_err(|_| Error::<T>::UndecodableMessage)?;
+			crate::Pallet::<T>::execute(origin, Box::new(message), max_weight)
+		}
+	}
+}
+
 construct_runtime!(
 	pub enum Test
 	{
@@ -150,6 +187,7 @@ construct_runtime!(
 		TestNotifier: pallet_test_notifier,
 		Utility: pallet_utility,
 		MessageQueue: pallet_message_queue,
+		EncodedXcm: pallet_encoded_xcm,
 	}
 );
 
@@ -658,6 +696,8 @@ impl pallet_test_notifier::Config for Test {
 	type RuntimeOrigin = RuntimeOrigin;
 	type RuntimeCall = RuntimeCall;
 }
+
+impl pallet_encoded_xcm::Config for Test {}
 
 #[cfg(feature = "runtime-benchmarks")]
 pub struct TestDeliveryHelper;
