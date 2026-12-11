@@ -17,7 +17,9 @@
 
 use crate::*;
 
-use crate::parachain_consensus::run_parachain_consensus;
+use crate::parachain_consensus::{
+	decode_best_heads, finalized_head_stream_worker, run_parachain_consensus,
+};
 use async_trait::async_trait;
 use codec::Encode;
 use cumulus_client_pov_recovery::RecoveryKind;
@@ -463,6 +465,29 @@ fn build_and_import_block(mut client: Arc<Client>, import_as_best: bool) -> Bloc
 	)
 }
 
+async fn best_headers(relay_chain: Relaychain) -> impl Stream<Item = Header> + Send {
+	let best_heads = cumulus_relay_chain_streams::new_best_heads(relay_chain, 100.into())
+		.await
+		.expect("mock stream");
+	decode_best_heads::<Block>(best_heads)
+}
+
+#[test]
+fn undecodable_best_heads_are_skipped() {
+	let header = Header::new(
+		1,
+		Default::default(),
+		Default::default(),
+		Default::default(),
+		Default::default(),
+	);
+	let best_heads = futures::stream::iter([vec![0xff], header.encode()]);
+
+	let decoded = block_on(decode_best_heads::<Block>(best_heads).collect::<Vec<_>>());
+
+	assert_eq!(decoded, vec![header]);
+}
+
 #[tokio::test]
 async fn follow_new_best_works() {
 	sp_tracing::try_init_simple();
@@ -475,11 +500,10 @@ async fn follow_new_best_works() {
 
 	let (_finalized_sender, finalized_receiver) = futures::channel::mpsc::unbounded();
 	let consensus = run_parachain_consensus(
-		100.into(),
 		client.clone(),
-		relay_chain,
 		Arc::new(|_, _| {}),
-		Box::new(finalized_receiver),
+		best_headers(relay_chain).await,
+		finalized_receiver,
 		None,
 	);
 
@@ -515,11 +539,10 @@ async fn follow_new_best_with_dummy_recovery_works() {
 
 	let (_finalized_sender, finalized_receiver) = futures::channel::mpsc::unbounded();
 	let consensus = run_parachain_consensus(
-		100.into(),
 		client.clone(),
-		relay_chain,
 		Arc::new(|_, _| {}),
-		Box::new(finalized_receiver),
+		best_headers(relay_chain).await,
+		finalized_receiver,
 		Some(recovery_chan_tx),
 	);
 
@@ -581,11 +604,10 @@ async fn follow_finalized_works() {
 
 	let (mock_finalized_sender, finalized_receiver) = futures::channel::mpsc::unbounded();
 	let consensus = run_parachain_consensus(
-		100.into(),
 		client.clone(),
-		relay_chain,
 		Arc::new(|_, _| {}),
-		Box::new(finalized_receiver),
+		best_headers(relay_chain).await,
+		finalized_receiver,
 		None,
 	);
 
@@ -632,11 +654,10 @@ async fn follow_finalized_does_not_stop_on_unknown_block() {
 
 	let (mock_finalized_sender, finalized_receiver) = futures::channel::mpsc::unbounded();
 	let consensus = run_parachain_consensus(
-		100.into(),
 		client.clone(),
-		relay_chain,
 		Arc::new(|_, _| {}),
-		Box::new(finalized_receiver),
+		best_headers(relay_chain).await,
+		finalized_receiver,
 		None,
 	);
 
@@ -692,11 +713,10 @@ async fn follow_new_best_sets_best_after_it_is_imported() {
 
 	let (_finalized_sender, finalized_receiver) = futures::channel::mpsc::unbounded();
 	let consensus = run_parachain_consensus(
-		100.into(),
 		client.clone(),
-		relay_chain,
 		Arc::new(|_, _| {}),
-		Box::new(finalized_receiver),
+		best_headers(relay_chain).await,
+		finalized_receiver,
 		None,
 	);
 
@@ -773,11 +793,10 @@ async fn do_not_set_best_block_to_older_block() {
 
 	let (_finalized_sender, finalized_receiver) = futures::channel::mpsc::unbounded();
 	let consensus = run_parachain_consensus(
-		100.into(),
 		client.clone(),
-		relay_chain,
 		Arc::new(|_, _| {}),
-		Box::new(finalized_receiver),
+		best_headers(relay_chain).await,
+		finalized_receiver,
 		None,
 	);
 
@@ -799,6 +818,22 @@ async fn do_not_set_best_block_to_older_block() {
 
 	// Build and import a new best block.
 	build_and_import_block(client, true);
+}
+
+#[test]
+fn finalized_head_stream_worker_stops_when_stream_ends() {
+	let (header_sender, _header_receiver) = mpsc::unbounded::<Header>();
+	let (stopped_sender, stopped_receiver) = std::sync::mpsc::channel();
+
+	// A worker that keeps polling an ended stream never yields, so it gets a thread of its own.
+	std::thread::spawn(move || {
+		block_on(finalized_head_stream_worker::<Block>(header_sender, futures::stream::empty()));
+		let _ = stopped_sender.send(());
+	});
+
+	stopped_receiver
+		.recv_timeout(Duration::from_secs(10))
+		.expect("Worker stops once the finalized heads stream ends");
 }
 
 #[test]
