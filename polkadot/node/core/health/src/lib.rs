@@ -29,15 +29,8 @@ pub use observation::Observation;
 use checks::{Checks, Event};
 use futures::{FutureExt, StreamExt};
 use polkadot_node_subsystem::{
-	overseer, ActiveLeavesUpdate, FromOrchestra, OverseerSignal, SpawnedSubsystem, SubsystemError,
+	overseer, FromOrchestra, OverseerSignal, SpawnedSubsystem, SubsystemError,
 };
-use polkadot_node_subsystem_util::{
-	request_session_index_for_child, request_session_info,
-	runtime::{self, recv_runtime},
-};
-use polkadot_primitives::{AuthorityDiscoveryId, Hash, SessionIndex};
-use sp_application_crypto::{AppCrypto, ByteArray};
-use sp_keystore::{Keystore, KeystorePtr};
 use std::time::Duration;
 
 const LOG_TARGET: &str = "parachain::health";
@@ -82,36 +75,27 @@ pub fn health_channel() -> (HealthHandle, HealthReceiver) {
 }
 
 pub struct HealthSubsystem {
-	keystore: KeystorePtr,
 	receiver: HealthReceiver,
 }
 
 impl HealthSubsystem {
-	pub fn new(keystore: KeystorePtr, receiver: HealthReceiver) -> Self {
-		Self { keystore, receiver }
+	pub fn new(receiver: HealthReceiver) -> Self {
+		Self { receiver }
 	}
 }
 
 #[overseer::subsystem(Health, error = SubsystemError, prefix = self::overseer)]
 impl<Context> HealthSubsystem {
 	fn start(self, ctx: Context) -> SpawnedSubsystem {
-		let future = run(ctx, self.keystore, self.receiver).map(|()| Ok(())).boxed();
+		let future = run(ctx, self.receiver).map(|()| Ok(())).boxed();
 		SpawnedSubsystem { name: "health-subsystem", future }
 	}
 }
 
-/// The chain context the subsystem tracks for the checks.
-struct State {
-	keystore: KeystorePtr,
-	/// The last session handed to the checks.
-	session: Option<SessionIndex>,
-}
-
 #[overseer::contextbounds(Health, prefix = self::overseer)]
-async fn run<Context>(mut ctx: Context, keystore: KeystorePtr, mut reports: HealthReceiver) {
+async fn run<Context>(mut ctx: Context, mut reports: HealthReceiver) {
 	gum::info!(target: LOG_TARGET, capacity = reports.capacity(), "Health subsystem running");
 
-	let mut state = State { keystore, session: None };
 	let mut checks = Checks::default();
 	let mut tick = futures_timer::Delay::new(TICK_INTERVAL).fuse();
 
@@ -119,14 +103,6 @@ async fn run<Context>(mut ctx: Context, keystore: KeystorePtr, mut reports: Heal
 		futures::select! {
 			from_overseer = ctx.recv().fuse() => match from_overseer {
 				Ok(FromOrchestra::Signal(OverseerSignal::Conclude)) | Err(_) => return,
-				Ok(FromOrchestra::Signal(OverseerSignal::ActiveLeaves(ActiveLeavesUpdate {
-					activated: Some(leaf),
-					..
-				}))) => if let Err(err) =
-					handle_active_leaf(&mut ctx, &mut state, &mut checks, leaf.hash).await
-				{
-					gum::debug!(target: LOG_TARGET, leaf = ?leaf.hash, ?err, "Failed to process the leaf");
-				},
 				Ok(_) => {},
 			},
 			observation = reports.next() => match observation {
@@ -140,37 +116,4 @@ async fn run<Context>(mut ctx: Context, keystore: KeystorePtr, mut reports: Heal
 			},
 		}
 	}
-}
-
-/// Track the session from the new leaf, and hand the validators of a new session to the checks.
-#[overseer::contextbounds(Health, prefix = self::overseer)]
-async fn handle_active_leaf<Context>(
-	ctx: &mut Context,
-	state: &mut State,
-	checks: &mut Checks,
-	leaf: Hash,
-) -> Result<(), runtime::Error> {
-	let session = recv_runtime(request_session_index_for_child(leaf, ctx.sender()).await).await?;
-
-	if state.session.is_some_and(|current| session <= current) {
-		return Ok(());
-	}
-
-	let Some(info) = recv_runtime(request_session_info(leaf, session, ctx.sender()).await).await?
-	else {
-		// The session is not remembered: the next leaf retries.
-		gum::debug!(target: LOG_TARGET, session, ?leaf, "No session info for the new session");
-		return Ok(());
-	};
-	state.session = Some(session);
-
-	let (ours, others): (Vec<_>, Vec<_>) = info.discovery_keys.into_iter().partition(|key| {
-		Keystore::has_keys(&*state.keystore, &[(key.to_raw_vec(), AuthorityDiscoveryId::ID)])
-	});
-	// Not judged when we are not a validator of the session.
-	let validators = (!ours.is_empty()).then(|| others.into_iter().collect());
-
-	checks.on_event(Event::NewSession { validators });
-
-	Ok(())
 }

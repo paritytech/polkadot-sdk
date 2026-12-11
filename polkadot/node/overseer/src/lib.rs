@@ -659,7 +659,7 @@ pub struct Overseer<SupportsParachains> {
 	])]
 	prospective_parachains: ProspectiveParachains,
 
-	#[subsystem(HealthMessage, sends: [RuntimeApiMessage])]
+	#[subsystem(HealthMessage, sends: [])]
 	health: Health,
 
 	/// External listeners waiting for a hash to be in the active-leave set.

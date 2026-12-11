@@ -65,8 +65,8 @@ pub struct ValidatorConnectivity {
 }
 
 impl ValidatorConnectivity {
-	/// Note the other validators of the new session.
-	pub fn on_new_session(&mut self, validators: Option<HashSet<AuthorityDiscoveryId>>) {
+	/// Note the other validators of the current session.
+	pub fn on_session_validators(&mut self, validators: Option<HashSet<AuthorityDiscoveryId>>) {
 		if validators.is_none() {
 			// Forget the outcome, so that the first check after we are a validator again logs.
 			self.outcome = None;
@@ -175,7 +175,7 @@ mod tests {
 	/// The outcome at a tick in a session of `total` validators with `connected` of them connected.
 	fn outcome_with(connected: u8, total: u8) -> Option<Outcome> {
 		let mut check = warmed_up();
-		check.on_new_session(Some(authorities(0..total)));
+		check.on_session_validators(Some(authorities(0..total)));
 		check.on_connected_validators(authorities(0..connected), HashSet::new());
 		check.on_tick();
 		check.outcome
@@ -201,7 +201,7 @@ mod tests {
 	#[test]
 	fn the_first_snapshot_is_not_judged() {
 		let mut check = ValidatorConnectivity::default();
-		check.on_new_session(Some(authorities(0..20)));
+		check.on_session_validators(Some(authorities(0..20)));
 
 		// A tick without a snapshot does not count as the warm up.
 		check.on_tick();
@@ -223,7 +223,7 @@ mod tests {
 		check.on_tick();
 		assert_eq!(check.outcome, None);
 
-		check.on_new_session(Some(HashSet::new()));
+		check.on_session_validators(Some(HashSet::new()));
 		check.on_tick();
 		assert_eq!(check.outcome, None);
 	}
@@ -233,7 +233,7 @@ mod tests {
 		let mut check = warmed_up();
 
 		// New session, but no report
-		check.on_new_session(Some(authorities(0..20)));
+		check.on_session_validators(Some(authorities(0..20)));
 		check.on_tick();
 		assert_eq!(check.outcome, None);
 
@@ -249,7 +249,7 @@ mod tests {
 		// ... even after a new session
 		check.on_connected_validators(authorities(0..20), HashSet::new());
 		check.on_tick();
-		check.on_new_session(Some(authorities(20..40)));
+		check.on_session_validators(Some(authorities(20..40)));
 		check.on_tick();
 		assert_eq!(check.outcome, None);
 	}
@@ -257,18 +257,18 @@ mod tests {
 	#[test]
 	fn the_outcome_follows_the_session_validators() {
 		let mut check = warmed_up();
-		check.on_new_session(Some(authorities(0..20)));
+		check.on_session_validators(Some(authorities(0..20)));
 		check.on_connected_validators(authorities(0..20), HashSet::new());
 		check.on_tick();
 		assert_eq!(check.outcome, Some(Outcome::WellConnected));
 
-		check.on_new_session(Some(authorities(20..40)));
+		check.on_session_validators(Some(authorities(20..40)));
 		check.on_connected_validators(authorities(0..20), HashSet::new());
 		check.on_tick();
 		assert_eq!(check.outcome, Some(Outcome::LowConnectivity));
 
 		// The outcome is forgotten when we are not a validator.
-		check.on_new_session(None);
+		check.on_session_validators(None);
 		check.on_tick();
 		assert_eq!(check.outcome, None);
 	}
@@ -276,7 +276,7 @@ mod tests {
 	#[test]
 	fn authorities_outside_the_session_do_not_count() {
 		let mut check = warmed_up();
-		check.on_new_session(Some(authorities(0..20)));
+		check.on_session_validators(Some(authorities(0..20)));
 		check.on_connected_validators(authorities(10..40), HashSet::new());
 		check.on_tick();
 		assert_eq!(check.outcome, Some(Outcome::LowConnectivity));

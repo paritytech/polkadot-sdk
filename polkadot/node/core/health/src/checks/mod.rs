@@ -22,18 +22,11 @@ mod reachability;
 mod validator_connectivity;
 
 use crate::{Observation, LOG_TARGET};
-use polkadot_primitives::AuthorityDiscoveryId;
 use reachability::Reachability;
-use std::collections::HashSet;
 use validator_connectivity::ValidatorConnectivity;
 
 /// What the subsystem tells the checks.
 pub enum Event {
-	/// A new session started.
-	NewSession {
-		/// The other validators of the session. `None` when we are not one of them.
-		validators: Option<HashSet<AuthorityDiscoveryId>>,
-	},
 	/// The tick interval elapsed.
 	Tick,
 }
@@ -52,7 +45,8 @@ impl Checks {
 		gum::trace!(target: LOG_TARGET, ?observation, "Applying report");
 
 		match observation {
-			Observation::ConnectedValidators { connected, resolved } => {
+			Observation::ConnectedValidators { validators, connected, resolved } => {
+				self.validator_connectivity.on_session_validators(validators);
 				self.validator_connectivity.on_connected_validators(connected, resolved)
 			},
 			Observation::InboundConnection { peer } => {
@@ -61,12 +55,9 @@ impl Checks {
 		}
 	}
 
-	/// The subsystem's clock or the chain moved on.
+	/// The subsystem's clock moved on.
 	pub fn on_event(&mut self, event: Event) {
 		match event {
-			Event::NewSession { validators } => {
-				self.validator_connectivity.on_new_session(validators)
-			},
 			Event::Tick => {
 				self.reachability.on_tick();
 				self.validator_connectivity.on_tick();

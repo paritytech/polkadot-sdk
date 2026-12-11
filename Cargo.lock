@@ -17297,11 +17297,9 @@ dependencies = [
  "futures",
  "futures-timer",
  "polkadot-node-subsystem",
- "polkadot-node-subsystem-util",
  "polkadot-primitives",
  "sc-network-types 0.10.0",
  "sp-application-crypto 30.0.0",
- "sp-keystore 0.34.0",
  "tracing-gum",
 ]
 

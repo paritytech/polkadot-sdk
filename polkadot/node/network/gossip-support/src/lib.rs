@@ -142,6 +142,9 @@ pub struct GossipSupport<AD> {
 	metrics: Metrics,
 	/// The handle the connected authorities are reported through.
 	health: HealthHandle,
+	/// The other validators of the current session, for the health subsystem. `None` when we are
+	/// not one of them.
+	session_validators: Option<HashSet<AuthorityDiscoveryId>>,
 }
 
 #[overseer::contextbounds(GossipSupport, prefix = self::overseer)]
@@ -175,6 +178,7 @@ where
 			is_authority_now: false,
 			metrics,
 			health,
+			session_validators: None,
 		}
 	}
 
@@ -218,9 +222,10 @@ where
 						gum::debug!(target: LOG_TARGET, error = ?e);
 					}
 
-					// On each new leaf send the currently connected and the resolved authorities
-					// to the health subsystem
+					// On each new leaf send the session's validators, the currently connected and
+					// the resolved authorities to the health subsystem
 					self.health.report(Observation::ConnectedValidators {
+						validators: self.session_validators.clone(),
 						connected: self.connected_authorities.keys().cloned().collect(),
 						resolved: self.resolved_authorities.keys().cloned().collect(),
 					});
@@ -304,6 +309,10 @@ where
 					self.is_authority_now =
 						ensure_i_am_an_authority(&self.keystore, &session_info.discovery_keys)
 							.is_ok();
+
+					let mut validators = session_info.discovery_keys.clone();
+					let ours = remove_all_controlled(&self.keystore, &mut validators);
+					self.session_validators = (ours != 0).then(|| validators.into_iter().collect());
 				}
 
 				// Connect to authorities from the past/present/future.
