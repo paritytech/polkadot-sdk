@@ -331,19 +331,24 @@ pub struct Client {
 	is_archive: bool,
 	/// Whether historic backfill has completed. `false` if not started or in progress.
 	backfill_complete: Arc<AtomicBool>,
-	/// Queue for backfilling blocks missed during subscription reconnects.
+	/// Queue for backfilling blocks missed at startup and during subscription reconnects.
 	subscription_gap_queue: SubscriptionGapQueue,
 	/// Hands out the version-aware runtime API of specific blocks.
 	runtime_api_provider: VersionAwareRuntimeApiProvider,
 }
 
-/// A request to backfill a range of missed blocks (both bounds inclusive).
+/// A request to backfill a range of missed blocks: the parents of `above` down to
+/// `to_inclusive`.
 pub(crate) struct GapFillRequest {
-	pub from_inclusive: SubstrateBlockNumber,
+	/// Hash of the finalized block right above the gap.
+	///
+	/// The backfill walks the parents of this block, so it only indexes finalized blocks. A
+	/// lookup by number could return a cached best block on a fork instead.
+	pub above: H256,
 	pub to_inclusive: SubstrateBlockNumber,
 }
 
-/// Queues gap-fill requests for blocks missed during subscription reconnects.
+/// Queues gap-fill requests for blocks missed at startup and during subscription reconnects.
 #[derive(Clone)]
 pub(crate) struct SubscriptionGapQueue {
 	/// Sender half of the gap-fill queue.
@@ -355,14 +360,21 @@ pub(crate) struct SubscriptionGapQueue {
 
 impl SubscriptionGapQueue {
 	pub(crate) fn new() -> (Self, mpsc::Receiver<GapFillRequest>) {
-		// Each reconnect produces one gap-fill request for the entire missed range,
-		// so 32 allows for 32 rapid disconnects before the consumer processes any.
+		// The startup gap and each reconnect produce one gap-fill request for the entire missed
+		// range, so 32 allows for the startup gap and 31 rapid disconnects before the consumer
+		// processes any.
 		let (tx, rx) = mpsc::channel(32);
 		(Self { tx, pending: Arc::new(AtomicUsize::new(0)) }, rx)
 	}
 
-	/// If `current` is not consecutive to `last`, queue a gap-fill for the missing range.
-	pub fn detect_and_queue(&self, current: SubstrateBlockNumber, last: SubstrateBlockNumber) {
+	/// If the finalized block `current` with hash `current_hash` is not consecutive to `last`,
+	/// queue a gap-fill for the missing range.
+	pub fn detect_and_queue(
+		&self,
+		current: SubstrateBlockNumber,
+		current_hash: H256,
+		last: SubstrateBlockNumber,
+	) {
 		if current.saturating_sub(last) <= 1 {
 			return;
 		}
@@ -371,7 +383,7 @@ impl SubscriptionGapQueue {
 		let to_inclusive = last.saturating_add(1);
 		let gap_len = from_inclusive.saturating_sub(to_inclusive) + 1;
 		self.pending.fetch_add(1, Ordering::Release);
-		match self.tx.try_send(GapFillRequest { from_inclusive, to_inclusive }) {
+		match self.tx.try_send(GapFillRequest { above: current_hash, to_inclusive }) {
 			Ok(_) => {
 				log::info!(target: LOG_TARGET,
 					"🔄 Subscription gap queue: queued #{from_inclusive} down to #{to_inclusive} ({gap_len} blocks)");
@@ -586,6 +598,13 @@ impl Client {
 	}
 
 	/// Subscribe to new blocks, and execute the async closure for each block.
+	///
+	/// For finalized blocks, the heights between a block and the last finalized height that is
+	/// indexed or queued are queued on the [`SubscriptionGapQueue`] before the callback runs.
+	/// Before the first block, that height is the cached latest finalized block, so the blocks
+	/// finalized between caching it and the first block are backfilled too. When the callback of a
+	/// finalized block fails, the height below it becomes the last one indexed or queued, so the
+	/// next finalized block queues the failed block without queuing the heights below it again.
 	async fn subscribe_new_blocks<F, Fut>(
 		&self,
 		subscription_type: SubscriptionType,
@@ -603,7 +622,12 @@ impl Client {
 			log::error!(target: LOG_TARGET, "Failed to subscribe to blocks: {err:?}");
 		})?;
 
-		let mut last_finalized_seen: Option<SubstrateBlockNumber> = None;
+		let mut last_finalized_covered = match subscription_type {
+			SubscriptionType::BestBlocks => None,
+			SubscriptionType::FinalizedBlocks => {
+				Some(self.block_provider.latest_finalized_block().await.block_number())
+			},
+		};
 
 		while let Some(block) = block_stream.next().await {
 			let block = match block {
@@ -614,7 +638,8 @@ impl Client {
 						log::warn!(
 							target: LOG_TARGET,
 							"The RPC connection was lost and we may have missed a few blocks \
-							({subscription_type:?}, last finalized: {last_finalized_seen:?}): {err:?}"
+							({subscription_type:?}, last finalized: {last_finalized_covered:?}): \
+							{err:?}"
 						);
 						continue;
 					}
@@ -627,7 +652,7 @@ impl Client {
 			// Resolution fails for pruned/retracted blocks and on transient RPC errors;
 			// erroring out here would kill the essential subscription task and with it the
 			// whole server. Skip instead: a skipped finalized block doesn't advance
-			// `last_finalized_seen`, so the gap filler backfills it.
+			// `last_finalized_covered`, so the gap filler backfills it.
 			let block = match block.at().await {
 				Ok(block) => block,
 				Err(err) => {
@@ -648,18 +673,30 @@ impl Client {
 
 			// Only check finalized blocks for gaps.
 			if subscription_type == SubscriptionType::FinalizedBlocks {
-				if let Some(last) = last_finalized_seen {
-					self.subscription_gap_queue.detect_and_queue(block_number, last);
+				if let Some(last) = last_finalized_covered {
+					self.subscription_gap_queue.detect_and_queue(
+						block_number,
+						block.block_hash(),
+						last,
+					);
 				}
-				// Update unconditionally — a callback failure doesn't mean the block was missed.
-				last_finalized_seen = Some(block_number);
 			}
 
 			log::trace!(target: LOG_TARGET_SUBSCRIPTION, "⏳ Processing {subscription_type:?} block: {block_number}");
-			if let Err(err) = callback(block).await {
-				log::error!(target: LOG_TARGET, "Failed to process block {block_number}: {err:?}");
-			} else {
-				log::trace!(target: LOG_TARGET_SUBSCRIPTION, "✅ Processed {subscription_type:?} block: {block_number}");
+			let covered = match callback(block).await {
+				Ok(()) => {
+					log::trace!(target: LOG_TARGET_SUBSCRIPTION,
+						"✅ Processed {subscription_type:?} block: {block_number}");
+					block_number
+				},
+				Err(err) => {
+					log::error!(target: LOG_TARGET,
+						"Failed to process block {block_number}: {err:?}");
+					block_number.saturating_sub(1)
+				},
+			};
+			if subscription_type == SubscriptionType::FinalizedBlocks {
+				last_finalized_covered = Some(covered);
 			}
 		}
 
@@ -741,6 +778,15 @@ impl Client {
 	}
 
 	/// Start the block subscription, and populate the block cache.
+	///
+	/// Best blocks are indexed only above the latest finalized block. A best block at or below
+	/// it is the finalized block, which the finalized subscription indexes, or a retracted fork,
+	/// which would never be removed as its height is already finalized. It is still announced.
+	///
+	/// Each finalized block first removes the other blocks stored at its height, see
+	/// [`ReceiptProvider::remove_forks_of_finalized`], so they are removed even when indexing the
+	/// finalized block fails. A failure to remove them is logged and does not keep the block from
+	/// being indexed and announced.
 	pub async fn subscribe_and_cache_new_blocks(
 		&self,
 		subscription_type: SubscriptionType,
@@ -751,13 +797,19 @@ impl Client {
 
 			match subscription_type {
 				SubscriptionType::BestBlocks => {
-					let (eth_block, _) = self.process_block(&block).await?;
-					self.update_and_announce_latest_block(
-						block,
-						Some(eth_block),
-						subscription_type,
-					)
-					.await;
+					let block_number = block.block_number();
+					let finalized_number =
+						self.block_provider.latest_finalized_block().await.block_number();
+					let eth_block = if block_number <= finalized_number {
+						log::debug!(target: LOG_TARGET_SUBSCRIPTION,
+							"Not indexing best block #{block_number} ({hash:?}): at or below the \
+							 finalized block #{finalized_number}");
+						None
+					} else {
+						Some(self.process_block(&block).await?.0)
+					};
+					self.update_and_announce_latest_block(block, eth_block, subscription_type)
+						.await;
 
 					if let Some(sender) = &self.block_notifier {
 						if sender.receiver_count() > 0 {
@@ -767,6 +819,13 @@ impl Client {
 				},
 				SubscriptionType::FinalizedBlocks => {
 					let block_number = block.block_number();
+					if let Err(err) =
+						self.receipt_provider.remove_forks_of_finalized(block_number, &hash).await
+					{
+						log::warn!(target: LOG_TARGET,
+							"Failed to remove the blocks at the height of finalized block \
+							 #{block_number} ({hash:?}): {err:?}");
+					}
 					let (receipt_infos, eth_hash, eth_block) = match self
 						.receipt_provider
 						.get_processed_eth_block_hash(block_number, hash)
@@ -984,7 +1043,7 @@ impl Client {
 			return Ok(None);
 		};
 		let receipts = self.receipt_provider.block_receipts(&block).await?;
-		Ok(Some(receipts.into_iter().map(|(_, receipt)| receipt).collect()))
+		Ok(Some(receipts))
 	}
 
 	/// Get The post dispatch weight associated with this Ethereum transaction hash.
@@ -1037,8 +1096,20 @@ impl Client {
 			.await
 	}
 
-	pub async fn signed_tx_by_hash(&self, tx_hash: &H256) -> Option<TransactionSigned> {
-		self.receipt_provider.signed_tx_by_hash(tx_hash).await
+	/// Get an EVM transaction and its receipt by transaction hash.
+	pub async fn transaction(&self, tx_hash: &H256) -> Option<(TransactionSigned, ReceiptInfo)> {
+		self.receipt_provider.transaction_by_hash(tx_hash).await
+	}
+
+	/// Get an EVM transaction and its receipt by Substrate block hash and transaction index.
+	pub async fn transaction_by_hash_and_index(
+		&self,
+		block_hash: &H256,
+		transaction_index: usize,
+	) -> Option<(TransactionSigned, ReceiptInfo)> {
+		self.receipt_provider
+			.transaction_by_block_hash_and_index(block_hash, transaction_index)
+			.await
 	}
 
 	/// Get receipts count per block.

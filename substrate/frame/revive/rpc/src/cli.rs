@@ -451,7 +451,7 @@ pub fn run(cmd: CliCommand) -> anyhow::Result<()> {
 				futures.push(Box::pin(client.sync_backward(historical_sync_max_blocks_per_sec)));
 			}
 
-			// Backfill gaps caused by subscription reconnects.
+			// Backfill gaps caused by startup and subscription reconnects.
 			futures.push(Box::pin(async {
 				client.run_subscription_gap_filler(gap_fill_rx).await;
 				Ok::<_, ClientError>(())
