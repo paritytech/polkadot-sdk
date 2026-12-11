@@ -44,7 +44,8 @@ const MAX_DECODE_DEPTH: u32 = 16;
 pub enum Outcome {
 	/// The peer answered with a response that verified.
 	Served,
-	/// The request failed: the peer could not be reached, or did not answer in time.
+	/// The request failed: the peer could not be reached, did not answer in time, or cut its page
+	/// short.
 	Failed,
 	/// The peer answered with junk, or with a response that does not verify under the root the
 	/// request named.
@@ -251,8 +252,8 @@ pub(crate) async fn fetch_with_metrics<T: Transport + ?Sized>(
 					{
 						observation.attempt("short_page");
 						only_pending = false;
-						// A short page still verified: the peer served what it has.
-						transport.report(source, peer, Outcome::Served);
+						// An honest server fills a page up to its budget or count cap.
+						transport.report(source, peer, Outcome::Failed);
 						continue;
 					}
 				}

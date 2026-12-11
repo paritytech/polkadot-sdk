@@ -184,7 +184,9 @@ where
 		self
 	}
 
-	pub(crate) fn live_sources(&self) -> BTreeSet<ParaId> {
+	/// The sources of the unfinalized blocks' consumption records, which a resubmission may need
+	/// to fetch from.
+	pub fn live_sources(&self) -> BTreeSet<ParaId> {
 		self.state
 			.lock()
 			.live

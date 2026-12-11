@@ -777,6 +777,10 @@ fn a_page_cut_short_of_its_budget_goes_to_the_next_peer() {
 		*peers.requests.lock(),
 		[(peers.peers[0].0, req.clone()), (peers.peers[1].0, req.clone())]
 	);
+	assert_eq!(
+		*peers.reports.lock(),
+		[(peers.peers[0].0, crate::Outcome::Failed), (peers.peers[1].0, crate::Outcome::Served)]
+	);
 
 	let alone = ArchivePeers::new(archive, &[3]);
 	assert_eq!(
@@ -784,6 +788,7 @@ fn a_page_cut_short_of_its_budget_goes_to_the_next_peer() {
 		Err(RequestError::Unserved { refusals: vec![] })
 	);
 	assert_eq!(*alone.requests.lock(), [(alone.peers[0].0, req)]);
+	assert_eq!(*alone.reports.lock(), [(alone.peers[0].0, crate::Outcome::Failed)]);
 }
 
 #[test]
@@ -1374,12 +1379,13 @@ struct ArchivePeers {
 	archive: Arc<TestArchive>,
 	peers: Vec<(PeerId, u32)>,
 	requests: Mutex<Vec<(PeerId, MessagesRequest)>>,
+	reports: Mutex<Vec<(PeerId, crate::Outcome)>>,
 }
 
 impl ArchivePeers {
 	fn new(archive: Arc<TestArchive>, caps: &[u32]) -> Self {
 		let peers = caps.iter().map(|cap| (PeerId::random(), *cap)).collect();
-		Self { archive, peers, requests: Mutex::default() }
+		Self { archive, peers, requests: Mutex::default(), reports: Mutex::default() }
 	}
 }
 
@@ -1395,6 +1401,10 @@ impl Transport for ArchivePeers {
 		let response = self.archive.serve_messages(&request, *cap);
 		self.requests.lock().push((peer, request));
 		Ok(response.encode())
+	}
+
+	fn report(&self, _: ParaId, peer: PeerId, outcome: crate::Outcome) {
+		self.reports.lock().push((peer, outcome));
 	}
 }
 
