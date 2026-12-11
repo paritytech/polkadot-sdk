@@ -251,7 +251,7 @@ fn an_advancing_ack_lowers_the_next_finalized_fee_quote() {
 			.encode();
 			let before = frontier.clone();
 			frontier.append(leaf_hash_with_version(LEAF_VERSION, &payload));
-			let read = LossyRead { frontier: before, payloads: vec![payload] };
+			let read = LossyRead { frontier: before, payload };
 			assert_ok!(SpecMessaging::enact_messages(
 				RuntimeOrigin::none(),
 				MessagingInherentData { registers: [(channel, read)].into(), ..Default::default() }

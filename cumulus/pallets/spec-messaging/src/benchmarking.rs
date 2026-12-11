@@ -483,7 +483,7 @@ mod benchmarks {
 			);
 			let read = LossyRead {
 				frontier: wide_frontier(Hash::repeat_byte(1)),
-				payloads: vec![register.encode()],
+				payload: register.encode(),
 			};
 			data.registers.insert(channel, read);
 		}

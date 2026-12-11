@@ -483,10 +483,7 @@ where
 			if let Some(head) = ready_head(pool, stream, *cursor, root) {
 				ready.push((
 					*id,
-					LossyRead {
-						frontier: head.frontier.clone(),
-						payloads: vec![head.payload.clone()],
-					},
+					LossyRead { frontier: head.frontier.clone(), payload: head.payload.clone() },
 				));
 			}
 		}

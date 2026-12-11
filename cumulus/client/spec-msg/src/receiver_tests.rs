@@ -212,9 +212,9 @@ impl Chain {
 			let position = read.frontier.leaf_count();
 			assert!(position >= self.cursor(), "the pallet rejects a read at or below the applied");
 			let mut end = read.frontier.clone();
-			end.append(leaf_hash(&read.payloads[0]));
+			end.append(leaf_hash(&read.payload));
 			self.read_at = Some(position);
-			self.register = Some(Decode::decode(&mut &read.payloads[0][..]).unwrap());
+			self.register = Some(Decode::decode(&mut &read.payload[..]).unwrap());
 			entries.push((
 				id.peer_ack_stream(US.into()).1,
 				Interval { start: read.frontier.root(), end },

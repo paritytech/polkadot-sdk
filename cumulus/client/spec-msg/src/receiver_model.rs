@@ -194,9 +194,9 @@ impl Chain {
 		if let Some(read) = data.registers.get(&out_id()) {
 			let position = read.frontier.leaf_count();
 			assert!(position >= self.cursor(), "the planner offered a read the pallet rejects");
-			Register::decode(&mut &read.payloads[0][..]).expect("the planner checks it decodes");
+			Register::decode(&mut &read.payload[..]).expect("the planner checks it decodes");
 			let mut end = read.frontier.clone();
-			end.append(leaf_hash(&read.payloads[0]));
+			end.append(leaf_hash(&read.payload));
 			next.read_at = Some(position);
 			entries.push((
 				out_id().peer_ack_stream(US.into()).1,
