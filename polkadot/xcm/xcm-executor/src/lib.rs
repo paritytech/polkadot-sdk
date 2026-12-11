@@ -416,8 +416,7 @@ impl<Config: config::Config> XcmExecutor<Config> {
 			.or(self.context.origin.as_ref())
 			.unwrap_or(&self.original_origin);
 
-		// `fees` still has what holding had no room for. It is trapped on its own, so that it can
-		// be claimed whatever the size of holding.
+		// `fees` may still have assets that could not fit into holding. Trap everything in both `fees` and holding.
 		for assets in [self.holding, self.fees] {
 			if assets.is_empty() {
 				continue;
