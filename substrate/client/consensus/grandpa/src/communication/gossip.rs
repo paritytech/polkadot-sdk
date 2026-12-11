@@ -72,9 +72,11 @@
 //! to a peer in a new different Set ID.
 //!
 //! The logic for issuing and tracking pending catch up requests is implemented
-//! in the `GossipValidator`. A catch up request is issued anytime we see a
+//! in the `GossipValidator`. Catch up requests are issued when we see a
 //! neighbor packet from a peer at a round `CATCH_UP_THRESHOLD` higher than at
-//! we are.
+//! we are. They are sent to up to `MAX_OPEN_CATCH_UP_REQUESTS` random peers that
+//! far ahead, so that a peer announcing rounds it can't help us catch up to doesn't
+//! keep us behind.
 //!
 //! ## Expiration
 //!
@@ -89,7 +91,7 @@ use ahash::{AHashMap, AHashSet};
 use codec::{Decode, DecodeAll, Encode};
 use log::{debug, trace};
 use prometheus_endpoint::{register, CounterVec, Opts, PrometheusError, Registry, U64};
-use rand::seq::SliceRandom;
+use rand::{rngs::StdRng, seq::SliceRandom, SeedableRng};
 use sc_network::ReputationChange;
 use sc_network_common::role::ObservedRole;
 use sc_network_gossip::{MessageIntent, ValidatorContext};
@@ -114,6 +116,10 @@ const CATCH_UP_PROCESS_TIMEOUT: Duration = Duration::from_secs(30);
 /// Maximum number of rounds we are behind a peer before issuing a
 /// catch up request.
 const CATCH_UP_THRESHOLD: u64 = 2;
+/// Maximum number of catch up requests waiting for a reply at the same time.
+const MAX_OPEN_CATCH_UP_REQUESTS: usize = 3;
+/// Maximum number of catch up requests sent during a single catch up attempt.
+const MAX_CATCH_UP_REQUESTS_PER_ATTEMPT: usize = 2 * MAX_OPEN_CATCH_UP_REQUESTS;
 
 /// The total round duration measured in periods of gossip duration:
 /// 2 gossip durations for prevote timer
@@ -771,15 +777,36 @@ pub(super) enum Action<H> {
 	Discard(ReputationChange),
 }
 
-/// State of catch up request handling.
+/// A catch up request sent to a peer.
 #[derive(Debug)]
-enum PendingCatchUp {
-	/// No pending catch up requests.
-	None,
-	/// Pending catch up request which has not been answered yet.
-	Requesting { who: PeerId, request: CatchUpRequestMessage, instant: Instant },
-	/// Pending catch up request that was answered and is being processed.
-	Processing { instant: Instant },
+struct OpenCatchUpRequest {
+	request: CatchUpRequestMessage,
+	instant: Instant,
+	/// Whether the peer replied and the reply is being processed.
+	answered: bool,
+}
+
+/// State of catch up request handling. A catch up attempt starts with the first request, and
+/// ends once a reply is imported, or once no request is open and nobody else can be asked.
+#[derive(Debug, Default)]
+struct PendingCatchUp {
+	/// Requests which have not been answered yet, or whose reply is being processed.
+	open: AHashMap<PeerId, OpenCatchUpRequest>,
+	/// The peers asked during this attempt.
+	asked: AHashSet<PeerId>,
+	/// The peer whose reply is being imported by the voter. Only one reply is imported at a
+	/// time, since the voter rejects a catch up to a round it already completed.
+	importing: Option<PeerId>,
+	/// Whether a reply was imported.
+	done: bool,
+}
+
+impl PendingCatchUp {
+	fn note_request(&mut self, who: PeerId, request: CatchUpRequestMessage) {
+		self.asked.insert(who);
+		self.open
+			.insert(who, OpenCatchUpRequest { request, instant: Instant::now(), answered: false });
+	}
 }
 
 /// Configuration for the round catch-up mechanism.
@@ -828,6 +855,7 @@ struct Inner<Block: BlockT> {
 	next_rebroadcast: Instant,
 	pending_catch_up: PendingCatchUp,
 	catch_up_config: CatchUpConfig,
+	rng: StdRng,
 }
 
 type MaybeMessage<Block> = Option<(Vec<PeerId>, NeighborPacket<NumberFor<Block>>)>;
@@ -857,9 +885,10 @@ impl<Block: BlockT> Inner<Block> {
 			live_topics: KeepTopics::new(),
 			next_rebroadcast: Instant::now() + REBROADCAST_AFTER,
 			authorities: Vec::new(),
-			pending_catch_up: PendingCatchUp::None,
+			pending_catch_up: PendingCatchUp::default(),
 			catch_up_config,
 			config,
+			rng: StdRng::from_entropy(),
 		}
 	}
 
@@ -923,6 +952,7 @@ impl<Block: BlockT> Inner<Block> {
 		local_view.update_set(set_id);
 		self.live_topics.push(Round(1), set_id);
 		self.authorities = authorities;
+		self.pending_catch_up = PendingCatchUp::default();
 
 		self.multicast_neighbor_packet()
 	}
@@ -1069,47 +1099,84 @@ impl<Block: BlockT> Inner<Block> {
 		who: &PeerId,
 		full: &FullCatchUpMessage<Block>,
 	) -> Action<Block::Hash> {
-		match &self.pending_catch_up {
-			PendingCatchUp::Requesting { who: peer, request, instant } => {
-				if peer != who {
-					return Action::Discard(Misbehavior::OutOfScopeMessage.cost());
-				}
+		let Some(open) = self.pending_catch_up.open.get_mut(who).filter(|open| !open.answered)
+		else {
+			return Action::Discard(Misbehavior::OutOfScopeMessage.cost());
+		};
 
-				if request.set_id != full.set_id {
-					return Action::Discard(cost::MALFORMED_CATCH_UP);
-				}
+		if open.request.set_id != full.set_id {
+			return Action::Discard(cost::MALFORMED_CATCH_UP);
+		}
 
-				if request.round.0 > full.message.round_number {
-					return Action::Discard(cost::MALFORMED_CATCH_UP);
-				}
+		if open.request.round.0 > full.message.round_number {
+			return Action::Discard(cost::MALFORMED_CATCH_UP);
+		}
 
-				if full.message.prevotes.is_empty() || full.message.precommits.is_empty() {
-					return Action::Discard(cost::MALFORMED_CATCH_UP);
-				}
+		if full.message.prevotes.is_empty() || full.message.precommits.is_empty() {
+			return Action::Discard(cost::MALFORMED_CATCH_UP);
+		}
 
-				// move request to pending processing state, we won't push out
-				// any catch up requests until we import this one (either with a
-				// success or failure).
-				self.pending_catch_up = PendingCatchUp::Processing { instant: *instant };
+		// the request keeps its slot until we import the reply (either with a success or
+		// failure).
+		open.answered = true;
 
-				// always discard catch up messages, they're point-to-point
-				let topic = super::global_topic::<Block>(full.set_id.0);
-				Action::ProcessAndDiscard(topic, benefit::BASIC_VALIDATED_CATCH_UP)
-			},
-			_ => Action::Discard(Misbehavior::OutOfScopeMessage.cost()),
+		// always discard catch up messages, they're point-to-point
+		let topic = super::global_topic::<Block>(full.set_id.0);
+		Action::ProcessAndDiscard(topic, benefit::BASIC_VALIDATED_CATCH_UP)
+	}
+
+	fn note_catch_up_message_checked(&mut self, who: &PeerId) -> bool {
+		let pending = &mut self.pending_catch_up;
+		let answered = pending.open.get(who).is_some_and(|open| open.answered);
+
+		if answered && pending.importing.is_none() && !pending.done {
+			pending.importing = Some(*who);
+			true
+		} else {
+			pending.open.remove(who);
+			false
 		}
 	}
 
-	fn note_catch_up_message_processed(&mut self) {
-		match &self.pending_catch_up {
-			PendingCatchUp::Processing { .. } => {
-				self.pending_catch_up = PendingCatchUp::None;
-			},
-			state => debug!(
-				target: LOG_TARGET,
-				"Noted processed catch up message when state was: {:?}", state,
-			),
+	fn note_catch_up_message_failed(&mut self, who: &PeerId) {
+		let pending = &mut self.pending_catch_up;
+		pending.open.remove(who);
+		if pending.importing == Some(*who) {
+			pending.importing = None;
 		}
+	}
+
+	fn note_catch_up_message_processed(&mut self, who: &PeerId) {
+		let pending = &mut self.pending_catch_up;
+		if pending.importing == Some(*who) {
+			pending.open.remove(who);
+			pending.importing = None;
+			pending.done = true;
+		} else {
+			debug!(
+				target: LOG_TARGET,
+				"Noted processed catch up message from {} when state was: {:?}", who, pending,
+			);
+		}
+	}
+
+	fn expire_catch_up_requests(&mut self) -> Vec<Report> {
+		let mut reports = Vec::new();
+		let pending = &mut self.pending_catch_up;
+
+		pending.open.retain(|who, open| {
+			if open.answered {
+				open.instant.elapsed() < CATCH_UP_PROCESS_TIMEOUT
+			} else if open.instant.elapsed() <= CATCH_UP_REQUEST_TIMEOUT {
+				true
+			} else {
+				reports.push((*who, cost::CATCH_UP_REQUEST_TIMEOUT));
+				false
+			}
+		});
+		pending.importing = pending.importing.filter(|who| pending.open.contains_key(who));
+
+		reports
 	}
 
 	fn handle_catch_up_request(
@@ -1204,40 +1271,70 @@ impl<Block: BlockT> Inner<Block> {
 	}
 
 	fn try_catch_up(&mut self, who: &PeerId) -> (Vec<PeerMessage<Block>>, Vec<Report>) {
-		let mut catch_up = Vec::new();
-		let mut report = Vec::new();
+		let reports = self.expire_catch_up_requests();
+		let Some(local_view) = &self.local_view else { return (Vec::new(), reports) };
 
-		// if the peer is on the same set and ahead of us by a margin bigger
-		// than `CATCH_UP_THRESHOLD` then we should ask it for a catch up
-		// message. we only send catch-up requests to authorities, observers
-		// won't be able to reply since they don't follow the full GRANDPA
-		// protocol and therefore might not have the vote data available.
-		if let (Some(peer), Some(local_view)) = (self.peers.peer(who), &self.local_view) {
-			if self.catch_up_config.request_allowed(peer) &&
+		// a peer on the same set and ahead of us by a margin bigger than
+		// `CATCH_UP_THRESHOLD` can help us catch up. we only send catch-up
+		// requests to authorities, observers won't be able to reply since they
+		// don't follow the full GRANDPA protocol and therefore might not have
+		// the vote data available.
+		let can_help = |peer: &PeerInfo<NumberFor<Block>>| {
+			self.catch_up_config.request_allowed(peer) &&
 				peer.view.set_id == local_view.set_id &&
 				peer.view.round.0.saturating_sub(CATCH_UP_THRESHOLD) > local_view.round.0
-			{
-				// send catch up request if allowed
-				let round = peer.view.round.0 - 1; // peer.view.round is > 0
-				let request =
-					CatchUpRequestMessage { set_id: peer.view.set_id, round: Round(round) };
+		};
 
-				let (catch_up_allowed, catch_up_report) = self.note_catch_up_request(who, &request);
-
-				if catch_up_allowed {
-					debug!(
-						target: LOG_TARGET,
-						"Sending catch-up request for round {} to {}", round, who,
-					);
-
-					catch_up.push((*who, GossipMessage::<Block>::CatchUpRequest(request)));
-				}
-
-				report.extend(catch_up_report);
-			}
+		if !self.peers.peer(who).is_some_and(can_help) {
+			return (Vec::new(), reports);
 		}
 
-		(catch_up, report)
+		let ahead = self
+			.peers
+			.inner
+			.iter()
+			.filter(|(_, peer)| can_help(peer))
+			.map(|(peer_id, peer)| (*peer_id, peer.view.round, peer.view.set_id))
+			.collect::<Vec<_>>();
+
+		let pending = &mut self.pending_catch_up;
+		let can_ask_more = pending.asked.len() < MAX_CATCH_UP_REQUESTS_PER_ATTEMPT &&
+			ahead.iter().any(|(peer_id, ..)| !pending.asked.contains(peer_id));
+
+		if pending.done || (pending.open.is_empty() && !can_ask_more) {
+			*pending = PendingCatchUp::default();
+		}
+
+		// replies to new requests would come too late to be imported.
+		if pending.importing.is_some() {
+			return (Vec::new(), reports);
+		}
+
+		let free_slots = MAX_OPEN_CATCH_UP_REQUESTS
+			.saturating_sub(pending.open.len())
+			.min(MAX_CATCH_UP_REQUESTS_PER_ATTEMPT.saturating_sub(pending.asked.len()));
+		let unasked = ahead
+			.into_iter()
+			.filter(|(peer_id, ..)| !pending.asked.contains(peer_id))
+			.collect::<Vec<_>>();
+
+		let requests = unasked
+			.choose_multiple(&mut self.rng, free_slots)
+			.map(|&(peer_id, round, set_id)| {
+				let round = round.0 - 1; // round is > 0
+				let request = CatchUpRequestMessage { set_id, round: Round(round) };
+				pending.note_request(peer_id, request.clone());
+
+				debug!(
+					target: LOG_TARGET,
+					"Sending catch-up request for round {} to {}", round, peer_id,
+				);
+
+				(peer_id, GossipMessage::<Block>::CatchUpRequest(request))
+			})
+			.collect();
+
+		(requests, reports)
 	}
 
 	fn import_neighbor_message(
@@ -1277,39 +1374,6 @@ impl<Block: BlockT> Inner<Block> {
 
 			(peers, packet)
 		})
-	}
-
-	fn note_catch_up_request(
-		&mut self,
-		who: &PeerId,
-		catch_up_request: &CatchUpRequestMessage,
-	) -> (bool, Option<Report>) {
-		let report = match &self.pending_catch_up {
-			PendingCatchUp::Requesting { who: peer, instant, .. } => {
-				if instant.elapsed() <= CATCH_UP_REQUEST_TIMEOUT {
-					return (false, None);
-				} else {
-					// report peer for timeout
-					Some((*peer, cost::CATCH_UP_REQUEST_TIMEOUT))
-				}
-			},
-			PendingCatchUp::Processing { instant, .. } => {
-				if instant.elapsed() < CATCH_UP_PROCESS_TIMEOUT {
-					return (false, None);
-				} else {
-					None
-				}
-			},
-			_ => None,
-		};
-
-		self.pending_catch_up = PendingCatchUp::Requesting {
-			who: *who,
-			request: catch_up_request.clone(),
-			instant: Instant::now(),
-		};
-
-		(true, report)
 	}
 
 	/// The initial logic for filtering round messages follows the given state
@@ -1490,9 +1554,20 @@ impl<Block: BlockT> GossipValidator<Block> {
 		}
 	}
 
-	/// Note that we've processed a catch up message.
-	pub(super) fn note_catch_up_message_processed(&self) {
-		self.inner.write().note_catch_up_message_processed();
+	/// Note that a catch up message from `who` passed the full check. Returns whether it should be
+	/// imported: only the first such message of a catch up attempt is, later ones come too late.
+	pub(super) fn note_catch_up_message_checked(&self, who: &PeerId) -> bool {
+		self.inner.write().note_catch_up_message_checked(who)
+	}
+
+	/// Note that a catch up message from `who` failed the full check, or failed to be imported.
+	pub(super) fn note_catch_up_message_failed(&self, who: &PeerId) {
+		self.inner.write().note_catch_up_message_failed(who);
+	}
+
+	/// Note that we've imported a catch up message from `who`.
+	pub(super) fn note_catch_up_message_processed(&self, who: &PeerId) {
+		self.inner.write().note_catch_up_message_processed(who);
 	}
 
 	fn report(&self, who: PeerId, cost_benefit: ReputationChange) {
@@ -2070,12 +2145,10 @@ mod tests {
 		// the catch up is discarded because we have no pending request
 		assert_eq!(validate_catch_up(), Action::Discard(cost::OUT_OF_SCOPE_MESSAGE));
 
-		let noted = val.inner.write().note_catch_up_request(
-			&peer,
-			&CatchUpRequestMessage { set_id: SetId(set_id), round: Round(10) },
-		);
-
-		assert!(noted.0);
+		val.inner
+			.write()
+			.pending_catch_up
+			.note_request(peer, CatchUpRequestMessage { set_id: SetId(set_id), round: Round(10) });
 
 		// catch up is allowed because we have requested it, but it's rejected
 		// because it's malformed (empty prevotes and precommits)
@@ -2981,5 +3054,277 @@ mod tests {
 			assert!(peers.contains(&light_peer));
 			assert!(matches!(message, NeighborPacket { set_id: SetId(2), round: Round(1), .. }));
 		});
+	}
+
+	fn expire_catch_up_request(val: &GossipValidator<Block>, peer: &PeerId) {
+		val.inner.write().pending_catch_up.open.get_mut(peer).unwrap().instant -=
+			CATCH_UP_REQUEST_TIMEOUT + Duration::from_secs(1);
+	}
+
+	// a validator at round 1 of set `CATCH_UP_SET_ID`, connected to `count` authorities.
+	fn catch_up_validator(count: usize) -> (GossipValidator<Block>, Vec<PeerId>) {
+		let (val, _) = GossipValidator::<Block>::new(config(), voter_set_state(), None, None);
+		val.note_set(SetId(CATCH_UP_SET_ID), Vec::new(), |_, _| {});
+
+		let peers = (0..count).map(|_| PeerId::random()).collect::<Vec<_>>();
+		for peer in &peers {
+			val.inner.write().peers.new_peer(*peer, ObservedRole::Authority);
+		}
+
+		(val, peers)
+	}
+
+	const CATCH_UP_SET_ID: u64 = 1;
+
+	fn neighbor_packet(round: u64) -> NeighborPacket<u64> {
+		NeighborPacket {
+			round: Round(round),
+			set_id: SetId(CATCH_UP_SET_ID),
+			commit_finalized_height: 1,
+		}
+	}
+
+	// updates the view of the peer without it triggering a catch up.
+	fn set_peer_round(val: &GossipValidator<Block>, peer: &PeerId, round: u64) {
+		val.inner.write().peers.update_peer_state(peer, neighbor_packet(round)).unwrap();
+	}
+
+	// returns the peers we send a catch up request to after `peer` announces `round`.
+	fn announce_round(val: &GossipValidator<Block>, peer: &PeerId, round: u64) -> Vec<PeerId> {
+		let (_, _, requests, _) =
+			val.inner.write().import_neighbor_message(peer, neighbor_packet(round));
+
+		requests
+			.into_iter()
+			.map(|(to, message)| {
+				assert!(matches!(message, GossipMessage::CatchUpRequest(_)));
+				to
+			})
+			.collect()
+	}
+
+	// a catch up reply which passes the checks done before it's processed, but not the
+	// signature checks.
+	fn catch_up_reply(set_id: u64, round: u64) -> FullCatchUpMessage<Block> {
+		let signature = sp_consensus_grandpa::AuthoritySignature::unchecked_from([1; 64]);
+		let id = AuthorityId::unchecked_from([1; 32]);
+
+		FullCatchUpMessage {
+			set_id: SetId(set_id),
+			message: finality_grandpa::CatchUp {
+				round_number: round,
+				prevotes: vec![finality_grandpa::SignedPrevote {
+					prevote: finality_grandpa::Prevote::new(Default::default(), 1),
+					signature: signature.clone(),
+					id: id.clone(),
+				}],
+				precommits: vec![finality_grandpa::SignedPrecommit {
+					precommit: finality_grandpa::Precommit::new(Default::default(), 1),
+					signature,
+					id,
+				}],
+				base_hash: Default::default(),
+				base_number: Default::default(),
+			},
+		}
+	}
+
+	fn reply(val: &GossipValidator<Block>, peer: &PeerId, round: u64) -> Action<H256> {
+		val.inner
+			.write()
+			.validate_catch_up_message(peer, &catch_up_reply(CATCH_UP_SET_ID, round))
+	}
+
+	fn reply_accepted() -> Action<H256> {
+		Action::ProcessAndDiscard(
+			communication::global_topic::<Block>(CATCH_UP_SET_ID),
+			benefit::BASIC_VALIDATED_CATCH_UP,
+		)
+	}
+
+	#[test]
+	fn catch_up_requests_go_to_random_peers_ahead() {
+		// The peer whose neighbor packet triggers the catch up must not decide who we ask,
+		// otherwise an attacker announcing ever higher rounds is the only peer we ever ask.
+		let mut selections = HashSet::new();
+		let mut trigger_asked = 0;
+		let seeds = 20u64;
+
+		for seed in 0..seeds {
+			let (val, peers) = catch_up_validator(10);
+			val.inner.write().rng = StdRng::seed_from_u64(seed);
+
+			let (behind, ahead) = peers.split_at(2);
+			for peer in behind {
+				set_peer_round(&val, peer, 1 + CATCH_UP_THRESHOLD);
+			}
+			for (index, peer) in ahead.iter().enumerate().skip(1) {
+				set_peer_round(&val, peer, 10 + index as u64);
+			}
+
+			// with observers enabled, full nodes can't answer catch up requests.
+			let full_node = PeerId::random();
+			val.inner.write().peers.new_peer(full_node, ObservedRole::Full);
+			set_peer_round(&val, &full_node, 50);
+
+			let trigger = ahead[0];
+			let (_, _, requests, _) =
+				val.inner.write().import_neighbor_message(&trigger, neighbor_packet(10));
+			assert_eq!(requests.len(), MAX_OPEN_CATCH_UP_REQUESTS);
+
+			let mut selection = BTreeSet::new();
+			for (to, message) in requests {
+				let index = ahead.iter().position(|peer| *peer == to).expect("asked a peer ahead");
+				assert!(selection.insert(index), "peer asked twice");
+
+				// each peer is asked for the round before the one it announced.
+				let announced = val.inner.read().peers.peer(&to).unwrap().view.round;
+				match message {
+					GossipMessage::CatchUpRequest(request) => {
+						assert_eq!(request.round, Round(announced.0 - 1));
+						assert_eq!(request.set_id, SetId(CATCH_UP_SET_ID));
+					},
+					_ => panic!("expected catch up request"),
+				}
+			}
+
+			trigger_asked += selection.contains(&0) as u64;
+			selections.insert(selection);
+		}
+
+		assert!(trigger_asked < seeds, "the trigger was asked every time");
+		assert!(selections.len() > 1, "always the same peers were asked");
+	}
+
+	#[test]
+	fn only_asked_peers_may_reply_to_catch_up() {
+		let (val, peers) = catch_up_validator(4);
+		let (asked, unasked) = (&peers[..3], &peers[3]);
+
+		for peer in asked {
+			assert_eq!(announce_round(&val, peer, 10), vec![*peer]);
+		}
+		set_peer_round(&val, unasked, 10);
+
+		// every asked peer's reply is checked, even while another one is being processed, so a
+		// fast invalid reply can't push out a valid one.
+		for peer in asked {
+			assert_eq!(reply(&val, peer, 9), reply_accepted());
+		}
+
+		// a peer we didn't ask is penalized, even if it is ahead of us.
+		assert_eq!(reply(&val, unasked, 9), Action::Discard(cost::OUT_OF_SCOPE_MESSAGE));
+
+		// an asked peer may only reply once.
+		assert_eq!(reply(&val, &asked[0], 9), Action::Discard(cost::OUT_OF_SCOPE_MESSAGE));
+	}
+
+	#[test]
+	fn catch_up_top_up_respects_limits() {
+		let (val, peers) = catch_up_validator(10);
+		val.inner.write().rng = StdRng::seed_from_u64(0);
+		for peer in &peers {
+			set_peer_round(&val, peer, 10);
+		}
+
+		let mut round = 10;
+		let mut announce = || {
+			round += 1;
+			announce_round(&val, &peers[0], round)
+		};
+
+		let mut open = announce();
+		assert_eq!(open.len(), MAX_OPEN_CATCH_UP_REQUESTS);
+		let mut asked = open.iter().copied().collect::<HashSet<_>>();
+		assert_eq!(asked.len(), MAX_OPEN_CATCH_UP_REQUESTS);
+
+		// a lagging node must not flood its peers with requests.
+		assert!(announce().is_empty());
+
+		// every failed request frees a slot for a peer we didn't ask yet.
+		while asked.len() < MAX_CATCH_UP_REQUESTS_PER_ATTEMPT {
+			let failed = open.remove(0);
+			val.inner.write().note_catch_up_message_failed(&failed);
+
+			let topped_up = announce();
+			assert_eq!(topped_up.len(), 1);
+			assert!(asked.insert(topped_up[0]), "peer asked twice in one attempt");
+			open.extend(topped_up);
+		}
+
+		// many peers sending invalid replies can't make us ask everyone.
+		let failed = open.remove(0);
+		val.inner.write().note_catch_up_message_failed(&failed);
+		assert!(announce().is_empty());
+	}
+
+	#[test]
+	fn catch_up_attempt_restarts_once_all_asked_peers_failed() {
+		let (val, peers) = catch_up_validator(3);
+		for peer in &peers {
+			assert_eq!(announce_round(&val, peer, 10), vec![*peer]);
+		}
+
+		// peers which failed aren't asked again while the attempt goes on.
+		val.inner.write().note_catch_up_message_failed(&peers[0]);
+		val.inner.write().note_catch_up_message_failed(&peers[1]);
+		assert!(announce_round(&val, &peers[0], 11).is_empty());
+
+		// once the last asked peer timed out, nobody is left to ask in this attempt, so a new
+		// attempt asks the same peers again: they may have recovered meanwhile.
+		expire_catch_up_request(&val, &peers[2]);
+		let (_, _, requests, reports) =
+			val.inner.write().import_neighbor_message(&peers[0], neighbor_packet(12));
+
+		assert_eq!(reports, vec![(peers[2], cost::CATCH_UP_REQUEST_TIMEOUT)]);
+		assert_eq!(
+			requests.into_iter().map(|(to, _)| to).collect::<HashSet<_>>(),
+			peers.iter().copied().collect::<HashSet<_>>(),
+		);
+	}
+
+	#[test]
+	fn pre_armed_silent_peer_does_not_delay_catch_up() {
+		let (val, peers) = catch_up_validator(3);
+		let (attacker, honest) = (peers[0], &peers[1..]);
+		val.note_round(Round(10), |_, _| {});
+
+		// while we're up to date, the attacker claims to be far ahead, is asked to help us catch
+		// up and never replies.
+		assert_eq!(announce_round(&val, &attacker, 20), vec![attacker]);
+		for peer in honest {
+			assert!(announce_round(&val, peer, 11).is_empty());
+		}
+
+		// once we really fall behind, the honest peers are asked right away instead of after the
+		// attacker's request timed out.
+		for peer in honest {
+			assert_eq!(announce_round(&val, peer, 13), vec![*peer]);
+		}
+	}
+
+	#[test]
+	fn set_change_clears_catch_up_attempt() {
+		let (val, peers) = catch_up_validator(1);
+		let peer = peers[0];
+		assert_eq!(announce_round(&val, &peer, 10), vec![peer]);
+
+		let new_set_id = CATCH_UP_SET_ID + 1;
+		val.note_set(SetId(new_set_id), Vec::new(), |_, _| {});
+
+		// votes of the previous set can't help us anymore.
+		assert_eq!(
+			val.inner
+				.write()
+				.validate_catch_up_message(&peer, &catch_up_reply(CATCH_UP_SET_ID, 9)),
+			Action::Discard(cost::OUT_OF_SCOPE_MESSAGE),
+		);
+
+		// falling behind in the new set doesn't wait for the old request to time out.
+		let (_, _, requests, _) = val.inner.write().import_neighbor_message(
+			&peer,
+			NeighborPacket { round: Round(10), set_id: SetId(new_set_id), commit_finalized_height: 1 },
+		);
+		assert_eq!(requests.into_iter().map(|(to, _)| to).collect::<Vec<_>>(), vec![peer]);
 	}
 }
