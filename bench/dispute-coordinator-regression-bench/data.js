@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796936384456,
+  "lastUpdate": 1796948911076,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "41779041+alvicsam@users.noreply.github.com",
-            "name": "Alexander Samusev",
-            "username": "alvicsam"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "50ba9b430d435a064a29a8a9a26c90f04b788445",
-          "message": "ci: fix zombienet logging (#12344)\n\ncc https://github.com/paritytech/devops/issues/5376\n\n---------\n\nCo-authored-by: Javier Viola <javier@parity.io>",
-          "timestamp": "2026-06-12T16:06:36Z",
-          "tree_id": "3397561f0775d85d83edaf1a1ab642c47a49a71e",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/50ba9b430d435a064a29a8a9a26c90f04b788445"
-        },
-        "date": 1781286147309,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010983412909999993,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.002535945729999999,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009491591209999982,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-distribution",
             "value": 0.009886589369999995,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "luka.ciric2106@gmail.com",
+            "name": "Luka Ciric",
+            "username": "cirko33"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "acd51a168ce48052d4526b3475f9041f1cc64244",
+          "message": "Registrar: relayed para requests (#13807)\n\n## What's added\n\n- `relay(ParaRequest)` on `pallet-registrar-relay`: a para with no\nchannel to the registrar parachain sends its requests through the relay\nchain (add or remove lock, deregister, schedule code upgrade, set\ncurrent head). The request is sent on at once as\n`MessageToParaV1::Relayed`, under the para id of the caller's origin. A\nsend the transport refuses fails the call with `SendFailed`.\n- `RelayCallOrigin` picks the paras that may call `relay`:\n`EnsureParachain` for any, `NeverEnsureOrigin` to keep it closed until\nthe migration.\n- `pallet-registrar-para` runs the request as `Origin::RelayedPara` and\nreports `RelayedRequest { para_id, request, result }`. `request` is a\n`RelayedRequestSummary`, with a head reported as its hash.\n- `receive` of a relayed request is weighed as `receive_relayed(h)` plus\nthe call it runs.\n\n## Decisions\n\n- Typed `ParaRequest` over relaying call bytes or `DescendOrigin`: exact\nweights, no reliance on the parachain's barrier.\n- The relay chain checks the origin and the head size. The registrar\nparachain decides the rest.\n- No rate limit in the pallet: the `AllowUnpaidTransact` barrier from\n#13902 already caps unpaid messages per para, so the pallet keeps no\ncounter of its own. The integration tests run `relay` behind that\nbarrier.\n- A failed request is `Ok` plus the event, since the call already rolled\nback.\n- `MaxEncodedLen` dropped from `MessageToPara`: head bytes are\nunbounded.\n\n---------\n\nCo-authored-by: Ankan <10196091+Ank4n@users.noreply.github.com>",
+          "timestamp": "2026-12-10T22:41:43Z",
+          "tree_id": "943562e3dc660b159c3b1144cf63259a74b97fe6",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/acd51a168ce48052d4526b3475f9041f1cc64244"
+        },
+        "date": 1796948869040,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010566417850000006,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.00993851144999999,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.00253453505,
             "unit": "seconds"
           }
         ]
