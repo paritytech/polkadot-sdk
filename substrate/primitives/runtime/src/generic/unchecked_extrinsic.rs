@@ -18,6 +18,7 @@
 //! Generic implementation of an unchecked (pre-verification) extrinsic.
 
 use crate::{
+	encoded_call::EncodedCall,
 	generic::{CheckedExtrinsic, ExtrinsicFormat},
 	traits::{
 		self, AsTransactionAuthorizedOrigin, Checkable, DecodeWithVersion,
@@ -332,7 +333,11 @@ pub struct UncheckedExtrinsic<
 	/// [`Self::function`]. This is done to protect against decode implementations of `Call` that
 	/// are not bijective (encodes to the exact same bytes it was encoded from). If this `field`
 	/// is set, it is being used when re-encoding this transaction.
-	pub encoded_call: Option<Vec<u8>>,
+	///
+	/// It also holds where the calls nested in [`Self::function`] are encoded, see
+	/// [`encoded_call`](crate::encoded_call).
+	#[codec(skip)]
+	pub encoded_call: Option<EncodedCall>,
 	/// The encoded length of this extrinsic.
 	///
 	/// Used internally to optimize some allocations, should be set to `None` if not known.
@@ -517,40 +522,12 @@ impl<Address, Call, Signature, ExtensionV0, ExtensionOtherVersions, const MAX_CA
 		let preamble =
 			DecodeWithMemLimit::decode_with_mem_limit(&mut input, MAX_CALL_SIZE.saturating_add(1))?;
 
-		struct CloneBytes<'a, I>(&'a mut I, Vec<u8>);
-		impl<I: Input> Input for CloneBytes<'_, I> {
-			fn remaining_len(&mut self) -> Result<Option<usize>, codec::Error> {
-				self.0.remaining_len()
-			}
-
-			fn read(&mut self, into: &mut [u8]) -> Result<(), codec::Error> {
-				self.0.read(into)?;
-
-				self.1.extend_from_slice(into);
-				Ok(())
-			}
-
-			fn descend_ref(&mut self) -> Result<(), codec::Error> {
-				self.0.descend_ref()
-			}
-
-			fn ascend_ref(&mut self) {
-				self.0.ascend_ref();
-			}
-
-			fn on_before_alloc_mem(&mut self, size: usize) -> Result<(), codec::Error> {
-				self.0.on_before_alloc_mem(size)
-			}
-		}
-
-		let mut clone_bytes = CloneBytes(&mut input, Vec::with_capacity(len));
-
 		// Adds 1 byte to the `MAX_CALL_SIZE` as the decoding fails exactly at the given value and
 		// the maximum should be allowed to fit in.
-		let function =
-			Call::decode_with_mem_limit(&mut clone_bytes, MAX_CALL_SIZE.saturating_add(1))?;
-
-		let encoded_call = Some(clone_bytes.1);
+		let (function, encoded_call) = EncodedCall::decode_with(&mut input, len, |input| {
+			Call::decode_with_mem_limit(input, MAX_CALL_SIZE.saturating_add(1))
+		})?;
+		let encoded_call = Some(encoded_call);
 
 		if input.count() != len as u64 {
 			return Err("Invalid length prefix".into());
@@ -568,7 +545,7 @@ impl<Address, Call, Signature, ExtensionV0, ExtensionOtherVersions, const MAX_CA
 
 		match &self.encoded_call {
 			Some(call) => {
-				encoded.extend(call);
+				encoded.extend(call.bytes());
 			},
 			None => {
 				self.function.encode_to(&mut encoded);
@@ -674,15 +651,22 @@ where
 					return Err(InvalidTransaction::BadProof.into());
 				}
 
-				let (function, tx_ext, _) = raw_payload.deconstruct();
-				CheckedExtrinsic { format: ExtrinsicFormat::Signed(signed, tx_ext), function }
+				let (CallAndMaybeEncoded { encoded, call }, tx_ext, _) = raw_payload.0;
+				CheckedExtrinsic {
+					format: ExtrinsicFormat::Signed(signed, tx_ext),
+					function: call,
+					encoded_call: encoded,
+				}
 			},
 			Preamble::General(tx_ext) => CheckedExtrinsic {
 				format: ExtrinsicFormat::General(tx_ext),
 				function: self.function,
+				encoded_call: self.encoded_call,
 			},
-			Preamble::Bare(_) => {
-				CheckedExtrinsic { format: ExtrinsicFormat::Bare, function: self.function }
+			Preamble::Bare(_) => CheckedExtrinsic {
+				format: ExtrinsicFormat::Bare,
+				function: self.function,
+				encoded_call: self.encoded_call,
 			},
 		})
 	}
@@ -698,14 +682,18 @@ where
 				CheckedExtrinsic {
 					format: ExtrinsicFormat::Signed(signed, tx_ext),
 					function: self.function,
+					encoded_call: self.encoded_call,
 				}
 			},
 			Preamble::General(tx_ext) => CheckedExtrinsic {
 				format: ExtrinsicFormat::General(tx_ext),
 				function: self.function,
+				encoded_call: self.encoded_call,
 			},
-			Preamble::Bare(_) => {
-				CheckedExtrinsic { format: ExtrinsicFormat::Bare, function: self.function }
+			Preamble::Bare(_) => CheckedExtrinsic {
+				format: ExtrinsicFormat::Bare,
+				function: self.function,
+				encoded_call: self.encoded_call,
 			},
 		})
 	}
@@ -888,7 +876,7 @@ where
 
 /// Something which holds the actual call and maybe its encoded form.
 pub struct CallAndMaybeEncoded<T> {
-	encoded: Option<Vec<u8>>,
+	encoded: Option<EncodedCall>,
 	call: T,
 }
 
@@ -908,14 +896,14 @@ impl<T> From<T> for CallAndMaybeEncoded<T> {
 impl<T: Encode> Encode for CallAndMaybeEncoded<T> {
 	fn encode_to<O: codec::Output + ?Sized>(&self, dest: &mut O) {
 		match &self.encoded {
-			Some(enc) => dest.write(enc),
+			Some(enc) => dest.write(enc.bytes()),
 			None => self.call.encode_to(dest),
 		}
 	}
 
 	fn using_encoded<R, F: FnOnce(&[u8]) -> R>(&self, f: F) -> R {
 		match &self.encoded {
-			Some(enc) => f(&enc),
+			Some(enc) => f(enc.bytes()),
 			None => self.call.using_encoded(f),
 		}
 	}
@@ -1330,7 +1318,11 @@ mod tests {
 		assert!(ux.is_inherent());
 		assert_eq!(
 			<Ex as Checkable<TestContext>>::check(ux, &Default::default()),
-			Ok(CEx { format: ExtrinsicFormat::Bare, function: vec![0u8; 0].into() }),
+			Ok(CEx {
+				format: ExtrinsicFormat::Bare,
+				function: vec![0u8; 0].into(),
+				encoded_call: None,
+			}),
 		);
 	}
 
@@ -1357,7 +1349,8 @@ mod tests {
 			<Ex as Checkable<TestContext>>::check(ux, &Default::default()),
 			Ok(CEx {
 				format: ExtrinsicFormat::General(ExtensionVariant::V0(DummyExtension)),
-				function: vec![0u8; 0].into()
+				function: vec![0u8; 0].into(),
+				encoded_call: None,
 			}),
 		);
 	}
@@ -1380,9 +1373,43 @@ mod tests {
 			<Ex as Checkable<TestContext>>::check(ux, &Default::default()),
 			Ok(CEx {
 				format: ExtrinsicFormat::Signed(TEST_ACCOUNT, DummyExtension),
-				function: Call::Raw(vec![0u8; 0]).into()
+				function: Call::Raw(vec![0u8; 0]).into(),
+				encoded_call: None,
 			}),
 		);
+	}
+
+	#[test]
+	fn check_keeps_the_encoding_of_a_decoded_call() {
+		let call: TestCall = vec![0u8; 3].into();
+		let encoded_call = call.encode();
+		let sig_payload = SignedPayload::from_raw(
+			call.clone(),
+			DummyExtension,
+			DummyExtension.implicit().unwrap(),
+		);
+		let extrinsics = [
+			Ex::new_bare(call.clone()),
+			Ex::new_transaction(call.clone(), DummyExtension),
+			Ex::new_signed(
+				call.clone(),
+				TEST_ACCOUNT,
+				TestSig(TEST_ACCOUNT, sig_payload.encode()),
+				DummyExtension,
+			),
+		];
+		for extrinsic in extrinsics {
+			let checked =
+				<Ex as Checkable<TestContext>>::check(extrinsic.clone(), &Default::default());
+			assert_eq!(checked.map(|checked| checked.encoded_call), Ok(None));
+
+			let decoded = Ex::decode(&mut &extrinsic.encode()[..]).unwrap();
+			let checked = <Ex as Checkable<TestContext>>::check(decoded, &Default::default());
+			assert_eq!(
+				checked.map(|checked| checked.encoded_call.map(|call| call.bytes().to_vec())),
+				Ok(Some(encoded_call.clone())),
+			);
+		}
 	}
 
 	#[test]
@@ -1415,6 +1442,7 @@ mod tests {
 			Ok(CEx {
 				format: ExtrinsicFormat::Signed(TEST_ACCOUNT, DummyExtension),
 				function: Call::Raw(large_call_data).into(),
+				encoded_call: None,
 			}),
 		);
 	}

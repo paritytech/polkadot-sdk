@@ -430,6 +430,7 @@ pub trait EthExtra {
 		// We can't calculate a tip because it needs to be based on the actual gas used which we
 		// cannot know pre-dispatch. Hence we never supply a tip here or it would be way too high.
 		Ok(CheckedExtrinsic {
+			encoded_call: None,
 			format: ExtrinsicFormat::Signed(
 				signer.into(),
 				Self::get_eth_extension(nonce, Zero::zero()),

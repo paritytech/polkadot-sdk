@@ -20,6 +20,7 @@
 
 use super::unchecked_extrinsic::ExtensionVersion;
 use crate::{
+	encoded_call::{self, EncodedCall},
 	traits::{
 		self, AsTransactionAuthorizedOrigin, DispatchInfoOf, DispatchTransaction, Dispatchable,
 		ExtensionVariant, InvalidVersion, MaybeDisplay, Member, Pipeline, PostDispatchInfoOf,
@@ -69,7 +70,7 @@ pub enum ExtrinsicFormat<AccountId, ExtensionV0, ExtensionOtherVersions = Invali
 /// `ExtensionV0` and `ExtensionOtherVersions`, by default `ExtensionOtherVersions` is set to
 /// invalid version, making `ExtensionV0` the only supported version. If you want to support more
 /// versions, you need to specify the `ExtensionOtherVersions` parameter.
-#[derive(PartialEq, Eq, Clone, Debug)]
+#[derive(Eq, Clone, Debug)]
 pub struct CheckedExtrinsic<AccountId, Call, ExtensionV0, ExtensionOtherVersions = InvalidVersion> {
 	/// Who this purports to be from and the number of extrinsics have come before
 	/// from the same signer, if anyone (note this is not a signature).
@@ -77,6 +78,26 @@ pub struct CheckedExtrinsic<AccountId, Call, ExtensionV0, ExtensionOtherVersions
 
 	/// The function that should be called.
 	pub function: Call,
+
+	/// The bytes `function` was decoded from, if known.
+	///
+	/// They are registered as the encoding of `function` while it is dispatched, see
+	/// [`encoded_call`](crate::encoded_call). They must be the encoding of `function`.
+	pub encoded_call: Option<EncodedCall>,
+}
+
+/// `encoded_call` is left out: it is an encoding of `function`, not part of the extrinsic.
+impl<AccountId, Call, ExtensionV0, ExtensionOtherVersions> PartialEq
+	for CheckedExtrinsic<AccountId, Call, ExtensionV0, ExtensionOtherVersions>
+where
+	AccountId: PartialEq,
+	Call: PartialEq,
+	ExtensionV0: PartialEq,
+	ExtensionOtherVersions: PartialEq,
+{
+	fn eq(&self, other: &Self) -> bool {
+		self.format == other.format && self.function == other.function
+	}
 }
 
 impl<AccountId, Call, ExtensionV0, ExtensionOtherVersions, RuntimeOrigin> traits::Applyable
@@ -121,13 +142,16 @@ where
 		info: &DispatchInfoOf<Self::Call>,
 		len: usize,
 	) -> crate::ApplyExtrinsicResultWithInfo<PostDispatchInfoOf<Self::Call>> {
-		match self.format {
+		let Self { format, function, encoded_call } = self;
+		match format {
 			ExtrinsicFormat::Bare => {
-				I::pre_dispatch(&self.function)?;
+				I::pre_dispatch(&function)?;
 				// TODO: Separate logic from `TransactionExtension` into a new `InherentExtension`
 				// interface.
-				ExtensionV0::bare_validate_and_prepare(&self.function, info, len)?;
-				let res = self.function.dispatch(None.into());
+				ExtensionV0::bare_validate_and_prepare(&function, info, len)?;
+				let res = encoded_call::with_pending(encoded_call.as_ref(), || {
+					function.dispatch(None.into())
+				});
 				let mut post_info = res.unwrap_or_else(|err| err.post_info);
 				let pd_res = res.map(|_| ()).map_err(|e| e.error);
 				// TODO: Separate logic from `TransactionExtension` into a new `InherentExtension`
@@ -135,15 +159,21 @@ where
 				ExtensionV0::bare_post_dispatch(info, &mut post_info, len, &pd_res)?;
 				Ok(res)
 			},
-			ExtrinsicFormat::Signed(signer, extension) => extension.dispatch_transaction(
-				Some(signer).into(),
-				self.function,
-				info,
-				len,
-				EXTENSION_V0_VERSION,
-			),
+			ExtrinsicFormat::Signed(signer, extension) => {
+				encoded_call::stage(encoded_call.as_ref(), || {
+					extension.dispatch_transaction(
+						Some(signer).into(),
+						function,
+						info,
+						len,
+						EXTENSION_V0_VERSION,
+					)
+				})
+			},
 			ExtrinsicFormat::General(extension) => {
-				extension.dispatch_transaction(None.into(), self.function, info, len)
+				encoded_call::stage(encoded_call.as_ref(), || {
+					extension.dispatch_transaction(None.into(), function, info, len)
+				})
 			},
 		}
 	}

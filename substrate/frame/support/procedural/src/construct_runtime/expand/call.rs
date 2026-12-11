@@ -27,6 +27,7 @@ pub fn expand_outer_dispatch(
 	scrate: &TokenStream,
 ) -> TokenStream {
 	let mut variant_defs = TokenStream::new();
+	let mut variant_decodes = TokenStream::new();
 	let mut variant_patterns = Vec::new();
 	let mut variant_usages = Vec::new();
 	let mut query_call_part_macros = Vec::new();
@@ -47,6 +48,19 @@ pub fn expand_outer_dispatch(
 			#[codec(index = #index)]
 			#name( #scrate::dispatch::CallableCallFor<#name, #runtime> ),
 		});
+		let decode_error = format!("Could not decode `RuntimeCall::{name}.0`");
+		variant_decodes.extend(quote! {
+			#attr
+			// The closure keeps the stack usage independent of the number of pallets, as in the
+			// derived implementation.
+			#[allow(clippy::redundant_closure_call)]
+			#index => (|| {
+				<#scrate::dispatch::CallableCallFor<#name, #runtime>
+					as #scrate::__private::codec::Decode>::decode(input)
+					.map(RuntimeCall::#name)
+					.map_err(|error| error.chain(#decode_error))
+			})(),
+		});
 		variant_usages.push(quote!( #scrate::dispatch::CallableCallFor<#name, #runtime> ));
 		variant_patterns.push(quote!(RuntimeCall::#name(call)));
 		pallet_names.push(name);
@@ -63,13 +77,32 @@ pub fn expand_outer_dispatch(
 		#[derive(
 			Clone, PartialEq, Eq,
 			#scrate::__private::codec::Encode,
-			#scrate::__private::codec::Decode,
 			#scrate::__private::codec::DecodeWithMemTracking,
 			#scrate::__private::scale_info::TypeInfo,
 			#scrate::__private::Debug,
 		)]
 		pub enum RuntimeCall {
 			#variant_defs
+		}
+
+		/// Decodes like the derived implementation and records where the call is encoded while
+		/// the call of an extrinsic is decoded, see [`encoded_call`](#scrate::encoded_call).
+		impl #scrate::__private::codec::Decode for RuntimeCall {
+			fn decode<I: #scrate::__private::codec::Input>(
+				input: &mut I,
+			) -> ::core::result::Result<Self, #scrate::__private::codec::Error> {
+				#scrate::encoded_call::record_call(input, |input| {
+					let index = input.read_byte().map_err(|error| {
+						error.chain("Could not decode `RuntimeCall`, failed to read variant byte")
+					})?;
+					match index {
+						#variant_decodes
+						_ => ::core::result::Result::Err(
+							"Could not decode `RuntimeCall`, variant doesn't exist".into(),
+						),
+					}
+				})
+			}
 		}
 		#[cfg(test)]
 		impl RuntimeCall {

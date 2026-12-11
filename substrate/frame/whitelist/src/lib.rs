@@ -65,8 +65,11 @@ extern crate alloc;
 use alloc::{boxed::Box, vec};
 use codec::{DecodeLimit, Encode, FullCodec};
 use frame::{
-	deps::sp_runtime::transaction_validity::{
-		TransactionSource, TransactionValidityError, TransactionValidityWithRefund,
+	deps::{
+		frame_support::encoded_call::{self, CALL_INDICES_LEN},
+		sp_runtime::transaction_validity::{
+			TransactionSource, TransactionValidityError, TransactionValidityWithRefund,
+		},
 	},
 	prelude::*,
 	traits::{QueryPreimage, StorePreimage},
@@ -290,8 +293,12 @@ pub mod pallet {
 		)]
 		#[pallet::call_index(3)]
 		#[pallet::weight({
-			let call_weight = call.get_dispatch_info().call_weight;
-			let call_len = call.encoded_size() as u32;
+			let (call_weight, call_len) = encoded_call::with_nested_call_encoded(
+				call,
+				CALL_INDICES_LEN,
+				0,
+				|call, encoded| (call.get_dispatch_info().call_weight, encoded.len() as u32),
+			);
 			T::WeightInfo::dispatch_whitelisted_call_with_preimage(call_len)
 				.saturating_add(call_weight)
 		})]
@@ -299,32 +306,36 @@ pub mod pallet {
 			origin: OriginFor<T>,
 			call: Box<<T as Config>::RuntimeCall>,
 		) -> DispatchResultWithPostInfo {
-			let call_hash = T::Hashing::hash_of(&call).into();
-			let call_len = call.encoded_size() as u32;
+			encoded_call::with_nested_call_encoded(call, CALL_INDICES_LEN, 0, |call, encoded| {
+				let call_hash = T::Hashing::hash(encoded).into();
+				let call_len = encoded.len() as u32;
 
-			let relayer = match T::DispatchWhitelistedOrigin::try_origin(origin) {
-				Ok(_) if WhitelistedCall::<T>::contains_key(call_hash) => None,
-				Ok(_) => {
-					Self::defer_dispatch(call_hash)?;
-					return Ok(Some(T::WeightInfo::defer_dispatch(call_len)).into());
-				},
-				Err(dispatch_origin) => {
-					Some(Self::ensure_signed_deferred_dispatch(dispatch_origin, call_hash)?)
-				},
-			};
+				let relayer = match T::DispatchWhitelistedOrigin::try_origin(origin) {
+					Ok(_) if WhitelistedCall::<T>::contains_key(call_hash) => None,
+					Ok(_) => {
+						Self::defer_dispatch(call_hash)?;
+						return Ok(Some(T::WeightInfo::defer_dispatch(call_len)).into());
+					},
+					Err(dispatch_origin) => {
+						Some(Self::ensure_signed_deferred_dispatch(dispatch_origin, call_hash)?)
+					},
+				};
 
-			// Relayer isn't charged; the privileged direct path still pays.
-			let pays_fee = if relayer.is_some() { Pays::No } else { Pays::Yes };
+				// Relayer isn't charged; the privileged direct path still pays.
+				let pays_fee = if relayer.is_some() { Pays::No } else { Pays::Yes };
 
-			let call_actual_weight = Self::clean_and_dispatch(call_hash, *call);
-			if let Some(who) = relayer {
-				Self::deposit_event(Event::<T>::DeferredDispatchExecuted { call_hash, who });
-			}
+				let call_actual_weight = Self::clean_and_dispatch(call_hash, *call);
+				if let Some(who) = relayer {
+					Self::deposit_event(Event::<T>::DeferredDispatchExecuted { call_hash, who });
+				}
 
-			let actual_weight = call_actual_weight.map(|w| {
-				w.saturating_add(T::WeightInfo::dispatch_whitelisted_call_with_preimage(call_len))
-			});
-			Ok(PostDispatchInfo { actual_weight, pays_fee })
+				let actual_weight = call_actual_weight.map(|w| {
+					w.saturating_add(T::WeightInfo::dispatch_whitelisted_call_with_preimage(
+						call_len,
+					))
+				});
+				Ok(PostDispatchInfo { actual_weight, pays_fee })
+			})
 		}
 
 		#[pallet::call_index(4)]

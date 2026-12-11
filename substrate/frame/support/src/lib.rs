@@ -83,6 +83,7 @@ pub mod __private {
 pub mod dispatch;
 pub mod crypto;
 pub mod dispatch_context;
+pub use sp_runtime::encoded_call;
 mod hash;
 pub mod inherent;
 pub mod instances;

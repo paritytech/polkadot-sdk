@@ -1554,6 +1554,7 @@ mod extension_weight_tests {
 			// First testcase
 			let ext: TxExtension = (HalfCostIf(false), FreeIfUnder(2000), ActualWeightIs(0));
 			let xt = CheckedExtrinsic {
+				encoded_call: None,
 				format: ExtrinsicFormat::<_, _>::Signed(0, ext.clone()),
 				function: call.clone(),
 			};
@@ -1569,6 +1570,7 @@ mod extension_weight_tests {
 			// Second testcase
 			let ext: TxExtension = (HalfCostIf(false), FreeIfUnder(1100), ActualWeightIs(200));
 			let xt = CheckedExtrinsic {
+				encoded_call: None,
 				format: ExtrinsicFormat::<_, _>::Signed(0, ext),
 				function: call.clone(),
 			};
@@ -1579,6 +1581,7 @@ mod extension_weight_tests {
 			// Third testcase
 			let ext: TxExtension = (HalfCostIf(true), FreeIfUnder(1060), ActualWeightIs(200));
 			let xt = CheckedExtrinsic {
+				encoded_call: None,
 				format: ExtrinsicFormat::<_, _>::Signed(0, ext),
 				function: call.clone(),
 			};
@@ -1589,6 +1592,7 @@ mod extension_weight_tests {
 			// Fourth testcase
 			let ext: TxExtension = (HalfCostIf(false), FreeIfUnder(100), ActualWeightIs(300));
 			let xt = CheckedExtrinsic {
+				encoded_call: None,
 				format: ExtrinsicFormat::<_, _>::Signed(0, ext),
 				function: call.clone(),
 			};

@@ -51,6 +51,7 @@ pub mod weights;
 extern crate alloc;
 use alloc::{boxed::Box, vec, vec::Vec};
 use frame::{
+	deps::frame_support::encoded_call::{self, CALL_INDICES_LEN},
 	prelude::*,
 	traits::{Currency, ReservableCurrency},
 };
@@ -132,11 +133,6 @@ where
 }
 
 type CallHash = [u8; 32];
-
-enum CallOrHash<T: Config> {
-	Call(<T as Config>::RuntimeCall),
-	Hash([u8; 32]),
-}
 
 #[frame::pallet]
 pub mod pallet {
@@ -310,9 +306,14 @@ pub mod pallet {
 		/// O(Z + C) where Z is the length of the call and C its execution weight.
 		#[pallet::call_index(0)]
 		#[pallet::weight({
-			let dispatch_info = call.get_dispatch_info();
+			let (dispatch_info, call_len) = encoded_call::with_nested_call_encoded(
+				call,
+				CALL_INDICES_LEN + other_signatories.encoded_size(),
+				0,
+				|call, encoded| (call.get_dispatch_info(), encoded.len() as u32),
+			);
 			(
-				T::WeightInfo::as_multi_threshold_1(call.using_encoded(|c| c.len() as u32))
+				T::WeightInfo::as_multi_threshold_1(call_len)
 					// AccountData for inner call origin accountdata.
 					.saturating_add(T::DbWeight::get().reads_writes(1, 1))
 					.saturating_add(dispatch_info.call_weight),
@@ -325,6 +326,7 @@ pub mod pallet {
 			call: Box<<T as Config>::RuntimeCall>,
 		) -> DispatchResultWithPostInfo {
 			let who = ensure_signed(origin)?;
+			let call_offset = CALL_INDICES_LEN + other_signatories.encoded_size();
 			let max_sigs = T::MaxSignatories::get() as usize;
 			ensure!(!other_signatories.is_empty(), Error::<T>::TooFewSignatories);
 			let other_signatories_len = other_signatories.len();
@@ -333,8 +335,11 @@ pub mod pallet {
 
 			let id = Self::multi_account_id(&signatories, 1);
 
-			let (call_len, call_hash) = call.using_encoded(|c| (c.len(), blake2_256(&c)));
-			let result = call.dispatch(RawOrigin::Signed(id.clone()).into());
+			let (call_len, call_hash, result) =
+				encoded_call::with_nested_call_encoded(call, call_offset, 0, |call, encoded| {
+					let result = call.dispatch(RawOrigin::Signed(id.clone()).into());
+					(encoded.len(), blake2_256(encoded), result)
+				});
 
 			Self::deposit_event(Event::MultisigExecuted {
 				approving: who,
@@ -410,7 +415,15 @@ pub mod pallet {
 		#[pallet::call_index(1)]
 		#[pallet::weight({
 			let s = other_signatories.len() as u32;
-			let z = call.using_encoded(|d| d.len()) as u32;
+			let z = encoded_call::with_nested_call_encoded(
+				call,
+				CALL_INDICES_LEN +
+					threshold.encoded_size() +
+					other_signatories.encoded_size() +
+					maybe_timepoint.encoded_size(),
+				max_weight.encoded_size(),
+				|_, encoded| encoded.len() as u32,
+			);
 
 			T::WeightInfo::as_multi_create(s, z)
 			.max(T::WeightInfo::as_multi_approve(s, z))
@@ -426,13 +439,26 @@ pub mod pallet {
 			max_weight: Weight,
 		) -> DispatchResultWithPostInfo {
 			let who = ensure_signed(origin)?;
-			Self::operate(
-				who,
-				threshold,
-				other_signatories,
-				maybe_timepoint,
-				CallOrHash::Call(*call),
-				max_weight,
+			let call_offset = CALL_INDICES_LEN +
+				threshold.encoded_size() +
+				other_signatories.encoded_size() +
+				maybe_timepoint.encoded_size();
+			encoded_call::with_nested_call_encoded(
+				call,
+				call_offset,
+				max_weight.encoded_size(),
+				|call, encoded| {
+					Self::operate(
+						who,
+						threshold,
+						other_signatories,
+						maybe_timepoint,
+						blake2_256(encoded),
+						encoded.len(),
+						Some(*call),
+						max_weight,
+					)
+				},
 			)
 		}
 
@@ -496,7 +522,9 @@ pub mod pallet {
 				threshold,
 				other_signatories,
 				maybe_timepoint,
-				CallOrHash::Hash(call_hash),
+				call_hash,
+				0,
+				None,
 				max_weight,
 			)
 		}
@@ -648,12 +676,16 @@ impl<T: Config> Pallet<T> {
 			.expect("infinite length input; no invalid inputs for type; qed")
 	}
 
+	/// Approves the call with `call_hash` and dispatches `maybe_call` once it has enough
+	/// approvals. `call_len` is the encoded length of `maybe_call`, 0 without it.
 	fn operate(
 		who: T::AccountId,
 		threshold: u16,
 		other_signatories: Vec<T::AccountId>,
 		maybe_timepoint: Option<Timepoint<BlockNumberFor<T>>>,
-		call_or_hash: CallOrHash<T>,
+		call_hash: CallHash,
+		call_len: usize,
+		maybe_call: Option<<T as Config>::RuntimeCall>,
 		max_weight: Weight,
 	) -> DispatchResultWithPostInfo {
 		ensure!(threshold >= 2, Error::<T>::MinimumThreshold);
@@ -664,15 +696,6 @@ impl<T: Config> Pallet<T> {
 		let signatories = Self::ensure_sorted_and_insert(other_signatories, who.clone())?;
 
 		let id = Self::multi_account_id(&signatories, threshold);
-
-		// Threshold > 1; this means it's a multi-step operation. We extract the `call_hash`.
-		let (call_hash, call_len, maybe_call) = match call_or_hash {
-			CallOrHash::Call(call) => {
-				let (call_hash, call_len) = call.using_encoded(|d| (blake2_256(d), d.len()));
-				(call_hash, call_len, Some(call))
-			},
-			CallOrHash::Hash(h) => (h, 0, None),
-		};
 
 		// Branch on whether the operation has already started or not.
 		if let Some(mut m) = <Multisigs<T>>::get(&id, call_hash) {

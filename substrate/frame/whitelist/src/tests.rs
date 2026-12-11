@@ -1215,3 +1215,34 @@ fn remove_deferred_dispatch_does_not_unwhitelist() {
 		assert!(Preimage::is_requested(&call_hash));
 	});
 }
+
+#[test]
+fn dispatch_with_preimage_and_registered_encoding_uses_the_hash_of_its_call() {
+	new_test_ext().execute_with(|| {
+		let call = Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![1] }));
+		let call_hash = <Test as frame_system::Config>::Hashing::hash_of(&call);
+		assert_ok!(Whitelist::whitelist_call(RuntimeOrigin::root(), call_hash));
+
+		let dispatch =
+			RuntimeCall::Whitelist(crate::Call::dispatch_whitelisted_call_with_preimage { call });
+		// The encoding is registered like the one of the call of an applied extrinsic.
+		let (_, encoded) = frame::deps::frame_support::encoded_call::EncodedCall::decode::<
+			RuntimeCall,
+		>(&dispatch.encode())
+		.unwrap();
+		let info = dispatch.get_dispatch_info();
+		frame::deps::frame_support::encoded_call::with_pending(Some(&encoded), || {
+			assert_eq!(dispatch.get_dispatch_info(), info);
+			assert_ok!(dispatch.dispatch(RuntimeOrigin::root()));
+		});
+
+		assert!(events().iter().any(|event| {
+			match event {
+				Event::<Test>::WhitelistedCallDispatched { call_hash: hash, result } => {
+					hash == &call_hash && result.is_ok()
+				},
+				_ => false,
+			}
+		}));
+	});
+}

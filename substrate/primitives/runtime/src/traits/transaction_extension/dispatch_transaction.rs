@@ -148,17 +148,20 @@ where
 		len: usize,
 		extension_version: ExtensionVersion,
 	) -> Self::Result {
-		let (pre, origin) =
-			self.validate_and_prepare(origin, &call, info, len, extension_version)?;
-		let mut res = call.dispatch(origin);
-		let pd_res = res.map(|_| ()).map_err(|e| e.error);
-		let post_info = match &mut res {
-			Ok(info) => info,
-			Err(err) => &mut err.post_info,
-		};
-		post_info.set_extension_weight(info);
-		T::post_dispatch(pre, info, post_info, len, &pd_res)?;
-		Ok(res)
+		// The encoding of `call`, staged when it is known, is registered only for its dispatch.
+		crate::encoded_call::with_staged(|encoded_call| {
+			let (pre, origin) =
+				self.validate_and_prepare(origin, &call, info, len, extension_version)?;
+			let mut res = crate::encoded_call::with_pending(encoded_call, || call.dispatch(origin));
+			let pd_res = res.map(|_| ()).map_err(|e| e.error);
+			let post_info = match &mut res {
+				Ok(info) => info,
+				Err(err) => &mut err.post_info,
+			};
+			post_info.set_extension_weight(info);
+			T::post_dispatch(pre, info, post_info, len, &pd_res)?;
+			Ok(res)
+		})
 	}
 	fn test_run(
 		self,

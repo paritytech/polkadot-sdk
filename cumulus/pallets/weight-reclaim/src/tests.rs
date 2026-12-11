@@ -238,6 +238,7 @@ fn new_tx_ext() -> Tx {
 
 fn new_extrinsic() -> generic::CheckedExtrinsic<AccountId, RuntimeCall, Tx> {
 	generic::CheckedExtrinsic {
+		encoded_call: None,
 		format: generic::ExtrinsicFormat::Signed(99, new_tx_ext()),
 		function: RuntimeCall::System(frame_system::Call::remark { remark: vec![] }),
 	}

@@ -21,7 +21,10 @@
 
 use super::*;
 use crate as pallet_multisig;
-use frame::{prelude::*, runtime::prelude::*, testing_prelude::*};
+use frame::{
+	deps::frame_support::encoded_call::EncodedCall, prelude::*, runtime::prelude::*,
+	testing_prelude::*,
+};
 
 type Block = frame_system::mocking::MockBlockU32<Test>;
 
@@ -98,6 +101,7 @@ impl Contains<RuntimeCall> for TestBaseCallFilter {
 		match *c {
 			RuntimeCall::Balances(_) => true,
 			RuntimeCall::ReentrancyMock(_) => true,
+			RuntimeCall::Multisig(_) => true,
 			// Needed for benchmarking
 			RuntimeCall::System(frame_system::Call::remark { .. }) => true,
 			_ => false,
@@ -1521,5 +1525,59 @@ fn reentrant_cancel_during_execution_does_not_unreserve_deposit_twice() {
 		assert!(!Multisigs::<Test>::contains_key(multi, hash));
 		assert_eq!(Balances::reserved_balance(1), 2);
 		assert_eq!(Balances::free_balance(1), 8);
+	});
+}
+
+/// The encoding of `call` as kept by an extrinsic that `call` was decoded from.
+fn decoded_from_encoding(call: &RuntimeCall) -> EncodedCall {
+	let (decoded, encoded) = EncodedCall::decode::<RuntimeCall>(&call.encode()).unwrap();
+	assert_eq!(&decoded, call);
+	encoded
+}
+
+/// Dispatches `call` with its encoding registered, like the call of an applied extrinsic.
+fn dispatch_with_encoding(call: RuntimeCall, origin: RuntimeOrigin) -> DispatchResultWithPostInfo {
+	let encoded = decoded_from_encoding(&call);
+	frame::deps::frame_support::encoded_call::with_pending(Some(&encoded), || call.dispatch(origin))
+}
+
+#[test]
+fn as_multi_with_registered_encoding_uses_the_hash_of_its_call() {
+	new_test_ext().execute_with(|| {
+		let multi = Multisig::multi_account_id(&[1, 2, 3][..], 2);
+		assert_ok!(Balances::transfer_allow_death(RuntimeOrigin::signed(1), multi, 5));
+		assert_ok!(Balances::transfer_allow_death(RuntimeOrigin::signed(2), multi, 5));
+		assert_ok!(Balances::transfer_allow_death(RuntimeOrigin::signed(3), multi, 5));
+
+		let call = call_transfer(6, 15);
+		let call_weight = call.get_dispatch_info().call_weight;
+		let hash = blake2_256(&call.encode());
+		assert_ok!(Multisig::approve_as_multi(
+			RuntimeOrigin::signed(1),
+			2,
+			vec![2, 3],
+			None,
+			hash,
+			Weight::zero()
+		));
+
+		// The call is surrounded by other arguments: its hash must be the one that was approved.
+		let as_multi = RuntimeCall::Multisig(Call::as_multi {
+			threshold: 2,
+			other_signatories: vec![1, 3],
+			maybe_timepoint: Some(now()),
+			call,
+			max_weight: call_weight,
+		});
+		let encoded = decoded_from_encoding(&as_multi);
+		let info = as_multi.get_dispatch_info();
+		assert_eq!(
+			frame::deps::frame_support::encoded_call::with_pending(Some(&encoded), || as_multi
+				.get_dispatch_info()),
+			info,
+		);
+		assert_ok!(dispatch_with_encoding(as_multi, RuntimeOrigin::signed(2)));
+		assert_eq!(Balances::free_balance(6), 15);
+		assert!(!Multisigs::<Test>::contains_key(multi, hash));
 	});
 }

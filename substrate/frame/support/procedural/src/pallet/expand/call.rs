@@ -439,7 +439,7 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 			#where_clause
 		{
 			fn get_dispatch_info(&self) -> #frame_support::dispatch::DispatchInfo {
-				match *self {
+				#frame_support::encoded_call::enter(|| match *self {
 					#(
 						#cfg_attrs
 						Self::#fn_name { #( #args_name_pattern_ref, )* } => {
@@ -468,7 +468,7 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 						},
 					)*
 					Self::__Ignore(_, _) => unreachable!("__Ignore cannot be used"),
-				}
+				})
 			}
 		}
 
@@ -530,7 +530,7 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 				self,
 				origin: Self::RuntimeOrigin
 			) -> #frame_support::dispatch::DispatchResultWithPostInfo {
-				#frame_support::dispatch_context::run_in_context(|| {
+				#frame_support::dispatch_context::run_in_context(|| #frame_support::encoded_call::enter(|| {
 					match self {
 						#(
 							#cfg_attrs
@@ -549,7 +549,7 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 							unreachable!("__PhantomItem cannot be used.");
 						},
 					}
-				})
+				}))
 			}
 		}
 

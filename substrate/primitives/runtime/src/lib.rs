@@ -84,6 +84,7 @@ use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
 use scale_info::TypeInfo;
 
 pub mod curve;
+pub mod encoded_call;
 pub mod generic;
 pub mod legacy;
 mod multiaddress;

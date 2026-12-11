@@ -50,8 +50,30 @@ pub mod example {
 	#[pallet::config]
 	pub trait Config: frame_system::Config {}
 
+	thread_local! {
+		/// The encodings that `observe_encoding` got for its calls, with their addresses.
+		pub static OBSERVED_ENCODINGS: core::cell::RefCell<Vec<(usize, Vec<u8>)>> =
+			const { core::cell::RefCell::new(Vec::new()) };
+	}
+
 	#[pallet::call]
 	impl<T: Config> Pallet<T> {
+		/// Records the encoding it gets for `call`.
+		#[pallet::call_index(3)]
+		#[pallet::weight(0)]
+		pub fn observe_encoding(
+			_origin: OriginFor<T>,
+			call: Box<<T as frame_system::Config>::RuntimeCall>,
+		) -> DispatchResult {
+			use frame_support::encoded_call::{with_nested_call_encoded, CALL_INDICES_LEN};
+			with_nested_call_encoded(call, CALL_INDICES_LEN, 0, |_, encoded| {
+				OBSERVED_ENCODINGS.with(|observed| {
+					observed.borrow_mut().push((encoded.as_ptr() as usize, encoded.to_vec()))
+				})
+			});
+			Ok(())
+		}
+
 		#[pallet::call_index(0)]
 		#[pallet::weight(*_weight)]
 		pub fn noop(_origin: OriginFor<T>, _weight: Weight) -> DispatchResult {
@@ -261,6 +283,158 @@ fn call_transfer(dest: u64, value: u64) -> RuntimeCall {
 
 fn call_foobar(err: bool, start_weight: Weight, end_weight: Option<Weight>) -> RuntimeCall {
 	RuntimeCall::Example(ExampleCall::foobar { err, start_weight, end_weight })
+}
+
+/// A call that records the encoding it gets for the remark `id` nested in it.
+fn call_observe_encoding(id: u8) -> RuntimeCall {
+	RuntimeCall::Example(example::Call::observe_encoding { call: Box::new(call_remark(id)) })
+}
+
+fn call_remark(id: u8) -> RuntimeCall {
+	RuntimeCall::System(SystemCall::remark { remark: vec![id; id as usize] })
+}
+
+/// A call nesting `observe_encoding` calls in all the calls of this pallet that wrap several
+/// calls, in each other and in a call wrapping a single call.
+fn call_nesting_observed_calls() -> RuntimeCall {
+	RuntimeCall::Utility(UtilityCall::batch {
+		calls: vec![
+			call_observe_encoding(1),
+			call_transfer(2, 5),
+			RuntimeCall::Utility(UtilityCall::batch_all {
+				calls: vec![
+					call_observe_encoding(2),
+					RuntimeCall::Utility(UtilityCall::force_batch {
+						calls: vec![
+							call_foobar(true, Weight::zero(), None),
+							call_observe_encoding(3),
+						],
+					}),
+				],
+			}),
+			RuntimeCall::Utility(UtilityCall::as_derivative {
+				index: 1,
+				call: Box::new(RuntimeCall::Utility(UtilityCall::batch {
+					calls: vec![call_observe_encoding(4)],
+				})),
+			}),
+			RuntimeCall::Utility(UtilityCall::if_else {
+				main: Box::new(RuntimeCall::Utility(UtilityCall::batch_all {
+					calls: vec![call_observe_encoding(5), call_foobar(true, Weight::zero(), None)],
+				})),
+				fallback: Box::new(call_observe_encoding(6)),
+			}),
+			RuntimeCall::Utility(UtilityCall::batch { calls: vec![] }),
+			call_observe_encoding(7),
+		],
+	})
+}
+
+/// Dispatches `call` with `encoded` registered as its encoding, like the call of an applied
+/// extrinsic, and returns the remarks whose encoding was observed, each with whether the
+/// encoding was part of `encoded`.
+fn dispatch_observing_encodings(
+	call: RuntimeCall,
+	encoded: &frame_support::encoded_call::EncodedCall,
+) -> Vec<(u8, bool)> {
+	example::OBSERVED_ENCODINGS.with(|observed| observed.borrow_mut().clear());
+	frame_support::encoded_call::with_pending(Some(encoded), || {
+		call.get_dispatch_info();
+		assert_ok!(call.dispatch(RuntimeOrigin::signed(1)));
+	});
+
+	let bytes = encoded.bytes().as_ptr_range();
+	let bytes = bytes.start as usize..bytes.end as usize;
+	example::OBSERVED_ENCODINGS.with(|observed| {
+		observed
+			.borrow()
+			.iter()
+			.map(|(address, encoded)| {
+				let RuntimeCall::System(SystemCall::remark { remark }) =
+					RuntimeCall::decode(&mut &encoded[..]).unwrap()
+				else {
+					panic!("Only remarks are observed")
+				};
+				let end = address + encoded.len();
+				(remark.len() as u8, bytes.contains(address) && end <= bytes.end)
+			})
+			.collect()
+	})
+}
+
+#[test]
+fn calls_nested_in_batches_get_their_encoding_from_the_extrinsic() {
+	new_test_ext().execute_with(|| {
+		let call = call_nesting_observed_calls();
+		let (decoded, encoded) =
+			frame_support::encoded_call::EncodedCall::decode::<RuntimeCall>(&call.encode())
+				.unwrap();
+		assert_eq!(decoded, call);
+
+		assert_eq!(
+			dispatch_observing_encodings(decoded, &encoded),
+			(1..=7).map(|id| (id, true)).collect::<Vec<_>>(),
+		);
+	});
+}
+
+#[test]
+fn calls_nested_in_batches_are_encoded_without_recorded_calls() {
+	new_test_ext().execute_with(|| {
+		let call = call_nesting_observed_calls();
+		let encoded = frame_support::encoded_call::EncodedCall::without_boundaries(call.encode());
+
+		assert_eq!(
+			dispatch_observing_encodings(call, &encoded),
+			(1..=7).map(|id| (id, false)).collect::<Vec<_>>(),
+		);
+	});
+}
+
+#[test]
+fn calls_nested_in_batches_get_their_encoding_from_a_decoded_extrinsic() {
+	new_test_ext().execute_with(|| {
+		let call = call_nesting_observed_calls();
+		let extrinsic = <Block as sp_runtime::traits::Block>::Extrinsic::new_bare(call.clone());
+		let decoded =
+			<Block as sp_runtime::traits::Block>::Extrinsic::decode(&mut &extrinsic.encode()[..])
+				.unwrap();
+		assert_eq!(decoded.function, call);
+		let encoded = decoded.encoded_call.expect("Kept by decoding");
+		assert_eq!(encoded.bytes(), &call.encode()[..]);
+
+		assert_eq!(
+			dispatch_observing_encodings(decoded.function, &encoded),
+			(1..=7).map(|id| (id, true)).collect::<Vec<_>>(),
+		);
+	});
+}
+
+#[test]
+fn runtime_call_decoding_fails_like_the_derived_one() {
+	use codec::DecodeLimit;
+
+	assert!(RuntimeCall::decode(&mut &[][..]).is_err());
+	// The index of no pallet.
+	assert_eq!(
+		RuntimeCall::decode(&mut &[255][..]).unwrap_err().to_string(),
+		"Could not decode `RuntimeCall`, variant doesn't exist",
+	);
+	// The index of no call of the pallet.
+	let mut encoded = call_remark(1).encode();
+	encoded[1] = 255;
+	assert!(RuntimeCall::decode(&mut &encoded[..]).is_err());
+
+	// The depth limit counts nested calls as in the derived implementation.
+	let nested = RuntimeCall::Utility(UtilityCall::batch {
+		calls: vec![RuntimeCall::Utility(UtilityCall::batch { calls: vec![call_remark(1)] })],
+	});
+	let encoded = nested.encode();
+	let depth = (1..16)
+		.find(|depth| RuntimeCall::decode_with_depth_limit(*depth, &mut &encoded[..]).is_ok())
+		.expect("Decodes with some depth limit");
+	assert_eq!(depth, 2);
+	assert_eq!(RuntimeCall::decode_with_depth_limit(depth, &mut &encoded[..]), Ok(nested));
 }
 
 fn utility_events() -> Vec<Event> {

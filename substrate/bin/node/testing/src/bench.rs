@@ -299,6 +299,7 @@ impl<'a> Iterator for BlockContentIterator<'a> {
 
 		let signed = self.keyring.sign(
 			CheckedExtrinsic {
+				encoded_call: None,
 				format: ExtrinsicFormat::Signed(
 					sender,
 					tx_ext(0, kitchensink_runtime::ExistentialDeposit::get() + 1),
