@@ -965,6 +965,8 @@ pub mod pallet {
 		NothingAuthorized,
 		/// The submitted code is not authorized.
 		Unauthorized,
+		/// The maximum depth of nested dispatches is reached.
+		DispatchDepthExceeded,
 	}
 
 	/// Exposed trait-generic origin type.

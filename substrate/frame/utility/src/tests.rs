@@ -23,11 +23,14 @@ use super::*;
 
 use crate as utility;
 use frame_support::{
-	assert_err_ignore_postinfo, assert_noop, assert_ok, derive_impl,
+	assert_err_ignore_postinfo, assert_noop, assert_ok,
+	decode_depth::decode_all_with_depth_limit,
+	derive_impl,
 	dispatch::{DispatchErrorWithPostInfo, Pays},
 	parameter_types, storage,
 	traits::{ConstU64, Contains},
 	weights::Weight,
+	MAX_EXTRINSIC_DEPTH,
 };
 use frame_system::EnsureRoot;
 use pallet_collective::{EnsureProportionAtLeast, Instance1};
@@ -585,6 +588,45 @@ fn batch_all_works() {
 		),);
 		assert_eq!(Balances::free_balance(1), 0);
 		assert_eq!(Balances::free_balance(2), 20);
+	});
+}
+
+/// Wraps `call` in `depth` nested `as_derivative` calls.
+fn nest_in_as_derivative(call: RuntimeCall, depth: u32) -> RuntimeCall {
+	(0..depth).fold(call, |call, _| {
+		RuntimeCall::Utility(UtilityCall::as_derivative { index: 0, call: Box::new(call) })
+	})
+}
+
+#[test]
+fn nested_dispatch_depth_is_limited() {
+	new_test_ext().execute_with(|| {
+		let remark = RuntimeCall::System(SystemCall::remark { remark: vec![] });
+
+		assert_ok!(nest_in_as_derivative(remark.clone(), MAX_EXTRINSIC_DEPTH)
+			.dispatch(RuntimeOrigin::signed(1)));
+		assert_err_ignore_postinfo!(
+			nest_in_as_derivative(remark, MAX_EXTRINSIC_DEPTH + 1)
+				.dispatch(RuntimeOrigin::signed(1)),
+			frame_system::Error::<Test>::DispatchDepthExceeded,
+		);
+	});
+}
+
+#[test]
+fn deepest_decodable_call_can_be_dispatched() {
+	new_test_ext().execute_with(|| {
+		let call = nest_in_as_derivative(
+			RuntimeCall::System(SystemCall::remark { remark: vec![] }),
+			MAX_EXTRINSIC_DEPTH,
+		);
+		let call = decode_all_with_depth_limit::<RuntimeCall>(
+			MAX_EXTRINSIC_DEPTH,
+			&mut &call.encode()[..],
+		)
+		.unwrap();
+
+		assert_ok!(call.dispatch(RuntimeOrigin::signed(1)));
 	});
 }
 
