@@ -18,7 +18,7 @@
 //! # HOP Promotion Pallet
 //!
 //! Promotes near-expiry HOP pool data to permanent chain storage via
-//! `pallet-transaction-storage`. Uses general transactions with
+//! `pallet-bulletin-transaction-storage`. Uses general transactions with
 //! `#[pallet::authorize]` — no signature, no fees, lowest priority, and no
 //! debit of the submitter's Bulletin allowance: promotion only lands in
 //! blockspace that would otherwise be unused, so charging the user

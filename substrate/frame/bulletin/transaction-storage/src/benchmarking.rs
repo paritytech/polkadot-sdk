@@ -647,7 +647,11 @@ mod tests {
 	}
 
 	/// Generates the DEFAULT_CHECK_PROOF hex for `DefaultCheckProofHelper`. Run with:
-	/// `cargo test -p pallet-transaction-storage -- --nocapture --ignored gen_default_check_proof`
+	///
+	/// ```text
+	/// cargo test -p pallet-bulletin-transaction-storage --features runtime-benchmarks -- \
+	///     --nocapture --ignored gen_default_check_proof
+	/// ```
 	#[test]
 	#[ignore]
 	fn gen_default_check_proof() {
@@ -667,7 +671,8 @@ mod tests {
 		assert_eq!(
 			stored, expected,
 			"DEFAULT_CHECK_PROOF is stale — regenerate with: \
-			 cargo test -p pallet-transaction-storage -- --nocapture --ignored gen_default_check_proof"
+			 cargo test -p pallet-bulletin-transaction-storage --features runtime-benchmarks -- \
+			 --nocapture --ignored gen_default_check_proof"
 		);
 	}
 }
