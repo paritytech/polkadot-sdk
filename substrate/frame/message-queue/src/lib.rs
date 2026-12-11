@@ -1574,17 +1574,9 @@ impl<T: Config> Pallet<T> {
 					Ok(_) => TransactionOutcome::Commit(Ok(res)),
 					Err(_) => TransactionOutcome::Rollback(Ok(res)),
 				}
-			});
-
-		let transaction = match transaction {
-			Ok(result) => result,
-			_ => {
-				defensive!(
-					"Error occurred processing message, storage changes will be rolled back"
-				);
-				return MessageExecutionStatus::Unprocessable { permanent: true };
-			},
-		};
+			})
+			// The closure never returns an error, so this is the transactional layer limit.
+			.unwrap_or_else(|_: DispatchError| Err(StackLimitReached));
 
 		match transaction {
 			Err(Overweight(w)) if w.any_gt(overweight_limit) => {
