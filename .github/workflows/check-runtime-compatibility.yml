@@ -37,6 +37,7 @@ jobs:
             westend,
             asset-hub-westend,
             bridge-hub-westend,
+            bulletin-westend,
             collectives-westend,
             coretime-westend,
             people-westend,
@@ -54,6 +55,10 @@ jobs:
             package: bridge-hub-westend-runtime
             wasm: bridge_hub_westend_runtime.compact.compressed.wasm
             uri: "wss://westend-bridge-hub-rpc.polkadot.io:443"
+          - network: bulletin-westend
+            package: bulletin-westend-runtime
+            wasm: bulletin_westend_runtime.compact.compressed.wasm
+            uri: "wss://westend-bulletin-rpc.polkadot.io:443"
           - network: collectives-westend
             package: collectives-westend-runtime
             wasm: collectives_westend_runtime.compact.compressed.wasm
