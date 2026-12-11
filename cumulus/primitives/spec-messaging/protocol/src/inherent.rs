@@ -109,10 +109,12 @@ fn mem_size_of_btree<T>(len: u32) -> usize {
 	}
 	let leaf_node_size = size_of::<(usize, u16, u16, [T; CAPACITY])>();
 	let internal_node_size = leaf_node_size + size_of::<[usize; 2 * B]>();
-	let num_nodes = (len as usize).saturating_div((CAPACITY + MIN_LEN_AFTER_SPLIT) * 2 / 3);
-	if num_nodes == 0 {
+	if len as usize <= CAPACITY {
 		return leaf_node_size;
 	}
+	let num_nodes = (len as usize)
+		.div_ceil((CAPACITY + MIN_LEN_AFTER_SPLIT) * 2 / 3)
+		.saturating_add(1);
 	num_nodes.saturating_mul(internal_node_size)
 }
 
