@@ -172,6 +172,14 @@ impl Config for MockRuntime {
 	type BenchmarkHelper = AssetRewardsBenchmarkHelper;
 }
 
+/// Runs `test` and checks the pallet's invariants afterwards.
+pub(crate) fn build_and_execute(test: impl FnOnce()) {
+	new_test_ext().execute_with(|| {
+		test();
+		StakingRewards::do_try_state().unwrap();
+	});
+}
+
 pub(crate) fn new_test_ext() -> sp_io::TestExternalities {
 	let mut t = frame_system::GenesisConfig::<MockRuntime>::default().build_storage().unwrap();
 
