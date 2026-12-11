@@ -132,12 +132,34 @@ struct ValidatorGroup {
 	/// Bits indicating which validators have already seen the announcement
 	/// per core. Always the same length as `validators`.
 	segment_advertised_to: BitVec,
+
+	/// Peers we advertised to; kept across disconnects so in-flight fetches are still served.
+	advertised_peers: HashSet<PeerId>,
 }
 
 impl ValidatorGroup {
 	/// Create a group for `validators`, with nothing advertised yet.
 	fn new(validators: Vec<AuthorityDiscoveryId>) -> Self {
-		Self { segment_advertised_to: bitvec![0; validators.len()], validators }
+		Self {
+			segment_advertised_to: bitvec![0; validators.len()],
+			validators,
+			advertised_peers: HashSet::new(),
+		}
+	}
+
+	/// Index in this group of the validator behind `peer`, if any.
+	///
+	/// One peer id may correspond to different discovery ids across sessions; a non-empty
+	/// intersection is sufficient to assume the peer belongs to this group.
+	fn validator_index(
+		&self,
+		peer_ids: &HashMap<PeerId, HashSet<AuthorityDiscoveryId>>,
+		peer: &PeerId,
+	) -> Option<usize> {
+		peer_ids
+			.get(peer)?
+			.iter()
+			.find_map(|id| self.validators.iter().position(|v| v == id))
 	}
 
 	/// Returns `true` if we should advertise the segment to the given peer.
@@ -146,28 +168,22 @@ impl ValidatorGroup {
 		peer_ids: &HashMap<PeerId, HashSet<AuthorityDiscoveryId>>,
 		peer: &PeerId,
 	) -> ShouldAdvertiseTo {
-		let authority_ids = match peer_ids.get(peer) {
-			Some(authority_ids) => authority_ids,
-			None => return ShouldAdvertiseTo::NotAuthority,
-		};
-
-		for id in authority_ids {
-			// One peer id may correspond to different discovery ids across sessions,
-			// having a non-empty intersection is sufficient to assume that this peer
-			// belongs to this particular validator group.
-			let validator_index = match self.validators.iter().position(|v| v == id) {
-				Some(idx) => idx,
-				None => continue,
-			};
-			// Either the segment is unseen by this validator group
-			// or the corresponding bit is not set.
-			if !self.segment_advertised_to.get(validator_index).map(|b| *b).unwrap_or(false) {
-				return ShouldAdvertiseTo::Yes;
-			} else {
-				return ShouldAdvertiseTo::AlreadyAdvertised;
-			}
+		match self.validator_index(peer_ids, peer) {
+			None => ShouldAdvertiseTo::NotAuthority,
+			Some(idx) if self.segment_advertised_to.get(idx).is_some_and(|b| *b) => {
+				ShouldAdvertiseTo::AlreadyAdvertised
+			},
+			Some(_) => ShouldAdvertiseTo::Yes,
 		}
-		ShouldAdvertiseTo::NotAuthority
+	}
+
+	/// Whether `peer` may fetch our collations: it is in the group or we advertised to it.
+	fn may_fetch(
+		&self,
+		peer_ids: &HashMap<PeerId, HashSet<AuthorityDiscoveryId>>,
+		peer: &PeerId,
+	) -> bool {
+		self.advertised_peers.contains(peer) || self.validator_index(peer_ids, peer).is_some()
 	}
 
 	/// Should be called after we advertised our segment to the given `peer` to keep track of it.
@@ -176,6 +192,7 @@ impl ValidatorGroup {
 		peer_ids: &HashMap<PeerId, HashSet<AuthorityDiscoveryId>>,
 		peer: &PeerId,
 	) {
+		self.advertised_peers.insert(*peer);
 		if let Some(authority_ids) = peer_ids.get(peer) {
 			for id in authority_ids {
 				let validator_index = match self.validators.iter().position(|v| v == id) {
@@ -332,18 +349,43 @@ impl PerSchedulingParent {
 		}
 	}
 
-	fn collation_for_request_mut(
+	/// The requested collation, if the requester may fetch it (see [`ValidatorGroup::may_fetch`]).
+	/// Request keys are public, so outsiders must not occupy the serial send slot.
+	fn collation_for_backer_mut(
 		&mut self,
 		req: &VersionedCollationRequest,
+		peer_ids: &HashMap<PeerId, HashSet<AuthorityDiscoveryId>>,
 	) -> Option<&mut CollationData> {
-		match req {
+		let peer_id = req.peer_id();
+		let scheduling_parent = req.scheduling_parent();
+		let output_head = match req {
 			VersionedCollationRequest::V2(req) => {
-				self.collation_by_hash_mut(&req.payload.candidate_hash)
+				self.by_candidate_hash.get(&req.payload.candidate_hash).copied()
 			},
-			VersionedCollationRequest::V3(req) => {
-				self.collations.get_mut(&req.payload.output_head_data_hash)
-			},
+			VersionedCollationRequest::V3(req) => Some(req.payload.output_head_data_hash),
+		};
+		let Some(collation) = output_head.and_then(|head| self.collations.get_mut(&head)) else {
+			gum::warn!(
+				target: LOG_TARGET,
+				%scheduling_parent,
+				"received a `RequestCollation` for a relay parent we don't have collation stored.",
+			);
+			return None;
+		};
+		let may_fetch = self
+			.validator_group
+			.get(&collation.core_index)
+			.is_some_and(|group| group.may_fetch(peer_ids, &peer_id));
+		if !may_fetch {
+			gum::debug!(
+				target: LOG_TARGET,
+				?peer_id,
+				%scheduling_parent,
+				"Dropping collation request from a peer outside the backing group",
+			);
+			return None;
 		}
+		Some(collation)
 	}
 }
 
@@ -1321,25 +1363,18 @@ async fn handle_incoming_request<Context>(
 					},
 				};
 
-			let collation_with_core = per_scheduling_parent.collation_for_request_mut(&req);
-			let (receipt, pov, parent_head_data) =
-				if let Some(collation_with_core) = collation_with_core {
-					let collation = collation_with_core.collation_mut();
-					collation.status.advance_to_requested();
-					(
-						collation.receipt.clone(),
-						collation.pov.clone(),
-						collation.parent_head_data.clone(),
-					)
-				} else {
-					gum::warn!(
-						target: LOG_TARGET,
-						scheduling_parent = %scheduling_parent,
-						"received a `RequestCollation` for a relay parent we don't have collation stored.",
-					);
-
-					return Ok(());
-				};
+			let Some(collation_with_core) =
+				per_scheduling_parent.collation_for_backer_mut(&req, &state.peer_ids)
+			else {
+				return Ok(());
+			};
+			let collation = collation_with_core.collation_mut();
+			collation.status.advance_to_requested();
+			let (receipt, pov, parent_head_data) = (
+				collation.receipt.clone(),
+				collation.pov.clone(),
+				collation.parent_head_data.clone(),
+			);
 
 			state.metrics.on_collation_sent_requested();
 
