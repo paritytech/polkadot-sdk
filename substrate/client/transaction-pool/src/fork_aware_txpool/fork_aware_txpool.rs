@@ -1092,8 +1092,7 @@ where
 			.collect::<Vec<_>>();
 
 		let removed_by_views = removed.iter().copied().collect::<HashSet<_>>();
-		let removed_hashes =
-			removed.iter().copied().chain(explicitly_removed).collect::<Vec<_>>();
+		let removed_hashes = removed.iter().copied().chain(explicitly_removed).collect::<Vec<_>>();
 		let removed_from_mempool = self.mempool.remove_transactions(&removed_hashes).await;
 		removed.extend(
 			removed_from_mempool.into_iter().filter(|hash| !removed_by_views.contains(hash)),

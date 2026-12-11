@@ -936,8 +936,8 @@ where
 	/// The root transaction is banned with the given `ban_reason`:
 	/// - [`BanReason::Removed`]: in every view. The transaction was removed on request, so it must
 	///   stay out on all forks.
-	/// - any other reason: only in views that hold or already ban the transaction. Such a ban
-	///   comes from one fork and may be wrong on another.
+	/// - any other reason: only in views that hold or already ban the transaction. Such a ban comes
+	///   from one fork and may be wrong on another.
 	///
 	/// Function will also schedule view pre-insertion actions to ensure that transactions will be
 	/// removed from newly created view.
