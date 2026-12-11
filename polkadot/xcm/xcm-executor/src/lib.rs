@@ -25,7 +25,7 @@ use core::{fmt::Debug, marker::PhantomData};
 use frame_support::{
 	dispatch::GetDispatchInfo,
 	ensure,
-	traits::{Contains, ContainsPair, Defensive, Get, PalletsInfoAccess},
+	traits::{Contains, ContainsPair, Get, PalletsInfoAccess},
 };
 use sp_core::defer;
 use sp_io::hashing::blake2_128;
@@ -404,29 +404,34 @@ impl<Config: config::Config> XcmExecutor<Config> {
 	/// This includes refunding surplus weight, trapping extra holding funds, and returning any
 	/// errors during execution.
 	pub fn post_process(mut self, xcm_weight: Weight) -> Outcome {
-		// We silently drop any error from our attempt to refund the surplus as it's a charitable
-		// thing so best-effort is all we will do.
-		let _ = self.refund_surplus();
+		// Refund the surplus the message. The work done here is paid for by the `BuyExecution` or
+		// `PayFees` of the message, whose weights include it.
+		self.refund_surplus();
 		drop(self.trader);
 
 		let mut weight_used = xcm_weight.saturating_sub(self.total_surplus);
+		let claimer = self
+			.asset_claimer
+			.as_ref()
+			.or(self.context.origin.as_ref())
+			.unwrap_or(&self.original_origin);
 
-		if !self.holding.is_empty() {
+		// `fees` may still have assets that could not fit into holding. Trap everything in both
+		// `fees` and holding.
+		for assets in [self.holding, self.fees] {
+			if assets.is_empty() {
+				continue;
+			}
 			tracing::trace!(
 				target: "xcm::post_process",
-				holding_register = ?self.holding,
+				?assets,
 				context = ?self.context,
 				original_origin = ?self.original_origin,
-				"Trapping assets in holding register",
+				"Trapping leftover assets",
 			);
-			let claimer = self
-				.asset_claimer
-				.as_ref()
-				.or(self.context.origin.as_ref())
-				.unwrap_or(&self.original_origin);
-			let trap_weight = Config::AssetTrap::drop_assets(claimer, self.holding, &self.context);
+			let trap_weight = Config::AssetTrap::drop_assets(claimer, assets, &self.context);
 			weight_used.saturating_accrue(trap_weight);
-		};
+		}
 
 		match self.error {
 			None => Outcome::Complete { used: weight_used },
@@ -549,50 +554,41 @@ impl<Config: config::Config> XcmExecutor<Config> {
 		Ok(())
 	}
 
-	/// Refund any unused weight.
-	fn refund_surplus(&mut self) -> Result<(), XcmError> {
-		let current_surplus = self.total_surplus.saturating_sub(self.total_refunded);
+	/// The number of assets in `fees` that holding does not have yet.
+	fn fees_new_to_holding(&self) -> usize {
+		let new_fungibles =
+			self.fees.fungible.keys().filter(|id| !self.holding.fungible.contains_key(*id));
+		new_fungibles.count() + self.fees.non_fungible.len()
+	}
+
+	/// Refund any unused weight into holding and move any leftover `fees` there too.
+	///
+	/// This never fails. When holding has no free slot, the trader is not asked and keeps the
+	/// refund, and leftover `fees` that holding has no room for stay in `fees`, to be trapped on
+	/// their own at the end of the message. The refund asset is only known once the trader is
+	/// asked, so the refund is skipped even if holding already has that asset.
+	///
+	/// That is a deliberate trade-off. Holding only gets that full when a message fills it on
+	/// purpose, so honest users never get here and the sender is the only one who loses out. A
+	/// single code path is worth more than being exhaustively fair to such a message: failing the
+	/// instruction, handing the refund back to the trader, or keeping it in another register
+	/// would each need handling of their own.
+	fn refund_surplus(&mut self) {
+		let refundable = self.total_surplus.saturating_sub(self.total_refunded);
 		tracing::trace!(
 			target: "xcm::refund_surplus",
 			total_surplus = ?self.total_surplus,
 			total_refunded = ?self.total_refunded,
-			?current_surplus,
+			?refundable,
 			"Refunding surplus",
 		);
-		if current_surplus.any_gt(Weight::zero()) {
-			if let Some(refund) = self.trader.refund_weight(current_surplus, &self.context) {
-				// Check if adding the refund would overflow holding. This can happen if the
-				// refund asset is not already in holding and holding is at max capacity.
-				if refund
-					.fungible
-					.first_key_value()
-					.map(|(id, _)| {
-						!self.holding.fungible.contains_key(id) &&
-							self.ensure_can_subsume_assets(1).is_err()
-					})
-					.unwrap_or(false)
-				{
-					// Can't add refund to holding - undo by buying back the weight.
-					// This returns the refund credit to the trader where it will be
-					// handled by OnUnbalanced when the trader is dropped.
-					let _ = self
-						.trader
-						.buy_weight(current_surplus, refund, &self.context)
-						.defensive_proof(
-							"refund_weight returned an asset capable of buying weight; qed",
-						);
-					tracing::error!(
-						target: "xcm::refund_surplus",
-						"error: HoldingWouldOverflow",
-					);
-					return Err(XcmError::HoldingWouldOverflow);
-				}
-				self.total_refunded.saturating_accrue(current_surplus);
+		if refundable.any_gt(Weight::zero()) && self.ensure_can_subsume_assets(1).is_ok() {
+			if let Some(refund) = self.trader.refund_weight(refundable, &self.context) {
+				self.total_refunded.saturating_accrue(refundable);
 				self.holding.subsume_assets(refund);
 			}
 		}
-		// If there are any leftover `fees`, merge them with `holding`.
-		if !self.fees.is_empty() {
+		if self.ensure_can_subsume_assets(self.fees_new_to_holding()).is_ok() {
 			let leftover_fees = self.fees.saturating_take(Wild(All));
 			tracing::trace!(
 				target: "xcm::refund_surplus",
@@ -604,7 +600,6 @@ impl<Config: config::Config> XcmExecutor<Config> {
 			target: "xcm::refund_surplus",
 			total_refunded = ?self.total_refunded,
 		);
-		Ok(())
 	}
 
 	/// Takes `fees` from holding or fees registers.
@@ -1553,7 +1548,10 @@ impl<Config: config::Config> XcmExecutor<Config> {
 					},
 				)
 			},
-			RefundSurplus => self.refund_surplus(),
+			RefundSurplus => {
+				self.refund_surplus();
+				Ok(())
+			},
 			SetErrorHandler(mut handler) => {
 				let handler_weight = Config::Weigher::weight(&mut handler, Weight::MAX)
 					.map_err(|error| {
