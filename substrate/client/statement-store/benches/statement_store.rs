@@ -429,7 +429,7 @@ fn bench_submit_batch(c: &mut Criterion) {
 							});
 						}
 					});
-					
+
 					(store, temp)
 				},
 				criterion::BatchSize::LargeInput,

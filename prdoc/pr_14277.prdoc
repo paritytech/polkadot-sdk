@@ -1,0 +1,17 @@
+title: 'statement-store: batch network statement admissions'
+doc:
+- audience: Node Dev
+  description: |-
+    Network submission workers now submit queued statements in batches through the new
+    `StatementStore::submit_batch`. The store admits a batch under one lock acquisition and one
+    database commit, which roughly triples sustained write throughput.
+
+    `submit_duration_seconds` now times single submissions only. Network batches are timed by
+    the new `submit_batch_duration_seconds` and sized by `submit_batch_size`.
+crates:
+- name: sp-statement-store
+  bump: minor
+- name: sc-statement-store
+  bump: patch
+- name: sc-network-statement
+  bump: minor

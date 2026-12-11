@@ -2848,7 +2848,7 @@ impl Store {
 		let track = RetentionTrack::from(mask);
 
 		let hash = statement.hash();
-	
+
 		if statement.is_expired(self.timestamp()) {
 			log::debug!(
 				target: LOG_TARGET,
@@ -4581,7 +4581,6 @@ mod tests {
 		let statement1 = statement(1, 1, None, 0);
 		assert_eq!(store.submit(statement1, StatementSource::Network), SubmitResult::New);
 	}
-
 
 	fn mixed_batch() -> Vec<Statement> {
 		let duplicate = statement(7, 1, None, 10);
