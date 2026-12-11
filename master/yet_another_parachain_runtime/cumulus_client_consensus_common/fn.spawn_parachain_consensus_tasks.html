@@ -168,6 +168,9 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 headers</li>
 <li>The main parachain consensus task that handles finalization and best block updates</li>
 </ol>
+<p>This is specific to a relay chain: both tasks follow the parachain heads found in
+the state of <code>relay_chain</code>. To follow heads from another source, call
+<a href="fn.run_parachain_consensus.html" title="fn yet_another_parachain_runtime::cumulus_client_consensus_common::run_parachain_consensus"><code>run_parachain_consensus</code></a> directly with your own streams.</p>
 </div></details></section></div></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 
