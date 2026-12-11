@@ -74,7 +74,7 @@
 //! The logic for issuing and tracking pending catch up requests is implemented
 //! in the `GossipValidator`. Catch up requests are issued when we see a
 //! neighbor packet from a peer at a round `CATCH_UP_THRESHOLD` higher than at
-//! we are. They are sent to up to `MAX_OPEN_CATCH_UP_REQUESTS` random peers that
+//! we are. They are sent to up to `MAX_OPEN_CATCH_UP_REQUESTS` random peers that are
 //! far ahead, so that a peer announcing rounds it can't help us catch up to doesn't
 //! keep us behind.
 //!
