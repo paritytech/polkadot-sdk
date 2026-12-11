@@ -61,14 +61,13 @@ impl ConsumedStreams {
 	}
 }
 
-/// Lossy consumption item (register read): carries the stream's frontier just before its
-/// first payload, standing in for the frontier a lossy consumer does not store.
+/// A register head and the stream frontier immediately before it.
 ///
 /// Trust-free: a false `frontier` yields an endpoint no lift can bind.
 #[derive(Clone, Encode, Decode, DecodeWithMemTracking, PartialEq, Eq, Debug, TypeInfo, Default)]
 pub struct LossyRead {
 	pub frontier: MmrFrontier,
-	pub payloads: Vec<Payload>,
+	pub payload: Payload,
 }
 
 /// The messaging inherent: this block's consumption, keyed by the typed consumer-side IDs.
@@ -183,7 +182,7 @@ mod tests {
 			channels: BTreeMap::from([(in_id, alloc::vec![alloc::vec![1, 2, 3]])]),
 			registers: BTreeMap::from([(
 				out_id,
-				LossyRead { frontier: MmrFrontier::new(), payloads: alloc::vec![alloc::vec![4]] },
+				LossyRead { frontier: MmrFrontier::new(), payload: alloc::vec![4] },
 			)]),
 		}
 	}
@@ -341,9 +340,8 @@ mod tests {
 	#[test]
 	fn inherent_frozen_layout() {
 		let empty_frontier = [0u8, 0, 0, 0, 0, 0, 0, 0, 0x00]; // leaf count 0, no peaks
-		let read =
-			LossyRead { frontier: MmrFrontier::new(), payloads: alloc::vec![alloc::vec![4]] };
-		let read_bytes = [&empty_frontier[..], &[0x04, 0x04, 0x04]].concat();
+		let read = LossyRead { frontier: MmrFrontier::new(), payload: alloc::vec![4] };
+		let read_bytes = [&empty_frontier[..], &[0x04, 0x04]].concat();
 		assert_eq!(read.encode(), read_bytes);
 
 		let data = sample_inherent();
@@ -353,7 +351,7 @@ mod tests {
 			// registers: 1 entry, `OutChannelId { 2000, 0, 0 }`, then the read
 			&[0x04, 0xD0, 0x07, 0, 0, 0x00, 0x00, 0x00],
 			&empty_frontier,
-			&[0x04, 0x04, 0x04],
+			&[0x04, 0x04],
 		]
 		.concat();
 		assert_eq!(data.encode(), expected);
