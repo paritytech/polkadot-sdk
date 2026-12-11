@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796936325844,
+  "lastUpdate": 1796948852137,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "mail@skunert.dev",
-            "name": "Sebastian Kunert",
-            "username": "skunert"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "8ae2e6a47aef16e392b4a951b7165c87d9f1e75b",
-          "message": "Bump litep2p to 0.14.2 (#12358)\n\nBump litep2p to get latest [bitswap\nfixes](https://github.com/paritytech/litep2p/releases/tag/v0.14.2).",
-          "timestamp": "2026-06-12T19:51:10Z",
-          "tree_id": "b0a894727df7f6b92ddafe6ddc6fa4a932f2cb64",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/8ae2e6a47aef16e392b4a951b7165c87d9f1e75b"
-        },
-        "date": 1781301021874,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.12800000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.083432343616,
-            "unit": "seconds"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03858682509199999,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.08351699577999992,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "luka.ciric2106@gmail.com",
+            "name": "Luka Ciric",
+            "username": "cirko33"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "acd51a168ce48052d4526b3475f9041f1cc64244",
+          "message": "Registrar: relayed para requests (#13807)\n\n## What's added\n\n- `relay(ParaRequest)` on `pallet-registrar-relay`: a para with no\nchannel to the registrar parachain sends its requests through the relay\nchain (add or remove lock, deregister, schedule code upgrade, set\ncurrent head). The request is sent on at once as\n`MessageToParaV1::Relayed`, under the para id of the caller's origin. A\nsend the transport refuses fails the call with `SendFailed`.\n- `RelayCallOrigin` picks the paras that may call `relay`:\n`EnsureParachain` for any, `NeverEnsureOrigin` to keep it closed until\nthe migration.\n- `pallet-registrar-para` runs the request as `Origin::RelayedPara` and\nreports `RelayedRequest { para_id, request, result }`. `request` is a\n`RelayedRequestSummary`, with a head reported as its hash.\n- `receive` of a relayed request is weighed as `receive_relayed(h)` plus\nthe call it runs.\n\n## Decisions\n\n- Typed `ParaRequest` over relaying call bytes or `DescendOrigin`: exact\nweights, no reliance on the parachain's barrier.\n- The relay chain checks the origin and the head size. The registrar\nparachain decides the rest.\n- No rate limit in the pallet: the `AllowUnpaidTransact` barrier from\n#13902 already caps unpaid messages per para, so the pallet keeps no\ncounter of its own. The integration tests run `relay` behind that\nbarrier.\n- A failed request is `Ok` plus the event, since the call already rolled\nback.\n- `MaxEncodedLen` dropped from `MessageToPara`: head bytes are\nunbounded.\n\n---------\n\nCo-authored-by: Ankan <10196091+Ank4n@users.noreply.github.com>",
+          "timestamp": "2026-12-10T22:41:43Z",
+          "tree_id": "943562e3dc660b159c3b1144cf63259a74b97fe6",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/acd51a168ce48052d4526b3475f9041f1cc64244"
+        },
+        "date": 1796948810701,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 128.136,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08299113284999994,
+            "unit": "seconds"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.04061766206400001,
             "unit": "seconds"
           }
         ]
