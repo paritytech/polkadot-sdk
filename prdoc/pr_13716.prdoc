@@ -97,5 +97,3 @@ crates:
     bump: patch
   - name: xcm-simulator-example
     bump: patch
-  - name: pallet-contracts-mock-network
-    bump: patch
