@@ -1,0 +1,12 @@
+title: "approval-distribution: note approvals in all overlapping assignments"
+
+doc:
+  - audience: Node Dev
+    description: |
+      A validator can have several assignments claiming the same candidate, but only the first
+      one was linked to that candidate. Approvals are now recorded in all covering assignments
+      and use their combined routing.
+
+crates:
+  - name: polkadot-approval-distribution
+    bump: patch
