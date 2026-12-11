@@ -15,6 +15,7 @@
 
 //! Test modules for Bulletin Westend XCM integration tests.
 
+pub mod authorization;
 pub mod teleports;
 pub mod transact;
 pub mod validator_collators;

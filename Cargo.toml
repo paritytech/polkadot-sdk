@@ -97,6 +97,7 @@ members = [
 	"cumulus/parachains/integration-tests/emulated/chains/parachains/assets/asset-hub-westend",
 	"cumulus/parachains/integration-tests/emulated/chains/parachains/bridges/bridge-hub-rococo",
 	"cumulus/parachains/integration-tests/emulated/chains/parachains/bridges/bridge-hub-westend",
+	"cumulus/parachains/integration-tests/emulated/chains/parachains/bulletin/bulletin-westend",
 	"cumulus/parachains/integration-tests/emulated/chains/parachains/collectives/collectives-westend",
 	"cumulus/parachains/integration-tests/emulated/chains/parachains/coretime/coretime-westend",
 	"cumulus/parachains/integration-tests/emulated/chains/parachains/people/people-westend",
@@ -760,6 +761,7 @@ bs58 = { version = "0.5.1", default-features = false }
 build-helper = { version = "0.1.1" }
 bulletin-pallets-common = { path = "substrate/frame/bulletin/common", default-features = false }
 bulletin-transaction-storage-primitives = { path = "substrate/frame/bulletin/transaction-storage/primitives", default-features = false }
+bulletin-westend-emulated-chain = { path = "cumulus/parachains/integration-tests/emulated/chains/parachains/bulletin/bulletin-westend" }
 bulletin-westend-runtime = { path = "cumulus/parachains/runtimes/bulletin/bulletin-westend" }
 byte-slice-cast = { version = "1.2.1", default-features = false }
 byteorder = { version = "1.3.2", default-features = false }

@@ -76,6 +76,4 @@
 /substrate/primitives/npos-elections/ @paritytech/staking-core @paritytech/docs-audit
 
 # Bulletin
-/substrate/frame/bulletin/ @paritytech/frame-coders @paritytech/xcm
-/cumulus/parachains/runtimes/bulletin/ @paritytech/xcm
-/cumulus/parachains/integration-tests/emulated/tests/bulletin/ @paritytech/xcm
+/substrate/frame/bulletin/ @paritytech/xcm

@@ -15,8 +15,6 @@
 
 //! Wiring of `pallet-validator-collators` with Asset Hub Westend.
 
-use crate::{BulletinWestend, WestendMockNet};
-use asset_hub_westend_emulated_chain::{genesis::PARA_ID as ASSET_HUB_PARA_ID, AssetHubWestend};
 use codec::{Decode, Encode};
 use cumulus_primitives_core::AggregateMessageOrigin;
 use emulated_integration_tests_common::{collators, xcm_emulator::pallet_aura};
@@ -34,6 +32,11 @@ use sp_keystore::{testing::MemoryKeystore, KeystoreExt};
 use sp_runtime::AccountId32;
 use sp_staking::ServiceKind;
 use std::collections::BTreeSet;
+use westend_system_emulated_network::{
+	asset_hub_westend_emulated_chain::{genesis::PARA_ID as ASSET_HUB_PARA_ID, AssetHubWestend},
+	bulletin_westend_emulated_chain::BulletinWestend,
+	WestendMockNet,
+};
 use xcm_emulator::{assert_expected_events, Chain, Network, Parachain, TestExt};
 
 type AssetHubWestendNet = AssetHubWestend<WestendMockNet>;

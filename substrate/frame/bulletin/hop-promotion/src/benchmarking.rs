@@ -20,19 +20,14 @@
 use super::{signing_payload, signing_payload_v2, Call, Config, Pallet};
 use alloc::{vec, vec::Vec};
 use codec::Encode;
-use frame::benchmarking::prelude::*;
-use frame_support::traits::Authorize;
+use frame::{
+	benchmarking::prelude::*,
+	deps::{
+		sp_io::crypto::{sr25519_generate, sr25519_sign},
+		sp_runtime::{MultiSignature, MultiSigner},
+	},
+};
 use pallet_bulletin_transaction_storage::Config as TxStorageConfig;
-use sp_core::H256;
-use sp_io::{
-	crypto::{sr25519_generate, sr25519_sign},
-	hashing::blake2_256,
-};
-use sp_runtime::{
-	traits::{IdentifyAccount, Zero},
-	transaction_validity::TransactionSource,
-	MultiSignature, MultiSigner,
-};
 
 #[benchmarks(where T: Send + Sync)]
 mod benchmarks {

@@ -19,13 +19,14 @@
 //! (`ConcreteAssetFromSystem`), so it trusts Asset Hub. Asset Hub Westend trusts sibling parachains
 //! with an id below 2000 the same way, which covers Bulletin Westend (para 1010).
 
-use crate::{
-	AssetHubWestendParaReceiver, AssetHubWestendParaSender, BulletinWestend,
-	BulletinWestendParaReceiver, BulletinWestendParaSender, WestendMockNet, BULLETIN_PARA_ID,
-};
-use asset_hub_westend_emulated_chain::{genesis::PARA_ID as ASSET_HUB_PARA_ID, AssetHubWestend};
 use frame_support::{assert_ok, traits::fungible::Inspect};
 use parachains_common::Balance;
+use westend_system_emulated_network::{
+	asset_hub_westend_emulated_chain::{genesis::PARA_ID as ASSET_HUB_PARA_ID, AssetHubWestend},
+	bulletin_westend_emulated_chain::{genesis::PARA_ID as BULLETIN_PARA_ID, BulletinWestend},
+	AssetHubWestendParaReceiver, AssetHubWestendParaSender, BulletinWestendParaReceiver,
+	BulletinWestendParaSender, WestendMockNet,
+};
 use xcm::{latest::prelude::*, VersionedXcm};
 use xcm_emulator::{Chain, Network, TestExt};
 use xcm_executor::traits::TransferType;
