@@ -17,6 +17,7 @@
 #![cfg(test)]
 
 pub(crate) mod assets_transfer;
+mod message_queue;
 
 use crate::{
 	aliasers_footprint,
@@ -1255,11 +1256,11 @@ fn claims_take_any_part_of_the_trapped_assets() {
 	});
 }
 
-/// A claim can't take more of an asset than is recorded for the claimer, even when the same
-/// asset appears in it more than once. That can happen to a claim converted from an older XCM
-/// version in which two different asset ids stand for the same current one: XCM v4's `Westend`
-/// network and its `ByGenesis(WESTEND_GENESIS_HASH)` both become v5's
-/// `ByGenesis(WESTEND_GENESIS_HASH)`, and converting `Assets` doesn't merge the results.
+/// A claim can't take more of an asset than is recorded for the claimer by naming the same asset
+/// more than once. That could happen to a claim converted from an older XCM version in which two
+/// different asset ids stand for the same current one: XCM v4's `Westend` network and its
+/// `ByGenesis(WESTEND_GENESIS_HASH)` both become v5's `ByGenesis(WESTEND_GENESIS_HASH)`.
+/// Converting such `Assets` fails, so a message carrying them is rejected before it executes.
 #[test]
 fn claims_cannot_take_more_than_recorded_through_duplicate_assets() {
 	use xcm::{latest::WESTEND_GENESIS_HASH, v4};
@@ -1291,13 +1292,11 @@ fn claims_cannot_take_more_than_recorded_through_duplicate_assets() {
 		);
 		let claim: v4::Assets = vec![(westend, 10u128).into(), (by_genesis, 9u128).into()].into();
 		assert_eq!(claim.len(), 2);
-		// ...which are the same asset in the current version.
-		let converted: Assets = claim.clone().try_into().expect("converts to the current version");
-		assert_eq!(converted.len(), 2);
-		assert!(converted.inner().iter().all(|asset| asset.id == AssetId(id.clone())));
+		// ...which are the same asset in the current version, so they don't convert to it.
+		assert!(Assets::try_from(claim.clone()).is_err());
 
-		// Claiming both through a v4 message would take 19 of the 10 recorded for Alice. It gets
-		// nothing, and nothing changes.
+		// Claiming both through a v4 message would take 19 of the 10 recorded for Alice. The
+		// message doesn't convert to the current version: it gets nothing, and nothing changes.
 		let alice_v4: v4::Location = alice.clone().try_into().expect("converts to v4");
 		let message = v4::Xcm::<RuntimeCall>(vec![
 			v4::Instruction::ClaimAsset { assets: claim, ticket: v4::Location::here() },
@@ -1312,10 +1311,7 @@ fn claims_cannot_take_more_than_recorded_through_duplicate_assets() {
 				Box::new(VersionedXcm::V4(message)),
 				BaseXcmWeight::get() * 3,
 			),
-			Error::<Test>::LocalExecutionIncompleteWithError {
-				index: 0,
-				error: XcmError::UnknownClaim.into()
-			}
+			Error::<Test>::BadVersion
 		);
 		assert_eq!(held_traps(), recorded);
 		assert_eq!(AssetsPallet::balance(id.clone(), &trap_account()), 20);
