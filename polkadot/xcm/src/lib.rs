@@ -58,7 +58,7 @@ pub const MAX_XCM_SIZE: usize = 8 * 1024 * 1024;
 ///
 /// Applies whenever a [`VersionedXcm`] is decoded and includes the nesting of the calls in
 /// `DoubleEncoded<T>` that are decoded locally.
-pub const MAX_XCM_DECODE_DEPTH: u32 = 8;
+pub const MAX_XCM_DECODE_DEPTH: u32 = 10;
 /// Maximum recursion level when executing nested XCMs.
 pub const RECURSION_LIMIT: u8 = 10;
 /// The maximal number of instructions in an XCM before decoding fails.

@@ -102,13 +102,13 @@ fn transact_nesting_is_limited_by_decode_depth() {
 	let mut block_builder = client.init_polkadot_block_builder();
 
 	// The outer XCM uses one level of `MAX_XCM_DECODE_DEPTH`, every nested one two more for its
-	// `Box` and its instructions. So 5 nested calls need 9 levels.
+	// `Box` and its instructions. So 6 nested calls need 11 levels.
 	let too_deep =
-		construct_extrinsic(&client, nested_execute(5), sp_keyring::Sr25519Keyring::Alice, 0);
+		construct_extrinsic(&client, nested_execute(6), sp_keyring::Sr25519Keyring::Alice, 0);
 	assert!(block_builder.push_polkadot_extrinsic(too_deep).is_err());
 
 	let execute =
-		construct_extrinsic(&client, nested_execute(4), sp_keyring::Sr25519Keyring::Alice, 0);
+		construct_extrinsic(&client, nested_execute(5), sp_keyring::Sr25519Keyring::Alice, 0);
 	block_builder.push_polkadot_extrinsic(execute).expect("pushes extrinsic");
 
 	let block = block_builder.build().expect("Finalizes the block").block;
@@ -119,7 +119,7 @@ fn transact_nesting_is_limited_by_decode_depth() {
 
 	client.state_at(block_hash).expect("state should exist").inspect_state(|| {
 		let events = polkadot_test_runtime::System::events();
-		// verify 4 pallet_xcm calls were successful
+		// verify 5 pallet_xcm calls were successful
 		assert_eq!(
 			polkadot_test_runtime::System::events()
 				.iter()
@@ -130,7 +130,7 @@ fn transact_nesting_is_limited_by_decode_depth() {
 					}),
 				))
 				.count(),
-			4
+			5
 		);
 		// verify transaction fees have been paid
 		assert!(events.iter().any(|r| matches!(

@@ -361,8 +361,8 @@ fn transacts_share_the_decode_depth_limit() {
 	}
 
 	// Every `Xcm` adds one level and every `TestCall::Xcm` one more for its `Box`, so this has a
-	// depth of 7.
-	let xcm = (0..3).fold(Xcm(vec![]), |xcm, _| nest_xcm_in_transact(xcm));
+	// depth of 9.
+	let xcm = (0..4).fold(Xcm(vec![]), |xcm, _| nest_xcm_in_transact(xcm));
 	assert!(decode(xcm.clone()).is_ok());
 	assert!(decode(nest_xcm_in_transact(xcm.clone())).is_err());
 

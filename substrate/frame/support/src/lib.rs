@@ -38,7 +38,7 @@ extern crate alloc;
 /// Maximum nesting level for extrinsics.
 ///
 /// Decodes nested in the extrinsic decode are charged against it, see [`decode_depth`].
-pub const MAX_EXTRINSIC_DEPTH: u32 = 128;
+pub const MAX_EXTRINSIC_DEPTH: u32 = 64;
 
 /// Private exports that are being used by macros.
 ///
