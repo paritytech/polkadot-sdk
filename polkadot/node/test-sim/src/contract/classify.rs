@@ -47,7 +47,8 @@ use polkadot_node_network_protocol::{
 	v4_collation as protocol_v4, CollationProtocols,
 };
 use polkadot_node_subsystem::messages::{
-	AllMessages, CandidateBackingMessage, NetworkBridgeTxMessage, ReportPeerMessage,
+	AllMessages, CandidateBackingMessage, CollatorProtocolMessage, NetworkBridgeTxMessage,
+	ReportPeerMessage,
 };
 use std::collections::BTreeSet;
 
@@ -98,8 +99,8 @@ pub fn peek_effects(msg: &AllMessages) -> Vec<Effect> {
 /// [`RequestId`]: crate::contract::RequestId
 pub fn classify(msg: AllMessages, pending: &mut PendingFetches) -> Vec<Classified> {
 	match msg {
-		AllMessages::CandidateBacking(inner) => from_candidate_backing(inner),
-		AllMessages::NetworkBridgeTx(inner) => from_network_bridge_tx(inner, pending),
+		AllMessages::CandidateBacking(inner) => classify_candidate_backing(inner),
+		AllMessages::NetworkBridgeTx(inner) => classify_network_bridge_tx(inner, pending),
 		AllMessages::RuntimeApi(inner) => vec![Classified::Query(Query::Runtime(inner))],
 		AllMessages::ChainApi(inner) => vec![Classified::Query(Query::ChainApi(inner))],
 		// A prospective-parachains message is a query family some configs answer (e.g. a
@@ -113,15 +114,18 @@ pub fn classify(msg: AllMessages, pending: &mut PendingFetches) -> Vec<Classifie
 		AllMessages::ProspectiveParachains(inner) => {
 			vec![Classified::Query(Query::Prospective(inner))]
 		},
+		// Backing's answers to `Second`. In the collator config they are consumed by the
+		// collator protocol under test and never reach here.
+		AllMessages::CollatorProtocol(inner) => classify_collator_protocol(inner),
 		other => panic!(
-			"collator-protocol emitted undeclared egress: {:?}\n\
+			"subsystem under test emitted undeclared egress: {:?}\n\
 			 If this is a legitimate effect, add a variant to `Effect` and a classifier arm.",
 			other
 		),
 	}
 }
 
-fn from_candidate_backing(msg: CandidateBackingMessage) -> Vec<Classified> {
+fn classify_candidate_backing(msg: CandidateBackingMessage) -> Vec<Classified> {
 	match msg {
 		CandidateBackingMessage::Second { scheduling_parent, candidate, pvd: _, pov: _ } => {
 			vec![Classified::Effect(Effect::SecondCandidate {
@@ -142,12 +146,38 @@ fn from_candidate_backing(msg: CandidateBackingMessage) -> Vec<Classified> {
 	}
 }
 
-fn from_network_bridge_tx(
+fn classify_collator_protocol(msg: CollatorProtocolMessage) -> Vec<Classified> {
+	match msg {
+		CollatorProtocolMessage::Seconded(scheduling_parent, statement) => {
+			vec![Classified::Effect(Effect::ReportSeconded {
+				scheduling_parent,
+				candidate_hash: statement.payload().candidate_hash(),
+			})]
+		},
+		CollatorProtocolMessage::Invalid(scheduling_parent, receipt) => {
+			vec![Classified::Effect(Effect::ReportInvalid {
+				scheduling_parent,
+				candidate_hash: receipt.hash(),
+			})]
+		},
+		// The rest come from collators' consensus, the network bridge or the overseer, never
+		// from a subsystem asked to second.
+		CollatorProtocolMessage::CollateOn(..) |
+		CollatorProtocolMessage::DistributeSegment { .. } |
+		CollatorProtocolMessage::NetworkBridgeUpdate(..) |
+		CollatorProtocolMessage::ConnectToBackingGroups |
+		CollatorProtocolMessage::DisconnectFromBackingGroups => {
+			panic!("unexpected CollatorProtocolMessage egress: {:?}", msg)
+		},
+	}
+}
+
+fn classify_network_bridge_tx(
 	msg: NetworkBridgeTxMessage,
 	pending: &mut PendingFetches,
 ) -> Vec<Classified> {
 	match msg {
-		NetworkBridgeTxMessage::ReportPeer(report) => from_report_peer(report),
+		NetworkBridgeTxMessage::ReportPeer(report) => classify_report_peer(report),
 		NetworkBridgeTxMessage::DisconnectPeers(peers, peer_set) => {
 			vec![Classified::Effect(Effect::DisconnectPeers {
 				peers: peers.into_iter().collect::<BTreeSet<_>>(),
@@ -187,7 +217,7 @@ fn from_network_bridge_tx(
 	}
 }
 
-fn from_report_peer(msg: ReportPeerMessage) -> Vec<Classified> {
+fn classify_report_peer(msg: ReportPeerMessage) -> Vec<Classified> {
 	match msg {
 		ReportPeerMessage::Single(peer, change) => vec![Classified::Effect(Effect::Reputation {
 			peer,

@@ -584,7 +584,7 @@ fn uses_ancestry_only_within_session() {
 		// past-boundary). If the subsystem walks past the session change (the bug we're
 		// pinning), it would query these and find them — and the past-boundary candidate
 		// would be accepted. The contract under test is that it does NOT walk past.
-		let vch = world.base.config.validation_code_hash;
+		let vch = world.validation_code_hash();
 		for (rp, rp_number) in [(in_session_rp, 4u32), (past_boundary_rp, 2u32)] {
 			let constraints = polkadot_subsystem_test_sim::world_base::synthesise_constraints(
 				rp_number.saturating_sub(DEFAULT_SCHEDULING_LOOKAHEAD - 1),
