@@ -53,6 +53,16 @@
 //! The relay chain also tells the parachain when a para produces a head, so the chain holding the
 //! manager relationship can lock the para. Add this pallet to `paras::Config::OnNewHead`.
 //!
+//! ## Relaying para requests
+//!
+//! A para with no channel to the parachain calls [`Pallet::relay`] instead. The request is sent on
+//! at once as [`MessageToParaV1::Relayed`], under the para id of the caller's origin, and the
+//! parachain decides whether it is allowed.
+//!
+//! [`Config::RelayCallOrigin`] picks the paras that may call it, so a runtime can keep it closed
+//! until the registry has moved to the parachain. How often a para may call it is left to the XCM
+//! barrier that lets its message in, such as `AllowUnpaidTransact`.
+//!
 //! ## Code upgrades
 //!
 //! [`Pallet::apply_authorized_code_upgrade`] splits the same way, but the authorization does lapse
@@ -71,13 +81,17 @@ extern crate alloc;
 
 use alloc::vec::Vec;
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
-use frame_support::{traits::Get, weights::Weight};
+use frame_support::{
+	traits::{EnsureOrigin, Get},
+	weights::Weight,
+	BoundedVec,
+};
 pub use pallet::*;
 use polkadot_primitives::{HeadData, Id};
 use polkadot_runtime_parachains::paras::OnNewHead;
 use registrar_primitives::{
 	FailureReason, MessageToPara, MessageToParaV1, MessageToRelay, MessageToRelayV1, Outcome,
-	ParaId, ParachainRegistrar,
+	ParaId, ParaRequest, ParaRequestV1, ParachainRegistrar,
 };
 use scale_info::TypeInfo;
 use sp_core::H256;
@@ -95,10 +109,7 @@ mod mock;
 mod tests;
 
 pub trait SendToPara {
-	/// Send `message` to the parachain.
-	///
-	/// `Err(())` means the transport refused the message; callers log and carry on rather than
-	/// unwind committed state.
+	/// Send `message` to the parachain. `Err(())` means the transport refused it.
 	#[allow(clippy::result_unit_err)]
 	fn send(message: MessageToPara) -> Result<(), ()>;
 }
@@ -196,6 +207,9 @@ pub mod pallet {
 		#[pallet::constant]
 		type UnsignedPriority: Get<TransactionPriority>;
 
+		/// The paras that may [`Pallet::relay`]. `NeverEnsureOrigin` keeps the call closed.
+		type RelayCallOrigin: EnsureOrigin<Self::RuntimeOrigin, Success = Id>;
+
 		/// Weight information for the extrinsics in this pallet.
 		type WeightInfo: WeightInfo;
 	}
@@ -257,6 +271,8 @@ pub mod pallet {
 		HeadUpdated { para_id: ParaId, message_id: u64 },
 		/// A head update was refused.
 		HeadUpdateRejected { para_id: ParaId, message_id: u64, reason: FailureReason },
+		/// A para's request about itself was sent to the parachain.
+		Relayed { para_id: ParaId },
 	}
 
 	#[pallet::error]
@@ -273,6 +289,10 @@ pub mod pallet {
 		AuthorizationExpired,
 		/// The registry would refuse this code upgrade right now.
 		CannotUpgradeCode,
+		/// The transport refused the message.
+		SendFailed,
+		/// The head data is larger than this pallet will relay.
+		HeadDataTooLarge,
 	}
 
 	#[pallet::call]
@@ -403,6 +423,31 @@ pub mod pallet {
 			Self::report_code_upgrade_scheduled(para_id, message_id);
 			Self::deposit_event(Event::CodeUpgradeApplied { para_id, message_id });
 			Ok(Pays::No.into())
+		}
+
+		/// Send a para's request about itself to the parachain it has no channel to.
+		///
+		/// The para id comes from the origin and the parachain checks the request.
+		#[pallet::call_index(3)]
+		#[pallet::weight(T::WeightInfo::relay(match request {
+			ParaRequest::V1(ParaRequestV1::SetCurrentHead { head }) => head.len() as u32,
+			_ => 0,
+		}))]
+		pub fn relay(origin: OriginFor<T>, request: ParaRequest) -> DispatchResult {
+			let para_id: ParaId = T::RelayCallOrigin::ensure_origin(origin)?.into();
+			let ParaRequest::V1(request) = request;
+			if let ParaRequestV1::SetCurrentHead { head } = &request {
+				ensure!(
+					head.len() <= T::MaxHeadDataSize::get() as usize,
+					Error::<T>::HeadDataTooLarge
+				);
+			}
+
+			T::SendToPara::send(MessageToPara::V1(MessageToParaV1::Relayed { para_id, request }))
+				.map_err(|()| Error::<T>::SendFailed)?;
+
+			Self::deposit_event(Event::Relayed { para_id });
+			Ok(())
 		}
 	}
 
@@ -584,6 +629,8 @@ pub mod pallet {
 				Error::<T>::CodeTooLarge => 3,
 				Error::<T>::AuthorizationExpired => 4,
 				Error::<T>::CannotUpgradeCode => 5,
+				Error::<T>::SendFailed => 6,
+				Error::<T>::HeadDataTooLarge => 7,
 			}
 		}
 

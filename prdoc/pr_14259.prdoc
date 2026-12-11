@@ -11,4 +11,4 @@ crates:
 - name: frame-executive
   bump: patch
 - name: staging-xcm
-  bump: patch
+  bump: minor
