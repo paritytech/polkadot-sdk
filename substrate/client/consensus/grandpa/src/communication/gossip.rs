@@ -148,6 +148,8 @@ const LIGHT_PEERS_MIN_GROUP_SIZE: usize = 50;
 
 type Report = (PeerId, ReputationChange);
 
+type PeerMessage<Block> = (PeerId, GossipMessage<Block>);
+
 /// An outcome of examining a message.
 #[derive(Debug, PartialEq, Clone, Copy)]
 enum Consider {
@@ -1201,9 +1203,9 @@ impl<Block: BlockT> Inner<Block> {
 		(Some(full_catch_up), Action::Discard(cost::CATCH_UP_REPLY))
 	}
 
-	fn try_catch_up(&mut self, who: &PeerId) -> (Option<GossipMessage<Block>>, Option<Report>) {
-		let mut catch_up = None;
-		let mut report = None;
+	fn try_catch_up(&mut self, who: &PeerId) -> (Vec<PeerMessage<Block>>, Vec<Report>) {
+		let mut catch_up = Vec::new();
+		let mut report = Vec::new();
 
 		// if the peer is on the same set and ahead of us by a margin bigger
 		// than `CATCH_UP_THRESHOLD` then we should ask it for a catch up
@@ -1228,10 +1230,10 @@ impl<Block: BlockT> Inner<Block> {
 						"Sending catch-up request for round {} to {}", round, who,
 					);
 
-					catch_up = Some(GossipMessage::<Block>::CatchUpRequest(request));
+					catch_up.push((*who, GossipMessage::<Block>::CatchUpRequest(request)));
 				}
 
-				report = catch_up_report;
+				report.extend(catch_up_report);
 			}
 		}
 
@@ -1242,7 +1244,7 @@ impl<Block: BlockT> Inner<Block> {
 		&mut self,
 		who: &PeerId,
 		update: NeighborPacket<NumberFor<Block>>,
-	) -> (Vec<Block::Hash>, Action<Block::Hash>, Option<GossipMessage<Block>>, Option<Report>) {
+	) -> (Vec<Block::Hash>, Action<Block::Hash>, Vec<PeerMessage<Block>>, Vec<Report>) {
 		let update_res = self.peers.update_peer_state(who, update);
 
 		let (cost_benefit, topics) = match update_res {
@@ -1253,7 +1255,7 @@ impl<Block: BlockT> Inner<Block> {
 		};
 
 		let (catch_up, report) =
-			if update_res.is_ok() { self.try_catch_up(who) } else { (None, None) };
+			if update_res.is_ok() { self.try_catch_up(who) } else { Default::default() };
 
 		let neighbor_topics = topics.unwrap_or_default();
 
@@ -1501,9 +1503,9 @@ impl<Block: BlockT> GossipValidator<Block> {
 		&self,
 		who: &PeerId,
 		mut data: &[u8],
-	) -> (Action<Block::Hash>, Vec<Block::Hash>, Option<GossipMessage<Block>>) {
+	) -> (Action<Block::Hash>, Vec<Block::Hash>, Vec<PeerMessage<Block>>) {
 		let mut broadcast_topics = Vec::new();
-		let mut peer_reply = None;
+		let mut outgoing = Vec::new();
 
 		// Message name for Prometheus metric recording.
 		let message_name;
@@ -1520,17 +1522,17 @@ impl<Block: BlockT> GossipValidator<Block> {
 				},
 				Ok(GossipMessage::Neighbor(update)) => {
 					message_name = Some("neighbor");
-					let (topics, action, catch_up, report) = self
+					let (topics, action, catch_up, reports) = self
 						.inner
 						.write()
 						.import_neighbor_message(who, update.into_neighbor_packet());
 
-					if let Some((peer, cost_benefit)) = report {
+					for (peer, cost_benefit) in reports {
 						self.report(peer, cost_benefit);
 					}
 
 					broadcast_topics = topics;
-					peer_reply = catch_up;
+					outgoing = catch_up;
 					action
 				},
 				Ok(GossipMessage::CatchUp(ref message)) => {
@@ -1542,7 +1544,7 @@ impl<Block: BlockT> GossipValidator<Block> {
 					let (reply, action) =
 						self.inner.write().handle_catch_up_request(who, request, &self.set_state);
 
-					peer_reply = reply;
+					outgoing.extend(reply.map(|reply| (*who, reply)));
 					action
 				},
 				Err(e) => {
@@ -1571,7 +1573,7 @@ impl<Block: BlockT> GossipValidator<Block> {
 			metrics.messages_validated.with_label_values(&[message_name, action_name]).inc();
 		}
 
-		(action, broadcast_topics, peer_reply)
+		(action, broadcast_topics, outgoing)
 	}
 
 	#[cfg(test)]
@@ -1614,11 +1616,11 @@ impl<Block: BlockT> sc_network_gossip::Validator<Block> for GossipValidator<Bloc
 		who: &PeerId,
 		data: &[u8],
 	) -> sc_network_gossip::ValidationResult<Block::Hash> {
-		let (action, broadcast_topics, peer_reply) = self.do_validate(who, data);
+		let (action, broadcast_topics, outgoing) = self.do_validate(who, data);
 
 		// not with lock held!
-		if let Some(msg) = peer_reply {
-			context.send_message(who, msg.encode());
+		for (peer, msg) in outgoing {
+			context.send_message(&peer, msg.encode());
 		}
 
 		for topic in broadcast_topics {
@@ -2227,8 +2229,9 @@ mod tests {
 
 		// importing a neighbor message from a peer in the same set in a later
 		// round should lead to a catch up request for the previous round.
-		match import_neighbor_message(1, 42) {
-			Some(GossipMessage::CatchUpRequest(request)) => {
+		match &import_neighbor_message(1, 42)[..] {
+			[(to, GossipMessage::CatchUpRequest(request))] => {
+				assert_eq!(*to, peer);
 				assert_eq!(request.set_id, SetId(1));
 				assert_eq!(request.round, Round(41));
 			},
@@ -2240,22 +2243,13 @@ mod tests {
 
 		// if we import a neighbor message within CATCH_UP_THRESHOLD then we
 		// won't request a catch up.
-		match import_neighbor_message(1, 42) {
-			None => {},
-			_ => panic!("expected no catch up message"),
-		}
+		assert!(import_neighbor_message(1, 42).is_empty(), "expected no catch up message");
 
 		// or if the peer is on a lower round.
-		match import_neighbor_message(1, 40) {
-			None => {},
-			_ => panic!("expected no catch up message"),
-		}
+		assert!(import_neighbor_message(1, 40).is_empty(), "expected no catch up message");
 
 		// we also don't request a catch up if the peer is in a different set.
-		match import_neighbor_message(2, 42) {
-			None => {},
-			_ => panic!("expected no catch up message"),
-		}
+		assert!(import_neighbor_message(2, 42).is_empty(), "expected no catch up message");
 	}
 
 	#[test]
@@ -2290,10 +2284,7 @@ mod tests {
 			NeighborPacket { round: Round(42), set_id: SetId(1), commit_finalized_height: 50 },
 		);
 
-		match catch_up_request {
-			None => {},
-			_ => panic!("expected no catch up message"),
-		}
+		assert!(catch_up_request.is_empty(), "expected no catch up message");
 	}
 
 	#[test]
@@ -2323,14 +2314,15 @@ mod tests {
 		// importing a neighbor message from a peer in the same set in a later
 		// round should lead to a catch up request but since the node is not an
 		// authority we should get `None`.
-		if import_neighbor_message(peer_full).is_some() {
+		if !import_neighbor_message(peer_full).is_empty() {
 			panic!("expected no catch up message");
 		}
 
 		// importing the same neighbor message from a peer who is an authority
 		// should lead to a catch up request.
-		match import_neighbor_message(peer_authority) {
-			Some(GossipMessage::CatchUpRequest(request)) => {
+		match &import_neighbor_message(peer_authority)[..] {
+			[(to, GossipMessage::CatchUpRequest(request))] => {
+				assert_eq!(*to, peer_authority);
 				assert_eq!(request.set_id, SetId(1));
 				assert_eq!(request.round, Round(41));
 			},
@@ -2369,8 +2361,9 @@ mod tests {
 		// round should lead to a catch up request, the node is not an
 		// authority, but since the observer protocol is disabled we should
 		// issue a catch-up request to it anyway.
-		match catch_up_request {
-			Some(GossipMessage::CatchUpRequest(request)) => {
+		match &catch_up_request[..] {
+			[(to, GossipMessage::CatchUpRequest(request))] => {
+				assert_eq!(*to, peer_full);
 				assert_eq!(request.set_id, SetId(1));
 				assert_eq!(request.round, Round(41));
 			},
