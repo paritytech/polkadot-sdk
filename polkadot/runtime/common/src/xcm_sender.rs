@@ -253,6 +253,8 @@ impl<
 
 		// allow more initialization for target parachain
 		ToParachainHelper::ensure(Parachain::get());
+		// Ensure routers
+		XcmConfig::XcmSender::ensure_successful_delivery(Some(dest.clone()));
 
 		let mut fees_mode = None;
 		if !XcmConfig::FeeManager::is_waived(Some(origin_ref), fee_reason) {
