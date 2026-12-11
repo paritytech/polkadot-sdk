@@ -64,7 +64,7 @@ pub mod pallet {
 	use frame_support::{
 		pallet_prelude::{DispatchResult, DispatchResultWithPostInfo, *},
 		traits::{
-			fungible::{Balanced, Credit, Mutate},
+			fungible::{Balanced, Credit, Inspect, Mutate},
 			BuildGenesisConfig, EnsureOrigin, OnUnbalanced,
 		},
 		PalletId,
@@ -72,7 +72,7 @@ pub mod pallet {
 	use frame_system::pallet_prelude::*;
 	use sp_runtime::traits::{Convert, ConvertBack, MaybeConvert};
 
-	const STORAGE_VERSION: StorageVersion = StorageVersion::new(5);
+	const STORAGE_VERSION: StorageVersion = StorageVersion::new(6);
 
 	#[pallet::pallet]
 	#[pallet::storage_version(STORAGE_VERSION)]
@@ -212,6 +212,13 @@ pub mod pallet {
 	/// Received core count change from the relay chain.
 	#[pallet::storage]
 	pub type CoreCountInbox<T> = StorageValue<_, CoreIndex, OptionQuery>;
+
+	/// Set while the migration to storage version 6 counts the revenue owed by the pot.
+	///
+	/// While it is set, the pallet does not tick and refuses to claim or drop revenue, so that the
+	/// revenue owed does not change under the migration.
+	#[pallet::storage]
+	pub type PotMigrationInProgress<T> = StorageValue<_, (), OptionQuery>;
 
 	/// Keeping track of cores which have auto-renewal enabled.
 	///
@@ -617,6 +624,8 @@ pub mod pallet {
 		TaskNotInWorkload,
 		/// Attempted to enable auto-renewal for a core that already has it enabled.
 		AutoRenewalAlreadyEnabled,
+		/// The pot is being migrated, and revenue cannot be claimed or dropped until it is done.
+		PotMigrationInProgress,
 	}
 
 	#[derive(frame_support::DefaultNoBound)]
@@ -629,7 +638,12 @@ pub mod pallet {
 	#[pallet::genesis_build]
 	impl<T: Config> BuildGenesisConfig for GenesisConfig<T> {
 		fn build(&self) {
-			frame_system::Pallet::<T>::inc_providers(&Pallet::<T>::account_id());
+			let pot = Pallet::<T>::account_id();
+			frame_system::Pallet::<T>::inc_providers(&pot);
+			// The pot keeps the existential deposit, which is never paid out, so that it does
+			// not get dusted when the revenue left in it is below the existential deposit.
+			T::Currency::mint_into(&pot, T::Currency::minimum_balance())
+				.expect("minting the existential deposit into the pot cannot fail; qed");
 		}
 	}
 

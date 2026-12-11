@@ -4516,6 +4516,7 @@ dependencies = [
  "pallet-collator-selection",
  "pallet-message-queue",
  "pallet-meta-tx",
+ "pallet-migrations",
  "pallet-multisig",
  "pallet-on-demand-para",
  "pallet-proxy",
