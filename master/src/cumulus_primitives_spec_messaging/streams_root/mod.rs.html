@@ -412,7 +412,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#262 id=262 data-nosnippet>262</a><span class="attr">#[cfg(test)]
 <a href=#263 id=263 data-nosnippet>263</a></span><span class="kw">mod </span>tests {
 <a href=#264 id=264 data-nosnippet>264</a>	<span class="kw">use super</span>::<span class="kw-2">*</span>;
-<a href=#265 id=265 data-nosnippet>265</a>	<span class="kw">use crate</span>::{test_utils::ch, PrivateKind};
+<a href=#265 id=265 data-nosnippet>265</a>	<span class="kw">use </span><span class="kw">crate</span>::test_utils::ch;
 <a href=#266 id=266 data-nosnippet>266</a>	<span class="kw">use </span>sp_core::H256;
 <a href=#267 id=267 data-nosnippet>267</a>
 <a href=#268 id=268 data-nosnippet>268</a>	<span class="kw">fn </span>root(b: u8) -&gt; Hash {
@@ -435,7 +435,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#285 id=285 data-nosnippet>285</a>			(ch(<span class="number">2000</span>), root(<span class="number">0xA</span>)),
 <a href=#286 id=286 data-nosnippet>286</a>			(ch(<span class="number">3000</span>), root(<span class="number">0xC</span>)),
 <a href=#287 id=287 data-nosnippet>287</a>			(StreamId::Ack { recipient: <span class="number">2000</span>.into(), domain: <span class="number">0</span>, num: <span class="number">0 </span>}, root(<span class="number">0xD</span>)),
-<a href=#288 id=288 data-nosnippet>288</a>			(StreamId::Broadcast { domain: <span class="number">1</span>, subdomain: <span class="number">0</span>, num: <span class="number">7 </span>}, root(<span class="number">0xE</span>)),
+<a href=#288 id=288 data-nosnippet>288</a>			(StreamId::Ack { recipient: <span class="number">2000</span>.into(), domain: <span class="number">1</span>, num: <span class="number">7 </span>}, root(<span class="number">0xE</span>)),
 <a href=#289 id=289 data-nosnippet>289</a>		])
 <a href=#290 id=290 data-nosnippet>290</a>	}
 <a href=#291 id=291 data-nosnippet>291</a>
@@ -446,7 +446,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#296 id=296 data-nosnippet>296</a>		</span><span class="macro">assert_eq!</span>(
 <a href=#297 id=297 data-nosnippet>297</a>			streams_root(<span class="kw-2">&amp;</span>entries()).unwrap(),
 <a href=#298 id=298 data-nosnippet>298</a>			StreamsRoot(H256(<span class="macro">hex_literal::hex!</span>(
-<a href=#299 id=299 data-nosnippet>299</a>				<span class="string">"12de235fb6d96933d6ba770efe16f891c87fb8a88a75e37a384b88ba11dee0dc"
+<a href=#299 id=299 data-nosnippet>299</a>				<span class="string">"2dbd55a07508efe55c0b9b33eb4499d1844e40e21146945bf8dcf39a6dfa16b2"
 <a href=#300 id=300 data-nosnippet>300</a>			</span>))),
 <a href=#301 id=301 data-nosnippet>301</a>		);
 <a href=#302 id=302 data-nosnippet>302</a>	}
@@ -512,10 +512,10 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#362 id=362 data-nosnippet>362</a>
 <a href=#363 id=363 data-nosnippet>363</a>	<span class="attr">#[test]
 <a href=#364 id=364 data-nosnippet>364</a>	</span><span class="kw">fn </span>a_full_depth_proof_round_trips_and_verifies() {
-<a href=#365 id=365 data-nosnippet>365</a>		<span class="comment">// A neighbour at every bit gives `stream` the deepest possible path.
-<a href=#366 id=366 data-nosnippet>366</a>		</span><span class="kw">let </span>stream = StreamId::Private { kind: PrivateKind::new(<span class="number">0x80</span>).unwrap(), body: [<span class="number">0</span>; <span class="number">7</span>] };
+<a href=#365 id=365 data-nosnippet>365</a>		<span class="comment">// Channel and Ack share the first seven key bits.
+<a href=#366 id=366 data-nosnippet>366</a>		</span><span class="kw">let </span>stream = ch(<span class="number">0</span>);
 <a href=#367 id=367 data-nosnippet>367</a>		<span class="kw">let </span><span class="kw-2">mut </span>map = BTreeMap::from([(stream, root(<span class="number">1</span>))]);
-<a href=#368 id=368 data-nosnippet>368</a>		<span class="kw">for </span>bit <span class="kw">in </span><span class="number">0</span>..KEY_BITS {
+<a href=#368 id=368 data-nosnippet>368</a>		<span class="kw">for </span>bit <span class="kw">in </span><span class="number">7</span>..KEY_BITS {
 <a href=#369 id=369 data-nosnippet>369</a>			<span class="kw">let </span><span class="kw-2">mut </span>key = stream.to_bytes();
 <a href=#370 id=370 data-nosnippet>370</a>			key[bit / <span class="number">8</span>] ^= <span class="number">0x80 </span>&gt;&gt; (bit % <span class="number">8</span>);
 <a href=#371 id=371 data-nosnippet>371</a>			map.insert(StreamId::from_bytes(key).unwrap(), root(<span class="number">2</span>));
@@ -523,7 +523,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#373 id=373 data-nosnippet>373</a>
 <a href=#374 id=374 data-nosnippet>374</a>		<span class="kw">let </span>tree = StreamsTree::from_entries(<span class="kw-2">&amp;</span>map);
 <a href=#375 id=375 data-nosnippet>375</a>		<span class="kw">let </span>(r, proof) = tree.gen_stream_proof(stream).unwrap();
-<a href=#376 id=376 data-nosnippet>376</a>		<span class="macro">assert_eq!</span>(proof.steps.len(), KEY_BITS);
+<a href=#376 id=376 data-nosnippet>376</a>		<span class="macro">assert_eq!</span>(proof.steps.len(), KEY_BITS - <span class="number">7</span>);
 <a href=#377 id=377 data-nosnippet>377</a>		<span class="kw">let </span>decoded = StreamProof::decode_all(<span class="kw-2">&amp;mut &amp;</span>proof.encode()[..]).unwrap();
 <a href=#378 id=378 data-nosnippet>378</a>		<span class="macro">assert!</span>(verify_stream_membership(r, stream, root(<span class="number">1</span>), <span class="kw-2">&amp;</span>decoded));
 <a href=#379 id=379 data-nosnippet>379</a>		<span class="macro">assert_eq!</span>(<span class="prelude-val">Some</span>(r), streams_root(<span class="kw-2">&amp;</span>map));
@@ -752,61 +752,56 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#602 id=602 data-nosnippet>602</a>		<span class="kw">let </span><span class="kw-2">mut </span>tree = StreamsTree::new();
 <a href=#603 id=603 data-nosnippet>603</a>
 <a href=#604 id=604 data-nosnippet>604</a>		<span class="comment">// Narrow field ranges give keys that split inside the kind, recipient and domain bytes.
-<a href=#605 id=605 data-nosnippet>605</a>		</span><span class="kw">let </span>random_stream = |x: u64| <span class="kw">match </span>x % <span class="number">3 </span>{
+<a href=#605 id=605 data-nosnippet>605</a>		</span><span class="kw">let </span>random_stream = |x: u64| <span class="kw">match </span>x % <span class="number">2 </span>{
 <a href=#606 id=606 data-nosnippet>606</a>			<span class="number">0 </span>=&gt; StreamId::Channel {
 <a href=#607 id=607 data-nosnippet>607</a>				recipient: (((x &gt;&gt; <span class="number">8</span>) % <span class="number">64</span>) <span class="kw">as </span>u32).into(),
 <a href=#608 id=608 data-nosnippet>608</a>				domain: (x &gt;&gt; <span class="number">16</span>) <span class="kw">as </span>u8 % <span class="number">2</span>,
 <a href=#609 id=609 data-nosnippet>609</a>				num: (x &gt;&gt; <span class="number">24</span>) <span class="kw">as </span>u16 % <span class="number">4</span>,
 <a href=#610 id=610 data-nosnippet>610</a>			},
-<a href=#611 id=611 data-nosnippet>611</a>			<span class="number">1 </span>=&gt; StreamId::Ack {
+<a href=#611 id=611 data-nosnippet>611</a>			<span class="kw">_ </span>=&gt; StreamId::Ack {
 <a href=#612 id=612 data-nosnippet>612</a>				recipient: (((x &gt;&gt; <span class="number">8</span>) % <span class="number">64</span>) <span class="kw">as </span>u32).into(),
 <a href=#613 id=613 data-nosnippet>613</a>				domain: (x &gt;&gt; <span class="number">16</span>) <span class="kw">as </span>u8 % <span class="number">2</span>,
 <a href=#614 id=614 data-nosnippet>614</a>				num: (x &gt;&gt; <span class="number">24</span>) <span class="kw">as </span>u16 % <span class="number">4</span>,
 <a href=#615 id=615 data-nosnippet>615</a>			},
-<a href=#616 id=616 data-nosnippet>616</a>			<span class="kw">_ </span>=&gt; StreamId::Broadcast {
-<a href=#617 id=617 data-nosnippet>617</a>				domain: (x &gt;&gt; <span class="number">8</span>) <span class="kw">as </span>u16 % <span class="number">4</span>,
-<a href=#618 id=618 data-nosnippet>618</a>				subdomain: (x &gt;&gt; <span class="number">16</span>) <span class="kw">as </span>u8 % <span class="number">2</span>,
-<a href=#619 id=619 data-nosnippet>619</a>				num: (x &gt;&gt; <span class="number">24</span>) <span class="kw">as </span>u32 % <span class="number">64</span>,
-<a href=#620 id=620 data-nosnippet>620</a>			},
-<a href=#621 id=621 data-nosnippet>621</a>		};
-<a href=#622 id=622 data-nosnippet>622</a>
-<a href=#623 id=623 data-nosnippet>623</a>		<span class="comment">// Insert 200 streams with pseudo-random keys and values
-<a href=#624 id=624 data-nosnippet>624</a>		</span><span class="kw">for _ in </span><span class="number">0</span>..<span class="number">200 </span>{
-<a href=#625 id=625 data-nosnippet>625</a>			<span class="kw">let </span>stream = random_stream(rng());
-<a href=#626 id=626 data-nosnippet>626</a>			<span class="kw">let </span>r = Hash::from_low_u64_be(rng());
-<a href=#627 id=627 data-nosnippet>627</a>			map.insert(stream, r);
-<a href=#628 id=628 data-nosnippet>628</a>			<span class="kw">let </span>tree_root = tree.insert(stream, r).unwrap();
-<a href=#629 id=629 data-nosnippet>629</a>			<span class="macro">assert_eq!</span>(<span class="prelude-val">Some</span>(tree_root), streams_root(<span class="kw-2">&amp;</span>map));
-<a href=#630 id=630 data-nosnippet>630</a>		}
-<a href=#631 id=631 data-nosnippet>631</a>
-<a href=#632 id=632 data-nosnippet>632</a>		<span class="comment">// Mutate 100 random streams
-<a href=#633 id=633 data-nosnippet>633</a>		</span><span class="kw">let </span>keys: Vec&lt;<span class="kw">_</span>&gt; = map.keys().copied().collect();
-<a href=#634 id=634 data-nosnippet>634</a>		<span class="kw">for _ in </span><span class="number">0</span>..<span class="number">100 </span>{
-<a href=#635 id=635 data-nosnippet>635</a>			<span class="kw">let </span>idx = (rng() <span class="kw">as </span>usize) % keys.len();
-<a href=#636 id=636 data-nosnippet>636</a>			<span class="kw">let </span>stream = keys[idx];
-<a href=#637 id=637 data-nosnippet>637</a>			<span class="kw">let </span>new_r = Hash::from_low_u64_be(rng());
-<a href=#638 id=638 data-nosnippet>638</a>			map.insert(stream, new_r);
-<a href=#639 id=639 data-nosnippet>639</a>			<span class="kw">let </span>tree_root = tree.insert(stream, new_r).unwrap();
-<a href=#640 id=640 data-nosnippet>640</a>			<span class="macro">assert_eq!</span>(<span class="prelude-val">Some</span>(tree_root), streams_root(<span class="kw-2">&amp;</span>map));
-<a href=#641 id=641 data-nosnippet>641</a>		}
-<a href=#642 id=642 data-nosnippet>642</a>
-<a href=#643 id=643 data-nosnippet>643</a>		<span class="comment">// Verify every proof
-<a href=#644 id=644 data-nosnippet>644</a>		</span><span class="kw">for </span>(stream, sr) <span class="kw">in </span><span class="kw-2">&amp;</span>map {
-<a href=#645 id=645 data-nosnippet>645</a>			<span class="kw">let </span>(r_tree, proof_tree) = tree.gen_stream_proof(<span class="kw-2">*</span>stream).unwrap();
-<a href=#646 id=646 data-nosnippet>646</a>			<span class="kw">let </span>(r_scratch, proof_scratch) = gen_stream_proof(<span class="kw-2">&amp;</span>map, <span class="kw-2">*</span>stream).unwrap();
-<a href=#647 id=647 data-nosnippet>647</a>			<span class="macro">assert_eq!</span>(r_tree, r_scratch);
-<a href=#648 id=648 data-nosnippet>648</a>			<span class="macro">assert_eq!</span>(proof_tree, proof_scratch);
-<a href=#649 id=649 data-nosnippet>649</a>			<span class="macro">assert!</span>(verify_stream_membership(r_tree, <span class="kw-2">*</span>stream, <span class="kw-2">*</span>sr, <span class="kw-2">&amp;</span>proof_tree));
-<a href=#650 id=650 data-nosnippet>650</a>		}
-<a href=#651 id=651 data-nosnippet>651</a>
-<a href=#652 id=652 data-nosnippet>652</a>		<span class="comment">// The cached layout does not depend on insertion order.
-<a href=#653 id=653 data-nosnippet>653</a>		</span><span class="kw">let </span><span class="kw-2">mut </span>reversed = StreamsTree::new();
-<a href=#654 id=654 data-nosnippet>654</a>		<span class="kw">for </span>(stream, sr) <span class="kw">in </span>map.iter().rev() {
-<a href=#655 id=655 data-nosnippet>655</a>			reversed.insert(<span class="kw-2">*</span>stream, <span class="kw-2">*</span>sr).unwrap();
-<a href=#656 id=656 data-nosnippet>656</a>		}
-<a href=#657 id=657 data-nosnippet>657</a>		<span class="macro">assert_eq!</span>(reversed, tree);
-<a href=#658 id=658 data-nosnippet>658</a>	}
-<a href=#659 id=659 data-nosnippet>659</a>}
+<a href=#616 id=616 data-nosnippet>616</a>		};
+<a href=#617 id=617 data-nosnippet>617</a>
+<a href=#618 id=618 data-nosnippet>618</a>		<span class="comment">// Insert 200 streams with pseudo-random keys and values
+<a href=#619 id=619 data-nosnippet>619</a>		</span><span class="kw">for _ in </span><span class="number">0</span>..<span class="number">200 </span>{
+<a href=#620 id=620 data-nosnippet>620</a>			<span class="kw">let </span>stream = random_stream(rng());
+<a href=#621 id=621 data-nosnippet>621</a>			<span class="kw">let </span>r = Hash::from_low_u64_be(rng());
+<a href=#622 id=622 data-nosnippet>622</a>			map.insert(stream, r);
+<a href=#623 id=623 data-nosnippet>623</a>			<span class="kw">let </span>tree_root = tree.insert(stream, r).unwrap();
+<a href=#624 id=624 data-nosnippet>624</a>			<span class="macro">assert_eq!</span>(<span class="prelude-val">Some</span>(tree_root), streams_root(<span class="kw-2">&amp;</span>map));
+<a href=#625 id=625 data-nosnippet>625</a>		}
+<a href=#626 id=626 data-nosnippet>626</a>
+<a href=#627 id=627 data-nosnippet>627</a>		<span class="comment">// Mutate 100 random streams
+<a href=#628 id=628 data-nosnippet>628</a>		</span><span class="kw">let </span>keys: Vec&lt;<span class="kw">_</span>&gt; = map.keys().copied().collect();
+<a href=#629 id=629 data-nosnippet>629</a>		<span class="kw">for _ in </span><span class="number">0</span>..<span class="number">100 </span>{
+<a href=#630 id=630 data-nosnippet>630</a>			<span class="kw">let </span>idx = (rng() <span class="kw">as </span>usize) % keys.len();
+<a href=#631 id=631 data-nosnippet>631</a>			<span class="kw">let </span>stream = keys[idx];
+<a href=#632 id=632 data-nosnippet>632</a>			<span class="kw">let </span>new_r = Hash::from_low_u64_be(rng());
+<a href=#633 id=633 data-nosnippet>633</a>			map.insert(stream, new_r);
+<a href=#634 id=634 data-nosnippet>634</a>			<span class="kw">let </span>tree_root = tree.insert(stream, new_r).unwrap();
+<a href=#635 id=635 data-nosnippet>635</a>			<span class="macro">assert_eq!</span>(<span class="prelude-val">Some</span>(tree_root), streams_root(<span class="kw-2">&amp;</span>map));
+<a href=#636 id=636 data-nosnippet>636</a>		}
+<a href=#637 id=637 data-nosnippet>637</a>
+<a href=#638 id=638 data-nosnippet>638</a>		<span class="comment">// Verify every proof
+<a href=#639 id=639 data-nosnippet>639</a>		</span><span class="kw">for </span>(stream, sr) <span class="kw">in </span><span class="kw-2">&amp;</span>map {
+<a href=#640 id=640 data-nosnippet>640</a>			<span class="kw">let </span>(r_tree, proof_tree) = tree.gen_stream_proof(<span class="kw-2">*</span>stream).unwrap();
+<a href=#641 id=641 data-nosnippet>641</a>			<span class="kw">let </span>(r_scratch, proof_scratch) = gen_stream_proof(<span class="kw-2">&amp;</span>map, <span class="kw-2">*</span>stream).unwrap();
+<a href=#642 id=642 data-nosnippet>642</a>			<span class="macro">assert_eq!</span>(r_tree, r_scratch);
+<a href=#643 id=643 data-nosnippet>643</a>			<span class="macro">assert_eq!</span>(proof_tree, proof_scratch);
+<a href=#644 id=644 data-nosnippet>644</a>			<span class="macro">assert!</span>(verify_stream_membership(r_tree, <span class="kw-2">*</span>stream, <span class="kw-2">*</span>sr, <span class="kw-2">&amp;</span>proof_tree));
+<a href=#645 id=645 data-nosnippet>645</a>		}
+<a href=#646 id=646 data-nosnippet>646</a>
+<a href=#647 id=647 data-nosnippet>647</a>		<span class="comment">// The cached layout does not depend on insertion order.
+<a href=#648 id=648 data-nosnippet>648</a>		</span><span class="kw">let </span><span class="kw-2">mut </span>reversed = StreamsTree::new();
+<a href=#649 id=649 data-nosnippet>649</a>		<span class="kw">for </span>(stream, sr) <span class="kw">in </span>map.iter().rev() {
+<a href=#650 id=650 data-nosnippet>650</a>			reversed.insert(<span class="kw-2">*</span>stream, <span class="kw-2">*</span>sr).unwrap();
+<a href=#651 id=651 data-nosnippet>651</a>		}
+<a href=#652 id=652 data-nosnippet>652</a>		<span class="macro">assert_eq!</span>(reversed, tree);
+<a href=#653 id=653 data-nosnippet>653</a>	}
+<a href=#654 id=654 data-nosnippet>654</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

@@ -156,9 +156,8 @@ records plus PoV-carried lifts (<a href="struct.RequiresLift.html" title="struct
 stream’s consumption to a current committed <code>StreamsRoot</code>. The relay chain sees only entries it
 can match.</p>
 <p>The invariant <a href="fn.build_requires.html" title="fn cumulus_primitives_spec_messaging::lift::build_requires"><code>build_requires</code></a> enforces, per stream and candidate: the recorded intervals form
-a proven forward chain (each block continues where the previous ended, or a PoV proof shows the
-gap is a forward extension, see <a href="fn.stitch.html" title="fn cumulus_primitives_spec_messaging::lift::stitch"><code>stitch</code></a>), and one lift binds the chain’s endpoint to a
-committed root, which binds everything consumed.</p>
+a contiguous chain (<a href="fn.stitch.html" title="fn cumulus_primitives_spec_messaging::lift::stitch"><code>stitch</code></a>), and one lift binds the chain’s endpoint to a committed root,
+which binds everything consumed.</p>
 <p>The record is STF output and trusted; the lifts are PoV data and verified here.</p>
 </div></details><h2 id="structs" class="section-header">Structs<a href="#structs" class="anchor">§</a></h2><dl class="item-table"><dt><a class="struct" href="struct.ConsumptionRecord.html" title="struct cumulus_primitives_spec_messaging::lift::ConsumptionRecord">Consumption<wbr>Record</a></dt><dd>Written per block: the streams this block touched and the interval consumed on each, grouped by
 source. The API view of a flat, host-append-only outbox vec.</dd><dt><a class="struct" href="struct.Interval.html" title="struct cumulus_primitives_spec_messaging::lift::Interval">Interval</a></dt><dd>Per stream and block: consumption entered the block at <code>start</code> and left it at <code>end</code>.</dd><dt><a class="struct" href="struct.LiftsBySource.html" title="struct cumulus_primitives_spec_messaging::lift::LiftsBySource">Lifts<wbr>BySource</a></dt><dd>The candidate’s lifts, grouped per source: the PoV transport form. <code>Decode</code> enforces strictly
@@ -172,7 +171,8 @@ PoV lifts. Sources must match exactly; a recorded source without lifts, or lifts
 unrecorded source, invalidates the candidate.</dd><dt><a class="fn" href="fn.build_requires_entry.html" title="fn cumulus_primitives_spec_messaging::lift::build_requires_entry">build_<wbr>requires_<wbr>entry</a></dt><dd>Lift one source’s streams to a single committed <code>StreamsRoot</code>: stitch each stream’s intervals
 into an endpoint, extend it to the stream’s current root, walk the tree to the <code>StreamsRoot</code>,
 and require all of the source’s streams to reach the same root. <code>streams</code> iterates in <code>StreamId</code>
-order; <code>lifts</code> matches it by position.</dd><dt><a class="fn" href="fn.stitch.html" title="fn cumulus_primitives_spec_messaging::lift::stitch">stitch</a></dt><dd>Stitch one stream’s intervals, in bundle order, into its endpoint frontier. <code>advances</code> must hold
+order; <code>lifts</code> matches it by position. Each stream’s intervals must be contiguous and its
+<code>advances</code> empty.</dd><dt><a class="fn" href="fn.stitch.html" title="fn cumulus_primitives_spec_messaging::lift::stitch">stitch</a></dt><dd>Stitch one stream’s intervals, in bundle order, into its endpoint frontier. <code>advances</code> must hold
 exactly one extension per gap (a <code>start</code> that is not the previous <code>end</code>’s root), in gap order.
 Gaps are proven forward, so within a candidate verified states cannot regress; across candidates
 that is the STF’s to hold.</dd></dl><h2 id="types" class="section-header">Type Aliases<a href="#types" class="anchor">§</a></h2><dl class="item-table"><dt><a class="type" href="type.SourceStreams.html" title="type cumulus_primitives_spec_messaging::lift::SourceStreams">Source<wbr>Streams</a></dt><dd>One source’s streams with their intervals across a bundle, in block order. <a href="fn.build_requires.html" title="fn cumulus_primitives_spec_messaging::lift::build_requires"><code>build_requires</code></a>

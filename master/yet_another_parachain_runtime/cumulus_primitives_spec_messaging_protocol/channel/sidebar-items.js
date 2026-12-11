@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["ChannelMessage","RegisterStatus"],"struct":["InChannelId","OutChannelId","Register"]};

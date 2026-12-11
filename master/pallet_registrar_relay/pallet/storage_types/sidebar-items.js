@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["AwaitingFirstHead","PendingCodeUpgrades","PendingRegistrations"]};
+window.SIDEBAR_ITEMS = {"struct":["AwaitingFirstHead","FailedReports","PendingCodeUpgrades","PendingRegistrations"]};

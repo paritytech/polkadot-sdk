@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"mod":["channel","fetch","inherent"],"trait":["SpecMsgApi"]};

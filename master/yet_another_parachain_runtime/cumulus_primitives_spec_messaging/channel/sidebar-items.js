@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["ChannelMessage","RegisterStatus"],"struct":["AppliedRegister","BroadcastId","InChannelId","InChannelState","OpenSession","OutChannelId","OutChannelState","Register","SessionParams"]};
+window.SIDEBAR_ITEMS = {"struct":["InboundQueueId"]};

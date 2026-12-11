@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["pallet","weights"],"struct":["PendingCodeUpgrade","PendingRegistration"],"trait":["SendToPara"],"type":["PendingRegistrationOf"]};
+window.SIDEBAR_ITEMS = {"enum":["ReportKind"],"mod":["pallet","weights"],"struct":["PendingCodeUpgrade","PendingRegistration","Report"],"trait":["SendToPara"],"type":["PendingRegistrationOf"]};

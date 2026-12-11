@@ -436,8 +436,27 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#286 id=286 data-nosnippet>286</a>		<span class="prelude-val">Ok</span>(())
 <a href=#287 id=287 data-nosnippet>287</a>	}
 <a href=#288 id=288 data-nosnippet>288</a>
-<a href=#289 id=289 data-nosnippet>289</a>	<span class="macro">impl_benchmark_test_suite!</span>(Pallet, <span class="kw">crate</span>::mock::new_test_ext(), <span class="kw">crate</span>::mock::Test);
-<a href=#290 id=290 data-nosnippet>290</a>}
+<a href=#289 id=289 data-nosnippet>289</a>	<span class="doccomment">/// `on_poll` sending `n` reports the transport refused earlier.
+<a href=#290 id=290 data-nosnippet>290</a>	</span><span class="attr">#[benchmark]
+<a href=#291 id=291 data-nosnippet>291</a>	</span><span class="kw">fn </span>retry_failed_reports(n: Linear&lt;<span class="number">0</span>, { T::MaxFailedReports::get() }&gt;) {
+<a href=#292 id=292 data-nosnippet>292</a>		<span class="kw">let </span>report = Report {
+<a href=#293 id=293 data-nosnippet>293</a>			para_id: PARA_ID,
+<a href=#294 id=294 data-nosnippet>294</a>			message_id: u64::MAX,
+<a href=#295 id=295 data-nosnippet>295</a>			kind: ReportKind::CodeUpgrade(<span class="prelude-val">Ok</span>(u32::MAX)),
+<a href=#296 id=296 data-nosnippet>296</a>		};
+<a href=#297 id=297 data-nosnippet>297</a>		<span class="kw">let </span>reports = <span class="macro">alloc::vec!</span>[report; n <span class="kw">as </span>usize];
+<a href=#298 id=298 data-nosnippet>298</a>		FailedReports::&lt;T&gt;::put(BoundedVec::truncate_from(reports));
+<a href=#299 id=299 data-nosnippet>299</a>
+<a href=#300 id=300 data-nosnippet>300</a>		<span class="attr">#[block]
+<a href=#301 id=301 data-nosnippet>301</a>		</span>{
+<a href=#302 id=302 data-nosnippet>302</a>			Pallet::&lt;T&gt;::retry_failed_reports(<span class="kw-2">&amp;mut </span>WeightMeter::new());
+<a href=#303 id=303 data-nosnippet>303</a>		}
+<a href=#304 id=304 data-nosnippet>304</a>
+<a href=#305 id=305 data-nosnippet>305</a>		<span class="macro">assert!</span>(Pallet::&lt;T&gt;::failed_reports_is_empty());
+<a href=#306 id=306 data-nosnippet>306</a>	}
+<a href=#307 id=307 data-nosnippet>307</a>
+<a href=#308 id=308 data-nosnippet>308</a>	<span class="macro">impl_benchmark_test_suite!</span>(Pallet, <span class="kw">crate</span>::mock::new_test_ext(), <span class="kw">crate</span>::mock::Test);
+<a href=#309 id=309 data-nosnippet>309</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 
