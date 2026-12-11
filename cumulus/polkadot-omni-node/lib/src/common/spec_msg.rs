@@ -38,9 +38,8 @@ use cumulus_client_spec_msg::{
 use cumulus_primitives_core::{relay_chain::Hash as RelayHash, ParaId};
 use cumulus_primitives_spec_messaging_protocol::SpecMsgApi;
 use cumulus_relay_chain_interface::RelayChainInterface;
-use futures::StreamExt;
+use futures::{Stream, StreamExt};
 use parachains_common_types::Hash;
-use sc_client_api::BlockchainEvents;
 use sc_network::{
 	config::{ClientKademlia, FullNetworkConfiguration, IncomingRequest},
 	service::traits::NetworkService,
@@ -154,20 +153,12 @@ where
 		Some("spec-msg"),
 		read_own_peers(net.sync_service, own_peers.clone()),
 	);
-	// Only the receiver, on a collator, fetches from other paras.
-	if collator {
-		spawner.spawn(
-			"spec-msg-followed-paras",
-			Some("spec-msg"),
-			follow_channel_paras::<Block, _>(client.clone(), relay_peers.clone()),
-		);
-	}
 	let requests: Arc<dyn NetworkRequest + Send + Sync> = net.network.clone();
 	let transport: Arc<dyn Transport> = Arc::new(DiscoveredTransport {
 		us: para_id,
 		network: net.network,
 		requests: NetworkTransport::new(requests, registered.protocol, BTreeMap::new()),
-		relay_peers,
+		relay_peers: relay_peers.clone(),
 		own_peers,
 		known: Default::default(),
 	});
@@ -192,6 +183,17 @@ where
 	}
 
 	let receiver: SpecMsgReceiver = Arc::new(Receiver::new(para_id, Budget::default(), transport));
+	// Only the receiver, on a collator, fetches from other paras.
+	spawner.spawn(
+		"spec-msg-followed-paras",
+		Some("spec-msg"),
+		follow_watched_paras::<Block, _>(
+			client.clone(),
+			receiver.clone(),
+			relay_chain_interface.clone(),
+			relay_peers,
+		),
+	);
 	spawner.spawn(
 		"spec-msg-receiver",
 		Some("spec-msg"),
@@ -292,25 +294,50 @@ where
 	Some(senders.chain(consumed.registers.keys().map(|id| id.recipient)).collect())
 }
 
-/// Follow the paras [`channel_paras`] names at each new best block.
-async fn follow_channel_paras<Block, RuntimeApi>(
+/// Follow the paras the receiver may fetch from: those the best block's channels name, and the
+/// sources of unfinalized consumption records, which a resubmission may still need. Read at
+/// startup and at each relay best head, so a record replayed after startup is followed while the
+/// parachain best is unchanged.
+async fn follow_watched_paras<Block, RuntimeApi>(
 	client: Arc<ParachainClient<Block, RuntimeApi>>,
+	receiver: SpecMsgReceiver,
+	relay_chain_interface: Arc<dyn RelayChainInterface>,
 	relay_peers: RelayPeers,
 ) where
 	Block: NodeBlock,
 	RuntimeApi: ConstructNodeRuntimeApi<Block, ParachainClient<Block, RuntimeApi>>,
 {
-	let mut imports = client.import_notification_stream();
+	let heads = match relay_chain_interface.new_best_notification_stream().await {
+		Ok(heads) => heads,
+		Err(error) => {
+			tracing::error!(target: LOG_TARGET, %error, "No relay chain heads: following no para.");
+			return;
+		},
+	};
+	let watched = || {
+		let mut paras = channel_paras(&client, client.chain_info().best_hash)?;
+		paras.extend(receiver.live_sources());
+		Some(paras)
+	};
+	follow_on_heads(heads, watched, |paras| relay_peers.follow(paras)).await
+}
+
+/// Call `follow` with `watched()` now and after each of `heads`, whenever it changes. `None` keeps
+/// the last set.
+async fn follow_on_heads<H>(
+	mut heads: impl Stream<Item = H> + Unpin,
+	watched: impl Fn() -> Option<BTreeSet<ParaId>>,
+	follow: impl Fn(&BTreeSet<ParaId>),
+) {
 	let mut current = None;
-	while let Some(import) = imports.next().await {
-		if !import.is_new_best {
-			continue;
-		}
-		let Some(paras) = channel_paras(&client, import.hash) else { continue };
-		if current.as_ref() != Some(&paras) {
-			tracing::debug!(target: LOG_TARGET, ?paras, "Channels name these paras.");
-			relay_peers.follow(&paras);
+	loop {
+		if let Some(paras) = watched().filter(|paras| current.as_ref() != Some(paras)) {
+			tracing::debug!(target: LOG_TARGET, ?paras, "Following these paras.");
+			follow(&paras);
 			current = Some(paras);
+		}
+		if heads.next().await.is_none() {
+			return;
 		}
 	}
 }
@@ -321,6 +348,31 @@ mod tests {
 
 	fn addr(port: u16) -> Multiaddr {
 		format!("/ip4/8.8.8.8/tcp/{port}").parse().expect("a test address; qed")
+	}
+
+	#[test]
+	fn watched_paras_are_followed_at_startup_and_on_each_relay_head() {
+		let (a, b) = (ParaId::from(2000), ParaId::from(2001));
+		// Startup: a channel from A. Then a replayed record needs B while the best block's
+		// channels are unchanged, a head changes nothing, the record finalizes, and the runtime
+		// cannot be asked.
+		let views = parking_lot::Mutex::new(std::collections::VecDeque::from([
+			Some(BTreeSet::from([a])),
+			Some(BTreeSet::from([a, b])),
+			Some(BTreeSet::from([a, b])),
+			Some(BTreeSet::from([a])),
+			None,
+		]));
+		let followed = parking_lot::Mutex::new(Vec::new());
+		futures::executor::block_on(follow_on_heads(
+			futures::stream::iter([(); 4]),
+			|| views.lock().pop_front().flatten(),
+			|paras| followed.lock().push(paras.clone()),
+		));
+		assert_eq!(
+			*followed.lock(),
+			[BTreeSet::from([a]), BTreeSet::from([a, b]), BTreeSet::from([a])]
+		);
 	}
 
 	#[test]
