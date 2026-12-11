@@ -918,9 +918,9 @@ impl CatchUpTester {
 	}
 
 	fn receive(&mut self, peer: &PeerId, message: gossip::GossipMessage<Block>) -> Vec<Event> {
-		let _ = self.tester.notification_tx.unbounded_send(
-			NotificationEvent::NotificationReceived { peer: *peer, notification: message.encode() },
-		);
+		let notification = message.encode();
+		let event = NotificationEvent::NotificationReceived { peer: *peer, notification };
+		let _ = self.tester.notification_tx.unbounded_send(event);
 		self.drive()
 	}
 
@@ -1067,7 +1067,10 @@ fn late_valid_catch_up_reply_is_neither_imported_nor_penalized() {
 	assert_eq!(tester.announce_round_ahead(&late), vec![late]);
 
 	tester.receive(&first, catch_up_reply(false));
-	tester.next_catch_up().expect("first valid reply is imported").run(CatchUpOutcome::good());
+	tester
+		.next_catch_up()
+		.expect("first valid reply is imported")
+		.run(CatchUpOutcome::good());
 
 	// the voter would reject a catch up for a round it already completed, and penalize the
 	// sender for it, even though the sender did nothing wrong.
@@ -1088,7 +1091,10 @@ fn voter_rejecting_catch_up_frees_its_request_slot() {
 	assert!(tester.announce_round_ahead(&waiting).is_empty());
 
 	tester.receive(&rejected, catch_up_reply(false));
-	tester.next_catch_up().expect("valid reply is imported").run(CatchUpOutcome::bad());
+	tester
+		.next_catch_up()
+		.expect("valid reply is imported")
+		.run(CatchUpOutcome::bad());
 	assert!(reports_for(&tester.drive(), &rejected).contains(&super::cost::INVALID_CATCH_UP));
 
 	// the attempt goes on: we can ask someone else, and other asked peers can still help us.
