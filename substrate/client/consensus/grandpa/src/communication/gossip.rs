@@ -807,6 +807,13 @@ impl PendingCatchUp {
 		self.open
 			.insert(who, OpenCatchUpRequest { request, instant: Instant::now(), answered: false });
 	}
+
+	fn note_peer_disconnected(&mut self, who: &PeerId) {
+		// a reply which arrived before the peer disconnected is still processed.
+		if self.open.get(who).is_some_and(|open| !open.answered) {
+			self.open.remove(who);
+		}
+	}
 }
 
 /// Configuration for the round catch-up mechanism.
@@ -1104,15 +1111,13 @@ impl<Block: BlockT> Inner<Block> {
 			return Action::Discard(Misbehavior::OutOfScopeMessage.cost());
 		};
 
-		if open.request.set_id != full.set_id {
-			return Action::Discard(cost::MALFORMED_CATCH_UP);
-		}
+		let malformed = open.request.set_id != full.set_id ||
+			open.request.round.0 > full.message.round_number ||
+			full.message.prevotes.is_empty() ||
+			full.message.precommits.is_empty();
 
-		if open.request.round.0 > full.message.round_number {
-			return Action::Discard(cost::MALFORMED_CATCH_UP);
-		}
-
-		if full.message.prevotes.is_empty() || full.message.precommits.is_empty() {
+		if malformed {
+			self.pending_catch_up.open.remove(who);
 			return Action::Discard(cost::MALFORMED_CATCH_UP);
 		}
 
@@ -1682,7 +1687,9 @@ impl<Block: BlockT> sc_network_gossip::Validator<Block> for GossipValidator<Bloc
 	}
 
 	fn peer_disconnected(&self, _context: &mut dyn ValidatorContext<Block>, who: &PeerId) {
-		self.inner.write().peers.peer_disconnected(who);
+		let mut inner = self.inner.write();
+		inner.peers.peer_disconnected(who);
+		inner.pending_catch_up.note_peer_disconnected(who);
 	}
 
 	fn validate(
@@ -3217,6 +3224,22 @@ mod tests {
 
 		// an asked peer may only reply once.
 		assert_eq!(reply(&val, &asked[0], 9), Action::Discard(cost::OUT_OF_SCOPE_MESSAGE));
+	}
+
+	#[test]
+	fn malformed_catch_up_reply_frees_its_request_slot() {
+		let (val, peers) = catch_up_validator(4);
+		let (malformed, waiting) = (peers[0], peers[3]);
+		for peer in &peers[..3] {
+			assert_eq!(announce_round(&val, peer, 10), vec![*peer]);
+		}
+		assert!(announce_round(&val, &waiting, 10).is_empty());
+
+		// a reply for an earlier round than requested can't help us catch up.
+		assert_eq!(reply(&val, &malformed, 8), Action::Discard(cost::MALFORMED_CATCH_UP));
+
+		// we can ask someone else right away instead of waiting for the request to time out.
+		assert_eq!(announce_round(&val, &waiting, 11), vec![waiting]);
 	}
 
 	#[test]

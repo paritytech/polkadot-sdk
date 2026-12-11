@@ -1060,6 +1060,24 @@ fn invalid_catch_up_reply_frees_its_request_slot() {
 }
 
 #[test]
+fn disconnected_peer_frees_its_catch_up_request_slot() {
+	let peers = (0..4).map(|_| PeerId::random()).collect::<Vec<_>>();
+	let (disconnected, waiting) = (peers[0], peers[3]);
+	let mut tester = CatchUpTester::new(&peers);
+	for peer in &peers[..3] {
+		assert_eq!(tester.announce_round_ahead(peer), vec![*peer]);
+	}
+	assert!(tester.announce_round_ahead(&waiting).is_empty());
+
+	let event = NotificationEvent::NotificationStreamClosed { peer: disconnected };
+	let _ = tester.tester.notification_tx.unbounded_send(event);
+	tester.drive();
+
+	// a disconnected peer can't reply, so we ask someone else right away.
+	assert_eq!(tester.announce_round_ahead(&waiting), vec![waiting]);
+}
+
+#[test]
 fn late_valid_catch_up_reply_is_neither_imported_nor_penalized() {
 	let (first, late) = (PeerId::random(), PeerId::random());
 	let mut tester = CatchUpTester::new(&[first, late]);
