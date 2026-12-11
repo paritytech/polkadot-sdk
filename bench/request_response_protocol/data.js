@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797022502996,
+  "lastUpdate": 1797027145634,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -160271,6 +160271,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2992212005,
             "range": "± 27314463",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "robertvaneerdewijk@gmail.com",
+            "name": "0xRVE",
+            "username": "0xRVE"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "bc16e51de4bb6539caffb213b013e9bb81513d98",
+          "message": "xcm-executor: pay for the end-of-message refund and stop buying back refunds (#13552)\n\nThe executor refunds unused weight at the end of every paid message and\ntraps what is left in its registers, and this work was free. The\nbenchmarks of `BuyExecution` and `PayFees` now also run that\nend-of-message processing, so every message that pays for execution pays\nfor it too. Runtimes get this when they regenerate their XCM weights.\nThe `BuyExecution` benchmark buys a fixed weight when\n`worst_case_for_trader` gives no limit, where it used touy nothing.\n\nA refund is no longer sold back to the trader when holding has no room\nfor it. The trader is now not asked for a refund when holding has no\nfree slot, and keeps it. Leftover fees that holding has no room for stay\nin the fees register and are trapped on their own at the end of the\nmessage, so they can be claimed. Before, they were lost. `RefundSurplus`\nsucceeds either way. Holding only gets that full when a message fills it\non purpose, so this keeps the code simple and does not try to do more\nfor that case.\n\n`BuyExecution` and `PayFees` cost slightly more, as they now also pay\nfor the refund of unused weight and the trapping of leftover assets at\nthe end of the message.\n\n---------\n\nSigned-off-by: Adrian Catangiu <adrian@parity.io>\nCo-authored-by: Adrian Catangiu <adrian@parity.io>\nCo-authored-by: Claude Fable 5.2 <noreply@anthropic.com>\nCo-authored-by: Francisco Aguirre <francisco@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Francisco Aguirre <franciscoaguirreperez@gmail.com>",
+          "timestamp": "2026-12-11T20:21:24Z",
+          "tree_id": "bf8310c41cb4da102c7d668bf5777cb4238b703a",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/bc16e51de4bb6539caffb213b013e9bb81513d98"
+        },
+        "date": 1797027107949,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19824343,
+            "range": "± 133433",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20167877,
+            "range": "± 170220",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21619456,
+            "range": "± 140635",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 25657253,
+            "range": "± 178874",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 57982103,
+            "range": "± 480855",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 319442208,
+            "range": "± 3534774",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2357604032,
+            "range": "± 196754201",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 16885308,
+            "range": "± 106317",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 16958450,
+            "range": "± 126723",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 17549986,
+            "range": "± 40435",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22158550,
+            "range": "± 57613",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 58327331,
+            "range": "± 311914",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 339905233,
+            "range": "± 3389153",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2744804288,
+            "range": "± 43050806",
             "unit": "ns/iter"
           }
         ]
