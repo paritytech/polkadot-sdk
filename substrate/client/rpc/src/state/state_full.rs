@@ -72,6 +72,39 @@ fn dedup_keys(keys: Vec<StorageKey>) -> Vec<StorageKey> {
 	keys.into_iter().filter(|key| seen.insert(key.clone())).collect()
 }
 
+/// Builds the read proof of `keys` at `block` from the proof nodes `prove` returns per key.
+///
+/// Fails as soon as the proof doesn't fit into `max_response_size`.
+fn read_proof_within_budget<Block: BlockT, Nodes: IntoIterator<Item = Vec<u8>>>(
+	block: Block::Hash,
+	keys: Vec<StorageKey>,
+	max_response_size: MaxResponseSize,
+	mut prove: impl FnMut(&[u8]) -> ClientResult<Nodes>,
+) -> Result<ReadProof<Block::Hash>> {
+	let mut budget = ResponseBudget::new(max_response_size);
+	let mut read_proof = ReadProof { at: block, proof: Vec::new() };
+	let envelope_size =
+		serde_json::to_vec(&read_proof).map_err(|e| Error::Client(Box::new(e)))?.len();
+	budget.consume_bytes(envelope_size)?;
+
+	// The proof of all keys is the union of the nodes of the proofs of the single keys.
+	let mut nodes = HashSet::new();
+	for key in dedup_keys(keys) {
+		for node in prove(&key.0).map_err(client_err)? {
+			if nodes.contains(&node) {
+				continue;
+			}
+			// The comma separating the node from the previous one.
+			budget.consume_bytes(if nodes.is_empty() { 0 } else { 1 })?;
+			budget.consume_hex(&node)?;
+			nodes.insert(node);
+		}
+	}
+
+	read_proof.proof = nodes.into_iter().map(Into::into).collect();
+	Ok(read_proof)
+}
+
 /// Ranges to query in `state_queryStorage`.
 struct QueryStorageRange<Block: BlockT> {
 	/// Hashes of all the blocks in the range.
@@ -442,15 +475,14 @@ where
 		&self,
 		block: Option<Block::Hash>,
 		keys: Vec<StorageKey>,
+		max_response_size: MaxResponseSize,
 	) -> std::result::Result<ReadProof<Block::Hash>, Error> {
-		self.block_or_best(block)
-			.and_then(|block| {
-				self.client
-					.read_proof(block, &mut keys.iter().map(|key| key.0.as_ref()))
-					.map(|proof| proof.into_iter_nodes().map(|node| node.into()).collect())
-					.map(|proof| ReadProof { at: block, proof })
-			})
-			.map_err(client_err)
+		let block = self.block_or_best(block).map_err(client_err)?;
+		read_proof_within_budget::<Block, _>(block, keys, max_response_size, |key| {
+			self.client
+				.read_proof(block, &mut std::iter::once(key))
+				.map(|proof| proof.into_iter_nodes())
+		})
 	}
 
 	fn subscribe_runtime_version(&self, pending: PendingSubscriptionSink) {
@@ -640,25 +672,18 @@ where
 		block: Option<Block::Hash>,
 		storage_key: PrefixedStorageKey,
 		keys: Vec<StorageKey>,
+		max_response_size: MaxResponseSize,
 	) -> std::result::Result<ReadProof<Block::Hash>, Error> {
-		self.block_or_best(block)
-			.and_then(|block| {
-				let child_info = match ChildType::from_prefixed_key(&storage_key) {
-					Some((ChildType::ParentKeyId, storage_key)) => {
-						ChildInfo::new_default(storage_key)
-					},
-					None => return Err(sp_blockchain::Error::InvalidChildStorageKey),
-				};
-				self.client
-					.read_child_proof(
-						block,
-						&child_info,
-						&mut keys.iter().map(|key| key.0.as_ref()),
-					)
-					.map(|proof| proof.into_iter_nodes().map(|node| node.into()).collect())
-					.map(|proof| ReadProof { at: block, proof })
-			})
-			.map_err(client_err)
+		let child_info = match ChildType::from_prefixed_key(&storage_key) {
+			Some((ChildType::ParentKeyId, storage_key)) => ChildInfo::new_default(storage_key),
+			None => return Err(client_err(sp_blockchain::Error::InvalidChildStorageKey)),
+		};
+		let block = self.block_or_best(block).map_err(client_err)?;
+		read_proof_within_budget::<Block, _>(block, keys, max_response_size, |key| {
+			self.client
+				.read_child_proof(block, &child_info, &mut std::iter::once(key))
+				.map(|proof| proof.into_iter_nodes())
+		})
 	}
 
 	fn storage_keys(
