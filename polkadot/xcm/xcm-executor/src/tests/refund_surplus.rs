@@ -165,6 +165,11 @@ fn withdraw_into_holding(vm: &mut XcmExecutor<XcmConfig>, assets: Vec<Asset>) {
 	assert!(vm.bench_process(Xcm(vec![WithdrawAsset(assets.into())])).is_ok());
 }
 
+/// The assets of a register, in order.
+fn asset_list_of(assets: &crate::AssetsInHolding) -> Vec<Asset> {
+	assets.assets_iter().collect()
+}
+
 /// `count` assets other than `Here`.
 fn other_assets(count: u128) -> Vec<Asset> {
 	(1..=count).map(|index| (GeneralIndex(index), 10u128).into()).collect()
@@ -239,4 +244,91 @@ fn refund_and_fees_join_the_holding_trap_when_they_fit() {
 	assert_eq!(batches[0].len(), 20);
 	assert!(batches[0].contains(&(Here, 10u128).into()));
 	assert_trapped_batches_are_claimable();
+}
+
+/// A `ReportError` to the parent, which charges a delivery fee of `1` of `Here`.
+fn report_error() -> Xcm<TestCall> {
+	let response_info =
+		QueryResponseInfo { destination: Parent.into(), query_id: 0, max_weight: Weight::zero() };
+	Xcm(vec![ReportError(response_info)])
+}
+
+/// Makes `RefundSurplus` refund `(2, 2)` of weight with holding empty and without room, so that
+/// the refund stays in `fees`. Holding gets its room back afterwards.
+fn refund_into_fees(vm: &mut XcmExecutor<XcmConfig>) {
+	assert_eq!(vm.holding().len(), 0);
+	vm.set_total_surplus(Weight::from_parts(2, 2));
+	vm.set_holding_limit(0);
+	assert!(vm.bench_process(Xcm(vec![RefundSurplus])).is_ok());
+	assert_eq!(vm.total_refunded(), &Weight::from_parts(2, 2));
+	assert_eq!(vm.holding().len(), 0);
+	vm.set_holding_limit(MaxAssetsIntoHolding::get() as usize);
+}
+
+#[test]
+fn refund_in_fees_after_buy_execution_does_not_pay_delivery_fees() {
+	add_asset(SENDER, (Here, 4u128));
+	// The `4` withdrawn is all spent on the weight of `(2, 2)`, so holding ends up empty.
+	let xcm = Xcm::<TestCall>(vec![
+		WithdrawAsset((Here, 4u128).into()),
+		BuyExecution {
+			fees: (Here, 4u128).into(),
+			weight_limit: Limited(Weight::from_parts(2, 2)),
+		},
+	]);
+	let (mut vm, _) = instantiate_executor(SENDER, xcm.clone());
+	assert!(vm.bench_process(xcm).is_ok());
+
+	refund_into_fees(&mut vm);
+	assert_eq!(asset_list_of(vm.fees()), [(Here, 4u128).into()]);
+
+	withdraw_into_holding(&mut vm, vec![(Here, 5u128).into()]);
+	assert!(vm.bench_process(report_error()).is_ok());
+
+	// `PayFees` was not used, so the delivery fee of `1` comes from holding.
+	assert_eq!(asset_list_of(vm.holding()), [(Here, 4u128).into()]);
+	assert_eq!(asset_list_of(vm.fees()), [(Here, 4u128).into()]);
+}
+
+#[test]
+fn refund_in_fees_after_pay_fees_pays_delivery_fees() {
+	let mut vm = executor_with_leftover_fees();
+
+	refund_into_fees(&mut vm);
+	// The refund of `4` and the leftover fees of `6`.
+	assert_eq!(asset_list_of(vm.fees()), [(Here, 10u128).into()]);
+
+	withdraw_into_holding(&mut vm, vec![(Here, 5u128).into()]);
+	assert!(vm.bench_process(report_error()).is_ok());
+
+	// The delivery fee of `1` comes from `fees`, which has the asset given to `PayFees`.
+	assert_eq!(asset_list_of(vm.holding()), [(Here, 5u128).into()]);
+	assert_eq!(asset_list_of(vm.fees()), [(Here, 9u128).into()]);
+}
+
+#[test]
+fn delivery_fees_use_the_pay_fees_asset_and_not_a_refund_in_another_asset() {
+	let fee_asset = || AssetId(GeneralIndex(5).into());
+	set_trader_asset(fee_asset());
+	enable_asset_exchange();
+	add_asset(SENDER, (fee_asset(), 100u128));
+	let xcm = Xcm::<TestCall>::builder()
+		.withdraw_asset((fee_asset(), 100u128))
+		.pay_fees((fee_asset(), 10u128))
+		.deposit_asset(All, RECIPIENT)
+		.build();
+	let (mut vm, _) = instantiate_executor(SENDER, xcm.clone());
+	assert!(vm.bench_process(xcm).is_ok());
+	assert_eq!(asset_list_of(vm.fees()), [(fee_asset(), 6u128).into()]);
+
+	// The refund comes in `Here`, as it can from a tuple of traders when the message also buys
+	// weight with another asset. `Here` sorts before the asset given to `PayFees`.
+	set_trader_asset(Here);
+	refund_into_fees(&mut vm);
+	assert_eq!(asset_list_of(vm.fees()), [(Here, 4u128).into(), (fee_asset(), 6u128).into()]);
+
+	assert!(vm.bench_process(report_error()).is_ok());
+
+	// The delivery fee of `1` of `Here` is paid by swapping the asset given to `PayFees`.
+	assert_eq!(asset_list_of(vm.fees()), [(Here, 4u128).into(), (fee_asset(), 5u128).into()]);
 }

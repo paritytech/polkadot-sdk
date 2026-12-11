@@ -94,6 +94,9 @@ pub struct XcmExecutor<Config: config::Config> {
 	/// Asset provided in last `BuyExecution` instruction (if any) in current XCM program. Same
 	/// asset type will be used for paying any potential delivery fees incurred by the program.
 	asset_used_in_buy_execution: Option<AssetId>,
+	/// Asset provided in the `PayFees` instruction (if any) of the current XCM program. While the
+	/// `fees` register has some of it, delivery fees are paid with it from there.
+	asset_used_in_pay_fees: Option<AssetId>,
 	/// Stores the current message's weight.
 	message_weight: Weight,
 	asset_claimer: Option<Location>,
@@ -218,6 +221,9 @@ impl<Config: config::Config> XcmExecutor<Config> {
 	}
 	pub fn asset_used_in_buy_execution(&self) -> &Option<AssetId> {
 		&self.asset_used_in_buy_execution
+	}
+	pub fn asset_used_in_pay_fees(&self) -> &Option<AssetId> {
+		&self.asset_used_in_pay_fees
 	}
 }
 
@@ -392,6 +398,7 @@ impl<Config: config::Config> XcmExecutor<Config> {
 			fees_mode: FeesMode { jit_withdraw: false },
 			fees: AssetsInHolding::new(),
 			asset_used_in_buy_execution: None,
+			asset_used_in_pay_fees: None,
 			message_weight: Weight::zero(),
 			asset_claimer: None,
 			already_paid_fees: false,
@@ -404,9 +411,8 @@ impl<Config: config::Config> XcmExecutor<Config> {
 	/// This includes refunding surplus weight, trapping extra holding funds, and returning any
 	/// errors during execution.
 	pub fn post_process(mut self, xcm_weight: Weight) -> Outcome {
-		// Refund the surplus the message did not ask for itself. The work is paid for by the
-		// `BuyExecution` or `PayFees` of the message, whose weights include that of a
-		// `RefundSurplus`.
+		// Refund the surplus the message did not ask for itself. The work done here is paid for by
+		// the `BuyExecution` or `PayFees` of the message, whose weights include it.
 		self.refund_surplus();
 		drop(self.trader);
 
@@ -588,9 +594,7 @@ impl<Config: config::Config> XcmExecutor<Config> {
 				self.fees.subsume_assets(refund);
 			}
 		}
-		if !self.fees.is_empty() &&
-			self.ensure_can_subsume_assets(self.fees_new_to_holding()).is_ok()
-		{
+		if self.ensure_can_subsume_assets(self.fees_new_to_holding()).is_ok() {
 			let leftover_fees = self.fees.saturating_take(Wild(All));
 			tracing::trace!(
 				target: "xcm::refund_surplus",
@@ -602,6 +606,16 @@ impl<Config: config::Config> XcmExecutor<Config> {
 			target: "xcm::refund_surplus",
 			total_refunded = ?self.total_refunded,
 		);
+	}
+
+	/// The asset given to `PayFees`, while the `fees` register has some of it.
+	///
+	/// `fees` can also hold a refund that holding had no room for, possibly in another asset, so
+	/// what it holds does not tell which asset pays for fees.
+	fn pay_fees_asset(&self) -> Option<&AssetId> {
+		self.asset_used_in_pay_fees
+			.as_ref()
+			.filter(|id| self.fees.fungible.contains_key(*id))
 	}
 
 	/// Takes `fees` from holding or fees registers.
@@ -639,15 +653,17 @@ impl<Config: config::Config> XcmExecutor<Config> {
 		} else {
 			// This condition exists to support `BuyExecution` while the ecosystem
 			// transitions to `PayFees`.
-			let assets_to_pay_delivery_fees: AssetsInHolding = if self.fees.is_empty() {
-				// Means `BuyExecution` was used, we'll find the fees in the `holding` register.
+			let assets_to_pay_delivery_fees: AssetsInHolding = if self.pay_fees_asset().is_none() {
+				// Either `BuyExecution` was used or nothing is left of what `PayFees` set aside,
+				// we'll find the fees in the `holding` register.
 				self.holding.try_take(asset_to_pay_for_fees.clone().into()).map_err(|e| {
 					tracing::error!(target: "xcm::fees", ?e, ?asset_to_pay_for_fees,
 							"Holding doesn't hold enough for fees");
 					XcmError::NotHoldingFees
 				})?
 			} else {
-				// Means `PayFees` was used, we'll find the fees in the `fees` register.
+				// Means `PayFees` was used and some of its asset is left, we'll find the fees in
+				// the `fees` register.
 				self.fees.try_take(asset_to_pay_for_fees.clone().into()).map_err(|e| {
 					tracing::error!(target: "xcm::fees", ?e, ?asset_to_pay_for_fees,
 							"Fees register doesn't hold enough for fees");
@@ -691,8 +707,8 @@ impl<Config: config::Config> XcmExecutor<Config> {
 	/// it will just return `asset_needed_for_fees`.
 	fn calculate_asset_for_delivery_fees(&self, asset_needed_for_fees: Asset) -> Asset {
 		let Some(asset_wanted_for_fees) =
-			// we try to swap first asset in the fees register (should only ever be one),
-			self.fees.fungible.first_key_value().map(|(id, _)| id).or_else(|| {
+			// we try to swap the asset given to `PayFees`, if the fees register has some of it,
+			self.pay_fees_asset().or_else(|| {
 				// or the one used in BuyExecution
 				self.asset_used_in_buy_execution.as_ref()
 			})
@@ -1519,6 +1535,7 @@ impl<Config: config::Config> XcmExecutor<Config> {
 				}
 				// Make sure `PayFees` won't be processed again.
 				self.already_paid_fees = true;
+				let asset_id = asset.id.clone();
 				// The max we're willing to pay for fees is decided by the `asset` operand.
 				tracing::trace!(
 					target: "xcm::executor::PayFees",
@@ -1543,6 +1560,9 @@ impl<Config: config::Config> XcmExecutor<Config> {
 							})?;
 						// Move unspent to the `fees` register, it can later be moved to holding by calling `RefundSurplus`.
 						self_ref.fees.subsume_assets(unspent);
+						// Save the asset being used for fees, so we later know what should be used
+						// for delivery fees. Only recorded once the purchase went through.
+						self_ref.asset_used_in_pay_fees = Some(asset_id);
 						Ok(())
 					},
 					|self_ref| {
