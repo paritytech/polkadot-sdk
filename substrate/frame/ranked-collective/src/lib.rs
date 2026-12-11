@@ -956,7 +956,8 @@ pub mod pallet {
 		fn try_state_index() -> Result<(), sp_runtime::TryRuntimeError> {
 			IdToIndex::<T, I>::iter().try_for_each(
 				|(rank, who, member_index)| -> DispatchResult {
-					let who_from_index = IndexToId::<T, I>::get(rank, member_index).unwrap();
+					let who_from_index = IndexToId::<T, I>::get(rank, member_index)
+						.ok_or("`IdToIndex` entry has no matching `IndexToId` entry")?;
 					ensure!(
 				who == who_from_index,
 				"`Member` in storage of `IdToIndex` should be the same as `Member` in `IndexToId`."
