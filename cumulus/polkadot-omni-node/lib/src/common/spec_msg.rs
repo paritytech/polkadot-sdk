@@ -26,15 +26,15 @@
 //! The own chain's peers, which the archive backfills from, are the ones sync is connected to.
 
 use crate::common::{
-	discovery_metrics::Metrics,
+	discovery_metrics::Metrics as DiscoveryMetrics,
 	relay_peers::{RelayPeers, RelayPeersParams},
 	types::{ParachainBackend, ParachainClient},
 	ConstructNodeRuntimeApi, NodeBlock,
 };
 use cumulus_client_spec_msg::{
 	fetch_protocol_config, protocol_name, run_archiver, run_backfill, run_receiver,
-	run_request_handler, Archive, AuxArchiveStore, Budget, Metrics, NetworkTransport, Outcome,
-	Receiver, Transport,
+	run_request_handler, Archive, AuxArchiveStore, Budget, Metrics as DeliveryMetrics,
+	NetworkTransport, Outcome, Receiver, Transport,
 };
 use cumulus_primitives_core::{relay_chain::Hash as RelayHash, ParaId};
 use cumulus_primitives_spec_messaging_protocol::SpecMsgApi;
@@ -91,8 +91,6 @@ pub(crate) struct SpecMsgNetwork<Block: NodeBlock> {
 	pub relay_chain_network: Arc<dyn NetworkService>,
 	pub relay_chain_fork_id: Option<String>,
 	pub allow_private_ip: bool,
-	/// The parachain registry for discovery metrics.
-	pub prometheus_registry: Option<prometheus_endpoint::Registry>,
 }
 
 /// The receiver a collator feeds its inherent and collations from.
@@ -138,18 +136,18 @@ where
 	Block: NodeBlock,
 	RuntimeApi: ConstructNodeRuntimeApi<Block, ParachainClient<Block, RuntimeApi>>,
 {
-	let metrics = Metrics::register(registry).unwrap_or_else(|error| {
+	let delivery_metrics = DeliveryMetrics::register(registry).unwrap_or_else(|error| {
 		log::warn!(target: "spec-msg", "Failed to register spec-msg metrics: {error}");
-		Metrics::default()
+		DeliveryMetrics::default()
 	});
 	let archive = Arc::new(parking_lot::RwLock::new(
-		Archive::open(AuxArchiveStore::new(client.clone())).with_metrics(metrics.clone()),
+		Archive::open(AuxArchiveStore::new(client.clone())).with_metrics(delivery_metrics.clone()),
 	));
 
 	let spawner = task_manager.spawn_handle();
-	let metrics = Metrics::register(net.prometheus_registry.as_ref()).unwrap_or_else(|error| {
+	let discovery_metrics = DiscoveryMetrics::register(registry).unwrap_or_else(|error| {
 		tracing::warn!(target: LOG_TARGET, "Could not register peer discovery metrics: {error}");
-		Metrics::default()
+		DiscoveryMetrics::default()
 	});
 	let relay_peers = RelayPeers::new(RelayPeersParams {
 		own: para_id,
@@ -161,7 +159,7 @@ where
 		kademlia: registered.kademlia,
 		allow_private_ip: net.allow_private_ip,
 		spawner: spawner.clone(),
-		metrics,
+		metrics: discovery_metrics,
 	});
 	let own_peers = Arc::new(parking_lot::Mutex::new(Vec::new()));
 	spawner.spawn(
@@ -206,8 +204,9 @@ where
 		return None;
 	}
 
-	let receiver: SpecMsgReceiver =
-		Arc::new(Receiver::new(para_id, Budget::default(), transport).with_metrics(metrics));
+	let receiver: SpecMsgReceiver = Arc::new(
+		Receiver::new(para_id, Budget::default(), transport).with_metrics(delivery_metrics),
+	);
 	spawner.spawn(
 		"spec-msg-receiver",
 		Some("spec-msg"),
