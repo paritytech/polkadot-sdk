@@ -19,10 +19,9 @@ use alloc::{vec, vec::Vec};
 use core::time::Duration;
 use frame_support::{
 	ord_parameter_types, parameter_types,
-	traits::{ConstU32, EitherOfDiverse},
+	traits::{ConstU32, EitherOfDiverse, Get},
 };
 use frame_system::{EnsureRoot, EnsureSignedBy};
-use pallet_price_oracle::Signers;
 
 /// The collators: the current Aura authorities.
 ///
@@ -31,8 +30,8 @@ use pallet_price_oracle::Signers;
 /// <https://github.com/paritytech/polkadot-sdk/issues/14034>.
 pub struct Collators;
 
-impl Signers<AuraId> for Collators {
-	fn signers() -> Vec<AuraId> {
+impl Get<Vec<AuraId>> for Collators {
+	fn get() -> Vec<AuraId> {
 		pallet_aura::Authorities::<Runtime>::get().into_inner()
 	}
 }
@@ -61,7 +60,6 @@ impl pallet_price_oracle::Config for Runtime {
 	type SignerSignature = sp_consensus_aura::sr25519::AuthoritySignature;
 	type Signers = Collators;
 	type MaxSigners = ConstU32<600>;
-	type PricingMethod = pallet_price_oracle::order_book::OrderBookPricing;
 	type MaxCrossRates = ConstU32<4>;
 	type ChainTime = LatestRelayTime;
 	type FutureTolerance = FutureTolerance;

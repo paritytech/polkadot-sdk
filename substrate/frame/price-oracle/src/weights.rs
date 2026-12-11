@@ -27,10 +27,6 @@ pub trait WeightInfo {
 	fn set_parameters() -> Weight;
 	/// Setting the pause flags.
 	fn set_pause() -> Weight;
-	/// Adding or updating a venue.
-	fn set_venue() -> Weight;
-	/// Removing a venue.
-	fn remove_venue() -> Weight;
 	/// Adding or updating a market.
 	fn set_market() -> Weight;
 	/// Removing a market.
@@ -62,12 +58,6 @@ impl WeightInfo for () {
 		ADMIN_CALL
 	}
 	fn set_pause() -> Weight {
-		ADMIN_CALL
-	}
-	fn set_venue() -> Weight {
-		ADMIN_CALL
-	}
-	fn remove_venue() -> Weight {
 		ADMIN_CALL
 	}
 	fn set_market() -> Weight {

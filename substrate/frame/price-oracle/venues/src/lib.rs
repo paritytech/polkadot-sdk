@@ -19,14 +19,13 @@
 //!
 //! Each function builds one market as stored by
 //! [`Pallet::set_market`](pallet_price_oracle::Pallet::set_market), with an order book query and
-//! a recent trades query. The definitions are generic over the asset pair. The venue and pair are
-//! those the runtime assigns, and the symbol names any pair the exchange lists, in the exchange's
-//! own convention. The markets are priced by
-//! [`OrderBookPricing`](pallet_price_oracle::order_book::OrderBookPricing), with the health
-//! limits the runtime chooses.
+//! a recent trades query. The definitions are generic over the asset pair. The pair is the one
+//! the runtime assigns, and the symbol names any pair the exchange lists, in the exchange's own
+//! convention. The markets are priced by the [`pricing`](pallet_price_oracle::pricing) module, with
+//! the health limits the runtime chooses.
 //!
 //! Each definition is tested against a sample response of the exchange. A definition is `None`
-//! only if one of its values does not fit the bounds of the registry.
+//! only if one of its values does not fit the bounds of the request types.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
@@ -34,16 +33,12 @@ extern crate alloc;
 
 use alloc::{format, vec::Vec};
 use pallet_price_oracle::{
-	order_book::{
-		schema::{LevelLayout, Path, PathStep, ResponseSchema, TimeFormat},
-		HealthLimits, OrderBookParams,
-	},
-	registry::{MaxParamName, MaxParamValue, StoredMarket, StoredQuery, StoredRequest},
+	market::StoredQuery,
+	request::{MaxParamName, MaxParamValue, StoredRequest},
+	response::{LevelLayout, Path, PathStep, ResponseSchema, TimeFormat},
+	StoredMarket,
 };
-use sp_price_oracle::{
-	market::{Method, QueryTag, VenueId},
-	PairId, Price,
-};
+use sp_price_oracle::{market::QueryTag, PairId, Price};
 use sp_runtime::{
 	traits::{Get, One},
 	BoundedVec,
@@ -77,40 +72,40 @@ const ARRAY: LevelLayout = LevelLayout::Array { price: 0, amount: 1 };
 
 /// The Binance spot market of `symbol`.
 pub fn binance_spot(
-	venue: VenueId,
 	pair: PairId,
 	symbol: &str,
-	limits: HealthLimits,
-) -> Option<StoredMarket<OrderBookParams>> {
+	impact_size: Price,
+	max_trade_age_ms: u32,
+) -> Option<StoredMarket> {
 	// The host for public market data only. `api.binance.com` refuses a node in the US.
-	binance(venue, pair, "data-api.binance.vision", "/api/v3", symbol, limits)
+	binance(pair, "data-api.binance.vision", "/api/v3", symbol, impact_size, max_trade_age_ms)
 }
 
 /// The Binance USDⓈ-M perpetual of `symbol`. Sizes are in the base asset.
 pub fn binance_perp(
-	venue: VenueId,
 	pair: PairId,
 	symbol: &str,
-	limits: HealthLimits,
-) -> Option<StoredMarket<OrderBookParams>> {
-	binance(venue, pair, "fapi.binance.com", "/fapi/v1", symbol, limits)
+	impact_size: Price,
+	max_trade_age_ms: u32,
+) -> Option<StoredMarket> {
+	binance(pair, "fapi.binance.com", "/fapi/v1", symbol, impact_size, max_trade_age_ms)
 }
 
 /// The book is `{"bids": [[price, qty], ..], "asks": [..]}` and the trades are
 /// `[{"time": ms, ..}, ..]`.
 fn binance(
-	venue: VenueId,
 	pair: PairId,
 	host: &str,
 	prefix: &str,
 	symbol: &str,
-	limits: HealthLimits,
-) -> Option<StoredMarket<OrderBookParams>> {
+	impact_size: Price,
+	max_trade_age_ms: u32,
+) -> Option<StoredMarket> {
 	market(
-		venue,
 		pair,
 		Price::one(),
-		limits,
+		impact_size,
+		max_trade_age_ms,
 		book(
 			request(
 				host,
@@ -138,41 +133,41 @@ fn binance(
 
 /// The OKX spot market of `inst_id`.
 pub fn okx_spot(
-	venue: VenueId,
 	pair: PairId,
 	inst_id: &str,
-	limits: HealthLimits,
-) -> Option<StoredMarket<OrderBookParams>> {
-	okx(venue, pair, inst_id, Price::one(), limits)
+	impact_size: Price,
+	max_trade_age_ms: u32,
+) -> Option<StoredMarket> {
+	okx(pair, inst_id, Price::one(), impact_size, max_trade_age_ms)
 }
 
 /// The OKX perpetual swap of `inst_id`. Sizes are in contracts of `contract_size` base units,
 /// the instrument's `ctVal`.
 pub fn okx_perp(
-	venue: VenueId,
 	pair: PairId,
 	inst_id: &str,
 	contract_size: Price,
-	limits: HealthLimits,
-) -> Option<StoredMarket<OrderBookParams>> {
-	okx(venue, pair, inst_id, contract_size, limits)
+	impact_size: Price,
+	max_trade_age_ms: u32,
+) -> Option<StoredMarket> {
+	okx(pair, inst_id, contract_size, impact_size, max_trade_age_ms)
 }
 
 /// The book is `{"data": [{"bids": [[price, size, ..], ..], "asks": [..]}]}` and the trades
 /// are `{"data": [{"ts": "ms", ..}, ..]}`.
 fn okx(
-	venue: VenueId,
 	pair: PairId,
 	inst_id: &str,
 	contract_size: Price,
-	limits: HealthLimits,
-) -> Option<StoredMarket<OrderBookParams>> {
+	impact_size: Price,
+	max_trade_age_ms: u32,
+) -> Option<StoredMarket> {
 	const HOST: &str = "www.okx.com";
 	market(
-		venue,
 		pair,
 		contract_size,
-		limits,
+		impact_size,
+		max_trade_age_ms,
 		book(
 			request(
 				HOST,
@@ -200,39 +195,39 @@ fn okx(
 
 /// The Bybit spot market of `symbol`.
 pub fn bybit_spot(
-	venue: VenueId,
 	pair: PairId,
 	symbol: &str,
-	limits: HealthLimits,
-) -> Option<StoredMarket<OrderBookParams>> {
-	bybit(venue, pair, "spot", symbol, limits)
+	impact_size: Price,
+	max_trade_age_ms: u32,
+) -> Option<StoredMarket> {
+	bybit(pair, "spot", symbol, impact_size, max_trade_age_ms)
 }
 
 /// The Bybit USDT perpetual of `symbol`. Sizes are in the base asset.
 pub fn bybit_perp(
-	venue: VenueId,
 	pair: PairId,
 	symbol: &str,
-	limits: HealthLimits,
-) -> Option<StoredMarket<OrderBookParams>> {
-	bybit(venue, pair, "linear", symbol, limits)
+	impact_size: Price,
+	max_trade_age_ms: u32,
+) -> Option<StoredMarket> {
+	bybit(pair, "linear", symbol, impact_size, max_trade_age_ms)
 }
 
 /// The book is `{"result": {"b": [[price, size], ..], "a": [..]}}` and the trades are
 /// `{"result": {"list": [{"time": "ms", ..}, ..]}}`.
 fn bybit(
-	venue: VenueId,
 	pair: PairId,
 	category: &str,
 	symbol: &str,
-	limits: HealthLimits,
-) -> Option<StoredMarket<OrderBookParams>> {
+	impact_size: Price,
+	max_trade_age_ms: u32,
+) -> Option<StoredMarket> {
 	const HOST: &str = "api.bybit.com";
 	market(
-		venue,
 		pair,
 		Price::one(),
-		limits,
+		impact_size,
+		max_trade_age_ms,
 		book(
 			request(
 				HOST,
@@ -263,17 +258,17 @@ fn bybit(
 /// The book is `{"bids": [[price, qty], ..], "asks": [..]}` and the trades are
 /// `[{"time": ms, ..}, ..]`.
 pub fn mexc_spot(
-	venue: VenueId,
 	pair: PairId,
 	symbol: &str,
-	limits: HealthLimits,
-) -> Option<StoredMarket<OrderBookParams>> {
+	impact_size: Price,
+	max_trade_age_ms: u32,
+) -> Option<StoredMarket> {
 	const HOST: &str = "api.mexc.com";
 	market(
-		venue,
 		pair,
 		Price::one(),
-		limits,
+		impact_size,
+		max_trade_age_ms,
 		book(
 			request(
 				HOST,
@@ -305,18 +300,18 @@ pub fn mexc_spot(
 /// The book is `{"data": {"bids": [[price, vol, ..], ..], "asks": [..]}}` and the trades are
 /// `{"data": [{"t": ms, ..}, ..]}`.
 pub fn mexc_perp(
-	venue: VenueId,
 	pair: PairId,
 	symbol: &str,
 	contract_size: Price,
-	limits: HealthLimits,
-) -> Option<StoredMarket<OrderBookParams>> {
+	impact_size: Price,
+	max_trade_age_ms: u32,
+) -> Option<StoredMarket> {
 	const HOST: &str = "contract.mexc.com";
 	market(
-		venue,
 		pair,
 		contract_size,
-		limits,
+		impact_size,
+		max_trade_age_ms,
 		book(
 			request(
 				HOST,
@@ -347,17 +342,17 @@ pub fn mexc_perp(
 /// The book is `{"data": {"bids": [[price, size], ..], "asks": [..]}}` and the ticker is
 /// `{"data": {"time": ms, ..}}`.
 pub fn kucoin_spot(
-	venue: VenueId,
 	pair: PairId,
 	symbol: &str,
-	limits: HealthLimits,
-) -> Option<StoredMarket<OrderBookParams>> {
+	impact_size: Price,
+	max_trade_age_ms: u32,
+) -> Option<StoredMarket> {
 	const HOST: &str = "api.kucoin.com";
 	market(
-		venue,
 		pair,
 		Price::one(),
-		limits,
+		impact_size,
+		max_trade_age_ms,
 		book(
 			request(
 				HOST,
@@ -389,18 +384,18 @@ pub fn kucoin_spot(
 /// The book is `{"data": {"bids": [[price, size], ..], "asks": [..]}}` and the ticker, the
 /// last trade, is `{"data": {"ts": ns, ..}}`.
 pub fn kucoin_perp(
-	venue: VenueId,
 	pair: PairId,
 	symbol: &str,
 	contract_size: Price,
-	limits: HealthLimits,
-) -> Option<StoredMarket<OrderBookParams>> {
+	impact_size: Price,
+	max_trade_age_ms: u32,
+) -> Option<StoredMarket> {
 	const HOST: &str = "api-futures.kucoin.com";
 	market(
-		venue,
 		pair,
 		contract_size,
-		limits,
+		impact_size,
+		max_trade_age_ms,
 		book(
 			request(HOST, "/api/v1/level2/depth100", &[("symbol", symbol)], MAX_BOOK_BYTES)?,
 			&[PathStep::key("data")?, PathStep::key("bids")?],
@@ -421,17 +416,17 @@ pub fn kucoin_perp(
 /// The book is `{"bids": [[price, amount], ..], "asks": [..]}` and the trades are
 /// `[{"create_time_ms": "ms", ..}, ..]`.
 pub fn gate_spot(
-	venue: VenueId,
 	pair: PairId,
 	currency_pair: &str,
-	limits: HealthLimits,
-) -> Option<StoredMarket<OrderBookParams>> {
+	impact_size: Price,
+	max_trade_age_ms: u32,
+) -> Option<StoredMarket> {
 	const HOST: &str = "api.gateio.ws";
 	market(
-		venue,
 		pair,
 		Price::one(),
-		limits,
+		impact_size,
+		max_trade_age_ms,
 		book(
 			request(
 				HOST,
@@ -463,18 +458,18 @@ pub fn gate_spot(
 /// The book is `{"bids": [{"p": price, "s": size}, ..], "asks": [..]}` and the trades are
 /// `[{"create_time": s, ..}, ..]`.
 pub fn gate_perp(
-	venue: VenueId,
 	pair: PairId,
 	contract: &str,
 	contract_size: Price,
-	limits: HealthLimits,
-) -> Option<StoredMarket<OrderBookParams>> {
+	impact_size: Price,
+	max_trade_age_ms: u32,
+) -> Option<StoredMarket> {
 	const HOST: &str = "api.gateio.ws";
 	market(
-		venue,
 		pair,
 		contract_size,
-		limits,
+		impact_size,
+		max_trade_age_ms,
 		book(
 			request(
 				HOST,
@@ -505,18 +500,18 @@ pub fn gate_perp(
 /// The book is `{"data": {"bids": [[price, size], ..], "asks": [..]}}` and the trades are
 /// `{"data": [{"ts": "ms", ..}, ..]}`.
 pub fn bitget_perp(
-	venue: VenueId,
 	pair: PairId,
 	symbol: &str,
-	limits: HealthLimits,
-) -> Option<StoredMarket<OrderBookParams>> {
+	impact_size: Price,
+	max_trade_age_ms: u32,
+) -> Option<StoredMarket> {
 	const HOST: &str = "api.bitget.com";
 	let product = ("productType", "USDT-FUTURES");
 	market(
-		venue,
 		pair,
 		Price::one(),
-		limits,
+		impact_size,
+		max_trade_age_ms,
 		book(
 			request(
 				HOST,
@@ -547,17 +542,17 @@ pub fn bitget_perp(
 /// The book is `{"pricebook": {"bids": [{"price": .., "size": ..}, ..], "asks": [..]}}` and
 /// the trades are `{"trades": [{"time": iso8601, ..}, ..]}`.
 pub fn coinbase_spot(
-	venue: VenueId,
 	pair: PairId,
 	product_id: &str,
-	limits: HealthLimits,
-) -> Option<StoredMarket<OrderBookParams>> {
+	impact_size: Price,
+	max_trade_age_ms: u32,
+) -> Option<StoredMarket> {
 	const HOST: &str = "api.coinbase.com";
 	market(
-		venue,
 		pair,
 		Price::one(),
-		limits,
+		impact_size,
+		max_trade_age_ms,
 		book(
 			skip_cache(request(
 				HOST,
@@ -589,17 +584,17 @@ pub fn coinbase_spot(
 /// The book is `{"orderBook": {"bids": [[price, size], ..], "asks": [..]}}` and the ticker,
 /// with the last trade, is `{"ticker": {"lastTime": iso8601, ..}}`.
 pub fn kraken_perp(
-	venue: VenueId,
 	pair: PairId,
 	symbol: &str,
-	limits: HealthLimits,
-) -> Option<StoredMarket<OrderBookParams>> {
+	impact_size: Price,
+	max_trade_age_ms: u32,
+) -> Option<StoredMarket> {
 	const HOST: &str = "futures.kraken.com";
 	market(
-		venue,
 		pair,
 		Price::one(),
-		limits,
+		impact_size,
+		max_trade_age_ms,
 		book(
 			request(
 				HOST,
@@ -633,18 +628,18 @@ pub fn kraken_perp(
 /// The book is `{"result": {key: {"bids": [[price, volume, time], ..], "asks": [..]}}}` and the
 /// trades are `{"result": {key: [[price, volume, time_s, ..], ..]}}`.
 pub fn kraken_spot(
-	venue: VenueId,
 	pair: PairId,
 	pair_name: &str,
 	key: &str,
-	limits: HealthLimits,
-) -> Option<StoredMarket<OrderBookParams>> {
+	impact_size: Price,
+	max_trade_age_ms: u32,
+) -> Option<StoredMarket> {
 	const HOST: &str = "api.kraken.com";
 	market(
-		venue,
 		pair,
 		Price::one(),
-		limits,
+		impact_size,
+		max_trade_age_ms,
 		book(
 			skip_cache(request(
 				HOST,
@@ -675,17 +670,17 @@ pub fn kraken_spot(
 /// The book is `{"data": {"bids": [[price, size], ..], "asks": [..]}}` and the trades are
 /// `{"data": [{"ts": "ms", ..}, ..]}`.
 pub fn bitget_spot(
-	venue: VenueId,
 	pair: PairId,
 	symbol: &str,
-	limits: HealthLimits,
-) -> Option<StoredMarket<OrderBookParams>> {
+	impact_size: Price,
+	max_trade_age_ms: u32,
+) -> Option<StoredMarket> {
 	const HOST: &str = "api.bitget.com";
 	market(
-		venue,
 		pair,
 		Price::one(),
-		limits,
+		impact_size,
+		max_trade_age_ms,
 		book(
 			request(
 				HOST,
@@ -718,18 +713,18 @@ pub fn bitget_spot(
 /// The book is `{"bids": [{"price": .., "amount": ..}, ..], "asks": [..]}` and the trades are
 /// `[[id, ms, amount, price], ..]`.
 pub fn bitfinex_spot(
-	venue: VenueId,
 	pair: PairId,
 	symbol: &str,
 	trading_pair: &str,
-	limits: HealthLimits,
-) -> Option<StoredMarket<OrderBookParams>> {
+	impact_size: Price,
+	max_trade_age_ms: u32,
+) -> Option<StoredMarket> {
 	const HOST: &str = "api.bitfinex.com";
 	market(
-		venue,
 		pair,
 		Price::one(),
-		limits,
+		impact_size,
+		max_trade_age_ms,
 		book(
 			skip_cache(request(
 				HOST,
@@ -762,17 +757,17 @@ pub fn bitfinex_spot(
 /// The book is `{"bids": [[price, amount], ..], "asks": [..]}` and the trades are
 /// `[{"date": "s", ..}, ..]`.
 pub fn bitstamp_spot(
-	venue: VenueId,
 	pair: PairId,
 	symbol: &str,
-	limits: HealthLimits,
-) -> Option<StoredMarket<OrderBookParams>> {
+	impact_size: Price,
+	max_trade_age_ms: u32,
+) -> Option<StoredMarket> {
 	const HOST: &str = "www.bitstamp.net";
 	market(
-		venue,
 		pair,
 		Price::one(),
-		limits,
+		impact_size,
+		max_trade_age_ms,
 		book(
 			skip_cache(request(
 				HOST,
@@ -821,12 +816,9 @@ fn request(
 		.map(|(n, v)| Some((bounded(n)?, bounded(v)?)))
 		.collect::<Option<_>>()?;
 	Some(StoredRequest {
-		method: Method::Get,
 		host: bounded(host)?,
 		path: bounded(path)?,
 		query: query.try_into().ok()?,
-		headers: BoundedVec::new(),
-		body: BoundedVec::new(),
 		timeout_ms: TIMEOUT_MS,
 		max_response_bytes,
 		skip_cache: false,
@@ -860,31 +852,30 @@ fn trades(
 
 /// Assemble an active market from its order book and trades requests.
 fn market(
-	venue: VenueId,
 	pair: PairId,
 	contract_size: Price,
-	limits: HealthLimits,
+	impact_size: Price,
+	max_trade_age_ms: u32,
 	(book, book_schema): (StoredRequest, ResponseSchema),
 	(trades, trades_schema): (StoredRequest, ResponseSchema),
-) -> Option<StoredMarket<OrderBookParams>> {
+) -> Option<StoredMarket> {
 	let queries = alloc::vec![
-		(StoredQuery { tag: BOOK, request: book }, book_schema),
-		(StoredQuery { tag: TRADES, request: trades }, trades_schema),
+		StoredQuery { tag: BOOK, request: book, response: book_schema },
+		StoredQuery { tag: TRADES, request: trades, response: trades_schema },
 	]
 	.try_into()
 	.ok()?;
-	let pricing = OrderBookParams { queries, contract_size, limits };
-	Some(StoredMarket { venue, pair, pricing, active: true })
+	Some(StoredMarket { pair, queries, contract_size, impact_size, max_trade_age_ms, active: true })
 }
 
 #[cfg(test)]
 mod tests {
 	use super::*;
 	use pallet_price_oracle::{
-		order_book::{Interval, OrderBookPricing},
-		pricing::parse_decimal,
+		error::{HealthError, MarketError},
+		pricing::{price_market, Interval},
+		response::parse_decimal,
 	};
-	use sp_price_oracle::runtime_api::ParseError;
 
 	/// 2026-09-17T10:00:00Z. The fixtures were recorded in the two hours before it, with the
 	/// recorded asset trading near 1 USDT.
@@ -894,7 +885,6 @@ mod tests {
 	const NOW_USDT_MS: u64 = 1_796_317_800_000;
 	/// Long enough to cover the recording session.
 	const MAX_TRADE_AGE_MS: u32 = 2 * 60 * 60 * 1_000;
-	const VENUE: VenueId = VenueId(0);
 	const PAIR: PairId = PairId(0);
 
 	macro_rules! fixture {
@@ -907,37 +897,35 @@ mod tests {
 		parse_decimal(s).unwrap()
 	}
 
-	fn limits() -> HealthLimits {
-		HealthLimits { max_trade_age_ms: MAX_TRADE_AGE_MS, impact_size: p("5000") }
+	fn impact_size() -> Price {
+		p("5000")
 	}
 
+	/// Parse and price `market`, as `Pallet::parse_market` does.
 	fn parse_market(
-		market: &StoredMarket<OrderBookParams>,
-		responses: Vec<(QueryTag, Vec<u8>)>,
+		market: &StoredMarket,
+		responses: &[(QueryTag, Vec<u8>)],
 		now_ms: u64,
-	) -> Result<Interval, ParseError> {
-		pallet_price_oracle::parse_market::<OrderBookPricing>(market, responses, now_ms)
+	) -> Result<Interval, MarketError> {
+		let (book, last_trade_ms) = market.parse(responses)?;
+		price_market(&book, last_trade_ms, now_ms, market.impact_size, market.max_trade_age_ms)
+			.map_err(MarketError::Unhealthy)
 	}
 
-	/// The recorded responses of a market, tagged for `parse_market`.
+	/// The recorded responses of a market, tagged for [`StoredMarket::parse`].
 	fn responses(book: &[u8], trades: &[u8]) -> Vec<(QueryTag, Vec<u8>)> {
 		vec![(BOOK, book.to_vec()), (TRADES, trades.to_vec())]
 	}
 
 	/// Price `market` from its recorded responses. Both sides must fill, near 1 USDT, and the
 	/// market must turn stale once the recorded trade is older than allowed.
-	fn assert_prices(market: &StoredMarket<OrderBookParams>, book: &[u8], trades: &[u8]) {
+	fn assert_prices(market: &StoredMarket, book: &[u8], trades: &[u8]) {
 		assert_prices_at(market, book, trades, NOW_MS)
 	}
 
 	/// [`assert_prices`] for responses recorded shortly before `now_ms`.
-	fn assert_prices_at(
-		market: &StoredMarket<OrderBookParams>,
-		book: &[u8],
-		trades: &[u8],
-		now_ms: u64,
-	) {
-		let interval = parse_market(market, responses(book, trades), now_ms).unwrap();
+	fn assert_prices_at(market: &StoredMarket, book: &[u8], trades: &[u8], now_ms: u64) {
+		let interval = parse_market(market, &responses(book, trades), now_ms).unwrap();
 		let (Some(lower), Some(upper)) = (interval.lower, interval.upper) else {
 			panic!("a side does not fill: {interval:?}");
 		};
@@ -945,145 +933,150 @@ mod tests {
 		assert!(lower > p("0.95") && upper < p("1.05"), "unexpected interval {interval:?}");
 
 		let later = now_ms + MAX_TRADE_AGE_MS as u64 + 1;
-		let stale = parse_market(market, responses(book, trades), later);
-		assert_eq!(stale, Err(ParseError(b"stale_trades".to_vec())));
+		let stale = parse_market(market, &responses(book, trades), later);
+		assert_eq!(stale, Err(MarketError::Unhealthy(HealthError::StaleTrades)));
 	}
 
 	#[test]
 	fn binance_spot_fixture() {
-		let market = binance_spot(VENUE, PAIR, "DOTUSDT", limits()).unwrap();
+		let market = binance_spot(PAIR, "DOTUSDT", impact_size(), MAX_TRADE_AGE_MS).unwrap();
 		assert_prices(&market, fixture!("binance_spot_book"), fixture!("binance_spot_trades"));
 	}
 
 	#[test]
 	fn binance_perp_fixture() {
-		let market = binance_perp(VENUE, PAIR, "DOTUSDT", limits()).unwrap();
+		let market = binance_perp(PAIR, "DOTUSDT", impact_size(), MAX_TRADE_AGE_MS).unwrap();
 		assert_prices(&market, fixture!("binance_perp_book"), fixture!("binance_perp_trades"));
 	}
 
 	#[test]
 	fn okx_spot_fixture() {
-		let market = okx_spot(VENUE, PAIR, "DOT-USDT", limits()).unwrap();
+		let market = okx_spot(PAIR, "DOT-USDT", impact_size(), MAX_TRADE_AGE_MS).unwrap();
 		assert_prices(&market, fixture!("okx_spot_book"), fixture!("okx_spot_trades"));
 	}
 
 	#[test]
 	fn okx_perp_fixture() {
-		let market = okx_perp(VENUE, PAIR, "DOT-USDT-SWAP", p("1"), limits()).unwrap();
+		let market =
+			okx_perp(PAIR, "DOT-USDT-SWAP", p("1"), impact_size(), MAX_TRADE_AGE_MS).unwrap();
 		assert_prices(&market, fixture!("okx_perp_book"), fixture!("okx_perp_trades"));
 	}
 
 	#[test]
 	fn bybit_spot_fixture() {
-		let market = bybit_spot(VENUE, PAIR, "DOTUSDT", limits()).unwrap();
+		let market = bybit_spot(PAIR, "DOTUSDT", impact_size(), MAX_TRADE_AGE_MS).unwrap();
 		assert_prices(&market, fixture!("bybit_spot_book"), fixture!("bybit_spot_trades"));
 	}
 
 	#[test]
 	fn bybit_perp_fixture() {
-		let market = bybit_perp(VENUE, PAIR, "DOTUSDT", limits()).unwrap();
+		let market = bybit_perp(PAIR, "DOTUSDT", impact_size(), MAX_TRADE_AGE_MS).unwrap();
 		assert_prices(&market, fixture!("bybit_perp_book"), fixture!("bybit_perp_trades"));
 	}
 
 	#[test]
 	fn mexc_spot_fixture() {
-		let market = mexc_spot(VENUE, PAIR, "DOTUSDT", limits()).unwrap();
+		let market = mexc_spot(PAIR, "DOTUSDT", impact_size(), MAX_TRADE_AGE_MS).unwrap();
 		assert_prices(&market, fixture!("mexc_spot_book"), fixture!("mexc_spot_trades"));
 	}
 
 	#[test]
 	fn mexc_perp_fixture() {
-		let market = mexc_perp(VENUE, PAIR, "DOT_USDT", p("0.1"), limits()).unwrap();
+		let market =
+			mexc_perp(PAIR, "DOT_USDT", p("0.1"), impact_size(), MAX_TRADE_AGE_MS).unwrap();
 		assert_prices(&market, fixture!("mexc_perp_book"), fixture!("mexc_perp_trades"));
 	}
 
 	#[test]
 	fn kucoin_spot_fixture() {
-		let market = kucoin_spot(VENUE, PAIR, "DOT-USDT", limits()).unwrap();
+		let market = kucoin_spot(PAIR, "DOT-USDT", impact_size(), MAX_TRADE_AGE_MS).unwrap();
 		assert_prices(&market, fixture!("kucoin_spot_book"), fixture!("kucoin_spot_trades"));
 	}
 
 	#[test]
 	fn kucoin_perp_fixture() {
-		let market = kucoin_perp(VENUE, PAIR, "DOTUSDTM", p("1"), limits()).unwrap();
+		let market =
+			kucoin_perp(PAIR, "DOTUSDTM", p("1"), impact_size(), MAX_TRADE_AGE_MS).unwrap();
 		assert_prices(&market, fixture!("kucoin_perp_book"), fixture!("kucoin_perp_trades"));
 	}
 
 	#[test]
 	fn gate_spot_fixture() {
-		let market = gate_spot(VENUE, PAIR, "DOT_USDT", limits()).unwrap();
+		let market = gate_spot(PAIR, "DOT_USDT", impact_size(), MAX_TRADE_AGE_MS).unwrap();
 		assert_prices(&market, fixture!("gate_spot_book"), fixture!("gate_spot_trades"));
 	}
 
 	#[test]
 	fn gate_perp_fixture() {
-		let market = gate_perp(VENUE, PAIR, "DOT_USDT", p("1"), limits()).unwrap();
+		let market = gate_perp(PAIR, "DOT_USDT", p("1"), impact_size(), MAX_TRADE_AGE_MS).unwrap();
 		assert_prices(&market, fixture!("gate_perp_book"), fixture!("gate_perp_trades"));
 	}
 
 	#[test]
 	fn bitget_perp_fixture() {
-		let market = bitget_perp(VENUE, PAIR, "DOTUSDT", limits()).unwrap();
+		let market = bitget_perp(PAIR, "DOTUSDT", impact_size(), MAX_TRADE_AGE_MS).unwrap();
 		assert_prices(&market, fixture!("bitget_perp_book"), fixture!("bitget_perp_trades"));
 	}
 
 	#[test]
 	fn coinbase_spot_fixture() {
-		let market = coinbase_spot(VENUE, PAIR, "DOT-USD", limits()).unwrap();
+		let market = coinbase_spot(PAIR, "DOT-USD", impact_size(), MAX_TRADE_AGE_MS).unwrap();
 		assert_prices(&market, fixture!("coinbase_spot_book"), fixture!("coinbase_spot_trades"));
 	}
 
 	#[test]
 	fn kraken_perp_fixture() {
-		let market = kraken_perp(VENUE, PAIR, "PF_DOTUSD", limits()).unwrap();
+		let market = kraken_perp(PAIR, "PF_DOTUSD", impact_size(), MAX_TRADE_AGE_MS).unwrap();
 		assert_prices(&market, fixture!("kraken_perp_book"), fixture!("kraken_perp_trades"));
 	}
 
 	#[test]
 	fn kraken_spot_fixture() {
-		let market = kraken_spot(VENUE, PAIR, "USDTUSD", "USDTZUSD", limits()).unwrap();
+		let market =
+			kraken_spot(PAIR, "USDTUSD", "USDTZUSD", impact_size(), MAX_TRADE_AGE_MS).unwrap();
 		let (book, trades) = (fixture!("kraken_spot_book"), fixture!("kraken_spot_trades"));
 		assert_prices_at(&market, book, trades, NOW_USDT_MS);
 	}
 
 	#[test]
 	fn bitget_spot_fixture() {
-		let market = bitget_spot(VENUE, PAIR, "USDTUSD", limits()).unwrap();
+		let market = bitget_spot(PAIR, "USDTUSD", impact_size(), MAX_TRADE_AGE_MS).unwrap();
 		let (book, trades) = (fixture!("bitget_spot_book"), fixture!("bitget_spot_trades"));
 		assert_prices_at(&market, book, trades, NOW_USDT_MS);
 	}
 
 	#[test]
 	fn bitfinex_spot_fixture() {
-		let market = bitfinex_spot(VENUE, PAIR, "ustusd", "tUSTUSD", limits()).unwrap();
+		let market =
+			bitfinex_spot(PAIR, "ustusd", "tUSTUSD", impact_size(), MAX_TRADE_AGE_MS).unwrap();
 		let (book, trades) = (fixture!("bitfinex_spot_book"), fixture!("bitfinex_spot_trades"));
 		assert_prices_at(&market, book, trades, NOW_USDT_MS);
 	}
 
 	#[test]
 	fn bitstamp_spot_fixture() {
-		let market = bitstamp_spot(VENUE, PAIR, "usdtusd", limits()).unwrap();
+		let market = bitstamp_spot(PAIR, "usdtusd", impact_size(), MAX_TRADE_AGE_MS).unwrap();
 		let (book, trades) = (fixture!("bitstamp_spot_book"), fixture!("bitstamp_spot_trades"));
 		assert_prices_at(&market, book, trades, NOW_USDT_MS);
 	}
 
 	#[test]
 	fn oversized_response_is_rejected() {
-		let mut market = binance_spot(VENUE, PAIR, "DOTUSDT", limits()).unwrap();
-		market.pricing.queries[0].0.request.max_response_bytes = 16;
+		let mut market = binance_spot(PAIR, "DOTUSDT", impact_size(), MAX_TRADE_AGE_MS).unwrap();
+		market.queries[0].request.max_response_bytes = 16;
 		let responses = responses(fixture!("binance_spot_book"), fixture!("binance_spot_trades"));
-		let rejected = parse_market(&market, responses, NOW_MS);
-		assert_eq!(rejected, Err(ParseError(b"too_large".to_vec())));
+		let rejected = parse_market(&market, &responses, NOW_MS);
+		assert_eq!(rejected, Err(MarketError::TooLarge));
 	}
 
 	#[test]
 	fn contract_size_scales_the_book() {
 		// At a thousandth of a unit per contract the recorded book holds a few hundred USDT, too
 		// thin for 5000 USDT of impact size.
-		let mut market = binance_spot(VENUE, PAIR, "DOTUSDT", limits()).unwrap();
-		market.pricing.contract_size = p("0.001");
+		let mut market = binance_spot(PAIR, "DOTUSDT", impact_size(), MAX_TRADE_AGE_MS).unwrap();
+		market.contract_size = p("0.001");
 		let responses = responses(fixture!("binance_spot_book"), fixture!("binance_spot_trades"));
-		let thin = parse_market(&market, responses, NOW_MS);
+		let thin = parse_market(&market, &responses, NOW_MS);
 		assert_eq!(thin, Ok(Interval { lower: None, upper: None }));
 	}
 }

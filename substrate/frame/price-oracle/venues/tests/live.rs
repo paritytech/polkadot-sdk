@@ -23,16 +23,15 @@
 
 use futures::{channel::mpsc, StreamExt};
 use pallet_price_oracle::{
-	order_book::{HealthLimits, OrderBookParams, OrderBookPricing},
-	parse_market,
-	pricing::parse_decimal,
-	registry::StoredMarket,
-	PairPricing,
+	error::MarketError,
+	pricing::{price_market, price_pairs, Interval},
+	response::parse_decimal,
+	StoredMarket,
 };
 use pallet_price_oracle_venues as venues;
 use sc_price_oracle::fetcher::{Fetcher, MarketFailure};
 use sp_price_oracle::{
-	market::{MarketId, VenueId},
+	market::{Market, MarketId, QueryTag},
 	PairId, Price,
 };
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -50,51 +49,75 @@ fn now_ms() -> u64 {
 	SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
+/// Parse and price `market`, as `Pallet::parse_market` does.
+fn parse_market(
+	market: &StoredMarket,
+	responses: &[(QueryTag, Vec<u8>)],
+	now_ms: u64,
+) -> Result<Interval, MarketError> {
+	let (book, last_trade_ms) = market.parse(responses)?;
+	price_market(&book, last_trade_ms, now_ms, market.impact_size, market.max_trade_age_ms)
+		.map_err(MarketError::Unhealthy)
+}
+
 fn p(s: &str) -> Price {
 	parse_decimal(s).unwrap()
 }
 
-fn limits() -> HealthLimits {
-	HealthLimits { max_trade_age_ms: 5 * 60 * 1_000, impact_size: p("10000") }
+const MAX_TRADE_AGE_MS: u32 = 5 * 60 * 1_000;
+
+fn impact_size() -> Price {
+	p("10000")
 }
 
 /// One market per constructor in [`pallet_price_oracle_venues`].
-fn markets() -> Vec<(&'static str, StoredMarket<OrderBookParams>)> {
+fn markets() -> Vec<(&'static str, StoredMarket)> {
 	[
-		("binance_spot", venues::binance_spot(VenueId(0), PAIR, "DOTUSDT", limits())),
-		("binance_perp", venues::binance_perp(VenueId(1), PAIR, "DOTUSDT", limits())),
-		("okx_spot", venues::okx_spot(VenueId(2), PAIR, "DOT-USDT", limits())),
-		("okx_perp", venues::okx_perp(VenueId(3), PAIR, "DOT-USDT-SWAP", p("1"), limits())),
-		("bybit_spot", venues::bybit_spot(VenueId(4), PAIR, "DOTUSDT", limits())),
-		("bybit_perp", venues::bybit_perp(VenueId(5), PAIR, "DOTUSDT", limits())),
-		("mexc_spot", venues::mexc_spot(VenueId(6), PAIR, "DOTUSDT", limits())),
-		("mexc_perp", venues::mexc_perp(VenueId(7), PAIR, "DOT_USDT", p("0.1"), limits())),
-		("kucoin_spot", venues::kucoin_spot(VenueId(8), PAIR, "DOT-USDT", limits())),
-		("kucoin_perp", venues::kucoin_perp(VenueId(9), PAIR, "DOTUSDTM", p("1"), limits())),
-		("gate_spot", venues::gate_spot(VenueId(10), PAIR, "DOT_USDT", limits())),
-		("gate_perp", venues::gate_perp(VenueId(11), PAIR, "DOT_USDT", p("1"), limits())),
-		("bitget_perp", venues::bitget_perp(VenueId(12), PAIR, "DOTUSDT", limits())),
-		("coinbase_spot", venues::coinbase_spot(VenueId(13), PAIR, "DOT-USD", limits())),
-		("kraken_perp", venues::kraken_perp(VenueId(14), PAIR, "PF_DOTUSD", limits())),
+		("binance_spot", venues::binance_spot(PAIR, "DOTUSDT", impact_size(), MAX_TRADE_AGE_MS)),
+		("binance_perp", venues::binance_perp(PAIR, "DOTUSDT", impact_size(), MAX_TRADE_AGE_MS)),
+		("okx_spot", venues::okx_spot(PAIR, "DOT-USDT", impact_size(), MAX_TRADE_AGE_MS)),
+		(
+			"okx_perp",
+			venues::okx_perp(PAIR, "DOT-USDT-SWAP", p("1"), impact_size(), MAX_TRADE_AGE_MS),
+		),
+		("bybit_spot", venues::bybit_spot(PAIR, "DOTUSDT", impact_size(), MAX_TRADE_AGE_MS)),
+		("bybit_perp", venues::bybit_perp(PAIR, "DOTUSDT", impact_size(), MAX_TRADE_AGE_MS)),
+		("mexc_spot", venues::mexc_spot(PAIR, "DOTUSDT", impact_size(), MAX_TRADE_AGE_MS)),
+		(
+			"mexc_perp",
+			venues::mexc_perp(PAIR, "DOT_USDT", p("0.1"), impact_size(), MAX_TRADE_AGE_MS),
+		),
+		("kucoin_spot", venues::kucoin_spot(PAIR, "DOT-USDT", impact_size(), MAX_TRADE_AGE_MS)),
+		(
+			"kucoin_perp",
+			venues::kucoin_perp(PAIR, "DOTUSDTM", p("1"), impact_size(), MAX_TRADE_AGE_MS),
+		),
+		("gate_spot", venues::gate_spot(PAIR, "DOT_USDT", impact_size(), MAX_TRADE_AGE_MS)),
+		("gate_perp", venues::gate_perp(PAIR, "DOT_USDT", p("1"), impact_size(), MAX_TRADE_AGE_MS)),
+		("bitget_perp", venues::bitget_perp(PAIR, "DOTUSDT", impact_size(), MAX_TRADE_AGE_MS)),
+		("coinbase_spot", venues::coinbase_spot(PAIR, "DOT-USD", impact_size(), MAX_TRADE_AGE_MS)),
+		("kraken_perp", venues::kraken_perp(PAIR, "PF_DOTUSD", impact_size(), MAX_TRADE_AGE_MS)),
 		(
 			"kraken_spot",
-			venues::kraken_spot(VenueId(15), USDT_PAIR, "USDTUSD", "USDTZUSD", limits()),
+			venues::kraken_spot(USDT_PAIR, "USDTUSD", "USDTZUSD", impact_size(), MAX_TRADE_AGE_MS),
 		),
-		("bitget_spot", venues::bitget_spot(VenueId(16), USDT_PAIR, "USDTUSD", limits())),
+		("bitget_spot", venues::bitget_spot(USDT_PAIR, "USDTUSD", impact_size(), MAX_TRADE_AGE_MS)),
 		(
 			"bitfinex_spot",
-			venues::bitfinex_spot(VenueId(17), USDT_PAIR, "ustusd", "tUSTUSD", limits()),
+			venues::bitfinex_spot(USDT_PAIR, "ustusd", "tUSTUSD", impact_size(), MAX_TRADE_AGE_MS),
 		),
-		("bitstamp_spot", venues::bitstamp_spot(VenueId(18), USDT_PAIR, "usdtusd", limits())),
+		(
+			"bitstamp_spot",
+			venues::bitstamp_spot(USDT_PAIR, "usdtusd", impact_size(), MAX_TRADE_AGE_MS),
+		),
 	]
 	.into_iter()
 	.map(|(name, market)| {
 		let mut market = market.unwrap();
 		market
-			.pricing
 			.queries
 			.iter_mut()
-			.for_each(|(query, _)| query.request.timeout_ms = TIMEOUT_MS);
+			.for_each(|query| query.request.timeout_ms = TIMEOUT_MS);
 		(name, market)
 	})
 	.collect()
@@ -116,7 +139,11 @@ async fn venues_are_fetched_and_priced() {
 	let wire: Vec<_> = stored
 		.iter()
 		.enumerate()
-		.map(|(i, (_, market))| market.clone().to_wire::<OrderBookPricing>(MarketId(i as u32)))
+		.map(|(i, (_, market))| Market {
+			id: MarketId(i as u32),
+			pair: market.pair,
+			queries: market.queries.iter().cloned().map(Into::into).collect(),
+		})
 		.collect();
 	let started = Instant::now();
 	let deadline = started + Duration::from_millis(TIMEOUT_MS.into());
@@ -130,9 +157,9 @@ async fn venues_are_fetched_and_priced() {
 	let mut missing = Vec::new();
 	fetched.into_iter().for_each(|r| {
 		let (name, market) = &stored[r.market.0 as usize];
-		match parse_market::<OrderBookPricing>(market, r.responses, now) {
+		match parse_market(market, &r.responses, now) {
 			Ok(interval) => intervals.push((market.pair, interval)),
-			Err(e) => missing.push((*name, String::from_utf8_lossy(&e.0).into_owned())),
+			Err(e) => missing.push((*name, e.as_str().to_string())),
 		}
 	});
 	failures.iter().for_each(|(id, failure)| {
@@ -141,13 +168,8 @@ async fn venues_are_fetched_and_priced() {
 
 	let n = intervals.len();
 	let m = stored.len();
-	let (aggregates, _) = OrderBookPricing::aggregate(
-		intervals,
-		&[PAIR, USDT_PAIR],
-		|_| Vec::new(),
-		|_| 1,
-		Default::default(),
-	);
+	let (aggregates, _) =
+		price_pairs(intervals, &[PAIR, USDT_PAIR], |_| Vec::new(), |_| 1, Default::default());
 	println!("{n}/{m} priced");
 	aggregates.iter().for_each(|a| match a.price {
 		Some(price) => println!("  {:?}: {price}", a.pair),

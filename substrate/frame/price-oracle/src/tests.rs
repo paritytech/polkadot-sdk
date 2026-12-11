@@ -62,8 +62,8 @@ fn set_now(ms: u64) {
 
 /// Signers 1 to 3.
 pub struct TestSigners;
-impl Signers<UintAuthorityId> for TestSigners {
-	fn signers() -> Vec<UintAuthorityId> {
+impl Get<Vec<UintAuthorityId>> for TestSigners {
+	fn get() -> Vec<UintAuthorityId> {
 		(1..=3).map(UintAuthorityId).collect()
 	}
 }
@@ -73,7 +73,6 @@ impl Config for Test {
 	type SignerSignature = sp_runtime::testing::TestSignature;
 	type Signers = TestSigners;
 	type MaxSigners = ConstU32<10>;
-	type PricingMethod = order_book::OrderBookPricing;
 	type MaxCrossRates = ConstU32<4>;
 	type ChainTime = ChainTime;
 	type FutureTolerance = FutureTolerance;
@@ -84,8 +83,7 @@ impl Config for Test {
 const PAIR: PairId = PairId(1);
 /// A second pair, registered by the tests that use it.
 const PAIR_B: PairId = PairId(2);
-/// A venue and a market, registered by the tests that use them.
-const VENUE: VenueId = VenueId(1);
+/// A market, registered by the tests that use it.
 const MARKET: MarketId = MarketId(1);
 /// The tags of the two queries of [`market`].
 const BOOK: QueryTag = QueryTag(0);
@@ -145,21 +143,20 @@ fn report(signer: u64, anchor: Anchor, price: u128) -> SignedPriceReportOf<Test>
 	report_quotes(signer, anchor, &[(PAIR, price as u32)])
 }
 
-/// A market of `pair` on [`VENUE`], with a query for its order book and one for its trades. The
+/// A market of `pair`, with a query for its order book and one for its trades. The
 /// requests are never sent.
-fn market(pair: PairId) -> StoredMarketOf<Test> {
-	use order_book::schema::{LevelLayout, PathStep, ResponseSchema, TimeFormat};
-	use registry::{StoredQuery, StoredRequest};
+fn market(pair: PairId) -> StoredMarket {
+	use market::StoredQuery;
+	use request::StoredRequest;
+	use response::{LevelLayout, PathStep, ResponseSchema, TimeFormat};
 
-	let query = |tag| StoredQuery {
+	let query = |tag, response| StoredQuery {
 		tag,
+		response,
 		request: StoredRequest {
-			method: sp_price_oracle::market::Method::Get,
 			host: Default::default(),
 			path: Default::default(),
 			query: Default::default(),
-			headers: Default::default(),
-			body: Default::default(),
 			timeout_ms: 1_000,
 			max_response_bytes: 1_024,
 			skip_cache: false,
@@ -177,23 +174,18 @@ fn market(pair: PairId) -> StoredMarketOf<Test> {
 		format: TimeFormat::Millis,
 	};
 	StoredMarket {
-		venue: VENUE,
 		pair,
-		pricing: order_book::OrderBookParams {
-			queries: vec![(query(BOOK), book), (query(TRADES), trades)].try_into().unwrap(),
-			contract_size: Price::from_u32(1),
-			limits: order_book::HealthLimits {
-				impact_size: Price::from_u32(1),
-				max_trade_age_ms: 300_000,
-			},
-		},
+		queries: vec![query(BOOK, book), query(TRADES, trades)].try_into().unwrap(),
+		contract_size: Price::from_u32(1),
+		impact_size: Price::from_u32(1),
+		max_trade_age_ms: 300_000,
 		active: true,
 	}
 }
 
 /// What pricing a market with the best bid at `lower` and the best ask at `upper` gives.
 fn market_output(lower: u32, upper: u32) -> MarketOutput {
-	let interval = order_book::Interval {
+	let interval = pricing::Interval {
 		lower: Some(Price::from_u32(lower)),
 		upper: Some(Price::from_u32(upper)),
 	};
@@ -630,7 +622,7 @@ fn quote_of_unregistered_pair_is_ignored() {
 #[test]
 fn report_of_unknown_signer_is_rejected() {
 	new_test_ext().execute_with(|| {
-		// Signer 4 signs correctly, but is not in `Signers::signers()`.
+		// Signer 4 signs correctly, but is not one of the signers.
 		process(vec![report(4, START_MS, 5)]);
 		assert_eq!(take_events(), vec![Event::ReportsProcessed { accepted: 0, rejected: 1 }]);
 		assert!(votes().is_empty());
@@ -908,11 +900,6 @@ fn only_admin_can_configure() {
 		let pair_config = PairConfig { market_quorum: 1 };
 		assert_noop!(PriceOracle::set_parameters(signed(), PARAMS), DispatchError::BadOrigin);
 		assert_noop!(
-			PriceOracle::set_venue(signed(), VENUE, Venue { name: Default::default() }),
-			DispatchError::BadOrigin
-		);
-		assert_noop!(PriceOracle::remove_venue(signed(), VENUE), DispatchError::BadOrigin);
-		assert_noop!(
 			PriceOracle::set_market(signed(), MARKET, market(PAIR)),
 			DispatchError::BadOrigin
 		);
@@ -944,49 +931,23 @@ fn max_report_age_and_quorum_must_be_set() {
 }
 
 #[test]
-fn venue_with_markets_cannot_be_removed() {
+fn market_needs_registered_pair() {
 	new_test_ext().execute_with(|| {
 		let root = RuntimeOrigin::root;
-		assert_noop!(PriceOracle::remove_venue(root(), VENUE), Error::<Test>::UnknownVenue);
-
-		assert_ok!(PriceOracle::set_venue(root(), VENUE, Venue { name: Default::default() }));
-		assert_ok!(PriceOracle::set_market(root(), MARKET, market(PAIR)));
-		assert_noop!(PriceOracle::remove_venue(root(), VENUE), Error::<Test>::VenueInUse);
-
-		// Without its market, the venue is removed.
-		assert_ok!(PriceOracle::remove_market(root(), MARKET));
-		assert_ok!(PriceOracle::remove_venue(root(), VENUE));
-		assert!(!Venues::<Test>::contains_key(VENUE));
-		assert_eq!(
-			take_events(),
-			vec![
-				Event::VenueSet { id: VENUE },
-				Event::MarketSet { id: MARKET },
-				Event::MarketRemoved { id: MARKET },
-				Event::VenueRemoved { id: VENUE },
-			]
-		);
-	});
-}
-
-#[test]
-fn market_needs_registered_venue_and_pair() {
-	new_test_ext().execute_with(|| {
-		let root = RuntimeOrigin::root;
-		// `VENUE` is not registered yet.
-		assert_noop!(
-			PriceOracle::set_market(root(), MARKET, market(PAIR)),
-			Error::<Test>::UnknownVenue
-		);
-		assert_ok!(PriceOracle::set_venue(root(), VENUE, Venue { name: Default::default() }));
 		// `PAIR_B` is not registered.
 		assert_noop!(
 			PriceOracle::set_market(root(), MARKET, market(PAIR_B)),
 			Error::<Test>::UnknownPair
 		);
-		// A contract size of zero is not valid for `OrderBookPricing`.
+		// A contract size or an impact size of zero is not valid.
 		let mut invalid = market(PAIR);
-		invalid.pricing.contract_size = Price::from_u32(0);
+		invalid.contract_size = Price::from_u32(0);
+		assert_noop!(
+			PriceOracle::set_market(root(), MARKET, invalid),
+			Error::<Test>::InvalidParameters
+		);
+		let mut invalid = market(PAIR);
+		invalid.impact_size = Price::from_u32(0);
 		assert_noop!(
 			PriceOracle::set_market(root(), MARKET, invalid),
 			Error::<Test>::InvalidParameters
@@ -1138,15 +1099,14 @@ fn settings_are_zero_while_parameters_are_unset() {
 fn active_markets_leaves_out_inactive_markets() {
 	new_test_ext().execute_with(|| {
 		let root = RuntimeOrigin::root;
-		assert_ok!(PriceOracle::set_venue(root(), VENUE, Venue { name: Default::default() }));
 		assert_ok!(PriceOracle::set_market(root(), MARKET, market(PAIR)));
 		let inactive = StoredMarket { active: false, ..market(PAIR) };
 		assert_ok!(PriceOracle::set_market(root(), MarketId(2), inactive));
 
-		// Only `MARKET` is served, with its venue, its pair and its two queries.
+		// Only `MARKET` is served, with its pair and its two queries.
 		let markets = PriceOracle::active_markets();
 		assert_eq!(markets.len(), 1);
-		assert_eq!((markets[0].id, markets[0].venue, markets[0].pair), (MARKET, VENUE, PAIR));
+		assert_eq!((markets[0].id, markets[0].pair), (MARKET, PAIR));
 		assert_eq!(
 			markets[0].queries.iter().map(|q| q.tag).collect::<Vec<_>>(),
 			vec![BOOK, TRADES]
@@ -1158,7 +1118,6 @@ fn active_markets_leaves_out_inactive_markets() {
 fn parse_market_prices_a_market_from_its_responses() {
 	new_test_ext().execute_with(|| {
 		let root = RuntimeOrigin::root;
-		assert_ok!(PriceOracle::set_venue(root(), VENUE, Venue { name: Default::default() }));
 		assert_ok!(PriceOracle::set_market(root(), MARKET, market(PAIR)));
 
 		let responses = vec![(BOOK, BOOK_JSON.to_vec()), (TRADES, TRADES_JSON.to_vec())];
@@ -1170,7 +1129,6 @@ fn parse_market_prices_a_market_from_its_responses() {
 fn parse_market_rejects_what_it_cannot_price() {
 	new_test_ext().execute_with(|| {
 		let root = RuntimeOrigin::root;
-		assert_ok!(PriceOracle::set_venue(root(), VENUE, Venue { name: Default::default() }));
 		assert_ok!(PriceOracle::set_market(root(), MARKET, market(PAIR)));
 		let parse = |market, responses: &[(QueryTag, &[u8])]| {
 			let responses = responses.iter().map(|(tag, body)| (*tag, body.to_vec())).collect();
@@ -1184,7 +1142,7 @@ fn parse_market_rejects_what_it_cannot_price() {
 		assert_eq!(parse(MARKET, &[(QueryTag(9), BOOK_JSON)]), error("unknown_query_tag"));
 		// A response larger than the 1024 bytes its query allows.
 		assert_eq!(parse(MARKET, &[(BOOK, &[b' '; 1_025])]), error("too_large"));
-		// The error of `OrderBookPricing`, here for a missing trades response.
+		// The error of the order book pricing, here for a missing trades response.
 		assert_eq!(parse(MARKET, &[(BOOK, BOOK_JSON)]), error("no_trades_response"));
 	});
 }
@@ -1193,7 +1151,6 @@ fn parse_market_rejects_what_it_cannot_price() {
 fn aggregate_markets_prices_pairs_and_carries_the_state() {
 	new_test_ext().execute_with(|| {
 		let root = RuntimeOrigin::root;
-		assert_ok!(PriceOracle::set_venue(root(), VENUE, Venue { name: Default::default() }));
 		assert_ok!(PriceOracle::set_market(root(), MARKET, market(PAIR)));
 		let prices = |aggregates: Vec<PairAggregate>| -> Vec<_> {
 			aggregates.into_iter().map(|a| (a.pair, a.inputs, a.price)).collect()
@@ -1218,7 +1175,6 @@ fn aggregate_markets_prices_pairs_and_carries_the_state() {
 fn aggregate_markets_leaves_out_what_it_cannot_read() {
 	new_test_ext().execute_with(|| {
 		let root = RuntimeOrigin::root;
-		assert_ok!(PriceOracle::set_venue(root(), VENUE, Venue { name: Default::default() }));
 		assert_ok!(PriceOracle::set_market(root(), MARKET, market(PAIR)));
 		let prices = |aggregates: Vec<PairAggregate>| -> Vec<_> {
 			aggregates.into_iter().map(|a| (a.pair, a.inputs, a.price)).collect()
@@ -1268,7 +1224,6 @@ fn latest_anchors_gives_the_newest_anchor_of_each_signer() {
 fn pair_with_markets_cannot_be_removed() {
 	new_test_ext().execute_with(|| {
 		let root = RuntimeOrigin::root;
-		assert_ok!(PriceOracle::set_venue(root(), VENUE, Venue { name: Default::default() }));
 		assert_ok!(PriceOracle::set_market(root(), MARKET, market(PAIR)));
 
 		// `MARKET` refers to `PAIR`, so the pair stays.

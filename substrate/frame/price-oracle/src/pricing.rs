@@ -14,107 +14,175 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-//! How markets are priced, and the price arithmetic of the pallet: reading decimals and medians.
 
-use crate::registry::StoredQuery;
-use alloc::vec::Vec;
-use codec::{Decode, Encode, MaxEncodedLen};
-use core::fmt::Display;
-use frame_support::Parameter;
-use sp_price_oracle::{market::QueryTag, PairAggregate, PairId, Price};
-use sp_runtime::traits::{Member, Zero};
+//! Order book pricing: the execution band.
+//!
+//! **Inputs:** the active order books of a pair's markets, sorted best-first with amounts in base
+//! asset units; latest trade times; this tick's prices of the cross rates; and each node's
+//! previous price `p`, initially unset. Convert contract amounts to base asset units with
+//! `contract_size` before calculating fill prices. Each configured spot or perpetual market
+//! contributes one equally weighted [`Interval`].
+//!
+//! 1. **Select books.** Exclude missing books, books with no level on either side, invalid levels
+//!    (zero price), stale trades (age > [`StoredMarket::max_trade_age_ms`]), markets of a cross
+//!    rate whose `rate` has no price, and crossed books (best bid ≥ best ask). Ignore zero amounts
+//!    after validation. Empty sides are allowed. An insufficiently filled side supplies an unknown
+//!    edge rather than excluding the market.
+//!
+//! 2. **Fill each side independently at `Q`**, [`StoredMarket::impact_size`]. Start with remaining
+//!    quote amount `R = Q` and base units `B = 0`. For each level `(price, amount)`, best-first:
+//!
+//!    ```text
+//!    spent = min(R, price × amount)
+//!    B += spent / price
+//!    R -= spent
+//!    stop when R = 0
+//!    ```
+//!
+//!    If fully filled, the fill price is `Q / B`.
+//!
+//! 3. **Make intervals.** Lower edge = bid-side fill price, or **−∞** if unfilled. Upper edge =
+//!    ask-side fill price, or **+∞** if unfilled. For a cross rate `(source, rate)`, multiply the
+//!    finite edges of the `source` markets by the price of `rate`.
+//!
+//! 4. **Aggregate.** Let `N` be the number of markets retained after step 1, and `M` the pair's
+//!    market quorum. Require `N ≥ M`, and require more than `N/2` finite lower edges and more than
+//!    `N/2` finite upper edges. Set `L = median(lower edges)` and `U = median(upper edges)`,
+//!    retaining the −∞/+∞ edges in the sorted lists. For an even count, average the middle two
+//!    values. If any requirement fails, or `0 < L ≤ U < ∞` fails, report no new price and keep `p`
+//!    unchanged.
+//!
+//! 5. **Report and remember one price.** If `p` is unset, use `(L + U) / 2`; otherwise use:
+//!
+//!    ```text
+//!    p = max(L, min(p, U))
+//!    ```
+//!
+//! At each tick, run steps 1–5 first for the pairs without cross rates, such as USDT/USD, then for
+//! the others, such as DOT/USD. Each node keeps its own previous price `p`, the pricing state. Use
+//! this tick's price of a `rate` to convert the `source` markets, even if the price is unchanged.
+//! If the `rate` has no price, skip the `source` markets for that tick.
+//!
+//! The steps are in [`price_market`] (1 and 2) and [`price_pairs`] (3 to 5).
+//!
+//! [`StoredMarket::impact_size`]: crate::StoredMarket::impact_size
+//! [`StoredMarket::max_trade_age_ms`]: crate::StoredMarket::max_trade_age_ms
 
-/// How markets are priced, and how their outputs are aggregated into pair prices.
-pub trait PairPricing {
-	/// The pricing parameters, stored with each market.
-	type Params: Member + Parameter + MaxEncodedLen;
+use crate::{
+	error::{HealthError, MarketError},
+	response::{RawLevel, RawOrderBook},
+};
+use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
+use codec::{Decode, Encode};
+use sp_price_oracle::{decimal, PairAggregate, PairId, Price};
+use sp_runtime::traits::{CheckedAdd, CheckedDiv, CheckedMul, CheckedSub, Zero};
 
-	/// What pricing a market gives.
-	type Output: Encode + Decode;
-
-	/// What is kept from one tick to the next, such as the last prices. A node holds it for the
-	/// next tick only; it is the default when the node's last tick did not report, and after a
-	/// restart.
-	type State: Encode + Decode + Default;
-
-	/// Why a market could not be priced.
-	///
-	/// Displayed as a short stable identifier such as `stale_trades`. The node logs it and
-	/// uses it, prefixed with `parse_`, as the `result` label of its market results metric, so
-	/// a value may be added but not changed.
-	type Error: Display;
-
-	/// Whether `params` are valid. Checked when a market is set.
-	fn validate(_params: &Self::Params) -> bool {
-		true
-	}
-
-	/// The queries to fetch for a market.
-	fn queries(params: &Self::Params) -> Vec<StoredQuery>;
-
-	/// Price a market from the responses to its queries, at the node's time `now_ms`.
-	fn price(
-		params: &Self::Params,
-		responses: &[(QueryTag, Vec<u8>)],
-		now_ms: u64,
-	) -> Result<Self::Output, Self::Error>;
-
-	/// Price the pairs from the outputs of their markets.
-	///
-	/// `markets` holds the output of every priced market, with the pair the market quotes.
-	/// Returns one entry for every pair in `pairs`, priced or not, and the state for the next
-	/// tick.
-	///
-	/// `cross_rates(pair)` lists the `(source, rate)` pairs such that `pair = source * rate`, and
-	/// `quorum(pair)` is the pair's market quorum.
-	fn aggregate(
-		markets: Vec<(PairId, Self::Output)>,
-		pairs: &[PairId],
-		cross_rates: impl Fn(PairId) -> Vec<(PairId, PairId)>,
-		quorum: impl Fn(PairId) -> u32,
-		state: Self::State,
-	) -> (Vec<PairAggregate>, Self::State);
+/// The prices at which a market fills [`StoredMarket::impact_size`] on each side of its book.
+///
+/// [`StoredMarket::impact_size`]: crate::StoredMarket::impact_size
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+pub struct Interval {
+	/// Selling into the bids. `None` if the bids cannot fill it.
+	pub lower: Option<Price>,
+	/// Buying from the asks. `None` if the asks cannot fill it.
+	pub upper: Option<Price>,
 }
 
-/// Parse a non-negative decimal number such as `4.206`, `12`, `.5` or `1e-3` into a [`Price`].
+impl Interval {
+	/// This interval with both edges multiplied by `rate`. `None` if an edge overflows.
+	pub fn checked_mul(&self, rate: Price) -> Option<Self> {
+		let edge = |edge: Option<Price>| match edge {
+			Some(price) => price.checked_mul(&rate).map(Some),
+			None => Some(None),
+		};
+		Some(Self { lower: edge(self.lower)?, upper: edge(self.upper)? })
+	}
+}
+
+/// One level of an order book: its price, and its amount in base asset units.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Level {
+	pub price: Price,
+	pub amount: Price,
+}
+
+/// An order book with its amounts in base asset units, bids sorted best (highest) first and asks
+/// best (lowest) first.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct OrderBook {
+	pub bids: Vec<Level>,
+	pub asks: Vec<Level>,
+}
+
+impl OrderBook {
+	/// The book `raw` with its amounts in base asset units: one unit of a raw amount is
+	/// `contract_size` base asset units.
+	///
+	/// Levels without a price or an amount are left out. The schema rejects the first; the
+	/// contract size can leave a level too small to hold a base asset unit.
+	pub fn from_raw(raw: RawOrderBook, contract_size: Price) -> Result<Self, MarketError> {
+		let convert = |levels: Vec<RawLevel>| {
+			levels
+				.into_iter()
+				.filter_map(|RawLevel { price, amount }| match amount.checked_mul(&contract_size) {
+					None => Some(Err(MarketError::Overflow)),
+					Some(amount) if price.is_zero() || amount.is_zero() => None,
+					Some(amount) => Some(Ok(Level { price, amount })),
+				})
+				.collect::<Result<Vec<_>, _>>()
+		};
+		Ok(Self { bids: convert(raw.bids)?, asks: convert(raw.asks)? })
+	}
+}
+
+/// The interval of a market from its order book, if the market is healthy: its book is not empty
+/// or crossed, and its latest trade is at most `max_trade_age_ms` old.
 ///
-/// Digits beyond the 18 decimal places of [`Price`] are dropped. Returns `None` for anything
-/// that is not a plain decimal number or does not fit.
-pub fn parse_decimal(s: &str) -> Option<Price> {
-	const DECIMALS: i64 = 18;
+/// One side may be empty or too thin to fill `impact_size`; its edge is then `None`. A book with
+/// no level on either side is rejected.
+pub fn price_market(
+	book: &OrderBook,
+	latest_trade_ms: u64,
+	now_ms: u64,
+	impact_size: Price,
+	max_trade_age_ms: u32,
+) -> Result<Interval, HealthError> {
+	match (book.bids.first(), book.asks.first()) {
+		(None, None) => return Err(HealthError::EmptyBook),
+		(Some(best_bid), Some(best_ask)) if best_bid.price >= best_ask.price => {
+			return Err(HealthError::CrossedBook)
+		},
+		_ => {},
+	}
+	if now_ms.saturating_sub(latest_trade_ms) > max_trade_age_ms as u64 {
+		return Err(HealthError::StaleTrades);
+	}
+	Ok(Interval {
+		lower: fill_price(&book.bids, impact_size)?,
+		upper: fill_price(&book.asks, impact_size)?,
+	})
+}
 
-	let (mantissa, exponent) = match s.find(['e', 'E']) {
-		Some(i) => (&s[..i], s[i + 1..].parse::<i32>().ok()? as i64),
-		None => (s, 0),
-	};
-	let (int_part, frac_part) = match mantissa.find('.') {
-		Some(i) => (&mantissa[..i], &mantissa[i + 1..]),
-		None => (mantissa, ""),
-	};
-	if int_part.is_empty() && frac_part.is_empty() {
-		return None;
+/// The average price at which `size` quote units are filled against `side`, walking the levels
+/// in order. `None` if the side cannot fill `size`.
+fn fill_price(side: &[Level], size: Price) -> Result<Option<Price>, HealthError> {
+	let mut remaining = size;
+	let mut received = Price::zero();
+	for level in side {
+		let cost = level.price.checked_mul(&level.amount).ok_or(HealthError::Overflow)?;
+		if cost >= remaining {
+			let partial = remaining.checked_div(&level.price).ok_or(HealthError::Overflow)?;
+			received = received.checked_add(&partial).ok_or(HealthError::Overflow)?;
+			remaining = Price::zero();
+			break;
+		}
+		received = received.checked_add(&level.amount).ok_or(HealthError::Overflow)?;
+		remaining = remaining.checked_sub(&cost).ok_or(HealthError::Overflow)?;
 	}
-	let digits: alloc::vec::Vec<u8> = int_part.bytes().chain(frac_part.bytes()).collect();
-	if !digits.iter().all(u8::is_ascii_digit) {
-		return None;
+	if !remaining.is_zero() || received.is_zero() {
+		return Ok(None);
 	}
-
-	// The inner value is the first `keep` digits of `digits`, padded with zeros on the right.
-	let keep = int_part.len() as i64 + exponent + DECIMALS;
-	if keep <= 0 {
-		return Some(Price::zero());
-	}
-	let keep = keep as usize;
-	let used = keep.min(digits.len());
-	let mut inner: u128 = 0;
-	for d in &digits[..used] {
-		inner = inner.checked_mul(10)?.checked_add((d - b'0') as u128)?;
-	}
-	if inner == 0 {
-		return Some(Price::zero());
-	}
-	let padding = u32::try_from(keep - used).ok()?;
-	Some(Price::from_inner(inner.checked_mul(10u128.checked_pow(padding)?)?))
+	size.checked_div(&received).map(Some).ok_or(HealthError::Overflow)
 }
 
 /// The median of the given prices, or `None` if there are none.
@@ -135,117 +203,237 @@ pub fn median(prices: &mut [Price]) -> Option<Price> {
 	Some(Price::from_inner(a / 2 + b / 2 + (a % 2 + b % 2) / 2))
 }
 
-#[cfg(test)]
-mod parse_decimal_tests {
-	use super::*;
+/// The last price of every pair that had one.
+///
+/// This is the pricing state that a node holds from one tick to the next. It is empty when the
+/// node's last tick did not report, and after a restart.
+pub type Prices = BTreeMap<PairId, Price>;
 
-	fn p(units: u128, thousandths: u128) -> Price {
-		Price::from_rational(units * 1_000 + thousandths, 1_000)
+/// The price of every pair in `pairs` from the intervals of its markets, and the prices for the
+/// next tick.
+///
+/// A pair is priced from its own markets and from converted ones. For a cross rate
+/// `(source, rate)`, such as `(DOT/USDT, USDT/USD)` for DOT/USD, each `source` market is
+/// converted by multiplying both its edges by this tick's price of `rate`. Pairs without cross
+/// rates are priced first, so they can be rates. If a rate has no price in this tick, its
+/// `source` markets are left out.
+///
+/// A pair has a band if it has at least `quorum(pair)` markets, more than half of them fill each
+/// side, and the median lower edge is not above the median upper edge. The price is the previous
+/// price if it is inside the band, otherwise the nearest edge of the band. Without a previous
+/// price, it is the middle of the band. A pair without a band keeps its previous price for the
+/// next tick.
+pub fn price_pairs(
+	markets: Vec<(PairId, Interval)>,
+	pairs: &[PairId],
+	cross_rates: impl Fn(PairId) -> Vec<(PairId, PairId)>,
+	quorum: impl Fn(PairId) -> u32,
+	previous: Prices,
+) -> (Vec<PairAggregate>, Prices) {
+	let mut direct: BTreeMap<PairId, Vec<Interval>> = BTreeMap::new();
+	for (pair, interval) in markets {
+		direct.entry(pair).or_default().push(interval);
 	}
 
-	const ACC: u128 = 1_000_000_000_000_000_000;
+	let price = |pair: PairId, intervals: &[Interval]| {
+		price_pair(pair, intervals, quorum(pair), previous.get(&pair).copied())
+	};
+	let mut aggregates = BTreeMap::new();
 
-	/// Deterministic pseudo random `u128` values, spread across all magnitudes.
-	fn pseudo_random_inners(n: usize) -> impl Iterator<Item = u128> {
-		let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
-		(0..n).map(move |i| {
-			state ^= state << 13;
-			state ^= state >> 7;
-			state ^= state << 17;
-			let wide = ((state as u128) << 64) | (state.rotate_left(29) as u128);
-			// Vary the magnitude, so small and large values are both covered.
-			wide >> (i % 128)
+	// Pairs priced from their own markets only, such as USDT/USD. They can be rates.
+	for &pair in pairs.iter().filter(|&&pair| cross_rates(pair).is_empty()) {
+		let intervals = direct.get(&pair).map_or(&[][..], Vec::as_slice);
+		aggregates.insert(pair, price(pair, intervals));
+	}
+	let rates: Prices = aggregates.iter().filter_map(|(pair, a)| Some((*pair, a.price?))).collect();
+
+	// Pairs with cross rates, such as DOT/USD, with the rates priced above.
+	for &pair in pairs {
+		let cross_rates = cross_rates(pair);
+		if cross_rates.is_empty() {
+			continue;
+		}
+		let mut intervals = direct.get(&pair).cloned().unwrap_or_default();
+		for (source, rate) in cross_rates {
+			let (Some(sources), Some(rate)) = (direct.get(&source), rates.get(&rate)) else {
+				continue;
+			};
+			intervals.extend(sources.iter().filter_map(|interval| interval.checked_mul(*rate)));
+		}
+		aggregates.insert(pair, price(pair, &intervals));
+	}
+
+	// Pairs without a band keep their previous price.
+	let next = pairs
+		.iter()
+		.filter_map(|pair| {
+			let price = aggregates.get(pair).and_then(|a| a.price).or(previous.get(pair).copied());
+			Some((*pair, price?))
 		})
+		.collect();
+	let aggregates = pairs.iter().filter_map(|pair| aggregates.remove(pair)).collect();
+	(aggregates, next)
+}
+
+/// The band and price of `pair` from its `intervals`.
+fn price_pair(
+	pair: PairId,
+	intervals: &[Interval],
+	quorum: u32,
+	previous: Option<Price>,
+) -> PairAggregate {
+	let markets = intervals.len();
+	// The filled edges, from the middle of the book outwards: the highest lower edge first, the
+	// lowest upper edge first. An unfilled edge is further out than any filled one, so it would
+	// come after them.
+	let mut lowers: Vec<Price> = intervals.iter().filter_map(|i| i.lower).collect();
+	let mut uppers: Vec<Price> = intervals.iter().filter_map(|i| i.upper).collect();
+	// Highest first.
+	lowers.sort_unstable_by(|a, b| b.cmp(a));
+	// Lowest first.
+	uppers.sort_unstable();
+	let filled = format!("bids {}/{markets}, asks {}/{markets}", lowers.len(), uppers.len());
+	let aggregate = |price: Option<Price>, note: String| PairAggregate {
+		pair,
+		inputs: markets as u32,
+		quorum,
+		price,
+		note: note.into_bytes(),
+	};
+
+	if (markets as u32) < quorum {
+		return aggregate(None, format!("markets {markets}/{quorum}"));
+	}
+	if lowers.len() * 2 <= markets || uppers.len() * 2 <= markets {
+		return aggregate(None, format!("{filled}, need over half"));
+	}
+	// More than half filled, so the middle edges are filled.
+	let (Some(lower), Some(upper)) = (median_edge(&lowers, markets), median_edge(&uppers, markets))
+	else {
+		return aggregate(None, format!("{filled}, no median"));
+	};
+	let band = format!("L {}, U {}, {filled}", decimal(lower), decimal(upper));
+	if lower > upper {
+		return aggregate(None, format!("{band}, crossed"));
+	}
+	let price = match previous {
+		Some(previous) => previous.clamp(lower, upper),
+		None => match median(&mut [lower, upper]) {
+			Some(middle) => middle,
+			None => return aggregate(None, band),
+		},
+	};
+	aggregate(Some(price), band)
+}
+
+/// The median of `count` edges.
+///
+/// `filled` holds the filled ones: lower edges highest first, or upper edges lowest first. The
+/// other edges are unfilled: an unfilled lower edge is below every filled one, and an unfilled
+/// upper edge above, so they come after all of `filled`.
+///
+/// For an even count, the median is the mean of the two middle edges. `None` if a middle edge is
+/// unfilled.
+fn median_edge(filled: &[Price], count: usize) -> Option<Price> {
+	// The positions of the two middle edges; the same one for an odd count.
+	let first_middle = count.checked_sub(1)? / 2;
+	let second_middle = count / 2;
+	if first_middle == second_middle {
+		return filled.get(first_middle).copied();
+	}
+	median(&mut [*filled.get(first_middle)?, *filled.get(second_middle)?])
+}
+
+#[cfg(test)]
+mod price_market_tests {
+	use super::*;
+	use crate::response::parse_decimal;
+
+	fn p(s: &str) -> Price {
+		parse_decimal(s).unwrap()
+	}
+	fn level(price: &str, amount: &str) -> Level {
+		Level { price: p(price), amount: p(amount) }
+	}
+	const MAX_TRADE_AGE_MS: u32 = 300_000;
+	fn impact_size() -> Price {
+		p("10000")
+	}
+	/// Bids 4.00 x 1000, 3.99 x 5000; asks 4.02 x 1000, 4.03 x 5000.
+	fn book() -> OrderBook {
+		OrderBook {
+			bids: vec![level("4.00", "1000"), level("3.99", "5000")],
+			asks: vec![level("4.02", "1000"), level("4.03", "5000")],
+		}
 	}
 
 	#[test]
-	fn parse_decimal_works() {
-		assert_eq!(parse_decimal("4.206"), Some(p(4, 206)));
-		assert_eq!(parse_decimal("4.20600000"), Some(p(4, 206)));
-		assert_eq!(parse_decimal("12"), Some(p(12, 0)));
-		assert_eq!(parse_decimal("0012.5"), Some(p(12, 500)));
-		assert_eq!(parse_decimal(".5"), Some(p(0, 500)));
-		assert_eq!(parse_decimal("1."), Some(p(1, 0)));
-		assert_eq!(parse_decimal("0"), Some(Price::zero()));
-		assert_eq!(parse_decimal("0.000"), Some(Price::zero()));
-		assert_eq!(parse_decimal("1e-3"), Some(p(0, 1)));
-		assert_eq!(parse_decimal("1e+3"), Some(p(1_000, 0)));
-		assert_eq!(parse_decimal("4.206E2"), Some(p(420, 600)));
-		assert_eq!(parse_decimal("4206e-3"), Some(p(4, 206)));
-		assert_eq!(parse_decimal("0.4206e1"), Some(p(4, 206)));
-		assert_eq!(parse_decimal("1e-18"), Some(Price::from_inner(1)));
-		assert_eq!(parse_decimal("0.000000000000000001"), Some(Price::from_inner(1)));
-		// Truncation past 18 places.
-		assert_eq!(parse_decimal("1e-19"), Some(Price::zero()));
-		assert_eq!(parse_decimal("0.0000000000000000019"), Some(Price::from_inner(1)));
+	fn fill_price_walks_levels() {
+		// 10000 quote into asks: 1000 @ 4.02 = 4020, remaining 5980 @ 4.03 = 1483.87 units.
+		let received = p("1000") + p("5980").checked_div(&p("4.03")).unwrap();
+		assert_eq!(fill_price(&book().asks, p("10000")), Ok(Some(p("10000") / received)));
+		// Exactly one level.
+		assert_eq!(fill_price(&book().asks, p("4020")), Ok(Some(p("4.02"))));
+		// Too thin, or empty: no fill.
+		assert_eq!(fill_price(&book().asks, p("100000")), Ok(None));
+		assert_eq!(fill_price(&[], p("1")), Ok(None));
+	}
+
+	#[test]
+	fn interval_is_the_fill_of_each_side() {
+		let interval = price_market(&book(), 0, 0, impact_size(), MAX_TRADE_AGE_MS).unwrap();
+		assert_eq!(interval.lower, fill_price(&book().bids, p("10000")).unwrap());
+		assert_eq!(interval.upper, fill_price(&book().asks, p("10000")).unwrap());
+		assert!(interval.lower.unwrap() < p("4.00") && interval.upper.unwrap() > p("4.02"));
+	}
+
+	#[test]
+	fn a_side_that_cannot_fill_has_no_edge() {
+		// Thin: neither side fills, the market still gives an interval.
+		let interval = price_market(&book(), 0, 0, p("1000000"), MAX_TRADE_AGE_MS);
+		assert_eq!(interval, Ok(Interval { lower: None, upper: None }));
+		// Empty asks.
+		let mut b = book();
+		b.asks.clear();
+		let interval = price_market(&b, 0, 0, impact_size(), MAX_TRADE_AGE_MS).unwrap();
+		assert!(interval.lower.is_some());
+		assert_eq!(interval.upper, None);
+	}
+
+	#[test]
+	fn a_wide_book_is_priced() {
+		let mut b = book();
+		b.asks = vec![level("8.00", "5000")];
+		let interval = price_market(&b, 0, 0, impact_size(), MAX_TRADE_AGE_MS).unwrap();
+		assert_eq!(interval.upper, Some(p("8.00")));
+	}
+
+	#[test]
+	fn health_checks_reject() {
+		let now = 1_000_000;
+		// No level on either side.
 		assert_eq!(
-			parse_decimal("4.2069999999999999999999"),
-			Some(Price::from_inner(4_206_999_999_999_999_999))
+			price_market(&OrderBook::default(), now, now, impact_size(), MAX_TRADE_AGE_MS),
+			Err(HealthError::EmptyBook)
 		);
-		// Largest representable value.
+		// Crossed, and touching.
+		let mut b = book();
+		b.bids[0].price = p("4.03");
 		assert_eq!(
-			parse_decimal("340282366920938463463.374607431768211455"),
-			Some(Price::from_inner(u128::MAX))
+			price_market(&b, now, now, impact_size(), MAX_TRADE_AGE_MS),
+			Err(HealthError::CrossedBook)
 		);
-	}
-
-	#[test]
-	fn parse_decimal_rejects_garbage() {
-		for s in [
-			"", ".", "-1", "+1", "1.2.3", "abc", "1,5", " 1", "1 ", "1e", "e3", "1e1.5", "1e+",
-			"0x10", "NaN", "inf", "1_000", "１", "1.-5", "--1", "1e--3",
-		] {
-			assert_eq!(parse_decimal(s), None, "{s:?}");
-		}
-	}
-
-	#[test]
-	fn parse_decimal_rejects_values_that_do_not_fit() {
-		assert_eq!(parse_decimal("340282366920938463463.374607431768211456"), None);
-		assert_eq!(parse_decimal("1e21"), None);
-		assert_eq!(parse_decimal("1e30"), None);
-		assert_eq!(parse_decimal("999999999999999999999999"), None);
-	}
-
-	#[test]
-	fn parse_decimal_survives_hostile_exponents_and_lengths() {
-		// Exponents at the edge of `i32` neither overflow nor loop.
-		assert_eq!(parse_decimal("1e2147483647"), None);
-		assert_eq!(parse_decimal("1e-2147483648"), Some(Price::zero()));
-		assert_eq!(parse_decimal("0e2147483647"), Some(Price::zero()));
-		assert_eq!(parse_decimal("0.0e-2147483648"), Some(Price::zero()));
-		assert_eq!(parse_decimal("1e2147483648"), None); // does not parse as i32
-												   // Long runs of zeros.
-		let zeros = "0".repeat(10_000);
-		assert_eq!(parse_decimal(&zeros), Some(Price::zero()));
-		assert_eq!(parse_decimal(&alloc::format!("0.{zeros}")), Some(Price::zero()));
-		assert_eq!(parse_decimal(&alloc::format!("{zeros}4.2")), Some(p(4, 200)));
-		assert_eq!(parse_decimal(&alloc::format!("4.2{zeros}")), Some(p(4, 200)));
-		assert_eq!(parse_decimal(&alloc::format!("0.{zeros}1")), Some(Price::zero()));
-		assert_eq!(parse_decimal(&alloc::format!("1{zeros}")), None);
-	}
-
-	#[test]
-	fn parse_decimal_round_trips_the_canonical_form() {
-		for inner in pseudo_random_inners(5_000).chain([0, 1, ACC - 1, ACC, ACC + 1, u128::MAX]) {
-			let s = alloc::format!("{}.{:018}", inner / ACC, inner % ACC);
-			assert_eq!(parse_decimal(&s), Some(Price::from_inner(inner)), "{s}");
-		}
-	}
-
-	#[test]
-	fn parse_decimal_handles_every_exponent_position() {
-		// The same value written with the decimal point at every possible position.
-		for inner in pseudo_random_inners(500).chain([1, ACC, u128::MAX]) {
-			let digits = alloc::format!("{inner:039}"); // 39 digits, zero padded
-			for point in 0..=digits.len() {
-				let (int_part, frac_part) = digits.split_at(point);
-				// `digits` with the point at `point` is `inner * 10^(point - 39 + 18)`.
-				let exponent = 39 - 18 - point as i64;
-				let s = alloc::format!("{int_part}.{frac_part}e{exponent}");
-				assert_eq!(parse_decimal(&s), Some(Price::from_inner(inner)), "{s}");
-			}
-		}
+		b.bids[0].price = p("4.02");
+		assert_eq!(
+			price_market(&b, now, now, impact_size(), MAX_TRADE_AGE_MS),
+			Err(HealthError::CrossedBook)
+		);
+		// Stale trades; the limit itself passes.
+		assert!(price_market(&book(), now, now + 300_000, impact_size(), MAX_TRADE_AGE_MS).is_ok());
+		assert_eq!(
+			price_market(&book(), now, now + 300_001, impact_size(), MAX_TRADE_AGE_MS),
+			Err(HealthError::StaleTrades)
+		);
 	}
 }
 
@@ -288,5 +476,218 @@ mod median_tests {
 			median(&mut [Price::from_inner(u128::MAX), Price::from_inner(u128::MAX)]),
 			Some(Price::from_inner(u128::MAX))
 		);
+	}
+}
+
+#[cfg(test)]
+mod band_tests {
+	use super::*;
+	use crate::response::parse_decimal;
+
+	const DOT_USDT: PairId = PairId(1);
+	const DOT_USD: PairId = PairId(2);
+	const USDT_USD: PairId = PairId(3);
+	const PAIRS: &[PairId] = &[DOT_USDT, DOT_USD, USDT_USD];
+
+	fn p(s: &str) -> Price {
+		parse_decimal(s).unwrap()
+	}
+	/// An interval; `-` is an edge that does not fill.
+	fn i(lower: &str, upper: &str) -> Interval {
+		let edge = |s: &str| (s != "-").then(|| p(s));
+		Interval { lower: edge(lower), upper: edge(upper) }
+	}
+	fn cross_rates(pair: PairId) -> Vec<(PairId, PairId)> {
+		if pair == DOT_USD {
+			vec![(DOT_USDT, USDT_USD)]
+		} else {
+			vec![]
+		}
+	}
+	/// Aggregate `markets` of DOT/USD alone, quorum 1.
+	fn dot_usd(markets: &[Interval], previous: Option<&str>) -> PairAggregate {
+		let markets = markets.iter().map(|m| (DOT_USD, *m)).collect();
+		let previous = previous.map(|s| (DOT_USD, p(s))).into_iter().collect();
+		let (mut aggregates, _) = price_pairs(markets, &[DOT_USD], |_| vec![], |_| 1, previous);
+		aggregates.remove(0)
+	}
+
+	#[test]
+	fn band_is_the_median_of_each_edge() {
+		// The example of the design: E has no bids.
+		let markets = [
+			i("1.1487", "1.1513"),
+			i("1.1480", "1.1520"),
+			i("1.1490", "1.1510"),
+			i("1.1470", "1.1540"),
+			i("-", "1.1530"),
+		];
+		let a = dot_usd(&markets, None);
+		// L 1.1480, U 1.1520: the price starts in the middle.
+		assert_eq!(a.price, Some(p("1.15")));
+		assert_eq!(a.note, b"L 1.148, U 1.152, bids 4/5, asks 5/5".to_vec());
+		assert_eq!((a.inputs, a.quorum), (5, 1));
+	}
+
+	#[test]
+	fn even_count_takes_the_mean_of_the_middle_two() {
+		let markets = [i("1.10", "1.20"), i("1.12", "1.22"), i("1.14", "1.24"), i("-", "1.26")];
+		// Lowers -, 1.10, 1.12, 1.14: L = 1.11. Uppers 1.20, 1.22, 1.24, 1.26: U = 1.23.
+		assert_eq!(dot_usd(&markets, None).price, Some(p("1.17")));
+	}
+
+	#[test]
+	fn previous_price_moves_into_the_band() {
+		let markets = [i("1.148", "1.152")];
+		// Inside: unchanged. Above: to U. Below: to L.
+		assert_eq!(dot_usd(&markets, Some("1.150")).price, Some(p("1.150")));
+		assert_eq!(dot_usd(&markets, Some("1.160")).price, Some(p("1.152")));
+		assert_eq!(dot_usd(&markets, Some("1.140")).price, Some(p("1.148")));
+	}
+
+	#[test]
+	fn ticks_of_the_design() {
+		// The ticks of the design's table, each with the previous tick's price.
+		let mut previous = Prices::new();
+		for (lower, upper, want) in [
+			("1.148", "1.152", "1.150"),
+			("1.146", "1.151", "1.150"),
+			("1.138", "1.144", "1.144"),
+			("1.128", "1.134", "1.134"),
+			("1.136", "1.142", "1.136"),
+		] {
+			let markets = vec![(DOT_USD, i(lower, upper))];
+			let (aggregates, next) = price_pairs(markets, &[DOT_USD], |_| vec![], |_| 1, previous);
+			assert_eq!(aggregates[0].price, Some(p(want)));
+			previous = next;
+		}
+	}
+
+	#[test]
+	fn more_than_half_must_fill_each_side() {
+		// 3 of 5 fill both sides: a band, from the filled ones.
+		let markets = [i("1.0", "1.2"), i("1.1", "1.3"), i("1.2", "1.4"), i("-", "-"), i("-", "-")];
+		let a = dot_usd(&markets, None);
+		assert_eq!(a.note, b"L 1, U 1.4, bids 3/5, asks 3/5".to_vec());
+		// 2 of 4 is not more than half.
+		let markets = [i("1.0", "1.2"), i("1.1", "1.3"), i("-", "1.4"), i("-", "1.5")];
+		let a = dot_usd(&markets, None);
+		assert_eq!(a.price, None);
+		assert_eq!(a.note, b"bids 2/4, asks 4/4, need over half".to_vec());
+	}
+
+	#[test]
+	fn quorum_counts_markets_that_fill_nothing() {
+		let markets = vec![(DOT_USD, i("1.0", "1.2")), (DOT_USD, i("-", "-"))];
+		let (a, _) = price_pairs(markets.clone(), &[DOT_USD], |_| vec![], |_| 3, Prices::new());
+		assert_eq!((a[0].price, a[0].note.clone()), (None, b"markets 2/3".to_vec()));
+		let (a, _) = price_pairs(markets, &[DOT_USD], |_| vec![], |_| 2, Prices::new());
+		// Two markets pass the quorum, but one filled side of two is not more than half.
+		assert_eq!(a[0].price, None);
+	}
+
+	#[test]
+	fn no_markets_no_price() {
+		let a = dot_usd(&[], None);
+		assert_eq!((a.price, a.note), (None, b"markets 0/1".to_vec()));
+	}
+
+	#[test]
+	fn cross_rate_converts_both_edges_with_the_rate_price() {
+		let markets = vec![
+			(USDT_USD, i("0.998", "1.002")),
+			(DOT_USDT, i("4.00", "4.02")),
+			(DOT_USD, i("3.99", "4.03")),
+		];
+		let (aggregates, next) = price_pairs(markets, PAIRS, cross_rates, |_| 1, Prices::new());
+		// USDT/USD starts at 1.000. DOT/USD: 3.99 and 4.00, 4.02 and 4.03: L 3.995, U 4.025.
+		assert_eq!(aggregates[2].price, Some(p("1")));
+		assert_eq!(aggregates[1].price, Some(p("4.01")));
+		assert_eq!(aggregates[1].inputs, 2);
+		// Every pair keeps its price, in the order of `pairs`.
+		assert_eq!(aggregates.iter().map(|a| a.pair).collect::<Vec<_>>(), PAIRS.to_vec());
+		assert_eq!(next.len(), 3);
+	}
+
+	#[test]
+	fn rate_uses_its_price_of_this_tick() {
+		// USDT/USD was 1.001; its band 0.998 to 1.000 moves it to 1.000, and that converts.
+		let markets = vec![(USDT_USD, i("0.998", "1.000")), (DOT_USDT, i("4.00", "4.00"))];
+		let previous = [(USDT_USD, p("1.001"))].into_iter().collect();
+		let (aggregates, _) = price_pairs(markets, PAIRS, cross_rates, |_| 1, previous);
+		assert_eq!(aggregates[1].price, Some(p("4.00")));
+	}
+
+	#[test]
+	fn no_rate_leaves_out_the_markets_it_converts() {
+		// USDT/USD has no markets, so DOT/USDT does not count towards DOT/USD.
+		let markets = vec![(DOT_USDT, i("4.00", "4.02")), (DOT_USD, i("3.99", "4.03"))];
+		let (aggregates, _) = price_pairs(markets, PAIRS, cross_rates, |_| 1, Prices::new());
+		assert_eq!(aggregates[1].inputs, 1);
+		assert_eq!(aggregates[1].price, Some(p("4.01")));
+	}
+
+	#[test]
+	fn pair_without_a_band_keeps_its_previous_price() {
+		let previous: Prices = [(DOT_USD, p("4.00"))].into_iter().collect();
+		let (aggregates, next) = price_pairs(vec![], &[DOT_USD], |_| vec![], |_| 1, previous);
+		assert_eq!(aggregates[0].price, None);
+		assert_eq!(next.get(&DOT_USD), Some(&p("4.00")));
+		// Unregistered pairs are forgotten.
+		let previous: Prices = [(PairId(99), p("1"))].into_iter().collect();
+		let (_, next) = price_pairs(vec![], &[DOT_USD], |_| vec![], |_| 1, previous);
+		assert!(next.is_empty());
+	}
+
+	#[test]
+	fn crossed_band_has_no_price() {
+		// Converted with a rate far off, the edges of two pools of markets cross.
+		let markets = [i("1.30", "1.40"), i("1.31", "1.41"), i("1.00", "1.10")];
+		// Lowers 1.00, 1.30, 1.31: L 1.30. Uppers 1.10, 1.40, 1.41: U 1.40. Not crossed.
+		assert_eq!(dot_usd(&markets, None).price, Some(p("1.35")));
+		// One market with its lower edge above its upper one cannot come from a book, but is
+		// still caught.
+		let a = dot_usd(&[i("1.2", "1.1")], None);
+		assert_eq!(a.price, None);
+		assert!(a.note.ends_with(b"crossed"));
+	}
+
+	#[test]
+	fn median_edge_counts_unfilled_edges_as_furthest_out() {
+		// (filled edges from the middle outwards, count of all edges, median)
+		let cases: &[(&[&str], usize, Option<&str>)] = &[
+			// No markets.
+			(&[], 0, None),
+			// One market.
+			(&["1.0"], 1, Some("1.0")),
+			(&[], 1, None),
+			// Two markets: the mean of both, so both must fill.
+			(&["1.148", "1.146"], 2, Some("1.147")),
+			(&["1.148"], 2, None),
+			// Three markets: the second, so one may be unfilled.
+			(&["3", "2", "1"], 3, Some("2")),
+			(&["3", "2"], 3, Some("2")),
+			(&["3"], 3, None),
+			// Four markets: the mean of the second and third, so one may be unfilled.
+			(&["4", "3", "2", "1"], 4, Some("2.5")),
+			(&["4", "3", "2"], 4, Some("2.5")),
+			(&["4", "3"], 4, None),
+			// Five markets: the third, so two may be unfilled.
+			(&["5", "4", "3", "2", "1"], 5, Some("3")),
+			(&["5", "4", "3"], 5, Some("3")),
+			(&["5", "4"], 5, None),
+			// Six markets: the mean of the third and fourth, so two may be unfilled.
+			(&["6", "5", "4", "3"], 6, Some("3.5")),
+			(&["6", "5", "4"], 6, None),
+		];
+		for (filled, count, want) in cases {
+			let filled: Vec<Price> = filled.iter().map(|s| p(s)).collect();
+			assert_eq!(
+				median_edge(&filled, *count),
+				want.map(p),
+				"{} filled of {count}",
+				filled.len()
+			);
+		}
 	}
 }

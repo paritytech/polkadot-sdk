@@ -16,7 +16,7 @@
 // limitations under the License.
 
 //! # Price Oracle Pallet
-//! 
+//!
 //! The on-chain half of the Price Oracle: it discovers prices for registered asset pairs together
 //! with a counterpart service running within a validator or collator client.
 //!
@@ -204,10 +204,11 @@
 
 extern crate alloc;
 
-pub mod order_book;
+pub mod error;
+pub mod market;
 pub mod pricing;
-pub mod registry;
-pub mod signers;
+pub mod request;
+pub mod response;
 #[cfg(test)]
 mod tests;
 pub mod weights;
@@ -220,29 +221,26 @@ use frame_support::{
 	traits::{PricePoint, PriceProvider, UnixTime},
 };
 use frame_system::pallet_prelude::*;
+use pricing::{price_market, Interval};
 use sp_inherents::{InherentData, InherentIdentifier, MakeFatalError};
 use sp_price_oracle::{
 	inherents::{PriceOracleInherentDataExt, INHERENT_IDENTIFIER},
-	market::{Market, MarketId, QueryTag, VenueId},
+	market::{Market, MarketId, QueryTag},
 	runtime_api::{MarketOutput, ParseError, PricingState},
 	Anchor, PairAggregate, PairId, Price, ReportWindow, SignedPriceReport,
 };
 use sp_runtime::{traits::SaturatedConversion, RuntimeAppPublic};
+
+use error::MarketError;
+pub use market::StoredMarket;
+pub use pallet::*;
+pub use weights::WeightInfo;
 
 const LOG_TARGET: &str = "runtime::price-oracle";
 
 /// A signed report as accepted by the pallet.
 pub type SignedPriceReportOf<T> =
 	SignedPriceReport<<T as Config>::SignerId, <T as Config>::SignerSignature>;
-
-pub use pallet::*;
-pub use pricing::PairPricing;
-pub use registry::{StoredMarket, Venue};
-pub use signers::Signers;
-pub use weights::WeightInfo;
-
-/// A stored market, with the pricing parameters of [`Config::PricingMethod`].
-pub type StoredMarketOf<T> = StoredMarket<<<T as Config>::PricingMethod as PairPricing>::Params>;
 
 /// The latest price one signer reported for a pair.
 #[derive(Clone, PartialEq, Eq, Debug, Encode, Decode, MaxEncodedLen, TypeInfo)]
@@ -276,7 +274,7 @@ pub struct Parameters {
 )]
 pub struct PairConfig {
 	/// The fewest markets an oracle node needs to quote the pair. What counts as one is up to
-	/// [`Config::PricingMethod`]. Used by the nodes, not by the on-chain vote.
+	/// the [`pricing`]. Used by the nodes, not by the on-chain vote.
 	pub market_quorum: u32,
 }
 
@@ -331,15 +329,15 @@ pub mod pallet {
 		/// The signature type of [`Config::SignerId`].
 		type SignerSignature: Member + Parameter;
 
-		/// Supplies the set of keys whose reports are accepted.
-		type Signers: Signers<Self::SignerId>;
+		/// The keys whose reports are accepted.
+		///
+		/// Around a change of the signer set this includes both the outgoing and the incoming set,
+		/// so that reports signed shortly before the change remain valid.
+		type Signers: Get<Vec<Self::SignerId>>;
 
 		/// Upper bound on the size of the signer set.
 		#[pallet::constant]
 		type MaxSigners: Get<u32>;
-
-		/// How markets are priced.
-		type PricingMethod: PairPricing;
 
 		/// Maximum number of cross rates of a pair.
 		#[pallet::constant]
@@ -364,7 +362,7 @@ pub mod pallet {
 		#[pallet::constant]
 		type FutureTolerance: Get<Duration>;
 
-		/// Origin allowed to manage venues, markets, schemas and parameters.
+		/// Origin allowed to manage pairs, markets and parameters.
 		type AdminOrigin: EnsureOrigin<Self::RuntimeOrigin>;
 
 		/// Weights of the pallet's calls and hooks.
@@ -416,14 +414,9 @@ pub mod pallet {
 		ValueQuery,
 	>;
 
-	/// Registered venues. Read by the oracle nodes; not used by the on-chain vote.
-	#[pallet::storage]
-	pub type Venues<T: Config> = StorageMap<_, Twox64Concat, VenueId, Venue, OptionQuery>;
-
 	/// Registered markets. Read by the oracle nodes; not used by the on-chain vote.
 	#[pallet::storage]
-	pub type Markets<T: Config> =
-		StorageMap<_, Twox64Concat, MarketId, StoredMarketOf<T>, OptionQuery>;
+	pub type Markets<T: Config> = StorageMap<_, Twox64Concat, MarketId, StoredMarket, OptionQuery>;
 
 	/// Whether the inherent has been processed in the current block.
 	#[pallet::storage]
@@ -440,10 +433,6 @@ pub mod pallet {
 		ParametersSet { params: Parameters },
 		/// The pause was set, or lifted if `None`.
 		PauseSet { pause: Option<Pause> },
-		/// A venue was added or updated.
-		VenueSet { id: VenueId },
-		/// A venue was removed.
-		VenueRemoved { id: VenueId },
 		/// A market was added or updated.
 		MarketSet { id: MarketId },
 		/// A market was removed.
@@ -460,14 +449,10 @@ pub mod pallet {
 	pub enum Error<T> {
 		/// A parameter is out of its valid range.
 		InvalidParameters,
-		/// The venue is not registered.
-		UnknownVenue,
 		/// The market is not registered.
 		UnknownMarket,
 		/// The pair is not registered.
 		UnknownPair,
-		/// The venue still has markets.
-		VenueInUse,
 		/// The pair still has markets, or is used in the cross rates of another pair.
 		PairInUse,
 		/// A pair used as a `rate` cannot have cross rates of its own.
@@ -566,40 +551,20 @@ pub mod pallet {
 			Ok(())
 		}
 
-		/// Add or update a venue.
-		#[pallet::call_index(3)]
-		#[pallet::weight(T::WeightInfo::set_venue())]
-		pub fn set_venue(origin: OriginFor<T>, id: VenueId, venue: Venue) -> DispatchResult {
-			T::AdminOrigin::ensure_origin(origin)?;
-			Venues::<T>::insert(id, venue);
-			Self::deposit_event(Event::VenueSet { id });
-			Ok(())
-		}
-
-		/// Remove a venue. Fails while any market refers to it.
-		#[pallet::call_index(4)]
-		#[pallet::weight(T::WeightInfo::remove_venue())]
-		pub fn remove_venue(origin: OriginFor<T>, id: VenueId) -> DispatchResult {
-			T::AdminOrigin::ensure_origin(origin)?;
-			ensure!(Venues::<T>::contains_key(id), Error::<T>::UnknownVenue);
-			ensure!(!Markets::<T>::iter_values().any(|m| m.venue == id), Error::<T>::VenueInUse);
-			Venues::<T>::remove(id);
-			Self::deposit_event(Event::VenueRemoved { id });
-			Ok(())
-		}
-
-		/// Add or update a market. Its venue and pair must be registered.
+		/// Add or update a market. Its pair must be registered.
 		#[pallet::call_index(5)]
 		#[pallet::weight(T::WeightInfo::set_market())]
 		pub fn set_market(
 			origin: OriginFor<T>,
 			id: MarketId,
-			market: StoredMarketOf<T>,
+			market: StoredMarket,
 		) -> DispatchResult {
 			T::AdminOrigin::ensure_origin(origin)?;
-			ensure!(Venues::<T>::contains_key(market.venue), Error::<T>::UnknownVenue);
 			ensure!(Pairs::<T>::contains_key(market.pair), Error::<T>::UnknownPair);
-			ensure!(T::PricingMethod::validate(&market.pricing), Error::<T>::InvalidParameters);
+			ensure!(
+				!market.contract_size.is_zero() && !market.impact_size.is_zero(),
+				Error::<T>::InvalidParameters
+			);
 			Markets::<T>::insert(id, market);
 			Self::deposit_event(Event::MarketSet { id });
 			Ok(())
@@ -716,145 +681,6 @@ pub mod pallet {
 }
 
 impl<T: Config> Pallet<T> {
-	/// The active markets in wire form, as served to the oracle nodes.
-	///
-	/// The rules an oracle node follows: the signers, the future tolerance, the maximum report age
-	/// and the tick interval.
-	///
-	/// Backs [`PriceOracleApi::settings`](sp_price_oracle::runtime_api::PriceOracleApi::settings).
-	pub fn settings() -> sp_price_oracle::Settings<T::SignerId> {
-		let params = Params::<T>::get();
-		sp_price_oracle::Settings {
-			signers: T::Signers::signers(),
-			max_report_age_ms: params.as_ref().map_or(0, |p| p.max_report_age_ms),
-			future_tolerance_ms: T::FutureTolerance::get().as_millis().saturated_into(),
-			tick_interval_ms: params.as_ref().map_or(0, |p| p.tick_interval_ms),
-		}
-	}
-
-	/// Backs [`PriceOracleApi::markets`](sp_price_oracle::runtime_api::PriceOracleApi::markets).
-	pub fn active_markets() -> Vec<Market> {
-		Markets::<T>::iter()
-			.filter(|(_, m)| m.active)
-			.map(|(id, m)| m.to_wire::<T::PricingMethod>(id))
-			.collect()
-	}
-
-	/// Price one market from the responses to its queries, at the node's time `now_ms`.
-	///
-	/// See [`parse_market`].
-	///
-	/// Backs [`PriceOracleApi::parse`](sp_price_oracle::runtime_api::PriceOracleApi::parse).
-	pub fn parse_market(
-		id: MarketId,
-		responses: Vec<(QueryTag, Vec<u8>)>,
-		now_ms: u64,
-	) -> Result<MarketOutput, ParseError> {
-		let err = |s: &str| ParseError(s.as_bytes().to_vec());
-		let market = Markets::<T>::get(id).ok_or_else(|| err("unknown_market"))?;
-		crate::parse_market::<T::PricingMethod>(&market, responses, now_ms)
-			.map(|output| MarketOutput(output.encode()))
-	}
-
-	/// Anchor of the latest vote on chain, per signer. Lets block authors skip reports that are
-	/// already on chain.
-	///
-	/// Backs [`PriceOracleApi::latest_anchors`](sp_price_oracle::runtime_api::PriceOracleApi::latest_anchors).
-	pub fn latest_anchors() -> Vec<(T::SignerId, Anchor)> {
-		let mut latest: BTreeMap<T::SignerId, Anchor> = BTreeMap::new();
-		for vote in Votes::<T>::iter_values().flatten() {
-			latest
-				.entry(vote.signer)
-				.and_modify(|a| *a = (*a).max(vote.anchor))
-				.or_insert(vote.anchor);
-		}
-		latest.into_iter().collect()
-	}
-
-	/// Aggregate market outputs into pair prices, one entry per registered pair, and the state
-	/// for the next tick.
-	///
-	/// Outputs of unknown markets and outputs that do not decode are left out. A state that does
-	/// not decode is taken as the default.
-	///
-	/// Backs [`PriceOracleApi::aggregate`](sp_price_oracle::runtime_api::PriceOracleApi::aggregate).
-	pub fn aggregate_markets(
-		outputs: Vec<(MarketId, MarketOutput)>,
-		state: PricingState,
-	) -> (Vec<PairAggregate>, PricingState) {
-		type Output<T> = <<T as Config>::PricingMethod as PairPricing>::Output;
-		type State<T> = <<T as Config>::PricingMethod as PairPricing>::State;
-
-		let markets = outputs
-			.into_iter()
-			.filter_map(|(id, output)| {
-				let pair = Markets::<T>::get(id)?.pair;
-				Some((pair, Output::<T>::decode_all(&mut &output.0[..]).ok()?))
-			})
-			.collect();
-		let state = State::<T>::decode_all(&mut &state.0[..]).unwrap_or_default();
-		let pairs: Vec<PairId> = Pairs::<T>::iter_keys().collect();
-		let cross_rates = |pair| CrossRates::<T>::get(pair).into_inner();
-		let quorum = |pair| Pairs::<T>::get(pair).map_or(u32::MAX, |c| c.market_quorum);
-		let (aggregates, state) =
-			T::PricingMethod::aggregate(markets, &pairs, cross_rates, quorum, state);
-		(aggregates, PricingState(state.encode()))
-	}
-}
-
-/// Price `market` from the responses to its queries, at the node's time `now_ms`.
-///
-/// Rejects responses to unknown queries and responses larger than their query allows. The rest is
-/// up to `P`.
-pub fn parse_market<P: PairPricing>(
-	market: &StoredMarket<P::Params>,
-	responses: Vec<(QueryTag, Vec<u8>)>,
-	now_ms: u64,
-) -> Result<P::Output, ParseError> {
-	// The text is the node's metric label and log text: see `PairPricing::Error`.
-	let err = |s: &str| ParseError(s.as_bytes().to_vec());
-
-	let queries = P::queries(&market.pricing);
-	for (tag, body) in &responses {
-		let Some(query) = queries.iter().find(|q| q.tag == *tag) else {
-			return Err(err("unknown_query_tag"));
-		};
-		if body.len() > query.request.max_response_bytes as usize {
-			return Err(err("too_large"));
-		}
-	}
-
-	P::price(&market.pricing, &responses, now_ms)
-		.map_err(|e| ParseError(alloc::format!("{e}").into_bytes()))
-}
-
-impl<T: Config> PriceProvider for Pallet<T> {
-	type Pair = PairId;
-	type Moment = u64;
-
-	/// `None` while publishing is paused, and once the price was reported more than
-	/// `max_report_age_ms` of [`Params`] ago.
-	fn price(pair: PairId) -> Option<PricePoint<u64>> {
-		if Paused::<T>::get().is_some_and(|p| p.stops_publishing()) {
-			return None;
-		}
-		let max_age_ms = Params::<T>::get()?.max_report_age_ms;
-		let point = Prices::<T>::get(pair)?;
-		(Self::now_ms().saturating_sub(point.reported_at) <= max_age_ms).then_some(point)
-	}
-
-	/// The time of [`Config::ChainTime`], in milliseconds.
-	fn now() -> u64 {
-		Self::now_ms()
-	}
-
-	/// `max_report_age_ms` of [`Params`], or `None` while the parameters are unset.
-	fn max_age() -> Option<u64> {
-		Params::<T>::get().map(|p| p.max_report_age_ms)
-	}
-}
-
-impl<T: Config> Pallet<T> {
 	/// The time of [`Config::ChainTime`], in milliseconds.
 	fn now_ms() -> u64 {
 		T::ChainTime::now().as_millis().saturated_into()
@@ -882,7 +708,7 @@ impl<T: Config> Pallet<T> {
 		reports: Vec<SignedPriceReportOf<T>>,
 		window: ReportWindow,
 	) -> Vec<SignedPriceReportOf<T>> {
-		let signers = T::Signers::signers();
+		let signers = T::Signers::get();
 		let max_quotes = Pairs::<T>::count() as usize;
 		let mut latest: BTreeMap<T::SignerId, SignedPriceReportOf<T>> = BTreeMap::new();
 
@@ -1011,5 +837,121 @@ impl<T: Config> Pallet<T> {
 				Votes::<T>::insert(pair, pair_votes);
 			}
 		}
+	}
+}
+
+impl<T: Config> Pallet<T> {
+	/// The active markets in wire form, as served to the oracle nodes.
+	///
+	/// The rules an oracle node follows: the signers, the future tolerance, the maximum report age
+	/// and the tick interval.
+	///
+	/// Backs [`PriceOracleApi::settings`](sp_price_oracle::runtime_api::PriceOracleApi::settings).
+	pub fn settings() -> sp_price_oracle::Settings<T::SignerId> {
+		let params = Params::<T>::get();
+		sp_price_oracle::Settings {
+			signers: T::Signers::get(),
+			max_report_age_ms: params.as_ref().map_or(0, |p| p.max_report_age_ms),
+			future_tolerance_ms: T::FutureTolerance::get().as_millis().saturated_into(),
+			tick_interval_ms: params.as_ref().map_or(0, |p| p.tick_interval_ms),
+		}
+	}
+
+	/// Anchor of the latest vote on chain, per signer. Lets block authors skip reports that are
+	/// already on chain.
+	///
+	/// Backs [`PriceOracleApi::latest_anchors`](sp_price_oracle::runtime_api::PriceOracleApi::latest_anchors).
+	pub fn latest_anchors() -> Vec<(T::SignerId, Anchor)> {
+		let mut latest: BTreeMap<T::SignerId, Anchor> = BTreeMap::new();
+		for vote in Votes::<T>::iter_values().flatten() {
+			latest
+				.entry(vote.signer)
+				.and_modify(|a| *a = (*a).max(vote.anchor))
+				.or_insert(vote.anchor);
+		}
+		latest.into_iter().collect()
+	}
+
+	/// Backs [`PriceOracleApi::markets`](sp_price_oracle::runtime_api::PriceOracleApi::markets).
+	pub fn active_markets() -> Vec<Market> {
+		Markets::<T>::iter()
+			.filter(|(_, m)| m.active)
+			.map(|(id, m)| Market {
+				id,
+				pair: m.pair,
+				queries: m.queries.into_iter().map(Into::into).collect(),
+			})
+			.collect()
+	}
+
+	/// Price one market from the responses to its queries, at the node's time `now_ms`.
+	///
+	/// Reads the order book and the latest trade with [`StoredMarket::parse`], then prices
+	/// the market with [`price_market`].
+	///
+	/// Backs [`PriceOracleApi::parse`](sp_price_oracle::runtime_api::PriceOracleApi::parse).
+	pub fn parse_market(
+		id: MarketId,
+		responses: Vec<(QueryTag, Vec<u8>)>,
+		now_ms: u64,
+	) -> Result<MarketOutput, ParseError> {
+		let market = Markets::<T>::get(id).ok_or(MarketError::UnknownMarket)?;
+		let (book, last_trade_ms) = market.parse(&responses)?;
+		let interval =
+			price_market(&book, last_trade_ms, now_ms, market.impact_size, market.max_trade_age_ms)
+				.map_err(MarketError::from)?;
+		Ok(MarketOutput(interval.encode()))
+	}
+
+	/// Aggregate market outputs into pair prices, one entry per registered pair, and the state
+	/// for the next tick.
+	///
+	/// Outputs of unknown markets and outputs that do not decode are left out. A state that does
+	/// not decode is taken as the default.
+	///
+	/// Backs [`PriceOracleApi::aggregate`](sp_price_oracle::runtime_api::PriceOracleApi::aggregate).
+	pub fn aggregate_markets(
+		outputs: Vec<(MarketId, MarketOutput)>,
+		state: PricingState,
+	) -> (Vec<PairAggregate>, PricingState) {
+		let markets = outputs
+			.into_iter()
+			.filter_map(|(id, output)| {
+				let pair = Markets::<T>::get(id)?.pair;
+				Some((pair, Interval::decode_all(&mut &output.0[..]).ok()?))
+			})
+			.collect();
+		let state = pricing::Prices::decode_all(&mut &state.0[..]).unwrap_or_default();
+		let pairs: Vec<PairId> = Pairs::<T>::iter_keys().collect();
+		let cross_rates = |pair| CrossRates::<T>::get(pair).into_inner();
+		let quorum = |pair| Pairs::<T>::get(pair).map_or(u32::MAX, |c| c.market_quorum);
+		let (aggregates, state) = pricing::price_pairs(markets, &pairs, cross_rates, quorum, state);
+		(aggregates, PricingState(state.encode()))
+	}
+}
+
+impl<T: Config> PriceProvider for Pallet<T> {
+	type Pair = PairId;
+	type Moment = u64;
+
+	/// `None` while publishing is paused, and once the price was reported more than
+	/// `max_report_age_ms` of [`Params`] ago.
+	fn price(pair: PairId) -> Option<PricePoint<u64>> {
+		if Paused::<T>::get().is_some_and(|p| p.stops_publishing()) {
+			return None;
+		}
+		let max_age_ms = Params::<T>::get()?.max_report_age_ms;
+		let point = Prices::<T>::get(pair)?;
+		(Self::now_ms().saturating_sub(point.reported_at) <= max_age_ms).then_some(point)
+	}
+
+	/// The time of [`Config::ChainTime`], in milliseconds.
+	fn now() -> u64 {
+		Self::now_ms()
+	}
+
+	/// `max_report_age_ms` of [`Params`], or `None` while the parameters are unset.
+	fn max_age() -> Option<u64> {
+		Params::<T>::get().map(|p| p.max_report_age_ms)
 	}
 }

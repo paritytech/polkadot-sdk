@@ -529,7 +529,10 @@ async fn read_body(response: Response<Incoming>, max_bytes: usize) -> Result<Vec
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use sp_price_oracle::market::Header;
+	use sp_price_oracle::{
+		market::{Header, Query},
+		PairId,
+	};
 
 	fn request(host: &str, path: &str, query: &[(&str, &str)]) -> Request {
 		Request {
@@ -724,11 +727,6 @@ mod tests {
 		));
 	}
 
-	use sp_price_oracle::{
-		market::{Query, VenueId},
-		PairId,
-	};
-
 	/// A market of `id` with one query per `(tag, server)`.
 	fn market(id: u32, queries: &[(u8, &Uri)]) -> Market {
 		let queries = queries
@@ -738,7 +736,7 @@ mod tests {
 				Query { tag: QueryTag(*tag), request: request(authority, "/", &[]) }
 			})
 			.collect();
-		Market { id: MarketId(id), venue: VenueId(id), pair: PairId(1), queries }
+		Market { id: MarketId(id), pair: PairId(1), queries }
 	}
 
 	fn drain(rx: &mut mpsc::UnboundedReceiver<MarketResponses>) -> Vec<MarketResponses> {

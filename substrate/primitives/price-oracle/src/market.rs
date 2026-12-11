@@ -22,23 +22,6 @@ use alloc::{string::String, vec::Vec};
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
 use scale_info::TypeInfo;
 
-/// Identifier of a venue, an exchange the oracle fetches prices from.
-#[derive(
-	Clone,
-	Copy,
-	PartialEq,
-	Eq,
-	PartialOrd,
-	Ord,
-	Debug,
-	Encode,
-	Decode,
-	DecodeWithMemTracking,
-	MaxEncodedLen,
-	TypeInfo,
-)]
-pub struct VenueId(pub u32);
-
 /// Identifier of a market, one pair traded on one venue.
 #[derive(
 	Clone,
@@ -144,7 +127,6 @@ pub struct Query {
 #[derive(Clone, PartialEq, Eq, Debug, Encode, Decode, DecodeWithMemTracking, TypeInfo)]
 pub struct Market {
 	pub id: MarketId,
-	pub venue: VenueId,
 	pub pair: PairId,
 	pub queries: Vec<Query>,
 }
