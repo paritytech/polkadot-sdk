@@ -207,6 +207,16 @@ fn genesis_build_panics_with_duplicate_members() {
 }
 
 #[test]
+fn try_state_rejects_unsorted_members() {
+	ExtBuilder::default().build().execute_with(|| {
+		assert_ok!(Membership::do_try_state());
+
+		pallet_membership::Members::<Test>::put(BoundedVec::truncate_from(vec![30, 10, 20]));
+		assert_eq!(Membership::do_try_state(), Err("`Members` must be sorted".into()));
+	});
+}
+
+#[test]
 fn migration_v4() {
 	ExtBuilder::default().build_and_execute(|| {
 		use frame_support::traits::PalletInfo;
