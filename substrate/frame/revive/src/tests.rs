@@ -1491,3 +1491,27 @@ fn tracing_a_log_emitted_inside_a_call_frame_attaches_to_it() {
 	assert_eq!(trace.logs[0].data, data.into());
 	assert_eq!(trace.logs[0].index, 7);
 }
+
+#[test]
+fn dry_run_does_not_change_total_issuance() {
+	use frame_support::traits::fungible::{Inspect, Mutate};
+
+	ExtBuilder::default().build().execute_with(|| {
+		let _ = <<Test as Config>::Currency as Mutate<_>>::set_balance(&ALICE, 100_000_000_000);
+		let issuance = <<Test as Config>::Currency as Inspect<_>>::total_issuance();
+
+		let result = Pallet::<Test>::dry_run_eth_transact(
+			crate::GenericTransaction {
+				from: Some(ALICE_ADDR),
+				to: Some(BOB_ADDR),
+				..Default::default()
+			},
+			None,
+			true,
+			None,
+		);
+		assert_ok!(&result);
+
+		assert_eq!(<<Test as Config>::Currency as Inspect<_>>::total_issuance(), issuance);
+	});
+}
