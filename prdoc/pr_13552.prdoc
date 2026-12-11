@@ -9,16 +9,12 @@ doc:
     benchmark buys a fixed weight when `worst_case_for_trader` gives no limit, where it used to
     buy nothing.
 
-    A refund is no longer sold back to the trader when holding has no room for it. The refund
-    and the leftover fees then stay in the fees register and are trapped on their own at the end
-    of the message, so they can always be claimed. A `RefundSurplus` in such a message succeeds
-    without adding the refund to holding. Holding only gets that full when a message fills it on
-    purpose, so this keeps the code simple and does not try to do more for that case. Before,
-    the refund was sold back to the trader or lost, and the leftover fees were lost.
-
-    As the fees register can now hold such a refund, the executor records the asset given to
-    `PayFees`. Delivery fees are taken from the fees register, and paid with that asset, only
-    while the register has some of it. Otherwise they are taken from holding.
+    A refund is no longer sold back to the trader when holding has no room for it. The trader
+    is now not asked for a refund when holding has no free slot, and keeps it. Leftover fees that
+    holding has no room for stay in the fees register and are trapped on their own at the end of
+    the message, so they can be claimed. Before, they were lost. `RefundSurplus` succeeds either
+    way. Holding only gets that full when a message fills it on purpose, so this keeps the code
+    simple and does not try to do more for that case.
 - audience: Runtime User
   description: |-
     `BuyExecution` and `PayFees` cost slightly more, as they now also pay for the refund of

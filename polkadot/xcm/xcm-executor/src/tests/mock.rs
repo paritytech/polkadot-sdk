@@ -30,8 +30,8 @@ use xcm::prelude::*;
 
 use crate::{
 	traits::{
-		AssetExchange, ClaimAssets, DropAssets, ExportXcm, FeeManager, ProcessTransaction,
-		Properties, ShouldExecute, TransactAsset, WeightBounds, WeightTrader,
+		ClaimAssets, DropAssets, ExportXcm, FeeManager, ProcessTransaction, Properties,
+		ShouldExecute, TransactAsset, WeightBounds, WeightTrader,
 	},
 	AssetsInHolding, Config, FeeReason, XcmExecutor,
 };
@@ -215,16 +215,6 @@ impl WeightToFee {
 
 thread_local! {
 	pub static FAIL_BUY_WEIGHT: core::cell::Cell<bool> = core::cell::Cell::new(false);
-	pub static TRADER_ASSET: RefCell<AssetId> = RefCell::new(AssetId(Here.into()));
-}
-
-/// Sets the asset [`TestTrader`] takes as payment and gives back as a refund.
-pub fn set_trader_asset(asset: impl Into<AssetId>) {
-	TRADER_ASSET.with(|id| *id.borrow_mut() = asset.into());
-}
-
-fn trader_asset() -> AssetId {
-	TRADER_ASSET.with(|id| id.borrow().clone())
 }
 
 /// Makes every [`TestTrader::buy_weight`] fail with `TooExpensive`, returning the payment.
@@ -232,8 +222,8 @@ pub fn set_fail_buy_weight(fail: bool) {
 	FAIL_BUY_WEIGHT.with(|f| f.set(fail));
 }
 
-/// Test weight trader that just buys weight with the native asset (`Here`), or the one given to
-/// [`set_trader_asset`], and uses the test `WeightToFee`.
+/// Test weight trader that just buys weight with the native asset (`Here`) and
+/// uses the test `WeightToFee`.
 pub struct TestTrader {
 	pub(crate) weight_bought_so_far: Weight,
 }
@@ -252,7 +242,7 @@ impl WeightTrader for TestTrader {
 			return Err((payment, XcmError::TooExpensive));
 		}
 		let amount = WeightToFee::weight_to_fee(&weight);
-		let required: Asset = (trader_asset(), amount).into();
+		let required: Asset = (Here, amount).into();
 		// Try to take the required amount from payment
 		match payment.try_take(required.into()) {
 			Ok(_) => {
@@ -271,7 +261,7 @@ impl WeightTrader for TestTrader {
 		let amount = WeightToFee::weight_to_fee(&weight);
 		self.weight_bought_so_far -= weight;
 		if amount > 0 {
-			let asset: Asset = (trader_asset(), amount).into();
+			let asset: Asset = (Here, amount).into();
 			let mut holding = AssetsInHolding::new();
 			match asset.fun {
 				Fungibility::Fungible(amount) => {
@@ -453,41 +443,6 @@ impl ProcessTransaction for TestTransactionalProcessor {
 	}
 }
 
-thread_local! {
-	pub static ASSET_EXCHANGE_ENABLED: core::cell::Cell<bool> = core::cell::Cell::new(false);
-}
-
-/// Makes [`TestAssetExchanger`] swap assets, which it otherwise refuses to.
-pub fn enable_asset_exchange() {
-	ASSET_EXCHANGE_ENABLED.with(|enabled| enabled.set(true));
-}
-
-/// Test asset exchanger that refuses every swap, unless [`enable_asset_exchange`] was called.
-/// It then swaps any fungible for the same amount of any other.
-pub struct TestAssetExchanger;
-impl AssetExchange for TestAssetExchanger {
-	fn exchange_asset(
-		_origin: Option<&Location>,
-		give: AssetsInHolding,
-		want: &Assets,
-		_maximal: bool,
-	) -> Result<AssetsInHolding, AssetsInHolding> {
-		if !ASSET_EXCHANGE_ENABLED.with(|enabled| enabled.get()) {
-			return Err(give);
-		}
-		let Some(wanted) = want.get(0) else { return Err(give) };
-		Ok(crate::test_helpers::mock_asset_to_holding(wanted.clone()))
-	}
-
-	fn quote_exchange_price(give: &Assets, want: &Assets, _maximal: bool) -> Option<Assets> {
-		if !ASSET_EXCHANGE_ENABLED.with(|enabled| enabled.get()) {
-			return None;
-		}
-		let (given, wanted) = (give.get(0)?, want.get(0)?);
-		Some(Asset { id: given.id.clone(), fun: wanted.fun.clone() }.into())
-	}
-}
-
 /// Test XcmConfig that uses all the test implementations in this file.
 pub struct XcmConfig;
 impl Config for XcmConfig {
@@ -505,7 +460,7 @@ impl Config for XcmConfig {
 	type ResponseHandler = ();
 	type AssetTrap = TestAssetTrap;
 	type AssetLocker = ();
-	type AssetExchanger = TestAssetExchanger;
+	type AssetExchanger = ();
 	type SubscriptionService = ();
 	type PalletInstancesInfo = ();
 	type MaxAssetsIntoHolding = MaxAssetsIntoHolding;
