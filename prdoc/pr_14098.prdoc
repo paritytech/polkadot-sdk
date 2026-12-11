@@ -1,0 +1,9 @@
+title: 'gossip-support: keep an authority connected when a stale peer disconnects'
+doc:
+- audience: Node Dev
+  description: |-
+    Disconnecting a peer no longer removes an authority from the connected authorities when that
+    authority has reconnected under another peer in the meantime.
+crates:
+- name: polkadot-gossip-support
+  bump: patch
