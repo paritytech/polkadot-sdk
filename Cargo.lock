@@ -25867,6 +25867,7 @@ dependencies = [
  "ark-std 0.6.0",
  "ark-vesta",
  "ark-vesta-ext",
+ "rayon",
  "sp-runtime-interface 24.0.0",
 ]
 
