@@ -1,0 +1,11 @@
+title: 'message-queue: Not only run integrity tests when `test` feature is enabled'
+
+doc:
+  - audience: Runtime Dev
+    description: |-
+      The `integrity_test` of `pallet-message-queue` was only enabled when the pallet itself was
+      compiled for tests. Now it also runs in the integrity tests of runtimes using the pallet.
+
+crates:
+  - name: pallet-message-queue
+    bump: patch
