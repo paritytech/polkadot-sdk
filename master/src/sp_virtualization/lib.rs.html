@@ -165,10 +165,10 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#15 id=15 data-nosnippet>15</a>// See the License for the specific language governing permissions and
 <a href=#16 id=16 data-nosnippet>16</a>// limitations under the License.
 <a href=#17 id=17 data-nosnippet>17</a>
-<a href=#18 id=18 data-nosnippet>18</a></span><span class="doccomment">//! This crate is intended for use by runtime code (e.g. pallet-contracts) to spawn PolkaVM
-<a href=#19 id=19 data-nosnippet>19</a>//! instances and execute calls into them. Its purpose is to add one layer of abstraction so that
-<a href=#20 id=20 data-nosnippet>20</a>//! it works transparently from the actual runtime (via the host functions defined in this crate)
-<a href=#21 id=21 data-nosnippet>21</a>//! but also from tests (which run natively).
+<a href=#18 id=18 data-nosnippet>18</a></span><span class="doccomment">//! This crate is intended for use by runtime code to spawn PolkaVM instances and execute calls
+<a href=#19 id=19 data-nosnippet>19</a>//! into them. Its purpose is to add one layer of abstraction so that it works transparently from
+<a href=#20 id=20 data-nosnippet>20</a>//! the actual runtime (via the host functions defined in this crate) but also from tests (which
+<a href=#21 id=21 data-nosnippet>21</a>//! run natively).
 <a href=#22 id=22 data-nosnippet>22</a>//!
 <a href=#23 id=23 data-nosnippet>23</a>//! The crate exposes the runtime-side forwarder API and the [`#[runtime_interface]`] declaration
 <a href=#24 id=24 data-nosnippet>24</a>//! plus the [`VirtManagerBackend`] trait that backs it. The concrete polkavm-driven backend lives

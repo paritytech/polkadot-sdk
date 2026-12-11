@@ -170,7 +170,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#20 id=20 data-nosnippet>20</a>//! #### Smart Contracts in Substrate
 <a href=#21 id=21 data-nosnippet>21</a>//! Smart Contracts are autonomous, programmable constructs deployed on the blockchain.
 <a href=#22 id=22 data-nosnippet>22</a>//! In [FRAME](frame), Smart Contracts infrastructure is implemented by the
-<a href=#23 id=23 data-nosnippet>23</a>//! [`pallet_contracts`] for WASM-based contracts or the
+<a href=#23 id=23 data-nosnippet>23</a>//! [`pallet_revive`] for PolkaVM-based contracts or the
 <a href=#24 id=24 data-nosnippet>24</a>//! [`pallet_evm`](https://github.com/polkadot-evm/frontier/tree/master/frame/evm) for EVM-compatible contracts. These pallets
 <a href=#25 id=25 data-nosnippet>25</a>//! enable Smart Contract developers to build applications and systems on top of a Substrate-based
 <a href=#26 id=26 data-nosnippet>26</a>//! blockchain.
@@ -258,7 +258,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#108 id=108 data-nosnippet>108</a>//! - **Deployment and Iteration**: Smart Contracts, by nature, are designed for more
 <a href=#109 id=109 data-nosnippet>109</a>//!   straightforward deployment and iteration. Developers can quickly deploy contracts.
 <a href=#110 id=110 data-nosnippet>110</a>//! - **Contract Code Updates**: Once deployed, although typically immutable, Smart Contracts can be
-<a href=#111 id=111 data-nosnippet>111</a>//!   upgraded, but lack of migration logic. The [`pallet_contracts`]
+<a href=#111 id=111 data-nosnippet>111</a>//!   upgraded, but lack of migration logic. The [`pallet_revive`]
 <a href=#112 id=112 data-nosnippet>112</a>//!   allows for contracts to be upgraded by exposing the `set_code` dispatchable. More details on this
 <a href=#113 id=113 data-nosnippet>113</a>//!   can be found in [Ink! documentation on upgradeable contracts](https://use.ink/basics/upgradeable-contracts).
 <a href=#114 id=114 data-nosnippet>114</a>//! - **Isolated Impact**: Upgrades or changes to a smart contract generally impact only that

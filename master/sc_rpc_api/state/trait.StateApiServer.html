@@ -218,6 +218,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
     ) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.93.0/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;<a class="struct" href="../../sp_storage/struct.StorageChangeSet.html" title="struct sp_storage::StorageChangeSet">StorageChangeSet</a>&lt;Hash&gt;&gt;, <a class="enum" href="error/enum.Error.html" title="enum sc_rpc_api::state::error::Error">Error</a>&gt;;
 <span class="item-spacer"></span>    fn <a href="#tymethod.read_proof" class="fn">read_proof</a>(
         &amp;self,
+        ext: &amp;Extensions,
         keys: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;<a class="struct" href="../../sp_storage/struct.StorageKey.html" title="struct sp_storage::StorageKey">StorageKey</a>&gt;,
         hash: <a class="enum" href="https://doc.rust-lang.org/1.93.0/core/option/enum.Option.html" title="enum core::option::Option">Option</a>&lt;Hash&gt;,
     ) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.93.0/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="struct" href="helpers/struct.ReadProof.html" title="struct sc_rpc_api::state::helpers::ReadProof">ReadProof</a>&lt;Hash&gt;, <a class="enum" href="error/enum.Error.html" title="enum sc_rpc_api::state::error::Error">Error</a>&gt;;
@@ -321,6 +322,7 @@ NOTE: Each StorageChangeSet in the result corresponds to exactly one element –
 the storage value under an input key at the input block hash.</p>
 </div></details><details class="toggle method-toggle" open><summary><section id="tymethod.read_proof" class="method"><a class="src rightside" href="../../src/sc_rpc_api/state/mod.rs.html#118-122">Source</a><h4 class="code-header">fn <a href="#tymethod.read_proof" class="fn">read_proof</a>(
     &amp;self,
+    ext: &amp;Extensions,
     keys: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;<a class="struct" href="../../sp_storage/struct.StorageKey.html" title="struct sp_storage::StorageKey">StorageKey</a>&gt;,
     hash: <a class="enum" href="https://doc.rust-lang.org/1.93.0/core/option/enum.Option.html" title="enum core::option::Option">Option</a>&lt;Hash&gt;,
 ) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.93.0/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="struct" href="helpers/struct.ReadProof.html" title="struct sc_rpc_api::state::helpers::ReadProof">ReadProof</a>&lt;Hash&gt;, <a class="enum" href="error/enum.Error.html" title="enum sc_rpc_api::state::error::Error">Error</a>&gt;</h4></section></summary><div class="docblock"><p>Returns proof of storage entries at a specific block’s state.</p>

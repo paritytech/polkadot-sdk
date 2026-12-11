@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"enum":["ReturnErrorCode"],"struct":["CallFlags","ReturnCode","ReturnFlags"]};

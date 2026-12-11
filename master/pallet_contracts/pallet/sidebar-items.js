@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"enum":["Call","Error","Event","HoldReason"],"mod":["config_preludes","dispatchables","storage_types"],"struct":["Pallet"],"trait":["Config","DefaultConfig"],"type":["Module"]};
