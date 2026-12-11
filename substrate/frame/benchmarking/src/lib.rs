@@ -129,8 +129,22 @@ pub use v1::*;
 /// [ParamRange](`v2::ParamRange`). At the moment the only valid type that implements
 /// [ParamRange](`v2::ParamRange`) is [Linear](`v2::Linear`).
 ///
-/// The valid syntax for defining a [Linear](`v2::Linear`) is `Linear<A, B>` where `A`, and `B`
-/// are valid integer literals (that fit in a `u32`), such that `B` >= `A`.
+/// The valid syntax for defining a [Linear](`v2::Linear`) is `Linear<A, B>` where `A` and `B`
+/// are the lowest and the highest value of the component, both inclusive, such that `B` >= `A`.
+/// Inside the benchmark the argument is a plain `u32` holding the value that the benchmark is
+/// currently run with. The benchmarking CLI runs each benchmark with several values from `A` to
+/// `B` so that it can fit a linear function to the measured weights.
+///
+/// `A` and `B` are either integer literals or expressions in braces that evaluate to a `u32`.
+/// Such an expression may use the generic `T: Config` (and `I`), so a bound can come from the
+/// pallet's configuration:
+///
+/// ```ignore
+/// #[benchmark]
+/// fn bench_name(x: Linear<1, 100>, y: Linear<0, { T::MaxItems::get() }>) {
+/// 	// ..
+/// }
+/// ```
 ///
 /// Anywhere within a benchmark function you may use the generic `T: Config` parameter as well
 /// as `I` in the case of an `#[instance_benchmarks]` module. You should not add these to the
