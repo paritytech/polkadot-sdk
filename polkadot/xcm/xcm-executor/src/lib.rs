@@ -404,8 +404,8 @@ impl<Config: config::Config> XcmExecutor<Config> {
 	/// This includes refunding surplus weight, trapping extra holding funds, and returning any
 	/// errors during execution.
 	pub fn post_process(mut self, xcm_weight: Weight) -> Outcome {
-		// Refund the surplus the message did not ask for itself. The work done here is paid for by
-		// the `BuyExecution` or `PayFees` of the message, whose weights include it.
+		// Refund the surplus the message. The work done here is paid for by the `BuyExecution` or
+		// `PayFees` of the message, whose weights include it.
 		self.refund_surplus();
 		drop(self.trader);
 
