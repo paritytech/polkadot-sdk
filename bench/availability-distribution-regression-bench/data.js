@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796936209002,
+  "lastUpdate": 1796948735143,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "363911+pepoviola@users.noreply.github.com",
-            "name": "Javier Viola",
-            "username": "pepoviola"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "9144026267b5af450ce7cd8ddf72b38d1c84b3d5",
-          "message": "Zombienet CI improvements (#12372)\n\n- Fix loki url\n- Add debug for sending logs to loki\n- Add retries for additional setup.",
-          "timestamp": "2026-06-19T18:40:06Z",
-          "tree_id": "cd4811a247a4dd30ddcf75c979baf5a0d0441d6e",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/9144026267b5af450ce7cd8ddf72b38d1c84b3d5"
-        },
-        "date": 1781900743512,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007860757113333332,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.023827291793333333,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010441485893333319,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14916107556000008,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-distribution",
             "value": 0.007681952673333334,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "luka.ciric2106@gmail.com",
+            "name": "Luka Ciric",
+            "username": "cirko33"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "acd51a168ce48052d4526b3475f9041f1cc64244",
+          "message": "Registrar: relayed para requests (#13807)\n\n## What's added\n\n- `relay(ParaRequest)` on `pallet-registrar-relay`: a para with no\nchannel to the registrar parachain sends its requests through the relay\nchain (add or remove lock, deregister, schedule code upgrade, set\ncurrent head). The request is sent on at once as\n`MessageToParaV1::Relayed`, under the para id of the caller's origin. A\nsend the transport refuses fails the call with `SendFailed`.\n- `RelayCallOrigin` picks the paras that may call `relay`:\n`EnsureParachain` for any, `NeverEnsureOrigin` to keep it closed until\nthe migration.\n- `pallet-registrar-para` runs the request as `Origin::RelayedPara` and\nreports `RelayedRequest { para_id, request, result }`. `request` is a\n`RelayedRequestSummary`, with a head reported as its hash.\n- `receive` of a relayed request is weighed as `receive_relayed(h)` plus\nthe call it runs.\n\n## Decisions\n\n- Typed `ParaRequest` over relaying call bytes or `DescendOrigin`: exact\nweights, no reliance on the parachain's barrier.\n- The relay chain checks the origin and the head size. The registrar\nparachain decides the rest.\n- No rate limit in the pallet: the `AllowUnpaidTransact` barrier from\n#13902 already caps unpaid messages per para, so the pallet keeps no\ncounter of its own. The integration tests run `relay` behind that\nbarrier.\n- A failed request is `Ok` plus the event, since the call already rolled\nback.\n- `MaxEncodedLen` dropped from `MessageToPara`: head bytes are\nunbounded.\n\n---------\n\nCo-authored-by: Ankan <10196091+Ank4n@users.noreply.github.com>",
+          "timestamp": "2026-12-10T22:41:43Z",
+          "tree_id": "943562e3dc660b159c3b1144cf63259a74b97fe6",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/acd51a168ce48052d4526b3475f9041f1cc64244"
+        },
+        "date": 1796948693318,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14354648976000003,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.023267096913333334,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.009749125593333338,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007685370206666664,
             "unit": "seconds"
           }
         ]
