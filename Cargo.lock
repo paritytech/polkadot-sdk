@@ -15580,6 +15580,7 @@ dependencies = [
  "hex-literal",
  "pallet-assets",
  "pallet-balances",
+ "pallet-message-queue",
  "pallet-utility",
  "parity-scale-codec",
  "polkadot-parachain-primitives",
