@@ -1,0 +1,23 @@
+title: Validator service monitoring - Inbound reachability (networking check)
+doc:
+- audience: Node Dev
+  description: |-
+    Introduces the Health subsystem which is responsible for the validator/collator/metanode service
+    quality monitoring and the inbound reachability check.
+crates:
+- name: polkadot-node-core-health
+  bump: patch
+- name: polkadot-overseer
+  bump: major
+- name: polkadot-service
+  bump: major
+- name: polkadot-node-subsystem-types
+  bump: minor
+- name: polkadot-sdk
+  bump: minor
+- name: sc-network
+  bump: major
+- name: polkadot
+  bump: patch
+- name: polkadot-cli
+  bump: minor
