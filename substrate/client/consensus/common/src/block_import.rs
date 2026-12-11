@@ -123,23 +123,8 @@ pub struct BlockCheckParams<Block: BlockT> {
 pub enum StorageChanges<Block: BlockT> {
 	/// Changes coming from block execution.
 	Changes(sp_state_machine::StorageChanges<HashingFor<Block>>),
-	/// Whole new state.
-	Import(ImportedState<Block>),
-}
-
-/// Imported state data. A vector of key-value pairs that should form a trie.
-#[derive(PartialEq, Eq, Clone)]
-pub struct ImportedState<B: BlockT> {
-	/// Target block hash.
-	pub block: B::Hash,
-	/// State keys and values.
-	pub state: sp_state_machine::KeyValueStates,
-}
-
-impl<B: BlockT> std::fmt::Debug for ImportedState<B> {
-	fn fmt(&self, fmt: &mut std::fmt::Formatter) -> std::fmt::Result {
-		fmt.debug_struct("ImportedState").field("block", &self.block).finish()
-	}
+	/// State sync already wrote the state to the database, chunk by chunk, before the block.
+	Import,
 }
 
 /// Defines how a new state is computed for a given imported block.
@@ -347,7 +332,7 @@ impl<Block: BlockT> BlockImportParams<Block> {
 
 	/// Check if this block contains state import action
 	pub fn with_state(&self) -> bool {
-		matches!(self.state_action, StateAction::ApplyChanges(StorageChanges::Import(_)))
+		matches!(self.state_action, StateAction::ApplyChanges(StorageChanges::Import))
 	}
 }
 

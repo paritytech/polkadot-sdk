@@ -320,6 +320,10 @@ where
 			OtherHandler::on_unbalanced(split.1);
 		}
 	}
+
+	fn on_nonzero_unbalanced(amount: CreditOf<T>) {
+		Self::on_unbalanceds(core::iter::once(amount));
+	}
 }
 
 /// Implementation of `OnUnbalanced` for the `fungible::Balanced` trait.

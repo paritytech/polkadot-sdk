@@ -626,7 +626,7 @@ mod tests {
 						origin: None,
 						allow_missing_state: false,
 						import_existing: false,
-						state: None,
+						state_synced: false,
 						skip_execution: false,
 					}],
 				))
