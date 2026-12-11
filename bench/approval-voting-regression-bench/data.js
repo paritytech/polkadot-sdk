@@ -1,107 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796936267431,
+  "lastUpdate": 1796948793882,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "approval-voting-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "luka.ciric2106@gmail.com",
-            "name": "Luka Ciric",
-            "username": "cirko33"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "fc2028840cf2a2dc2d44f41f099492797269c63d",
-          "message": "Decouple unbonding pool bound from bonding duration (#12323)\n\nThe with_era map is now bounded by the fixed MaxUnbondingPools, and the\nmerge cutoff uses an effective window of MaxUnbondingPools -\nbonding_duration. This prevents a lowered bonding duration from\nshrinking the bound and making stored state undecodable.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Paolo La Camera <paolo@parity.io>\nCo-authored-by: Ankan <ankan.anurag@gmail.com>",
-          "timestamp": "2026-06-17T10:54:30Z",
-          "tree_id": "e6f09cad55565dee7111bfcdebe0eadedf3956b1",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/fc2028840cf2a2dc2d44f41f099492797269c63d"
-        },
-        "date": 1781701414960,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 52942.8,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 63598.880000000005,
-            "unit": "KiB"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-2",
-            "value": 2.783581179450001,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution",
-            "value": 0.00002121989,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution/test-environment",
-            "value": 0.00002121989,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting/test-environment",
-            "value": 0.00002207749,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel",
-            "value": 14.270624619499918,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-db",
-            "value": 2.415557729959999,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
-            "value": 0.7845397799899201,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting",
-            "value": 0.00002207749,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-0",
-            "value": 2.7711993663100007,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-1",
-            "value": 2.750739177099999,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-3",
-            "value": 2.7600210068799993,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-gather-signatures",
-            "value": 0.004986379810000001,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 4.5104233804425595,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -49499,6 +49400,105 @@ window.BENCHMARK_DATA = {
           {
             "name": "approval-voting-parallel",
             "value": 13.726112387449945,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "luka.ciric2106@gmail.com",
+            "name": "Luka Ciric",
+            "username": "cirko33"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "acd51a168ce48052d4526b3475f9041f1cc64244",
+          "message": "Registrar: relayed para requests (#13807)\n\n## What's added\n\n- `relay(ParaRequest)` on `pallet-registrar-relay`: a para with no\nchannel to the registrar parachain sends its requests through the relay\nchain (add or remove lock, deregister, schedule code upgrade, set\ncurrent head). The request is sent on at once as\n`MessageToParaV1::Relayed`, under the para id of the caller's origin. A\nsend the transport refuses fails the call with `SendFailed`.\n- `RelayCallOrigin` picks the paras that may call `relay`:\n`EnsureParachain` for any, `NeverEnsureOrigin` to keep it closed until\nthe migration.\n- `pallet-registrar-para` runs the request as `Origin::RelayedPara` and\nreports `RelayedRequest { para_id, request, result }`. `request` is a\n`RelayedRequestSummary`, with a head reported as its hash.\n- `receive` of a relayed request is weighed as `receive_relayed(h)` plus\nthe call it runs.\n\n## Decisions\n\n- Typed `ParaRequest` over relaying call bytes or `DescendOrigin`: exact\nweights, no reliance on the parachain's barrier.\n- The relay chain checks the origin and the head size. The registrar\nparachain decides the rest.\n- No rate limit in the pallet: the `AllowUnpaidTransact` barrier from\n#13902 already caps unpaid messages per para, so the pallet keeps no\ncounter of its own. The integration tests run `relay` behind that\nbarrier.\n- A failed request is `Ok` plus the event, since the call already rolled\nback.\n- `MaxEncodedLen` dropped from `MessageToPara`: head bytes are\nunbounded.\n\n---------\n\nCo-authored-by: Ankan <10196091+Ank4n@users.noreply.github.com>",
+          "timestamp": "2026-12-10T22:41:43Z",
+          "tree_id": "943562e3dc660b159c3b1144cf63259a74b97fe6",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/acd51a168ce48052d4526b3475f9041f1cc64244"
+        },
+        "date": 1796948751999,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 52945,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 63569.55,
+            "unit": "KiB"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-3",
+            "value": 2.6613229296100003,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
+            "value": 0.8578549828099596,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution",
+            "value": 0.000019747720000000002,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel",
+            "value": 13.883246946609958,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution/test-environment",
+            "value": 0.000019747720000000002,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting",
+            "value": 0.000019950600000000005,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-1",
+            "value": 2.6320312550400007,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-db",
+            "value": 2.348452273590001,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-2",
+            "value": 2.695599299959996,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting/test-environment",
+            "value": 0.000019950600000000005,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-0",
+            "value": 2.68208582991,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 4.858179877202753,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-gather-signatures",
+            "value": 0.00590037569,
             "unit": "seconds"
           }
         ]
