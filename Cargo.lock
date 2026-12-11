@@ -14299,6 +14299,11 @@ dependencies = [
  "hex-literal",
  "pallet-assets",
  "pallet-balances",
+<<<<<<< HEAD
+=======
+ "pallet-message-queue",
+ "pallet-utility",
+>>>>>>> 19564ddf (Nested error on message queue was not being mapped (#14120))
  "parity-scale-codec",
  "polkadot-parachain-primitives",
  "polkadot-runtime-parachains",
