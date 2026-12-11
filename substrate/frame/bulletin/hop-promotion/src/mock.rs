@@ -20,13 +20,12 @@
 use crate as pallet_bulletin_hop_promotion;
 use bulletin_pallets_common::NoCurrency;
 use frame::{
-	deps::{frame_support, frame_system},
+	deps::{frame_support, frame_system, sp_runtime::AccountId32},
 	prelude::*,
 	runtime::prelude::*,
 	testing_prelude::*,
 };
 use pallet_bulletin_transaction_storage::{AsAuthorizer, ValidTransactionParams};
-use sp_runtime::{traits::IdentityLookup, AccountId32};
 
 type Block = MockBlock<Test>;
 

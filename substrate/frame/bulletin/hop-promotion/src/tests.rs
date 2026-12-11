@@ -20,16 +20,13 @@
 use crate::{mock::*, signing_payload, signing_payload_v2};
 use bulletin_transaction_storage_primitives::ValidTransactionParams;
 use codec::Encode;
-use frame_support::{
-	assert_noop, assert_ok,
-	traits::{Authorize, IntegrityTest},
-};
-use sp_core::H256;
-use sp_io::hashing::blake2_256;
-use sp_keyring::Sr25519Keyring;
-use sp_runtime::{
-	transaction_validity::{InvalidTransaction, TransactionSource},
-	AccountId32, MultiSignature, MultiSigner,
+use frame::{
+	deps::{
+		frame_support::traits::IntegrityTest,
+		sp_core,
+		sp_runtime::{AccountId32, MultiSignature, MultiSigner},
+	},
+	testing_prelude::*,
 };
 
 const TEST_TIMESTAMP_MS: u64 = 1_700_000_000_000;
@@ -183,7 +180,7 @@ fn promote_rejects_non_authorized_origins() {
 				0,
 				data.clone(),
 			),
-			sp_runtime::traits::BadOrigin,
+			BadOrigin,
 		);
 		assert_noop!(
 			HopPromotion::promote(
@@ -193,12 +190,9 @@ fn promote_rejects_non_authorized_origins() {
 				0,
 				data.clone(),
 			),
-			sp_runtime::traits::BadOrigin,
+			BadOrigin,
 		);
-		assert_noop!(
-			HopPromotion::promote(RuntimeOrigin::root(), signer, sig, 0, data),
-			sp_runtime::traits::BadOrigin,
-		);
+		assert_noop!(HopPromotion::promote(RuntimeOrigin::root(), signer, sig, 0, data), BadOrigin);
 	});
 }
 
@@ -461,8 +455,8 @@ fn authorize_valid_transaction_properties() {
 		assert_eq!(valid_tx.priority, params.priority);
 		assert_eq!(valid_tx.longevity, params.longevity);
 		assert!(!valid_tx.propagate);
-		assert_eq!(weight, frame_support::weights::Weight::zero());
-		let hash = sp_io::hashing::blake2_256(&data);
+		assert_eq!(weight, Weight::zero());
+		let hash = blake2_256(&data);
 		let expected_tag = (params.tag_prefix, hash).encode();
 		assert!(valid_tx.provides.contains(&expected_tag));
 	});
@@ -477,7 +471,7 @@ fn integrity_test_rejects_promote_priority_at_or_above_store() {
 			priority: PromoteTxParams::get().priority,
 			..StoreTxParams::get()
 		});
-		HopPromotion::integrity_test();
+		<HopPromotion as IntegrityTest>::integrity_test();
 	});
 }
 
@@ -489,7 +483,7 @@ fn integrity_test_rejects_promote_prefix_shared_with_store() {
 			tag_prefix: PromoteTxParams::get().tag_prefix,
 			..StoreTxParams::get()
 		});
-		HopPromotion::integrity_test();
+		<HopPromotion as IntegrityTest>::integrity_test();
 	});
 }
 

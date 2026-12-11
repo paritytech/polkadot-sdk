@@ -35,7 +35,7 @@ extern crate alloc;
 pub use pallet::*;
 pub use weights::WeightInfo;
 
-use sp_runtime::transaction_validity::InvalidTransaction;
+use frame::{hashing::blake2_256, transaction::InvalidTransaction};
 
 #[cfg(feature = "runtime-benchmarks")]
 pub mod benchmarking;
@@ -79,7 +79,7 @@ pub fn signing_payload(data_hash: &[u8; 32], submit_timestamp: u64) -> [u8; 32] 
 	buf[..CTX_LEN].copy_from_slice(HOP_SUBMIT_CONTEXT);
 	buf[CTX_LEN..CTX_LEN + 32].copy_from_slice(data_hash);
 	buf[CTX_LEN + 32..].copy_from_slice(&submit_timestamp.to_le_bytes());
-	sp_io::hashing::blake2_256(&buf)
+	blake2_256(&buf)
 }
 
 /// Reconstructs the V2 signing payload. Extends V1 with the chain's genesis
@@ -112,10 +112,10 @@ pub fn signing_payload_v2(
 	buf[offset..offset + 32].copy_from_slice(genesis_hash);
 	offset += 32;
 	buf[offset..offset + 32].copy_from_slice(recipients_hash);
-	sp_io::hashing::blake2_256(&buf)
+	blake2_256(&buf)
 }
 
-#[frame_support::pallet]
+#[frame::pallet]
 pub mod pallet {
 	use super::{signing_payload, signing_payload_v2, EMPTY_RECIPIENTS_HASH, NO_RECIPIENTS};
 	use crate::WeightInfo;
@@ -124,14 +124,11 @@ pub mod pallet {
 		cids::{HashingAlgorithm, RAW_CODEC},
 		ContentHash, ValidTransactionParams,
 	};
-	use frame_support::pallet_prelude::*;
-	use frame_system::pallet_prelude::*;
-	use pallet_bulletin_transaction_storage::{WeightInfo as _, BAD_DATA_SIZE};
-	use sp_core::H256;
-	use sp_runtime::{
-		traits::{IdentifyAccount, Verify, Zero},
-		AccountId32, MultiSignature, MultiSigner,
+	use frame::{
+		deps::sp_runtime::{traits::Verify, AccountId32, MultiSignature, MultiSigner},
+		prelude::*,
 	};
+	use pallet_bulletin_transaction_storage::{WeightInfo as _, BAD_DATA_SIZE};
 
 	#[pallet::pallet]
 	pub struct Pallet<T>(_);
@@ -239,7 +236,7 @@ pub mod pallet {
 			}
 
 			// Verify the user's signature over (data, submit_timestamp).
-			let data_hash = sp_io::hashing::blake2_256(data);
+			let data_hash = blake2_256(data);
 			let payload = signing_payload(&data_hash, *submit_timestamp);
 			if !signature.verify(&payload[..], &account_id) {
 				return Err(InvalidTransaction::BadProof.into());
@@ -298,7 +295,7 @@ pub mod pallet {
 				return Err(InvalidTransaction::BadSigner.into());
 			}
 
-			let data_hash = sp_io::hashing::blake2_256(data);
+			let data_hash = blake2_256(data);
 			let genesis_hash = frame_system::Pallet::<T>::block_hash(BlockNumberFor::<T>::zero());
 			let payload = signing_payload_v2(
 				&data_hash,
