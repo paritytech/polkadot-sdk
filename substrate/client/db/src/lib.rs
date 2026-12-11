@@ -2335,15 +2335,15 @@ fn apply_index_ops<Block: BlockT>(
 	let mut index_map = HashMap::new();
 	// Submission order matters; see `DbExtrinsic::MultiRenew`. Duplicates are kept so
 	// per-occurrence refcount inc/dec stays symmetric with prune-time release.
-	let mut renewed_map: HashMap<u32, Vec<DbHash>> = HashMap::new();
+	let mut renewed_map: HashMap<usize, Vec<DbHash>> = HashMap::new();
 	for op in ops {
 		match op {
 			IndexOperation::Insert { extrinsic, hash, size } => {
-				index_map.insert(extrinsic, (hash, size));
+				index_map.insert(extrinsic as usize, (hash, size));
 			},
 			IndexOperation::Renew { extrinsic, hash } => {
 				renewed_map
-					.entry(extrinsic)
+					.entry(extrinsic as usize)
 					.or_default()
 					.push(DbHash::from_slice(hash.as_ref()));
 			},
@@ -2361,7 +2361,7 @@ fn apply_index_ops<Block: BlockT>(
 	let mut n_renew_hashes = 0usize;
 	let mut n_full = 0usize;
 	for (index, extrinsic) in body.into_iter().enumerate() {
-		let db_extrinsic = if let Some(hashes) = renewed_map.remove(&(index as u32)) {
+		let db_extrinsic = if let Some(hashes) = renewed_map.remove(&index) {
 			n_renew_slots += 1;
 			n_renew_hashes += hashes.len();
 			let encoded = extrinsic.encode();
@@ -2378,7 +2378,7 @@ fn apply_index_ops<Block: BlockT>(
 				DbExtrinsic::MultiRenew { hashes, extrinsic: encoded }
 			}
 		} else {
-			match index_map.get(&(index as u32)) {
+			match index_map.get(&index) {
 				Some((hash, size)) => {
 					let encoded = extrinsic.encode();
 					if *size as usize <= encoded.len() {
