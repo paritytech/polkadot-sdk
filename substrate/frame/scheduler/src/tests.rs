@@ -3169,6 +3169,14 @@ fn cancel_last_task_removes_agenda() {
 }
 
 #[test]
+fn cancel_missing_task_does_not_store_empty_agenda() {
+	new_test_ext().execute_with(|| {
+		assert_noop!(Scheduler::do_cancel(None, (4, 0)), Error::<Test>::NotFound);
+		assert!(!Agenda::<Test>::contains_key(4));
+	});
+}
+
+#[test]
 fn cancel_named_last_task_removes_agenda() {
 	new_test_ext().execute_with(|| {
 		let when = 4;
