@@ -853,3 +853,79 @@ async fn child_storage_entries_limits_response_size() {
 		);
 	}
 }
+
+#[tokio::test]
+async fn read_proof_limits_response_size() {
+	use sc_client_api::ProofProvider;
+
+	const VALUE_A: &[u8] = &[0xaa; 100];
+	const VALUE_B: &[u8] = &[0xbb; 50];
+
+	let child_info = ChildInfo::new_default(STORAGE_KEY);
+	let client = Arc::new(
+		TestClientBuilder::new()
+			.add_extra_storage(b":a".to_vec(), VALUE_A.to_vec())
+			.add_extra_storage(b":b".to_vec(), VALUE_B.to_vec())
+			.add_extra_child_storage(&child_info, b":a".to_vec(), VALUE_A.to_vec())
+			.add_extra_child_storage(&child_info, b":b".to_vec(), VALUE_B.to_vec())
+			.build(),
+	);
+	let genesis_hash = client.genesis_hash();
+	let (api, child) = new_full(client.clone(), test_executor(), None);
+	let raw_keys: [&[u8]; 3] = [b":a", b":b", b":missing"];
+	// Repeated keys don't change the proof.
+	let keys: Vec<_> = raw_keys
+		.iter()
+		.chain(&raw_keys[..1])
+		.map(|key| StorageKey(key.to_vec()))
+		.collect();
+	let to_read_proof = |nodes: Vec<Vec<u8>>| ReadProof {
+		at: genesis_hash,
+		proof: nodes.into_iter().map(Into::into).collect(),
+	};
+	// The order of the proof nodes is unspecified.
+	let sorted = |mut read_proof: ReadProof<H256>| {
+		read_proof.proof.sort_by(|a, b| a.0.cmp(&b.0));
+		read_proof
+	};
+
+	let expected = to_read_proof(
+		client
+			.read_proof(genesis_hash, &mut raw_keys.iter().copied())
+			.unwrap()
+			.into_iter_nodes()
+			.collect(),
+	);
+	let size = serde_json::to_vec(&expected).unwrap().len() as u32;
+	let mut ext = allow_unsafe();
+	ext.insert(MaxResponseSize(size));
+	assert_eq!(sorted(api.read_proof(&ext, keys.clone(), None).unwrap()), expected);
+	ext.insert(MaxResponseSize(size - 1));
+	assert_matches!(
+		api.read_proof(&ext, keys.clone(), None),
+		Err(Error::ResponseTooBig { max }) if max == size - 1
+	);
+
+	let expected = to_read_proof(
+		client
+			.read_child_proof(genesis_hash, &child_info, &mut raw_keys.iter().copied())
+			.unwrap()
+			.into_iter_nodes()
+			.collect(),
+	);
+	let size = serde_json::to_vec(&expected).unwrap().len() as u32;
+	ext.insert(MaxResponseSize(size));
+	assert_eq!(
+		sorted(
+			child
+				.read_child_proof(&ext, prefixed_storage_key(), keys.clone(), None)
+				.unwrap()
+		),
+		expected,
+	);
+	ext.insert(MaxResponseSize(size - 1));
+	assert_matches!(
+		child.read_child_proof(&ext, prefixed_storage_key(), keys, None),
+		Err(Error::ResponseTooBig { max }) if max == size - 1
+	);
+}

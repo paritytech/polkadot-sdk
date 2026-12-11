@@ -187,6 +187,10 @@ pub use cumulus_primitives_proof_size_hostfunction;
 #[cfg(feature = "cumulus-primitives-spec-messaging")]
 pub use cumulus_primitives_spec_messaging;
 
+/// Speculative messaging channel, inherent, fetch and runtime API types.
+#[cfg(feature = "cumulus-primitives-spec-messaging-protocol")]
+pub use cumulus_primitives_spec_messaging_protocol;
+
 /// Utilities to reclaim storage weight.
 #[cfg(feature = "cumulus-primitives-storage-weight-reclaim")]
 pub use cumulus_primitives_storage_weight_reclaim;
@@ -455,22 +459,6 @@ pub use pallet_collective;
 /// Managed content.
 #[cfg(feature = "pallet-collective-content")]
 pub use pallet_collective_content;
-
-/// FRAME pallet for WASM contracts.
-#[cfg(feature = "pallet-contracts")]
-pub use pallet_contracts;
-
-/// A mock network for testing pallet-contracts.
-#[cfg(feature = "pallet-contracts-mock-network")]
-pub use pallet_contracts_mock_network;
-
-/// Procedural macros used in pallet_contracts.
-#[cfg(feature = "pallet-contracts-proc-macro")]
-pub use pallet_contracts_proc_macro;
-
-/// Exposes all the host functions that a contract can import.
-#[cfg(feature = "pallet-contracts-uapi")]
-pub use pallet_contracts_uapi;
 
 /// FRAME pallet for conviction voting in referenda.
 #[cfg(feature = "pallet-conviction-voting")]
