@@ -1,0 +1,12 @@
+title: "sc-client-db: avoid truncating extrinsic indices in transaction index"
+
+doc:
+  - audience: Node Dev
+    description: |
+      Extrinsic positions were cast to `u32` when matching transaction index operations, which
+      could wrap and apply an operation to the wrong extrinsic in blocks with more than 2^32
+      extrinsics. Positions are now compared as `usize`.
+
+crates:
+  - name: sc-client-db
+    bump: patch
