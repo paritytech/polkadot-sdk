@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796945701650,
+  "lastUpdate": 1796947746692,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -284735,6 +284735,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 2388062442,
             "range": "± 29112980",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "luka.ciric2106@gmail.com",
+            "name": "Luka Ciric",
+            "username": "cirko33"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "acd51a168ce48052d4526b3475f9041f1cc64244",
+          "message": "Registrar: relayed para requests (#13807)\n\n## What's added\n\n- `relay(ParaRequest)` on `pallet-registrar-relay`: a para with no\nchannel to the registrar parachain sends its requests through the relay\nchain (add or remove lock, deregister, schedule code upgrade, set\ncurrent head). The request is sent on at once as\n`MessageToParaV1::Relayed`, under the para id of the caller's origin. A\nsend the transport refuses fails the call with `SendFailed`.\n- `RelayCallOrigin` picks the paras that may call `relay`:\n`EnsureParachain` for any, `NeverEnsureOrigin` to keep it closed until\nthe migration.\n- `pallet-registrar-para` runs the request as `Origin::RelayedPara` and\nreports `RelayedRequest { para_id, request, result }`. `request` is a\n`RelayedRequestSummary`, with a head reported as its hash.\n- `receive` of a relayed request is weighed as `receive_relayed(h)` plus\nthe call it runs.\n\n## Decisions\n\n- Typed `ParaRequest` over relaying call bytes or `DescendOrigin`: exact\nweights, no reliance on the parachain's barrier.\n- The relay chain checks the origin and the head size. The registrar\nparachain decides the rest.\n- No rate limit in the pallet: the `AllowUnpaidTransact` barrier from\n#13902 already caps unpaid messages per para, so the pallet keeps no\ncounter of its own. The integration tests run `relay` behind that\nbarrier.\n- A failed request is `Ok` plus the event, since the call already rolled\nback.\n- `MaxEncodedLen` dropped from `MessageToPara`: head bytes are\nunbounded.\n\n---------\n\nCo-authored-by: Ankan <10196091+Ank4n@users.noreply.github.com>",
+          "timestamp": "2026-12-10T22:41:43Z",
+          "tree_id": "943562e3dc660b159c3b1144cf63259a74b97fe6",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/acd51a168ce48052d4526b3475f9041f1cc64244"
+        },
+        "date": 1796947710878,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 4067338,
+            "range": "± 20389",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 301052,
+            "range": "± 2712",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 4177661,
+            "range": "± 37866",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 374506,
+            "range": "± 3519",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 4787045,
+            "range": "± 31105",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 878257,
+            "range": "± 7786",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 10411878,
+            "range": "± 90565",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 4881853,
+            "range": "± 54907",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 44723801,
+            "range": "± 583928",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 38250531,
+            "range": "± 625809",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 365430772,
+            "range": "± 4009268",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 305998333,
+            "range": "± 3562173",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 2581668423,
+            "range": "± 14934131",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 2340476065,
+            "range": "± 18095637",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 3526944,
+            "range": "± 22464",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 1969095,
+            "range": "± 13204",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 3599520,
+            "range": "± 34328",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 2010166,
+            "range": "± 6520",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 4366621,
+            "range": "± 21468",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2358101,
+            "range": "± 9342",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 8026001,
+            "range": "± 100000",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 5592986,
+            "range": "± 58670",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 39315672,
+            "range": "± 571660",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 38981025,
+            "range": "± 752045",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 328557184,
+            "range": "± 2122451",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 295859695,
+            "range": "± 2313576",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 2623182171,
+            "range": "± 38436500",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 2420876178,
+            "range": "± 17801320",
             "unit": "ns/iter"
           }
         ]
