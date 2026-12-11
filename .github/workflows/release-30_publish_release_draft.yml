@@ -129,6 +129,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ASSET_HUB_WESTEND_DIGEST: ${{ github.workspace}}/runtimes/asset-hub-westend-runtime/asset-hub-westend-srtool-digest.json
           BRIDGE_HUB_WESTEND_DIGEST: ${{ github.workspace}}/runtimes/bridge-hub-westend-runtime/bridge-hub-westend-srtool-digest.json
+          BULLETIN_WESTEND_DIGEST: ${{ github.workspace}}/runtimes/bulletin-westend-runtime/bulletin-westend-srtool-digest.json
           COLLECTIVES_WESTEND_DIGEST: ${{ github.workspace}}/runtimes/collectives-westend-runtime/collectives-westend-srtool-digest.json
           CORETIME_WESTEND_DIGEST: ${{ github.workspace}}/runtimes/coretime-westend-runtime/coretime-westend-srtool-digest.json
           GLUTTON_WESTEND_DIGEST: ${{ github.workspace}}/runtimes/glutton-westend-runtime/glutton-westend-srtool-digest.json
