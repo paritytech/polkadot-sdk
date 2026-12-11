@@ -12,6 +12,6 @@ crates:
 - name: sp-statement-store
   bump: minor
 - name: sc-statement-store
-  bump: patch
+  bump: minor
 - name: sc-network-statement
   bump: minor
