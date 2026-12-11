@@ -19,7 +19,7 @@ doc:
 
     `ConsumedStreams` and `MessagingInherentData` drop the reserved broadcast `events` maps, and
     `BroadcastId` and `PrivateKind` are removed. Only `StreamId::Channel` and `StreamId::Ack`
-    decode on the wire and as commitment-tree keys.
+    decode on the wire and as commitment-tree keys. Each inherent register read carries one payload.
 crates:
 - name: cumulus-primitives-spec-messaging
   bump: major
