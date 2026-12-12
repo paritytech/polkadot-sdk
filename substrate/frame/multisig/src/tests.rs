@@ -21,10 +21,7 @@
 
 use super::*;
 use crate as pallet_multisig;
-use frame::{
-	deps::frame_support::encoded_call::EncodedCall, prelude::*, runtime::prelude::*,
-	testing_prelude::*,
-};
+use frame::{prelude::*, runtime::prelude::*, testing_prelude::*};
 
 type Block = frame_system::mocking::MockBlockU32<Test>;
 
@@ -1528,19 +1525,6 @@ fn reentrant_cancel_during_execution_does_not_unreserve_deposit_twice() {
 	});
 }
 
-/// The encoding of `call` as kept by an extrinsic that `call` was decoded from.
-fn decoded_from_encoding(call: &RuntimeCall) -> EncodedCall {
-	let (decoded, encoded) = EncodedCall::decode::<RuntimeCall>(&call.encode()).unwrap();
-	assert_eq!(&decoded, call);
-	encoded
-}
-
-/// Dispatches `call` with its encoding registered, like the call of an applied extrinsic.
-fn dispatch_with_encoding(call: RuntimeCall, origin: RuntimeOrigin) -> DispatchResultWithPostInfo {
-	let encoded = decoded_from_encoding(&call);
-	frame::deps::frame_support::encoded_call::with_pending(Some(&encoded), || call.dispatch(origin))
-}
-
 #[test]
 fn as_multi_with_registered_encoding_uses_the_hash_of_its_call() {
 	new_test_ext().execute_with(|| {
@@ -1569,14 +1553,13 @@ fn as_multi_with_registered_encoding_uses_the_hash_of_its_call() {
 			call,
 			max_weight: call_weight,
 		});
-		let encoded = decoded_from_encoding(&as_multi);
+		// The encoding is registered like the one of the call of an applied extrinsic.
+		let encoded = encoded_call::EncodedCall::encode(&as_multi);
 		let info = as_multi.get_dispatch_info();
-		assert_eq!(
-			frame::deps::frame_support::encoded_call::with_pending(Some(&encoded), || as_multi
-				.get_dispatch_info()),
-			info,
-		);
-		assert_ok!(dispatch_with_encoding(as_multi, RuntimeOrigin::signed(2)));
+		encoded_call::with_pending(Some(&encoded), || {
+			assert_eq!(as_multi.get_dispatch_info(), info);
+			assert_ok!(as_multi.dispatch(RuntimeOrigin::signed(2)));
+		});
 		assert_eq!(Balances::free_balance(6), 15);
 		assert!(!Multisigs::<Test>::contains_key(multi, hash));
 	});

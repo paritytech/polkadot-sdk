@@ -20,7 +20,7 @@
 use crate::{mock::*, Event};
 use codec::Encode;
 use frame::{
-	deps::frame_support::dispatch::DispatchInfo,
+	deps::frame_support::{dispatch::DispatchInfo, encoded_call},
 	testing_prelude::*,
 	traits::{QueryPreimage, StorePreimage},
 };
@@ -1226,12 +1226,9 @@ fn dispatch_with_preimage_and_registered_encoding_uses_the_hash_of_its_call() {
 		let dispatch =
 			RuntimeCall::Whitelist(crate::Call::dispatch_whitelisted_call_with_preimage { call });
 		// The encoding is registered like the one of the call of an applied extrinsic.
-		let (_, encoded) = frame::deps::frame_support::encoded_call::EncodedCall::decode::<
-			RuntimeCall,
-		>(&dispatch.encode())
-		.unwrap();
+		let encoded = encoded_call::EncodedCall::encode(&dispatch);
 		let info = dispatch.get_dispatch_info();
-		frame::deps::frame_support::encoded_call::with_pending(Some(&encoded), || {
+		encoded_call::with_pending(Some(&encoded), || {
 			assert_eq!(dispatch.get_dispatch_info(), info);
 			assert_ok!(dispatch.dispatch(RuntimeOrigin::root()));
 		});

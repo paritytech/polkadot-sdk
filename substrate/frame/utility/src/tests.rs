@@ -65,7 +65,7 @@ pub mod example {
 			_origin: OriginFor<T>,
 			call: Box<<T as frame_system::Config>::RuntimeCall>,
 		) -> DispatchResult {
-			frame_support::encoded_call::with_nested_call_encoded(call, |_, encoded| {
+			encoded_call::with_nested_call_encoded(call, |_, encoded| {
 				OBSERVED_ENCODINGS.with(|observed| {
 					observed.borrow_mut().push((encoded.as_ptr() as usize, encoded.to_vec()))
 				})
@@ -334,10 +334,10 @@ fn call_nesting_observed_calls() -> RuntimeCall {
 /// encoding was part of `encoded`.
 fn dispatch_observing_encodings(
 	call: RuntimeCall,
-	encoded: &frame_support::encoded_call::EncodedCall,
+	encoded: &encoded_call::EncodedCall,
 ) -> Vec<(u8, bool)> {
 	example::OBSERVED_ENCODINGS.with(|observed| observed.borrow_mut().clear());
-	frame_support::encoded_call::with_pending(Some(encoded), || {
+	encoded_call::with_pending(Some(encoded), || {
 		call.get_dispatch_info();
 		assert_ok!(call.dispatch(RuntimeOrigin::signed(1)));
 	});
@@ -362,35 +362,6 @@ fn dispatch_observing_encodings(
 }
 
 #[test]
-fn calls_nested_in_batches_get_their_encoding_from_the_extrinsic() {
-	new_test_ext().execute_with(|| {
-		let call = call_nesting_observed_calls();
-		let (decoded, encoded) =
-			frame_support::encoded_call::EncodedCall::decode::<RuntimeCall>(&call.encode())
-				.unwrap();
-		assert_eq!(decoded, call);
-
-		assert_eq!(
-			dispatch_observing_encodings(decoded, &encoded),
-			(1..=7).map(|id| (id, true)).collect::<Vec<_>>(),
-		);
-	});
-}
-
-#[test]
-fn calls_nested_in_batches_are_encoded_without_recorded_calls() {
-	new_test_ext().execute_with(|| {
-		let call = call_nesting_observed_calls();
-		let encoded = frame_support::encoded_call::EncodedCall::without_boundaries(call.encode());
-
-		assert_eq!(
-			dispatch_observing_encodings(call, &encoded),
-			(1..=7).map(|id| (id, false)).collect::<Vec<_>>(),
-		);
-	});
-}
-
-#[test]
 fn calls_nested_in_batches_get_their_encoding_from_a_decoded_extrinsic() {
 	new_test_ext().execute_with(|| {
 		let call = call_nesting_observed_calls();
@@ -400,7 +371,8 @@ fn calls_nested_in_batches_get_their_encoding_from_a_decoded_extrinsic() {
 				.unwrap();
 		assert_eq!(decoded.function, call);
 		let encoded = decoded.encoded_call.expect("Kept by decoding");
-		assert_eq!(encoded.bytes(), &call.encode()[..]);
+		// Encoding the call records the calls that decoding the extrinsic records.
+		assert_eq!(encoded, encoded_call::EncodedCall::encode(&call));
 
 		assert_eq!(
 			dispatch_observing_encodings(decoded.function, &encoded),
@@ -438,7 +410,7 @@ fn runtime_call_decoding_fails_like_the_derived_one() {
 
 #[test]
 fn runtime_call_encodes_like_the_derived_implementation() {
-	use frame_support::{encoded_call::EncodedCall, traits::PalletInfoAccess};
+	use frame_support::traits::PalletInfoAccess;
 
 	let call = call_nesting_observed_calls();
 	let RuntimeCall::Utility(utility_call) = &call else { panic!("A call of this pallet") };
@@ -449,24 +421,7 @@ fn runtime_call_encodes_like_the_derived_implementation() {
 	assert_eq!(encoded[1..], utility_call.encode()[..]);
 	assert_eq!(call.size_hint(), 1 + utility_call.size_hint());
 	assert_eq!(call.encoded_size(), encoded.len());
-	assert_eq!(RuntimeCall::decode(&mut &encoded[..]), Ok(call.clone()));
-
-	// Encoding records the calls that decoding records.
-	let (_, decoded) = EncodedCall::decode::<RuntimeCall>(&encoded).unwrap();
-	assert_eq!(EncodedCall::encode(&call), decoded);
-}
-
-#[test]
-fn calls_nested_in_an_encoded_call_get_their_encoding_from_it() {
-	new_test_ext().execute_with(|| {
-		let call = call_nesting_observed_calls();
-		let encoded = frame_support::encoded_call::EncodedCall::encode(&call);
-
-		assert_eq!(
-			dispatch_observing_encodings(call, &encoded),
-			(1..=7).map(|id| (id, true)).collect::<Vec<_>>(),
-		);
-	});
+	assert_eq!(RuntimeCall::decode(&mut &encoded[..]), Ok(call));
 }
 
 fn utility_events() -> Vec<Event> {

@@ -258,10 +258,7 @@ pub mod pallet {
 		/// The dispatch origin for this call must be _Signed_.
 		#[pallet::call_index(1)]
 		#[pallet::weight({
-			let dispatch_info = encoded_call::with_nested_call(
-				call,
-				|call| call.get_dispatch_info(),
-			);
+			let dispatch_info = encoded_call::with_nested_call(call, |call| call.get_dispatch_info());
 			(
 				T::WeightInfo::as_derivative()
 					// AccountData for inner call origin accountdata.
@@ -371,10 +368,7 @@ pub mod pallet {
 		/// - O(1).
 		#[pallet::call_index(3)]
 		#[pallet::weight({
-			let dispatch_info = encoded_call::with_nested_call(
-				call,
-				|call| call.get_dispatch_info(),
-			);
+			let dispatch_info = encoded_call::with_nested_call(call, |call| call.get_dispatch_info());
 			(
 				T::WeightInfo::dispatch_as()
 					.saturating_add(dispatch_info.call_weight),
@@ -503,9 +497,9 @@ pub mod pallet {
 		///   or both.
 		#[pallet::call_index(6)]
 		#[pallet::weight({
-			let main = Pallet::<T>::with_if_else_call(main, 0, |main| main.get_dispatch_info());
+			let main = encoded_call::with_nth_nested_call(main, 0, 2, |main| main.get_dispatch_info());
 			let fallback =
-				Pallet::<T>::with_if_else_call(fallback, 1, |fallback| fallback.get_dispatch_info());
+				encoded_call::with_nth_nested_call(fallback, 1, 2, |call| call.get_dispatch_info());
 			(
 				T::WeightInfo::if_else()
 					.saturating_add(main.call_weight)
@@ -528,16 +522,21 @@ pub mod pallet {
 			// Track the weights
 			let mut weight = T::WeightInfo::if_else();
 
+			// Dispatches the call with `index` of the two calls.
+			let dispatch = |call: Box<<T as Config>::RuntimeCall>, index| {
+				encoded_call::with_nth_nested_call(call, index, 2, |call| {
+					let info = call.get_dispatch_info();
+					let result = if is_root {
+						call.dispatch_bypass_filter(origin.clone())
+					} else {
+						call.dispatch(origin.clone())
+					};
+					(info, result)
+				})
+			};
+
 			// Execute the main call first
-			let (main_info, main_result) = Self::with_if_else_call(main, 0, |main| {
-				let info = main.get_dispatch_info();
-				let result = if is_root {
-					main.dispatch_bypass_filter(origin.clone())
-				} else {
-					main.dispatch(origin.clone())
-				};
-				(info, result)
-			});
+			let (main_info, main_result) = dispatch(main, 0);
 
 			// Add weight of the main call
 			weight = weight.saturating_add(extract_actual_weight(&main_result, &main_info));
@@ -549,16 +548,7 @@ pub mod pallet {
 			};
 
 			// If the main call failed, execute the fallback call
-			let (fallback_info, fallback_result) =
-				Self::with_if_else_call(fallback, 1, |fallback| {
-					let info = fallback.get_dispatch_info();
-					let result = if is_root {
-						fallback.dispatch_bypass_filter(origin.clone())
-					} else {
-						fallback.dispatch(origin)
-					};
-					(info, result)
-				});
+			let (fallback_info, fallback_result) = dispatch(fallback, 1);
 
 			// Add weight of the fallback call
 			weight = weight.saturating_add(extract_actual_weight(&fallback_result, &fallback_info));
@@ -583,10 +573,7 @@ pub mod pallet {
 		/// The dispatch origin for this call must be _Root_.
 		#[pallet::call_index(7)]
 		#[pallet::weight({
-			let dispatch_info = encoded_call::with_nested_call(
-				call,
-				|call| call.get_dispatch_info(),
-			);
+			let dispatch_info = encoded_call::with_nested_call(call, |call| call.get_dispatch_info());
 			(
 				T::WeightInfo::dispatch_as_fallible()
 					.saturating_add(dispatch_info.call_weight),
@@ -629,12 +616,6 @@ pub mod pallet {
 			});
 
 			(dispatch_weight, dispatch_class)
-		}
-
-		/// Runs `f` with `call`, the one with `index` of the two calls of `if_else`, registering
-		/// its encoding for it if known.
-		fn with_if_else_call<C, R>(call: C, index: usize, f: impl FnOnce(C) -> R) -> R {
-			encoded_call::with_nth_nested_call(call, index, 2, f)
 		}
 	}
 }

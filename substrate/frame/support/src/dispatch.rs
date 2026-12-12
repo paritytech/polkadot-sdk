@@ -401,7 +401,9 @@ where
 	<Call as Dispatchable>::RuntimeOrigin: sp_runtime::traits::AsTransactionAuthorizedOrigin,
 {
 	fn get_dispatch_info(&self) -> DispatchInfo {
-		let mut info = self.function.get_dispatch_info();
+		let mut info = crate::encoded_call::with_pending(self.encoded_call.as_ref(), || {
+			self.function.get_dispatch_info()
+		});
 		info.extension_weight = self.extension_weight();
 		info
 	}
@@ -417,7 +419,9 @@ where
 	<Call as Dispatchable>::RuntimeOrigin: sp_runtime::traits::AsTransactionAuthorizedOrigin,
 {
 	fn get_dispatch_info(&self) -> DispatchInfo {
-		let mut info = self.function.get_dispatch_info();
+		let mut info = crate::encoded_call::with_pending(self.encoded_call.as_ref(), || {
+			self.function.get_dispatch_info()
+		});
 		info.extension_weight = self.extension_weight();
 		info
 	}
