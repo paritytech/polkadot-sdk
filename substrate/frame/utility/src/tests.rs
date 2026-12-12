@@ -65,7 +65,7 @@ pub mod example {
 			_origin: OriginFor<T>,
 			call: Box<<T as frame_system::Config>::RuntimeCall>,
 		) -> DispatchResult {
-			encoded_call::with_nested_call_encoded(call, |_, encoded| {
+			frame_support::encoded_call::with_nested_call_encoded(call, |_, encoded| {
 				OBSERVED_ENCODINGS.with(|observed| {
 					observed.borrow_mut().push((encoded.as_ptr() as usize, encoded.to_vec()))
 				})
