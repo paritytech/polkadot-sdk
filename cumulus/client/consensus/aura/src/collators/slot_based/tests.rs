@@ -636,6 +636,28 @@ impl RelayChainDataCache<TestRelayClient> {
 	}
 }
 
+/// Like [`relay_header_with_slot`] but claiming a BABE *primary* slot. The VRF data is dummy:
+/// only the digest variant matters.
+pub fn relay_header_primary_with_slot(
+	number: u32,
+	parent_hash: RelayHash,
+	slot: u64,
+) -> RelayHeader {
+	use codec::Decode;
+	use sc_consensus_babe::{CompatibleDigestItem, PreDigest, PrimaryPreDigest};
+	use sp_core::sr25519::vrf::VrfSignature;
+	use sp_runtime::DigestItem;
+
+	let vrf_signature =
+		VrfSignature::decode(&mut [0u8; 96].as_slice()).expect("any 96 bytes decode; qed");
+	let mut header = relay_header_with_slot(number, parent_hash, slot);
+	header.digest.logs =
+		vec![<DigestItem as CompatibleDigestItem>::babe_pre_digest(PreDigest::Primary(
+			PrimaryPreDigest { authority_index: 0, slot: slot.into(), vrf_signature },
+		))];
+	header
+}
+
 /// Create a relay header with a BABE pre-digest containing the given slot.
 pub fn relay_header_with_slot(number: u32, parent_hash: RelayHash, slot: u64) -> RelayHeader {
 	use sc_consensus_babe::{CompatibleDigestItem, PreDigest, SecondaryPlainPreDigest};
