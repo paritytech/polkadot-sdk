@@ -1,0 +1,35 @@
+title: 'statement-store: bound RPC subscription memory'
+doc:
+- audience: Node Dev
+  description: |-
+    `statement_subscribeStatement` read every matching statement into memory when the
+    subscription started. Existing statements are now read from the store in batches of at most
+    2 MiB, only as fast as the client takes them. A subscription whose client leaves them unread
+    for two minutes is ended.
+
+    In `statement_subscribeStatement`, `remaining` is now a lower bound on the existing statements
+    still to come rather than their total. It is `0` exactly on the last batch of existing
+    statements, and statements added to the store later are only sent after that batch.
+
+    `statement_unstable_subscribe` now replays existing statements in batches of at most 2 MiB
+    instead of 4 MiB. A third `statement_unstable_subscribe` subscription on the same connection is
+    rejected with error code `-32800`, as the JSON-RPC specification allows.
+
+    `StatementStoreSubscriptionApi::subscribe_statement` now returns a `SnapshotCursor` instead of
+    the statements and a sender, and the new `next_snapshot_batch` reads from it. The statement
+    `Error` of `sc-rpc-spec-v2` has a new `ReachedLimits` variant.
+- audience: Node Operator
+  description: |-
+    A client of `statement_subscribeStatement` no longer makes the node hold all matching
+    statements in memory, and a client of `statement_unstable_subscribe` can make it hold at most
+    half as many replayed statements per subscription, with at most two subscriptions per
+    connection.
+crates:
+- name: sc-statement-store
+  bump: major
+- name: sc-rpc
+  bump: minor
+- name: sc-rpc-api
+  bump: patch
+- name: sc-rpc-spec-v2
+  bump: major

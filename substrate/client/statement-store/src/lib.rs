@@ -51,6 +51,7 @@
 #![warn(unused_extern_crates)]
 
 mod metrics;
+mod snapshot;
 mod subscription;
 
 #[cfg(feature = "test-helpers")]
@@ -67,6 +68,7 @@ use sc_client_api::{backend::StorageProvider, Backend, StorageKey};
 use sc_keystore::LocalKeystore;
 pub use sc_network_statement::RetentionReasonMask;
 use schnellru::{ByLength, LruMap};
+pub use snapshot::{SnapshotBatch, SnapshotCursor};
 use sp_blockchain::HeaderBackend;
 use sp_core::{crypto::UncheckedFrom, hexdisplay::HexDisplay, traits::SpawnNamed, Decode, Encode};
 use sp_runtime::traits::Block as BlockT;
@@ -74,7 +76,7 @@ use sp_statement_store::{
 	runtime_api::{StatementSource, StatementStoreExt},
 	AccountId, AdmittedBatch, BlockHash, Channel, DecryptionKey, FilterDecision, Hash,
 	InvalidReason, OptimizedTopicFilter, RejectionReason, Result, SignatureVerificationResult,
-	Statement, StatementAllowance, StatementEvent, SubmitResult,
+	Statement, StatementAllowance, SubmitResult,
 };
 pub use sp_statement_store::{Error, StatementStore, Topic, MAX_TOPICS};
 use std::{
@@ -896,11 +898,6 @@ struct SubmitIndex {
 	// Same counter as `Store::admission_watermark`: `set_next_seq` writes it here, the store reads
 	// it without the lock.
 	admission_watermark: Arc<AtomicU64>,
-	// Sequence numbers of recently inserted statements, kept only while at least one subscription
-	// snapshot scan is in progress and only back to the oldest such scan's watermark.
-	recent_seqs: HashMap<Hash, u64>,
-	// Watermarks of the currently running snapshot scans.
-	active_scan_floors: BTreeMap<u64, usize>,
 }
 
 struct ClientWrapper<Block, Client, BE> {
@@ -1068,8 +1065,6 @@ impl SubmitIndex {
 			allowance_cursor: None,
 			allowance_cycle_seen: 0,
 			evicted_count: 0,
-			recent_seqs: HashMap::new(),
-			active_scan_floors: BTreeMap::new(),
 		}
 	}
 
@@ -1149,44 +1144,6 @@ impl SubmitIndex {
 			);
 		}
 		self.cache_record(account, record);
-	}
-
-	/// Records a sequence number in the snapshot window, once its statement and admission entries
-	/// have committed atomically. The number itself is claimed earlier, by [`Self::insert`].
-	fn note_seq(&mut self, hash: Hash, seq: u64) {
-		if !self.active_scan_floors.is_empty() {
-			self.recent_seqs.insert(hash, seq);
-		}
-	}
-
-	/// Registers a subscription snapshot scan and returns its watermark.
-	fn begin_scan(&mut self) -> u64 {
-		let watermark = self.next_seq;
-		*self.active_scan_floors.entry(watermark).or_insert(0) += 1;
-		watermark
-	}
-
-	/// Deregisters a snapshot scan previously registered with [`Self::begin_scan`] and prunes
-	/// `recent_seqs` down to the smallest still-active watermark.
-	fn end_scan(&mut self, watermark: u64) {
-		if let Some(count) = self.active_scan_floors.get_mut(&watermark) {
-			*count -= 1;
-			if *count == 0 {
-				self.active_scan_floors.remove(&watermark);
-			}
-		}
-		match self.active_scan_floors.keys().next() {
-			Some(&floor) => self.recent_seqs.retain(|_, seq| *seq >= floor),
-			None => self.recent_seqs.clear(),
-		}
-	}
-
-	/// Whether the statement `hash` belongs in the snapshot of a scan with the given `watermark`.
-	fn seq_covered_by_snapshot(&self, hash: &Hash, watermark: u64) -> bool {
-		match self.recent_seqs.get(hash) {
-			Some(&seq) => seq < watermark,
-			None => true,
-		}
 	}
 
 	/// Pure constraint check for admitting `statement`: decides, without mutating anything, which
@@ -1377,7 +1334,6 @@ impl SubmitIndex {
 		self.totals = plan.totals;
 		self.evicted_count += plan.banned.len();
 		self.set_next_seq(plan.seq.saturating_add(1));
-		self.note_seq(hash, plan.seq);
 		for (key, _) in &plan.evicted {
 			log::trace!(target: LOG_TARGET, "Expired statement {:?}", HexDisplay::from(&key.hash));
 		}
@@ -3637,69 +3593,25 @@ impl StatementStore for Store {
 	}
 }
 
-/// RAII guard that deregisters a subscription snapshot scan (see [`SubmitIndex::begin_scan`] /
-/// [`SubmitIndex::end_scan`]) when dropped, so the `recent_seqs` window is always released — on the
-/// happy path, on an early `?` return, or on a panic during the snapshot.
-struct ScanGuard<'a> {
-	store: &'a Store,
-	watermark: u64,
-}
-
-impl Drop for ScanGuard<'_> {
-	fn drop(&mut self) {
-		self.store.submit_index.write().end_scan(self.watermark);
-	}
-}
-
 impl StatementStoreSubscriptionApi for Store {
 	fn subscribe_statement(
 		&self,
 		topic_filter: OptimizedTopicFilter,
-	) -> Result<(Vec<Vec<u8>>, async_channel::Sender<StatementEvent>, SubscriptionStatementsStream)>
-	{
-		// Avoid overlap between the subscribe-time snapshot and live delivery using a
-		// sequence-number watermark. Under the submit-index write lock, atomically with respect
-		// to sequence assignment, capture the current boundary `W` and enqueue the subscription
-		// registration tagged with `W`.
-		let (subscription_sender, subscription_stream, watermark) = {
-			let mut submit_index = self.submit_index.write();
-			let watermark = submit_index.begin_scan();
-			let (sender, stream) =
-				self.subscription_manager.subscribe(topic_filter.clone(), watermark);
-			(sender, stream, watermark)
+	) -> Result<(SnapshotCursor, SubscriptionStatementsStream)> {
+		// Taken under the lock that assigns sequence numbers, so every statement is either below
+		// the watermark (sent only by the cursor) or admitted later (sent only live).
+		let (watermark, subscription_stream) = {
+			let submit_index = self.submit_index.write();
+			let watermark = submit_index.next_seq;
+			let (_, stream) = self.subscription_manager.subscribe(topic_filter.clone(), watermark);
+			(watermark, stream)
 		};
-		let _scan_guard = ScanGuard { store: self, watermark };
+		let cursor = SnapshotCursor::new(watermark, &topic_filter, &self.query_index.read());
+		Ok((cursor, subscription_stream))
+	}
 
-		let mut hashes = HashSet::new();
-		self.iterate_with(None, &topic_filter, |hash| {
-			hashes.insert(*hash);
-			Ok(())
-		})?;
-
-		let hashes: Vec<Hash> = {
-			let submit_index = self.submit_index.read();
-			hashes
-				.into_iter()
-				.filter(|hash| submit_index.seq_covered_by_snapshot(hash, watermark))
-				.collect()
-		};
-
-		let mut existing_statements = Vec::with_capacity(hashes.len());
-		for hash in hashes {
-			if let Some(entry) = self.read_statement_encoded(&hash)? {
-				existing_statements.push(entry);
-			}
-		}
-
-		if existing_statements.is_empty() {
-			subscription_sender
-				.send_blocking(StatementEvent::NewStatements {
-					statements: vec![],
-					remaining: Some(0),
-				})
-				.ok();
-		}
-		Ok((existing_statements, subscription_sender, subscription_stream))
+	fn next_snapshot_batch(&self, cursor: &mut SnapshotCursor) -> Result<SnapshotBatch> {
+		self.read_snapshot_batch(cursor)
 	}
 }
 
@@ -7179,6 +7091,28 @@ mod tests {
 		}
 	}
 
+	fn drain_snapshot(store: &Store, cursor: &mut crate::SnapshotCursor) -> Vec<Statement> {
+		let mut statements = Vec::new();
+		loop {
+			let batch =
+				crate::StatementStoreSubscriptionApi::next_snapshot_batch(store, cursor).unwrap();
+			statements.extend(
+				batch
+					.statements
+					.iter()
+					.map(|encoded| Statement::decode(&mut &encoded[..]).unwrap()),
+			);
+			if batch.done {
+				return statements;
+			}
+		}
+	}
+
+	fn sorted_by_hash(mut statements: Vec<Statement>) -> Vec<Statement> {
+		statements.sort_by_key(|statement| statement.hash());
+		statements
+	}
+
 	#[test]
 	fn subscription_reconnect_receives_current_state() {
 		use crate::StatementStoreSubscriptionApi;
@@ -7194,32 +7128,39 @@ mod tests {
 		}
 
 		// First subscribe → should get 3 existing statements
-		let (existing, sender, stream) =
-			store.subscribe_statement(OptimizedTopicFilter::Any).unwrap();
-		assert_eq!(existing.len(), 3, "First subscribe should return 3 existing statements");
+		let (mut cursor, stream) = store.subscribe_statement(OptimizedTopicFilter::Any).unwrap();
+		assert_eq!(
+			drain_snapshot(&store, &mut cursor).len(),
+			3,
+			"First subscribe should return 3 existing statements"
+		);
 
 		// Drop stream
 		drop(stream);
-		drop(sender);
 
 		// Submit 2 more while disconnected
 		for i in 3..5u8 {
 			assert_eq!(store.submit(signed_statement(i), source), SubmitResult::New);
 		}
-		let (existing, sender, stream) =
-			store.subscribe_statement(OptimizedTopicFilter::Any).unwrap();
-		assert_eq!(existing.len(), 5, "Re-subscribe should return all 5 current statements");
+		let (mut cursor, stream) = store.subscribe_statement(OptimizedTopicFilter::Any).unwrap();
+		assert_eq!(
+			drain_snapshot(&store, &mut cursor).len(),
+			5,
+			"Re-subscribe should return all 5 current statements"
+		);
 
 		// Drop and remove one statement
 		drop(stream);
-		drop(sender);
 		let hash_to_remove = signed_statement(0).hash();
 		store.remove(&hash_to_remove).unwrap();
 
 		// Re-subscribe → should get 4
-		let (existing, _sender, _stream) =
-			store.subscribe_statement(OptimizedTopicFilter::Any).unwrap();
-		assert_eq!(existing.len(), 4, "Re-subscribe after removal should return 4 statements");
+		let (mut cursor, _stream) = store.subscribe_statement(OptimizedTopicFilter::Any).unwrap();
+		assert_eq!(
+			drain_snapshot(&store, &mut cursor).len(),
+			4,
+			"Re-subscribe after removal should return 4 statements"
+		);
 	}
 
 	#[test]
@@ -7245,24 +7186,34 @@ mod tests {
 
 		// Subscribe with MatchAll([A]) → s1, s3
 		let filter_a = OptimizedTopicFilter::MatchAll(std::collections::HashSet::from([topic_a]));
-		let (existing, sender, stream) = store.subscribe_statement(filter_a.clone()).unwrap();
-		assert_eq!(existing.len(), 2, "MatchAll([A]) should match s1 and s3");
+		let (mut cursor, stream) = store.subscribe_statement(filter_a.clone()).unwrap();
+		assert_eq!(
+			drain_snapshot(&store, &mut cursor).len(),
+			2,
+			"MatchAll([A]) should match s1 and s3"
+		);
 
 		// Drop and add s4 with topic A
-		drop(sender);
 		drop(stream);
 		let s4 = signed_statement_with_topics(4, &[topic_a], None);
 		assert_eq!(store.submit(s4, source), SubmitResult::New);
 		// Re-subscribe with same filter → s1, s3, s4
-		let (existing, sender, stream) = store.subscribe_statement(filter_a).unwrap();
-		assert_eq!(existing.len(), 3, "Re-subscribe MatchAll([A]) should return s1, s3, s4");
+		let (mut cursor, stream) = store.subscribe_statement(filter_a).unwrap();
+		assert_eq!(
+			drain_snapshot(&store, &mut cursor).len(),
+			3,
+			"Re-subscribe MatchAll([A]) should return s1, s3, s4"
+		);
 
 		// Drop and re-subscribe with different filter MatchAll([B]) → s2, s3
-		drop(sender);
 		drop(stream);
 		let filter_b = OptimizedTopicFilter::MatchAll(std::collections::HashSet::from([topic_b]));
-		let (existing, _sender, _stream) = store.subscribe_statement(filter_b).unwrap();
-		assert_eq!(existing.len(), 2, "Re-subscribe MatchAll([B]) should return s2 and s3");
+		let (mut cursor, _stream) = store.subscribe_statement(filter_b).unwrap();
+		assert_eq!(
+			drain_snapshot(&store, &mut cursor).len(),
+			2,
+			"Re-subscribe MatchAll([B]) should return s2 and s3"
+		);
 	}
 
 	#[tokio::test]
@@ -7283,25 +7234,20 @@ mod tests {
 		assert_eq!(store.submit(a.clone(), source), SubmitResult::New);
 		assert_eq!(store.submit(b.clone(), source), SubmitResult::New);
 
-		// The snapshot must contain exactly the pre-existing statements.
-		let (existing, _sender, mut stream) =
+		let (mut cursor, mut stream) =
 			store.subscribe_statement(OptimizedTopicFilter::Any).unwrap();
-		let mut snapshot: Vec<Statement> = existing
-			.iter()
-			.map(|bytes| Statement::decode(&mut &bytes[..]).unwrap())
-			.collect();
-		snapshot.sort_by_key(|s| s.hash());
-		let mut expected_snapshot = vec![a.clone(), b.clone()];
-		expected_snapshot.sort_by_key(|s| s.hash());
-		assert_eq!(
-			snapshot, expected_snapshot,
-			"snapshot must contain exactly the pre-existing statements"
-		);
 
-		// A statement submitted after the subscription must arrive on the live stream, exactly
-		// once.
+		// Submitted before the snapshot is read, so the snapshot walk meets it on disk and must
+		// leave it to the live stream.
 		let c = signed_statement(2);
 		assert_eq!(store.submit(c.clone(), source), SubmitResult::New);
+
+		// The snapshot must contain exactly the pre-existing statements.
+		assert_eq!(
+			sorted_by_hash(drain_snapshot(&store, &mut cursor)),
+			sorted_by_hash(vec![a, b]),
+			"snapshot must contain exactly the pre-existing statements"
+		);
 
 		let event = tokio::time::timeout(std::time::Duration::from_secs(5), stream.next())
 			.await
@@ -7330,7 +7276,7 @@ mod tests {
 	#[test]
 	fn subscription_snapshot_deduplicates_multi_topic_match_any() {
 		// A `MatchAny` snapshot must contain a statement matching several of the filter's topics
-		// only once, not once per matching topic.
+		// only once, not once per matching topic, while still containing each single-topic match.
 		use crate::StatementStoreSubscriptionApi;
 		use sp_statement_store::OptimizedTopicFilter;
 
@@ -7338,16 +7284,19 @@ mod tests {
 		let topic_a = topic(1);
 		let topic_b = topic(2);
 
-		// A statement carrying BOTH topics.
-		let s = signed_statement_with_topics(1, &[topic_a, topic_b], None);
-		assert_eq!(store.submit(s, StatementSource::Local), SubmitResult::New);
+		let both = signed_statement_with_topics(1, &[topic_a, topic_b], None);
+		let only_a = signed_statement_with_topics(2, &[topic_a], None);
+		let only_b = signed_statement_with_topics(3, &[topic_b], None);
+		for statement in [&both, &only_a, &only_b] {
+			assert_eq!(store.submit(statement.clone(), StatementSource::Local), SubmitResult::New);
+		}
 
 		let filter =
 			OptimizedTopicFilter::MatchAny(std::collections::HashSet::from([topic_a, topic_b]));
-		let (existing, _sender, _stream) = store.subscribe_statement(filter).unwrap();
+		let (mut cursor, _stream) = store.subscribe_statement(filter).unwrap();
 		assert_eq!(
-			existing.len(),
-			1,
+			sorted_by_hash(drain_snapshot(&store, &mut cursor)),
+			sorted_by_hash(vec![both, only_a, only_b]),
 			"MatchAny snapshot must not duplicate a multi-topic statement"
 		);
 	}
@@ -7373,16 +7322,17 @@ mod tests {
 		assert_eq!(store.submit(b, source), SubmitResult::New);
 
 		let filter = OptimizedTopicFilter::MatchAll(std::collections::HashSet::from([t]));
-		let (existing, _sender, mut stream) = store.subscribe_statement(filter).unwrap();
-		assert_eq!(
-			existing.len(),
-			2,
-			"MatchAll snapshot must contain both pre-existing statements"
-		);
+		let (mut cursor, mut stream) = store.subscribe_statement(filter).unwrap();
 
 		// A matching statement submitted afterwards must arrive live, exactly once.
 		let c = signed_statement_with_topics(2, &[t], None);
 		assert_eq!(store.submit(c.clone(), source), SubmitResult::New);
+
+		assert_eq!(
+			drain_snapshot(&store, &mut cursor).len(),
+			2,
+			"MatchAll snapshot must contain both pre-existing statements"
+		);
 
 		let event = tokio::time::timeout(std::time::Duration::from_secs(5), stream.next())
 			.await
@@ -7446,14 +7396,14 @@ mod tests {
 		});
 
 		let filter = OptimizedTopicFilter::MatchAll(HashSet::from([t]));
-		let (existing, _sender, mut stream) = store.subscribe_statement(filter).unwrap();
+		let (mut cursor, mut stream) = store.subscribe_statement(filter).unwrap();
 
 		submitter.join().unwrap();
 
 		// Everything delivered so far, snapshot first.
-		let mut seen = existing
+		let mut seen = drain_snapshot(&store, &mut cursor)
 			.iter()
-			.map(|b| Statement::decode(&mut &b[..]).unwrap().hash())
+			.map(|statement| statement.hash())
 			.collect::<Vec<_>>();
 		// Drain the live stream until every statement is accounted for (or a timeout on loss).
 		while seen.len() < N as usize {
@@ -7476,6 +7426,176 @@ mod tests {
 			N
 		);
 		assert_eq!(seen_set, all_hashes, "delivered set must equal submitted set");
+	}
+
+	#[test]
+	fn snapshot_reads_bodies_lazily() {
+		// Bodies are read only when the snapshot is consumed, so a subscriber that has not read
+		// yet holds no statement data; a statement removed before it is reached is not sent.
+		use crate::StatementStoreSubscriptionApi;
+		use sp_statement_store::OptimizedTopicFilter;
+
+		let (store, _temp) = test_store();
+		let kept = signed_statement(1);
+		let removed = signed_statement(2);
+		assert_eq!(store.submit(kept.clone(), StatementSource::Local), SubmitResult::New);
+		assert_eq!(store.submit(removed.clone(), StatementSource::Local), SubmitResult::New);
+
+		let (mut cursor, _stream) = store.subscribe_statement(OptimizedTopicFilter::Any).unwrap();
+		store.remove(&removed.hash()).unwrap();
+
+		assert_eq!(drain_snapshot(&store, &mut cursor), vec![kept]);
+	}
+
+	#[test]
+	fn snapshot_batches_are_byte_bounded() {
+		// Each batch is one RPC notification, so its size bounds both the memory a subscription
+		// holds and the message the client receives.
+		use crate::StatementStoreSubscriptionApi;
+		use sp_statement_store::OptimizedTopicFilter;
+		use std::collections::HashSet;
+
+		let (store, _temp) = test_store();
+		let all: Vec<Statement> = (0..7).map(signed_statement).collect();
+		for statement in &all {
+			assert_eq!(store.submit(statement.clone(), StatementSource::Local), SubmitResult::New);
+		}
+		let statement_len = all[0].encode().len();
+
+		let read_batches = |batch_raw_bytes: usize| {
+			let (mut cursor, _stream) =
+				store.subscribe_statement(OptimizedTopicFilter::Any).unwrap();
+			cursor.batch_raw_bytes = batch_raw_bytes;
+			let mut batches = Vec::new();
+			loop {
+				let batch = store.next_snapshot_batch(&mut cursor).unwrap();
+				if !batch.statements.is_empty() {
+					batches.push(batch.statements);
+				}
+				if batch.done {
+					return batches;
+				}
+			}
+		};
+		let delivered_hashes = |batches: &[Vec<Vec<u8>>]| {
+			let hashes: Vec<_> = batches
+				.iter()
+				.flatten()
+				.map(|encoded| Statement::decode(&mut &encoded[..]).unwrap().hash())
+				.collect();
+			let unique: HashSet<_> = hashes.iter().copied().collect();
+			assert_eq!(hashes.len(), unique.len(), "no statement may be sent twice");
+			unique
+		};
+		let all_hashes: HashSet<_> = all.iter().map(|statement| statement.hash()).collect();
+
+		let batches = read_batches(2 * statement_len);
+		assert_eq!(batches.iter().map(Vec::len).collect::<Vec<_>>(), vec![2, 2, 2, 1]);
+		assert_eq!(delivered_hashes(&batches), all_hashes);
+
+		// A statement larger than the cap is still sent, alone, rather than stalling the snapshot.
+		let batches = read_batches(statement_len - 1);
+		assert_eq!(batches.iter().map(Vec::len).collect::<Vec<_>>(), vec![1; 7]);
+		assert_eq!(delivered_hashes(&batches), all_hashes);
+	}
+
+	#[test]
+	fn snapshot_step_is_budgeted() {
+		// A `MatchAll` walk over a large index set with few matches must not hold a blocking
+		// thread for the whole walk: each step visits a bounded number of entries, even when it
+		// finds nothing to send.
+		use crate::StatementStoreSubscriptionApi;
+		use sp_statement_store::OptimizedTopicFilter;
+		use std::collections::HashSet;
+
+		let (store, _temp) = test_store();
+		let topic_a = topic(1);
+		let topic_b = topic(2);
+		for data in 0..4 {
+			let only_a = signed_statement_with_topics(data, &[topic_a], None);
+			let only_b = signed_statement_with_topics(data + 4, &[topic_b], None);
+			assert_eq!(store.submit(only_a, StatementSource::Local), SubmitResult::New);
+			assert_eq!(store.submit(only_b, StatementSource::Local), SubmitResult::New);
+		}
+		let both = signed_statement_with_topics(8, &[topic_a, topic_b], None);
+		assert_eq!(store.submit(both.clone(), StatementSource::Local), SubmitResult::New);
+
+		let filter = OptimizedTopicFilter::MatchAll(HashSet::from([topic_a, topic_b]));
+		let (mut cursor, _stream) = store.subscribe_statement(filter).unwrap();
+		cursor.scan_budget = 1;
+
+		let mut batch_sizes = Vec::new();
+		let mut delivered = Vec::new();
+		loop {
+			let batch = store.next_snapshot_batch(&mut cursor).unwrap();
+			batch_sizes.push(batch.statements.len());
+			delivered.extend(batch.statements);
+			if batch.done {
+				break;
+			}
+		}
+
+		// The smallest walked set holds 5 entries, so a budget of 1 needs at least 5 steps.
+		assert!(batch_sizes.len() >= 5, "steps: {batch_sizes:?}");
+		assert_eq!(batch_sizes.iter().filter(|size| **size > 0).count(), 1, "{batch_sizes:?}");
+		assert_eq!(delivered, vec![both.encode()]);
+	}
+
+	#[tokio::test]
+	async fn readmitted_statement_is_live_only() {
+		// A statement dropped and admitted again after the subscription started gets a new
+		// admission sequence number, so it is new to this subscriber: delivered live, once, and
+		// not also through the snapshot.
+		use crate::StatementStoreSubscriptionApi;
+		use futures::StreamExt;
+		use sp_statement_store::{OptimizedTopicFilter, StatementEvent};
+
+		let (store, _temp) = test_store();
+		let statement = signed_statement(1);
+		assert_eq!(store.submit(statement.clone(), StatementSource::Local), SubmitResult::New);
+
+		let (mut cursor, mut stream) =
+			store.subscribe_statement(OptimizedTopicFilter::Any).unwrap();
+		assert!(store.remove_statement(&statement.hash(), Resubmission::Allowed).unwrap());
+		assert_eq!(store.submit(statement.clone(), StatementSource::Local), SubmitResult::New);
+
+		assert_eq!(drain_snapshot(&store, &mut cursor), vec![]);
+
+		let event = tokio::time::timeout(std::time::Duration::from_secs(5), stream.next())
+			.await
+			.expect("live statement should arrive within the timeout")
+			.expect("stream should yield an event");
+		let StatementEvent::NewStatements { statements, .. } = event;
+		assert_eq!(statements, vec![statement.encode().into()]);
+		assert!(
+			tokio::time::timeout(std::time::Duration::from_millis(500), stream.next())
+				.await
+				.is_err(),
+			"the re-admitted statement must be delivered once"
+		);
+	}
+
+	#[test]
+	fn snapshot_excludes_statements_with_decryption_key() {
+		use crate::StatementStoreSubscriptionApi;
+		use sp_statement_store::OptimizedTopicFilter;
+		use std::collections::HashSet;
+
+		let (store, _temp) = test_store();
+		let shared_topic = topic(1);
+		let plain = signed_statement_with_topics(1, &[shared_topic], None);
+		let encrypted = signed_statement_with_topics(2, &[shared_topic], Some(dec_key(1)));
+		assert_eq!(store.submit(plain.clone(), StatementSource::Local), SubmitResult::New);
+		assert_eq!(store.submit(encrypted, StatementSource::Local), SubmitResult::New);
+
+		for filter in [
+			OptimizedTopicFilter::Any,
+			OptimizedTopicFilter::MatchAll(HashSet::from([shared_topic])),
+			OptimizedTopicFilter::MatchAny(HashSet::from([shared_topic])),
+		] {
+			let (mut cursor, _stream) = store.subscribe_statement(filter).unwrap();
+			assert_eq!(drain_snapshot(&store, &mut cursor), vec![plain.clone()]);
+		}
 	}
 
 	// Tests for the multi-filter subscription API (`MultiFilterSubscriptionApi` /
@@ -7532,6 +7652,30 @@ mod tests {
 			assert!(replay.done);
 			assert!(hashes.contains(&before.hash()));
 			assert!(!hashes.contains(&after.hash()));
+		}
+
+		#[tokio::test]
+		async fn replay_batches_are_at_most_two_mebibytes() {
+			// A client that stops reading leaves up to 128 replay batches queued in the node, so
+			// the batch size decides how much memory it pins: at most 256 MiB.
+			const MAX_REPLAY_BATCH_BYTES: usize = 2 * 1024 * 1024;
+			let (store, _dir) = arc_test_store();
+			for priority in 1..=4 {
+				let large = statement(42, priority, None, 600_000);
+				assert_eq!(store.submit(large, StatementSource::Local), SubmitResult::New);
+			}
+			let (handle, mut stream) = store.create_subscription();
+			handle.add_filter(OptimizedTopicFilter::Any).unwrap();
+
+			let mut replayed = 0;
+			for event in drain_all(&mut stream, Duration::from_millis(300)).await {
+				if let MultiFilterSubscriptionEvent::ReplayStatements { statements, .. } = event {
+					let batch_bytes: usize = statements.iter().map(Vec::len).sum();
+					assert!(batch_bytes <= MAX_REPLAY_BATCH_BYTES, "batch of {batch_bytes} bytes");
+					replayed += statements.len();
+				}
+			}
+			assert_eq!(replayed, 4);
 		}
 
 		#[tokio::test]

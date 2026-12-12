@@ -22814,7 +22814,6 @@ name = "sc-rpc"
 version = "29.0.0"
 dependencies = [
  "assert_matches",
- "async-channel 1.9.0",
  "futures",
  "futures-timer",
  "jsonrpsee 0.26.2",
