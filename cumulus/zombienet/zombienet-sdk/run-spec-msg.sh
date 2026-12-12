@@ -5,6 +5,7 @@
 #   With no names, runs every spec-msg test that is not ignored. A named test runs even if it is
 #   ignored. Logs go to $SPEC_MSG_E2E_LOGS (target/spec-msg-e2e by default), one file per test.
 #   The relay chain is rococo-local, or westend-local with SPEC_MSG_RELAY=westend.
+#   A passing test's network directory is deleted unless SPEC_MSG_KEEP_NETWORK=1.
 #
 # The networks bind the same fixed ports, which stay in TIME-WAIT for about a minute after a
 # network stops, so the next test waits for them instead of failing at spawn.
@@ -51,7 +52,7 @@ for path in "${tests[@]}"; do
 		echo "ok   $name $((SECONDS - start))s"
 		# Each network keeps every node's database: drop a passing test's, or they fill the disk.
 		dir=$(grep -oEm1 '/[^ ]*/zombie-[0-9a-f-]{36}' "$LOGS/$name.log" | head -1)
-		[ -n "$dir" ] && rm -rf "$dir"
+		[ -n "$dir" ] && [ "${SPEC_MSG_KEEP_NETWORK:-0}" != 1 ] && rm -rf "$dir"
 	else
 		echo "FAIL $name $((SECONDS - start))s, see $LOGS/$name.log"
 		failed+=("$name")
