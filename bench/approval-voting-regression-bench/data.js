@@ -1,107 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797034663007,
+  "lastUpdate": 1797040730493,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "approval-voting-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "60601340+lexnv@users.noreply.github.com",
-            "name": "Alexandru Vasile",
-            "username": "lexnv"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "e093bace983234f2466d70964736f512d2dc78fe",
-          "message": "cargo: Bump litep2p to 0.14.3 (#12432)\n\nThis patch release is dedicated entirely to strengthening the WebRTC\ntransport layer, specifically focusing on connection resilience and\nbuild stability.\n\n### Fixed\n\n- fix(webrtc): decode errors during opening phase are not recoverable\n([#622](https://github.com/paritytech/litep2p/pull/622))\n- fix(webrtc): build vendored OpenSSL for str0m\n([#620](https://github.com/paritytech/litep2p/pull/620))\n- fix(webrtc): time out inbound and outbound opening data channels\n([#617](https://github.com/paritytech/litep2p/pull/617))\n\n---------\n\nSigned-off-by: Alexandru Vasile <alexandru.vasile@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-06-23T06:17:27Z",
-          "tree_id": "b18ee08e8dd34db18a1dbd2701ad991ed503f07f",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/e093bace983234f2466d70964736f512d2dc78fe"
-        },
-        "date": 1782200968204,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 63599.5,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 52939.90000000001,
-            "unit": "KiB"
-          },
-          {
-            "name": "approval-voting",
-            "value": 0.000020346029999999997,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-3",
-            "value": 2.725303117430002,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution",
-            "value": 0.000019842349999999998,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-1",
-            "value": 2.7329959398199986,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
-            "value": 0.7956792002399466,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel",
-            "value": 14.33075486602994,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-0",
-            "value": 2.8130051081700005,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-db",
-            "value": 2.4673197026499922,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 4.402842263262879,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution/test-environment",
-            "value": 0.000019842349999999998,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting/test-environment",
-            "value": 0.000020346029999999997,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-gather-signatures",
-            "value": 0.005046443690000001,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-2",
-            "value": 2.79140535403,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -49499,6 +49400,105 @@ window.BENCHMARK_DATA = {
           {
             "name": "approval-voting-parallel/approval-voting-parallel-0",
             "value": 2.6708250222900007,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "blakebyrnes@gmail.com",
+            "name": "Blake Byrnes",
+            "username": "blakebyrnes"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "ab437bf6ff6069aa5373d4ace7ab6d599c97a351",
+          "message": "fix(client-db): prevent sync from getting stuck after restart (#13841)\n\n# Description\n\nRestarting during sync can leave the node stuck until its database is\nrepaired or it starts a fresh sync. This PR prevents that failure when\nthe node is downloading and executing blocks whose headers are already\nfinalized.\n\nA node can have finalized block headers before it has downloaded and\nexecuted those blocks. When it later processes them, the database saves\nthe resulting state but records the progress incorrectly. Restarting\nduring this work can make the node download completed blocks again and\nthen fail to import the next block.\n\nI measured the impact using the SDK's ChainSync scheduler. The test had\n1,100 blocks to download and execute. I ran the same sync on SDK master\nwith and without the fix, stopping each run after it had executed 1,000\nblocks and saved their state. That left 100 blocks still to sync when I\nrestarted each process.\n\nWithout the fix, the process downloaded all 1,000 completed blocks\nagain. Their state was still stored, so they were not executed again.\nImporting the first unfinished block then failed with `Trying to\ncanonicalize invalid block`, leaving all 100 unfinished blocks unsynced.\n\nWith the fix, the process requested only the 100 unfinished blocks and\nsuccessfully imported all of them. It completed the sync after\nrestarting, without downloading the completed blocks again. The client\nchecked the resulting state roots.\n\nThe failure persisted across three further restarts of a copy of the\naffected database. Each run downloaded the same 1,000 blocks again and\nfailed on the first unfinished block. The patch prevents the database\nfrom entering this state; it does not repair databases already affected.\nStarting the patched binary on a copy of the already-affected database\nalso failed at the same block.\n\nPlease backport this fix to the 2603 release series. The restart\nregression reproduces the failure on `polkadot-stable2603-8` and passes\nwith the backported patch.\n\n## Review Notes\n\nThe change is in `substrate/client/db/src/lib.rs`.\n`Backend::try_commit_operation` commits imported blocks and their state.\nWhen it saves state for a block whose header is already finalized, it\nqueues a metadata update (`MetaUpdate`) for `BlockchainDb::update_meta`\nto apply after the transaction commits.\n\nThat update previously set `is_finalized: true`, which told\n`BlockchainDb::update_meta` to replace the recorded finalized header\nwith the older block being processed. It now updates only the latest\nfinalized block with local state. The transaction also saves that record\nunder the existing `FINALIZED_STATE` metadata key, using the same\nencoding.\n\nRelated upstream history:\n\n- [Substrate #8884 — Fast\nsync](https://github.com/paritytech/substrate/pull/8884) introduced this\nstate-restoration branch. Its [review\ndiscussion](https://github.com/paritytech/substrate/pull/8884#discussion_r640562834)\nexplains that the latest finalized header can be ahead of the latest\nfinalized block with local state. This fix preserves that distinction\nwhile importing the missing state.\n- [SDK #12334 — finalization can leave best_number below\nfinalized_number](https://github.com/paritytech/polkadot-sdk/pull/12334)\nfixed another metadata inconsistency in `BlockchainDb::update_meta`: the\nbest block could lag behind the finalized block. The restart failure\nhere comes from moving the finalized header backwards during state\nrestoration.\n\nI also ran a small database regression on SDK master and the\n`polkadot-stable2603-8` release. The test saves the states for blocks 1\nand 2 under headers already finalized through block 3, reopens the\ndatabase, then tries to save the state for block 3.\n\n| Codebase tested | Before the fix | With the fix |\n|---|---|---|\n| SDK master | `Trying to canonicalize invalid block` while saving state\nfor block 3 | Pass |\n| `polkadot-stable2603-8` | Same error while saving state for block 3 |\nPass |\n\nThe test also checks that the finalized header stays at block 3, the\nsaved record of the latest finalized block with local state survives\nreopening, and block 3's state is readable after it is saved.\n\n```sh\ncargo test -p sc-client-db --lib tests::restoring_state_survives_restart_and_continues -- --exact --nocapture\n```\n\n<details>\n<summary>Why saving the third state failed</summary>\n\nSaving state for block 1 incorrectly changes the running node's\nfinalized height from 3 to 1. Block 2 now appears to be above the\nfinalized height, so its state is saved without being canonicalized.\nCanonicalization moves a block's state changes out of the state\ndatabase's noncanonical journal and must happen in block order.\n\nReopening the database reloads finalized height 3 from disk. Saving\nstate for block 3 then fails because the database cannot canonicalize it\nwhile block 2 is still pending. Keeping the finalized header at block 3\nallows the restored states to be canonicalized in order.\n\n</details>\n\n<details>\n<summary>Measurement setup and test results</summary>\n\nThe ChainSync measurement recovered blocks 12–1011 under headers\nfinalized through block 1111. Fast sync created the partial database;\nthe recovery then ran through full-sync mode. This exercises shared\nstate-restoration code, rather than code used only by fast sync.\n\nThe measurement used ParityDB with nonarchive pruning. Block requests\nand responses came from the SDK's scheduler, downloader, and serving\ncode. Downloader/server requests were connected through channels, and\nfinality was supplied through the client API. Runtime calls were counted\nat the Wasm executor boundary. This was not a full GRANDPA-network test\nor a timing benchmark; it does not establish a percentage speedup.\n\nThe SDK master base was `8d7050787a8552725d826c38cf4beae9ef2467ab`. The\n`polkadot-stable2603-8` base was\n`ed30dfeb9818b48373a7aa69f6c6195677f9bad3`.\n\n| Check | SDK master | `polkadot-stable2603-8` |\n|---|---:|---:|\n| Patched restart-and-continue regression | Pass | Pass |\n| `sc-client-db` unit tests | 126 passed | 52 passed |\n| `sc-state-db` unit tests | 43 passed | 43 passed |\n| `sc-service-test` client group | 39 passed | 33 passed |\n\nFormatting and whitespace checks pass on each codebase. The 2603\nregression only adapts the extra optional indexed-body argument to\n`set_block_data`; the tested behavior is unchanged.\n\n</details>",
+          "timestamp": "2026-12-11T22:00:27Z",
+          "tree_id": "80070f8fc5612ec36ceb67d3207619f72588b766",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/ab437bf6ff6069aa5373d4ace7ab6d599c97a351"
+        },
+        "date": 1797040689187,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 63567.81999999999,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 52942.09999999999,
+            "unit": "KiB"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-db",
+            "value": 2.3297002040599954,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
+            "value": 0.8348103144099481,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-gather-signatures",
+            "value": 0.006060222300000003,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 4.650322578703087,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting/test-environment",
+            "value": 0.00002270784,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting",
+            "value": 0.00002270784,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-2",
+            "value": 2.66246986091,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution/test-environment",
+            "value": 0.00002014367,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-0",
+            "value": 2.656786468939999,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-1",
+            "value": 2.6197438857099993,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-3",
+            "value": 2.6450698359100016,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel",
+            "value": 13.754640792239943,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution",
+            "value": 0.00002014367,
             "unit": "seconds"
           }
         ]
