@@ -1,0 +1,10 @@
+title: 'pallet-membership: stop checking `MembershipChanged` in the remaining benchmarks'
+doc:
+- audience: Runtime Dev
+  description: |-
+    The `remove_member` and `clear_prime` benchmarks no longer verify the `MembershipChanged`
+    implementation, so the benchmarks pass when the pallet is used on its own with
+    `MembershipChanged = ()`.
+crates:
+- name: pallet-membership
+  bump: patch
