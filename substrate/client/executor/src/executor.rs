@@ -19,7 +19,7 @@
 use crate::{
 	error::{Error, Result},
 	wasm_runtime::{RuntimeCache, WasmExecutionMethod},
-	RuntimeVersionOf,
+	RuntimeVersionOf, StackLimits,
 };
 
 use std::{
@@ -75,6 +75,7 @@ pub struct WasmExecutorBuilder<H = sp_io::SubstrateHostFunctions> {
 	onchain_heap_alloc_strategy: Option<HeapAllocStrategy>,
 	offchain_heap_alloc_strategy: Option<HeapAllocStrategy>,
 	ignore_onchain_heap_pages: bool,
+	block_building_limits: StackLimits,
 	max_runtime_instances: usize,
 	cache_path: Option<PathBuf>,
 	allow_missing_host_functions: bool,
@@ -92,6 +93,7 @@ impl<H> WasmExecutorBuilder<H> {
 			onchain_heap_alloc_strategy: None,
 			offchain_heap_alloc_strategy: None,
 			ignore_onchain_heap_pages: false,
+			block_building_limits: Default::default(),
 			max_runtime_instances: 2,
 			runtime_cache_size: 4,
 			allow_missing_host_functions: false,
@@ -130,6 +132,18 @@ impl<H> WasmExecutorBuilder<H> {
 	/// By default this the onchain heap pages value is followed.
 	pub fn with_ignore_onchain_heap_pages(mut self, ignore_onchain_heap_pages: bool) -> Self {
 		self.ignore_onchain_heap_pages = ignore_onchain_heap_pages;
+		self
+	}
+
+	/// Create the wasm executor with the given `limits` for calls that build a block.
+	///
+	/// These are the calls in the [`CallContext::Onchain`] context with `import: false`. All other
+	/// calls run without these limits.
+	///
+	/// By default block building runs without these limits. Other limits compile the runtimes with
+	/// the stack depth metering, which slows down all calls.
+	pub fn with_block_building_limits(mut self, limits: StackLimits) -> Self {
+		self.block_building_limits = limits;
 		self
 	}
 
@@ -190,10 +204,12 @@ impl<H> WasmExecutorBuilder<H> {
 				self.onchain_heap_alloc_strategy,
 			),
 			ignore_onchain_heap_pages: self.ignore_onchain_heap_pages,
+			block_building_limits: self.block_building_limits,
 			cache: Arc::new(RuntimeCache::new(
 				self.max_runtime_instances,
 				self.cache_path.clone(),
 				self.runtime_cache_size,
+				self.block_building_limits != StackLimits::default(),
 			)),
 			cache_path: self.cache_path,
 			allow_missing_host_functions: self.allow_missing_host_functions,
@@ -213,6 +229,8 @@ pub struct WasmExecutor<H = sp_io::SubstrateHostFunctions> {
 	default_offchain_heap_alloc_strategy: HeapAllocStrategy,
 	/// Ignore onchain heap pages value.
 	ignore_onchain_heap_pages: bool,
+	/// The limits for calls that build a block.
+	block_building_limits: StackLimits,
 	/// WASM runtime cache.
 	cache: Arc<RuntimeCache>,
 	/// The path to a directory which the executor can leverage for a file cache, e.g. put there
@@ -230,6 +248,7 @@ impl<H> Clone for WasmExecutor<H> {
 			default_onchain_heap_alloc_strategy: self.default_onchain_heap_alloc_strategy,
 			default_offchain_heap_alloc_strategy: self.default_offchain_heap_alloc_strategy,
 			ignore_onchain_heap_pages: self.ignore_onchain_heap_pages,
+			block_building_limits: self.block_building_limits,
 			cache: self.cache.clone(),
 			cache_path: self.cache_path.clone(),
 			allow_missing_host_functions: self.allow_missing_host_functions,
@@ -280,10 +299,12 @@ impl<H> WasmExecutor<H> {
 				default_heap_pages.map(|h| HeapAllocStrategy::Static { extra_pages: h as _ }),
 			),
 			ignore_onchain_heap_pages: false,
+			block_building_limits: Default::default(),
 			cache: Arc::new(RuntimeCache::new(
 				max_runtime_instances,
 				cache_path.clone(),
 				runtime_cache_size,
+				false,
 			)),
 			cache_path,
 			allow_missing_host_functions: false,
@@ -336,6 +357,14 @@ where
 		}
 	}
 
+	/// Stack limits for calling into the runtime in the given `context`.
+	fn stack_limits(&self, context: CallContext) -> StackLimits {
+		match context {
+			CallContext::Onchain { import: false } => self.block_building_limits,
+			CallContext::Onchain { import: true } | CallContext::Offchain => Default::default(),
+		}
+	}
+
 	/// Execute the given closure `f` with the latest runtime (based on `runtime_code`).
 	///
 	/// The closure `f` is expected to return `Err(_)` when there happened a `panic!` in native code
@@ -354,6 +383,7 @@ where
 		runtime_code: &RuntimeCode,
 		ext: &mut dyn Externalities,
 		heap_alloc_strategy: HeapAllocStrategy,
+		stack_limits: StackLimits,
 		f: F,
 	) -> Result<R>
 	where
@@ -369,6 +399,7 @@ where
 			ext,
 			self.method,
 			heap_alloc_strategy,
+			stack_limits,
 			self.allow_missing_host_functions,
 			|module, instance, version, ext| {
 				let module = AssertUnwindSafe(module);
@@ -402,6 +433,7 @@ where
 		runtime_code: &RuntimeCode,
 		ext: &mut dyn Externalities,
 		heap_alloc_strategy: HeapAllocStrategy,
+		stack_limits: StackLimits,
 		f: F,
 	) -> Result<R>
 	where
@@ -416,6 +448,7 @@ where
 			ext,
 			self.method,
 			heap_alloc_strategy,
+			stack_limits,
 			self.allow_missing_host_functions,
 			|instance, version, ext| {
 				let instance = AssertUnwindSafe(instance);
@@ -491,6 +524,7 @@ where
 			runtime_blob,
 			allow_missing_host_functions,
 			self.cache_path.as_deref(),
+			false,
 		)
 		.map_err(|e| format!("Failed to create module: {}", e))?;
 
@@ -576,6 +610,7 @@ where
 			runtime_code,
 			ext,
 			heap_alloc_strategy,
+			self.stack_limits(context),
 			|_, mut instance, _on_chain_version, mut ext| {
 				with_externalities_safe(&mut **ext, move || instance.call_export(method, data))
 			},
@@ -609,6 +644,7 @@ where
 			runtime_code,
 			ext,
 			heap_alloc_strategy,
+			self.stack_limits(context),
 			|mut instance, _on_chain_version, mut ext| {
 				with_externalities_safe(&mut **ext, move || {
 					instance.call_with_timeout(method, data, timeout)
@@ -631,6 +667,7 @@ where
 			runtime_code,
 			ext,
 			self.on_chain_heap_alloc_strategy(runtime_code),
+			Default::default(),
 			|_module, _instance, version, _ext| {
 				Ok(version.cloned().ok_or_else(|| Error::ApiError("Unknown version".into())))
 			},

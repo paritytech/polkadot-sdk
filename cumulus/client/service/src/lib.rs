@@ -29,7 +29,10 @@ use cumulus_relay_chain_inprocess_interface::build_inprocess_relay_chain;
 use cumulus_relay_chain_interface::{RelayChainInterface, RelayChainResult};
 use cumulus_relay_chain_minimal_node::build_minimal_relay_chain_node_with_rpc;
 use futures::{channel::mpsc, StreamExt};
-use polkadot_primitives::{CandidateEvent, CollatorPair, OccupiedCoreAssumption};
+use polkadot_primitives::{
+	executor_params::DEFAULT_LOGICAL_STACK_MAX, CandidateEvent, CollatorPair,
+	OccupiedCoreAssumption,
+};
 use prometheus::{Histogram, HistogramOpts, Registry};
 use sc_client_api::{
 	AuxStore, Backend as BackendT, BlockBackend, BlockchainEvents, CallExecutor, ExecutorProvider,
@@ -39,6 +42,7 @@ use sc_consensus::{
 	import_queue::{ImportQueue, ImportQueueService},
 	BlockImport,
 };
+use sc_executor::StackLimits;
 use sc_network::{
 	config::SyncMode, request_responses::IncomingRequest, service::traits::NetworkService,
 	NetworkBackend,
@@ -75,6 +79,33 @@ pub type ParachainHostFunctions = (
 	sp_io::SubstrateHostFunctions,
 	sp_crypto_ec_utils::HostFunctionsRfc163,
 );
+
+/// Bytes of the runtime's stack that block building leaves unused.
+///
+/// See [`block_building_limits`].
+pub const BLOCK_BUILDING_STACK_RESERVE: u32 = 64 * 1024;
+
+/// Number of logical stack values that block building has less than relay chain validators.
+///
+/// See [`block_building_limits`].
+pub const BLOCK_BUILDING_LOGICAL_STACK_REDUCTION: u32 = 16 * 1024;
+
+/// Limits for building parachain blocks.
+///
+/// Relay chain validators execute a parachain block through `validate_block`. It uses more of the
+/// runtime's stack than block building: more functions are on the stack below the extrinsics and
+/// storage accesses run inside the runtime. Block building runs with less stack to cover this
+/// difference, so every block that can be built fits into the stack of the validators:
+///
+/// - It leaves [`BLOCK_BUILDING_STACK_RESERVE`] bytes at the top of the runtime's stack unused.
+/// - Validators limit the stack to [`DEFAULT_LOGICAL_STACK_MAX`] logical values. Block building
+///   limits it to [`BLOCK_BUILDING_LOGICAL_STACK_REDUCTION`] logical values less.
+pub fn block_building_limits() -> StackLimits {
+	StackLimits {
+		stack_reserve: BLOCK_BUILDING_STACK_RESERVE,
+		logical_stack_max: Some(DEFAULT_LOGICAL_STACK_MAX - BLOCK_BUILDING_LOGICAL_STACK_REDUCTION),
+	}
+}
 
 // Given the sporadic nature of the explicit recovery operation and the
 // possibility to retry infinite times this value is more than enough.

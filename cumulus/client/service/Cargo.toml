@@ -20,6 +20,7 @@ prometheus = { workspace = true }
 # Substrate
 sc-client-api = { workspace = true, default-features = true }
 sc-consensus = { workspace = true, default-features = true }
+sc-executor = { workspace = true, default-features = true }
 sc-network = { workspace = true, default-features = true }
 sc-network-bitswap = { workspace = true, default-features = true }
 sc-network-sync = { workspace = true, default-features = true }

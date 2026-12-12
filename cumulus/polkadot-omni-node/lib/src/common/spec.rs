@@ -268,6 +268,7 @@ pub(crate) trait BaseNodeSpec {
 			.with_runtime_cache_size(config.executor.runtime_cache_size)
 			.with_onchain_heap_alloc_strategy(heap_pages)
 			.with_offchain_heap_alloc_strategy(heap_pages)
+			.with_block_building_limits(cumulus_client_service::block_building_limits())
 			.build();
 
 		let (client, backend, keystore_container, task_manager) =

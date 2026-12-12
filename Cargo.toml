@@ -152,6 +152,7 @@ members = [
 	"cumulus/primitives/storage-weight-reclaim",
 	"cumulus/primitives/timestamp",
 	"cumulus/primitives/utility",
+	"cumulus/test/block-building-limits",
 	"cumulus/test/client",
 	"cumulus/test/relay-sproof-builder",
 	"cumulus/test/runtime",
@@ -807,6 +808,7 @@ cumulus-relay-chain-interface = { path = "cumulus/client/relay-chain-interface",
 cumulus-relay-chain-minimal-node = { path = "cumulus/client/relay-chain-minimal-node", default-features = false }
 cumulus-relay-chain-rpc-interface = { path = "cumulus/client/relay-chain-rpc-interface", default-features = false }
 cumulus-relay-chain-streams = { path = "cumulus/client/relay-chain-streams", default-features = false }
+cumulus-test-block-building-limits = { path = "cumulus/test/block-building-limits" }
 cumulus-test-client = { path = "cumulus/test/client" }
 cumulus-test-relay-sproof-builder = { path = "cumulus/test/relay-sproof-builder", default-features = false }
 cumulus-test-runtime = { path = "cumulus/test/runtime" }
@@ -1502,6 +1504,7 @@ walkdir = { version = "2.5.0" }
 wasm-instrument = { version = "0.4", default-features = false }
 wasm-opt = { version = "0.116" }
 wasm-timer = { version = "0.2.5" }
+wasmparser = { version = "0.236.1", default-features = false }
 wasmtime = { version = "36.0.7", default-features = false }
 wat = { version = "1.0.0" }
 westend-emulated-chain = { path = "cumulus/parachains/integration-tests/emulated/chains/relays/westend", default-features = false }
