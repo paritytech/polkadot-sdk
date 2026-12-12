@@ -68,6 +68,7 @@ jobs:
             westend,
             asset-hub-westend,
             bridge-hub-westend,
+            bulletin-westend,
             collectives-westend,
             coretime-westend,
           ]
@@ -78,6 +79,8 @@ jobs:
             uri: "wss://westend-asset-hub-rpc.polkadot.io:443"
           - network: bridge-hub-westend
             uri: "wss://westend-bridge-hub-rpc.polkadot.io:443"
+          - network: bulletin-westend
+            uri: "wss://westend-bulletin-rpc.polkadot.io:443"
           - network: collectives-westend
             uri: "wss://westend-collectives-rpc.polkadot.io:443"
           - network: coretime-westend
@@ -193,6 +196,7 @@ jobs:
             westend,
             asset-hub-westend,
             bridge-hub-westend,
+            bulletin-westend,
             collectives-westend,
             coretime-westend,
           ]
@@ -210,6 +214,11 @@ jobs:
           - network: bridge-hub-westend
             package: bridge-hub-westend-runtime
             wasm: bridge_hub_westend_runtime.compact.compressed.wasm
+            subcommand_extra_args: " --blocktime 24000"
+            command_extra_args: ""
+          - network: bulletin-westend
+            package: bulletin-westend-runtime
+            wasm: bulletin_westend_runtime.compact.compressed.wasm
             subcommand_extra_args: " --blocktime 24000"
             command_extra_args: ""
           - network: collectives-westend

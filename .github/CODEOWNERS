@@ -73,3 +73,6 @@
 /substrate/frame/nomination-pools/ @paritytech/staking-core @paritytech/docs-audit
 /substrate/frame/staking/ @paritytech/staking-core @paritytech/docs-audit
 /substrate/primitives/npos-elections/ @paritytech/staking-core @paritytech/docs-audit
+
+# Bulletin
+/substrate/frame/bulletin/ @paritytech/xcm
