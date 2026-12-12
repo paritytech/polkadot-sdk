@@ -279,7 +279,7 @@ impl sc_transaction_pool_api::TransactionPool for Transactions {
 		&self,
 		_at: Option<Self::Hash>,
 		_invalid_tx_errors: TxInvalidityReportMap<TxHash<Self>>,
-	) -> Vec<Arc<Self::InPoolTransaction>> {
+	) -> Vec<TxHash<Self>> {
 		Default::default()
 	}
 

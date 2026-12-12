@@ -42,7 +42,7 @@ use crate::{
 	graph::{
 		self,
 		base_pool::{TimedTransactionSource, Transaction},
-		BlockHash, ExtrinsicFor, ExtrinsicHash, IsValidator, Options, RawExtrinsicFor,
+		BanReason, BlockHash, ExtrinsicFor, ExtrinsicHash, IsValidator, Options, RawExtrinsicFor,
 	},
 	insert_and_log_throttled, ReadyIteratorFor, ValidateTransactionPriority, LOG_TARGET,
 	LOG_TARGET_STAT,
@@ -371,8 +371,19 @@ where
 						);
 					};
 				},
-				DroppedReason::LimitsEnforced | DroppedReason::Invalid => {
-					view_store.remove_transaction_subtree(tx_hash, |_, _| {});
+				DroppedReason::LimitsEnforced => {
+					view_store.remove_transaction_subtree(
+						tx_hash,
+						BanReason::LimitsEnforced,
+						|_, _| {},
+					);
+				},
+				DroppedReason::Invalid => {
+					view_store.remove_transaction_subtree(
+						tx_hash,
+						BanReason::Validation,
+						|_, _| {},
+					);
 				},
 				DroppedReason::Viewless => {
 					if let Some(tx) = mempool.get_by_hash(tx_hash).await {
@@ -1065,23 +1076,38 @@ where
 		&self,
 		at: Option<<Self::Block as BlockT>::Hash>,
 		invalid_tx_errors: TxInvalidityReportMap<TxHash<Self>>,
-	) -> Vec<Arc<Self::InPoolTransaction>> {
+	) -> Vec<TxHash<Self>> {
 		debug!(target: LOG_TARGET, len = ?invalid_tx_errors.len(), "fatp::report_invalid");
 		log_xt_debug!(data: tuple, target:LOG_TARGET, invalid_tx_errors.iter(), "fatp::report_invalid {:?}");
 		self.metrics
 			.report(|metrics| metrics.reported_invalid_txs.inc_by(invalid_tx_errors.len() as _));
 
-		let removed = self.view_store.report_invalid(at, invalid_tx_errors);
+		let explicitly_removed = invalid_tx_errors
+			.iter()
+			.filter(|(_, error)| at.is_none() && error.is_none())
+			.map(|(hash, _)| *hash)
+			.collect::<Vec<_>>();
 
-		let removed_hashes = removed.iter().map(|tx| tx.hash).collect::<Vec<_>>();
-		self.mempool.remove_transactions(&removed_hashes).await;
+		let mut removed = self
+			.view_store
+			.report_invalid(at, invalid_tx_errors)
+			.into_iter()
+			.map(|tx| tx.hash)
+			.collect::<Vec<_>>();
+
+		let removed_by_views = removed.iter().copied().collect::<HashSet<_>>();
+		let removed_hashes = removed.iter().copied().chain(explicitly_removed).collect::<Vec<_>>();
+		let removed_from_mempool = self.mempool.remove_transactions(&removed_hashes).await;
+		removed.extend(
+			removed_from_mempool.into_iter().filter(|hash| !removed_by_views.contains(hash)),
+		);
 		self.import_notification_sink.clean_notified_items(&removed_hashes);
 		self.view_store
 			.dropped_stream_controller
 			.remove_transactions(removed_hashes.clone());
 
 		self.metrics
-			.report(|metrics| metrics.removed_invalid_txs.inc_by(removed_hashes.len() as _));
+			.report(|metrics| metrics.removed_invalid_txs.inc_by(removed.len() as _));
 
 		removed
 	}
@@ -1393,6 +1419,9 @@ where
 					View::new_from_other(&origin_view, at);
 				if !tree_route.retracted().is_empty() {
 					view.pool.clear_recently_pruned();
+				}
+				if tree_route.retracted().iter().any(|block| block.hash == origin_view.at.hash) {
+					view.pool.clear_validation_bans();
 				}
 				(view, view_dropped_stream, view_aggragated_stream)
 			} else {
@@ -1896,7 +1925,7 @@ where
 							?tx_hash,
 							"Retracted transaction dropped, mempool is full"
 						);
-						view.remove_subtree(&[tx_hash], false, |listener, tx_hash| {
+						view.remove_subtree(&[tx_hash], None, |listener, tx_hash| {
 							listener.limits_enforced(&tx_hash)
 						});
 					}
@@ -2077,10 +2106,13 @@ where
 				.listener
 				.transaction_dropped(DroppedTransaction::new_enforced_by_limts(*worst_hash));
 
-			self.view_store
-				.remove_transaction_subtree(*worst_hash, |listener, removed_tx_hash| {
+			self.view_store.remove_transaction_subtree(
+				*worst_hash,
+				BanReason::LimitsEnforced,
+				|listener, removed_tx_hash| {
 					listener.limits_enforced(&removed_tx_hash);
-				});
+				},
+			);
 		}
 
 		return Ok(insertion_info);

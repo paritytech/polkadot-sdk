@@ -310,12 +310,12 @@ pub trait TransactionPool: Send + Sync {
 	/// The optional `at` parameter provides additional context regarding the block where the error
 	/// occurred.
 	///
-	/// Function returns the transactions actually removed from the pool.
+	/// Function returns the hashes of the transactions actually removed from the pool.
 	async fn report_invalid(
 		&self,
 		at: Option<<Self::Block as BlockT>::Hash>,
 		invalid_tx_errors: TxInvalidityReportMap<TxHash<Self>>,
-	) -> Vec<Arc<Self::InPoolTransaction>>;
+	) -> Vec<TxHash<Self>>;
 
 	// *** logging
 	/// Get futures transaction list.

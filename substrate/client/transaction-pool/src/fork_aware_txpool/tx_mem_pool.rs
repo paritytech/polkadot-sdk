@@ -58,7 +58,7 @@ use tracing::{debug, trace};
 
 use crate::{
 	common::tracing_log_xt::log_xt_trace,
-	graph::{self, base_pool::TimedTransactionSource, ExtrinsicFor, ExtrinsicHash},
+	graph::{self, base_pool::TimedTransactionSource, BanReason, ExtrinsicFor, ExtrinsicHash},
 	ValidateTransactionPriority, LOG_TARGET,
 };
 
@@ -630,12 +630,19 @@ where
 	}
 
 	/// Removes transactions with given hashes from the memory pool.
-	pub(super) async fn remove_transactions(&self, tx_hashes: &[ExtrinsicHash<ChainApi>]) {
+	///
+	/// Returns the hashes of the transactions that were actually removed.
+	pub(super) async fn remove_transactions(
+		&self,
+		tx_hashes: &[ExtrinsicHash<ChainApi>],
+	) -> Vec<ExtrinsicHash<ChainApi>> {
 		log_xt_trace!(target: LOG_TARGET, tx_hashes, "mempool::remove_transaction");
 		let mut transactions = self.transactions.write().await;
-		for tx_hash in tx_hashes {
-			transactions.remove(tx_hash);
-		}
+		tx_hashes
+			.iter()
+			.filter(|tx_hash| transactions.remove(*tx_hash).is_some())
+			.copied()
+			.collect()
 	}
 
 	/// Revalidates a batch of transactions against the provided finalized block.
@@ -759,7 +766,7 @@ where
 		// Include also subtree txs.
 		for (tx, reason) in &invalid_hashes {
 			let txs_in_subtree = view_store
-				.remove_transaction_subtree(*tx, |_, _| {})
+				.remove_transaction_subtree(*tx, BanReason::Validation, |_, _| {})
 				.into_iter()
 				.map(|tx| (tx.hash, InvalidTxReason::Subtree(reason.to_string())));
 			invalid_hashes_subtrees.extend(txs_in_subtree);

@@ -24,7 +24,7 @@ use fatp_common::{
 	finalized_block_event, invalid_hash, new_best_block_event, pool, TestPoolBuilder, LOG_TARGET,
 	SOURCE,
 };
-use futures::{executor::block_on, FutureExt};
+use futures::{executor::block_on, FutureExt, StreamExt};
 use sc_transaction_pool::ChainApi;
 use sc_transaction_pool_api::{
 	error::{Error as TxPoolError, IntoPoolError},
@@ -33,7 +33,7 @@ use sc_transaction_pool_api::{
 use sp_runtime::transaction_validity::{InvalidTransaction, TransactionValidityError};
 use std::pin::Pin;
 use substrate_test_runtime_client::{
-	runtime::{Block, Hash},
+	runtime::{Block, Hash, Header},
 	Sr25519Keyring::*,
 };
 use substrate_test_runtime_transaction_pool::{uxt, TestApi};
@@ -513,7 +513,7 @@ fn fatp_invalid_report_future_dont_remove_from_pool() {
 
 	// future does not cause tx to be removed from the pool
 	assert!(result.len() == 1);
-	assert!(result[0].hash == pool.api().hash_and_length(&xt4).0);
+	assert!(result[0] == pool.api().hash_and_length(&xt4).0);
 	assert_ready_iterator!(header01.hash(), pool, [xt2, xt3]);
 
 	assert_pool_status!(header02.hash(), &pool, 4, 0);
@@ -557,7 +557,7 @@ fn fatp_invalid_tx_is_removed_from_the_pool() {
 	let xt1_report = (pool.api().hash_and_length(&xt1).0, None);
 	let invalid_txs = [xt0_report, xt1_report].into();
 	let result = block_on(pool.report_invalid(Some(header01.hash()), invalid_txs));
-	assert!(result.iter().any(|tx| tx.hash == pool.api().hash_and_length(&xt0).0));
+	assert!(result.contains(&pool.api().hash_and_length(&xt0).0));
 	assert_pool_status!(header01.hash(), &pool, 2, 0);
 	assert_ready_iterator!(header01.hash(), pool, [xt2, xt3]);
 
@@ -600,7 +600,7 @@ fn fatp_invalid_tx_is_removed_from_the_pool_future_subtree_stays() {
 	);
 	let invalid_txs = [xt0_report].into();
 	let result = block_on(pool.report_invalid(Some(header01.hash()), invalid_txs));
-	assert_eq!(result[0].hash, pool.api().hash_and_length(&xt0).0);
+	assert_eq!(result[0], pool.api().hash_and_length(&xt0).0);
 	assert_pool_status!(header01.hash(), &pool, 0, 0);
 	assert_ready_iterator!(header01.hash(), pool, []);
 
@@ -658,7 +658,7 @@ fn fatp_invalid_tx_is_removed_from_the_pool2() {
 	let xt1_report = (pool.api().hash_and_length(&xt1).0, None);
 	let invalid_txs = [xt0_report, xt1_report].into();
 	let result = block_on(pool.report_invalid(Some(header01.hash()), invalid_txs));
-	assert!(result.iter().any(|tx| tx.hash == pool.api().hash_and_length(&xt0).0));
+	assert!(result.contains(&pool.api().hash_and_length(&xt0).0));
 	assert_ready_iterator!(header01.hash(), pool, [xt2, xt3]);
 	assert_pool_status!(header02a.hash(), &pool, 2, 0);
 	assert_ready_iterator!(header02a.hash(), pool, [xt2, xt3]);
@@ -816,4 +816,269 @@ fn fatp_viewless_tx_dropped_if_invalid_at_finalized() {
 
 	// The user should have received the Invalid event.
 	assert_watcher_stream!(watcher, [TransactionStatus::Ready, TransactionStatus::Invalid]);
+}
+
+/// An explicit removal (`author_removeExtrinsic`) must take the transaction out of the mempool
+/// even when no view holds it, otherwise the removal request has no effect.
+#[test]
+fn fatp_explicit_removal_removes_viewless_tx_from_mempool() {
+	sp_tracing::try_init_simple();
+
+	let (pool, _api, _last_finalized, xt, _watcher, _executor) = setup_viewless_banned_tx();
+
+	let explicit_removal = [(pool.api().hash_and_length(&xt).0, None)].into();
+	block_on(pool.report_invalid(None, explicit_removal));
+
+	assert_eq!(block_on(pool.mempool_len()), (0, 0));
+}
+
+/// The operator who requested an explicit removal must be told what was removed, also when the
+/// transaction was only in the mempool.
+#[test]
+fn fatp_explicit_removal_reports_removed_viewless_tx() {
+	sp_tracing::try_init_simple();
+
+	let (pool, _api, _last_finalized, xt, _watcher, _executor) = setup_viewless_banned_tx();
+
+	let xt_hash = pool.api().hash_and_length(&xt).0;
+	let removed = block_on(pool.report_invalid(None, [(xt_hash, None)].into()));
+
+	assert_eq!(removed, vec![xt_hash]);
+}
+
+/// An explicit removal of a transaction the pool never held removes nothing, so it must not be
+/// reported as removed.
+#[test]
+fn fatp_explicit_removal_of_unknown_tx_reports_nothing() {
+	sp_tracing::try_init_simple();
+
+	let (pool, _api, _last_finalized, _xt, _watcher, _executor) = setup_viewless_banned_tx();
+
+	let unknown_hash = pool.api().hash_and_length(&uxt(Bob, 0)).0;
+	let removed = block_on(pool.report_invalid(None, [(unknown_hash, None)].into()));
+
+	assert!(removed.is_empty());
+	assert_eq!(block_on(pool.mempool_len()), (0, 1));
+}
+
+/// A transaction removed from both a view and the mempool is one removal, so it must be reported
+/// once.
+#[test]
+fn fatp_explicit_removal_reports_tx_in_view_once() {
+	sp_tracing::try_init_simple();
+
+	let (pool, api, _) = pool();
+
+	let header01 = api.push_block(1, vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, None, header01.hash())));
+
+	let xt = uxt(Alice, 200);
+	block_on(pool.submit_one(header01.hash(), SOURCE, xt.clone())).unwrap();
+	assert_pool_status!(header01.hash(), &pool, 1, 0);
+
+	let xt_hash = pool.api().hash_and_length(&xt).0;
+	let removed = block_on(pool.report_invalid(None, [(xt_hash, None)].into()));
+
+	assert_eq!(removed, vec![xt_hash]);
+}
+
+/// An explicitly removed viewless transaction must not come back once the mempool revalidation
+/// finds it valid at the finalized block: a removal request is final, regardless of which fork
+/// the transaction was valid on.
+#[test]
+fn fatp_explicit_removal_of_viewless_tx_survives_mempool_revalidation() {
+	sp_tracing::try_init_simple();
+
+	let (pool, api, last_finalized, xt, _watcher, _executor) = setup_viewless_banned_tx();
+
+	let explicit_removal = [(pool.api().hash_and_length(&xt).0, None)].into();
+	block_on(pool.report_invalid(None, explicit_removal));
+
+	let mut prev = last_finalized;
+	for n in 4..=14 {
+		let header = api.push_block(n, vec![], true);
+		block_on(pool.maintain(new_best_block_event(&pool, Some(prev), header.hash())));
+		prev = header.hash();
+	}
+	block_on(pool.maintain(finalized_block_event(&pool, last_finalized, prev)));
+
+	let header15 = api.push_block(15, vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(prev), header15.hash())));
+
+	assert_pool_status!(header15.hash(), &pool, 0, 0);
+}
+
+/// An explicit removal is an operator decision, not a verdict about one fork's state. A reorg
+/// lifts the retracted fork's bans, but must not let the removed transaction back in.
+#[test]
+fn fatp_explicit_removal_ban_survives_resend_and_reorg() {
+	sp_tracing::try_init_simple();
+
+	let (pool, api, _) = pool();
+
+	let header01 = api.push_block(1, vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, None, header01.hash())));
+
+	let xt = uxt(Alice, 200);
+	block_on(pool.submit_one(header01.hash(), SOURCE, xt.clone())).unwrap();
+
+	let header02a = api.push_block_with_parent(header01.hash(), vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header01.hash()), header02a.hash())));
+	assert_pool_status!(header02a.hash(), &pool, 1, 0);
+
+	let explicit_removal = [(pool.api().hash_and_length(&xt).0, None)].into();
+	block_on(pool.report_invalid(None, explicit_removal));
+
+	let resend = block_on(pool.submit_one(header02a.hash(), SOURCE, xt.clone()));
+	assert!(matches!(resend.unwrap_err().0, TxPoolError::TemporarilyBanned));
+
+	// Builds one more view on fork A, so the reorg below clones a view whose ban came from the
+	// view itself rather than from the pending removal note.
+	let header03a = api.push_block_with_parent(header02a.hash(), vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header02a.hash()), header03a.hash())));
+
+	let header02b = api.push_block_with_parent(header01.hash(), vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header03a.hash()), header02b.hash())));
+
+	let resend = block_on(pool.submit_one(header02b.hash(), SOURCE, xt));
+	assert!(matches!(resend.unwrap_err().0, TxPoolError::TemporarilyBanned));
+	assert_pool_status!(header02b.hash(), &pool, 0, 0);
+}
+
+/// An explicit removal applies to the whole pool. A fork whose view never saw the transaction
+/// must reject a resend too, otherwise the removed transaction comes back through that fork.
+#[test]
+fn fatp_explicit_removal_bans_tx_on_forks_that_never_saw_it() {
+	sp_tracing::try_init_simple();
+
+	let (pool, api, _) = pool();
+
+	let header01 = api.push_block(1, vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, None, header01.hash())));
+
+	let header02c = api.push_block_with_parent(header01.hash(), vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header01.hash()), header02c.hash())));
+
+	let xt = uxt(Alice, 200);
+	let header02a = api.push_block_with_parent(header01.hash(), vec![xt.clone()], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header02c.hash()), header02a.hash())));
+
+	// Retracting 2a resubmits its transactions to the 2b view only.
+	let header02b = api.push_block_with_parent(header01.hash(), vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header02a.hash()), header02b.hash())));
+	assert_pool_status!(header02b.hash(), &pool, 1, 0);
+	assert_pool_status!(header02c.hash(), &pool, 0, 0);
+
+	let explicit_removal = [(pool.api().hash_and_length(&xt).0, None)].into();
+	block_on(pool.report_invalid(None, explicit_removal));
+
+	let resend = block_on(pool.submit_one(header02c.hash(), SOURCE, xt));
+	assert!(matches!(resend.unwrap_err().0, TxPoolError::TemporarilyBanned));
+	assert_pool_status!(header02c.hash(), &pool, 0, 0);
+}
+
+/// Helper: creates a scenario where a tx is banned on one fork only.
+///
+/// Pattern:
+/// 1. Create view at block 1. Submit tx — Ready.
+/// 2. Block 2a. Tx is Ready.
+/// 3. Mark tx invalid (`add_invalid`).
+/// 4. Blocks 3a and 4a. View revalidation finds tx invalid → removed from the view and banned in
+///    the rotator, the 4a view is cloned with the ban.
+///
+/// Returns (pool, api, header01_hash, header04a, xt, watcher, executor) with the tx in mempool,
+/// banned in the 4a view, still marked invalid and with only the `Ready` event emitted.
+fn setup_tx_banned_on_fork_a() -> (
+	sc_transaction_pool::ForkAwareTxPool<TestApi, Block>,
+	std::sync::Arc<TestApi>,
+	Hash,
+	Header,
+	substrate_test_runtime_client::runtime::Extrinsic,
+	Pin<Box<dyn futures::Stream<Item = TransactionStatus<Hash, Hash>> + Send>>,
+	futures::executor::ThreadPool,
+) {
+	let (pool, api, executor) = pool();
+
+	let header01 = api.push_block(1, vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, None, header01.hash())));
+
+	let xt = uxt(Alice, 200);
+	let mut watcher = block_on(pool.submit_and_watch(invalid_hash(), SOURCE, xt.clone())).unwrap();
+
+	let header02a = api.push_block_with_parent(header01.hash(), vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header01.hash()), header02a.hash())));
+	assert_pool_status!(header02a.hash(), &pool, 1, 0);
+
+	api.add_invalid(&xt);
+	let header03a = api.push_block_with_parent(header02a.hash(), vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header02a.hash()), header03a.hash())));
+	let header04a = api.push_block_with_parent(header03a.hash(), vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header03a.hash()), header04a.hash())));
+	assert_pool_status!(header04a.hash(), &pool, 0, 0);
+	assert_eq!(block_on(pool.mempool_len()), (0, 1));
+	assert_eq!(block_on(watcher.next()), Some(TransactionStatus::Ready));
+
+	(pool, api, header01.hash(), header04a, xt, watcher, executor)
+}
+
+/// A ban is a verdict about the state of one fork. After a reorg the new view is cloned from
+/// the retracted fork's tip, so it must not keep that fork's bans: the transaction may be valid
+/// on the new fork and should be included without waiting for the ban to expire.
+#[test]
+fn fatp_reorg_lifts_ban_set_on_retracted_fork() {
+	sp_tracing::try_init_simple();
+
+	let (pool, api, header01, header04a, xt, _watcher, _executor) = setup_tx_banned_on_fork_a();
+
+	api.remove_invalid(&xt);
+	let header02b = api.push_block_with_parent(header01, vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header04a.hash()), header02b.hash())));
+
+	assert_pool_status!(header02b.hash(), &pool, 1, 0);
+	assert_ready_iterator!(header02b.hash(), pool, [xt]);
+}
+
+/// Lifting the retracted fork's bans only means the transaction gets checked against the new
+/// fork. If it is invalid there too, it must be validated, kept out of the view and banned again,
+/// but stay in the mempool without an `Invalid` event: other forks may still accept it.
+#[test]
+fn fatp_reorg_revalidates_tx_banned_on_retracted_fork() {
+	sp_tracing::try_init_simple();
+
+	let (pool, api, header01, header04a, _, mut watcher, _executor) = setup_tx_banned_on_fork_a();
+
+	let validations_before_reorg = api.validation_requests().len();
+	let header02b = api.push_block_with_parent(header01, vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header04a.hash()), header02b.hash())));
+
+	assert_eq!(api.validation_requests().len(), validations_before_reorg + 1);
+	assert_pool_status!(header02b.hash(), &pool, 0, 0);
+	assert_eq!(block_on(pool.mempool_len()), (0, 1));
+
+	// Watcher events are delivered by a background task.
+	std::thread::sleep(std::time::Duration::from_millis(50));
+	assert!(watcher.next().now_or_never().is_none());
+}
+
+/// When the best block bounces back to a fork (4a -> 4b -> 5a), the 5a view is cloned from its
+/// own parent 4a, even though the tree route retracts 4b. The bans of 4a were computed on the
+/// same fork and must be kept, otherwise every fork switch would re-validate all banned
+/// transactions.
+#[test]
+fn fatp_reorg_keeps_ban_set_on_ancestor_fork() {
+	sp_tracing::try_init_simple();
+
+	let (pool, api, _, header04a, _, _watcher, _executor) = setup_tx_banned_on_fork_a();
+
+	let header04b = api.push_block_with_parent(header04a.parent_hash, vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header04a.hash()), header04b.hash())));
+	assert_pool_status!(header04b.hash(), &pool, 0, 0);
+
+	let validations_before_reorg = api.validation_requests().len();
+	let header05a = api.push_block_with_parent(header04a.hash(), vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header04b.hash()), header05a.hash())));
+
+	assert_eq!(api.validation_requests().len(), validations_before_reorg);
+	assert_pool_status!(header05a.hash(), &pool, 0, 0);
+	assert_eq!(block_on(pool.mempool_len()), (0, 1));
 }

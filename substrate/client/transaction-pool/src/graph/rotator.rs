@@ -39,7 +39,8 @@ const DEFAULT_BAN_TIME_SECS: u64 = 30 * 60;
 /// Reason why a transaction was banned by the pool rotator.
 ///
 /// The ban reason determines whether a ban can be automatically lifted by mempool revalidation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Reasons are ordered by strength: re-banning never replaces a reason with a weaker one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BanReason {
 	/// Transaction was banned because it failed runtime validation (e.g., `InvalidTransaction`).
 	///
@@ -51,6 +52,11 @@ pub enum BanReason {
 	///
 	/// These bans are never automatically lifted — the pool made a deliberate capacity decision.
 	LimitsEnforced,
+	/// Transaction was explicitly removed, e.g. by the `author_removeExtrinsic` RPC call.
+	///
+	/// These bans are never automatically lifted — the removal was requested from outside the
+	/// pool.
+	Removed,
 }
 
 /// Pool rotator is responsible to only keep fresh extrinsics in the pool.
@@ -107,6 +113,7 @@ impl<Hash: hash::Hash + Eq + Clone> PoolRotator<Hash> {
 		let mut banned = self.banned_until.write();
 
 		for hash in hashes {
+			let reason = banned.get(&hash).map_or(reason, |(_, existing)| reason.max(*existing));
 			banned.insert(hash, (*now + self.ban_time, reason));
 		}
 
@@ -121,8 +128,8 @@ impl<Hash: hash::Hash + Eq + Clone> PoolRotator<Hash> {
 
 	/// Removes the ban for a transaction, but only if it was banned for [`BanReason::Validation`].
 	///
-	/// Bans with [`BanReason::LimitsEnforced`] are not affected — they represent deliberate
-	/// capacity decisions that should not be automatically overridden.
+	/// Bans with other reasons are not affected — they represent deliberate decisions that should
+	/// not be automatically overridden.
 	///
 	/// Returns `true` if the ban was removed.
 	pub fn unban_if_validation(&self, hash: &Hash) -> bool {
@@ -134,6 +141,13 @@ impl<Hash: hash::Hash + Eq + Clone> PoolRotator<Hash> {
 			}
 		}
 		false
+	}
+
+	/// Removes all bans with [`BanReason::Validation`], keeping bans with other reasons.
+	pub fn clear_validation_bans(&self) {
+		self.banned_until
+			.write()
+			.retain(|_, (_, reason)| *reason != BanReason::Validation);
 	}
 
 	/// Bans extrinsic if it's stale.
@@ -292,6 +306,94 @@ mod tests {
 
 		assert!(!rotator.unban_if_validation(&hash));
 		assert!(rotator.is_banned(&hash));
+	}
+
+	#[test]
+	fn clear_validation_bans_keeps_limits_enforced_bans() {
+		let rotator = rotator();
+		let now = Instant::now();
+		rotator.ban(&now, [1u64, 2u64], BanReason::Validation);
+		rotator.ban(&now, iter::once(3u64), BanReason::LimitsEnforced);
+
+		rotator.clear_validation_bans();
+
+		assert!(!rotator.is_banned(&1u64));
+		assert!(!rotator.is_banned(&2u64));
+		assert!(rotator.is_banned(&3u64));
+	}
+
+	#[test]
+	fn validation_ban_does_not_downgrade_limits_enforced_ban_on_clear() {
+		let rotator = rotator();
+		let now = Instant::now();
+		rotator.ban(&now, iter::once(1u64), BanReason::LimitsEnforced);
+		rotator.ban(&now, iter::once(1u64), BanReason::Validation);
+
+		rotator.clear_validation_bans();
+
+		assert!(rotator.is_banned(&1u64));
+	}
+
+	#[test]
+	fn validation_ban_does_not_downgrade_limits_enforced_ban_on_unban() {
+		let rotator = rotator();
+		let now = Instant::now();
+		rotator.ban(&now, iter::once(1u64), BanReason::LimitsEnforced);
+		rotator.ban(&now, iter::once(1u64), BanReason::Validation);
+
+		assert!(!rotator.unban_if_validation(&1u64));
+		assert!(rotator.is_banned(&1u64));
+	}
+
+	#[test]
+	fn limits_enforced_ban_upgrades_validation_ban() {
+		let rotator = rotator();
+		let now = Instant::now();
+		rotator.ban(&now, iter::once(1u64), BanReason::Validation);
+		rotator.ban(&now, iter::once(1u64), BanReason::LimitsEnforced);
+
+		rotator.clear_validation_bans();
+
+		assert!(rotator.is_banned(&1u64));
+	}
+
+	#[test]
+	fn reban_refreshes_expiry_of_limits_enforced_ban() {
+		let rotator = rotator();
+		let now = Instant::now();
+		rotator.ban(&now, iter::once(1u64), BanReason::LimitsEnforced);
+		let later = now + rotator.ban_time;
+		rotator.ban(&later, iter::once(1u64), BanReason::Validation);
+
+		rotator.clear_timeouts(&(now + rotator.ban_time + rotator.ban_time / 2));
+
+		assert!(rotator.is_banned(&1u64));
+	}
+
+	/// An explicit removal must not be undone by the viewless unban or the reorg clear.
+	#[test]
+	fn removed_ban_survives_unban_and_clear() {
+		let rotator = rotator();
+		rotator.ban(&Instant::now(), iter::once(1u64), BanReason::Removed);
+
+		assert!(!rotator.unban_if_validation(&1u64));
+		rotator.clear_validation_bans();
+
+		assert!(rotator.is_banned(&1u64));
+	}
+
+	/// A later ban with a weaker reason must not make an explicit removal liftable.
+	#[test]
+	fn removed_ban_is_not_downgraded_by_weaker_reasons() {
+		let rotator = rotator();
+		let now = Instant::now();
+		rotator.ban(&now, iter::once(1u64), BanReason::Removed);
+		rotator.ban(&now, iter::once(1u64), BanReason::LimitsEnforced);
+		rotator.ban(&now, iter::once(1u64), BanReason::Validation);
+
+		rotator.clear_validation_bans();
+
+		assert!(rotator.is_banned(&1u64));
 	}
 
 	#[test]

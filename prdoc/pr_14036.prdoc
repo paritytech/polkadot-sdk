@@ -1,0 +1,20 @@
+title: 'fatxpool: clear validation bans when cloning a view across a reorg'
+doc:
+- audience: Node Dev
+  description: |-
+    A view cloned from the retracted fork's tip no longer inherits its `Validation` bans, so a
+    transaction banned on that fork is checked again against the new fork.
+    A transaction removed with `author_removeExtrinsic` is now taken out of the mempool even when
+    no view holds it, and is banned in every view with a ban that neither a reorg nor mempool
+    revalidation lifts.
+    `TransactionPool::report_invalid` now returns the hashes of the removed transactions instead of
+    pool records, and includes a transaction that was removed only from the mempool.
+crates:
+- name: sc-transaction-pool
+  bump: major
+- name: sc-transaction-pool-api
+  bump: major
+- name: sc-rpc
+  bump: patch
+- name: sc-rpc-spec-v2
+  bump: patch
