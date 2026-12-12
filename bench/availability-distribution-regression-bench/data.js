@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797040671931,
+  "lastUpdate": 1797046709411,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "48632512+s0me0ne-unkn0wn@users.noreply.github.com",
-            "name": "s0me0ne-unkn0wn",
-            "username": "s0me0ne-unkn0wn"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "601bb0c22905a875c11ea76f7dd1e5fcb15fe195",
-          "message": "Fix for `rust-lld` regression (#12440)\n\nThis adapts code to a `rust-lld` regression observed since 1.96.0,\nrequiring the explicit specification of a Wasm module name from which\nexternal functions are imported.",
-          "timestamp": "2026-06-23T16:42:06Z",
-          "tree_id": "23f6fb9173c48d915a926061427331528ccebe9d",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/601bb0c22905a875c11ea76f7dd1e5fcb15fe195"
-        },
-        "date": 1782240448239,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.023691126586666663,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010406083393333316,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007454654993333335,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.1438540545133334,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-store",
             "value": 0.14237162792666663,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "git@kchr.de",
+            "name": "Bastian Köcher",
+            "username": "bkchr"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "309288686ee904a60602f8cf3385880e8b5c4866",
+          "message": "message-queue: Not only run integrity tests when `test` feature is enabled (#14289)\n\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-11T23:09:25Z",
+          "tree_id": "ad3cc7dd99f1e417c5a65b2b43bb239307607899",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/309288686ee904a60602f8cf3385880e8b5c4866"
+        },
+        "date": 1797046671256,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007441242293333333,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.023107883346666663,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14392027262666673,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.00969360375333334,
             "unit": "seconds"
           }
         ]
