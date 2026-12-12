@@ -12,3 +12,5 @@ crates:
   bump: patch
 - name: people-westend-runtime
   bump: patch
+- name: bulletin-westend-runtime
+  bump: patch
