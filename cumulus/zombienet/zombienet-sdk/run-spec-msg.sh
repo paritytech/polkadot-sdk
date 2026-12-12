@@ -20,7 +20,7 @@ cargo build --release -p polkadot --bin polkadot --bin polkadot-prepare-worker \
 export PATH=$PWD/target/release:$PATH ZOMBIE_PROVIDER=native RUST_LOG=${RUST_LOG:-info}
 
 TEST=(cargo test -q --release -p cumulus-zombienet-sdk-tests --features zombie-ci --test tests)
-list() { "${TEST[@]}" -- --list "$@" 2>/dev/null | sed -n 's/^\(.*::spec_msg::\(discovery::\)\{0,1\}spec_msg_[a-z0-9_]*\): test$/\1/p'; }
+list() { "${TEST[@]}" -- --list "$@" 2>/dev/null | sed -n 's/^\(.*::spec_msg::\(discovery::\|asset_hub::\)\{0,1\}spec_msg_[a-z0-9_]*\): test$/\1/p'; }
 all=$(list) || exit 1
 [ -n "$all" ] || { echo "no spec-msg tests found"; exit 1; }
 

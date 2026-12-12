@@ -2964,16 +2964,23 @@ async fn submit_open(
 
 /// The sender's `open_channel` for the XCM lane `lane` to `to`.
 fn open_call(to: u32, lane: u16) -> Value {
+	open_tx(to, lane).into_value()
+}
+
+fn open_tx(to: u32, lane: u16) -> subxt::tx::DynamicPayload {
 	tx(
 		"SpecMessaging",
 		"open_channel",
 		vec![Value::u128(to.into()), Value::u128(0), Value::u128(lane.into())],
 	)
-	.into_value()
 }
 
 /// The receiver's `accept_open_channel` for the XCM lane `lane` from `from`, at `MAX_LEAF`.
 fn accept_call(from: u32, lane: u16) -> Value {
+	accept_tx(from, lane).into_value()
+}
+
+fn accept_tx(from: u32, lane: u16) -> subxt::tx::DynamicPayload {
 	tx(
 		"SpecMessaging",
 		"accept_open_channel",
@@ -2984,7 +2991,6 @@ fn accept_call(from: u32, lane: u16) -> Value {
 			Value::u128(MAX_LEAF as u128),
 		],
 	)
-	.into_value()
 }
 
 /// Wait until the outbound channel carries sends.
@@ -3428,6 +3434,9 @@ enum NetworkMode {
 	/// The sender chain also has [`HIDDEN_NODE`], a full node that publishes no provider record on
 	/// the relay chain DHT (`--no-dht-bootnode`): only the sender's own DHT knows it.
 	HiddenSenderNode,
+	/// Asset Hub Westend takes the receiver's place, on a Westend relay chain whatever
+	/// `SPEC_MSG_RELAY` says.
+	AssetHub,
 }
 
 /// A full node of the sender chain the relay chain DHT does not name, in
@@ -3439,10 +3448,11 @@ const HIDDEN_RPC_PORT: u16 = 30_513;
 /// No node is told any peer: each finds the other chains' nodes through the relay chain DHT.
 async fn spawn_network(mode: NetworkMode) -> Result<Network<LocalFileSystem>, anyhow::Error> {
 	let images = zombienet_sdk::environment::get_images_from_env();
-	let relay = relay();
+	let receiver = if mode == NetworkMode::AssetHub { asset_hub::ASSET_HUB } else { RECEIVER };
+	let relay = if mode == NetworkMode::AssetHub { "westend" } else { relay() };
 	let mut nodes = vec![
 		(SENDER, SENDER_COLLATOR, SENDER_P2P_PORT, SENDER_RPC_PORT),
-		(RECEIVER, RECEIVER_COLLATOR, RECEIVER_P2P_PORT, RECEIVER_RPC_PORT),
+		(receiver, RECEIVER_COLLATOR, RECEIVER_P2P_PORT, RECEIVER_RPC_PORT),
 	];
 	if mode == NetworkMode::ThreeParachains {
 		nodes.push((THIRD, "eve", 30_502, 30_513));
@@ -3532,15 +3542,26 @@ async fn spawn_network(mode: NetworkMode) -> Result<Network<LocalFileSystem>, an
 			];
 			args
 		});
+		let chain = if id == asset_hub::ASSET_HUB {
+			"asset-hub-westend-local".to_string()
+		} else {
+			format!("penpal-{relay}-{id}")
+		};
 		network = network.with_parachain(|p| {
 			let p = p
 				.with_id(id)
 				.with_default_command("polkadot-parachain")
 				.with_default_image(images.cumulus.as_str())
-				.with_chain(format!("penpal-{relay}-{id}").as_str())
+				.with_chain(chain.as_str())
 				// Separate protocol IDs prevent cross-chain block announcements and genesis bans.
 				.with_raw_spec_override(serde_json::json!({ "protocolId": format!("penpal-{id}") }))
 				.with_default_args(args);
+			let p = match mode {
+				NetworkMode::AssetHub if id == SENDER => {
+					p.with_genesis_overrides(asset_hub::penpal_wnd_pool())
+				},
+				_ => p,
+			};
 			let p = p.with_collator(|n| n.with_name(name).with_p2p_port(p2p).with_rpc_port(rpc));
 			match hidden {
 				Some(args) => p.with_collator(|n| {
@@ -3571,9 +3592,12 @@ async fn spawn_network(mode: NetworkMode) -> Result<Network<LocalFileSystem>, an
 	let relay = network.get_node("alice")?.wait_client().await?;
 	// Each registered parachain already has a dedicated core after the two extra genesis cores.
 	assign_cores(&relay, SENDER, vec![0]).await?;
-	assign_cores(&relay, RECEIVER, vec![1]).await?;
+	assign_cores(&relay, receiver, vec![1]).await?;
 	Ok(network)
 }
 
 #[path = "spec_msg_discovery.rs"]
 mod discovery;
+
+#[path = "spec_msg_asset_hub.rs"]
+mod asset_hub;
