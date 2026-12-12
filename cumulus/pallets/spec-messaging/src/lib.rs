@@ -1555,8 +1555,9 @@ impl<T: Config> Pallet<T> {
 	}
 
 	fn sent_count(stream: StreamId) -> u64 {
+		// Before roll-over, reading the payload count would prove the entire previous batch.
 		OutboundFrontier::<T>::get(stream).leaf_count() +
-			OutboundMessages::<T>::decode_len(stream).unwrap_or(0) as u64
+			OutboundLeafHashes::<T>::decode_len(stream).unwrap_or(0) as u64
 	}
 
 	fn admit_register_read(

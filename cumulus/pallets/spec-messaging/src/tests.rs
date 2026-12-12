@@ -146,6 +146,27 @@ fn lowering_the_send_cap_preserves_the_committed_frontier() {
 }
 
 #[test]
+fn early_credit_check_proof_is_independent_of_payload_size() {
+	let proof_size = |len| {
+		let mut ext = new_test_ext();
+		let channel = out_channel();
+		ext.execute_with(|| {
+			opened(channel, MaxEncodedLeafSize::get());
+			for _ in 0..MaxInFlight::get() {
+				assert_ok!(SpecMessaging::send(channel, vec![0; len]));
+			}
+			SpecMessaging::on_finalize(1);
+		});
+		ext.commit_all().expect("commit the previous block");
+		ext.execute_with(|| System::initialize(&2, &Default::default(), &Default::default()));
+		let (result, proof) = ext.execute_and_prove(|| SpecMessaging::can_send(channel, 1));
+		assert_err!(result, Error::<Test>::NoCredit);
+		proof.iter_nodes().map(Vec::len).sum::<usize>()
+	};
+	assert_eq!(proof_size(64), proof_size(900));
+}
+
+#[test]
 fn a_send_before_on_initialize_belongs_to_its_own_block() {
 	new_test_ext().execute_with(|| {
 		let s = stream(0);
