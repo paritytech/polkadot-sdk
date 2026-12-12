@@ -52,6 +52,22 @@ pub fn env_or_default(var: &str, default: &str) -> String {
 	std::env::var(var).unwrap_or_else(|_| default.to_string())
 }
 
+/// Returns the `babe` genesis patch that leaves only secondary slots.
+///
+/// A zero primary probability gives each relay chain slot exactly one author, so BABE creates
+/// no forks. A slot stays empty if its author is offline.
+///
+/// TODO: Remove this when collators advertise to all scheduling parents:
+/// https://github.com/paritytech/polkadot-sdk/issues/13199
+pub fn babe_secondary_slots_only() -> serde_json::Value {
+	serde_json::json!({
+		"epochConfig": {
+			"c": [0, 1],
+			"allowed_slots": "PrimaryAndSecondaryVRFSlots"
+		}
+	})
+}
+
 /// Appends `--experimental-collator-protocol=false` to the command line arguments list if the
 /// `LEGACY_COLLATOR_PROTOCOL` env variable is set. The experimental collator protocol is enabled by
 /// default, so this switches the validators to the legacy implementation.
