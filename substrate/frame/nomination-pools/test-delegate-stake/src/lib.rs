@@ -31,7 +31,7 @@ use frame_support::{
 use mock::*;
 use pallet_nomination_pools::{
 	BondExtra, BondedPools, CommissionChangeRate, ConfigOp, DefensiveError, Error as PoolsError,
-	Event as PoolsEvent, LastPoolId, PoolMember, PoolMembers, PoolState,
+	Event as PoolsEvent, LastPoolId, PoolMember, PoolMembers, PoolState, WeightInfo,
 };
 use pallet_staking_async::{
 	AreNominatorsSlashable, Error as StakingError, Event as StakingEvent, Payee, RewardDestination,
@@ -1071,11 +1071,18 @@ fn destroying_pool_members_and_depositor_leave_after_stash_killed() {
 
 		// WHEN anyone destroys the pool and member 20 withdraws again.
 		assert_ok!(Pools::set_state(RuntimeOrigin::signed(99), 1, PoolState::Destroying));
-		assert_ok!(Pools::withdraw_unbonded(RuntimeOrigin::signed(20), 20, 0));
+		let post_info = Pools::withdraw_unbonded(RuntimeOrigin::signed(20), 20, 0).unwrap();
 
-		// THEN all chunks are withdrawn from staking, the pool stash is killed and member 20
-		// gets its 20 back.
+		// THEN all chunks are withdrawn from staking, the pool stash is killed, the call is charged
+		// for removing it and member 20 gets its 20 back.
 		assert!(!pallet_staking_async::Ledger::<Runtime>::contains_key(POOL1_BONDED));
+		assert_eq!(
+			post_info.actual_weight,
+			Some(
+				<() as WeightInfo>::withdraw_unbonded_kill(0) +
+					<() as WeightInfo>::apply_slash_fail()
+			)
+		);
 		assert_eq!(Balances::total_balance_on_hold(&20), 0);
 		assert_eq!(Balances::free_balance(20), 100);
 

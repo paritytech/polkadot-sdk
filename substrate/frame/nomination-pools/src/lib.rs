@@ -2476,6 +2476,12 @@ pub mod pallet {
 				Error::<T>::Defensive(DefensiveError::BondedStashKilledPrematurely)
 			);
 
+			let withdraw_weight = if stash_killed {
+				T::WeightInfo::withdraw_unbonded_kill(num_slashing_spans)
+			} else {
+				T::WeightInfo::withdraw_unbonded_update(num_slashing_spans)
+			};
+
 			if stash_killed {
 				// Maybe an extra consumer left on the pool account, if so, remove it.
 				if frame_system::Pallet::<T>::consumers(&pool_account) == 1 {
@@ -2572,13 +2578,13 @@ pub mod pallet {
 				} else {
 					bonded_pool.dec_members().put();
 					SubPoolsStorage::<T>::insert(member.pool_id, sub_pools);
-					T::WeightInfo::withdraw_unbonded_update(num_slashing_spans)
+					withdraw_weight
 				}
 			} else {
 				// we certainly don't need to delete any pools, because no one is being removed.
 				SubPoolsStorage::<T>::insert(member.pool_id, sub_pools);
 				PoolMembers::<T>::insert(&member_account, member);
-				T::WeightInfo::withdraw_unbonded_update(num_slashing_spans)
+				withdraw_weight
 			};
 
 			Ok(Some(post_info_weight.saturating_add(slash_weight)).into())
