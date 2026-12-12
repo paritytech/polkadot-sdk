@@ -388,6 +388,63 @@ fn a_seeded_archive_serves_each_stream_from_its_leaf_count() {
 }
 
 #[test]
+fn replacing_a_checkpoint_removes_unreachable_rows() -> Result<(), ArchiveError> {
+	let stream = channel(1);
+	// The sixth leaf replaces one peak and shares the other with the old checkpoint.
+	let leaves = payloads(1, 7);
+	let frontier = frontier_at(&leaves, 6);
+	let root = Model::default().send(&[(stream, leaves[..6].to_vec())]);
+	let seed = |archive: &mut TestArchive, up_to| {
+		let marks = [(stream, up_to)].into();
+		archive.seed(3, 2, 3, 0, vec![(stream, frontier.clone())], Some(root), Some(&marks))?;
+		archive.retain(3, Some(&marks), 0)
+	};
+
+	let fresh = Arc::new(MemoryStore::default());
+	let mut reference = TestArchive::open(fresh.clone());
+	seed(&mut reference, 6)?;
+	reference.backfill_done(&stream)?;
+	for up_to in [0, 1, 6] {
+		let store = Arc::new(MemoryStore::default());
+		let mut archive = TestArchive::open(store.clone());
+		let mut model = Model::default();
+		import(&mut archive, &mut model, 1, vec![(stream, leaves[..5].to_vec())]);
+		archive.retain(1, Some(&[(stream, 0)].into()), 0)?;
+		seed(&mut archive, up_to)?;
+		let mut archive = TestArchive::open(store.clone());
+		if up_to == 0 {
+			let held =
+				|i: usize| store.keys().iter().any(|k| store.get(k).as_ref() == Some(&leaves[i]));
+			archive.retain(3, Some(&[(stream, 1)].into()), 0)?;
+			assert!((0..5).all(|i| !held(i)));
+			archive.backfill(stream, 1, &frontier_at(&leaves, 1), &leaves[1..6])?;
+			assert_eq!(
+				served(&archive, &messages(stream, 1, root, u32::MAX)),
+				Ok(leaves[1..6].to_vec())
+			);
+			archive.retain(3, Some(&[(stream, 6)].into()), 0)?;
+		} else if up_to == 1 {
+			// The lane retires before backfill completes.
+			archive.retain(3, Some(&BTreeMap::new()), 0)?;
+		} else {
+			archive.backfill_done(&stream)?;
+		}
+		assert_eq!(store.keys(), fresh.keys(), "initial watermark {up_to}");
+		assert_eq!(served(&archive, &messages(stream, 6, root, 0)), Ok(vec![]));
+		if up_to == 1 {
+			continue;
+		}
+		model.send(&[(stream, leaves[5..6].to_vec())]);
+		let next = import(&mut archive, &mut model, 4, vec![(stream, leaves[6..].to_vec())]);
+		assert_eq!(
+			served(&archive, &messages(stream, 6, next, u32::MAX)),
+			Ok(leaves[6..].to_vec())
+		);
+	}
+	Ok(())
+}
+
+#[test]
 fn a_new_checkpoint_replaces_forks_atomically_and_resumes_backfill() {
 	let (_, full, mut model, root) = seeded_and_full();
 	let store = Arc::new(ObservedStore::default());
