@@ -316,7 +316,7 @@ impl Liar {
 			.args(["--rpc-port", &LIAR_RPC_PORT.to_string()])
 			.arg("--")
 			.arg("--chain")
-			.arg(cfg.join("rococo-local.json"))
+			.arg(cfg.join(format!("{}-local.json", relay())))
 			.arg("--base-path")
 			.arg(dir.join("relay-data"))
 			.args(["--port", &LIAR_RELAY_P2P_PORT.to_string(), "--no-prometheus"])

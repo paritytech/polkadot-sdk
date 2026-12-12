@@ -85,6 +85,15 @@ fn flag(name: &str) -> bool {
 	std::env::var(name).is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
 }
 
+/// The relay chain the network runs on: `SPEC_MSG_RELAY=westend`, else Rococo.
+fn relay() -> &'static str {
+	match std::env::var("SPEC_MSG_RELAY").as_deref() {
+		Ok("westend") => "westend",
+		Ok("rococo") | Err(_) => "rococo",
+		Ok(other) => panic!("SPEC_MSG_RELAY must be rococo or westend, not {other}"),
+	}
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn spec_msg_delivers_xcm_without_hrmp() -> Result<(), anyhow::Error> {
 	let steps = std::env::var("SPEC_MSG_STEPS").unwrap_or_else(|_| "deliver,batch,limits".into());
@@ -3430,6 +3439,7 @@ const HIDDEN_RPC_PORT: u16 = 30_513;
 /// No node is told any peer: each finds the other chains' nodes through the relay chain DHT.
 async fn spawn_network(mode: NetworkMode) -> Result<Network<LocalFileSystem>, anyhow::Error> {
 	let images = zombienet_sdk::environment::get_images_from_env();
+	let relay = relay();
 	let mut nodes = vec![
 		(SENDER, SENDER_COLLATOR, SENDER_P2P_PORT, SENDER_RPC_PORT),
 		(RECEIVER, RECEIVER_COLLATOR, RECEIVER_P2P_PORT, RECEIVER_RPC_PORT),
@@ -3481,7 +3491,7 @@ async fn spawn_network(mode: NetworkMode) -> Result<Network<LocalFileSystem>, an
 	};
 	let mut network = NetworkConfigBuilder::new().with_relaychain(|r| {
 		let mut r = r
-			.with_chain("rococo-local")
+			.with_chain(format!("{relay}-local").as_str())
 			.with_genesis_overrides(genesis)
 			.with_default_command("polkadot")
 			.with_default_image(images.polkadot.as_str())
@@ -3527,7 +3537,7 @@ async fn spawn_network(mode: NetworkMode) -> Result<Network<LocalFileSystem>, an
 				.with_id(id)
 				.with_default_command("polkadot-parachain")
 				.with_default_image(images.cumulus.as_str())
-				.with_chain(format!("penpal-rococo-{id}").as_str())
+				.with_chain(format!("penpal-{relay}-{id}").as_str())
 				// Separate protocol IDs prevent cross-chain block announcements and genesis bans.
 				.with_raw_spec_override(serde_json::json!({ "protocolId": format!("penpal-{id}") }))
 				.with_default_args(args);
