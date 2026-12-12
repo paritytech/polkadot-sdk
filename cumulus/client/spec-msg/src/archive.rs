@@ -124,14 +124,13 @@ struct Boundary<H> {
 	state_at: Option<H>,
 }
 
-/// Per stream: everything below `payload` has no payload, everything below `node` keeps only the
-/// peaks at `node`.
 #[derive(Encode, Decode, Clone, Copy, Default, Debug, PartialEq, Eq)]
 struct Floors {
-	/// Confirmed pruning can advance within a sparse seed before backfill fills it.
+	/// The earliest leaf retention still requires.
 	retained_from: u64,
-	payload: u64,
-	node: u64,
+	/// Payloads and proofs are available from here; below it, only its peaks remain. Backfill
+	/// closes the gap to `retained_from`.
+	available_from: u64,
 }
 
 fn key(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
@@ -675,28 +674,27 @@ where
 			}
 			if previous_count < leaf_count {
 				if previous_count > 0 {
-					// Nothing serves rows below the new floors; backfill rebuilds them from peers.
+					// Nothing serves rows below the new floor; backfill rebuilds them from peers.
 					// The batch keeps shared peaks.
 					let payloads =
-						(floors.payload..previous_count).map(|i| payload_key(&stream, i));
-					let nodes = get_peaks(mmr_size(floors.node))
+						(floors.available_from..previous_count).map(|i| payload_key(&stream, i));
+					let nodes = get_peaks(mmr_size(floors.available_from))
 						.into_iter()
-						.chain(mmr_size(floors.node)..mmr_size(previous_count))
+						.chain(mmr_size(floors.available_from)..mmr_size(previous_count))
 						.map(|pos| node_key(&stream, pos));
 					batch.delete.extend(payloads.chain(nodes));
 				}
-				floors.payload = leaf_count;
-				floors.node = leaf_count;
+				floors.available_from = leaf_count;
 			}
 			let retired = matches!(stream, StreamId::Channel { .. }) &&
 				watermarks.is_some_and(|marks| !marks.contains_key(&stream));
-			if retired && floors.payload == leaf_count {
+			if retired && floors.available_from == leaf_count {
 				floors.retained_from = leaf_count;
 			}
 			batch.insert.push((floors_key(&stream), floors.encode()));
 			streams.insert(stream, StreamState { leaf_count, root, owners: Vec::new() });
 			batch.insert.push((count_key(&stream), leaf_count.encode()));
-			if !retired && floors.retained_from < floors.payload {
+			if !retired && floors.retained_from < floors.available_from {
 				backfill.insert(stream);
 			}
 		}
@@ -785,7 +783,7 @@ where
 			StreamId::Channel { .. } => floors.retained_from,
 			StreamId::Ack { .. } => count.saturating_sub(1),
 		};
-		Some(target..floors.payload)
+		Some(target..floors.available_from)
 	}
 
 	/// The root `hash` is served under, and `stream`'s leaf count there.
@@ -796,8 +794,8 @@ where
 	}
 
 	/// Store a seeded stream's `payloads` from `start` up to its floor, with `frontier` the
-	/// stream's frontier at `start`, and lower both floors to `start`. The leaves must lead from
-	/// `frontier` to the peaks stored at the floor, else nothing is written.
+	/// stream's frontier at `start`, and lower the serving floor to `start`. The leaves must lead
+	/// from `frontier` to the peaks stored at the floor, else nothing is written.
 	/// The stream stays pending while `start` is above `target`, the lowest leaf it still owes.
 	pub(crate) fn backfill(
 		&mut self,
@@ -809,14 +807,13 @@ where
 		let start = frontier.leaf_count();
 		let floors: Floors = self.load(&floors_key(&stream))?.unwrap_or_default();
 		if start < floors.retained_from ||
-			floors.payload != floors.node ||
-			start.checked_add(payloads.len() as u64) != Some(floors.node)
+			start.checked_add(payloads.len() as u64) != Some(floors.available_from)
 		{
 			return Err(ArchiveError::Diverged);
 		}
 
 		let mut batch = Batch::default();
-		let nodes = Nodes::<_, H>::new(&self.store, stream, &[], floors.node);
+		let nodes = Nodes::<_, H>::new(&self.store, stream, &[], floors.available_from);
 		{
 			let mut pending = nodes.pending.borrow_mut();
 			for (pos, peak) in get_peaks(mmr_size(start)).into_iter().zip(frontier.peaks()) {
@@ -830,8 +827,8 @@ where
 		}
 		mmr.commit().map_err(|_| ArchiveError::MissingNode)?;
 		let built = nodes.pending.take();
-		let stored = Nodes::<_, H>::new(&self.store, stream, &[], floors.node);
-		let linked = get_peaks(mmr_size(floors.node))
+		let stored = Nodes::<_, H>::new(&self.store, stream, &[], floors.available_from);
+		let linked = get_peaks(mmr_size(floors.available_from))
 			.into_iter()
 			.all(|pos| built.get(&pos).is_some() && built.get(&pos) == stored.get(pos).as_ref());
 		if !linked {
@@ -840,10 +837,9 @@ where
 		for (pos, node) in built {
 			batch.insert.push((node_key(&stream, pos), node.encode()));
 		}
-		batch.insert.push((
-			floors_key(&stream),
-			Floors { payload: start, node: start, retained_from: floors.retained_from }.encode(),
-		));
+		batch
+			.insert
+			.push((floors_key(&stream), Floors { available_from: start, ..floors }.encode()));
 		if start <= target {
 			self.clear_backfill(&mut batch, |pending| *pending == stream)?;
 		}
@@ -984,18 +980,9 @@ where
 				leaf_count.checked_sub(1).ok_or(FetchError::UnknownStream)?
 			},
 		};
-		let floors = self.floors(&id);
-		let wants_payload = match req {
-			MessagesRequest::Head { .. } => true,
-			MessagesRequest::Range { max_bytes, .. } => {
-				(*max_bytes).min(payload_cap) > 0 && start < leaf_count
-			},
-		};
-		if wants_payload && start < floors.payload {
-			return Err(FetchError::OutsideHorizon { lowest: MessagePosition(floors.payload) });
-		}
-		if start < floors.node {
-			return Err(FetchError::OutsideHorizon { lowest: MessagePosition(floors.node) });
+		let available_from = self.floors(&id).available_from;
+		if start < available_from {
+			return Err(FetchError::OutsideHorizon { lowest: MessagePosition(available_from) });
 		}
 
 		let frontier = nodes
@@ -1014,7 +1001,7 @@ where
 		};
 		let budget = u64::from((*max_bytes).min(payload_cap));
 		let mut payloads = Vec::new();
-		if wants_payload {
+		if budget > 0 {
 			let mut used = 0u64;
 			for index in start..leaf_count.min(start.saturating_add(MAX_LEAVES_PER_RESPONSE)) {
 				let payload = nodes.row(index, false).ok_or_else(|| self.fault(req, "payload"))?;
@@ -1211,26 +1198,23 @@ where
 		if target <= floors.retained_from {
 			return Ok(());
 		}
-		for index in floors.payload..target {
+		for index in floors.available_from..target {
 			batch.delete.push(payload_key(stream, index));
 		}
-		if target > floors.node {
+		if target > floors.available_from {
 			// Nodes below the old floor are gone already, except its peaks.
 			let keep: Vec<u64> = get_peaks(mmr_size(target));
-			let candidates = get_peaks(mmr_size(floors.node))
+			let candidates = get_peaks(mmr_size(floors.available_from))
 				.into_iter()
-				.chain(mmr_size(floors.node)..mmr_size(target));
+				.chain(mmr_size(floors.available_from)..mmr_size(target));
 			for pos in candidates {
 				if !keep.contains(&pos) {
 					batch.delete.push(node_key(stream, pos));
 				}
 			}
 		}
-		let floors = Floors {
-			payload: floors.payload.max(target),
-			node: floors.node.max(target),
-			retained_from: target,
-		};
+		let floors =
+			Floors { available_from: floors.available_from.max(target), retained_from: target };
 		batch.insert.push((floors_key(stream), floors.encode()));
 		Ok(())
 	}
