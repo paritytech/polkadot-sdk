@@ -125,6 +125,8 @@ impl ForeignAssetsReservesProvider for AssetHubWestendForeignAssetsReservesProvi
 /// Older `pallet-balances` left an empty entry behind when an account's last hold was released.
 pub struct RemoveEmptyHolds<T>(PhantomData<T>);
 
+const LOG_TARGET: &str = "runtime::migrations::remove-empty-holds";
+
 impl<T: pallet_balances::Config> SteppedMigration for RemoveEmptyHolds<T> {
 	type Cursor = T::AccountId;
 	type Identifier = MigrationId<18>;
@@ -151,13 +153,20 @@ impl<T: pallet_balances::Config> SteppedMigration for RemoveEmptyHolds<T> {
 			Some(last) => Holds::<T>::iter_keys_from(Holds::<T>::hashed_key_for(last)),
 			None => Holds::<T>::iter_keys(),
 		};
+		let (mut visited, mut removed) = (0u32, 0u32);
 		while meter.try_consume(required).is_ok() {
-			let Some(who) = iter.next() else { return Ok(None) };
+			let Some(who) = iter.next() else {
+				tracing::info!(target: LOG_TARGET, visited, removed, "last step, migration finished");
+				return Ok(None);
+			};
+			visited += 1;
 			if Holds::<T>::decode_len(&who) == Some(0) {
 				Holds::<T>::remove(&who);
+				removed += 1;
 			}
 			cursor = Some(who);
 		}
+		tracing::info!(target: LOG_TARGET, visited, removed, "step done");
 		Ok(cursor)
 	}
 
@@ -165,8 +174,21 @@ impl<T: pallet_balances::Config> SteppedMigration for RemoveEmptyHolds<T> {
 	fn pre_upgrade() -> Result<Vec<u8>, sp_runtime::TryRuntimeError> {
 		use alloc::collections::BTreeMap;
 		use codec::Encode;
-		let non_empty: BTreeMap<_, _> =
-			pallet_balances::Holds::<T>::iter().filter(|(_, h)| !h.is_empty()).collect();
+		let (mut total, mut empty) = (0u32, 0u32);
+		let non_empty: BTreeMap<_, _> = pallet_balances::Holds::<T>::iter()
+			.inspect(|(_, h)| {
+				total += 1;
+				empty += h.is_empty() as u32;
+			})
+			.filter(|(_, h)| !h.is_empty())
+			.collect();
+		tracing::info!(
+			target: LOG_TARGET,
+			total,
+			empty,
+			non_empty = non_empty.len(),
+			"`Balances::Holds` entries before the migration"
+		);
 		Ok(non_empty.encode())
 	}
 
@@ -176,7 +198,16 @@ impl<T: pallet_balances::Config> SteppedMigration for RemoveEmptyHolds<T> {
 		use codec::Decode;
 		let all: BTreeMap<_, _> = pallet_balances::Holds::<T>::iter().collect();
 		let before = BTreeMap::decode(&mut &state[..]).map_err(|_| "cannot decode state")?;
-		frame_support::ensure!(all == before, "only empty `Holds` entries may be removed");
+		let empty = all.values().filter(|h| h.is_empty()).count();
+		tracing::info!(
+			target: LOG_TARGET,
+			total = all.len(),
+			empty,
+			unchanged = all == before,
+			"`Balances::Holds` entries after the migration"
+		);
+		frame_support::ensure!(empty == 0, "empty `Holds` entries left");
+		frame_support::ensure!(all == before, "non-empty `Holds` entries changed");
 		Ok(())
 	}
 }
