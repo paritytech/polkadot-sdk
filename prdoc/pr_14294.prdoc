@@ -2,9 +2,7 @@ title: 'fatxpool: measure mempool transactions left out of the view batch'
 doc:
 - audience: Node Dev
   description: |-
-    Part of #8835
-
-    `update_view_with_mempool` caps each new view at `MEMPOOL_TO_VIEW_BATCH_SIZE` transactions taken in mempool iteration order, so we currently can't tell how often the cap is hit or whether it leaves out transactions that outrank ones it took. This adds two counters, `substrate_sub_txpool_skipped_from_mempool_txs_total` and `substrate_sub_txpool_skipped_from_mempool_higher_priority_txs_total`, and puts the same numbers in the existing debug log, without changing which transactions are submitted. With this data from busy nodes we can decide whether the batch should be picked by priority or sized by a time budget, as the issue suggests.
+    Adds the `substrate_sub_txpool_skipped_from_mempool_txs_total` and `substrate_sub_txpool_skipped_from_mempool_higher_priority_txs_total` counters, which show how many mempool transactions are left out of a new view's batch and how many of them outrank one that made it in.
 crates:
 - name: sc-transaction-pool
   bump: patch
