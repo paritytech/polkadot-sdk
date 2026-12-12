@@ -148,7 +148,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 	}
 </style>
 
-<script async defer src=https://apisa.parity.io/latest.js></script><noscript><img src=https://apisa.parity.io/latest.js alt= referrerpolicy=no-referrer-when-downgrade /></noscript></head><body class="rustdoc src"><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content"><div class="main-heading"><h1><div class="sub-heading">westend_emulated_chain/</div>genesis.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-2"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="comment">// Copyright (C) Parity Technologies (UK) Ltd.
+<script async defer src=https://apisa.parity.io/latest.js></script><noscript><img src=https://apisa.parity.io/latest.js alt= referrerpolicy=no-referrer-when-downgrade /></noscript></head><body class="rustdoc src"><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content"><div class="main-heading"><h1><div class="sub-heading">westend_emulated_chain/</div>genesis.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="comment">// Copyright (C) Parity Technologies (UK) Ltd.
 <a href=#2 id=2 data-nosnippet>2</a>// SPDX-License-Identifier: Apache-2.0
 <a href=#3 id=3 data-nosnippet>3</a>
 <a href=#4 id=4 data-nosnippet>4</a>// Licensed under the Apache License, Version 2.0 (the "License");
@@ -205,40 +205,49 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#55 id=55 data-nosnippet>55</a>	<span class="kw">let </span>genesis_config = westend_runtime::RuntimeGenesisConfig {
 <a href=#56 id=56 data-nosnippet>56</a>		system: westend_runtime::SystemConfig::default(),
 <a href=#57 id=57 data-nosnippet>57</a>		balances: westend_runtime::BalancesConfig {
-<a href=#58 id=58 data-nosnippet>58</a>			balances: accounts::init_balances().iter().cloned().map(|k| (k, ENDOWMENT)).collect(),
-<a href=#59 id=59 data-nosnippet>59</a>			..Default::default()
-<a href=#60 id=60 data-nosnippet>60</a>		},
-<a href=#61 id=61 data-nosnippet>61</a>		session: westend_runtime::SessionConfig {
-<a href=#62 id=62 data-nosnippet>62</a>			keys: validators::initial_authorities()
-<a href=#63 id=63 data-nosnippet>63</a>				.iter()
-<a href=#64 id=64 data-nosnippet>64</a>				.map(|x| {
-<a href=#65 id=65 data-nosnippet>65</a>					(
-<a href=#66 id=66 data-nosnippet>66</a>						x.<span class="number">0</span>.clone(),
-<a href=#67 id=67 data-nosnippet>67</a>						x.<span class="number">0</span>.clone(),
-<a href=#68 id=68 data-nosnippet>68</a>						session_keys(
-<a href=#69 id=69 data-nosnippet>69</a>							x.<span class="number">2</span>.clone(),
-<a href=#70 id=70 data-nosnippet>70</a>							x.<span class="number">3</span>.clone(),
-<a href=#71 id=71 data-nosnippet>71</a>							x.<span class="number">4</span>.clone(),
-<a href=#72 id=72 data-nosnippet>72</a>							x.<span class="number">5</span>.clone(),
-<a href=#73 id=73 data-nosnippet>73</a>							x.<span class="number">6</span>.clone(),
-<a href=#74 id=74 data-nosnippet>74</a>							x.<span class="number">7</span>.clone(),
-<a href=#75 id=75 data-nosnippet>75</a>						),
-<a href=#76 id=76 data-nosnippet>76</a>					)
-<a href=#77 id=77 data-nosnippet>77</a>				})
-<a href=#78 id=78 data-nosnippet>78</a>				.collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;(),
-<a href=#79 id=79 data-nosnippet>79</a>			..Default::default()
-<a href=#80 id=80 data-nosnippet>80</a>		},
-<a href=#81 id=81 data-nosnippet>81</a>		babe: westend_runtime::BabeConfig {
-<a href=#82 id=82 data-nosnippet>82</a>			authorities: Default::default(),
-<a href=#83 id=83 data-nosnippet>83</a>			epoch_config: westend_runtime::BABE_GENESIS_EPOCH_CONFIG,
-<a href=#84 id=84 data-nosnippet>84</a>			..Default::default()
-<a href=#85 id=85 data-nosnippet>85</a>		},
-<a href=#86 id=86 data-nosnippet>86</a>		configuration: westend_runtime::ConfigurationConfig { config: get_host_config() },
-<a href=#87 id=87 data-nosnippet>87</a>		..Default::default()
-<a href=#88 id=88 data-nosnippet>88</a>	};
-<a href=#89 id=89 data-nosnippet>89</a>
-<a href=#90 id=90 data-nosnippet>90</a>	build_genesis_storage(<span class="kw-2">&amp;</span>genesis_config, westend_runtime::WASM_BINARY.unwrap())
-<a href=#91 id=91 data-nosnippet>91</a>}
+<a href=#58 id=58 data-nosnippet>58</a>			balances: accounts::init_balances()
+<a href=#59 id=59 data-nosnippet>59</a>				.iter()
+<a href=#60 id=60 data-nosnippet>60</a>				.cloned()
+<a href=#61 id=61 data-nosnippet>61</a>				.map(|k| (k, ENDOWMENT))
+<a href=#62 id=62 data-nosnippet>62</a>				.chain(std::iter::once((
+<a href=#63 id=63 data-nosnippet>63</a>					westend_runtime::XcmPallet::trap_account()
+<a href=#64 id=64 data-nosnippet>64</a>						.expect(<span class="string">"the trap location converts to an account; qed"</span>),
+<a href=#65 id=65 data-nosnippet>65</a>					westend_runtime::ExistentialDeposit::get(),
+<a href=#66 id=66 data-nosnippet>66</a>				)))
+<a href=#67 id=67 data-nosnippet>67</a>				.collect(),
+<a href=#68 id=68 data-nosnippet>68</a>			..Default::default()
+<a href=#69 id=69 data-nosnippet>69</a>		},
+<a href=#70 id=70 data-nosnippet>70</a>		session: westend_runtime::SessionConfig {
+<a href=#71 id=71 data-nosnippet>71</a>			keys: validators::initial_authorities()
+<a href=#72 id=72 data-nosnippet>72</a>				.iter()
+<a href=#73 id=73 data-nosnippet>73</a>				.map(|x| {
+<a href=#74 id=74 data-nosnippet>74</a>					(
+<a href=#75 id=75 data-nosnippet>75</a>						x.<span class="number">0</span>.clone(),
+<a href=#76 id=76 data-nosnippet>76</a>						x.<span class="number">0</span>.clone(),
+<a href=#77 id=77 data-nosnippet>77</a>						session_keys(
+<a href=#78 id=78 data-nosnippet>78</a>							x.<span class="number">2</span>.clone(),
+<a href=#79 id=79 data-nosnippet>79</a>							x.<span class="number">3</span>.clone(),
+<a href=#80 id=80 data-nosnippet>80</a>							x.<span class="number">4</span>.clone(),
+<a href=#81 id=81 data-nosnippet>81</a>							x.<span class="number">5</span>.clone(),
+<a href=#82 id=82 data-nosnippet>82</a>							x.<span class="number">6</span>.clone(),
+<a href=#83 id=83 data-nosnippet>83</a>							x.<span class="number">7</span>.clone(),
+<a href=#84 id=84 data-nosnippet>84</a>						),
+<a href=#85 id=85 data-nosnippet>85</a>					)
+<a href=#86 id=86 data-nosnippet>86</a>				})
+<a href=#87 id=87 data-nosnippet>87</a>				.collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;(),
+<a href=#88 id=88 data-nosnippet>88</a>			..Default::default()
+<a href=#89 id=89 data-nosnippet>89</a>		},
+<a href=#90 id=90 data-nosnippet>90</a>		babe: westend_runtime::BabeConfig {
+<a href=#91 id=91 data-nosnippet>91</a>			authorities: Default::default(),
+<a href=#92 id=92 data-nosnippet>92</a>			epoch_config: westend_runtime::BABE_GENESIS_EPOCH_CONFIG,
+<a href=#93 id=93 data-nosnippet>93</a>			..Default::default()
+<a href=#94 id=94 data-nosnippet>94</a>		},
+<a href=#95 id=95 data-nosnippet>95</a>		configuration: westend_runtime::ConfigurationConfig { config: get_host_config() },
+<a href=#96 id=96 data-nosnippet>96</a>		..Default::default()
+<a href=#97 id=97 data-nosnippet>97</a>	};
+<a href=#98 id=98 data-nosnippet>98</a>
+<a href=#99 id=99 data-nosnippet>99</a>	build_genesis_storage(<span class="kw-2">&amp;</span>genesis_config, westend_runtime::WASM_BINARY.unwrap())
+<a href=#100 id=100 data-nosnippet>100</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

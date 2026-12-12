@@ -313,25 +313,26 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#163 id=163 data-nosnippet>163</a>	<span class="kw">type </span>CurrencyMatcher = ();
 <a href=#164 id=164 data-nosnippet>164</a>	<span class="kw">type </span>TrustedLockers = TrustedLockers;
 <a href=#165 id=165 data-nosnippet>165</a>	<span class="kw">type </span>SovereignAccountOf = location_converter::LocationConverter;
-<a href=#166 id=166 data-nosnippet>166</a>	<span class="kw">type </span>MaxLockers = ConstU32&lt;<span class="number">8</span>&gt;;
-<a href=#167 id=167 data-nosnippet>167</a>	<span class="kw">type </span>MaxRemoteLockConsumers = ConstU32&lt;<span class="number">0</span>&gt;;
-<a href=#168 id=168 data-nosnippet>168</a>	<span class="kw">type </span>RemoteLockConsumerIdentifier = ();
-<a href=#169 id=169 data-nosnippet>169</a>	<span class="kw">type </span>WeightInfo = pallet_xcm::TestWeightInfo;
-<a href=#170 id=170 data-nosnippet>170</a>	<span class="kw">type </span>AdminOrigin = EnsureRoot&lt;AccountId&gt;;
-<a href=#171 id=171 data-nosnippet>171</a>	<span class="kw">type </span>AuthorizedAliasConsideration = Disabled;
-<a href=#172 id=172 data-nosnippet>172</a>}
-<a href=#173 id=173 data-nosnippet>173</a>
-<a href=#174 id=174 data-nosnippet>174</a><span class="kw">type </span>Block = frame_system::mocking::MockBlock&lt;Runtime&gt;;
-<a href=#175 id=175 data-nosnippet>175</a>
-<a href=#176 id=176 data-nosnippet>176</a><span class="macro">construct_runtime!</span>(
-<a href=#177 id=177 data-nosnippet>177</a>	<span class="kw">pub struct </span>Runtime {
-<a href=#178 id=178 data-nosnippet>178</a>		System: frame_system,
-<a href=#179 id=179 data-nosnippet>179</a>		Balances: pallet_balances,
-<a href=#180 id=180 data-nosnippet>180</a>		MsgQueue: mock_message_queue,
-<a href=#181 id=181 data-nosnippet>181</a>		PolkadotXcm: pallet_xcm,
-<a href=#182 id=182 data-nosnippet>182</a>		ForeignUniques: pallet_uniques,
-<a href=#183 id=183 data-nosnippet>183</a>	}
-<a href=#184 id=184 data-nosnippet>184</a>);
+<a href=#166 id=166 data-nosnippet>166</a>	<span class="kw">type </span>TrapAccountLocation = pallet_xcm::AccountId32TrapLocation;
+<a href=#167 id=167 data-nosnippet>167</a>	<span class="kw">type </span>MaxLockers = ConstU32&lt;<span class="number">8</span>&gt;;
+<a href=#168 id=168 data-nosnippet>168</a>	<span class="kw">type </span>MaxRemoteLockConsumers = ConstU32&lt;<span class="number">0</span>&gt;;
+<a href=#169 id=169 data-nosnippet>169</a>	<span class="kw">type </span>RemoteLockConsumerIdentifier = ();
+<a href=#170 id=170 data-nosnippet>170</a>	<span class="kw">type </span>WeightInfo = pallet_xcm::TestWeightInfo;
+<a href=#171 id=171 data-nosnippet>171</a>	<span class="kw">type </span>AdminOrigin = EnsureRoot&lt;AccountId&gt;;
+<a href=#172 id=172 data-nosnippet>172</a>	<span class="kw">type </span>AuthorizedAliasConsideration = Disabled;
+<a href=#173 id=173 data-nosnippet>173</a>}
+<a href=#174 id=174 data-nosnippet>174</a>
+<a href=#175 id=175 data-nosnippet>175</a><span class="kw">type </span>Block = frame_system::mocking::MockBlock&lt;Runtime&gt;;
+<a href=#176 id=176 data-nosnippet>176</a>
+<a href=#177 id=177 data-nosnippet>177</a><span class="macro">construct_runtime!</span>(
+<a href=#178 id=178 data-nosnippet>178</a>	<span class="kw">pub struct </span>Runtime {
+<a href=#179 id=179 data-nosnippet>179</a>		System: frame_system,
+<a href=#180 id=180 data-nosnippet>180</a>		Balances: pallet_balances,
+<a href=#181 id=181 data-nosnippet>181</a>		MsgQueue: mock_message_queue,
+<a href=#182 id=182 data-nosnippet>182</a>		PolkadotXcm: pallet_xcm,
+<a href=#183 id=183 data-nosnippet>183</a>		ForeignUniques: pallet_uniques,
+<a href=#184 id=184 data-nosnippet>184</a>	}
+<a href=#185 id=185 data-nosnippet>185</a>);
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

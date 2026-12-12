@@ -496,124 +496,125 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#346 id=346 data-nosnippet>346</a>	<span class="kw">type </span>CurrencyMatcher = IsConcrete&lt;TokenLocation&gt;;
 <a href=#347 id=347 data-nosnippet>347</a>	<span class="kw">type </span>TrustedLockers = ();
 <a href=#348 id=348 data-nosnippet>348</a>	<span class="kw">type </span>SovereignAccountOf = LocationConverter;
-<a href=#349 id=349 data-nosnippet>349</a>	<span class="kw">type </span>MaxLockers = frame_support::traits::ConstU32&lt;<span class="number">8</span>&gt;;
-<a href=#350 id=350 data-nosnippet>350</a>	<span class="kw">type </span>MaxRemoteLockConsumers = frame_support::traits::ConstU32&lt;<span class="number">0</span>&gt;;
-<a href=#351 id=351 data-nosnippet>351</a>	<span class="kw">type </span>RemoteLockConsumerIdentifier = ();
-<a href=#352 id=352 data-nosnippet>352</a>	<span class="kw">type </span>WeightInfo = pallet_xcm::TestWeightInfo;
-<a href=#353 id=353 data-nosnippet>353</a>	<span class="kw">type </span>AdminOrigin = EnsureRoot&lt;AccountId&gt;;
-<a href=#354 id=354 data-nosnippet>354</a>	<span class="kw">type </span>AuthorizedAliasConsideration = frame_support::traits::Disabled;
-<a href=#355 id=355 data-nosnippet>355</a>}
-<a href=#356 id=356 data-nosnippet>356</a>
-<a href=#357 id=357 data-nosnippet>357</a><span class="macro">parameter_types!</span> {
-<a href=#358 id=358 data-nosnippet>358</a>	<span class="doccomment">/// Generous on purpose. Unlike the `xcm-simulator` example this mock actually runs
-<a href=#359 id=359 data-nosnippet>359</a>	/// `MessageQueue::on_initialize` (via [`run_to_block`]), and with `WeightInfo = ()` the
-<a href=#360 id=360 data-nosnippet>360</a>	/// per-message overhead alone is around 1.2s of ref time, so the example's 1s budget trips
-<a href=#361 id=361 data-nosnippet>361</a>	/// the "not enough weight to service a single message" defensive.
-<a href=#362 id=362 data-nosnippet>362</a>	</span><span class="kw">pub </span>MessageQueueServiceWeight: Weight = Weight::from_parts(<span class="number">100_000_000_000</span>, <span class="number">10_000_000</span>);
-<a href=#363 id=363 data-nosnippet>363</a>	<span class="kw">pub const </span>MessageQueueHeapSize: u32 = <span class="number">65_536</span>;
-<a href=#364 id=364 data-nosnippet>364</a>	<span class="kw">pub const </span>MessageQueueMaxStale: u32 = <span class="number">16</span>;
-<a href=#365 id=365 data-nosnippet>365</a>}
-<a href=#366 id=366 data-nosnippet>366</a>
-<a href=#367 id=367 data-nosnippet>367</a><span class="kw">pub struct </span>MessageProcessor;
-<a href=#368 id=368 data-nosnippet>368</a><span class="kw">impl </span>ProcessMessage <span class="kw">for </span>MessageProcessor {
-<a href=#369 id=369 data-nosnippet>369</a>	<span class="kw">type </span>Origin = AggregateMessageOrigin;
-<a href=#370 id=370 data-nosnippet>370</a>
-<a href=#371 id=371 data-nosnippet>371</a>	<span class="kw">fn </span>process_message(
-<a href=#372 id=372 data-nosnippet>372</a>		message: <span class="kw-2">&amp;</span>[u8],
-<a href=#373 id=373 data-nosnippet>373</a>		origin: <span class="self">Self</span>::Origin,
-<a href=#374 id=374 data-nosnippet>374</a>		meter: <span class="kw-2">&amp;mut </span>WeightMeter,
-<a href=#375 id=375 data-nosnippet>375</a>		id: <span class="kw-2">&amp;mut </span>[u8; <span class="number">32</span>],
-<a href=#376 id=376 data-nosnippet>376</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;bool, ProcessMessageError&gt; {
-<a href=#377 id=377 data-nosnippet>377</a>		<span class="kw">let </span>para = <span class="kw">match </span>origin {
-<a href=#378 id=378 data-nosnippet>378</a>			AggregateMessageOrigin::Ump(UmpQueueId::Para(para)) =&gt; para,
-<a href=#379 id=379 data-nosnippet>379</a>		};
-<a href=#380 id=380 data-nosnippet>380</a>		xcm_builder::ProcessXcmMessage::&lt;Junction, XcmExecutor&lt;XcmConfig&gt;, RuntimeCall&gt;::process_message(
-<a href=#381 id=381 data-nosnippet>381</a>			message,
-<a href=#382 id=382 data-nosnippet>382</a>			Junction::Parachain(para.into()),
-<a href=#383 id=383 data-nosnippet>383</a>			meter,
-<a href=#384 id=384 data-nosnippet>384</a>			id,
-<a href=#385 id=385 data-nosnippet>385</a>		)
-<a href=#386 id=386 data-nosnippet>386</a>	}
-<a href=#387 id=387 data-nosnippet>387</a>}
-<a href=#388 id=388 data-nosnippet>388</a>
-<a href=#389 id=389 data-nosnippet>389</a><span class="kw">impl </span>pallet_message_queue::Config <span class="kw">for </span>Runtime {
-<a href=#390 id=390 data-nosnippet>390</a>	<span class="kw">type </span>RuntimeEvent = RuntimeEvent;
-<a href=#391 id=391 data-nosnippet>391</a>	<span class="kw">type </span>Size = u32;
-<a href=#392 id=392 data-nosnippet>392</a>	<span class="kw">type </span>HeapSize = MessageQueueHeapSize;
-<a href=#393 id=393 data-nosnippet>393</a>	<span class="kw">type </span>MaxStale = MessageQueueMaxStale;
-<a href=#394 id=394 data-nosnippet>394</a>	<span class="kw">type </span>ServiceWeight = MessageQueueServiceWeight;
-<a href=#395 id=395 data-nosnippet>395</a>	<span class="kw">type </span>IdleMaxServiceWeight = ();
-<a href=#396 id=396 data-nosnippet>396</a>	<span class="kw">type </span>MessageProcessor = MessageProcessor;
-<a href=#397 id=397 data-nosnippet>397</a>	<span class="kw">type </span>QueueChangeHandler = ();
-<a href=#398 id=398 data-nosnippet>398</a>	<span class="kw">type </span>QueuePausedQuery = ();
-<a href=#399 id=399 data-nosnippet>399</a>	<span class="kw">type </span>WeightInfo = ();
-<a href=#400 id=400 data-nosnippet>400</a>}
-<a href=#401 id=401 data-nosnippet>401</a>
-<a href=#402 id=402 data-nosnippet>402</a><span class="macro">construct_runtime!</span>(
-<a href=#403 id=403 data-nosnippet>403</a>	<span class="kw">pub enum </span>Runtime {
-<a href=#404 id=404 data-nosnippet>404</a>		System: frame_system,
-<a href=#405 id=405 data-nosnippet>405</a>		Balances: pallet_balances,
-<a href=#406 id=406 data-nosnippet>406</a>		Configuration: configuration,
-<a href=#407 id=407 data-nosnippet>407</a>		ParasShared: shared,
-<a href=#408 id=408 data-nosnippet>408</a>		Parachains: paras,
-<a href=#409 id=409 data-nosnippet>409</a>		ParasOrigin: origin,
-<a href=#410 id=410 data-nosnippet>410</a>		ParasRegistrar: paras_registrar,
-<a href=#411 id=411 data-nosnippet>411</a>		RegistrarRelay: pallet_registrar_relay,
-<a href=#412 id=412 data-nosnippet>412</a>		XcmPallet: pallet_xcm,
-<a href=#413 id=413 data-nosnippet>413</a>		MessageQueue: pallet_message_queue,
-<a href=#414 id=414 data-nosnippet>414</a>		UnpaidTransact: unpaid_transact,
-<a href=#415 id=415 data-nosnippet>415</a>	}
-<a href=#416 id=416 data-nosnippet>416</a>);
-<a href=#417 id=417 data-nosnippet>417</a>
-<a href=#418 id=418 data-nosnippet>418</a><span class="doccomment">/// Drive the chain to `n`, rotating sessions every [`BLOCKS_PER_SESSION`] blocks.
-<a href=#419 id=419 data-nosnippet>419</a>///
-<a href=#420 id=420 data-nosnippet>420</a>/// Lifted from `paras_registrar/mock.rs`: onboarding only takes effect on a session boundary, so
-<a href=#421 id=421 data-nosnippet>421</a>/// nothing registers without this.
-<a href=#422 id=422 data-nosnippet>422</a></span><span class="kw">pub fn </span>run_to_block(n: BlockNumber) {
-<a href=#423 id=423 data-nosnippet>423</a>	System::run_to_block_with::&lt;AllPalletsWithSystem&gt;(
-<a href=#424 id=424 data-nosnippet>424</a>		n,
-<a href=#425 id=425 data-nosnippet>425</a>		frame_system::RunToBlockHooks::default().before_finalize(|bn| {
-<a href=#426 id=426 data-nosnippet>426</a>			<span class="kw">if </span>(bn + <span class="number">1</span>) % BLOCKS_PER_SESSION == <span class="number">0 </span>{
-<a href=#427 id=427 data-nosnippet>427</a>				<span class="kw">let </span>session_index = shared::CurrentSessionIndex::&lt;Runtime&gt;::get() + <span class="number">1</span>;
-<a href=#428 id=428 data-nosnippet>428</a>				<span class="kw">let </span>keys = <span class="kw">crate</span>::VALIDATORS.iter().map(|v| v.public().into()).collect();
-<a href=#429 id=429 data-nosnippet>429</a>
-<a href=#430 id=430 data-nosnippet>430</a>				shared::Pallet::&lt;Runtime&gt;::set_session_index(session_index);
-<a href=#431 id=431 data-nosnippet>431</a>				shared::Pallet::&lt;Runtime&gt;::set_active_validators_ascending(keys);
-<a href=#432 id=432 data-nosnippet>432</a>
-<a href=#433 id=433 data-nosnippet>433</a>				Parachains::test_on_new_session();
-<a href=#434 id=434 data-nosnippet>434</a>			}
-<a href=#435 id=435 data-nosnippet>435</a>		}),
-<a href=#436 id=436 data-nosnippet>436</a>	);
-<a href=#437 id=437 data-nosnippet>437</a>}
-<a href=#438 id=438 data-nosnippet>438</a>
-<a href=#439 id=439 data-nosnippet>439</a><span class="doccomment">/// Advance whole sessions.
-<a href=#440 id=440 data-nosnippet>440</a></span><span class="kw">pub fn </span>run_to_session(n: BlockNumber) {
-<a href=#441 id=441 data-nosnippet>441</a>	run_to_block(n * BLOCKS_PER_SESSION);
-<a href=#442 id=442 data-nosnippet>442</a>}
-<a href=#443 id=443 data-nosnippet>443</a>
-<a href=#444 id=444 data-nosnippet>444</a><span class="doccomment">/// Have the validators approve `code`, so onboarding can proceed.
-<a href=#445 id=445 data-nosnippet>445</a>///
-<a href=#446 id=446 data-nosnippet>446</a>/// Copied from `polkadot_runtime_common::mock::conclude_pvf_checking`, which is `#[cfg(test)]`
-<a href=#447 id=447 data-nosnippet>447</a>/// and therefore not importable.
-<a href=#448 id=448 data-nosnippet>448</a></span><span class="kw">pub fn </span>conclude_pvf_checking(validation_code: <span class="kw-2">&amp;</span>ValidationCode, session_index: u32) {
-<a href=#449 id=449 data-nosnippet>449</a>	<span class="kw">use </span>polkadot_primitives::PvfCheckStatement;
-<a href=#450 id=450 data-nosnippet>450</a>
-<a href=#451 id=451 data-nosnippet>451</a>	<span class="kw">let </span>num_required = polkadot_primitives::supermajority_threshold(<span class="kw">crate</span>::VALIDATORS.len());
-<a href=#452 id=452 data-nosnippet>452</a>	<span class="kw">crate</span>::VALIDATORS.iter().enumerate().take(num_required).for_each(|(idx, key)| {
-<a href=#453 id=453 data-nosnippet>453</a>		<span class="kw">let </span>statement = PvfCheckStatement {
-<a href=#454 id=454 data-nosnippet>454</a>			accept: <span class="bool-val">true</span>,
-<a href=#455 id=455 data-nosnippet>455</a>			subject: validation_code.hash(),
-<a href=#456 id=456 data-nosnippet>456</a>			session_index,
-<a href=#457 id=457 data-nosnippet>457</a>			validator_index: (idx <span class="kw">as </span>u32).into(),
-<a href=#458 id=458 data-nosnippet>458</a>		};
-<a href=#459 id=459 data-nosnippet>459</a>		<span class="kw">let </span>signature = key.sign(<span class="kw-2">&amp;</span>statement.signing_payload());
-<a href=#460 id=460 data-nosnippet>460</a>		<span class="kw">let _ </span>= paras::Pallet::&lt;Runtime&gt;::include_pvf_check_statement(
-<a href=#461 id=461 data-nosnippet>461</a>			frame_system::Origin::&lt;Runtime&gt;::None.into(),
-<a href=#462 id=462 data-nosnippet>462</a>			statement,
-<a href=#463 id=463 data-nosnippet>463</a>			signature.into(),
-<a href=#464 id=464 data-nosnippet>464</a>		);
-<a href=#465 id=465 data-nosnippet>465</a>	});
-<a href=#466 id=466 data-nosnippet>466</a>}
+<a href=#349 id=349 data-nosnippet>349</a>	<span class="kw">type </span>TrapAccountLocation = pallet_xcm::AccountId32TrapLocation;
+<a href=#350 id=350 data-nosnippet>350</a>	<span class="kw">type </span>MaxLockers = frame_support::traits::ConstU32&lt;<span class="number">8</span>&gt;;
+<a href=#351 id=351 data-nosnippet>351</a>	<span class="kw">type </span>MaxRemoteLockConsumers = frame_support::traits::ConstU32&lt;<span class="number">0</span>&gt;;
+<a href=#352 id=352 data-nosnippet>352</a>	<span class="kw">type </span>RemoteLockConsumerIdentifier = ();
+<a href=#353 id=353 data-nosnippet>353</a>	<span class="kw">type </span>WeightInfo = pallet_xcm::TestWeightInfo;
+<a href=#354 id=354 data-nosnippet>354</a>	<span class="kw">type </span>AdminOrigin = EnsureRoot&lt;AccountId&gt;;
+<a href=#355 id=355 data-nosnippet>355</a>	<span class="kw">type </span>AuthorizedAliasConsideration = frame_support::traits::Disabled;
+<a href=#356 id=356 data-nosnippet>356</a>}
+<a href=#357 id=357 data-nosnippet>357</a>
+<a href=#358 id=358 data-nosnippet>358</a><span class="macro">parameter_types!</span> {
+<a href=#359 id=359 data-nosnippet>359</a>	<span class="doccomment">/// Generous on purpose. Unlike the `xcm-simulator` example this mock actually runs
+<a href=#360 id=360 data-nosnippet>360</a>	/// `MessageQueue::on_initialize` (via [`run_to_block`]), and with `WeightInfo = ()` the
+<a href=#361 id=361 data-nosnippet>361</a>	/// per-message overhead alone is around 1.2s of ref time, so the example's 1s budget trips
+<a href=#362 id=362 data-nosnippet>362</a>	/// the "not enough weight to service a single message" defensive.
+<a href=#363 id=363 data-nosnippet>363</a>	</span><span class="kw">pub </span>MessageQueueServiceWeight: Weight = Weight::from_parts(<span class="number">100_000_000_000</span>, <span class="number">10_000_000</span>);
+<a href=#364 id=364 data-nosnippet>364</a>	<span class="kw">pub const </span>MessageQueueHeapSize: u32 = <span class="number">65_536</span>;
+<a href=#365 id=365 data-nosnippet>365</a>	<span class="kw">pub const </span>MessageQueueMaxStale: u32 = <span class="number">16</span>;
+<a href=#366 id=366 data-nosnippet>366</a>}
+<a href=#367 id=367 data-nosnippet>367</a>
+<a href=#368 id=368 data-nosnippet>368</a><span class="kw">pub struct </span>MessageProcessor;
+<a href=#369 id=369 data-nosnippet>369</a><span class="kw">impl </span>ProcessMessage <span class="kw">for </span>MessageProcessor {
+<a href=#370 id=370 data-nosnippet>370</a>	<span class="kw">type </span>Origin = AggregateMessageOrigin;
+<a href=#371 id=371 data-nosnippet>371</a>
+<a href=#372 id=372 data-nosnippet>372</a>	<span class="kw">fn </span>process_message(
+<a href=#373 id=373 data-nosnippet>373</a>		message: <span class="kw-2">&amp;</span>[u8],
+<a href=#374 id=374 data-nosnippet>374</a>		origin: <span class="self">Self</span>::Origin,
+<a href=#375 id=375 data-nosnippet>375</a>		meter: <span class="kw-2">&amp;mut </span>WeightMeter,
+<a href=#376 id=376 data-nosnippet>376</a>		id: <span class="kw-2">&amp;mut </span>[u8; <span class="number">32</span>],
+<a href=#377 id=377 data-nosnippet>377</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;bool, ProcessMessageError&gt; {
+<a href=#378 id=378 data-nosnippet>378</a>		<span class="kw">let </span>para = <span class="kw">match </span>origin {
+<a href=#379 id=379 data-nosnippet>379</a>			AggregateMessageOrigin::Ump(UmpQueueId::Para(para)) =&gt; para,
+<a href=#380 id=380 data-nosnippet>380</a>		};
+<a href=#381 id=381 data-nosnippet>381</a>		xcm_builder::ProcessXcmMessage::&lt;Junction, XcmExecutor&lt;XcmConfig&gt;, RuntimeCall&gt;::process_message(
+<a href=#382 id=382 data-nosnippet>382</a>			message,
+<a href=#383 id=383 data-nosnippet>383</a>			Junction::Parachain(para.into()),
+<a href=#384 id=384 data-nosnippet>384</a>			meter,
+<a href=#385 id=385 data-nosnippet>385</a>			id,
+<a href=#386 id=386 data-nosnippet>386</a>		)
+<a href=#387 id=387 data-nosnippet>387</a>	}
+<a href=#388 id=388 data-nosnippet>388</a>}
+<a href=#389 id=389 data-nosnippet>389</a>
+<a href=#390 id=390 data-nosnippet>390</a><span class="kw">impl </span>pallet_message_queue::Config <span class="kw">for </span>Runtime {
+<a href=#391 id=391 data-nosnippet>391</a>	<span class="kw">type </span>RuntimeEvent = RuntimeEvent;
+<a href=#392 id=392 data-nosnippet>392</a>	<span class="kw">type </span>Size = u32;
+<a href=#393 id=393 data-nosnippet>393</a>	<span class="kw">type </span>HeapSize = MessageQueueHeapSize;
+<a href=#394 id=394 data-nosnippet>394</a>	<span class="kw">type </span>MaxStale = MessageQueueMaxStale;
+<a href=#395 id=395 data-nosnippet>395</a>	<span class="kw">type </span>ServiceWeight = MessageQueueServiceWeight;
+<a href=#396 id=396 data-nosnippet>396</a>	<span class="kw">type </span>IdleMaxServiceWeight = ();
+<a href=#397 id=397 data-nosnippet>397</a>	<span class="kw">type </span>MessageProcessor = MessageProcessor;
+<a href=#398 id=398 data-nosnippet>398</a>	<span class="kw">type </span>QueueChangeHandler = ();
+<a href=#399 id=399 data-nosnippet>399</a>	<span class="kw">type </span>QueuePausedQuery = ();
+<a href=#400 id=400 data-nosnippet>400</a>	<span class="kw">type </span>WeightInfo = ();
+<a href=#401 id=401 data-nosnippet>401</a>}
+<a href=#402 id=402 data-nosnippet>402</a>
+<a href=#403 id=403 data-nosnippet>403</a><span class="macro">construct_runtime!</span>(
+<a href=#404 id=404 data-nosnippet>404</a>	<span class="kw">pub enum </span>Runtime {
+<a href=#405 id=405 data-nosnippet>405</a>		System: frame_system,
+<a href=#406 id=406 data-nosnippet>406</a>		Balances: pallet_balances,
+<a href=#407 id=407 data-nosnippet>407</a>		Configuration: configuration,
+<a href=#408 id=408 data-nosnippet>408</a>		ParasShared: shared,
+<a href=#409 id=409 data-nosnippet>409</a>		Parachains: paras,
+<a href=#410 id=410 data-nosnippet>410</a>		ParasOrigin: origin,
+<a href=#411 id=411 data-nosnippet>411</a>		ParasRegistrar: paras_registrar,
+<a href=#412 id=412 data-nosnippet>412</a>		RegistrarRelay: pallet_registrar_relay,
+<a href=#413 id=413 data-nosnippet>413</a>		XcmPallet: pallet_xcm,
+<a href=#414 id=414 data-nosnippet>414</a>		MessageQueue: pallet_message_queue,
+<a href=#415 id=415 data-nosnippet>415</a>		UnpaidTransact: unpaid_transact,
+<a href=#416 id=416 data-nosnippet>416</a>	}
+<a href=#417 id=417 data-nosnippet>417</a>);
+<a href=#418 id=418 data-nosnippet>418</a>
+<a href=#419 id=419 data-nosnippet>419</a><span class="doccomment">/// Drive the chain to `n`, rotating sessions every [`BLOCKS_PER_SESSION`] blocks.
+<a href=#420 id=420 data-nosnippet>420</a>///
+<a href=#421 id=421 data-nosnippet>421</a>/// Lifted from `paras_registrar/mock.rs`: onboarding only takes effect on a session boundary, so
+<a href=#422 id=422 data-nosnippet>422</a>/// nothing registers without this.
+<a href=#423 id=423 data-nosnippet>423</a></span><span class="kw">pub fn </span>run_to_block(n: BlockNumber) {
+<a href=#424 id=424 data-nosnippet>424</a>	System::run_to_block_with::&lt;AllPalletsWithSystem&gt;(
+<a href=#425 id=425 data-nosnippet>425</a>		n,
+<a href=#426 id=426 data-nosnippet>426</a>		frame_system::RunToBlockHooks::default().before_finalize(|bn| {
+<a href=#427 id=427 data-nosnippet>427</a>			<span class="kw">if </span>(bn + <span class="number">1</span>) % BLOCKS_PER_SESSION == <span class="number">0 </span>{
+<a href=#428 id=428 data-nosnippet>428</a>				<span class="kw">let </span>session_index = shared::CurrentSessionIndex::&lt;Runtime&gt;::get() + <span class="number">1</span>;
+<a href=#429 id=429 data-nosnippet>429</a>				<span class="kw">let </span>keys = <span class="kw">crate</span>::VALIDATORS.iter().map(|v| v.public().into()).collect();
+<a href=#430 id=430 data-nosnippet>430</a>
+<a href=#431 id=431 data-nosnippet>431</a>				shared::Pallet::&lt;Runtime&gt;::set_session_index(session_index);
+<a href=#432 id=432 data-nosnippet>432</a>				shared::Pallet::&lt;Runtime&gt;::set_active_validators_ascending(keys);
+<a href=#433 id=433 data-nosnippet>433</a>
+<a href=#434 id=434 data-nosnippet>434</a>				Parachains::test_on_new_session();
+<a href=#435 id=435 data-nosnippet>435</a>			}
+<a href=#436 id=436 data-nosnippet>436</a>		}),
+<a href=#437 id=437 data-nosnippet>437</a>	);
+<a href=#438 id=438 data-nosnippet>438</a>}
+<a href=#439 id=439 data-nosnippet>439</a>
+<a href=#440 id=440 data-nosnippet>440</a><span class="doccomment">/// Advance whole sessions.
+<a href=#441 id=441 data-nosnippet>441</a></span><span class="kw">pub fn </span>run_to_session(n: BlockNumber) {
+<a href=#442 id=442 data-nosnippet>442</a>	run_to_block(n * BLOCKS_PER_SESSION);
+<a href=#443 id=443 data-nosnippet>443</a>}
+<a href=#444 id=444 data-nosnippet>444</a>
+<a href=#445 id=445 data-nosnippet>445</a><span class="doccomment">/// Have the validators approve `code`, so onboarding can proceed.
+<a href=#446 id=446 data-nosnippet>446</a>///
+<a href=#447 id=447 data-nosnippet>447</a>/// Copied from `polkadot_runtime_common::mock::conclude_pvf_checking`, which is `#[cfg(test)]`
+<a href=#448 id=448 data-nosnippet>448</a>/// and therefore not importable.
+<a href=#449 id=449 data-nosnippet>449</a></span><span class="kw">pub fn </span>conclude_pvf_checking(validation_code: <span class="kw-2">&amp;</span>ValidationCode, session_index: u32) {
+<a href=#450 id=450 data-nosnippet>450</a>	<span class="kw">use </span>polkadot_primitives::PvfCheckStatement;
+<a href=#451 id=451 data-nosnippet>451</a>
+<a href=#452 id=452 data-nosnippet>452</a>	<span class="kw">let </span>num_required = polkadot_primitives::supermajority_threshold(<span class="kw">crate</span>::VALIDATORS.len());
+<a href=#453 id=453 data-nosnippet>453</a>	<span class="kw">crate</span>::VALIDATORS.iter().enumerate().take(num_required).for_each(|(idx, key)| {
+<a href=#454 id=454 data-nosnippet>454</a>		<span class="kw">let </span>statement = PvfCheckStatement {
+<a href=#455 id=455 data-nosnippet>455</a>			accept: <span class="bool-val">true</span>,
+<a href=#456 id=456 data-nosnippet>456</a>			subject: validation_code.hash(),
+<a href=#457 id=457 data-nosnippet>457</a>			session_index,
+<a href=#458 id=458 data-nosnippet>458</a>			validator_index: (idx <span class="kw">as </span>u32).into(),
+<a href=#459 id=459 data-nosnippet>459</a>		};
+<a href=#460 id=460 data-nosnippet>460</a>		<span class="kw">let </span>signature = key.sign(<span class="kw-2">&amp;</span>statement.signing_payload());
+<a href=#461 id=461 data-nosnippet>461</a>		<span class="kw">let _ </span>= paras::Pallet::&lt;Runtime&gt;::include_pvf_check_statement(
+<a href=#462 id=462 data-nosnippet>462</a>			frame_system::Origin::&lt;Runtime&gt;::None.into(),
+<a href=#463 id=463 data-nosnippet>463</a>			statement,
+<a href=#464 id=464 data-nosnippet>464</a>			signature.into(),
+<a href=#465 id=465 data-nosnippet>465</a>		);
+<a href=#466 id=466 data-nosnippet>466</a>	});
+<a href=#467 id=467 data-nosnippet>467</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

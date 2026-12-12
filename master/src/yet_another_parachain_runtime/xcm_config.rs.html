@@ -351,18 +351,19 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#201 id=201 data-nosnippet>201</a>	<span class="kw">type </span>CurrencyMatcher = ();
 <a href=#202 id=202 data-nosnippet>202</a>	<span class="kw">type </span>TrustedLockers = ();
 <a href=#203 id=203 data-nosnippet>203</a>	<span class="kw">type </span>SovereignAccountOf = LocationToAccountId;
-<a href=#204 id=204 data-nosnippet>204</a>	<span class="kw">type </span>MaxLockers = ConstU32&lt;<span class="number">8</span>&gt;;
-<a href=#205 id=205 data-nosnippet>205</a>	<span class="kw">type </span>WeightInfo = pallet_xcm::TestWeightInfo;
-<a href=#206 id=206 data-nosnippet>206</a>	<span class="kw">type </span>AdminOrigin = EnsureRoot&lt;AccountId&gt;;
-<a href=#207 id=207 data-nosnippet>207</a>	<span class="kw">type </span>MaxRemoteLockConsumers = ConstU32&lt;<span class="number">0</span>&gt;;
-<a href=#208 id=208 data-nosnippet>208</a>	<span class="kw">type </span>RemoteLockConsumerIdentifier = ();
-<a href=#209 id=209 data-nosnippet>209</a>	<span class="kw">type </span>AuthorizedAliasConsideration = ();
-<a href=#210 id=210 data-nosnippet>210</a>}
-<a href=#211 id=211 data-nosnippet>211</a>
-<a href=#212 id=212 data-nosnippet>212</a><span class="kw">impl </span>cumulus_pallet_xcm::Config <span class="kw">for </span>Runtime {
-<a href=#213 id=213 data-nosnippet>213</a>	<span class="kw">type </span>RuntimeEvent = RuntimeEvent;
-<a href=#214 id=214 data-nosnippet>214</a>	<span class="kw">type </span>XcmExecutor = XcmExecutor&lt;XcmConfig&gt;;
-<a href=#215 id=215 data-nosnippet>215</a>}
+<a href=#204 id=204 data-nosnippet>204</a>	<span class="kw">type </span>TrapAccountLocation = pallet_xcm::AccountId32TrapLocation;
+<a href=#205 id=205 data-nosnippet>205</a>	<span class="kw">type </span>MaxLockers = ConstU32&lt;<span class="number">8</span>&gt;;
+<a href=#206 id=206 data-nosnippet>206</a>	<span class="kw">type </span>WeightInfo = pallet_xcm::TestWeightInfo;
+<a href=#207 id=207 data-nosnippet>207</a>	<span class="kw">type </span>AdminOrigin = EnsureRoot&lt;AccountId&gt;;
+<a href=#208 id=208 data-nosnippet>208</a>	<span class="kw">type </span>MaxRemoteLockConsumers = ConstU32&lt;<span class="number">0</span>&gt;;
+<a href=#209 id=209 data-nosnippet>209</a>	<span class="kw">type </span>RemoteLockConsumerIdentifier = ();
+<a href=#210 id=210 data-nosnippet>210</a>	<span class="kw">type </span>AuthorizedAliasConsideration = ();
+<a href=#211 id=211 data-nosnippet>211</a>}
+<a href=#212 id=212 data-nosnippet>212</a>
+<a href=#213 id=213 data-nosnippet>213</a><span class="kw">impl </span>cumulus_pallet_xcm::Config <span class="kw">for </span>Runtime {
+<a href=#214 id=214 data-nosnippet>214</a>	<span class="kw">type </span>RuntimeEvent = RuntimeEvent;
+<a href=#215 id=215 data-nosnippet>215</a>	<span class="kw">type </span>XcmExecutor = XcmExecutor&lt;XcmConfig&gt;;
+<a href=#216 id=216 data-nosnippet>216</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

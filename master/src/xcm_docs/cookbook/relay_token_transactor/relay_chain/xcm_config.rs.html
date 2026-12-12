@@ -304,18 +304,19 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../../
 <a href=#154 id=154 data-nosnippet>154</a>	<span class="kw">type </span>RemoteLockConsumerIdentifier = ();
 <a href=#155 id=155 data-nosnippet>155</a>	<span class="comment">// How to turn locations into accounts
 <a href=#156 id=156 data-nosnippet>156</a>	</span><span class="kw">type </span>SovereignAccountOf = LocationToAccountId;
-<a href=#157 id=157 data-nosnippet>157</a>	<span class="comment">// A currency to pay for things and its matcher, we are using the relay token
-<a href=#158 id=158 data-nosnippet>158</a>	</span><span class="kw">type </span>Currency = Balances;
-<a href=#159 id=159 data-nosnippet>159</a>	<span class="kw">type </span>CurrencyMatcher = IsConcrete&lt;HereLocation&gt;;
-<a href=#160 id=160 data-nosnippet>160</a>	<span class="comment">// Pallet benchmarks, no need for this example
-<a href=#161 id=161 data-nosnippet>161</a>	</span><span class="kw">type </span>WeightInfo = pallet_xcm::TestWeightInfo;
-<a href=#162 id=162 data-nosnippet>162</a>	<span class="comment">// Runtime types
-<a href=#163 id=163 data-nosnippet>163</a>	</span><span class="kw">type </span>RuntimeOrigin = RuntimeOrigin;
-<a href=#164 id=164 data-nosnippet>164</a>	<span class="kw">type </span>RuntimeCall = RuntimeCall;
-<a href=#165 id=165 data-nosnippet>165</a>	<span class="kw">type </span>RuntimeEvent = RuntimeEvent;
-<a href=#166 id=166 data-nosnippet>166</a>	<span class="comment">// Aliasing is disabled: xcm_executor::Config::Aliasers is set to `Nothing`.
-<a href=#167 id=167 data-nosnippet>167</a>	</span><span class="kw">type </span>AuthorizedAliasConsideration = Disabled;
-<a href=#168 id=168 data-nosnippet>168</a>}
+<a href=#157 id=157 data-nosnippet>157</a>	<span class="kw">type </span>TrapAccountLocation = pallet_xcm::AccountId32TrapLocation;
+<a href=#158 id=158 data-nosnippet>158</a>	<span class="comment">// A currency to pay for things and its matcher, we are using the relay token
+<a href=#159 id=159 data-nosnippet>159</a>	</span><span class="kw">type </span>Currency = Balances;
+<a href=#160 id=160 data-nosnippet>160</a>	<span class="kw">type </span>CurrencyMatcher = IsConcrete&lt;HereLocation&gt;;
+<a href=#161 id=161 data-nosnippet>161</a>	<span class="comment">// Pallet benchmarks, no need for this example
+<a href=#162 id=162 data-nosnippet>162</a>	</span><span class="kw">type </span>WeightInfo = pallet_xcm::TestWeightInfo;
+<a href=#163 id=163 data-nosnippet>163</a>	<span class="comment">// Runtime types
+<a href=#164 id=164 data-nosnippet>164</a>	</span><span class="kw">type </span>RuntimeOrigin = RuntimeOrigin;
+<a href=#165 id=165 data-nosnippet>165</a>	<span class="kw">type </span>RuntimeCall = RuntimeCall;
+<a href=#166 id=166 data-nosnippet>166</a>	<span class="kw">type </span>RuntimeEvent = RuntimeEvent;
+<a href=#167 id=167 data-nosnippet>167</a>	<span class="comment">// Aliasing is disabled: xcm_executor::Config::Aliasers is set to `Nothing`.
+<a href=#168 id=168 data-nosnippet>168</a>	</span><span class="kw">type </span>AuthorizedAliasConsideration = Disabled;
+<a href=#169 id=169 data-nosnippet>169</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

@@ -467,18 +467,19 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#317 id=317 data-nosnippet>317</a>	<span class="kw">type </span>CurrencyMatcher = IsConcrete&lt;TokenLocation&gt;;
 <a href=#318 id=318 data-nosnippet>318</a>	<span class="kw">type </span>TrustedLockers = ();
 <a href=#319 id=319 data-nosnippet>319</a>	<span class="kw">type </span>SovereignAccountOf = LocationConverter;
-<a href=#320 id=320 data-nosnippet>320</a>	<span class="kw">type </span>MaxLockers = ConstU32&lt;<span class="number">8</span>&gt;;
-<a href=#321 id=321 data-nosnippet>321</a>	<span class="kw">type </span>MaxRemoteLockConsumers = ConstU32&lt;<span class="number">0</span>&gt;;
-<a href=#322 id=322 data-nosnippet>322</a>	<span class="kw">type </span>RemoteLockConsumerIdentifier = ();
-<a href=#323 id=323 data-nosnippet>323</a>	<span class="kw">type </span>WeightInfo = <span class="kw">crate</span>::weights::pallet_xcm::WeightInfo&lt;Runtime&gt;;
-<a href=#324 id=324 data-nosnippet>324</a>	<span class="kw">type </span>AdminOrigin = EnsureRoot&lt;AccountId&gt;;
-<a href=#325 id=325 data-nosnippet>325</a>	<span class="kw">type </span>AuthorizedAliasConsideration = HoldConsideration&lt;
-<a href=#326 id=326 data-nosnippet>326</a>		AccountId,
-<a href=#327 id=327 data-nosnippet>327</a>		Balances,
-<a href=#328 id=328 data-nosnippet>328</a>		AuthorizeAliasHoldReason,
-<a href=#329 id=329 data-nosnippet>329</a>		LinearStoragePrice&lt;DepositPerItem, DepositPerByte, Balance&gt;,
-<a href=#330 id=330 data-nosnippet>330</a>	&gt;;
-<a href=#331 id=331 data-nosnippet>331</a>}
+<a href=#320 id=320 data-nosnippet>320</a>	<span class="kw">type </span>TrapAccountLocation = pallet_xcm::AccountId32TrapLocation;
+<a href=#321 id=321 data-nosnippet>321</a>	<span class="kw">type </span>MaxLockers = ConstU32&lt;<span class="number">8</span>&gt;;
+<a href=#322 id=322 data-nosnippet>322</a>	<span class="kw">type </span>MaxRemoteLockConsumers = ConstU32&lt;<span class="number">0</span>&gt;;
+<a href=#323 id=323 data-nosnippet>323</a>	<span class="kw">type </span>RemoteLockConsumerIdentifier = ();
+<a href=#324 id=324 data-nosnippet>324</a>	<span class="kw">type </span>WeightInfo = <span class="kw">crate</span>::weights::pallet_xcm::WeightInfo&lt;Runtime&gt;;
+<a href=#325 id=325 data-nosnippet>325</a>	<span class="kw">type </span>AdminOrigin = EnsureRoot&lt;AccountId&gt;;
+<a href=#326 id=326 data-nosnippet>326</a>	<span class="kw">type </span>AuthorizedAliasConsideration = HoldConsideration&lt;
+<a href=#327 id=327 data-nosnippet>327</a>		AccountId,
+<a href=#328 id=328 data-nosnippet>328</a>		Balances,
+<a href=#329 id=329 data-nosnippet>329</a>		AuthorizeAliasHoldReason,
+<a href=#330 id=330 data-nosnippet>330</a>		LinearStoragePrice&lt;DepositPerItem, DepositPerByte, Balance&gt;,
+<a href=#331 id=331 data-nosnippet>331</a>	&gt;;
+<a href=#332 id=332 data-nosnippet>332</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

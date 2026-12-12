@@ -174,8 +174,8 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#24 id=24 data-nosnippet>24</a><span class="kw">use </span>polkadot_runtime_parachains::FeeTracker;
 <a href=#25 id=25 data-nosnippet>25</a><span class="kw">use </span>xcm::latest::prelude::<span class="kw-2">*</span>;
 <a href=#26 id=26 data-nosnippet>26</a><span class="kw">use </span>xcm_builder::{
-<a href=#27 id=27 data-nosnippet>27</a>	AllowUnpaidExecutionFrom, EnsureXcmOrigin, FixedWeightBounds, FrameTransactionalProcessor,
-<a href=#28 id=28 data-nosnippet>28</a>	SignedAccountId32AsNative, SignedToAccountId32, WithUniqueTopic,
+<a href=#27 id=27 data-nosnippet>27</a>	AccountId32Aliases, AllowUnpaidExecutionFrom, EnsureXcmOrigin, FixedWeightBounds,
+<a href=#28 id=28 data-nosnippet>28</a>	FrameTransactionalProcessor, SignedAccountId32AsNative, SignedToAccountId32, WithUniqueTopic,
 <a href=#29 id=29 data-nosnippet>29</a>};
 <a href=#30 id=30 data-nosnippet>30</a><span class="kw">use </span>xcm_executor::{
 <a href=#31 id=31 data-nosnippet>31</a>	traits::{TransactAsset, WeightTrader},
@@ -336,15 +336,16 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#186 id=186 data-nosnippet>186</a>	<span class="kw">type </span>Currency = <span class="kw">crate</span>::Balances;
 <a href=#187 id=187 data-nosnippet>187</a>	<span class="kw">type </span>CurrencyMatcher = ();
 <a href=#188 id=188 data-nosnippet>188</a>	<span class="kw">type </span>TrustedLockers = ();
-<a href=#189 id=189 data-nosnippet>189</a>	<span class="kw">type </span>SovereignAccountOf = ();
-<a href=#190 id=190 data-nosnippet>190</a>	<span class="kw">type </span>MaxLockers = frame_support::traits::ConstU32&lt;<span class="number">8</span>&gt;;
-<a href=#191 id=191 data-nosnippet>191</a>	<span class="kw">type </span>MaxRemoteLockConsumers = frame_support::traits::ConstU32&lt;<span class="number">0</span>&gt;;
-<a href=#192 id=192 data-nosnippet>192</a>	<span class="kw">type </span>RemoteLockConsumerIdentifier = ();
-<a href=#193 id=193 data-nosnippet>193</a>	<span class="kw">type </span>WeightInfo = pallet_xcm::TestWeightInfo;
-<a href=#194 id=194 data-nosnippet>194</a>	<span class="kw">type </span>AdminOrigin = EnsureRoot&lt;<span class="kw">crate</span>::AccountId&gt;;
-<a href=#195 id=195 data-nosnippet>195</a>	<span class="comment">// Aliasing is disabled: xcm_executor::Config::Aliasers is set to `Nothing`.
-<a href=#196 id=196 data-nosnippet>196</a>	</span><span class="kw">type </span>AuthorizedAliasConsideration = Disabled;
-<a href=#197 id=197 data-nosnippet>197</a>}
+<a href=#189 id=189 data-nosnippet>189</a>	<span class="kw">type </span>SovereignAccountOf = AccountId32Aliases&lt;AnyNetwork, <span class="kw">crate</span>::AccountId&gt;;
+<a href=#190 id=190 data-nosnippet>190</a>	<span class="kw">type </span>TrapAccountLocation = pallet_xcm::AccountId32TrapLocation;
+<a href=#191 id=191 data-nosnippet>191</a>	<span class="kw">type </span>MaxLockers = frame_support::traits::ConstU32&lt;<span class="number">8</span>&gt;;
+<a href=#192 id=192 data-nosnippet>192</a>	<span class="kw">type </span>MaxRemoteLockConsumers = frame_support::traits::ConstU32&lt;<span class="number">0</span>&gt;;
+<a href=#193 id=193 data-nosnippet>193</a>	<span class="kw">type </span>RemoteLockConsumerIdentifier = ();
+<a href=#194 id=194 data-nosnippet>194</a>	<span class="kw">type </span>WeightInfo = pallet_xcm::TestWeightInfo;
+<a href=#195 id=195 data-nosnippet>195</a>	<span class="kw">type </span>AdminOrigin = EnsureRoot&lt;<span class="kw">crate</span>::AccountId&gt;;
+<a href=#196 id=196 data-nosnippet>196</a>	<span class="comment">// Aliasing is disabled: xcm_executor::Config::Aliasers is set to `Nothing`.
+<a href=#197 id=197 data-nosnippet>197</a>	</span><span class="kw">type </span>AuthorizedAliasConsideration = Disabled;
+<a href=#198 id=198 data-nosnippet>198</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

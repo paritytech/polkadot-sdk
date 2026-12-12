@@ -422,14 +422,15 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#272 id=272 data-nosnippet>272</a>	<span class="kw">type </span>CurrencyMatcher = IsConcrete&lt;TokenLocation&gt;;
 <a href=#273 id=273 data-nosnippet>273</a>	<span class="kw">type </span>TrustedLockers = ();
 <a href=#274 id=274 data-nosnippet>274</a>	<span class="kw">type </span>SovereignAccountOf = LocationConverter;
-<a href=#275 id=275 data-nosnippet>275</a>	<span class="kw">type </span>MaxLockers = ConstU32&lt;<span class="number">8</span>&gt;;
-<a href=#276 id=276 data-nosnippet>276</a>	<span class="kw">type </span>MaxRemoteLockConsumers = ConstU32&lt;<span class="number">0</span>&gt;;
-<a href=#277 id=277 data-nosnippet>277</a>	<span class="kw">type </span>RemoteLockConsumerIdentifier = ();
-<a href=#278 id=278 data-nosnippet>278</a>	<span class="kw">type </span>WeightInfo = <span class="kw">crate</span>::weights::pallet_xcm::WeightInfo&lt;Runtime&gt;;
-<a href=#279 id=279 data-nosnippet>279</a>	<span class="kw">type </span>AdminOrigin = EnsureRoot&lt;AccountId&gt;;
-<a href=#280 id=280 data-nosnippet>280</a>	<span class="comment">// Aliasing is disabled: xcm_executor::Config::Aliasers only allows `AliasChildLocation`.
-<a href=#281 id=281 data-nosnippet>281</a>	</span><span class="kw">type </span>AuthorizedAliasConsideration = Disabled;
-<a href=#282 id=282 data-nosnippet>282</a>}
+<a href=#275 id=275 data-nosnippet>275</a>	<span class="kw">type </span>TrapAccountLocation = pallet_xcm::AccountId32TrapLocation;
+<a href=#276 id=276 data-nosnippet>276</a>	<span class="kw">type </span>MaxLockers = ConstU32&lt;<span class="number">8</span>&gt;;
+<a href=#277 id=277 data-nosnippet>277</a>	<span class="kw">type </span>MaxRemoteLockConsumers = ConstU32&lt;<span class="number">0</span>&gt;;
+<a href=#278 id=278 data-nosnippet>278</a>	<span class="kw">type </span>RemoteLockConsumerIdentifier = ();
+<a href=#279 id=279 data-nosnippet>279</a>	<span class="kw">type </span>WeightInfo = <span class="kw">crate</span>::weights::pallet_xcm::WeightInfo&lt;Runtime&gt;;
+<a href=#280 id=280 data-nosnippet>280</a>	<span class="kw">type </span>AdminOrigin = EnsureRoot&lt;AccountId&gt;;
+<a href=#281 id=281 data-nosnippet>281</a>	<span class="comment">// Aliasing is disabled: xcm_executor::Config::Aliasers only allows `AliasChildLocation`.
+<a href=#282 id=282 data-nosnippet>282</a>	</span><span class="kw">type </span>AuthorizedAliasConsideration = Disabled;
+<a href=#283 id=283 data-nosnippet>283</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

@@ -1234,7 +1234,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#1084 id=1084 data-nosnippet>1084</a>
 <a href=#1085 id=1085 data-nosnippet>1085</a><span class="kw">impl</span>&lt;T: Decode&gt; Decode <span class="kw">for </span>WrapperOpaque&lt;T&gt; {
 <a href=#1086 id=1086 data-nosnippet>1086</a>	<span class="kw">fn </span>decode&lt;I: Input&gt;(input: <span class="kw-2">&amp;mut </span>I) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>, codec::Error&gt; {
-<a href=#1087 id=1087 data-nosnippet>1087</a>		<span class="prelude-val">Ok</span>(<span class="self">Self</span>(T::decode_all_with_depth_limit(
+<a href=#1087 id=1087 data-nosnippet>1087</a>		<span class="prelude-val">Ok</span>(<span class="self">Self</span>(<span class="kw">crate</span>::decode_depth::decode_all_with_depth_limit(
 <a href=#1088 id=1088 data-nosnippet>1088</a>			<span class="kw">crate</span>::MAX_EXTRINSIC_DEPTH,
 <a href=#1089 id=1089 data-nosnippet>1089</a>			<span class="kw-2">&amp;mut &amp;</span>&lt;Vec&lt;u8&gt;&gt;::decode(input)<span class="question-mark">?</span>[..],
 <a href=#1090 id=1090 data-nosnippet>1090</a>		)<span class="question-mark">?</span>))
