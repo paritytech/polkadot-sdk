@@ -48,6 +48,7 @@ path = "src/bin/inherent_decode.rs"
 arbitrary = { features = ["derive"], workspace = true }
 codec = { workspace = true, default-features = true }
 cumulus-primitives-spec-messaging = { workspace = true, default-features = true }
+cumulus-primitives-spec-messaging-protocol = { workspace = true, default-features = true }
 honggfuzz = { workspace = true }
 mmr-lib = { workspace = true, default-features = true }
 polkadot-parachain-primitives = { workspace = true, default-features = true }
