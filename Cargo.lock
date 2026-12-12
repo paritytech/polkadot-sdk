@@ -15895,6 +15895,7 @@ dependencies = [
  "staging-xcm",
  "staging-xcm-builder",
  "staging-xcm-executor",
+ "xcm-procedural",
 ]
 
 [[package]]
@@ -31865,6 +31866,7 @@ version = "7.0.0"
 dependencies = [
  "Inflector",
  "frame-support",
+ "proc-macro-crate",
  "proc-macro2 1.0.107",
  "quote 1.0.47",
  "staging-xcm",
