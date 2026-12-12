@@ -694,6 +694,17 @@ where
 				return Err(ArchiveError::Diverged);
 			}
 			if previous_count < leaf_count {
+				if previous_count > 0 {
+					// Nothing serves rows below the new floors; backfill rebuilds them from peers.
+					// The batch keeps shared peaks.
+					let payloads =
+						(floors.payload..previous_count).map(|i| payload_key(&stream, i));
+					let nodes = get_peaks(mmr_size(floors.node))
+						.into_iter()
+						.chain(mmr_size(floors.node)..mmr_size(previous_count))
+						.map(|pos| node_key(&stream, pos));
+					batch.delete.extend(payloads.chain(nodes));
+				}
 				floors.payload = leaf_count;
 				floors.node = leaf_count;
 			}
