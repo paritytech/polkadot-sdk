@@ -36,51 +36,65 @@ pub(super) async fn outage_and_follow(
 	sender: &OnlineClient<PolkadotConfig>,
 	receiver: &OnlineClient<PolkadotConfig>,
 ) -> Result<(), anyhow::Error> {
-	let start = inbound_count(receiver).await?;
-	let end = start + BACKLOG;
 	let mut blocks = receiver.blocks().subscribe_finalized().await?;
-	let calls = (0..BACKLOG).map(|_| send_xcm_to(RECEIVER)).collect::<Vec<_>>();
-	let batch = Value::unnamed_variant(
-		"Utility",
-		[Value::named_variant("batch_all", [("calls", Value::unnamed_composite(calls))])],
-	);
-	let ids = sudo_sent(sender, batch).await?;
-	log::info!("{SENDER} sent leaves {start}..{end}");
+	let batch = batch_all((0..BACKLOG).map(|_| send_xcm_to(RECEIVER)).collect());
+	// Keep the receiver from draining the batch while the sender finalizes its message ids.
+	let destination = network.get_node(RECEIVER_COLLATOR)?;
+	destination.pause().await?;
+	let sent = submit_sudo(sender, batch, true).await;
+	destination.resume().await?;
+	let (hash, ids) = sent?;
+	anyhow::ensure!(ids.len() as u64 == BACKLOG, "incomplete outage batch");
+
+	// Other XCMs can share the send block, so use the batch's own stream positions.
+	let mut positions = Vec::new();
+	for event in sender.blocks().at(hash).await?.events().await?.iter() {
+		let event = event?;
+		if event.pallet_name() == "SpecMessaging" && event.variant_name() == "XcmSent" {
+			let (channel, position, id) =
+				<(OutChannelId, u64, [u8; 32])>::decode_all(&mut event.field_bytes())?;
+			if channel == out_channel() && ids.contains(&id.to_vec()) {
+				positions.push(position);
+			}
+		}
+	}
+	anyhow::ensure!(positions.len() == ids.len(), "missing outage batch positions");
+	let start = positions[0];
+	let end = start + BACKLOG;
+	anyhow::ensure!(positions.into_iter().eq(start..end), "noncontiguous outage batch");
+	log::info!("{SENDER} finalized leaves {start}..{end} at {hash:#x}");
 
 	// Pause once the receiver's best block consumed some: its node fetched the whole backlog.
 	let collator = network.get_node(SENDER_COLLATOR)?;
-	let mut paused_at = start;
 	for _ in 0..120 {
-		paused_at = inbound_count(receiver).await?;
-		if paused_at > start {
+		if inbound_count(receiver).await? > start {
 			break;
 		}
 		tokio::time::sleep(Duration::from_secs(1)).await;
 	}
-	if paused_at == start || paused_at == end {
-		return Err(anyhow!(
-			"{RECEIVER} consumed up to {paused_at} of {start}..{end} before a pause"
-		));
-	}
 	collator.pause().await?;
-	log::info!(
-		"Paused {SENDER_COLLATOR}, {SENDER}'s only collator, with leaf {paused_at} consumed"
-	);
-
 	let mut processed = Vec::new();
 	let follow = async {
+		let paused_at = inbound_count(receiver).await?;
+		anyhow::ensure!(
+			start < paused_at && paused_at < end,
+			"{RECEIVER} consumed up to {paused_at} of {start}..{end} at the pause"
+		);
+		log::info!("Paused {SENDER_COLLATOR} with leaves {paused_at}..{end} outstanding");
 		while let Some(block) = blocks.next().await {
 			let block = block?;
 			processed.extend(delivered_ids(&block, &ids).await?);
 			if processed.len() == ids.len() {
-				return Ok(block.number());
+				let consumed = inbound_count_at(receiver, block.hash()).await?;
+				anyhow::ensure!(consumed >= end, "finalized only {consumed} of {end} leaves");
+				return Ok((paused_at, block.number()));
 			}
 		}
 		Err(anyhow!("receiver block subscription ended"))
 	};
 	let followed = tokio::time::timeout(Duration::from_secs(240), follow).await;
 	collator.resume().await?;
-	let done = followed.map_err(|_| {
+	let (paused_at, done) = followed.map_err(|_| {
 		anyhow!("{} of {BACKLOG} XCMs executed within 4 minutes of the outage", processed.len())
 	})??;
 	if processed != ids {
