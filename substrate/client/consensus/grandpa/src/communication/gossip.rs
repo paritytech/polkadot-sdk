@@ -3284,6 +3284,22 @@ mod tests {
 	}
 
 	#[test]
+	fn checked_old_catch_up_reply_does_not_cancel_newer_request() {
+		let (val, peers) = catch_up_validator(1);
+		let peer = peers[0];
+		assert_eq!(announce_round(&val, &peer, 10), vec![peer]);
+		assert_eq!(reply(&val, &peer, 9), reply_accepted());
+
+		// the reply's processing took too long, so we ask the peer again.
+		expire_catch_up_request(&val, &peer);
+		assert_eq!(announce_round(&val, &peer, 11), vec![peer]);
+
+		// the old reply isn't imported, but the peer may still answer our new request.
+		assert!(!val.inner.write().note_catch_up_message_checked(&peer, Round(9)));
+		assert_eq!(reply(&val, &peer, 10), reply_accepted());
+	}
+
+	#[test]
 	fn stale_catch_up_reply_frees_its_slot_without_penalty() {
 		let (val, peers) = catch_up_validator(4);
 		let (stale, waiting) = (peers[0], peers[3]);
