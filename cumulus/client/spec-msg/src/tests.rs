@@ -564,7 +564,7 @@ fn every_refusal_is_typed() {
 		archive.serve_messages(&messages(a, 3, root2, u32::MAX), u32::MAX),
 		Err(FetchError::OutsideHorizon { lowest })
 	);
-	// Proofs only need the nodes: also refused below the node floor, served at it.
+	// Proof-only requests share the same serving boundary.
 	assert_eq!(
 		archive.serve_messages(&messages(a, 3, root2, 0), u32::MAX),
 		Err(FetchError::OutsideHorizon { lowest })
