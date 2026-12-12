@@ -64,6 +64,14 @@ pub use bridge_hub_common;
 #[cfg(feature = "bridge-runtime-common")]
 pub use bridge_runtime_common;
 
+/// Common utilities for pallets and/or runtime.
+#[cfg(feature = "bulletin-pallets-common")]
+pub use bulletin_pallets_common;
+
+/// Primitives for transaction storage pallet.
+#[cfg(feature = "bulletin-transaction-storage-primitives")]
+pub use bulletin_transaction_storage_primitives;
+
 /// AURA authorization types, signing payloads, and collator proofs for JAM parachains.
 #[cfg(feature = "cumulus-aura-authorizer-utils")]
 pub use cumulus_aura_authorizer_utils;
@@ -178,6 +186,10 @@ pub use cumulus_primitives_proof_size_hostfunction;
 /// Speculative Messaging primitives.
 #[cfg(feature = "cumulus-primitives-spec-messaging")]
 pub use cumulus_primitives_spec_messaging;
+
+/// Speculative messaging channel, inherent, fetch and runtime API types.
+#[cfg(feature = "cumulus-primitives-spec-messaging-protocol")]
+pub use cumulus_primitives_spec_messaging_protocol;
 
 /// Utilities to reclaim storage weight.
 #[cfg(feature = "cumulus-primitives-storage-weight-reclaim")]
@@ -415,6 +427,22 @@ pub use pallet_bridge_relayers;
 #[cfg(feature = "pallet-broker")]
 pub use pallet_broker;
 
+/// Data renewal pallet for the Bulletin chain (manual + auto renewal).
+#[cfg(feature = "pallet-bulletin-data-renewal")]
+pub use pallet_bulletin_data_renewal;
+
+/// Pallet for promoting HOP pool data to permanent chain storage.
+#[cfg(feature = "pallet-bulletin-hop-promotion")]
+pub use pallet_bulletin_hop_promotion;
+
+/// Storage chain pallet.
+#[cfg(feature = "pallet-bulletin-transaction-storage")]
+pub use pallet_bulletin_transaction_storage;
+
+/// Runtime API for the Bulletin Chain transaction-storage pallet.
+#[cfg(feature = "pallet-bulletin-transaction-storage-runtime-api")]
+pub use pallet_bulletin_transaction_storage_runtime_api;
+
 /// FRAME pallet to manage child bounties.
 #[cfg(feature = "pallet-child-bounties")]
 pub use pallet_child_bounties;
@@ -431,22 +459,6 @@ pub use pallet_collective;
 /// Managed content.
 #[cfg(feature = "pallet-collective-content")]
 pub use pallet_collective_content;
-
-/// FRAME pallet for WASM contracts.
-#[cfg(feature = "pallet-contracts")]
-pub use pallet_contracts;
-
-/// A mock network for testing pallet-contracts.
-#[cfg(feature = "pallet-contracts-mock-network")]
-pub use pallet_contracts_mock_network;
-
-/// Procedural macros used in pallet_contracts.
-#[cfg(feature = "pallet-contracts-proc-macro")]
-pub use pallet_contracts_proc_macro;
-
-/// Exposes all the host functions that a contract can import.
-#[cfg(feature = "pallet-contracts-uapi")]
-pub use pallet_contracts_uapi;
 
 /// FRAME pallet for conviction voting in referenda.
 #[cfg(feature = "pallet-conviction-voting")]

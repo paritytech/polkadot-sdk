@@ -49,7 +49,7 @@ rstest = { workspace = true }
 subxt = { workspace = true, features = ["native"] }
 subxt-signer = { workspace = true, features = ["sr25519"] }
 
-cid = { workspace = true }
+cid = { workspace = true, default-features = true }
 hex = { workspace = true, default-features = true }
 multihash = { workspace = true, default-features = true }
 tempfile = { workspace = true }

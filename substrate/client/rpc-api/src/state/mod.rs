@@ -114,7 +114,7 @@ pub trait StateApi<Hash> {
 	) -> Result<Vec<StorageChangeSet<Hash>>, Error>;
 
 	/// Returns proof of storage entries at a specific block's state.
-	#[method(name = "state_getReadProof", blocking)]
+	#[method(name = "state_getReadProof", blocking, with_extensions)]
 	fn read_proof(
 		&self,
 		keys: Vec<StorageKey>,

@@ -262,7 +262,7 @@ pub fn streams_root_from_proof(
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::{test_utils::ch, PrivateKind};
+	use crate::test_utils::ch;
 	use sp_core::H256;
 
 	fn root(b: u8) -> Hash {
@@ -285,7 +285,7 @@ mod tests {
 			(ch(2000), root(0xA)),
 			(ch(3000), root(0xC)),
 			(StreamId::Ack { recipient: 2000.into(), domain: 0, num: 0 }, root(0xD)),
-			(StreamId::Broadcast { domain: 1, subdomain: 0, num: 7 }, root(0xE)),
+			(StreamId::Ack { recipient: 2000.into(), domain: 1, num: 7 }, root(0xE)),
 		])
 	}
 
@@ -296,7 +296,7 @@ mod tests {
 		assert_eq!(
 			streams_root(&entries()).unwrap(),
 			StreamsRoot(H256(hex_literal::hex!(
-				"12de235fb6d96933d6ba770efe16f891c87fb8a88a75e37a384b88ba11dee0dc"
+				"2dbd55a07508efe55c0b9b33eb4499d1844e40e21146945bf8dcf39a6dfa16b2"
 			))),
 		);
 	}
@@ -362,10 +362,10 @@ mod tests {
 
 	#[test]
 	fn a_full_depth_proof_round_trips_and_verifies() {
-		// A neighbour at every bit gives `stream` the deepest possible path.
-		let stream = StreamId::Private { kind: PrivateKind::new(0x80).unwrap(), body: [0; 7] };
+		// Channel and Ack share the first seven key bits.
+		let stream = ch(0);
 		let mut map = BTreeMap::from([(stream, root(1))]);
-		for bit in 0..KEY_BITS {
+		for bit in 7..KEY_BITS {
 			let mut key = stream.to_bytes();
 			key[bit / 8] ^= 0x80 >> (bit % 8);
 			map.insert(StreamId::from_bytes(key).unwrap(), root(2));
@@ -373,7 +373,7 @@ mod tests {
 
 		let tree = StreamsTree::from_entries(&map);
 		let (r, proof) = tree.gen_stream_proof(stream).unwrap();
-		assert_eq!(proof.steps.len(), KEY_BITS);
+		assert_eq!(proof.steps.len(), KEY_BITS - 7);
 		let decoded = StreamProof::decode_all(&mut &proof.encode()[..]).unwrap();
 		assert!(verify_stream_membership(r, stream, root(1), &decoded));
 		assert_eq!(Some(r), streams_root(&map));
@@ -602,21 +602,16 @@ mod tests {
 		let mut tree = StreamsTree::new();
 
 		// Narrow field ranges give keys that split inside the kind, recipient and domain bytes.
-		let random_stream = |x: u64| match x % 3 {
+		let random_stream = |x: u64| match x % 2 {
 			0 => StreamId::Channel {
 				recipient: (((x >> 8) % 64) as u32).into(),
 				domain: (x >> 16) as u8 % 2,
 				num: (x >> 24) as u16 % 4,
 			},
-			1 => StreamId::Ack {
+			_ => StreamId::Ack {
 				recipient: (((x >> 8) % 64) as u32).into(),
 				domain: (x >> 16) as u8 % 2,
 				num: (x >> 24) as u16 % 4,
-			},
-			_ => StreamId::Broadcast {
-				domain: (x >> 8) as u16 % 4,
-				subdomain: (x >> 16) as u8 % 2,
-				num: (x >> 24) as u32 % 64,
 			},
 		};
 

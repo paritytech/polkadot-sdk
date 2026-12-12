@@ -378,11 +378,12 @@ pub mod pallet {
 					// Ensure child-bounty curator fee is less than child-bounty value.
 					ensure!(fee < child_bounty.value, BountiesError::<T>::InvalidFee);
 
-					// Add child-bounty curator fee to the cumulative sum. To be
+					// Replace the child-bounty curator fee in the cumulative sum. To be
 					// subtracted from the parent bounty curator when claiming
-					// bounty.
+					// bounty. The previous fee is still part of the sum if a curator
+					// was proposed before and then unassigned.
 					ChildrenCuratorFees::<T>::mutate(parent_bounty_id, |value| {
-						*value = value.saturating_add(fee)
+						*value = value.saturating_sub(child_bounty.fee).saturating_add(fee)
 					});
 
 					// Update the child-bounty curator fee.

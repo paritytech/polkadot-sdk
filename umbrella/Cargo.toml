@@ -20,6 +20,8 @@ std = [
 	"bp-xcm-bridge-hub?/std",
 	"bridge-hub-common?/std",
 	"bridge-runtime-common?/std",
+	"bulletin-pallets-common?/std",
+	"bulletin-transaction-storage-primitives?/std",
 	"cumulus-aura-authorizer-utils?/std",
 	"cumulus-pallet-aura-ext?/std",
 	"cumulus-pallet-parachain-system-proc-macro?/std",
@@ -34,6 +36,7 @@ std = [
 	"cumulus-primitives-core?/std",
 	"cumulus-primitives-parachain-inherent?/std",
 	"cumulus-primitives-proof-size-hostfunction?/std",
+	"cumulus-primitives-spec-messaging-protocol?/std",
 	"cumulus-primitives-spec-messaging?/std",
 	"cumulus-primitives-storage-weight-reclaim?/std",
 	"cumulus-primitives-timestamp?/std",
@@ -79,12 +82,14 @@ std = [
 	"pallet-bridge-parachains?/std",
 	"pallet-bridge-relayers?/std",
 	"pallet-broker?/std",
+	"pallet-bulletin-data-renewal?/std",
+	"pallet-bulletin-hop-promotion?/std",
+	"pallet-bulletin-transaction-storage-runtime-api?/std",
+	"pallet-bulletin-transaction-storage?/std",
 	"pallet-child-bounties?/std",
 	"pallet-collator-selection?/std",
 	"pallet-collective-content?/std",
 	"pallet-collective?/std",
-	"pallet-contracts-mock-network?/std",
-	"pallet-contracts?/std",
 	"pallet-conviction-voting?/std",
 	"pallet-core-fellowship?/std",
 	"pallet-dap?/std",
@@ -244,6 +249,7 @@ runtime-benchmarks = [
 	"assets-common?/runtime-benchmarks",
 	"bridge-hub-common?/runtime-benchmarks",
 	"bridge-runtime-common?/runtime-benchmarks",
+	"bulletin-pallets-common?/runtime-benchmarks",
 	"cumulus-pallet-parachain-system?/runtime-benchmarks",
 	"cumulus-pallet-session-benchmarking?/runtime-benchmarks",
 	"cumulus-pallet-weight-reclaim?/runtime-benchmarks",
@@ -280,12 +286,13 @@ runtime-benchmarks = [
 	"pallet-bridge-parachains?/runtime-benchmarks",
 	"pallet-bridge-relayers?/runtime-benchmarks",
 	"pallet-broker?/runtime-benchmarks",
+	"pallet-bulletin-data-renewal?/runtime-benchmarks",
+	"pallet-bulletin-hop-promotion?/runtime-benchmarks",
+	"pallet-bulletin-transaction-storage?/runtime-benchmarks",
 	"pallet-child-bounties?/runtime-benchmarks",
 	"pallet-collator-selection?/runtime-benchmarks",
 	"pallet-collective-content?/runtime-benchmarks",
 	"pallet-collective?/runtime-benchmarks",
-	"pallet-contracts-mock-network?/runtime-benchmarks",
-	"pallet-contracts?/runtime-benchmarks",
 	"pallet-conviction-voting?/runtime-benchmarks",
 	"pallet-core-fellowship?/runtime-benchmarks",
 	"pallet-dap?/runtime-benchmarks",
@@ -384,6 +391,7 @@ runtime-benchmarks = [
 ]
 try-runtime = [
 	"assets-common?/try-runtime",
+	"bulletin-pallets-common?/try-runtime",
 	"cumulus-pallet-aura-ext?/try-runtime",
 	"cumulus-pallet-parachain-system?/try-runtime",
 	"cumulus-pallet-solo-to-para?/try-runtime",
@@ -425,11 +433,13 @@ try-runtime = [
 	"pallet-bridge-parachains?/try-runtime",
 	"pallet-bridge-relayers?/try-runtime",
 	"pallet-broker?/try-runtime",
+	"pallet-bulletin-data-renewal?/try-runtime",
+	"pallet-bulletin-hop-promotion?/try-runtime",
+	"pallet-bulletin-transaction-storage?/try-runtime",
 	"pallet-child-bounties?/try-runtime",
 	"pallet-collator-selection?/try-runtime",
 	"pallet-collective-content?/try-runtime",
 	"pallet-collective?/try-runtime",
-	"pallet-contracts?/try-runtime",
 	"pallet-conviction-voting?/try-runtime",
 	"pallet-core-fellowship?/try-runtime",
 	"pallet-dap?/try-runtime",
@@ -523,7 +533,6 @@ serde = [
 	"pallet-asset-tx-payment?/serde",
 	"pallet-beefy-mmr?/serde",
 	"pallet-beefy?/serde",
-	"pallet-contracts?/serde",
 	"pallet-conviction-voting?/serde",
 	"pallet-democracy?/serde",
 	"pallet-message-queue?/serde",
@@ -580,6 +589,8 @@ runtime-full = [
 	"bp-xcm-bridge-hub-router",
 	"bridge-hub-common",
 	"bridge-runtime-common",
+	"bulletin-pallets-common",
+	"bulletin-transaction-storage-primitives",
 	"cumulus-aura-authorizer-utils",
 	"cumulus-pallet-aura-ext",
 	"cumulus-pallet-parachain-system",
@@ -595,6 +606,7 @@ runtime-full = [
 	"cumulus-primitives-parachain-inherent",
 	"cumulus-primitives-proof-size-hostfunction",
 	"cumulus-primitives-spec-messaging",
+	"cumulus-primitives-spec-messaging-protocol",
 	"cumulus-primitives-storage-weight-reclaim",
 	"cumulus-primitives-timestamp",
 	"cumulus-primitives-utility",
@@ -641,13 +653,14 @@ runtime-full = [
 	"pallet-bridge-parachains",
 	"pallet-bridge-relayers",
 	"pallet-broker",
+	"pallet-bulletin-data-renewal",
+	"pallet-bulletin-hop-promotion",
+	"pallet-bulletin-transaction-storage",
+	"pallet-bulletin-transaction-storage-runtime-api",
 	"pallet-child-bounties",
 	"pallet-collator-selection",
 	"pallet-collective",
 	"pallet-collective-content",
-	"pallet-contracts",
-	"pallet-contracts-proc-macro",
-	"pallet-contracts-uapi",
 	"pallet-conviction-voting",
 	"pallet-core-fellowship",
 	"pallet-dap",
@@ -903,7 +916,6 @@ node = [
 	"frame-support-procedural-tools",
 	"mmr-gadget",
 	"mmr-rpc",
-	"pallet-contracts-mock-network",
 	"pallet-transaction-payment-rpc",
 	"polkadot-approval-distribution",
 	"polkadot-availability-bitfield-distribution",
@@ -1114,6 +1126,16 @@ default-features = false
 optional = true
 path = "../bridges/bin/runtime-common"
 
+[dependencies.bulletin-pallets-common]
+default-features = false
+optional = true
+path = "../substrate/frame/bulletin/common"
+
+[dependencies.bulletin-transaction-storage-primitives]
+default-features = false
+optional = true
+path = "../substrate/frame/bulletin/transaction-storage/primitives"
+
 [dependencies.cumulus-aura-authorizer-utils]
 default-features = false
 optional = true
@@ -1188,6 +1210,11 @@ path = "../cumulus/primitives/proof-size-hostfunction"
 default-features = false
 optional = true
 path = "../cumulus/primitives/spec-messaging"
+
+[dependencies.cumulus-primitives-spec-messaging-protocol]
+default-features = false
+optional = true
+path = "../cumulus/primitives/spec-messaging/protocol"
 
 [dependencies.cumulus-primitives-storage-weight-reclaim]
 default-features = false
@@ -1419,6 +1446,26 @@ default-features = false
 optional = true
 path = "../substrate/frame/broker"
 
+[dependencies.pallet-bulletin-data-renewal]
+default-features = false
+optional = true
+path = "../substrate/frame/bulletin/data-renewal"
+
+[dependencies.pallet-bulletin-hop-promotion]
+default-features = false
+optional = true
+path = "../substrate/frame/bulletin/hop-promotion"
+
+[dependencies.pallet-bulletin-transaction-storage]
+default-features = false
+optional = true
+path = "../substrate/frame/bulletin/transaction-storage"
+
+[dependencies.pallet-bulletin-transaction-storage-runtime-api]
+default-features = false
+optional = true
+path = "../substrate/frame/bulletin/transaction-storage/runtime-api"
+
 [dependencies.pallet-child-bounties]
 default-features = false
 optional = true
@@ -1438,21 +1485,6 @@ path = "../substrate/frame/collective"
 default-features = false
 optional = true
 path = "../cumulus/parachains/pallets/collective-content"
-
-[dependencies.pallet-contracts]
-default-features = false
-optional = true
-path = "../substrate/frame/contracts"
-
-[dependencies.pallet-contracts-proc-macro]
-default-features = false
-optional = true
-path = "../substrate/frame/contracts/proc-macro"
-
-[dependencies.pallet-contracts-uapi]
-default-features = false
-optional = true
-path = "../substrate/frame/contracts/uapi"
 
 [dependencies.pallet-conviction-voting]
 default-features = false
@@ -2388,11 +2420,6 @@ path = "../substrate/client/merkle-mountain-range"
 default-features = false
 optional = true
 path = "../substrate/client/merkle-mountain-range/rpc"
-
-[dependencies.pallet-contracts-mock-network]
-default-features = false
-optional = true
-path = "../substrate/frame/contracts/mock-network"
 
 [dependencies.pallet-transaction-payment-rpc]
 default-features = false
