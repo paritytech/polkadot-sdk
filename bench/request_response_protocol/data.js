@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797045763233,
+  "lastUpdate": 1797078148211,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -160703,6 +160703,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2743032546,
             "range": "± 27694287",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "karol@parity.io",
+            "name": "Karol Kokoszka",
+            "username": "karolk91"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "c1fffe5c5d4e81bd0611a2ef428f6a09f18b24e2",
+          "message": "bulletin chain pallets & westend runtime migration to SDK (#14232)\n\nPhase 1 of paritytech/polkadot-bulletin-chain#867.\n\nMoves the Bulletin pallets and the Bulletin Westend runtime from\n`paritytech/polkadot-bulletin-chain` into\nthis repository. The PR contains minimal set of changes that makes the\ncode build and pass CI. Pallet and runtime logic do not change.\n\n\n| From `polkadot-bulletin-chain` | To |\n|---|---|\n| `pallets/common` | `substrate/frame/bulletin/common` |\n| `pallets/data-renewal` | `substrate/frame/bulletin/data-renewal` |\n| `pallets/hop-promotion` | `substrate/frame/bulletin/hop-promotion` |\n| `pallets/transaction-storage` (with `primitives`, `runtime-api`) |\n`substrate/frame/bulletin/transaction-storage` |\n| `runtimes/bulletin-westend` (with `tests/`) |\n`cumulus/parachains/runtimes/bulletin/bulletin-westend` |\n| `runtimes/bulletin-westend/integration-tests` |\n`cumulus/parachains/integration-tests/emulated/tests/bulletin/bulletin-westend`\n|\n\nSource commit: `0eed58799be21d7d3dbf3d63895c73d2936c9c2c`. The pallet\ncode at that commit is the code of\nthe 0.15.0 crates on crates.io.\n\n## How the migration was done\n\n1. **Import.** An unmodified copy of 77 files. Every file has the same\ngit blob id as in the source\nrepository; only the path differs. The commit message lists the 20 other\ncontributors of these files as\nco-authors, so the squashed commit credits them.\n2. **Adaptation.** Every change needed for this workspace (57 files).\nSee the next section.\n3. **License.** The runtime and its tests change from GPL-3.0-only to\nApache-2.0 (38 files). The commit\ncontains only that.\n4. **Runtime matrix.** A `bulletin-westend` entry in\n`.github/workflows/runtimes-matrix.json`. This\nenables `/cmd bench` and the short benchmark CI job for the runtime.\n\n## What the adaptation commit changes\n\n| Area | Files | Change |\n|---|---|---|\n| Workspace root | `Cargo.toml`, `Cargo.lock` | 8 members, 7\n`[workspace.dependencies]` entries, lock entries for the new crates.\n`cid` gets `default-features = false`, because\n`bulletin-transaction-storage-primitives` is `no_std`. |\n| Existing crates | 6 | `cid` with `default-features = true` in\n`sc-network`, `sc-network-bitswap`, `sc-rpc-spec-v2`,\n`sc-storage-chain-sync` and `cumulus-zombienet-sdk-tests` (same features\nas before). One comment in the Asset Hub Westend runtime that said the\nBulletin runtime is built in another repository. |\n| Umbrella crate | 2 | The six pallet crates are added by\n`scripts/generate-umbrella.py`. The runtime and the tests are `publish =\nfalse` and stay out. |\n| Pallets | 35 | `polkadot-sdk-frame` is named `frame` in this\nworkspace: rename in 4 manifests and 19 Rust files. `[lints] workspace =\ntrue`. `substrate/HEADER-APACHE2` header on all Rust files (17 had a\nheader without the Substrate line; the license was Apache-2.0 already).\n`rustfmt` with the config of this repository. READMEs: lines wrapped to\n120 characters, links fixed. Four comments now name\n`polkadot-bulletin-chain` or `polkadot-fellows/runtimes` instead of bare\npaths and issue numbers. |\n| Runtime | 4 | `[lints] workspace = true` and key order in the\nmanifest. `type ConsumptionRecordSource = ();` for\n`cumulus_pallet_parachain_system::Config` (added on master by #13907).\n`rustfmt` in one file. One test comment. |\n| Emulated tests | 8 | The crate had copies of the Westend and Asset Hub\nWestend test chains. The 3 files are deleted and the tests use\n`westend-emulated-chain` and `asset-hub-westend-emulated-chain`. The\ncrate keeps its own 3-chain network. Manifest dependencies updated. |\n\nThe only changes to Rust code, other than comments and formatting, are\nthe `frame` rename, the one runtime config line and the imports of the\nemulated tests.\n\n  ## Open questions\n\n1. **Paths.** Are these the right locations?\n   - Pallets in `substrate/frame/bulletin/*`\n   - Runtime in `cumulus/parachains/runtimes/bulletin/bulletin-westend`\n- Emulated tests in `emulated/tests/bulletin/bulletin-westend`, with\ntheir own network.\n2. **Crate names.** Keep the `bulletin` prefix, or remove it? This PR\nkeeps the names. Facts:\n- `pallet-bulletin-transaction-storage`, `pallet-bulletin-data-renewal`,\n`pallet-bulletin-hop-promotion`, `bulletin-pallets-common`,\n`bulletin-transaction-storage-primitives` and\n`pallet-bulletin-transaction-storage-runtime-api` are on crates.io up to\n0.15.0.\n`polkadot-fellows/runtimes` (`bulletin-polkadot`) and\n`paseo-network/runtimes` use them.\n- Without the prefix, `pallet-transaction-storage` is the name of the\nexisting pallet in\n`substrate/frame/transaction-storage` (on crates.io up to 47.0.0,\n`publish = false` here since #12059).\n- `pallet-data-renewal` and `pallet-hop-promotion` are not taken on\ncrates.io.\n3. **License.** Is the change of the runtime and its tests from\nGPL-3.0-only to Apache-2.0 OK?\n- All other runtimes under `cumulus/parachains/runtimes` are Apache-2.0.\n4. **Versions.** Should the first release from this repository be\n0.16.0, or 1.0.0?\n\n **Phase 2: follow-ups in this repository**\n\n- CI against the live chain: `check-runtime-migration.yml` and\n`check-runtime-compatibility.yml`.\n- Regenerate the runtime weights with `/cmd bench --runtime\nbulletin-westend`. The weight files still\ncontain the benchmark commands recorded in `polkadot-bulletin-chain`.\n- Chain spec support in `polkadot-parachain` (`bulletin-westend-local`).\n- Zombienet: move the three bulletin zombienet suites here (auto-renew,\nHOP promotion, sync; 33 tests).\nThey test node features that already live in this repository (bitswap,\nHOP, storage proofs, pruning, sync)\ntogether with these pallets, so regressions show up here and not after a\nrelease.\n`zombie_ci/storage_chain` and `zombie_ci/bitswap` use a copied Bulletin\nWestend chain spec today and can\nuse the in-repo runtime.\n- Port the open pallet PRs from `polkadot-bulletin-chain`.\n- Remove the original `substrate/frame/transaction-storage`\n(paritytech/polkadot-bulletin-chain#86).\n\n**Phase 3: cleanup in `polkadot-bulletin-chain`**\n\n- Remove `pallets/` and `runtimes/bulletin-westend` there. The Paseo\nruntime, the Rust SDK and the tests\nuse the crates from crates.io.\n- The Paseo runtime stays there with its runtime tests, try-runtime\nchecks and benchmark checks.\n- The SDKs, the console UI and the examples stay there with their\nend-to-end tests. The stress test tool stays there too.\n- For Paseo, the CI there runs a small set of the zombienet tests from\nthis repository with the Paseo\nchain spec: auto-renew, the 512-renewal worst case, HOP promotion, and\nwarp sync with pruning.\n\n---------\n\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>\nCo-authored-by: Rohit Sarpotdar <rohit.sarpotdar@parity.io>\nCo-authored-by: David Emett <david.emett@parity.io>\nCo-authored-by: Francisco Aguirre <franciscoaguirreperez@gmail.com>\nCo-authored-by: Naren Mudigal <naren@parity.io>\nCo-authored-by: Anthony Kveder <anthony.kveder@parity.io>\nCo-authored-by: Andrii <ndk@parity.io>\nCo-authored-by: Raymond Cheung <178801527+raymondkfcheung@users.noreply.github.com>\nCo-authored-by: RafalMirowski1 <rafal@parity.io>\nCo-authored-by: Serban Iorga <serban@parity.io>\nCo-authored-by: georgepisaltu <george.pisaltu@parity.io>\nCo-authored-by: Ilia Churin <ilia@parity.io>\nCo-authored-by: Sebastian Kunert <mail@skunert.dev>\nCo-authored-by: Paolo La Camera <paolo@parity.io>\nCo-authored-by: Bastian Köcher <git@kchr.de>\nCo-authored-by: Dmitry Markin <dmitry@markin.tech>\nCo-authored-by: joepetrowski <joe@parity.io>\nCo-authored-by: Tung Bui <79790753+danielbui12@users.noreply.github.com>\nCo-authored-by: Andrei Sandu <54316454+sandreim@users.noreply.github.com>\nCo-authored-by: Tiago Tavares <tiago.tavares@parity.io>\nCo-authored-by: EgorPopelyaev <egor@parity.io>",
+          "timestamp": "2026-12-12T10:59:25Z",
+          "tree_id": "506f8be25f7740ac416af80f04a60205ab0e2afb",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/c1fffe5c5d4e81bd0611a2ef428f6a09f18b24e2"
+        },
+        "date": 1797078110859,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19345160,
+            "range": "± 160352",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 19952455,
+            "range": "± 50096",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21042124,
+            "range": "± 179688",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 25441195,
+            "range": "± 119359",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 57424188,
+            "range": "± 1012873",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 350617343,
+            "range": "± 3893195",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2824290833,
+            "range": "± 94658840",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 16907729,
+            "range": "± 139277",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17060263,
+            "range": "± 96132",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 17772057,
+            "range": "± 137494",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22291314,
+            "range": "± 87440",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 60630976,
+            "range": "± 916522",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 355380637,
+            "range": "± 2893324",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2688730541,
+            "range": "± 19649837",
             "unit": "ns/iter"
           }
         ]
