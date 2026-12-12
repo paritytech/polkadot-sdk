@@ -808,6 +808,15 @@ impl PendingCatchUp {
 			.insert(who, OpenCatchUpRequest { request, instant: Instant::now(), answered: false });
 	}
 
+	/// Starts a new attempt. Unanswered requests stay open, so their replies are still accepted
+	/// and the peers aren't asked again while they're working on one.
+	fn start_new_attempt(&mut self) {
+		self.open.retain(|_, open| !open.answered);
+		self.asked = self.open.keys().copied().collect();
+		self.importing = None;
+		self.done = false;
+	}
+
 	fn note_peer_disconnected(&mut self, who: &PeerId) {
 		// a reply which arrived before the peer disconnected is still processed.
 		if self.open.get(who).is_some_and(|open| !open.answered) {
@@ -1121,6 +1130,17 @@ impl<Block: BlockT> Inner<Block> {
 			return Action::Discard(cost::MALFORMED_CATCH_UP);
 		}
 
+		// the voter rejects a catch up to a round we're already at.
+		let stale = self
+			.local_view
+			.as_ref()
+			.is_some_and(|local_view| full.message.round_number <= local_view.round.0);
+
+		if stale {
+			self.pending_catch_up.open.remove(who);
+			return Action::Discard(cost::STALE_CATCH_UP);
+		}
+
 		// the request keeps its slot until we import the reply (either with a success or
 		// failure).
 		open.answered = true;
@@ -1307,7 +1327,7 @@ impl<Block: BlockT> Inner<Block> {
 			ahead.iter().any(|(peer_id, ..)| !pending.asked.contains(peer_id));
 
 		if pending.done || (pending.open.is_empty() && !can_ask_more) {
-			*pending = PendingCatchUp::default();
+			pending.start_new_attempt();
 		}
 
 		// replies to new requests would come too late to be imported.
@@ -3240,6 +3260,41 @@ mod tests {
 
 		// we can ask someone else right away instead of waiting for the request to time out.
 		assert_eq!(announce_round(&val, &waiting, 11), vec![waiting]);
+	}
+
+	#[test]
+	fn open_catch_up_request_carries_over_to_next_attempt() {
+		let (val, peers) = catch_up_validator(2);
+		let (near, far) = (peers[0], peers[1]);
+		assert_eq!(announce_round(&val, &near, 10), vec![near]);
+		assert_eq!(announce_round(&val, &far, 50), vec![far]);
+
+		assert_eq!(reply(&val, &near, 9), reply_accepted());
+		assert!(val.inner.write().note_catch_up_message_checked(&near));
+		val.inner.write().note_catch_up_message_processed(&near);
+		val.note_round(Round(10), |_, _| {});
+
+		// the next attempt doesn't ask the far peer again while it's working on our request, and
+		// still accepts its reply to it.
+		assert!(announce_round(&val, &far, 51).is_empty());
+		assert_eq!(reply(&val, &far, 49), reply_accepted());
+	}
+
+	#[test]
+	fn stale_catch_up_reply_frees_its_slot_without_penalty() {
+		let (val, peers) = catch_up_validator(4);
+		let (stale, waiting) = (peers[0], peers[3]);
+		for peer in &peers[..3] {
+			assert_eq!(announce_round(&val, peer, 10), vec![*peer]);
+		}
+
+		// we got past the requested round through regular gossip meanwhile, so the voter would
+		// reject the reply, and penalize the honest peer for it.
+		val.note_round(Round(20), |_, _| {});
+		assert_eq!(reply(&val, &stale, 9), Action::Discard(cost::STALE_CATCH_UP));
+		assert_eq!(cost::STALE_CATCH_UP.value, 0);
+
+		assert_eq!(announce_round(&val, &waiting, 30), vec![waiting]);
 	}
 
 	#[test]

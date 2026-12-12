@@ -122,6 +122,8 @@ mod cost {
 	pub(super) const CATCH_UP_REPLY: Rep = Rep::new(-200, "Grandpa: Catch-up reply");
 	pub(super) const HONEST_OUT_OF_SCOPE_CATCH_UP: Rep =
 		Rep::new(-200, "Grandpa: Out-of-scope catch-up");
+	// a catch up to a round we're past is not the sender's fault: we got there meanwhile.
+	pub(super) const STALE_CATCH_UP: Rep = Rep::new(0, "Grandpa: Stale catch-up");
 }
 
 // benefit scalars for reporting peers.

@@ -927,15 +927,24 @@ impl CatchUpTester {
 	// the peer announces a round 9 rounds ahead of its previous one, returning the peers we
 	// ask to help us catch up.
 	fn announce_round_ahead(&mut self, peer: &PeerId) -> Vec<PeerId> {
-		let round = self.rounds.entry(*peer).or_insert(1);
-		*round += 9;
+		let round = self.rounds.get(peer).unwrap_or(&1) + 9;
+		self.announce_round(peer, round)
+	}
+
+	fn announce_round(&mut self, peer: &PeerId, round: u64) -> Vec<PeerId> {
+		self.rounds.insert(*peer, round);
 		let packet = gossip::NeighborPacket {
-			round: Round(*round),
+			round: Round(round),
 			set_id: SetId(0),
 			commit_finalized_height: 1,
 		};
 
 		catch_up_requests(self.receive(peer, packet.into()))
+	}
+
+	// we start a new round, as the voter does after importing a catch up.
+	fn note_round(&mut self, round: u64) {
+		self.tester.gossip_validator.note_round(Round(round), |_, _| {});
 	}
 
 	// the next catch up passed on to the voter, if any.
@@ -978,9 +987,8 @@ fn reports_for(events: &[Event], who: &PeerId) -> Vec<ReputationChange> {
 		.collect()
 }
 
-// a catch up for round 9 of set 0. A forged one has votes with invalid signatures.
-fn catch_up_reply(forged: bool) -> gossip::GossipMessage<Block> {
-	let round = 9;
+// a catch up for `round` of set 0. A forged one has votes with invalid signatures.
+fn catch_up_reply(round: u64, forged: bool) -> gossip::GossipMessage<Block> {
 	let set_id = 0;
 	let target_hash: Hash = [1; 32].into();
 	let prevote = finality_grandpa::Prevote { target_hash, target_number: 1 };
@@ -1032,8 +1040,8 @@ fn invalid_catch_up_reply_does_not_block_valid_one() {
 	assert_eq!(tester.announce_round_ahead(&fast_junk), vec![fast_junk]);
 	assert_eq!(tester.announce_round_ahead(&honest), vec![honest]);
 
-	tester.receive(&fast_junk, catch_up_reply(true));
-	tester.receive(&honest, catch_up_reply(false));
+	tester.receive(&fast_junk, catch_up_reply(9, true));
+	tester.receive(&honest, catch_up_reply(9, false));
 
 	// the junk reply is filtered out, the honest one reaches the voter.
 	assert!(tester.next_catch_up().is_some());
@@ -1051,7 +1059,7 @@ fn invalid_catch_up_reply_frees_its_request_slot() {
 	}
 	assert!(tester.announce_round_ahead(&waiting).is_empty());
 
-	tester.receive(&junk, catch_up_reply(true));
+	tester.receive(&junk, catch_up_reply(9, true));
 	assert!(tester.next_catch_up().is_none());
 	assert!(reports_for(&tester.drive(), &junk).iter().any(is_penalty));
 
@@ -1084,7 +1092,7 @@ fn late_valid_catch_up_reply_is_neither_imported_nor_penalized() {
 	assert_eq!(tester.announce_round_ahead(&first), vec![first]);
 	assert_eq!(tester.announce_round_ahead(&late), vec![late]);
 
-	tester.receive(&first, catch_up_reply(false));
+	tester.receive(&first, catch_up_reply(9, false));
 	tester
 		.next_catch_up()
 		.expect("first valid reply is imported")
@@ -1092,10 +1100,61 @@ fn late_valid_catch_up_reply_is_neither_imported_nor_penalized() {
 
 	// the voter would reject a catch up for a round it already completed, and penalize the
 	// sender for it, even though the sender did nothing wrong.
-	let mut events = tester.receive(&late, catch_up_reply(false));
+	let mut events = tester.receive(&late, catch_up_reply(9, false));
 	assert!(tester.next_catch_up().is_none());
 	events.extend(tester.drive());
 	assert!(!reports_for(&events, &late).iter().any(is_penalty));
+}
+
+#[test]
+fn catch_up_reply_to_request_from_finished_attempt_is_imported() {
+	let (near, far) = (PeerId::random(), PeerId::random());
+	let mut tester = CatchUpTester::new(&[near, far]);
+	assert_eq!(tester.announce_round(&near, 10), vec![near]);
+	assert_eq!(tester.announce_round(&far, 50), vec![far]);
+
+	tester.receive(&near, catch_up_reply(9, false));
+	tester
+		.next_catch_up()
+		.expect("first valid reply is imported")
+		.run(CatchUpOutcome::good());
+	tester.note_round(10);
+
+	// we're still far behind, but the far peer is already working on our earlier request: asking
+	// it again would make its reply to that request look malformed.
+	assert!(tester.announce_round(&far, 51).is_empty());
+
+	// its reply still moves us forward, so it is imported, and the honest peer isn't penalized.
+	let mut events = tester.receive(&far, catch_up_reply(49, false));
+	assert!(tester.next_catch_up().is_some());
+	events.extend(tester.drive());
+	assert!(!reports_for(&events, &far).iter().any(is_penalty));
+}
+
+#[test]
+fn stale_catch_up_reply_is_neither_imported_nor_penalized() {
+	let peers = (0..3).map(|_| PeerId::random()).collect::<Vec<_>>();
+	let (far, near, further) = (peers[0], peers[1], peers[2]);
+	let mut tester = CatchUpTester::new(&peers);
+	assert_eq!(tester.announce_round(&far, 50), vec![far]);
+	assert_eq!(tester.announce_round(&near, 10), vec![near]);
+
+	tester.receive(&far, catch_up_reply(49, false));
+	tester
+		.next_catch_up()
+		.expect("first valid reply is imported")
+		.run(CatchUpOutcome::good());
+	tester.note_round(50);
+
+	// a new attempt starts while the near peer's request is still open.
+	assert_eq!(tester.announce_round(&further, 60), vec![further]);
+
+	// the voter would reject a catch up to a round we're already past, and penalize the honest
+	// peer for it.
+	let mut events = tester.receive(&near, catch_up_reply(9, false));
+	assert!(tester.next_catch_up().is_none());
+	events.extend(tester.drive());
+	assert!(!reports_for(&events, &near).iter().any(is_penalty));
 }
 
 #[test]
@@ -1108,7 +1167,7 @@ fn voter_rejecting_catch_up_frees_its_request_slot() {
 	}
 	assert!(tester.announce_round_ahead(&waiting).is_empty());
 
-	tester.receive(&rejected, catch_up_reply(false));
+	tester.receive(&rejected, catch_up_reply(9, false));
 	tester
 		.next_catch_up()
 		.expect("valid reply is imported")
@@ -1117,7 +1176,7 @@ fn voter_rejecting_catch_up_frees_its_request_slot() {
 
 	// the attempt goes on: we can ask someone else, and other asked peers can still help us.
 	assert_eq!(tester.announce_round_ahead(&waiting), vec![waiting]);
-	tester.receive(&peers[1], catch_up_reply(false));
+	tester.receive(&peers[1], catch_up_reply(9, false));
 	assert!(tester.next_catch_up().is_some());
 }
 
