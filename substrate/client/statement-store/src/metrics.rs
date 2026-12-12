@@ -49,6 +49,10 @@ impl MetricsLink {
 		self.0.as_ref().as_ref().map(|m| m.submit_duration_seconds.start_timer())
 	}
 
+	pub fn start_submit_batch_timer(&self) -> Option<HistogramTimer> {
+		self.0.as_ref().as_ref().map(|m| m.submit_batch_duration_seconds.start_timer())
+	}
+
 	pub fn start_check_expiration_timer(&self) -> Option<HistogramTimer> {
 		self.0
 			.as_ref()
@@ -74,6 +78,8 @@ pub struct Metrics {
 	pub internal_errors: CounterVec<U64>,
 	pub known_statements: CounterVec<U64>,
 	pub submit_duration_seconds: Histogram,
+	pub submit_batch_size: Histogram,
+	pub submit_batch_duration_seconds: Histogram,
 	pub check_expiration_duration_seconds: Histogram,
 	pub statements_expired_total: Counter<U64>,
 }
@@ -202,9 +208,29 @@ impl Metrics {
 				Histogram::with_opts(
 					HistogramOpts::new(
 						"substrate_sub_statement_store_submit_duration_seconds",
-						"Time to submit a statement",
+						"Time to submit a single statement",
 					)
 					.buckets(vec![0.000_001, 0.000_01, 0.000_1, 0.001, 0.01, 0.1, 1.0]),
+				)?,
+				registry,
+			)?,
+			submit_batch_size: register(
+				Histogram::with_opts(
+					HistogramOpts::new(
+						"substrate_sub_statement_store_submit_batch_size",
+						"Number of statements submitted together in one call",
+					)
+					.buckets(vec![1.0, 2.0, 4.0, 16.0, 64.0, 256.0, 1024.0]),
+				)?,
+				registry,
+			)?,
+			submit_batch_duration_seconds: register(
+				Histogram::with_opts(
+					HistogramOpts::new(
+						"substrate_sub_statement_store_submit_batch_duration_seconds",
+						"Time to submit a batch of statements",
+					)
+					.buckets(vec![0.000_01, 0.000_1, 0.001, 0.01, 0.1, 1.0, 10.0]),
 				)?,
 				registry,
 			)?,

@@ -262,8 +262,9 @@ percentiles, making it easy to spot tail latency regressions.
 #### Submit Latency (Total)
 - **Metric:** `substrate_sub_statement_store_submit_duration_seconds` (histogram)
 - **Buckets:** 1μs, 10μs, 100μs, 1ms, 10ms, 100ms, 1s
-- **What it measures:** Time to submit a statement, including signature verification,
-  runtime validation, and database write.
+- **What it measures:** Time to submit a single statement (RPC and local submissions), including
+  signature verification, runtime validation, and database write. Statements from the network
+  are submitted in batches and timed by the batch metric below instead.
 - **Why it matters:** This is the single most important latency metric it affects
   how fast the node can process incoming statements. If p99 > SLO per sec node will build
   up backpressure under load.
@@ -272,6 +273,20 @@ percentiles, making it easy to spot tail latency regressions.
   - Detect latency regressions after deployments (compare p50/p90/p99 before and after).
   - Identify which sub-operation is slow by comparing with verify/DB write panels.
   - Set SLOs: "p99 submit latency < (N)ms".
+
+#### Batch Submit Latency
+- **Metric:** `substrate_sub_statement_store_submit_batch_duration_seconds` (histogram)
+- **Buckets:** 10μs, 100μs, 1ms, 10ms, 100ms, 1s, 10s
+- **What it measures:** Time to submit one batch of network statements. Every statement in the
+  batch waits for the whole batch, so this is the store's share of a network statement's latency.
+- **How to read:** Compare with the batch size below: a long batch with a small size points at a
+  slow database or contended lock rather than at load.
+
+#### Batch Size
+- **Metric:** `substrate_sub_statement_store_submit_batch_size` (histogram)
+- **Buckets:** 1, 2, 4, 16, 64, 256, 1024
+- **What it measures:** Statements per batch submitted by the network workers. Batches grow with
+  the submission queue: mostly 1 when the node keeps up, near the cap under sustained load.
 
 #### Statement Send Latency (Percentiles)
 - **Metric:** `substrate_sync_statement_sent_latency_seconds` (histogram)

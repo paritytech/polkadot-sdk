@@ -182,6 +182,9 @@ pub const DEFAULT_MAX_TOTAL_SIZE: usize = 2 * 1024 * 1024 * 1024; // 2GiB
 pub const MAX_STATEMENT_SIZE: usize =
 	sc_network_statement::config::MAX_STATEMENT_NOTIFICATION_SIZE as usize - 1;
 
+/// Statement bytes after which a batch commits and lets other lock users in before going on.
+const MAX_PENDING_COMMIT_BYTES: usize = 4 * 1024 * 1024;
+
 /// Maximum number of statements to expire in a single iteration.
 const MAX_EXPIRY_STATEMENTS_PER_ITERATION: usize = 10_000;
 /// Maximum number of accounts to check for expiry in a single iteration.
@@ -434,6 +437,24 @@ impl StoreTotals {
 
 	fn track_size(&self, track: RetentionTrack) -> usize {
 		self.sizes[track as usize] as usize
+	}
+
+	fn after_insert<'a>(
+		self,
+		track: RetentionTrack,
+		data_len: usize,
+		evicted: impl IntoIterator<Item = &'a EntryDetails>,
+	) -> StoreTotals {
+		let mut totals = self.after_removal(evicted);
+		totals.add(track, data_len);
+		totals
+	}
+
+	fn after_removal<'a>(mut self, removed: impl IntoIterator<Item = &'a EntryDetails>) -> Self {
+		for details in removed {
+			self.sub(details.track, details.data_len);
+		}
+		self
 	}
 }
 
@@ -999,6 +1020,61 @@ struct InsertPlan {
 	totals: StoreTotals,
 }
 
+/// A statement that passed [`Store::precheck`], ready for the locked admission.
+struct Prechecked {
+	statement: Statement,
+	source: StatementSource,
+	hash: Hash,
+	account_id: AccountId,
+	validation: StatementAllowance,
+	track: RetentionTrack,
+	mask: RetentionReasonMask,
+}
+
+/// A statement planned into a [`PendingCommit`].
+struct Admission {
+	/// Position of the statement in the submitted batch.
+	slot: usize,
+	statement: Statement,
+	hash: Hash,
+	account_id: AccountId,
+	track: RetentionTrack,
+	mask: RetentionReasonMask,
+	/// The account's record, taken from the cache or loaded from disk for planning.
+	loaded_record: Option<StatementsForAccount>,
+	plan: InsertPlan,
+	/// Whether the admission clears a stale eviction ban of the statement.
+	clears_ban: bool,
+	/// Bodies of the statements `plan` evicts, for the query index.
+	evicted_statements: Vec<Statement>,
+}
+
+/// Admissions sharing one database commit, each planned on top of the previous ones. Holds at
+/// most one admission per account, so planning never depends on an uncommitted statement of the
+/// same account.
+#[derive(Default)]
+struct PendingCommit {
+	ops: Vec<(u8, Vec<u8>, Option<Vec<u8>>)>,
+	admissions: Vec<Admission>,
+	accounts: HashSet<AccountId>,
+	/// Encoded size of the pending statements.
+	bytes: usize,
+	/// Store totals once every pending admission is in.
+	totals: StoreTotals,
+	/// Sequence number the next admission claims.
+	next_seq: u64,
+}
+
+impl PendingCommit {
+	fn new(submit_index: &SubmitIndex) -> Self {
+		PendingCommit {
+			totals: submit_index.totals,
+			next_seq: submit_index.next_seq,
+			..Default::default()
+		}
+	}
+}
+
 enum Resubmission {
 	Banned,
 	Allowed,
@@ -1088,6 +1164,7 @@ impl SubmitIndex {
 		self.totals.count()
 	}
 
+	#[cfg(test)]
 	fn total_size(&self) -> usize {
 		self.totals.size()
 	}
@@ -1192,11 +1269,14 @@ impl SubmitIndex {
 	/// Pure constraint check for admitting `statement`: decides, without mutating anything, which
 	/// of the account's own statements must be evicted to make room, or why the statement cannot
 	/// be admitted. `record` is the account's current state; global and per-track limits are
-	/// checked against the in-memory counters. The store never evicts other accounts' statements
+	/// checked against `totals`, and the statement claims `next_seq`: both include the statements
+	/// planned earlier in the same batch. The store never evicts other accounts' statements
 	/// to admit a new one — when the limits cannot be met from this account alone, the statement
 	/// is rejected.
 	fn plan_insert(
 		&self,
+		totals: StoreTotals,
+		next_seq: u64,
 		record: &StatementsForAccount,
 		hash: Hash,
 		statement: &Statement,
@@ -1304,20 +1384,17 @@ impl SubmitIndex {
 			evicted.push((*entry, *details));
 		}
 		// Now check the global and the track's constraints as well.
-		let totals = self.totals_after_insert(
-			track,
-			statement_len,
-			evicted.iter().map(|(_, details)| details),
-		);
-		if let Some(reason) = self.exceeded_limit(&totals, track) {
+		let after =
+			totals.after_insert(track, statement_len, evicted.iter().map(|(_, details)| details));
+		if let Some(reason) = self.exceeded_limit(&after, track) {
 			log::debug!(
 				target: LOG_TARGET,
 				"Ignored statement {} from account {}: {} (size={}, count={}, track={:?})",
 				HexDisplay::from(&hash),
 				HexDisplay::from(account),
 				reason.label(),
-				self.total_size(),
-				self.statement_count(),
+				totals.size(),
+				totals.count(),
 				track,
 			);
 			return Err(reason);
@@ -1335,29 +1412,7 @@ impl SubmitIndex {
 				})
 			})
 			.collect();
-		Ok(InsertPlan { seq: self.next_seq, evicted, banned, totals })
-	}
-
-	fn totals_after_insert<'a>(
-		&self,
-		track: RetentionTrack,
-		data_len: usize,
-		evicted: impl IntoIterator<Item = &'a EntryDetails>,
-	) -> StoreTotals {
-		let mut totals = self.totals_after_removal(evicted);
-		totals.add(track, data_len);
-		totals
-	}
-
-	fn totals_after_removal<'a>(
-		&self,
-		removed: impl IntoIterator<Item = &'a EntryDetails>,
-	) -> StoreTotals {
-		let mut totals = self.totals;
-		for details in removed {
-			totals.sub(details.track, details.data_len);
-		}
-		totals
+		Ok(InsertPlan { seq: next_seq, evicted, banned, totals: after })
 	}
 
 	/// Applies a committed insertion to the caches and counters. `loaded_record` carries the
@@ -2779,6 +2834,497 @@ impl Store {
 	}
 }
 
+impl Store {
+	/// The lock-free pre-check for [`StatementStore::submit`].
+	fn precheck(
+		&self,
+		statement: Statement,
+		source: StatementSource,
+	) -> std::result::Result<Prechecked, SubmitResult> {
+		let mask = self
+			.retention_fn
+			.get()
+			.map_or_else(RetentionReasonMask::persistent, |resolver| resolver(&statement));
+		let track = RetentionTrack::from(mask);
+
+		let hash = statement.hash();
+
+		if statement.is_expired(self.timestamp()) {
+			log::debug!(
+				target: LOG_TARGET,
+				"Statement is already expired: {:?}",
+				HexDisplay::from(&hash),
+			);
+			let reason = InvalidReason::AlreadyExpired;
+			self.metrics.report(|metrics| {
+				metrics.validations_invalid.with_label_values(&[reason.label()]).inc();
+			});
+			return Err(SubmitResult::Invalid(reason));
+		}
+		let encoded_size = statement.encoded_size();
+		if encoded_size > MAX_STATEMENT_SIZE {
+			log::debug!(
+				target: LOG_TARGET,
+				"Statement is too big for propogation: {:?} ({}/{} bytes)",
+				HexDisplay::from(&hash),
+				statement.encoded_size(),
+				MAX_STATEMENT_SIZE
+			);
+			let reason = InvalidReason::EncodingTooLarge {
+				submitted_size: encoded_size,
+				max_size: MAX_STATEMENT_SIZE,
+			};
+			self.metrics.report(|metrics| {
+				metrics.validations_invalid.with_label_values(&[reason.label()]).inc();
+			});
+			return Err(SubmitResult::Invalid(reason));
+		}
+		if statement.topics().is_empty() {
+			log::debug!(
+				target: LOG_TARGET,
+				"Statement has no topics: {:?}",
+				HexDisplay::from(&hash),
+			);
+			let reason = InvalidReason::NoTopics;
+			self.metrics.report(|metrics| {
+				metrics.validations_invalid.with_label_values(&[reason.label()]).inc();
+			});
+			return Err(SubmitResult::Invalid(reason));
+		}
+
+		// check for duplicates we already store
+		if self.db.get_size(col::STATEMENTS, hash.as_slice()).ok().flatten().is_some() {
+			if !source.can_be_resubmitted() {
+				self.metrics.report(|metrics| {
+					metrics.known_statements.with_label_values(&["known"]).inc();
+				});
+				return Err(SubmitResult::Known);
+			}
+		} else if self.db.get_size(col::EXPIRED, hash.as_slice()).ok().flatten().is_some() {
+			if !source.can_be_resubmitted() {
+				self.metrics.report(|metrics| {
+					metrics.known_statements.with_label_values(&["known_expired"]).inc();
+				});
+				return Err(SubmitResult::KnownExpired);
+			}
+		}
+
+		let Some(account_id) = statement.account_id() else {
+			log::debug!(
+				target: LOG_TARGET,
+				"Statement validation failed: Missing proof ({:?})",
+				HexDisplay::from(&hash),
+			);
+			let reason = InvalidReason::NoProof;
+			self.metrics.report(|metrics| {
+				metrics.validations_invalid.with_label_values(&[reason.label()]).inc();
+			});
+			return Err(SubmitResult::Invalid(reason));
+		};
+
+		match statement.verify_signature() {
+			SignatureVerificationResult::Valid(_) => {},
+			SignatureVerificationResult::Invalid => {
+				log::debug!(
+					target: LOG_TARGET,
+					"Statement validation failed: BadProof, {:?}",
+					HexDisplay::from(&hash),
+				);
+				let reason = InvalidReason::BadProof;
+				self.metrics.report(|metrics| {
+					metrics.validations_invalid.with_label_values(&[reason.label()]).inc();
+				});
+				return Err(SubmitResult::Invalid(reason));
+			},
+			SignatureVerificationResult::NoSignature => {
+				log::debug!(
+					target: LOG_TARGET,
+					"Statement validation failed: NoProof, {:?}",
+					HexDisplay::from(&hash),
+				);
+				let reason = InvalidReason::NoProof;
+				self.metrics.report(|metrics| {
+					metrics.validations_invalid.with_label_values(&[reason.label()]).inc();
+				});
+				return Err(SubmitResult::Invalid(reason));
+			},
+		};
+
+		let validation = match (self.read_allowance_fn)(&account_id, AllowanceBlock::Best) {
+			Ok(Some(allowance)) if !allowance.is_depleted() => allowance,
+			Ok(Some(_)) | Ok(None) => {
+				log::debug!(
+					target: LOG_TARGET,
+					"Account {} has no usable statement allowance",
+					HexDisplay::from(&account_id),
+				);
+				let reason = RejectionReason::NoAllowance;
+				self.metrics.report(|metrics| {
+					metrics.rejections.with_label_values(&[reason.label()]).inc();
+				});
+				return Err(SubmitResult::Rejected(reason));
+			},
+			Err(e) => {
+				log::debug!(
+					target: LOG_TARGET,
+					"Reading statement allowance for account {} failed",
+					HexDisplay::from(&account_id),
+				);
+				self.metrics.report(|metrics| {
+					metrics.internal_errors.with_label_values(&["read_allowance"]).inc();
+				});
+				return Err(SubmitResult::InternalError(e));
+			},
+		};
+
+		Ok(Prechecked { statement, source, hash, account_id, validation, track, mask })
+	}
+
+	/// Admits a batch for [`StatementStore::submit_batch`], returning the results in input order.
+	fn admit(&self, batch: Vec<(Statement, StatementSource)>) -> Vec<SubmitResult> {
+		let mut results: Vec<Option<SubmitResult>> = (0..batch.len()).map(|_| None).collect();
+		let mut prechecked = Vec::with_capacity(batch.len());
+		for (slot, (statement, source)) in batch.into_iter().enumerate() {
+			match self.precheck(statement, source) {
+				Ok(pre) => prechecked.push((slot, pre)),
+				Err(result) => results[slot] = Some(result),
+			}
+		}
+
+		let mut admitted = Vec::new();
+		if !prechecked.is_empty() {
+			let current_time = self.timestamp();
+			let mut submit_index = self.submit_index.write();
+			let mut pending = PendingCommit::new(&submit_index);
+			for (slot, pre) in prechecked {
+				let large = pending.bytes >= MAX_PENDING_COMMIT_BYTES;
+				if large || pending.accounts.contains(&pre.account_id) {
+					let full = std::mem::take(&mut pending);
+					self.commit_pending(&mut submit_index, full, &mut results, &mut admitted);
+					if large {
+						parking_lot::RwLockWriteGuard::bump(&mut submit_index);
+					}
+					pending = PendingCommit::new(&submit_index);
+				}
+				if let Err(result) =
+					self.plan_admission(&mut submit_index, &mut pending, slot, pre, current_time)
+				{
+					results[slot] = Some(result);
+				}
+			}
+			self.commit_pending(&mut submit_index, pending, &mut results, &mut admitted);
+		} // Release submit index lock
+
+		for (seq, statement, mask) in admitted {
+			self.subscription_manager.notify(seq, statement);
+			self.metrics.report(|metrics| {
+				metrics.submitted_statements.with_label_values(&[mask.label()]).inc();
+			});
+		}
+		results
+			.into_iter()
+			.map(|result| {
+				result.expect("the precheck, the planning or the commit fills each slot; qed")
+			})
+			.collect()
+	}
+
+	/// Plans `pre` on top of `pending` and appends its database operations to it. Leaves
+	/// `pending` untouched when the statement is not admitted.
+	fn plan_admission(
+		&self,
+		submit_index: &mut SubmitIndex,
+		pending: &mut PendingCommit,
+		slot: usize,
+		pre: Prechecked,
+		current_time: u64,
+	) -> std::result::Result<(), SubmitResult> {
+		let Prechecked { statement, source, hash, account_id, validation, track, mask } = pre;
+
+		match self.db.get_size(col::STATEMENTS, hash.as_slice()) {
+			Ok(Some(_)) => {
+				self.metrics.report(|metrics| {
+					metrics.known_statements.with_label_values(&["known"]).inc();
+				});
+				return Err(SubmitResult::Known);
+			},
+			Ok(None) => {},
+			Err(e) => {
+				self.metrics.report(|metrics| {
+					metrics.internal_errors.with_label_values(&["db_read"]).inc();
+				});
+				return Err(SubmitResult::InternalError(Error::Db(e.to_string())));
+			},
+		}
+		// An earlier admission of the batch may have banned the statement after its precheck.
+		if !source.can_be_resubmitted() {
+			match self.db.get_size(col::EXPIRED, hash.as_slice()) {
+				Ok(Some(_)) => {
+					self.metrics.report(|metrics| {
+						metrics.known_statements.with_label_values(&["known_expired"]).inc();
+					});
+					return Err(SubmitResult::KnownExpired);
+				},
+				Ok(None) => {},
+				Err(e) => {
+					self.metrics.report(|metrics| {
+						metrics.internal_errors.with_label_values(&["db_read"]).inc();
+					});
+					return Err(SubmitResult::InternalError(Error::Db(e.to_string())));
+				},
+			}
+		}
+
+		let statement_len = statement.data_len();
+		// The account record is materialised only when the constraint check actually needs
+		// it: a channel-less statement from an account whose cached summary shows headroom
+		// is admitted without touching the account's on-disk index at all, and an oversize
+		// statement is rejected by `plan_insert` before it ever looks at the record.
+		let oversize = statement_len > validation.max_size as usize;
+		let cached = submit_index.account_statements.peek(&account_id).is_some();
+		let summary_admits = !cached &&
+			statement.channel().is_none() &&
+			submit_index.summaries.peek(&account_id).is_some_and(|summary| {
+				summary.count < validation.max_count as usize &&
+					summary.data_size + statement_len <= validation.max_size as usize
+			}) && submit_index
+			.exceeded_limit(&pending.totals.after_insert(track, statement_len, []), track)
+			.is_none();
+
+		let loaded_record = if cached {
+			submit_index.uncache_record(&account_id)
+		} else if summary_admits || oversize {
+			None
+		} else {
+			match self.load_account_record(&account_id) {
+				Ok(record) => Some(record),
+				Err(e) => {
+					self.metrics.report(|metrics| {
+						metrics.internal_errors.with_label_values(&["db_read"]).inc();
+					});
+					return Err(SubmitResult::InternalError(e));
+				},
+			}
+		};
+
+		let empty_record = StatementsForAccount::default();
+		let plan = match submit_index.plan_insert(
+			pending.totals,
+			pending.next_seq,
+			loaded_record.as_ref().unwrap_or(&empty_record),
+			hash,
+			&statement,
+			track,
+			&account_id,
+			&validation,
+			current_time,
+		) {
+			Ok(plan) => plan,
+			Err(reason) => {
+				self.metrics.report(|metrics| {
+					metrics.rejections.with_label_values(&[reason.label()]).inc();
+				});
+
+				if let Some(record) = loaded_record {
+					submit_index.cache_record_with_summary(account_id, record);
+				}
+				return Err(SubmitResult::Rejected(reason));
+			},
+		};
+
+		// Local and chain submissions ignore an eviction ban, so a banned statement can come
+		// back. The ban must go with it: if the statement is later removed without a ban, the
+		// stale ban would still reject peers redelivering it.
+		let stale_ban = if source.can_be_resubmitted() {
+			match self.db.get(col::EXPIRED, hash.as_slice()) {
+				Ok(stale_ban) => stale_ban,
+				Err(e) => {
+					self.metrics.report(|metrics| {
+						metrics.internal_errors.with_label_values(&["db_read"]).inc();
+					});
+					if let Some(record) = loaded_record {
+						submit_index.cache_record_with_summary(account_id, record);
+					}
+					return Err(SubmitResult::InternalError(Error::Db(e.to_string())));
+				},
+			}
+		} else {
+			None
+		};
+		let stale_banned_at = stale_ban.and_then(|stale_ban| {
+			let banned_at = <(Hash, u64)>::decode(&mut stale_ban.as_slice()).ok().map(|(_, at)| at);
+			if banned_at.is_none() {
+				log::error!(
+					target: LOG_TARGET,
+					"Corrupt evicted journal entry {:?}",
+					HexDisplay::from(&hash)
+				);
+			}
+			banned_at
+		});
+
+		let encoded = statement.encode();
+		pending.bytes += encoded.len();
+		let ops = &mut pending.ops;
+		ops.push((col::STATEMENTS, hash.to_vec(), Some(encoded)));
+		if let Some(stale_banned_at) = stale_banned_at {
+			let expires_at = Expiry(statement.expiry()).get_expiration_timestamp_secs();
+			let purge_after_sec = submit_index.config.purge_after_sec;
+			let purge_at = stale_banned_at.saturating_add(purge_after_sec).min(expires_at);
+			ops.push((col::EXPIRED, hash.to_vec(), None));
+			ops.push((col::INDEX_EVICTED, evicted_index_key(purge_at, &hash), None));
+			// The startup migration writes journal keys without the expiry cap, so that key
+			// is cleared too.
+			let migrated_purge_at = stale_banned_at.saturating_add(purge_after_sec);
+			if migrated_purge_at != purge_at {
+				ops.push((col::INDEX_EVICTED, evicted_index_key(migrated_purge_at, &hash), None));
+			}
+		}
+		ops.push((col::ADMISSION_SEQ, plan.seq.to_be_bytes().to_vec(), Some(hash.to_vec())));
+		ops.extend(statement_index_ops(&hash, &statement, true));
+		let details = EntryDetails {
+			channel: statement.channel(),
+			data_len: statement_len,
+			admission_seq: plan.seq,
+			track,
+		};
+		ops.extend(account_index_ops(
+			&account_id,
+			Expiry(statement.expiry()),
+			&hash,
+			Some(&details),
+		));
+
+		let mut evicted_statements = Vec::new();
+		for (key, evicted_details) in &plan.evicted {
+			ops.push((col::STATEMENTS, key.hash.to_vec(), None));
+			ops.push((
+				col::ADMISSION_SEQ,
+				evicted_details.admission_seq.to_be_bytes().to_vec(),
+				None,
+			));
+			ops.extend(account_index_ops(&account_id, key.expiry, &key.hash, None));
+			match self.db.get(col::STATEMENTS, &key.hash) {
+				Ok(Some(encoded)) => match Statement::decode(&mut encoded.as_slice()) {
+					Ok(evicted_statement) => {
+						ops.extend(statement_index_ops(&key.hash, &evicted_statement, false));
+						evicted_statements.push(evicted_statement);
+					},
+					Err(_) => log::error!(
+						target: LOG_TARGET,
+						"Corrupt statement {:?}",
+						HexDisplay::from(&key.hash)
+					),
+				},
+				Ok(None) => log::error!(
+					target: LOG_TARGET,
+					"Missing body of the indexed statement {:?}",
+					HexDisplay::from(&key.hash)
+				),
+				Err(e) => log::warn!(
+					target: LOG_TARGET,
+					"Could not read evicted statement {:?} to clear its index: {:?}",
+					HexDisplay::from(&key.hash),
+					e
+				),
+			}
+		}
+		for (h, purge_at) in &plan.banned {
+			ops.push((col::EXPIRED, h.to_vec(), Some((h, current_time).encode())));
+			ops.push((
+				col::INDEX_EVICTED,
+				evicted_index_key(*purge_at, h),
+				Some(INDEX_EMPTY_VALUE.to_vec()),
+			));
+		}
+
+		pending.totals = plan.totals;
+		pending.next_seq = plan.seq.saturating_add(1);
+		pending.accounts.insert(account_id);
+		pending.admissions.push(Admission {
+			slot,
+			statement,
+			hash,
+			account_id,
+			track,
+			mask,
+			loaded_record,
+			plan,
+			clears_ban: stale_banned_at.is_some(),
+			evicted_statements,
+		});
+		Ok(())
+	}
+
+	/// Commits `pending` in one database write, together with the refreshed counters, then
+	/// applies it to the caches and the query index. Fills the result slot of every pending
+	/// admission and queues the admitted statements for notification.
+	fn commit_pending(
+		&self,
+		submit_index: &mut SubmitIndex,
+		pending: PendingCommit,
+		results: &mut [Option<SubmitResult>],
+		admitted: &mut Vec<(u64, Statement, RetentionReasonMask)>,
+	) {
+		let PendingCommit { mut ops, admissions, totals, next_seq, .. } = pending;
+		if admissions.is_empty() {
+			return;
+		}
+		ops.push(SubmitIndex::counters_op(&totals, next_seq));
+		if let Err(e) = self.db.commit(ops) {
+			log::debug!(
+				target: LOG_TARGET,
+				"Statement validation failed: database error {}, {} statements",
+				e,
+				admissions.len(),
+			);
+			for admission in admissions {
+				self.metrics.report(|metrics| {
+					metrics.internal_errors.with_label_values(&["db_commit"]).inc();
+				});
+				// Nothing was written, so the record still mirrors the disk.
+				if let Some(record) = admission.loaded_record {
+					submit_index.cache_record_with_summary(admission.account_id, record);
+				}
+				results[admission.slot] =
+					Some(SubmitResult::InternalError(Error::Db(e.to_string())));
+			}
+			return;
+		}
+		// The query-index bookkeeping is applied under the same lock that ordered the
+		// commit: a concurrent removal racing a resubmission of the same statement can then
+		// never apply its stale update on top of this newer one (#12624). The notification
+		// stays outside — its ordering is protected by the sequence watermark, not the lock.
+		let mut query_index = self.query_index.write();
+		for admission in admissions {
+			let Admission {
+				slot,
+				statement,
+				hash,
+				account_id,
+				track,
+				mask,
+				loaded_record,
+				plan,
+				clears_ban,
+				evicted_statements,
+			} = admission;
+			submit_index.apply_insert(&account_id, loaded_record, hash, &statement, track, &plan);
+			if clears_ban {
+				submit_index.evicted_count = submit_index.evicted_count.saturating_sub(1);
+			}
+			for evicted_statement in &evicted_statements {
+				query_index.note_remove(&evicted_statement.hash(), evicted_statement);
+			}
+			query_index.forget_retention_tracking(plan.evicted.iter().map(|(key, _)| key));
+			query_index.note_insert(hash, &statement, plan.seq, track);
+			log::trace!(target: LOG_TARGET, "Statement submitted: {:?}", HexDisplay::from(&hash));
+			results[slot] = Some(SubmitResult::New);
+			admitted.push((plan.seq, statement, mask));
+		}
+	}
+}
+
 impl StatementStore for Store {
 	/// Return every statement currently in the store.
 	///
@@ -3149,382 +3695,20 @@ impl StatementStore for Store {
 	///
 	/// Returns `SubmitResult::New` on success.
 	fn submit(&self, statement: Statement, source: StatementSource) -> SubmitResult {
-		let mask = self
-			.retention_fn
-			.get()
-			.map_or_else(RetentionReasonMask::persistent, |resolver| resolver(&statement));
-		let track = RetentionTrack::from(mask);
-
 		let _histogram_submit_start_timer = self.metrics.start_submit_timer();
-		let hash = statement.hash();
-		// Get unix timestamp
-		if statement.is_expired(self.timestamp()) {
-			log::debug!(
-				target: LOG_TARGET,
-				"Statement is already expired: {:?}",
-				HexDisplay::from(&hash),
-			);
-			let reason = InvalidReason::AlreadyExpired;
-			self.metrics.report(|metrics| {
-				metrics.validations_invalid.with_label_values(&[reason.label()]).inc();
-			});
-			return SubmitResult::Invalid(reason);
-		}
-		let encoded_size = statement.encoded_size();
-		if encoded_size > MAX_STATEMENT_SIZE {
-			log::debug!(
-				target: LOG_TARGET,
-				"Statement is too big for propogation: {:?} ({}/{} bytes)",
-				HexDisplay::from(&hash),
-				statement.encoded_size(),
-				MAX_STATEMENT_SIZE
-			);
-			let reason = InvalidReason::EncodingTooLarge {
-				submitted_size: encoded_size,
-				max_size: MAX_STATEMENT_SIZE,
-			};
-			self.metrics.report(|metrics| {
-				metrics.validations_invalid.with_label_values(&[reason.label()]).inc();
-			});
-			return SubmitResult::Invalid(reason);
-		}
-		if statement.topics().is_empty() {
-			log::debug!(
-				target: LOG_TARGET,
-				"Statement has no topics: {:?}",
-				HexDisplay::from(&hash),
-			);
-			let reason = InvalidReason::NoTopics;
-			self.metrics.report(|metrics| {
-				metrics.validations_invalid.with_label_values(&[reason.label()]).inc();
-			});
-			return SubmitResult::Invalid(reason);
-		}
+		self.admit(vec![(statement, source)])
+			.pop()
+			.expect("`submit_batch` returns one result per statement; qed")
+	}
 
-		// Deduplicate against statements we already store (in-memory submit index) or have recently
-		// evicted (on-disk evicted journal). Both checks are lock-free; a duplicate slipping
-		// past this early check is caught again under the write lock below.
-		if self.db.get_size(col::STATEMENTS, hash.as_slice()).ok().flatten().is_some() {
-			if !source.can_be_resubmitted() {
-				self.metrics.report(|metrics| {
-					metrics.known_statements.with_label_values(&["known"]).inc();
-				});
-				return SubmitResult::Known;
-			}
-		} else if self.db.get_size(col::EXPIRED, hash.as_slice()).ok().flatten().is_some() {
-			if !source.can_be_resubmitted() {
-				self.metrics.report(|metrics| {
-					metrics.known_statements.with_label_values(&["known_expired"]).inc();
-				});
-				return SubmitResult::KnownExpired;
-			}
-		}
-
-		let Some(account_id) = statement.account_id() else {
-			log::debug!(
-				target: LOG_TARGET,
-				"Statement validation failed: Missing proof ({:?})",
-				HexDisplay::from(&hash),
-			);
-			let reason = InvalidReason::NoProof;
-			self.metrics.report(|metrics| {
-				metrics.validations_invalid.with_label_values(&[reason.label()]).inc();
-			});
-			return SubmitResult::Invalid(reason);
-		};
-
-		match statement.verify_signature() {
-			SignatureVerificationResult::Valid(_) => {},
-			SignatureVerificationResult::Invalid => {
-				log::debug!(
-					target: LOG_TARGET,
-					"Statement validation failed: BadProof, {:?}",
-					HexDisplay::from(&hash),
-				);
-				let reason = InvalidReason::BadProof;
-				self.metrics.report(|metrics| {
-					metrics.validations_invalid.with_label_values(&[reason.label()]).inc();
-				});
-				return SubmitResult::Invalid(reason);
-			},
-			SignatureVerificationResult::NoSignature => {
-				log::debug!(
-					target: LOG_TARGET,
-					"Statement validation failed: NoProof, {:?}",
-					HexDisplay::from(&hash),
-				);
-				let reason = InvalidReason::NoProof;
-				self.metrics.report(|metrics| {
-					metrics.validations_invalid.with_label_values(&[reason.label()]).inc();
-				});
-				return SubmitResult::Invalid(reason);
-			},
-		};
-
-		// Check statement allowance for the account and evict statements if necessary to make room
-		// for the new statement. We use the best block for allowance checks to allow for more
-		// up-to-date allowances. This means that in some cases, a statement may be accepted but
-		// then later evicted when we enforce limits, if the best_hash does not make it into the
-		// finalized chain, but this is an acceptable tradeoff for better responsiveness to
-		// allowance changes.
-		let validation = match (self.read_allowance_fn)(&account_id, AllowanceBlock::Best) {
-			Ok(Some(allowance)) if !allowance.is_depleted() => allowance,
-			Ok(Some(_)) | Ok(None) => {
-				log::debug!(
-					target: LOG_TARGET,
-					"Account {} has no usable statement allowance",
-					HexDisplay::from(&account_id),
-				);
-				let reason = RejectionReason::NoAllowance;
-				self.metrics.report(|metrics| {
-					metrics.rejections.with_label_values(&[reason.label()]).inc();
-				});
-				return SubmitResult::Rejected(reason);
-			},
-			Err(e) => {
-				log::debug!(
-					target: LOG_TARGET,
-					"Reading statement allowance for account {} failed",
-					HexDisplay::from(&account_id),
-				);
-				self.metrics.report(|metrics| {
-					metrics.internal_errors.with_label_values(&["read_allowance"]).inc();
-				});
-				return SubmitResult::InternalError(e);
-			},
-		};
-
-		let current_time = self.timestamp();
-		let seq = {
-			let mut submit_index = self.submit_index.write();
-
-			// Re-check for a duplicate under the write lock. Without
-			// it, a double insertion would double-count the statement in the global counters and
-			// in the account's quota.
-			match self.db.get_size(col::STATEMENTS, hash.as_slice()) {
-				Ok(Some(_)) => {
-					self.metrics.report(|metrics| {
-						metrics.known_statements.with_label_values(&["known"]).inc();
-					});
-					return SubmitResult::Known;
-				},
-				Ok(None) => {},
-				Err(e) => {
-					self.metrics.report(|metrics| {
-						metrics.internal_errors.with_label_values(&["db_read"]).inc();
-					});
-					return SubmitResult::InternalError(Error::Db(e.to_string()));
-				},
-			}
-
-			let statement_len = statement.data_len();
-			// The account record is materialised only when the constraint check actually needs
-			// it: a channel-less statement from an account whose cached summary shows headroom
-			// is admitted without touching the account's on-disk index at all, and an oversize
-			// statement is rejected by `plan_insert` before it ever looks at the record.
-			let oversize = statement_len > validation.max_size as usize;
-			let cached = submit_index.account_statements.peek(&account_id).is_some();
-			let summary_admits = !cached &&
-				statement.channel().is_none() &&
-				submit_index.summaries.peek(&account_id).is_some_and(|summary| {
-					summary.count < validation.max_count as usize &&
-						summary.data_size + statement_len <= validation.max_size as usize
-				}) && submit_index
-				.exceeded_limit(&submit_index.totals_after_insert(track, statement_len, []), track)
-				.is_none();
-			let loaded_record = if cached || summary_admits || oversize {
-				None
-			} else {
-				match self.load_account_record(&account_id) {
-					Ok(record) => Some(record),
-					Err(e) => {
-						self.metrics.report(|metrics| {
-							metrics.internal_errors.with_label_values(&["db_read"]).inc();
-						});
-						return SubmitResult::InternalError(e);
-					},
-				}
-			};
-
-			let empty_record = StatementsForAccount::default();
-			let record = loaded_record
-				.as_ref()
-				.or_else(|| submit_index.account_statements.peek(&account_id))
-				.unwrap_or(&empty_record);
-			let plan = match submit_index.plan_insert(
-				record,
-				hash,
-				&statement,
-				track,
-				&account_id,
-				&validation,
-				current_time,
-			) {
-				Ok(plan) => plan,
-				Err(reason) => {
-					self.metrics.report(|metrics| {
-						metrics.rejections.with_label_values(&[reason.label()]).inc();
-					});
-					// The rejection left the store untouched, so a record loaded for planning
-					// still mirrors the disk. Cache it: rejections cost the sender nothing, and
-					// dropping the record here would let rejected submissions against a large
-					// account rescan its whole on-disk index, under the write lock, on every
-					// attempt.
-					if let Some(record) = loaded_record {
-						submit_index.cache_record_with_summary(account_id, record);
-					}
-					return SubmitResult::Rejected(reason);
-				},
-			};
-
-			// Build the whole admission as one atomic commit
-			let mut commit = Vec::new();
-			commit.push((col::STATEMENTS, hash.to_vec(), Some(statement.encode())));
-			// Local and chain submissions ignore an eviction ban, so a banned statement can come
-			// back. The ban must go with it: if the statement is later removed without a ban, the
-			// stale ban would still reject peers redelivering it.
-			let stale_ban = if source.can_be_resubmitted() {
-				match self.db.get(col::EXPIRED, hash.as_slice()) {
-					Ok(stale_ban) => stale_ban,
-					Err(e) => {
-						self.metrics.report(|metrics| {
-							metrics.internal_errors.with_label_values(&["db_read"]).inc();
-						});
-						return SubmitResult::InternalError(Error::Db(e.to_string()));
-					},
-				}
-			} else {
-				None
-			};
-			let stale_banned_at = stale_ban.and_then(|stale_ban| {
-				let banned_at =
-					<(Hash, u64)>::decode(&mut stale_ban.as_slice()).ok().map(|(_, at)| at);
-				if banned_at.is_none() {
-					log::error!(
-						target: LOG_TARGET,
-						"Corrupt evicted journal entry {:?}",
-						HexDisplay::from(&hash)
-					);
-				}
-				banned_at
-			});
-			if let Some(stale_banned_at) = stale_banned_at {
-				let expires_at = Expiry(statement.expiry()).get_expiration_timestamp_secs();
-				let purge_after_sec = submit_index.config.purge_after_sec;
-				let purge_at = stale_banned_at.saturating_add(purge_after_sec).min(expires_at);
-				commit.push((col::EXPIRED, hash.to_vec(), None));
-				commit.push((col::INDEX_EVICTED, evicted_index_key(purge_at, &hash), None));
-				// The startup migration writes journal keys without the expiry cap, so that key
-				// is cleared too.
-				let migrated_purge_at = stale_banned_at.saturating_add(purge_after_sec);
-				if migrated_purge_at != purge_at {
-					commit.push((
-						col::INDEX_EVICTED,
-						evicted_index_key(migrated_purge_at, &hash),
-						None,
-					));
-				}
-			}
-			commit.push((col::ADMISSION_SEQ, plan.seq.to_be_bytes().to_vec(), Some(hash.to_vec())));
-			commit.extend(statement_index_ops(&hash, &statement, true));
-			let details = EntryDetails {
-				channel: statement.channel(),
-				data_len: statement_len,
-				admission_seq: plan.seq,
-				track,
-			};
-			commit.extend(account_index_ops(
-				&account_id,
-				Expiry(statement.expiry()),
-				&hash,
-				Some(&details),
-			));
-
-			let mut evicted_statements = Vec::new();
-			for (key, evicted_details) in &plan.evicted {
-				commit.push((col::STATEMENTS, key.hash.to_vec(), None));
-				commit.push((
-					col::ADMISSION_SEQ,
-					evicted_details.admission_seq.to_be_bytes().to_vec(),
-					None,
-				));
-				commit.extend(account_index_ops(&account_id, key.expiry, &key.hash, None));
-				match self.db.get(col::STATEMENTS, &key.hash) {
-					Ok(Some(encoded)) => match Statement::decode(&mut encoded.as_slice()) {
-						Ok(evicted_statement) => {
-							commit.extend(statement_index_ops(
-								&key.hash,
-								&evicted_statement,
-								false,
-							));
-							evicted_statements.push(evicted_statement);
-						},
-						Err(_) => log::error!(
-							target: LOG_TARGET,
-							"Corrupt statement {:?}",
-							HexDisplay::from(&key.hash)
-						),
-					},
-					Ok(None) => log::error!(
-						target: LOG_TARGET,
-						"Missing body of the indexed statement {:?}",
-						HexDisplay::from(&key.hash)
-					),
-					Err(e) => log::warn!(
-						target: LOG_TARGET,
-						"Could not read evicted statement {:?} to clear its index: {:?}",
-						HexDisplay::from(&key.hash),
-						e
-					),
-				}
-			}
-			for (h, purge_at) in &plan.banned {
-				commit.push((col::EXPIRED, h.to_vec(), Some((h, current_time).encode())));
-				commit.push((
-					col::INDEX_EVICTED,
-					evicted_index_key(*purge_at, h),
-					Some(INDEX_EMPTY_VALUE.to_vec()),
-				));
-			}
-			commit.push(SubmitIndex::counters_op(&plan.totals, plan.seq.saturating_add(1)));
-
-			if let Err(e) = self.db.commit(commit) {
-				log::debug!(
-					target: LOG_TARGET,
-					"Statement validation failed: database error {}, {:?}",
-					e,
-					statement
-				);
-				self.metrics.report(|metrics| {
-					metrics.internal_errors.with_label_values(&["db_commit"]).inc();
-				});
-				return SubmitResult::InternalError(Error::Db(e.to_string()));
-			}
-			let seq = plan.seq;
-			submit_index.apply_insert(&account_id, loaded_record, hash, &statement, track, &plan);
-			if stale_banned_at.is_some() {
-				submit_index.evicted_count = submit_index.evicted_count.saturating_sub(1);
-			}
-			// The query-index bookkeeping is applied under the same lock that ordered the
-			// commit: a concurrent removal racing a resubmission of the same statement can then
-			// never apply its stale update on top of this newer one (#12624). The notification
-			// stays outside — its ordering is protected by the sequence watermark, not the lock.
-			{
-				let mut query_index = self.query_index.write();
-				for evicted_statement in &evicted_statements {
-					query_index.note_remove(&evicted_statement.hash(), evicted_statement);
-				}
-				query_index.forget_retention_tracking(plan.evicted.iter().map(|(key, _)| key));
-				query_index.note_insert(hash, &statement, plan.seq, track);
-			}
-			seq
-		}; // Release submit index lock
-		self.subscription_manager.notify(seq, statement);
-		self.metrics.report(|metrics| {
-			metrics.submitted_statements.with_label_values(&[mask.label()]).inc();
-		});
-		log::trace!(target: LOG_TARGET, "Statement submitted: {:?}", HexDisplay::from(&hash));
-		SubmitResult::New
+	/// Submit statements as [`submit`](Self::submit) does, returning their results in input
+	/// order. This function will pre-check statements lock-free and then submit them in one batch
+	/// with single lock.
+	fn submit_batch(&self, batch: Vec<(Statement, StatementSource)>) -> Vec<SubmitResult> {
+		let _histogram_submit_batch_start_timer = self.metrics.start_submit_batch_timer();
+		self.metrics
+			.report(|metrics| metrics.submit_batch_size.observe(batch.len() as f64));
+		self.admit(batch)
 	}
 
 	/// Soft-delete a statement by hash: drop it and its index rows from the database, and record
@@ -3609,7 +3793,7 @@ impl StatementStore for Store {
 				}
 			}
 			let totals =
-				submit_index.totals_after_removal(entries.iter().map(|(_, details)| details));
+				submit_index.totals.after_removal(entries.iter().map(|(_, details)| details));
 			commit.push(SubmitIndex::counters_op(&totals, submit_index.next_seq));
 			self.db.commit(commit).map_err(|e| {
 				log::debug!(
@@ -4035,7 +4219,7 @@ impl Store {
 			&hash,
 			Some(&details),
 		));
-		let totals = submit_index.totals_after_insert(track, statement.data_len(), []);
+		let totals = submit_index.totals.after_insert(track, statement.data_len(), []);
 		commit.push(SubmitIndex::counters_op(&totals, seq.saturating_add(1)));
 		self.db.commit(commit).expect("failed to commit the statement");
 		let plan = InsertPlan { seq, evicted: Vec::new(), banned: Vec::new(), totals };
@@ -4396,6 +4580,145 @@ mod tests {
 		assert_eq!(store.submit(statement0, StatementSource::Network), SubmitResult::New);
 		let statement1 = statement(1, 1, None, 0);
 		assert_eq!(store.submit(statement1, StatementSource::Network), SubmitResult::New);
+	}
+
+	fn mixed_batch() -> Vec<Statement> {
+		let duplicate = statement(7, 1, None, 10);
+		vec![
+			statement(5, 1, None, 10),
+			statement(2, 1, None, 500),
+			statement(6, 1, None, 10),
+			statement(2, 2, None, 100),
+			// Evicts the first statement of account 2.
+			statement(2, 3, None, 500),
+			statement(1, 1, Some(1), 500),
+			// Replaces the channel message above.
+			statement(1, 2, Some(1), 600),
+			// Lower priority than the channel message now stored.
+			statement(1, 1, Some(1), 200),
+			duplicate.clone(),
+			duplicate,
+			unsigned_statement(8, 1, None, 10),
+			statement(0, 1, None, 10),
+		]
+	}
+
+	#[test]
+	fn submit_batch_matches_sequential_submission() {
+		let (sequential, _temp_sequential) = test_store();
+		let (batched, temp_batched) = test_store();
+		let statements = mixed_batch();
+
+		let expected: Vec<_> = statements
+			.iter()
+			.map(|s| sequential.submit(s.clone(), StatementSource::Network))
+			.collect();
+		let results = batched.submit_batch(
+			statements.iter().map(|s| (s.clone(), StatementSource::Network)).collect(),
+		);
+		assert_eq!(results, expected);
+		assert_eq!(results[9], SubmitResult::Known);
+		assert_eq!(results[10], SubmitResult::Invalid(InvalidReason::NoProof));
+		assert!(matches!(results[7], SubmitResult::Rejected(_)));
+
+		assert_eq!(batched.statement_count(), sequential.statement_count());
+		assert_eq!(batched.total_size(), sequential.total_size());
+		assert_eq!(batched.evicted_count(), sequential.evicted_count());
+		assert_eq!(
+			batched.admission_watermark().unwrap(),
+			sequential.admission_watermark().unwrap()
+		);
+		for s in &statements {
+			let hash = s.hash();
+			assert_eq!(batched.statement(&hash).unwrap(), sequential.statement(&hash).unwrap());
+			assert_eq!(batched.is_evicted(&hash), sequential.is_evicted(&hash));
+			assert_eq!(
+				batched.index_has_topic(&default_topic(), &hash),
+				sequential.index_has_topic(&default_topic(), &hash),
+			);
+		}
+		assert!(batched.is_evicted(&statements[1].hash()));
+		assert!(!batched.index_has_topic(&default_topic(), &statements[1].hash()));
+
+		// The counters row rebuilt on startup matches the in-memory counters.
+		let (count, size, evicted, watermark) = (
+			batched.statement_count(),
+			batched.total_size(),
+			batched.evicted_count(),
+			batched.admission_watermark().unwrap(),
+		);
+		let batched = reopen(batched, &temp_batched);
+		assert_eq!(batched.statement_count(), count);
+		assert_eq!(batched.total_size(), size);
+		assert_eq!(batched.evicted_count(), evicted);
+		assert_eq!(batched.admission_watermark().unwrap(), watermark);
+	}
+
+	#[test]
+	fn submit_batch_reports_a_statement_banned_earlier_in_the_batch_as_known_expired() {
+		let (store, _temp) = test_store();
+		let older = statement(1, 1, None, 10);
+		let newer = statement(1, 2, None, 10);
+		let results = store.submit_batch(vec![
+			(older.clone(), StatementSource::Network),
+			(newer, StatementSource::Network),
+			(older.clone(), StatementSource::Network),
+		]);
+		assert_eq!(results, vec![SubmitResult::New, SubmitResult::New, SubmitResult::KnownExpired]);
+		assert!(store.is_evicted(&older.hash()));
+	}
+
+	#[test]
+	fn submit_batch_checks_global_limits_against_earlier_admissions() {
+		let (store, _temp) = test_store();
+		store.submit_index.write().config.max_total_statements = 2;
+		let results = store.submit_batch(
+			(5..8)
+				.map(|id| (statement(id, 1, None, 10), StatementSource::Network))
+				.collect(),
+		);
+		assert_eq!(
+			results,
+			vec![
+				SubmitResult::New,
+				SubmitResult::New,
+				SubmitResult::Rejected(RejectionReason::StoreFull),
+			]
+		);
+		assert_eq!(store.statement_count(), 2);
+		assert_eq!(store.admission_watermark().unwrap(), 2);
+	}
+
+	#[tokio::test]
+	async fn submit_batch_notifies_in_admission_order() {
+		use crate::StatementStoreSubscriptionApi;
+		use futures::StreamExt;
+		use sp_statement_store::{OptimizedTopicFilter, StatementEvent};
+		use std::collections::HashSet;
+
+		let (store, _temp) = test_store();
+		let filter = OptimizedTopicFilter::MatchAll(HashSet::from([default_topic()]));
+		let (existing, _sender, mut stream) = store.subscribe_statement(filter).unwrap();
+		assert!(existing.is_empty());
+
+		let statements: Vec<_> = (5..15).map(|id| statement(id, 1, None, 10)).collect();
+		let results = store.submit_batch(
+			statements.iter().map(|s| (s.clone(), StatementSource::Network)).collect(),
+		);
+		assert!(results.iter().all(|r| *r == SubmitResult::New));
+
+		let mut seen = Vec::new();
+		while seen.len() < statements.len() {
+			match tokio::time::timeout(std::time::Duration::from_secs(5), stream.next()).await {
+				Ok(Some(StatementEvent::NewStatements { statements, .. })) => {
+					for b in statements {
+						seen.push(Statement::decode(&mut &b.0[..]).unwrap().hash());
+					}
+				},
+				_ => break,
+			}
+		}
+		assert_eq!(seen, statements.iter().map(|s| s.hash()).collect::<Vec<_>>());
 	}
 
 	#[test]
