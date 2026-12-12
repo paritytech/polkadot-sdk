@@ -37,15 +37,16 @@ use crate::{
 	deposit_payment,
 	exec::{ExecResult, Executable, ExportedFunction, Ext},
 	frame_support::ensure,
+	limits,
 	metering::{ChargedAmount, ResourceMeter, State, Token, slope},
 	weights::WeightInfo,
 };
 use alloc::vec::Vec;
-use codec::{Decode, Encode, MaxEncodedLen};
+use codec::{Compact, CompactLen, Decode, Encode, MaxEncodedLen};
 use frame_support::dispatch::DispatchResult;
 use pallet_revive_uapi::ReturnErrorCode;
 use sp_core::{Get, H160, H256, U256};
-use sp_runtime::{DispatchError, Saturating, traits::BadOrigin};
+use sp_runtime::{DispatchError, SaturatedConversion, Saturating, traits::BadOrigin};
 
 /// Validated Vm module ready for execution.
 /// This data structure is immutable once created and stored.
@@ -255,7 +256,7 @@ impl<T: Config> ContractBlob<T> {
 
 					meter.charge_deposit(&StorageDeposit::Charge(deposit))?;
 
-					<PristineCode<T>>::insert(code_hash, &self.code.to_vec());
+					<PristineCode<T>>::insert(code_hash, &self.code);
 					*stored_code_info = Some(self.code_info.clone());
 					Ok(Some(deposit))
 				},
@@ -396,7 +397,12 @@ impl<T: Config> Executable<T> for ContractBlob<T> {
 			code_len: code_info.code_len,
 			code_type: code_info.code_type,
 		})?;
-		let code = <PristineCode<T>>::get(&code_hash).ok_or(Error::<T>::CodeNotFound)?;
+		let code = if code_info.is_pvm() {
+			read_pvm_code::<T>(&code_hash, code_info.code_len)
+		} else {
+			<PristineCode<T>>::get(&code_hash)
+		}
+		.ok_or(Error::<T>::CodeNotFound)?;
 		Ok(Self { code, code_info, code_hash })
 	}
 
@@ -432,6 +438,23 @@ impl<T: Config> Executable<T> for ContractBlob<T> {
 
 	fn code_info(&self) -> &CodeInfo<T> {
 		&self.code_info
+	}
+}
+
+/// Reads the PVM code stored under `code_hash` into a buffer with room for the largest blob, so
+/// that the code buffer of every frame comes from the same allocator size class, see
+/// [`limits::MEMORY_REQUIRED`]. `code_len` is the length the code info records.
+fn read_pvm_code<T: Config>(code_hash: &H256, code_len: u32) -> Option<Vec<u8>> {
+	let key = <PristineCode<T>>::hashed_key_for(code_hash);
+	// The stored value is the encoded code: its compact length followed by its bytes.
+	let prefix_len: u32 = Compact::<u32>::compact_len(&code_len).saturated_into();
+	let mut code = Vec::with_capacity(code_len.max(limits::code::BLOB_BYTES) as usize);
+	code.resize(code_len as usize, 0);
+	match sp_io::storage::read(&key, &mut code, prefix_len) {
+		Some(stored_len) if stored_len == code_len => Some(code),
+		// The code info does not match the stored code: decode the value instead.
+		Some(_) => <PristineCode<T>>::get(code_hash),
+		None => None,
 	}
 }
 
@@ -681,6 +704,40 @@ mod tests {
 		] {
 			assert_eq!(owed_for_the_info_write(info, blob), owed, "{case}");
 		}
+	}
+
+	#[test]
+	fn pvm_code_is_loaded_into_a_buffer_for_the_largest_blob() {
+		ExtBuilder::default().build().execute_with(|| {
+			let mut meter = TransactionMeter::<Test>::new_from_limits(Weight::MAX, u128::MAX)
+				.expect("a weight-and-deposit meter always builds");
+			let mut store = |code_len: usize, recorded_len: usize, code_type| {
+				let code: Vec<u8> = (0..code_len).map(|i| i as u8).collect();
+				let mut code_info = CodeInfo::<Test>::new(ALICE);
+				code_info.code_len = recorded_len as u32;
+				code_info.code_type = code_type;
+				let hash = H256(sp_io::hashing::keccak_256(
+					&(code_len as u64, recorded_len as u64, code_type).encode(),
+				));
+				<CodeInfoOf<Test>>::insert(hash, code_info);
+				<PristineCode<Test>>::insert(hash, code.clone());
+				let loaded = ContractBlob::<Test>::from_storage(hash, &mut meter)
+					.expect("the code is stored and the meter is unlimited");
+				assert_eq!(loaded.code, code, "code_len={code_len}");
+				loaded.code.capacity()
+			};
+			let largest = limits::code::BLOB_BYTES as usize;
+
+			// The lengths around the steps of the compact length prefix, and the limits.
+			for code_len in [1, 63, 64, (1 << 14) - 1, 1 << 14, largest - 1, largest] {
+				assert_eq!(store(code_len, code_len, BytecodeType::Pvm), largest);
+			}
+			// A code info that records another length than the code has does not lose the code.
+			assert!(store(1024, 0, BytecodeType::Pvm) < largest);
+			assert!(store(1024, 2048, BytecodeType::Pvm) < largest);
+			// EVM code is small. Its buffer is sized for the code.
+			assert!(store(1024, 1024, BytecodeType::Evm) < largest);
+		});
 	}
 
 	#[test]

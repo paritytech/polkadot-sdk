@@ -708,6 +708,234 @@ fn max_depth() {
 }
 
 #[test]
+fn frame_memory_within_the_counted_sizes_always_fits() {
+	let (first, second) = (limits::PVM_MEMORY_REGION_BYTES, limits::PVM_MEMORY_SECOND_REGION_BYTES);
+	// What the frames of a call stack of the full depth can ask for when their code passed the
+	// upload check, or is EVM code whose memory grew as far as the meter counts it.
+	for wanted in [[first, second], [second, first], [first, 0], [second, second]] {
+		let mut meter = FrameMemoryMeter::default();
+		let wanted = FrameMemory(wanted);
+		for _ in 0..=limits::CALL_STACK_DEPTH {
+			assert_eq!(meter.hold(FrameMemory::default(), wanted), wanted);
+		}
+		// One more frame than a call stack can have would not get all of it.
+		assert_ne!(meter.hold(FrameMemory::default(), wanted), wanted);
+	}
+}
+
+#[test]
+fn frame_memory_over_the_counted_sizes_is_limited_to_what_fits() {
+	let (first, second) = (limits::PVM_MEMORY_REGION_BYTES, limits::PVM_MEMORY_SECOND_REGION_BYTES);
+	let mut meter = FrameMemoryMeter::default();
+	// Two buffers that are larger than what is counted for every frame.
+	let wanted = FrameMemory([4 * first, first]);
+	let none = FrameMemory::default();
+
+	// No frame has a buffer above the first size. Half of the frames of a call stack can have
+	// two of that size, where one is counted for every frame.
+	let mut granted = Vec::new();
+	for _ in 0..(limits::CALL_STACK_DEPTH + 1) / 2 {
+		granted.push(meter.hold(none, wanted));
+	}
+	assert!(granted.iter().all(|granted| *granted == FrameMemory([first, first])));
+
+	// The other half gets two of the second size, which are counted for every frame.
+	for _ in 0..(limits::CALL_STACK_DEPTH + 1) / 2 {
+		granted.push(meter.hold(none, wanted));
+	}
+	assert!(granted[granted.len() / 2..].iter().all(|g| *g == FrameMemory([second, second])));
+
+	// A frame that grows its one buffer keeps what it has when the next size does not fit.
+	let held = FrameMemory([second, 0]);
+	assert_eq!(meter.grow(none, FrameMemory([2 * second, 0])), None);
+	assert_eq!(meter.grow(none, FrameMemory([limits::PAGE_SIZE, 0])), None);
+
+	// Frames that return make room again.
+	granted.drain(..2).for_each(|granted| meter.release(granted));
+	assert_eq!(meter.grow(none, held), Some(held));
+	assert_eq!(meter.grow(held, FrameMemory([first, 0])), Some(FrameMemory([first, 0])));
+	assert_eq!(meter.hold(none, wanted), FrameMemory([first, first]));
+
+	// Nothing is counted once all frames returned.
+	let mut meter = FrameMemoryMeter::default();
+	let granted = meter.hold(none, wanted);
+	meter.release(granted);
+	assert_eq!(meter.held, FrameMemoryMeter::default().held);
+
+	// A size that is no power of two is rounded down, and a size beyond every counted one is
+	// not granted.
+	assert_eq!(
+		meter.hold(none, FrameMemory([u32::MAX, limits::PAGE_SIZE])),
+		FrameMemory([first, limits::PAGE_SIZE])
+	);
+}
+
+#[test]
+fn call_stack_counts_the_memory_of_its_frames() {
+	let (first, second) = (limits::PVM_MEMORY_REGION_BYTES, limits::PVM_MEMORY_SECOND_REGION_BYTES);
+	parameter_types! {
+		// What each frame of the call stack got, from the root frame on.
+		static PvmLimits: Vec<Option<u32>> = vec![];
+		static EvmGrowth: Vec<bool> = vec![];
+		// The sizes the frames declare, and the size they grow an EVM memory to instead.
+		static Declared: (u32, u32) = (0, 0);
+		static EvmCapacity: Option<u32> = None;
+		// The number of frames, from the root frame on, that run PVM code whatever
+		// `EvmCapacity` is.
+		static PvmFrames: usize = 0;
+	}
+	let recurse_ch = MockLoader::insert(Call, |ctx, _| {
+		match EvmCapacity::get().filter(|_| PvmLimits::get().len() >= PvmFrames::get()) {
+			Some(capacity) => {
+				let grown = ctx.ext.grow_evm_memory(capacity);
+				EvmGrowth::mutate(|growth| growth.push(grown));
+			},
+			None => {
+				let (stack_size, rw_data_size) = Declared::get();
+				let limit = ctx.ext.reserve_pvm_memory(stack_size, rw_data_size);
+				PvmLimits::mutate(|limits| limits.push(limit));
+			},
+		}
+		// Call into yourself until the call stack is at its full depth.
+		let _ = ctx.ext.call(
+			&Default::default(),
+			&BOB_ADDR,
+			U256::zero(),
+			vec![],
+			CallProtections::none(),
+		);
+		exec_success()
+	});
+	let run = || {
+		PvmLimits::set(vec![]);
+		EvmGrowth::set(vec![]);
+		ExtBuilder::default().build().execute_with(|| {
+			set_balance(&BOB, 1);
+			place_contract(&BOB, recurse_ch);
+			let mut meter = TransactionMeter::<Test>::new_from_limits(WEIGHT_LIMIT, 0).unwrap();
+			assert_matches!(
+				MockStack::run_call(
+					Origin::from_account_id(ALICE),
+					BOB_ADDR,
+					&mut meter,
+					U256::zero(),
+					vec![],
+					&ExecConfig::new_substrate_tx(),
+				),
+				Ok(_)
+			);
+		});
+	};
+	let frames = limits::CALL_STACK_DEPTH as usize + 1;
+
+	// Code within the sizes that are counted for every frame, declared a byte below a page
+	// boundary: every frame of a call stack of the full depth gets all of it.
+	for declared in [(first - 1, second - 1), (second, first), (first, 0), (0, 0)] {
+		Declared::set(declared);
+		run();
+		assert_eq!(PvmLimits::get(), vec![None; frames], "{declared:?}");
+	}
+
+	// EVM memory up to its largest size: the same.
+	for capacity in [2 * limits::PAGE_SIZE, second, first, limits::EVM_MEMORY_BYTES] {
+		EvmCapacity::set(Some(capacity));
+		run();
+		assert_eq!(EvmGrowth::get(), vec![true; frames], "{capacity}");
+	}
+	EvmCapacity::set(None);
+
+	// Code that declares more: half of the frames get two buffers of the first size, the
+	// other half two of the second size. The count starts anew with every call stack.
+	Declared::set((2 * first + limits::PAGE_SIZE, first));
+	for _ in 0..2 {
+		run();
+		let limits = PvmLimits::get();
+		assert_eq!(limits.len(), frames);
+		assert_eq!(limits[..frames / 2], vec![Some(first); frames / 2]);
+		assert_eq!(limits[frames / 2..], vec![Some(second); frames / 2]);
+	}
+
+	// Below frames of such code, the memory of EVM frames grows to the second size and not
+	// further.
+	PvmFrames::set(frames / 2);
+	for (capacity, fits) in [(second, true), (2 * second, false), (limits::EVM_MEMORY_BYTES, false)]
+	{
+		EvmCapacity::set(Some(capacity));
+		run();
+		assert_eq!(PvmLimits::get(), vec![Some(first); frames / 2]);
+		assert_eq!(EvmGrowth::get(), vec![fits; frames - frames / 2], "{capacity}");
+	}
+	// Fewer frames of such code leave room for the first size in as many frames.
+	PvmFrames::set(frames / 2 - 2);
+	EvmCapacity::set(Some(first));
+	run();
+	assert_eq!(PvmLimits::get(), vec![Some(first); frames / 2 - 2]);
+	let mut growth = vec![true; 4];
+	growth.resize(frames - (frames / 2 - 2), false);
+	assert_eq!(EvmGrowth::get(), growth);
+}
+
+#[test]
+fn call_stack_stops_counting_the_memory_of_returned_frames() {
+	const FIRST: u32 = limits::PVM_MEMORY_REGION_BYTES;
+	const SECOND: u32 = limits::PVM_MEMORY_SECOND_REGION_BYTES;
+	parameter_types! {
+		static Limits: Vec<Option<u32>> = vec![];
+	}
+	// Takes all the memory that is counted for a frame, then calls into itself until the call
+	// stack is at its full depth.
+	let recurse_ch = MockLoader::insert(Call, |ctx, _| {
+		let limit = ctx.ext.reserve_pvm_memory(FIRST, SECOND);
+		Limits::mutate(|limits| limits.push(limit));
+		let _ = ctx.ext.call(
+			&Default::default(),
+			&BOB_ADDR,
+			U256::zero(),
+			vec![],
+			CallProtections::none(),
+		);
+		exec_success()
+	});
+	// Runs three such chains of calls, one after the other.
+	let root_ch = MockLoader::insert(Call, |ctx, _| {
+		let limit = ctx.ext.reserve_pvm_memory(FIRST, SECOND);
+		Limits::mutate(|limits| limits.push(limit));
+		for _ in 0..3 {
+			assert_ok!(ctx.ext.call(
+				&Default::default(),
+				&BOB_ADDR,
+				U256::zero(),
+				vec![],
+				CallProtections::none(),
+			));
+		}
+		exec_success()
+	});
+
+	ExtBuilder::default().build().execute_with(|| {
+		set_balance(&BOB, 1);
+		set_balance(&CHARLIE, 1);
+		place_contract(&BOB, recurse_ch);
+		place_contract(&CHARLIE, root_ch);
+		let mut meter = TransactionMeter::<Test>::new_from_limits(WEIGHT_LIMIT, 0).unwrap();
+		assert_matches!(
+			MockStack::run_call(
+				Origin::from_account_id(ALICE),
+				CHARLIE_ADDR,
+				&mut meter,
+				U256::zero(),
+				vec![],
+				&ExecConfig::new_substrate_tx(),
+			),
+			Ok(_)
+		);
+	});
+
+	// Every frame of every chain got all of it.
+	assert_eq!(Limits::get(), vec![None; 1 + 3 * limits::CALL_STACK_DEPTH as usize]);
+}
+
+#[test]
 fn caller_returns_proper_values() {
 	parameter_types! {
 		static WitnessedCallerBob: Option<H160> = None;

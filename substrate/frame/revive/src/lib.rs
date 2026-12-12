@@ -328,7 +328,9 @@ pub mod pallet {
 		/// The amount of memory in bytes that parachain nodes a lot to the runtime.
 		///
 		/// This is used in [`Pallet::integrity_test`] to make sure that the runtime has enough
-		/// memory to support this pallet if set to the correct value.
+		/// memory to support this pallet if set to the correct value: half of it has to hold
+		/// [`limits::MEMORY_REQUIRED`] and the Ethereum block builder. Nodes provide 2048 heap
+		/// pages of 64 KiB unless the chain sets the `:heappages` storage item.
 		type RuntimeMemory: Get<u32>;
 
 		/// The amount of memory in bytes that relay chain validators a lot to the PoV.
@@ -494,7 +496,8 @@ pub mod pallet {
 			type UploadOrigin = EnsureSigned<Self::AccountId>;
 			type InstantiateOrigin = EnsureSigned<Self::AccountId>;
 			type WeightInfo = ();
-			type RuntimeMemory = ConstU32<{ 128 * 1024 * 1024 }>;
+			// Twice what nodes provide by default, see [`Config::RuntimeMemory`].
+			type RuntimeMemory = ConstU32<{ 256 * 1024 * 1024 }>;
 			type PVFMemory = ConstU32<{ 512 * 1024 * 1024 }>;
 			type ChainId = ConstU64<42>;
 			type NativeToEthRatio = ConstU32<1_000_000>;

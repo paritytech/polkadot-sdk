@@ -75,6 +75,10 @@ impl<T: Config> Memory<T> {
 	///
 	/// Charge before allocating, copying, or zeroing. Capacity grows in powers of two up to the
 	/// memory limit, independently of the allocator's growth strategy or spare capacity.
+	///
+	/// The call stack counts the buffer of every capacity, see [`Ext::grow_evm_memory`]. When it
+	/// has no room for the next one, the memory does not grow and the frame halts as it does at
+	/// the memory limit.
 	pub fn resize(
 		&mut self,
 		offset: usize,
@@ -98,6 +102,11 @@ impl<T: Config> Memory<T> {
 
 		let allocation =
 			if target_len > self.capacity { target_len.next_power_of_two() } else { 0 };
+		// The call stack counts the buffer the memory moves to.
+		if allocation != 0 && !ext.grow_evm_memory(allocation as u32) {
+			log::debug!(target: crate::LOG_TARGET, "no room for memory: allocation={allocation}");
+			return ControlFlow::Break(Error::<T>::OutOfGas.into());
+		}
 		ext.charge_or_halt(RuntimeCosts::EvmMemoryGrow {
 			words: ((target_len - current_len) / 32) as u32,
 			allocation_words: (allocation / 32) as u32,
@@ -340,6 +349,37 @@ mod tests {
 				assert_eq!(memory.capacity, 4096);
 				assert_eq!(memory.data.as_ptr(), address);
 				assert_eq!(memory.slice(0..32), &[0xa5; 32]);
+			}
+		});
+	}
+
+	#[test]
+	fn growth_the_call_stack_has_no_room_for_halts_without_a_charge() {
+		crate::tests::ExtBuilder::default().build().execute_with(|| {
+			let mut ext = crate::exec::mock_ext::MockExt::<Test>::new();
+			let mut memory = Memory::<Test>::new();
+			assert!(memory.resize(0, 32, &mut ext).is_continue());
+			memory.set(0, &[0xa5; 32]);
+			let address = memory.data.as_ptr();
+			let capacity = memory.capacity;
+
+			let mut ext = ext.without_room_for_evm_memory();
+			let charged = ext.frame_meter().weight_consumed();
+			// Growth within the capacity needs no new buffer.
+			assert!(memory.resize(0, capacity, &mut ext).is_continue());
+			assert_ne!(ext.frame_meter().weight_consumed(), charged);
+
+			let charged = ext.frame_meter().weight_consumed();
+			for target in [capacity + 1, crate::limits::EVM_MEMORY_BYTES as usize] {
+				assert_eq!(
+					memory.resize(0, target, &mut ext),
+					ControlFlow::Break(Error::<Test>::OutOfGas.into()),
+				);
+				assert_eq!(memory.size(), capacity);
+				assert_eq!(memory.capacity, capacity);
+				assert_eq!(memory.data.as_ptr(), address);
+				assert_eq!(memory.slice(0..32), &[0xa5; 32]);
+				assert_eq!(ext.frame_meter().weight_consumed(), charged);
 			}
 		});
 	}

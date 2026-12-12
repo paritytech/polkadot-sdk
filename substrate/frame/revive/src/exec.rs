@@ -280,6 +280,26 @@ impl<T: Config> Default for CallResources<T> {
 
 /// Environment functions only available to host functions.
 pub trait Ext: PrecompileWithInfoExt + BuiltinPrecompileExt {
+	/// Makes the call stack count the buffers of the stack and the read-write data of the PVM
+	/// code the current frame is about to run.
+	///
+	/// `stack_size` and `rw_data_size` are the sizes the code declares. Returns `None` when the
+	/// call stack has room for buffers of these sizes. Otherwise it returns the size neither of
+	/// the two buffers may exceed, which the caller has to enforce. See
+	/// [`limits::PVM_MEMORY_REGION_BYTES`].
+	fn reserve_pvm_memory(&mut self, _stack_size: u32, _rw_data_size: u32) -> Option<u32> {
+		None
+	}
+
+	/// Makes the call stack count the memory of the EVM code the current frame runs, before it
+	/// grows to a buffer of `capacity` bytes.
+	///
+	/// Returns `false` when the call stack has no room for a buffer of this size. The memory
+	/// must not grow then.
+	fn grow_evm_memory(&mut self, _capacity: u32) -> bool {
+		true
+	}
+
 	/// Execute code in the current frame.
 	///
 	/// Returns the code size of the called contract.
@@ -719,6 +739,8 @@ pub struct Stack<'a, T: Config, E> {
 	/// The actual call stack. One entry per nested contract called/instantiated.
 	/// This does **not** include the [`Self::first_frame`].
 	frames: BoundedVec<Frame<T>, ConstU32<{ limits::CALL_STACK_DEPTH }>>,
+	/// The memory buffers the frames hold, see [`FrameMemoryMeter`].
+	frame_memory: FrameMemoryMeter,
 	/// Statically guarantee that each call stack has at least one frame.
 	first_frame: Frame<T>,
 	/// Transient storage used to store data, which is kept for the duration of a transaction.
@@ -729,6 +751,116 @@ pub struct Stack<'a, T: Config, E> {
 	exec_config: &'a ExecConfig<T>,
 	/// No executable is held by the struct but influences its behaviour.
 	_phantom: PhantomData<E>,
+}
+
+/// The memory buffers of a frame: the largest size each of them can have, 0 for no buffer.
+///
+/// A PVM frame has the buffers of its stack and its read-write data, an EVM frame the buffer of
+/// its memory. The sizes are powers of two.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+struct FrameMemory([u32; 2]);
+
+impl FrameMemory {
+	/// The largest size of the buffers.
+	fn largest(&self) -> u32 {
+		self.0[0].max(self.0[1])
+	}
+
+	/// The buffers that can have `size`.
+	fn buffers_of(&self, size: u32) -> u32 {
+		self.0.iter().filter(|largest| **largest >= size).count() as u32
+	}
+
+	/// The same buffers, none of them larger than `limit`.
+	fn limited_to(&self, limit: u32) -> Self {
+		Self(self.0.map(|largest| largest.min(limit)))
+	}
+}
+
+/// Counts the memory buffers that the frames of a call stack hold, per size.
+///
+/// The memory of a contract is in buffers whose sizes are powers of two from
+/// [`limits::PAGE_SIZE`] on. A buffer grows by doubling, so a buffer that can reach a size is
+/// counted at that size and at every smaller one. The meter keeps the count of every size within
+/// [`limits::frame_memory_buffers`], which is what [`limits::MEMORY_REQUIRED`] has room for: a
+/// frame that asks for more than fits holds smaller buffers instead. The count depends on the
+/// frames of the call stack only.
+#[derive(Default)]
+struct FrameMemoryMeter {
+	/// The number of buffers of the size `PAGE_SIZE << index`.
+	held: [u32; Self::SIZES],
+}
+
+impl FrameMemoryMeter {
+	/// The number of sizes a buffer can have: from one page to the largest size a memory region
+	/// of code that passed an upload check can have.
+	const SIZES: usize = (limits::code::BASELINE_MEMORY_LIMIT.next_power_of_two() /
+		limits::PAGE_SIZE)
+		.trailing_zeros() as usize +
+		1;
+
+	/// The sizes a buffer can have.
+	fn sizes() -> impl Iterator<Item = (usize, u32)> {
+		(0..Self::SIZES).map(|index| (index, limits::PAGE_SIZE << index))
+	}
+
+	/// Whether the buffers of `memory` fit next to the ones that are held.
+	fn fits(&self, memory: FrameMemory) -> bool {
+		memory.largest() <= limits::PAGE_SIZE << (Self::SIZES - 1) &&
+			Self::sizes().all(|(index, size)| {
+				self.held[index].saturating_add(memory.buffers_of(size)) <=
+					limits::frame_memory_buffers(size)
+			})
+	}
+
+	fn add(&mut self, memory: FrameMemory) {
+		Self::sizes().for_each(|(index, size)| {
+			self.held[index] = self.held[index].saturating_add(memory.buffers_of(size))
+		});
+	}
+
+	/// Stops counting the buffers of a frame.
+	fn release(&mut self, memory: FrameMemory) {
+		Self::sizes().for_each(|(index, size)| {
+			self.held[index] = self.held[index].saturating_sub(memory.buffers_of(size))
+		});
+	}
+
+	/// Replaces the buffers `held` of a frame by the buffers `wanted`, or by the largest ones
+	/// that fit: `wanted` with no buffer larger than a limit, which is the largest power of two
+	/// that fits. Returns the buffers that are counted from now on.
+	fn hold(&mut self, held: FrameMemory, wanted: FrameMemory) -> FrameMemory {
+		self.release(held);
+		let largest = wanted.largest();
+		// Sizes are powers of two. Round down if one is not, so that the limit is one.
+		let mut limit = if largest.is_power_of_two() {
+			largest
+		} else {
+			largest.checked_ilog2().map_or(0, |log2| 1 << log2)
+		};
+		loop {
+			let granted = wanted.limited_to(limit);
+			if self.fits(granted) {
+				self.add(granted);
+				return granted;
+			}
+			// No buffers always fit.
+			limit = if limit > limits::PAGE_SIZE { limit / 2 } else { 0 };
+		}
+	}
+
+	/// Replaces the buffers `held` of a frame by the buffers `wanted` if they fit. Otherwise it
+	/// keeps counting `held` and returns `None`.
+	fn grow(&mut self, held: FrameMemory, wanted: FrameMemory) -> Option<FrameMemory> {
+		self.release(held);
+		if self.fits(wanted) {
+			self.add(wanted);
+			Some(wanted)
+		} else {
+			self.add(held);
+			None
+		}
+	}
 }
 
 /// Represents one entry in the call stack.
@@ -764,6 +896,8 @@ struct Frame<T: Config> {
 	code_address: H160,
 	/// The output of the last executed call frame.
 	last_frame_output: ExecReturnValue,
+	/// The memory buffers the frame holds in [`Stack::frame_memory`].
+	memory: FrameMemory,
 	/// The frame runs a pre-compile with a contract info, and no contract info is stored for it
 	/// yet: [`Stack::new_frame`] created a new one. [`Stack::run`] then takes the references of
 	/// the pallet on the account of the pre-compile.
@@ -1183,6 +1317,7 @@ where
 			block_number,
 			first_frame,
 			frames: Default::default(),
+			frame_memory: Default::default(),
 			transient_storage: TransientStorage::new(limits::TRANSIENT_STORAGE_BYTES),
 			access_list,
 			exec_config,
@@ -1452,6 +1587,7 @@ where
 			read_only: call_protections.read_only,
 			stipend_limited: call_protections.stipend_limited,
 			last_frame_output: Default::default(),
+			memory: Default::default(),
 			precompile_info_is_new,
 			contracts_created: Default::default(),
 			ed_paid_by_origin: Default::default(),
@@ -1950,6 +2086,9 @@ where
 		// with duplicates that might exist on the stack.
 		// A `None` means that we are returning from the `first_frame`.
 		let frame = self.frames.pop();
+		if let Some(frame) = &frame {
+			self.frame_memory.release(frame.memory);
+		}
 
 		// Both branches do essentially the same with the exception. The difference is that
 		// the else branch does consume the hardcoded `first_frame`.
@@ -2549,6 +2688,27 @@ where
 	T: Config,
 	E: Executable<T>,
 {
+	fn reserve_pvm_memory(&mut self, stack_size: u32, rw_data_size: u32) -> Option<u32> {
+		let wanted = FrameMemory([
+			limits::memory_buffer_bytes(stack_size),
+			limits::memory_buffer_bytes(rw_data_size),
+		]);
+		let held = self.top_frame().memory;
+		let granted = self.frame_memory.hold(held, wanted);
+		self.top_frame_mut().memory = granted;
+		(granted != wanted).then(|| granted.largest())
+	}
+
+	fn grow_evm_memory(&mut self, capacity: u32) -> bool {
+		// The largest buffer the memory can have is not among the buffers the call stack
+		// counts: `limits::MEMORY_REQUIRED` has room for it in every frame.
+		let wanted = FrameMemory([capacity.min(limits::PVM_MEMORY_REGION_BYTES), 0]);
+		let held = self.top_frame().memory;
+		let Some(granted) = self.frame_memory.grow(held, wanted) else { return false };
+		self.top_frame_mut().memory = granted;
+		true
+	}
+
 	fn delegate_call(
 		&mut self,
 		call_resources: &CallResources<T>,
