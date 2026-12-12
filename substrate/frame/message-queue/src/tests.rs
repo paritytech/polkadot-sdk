@@ -1157,6 +1157,62 @@ fn execute_overweight_works() {
 }
 
 #[test]
+fn execute_overweight_removes_begin_page_from_ready_ring() {
+	use MessageOrigin::*;
+	build_and_execute::<Test>(|| {
+		// Leave an overweight item behind the page head while the page is still ready.
+		set_weight("service_page_item", 1.into_weight());
+		MessageQueue::enqueue_messages([msg("weight=200"), msg("a")].into_iter(), Here);
+		assert_eq!(MessageQueue::service_queues(3.into_weight()), 3.into_weight());
+		assert_eq!(MessagesProcessed::take(), vec![(b"a".to_vec(), Here)]);
+		assert_ring(&[Here]);
+		assert_eq!(MessageQueue::footprint(Here), fp(1, 1, 1, 10));
+
+		set_weight("ready_ring_unknit", 7.into_weight());
+		assert_eq!(
+			<MessageQueue as ServiceQueues>::execute_overweight(207.into_weight(), (Here, 0, 0))
+				.unwrap(),
+			207.into_weight()
+		);
+		assert_ring(&[]);
+		assert_eq!(MessageQueue::footprint(Here), fp(0, 0, 0, 0));
+		assert!(!Pages::<Test>::contains_key(Here, 0));
+		assert_eq!(MessagesProcessed::take(), vec![(b"weight=200".to_vec(), Here)]);
+		assert!(MessageQueue::service_queues(Weight::MAX).is_zero());
+		assert!(MessagesProcessed::take().is_empty());
+	});
+}
+
+#[test]
+fn execute_overweight_advances_begin_to_next_ready_page() {
+	use MessageOrigin::*;
+	build_and_execute::<Test>(|| {
+		set_weight("service_page_item", 1.into_weight());
+		MessageQueue::enqueue_messages(
+			[msg("weight=200"), msg("a"), msg("laterlaterlaterlater")].into_iter(),
+			Here,
+		);
+		assert_pages(&[0, 1]);
+		assert_eq!(MessageQueue::service_queues(3.into_weight()), 3.into_weight());
+		assert_eq!(MessagesProcessed::take(), vec![(b"a".to_vec(), Here)]);
+		assert_ring(&[Here]);
+
+		assert_eq!(
+			<MessageQueue as ServiceQueues>::execute_overweight(Weight::MAX, (Here, 0, 0)).unwrap(),
+			200.into_weight()
+		);
+		assert_pages(&[1]);
+		assert_ring(&[Here]);
+		assert_eq!(MessageQueue::footprint(Here), fp(1, 1, 1, 20));
+		assert_eq!(MessagesProcessed::take(), vec![(b"weight=200".to_vec(), Here)]);
+
+		MessageQueue::service_queues(Weight::MAX);
+		assert_eq!(MessagesProcessed::take(), vec![(b"laterlaterlaterlater".to_vec(), Here)]);
+		assert_ring(&[]);
+	});
+}
+
+#[test]
 fn permanently_overweight_book_unknits() {
 	use MessageOrigin::*;
 
