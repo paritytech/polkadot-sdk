@@ -1,0 +1,10 @@
+title: 'Asset Hub Westend: remove empty `Balances::Holds` entries'
+doc:
+- audience: Runtime Dev
+  description: |-
+    Adds `RemoveEmptyHolds`, a multi-block migration on Asset Hub Westend that removes empty
+    `Balances::Holds` entries left behind by older `pallet-balances`. Entries with holds are
+    untouched.
+crates:
+- name: asset-hub-westend-runtime
+  bump: patch

@@ -19,7 +19,12 @@ use assets_common::{
 	local_and_foreign_assets::ForeignAssetReserveData,
 	migrations::foreign_assets_reserves::ForeignAssetsReservesProvider,
 };
-use frame_support::traits::Contains;
+use core::marker::PhantomData;
+use frame_support::{
+	migrations::{MigrationId, SteppedMigration, SteppedMigrationError},
+	traits::{Contains, Get, StorageInfoTrait},
+	weights::{Weight, WeightMeter},
+};
 use testnet_parachains_constants::westend::snowbridge::EthereumLocation;
 use westend_runtime_constants::system_parachain::ASSET_HUB_ID;
 use xcm::v5::{Junction, Location};
@@ -112,5 +117,110 @@ impl ForeignAssetsReservesProvider for AssetHubWestendForeignAssetsReservesProvi
 				_ => false,
 			}
 		}
+	}
+}
+
+/// Multi-block migration that removes empty `Balances::Holds` entries.
+///
+/// Older `pallet-balances` left an empty entry behind when an account's last hold was released.
+pub struct RemoveEmptyHolds<T>(PhantomData<T>);
+
+impl<T: pallet_balances::Config> SteppedMigration for RemoveEmptyHolds<T> {
+	type Cursor = T::AccountId;
+	type Identifier = MigrationId<18>;
+
+	fn id() -> Self::Identifier {
+		MigrationId { pallet_id: *b"remove-empty-holds", version_from: 0, version_to: 1 }
+	}
+
+	fn step(
+		mut cursor: Option<Self::Cursor>,
+		meter: &mut WeightMeter,
+	) -> Result<Option<Self::Cursor>, SteppedMigrationError> {
+		type Holds<T> = pallet_balances::Holds<T>;
+		// One key iteration, one value read and maybe one removal per entry.
+		let max_entry = Holds::<T>::storage_info().first().and_then(|i| i.max_size).unwrap_or(0);
+		let required = T::DbWeight::get()
+			.reads_writes(2, 1)
+			.saturating_add(Weight::from_parts(0, max_entry.into()));
+		if !meter.can_consume(required) {
+			return Err(SteppedMigrationError::InsufficientWeight { required });
+		}
+
+		let mut iter = match &cursor {
+			Some(last) => Holds::<T>::iter_keys_from(Holds::<T>::hashed_key_for(last)),
+			None => Holds::<T>::iter_keys(),
+		};
+		while meter.try_consume(required).is_ok() {
+			let Some(who) = iter.next() else { return Ok(None) };
+			if Holds::<T>::decode_len(&who) == Some(0) {
+				Holds::<T>::remove(&who);
+			}
+			cursor = Some(who);
+		}
+		Ok(cursor)
+	}
+
+	#[cfg(feature = "try-runtime")]
+	fn pre_upgrade() -> Result<Vec<u8>, sp_runtime::TryRuntimeError> {
+		use alloc::collections::BTreeMap;
+		use codec::Encode;
+		let non_empty: BTreeMap<_, _> =
+			pallet_balances::Holds::<T>::iter().filter(|(_, h)| !h.is_empty()).collect();
+		Ok(non_empty.encode())
+	}
+
+	#[cfg(feature = "try-runtime")]
+	fn post_upgrade(state: Vec<u8>) -> Result<(), sp_runtime::TryRuntimeError> {
+		use alloc::collections::BTreeMap;
+		use codec::Decode;
+		let all: BTreeMap<_, _> = pallet_balances::Holds::<T>::iter().collect();
+		let before = BTreeMap::decode(&mut &state[..]).map_err(|_| "cannot decode state")?;
+		frame_support::ensure!(all == before, "only empty `Holds` entries may be removed");
+		Ok(())
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::{Runtime, RuntimeHoldReason};
+	use frame_support::traits::tokens::IdAmount;
+	use pallet_balances::Holds;
+	use sp_runtime::AccountId32;
+
+	#[test]
+	fn remove_empty_holds_works() {
+		sp_io::TestExternalities::default().execute_with(|| {
+			type Migration = RemoveEmptyHolds<Runtime>;
+			let acc = |i: u8| AccountId32::from([i; 32]);
+			// 0..10 have an empty entry, 10 has a hold.
+			(0..10)
+				.map(acc)
+				.for_each(|a| Holds::<Runtime>::insert(&a, Holds::<Runtime>::get(&a)));
+			let reason = RuntimeHoldReason::Preimage(pallet_preimage::HoldReason::Preimage);
+			let held = vec![IdAmount { id: reason, amount: 1 }].try_into().unwrap();
+			Holds::<Runtime>::insert(acc(10), &held);
+
+			let Err(SteppedMigrationError::InsufficientWeight { required }) =
+				Migration::step(None, &mut WeightMeter::with_limit(Weight::zero()))
+			else {
+				panic!("expected `InsufficientWeight`");
+			};
+
+			// 11 entries at 3 per step.
+			let mut cursor = None;
+			let mut steps = 0;
+			loop {
+				let mut meter = WeightMeter::with_limit(required.saturating_mul(3));
+				cursor = Migration::step(cursor, &mut meter).unwrap();
+				steps += 1;
+				if cursor.is_none() {
+					break;
+				}
+			}
+			assert_eq!(steps, 4);
+			assert_eq!(Holds::<Runtime>::iter().collect::<Vec<_>>(), vec![(acc(10), held)]);
+		});
 	}
 }
