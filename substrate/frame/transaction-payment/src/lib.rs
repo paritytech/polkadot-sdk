@@ -149,6 +149,21 @@ const LOG_TARGET: &str = "runtime::txpayment";
 /// <https://research.web3.foundation/Polkadot/overview/token-economics>
 pub struct TargetedFeeAdjustment<T, S, V, M, X>(core::marker::PhantomData<(T, S, V, M, X)>);
 
+/// A transaction extension which carries a tip chosen by the transaction sender.
+///
+/// Allows extensions wrapping a payment extension to take the tip into account.
+pub trait TransactionTip<Balance> {
+	/// The tip of the transaction.
+	fn transaction_tip(&self) -> Balance;
+}
+
+/// No payment extension, hence no tip.
+impl<Balance: Zero> TransactionTip<Balance> for () {
+	fn transaction_tip(&self) -> Balance {
+		Zero::zero()
+	}
+}
+
 /// Something that can convert the current multiplier to the next one.
 pub trait MultiplierUpdate: Convert<Multiplier, Multiplier> {
 	/// Minimum multiplier. Any outcome of the `convert` function should be at least this.
@@ -928,6 +943,12 @@ where
 			},
 		}
 		.saturated_into::<TransactionPriority>()
+	}
+}
+
+impl<T: Config> TransactionTip<BalanceOf<T>> for ChargeTransactionPayment<T> {
+	fn transaction_tip(&self) -> BalanceOf<T> {
+		self.0
 	}
 }
 
