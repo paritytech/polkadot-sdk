@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797028036848,
+  "lastUpdate": 1797034719856,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "OmarAbdulla7@hotmail.com",
-            "name": "Omar",
-            "username": "0xOmarA"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "83864a55470930577e59b256ec9fe38f3534c88a",
-          "message": "[pallet-revive]: Version the `trace_block` runtime API function (#12244)\n\n# Description\n\nThis PR is a follow up from the various discussions we have had as a\nteam around versioning of the runtime API and the approach that we\nshould take.\n\nThis PR versions a single runtime API function in pallet-revive: the\n`trace_block` function. In the process, I also implemented\nhttps://github.com/paritytech/polkadot-sdk/pull/11532 to demonstrate how\nthe various pieces connect together when we want to version a specific\nruntime API function as the last commit in the PR.\n\nThis PR is meant to show case how everything in versioning works e2e\nbefore we go ahead and version the rest of the runtime API using this\nstrategy.\n\nAll of the wire types we use for tracing have been added to the `types`\ncrate. It houses the wire types and the payload types that we use for\nthe runtime APIs.\n\nThe following concepts were added to the codebase:\n- On the wire types:\n- `${name}V${version}` - A version of a specific type. For example\n`CallLogV1`.\n- `${name}InputPayloadV${version}` - A specific version of the input\npayload for some runtime API function. For example\n`TraceBlockInputPayloadV1`.\n- `${name}OutputPayloadV${version}` - A specific version of the output\npayload for some runtime API function. For example\n`TraceBlockOutputPayloadV1`.\n- `${name}VersionedInputPayload` - An enum of all of the possible\nversions that the input payload for some runtime API function can have.\n- `${name}VersionedOutputPayload` - An enum of all of the possible\nversions that the output payload for some runtime API function can have.\n- On the execution types:\n- `${name}InputPayload` - Execution type input payload of some runtime\nAPI function.\n- `${name}OutputPayload` - Execution type output payload of some runtime\nAPI function.\n\nThere are a few things worth noting:\n- In the process of working on this I needed to move some of the JSON\nfunctionality from `pallet-revive` and into the `types` crate.\n- Some of the execution models for tracing no longer implement SCALE\nwhich is done to ensure that these types never cross the wire and are\nindeed internal to pallet-revive (and anybody who imports pallet-revive\nas a direct dependency)\n\n# Tests\n\nThe new\n`test_trace_block_returns_v1_trace_on_v1_input_and_v2_trace_on_v2_input`\ntest is probably the best test for this functionality. It shows that the\nversioned runtime API function for `trace_block` functions exactly in\nthe way that we expect it to do: given a V1 input we get a V1 output\nback and given a V2 input we get a V2 output back. It shows that\nversioning works end to end.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-06-22T01:26:09Z",
-          "tree_id": "7a787da13a6662d65e83a11e6d834b86d8c8b6b0",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/83864a55470930577e59b256ec9fe38f3534c88a"
-        },
-        "date": 1782097246300,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 128.138,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08739179866999994,
-            "unit": "seconds"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.038468330626,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.08557117352399997,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "adrian@parity.io",
+            "name": "Adrian Catangiu",
+            "username": "acatangiu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "2dd9a8e43c2ddd4fbdfbfa67b197a156f1b65e4e",
+          "message": "pallet-xcm: hold trapped assets in a dedicated trap account (#13716)\n\n# Goal\n\nFor every asset, the sum of balances must equal total issuance. Trapped\nassets break this today: they stay counted in total issuance while held\nin no actual account balance. The point of this PR is to fix this by\nusing an actual account to hold the trapped assets. When this \"trap\naccount\" cannot hold them, the assets get properly burned so\ntotal_issuance is also updated.\n\n# Description\n\nTrapped assets are now held by a dedicated trap account instead of being\ndropped without a burn and minted back on claim.\n`pallet_xcm::DropAssets` deposits every trapped asset into the account\nat the new `pallet_xcm::Config::TrapAccountLocation` and\n`pallet_xcm::ClaimAssets` withdraws them from it again (all or nothing),\nso the sum of balances keeps matching total issuance for everything\ntrapped from now on, and claims no longer emit a mint and a burn. When\nthe trap account cannot receive an asset, it is burned, recorded as a\ntrap of its own (so the assets successfully moved to the trap account\nstay claimable) and reported by the new `AssetsTrapFailed` event; that\ntrap becomes claimable once the asset's issuer (or governance) funds the\ntrap account with it.\n\nTraps recorded before this change only exist as hashes and cannot be\nautomatically migrated into the trap account.\n`pallet_xcm::migration::v2::MigrateToV2<Runtime>` (pallet storage\nversion 1 -> 2) moves them to the new `LegacyAssetTraps` map, where\nnothing is added anymore and claims keep minting them back until the map\nempties. The migration also funds the trap account with the native\nexistential deposit (minted, the only issuance change).\n\n# For runtime devs\n\nRuntimes must add `type TrapAccountLocation` to their\n`pallet_xcm::Config` (`pallet_xcm::AccountId32TrapLocation` for chains\nwith 32-byte account ids), fund that account with the existential\ndeposit at genesis (`pallet_xcm::Pallet::trap_account()`) or add the\nmigration for existing chains.\n\n# For runtime users\n\nIssuers of non-sufficient `pallet_assets` assets: the trap account can\nonly hold `frame_system::Config::MaxConsumers` distinct non-sufficient\nassets through consumer references, so to make your asset reliably\nrecoverable from traps, create its account for the trap account once\nwith `assets.touch_other(asset_id, trap_account)`. Such an account uses\na deposit instead of a consumer reference and is kept when its balance\ndrops to zero.\nIf an `AssetsTrapFailed` event is emitted for your asset before you\ncould do the above, `touch_other` and `mint` the reported amount into\nthe trap account, after which the original owner can claim it.\n\n---------\n\nSigned-off-by: Adrian Catangiu <adrian@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-11T20:37:53Z",
+          "tree_id": "feb709449b0af0cd6ea15406f6e98a2bca080b04",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/2dd9a8e43c2ddd4fbdfbfa67b197a156f1b65e4e"
+        },
+        "date": 1797034687870,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 128.088,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.039591927958000005,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.0779780873559999,
             "unit": "seconds"
           }
         ]
