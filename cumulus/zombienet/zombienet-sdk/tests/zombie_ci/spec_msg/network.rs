@@ -25,6 +25,34 @@ pub(super) const SENDER_RPC_PORT: u16 = 30_511;
 
 pub(super) const RECEIVER_RPC_PORT: u16 = 30_512;
 
+/// Log at `info` unless `RUST_LOG` says otherwise.
+pub(super) fn init_logger() {
+	let _ = env_logger::try_init_from_env(
+		env_logger::Env::default().filter_or(env_logger::DEFAULT_FILTER_ENV, "info"),
+	);
+}
+
+pub(super) async fn client(
+	network: &Network<LocalFileSystem>,
+	name: &str,
+) -> Result<OnlineClient<PolkadotConfig>, anyhow::Error> {
+	Ok(network.get_node(name)?.wait_client().await?)
+}
+
+/// The relay chain's, the sender's and the receiver's clients.
+pub(super) async fn clients(
+	network: &Network<LocalFileSystem>,
+) -> Result<
+	(OnlineClient<PolkadotConfig>, OnlineClient<PolkadotConfig>, OnlineClient<PolkadotConfig>),
+	anyhow::Error,
+> {
+	Ok((
+		client(network, "alice").await?,
+		client(network, SENDER_COLLATOR).await?,
+		client(network, RECEIVER_COLLATOR).await?,
+	))
+}
+
 pub(super) fn flag(name: &str) -> bool {
 	std::env::var(name).is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
 }
@@ -228,7 +256,7 @@ pub(super) async fn spawn_network(
 			anyhow!("config errs: {errs}")
 		})?;
 	let network = initialize_network(config).await?;
-	let relay = network.get_node("alice")?.wait_client().await?;
+	let relay = client(&network, "alice").await?;
 	// Each registered parachain already has a dedicated core after the two extra genesis cores.
 	assign_cores(&relay, SENDER, vec![0]).await?;
 	assign_cores(&relay, receiver, vec![1]).await?;

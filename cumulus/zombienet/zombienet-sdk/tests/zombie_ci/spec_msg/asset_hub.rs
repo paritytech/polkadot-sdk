@@ -13,16 +13,10 @@ pub(super) const WND: u128 = 1_000_000_000_000;
 #[tokio::test(flavor = "multi_thread")]
 async fn spec_msg_reserve_transfers_wnd_between_asset_hub_and_penpal() -> Result<(), anyhow::Error>
 {
-	let _ = env_logger::try_init_from_env(
-		env_logger::Env::default().filter_or(env_logger::DEFAULT_FILTER_ENV, "info"),
-	);
+	init_logger();
 	let test = async {
 		let network = spawn_network(NetworkMode::AssetHub).await?;
-		let relay: OnlineClient<PolkadotConfig> = network.get_node("alice")?.wait_client().await?;
-		let penpal: OnlineClient<PolkadotConfig> =
-			network.get_node(SENDER_COLLATOR)?.wait_client().await?;
-		let hub: OnlineClient<PolkadotConfig> =
-			network.get_node(RECEIVER_COLLATOR)?.wait_client().await?;
+		let (relay, penpal, hub) = clients(&network).await?;
 		open_lanes(&relay, &hub, &penpal).await?;
 
 		let bob = dev::bob();

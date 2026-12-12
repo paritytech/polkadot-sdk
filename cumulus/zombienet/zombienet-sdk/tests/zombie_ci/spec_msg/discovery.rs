@@ -67,9 +67,8 @@ async fn served_by_while_collator_paused(
 	network: &Network<LocalFileSystem>,
 	node: &str,
 ) -> Result<(), anyhow::Error> {
-	let sender: OnlineClient<PolkadotConfig> =
-		network.get_node(SENDER_COLLATOR)?.wait_client().await?;
-	let other: OnlineClient<PolkadotConfig> = network.get_node(node)?.wait_client().await?;
+	let sender = client(&network, SENDER_COLLATOR).await?;
+	let other = client(&network, node).await?;
 	let receiver_node = network.get_node(RECEIVER_COLLATOR)?;
 	let collator = network.get_node(SENDER_COLLATOR)?;
 
@@ -116,9 +115,7 @@ where
 	F: FnOnce(Network<LocalFileSystem>) -> Fut,
 	Fut: Future<Output = Result<Network<LocalFileSystem>, anyhow::Error>>,
 {
-	let _ = env_logger::try_init_from_env(
-		env_logger::Env::default().filter_or(env_logger::DEFAULT_FILTER_ENV, "info"),
-	);
+	init_logger();
 	let network = spawn_network(mode).await?;
 	let result = tokio::time::timeout(Duration::from_secs(minutes * 60), test(network)).await;
 	match result {
@@ -134,10 +131,8 @@ where
 /// Open the channel `SENDER -> RECEIVER` and wait until the receiver follows the sender and has
 /// joined its DHT.
 async fn open_and_join(network: &Network<LocalFileSystem>) -> Result<(), anyhow::Error> {
-	let sender: OnlineClient<PolkadotConfig> =
-		network.get_node(SENDER_COLLATOR)?.wait_client().await?;
-	let receiver: OnlineClient<PolkadotConfig> =
-		network.get_node(RECEIVER_COLLATOR)?.wait_client().await?;
+	let sender = client(&network, SENDER_COLLATOR).await?;
+	let receiver = client(&network, RECEIVER_COLLATOR).await?;
 	let start = (finalized_number(&sender).await?, finalized_number(&receiver).await?);
 	wait_for("both chains to finalize a block", || {
 		advanced(&sender, &receiver, (start.0 + 1, start.1 + 1))
@@ -214,10 +209,8 @@ async fn spec_msg_rediscovers_after_sender_node_change() -> Result<(), anyhow::E
 async fn spec_msg_closed_channel_forgets_and_reopened_rejoins() -> Result<(), anyhow::Error> {
 	on_network(NetworkMode::Ordinary, 25, |network| async move {
 		open_and_join(&network).await?;
-		let sender: OnlineClient<PolkadotConfig> =
-			network.get_node(SENDER_COLLATOR)?.wait_client().await?;
-		let receiver: OnlineClient<PolkadotConfig> =
-			network.get_node(RECEIVER_COLLATOR)?.wait_client().await?;
+		let sender = client(&network, SENDER_COLLATOR).await?;
+		let receiver = client(&network, RECEIVER_COLLATOR).await?;
 		let close = tx(
 			"SpecMessaging",
 			"close_channel",
@@ -275,11 +268,7 @@ async fn spec_msg_ignores_lying_provider() -> Result<(), anyhow::Error> {
 			"the receiver joined {SENDER}'s DHT again: the liar's genesis was followed"
 		);
 
-		let relay: OnlineClient<PolkadotConfig> = network.get_node("alice")?.wait_client().await?;
-		let sender: OnlineClient<PolkadotConfig> =
-			network.get_node(SENDER_COLLATOR)?.wait_client().await?;
-		let receiver: OnlineClient<PolkadotConfig> =
-			network.get_node(RECEIVER_COLLATOR)?.wait_client().await?;
+		let (relay, sender, receiver) = clients(&network).await?;
 		send_and_follow(&relay, &sender, &receiver).await?;
 		Ok(network)
 	})

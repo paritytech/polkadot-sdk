@@ -95,9 +95,7 @@ pub(super) async fn outage_and_follow(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn spec_msg_delivers_across_collator_restarts() -> Result<(), anyhow::Error> {
-	let _ = env_logger::try_init_from_env(
-		env_logger::Env::default().filter_or(env_logger::DEFAULT_FILTER_ENV, "info"),
-	);
+	init_logger();
 	let test = async {
 		let network = spawn_network(NetworkMode::Restarts).await?;
 		let source = network.get_node(SENDER_COLLATOR)?;
@@ -327,9 +325,7 @@ async fn spec_msg_late_warp_sync_node_serves_history() -> Result<(), anyhow::Err
 }
 
 async fn late_node_serves_history(join: Join) -> Result<(), anyhow::Error> {
-	let _ = env_logger::try_init_from_env(
-		env_logger::Env::default().filter_or(env_logger::DEFAULT_FILTER_ENV, "info"),
-	);
+	init_logger();
 	let mut network = spawn_network(NetworkMode::Ordinary).await?;
 	// Both late-node tests bind the same ports: free them before the next one starts.
 	let result = late_node_steps(&mut network, join).await;
@@ -341,11 +337,7 @@ async fn late_node_steps(
 	network: &mut Network<LocalFileSystem>,
 	join: Join,
 ) -> Result<(), anyhow::Error> {
-	let relay: OnlineClient<PolkadotConfig> = network.get_node("alice")?.wait_client().await?;
-	let sender: OnlineClient<PolkadotConfig> =
-		network.get_node(SENDER_COLLATOR)?.wait_client().await?;
-	let receiver: OnlineClient<PolkadotConfig> =
-		network.get_node(RECEIVER_COLLATOR)?.wait_client().await?;
+	let (relay, sender, receiver) = clients(&network).await?;
 	open_spec_msg_channel(&sender, &receiver, SENDER, RECEIVER, 0).await?;
 	// Discovery finds the sender collator, so the receiver would consume the XCM before the late
 	// node exists, leaving it nothing to serve. Hold the receiver until the late node is up.

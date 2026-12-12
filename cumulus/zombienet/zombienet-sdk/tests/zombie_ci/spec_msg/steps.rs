@@ -13,9 +13,7 @@ use super::{
 
 pub(super) async fn run_delivery_steps(steps: &str) -> Result<(), anyhow::Error> {
 	let step = |name: &str| steps.split(',').any(|s| s.trim() == name);
-	let _ = env_logger::try_init_from_env(
-		env_logger::Env::default().filter_or(env_logger::DEFAULT_FILTER_ENV, "info"),
-	);
+	init_logger();
 
 	let (network, relay, sender, receiver) = if flag("SPEC_MSG_ATTACH") {
 		log::info!("Attaching to standby network on ports {RELAY_RPC_PORT}..={RECEIVER_RPC_PORT}");
@@ -29,11 +27,7 @@ pub(super) async fn run_delivery_steps(steps: &str) -> Result<(), anyhow::Error>
 		)
 	} else {
 		let network = spawn_network(NetworkMode::Ordinary).await?;
-		let relay: OnlineClient<PolkadotConfig> = network.get_node("alice")?.wait_client().await?;
-		let sender: OnlineClient<PolkadotConfig> =
-			network.get_node(SENDER_COLLATOR)?.wait_client().await?;
-		let receiver: OnlineClient<PolkadotConfig> =
-			network.get_node(RECEIVER_COLLATOR)?.wait_client().await?;
+		let (relay, sender, receiver) = clients(&network).await?;
 
 		if flag("SPEC_MSG_STANDBY") {
 			let start = (finalized_number(&sender).await?, finalized_number(&receiver).await?);

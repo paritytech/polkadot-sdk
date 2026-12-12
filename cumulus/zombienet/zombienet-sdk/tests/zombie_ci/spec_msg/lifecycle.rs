@@ -96,15 +96,11 @@ async fn wait_for_hrmp_snapshot(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn spec_msg_drains_channels_closed_by_either_peer() -> Result<(), anyhow::Error> {
-	let _ = env_logger::try_init_from_env(
-		env_logger::Env::default().filter_or(env_logger::DEFAULT_FILTER_ENV, "info"),
-	);
+	init_logger();
 	let test = async {
 		let network = spawn_network(NetworkMode::Ordinary).await?;
-		let a: OnlineClient<PolkadotConfig> =
-			network.get_node(SENDER_COLLATOR)?.wait_client().await?;
-		let b: OnlineClient<PolkadotConfig> =
-			network.get_node(RECEIVER_COLLATOR)?.wait_client().await?;
+		let a = client(&network, SENDER_COLLATOR).await?;
+		let b = client(&network, RECEIVER_COLLATOR).await?;
 		open_spec_msg_channel(&a, &b, SENDER, RECEIVER, 0).await?;
 		open_spec_msg_channel(&b, &a, RECEIVER, SENDER, 0).await?;
 
@@ -196,16 +192,10 @@ async fn spec_msg_drains_channels_closed_by_either_peer() -> Result<(), anyhow::
 
 #[tokio::test(flavor = "multi_thread")]
 async fn spec_msg_hrmp_cutover_and_rollback() -> Result<(), anyhow::Error> {
-	let _ = env_logger::try_init_from_env(
-		env_logger::Env::default().filter_or(env_logger::DEFAULT_FILTER_ENV, "info"),
-	);
+	init_logger();
 	let test = async {
 		let network = spawn_network(NetworkMode::Ordinary).await?;
-		let relay: OnlineClient<PolkadotConfig> = network.get_node("alice")?.wait_client().await?;
-		let sender: OnlineClient<PolkadotConfig> =
-			network.get_node(SENDER_COLLATOR)?.wait_client().await?;
-		let receiver: OnlineClient<PolkadotConfig> =
-			network.get_node(RECEIVER_COLLATOR)?.wait_client().await?;
+		let (relay, sender, receiver) = clients(&network).await?;
 		open_both_channels(&relay, &sender, &receiver, 8).await?;
 
 		let mut blocks = receiver.blocks().subscribe_finalized().await?;
@@ -265,15 +255,9 @@ async fn spec_msg_hrmp_cutover_and_rollback() -> Result<(), anyhow::Error> {
 
 async fn cutover_network(
 ) -> Result<(Network<LocalFileSystem>, OnlineClient<PolkadotConfig>), anyhow::Error> {
-	let _ = env_logger::try_init_from_env(
-		env_logger::Env::default().filter_or(env_logger::DEFAULT_FILTER_ENV, "info"),
-	);
+	init_logger();
 	let network = spawn_network(NetworkMode::Restarts).await?;
-	let relay: OnlineClient<PolkadotConfig> = network.get_node("alice")?.wait_client().await?;
-	let sender: OnlineClient<PolkadotConfig> =
-		network.get_node(SENDER_COLLATOR)?.wait_client().await?;
-	let receiver: OnlineClient<PolkadotConfig> =
-		network.get_node(RECEIVER_COLLATOR)?.wait_client().await?;
+	let (relay, sender, receiver) = clients(&network).await?;
 	open_both_channels(&relay, &sender, &receiver, 1).await?;
 
 	Ok((network, sender))
@@ -286,7 +270,7 @@ async fn cutover_network(
 async fn spec_msg_hrmp_drain_with_sender_backlog() -> Result<(), anyhow::Error> {
 	let test = async {
 		let (network, sender) = cutover_network().await?;
-		let relay: OnlineClient<PolkadotConfig> = network.get_node("alice")?.wait_client().await?;
+		let relay = client(&network, "alice").await?;
 		let source = network.get_node(SENDER_COLLATOR)?;
 		let destination = network.get_node(RECEIVER_COLLATOR)?;
 		// Fill the relay channel so the next HRMP send stays queued on the sender.

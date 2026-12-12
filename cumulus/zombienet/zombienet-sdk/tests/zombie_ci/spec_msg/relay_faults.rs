@@ -14,17 +14,11 @@ use super::*;
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires the malus binary"]
 async fn spec_msg_waits_for_a_withheld_sender_candidate() -> Result<(), anyhow::Error> {
-	let _ = env_logger::try_init_from_env(
-		env_logger::Env::default().filter_or(env_logger::DEFAULT_FILTER_ENV, "info"),
-	);
+	init_logger();
 	let control = tempfile::tempdir()?;
 	let gate = control.path().join("withhold");
 	let network = spawn_network(NetworkMode::Withhold { para: SENDER, gate: gate.clone() }).await?;
-	let relay: OnlineClient<PolkadotConfig> = network.get_node("alice")?.wait_client().await?;
-	let sender: OnlineClient<PolkadotConfig> =
-		network.get_node(SENDER_COLLATOR)?.wait_client().await?;
-	let receiver: OnlineClient<PolkadotConfig> =
-		network.get_node(RECEIVER_COLLATOR)?.wait_client().await?;
+	let (relay, sender, receiver) = clients(&network).await?;
 	let newest = |relay: OnlineClient<PolkadotConfig>, at: Option<H256>| async move {
 		call_at::<Option<H256>>(
 			&relay,
@@ -358,19 +352,13 @@ impl ForkLog {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires the malus binary"]
 async fn spec_msg_resubmits_a_sealed_head_under_an_older_root() -> anyhow::Result<()> {
-	let _ = env_logger::try_init_from_env(
-		env_logger::Env::default().filter_or(env_logger::DEFAULT_FILTER_ENV, "info"),
-	);
+	init_logger();
 	let control = tempfile::tempdir()?;
 	let gate = control.path().join("withhold");
 	let network =
 		spawn_network(NetworkMode::Withhold { para: RECEIVER, gate: gate.clone() }).await?;
 	let test = async {
-		let relay: OnlineClient<PolkadotConfig> = network.get_node("alice")?.wait_client().await?;
-		let sender: OnlineClient<PolkadotConfig> =
-			network.get_node(SENDER_COLLATOR)?.wait_client().await?;
-		let receiver: OnlineClient<PolkadotConfig> =
-			network.get_node(RECEIVER_COLLATOR)?.wait_client().await?;
+		let (relay, sender, receiver) = clients(&network).await?;
 		open_spec_msg_channel(&sender, &receiver, SENDER, RECEIVER, 0).await?;
 		let offset =
 			call_at(&receiver, None, "RelayParentOffsetApi_relay_parent_offset", &[]).await?;
@@ -518,15 +506,9 @@ async fn spec_msg_resubmits_a_sealed_head_under_an_older_root() -> anyhow::Resul
 /// same leaves, in the same order.
 #[tokio::test(flavor = "multi_thread")]
 async fn spec_msg_survives_relay_forks() -> Result<(), anyhow::Error> {
-	let _ = env_logger::try_init_from_env(
-		env_logger::Env::default().filter_or(env_logger::DEFAULT_FILTER_ENV, "info"),
-	);
+	init_logger();
 	let network = spawn_network(NetworkMode::RelayForks).await?;
-	let relay: OnlineClient<PolkadotConfig> = network.get_node("alice")?.wait_client().await?;
-	let sender: OnlineClient<PolkadotConfig> =
-		network.get_node(SENDER_COLLATOR)?.wait_client().await?;
-	let receiver: OnlineClient<PolkadotConfig> =
-		network.get_node(RECEIVER_COLLATOR)?.wait_client().await?;
+	let (relay, sender, receiver) = clients(&network).await?;
 	open_spec_msg_channel(&sender, &receiver, SENDER, RECEIVER, 0).await?;
 
 	let mut checked_through = finalized_number(&relay).await?;

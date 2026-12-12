@@ -33,16 +33,10 @@ fn samples() -> usize {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
 async fn spec_msg_vs_hrmp_latency() -> Result<(), anyhow::Error> {
-	let _ = env_logger::try_init_from_env(
-		env_logger::Env::default().filter_or(env_logger::DEFAULT_FILTER_ENV, "info"),
-	);
+	init_logger();
 
 	let network = spawn_network(NetworkMode::Ordinary).await?;
-	let relay: OnlineClient<PolkadotConfig> = network.get_node("alice")?.wait_client().await?;
-	let sender: OnlineClient<PolkadotConfig> =
-		network.get_node(SENDER_COLLATOR)?.wait_client().await?;
-	let receiver: OnlineClient<PolkadotConfig> =
-		network.get_node(RECEIVER_COLLATOR)?.wait_client().await?;
+	let (relay, sender, receiver) = clients(&network).await?;
 	assert_para_throughput(
 		&relay,
 		10,
@@ -287,15 +281,9 @@ fn report(path: &str, samples: &[Sample]) {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
 async fn spec_msg_vs_hrmp_latency_with_asset_hub() -> Result<(), anyhow::Error> {
-	let _ = env_logger::try_init_from_env(
-		env_logger::Env::default().filter_or(env_logger::DEFAULT_FILTER_ENV, "info"),
-	);
+	init_logger();
 	let network = spawn_network(NetworkMode::AssetHub).await?;
-	let relay: OnlineClient<PolkadotConfig> = network.get_node("alice")?.wait_client().await?;
-	let penpal: OnlineClient<PolkadotConfig> =
-		network.get_node(SENDER_COLLATOR)?.wait_client().await?;
-	let hub: OnlineClient<PolkadotConfig> =
-		network.get_node(RECEIVER_COLLATOR)?.wait_client().await?;
+	let (relay, penpal, hub) = clients(&network).await?;
 	let inclusions = track_inclusions(relay.clone());
 	open_lanes(&relay, &hub, &penpal).await?;
 

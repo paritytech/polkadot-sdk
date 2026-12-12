@@ -235,16 +235,12 @@ pub(super) async fn largest_and_follow(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn spec_msg_routes_across_three_parachains() -> Result<(), anyhow::Error> {
-	let _ = env_logger::try_init_from_env(
-		env_logger::Env::default().filter_or(env_logger::DEFAULT_FILTER_ENV, "info"),
-	);
+	init_logger();
 	let test = async {
 		let network = spawn_network(NetworkMode::ThreeParachains).await?;
-		let a: OnlineClient<PolkadotConfig> =
-			network.get_node(SENDER_COLLATOR)?.wait_client().await?;
-		let b: OnlineClient<PolkadotConfig> =
-			network.get_node(RECEIVER_COLLATOR)?.wait_client().await?;
-		let c: OnlineClient<PolkadotConfig> = network.get_node("eve")?.wait_client().await?;
+		let a = client(&network, SENDER_COLLATOR).await?;
+		let b = client(&network, RECEIVER_COLLATOR).await?;
+		let c = client(&network, "eve").await?;
 		submit_open(&a, &b, SENDER, RECEIVER, 0).await?;
 		submit_open(&a, &c, SENDER, THIRD, 0).await?;
 		submit_open(&c, &b, THIRD, RECEIVER, 0).await?;
@@ -423,17 +419,13 @@ async fn assert_multicore_inclusions(relay: &OnlineClient<PolkadotConfig>) -> an
 /// receiver's register in block 0 alone. The receiver must consume and settle the whole stream.
 #[tokio::test(flavor = "multi_thread")]
 async fn spec_msg_consumes_in_each_bundles_first_block() -> Result<(), anyhow::Error> {
-	let _ = env_logger::try_init_from_env(
-		env_logger::Env::default().filter_or(env_logger::DEFAULT_FILTER_ENV, "info"),
-	);
+	init_logger();
 	let network = spawn_network(NetworkMode::Ordinary).await?;
-	let sender: OnlineClient<PolkadotConfig> =
-		network.get_node(SENDER_COLLATOR)?.wait_client().await?;
-	let receiver: OnlineClient<PolkadotConfig> =
-		network.get_node(RECEIVER_COLLATOR)?.wait_client().await?;
+	let sender = client(&network, SENDER_COLLATOR).await?;
+	let receiver = client(&network, RECEIVER_COLLATOR).await?;
 	open_spec_msg_channel(&sender, &receiver, SENDER, RECEIVER, 0).await?;
 
-	let relay = network.get_node("alice")?.wait_client().await?;
+	let relay = client(&network, "alice").await?;
 	assert_multicore_inclusions(&relay).await?;
 
 	let consuming = track_bundles(receiver.clone(), SENDER);
