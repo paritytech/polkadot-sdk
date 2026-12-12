@@ -1,0 +1,10 @@
+title: 'collator-protocol: serve collation fetches only to backing group or advertised peers'
+doc:
+- audience: Node Dev
+  description: |-
+    A request (`/req_collation`) is served only if the requester either:
+    - maps through authority discovery to a validator in the backing group of the collation's core, or
+    - is a peer we advertised the collation to.
+crates:
+- name: polkadot-collator-protocol
+  bump: patch
