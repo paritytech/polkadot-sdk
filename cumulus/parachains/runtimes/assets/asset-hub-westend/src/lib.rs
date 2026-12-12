@@ -182,7 +182,7 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
 	spec_version: 1_026_002,
 	impl_version: 0,
 	apis: RUNTIME_API_VERSIONS,
-	transaction_version: 16,
+	transaction_version: 17,
 	system_version: 1,
 };
 
@@ -2017,6 +2017,9 @@ pub type Migrations = (
 	// Creates the PGAS asset if it does not exist, before `pallet_revive`'s multi-block migration
 	// `native_to_pgas` converts deposits into it.
 	CreatePGASAsset,
+	// unreleased
+	// Wraps every stored PSM admin role in `AdminOrigin::Origin`, keeping the same origin.
+	pallet_psm::migrations::v1::MigrateV0ToV1<Runtime>,
 );
 
 /// Executive: handles dispatch to the various modules.
