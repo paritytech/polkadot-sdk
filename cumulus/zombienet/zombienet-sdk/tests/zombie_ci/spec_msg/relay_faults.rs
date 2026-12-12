@@ -594,69 +594,74 @@ async fn spec_msg_survives_relay_forks() -> Result<(), anyhow::Error> {
 			check_fork_requires(&relay, &mut checked_through, offset, &mut v3).await?;
 		newest += newest_in_batch;
 		older += older_in_batch;
-		if log.lock().unwrap().counts().3 > 0 {
-			break;
+		if log.lock().unwrap().counts().3 == 0 {
+			if std::time::Instant::now() >= deadline {
+				return Err(anyhow!(
+					"fork coverage incomplete after {} s ({newest} newest, {older} older Requires): {}",
+					fork_secs(),
+					report(&log.lock().unwrap()),
+				));
+			}
+			match force_batch(&sender, (0..3).map(|_| send_xcm_to(RECEIVER)).collect()).await {
+				Ok(_) => batches += 1,
+				Err(error) => log::warn!("A batch of sends failed: {error}"),
+			}
+			tokio::time::sleep(Duration::from_secs(6)).await;
+			continue;
 		}
-		if std::time::Instant::now() >= deadline {
-			return Err(anyhow!(
-				"fork coverage incomplete after {} s ({newest} newest, {older} older Requires): {}",
-				fork_secs(),
-				report(&log.lock().unwrap()),
-			));
-		}
-		match force_batch(&sender, (0..3).map(|_| send_xcm_to(RECEIVER)).collect()).await {
-			Ok(_) => batches += 1,
-			Err(error) => log::warn!("A batch of sends failed: {error}"),
-		}
-		tokio::time::sleep(Duration::from_secs(6)).await;
-	}
-	log::info!("After {batches} batches of 3 XCMs: {}", report(&log.lock().unwrap()));
+		log::info!("After {batches} batches of 3 XCMs: {}", report(&log.lock().unwrap()));
 
-	let stream = out_channel().data_stream();
-	let mut delivered = None;
-	for _ in 0..60 {
-		let frontiers: Vec<(StreamId, MmrFrontier)> =
-			call_at(&sender, Some(best_hash(&sender).await?), "SpecMsgApi_outbound_frontiers", &[])
-				.await?;
-		let sent = frontiers.into_iter().find_map(|(s, f)| (s == stream).then_some(f));
-		let consumed = channel_map::<InChannelId, InChannelState>(&receiver, "InChannels")
-			.await?
-			.remove(&in_channel())
-			.map(|state| state.frontier);
-		if sent.is_some() && sent == consumed && queued(&receiver).await? == 0 {
-			delivered = sent;
-			break;
+		let stream = out_channel().data_stream();
+		let mut delivered = None;
+		for _ in 0..60 {
+			let frontiers: Vec<(StreamId, MmrFrontier)> = call_at(
+				&sender,
+				Some(best_hash(&sender).await?),
+				"SpecMsgApi_outbound_frontiers",
+				&[],
+			)
+			.await?;
+			let sent = frontiers.into_iter().find_map(|(s, f)| (s == stream).then_some(f));
+			let consumed = channel_map::<InChannelId, InChannelState>(&receiver, "InChannels")
+				.await?
+				.remove(&in_channel())
+				.map(|state| state.frontier);
+			if sent.is_some() && sent == consumed && queued(&receiver).await? == 0 {
+				delivered = sent;
+				break;
+			}
+			tokio::time::sleep(Duration::from_secs(5)).await;
 		}
-		tokio::time::sleep(Duration::from_secs(5)).await;
+		let Some(frontier) = delivered else {
+			return Err(anyhow!("{RECEIVER} did not consume and settle {SENDER}'s stream"));
+		};
+		// A head counted as reorged away early may be included later: count again once every block
+		// seen has settled.
+		let last = log.lock().unwrap().imported.values().map(|(n, _)| *n).max().unwrap_or_default();
+		wait_for("every relay block seen to settle", || async {
+			Ok(finalized_number(&relay).await? >= last + SETTLED_DEPTH)
+		})
+		.await?;
+		let (newest_in_batch, older_in_batch) =
+			check_fork_requires(&relay, &mut checked_through, offset, &mut v3).await?;
+		newest += newest_in_batch;
+		older += older_in_batch;
+		anyhow::ensure!(newest + older > 0, "observed no receiver Requires during the relay forks");
+		v3.check_included()?;
+		let log = log.lock().unwrap();
+		if log.counts().3 == 0 {
+			log::info!("The final chain included every sender head. Resuming traffic.");
+			continue;
+		}
+		log::info!(
+			"Settled with {newest} newest and {older} older verified receiver Requires: {}",
+			report(&log)
+		);
+		log::info!(
+			"{RECEIVER} consumed {SENDER}'s stream to leaf {}, the same frontier the sender holds, \
+			 and settled every XCM",
+			frontier.leaf_count(),
+		);
+		return Ok(());
 	}
-	let Some(frontier) = delivered else {
-		return Err(anyhow!("{RECEIVER} did not consume and settle {SENDER}'s stream"));
-	};
-	// A head counted as reorged away early may be included later: count again once every block
-	// seen has settled.
-	let last = log.lock().unwrap().imported.values().map(|(n, _)| *n).max().unwrap_or_default();
-	wait_for("every relay block seen to settle", || async {
-		Ok(finalized_number(&relay).await? >= last + SETTLED_DEPTH)
-	})
-	.await?;
-	let (newest_in_batch, older_in_batch) =
-		check_fork_requires(&relay, &mut checked_through, offset, &mut v3).await?;
-	newest += newest_in_batch;
-	older += older_in_batch;
-	anyhow::ensure!(newest + older > 0, "observed no receiver Requires during the relay forks");
-	v3.check_included()?;
-	let log = log.lock().unwrap();
-	if log.counts().3 == 0 {
-		return Err(anyhow!("once settled, no sender block was reorged away: {}", report(&log)));
-	}
-	log::info!(
-		"Settled with {newest} newest and {older} older verified receiver Requires: {}",
-		report(&log)
-	);
-	log::info!(
-		"{RECEIVER} consumed {SENDER}'s stream to leaf {}, the same frontier the sender holds, \
-		 and settled every XCM",
-		frontier.leaf_count(),
-	);
-	Ok(())
 }
