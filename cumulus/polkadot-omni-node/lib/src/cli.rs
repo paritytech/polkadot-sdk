@@ -23,6 +23,7 @@ use crate::{
 	chain_spec::DiskChainSpecLoader,
 	common::{
 		chain_spec::{Extensions, LoadSpec},
+		spec_msg::SpecMsgConfig,
 		NodeExtraArgs,
 	},
 };
@@ -360,6 +361,22 @@ pub struct Cli<Config: CliConfig> {
 	#[command(flatten)]
 	pub hop: sc_hop::HopParams,
 
+	/// Enable speculative messaging: archive and serve this chain's sends and, on a collator,
+	/// fetch and consume other chains' messages. Idle while the runtime has no `SpecMsgApi`.
+	///
+	/// Peer chains must have distinct chain-spec `protocolId`s: chains sharing one fail each
+	/// other's block-announce handshake and ban the peer, refusing fetches for about a minute.
+	///
+	/// Pruned state is fine: a node archives each block's sends while its import pins the state,
+	/// and a node whose start state is pruned seeds the archive and backfills it from its own
+	/// chain's peers.
+	///
+	/// Peers are not configured. The node follows the paras its runtime's channels name, finds
+	/// their nodes on the relay chain DHT (RFC-0008) and more on each para's own DHT. This needs
+	/// the litep2p network backend and the embedded relay chain node's network.
+	#[arg(long)]
+	pub enable_spec_msg: bool,
+
 	#[arg(skip)]
 	pub(crate) _phantom: PhantomData<Config>,
 }
@@ -426,6 +443,7 @@ impl<Config: CliConfig> Cli<Config> {
 			storage_monitor: self.storage_monitor.clone(),
 			collator_reserved_slots: self.collator_reserved_slots,
 			hop: self.hop.enabled.then(|| self.hop.clone()),
+			spec_msg: self.enable_spec_msg.then(SpecMsgConfig::default),
 		}
 	}
 
@@ -718,6 +736,21 @@ mod tests {
 			cli.statement_affinity_topics,
 			vec![sc_statement_store::Topic([0x11; 32]), sc_statement_store::Topic([0x22; 32])]
 		);
+	}
+
+	#[test]
+	fn spec_msg_is_off_by_default() {
+		let matches = Cli::<TestCliConfig>::command()
+			.version("0.0.0")
+			.get_matches_from(["polkadot-omni-node"]);
+		let cli = Cli::<TestCliConfig>::from_arg_matches(&matches).expect("args parse");
+		assert!(cli.node_extra_args().spec_msg.is_none());
+
+		let matches = Cli::<TestCliConfig>::command()
+			.version("0.0.0")
+			.get_matches_from(["polkadot-omni-node", "--enable-spec-msg"]);
+		let cli = Cli::<TestCliConfig>::from_arg_matches(&matches).expect("args parse");
+		assert!(cli.node_extra_args().spec_msg.is_some());
 	}
 
 	#[test]

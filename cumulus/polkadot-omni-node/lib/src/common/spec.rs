@@ -20,6 +20,7 @@ use crate::{
 	common::{
 		command::NodeCommandRunner,
 		rpc::BuildRpcExtensions,
+		spec_msg::{self, SpecMsgReceiver},
 		statement_store::{build_statement_store, new_statement_handler_proto},
 		types::{
 			ParachainBackend, ParachainBlockImport, ParachainClient, ParachainHostFunctions,
@@ -113,6 +114,7 @@ where
 		backend: Arc<ParachainBackend<Block>>,
 		node_extra_args: NodeExtraArgs,
 		block_import_extra_return_value: BIAuxiliaryData,
+		spec_msg: Option<SpecMsgReceiver>,
 	) -> Result<(), sc_service::Error>;
 }
 
@@ -442,6 +444,19 @@ pub(crate) trait NodeSpec: BaseNodeSpec {
 					(proto, config)
 				});
 
+			let spec_msg_protocol = match &node_extra_args.spec_msg {
+				Some(_) => Some(
+					spec_msg::register_protocol::<_, Net>(&mut net_config, &*relay_chain_interface)
+						.await
+						.map_err(|e| sc_service::Error::Application(e.into()))?,
+				),
+				None => None,
+			};
+			let allow_private_ip = matches!(
+				parachain_config.network.transport,
+				sc_network::config::TransportConfig::Normal { allow_private_ip: true, .. },
+			);
+
 			let (network, system_rpc_tx, tx_handler_controller, sync_service, bitswap_handle) =
 				build_network(BuildNetworkParams {
 					parachain_config: &parachain_config,
@@ -488,6 +503,30 @@ pub(crate) trait NodeSpec: BaseNodeSpec {
 				)
 				.map_err(|e| sc_service::Error::Application(Box::new(e)))?;
 			}
+
+			let spec_msg_receiver =
+				node_extra_args.spec_msg.as_ref().zip(spec_msg_protocol).and_then(
+					|(config, protocol)| {
+						spec_msg::start(
+							config,
+							client.clone(),
+							backend.clone(),
+							spec_msg::SpecMsgNetwork {
+								network: network.clone(),
+								sync_service: sync_service.clone(),
+								relay_chain_network: relay_chain_network.clone(),
+								relay_chain_fork_id: relay_chain_fork_id.clone(),
+								allow_private_ip,
+							},
+							relay_chain_interface.clone(),
+							&task_manager,
+							protocol,
+							para_id,
+							validator,
+							prometheus_registry.as_ref(),
+						)
+					},
+				);
 
 			let statement_store = statement_handler_proto
 				.map(|(statement_handler_proto, config)| {
@@ -693,6 +732,7 @@ pub(crate) trait NodeSpec: BaseNodeSpec {
 					backend.clone(),
 					node_extra_args,
 					block_import_auxiliary_data,
+					spec_msg_receiver,
 				)?;
 			}
 

@@ -16,6 +16,7 @@ path = "src/lib.rs"
 
 [dependencies]
 array-bytes = { workspace = true }
+async-channel = { workspace = true }
 async-trait = { workspace = true }
 chain-spec-builder = { workspace = true }
 clap = { features = ["derive"], workspace = true }
@@ -24,8 +25,11 @@ color-print = { workspace = true }
 docify = { workspace = true }
 futures = { workspace = true }
 log = { workspace = true, default-features = true }
+parking_lot = { workspace = true, default-features = true }
 serde = { features = ["derive"], workspace = true, default-features = true }
 serde_json = { workspace = true, default-features = true }
+tokio = { workspace = true, features = ["macros", "time"] }
+tracing = { workspace = true, default-features = true }
 
 # Local
 frame-metadata = { workspace = true, default-features = true }
@@ -111,8 +115,11 @@ cumulus-client-consensus-common = { workspace = true, default-features = true }
 cumulus-client-consensus-relay-chain = { workspace = true, default-features = true }
 cumulus-client-parachain-inherent = { workspace = true, default-features = true }
 cumulus-client-service = { workspace = true, default-features = true }
+cumulus-client-spec-msg = { workspace = true, default-features = true }
 cumulus-primitives-aura = { workspace = true, default-features = true }
 cumulus-primitives-core = { workspace = true, default-features = true }
+cumulus-primitives-spec-messaging = { workspace = true, default-features = true }
+cumulus-primitives-spec-messaging-protocol = { workspace = true, default-features = true }
 cumulus-relay-chain-interface = { workspace = true, default-features = true }
 futures-timer = { workspace = true }
 sc-consensus-aura = { workspace = true }
@@ -120,6 +127,8 @@ sc-consensus-aura = { workspace = true }
 [dev-dependencies]
 assert_cmd = { workspace = true }
 cumulus-test-runtime = { workspace = true }
+# The para peers' tests build Kademlia handles whose instances never run.
+litep2p = { workspace = true }
 nix = { features = ["signal"], workspace = true }
 tokio = { workspace = true, features = ["macros", "parking_lot", "time"] }
 wait-timeout = { workspace = true }
@@ -130,6 +139,7 @@ rococo-native = ["polkadot-cli/rococo-native"]
 westend-native = ["polkadot-cli/westend-native"]
 runtime-benchmarks = [
 	"cumulus-primitives-core/runtime-benchmarks",
+	"cumulus-test-runtime/runtime-benchmarks",
 	"frame-benchmarking-cli/runtime-benchmarks",
 	"frame-benchmarking/runtime-benchmarks",
 	"frame-support/runtime-benchmarks",

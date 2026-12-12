@@ -22,6 +22,7 @@
 mod advertisement;
 mod config;
 mod discovery;
+mod source;
 mod task;
 
 mod schema {
@@ -29,4 +30,5 @@ mod schema {
 }
 
 pub use config::bootnode_request_response_config;
+pub use source::{DiscoveryRound, ParanodeAnswer, SourceDiscovery};
 pub use task::{start_bootnode_tasks, StartBootnodeTasksParams};

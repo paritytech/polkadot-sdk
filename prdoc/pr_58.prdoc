@@ -1,0 +1,18 @@
+title: Expose Prometheus metrics for SpecMsg peer discovery
+doc:
+- audience: Node Operator
+  description: |-
+    Nodes running with `--enable-spec-msg` expose `parachain_spec_msg_discovery_*` metrics
+    on the parachain Prometheus endpoint. The peer gauge shows how many peers the node can dial
+    for each followed parachain, grouped by discovery source. Additional metrics report relay
+    lookup outcomes and duration, parachain DHT joins and queries, peer evictions and bans.
+- audience: Node Dev
+  description: |-
+    `SourceDiscovery::round_with_stats` returns the discovered parachain nodes, the number of
+    distinct relay providers queried and whether the round reached its deadline. A timed-out
+    round can still return usable answers.
+crates:
+- name: cumulus-client-bootnodes
+  bump: minor
+- name: polkadot-omni-node-lib
+  bump: minor
