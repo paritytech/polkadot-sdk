@@ -132,6 +132,7 @@ jobs:
           FIXTURES="$PWD/scripts/release/test-fixtures/digests"
           export ASSET_HUB_WESTEND_DIGEST="$FIXTURES/asset-hub-westend-srtool-digest.json"
           export BRIDGE_HUB_WESTEND_DIGEST="$FIXTURES/bridge-hub-westend-srtool-digest.json"
+          export BULLETIN_WESTEND_DIGEST="$FIXTURES/bulletin-westend-srtool-digest.json"
           export COLLECTIVES_WESTEND_DIGEST="$FIXTURES/collectives-westend-srtool-digest.json"
           export CORETIME_WESTEND_DIGEST="$FIXTURES/coretime-westend-srtool-digest.json"
           export GLUTTON_WESTEND_DIGEST="$FIXTURES/glutton-westend-srtool-digest.json"
