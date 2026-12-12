@@ -1878,7 +1878,8 @@ async fn spec_msg_vs_hrmp_latency() -> Result<(), anyhow::Error> {
 
 	let inclusions = track_inclusions(relay.clone());
 	open_spec_msg_channel(&sender, &receiver, SENDER, RECEIVER, 0).await?;
-	let spec_msg = measure(&sender, &receiver, &inclusions, "SpecMsg").await?;
+	let send = || sudo(&sender, send_xcm_to(RECEIVER));
+	let spec_msg = measure(&sender, &receiver, &inclusions, "SpecMsg", SENDER, send).await?;
 
 	log::info!("Force-opening HRMP {SENDER} -> {RECEIVER}");
 	open_hrmp_channel(&relay, SENDER, RECEIVER, 8, 1024, &dev::alice(), 120).await?;
@@ -1886,7 +1887,7 @@ async fn spec_msg_vs_hrmp_latency() -> Result<(), anyhow::Error> {
 		hrmp_channel_open(&relay, SENDER, RECEIVER)
 	})
 	.await?;
-	let hrmp = measure(&sender, &receiver, &inclusions, "Sibling").await?;
+	let hrmp = measure(&sender, &receiver, &inclusions, "Sibling", SENDER, send).await?;
 
 	report("spec-msg", &spec_msg);
 	report("HRMP", &hrmp);
@@ -2711,17 +2712,20 @@ async fn spec_msg_consumes_in_each_bundles_first_block() -> Result<(), anyhow::E
 }
 
 /// Send one warm-up message that must arrive under `origin`, then [`SAMPLES`] measured ones.
-async fn measure(
+/// Samples of delivery from `from`, whose `send` returns the finalized block that sent one XCM.
+async fn measure<F: Future<Output = Result<H256, anyhow::Error>>>(
 	sender: &OnlineClient<PolkadotConfig>,
 	receiver: &OnlineClient<PolkadotConfig>,
 	inclusions: &Inclusions,
 	origin: &str,
+	from: u32,
+	send: impl Fn() -> F,
 ) -> Result<Vec<Sample>, anyhow::Error> {
 	// The path can lag the channel state by a block or two: retry the warm-up until it arrives
 	// under the expected origin.
 	let mut warmed_up = false;
 	for attempt in 1..=5 {
-		let sample = deliver(sender, receiver, inclusions).await?;
+		let sample = deliver(sender, receiver, inclusions, from, send()).await?;
 		if sample.1 == origin {
 			warmed_up = true;
 			break;
@@ -2733,7 +2737,7 @@ async fn measure(
 	}
 	let mut samples = Vec::with_capacity(self::samples());
 	for i in 1..=self::samples() {
-		let (sample, arrived) = deliver(sender, receiver, inclusions).await?;
+		let (sample, arrived) = deliver(sender, receiver, inclusions, from, send()).await?;
 		if arrived != origin {
 			return Err(anyhow!("sample {i} arrived under {arrived}, expected {origin}"));
 		}
@@ -2758,10 +2762,12 @@ async fn deliver(
 	sender: &OnlineClient<PolkadotConfig>,
 	receiver: &OnlineClient<PolkadotConfig>,
 	inclusions: &Inclusions,
+	from: u32,
+	send: impl Future<Output = Result<H256, anyhow::Error>>,
 ) -> Result<(Sample, String), anyhow::Error> {
 	// Subscribe first: the message may be processed before the send is finalized.
 	let mut arrivals = receiver.blocks().subscribe_finalized().await?;
-	let sent_in = sender.blocks().at(sudo(sender, send_xcm_to(RECEIVER)).await?).await?;
+	let sent_in = sender.blocks().at(send.await?).await?;
 	let id = event_field(&sent_in, "PolkadotXcm", "Sent", "message_id")
 		.await?
 		.map(|id| flatten(&id))
@@ -2791,7 +2797,7 @@ async fn deliver(
 				let sample = Sample {
 					relay_blocks: processed_relay.saturating_sub(sent_relay),
 					sent_relay,
-					included_relay: included_at(inclusions, SENDER, sent_in.number()).await?,
+					included_relay: included_at(inclusions, from, sent_in.number()).await?,
 					processed_relay,
 					sent_block: sent_in.number(),
 					processed_block: block.number(),
