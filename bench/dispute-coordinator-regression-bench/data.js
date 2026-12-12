@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797028081189,
+  "lastUpdate": 1797034775355,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "nasihudeen04@gmail.com",
-            "name": "Nasihudeen Jimoh",
-            "username": "Kanasjnr"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "bcafdb3d87eb3756f64bd1e830b0785d17a86812",
-          "message": "fix: expose try-runtime feature in bridge-hub-test-utils (#11211)\n\n# Description\n\nFixes and should probably close #10962\n\nWhen running `cargo test --features try-runtime` (or `--all-features`)\non BridgeHub runtimes, compilation failed with:\n\n```\nerror[E0046]: not all trait items implemented, missing: `try_successful_origin`\n  --> .../assets-common-0.27.1/src/foreign_creators.rs:29:1\n```\n\nThis happened because `bridge-hub-test-utils` did not declare a\n`try-runtime` feature, so the flag never propagated to\n`asset-test-utils` → `assets-common`.\nAs a result, `assets-common` was compiled without `try-runtime`, while\n`frame-support` had it enabled → the `try_successful_origin` method\n(guarded by `#[cfg(feature = \"try-runtime\")]`) was missing, causing the\ntrait implementation error.\n\n**Changes:**\n- Added a `try-runtime` feature to `bridge-hub-test-utils/Cargo.toml`\nthat forwards the flag **only** to the 16 dependencies that actually\ndeclare/support it.\n- Activated the new feature in the two test runtimes that depend on it:\n- `cumulus/parachains/runtimes/bridge-hubs/bridge-hub-rococo/Cargo.toml`\n-\n`cumulus/parachains/runtimes/bridge-hubs/bridge-hub-westend/Cargo.toml`\n\nAfter these changes, `cargo check --features try-runtime` and `cargo\ntest --release --locked --all-features` (with\n`SKIP_PALLET_REVIVE_FIXTURES=1`) pass cleanly on both rococo and westend\nruntimes.\n\nThe real BridgeHub Kusama & Polkadot runtimes ([in\npolkadot-fellows/runtimes)](https://github.com/polkadot-fellows/runtimes/tree/main/system-parachains/bridge-hubs)\nwill need the same one-line activation in their `try-runtime` feature\nlists as seen in this\n[error](https://github.com/polkadot-fellows/runtimes/actions/runs/21582236468/job/62239467989?pr=1065#step:10:21)\n(planned as a follow-up PR).\n\n## Integration\n\nDownstream projects / other runtimes that depend on\n`bridge-hub-test-utils` as a dev-dependency and want to use\n`try-runtime` tests should add:\n\n```toml\ntry-runtime = [\n    # ... existing entries ...\n    \"bridge-hub-test-utils/try-runtime\",\n    # ...\n]\n```\n\nin their runtime `Cargo.toml`.  \nThis is the same pattern already used by `asset-test-utils`,\n`parachains-common`, etc.\n\nNo crate publish is required this is only a feature addition in a\ntest-utils crate.\n\n## Review Notes\n\n- The list of crates that receive `try-runtime` forwarding matches\nexactly the crates in polkadot-sdk that declare the feature (verified\nagainst your earlier table: 16 crates with, 9 without).\n- No new dependencies or breaking changes introduced.\n- Tests were verified locally with:\n  ```bash\nSKIP_PALLET_REVIVE_FIXTURES=1 cargo test -p bridge-hub-rococo-runtime\n--release --locked -q --all-features\nSKIP_PALLET_REVIVE_FIXTURES=1 cargo test -p bridge-hub-westend-runtime\n--release --locked -q --all-features\n  ```\n→ all suites pass (some expected ERROR logs from bridge/XCM simulation\ntests are normal in emulated environment).\n\nNo leftover TODOs.\n\n# Checklist\n\n- [x] My PR includes a detailed description as outlined above.\n- [x] My PR follows the labeling requirements (suggest: `T6-XCM`,\n`D2-trivial`, `I5-enhancement` or similar)\n- [ ] I have made corresponding changes to the documentation (none\nneeded — this is test-utils internal)\n- [x] I have added / verified tests that prove my fix is effective\n(local test runs pass)\n\n## Bot Commands\n\nYou can use the following bot commands in comments to help manage your\nPR:\n\n**Labeling (Self-service for contributors):**\n* `/cmd label T1-FRAME` - Add a single label\n* `/cmd label T1-FRAME R0-no-crate-publish-required` - Add multiple\nlabels\n* `/cmd label T6-XCM D2-substantial I5-enhancement` - Add multiple\nlabels at once\n* See [label\ndocumentation](https://paritytech.github.io/labels/doc_polkadot-sdk.html)\nfor all available labels\n\n**Other useful commands:**\n* `/cmd fmt` - Format code (cargo +nightly fmt and taplo)\n* `/cmd prdoc` - Generate PR documentation\n* `/cmd bench` - Run benchmarks\n* `/cmd update-ui` - Update UI tests\n* `/cmd --help` - Show help for all available commands\n\n---------\n\nCo-authored-by: Paolo La Camera <paolo@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Dmitry Markin <dmitry@markin.tech>\nCo-authored-by: Bastian Köcher <git@kchr.de>\nCo-authored-by: Lukasz Rubaszewski <117115317+lrubasze@users.noreply.github.com>\nCo-authored-by: Michal Kucharczyk <1728078+michalkucharczyk@users.noreply.github.com>\nCo-authored-by: Francisco Aguirre <franciscoaguirreperez@gmail.com>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
-          "timestamp": "2026-06-18T19:19:23Z",
-          "tree_id": "5f305309ac889de4afb3061a9dcc8f0661641b12",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/bcafdb3d87eb3756f64bd1e830b0785d17a86812"
-        },
-        "date": 1781817544453,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010334687969999989,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009254162879999998,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.00257354459,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-coordinator",
             "value": 0.0025293198599999995,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "adrian@parity.io",
+            "name": "Adrian Catangiu",
+            "username": "acatangiu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "2dd9a8e43c2ddd4fbdfbfa67b197a156f1b65e4e",
+          "message": "pallet-xcm: hold trapped assets in a dedicated trap account (#13716)\n\n# Goal\n\nFor every asset, the sum of balances must equal total issuance. Trapped\nassets break this today: they stay counted in total issuance while held\nin no actual account balance. The point of this PR is to fix this by\nusing an actual account to hold the trapped assets. When this \"trap\naccount\" cannot hold them, the assets get properly burned so\ntotal_issuance is also updated.\n\n# Description\n\nTrapped assets are now held by a dedicated trap account instead of being\ndropped without a burn and minted back on claim.\n`pallet_xcm::DropAssets` deposits every trapped asset into the account\nat the new `pallet_xcm::Config::TrapAccountLocation` and\n`pallet_xcm::ClaimAssets` withdraws them from it again (all or nothing),\nso the sum of balances keeps matching total issuance for everything\ntrapped from now on, and claims no longer emit a mint and a burn. When\nthe trap account cannot receive an asset, it is burned, recorded as a\ntrap of its own (so the assets successfully moved to the trap account\nstay claimable) and reported by the new `AssetsTrapFailed` event; that\ntrap becomes claimable once the asset's issuer (or governance) funds the\ntrap account with it.\n\nTraps recorded before this change only exist as hashes and cannot be\nautomatically migrated into the trap account.\n`pallet_xcm::migration::v2::MigrateToV2<Runtime>` (pallet storage\nversion 1 -> 2) moves them to the new `LegacyAssetTraps` map, where\nnothing is added anymore and claims keep minting them back until the map\nempties. The migration also funds the trap account with the native\nexistential deposit (minted, the only issuance change).\n\n# For runtime devs\n\nRuntimes must add `type TrapAccountLocation` to their\n`pallet_xcm::Config` (`pallet_xcm::AccountId32TrapLocation` for chains\nwith 32-byte account ids), fund that account with the existential\ndeposit at genesis (`pallet_xcm::Pallet::trap_account()`) or add the\nmigration for existing chains.\n\n# For runtime users\n\nIssuers of non-sufficient `pallet_assets` assets: the trap account can\nonly hold `frame_system::Config::MaxConsumers` distinct non-sufficient\nassets through consumer references, so to make your asset reliably\nrecoverable from traps, create its account for the trap account once\nwith `assets.touch_other(asset_id, trap_account)`. Such an account uses\na deposit instead of a consumer reference and is kept when its balance\ndrops to zero.\nIf an `AssetsTrapFailed` event is emitted for your asset before you\ncould do the above, `touch_other` and `mint` the reported amount into\nthe trap account, after which the original owner can claim it.\n\n---------\n\nSigned-off-by: Adrian Catangiu <adrian@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-11T20:37:53Z",
+          "tree_id": "feb709449b0af0cd6ea15406f6e98a2bca080b04",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/2dd9a8e43c2ddd4fbdfbfa67b197a156f1b65e4e"
+        },
+        "date": 1797034743096,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.010047405699999998,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010843161390000007,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.0025397175299999987,
             "unit": "seconds"
           }
         ]
