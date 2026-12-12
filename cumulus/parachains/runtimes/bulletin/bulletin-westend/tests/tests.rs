@@ -2177,3 +2177,25 @@ fn ad_migration_appends_placeholder_authority_discovery_key() {
 		assert_eq!(pallet_session::QueuedKeys::<Runtime>::get(), vec![(who, expected)]);
 	});
 }
+
+/// Westend Bulletin is a live chain, so its `pallet_xcm` trap account comes from the migration
+/// and not from genesis. The migration must fund the trap account and leave the existing traps
+/// claimable as legacy traps.
+#[test]
+fn pallet_xcm_trap_account_migration() {
+	use westend_runtime_constants::system_parachain::BULLETIN_ID;
+
+	parachains_runtimes_test_utils::test_cases::pallet_xcm_trap_account_migration_works::<Runtime>(
+		parachains_runtimes_test_utils::CollatorSessionKeys::new(
+			AccountId::from(ALICE),
+			AccountId::from(ALICE),
+			SessionKeys {
+				aura: AuraId::from(sp_core::sr25519::Public::from_raw(ALICE)),
+				authority_discovery: AuthorityDiscoveryId::from(
+					sp_core::sr25519::Public::from_raw(ALICE),
+				),
+			},
+		),
+		BULLETIN_ID,
+	)
+}

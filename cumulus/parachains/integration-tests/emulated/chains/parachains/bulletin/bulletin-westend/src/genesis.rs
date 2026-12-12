@@ -20,9 +20,13 @@ use emulated_integration_tests_common::{
 };
 use parachains_common::Balance;
 use sp_core::storage::Storage;
-use testnet_parachains_constants::westend::{currency::UNITS, locations::BULLETIN_ID};
+use testnet_parachains_constants::westend::{
+	currency::{EXISTENTIAL_DEPOSIT, UNITS},
+	locations::BULLETIN_ID,
+};
 
 pub const PARA_ID: u32 = BULLETIN_ID;
+pub const ED: Balance = EXISTENTIAL_DEPOSIT;
 pub const INITIAL_BALANCE: Balance = 100 * UNITS;
 
 pub fn genesis() -> Storage {
@@ -33,6 +37,11 @@ pub fn genesis() -> Storage {
 			balances: accounts::init_balances()
 				.iter()
 				.map(|account| (account.clone(), INITIAL_BALANCE))
+				.chain(std::iter::once((
+					bulletin_westend_runtime::PolkadotXcm::trap_account()
+						.expect("the trap location converts to an account; qed"),
+					ED,
+				)))
 				.collect(),
 			dev_accounts: None,
 		},
