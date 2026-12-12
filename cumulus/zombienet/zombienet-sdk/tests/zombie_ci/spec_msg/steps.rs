@@ -3,6 +3,11 @@
 
 //! The two-chain driver every `SPEC_MSG_STEPS` step runs on: spawn a network or attach to a standby
 //! one, open the channel, run the steps.
+//!
+//! On `spec_msg_delivers_xcm_without_hrmp`, `SPEC_MSG_STEPS` lists the steps to run, comma
+//! separated: `deliver`, `batch`, `limits`, `outage`, `backpressure` and `handover`.
+//! `SPEC_MSG_STANDBY=1` boots the network and waits for Ctrl-C. `SPEC_MSG_ATTACH=1`, run in a
+//! second terminal, runs the steps on that network instead of spawning one.
 
 use super::{
 	delivery::{largest_and_follow, send_batch_and_follow},
