@@ -1,0 +1,35 @@
+title: 'spec-msg: Integrate message fetching and lift assembly into parachain nodes'
+doc:
+- audience: Node Operator
+  description: |
+    Archive and serve outgoing messages. Prune channel leaves below the last acknowledgement
+    applied by the finalized sender runtime. Backfill missing channel history from archive peers
+    until the finalized sender runtime confirms retirement. Keep the stream frontier and recover
+    the latest ACK. If finalized state was pruned while the archive lagged, resume at a
+    finalized checkpoint and backfill the missing history from peers.
+    Fetch a stream's latest leaf with a Head request. Use Range for ordered reads and proof-only lifts.
+    Authoring prefers the newest included sender root at the block’s relay parent. If it cannot
+    prove any ready item for that sender, use the newest eligible cached root that can.
+    Resubmission checks cached lifts against the window at that attempt’s relay context.
+    Supply the messaging inherent for the first block of each bundle, and its lifts, to the
+    collator, and recover unfinalized consumption after a restart.
+- audience: Runtime Dev
+  description: |
+    The collator reads outbound streams and consumption through `SpecMsgApi` in
+    `cumulus-primitives-spec-messaging-protocol`.
+    The API and messaging inherent use the single-use lane format with Channel and Ack streams.
+crates:
+- name: cumulus-primitives-spec-messaging
+  bump: major
+- name: cumulus-primitives-spec-messaging-protocol
+  bump: minor
+- name: cumulus-client-consensus-aura
+  bump: major
+- name: cumulus-client-collator
+  bump: major
+- name: cumulus-client-spec-msg
+  bump: minor
+- name: polkadot-omni-node-lib
+  bump: major
+- name: polkadot-sdk
+  bump: minor
