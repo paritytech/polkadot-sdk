@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["RAW_CODEC"],"enum":["HashingAlgorithm"],"fn":["calculate_cid"],"struct":["CidConfig","CidData","CidError"],"type":["Cid","CidCodec"]};

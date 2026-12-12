@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["ED","INITIAL_BALANCE","PARA_ID"],"fn":["genesis"]};

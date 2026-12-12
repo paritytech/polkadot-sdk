@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["EMPTY_RECIPIENTS_HASH","HOP_SUBMIT_CONTEXT","HOP_SUBMIT_CONTEXT_V2","NO_RECIPIENTS"],"enum":["Call"],"fn":["signing_payload","signing_payload_v2"],"mod":["benchmarking","pallet","weights"],"struct":["Pallet"],"trait":["Config","WeightInfo"],"type":["Module"]};

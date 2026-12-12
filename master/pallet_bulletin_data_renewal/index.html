@@ -1,0 +1,202 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Data-renewal layer for the Bulletin chain. Sits on top of `pallet_bulletin_transaction_storage` via a `Config: pallet_bulletin_transaction_storage::Config` bound (direct calls, no virtual dispatch)."><title>pallet_bulletin_data_renewal - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../static.files/rustdoc-ca0dd0c4.css"><script id="default-settings" 
+data-use_system_theme="false"
+data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../" data-static-root-path="../static.files/" data-current-crate="pallet_bulletin_data_renewal" data-themes="" data-resource-suffix="" data-rustdoc-version="1.93.0 (254b59607 2026-01-19)" data-channel="1.93.0" data-search-js="search-9e2438ea.js" data-stringdex-js="stringdex-a3946164.js" data-settings-js="settings-c38705f0.js" ><script src="../static.files/storage-e2aeef58.js"></script><script defer src="../crates.js"></script><script defer src="../static.files/main-a410ff4d.js"></script><noscript><link rel="stylesheet" href="../static.files/noscript-263c88ec.css"></noscript><link rel="stylesheet" href="../theme.css"><link rel="alternate icon" type="image/png" href="../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../static.files/favicon-044be391.svg"><script>
+	function createToC() {
+		let sidebar = document.querySelector(".sidebar");
+		let headers = document.querySelectorAll("#main-content h2, #main-content h3, #main-content h4");
+		console.log(`detected polkadot_sdk_docs: headers: ${headers.length}`);
+
+		let toc = document.createElement("div");
+		toc.classList.add("sidebar-table-of-contents");
+		toc.appendChild(document.createElement("h2").appendChild(document.createTextNode("Table of Contents")).parentNode);
+
+		let modules = document.querySelectorAll("main .item-table a.mod");
+
+		// the first two headers are always junk
+		headers.forEach(header => {
+			let link = document.createElement("a");
+			link.href = "#" + header.id;
+			const headerTextContent = header.textContent.replace("§", "")
+			link.textContent = headerTextContent;
+			link.className = header.tagName.toLowerCase();
+
+			toc.appendChild(link);
+
+			if (header.id == "modules" && headerTextContent == "Modules") {
+				modules.forEach(module => {
+					let link = document.createElement("a");
+					link.href = module.href;
+					link.textContent = module.textContent;
+					link.className = "h3";
+
+					toc.appendChild(link);
+				});
+			}
+		});
+
+		// insert toc as the second child in sidebar
+		let sidebar_children = sidebar.children;
+		if (sidebar_children.length > 1) {
+			sidebar.insertBefore(toc, sidebar_children[1]);
+		} else {
+			sidebar.appendChild(toc);
+		}
+	}
+
+	function hideSidebarElements() {
+		// Create the 'Expand for More' button
+		var expandButton = document.createElement('button');
+		expandButton.innerText = 'Expand More Items';
+		expandButton.classList.add('expand-button');
+
+		// Insert the button at the top of the sidebar or before the '.sidebar-elems'
+		var sidebarElems = document.querySelector('.sidebar-elems');
+		sidebarElems.parentNode.insertBefore(expandButton, sidebarElems);
+
+		// Initially hide the '.sidebar-elems'
+		sidebarElems.style.display = 'none';
+
+		// Add click event listener to the button
+		expandButton.addEventListener('click', function () {
+			// Toggle the display of the '.sidebar-elems'
+			if (sidebarElems.style.display === 'none') {
+				sidebarElems.style.display = 'block';
+				expandButton.innerText = 'Collapse';
+			} else {
+				sidebarElems.style.display = 'none';
+				expandButton.innerText = 'Expand for More';
+			}
+		});
+	}
+
+	window.addEventListener("DOMContentLoaded", (event) => {
+		// if the crate is one that starts with `polkadot_sdk_docs`
+		let crate_name = document.querySelector("#main-content > div > h1 > a:nth-child(1)");
+		if (!crate_name.textContent.startsWith("polkadot_sdk_docs")) {
+			console.log("skipping -- not `polkadot_sdk_docs`");
+			return;
+		} else {
+			// insert class 'sdk-docs' to the body, so it enables the custom css rules.
+			document.body.classList.add("sdk-docs");
+		}
+
+		createToC();
+		hideSidebarElements();
+
+		console.log("updating page based on being `polkadot_sdk_docs` crate");
+	});
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
+
+<style>
+	body.sdk-docs {
+		nav.side-bar {
+			width: 300px;
+		}
+
+		.sidebar-table-of-contents {
+			margin-bottom: 1em;
+			padding: 0.5em;
+		}
+
+		.sidebar-table-of-contents a {
+			display: block;
+			margin: 0.2em 0;
+		}
+
+		.sidebar-table-of-contents .h2 {
+			font-weight: bold;
+			margin-left: 0;
+		}
+
+		.sidebar-table-of-contents .h3 {
+			margin-left: 1em;
+		}
+
+		.sidebar-table-of-contents .h4 {
+			margin-left: 2em;
+		}
+
+		.sidebar h2.location {
+			display: none;
+		}
+
+		.sidebar-elems {
+			display: none;
+		}
+
+		/* Center the 'Expand for More' button */
+		.expand-button {
+			display: inline-block;
+			/* Use inline-block for sizing */
+			margin: 10px auto;
+			/* Auto margins for horizontal centering */
+			padding: 5px 10px;
+			background-color: #007bff;
+			color: white;
+			text-align: center;
+			cursor: pointer;
+			border: none;
+			border-radius: 5px;
+			width: auto;
+			/* Centering the button within its parent container */
+			position: relative;
+			left: 50%;
+			transform: translateX(-50%);
+		}
+	}
+</style>
+
+<script async defer src=https://apisa.parity.io/latest.js></script><noscript><img src=https://apisa.parity.io/latest.js alt= referrerpolicy=no-referrer-when-downgrade /></noscript></head><body class="rustdoc mod crate"><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">Crate pallet_bulletin_data_renewal</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../pallet_bulletin_data_renewal/index.html">pallet_<wbr>bulletin_<wbr>data_<wbr>renewal</a><span class="version">0.15.0</span></h2></div><div class="sidebar-elems"><ul class="block"><li><a id="all-types" href="all.html">All Items</a></li></ul><section id="rustdoc-toc"><h3><a href="#">Sections</a></h3><ul class="block top-toc"><li><a href="#surface" title="Surface">Surface</a></li><li><a href="#cross-pallet-contract" title="Cross-pallet contract">Cross-pallet contract</a></li><li><a href="#prepayment-model" title="Prepayment model">Prepayment model</a></li></ul><h3><a href="#reexports">Crate Items</a></h3><ul class="block"><li><a href="#reexports" title="Re-exports">Re-exports</a></li><li><a href="#modules" title="Modules">Modules</a></li><li><a href="#structs" title="Structs">Structs</a></li><li><a href="#constants" title="Constants">Constants</a></li><li><a href="#functions" title="Functions">Functions</a></li></ul></section><div id="rustdoc-modnav"></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content"><div class="main-heading"><h1>Crate <span>pallet_<wbr>bulletin_<wbr>data_<wbr>renewal</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../src/pallet_bulletin_data_renewal/lib.rs.html#18-879">Source</a> </span></div><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Data-renewal layer for the Bulletin chain. Sits on top of
+[<code>pallet_bulletin_transaction_storage</code>] via a <code>Config: pallet_bulletin_transaction_storage::Config</code> bound (direct calls, no virtual
+dispatch).</p>
+<h3 id="surface"><a class="doc-anchor" href="#surface">§</a>Surface</h3>
+<ul>
+<li><strong>Dispatchables:</strong> <code>force_renew</code> (synchronous), <code>renew</code> (one-shot scheduler),
+<code>enable_auto_renew</code> / <code>disable_auto_renew</code> (recurring), <code>process_pending_renewals</code> (mandatory
+drain inherent).</li>
+<li><strong>Storage:</strong> <a href="pallet/type.Renewals.html" title="type pallet_bulletin_data_renewal::pallet::Renewals"><code>Renewals</code></a> (per-content-hash registration), <a href="pallet/type.PendingRenewals.html" title="type pallet_bulletin_data_renewal::pallet::PendingRenewals"><code>PendingRenewals</code></a> (per-block
+scratch queue, drained by the inherent), and <a href="pallet/type.PermanentStorageUsed.html" title="type pallet_bulletin_data_renewal::pallet::PermanentStorageUsed"><code>PermanentStorageUsed</code></a> (chain-wide renewed-byte
+counter, capped by <code>MaxPermanentStorageSize</code>).</li>
+</ul>
+<h3 id="cross-pallet-contract"><a class="doc-anchor" href="#cross-pallet-contract">§</a>Cross-pallet contract</h3>
+<p>The storage pallet has no renewal vocabulary; this pallet owns all of it through
+two opaque payloads the runtime wires (an <code>EntryMeta</code> implementing <a href="types/trait.RenewMeta.html" title="trait pallet_bulletin_data_renewal::types::RenewMeta"><code>RenewMeta</code></a>,
+<a href="types/struct.PermanentExtent.html" title="struct pallet_bulletin_data_renewal::types::PermanentExtent"><code>PermanentExtent</code></a> as <code>AuthorizationExtra</code>):</p>
+<ul>
+<li><strong>Down → storage:</strong> dispatchables use the storage pallet’s public API; the per-account renew
+quota is mutated atomically through <code>try_mutate_active_authorization</code>.</li>
+<li><strong>Up ← storage:</strong> [<code>OnObsoleteTransactions::handle_obsolete</code>] fires at the <code>RetentionPeriod</code>
+boundary — it decrements <a href="pallet/type.PermanentStorageUsed.html" title="type pallet_bulletin_data_renewal::pallet::PermanentStorageUsed"><code>PermanentStorageUsed</code></a> for aged-out <code>Renew</code> entries and queues
+registered entries into <a href="pallet/type.PendingRenewals.html" title="type pallet_bulletin_data_renewal::pallet::PendingRenewals"><code>PendingRenewals</code></a> for the same block’s inherent.</li>
+<li><strong>Per-cycle accounting</strong> is charged by <code>Pallet::check_renew_authorization</code>.</li>
+</ul>
+<h3 id="prepayment-model"><a class="doc-anchor" href="#prepayment-model">§</a>Prepayment model</h3>
+<p>Both <code>renew</code> and <code>enable_auto_renew</code> are <em>feeless</em> registrations: the
+transaction-extension’s <code>pre_dispatch</code> charges one tx slot + <code>size</code> bytes
+up front. The first cycle then fires free (<code>paid = true</code> on the inserted
+<a href="types/struct.RenewalData.html" title="struct pallet_bulletin_data_renewal::types::RenewalData"><code>RenewalData</code></a>), and every subsequent recurring cycle charges per-cycle in
+<code>Pallet::do_process_pending_renewals</code>.</p>
+</div></details><h2 id="reexports" class="section-header">Re-exports<a href="#reexports" class="anchor">§</a></h2><dl class="item-table reexports"><dt id="reexport.PermanentExtent"><code>pub use types::<a class="struct" href="types/struct.PermanentExtent.html" title="struct pallet_bulletin_data_renewal::types::PermanentExtent">PermanentExtent</a>;</code></dt><dt id="reexport.RenewMeta"><code>pub use types::<a class="trait" href="types/trait.RenewMeta.html" title="trait pallet_bulletin_data_renewal::types::RenewMeta">RenewMeta</a>;</code></dt><dt id="reexport.RenewalData"><code>pub use types::<a class="struct" href="types/struct.RenewalData.html" title="struct pallet_bulletin_data_renewal::types::RenewalData">RenewalData</a>;</code></dt><dt id="reexport.WeightInfo"><code>pub use weights::<a class="trait" href="weights/trait.WeightInfo.html" title="trait pallet_bulletin_data_renewal::weights::WeightInfo">WeightInfo</a>;</code></dt><dt><code>pub use <a class="mod" href="pallet/index.html" title="mod pallet_bulletin_data_renewal::pallet">pallet</a>::*;</code></dt></dl><h2 id="modules" class="section-header">Modules<a href="#modules" class="anchor">§</a></h2><dl class="item-table"><dt><a class="mod" href="extension/index.html" title="mod pallet_bulletin_data_renewal::extension">extension</a></dt><dd>This pallet’s [<code>LeafValidator</code>] plug-in for the storage pallet’s
+[<code>pallet_bulletin_transaction_storage::extension::ValidateAuthorizedCalls</code>] extension,
+plus the renewal-side validators it delegates to.</dd><dt><a class="mod" href="migrations/index.html" title="mod pallet_bulletin_data_renewal::migrations">migrations</a></dt><dd>One-shot split migration: moves <code>AutoRenewals</code>, <code>PendingAutoRenewals</code>, and
+<code>PermanentStorageUsed</code> from the legacy <code>TransactionStorage::*</code> storage prefix to
+<code>DataRenewal::*</code>.</dd><dt><a class="mod" href="pallet/index.html" title="mod pallet_bulletin_data_renewal::pallet">pallet</a></dt><dd>The <code>pallet</code> module in each FRAME pallet hosts the most important items needed
+to construct this pallet.</dd><dt><a class="mod" href="types/index.html" title="mod pallet_bulletin_data_renewal::types">types</a></dt><dd>Type definitions for the data-renewal pallet.</dd><dt><a class="mod" href="weights/index.html" title="mod pallet_bulletin_data_renewal::weights">weights</a></dt><dd>Weights for the data-renewal pallet. Concrete numbers live in each runtime
+at <code>src/weights/pallet_bulletin_data_renewal.rs</code>.</dd></dl><h2 id="structs" class="section-header">Structs<a href="#structs" class="anchor">§</a></h2><dl class="item-table"><dt><a class="struct" href="struct.RenewalBenchmarkHelper.html" title="struct pallet_bulletin_data_renewal::RenewalBenchmarkHelper">Renewal<wbr>Benchmark<wbr>Helper</a></dt><dd>Storage-pallet <a href="txs_benchmarking::BenchmarkHelper"><code>BenchmarkHelper</code></a> for runtimes
+wiring this pallet: delegates the pre-computed check proof to
+<code>DefaultCheckProofHelper</code> and marks worst-case expiry-sweep entries <code>Renew</code> so
+the <code>on_initialize_with_expiry</code> benchmark exercises the counter decrement in
+[<code>OnObsoleteTransactions::handle_obsolete</code>].</dd></dl><h2 id="constants" class="section-header">Constants<a href="#constants" class="anchor">§</a></h2><dl class="item-table"><dt><a class="constant" href="constant.AUTO_RENEWAL_NOT_ENABLED.html" title="constant pallet_bulletin_data_renewal::AUTO_RENEWAL_NOT_ENABLED">AUTO_<wbr>RENEWAL_<wbr>NOT_<wbr>ENABLED</a></dt><dd><code>disable_auto_renew</code>: no auto-renewal is registered for the given content hash.</dd><dt><a class="constant" href="constant.CANNOT_DISABLE_PREPAID_AUTO_RENEWAL.html" title="constant pallet_bulletin_data_renewal::CANNOT_DISABLE_PREPAID_AUTO_RENEWAL">CANNOT_<wbr>DISABLE_<wbr>PREPAID_<wbr>AUTO_<wbr>RENEWAL</a></dt><dd><code>disable_auto_renew</code>: the registration has been prepaid for its next cycle and
+cannot be disabled by the owner until the cycle fires and consumes the prepayment.
+Root can still disable for governance cleanup.</dd><dt><a class="constant" href="constant.CHAIN_PERMANENT_CAP_REACHED.html" title="constant pallet_bulletin_data_renewal::CHAIN_PERMANENT_CAP_REACHED">CHAIN_<wbr>PERMANENT_<wbr>CAP_<wbr>REACHED</a></dt><dd>Renew rejected: would push <code>PermanentStorageUsed</code> past <code>MaxPermanentStorageSize</code>
+(chain-wide hard cap).</dd><dt><a class="constant" href="constant.NOT_AUTO_RENEWAL_OWNER.html" title="constant pallet_bulletin_data_renewal::NOT_AUTO_RENEWAL_OWNER">NOT_<wbr>AUTO_<wbr>RENEWAL_<wbr>OWNER</a></dt><dd><code>disable_auto_renew</code>: caller is not the account that registered the auto-renewal.</dd><dt><a class="constant" href="constant.PERMANENT_ALLOWANCE_EXCEEDED.html" title="constant pallet_bulletin_data_renewal::PERMANENT_ALLOWANCE_EXCEEDED">PERMANENT_<wbr>ALLOWANCE_<wbr>EXCEEDED</a></dt><dd>Renew rejected: would push the signer’s <code>bytes_permanent</code> past their <code>bytes_allowance</code>
+(per-account hard cap).</dd><dt><a class="constant" href="constant.PERMANENT_STORAGE_NEAR_CAP_PERCENT.html" title="constant pallet_bulletin_data_renewal::PERMANENT_STORAGE_NEAR_CAP_PERCENT">PERMANENT_<wbr>STORAGE_<wbr>NEAR_<wbr>CAP_<wbr>PERCENT</a></dt><dd>Percent of <code>MaxPermanentStorageSize</code> at which the pallet emits
+<a href="pallet/enum.Event.html#variant.PermanentStorageNearCap" title="variant pallet_bulletin_data_renewal::pallet::Event::PermanentStorageNearCap"><code>Event::PermanentStorageNearCap</code></a> (rising-edge only). Off-chain governance consumers
+can use this as a “raise the cap or coordinate another bulletin chain” trigger.</dd><dt><a class="constant" href="constant.RENEWAL_ALREADY_ENABLED.html" title="constant pallet_bulletin_data_renewal::RENEWAL_ALREADY_ENABLED">RENEWAL_<wbr>ALREADY_<wbr>ENABLED</a></dt><dd><code>renew</code> / <code>enable_auto_renew</code>: a renewal is already registered for this content hash.</dd><dt><a class="constant" href="constant.RENEWED_NOT_FOUND.html" title="constant pallet_bulletin_data_renewal::RENEWED_NOT_FOUND">RENEWED_<wbr>NOT_<wbr>FOUND</a></dt><dd>Renewed extrinsic not found.</dd></dl><h2 id="functions" class="section-header">Functions<a href="#functions" class="anchor">§</a></h2><dl class="item-table"><dt><a class="fn" href="fn.ensure_weight_sanity.html" title="fn pallet_bulletin_data_renewal::ensure_weight_sanity">ensure_<wbr>weight_<wbr>sanity</a></dt><dd>Panics unless this pallet’s weights fit the block limits. Runs alongside
+[<code>pallet_bulletin_transaction_storage::ensure_weight_sanity</code>], which owns the mandatory
+floor. <code>collator_pov_percent</code> is the collator PoV cap; solochains pass <code>None</code>.</dd></dl><script type="text/json" id="notable-traits-data">{"&'static [u8]":"<h3>Notable traits for <code>&amp;[<a class=\"primitive\" href=\"https://doc.rust-lang.org/1.93.0/std/primitive.u8.html\">u8</a>]</code></h3><pre><code><div class=\"where\">impl <a class=\"trait\" href=\"https://doc.rust-lang.org/1.93.0/std/io/trait.Read.html\" title=\"trait std::io::Read\">Read</a> for &amp;[<a class=\"primitive\" href=\"https://doc.rust-lang.org/1.93.0/std/primitive.u8.html\">u8</a>]</div>","Vec<u8>":"<h3>Notable traits for <code><a class=\"struct\" href=\"https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html\" title=\"struct alloc::vec::Vec\">Vec</a>&lt;<a class=\"primitive\" href=\"https://doc.rust-lang.org/1.93.0/std/primitive.u8.html\">u8</a>, A&gt;</code></h3><pre><code><div class=\"where\">impl&lt;A&gt; <a class=\"trait\" href=\"https://doc.rust-lang.org/1.93.0/std/io/trait.Write.html\" title=\"trait std::io::Write\">Write</a> for <a class=\"struct\" href=\"https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html\" title=\"struct alloc::vec::Vec\">Vec</a>&lt;<a class=\"primitive\" href=\"https://doc.rust-lang.org/1.93.0/std/primitive.u8.html\">u8</a>, A&gt;<div class=\"where\">where\n    A: <a class=\"trait\" href=\"https://doc.rust-lang.org/1.93.0/core/alloc/trait.Allocator.html\" title=\"trait core::alloc::Allocator\">Allocator</a>,</div></div>"}</script></section></div></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
+
+
+</body></html>

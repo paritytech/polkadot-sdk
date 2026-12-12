@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["Call","Error","Event","HoldReason","Origin"],"struct":["BlockTransactionsMut","GenesisConfig","Pallet"],"trait":["Config"],"type":["AllowedAuthorizers","Authorizations","ByteFee","EntryFee","Module","RetentionPeriod","Transactions"]};

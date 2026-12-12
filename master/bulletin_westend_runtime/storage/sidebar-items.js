@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["EXTRA_AUTHORIZER","MAX_PERMANENT_STORAGE_SIZE"],"struct":["AuthorizationPeriod","AuthorizeTxParams","PromoteTxParams","RemoveExhaustedAuthorizerTxParams","RemoveExpiredAccountAuthorizationTxParams","RemoveExpiredPreimageAuthorizationTxParams","RenewTxParams","StorageCallInspector","StoreTxParams","SubmitTimestampTolerance","TestAccounts"]};

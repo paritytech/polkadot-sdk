@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"struct":["AllowedAuthorizers","Authorizations","BlockTransactions","ByteFee","EntryFee","ProofChecked","RetentionPeriod","TransactionByContentHash","Transactions"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["maybe_migrate_v0_to_v1"],"struct":["VersionUncheckedMigrateV0ToV1"],"type":["MigrateV0ToV1"]};

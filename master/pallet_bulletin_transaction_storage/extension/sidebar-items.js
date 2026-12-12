@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["ALLOWANCE_PRIORITY_BOOST","MAX_WRAPPER_DEPTH"],"struct":["AllowanceBasedPriority","FlatBoost","ProportionalBoost","StorageLeaves","ValidateAuthorizedCalls"],"trait":["BoostStrategy","CallInspector","LeafValidator"],"type":["LeafValidation"]};

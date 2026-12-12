@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["add_authorizer","apply_block_inherents","authorize_account","authorize_preimage","refresh_account_authorization","refresh_preimage_authorization","remove_authorizer","remove_exhausted_authorizer","remove_expired_account_authorization","remove_expired_preimage_authorization","store","store_with_cid_config"]};

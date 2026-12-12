@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["LOCAL_EXT_BULLETINWESTEND"],"mod":["genesis"],"static":["GLOBAL_EXT_BULLETINWESTEND"],"struct":["BulletinWestend"],"trait":["BulletinWestendParaPallet"]};
