@@ -855,7 +855,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#705 id=705 data-nosnippet>705</a>		}
 <a href=#706 id=706 data-nosnippet>706</a>
 <a href=#707 id=707 data-nosnippet>707</a>		<span class="doccomment">/// Check all compile-time assumptions about [`crate::Config`].
-<a href=#708 id=708 data-nosnippet>708</a>		</span><span class="attr">#[cfg(test)]
+<a href=#708 id=708 data-nosnippet>708</a>		</span><span class="attr">#[cfg(any(feature = <span class="string">"std"</span>, test))]
 <a href=#709 id=709 data-nosnippet>709</a>		</span><span class="kw">fn </span>integrity_test() {
 <a href=#710 id=710 data-nosnippet>710</a>			<span class="self">Self</span>::do_integrity_test().expect(<span class="string">"Pallet config is valid; qed"</span>)
 <a href=#711 id=711 data-nosnippet>711</a>		}
@@ -1102,7 +1102,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#952 id=952 data-nosnippet>952</a>	<span class="doccomment">/// Checks invariants of the pallet config.
 <a href=#953 id=953 data-nosnippet>953</a>	///
 <a href=#954 id=954 data-nosnippet>954</a>	/// The results of this can only be relied upon if the config values are set to constants.
-<a href=#955 id=955 data-nosnippet>955</a>	</span><span class="attr">#[cfg(test)]
+<a href=#955 id=955 data-nosnippet>955</a>	</span><span class="attr">#[cfg(any(feature = <span class="string">"std"</span>, test))]
 <a href=#956 id=956 data-nosnippet>956</a>	</span><span class="kw">fn </span>do_integrity_test() -&gt; <span class="prelude-ty">Result</span>&lt;(), String&gt; {
 <a href=#957 id=957 data-nosnippet>957</a>		<span class="macro">ensure!</span>(!MaxMessageLenOf::&lt;T&gt;::get().is_zero(), <span class="string">"HeapSize too low"</span>);
 <a href=#958 id=958 data-nosnippet>958</a>
