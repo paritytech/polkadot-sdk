@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797027948152,
+  "lastUpdate": 1797034606859,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "363911+pepoviola@users.noreply.github.com",
-            "name": "Javier Viola",
-            "username": "pepoviola"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "c977417885ff0bee314a1044d165b2b350e45ec2",
-          "message": "fix penpal build-spec (#11592)\n\nCurrently building the `raw` version panic if you don't delete the aura\nauthorities.\nThx!",
-          "timestamp": "2026-06-23T11:55:50Z",
-          "tree_id": "f7d8ca5c58b3baf6dee949c686da5c5f6722e9ba",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/c977417885ff0bee314a1044d165b2b350e45ec2"
-        },
-        "date": 1782222181790,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.009961585979999972,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.02358664143333333,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007292549279999997,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14469982078666666,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-store",
             "value": 0.14319622641999996,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "adrian@parity.io",
+            "name": "Adrian Catangiu",
+            "username": "acatangiu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "2dd9a8e43c2ddd4fbdfbfa67b197a156f1b65e4e",
+          "message": "pallet-xcm: hold trapped assets in a dedicated trap account (#13716)\n\n# Goal\n\nFor every asset, the sum of balances must equal total issuance. Trapped\nassets break this today: they stay counted in total issuance while held\nin no actual account balance. The point of this PR is to fix this by\nusing an actual account to hold the trapped assets. When this \"trap\naccount\" cannot hold them, the assets get properly burned so\ntotal_issuance is also updated.\n\n# Description\n\nTrapped assets are now held by a dedicated trap account instead of being\ndropped without a burn and minted back on claim.\n`pallet_xcm::DropAssets` deposits every trapped asset into the account\nat the new `pallet_xcm::Config::TrapAccountLocation` and\n`pallet_xcm::ClaimAssets` withdraws them from it again (all or nothing),\nso the sum of balances keeps matching total issuance for everything\ntrapped from now on, and claims no longer emit a mint and a burn. When\nthe trap account cannot receive an asset, it is burned, recorded as a\ntrap of its own (so the assets successfully moved to the trap account\nstay claimable) and reported by the new `AssetsTrapFailed` event; that\ntrap becomes claimable once the asset's issuer (or governance) funds the\ntrap account with it.\n\nTraps recorded before this change only exist as hashes and cannot be\nautomatically migrated into the trap account.\n`pallet_xcm::migration::v2::MigrateToV2<Runtime>` (pallet storage\nversion 1 -> 2) moves them to the new `LegacyAssetTraps` map, where\nnothing is added anymore and claims keep minting them back until the map\nempties. The migration also funds the trap account with the native\nexistential deposit (minted, the only issuance change).\n\n# For runtime devs\n\nRuntimes must add `type TrapAccountLocation` to their\n`pallet_xcm::Config` (`pallet_xcm::AccountId32TrapLocation` for chains\nwith 32-byte account ids), fund that account with the existential\ndeposit at genesis (`pallet_xcm::Pallet::trap_account()`) or add the\nmigration for existing chains.\n\n# For runtime users\n\nIssuers of non-sufficient `pallet_assets` assets: the trap account can\nonly hold `frame_system::Config::MaxConsumers` distinct non-sufficient\nassets through consumer references, so to make your asset reliably\nrecoverable from traps, create its account for the trap account once\nwith `assets.touch_other(asset_id, trap_account)`. Such an account uses\na deposit instead of a consumer reference and is kept when its balance\ndrops to zero.\nIf an `AssetsTrapFailed` event is emitted for your asset before you\ncould do the above, `touch_other` and `mint` the reported amount into\nthe trap account, after which the original owner can claim it.\n\n---------\n\nSigned-off-by: Adrian Catangiu <adrian@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-11T20:37:53Z",
+          "tree_id": "feb709449b0af0cd6ea15406f6e98a2bca080b04",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/2dd9a8e43c2ddd4fbdfbfa67b197a156f1b65e4e"
+        },
+        "date": 1797034574867,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.022805200200000004,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007618815413333336,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.009584928073333337,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14216633363999998,
             "unit": "seconds"
           }
         ]
