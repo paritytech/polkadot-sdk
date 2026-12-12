@@ -79,6 +79,232 @@ fn transfer_should_never_burn() {
 	});
 }
 
+/// An asset whose supply is the maximum the balance type can represent, so every further credit
+/// would overflow the supply. `1` and `2` already hold balances and stay above the minimum.
+fn with_max_issuance_asset(test: impl FnOnce()) {
+	build_and_execute(|| {
+		assert_ok!(Assets::force_create(RuntimeOrigin::root(), 0, 1, true, 5));
+		assert_ok!(Assets::mint(RuntimeOrigin::signed(1), 0, 1, u64::MAX - 10));
+		assert_ok!(Assets::mint(RuntimeOrigin::signed(1), 0, 2, 10));
+		assert_eq!(Assets::total_supply(0), u64::MAX);
+		test();
+	});
+}
+
+#[test]
+fn fungibles_transfer_of_fully_issued_asset() {
+	with_max_issuance_asset(|| {
+		assert_eq!(<Assets as fungibles::Mutate<_>>::transfer(0, &1, &2, 7, Protect), Ok(7));
+		assert_eq!(Assets::balance(0, 1), u64::MAX - 17);
+		assert_eq!(Assets::balance(0, 2), 17);
+		assert_eq!(Assets::total_supply(0), u64::MAX);
+	});
+}
+
+#[test]
+fn fungibles_transfer_at_max_issuance_creates_destination_account() {
+	with_max_issuance_asset(|| {
+		let transferred_events = || {
+			System::events()
+				.into_iter()
+				.filter(|record| {
+					matches!(record.event, RuntimeEvent::Assets(crate::Event::Transferred { .. }))
+				})
+				.count()
+		};
+
+		assert!(Account::<Test>::get(0, 3).is_none());
+		assert_eq!(asset_account_counts(0), (2, 2));
+		assert_eq!(System::sufficients(&3), 0);
+		System::reset_events();
+		storage::clear(AssetsCallbackHandle::TRANSFERRED.as_bytes());
+
+		// Below-minimum transfers to a nonexistent destination are still rejected.
+		assert_noop!(
+			<Assets as fungibles::Mutate<_>>::transfer(0, &1, &3, 4, Protect),
+			TokenError::BelowMinimum
+		);
+		assert!(Account::<Test>::get(0, 3).is_none());
+		assert_eq!(transferred_events(), 0);
+		assert!(AssetsCallbackHandle::calls(AssetsCallbackHandle::TRANSFERRED).is_empty());
+
+		// Creating a new sufficient destination account succeeds at max supply.
+		assert_eq!(<Assets as fungibles::Mutate<_>>::transfer(0, &1, &3, 7, Protect), Ok(7));
+		assert_eq!(Assets::balance(0, 1), u64::MAX - 17);
+		assert_eq!(Assets::balance(0, 3), 7);
+		assert_eq!(Assets::total_supply(0), u64::MAX);
+		let dest_account = Account::<Test>::get(0, 3).expect("destination account was created");
+		assert_eq!(dest_account.balance, 7);
+		assert_eq!(dest_account.reason, ExistenceReason::Sufficient);
+		assert_eq!(asset_account_counts(0), (3, 3));
+		assert_eq!(System::sufficients(&3), 1);
+		assert_eq!(transferred_events(), 1);
+		System::assert_last_event(RuntimeEvent::Assets(crate::Event::Transferred {
+			asset_id: 0,
+			from: 1,
+			to: 3,
+			amount: 7,
+		}));
+		assert_eq!(
+			AssetsCallbackHandle::calls(AssetsCallbackHandle::TRANSFERRED),
+			vec![(0u32, 1u64, 3u64, 7u64).encode()],
+		);
+
+		// Creating a new consumer destination account (non-sufficient asset) also succeeds at
+		// max supply.
+		assert_ok!(Assets::force_create(RuntimeOrigin::root(), 1, 1, false, 5));
+		Balances::make_free_balance_be(&1, 100);
+		Balances::make_free_balance_be(&4, 100);
+		assert_ok!(Assets::mint(RuntimeOrigin::signed(1), 1, 1, u64::MAX));
+		assert_eq!(Assets::total_supply(1), u64::MAX);
+		assert!(Account::<Test>::get(1, 4).is_none());
+		assert_eq!(System::consumers(&4), 0);
+
+		assert_eq!(<Assets as fungibles::Mutate<_>>::transfer(1, &1, &4, 7, Protect), Ok(7));
+		assert_eq!(Assets::balance(1, 1), u64::MAX - 7);
+		assert_eq!(Assets::balance(1, 4), 7);
+		assert_eq!(Assets::total_supply(1), u64::MAX);
+		let consumer_account = Account::<Test>::get(1, 4).expect("consumer account was created");
+		assert_eq!(consumer_account.balance, 7);
+		assert_eq!(consumer_account.reason, ExistenceReason::Consumer);
+		assert_eq!(asset_account_counts(1), (2, 0));
+		assert_eq!(System::consumers(&4), 1);
+	});
+}
+
+#[test]
+fn fungibles_transfer_when_supply_plus_amount_overflows() {
+	build_and_execute(|| {
+		assert_ok!(Assets::force_create(RuntimeOrigin::root(), 0, 1, true, 5));
+		assert_ok!(Assets::mint(RuntimeOrigin::signed(1), 0, 1, u64::MAX - 5));
+		assert_eq!(Assets::total_supply(0), u64::MAX - 5);
+
+		// `supply < u64::MAX`, yet `supply + 10` overflows `u64`. The transfer moves existing
+		// units and must succeed, creating destination `2` without changing `total_supply`.
+		assert_eq!(<Assets as fungibles::Mutate<_>>::transfer(0, &1, &2, 10, Protect), Ok(10));
+		assert_eq!(Assets::balance(0, 1), u64::MAX - 15);
+		assert_eq!(Assets::balance(0, 2), 10);
+		assert_eq!(Assets::total_supply(0), u64::MAX - 5);
+
+		// Mint headroom enforcement remains exact: 6 overflows, 5 fills the remaining headroom.
+		assert_noop!(
+			<Assets as fungibles::Mutate<_>>::mint_into(0, &2, 6),
+			ArithmeticError::Overflow
+		);
+		assert_eq!(<Assets as fungibles::Mutate<_>>::mint_into(0, &2, 5), Ok(5));
+		assert_eq!(Assets::balance(0, 2), 15);
+		assert_eq!(Assets::total_supply(0), u64::MAX);
+	});
+}
+
+#[test]
+fn signed_transfer_of_fully_issued_asset() {
+	with_max_issuance_asset(|| {
+		assert_ok!(Assets::transfer(RuntimeOrigin::signed(1), 0, 2, 7));
+		assert_eq!(Assets::balance(0, 1), u64::MAX - 17);
+		assert_eq!(Assets::balance(0, 2), 17);
+		assert_eq!(Assets::total_supply(0), u64::MAX);
+	});
+}
+
+#[test]
+fn minting_beyond_max_issuance_is_rejected() {
+	with_max_issuance_asset(|| {
+		assert_noop!(Assets::mint(RuntimeOrigin::signed(1), 0, 2, 1), ArithmeticError::Overflow);
+		assert_noop!(
+			<Assets as fungibles::Mutate<_>>::mint_into(0, &2, 1),
+			ArithmeticError::Overflow
+		);
+		assert_eq!(Assets::balance(0, 2), 10);
+		assert_eq!(Assets::total_supply(0), u64::MAX);
+	});
+}
+
+/// A credit refused after the debit must undo the debit, including the source's removal, and fire
+/// neither the event nor the callback. The mock freezer blocks the destination when it reaps the
+/// source, which is the only point between the two writes. Only storage is rolled back: the death
+/// hooks have already run, and their journal is a thread local rather than storage, so it keeps
+/// the death.
+#[test]
+fn fungibles_transfer_rolls_back_a_refused_credit() {
+	use frame_support::traits::tokens::Preservation::Expendable;
+	build_and_execute(|| {
+		assert_ok!(Assets::force_create(RuntimeOrigin::root(), 0, 1, true, 10));
+		assert_ok!(Assets::mint(RuntimeOrigin::signed(1), 0, 1, 100));
+		assert_ok!(Assets::mint(RuntimeOrigin::signed(1), 0, 2, 10));
+		System::reset_events();
+		storage::clear(AssetsCallbackHandle::TRANSFERRED.as_bytes());
+
+		refuse_credit_after_died(0, 2);
+
+		// `assert_noop` compares the storage root, so the debit, the source's removal and the
+		// injected block must all be gone afterwards.
+		assert_noop!(
+			<Assets as fungibles::Mutate<_>>::transfer(0, &1, &2, 95, Expendable),
+			TokenError::Blocked
+		);
+
+		assert_eq!(Assets::balance(0, 1), 100);
+		assert_eq!(Assets::balance(0, 2), 10);
+		assert_eq!(Assets::total_supply(0), 110);
+		assert!(AssetsCallbackHandle::calls(AssetsCallbackHandle::TRANSFERRED).is_empty());
+		assert!(!System::events().iter().any(|record| matches!(
+			record.event,
+			RuntimeEvent::Assets(crate::Event::Transferred { .. })
+		)));
+		// The hook did run before the credit was refused; only storage writes are reverted.
+		assert!(hooks().contains(&Hook::Died(0, 1)));
+
+		allow_credit();
+	});
+}
+
+/// Zero and self transfers stay no-ops after the preconditions, and `Protect` still refuses to
+/// reap the source. None of them fires the completion hooks.
+#[test]
+fn fungibles_transfer_keeps_noop_and_preservation_semantics() {
+	use frame_support::traits::fungibles::Mutate;
+	build_and_execute(|| {
+		let transferred_events = || {
+			System::events()
+				.into_iter()
+				.filter(|record| {
+					matches!(record.event, RuntimeEvent::Assets(crate::Event::Transferred { .. }))
+				})
+				.count()
+		};
+
+		assert_ok!(Assets::force_create(RuntimeOrigin::root(), 0, 1, true, 10));
+		assert_ok!(Assets::mint(RuntimeOrigin::signed(1), 0, 1, 100));
+		assert_ok!(Assets::mint(RuntimeOrigin::signed(1), 0, 2, 10));
+		System::reset_events();
+		storage::clear(AssetsCallbackHandle::TRANSFERRED.as_bytes());
+
+		// Both accounts exist, so the preconditions pass and nothing moves.
+		assert_eq!(<Assets as Mutate<u64>>::transfer(0, &1, &2, 0, Protect), Ok(0));
+		assert_eq!(<Assets as Mutate<u64>>::transfer(0, &1, &1, 50, Protect), Ok(50));
+
+		// The preconditions are still checked before a zero transfer becomes a no-op: `3` has no
+		// account and a zero credit could not open one.
+		assert_noop!(
+			<Assets as Mutate<u64>>::transfer(0, &1, &3, 0, Protect),
+			TokenError::BelowMinimum
+		);
+
+		// Keeping the source alive is refused: 95 would leave 5, below the minimum of 10.
+		assert_noop!(
+			<Assets as Mutate<u64>>::transfer(0, &1, &2, 95, Protect),
+			TokenError::NotExpendable
+		);
+
+		assert_eq!(Assets::balance(0, 1), 100);
+		assert_eq!(Assets::balance(0, 2), 10);
+		assert_eq!(Assets::total_supply(0), 110);
+		assert_eq!(transferred_events(), 0);
+		assert!(AssetsCallbackHandle::calls(AssetsCallbackHandle::TRANSFERRED).is_empty());
+	});
+}
+
 #[test]
 fn basic_minting_should_work() {
 	build_and_execute(|| {
@@ -2789,13 +3015,20 @@ fn fungibles_transfer_should_never_burn_above_unit_min_balance() {
 			to: 2,
 			amount: 100,
 		}));
+		// The completion callback must agree with the event and fire exactly once.
+		assert_eq!(
+			AssetsCallbackHandle::calls(AssetsCallbackHandle::TRANSFERRED),
+			vec![(0u32, 1u64, 2u64, 100u64).encode()],
+		);
 	});
 }
 
-/// A credit that fails after the debit must fail the transfer, not strand the debit.
+/// A supply already at the balance maximum must not stop a transfer, including when the debit
+/// sweeps the source's sub-`min_balance` remainder into the credit: both amounts are existing
+/// units, so the credit needs no room to mint.
 #[test]
-fn fungibles_transfer_fails_when_the_credit_is_rejected() {
-	use frame_support::{storage::with_storage_layer, traits::tokens::Preservation::Expendable};
+fn fungibles_transfer_of_fully_issued_asset_sweeps_dust() {
+	use frame_support::traits::tokens::Preservation::Expendable;
 
 	build_and_execute(|| {
 		assert_ok!(Assets::force_create(RuntimeOrigin::root(), 0, 1, true, 10));
@@ -2803,15 +3036,13 @@ fn fungibles_transfer_fails_when_the_credit_is_rejected() {
 		Balances::make_free_balance_be(&2, 100);
 		assert_ok!(Assets::mint(RuntimeOrigin::signed(1), 0, 1, 100));
 		assert_ok!(Assets::mint(RuntimeOrigin::signed(1), 0, 2, u64::MAX - 100));
+		assert_eq!(Assets::total_supply(0), u64::MAX);
 
-		// `can_deposit` skips the supply check that the credit then fails.
-		assert_noop!(
-			with_storage_layer(|| <Assets as fungibles::Mutate<_>>::transfer(
-				0, &1, &2, 95, Expendable
-			)),
-			ArithmeticError::Overflow
-		);
-		assert_eq!(Assets::balance(0, 1), 100);
+		// 95 would leave 5, below the minimum, so the source's whole balance is credited.
+		assert_eq!(<Assets as fungibles::Mutate<_>>::transfer(0, &1, &2, 95, Expendable), Ok(100));
+		assert_eq!(Assets::balance(0, 1), 0);
+		assert_eq!(Assets::balance(0, 2), u64::MAX);
+		assert_eq!(Assets::total_supply(0), u64::MAX);
 	});
 }
 
