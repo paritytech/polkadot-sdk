@@ -102,7 +102,7 @@ fn longest_path<'a, T: Config>(streams: impl Iterator<Item = &'a StreamId>) -> u
 
 /// Queue one send on `stream` directly: payload, leaf hash and the block's send count.
 fn queue_send<T: Config>(stream: StreamId) {
-	let payload: BoundedVec<u8, T::MaxEncodedLeafSize> =
+	let payload: WeakBoundedVec<u8, T::MaxEncodedLeafSize> =
 		vec![0u8].try_into().expect("1 byte fits; qed");
 	let hash = leaf_hash_with_version(LEAF_VERSION, &payload);
 	OutboundMessages::<T>::set(stream, vec![payload].try_into().expect("one message fits; qed"));

@@ -109,7 +109,8 @@ fn append_positions_are_stable_in_a_block_and_advance_across_blocks() {
 fn lowering_the_send_cap_preserves_the_committed_frontier() {
 	new_test_ext().execute_with(|| {
 		let stream = stream(0);
-		let messages: Vec<_> = (0u8..17).map(|i| vec![i]).collect();
+		let mut messages: Vec<_> = (0u8..17).map(|i| vec![i]).collect();
+		messages[0] = vec![0; MaxEncodedLeafSize::get() as usize];
 		let payloads: Vec<_> = messages.iter().map(Vec::as_slice).collect();
 		for payload in &messages[..9] {
 			assert_ok!(SpecMessaging::append_to_stream(stream, payload.clone()));
@@ -122,11 +123,16 @@ fn lowering_the_send_cap_preserves_the_committed_frontier() {
 
 		let committed = SpecMessaging::outbound_frontiers();
 		MaxMessagesPerBlock::set(8);
+		MaxEncodedLeafSize::set(512);
 		assert_eq!(sent_on(stream), messages[..9]);
 		assert_eq!(SpecMessaging::outbound_frontiers(), committed);
 		System::initialize(&2, &Default::default(), &Default::default());
 		SpecMessaging::on_runtime_upgrade();
 		SpecMessaging::on_initialize(2);
+		assert_err!(
+			SpecMessaging::append_to_stream(stream, messages[0].clone()),
+			Error::<Test>::MessageTooBig
+		);
 		for (i, payload) in messages.iter().enumerate().skip(9) {
 			assert_eq!(
 				SpecMessaging::append_to_stream(stream, payload.clone()),

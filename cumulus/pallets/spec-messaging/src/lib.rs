@@ -54,7 +54,7 @@ use frame_support::{
 	inherent::InherentData,
 	pallet_prelude::Weight,
 	traits::{EnsureOrigin, Get, PreInherents},
-	BoundedVec,
+	BoundedVec, WeakBoundedVec,
 };
 use polkadot_core_primitives::Hash;
 use polkadot_parachain_primitives::primitives::Id as ParaId;
@@ -212,13 +212,13 @@ pub mod pallet {
 		StorageMap<_, Twox64Concat, StreamId, MmrFrontier, ValueQuery>;
 
 	/// Outbound sends of this block only, per stream; drained into the frontiers next block.
-	/// The batch and its leaf hashes must stay readable if an upgrade lowers the per-stream cap.
+	/// The upgrade block's sends must stay readable if the new runtime lowers either bound.
 	#[pallet::storage]
 	pub type OutboundMessages<T: Config> = StorageMap<
 		_,
 		Twox64Concat,
 		StreamId,
-		WeakBoundedVec<BoundedVec<u8, T::MaxEncodedLeafSize>, T::MaxMessagesPerBlock>,
+		WeakBoundedVec<WeakBoundedVec<u8, T::MaxEncodedLeafSize>, T::MaxMessagesPerBlock>,
 		ValueQuery,
 	>;
 
@@ -1246,7 +1246,7 @@ impl<T: Config> Pallet<T> {
 	}
 
 	fn append_leaf(stream: StreamId, payload: Vec<u8>) -> Result<MessagePosition, Error<T>> {
-		let payload: BoundedVec<u8, T::MaxEncodedLeafSize> =
+		let payload: WeakBoundedVec<u8, T::MaxEncodedLeafSize> =
 			payload.try_into().map_err(|_| Error::<T>::MessageTooBig)?;
 
 		ensure!(!BlockStreamsRoot::<T>::exists(), Error::<T>::RootCommitted);
@@ -1664,7 +1664,7 @@ impl<T: Config> Pallet<T> {
 	pub fn outbound_messages() -> Vec<(StreamId, Vec<Vec<u8>>)> {
 		let mut messages: Vec<(StreamId, Vec<Vec<u8>>)> = OutboundMessages::<T>::iter()
 			.map(|(stream, payloads)| {
-				(stream, payloads.into_iter().map(BoundedVec::into_inner).collect())
+				(stream, payloads.into_iter().map(WeakBoundedVec::into_inner).collect())
 			})
 			.collect();
 		messages.sort_by_key(|(stream, _)| *stream);
