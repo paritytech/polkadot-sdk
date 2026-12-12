@@ -1093,17 +1093,65 @@ fn late_valid_catch_up_reply_is_neither_imported_nor_penalized() {
 	assert_eq!(tester.announce_round_ahead(&late), vec![late]);
 
 	tester.receive(&first, catch_up_reply(9, false));
+	let mut events = tester.receive(&late, catch_up_reply(9, false));
 	tester
 		.next_catch_up()
 		.expect("first valid reply is imported")
 		.run(CatchUpOutcome::good());
+	tester.note_round(10);
 
-	// the voter would reject a catch up for a round it already completed, and penalize the
-	// sender for it, even though the sender did nothing wrong.
-	let mut events = tester.receive(&late, catch_up_reply(9, false));
+	// the late reply passed the gossip checks while we were still behind. Now the voter would
+	// reject it, as it doesn't move us forward, and penalize the sender for it, even though the
+	// sender did nothing wrong.
 	assert!(tester.next_catch_up().is_none());
 	events.extend(tester.drive());
 	assert!(!reports_for(&events, &late).iter().any(is_penalty));
+}
+
+#[test]
+fn catch_up_reply_further_ahead_than_imported_one_is_imported() {
+	let (near, far) = (PeerId::random(), PeerId::random());
+	let mut tester = CatchUpTester::new(&[near, far]);
+	assert_eq!(tester.announce_round(&near, 10), vec![near]);
+	assert_eq!(tester.announce_round(&far, 50), vec![far]);
+
+	tester.receive(&near, catch_up_reply(9, false));
+	tester
+		.next_catch_up()
+		.expect("first valid reply is imported")
+		.run(CatchUpOutcome::good());
+	tester.note_round(10);
+
+	// the far peer's reply moves us 39 rounds further than the one we just imported.
+	let mut events = tester.receive(&far, catch_up_reply(49, false));
+	assert!(tester.next_catch_up().is_some());
+	events.extend(tester.drive());
+	assert!(!reports_for(&events, &far).iter().any(is_penalty));
+}
+
+#[test]
+fn peer_is_not_asked_again_while_its_catch_up_reply_is_checked() {
+	let (near, far) = (PeerId::random(), PeerId::random());
+	let mut tester = CatchUpTester::new(&[near, far]);
+	assert_eq!(tester.announce_round(&near, 10), vec![near]);
+	assert_eq!(tester.announce_round(&far, 50), vec![far]);
+
+	tester.receive(&near, catch_up_reply(9, false));
+	tester
+		.next_catch_up()
+		.expect("first valid reply is imported")
+		.run(CatchUpOutcome::good());
+	tester.note_round(10);
+
+	// the far peer's reply passed the gossip checks, and its neighbor packet comes in before the
+	// reply's signatures are checked. Asking it again would make us drop the reply we're about
+	// to check, and penalize the peer when it answers the new request.
+	let mut events = tester.receive(&far, catch_up_reply(49, false));
+	assert!(tester.announce_round(&far, 51).is_empty());
+
+	assert!(tester.next_catch_up().is_some());
+	events.extend(tester.drive());
+	assert!(!reports_for(&events, &far).iter().any(is_penalty));
 }
 
 #[test]

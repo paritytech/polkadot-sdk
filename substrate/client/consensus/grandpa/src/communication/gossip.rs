@@ -808,12 +808,10 @@ impl PendingCatchUp {
 			.insert(who, OpenCatchUpRequest { request, instant: Instant::now(), answered: false });
 	}
 
-	/// Starts a new attempt. Unanswered requests stay open, so their replies are still accepted
-	/// and the peers aren't asked again while they're working on one.
+	/// Starts a new attempt. Open requests stay open, so their replies can still be imported and
+	/// the peers aren't asked again while we wait for or process their reply.
 	fn start_new_attempt(&mut self) {
-		self.open.retain(|_, open| !open.answered);
 		self.asked = self.open.keys().copied().collect();
-		self.importing = None;
 		self.done = false;
 	}
 
@@ -1150,11 +1148,16 @@ impl<Block: BlockT> Inner<Block> {
 		Action::ProcessAndDiscard(topic, benefit::BASIC_VALIDATED_CATCH_UP)
 	}
 
-	fn note_catch_up_message_checked(&mut self, who: &PeerId) -> bool {
+	fn note_catch_up_message_checked(&mut self, who: &PeerId, round: Round) -> bool {
+		let moves_us_forward = self.local_view.as_ref().is_some_and(|view| round > view.round);
 		let pending = &mut self.pending_catch_up;
-		let answered = pending.open.get(who).is_some_and(|open| open.answered);
 
-		if answered && pending.importing.is_none() && !pending.done {
+		// an unanswered request is a newer one, whose reply is yet to come.
+		if !pending.open.get(who).is_some_and(|open| open.answered) {
+			return false;
+		}
+
+		if pending.importing.is_none() && moves_us_forward {
 			pending.importing = Some(*who);
 			true
 		} else {
@@ -1579,10 +1582,10 @@ impl<Block: BlockT> GossipValidator<Block> {
 		}
 	}
 
-	/// Note that a catch up message from `who` passed the full check. Returns whether it should be
-	/// imported: only the first such message of a catch up attempt is, later ones come too late.
-	pub(super) fn note_catch_up_message_checked(&self, who: &PeerId) -> bool {
-		self.inner.write().note_catch_up_message_checked(who)
+	/// Note that a catch up message from `who` to `round` passed the full check. Returns whether it
+	/// should be imported: only if no other one is being imported, and it moves us forward.
+	pub(super) fn note_catch_up_message_checked(&self, who: &PeerId, round: Round) -> bool {
+		self.inner.write().note_catch_up_message_checked(who, round)
 	}
 
 	/// Note that a catch up message from `who` failed the full check, or failed to be imported.
@@ -3270,7 +3273,7 @@ mod tests {
 		assert_eq!(announce_round(&val, &far, 50), vec![far]);
 
 		assert_eq!(reply(&val, &near, 9), reply_accepted());
-		assert!(val.inner.write().note_catch_up_message_checked(&near));
+		assert!(val.inner.write().note_catch_up_message_checked(&near, Round(9)));
 		val.inner.write().note_catch_up_message_processed(&near);
 		val.note_round(Round(10), |_, _| {});
 

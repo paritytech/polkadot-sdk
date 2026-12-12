@@ -674,7 +674,8 @@ fn incoming_global<B: BlockT>(
 			return None;
 		}
 
-		if !gossip_validator.note_catch_up_message_checked(&who) {
+		let round = Round(msg.message.round_number);
+		if !gossip_validator.note_catch_up_message_checked(&who, round) {
 			return None;
 		}
 
