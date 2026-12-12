@@ -19,8 +19,8 @@
 //! domain. Outbound, [`SpecMsgRouter`] sends to a sibling with no HRMP channel.
 
 use crate::{
-	BlockStreamsRoot, Config, DeliveryFeeFactor, Error, HrmpClosing, OnSpecMsgData, OutChannels,
-	OutboundMessages, Pallet, QueueFootprintQuery, WeightInfo,
+	BlockStreamsRoot, Config, DeliveryFeeFactor, Error, HrmpClosing, OnSpecMsgData,
+	OutChannelState, OutChannels, OutboundMessages, Pallet, QueueFootprintQuery, WeightInfo,
 };
 use alloc::vec::Vec;
 use codec::{DecodeAll, DecodeLimit, Encode};
@@ -193,7 +193,8 @@ where
 		let encoded = versioned.encode();
 		let capacity = match Pallet::<T>::can_send(channel, encoded.len()) {
 			// A fee query runs after finalization. Upgrade hooks also run without an execution
-			// phase, but their sends must fail validation before fees are taken.
+			// phase, but their sends must fail validation before fees are taken. In the block that
+			// sets new code, the migration has not run, so fee queries fail until the next block.
 			Err(Error::<T>::NotInitialized)
 				if frame_system::LastRuntimeUpgrade::<T>::get()
 					.is_some_and(|last| !last.was_upgraded(&T::Version::get())) =>
@@ -275,15 +276,22 @@ fn raise_fee_on_send<T: Config>(channel: OutChannelId, sent: MessagePosition, le
 /// A terminal register outside the sender's history shows no drop in congestion.
 pub(super) fn lower_fee_on_ack<T: Config>(
 	channel: OutChannelId,
-	previous: MessagePosition,
+	state: &OutChannelState,
 	up_to: MessagePosition,
 	sent: u64,
 ) {
-	if channel.domain == XCM_CHANNEL_DOMAIN &&
-		previous < up_to &&
-		up_to.0 <= sent &&
-		!is_congested::<T>(sent - up_to.0)
+	if channel.domain != XCM_CHANNEL_DOMAIN ||
+		up_to.0 > sent ||
+		state.register.is_some_and(|last| up_to <= last.register.up_to)
 	{
+		return;
+	}
+	// The first Open also clears any premium left by the predecessor.
+	if up_to.0 == sent {
+		if state.want_open || channel == Pallet::<T>::outbound_xcm_lane(channel.recipient) {
+			DeliveryFeeFactor::<T>::remove(channel.recipient);
+		}
+	} else if state.want_open && !is_congested::<T>(sent - up_to.0) {
 		Pallet::<T>::decrease_fee_factor(channel.recipient);
 	}
 }

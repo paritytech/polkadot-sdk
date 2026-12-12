@@ -54,7 +54,7 @@ use frame_support::{
 	inherent::InherentData,
 	pallet_prelude::Weight,
 	traits::{EnsureOrigin, Get, PreInherents},
-	BoundedVec,
+	BoundedVec, WeakBoundedVec,
 };
 use polkadot_core_primitives::Hash;
 use polkadot_parachain_primitives::primitives::Id as ParaId;
@@ -193,6 +193,8 @@ pub mod pallet {
 		type WeightInfo: WeightInfo;
 
 		/// Origin allowed to open an outbound channel.
+		/// Open a lane only after the relay runtime checks the receiver's `Requires` against the
+		/// sender's `Provides`.
 		type OpenChannelOrigin: EnsureOrigin<Self::RuntimeOrigin>;
 
 		/// Origin allowed to accept and close an inbound channel.
@@ -210,13 +212,13 @@ pub mod pallet {
 		StorageMap<_, Twox64Concat, StreamId, MmrFrontier, ValueQuery>;
 
 	/// Outbound sends of this block only, per stream; drained into the frontiers next block.
-	/// The batch and its leaf hashes must stay readable if an upgrade lowers the per-stream cap.
+	/// The upgrade block's sends must stay readable if the new runtime lowers either bound.
 	#[pallet::storage]
 	pub type OutboundMessages<T: Config> = StorageMap<
 		_,
 		Twox64Concat,
 		StreamId,
-		WeakBoundedVec<BoundedVec<u8, T::MaxEncodedLeafSize>, T::MaxMessagesPerBlock>,
+		WeakBoundedVec<WeakBoundedVec<u8, T::MaxEncodedLeafSize>, T::MaxMessagesPerBlock>,
 		ValueQuery,
 	>;
 
@@ -559,6 +561,9 @@ pub mod pallet {
 
 		/// Accept a fresh inbound lane from `sender` with an encoded-leaf limit of
 		/// `max_message_size`.
+		///
+		/// Accept the lane number the sender opened. A lane it never opens stays the oldest and
+		/// blocks its later lanes until `force_close_inbound`.
 		#[pallet::call_index(2)]
 		#[pallet::weight(
 			T::WeightInfo::accept_open_channel()
@@ -1241,7 +1246,7 @@ impl<T: Config> Pallet<T> {
 	}
 
 	fn append_leaf(stream: StreamId, payload: Vec<u8>) -> Result<MessagePosition, Error<T>> {
-		let payload: BoundedVec<u8, T::MaxEncodedLeafSize> =
+		let payload: WeakBoundedVec<u8, T::MaxEncodedLeafSize> =
 			payload.try_into().map_err(|_| Error::<T>::MessageTooBig)?;
 
 		ensure!(!BlockStreamsRoot::<T>::exists(), Error::<T>::RootCommitted);
@@ -1550,8 +1555,9 @@ impl<T: Config> Pallet<T> {
 	}
 
 	fn sent_count(stream: StreamId) -> u64 {
+		// Before roll-over, reading the payload count would prove the entire previous batch.
 		OutboundFrontier::<T>::get(stream).leaf_count() +
-			OutboundMessages::<T>::decode_len(stream).unwrap_or(0) as u64
+			OutboundLeafHashes::<T>::decode_len(stream).unwrap_or(0) as u64
 	}
 
 	fn admit_register_read(
@@ -1631,8 +1637,7 @@ impl<T: Config> Pallet<T> {
 		let AdmittedRegisterRead { mut state, sent, register, read_pos, end } =
 			Self::admit_register_read(channel_id, &lossy)?;
 		let start = lossy.frontier.root();
-		let previous = state.acknowledged_up_to();
-		xcm_transport::lower_fee_on_ack::<T>(channel_id, previous, register.up_to, sent);
+		xcm_transport::lower_fee_on_ack::<T>(channel_id, &state, register.up_to, sent);
 
 		if register.status == RegisterStatus::Closed {
 			OutChannels::<T>::remove(channel_id);
@@ -1658,7 +1663,7 @@ impl<T: Config> Pallet<T> {
 	pub fn outbound_messages() -> Vec<(StreamId, Vec<Vec<u8>>)> {
 		let mut messages: Vec<(StreamId, Vec<Vec<u8>>)> = OutboundMessages::<T>::iter()
 			.map(|(stream, payloads)| {
-				(stream, payloads.into_iter().map(BoundedVec::into_inner).collect())
+				(stream, payloads.into_iter().map(WeakBoundedVec::into_inner).collect())
 			})
 			.collect();
 		messages.sort_by_key(|(stream, _)| *stream);

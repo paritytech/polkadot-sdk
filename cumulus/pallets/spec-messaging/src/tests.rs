@@ -109,7 +109,8 @@ fn append_positions_are_stable_in_a_block_and_advance_across_blocks() {
 fn lowering_the_send_cap_preserves_the_committed_frontier() {
 	new_test_ext().execute_with(|| {
 		let stream = stream(0);
-		let messages: Vec<_> = (0u8..17).map(|i| vec![i]).collect();
+		let mut messages: Vec<_> = (0u8..17).map(|i| vec![i]).collect();
+		messages[0] = vec![0; MaxEncodedLeafSize::get() as usize];
 		let payloads: Vec<_> = messages.iter().map(Vec::as_slice).collect();
 		for payload in &messages[..9] {
 			assert_ok!(SpecMessaging::append_to_stream(stream, payload.clone()));
@@ -122,11 +123,16 @@ fn lowering_the_send_cap_preserves_the_committed_frontier() {
 
 		let committed = SpecMessaging::outbound_frontiers();
 		MaxMessagesPerBlock::set(8);
+		MaxEncodedLeafSize::set(512);
 		assert_eq!(sent_on(stream), messages[..9]);
 		assert_eq!(SpecMessaging::outbound_frontiers(), committed);
 		System::initialize(&2, &Default::default(), &Default::default());
 		SpecMessaging::on_runtime_upgrade();
 		SpecMessaging::on_initialize(2);
+		assert_err!(
+			SpecMessaging::append_to_stream(stream, messages[0].clone()),
+			Error::<Test>::MessageTooBig
+		);
 		for (i, payload) in messages.iter().enumerate().skip(9) {
 			assert_eq!(
 				SpecMessaging::append_to_stream(stream, payload.clone()),
@@ -143,6 +149,27 @@ fn lowering_the_send_cap_preserves_the_committed_frontier() {
 			Some(expected_root(&[(stream, &payloads)]))
 		);
 	});
+}
+
+#[test]
+fn early_credit_check_proof_is_independent_of_payload_size() {
+	let proof_size = |len| {
+		let mut ext = new_test_ext();
+		let channel = out_channel();
+		ext.execute_with(|| {
+			opened(channel, MaxEncodedLeafSize::get());
+			for _ in 0..MaxInFlight::get() {
+				assert_ok!(SpecMessaging::send(channel, vec![0; len]));
+			}
+			SpecMessaging::on_finalize(1);
+		});
+		ext.commit_all().expect("commit the previous block");
+		ext.execute_with(|| System::initialize(&2, &Default::default(), &Default::default()));
+		let (result, proof) = ext.execute_and_prove(|| SpecMessaging::can_send(channel, 1));
+		assert_err!(result, Error::<Test>::NoCredit);
+		proof.iter_nodes().map(Vec::len).sum::<usize>()
+	};
+	assert_eq!(proof_size(64), proof_size(900));
 }
 
 #[test]
@@ -2753,7 +2780,12 @@ mod xcm_layer {
 
 			assert_ok!(SpecMessaging::open_channel(root.clone(), first.recipient, 0, 0));
 			assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), register_read(0)));
-			assert_ok!(send_xcm::<Router>(sibling(), xcm()));
+			let window = MaxInFlight::get();
+			for _ in 0..window {
+				assert_ok!(send_xcm::<Router>(sibling(), xcm()));
+			}
+			let factor = || DeliveryFeeFactor::<Test>::get(first.recipient);
+			assert!(factor() > FixedU128::from_u32(1));
 			assert_err!(
 				SpecMessaging::open_channel(root.clone(), first.recipient, 0, 0),
 				Error::<Test>::UnexpectedLaneNumber
@@ -2763,10 +2795,9 @@ mod xcm_layer {
 			// arrives on lane 1, the router declines sends instead of writing to lane 0.
 			assert_ok!(SpecMessaging::open_channel(root, first.recipient, 0, 1));
 			assert_eq!(SpecMessaging::outbound_xcm_lane(first.recipient), next);
-			assert_eq!(
-				sent_on(first.data_stream()),
-				vec![encoded.clone(), ChannelMessage::Close.encode()]
-			);
+			let mut expected = vec![encoded; window as usize];
+			expected.push(ChannelMessage::Close.encode());
+			assert_eq!(sent_on(first.data_stream()), expected);
 			declines(sibling());
 
 			roll_one_block();
@@ -2778,12 +2809,28 @@ mod xcm_layer {
 					LossyRead { frontier: MmrFrontier::new(), payload: open_register().encode() }
 				)
 			));
-			for _ in 0..MaxInFlight::get() {
+			assert_eq!(factor(), FixedU128::from_u32(1));
+			for _ in 0..window {
 				assert_ok!(send_xcm::<Router>(sibling(), xcm()));
 			}
 			assert_eq!(sent_on(next.data_stream()).len(), MaxInFlight::get() as usize);
 			assert!(sent_on(first.data_stream()).is_empty());
 			assert!(matches!(send_xcm::<Router>(sibling(), xcm()), Err(SendError::Transport(_))));
+
+			let raised = factor();
+			assert!(raised > FixedU128::from_u32(1));
+			let mut frontier = MmrFrontier::new();
+			frontier.append(leaf_hash_with_version(LEAF_VERSION, &open_register().encode()));
+			let data = u64::from(window);
+			for (up_to, status) in
+				[(data, RegisterStatus::Closing), (data + 1, RegisterStatus::Closed)]
+			{
+				roll_one_block();
+				let ack = Register { up_to: MessagePosition(up_to), status };
+				let read = next_register(first, &mut frontier, ack);
+				assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
+				assert_eq!(factor(), raised);
+			}
 		});
 	}
 
@@ -3065,6 +3112,38 @@ mod xcm_layer {
 			assert_eq!(factor(), step);
 			ack(5);
 			assert_eq!((factor(), price()), (one, base));
+		});
+	}
+
+	#[test]
+	fn draining_a_window_in_one_ack_restores_the_base_fee() {
+		use ::xcm::latest::{Instruction::Transact, OriginKind};
+
+		new_test_ext().execute_with(|| {
+			let ch = xcm_out();
+			let max_message_size = 100 * 1024;
+			MaxEncodedLeafSize::set(max_message_size);
+			opened(ch, max_message_size);
+			let status = RegisterStatus::Open { max_message_size };
+			let mut frontier = MmrFrontier::new();
+			let mut ack = Register { up_to: MessagePosition(0), status };
+			frontier.append(leaf_hash_with_version(LEAF_VERSION, &ack.encode()));
+			let large = Xcm(vec![Transact {
+				origin_kind: OriginKind::SovereignAccount,
+				fallback_max_weight: None,
+				call: vec![0; 64 * 1024].into(),
+			}]);
+			for message in [xcm(), large] {
+				for _ in 0..MaxInFlight::get() {
+					assert_ok!(send_xcm::<Router>(sibling(), message.clone()));
+				}
+				assert!(DeliveryFeeFactor::<Test>::get(ch.recipient) > FixedU128::from_u32(1));
+				roll_one_block();
+				ack.up_to.0 += u64::from(MaxInFlight::get());
+				let read = next_register(ch, &mut frontier, ack);
+				assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
+				assert_eq!(DeliveryFeeFactor::<Test>::get(ch.recipient), FixedU128::from_u32(1));
+			}
 		});
 	}
 
