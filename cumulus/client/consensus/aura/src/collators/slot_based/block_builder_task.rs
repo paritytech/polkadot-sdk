@@ -16,6 +16,7 @@
 // along with Cumulus. If not, see <https://www.gnu.org/licenses/>.
 
 use super::{
+	handover::{find_handover, Classified},
 	message::{CollationParts, CollatorMessage, CollatorMessageBuilder},
 	resubmission::resolve_session,
 };
@@ -51,7 +52,7 @@ use futures::prelude::*;
 use polkadot_primitives::{Block as RelayBlock, CoreIndex, Header as RelayHeader, Id as ParaId};
 use sc_client_api::{backend::AuxStore, BlockBackend, BlockOf, UsageProvider};
 use sc_consensus::BlockImport;
-use sc_consensus_aura::SlotDuration;
+use sc_consensus_aura::{standalone as aura_internal, SlotDuration};
 use sc_network_types::PeerId;
 use sp_api::{ApiExt, ApiRef, CallContext, ProofRecorder, ProvideRuntimeApi, StorageProof};
 use sp_application_crypto::AppPublic;
@@ -59,7 +60,7 @@ use sp_block_builder::BlockBuilder;
 use sp_blockchain::HeaderBackend;
 use sp_consensus::Environment;
 use sp_consensus_aura::AuraApi;
-use sp_core::crypto::Pair;
+use sp_core::{crypto::Pair, ByteArray};
 use sp_externalities::Extensions;
 use sp_inherents::CreateInherentDataProviders;
 use sp_keystore::KeystorePtr;
@@ -306,7 +307,30 @@ struct SlotContext<Block: BlockT, Pub> {
 	max_pov_size: u32,
 	allowed_pov_size: usize,
 	relay_slot: Slot,
-	slot_claim: SlotClaim<Pub>,
+	role: SlotRole<Pub>,
+}
+
+/// Whether we author the slot or only resubmit a prior set's blocks under its slot author.
+enum SlotRole<Pub> {
+	Author(SlotClaim<Pub>),
+	Handover(Pub),
+}
+
+impl<Pub> SlotRole<Pub> {
+	fn claim(&self) -> Option<&SlotClaim<Pub>> {
+		match self {
+			Self::Author(claim) => Some(claim),
+			Self::Handover(_) => None,
+		}
+	}
+
+	/// Signs the resubmissions; every header in `resubmittable_headers` verifies under it.
+	fn author(&self) -> &Pub {
+		match self {
+			Self::Author(claim) => claim.author_pub(),
+			Self::Handover(author) => author,
+		}
+	}
 }
 
 impl<Block: BlockT, Pub> SlotContext<Block, Pub> {
@@ -424,18 +448,6 @@ where
 		allowed_pov_size as usize
 	}
 
-	/// Refresh the backing-group connections for the authorities at `parent`, logging on failure.
-	async fn update_backing_connections(&mut self, slot: Slot, parent: Block::Hash) {
-		match onchain_runtime_api(&*self.para_client).authorities(parent) {
-			Ok(authorities) => self.connection_helper.update::<P>(slot, &authorities).await,
-			Err(error) => tracing::warn!(
-				target: LOG_TARGET,
-				?error,
-				"Failed to fetch authorities for backing-group connections.",
-			),
-		}
-	}
-
 	/// Derive the [`BuildingPrerequisites`] for the current slot. `None` means the slot is skipped.
 	///
 	/// The relay chain context follows the [`SchedulingParams`] of the runtime that executes the
@@ -517,10 +529,7 @@ where
 
 		let best_parent_header = parent_search_result.best_parent_header;
 		// The whole resubmittable prefix is adopted here and later resubmitted under the tip's
-		// claimed author.
-		// TODO(https://github.com/paritytech/polkadot-sdk/issues/13631): across an aura authority-set
-		// change, a block built by the old set cannot be resubmitted by the new set, because its
-		// PVF checks the scheduling signature against the old authorities and the current slot.
+		// claimed author, except for bundles built before an aura authority-set change.
 		let resubmittable_headers = parent_search_result.resubmittable_segment;
 
 		// Building on a parent that already sits on our relay parent would put two blocks on the
@@ -555,6 +564,51 @@ where
 			resubmittable_headers,
 			included_header_at_execution,
 		})
+	}
+
+	/// The author the scheduling verifier expects for `para_slot` at `at`, assuming the slot
+	/// duration is unchanged across the unincluded segment.
+	fn author_at(&self, at: Block::Hash, para_slot: Slot) -> Option<P::Public> {
+		let authorities = onchain_runtime_api(&*self.para_client).authorities(at).ok()?;
+		aura_internal::slot_author::<P>(para_slot, &authorities).cloned()
+	}
+
+	/// Splits the resubmittable headers between the tip's slot author and a handover.
+	///
+	/// The PVF checks a resubmission's signature against the candidate's parent state, so a bundle
+	/// from before an authority-set change needs the prior set's author. Recovery needs a running
+	/// collator that still holds the prior set's key.
+	/// `prior_authorities` is the set at the oldest resubmittable header's parent, if any.
+	fn split_for_handover(
+		&self,
+		para_slot: Slot,
+		tip_authorities: &[P::Public],
+		prior_authorities: Option<&[P::Public]>,
+		headers: Vec<Block::Header>,
+	) -> Classified<P::Public, Block::Header> {
+		let Some(prior) = prior_authorities else {
+			return Classified { tip: headers, handover: None };
+		};
+		let classified = find_handover(
+			headers,
+			aura_internal::slot_author::<P>(para_slot, prior).cloned(),
+			aura_internal::slot_author::<P>(para_slot, tip_authorities),
+			|header| self.author_at(*header.parent_hash(), para_slot),
+			|author| {
+				self.keystore
+					.has_keys(&[(author.to_raw_vec(), sp_application_crypto::key_types::AURA)])
+			},
+		);
+		if let Some((_, headers)) = &classified.handover {
+			tracing::info!(
+				target: LOG_TARGET,
+				blocks = headers.len(),
+				first = ?headers.first().map(|header| header.hash()),
+				slot = ?para_slot,
+				"Authority handover: resubmitting the prior era's blocks, building nothing.",
+			);
+		}
+		classified
 	}
 
 	/// Resolve everything needed to author in the current slot, up to a successful slot claim.
@@ -613,17 +667,50 @@ where
 
 		let included_hash_at_execution = included_header_at_execution.hash();
 
-		self.update_backing_connections(para_slot.slot, initial_parent_hash).await;
-
-		let Some(slot_claim) = crate::collators::claim_slot::<_, _, P>(
-			para_slot.slot,
-			para_slot.timestamp,
-			initial_parent_hash,
-			&*self.para_client,
-			&self.keystore,
-		)
-		.await
+		// Read once: backing connections, the claim and the tip author all use the tip's set.
+		let Ok(authorities) =
+			onchain_runtime_api(&*self.para_client).authorities(initial_parent_hash)
 		else {
+			tracing::error!(target: LOG_TARGET, "Failed to fetch authorities from runtime.");
+			return None;
+		};
+		// The set a handover signs with; `None` without V3 or resubmittable headers. Empty when the
+		// read fails: that skips the shortcut, so each bundle's author is read on its own.
+		let prior_authorities = match resubmittable_headers.first() {
+			Some(oldest) if v3_enabled => Some(
+				onchain_runtime_api(&*self.para_client)
+					.authorities(*oldest.parent_hash())
+					.unwrap_or_default(),
+			),
+			_ => None,
+		};
+		self.connection_helper
+			.update_with_prior::<P>(
+				para_slot.slot,
+				&authorities,
+				prior_authorities.as_deref().unwrap_or(&authorities),
+			)
+			.await;
+		let Classified { tip, handover } = self.split_for_handover(
+			para_slot.slot,
+			&authorities,
+			prior_authorities.as_deref(),
+			resubmittable_headers,
+		);
+		// A handover outranks our claim since the slot has one signer; our tip bundles and a fresh
+		// build wait for a later slot.
+		let role = match handover {
+			Some((author, headers)) => Some((SlotRole::Handover(author), headers)),
+			None => crate::collators::claim_slot_among::<P>(
+				para_slot.slot,
+				para_slot.timestamp,
+				&authorities,
+				&self.keystore,
+			)
+			.await
+			.map(|claim| (SlotRole::Author(claim), tip)),
+		};
+		let Some((role, resubmittable_headers)) = role else {
 			tracing::debug!(
 				target: LOG_TARGET,
 				?unincluded_segment_len_at_execution,
@@ -664,7 +751,7 @@ where
 			max_pov_size,
 			allowed_pov_size,
 			relay_slot,
-			slot_claim,
+			role,
 		})
 	}
 
@@ -920,41 +1007,44 @@ where
 
 				// Time the core build so we can pace after submitting (send early, then sleep).
 				let core_start = Instant::now();
-				// `cx` predates a scheduling-params change, so later cores only resubmit.
-				let maybe_parts = if scheduling_changed {
-					None
-				} else {
-					match build_collation_parts_for_core(BuildCollationParams {
-						pov_parent_header: pov_parent_header.clone(),
-						relay_parent_header: cx.relay_parent(),
-						max_pov_size: cx.max_pov_size,
-						para_id,
-						relay_client: &env.relay_client,
-						code_hash_provider: &code_hash_provider,
-						slot_claim: &cx.slot_claim,
-						collator: &mut collator,
-						allowed_pov_size: cx.allowed_pov_size,
-						core_info: core_info.clone(),
-						core_index: this_core_index,
-						block_time,
-						blocks_per_core,
-						time_for_core,
-						is_last_core_in_parachain_slot: cores.is_last_core() &&
-							slot_time
-								.is_parachain_slot_ending(cx.para_slot_duration.as_duration()),
-						collator_peer_id,
-						relay_parent_data: rp_data,
-						total_number_of_blocks: number_of_blocks,
-						included_hash_at_execution: cx.included_header_at_execution.hash(),
-						relay_slot: cx.relay_slot,
-						para_slot: cx.para_slot.slot,
-						para_client: &*env.para_client,
-					})
-					.await
-					{
-						Ok(maybe_parts) => maybe_parts,
-						Err(()) => return,
-					}
+				// A handover slot builds nothing, and `cx` predates a scheduling-params change: in
+				// either case this core only resubmits.
+				let maybe_parts = match cx.role.claim() {
+					Some(slot_claim) if !scheduling_changed => {
+						match build_collation_parts_for_core(BuildCollationParams {
+							pov_parent_header: pov_parent_header.clone(),
+							relay_parent_header: cx.relay_parent(),
+							max_pov_size: cx.max_pov_size,
+							para_id,
+							relay_client: &env.relay_client,
+							code_hash_provider: &code_hash_provider,
+							slot_claim,
+							collator: &mut collator,
+							allowed_pov_size: cx.allowed_pov_size,
+							core_info: core_info.clone(),
+							core_index: this_core_index,
+							block_time,
+							blocks_per_core,
+							time_for_core,
+							is_last_core_in_parachain_slot: cores.is_last_core() &&
+								slot_time.is_parachain_slot_ending(
+									cx.para_slot_duration.as_duration(),
+								),
+							collator_peer_id,
+							relay_parent_data: rp_data,
+							total_number_of_blocks: number_of_blocks,
+							included_hash_at_execution: cx.included_header_at_execution.hash(),
+							relay_slot: cx.relay_slot,
+							para_slot: cx.para_slot.slot,
+							para_client: &*env.para_client,
+						})
+						.await
+						{
+							Ok(maybe_parts) => maybe_parts,
+							Err(()) => return,
+						}
+					},
+					_ => None,
 				};
 
 				let has_fresh = maybe_parts.is_some();
@@ -1012,7 +1102,7 @@ where
 					cx.relay_parent(),
 					&core_info,
 					collator_peer_id,
-					cx.slot_claim.author_pub(),
+					cx.role.author(),
 					&env.keystore,
 					this_core_index,
 				);

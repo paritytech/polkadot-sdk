@@ -65,34 +65,76 @@ impl BackingGroupConnectionHelper {
 		P: sp_core::Pair + Send + Sync,
 		P::Public: Codec,
 	{
+		self.update_with_prior::<P>(current_slot, authorities, authorities).await
+	}
+
+	/// [`Self::update`], also connecting for slots we own under `prior_authorities`: the set a
+	/// handover signs with, at the oldest unincluded block's parent.
+	pub async fn update_with_prior<P>(
+		&mut self,
+		current_slot: Slot,
+		authorities: &[P::Public],
+		prior_authorities: &[P::Public],
+	) where
+		P: sp_core::Pair + Send + Sync,
+		P::Public: Codec,
+	{
 		if Some(current_slot) <= self.our_slot {
 			// Current slot or next slot is ours.
 			// We already sent pre-connect message, no need to proceed further.
 			return;
 		}
 
+		// Equal sets outside a rotation: look each slot up once.
+		let sets: &[&[P::Public]] = if prior_authorities == authorities {
+			&[authorities]
+		} else {
+			&[authorities, prior_authorities]
+		};
 		let next_slot = current_slot + 1;
-		let next_slot_is_ours =
-			aura_internal::claim_slot::<P>(next_slot, authorities, &self.keystore)
-				.await
-				.is_some();
+		// The last slot that we must stay connected for.
+		let our_slot = if self.owns_slot::<P>(next_slot, sets).await {
+			Some(next_slot)
+		} else if self.owns_slot::<P>(current_slot, sets).await {
+			// A slot of ours whose pre-connect we missed.
+			Some(current_slot)
+		} else {
+			None
+		};
 
-		if next_slot_is_ours {
+		match (self.our_slot, our_slot) {
 			// Only send message if we were not connected. This avoids sending duplicate messages
 			// when running with a single collator.
-			if self.our_slot.is_none() {
-				// Next slot is ours, send connect message.
-				tracing::debug!(target: crate::LOG_TARGET, "Our slot {} is next, connecting to backing groups", next_slot);
+			(None, Some(slot)) => {
+				tracing::debug!(target: crate::LOG_TARGET, "Our slot {} is current or next, connecting to backing groups", slot);
 				self.send_subsystem_message(CollatorProtocolMessage::ConnectToBackingGroups)
 					.await;
-			}
-			self.our_slot = Some(next_slot);
-		} else if self.our_slot.take().is_some() {
-			// Next slot is not ours, send disconnect only if we had a slot before.
-			tracing::debug!(target: crate::LOG_TARGET, "Current slot = {}, disconnecting from backing groups", current_slot);
-			self.send_subsystem_message(CollatorProtocolMessage::DisconnectFromBackingGroups)
-				.await;
+			},
+			(Some(_), None) => {
+				tracing::debug!(target: crate::LOG_TARGET, "Current slot = {}, disconnecting from backing groups", current_slot);
+				self.send_subsystem_message(CollatorProtocolMessage::DisconnectFromBackingGroups)
+					.await;
+			},
+			_ => {},
 		}
+		self.our_slot = our_slot;
+	}
+
+	/// Whether the keystore holds the key of the author of `slot` in any of `sets`.
+	async fn owns_slot<P>(&self, slot: Slot, sets: &[&[P::Public]]) -> bool
+	where
+		P: sp_core::Pair,
+		P::Public: Codec,
+	{
+		for authorities in sets {
+			if aura_internal::claim_slot::<P>(slot, authorities, &self.keystore)
+				.await
+				.is_some()
+			{
+				return true;
+			}
+		}
+		false
 	}
 }
 
@@ -185,7 +227,22 @@ where
 	let mut runtime_api = client.runtime_api();
 	runtime_api.set_call_context(sp_core::traits::CallContext::Onchain { import: false });
 	let authorities = runtime_api.authorities(parent_hash).ok()?;
-	let author_pub = aura_internal::claim_slot::<P>(para_slot, &authorities, keystore).await?;
+	claim_slot_among::<P>(para_slot, timestamp, &authorities, keystore).await
+}
+
+// Checks if we own the slot under an already fetched authority set.
+async fn claim_slot_among<P>(
+	para_slot: Slot,
+	timestamp: Timestamp,
+	authorities: &[P::Public],
+	keystore: &KeystorePtr,
+) -> Option<SlotClaim<P::Public>>
+where
+	P: Pair,
+	P::Public: Codec,
+	P::Signature: Codec,
+{
+	let author_pub = aura_internal::claim_slot::<P>(para_slot, authorities, keystore).await?;
 	Some(SlotClaim::unchecked::<P>(author_pub, para_slot, timestamp))
 }
 
@@ -620,6 +677,59 @@ mod tests {
 		tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
 		// Should not send any message if authorities list is empty
 		assert_eq!(messages_recorder.lock().unwrap().len(), 0);
+	}
+
+	#[tokio::test]
+	async fn preconnect_for_handover_slot_of_outgoing_collator() {
+		let (client, keystore) = set_up_components(1);
+		let genesis_hash = client.chain_info().genesis_hash;
+		let prior = client.runtime_api().authorities(genesis_hash).unwrap();
+		// Alice (index 0) left the set: only the prior set gives her slots.
+		let tip = prior[1..].to_vec();
+		type P = sp_consensus_aura::sr25519::AuthorityPair;
+
+		// Slot 6 is Alice's under the prior set: connect one slot early.
+		let (overseer_handle, messages) = create_overseer_handle();
+		let mut helper = BackingGroupConnectionHelper::new(keystore.clone(), overseer_handle);
+		helper.update_with_prior::<P>(Slot::from(5), &tip, &prior).await;
+		tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
+		assert!(matches!(
+			messages.lock().unwrap()[..],
+			[CollatorProtocolMessage::ConnectToBackingGroups]
+		));
+		assert_eq!(helper.our_slot, Some(Slot::from(6)));
+
+		// After the handover slot, neither set gives her slot 7 or 8: disconnect.
+		messages.lock().unwrap().clear();
+		helper.update_with_prior::<P>(Slot::from(7), &tip, &prior).await;
+		tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
+		assert!(matches!(
+			messages.lock().unwrap()[..],
+			[CollatorProtocolMessage::DisconnectFromBackingGroups]
+		));
+		assert_eq!(helper.our_slot, None);
+
+		// First seen in the handover slot itself: connect for it.
+		let (overseer_handle, messages) = create_overseer_handle();
+		let mut helper = BackingGroupConnectionHelper::new(keystore.clone(), overseer_handle);
+		helper.update_with_prior::<P>(Slot::from(6), &tip, &prior).await;
+		tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
+		assert!(matches!(
+			messages.lock().unwrap()[..],
+			[CollatorProtocolMessage::ConnectToBackingGroups]
+		));
+		assert_eq!(helper.our_slot, Some(Slot::from(6)));
+
+		// Without a rotation, a missed pre-connect still connects in our own slot.
+		let (overseer_handle, messages) = create_overseer_handle();
+		let mut helper = BackingGroupConnectionHelper::new(keystore, overseer_handle);
+		helper.update::<P>(Slot::from(6), &prior).await;
+		tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
+		assert!(matches!(
+			messages.lock().unwrap()[..],
+			[CollatorProtocolMessage::ConnectToBackingGroups]
+		));
+		assert_eq!(helper.our_slot, Some(Slot::from(6)));
 	}
 }
 
