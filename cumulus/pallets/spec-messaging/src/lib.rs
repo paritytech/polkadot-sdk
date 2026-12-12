@@ -1637,8 +1637,7 @@ impl<T: Config> Pallet<T> {
 		let AdmittedRegisterRead { mut state, sent, register, read_pos, end } =
 			Self::admit_register_read(channel_id, &lossy)?;
 		let start = lossy.frontier.root();
-		let previous = state.acknowledged_up_to();
-		xcm_transport::lower_fee_on_ack::<T>(channel_id, previous, register.up_to, sent);
+		xcm_transport::lower_fee_on_ack::<T>(channel_id, &state, register.up_to, sent);
 
 		if register.status == RegisterStatus::Closed {
 			OutChannels::<T>::remove(channel_id);

@@ -461,8 +461,10 @@ mod benchmarks {
 		for j in 0..r {
 			let channel = OutChannelId { recipient: sibling::<T>(j), domain: 0, num: 0 };
 			set_outbound_frontier::<T>(channel.data_stream());
+			// A partial ACK reads and writes the factor, while a full one only clears it.
+			let remaining = u64::from(T::MaxInFlight::get() / 2);
 			let register = Register {
-				up_to: MessagePosition(Pallet::<T>::sent_count(channel.data_stream())),
+				up_to: MessagePosition(Pallet::<T>::sent_count(channel.data_stream()) - remaining),
 				status: RegisterStatus::Closing,
 			};
 			DeliveryFeeFactor::<T>::insert(channel.recipient, raised(j));

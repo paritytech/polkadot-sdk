@@ -38,8 +38,9 @@ doc:
     Place `SpecMsgRouter` before `XcmpQueue`. HRMP keeps priority until marked as closing.
     Delivery fee queries at finalized blocks use the lane's message size limit and remaining credit.
     A send that leaves more than half the window in flight raises the delivery fee factor.
-    Each advancing XCM ACK within the sender's history lowers it by one step when at most
-    half the window remains in flight.
+    An advancing ACK on the open lane lowers it one step when at most half the window remains
+    in flight. The newest lane starts at the base fee and returns to it when fully acknowledged.
+    Earlier lanes' ACKs leave the fee unchanged.
     During cutover, new sends use the open spec-msg channel and fail if it closes. Drain both
     the sender and relay HRMP queues before requesting closure.
 
