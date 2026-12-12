@@ -53,7 +53,8 @@ use bp_asset_hub_westend::CreateForeignAssetDeposit;
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
 use cumulus_pallet_parachain_system::{RelayNumberMonotonicallyIncreases, RelaychainDataProvider};
 use cumulus_primitives_core::{
-	relay_chain::AccountIndex, AggregateMessageOrigin, ParaId, VerifySchedulingSignature,
+	relay_chain::AccountIndex, AggregateMessageOrigin, InboundQueueId, ParaId,
+	VerifySchedulingSignature,
 };
 use frame_support::{
 	construct_runtime, derive_impl,
@@ -236,6 +237,7 @@ impl frame_system::Config for Runtime {
 	type MaxConsumers = frame_support::traits::ConstU32<16>;
 	type MultiBlockMigrator = MultiBlockMigrations;
 	type SingleBlockMigrations = Migrations;
+	type PreInherents = SpecMessaging;
 	type OnNewAccount = pallet_revive::AutoMapper<Runtime>;
 	type OnKilledAccount = pallet_revive::AutoMapper<Runtime>;
 }
@@ -1068,6 +1070,7 @@ impl pallet_proxy::Config for Runtime {
 parameter_types! {
 	pub const ReservedXcmpWeight: Weight = MAXIMUM_BLOCK_WEIGHT.saturating_div(4);
 	pub const ReservedDmpWeight: Weight = MAXIMUM_BLOCK_WEIGHT.saturating_div(4);
+	pub OtherInherentsWeight: Weight = ReservedDmpWeight::get() + ReservedXcmpWeight::get();
 }
 
 impl cumulus_pallet_parachain_system::Config for Runtime {
@@ -1084,7 +1087,7 @@ impl cumulus_pallet_parachain_system::Config for Runtime {
 	type ConsensusHook = ConsensusHook;
 	type RelayParentOffset = ConstU32<RELAY_PARENT_OFFSET>;
 	type SchedulingSignatureVerifier = ();
-	type ConsumptionRecordSource = ();
+	type ConsumptionRecordSource = SpecMessaging;
 }
 
 type ConsensusHook = cumulus_pallet_aura_ext::FixedVelocityConsensusHook<
@@ -1116,7 +1119,11 @@ impl pallet_message_queue::Config for Runtime {
 	type Size = u32;
 	// The XCMP queue pallet is only ever able to handle the `Sibling(ParaId)` origin:
 	type QueueChangeHandler = NarrowOriginToSibling<XcmpQueue>;
-	type QueuePausedQuery = NarrowOriginToSibling<XcmpQueue>;
+	type QueuePausedQuery = (
+		NarrowOriginToSibling<XcmpQueue>,
+		NarrowOriginToSpecMsg<SpecMessaging>,
+		SpecMsgToSender<XcmpQueue>,
+	);
 	type HeapSize = sp_core::ConstU32<{ 103 * 1024 }>;
 	type MaxStale = sp_core::ConstU32<8>;
 	type ServiceWeight = MessageQueueServiceWeight;
@@ -1132,12 +1139,48 @@ parameter_types! {
 	pub const BaseDeliveryFee: u128 = CENTS.saturating_mul(3);
 }
 
-pub type PriceForSiblingParachainDelivery = polkadot_runtime_common::xcm_sender::ExponentialPrice<
-	FeeAssetId,
-	BaseDeliveryFee,
-	TransactionByteFee,
-	XcmpQueue,
->;
+pub type PriceForSiblingParachainDelivery<Queue = XcmpQueue> =
+	polkadot_runtime_common::xcm_sender::ExponentialPrice<
+		FeeAssetId,
+		BaseDeliveryFee,
+		TransactionByteFee,
+		Queue,
+	>;
+
+/// Reuse the HRMP weight for the same message-queue work.
+pub struct SpecMsgEnqueueWeight;
+impl sp_runtime::traits::Convert<u32, Weight> for SpecMsgEnqueueWeight {
+	fn convert(len: u32) -> Weight {
+		use cumulus_pallet_xcmp_queue::weights::WeightInfo;
+		weights::cumulus_pallet_xcmp_queue::WeightInfo::<Runtime>::enqueue_n_bytes_xcmp_message(len)
+	}
+}
+
+impl cumulus_pallet_spec_messaging::Config for Runtime {
+	type SelfParaId = ParachainInfo;
+	type OtherInherentsWeight = OtherInherentsWeight;
+	type MigrationServiceWeight = MbmServiceWeight;
+	type MaxEncodedLeafSize = ConstU32<102400>;
+	type MaxMessagesPerBlock = ConstU32<256>;
+	type MaxInFlight = ConstU32<128>;
+	// Bound the work from hook-driven sends, which can run without a block-room check.
+	type MaxSendsPerBlock = ConstU32<128>;
+	type MaxTouchedStreams = ConstU32<14>;
+	type MaxInboundMessagesPerItem = ConstU32<8>;
+	type MaxQueueFootprint = ConstU32<48>;
+	type QueueFootprint = cumulus_pallet_spec_messaging::QueueFootprintOf<
+		TransformOrigin<MessageQueue, AggregateMessageOrigin, InboundQueueId, QueueToSpecMsg>,
+		SpecMsgChannelQueueWeight<Runtime>,
+	>;
+	type DataHandler = cumulus_pallet_spec_messaging::EnqueueToXcmQueue<
+		TransformOrigin<MessageQueue, AggregateMessageOrigin, InboundQueueId, QueueToSpecMsg>,
+		SpecMsgEnqueueWeight,
+	>;
+	type WeightInfo = weights::cumulus_pallet_spec_messaging::WeightInfo<Runtime>;
+	type OpenChannelOrigin = EnsureRoot<AccountId>;
+	type AcceptChannelOrigin = EnsureRoot<AccountId>;
+	type ChannelManagementOrigin = EnsureRoot<AccountId>;
+}
 
 impl cumulus_pallet_xcmp_queue::Config for Runtime {
 	type RuntimeEvent = RuntimeEvent;
@@ -1827,6 +1870,7 @@ construct_runtime!(
 		MessageQueue: pallet_message_queue = 35,
 		// Snowbridge
 		SnowbridgeSystemFrontend: snowbridge_pallet_system_frontend = 36,
+		SpecMessaging: cumulus_pallet_spec_messaging = 37,
 
 		// Handy utilities.
 		Utility: pallet_utility = 40,
@@ -2149,6 +2193,7 @@ mod benches {
 		[pallet_validator_collators, ValidatorCollators]
 		[pallet_validator_set_announcer, ValidatorSetAnnouncer]
 		[cumulus_pallet_parachain_system, ParachainSystem]
+		[cumulus_pallet_spec_messaging, SpecMessaging]
 		[cumulus_pallet_xcmp_queue, XcmpQueue]
 		[pallet_treasury, Treasury]
 		[pallet_vesting, Vesting]
@@ -2196,6 +2241,34 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(
 	impl cumulus_primitives_core::SchedulingV3EnabledApi<Block> for Runtime {
 		fn scheduling_v3_enabled() -> bool {
 			<Runtime as cumulus_pallet_parachain_system::Config>::SchedulingSignatureVerifier::V3_SCHEDULING_ENABLED
+		}
+	}
+
+	impl cumulus_primitives_spec_messaging_protocol::SpecMsgApi<Block> for Runtime {
+		fn outbound_messages() -> Vec<(cumulus_primitives_spec_messaging::StreamId, Vec<Vec<u8>>)> {
+			SpecMessaging::outbound_messages()
+		}
+
+		fn outbound_frontiers() -> Vec<(
+			cumulus_primitives_spec_messaging::StreamId,
+			cumulus_primitives_spec_messaging::MmrFrontier,
+		)> {
+			SpecMessaging::outbound_frontiers()
+		}
+
+		fn outbound_up_to() -> alloc::collections::BTreeMap<
+			cumulus_primitives_spec_messaging_protocol::OutChannelId,
+			cumulus_primitives_spec_messaging::MessagePosition,
+		> {
+			SpecMessaging::outbound_up_to()
+		}
+
+		fn consumed_streams() -> cumulus_primitives_spec_messaging_protocol::ConsumedStreams {
+			SpecMessaging::consumed_streams()
+		}
+
+		fn consumption_record() -> cumulus_primitives_spec_messaging::ConsumptionRecord {
+			SpecMessaging::consumption_record()
 		}
 	}
 
@@ -3304,6 +3377,25 @@ fn ensure_key_ss58() {
 	let acc =
 		AccountId::from_ss58check("5F4EbSkZz18X36xhbsjvDNs6NuZ82HyYtq5UiJ1h9SBHJXZD").unwrap();
 	assert_eq!(acc, RootMigController::sorted_members()[0]);
+}
+
+#[test]
+fn spec_msg_delivery_fee_covers_a_streams_first_send() {
+	use cumulus_pallet_spec_messaging::{xcm_transport::delivery_weight, Config};
+	use frame_support::{traits::Get, weights::WeightToFee as _};
+
+	sp_io::TestExternalities::default().execute_with(|| {
+		let lane = SpecMessaging::outbound_xcm_lane(2000.into());
+		for len in [0, <Runtime as Config>::MaxEncodedLeafSize::get()] {
+			let weight = delivery_weight::<Runtime>(lane, len);
+			let cost = WeightToFee::weight_to_fee(&weight);
+			let fee = BaseDeliveryFee::get() + Balance::from(len) * TransactionByteFee::get();
+			assert!(
+				fee >= cost,
+				"first send of {len} bytes costs {cost} for {weight:?}, fee {fee}"
+			);
+		}
+	});
 }
 
 #[test]
