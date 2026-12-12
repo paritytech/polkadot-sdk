@@ -1,0 +1,13 @@
+title: "grandpa: ask several random peers ahead of us to help catch up"
+doc:
+- audience: Node Dev
+  description: |-
+    A node that falls behind now sends catch-up requests to up to 3 random peers that are ahead of
+    it, instead of only the peer whose neighbor packet arrived first. While it waits, it asks more
+    peers as they report being ahead, at most 6 per attempt. The first reply that passes the checks
+    is imported. A peer's request slot is freed as soon as its reply is rejected or it disconnects.
+    A reply for a round the node has already reached is dropped without penalizing its sender.
+    A peer that announces ever higher rounds and never replies can no longer keep a node behind.
+crates:
+- name: sc-consensus-grandpa
+  bump: patch

@@ -122,6 +122,8 @@ mod cost {
 	pub(super) const CATCH_UP_REPLY: Rep = Rep::new(-200, "Grandpa: Catch-up reply");
 	pub(super) const HONEST_OUT_OF_SCOPE_CATCH_UP: Rep =
 		Rep::new(-200, "Grandpa: Out-of-scope catch-up");
+	// a catch up to a round we're past is not the sender's fault: we got there meanwhile.
+	pub(super) const STALE_CATCH_UP: Rep = Rep::new(0, "Grandpa: Stale catch-up");
 }
 
 // benefit scalars for reporting peers.
@@ -656,31 +658,34 @@ fn incoming_global<B: BlockT>(
 	};
 
 	let process_catch_up = move |msg: FullCatchUpMessage<B>,
-	                             mut notification: sc_network_gossip::TopicNotification,
+	                             notification: sc_network_gossip::TopicNotification,
 	                             gossip_engine: &Arc<Mutex<GossipEngine<B>>>,
 	                             gossip_validator: &Arc<GossipValidator<B>>,
 	                             voters: &VoterSet<AuthorityId>| {
 		let gossip_validator = gossip_validator.clone();
 		let gossip_engine = gossip_engine.clone();
+		let who = notification.sender?;
 
 		if let Err(cost) = check_catch_up::<B>(&msg.message, voters, msg.set_id, telemetry.clone())
 		{
-			if let Some(who) = notification.sender {
-				gossip_engine.lock().report(who, cost);
-			}
+			gossip_engine.lock().report(who, cost);
+			gossip_validator.note_catch_up_message_failed(&who);
 
 			return None;
 		}
 
-		let cb = move |outcome| {
-			if let voter::CatchUpProcessingOutcome::Bad(_) = outcome {
-				// report peer
-				if let Some(who) = notification.sender.take() {
-					gossip_engine.lock().report(who, cost::INVALID_CATCH_UP);
-				}
-			}
+		if !gossip_validator.note_catch_up_message_checked(&who) {
+			return None;
+		}
 
-			gossip_validator.note_catch_up_message_processed();
+		let cb = move |outcome| match outcome {
+			voter::CatchUpProcessingOutcome::Good(_) | voter::CatchUpProcessingOutcome::Useless => {
+				gossip_validator.note_catch_up_message_processed(&who);
+			},
+			voter::CatchUpProcessingOutcome::Bad(_) => {
+				gossip_engine.lock().report(who, cost::INVALID_CATCH_UP);
+				gossip_validator.note_catch_up_message_failed(&who);
+			},
 		};
 
 		let cb = voter::Callback::Work(Box::new(cb));
