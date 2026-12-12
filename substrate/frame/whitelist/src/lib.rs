@@ -66,7 +66,7 @@ use alloc::{boxed::Box, vec};
 use codec::{DecodeLimit, Encode, FullCodec};
 use frame::{
 	deps::{
-		frame_support::encoded_call::{self, CALL_INDICES_LEN},
+		frame_support::encoded_call,
 		sp_runtime::transaction_validity::{
 			TransactionSource, TransactionValidityError, TransactionValidityWithRefund,
 		},
@@ -295,8 +295,6 @@ pub mod pallet {
 		#[pallet::weight({
 			let (call_weight, call_len) = encoded_call::with_nested_call_encoded(
 				call,
-				CALL_INDICES_LEN,
-				0,
 				|call, encoded| (call.get_dispatch_info().call_weight, encoded.len() as u32),
 			);
 			T::WeightInfo::dispatch_whitelisted_call_with_preimage(call_len)
@@ -306,7 +304,7 @@ pub mod pallet {
 			origin: OriginFor<T>,
 			call: Box<<T as Config>::RuntimeCall>,
 		) -> DispatchResultWithPostInfo {
-			encoded_call::with_nested_call_encoded(call, CALL_INDICES_LEN, 0, |call, encoded| {
+			encoded_call::with_nested_call_encoded(call, |call, encoded| {
 				let call_hash = T::Hashing::hash(encoded).into();
 				let call_len = encoded.len() as u32;
 

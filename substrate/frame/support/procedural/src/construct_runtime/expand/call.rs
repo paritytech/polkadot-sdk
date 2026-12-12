@@ -28,6 +28,8 @@ pub fn expand_outer_dispatch(
 ) -> TokenStream {
 	let mut variant_defs = TokenStream::new();
 	let mut variant_decodes = TokenStream::new();
+	let mut variant_encodes = TokenStream::new();
+	let mut variant_size_hints = TokenStream::new();
 	let mut variant_patterns = Vec::new();
 	let mut variant_usages = Vec::new();
 	let mut query_call_part_macros = Vec::new();
@@ -47,6 +49,17 @@ pub fn expand_outer_dispatch(
 			#attr
 			#[codec(index = #index)]
 			#name( #scrate::dispatch::CallableCallFor<#name, #runtime> ),
+		});
+		variant_encodes.extend(quote! {
+			#attr
+			RuntimeCall::#name(ref call) => {
+				#scrate::__private::codec::Output::push_byte(dest, #index);
+				#scrate::__private::codec::Encode::encode_to(call, dest);
+			},
+		});
+		variant_size_hints.extend(quote! {
+			#attr
+			RuntimeCall::#name(ref call) => #scrate::__private::codec::Encode::size_hint(call),
 		});
 		let decode_error = format!("Could not decode `RuntimeCall::{name}.0`");
 		variant_decodes.extend(quote! {
@@ -76,7 +89,6 @@ pub fn expand_outer_dispatch(
 		/// The aggregated runtime call type.
 		#[derive(
 			Clone, PartialEq, Eq,
-			#scrate::__private::codec::Encode,
 			#scrate::__private::codec::DecodeWithMemTracking,
 			#scrate::__private::scale_info::TypeInfo,
 			#scrate::__private::Debug,
@@ -84,6 +96,29 @@ pub fn expand_outer_dispatch(
 		pub enum RuntimeCall {
 			#variant_defs
 		}
+
+		/// Encodes like the derived implementation and records where the call is encoded while
+		/// a call is encoded with its nested calls recorded, see
+		/// [`encoded_call`](#scrate::encoded_call).
+		impl #scrate::__private::codec::Encode for RuntimeCall {
+			fn size_hint(&self) -> usize {
+				1usize.saturating_add(match *self {
+					#variant_size_hints
+				})
+			}
+
+			#[allow(unused_variables)]
+			fn encode_to<O: #scrate::__private::codec::Output + ?::core::marker::Sized>(
+				&self,
+				dest: &mut O,
+			) {
+				#scrate::encoded_call::record_encoded_call(|| match *self {
+					#variant_encodes
+				})
+			}
+		}
+
+		impl #scrate::__private::codec::EncodeLike for RuntimeCall {}
 
 		/// Decodes like the derived implementation and records where the call is encoded while
 		/// the call of an extrinsic is decoded, see [`encoded_call`](#scrate::encoded_call).

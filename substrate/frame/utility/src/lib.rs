@@ -59,14 +59,14 @@ pub mod weights;
 extern crate alloc;
 
 use alloc::{boxed::Box, vec::Vec};
-use codec::{Compact, CompactLen, Decode, Encode};
+use codec::{Decode, Encode};
 use frame_support::{
 	dispatch::{
 		extract_actual_weight,
 		DispatchClass::{Normal, Operational},
 		GetDispatchInfo, PostDispatchInfo,
 	},
-	encoded_call::{self, CALL_INDICES_LEN},
+	encoded_call,
 	traits::{IsSubType, OriginTrait, UnfilteredDispatchable},
 };
 use sp_core::TypeId;
@@ -212,34 +212,29 @@ pub mod pallet {
 
 			// Track the actual weight of each of the batch calls.
 			let mut weight = Weight::zero();
-			let interrupted = encoded_call::try_for_each_nested_call(
-				calls,
-				Self::calls_prefix_len(calls_len),
-				0,
-				|index, call| {
-					let info = call.get_dispatch_info();
-					// If origin is root, don't apply any dispatch filters; root can call anything.
-					let result = if is_root {
-						call.dispatch_bypass_filter(origin.clone())
-					} else {
-						call.dispatch(origin.clone())
-					};
-					// Add the weight of this call.
-					weight = weight.saturating_add(extract_actual_weight(&result, &info));
-					if let Err(e) = result {
-						Self::deposit_event(Event::BatchInterrupted {
-							index: index as u32,
-							error: e.error,
-						});
-						// Take the weight of this function itself into account.
-						let base_weight = T::WeightInfo::batch(index.saturating_add(1) as u32);
-						// Return the actual used weight + base_weight of this call.
-						return Err(base_weight.saturating_add(weight));
-					}
-					Self::deposit_event(Event::ItemCompleted);
-					Ok(())
-				},
-			);
+			let interrupted = encoded_call::try_for_each_nested_call(calls, |index, call| {
+				let info = call.get_dispatch_info();
+				// If origin is root, don't apply any dispatch filters; root can call anything.
+				let result = if is_root {
+					call.dispatch_bypass_filter(origin.clone())
+				} else {
+					call.dispatch(origin.clone())
+				};
+				// Add the weight of this call.
+				weight = weight.saturating_add(extract_actual_weight(&result, &info));
+				if let Err(e) = result {
+					Self::deposit_event(Event::BatchInterrupted {
+						index: index as u32,
+						error: e.error,
+					});
+					// Take the weight of this function itself into account.
+					let base_weight = T::WeightInfo::batch(index.saturating_add(1) as u32);
+					// Return the actual used weight + base_weight of this call.
+					return Err(base_weight.saturating_add(weight));
+				}
+				Self::deposit_event(Event::ItemCompleted);
+				Ok(())
+			});
 			if let Err(interrupted_weight) = interrupted {
 				return Ok(Some(interrupted_weight).into());
 			}
@@ -265,8 +260,6 @@ pub mod pallet {
 		#[pallet::weight({
 			let dispatch_info = encoded_call::with_nested_call(
 				call,
-				CALL_INDICES_LEN + index.encoded_size(),
-				0,
 				|call| call.get_dispatch_info(),
 			);
 			(
@@ -286,15 +279,10 @@ pub mod pallet {
 			let who = ensure_signed(origin.clone())?;
 			let pseudonym = derivative_account_id(who, index);
 			origin.set_caller_from(frame_system::RawOrigin::Signed(pseudonym));
-			let (info, result) = encoded_call::with_nested_call(
-				call,
-				CALL_INDICES_LEN + index.encoded_size(),
-				0,
-				|call| {
-					let info = call.get_dispatch_info();
-					(info, call.dispatch(origin))
-				},
-			);
+			let (info, result) = encoded_call::with_nested_call(call, |call| {
+				let info = call.get_dispatch_info();
+				(info, call.dispatch(origin))
+			});
 			// Always take into account the base weight of this call.
 			let mut weight = T::WeightInfo::as_derivative()
 				.saturating_add(T::DbWeight::get().reads_writes(1, 1));
@@ -342,39 +330,34 @@ pub mod pallet {
 
 			// Track the actual weight of each of the batch calls.
 			let mut weight = Weight::zero();
-			encoded_call::try_for_each_nested_call(
-				calls,
-				Self::calls_prefix_len(calls_len),
-				0,
-				|index, call| {
-					let info = call.get_dispatch_info();
-					// If origin is root, bypass any dispatch filter; root can call anything.
-					let result = if is_root {
-						call.dispatch_bypass_filter(origin.clone())
-					} else {
-						let mut filtered_origin = origin.clone();
-						// Don't allow users to nest `batch_all` calls.
-						filtered_origin.add_filter(
-							move |c: &<T as frame_system::Config>::RuntimeCall| {
-								let c = <T as Config>::RuntimeCall::from_ref(c);
-								!matches!(c.is_sub_type(), Some(Call::batch_all { .. }))
-							},
-						);
-						call.dispatch(filtered_origin)
-					};
-					// Add the weight of this call.
-					weight = weight.saturating_add(extract_actual_weight(&result, &info));
-					result.map_err(|mut err| {
-						// Take the weight of this function itself into account.
-						let base_weight = T::WeightInfo::batch_all(index.saturating_add(1) as u32);
-						// Return the actual used weight + base_weight of this call.
-						err.post_info = Some(base_weight.saturating_add(weight)).into();
-						err
-					})?;
-					Self::deposit_event(Event::ItemCompleted);
-					Ok::<(), frame_support::dispatch::DispatchErrorWithPostInfo>(())
-				},
-			)?;
+			encoded_call::try_for_each_nested_call(calls, |index, call| {
+				let info = call.get_dispatch_info();
+				// If origin is root, bypass any dispatch filter; root can call anything.
+				let result = if is_root {
+					call.dispatch_bypass_filter(origin.clone())
+				} else {
+					let mut filtered_origin = origin.clone();
+					// Don't allow users to nest `batch_all` calls.
+					filtered_origin.add_filter(
+						move |c: &<T as frame_system::Config>::RuntimeCall| {
+							let c = <T as Config>::RuntimeCall::from_ref(c);
+							!matches!(c.is_sub_type(), Some(Call::batch_all { .. }))
+						},
+					);
+					call.dispatch(filtered_origin)
+				};
+				// Add the weight of this call.
+				weight = weight.saturating_add(extract_actual_weight(&result, &info));
+				result.map_err(|mut err| {
+					// Take the weight of this function itself into account.
+					let base_weight = T::WeightInfo::batch_all(index.saturating_add(1) as u32);
+					// Return the actual used weight + base_weight of this call.
+					err.post_info = Some(base_weight.saturating_add(weight)).into();
+					err
+				})?;
+				Self::deposit_event(Event::ItemCompleted);
+				Ok::<(), frame_support::dispatch::DispatchErrorWithPostInfo>(())
+			})?;
 			Self::deposit_event(Event::BatchCompleted);
 			let base_weight = T::WeightInfo::batch_all(calls_len as u32);
 			Ok(Some(base_weight.saturating_add(weight)).into())
@@ -390,8 +373,6 @@ pub mod pallet {
 		#[pallet::weight({
 			let dispatch_info = encoded_call::with_nested_call(
 				call,
-				CALL_INDICES_LEN + as_origin.encoded_size(),
-				0,
 				|call| call.get_dispatch_info(),
 			);
 			(
@@ -451,28 +432,23 @@ pub mod pallet {
 			let mut weight = Weight::zero();
 			// Track failed dispatch occur.
 			let mut has_error: bool = false;
-			encoded_call::for_each_nested_call(
-				calls,
-				Self::calls_prefix_len(calls_len),
-				0,
-				|_, call| {
-					let info = call.get_dispatch_info();
-					// If origin is root, don't apply any dispatch filters; root can call anything.
-					let result = if is_root {
-						call.dispatch_bypass_filter(origin.clone())
-					} else {
-						call.dispatch(origin.clone())
-					};
-					// Add the weight of this call.
-					weight = weight.saturating_add(extract_actual_weight(&result, &info));
-					if let Err(e) = result {
-						has_error = true;
-						Self::deposit_event(Event::ItemFailed { error: e.error });
-					} else {
-						Self::deposit_event(Event::ItemCompleted);
-					}
-				},
-			);
+			encoded_call::for_each_nested_call(calls, |_, call| {
+				let info = call.get_dispatch_info();
+				// If origin is root, don't apply any dispatch filters; root can call anything.
+				let result = if is_root {
+					call.dispatch_bypass_filter(origin.clone())
+				} else {
+					call.dispatch(origin.clone())
+				};
+				// Add the weight of this call.
+				weight = weight.saturating_add(extract_actual_weight(&result, &info));
+				if let Err(e) = result {
+					has_error = true;
+					Self::deposit_event(Event::ItemFailed { error: e.error });
+				} else {
+					Self::deposit_event(Event::ItemCompleted);
+				}
+			});
 			if has_error {
 				Self::deposit_event(Event::BatchCompletedWithErrors);
 			} else {
@@ -609,8 +585,6 @@ pub mod pallet {
 		#[pallet::weight({
 			let dispatch_info = encoded_call::with_nested_call(
 				call,
-				CALL_INDICES_LEN + as_origin.encoded_size(),
-				0,
 				|call| call.get_dispatch_info(),
 			);
 			(
@@ -645,32 +619,22 @@ pub mod pallet {
 
 			let mut dispatch_weight = Weight::zero();
 			let mut dispatch_class = DispatchClass::Operational;
-			encoded_call::for_each_nested_call(
-				calls,
-				Self::calls_prefix_len(calls.len()),
-				0,
-				|_, call| {
-					let di = call.get_dispatch_info();
-					dispatch_weight = dispatch_weight.saturating_add(di.call_weight);
-					// If not all are `Operational`, we want to use `DispatchClass::Normal`.
-					if di.class == DispatchClass::Normal {
-						dispatch_class = di.class;
-					}
-				},
-			);
+			encoded_call::for_each_nested_call(calls, |_, call| {
+				let di = call.get_dispatch_info();
+				dispatch_weight = dispatch_weight.saturating_add(di.call_weight);
+				// If not all are `Operational`, we want to use `DispatchClass::Normal`.
+				if di.class == DispatchClass::Normal {
+					dispatch_class = di.class;
+				}
+			});
 
 			(dispatch_weight, dispatch_class)
-		}
-
-		/// Length of the encoding of a call wrapping `calls_len` calls up to the first of them.
-		fn calls_prefix_len(calls_len: usize) -> usize {
-			CALL_INDICES_LEN.saturating_add(Compact::<u32>::compact_len(&(calls_len as u32)))
 		}
 
 		/// Runs `f` with `call`, the one with `index` of the two calls of `if_else`, registering
 		/// its encoding for it if known.
 		fn with_if_else_call<C, R>(call: C, index: usize, f: impl FnOnce(C) -> R) -> R {
-			encoded_call::with_nth_nested_call(call, index, 2, CALL_INDICES_LEN, 0, f)
+			encoded_call::with_nth_nested_call(call, index, 2, f)
 		}
 	}
 }

@@ -51,7 +51,7 @@ pub mod weights;
 extern crate alloc;
 use alloc::{boxed::Box, vec, vec::Vec};
 use frame::{
-	deps::frame_support::encoded_call::{self, CALL_INDICES_LEN},
+	deps::frame_support::encoded_call,
 	prelude::*,
 	traits::{Currency, ReservableCurrency},
 };
@@ -308,8 +308,6 @@ pub mod pallet {
 		#[pallet::weight({
 			let (dispatch_info, call_len) = encoded_call::with_nested_call_encoded(
 				call,
-				CALL_INDICES_LEN + other_signatories.encoded_size(),
-				0,
 				|call, encoded| (call.get_dispatch_info(), encoded.len() as u32),
 			);
 			(
@@ -326,7 +324,6 @@ pub mod pallet {
 			call: Box<<T as Config>::RuntimeCall>,
 		) -> DispatchResultWithPostInfo {
 			let who = ensure_signed(origin)?;
-			let call_offset = CALL_INDICES_LEN + other_signatories.encoded_size();
 			let max_sigs = T::MaxSignatories::get() as usize;
 			ensure!(!other_signatories.is_empty(), Error::<T>::TooFewSignatories);
 			let other_signatories_len = other_signatories.len();
@@ -336,7 +333,7 @@ pub mod pallet {
 			let id = Self::multi_account_id(&signatories, 1);
 
 			let (call_len, call_hash, result) =
-				encoded_call::with_nested_call_encoded(call, call_offset, 0, |call, encoded| {
+				encoded_call::with_nested_call_encoded(call, |call, encoded| {
 					let result = call.dispatch(RawOrigin::Signed(id.clone()).into());
 					(encoded.len(), blake2_256(encoded), result)
 				});
@@ -415,15 +412,7 @@ pub mod pallet {
 		#[pallet::call_index(1)]
 		#[pallet::weight({
 			let s = other_signatories.len() as u32;
-			let z = encoded_call::with_nested_call_encoded(
-				call,
-				CALL_INDICES_LEN +
-					threshold.encoded_size() +
-					other_signatories.encoded_size() +
-					maybe_timepoint.encoded_size(),
-				max_weight.encoded_size(),
-				|_, encoded| encoded.len() as u32,
-			);
+			let z = encoded_call::with_nested_call_encoded(call, |_, encoded| encoded.len() as u32);
 
 			T::WeightInfo::as_multi_create(s, z)
 			.max(T::WeightInfo::as_multi_approve(s, z))
@@ -439,27 +428,18 @@ pub mod pallet {
 			max_weight: Weight,
 		) -> DispatchResultWithPostInfo {
 			let who = ensure_signed(origin)?;
-			let call_offset = CALL_INDICES_LEN +
-				threshold.encoded_size() +
-				other_signatories.encoded_size() +
-				maybe_timepoint.encoded_size();
-			encoded_call::with_nested_call_encoded(
-				call,
-				call_offset,
-				max_weight.encoded_size(),
-				|call, encoded| {
-					Self::operate(
-						who,
-						threshold,
-						other_signatories,
-						maybe_timepoint,
-						blake2_256(encoded),
-						encoded.len(),
-						Some(*call),
-						max_weight,
-					)
-				},
-			)
+			encoded_call::with_nested_call_encoded(call, |call, encoded| {
+				Self::operate(
+					who,
+					threshold,
+					other_signatories,
+					maybe_timepoint,
+					blake2_256(encoded),
+					encoded.len(),
+					Some(*call),
+					max_weight,
+				)
+			})
 		}
 
 		/// Register approval for a dispatch to be made from a deterministic composite account if

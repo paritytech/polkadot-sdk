@@ -65,8 +65,7 @@ pub mod example {
 			_origin: OriginFor<T>,
 			call: Box<<T as frame_system::Config>::RuntimeCall>,
 		) -> DispatchResult {
-			use frame_support::encoded_call::{with_nested_call_encoded, CALL_INDICES_LEN};
-			with_nested_call_encoded(call, CALL_INDICES_LEN, 0, |_, encoded| {
+			frame_support::encoded_call::with_nested_call_encoded(call, |_, encoded| {
 				OBSERVED_ENCODINGS.with(|observed| {
 					observed.borrow_mut().push((encoded.as_ptr() as usize, encoded.to_vec()))
 				})
@@ -435,6 +434,39 @@ fn runtime_call_decoding_fails_like_the_derived_one() {
 		.expect("Decodes with some depth limit");
 	assert_eq!(depth, 2);
 	assert_eq!(RuntimeCall::decode_with_depth_limit(depth, &mut &encoded[..]), Ok(nested));
+}
+
+#[test]
+fn runtime_call_encodes_like_the_derived_implementation() {
+	use frame_support::{encoded_call::EncodedCall, traits::PalletInfoAccess};
+
+	let call = call_nesting_observed_calls();
+	let RuntimeCall::Utility(utility_call) = &call else { panic!("A call of this pallet") };
+	let encoded = call.encode();
+
+	// The index of the pallet followed by the call of the pallet.
+	assert_eq!(encoded[0] as usize, Utility::index());
+	assert_eq!(encoded[1..], utility_call.encode()[..]);
+	assert_eq!(call.size_hint(), 1 + utility_call.size_hint());
+	assert_eq!(call.encoded_size(), encoded.len());
+	assert_eq!(RuntimeCall::decode(&mut &encoded[..]), Ok(call.clone()));
+
+	// Encoding records the calls that decoding records.
+	let (_, decoded) = EncodedCall::decode::<RuntimeCall>(&encoded).unwrap();
+	assert_eq!(EncodedCall::encode(&call), decoded);
+}
+
+#[test]
+fn calls_nested_in_an_encoded_call_get_their_encoding_from_it() {
+	new_test_ext().execute_with(|| {
+		let call = call_nesting_observed_calls();
+		let encoded = frame_support::encoded_call::EncodedCall::encode(&call);
+
+		assert_eq!(
+			dispatch_observing_encodings(call, &encoded),
+			(1..=7).map(|id| (id, true)).collect::<Vec<_>>(),
+		);
+	});
 }
 
 fn utility_events() -> Vec<Event> {
