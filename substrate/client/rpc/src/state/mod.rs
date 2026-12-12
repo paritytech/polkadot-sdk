@@ -140,10 +140,13 @@ where
 	) -> Result<Vec<StorageChangeSet<Block::Hash>>, Error>;
 
 	/// Returns proof of storage entries at a specific block's state.
+	///
+	/// Fails if the proof doesn't fit into `max_response_size`.
 	fn read_proof(
 		&self,
 		block: Option<Block::Hash>,
 		keys: Vec<StorageKey>,
+		max_response_size: MaxResponseSize,
 	) -> Result<ReadProof<Block::Hash>, Error>;
 
 	/// Trace storage changes for block
@@ -336,10 +339,13 @@ where
 
 	fn read_proof(
 		&self,
+		ext: &Extensions,
 		keys: Vec<StorageKey>,
 		block: Option<Block::Hash>,
 	) -> Result<ReadProof<Block::Hash>, Error> {
-		self.backend.read_proof(block, keys).map_err(Into::into)
+		self.backend
+			.read_proof(block, keys, MaxResponseSize::from_extensions(ext))
+			.map_err(Into::into)
 	}
 
 	/// Re-execute the given block with the tracing targets given in `targets`
@@ -402,11 +408,14 @@ where
 	Client: Send + Sync + 'static,
 {
 	/// Returns proof of storage for a child key entries at a specific block's state.
+	///
+	/// Fails if the proof doesn't fit into `max_response_size`.
 	fn read_child_proof(
 		&self,
 		block: Option<Block::Hash>,
 		storage_key: PrefixedStorageKey,
 		keys: Vec<StorageKey>,
+		max_response_size: MaxResponseSize,
 	) -> Result<ReadProof<Block::Hash>, Error>;
 
 	/// Returns the keys with prefix from a child storage,
@@ -541,12 +550,13 @@ where
 
 	fn read_child_proof(
 		&self,
+		ext: &Extensions,
 		child_storage_key: PrefixedStorageKey,
 		keys: Vec<StorageKey>,
 		block: Option<Block::Hash>,
 	) -> Result<ReadProof<Block::Hash>, Error> {
 		self.backend
-			.read_child_proof(block, child_storage_key, keys)
+			.read_child_proof(block, child_storage_key, keys, MaxResponseSize::from_extensions(ext))
 			.map_err(Into::into)
 	}
 }
