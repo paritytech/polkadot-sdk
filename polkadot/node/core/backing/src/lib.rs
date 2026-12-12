@@ -811,7 +811,20 @@ async fn validate_and_make_available(
 		let code = rx.await.map_err(Error::RuntimeApiUnavailable)?;
 		match code {
 			Err(e) => return Err(Error::FetchValidationCode(validation_code_hash, e)),
-			Ok(None) => return Err(Error::NoValidationCode(validation_code_hash)),
+			// Honest collators only reference current or retained code, so unknown code is the
+			// collator's fault: report it invalid, which also frees its claim-queue slot.
+			Ok(None) => {
+				gum::debug!(
+					target: LOG_TARGET,
+					candidate_hash = ?candidate.hash(),
+					?validation_code_hash,
+					"Validation code not found",
+				);
+				return tx_command
+					.send((scheduling_parent, make_command(Err(candidate))))
+					.await
+					.map_err(Into::into);
+			},
 			Ok(Some(c)) => c,
 		}
 	};
