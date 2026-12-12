@@ -1948,8 +1948,12 @@ async fn maybe_validate_and_import<Context>(
 			return Ok(());
 		}
 
+		// A running job keeps its fallback state, further backers are only queued.
+		let job_running = sp_state.awaiting_validation.contains(&candidate_hash) &&
+			sp_state.fallbacks.contains_key(&candidate_hash);
+
 		let attesting = match statement.payload() {
-			StatementWithPVD::Seconded(receipt, _) => {
+			StatementWithPVD::Seconded(receipt, _) if !job_running => {
 				let attesting = AttestingData {
 					candidate: sp_state
 						.table
@@ -1963,14 +1967,14 @@ async fn maybe_validate_and_import<Context>(
 				sp_state.fallbacks.insert(summary.candidate, attesting.clone());
 				attesting
 			},
-			StatementWithPVD::Valid(candidate_hash) => {
-				if let Some(attesting) = sp_state.fallbacks.get_mut(candidate_hash) {
+			StatementWithPVD::Seconded(..) | StatementWithPVD::Valid(_) => {
+				if let Some(attesting) = sp_state.fallbacks.get_mut(&candidate_hash) {
 					let our_index = sp_state.table_context.validator.as_ref().map(|v| v.index());
 					if our_index == Some(statement.validator_index()) {
 						return Ok(());
 					}
 
-					if sp_state.awaiting_validation.contains(candidate_hash) {
+					if sp_state.awaiting_validation.contains(&candidate_hash) {
 						// Job already running:
 						attesting.backing.push(statement.validator_index());
 						return Ok(());
