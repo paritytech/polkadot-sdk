@@ -18,9 +18,8 @@
 //! The receiver's pool, per source: channel payloads by position, `Ack` head reads, bindings (lift
 //! material from a leaf count to a root). All of it verified, and all of it fetchable again.
 
-use cumulus_primitives_spec_messaging::{
-	MmrExtensionProof, MmrFrontier, StreamId, StreamProof, StreamsRoot,
-};
+use cumulus_primitives_spec_messaging::{MmrExtensionProof, MmrFrontier, StreamId, StreamsRoot};
+use cumulus_primitives_spec_messaging_protocol::HeadResponse;
 pub use cumulus_primitives_spec_messaging_protocol::Lift as Binding;
 use polkadot_core_primitives::Hash;
 use std::{
@@ -169,7 +168,9 @@ impl SourcePool {
 
 	/// Store a head read, with its binding (the head is the stream's entry under its root, so the
 	/// extension is the identity at its end count) and its context's root.
-	pub fn insert_head(&mut self, stream: StreamId, head: HeadRead, tree_proof: StreamProof) {
+	pub fn insert_head(&mut self, stream: StreamId, under: StreamsRoot, response: HeadResponse) {
+		let head =
+			HeadRead { under, frontier: response.frontier, payload: response.payload.into_inner() };
 		let count = head.end_count();
 		self.insert_binding(
 			stream,
@@ -180,7 +181,7 @@ impl SourcePool {
 					leaf_count: count,
 					connecting_nodes: Default::default(),
 				},
-				tree_proof,
+				tree_proof: response.tree_proof,
 			},
 		);
 		self.heads.insert(stream, head);
