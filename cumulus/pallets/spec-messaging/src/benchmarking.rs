@@ -627,35 +627,5 @@ mod benchmarks {
 		assert!(Pallet::<T>::current_streams_root().is_none());
 	}
 
-	#[benchmark(pov_mode = Measured)]
-	fn clean_offboarded_peer(n: Linear<0, MAX_CLEANUP_CHANNELS>) {
-		let peer = sibling::<T>(0);
-		HrmpClosing::<T>::insert(peer, ());
-		DeliveryFeeFactor::<T>::insert(peer, sp_runtime::FixedU128::from_u32(2));
-		let mut channels = BoundedVec::default();
-		for domain in 1..=n as u8 {
-			let channel = InChannelId { sender: peer, domain, num: 0 };
-			open_inbound::<T>(channel);
-			open_outbound::<T>(OutChannelId { recipient: peer, domain, num: 0 });
-			channels.try_push((domain, 0)).expect("benchmark range fits; qed");
-		}
-
-		#[extrinsic_call]
-		_(RawOrigin::Root, peer, channels);
-
-		assert!(!HrmpClosing::<T>::contains_key(peer));
-		assert!(!DeliveryFeeFactor::<T>::contains_key(peer));
-
-		for domain in 1..=n as u8 {
-			let channel = InChannelId { sender: peer, domain, num: 0 };
-			assert!(!InChannels::<T>::contains_key(channel.queue(), channel.num.to_be_bytes()));
-			assert!(!OutChannels::<T>::contains_key(OutChannelId {
-				recipient: peer,
-				domain,
-				num: 0
-			}));
-		}
-	}
-
 	impl_benchmark_test_suite!(Pallet, crate::mock::new_test_ext(), crate::mock::Test);
 }

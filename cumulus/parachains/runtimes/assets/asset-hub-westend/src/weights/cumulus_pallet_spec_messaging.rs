@@ -544,25 +544,4 @@ impl<T: frame_system::Config> cumulus_pallet_spec_messaging::WeightInfo for Weig
 			.saturating_add(T::DbWeight::get().reads(4))
 			.saturating_add(T::DbWeight::get().writes(1))
 	}
-	/// Storage: `SpecMessaging::InChannels` (r:0 w:32)
-	/// Proof: `SpecMessaging::InChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutChannels` (r:0 w:32)
-	/// Proof: `SpecMessaging::OutChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::HrmpClosing` (r:0 w:1)
-	/// Proof: `SpecMessaging::HrmpClosing` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::DeliveryFeeFactor` (r:0 w:1)
-	/// Proof: `SpecMessaging::DeliveryFeeFactor` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// The range of component `n` is `[0, 32]`.
-	fn clean_offboarded_peer(n: u32, ) -> Weight {
-		// Proof Size summary in bytes:
-		//  Measured:  `0`
-		//  Estimated: `0`
-		// Minimum execution time: 6_520_000 picoseconds.
-		Weight::from_parts(7_106_058, 0)
-			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 1_744
-			.saturating_add(Weight::from_parts(2_760_997, 0).saturating_mul(n.into()))
-			.saturating_add(T::DbWeight::get().writes(2))
-			.saturating_add(T::DbWeight::get().writes((2_u64).saturating_mul(n.into())))
-	}
 }

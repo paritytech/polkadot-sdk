@@ -64,8 +64,6 @@ use sp_runtime::{generic::DigestItem, SaturatedConversion};
 pub use channel::{AppliedRegister, InChannelState, InboundStatus, OutChannelState};
 pub use pallet::*;
 
-pub const MAX_CLEANUP_CHANNELS: u32 = 32;
-
 const LOG_TARGET: &str = "runtime::spec-msg";
 
 #[cfg(feature = "runtime-benchmarks")]
@@ -246,10 +244,10 @@ pub mod pallet {
 	pub type OutChannels<T: Config> =
 		StorageMap<_, Twox64Concat, OutChannelId, OutChannelState, OptionQuery>;
 
-	/// Highest outbound lane number allocated per peer and domain, retained after cleanup.
+	/// Highest outbound lane number allocated per peer and domain, retained after lane retirement.
 	#[pallet::storage]
 	pub type LastOutboundLane<T: Config> = StorageMap<_, Twox64Concat, (ParaId, u8), u16>;
-	/// Highest inbound lane number allocated per peer and domain, retained after cleanup.
+	/// Highest inbound lane number allocated per peer and domain, retained after lane retirement.
 	#[pallet::storage]
 	pub type LastInboundLane<T: Config> = StorageMap<_, Twox64Concat, (ParaId, u8), u16>;
 
@@ -324,11 +322,6 @@ pub mod pallet {
 		RegisterPublished { channel: InChannelId, up_to: MessagePosition, status: RegisterStatus },
 		/// A message was consumed in order.
 		MessageConsumed { source: ParaId, stream: StreamId, position: MessagePosition },
-		/// Governance cleared the listed lanes of an offboarded peer.
-		PeerChannelsRemoved {
-			peer: ParaId,
-			channels: BoundedVec<(u8, u16), ConstU32<MAX_CLEANUP_CHANNELS>>,
-		},
 		/// The receiver abandoned the lane's unconsumed tail.
 		InboundChannelForceClosed { channel: InChannelId },
 		/// The receiver raised an open inbound lane's `max_message_size`.
@@ -701,28 +694,6 @@ pub mod pallet {
 			)?;
 			PendingRegisterPublishes::<T>::mutate(|set| set.insert(channel));
 			Self::deposit_event(Event::InboundChannelForceClosed { channel });
-			Ok(())
-		}
-
-		/// Remove the listed channels and the peer's XCM routing state after governance confirms
-		/// the peer has offboarded. Paused queues stay paused until governance calls
-		/// [`Self::resume_inbound_channel`], even after the last lane is removed.
-		#[pallet::call_index(9)]
-		#[pallet::weight(T::WeightInfo::clean_offboarded_peer(channels.len() as u32))]
-		pub fn clean_offboarded_peer(
-			origin: OriginFor<T>,
-			peer: ParaId,
-			channels: BoundedVec<(u8, u16), ConstU32<MAX_CLEANUP_CHANNELS>>,
-		) -> DispatchResult {
-			frame_system::ensure_root(origin)?;
-			for &(domain, num) in channels.iter() {
-				let inbound = InChannelId { sender: peer, domain, num };
-				InChannels::<T>::remove(inbound.queue(), inbound.num.to_be_bytes());
-				OutChannels::<T>::remove(OutChannelId { recipient: peer, domain, num });
-			}
-			HrmpClosing::<T>::remove(peer);
-			DeliveryFeeFactor::<T>::remove(peer);
-			Self::deposit_event(Event::PeerChannelsRemoved { peer, channels });
 			Ok(())
 		}
 
