@@ -916,13 +916,14 @@ impl<'a, E: Ext> PreparedCall<'a, E> {
 	/// the byte read from there. The memory the contract sees is therefore what it is without
 	/// this step: the read-write data the code comes with, and zero everywhere else.
 	///
+	/// The far end is the highest address of the read-write data, which grows upwards, and the
+	/// lowest address of the stack, which grows downwards.
+	///
 	/// The caller of the frame is charged for this step when the frame is created, see
 	/// [`crate::exec::Executable::charge_frame_memory`].
 	fn allocate_memory(&mut self) -> Result<(), DispatchError> {
 		let memory_map = self.module.memory_map();
 		let (rw_data, stack) = (memory_map.rw_data_range(), memory_map.stack_range());
-		// The read-write data grows upwards from its lowest address, the stack downwards from
-		// its highest.
 		let far_ends = [
 			(!rw_data.is_empty()).then(|| rw_data.end.saturating_sub(1)),
 			(!stack.is_empty()).then_some(stack.start),

@@ -1262,13 +1262,14 @@ mod benchmarks {
 	/// memory in between than the caches hold. A loop of calls to one contract gets its buffer
 	/// from the caches and is faster. The first use of memory within a runtime call, which the
 	/// operating system has to provide first, is not measured: it happens once per runtime call
-	/// for a piece of memory, however many frames use that piece afterwards.
+	/// for a piece of memory, however many frames use that piece afterwards. A buffer of the
+	/// size is written and freed first, because the allocator hands out the memory that was
+	/// freed last for a size.
 	#[benchmark(pov_mode = Ignored)]
 	fn pvm_memory_rw_data_per_page(n: Linear<0, { VmBinaryModule::MAX_RW_DATA_PAGES }>) {
 		let mut setup = CallSetup::<T>::new(VmBinaryModule::with_memory(n, 0, 0));
 		let (mut ext, module) = setup.ext();
 
-		// The allocator hands out the memory that was freed last for a size.
 		drop(vec![1u8; (n * limits::PAGE_SIZE) as usize]);
 		evict_all_caches();
 		let prepared;

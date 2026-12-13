@@ -458,7 +458,8 @@ impl VmBinaryModule {
 	/// No byte of the initial contents is zero, so they differ from memory that was zeroed.
 	/// They start at an odd offset in the code, see [`Self::rw_data_offset`]. The interpreter
 	/// copies them into a buffer that starts at a multiple of the word size, and a copy between
-	/// two addresses that differ in their alignment is the slower one.
+	/// two addresses that differ in their alignment is the slower one. Read-only data, which
+	/// comes before the read-write data in the code, moves them to that offset.
 	pub fn with_memory(rw_data_pages: u32, stack_pages: u32, rw_data_init_pages: u32) -> Self {
 		use polkavm_common::{
 			program::{Instruction, InstructionSetKind, Reg},
@@ -467,7 +468,6 @@ impl VmBinaryModule {
 
 		let rw_data_init_size = rw_data_init_pages * limits::PAGE_SIZE;
 		let ret = Instruction::jump_indirect(Reg::RA.into(), 0);
-		// Read-only data comes before the read-write data in the code and moves it.
 		(0..limits::PAGE_SIZE)
 			.map(|ro_data_size| {
 				let mut builder = ProgramBlobBuilder::new(InstructionSetKind::ReviveV1);

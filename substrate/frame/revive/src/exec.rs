@@ -1421,7 +1421,6 @@ where
 			},
 		};
 
-		// The caller pays for the memory that is allocated when the frame starts.
 		if let Some(executable) = executable.as_executable() {
 			executable.charge_frame_memory(meter)?;
 		}
