@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["EMPTY_BYTES","RECURSION_LIMIT"],"fn":["decode","decode_params","decode_sequence","encode","encode_params","encode_sequence"],"mod":["token"],"struct":["Decoder","Encoder"],"trait":["Token","TokenSeq"]};
+window.SIDEBAR_ITEMS = {"constant":["EMPTY_BYTES","RECURSION_LIMIT"],"fn":["decode","decode_params","decode_params_with_config","decode_sequence","decode_sequence_with_config","decode_with_config","encode","encode_params","encode_sequence"],"mod":["token"],"struct":["AbiDecoderConfig","Decoder","Encoder"],"trait":["Token","TokenSeq"]};

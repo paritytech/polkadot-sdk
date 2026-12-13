@@ -170,7 +170,6 @@ features, high performance, and excellent docs.</p>
 </ul>
 <h3 id="supported-rust-versions-msrv"><a class="doc-anchor" href="#supported-rust-versions-msrv">§</a>Supported Rust Versions (MSRV)</h3><!--
 When updating this, also update:
-- clippy.toml
 - Cargo.toml
 - .github/workflows/ci.yml
 -->
@@ -194,7 +193,7 @@ feature is enabled, compilation for the <code>getrandom</code> crate will fail. 
 expected: see <a href="https://docs.rs/getrandom/#webassembly-support">their documentation</a> for more details.</p>
 <p>To fix this, either disable the <code>"getrandom"</code> feature on <code>alloy-core</code> or add
 <code>getrandom</code> to your dependencies with the <code>"wasm_js"</code> feature enabled:</p>
-<div class="example-wrap"><pre class="language-toml"><code>getrandom = { version = &quot;0.3&quot;, features = [&quot;wasm_js&quot;] }</code></pre></div>
+<div class="example-wrap"><pre class="language-toml"><code>getrandom = { version = &quot;0.4&quot;, features = [&quot;wasm_js&quot;] }</code></pre></div>
 <p>There is currently no plan to provide an official JS/TS-accessible library
 interface, as we believe <a href="https://viem.sh">viem</a> or <a href="https://docs.ethers.io/v6/">ethers.js</a> serve that need very well.</p>
 <h3 id="note-on-no_std"><a class="doc-anchor" href="#note-on-no_std">§</a>Note on <code>no_std</code></h3>
