@@ -1625,7 +1625,7 @@ fn scheduler_does_not_delete_permanently_overweight_call() {
 fn scheduler_handles_periodic_failure() {
 	new_test_ext().execute_with(|| {
 		let max_weight: Weight = <Test as Config>::MaximumWeight::get();
-		let max_per_block = <Test as Config>::MaxScheduledPerBlock::get();
+		let max_per_block: u32 = <Test as Config>::MaxScheduledPerBlock::get();
 
 		let call = RuntimeCall::Logger(LoggerCall::log { i: 42, weight: (max_weight / 3) * 2 });
 		let bound = Preimage::bound(call).unwrap();

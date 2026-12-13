@@ -101,12 +101,9 @@ fn constructor_burns_received_value(fixture_type: FixtureType) {
 			.build_and_unwrap_contract();
 
 		assert_eq!(Pallet::<Test>::evm_balance(&addr), evm_value(5, 0) - evm_value(2, 3));
-		// Two units and the unit converted into dust, less the existential deposit minted for the
-		// new contract.
-		assert_eq!(
-			issuance - Balances::total_issuance(),
-			3 - <Test as Config>::Currency::minimum_balance()
-		);
+		// Two units and the unit converted into dust. The existential deposit of the new contract
+		// comes from the origin, which leaves the issuance as it is.
+		assert_eq!(issuance - Balances::total_issuance(), 3);
 	});
 }
 
@@ -261,6 +258,10 @@ fn encumbered_balance_is_not_burned(fixture_type: FixtureType, encumbrance: Encu
 fn sending_value_reverts(fixture_type: FixtureType) {
 	ExtBuilder::default().build().execute_with(|| {
 		let addr = deploy(fixture_type, 1_000, 7);
+		let precompile_account =
+			<Test as Config>::AddressMapper::to_account_id(&H160(SYSTEM_PRECOMPILE_ADDR));
+		let precompile_balance = Balances::total_balance(&precompile_account);
+		let alice_balance = Balances::total_balance(&ALICE);
 
 		let (success, output) = try_call(
 			addr,
@@ -275,6 +276,12 @@ fn sending_value_reverts(fixture_type: FixtureType) {
 		// The value is back with the contract.
 		assert_eq!(Pallet::<Test>::evm_balance(&addr), evm_value(1_000, 7));
 		assert_eq!(Pallet::<Test>::evm_balance(&H160(SYSTEM_PRECOMPILE_ADDR)), U256::zero());
+		assert_eq!(
+			Balances::total_balance(&precompile_account),
+			precompile_balance,
+			"the pre-compile's account gets no ED",
+		);
+		assert_eq!(Balances::total_balance(&ALICE), alice_balance, "the origin pays no ED");
 	});
 }
 

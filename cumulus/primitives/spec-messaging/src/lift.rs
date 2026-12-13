@@ -24,9 +24,8 @@
 //! can match.
 //!
 //! The invariant [`build_requires`] enforces, per stream and candidate: the recorded intervals form
-//! a proven forward chain (each block continues where the previous ended, or a PoV proof shows the
-//! gap is a forward extension, see [`stitch`]), and one lift binds the chain's endpoint to a
-//! committed root, which binds everything consumed.
+//! a contiguous chain ([`stitch`]), and one lift binds the chain's endpoint to a committed root,
+//! which binds everything consumed.
 //!
 //! The record is STF output and trusted; the lifts are PoV data and verified here.
 
@@ -47,16 +46,14 @@ use crate::{
 /// Per stream and block: consumption entered the block at `start` and left it at `end`.
 ///
 /// The candidate's lift binds only the last state to a committed root; the intervals extend that
-/// guarantee back over the bundle. Each block must start where the previous ended, or prove the
-/// jump moved forward ([`stitch`]).
+/// guarantee back over the bundle ([`stitch`]).
 ///
 /// - Channels: `start` is the frontier root before the block's incoming messages, `end` the
-/// frontier after. `start == previous end` holds by construction, so the chain check is free.
-/// - Register and event reads: `start` is the root of the frontier before the read's payloads, and
-/// `end` is the frontier after appending them. Contexts can skip leaves between blocks, so a skip
-/// is a gap and must be proven forward.
+/// frontier after.
+/// - Register reads: `start` is the root of the frontier before the read's payloads, and
+/// `end` is the frontier after appending them.
 ///
-/// `end` is a full frontier because the next gap check, or the lift, extends from it.
+/// `end` is a full frontier because the lift extends from it.
 #[derive(
 	Clone, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, PartialEq, Eq, Debug, TypeInfo,
 )]
@@ -159,7 +156,8 @@ pub enum LiftError {
 	UnsortedRecord,
 	/// A gap needed a forward-extension proof but `advances` was exhausted.
 	MissingAdvance,
-	/// `advances` carried more proofs than there were gaps.
+	/// `advances` carried more proofs than there were gaps, or any proof for
+	/// [`build_requires_entry`].
 	StrayAdvance,
 	/// A gap's proof did not forward-extend the previous endpoint to the next start.
 	BrokenChain,
@@ -213,7 +211,8 @@ pub fn stitch(
 /// Lift one source's streams to a single committed `StreamsRoot`: stitch each stream's intervals
 /// into an endpoint, extend it to the stream's current root, walk the tree to the `StreamsRoot`,
 /// and require all of the source's streams to reach the same root. `streams` iterates in `StreamId`
-/// order; `lifts` matches it by position.
+/// order; `lifts` matches it by position. Each stream's intervals must be contiguous and its
+/// `advances` empty.
 pub fn build_requires_entry(
 	streams: &SourceStreams,
 	lifts: &[RequiresLift],
@@ -223,7 +222,10 @@ pub fn build_requires_entry(
 	}
 	let mut entry: Option<StreamsRoot> = None;
 	for ((stream, intervals), lift) in streams.iter().zip(lifts) {
-		let endpoint = stitch(intervals, &lift.advances)?;
+		if !lift.advances.is_empty() {
+			return Err(LiftError::StrayAdvance);
+		}
+		let endpoint = stitch(intervals, &[])?;
 		// The endpoint is contained in the stream's current root, computed rather than declared,
 		let current =
 			lift.extension.calculate_root(&endpoint).map_err(|_| LiftError::BadExtension)?;
@@ -559,14 +561,13 @@ mod tests {
 	}
 
 	#[test]
-	fn build_requires_entry_stitches_a_bundle_gap() {
-		// A bundle whose second block jumped @2 → @4: an advance bridges the gap, then the
-		// extension reaches the committed @5.
+	fn build_requires_entry_rejects_a_bridged_bundle_gap() {
+		// A bundle whose second block jumped @2 → @4: an advance proof that bridges the gap is
+		// still refused.
 		let all = leaves(5);
 		let stream = ch(2000);
 		let committed = root_at(&all, 5);
 		let entries = BTreeMap::from([(stream, committed.0)]);
-		let expected = streams_root(&entries).unwrap();
 		let (_r, tree_proof) = gen_stream_proof(&entries, stream).unwrap();
 
 		let intervals = vec![
@@ -580,7 +581,7 @@ mod tests {
 			tree_proof,
 		};
 		let streams = SourceStreams::from([(stream, intervals)]);
-		assert_eq!(build_requires_entry(&streams, &[lift]).unwrap(), expected);
+		assert_eq!(build_requires_entry(&streams, &[lift]), Err(LiftError::StrayAdvance));
 	}
 
 	#[test]
@@ -660,8 +661,7 @@ mod tests {
 	}
 
 	#[test]
-	fn build_requires_entry_flags_missing_and_stray_advances() {
-		// stitch's advance-count errors, reached through the entry path rather than in isolation.
+	fn build_requires_entry_rejects_gaps_and_any_advance() {
 		let all = leaves(5);
 		let stream = ch(2000);
 		let (_r, tree_proof) =
@@ -675,14 +675,14 @@ mod tests {
 			build_requires_entry(&SourceStreams::from([(stream, intervals)]), &[lift])
 		};
 
-		// Gap @2 → @4 with no advance to bridge it.
+		// Gap @2 → @4.
 		let gapped = vec![
 			Interval { start: MmrRoot(H256::zero()), end: frontier_at(&all, 2) },
 			Interval { start: root_at(&all, 4), end: frontier_at(&all, 5) },
 		];
 		assert_eq!(mk(gapped, Vec::new()), Err(LiftError::MissingAdvance));
 
-		// Continuous @2 → @2 but an advance supplied anyway.
+		// Contiguous @2 → @2 with an advance supplied anyway.
 		let continuous = vec![
 			Interval { start: MmrRoot(H256::zero()), end: frontier_at(&all, 2) },
 			Interval { start: root_at(&all, 2), end: frontier_at(&all, 5) },

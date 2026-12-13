@@ -9,6 +9,8 @@ contract Burn {
 		ISystem(SYSTEM_ADDR).burn(amount);
 	}
 
+	receive() external payable {}
+
 	function burn(uint256 amount) external {
 		ISystem(SYSTEM_ADDR).burn(amount);
 	}
