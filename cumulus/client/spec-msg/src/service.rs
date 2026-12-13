@@ -263,7 +263,8 @@ pub(crate) async fn drive<H, T, S>(
 	S: Chains + ?Sized,
 {
 	let (mut heads, mut imports, mut finality) = (heads.fuse(), imports.fuse(), finality.fuse());
-	let mut slots = RoundSlots::default();
+	let mut newest = None;
+	let mut running = HashSet::new();
 	let mut rounds = FuturesUnordered::new();
 	// Closed channels can still have sealed blocks whose dependencies need recovery.
 	let watched = || {
@@ -279,15 +280,15 @@ pub(crate) async fn drive<H, T, S>(
 			Ok(None) => receiver.forget(&source),
 			Err(()) => {},
 		}
-		source
+		(source, head)
 	};
 	loop {
 		select! {
 			head = heads.next() => {
 				let Some(head) = head else { return };
-				let mut view = watched();
-				for source in slots.on_head(head, view.sources.keys().copied()) {
-					if let Some(wants) = view.sources.remove(&source) {
+				newest = Some(head);
+				for (source, wants) in watched().sources {
+					if running.insert(source) {
 						rounds.push(round(source, head, wants));
 					}
 				}
@@ -300,51 +301,15 @@ pub(crate) async fn drive<H, T, S>(
 				let Some((number, view)) = finalized else { return };
 				receiver.on_finalized(number, &view);
 			},
-			source = rounds.select_next_some() => {
-				let Some(head) = slots.on_done(source) else { continue };
+			(source, ran_on) = rounds.select_next_some() => {
+				running.remove(&source);
+				let Some(head) = newest.filter(|head| *head != ran_on) else { continue };
 				if let Some(wants) = watched().sources.remove(&source) {
-					slots.start(source, head);
+					running.insert(source);
 					rounds.push(round(source, head, wants));
 				}
 			},
 		}
-	}
-}
-
-/// Which sources get a round: one at a time per source, on the newest relay block.
-#[derive(Default)]
-struct RoundSlots {
-	/// The newest relay block.
-	newest: Option<PHash>,
-	/// The sources with a round running, with the relay block it runs on.
-	running: BTreeMap<ParaId, PHash>,
-}
-
-impl RoundSlots {
-	/// Relay block `head` is the newest. Of `sources`, those to start a round for on it: the
-	/// others have one running.
-	fn on_head(&mut self, head: PHash, sources: impl IntoIterator<Item = ParaId>) -> Vec<ParaId> {
-		self.newest = Some(head);
-		let mut started = Vec::new();
-		for source in sources {
-			if !self.running.contains_key(&source) {
-				self.running.insert(source, head);
-				started.push(source);
-			}
-		}
-		started
-	}
-
-	/// `source`'s round ended. The newest relay block, if newer than the one the round ran on:
-	/// `source` needs another round, on it.
-	fn on_done(&mut self, source: ParaId) -> Option<PHash> {
-		let ran_on = self.running.remove(&source)?;
-		self.newest.filter(|newest| *newest != ran_on)
-	}
-
-	/// A round of `source` runs on `head`.
-	fn start(&mut self, source: ParaId, head: PHash) {
-		self.running.insert(source, head);
 	}
 }
 
