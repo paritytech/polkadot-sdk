@@ -1,0 +1,8 @@
+title: 'pallet-revive: charge caller for PVM callee frame memory'
+doc:
+- audience:
+  - Runtime Dev
+  - Runtime User
+  description: 'Follow up to #12673: Always charge the caller the cold price for setting
+    up the memory the callee frame declares.'
+crates: []
