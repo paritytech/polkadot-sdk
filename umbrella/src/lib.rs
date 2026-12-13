@@ -64,6 +64,14 @@ pub use bridge_hub_common;
 #[cfg(feature = "bridge-runtime-common")]
 pub use bridge_runtime_common;
 
+/// Common utilities for pallets and/or runtime.
+#[cfg(feature = "bulletin-pallets-common")]
+pub use bulletin_pallets_common;
+
+/// Primitives for transaction storage pallet.
+#[cfg(feature = "bulletin-transaction-storage-primitives")]
+pub use bulletin_transaction_storage_primitives;
+
 /// AURA authorization types, signing payloads, and collator proofs for JAM parachains.
 #[cfg(feature = "cumulus-aura-authorizer-utils")]
 pub use cumulus_aura_authorizer_utils;
@@ -418,6 +426,22 @@ pub use pallet_bridge_relayers;
 /// Brokerage tool for managing Polkadot Core scheduling.
 #[cfg(feature = "pallet-broker")]
 pub use pallet_broker;
+
+/// Data renewal pallet for the Bulletin chain (manual + auto renewal).
+#[cfg(feature = "pallet-bulletin-data-renewal")]
+pub use pallet_bulletin_data_renewal;
+
+/// Pallet for promoting HOP pool data to permanent chain storage.
+#[cfg(feature = "pallet-bulletin-hop-promotion")]
+pub use pallet_bulletin_hop_promotion;
+
+/// Storage chain pallet.
+#[cfg(feature = "pallet-bulletin-transaction-storage")]
+pub use pallet_bulletin_transaction_storage;
+
+/// Runtime API for the Bulletin Chain transaction-storage pallet.
+#[cfg(feature = "pallet-bulletin-transaction-storage-runtime-api")]
+pub use pallet_bulletin_transaction_storage_runtime_api;
 
 /// FRAME pallet to manage child bounties.
 #[cfg(feature = "pallet-child-bounties")]

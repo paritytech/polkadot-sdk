@@ -67,7 +67,7 @@ parameter_types! {
 		system_version: 1,
 	};
 	pub RuntimeBlockWeights: BlockWeights =
-		BlockWeights::simple_max(Weight::from_parts(1024, 6 * 1024 * 1024));
+		BlockWeights::simple_max(Weight::from_parts(u64::MAX, 6 * 1024 * 1024));
 	pub const ParachainId: ParaId = ParaId::new(200);
 	pub const ReservedXcmpWeight: Weight = Weight::zero();
 	pub const ReservedDmpWeight: Weight = Weight::zero();
@@ -116,7 +116,7 @@ impl ConsensusHook for TestConsensusHook {
 }
 
 parameter_types! {
-	pub const MaxWeight: Weight = Weight::MAX;
+	pub MaxWeight: Weight = RuntimeBlockWeights::get().max_block;
 	/// Settable so tests can exercise the non-zero case; `ConstU32` is fixed at compile time.
 	pub static MockRelayParentOffset: u32 = 0;
 }
