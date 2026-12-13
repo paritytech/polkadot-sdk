@@ -265,7 +265,8 @@ where
 						},
 						// An older root, e.g. after a relay chain reorg: consume only what it
 						// commits, and keep the rest for a newer root.
-						Held::EndsWithin(count, binding) => {
+						Held::EndsWithin(binding) => {
+							let count = binding.extension.leaf_count;
 							let mut state = self.state.lock();
 							let pool = state.sources.entry(source).or_default();
 							pool.reach.insert(stream, cursor..count);
@@ -404,17 +405,10 @@ where
 			return Held::Unknown;
 		}
 		match extended(stored, held) {
-			// The head read is the stream's entry under `root`: the identity extension at its end.
-			Some(expected) if expected == known => Held::EndsWithin(
-				known.leaf_count(),
-				Binding {
-					extension: MmrExtensionProof {
-						leaf_count: known.leaf_count(),
-						connecting_nodes: Default::default(),
-					},
-					tree_proof: head.tree_proof,
-				},
-			),
+			Some(expected) if expected == known => Held::EndsWithin(Binding {
+				extension: MmrExtensionProof::identity(&known),
+				tree_proof: head.tree_proof,
+			}),
 			Some(_) => Held::Stale,
 			None => Held::Unknown,
 		}
@@ -766,8 +760,8 @@ where
 enum Held {
 	/// Another fork's: drop them.
 	Stale,
-	/// The stream's, but it ends within them at this leaf count, bound there.
-	EndsWithin(u64, Binding),
+	/// The held prefix matches the stream through its verified head.
+	EndsWithin(Binding),
 	/// Nothing verified tells.
 	Unknown,
 }
