@@ -1754,47 +1754,33 @@ mod benchmarks {
 	}
 
 	#[benchmark]
-	// Worst case: full merge killing the source nominator while both stashes are in the voter list.
 	fn merge_staked() -> Result<(), BenchmarkError> {
 		clear_validators_and_nominators::<T>();
 		AreNominatorsSlashable::<T>::put(false);
-		let active_era = Rotator::<T>::active_era();
-		let oldest_slashable_era = active_era
-			.saturating_sub(T::BondingDuration::get().saturating_sub(One::one()))
-			.max(One::one());
-		for era in oldest_slashable_era..=active_era {
+		// Exercise the entire slashability lookback even on a fresh benchmark chain.
+		let active_era = T::BondingDuration::get().max(1);
+		set_active_era::<T>(active_era);
+		for era in 1..=active_era {
 			ErasNominatorsSlashable::<T>::insert(era, false);
 		}
 
-		let origin_weight = Staking::<T>::min_nominator_bond();
-		let scenario = ListScenario::<T>::new(origin_weight, true)?;
-		let source_stash = scenario.origin_stash1;
-		let target_stash = scenario.dest_stash1;
-		let target_active_before = Ledger::<T>::get(&target_stash)
-			.ok_or("target ledger missing before merge")?
-			.active;
-
-		assert!(T::VoterList::contains(&source_stash));
-		assert!(T::VoterList::contains(&target_stash));
-		assert!(Nominators::<T>::contains_key(&source_stash));
-		assert!(Nominators::<T>::contains_key(&target_stash));
-
-		let amount = Ledger::<T>::get(&source_stash)
-			.ok_or("source ledger missing before merge")?
-			.active;
+		// Swap the scores of two nominators in different bags, leaving the source at the minimum.
+		let minimum = Staking::<T>::min_nominator_bond();
+		let scenario = ListScenario::<T>::new(minimum, true)?;
+		let source_stash = scenario.dest_stash1;
+		let target_stash = scenario.origin_stash1;
+		let amount = scenario.dest_weight.saturating_sub(minimum);
 		whitelist_account!(source_stash);
 
 		#[extrinsic_call]
 		merge_staked(RawOrigin::Signed(source_stash.clone()), target_stash.clone(), amount);
 
-		assert!(!Ledger::<T>::contains_key(&source_stash));
-		assert!(!Bonded::<T>::contains_key(&source_stash));
-		assert!(!Nominators::<T>::contains_key(&source_stash));
-		assert!(!T::VoterList::contains(&source_stash));
-
-		let target_ledger =
-			Ledger::<T>::get(&target_stash).ok_or("target ledger missing after merge")?;
-		assert_eq!(target_ledger.active, target_active_before + amount);
+		for (stash, expected) in [(source_stash, minimum), (target_stash, scenario.dest_weight)] {
+			let ledger = Ledger::<T>::get(&stash).ok_or("missing ledger after merge")?;
+			assert_eq!(ledger.active, expected);
+			assert_eq!(asset::staked::<T>(&stash), expected);
+			assert!(T::VoterList::contains(&stash));
+		}
 
 		Ok(())
 	}

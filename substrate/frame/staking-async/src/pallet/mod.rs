@@ -1631,16 +1631,6 @@ pub mod pallet {
 		EraNotPrunable,
 		/// The slash has been cancelled and cannot be applied.
 		CancelledSlash,
-		/// Cannot merge a stash into itself.
-		MergeIdentical,
-		/// Cannot merge while unlock chunks are pending.
-		HasPendingUnlock,
-		/// Both accounts in a merge must be nominators.
-		NotANominator,
-		/// Amount is zero or exceeds the source's active stake.
-		InvalidMergeAmount,
-		/// Cannot merge while the source may still be subject to slashing.
-		SlashingRisk,
 		/// Commission is higher than the allowed maximum `MaxCommission`.
 		CommissionTooHigh,
 		/// Optimum self-stake cannot be greater than hard cap.
@@ -1651,6 +1641,18 @@ pub mod pallet {
 		InvalidChillInactiveThreshold,
 		/// `chill_inactive` is disabled, as [`ChillInactiveThreshold`] is not set.
 		ChillInactiveDisabled,
+		/// Cannot merge a stash into itself.
+		MergeIdentical,
+		/// Cannot merge while the source has pending unlocks.
+		HasPendingUnlock,
+		/// Both accounts in a merge must be nominators.
+		NotANominator,
+		/// The amount must be positive and strictly less than the source's active stake.
+		InvalidMergeAmount,
+		/// Cannot merge while the source may still be subject to slashing.
+		SlashingRisk,
+		/// A voter snapshot is in progress or the voter list could not update both scores.
+		VoterListUnavailable,
 	}
 
 	#[derive(Encode, Decode, DecodeWithMemTracking, PartialEq, Eq, TypeInfo, PalletError)]
@@ -3357,13 +3359,14 @@ pub mod pallet {
 			}
 		}
 
-		/// Transfer the specified amount from the source stash's staking position to the target
-		/// stash.
+		/// Transfer part of the signing stash's active stake to another nominator.
 		///
-		/// The dispatch origin for this call must be signed by the source stash.
+		/// Both stashes must be unrestricted, non-virtual nominators. The source must have no
+		/// pending unlocks or slashing risk and must retain at least the minimum nominator bond.
+		/// The target keeps its existing nominations, reward destination and unlocking chunks.
 		///
-		/// Both source and target must be nominators. If the source is fully merged, its staking
-		/// metadata is removed.
+		/// Existing exposures remain unchanged. The new stakes apply to future elections.
+		/// Merging is unavailable during a multi-page voter snapshot.
 		#[pallet::call_index(36)]
 		#[pallet::weight(T::WeightInfo::merge_staked())]
 		pub fn merge_staked(

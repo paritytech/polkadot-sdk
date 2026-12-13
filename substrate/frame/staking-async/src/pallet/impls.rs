@@ -242,7 +242,7 @@ impl<T: Config> Pallet<T> {
 				.is_some_and(|eras| eras.iter().any(|era| *era >= oldest_slashable_era))
 	}
 
-	/// Transfer `amount` of active stake from `source_stash` to `target`.
+	/// Transfer part of the active stake from `source_stash` to `target`.
 	///
 	/// Both accounts must be nominators. The source must not have pending unlocks; the target may.
 	/// The underlying stake hold is released from the source, transferred as free balance, and
@@ -260,19 +260,19 @@ impl<T: Config> Pallet<T> {
 
 		let mut source_ledger = Self::ledger(StakingAccount::Stash(source_stash.clone()))?;
 
-		ensure!(
-			amount > Zero::zero() && amount <= source_ledger.active,
-			Error::<T>::InvalidMergeAmount
-		);
+		ensure!(!amount.is_zero() && amount < source_ledger.active, Error::<T>::InvalidMergeAmount);
 		ensure!(source_ledger.unlocking.is_empty(), Error::<T>::HasPendingUnlock);
 
+		// Keep the source bonded so recorded exposures still have a payee at payout time.
 		let from_rest = source_ledger.active.saturating_sub(amount);
-		ensure!(
-			from_rest.is_zero() || from_rest >= Self::min_nominator_bond(),
-			Error::<T>::InsufficientBond
-		);
+		ensure!(from_rest >= Self::min_nominator_bond(), Error::<T>::InsufficientBond);
 		ensure!(Nominators::<T>::contains_key(source_stash), Error::<T>::NotANominator);
 		ensure!(Nominators::<T>::contains_key(target), Error::<T>::NotANominator);
+		// Even a voter list with a no-op lock must not move stake between snapshot pages.
+		ensure!(
+			!matches!(VoterSnapshotStatus::<T>::get(), SnapshotStatus::Ongoing(_)),
+			Error::<T>::VoterListUnavailable
+		);
 		ensure!(!Self::has_merge_slashing_risk(source_stash), Error::<T>::SlashingRisk);
 
 		let mut target_ledger = Self::ledger(StakingAccount::Stash(target.clone()))?;
@@ -291,15 +291,10 @@ impl<T: Config> Pallet<T> {
 		ensure!(target_ledger.active >= Self::min_chilled_bond(), Error::<T>::InsufficientBond);
 		target_ledger.update()?;
 
-		if T::VoterList::contains(source_stash) && !from_rest.is_zero() {
-			let _ = T::VoterList::on_update(source_stash, Self::weight_of(source_stash));
-		}
-		if T::VoterList::contains(target) {
-			let _ = T::VoterList::on_update(target, Self::weight_of(target));
-		}
-
-		if from_rest.is_zero() {
-			Self::kill_stash(source_stash)?;
+		// Both nominators must have their new weights recorded or the whole call rolls back.
+		for stash in [source_stash, target] {
+			T::VoterList::on_update(stash, Self::weight_of(stash))
+				.map_err(|_| Error::<T>::VoterListUnavailable)?;
 		}
 
 		Self::deposit_event(Event::<T>::StakeMerged {
