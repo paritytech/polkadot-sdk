@@ -203,58 +203,65 @@ impl<T: Config> Token<T> for CodeLoadToken {
 	}
 }
 
-/// The charge for the memory a PVM frame can make the interpreter allocate.
+/// The charge for the memory of a PVM frame.
 ///
-/// The interpreter keeps the read-write data and the stack of an instance in one buffer each.
-/// A buffer is allocated when the contract first writes to its region, or a host function does
-/// on its behalf, and is replaced when a write goes beyond it. Its size is the next power of two
-/// of what the write needs, at least a page and at most the next power of two of the size the
-/// code declares for the region. The interpreter zeroes the new part of a buffer and copies the
-/// old buffer into the new one. It charges no gas for any of this.
+/// When a PVM frame starts, the interpreter is made to allocate the read-write data and the
+/// stack of the contract in full, see `PreparedCall::allocate_memory`. It allocates one
+/// buffer per region, copies the initial contents of the read-write data from the code and
+/// zeroes the rest of both regions. It charges no gas for this, and the contract cannot make it
+/// allocate, zero or copy more afterwards.
 ///
-/// A contract can make the interpreter go through every buffer size, so the charge is for the
-/// largest buffer of both regions. It is taken once, when the frame is created, from the
-/// caller: the calling frame, or the transaction for the first frame. The frame's own weight
-/// limit is not touched, so a callee that is given little gas starts as before.
+/// The charge is for the pages the code declares, which are the pages that are copied or
+/// zeroed. It is taken once, when the frame is created, from the caller: the calling frame, or
+/// the transaction for the first frame. The frame's own weight limit is not touched, so a
+/// callee that is given little gas starts as before.
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
 struct PvmMemoryToken {
-	/// The pages of the largest buffer for the read-write data.
+	/// The pages of read-write data without initial contents.
 	rw_data_pages: u32,
-	/// The pages of the largest buffer for the stack.
+	/// The pages of read-write data whose initial contents are in the code.
+	rw_data_init_pages: u32,
+	/// The pages of stack.
 	stack_pages: u32,
 }
 
 impl PvmMemoryToken {
-	/// The charge for a program that declares `rw_data_size` and `stack_size` bytes.
-	fn new(rw_data_size: u32, stack_size: u32) -> Self {
+	/// The charge for a program that declares `rw_data_size` bytes of read-write data, of which
+	/// it gives the first `rw_data_init_len` bytes initial contents, and `stack_size` bytes of
+	/// stack.
+	fn new(rw_data_size: u32, rw_data_init_len: u32, stack_size: u32) -> Self {
+		let pages = |bytes: u32| bytes.div_ceil(limits::PAGE_SIZE);
+		let rw_data_init_pages = pages(rw_data_init_len.min(rw_data_size));
 		Self {
-			rw_data_pages: Self::buffer_pages(rw_data_size),
-			stack_pages: Self::buffer_pages(stack_size),
-		}
-	}
-
-	/// The pages of the largest buffer the interpreter allocates for a region of `size` bytes.
-	fn buffer_pages(size: u32) -> u32 {
-		match size.div_ceil(limits::PAGE_SIZE) {
-			0 => 0,
-			pages => pages.checked_next_power_of_two().unwrap_or(u32::MAX),
+			rw_data_pages: pages(rw_data_size).saturating_sub(rw_data_init_pages),
+			rw_data_init_pages,
+			stack_pages: pages(stack_size),
 		}
 	}
 }
 
 impl<T: Config> Token<T> for PvmMemoryToken {
 	fn weight(&self) -> Weight {
-		T::WeightInfo::pvm_memory_grow(self.rw_data_pages, self.stack_pages)
-			.saturating_sub(T::WeightInfo::pvm_memory_grow(0, 0))
+		slope(T::WeightInfo::pvm_memory_rw_data_per_page, self.rw_data_pages)
+			.saturating_add(slope(
+				T::WeightInfo::pvm_memory_rw_data_init_per_page,
+				self.rw_data_init_pages,
+			))
+			.saturating_add(slope(T::WeightInfo::pvm_memory_stack_per_page, self.stack_pages))
 	}
 }
 
 /// The weight the caller of a frame is charged for the memory of PVM code that declares
-/// `rw_data_size` and `stack_size` bytes.
+/// `rw_data_size` bytes of read-write data, with initial contents for the first
+/// `rw_data_init_len` of them, and `stack_size` bytes of stack.
 #[cfg(test)]
-pub fn pvm_memory_weight(rw_data_size: u32, stack_size: u32) -> Weight {
-	Token::<crate::tests::Test>::weight(&PvmMemoryToken::new(rw_data_size, stack_size))
+pub fn pvm_memory_weight(rw_data_size: u32, rw_data_init_len: u32, stack_size: u32) -> Weight {
+	Token::<crate::tests::Test>::weight(&PvmMemoryToken::new(
+		rw_data_size,
+		rw_data_init_len,
+		stack_size,
+	))
 }
 
 /// The weight a load of `code_len` bytes is charged.
@@ -487,6 +494,7 @@ impl<T: Config> Executable<T> for ContractBlob<T> {
 		let Ok(program) = polkavm::ProgramBlob::parse(code.clone()) else { return Ok(()) };
 		meter.charge_weight_token(PvmMemoryToken::new(
 			program.rw_data_size(),
+			u32::try_from(program.rw_data().len()).unwrap_or(u32::MAX),
 			program.stack_size(),
 		))?;
 		Ok(())
@@ -779,43 +787,70 @@ mod tests {
 	}
 
 	#[test]
-	fn pvm_memory_is_charged_for_the_largest_buffers() {
+	fn pvm_memory_is_charged_for_the_declared_pages() {
 		let page = limits::PAGE_SIZE;
-		for (size, buffer_pages) in [
-			(0, 0),
-			(1, 1),
-			(page, 1),
-			(page + 1, 2),
-			(2 * page, 2),
-			(2 * page + 1, 4),
-			(32 * page, 32),
-			(32 * page + 12, 64),
-			(256 * page, 256),
-			(257 * page, 512),
-			(1 << 31, 1 << 19),
-			((1 << 31) + 1, 1 << 20),
-			(u32::MAX, 1 << 20),
+		let token = |rw_data_pages, rw_data_init_pages, stack_pages| PvmMemoryToken {
+			rw_data_pages,
+			rw_data_init_pages,
+			stack_pages,
+		};
+		for ((rw_data_size, rw_data_init_len, stack_size), expected) in [
+			((0, 0, 0), token(0, 0, 0)),
+			((1, 0, 1), token(1, 0, 1)),
+			((page, 0, page), token(1, 0, 1)),
+			((page + 1, 0, 2 * page + 1), token(2, 0, 3)),
+			// The interpreter rounds the buffers to powers of two. It zeroes the declared pages.
+			((33 * page, 0, 3 * page), token(33, 0, 3)),
+			((32 * page + 12, 0, 32 * page), token(33, 0, 32)),
+			// Pages with initial contents are copied from the code instead.
+			((33 * page, 1, 0), token(32, 1, 0)),
+			((33 * page, page, 0), token(32, 1, 0)),
+			((33 * page, page + 1, 0), token(31, 2, 0)),
+			((33 * page, 33 * page, 0), token(0, 33, 0)),
+			((2 * page + 100, 2 * page + 100, 0), token(0, 3, 0)),
+			((u32::MAX, 0, u32::MAX), token(1 << 20, 0, 1 << 20)),
+			((u32::MAX, u32::MAX, 0), token(0, 1 << 20, 0)),
 		] {
-			assert_eq!(PvmMemoryToken::buffer_pages(size), buffer_pages, "size = {size}");
+			let charged = PvmMemoryToken::new(rw_data_size, rw_data_init_len, stack_size);
+			assert_eq!(
+				charged, expected,
+				"sizes = {rw_data_size}, {rw_data_init_len}, {stack_size}"
+			);
+
+			// They are the pages the interpreter allocates for the regions.
+			let Ok(memory_map) = polkavm_common::abi::MemoryMapBuilder::new(page)
+				.rw_data_size(rw_data_size)
+				.stack_size(stack_size)
+				.build()
+			else {
+				continue;
+			};
+			assert_eq!(
+				(charged.rw_data_pages + charged.rw_data_init_pages) * page,
+				memory_map.rw_data_size()
+			);
+			assert_eq!(charged.stack_pages * page, memory_map.stack_size());
 		}
 
-		assert_eq!(
-			PvmMemoryToken::new(33 * page, 3 * page),
-			PvmMemoryToken { rw_data_pages: 64, stack_pages: 4 },
+		// Only the slopes of the benchmarks are charged: no memory costs nothing.
+		assert_eq!(pvm_memory_weight(0, 0, 0), Weight::zero());
+		let per_page = |weight_of: fn(u32) -> Weight| slope(weight_of, 1);
+		let rw_data_page = per_page(<Test as Config>::WeightInfo::pvm_memory_rw_data_per_page);
+		let rw_data_init_page =
+			per_page(<Test as Config>::WeightInfo::pvm_memory_rw_data_init_per_page);
+		let stack_page = per_page(<Test as Config>::WeightInfo::pvm_memory_stack_per_page);
+		assert!(
+			[rw_data_page, stack_page, rw_data_init_page]
+				.iter()
+				.all(|weight| weight.ref_time() > 0 && weight.proof_size() == 0)
 		);
-
-		// Only the slopes of the benchmark are charged: no memory costs nothing.
-		assert_eq!(pvm_memory_weight(0, 0), Weight::zero());
-		let per_page = |weight_of: fn(u32) -> Weight| weight_of(1).saturating_sub(weight_of(0));
-		let rw_data_page =
-			per_page(|pages| <Test as Config>::WeightInfo::pvm_memory_grow(pages, 0));
-		let stack_page = per_page(|pages| <Test as Config>::WeightInfo::pvm_memory_grow(0, pages));
-		assert!(rw_data_page.ref_time() > 0 && stack_page.ref_time() > 0);
 		assert_eq!(
-			pvm_memory_weight(33 * page, 3 * page),
-			rw_data_page.saturating_mul(64).saturating_add(stack_page.saturating_mul(4)),
+			pvm_memory_weight(33 * page, page + 1, 3 * page),
+			rw_data_page
+				.saturating_mul(31)
+				.saturating_add(rw_data_init_page.saturating_mul(2))
+				.saturating_add(stack_page.saturating_mul(3)),
 		);
-		assert_eq!(pvm_memory_weight(33 * page, 3 * page).proof_size(), 0);
 	}
 
 	#[test]
@@ -825,12 +860,16 @@ mod tests {
 				TransactionMeter::<Test>::new_from_limits(weight_limit, u128::MAX)
 					.expect("a weight-and-deposit meter always builds")
 			};
-			let (rw_data_pages, stack_pages) = (33, 3);
-			let pvm_code =
-				crate::call_builder::VmBinaryModule::with_memory_growth(rw_data_pages, stack_pages)
-					.code;
+			let (rw_data_pages, stack_pages, rw_data_init_pages) = (31, 3, 2);
+			let pvm_code = crate::call_builder::VmBinaryModule::with_memory(
+				rw_data_pages,
+				stack_pages,
+				rw_data_init_pages,
+			)
+			.code;
 			let memory_weight = pvm_memory_weight(
-				rw_data_pages * limits::PAGE_SIZE,
+				(rw_data_pages + rw_data_init_pages) * limits::PAGE_SIZE,
+				rw_data_init_pages * limits::PAGE_SIZE,
 				stack_pages * limits::PAGE_SIZE,
 			);
 

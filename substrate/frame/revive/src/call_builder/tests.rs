@@ -248,75 +248,57 @@ fn interpreter_code_map_per_byte_benchmark_contracts() {
 	}
 }
 
-/// The `pvm_memory_grow` contracts declare the requested memory and take each region through
-/// buffer sizes whose copies add up to all pages but one.
+/// The contracts of the `pvm_memory_*_per_page` benchmarks declare the requested memory, come
+/// with the requested initial contents at an odd offset and are within the limits of the upload
+/// check.
 #[test]
-fn pvm_memory_grow_benchmark_contracts() {
+fn pvm_memory_benchmark_contracts() {
 	use crate::limits::PAGE_SIZE;
-	use polkavm_common::abi::MemoryMapBuilder;
 
-	let (max_rw_data, max_stack) =
-		(VmBinaryModule::MAX_RW_DATA_PAGES, VmBinaryModule::MAX_STACK_PAGES);
-	for pages in 0..=max_rw_data {
-		let steps: Vec<u32> = VmBinaryModule::memory_growth_steps(pages).collect();
-		let Some((&last, copied)) = steps.split_last() else {
-			assert_eq!(pages, 0);
-			continue;
-		};
-		// Every step needs a larger buffer than the one before: the interpreter copies each
-		// buffer but the last one, and zeroes up to the last step.
-		assert!(steps.is_sorted_by(|smaller, larger| smaller < larger), "pages = {pages}");
-		assert!(copied.iter().all(|buffer| buffer.is_power_of_two()), "pages = {pages}");
-		assert_eq!(copied.iter().sum::<u32>(), pages - 1, "pages = {pages}");
-		assert_eq!(last, pages);
-		// For a power of two these are all the buffer sizes there are.
-		if pages.is_power_of_two() {
-			assert_eq!(steps.len(), pages.ilog2() as usize + 1, "pages = {pages}");
-		}
-	}
-
-	for (rw_data_pages, stack_pages) in [
-		(0, 0),
-		(1, 0),
-		(0, 1),
-		(33, 32),
-		(max_rw_data, 0),
-		(0, max_stack),
-		(max_rw_data, max_stack),
-	] {
-		let module = VmBinaryModule::with_memory_growth(rw_data_pages, stack_pages);
+	let (max_rw_data, max_stack, max_rw_data_init) = (
+		VmBinaryModule::MAX_RW_DATA_PAGES,
+		VmBinaryModule::MAX_STACK_PAGES,
+		VmBinaryModule::MAX_RW_DATA_INIT_PAGES,
+	);
+	let benchmarked = (0..=max_rw_data)
+		.map(|pages| (pages, 0, 0))
+		.chain((0..=max_stack).map(|pages| (0, pages, 0)))
+		.chain((0..=max_rw_data_init).map(|pages| (0, 0, pages)))
+		.chain([(31, 32, 2)]);
+	for (rw_data_pages, stack_pages, rw_data_init_pages) in benchmarked {
+		let module = VmBinaryModule::with_memory(rw_data_pages, stack_pages, rw_data_init_pages);
 		let blob = ProgramBlob::parse(module.code[..].into()).unwrap();
-		assert_eq!(blob.rw_data_size(), rw_data_pages * PAGE_SIZE);
+		assert_eq!(blob.rw_data_size(), (rw_data_pages + rw_data_init_pages) * PAGE_SIZE);
 		assert_eq!(blob.stack_size(), stack_pages * PAGE_SIZE);
+		// The initial contents are whole pages without a zero byte: the interpreter has to copy
+		// every one of them, from an address that is not word aligned.
+		assert_eq!(blob.rw_data().len(), (rw_data_init_pages * PAGE_SIZE) as usize);
+		assert!(blob.rw_data().iter().all(|&byte| byte == VmBinaryModule::RW_DATA_INIT_BYTE));
+		assert_ne!(VmBinaryModule::RW_DATA_INIT_BYTE, 0);
+		match module.rw_data_offset() {
+			Some(offset) => {
+				assert_eq!(offset % 2, 1, "rw_data_init_pages = {rw_data_init_pages}");
+				let initial = &module.code[offset..offset + blob.rw_data().len()];
+				assert_eq!(initial, blob.rw_data());
+			},
+			None => assert_eq!(rw_data_init_pages, 0),
+		}
 
-		// The stores are at the far end of each step, first in the read-write data.
-		let map = MemoryMapBuilder::new(PAGE_SIZE)
-			.rw_data_size(blob.rw_data_size())
-			.stack_size(blob.stack_size())
-			.build()
-			.unwrap();
-		let rw_data_stores: Vec<u32> = VmBinaryModule::memory_growth_steps(rw_data_pages)
-			.map(|pages| map.rw_data_address() + pages * PAGE_SIZE - 1)
-			.collect();
-		let stack_stores: Vec<u32> = VmBinaryModule::memory_growth_steps(stack_pages)
-			.map(|pages| map.stack_address_high() - pages * PAGE_SIZE)
-			.collect();
-		assert!(rw_data_stores.iter().all(|address| map.rw_data_range().contains(address)));
-		assert!(stack_stores.iter().all(|address| map.stack_range().contains(address)));
-		let expected: Vec<Instruction> = rw_data_stores
-			.into_iter()
-			.chain(stack_stores)
-			.map(|address| Instruction::store_imm_u8(address.cast_signed(), 1))
-			.collect();
 		let instructions = call_instructions(&module);
-		let (ret, stores) = instructions.split_last().unwrap();
-		assert_eq!(stores.iter().map(|inst| inst.kind).collect::<Vec<_>>(), expected);
-		assert!(matches!(ret.kind, Instruction::jump_indirect(..)));
+		assert_eq!(instructions.len(), 1);
+		assert!(matches!(instructions[0].kind, Instruction::jump_indirect(..)));
 
-		assert_eq!(
-			check_pvm_code(&module.code),
-			Ok(()),
-			"rw_data_pages = {rw_data_pages}, stack_pages = {stack_pages}"
-		);
+		let largest = [max_rw_data, max_stack, max_rw_data_init];
+		if [rw_data_pages, stack_pages, rw_data_init_pages]
+			.iter()
+			.any(|n| largest.contains(n))
+		{
+			assert_eq!(
+				check_pvm_code(&module.code),
+				Ok(()),
+				"rw_data_pages = {rw_data_pages}, stack_pages = {stack_pages}, \
+				rw_data_init_pages = {rw_data_init_pages}"
+			);
+		}
 	}
 }

@@ -669,8 +669,8 @@ pub trait Executable<T: Config>: Sized {
 	/// Load the executable from EVM bytecode
 	fn from_evm_init_code(code: Vec<u8>, owner: AccountIdOf<T>) -> Result<Self, DispatchError>;
 
-	/// Charges `meter` for the memory a frame that runs the executable can make its engine
-	/// allocate without the engine charging for it.
+	/// Charges `meter` for the memory that is allocated for a frame that runs the executable
+	/// when the frame starts.
 	///
 	/// The call stack calls it once for every frame it creates, with the meter of the calling
 	/// frame, or with the transaction meter for the first frame. The default implementation
@@ -1278,8 +1278,8 @@ where
 	/// not initialized, yet.
 	///
 	/// `meter` is the meter of the calling frame, or the transaction meter if `origin_is_caller`
-	/// is set, which it is for the first frame only. It is charged for the memory the frame can
-	/// make its engine allocate, see [`Executable::charge_frame_memory`]. For a frame that
+	/// is set, which it is for the first frame only. It is charged for the memory that is
+	/// allocated when the frame starts, see [`Executable::charge_frame_memory`]. For a frame that
 	/// another frame calls with value, `meter` is charged for the existential deposit (ED) of the
 	/// account the frame runs on before the meter of the new frame is created from it, see
 	/// [`Frame::ed_charged_to_caller`].
@@ -1421,7 +1421,7 @@ where
 			},
 		};
 
-		// The caller pays for the memory the frame can make its engine allocate.
+		// The caller pays for the memory that is allocated when the frame starts.
 		if let Some(executable) = executable.as_executable() {
 			executable.charge_frame_memory(meter)?;
 		}

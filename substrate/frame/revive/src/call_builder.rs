@@ -430,80 +430,66 @@ impl VmBinaryModule {
 		Self::new(code)
 	}
 
-	/// The most pages of read-write data [`Self::with_memory_growth`] is benchmarked with.
-	///
-	/// 1 MiB. With [`Self::MAX_STACK_PAGES`] of stack next to it, the contract is within the
-	/// memory the upload check admits ([`limits::code::BASELINE_MEMORY_LIMIT`]).
+	/// The most pages of read-write data without initial contents that the memory of a PVM frame
+	/// is benchmarked with: 1 MiB.
 	pub const MAX_RW_DATA_PAGES: u32 = 256;
 
-	/// The most pages of stack [`Self::with_memory_growth`] is benchmarked with.
+	/// The most pages of read-write data with initial contents that the memory of a PVM frame is
+	/// benchmarked with.
 	///
-	/// 480 KiB, see [`Self::MAX_RW_DATA_PAGES`].
-	pub const MAX_STACK_PAGES: u32 = 120;
+	/// The initial contents are part of the code, which is limited to
+	/// [`limits::code::BLOB_BYTES`]. Four pages are left for the rest of the code.
+	pub const MAX_RW_DATA_INIT_PAGES: u32 = limits::code::BLOB_BYTES / limits::PAGE_SIZE - 4;
 
-	/// A contract that declares `rw_data_pages` of read-write data and `stack_pages` of stack and
-	/// whose `call` export makes the interpreter allocate, zero and copy as much of them as a
-	/// contract can per page.
+	/// The most pages of stack that the memory of a PVM frame is benchmarked with: 1 MiB.
+	pub const MAX_STACK_PAGES: u32 = 256;
+
+	/// The value of every byte of the initial read-write data of [`Self::with_memory`].
+	pub const RW_DATA_INIT_BYTE: u8 = 0xa5;
+
+	/// A contract that declares `rw_data_init_pages + rw_data_pages` of read-write data, of
+	/// which the code gives the initial contents of the first `rw_data_init_pages`, and
+	/// `stack_pages` of stack. Both of its exports return at once.
 	///
-	/// The interpreter keeps each region in one buffer. A write beyond the buffer replaces it by
-	/// one of the next power of two of the size the write needs, at least a page: the old buffer
-	/// is copied and the new part is zeroed up to the write. The `call` export stores one byte
-	/// at the far end of each buffer size in [`Self::memory_growth_steps`], first for the
-	/// read-write data and then for the stack, and returns. For a region of `n` pages that
-	/// zeroes `n` pages and copies `n - 1` pages, so the work is linear in `n`. For a power of
-	/// two the steps are every buffer size up to `n`, which is the most a contract can make the
-	/// interpreter do for a region whose largest buffer is `n` pages.
-	pub fn with_memory_growth(rw_data_pages: u32, stack_pages: u32) -> Self {
+	/// No byte of the initial contents is zero, so they differ from memory that was zeroed.
+	/// They start at an odd offset in the code, see [`Self::rw_data_offset`]. The interpreter
+	/// copies them into a buffer that starts at a multiple of the word size, and a copy between
+	/// two addresses that differ in their alignment is the slower one.
+	pub fn with_memory(rw_data_pages: u32, stack_pages: u32, rw_data_init_pages: u32) -> Self {
 		use polkavm_common::{
-			abi::MemoryMapBuilder,
 			program::{Instruction, InstructionSetKind, Reg},
 			writer::ProgramBlobBuilder,
 		};
 
-		let rw_data_size = rw_data_pages * limits::PAGE_SIZE;
-		let stack_size = stack_pages * limits::PAGE_SIZE;
-		let map = MemoryMapBuilder::new(limits::PAGE_SIZE)
-			.rw_data_size(rw_data_size)
-			.stack_size(stack_size)
-			.build()
-			.expect("callers pass sizes that fit the address space; qed");
-		let store = |address: u32| Instruction::store_imm_u8(address.cast_signed(), 1);
-
+		let rw_data_init_size = rw_data_init_pages * limits::PAGE_SIZE;
 		let ret = Instruction::jump_indirect(Reg::RA.into(), 0);
-		let mut code = vec![ret];
-		// The read-write data grows upwards from its lowest address.
-		code.extend(
-			Self::memory_growth_steps(rw_data_pages)
-				.map(|pages| store(map.rw_data_address() + pages * limits::PAGE_SIZE - 1)),
-		);
-		// The stack grows downwards from its highest address.
-		code.extend(
-			Self::memory_growth_steps(stack_pages)
-				.map(|pages| store(map.stack_address_high() - pages * limits::PAGE_SIZE)),
-		);
-		code.push(ret);
-
-		let mut builder = ProgramBlobBuilder::new(InstructionSetKind::ReviveV1);
-		builder.set_rw_data_size(rw_data_size);
-		builder.set_stack_size(stack_size);
-		builder.set_code(&code, &[]);
-		builder.add_export_by_basic_block(0, b"deploy");
-		builder.add_export_by_basic_block(1, b"call");
-		Self::new(builder.into_vec().expect("the program built here is valid; qed"))
+		// Read-only data comes before the read-write data in the code and moves it.
+		(0..limits::PAGE_SIZE)
+			.map(|ro_data_size| {
+				let mut builder = ProgramBlobBuilder::new(InstructionSetKind::ReviveV1);
+				builder.set_ro_data_size(ro_data_size);
+				builder.set_ro_data(vec![0; ro_data_size as usize]);
+				builder.set_rw_data_size(rw_data_init_size + rw_data_pages * limits::PAGE_SIZE);
+				builder.set_rw_data(vec![Self::RW_DATA_INIT_BYTE; rw_data_init_size as usize]);
+				builder.set_stack_size(stack_pages * limits::PAGE_SIZE);
+				builder.set_code(&[ret, ret], &[]);
+				builder.add_export_by_basic_block(0, b"deploy");
+				builder.add_export_by_basic_block(1, b"call");
+				Self::new(builder.into_vec().expect("the program built here is valid; qed"))
+			})
+			.find(|module| module.rw_data_offset().is_none_or(|offset| offset % 2 == 1))
+			.expect("one more byte of read-only data moves the read-write data by one byte; qed")
 	}
 
-	/// The buffer sizes in pages that [`Self::with_memory_growth`] takes a region of `pages`
-	/// through, in ascending order.
-	///
-	/// They are the powers of two in the binary representation of `pages - 1`, followed by
-	/// `pages`. Every step but the last is a buffer that the next step copies, so the copies add
-	/// up to `pages - 1`.
-	pub fn memory_growth_steps(pages: u32) -> impl Iterator<Item = u32> {
-		let copied = pages.saturating_sub(1);
-		(0..u32::BITS)
-			.map(|bit| 1 << bit)
-			.filter(move |buffer_pages| copied & buffer_pages != 0)
-			.chain((pages > 0).then_some(pages))
+	/// The offset in the code at which the initial contents of the read-write data start, if
+	/// the code is a PVM program that has any.
+	pub fn rw_data_offset(&self) -> Option<usize> {
+		let code: polkavm::ArcBytes = self.code[..].into();
+		let program = polkavm::ProgramBlob::parse(code.clone()).ok()?;
+		let rw_data = program.rw_data();
+		(!rw_data.is_empty())
+			.then(|| (rw_data.as_ptr() as usize).checked_sub(code.as_ptr() as usize))
+			.flatten()
 	}
 }
 

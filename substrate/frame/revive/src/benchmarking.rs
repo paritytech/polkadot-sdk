@@ -1225,36 +1225,82 @@ mod benchmarks {
 		}
 	}
 
-	/// Measures the memory a PVM contract can make the interpreter allocate, per page.
+	/// Measures the allocation of read-write data without initial contents for a PVM frame, per
+	/// page.
 	///
-	/// The interpreter allocates, zeroes and copies the buffers for the read-write data and the
-	/// stack of an instance as the contract writes to them, and charges no gas for it. The
-	/// called contract declares `r` pages of read-write data and `s` pages of stack and takes
-	/// both through the buffer sizes that zero every page and copy all but one (see
-	/// [`VmBinaryModule::with_memory_growth`]). That takes one store per buffer size, at most
-	/// nine per region, whose execution is charged as gas. The caches are evicted first, so the
-	/// buffers the allocator hands out are not in them.
+	/// When a PVM frame starts, the interpreter is made to allocate the read-write data and the
+	/// stack of the contract in full (`PreparedCall::allocate_memory`). It allocates one buffer
+	/// per region, copies the initial contents of the read-write data from the code and zeroes
+	/// the rest of both regions, without charging gas. This benchmark and the two that follow
+	/// measure one of the three kinds of pages each: the contract declares `n` pages of that
+	/// kind and no other memory.
 	///
-	/// The slopes are charged to the caller of a PVM frame when the frame is created, for the
-	/// pages of the largest buffer of each region. That is the next power of two of the pages
-	/// the code declares, for which the measured work is the most the contract can cause.
+	/// The measured block prepares the call, so the intercept is what that takes for a contract
+	/// without memory. The caller of a PVM frame is charged the slopes for the pages the code
+	/// declares when the frame is created.
+	///
+	/// The buffer comes from memory that the runtime call has written before and that is not in
+	/// the L1 and L2 caches. This is what the frames of a deep call stack or of a loop of calls
+	/// get: the allocator hands out the buffers of frames that have returned. The first use of
+	/// memory within a runtime call, which the operating system has to provide first, is not
+	/// measured.
 	#[benchmark(pov_mode = Ignored)]
-	fn pvm_memory_grow(
-		r: Linear<0, { VmBinaryModule::MAX_RW_DATA_PAGES }>,
-		s: Linear<0, { VmBinaryModule::MAX_STACK_PAGES }>,
-	) {
-		let mut setup = CallSetup::<T>::new(VmBinaryModule::with_memory_growth(r, s));
+	fn pvm_memory_rw_data_per_page(n: Linear<0, { VmBinaryModule::MAX_RW_DATA_PAGES }>) {
+		let mut setup = CallSetup::<T>::new(VmBinaryModule::with_memory(n, 0, 0));
 		let (mut ext, module) = setup.ext();
-		let prepared = CallSetup::<T>::prepare_call(&mut ext, module, Vec::new());
 
+		// The allocator hands out the memory that was freed last for a size.
+		drop(vec![1u8; (n * limits::PAGE_SIZE) as usize]);
 		evict_caches();
-		let result;
+		let prepared;
 		#[block]
 		{
-			result = prepared.call();
+			prepared = CallSetup::<T>::prepare_call(&mut ext, module, Vec::new());
 		}
 
-		assert!(result.is_ok_and(|output| !output.did_revert()));
+		assert_eq!(prepared.memory_map().rw_data_size(), n * limits::PAGE_SIZE);
+		assert!(prepared.call().is_ok_and(|output| !output.did_revert()));
+	}
+
+	/// Measures the allocation of read-write data with initial contents for a PVM frame, per
+	/// page. See [`pvm_memory_rw_data_per_page`].
+	///
+	/// The interpreter copies the initial contents from the code. They are at an odd offset in
+	/// the code of the contract, which is the slower case for the copy.
+	#[benchmark(pov_mode = Ignored)]
+	fn pvm_memory_rw_data_init_per_page(n: Linear<0, { VmBinaryModule::MAX_RW_DATA_INIT_PAGES }>) {
+		let mut setup = CallSetup::<T>::new(VmBinaryModule::with_memory(0, 0, n));
+		let (mut ext, module) = setup.ext();
+
+		drop(vec![1u8; (n * limits::PAGE_SIZE) as usize]);
+		evict_caches();
+		let prepared;
+		#[block]
+		{
+			prepared = CallSetup::<T>::prepare_call(&mut ext, module, Vec::new());
+		}
+
+		assert_eq!(prepared.memory_map().rw_data_size(), n * limits::PAGE_SIZE);
+		assert!(prepared.call().is_ok_and(|output| !output.did_revert()));
+	}
+
+	/// Measures the allocation of the stack for a PVM frame, per page. See
+	/// [`pvm_memory_rw_data_per_page`].
+	#[benchmark(pov_mode = Ignored)]
+	fn pvm_memory_stack_per_page(n: Linear<0, { VmBinaryModule::MAX_STACK_PAGES }>) {
+		let mut setup = CallSetup::<T>::new(VmBinaryModule::with_memory(0, n, 0));
+		let (mut ext, module) = setup.ext();
+
+		drop(vec![1u8; (n * limits::PAGE_SIZE) as usize]);
+		evict_caches();
+		let prepared;
+		#[block]
+		{
+			prepared = CallSetup::<T>::prepare_call(&mut ext, module, Vec::new());
+		}
+
+		assert_eq!(prepared.memory_map().stack_size(), n * limits::PAGE_SIZE);
+		assert!(prepared.call().is_ok_and(|output| !output.did_revert()));
 	}
 
 	// `c`: Size of the code in bytes.

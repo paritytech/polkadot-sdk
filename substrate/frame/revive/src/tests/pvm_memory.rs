@@ -15,7 +15,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Tests for the charge for the memory of a PVM frame.
+//! Tests for the memory of a PVM frame: it is allocated in full when the frame starts, and the
+//! caller of the frame is charged for that.
 //!
 //! The contracts are PolkaVM programs built here. The fixture build compiles every Solidity
 //! contract with the same heap and stack size, so a fixture cannot choose the sizes of the
@@ -23,7 +24,7 @@
 
 use crate::{
 	Code, Config, Error, H160, TransactionLimits, Weight,
-	call_builder::VmBinaryModule,
+	call_builder::{CallSetup, VmBinaryModule},
 	limits,
 	test_utils::{ALICE, deposit_limit},
 	tests::{ExtBuilder, Test, builder},
@@ -31,7 +32,7 @@ use crate::{
 };
 use frame_support::traits::fungible::Mutate;
 use polkavm_common::{
-	abi::MemoryMapBuilder,
+	abi::{MemoryMap, MemoryMapBuilder},
 	program::{Instruction, InstructionSetKind, Reg},
 	writer::ProgramBlobBuilder,
 };
@@ -49,11 +50,11 @@ impl Memory {
 	/// Little memory. Its sizes take as many bytes in a program as those of [`Self::LARGE`].
 	const SMALL: Self = Self { rw_data_pages: 4, stack_pages: 4 };
 
-	/// The memory the `pvm_memory_grow` benchmark goes up to.
-	const LARGE: Self = Self {
-		rw_data_pages: VmBinaryModule::MAX_RW_DATA_PAGES,
-		stack_pages: VmBinaryModule::MAX_STACK_PAGES,
-	};
+	/// About the most memory the upload check admits: 1 MiB and 480 KiB.
+	const LARGE: Self = Self { rw_data_pages: 256, stack_pages: 120 };
+
+	/// What a contract compiled by resolc with the default heap and stack size declares.
+	const RESOLC: Self = Self { rw_data_pages: 33, stack_pages: 32 };
 
 	fn rw_data_size(self) -> u32 {
 		self.rw_data_pages * limits::PAGE_SIZE
@@ -63,9 +64,18 @@ impl Memory {
 		self.stack_pages * limits::PAGE_SIZE
 	}
 
+	/// Where the interpreter puts this memory.
+	fn map(self) -> MemoryMap {
+		MemoryMapBuilder::new(limits::PAGE_SIZE)
+			.rw_data_size(self.rw_data_size())
+			.stack_size(self.stack_size())
+			.build()
+			.unwrap()
+	}
+
 	/// The weight a frame's caller is charged for this memory.
 	fn weight(self) -> Weight {
-		pvm_memory_weight(self.rw_data_size(), self.stack_size())
+		pvm_memory_weight(self.rw_data_size(), 0, self.stack_size())
 	}
 
 	/// What a frame with [`Self::LARGE`] memory is charged more than one with [`Self::SMALL`].
@@ -76,18 +86,98 @@ impl Memory {
 		difference
 	}
 
+	/// A program that declares this memory, with `call` as the code of its `call` export.
+	///
+	/// The `deploy` export returns at once. The code is one basic block and must end it.
+	fn program(self, imports: &[&[u8]], call: &[Instruction]) -> ProgramBlobBuilder {
+		let mut code = vec![Instruction::jump_indirect(Reg::RA.into(), 0)];
+		code.extend_from_slice(call);
+		let mut builder = ProgramBlobBuilder::new(InstructionSetKind::ReviveV1);
+		builder.set_rw_data_size(self.rw_data_size());
+		builder.set_stack_size(self.stack_size());
+		imports.iter().for_each(|import| builder.add_import(import));
+		builder.set_code(&code, &[]);
+		builder.add_export_by_basic_block(0, b"deploy");
+		builder.add_export_by_basic_block(1, b"call");
+		builder
+	}
+
 	/// A contract that declares this memory and returns at once from both exports.
 	///
 	/// The code is the same for every memory, so two such contracts differ only in what they
 	/// declare.
 	fn contract(self) -> Vec<u8> {
-		let ret = Instruction::jump_indirect(Reg::RA.into(), 0);
-		let mut builder = ProgramBlobBuilder::new(InstructionSetKind::ReviveV1);
-		builder.set_rw_data_size(self.rw_data_size());
-		builder.set_stack_size(self.stack_size());
-		builder.set_code(&[ret, ret], &[]);
-		builder.add_export_by_basic_block(0, b"deploy");
-		builder.add_export_by_basic_block(1, b"call");
+		self.program(&[], &[Instruction::jump_indirect(Reg::RA.into(), 0)])
+			.into_vec()
+			.unwrap()
+	}
+
+	/// A contract that declares this memory and writes to all of it.
+	///
+	/// Its `call` export stores a byte in every page of the read-write data and of the stack,
+	/// from the near end of each region to its far end. Then it has `call_data_copy` write 32
+	/// bytes to the far end of each region. With 16 bytes of call data the host function
+	/// writes the first half of them and zeroes the second.
+	fn contract_using_all_memory(self) -> Vec<u8> {
+		const COPIED: u32 = 32;
+		let map = self.map();
+		let reg = |reg: Reg| reg.into();
+		let store = |address: u32| Instruction::store_imm_u8(address.cast_signed(), 1);
+		let call_data_copy = |out_ptr: u32| {
+			[
+				Instruction::load_imm64(reg(Reg::A0), out_ptr.into()),
+				Instruction::load_imm64(reg(Reg::A1), COPIED.into()),
+				Instruction::load_imm64(reg(Reg::A2), 0),
+				Instruction::ecalli(0),
+			]
+		};
+
+		let mut call = Vec::new();
+		// The read-write data grows upwards from its lowest address.
+		call.extend(
+			(1..=self.rw_data_pages)
+				.map(|pages| store(map.rw_data_address() + pages * limits::PAGE_SIZE - 1)),
+		);
+		// The stack grows downwards from its highest address.
+		call.extend(
+			(1..=self.stack_pages)
+				.map(|pages| store(map.stack_address_high() - pages * limits::PAGE_SIZE)),
+		);
+		if self.rw_data_pages > 0 {
+			call.extend(call_data_copy(map.rw_data_range().end - COPIED));
+		}
+		if self.stack_pages > 0 {
+			call.extend(call_data_copy(map.stack_address_low()));
+		}
+		call.push(Instruction::jump_indirect(reg(Reg::RA), 0));
+		self.program(&[b"call_data_copy"], &call).into_vec().unwrap()
+	}
+
+	/// A contract that declares this memory and returns `len` bytes of it from `address`.
+	///
+	/// The code gives the read-write data the initial contents `rw_data`, and the read-write
+	/// data is declared as `rw_data_size` bytes instead of whole pages.
+	fn contract_returning(
+		self,
+		rw_data_size: u32,
+		rw_data: Vec<u8>,
+		address: u32,
+		len: u32,
+	) -> Vec<u8> {
+		assert_eq!(rw_data_size.div_ceil(limits::PAGE_SIZE), self.rw_data_pages);
+		let reg = |reg: Reg| reg.into();
+		let mut builder = self.program(
+			&[b"seal_return"],
+			&[
+				Instruction::load_imm64(reg(Reg::A0), 0),
+				Instruction::load_imm64(reg(Reg::A1), address.into()),
+				Instruction::load_imm64(reg(Reg::A2), len.into()),
+				Instruction::ecalli(0),
+				Instruction::trap,
+			],
+		);
+		builder.set_rw_data_size(rw_data_size);
+		builder.set_rw_data(rw_data);
 		builder.into_vec().unwrap()
 	}
 }
@@ -311,6 +401,53 @@ fn transaction_is_charged_for_the_memory_of_its_first_frame() {
 }
 
 #[test]
+fn frame_is_charged_for_the_pages_its_code_declares() {
+	run(|| {
+		// Both contracts get a buffer of 64 pages for their read-write data from the
+		// interpreter, which rounds to powers of two. The charge is for the pages that are
+		// zeroed, which are the declared ones.
+		let (resolc, rounded) = (Memory::RESOLC, Memory { rw_data_pages: 64, ..Memory::RESOLC });
+		let (resolc_code, rounded_code) = (resolc.contract(), rounded.contract());
+		assert_eq!(resolc_code.len(), rounded_code.len());
+		let more_pages = rounded.weight().saturating_sub(resolc.weight());
+		assert!(more_pages.ref_time() > 0);
+
+		let (resolc, rounded) = (deploy(resolc_code), deploy(rounded_code));
+		assert_eq!(call_weight(rounded, &[]).saturating_sub(call_weight(resolc, &[])), more_pages);
+	});
+}
+
+#[test]
+fn frame_is_charged_for_the_initial_data_its_memory_is_filled_with() {
+	run(|| {
+		// Two contracts of the same length that declare the same memory. One has initial
+		// contents for 33 of its 64 pages of read-write data, which the interpreter copies from
+		// the code. The other one has these bytes as read-only data, which is not copied, and
+		// its read-write data is zeroed.
+		let memory = Memory { rw_data_pages: 64, ..Memory::RESOLC };
+		let initial_len = 32 * limits::PAGE_SIZE + 1;
+		let ret = [Instruction::jump_indirect(Reg::RA.into(), 0)];
+		let mut copied = memory.program(&[], &ret);
+		copied.set_ro_data_size(initial_len);
+		copied.set_rw_data(vec![1; initial_len as usize]);
+		let mut zeroed = memory.program(&[], &ret);
+		zeroed.set_ro_data_size(initial_len);
+		zeroed.set_ro_data(vec![1; initial_len as usize]);
+		let (copied, zeroed) = (copied.into_vec().unwrap(), zeroed.into_vec().unwrap());
+		assert_eq!(copied.len(), zeroed.len());
+
+		let with_initial_data =
+			pvm_memory_weight(memory.rw_data_size(), initial_len, memory.stack_size());
+		assert_ne!(with_initial_data, memory.weight());
+		let (copied, zeroed) = (deploy(copied), deploy(zeroed));
+		assert_eq!(
+			call_weight(copied, &[]).saturating_add(memory.weight()),
+			call_weight(zeroed, &[]).saturating_add(with_initial_data),
+		);
+	});
+}
+
+#[test]
 fn frame_is_not_created_when_its_memory_cannot_be_paid() {
 	run(|| {
 		let (small, large) = deploy_small_and_large();
@@ -365,12 +502,82 @@ fn callee_with_only_the_call_stipend_runs() {
 #[test]
 fn contract_can_use_the_memory_it_declares() {
 	run(|| {
-		let Memory { rw_data_pages, stack_pages } = Memory::LARGE;
-		let contract = deploy(VmBinaryModule::with_memory_growth(rw_data_pages, stack_pages).code);
-		call_weight(contract, &[]);
-
-		// Called by another contract, the frame is charged to that contract.
 		let caller = deploy(caller(Start::Call { ref_time_limit: u64::MAX }, 3));
-		call_weight(caller, contract.as_bytes());
+		for memory in [Memory::SMALL, Memory::RESOLC, Memory::LARGE] {
+			let contract = deploy(memory.contract_using_all_memory());
+			call_weight(contract, &[7; 16]);
+
+			// Called by another contract, the frame is charged to that contract.
+			call_weight(caller, contract.as_bytes());
+		}
+	});
+}
+
+#[test]
+fn memory_is_allocated_before_the_contract_runs() {
+	run(|| {
+		for memory in [
+			Memory::SMALL,
+			Memory::RESOLC,
+			Memory::LARGE,
+			Memory { rw_data_pages: 0, stack_pages: 2 },
+			Memory { rw_data_pages: 3, stack_pages: 0 },
+		] {
+			let code = memory.contract_using_all_memory();
+			let hash = H256(keccak_256(&code));
+			let mut setup = CallSetup::<Test>::new(VmBinaryModule { code, hash });
+			let (mut ext, module) = setup.ext();
+			let mut prepared = CallSetup::<Test>::prepare_call(&mut ext, module, vec![7; 16]);
+
+			// From here on the interpreter cannot allocate memory for the contract: a write
+			// that needs a buffer it does not have traps the contract, and fails the host
+			// function that makes it. The contract writes to every page it declares, and so
+			// do host functions on its behalf.
+			prepared.forbid_memory_allocation();
+			let result = prepared.call();
+			assert!(result.is_ok_and(|output| !output.did_revert()));
+		}
+	});
+}
+
+#[test]
+fn memory_starts_as_the_initial_data_of_the_code_and_zero() {
+	run(|| {
+		let page = limits::PAGE_SIZE;
+		let memory = Memory { rw_data_pages: 3, stack_pages: 2 };
+		let map = memory.map();
+		// No byte of the initial contents is zero, the last one included.
+		let initial = |len: u32| (0..len).map(|i| (i % 251) as u8 + 1).collect::<Vec<_>>();
+		let returned =
+			|code: Vec<u8>| builder::bare_call(deploy(code)).build_and_unwrap_result().data;
+
+		for (rw_data_size, initial_len) in [
+			// The initial contents fill the read-write data to its last byte.
+			(3 * page, 3 * page),
+			// The same for a size that is not whole pages. The rest of the last page is zero.
+			(2 * page + 100, 2 * page + 100),
+			(3 * page, page + 7),
+			(3 * page, 1),
+			(3 * page, 0),
+		] {
+			let rw_data = map.rw_data_range();
+			let code = memory.contract_returning(
+				rw_data_size,
+				initial(initial_len),
+				rw_data.start,
+				3 * page,
+			);
+			let mut expected = initial(initial_len);
+			expected.resize(rw_data.len(), 0);
+			assert_eq!(
+				returned(code),
+				expected,
+				"rw_data_size = {rw_data_size}, initial_len = {initial_len}"
+			);
+		}
+
+		let stack = map.stack_range();
+		let code = memory.contract_returning(3 * page, initial(3 * page), stack.start, 2 * page);
+		assert_eq!(returned(code), vec![0; stack.len()]);
 	});
 }

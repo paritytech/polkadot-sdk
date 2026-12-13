@@ -902,6 +902,44 @@ pub struct PreparedCall<'a, E: Ext> {
 }
 
 impl<'a, E: Ext> PreparedCall<'a, E> {
+	/// Makes the interpreter allocate the read-write data and the stack of the contract.
+	///
+	/// The interpreter keeps each of the two regions in one buffer. A buffer starts empty, and
+	/// when the contract or a host function writes beyond it, the interpreter replaces it by
+	/// one of the next power of two of the size the write needs: it zeroes the new part and
+	/// copies the old buffer. It charges no gas for that work.
+	///
+	/// A write to the far end of a region needs the whole region, so the interpreter allocates
+	/// the final buffer in that one step. There is no older buffer to copy, and no write
+	/// within the region goes beyond the buffer afterwards, so the contract cannot make the
+	/// interpreter allocate, zero or copy any more memory. The byte written to the far end is
+	/// the byte read from there. The memory the contract sees is therefore what it is without
+	/// this step: the read-write data the code comes with, and zero everywhere else.
+	///
+	/// The caller of the frame is charged for this step when the frame is created, see
+	/// [`crate::exec::Executable::charge_frame_memory`].
+	fn allocate_memory(&mut self) -> Result<(), DispatchError> {
+		let memory_map = self.module.memory_map();
+		let (rw_data, stack) = (memory_map.rw_data_range(), memory_map.stack_range());
+		// The read-write data grows upwards from its lowest address, the stack downwards from
+		// its highest.
+		let far_ends = [
+			(!rw_data.is_empty()).then(|| rw_data.end.saturating_sub(1)),
+			(!stack.is_empty()).then_some(stack.start),
+		];
+		for address in far_ends.into_iter().flatten() {
+			let mut byte = [0u8];
+			self.instance
+				.read_memory_into(address, &mut byte)
+				.and_then(|byte| self.instance.write_memory(address, byte))
+				.map_err(|err| {
+					log::debug!(target: LOG_TARGET, "failed to allocate guest memory: {err:?}");
+					Error::<E::T>::CodeRejected
+				})?;
+		}
+		Ok(())
+	}
+
 	pub fn call(mut self) -> ExecResult {
 		let exec_result = loop {
 			let interrupt = self.instance.run();
@@ -919,6 +957,17 @@ impl<'a, E: Ext> PreparedCall<'a, E> {
 		crate::tracing::if_tracing(|tracer| tracer.exit_step(&self.runtime, None));
 		sync_result?;
 		exec_result
+	}
+}
+
+#[cfg(test)]
+impl<'a, E: Ext> PreparedCall<'a, E> {
+	/// Makes every further allocation of memory for the contract fail.
+	///
+	/// A write that needs a buffer the interpreter does not have then traps the contract, or
+	/// fails the host function that makes it.
+	pub fn forbid_memory_allocation(&mut self) {
+		self.instance.set_interpreter_max_allocation_size(Some(0));
 	}
 }
 

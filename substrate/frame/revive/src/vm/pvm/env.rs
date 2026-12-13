@@ -40,7 +40,7 @@ use sp_io::hashing::keccak_256;
 use sp_runtime::{DispatchError, SaturatedConversion};
 
 impl<T: Config> ContractBlob<T> {
-	/// Compile and instantiate contract.
+	/// Compile and instantiate contract, and allocate its memory.
 	///
 	/// With the interpreter backend the instance starts with the frame's gas plus a credit for
 	/// the first allocation of the interpreter's map of compiled blocks:
@@ -50,6 +50,9 @@ impl<T: Config> ContractBlob<T> {
 	/// transaction uploads. The frame's meter keeps accounting against the gas it handed over, so
 	/// the credit is not counted as the callee's consumption. Other backends do not charge for the
 	/// map and get no credit.
+	///
+	/// The read-write data and the stack of the instance are allocated in full before the
+	/// contract runs, see `PreparedCall::allocate_memory`.
 	pub fn prepare_call<E: Ext<T = T>>(
 		self,
 		mut runtime: Runtime<E, polkavm::RawInstance>,
@@ -123,7 +126,9 @@ impl<T: Config> ContractBlob<T> {
 			.map_err(|_| Error::<T>::CodeRejected)?;
 		instance.prepare_call_untyped(entry_program_counter, &[]);
 
-		Ok(PreparedCall { module, instance, runtime })
+		let mut prepared_call = PreparedCall { module, instance, runtime };
+		prepared_call.allocate_memory()?;
+		Ok(prepared_call)
 	}
 }
 
