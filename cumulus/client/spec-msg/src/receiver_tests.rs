@@ -1277,6 +1277,46 @@ fn first_block_budget_cuts_preserve_delivery_and_every_bundle_lifts() {
 }
 
 #[test]
+fn a_finalized_successor_releases_the_old_lane_after_its_last_live_block() {
+	let sender = Sender::new();
+	let root =
+		sender.author(vec![(lane(0), payloads(1, 3)), (ack(US), vec![register(0).encode()])]);
+	let receiver = receiver(&sender, Budget::default());
+	let old = lanes(1, true);
+	block_on(receiver.on_root(source(), root, &old));
+
+	// A full queue can hide the channel while both registers are still watched.
+	let next = OutChannelId { num: 2, ..out_id() };
+	let mut overlap = lanes(0, true);
+	overlap.registers.insert(next, MessagePosition(0));
+	overlap
+		.channels
+		.insert(InChannelId { domain: 1, ..in_id(2) }, MmrFrontier::new());
+	receiver.on_finalized(1, &ChainView::default());
+	receiver.on_finalized(2, &view_of(overlap));
+	assert!(receiver.is_settled(&source(), &root, &old));
+
+	// A sealed block on another fork needs the tail to lift its cut prefix.
+	let mut chain = Chain { number: 3, ..Default::default() };
+	let record = chain.cut_block(&receiver, 1);
+	let successor = view_of(SourceWants {
+		channels: BTreeMap::from([(in_id(2), MmrFrontier::new())]),
+		registers: BTreeMap::from([(next, MessagePosition(0))]),
+	});
+	receiver.on_finalized(3, &successor);
+	assert_requires(&receiver, &[record], root);
+	receiver.on_finalized(4, &successor);
+	assert!(!receiver.is_settled(&source(), &root, &lanes(0, true)));
+
+	// A late request for the old lane must start with an empty buffer.
+	block_on(receiver.on_root(source(), root, &old));
+	assert!(matches!(
+		sender.requests(lane(0)).get(1),
+		Some(MessagesRequest::Range { start: MessagePosition(0), .. })
+	));
+}
+
+#[test]
 fn a_cut_endpoint_keeps_its_lift_material_past_finality() {
 	let sender = Sender::new();
 	let root1 = sender.author(vec![(channel(US), payloads(1, 10))]);
