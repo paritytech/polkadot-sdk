@@ -186,10 +186,6 @@ fn oldest_key() -> Vec<u8> {
 	key(b'o', &[])
 }
 
-fn pruned_state_key() -> Vec<u8> {
-	key(b'x', &[])
-}
-
 /// The seeded streams whose leaves below the floor may still be owed (see [`Archive::seed`]).
 fn backfill_key() -> Vec<u8> {
 	key(b'k', &[])
@@ -585,13 +581,10 @@ where
 				let boundary: Boundary<H> =
 					self.load(&boundary_key(&hash))?.ok_or(ArchiveError::UnknownBlock)?;
 				batch.delete.extend([canon_key(number), boundary_key(&hash)]);
-				if boundary.state_at == Some(hash) {
-					states.push((hash, false));
+				// The oldest boundary can inherit a state from before the horizon.
+				if let Some(at) = boundary.state_at.filter(|at| number == oldest || *at == hash) {
+					states.push((at, false));
 				}
-			}
-			if let Some(hash) = self.load::<H>(&pruned_state_key())? {
-				states.push((hash, false));
-				batch.delete.push(pruned_state_key());
 			}
 			anchor.hash
 		} else {
@@ -1108,24 +1101,17 @@ where
 			}
 			batch.delete.push(boundary_key(&hash));
 			batch.delete.push(canon_key(oldest));
-			if boundary.state_at == Some(hash) {
-				dropped_states.push(hash);
+			if let Some(at) = boundary.state_at.filter(|at| dropped_states.last() != Some(at)) {
+				dropped_states.push(at);
 			}
 			oldest += 1;
 		}
-		// A dropped block's state is still current while the kept blocks have sent nothing since:
-		// they all point at it, and for an idle sender its root is the newest included one. Keep
-		// that state and its root; delete every other dropped state with its root. Only the oldest
-		// kept block can point at a dropped state, and every later kept one then points at it too.
+		// An idle block can still need the last expired block's state and root.
 		let oldest_hash = self.canon(oldest).ok_or(ArchiveError::UnknownBlock)?;
 		let oldest_boundary = self.boundary(&oldest_hash).ok_or(ArchiveError::UnknownBlock)?;
-		let current = oldest_boundary.state_at;
-		let previous: Option<H> = self.load(&pruned_state_key())?;
-		let mut pruned_state = None;
 		let mut removed = BTreeMap::<Hash, Vec<H>>::new();
-		for hash in previous.into_iter().chain(dropped_states) {
-			if Some(hash) == current {
-				pruned_state = Some(hash);
+		for hash in dropped_states {
+			if Some(hash) == oldest_boundary.state_at {
 				continue;
 			}
 			if let Some(root) = self.block_state(&hash).ok_or(ArchiveError::UnknownBlock)?.root {
@@ -1135,10 +1121,6 @@ where
 		}
 		batch.insert.push((oldest_key(), oldest.encode()));
 		self.remove_occurrences(&mut batch, removed)?;
-		match pruned_state {
-			Some(hash) => batch.insert.push((pruned_state_key(), hash.encode())),
-			None => batch.delete.push(pruned_state_key()),
-		}
 
 		// Raise the floors, in the same batch: the parent of the oldest kept block is read here,
 		// before its boundary goes.

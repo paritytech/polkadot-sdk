@@ -410,6 +410,11 @@ fn replacing_a_checkpoint_removes_unreachable_rows() -> Result<(), ArchiveError>
 		let mut model = Model::default();
 		import(&mut archive, &mut model, 1, vec![(stream, leaves[..5].to_vec())]);
 		archive.retain(1, Some(&[(stream, 0)].into()), 0)?;
+		if up_to == 0 {
+			// Only the idle child still points to the first block's state at replacement.
+			archive.import_block(2, 1, 2, 1, vec![], None)?;
+			archive.retain(2, None, 1)?;
+		}
 		seed(&mut archive, up_to)?;
 		let mut archive = TestArchive::open(store.clone());
 		if up_to == 0 {
