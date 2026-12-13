@@ -547,8 +547,9 @@ impl Sim {
 	fn check_keys(&self) -> Result<(), String> {
 		let mut want = BTreeSet::new();
 		let tip = self.tip();
-		if tip > 0 || !self.side.is_empty() {
-			want.insert(key(b't', &[]));
+		let empty = tip == 0 && self.side.is_empty();
+		if self.archive.is_empty() != Ok(empty) {
+			return Err(format!("[keys] expected is_empty() to return {empty}"));
 		}
 		let first = self.oldest.unwrap_or(1);
 		let mut states = BTreeSet::new();
@@ -581,7 +582,7 @@ impl Sim {
 				want.insert(key(b'f', &[&stream.encode()]));
 			}
 		}
-		if self.finalized == 0 && (tip > 0 || !self.side.is_empty()) {
+		if self.finalized == 0 && !empty {
 			want.insert(key(b'i', &[]));
 		}
 		for n in self.finalized + 1..=tip {
