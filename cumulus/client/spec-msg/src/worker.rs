@@ -26,7 +26,7 @@
 //!   with the sender runtime's applied ACKs at that block.
 
 use crate::{
-	archive::Archive,
+	archive::{Archive, MAX_LEAVES_PER_RESPONSE},
 	fetch::{self, RequestError, Rotating, Transport},
 	metrics::{FetchKind, Metrics},
 	protocol::MAX_PAYLOAD_BYTES,
@@ -428,10 +428,9 @@ pub async fn run_backfill<Block, C, S, T>(
 	}
 }
 
-/// One round: fetch from the own chain's peers what each seeded stream owes below its floor. A
-/// channel owes its leaves from its retained floor; any other stream its head. Fetched under
-/// `finalized`'s root, which the own peers still hold. A stream that fails waits for the next
-/// round.
+/// Fetch one batch per seeded stream under the finalized root, working backwards from the
+/// serving floor. Channels need history down to the retained floor. Other streams need only
+/// their head. A failed batch waits for the next round.
 pub(crate) async fn backfill<H, S, T>(
 	archive: &RwLock<Archive<H, S>>,
 	finalized: &H,
@@ -457,8 +456,10 @@ pub(crate) async fn backfill<H, S, T>(
 		let response = if target >= floor {
 			None
 		} else {
+			// Each batch must end at the stored peaks so it can be verified and committed alone.
+			let start = target.max(floor.saturating_sub(MAX_LEAVES_PER_RESPONSE));
 			let Some((frontier, payloads)) =
-				fetch_range(transport, us, stream, under, target, floor, &metrics).await
+				fetch_range(transport, us, stream, under, start, floor, &metrics).await
 			else {
 				log::debug!(target: LOG_TARGET, "No own peer served {stream:?} below {floor}");
 				continue;
