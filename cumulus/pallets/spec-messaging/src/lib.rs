@@ -186,17 +186,9 @@ pub mod pallet {
 		/// Weight information for the calls and hooks.
 		type WeightInfo: WeightInfo;
 
-		/// Origin allowed to open an outbound channel.
-		/// Open a lane only after the relay runtime checks the receiver's `Requires` against the
-		/// sender's `Provides`.
-		type OpenChannelOrigin: EnsureOrigin<Self::RuntimeOrigin>;
-
-		/// Origin allowed to accept and close an inbound channel.
-		/// Accept a lane only after the relay runtime checks the receiver's `Requires` against
-		/// the sender's `Provides`.
-		type AcceptChannelOrigin: EnsureOrigin<Self::RuntimeOrigin>;
-
-		/// Origin allowed to flag a sibling's HRMP channel as closing in favour of spec-msg.
+		/// Privileged origin for lane management, HRMP cutover and queue control.
+		/// Open or accept a lane only after the relay runtime checks the receiver's
+		/// `Requires` against the sender's `Provides`.
 		type ChannelManagementOrigin: EnsureOrigin<Self::RuntimeOrigin>;
 	}
 
@@ -516,7 +508,7 @@ pub mod pallet {
 			domain: u8,
 			num: u16,
 		) -> DispatchResult {
-			T::OpenChannelOrigin::ensure_origin(origin)?;
+			T::ChannelManagementOrigin::ensure_origin(origin)?;
 			ensure!(recipient != T::SelfParaId::get(), Error::<T>::ChannelToSelf);
 			let channel = OutChannelId { recipient, domain, num };
 			let last = LastOutboundLane::<T>::get((recipient, domain));
@@ -550,7 +542,7 @@ pub mod pallet {
 			num: u16,
 			max_message_size: u32,
 		) -> DispatchResult {
-			T::AcceptChannelOrigin::ensure_origin(origin)?;
+			T::ChannelManagementOrigin::ensure_origin(origin)?;
 			ensure!(sender != T::SelfParaId::get(), Error::<T>::ChannelToSelf);
 			ensure!(T::DataHandler::handles(domain), Error::<T>::UnsupportedLane);
 			ensure!(max_message_size <= T::MaxEncodedLeafSize::get(), Error::<T>::MessageTooBig);
@@ -585,7 +577,7 @@ pub mod pallet {
 			num: u16,
 			max_message_size: u32,
 		) -> DispatchResult {
-			T::AcceptChannelOrigin::ensure_origin(origin)?;
+			T::ChannelManagementOrigin::ensure_origin(origin)?;
 			ensure!(max_message_size <= T::MaxEncodedLeafSize::get(), Error::<T>::MessageTooBig);
 			let channel = InChannelId { sender, domain, num };
 			let mut state = InChannels::<T>::get(channel.queue(), channel.num.to_be_bytes())
@@ -616,7 +608,7 @@ pub mod pallet {
 			domain: u8,
 			num: u16,
 		) -> DispatchResult {
-			T::OpenChannelOrigin::ensure_origin(origin)?;
+			T::ChannelManagementOrigin::ensure_origin(origin)?;
 			let channel = OutChannelId { recipient, domain, num };
 			let state = OutChannels::<T>::get(channel).ok_or(Error::<T>::UnknownChannel)?;
 			ensure!(state.want_open, Error::<T>::AlreadyClosed);
@@ -633,7 +625,7 @@ pub mod pallet {
 			domain: u8,
 			num: u16,
 		) -> DispatchResult {
-			T::OpenChannelOrigin::ensure_origin(origin)?;
+			T::ChannelManagementOrigin::ensure_origin(origin)?;
 			let channel = OutChannelId { recipient, domain, num };
 			let state = OutChannels::<T>::take(channel).ok_or(Error::<T>::UnknownChannel)?;
 			Self::deposit_event(Event::OutboundChannelForceClosed {
@@ -656,7 +648,7 @@ pub mod pallet {
 			domain: u8,
 			num: u16,
 		) -> DispatchResult {
-			T::AcceptChannelOrigin::ensure_origin(origin)?;
+			T::ChannelManagementOrigin::ensure_origin(origin)?;
 			let channel = InChannelId { sender, domain, num };
 			let mut state = InChannels::<T>::get(channel.queue(), channel.num.to_be_bytes())
 				.ok_or(Error::<T>::UnknownChannel)?;
@@ -680,7 +672,7 @@ pub mod pallet {
 			domain: u8,
 			num: u16,
 		) -> DispatchResult {
-			T::AcceptChannelOrigin::ensure_origin(origin)?;
+			T::ChannelManagementOrigin::ensure_origin(origin)?;
 			let channel = InChannelId { sender, domain, num };
 			InChannels::<T>::try_mutate(
 				channel.queue(),
