@@ -375,16 +375,10 @@ fn an_xcm_one_framing_short_of_the_bound_is_the_largest_that_fits() {
 
 fn consume(payloads: &[Vec<u8>]) {
 	use cumulus_pallet_spec_messaging::OnSpecMsgData;
-	let stream = cumulus_primitives_spec_messaging::StreamId::Channel {
-		recipient: crate::ParachainInfo::parachain_id(),
-		domain: 0,
-		num: 0,
-	};
-	for (i, payload) in payloads.iter().enumerate() {
+	let queue = InboundQueueId { sender: SIBLING.into(), domain: 0 };
+	for payload in payloads {
 		<Runtime as cumulus_pallet_spec_messaging::Config>::DataHandler::on_data(
-			SIBLING.into(),
-			stream,
-			MessagePosition(i as u64),
+			queue,
 			payload.clone(),
 		);
 	}
