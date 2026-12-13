@@ -225,6 +225,7 @@ pub fn run<Block, P, BI, CIDP, Client, Backend, RClient, CHP, Proposer, CS, Spaw
 		relay_client.clone(),
 		para_client.clone(),
 		para_id,
+		relay_chain_slot_duration,
 	);
 
 	let (tx, rx) = tracing_unbounded("mpsc_builder_to_collator", 100);

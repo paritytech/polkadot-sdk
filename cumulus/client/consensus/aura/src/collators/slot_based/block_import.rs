@@ -35,7 +35,7 @@ use sp_consensus::BlockOrigin;
 use sp_runtime::traits::{Block as BlockT, HashingFor, Header as _};
 use sp_trie::proof_size_extension::{ProofSizeExt, RecordingProofSizeProvider};
 use std::sync::Arc;
-use tokio::sync::mpsc;
+use tokio::sync::broadcast;
 
 /// The aux storage key used to store the ignored nodes for the given block hash.
 fn ignored_nodes_key<H: Encode>(block_hash: H) -> Vec<u8> {
@@ -68,22 +68,34 @@ fn load_ignored_nodes<Block: BlockT, B: AuxStore>(
 	}
 }
 
+// Must cover the chain's unincluded segment, with room for short forks. Older blocks on the same
+// fork are already included.
+pub(super) const BACKFILL_CAPACITY: usize = 64;
+
 /// Handle for receiving the block and the storage proof from the [`SlotBasedBlockImport`].
 ///
 /// This handle should be passed to [`Params`](super::Params) or can also be dropped if the node is
 /// not running as collator.
 pub struct SlotBasedBlockImportHandle<Block> {
-	receiver: mpsc::Receiver<(Block, Arc<StorageProof>)>,
+	receiver: broadcast::Receiver<(Block, Arc<StorageProof>)>,
 }
 
-impl<Block> SlotBasedBlockImportHandle<Block> {
+impl<Block: Clone> SlotBasedBlockImportHandle<Block> {
+	pub(super) fn channel() -> (broadcast::Sender<(Block, Arc<StorageProof>)>, Self) {
+		let (sender, receiver) = broadcast::channel(BACKFILL_CAPACITY);
+		(sender, Self { receiver })
+	}
+
 	/// Returns the next item.
 	///
 	/// The future will never return when the internal channel is closed.
 	pub async fn next(&mut self) -> (Block, Arc<StorageProof>) {
-		match self.receiver.recv().await {
-			Some(item) => item,
-			None => futures::future::pending().await,
+		loop {
+			match self.receiver.recv().await {
+				Ok(entry) => return entry,
+				Err(broadcast::error::RecvError::Lagged(_)) => continue,
+				Err(broadcast::error::RecvError::Closed) => futures::future::pending().await,
+			}
 		}
 	}
 }
@@ -130,7 +142,7 @@ where
 pub struct SlotBasedBlockImport<Block: BlockT, BI, Client> {
 	inner: BI,
 	client: Arc<Client>,
-	sender: mpsc::Sender<(Block, Arc<StorageProof>)>,
+	sender: broadcast::Sender<(Block, Arc<StorageProof>)>,
 }
 
 impl<Block: BlockT, BI, Client> SlotBasedBlockImport<Block, BI, Client> {
@@ -143,11 +155,11 @@ impl<Block: BlockT, BI, Client> SlotBasedBlockImport<Block, BI, Client> {
 	where
 		Client: PreCommitActions<Block> + HeaderBackend<Block> + 'static,
 	{
-		let (sender, receiver) = mpsc::channel(1);
+		let (sender, handle) = SlotBasedBlockImportHandle::channel();
 
 		register_ignored_nodes_cleanup(client.clone());
 
-		(Self { sender, client, inner }, SlotBasedBlockImportHandle { receiver })
+		(Self { sender, client, inner }, handle)
 	}
 
 	/// Get the [`ProofRecorderIgnoredNodes`] for `parent`.
@@ -371,24 +383,20 @@ where
 					BlockOrigin::ConsensusBroadcast
 			);
 
-		// Reserve before execution so slow relay queries cannot accumulate imported proofs.
-		let permit = if execute && collect_for_resubmission {
-			self.sender.reserve().await.ok()
-		} else {
-			None
-		};
-
 		let imported = if execute {
-			self.execute_block_and_collect_storage_proof(&mut params, permit.is_some())
-				.await?
+			self.execute_block_and_collect_storage_proof(
+				&mut params,
+				collect_for_resubmission && self.sender.receiver_count() > 0,
+			)
+			.await?
 		} else {
 			None
 		};
 
 		let result = self.inner.import_block(params).await.map_err(Into::into)?;
 
-		if let (Some(permit), Some(imported)) = (permit, imported) {
-			permit.send(imported);
+		if let Some(imported) = imported {
+			let _ = self.sender.send(imported);
 		}
 
 		Ok(result)
@@ -462,56 +470,40 @@ mod tests {
 	#[case::network_broadcast(BlockOrigin::NetworkBroadcast)]
 	#[case::consensus_broadcast(BlockOrigin::ConsensusBroadcast)]
 	#[tokio::test]
-	async fn imports_wait_for_backfill_when_proof_capacity_is_full(#[case] origin: BlockOrigin) {
+	async fn imports_continue_while_backfill_is_idle(#[case] origin: BlockOrigin) {
 		let client = Arc::new(TestClientBuilder::default().build());
 		let (importer, mut handle) = SlotBasedBlockImport::new(client.clone(), client.clone());
-		let mut previous = None;
-		for number in 1..=32 {
+		let mut expected = Vec::new();
+		for _ in 0..3 {
 			let block = block(&client);
 			let (header, body) = block.clone().deconstruct();
 			let mut params = BlockImportParams::new(origin, header);
 			params.body = Some(body);
 			params.fork_choice = Some(ForkChoiceStrategy::LongestChain);
-			let clone = importer.clone();
-			let import = clone.import_block(params);
-			futures::pin_mut!(import);
-			if let Some(previous) = previous {
-				assert!(import.as_mut().now_or_never().is_none());
-				assert_eq!(client.info().best_number, number - 1);
-				assert_eq!(handle.receiver.len(), 1);
-				let (forwarded, proof) = handle.next().await;
-				assert_eq!(forwarded, previous);
-				assert!(proof.iter_nodes().next().is_some());
-			}
-			import.await.expect("import succeeds after backfill drains; qed");
-			assert_eq!(client.info().best_number, number);
-			previous = Some(block);
+			tokio::time::timeout(std::time::Duration::from_secs(5), importer.import_block(params))
+				.await
+				.expect("import completes while backfill is idle; qed")
+				.expect("import succeeds; qed");
+			expected.push(block);
 		}
-		let (forwarded, _) = handle.next().await;
-		assert_eq!(Some(forwarded), previous);
-		assert_eq!(handle.receiver.len(), 0);
+		assert_eq!(client.info().best_number, 3);
+		for block in expected {
+			let (forwarded, proof) = handle.next().now_or_never().expect("proof was queued; qed");
+			assert_eq!(forwarded, block);
+			assert!(proof.iter_nodes().next().is_some());
+		}
 	}
 
 	#[tokio::test]
-	async fn dropping_backfill_releases_a_waiting_import() {
-		let client = Arc::new(TestClientBuilder::default().build());
-		let (importer, handle) = SlotBasedBlockImport::new(client.clone(), client.clone());
-		for number in 1..=2 {
-			let (header, body) = block(&client).deconstruct();
-			let mut params = BlockImportParams::new(BlockOrigin::NetworkInitialSync, header);
-			params.body = Some(body);
-			params.fork_choice = Some(ForkChoiceStrategy::LongestChain);
-			let import = importer.import_block(params);
-			futures::pin_mut!(import);
-			if number == 2 {
-				assert!(import.as_mut().now_or_never().is_none());
-				drop(handle);
-				import.await.expect("import continues without a backfill task; qed");
-				assert_eq!(client.info().best_number, 2);
-				return;
-			}
-			import.await.expect("first import succeeds; qed");
+	async fn a_lagging_receiver_keeps_the_latest_imports() {
+		let (tx, mut handle) = SlotBasedBlockImportHandle::channel();
+		for n in 0..=BACKFILL_CAPACITY {
+			tx.send((n, Arc::new(StorageProof::empty()))).expect("receiver is alive; qed");
 		}
+		for n in 1..=BACKFILL_CAPACITY {
+			assert_eq!(handle.next().now_or_never().expect("import is queued; qed").0, n);
+		}
+		assert!(handle.next().now_or_never().is_none());
 	}
 
 	#[tokio::test]
