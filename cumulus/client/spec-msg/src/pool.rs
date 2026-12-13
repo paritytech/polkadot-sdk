@@ -192,16 +192,33 @@ impl SourcePool {
 	///
 	/// Bindings above the finalized cursor stay under every kept root: a block built but not yet
 	/// noted as live, or one the runtime cut (lifted by rebasing a later binding), may need them.
+	///
+	/// Drop a lane's payloads, reach, head and bindings once a later lane in the same direction and
+	/// domain is finalized, the lane itself is not, and no live block names it. A full queue can
+	/// hide a live lane, so absence alone proves nothing.
 	pub fn retain_endpoints(
 		&mut self,
 		live: &BTreeSet<(StreamId, u64)>,
 		finalized: &BTreeMap<StreamId, u64>,
 	) {
+		// A live block may still rebase a lift on the tail.
+		let keep_stream = |stream: &StreamId| {
+			let mut last = *stream;
+			match &mut last {
+				StreamId::Channel { num, .. } | StreamId::Ack { num, .. } => *num = u16::MAX,
+			}
+			finalized.range(*stream..=last).next().is_none_or(|(id, _)| id == stream) ||
+				live.range((*stream, 0)..=(*stream, u64::MAX)).next().is_some()
+		};
+		self.payloads.retain(|stream, _| keep_stream(stream));
+		self.reach.retain(|stream, _| keep_stream(stream));
+		self.heads.retain(|stream, _| keep_stream(stream));
+
 		let heads: BTreeSet<_> =
 			self.heads.iter().map(|(stream, head)| (*stream, head.end_count())).collect();
-		let keep = |key: &(StreamId, u64)| live.contains(key) || heads.contains(key);
-		self.bindings.retain(|key @ (stream, count), _| {
-			keep(key) || finalized.get(stream).is_none_or(|cursor| count > cursor)
+		self.bindings.retain(|key @ (stream, count), _| match finalized.get(stream) {
+			Some(cursor) => count > cursor || live.contains(key) || heads.contains(key),
+			None => keep_stream(stream),
 		});
 	}
 }
