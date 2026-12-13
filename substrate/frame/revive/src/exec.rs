@@ -1146,6 +1146,9 @@ where
 		} else {
 			AccessList::new()
 		};
+		if matches!(origin, Origin::Root) {
+			transaction_meter.waive_storage_deposits();
+		}
 		let Some((first_frame, executable)) = Self::new_frame(
 			args,
 			value,
