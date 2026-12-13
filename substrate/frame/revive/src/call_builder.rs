@@ -429,6 +429,82 @@ impl VmBinaryModule {
 		let code = vec![JUMPDEST; size as usize];
 		Self::new(code)
 	}
+
+	/// The most pages of read-write data [`Self::with_memory_growth`] is benchmarked with.
+	///
+	/// 1 MiB. With [`Self::MAX_STACK_PAGES`] of stack next to it, the contract is within the
+	/// memory the upload check admits ([`limits::code::BASELINE_MEMORY_LIMIT`]).
+	pub const MAX_RW_DATA_PAGES: u32 = 256;
+
+	/// The most pages of stack [`Self::with_memory_growth`] is benchmarked with.
+	///
+	/// 480 KiB, see [`Self::MAX_RW_DATA_PAGES`].
+	pub const MAX_STACK_PAGES: u32 = 120;
+
+	/// A contract that declares `rw_data_pages` of read-write data and `stack_pages` of stack and
+	/// whose `call` export makes the interpreter allocate, zero and copy as much of them as a
+	/// contract can per page.
+	///
+	/// The interpreter keeps each region in one buffer. A write beyond the buffer replaces it by
+	/// one of the next power of two of the size the write needs, at least a page: the old buffer
+	/// is copied and the new part is zeroed up to the write. The `call` export stores one byte
+	/// at the far end of each buffer size in [`Self::memory_growth_steps`], first for the
+	/// read-write data and then for the stack, and returns. For a region of `n` pages that
+	/// zeroes `n` pages and copies `n - 1` pages, so the work is linear in `n`. For a power of
+	/// two the steps are every buffer size up to `n`, which is the most a contract can make the
+	/// interpreter do for a region whose largest buffer is `n` pages.
+	pub fn with_memory_growth(rw_data_pages: u32, stack_pages: u32) -> Self {
+		use polkavm_common::{
+			abi::MemoryMapBuilder,
+			program::{Instruction, InstructionSetKind, Reg},
+			writer::ProgramBlobBuilder,
+		};
+
+		let rw_data_size = rw_data_pages * limits::PAGE_SIZE;
+		let stack_size = stack_pages * limits::PAGE_SIZE;
+		let map = MemoryMapBuilder::new(limits::PAGE_SIZE)
+			.rw_data_size(rw_data_size)
+			.stack_size(stack_size)
+			.build()
+			.expect("callers pass sizes that fit the address space; qed");
+		let store = |address: u32| Instruction::store_imm_u8(address.cast_signed(), 1);
+
+		let ret = Instruction::jump_indirect(Reg::RA.into(), 0);
+		let mut code = vec![ret];
+		// The read-write data grows upwards from its lowest address.
+		code.extend(
+			Self::memory_growth_steps(rw_data_pages)
+				.map(|pages| store(map.rw_data_address() + pages * limits::PAGE_SIZE - 1)),
+		);
+		// The stack grows downwards from its highest address.
+		code.extend(
+			Self::memory_growth_steps(stack_pages)
+				.map(|pages| store(map.stack_address_high() - pages * limits::PAGE_SIZE)),
+		);
+		code.push(ret);
+
+		let mut builder = ProgramBlobBuilder::new(InstructionSetKind::ReviveV1);
+		builder.set_rw_data_size(rw_data_size);
+		builder.set_stack_size(stack_size);
+		builder.set_code(&code, &[]);
+		builder.add_export_by_basic_block(0, b"deploy");
+		builder.add_export_by_basic_block(1, b"call");
+		Self::new(builder.into_vec().expect("the program built here is valid; qed"))
+	}
+
+	/// The buffer sizes in pages that [`Self::with_memory_growth`] takes a region of `pages`
+	/// through, in ascending order.
+	///
+	/// They are the powers of two in the binary representation of `pages - 1`, followed by
+	/// `pages`. Every step but the last is a buffer that the next step copies, so the copies add
+	/// up to `pages - 1`.
+	pub fn memory_growth_steps(pages: u32) -> impl Iterator<Item = u32> {
+		let copied = pages.saturating_sub(1);
+		(0..u32::BITS)
+			.map(|bit| 1 << bit)
+			.filter(move |buffer_pages| copied & buffer_pages != 0)
+			.chain((pages > 0).then_some(pages))
+	}
 }
 
 #[cfg(feature = "runtime-benchmarks")]

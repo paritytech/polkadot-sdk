@@ -1225,6 +1225,38 @@ mod benchmarks {
 		}
 	}
 
+	/// Measures the memory a PVM contract can make the interpreter allocate, per page.
+	///
+	/// The interpreter allocates, zeroes and copies the buffers for the read-write data and the
+	/// stack of an instance as the contract writes to them, and charges no gas for it. The
+	/// called contract declares `r` pages of read-write data and `s` pages of stack and takes
+	/// both through the buffer sizes that zero every page and copy all but one (see
+	/// [`VmBinaryModule::with_memory_growth`]). That takes one store per buffer size, at most
+	/// nine per region, whose execution is charged as gas. The caches are evicted first, so the
+	/// buffers the allocator hands out are not in them.
+	///
+	/// The slopes are charged to the caller of a PVM frame when the frame is created, for the
+	/// pages of the largest buffer of each region. That is the next power of two of the pages
+	/// the code declares, for which the measured work is the most the contract can cause.
+	#[benchmark(pov_mode = Ignored)]
+	fn pvm_memory_grow(
+		r: Linear<0, { VmBinaryModule::MAX_RW_DATA_PAGES }>,
+		s: Linear<0, { VmBinaryModule::MAX_STACK_PAGES }>,
+	) {
+		let mut setup = CallSetup::<T>::new(VmBinaryModule::with_memory_growth(r, s));
+		let (mut ext, module) = setup.ext();
+		let prepared = CallSetup::<T>::prepare_call(&mut ext, module, Vec::new());
+
+		evict_caches();
+		let result;
+		#[block]
+		{
+			result = prepared.call();
+		}
+
+		assert!(result.is_ok_and(|output| !output.did_revert()));
+	}
+
 	// `c`: Size of the code in bytes.
 	// `i`: Size of the input in bytes.
 	#[benchmark(pov_mode = Measured)]

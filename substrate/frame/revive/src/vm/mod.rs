@@ -37,6 +37,7 @@ use crate::{
 	deposit_payment,
 	exec::{ExecResult, Executable, ExportedFunction, Ext},
 	frame_support::ensure,
+	limits,
 	metering::{ChargedAmount, ResourceMeter, State, Token, slope},
 	weights::WeightInfo,
 };
@@ -49,17 +50,38 @@ use sp_runtime::{DispatchError, Saturating, traits::BadOrigin};
 
 /// Validated Vm module ready for execution.
 /// This data structure is immutable once created and stored.
-#[derive(Encode, Decode, scale_info::TypeInfo)]
-#[codec(mel_bound())]
-#[scale_info(skip_type_params(T))]
 pub struct ContractBlob<T: Config> {
-	code: Vec<u8>,
+	code: CodeBytes,
 	// This isn't needed for contract execution and is not stored alongside it.
-	#[codec(skip)]
 	code_info: CodeInfo<T>,
 	// This is for not calculating the hash every time we need it.
-	#[codec(skip)]
 	code_hash: H256,
+}
+
+/// The bytes of a contract's code, held the way the code's engine takes them.
+///
+/// PolkaVM parses a program from a shared buffer that it takes over. PVM code is held in that
+/// buffer, so that it can be parsed without a copy both when a frame is created, for the memory
+/// the code declares (see [`PvmMemoryToken`]), and when the call is prepared.
+enum CodeBytes {
+	Pvm(polkavm::ArcBytes),
+	Evm(Vec<u8>),
+}
+
+impl CodeBytes {
+	fn new(code: Vec<u8>, code_type: BytecodeType) -> Self {
+		match code_type {
+			BytecodeType::Pvm => Self::Pvm(code.into()),
+			BytecodeType::Evm => Self::Evm(code),
+		}
+	}
+
+	fn as_slice(&self) -> &[u8] {
+		match self {
+			Self::Pvm(code) => code,
+			Self::Evm(code) => code,
+		}
+	}
 }
 
 #[derive(
@@ -181,6 +203,60 @@ impl<T: Config> Token<T> for CodeLoadToken {
 	}
 }
 
+/// The charge for the memory a PVM frame can make the interpreter allocate.
+///
+/// The interpreter keeps the read-write data and the stack of an instance in one buffer each.
+/// A buffer is allocated when the contract first writes to its region, or a host function does
+/// on its behalf, and is replaced when a write goes beyond it. Its size is the next power of two
+/// of what the write needs, at least a page and at most the next power of two of the size the
+/// code declares for the region. The interpreter zeroes the new part of a buffer and copies the
+/// old buffer into the new one. It charges no gas for any of this.
+///
+/// A contract can make the interpreter go through every buffer size, so the charge is for the
+/// largest buffer of both regions. It is taken once, when the frame is created, from the
+/// caller: the calling frame, or the transaction for the first frame. The frame's own weight
+/// limit is not touched, so a callee that is given little gas starts as before.
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+struct PvmMemoryToken {
+	/// The pages of the largest buffer for the read-write data.
+	rw_data_pages: u32,
+	/// The pages of the largest buffer for the stack.
+	stack_pages: u32,
+}
+
+impl PvmMemoryToken {
+	/// The charge for a program that declares `rw_data_size` and `stack_size` bytes.
+	fn new(rw_data_size: u32, stack_size: u32) -> Self {
+		Self {
+			rw_data_pages: Self::buffer_pages(rw_data_size),
+			stack_pages: Self::buffer_pages(stack_size),
+		}
+	}
+
+	/// The pages of the largest buffer the interpreter allocates for a region of `size` bytes.
+	fn buffer_pages(size: u32) -> u32 {
+		match size.div_ceil(limits::PAGE_SIZE) {
+			0 => 0,
+			pages => pages.checked_next_power_of_two().unwrap_or(u32::MAX),
+		}
+	}
+}
+
+impl<T: Config> Token<T> for PvmMemoryToken {
+	fn weight(&self) -> Weight {
+		T::WeightInfo::pvm_memory_grow(self.rw_data_pages, self.stack_pages)
+			.saturating_sub(T::WeightInfo::pvm_memory_grow(0, 0))
+	}
+}
+
+/// The weight the caller of a frame is charged for the memory of PVM code that declares
+/// `rw_data_size` and `stack_size` bytes.
+#[cfg(test)]
+pub fn pvm_memory_weight(rw_data_size: u32, stack_size: u32) -> Weight {
+	Token::<crate::tests::Test>::weight(&PvmMemoryToken::new(rw_data_size, stack_size))
+}
+
 /// The weight a load of `code_len` bytes is charged.
 #[cfg(test)]
 pub fn code_load_weight(
@@ -255,7 +331,7 @@ impl<T: Config> ContractBlob<T> {
 
 					meter.charge_deposit(&StorageDeposit::Charge(deposit))?;
 
-					<PristineCode<T>>::insert(code_hash, &self.code.to_vec());
+					<PristineCode<T>>::insert(code_hash, &self.code.as_slice().to_vec());
 					*stored_code_info = Some(self.code_info.clone());
 					Ok(Some(deposit))
 				},
@@ -397,7 +473,23 @@ impl<T: Config> Executable<T> for ContractBlob<T> {
 			code_type: code_info.code_type,
 		})?;
 		let code = <PristineCode<T>>::get(&code_hash).ok_or(Error::<T>::CodeNotFound)?;
+		let code = CodeBytes::new(code, code_info.code_type);
 		Ok(Self { code, code_info, code_hash })
+	}
+
+	fn charge_frame_memory<S: State>(
+		&self,
+		meter: &mut ResourceMeter<T, S>,
+	) -> Result<(), DispatchError> {
+		// EVM memory is charged as it grows.
+		let CodeBytes::Pvm(code) = &self.code else { return Ok(()) };
+		// Code that does not parse is rejected when its call is prepared.
+		let Ok(program) = polkavm::ProgramBlob::parse(code.clone()) else { return Ok(()) };
+		meter.charge_weight_token(PvmMemoryToken::new(
+			program.rw_data_size(),
+			program.stack_size(),
+		))?;
+		Ok(())
 	}
 
 	fn from_evm_init_code(code: Vec<u8>, owner: AccountIdOf<T>) -> Result<Self, DispatchError> {
@@ -410,20 +502,23 @@ impl<T: Config> Executable<T> for ContractBlob<T> {
 		function: ExportedFunction,
 		input_data: Vec<u8>,
 	) -> ExecResult {
-		if self.code_info().is_pvm() {
-			let prepared_call = self.prepare_call(pvm::Runtime::new(ext, input_data), function)?;
-			prepared_call.call()
-		} else if T::AllowEVMBytecode::get() {
-			use revm::bytecode::Bytecode;
-			let bytecode = Bytecode::new_raw(self.code.into());
-			evm::call(bytecode, ext, input_data)
-		} else {
-			Err(Error::<T>::CodeRejected.into())
+		match self.code {
+			CodeBytes::Pvm(_) => {
+				let prepared_call =
+					self.prepare_call(pvm::Runtime::new(ext, input_data), function)?;
+				prepared_call.call()
+			},
+			CodeBytes::Evm(code) if T::AllowEVMBytecode::get() => {
+				use revm::bytecode::Bytecode;
+				let bytecode = Bytecode::new_raw(code.into());
+				evm::call(bytecode, ext, input_data)
+			},
+			CodeBytes::Evm(_) => Err(Error::<T>::CodeRejected.into()),
 		}
 	}
 
 	fn code(&self) -> &[u8] {
-		self.code.as_ref()
+		self.code.as_slice()
 	}
 
 	fn code_hash(&self) -> &H256 {
@@ -681,6 +776,90 @@ mod tests {
 		] {
 			assert_eq!(owed_for_the_info_write(info, blob), owed, "{case}");
 		}
+	}
+
+	#[test]
+	fn pvm_memory_is_charged_for_the_largest_buffers() {
+		let page = limits::PAGE_SIZE;
+		for (size, buffer_pages) in [
+			(0, 0),
+			(1, 1),
+			(page, 1),
+			(page + 1, 2),
+			(2 * page, 2),
+			(2 * page + 1, 4),
+			(32 * page, 32),
+			(32 * page + 12, 64),
+			(256 * page, 256),
+			(257 * page, 512),
+			(1 << 31, 1 << 19),
+			((1 << 31) + 1, 1 << 20),
+			(u32::MAX, 1 << 20),
+		] {
+			assert_eq!(PvmMemoryToken::buffer_pages(size), buffer_pages, "size = {size}");
+		}
+
+		assert_eq!(
+			PvmMemoryToken::new(33 * page, 3 * page),
+			PvmMemoryToken { rw_data_pages: 64, stack_pages: 4 },
+		);
+
+		// Only the slopes of the benchmark are charged: no memory costs nothing.
+		assert_eq!(pvm_memory_weight(0, 0), Weight::zero());
+		let per_page = |weight_of: fn(u32) -> Weight| weight_of(1).saturating_sub(weight_of(0));
+		let rw_data_page =
+			per_page(|pages| <Test as Config>::WeightInfo::pvm_memory_grow(pages, 0));
+		let stack_page = per_page(|pages| <Test as Config>::WeightInfo::pvm_memory_grow(0, pages));
+		assert!(rw_data_page.ref_time() > 0 && stack_page.ref_time() > 0);
+		assert_eq!(
+			pvm_memory_weight(33 * page, 3 * page),
+			rw_data_page.saturating_mul(64).saturating_add(stack_page.saturating_mul(4)),
+		);
+		assert_eq!(pvm_memory_weight(33 * page, 3 * page).proof_size(), 0);
+	}
+
+	#[test]
+	fn frame_memory_is_charged_for_pvm_code_only() {
+		ExtBuilder::default().build().execute_with(|| {
+			let new_meter = |weight_limit| {
+				TransactionMeter::<Test>::new_from_limits(weight_limit, u128::MAX)
+					.expect("a weight-and-deposit meter always builds")
+			};
+			let (rw_data_pages, stack_pages) = (33, 3);
+			let pvm_code =
+				crate::call_builder::VmBinaryModule::with_memory_growth(rw_data_pages, stack_pages)
+					.code;
+			let memory_weight = pvm_memory_weight(
+				rw_data_pages * limits::PAGE_SIZE,
+				stack_pages * limits::PAGE_SIZE,
+			);
+
+			let pvm = ContractBlob::<Test>::from_pvm_code(pvm_code, ALICE).unwrap();
+			let mut meter = new_meter(Weight::MAX);
+			pvm.charge_frame_memory(&mut meter).unwrap();
+			assert_eq!(meter.weight_consumed(), memory_weight);
+
+			// A meter that cannot pay is left as it was.
+			let mut meter = new_meter(memory_weight.saturating_sub(Weight::from_parts(1, 0)));
+			assert_eq!(pvm.charge_frame_memory(&mut meter), Err(Error::<Test>::OutOfGas.into()));
+			assert_eq!(meter.weight_consumed(), Weight::zero());
+
+			// The EVM interpreter charges for its memory as it grows.
+			let evm = ContractBlob::<Test>::from_evm_runtime_code(vec![0], ALICE).unwrap();
+			let mut meter = new_meter(Weight::MAX);
+			evm.charge_frame_memory(&mut meter).unwrap();
+			assert_eq!(meter.weight_consumed(), Weight::zero());
+
+			// PVM code that does not parse is rejected when its call is prepared.
+			let malformed = ContractBlob::<Test> {
+				code: CodeBytes::Pvm(vec![0; 64].into()),
+				code_info: CodeInfo::new(ALICE),
+				code_hash: H256::zero(),
+			};
+			let mut meter = new_meter(Weight::MAX);
+			malformed.charge_frame_memory(&mut meter).unwrap();
+			assert_eq!(meter.weight_consumed(), Weight::zero());
+		});
 	}
 
 	#[test]

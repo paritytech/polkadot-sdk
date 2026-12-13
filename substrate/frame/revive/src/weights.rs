@@ -85,6 +85,7 @@ pub trait WeightInfo {
 	fn interpreter_compile_per_instruction(n: u32, ) -> Weight;
 	fn interpreter_compile_per_block(b: u32, ) -> Weight;
 	fn interpreter_code_map_per_byte(c: u32, ) -> Weight;
+	fn pvm_memory_grow(r: u32, s: u32, ) -> Weight;
 	fn instantiate_with_code(c: u32, i: u32, ) -> Weight;
 	fn eth_instantiate_with_code(c: u32, i: u32, d: u32, ) -> Weight;
 	fn deposit_eth_extrinsic_revert_event() -> Weight;
@@ -585,6 +586,19 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		Weight::from_parts(1_148_257, 0)
 			// Standard Error: 0
 			.saturating_add(Weight::from_parts(392, 0).saturating_mul(c.into()))
+	}
+	/// The range of component `r` is `[0, 256]`.
+	/// The range of component `s` is `[0, 120]`.
+	fn pvm_memory_grow(r: u32, s: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 120_353_000 picoseconds.
+		Weight::from_parts(2_136_068, 0)
+			// Standard Error: 3_246
+			.saturating_add(Weight::from_parts(1_016_092, 0).saturating_mul(r.into()))
+			// Standard Error: 6_906
+			.saturating_add(Weight::from_parts(1_009_662, 0).saturating_mul(s.into()))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:2 w:1)
 	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
@@ -3429,6 +3443,19 @@ impl WeightInfo for () {
 		Weight::from_parts(1_148_257, 0)
 			// Standard Error: 0
 			.saturating_add(Weight::from_parts(392, 0).saturating_mul(c.into()))
+	}
+	/// The range of component `r` is `[0, 256]`.
+	/// The range of component `s` is `[0, 120]`.
+	fn pvm_memory_grow(r: u32, s: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 120_353_000 picoseconds.
+		Weight::from_parts(2_136_068, 0)
+			// Standard Error: 3_246
+			.saturating_add(Weight::from_parts(1_016_092, 0).saturating_mul(r.into()))
+			// Standard Error: 6_906
+			.saturating_add(Weight::from_parts(1_009_662, 0).saturating_mul(s.into()))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:2 w:1)
 	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)

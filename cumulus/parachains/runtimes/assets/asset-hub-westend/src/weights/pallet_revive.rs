@@ -356,6 +356,20 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 			// Standard Error: 9
 			.saturating_add(Weight::from_parts(640, 0).saturating_mul(c.into()))
 	}
+	/// The range of component `r` is `[0, 256]`.
+	/// The range of component `s` is `[0, 120]`.
+	fn pvm_memory_grow(r: u32, s: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 120_353_000 picoseconds.
+		Weight::from_parts(2_136_068, 0)
+			.saturating_add(Weight::from_parts(0, 0))
+			// Standard Error: 3_246
+			.saturating_add(Weight::from_parts(1_016_092, 0).saturating_mul(r.into()))
+			// Standard Error: 6_906
+			.saturating_add(Weight::from_parts(1_009_662, 0).saturating_mul(s.into()))
+	}
 	/// Storage: `Revive::AccountInfoOf` (r:2 w:1)
 	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
 	/// Storage: `MultiBlockMigrations::Cursor` (r:1 w:0)
