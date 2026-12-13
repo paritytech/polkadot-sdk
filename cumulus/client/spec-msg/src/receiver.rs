@@ -278,10 +278,7 @@ where
 			while let Ok(response) = result {
 				let start = response.frontier.leaf_count();
 				let end = start + response.payloads.len() as u64;
-				let reach = match response.lift.extension.leaf_count {
-					0 => end,
-					count => count,
-				};
+				let reach = response.lift.extension.leaf_count;
 				buffered_bytes += response.payloads.iter().map(|p| p.len() as u64).sum::<u64>();
 				let next =
 					if start < end && end < reach && !buffer_full(end - cursor, buffered_bytes) {
