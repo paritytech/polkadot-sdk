@@ -1,0 +1,32 @@
+title: Allow nominators to transfer part of their active stake to another nominator
+
+doc:
+  - audience: Runtime User
+    description: |
+      With `merge_staked(target, amount)`, a nominator can transfer part of their active
+      stake to another nominator without waiting for unbonding. The recipient owns the
+      transferred funds and keeps their nominations, reward destination and pending unlocks.
+      The call does not provide payment in return.
+
+      The sender must keep at least the minimum nominator bond and have no pending unlocks.
+      Both accounts must be unrestricted, non-virtual nominators. Merges are unavailable
+      during a voter snapshot or while the sender could still be slashed.
+
+      Rewards for elections already recorded, including a planned era, still follow the
+      original exposures. Future elections use the new stakes.
+
+  - audience: Runtime Dev
+    description: |
+      The new call in `pallet-staking-async` transfers the underlying funds and updates both
+      staking holds, ledgers and voter scores in one transaction. It emits `StakeMerged`
+      with the sender, recipient, amount and remaining active stake of the sender.
+
+      Implement `WeightInfo::merge_staked` and treat the call as a transfer in proxy filters.
+      Westend Asset Hub excludes it from both `NonTransfer` and `Staking` proxies.
+      No storage migration is required.
+
+crates:
+  - name: pallet-staking-async
+    bump: major
+  - name: asset-hub-westend-runtime
+    bump: major
