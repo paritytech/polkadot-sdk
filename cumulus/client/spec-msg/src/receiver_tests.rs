@@ -455,6 +455,31 @@ fn a_new_register_watch_fetches_under_an_already_settled_root() {
 }
 
 #[test]
+fn a_returning_root_retries_an_evicted_register_head() {
+	let sender = Sender::new();
+	let receiver = receiver(&sender, Budget::default());
+	let wants = lanes(0, true);
+	let root = sender.author(vec![(ack(US), vec![register(0).encode()])]);
+	block_on(receiver.on_root(source(), root, &wants));
+	assert!(receiver.is_settled(&source(), &root, &wants));
+
+	// The peer stays offline through eviction and the first round back on the original root.
+	*sender.down.write() = true;
+	for _ in 0..crate::pool::ROOTS_KEPT {
+		let newer = sender.author(vec![(channel(US), payloads(1, 1))]);
+		block_on(receiver.on_root(source(), newer, &wants));
+	}
+	block_on(receiver.on_root(source(), root, &wants));
+	assert!(!receiver.is_settled(&source(), &root, &wants));
+
+	*sender.down.write() = false;
+	block_on(receiver.on_root(source(), root, &wants));
+	let data = offer(&receiver, &view_of(wants));
+	assert!(data.registers.contains_key(&out_id()));
+	assert_requires(&receiver, &[Chain::default().enact(&data)], root);
+}
+
+#[test]
 fn a_register_at_or_below_the_cursor_is_not_offered() {
 	let sender = Sender::new();
 	let root1 = sender.author(vec![(ack(US), vec![register(0).encode()])]);
@@ -1047,6 +1072,10 @@ fn payloads_ahead_of_an_older_root_are_kept() {
 	// The relay best block moves to a fork that has included only block 1, then back. The payloads
 	// were ahead of its root, not another fork's: they are kept, and not fetched again.
 	block_on(receiver.on_root(source(), root1, &chain.wants()));
+	let requests = sender.requests(channel(US)).len();
+	block_on(receiver.on_root(source(), root1, &chain.wants()));
+	assert_eq!(sender.requests(channel(US)).len(), requests);
+
 	block_on(receiver.on_root(source(), root2, &chain.wants()));
 	assert!(receiver.is_settled(&source(), &root2, &chain.wants()));
 	let starts: Vec<_> = sender

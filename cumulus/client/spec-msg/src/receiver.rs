@@ -206,7 +206,7 @@ where
 	pub fn is_settled(&self, source: &ParaId, root: &StreamsRoot, wants: &SourceWants) -> bool {
 		let state = self.state.lock();
 		let Some(pool) = state.sources.get(source) else { return false };
-		pool.settled &&
+		!pool.forgotten &&
 			pool.newest_root().as_ref() == Some(root) &&
 			wants.registers.keys().all(|id| {
 				let stream = id.peer_ack_stream(self.us).1;
@@ -218,9 +218,8 @@ where
 			state.unbound_endpoints(*source, *root).next().is_none()
 	}
 
-	/// `root` is `source`'s newest included root: fetch under it what `wants` names and bind the
-	/// live endpoints to it. Under a root already
-	/// settled this does nothing; under one whose last round had a failed fetch, it fetches again.
+	/// Fetch under `source`'s newest included root what `wants` names, and bind the live endpoints.
+	/// Does nothing if `is_settled` already holds.
 	pub async fn on_root(&self, source: ParaId, root: StreamsRoot, wants: &SourceWants) {
 		if self.is_settled(&source, &root, wants) {
 			return;
@@ -229,7 +228,6 @@ where
 		self.state.lock().sources.entry(source).or_default().push_root(root);
 		log::debug!(target: LOG_TARGET, "New root {root:?} of {source:?}: fetching");
 		let started = std::time::Instant::now();
-		let mut settled = true;
 
 		for (id, stored) in &wants.channels {
 			let stream = id.sender_data_stream(self.us).1;
@@ -277,11 +275,7 @@ where
 					}
 				}
 			}
-			loop {
-				let Ok(response) = result else {
-					settled = false;
-					break;
-				};
+			while let Ok(response) = result {
 				let start = response.frontier.leaf_count();
 				let end = start + response.payloads.len() as u64;
 				let reach = match response.lift.extension.leaf_count {
@@ -310,12 +304,9 @@ where
 
 		for id in wants.registers.keys() {
 			let stream = id.peer_ack_stream(self.us).1;
-			match self.fetch_head(source, stream, root).await {
-				Ok((head, tree_proof)) => {
-					let mut state = self.state.lock();
-					state.sources.entry(source).or_default().insert_head(stream, head, tree_proof);
-				},
-				Err(_) => settled = false,
+			if let Ok((head, tree_proof)) = self.fetch_head(source, stream, root).await {
+				let mut state = self.state.lock();
+				state.sources.entry(source).or_default().insert_head(stream, head, tree_proof);
 			}
 		}
 
@@ -326,20 +317,13 @@ where
 			.map(|(stream, end)| (stream, end.clone()))
 			.collect();
 		for (stream, endpoint) in unbound {
-			settled &= self.fetch_binding(source, stream, &endpoint, root).await;
+			self.fetch_binding(source, stream, &endpoint, root).await;
 		}
 
-		let mut state = self.state.lock();
-		if let Some(pool) = state.sources.get_mut(&source) {
-			// A newer root may have arrived meanwhile; it settles on its own.
-			if pool.newest_root() == Some(root) {
-				pool.settled = settled;
-			}
-		}
 		log::debug!(
 			target: LOG_TARGET,
 			"Root {root:?} of {source:?}: fetch {} in {:?}",
-			if settled { "settled" } else { "incomplete" },
+			if self.is_settled(&source, &root, wants) { "settled" } else { "incomplete" },
 			started.elapsed(),
 		);
 	}
@@ -754,10 +738,10 @@ where
 		stream: StreamId,
 		endpoint: &MmrFrontier,
 		root: StreamsRoot,
-	) -> bool {
+	) {
 		let count = endpoint.leaf_count();
 		let Ok(response) = self.fetch_from_frontier(source, stream, root, endpoint, 0).await else {
-			return false;
+			return;
 		};
 		let mut state = self.state.lock();
 		state
@@ -765,7 +749,6 @@ where
 			.entry(source)
 			.or_default()
 			.insert_binding(stream, count, root, response.lift);
-		true
 	}
 
 	async fn fetch_head(
