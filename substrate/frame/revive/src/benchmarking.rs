@@ -228,6 +228,22 @@ fn evict_caches() {
 	core::hint::black_box(vec![1u8; EVICTION_SIZE]);
 }
 
+/// Pushes the data a benchmark set up out of every cache level by writing unrelated memory.
+///
+/// Writes 64 MiB. That is more than the frames of a call stack of the deepest nesting hold in
+/// read-write data and stack, 39 MiB, which is what a contract can put between two uses of a
+/// buffer: the buffers of a frame that has returned are handed to a later frame. The memory is
+/// written in two pieces that are alive at the same time, because the allocator of the runtime
+/// does not serve more than 32 MiB at once.
+fn evict_all_caches() {
+	const PIECE_SIZE: usize = 32 * 1024 * 1024;
+	const _: () = assert!(
+		2 * PIECE_SIZE >=
+			((limits::CALL_STACK_DEPTH + 1) * limits::code::BASELINE_MEMORY_LIMIT) as usize
+	);
+	core::hint::black_box([vec![1u8; PIECE_SIZE], vec![1u8; PIECE_SIZE]]);
+}
+
 /// The most iterations of the `instr_load_chain_<m>` benchmarks.
 ///
 /// An iteration makes `LOAD_CHAIN_GAS - 3` loads, so the largest `r` goes around the cycle of
@@ -1233,17 +1249,20 @@ mod benchmarks {
 	/// per region, copies the initial contents of the read-write data from the code and zeroes
 	/// the rest of both regions, without charging gas. This benchmark and the two that follow
 	/// measure one of the three kinds of pages each: the contract declares `n` pages of that
-	/// kind and no other memory.
+	/// kind and no other memory. The ranges end at the most pages the upload check admits.
 	///
 	/// The measured block prepares the call, so the intercept is what that takes for a contract
-	/// without memory. The caller of a PVM frame is charged the slopes for the pages the code
-	/// declares when the frame is created.
+	/// without memory. The caller of a PVM frame is charged for the pages the code declares
+	/// when the frame is created, see `PvmMemoryToken` for how the slopes are used.
 	///
-	/// The buffer comes from memory that the runtime call has written before and that is not in
-	/// the L1 and L2 caches. This is what the frames of a deep call stack or of a loop of calls
-	/// get: the allocator hands out the buffers of frames that have returned. The first use of
-	/// memory within a runtime call, which the operating system has to provide first, is not
-	/// measured.
+	/// The buffer comes from memory that the runtime call has written before and that has left
+	/// every cache level since. This is the most expensive state a contract can give the memory
+	/// of its frames time after time: the allocator hands a new frame the buffers of a frame
+	/// that has returned, and the frames of a deep call stack of large contracts write more
+	/// memory in between than the caches hold. A loop of calls to one contract gets its buffer
+	/// from the caches and is faster. The first use of memory within a runtime call, which the
+	/// operating system has to provide first, is not measured: it happens once per runtime call
+	/// for a piece of memory, however many frames use that piece afterwards.
 	#[benchmark(pov_mode = Ignored)]
 	fn pvm_memory_rw_data_per_page(n: Linear<0, { VmBinaryModule::MAX_RW_DATA_PAGES }>) {
 		let mut setup = CallSetup::<T>::new(VmBinaryModule::with_memory(n, 0, 0));
@@ -1251,7 +1270,7 @@ mod benchmarks {
 
 		// The allocator hands out the memory that was freed last for a size.
 		drop(vec![1u8; (n * limits::PAGE_SIZE) as usize]);
-		evict_caches();
+		evict_all_caches();
 		let prepared;
 		#[block]
 		{
@@ -1266,14 +1285,15 @@ mod benchmarks {
 	/// page. See [`pvm_memory_rw_data_per_page`].
 	///
 	/// The interpreter copies the initial contents from the code. They are at an odd offset in
-	/// the code of the contract, which is the slower case for the copy.
+	/// the code of the contract, which is the slower case for the copy. The code has left the
+	/// caches as well.
 	#[benchmark(pov_mode = Ignored)]
 	fn pvm_memory_rw_data_init_per_page(n: Linear<0, { VmBinaryModule::MAX_RW_DATA_INIT_PAGES }>) {
 		let mut setup = CallSetup::<T>::new(VmBinaryModule::with_memory(0, 0, n));
 		let (mut ext, module) = setup.ext();
 
 		drop(vec![1u8; (n * limits::PAGE_SIZE) as usize]);
-		evict_caches();
+		evict_all_caches();
 		let prepared;
 		#[block]
 		{
@@ -1292,7 +1312,7 @@ mod benchmarks {
 		let (mut ext, module) = setup.ext();
 
 		drop(vec![1u8; (n * limits::PAGE_SIZE) as usize]);
-		evict_caches();
+		evict_all_caches();
 		let prepared;
 		#[block]
 		{

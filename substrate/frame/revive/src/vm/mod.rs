@@ -215,6 +215,9 @@ impl<T: Config> Token<T> for CodeLoadToken {
 /// zeroed. It is taken once, when the frame is created, from the caller: the calling frame, or
 /// the transaction for the first frame. The frame's own weight limit is not touched, so a
 /// callee that is given little gas starts as before.
+///
+/// The benchmarks behind the charge measure memory that has left the caches, which is what the
+/// frames of a deep call stack of large contracts get.
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
 struct PvmMemoryToken {
@@ -244,11 +247,11 @@ impl PvmMemoryToken {
 impl<T: Config> Token<T> for PvmMemoryToken {
 	fn weight(&self) -> Weight {
 		slope(T::WeightInfo::pvm_memory_rw_data_per_page, self.rw_data_pages)
+			.saturating_add(slope(T::WeightInfo::pvm_memory_stack_per_page, self.stack_pages))
 			.saturating_add(slope(
 				T::WeightInfo::pvm_memory_rw_data_init_per_page,
 				self.rw_data_init_pages,
 			))
-			.saturating_add(slope(T::WeightInfo::pvm_memory_stack_per_page, self.stack_pages))
 	}
 }
 
@@ -844,6 +847,9 @@ mod tests {
 				.iter()
 				.all(|weight| weight.ref_time() > 0 && weight.proof_size() == 0)
 		);
+		assert_eq!(pvm_memory_weight(page, 0, 0), rw_data_page);
+		assert_eq!(pvm_memory_weight(0, 0, page), stack_page);
+		assert_eq!(pvm_memory_weight(page, page, 0), rw_data_init_page);
 		assert_eq!(
 			pvm_memory_weight(33 * page, page + 1, 3 * page),
 			rw_data_page

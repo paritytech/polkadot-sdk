@@ -26,9 +26,11 @@ use crate::{
 	Code, Config, Error, H160, TransactionLimits, Weight,
 	call_builder::{CallSetup, VmBinaryModule},
 	limits,
+	metering::slope,
 	test_utils::{ALICE, deposit_limit},
 	tests::{ExtBuilder, Test, builder},
 	vm::pvm_memory_weight,
+	weights::WeightInfo,
 };
 use frame_support::traits::fungible::Mutate;
 use polkavm_common::{
@@ -443,6 +445,35 @@ fn frame_is_charged_for_the_initial_data_its_memory_is_filled_with() {
 		assert_eq!(
 			call_weight(copied, &[]).saturating_add(memory.weight()),
 			call_weight(zeroed, &[]).saturating_add(with_initial_data),
+		);
+	});
+}
+
+#[test]
+fn frame_is_charged_the_benchmark_for_a_zeroed_page() {
+	run(|| {
+		let per_page = |weight_of: fn(u32) -> Weight| slope(weight_of, 1);
+		let rw_data_page = per_page(<Test as Config>::WeightInfo::pvm_memory_rw_data_per_page);
+		let stack_page = per_page(<Test as Config>::WeightInfo::pvm_memory_stack_per_page);
+		assert!(rw_data_page.ref_time() > 0 && stack_page.ref_time() > 0);
+
+		// Contracts of the same length that differ in the pages they declare. Neither has
+		// initial contents, so all of their memory is zeroed.
+		let base = Memory::SMALL;
+		let more_rw_data = Memory { rw_data_pages: base.rw_data_pages + 7, ..base };
+		let more_stack = Memory { stack_pages: base.stack_pages + 5, ..base };
+		let (base, more_rw_data, more_stack) =
+			(base.contract(), more_rw_data.contract(), more_stack.contract());
+		assert!(base.len() == more_rw_data.len() && base.len() == more_stack.len());
+
+		let base = call_weight(deploy(base), &[]);
+		assert_eq!(
+			call_weight(deploy(more_rw_data), &[]).saturating_sub(base),
+			rw_data_page.saturating_mul(7),
+		);
+		assert_eq!(
+			call_weight(deploy(more_stack), &[]).saturating_sub(base),
+			stack_page.saturating_mul(5),
 		);
 	});
 }

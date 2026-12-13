@@ -431,8 +431,11 @@ impl VmBinaryModule {
 	}
 
 	/// The most pages of read-write data without initial contents that the memory of a PVM frame
-	/// is benchmarked with: 1 MiB.
-	pub const MAX_RW_DATA_PAGES: u32 = 256;
+	/// is benchmarked with.
+	///
+	/// It is the most the upload check admits: code, read-write data and stack may take
+	/// [`limits::code::BASELINE_MEMORY_LIMIT`] together, and one page is left for the code.
+	pub const MAX_RW_DATA_PAGES: u32 = limits::code::BASELINE_MEMORY_LIMIT / limits::PAGE_SIZE - 1;
 
 	/// The most pages of read-write data with initial contents that the memory of a PVM frame is
 	/// benchmarked with.
@@ -441,8 +444,9 @@ impl VmBinaryModule {
 	/// [`limits::code::BLOB_BYTES`]. Four pages are left for the rest of the code.
 	pub const MAX_RW_DATA_INIT_PAGES: u32 = limits::code::BLOB_BYTES / limits::PAGE_SIZE - 4;
 
-	/// The most pages of stack that the memory of a PVM frame is benchmarked with: 1 MiB.
-	pub const MAX_STACK_PAGES: u32 = 256;
+	/// The most pages of stack that the memory of a PVM frame is benchmarked with. As for
+	/// [`Self::MAX_RW_DATA_PAGES`], it is the most the upload check admits.
+	pub const MAX_STACK_PAGES: u32 = Self::MAX_RW_DATA_PAGES;
 
 	/// The value of every byte of the initial read-write data of [`Self::with_memory`].
 	pub const RW_DATA_INIT_BYTE: u8 = 0xa5;

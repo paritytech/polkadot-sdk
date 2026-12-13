@@ -357,16 +357,16 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 			.saturating_add(Weight::from_parts(640, 0).saturating_mul(c.into()))
 	}
 	// Local values (AMD Ryzen 9 3900X, Rust 1.93.0), not from the benchmark machine.
-	/// The range of component `n` is `[0, 256]`.
+	/// The range of component `n` is `[0, 383]`.
 	fn pvm_memory_rw_data_per_page(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_390_000 picoseconds.
-		Weight::from_parts(3_576_187, 0)
+		// Minimum execution time: 7_180_000 picoseconds.
+		Weight::from_parts(11_159_474, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 1_138
-			.saturating_add(Weight::from_parts(510_301, 0).saturating_mul(n.into()))
+			// Standard Error: 2_821
+			.saturating_add(Weight::from_parts(530_026, 0).saturating_mul(n.into()))
 	}
 	// Local values (AMD Ryzen 9 3900X, Rust 1.93.0), not from the benchmark machine.
 	/// The range of component `n` is `[0, 252]`.
@@ -374,23 +374,23 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_400_000 picoseconds.
-		Weight::from_parts(2_645_485, 0)
+		// Minimum execution time: 7_120_000 picoseconds.
+		Weight::from_parts(8_670_759, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 3_721
-			.saturating_add(Weight::from_parts(839_427, 0).saturating_mul(n.into()))
+			// Standard Error: 4_911
+			.saturating_add(Weight::from_parts(867_723, 0).saturating_mul(n.into()))
 	}
 	// Local values (AMD Ryzen 9 3900X, Rust 1.93.0), not from the benchmark machine.
-	/// The range of component `n` is `[0, 256]`.
+	/// The range of component `n` is `[0, 383]`.
 	fn pvm_memory_stack_per_page(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_380_000 picoseconds.
-		Weight::from_parts(3_566_021, 0)
+		// Minimum execution time: 6_870_000 picoseconds.
+		Weight::from_parts(9_245_373, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 955
-			.saturating_add(Weight::from_parts(505_795, 0).saturating_mul(n.into()))
+			// Standard Error: 3_954
+			.saturating_add(Weight::from_parts(542_895, 0).saturating_mul(n.into()))
 	}
 	/// Storage: `Revive::AccountInfoOf` (r:2 w:1)
 	/// Proof: `Revive::AccountInfoOf` (`max_values`: None, `max_size`: Some(317), added: 2792, mode: `Measured`)
