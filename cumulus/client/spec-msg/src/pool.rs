@@ -56,8 +56,6 @@ impl HeadRead {
 pub struct SourcePool {
 	/// Roots material was fetched under, newest last.
 	pub(crate) roots: VecDeque<StreamsRoot>,
-	/// Whether the last round under the newest root completed every fetch.
-	pub(crate) settled: bool,
 	/// Channel payloads, by stream and position.
 	pub(crate) payloads: BTreeMap<StreamId, BTreeMap<u64, Vec<u8>>>,
 	/// The newest head read per `Ack` stream.
@@ -77,7 +75,6 @@ impl SourcePool {
 	pub fn forget(&mut self) {
 		self.heads.clear();
 		self.reach.clear();
-		self.settled = false;
 		self.forgotten = true;
 	}
 
@@ -94,9 +91,9 @@ impl SourcePool {
 		self.roots.retain(|r| *r != root);
 		self.roots.push_back(root);
 		self.reach.clear();
-		self.settled = false;
 		while self.roots.len() > ROOTS_KEPT {
 			if let Some(old) = self.roots.pop_front() {
+				self.heads.retain(|_, head| head.under != old);
 				for by_root in self.bindings.values_mut() {
 					by_root.remove(&old.0);
 				}
