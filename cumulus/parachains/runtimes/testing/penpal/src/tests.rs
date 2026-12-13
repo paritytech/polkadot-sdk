@@ -210,7 +210,7 @@ fn delivery_fee_quotes_at_finalized_blocks_respect_lane_credit() {
 	use cumulus_pallet_spec_messaging::Config;
 	use xcm_runtime_apis::fees::Error;
 
-	let max_in_flight = <Runtime as Config>::MaxInFlight::get();
+	let max_in_flight: u32 = <Runtime as Config>::MaxInFlight::get();
 	for sent in [1, max_in_flight] {
 		new_test_ext().execute_with(|| {
 			open_spec_msg_channel();
@@ -350,7 +350,8 @@ fn a_full_delivery_queue_stops_consuming_its_channel() {
 			InboundQueueId,
 			QueueToSpecMsg,
 		>;
-		let limit = <Runtime as cumulus_pallet_spec_messaging::Config>::MaxQueueFootprint::get();
+		let limit: u32 =
+			<Runtime as cumulus_pallet_spec_messaging::Config>::MaxQueueFootprint::get();
 		for _ in 0..limit {
 			Queue::enqueue_message(message, channel.queue());
 		}
