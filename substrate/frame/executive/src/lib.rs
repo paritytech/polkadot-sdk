@@ -110,6 +110,7 @@ extern crate alloc;
 use codec::{Codec, Encode};
 use core::marker::PhantomData;
 use frame_support::{
+	decode_depth::decode_all_with_depth_limit,
 	defensive_assert,
 	dispatch::{DispatchClass, DispatchInfo, GetDispatchInfo, PostDispatchInfo},
 	migrations::MultiStepMigrator,
@@ -870,11 +871,9 @@ where
 			ext=?sp_core::hexdisplay::HexDisplay::from(&encoded)
 		));
 
-		let uxt = <Block::Extrinsic as codec::DecodeLimit>::decode_all_with_depth_limit(
-			MAX_EXTRINSIC_DEPTH,
-			&mut &encoded[..],
-		)
-		.map_err(|_| InvalidTransaction::Call)?;
+		let uxt =
+			decode_all_with_depth_limit::<Block::Extrinsic>(MAX_EXTRINSIC_DEPTH, &mut &encoded[..])
+				.map_err(|_| InvalidTransaction::Call)?;
 
 		// Verify that the signature is good.
 		let xt = check(uxt, &Context::default())?;
@@ -969,11 +968,9 @@ where
 			uxt.encode()
 		};
 
-		let uxt = <Block::Extrinsic as codec::DecodeLimit>::decode_all_with_depth_limit(
-			MAX_EXTRINSIC_DEPTH,
-			&mut &encoded[..],
-		)
-		.map_err(|_| InvalidTransaction::Call)?;
+		let uxt =
+			decode_all_with_depth_limit::<Block::Extrinsic>(MAX_EXTRINSIC_DEPTH, &mut &encoded[..])
+				.map_err(|_| InvalidTransaction::Call)?;
 
 		let xt = within_span! { sp_tracing::Level::TRACE, "check";
 			uxt.check(&Default::default())
