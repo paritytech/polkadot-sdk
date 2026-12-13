@@ -62,13 +62,12 @@ pub struct EnqueueToXcmQueue<Queue, EnqueueWeight>(PhantomData<(Queue, EnqueueWe
 impl<Queue: EnqueueMessage<InboundQueueId>, EnqueueWeight: Convert<u32, Weight>> OnSpecMsgData
 	for EnqueueToXcmQueue<Queue, EnqueueWeight>
 {
-	fn handles(domain: u8, _num: u16) -> bool {
+	fn handles(domain: u8) -> bool {
 		domain == XCM_CHANNEL_DOMAIN
 	}
 
-	fn on_data(source: ParaId, stream: StreamId, _position: MessagePosition, data: Vec<u8>) {
-		let StreamId::Channel { domain, num, .. } = stream else { return };
-		if !Self::handles(domain, num) {
+	fn on_data(queue: InboundQueueId, data: Vec<u8>) {
+		if !Self::handles(queue.domain) {
 			return;
 		}
 		let Ok(message) = BoundedSlice::try_from(&data[..]) else {
@@ -78,7 +77,7 @@ impl<Queue: EnqueueMessage<InboundQueueId>, EnqueueWeight: Convert<u32, Weight>>
 			);
 			return;
 		};
-		Queue::enqueue_message(message, InboundQueueId { sender: source, domain });
+		Queue::enqueue_message(message, queue);
 	}
 
 	fn on_data_weight(len: u32) -> Weight {

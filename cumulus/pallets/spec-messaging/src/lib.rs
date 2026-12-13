@@ -102,13 +102,13 @@ impl<Id> QueueFootprintQuery<Id> for () {
 /// Sink for consumed `Data` payloads. `()` drops them; [`EnqueueToXcmQueue`] executes the XCM
 /// channel's payloads as XCM.
 pub trait OnSpecMsgData {
-	/// Whether the runtime can accept an inbound channel on this lane.
-	fn handles(_domain: u8, _num: u16) -> bool {
+	/// Whether the runtime can accept inbound channels in this domain.
+	fn handles(_domain: u8) -> bool {
 		true
 	}
 
-	/// One `Data` payload, consumed in order at `position` of `(source, stream)`.
-	fn on_data(source: ParaId, stream: StreamId, position: MessagePosition, data: Vec<u8>);
+	/// Deliver one `Data` payload in consumption order across the queue's lanes.
+	fn on_data(queue: InboundQueueId, data: Vec<u8>);
 
 	/// Upper bound of [`Self::on_data`] for a payload of `len` bytes.
 	fn on_data_weight(len: u32) -> Weight;
@@ -121,7 +121,7 @@ pub trait OnSpecMsgData {
 }
 
 impl OnSpecMsgData for () {
-	fn on_data(_: ParaId, _: StreamId, _: MessagePosition, _: Vec<u8>) {}
+	fn on_data(_: InboundQueueId, _: Vec<u8>) {}
 
 	fn on_data_weight(_: u32) -> Weight {
 		Weight::zero()
@@ -428,7 +428,7 @@ pub mod pallet {
 
 		#[cfg(feature = "try-runtime")]
 		fn pre_upgrade() -> Result<Vec<u8>, sp_runtime::TryRuntimeError> {
-			for (queue, num, state) in InChannels::<T>::iter() {
+			for (queue, _, state) in InChannels::<T>::iter() {
 				if state.is_watched() {
 					ensure!(
 						state.max_message_size <= T::MaxEncodedLeafSize::get(),
@@ -436,7 +436,7 @@ pub mod pallet {
 					);
 					// An unhandled lane's payloads would be dropped and still acknowledged.
 					ensure!(
-						T::DataHandler::handles(queue.domain, u16::from_be_bytes(num)),
+						T::DataHandler::handles(queue.domain),
 						"spec-msg: DataHandler does not handle a watched inbound lane"
 					);
 				}
@@ -578,7 +578,7 @@ pub mod pallet {
 		) -> DispatchResult {
 			T::AcceptChannelOrigin::ensure_origin(origin)?;
 			ensure!(sender != T::SelfParaId::get(), Error::<T>::ChannelToSelf);
-			ensure!(T::DataHandler::handles(domain, num), Error::<T>::UnsupportedLane);
+			ensure!(T::DataHandler::handles(domain), Error::<T>::UnsupportedLane);
 			ensure!(max_message_size <= T::MaxEncodedLeafSize::get(), Error::<T>::MessageTooBig);
 			let channel = InChannelId { sender, domain, num };
 			let last = LastInboundLane::<T>::get((sender, domain));
@@ -1186,7 +1186,7 @@ struct AdmittedChannelItem {
 	/// The channel state after the admitted prefix.
 	state: InChannelState,
 	accepted_len: usize,
-	data_messages: Vec<(MessagePosition, Vec<u8>)>,
+	data_messages: Vec<Vec<u8>>,
 }
 
 struct AdmittedRegisterRead {
@@ -1531,7 +1531,6 @@ impl<T: Config> Pallet<T> {
 				},
 			};
 
-			let pos = MessagePosition(state.frontier.leaf_count());
 			if state
 				.frontier
 				.try_append(leaf_hash_with_version(LEAF_VERSION, payload))
@@ -1541,7 +1540,7 @@ impl<T: Config> Pallet<T> {
 			}
 
 			if let Some(data) = pending_data {
-				data_messages.push((pos, data));
+				data_messages.push(data);
 			}
 			accepted_len += 1;
 
@@ -1607,22 +1606,21 @@ impl<T: Config> Pallet<T> {
 			Self::admit_channel_item(channel_id, &payloads).ok_or(Error::<T>::NotAdmitted)?;
 		ensure!(admitted.accepted_len == payloads.len(), Error::<T>::NotAdmitted);
 
-		let foreign_stream = channel_id.sender_data_stream(T::SelfParaId::get());
-
-		for (pos, data) in admitted.data_messages {
-			T::DataHandler::on_data(channel_id.sender, foreign_stream.1, pos, data);
+		let queue = channel_id.queue();
+		for data in admitted.data_messages {
+			T::DataHandler::on_data(queue, data);
 		}
 
-		let start_pos = MessagePosition(admitted.start_leaf_count);
-		for idx in 0..admitted.accepted_len {
+		let foreign_stream = channel_id.sender_data_stream(T::SelfParaId::get());
+		for position in admitted.start_leaf_count..admitted.state.frontier.leaf_count() {
 			Self::deposit_event(Event::MessageConsumed {
 				source: channel_id.sender,
 				stream: foreign_stream.1,
-				position: MessagePosition(start_pos.0 + idx as u64),
+				position: MessagePosition(position),
 			});
 		}
 
-		InChannels::<T>::insert(channel_id.queue(), channel_id.num.to_be_bytes(), &admitted.state);
+		InChannels::<T>::insert(queue, channel_id.num.to_be_bytes(), &admitted.state);
 		ConsumptionOutbox::<T>::append((
 			channel_id.sender,
 			foreign_stream.1,

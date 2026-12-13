@@ -2544,17 +2544,24 @@ mod xcm_layer {
 	#[test]
 	fn xcm_channel_data_is_enqueued_under_its_channel() {
 		new_test_ext().execute_with(|| {
-			let ch = xcm_in();
+			let ch = InChannelId { num: 7, ..xcm_in() };
 			accept(ch);
-			let payloads = vec![data(b"xcm-1"), data(b"xcm-2")];
+			let payloads = vec![data(b"xcm-1"), data(b"xcm-2"), ChannelMessage::Close.encode()];
 			assert_ok!(SpecMessaging::enact_messages(
 				RuntimeOrigin::none(),
 				channel_item(ch, payloads)
 			));
-			// Payloads retain their stream order.
 			assert_eq!(
 				Enqueued::get(),
 				vec![(ch.queue(), b"xcm-1".to_vec()), (ch.queue(), b"xcm-2".to_vec())]
+			);
+			System::assert_last_event(
+				Event::<Test>::MessageConsumed {
+					source: ch.sender,
+					stream: stream(ch.num),
+					position: MessagePosition(2),
+				}
+				.into(),
 			);
 		});
 	}
