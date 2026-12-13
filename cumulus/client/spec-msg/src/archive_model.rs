@@ -566,7 +566,6 @@ impl Sim {
 				want.insert(key(b'c', &[&n.to_be_bytes()]));
 			}
 			if let Some(at) = self.chain[oldest as usize].state_at.filter(|at| *at < oldest) {
-				want.insert(key(b'x', &[]));
 				states.insert(at);
 			}
 		}
