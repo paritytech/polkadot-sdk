@@ -34,7 +34,10 @@ use cumulus_primitives_spec_messaging_protocol::{
 };
 use parking_lot::Mutex;
 use sc_network::{IfDisconnected, NetworkRequest, PeerId, ProtocolName};
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+	collections::{BTreeMap, HashSet},
+	sync::Arc,
+};
 
 /// Decoding depth limit for responses. They hold flat vectors; this only blocks crafted nesting.
 const MAX_DECODE_DEPTH: u32 = 16;
@@ -117,13 +120,17 @@ pub struct NetworkTransport {
 }
 
 impl NetworkTransport {
-	/// Requests for `source` go to `peers[source]`, in order. The network must know how to reach
-	/// them, for example as reserved peers.
+	/// Keep each peer once per source in first-seen order, even if it has several addresses.
+	/// The network must know how to reach the peers, for example as reserved peers.
 	pub fn new(
 		network: Arc<dyn NetworkRequest + Send + Sync>,
 		protocol: ProtocolName,
-		peers: BTreeMap<ParaId, Vec<PeerId>>,
+		mut peers: BTreeMap<ParaId, Vec<PeerId>>,
 	) -> Self {
+		for ids in peers.values_mut() {
+			let mut seen = HashSet::new();
+			ids.retain(|id| seen.insert(*id));
+		}
 		Self { network, protocol, peers }
 	}
 }

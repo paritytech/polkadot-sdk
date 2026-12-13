@@ -152,11 +152,16 @@ async fn a_timed_out_range_fetch_tries_the_next_archive_peer() {
 			.collect();
 		let requester = Peer::start::<Litep2pNetworkBackend>(&protocol, addresses);
 		let source = ParaId::from(1000);
-		let peers = vec![slow.network.local_peer_id(), healthy.network.local_peer_id()];
+		let first = slow.network.local_peer_id();
+		let second = healthy.network.local_peer_id();
+		let other = ParaId::from(1001);
 		let transport = NetworkTransport::new(
 			requester.network.clone(),
 			protocol,
-			BTreeMap::from([(source, peers)]),
+			BTreeMap::from([
+				(source, vec![first, first, second, first]),
+				(other, vec![second, first]),
+			]),
 		);
 
 		let mut archive = Archive::open(Arc::new(MemoryStore::default()));
@@ -175,11 +180,7 @@ async fn a_timed_out_range_fetch_tries_the_next_archive_peer() {
 			);
 		}
 
-		let transport = CheckTimeout {
-			transport,
-			slow: slow.network.local_peer_id(),
-			timed_out: AtomicBool::new(false),
-		};
+		let transport = CheckTimeout { transport, slow: first, timed_out: AtomicBool::new(false) };
 		let request = messages(stream, 0, root, u32::MAX);
 		let encoded = request.encode();
 		let frontier = MmrFrontier::new();
@@ -197,6 +198,9 @@ async fn a_timed_out_range_fetch_tries_the_next_archive_peer() {
 			assert_eq!(payloads_of(response), leaves);
 		};
 		tokio::join!(receive, serve);
+		assert!(slow.requests.is_empty(), "the slow peer received a second range request");
+		assert_eq!(transport.peers(source), [first, second]);
+		assert_eq!(transport.peers(other), [second, first]);
 	})
 	.await
 	.expect("timeout and fallback must complete");
