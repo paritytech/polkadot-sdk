@@ -299,7 +299,7 @@ fn consumed_payloads_fit_the_message_queue() {
 #[test]
 fn enqueue_weight_covers_an_existing_tail_page() {
 	use codec::Encode;
-	use cumulus_pallet_spec_messaging::{Config, OnSpecMsgData, QueueFootprintQuery};
+	use cumulus_pallet_spec_messaging::{Config, OnSpecMsgData};
 
 	let mut ext = new_test_ext();
 	ext.execute_with(|| consume(&[vec![0; 100 * 1024]]));
@@ -307,10 +307,10 @@ fn enqueue_weight_covers_an_existing_tail_page() {
 
 	let channel = InChannelId { sender: SIBLING.into(), domain: 0, num: 0 };
 	let (_, proof) = ext.execute_and_prove(|| {
-		assert_eq!(<Runtime as Config>::QueueFootprint::ready_pages(&channel.queue()), 1);
+		assert_eq!(<Runtime as Config>::DataHandler::ready_pages(channel.queue()), 1);
 		consume(&[vec![1]]);
 	});
-	let per_channel = <Runtime as Config>::QueueFootprint::ready_pages_weight();
+	let per_channel = <Runtime as Config>::DataHandler::ready_pages_weight();
 	type QueueEntries =
 		(pallet_message_queue::BookStateFor<Runtime>, pallet_message_queue::Pages<Runtime>);
 	let entries = <QueueEntries as frame_support::traits::StorageInfoTrait>::storage_info();

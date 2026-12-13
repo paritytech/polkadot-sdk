@@ -20,7 +20,10 @@ use frame_support::{
 	derive_impl,
 	pallet_prelude::Weight,
 	parameter_types,
-	traits::{ConstU32, EnqueueMessage, Everything, Nothing, TransformOrigin},
+	traits::{
+		BatchesFootprints, ConstU32, EnqueueMessage, Everything, Nothing, QueueFootprint,
+		QueueFootprintQuery, TransformOrigin,
+	},
 	weights::{constants::WEIGHT_REF_TIME_PER_SECOND, RuntimeDbWeight},
 	BoundedSlice,
 };
@@ -94,8 +97,7 @@ impl cumulus_pallet_spec_messaging::Config for Test {
 	type MaxTouchedStreams = MaxTouchedStreams;
 	type MaxInboundMessagesPerItem = MaxInboundMessagesPerItem;
 	type MaxQueueFootprint = MaxQueueFootprint;
-	type QueueFootprint = MockQueueFootprint;
-	type DataHandler = crate::EnqueueToXcmQueue<RecordingQueue, EnqueueWeight>;
+	type DataHandler = crate::EnqueueToXcmQueue<RecordingQueue, EnqueueWeight, QueryWeight>;
 	type WeightInfo = ();
 	type ChannelManagementOrigin = EnsureRoot<u64>;
 }
@@ -106,6 +108,8 @@ parameter_types! {
 	/// [`RecordingQueue`]'s `MaxMessageLen`: above the pallet's `MaxEncodedLeafSize` by default, so every
 	/// consumed payload fits. The oversize test lowers it.
 	pub static QueueMaxLen: u32 = 2048;
+	pub static ReadyPages: u32 = 0;
+	pub QueryWeight: Weight = Weight::from_parts(25_000_000, 2536);
 	/// HRMP channel state [`MockHrmp`] reports for every sibling.
 	pub static HrmpState: HrmpChannel = HrmpChannel::Closed;
 	/// Proof size [`EnqueueWeight`] charges per payload; the block-weight integrity test raises it.
@@ -147,6 +151,22 @@ impl EnqueueMessage<InboundQueueId> for RecordingQueue {
 
 	fn sweep_queue(origin: InboundQueueId) {
 		SpecMsgQueue::sweep_queue(origin);
+	}
+}
+
+impl QueueFootprintQuery<InboundQueueId> for RecordingQueue {
+	type MaxMessageLen = QueueMaxLen;
+
+	fn footprint(_: InboundQueueId) -> QueueFootprint {
+		QueueFootprint { ready_pages: ReadyPages::get(), ..Default::default() }
+	}
+
+	fn get_batches_footprints<'a>(
+		_: InboundQueueId,
+		_: impl Iterator<Item = BoundedSlice<'a, u8, Self::MaxMessageLen>>,
+		_: u32,
+	) -> BatchesFootprints {
+		unreachable!("spec-msg only queries ready pages")
 	}
 }
 
@@ -194,23 +214,6 @@ pub type Router = crate::SpecMsgRouter<
 		SpecMessaging,
 	>,
 >;
-
-std::thread_local! {
-	/// Ready pages every delivery queue reports.
-	pub static READY_PAGES: core::cell::Cell<u32> = const { core::cell::Cell::new(0) };
-}
-
-pub struct MockQueueFootprint;
-
-impl crate::QueueFootprintQuery<InboundQueueId> for MockQueueFootprint {
-	fn ready_pages(_: &InboundQueueId) -> u32 {
-		READY_PAGES.with(|p| p.get())
-	}
-
-	fn ready_pages_weight() -> Weight {
-		Weight::from_parts(25_000_000, 2536)
-	}
-}
 
 pub fn new_test_ext() -> sp_io::TestExternalities {
 	let mut ext: sp_io::TestExternalities =

@@ -4,8 +4,10 @@ doc:
   description: |-
     Penpal and Asset Hub Westend use the messaging pallet for sibling XCM. To enable it in
     another runtime, configure the pallet as the parachain system's `ConsumptionRecordSource`, implement
-    `SpecMsgApi` for collators, and use `EnqueueToXcmQueue` for the XCM lane. Run try-runtime
-    before reducing `MaxEncodedLeafSize` or changing `DataHandler` for live lanes.
+    `SpecMsgApi` for collators, and use `EnqueueToXcmQueue` for the XCM lane. Supply the queue,
+    the enqueue weight per payload and the footprint query weight per channel. Include the
+    existing tail page in the channel proof weight. Run try-runtime before reducing
+    `MaxEncodedLeafSize` or changing `DataHandler` for live lanes.
     If an upgrade lowers the size or count limit, `outbound_messages()` still returns all
     sends from the upgrade block.
 

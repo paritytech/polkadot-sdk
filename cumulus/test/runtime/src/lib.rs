@@ -380,7 +380,6 @@ impl cumulus_pallet_spec_messaging::Config for Runtime {
 	// A full inherent of maximum-size messages, with its worst-case commit, must fit the PoV limit.
 	type MaxInboundMessagesPerItem = ConstU32<5>;
 	type MaxQueueFootprint = ConstU32<48>;
-	type QueueFootprint = ();
 	type DataHandler = ();
 	type WeightInfo = ();
 	// Channel lifecycle is governance-driven on the test chain.

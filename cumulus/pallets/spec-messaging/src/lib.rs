@@ -77,29 +77,16 @@ pub mod weights;
 pub mod xcm_transport;
 
 pub use weights::WeightInfo;
-pub use xcm_transport::{EnqueueToXcmQueue, QueueFootprintOf, SpecMsgRouter, XCM_CHANNEL_DOMAIN};
+pub use xcm_transport::{EnqueueToXcmQueue, SpecMsgRouter, XCM_CHANNEL_DOMAIN};
 
-/// Query the footprint of the execution queue shared by a sender's lanes in one domain.
-pub trait QueueFootprintQuery<Id> {
-	/// Number of ready pages in the queue.
-	fn ready_pages(id: &Id) -> u32;
-
-	/// Weight of a footprint query. With [`EnqueueToXcmQueue`],
-	/// include the proof of the existing tail page read by the channel's first enqueue.
-	fn ready_pages_weight() -> Weight {
-		Weight::zero()
-	}
-}
-
-impl<Id> QueueFootprintQuery<Id> for () {
-	fn ready_pages(_: &Id) -> u32 {
-		0
-	}
-}
-
-/// Sink for consumed `Data` payloads. `()` drops them; [`EnqueueToXcmQueue`] executes the XCM
-/// channel's payloads as XCM.
+/// Admission and delivery share one execution queue per sender and domain.
 pub trait OnSpecMsgData {
+	/// Ready pages in the queue that receives [`Self::on_data`].
+	fn ready_pages(queue: InboundQueueId) -> u32;
+
+	/// Charged once per channel, including the proof of the existing tail page.
+	fn ready_pages_weight() -> Weight;
+
 	/// Whether the runtime can accept inbound channels in this domain.
 	fn handles(_domain: u8) -> bool {
 		true
@@ -119,6 +106,14 @@ pub trait OnSpecMsgData {
 }
 
 impl OnSpecMsgData for () {
+	fn ready_pages(_: InboundQueueId) -> u32 {
+		0
+	}
+
+	fn ready_pages_weight() -> Weight {
+		Weight::zero()
+	}
+
 	fn on_data(_: InboundQueueId, _: Vec<u8>) {}
 
 	fn on_data_weight(_: u32) -> Weight {
@@ -171,10 +166,7 @@ pub mod pallet {
 		#[pallet::constant]
 		type MaxQueueFootprint: Get<u32>;
 
-		/// Query the footprint of the shared inbound queue.
-		type QueueFootprint: QueueFootprintQuery<InboundQueueId>;
-
-		/// Sink for consumed `Data` payloads.
+		/// Reports queue usage and receives consumed `Data` payloads.
 		type DataHandler: OnSpecMsgData;
 
 		/// Fixed block weight set aside for the runtime's other inherents.
@@ -1054,7 +1046,7 @@ impl EnactTally {
 				.saturating_add(bytes)
 				.saturating_add(registers_weight.saturating_sub(T::WeightInfo::enact_registers(0)))
 		};
-		let footprints = T::QueueFootprint::ready_pages_weight().saturating_mul(channels.into());
+		let footprints = T::DataHandler::ready_pages_weight().saturating_mul(channels.into());
 		enact
 			.saturating_add(handler)
 			.saturating_add(footprints)
@@ -1433,7 +1425,7 @@ impl<T: Config> Pallet<T> {
 			return None;
 		}
 		let mut state = InChannels::<T>::get(queue, num)?;
-		let ready_pages = T::QueueFootprint::ready_pages(&queue);
+		let ready_pages = T::DataHandler::ready_pages(queue);
 		if !state.is_watched() || ready_pages >= T::MaxQueueFootprint::get() {
 			return None;
 		}
@@ -1632,7 +1624,7 @@ impl<T: Config> Pallet<T> {
 				continue;
 			}
 			if state.is_watched() &&
-				T::QueueFootprint::ready_pages(&queue) < T::MaxQueueFootprint::get()
+				T::DataHandler::ready_pages(queue) < T::MaxQueueFootprint::get()
 			{
 				let channel = InChannelId {
 					sender: queue.sender,

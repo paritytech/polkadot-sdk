@@ -1167,13 +1167,10 @@ impl cumulus_pallet_spec_messaging::Config for Runtime {
 	type MaxTouchedStreams = ConstU32<14>;
 	type MaxInboundMessagesPerItem = ConstU32<8>;
 	type MaxQueueFootprint = ConstU32<48>;
-	type QueueFootprint = cumulus_pallet_spec_messaging::QueueFootprintOf<
-		TransformOrigin<MessageQueue, AggregateMessageOrigin, InboundQueueId, QueueToSpecMsg>,
-		SpecMsgChannelQueueWeight<Runtime>,
-	>;
 	type DataHandler = cumulus_pallet_spec_messaging::EnqueueToXcmQueue<
 		TransformOrigin<MessageQueue, AggregateMessageOrigin, InboundQueueId, QueueToSpecMsg>,
 		SpecMsgEnqueueWeight,
+		SpecMsgChannelQueueWeight<Runtime>,
 	>;
 	type WeightInfo = weights::cumulus_pallet_spec_messaging::WeightInfo<Runtime>;
 	type ChannelManagementOrigin = EnsureRoot<AccountId>;
