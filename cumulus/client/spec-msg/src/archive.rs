@@ -74,7 +74,7 @@ pub enum ArchiveError {
 
 /// An archived block and its height.
 #[derive(Encode, Decode, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Tip<H> {
+pub(crate) struct Tip<H> {
 	/// Block hash.
 	pub hash: H,
 	/// Block number.
@@ -148,10 +148,6 @@ fn anchor_key() -> Vec<u8> {
 
 fn origin_key() -> Vec<u8> {
 	key(b'i', &[])
-}
-
-fn tip_key() -> Vec<u8> {
-	key(b't', &[])
 }
 
 fn boundary_key<H: Encode>(hash: &H) -> Vec<u8> {
@@ -322,18 +318,13 @@ where
 	H: Encode + Decode + Copy + Eq + Debug,
 	S: ArchiveStore,
 {
-	/// Open the archive in `store`, resuming at its persisted tip.
+	/// Open the archive in `store`.
 	pub fn open(store: S) -> Self {
 		Self { store, hash: Default::default() }
 	}
 
-	/// The last imported block, or the anchor if finality discarded that block.
-	pub fn tip(&self) -> Option<Tip<H>> {
-		self.try_tip().ok().flatten()
-	}
-
-	pub(crate) fn try_tip(&self) -> Result<Option<Tip<H>>, ArchiveError> {
-		self.load(&tip_key())
+	pub(crate) fn is_empty(&self) -> Result<bool, ArchiveError> {
+		Ok(self.anchor()?.is_none() && self.load::<(H, u64)>(&origin_key())?.is_none())
 	}
 
 	pub(crate) fn anchor(&self) -> Result<Option<Tip<H>>, ArchiveError> {
@@ -566,8 +557,6 @@ where
 		batch.insert.push((children_key(&parent), children.encode()));
 		let boundary = Boundary { number, parent, imported_at, state_at };
 		batch.insert.push((boundary_key(&hash), boundary.encode()));
-		let tip = Tip { hash, number };
-		batch.insert.push((tip_key(), tip.encode()));
 		self.store.commit(batch).map_err(ArchiveError::Store)
 	}
 
@@ -630,11 +619,11 @@ where
 		committed: Option<StreamsRoot>,
 		watermarks: Option<&BTreeMap<StreamId, u64>>,
 	) -> Result<(), ArchiveError> {
-		let replacing = self.try_tip()?.is_some();
 		let anchor = self.anchor()?;
 		if anchor.is_some_and(|at| at.number >= number) {
 			return Err(ArchiveError::NotChild);
 		}
+		let replacing = !self.is_empty()?;
 		let mut finalized_streams = match anchor {
 			Some(anchor) => self.state_at(&anchor.hash).ok_or(ArchiveError::UnknownBlock)?,
 			None => BTreeMap::new(),
@@ -717,9 +706,7 @@ where
 		batch.insert.push((state_key(&hash), state.encode()));
 		let boundary = Boundary { number, parent, imported_at, state_at: Some(hash) };
 		batch.insert.push((boundary_key(&hash), boundary.encode()));
-		let tip = Tip { hash, number };
-		batch.insert.push((tip_key(), tip.encode()));
-		batch.insert.push((anchor_key(), tip.encode()));
+		batch.insert.push((anchor_key(), Tip { hash, number }.encode()));
 		batch.insert.push((canon_key(number), hash.encode()));
 		batch.insert.push((oldest_key(), number.encode()));
 		if replacing {
@@ -849,7 +836,6 @@ where
 		}
 		siblings.retain(|h| *h != hash);
 		batch.delete.push(children_key(&boundary.parent));
-		let mut tip = self.load::<Tip<H>>(&tip_key())?;
 		while let Some(stale) = siblings.pop() {
 			let b = self.boundary(&stale).ok_or(ArchiveError::UnknownBlock)?;
 			siblings.extend(self.hashes(&children_key(&stale))?);
@@ -861,9 +847,6 @@ where
 					removed.entry(root.0).or_default().push(stale);
 				}
 				batch.delete.push(state_key(&stale));
-			}
-			if tip.is_some_and(|t| t.hash == stale) {
-				tip = None;
 			}
 		}
 		self.remove_occurrences(&mut batch, removed)?;
@@ -878,8 +861,6 @@ where
 			batch.insert.push((oldest_key(), boundary.number.encode()));
 			batch.delete.push(origin_key());
 		}
-		let tip = tip.unwrap_or(anchor);
-		batch.insert.push((tip_key(), tip.encode()));
 		self.store.commit(batch).map_err(ArchiveError::Store)
 	}
 

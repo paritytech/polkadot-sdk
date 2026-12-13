@@ -39,7 +39,7 @@ pub mod service;
 pub mod store;
 pub mod worker;
 
-pub use archive::{Archive, ArchiveError, Tip};
+pub use archive::{Archive, ArchiveError};
 pub use fetch::{fetch, NetworkTransport, RequestError, Transport};
 pub use protocol::{fetch_protocol_config, protocol_name, run_request_handler};
 pub use receiver::{Budget, ChainView, Receiver, SourceWants};

@@ -166,7 +166,7 @@ where
 			Ok(false) => {},
 			Err(_) => return Err(ImportError::Retry),
 		}
-		let empty = self.archive.read().try_tip().map_err(|_| ImportError::Retry)?.is_none();
+		let empty = self.archive.read().is_empty().map_err(|_| ImportError::Retry)?;
 		let origin = if empty {
 			match self.has_api(target) {
 				Ok(true) => {},

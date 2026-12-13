@@ -1128,7 +1128,7 @@ fn the_archive_resumes_after_a_restart() {
 		archive.import_block(2, 1, 2, 0, vec![], None).unwrap();
 	}
 	let mut archive = TestArchive::open(store);
-	assert_eq!(archive.tip().map(|tip| tip.hash), Some(2));
+	assert!(archive.contains(&2));
 	let root = import(&mut archive, &mut model, 3, vec![(a, payloads(2, 2))]);
 	assert_eq!(served(&archive, &messages(a, 0, root, u32::MAX)).unwrap().len(), 5);
 }
