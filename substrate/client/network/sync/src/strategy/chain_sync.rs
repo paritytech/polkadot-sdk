@@ -30,13 +30,16 @@
 
 use crate::{
 	block_relay_protocol::{BlockDownloader, BlockResponseError},
-	blocks::BlockCollection,
+	blocks::{BlockCollection, Metrics as BlockCollectionMetrics},
 	justification_requests::ExtraRequests,
 	schema::v1::{StateRequest, StateResponse},
 	service::network::NetworkServiceHandle,
 	strategy::{
 		disconnected_peers::DisconnectedPeers,
-		state_sync::{ImportResult, StateSync, StateSyncProvider},
+		state_sync::{
+			ImportResult, StateSync, StateSyncProvider, STALE_TARGET_DISTANCE,
+			STALE_TARGET_FAILED_REQUESTS,
+		},
 		warp::{WarpSyncPhase, WarpSyncProgress},
 		StrategyKey, SyncingAction, SyncingStrategy,
 	},
@@ -47,9 +50,9 @@ use crate::{
 use codec::Encode;
 use futures::{channel::oneshot, FutureExt};
 use log::{debug, error, info, trace, warn};
-use prometheus_endpoint::{register, Gauge, PrometheusError, Registry, U64};
+use prometheus_endpoint::{register, Counter, Gauge, PrometheusError, Registry, U64};
 use prost::Message;
-use sc_client_api::{blockchain::BlockGap, BlockBackend, ProofProvider};
+use sc_client_api::{blockchain::BlockGap, BlockBackend, PartialStateImport, ProofProvider};
 use sc_consensus::{BlockImportError, BlockImportStatus, IncomingBlock};
 use sc_network::{IfDisconnected, ProtocolName};
 use sc_network_common::sync::message::{
@@ -75,7 +78,7 @@ use std::{
 };
 
 #[cfg(test)]
-mod test;
+pub(crate) mod test;
 
 /// Maximum blocks to store in the import queue.
 const MAX_IMPORTING_BLOCKS: usize = 2048;
@@ -122,6 +125,16 @@ mod rep {
 	/// Reputation change for peers which send us non-requested block data.
 	pub const NOT_REQUESTED: Rep = Rep::new(-(1 << 29), "Not requested block data");
 
+	/// Peer could not serve any body of a gap sync request that required them.
+	/// Mild, since the peer may still be backfilling its own block history.
+	pub const NO_GAP_BODIES: Rep = Rep::new(-(1 << 26), "No gap sync bodies");
+
+	/// Peer returned an empty response for a range of blocks we requested from it.
+	/// Mild, since the peer's announced best number is not a claim to hold the whole
+	/// history below it: bodies are pruned oldest-first, and a warp-synced node may
+	/// still be backfilling its gap.
+	pub const NO_BLOCKS_IN_RANGE: Rep = Rep::new(-(1 << 26), "No blocks in requested range");
+
 	/// Reputation change for peers which send us a block with bad justifications.
 	pub const BAD_JUSTIFICATION: Rep = Rep::new(-(1 << 16), "Bad justification");
 
@@ -138,6 +151,11 @@ mod rep {
 struct Metrics {
 	queued_blocks: Gauge<U64>,
 	fork_targets: Gauge<U64>,
+	block_collection: BlockCollectionMetrics,
+	empty_block_responses: Counter<U64>,
+	gap_body_empty_responses: Counter<U64>,
+	gap_header_only_downgrades: Counter<U64>,
+	gap_oldest_required_body: Gauge<U64>,
 }
 
 impl Metrics {
@@ -150,6 +168,39 @@ impl Metrics {
 			},
 			fork_targets: {
 				let g = Gauge::new("substrate_sync_fork_targets", "Number of fork sync targets")?;
+				register(g, r)?
+			},
+			block_collection: BlockCollectionMetrics::register(r)?,
+			empty_block_responses: {
+				let c = Counter::new(
+					"substrate_sync_empty_block_responses_total",
+					"Number of empty responses to block requests, i.e. peers that did \
+					 not have the requested range; each drops the responding peer",
+				)?;
+				register(c, r)?
+			},
+			gap_body_empty_responses: {
+				let c = Counter::new(
+					"substrate_sync_gap_body_empty_responses_total",
+					"Number of empty responses to gap sync requests that required bodies; \
+					 each drops the responding peer",
+				)?;
+				register(c, r)?
+			},
+			gap_header_only_downgrades: {
+				let c = Counter::new(
+					"substrate_sync_gap_header_only_downgrades_total",
+					"Number of gap sync requests issued header-only because the moving body \
+					 cutoff passed the range",
+				)?;
+				register(c, r)?
+			},
+			gap_oldest_required_body: {
+				let g = Gauge::new(
+					"substrate_sync_gap_oldest_required_body",
+					"Oldest block number for which gap sync still requires a body; \
+					 0 when gap sync is inactive or bodies are not required",
+				)?;
 				register(g, r)?
 			},
 		})
@@ -265,40 +316,40 @@ struct GapSync<B: BlockT> {
 pub enum ChainSyncMode {
 	/// Full block download and verification.
 	Full,
-	/// Download blocks and the latest state.
-	LightState {
-		/// Skip state proof download and verification.
-		skip_proofs: bool,
-		/// Download indexed transactions for recent blocks.
-		storage_chain_mode: bool,
-	},
+	/// Download blocks and the latest state. The state comes with proofs and is written to the
+	/// database as it arrives.
+	LightState,
 }
 
-impl ChainSyncMode {
-	/// Returns the base block attributes required for this sync mode.
-	pub fn required_block_attributes(&self, is_gap: bool, is_archive: bool) -> BlockAttributes {
-		let attrs = match self {
-			ChainSyncMode::Full => {
-				BlockAttributes::HEADER | BlockAttributes::JUSTIFICATION | BlockAttributes::BODY
-			},
-			ChainSyncMode::LightState { storage_chain_mode: false, .. } => {
-				BlockAttributes::HEADER | BlockAttributes::JUSTIFICATION | BlockAttributes::BODY
-			},
-			ChainSyncMode::LightState { storage_chain_mode: true, .. } => {
-				BlockAttributes::HEADER |
-					BlockAttributes::JUSTIFICATION |
-					BlockAttributes::INDEXED_BODY
-			},
-		};
-		// Skip body requests for gap sync only if not in archive mode.
-		// Archive nodes need bodies to maintain complete block history.
-		if is_gap && !is_archive {
-			attrs & !BlockAttributes::BODY
-		} else {
-			attrs
-		}
-	}
+/// Returns the base block attributes required for chain sync.
+fn required_block_attributes() -> BlockAttributes {
+	BlockAttributes::HEADER | BlockAttributes::JUSTIFICATION | BlockAttributes::BODY
 }
+
+/// Which block bodies gap sync downloads while backfilling the block history below a
+/// warp-synced block.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum GapSyncBodyPolicy {
+	/// Backfill gap headers and justifications without bodies.
+	HeadersOnly,
+	/// Require bodies for the complete gap.
+	All,
+	/// Require bodies for blocks within the given window below the finalized block.
+	/// The window is expected to be pre-shrunk by the node with a safety margin, so
+	/// that peers whose finality runs ahead of ours still retain every requested body.
+	///
+	/// While the node is major syncing, local finality can lag the network beyond the
+	/// safety margin, so gap ranges above the cutoff are deferred until it has caught up.
+	BodiesWithinWindow(u32),
+}
+
+/// Resolves the [`GapSyncBodyPolicy`] lazily, when a `ChainSync` instance is created.
+///
+/// On a warp-syncing node this happens right after state sync completes, so the
+/// provider can query runtime state at the warp target. Errors fail `ChainSync`
+/// creation instead of silently degrading the policy.
+pub type GapSyncBodyPolicyProvider =
+	Arc<dyn Fn() -> Result<GapSyncBodyPolicy, ClientError> + Send + Sync>;
 
 /// All the data we have about a Peer that we are trying to sync with
 #[derive(Debug, Clone)]
@@ -404,7 +455,7 @@ pub struct ChainSync<B: BlockT, Client> {
 	/// when `queue_blocks` is not empty or there are no peers. This field holds the
 	/// necessary information to attempt the state sync at a later point when
 	/// conditions are satisfied.
-	pending_state_sync_attempt: Option<(B::Hash, NumberFor<B>, bool)>,
+	pending_state_sync_attempt: Option<(B::Hash, NumberFor<B>)>,
 	/// Fork sync targets.
 	fork_targets: HashMap<B::Hash, ForkTarget<B>>,
 	/// A set of peers for which there might be potential block requests
@@ -419,14 +470,18 @@ pub struct ChainSync<B: BlockT, Client> {
 	downloaded_blocks: usize,
 	/// State sync in progress, if any.
 	state_sync: Option<StateSync<B, Client>>,
+	/// An earlier run wrote every chunk of `state_sync`, and this one only imports its target.
+	state_sync_resumed_complete: bool,
+	/// State requests that failed since the last accepted chunk. Counted only for a target
+	/// resumed from its record, which peers may no longer serve: `None` otherwise.
+	state_sync_failed_requests: Option<u32>,
 	/// Enable importing existing blocks. This is used after the state download to
 	/// catch up to the latest state while re-importing blocks.
 	import_existing: bool,
 	/// Block downloader
 	block_downloader: Arc<dyn BlockDownloader<B>>,
-	/// Whether to archive blocks. When `true`, gap sync requests bodies to maintain complete
-	/// block history.
-	archive_blocks: bool,
+	/// Which block bodies gap sync downloads.
+	gap_sync_body_policy: GapSyncBodyPolicy,
 	/// Gap download process.
 	gap_sync: Option<GapSync<B>>,
 	/// Pending actions.
@@ -442,6 +497,7 @@ where
 		+ BlockBackend<B>
 		+ HeaderMetadata<B, Error = sp_blockchain::Error>
 		+ ProofProvider<B>
+		+ PartialStateImport<B>
 		+ Send
 		+ Sync
 		+ 'static,
@@ -473,7 +529,7 @@ where
 			}
 		}
 
-		self.extra_justifications.peer_disconnected(peer_id);
+		self.extra_justifications.cancel_request(peer_id);
 		self.allowed_requests.set_all();
 		self.fork_targets.retain(|_, target| {
 			target.peers.remove(peer_id);
@@ -549,11 +605,15 @@ where
 			if !continues_known_fork && !is_major_syncing {
 				let current = number.min(best_queued_number);
 				peer.common_number = peer.common_number.min(self.client.info().finalized_number);
-				peer.state = PeerSyncState::AncestorSearch {
-					current,
-					start: best_queued_number,
-					state: AncestorSearchState::ExponentialBackoff(One::one()),
-				};
+				let old_state = std::mem::replace(
+					&mut peer.state,
+					PeerSyncState::AncestorSearch {
+						current,
+						start: best_queued_number,
+						state: AncestorSearchState::ExponentialBackoff(One::one()),
+					},
+				);
+				self.cancel_peer_request(peer_id, old_state);
 
 				let request = ancestry_request::<B>(current);
 				let action = self.create_block_request_action(peer_id, request);
@@ -763,6 +823,50 @@ where
 		}
 	}
 
+	fn on_request_failed(&mut self, peer_id: &PeerId, _key: StrategyKey) {
+		// Only the state requests of a resumed target are handled. Every other request is
+		// released when its peer is removed.
+		let (Some(sync), Some(failed)) = (&self.state_sync, &mut self.state_sync_failed_requests)
+		else {
+			return;
+		};
+		let Some(peer) = self.peers.get_mut(peer_id) else { return };
+		if peer.state != PeerSyncState::DownloadingState {
+			return;
+		}
+		// A reserved peer stays connected: it would stay in `DownloadingState`, and no other state
+		// request would go out.
+		peer.state = PeerSyncState::Available;
+		if let Some(bad_peer) = self.disconnected_peers.on_disconnect_during_request(*peer_id) {
+			self.actions.push(SyncingAction::DropPeer(bad_peer));
+		}
+		self.allowed_requests.set_all();
+
+		// Peers may no longer serve the target, and no finalized block replaces it while block
+		// requests wait for the state sync. After enough failures in a row the download is
+		// abandoned, and the next finalized block starts a new state sync.
+		*failed += 1;
+		if *failed < STALE_TARGET_FAILED_REQUESTS {
+			return;
+		}
+		let target = sync.target_number();
+		// The record goes first, so no later start resumes this target. If that fails, the state
+		// sync goes on and the next failed request tries again.
+		if let Err(e) = self.client.abandon_partial_state() {
+			warn!(
+				target: LOG_TARGET,
+				"Failed to abandon the state sync of #{target}, it goes on: {e}",
+			);
+			return;
+		}
+		info!(
+			target: LOG_TARGET,
+			"The resumed state sync of #{target} is too old for the peers to serve. The next \
+			 finalized block starts a new state sync.",
+		);
+		self.state_sync = None;
+	}
+
 	fn on_blocks_processed(
 		&mut self,
 		imported: usize,
@@ -789,6 +893,10 @@ where
 			}
 
 			has_error |= result.is_err();
+
+			if result.is_err() {
+				self.drop_state_sync_that_failed_to_import_again(&hash);
+			}
 
 			match result {
 				Ok(BlockImportStatus::ImportedKnown(number, peer_id)) => {
@@ -902,13 +1010,11 @@ where
 			is_descendent_of(&**client, base, block)
 		});
 
-		if let ChainSyncMode::LightState { skip_proofs, .. } = &self.mode {
-			if self.state_sync.is_none() {
-				if !self.peers.is_empty() && self.queue_blocks.is_empty() {
-					self.attempt_state_sync(*hash, number, *skip_proofs);
-				} else {
-					self.pending_state_sync_attempt.replace((*hash, number, *skip_proofs));
-				}
+		if matches!(self.mode, ChainSyncMode::LightState) && self.state_sync.is_none() {
+			if !self.peers.is_empty() && self.queue_blocks.is_empty() {
+				self.attempt_state_sync(*hash, number);
+			} else {
+				self.pending_state_sync_attempt.replace((*hash, number));
 			}
 		}
 
@@ -987,9 +1093,15 @@ where
 		network_service: &NetworkServiceHandle,
 	) -> Result<Vec<SyncingAction<B>>, ClientError> {
 		if !self.peers.is_empty() && self.queue_blocks.is_empty() {
-			if let Some((hash, number, skip_proofs)) = self.pending_state_sync_attempt.take() {
-				self.attempt_state_sync(hash, number, skip_proofs);
+			if let Some((hash, number)) = self.pending_state_sync_attempt.take() {
+				self.attempt_state_sync(hash, number);
 			}
+		}
+		// The client records the target in a task. If that failed, the sync is over.
+		if let Some(ImportResult::Abort) =
+			self.state_sync.as_mut().and_then(|sync| sync.poll_pending_write())
+		{
+			self.abort_state_sync();
 		}
 
 		let block_requests = self
@@ -1031,7 +1143,6 @@ where
 					}))
 				}
 				.boxed(),
-				remove_obsolete: false,
 			}
 		});
 		self.actions.extend(state_request);
@@ -1047,6 +1158,7 @@ where
 		+ BlockBackend<B>
 		+ HeaderMetadata<B, Error = sp_blockchain::Error>
 		+ ProofProvider<B>
+		+ PartialStateImport<B>
 		+ Send
 		+ Sync
 		+ 'static,
@@ -1062,15 +1174,25 @@ where
 		max_blocks_per_request: u32,
 		state_request_protocol_name: ProtocolName,
 		block_downloader: Arc<dyn BlockDownloader<B>>,
-		archive_blocks: bool,
+		gap_sync_body_policy: GapSyncBodyPolicy,
 		metrics_registry: Option<&Registry>,
 		initial_peers: impl Iterator<Item = (PeerId, B::Hash, NumberFor<B>)>,
 	) -> Result<Self, ClientError> {
+		info!(target: LOG_TARGET, "Gap sync body policy: {gap_sync_body_policy:?}");
+		let metrics = metrics_registry.and_then(|r| match Metrics::register(r) {
+			Ok(metrics) => Some(metrics),
+			Err(err) => {
+				log::error!(target: LOG_TARGET, "Failed to register `ChainSync` metrics {err:?}");
+				None
+			},
+		});
 		let mut sync = Self {
 			client,
 			peers: HashMap::new(),
 			disconnected_peers: DisconnectedPeers::new(),
-			blocks: BlockCollection::new(),
+			blocks: BlockCollection::with_metrics(
+				metrics.as_ref().map(|m| m.block_collection.clone()),
+			),
 			best_queued_hash: Default::default(),
 			best_queued_number: Zero::zero(),
 			extra_justifications: ExtraRequests::new("justification", metrics_registry),
@@ -1084,21 +1206,14 @@ where
 			state_request_protocol_name,
 			downloaded_blocks: 0,
 			state_sync: None,
+			state_sync_resumed_complete: false,
+			state_sync_failed_requests: None,
 			import_existing: false,
 			block_downloader,
-			archive_blocks,
+			gap_sync_body_policy,
 			gap_sync: None,
 			actions: Vec::new(),
-			metrics: metrics_registry.and_then(|r| match Metrics::register(r) {
-				Ok(metrics) => Some(metrics),
-				Err(err) => {
-					log::error!(
-						target: LOG_TARGET,
-						"Failed to register `ChainSync` metrics {err:?}",
-					);
-					None
-				},
-			}),
+			metrics,
 		};
 
 		sync.reset_sync_start_point()?;
@@ -1119,9 +1234,13 @@ where
 
 		info!(
 			target: LOG_TARGET,
-			"Block history download is complete.",
+			"Block history download is complete. Downloaded {}.",
+			gap_sync.stats,
 		);
 		self.gap_sync = None;
+		if let Some(metrics) = &self.metrics {
+			metrics.gap_oldest_required_body.set(0);
+		}
 	}
 
 	#[must_use]
@@ -1242,6 +1361,35 @@ where
 		}
 	}
 
+	/// Release bookkeeping for a peer's old request and queue its cancellation.
+	///
+	/// The caller handles the peer's state transition and must call this before scheduling
+	/// replacement work. The engine only drops the old response future.
+	fn cancel_peer_request(&mut self, peer_id: PeerId, old_state: PeerSyncState<B>) {
+		match old_state {
+			PeerSyncState::Available => return,
+			PeerSyncState::DownloadingNew(_) => self.blocks.clear_peer_download(&peer_id),
+			PeerSyncState::DownloadingGap(_) => {
+				if let Some(gap_sync) = &mut self.gap_sync {
+					gap_sync.blocks.clear_peer_download(&peer_id);
+				}
+			},
+			PeerSyncState::DownloadingJustification(_) => {
+				self.extra_justifications.cancel_request(&peer_id);
+			},
+			// State requests are regenerated from the last imported cursor; fork targets
+			// remain pending. Neither has a separate in-flight range reservation.
+			PeerSyncState::DownloadingState |
+			PeerSyncState::DownloadingStale(_) |
+			PeerSyncState::AncestorSearch { .. } => {},
+		}
+		self.actions
+			.push(SyncingAction::CancelRequest { peer_id, key: Self::STRATEGY_KEY });
+		// Let any available peer pick up the released work, e.g. while this peer does
+		// ancestry search.
+		self.allowed_requests.set_all();
+	}
+
 	fn create_block_request_action(
 		&mut self,
 		peer_id: PeerId,
@@ -1263,9 +1411,6 @@ where
 				))
 			}
 			.boxed(),
-			// Sending block request implies dropping obsolete pending response as we are not
-			// interested in it anymore.
-			remove_obsolete: true,
 		}
 	}
 
@@ -1291,6 +1436,26 @@ where
 					PeerSyncState::DownloadingNew(_) => {
 						self.blocks.clear_peer_download(peer_id);
 						peer.state = PeerSyncState::Available;
+						if blocks.is_empty() {
+							// The peer holds no block of the range. The range is inferred
+							// from the peer's announced best number, which is not a claim to
+							// hold the history below it (bodies are pruned oldest-first, and
+							// a warp-synced node may still be backfilling), so this is not
+							// misbehavior. Disconnect it anyway to hand the range - already
+							// freed above - to a peer that has it; the mild penalty lets it
+							// come back. Checked on `blocks` rather than the parsed header so
+							// that a malformed non-empty response still gets the harsh
+							// `NOT_REQUESTED` verdict from `validate_blocks` below.
+							debug!(
+								target: LOG_TARGET,
+								"Peer {peer_id} sent an empty response for block request \
+								 {request:?}; disconnecting it",
+							);
+							if let Some(metrics) = &self.metrics {
+								metrics.empty_block_responses.inc();
+							}
+							return Err(BadPeer(*peer_id, rep::NO_BLOCKS_IN_RANGE));
+						}
 						if let Some(start_block) =
 							validate_blocks::<B>(&blocks, peer_id, Some(request))?
 						{
@@ -1300,6 +1465,41 @@ where
 					},
 					PeerSyncState::DownloadingGap(_) => {
 						peer.state = PeerSyncState::Available;
+						if blocks.is_empty() && request.fields.contains(BlockAttributes::BODY) {
+							// An empty response means the peer holds no body of the entire
+							// range (bodies are pruned oldest-first). Disconnect it to free
+							// the slot for a peer that does; the mild penalty lets it retry
+							// later.
+							debug!(
+								target: LOG_TARGET,
+								"Peer {peer_id} sent an empty response for gap block request \
+								 {request:?} that required bodies; disconnecting it",
+							);
+							if let Some(metrics) = &self.metrics {
+								metrics.gap_body_empty_responses.inc();
+							}
+							if let Some(gap_sync) = &mut self.gap_sync {
+								gap_sync.blocks.clear_peer_download(peer_id);
+							}
+							return Err(BadPeer(*peer_id, rep::NO_GAP_BODIES));
+						} else if blocks.is_empty() {
+							// Header-only gap request, so the body check above does not
+							// apply: the peer holds no header of the range either. Same
+							// honest cause (its own history below the warp target may be
+							// pruned or not yet backfilled), same treatment.
+							debug!(
+								target: LOG_TARGET,
+								"Peer {peer_id} sent an empty response for header-only gap \
+								 block request {request:?}; disconnecting it",
+							);
+							if let Some(metrics) = &self.metrics {
+								metrics.empty_block_responses.inc();
+							}
+							if let Some(gap_sync) = &mut self.gap_sync {
+								gap_sync.blocks.clear_peer_download(peer_id);
+							}
+							return Err(BadPeer(*peer_id, rep::NO_BLOCKS_IN_RANGE));
+						}
 						if let Some(gap_sync) = &mut self.gap_sync {
 							gap_sync.blocks.clear_peer_download(peer_id);
 							if let Some(start_block) =
@@ -1344,7 +1544,6 @@ where
 										hash: block_data.block.hash,
 										header: block_data.block.header,
 										body: block_data.block.body,
-										indexed_body: block_data.block.indexed_body,
 										justifications,
 										origin: block_data.origin,
 										allow_missing_state: true,
@@ -1352,7 +1551,7 @@ where
 										// store bodies if gap sync requested them.
 										import_existing: true,
 										skip_execution: true,
-										state: None,
+										state_synced: false,
 									}
 								})
 								.collect();
@@ -1396,13 +1595,12 @@ where
 									hash: b.hash,
 									header: b.header,
 									body: b.body,
-									indexed_body: None,
 									justifications,
 									origin: Some(*peer_id),
 									allow_missing_state: true,
 									import_existing: self.import_existing,
 									skip_execution: self.skip_execution(),
-									state: None,
+									state_synced: false,
 								}
 							})
 							.collect()
@@ -1538,13 +1736,12 @@ where
 							hash: b.hash,
 							header: b.header,
 							body: b.body,
-							indexed_body: None,
 							justifications,
 							origin: Some(*peer_id),
 							allow_missing_state: true,
 							import_existing: false,
 							skip_execution: true,
-							state: None,
+							state_synced: false,
 						}
 					})
 					.collect()
@@ -1800,19 +1997,6 @@ where
 
 		old_peers.into_iter().for_each(|(peer_id, mut peer_sync)| {
 			match peer_sync.state {
-				PeerSyncState::Available => {
-					self.add_peer(peer_id, peer_sync.best_hash, peer_sync.best_number);
-				},
-				PeerSyncState::AncestorSearch { .. } |
-				PeerSyncState::DownloadingNew(_) |
-				PeerSyncState::DownloadingStale(_) |
-				PeerSyncState::DownloadingGap(_) |
-				PeerSyncState::DownloadingState => {
-					// Cancel a request first, as `add_peer` may generate a new request.
-					self.actions
-						.push(SyncingAction::CancelRequest { peer_id, key: Self::STRATEGY_KEY });
-					self.add_peer(peer_id, peer_sync.best_hash, peer_sync.best_number);
-				},
 				PeerSyncState::DownloadingJustification(_) => {
 					// Peers that were downloading justifications
 					// should be kept in that state.
@@ -1826,6 +2010,10 @@ where
 					);
 					peer_sync.common_number = self.best_queued_number;
 					self.peers.insert(peer_id, peer_sync);
+				},
+				_ => {
+					self.cancel_peer_request(peer_id, peer_sync.state);
+					self.add_peer(peer_id, peer_sync.best_hash, peer_sync.best_number);
 				},
 			}
 		});
@@ -1865,15 +2053,27 @@ where
 			}
 		}
 
+		// The client is the source of truth for the gap. Rebuild the gap sync state from it, or
+		// drop ours if the database has already closed the gap.
+		let old_gap = self.gap_sync.take().map(|g| (g.best_queued_number, g.target));
 		if let Some(BlockGap { start, end, .. }) = info.block_gap {
-			let old_gap = self.gap_sync.take().map(|g| (g.best_queued_number, g.target));
 			debug!(target: LOG_TARGET, "Starting gap sync #{start} - #{end} (old gap best and target: {old_gap:?})");
 			self.gap_sync = Some(GapSync {
 				best_queued_number: start - One::one(),
 				target: end,
-				blocks: BlockCollection::new(),
+				blocks: BlockCollection::with_metrics(
+					self.metrics.as_ref().map(|m| m.block_collection.clone()),
+				),
 				stats: GapSyncStats::new(),
 			});
+		} else if let Some((best, target)) = old_gap {
+			debug!(
+				target: LOG_TARGET,
+				"Block gap is closed in the database, dropping gap sync state (best: #{best}, target: #{target})",
+			);
+			if let Some(metrics) = &self.metrics {
+				metrics.gap_oldest_required_body.set(0);
+			}
 		}
 		trace!(
 			target: LOG_TARGET,
@@ -1918,13 +2118,12 @@ where
 					hash: block_data.block.hash,
 					header: block_data.block.header,
 					body: block_data.block.body,
-					indexed_body: block_data.block.indexed_body,
 					justifications,
 					origin: block_data.origin,
 					allow_missing_state: true,
 					import_existing: self.import_existing,
 					skip_execution: self.skip_execution(),
-					state: None,
+					state_synced: false,
 				}
 			})
 			.collect()
@@ -1957,6 +2156,29 @@ where
 		.collect()
 	}
 
+	/// Block attributes for gap requests, plus the body cutoff: bodies are required for
+	/// gap blocks above the cutoff and stripped from ranges entirely at or below it.
+	/// Recomputed every scheduling pass so the cutoff follows finality.
+	fn gap_request_attributes(
+		&self,
+		finalized_number: NumberFor<B>,
+	) -> (BlockAttributes, Option<NumberFor<B>>) {
+		let attrs = required_block_attributes();
+		match self.gap_sync_body_policy {
+			GapSyncBodyPolicy::HeadersOnly => (attrs & !BlockAttributes::BODY, None),
+			GapSyncBodyPolicy::All => (attrs, None),
+			GapSyncBodyPolicy::BodiesWithinWindow(window) => {
+				// The gap is created by importing a finalized block right above it,
+				// so `gap.target + 1` is a lower bound for the finalized number even
+				// while the client's finality info still lags right after warp sync.
+				let anchor = self.gap_sync.as_ref().map_or(finalized_number, |gap| {
+					std::cmp::max(finalized_number, gap.target + One::one())
+				});
+				(attrs, Some(anchor.saturating_sub(window.into())))
+			},
+		}
+	}
+
 	/// Get block requests scheduled by sync to be sent out.
 	fn block_requests(&mut self) -> Vec<(PeerId, BlockRequest<B>)> {
 		if self.allowed_requests.is_empty() || self.state_sync.is_some() {
@@ -1968,12 +2190,23 @@ where
 			return Vec::new();
 		}
 		let is_major_syncing = self.status().state.is_major_syncing();
-		let mode = self.mode;
-		let is_archive = self.archive_blocks;
+		let finalized_number = self.client.info().finalized_number;
+		let (gap_attrs, gap_body_cutoff) = self.gap_request_attributes(finalized_number);
+		if let (Some(metrics), Some(cutoff), Some(gap)) =
+			(self.metrics.as_ref(), gap_body_cutoff, self.gap_sync.as_ref())
+		{
+			// The oldest gap block still requiring a body: the lowest not-yet-queued
+			// block, clamped from below by the cutoff.
+			let oldest_required = std::cmp::max(gap.best_queued_number, cutoff) + One::one();
+			metrics.gap_oldest_required_body.set(if oldest_required <= gap.target {
+				oldest_required.saturated_into::<u64>()
+			} else {
+				0
+			});
+		}
 		let blocks = &mut self.blocks;
 		let fork_targets = &mut self.fork_targets;
-		let last_finalized =
-			std::cmp::min(self.best_queued_number, self.client.info().finalized_number);
+		let last_finalized = std::cmp::min(self.best_queued_number, finalized_number);
 		let best_queued = self.best_queued_number;
 		let client = &self.client;
 		let queue_blocks = &self.queue_blocks;
@@ -2023,7 +2256,7 @@ where
 					&id,
 					peer,
 					blocks,
-					mode.required_block_attributes(false, is_archive),
+					required_block_attributes(),
 					max_parallel,
 					max_blocks_per_request,
 					last_finalized,
@@ -2044,7 +2277,7 @@ where
 					fork_targets,
 					best_queued,
 					last_finalized,
-					mode.required_block_attributes(false, is_archive),
+					required_block_attributes(),
 					|hash| {
 						if queue_blocks.contains(hash) {
 							BlockStatus::Queued
@@ -2063,10 +2296,13 @@ where
 						&id,
 						peer,
 						&mut sync.blocks,
-						mode.required_block_attributes(true, is_archive),
+						gap_attrs,
+						gap_body_cutoff,
+						is_major_syncing,
 						sync.target,
 						sync.best_queued_number,
 						max_blocks_per_request,
+						metrics,
 					)
 				}) {
 					peer.state = PeerSyncState::DownloadingGap(range.start);
@@ -2106,7 +2342,8 @@ where
 			return None;
 		}
 		if let Some(sync) = &self.state_sync {
-			if sync.is_complete() {
+			// Nothing to ask while the target is being recorded.
+			if sync.is_complete() || sync.has_pending_write() {
 				return None;
 			}
 
@@ -2149,9 +2386,8 @@ where
 		let import_result = if let Some(sync) = &mut self.state_sync {
 			debug!(
 				target: LOG_TARGET,
-				"Importing state data from {} with {} keys, {} proof nodes.",
+				"Importing state data from {}, {} bytes of proof.",
 				peer_id,
-				response.entries.len(),
 				response.proof.len(),
 			);
 			sync.import(response)
@@ -2161,25 +2397,21 @@ where
 		};
 
 		match import_result {
-			ImportResult::Import(hash, header, state, body, justifications) => {
-				let origin = BlockOrigin::NetworkInitialSync;
-				let block = IncomingBlock {
-					hash,
-					header: Some(header),
-					body,
-					indexed_body: None,
-					justifications,
-					origin: None,
-					allow_missing_state: true,
-					import_existing: true,
-					skip_execution: self.skip_execution(),
-					state: Some(state),
-				};
-				debug!(target: LOG_TARGET, "State download is complete. Import is queued");
-				self.actions.push(SyncingAction::ImportBlocks { origin, blocks: vec![block] });
+			ImportResult::Import(block) => {
+				self.queue_target_import(block);
 				Ok(())
 			},
-			ImportResult::Continue => Ok(()),
+			ImportResult::Continue => {
+				// Only an accepted chunk shows that a peer still has the state.
+				if let Some(failed) = &mut self.state_sync_failed_requests {
+					*failed = 0;
+				}
+				Ok(())
+			},
+			ImportResult::Abort => {
+				self.abort_state_sync();
+				Ok(())
+			},
 			ImportResult::BadResponse => {
 				debug!(target: LOG_TARGET, "Bad state data received from {peer_id}");
 				Err(BadPeer(*peer_id, rep::BAD_BLOCK))
@@ -2187,24 +2419,121 @@ where
 		}
 	}
 
-	fn attempt_state_sync(
-		&mut self,
-		finalized_hash: B::Hash,
-		finalized_number: NumberFor<B>,
-		skip_proofs: bool,
-	) {
+	/// Give up on the state sync target and start the block sync over.
+	fn abort_state_sync(&mut self) {
+		error!(
+			target: LOG_TARGET,
+			"State sync aborted: the state could not be written to the database.",
+		);
+		self.state_sync = None;
+		self.restart();
+	}
+
+	/// The import of `hash` failed. Does nothing unless `hash` is the state sync target.
+	///
+	/// If this run downloaded the state itself, this is the first failed import. Nothing is
+	/// dropped: the download stays in the database, and the next attempt only has to import the
+	/// block again.
+	///
+	/// If the download was already complete when this run started, this counts as the second
+	/// failed import. The download is abandoned and the state sync dropped, or every start and
+	/// every finalized block would import the same block again. The next finalized block starts
+	/// a new state sync, which removes the old download first.
+	fn drop_state_sync_that_failed_to_import_again(&mut self, hash: &B::Hash) {
+		let is_target = self.state_sync.as_ref().is_some_and(|sync| sync.target_hash() == *hash);
+		if !is_target || !self.state_sync_resumed_complete {
+			return;
+		}
+		match self.client.abandon_partial_state() {
+			Ok(()) => warn!(
+				target: LOG_TARGET,
+				"The target block {hash:?} of the state sync completed earlier failed to import \
+				 again. Its download is dropped, the next finalized block starts a new state sync.",
+			),
+			Err(e) => warn!(
+				target: LOG_TARGET,
+				"Failed to abandon the state sync whose target block {hash:?} does not import, \
+				 the next attempt tries the import again: {e}",
+			),
+		}
+		// No state request is in flight for a download that was complete, so nothing to cancel.
+		self.state_sync = None;
+	}
+
+	/// Queue the import of the state sync target. Its whole state is in the database, and the
+	/// block import checks that it is complete and marks it present.
+	fn queue_target_import(&mut self, block: IncomingBlock<B>) {
+		debug!(target: LOG_TARGET, "State download is complete. Import is queued");
+		self.actions.push(SyncingAction::ImportBlocks {
+			origin: BlockOrigin::NetworkInitialSync,
+			blocks: vec![block],
+		});
+	}
+
+	fn attempt_state_sync(&mut self, finalized_hash: B::Hash, finalized_number: NumberFor<B>) {
+		if self.client.info().finalized_state.is_some() {
+			// There is state already, from a sync that completed without us noticing or from an
+			// earlier run. A new download would write next to it. The restart sees the state and
+			// switches to full sync.
+			self.restart();
+			return;
+		}
 		let mut heads: Vec<_> = self.peers.values().map(|peer| peer.best_number).collect();
 		heads.sort();
 		let median = heads[heads.len() / 2];
 		if finalized_number + STATE_SYNC_FINALITY_THRESHOLD.saturated_into() >= median {
 			if let Ok(Some(header)) = self.client.header(finalized_hash) {
-				log::debug!(
-					target: LOG_TARGET,
-					"Starting state sync for #{finalized_number} ({finalized_hash})",
-				);
-				self.state_sync =
-					Some(StateSync::new(self.client.clone(), header, None, None, skip_proofs));
-				self.allowed_requests.set_all();
+				// Pick up where an earlier run stopped, unless peers no longer serve its target.
+				let state_sync = self.client.resumable_partial_state().map(|resumable| {
+					let resumable = resumable.filter(|resumable| {
+						let target = *resumable.target.header.number();
+						let age = finalized_number.saturating_sub(target);
+						// With every chunk written no peer is needed, only the import is left.
+						// Otherwise the download needs time, and peers prune the target at the
+						// whole distance. Half of it must be left.
+						let stale =
+							!resumable.complete && age >= (STALE_TARGET_DISTANCE / 2).into();
+						if stale {
+							info!(
+								target: LOG_TARGET,
+								"The state sync of #{target} interrupted earlier is too old for \
+								 the peers to serve. Starting over at #{finalized_number}.",
+							);
+						}
+						!stale
+					});
+					match resumable {
+						Some(resumable) => {
+							(true, StateSync::resume(self.client.clone(), resumable))
+						},
+						// Recording the target removes an older download first.
+						None => {
+							log::debug!(
+								target: LOG_TARGET,
+								"Starting state sync for #{finalized_number} ({finalized_hash})",
+							);
+							(false, StateSync::new(self.client.clone(), header, None, None))
+						},
+					}
+				});
+				match state_sync {
+					Ok((resumed, mut state_sync)) => {
+						// Every chunk was written before the restart, so only the import is left.
+						// Queue it and wait for it like for the import of a final chunk.
+						let target_import = state_sync.take_target_import();
+						self.state_sync_resumed_complete = target_import.is_some();
+						self.state_sync_failed_requests = resumed.then_some(0);
+						if let Some(block) = target_import {
+							self.queue_target_import(block);
+						}
+						self.state_sync = Some(state_sync);
+						self.allowed_requests.set_all();
+					},
+					Err(e) => log::error!(
+						target: LOG_TARGET,
+						"Failed to start state sync for #{finalized_number} ({finalized_hash}): {e}",
+					),
+				}
 			} else {
 				log::error!(
 					target: LOG_TARGET,
@@ -2364,20 +2693,35 @@ fn peer_block_request<B: BlockT>(
 	Some((range, request))
 }
 
-/// Get a new block request for the peer if any.
+/// Get a new gap block request for the peer if any.
+///
+/// Bodies are stripped from the request if the whole range is at or below
+/// `body_cutoff`. A range straddling the cutoff requests bodies for all its blocks
+/// rather than being split.
+///
+/// While the node is major syncing, the cutoff is a stale lower bound of the true one
+/// (peers may have pruned bodies right above it), so scheduling is clamped to the
+/// header-only region at or below it until the node has caught up.
 fn peer_gap_block_request<B: BlockT>(
 	id: &PeerId,
 	peer: &PeerSync<B>,
 	blocks: &mut BlockCollection<B>,
 	attrs: BlockAttributes,
+	body_cutoff: Option<NumberFor<B>>,
+	is_major_syncing: bool,
 	target: NumberFor<B>,
 	common_number: NumberFor<B>,
 	max_blocks_per_request: u32,
+	metrics: Option<&Metrics>,
 ) -> Option<(Range<NumberFor<B>>, BlockRequest<B>)> {
+	let mut scheduling_bound = std::cmp::min(peer.best_number, target);
+	if let Some(cutoff) = body_cutoff.filter(|_| is_major_syncing) {
+		scheduling_bound = std::cmp::min(scheduling_bound, cutoff);
+	}
 	let range = blocks.needed_blocks(
 		*id,
 		max_blocks_per_request,
-		std::cmp::min(peer.best_number, target),
+		scheduling_bound,
 		common_number,
 		1,
 		MAX_DOWNLOAD_AHEAD,
@@ -2386,6 +2730,16 @@ fn peer_gap_block_request<B: BlockT>(
 	// The end is not part of the range.
 	let last = range.end.saturating_sub(One::one());
 	let from = FromBlock::Number(last);
+
+	let attrs = match body_cutoff {
+		Some(cutoff) if last <= cutoff => {
+			if let Some(metrics) = metrics {
+				metrics.gap_header_only_downgrades.inc();
+			}
+			attrs & !BlockAttributes::BODY
+		},
+		_ => attrs,
+	};
 
 	let request = BlockRequest::<B> {
 		id: 0,

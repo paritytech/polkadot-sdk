@@ -16,7 +16,7 @@
 
 //! Implementation of `ProcessMessage` for an `ExecuteXcm` implementation.
 
-use codec::{Decode, DecodeLimit, FullCodec, MaxEncodedLen};
+use codec::{Decode, FullCodec, MaxEncodedLen};
 use core::{fmt::Debug, marker::PhantomData};
 use frame_support::{
 	dispatch::GetDispatchInfo,
@@ -24,7 +24,7 @@ use frame_support::{
 };
 use scale_info::TypeInfo;
 use sp_weights::{Weight, WeightMeter};
-use xcm::{prelude::*, MAX_XCM_DECODE_DEPTH};
+use xcm::prelude::*;
 
 const LOG_TARGET: &str = "xcm::process-message";
 
@@ -47,8 +47,7 @@ impl<
 		meter: &mut WeightMeter,
 		id: &mut XcmHash,
 	) -> Result<bool, ProcessMessageError> {
-		let versioned_message = VersionedXcm::<Call>::decode_all_with_depth_limit(
-			MAX_XCM_DECODE_DEPTH,
+		let versioned_message = VersionedXcm::<Call>::decode_all_with_mem_and_depth_limit(
 			&mut &message[..],
 		)
 		.map_err(|e| {
@@ -105,7 +104,15 @@ impl<
 					?used,
 					"XCM message execution incomplete",
 				);
-				(used, Ok(false))
+				let result = match error {
+					// Usually caused by the caller's nesting (e.g. `execute_overweight` from within
+					// nested XCM executions), so keep the message to be retried later.
+					xcm::latest::Error::ExceedsStackLimit => {
+						Err(ProcessMessageError::StackLimitReached)
+					},
+					_ => Ok(false),
+				};
+				(used, result)
 			},
 			// In the error-case we assume the worst case and consume all possible weight.
 			Outcome::Error(InstructionError { error, index }) => {
@@ -173,6 +180,11 @@ mod tests {
 
 	#[test]
 	fn process_message_exceeds_limits_fails() {
+		std::thread_local! {
+			static OUTCOME: core::cell::RefCell<Outcome> =
+				core::cell::RefCell::new(Outcome::Complete { used: Weight::zero() });
+		}
+
 		struct MockedExecutor;
 		impl ExecuteXcm<()> for MockedExecutor {
 			type Prepared = xcm_executor::WeighedMessage<()>;
@@ -188,10 +200,7 @@ mod tests {
 				_: &mut XcmHash,
 				_: Weight,
 			) -> Outcome {
-				Outcome::Error(InstructionError {
-					index: 0,
-					error: xcm::latest::Error::ExceedsStackLimit,
-				})
+				OUTCOME.with(|outcome| outcome.borrow().clone())
 			}
 			fn charge_fees(_location: impl Into<Location>, _fees: Assets) -> xcm::latest::Result {
 				unreachable!()
@@ -203,14 +212,30 @@ mod tests {
 		let xcm = VersionedXcm::from(xcm::latest::Xcm::<()>(vec![
 			xcm::latest::Instruction::<()>::ClearOrigin,
 		]));
+		let encoded = xcm.encode();
+		let process_with = |outcome: Outcome| {
+			OUTCOME.with(|cell| *cell.borrow_mut() = outcome);
+			Processor::process_message(&encoded, ORIGIN, &mut WeightMeter::new(), &mut [0; 32])
+		};
+		let stack_limit_error =
+			InstructionError { index: 0, error: xcm::latest::Error::ExceedsStackLimit };
+
+		// Hitting the recursion limit is transient, however the executor reports it.
 		assert_err!(
-			Processor::process_message(
-				&xcm.encode(),
-				ORIGIN,
-				&mut WeightMeter::new(),
-				&mut [0; 32]
-			),
+			process_with(Outcome::Error(stack_limit_error)),
 			ProcessMessageError::StackLimitReached,
+		);
+		assert_err!(
+			process_with(Outcome::Incomplete { used: Weight::zero(), error: stack_limit_error }),
+			ProcessMessageError::StackLimitReached,
+		);
+		// Any other incomplete execution still counts as processed.
+		assert_eq!(
+			process_with(Outcome::Incomplete {
+				used: Weight::zero(),
+				error: InstructionError { index: 0, error: xcm::latest::Error::Trap(1) },
+			}),
+			Ok(false),
 		);
 	}
 

@@ -33,16 +33,19 @@
 //! ```
 
 use crate::{
+	metrics::HopMetrics,
 	pool::HopDataPool,
 	rate_limit::RateLimitConfig,
 	types::{
 		HopError, DEFAULT_BANDWIDTH_BURST_MIB, DEFAULT_BANDWIDTH_PER_MIN_MIB,
-		DEFAULT_CHECK_INTERVAL_SECS, DEFAULT_MAX_POOL_SIZE_MIB, DEFAULT_MAX_USER_SIZE_MIB,
-		DEFAULT_PROMOTION_BUFFER_SECS, DEFAULT_RETENTION_SECS, DEFAULT_SUBMIT_BURST,
-		DEFAULT_SUBMIT_RATE_PER_MIN,
+		DEFAULT_CHECK_INTERVAL_SECS, DEFAULT_GLOBAL_BANDWIDTH_BURST_MIB,
+		DEFAULT_GLOBAL_BANDWIDTH_PER_MIN_MIB, DEFAULT_MAX_POOL_SIZE_MIB,
+		DEFAULT_MAX_RATE_LIMIT_SENDERS, DEFAULT_MAX_USER_SIZE_MIB, DEFAULT_PROMOTION_BUFFER_SECS,
+		DEFAULT_RETENTION_SECS, DEFAULT_SUBMIT_BURST, DEFAULT_SUBMIT_RATE_PER_MIN,
 	},
 };
-use clap::Parser;
+use clap::{builder::TypedValueParser, Parser};
+use prometheus_endpoint::Registry;
 use std::{path::PathBuf, sync::Arc};
 
 /// HOP (Hand-Off Protocol) configuration parameters
@@ -128,6 +131,37 @@ pub struct HopParams {
 	)]
 	pub bandwidth_burst_mib: u64,
 
+	/// Aggregate (cross-account) sustained bandwidth cap (MiB per minute). Prevents a coordinated
+	/// multi-account attack from saturating the pool even when each individual account stays
+	/// within its own per-account limit. Must be at least 1 when rate limiting is enabled.
+	#[arg(
+		long = "hop-global-bandwidth-per-min-mib",
+		default_value_t = DEFAULT_GLOBAL_BANDWIDTH_PER_MIN_MIB,
+		value_parser = clap::value_parser!(u64).range(1..),
+	)]
+	pub global_bandwidth_per_min_mib: u64,
+
+	/// Burst size for the aggregate bandwidth cap (MiB). Must be at least 1.
+	#[arg(
+		long = "hop-global-bandwidth-burst-mib",
+		default_value_t = DEFAULT_GLOBAL_BANDWIDTH_BURST_MIB,
+		value_parser = clap::value_parser!(u64).range(1..),
+	)]
+	pub global_bandwidth_burst_mib: u64,
+
+	/// Maximum number of distinct sender accounts tracked in the rate-limiter map.
+	///
+	/// When this limit is reached the sender with the most remaining token capacity
+	/// is evicted — actively-limited senders stay tracked so an exhausted attacker
+	/// cannot re-enter with a fresh bucket. Bounds the rate-limiter's memory usage
+	/// to roughly `max_rate_limit_senders × 200` bytes. Must be at least 1.
+	#[arg(
+		long = "hop-max-rate-limit-senders",
+		default_value_t = DEFAULT_MAX_RATE_LIMIT_SENDERS,
+		value_parser = clap::value_parser!(u64).range(1..).map(|v| v as usize),
+	)]
+	pub max_rate_limit_senders: usize,
+
 	/// Disable per-account submit rate limiting (intended for tests and dev nodes).
 	#[arg(long = "hop-disable-rate-limit")]
 	pub disable_rate_limit: bool,
@@ -152,6 +186,9 @@ impl Default for HopParams {
 			submit_burst: DEFAULT_SUBMIT_BURST,
 			bandwidth_per_min_mib: DEFAULT_BANDWIDTH_PER_MIN_MIB,
 			bandwidth_burst_mib: DEFAULT_BANDWIDTH_BURST_MIB,
+			global_bandwidth_per_min_mib: DEFAULT_GLOBAL_BANDWIDTH_PER_MIN_MIB,
+			global_bandwidth_burst_mib: DEFAULT_GLOBAL_BANDWIDTH_BURST_MIB,
+			max_rate_limit_senders: DEFAULT_MAX_RATE_LIMIT_SENDERS,
 			disable_rate_limit: false,
 			data_dir: None,
 		}
@@ -170,6 +207,9 @@ impl HopParams {
 			submit_burst: self.submit_burst,
 			bandwidth_per_min: self.bandwidth_per_min_mib.saturating_mul(1024 * 1024),
 			bandwidth_burst: self.bandwidth_burst_mib.saturating_mul(1024 * 1024),
+			global_bandwidth_per_min: self.global_bandwidth_per_min_mib.saturating_mul(1024 * 1024),
+			global_bandwidth_burst: self.global_bandwidth_burst_mib.saturating_mul(1024 * 1024),
+			max_tracked_senders: self.max_rate_limit_senders,
 		}
 	}
 
@@ -178,7 +218,14 @@ impl HopParams {
 	/// The resolved data directory is [`Self::data_dir`] if set, otherwise
 	/// `<database_path>/hop`; if neither is available, returns [`HopError::MissingDataDir`].
 	/// Callers gate on whether HOP is enabled (e.g. via `--enable-hop`) before calling this.
-	pub fn build_pool(&self, database_path: Option<PathBuf>) -> Result<Arc<HopDataPool>, HopError> {
+	///
+	/// Metrics are registered with `registry` when given; a registration failure
+	/// only disables metrics, it never fails pool construction.
+	pub fn build_pool(
+		&self,
+		database_path: Option<PathBuf>,
+		registry: Option<&Registry>,
+	) -> Result<Arc<HopDataPool>, HopError> {
 		let data_dir = match &self.data_dir {
 			Some(dir) => dir.clone(),
 			None => database_path.ok_or(HopError::MissingDataDir)?.join("hop"),
@@ -191,12 +238,22 @@ impl HopParams {
 			"Initializing HOP data pool",
 		);
 
+		let metrics = HopMetrics::new(registry).unwrap_or_else(|e| {
+			tracing::warn!(
+				target: "hop",
+				error = %e,
+				"Failed to register HOP metrics; continuing without metrics"
+			);
+			HopMetrics::disabled()
+		});
+
 		let pool = HopDataPool::new(
 			self.max_pool_size.saturating_mul(1024 * 1024),
 			self.max_user_size.saturating_mul(1024 * 1024),
 			self.retention_secs,
 			data_dir,
 			self.rate_limit_config(),
+			metrics,
 		)?;
 
 		tracing::info!(
@@ -223,7 +280,7 @@ mod tests {
 
 	#[test]
 	fn build_pool_without_any_dir_returns_missing_data_dir() {
-		match HopParams::default().build_pool(None) {
+		match HopParams::default().build_pool(None, None) {
 			Err(HopError::MissingDataDir) => (),
 			Err(other) => panic!("expected MissingDataDir, got: {other:?}"),
 			Ok(_) => panic!("expected MissingDataDir, got Ok"),
@@ -245,6 +302,9 @@ mod tests {
 			"--hop-submit-burst",
 			"--hop-bandwidth-per-min-mib",
 			"--hop-bandwidth-burst-mib",
+			"--hop-global-bandwidth-per-min-mib",
+			"--hop-global-bandwidth-burst-mib",
+			"--hop-max-rate-limit-senders",
 		];
 		for flag in zero_flags {
 			let argv = ["test-bin", flag, "0"];

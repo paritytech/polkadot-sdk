@@ -38,18 +38,14 @@ fn assethub_can_authorize_upgrade_for_itself() {
 	// store preimage
 	let call_hash = call_hash_of::<AssetHubWestend>(&authorize_upgrade);
 
-	// Err - when dispatch non-whitelisted
-	assert_err!(
-		dispatch_whitelisted_call_with_preimage::<AssetHubWestend>(
-			authorize_upgrade.clone(),
-			ok_origin.clone()
-		),
-		DispatchError::Module(sp_runtime::ModuleError {
-			index: 93,
-			error: [3, 0, 0, 0],
-			message: Some("CallIsNotWhitelisted")
-		})
-	);
+	// Ok - dispatching non-whitelisted defers the call
+	assert_ok!(dispatch_whitelisted_call_with_preimage::<AssetHubWestend>(
+		authorize_upgrade.clone(),
+		ok_origin.clone()
+	));
+	AssetHubWestend::execute_with(|| {
+		assert!(pallet_whitelist::DeferredDispatch::<AssetHubRuntime>::contains_key(call_hash));
+	});
 
 	// whitelist
 	collectives_send_whitelist(
@@ -114,18 +110,14 @@ fn assethub_can_authorize_upgrade_for_relay_chain() {
 
 	let call_hash = call_hash_of::<AssetHubWestend>(&authorize_upgrade);
 
-	// Err - when dispatch non-whitelisted
-	assert_err!(
-		dispatch_whitelisted_call_with_preimage::<AssetHubWestend>(
-			authorize_upgrade.clone(),
-			ok_origin.clone()
-		),
-		DispatchError::Module(sp_runtime::ModuleError {
-			index: 93,
-			error: [3, 0, 0, 0],
-			message: Some("CallIsNotWhitelisted")
-		})
-	);
+	// Ok - dispatching non-whitelisted defers the call
+	assert_ok!(dispatch_whitelisted_call_with_preimage::<AssetHubWestend>(
+		authorize_upgrade.clone(),
+		ok_origin.clone()
+	));
+	AssetHubWestend::execute_with(|| {
+		assert!(pallet_whitelist::DeferredDispatch::<AssetHubRuntime>::contains_key(call_hash));
+	});
 
 	// whitelist
 	collectives_send_whitelist(
@@ -172,6 +164,7 @@ fn assethub_can_authorize_upgrade_for_system_chains() {
 	type AssetHubRuntimeOrigin = <AssetHubWestend as Chain>::RuntimeOrigin;
 
 	let code_hash_bridge_hub = [2u8; 32].into();
+	let code_hash_bulletin = [6u8; 32].into();
 	let code_hash_collectives = [3u8; 32].into();
 	let code_hash_coretime = [4u8; 32].into();
 	let code_hash_people = [5u8; 32].into();
@@ -182,6 +175,11 @@ fn assethub_can_authorize_upgrade_for_system_chains() {
 				build_xcm_send_authorize_upgrade_call::<AssetHubWestend, BridgeHubWestend>(
 					AssetHubWestend::sibling_location_of(BridgeHubWestend::para_id()),
 					&code_hash_bridge_hub,
+					None,
+				),
+				build_xcm_send_authorize_upgrade_call::<AssetHubWestend, BulletinWestend>(
+					AssetHubWestend::sibling_location_of(BulletinWestend::para_id()),
+					&code_hash_bulletin,
 					None,
 				),
 				build_xcm_send_authorize_upgrade_call::<AssetHubWestend, CollectivesWestend>(
@@ -209,18 +207,14 @@ fn assethub_can_authorize_upgrade_for_system_chains() {
 
 	let call_hash = call_hash_of::<AssetHubWestend>(&authorize_upgrade);
 
-	// Err - when dispatch non-whitelisted
-	assert_err!(
-		dispatch_whitelisted_call_with_preimage::<AssetHubWestend>(
-			authorize_upgrade.clone(),
-			ok_origin.clone()
-		),
-		DispatchError::Module(sp_runtime::ModuleError {
-			index: 93,
-			error: [3, 0, 0, 0],
-			message: Some("CallIsNotWhitelisted")
-		})
-	);
+	// Ok - dispatching non-whitelisted defers the call
+	assert_ok!(dispatch_whitelisted_call_with_preimage::<AssetHubWestend>(
+		authorize_upgrade.clone(),
+		ok_origin.clone()
+	));
+	AssetHubWestend::execute_with(|| {
+		assert!(pallet_whitelist::DeferredDispatch::<AssetHubRuntime>::contains_key(call_hash));
+	});
 
 	// whitelist
 	collectives_send_whitelist(
@@ -246,6 +240,9 @@ fn assethub_can_authorize_upgrade_for_system_chains() {
 	BridgeHubWestend::execute_with(|| {
 		assert!(<BridgeHubWestend as Chain>::System::authorized_upgrade().is_none())
 	});
+	BulletinWestend::execute_with(|| {
+		assert!(<BulletinWestend as Chain>::System::authorized_upgrade().is_none())
+	});
 	CollectivesWestend::execute_with(|| {
 		assert!(<CollectivesWestend as Chain>::System::authorized_upgrade().is_none())
 	});
@@ -267,6 +264,12 @@ fn assethub_can_authorize_upgrade_for_system_chains() {
 		assert_eq!(
 			<BridgeHubWestend as Chain>::System::authorized_upgrade().unwrap().code_hash(),
 			&code_hash_bridge_hub
+		)
+	});
+	BulletinWestend::execute_with(|| {
+		assert_eq!(
+			<BulletinWestend as Chain>::System::authorized_upgrade().unwrap().code_hash(),
+			&code_hash_bulletin
 		)
 	});
 	CollectivesWestend::execute_with(|| {

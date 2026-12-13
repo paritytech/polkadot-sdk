@@ -47,7 +47,7 @@ use cumulus_client_consensus_aura::{
 };
 use cumulus_client_consensus_relay_chain::Verifier as RelayChainVerifier;
 use cumulus_client_parachain_inherent::MockValidationDataInherentDataProvider;
-use cumulus_client_service::CollatorSybilResistance;
+use cumulus_client_service::ParachainTracingExecuteBlock;
 use cumulus_primitives_core::{
 	relay_chain::ValidationCode, CollectCollationInfo, GetParachainInfo, ParaId,
 	RelayParentOffsetApi, TargetBlockRate,
@@ -65,6 +65,7 @@ use sc_consensus::{
 use sc_consensus_manual_seal::consensus::aura::AuraConsensusDataProvider;
 use sc_network::{config::FullNetworkConfiguration, NotificationMetrics, PeerId};
 use sc_service::{Configuration, Error, PartialComponents, TaskManager};
+use sc_storage_chain_sync::StorageChainBlockImport;
 use sc_telemetry::TelemetryHandle;
 use sc_transaction_pool::TransactionPoolHandle;
 use sc_transaction_pool_api::OffchainTransactionPoolFactory;
@@ -79,6 +80,63 @@ use sp_runtime::{
 };
 use sp_transaction_storage_proof::runtime_api::TransactionStorageApi;
 use std::{marker::PhantomData, ops::Sub, sync::Arc, time::Duration};
+
+/// Builds the transaction storage proof inherent provider, if the runtime has
+/// `TransactionStorageApi`. From API version 2 only the transaction holding the selected chunk
+/// is read, not the whole indexed body.
+fn transaction_storage_proof_providers<Block, Client>(
+	client: &Client,
+	parent: Block::Hash,
+) -> Result<
+	Vec<sp_transaction_storage_proof::InherentDataProvider>,
+	Box<dyn std::error::Error + Send + Sync>,
+>
+where
+	Block: BlockT,
+	Client: ProvideRuntimeApi<Block> + sp_transaction_storage_proof::IndexedBody<Block>,
+	Client::Api: TransactionStorageApi<Block>,
+{
+	let runtime_api = client.runtime_api();
+	let Some(version) = runtime_api
+		.api_version::<dyn TransactionStorageApi<Block>>(parent)
+		.ok()
+		.flatten()
+		.filter(|version| *version >= 1)
+	else {
+		return Ok(vec![]);
+	};
+	let retention_period = runtime_api.retention_period(parent)?;
+	let fast = (version >= 2).then(|| {
+		sp_transaction_storage_proof::registration::new_data_provider_from_transaction_infos(
+			client,
+			&parent,
+			retention_period,
+			|number| {
+				runtime_api
+					.indexed_transactions(parent, number)
+					.map_err(|e| sp_inherents::Error::Application(Box::new(e)))
+			},
+		)
+	});
+	let provider = match fast {
+		Some(Ok(provider)) => provider,
+		// A missing proof costs the slot, so retry with the whole-body read.
+		Some(Err(e)) => {
+			log::warn!("Storage proof from transaction infos failed, reading the whole body: {e}");
+			sp_transaction_storage_proof::registration::new_data_provider(
+				client,
+				&parent,
+				retention_period,
+			)?
+		},
+		None => sp_transaction_storage_proof::registration::new_data_provider(
+			client,
+			&parent,
+			retention_period,
+		)?,
+	};
+	Ok(vec![provider])
+}
 
 struct Verifier<Block, Client, AuraId> {
 	client: Arc<Client>,
@@ -211,7 +269,6 @@ where
 {
 	type BuildRpcExtensions = BuildParachainRpcExtensions<Block, RuntimeApi>;
 	type StartConsensus = StartConsensus;
-	const SYBIL_RESISTANCE: CollatorSybilResistance = CollatorSybilResistance::Resistant;
 
 	fn start_dev_node(
 		mut config: Configuration,
@@ -251,7 +308,7 @@ where
 			keystore_container,
 			select_chain: _,
 			transaction_pool,
-			other: (_, mut telemetry, _, _),
+			other: (_, mut telemetry, _, _, _),
 		} = Self::new_partial(&config)?;
 
 		// Since this is a dev node, prevent it from connecting to peers.
@@ -269,13 +326,14 @@ where
 			let proto = crate::common::statement_store::new_statement_handler_proto(
 				&*client,
 				&config,
+				ss_config,
 				&metrics,
 				&mut net_config,
 			);
-			(proto, *ss_config)
+			(proto, ss_config.clone())
 		});
 
-		let (network, system_rpc_tx, tx_handler_controller, sync_service) =
+		let (network, system_rpc_tx, tx_handler_controller, sync_service, _bitswap_handle) =
 			sc_service::build_network(sc_service::BuildNetworkParams {
 				config: &config,
 				client: client.clone(),
@@ -288,6 +346,7 @@ where
 				warp_sync_config: None,
 				block_relay: None,
 				metrics,
+				gap_sync_body_policy: None,
 			})?;
 
 		let statement_store = statement_handler_proto
@@ -419,7 +478,12 @@ where
 		}
 		let hop_pool = hop
 			.as_ref()
-			.map(|params| params.build_pool(config.database.path().map(|p| p.to_path_buf())))
+			.map(|params| {
+				params.build_pool(
+					config.database.path().map(|p| p.to_path_buf()),
+					config.prometheus_registry(),
+				)
+			})
 			.transpose()
 			.map_err(|e| sc_service::Error::Application(Box::new(e)))?;
 		if let (Some(pool), Some(hop)) = (hop_pool.as_ref(), hop.as_ref()) {
@@ -458,7 +522,7 @@ where
 
 		let _rpc_handlers = sc_service::spawn_tasks(sc_service::SpawnTasksParams {
 			network,
-			client,
+			client: client.clone(),
 			keystore: keystore_container.keystore(),
 			task_manager: &mut task_manager,
 			transaction_pool,
@@ -469,7 +533,7 @@ where
 			sync_service,
 			config,
 			telemetry: telemetry.as_mut(),
-			tracing_execute_block: None,
+			tracing_execute_block: Some(Arc::new(ParachainTracingExecuteBlock::new(client))),
 		})?;
 
 		// Spawn the storage monitor.
@@ -632,7 +696,11 @@ where
 				Block,
 				SlotBasedBlockImport<
 					Block,
-					Arc<ParachainClient<Block, RuntimeApi>>,
+					StorageChainBlockImport<
+						Block,
+						Arc<ParachainClient<Block, RuntimeApi>>,
+						ParachainClient<Block, RuntimeApi>,
+					>,
 					ParachainClient<Block, RuntimeApi>,
 				>,
 			>,
@@ -649,6 +717,7 @@ where
 		CIDP: CreateInherentDataProviders<Block, ()> + 'static,
 		CIDP::InherentDataProviders: Send,
 		CHP: cumulus_client_consensus_common::ValidationCodeHashProvider<Hash>
+			+ Clone
 			+ Send
 			+ Sync
 			+ 'static,
@@ -668,7 +737,11 @@ impl<Block: BlockT<Hash = DbHash>, RuntimeApi, AuraId>
 		RuntimeApi,
 		SlotBasedBlockImport<
 			Block,
-			Arc<ParachainClient<Block, RuntimeApi>>,
+			StorageChainBlockImport<
+				Block,
+				Arc<ParachainClient<Block, RuntimeApi>>,
+				ParachainClient<Block, RuntimeApi>,
+			>,
 			ParachainClient<Block, RuntimeApi>,
 		>,
 		SlotBasedBlockImportHandle<Block>,
@@ -685,7 +758,11 @@ where
 			Block,
 			SlotBasedBlockImport<
 				Block,
-				Arc<ParachainClient<Block, RuntimeApi>>,
+				StorageChainBlockImport<
+					Block,
+					Arc<ParachainClient<Block, RuntimeApi>>,
+					ParachainClient<Block, RuntimeApi>,
+				>,
 				ParachainClient<Block, RuntimeApi>,
 			>,
 		>,
@@ -693,7 +770,7 @@ where
 		telemetry: Option<TelemetryHandle>,
 		task_manager: &TaskManager,
 		relay_chain_interface: Arc<dyn RelayChainInterface>,
-		transaction_pool: Arc<TransactionPoolHandle<Block, ParachainClient<Block, RuntimeApi>>>,
+		transaction_pool: Arc<TransactionPoolHandle<Block>>,
 		keystore: KeystorePtr,
 		relay_chain_slot_duration: Duration,
 		para_id: ParaId,
@@ -713,35 +790,14 @@ where
 			telemetry.clone(),
 		);
 
-		let collator_service = CollatorService::new(
-			client.clone(),
-			Arc::new(task_manager.spawn_handle()),
-			announce_block,
-			client.clone(),
-		);
+		let collator_service = CollatorService::new(client.clone(), announce_block, client.clone());
 
 		let client_for_aura = client.clone();
 		let client_clone = client.clone();
 		let params = SlotBasedParams {
 			create_inherent_data_providers: move |parent, ()| {
 				let client_clone = client_clone.clone();
-				async move {
-					let has_tx_storage_api = client_clone
-						.runtime_api()
-						.has_api_with::<dyn TransactionStorageApi<Block>, _>(parent, |v| v >= 1)
-						.unwrap_or(false);
-					if has_tx_storage_api {
-						let storage_proof =
-							sp_transaction_storage_proof::registration::new_data_provider(
-								&*client_clone,
-								&parent,
-								client_clone.runtime_api().retention_period(parent)?,
-							)?;
-						Ok(vec![storage_proof])
-					} else {
-						Ok(vec![])
-					}
-				}
+				async move { transaction_storage_proof_providers(&*client_clone, parent) }
 			},
 			block_import,
 			para_client: client.clone(),
@@ -787,15 +843,24 @@ where
 {
 	type BlockImport = SlotBasedBlockImport<
 		Block,
-		Arc<ParachainClient<Block, RuntimeApi>>,
+		StorageChainBlockImport<
+			Block,
+			Arc<ParachainClient<Block, RuntimeApi>>,
+			ParachainClient<Block, RuntimeApi>,
+		>,
 		ParachainClient<Block, RuntimeApi>,
 	>;
 	type BlockImportAuxiliaryData = SlotBasedBlockImportHandle<Block>;
 
 	fn init_block_import(
 		client: Arc<ParachainClient<Block, RuntimeApi>>,
+		storage_chain_block_import: StorageChainBlockImport<
+			Block,
+			Arc<ParachainClient<Block, RuntimeApi>>,
+			ParachainClient<Block, RuntimeApi>,
+		>,
 	) -> sc_service::error::Result<(Self::BlockImport, Self::BlockImportAuxiliaryData)> {
-		Ok(SlotBasedBlockImport::new(client.clone(), client))
+		Ok(SlotBasedBlockImport::new(storage_chain_block_import, client))
 	}
 }
 
@@ -828,8 +893,16 @@ pub(crate) struct StartLookaheadAuraConsensus<Block, RuntimeApi, AuraId>(
 );
 
 impl<Block: BlockT<Hash = DbHash>, RuntimeApi, AuraId>
-	StartConsensus<Block, RuntimeApi, Arc<ParachainClient<Block, RuntimeApi>>, ()>
-	for StartLookaheadAuraConsensus<Block, RuntimeApi, AuraId>
+	StartConsensus<
+		Block,
+		RuntimeApi,
+		StorageChainBlockImport<
+			Block,
+			Arc<ParachainClient<Block, RuntimeApi>>,
+			ParachainClient<Block, RuntimeApi>,
+		>,
+		(),
+	> for StartLookaheadAuraConsensus<Block, RuntimeApi, AuraId>
 where
 	RuntimeApi: ConstructNodeRuntimeApi<Block, ParachainClient<Block, RuntimeApi>>,
 	RuntimeApi::RuntimeApi: AuraRuntimeApi<Block, AuraId>,
@@ -838,12 +911,19 @@ where
 {
 	fn start_consensus(
 		client: Arc<ParachainClient<Block, RuntimeApi>>,
-		block_import: ParachainBlockImport<Block, Arc<ParachainClient<Block, RuntimeApi>>>,
+		block_import: ParachainBlockImport<
+			Block,
+			StorageChainBlockImport<
+				Block,
+				Arc<ParachainClient<Block, RuntimeApi>>,
+				ParachainClient<Block, RuntimeApi>,
+			>,
+		>,
 		prometheus_registry: Option<&Registry>,
 		telemetry: Option<TelemetryHandle>,
 		task_manager: &TaskManager,
 		relay_chain_interface: Arc<dyn RelayChainInterface>,
-		transaction_pool: Arc<TransactionPoolHandle<Block, ParachainClient<Block, RuntimeApi>>>,
+		transaction_pool: Arc<TransactionPoolHandle<Block>>,
 		keystore: KeystorePtr,
 		relay_chain_slot_duration: Duration,
 		para_id: ParaId,
@@ -862,12 +942,7 @@ where
 			prometheus_registry,
 			telemetry.clone(),
 		);
-		let collator_service = CollatorService::new(
-			client.clone(),
-			Arc::new(task_manager.spawn_handle()),
-			announce_block,
-			client.clone(),
-		);
+		let collator_service = CollatorService::new(client.clone(), announce_block, client.clone());
 
 		let client_clone = client.clone();
 		let params = aura::ParamsWithExport {
@@ -875,23 +950,7 @@ where
 			params: AuraParams {
 				create_inherent_data_providers: move |parent, ()| {
 					let client_clone = client_clone.clone();
-					async move {
-						let has_tx_storage_api = client_clone
-							.runtime_api()
-							.has_api_with::<dyn TransactionStorageApi<Block>, _>(parent, |v| v >= 1)
-							.unwrap_or(false);
-						if has_tx_storage_api {
-							let storage_proof =
-								sp_transaction_storage_proof::registration::new_data_provider(
-									&*client_clone,
-									&parent,
-									client_clone.runtime_api().retention_period(parent)?,
-								)?;
-							Ok(vec![storage_proof])
-						} else {
-							Ok(vec![])
-						}
-					}
+					async move { transaction_storage_proof_providers(&*client_clone, parent) }
 				},
 				block_import,
 				para_client: client.clone(),

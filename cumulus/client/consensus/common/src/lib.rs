@@ -30,16 +30,18 @@ use sp_timestamp::Timestamp;
 
 use std::{sync::Arc, time::Duration};
 
+mod finality;
 mod level_monitor;
 mod parachain_consensus;
 mod parent_search;
 #[cfg(test)]
 mod tests;
 
+pub use finality::old_finalized_hash;
 pub use parent_search::*;
 
 pub use cumulus_relay_chain_streams::finalized_heads;
-pub use parachain_consensus::spawn_parachain_consensus_tasks;
+pub use parachain_consensus::{run_parachain_consensus, spawn_parachain_consensus_tasks};
 
 use level_monitor::LevelMonitor;
 pub use level_monitor::{LevelLimit, MAX_LEAVES_PER_LEVEL_SENSIBLE_DEFAULT};

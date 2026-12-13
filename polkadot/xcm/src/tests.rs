@@ -16,6 +16,49 @@
 
 use crate::*;
 use alloc::vec;
+use codec::{DecodeLimit, MemTrackingInput};
+
+#[derive(Encode, Decode)]
+enum TestCall {
+	Empty,
+	Allocate { arg: Vec<u8> },
+	Xcm { xcm: Box<VersionedXcm<TestCall>> },
+}
+
+impl TestCall {
+	fn new_xcm(xcm: VersionedXcm<Self>) -> Self {
+		TestCall::Xcm { xcm: Box::new(xcm) }
+	}
+
+	fn new_xcm_from_instrs(instrs: Vec<latest::Instruction<Self>>) -> Self {
+		Self::new_xcm(VersionedXcm::V5(latest::Xcm::<TestCall>(instrs)))
+	}
+}
+
+fn new_local_transact(call: TestCall) -> latest::Instruction<TestCall> {
+	latest::Instruction::Transact {
+		origin_kind: latest::OriginKind::Native,
+		fallback_max_weight: None,
+		call: call.encode().into(),
+	}
+}
+
+fn new_remote_transact(call: TestCall) -> latest::Instruction<()> {
+	latest::Instruction::Transact {
+		origin_kind: latest::OriginKind::Native,
+		fallback_max_weight: None,
+		call: call.encode().into(),
+	}
+}
+
+#[test]
+fn versioned_location_max_encoded_len_includes_tag_and_all_versions() {
+	let largest_payload = v3::MultiLocation::max_encoded_len()
+		.max(v4::Location::max_encoded_len())
+		.max(v5::Location::max_encoded_len());
+
+	assert_eq!(VersionedLocation::max_encoded_len(), 1 + largest_payload);
+}
 
 #[test]
 fn encode_decode_versioned_asset_id_v3() {
@@ -264,4 +307,115 @@ fn ensure_type_info_is_correct() {
 
 	let type_info = VersionedAssetId::type_info();
 	assert_eq!(type_info.path.segments, vec!["xcm", "VersionedAssetId"]);
+}
+
+#[test]
+fn ensure_decode_tracks_nested_transacts_mem() {
+	use crate::latest::*;
+
+	// Local calls should be decoded
+	let basic_xcm = Xcm(vec![
+		Instruction::ClearOrigin,
+		new_local_transact(TestCall::new_xcm_from_instrs(vec![
+			new_local_transact(TestCall::Allocate { arg: vec![0; 1000] }),
+			new_local_transact(TestCall::new_xcm_from_instrs(vec![new_local_transact(
+				TestCall::Allocate { arg: vec![0; 1000] },
+			)])),
+		])),
+	]);
+	let versioned_xcm = VersionedXcm::V5(basic_xcm.clone());
+	let encoded_xcm = versioned_xcm.encode();
+	let binding = &mut &encoded_xcm[..];
+	let mut input = MemTrackingInput::new(binding, usize::MAX);
+	assert_eq!(VersionedXcm::decode(&mut input), Ok(versioned_xcm));
+	assert_eq!(input.used_mem(), 7748);
+
+	// Remote calls shouldn't be decoded
+	let versioned_xcm = VersionedXcm::V5(Xcm::<TestCall>(vec![Instruction::ExportMessage {
+		network: NetworkId::Polkadot,
+		destination: Junctions::Here,
+		xcm: Xcm(vec![new_remote_transact(TestCall::Xcm {
+			xcm: Box::new(VersionedXcm::V5(basic_xcm)),
+		})]),
+	}]));
+	let encoded_xcm = versioned_xcm.encode();
+	let binding = &mut &encoded_xcm[..];
+	let mut input = MemTrackingInput::new(binding, usize::MAX);
+	assert_eq!(VersionedXcm::decode(&mut input), Ok(versioned_xcm));
+	assert_eq!(input.used_mem(), 2292);
+}
+
+#[test]
+fn transacts_share_the_decode_depth_limit() {
+	use crate::latest::{Instruction, Xcm};
+
+	fn nest_xcm_in_transact(xcm: Xcm<TestCall>) -> Xcm<TestCall> {
+		Xcm(vec![
+			new_local_transact(TestCall::Empty),
+			new_local_transact(TestCall::new_xcm(VersionedXcm::V5(xcm))),
+		])
+	}
+
+	fn decode(xcm: Xcm<TestCall>) -> Result<VersionedXcm<TestCall>, codec::Error> {
+		VersionedXcm::decode_all_with_mem_and_depth_limit(&mut &VersionedXcm::V5(xcm).encode()[..])
+	}
+
+	// Every `Xcm` adds one level and every `TestCall::Xcm` one more for its `Box`, so this has a
+	// depth of 9.
+	let xcm = (0..4).fold(Xcm(vec![]), |xcm, _| nest_xcm_in_transact(xcm));
+	assert!(decode(xcm.clone()).is_ok());
+	assert!(decode(nest_xcm_in_transact(xcm.clone())).is_err());
+
+	// The depth outside of the transacts counts as well.
+	let xcm = Xcm(vec![Instruction::SetErrorHandler(xcm)]);
+	assert!(decode(xcm.clone()).is_ok());
+	assert!(decode(Xcm(vec![Instruction::SetErrorHandler(xcm)])).is_err());
+}
+
+#[test]
+fn decode_applies_depth_and_size_limits() {
+	use crate::latest::{Instruction, OriginKind, Xcm};
+
+	fn decode(xcm: Xcm<()>) -> Result<VersionedXcm<()>, codec::Error> {
+		VersionedXcm::decode(&mut &VersionedXcm::V5(xcm).encode()[..])
+	}
+
+	let nested =
+		|depth| (1..depth).fold(Xcm(vec![]), |xcm, _| Xcm(vec![Instruction::SetAppendix(xcm)]));
+	assert!(decode(nested(MAX_XCM_DECODE_DEPTH)).is_ok());
+	assert!(decode(nested(MAX_XCM_DECODE_DEPTH + 1)).is_err());
+
+	let transact = |len| {
+		Xcm(vec![Instruction::Transact {
+			origin_kind: OriginKind::Native,
+			fallback_max_weight: None,
+			call: vec![0; len].into(),
+		}])
+	};
+	assert!(decode(transact(MAX_XCM_SIZE / 2)).is_ok());
+	assert!(decode(transact(MAX_XCM_SIZE)).is_err());
+}
+
+#[test]
+fn double_encoded_depth_is_charged_against_enclosing_decode() {
+	let xcm = VersionedXcm::V5(latest::Xcm::<TestCall>(vec![new_local_transact(
+		TestCall::new_xcm_from_instrs(vec![new_local_transact(TestCall::Empty)]),
+	)]));
+	let encoded = xcm.encode();
+
+	// Outer `Xcm`, `Box` of `TestCall::Xcm` and inner `Xcm`.
+	for (limit, ok) in [(3, true), (2, false)] {
+		assert_eq!(
+			VersionedXcm::<TestCall>::decode_all_with_depth_limit(limit, &mut &encoded[..]).is_ok(),
+			ok
+		);
+		assert_eq!(
+			frame_support::decode_depth::decode_all_with_depth_limit::<VersionedXcm<TestCall>>(
+				limit,
+				&mut &encoded[..],
+			)
+			.is_ok(),
+			ok
+		);
+	}
 }

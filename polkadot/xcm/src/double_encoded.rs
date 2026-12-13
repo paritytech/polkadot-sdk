@@ -14,15 +14,63 @@
 // You should have received a copy of the GNU General Public License
 // along with Polkadot.  If not, see <http://www.gnu.org/licenses/>.
 
-use crate::MAX_XCM_DECODE_DEPTH;
+use crate::{DECODE_ALL_ERR_MSG, MAX_XCM_DECODE_DEPTH};
 use alloc::vec::Vec;
-use codec::{Decode, DecodeLimit, DecodeWithMemTracking, Encode};
+use codec::{Decode, DecodeWithMemTracking, Encode};
+use frame_support::decode_depth::decode_all_with_depth_limit;
+
+/// `Input` implementation used for recursively decoding nested `DoubleEncoded` structures.
+///
+/// One instance of this input corresponds to one `DoubleEncoded` structure being decoded.
+/// For nested `DoubleEncoded` structures, the decoding logic will create an equal number of
+/// `NestedInput`s chained through the `downstream_input` field. For example:
+/// ```ignore
+/// NestedInput {
+/// 	downstream_input: NestedInput {
+/// 		downstream_input: NestedInput { downstream_input: ... }
+/// 	}
+/// }
+/// ```
+///
+/// Propagates the memory allocation and depth notifications to the downstream input. This way the
+/// downstream input will have a full picture of the entire heap memory and depth used by the
+/// top-level decoded object, including the double encoded structures nested within it.
+struct NestedInput<'a> {
+	downstream_input: &'a mut dyn codec::Input,
+	encoded: &'a [u8],
+}
+
+impl<'a> codec::Input for NestedInput<'a> {
+	fn remaining_len(&mut self) -> Result<Option<usize>, codec::Error> {
+		self.encoded.remaining_len()
+	}
+
+	fn read(&mut self, into: &mut [u8]) -> Result<(), codec::Error> {
+		self.encoded.read(into)
+	}
+
+	fn read_byte(&mut self) -> Result<u8, codec::Error> {
+		self.encoded.read_byte()
+	}
+
+	fn descend_ref(&mut self) -> Result<(), codec::Error> {
+		self.downstream_input.descend_ref()
+	}
+
+	fn ascend_ref(&mut self) {
+		self.downstream_input.ascend_ref()
+	}
+
+	fn on_before_alloc_mem(&mut self, size: usize) -> Result<(), codec::Error> {
+		self.downstream_input.on_before_alloc_mem(size)
+	}
+}
 
 /// Wrapper around the encoded and decoded versions of a value.
 /// Caches the decoded value once computed.
-#[derive(Encode, Decode, DecodeWithMemTracking, scale_info::TypeInfo)]
+#[derive(Encode, DecodeWithMemTracking, scale_info::TypeInfo)]
 #[codec(encode_bound())]
-#[codec(decode_bound())]
+#[codec(decode_with_mem_tracking_bound(T: Decode))]
 #[scale_info(bounds(), skip_type_params(T))]
 #[scale_info(replace_segment("staging_xcm", "xcm"))]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -30,6 +78,34 @@ pub struct DoubleEncoded<T> {
 	encoded: Vec<u8>,
 	#[codec(skip)]
 	decoded: Option<T>,
+}
+
+impl<T> Decode for DoubleEncoded<T>
+where
+	T: Decode,
+{
+	fn decode<I: codec::Input>(input: &mut I) -> Result<Self, codec::Error> {
+		let mut obj = Self { encoded: Vec::<u8>::decode(input)?, decoded: None };
+
+		// If it's a local call, we also decode the inner double encoded object,
+		// in order to make sure that its heap memory and depth are accounted for.
+		let mut nested_input = NestedInput { downstream_input: input, encoded: &obj.encoded[..] };
+		let decoded = T::decode(&mut nested_input)?;
+		// If we didn't manage to consume any byte, this is a remote call, and it can't
+		// be decoded locally.
+		if nested_input.encoded.len() == obj.encoded.len() {
+			return Ok(obj);
+		}
+
+		// We need to also make sure that we consumed all the input data, but we can't use
+		// `decode_all()`, because it only accepts a byte slice as input.
+		if !nested_input.encoded.is_empty() {
+			return Err(DECODE_ALL_ERR_MSG.into());
+		}
+		obj.decoded = Some(decoded);
+
+		Ok(obj)
+	}
 }
 
 impl<T> Clone for DoubleEncoded<T> {
@@ -58,23 +134,13 @@ impl<T> From<Vec<u8>> for DoubleEncoded<T> {
 }
 
 impl<T> DoubleEncoded<T> {
-	pub fn into<S>(self) -> DoubleEncoded<S> {
-		DoubleEncoded::from(self)
+	pub fn encoded(&self) -> &[u8] {
+		&self.encoded
 	}
 
-	pub fn from<S>(e: DoubleEncoded<S>) -> Self {
-		Self { encoded: e.encoded, decoded: None }
-	}
-
-	/// Provides an API similar to `AsRef` that provides access to the inner value.
-	/// `AsRef` implementation would expect an `&Option<T>` return type.
-	pub fn as_ref(&self) -> Option<&T> {
-		self.decoded.as_ref()
-	}
-
-	/// Access the encoded data.
-	pub fn into_encoded(self) -> Vec<u8> {
-		self.encoded
+	/// Converts a `DoubleEncoded<T>` into a `DoubleEncoded<S>`, dropping the decoded value.
+	pub fn transmute_encoded<S>(self) -> DoubleEncoded<S> {
+		DoubleEncoded { encoded: self.encoded, decoded: None }
 	}
 }
 
@@ -85,19 +151,9 @@ impl<T: Decode> DoubleEncoded<T> {
 	pub fn ensure_decoded(&mut self) -> Result<&T, ()> {
 		if self.decoded.is_none() {
 			self.decoded =
-				T::decode_all_with_depth_limit(MAX_XCM_DECODE_DEPTH, &mut &self.encoded[..]).ok();
+				decode_all_with_depth_limit(MAX_XCM_DECODE_DEPTH, &mut &self.encoded[..]).ok();
 		}
 		self.decoded.as_ref().ok_or(())
-	}
-
-	/// Move the decoded value out or (if not present) decode `encoded`.
-	pub fn take_decoded(&mut self) -> Result<T, ()> {
-		self.decoded
-			.take()
-			.or_else(|| {
-				T::decode_all_with_depth_limit(MAX_XCM_DECODE_DEPTH, &mut &self.encoded[..]).ok()
-			})
-			.ok_or(())
 	}
 
 	/// Provides an API similar to `TryInto` that allows fallible conversion to the inner value
@@ -118,13 +174,6 @@ mod tests {
 		let val: u64 = 42;
 		let mut encoded: DoubleEncoded<_> = Encode::encode(&val).into();
 		assert_eq!(encoded.ensure_decoded(), Ok(&val));
-	}
-
-	#[test]
-	fn take_decoded_works() {
-		let val: u64 = 42;
-		let mut encoded: DoubleEncoded<_> = Encode::encode(&val).into();
-		assert_eq!(encoded.take_decoded(), Ok(val));
 	}
 
 	#[test]
