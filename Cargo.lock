@@ -17366,6 +17366,7 @@ dependencies = [
  "futures-timer",
  "kvdb-memorydb",
  "parity-scale-codec",
+ "parking_lot 0.12.5",
  "polkadot-erasure-coding",
  "polkadot-node-clock",
  "polkadot-node-primitives",

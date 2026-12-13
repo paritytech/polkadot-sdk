@@ -35,6 +35,7 @@ use futures::{
 	future, select, FutureExt, SinkExt, StreamExt,
 };
 use futures_timer::Delay;
+use parking_lot::{Mutex, MutexGuard};
 use polkadot_node_clock::Clock;
 use polkadot_node_subsystem_util::database::{DBTransaction, Database};
 use sp_consensus::SyncOracle;
@@ -434,6 +435,12 @@ pub struct AvailabilityStoreSubsystem {
 	pruning_config: PruningConfig,
 	config: Config,
 	db: Arc<dyn Database>,
+	/// Serializes the updates of the main loop with the ones of the pruning task.
+	///
+	/// An update reads the metadata of a candidate and commits a transaction that is based on it.
+	/// This lock must be held from that read until the commit, otherwise the transaction could
+	/// undo or miss changes that the other side has committed in between.
+	write_lock: Arc<Mutex<()>>,
 	known_blocks: KnownUnfinalizedBlocks,
 	finalized_number: Option<BlockNumber>,
 	metrics: Metrics,
@@ -478,6 +485,7 @@ impl AvailabilityStoreSubsystem {
 			pruning_config,
 			config,
 			db,
+			write_lock: Default::default(),
 			metrics,
 			clock,
 			known_blocks: KnownUnfinalizedBlocks::default(),
@@ -641,6 +649,7 @@ async fn start_prune_all<Context>(
 ) -> Result<(), Error> {
 	let metrics = subsystem.metrics.clone();
 	let db = subsystem.db.clone();
+	let write_lock = subsystem.write_lock.clone();
 	let config = subsystem.config;
 	let time_now = subsystem.clock.duration_since_epoch();
 
@@ -650,7 +659,7 @@ async fn start_prune_all<Context>(
 			let _timer = metrics.time_pruning();
 
 			gum::debug!(target: LOG_TARGET, "Prunning started");
-			let result = prune_all(&db, &config, time_now);
+			let result = prune_all(&db, &write_lock, &config, time_now);
 
 			if let Err(err) = pruning_result_tx.send(result).await {
 				// This usually means that the node is closing down, log it just in case
@@ -694,11 +703,10 @@ async fn process_block_activated<Context>(
 	for (hash, header) in new_blocks.into_iter().rev() {
 		// it's important to commit the db transactions for a head before the next one is processed
 		// alternatively, we could utilize the OverlayBackend from approval-voting
-		let mut tx = DBTransaction::new();
 		process_new_head(
 			ctx,
 			&subsystem.db,
-			&mut tx,
+			&subsystem.write_lock,
 			&subsystem.config,
 			&subsystem.pruning_config,
 			now,
@@ -707,7 +715,6 @@ async fn process_block_activated<Context>(
 		)
 		.await?;
 		subsystem.known_blocks.insert(hash, block_number);
-		subsystem.db.write(tx)?;
 	}
 
 	Ok(())
@@ -717,7 +724,7 @@ async fn process_block_activated<Context>(
 async fn process_new_head<Context>(
 	ctx: &mut Context,
 	db: &Arc<dyn Database>,
-	db_transaction: &mut DBTransaction,
+	write_lock: &Mutex<()>,
 	config: &Config,
 	pruning_config: &PruningConfig,
 	now: Duration,
@@ -731,12 +738,15 @@ async fn process_new_head<Context>(
 	let n_validators =
 		util::request_validators(header.parent_hash, ctx.sender()).await.await??.len();
 
+	let _guard = write_lock.lock();
+	let mut db_transaction = DBTransaction::new();
+
 	for event in candidate_events {
 		match event {
 			CandidateEvent::CandidateBacked(receipt, _head, _core_index, _group_index) => {
 				note_block_backed(
 					db,
-					db_transaction,
+					&mut db_transaction,
 					config,
 					pruning_config,
 					now,
@@ -747,7 +757,7 @@ async fn process_new_head<Context>(
 			CandidateEvent::CandidateIncluded(receipt, _head, _core_index, _group_index) => {
 				note_block_included(
 					db,
-					db_transaction,
+					&mut db_transaction,
 					config,
 					pruning_config,
 					(header.number, hash),
@@ -757,6 +767,8 @@ async fn process_new_head<Context>(
 			_ => {},
 		}
 	}
+
+	db.write(db_transaction)?;
 
 	Ok(())
 }
@@ -927,6 +939,8 @@ async fn process_block_finalized<Context>(
 				Ok(Some(h)) => h,
 			}
 		};
+
+		let _guard = subsystem.write_lock.lock();
 
 		let iter = subsystem
 			.db
@@ -1159,6 +1173,7 @@ fn process_message(
 
 			match store_chunk(
 				&subsystem.db,
+				&subsystem.write_lock,
 				&subsystem.config,
 				candidate_hash,
 				validator_index,
@@ -1225,11 +1240,13 @@ fn process_message(
 // Ok(true) on success, Ok(false) on failure, and Err on internal error.
 fn store_chunk(
 	db: &Arc<dyn Database>,
+	write_lock: &Mutex<()>,
 	config: &Config,
 	candidate_hash: CandidateHash,
 	validator_index: ValidatorIndex,
 	chunk: ErasureChunk,
 ) -> Result<bool, Error> {
+	let _guard = write_lock.lock();
 	let mut tx = DBTransaction::new();
 
 	let mut meta = match load_meta(db, config, &candidate_hash)? {
@@ -1269,6 +1286,8 @@ fn store_available_data(
 	core_index: CoreIndex,
 	node_features: NodeFeatures,
 ) -> Result<(), Error> {
+	// This is also held while computing the erasure chunks below, which only delays pruning.
+	let _guard = subsystem.write_lock.lock();
 	let mut tx = DBTransaction::new();
 
 	let mut meta = match load_meta(&subsystem.db, &subsystem.config, &candidate_hash)? {
@@ -1338,23 +1357,50 @@ fn store_available_data(
 	Ok(())
 }
 
-fn prune_all(db: &Arc<dyn Database>, config: &Config, now: Duration) -> Result<(), Error> {
+fn prune_all(
+	db: &Arc<dyn Database>,
+	write_lock: &Mutex<()>,
+	config: &Config,
+	now: Duration,
+) -> Result<(), Error> {
 	let (range_start, range_end) = pruning_range(now);
 
-	let mut tx = DBTransaction::new();
-	let iter = db
+	let expired = db
 		.iter_with_prefix(config.col_meta, &range_start[..])
-		.take_while(|r| r.as_ref().map_or(true, |(k, _v)| &k[..] < &range_end[..]));
+		.take_while(|r| r.as_ref().map_or(true, |(k, _v)| &k[..] < &range_end[..]))
+		.map(|r| r.map(|(k, _v)| k))
+		.collect::<io::Result<Vec<_>>>()?;
 
-	for r in iter {
-		let (k, _v) = r?;
-		tx.delete(config.col_meta, &k[..]);
+	// Pruning everything can take several seconds. Release the lock after each candidate to not
+	// block the main loop for that long.
+	for pruning_key in expired {
+		let guard = write_lock.lock();
+		prune_candidate(db, config, &pruning_key)?;
+		// Hand the lock over if the main loop waits for it, instead of directly taking it again.
+		MutexGuard::unlock_fair(guard);
+	}
 
-		let (_, candidate_hash) = match decode_pruning_key(&k[..]) {
-			Ok(m) => m,
-			Err(_) => continue, // sanity
-		};
+	Ok(())
+}
 
+/// Delete everything that is stored for the candidate `pruning_key` belongs to.
+///
+/// The write lock must be held by the caller.
+fn prune_candidate(
+	db: &Arc<dyn Database>,
+	config: &Config,
+	pruning_key: &[u8],
+) -> Result<(), Error> {
+	// The key is gone if the candidate was included since the pruning keys were read.
+	if db.get(config.col_meta, pruning_key)?.is_none() {
+		return Ok(());
+	}
+
+	let mut tx = DBTransaction::new();
+	tx.delete(config.col_meta, pruning_key);
+
+	// The decoding is not expected to fail. If it does, only the key itself is deleted.
+	if let Ok((_, candidate_hash)) = decode_pruning_key(pruning_key) {
 		delete_meta(&mut tx, config, &candidate_hash);
 
 		// Clean up all attached data of the candidate.
@@ -1371,8 +1417,7 @@ fn prune_all(db: &Arc<dyn Database>, config: &Config, now: Duration) -> Result<(
 				}
 			}
 
-			// delete unfinalized block references. Pruning references don't need to be
-			// manually taken care of as we are deleting them as we go in the outer loop.
+			// delete unfinalized block references.
 			if let State::Unfinalized(_, blocks) = meta.state {
 				for (block_number, block_hash) in blocks {
 					delete_unfinalized_inclusion(
