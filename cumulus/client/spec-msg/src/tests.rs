@@ -325,6 +325,34 @@ fn a_retired_channel_at_seed_keeps_its_root_without_fetching_its_history() {
 }
 
 #[test]
+fn backfill_resumes_from_the_last_verified_batch_after_restart() -> Result<(), ArchiveError> {
+	let stream = channel(1);
+	let leaves = payloads(1, MAX_MESSAGES_PER_RESPONSE as usize + 2);
+	let frontier = frontier_at(&leaves, leaves.len());
+	let mut peer = TestArchive::open(Arc::new(MemoryStore::default()));
+	let root = import(&mut peer, &mut Model::default(), 1, vec![(stream, leaves.clone())]);
+	let transport = rotating(vec![honest(&Arc::new(peer))]);
+	let store = Arc::new(MemoryStore::default());
+	let mut archive = TestArchive::open(store.clone());
+	archive.seed(10, 9, 10, 0, vec![(stream, frontier)], Some(root), None)?;
+	archive.retain(10, Some(&[(stream, 1)].into()), 0)?;
+	let archive = RwLock::new(archive);
+	futures::executor::block_on(backfill(&archive, &10, 2000.into(), &transport));
+	drop(archive);
+
+	let archive = RwLock::new(TestArchive::open(store));
+	assert_eq!(archive.read().backfill_range(&stream, leaves.len() as u64), Some(1..2));
+	assert_eq!(
+		served(&archive.read(), &messages(stream, 2, root, u32::MAX)),
+		Ok(leaves[2..].to_vec())
+	);
+	futures::executor::block_on(backfill(&archive, &10, 2000.into(), &transport));
+	assert!(archive.read().backfill_pending().is_empty());
+	assert_eq!(archive.read().backfill_range(&stream, leaves.len() as u64), Some(1..1));
+	Ok(())
+}
+
+#[test]
 fn a_round_backfills_from_the_lowest_leaf_its_peers_kept() {
 	let (seeded, full, model, root) = seeded_and_full();
 	let sent = &model.0[&channel(1)];
