@@ -205,15 +205,17 @@ fn merge_staked_with_pending_unlock_fails() {
 }
 
 #[test]
-fn merge_staked_target_not_nominator_fails() {
+fn merge_staked_requires_both_stashes_to_nominate() {
 	merge_ext_builder().build_and_execute(|| {
 		setup_nominator(STASH_ALICE, 100, 11);
 		asset::set_stakeable_balance::<T>(&STASH_BOB, 50);
 		assert_ok!(Staking::bond(RuntimeOrigin::signed(STASH_BOB), 50, RewardDestination::Staked));
-		assert_noop!(
-			Staking::merge_staked(RuntimeOrigin::signed(STASH_ALICE), STASH_BOB, 30),
-			Error::<T>::NotANominator
-		);
+		for (from, to) in [(STASH_ALICE, STASH_BOB), (STASH_BOB, STASH_ALICE)] {
+			assert_noop!(
+				Staking::merge_staked(RuntimeOrigin::signed(from), to, 30),
+				Error::<T>::NotANominator
+			);
+		}
 	});
 }
 

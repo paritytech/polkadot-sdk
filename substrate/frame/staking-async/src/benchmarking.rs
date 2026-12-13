@@ -1764,22 +1764,45 @@ mod benchmarks {
 			ErasNominatorsSlashable::<T>::insert(era, false);
 		}
 
-		// Swap the scores of two nominators in different bags, leaving the source at the minimum.
+		// Move the target up from the first bag to the second. ListScenario supplies a
+		// neighbour in each bag, so both removal and insertion update another node.
 		let minimum = Staking::<T>::min_nominator_bond();
 		let scenario = ListScenario::<T>::new(minimum, true)?;
-		let source_stash = scenario.dest_stash1;
 		let target_stash = scenario.origin_stash1;
 		let amount = scenario.dest_weight.saturating_sub(minimum);
+
+		// Move the source down between two other populated bags. Swapping scores with
+		// the target would reuse the same two bag records and undercount storage accesses.
+		let next_score = T::VoterList::score_update_worst_case(&scenario.dest_stash1, true);
+		let remaining =
+			T::CurrencyToVote::to_currency(next_score.into(), asset::total_issuance::<T>());
+		let initial = remaining.saturating_add(amount);
+		let validator = Validators::<T>::iter_keys().next().ok_or("missing validator")?;
+		let add_voter = |seed, balance| -> Result<T::AccountId, &'static str> {
+			let (stash, controller) = create_stash_controller_with_balance::<T>(
+				seed,
+				balance,
+				RewardDestination::Staked,
+			)?;
+			Staking::<T>::nominate(
+				RawOrigin::Signed(controller).into(),
+				vec![T::Lookup::unlookup(validator.clone())],
+			)?;
+			Ok(stash)
+		};
+		let source_stash = add_voter(USER_SEED + 4, initial)?;
+		add_voter(USER_SEED + 5, initial)?;
+		add_voter(USER_SEED + 6, remaining)?;
 		whitelist_account!(source_stash);
 
 		#[extrinsic_call]
 		merge_staked(RawOrigin::Signed(source_stash.clone()), target_stash.clone(), amount);
 
-		for (stash, expected) in [(source_stash, minimum), (target_stash, scenario.dest_weight)] {
+		for (stash, expected) in [(source_stash, remaining), (target_stash, scenario.dest_weight)] {
 			let ledger = Ledger::<T>::get(&stash).ok_or("missing ledger after merge")?;
 			assert_eq!(ledger.active, expected);
 			assert_eq!(asset::staked::<T>(&stash), expected);
-			assert!(T::VoterList::contains(&stash));
+			assert_eq!(T::VoterList::get_score(&stash).ok(), Some(Staking::<T>::weight_of(&stash)));
 		}
 
 		Ok(())
