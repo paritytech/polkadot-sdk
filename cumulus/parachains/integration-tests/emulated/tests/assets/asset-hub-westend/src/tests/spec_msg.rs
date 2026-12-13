@@ -919,7 +919,7 @@ fn malformed_xcm_is_consumed_and_does_not_block_following_xcm() {
 			.encode();
 		let hash = cumulus_primitives_spec_messaging::leaf_hash(&leaf);
 		cumulus_pallet_spec_messaging::OutboundMessages::<Runtime>::mutate(stream, |batch| {
-			batch[0] = leaf.try_into().expect("test leaf fits");
+			batch[0] = leaf;
 		});
 		cumulus_pallet_spec_messaging::OutboundLeafHashes::<Runtime>::mutate(stream, |hashes| {
 			hashes[0] = hash;

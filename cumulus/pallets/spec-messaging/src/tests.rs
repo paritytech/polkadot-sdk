@@ -122,7 +122,7 @@ fn lowering_the_send_cap_preserves_the_committed_frontier() {
 		);
 
 		let committed = SpecMessaging::outbound_frontiers();
-		MaxMessagesPerBlock::set(8);
+		MaxSendsPerBlock::set(8);
 		MaxEncodedLeafSize::set(512);
 		assert_eq!(sent_on(stream), messages[..9]);
 		assert_eq!(SpecMessaging::outbound_frontiers(), committed);
@@ -139,10 +139,7 @@ fn lowering_the_send_cap_preserves_the_committed_frontier() {
 				Ok(MessagePosition(i as u64))
 			);
 		}
-		assert_err!(
-			SpecMessaging::append_to_stream(stream, vec![17]),
-			Error::<Test>::TooManyMessages
-		);
+		assert_err!(SpecMessaging::append_to_stream(stream, vec![17]), Error::<Test>::TooManySends);
 		SpecMessaging::on_finalize(2);
 		assert_eq!(
 			read_streams_root(&System::digest()),
@@ -196,33 +193,25 @@ fn a_send_after_the_root_is_committed_is_rejected() {
 }
 
 #[test]
-fn caps_are_enforced() {
+fn oversized_leaves_are_rejected() {
 	new_test_ext().execute_with(|| {
 		let s = stream(0);
 		let big = vec![0u8; MaxEncodedLeafSize::get() as usize + 1];
 		assert_err!(SpecMessaging::append_to_stream(s, big), Error::<Test>::MessageTooBig);
-
-		for _ in 0..MaxMessagesPerBlock::get() {
-			assert_ok!(SpecMessaging::append_to_stream(s, b"ok".to_vec()));
-		}
-		assert_err!(
-			SpecMessaging::append_to_stream(s, b"one-more".to_vec()),
-			Error::<Test>::TooManyMessages
-		);
 	});
 }
 
 #[test]
-fn ordinary_sends_stop_at_the_block_cap() {
+fn one_stream_can_use_the_whole_ordinary_send_quota() {
 	new_test_ext().execute_with(|| {
 		let ch = in_channel();
 		accept(ch);
-		let per_stream = MaxMessagesPerBlock::get();
+		let s = stream(0);
+		let mut frontier = MmrFrontier::new();
 		for i in 0..MaxSendsPerBlock::get() {
-			assert_ok!(SpecMessaging::append_to_stream(
-				stream((i / per_stream) as u16),
-				b"x".to_vec()
-			));
+			let payload = i.encode();
+			frontier.append(leaf_hash_with_version(LEAF_VERSION, &payload));
+			assert_eq!(SpecMessaging::append_to_stream(s, payload), Ok(MessagePosition(i.into())));
 		}
 		assert_err!(
 			SpecMessaging::append_to_stream(stream(9), b"x".to_vec()),
@@ -231,7 +220,9 @@ fn ordinary_sends_stop_at_the_block_cap() {
 
 		SpecMessaging::commit_streams_root();
 		assert_eq!(sent_on(ch.ack_stream()).len(), 1);
+		assert!(SpecMessaging::outbound_frontiers().contains(&(s, frontier.clone())));
 		roll_one_block();
+		assert_eq!(OutboundFrontier::<Test>::get(s), frontier);
 		assert_ok!(SpecMessaging::append_to_stream(stream(9), b"x".to_vec()));
 	});
 }
@@ -2451,8 +2442,8 @@ fn check_saturated_block(ordinary_first: bool) {
 		}
 
 		let mut fill_ordinary = || {
+			let stream = stream(0);
 			for i in 0..MaxSendsPerBlock::get() {
-				let stream = stream((i / MaxMessagesPerBlock::get()) as u16);
 				let payload = i.encode();
 				assert_ok!(SpecMessaging::append_to_stream(stream, payload.clone()));
 				leaves.entry(stream).or_default().push(payload);
@@ -3015,12 +3006,8 @@ mod xcm_layer {
 	fn a_send_before_our_on_initialize_sees_a_fresh_block() {
 		new_test_ext().execute_with(|| {
 			open_xcm_channel();
-			let per_stream = MaxMessagesPerBlock::get();
-			for i in 0..MaxSendsPerBlock::get() {
-				assert_ok!(SpecMessaging::append_to_stream(
-					stream((i / per_stream) as u16),
-					b"x".to_vec()
-				));
+			for _ in 0..MaxSendsPerBlock::get() {
+				assert_ok!(SpecMessaging::append_to_stream(stream(0), b"x".to_vec()));
 			}
 			assert!(validate().is_err());
 

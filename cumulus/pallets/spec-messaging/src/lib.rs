@@ -54,7 +54,7 @@ use frame_support::{
 	inherent::InherentData,
 	pallet_prelude::Weight,
 	traits::{EnsureOrigin, Get, PreInherents},
-	BoundedVec, WeakBoundedVec,
+	BoundedVec,
 };
 use polkadot_core_primitives::Hash;
 use polkadot_parachain_primitives::primitives::Id as ParaId;
@@ -147,10 +147,6 @@ pub mod pallet {
 		#[pallet::constant]
 		type MaxEncodedLeafSize: Get<u32>;
 
-		/// Per-stream, per-block cap on outbound sends.
-		#[pallet::constant]
-		type MaxMessagesPerBlock: Get<u32>;
-
 		/// The in-flight gate: at most `MaxInFlight` leaves sent and unconfirmed by the peer's
 		/// watermark.
 		#[pallet::constant]
@@ -212,26 +208,16 @@ pub mod pallet {
 		StorageMap<_, Twox64Concat, StreamId, MmrFrontier, ValueQuery>;
 
 	/// Outbound sends of this block only, per stream; drained into the frontiers next block.
-	/// The upgrade block's sends must stay readable if the new runtime lowers either bound.
+	/// Enforce limits on append so upgrades can still decode the previous batch.
 	#[pallet::storage]
-	pub type OutboundMessages<T: Config> = StorageMap<
-		_,
-		Twox64Concat,
-		StreamId,
-		WeakBoundedVec<WeakBoundedVec<u8, T::MaxEncodedLeafSize>, T::MaxMessagesPerBlock>,
-		ValueQuery,
-	>;
+	pub type OutboundMessages<T: Config> =
+		StorageMap<_, Twox64Concat, StreamId, Vec<Vec<u8>>, ValueQuery>;
 
 	/// Leaf hashes of [`OutboundMessages`], in the same order. A payload is hashed once, at send,
 	/// so the commit and the next block's drain read only hashes.
 	#[pallet::storage]
-	pub type OutboundLeafHashes<T: Config> = StorageMap<
-		_,
-		Twox64Concat,
-		StreamId,
-		WeakBoundedVec<Hash, T::MaxMessagesPerBlock>,
-		ValueQuery,
-	>;
+	pub type OutboundLeafHashes<T: Config> =
+		StorageMap<_, Twox64Concat, StreamId, Vec<Hash>, ValueQuery>;
 
 	/// Ordinary sends this block, across all streams.
 	#[pallet::storage]
@@ -374,8 +360,6 @@ pub mod pallet {
 	pub enum Error<T> {
 		/// Leaf or `max_message_size` exceeds the supported limit.
 		MessageTooBig,
-		/// Stream over [`Config::MaxMessagesPerBlock`] this block.
-		TooManyMessages,
 		/// Ordinary sends reached [`Config::MaxSendsPerBlock`].
 		TooManySends,
 		/// A consume item with no payloads.
@@ -449,10 +433,7 @@ pub mod pallet {
 		}
 
 		fn integrity_test() {
-			assert!(
-				1 <= T::MaxInFlight::get() && T::MaxInFlight::get() < T::MaxMessagesPerBlock::get(),
-				"1 <= MaxInFlight < MaxMessagesPerBlock required",
-			);
+			assert!(T::MaxInFlight::get() > 0, "MaxInFlight must be positive");
 			assert!(
 				T::MaxTouchedStreams::get() <= MAX_COMMITMENT_ENTRIES,
 				"`MaxTouchedStreams` must not exceed `MAX_COMMITMENT_ENTRIES`",
@@ -1246,16 +1227,12 @@ impl<T: Config> Pallet<T> {
 	}
 
 	fn append_leaf(stream: StreamId, payload: Vec<u8>) -> Result<MessagePosition, Error<T>> {
-		let payload: WeakBoundedVec<u8, T::MaxEncodedLeafSize> =
-			payload.try_into().map_err(|_| Error::<T>::MessageTooBig)?;
-
+		ensure!(payload.len() <= T::MaxEncodedLeafSize::get() as usize, Error::<T>::MessageTooBig);
 		ensure!(!BlockStreamsRoot::<T>::exists(), Error::<T>::RootCommitted);
 		let hash = leaf_hash_with_version(LEAF_VERSION, &payload);
 		let index = OutboundMessages::<T>::decode_len(stream).unwrap_or(0) as u64;
-		OutboundMessages::<T>::try_append(stream, payload)
-			.map_err(|()| Error::<T>::TooManyMessages)?;
-		OutboundLeafHashes::<T>::try_append(stream, hash)
-			.map_err(|()| Error::<T>::TooManyMessages)?;
+		OutboundMessages::<T>::append(stream, payload);
+		OutboundLeafHashes::<T>::append(stream, hash);
 
 		Ok(MessagePosition(OutboundFrontier::<T>::get(stream).leaf_count() + index))
 	}
@@ -1371,9 +1348,9 @@ impl<T: Config> Pallet<T> {
 
 	/// Whether `send` would accept `data_len` bytes on `channel` now: the block is
 	/// initialized and its root not committed, the encoded `Data` leaf fits
-	/// [`Config::MaxEncodedLeafSize`] and the lane's `max_message_size`, the channel is open with
-	/// credit left, and the stream and the block have room. Before roll-over, this check ignores
-	/// the previous block's root and sends without clearing them.
+	/// [`Config::MaxEncodedLeafSize`] and the lane's `max_message_size`, the channel is
+	/// open with credit left, and the block has room. Before roll-over, this check
+	/// ignores the previous block's root and sends without clearing them.
 	pub fn can_send(channel: OutChannelId, data_len: usize) -> Result<(), Error<T>> {
 		ensure!(frame_system::Pallet::<T>::execution_phase().is_some(), Error::<T>::NotInitialized);
 		let now = frame_system::Pallet::<T>::block_number();
@@ -1382,8 +1359,6 @@ impl<T: Config> Pallet<T> {
 
 		Self::can_send_next_block(channel, data_len)?;
 		if rolled_over {
-			let queued = OutboundMessages::<T>::decode_len(channel.data_stream()).unwrap_or(0);
-			ensure!(queued < T::MaxMessagesPerBlock::get() as usize, Error::<T>::TooManyMessages);
 			ensure!(
 				SendsThisBlock::<T>::get() < T::MaxSendsPerBlock::get(),
 				Error::<T>::TooManySends
@@ -1659,11 +1634,7 @@ impl<T: Config> Pallet<T> {
 
 	/// This block's outbound sends per stream, in [`StreamId`] order.
 	pub fn outbound_messages() -> Vec<(StreamId, Vec<Vec<u8>>)> {
-		let mut messages: Vec<(StreamId, Vec<Vec<u8>>)> = OutboundMessages::<T>::iter()
-			.map(|(stream, payloads)| {
-				(stream, payloads.into_iter().map(WeakBoundedVec::into_inner).collect())
-			})
-			.collect();
+		let mut messages: Vec<_> = OutboundMessages::<T>::iter().collect();
 		messages.sort_by_key(|(stream, _)| *stream);
 		messages
 	}

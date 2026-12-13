@@ -702,7 +702,6 @@ impl cumulus_pallet_spec_messaging::Config for Runtime {
 	type OtherInherentsWeight = OtherInherentsWeight;
 	type MigrationServiceWeight = ();
 	type MaxEncodedLeafSize = ConstU32<102400>;
-	type MaxMessagesPerBlock = ConstU32<256>;
 	type MaxInFlight = ConstU32<128>;
 	// Bound the work from hook-driven sends, which can run without a block-room check.
 	type MaxSendsPerBlock = ConstU32<512>;
