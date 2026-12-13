@@ -25,6 +25,10 @@ use frame_benchmarking::v2::*;
 use frame_support::traits::{EnsureOrigin, Hooks};
 use frame_system::RawOrigin;
 
+fn management_origin<T: Config>() -> Result<T::RuntimeOrigin, BenchmarkError> {
+	T::ChannelManagementOrigin::try_successful_origin().map_err(|_| BenchmarkError::Weightless)
+}
+
 /// A sibling distinct from this chain, by index.
 fn sibling<T: Config>(index: u32) -> ParaId {
 	ParaId::from(u32::from(T::SelfParaId::get()).saturating_add(1).saturating_add(index))
@@ -176,8 +180,7 @@ mod benchmarks {
 	/// appends `Close` to the predecessor's stream.
 	#[benchmark]
 	fn open_channel() -> Result<(), BenchmarkError> {
-		let origin = T::OpenChannelOrigin::try_successful_origin()
-			.map_err(|_| BenchmarkError::Weightless)?;
+		let origin = management_origin::<T>()?;
 		let prior = OutChannelId { recipient: sibling::<T>(0), domain: 0, num: 0 };
 		let channel = OutChannelId { num: 1, ..prior };
 		open_outbound::<T>(prior);
@@ -196,8 +199,7 @@ mod benchmarks {
 	/// The XCM channel to the peer is open, so the flag is set.
 	#[benchmark]
 	fn set_hrmp_closing() -> Result<(), BenchmarkError> {
-		let origin = T::ChannelManagementOrigin::try_successful_origin()
-			.map_err(|_| BenchmarkError::Weightless)?;
+		let origin = management_origin::<T>()?;
 		let peer = sibling::<T>(0);
 		open_outbound::<T>(Pallet::<T>::outbound_xcm_lane(peer));
 
@@ -211,8 +213,7 @@ mod benchmarks {
 	/// The flag is set, so the call removes an entry.
 	#[benchmark]
 	fn clear_hrmp_closing() -> Result<(), BenchmarkError> {
-		let origin = T::ChannelManagementOrigin::try_successful_origin()
-			.map_err(|_| BenchmarkError::Weightless)?;
+		let origin = management_origin::<T>()?;
 		let peer = sibling::<T>(0);
 		HrmpClosing::<T>::insert(peer, ());
 
@@ -226,8 +227,7 @@ mod benchmarks {
 	/// The flag is not set yet, so the call inserts an entry.
 	#[benchmark]
 	fn pause_inbound_channel() -> Result<(), BenchmarkError> {
-		let origin = T::ChannelManagementOrigin::try_successful_origin()
-			.map_err(|_| BenchmarkError::Weightless)?;
+		let origin = management_origin::<T>()?;
 		let channel = InChannelId { sender: sibling::<T>(0), domain: 0, num: 0 };
 
 		#[extrinsic_call]
@@ -240,8 +240,7 @@ mod benchmarks {
 	/// The flag is set, so the call removes an entry.
 	#[benchmark]
 	fn resume_inbound_channel() -> Result<(), BenchmarkError> {
-		let origin = T::ChannelManagementOrigin::try_successful_origin()
-			.map_err(|_| BenchmarkError::Weightless)?;
+		let origin = management_origin::<T>()?;
 		let channel = InChannelId { sender: sibling::<T>(0), domain: 0, num: 0 };
 		PausedInbound::<T>::insert(channel.queue(), ());
 
@@ -254,8 +253,7 @@ mod benchmarks {
 
 	#[benchmark]
 	fn accept_open_channel() -> Result<(), BenchmarkError> {
-		let origin = T::AcceptChannelOrigin::try_successful_origin()
-			.map_err(|_| BenchmarkError::Weightless)?;
+		let origin = management_origin::<T>()?;
 		let channel = InChannelId { sender: sibling::<T>(0), domain: 0, num: 0 };
 		LastInboundLane::<T>::insert((channel.sender, channel.domain), channel.num);
 		open_inbound::<T>(channel);
@@ -280,8 +278,7 @@ mod benchmarks {
 	/// Raising an open inbound lane's `max_message_size` queues a register publish.
 	#[benchmark]
 	fn raise_max_message_size() -> Result<(), BenchmarkError> {
-		let origin = T::AcceptChannelOrigin::try_successful_origin()
-			.map_err(|_| BenchmarkError::Weightless)?;
+		let origin = management_origin::<T>()?;
 		let channel = InChannelId { sender: sibling::<T>(0), domain: 0, num: 0 };
 		open_inbound::<T>(channel);
 		let raised = T::MaxEncodedLeafSize::get();
@@ -305,8 +302,7 @@ mod benchmarks {
 	/// Closing an outbound lane appends its final leaf.
 	#[benchmark]
 	fn close_channel() -> Result<(), BenchmarkError> {
-		let origin = T::OpenChannelOrigin::try_successful_origin()
-			.map_err(|_| BenchmarkError::Weightless)?;
+		let origin = management_origin::<T>()?;
 		let channel = OutChannelId { recipient: sibling::<T>(0), domain: 0, num: 0 };
 		open_outbound::<T>(channel);
 		set_outbound_frontier::<T>(channel.data_stream());
@@ -321,8 +317,7 @@ mod benchmarks {
 
 	#[benchmark]
 	fn force_close() -> Result<(), BenchmarkError> {
-		let origin = T::OpenChannelOrigin::try_successful_origin()
-			.map_err(|_| BenchmarkError::Weightless)?;
+		let origin = management_origin::<T>()?;
 		let channel = OutChannelId { recipient: sibling::<T>(0), domain: 0, num: 0 };
 		open_outbound::<T>(channel);
 		let stream = channel.data_stream();
@@ -347,8 +342,7 @@ mod benchmarks {
 
 	#[benchmark]
 	fn close_inbound_channel() -> Result<(), BenchmarkError> {
-		let origin = T::AcceptChannelOrigin::try_successful_origin()
-			.map_err(|_| BenchmarkError::Weightless)?;
+		let origin = management_origin::<T>()?;
 		let channel = InChannelId { sender: sibling::<T>(0), domain: 0, num: 0 };
 		open_inbound::<T>(channel);
 
@@ -362,8 +356,7 @@ mod benchmarks {
 
 	#[benchmark]
 	fn force_close_inbound() -> Result<(), BenchmarkError> {
-		let origin = T::AcceptChannelOrigin::try_successful_origin()
-			.map_err(|_| BenchmarkError::Weightless)?;
+		let origin = management_origin::<T>()?;
 		let channel = InChannelId { sender: sibling::<T>(0), domain: 0, num: 0 };
 		open_inbound::<T>(channel);
 		#[extrinsic_call]

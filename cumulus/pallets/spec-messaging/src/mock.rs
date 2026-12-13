@@ -97,8 +97,6 @@ impl cumulus_pallet_spec_messaging::Config for Test {
 	type QueueFootprint = MockQueueFootprint;
 	type DataHandler = crate::EnqueueToXcmQueue<RecordingQueue, EnqueueWeight>;
 	type WeightInfo = ();
-	type OpenChannelOrigin = EnsureRoot<u64>;
-	type AcceptChannelOrigin = EnsureRoot<u64>;
 	type ChannelManagementOrigin = EnsureRoot<u64>;
 }
 
