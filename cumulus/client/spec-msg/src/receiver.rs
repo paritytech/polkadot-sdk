@@ -32,8 +32,7 @@ use codec::DecodeAll;
 use cumulus_primitives_core::ParaId;
 use cumulus_primitives_spec_messaging::{
 	build_requires_entry, leaf_hash, ConsumptionRecord, Interval, LiftsBySource, MessagePosition,
-	MmrExtensionProof, MmrFrontier, RequiresLift, SourceStreams, StreamId, StreamProof,
-	StreamsRoot,
+	MmrExtensionProof, MmrFrontier, RequiresLift, SourceStreams, StreamId, StreamsRoot,
 };
 use cumulus_primitives_spec_messaging_protocol::{
 	ConsumedStreams, FetchError, InChannelId, LossyRead, MessagingInherentData, OutChannelId,
@@ -302,9 +301,9 @@ where
 
 		for id in wants.registers.keys() {
 			let stream = id.peer_ack_stream(self.us).1;
-			if let Ok((head, tree_proof)) = self.fetch_head(source, stream, root).await {
+			if let Ok(head) = fetch_head(&self.transport, source, stream, root).await {
 				let mut state = self.state.lock();
-				state.sources.entry(source).or_default().insert_head(stream, head, tree_proof);
+				state.sources.entry(source).or_default().insert_head(stream, root, head);
 			}
 		}
 
@@ -740,19 +739,6 @@ where
 			.entry(source)
 			.or_default()
 			.insert_binding(stream, count, root, response.lift);
-	}
-
-	async fn fetch_head(
-		&self,
-		source: ParaId,
-		stream: StreamId,
-		root: StreamsRoot,
-	) -> Result<(HeadRead, StreamProof), RequestError> {
-		let head = fetch_head(&self.transport, source, stream, root).await?;
-		Ok((
-			HeadRead { under: root, frontier: head.frontier, payload: head.payload.into_inner() },
-			head.tree_proof,
-		))
 	}
 }
 
