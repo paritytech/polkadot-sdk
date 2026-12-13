@@ -753,11 +753,7 @@ where
 
 	/// The seeded streams not yet backfilled or found complete.
 	pub(crate) fn backfill_pending(&self) -> BTreeSet<StreamId> {
-		Self::pending_in(&self.store)
-	}
-
-	fn pending_in(store: &S) -> BTreeSet<StreamId> {
-		store
+		self.store
 			.get(&backfill_key())
 			.and_then(|v| BTreeSet::decode(&mut &v[..]).ok())
 			.unwrap_or_default()
@@ -1171,18 +1167,13 @@ where
 		};
 		let at_finalized = self.state_at(&finalized).ok_or(ArchiveError::UnknownBlock)?;
 		if let Some(delivery) = &mut self.delivery {
-			let backfill = Self::pending_in(&self.store);
-			let empty = BTreeMap::new();
-			let watermarks = watermarks.unwrap_or(&empty);
 			delivery.observe(
 				at_finalized.iter().map(|(stream, state)| (*stream, state.leaf_count)),
 				watermarks,
 				now,
 				|stream| {
-					let floor = Floors::read(&self.store, stream).available_from;
-					(!backfill.contains(stream) ||
-						watermarks.get(stream).is_some_and(|up_to| *up_to >= floor))
-					.then_some(floor)
+					let floors = Floors::read(&self.store, stream);
+					floors.retained_from..floors.available_from
 				},
 				|stream, position| self.store.get(&payload_key(stream, position)),
 			);

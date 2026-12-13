@@ -4,11 +4,13 @@
 
 //! Speculative messaging Prometheus metrics, prefixed with `parachain_spec_msg_`.
 //!
-//! Counters start at the first finalized snapshot. Pending gauges include retained startup backlog;
-//! age starts when this process observes it. Gauges await historical backfill when needed.
-//! Missing payloads or malformed known variants withdraw delivery metrics until restart.
+//! Counters start at the first finalized snapshot. They omit messages acknowledged or retired
+//! before backfill can identify them. Pending gauges include retained startup backlog and wait
+//! for backfill when needed. Age starts when this process observes a message.
+//! Unexpected gaps or malformed known variants withdraw delivery metrics until restart.
 //!
-//! Confirmation percentage per node and recipient, excluding idle traffic.
+//! Observed confirmation percentage per node and recipient, excluding idle traffic.
+//! The counter misses messages first acknowledged by the ACK that retires a lane.
 //! Use totals: confirmation rates can exceed send rates while draining backlog.
 //!
 //! ```promql
@@ -39,6 +41,7 @@ use cumulus_primitives_spec_messaging_protocol::ChannelMessage;
 use prometheus_endpoint::{register, CounterVec, GaugeVec, Opts, PrometheusError, Registry, U64};
 use std::{
 	collections::{BTreeMap, VecDeque},
+	ops::Range,
 	sync::Arc,
 };
 
@@ -242,36 +245,44 @@ impl ChannelDelivery {
 	fn observe(
 		&mut self,
 		count: u64,
-		up_to: u64,
+		up_to: Option<u64>,
 		now: u64,
 		baseline_at: u64,
-		retained_from: impl FnOnce() -> Option<u64>,
+		backfill: impl FnOnce() -> Range<u64>,
 		payload: impl Fn(u64) -> Option<Vec<u8>>,
 	) -> Result<(u64, u64), u64> {
 		let data_at =
 			|position| payload(position).and_then(|bytes| is_data(&bytes)).ok_or(position);
+		let gap = if self.next < count || self.history_pending { backfill() } else { 0..0 };
+		let waiting = !gap.is_empty() && up_to.is_some_and(|mark| mark < gap.end);
 		let mut sent = 0;
-		for position in self.next..count {
-			if data_at(position)? {
-				self.pending.push_back((position, now));
-				sent += 1;
-			}
-		}
-		self.next = self.next.max(count);
-
-		if self.history_pending {
-			if up_to >= self.baseline {
-				self.history_pending = false;
-			} else if let Some(floor) = retained_from() {
-				// Prepend the startup backlog, including when a seeded archive fills it later.
-				// Its age is bounded by when this process first observed the finalized snapshot.
-				for position in (floor.max(up_to)..self.baseline).rev() {
-					if data_at(position)? {
-						self.pending.push_front((position, baseline_at));
-					}
+		// A new checkpoint can move the serving floor past the next unclassified send.
+		// Wait for that range unless it was acknowledged or retired before backfill.
+		if !waiting || self.next >= gap.end {
+			for position in self.next.max(gap.end)..count {
+				if data_at(position)? {
+					self.pending.push_back((position, now));
+					sent += 1;
 				}
-				self.history_pending = false;
 			}
+			self.next = self.next.max(count);
+		}
+
+		// A force-close can retire the lane without confirming any pending sends.
+		let Some(up_to) = up_to else {
+			self.pending = VecDeque::new();
+			self.history_pending = false;
+			return Ok((sent, 0));
+		};
+		let up_to = up_to.min(count);
+		if self.history_pending && (!waiting || up_to >= self.baseline) {
+			// The startup backlog predates this process's first finalized snapshot.
+			for position in (gap.end.max(up_to)..self.baseline).rev() {
+				if data_at(position)? {
+					self.pending.push_front((position, baseline_at));
+				}
+			}
+			self.history_pending = false;
 		}
 
 		let mut confirmed = 0;
@@ -312,17 +323,18 @@ impl DeliveryMetrics {
 	pub(crate) fn observe(
 		&mut self,
 		counts: impl IntoIterator<Item = (StreamId, u64)>,
-		watermarks: &BTreeMap<StreamId, u64>,
+		watermarks: Option<&BTreeMap<StreamId, u64>>,
 		now: u64,
-		retained_from: impl Fn(&StreamId) -> Option<u64>,
+		backfill: impl Fn(&StreamId) -> Range<u64>,
 		payload: impl Fn(&StreamId, u64) -> Option<Vec<u8>>,
 	) {
 		let Some(channels) = &mut self.channels else { return };
 		let baseline_at = self.baseline_at.unwrap_or(now);
+		let mut recipients = BTreeMap::<ParaId, Option<(u64, Option<u64>)>>::new();
 		for (stream, count) in counts {
 			let StreamId::Channel { recipient, .. } = stream else { continue };
-			let recipient = recipient.to_string();
-			let labels = [recipient.as_str()];
+			let label = recipient.to_string();
+			let labels = [label.as_str()];
 			let channel = channels.entry(stream).or_insert_with(|| {
 				let baseline = if self.baseline_at.is_none() { count } else { 0 };
 				ChannelDelivery {
@@ -332,13 +344,14 @@ impl DeliveryMetrics {
 					..Default::default()
 				}
 			});
-			let up_to = watermarks.get(&stream).copied().unwrap_or(0).min(count);
+			// Only a successful snapshot can establish that a lane has retired.
+			let up_to = watermarks.map_or(Some(0), |marks| marks.get(&stream).copied());
 			let (sent, confirmed) = match channel.observe(
 				count,
 				up_to,
 				now,
 				baseline_at,
-				|| retained_from(&stream),
+				|| backfill(&stream),
 				|position| payload(&stream, position),
 			) {
 				Ok(counts) => counts,
@@ -359,16 +372,10 @@ impl DeliveryMetrics {
 			};
 			self.metrics.sent.with_label_values(&labels).inc_by(sent);
 			self.metrics.confirmed.with_label_values(&labels).inc_by(confirmed);
-		}
-		self.baseline_at = Some(baseline_at);
 
-		// Several channels may share one recipient. Export their aggregate, including zeros when
-		// the last pending message is confirmed.
-		let mut recipients = BTreeMap::<ParaId, Option<(u64, Option<u64>)>>::new();
-		for (stream, channel) in channels {
-			let StreamId::Channel { recipient, .. } = stream else { continue };
-			let totals = recipients.entry(*recipient).or_insert(Some((0, None)));
-			if channel.history_pending {
+			// A recipient's gauges need a complete backlog from every lane.
+			let totals = recipients.entry(recipient).or_insert(Some((0, None)));
+			if channel.history_pending || channel.next < count {
 				*totals = None;
 			}
 			let Some((pending, oldest)) = totals else { continue };
@@ -377,6 +384,7 @@ impl DeliveryMetrics {
 				*oldest = Some(oldest.map_or(*timestamp, |old| old.min(*timestamp)));
 			}
 		}
+		self.baseline_at = Some(baseline_at);
 		for (recipient, totals) in recipients {
 			let label = recipient.to_string();
 			let Some((pending, oldest)) = totals else {
