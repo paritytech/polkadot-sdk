@@ -1024,9 +1024,9 @@ fn only_the_oldest_lane_can_be_consumed_until_its_terminal_ack_is_published() {
 			Error::<Test>::AlreadyClosed
 		);
 		roll_one_block();
-		READY_PAGES.with(|p| p.set(MaxQueueFootprint::get()));
+		ReadyPages::set(MaxQueueFootprint::get());
 		assert!(eligible().is_empty());
-		READY_PAGES.with(|p| p.set(1));
+		ReadyPages::set(1);
 		assert_eq!(eligible(), [next]);
 		assert_ok!(SpecMessaging::close_inbound_channel(
 			RuntimeOrigin::root(),
@@ -1156,7 +1156,7 @@ fn force_close_abandons_the_old_tail_and_allows_the_replacement() {
 			),
 			Error::<Test>::NotAdmitted
 		);
-		READY_PAGES.with(|p| p.set(1));
+		ReadyPages::set(1);
 		accept(InChannelId { num: 1, ..ch });
 	});
 }
@@ -1835,13 +1835,13 @@ fn enact_rejects_items_the_watching_rule_excludes() {
 		};
 
 		// A full delivery queue drops the channel from consumption.
-		READY_PAGES.with(|p| p.set(MaxQueueFootprint::get()));
+		ReadyPages::set(MaxQueueFootprint::get());
 		assert!(SpecMessaging::consumed_streams().channels.is_empty());
 		assert_err!(
 			SpecMessaging::enact_messages(RuntimeOrigin::none(), first_leaf.clone()),
 			Error::<Test>::NotAdmitted
 		);
-		READY_PAGES.with(|p| p.set(0));
+		ReadyPages::set(0);
 		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), first_leaf));
 
 		let out = out_channel();
@@ -2207,7 +2207,7 @@ fn force_close_publishes_only_the_consumed_prefix() {
 		accept(ch);
 		let first = data(b"consumed");
 		let offered = channel_item(ch, vec![first.clone(), data(b"unread")]);
-		READY_PAGES.with(|pages| pages.set(MaxQueueFootprint::get() - 1));
+		ReadyPages::set(MaxQueueFootprint::get() - 1);
 		let admitted = created(&offered).expect("one leaf fits the queue");
 		assert_eq!(admitted, channel_item(ch, vec![first]));
 		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), admitted));
@@ -2335,7 +2335,7 @@ fn enact_charges_one_footprint_query_per_channel_item() {
 	use crate::weights::WeightInfo as _;
 	type W = ();
 
-	let footprint = MockQueueFootprint::ready_pages_weight();
+	let footprint = QueryWeight::get();
 	assert!(footprint.all_gt(Weight::zero()));
 	let mut two = MessagingInherentData::default();
 	for num in 0..2 {
@@ -2366,7 +2366,7 @@ fn enact_and_commit_weights_charge_the_fixed_cost_once() {
 		channels: BTreeMap::from([(in_channel(), vec![Vec::new()])]),
 		..Default::default()
 	};
-	let footprint = MockQueueFootprint::ready_pages_weight();
+	let footprint = QueryWeight::get();
 	assert_eq!(
 		enact_weight::<Test>(&channel_only),
 		W::enact_channels(1)
@@ -2391,7 +2391,7 @@ fn the_queue_cap_cuts_the_admitted_payloads_after_each_item() {
 		let item = channel_item(ch, payloads.clone());
 
 		for j in 1..MaxQueueFootprint::get() {
-			READY_PAGES.with(|p| p.set(MaxQueueFootprint::get() - j));
+			ReadyPages::set(MaxQueueFootprint::get() - j);
 			let kept = created(&item).unwrap().channels.remove(&ch).unwrap();
 			assert_eq!(kept, payloads[..j as usize]);
 			assert_err!(
@@ -2621,7 +2621,7 @@ mod xcm_layer {
 			let ch = xcm_in();
 			accept(ch);
 			assert!(SpecMessaging::consumed_streams().channels.contains_key(&ch));
-			READY_PAGES.with(|p| p.set(MaxQueueFootprint::get()));
+			ReadyPages::set(MaxQueueFootprint::get());
 			assert!(!SpecMessaging::consumed_streams().channels.contains_key(&ch));
 		});
 	}

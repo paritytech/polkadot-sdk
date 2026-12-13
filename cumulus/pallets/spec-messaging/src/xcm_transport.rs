@@ -20,7 +20,7 @@
 
 use crate::{
 	BlockStreamsRoot, Config, DeliveryFeeFactor, Error, HrmpClosing, OnSpecMsgData,
-	OutChannelState, OutChannels, OutboundMessages, Pallet, QueueFootprintQuery, WeightInfo,
+	OutChannelState, OutChannels, OutboundMessages, Pallet, WeightInfo,
 };
 use alloc::vec::Vec;
 use codec::{DecodeAll, DecodeLimit, Encode};
@@ -31,7 +31,7 @@ use cumulus_primitives_spec_messaging_protocol::{ChannelMessage, OutChannelId};
 use frame_support::{
 	dispatch::DispatchClass,
 	pallet_prelude::Weight,
-	traits::{EnqueueMessage, Get},
+	traits::{EnqueueMessage, Get, QueueFootprintQuery},
 	BoundedSlice,
 };
 use frame_system::Phase;
@@ -45,23 +45,28 @@ use xcm_builder::InspectMessageQueues;
 /// The channel `domain` XCM uses.
 pub const XCM_CHANNEL_DOMAIN: u8 = 0;
 
-/// [`OnSpecMsgData`] that forwards the XCM channel's payloads, in order, to the shared message
-/// queue:
-///
-/// ```ignore
-/// type DataHandler = EnqueueToXcmQueue<
-/// 	TransformOrigin<MessageQueue, AggregateMessageOrigin, InboundQueueId, QueueToSpecMsg>,
-/// 	EnqueueWeight,
-/// >;
-/// ```
-///
-/// `EnqueueWeight` maps a payload length to the weight of enqueueing it. Other channels are never
-/// executed as XCM, since XCM runs with the sibling origin; they are dropped.
-pub struct EnqueueToXcmQueue<Queue, EnqueueWeight>(PhantomData<(Queue, EnqueueWeight)>);
+/// Delivers XCM to the same queue whose ready pages gate admission.
+/// `EnqueueWeight` charges per payload and `QueryWeight` once per channel.
+pub struct EnqueueToXcmQueue<Queue, EnqueueWeight, QueryWeight>(
+	PhantomData<(Queue, EnqueueWeight, QueryWeight)>,
+);
 
-impl<Queue: EnqueueMessage<InboundQueueId>, EnqueueWeight: Convert<u32, Weight>> OnSpecMsgData
-	for EnqueueToXcmQueue<Queue, EnqueueWeight>
+impl<Queue, EnqueueWeight, QueryWeight> OnSpecMsgData
+	for EnqueueToXcmQueue<Queue, EnqueueWeight, QueryWeight>
+where
+	Queue: EnqueueMessage<InboundQueueId> + QueueFootprintQuery<InboundQueueId>,
+	EnqueueWeight: Convert<u32, Weight>,
+	QueryWeight: Get<Weight>,
 {
+	fn ready_pages(queue: InboundQueueId) -> u32 {
+		Queue::footprint(queue).ready_pages
+	}
+
+	fn ready_pages_weight() -> Weight {
+		QueryWeight::get()
+	}
+
+	/// XCM runs with the sibling's origin, so no other domain may reach this queue.
 	fn handles(domain: u8) -> bool {
 		domain == XCM_CHANNEL_DOMAIN
 	}
@@ -85,27 +90,7 @@ impl<Queue: EnqueueMessage<InboundQueueId>, EnqueueWeight: Convert<u32, Weight>>
 	}
 
 	fn max_len() -> u32 {
-		Queue::MaxMessageLen::get()
-	}
-}
-
-/// [`QueueFootprintQuery`] over a message queue that reports footprints per [`InboundQueueId`],
-/// such as `TransformOrigin<MessageQueue, AggregateMessageOrigin, InboundQueueId, QueueToSpecMsg>`.
-/// With [`EnqueueToXcmQueue`], `QueryWeight` covers the queue book read and the proof of the
-/// existing tail page read by the first enqueue.
-pub struct QueueFootprintOf<Queue, QueryWeight = ()>(PhantomData<(Queue, QueryWeight)>);
-
-impl<
-		Queue: frame_support::traits::QueueFootprintQuery<InboundQueueId>,
-		QueryWeight: Get<Weight>,
-	> QueueFootprintQuery<InboundQueueId> for QueueFootprintOf<Queue, QueryWeight>
-{
-	fn ready_pages(id: &InboundQueueId) -> u32 {
-		Queue::footprint(*id).ready_pages
-	}
-
-	fn ready_pages_weight() -> Weight {
-		QueryWeight::get()
+		<Queue as EnqueueMessage<InboundQueueId>>::MaxMessageLen::get()
 	}
 }
 

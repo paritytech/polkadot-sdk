@@ -712,13 +712,10 @@ impl cumulus_pallet_spec_messaging::Config for Runtime {
 	// Stay below `MaxInFlight` to exercise partial consumption across bundles.
 	type MaxInboundMessagesPerItem = ConstU32<8>;
 	type MaxQueueFootprint = ConstU32<48>;
-	type QueueFootprint = cumulus_pallet_spec_messaging::QueueFootprintOf<
-		TransformOrigin<MessageQueue, AggregateMessageOrigin, InboundQueueId, QueueToSpecMsg>,
-		parachains_common::message_queue::SpecMsgChannelQueueWeight<Runtime>,
-	>;
 	type DataHandler = cumulus_pallet_spec_messaging::EnqueueToXcmQueue<
 		TransformOrigin<MessageQueue, AggregateMessageOrigin, InboundQueueId, QueueToSpecMsg>,
 		SpecMsgEnqueueWeight,
+		parachains_common::message_queue::SpecMsgChannelQueueWeight<Runtime>,
 	>;
 	type WeightInfo = cumulus_pallet_spec_messaging::weights::SubstrateWeight<Runtime>;
 	type ChannelManagementOrigin = EnsureRoot<AccountId>;
