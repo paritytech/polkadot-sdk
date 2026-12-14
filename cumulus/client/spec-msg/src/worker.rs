@@ -259,7 +259,6 @@ where
 			},
 		};
 		let streams = frontiers.len();
-		let watermarks = self.watermarks(hash);
 		let result = self.archive.write().seed(
 			hash,
 			*header.parent_hash(),
@@ -267,7 +266,6 @@ where
 			now(),
 			frontiers,
 			read_streams_root(header.digest()),
-			watermarks.as_ref(),
 		);
 		if let Err(e) = result {
 			log::warn!(target: LOG_TARGET, "Seeding the archive at {hash:?} failed: {e:?}");
@@ -429,8 +427,7 @@ pub async fn run_backfill<Block, C, S, T>(
 }
 
 /// Fetch one batch per seeded stream under the finalized root, working backwards from the
-/// serving floor. Channels need history down to the retained floor. Other streams need only
-/// their head. A failed batch waits for the next round.
+/// serving floor to the retained floor. A failed batch waits for the next round.
 pub(crate) async fn backfill<H, S, T>(
 	archive: &RwLock<Archive<H, S>>,
 	finalized: &H,
@@ -441,52 +438,36 @@ pub(crate) async fn backfill<H, S, T>(
 	S: ArchiveStore,
 	T: Transport + ?Sized,
 {
-	let (pending, metrics) = {
+	let (served, metrics) = {
 		let archive = archive.read();
-		(archive.backfill_pending(), archive.metrics())
+		(archive.served_at(finalized), archive.metrics())
 	};
-	for stream in pending {
-		let (under, count, range) = {
-			let archive = archive.read();
-			let Some((under, count)) = archive.served_at(finalized, &stream) else { continue };
-			let Some(range) = archive.backfill_range(&stream, count) else { continue };
-			(under, count, range)
-		};
-		let (target, floor) = (range.start, range.end);
-		let response = if target >= floor {
-			None
-		} else {
-			// Each batch must end at the stored peaks so it can be verified and committed alone.
-			let start = target.max(floor.saturating_sub(MAX_LEAVES_PER_RESPONSE));
-			let Some((frontier, payloads)) =
-				fetch_range(transport, us, stream, under, start, floor, &metrics).await
-			else {
-				log::debug!(target: LOG_TARGET, "No own peer served {stream:?} below {floor}");
-				continue;
-			};
-			Some((frontier, payloads))
-		};
-		let mut archive = archive.write();
-		if !archive.backfill_pending().contains(&stream) ||
-			archive.backfill_range(&stream, count) != Some(range)
-		{
+	let Some((under, streams)) = served else { return };
+	for stream in streams {
+		let range = archive.read().backfill_range(&stream);
+		if range.is_empty() {
 			continue;
 		}
-		let result = if let Some((frontier, payloads)) = response {
-			let result = archive.backfill(stream, target, &frontier, &payloads);
-			if result.is_ok() {
-				log::info!(
-					target: LOG_TARGET,
-					"Backfilled {stream:?} from {} up to {floor}",
-					frontier.leaf_count(),
-				);
-			}
-			result
-		} else {
-			archive.backfill_done(&stream)
+		let floor = range.end;
+		// Each batch must end at the stored peaks so it can be verified and committed alone.
+		let start = range.start.max(floor.saturating_sub(MAX_LEAVES_PER_RESPONSE));
+		let Some((frontier, payloads)) =
+			fetch_range(transport, us, stream, under, start, floor, &metrics).await
+		else {
+			log::debug!(target: LOG_TARGET, "No own peer served {stream:?} below {floor}");
+			continue;
 		};
-		if let Err(e) = result {
-			log::warn!(target: LOG_TARGET, "Backfilling {stream:?} failed: {e:?}");
+		let mut archive = archive.write();
+		if archive.backfill_range(&stream) != range {
+			continue;
+		}
+		match archive.backfill(stream, &frontier, &payloads) {
+			Ok(()) => log::info!(
+				target: LOG_TARGET,
+				"Backfilled {stream:?} from {} up to {floor}",
+				frontier.leaf_count(),
+			),
+			Err(e) => log::warn!(target: LOG_TARGET, "Backfilling {stream:?} failed: {e:?}"),
 		}
 	}
 	transport.next_round(us);
@@ -761,9 +742,8 @@ mod tests {
 		drop(tx);
 		futures::executor::block_on(worker.run(imports, finality));
 		let archive = archive.read();
-		assert_eq!(archive.served_at(&hash, &stream), Some((root, 2)));
-		assert_eq!(archive.backfill_range(&stream, 2), Some(0..2));
-		assert!(archive.backfill_pending().contains(&stream));
+		assert_eq!(archive.served_at(&hash), Some((root, vec![stream])));
+		assert_eq!(archive.backfill_range(&stream), 0..2);
 		assert!(matches!(
 			archive.serve_messages(&messages(stream, 0, old_root, 0), 0),
 			Err(FetchError::UnknownRoot)
@@ -791,20 +771,19 @@ mod tests {
 
 		client.acks.lock().insert(hash, [(lane, MessagePosition(1))].into());
 		assert!(worker.seed(hash));
-		assert_eq!(archive.read().backfill_range(&stream, 3), Some(0..3));
+		assert_eq!(archive.read().backfill_range(&stream), 0..3);
 		assert!(worker.finalize(hash));
-		assert_eq!(archive.read().backfill_range(&stream, 3), Some(1..3));
+		assert_eq!(archive.read().backfill_range(&stream), 1..3);
 
 		let mut next = Header::new_from_number(1);
 		next.parent_hash = hash;
 		let finalized = next.hash();
 		chain.insert(finalized, next, None, None, NewBlockState::Final, true).unwrap();
 		assert!(worker.finalize(finalized));
-		assert!(archive.read().backfill_pending().contains(&stream));
-		assert_eq!(archive.read().backfill_range(&stream, 3), Some(1..3));
+		assert_eq!(archive.read().backfill_range(&stream), 1..3);
 		client.acks.lock().insert(finalized, BTreeMap::new());
 		assert!(worker.finalize(finalized));
-		assert!(archive.read().backfill_pending().is_empty());
+		assert!(archive.read().backfill_range(&stream).is_empty());
 	}
 
 	#[test]

@@ -244,7 +244,7 @@ fn confirmed_seeded_history_does_not_require_backfill_for_pending_gauges() {
 	model.send(&[(a, old.clone())]);
 	let mut archive = TestArchive::open(Arc::new(MemoryStore::default())).with_metrics(metrics);
 	archive
-		.seed(10, 9, 10, 0, vec![(a, frontier_at(&old, old.len()))], None, None)
+		.seed(10, 9, 10, 0, vec![(a, frontier_at(&old, old.len()))], None)
 		.expect("valid peaks seed an empty archive; qed");
 	archive.retain_at(10, None, 0, 100).expect("finalized block is archived; qed");
 	for metric in ["messages_pending", "oldest_pending_timestamp_seconds"] {
@@ -256,7 +256,7 @@ fn confirmed_seeded_history_does_not_require_backfill_for_pending_gauges() {
 		.expect("finalized block is archived; qed");
 	delivery(&registry, 1, 0, 1);
 	// The finalized acknowledgement covers the entire seeded prefix.
-	assert_eq!(archive.backfill_range(&a, 3), Some(2..2));
+	assert_eq!(archive.backfill_range(&a), 2..2);
 	archive
 		.retain(11, Some(&BTreeMap::from([(a, 3)])), 0)
 		.expect("retention succeeds; qed");
@@ -274,7 +274,7 @@ fn backfilled_startup_backlog_updates_gauges_but_not_counters() {
 	model.send(&[(a, old.clone())]);
 	let mut archive = TestArchive::open(Arc::new(MemoryStore::default())).with_metrics(metrics);
 	archive
-		.seed(10, 9, 10, 0, vec![(a, frontier_at(&old, old.len()))], None, None)
+		.seed(10, 9, 10, 0, vec![(a, frontier_at(&old, old.len()))], None)
 		.expect("valid peaks seed an empty archive; qed");
 	archive.retain_at(10, None, 0, 100).expect("finalized block is archived; qed");
 	import(
@@ -295,7 +295,7 @@ fn backfilled_startup_backlog_updates_gauges_but_not_counters() {
 	}
 	assert_eq!(sample(&registry, "messages_pending", &[("recipient", "2002")]), Some(1.0));
 	archive
-		.backfill(a, 1, &frontier_at(&old, 1), &old[1..])
+		.backfill(a, &frontier_at(&old, 1), &old[1..])
 		.expect("backfill reproduces the seed's peaks; qed");
 	for now in [120, 130] {
 		archive
@@ -330,7 +330,7 @@ fn delivery_resumes_after_backfill_without_recounting_sends() -> Result<(), Arch
 	delivery(&registry, 1, 0, 1);
 
 	let frontiers = vec![(a, frontier_at(&leaves, 3)), (b, frontier_at(&[data(4)], 1))];
-	archive.seed(10, 9, 10, 0, frontiers, None, Some(&marks))?;
+	archive.seed(10, 9, 10, 0, frontiers, None)?;
 	archive.retain_at(10, Some(&marks), 0, 110)?;
 	assert_eq!(sample(&registry, "messages_pending", &[("recipient", "2002")]), Some(1.0));
 	assert_eq!(sample(&registry, "messages_sent_total", &[("recipient", "2001")]), Some(1.0));
@@ -338,7 +338,7 @@ fn delivery_resumes_after_backfill_without_recounting_sends() -> Result<(), Arch
 		assert_eq!(sample(&registry, metric, &[("recipient", "2001")]), None);
 	}
 
-	archive.backfill(a, 0, &MmrFrontier::new(), &leaves)?;
+	archive.backfill(a, &MmrFrontier::new(), &leaves)?;
 	for now in [120, 130] {
 		archive.retain_at(10, Some(&marks), 0, now)?;
 		delivery(&registry, 3, 0, 3);
