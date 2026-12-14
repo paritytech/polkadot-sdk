@@ -697,6 +697,166 @@ mod receive {
 			);
 		});
 	}
+
+	#[test]
+	fn a_set_head_response_becomes_an_event() {
+		new_test_ext().execute_with(|| {
+			let para_id = registered_para(ALICE);
+			let response = |outcome| {
+				MessageToPara::V1(MessageToParaV1::SetHeadResponse {
+					para_id,
+					message_id: 1,
+					outcome,
+				})
+			};
+
+			assert_ok!(Registrar::receive(RuntimeOrigin::root(), response(Ok(()))));
+			assert_ok!(Registrar::receive(
+				RuntimeOrigin::root(),
+				response(Err(FailureReason::HeadDataTooLarge))
+			));
+
+			assert_eq!(
+				registrar_events(),
+				vec![
+					Event::HeadUpdated { para_id, message_id: 1 },
+					Event::HeadUpdateFailed {
+						para_id,
+						message_id: 1,
+						reason: FailureReason::HeadDataTooLarge,
+					},
+				]
+			);
+		});
+	}
+}
+
+mod set_current_head {
+	use super::*;
+
+	#[test]
+	fn the_manager_asks_the_relay_chain() {
+		new_test_ext().execute_with(|| {
+			let para_id = registered_para(ALICE);
+			let info = Paras::<Test>::get(para_id).unwrap();
+			let deposit = held(ALICE);
+
+			assert_ok!(Registrar::set_current_head(
+				RuntimeOrigin::signed(ALICE),
+				para_id,
+				head(20)
+			));
+
+			// Registration took message id 0, so this is message 1. Nothing is recorded here.
+			assert_eq!(
+				take_sent(),
+				vec![MessageToRelay::V1(MessageToRelayV1::SetCurrentHead {
+					para_id,
+					message_id: 1,
+					head: head(20),
+				})]
+			);
+			assert_eq!(
+				registrar_events(),
+				vec![Event::HeadUpdateRequested { para_id, message_id: 1 }]
+			);
+			assert_eq!(crate::NextMessageId::<Test>::get(), 2);
+			assert_eq!(Paras::<Test>::get(para_id).unwrap(), info);
+			assert_eq!(held(ALICE), deposit);
+		});
+	}
+
+	#[test]
+	fn the_para_itself_and_root_may_ask_even_while_locked() {
+		new_test_ext().execute_with(|| {
+			// The lock only shuts out the manager.
+			let para_id = locked_para(ALICE);
+
+			// Another para cannot pose as this one.
+			assert_noop!(
+				Registrar::set_current_head(para_origin(para_id + 1), para_id, head(20)),
+				Error::<Test>::NotOwner
+			);
+
+			assert_ok!(Registrar::set_current_head(para_origin(para_id), para_id, head(20)));
+			assert_ok!(Registrar::set_current_head(RuntimeOrigin::root(), para_id, head(20)));
+
+			let request = |message_id| {
+				MessageToRelay::V1(MessageToRelayV1::SetCurrentHead {
+					para_id,
+					message_id,
+					head: head(20),
+				})
+			};
+			assert_eq!(take_sent(), vec![request(1), request(2)]);
+			assert_eq!(
+				registrar_events(),
+				vec![
+					Event::HeadUpdateRequested { para_id, message_id: 1 },
+					Event::HeadUpdateRequested { para_id, message_id: 2 },
+				]
+			);
+		});
+	}
+
+	#[test]
+	fn rejects_an_unknown_id_a_non_manager_an_unregistered_para_a_locked_one_and_a_large_head() {
+		new_test_ext().execute_with(|| {
+			assert_noop!(
+				Registrar::set_current_head(RuntimeOrigin::signed(ALICE), 4242, head(20)),
+				Error::<Test>::NotReserved
+			);
+
+			let reserved = reserve_for(ALICE);
+			assert_noop!(
+				Registrar::set_current_head(RuntimeOrigin::signed(BOB), reserved, head(20)),
+				Error::<Test>::NotOwner
+			);
+			assert_noop!(
+				Registrar::set_current_head(RuntimeOrigin::signed(ALICE), reserved, head(20)),
+				Error::<Test>::NotRegistered
+			);
+			// A registration in flight is not registered either.
+			request_registration(ALICE, reserved, 20, 300);
+			let _ = take_sent();
+			assert_noop!(
+				Registrar::set_current_head(RuntimeOrigin::signed(ALICE), reserved, head(20)),
+				Error::<Test>::NotRegistered
+			);
+
+			let locked = locked_para(ALICE);
+			assert_noop!(
+				Registrar::set_current_head(RuntimeOrigin::signed(ALICE), locked, head(20)),
+				Error::<Test>::ParaLocked
+			);
+
+			let para_id = registered_para(ALICE);
+			assert_noop!(
+				Registrar::set_current_head(
+					RuntimeOrigin::signed(ALICE),
+					para_id,
+					head(MAX_HEAD_SIZE as usize + 1)
+				),
+				Error::<Test>::HeadDataTooLarge
+			);
+
+			assert!(take_sent().is_empty());
+		});
+	}
+
+	#[test]
+	fn a_transport_failure_rolls_the_whole_call_back() {
+		new_test_ext().execute_with(|| {
+			let para_id = registered_para(ALICE);
+			SendFails::set(true);
+
+			assert_noop!(
+				Registrar::set_current_head(RuntimeOrigin::signed(ALICE), para_id, head(20)),
+				Error::<Test>::SendFailed
+			);
+			assert_eq!(crate::NextMessageId::<Test>::get(), 1);
+		});
+	}
 }
 
 mod cancel_registration {
@@ -1896,5 +2056,500 @@ mod try_state {
 
 			assert_eq!(Registrar::do_try_state(), Err("a system para holds a deposit".into()));
 		});
+	}
+}
+
+mod schedule_code_upgrade {
+	use super::*;
+
+	fn request(who: AccountId, para_id: u32, code_len: u32) -> Vec<u8> {
+		let blob = code(code_len as usize);
+		assert_ok!(Registrar::schedule_code_upgrade(
+			RuntimeOrigin::signed(who),
+			para_id,
+			hash_of(&blob),
+			code_len,
+		));
+		blob
+	}
+
+	#[test]
+	fn the_manager_asks_the_relay_chain_to_authorize_the_code() {
+		new_test_ext().execute_with(|| {
+			let para_id = registered_para(ALICE);
+			let blob = request(ALICE, para_id, 300);
+
+			// Register was message 0, so this is 1.
+			assert_eq!(
+				take_sent(),
+				vec![MessageToRelay::V1(MessageToRelayV1::AuthorizeCodeUpgrade {
+					para_id,
+					message_id: 1,
+					code_hash: hash_of(&blob),
+					code_len: 300,
+				})]
+			);
+			assert_eq!(
+				registrar_events(),
+				vec![Event::CodeUpgradeRequested {
+					para_id,
+					message_id: 1,
+					code_hash: hash_of(&blob),
+				}]
+			);
+			// Nothing is recorded and no deposit is taken beyond the registration's.
+			assert_eq!(held(ALICE), PARA_DEPOSIT + PER_BYTE * (20 + MAX_CODE_SIZE as Balance));
+		});
+	}
+
+	#[test]
+	fn the_para_itself_and_root_may_ask_too() {
+		new_test_ext().execute_with(|| {
+			let para_id = registered_para(ALICE);
+			let hash = hash_of(&code(300));
+
+			// Another para cannot pose as this one.
+			assert_noop!(
+				Registrar::schedule_code_upgrade(para_origin(para_id + 1), para_id, hash, 300),
+				Error::<Test>::NotOwner
+			);
+
+			assert_ok!(Registrar::schedule_code_upgrade(para_origin(para_id), para_id, hash, 300));
+			assert_ok!(Registrar::schedule_code_upgrade(RuntimeOrigin::root(), para_id, hash, 300));
+			assert_eq!(take_sent().len(), 2);
+		});
+	}
+
+	#[test]
+	fn a_lock_shuts_the_manager_out_but_not_root_or_the_para() {
+		new_test_ext().execute_with(|| {
+			let para_id = locked_para(ALICE);
+			let hash = hash_of(&code(300));
+
+			assert_noop!(
+				Registrar::schedule_code_upgrade(RuntimeOrigin::signed(ALICE), para_id, hash, 300),
+				Error::<Test>::ParaLocked
+			);
+
+			assert_ok!(Registrar::schedule_code_upgrade(para_origin(para_id), para_id, hash, 300));
+			assert_ok!(Registrar::schedule_code_upgrade(RuntimeOrigin::root(), para_id, hash, 300));
+		});
+	}
+
+	#[test]
+	fn rejects_an_unknown_id_a_non_manager_and_a_para_that_is_not_registered() {
+		new_test_ext().execute_with(|| {
+			let hash = hash_of(&code(300));
+
+			assert_noop!(
+				Registrar::schedule_code_upgrade(RuntimeOrigin::signed(ALICE), 4242, hash, 300),
+				Error::<Test>::NotReserved
+			);
+
+			let para_id = reserve_for(ALICE);
+			assert_noop!(
+				Registrar::schedule_code_upgrade(RuntimeOrigin::signed(BOB), para_id, hash, 300),
+				Error::<Test>::NotOwner
+			);
+			assert_noop!(
+				Registrar::schedule_code_upgrade(RuntimeOrigin::signed(ALICE), para_id, hash, 300),
+				Error::<Test>::NotRegistered
+			);
+
+			// A registration still in flight is not registered either.
+			request_registration(ALICE, para_id, 20, 300);
+			assert_noop!(
+				Registrar::schedule_code_upgrade(RuntimeOrigin::signed(ALICE), para_id, hash, 300),
+				Error::<Test>::NotRegistered
+			);
+		});
+	}
+
+	#[test]
+	fn the_code_size_bounds_are_checked_here_too() {
+		new_test_ext().execute_with(|| {
+			let para_id = registered_para(ALICE);
+			let hash = hash_of(&code(300));
+
+			assert_noop!(
+				Registrar::schedule_code_upgrade(
+					RuntimeOrigin::signed(ALICE),
+					para_id,
+					hash,
+					MIN_CODE_SIZE - 1
+				),
+				Error::<Test>::CodeTooSmall
+			);
+			assert_noop!(
+				Registrar::schedule_code_upgrade(
+					RuntimeOrigin::signed(ALICE),
+					para_id,
+					hash,
+					MAX_CODE_SIZE + 1
+				),
+				Error::<Test>::CodeTooLarge
+			);
+			assert!(take_sent().is_empty());
+		});
+	}
+
+	#[test]
+	fn a_transport_failure_rolls_the_whole_call_back() {
+		new_test_ext().execute_with(|| {
+			let para_id = registered_para(ALICE);
+			let next_message_id = crate::NextMessageId::<Test>::get();
+			SendFails::set(true);
+
+			assert_noop!(
+				Registrar::schedule_code_upgrade(
+					RuntimeOrigin::signed(ALICE),
+					para_id,
+					hash_of(&code(300)),
+					300
+				),
+				Error::<Test>::SendFailed
+			);
+
+			assert_eq!(crate::NextMessageId::<Test>::get(), next_message_id);
+			assert!(take_sent().is_empty());
+		});
+	}
+
+	#[test]
+	fn the_relay_chains_answers_are_surfaced_as_events() {
+		new_test_ext().execute_with(|| {
+			let para_id = registered_para(ALICE);
+			let _ = request(ALICE, para_id, 300);
+			let _ = registrar_events();
+
+			assert_ok!(Registrar::receive(
+				RuntimeOrigin::root(),
+				MessageToPara::V1(MessageToParaV1::CodeUpgradeResponse {
+					para_id,
+					message_id: 1,
+					outcome: Ok(101),
+				}),
+			));
+			assert_eq!(
+				registrar_events(),
+				vec![Event::CodeUpgradeAuthorized { para_id, message_id: 1, expire_at: 101 }]
+			);
+
+			assert_ok!(Registrar::receive(
+				RuntimeOrigin::root(),
+				MessageToPara::V1(MessageToParaV1::CodeUpgradeScheduled { para_id, message_id: 1 }),
+			));
+			assert_eq!(
+				registrar_events(),
+				vec![Event::CodeUpgradeScheduled { para_id, message_id: 1 }]
+			);
+		});
+	}
+
+	#[test]
+	fn a_refusal_is_surfaced_with_its_reason() {
+		new_test_ext().execute_with(|| {
+			let para_id = registered_para(ALICE);
+			let _ = request(ALICE, para_id, 300);
+			let _ = registrar_events();
+
+			assert_ok!(Registrar::receive(
+				RuntimeOrigin::root(),
+				MessageToPara::V1(MessageToParaV1::CodeUpgradeResponse {
+					para_id,
+					message_id: 1,
+					outcome: Err(FailureReason::CannotUpgradeCode),
+				}),
+			));
+
+			assert_eq!(
+				registrar_events(),
+				vec![Event::CodeUpgradeFailed {
+					para_id,
+					message_id: 1,
+					reason: FailureReason::CannotUpgradeCode,
+				}]
+			);
+			// Nothing was recorded, so nothing changed.
+			assert!(matches!(
+				Paras::<Test>::get(para_id).unwrap().state,
+				RegistrationState::Registered { .. }
+			));
+		});
+	}
+}
+
+mod relayed {
+	use super::*;
+	use crate::{Origin, RelayedRequestSummary, WeightInfo};
+	use frame_support::dispatch::GetDispatchInfo;
+	use registrar_primitives::ParaRequestV1;
+
+	fn relayed(para_id: u32, request: ParaRequestV1) -> MessageToPara {
+		MessageToPara::V1(MessageToParaV1::Relayed { para_id, request })
+	}
+
+	/// Deliver `request` from `para_id` the way the relay chain does.
+	fn relay(para_id: u32, request: ParaRequestV1) {
+		assert_ok!(Registrar::receive(RuntimeOrigin::root(), relayed(para_id, request)));
+	}
+
+	fn relayed_origin(para_id: u32) -> RuntimeOrigin {
+		Origin::RelayedPara(para_id).into()
+	}
+
+	#[test]
+	fn a_locked_para_unlocks_itself() {
+		build_and_execute(|| {
+			let para_id = locked_para(ALICE);
+
+			relay(para_id, ParaRequestV1::RemoveLock);
+
+			assert!(!Paras::<Test>::get(para_id).unwrap().is_locked());
+			assert_eq!(
+				registrar_events(),
+				vec![
+					Event::ParaUnlocked { para_id },
+					Event::RelayedRequest {
+						para_id,
+						request: RelayedRequestSummary::RemoveLock,
+						result: Ok(())
+					},
+				]
+			);
+		});
+	}
+
+	#[test]
+	fn a_para_locks_itself() {
+		build_and_execute(|| {
+			let para_id = registered_para(ALICE);
+
+			relay(para_id, ParaRequestV1::AddLock);
+
+			assert!(Paras::<Test>::get(para_id).unwrap().is_locked());
+			assert_eq!(
+				registrar_events(),
+				vec![
+					Event::ParaLocked { para_id },
+					Event::RelayedRequest {
+						para_id,
+						request: RelayedRequestSummary::AddLock,
+						result: Ok(())
+					}
+				]
+			);
+		});
+	}
+
+	#[test]
+	fn a_locked_para_still_sets_its_head_and_upgrades_its_code() {
+		build_and_execute(|| {
+			let para_id = locked_para(ALICE);
+			let code_hash = hash_of(&code(300));
+
+			relay(para_id, ParaRequestV1::SetCurrentHead { head: head(20) });
+			relay(para_id, ParaRequestV1::ScheduleCodeUpgrade { code_hash, code_len: 300 });
+
+			// Registration was message 0.
+			assert_eq!(
+				take_sent(),
+				vec![
+					MessageToRelay::V1(MessageToRelayV1::SetCurrentHead {
+						para_id,
+						message_id: 1,
+						head: head(20),
+					}),
+					MessageToRelay::V1(MessageToRelayV1::AuthorizeCodeUpgrade {
+						para_id,
+						message_id: 2,
+						code_hash,
+						code_len: 300,
+					}),
+				]
+			);
+			assert_eq!(
+				registrar_events(),
+				vec![
+					Event::HeadUpdateRequested { para_id, message_id: 1 },
+					Event::RelayedRequest {
+						para_id,
+						request: RelayedRequestSummary::SetCurrentHead {
+							head_hash: hash_of(&head(20))
+						},
+						result: Ok(())
+					},
+					Event::CodeUpgradeRequested { para_id, message_id: 2, code_hash },
+					Event::RelayedRequest {
+						para_id,
+						request: RelayedRequestSummary::ScheduleCodeUpgrade {
+							code_hash,
+							code_len: 300
+						},
+						result: Ok(())
+					},
+				]
+			);
+		});
+	}
+
+	#[test]
+	fn a_locked_para_deregisters_itself_and_the_manager_gets_the_deposits() {
+		build_and_execute(|| {
+			let para_id = locked_para(ALICE);
+
+			relay(para_id, ParaRequestV1::Deregister);
+
+			assert_eq!(take_sent(), vec![deregister_request(para_id, 1)]);
+			assert!(matches!(
+				Paras::<Test>::get(para_id).unwrap().state,
+				RegistrationState::Deregistering { .. }
+			));
+
+			assert_ok!(Registrar::receive(
+				RuntimeOrigin::root(),
+				deregister_answer(para_id, 1, Ok(()))
+			));
+			assert!(Paras::<Test>::get(para_id).is_none());
+			assert_eq!(held(ALICE), 0);
+		});
+	}
+
+	#[test]
+	fn a_failed_request_is_reported_and_rolled_back() {
+		build_and_execute(|| {
+			let para_id = registered_para(ALICE);
+			let info = Paras::<Test>::get(para_id).unwrap();
+
+			// Not locked, so there is nothing to lift.
+			relay(para_id, ParaRequestV1::RemoveLock);
+			// Never reserved here.
+			relay(4242, ParaRequestV1::AddLock);
+			// The deregistration gets as far as the transport, and all of it unwinds.
+			SendFails::set(true);
+			relay(para_id, ParaRequestV1::Deregister);
+
+			assert_eq!(Paras::<Test>::get(para_id).unwrap(), info);
+			assert_eq!(crate::NextMessageId::<Test>::get(), 1);
+			assert!(take_sent().is_empty());
+			assert_eq!(
+				registrar_events(),
+				vec![
+					Event::RelayedRequest {
+						para_id,
+						request: RelayedRequestSummary::RemoveLock,
+						result: Err(Error::<Test>::NotLocked.into())
+					},
+					Event::RelayedRequest {
+						para_id: 4242,
+						request: RelayedRequestSummary::AddLock,
+						result: Err(Error::<Test>::NotReserved.into())
+					},
+					Event::RelayedRequest {
+						para_id,
+						request: RelayedRequestSummary::Deregister,
+						result: Err(Error::<Test>::SendFailed.into())
+					},
+				]
+			);
+		});
+	}
+
+	#[test]
+	fn a_relayed_para_acts_only_for_itself() {
+		build_and_execute(|| {
+			let para_id = locked_para(ALICE);
+
+			assert_noop!(
+				Registrar::remove_lock(relayed_origin(para_id + 1), para_id),
+				Error::<Test>::NotOwner
+			);
+			assert_noop!(
+				Registrar::set_current_head(relayed_origin(para_id + 1), para_id, head(20)),
+				Error::<Test>::NotOwner
+			);
+		});
+	}
+
+	#[test]
+	fn the_relayed_origin_opens_nothing_else() {
+		build_and_execute(|| {
+			let para_id = reserve_for(ALICE);
+			let origin = relayed_origin(para_id);
+			let hash = hash_of(&code(300));
+
+			assert_noop!(Registrar::reserve(origin.clone()), DispatchError::BadOrigin);
+			assert_noop!(
+				Registrar::register(origin.clone(), para_id, head(20), 300, hash),
+				DispatchError::BadOrigin
+			);
+			assert_noop!(
+				Registrar::cancel_registration(origin.clone(), para_id),
+				DispatchError::BadOrigin
+			);
+			assert_noop!(
+				Registrar::force_register(
+					origin.clone(),
+					SYSTEM_PARA_ID,
+					ALICE,
+					head(20),
+					300,
+					hash,
+					true
+				),
+				DispatchError::BadOrigin
+			);
+			assert_noop!(
+				Registrar::receive(origin, relayed(para_id, ParaRequestV1::AddLock)),
+				DispatchError::BadOrigin
+			);
+		});
+	}
+
+	#[test]
+	fn only_the_relay_chain_may_relay() {
+		build_and_execute(|| {
+			let para_id = locked_para(ALICE);
+			let message = relayed(para_id, ParaRequestV1::RemoveLock);
+
+			assert_noop!(
+				Registrar::receive(RuntimeOrigin::signed(ALICE), message.clone()),
+				DispatchError::BadOrigin
+			);
+			assert_noop!(
+				Registrar::receive(para_origin(para_id), message),
+				DispatchError::BadOrigin
+			);
+			assert!(Paras::<Test>::get(para_id).unwrap().is_locked());
+		});
+	}
+
+	#[test]
+	fn weighs_the_call_it_runs() {
+		let weight = |request| {
+			crate::Call::<Test>::receive { message: relayed(FIRST_PARA_ID, request) }
+				.get_dispatch_info()
+				.call_weight
+		};
+
+		assert_eq!(weight(ParaRequestV1::AddLock), <() as WeightInfo>::add_lock());
+		assert_eq!(weight(ParaRequestV1::RemoveLock), <() as WeightInfo>::remove_lock());
+		assert_eq!(
+			weight(ParaRequestV1::Deregister),
+			<() as WeightInfo>::deregister_reserved()
+				.max(<() as WeightInfo>::deregister_registered())
+				.max(<() as WeightInfo>::deregister_retry())
+		);
+		assert_eq!(
+			weight(ParaRequestV1::ScheduleCodeUpgrade {
+				code_hash: hash_of(&code(9)),
+				code_len: 9
+			}),
+			<() as WeightInfo>::schedule_code_upgrade()
+		);
+		assert_eq!(
+			weight(ParaRequestV1::SetCurrentHead { head: head(64) }),
+			<() as WeightInfo>::set_current_head(64)
+		);
 	}
 }

@@ -34,7 +34,10 @@ mod bag_thresholds;
 pub mod governance;
 #[cfg(not(feature = "runtime-benchmarks"))]
 mod migrations;
+mod pgas_migration;
 pub mod staking;
+
+pub use pgas_migration::CreatePGASAsset;
 
 use governance::{pallet_custom_origins, GeneralAdmin, StakingAdmin};
 
@@ -176,7 +179,7 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
 	spec_name: alloc::borrow::Cow::Borrowed("westmint"),
 	impl_name: alloc::borrow::Cow::Borrowed("westmint"),
 	authoring_version: 1,
-	spec_version: 1_025_004,
+	spec_version: 1_026_002,
 	impl_version: 0,
 	apis: RUNTIME_API_VERSIONS,
 	transaction_version: 16,
@@ -831,8 +834,10 @@ pub enum ProxyType {
 	/// kicking, and managing session keys. Cannot bond/unbond funds, change reward
 	/// destinations, or nominate.
 	///
-	/// Contains `Staking` (validate, chill, kick), `StakingRcClient` (set_keys, purge_keys),
-	/// and `Utility` batching calls (batch, batch_all, force_batch).
+	/// Contains `Staking` (validate, chill, kick), `StakingRcClient` (set_keys, purge_keys) for
+	/// the relay chain session keys, `Session` (set_keys, purge_keys) for the session keys of
+	/// this chain, with which a validator collates here, and `Utility` batching calls (batch,
+	/// batch_all, force_batch).
 	StakingOperator,
 }
 impl Default for ProxyType {
@@ -1010,7 +1015,9 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 						pallet_staking_async_rc_client::Call::set_keys { .. }
 					) | RuntimeCall::StakingRcClient(
 					pallet_staking_async_rc_client::Call::purge_keys { .. }
-				) | RuntimeCall::Utility(pallet_utility::Call::batch { .. }) |
+				) | RuntimeCall::Session(pallet_session::Call::set_keys { .. }) |
+					RuntimeCall::Session(pallet_session::Call::purge_keys { .. }) |
+					RuntimeCall::Utility(pallet_utility::Call::batch { .. }) |
 					RuntimeCall::Utility(pallet_utility::Call::batch_all { .. }) |
 					RuntimeCall::Utility(pallet_utility::Call::force_batch { .. })
 			),
@@ -1077,6 +1084,7 @@ impl cumulus_pallet_parachain_system::Config for Runtime {
 	type ConsensusHook = ConsensusHook;
 	type RelayParentOffset = ConstU32<RELAY_PARENT_OFFSET>;
 	type SchedulingSignatureVerifier = ();
+	type ConsumptionRecordSource = ();
 }
 
 type ConsensusHook = cumulus_pallet_aura_ext::FixedVelocityConsensusHook<
@@ -1199,6 +1207,12 @@ parameter_types! {
 
 pub type CollatorSelectionUpdateOrigin = EnsureRoot<AccountId>;
 
+parameter_types! {
+	/// The blocks the chain authors in one Aura slot.
+	pub const BlocksPerAuraSlot: u32 =
+		(SLOT_DURATION / RELAY_CHAIN_SLOT_DURATION_MILLIS as u64) as u32 * BLOCK_PROCESSING_VELOCITY;
+}
+
 impl pallet_collator_selection::Config for Runtime {
 	type RuntimeEvent = RuntimeEvent;
 	type Currency = Balances;
@@ -1207,8 +1221,12 @@ impl pallet_collator_selection::Config for Runtime {
 	type MaxCandidates = ConstU32<100>;
 	type MinEligibleCollators = ConstU32<4>;
 	type MaxInvulnerables = ConstU32<20>;
-	// should be a multiple of session or things will get inconsistent
-	type KickThreshold = Period;
+	type KickThreshold = parachains_common::impls::KickThreshold<
+		Runtime,
+		<Runtime as pallet_validator_collators::Config>::MaxValidators,
+		BlocksPerAuraSlot,
+		Period,
+	>;
 	type ValidatorId = <Self as frame_system::Config>::AccountId;
 	type ValidatorIdOf = pallet_collator_selection::IdentityCollator;
 	type ValidatorRegistration = Session;
@@ -1223,10 +1241,14 @@ parameter_types! {
 			+ <<Runtime as pallet_collator_selection::Config>::MaxInvulnerables as frame_support::traits::Get<u32>>::get()
 			+ <<Runtime as pallet_collator_selection::Config>::MaxCandidates as frame_support::traits::Get<u32>>::get()
 			+ 30;
+	// Validators contribute no collators until governance raises the cap.
+	pub const DefaultMaxCollators: pallet_validator_collators::CollatorDraw =
+		pallet_validator_collators::CollatorDraw::None;
 }
 
 impl pallet_validator_collators::Config for Runtime {
-	// The set is written only by the staking era-start hook.
+	// The set is written only by the staking era-start hook, since there is no cross-chain call
+	// here, unlike a remote chain.
 	type SetOrigin = frame_system::EnsureNever<AccountId>;
 	type UpdateOrigin = CollatorSelectionUpdateOrigin;
 	type ValidatorRegistration = Session;
@@ -1234,6 +1256,7 @@ impl pallet_validator_collators::Config for Runtime {
 	type MaxEntriesPerReport = MaxEntriesPerReport;
 	type PeriodicSession = pallet_session::PeriodicSessions<Period, Offset>;
 	type BlockReporter = staking::CreditBlocksLocally;
+	type DefaultMaxCollators = DefaultMaxCollators;
 	type DefaultReportPeriod = ConstU32<{ 10 * MINUTES * BLOCK_PROCESSING_VELOCITY }>;
 	type UnixTime = Timestamp;
 	type DefaultExpectedEraDuration =
@@ -1245,7 +1268,7 @@ impl pallet_validator_collators::Config for Runtime {
 
 impl pallet_validator_set_announcer::Config for Runtime {
 	type Sender = staking::ValidatorSetToSystemChains;
-	type Destinations = staking::ValidatorSetDestinations;
+	type Destinations = ValidatorCollatorChains;
 	type WeightInfo = weights::pallet_validator_set_announcer::WeightInfo<Runtime>;
 }
 
@@ -1256,13 +1279,15 @@ parameter_types! {
 		(RELAY_CHAIN_SLOT_DURATION_MILLIS / BLOCK_PROCESSING_VELOCITY) as u64) as u32;
 	/// The sibling system chains that run `pallet-validator-collators` and report their authored
 	/// blocks here.
-	pub ReportingSiblings: Vec<ParaId> =
-		vec![testnet_parachains_constants::westend::locations::PeopleParaId::get()];
+	pub ValidatorCollatorChains: Vec<ParaId> = vec![
+		testnet_parachains_constants::westend::locations::PeopleParaId::get(),
+		testnet_parachains_constants::westend::locations::BulletinParaId::get(),
+	];
 }
 
 impl pallet_staking_async_points_converter::Config for Runtime {
 	type Source = ParaId;
-	type ReportOrigin = staking::EnsureReportingSiblings<ReportingSiblings>;
+	type ReportOrigin = staking::EnsureReportingSiblings<ValidatorCollatorChains>;
 	type PointsOrigin = CollatorSelectionUpdateOrigin;
 	type RewardPoints = Staking;
 	// A relay chain block earns a fixed number of points. The cap leaves governance room above the
@@ -1293,6 +1318,12 @@ impl pallet_asset_conversion_tx_payment::Config for Runtime {
 parameter_types! {
 	/// Asset id of the PGAS gas-allowance asset, registered on AH as a trusted asset.
 	pub const PGASAssetId: AssetIdForTrustBackedAssets = 80_716_583;
+	/// Owner, issuer, admin and freezer of the PGAS asset.
+	pub PGASAssetOwner: AccountId = PalletId(*b"py/pgasa").into_account_truncating();
+	/// Whether the PGAS asset gives a holder a provider reference.
+	pub const PGASAssetIsSufficient: bool = true;
+	/// Minimum balance of the PGAS asset. Every account with a PGAS-backed deposit holds it frozen.
+	pub const PGASAssetMinBalance: Balance = 1;
 	/// Fraction of a PGAS-backed storage deposit refunded when the deposit is released.
 	/// The rest is burned, so contracts cannot mint free PGAS via storage churn.
 	pub const PGasRefundPercent: Perbill = Perbill::from_percent(10);
@@ -1567,6 +1598,11 @@ impl pallet_migrations::Config for Runtime {
 			weights::pallet_assets_precompiles::WeightInfo<Runtime>,
 		>,
 		pallet_revive::migrations::v3::Migration<Runtime>,
+		pallet_revive::migrations::v4::Migration<Runtime>,
+		pallet_revive::migrations::v5::Migration<Runtime>,
+		pallet_revive::migrations::v6::Migration<Runtime>,
+		// Fails unless `pallet_revive` is at its in-code storage version, so it follows v6.
+		pallet_revive::migrations::native_to_pgas::Migration<Runtime>,
 	);
 	// Benchmarks need mocked migrations to guarantee that they succeed.
 	#[cfg(feature = "runtime-benchmarks")]
@@ -1946,6 +1982,8 @@ pub type Migrations = (
 		Runtime,
 		TrappedBalanceMember,
 	>,
+	// unreleased
+	pallet_xcm::migration::v2::MigrateToV2<Runtime>,
 	// permanent
 	pallet_xcm::migration::MigrateToLatestXcmVersion<Runtime>,
 	cumulus_pallet_aura_ext::migration::MigrateV0ToV1<Runtime>,
@@ -1970,6 +2008,15 @@ pub type Migrations = (
 		AdMigrationVersion,
 		ad_migration::KeysTranslator,
 	>,
+	// unreleased
+	// Stores the registration base deposit of every signed election submission.
+	pallet_election_provider_multi_block::signed::migrations::v1::MigrateV0ToV1<Runtime>,
+	// Moves `MaxCollators` to `CollatorDraw` and draws the collators again under the default cap.
+	pallet_validator_collators::migrations::v1::MigrateV0ToV1<Runtime>,
+	// unreleased
+	// Creates the PGAS asset if it does not exist, before `pallet_revive`'s multi-block migration
+	// `native_to_pgas` converts deposits into it.
+	CreatePGASAsset,
 );
 
 /// Executive: handles dispatch to the various modules.
@@ -2087,6 +2134,7 @@ mod benches {
 		[pallet_proxy, Proxy]
 		[pallet_psm, Psm]
 		[pallet_recovery, Recovery]
+		[pallet_referenda, Referenda]
 		[pallet_session, SessionBench::<Runtime>]
 		[pallet_staking_async, Staking]
 		[pallet_staking_async_rc_client, StakingRcClientBench::<Runtime>]
@@ -2877,6 +2925,13 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(
 				fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
 					Some(RuntimeCall::Utility(pallet_utility::Call::batch { calls }))
 				}
+
+				fn wrap_call(call: RuntimeCall) -> Option<RuntimeCall> {
+					Some(RuntimeCall::Multisig(pallet_multisig::Call::as_multi_threshold_1 {
+						other_signatories: Vec::new(),
+						call: alloc::boxed::Box::new(call),
+					}))
+				}
 			}
 
 			use pallet_xcm_bridge_hub_router::benchmarking::{
@@ -2916,6 +2971,66 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(
 
 			use pallet_xcm_benchmarks::asset_instance_from;
 
+			/// A foreign asset the `SwapFirstAssetTrader` accepts as fee, so the worst case for
+			/// `BuyExecution`, `PayFees` and `RefundSurplus` is the pool swap rather than the
+			/// native trader.
+			fn benchmark_fee_asset_location() -> Location {
+				Location::new(1, [Parachain(2001)])
+			}
+
+			/// Creates the fee asset, funds an account with it and opens its pool against the
+			/// native asset, so fee swaps and asset exchanges have liquidity to run against.
+			/// Funds the staking pot as well, so the trader settles its fee the way it does on a
+			/// live chain instead of creating the pot or burning a fee below the existential
+			/// deposit.
+			fn set_up_benchmark_fee_asset_pool() {
+				let native_asset_location = WestendLocation::get();
+				let asset_location = benchmark_fee_asset_location();
+				let (account, _) = pallet_xcm_benchmarks::account_and_location::<Runtime>(1);
+				let origin = RuntimeOrigin::signed(account.clone());
+
+				assert_ok!(<Balances as fungible::Mutate<_>>::mint_into(
+					&account,
+					ExistentialDeposit::get() + (1_000 * UNITS)
+				));
+				assert_ok!(<Balances as fungible::Mutate<_>>::mint_into(
+					&StakingPot::get(),
+					ExistentialDeposit::get()
+				));
+
+				assert_ok!(ForeignAssets::force_create(
+					RuntimeOrigin::root(),
+					asset_location.clone().into(),
+					account.clone().into(),
+					true,
+					1,
+				));
+
+				assert_ok!(ForeignAssets::mint(
+					origin.clone(),
+					asset_location.clone().into(),
+					account.clone().into(),
+					3_000 * UNITS,
+				));
+
+				assert_ok!(AssetConversion::create_pool(
+					origin.clone(),
+					native_asset_location.clone().into(),
+					asset_location.clone().into(),
+				));
+
+				assert_ok!(AssetConversion::add_liquidity(
+					origin,
+					native_asset_location.into(),
+					asset_location.into(),
+					1_000 * UNITS,
+					2_000 * UNITS,
+					1,
+					1,
+					account.into(),
+				));
+			}
+
 			impl pallet_xcm_benchmarks::Config for Runtime {
 				type XcmConfig = xcm_config::XcmConfig;
 				type AccountIdConverter = xcm_config::LocationToAccountId;
@@ -2933,7 +3048,7 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(
 					use pallet_xcm_benchmarks::MockCredit;
 					// A mix of fungible, non-fungible, and concrete assets.
 					let holding_non_fungibles = MaxAssetsIntoHolding::get() / 2 - depositable_count;
-					let holding_fungibles = holding_non_fungibles - 2; // -2 for two `iter::once` below
+					let holding_fungibles = holding_non_fungibles - 3; // -3 for the named assets below
 					let fungibles_amount: u128 = 100;
 
 					let mut holding = xcm_executor::AssetsInHolding::new();
@@ -2946,13 +3061,18 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(
 						);
 					}
 
-					// Add two more fungible assets
+					// Add the named fungible assets: `Here`, the native asset, and the foreign asset
+					// `worst_case_for_trader` pays fees in.
 					holding.fungible.insert(
 						AssetId(Here.into()),
 						alloc::boxed::Box::new(MockCredit(u128::MAX)),
 					);
 					holding.fungible.insert(
 						AssetId(WestendLocation::get()),
+						alloc::boxed::Box::new(MockCredit(1_000_000 * UNITS)),
+					);
+					holding.fungible.insert(
+						AssetId(benchmark_fee_asset_location()),
 						alloc::boxed::Box::new(MockCredit(1_000_000 * UNITS)),
 					);
 
@@ -3043,50 +3163,10 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(
 				}
 
 				fn worst_case_asset_exchange() -> Result<(XcmAssets, XcmAssets), BenchmarkError> {
-					let native_asset_location = WestendLocation::get();
-					let native_asset_id = AssetId(native_asset_location.clone());
-					let (account, _) = pallet_xcm_benchmarks::account_and_location::<Runtime>(1);
-					let origin = RuntimeOrigin::signed(account.clone());
-					let asset_location = Location::new(1, [Parachain(2001)]);
-					let asset_id = AssetId(asset_location.clone());
+					set_up_benchmark_fee_asset_pool();
 
-					assert_ok!(<Balances as fungible::Mutate<_>>::mint_into(
-						&account,
-						ExistentialDeposit::get() + (1_000 * UNITS)
-					));
-
-					assert_ok!(ForeignAssets::force_create(
-						RuntimeOrigin::root(),
-						asset_location.clone().into(),
-						account.clone().into(),
-						true,
-						1,
-					));
-
-					assert_ok!(ForeignAssets::mint(
-						origin.clone(),
-						asset_location.clone().into(),
-						account.clone().into(),
-						3_000 * UNITS,
-					));
-
-					assert_ok!(AssetConversion::create_pool(
-						origin.clone(),
-						native_asset_location.clone().into(),
-						asset_location.clone().into(),
-					));
-
-					assert_ok!(AssetConversion::add_liquidity(
-						origin,
-						native_asset_location.into(),
-						asset_location.into(),
-						1_000 * UNITS,
-						2_000 * UNITS,
-						1,
-						1,
-						account.into(),
-					));
-
+					let native_asset_id = AssetId(WestendLocation::get());
+					let asset_id = AssetId(benchmark_fee_asset_location());
 					let give_assets: XcmAssets = (native_asset_id, 500 * UNITS).into();
 					let receive_assets: XcmAssets = (asset_id, 660 * UNITS).into();
 
@@ -3117,8 +3197,11 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(
 				}
 
 				fn worst_case_for_trader() -> Result<(Asset, WeightLimit), BenchmarkError> {
+					// Paying in a foreign asset falls through `UsingComponents` to the
+					// `SwapFirstAssetTrader`, whose pool swap is the expensive path.
+					set_up_benchmark_fee_asset_pool();
 					Ok((Asset {
-						id: AssetId(WestendLocation::get()),
+						id: AssetId(benchmark_fee_asset_location()),
 						fun: Fungible(1_000 * UNITS),
 					}, WeightLimit::Limited(Weight::from_parts(5000, 5000))))
 				}

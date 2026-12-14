@@ -16,7 +16,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-//! Per-statement decisions of the v2 DHT topology: forwarding targets of a topic and the local
+//! Per-statement decisions of the DHT topology: forwarding targets of a topic and the local
 //! node's retention affinity, on a topology the size of a live network.
 
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
@@ -88,6 +88,76 @@ fn routing_targets(c: &mut Criterion) {
 	group.finish();
 }
 
+fn is_routing_target(c: &mut Criterion) {
+	let mut group = c.benchmark_group("is_routing_target");
+	group.throughput(Throughput::Elements(TOPICS as u64));
+	for connected in CONNECTED_PEERS {
+		let mut rng = StdRng::seed_from_u64(connected as u64);
+		let topology = topology(&mut rng, ROUTING_KNOWN_PEERS, connected);
+		let peer = topology.connected_peers().next().expect("fixture connects peers");
+		let mut replica = Vec::new();
+		let mut non_replica = Vec::new();
+		while replica.len() < TOPICS || non_replica.len() < TOPICS {
+			let topic = Topic(rng.gen());
+			let topics =
+				if topology.is_replica_for(topic) { &mut replica } else { &mut non_replica };
+			if topics.len() < TOPICS {
+				topics.push(topic);
+			}
+		}
+
+		for (name, topics) in [("replica", replica), ("non_replica", non_replica)] {
+			let expected: Vec<bool> = topics
+				.iter()
+				.map(|topic| topology.routing_targets(*topic).contains(&peer))
+				.collect();
+			group.bench_with_input(BenchmarkId::new(name, connected), &topology, |b, topology| {
+				b.iter(|| {
+					for (topic, expected) in topics.iter().zip(&expected) {
+						assert_eq!(topology.is_routing_target(*topic, &peer), *expected);
+					}
+				})
+			});
+		}
+	}
+	group.finish();
+}
+
+fn sync_walk(c: &mut Criterion) {
+	const NODES: usize = 80;
+	const SYNC_PEERS: usize = 8;
+	const SYNC_TOPICS: usize = 4096;
+
+	let mut group = c.benchmark_group("sync_walk");
+	group.throughput(Throughput::Elements((SYNC_PEERS * SYNC_TOPICS) as u64));
+	let mut rng = StdRng::seed_from_u64(NODES as u64);
+	let topology = topology(&mut rng, NODES - 1, NODES - 1);
+	let peers: Vec<PeerId> = topology.connected_peers().take(SYNC_PEERS).collect();
+	let topics: Vec<Topic> = (0..SYNC_TOPICS).map(|_| Topic(rng.gen())).collect();
+	let count = |is_target: &dyn Fn(&Topic, &PeerId) -> bool| {
+		peers
+			.iter()
+			.map(|peer| topics.iter().filter(|topic| is_target(topic, peer)).count())
+			.sum::<usize>()
+	};
+	let expected = count(&|topic, peer| topology.routing_targets(*topic).contains(peer));
+	assert!(expected > 0, "fixture must yield some targets");
+
+	group.bench_function("full_list", |b| {
+		b.iter(|| {
+			let targets = count(&|topic, peer| topology.routing_targets(*topic).contains(peer));
+			assert_eq!(targets, expected);
+		})
+	});
+	group.bench_function("one_peer", |b| {
+		b.iter(|| {
+			let targets = count(&|topic, peer| topology.is_routing_target(*topic, peer));
+			assert_eq!(targets, expected);
+		})
+	});
+	group.finish();
+}
+
 fn is_affine(c: &mut Criterion) {
 	let mut group = c.benchmark_group("is_affine");
 	group.throughput(Throughput::Elements(TOPICS as u64));
@@ -115,5 +185,5 @@ fn is_affine(c: &mut Criterion) {
 	group.finish();
 }
 
-criterion_group!(benches, routing_targets, is_affine);
+criterion_group!(benches, routing_targets, is_routing_target, sync_walk, is_affine);
 criterion_main!(benches);
