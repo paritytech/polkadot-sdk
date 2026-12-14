@@ -645,9 +645,9 @@ mod mixed_division_operands {
 /// modulo `0xff..fe` of the same length, and every square of a tiny value is cheap.
 ///
 /// An odd modulus is `mod_len` bytes of `0xff`. An even modulus is `0x00`, `0x01`, then `0xff`
-/// bytes, then `0xfe`. Its value is one byte shorter than declared, with the same number of limbs,
-/// so its top limb has leading zeros. Every reduction then normalizes the divisor first, an
-/// allocation and a shift that a top limb without leading zeros skips.
+/// bytes, then `0xfe`. Its value is one byte shorter than declared, with the same number of
+/// `num_bigint` digits, so its top digit has leading zeros. Every reduction then normalizes the
+/// divisor first, an allocation and a shift that a top digit without leading zeros skips.
 fn modexp_input(exp_bits: u32, mod_len: u32, even: bool) -> Vec<u8> {
 	let mut base = [0u8; 1024];
 	Pcg64::seed_from_u64(0).fill(&mut base[..]);

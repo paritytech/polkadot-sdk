@@ -44,9 +44,9 @@ use sp_runtime::{DispatchError, SaturatedConversion};
 /// Each length is bound to 1024 bytes; a longer one is rejected before anything is charged. The
 /// call is then charged [`RuntimeCosts::Modexp`] before any arithmetic runs. Its inputs are the
 /// bit length of the exponent value, the declared modulus length and the parity of the modulus,
-/// all derived from the input bytes. The charge counts exponent and modulus lengths in
-/// `num_bigint` digits of the build target, each `NUM_BIGINT_DIGIT_BITS` bits wide, because the
-/// arithmetic works on whole digits. The weight covers every base length.
+/// all derived from the input bytes. The charge counts the odd-modulus exponent and the modulus
+/// length in `num_bigint` digits of the build target, each `NUM_BIGINT_DIGIT_BITS` bits wide,
+/// because the arithmetic works on whole digits. The weight covers every base length.
 pub struct Modexp<T>(PhantomData<T>);
 
 impl<T: Config> PrimitivePrecompile for Modexp<T> {

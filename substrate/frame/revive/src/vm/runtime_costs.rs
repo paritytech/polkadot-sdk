@@ -36,7 +36,8 @@ pub const BENCH_MIN_EVM_INIT_CODE_LEN: u32 = 1;
 /// `num_bigint` stores numbers in `u64` digits on targets with 64-bit pointers and in `u32` digits
 /// otherwise; this constant follows the same selection. The modexp arithmetic works on whole
 /// digits, and its odd-modulus path does constant work per exponent digit, so
-/// [`RuntimeCosts::Modexp`] counts exponent and modulus lengths in these digits.
+/// [`RuntimeCosts::Modexp`] counts the odd-modulus exponent and the modulus length in these
+/// digits.
 pub const NUM_BIGINT_DIGIT_BITS: u32 = if cfg!(target_pointer_width = "64") { 64 } else { 32 };
 
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
@@ -205,11 +206,11 @@ pub enum RuntimeCosts {
 	/// weight covers every base length.
 	///
 	/// An odd modulus is charged per exponent digit of `num_bigint` on the build target, 32 bits
-	/// on Wasm and 64 bits on targets with 64-bit pointers, an even one per exponent bit. The
-	/// benchmark component counts the digits or bits beyond the first, and a zero exponent is
-	/// charged as one digit or one bit. The benchmarks cover exponents up to 32 digits (odd) or
-	/// 1024 bits (even); a longer exponent extends the same line, because both modpow paths do
-	/// constant work per digit or bit.
+	/// on 32-bit targets such as wasm32 and 64 bits on targets with 64-bit pointers, an even one
+	/// per exponent bit. The benchmark component counts the digits or bits beyond the first, and
+	/// a zero exponent is charged as one digit or one bit. The benchmarks cover exponents up to 32
+	/// digits (odd) or 1024 bits (even); a longer exponent extends the same line, because both
+	/// modpow paths do constant work per digit or bit.
 	///
 	/// The benchmarks run at moduli of 32, 128, 256, 512 and 1024 bytes. A modulus of at most 32
 	/// bytes pays the 32-byte benchmark. A longer one is rounded up to whole digits and

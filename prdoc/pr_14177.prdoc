@@ -26,9 +26,10 @@ doc:
     length and the parity of the modulus value:
 
     - An odd modulus uses the `modexp_odd_*` benchmarks and is charged per exponent digit of
-      `num-bigint` on the runtime's build target: 32 bits on Wasm, 64 bits on targets with
-      64-bit pointers. An even modulus uses the `modexp_even_*` benchmarks and is charged per
-      exponent bit. A zero exponent is charged as one digit or one bit.
+      `num-bigint` on the runtime's build target: 32 bits on 32-bit targets such as wasm32,
+      64 bits on targets with 64-bit pointers. An even modulus uses the `modexp_even_*`
+      benchmarks and is charged per exponent bit. A zero exponent is charged as one digit or one
+      bit.
     - A modulus of at most 32 bytes, including an empty one, pays the 32-byte benchmark.
     - A longer modulus is rounded up to whole digits and interpolated linearly in digits
       between the two neighbouring benchmarked lengths.
