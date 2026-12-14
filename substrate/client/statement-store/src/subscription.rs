@@ -76,12 +76,12 @@ pub enum AddFilterError {
 pub trait StatementStoreSubscriptionApi: Send + Sync {
 	/// Subscribe to statements matching the topic filter.
 	///
-	/// Returns existing matching statements, a sender channel to send matched statements and a
-	/// stream for receiving matched statements when they arrive.
+	/// Returns existing matching statements and a stream for receiving matched statements when
+	/// they arrive. The stream ends when the subscriber falls behind and its buffer overflows.
 	fn subscribe_statement(
 		&self,
 		topic_filter: OptimizedTopicFilter,
-	) -> Result<(Vec<Vec<u8>>, async_channel::Sender<StatementEvent>, SubscriptionStatementsStream)>;
+	) -> Result<(Vec<Vec<u8>>, SubscriptionStatementsStream)>;
 }
 
 /// Creates multi-filter subscriptions for the RPC module

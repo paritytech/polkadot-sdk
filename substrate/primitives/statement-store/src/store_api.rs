@@ -113,6 +113,8 @@ impl From<TopicFilter> for OptimizedTopicFilter {
 	fn from(filter: TopicFilter) -> Self {
 		match filter {
 			TopicFilter::Any => OptimizedTopicFilter::Any,
+			// No topic is required, so every statement matches.
+			TopicFilter::MatchAll(topics) if topics.is_empty() => OptimizedTopicFilter::Any,
 			TopicFilter::MatchAll(topics) => {
 				let mut parsed_topics = HashSet::with_capacity(topics.len());
 				for topic in topics {

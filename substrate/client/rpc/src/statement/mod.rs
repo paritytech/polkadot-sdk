@@ -19,9 +19,13 @@
 //! Substrate statement store API.
 
 use codec::Decode;
-use futures::FutureExt;
+use futures::{
+	channel::oneshot,
+	future::{self, Either},
+	StreamExt,
+};
 use jsonrpsee::{
-	core::{async_trait, RpcResult},
+	core::{async_trait, RpcResult, SubscriptionResult},
 	Extensions, PendingSubscriptionSink,
 };
 /// Re-export the API for backward compatibility.
@@ -31,7 +35,9 @@ use sp_statement_store::{
 	OptimizedTopicFilter, StatementEvent, StatementSource, SubmitResult, TopicFilter,
 };
 use std::sync::Arc;
-const LOG_TARGET: &str = "statement-store-rpc";
+/// Error sent to the client when the subscription ends because it fell behind.
+const SUBSCRIPTION_LAGGED: &str =
+	"Subscription stopped: too many new statements queued while the client was reading";
 // The maximum size of a chunk of statements to send in a single JSON response. This is needed to
 // avoid hitting the maximum JSON size limit in the RPC response. Each statement is SCALE-encoded
 // and then hex-encoded in the JSON response, so the size of the JSON response is approximately 2x.
@@ -40,22 +46,20 @@ const LOG_TARGET: &str = "statement-store-rpc";
 const MAX_CHUNK_BYTES_LIMIT: usize = 4 * 1024 * 1024;
 
 use crate::{
-	utils::{spawn_subscription_task, BoundedVecDeque, PendingSubscription},
+	utils::{spawn_subscription_task, Subscription},
 	SubscriptionTaskExecutor,
 };
 
 #[cfg(test)]
 mod tests;
 
-/// Send existing statements in chunks over the subscription channel.
+/// Split existing statements into chunks for the subscription.
 ///
-/// Splits the statements into chunks that fit within [`MAX_CHUNK_BYTES_LIMIT`] to avoid
-/// exceeding the RPC max response size, then sends each chunk as a
-/// [`StatementEvent::NewStatements`].
-async fn send_in_chunks(
-	existing_statements: Vec<Vec<u8>>,
-	subscription_sender: async_channel::Sender<StatementEvent>,
-) {
+/// Each chunk fits within [`MAX_CHUNK_BYTES_LIMIT`] to avoid exceeding the RPC max response size
+/// and becomes one [`StatementEvent::NewStatements`]. An empty batch is returned when there is
+/// nothing to send.
+fn split_in_chunks(existing_statements: Vec<Vec<u8>>) -> Vec<StatementEvent> {
+	let mut events = Vec::new();
 	let mut iter = existing_statements.into_iter().peekable();
 	loop {
 		let mut chunk = Vec::<Bytes>::new();
@@ -81,20 +85,15 @@ async fn send_in_chunks(
 			break;
 		}
 		let remaining = iter.len();
-		if let Err(e) = subscription_sender
-			.send(StatementEvent::NewStatements {
-				statements: chunk,
-				remaining: Some(remaining as u32),
-			})
-			.await
-		{
-			log::warn!(
-				target: LOG_TARGET,
-				"Failed to send existing statement in subscription: {:?}", e
-			);
-			break;
-		}
+		events.push(StatementEvent::NewStatements {
+			statements: chunk,
+			remaining: Some(remaining as u32),
+		});
 	}
+	if events.is_empty() {
+		events.push(StatementEvent::NewStatements { statements: vec![], remaining: Some(0) });
+	}
+	events
 }
 
 /// Trait alias for statement store API required by the RPC.
@@ -119,6 +118,50 @@ impl StatementStore {
 	}
 }
 
+/// Send the existing statements and then the new ones until the client leaves or falls behind.
+async fn run_subscription(
+	store: Arc<dyn StatementStoreApi>,
+	pending: PendingSubscriptionSink,
+	topic_filter: OptimizedTopicFilter,
+) -> SubscriptionResult {
+	let (existing_statements, mut live_statements) = match store.subscribe_statement(topic_filter) {
+		Ok(res) => res,
+		Err(err) => {
+			pending
+				.reject(Error::StatementStore(format!(
+					"Error collecting existing statements: {:?}",
+					err
+				)))
+				.await;
+			return Ok(());
+		},
+	};
+
+	let Ok(sink) = pending.accept().await else { return Ok(()) };
+	let sink = Subscription::from(sink);
+
+	for event in split_in_chunks(existing_statements) {
+		if sink.send(&event).await.is_err() {
+			return Ok(());
+		}
+	}
+
+	loop {
+		let closed = sink.closed();
+		futures::pin_mut!(closed);
+		match future::select(closed, live_statements.next()).await {
+			Either::Left(_) => return Ok(()),
+			Either::Right((Some(event), _)) => {
+				if sink.send(&event).await.is_err() {
+					return Ok(());
+				}
+			},
+			// The store ends the stream when the new statements overflow its buffer.
+			Either::Right((None, _)) => return Err(SUBSCRIPTION_LAGGED.into()),
+		}
+	}
+}
+
 #[async_trait]
 impl StatementApiServer for StatementStore {
 	fn submit(&self, encoded: Bytes) -> RpcResult<SubmitResult> {
@@ -132,39 +175,17 @@ impl StatementApiServer for StatementStore {
 		}
 	}
 
-	fn subscribe_statement(
+	async fn subscribe_statement(
 		&self,
 		pending: PendingSubscriptionSink,
 		_ext: &Extensions,
 		topic_filter: TopicFilter,
-	) {
-		let optimized_topic_filter: OptimizedTopicFilter = topic_filter.into();
-
-		let (existing_statements, subscription_sender, subscription_stream) =
-			match self.store.subscribe_statement(optimized_topic_filter) {
-				Ok(res) => res,
-				Err(err) => {
-					spawn_subscription_task(
-						&self.executor,
-						pending.reject(Error::StatementStore(format!(
-							"Error collecting existing statements: {:?}",
-							err
-						))),
-					);
-					return;
-				},
-			};
-
-		spawn_subscription_task(
-			&self.executor,
-			PendingSubscription::from(pending)
-				.pipe_from_stream(subscription_stream, BoundedVecDeque::new(128)),
-		);
-
-		self.executor.spawn(
-			"statement-store-rpc-send",
-			Some("rpc"),
-			send_in_chunks(existing_statements, subscription_sender).boxed(),
-		)
+	) -> SubscriptionResult {
+		let (result_tx, result_rx) = oneshot::channel();
+		let subscription = run_subscription(self.store.clone(), pending, topic_filter.into());
+		spawn_subscription_task(&self.executor, async move {
+			let _ = result_tx.send(subscription.await);
+		});
+		result_rx.await.unwrap_or(Ok(()))
 	}
 }
