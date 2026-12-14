@@ -180,14 +180,19 @@ fn modexp_with_empty_modulus_is_charged(caller_type: FixtureType) {
 /// Tests that the modexp precompile is charged from its benchmarks.
 ///
 /// The gas of each call must match its `RuntimeCosts::Modexp` weight and follow the charge's
-/// structure: one 32-bit limb is the unit of an odd exponent, a modulus between two benchmarked
-/// lengths is interpolated, a modulus up to 32 bytes pays the 32-byte benchmark, an even modulus
-/// is charged per exponent bit, and the base length does not count. A gas limit of half the
-/// charge for a 32-limb exponent lets the one-limb call through and stops the 32-limb one.
+/// structure: one `num_bigint` digit is the unit of an odd exponent, a modulus between two
+/// benchmarked lengths is interpolated, a modulus up to 32 bytes pays the 32-byte benchmark, an
+/// even modulus is charged per exponent bit, and the base length does not count. A gas limit of
+/// half the charge for a 32-digit exponent lets the one-digit call through and stops the 32-digit
+/// one.
 #[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
 fn modexp_is_charged_from_benchmarks(caller_type: FixtureType) {
+	use crate::vm::NUM_BIGINT_DIGIT_BITS;
+
 	let (caller_code, _) = compile_module_with_type("Caller", caller_type).unwrap();
+	let digit_bytes = usize::try_from(NUM_BIGINT_DIGIT_BITS / 8).unwrap();
+	let second_digit = iter::once(0x01).chain(iter::repeat_n(0, digit_bytes)).collect::<Vec<_>>();
 	let odd = |len: usize| vec![0xff; len];
 	let even = |len: usize| {
 		let mut modulus = vec![0xff; len];
@@ -212,9 +217,9 @@ fn modexp_is_charged_from_benchmarks(caller_type: FixtureType) {
 			|exponent: &[u8], modulus: &[u8]| gas_used_with_base(&[2], exponent, modulus);
 
 		let one_bit = gas_used(&[0x01], &odd(1024));
-		assert_eq!(one_bit, gas_used(&[0xff; 4], &odd(1024)), "one limb, any value");
+		assert_eq!(one_bit, gas_used(&vec![0xff; digit_bytes], &odd(1024)), "one digit, any value");
 		assert_eq!(one_bit, modexp_eth_gas(1, 1024, false));
-		assert!(gas_used(&[0x01, 0, 0, 0, 0], &odd(1024)) > one_bit, "a second limb costs more");
+		assert!(gas_used(&second_digit, &odd(1024)) > one_bit, "a second digit costs more");
 
 		let odd_32 = gas_used(&[0xff; 4], &odd(32));
 		let odd_48 = gas_used(&[0xff; 4], &odd(48));
@@ -233,10 +238,10 @@ fn modexp_is_charged_from_benchmarks(caller_type: FixtureType) {
 			"the base length does not count",
 		);
 
-		let limit = modexp_eth_gas(32 * 32, 1024, false) / 2;
-		let one_limb = modexp_input(&[2], &[0x01], &odd(1024));
-		let full = modexp_input(&[2], &[0xff; 128], &odd(1024));
-		assert!(modexp_static_call(caller_addr, one_limb, limit).0.success);
+		let limit = modexp_eth_gas(32 * NUM_BIGINT_DIGIT_BITS, 1024, false) / 2;
+		let one_digit = modexp_input(&[2], &[0x01], &odd(1024));
+		let full = modexp_input(&[2], &vec![0xff; 32 * digit_bytes], &odd(1024));
+		assert!(modexp_static_call(caller_addr, one_digit, limit).0.success);
 		assert!(!modexp_static_call(caller_addr, full, limit).0.success);
 	});
 }

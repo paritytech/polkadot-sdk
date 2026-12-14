@@ -31,6 +31,14 @@ use frame_support::{defensive_assert, traits::Get, weights::Weight};
 /// Smallest init code length the `evm_instantiate*` benchmarks run at.
 pub const BENCH_MIN_EVM_INIT_CODE_LEN: u32 = 1;
 
+/// Width in bits of a `num_bigint` digit on the build target.
+///
+/// `num_bigint` stores numbers in `u64` digits on targets with 64-bit pointers and in `u32` digits
+/// otherwise; this constant follows the same selection. The modexp arithmetic works on whole
+/// digits, and its odd-modulus path does constant work per exponent digit, so
+/// [`RuntimeCosts::Modexp`] counts exponent and modulus lengths in these digits.
+pub const NUM_BIGINT_DIGIT_BITS: u32 = if cfg!(target_pointer_width = "64") { 64 } else { 32 };
+
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 #[derive(Copy, Clone)]
 pub enum RuntimeCosts {
@@ -196,13 +204,19 @@ pub enum RuntimeCosts {
 	/// ones. The benchmarks run with a 1024-byte base, the longest the precompile accepts, so the
 	/// weight covers every base length.
 	///
-	/// An odd modulus is charged per 32-bit exponent limb, an even one per exponent bit. The
-	/// benchmark component counts the limbs or bits beyond the first, and a zero exponent is
-	/// charged as one limb or one bit.
+	/// An odd modulus is charged per exponent digit of `num_bigint` on the build target, 32 bits
+	/// on Wasm and 64 bits on targets with 64-bit pointers, an even one per exponent bit. The
+	/// benchmark component counts the digits or bits beyond the first, and a zero exponent is
+	/// charged as one digit or one bit. The benchmarks cover exponents up to 32 digits (odd) or
+	/// 1024 bits (even); a longer exponent extends the same line, because both modpow paths do
+	/// constant work per digit or bit.
 	///
 	/// The benchmarks run at moduli of 32, 128, 256, 512 and 1024 bytes. A modulus of at most 32
-	/// bytes pays the 32-byte benchmark. A longer one is interpolated linearly in its length in
-	/// 32-bit limbs, `mod_len.div_ceil(4)`, between the two neighbouring benchmarks.
+	/// bytes pays the 32-byte benchmark. A longer one is rounded up to whole digits and
+	/// interpolated linearly in digits between the two neighbouring benchmarks. Above 1024 bytes,
+	/// which the precompile rejects before charging, the 1024-byte benchmark is multiplied by
+	/// `f * f`, where `f` is the modulus length in digits divided by the 1024-byte length in
+	/// digits, rounded up.
 	Modexp { exp_bits: u32, mod_len: u32, mod_is_even: bool },
 	/// Weight of processing EIP-7702 authorization tuples.
 	///
@@ -622,42 +636,48 @@ impl<T: Config> Token<T> for RuntimeCosts {
 				let (anchors, e): ([(u32, fn(u32) -> Weight); 5], u32) = if mod_is_even {
 					(
 						[
-							(8, T::WeightInfo::modexp_even_32),
-							(32, T::WeightInfo::modexp_even_128),
-							(64, T::WeightInfo::modexp_even_256),
-							(128, T::WeightInfo::modexp_even_512),
-							(256, T::WeightInfo::modexp_even_1024),
+							(32, T::WeightInfo::modexp_even_32),
+							(128, T::WeightInfo::modexp_even_128),
+							(256, T::WeightInfo::modexp_even_256),
+							(512, T::WeightInfo::modexp_even_512),
+							(1024, T::WeightInfo::modexp_even_1024),
 						],
 						exp_bits.saturating_sub(1),
 					)
 				} else {
 					(
 						[
-							(8, T::WeightInfo::modexp_odd_32),
-							(32, T::WeightInfo::modexp_odd_128),
-							(64, T::WeightInfo::modexp_odd_256),
-							(128, T::WeightInfo::modexp_odd_512),
-							(256, T::WeightInfo::modexp_odd_1024),
+							(32, T::WeightInfo::modexp_odd_32),
+							(128, T::WeightInfo::modexp_odd_128),
+							(256, T::WeightInfo::modexp_odd_256),
+							(512, T::WeightInfo::modexp_odd_512),
+							(1024, T::WeightInfo::modexp_odd_1024),
 						],
-						exp_bits.div_ceil(32).saturating_sub(1),
+						exp_bits.div_ceil(NUM_BIGINT_DIGIT_BITS).saturating_sub(1),
 					)
 				};
-				let limbs = mod_len.div_ceil(4);
-				let ((lo, lo_weight), (hi, hi_weight)) = anchors
-					.iter()
-					.zip(&anchors[1..])
-					.find(|(_, (hi, _))| limbs <= *hi)
-					.map_or((anchors[3], anchors[4]), |(lo, hi)| (*lo, *hi));
-				let lo_weight = lo_weight(e);
-				if limbs <= lo {
-					lo_weight
-				} else {
-					let span = hi_weight(e).saturating_sub(lo_weight);
-					lo_weight.saturating_add(
-						span.saturating_mul(limbs.saturating_sub(lo).into())
-							.checked_div(hi.saturating_sub(lo).into())
-							.unwrap_or(span),
-					)
+				let digit_bytes = NUM_BIGINT_DIGIT_BITS / 8;
+				let anchors = anchors.map(|(bytes, weight)| (bytes / digit_bytes, weight));
+				let digits = mod_len.div_ceil(digit_bytes);
+				let (top, top_weight) = anchors[4];
+				match anchors.iter().zip(&anchors[1..]).find(|(_, (hi, _))| digits <= *hi) {
+					None => {
+						let factor = u64::from(digits.div_ceil(top));
+						top_weight(e).saturating_mul(factor.saturating_mul(factor))
+					},
+					Some((&(lo, lo_weight), &(hi, hi_weight))) => {
+						let lo_weight = lo_weight(e);
+						if digits <= lo {
+							lo_weight
+						} else {
+							let span = hi_weight(e).saturating_sub(lo_weight);
+							lo_weight.saturating_add(
+								span.saturating_mul(digits.saturating_sub(lo).into())
+									.checked_div(hi.saturating_sub(lo).into())
+									.unwrap_or(span),
+							)
+						}
+					},
 				}
 			},
 			Delegations { new_accounts, existing_accounts, invalid_accounts } => {

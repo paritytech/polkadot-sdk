@@ -41,7 +41,7 @@ use crate::{
 	},
 	storage::WriteOutcome,
 	vm::{
-		BENCH_MIN_EVM_INIT_CODE_LEN, evm,
+		BENCH_MIN_EVM_INIT_CODE_LEN, NUM_BIGINT_DIGIT_BITS, evm,
 		evm::{EvmOpcodeCosts, ExtBytecode, Halt, Interpreter, instructions},
 		pvm,
 	},
@@ -4508,11 +4508,11 @@ mod benchmarks {
 	/// The modulus is 32 bytes of `0xff`. The base is 1024 bytes, the longest the precompile
 	/// accepts, so the weight covers every base length.
 	///
-	/// - `e`: exponent 32-bit limbs beyond the first. The exponent has `e + 1` 32-bit limbs, every
-	///   bit set.
+	/// - `e`: exponent digits beyond the first. The exponent has `e + 1` digits of
+	///   [`NUM_BIGINT_DIGIT_BITS`] bits, every bit set.
 	#[benchmark(pov_mode = Measured)]
 	fn modexp_odd_32(e: Linear<0, 31>) {
-		let input = modexp_input(32 * (e + 1), 32, false);
+		let input = modexp_input(NUM_BIGINT_DIGIT_BITS * (e + 1), 32, false);
 		let mut call_setup = CallSetup::<T>::default();
 		let (mut ext, _) = call_setup.ext();
 
@@ -4530,11 +4530,11 @@ mod benchmarks {
 	/// The modulus is 128 bytes of `0xff`. The base is 1024 bytes, the longest the precompile
 	/// accepts, so the weight covers every base length.
 	///
-	/// - `e`: exponent 32-bit limbs beyond the first. The exponent has `e + 1` 32-bit limbs, every
-	///   bit set.
+	/// - `e`: exponent digits beyond the first. The exponent has `e + 1` digits of
+	///   [`NUM_BIGINT_DIGIT_BITS`] bits, every bit set.
 	#[benchmark(pov_mode = Measured)]
 	fn modexp_odd_128(e: Linear<0, 31>) {
-		let input = modexp_input(32 * (e + 1), 128, false);
+		let input = modexp_input(NUM_BIGINT_DIGIT_BITS * (e + 1), 128, false);
 		let mut call_setup = CallSetup::<T>::default();
 		let (mut ext, _) = call_setup.ext();
 
@@ -4552,11 +4552,11 @@ mod benchmarks {
 	/// The modulus is 256 bytes of `0xff`. The base is 1024 bytes, the longest the precompile
 	/// accepts, so the weight covers every base length.
 	///
-	/// - `e`: exponent 32-bit limbs beyond the first. The exponent has `e + 1` 32-bit limbs, every
-	///   bit set.
+	/// - `e`: exponent digits beyond the first. The exponent has `e + 1` digits of
+	///   [`NUM_BIGINT_DIGIT_BITS`] bits, every bit set.
 	#[benchmark(pov_mode = Measured)]
 	fn modexp_odd_256(e: Linear<0, 31>) {
-		let input = modexp_input(32 * (e + 1), 256, false);
+		let input = modexp_input(NUM_BIGINT_DIGIT_BITS * (e + 1), 256, false);
 		let mut call_setup = CallSetup::<T>::default();
 		let (mut ext, _) = call_setup.ext();
 
@@ -4574,11 +4574,11 @@ mod benchmarks {
 	/// The modulus is 512 bytes of `0xff`. The base is 1024 bytes, the longest the precompile
 	/// accepts, so the weight covers every base length.
 	///
-	/// - `e`: exponent 32-bit limbs beyond the first. The exponent has `e + 1` 32-bit limbs, every
-	///   bit set.
+	/// - `e`: exponent digits beyond the first. The exponent has `e + 1` digits of
+	///   [`NUM_BIGINT_DIGIT_BITS`] bits, every bit set.
 	#[benchmark(pov_mode = Measured)]
 	fn modexp_odd_512(e: Linear<0, 31>) {
-		let input = modexp_input(32 * (e + 1), 512, false);
+		let input = modexp_input(NUM_BIGINT_DIGIT_BITS * (e + 1), 512, false);
 		let mut call_setup = CallSetup::<T>::default();
 		let (mut ext, _) = call_setup.ext();
 
@@ -4596,11 +4596,11 @@ mod benchmarks {
 	/// The modulus is 1024 bytes of `0xff`. The base is 1024 bytes, the longest the precompile
 	/// accepts, so the weight covers every base length.
 	///
-	/// - `e`: exponent 32-bit limbs beyond the first. The exponent has `e + 1` 32-bit limbs, every
-	///   bit set.
+	/// - `e`: exponent digits beyond the first. The exponent has `e + 1` digits of
+	///   [`NUM_BIGINT_DIGIT_BITS`] bits, every bit set.
 	#[benchmark(pov_mode = Measured)]
 	fn modexp_odd_1024(e: Linear<0, 31>) {
-		let input = modexp_input(32 * (e + 1), 1024, false);
+		let input = modexp_input(NUM_BIGINT_DIGIT_BITS * (e + 1), 1024, false);
 		let mut call_setup = CallSetup::<T>::default();
 		let (mut ext, _) = call_setup.ext();
 

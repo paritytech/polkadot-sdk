@@ -25,16 +25,20 @@ doc:
     The weight is computed from the bit length of the exponent value, the declared modulus
     length and the parity of the modulus value:
 
-    - An odd modulus uses the `modexp_odd_*` benchmarks and is charged per 32-bit exponent
-      limb. An even modulus uses the `modexp_even_*` benchmarks and is charged per exponent
-      bit. A zero exponent is charged as one limb or one bit.
+    - An odd modulus uses the `modexp_odd_*` benchmarks and is charged per exponent digit of
+      `num-bigint` on the runtime's build target: 32 bits on Wasm, 64 bits on targets with
+      64-bit pointers. An even modulus uses the `modexp_even_*` benchmarks and is charged per
+      exponent bit. A zero exponent is charged as one digit or one bit.
     - A modulus of at most 32 bytes, including an empty one, pays the 32-byte benchmark.
-    - A longer modulus is interpolated linearly in `mod_len.div_ceil(4)` between the two
-      neighbouring benchmarked lengths.
+    - A longer modulus is rounded up to whole digits and interpolated linearly in digits
+      between the two neighbouring benchmarked lengths.
+    - A modulus above 1024 bytes pays the 1024-byte benchmark scaled quadratically: multiplied
+      by `f * f`, where `f` is its length in digits divided by the length of 1024 bytes in
+      digits, rounded up. The precompile itself rejects such lengths.
     - The benchmarks use a 1024-byte base, the longest the precompile accepts, so the weight
       covers every base length.
 
-    The charge depends only on the input bytes, so native and Wasm execution charge the same.
+    The charge depends on the input bytes and on the `num-bigint` digit width of the build target.
 - audience: Runtime User
   description: |-
     The gas used by calls to the modexp precompile (address `0x05`) changes. It follows the

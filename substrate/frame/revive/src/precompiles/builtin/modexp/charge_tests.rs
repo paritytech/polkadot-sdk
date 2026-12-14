@@ -22,9 +22,13 @@ use crate::{
 	call_builder::CallSetup,
 	metering::Token,
 	tests::{ExtBuilder, Test},
+	vm::NUM_BIGINT_DIGIT_BITS,
 	weights::WeightInfo,
 };
 use frame_support::weights::Weight;
+
+/// Bytes in one `num_bigint` digit of the build target.
+const DIGIT_BYTES: u32 = NUM_BIGINT_DIGIT_BITS / 8;
 
 /// Returns the modexp benchmarks of the test runtime: modulus length in bytes, odd and even.
 fn anchors() -> [(u32, fn(u32) -> Weight, fn(u32) -> Weight); 5] {
@@ -89,16 +93,78 @@ fn exponent_bits_are_the_bit_length_of_the_value() {
 }
 
 #[test]
-fn zero_exponent_is_charged_as_one_bit_or_limb() {
+fn zero_exponent_is_charged_as_one_bit_or_digit() {
 	let even = modulus(64, true);
 	assert_eq!(weight(0, 64, true), weight(1, 64, true));
 	assert_eq!(charged(input(&[2], &[0; 32], &even)), weight(1, 64, true));
 	assert_eq!(charged(input(&[2], &[], &even)), weight(1, 64, true));
 
 	let odd = modulus(64, false);
-	assert_eq!(weight(0, 64, false), weight(32, 64, false));
-	assert_eq!(charged(input(&[2], &[0; 32], &odd)), weight(32, 64, false));
-	assert_eq!(charged(input(&[2], &[], &odd)), weight(32, 64, false));
+	let one_digit = weight(NUM_BIGINT_DIGIT_BITS, 64, false);
+	assert_eq!(weight(0, 64, false), one_digit);
+	assert_eq!(charged(input(&[2], &[0; 32], &odd)), one_digit);
+	assert_eq!(charged(input(&[2], &[], &odd)), one_digit);
+}
+
+#[test]
+fn odd_exponent_is_charged_per_digit() {
+	let (_, odd_32, _) = anchors()[0];
+	for e in [0, 1, 30] {
+		let first_bit = e * NUM_BIGINT_DIGIT_BITS + 1;
+		let last_bit = (e + 1) * NUM_BIGINT_DIGIT_BITS;
+		assert_eq!(weight(first_bit, 32, false), odd_32(e), "e={e}");
+		assert_eq!(weight(last_bit, 32, false), odd_32(e), "e={e}");
+		assert_eq!(weight(last_bit + 1, 32, false), odd_32(e + 1), "e={e}");
+	}
+	for mod_len in [32, 100, 1024] {
+		for e in [0, 1, 30] {
+			let first_bit = e * NUM_BIGINT_DIGIT_BITS + 1;
+			let first = weight(first_bit, mod_len, false);
+			for exp_bits in first_bit..first_bit + NUM_BIGINT_DIGIT_BITS {
+				assert_eq!(weight(exp_bits, mod_len, false), first, "exp_bits={exp_bits}");
+			}
+		}
+	}
+}
+
+#[test]
+fn modulus_lengths_inside_one_digit_charge_the_same() {
+	for mod_is_even in [false, true] {
+		let exp_bits = top_exp_bits(mod_is_even);
+		for digit in 0..4096 / DIGIT_BYTES {
+			let digit_start = digit * DIGIT_BYTES;
+			let whole = weight(exp_bits, digit_start + DIGIT_BYTES, mod_is_even);
+			for mod_len in digit_start + 1..digit_start + DIGIT_BYTES {
+				assert_eq!(
+					weight(exp_bits, mod_len, mod_is_even),
+					whole,
+					"mod_len={mod_len} even={mod_is_even}",
+				);
+			}
+		}
+	}
+}
+
+#[test]
+fn modulus_above_1024_bytes_scales_the_1024_byte_benchmark_quadratically() {
+	let (_, odd_1024, even_1024) = anchors()[4];
+	for (mod_len, factor) in [(1025, 2u64), (2048, 2), (2049, 3), (4096, 4)] {
+		for e in [0, 31] {
+			let exp_bits = (e + 1) * NUM_BIGINT_DIGIT_BITS;
+			assert_eq!(
+				weight(exp_bits, mod_len, false),
+				odd_1024(e).saturating_mul(factor * factor),
+				"mod_len={mod_len} e={e}",
+			);
+		}
+		for e in [0, 1023] {
+			assert_eq!(
+				weight(e + 1, mod_len, true),
+				even_1024(e).saturating_mul(factor * factor),
+				"mod_len={mod_len} e={e}",
+			);
+		}
+	}
 }
 
 #[test]
@@ -132,19 +198,21 @@ fn zero_modulus_value_is_charged_as_even() {
 	assert_eq!(charged(input(&[2], &[3], &[0; 64])), weight(2, 64, true));
 }
 
-/// Exponent bits at the top of the benchmarked range: 32 limbs for an odd modulus, 1024 bits for
-/// an even one.
+/// Returns the exponent bits at the top of the benchmarked range: 32 digits for an odd modulus,
+/// 1024 bits for an even one.
 ///
 /// The benchmark intercepts of neighbouring moduli are close and a benchmark run can order them
 /// either way, so the tests below assert the ordering across moduli, and the equality at the
-/// benchmarked lengths that depends on it, only where the per-limb or per-bit term dominates.
-const TOP_EXP_BITS: u32 = 1024;
+/// benchmarked lengths that depends on it, only where the per-digit or per-bit term dominates.
+fn top_exp_bits(mod_is_even: bool) -> u32 {
+	if mod_is_even { 1024 } else { 32 * NUM_BIGINT_DIGIT_BITS }
+}
 
 #[test]
 fn weight_is_the_benchmark_at_each_anchor() {
 	for (mod_len, odd, even) in anchors() {
-		assert_eq!(weight(TOP_EXP_BITS, mod_len, false), odd(31), "mod_len={mod_len}");
-		assert_eq!(weight(TOP_EXP_BITS, mod_len, true), even(1023), "mod_len={mod_len}");
+		assert_eq!(weight(top_exp_bits(false), mod_len, false), odd(31), "mod_len={mod_len}");
+		assert_eq!(weight(top_exp_bits(true), mod_len, true), even(1023), "mod_len={mod_len}");
 	}
 }
 
@@ -152,24 +220,26 @@ fn weight_is_the_benchmark_at_each_anchor() {
 fn modulus_up_to_32_bytes_pays_the_32_byte_benchmark() {
 	let (_, odd, even) = anchors()[0];
 	for mod_len in 0..=32 {
-		assert_eq!(weight(64, mod_len, false), odd(1), "mod_len={mod_len}");
+		assert_eq!(weight(2 * NUM_BIGINT_DIGIT_BITS, mod_len, false), odd(1), "mod_len={mod_len}");
 		assert_eq!(weight(64, mod_len, true), even(63), "mod_len={mod_len}");
 	}
-	assert!(weight(TOP_EXP_BITS, 33, false).ref_time() > odd(31).ref_time());
-	assert!(weight(TOP_EXP_BITS, 33, true).ref_time() > even(1023).ref_time());
+	assert!(weight(top_exp_bits(false), 33, false).ref_time() > odd(31).ref_time());
+	assert!(weight(top_exp_bits(true), 33, true).ref_time() > even(1023).ref_time());
 }
 
 #[test]
-fn modulus_between_anchors_is_interpolated_in_limbs() {
+fn modulus_between_anchors_is_interpolated_in_digits() {
 	let [(_, odd_32, even_32), (_, odd_128, even_128), ..] = anchors();
+	let digits = |bytes: u32| u64::from(bytes.div_ceil(DIGIT_BYTES));
+	let (lo, hi, at) = (digits(32), digits(128), digits(77));
 	for (mod_is_even, w32, w128) in
 		[(false, odd_32(31), odd_128(31)), (true, even_32(1023), even_128(1023))]
 	{
-		let ref_time = w32.ref_time() + (w128.ref_time() - w32.ref_time()) * (20 - 8) / (32 - 8);
+		let ref_time = w32.ref_time() + (w128.ref_time() - w32.ref_time()) * (at - lo) / (hi - lo);
 		let proof_size =
-			w32.proof_size() + (w128.proof_size() - w32.proof_size()) * (20 - 8) / (32 - 8);
+			w32.proof_size() + (w128.proof_size() - w32.proof_size()) * (at - lo) / (hi - lo);
 		assert_eq!(
-			weight(TOP_EXP_BITS, 80, mod_is_even),
+			weight(top_exp_bits(mod_is_even), 77, mod_is_even),
 			Weight::from_parts(ref_time, proof_size),
 			"even={mod_is_even}",
 		);
@@ -180,9 +250,9 @@ fn modulus_between_anchors_is_interpolated_in_limbs() {
 fn weight_lies_between_the_neighbouring_anchors() {
 	let [_, (_, odd_128, even_128), (_, odd_256, even_256), ..] = anchors();
 	for mod_len in 129..256 {
-		let odd = weight(TOP_EXP_BITS, mod_len, false);
+		let odd = weight(top_exp_bits(false), mod_len, false);
 		assert!(odd.all_gte(odd_128(31)) && odd.all_lte(odd_256(31)), "mod_len={mod_len}");
-		let even = weight(TOP_EXP_BITS, mod_len, true);
+		let even = weight(top_exp_bits(true), mod_len, true);
 		assert!(even.all_gte(even_128(1023)) && even.all_lte(even_256(1023)), "mod_len={mod_len}");
 	}
 }
@@ -190,15 +260,15 @@ fn weight_lies_between_the_neighbouring_anchors() {
 #[test]
 fn weight_is_monotonic() {
 	for mod_is_even in [false, true] {
-		for exp_bits in [TOP_EXP_BITS, 8192] {
+		for exp_bits in [top_exp_bits(mod_is_even), 8192] {
 			let mut previous = Weight::zero();
-			for mod_len in 0..=1024 {
+			for mod_len in 0..=4096 {
 				let current = weight(exp_bits, mod_len, mod_is_even);
 				assert!(current.all_gte(previous), "mod_len={mod_len} even={mod_is_even}");
 				previous = current;
 			}
 		}
-		for mod_len in [0, 33, 100, 1024] {
+		for mod_len in [0, 33, 100, 1024, 2048] {
 			let mut previous = Weight::zero();
 			for exp_bits in 0..=8192 {
 				let current = weight(exp_bits, mod_len, mod_is_even);
