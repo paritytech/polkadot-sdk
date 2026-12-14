@@ -1113,3 +1113,22 @@ fn if_else_with_nested_if_else_works() {
 		System::assert_last_event(utility::Event::IfElseMainSuccess.into());
 	});
 }
+
+#[test]
+fn with_weight_is_operational_with_the_given_weight() {
+	new_test_ext().execute_with(|| {
+		let inner_call = call_transfer(2, 1);
+		assert_eq!(
+			inner_call.get_dispatch_info().class,
+			frame_support::dispatch::DispatchClass::Normal
+		);
+		let call = RuntimeCall::Utility(UtilityCall::with_weight {
+			call: Box::new(inner_call),
+			weight: Weight::from_parts(123, 456),
+		});
+		let info = call.get_dispatch_info();
+		assert_eq!(info.call_weight, Weight::from_parts(123, 456));
+		// The class does not depend on the inner call.
+		assert_eq!(info.class, frame_support::dispatch::DispatchClass::Operational);
+	});
+}

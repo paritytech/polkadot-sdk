@@ -217,8 +217,11 @@ pub mod pallet {
 		/// Sudo user to specify the weight of the call.
 		///
 		/// The dispatch origin for this call must be _Signed_.
+		///
+		/// The call is always of the `Operational` class and its weight is the given `weight`,
+		/// whatever the class and the weight of the inner `call`.
 		#[pallet::call_index(1)]
-		#[pallet::weight((*weight, call.get_dispatch_info().class))]
+		#[pallet::weight((*weight, DispatchClass::Operational))]
 		pub fn sudo_unchecked_weight(
 			origin: OriginFor<T>,
 			call: Box<<T as Config>::RuntimeCall>,
