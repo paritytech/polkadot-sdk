@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797263827628,
+  "lastUpdate": 1797268731205,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -161135,6 +161135,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2726113227,
             "range": "± 198645007",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "49699333+dependabot[bot]@users.noreply.github.com",
+            "name": "dependabot[bot]",
+            "username": "dependabot[bot]"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "fcb3bbb7121a21e1006ddcf724d3fb68877dfbe7",
+          "message": "build(deps): bump rsa from 0.9.5 to 0.9.10 (#13975)\n\nBumps [rsa](https://github.com/RustCrypto/RSA) from 0.9.5 to 0.9.10.\n<details>\n<summary>Changelog</summary>\n<p><em>Sourced from <a\nhref=\"https://github.com/RustCrypto/RSA/blob/v0.9.10/CHANGELOG.md\">rsa's\nchangelog</a>.</em></p>\n<blockquote>\n<h2>0.9.10 (2026-01-06)</h2>\n<h3>Fixed</h3>\n<ul>\n<li>do not panic on a prime being 1 when loading a secret key (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/624\">#624</a>)</li>\n</ul>\n<p><a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/624\">#624</a>:\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/pull/624\">RustCrypto/RSA#624</a></p>\n<h2>0.9.9 (2025-11-13)</h2>\n<h3>Fixed</h3>\n<ul>\n<li>Support for cryptographic operations with larger keys (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/594\">#594</a>)</li>\n</ul>\n<p><a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/594\">#594</a>:\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/pull/594\">RustCrypto/RSA#594</a></p>\n<h2>0.9.8 (2025-03-12)</h2>\n<h3>Added</h3>\n<ul>\n<li>Doc comments to specify the <code>rand</code> version (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/473\">#473</a>)</li>\n</ul>\n<p><a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/473\">#473</a>:\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/pull/473\">RustCrypto/RSA#473</a></p>\n<h2>0.9.7 (2024-11-26)</h2>\n<h3>Fixed</h3>\n<ul>\n<li>always validate keys in from_components</li>\n<li>do not crash when handling tiny keys in PKCS1v15</li>\n</ul>\n<h2>0.9.6 (2023-12-01)</h2>\n<h3>Added</h3>\n<ul>\n<li>expose a <code>pss::get_default_pss_signature_algo_id</code> helper\n(<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/393\">#393</a>)</li>\n<li>expose <code>pkcs1v15::RsaSignatureAssociatedOid</code> (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/392\">#392</a>)</li>\n</ul>\n<p><a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/392\">#392</a>:\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/pull/392\">RustCrypto/RSA#392</a>\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/393\">#393</a>:\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/pull/393\">RustCrypto/RSA#393</a></p>\n</blockquote>\n</details>\n<details>\n<summary>Commits</summary>\n<ul>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/da2af9a0ff814762957c428460e4098720f394a6\"><code>da2af9a</code></a>\nchore: release v0.9.10</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/2926c91bef7cb14a7ccd42220a698cf4b1b692f7\"><code>2926c91</code></a>\nfix: do not panic on a prime being 1 when loading a secret key (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/624\">#624</a>)</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/488d2ad6090e54b5125dfeefeda53a1adb4b67c0\"><code>488d2ad</code></a>\nchore: release 0.9.9</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/c1f00a32c5ef97ca2bc121ee28b7ea907b6f936d\"><code>c1f00a3</code></a>\nSupport for cryptographic operations with larger keys (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/594\">#594</a>)</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/85f03b569b7771e6d9c270c0a938930ecc69e07c\"><code>85f03b5</code></a>\nRelease v0.9.8 (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/495\">#495</a>)</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/bd3575b67f404408e9a05367ce1bdad33d8e9439\"><code>bd3575b</code></a>\nAdd comment to specify the rand version (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/473\">#473</a>)</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/551f6e5dcbefa89c030a4fda5534782e6fb8bdb4\"><code>551f6e5</code></a>\nrelease: v0.9.7</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/2edd47929f7298bddde8f682ded330dbaf9c43a6\"><code>2edd479</code></a>\nfix: always validate keys in from_components</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/201ad812a0fdbd43808b1717a66936a0348cf1b1\"><code>201ad81</code></a>\nfix: handle tiny keys</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/a801f53a770456e71d2e7964c39ea4ddaf779765\"><code>a801f53</code></a>\nv0.9.6 (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/397\">#397</a>)</li>\n<li>Additional commits viewable in <a\nhref=\"https://github.com/RustCrypto/RSA/compare/v0.9.5...v0.9.10\">compare\nview</a></li>\n</ul>\n</details>\n<br />\n\nSigned-off-by: dependabot[bot] <support@github.com>\nCo-authored-by: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-14T15:55:03Z",
+          "tree_id": "bdafa594046e23e1670ebb562c50a37806845c78",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/fcb3bbb7121a21e1006ddcf724d3fb68877dfbe7"
+        },
+        "date": 1797268696928,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 20241369,
+            "range": "± 130171",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20762026,
+            "range": "± 136982",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 22092851,
+            "range": "± 172314",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 26060048,
+            "range": "± 149619",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 58243533,
+            "range": "± 479944",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 342226383,
+            "range": "± 3370913",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2489339925,
+            "range": "± 139246162",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17333886,
+            "range": "± 185232",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17551492,
+            "range": "± 178589",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 18234078,
+            "range": "± 111859",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22881279,
+            "range": "± 262073",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 60513760,
+            "range": "± 710807",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 350229896,
+            "range": "± 2950284",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2726862175,
+            "range": "± 9537347",
             "unit": "ns/iter"
           }
         ]
