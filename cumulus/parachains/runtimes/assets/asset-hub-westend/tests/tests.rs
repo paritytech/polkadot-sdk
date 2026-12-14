@@ -3135,15 +3135,28 @@ fn value_moving_calls() -> Vec<(&'static str, RuntimeCall)> {
 				index: 0,
 			}),
 		),
+		// Dispatches the inner call as the recovered account, with a fresh origin that the proxy
+		// filter does not apply to.
+		(
+			"Recovery::control_inherited_account",
+			RuntimeCall::Recovery(pallet_recovery::Call::control_inherited_account {
+				recovered: AccountId::from(ALICE).into(),
+				call: Box::new(RuntimeCall::Balances(pallet_balances::Call::transfer_keep_alive {
+					dest: AccountId::from(BOB).into(),
+					value: 1,
+				})),
+			}),
+		),
 	]
 }
 
 /// Regression test for <https://github.com/paritytech/polkadot-sdk/issues/12466>.
 ///
 /// `ProxyType::NonTransfer` is documented as permitting "any call that does not transfer funds or
-/// assets", but it is implemented as a deny-list and so fails open. `ForeignAssets` and
+/// assets", but it used to be implemented as a deny-list and so failed open. `ForeignAssets` and
 /// `PoolAssets` transfers were reachable, as were swaps, XCM transfers, contract calls carrying a
-/// value, and index transfers (which repatriate the reserved deposit).
+/// value, index transfers (which repatriate the reserved deposit) and
+/// `Recovery::control_inherited_account` (which dispatches any call as the recovered account).
 #[test]
 fn non_transfer_proxy_rejects_value_moving_calls() {
 	use asset_hub_westend_runtime::ProxyType;
@@ -3166,8 +3179,8 @@ fn non_transfer_proxy_rejects_value_moving_calls() {
 	);
 }
 
-/// The deny-list above must not over-reach: calls that do not move value stay available, including
-/// the ones backing the proxy types `NonTransfer` declares as its subsets.
+/// The `NonTransfer` allow-list must not be too narrow: calls that do not move value stay
+/// available, including the ones backing the proxy types `NonTransfer` declares as its subsets.
 #[test]
 fn non_transfer_proxy_still_permits_non_value_moving_calls() {
 	use asset_hub_westend_runtime::ProxyType;
@@ -3190,6 +3203,10 @@ fn non_transfer_proxy_still_permits_non_value_moving_calls() {
 			),
 		),
 		("System::remark", RuntimeCall::System(frame_system::Call::remark { remark: vec![] })),
+		(
+			"Recovery::revoke_inheritor",
+			RuntimeCall::Recovery(pallet_recovery::Call::revoke_inheritor {}),
+		),
 	];
 
 	for (name, call) in permitted {

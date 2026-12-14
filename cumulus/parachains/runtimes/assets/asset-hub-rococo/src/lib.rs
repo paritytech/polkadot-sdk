@@ -603,13 +603,29 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 	fn filter(&self, c: &RuntimeCall) -> bool {
 		match self {
 			ProxyType::Any => true,
-			ProxyType::NonTransfer => !matches!(
+			ProxyType::NonTransfer => matches!(
 				c,
-				RuntimeCall::Balances { .. } |
-					RuntimeCall::Assets { .. } |
-					RuntimeCall::NftFractionalization { .. } |
-					RuntimeCall::Nfts { .. } |
-					RuntimeCall::Uniques { .. }
+				RuntimeCall::System(..) |
+					RuntimeCall::ParachainSystem(..) |
+					RuntimeCall::Timestamp(..) |
+					// Specifically omitting the entire Balances pallet
+					RuntimeCall::CollatorSelection(..) |
+					RuntimeCall::Session(..) |
+					RuntimeCall::XcmpQueue(..) |
+					RuntimeCall::PolkadotXcm(..) |
+					RuntimeCall::CumulusXcm(..) |
+					RuntimeCall::MessageQueue(..) |
+					RuntimeCall::Utility(..) |
+					RuntimeCall::Multisig(..) |
+					RuntimeCall::Proxy(..) |
+					RuntimeCall::ToWestendXcmRouter(..) |
+					// Specifically omitting the entire Assets, Uniques, Nfts and
+					// NftFractionalization pallets
+					RuntimeCall::ForeignAssets(..) |
+					RuntimeCall::PoolAssets(..) |
+					RuntimeCall::AssetConversion(..) |
+					RuntimeCall::AssetRewards(..) |
+					RuntimeCall::AssetConversionMigration(..)
 			),
 			ProxyType::CancelProxy => matches!(
 				c,
