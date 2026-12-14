@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797257534715,
+  "lastUpdate": 1797265083762,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "363911+pepoviola@users.noreply.github.com",
-            "name": "Javier Viola",
-            "username": "pepoviola"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "c977417885ff0bee314a1044d165b2b350e45ec2",
-          "message": "fix penpal build-spec (#11592)\n\nCurrently building the `raw` version panic if you don't delete the aura\nauthorities.\nThx!",
-          "timestamp": "2026-06-23T11:55:50Z",
-          "tree_id": "f7d8ca5c58b3baf6dee949c686da5c5f6722e9ba",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/c977417885ff0bee314a1044d165b2b350e45ec2"
-        },
-        "date": 1782222253922,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.06600000000003,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.038116085054,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.07713894075199995,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "statement-distribution",
             "value": 0.03941273559999999,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "adel.prokurov@parity.io",
+            "name": "playX18",
+            "username": "playX18"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "b99b4eb99c8cd4f8062fb2dea9ca1d52e80ca77e",
+          "message": "statement-store: add a short hash index and a walk by topic that returns hashes (#14161)\n\nAdd known_short_hashes and hashes_by_topic to StatementStore for initial\nset-reconciliation sync without reading statement bodies.\n\nCloses https://github.com/paritytech/polkadot-sdk/issues/14139.\n\nBased on https://github.com/paritytech/polkadot-sdk/pull/13984 (must\nmerge first).\n\n## Summary\n* `known_short_hashes`: Batch-checks up to 4096 12-byte short hashes\nunder a single lock against an in-memory index tracking counts of stored\nand banned statements. Reference counting handles short-hash collisions\nand ensures locally resubmitted banned statements are counted once.\n\n* `hashes_by_topic`: Walks topic-index keys from an opaque cursor,\nquerying the caller once per topic, skipping declined topics, and\nreturning deduplicated batch results up to a row limit alongside a\nresume cursor. Because\nhttps://github.com/paritytech/polkadot-sdk/pull/13904 rejects topicless\nstatements, this reaches all peer-accepted statements.\n\n## Cost & Concurrency\n* Memory & startup (full_store_memory, 1M statements, single run):\nPost-reopen heap grows from 10.2 MiB to 38.2 MiB (~112 MiB at 4M\nstatements) reopen time increases from 0.39 s to 0.66 s.\n\n* Locking: Purging expired bans now holds the submit-index read lock to\nprevent concurrent local resubmissions from skewing the ban count, which\ncan briefly block submits during large purges.\n\n---------\n\nCo-authored-by: Andrei Eres <eresav@me.com>",
+          "timestamp": "2026-12-14T14:38:35Z",
+          "tree_id": "51fe9aeeddc0829d7ae4be33623213f56594f010",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/b99b4eb99c8cd4f8062fb2dea9ca1d52e80ca77e"
+        },
+        "date": 1797265038988,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 128.11400000000003,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.038419905591999995,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08115323702199992,
             "unit": "seconds"
           }
         ]
