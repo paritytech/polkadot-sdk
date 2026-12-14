@@ -1928,7 +1928,8 @@ pub(crate) mod tests {
 
 	#[tokio::test]
 	async fn execute_queue_keeps_draining_host_requests_while_artifact_removal_is_pending() {
-		// Far more than fit into the execute queue channel, so the host blocks while dispatching them.
+		// Far more than fit into the execute queue channel, so the host blocks while dispatching
+		// them.
 		const WAITING_EXECUTIONS: usize = 30;
 		let mut test = Builder::default().build();
 		let mut host = test.host_handle();
