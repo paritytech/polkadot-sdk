@@ -3,14 +3,13 @@ title: 'pallet-nfts: keep the collection attribute count in sync'
 doc:
 - audience: Runtime Dev
   description: |-
-    The attribute count of a collection now follows every attribute that is stored or removed.
+    The attribute count of a collection now follows every attribute.
 
-    1. A mint with `MintType::HolderOf` counts the `UsedToClaim` attribute. It also emits
-       `AttributeSet` next to `PalletAttributeSet`.
-    2. `cancel_item_attributes_approval` decrements the count for the attributes it removes, and
-       checks the witness while it removes them.
-    3. New multi-block migration `migration::recount_attributes::RecountAttributes` to recalculate
-       the attribute counter for every collection.
+    - a mint with `MintType::HolderOf` counts the `UsedToClaim` attribute.
+    - `cancel_item_attributes_approval` decrements the count for the attributes it removes, and
+      checks the witness while it removes them.
+    - new multi-block migration `migration::recount_attributes::RecountAttributes` to recalculate
+      the attribute counter for every collection.
 
 crates:
 - name: pallet-nfts
