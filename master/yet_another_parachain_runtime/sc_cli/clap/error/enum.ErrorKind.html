@@ -279,7 +279,7 @@ but the user does not provide one.</p>
 <span class="macro">assert_eq!</span>(err.unwrap_err().kind(), ErrorKind::MissingSubcommand);</code></pre></div></div><section id="variant.InvalidUtf8" class="variant"><a href="#variant.InvalidUtf8" class="anchor">§</a><h3 class="code-header">InvalidUtf8</h3></section><div class="docblock"><p>Occurs when the user provides a value containing invalid UTF-8.</p>
 <p>To allow arbitrary data</p>
 <ul>
-<li>Set [<code>Arg::value_parser(value_parser!(OsString))</code>] for argument values</li>
+<li>Set <a href="../struct.Arg.html#method.value_parser" title="method yet_another_parachain_runtime::sc_cli::clap::Arg::value_parser"><code>Arg::value_parser(value_parser!(OsString))</code></a> for argument values</li>
 <li>Set <a href="../struct.Command.html#method.external_subcommand_value_parser" title="method yet_another_parachain_runtime::sc_cli::clap::Command::external_subcommand_value_parser"><code>Command::external_subcommand_value_parser</code></a> for external-subcommand
 values</li>
 </ul>

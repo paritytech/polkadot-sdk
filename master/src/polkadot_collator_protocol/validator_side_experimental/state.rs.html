@@ -726,7 +726,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#576 id=576 data-nosnippet>576</a>			<span class="string">"Collation seconded"</span>,
 <a href=#577 id=577 data-nosnippet>577</a>		);
 <a href=#578 id=578 data-nosnippet>578</a>
-<a href=#579 id=579 data-nosnippet>579</a>		<span class="kw">let </span>(peer_id, unblocked_collations) = <span class="self">self
+<a href=#579 id=579 data-nosnippet>579</a>		<span class="kw">let </span>(peer_id, unblocked_collation) = <span class="self">self
 <a href=#580 id=580 data-nosnippet>580</a>			</span>.collation_manager
 <a href=#581 id=581 data-nosnippet>581</a>			.note_seconded(
 <a href=#582 id=582 data-nosnippet>582</a>				sender,
@@ -781,216 +781,213 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#631 id=631 data-nosnippet>631</a>			},
 <a href=#632 id=632 data-nosnippet>632</a>		}
 <a href=#633 id=633 data-nosnippet>633</a>
-<a href=#634 id=634 data-nosnippet>634</a>		<span class="kw">if </span>!unblocked_collations.is_empty() {
+<a href=#634 id=634 data-nosnippet>634</a>		<span class="kw">if let </span><span class="prelude-val">Some</span>(unblocked_collation) = unblocked_collation {
 <a href=#635 id=635 data-nosnippet>635</a>			<span class="macro">gum::debug!</span>(
 <a href=#636 id=636 data-nosnippet>636</a>				target: LOG_TARGET,
 <a href=#637 id=637 data-nosnippet>637</a>				<span class="question-mark">?</span>scheduling_parent,
 <a href=#638 id=638 data-nosnippet>638</a>				<span class="question-mark">?</span>candidate_hash,
 <a href=#639 id=639 data-nosnippet>639</a>				<span class="question-mark">?</span>para_id,
-<a href=#640 id=640 data-nosnippet>640</a>				<span class="string">"Seconded candidate unblocked {} collations"</span>,
-<a href=#641 id=641 data-nosnippet>641</a>				unblocked_collations.len(),
-<a href=#642 id=642 data-nosnippet>642</a>			);
-<a href=#643 id=643 data-nosnippet>643</a>
-<a href=#644 id=644 data-nosnippet>644</a>			<span class="self">self</span>.try_second_unblocked_collations(sender, unblocked_collations).<span class="kw">await</span>;
-<a href=#645 id=645 data-nosnippet>645</a>		}
-<a href=#646 id=646 data-nosnippet>646</a>	}
-<a href=#647 id=647 data-nosnippet>647</a>
-<a href=#648 id=648 data-nosnippet>648</a>	<span class="kw">pub fn </span>mark_replan(<span class="kw-2">&amp;mut </span><span class="self">self</span>) {
-<a href=#649 id=649 data-nosnippet>649</a>		<span class="self">self</span>.collation_manager.mark_replan()
-<a href=#650 id=650 data-nosnippet>650</a>	}
-<a href=#651 id=651 data-nosnippet>651</a>
-<a href=#652 id=652 data-nosnippet>652</a>	<span class="attr">#[cfg(test)]
-<a href=#653 id=653 data-nosnippet>653</a>	</span><span class="kw">pub fn </span>take_replan(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; bool {
-<a href=#654 id=654 data-nosnippet>654</a>		<span class="self">self</span>.collation_manager.take_replan()
-<a href=#655 id=655 data-nosnippet>655</a>	}
-<a href=#656 id=656 data-nosnippet>656</a>
-<a href=#657 id=657 data-nosnippet>657</a>	<span class="doccomment">/// Runs a planner pass if a launch-enabling mutation happened since the last one.
-<a href=#658 id=658 data-nosnippet>658</a>	/// Outer `None`: no pass ran. Inner value: the pass's fetch-delay, as before.
-<a href=#659 id=659 data-nosnippet>659</a>	</span><span class="kw">pub async fn </span>maybe_replan&lt;Sender: CollatorProtocolSenderTrait&gt;(
-<a href=#660 id=660 data-nosnippet>660</a>		<span class="kw-2">&amp;mut </span><span class="self">self</span>,
-<a href=#661 id=661 data-nosnippet>661</a>		sender: <span class="kw-2">&amp;mut </span>Sender,
-<a href=#662 id=662 data-nosnippet>662</a>	) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="prelude-ty">Option</span>&lt;Duration&gt;&gt; {
-<a href=#663 id=663 data-nosnippet>663</a>		<span class="kw">if </span>!<span class="self">self</span>.collation_manager.take_replan() {
-<a href=#664 id=664 data-nosnippet>664</a>			<span class="kw">return </span><span class="prelude-val">None</span>;
-<a href=#665 id=665 data-nosnippet>665</a>		}
-<a href=#666 id=666 data-nosnippet>666</a>		<span class="kw">let </span>paras: Vec&lt;ParaId&gt; = <span class="self">self</span>.collation_manager.assignments().into_iter().collect();
-<a href=#667 id=667 data-nosnippet>667</a>		<span class="kw">if </span>paras.is_empty() {
-<a href=#668 id=668 data-nosnippet>668</a>			<span class="kw">return </span><span class="prelude-val">None</span>;
-<a href=#669 id=669 data-nosnippet>669</a>		}
-<a href=#670 id=670 data-nosnippet>670</a>		<span class="kw">let </span>(tx, rx) = oneshot::channel();
-<a href=#671 id=671 data-nosnippet>671</a>		sender
-<a href=#672 id=672 data-nosnippet>672</a>			.send_message(ProspectiveParachainsMessage::GetKnownOutputHeads(paras, tx))
-<a href=#673 id=673 data-nosnippet>673</a>			.<span class="kw">await</span>;
-<a href=#674 id=674 data-nosnippet>674</a>		<span class="kw">let </span>pp_known = <span class="kw">match </span>rx.<span class="kw">await </span>{
-<a href=#675 id=675 data-nosnippet>675</a>			<span class="prelude-val">Ok</span>(known) =&gt; known,
-<a href=#676 id=676 data-nosnippet>676</a>			<span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; {
-<a href=#677 id=677 data-nosnippet>677</a>				<span class="macro">gum::warn!</span>(
-<a href=#678 id=678 data-nosnippet>678</a>					target: LOG_TARGET,
-<a href=#679 id=679 data-nosnippet>679</a>					<span class="string">"GetKnownOutputHeads responder dropped; skipping planner pass"</span>,
-<a href=#680 id=680 data-nosnippet>680</a>				);
-<a href=#681 id=681 data-nosnippet>681</a>				<span class="kw">return </span><span class="prelude-val">None</span>;
-<a href=#682 id=682 data-nosnippet>682</a>			},
-<a href=#683 id=683 data-nosnippet>683</a>		};
-<a href=#684 id=684 data-nosnippet>684</a>		<span class="prelude-val">Some</span>(<span class="self">self</span>.try_launch_new_fetch_requests(sender, <span class="kw-2">&amp;</span>pp_known).<span class="kw">await</span>)
-<a href=#685 id=685 data-nosnippet>685</a>	}
-<a href=#686 id=686 data-nosnippet>686</a>
-<a href=#687 id=687 data-nosnippet>687</a>	<span class="kw">pub async fn </span>try_launch_new_fetch_requests&lt;Sender: CollatorProtocolSenderTrait&gt;(
-<a href=#688 id=688 data-nosnippet>688</a>		<span class="kw-2">&amp;mut </span><span class="self">self</span>,
-<a href=#689 id=689 data-nosnippet>689</a>		sender: <span class="kw-2">&amp;mut </span>Sender,
-<a href=#690 id=690 data-nosnippet>690</a>		pp_known: <span class="kw-2">&amp;</span>KnownOutputHeads,
-<a href=#691 id=691 data-nosnippet>691</a>	) -&gt; <span class="prelude-ty">Option</span>&lt;Duration&gt; {
-<a href=#692 id=692 data-nosnippet>692</a>		<span class="kw">let </span>_timer = <span class="self">self</span>.metrics.time_handler(TimedHandler::LaunchFetchRequests);
-<a href=#693 id=693 data-nosnippet>693</a>
-<a href=#694 id=694 data-nosnippet>694</a>		<span class="kw">let </span>peer_manager = <span class="kw-2">&amp;</span><span class="self">self</span>.peer_manager;
-<a href=#695 id=695 data-nosnippet>695</a>		<span class="kw">let </span>connected_rep_query_fn = <span class="kw">move </span>|peer_id: <span class="kw-2">&amp;</span>PeerId, para_id: <span class="kw-2">&amp;</span>ParaId| {
-<a href=#696 id=696 data-nosnippet>696</a>			peer_manager.connected_peer_score(peer_id, para_id)
-<a href=#697 id=697 data-nosnippet>697</a>		};
-<a href=#698 id=698 data-nosnippet>698</a>		<span class="kw">let </span>max_reps = <span class="self">self
-<a href=#699 id=699 data-nosnippet>699</a>			</span>.peer_manager
-<a href=#700 id=700 data-nosnippet>700</a>			.max_scores_for_paras(<span class="self">self</span>.collation_manager.assignments())
-<a href=#701 id=701 data-nosnippet>701</a>			.<span class="kw">await</span>;
-<a href=#702 id=702 data-nosnippet>702</a>
-<a href=#703 id=703 data-nosnippet>703</a>		<span class="kw">let </span>metrics = <span class="kw-2">&amp;</span><span class="self">self</span>.metrics;
-<a href=#704 id=704 data-nosnippet>704</a>		<span class="kw">let </span>create_timer_fn = || metrics.time_collation_request_duration();
-<a href=#705 id=705 data-nosnippet>705</a>
-<a href=#706 id=706 data-nosnippet>706</a>		<span class="kw">let </span>(requests, maybe_delay) = <span class="self">self</span>.collation_manager.try_make_new_fetch_requests(
-<a href=#707 id=707 data-nosnippet>707</a>			connected_rep_query_fn,
-<a href=#708 id=708 data-nosnippet>708</a>			max_reps,
-<a href=#709 id=709 data-nosnippet>709</a>			pp_known,
-<a href=#710 id=710 data-nosnippet>710</a>			create_timer_fn,
-<a href=#711 id=711 data-nosnippet>711</a>		);
-<a href=#712 id=712 data-nosnippet>712</a>
-<a href=#713 id=713 data-nosnippet>713</a>		<span class="kw">if </span>!requests.is_empty() {
-<a href=#714 id=714 data-nosnippet>714</a>			<span class="macro">gum::debug!</span>(
-<a href=#715 id=715 data-nosnippet>715</a>				target: LOG_TARGET,
-<a href=#716 id=716 data-nosnippet>716</a>				<span class="question-mark">?</span>requests,
-<a href=#717 id=717 data-nosnippet>717</a>				<span class="string">"Sending {} collation fetch requests"</span>,
-<a href=#718 id=718 data-nosnippet>718</a>				requests.len()
-<a href=#719 id=719 data-nosnippet>719</a>			);
-<a href=#720 id=720 data-nosnippet>720</a>
-<a href=#721 id=721 data-nosnippet>721</a>			sender
-<a href=#722 id=722 data-nosnippet>722</a>				.send_message(NetworkBridgeTxMessage::SendRequests(
-<a href=#723 id=723 data-nosnippet>723</a>					requests,
-<a href=#724 id=724 data-nosnippet>724</a>					IfDisconnected::ImmediateError,
-<a href=#725 id=725 data-nosnippet>725</a>				))
-<a href=#726 id=726 data-nosnippet>726</a>				.<span class="kw">await</span>;
-<a href=#727 id=727 data-nosnippet>727</a>		}
-<a href=#728 id=728 data-nosnippet>728</a>
-<a href=#729 id=729 data-nosnippet>729</a>		maybe_delay
-<a href=#730 id=730 data-nosnippet>730</a>	}
-<a href=#731 id=731 data-nosnippet>731</a>
-<a href=#732 id=732 data-nosnippet>732</a>	<span class="kw">async fn </span>try_second_unblocked_collations&lt;Sender: CollatorProtocolSenderTrait&gt;(
-<a href=#733 id=733 data-nosnippet>733</a>		<span class="kw-2">&amp;mut </span><span class="self">self</span>,
-<a href=#734 id=734 data-nosnippet>734</a>		sender: <span class="kw-2">&amp;mut </span>Sender,
-<a href=#735 id=735 data-nosnippet>735</a>		unblocked_collations: Vec&lt;CanSecond&gt;,
-<a href=#736 id=736 data-nosnippet>736</a>	) {
-<a href=#737 id=737 data-nosnippet>737</a>		<span class="kw">for </span>can_second_unblocked <span class="kw">in </span>unblocked_collations {
-<a href=#738 id=738 data-nosnippet>738</a>			<span class="kw">match </span>can_second_unblocked {
-<a href=#739 id=739 data-nosnippet>739</a>				CanSecond::Yes(candidate_receipt, pov, pvd) =&gt; {
-<a href=#740 id=740 data-nosnippet>740</a>					<span class="kw">let </span>candidate_hash = candidate_receipt.hash();
-<a href=#741 id=741 data-nosnippet>741</a>					<span class="kw">let </span>para_id = candidate_receipt.descriptor.para_id();
-<a href=#742 id=742 data-nosnippet>742</a>					<span class="kw">let </span>scheduling_parent = candidate_receipt.descriptor().scheduling_parent();
-<a href=#743 id=743 data-nosnippet>743</a>
-<a href=#744 id=744 data-nosnippet>744</a>					sender
-<a href=#745 id=745 data-nosnippet>745</a>						.send_message(CandidateBackingMessage::Second {
-<a href=#746 id=746 data-nosnippet>746</a>							scheduling_parent,
-<a href=#747 id=747 data-nosnippet>747</a>							candidate: candidate_receipt,
-<a href=#748 id=748 data-nosnippet>748</a>							pvd,
-<a href=#749 id=749 data-nosnippet>749</a>							pov,
-<a href=#750 id=750 data-nosnippet>750</a>						})
-<a href=#751 id=751 data-nosnippet>751</a>						.<span class="kw">await</span>;
+<a href=#640 id=640 data-nosnippet>640</a>				<span class="string">"Seconded candidate unblocked a collation"</span>,
+<a href=#641 id=641 data-nosnippet>641</a>			);
+<a href=#642 id=642 data-nosnippet>642</a>
+<a href=#643 id=643 data-nosnippet>643</a>			<span class="self">self</span>.try_second_unblocked_collation(sender, unblocked_collation).<span class="kw">await</span>;
+<a href=#644 id=644 data-nosnippet>644</a>		}
+<a href=#645 id=645 data-nosnippet>645</a>	}
+<a href=#646 id=646 data-nosnippet>646</a>
+<a href=#647 id=647 data-nosnippet>647</a>	<span class="kw">pub fn </span>mark_replan(<span class="kw-2">&amp;mut </span><span class="self">self</span>) {
+<a href=#648 id=648 data-nosnippet>648</a>		<span class="self">self</span>.collation_manager.mark_replan()
+<a href=#649 id=649 data-nosnippet>649</a>	}
+<a href=#650 id=650 data-nosnippet>650</a>
+<a href=#651 id=651 data-nosnippet>651</a>	<span class="attr">#[cfg(test)]
+<a href=#652 id=652 data-nosnippet>652</a>	</span><span class="kw">pub fn </span>take_replan(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; bool {
+<a href=#653 id=653 data-nosnippet>653</a>		<span class="self">self</span>.collation_manager.take_replan()
+<a href=#654 id=654 data-nosnippet>654</a>	}
+<a href=#655 id=655 data-nosnippet>655</a>
+<a href=#656 id=656 data-nosnippet>656</a>	<span class="doccomment">/// Runs a planner pass if a launch-enabling mutation happened since the last one.
+<a href=#657 id=657 data-nosnippet>657</a>	/// Outer `None`: no pass ran. Inner value: the pass's fetch-delay, as before.
+<a href=#658 id=658 data-nosnippet>658</a>	</span><span class="kw">pub async fn </span>maybe_replan&lt;Sender: CollatorProtocolSenderTrait&gt;(
+<a href=#659 id=659 data-nosnippet>659</a>		<span class="kw-2">&amp;mut </span><span class="self">self</span>,
+<a href=#660 id=660 data-nosnippet>660</a>		sender: <span class="kw-2">&amp;mut </span>Sender,
+<a href=#661 id=661 data-nosnippet>661</a>	) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="prelude-ty">Option</span>&lt;Duration&gt;&gt; {
+<a href=#662 id=662 data-nosnippet>662</a>		<span class="kw">if </span>!<span class="self">self</span>.collation_manager.take_replan() {
+<a href=#663 id=663 data-nosnippet>663</a>			<span class="kw">return </span><span class="prelude-val">None</span>;
+<a href=#664 id=664 data-nosnippet>664</a>		}
+<a href=#665 id=665 data-nosnippet>665</a>		<span class="kw">let </span>paras: Vec&lt;ParaId&gt; = <span class="self">self</span>.collation_manager.assignments().into_iter().collect();
+<a href=#666 id=666 data-nosnippet>666</a>		<span class="kw">if </span>paras.is_empty() {
+<a href=#667 id=667 data-nosnippet>667</a>			<span class="kw">return </span><span class="prelude-val">None</span>;
+<a href=#668 id=668 data-nosnippet>668</a>		}
+<a href=#669 id=669 data-nosnippet>669</a>		<span class="kw">let </span>(tx, rx) = oneshot::channel();
+<a href=#670 id=670 data-nosnippet>670</a>		sender
+<a href=#671 id=671 data-nosnippet>671</a>			.send_message(ProspectiveParachainsMessage::GetKnownOutputHeads(paras, tx))
+<a href=#672 id=672 data-nosnippet>672</a>			.<span class="kw">await</span>;
+<a href=#673 id=673 data-nosnippet>673</a>		<span class="kw">let </span>pp_known = <span class="kw">match </span>rx.<span class="kw">await </span>{
+<a href=#674 id=674 data-nosnippet>674</a>			<span class="prelude-val">Ok</span>(known) =&gt; known,
+<a href=#675 id=675 data-nosnippet>675</a>			<span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; {
+<a href=#676 id=676 data-nosnippet>676</a>				<span class="macro">gum::warn!</span>(
+<a href=#677 id=677 data-nosnippet>677</a>					target: LOG_TARGET,
+<a href=#678 id=678 data-nosnippet>678</a>					<span class="string">"GetKnownOutputHeads responder dropped; skipping planner pass"</span>,
+<a href=#679 id=679 data-nosnippet>679</a>				);
+<a href=#680 id=680 data-nosnippet>680</a>				<span class="kw">return </span><span class="prelude-val">None</span>;
+<a href=#681 id=681 data-nosnippet>681</a>			},
+<a href=#682 id=682 data-nosnippet>682</a>		};
+<a href=#683 id=683 data-nosnippet>683</a>		<span class="prelude-val">Some</span>(<span class="self">self</span>.try_launch_new_fetch_requests(sender, <span class="kw-2">&amp;</span>pp_known).<span class="kw">await</span>)
+<a href=#684 id=684 data-nosnippet>684</a>	}
+<a href=#685 id=685 data-nosnippet>685</a>
+<a href=#686 id=686 data-nosnippet>686</a>	<span class="kw">pub async fn </span>try_launch_new_fetch_requests&lt;Sender: CollatorProtocolSenderTrait&gt;(
+<a href=#687 id=687 data-nosnippet>687</a>		<span class="kw-2">&amp;mut </span><span class="self">self</span>,
+<a href=#688 id=688 data-nosnippet>688</a>		sender: <span class="kw-2">&amp;mut </span>Sender,
+<a href=#689 id=689 data-nosnippet>689</a>		pp_known: <span class="kw-2">&amp;</span>KnownOutputHeads,
+<a href=#690 id=690 data-nosnippet>690</a>	) -&gt; <span class="prelude-ty">Option</span>&lt;Duration&gt; {
+<a href=#691 id=691 data-nosnippet>691</a>		<span class="kw">let </span>_timer = <span class="self">self</span>.metrics.time_handler(TimedHandler::LaunchFetchRequests);
+<a href=#692 id=692 data-nosnippet>692</a>
+<a href=#693 id=693 data-nosnippet>693</a>		<span class="kw">let </span>peer_manager = <span class="kw-2">&amp;</span><span class="self">self</span>.peer_manager;
+<a href=#694 id=694 data-nosnippet>694</a>		<span class="kw">let </span>connected_rep_query_fn = <span class="kw">move </span>|peer_id: <span class="kw-2">&amp;</span>PeerId, para_id: <span class="kw-2">&amp;</span>ParaId| {
+<a href=#695 id=695 data-nosnippet>695</a>			peer_manager.connected_peer_score(peer_id, para_id)
+<a href=#696 id=696 data-nosnippet>696</a>		};
+<a href=#697 id=697 data-nosnippet>697</a>		<span class="kw">let </span>max_reps = <span class="self">self
+<a href=#698 id=698 data-nosnippet>698</a>			</span>.peer_manager
+<a href=#699 id=699 data-nosnippet>699</a>			.max_scores_for_paras(<span class="self">self</span>.collation_manager.assignments())
+<a href=#700 id=700 data-nosnippet>700</a>			.<span class="kw">await</span>;
+<a href=#701 id=701 data-nosnippet>701</a>
+<a href=#702 id=702 data-nosnippet>702</a>		<span class="kw">let </span>metrics = <span class="kw-2">&amp;</span><span class="self">self</span>.metrics;
+<a href=#703 id=703 data-nosnippet>703</a>		<span class="kw">let </span>create_timer_fn = || metrics.time_collation_request_duration();
+<a href=#704 id=704 data-nosnippet>704</a>
+<a href=#705 id=705 data-nosnippet>705</a>		<span class="kw">let </span>(requests, maybe_delay) = <span class="self">self</span>.collation_manager.try_make_new_fetch_requests(
+<a href=#706 id=706 data-nosnippet>706</a>			connected_rep_query_fn,
+<a href=#707 id=707 data-nosnippet>707</a>			max_reps,
+<a href=#708 id=708 data-nosnippet>708</a>			pp_known,
+<a href=#709 id=709 data-nosnippet>709</a>			create_timer_fn,
+<a href=#710 id=710 data-nosnippet>710</a>		);
+<a href=#711 id=711 data-nosnippet>711</a>
+<a href=#712 id=712 data-nosnippet>712</a>		<span class="kw">if </span>!requests.is_empty() {
+<a href=#713 id=713 data-nosnippet>713</a>			<span class="macro">gum::debug!</span>(
+<a href=#714 id=714 data-nosnippet>714</a>				target: LOG_TARGET,
+<a href=#715 id=715 data-nosnippet>715</a>				<span class="question-mark">?</span>requests,
+<a href=#716 id=716 data-nosnippet>716</a>				<span class="string">"Sending {} collation fetch requests"</span>,
+<a href=#717 id=717 data-nosnippet>717</a>				requests.len()
+<a href=#718 id=718 data-nosnippet>718</a>			);
+<a href=#719 id=719 data-nosnippet>719</a>
+<a href=#720 id=720 data-nosnippet>720</a>			sender
+<a href=#721 id=721 data-nosnippet>721</a>				.send_message(NetworkBridgeTxMessage::SendRequests(
+<a href=#722 id=722 data-nosnippet>722</a>					requests,
+<a href=#723 id=723 data-nosnippet>723</a>					IfDisconnected::ImmediateError,
+<a href=#724 id=724 data-nosnippet>724</a>				))
+<a href=#725 id=725 data-nosnippet>725</a>				.<span class="kw">await</span>;
+<a href=#726 id=726 data-nosnippet>726</a>		}
+<a href=#727 id=727 data-nosnippet>727</a>
+<a href=#728 id=728 data-nosnippet>728</a>		maybe_delay
+<a href=#729 id=729 data-nosnippet>729</a>	}
+<a href=#730 id=730 data-nosnippet>730</a>
+<a href=#731 id=731 data-nosnippet>731</a>	<span class="kw">async fn </span>try_second_unblocked_collation&lt;Sender: CollatorProtocolSenderTrait&gt;(
+<a href=#732 id=732 data-nosnippet>732</a>		<span class="kw-2">&amp;mut </span><span class="self">self</span>,
+<a href=#733 id=733 data-nosnippet>733</a>		sender: <span class="kw-2">&amp;mut </span>Sender,
+<a href=#734 id=734 data-nosnippet>734</a>		can_second_unblocked: CanSecond,
+<a href=#735 id=735 data-nosnippet>735</a>	) {
+<a href=#736 id=736 data-nosnippet>736</a>		<span class="kw">match </span>can_second_unblocked {
+<a href=#737 id=737 data-nosnippet>737</a>			CanSecond::Yes(candidate_receipt, pov, pvd) =&gt; {
+<a href=#738 id=738 data-nosnippet>738</a>				<span class="kw">let </span>candidate_hash = candidate_receipt.hash();
+<a href=#739 id=739 data-nosnippet>739</a>				<span class="kw">let </span>para_id = candidate_receipt.descriptor.para_id();
+<a href=#740 id=740 data-nosnippet>740</a>				<span class="kw">let </span>scheduling_parent = candidate_receipt.descriptor().scheduling_parent();
+<a href=#741 id=741 data-nosnippet>741</a>
+<a href=#742 id=742 data-nosnippet>742</a>				sender
+<a href=#743 id=743 data-nosnippet>743</a>					.send_message(CandidateBackingMessage::Second {
+<a href=#744 id=744 data-nosnippet>744</a>						scheduling_parent,
+<a href=#745 id=745 data-nosnippet>745</a>						candidate: candidate_receipt,
+<a href=#746 id=746 data-nosnippet>746</a>						pvd,
+<a href=#747 id=747 data-nosnippet>747</a>						pov,
+<a href=#748 id=748 data-nosnippet>748</a>					})
+<a href=#749 id=749 data-nosnippet>749</a>					.<span class="kw">await</span>;
+<a href=#750 id=750 data-nosnippet>750</a>
+<a href=#751 id=751 data-nosnippet>751</a>				<span class="self">self</span>.metrics.on_collation_seconded(<span class="kw-2">&amp;</span>para_id);
 <a href=#752 id=752 data-nosnippet>752</a>
-<a href=#753 id=753 data-nosnippet>753</a>					<span class="self">self</span>.metrics.on_collation_seconded(<span class="kw-2">&amp;</span>para_id);
-<a href=#754 id=754 data-nosnippet>754</a>
-<a href=#755 id=755 data-nosnippet>755</a>					<span class="macro">gum::debug!</span>(
-<a href=#756 id=756 data-nosnippet>756</a>						target: LOG_TARGET,
-<a href=#757 id=757 data-nosnippet>757</a>						<span class="question-mark">?</span>scheduling_parent,
-<a href=#758 id=758 data-nosnippet>758</a>						<span class="question-mark">?</span>candidate_hash,
-<a href=#759 id=759 data-nosnippet>759</a>						<span class="question-mark">?</span>para_id,
-<a href=#760 id=760 data-nosnippet>760</a>						<span class="string">"Started seconding unblocked collation"
-<a href=#761 id=761 data-nosnippet>761</a>					</span>);
-<a href=#762 id=762 data-nosnippet>762</a>				},
-<a href=#763 id=763 data-nosnippet>763</a>				CanSecond::No(maybe_slash, reject_info) =&gt; {
-<a href=#764 id=764 data-nosnippet>764</a>					<span class="macro">gum::debug!</span>(
-<a href=#765 id=765 data-nosnippet>765</a>						target: LOG_TARGET,
-<a href=#766 id=766 data-nosnippet>766</a>						scheduling_parent = <span class="question-mark">?</span>reject_info.scheduling_parent,
-<a href=#767 id=767 data-nosnippet>767</a>						maybe_candidate_hash = <span class="question-mark">?</span>reject_info.maybe_candidate_hash,
-<a href=#768 id=768 data-nosnippet>768</a>						para_id = <span class="question-mark">?</span>reject_info.para_id,
-<a href=#769 id=769 data-nosnippet>769</a>						<span class="string">"Cannot second unblocked collation"
-<a href=#770 id=770 data-nosnippet>770</a>					</span>);
-<a href=#771 id=771 data-nosnippet>771</a>
-<a href=#772 id=772 data-nosnippet>772</a>					<span class="kw">if let </span><span class="prelude-val">Some</span>(slash) = maybe_slash {
-<a href=#773 id=773 data-nosnippet>773</a>						<span class="self">self</span>.metrics.on_slash_failed_fetch(<span class="kw-2">&amp;</span>reject_info.para_id);
-<a href=#774 id=774 data-nosnippet>774</a>						<span class="self">self</span>.peer_manager
-<a href=#775 id=775 data-nosnippet>775</a>							.slash_reputation(<span class="kw-2">&amp;</span>reject_info.peer_id, <span class="kw-2">&amp;</span>reject_info.para_id, slash)
-<a href=#776 id=776 data-nosnippet>776</a>							.<span class="kw">await</span>;
-<a href=#777 id=777 data-nosnippet>777</a>					}
-<a href=#778 id=778 data-nosnippet>778</a>
-<a href=#779 id=779 data-nosnippet>779</a>					<span class="self">self</span>.collation_manager.release_slot(
-<a href=#780 id=780 data-nosnippet>780</a>						<span class="kw-2">&amp;</span>reject_info.scheduling_parent,
-<a href=#781 id=781 data-nosnippet>781</a>						reject_info.para_id,
-<a href=#782 id=782 data-nosnippet>782</a>						reject_info.maybe_candidate_hash.as_ref(),
-<a href=#783 id=783 data-nosnippet>783</a>						reject_info.maybe_output_head_hash,
-<a href=#784 id=784 data-nosnippet>784</a>					);
-<a href=#785 id=785 data-nosnippet>785</a>				},
-<a href=#786 id=786 data-nosnippet>786</a>				CanSecond::BlockedOnParent(parent, reject_info) =&gt; {
-<a href=#787 id=787 data-nosnippet>787</a>					<span class="macro">gum::warn!</span>(
-<a href=#788 id=788 data-nosnippet>788</a>						target: LOG_TARGET,
-<a href=#789 id=789 data-nosnippet>789</a>						scheduling_parent = <span class="question-mark">?</span>reject_info.scheduling_parent,
-<a href=#790 id=790 data-nosnippet>790</a>						maybe_candidate_hash = <span class="question-mark">?</span>reject_info.maybe_candidate_hash,
-<a href=#791 id=791 data-nosnippet>791</a>						<span class="question-mark">?</span>parent,
-<a href=#792 id=792 data-nosnippet>792</a>						para_id = <span class="question-mark">?</span>reject_info.para_id,
-<a href=#793 id=793 data-nosnippet>793</a>						<span class="string">"Cannot second unblocked collation even though its parent was just seconded"
-<a href=#794 id=794 data-nosnippet>794</a>					</span>);
-<a href=#795 id=795 data-nosnippet>795</a>
-<a href=#796 id=796 data-nosnippet>796</a>					<span class="self">self</span>.collation_manager.release_slot(
-<a href=#797 id=797 data-nosnippet>797</a>						<span class="kw-2">&amp;</span>reject_info.scheduling_parent,
-<a href=#798 id=798 data-nosnippet>798</a>						reject_info.para_id,
-<a href=#799 id=799 data-nosnippet>799</a>						reject_info.maybe_candidate_hash.as_ref(),
-<a href=#800 id=800 data-nosnippet>800</a>						reject_info.maybe_output_head_hash,
-<a href=#801 id=801 data-nosnippet>801</a>					);
-<a href=#802 id=802 data-nosnippet>802</a>				},
-<a href=#803 id=803 data-nosnippet>803</a>			}
-<a href=#804 id=804 data-nosnippet>804</a>		}
-<a href=#805 id=805 data-nosnippet>805</a>	}
-<a href=#806 id=806 data-nosnippet>806</a>
-<a href=#807 id=807 data-nosnippet>807</a>	<span class="attr">#[cfg(test)]
-<a href=#808 id=808 data-nosnippet>808</a>	</span><span class="kw">pub fn </span>connected_peers(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; std::collections::BTreeSet&lt;PeerId&gt; {
-<a href=#809 id=809 data-nosnippet>809</a>		<span class="self">self</span>.peer_manager.connected_peers()
-<a href=#810 id=810 data-nosnippet>810</a>	}
-<a href=#811 id=811 data-nosnippet>811</a>
-<a href=#812 id=812 data-nosnippet>812</a>	<span class="attr">#[cfg(test)]
-<a href=#813 id=813 data-nosnippet>813</a>	</span><span class="kw">pub fn </span>advertisements(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; std::collections::BTreeSet&lt;<span class="kw">super</span>::common::Advertisement&gt; {
-<a href=#814 id=814 data-nosnippet>814</a>		<span class="self">self</span>.collation_manager.advertisements()
-<a href=#815 id=815 data-nosnippet>815</a>	}
-<a href=#816 id=816 data-nosnippet>816</a>
-<a href=#817 id=817 data-nosnippet>817</a>	<span class="attr">#[cfg(test)]
-<a href=#818 id=818 data-nosnippet>818</a>	</span><span class="kw">pub fn </span>segments(
-<a href=#819 id=819 data-nosnippet>819</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#820 id=820 data-nosnippet>820</a>	) -&gt; std::collections::BTreeSet&lt;(Hash, PeerId, Vec&lt;<span class="kw">super</span>::common::ProspectiveCandidate&gt;)&gt; {
-<a href=#821 id=821 data-nosnippet>821</a>		<span class="self">self</span>.collation_manager.segments()
-<a href=#822 id=822 data-nosnippet>822</a>	}
-<a href=#823 id=823 data-nosnippet>823</a>
-<a href=#824 id=824 data-nosnippet>824</a>	<span class="attr">#[cfg(test)]
-<a href=#825 id=825 data-nosnippet>825</a>	</span><span class="kw">pub async fn </span>processed_finalized_block_number(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;BlockNumber&gt; {
-<a href=#826 id=826 data-nosnippet>826</a>		<span class="self">self</span>.peer_manager.processed_finalized_block_number().<span class="kw">await
-<a href=#827 id=827 data-nosnippet>827</a>	</span>}
-<a href=#828 id=828 data-nosnippet>828</a>}
-<a href=#829 id=829 data-nosnippet>829</a>
-<a href=#830 id=830 data-nosnippet>830</a><span class="comment">// Specific implementation for PersistentDb to support disk persistence.
-<a href=#831 id=831 data-nosnippet>831</a></span><span class="kw">impl </span>State&lt;PersistentDb&gt; {
-<a href=#832 id=832 data-nosnippet>832</a>	<span class="doccomment">/// Persist the reputation database to disk asynchronously (fire-and-forget).
-<a href=#833 id=833 data-nosnippet>833</a>	/// Called on periodic timer.
-<a href=#834 id=834 data-nosnippet>834</a>	</span><span class="kw">pub fn </span>background_persist_reputations(<span class="kw-2">&amp;mut </span><span class="self">self</span>) {
-<a href=#835 id=835 data-nosnippet>835</a>		<span class="self">self</span>.peer_manager.persist_to_disk_async();
-<a href=#836 id=836 data-nosnippet>836</a>	}
-<a href=#837 id=837 data-nosnippet>837</a>
-<a href=#838 id=838 data-nosnippet>838</a>	<span class="doccomment">/// Persist the reputation database to disk and wait for completion.
-<a href=#839 id=839 data-nosnippet>839</a>	/// Called on graceful shutdown.
-<a href=#840 id=840 data-nosnippet>840</a>	</span><span class="kw">pub async fn </span>persist_reputations(<span class="kw-2">&amp;mut </span><span class="self">self</span>) {
-<a href=#841 id=841 data-nosnippet>841</a>		<span class="self">self</span>.peer_manager.persist_and_wait().<span class="kw">await</span>;
-<a href=#842 id=842 data-nosnippet>842</a>	}
-<a href=#843 id=843 data-nosnippet>843</a>}
+<a href=#753 id=753 data-nosnippet>753</a>				<span class="macro">gum::debug!</span>(
+<a href=#754 id=754 data-nosnippet>754</a>					target: LOG_TARGET,
+<a href=#755 id=755 data-nosnippet>755</a>					<span class="question-mark">?</span>scheduling_parent,
+<a href=#756 id=756 data-nosnippet>756</a>					<span class="question-mark">?</span>candidate_hash,
+<a href=#757 id=757 data-nosnippet>757</a>					<span class="question-mark">?</span>para_id,
+<a href=#758 id=758 data-nosnippet>758</a>					<span class="string">"Started seconding unblocked collation"
+<a href=#759 id=759 data-nosnippet>759</a>				</span>);
+<a href=#760 id=760 data-nosnippet>760</a>			},
+<a href=#761 id=761 data-nosnippet>761</a>			CanSecond::No(maybe_slash, reject_info) =&gt; {
+<a href=#762 id=762 data-nosnippet>762</a>				<span class="macro">gum::debug!</span>(
+<a href=#763 id=763 data-nosnippet>763</a>					target: LOG_TARGET,
+<a href=#764 id=764 data-nosnippet>764</a>					scheduling_parent = <span class="question-mark">?</span>reject_info.scheduling_parent,
+<a href=#765 id=765 data-nosnippet>765</a>					maybe_candidate_hash = <span class="question-mark">?</span>reject_info.maybe_candidate_hash,
+<a href=#766 id=766 data-nosnippet>766</a>					para_id = <span class="question-mark">?</span>reject_info.para_id,
+<a href=#767 id=767 data-nosnippet>767</a>					<span class="string">"Cannot second unblocked collation"
+<a href=#768 id=768 data-nosnippet>768</a>				</span>);
+<a href=#769 id=769 data-nosnippet>769</a>
+<a href=#770 id=770 data-nosnippet>770</a>				<span class="kw">if let </span><span class="prelude-val">Some</span>(slash) = maybe_slash {
+<a href=#771 id=771 data-nosnippet>771</a>					<span class="self">self</span>.metrics.on_slash_failed_fetch(<span class="kw-2">&amp;</span>reject_info.para_id);
+<a href=#772 id=772 data-nosnippet>772</a>					<span class="self">self</span>.peer_manager
+<a href=#773 id=773 data-nosnippet>773</a>						.slash_reputation(<span class="kw-2">&amp;</span>reject_info.peer_id, <span class="kw-2">&amp;</span>reject_info.para_id, slash)
+<a href=#774 id=774 data-nosnippet>774</a>						.<span class="kw">await</span>;
+<a href=#775 id=775 data-nosnippet>775</a>				}
+<a href=#776 id=776 data-nosnippet>776</a>
+<a href=#777 id=777 data-nosnippet>777</a>				<span class="self">self</span>.collation_manager.release_slot(
+<a href=#778 id=778 data-nosnippet>778</a>					<span class="kw-2">&amp;</span>reject_info.scheduling_parent,
+<a href=#779 id=779 data-nosnippet>779</a>					reject_info.para_id,
+<a href=#780 id=780 data-nosnippet>780</a>					reject_info.maybe_candidate_hash.as_ref(),
+<a href=#781 id=781 data-nosnippet>781</a>					reject_info.maybe_output_head_hash,
+<a href=#782 id=782 data-nosnippet>782</a>				);
+<a href=#783 id=783 data-nosnippet>783</a>			},
+<a href=#784 id=784 data-nosnippet>784</a>			CanSecond::BlockedOnParent(parent, reject_info) =&gt; {
+<a href=#785 id=785 data-nosnippet>785</a>				<span class="macro">gum::warn!</span>(
+<a href=#786 id=786 data-nosnippet>786</a>					target: LOG_TARGET,
+<a href=#787 id=787 data-nosnippet>787</a>					scheduling_parent = <span class="question-mark">?</span>reject_info.scheduling_parent,
+<a href=#788 id=788 data-nosnippet>788</a>					maybe_candidate_hash = <span class="question-mark">?</span>reject_info.maybe_candidate_hash,
+<a href=#789 id=789 data-nosnippet>789</a>					<span class="question-mark">?</span>parent,
+<a href=#790 id=790 data-nosnippet>790</a>					para_id = <span class="question-mark">?</span>reject_info.para_id,
+<a href=#791 id=791 data-nosnippet>791</a>					<span class="string">"Cannot second unblocked collation even though its parent was just seconded"
+<a href=#792 id=792 data-nosnippet>792</a>				</span>);
+<a href=#793 id=793 data-nosnippet>793</a>
+<a href=#794 id=794 data-nosnippet>794</a>				<span class="self">self</span>.collation_manager.release_slot(
+<a href=#795 id=795 data-nosnippet>795</a>					<span class="kw-2">&amp;</span>reject_info.scheduling_parent,
+<a href=#796 id=796 data-nosnippet>796</a>					reject_info.para_id,
+<a href=#797 id=797 data-nosnippet>797</a>					reject_info.maybe_candidate_hash.as_ref(),
+<a href=#798 id=798 data-nosnippet>798</a>					reject_info.maybe_output_head_hash,
+<a href=#799 id=799 data-nosnippet>799</a>				);
+<a href=#800 id=800 data-nosnippet>800</a>			},
+<a href=#801 id=801 data-nosnippet>801</a>		}
+<a href=#802 id=802 data-nosnippet>802</a>	}
+<a href=#803 id=803 data-nosnippet>803</a>
+<a href=#804 id=804 data-nosnippet>804</a>	<span class="attr">#[cfg(test)]
+<a href=#805 id=805 data-nosnippet>805</a>	</span><span class="kw">pub fn </span>connected_peers(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; std::collections::BTreeSet&lt;PeerId&gt; {
+<a href=#806 id=806 data-nosnippet>806</a>		<span class="self">self</span>.peer_manager.connected_peers()
+<a href=#807 id=807 data-nosnippet>807</a>	}
+<a href=#808 id=808 data-nosnippet>808</a>
+<a href=#809 id=809 data-nosnippet>809</a>	<span class="attr">#[cfg(test)]
+<a href=#810 id=810 data-nosnippet>810</a>	</span><span class="kw">pub fn </span>advertisements(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; std::collections::BTreeSet&lt;<span class="kw">super</span>::common::Advertisement&gt; {
+<a href=#811 id=811 data-nosnippet>811</a>		<span class="self">self</span>.collation_manager.advertisements()
+<a href=#812 id=812 data-nosnippet>812</a>	}
+<a href=#813 id=813 data-nosnippet>813</a>
+<a href=#814 id=814 data-nosnippet>814</a>	<span class="attr">#[cfg(test)]
+<a href=#815 id=815 data-nosnippet>815</a>	</span><span class="kw">pub fn </span>segments(
+<a href=#816 id=816 data-nosnippet>816</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#817 id=817 data-nosnippet>817</a>	) -&gt; std::collections::BTreeSet&lt;(Hash, PeerId, Vec&lt;<span class="kw">super</span>::common::ProspectiveCandidate&gt;)&gt; {
+<a href=#818 id=818 data-nosnippet>818</a>		<span class="self">self</span>.collation_manager.segments()
+<a href=#819 id=819 data-nosnippet>819</a>	}
+<a href=#820 id=820 data-nosnippet>820</a>
+<a href=#821 id=821 data-nosnippet>821</a>	<span class="attr">#[cfg(test)]
+<a href=#822 id=822 data-nosnippet>822</a>	</span><span class="kw">pub async fn </span>processed_finalized_block_number(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;BlockNumber&gt; {
+<a href=#823 id=823 data-nosnippet>823</a>		<span class="self">self</span>.peer_manager.processed_finalized_block_number().<span class="kw">await
+<a href=#824 id=824 data-nosnippet>824</a>	</span>}
+<a href=#825 id=825 data-nosnippet>825</a>}
+<a href=#826 id=826 data-nosnippet>826</a>
+<a href=#827 id=827 data-nosnippet>827</a><span class="comment">// Specific implementation for PersistentDb to support disk persistence.
+<a href=#828 id=828 data-nosnippet>828</a></span><span class="kw">impl </span>State&lt;PersistentDb&gt; {
+<a href=#829 id=829 data-nosnippet>829</a>	<span class="doccomment">/// Persist the reputation database to disk asynchronously (fire-and-forget).
+<a href=#830 id=830 data-nosnippet>830</a>	/// Called on periodic timer.
+<a href=#831 id=831 data-nosnippet>831</a>	</span><span class="kw">pub fn </span>background_persist_reputations(<span class="kw-2">&amp;mut </span><span class="self">self</span>) {
+<a href=#832 id=832 data-nosnippet>832</a>		<span class="self">self</span>.peer_manager.persist_to_disk_async();
+<a href=#833 id=833 data-nosnippet>833</a>	}
+<a href=#834 id=834 data-nosnippet>834</a>
+<a href=#835 id=835 data-nosnippet>835</a>	<span class="doccomment">/// Persist the reputation database to disk and wait for completion.
+<a href=#836 id=836 data-nosnippet>836</a>	/// Called on graceful shutdown.
+<a href=#837 id=837 data-nosnippet>837</a>	</span><span class="kw">pub async fn </span>persist_reputations(<span class="kw-2">&amp;mut </span><span class="self">self</span>) {
+<a href=#838 id=838 data-nosnippet>838</a>		<span class="self">self</span>.peer_manager.persist_and_wait().<span class="kw">await</span>;
+<a href=#839 id=839 data-nosnippet>839</a>	}
+<a href=#840 id=840 data-nosnippet>840</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

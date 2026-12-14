@@ -164,7 +164,7 @@ out if executed with <code>--nocapture</code>, or if the test panics.</p>
 	<span class="macro">println!</span>(<span class="string">"Hello, world!"</span>);
 }</code></pre></div>
 <p>within the pallet, if you want to use the standard <code>println!</code>, it needs to be wrapped in
-<a href="../../../sp_std/macro.if_std.html" title="macro sp_std::if_std"><code>sp_std::if_std</code></a>. Of course, this means that this print code is only available to you in the
+[<code>sp_std::if_std</code>]. Of course, this means that this print code is only available to you in the
 <code>std</code> compiler flag, and never present in a wasm build.</p>
 
 <div class="example-wrap"><pre class="rust rust-example-rendered"><code><span class="comment">// somewhere in your pallet. This is not a real pallet code.
@@ -178,7 +178,7 @@ out if executed with <code>--nocapture</code>, or if the test panics.</p>
 		}
 	}
 }</code></pre></div><h3 id="using-log"><a class="doc-anchor" href="#using-log">§</a>Using <code>log</code></h3>
-<p>First, ensure you are familiar with the <a href="https://docs.rs/log/0.4.29/log/index.html" title="mod log"><code>log</code></a> crate. In short, each log statement has:</p>
+<p>First, ensure you are familiar with the [<code>log</code>] crate. In short, each log statement has:</p>
 <ol>
 <li><code>log-level</code>, signifying how important it is.</li>
 <li><code>log-target</code>, signifying to which component it belongs.</li>
@@ -193,7 +193,7 @@ std = [
 	// snip -- other pallets
 	&quot;log/std&quot;
 ]</code></pre></div>
-<p>More conveniently, the <code>frame</code> umbrella crate re-exports the log crate as <a href="https://docs.rs/log/0.4.29/log/index.html" title="mod log"><code>frame::log</code></a>.</p>
+<p>More conveniently, the <code>frame</code> umbrella crate re-exports the log crate as [<code>frame::log</code>].</p>
 <p>Then, the pallet can use this crate to emit log statements. In this statement, we use the info
 level, and the target is <code>pallet-example</code>.</p>
 

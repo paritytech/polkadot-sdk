@@ -190,7 +190,7 @@ auto-completing filenames.</p>
 </div><section id="variant.CommandName" class="variant"><a href="#variant.CommandName" class="anchor">§</a><h3 class="code-header">CommandName</h3></section><div class="docblock"><p>Name of a command, without arguments. May be relative to PATH, or full path to executable.</p>
 </div><section id="variant.CommandString" class="variant"><a href="#variant.CommandString" class="anchor">§</a><h3 class="code-header">CommandString</h3></section><div class="docblock"><p>A single string containing a command and its arguments.</p>
 </div><section id="variant.CommandWithArguments" class="variant"><a href="#variant.CommandWithArguments" class="anchor">§</a><h3 class="code-header">CommandWithArguments</h3></section><div class="docblock"><p>Capture the remaining arguments as a command name and arguments for that command. This is
-common when writing shell wrappers that execute anther command, for example <code>sudo</code> or <code>env</code>.</p>
+common when writing shell wrappers that execute another command, for example <code>sudo</code> or <code>env</code>.</p>
 <p>This hint is special, the argument must be a positional argument and have
 <a href="struct.Arg.html#method.num_args" title="method yet_another_parachain_runtime::sc_cli::clap::Arg::num_args"><code>.num_args(1..)</code></a> and Command must use <a href="struct.Command.html#method.trailing_var_arg" title="method yet_another_parachain_runtime::sc_cli::clap::Command::trailing_var_arg"><code>Command::trailing_var_arg(true)</code></a>. The result is that the
 command line <code>my_app ls -la /</code> will be parsed as <code>["ls", "-la", "/"]</code> and clap won’t try to
