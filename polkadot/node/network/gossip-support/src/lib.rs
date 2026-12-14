@@ -226,7 +226,7 @@ where
 					// the resolved authorities to the health subsystem
 					self.health.report(Observation::ConnectedValidators {
 						validators: self.session_validators.clone(),
-						connected: self.connected_authorities.keys().cloned().collect(),
+						connected: self.connected_authorities.clone(),
 						resolved: self.resolved_authorities.keys().cloned().collect(),
 					});
 				},

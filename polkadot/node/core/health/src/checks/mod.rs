@@ -20,10 +20,14 @@
 
 mod reachability;
 mod validator_connectivity;
+mod validator_rtt;
+
+pub use validator_rtt::RTT_POLL_INTERVAL;
 
 use crate::{Observation, LOG_TARGET};
 use reachability::Reachability;
 use validator_connectivity::ValidatorConnectivity;
+use validator_rtt::ValidatorRtt;
 
 /// What the subsystem tells the checks.
 pub enum Event {
@@ -36,6 +40,7 @@ pub enum Event {
 pub struct Checks {
 	reachability: Reachability,
 	validator_connectivity: ValidatorConnectivity,
+	validator_rtt: ValidatorRtt,
 }
 
 impl Checks {
@@ -46,9 +51,15 @@ impl Checks {
 
 		match observation {
 			Observation::ConnectedValidators { validators, connected, resolved } => {
-				self.validator_connectivity.on_session_validators(validators);
-				self.validator_connectivity.on_connected_validators(connected, resolved)
+				self.validator_connectivity.on_session_validators(validators.clone());
+				self.validator_connectivity
+					.on_connected_validators(connected.keys().cloned().collect(), resolved);
+				// The connected authorities first: a change of the session validators prunes the
+				// samples by them.
+				self.validator_rtt.on_connected_validators(connected);
+				self.validator_rtt.on_session_validators(validators);
 			},
+			Observation::PeerRtts { rtts } => self.validator_rtt.on_peer_rtts(rtts),
 			Observation::InboundConnection { peer } => {
 				self.reachability.on_inbound_connection(peer)
 			},
@@ -64,6 +75,7 @@ impl Checks {
 			Event::Tick => {
 				self.reachability.on_tick();
 				self.validator_connectivity.on_tick();
+				self.validator_rtt.on_tick();
 			},
 		}
 	}

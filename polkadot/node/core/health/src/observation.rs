@@ -18,20 +18,27 @@
 
 use polkadot_primitives::AuthorityDiscoveryId;
 use sc_network_types::PeerId;
-use std::collections::HashSet;
+use std::{
+	collections::{HashMap, HashSet},
+	time::{Duration, Instant},
+};
 
 /// One measurement = one variant. Fields are the concrete values.
 #[derive(Debug, Clone)]
 pub enum Observation {
 	/// The authorities we hold a validation peer set connection with, a snapshot gossip support
 	/// reports at every active leaf. May contain authorities of past, current and next sessions.
-	/// `resolved` are the authorities gossip support knows an address of. `validators` are the
-	/// other validators of the current session, `None` when we are not one of them.
+	/// `connected` holds the peer each of them is connected as. `resolved` are the authorities
+	/// gossip support knows an address of. `validators` are the other validators of the current
+	/// session, `None` when we are not one of them.
 	ConnectedValidators {
 		validators: Option<HashSet<AuthorityDiscoveryId>>,
-		connected: HashSet<AuthorityDiscoveryId>,
+		connected: HashMap<AuthorityDiscoveryId, PeerId>,
 		resolved: HashSet<AuthorityDiscoveryId>,
 	},
+	/// The latest ping round-trip time of the connected peers, validators or not, and when it was
+	/// measured.
+	PeerRtts { rtts: HashMap<PeerId, (Duration, Instant)> },
 	/// A peer opened a connection to us.
 	InboundConnection { peer: PeerId },
 	/// A peer connection was closed.
