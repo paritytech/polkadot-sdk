@@ -428,8 +428,7 @@ pub async fn run_backfill<Block, C, S, T>(
 }
 
 /// Fetch one batch per seeded stream under the finalized root, working backwards from the
-/// serving floor. Channels need history down to the retained floor. Other streams need only
-/// their head. A failed batch waits for the next round.
+/// serving floor to the retained floor. A failed batch waits for the next round.
 pub(crate) async fn backfill<H, S, T>(
 	archive: &RwLock<Archive<H, S>>,
 	finalized: &H,
@@ -442,11 +441,11 @@ pub(crate) async fn backfill<H, S, T>(
 {
 	let pending = archive.read().backfill_pending();
 	for stream in pending {
-		let (under, count, range) = {
+		let (under, range) = {
 			let archive = archive.read();
-			let Some((under, count)) = archive.served_at(finalized, &stream) else { continue };
-			let Some(range) = archive.backfill_range(&stream, count) else { continue };
-			(under, count, range)
+			let Some(under) = archive.served_at(finalized, &stream) else { continue };
+			let Some(range) = archive.backfill_range(&stream) else { continue };
+			(under, range)
 		};
 		let (target, floor) = (range.start, range.end);
 		let response = if target >= floor {
@@ -464,12 +463,12 @@ pub(crate) async fn backfill<H, S, T>(
 		};
 		let mut archive = archive.write();
 		if !archive.backfill_pending().contains(&stream) ||
-			archive.backfill_range(&stream, count) != Some(range)
+			archive.backfill_range(&stream) != Some(range)
 		{
 			continue;
 		}
 		let result = if let Some((frontier, payloads)) = response {
-			let result = archive.backfill(stream, target, &frontier, &payloads);
+			let result = archive.backfill(stream, &frontier, &payloads);
 			if result.is_ok() {
 				log::info!(
 					target: LOG_TARGET,
@@ -754,8 +753,8 @@ mod tests {
 		drop(tx);
 		futures::executor::block_on(worker.run(imports, finality));
 		let archive = archive.read();
-		assert_eq!(archive.served_at(&hash, &stream), Some((root, 2)));
-		assert_eq!(archive.backfill_range(&stream, 2), Some(0..2));
+		assert_eq!(archive.served_at(&hash, &stream), Some(root));
+		assert_eq!(archive.backfill_range(&stream), Some(0..2));
 		assert!(archive.backfill_pending().contains(&stream));
 		assert!(matches!(
 			archive.serve_messages(&messages(stream, 0, old_root, 0), 0),
@@ -784,9 +783,9 @@ mod tests {
 
 		client.acks.lock().insert(hash, [(lane, MessagePosition(1))].into());
 		assert!(worker.seed(hash));
-		assert_eq!(archive.read().backfill_range(&stream, 3), Some(0..3));
+		assert_eq!(archive.read().backfill_range(&stream), Some(0..3));
 		assert!(worker.finalize(hash));
-		assert_eq!(archive.read().backfill_range(&stream, 3), Some(1..3));
+		assert_eq!(archive.read().backfill_range(&stream), Some(1..3));
 
 		let mut next = Header::new_from_number(1);
 		next.parent_hash = hash;
@@ -794,7 +793,7 @@ mod tests {
 		chain.insert(finalized, next, None, None, NewBlockState::Final, true).unwrap();
 		assert!(worker.finalize(finalized));
 		assert!(archive.read().backfill_pending().contains(&stream));
-		assert_eq!(archive.read().backfill_range(&stream, 3), Some(1..3));
+		assert_eq!(archive.read().backfill_range(&stream), Some(1..3));
 		client.acks.lock().insert(finalized, BTreeMap::new());
 		assert!(worker.finalize(finalized));
 		assert!(archive.read().backfill_pending().is_empty());

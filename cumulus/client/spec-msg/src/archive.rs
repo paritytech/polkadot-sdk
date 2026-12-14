@@ -658,6 +658,9 @@ where
 					batch.delete.extend(payloads.chain(nodes));
 				}
 				floors.available_from = leaf_count;
+				if let StreamId::Ack { .. } = stream {
+					floors.retained_from = leaf_count - 1;
+				}
 			}
 			let retired = matches!(stream, StreamId::Channel { .. }) &&
 				watermarks.is_some_and(|marks| !marks.contains_key(&stream));
@@ -744,34 +747,24 @@ where
 	}
 
 	/// The missing prefix of a seeded stream that retention still requires.
-	pub(crate) fn backfill_range(
-		&self,
-		stream: &StreamId,
-		count: u64,
-	) -> Option<core::ops::Range<u64>> {
+	pub(crate) fn backfill_range(&self, stream: &StreamId) -> Option<core::ops::Range<u64>> {
 		let floors = self.load::<Floors>(&floors_key(stream)).ok()??;
-		let target = match stream {
-			StreamId::Channel { .. } => floors.retained_from,
-			StreamId::Ack { .. } => count.saturating_sub(1),
-		};
-		Some(target..floors.available_from)
+		Some(floors.retained_from..floors.available_from)
 	}
 
-	/// The root `hash` is served under, and `stream`'s leaf count there.
-	pub(crate) fn served_at(&self, hash: &H, stream: &StreamId) -> Option<(StreamsRoot, u64)> {
-		let at = self.boundary(hash)?.state_at?;
-		let state = self.block_state(&at)?;
-		Some((state.root?, state.stream(stream)?.leaf_count))
+	pub(crate) fn served_at(&self, hash: &H, stream: &StreamId) -> Option<StreamsRoot> {
+		let state = self.block_state(&self.boundary(hash)?.state_at?)?;
+		state.stream(stream)?;
+		state.root
 	}
 
 	/// Store a seeded stream's `payloads` from `start` up to its floor, with `frontier` the
 	/// stream's frontier at `start`, and lower the serving floor to `start`. The leaves must lead
 	/// from `frontier` to the peaks stored at the floor, else nothing is written.
-	/// The stream stays pending while `start` is above `target`, the lowest leaf it still owes.
+	/// The stream stays pending while `start` is above the retained floor.
 	pub(crate) fn backfill(
 		&mut self,
 		stream: StreamId,
-		target: u64,
 		frontier: &MmrFrontier,
 		payloads: &[Vec<u8>],
 	) -> Result<(), ArchiveError> {
@@ -811,7 +804,7 @@ where
 		batch
 			.insert
 			.push((floors_key(&stream), Floors { available_from: start, ..floors }.encode()));
-		if start <= target {
+		if start == floors.retained_from {
 			self.clear_backfill(&mut batch, |pending| *pending == stream)?;
 		}
 		self.store.commit(batch).map_err(ArchiveError::Store)
