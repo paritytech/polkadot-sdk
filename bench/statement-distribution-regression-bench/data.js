@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797265083762,
+  "lastUpdate": 1797270383336,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "79002163+gab8i@users.noreply.github.com",
-            "name": "gab",
-            "username": "gab8i"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "182e7b93b4311362be1a95003c1fa3fae7ae6d8f",
-          "message": "feat(webrtc): add experimental WebRTC transport to litep2p backend (#12315)\n\n# Description\n\nAdd webrtc-direct support to the litep2p backend\n\n- webrtc-direct support gated behind a new `--experimental-webrtc` CLI\nflag.\n- WebRTC `listen_addr` entries are skipped with a warning unless\nenabled.\n- Persist the DTLS certificate to `<net_config_path>/webrtc_certificate`\nso the node keeps a stable identity across restarts. Fall back to an\nephemeral cert otherwise.\n- update network type to support `WebRTCDirect`\n\n## Integration\n\nNo behavioral change unless --experimental-webrtc is explicitly enabled.\n\n## Review Notes\n\nThis PR adds experimental webrtc-direct transport support to the litep2p\nnetwork backend. It is fully opt-in: nothing changes for existing nodes\nunless the operator explicitly passes --experimental-webrtc and supplies\na webrtc-direct listen address. Default backend (litep2p) behavior, the\nlibp2p backend, and all existing transports are untouched.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Sebastian Kunert <mail@skunert.dev>",
-          "timestamp": "2026-06-23T16:23:39Z",
-          "tree_id": "a55797ee6ef62676e447fb959473a3aef790f42e",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/182e7b93b4311362be1a95003c1fa3fae7ae6d8f"
-        },
-        "date": 1782237563363,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.11000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03863576465799999,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08547912537199986,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.08115323702199992,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "49699333+dependabot[bot]@users.noreply.github.com",
+            "name": "dependabot[bot]",
+            "username": "dependabot[bot]"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "fcb3bbb7121a21e1006ddcf724d3fb68877dfbe7",
+          "message": "build(deps): bump rsa from 0.9.5 to 0.9.10 (#13975)\n\nBumps [rsa](https://github.com/RustCrypto/RSA) from 0.9.5 to 0.9.10.\n<details>\n<summary>Changelog</summary>\n<p><em>Sourced from <a\nhref=\"https://github.com/RustCrypto/RSA/blob/v0.9.10/CHANGELOG.md\">rsa's\nchangelog</a>.</em></p>\n<blockquote>\n<h2>0.9.10 (2026-01-06)</h2>\n<h3>Fixed</h3>\n<ul>\n<li>do not panic on a prime being 1 when loading a secret key (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/624\">#624</a>)</li>\n</ul>\n<p><a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/624\">#624</a>:\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/pull/624\">RustCrypto/RSA#624</a></p>\n<h2>0.9.9 (2025-11-13)</h2>\n<h3>Fixed</h3>\n<ul>\n<li>Support for cryptographic operations with larger keys (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/594\">#594</a>)</li>\n</ul>\n<p><a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/594\">#594</a>:\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/pull/594\">RustCrypto/RSA#594</a></p>\n<h2>0.9.8 (2025-03-12)</h2>\n<h3>Added</h3>\n<ul>\n<li>Doc comments to specify the <code>rand</code> version (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/473\">#473</a>)</li>\n</ul>\n<p><a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/473\">#473</a>:\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/pull/473\">RustCrypto/RSA#473</a></p>\n<h2>0.9.7 (2024-11-26)</h2>\n<h3>Fixed</h3>\n<ul>\n<li>always validate keys in from_components</li>\n<li>do not crash when handling tiny keys in PKCS1v15</li>\n</ul>\n<h2>0.9.6 (2023-12-01)</h2>\n<h3>Added</h3>\n<ul>\n<li>expose a <code>pss::get_default_pss_signature_algo_id</code> helper\n(<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/393\">#393</a>)</li>\n<li>expose <code>pkcs1v15::RsaSignatureAssociatedOid</code> (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/392\">#392</a>)</li>\n</ul>\n<p><a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/392\">#392</a>:\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/pull/392\">RustCrypto/RSA#392</a>\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/393\">#393</a>:\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/pull/393\">RustCrypto/RSA#393</a></p>\n</blockquote>\n</details>\n<details>\n<summary>Commits</summary>\n<ul>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/da2af9a0ff814762957c428460e4098720f394a6\"><code>da2af9a</code></a>\nchore: release v0.9.10</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/2926c91bef7cb14a7ccd42220a698cf4b1b692f7\"><code>2926c91</code></a>\nfix: do not panic on a prime being 1 when loading a secret key (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/624\">#624</a>)</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/488d2ad6090e54b5125dfeefeda53a1adb4b67c0\"><code>488d2ad</code></a>\nchore: release 0.9.9</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/c1f00a32c5ef97ca2bc121ee28b7ea907b6f936d\"><code>c1f00a3</code></a>\nSupport for cryptographic operations with larger keys (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/594\">#594</a>)</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/85f03b569b7771e6d9c270c0a938930ecc69e07c\"><code>85f03b5</code></a>\nRelease v0.9.8 (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/495\">#495</a>)</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/bd3575b67f404408e9a05367ce1bdad33d8e9439\"><code>bd3575b</code></a>\nAdd comment to specify the rand version (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/473\">#473</a>)</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/551f6e5dcbefa89c030a4fda5534782e6fb8bdb4\"><code>551f6e5</code></a>\nrelease: v0.9.7</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/2edd47929f7298bddde8f682ded330dbaf9c43a6\"><code>2edd479</code></a>\nfix: always validate keys in from_components</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/201ad812a0fdbd43808b1717a66936a0348cf1b1\"><code>201ad81</code></a>\nfix: handle tiny keys</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/a801f53a770456e71d2e7964c39ea4ddaf779765\"><code>a801f53</code></a>\nv0.9.6 (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/397\">#397</a>)</li>\n<li>Additional commits viewable in <a\nhref=\"https://github.com/RustCrypto/RSA/compare/v0.9.5...v0.9.10\">compare\nview</a></li>\n</ul>\n</details>\n<br />\n\nSigned-off-by: dependabot[bot] <support@github.com>\nCo-authored-by: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-14T15:55:03Z",
+          "tree_id": "bdafa594046e23e1670ebb562c50a37806845c78",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/fcb3bbb7121a21e1006ddcf724d3fb68877dfbe7"
+        },
+        "date": 1797270340767,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 128.07199999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.03904722995800001,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08229171736599991,
             "unit": "seconds"
           }
         ]
