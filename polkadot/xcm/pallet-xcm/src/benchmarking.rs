@@ -683,8 +683,8 @@ mod benchmarks {
 			);
 		}
 		let context = XcmContext { origin: None, message_id: [0u8; 32], topic: None };
-		// Trap all assets with a single `drop_assets` call: the trap is keyed on the hash
-		// of the whole asset set, so the claim must match it exactly.
+		// Trap all assets with a single `drop_assets` call, then claim all of them: each asset is
+		// recorded, checked and withdrawn on its own.
 		let mut holding = AssetsInHolding::new();
 		for asset in assets.inner() {
 			let minted =

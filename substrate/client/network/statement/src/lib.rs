@@ -334,6 +334,9 @@ const STATEMENT_PROTOCOL_V2: &str = "statement/2";
 /// V1 statement protocol suffix: flood gossip without affinity filters. No breaking changes will
 /// be made to it.
 const STATEMENT_PROTOCOL_V1: &str = "statement/1";
+/// Kademlia protocol suffix. It repeats the private `kademlia_protocol_name` of `sc-network`, and
+/// the two must stay equal, or identify indexes no peer.
+const KAD_PROTOCOL: &str = "kad";
 /// Maximum time we wait for sending a notification to a peer.
 const SEND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 /// Consecutive failed sends that disconnect the peer.
@@ -697,6 +700,9 @@ pub struct StatementHandlerPrototype {
 	protocol_name: ProtocolName,
 	/// Names that mark a peer on the DHT path: `statement/3` and `statement/staging`.
 	dht_protocols: Vec<ProtocolName>,
+	/// The Kademlia protocol of the chain, listed in identify by a full node of any release and by
+	/// no light client.
+	kad_protocol: ProtocolName,
 	notification_service: Box<dyn NotificationService>,
 	/// Inbound slots for full peers, [`DhtConfig::in_peers`].
 	in_peers_full: u32,
@@ -725,6 +731,7 @@ impl StatementHandlerPrototype {
 		let dht_protocols = [STATEMENT_PROTOCOL_V3, STATEMENT_PROTOCOL_STAGING]
 			.map(|version| versioned_protocol_name(&hex, fork_id, version).into())
 			.into();
+		let kad_protocol = versioned_protocol_name(&hex, fork_id, KAD_PROTOCOL).into();
 		// The default set holds `--in-peers-light` only as part of its inbound total, so the
 		// light allowance is recovered the way the sync engine recovers it.
 		let default_set = &network_config.default_peers_set;
@@ -780,6 +787,7 @@ impl StatementHandlerPrototype {
 			Self {
 				protocol_name: protocol_name.into(),
 				dht_protocols,
+				kad_protocol,
 				notification_service,
 				in_peers_full,
 				in_peers_light,
@@ -908,6 +916,7 @@ impl StatementHandlerPrototype {
 		let handler = StatementHandler {
 			protocol_name: self.protocol_name,
 			dht_protocols: self.dht_protocols,
+			kad_protocol: self.kad_protocol,
 			notification_service: self.notification_service,
 			propagate_timeout: (Box::pin(interval(PROPAGATE_TIMEOUT))
 				as Pin<Box<dyn Stream<Item = ()> + Send>>)
@@ -966,6 +975,9 @@ pub struct StatementHandler<
 	protocol_name: ProtocolName,
 	/// Names that mark a peer on the DHT path: `statement/3` and `statement/staging`.
 	dht_protocols: Vec<ProtocolName>,
+	/// The Kademlia protocol of the chain, listed in identify by a full node of any release and by
+	/// no light client.
+	kad_protocol: ProtocolName,
 	/// Interval at which we call `propagate_statements`.
 	propagate_timeout: stream::Fuse<Pin<Box<dyn Stream<Item = ()> + Send>>>,
 	/// Pending statements verification tasks.
@@ -1482,9 +1494,11 @@ where
 		let dht_protocols = [STATEMENT_PROTOCOL_V3, STATEMENT_PROTOCOL_STAGING]
 			.map(|version| format!("{prefix}{version}").into())
 			.into();
+		let kad_protocol = format!("{prefix}{KAD_PROTOCOL}").into();
 		Self {
 			protocol_name,
 			dht_protocols,
+			kad_protocol,
 			notification_service,
 			propagate_timeout,
 			pending_statements: FuturesUnordered::new(),
@@ -1640,7 +1654,10 @@ where
 		match event {
 			Event::PeersDiscovered(peers) => self.dht.on_peers_discovered(peers),
 			Event::PeerIdentified { peer, supported_protocols } => {
-				let supported = self.dht_protocols.iter().any(|p| supported_protocols.contains(p));
+				// A light client lists the statement protocol too, and only its substream reveals
+				// the role. Kademlia tells it from a full node before any substream opens.
+				let supported = supported_protocols.contains(&self.kad_protocol) &&
+					self.dht_protocols.iter().any(|p| supported_protocols.contains(p));
 				self.dht.on_peer_identified(peer, supported)
 			},
 			// The stream is filtered to `PeersDiscovered` and `PeerIdentified`, so no other
@@ -4046,6 +4063,7 @@ mod tests {
 		let handler = StatementHandler {
 			protocol_name: format!("/{STATEMENT_PROTOCOL_V1}").into(),
 			dht_protocols: Vec::new(),
+			kad_protocol: "/kad".into(),
 			notification_service: Box::new(notification_service.clone()),
 			propagate_timeout: (Box::pin(futures::stream::pending())
 				as Pin<Box<dyn Stream<Item = ()> + Send>>)
@@ -5270,6 +5288,7 @@ mod tests {
 		let handler = StatementHandler {
 			protocol_name: format!("/{STATEMENT_PROTOCOL_V1}").into(),
 			dht_protocols: Vec::new(),
+			kad_protocol: "/kad".into(),
 			notification_service: Box::new(notification_service.clone()),
 			propagate_timeout: (Box::pin(futures::stream::pending())
 				as Pin<Box<dyn Stream<Item = ()> + Send>>)
@@ -5340,6 +5359,7 @@ mod tests {
 		let handler = StatementHandler {
 			protocol_name: format!("/{STATEMENT_PROTOCOL_V1}").into(),
 			dht_protocols: Vec::new(),
+			kad_protocol: "/kad".into(),
 			notification_service: Box::new(notification_service.clone()),
 			propagate_timeout: (Box::pin(futures::stream::pending())
 				as Pin<Box<dyn Stream<Item = ()> + Send>>)
@@ -7247,7 +7267,9 @@ mod tests {
 		let staging: ProtocolName = format!("/aa/{STATEMENT_PROTOCOL_STAGING}").into();
 		let (mut handler, _statement_store, _network, _notification_service) =
 			build_handler_no_peers();
+		let kad: ProtocolName = format!("/aa/{KAD_PROTOCOL}").into();
 		handler.dht_protocols = vec![v3.clone(), staging.clone()];
+		handler.kad_protocol = kad.clone();
 		// A lone node is the replica of the topic at a peer's key until it indexes that peer.
 		let remote = PeerId::random();
 		handler.dht = DhtOrchestrator::new(
@@ -7260,19 +7282,26 @@ mod tests {
 			None,
 		);
 		let topic = Topic(sp_crypto_hashing::blake2_256(&remote.to_bytes()));
-		let mut identify = |protocol: &ProtocolName| {
+		let mut identify = |protocols: &[&ProtocolName]| {
 			handler.handle_network_event(Event::PeerIdentified {
 				peer: remote,
-				supported_protocols: HashSet::from([protocol.clone()]),
+				supported_protocols: protocols.iter().map(|&p| p.clone()).collect(),
 			});
 			!handler.dht.is_replica_for(&[topic])
 		};
 
-		assert!(!identify(&v2), "a statement/2 peer is not indexed");
-		assert!(identify(&v3));
-		assert!(!identify(&v2));
-		assert!(identify(&staging), "a staging peer is indexed");
-		assert!(!identify(&"/bb/statement/3".into()), "another chain's peer is not indexed");
+		assert!(!identify(&[&v2, &kad]), "a statement/2 peer is not indexed");
+		assert!(identify(&[&v3, &kad]));
+		assert!(!identify(&[&v2, &kad]));
+		assert!(identify(&[&staging, &kad]), "a staging peer is indexed");
+		assert!(
+			!identify(&[&v3]),
+			"a peer outside Kademlia, such as a light client, is not indexed"
+		);
+		assert!(
+			!identify(&[&"/bb/statement/3".into(), &kad]),
+			"another chain's peer is not indexed"
+		);
 	}
 
 	#[test]
@@ -8130,6 +8159,7 @@ mod tests {
 		let mut handler = StatementHandler {
 			protocol_name: format!("/{STATEMENT_PROTOCOL_V1}").into(),
 			dht_protocols: Vec::new(),
+			kad_protocol: "/kad".into(),
 			notification_service: Box::new(notification_service.clone()),
 			propagate_timeout: (Box::pin(futures::stream::pending())
 				as Pin<Box<dyn Stream<Item = ()> + Send>>)
@@ -8640,6 +8670,7 @@ mod tests {
 		let mut handler = StatementHandler {
 			protocol_name: "/statement/1".into(),
 			dht_protocols: Vec::new(),
+			kad_protocol: "/kad".into(),
 			notification_service: Box::new(notification_service),
 			propagate_timeout: (Box::pin(futures::stream::pending())
 				as Pin<Box<dyn Stream<Item = ()> + Send>>)
@@ -8801,6 +8832,7 @@ mod tests {
 		let mut handler = StatementHandler {
 			protocol_name: "/statement/1".into(),
 			dht_protocols: Vec::new(),
+			kad_protocol: "/kad".into(),
 			notification_service: Box::new(notification_service),
 			propagate_timeout: (Box::pin(futures::stream::pending())
 				as Pin<Box<dyn Stream<Item = ()> + Send>>)
@@ -8903,6 +8935,7 @@ mod tests {
 		let mut handler = StatementHandler {
 			protocol_name: format!("/{STATEMENT_PROTOCOL_V1}").into(),
 			dht_protocols: Vec::new(),
+			kad_protocol: "/kad".into(),
 			notification_service: Box::new(notification_service),
 			propagate_timeout: (Box::pin(futures::stream::pending())
 				as Pin<Box<dyn Stream<Item = ()> + Send>>)
@@ -9029,6 +9062,7 @@ mod tests {
 				StatementHandler {
 					protocol_name: format!("/{STATEMENT_PROTOCOL_V1}").into(),
 					dht_protocols: Vec::new(),
+					kad_protocol: "/kad".into(),
 					notification_service: Box::new(TestNotificationService::new()),
 					propagate_timeout: (Box::pin(futures::stream::pending())
 						as Pin<Box<dyn Stream<Item = ()> + Send>>)
