@@ -22,3 +22,5 @@ crates:
   bump: patch
 - name: pallet-revive
   bump: patch
+- name: cumulus-pallet-weight-reclaim
+  bump: none
