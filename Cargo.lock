@@ -17058,6 +17058,7 @@ dependencies = [
  "futures",
  "futures-timer",
  "parking_lot 0.12.5",
+ "polkadot-node-core-health",
  "polkadot-node-network-protocol",
  "polkadot-node-subsystem",
  "polkadot-node-subsystem-test-helpers",
@@ -17401,7 +17402,9 @@ dependencies = [
  "futures",
  "futures-timer",
  "polkadot-node-subsystem",
+ "polkadot-primitives",
  "sc-network-types 0.10.0",
+ "sp-application-crypto 30.0.0",
  "tracing-gum",
 ]
 

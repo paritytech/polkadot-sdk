@@ -39,6 +39,7 @@ use sc_network::{config::parse_addr, Multiaddr};
 use sp_application_crypto::{AppCrypto, ByteArray};
 use sp_keystore::{Keystore, KeystorePtr};
 
+use polkadot_node_core_health::{HealthHandle, Observation};
 use polkadot_node_network_protocol::{
 	authority_discovery::AuthorityDiscovery, peer_set::PeerSet, GossipSupportNetworkMessage,
 	PeerId, ValidationProtocols,
@@ -139,6 +140,11 @@ pub struct GossipSupport<AD> {
 	finalized_needed_session: Option<u32>,
 	/// Subsystem metrics.
 	metrics: Metrics,
+	/// The handle the connected authorities are reported through.
+	health: HealthHandle,
+	/// The other validators of the current session, for the health subsystem. `None` when we are
+	/// not one of them.
+	session_validators: Option<HashSet<AuthorityDiscoveryId>>,
 }
 
 #[overseer::contextbounds(GossipSupport, prefix = self::overseer)]
@@ -147,7 +153,12 @@ where
 	AD: AuthorityDiscovery,
 {
 	/// Create a new instance of the [`GossipSupport`] subsystem.
-	pub fn new(keystore: KeystorePtr, authority_discovery: AD, metrics: Metrics) -> Self {
+	pub fn new(
+		keystore: KeystorePtr,
+		authority_discovery: AD,
+		metrics: Metrics,
+		health: HealthHandle,
+	) -> Self {
 		// Initialize metrics to `0`.
 		metrics.on_is_not_authority();
 		metrics.on_is_not_parachain_validator();
@@ -166,6 +177,8 @@ where
 			finalized_needed_session: None,
 			is_authority_now: false,
 			metrics,
+			health,
+			session_validators: None,
 		}
 	}
 
@@ -208,6 +221,14 @@ where
 					if let Err(e) = self.handle_active_leaves(ctx.sender(), leaves).await {
 						gum::debug!(target: LOG_TARGET, error = ?e);
 					}
+
+					// On each new leaf send the session's validators, the currently connected and
+					// the resolved authorities to the health subsystem
+					self.health.report(Observation::ConnectedValidators {
+						validators: self.session_validators.clone(),
+						connected: self.connected_authorities.keys().cloned().collect(),
+						resolved: self.resolved_authorities.keys().cloned().collect(),
+					});
 				},
 				FromOrchestra::Signal(OverseerSignal::BlockFinalized(_hash, _number)) => {
 					if let Some(session_index) = self.last_session_index {
@@ -288,6 +309,10 @@ where
 					self.is_authority_now =
 						ensure_i_am_an_authority(&self.keystore, &session_info.discovery_keys)
 							.is_ok();
+
+					let mut validators = session_info.discovery_keys.clone();
+					let ours = remove_all_controlled(&self.keystore, &mut validators);
+					self.session_validators = (ours != 0).then(|| validators.into_iter().collect());
 				}
 
 				// Connect to authorities from the past/present/future.

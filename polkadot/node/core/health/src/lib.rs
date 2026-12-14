@@ -45,10 +45,15 @@ const TICK_INTERVAL: Duration = Duration::from_secs(10 * 60);
 const TICK_INTERVAL: Duration = Duration::from_secs(60);
 
 /// The producers' end: cloneable, cheap, and never waits.
+/// `None` is a no-op handle. Used for tests, mocks, etc.
 #[derive(Clone)]
 pub struct HealthHandle(Option<async_channel::Sender<Observation>>);
 
 impl HealthHandle {
+	pub fn create_dummy_handle() -> Self {
+		Self(None)
+	}
+
 	/// Report an observation. On a full or closed channel it is dropped.
 	pub fn report(&self, observation: Observation) {
 		// TODO: count the drops per observation kind, so that the subsystem can say whose data

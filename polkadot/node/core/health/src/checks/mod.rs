@@ -19,9 +19,11 @@
 //! where its inputs come from.
 
 mod reachability;
+mod validator_connectivity;
 
 use crate::{Observation, LOG_TARGET};
 use reachability::Reachability;
+use validator_connectivity::ValidatorConnectivity;
 
 /// What the subsystem tells the checks.
 pub enum Event {
@@ -33,6 +35,7 @@ pub enum Event {
 #[derive(Default)]
 pub struct Checks {
 	reachability: Reachability,
+	validator_connectivity: ValidatorConnectivity,
 }
 
 impl Checks {
@@ -42,6 +45,10 @@ impl Checks {
 		gum::trace!(target: LOG_TARGET, ?observation, "Applying report");
 
 		match observation {
+			Observation::ConnectedValidators { validators, connected, resolved } => {
+				self.validator_connectivity.on_session_validators(validators);
+				self.validator_connectivity.on_connected_validators(connected, resolved)
+			},
 			Observation::InboundConnection { peer } => {
 				self.reachability.on_inbound_connection(peer)
 			},
@@ -54,7 +61,10 @@ impl Checks {
 	/// The subsystem's clock moved on.
 	pub fn on_event(&mut self, event: Event) {
 		match event {
-			Event::Tick => self.reachability.on_tick(),
+			Event::Tick => {
+				self.reachability.on_tick();
+				self.validator_connectivity.on_tick();
+			},
 		}
 	}
 }
