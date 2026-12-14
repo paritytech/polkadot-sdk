@@ -1117,3 +1117,82 @@ fn proxy_announced_through_the_runtime_call_uses_the_hash_of_its_call() {
 		assert_eq!(Balances::free_balance(6), 1);
 	});
 }
+
+#[test]
+fn proxy_announced_runs_nested_in_batches() {
+	new_test_ext().execute_with(|| {
+		let batch = |calls| RuntimeCall::Utility(UtilityCall::batch { calls });
+		let executed_batches = || {
+			System::events()
+				.into_iter()
+				.filter(|record| {
+					record.event == RuntimeEvent::Utility(UtilityEvent::BatchCompleted)
+				})
+				.count() as u32
+		};
+
+		// Account 3 is a delayed proxy of account 1 and announces a call that contains a batch.
+		assert_ok!(Proxy::add_proxy(RuntimeOrigin::signed(1), 3, ProxyType::Any, 1));
+		let call = Box::new(batch(vec![call_transfer(6, 1)]));
+		let call_hash = BlakeTwo256::hash_of(&call);
+
+		// Account 4, unrelated to both, submits the announced call nested in batches.
+		for wrappers in [1, 4, 7] {
+			System::reset_events();
+			assert_ok!(Proxy::announce(RuntimeOrigin::signed(3), 1, call_hash));
+			frame_system::Pallet::<Test>::set_block_number(
+				frame_system::Pallet::<Test>::block_number() + 1,
+			);
+			let balance = Balances::free_balance(6);
+			let announced = RuntimeCall::Proxy(ProxyCall::proxy_announced {
+				delegate: 3,
+				real: 1,
+				force_proxy_type: None,
+				call: call.clone(),
+			});
+			let nested = (0..wrappers).fold(announced, |inner, _| batch(vec![inner]));
+			assert_ok!(nested.dispatch(RuntimeOrigin::signed(4)));
+
+			// The announced call ran, batch included.
+			System::assert_has_event(ProxyEvent::ProxyExecuted { result: Ok(()) }.into());
+			assert_eq!(executed_batches(), wrappers + 1);
+			assert_eq!(Balances::free_balance(6), balance + 1);
+		}
+	});
+}
+
+#[test]
+fn nested_proxy_announced_is_charged_for_hashing_every_level() {
+	new_test_ext().execute_with(|| {
+		let depth = 7;
+		let leaf = RuntimeCall::System(SystemCall::remark { remark: vec![0; 1_000] });
+		let leaf_weight = leaf.get_dispatch_info().call_weight;
+
+		// Every level has its own real account and delegate, and hashes the call it holds.
+		let mut expected = leaf_weight;
+		let mut call = leaf;
+		for level in 0..depth {
+			let (real, delegate) = (100 + level, 200 + level);
+			Balances::make_free_balance_be(&real, 100);
+			Balances::make_free_balance_be(&delegate, 100);
+			assert_ok!(Proxy::add_proxy(RuntimeOrigin::signed(real), delegate, ProxyType::Any, 0));
+			expected += proxy_announced_overhead(call.encoded_size() as u32);
+			call = announce_call(delegate, real, call);
+		}
+
+		let info = call.get_dispatch_info();
+		let post_info = call.dispatch(RuntimeOrigin::signed(0)).unwrap();
+		assert_eq!(info.call_weight, expected);
+		// No level reports a weight, so the weight charged before dispatch stands.
+		assert_eq!(post_info.calc_actual_weight(&info), expected);
+
+		// The hash of every level matched its announcement.
+		let executed = System::events()
+			.into_iter()
+			.filter(|record| {
+				record.event == ProxyEvent::<Test>::ProxyExecuted { result: Ok(()) }.into()
+			})
+			.count();
+		assert_eq!(executed, depth as usize);
+	});
+}
