@@ -122,7 +122,7 @@ fn open_inbound<T: Config>(channel: InChannelId) {
 		InChannelState {
 			frontier: wide_frontier(peak),
 			status: InboundStatus::Open,
-			max_message_size: T::MaxEncodedLeafSize::get(),
+			max_message_size: MaxInboundLeafSize::<T>::get(),
 		},
 	);
 }
@@ -147,7 +147,7 @@ fn open_outbound<T: Config>(channel: OutChannelId) {
 				position: MessagePosition(0),
 				register: Register {
 					up_to: MessagePosition(0),
-					status: RegisterStatus::Open { max_message_size: T::MaxEncodedLeafSize::get() },
+					status: RegisterStatus::Open { max_message_size: MAX_SPECULATIVE_MESSAGE_LEN },
 				},
 			}),
 		},
@@ -265,7 +265,7 @@ mod benchmarks {
 			channel.sender,
 			channel.domain,
 			channel.num,
-			T::MaxEncodedLeafSize::get(),
+			MaxInboundLeafSize::<T>::get(),
 		);
 
 		assert!(matches!(
@@ -281,7 +281,7 @@ mod benchmarks {
 		let origin = management_origin::<T>()?;
 		let channel = InChannelId { sender: sibling::<T>(0), domain: 0, num: 0 };
 		open_inbound::<T>(channel);
-		let raised = T::MaxEncodedLeafSize::get();
+		let raised = MaxInboundLeafSize::<T>::get();
 		InChannels::<T>::mutate(channel.queue(), channel.num.to_be_bytes(), |state| {
 			if let Some(state) = state {
 				state.max_message_size = raised.saturating_sub(1);
@@ -425,7 +425,7 @@ mod benchmarks {
 
 	/// One channel consumed with a `b`-byte message.
 	#[benchmark(pov_mode = Measured)]
-	fn enact_bytes(b: Linear<0, { T::MaxEncodedLeafSize::get().saturating_sub(8) }>) {
+	fn enact_bytes(b: Linear<0, { MaxInboundLeafSize::<T>::get().saturating_sub(8) }>) {
 		let channel = InChannelId { sender: sibling::<T>(0), domain: 0, num: 0 };
 		open_inbound::<T>(channel);
 		let data = MessagingInherentData {
@@ -468,7 +468,7 @@ mod benchmarks {
 						register: Register {
 							up_to: MessagePosition(register.up_to.0 - 1),
 							status: RegisterStatus::Open {
-								max_message_size: T::MaxEncodedLeafSize::get(),
+								max_message_size: MAX_SPECULATIVE_MESSAGE_LEN,
 							},
 						},
 					}),
@@ -550,7 +550,7 @@ mod benchmarks {
 				.expect("an open lane stays; qed");
 			let expected = Register {
 				up_to: MessagePosition(state.frontier.leaf_count()),
-				status: RegisterStatus::Open { max_message_size: T::MaxEncodedLeafSize::get() },
+				status: RegisterStatus::Open { max_message_size: MaxInboundLeafSize::<T>::get() },
 			};
 			let leaves = OutboundMessages::<T>::get(channel.ack_stream());
 			assert_eq!(leaves.len(), 1);
@@ -577,7 +577,7 @@ mod benchmarks {
 
 	/// An XCM send without a topic on an open channel with a wide frontier.
 	#[benchmark]
-	fn send(b: Linear<0, { T::MaxEncodedLeafSize::get().saturating_sub(8) }>) {
+	fn send(b: Linear<0, { MAX_SPECULATIVE_MESSAGE_LEN.saturating_sub(8) }>) {
 		let channel = OutChannelId { recipient: sibling::<T>(0), domain: 0, num: 0 };
 		open_outbound::<T>(channel);
 		set_outbound_frontier::<T>(channel.data_stream());

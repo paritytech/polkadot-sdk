@@ -75,10 +75,7 @@ where
 			return;
 		}
 		let Ok(message) = BoundedSlice::try_from(&data[..]) else {
-			frame_support::defensive!(
-				"spec-msg XCM payload exceeds the queue's `MaxMessageLen`; dropped \
-				 (`MaxMessageLen` must be at least `MaxEncodedLeafSize`)"
-			);
+			frame_support::defensive!("spec-msg XCM payload exceeds the queue's `MaxMessageLen`");
 			return;
 		};
 		Queue::enqueue_message(message, queue);

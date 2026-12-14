@@ -6,10 +6,11 @@ doc:
     another runtime, configure the pallet as the parachain system's `ConsumptionRecordSource`, implement
     `SpecMsgApi` for collators, and use `EnqueueToXcmQueue` for the XCM lane. Supply the queue,
     the enqueue weight per payload and the footprint query weight per channel. Include the
-    existing tail page in the channel proof weight. Run try-runtime before reducing
-    `MaxEncodedLeafSize` or changing `DataHandler` for live lanes.
-    If an upgrade lowers the size or count limit, `outbound_messages()` still returns all
-    sends from the upgrade block.
+    existing tail page in the channel proof weight. Run try-runtime before changing
+    `DataHandler` or reducing queue capacity. Open and closing lanes must still accept
+    their advertised message sizes.
+    If an upgrade lowers `MaxSendsPerBlock`, `outbound_messages()` still returns all sends
+    from the upgrade block.
 
     Run the pallet last in `PreInherents`. Without this hook, the pallet creates no messaging
     inherent. Authoring and import use the same weight budget after initialization.

@@ -19,7 +19,9 @@ use crate::imports::*;
 use cumulus_pallet_spec_messaging::{Config, DeliveryFeeFactor, InChannels, OutChannels};
 use cumulus_primitives_core::AggregateMessageOrigin;
 use cumulus_primitives_spec_messaging::MessagePosition;
-use cumulus_primitives_spec_messaging_protocol::{InChannelId, Register, RegisterStatus};
+use cumulus_primitives_spec_messaging_protocol::{
+	InChannelId, Register, RegisterStatus, MAX_SPECULATIVE_MESSAGE_LEN,
+};
 use frame_support::traits::{Get, ProcessMessageError, QueueFootprintQuery};
 use penpal_runtime::{Runtime, RuntimeOrigin, SpecMessaging};
 use westend_system_emulated_network::penpal_emulated_chain::{
@@ -42,7 +44,7 @@ fn open_xcm_channel_a_to_b(num: u16) {
 			PARA_ID_A.into(),
 			0,
 			num,
-			<Runtime as Config>::MaxEncodedLeafSize::get(),
+			MAX_SPECULATIVE_MESSAGE_LEN,
 		));
 	});
 	PenpalA::execute_with(|| {
@@ -121,7 +123,7 @@ fn penpal_reserve_transfers_wnd_to_asset_hub_westend_over_spec_msg() {
 			PARA_ID_A.into(),
 			0,
 			0,
-			<ah::Runtime as Config>::MaxEncodedLeafSize::get(),
+			MAX_SPECULATIVE_MESSAGE_LEN,
 		));
 	});
 	let message_id = PenpalA::execute_with(|| {
@@ -189,7 +191,7 @@ fn asset_hub_westend_reserve_transfers_wnd_to_penpal_over_spec_msg() {
 			hub,
 			0,
 			0,
-			<Runtime as Config>::MaxEncodedLeafSize::get(),
+			MAX_SPECULATIVE_MESSAGE_LEN,
 		));
 	});
 	let message_id = AssetHubWestend::execute_with(|| {
@@ -561,7 +563,7 @@ fn two_way_xcm_advances_each_senders_own_ack() {
 			PARA_ID_B.into(),
 			0,
 			0,
-			<Runtime as Config>::MaxEncodedLeafSize::get(),
+			MAX_SPECULATIVE_MESSAGE_LEN,
 		));
 	});
 	PenpalB::execute_with(|| {
