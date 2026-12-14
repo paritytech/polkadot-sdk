@@ -919,12 +919,8 @@ fn malformed_xcm_is_consumed_and_does_not_block_following_xcm() {
 		let stream = lane.data_stream();
 		let leaf = cumulus_primitives_spec_messaging_protocol::ChannelMessage::Data(vec![0xff; 4])
 			.encode();
-		let hash = cumulus_primitives_spec_messaging::leaf_hash(&leaf);
 		cumulus_pallet_spec_messaging::OutboundMessages::<Runtime>::mutate(stream, |batch| {
 			batch[0] = leaf;
-		});
-		cumulus_pallet_spec_messaging::OutboundLeafHashes::<Runtime>::mutate(stream, |hashes| {
-			hashes[0] = hash;
 		});
 		assert_ok!(route_to_b(paid_remark()));
 		lane
