@@ -1,0 +1,36 @@
+title: Add an extrinsic_length weight to CheckWeight
+doc:
+- audience: Runtime Dev
+  description: |-
+    `CheckWeight` books the new `ExtensionsWeightInfo::extrinsic_length` weight for the length of every extrinsic, in every dispatch class. It is reference time only, it counts towards the maximum extrinsic weight, and the weight a call reports after its dispatch does not reduce it. The weight has a default of zero, so existing weight files keep compiling. Runtimes should benchmark `frame_system_extensions` again to set it.
+
+    `frame_system::extrinsic_pre_dispatch_weight` returns everything that is booked before dispatch. `calculate_consumed_weight` takes the runtime instead of the call type as its generic parameter.
+
+    `frame_system_benchmarking::Config` has a new `batch_call` function with a default. A runtime that has a call holding a list of calls, such as `utility.batch`, should implement it for the `extrinsic_length` benchmark.
+crates:
+- name: frame-system
+  bump: major
+- name: frame-system-benchmarking
+  bump: minor
+- name: frame-executive
+  bump: patch
+- name: pallet-revive
+  bump: patch
+- name: asset-hub-rococo-runtime
+  bump: patch
+- name: asset-hub-westend-runtime
+  bump: patch
+- name: bridge-hub-rococo-runtime
+  bump: patch
+- name: bridge-hub-westend-runtime
+  bump: patch
+- name: collectives-westend-runtime
+  bump: patch
+- name: coretime-westend-runtime
+  bump: patch
+- name: people-westend-runtime
+  bump: patch
+- name: rococo-runtime
+  bump: patch
+- name: westend-runtime
+  bump: patch
