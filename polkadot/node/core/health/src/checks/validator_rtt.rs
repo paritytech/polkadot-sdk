@@ -111,14 +111,15 @@ pub struct ValidatorRtt {
 	/// The other validators of the current session. `None` when we are not one of them, or no
 	/// session was seen yet.
 	validators: Option<HashSet<AuthorityDiscoveryId>>,
-	/// The most peers `samples` may hold: twice the validators of the session. A safeguard, the
-	/// validator peers alone should never reach it.
+	/// The most peers `samples` may hold: twice the validators of the session. A safeguard for a
+	/// validator that changes its peer id within a session, the validator peers alone should
+	/// never reach it.
 	max_peers: usize,
 	/// The peers the connected authorities are connected as, from the latest snapshot.
 	connected: HashMap<AuthorityDiscoveryId, PeerId>,
 	/// The samples polled since the last tick, of the validator peers only. At most
-	/// `MAX_SAMPLES_PER_PEER` per peer, and at most twice the validators of the session peers:
-	/// those of the previous session and of the current one when it changes between two ticks.
+	/// `MAX_SAMPLES_PER_PEER` per peer, and at most `max_peers` peers. A new session drops the
+	/// samples of the peers that are not its validators.
 	samples: HashMap<PeerId, VecDeque<Sample>>,
 	/// The result from the last check. `None` when it was not judged.
 	outcome: Option<Outcome>,
@@ -129,6 +130,11 @@ impl ValidatorRtt {
 	pub fn on_new_session(&mut self, validators: Option<HashSet<AuthorityDiscoveryId>>) {
 		self.max_peers = 2 * validators.as_ref().map_or(0, |validators| validators.len());
 		self.validators = validators;
+
+		// The samples of the peers that are not validators of the new session are never judged:
+		// drop them, so that they don't take the room of the new ones.
+		let peers = self.validator_peers();
+		self.samples.retain(|peer, _| peers.contains(peer));
 	}
 
 	/// Note the latest snapshot of connected authorities.
@@ -173,8 +179,7 @@ impl ValidatorRtt {
 	pub fn on_tick(&mut self) {
 		let mut samples = std::mem::take(&mut self.samples);
 
-		// One value per validator peer of the session current now: the samples may hold peers of
-		// the previous one.
+		// One value per validator peer connected now: the samples may hold peers that are gone.
 		let validator_peers = self.validator_peers();
 		let connected = validator_peers.len();
 		let mut rtts: Vec<Sample> = validator_peers
@@ -441,21 +446,44 @@ mod tests {
 	fn the_peers_are_capped_at_twice_the_validators() {
 		let peers = peers(3);
 		let mut check = ValidatorRtt::default();
+		check.on_new_session(Some(HashSet::from([authority(0)])));
 
-		// Three sessions of one validator each within one window: the third peer is refused.
-		for (i, peer) in peers.iter().enumerate() {
-			check.on_new_session(Some(HashSet::from([authority(i as u8)])));
-			check.on_connected_validators(HashMap::from([(authority(i as u8), *peer)]));
+		// The only validator of the session changes its peer id twice within one window: the
+		// third peer is refused.
+		for peer in &peers {
+			check.on_connected_validators(HashMap::from([(authority(0), *peer)]));
 			check.on_peer_rtts(fresh([(*peer, ms(20))]));
 		}
 		assert_eq!(check.samples.len(), 2);
 		assert!(!check.samples.contains_key(&peers[2]));
 
 		// A peer that is already there still gets its samples.
-		check.on_new_session(Some(HashSet::from([authority(0)])));
 		check.on_connected_validators(HashMap::from([(authority(0), peers[0])]));
 		check.on_peer_rtts(fresh([(peers[0], ms(20))]));
 		assert_eq!(check.samples[&peers[0]].len(), 2);
+	}
+
+	#[test]
+	fn a_new_session_drops_the_samples_of_the_other_peers() {
+		let peers = peers(2);
+		let mut check = check_with(&peers);
+		check.on_peer_rtts(fresh([(peers[0], ms(20)), (peers[1], ms(30))]));
+
+		// Only the first validator stays in the new session: its samples are kept.
+		check.on_new_session(Some(HashSet::from([authority(0)])));
+		assert!(check.samples.contains_key(&peers[0]));
+		assert!(!check.samples.contains_key(&peers[1]));
+
+		// The room of the dropped peer goes to a validator of the new session.
+		let newcomer = PeerId::random();
+		check.on_connected_validators(HashMap::from([
+			(authority(0), peers[0]),
+			(authority(1), peers[1]),
+			(authority(2), newcomer),
+		]));
+		check.on_new_session(Some(HashSet::from([authority(0), authority(2)])));
+		check.on_peer_rtts(fresh([(newcomer, ms(20))]));
+		assert!(check.samples.contains_key(&newcomer));
 	}
 
 	#[test]
