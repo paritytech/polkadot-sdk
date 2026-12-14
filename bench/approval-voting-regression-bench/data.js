@@ -1,107 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797265022487,
+  "lastUpdate": 1797270323770,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "approval-voting-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "serban@parity.io",
-            "name": "Serban Iorga",
-            "username": "serban300"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "4447daba7a576accedc9f55ef22408cc6bc1c597",
-          "message": "Fix `AllowedRelayParentInfo` off by one error (#12391)\n\nRelated to https://github.com/paritytech/polkadot-sdk/issues/11624\n\n## The issue\n\nThis issue was found while working on\nhttps://github.com/paritytech/polkadot-sdk/pull/12296 . Added some debug\nlogs in the function that was calling `ancestor_relay_parent_info` and\nsometimes there were situations like the following:\n\n```\nmax_relay_parent_session_age = 1\n\ntokio-runtime-worker consensus::common::parent_search: [Parachain] ancestor_relay_parent_info call succeeded scheduling_parent=0x56fa4fbab20eb77b995d18c4a9b638a35422afaeb4138d2a89f6f73ee826055d scheduling_parent_session=3 relay_parent=0x8bcf87dc4c00e5394e046bca6e53fa7d9c3737dd22c72911e162a2847f22751d relay_parent_session=1\n```\n\nSo a relay parent from session 1 is still valid at a scheduling parent\nfrom session 3. This shouldn't happen when max_relay_parent_session_age\nis 1.\n\n## The cause\n\nThe pruning for `AllowedRelayParentInfo` was performed in `new_block`.\nBut `new_block` is called at the beginning of each block, [receiving the\nparent block number and parent block session as\narguments](https://github.com/paritytech/polkadot-sdk/blob/bcafdb3d87eb3756f64bd1e830b0785d17a86812/polkadot/runtime/parachains/src/paras_inherent/mod.rs#L319-L327).\nSo when a new session starts, for example at block 31, `new_block` will\nbe called for block 30, session 2, and only at block 32, it will be\ncalled for block 31, session 3, performing the required pruning. So at\nblock 31, even if `max_relay_parent_session_age`, the blocks from\nsession 1 were still considered valid relay parents. Which is wrong.\n\n## The fix\n\nSo moved the pruning logic from `new_block` to\n`initializer_on_new_session()`, which is actually called correctly at\nthe first block of the session for the current session (for example at\nblock 31 for session 3).\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-06-24T18:09:56Z",
-          "tree_id": "26a6222c736037300cdb1ce14c9afd4f3c5314c6",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/4447daba7a576accedc9f55ef22408cc6bc1c597"
-        },
-        "date": 1782383254168,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 52940.59999999999,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 63596.96,
-            "unit": "KiB"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-gather-signatures",
-            "value": 0.005251271909999999,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting",
-            "value": 0.00001900435,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
-            "value": 0.7316427555299266,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 4.325207264202951,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-db",
-            "value": 2.3903937755099927,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-1",
-            "value": 2.7247895266300004,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-0",
-            "value": 2.784023113479999,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution/test-environment",
-            "value": 0.00001900453,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-2",
-            "value": 2.7643678044600004,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel",
-            "value": 14.13712507656992,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution",
-            "value": 0.00001900453,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-3",
-            "value": 2.7366568290500006,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting/test-environment",
-            "value": 0.00001900435,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -49499,6 +49400,105 @@ window.BENCHMARK_DATA = {
           {
             "name": "approval-voting-parallel/approval-voting-gather-signatures",
             "value": 0.0054840730099999955,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "49699333+dependabot[bot]@users.noreply.github.com",
+            "name": "dependabot[bot]",
+            "username": "dependabot[bot]"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "fcb3bbb7121a21e1006ddcf724d3fb68877dfbe7",
+          "message": "build(deps): bump rsa from 0.9.5 to 0.9.10 (#13975)\n\nBumps [rsa](https://github.com/RustCrypto/RSA) from 0.9.5 to 0.9.10.\n<details>\n<summary>Changelog</summary>\n<p><em>Sourced from <a\nhref=\"https://github.com/RustCrypto/RSA/blob/v0.9.10/CHANGELOG.md\">rsa's\nchangelog</a>.</em></p>\n<blockquote>\n<h2>0.9.10 (2026-01-06)</h2>\n<h3>Fixed</h3>\n<ul>\n<li>do not panic on a prime being 1 when loading a secret key (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/624\">#624</a>)</li>\n</ul>\n<p><a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/624\">#624</a>:\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/pull/624\">RustCrypto/RSA#624</a></p>\n<h2>0.9.9 (2025-11-13)</h2>\n<h3>Fixed</h3>\n<ul>\n<li>Support for cryptographic operations with larger keys (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/594\">#594</a>)</li>\n</ul>\n<p><a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/594\">#594</a>:\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/pull/594\">RustCrypto/RSA#594</a></p>\n<h2>0.9.8 (2025-03-12)</h2>\n<h3>Added</h3>\n<ul>\n<li>Doc comments to specify the <code>rand</code> version (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/473\">#473</a>)</li>\n</ul>\n<p><a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/473\">#473</a>:\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/pull/473\">RustCrypto/RSA#473</a></p>\n<h2>0.9.7 (2024-11-26)</h2>\n<h3>Fixed</h3>\n<ul>\n<li>always validate keys in from_components</li>\n<li>do not crash when handling tiny keys in PKCS1v15</li>\n</ul>\n<h2>0.9.6 (2023-12-01)</h2>\n<h3>Added</h3>\n<ul>\n<li>expose a <code>pss::get_default_pss_signature_algo_id</code> helper\n(<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/393\">#393</a>)</li>\n<li>expose <code>pkcs1v15::RsaSignatureAssociatedOid</code> (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/392\">#392</a>)</li>\n</ul>\n<p><a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/392\">#392</a>:\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/pull/392\">RustCrypto/RSA#392</a>\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/393\">#393</a>:\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/pull/393\">RustCrypto/RSA#393</a></p>\n</blockquote>\n</details>\n<details>\n<summary>Commits</summary>\n<ul>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/da2af9a0ff814762957c428460e4098720f394a6\"><code>da2af9a</code></a>\nchore: release v0.9.10</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/2926c91bef7cb14a7ccd42220a698cf4b1b692f7\"><code>2926c91</code></a>\nfix: do not panic on a prime being 1 when loading a secret key (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/624\">#624</a>)</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/488d2ad6090e54b5125dfeefeda53a1adb4b67c0\"><code>488d2ad</code></a>\nchore: release 0.9.9</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/c1f00a32c5ef97ca2bc121ee28b7ea907b6f936d\"><code>c1f00a3</code></a>\nSupport for cryptographic operations with larger keys (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/594\">#594</a>)</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/85f03b569b7771e6d9c270c0a938930ecc69e07c\"><code>85f03b5</code></a>\nRelease v0.9.8 (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/495\">#495</a>)</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/bd3575b67f404408e9a05367ce1bdad33d8e9439\"><code>bd3575b</code></a>\nAdd comment to specify the rand version (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/473\">#473</a>)</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/551f6e5dcbefa89c030a4fda5534782e6fb8bdb4\"><code>551f6e5</code></a>\nrelease: v0.9.7</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/2edd47929f7298bddde8f682ded330dbaf9c43a6\"><code>2edd479</code></a>\nfix: always validate keys in from_components</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/201ad812a0fdbd43808b1717a66936a0348cf1b1\"><code>201ad81</code></a>\nfix: handle tiny keys</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/a801f53a770456e71d2e7964c39ea4ddaf779765\"><code>a801f53</code></a>\nv0.9.6 (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/397\">#397</a>)</li>\n<li>Additional commits viewable in <a\nhref=\"https://github.com/RustCrypto/RSA/compare/v0.9.5...v0.9.10\">compare\nview</a></li>\n</ul>\n</details>\n<br />\n\nSigned-off-by: dependabot[bot] <support@github.com>\nCo-authored-by: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-14T15:55:03Z",
+          "tree_id": "bdafa594046e23e1670ebb562c50a37806845c78",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/fcb3bbb7121a21e1006ddcf724d3fb68877dfbe7"
+        },
+        "date": 1797270281402,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 52944.59999999999,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 63572.57000000001,
+            "unit": "KiB"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-2",
+            "value": 2.774123404140002,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
+            "value": 0.8117184204099994,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-1",
+            "value": 2.713978041919998,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 4.637525319552963,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-db",
+            "value": 2.375435258350012,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel",
+            "value": 14.16974872144001,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-3",
+            "value": 2.736153870370001,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting",
+            "value": 0.000018711919999999998,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution/test-environment",
+            "value": 0.000020475420000000005,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution",
+            "value": 0.000020475420000000005,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-0",
+            "value": 2.7526830570199996,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting/test-environment",
+            "value": 0.000018711919999999998,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-gather-signatures",
+            "value": 0.005656669229999997,
             "unit": "seconds"
           }
         ]
