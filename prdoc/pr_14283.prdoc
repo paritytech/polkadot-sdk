@@ -1,7 +1,21 @@
 title: 'xcmp-queue: benchmarking adjustments'
 doc:
 - audience: Runtime Dev
-  description: 'xcmp-queue: benchmarking adjustments'
+  description: |-
+    xcmp-queue: benchmarking adjustments.
+
+    The XCM benchmarks that send messages were adjusted: `SendXcm::ensure_successful_delivery`
+    is now called for every router of a tuple (not only the first one), and it is implemented by
+    `cumulus-pallet-xcmp-queue`. As a result, the weights of instructions and extrinsics that
+    send messages (e.g. `InitiateTransfer`, `InitiateTeleport`, `pallet_xcm::send`) changed.
+
+    **Action required** for runtimes that pick up this change:
+    - Regenerate the `pallet_xcm`, `pallet_xcm_benchmarks::fungible` and
+      `pallet_xcm_benchmarks::generic` weights.
+    - Update the XCM weigher (`XcmWeightInfo::initiate_transfer`) to charge the `InitiateTransfer`
+      weight only once per instruction, plus the weight of `TransferAsset` for each transferred
+      asset (including the remote fees), instead of charging the full `InitiateTransfer` weight
+      for every asset. The runtimes in this repository were updated accordingly.
 crates:
 - name: polkadot-runtime-common
   bump: patch
@@ -24,4 +38,10 @@ crates:
 - name: people-westend-runtime
   bump: patch
 - name: westend-runtime
+  bump: patch
+- name: asset-hub-rococo-runtime
+  bump: patch
+- name: bridge-hub-rococo-runtime
+  bump: patch
+- name: rococo-runtime
   bump: patch
