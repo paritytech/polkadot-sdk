@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797257414733,
+  "lastUpdate": 1797264961373,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "49718502+alexggh@users.noreply.github.com",
-            "name": "Alexandru Gheorghe",
-            "username": "alexggh"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "64b05158dc6a20ca74a46db268d83c112ecedb61",
-          "message": "Fix duplicate statement notifications for multi-topic MatchAll subscriptions (#12453)\n\nA multi-topic `MatchAll` subscription is registered under each of its\ntopics, so the topic-combination loop in\n`notify_match_all_subscribers_best` could select it across several\ncombinations and deliver the same statement once per combination.\n\nTrack already-notified subscriptions per statement (mirroring the\n`MatchAny` path) so each statement is delivered at most once per\nsubscription, and add a regression test.\n\n---------\n\nSigned-off-by: Alexandru Gheorghe <alexandru.gheorghe@parity.io>",
-          "timestamp": "2026-06-25T09:23:51Z",
-          "tree_id": "3a323e27fbf2b1cffdce4ab0d295c73ce8239990",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/64b05158dc6a20ca74a46db268d83c112ecedb61"
-        },
-        "date": 1782391880847,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010136785913333333,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14796365870000003,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007584045313333333,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.02364987780666667,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-distribution",
             "value": 0.007849991806666665,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "adel.prokurov@parity.io",
+            "name": "playX18",
+            "username": "playX18"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "b99b4eb99c8cd4f8062fb2dea9ca1d52e80ca77e",
+          "message": "statement-store: add a short hash index and a walk by topic that returns hashes (#14161)\n\nAdd known_short_hashes and hashes_by_topic to StatementStore for initial\nset-reconciliation sync without reading statement bodies.\n\nCloses https://github.com/paritytech/polkadot-sdk/issues/14139.\n\nBased on https://github.com/paritytech/polkadot-sdk/pull/13984 (must\nmerge first).\n\n## Summary\n* `known_short_hashes`: Batch-checks up to 4096 12-byte short hashes\nunder a single lock against an in-memory index tracking counts of stored\nand banned statements. Reference counting handles short-hash collisions\nand ensures locally resubmitted banned statements are counted once.\n\n* `hashes_by_topic`: Walks topic-index keys from an opaque cursor,\nquerying the caller once per topic, skipping declined topics, and\nreturning deduplicated batch results up to a row limit alongside a\nresume cursor. Because\nhttps://github.com/paritytech/polkadot-sdk/pull/13904 rejects topicless\nstatements, this reaches all peer-accepted statements.\n\n## Cost & Concurrency\n* Memory & startup (full_store_memory, 1M statements, single run):\nPost-reopen heap grows from 10.2 MiB to 38.2 MiB (~112 MiB at 4M\nstatements) reopen time increases from 0.39 s to 0.66 s.\n\n* Locking: Purging expired bans now holds the submit-index read lock to\nprevent concurrent local resubmissions from skewing the ban count, which\ncan briefly block submits during large purges.\n\n---------\n\nCo-authored-by: Andrei Eres <eresav@me.com>",
+          "timestamp": "2026-12-14T14:38:35Z",
+          "tree_id": "51fe9aeeddc0829d7ae4be33623213f56594f010",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/b99b4eb99c8cd4f8062fb2dea9ca1d52e80ca77e"
+        },
+        "date": 1797264916109,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.024295833693333338,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.1447417517933333,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.009786020466666642,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007511234033333335,
             "unit": "seconds"
           }
         ]
