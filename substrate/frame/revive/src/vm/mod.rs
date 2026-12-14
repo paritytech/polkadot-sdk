@@ -50,17 +50,38 @@ use sp_runtime::{DispatchError, Saturating, traits::BadOrigin};
 
 /// Validated Vm module ready for execution.
 /// This data structure is immutable once created and stored.
-#[derive(Encode, Decode, scale_info::TypeInfo)]
-#[codec(mel_bound())]
-#[scale_info(skip_type_params(T))]
 pub struct ContractBlob<T: Config> {
-	code: Vec<u8>,
+	code: CodeBytes,
 	// This isn't needed for contract execution and is not stored alongside it.
-	#[codec(skip)]
 	code_info: CodeInfo<T>,
 	// This is for not calculating the hash every time we need it.
-	#[codec(skip)]
 	code_hash: H256,
+}
+
+/// The bytes of a contract's code, held the way the code's engine takes them.
+///
+/// PolkaVM parses a program from a shared buffer that it takes over. PVM code is held in that
+/// buffer, so that it can be parsed without a copy both when a frame is created, for the memory
+/// the code declares (see [`PvmMemoryToken`]), and when the call is prepared.
+enum CodeBytes {
+	Pvm(polkavm::ArcBytes),
+	Evm(Vec<u8>),
+}
+
+impl CodeBytes {
+	fn new(code: Vec<u8>, code_type: BytecodeType) -> Self {
+		match code_type {
+			BytecodeType::Pvm => Self::Pvm(code.into()),
+			BytecodeType::Evm => Self::Evm(code),
+		}
+	}
+
+	fn as_slice(&self) -> &[u8] {
+		match self {
+			Self::Pvm(code) => code,
+			Self::Evm(code) => code,
+		}
+	}
 }
 
 #[derive(
@@ -320,7 +341,7 @@ impl<T: Config> ContractBlob<T> {
 
 					meter.charge_deposit(&StorageDeposit::Charge(deposit))?;
 
-					<PristineCode<T>>::insert(code_hash, &self.code.to_vec());
+					<PristineCode<T>>::insert(code_hash, &self.code.as_slice().to_vec());
 					*stored_code_info = Some(self.code_info.clone());
 					Ok(Some(deposit))
 				},
@@ -462,6 +483,7 @@ impl<T: Config> Executable<T> for ContractBlob<T> {
 			code_type: code_info.code_type,
 		})?;
 		let code = <PristineCode<T>>::get(&code_hash).ok_or(Error::<T>::CodeNotFound)?;
+		let code = CodeBytes::new(code, code_info.code_type);
 		Ok(Self { code, code_info, code_hash })
 	}
 
@@ -472,12 +494,8 @@ impl<T: Config> Executable<T> for ContractBlob<T> {
 		&self,
 		meter: &mut ResourceMeter<T, S>,
 	) -> Result<(), DispatchError> {
-		if !self.code_info.is_pvm() {
-			return Ok(());
-		}
-		let Ok(program) = polkavm::ProgramBlob::parse(self.code.as_slice().into()) else {
-			return Ok(());
-		};
+		let CodeBytes::Pvm(code) = &self.code else { return Ok(()) };
+		let Ok(program) = polkavm::ProgramBlob::parse(code.clone()) else { return Ok(()) };
 		meter.charge_weight_token(PvmMemoryToken::new(
 			program.rw_data_size(),
 			u32::try_from(program.rw_data().len()).unwrap_or(u32::MAX),
@@ -496,20 +514,23 @@ impl<T: Config> Executable<T> for ContractBlob<T> {
 		function: ExportedFunction,
 		input_data: Vec<u8>,
 	) -> ExecResult {
-		if self.code_info().is_pvm() {
-			let prepared_call = self.prepare_call(pvm::Runtime::new(ext, input_data), function)?;
-			prepared_call.call()
-		} else if T::AllowEVMBytecode::get() {
-			use revm::bytecode::Bytecode;
-			let bytecode = Bytecode::new_raw(self.code.into());
-			evm::call(bytecode, ext, input_data)
-		} else {
-			Err(Error::<T>::CodeRejected.into())
+		match self.code {
+			CodeBytes::Pvm(_) => {
+				let prepared_call =
+					self.prepare_call(pvm::Runtime::new(ext, input_data), function)?;
+				prepared_call.call()
+			},
+			CodeBytes::Evm(code) if T::AllowEVMBytecode::get() => {
+				use revm::bytecode::Bytecode;
+				let bytecode = Bytecode::new_raw(code.into());
+				evm::call(bytecode, ext, input_data)
+			},
+			CodeBytes::Evm(_) => Err(Error::<T>::CodeRejected.into()),
 		}
 	}
 
 	fn code(&self) -> &[u8] {
-		self.code.as_ref()
+		self.code.as_slice()
 	}
 
 	fn code_hash(&self) -> &H256 {
@@ -877,7 +898,7 @@ mod tests {
 
 			// PVM code that does not parse is rejected when its call is prepared.
 			let malformed = ContractBlob::<Test> {
-				code: vec![0; 64],
+				code: CodeBytes::Pvm(vec![0; 64].into()),
 				code_info: CodeInfo::new(ALICE),
 				code_hash: H256::zero(),
 			};
