@@ -794,9 +794,10 @@ struct PendingCatchUp {
 	open: AHashMap<PeerId, OpenCatchUpRequest>,
 	/// The peers asked during this attempt.
 	asked: AHashSet<PeerId>,
-	/// The peer whose reply is being imported by the voter. Only one reply is imported at a
-	/// time, since the voter rejects a catch up to a round it already completed.
-	importing: Option<PeerId>,
+	/// Replies on their way to the voter, by the round they catch us up to. Each one has to move
+	/// us further than those before it, since the voter rejects a catch up to a round it already
+	/// completed.
+	importing: AHashMap<PeerId, Round>,
 	/// Whether a reply was imported.
 	done: bool,
 }
@@ -1149,16 +1150,17 @@ impl<Block: BlockT> Inner<Block> {
 	}
 
 	fn reserve_catch_up_import(&mut self, who: &PeerId, round: Round) -> bool {
-		let moves_us_forward = self.local_view.as_ref().is_some_and(|view| round > view.round);
 		let pending = &mut self.pending_catch_up;
+		let moves_us_forward = self.local_view.as_ref().is_some_and(|view| round > view.round) &&
+			pending.importing.values().all(|importing| round > *importing);
 
 		// an unanswered request is a newer one, whose reply is yet to come.
 		if !pending.open.get(who).is_some_and(|open| open.answered) {
 			return false;
 		}
 
-		if pending.importing.is_none() && moves_us_forward {
-			pending.importing = Some(*who);
+		if moves_us_forward {
+			pending.importing.insert(*who, round);
 			true
 		} else {
 			pending.open.remove(who);
@@ -1169,16 +1171,13 @@ impl<Block: BlockT> Inner<Block> {
 	fn note_catch_up_message_failed(&mut self, who: &PeerId) {
 		let pending = &mut self.pending_catch_up;
 		pending.open.remove(who);
-		if pending.importing == Some(*who) {
-			pending.importing = None;
-		}
+		pending.importing.remove(who);
 	}
 
 	fn note_catch_up_message_processed(&mut self, who: &PeerId) {
 		let pending = &mut self.pending_catch_up;
-		if pending.importing == Some(*who) {
+		if pending.importing.remove(who).is_some() {
 			pending.open.remove(who);
-			pending.importing = None;
 			pending.done = true;
 		} else {
 			debug!(
@@ -1202,7 +1201,7 @@ impl<Block: BlockT> Inner<Block> {
 				false
 			}
 		});
-		pending.importing = pending.importing.filter(|who| pending.open.contains_key(who));
+		pending.importing.retain(|who, _| pending.open.contains_key(who));
 
 		reports
 	}
@@ -1333,8 +1332,9 @@ impl<Block: BlockT> Inner<Block> {
 			pending.start_new_attempt();
 		}
 
-		// replies to new requests would come too late to be imported.
-		if pending.importing.is_some() {
+		// the replies on their way to the voter likely catch us up, so we don't ask anyone else
+		// yet.
+		if !pending.importing.is_empty() {
 			return (Vec::new(), reports);
 		}
 
@@ -1583,8 +1583,9 @@ impl<Block: BlockT> GossipValidator<Block> {
 	}
 
 	/// Reserves the import of a catch up message from `who` to `round`, before its signatures are
-	/// checked. Returns whether to check and import it: only if no other one is being imported, and
-	/// it moves us forward. If the check fails, `note_catch_up_message_failed` undoes this.
+	/// checked. Returns whether to check and import it: only if it moves us further than our round
+	/// and than every other one on its way to the voter. If the check fails,
+	/// `note_catch_up_message_failed` undoes this.
 	pub(super) fn reserve_catch_up_import(&self, who: &PeerId, round: Round) -> bool {
 		self.inner.write().reserve_catch_up_import(who, round)
 	}
@@ -3303,6 +3304,26 @@ mod tests {
 		// the old reply isn't imported, but the peer may still answer our new request.
 		assert!(!val.inner.write().reserve_catch_up_import(&peer, Round(9)));
 		assert_eq!(reply(&val, &peer, 10), reply_accepted());
+	}
+
+	#[test]
+	fn rejected_catch_up_import_stops_holding_back_lower_ones() {
+		let (val, peers) = catch_up_validator(3);
+		let (near, middle, far) = (peers[0], peers[1], peers[2]);
+		for (peer, round) in [(near, 10), (middle, 30), (far, 50)] {
+			assert_eq!(announce_round(&val, &peer, round), vec![peer]);
+			assert_eq!(reply(&val, &peer, round - 1), reply_accepted());
+		}
+
+		assert!(val.inner.write().reserve_catch_up_import(&near, Round(9)));
+		assert!(val.inner.write().reserve_catch_up_import(&far, Round(49)));
+
+		// we don't send new requests while replies are on their way to the voter.
+		assert!(announce_round(&val, &near, 60).is_empty());
+
+		// once the far reply is rejected, the middle one moves us further than any in flight.
+		val.inner.write().note_catch_up_message_failed(&far);
+		assert!(val.inner.write().reserve_catch_up_import(&middle, Round(29)));
 	}
 
 	#[test]

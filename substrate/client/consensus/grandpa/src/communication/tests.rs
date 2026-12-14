@@ -949,11 +949,18 @@ impl CatchUpTester {
 
 	// the next catch up passed on to the voter, if any.
 	fn next_catch_up(&mut self) -> Option<finality_grandpa::voter::Callback<CatchUpOutcome>> {
+		self.next_catch_up_with_round().map(|(_, callback)| callback)
+	}
+
+	fn next_catch_up_with_round(
+		&mut self,
+	) -> Option<(u64, finality_grandpa::voter::Callback<CatchUpOutcome>)> {
 		let mut context = std::task::Context::from_waker(futures::task::noop_waker_ref());
 		match self.incoming.poll_next_unpin(&mut context) {
-			Poll::Ready(Some(finality_grandpa::voter::CommunicationIn::CatchUp(_, callback))) => {
-				Some(callback)
-			},
+			Poll::Ready(Some(finality_grandpa::voter::CommunicationIn::CatchUp(
+				catch_up,
+				callback,
+			))) => Some((catch_up.round_number, callback)),
 			Poll::Pending => None,
 			_ => panic!("expected catch up"),
 		}
@@ -1064,6 +1071,32 @@ fn invalid_catch_up_reply_does_not_block_lower_valid_one_in_same_batch() {
 	assert!(tester.next_catch_up().is_some());
 	assert!(tester.next_catch_up().is_none());
 	assert!(reports_for(&tester.drive(), &junk).iter().any(is_penalty));
+}
+
+#[test]
+fn catch_up_replies_each_moving_us_further_are_all_handed_to_voter() {
+	let (near, far) = (PeerId::random(), PeerId::random());
+	let mut tester = CatchUpTester::new(&[near, far]);
+	assert_eq!(tester.announce_round(&near, 10), vec![near]);
+	assert_eq!(tester.announce_round(&far, 50), vec![far]);
+
+	// both replies are checked before the voter sees either of them. Dropping the far one
+	// because the near one is on its way to the voter would leave us 39 rounds short.
+	let mut events = tester.receive(&near, catch_up_reply(9, false));
+	events.extend(tester.receive(&far, catch_up_reply(49, false)));
+	let (near_round, mut near_callback) = tester.next_catch_up_with_round().expect("near reply");
+	let (far_round, mut far_callback) = tester.next_catch_up_with_round().expect("far reply");
+	assert_eq!((near_round, far_round), (9, 49));
+
+	// the voter imports them in order, ending at the far round.
+	near_callback.run(CatchUpOutcome::good());
+	tester.note_round(10);
+	far_callback.run(CatchUpOutcome::good());
+	tester.note_round(50);
+
+	events.extend(tester.drive());
+	assert!(!reports_for(&events, &near).iter().any(is_penalty));
+	assert!(!reports_for(&events, &far).iter().any(is_penalty));
 }
 
 #[test]
