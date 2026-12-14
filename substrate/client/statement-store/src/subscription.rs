@@ -129,22 +129,34 @@ pub struct SubscriptionHandle {
 pub(crate) struct SubscriptionHandleInner {
 	active_filter_ids: HashSet<FilterId>,
 	next_filter_id: u64,
+	/// Held by `add_filter` from enqueueing a filter until the matcher answers, so a subscription
+	/// has at most one registration in flight.
+	registration_gate: Arc<futures::lock::Mutex<()>>,
 }
 
 impl SubscriptionHandleInner {
 	pub(crate) fn new() -> Self {
-		Self { active_filter_ids: HashSet::new(), next_filter_id: 0 }
+		Self {
+			active_filter_ids: HashSet::new(),
+			next_filter_id: 0,
+			registration_gate: Arc::new(futures::lock::Mutex::new(())),
+		}
 	}
 }
 
 impl SubscriptionHandle {
 	/// Attaches a filter and returns its id
+	///
+	/// Registrations of one subscription are processed one at a time. If the returned future is
+	/// dropped before it completes, the filter stays registered until `remove_filter` is called.
 	pub async fn add_filter(
 		&self,
 		filter: OptimizedTopicFilter,
 	) -> std::result::Result<FilterId, AddFilterError> {
+		let gate = self.inner.lock().registration_gate.clone();
+		let _in_flight = gate.lock().await;
 		let (filter_id, result_rx) = self.enqueue_filter(filter)?;
-		// The matcher may be busy replaying another subscription, so wait without blocking the
+		// The matcher may be busy with another replay, so wait without blocking the
 		// thread or holding the lock.
 		let result = result_rx.recv().await.unwrap_or(Err(AddFilterError::Stopped));
 		if result.is_err() {
