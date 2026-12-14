@@ -282,12 +282,12 @@ const SYNC_CONTROL_VARIANT_INDEXES: std::ops::RangeInclusive<u8> = 2..=4;
 /// sync pass. The SCALE variant tag is peeked, so a dropped batch is never decoded. A v1 payload
 /// carries no tag, its first byte belongs to the batch length.
 fn passes_major_sync(version: PeerProtocolVersion, notification: &[u8]) -> bool {
-	let Some(variant) = notification.first() else { return false };
+	let Some(&variant) = notification.first() else { return false };
 	match version {
 		PeerProtocolVersion::V1 => false,
-		PeerProtocolVersion::V2 | PeerProtocolVersion::V3 => *variant == AFFINITY_VARIANT_INDEX,
+		PeerProtocolVersion::V2 | PeerProtocolVersion::V3 => variant == AFFINITY_VARIANT_INDEX,
 		PeerProtocolVersion::VStaging => {
-			*variant == AFFINITY_VARIANT_INDEX || SYNC_CONTROL_VARIANT_INDEXES.contains(variant)
+			variant == AFFINITY_VARIANT_INDEX || SYNC_CONTROL_VARIANT_INDEXES.contains(&variant)
 		},
 	}
 }
@@ -10928,6 +10928,7 @@ mod tests {
 		handler.send_due_announce_requests().await;
 		assert_eq!(sent_requests(&notifications), vec![request_id, request_id + 1]);
 	}
+
 	#[test]
 	fn a_node_in_major_sync_takes_the_messages_that_carry_no_statement() {
 		let filter = StatementMessage::ExplicitTopicAffinity(filter_over(&[topic(7)])).encode();
