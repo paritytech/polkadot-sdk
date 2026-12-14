@@ -23,8 +23,10 @@
 //! validators raise it while our link is fine. It is not judged when we are not a validator of
 //! the session.
 //!
-//! A failed ping is not observed: the network backends report the successful ones only, so a
-//! peer that stopped answering keeps its last round-trip time until it is disconnected.
+//! A failed ping is not observed: the network backend reports the successful ones only, so a
+//! peer that stopped answering keeps its last round-trip time until it is disconnected. Such a
+//! peer is told apart by the age of its latest ping, and is sampled as unresponsive instead: it
+//! counts as slower than any round-trip time for as long as it stays silent.
 
 use crate::LOG_TARGET;
 use polkadot_primitives::AuthorityDiscoveryId;
@@ -32,7 +34,7 @@ use sc_network_types::PeerId;
 use sp_arithmetic::Percent;
 use std::{
 	collections::{HashMap, HashSet, VecDeque},
-	time::Duration,
+	time::{Duration, Instant},
 };
 
 /// How often the ping round-trip times of the connected peers are polled from the network
@@ -59,6 +61,10 @@ pub const RTT_POLL_INTERVAL: Duration = Duration::from_secs(10);
 const MAX_SAMPLES_PER_PEER: usize =
 	2 * (crate::TICK_INTERVAL.as_secs() / RTT_POLL_INTERVAL.as_secs()) as usize;
 
+/// The age above which the latest ping of a peer means the peer stopped answering. A live peer
+/// is measured more often than that: the ping interval plus the ping timeout of litep2p is 25 s.
+const MAX_PING_AGE: Duration = Duration::from_secs(60);
+
 /// The percentile the check is judged on.
 const MEDIAN: Percent = Percent::from_percent(50);
 
@@ -69,11 +75,29 @@ const P95: Percent = Percent::from_percent(95);
 /// (`CHUNK_REQUEST_TIMEOUT`, 1 s), which leaves the other half for the peer to answer.
 const MAX_MEDIAN_RTT: Duration = Duration::from_millis(500);
 
+/// What a poll says about a validator peer.
+///
+/// The samples are sorted and compared with the derived `Ord`, which orders the variants by
+/// their position in the declaration and two values of the same variant by their fields:
+///
+/// `Rtt(20 ms) < Rtt(900 ms) < Unresponsive`
+///
+/// `Unresponsive` MUST stay the last variant. That is what makes an unresponsive peer slower than
+/// any round-trip time. Declared first, it would sort as the fastest peer and nothing would fail
+/// to compile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Sample {
+	/// The round-trip time of the latest ping.
+	Rtt(Duration),
+	/// The latest ping is older than `MAX_PING_AGE`: the peer stopped answering.
+	Unresponsive,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Outcome {
 	/// The median round-trip time is within `MAX_MEDIAN_RTT`.
 	NormalLatency,
-	/// The median round-trip time is above `MAX_MEDIAN_RTT`.
+	/// The median round-trip time is above `MAX_MEDIAN_RTT`, or the median peer is unresponsive.
 	HighLatency,
 }
 
@@ -88,10 +112,10 @@ pub struct ValidatorRtt {
 	max_peers: usize,
 	/// The peers the connected authorities are connected as, from the latest snapshot.
 	connected: HashMap<AuthorityDiscoveryId, PeerId>,
-	/// The round-trip times polled since the last tick, of the validator peers only. At most
+	/// The samples polled since the last tick, of the validator peers only. At most
 	/// `MAX_SAMPLES_PER_PEER` per peer, and at most twice the validators of the session peers:
 	/// those of the previous session and of the current one when it changes between two ticks.
-	samples: HashMap<PeerId, VecDeque<Duration>>,
+	samples: HashMap<PeerId, VecDeque<Sample>>,
 	/// The result from the last check. `None` when it was not judged.
 	outcome: Option<Outcome>,
 }
@@ -108,11 +132,16 @@ impl ValidatorRtt {
 		self.connected = authorities;
 	}
 
-	/// Note a snapshot of the round-trip times of the connected peers. Only the samples of the
-	/// validator peers are kept.
-	pub fn on_peer_rtts(&mut self, rtts: HashMap<PeerId, Duration>) {
+	/// Note a snapshot of the round-trip times of the connected peers and when they were
+	/// measured. Only the samples of the validator peers are kept.
+	pub fn on_peer_rtts(&mut self, rtts: HashMap<PeerId, (Duration, Instant)>) {
 		for peer in self.validator_peers() {
-			let Some(rtt) = rtts.get(&peer) else { continue };
+			let Some((rtt, measured_at)) = rtts.get(&peer) else { continue };
+			let sample = if measured_at.elapsed() > MAX_PING_AGE {
+				Sample::Unresponsive
+			} else {
+				Sample::Rtt(*rtt)
+			};
 			if self.samples.len() >= self.max_peers && !self.samples.contains_key(&peer) {
 				continue;
 			}
@@ -121,7 +150,7 @@ impl ValidatorRtt {
 			if samples.len() >= MAX_SAMPLES_PER_PEER {
 				samples.pop_front();
 			}
-			samples.push_back(*rtt);
+			samples.push_back(sample);
 		}
 	}
 
@@ -142,7 +171,7 @@ impl ValidatorRtt {
 
 		// One value per validator peer of the session current now: the samples may hold peers of
 		// the previous one.
-		let mut rtts: Vec<Duration> = self
+		let mut rtts: Vec<Sample> = self
 			.validator_peers()
 			.into_iter()
 			.filter_map(|peer| {
@@ -163,10 +192,23 @@ impl ValidatorRtt {
 			return;
 		};
 
-		let outcome =
-			if median > MAX_MEDIAN_RTT { Outcome::HighLatency } else { Outcome::NormalLatency };
+		let outcome = if median > Sample::Rtt(MAX_MEDIAN_RTT) {
+			Outcome::HighLatency
+		} else {
+			Outcome::NormalLatency
+		};
 		let peers = rtts.len();
-		gum::trace!(target: LOG_TARGET, ?outcome, ?median, ?p95, peers, "Validator RTT judged");
+		// The peers that were unresponsive for most of the window.
+		let unresponsive = rtts.iter().filter(|rtt| **rtt == Sample::Unresponsive).count();
+		gum::trace!(
+			target: LOG_TARGET,
+			?outcome,
+			?median,
+			?p95,
+			peers,
+			unresponsive,
+			"Validator RTT judged",
+		);
 
 		if self.outcome.replace(outcome) == Some(outcome) {
 			return;
@@ -179,6 +221,7 @@ impl ValidatorRtt {
 				?median,
 				?p95,
 				peers,
+				unresponsive,
 				"The RTT to the validators of the session is within the limit",
 			),
 			Outcome::HighLatency => gum::warn!(
@@ -186,6 +229,7 @@ impl ValidatorRtt {
 				?median,
 				?p95,
 				peers,
+				unresponsive,
 				"Median RTT to the validators of the session is above {} ms. Check the network \
 				 link and the load of the host",
 				MAX_MEDIAN_RTT.as_millis(),
@@ -196,7 +240,7 @@ impl ValidatorRtt {
 
 /// The `percent`-th percentile of the sorted values, by the nearest-rank method. `None` when
 /// there are no values.
-fn percentile(sorted: &[Duration], percent: Percent) -> Option<Duration> {
+fn percentile<T: Copy>(sorted: &[T], percent: Percent) -> Option<T> {
 	let rank = percent.mul_ceil(sorted.len());
 	sorted.get(rank.checked_sub(1)?).copied()
 }
@@ -224,6 +268,23 @@ mod tests {
 		check
 	}
 
+	/// A snapshot of round-trip times measured just now.
+	fn fresh<const N: usize>(
+		rtts: [(PeerId, Duration); N],
+	) -> HashMap<PeerId, (Duration, Instant)> {
+		let now = Instant::now();
+		rtts.into_iter().map(|(peer, rtt)| (peer, (rtt, now))).collect()
+	}
+
+	/// A snapshot of round-trip times measured `age` ago.
+	fn aged<const N: usize>(
+		rtts: [(PeerId, Duration); N],
+		age: Duration,
+	) -> HashMap<PeerId, (Duration, Instant)> {
+		let measured_at = Instant::now().checked_sub(age).expect("the clock is past `age`");
+		rtts.into_iter().map(|(peer, rtt)| (peer, (rtt, measured_at))).collect()
+	}
+
 	fn peers(count: usize) -> Vec<PeerId> {
 		(0..count).map(|_| PeerId::random()).collect()
 	}
@@ -237,7 +298,7 @@ mod tests {
 		assert_eq!(percentile(&values, Percent::from_percent(0)), None);
 		assert_eq!(percentile(&[ms(7)], MEDIAN), Some(ms(7)));
 		assert_eq!(percentile(&[ms(7)], P95), Some(ms(7)));
-		assert_eq!(percentile(&[], MEDIAN), None);
+		assert_eq!(percentile::<Duration>(&[], MEDIAN), None);
 	}
 
 	#[test]
@@ -246,20 +307,12 @@ mod tests {
 		let mut check = check_with(&peers);
 
 		// One slow peer does not fail the check.
-		check.on_peer_rtts(HashMap::from([
-			(peers[0], ms(20)),
-			(peers[1], ms(30)),
-			(peers[2], ms(900)),
-		]));
+		check.on_peer_rtts(fresh([(peers[0], ms(20)), (peers[1], ms(30)), (peers[2], ms(900))]));
 		check.on_tick();
 		assert_eq!(check.outcome, Some(Outcome::NormalLatency));
 
 		// Most peers slow does.
-		check.on_peer_rtts(HashMap::from([
-			(peers[0], ms(20)),
-			(peers[1], ms(600)),
-			(peers[2], ms(900)),
-		]));
+		check.on_peer_rtts(fresh([(peers[0], ms(20)), (peers[1], ms(600)), (peers[2], ms(900))]));
 		check.on_tick();
 		assert_eq!(check.outcome, Some(Outcome::HighLatency));
 	}
@@ -268,9 +321,36 @@ mod tests {
 	fn at_the_limit_passes() {
 		let peers = peers(1);
 		let mut check = check_with(&peers);
-		check.on_peer_rtts(HashMap::from([(peers[0], MAX_MEDIAN_RTT)]));
+		check.on_peer_rtts(fresh([(peers[0], MAX_MEDIAN_RTT)]));
 		check.on_tick();
 		assert_eq!(check.outcome, Some(Outcome::NormalLatency));
+	}
+
+	#[test]
+	fn a_peer_that_stopped_answering_counts_as_slow() {
+		let peers = peers(3);
+		let mut check = check_with(&peers);
+
+		// A latest ping within `MAX_PING_AGE` is a sample as it is.
+		check.on_peer_rtts(aged(
+			[(peers[0], ms(20)), (peers[1], ms(30)), (peers[2], ms(40))],
+			MAX_PING_AGE / 2,
+		));
+		check.on_tick();
+		assert_eq!(check.outcome, Some(Outcome::NormalLatency));
+
+		// One silent peer does not fail the check.
+		check.on_peer_rtts(fresh([(peers[0], ms(20)), (peers[1], ms(30))]));
+		check.on_peer_rtts(aged([(peers[2], ms(40))], 2 * MAX_PING_AGE));
+		check.on_tick();
+		assert_eq!(check.outcome, Some(Outcome::NormalLatency));
+
+		// Most peers silent does, whatever their last round-trip time was.
+		check.on_peer_rtts(fresh([(peers[0], ms(20))]));
+		check.on_peer_rtts(aged([(peers[1], ms(30)), (peers[2], ms(40))], 2 * MAX_PING_AGE));
+		check.on_tick();
+		assert_eq!(check.outcome, Some(Outcome::HighLatency));
+		assert!(check.samples.is_empty());
 	}
 
 	#[test]
@@ -280,7 +360,7 @@ mod tests {
 
 		// A single spike among the samples of the window is ignored.
 		for rtt in [ms(20), ms(2000), ms(30)] {
-			check.on_peer_rtts(HashMap::from([(peers[0], rtt)]));
+			check.on_peer_rtts(fresh([(peers[0], rtt)]));
 		}
 		check.on_tick();
 		assert_eq!(check.outcome, Some(Outcome::NormalLatency));
@@ -294,11 +374,11 @@ mod tests {
 		// A full window of slow samples, then a full window of fast ones: the oldest are dropped.
 		for rtt in [ms(900), ms(20)] {
 			for _ in 0..MAX_SAMPLES_PER_PEER {
-				check.on_peer_rtts(HashMap::from([(peers[0], rtt)]));
+				check.on_peer_rtts(fresh([(peers[0], rtt)]));
 			}
 		}
 		assert_eq!(check.samples[&peers[0]].len(), MAX_SAMPLES_PER_PEER);
-		assert!(check.samples[&peers[0]].iter().all(|rtt| *rtt == ms(20)));
+		assert!(check.samples[&peers[0]].iter().all(|sample| *sample == Sample::Rtt(ms(20))));
 	}
 
 	#[test]
@@ -307,14 +387,14 @@ mod tests {
 		let stranger = PeerId::random();
 		let mut check = check_with(&peers);
 
-		check.on_peer_rtts(HashMap::from([(peers[0], ms(20)), (stranger, ms(30))]));
+		check.on_peer_rtts(fresh([(peers[0], ms(20)), (stranger, ms(30))]));
 		assert!(check.samples.contains_key(&peers[0]));
 		assert!(!check.samples.contains_key(&stranger));
 
 		// Nothing is kept when we are not a validator of the session.
 		check.on_tick();
 		check.on_new_session(None);
-		check.on_peer_rtts(HashMap::from([(peers[0], ms(20))]));
+		check.on_peer_rtts(fresh([(peers[0], ms(20))]));
 		assert!(check.samples.is_empty());
 	}
 
@@ -327,7 +407,7 @@ mod tests {
 		for (i, peer) in peers.iter().enumerate() {
 			check.on_new_session(Some(HashSet::from([authority(i as u8)])));
 			check.on_connected_validators(HashMap::from([(authority(i as u8), *peer)]));
-			check.on_peer_rtts(HashMap::from([(*peer, ms(20))]));
+			check.on_peer_rtts(fresh([(*peer, ms(20))]));
 		}
 		assert_eq!(check.samples.len(), 2);
 		assert!(!check.samples.contains_key(&peers[2]));
@@ -335,7 +415,7 @@ mod tests {
 		// A peer that is already there still gets its samples.
 		check.on_new_session(Some(HashSet::from([authority(0)])));
 		check.on_connected_validators(HashMap::from([(authority(0), peers[0])]));
-		check.on_peer_rtts(HashMap::from([(peers[0], ms(20))]));
+		check.on_peer_rtts(fresh([(peers[0], ms(20))]));
 		assert_eq!(check.samples[&peers[0]].len(), 2);
 	}
 
@@ -344,7 +424,7 @@ mod tests {
 		let peers = peers(1);
 		let mut check = check_with(&peers);
 
-		check.on_peer_rtts(HashMap::from([(peers[0], ms(900))]));
+		check.on_peer_rtts(fresh([(peers[0], ms(900))]));
 		check.on_tick();
 		assert_eq!(check.outcome, Some(Outcome::HighLatency));
 
@@ -358,13 +438,13 @@ mod tests {
 		let peers = peers(1);
 		let mut check = check_with(&peers);
 
-		check.on_peer_rtts(HashMap::from([(peers[0], ms(20)), (PeerId::random(), ms(900))]));
-		check.on_peer_rtts(HashMap::from([(PeerId::random(), ms(900))]));
+		check.on_peer_rtts(fresh([(peers[0], ms(20)), (PeerId::random(), ms(900))]));
+		check.on_peer_rtts(fresh([(PeerId::random(), ms(900))]));
 		check.on_tick();
 		assert_eq!(check.outcome, Some(Outcome::NormalLatency));
 
 		// Only non-validators were pinged: not judged.
-		check.on_peer_rtts(HashMap::from([(PeerId::random(), ms(900))]));
+		check.on_peer_rtts(fresh([(PeerId::random(), ms(900))]));
 		check.on_tick();
 		assert_eq!(check.outcome, None);
 	}
@@ -385,7 +465,7 @@ mod tests {
 		check.on_new_session(Some(connected.keys().cloned().collect()));
 		check.on_connected_validators(connected);
 
-		check.on_peer_rtts(HashMap::from([(slow, ms(900)), (fast[0], ms(20)), (fast[1], ms(30))]));
+		check.on_peer_rtts(fresh([(slow, ms(900)), (fast[0], ms(20)), (fast[1], ms(30))]));
 		check.on_tick();
 		assert_eq!(check.outcome, Some(Outcome::NormalLatency));
 	}
@@ -394,12 +474,12 @@ mod tests {
 	fn not_judged_when_not_a_validator() {
 		let peers = peers(1);
 		let mut check = check_with(&peers);
-		check.on_peer_rtts(HashMap::from([(peers[0], ms(900))]));
+		check.on_peer_rtts(fresh([(peers[0], ms(900))]));
 		check.on_tick();
 		assert_eq!(check.outcome, Some(Outcome::HighLatency));
 
 		check.on_new_session(None);
-		check.on_peer_rtts(HashMap::from([(peers[0], ms(900))]));
+		check.on_peer_rtts(fresh([(peers[0], ms(900))]));
 		check.on_tick();
 		assert_eq!(check.outcome, None);
 	}
