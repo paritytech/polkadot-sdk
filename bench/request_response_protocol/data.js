@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797255813782,
+  "lastUpdate": 1797263827628,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -161027,6 +161027,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2845385938,
             "range": "± 22720168",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "adel.prokurov@parity.io",
+            "name": "playX18",
+            "username": "playX18"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "b99b4eb99c8cd4f8062fb2dea9ca1d52e80ca77e",
+          "message": "statement-store: add a short hash index and a walk by topic that returns hashes (#14161)\n\nAdd known_short_hashes and hashes_by_topic to StatementStore for initial\nset-reconciliation sync without reading statement bodies.\n\nCloses https://github.com/paritytech/polkadot-sdk/issues/14139.\n\nBased on https://github.com/paritytech/polkadot-sdk/pull/13984 (must\nmerge first).\n\n## Summary\n* `known_short_hashes`: Batch-checks up to 4096 12-byte short hashes\nunder a single lock against an in-memory index tracking counts of stored\nand banned statements. Reference counting handles short-hash collisions\nand ensures locally resubmitted banned statements are counted once.\n\n* `hashes_by_topic`: Walks topic-index keys from an opaque cursor,\nquerying the caller once per topic, skipping declined topics, and\nreturning deduplicated batch results up to a row limit alongside a\nresume cursor. Because\nhttps://github.com/paritytech/polkadot-sdk/pull/13904 rejects topicless\nstatements, this reaches all peer-accepted statements.\n\n## Cost & Concurrency\n* Memory & startup (full_store_memory, 1M statements, single run):\nPost-reopen heap grows from 10.2 MiB to 38.2 MiB (~112 MiB at 4M\nstatements) reopen time increases from 0.39 s to 0.66 s.\n\n* Locking: Purging expired bans now holds the submit-index read lock to\nprevent concurrent local resubmissions from skewing the ban count, which\ncan briefly block submits during large purges.\n\n---------\n\nCo-authored-by: Andrei Eres <eresav@me.com>",
+          "timestamp": "2026-12-14T14:38:35Z",
+          "tree_id": "51fe9aeeddc0829d7ae4be33623213f56594f010",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/b99b4eb99c8cd4f8062fb2dea9ca1d52e80ca77e"
+        },
+        "date": 1797263789805,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 20811219,
+            "range": "± 200654",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 21374558,
+            "range": "± 157841",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 22422582,
+            "range": "± 301472",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 26540960,
+            "range": "± 171804",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 59661862,
+            "range": "± 695165",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 350937697,
+            "range": "± 3902153",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2440048926,
+            "range": "± 81454773",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17279251,
+            "range": "± 108161",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17371277,
+            "range": "± 165687",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 18067434,
+            "range": "± 99513",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22611202,
+            "range": "± 149262",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 60572752,
+            "range": "± 698648",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 344740366,
+            "range": "± 3075745",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2726113227,
+            "range": "± 198645007",
             "unit": "ns/iter"
           }
         ]
