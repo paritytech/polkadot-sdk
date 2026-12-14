@@ -1172,6 +1172,25 @@ fn aggregate_markets_prices_pairs_and_carries_the_state() {
 }
 
 #[test]
+fn aggregate_markets_keeps_the_previous_price_of_a_pair_without_one() {
+	new_test_ext().execute_with(|| {
+		let root = RuntimeOrigin::root;
+		assert_ok!(PriceOracle::set_market(root(), MARKET, market(PAIR)));
+		let decode = |state: &PricingState| pricing::Prices::decode_all(&mut &state.0[..]).unwrap();
+
+		// The state holds the price of 5, and the price of a pair that is not registered.
+		let previous =
+			pricing::Prices::from([(PAIR, Price::from_u32(5)), (PairId(99), Price::from_u32(1))]);
+		// No output: the pair has no price in this tick and keeps the previous one.
+		let (aggregates, state) =
+			PriceOracle::aggregate_markets(vec![], PricingState(previous.encode()));
+		assert_eq!(aggregates[0].price, None);
+		// Unregistered pairs are forgotten.
+		assert_eq!(decode(&state), pricing::Prices::from([(PAIR, Price::from_u32(5))]));
+	});
+}
+
+#[test]
 fn aggregate_markets_leaves_out_what_it_cannot_read() {
 	new_test_ext().execute_with(|| {
 		let root = RuntimeOrigin::root;

@@ -24,7 +24,7 @@
 use futures::{channel::mpsc, StreamExt};
 use pallet_price_oracle::{
 	error::MarketError,
-	pricing::{price_market, price_pairs, Interval},
+	pricing::{market_interval, price_pairs, Interval, Intervals, Pair},
 	response::parse_decimal,
 	StoredMarket,
 };
@@ -56,7 +56,7 @@ fn parse_market(
 	now_ms: u64,
 ) -> Result<Interval, MarketError> {
 	let (book, last_trade_ms) = market.parse(responses)?;
-	price_market(&book, last_trade_ms, now_ms, market.impact_size, market.max_trade_age_ms)
+	market_interval(&book, last_trade_ms, now_ms, market.impact_size, market.max_trade_age_ms)
 		.map_err(MarketError::Unhealthy)
 }
 
@@ -153,12 +153,12 @@ async fn venues_are_fetched_and_priced() {
 	let (failures, fetched) = futures::join!(fetch, wait);
 
 	let now = now_ms();
-	let mut intervals = Vec::new();
+	let mut intervals = Intervals::new();
 	let mut missing = Vec::new();
 	fetched.into_iter().for_each(|r| {
 		let (name, market) = &stored[r.market.0 as usize];
 		match parse_market(market, &r.responses, now) {
-			Ok(interval) => intervals.push((market.pair, interval)),
+			Ok(interval) => intervals.entry(market.pair).or_default().push(interval),
 			Err(e) => missing.push((*name, e.as_str().to_string())),
 		}
 	});
@@ -166,10 +166,10 @@ async fn venues_are_fetched_and_priced() {
 		missing.push((stored[id.0 as usize].0, fetch_reason(failure)));
 	});
 
-	let n = intervals.len();
+	let n: usize = intervals.values().map(Vec::len).sum();
 	let m = stored.len();
-	let (aggregates, _) =
-		price_pairs(intervals, &[PAIR, USDT_PAIR], |_| Vec::new(), |_| 1, Default::default());
+	let pairs = [PAIR, USDT_PAIR].map(|id| Pair { id, quorum: 1, cross_rates: Vec::new() });
+	let aggregates = price_pairs(&pairs, &intervals, &Default::default());
 	println!("{n}/{m} priced");
 	aggregates.iter().for_each(|a| match a.price {
 		Some(price) => println!("  {:?}: {price}", a.pair),

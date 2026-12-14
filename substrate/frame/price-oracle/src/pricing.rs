@@ -63,7 +63,7 @@
 //! this tick's price of a `rate` to convert the `source` markets, even if the price is unchanged.
 //! If the `rate` has no price, skip the `source` markets for that tick.
 //!
-//! The steps are in [`price_market`] (1 and 2) and [`price_pairs`] (3 to 5).
+//! The steps are in [`market_interval`] (1 and 2) and [`price_pairs`] (3 to 5).
 //!
 //! [`StoredMarket::impact_size`]: crate::StoredMarket::impact_size
 //! [`StoredMarket::max_trade_age_ms`]: crate::StoredMarket::max_trade_age_ms
@@ -140,7 +140,7 @@ impl OrderBook {
 ///
 /// One side may be empty or too thin to fill `impact_size`; its edge is then `None`. A book with
 /// no level on either side is rejected.
-pub fn price_market(
+pub fn market_interval(
 	book: &OrderBook,
 	latest_trade_ms: u64,
 	now_ms: u64,
@@ -185,94 +185,80 @@ fn fill_price(side: &[Level], size: Price) -> Result<Option<Price>, HealthError>
 	size.checked_div(&received).map(Some).ok_or(HealthError::Overflow)
 }
 
-/// The median of the given prices, or `None` if there are none.
-///
-/// For an even number of prices, the mean of the two middle ones. Sorts `prices` in place.
-pub fn median(prices: &mut [Price]) -> Option<Price> {
-	if prices.is_empty() {
-		return None;
-	}
-	// Equal prices are indistinguishable, so a stable sort would give the same result.
-	prices.sort_unstable();
-	let mid = prices.len() / 2;
-	if prices.len() % 2 == 1 {
-		return Some(prices[mid]);
-	}
-	let (a, b) = (prices[mid - 1].into_inner(), prices[mid].into_inner());
-	// Mean of two values that cannot overflow.
-	Some(Price::from_inner(a / 2 + b / 2 + (a % 2 + b % 2) / 2))
-}
-
 /// The last price of every pair that had one.
 ///
 /// This is the pricing state that a node holds from one tick to the next. It is empty when the
 /// node's last tick did not report, and after a restart.
 pub type Prices = BTreeMap<PairId, Price>;
 
-/// The price of every pair in `pairs` from the intervals of its markets, and the prices for the
-/// next tick.
+/// The intervals of the markets of every pair.
+pub type Intervals = BTreeMap<PairId, Vec<Interval>>;
+
+/// A pair to price.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Pair {
+	/// The id of the pair.
+	pub id: PairId,
+	/// The fewest markets needed for a band.
+	pub quorum: u32,
+	/// Other ways to price the pair, as `(source, rate)` such that `pair = source * rate`.
+	pub cross_rates: Vec<(PairId, PairId)>,
+}
+
+/// The price of every pair in `pairs` from the intervals of its markets. `intervals` holds the
+/// intervals of the markets of each pair, and `previous_prices` the prices of the previous tick.
 ///
 /// A pair is priced from its own markets and from converted ones. For a cross rate
 /// `(source, rate)`, such as `(DOT/USDT, USDT/USD)` for DOT/USD, each `source` market is
 /// converted by multiplying both its edges by this tick's price of `rate`. Pairs without cross
-/// rates are priced first, so they can be rates. If a rate has no price in this tick, its
-/// `source` markets are left out.
+/// rates are priced first, so they can be rates, and their aggregates come first. If a rate has
+/// no price in this tick, its `source` markets are left out.
 ///
-/// A pair has a band if it has at least `quorum(pair)` markets, more than half of them fill each
+/// A pair has a band if it has at least `quorum` markets, more than half of them fill each
 /// side, and the median lower edge is not above the median upper edge. The price is the previous
 /// price if it is inside the band, otherwise the nearest edge of the band. Without a previous
-/// price, it is the middle of the band. A pair without a band keeps its previous price for the
-/// next tick.
+/// price, it is the middle of the band. A pair without a band has no price.
 pub fn price_pairs(
-	markets: Vec<(PairId, Interval)>,
-	pairs: &[PairId],
-	cross_rates: impl Fn(PairId) -> Vec<(PairId, PairId)>,
-	quorum: impl Fn(PairId) -> u32,
-	previous: Prices,
-) -> (Vec<PairAggregate>, Prices) {
-	let mut direct: BTreeMap<PairId, Vec<Interval>> = BTreeMap::new();
-	for (pair, interval) in markets {
-		direct.entry(pair).or_default().push(interval);
-	}
+	pairs: &[Pair],
+	intervals: &Intervals,
+	previous_prices: &Prices,
+) -> Vec<PairAggregate> {
+	// The final aggregated result of every pair.
+	let mut aggregates = Vec::<PairAggregate>::new();
+	// Helper var: the prices found so far, looked up as the `rate` for the pairs with cross rates.
+	let mut prices = Prices::new();
 
-	let price = |pair: PairId, intervals: &[Interval]| {
-		price_pair(pair, intervals, quorum(pair), previous.get(&pair).copied())
-	};
-	let mut aggregates = BTreeMap::new();
+	// The prices of the pairs without cross rates are calculated first (e.g. USDT/USD). The later
+	// iterations are for the pairs with cross rates (e.g. DOT/USD), where these prices are used as
+	// a `rate` to convert the intervals of a `source` (e.g. DOT/USDT).
+	let (plain, crossed): (Vec<_>, Vec<_>) =
+		pairs.iter().partition(|pair| pair.cross_rates.is_empty());
 
-	// Pairs priced from their own markets only, such as USDT/USD. They can be rates.
-	for &pair in pairs.iter().filter(|&&pair| cross_rates(pair).is_empty()) {
-		let intervals = direct.get(&pair).map_or(&[][..], Vec::as_slice);
-		aggregates.insert(pair, price(pair, intervals));
-	}
-	let rates: Prices = aggregates.iter().filter_map(|(pair, a)| Some((*pair, a.price?))).collect();
-
-	// Pairs with cross rates, such as DOT/USD, with the rates priced above.
-	for &pair in pairs {
-		let cross_rates = cross_rates(pair);
-		if cross_rates.is_empty() {
-			continue;
-		}
-		let mut intervals = direct.get(&pair).cloned().unwrap_or_default();
-		for (source, rate) in cross_rates {
-			let (Some(sources), Some(rate)) = (direct.get(&source), rates.get(&rate)) else {
+	for pair in plain.into_iter().chain(crossed) {
+		// The intervals of the pair's own markets, e.g. the DOT/USD markets.
+		let mut pair_intervals = intervals.get(&pair.id).cloned().unwrap_or_default();
+		// For a pair with cross rates, extend `pair_intervals` with the intervals of each
+		// `source`, converted by its `rate`.
+		for (source, rate) in &pair.cross_rates {
+			// E.g. for DOT/USD, `source` DOT/USDT and `rate` USDT/USD.
+			let (Some(sources), Some(rate)) = (intervals.get(source), prices.get(rate)) else {
+				// No DOT/USDT markets or no USDT/USD price: nothing to convert.
 				continue;
 			};
-			intervals.extend(sources.iter().filter_map(|interval| interval.checked_mul(*rate)));
+			// Convert the intervals with the price of `rate` calculated earlier.
+			pair_intervals.extend(sources.iter().filter_map(|i| i.checked_mul(*rate)));
 		}
-		aggregates.insert(pair, price(pair, &intervals));
-	}
 
-	// Pairs without a band keep their previous price.
-	let next = pairs
-		.iter()
-		.filter_map(|pair| {
-			let price = aggregates.get(pair).and_then(|a| a.price).or(previous.get(pair).copied());
-			Some((*pair, price?))
-		})
-		.collect();
-	let aggregates = pairs.iter().filter_map(|pair| aggregates.remove(pair)).collect();
-	(aggregates, next)
+		// Price the pair, given its price from the previous state.
+		let previous_price = previous_prices.get(&pair.id).copied();
+		let aggregate = price_pair(pair.id, &pair_intervals, pair.quorum, previous_price);
+		// Remember the price for the pairs that use it as a `rate`, e.g. USDT/USD for DOT/USD.
+		if let Some(price) = aggregate.price {
+			prices.insert(pair.id, price);
+		}
+		aggregates.push(aggregate);
+	}
+	aggregates
 }
 
 /// The band and price of `pair` from its `intervals`.
@@ -326,6 +312,24 @@ fn price_pair(
 	aggregate(Some(price), band)
 }
 
+/// The median of the given prices, or `None` if there are none.
+///
+/// For an even number of prices, the mean of the two middle ones. Sorts `prices` in place.
+pub fn median(prices: &mut [Price]) -> Option<Price> {
+	if prices.is_empty() {
+		return None;
+	}
+	// Equal prices are indistinguishable, so a stable sort would give the same result.
+	prices.sort_unstable();
+	let mid = prices.len() / 2;
+	if prices.len() % 2 == 1 {
+		return Some(prices[mid]);
+	}
+	let (a, b) = (prices[mid - 1].into_inner(), prices[mid].into_inner());
+	// Mean of two values that cannot overflow.
+	Some(Price::from_inner(a / 2 + b / 2 + (a % 2 + b % 2) / 2))
+}
+
 /// The median of `count` edges.
 ///
 /// `filled` holds the filled ones: lower edges highest first, or upper edges lowest first. The
@@ -345,7 +349,7 @@ fn median_edge(filled: &[Price], count: usize) -> Option<Price> {
 }
 
 #[cfg(test)]
-mod price_market_tests {
+mod market_interval_tests {
 	use super::*;
 	use crate::response::parse_decimal;
 
@@ -381,7 +385,7 @@ mod price_market_tests {
 
 	#[test]
 	fn interval_is_the_fill_of_each_side() {
-		let interval = price_market(&book(), 0, 0, impact_size(), MAX_TRADE_AGE_MS).unwrap();
+		let interval = market_interval(&book(), 0, 0, impact_size(), MAX_TRADE_AGE_MS).unwrap();
 		assert_eq!(interval.lower, fill_price(&book().bids, p("10000")).unwrap());
 		assert_eq!(interval.upper, fill_price(&book().asks, p("10000")).unwrap());
 		assert!(interval.lower.unwrap() < p("4.00") && interval.upper.unwrap() > p("4.02"));
@@ -390,12 +394,12 @@ mod price_market_tests {
 	#[test]
 	fn a_side_that_cannot_fill_has_no_edge() {
 		// Thin: neither side fills, the market still gives an interval.
-		let interval = price_market(&book(), 0, 0, p("1000000"), MAX_TRADE_AGE_MS);
+		let interval = market_interval(&book(), 0, 0, p("1000000"), MAX_TRADE_AGE_MS);
 		assert_eq!(interval, Ok(Interval { lower: None, upper: None }));
 		// Empty asks.
 		let mut b = book();
 		b.asks.clear();
-		let interval = price_market(&b, 0, 0, impact_size(), MAX_TRADE_AGE_MS).unwrap();
+		let interval = market_interval(&b, 0, 0, impact_size(), MAX_TRADE_AGE_MS).unwrap();
 		assert!(interval.lower.is_some());
 		assert_eq!(interval.upper, None);
 	}
@@ -404,7 +408,7 @@ mod price_market_tests {
 	fn a_wide_book_is_priced() {
 		let mut b = book();
 		b.asks = vec![level("8.00", "5000")];
-		let interval = price_market(&b, 0, 0, impact_size(), MAX_TRADE_AGE_MS).unwrap();
+		let interval = market_interval(&b, 0, 0, impact_size(), MAX_TRADE_AGE_MS).unwrap();
 		assert_eq!(interval.upper, Some(p("8.00")));
 	}
 
@@ -413,25 +417,27 @@ mod price_market_tests {
 		let now = 1_000_000;
 		// No level on either side.
 		assert_eq!(
-			price_market(&OrderBook::default(), now, now, impact_size(), MAX_TRADE_AGE_MS),
+			market_interval(&OrderBook::default(), now, now, impact_size(), MAX_TRADE_AGE_MS),
 			Err(HealthError::EmptyBook)
 		);
 		// Crossed, and touching.
 		let mut b = book();
 		b.bids[0].price = p("4.03");
 		assert_eq!(
-			price_market(&b, now, now, impact_size(), MAX_TRADE_AGE_MS),
+			market_interval(&b, now, now, impact_size(), MAX_TRADE_AGE_MS),
 			Err(HealthError::CrossedBook)
 		);
 		b.bids[0].price = p("4.02");
 		assert_eq!(
-			price_market(&b, now, now, impact_size(), MAX_TRADE_AGE_MS),
+			market_interval(&b, now, now, impact_size(), MAX_TRADE_AGE_MS),
 			Err(HealthError::CrossedBook)
 		);
 		// Stale trades; the limit itself passes.
-		assert!(price_market(&book(), now, now + 300_000, impact_size(), MAX_TRADE_AGE_MS).is_ok());
+		assert!(
+			market_interval(&book(), now, now + 300_000, impact_size(), MAX_TRADE_AGE_MS).is_ok()
+		);
 		assert_eq!(
-			price_market(&book(), now, now + 300_001, impact_size(), MAX_TRADE_AGE_MS),
+			market_interval(&book(), now, now + 300_001, impact_size(), MAX_TRADE_AGE_MS),
 			Err(HealthError::StaleTrades)
 		);
 	}
@@ -487,7 +493,16 @@ mod band_tests {
 	const DOT_USDT: PairId = PairId(1);
 	const DOT_USD: PairId = PairId(2);
 	const USDT_USD: PairId = PairId(3);
-	const PAIRS: &[PairId] = &[DOT_USDT, DOT_USD, USDT_USD];
+
+	/// A pair without cross rates.
+	fn pair(id: PairId, quorum: u32) -> Pair {
+		Pair { id, quorum, cross_rates: vec![] }
+	}
+	/// The three pairs with quorum 1; DOT/USD is also priced from DOT/USDT.
+	fn pairs() -> Vec<Pair> {
+		let dot_usd = Pair { id: DOT_USD, quorum: 1, cross_rates: vec![(DOT_USDT, USDT_USD)] };
+		vec![pair(DOT_USDT, 1), dot_usd, pair(USDT_USD, 1)]
+	}
 
 	fn p(s: &str) -> Price {
 		parse_decimal(s).unwrap()
@@ -497,18 +512,15 @@ mod band_tests {
 		let edge = |s: &str| (s != "-").then(|| p(s));
 		Interval { lower: edge(lower), upper: edge(upper) }
 	}
-	fn cross_rates(pair: PairId) -> Vec<(PairId, PairId)> {
-		if pair == DOT_USD {
-			vec![(DOT_USDT, USDT_USD)]
-		} else {
-			vec![]
-		}
+	/// The aggregate of `pair`.
+	fn of(aggregates: &[PairAggregate], pair: PairId) -> &PairAggregate {
+		aggregates.iter().find(|a| a.pair == pair).unwrap()
 	}
 	/// Aggregate `markets` of DOT/USD alone, quorum 1.
 	fn dot_usd(markets: &[Interval], previous: Option<&str>) -> PairAggregate {
-		let markets = markets.iter().map(|m| (DOT_USD, *m)).collect();
+		let markets = BTreeMap::from([(DOT_USD, markets.to_vec())]);
 		let previous = previous.map(|s| (DOT_USD, p(s))).into_iter().collect();
-		let (mut aggregates, _) = price_pairs(markets, &[DOT_USD], |_| vec![], |_| 1, previous);
+		let mut aggregates = price_pairs(&[pair(DOT_USD, 1)], &markets, &previous);
 		aggregates.remove(0)
 	}
 
@@ -556,10 +568,10 @@ mod band_tests {
 			("1.128", "1.134", "1.134"),
 			("1.136", "1.142", "1.136"),
 		] {
-			let markets = vec![(DOT_USD, i(lower, upper))];
-			let (aggregates, next) = price_pairs(markets, &[DOT_USD], |_| vec![], |_| 1, previous);
+			let markets = BTreeMap::from([(DOT_USD, vec![i(lower, upper)])]);
+			let aggregates = price_pairs(&[pair(DOT_USD, 1)], &markets, &previous);
 			assert_eq!(aggregates[0].price, Some(p(want)));
-			previous = next;
+			previous.insert(DOT_USD, p(want));
 		}
 	}
 
@@ -578,10 +590,10 @@ mod band_tests {
 
 	#[test]
 	fn quorum_counts_markets_that_fill_nothing() {
-		let markets = vec![(DOT_USD, i("1.0", "1.2")), (DOT_USD, i("-", "-"))];
-		let (a, _) = price_pairs(markets.clone(), &[DOT_USD], |_| vec![], |_| 3, Prices::new());
+		let markets = BTreeMap::from([(DOT_USD, vec![i("1.0", "1.2"), i("-", "-")])]);
+		let a = price_pairs(&[pair(DOT_USD, 3)], &markets, &Prices::new());
 		assert_eq!((a[0].price, a[0].note.clone()), (None, b"markets 2/3".to_vec()));
-		let (a, _) = price_pairs(markets, &[DOT_USD], |_| vec![], |_| 2, Prices::new());
+		let a = price_pairs(&[pair(DOT_USD, 2)], &markets, &Prices::new());
 		// Two markets pass the quorum, but one filled side of two is not more than half.
 		assert_eq!(a[0].price, None);
 	}
@@ -594,49 +606,43 @@ mod band_tests {
 
 	#[test]
 	fn cross_rate_converts_both_edges_with_the_rate_price() {
-		let markets = vec![
-			(USDT_USD, i("0.998", "1.002")),
-			(DOT_USDT, i("4.00", "4.02")),
-			(DOT_USD, i("3.99", "4.03")),
-		];
-		let (aggregates, next) = price_pairs(markets, PAIRS, cross_rates, |_| 1, Prices::new());
+		let markets = BTreeMap::from([
+			(USDT_USD, vec![i("0.998", "1.002")]),
+			(DOT_USDT, vec![i("4.00", "4.02")]),
+			(DOT_USD, vec![i("3.99", "4.03")]),
+		]);
+		let aggregates = price_pairs(&pairs(), &markets, &Prices::new());
 		// USDT/USD starts at 1.000. DOT/USD: 3.99 and 4.00, 4.02 and 4.03: L 3.995, U 4.025.
-		assert_eq!(aggregates[2].price, Some(p("1")));
-		assert_eq!(aggregates[1].price, Some(p("4.01")));
-		assert_eq!(aggregates[1].inputs, 2);
-		// Every pair keeps its price, in the order of `pairs`.
-		assert_eq!(aggregates.iter().map(|a| a.pair).collect::<Vec<_>>(), PAIRS.to_vec());
-		assert_eq!(next.len(), 3);
+		assert_eq!(of(&aggregates, USDT_USD).price, Some(p("1")));
+		assert_eq!(of(&aggregates, DOT_USD).price, Some(p("4.01")));
+		assert_eq!(of(&aggregates, DOT_USD).inputs, 2);
+		// The pairs without cross rates come first.
+		let order: Vec<_> = aggregates.iter().map(|a| a.pair).collect();
+		assert_eq!(order, vec![DOT_USDT, USDT_USD, DOT_USD]);
 	}
 
 	#[test]
 	fn rate_uses_its_price_of_this_tick() {
 		// USDT/USD was 1.001; its band 0.998 to 1.000 moves it to 1.000, and that converts.
-		let markets = vec![(USDT_USD, i("0.998", "1.000")), (DOT_USDT, i("4.00", "4.00"))];
+		let markets = BTreeMap::from([
+			(USDT_USD, vec![i("0.998", "1.000")]),
+			(DOT_USDT, vec![i("4.00", "4.00")]),
+		]);
 		let previous = [(USDT_USD, p("1.001"))].into_iter().collect();
-		let (aggregates, _) = price_pairs(markets, PAIRS, cross_rates, |_| 1, previous);
-		assert_eq!(aggregates[1].price, Some(p("4.00")));
+		let aggregates = price_pairs(&pairs(), &markets, &previous);
+		assert_eq!(of(&aggregates, DOT_USD).price, Some(p("4.00")));
 	}
 
 	#[test]
 	fn no_rate_leaves_out_the_markets_it_converts() {
 		// USDT/USD has no markets, so DOT/USDT does not count towards DOT/USD.
-		let markets = vec![(DOT_USDT, i("4.00", "4.02")), (DOT_USD, i("3.99", "4.03"))];
-		let (aggregates, _) = price_pairs(markets, PAIRS, cross_rates, |_| 1, Prices::new());
-		assert_eq!(aggregates[1].inputs, 1);
-		assert_eq!(aggregates[1].price, Some(p("4.01")));
-	}
-
-	#[test]
-	fn pair_without_a_band_keeps_its_previous_price() {
-		let previous: Prices = [(DOT_USD, p("4.00"))].into_iter().collect();
-		let (aggregates, next) = price_pairs(vec![], &[DOT_USD], |_| vec![], |_| 1, previous);
-		assert_eq!(aggregates[0].price, None);
-		assert_eq!(next.get(&DOT_USD), Some(&p("4.00")));
-		// Unregistered pairs are forgotten.
-		let previous: Prices = [(PairId(99), p("1"))].into_iter().collect();
-		let (_, next) = price_pairs(vec![], &[DOT_USD], |_| vec![], |_| 1, previous);
-		assert!(next.is_empty());
+		let markets = BTreeMap::from([
+			(DOT_USDT, vec![i("4.00", "4.02")]),
+			(DOT_USD, vec![i("3.99", "4.03")]),
+		]);
+		let aggregates = price_pairs(&pairs(), &markets, &Prices::new());
+		assert_eq!(of(&aggregates, DOT_USD).inputs, 1);
+		assert_eq!(of(&aggregates, DOT_USD).price, Some(p("4.01")));
 	}
 
 	#[test]

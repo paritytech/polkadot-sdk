@@ -221,7 +221,7 @@ use frame_support::{
 	traits::{PricePoint, PriceProvider, UnixTime},
 };
 use frame_system::pallet_prelude::*;
-use pricing::{price_market, Interval};
+use pricing::{market_interval, Interval};
 use sp_inherents::{InherentData, InherentIdentifier, MakeFatalError};
 use sp_price_oracle::{
 	inherents::{PriceOracleInherentDataExt, INHERENT_IDENTIFIER},
@@ -887,7 +887,7 @@ impl<T: Config> Pallet<T> {
 	/// Price one market from the responses to its queries, at the node's time `now_ms`.
 	///
 	/// Reads the order book and the latest trade with [`StoredMarket::parse`], then prices
-	/// the market with [`price_market`].
+	/// the market with [`market_interval`].
 	///
 	/// Backs [`PriceOracleApi::parse`](sp_price_oracle::runtime_api::PriceOracleApi::parse).
 	pub fn parse_market(
@@ -896,37 +896,58 @@ impl<T: Config> Pallet<T> {
 		now_ms: u64,
 	) -> Result<MarketOutput, ParseError> {
 		let market = Markets::<T>::get(id).ok_or(MarketError::UnknownMarket)?;
+		// parse the responses from the market queries. obtains the order book and the time of the
+		// latest trade.
 		let (book, last_trade_ms) = market.parse(&responses)?;
-		let interval =
-			price_market(&book, last_trade_ms, now_ms, market.impact_size, market.max_trade_age_ms)
-				.map_err(MarketError::from)?;
+		// The fill prices of `impact_size` on both sides of the book. Fails if the market is
+		// unhealthy.
+		let interval = market_interval(
+			&book,
+			last_trade_ms,
+			now_ms,
+			market.impact_size,
+			market.max_trade_age_ms,
+		)
+		.map_err(MarketError::from)?;
 		Ok(MarketOutput(interval.encode()))
 	}
 
 	/// Aggregate market outputs into pair prices, one entry per registered pair, and the state
 	/// for the next tick.
 	///
-	/// Outputs of unknown markets and outputs that do not decode are left out. A state that does
-	/// not decode is taken as the default.
+	/// Outputs of unknown or inactive markets and outputs that do not decode are left out. A state
+	/// that does not decode is taken as the default. In the state for the next tick, a pair
+	/// without a price keeps its previous one.
 	///
 	/// Backs [`PriceOracleApi::aggregate`](sp_price_oracle::runtime_api::PriceOracleApi::aggregate).
 	pub fn aggregate_markets(
 		outputs: Vec<(MarketId, MarketOutput)>,
 		state: PricingState,
 	) -> (Vec<PairAggregate>, PricingState) {
-		let markets = outputs
-			.into_iter()
-			.filter_map(|(id, output)| {
-				let pair = Markets::<T>::get(id)?.pair;
-				Some((pair, Interval::decode_all(&mut &output.0[..]).ok()?))
+		// decode the `outputs` of the markets previously obtained by [`Self::parse_market`].
+		let mut intervals = pricing::Intervals::new();
+		for (id, output) in outputs {
+			let Some(market) = Markets::<T>::get(id).filter(|m| m.active) else { continue };
+			let Ok(interval) = Interval::decode_all(&mut &output.0[..]) else { continue };
+			intervals.entry(market.pair).or_default().push(interval);
+		}
+		// decode the prices of the previous tick, the result of this function then.
+		let prev_state = pricing::Prices::decode_all(&mut &state.0[..]).unwrap_or_default();
+		// fetch the pairs and their cross rates.
+		let pairs: Vec<_> = Pairs::<T>::iter()
+			.map(|(id, config)| pricing::Pair {
+				id,
+				quorum: config.market_quorum,
+				cross_rates: CrossRates::<T>::get(id).into_inner(),
 			})
 			.collect();
-		let state = pricing::Prices::decode_all(&mut &state.0[..]).unwrap_or_default();
-		let pairs: Vec<PairId> = Pairs::<T>::iter_keys().collect();
-		let cross_rates = |pair| CrossRates::<T>::get(pair).into_inner();
-		let quorum = |pair| Pairs::<T>::get(pair).map_or(u32::MAX, |c| c.market_quorum);
-		let (aggregates, state) = pricing::price_pairs(markets, &pairs, cross_rates, quorum, state);
-		(aggregates, PricingState(state.encode()))
+		let aggregates = pricing::price_pairs(&pairs, &intervals, &prev_state);
+		// the prices for the next tick. a pair without a new price keeps its previous one.
+		let next_state: pricing::Prices = aggregates
+			.iter()
+			.filter_map(|a| Some((a.pair, a.price.or(prev_state.get(&a.pair).copied())?)))
+			.collect();
+		(aggregates, PricingState(next_state.encode()))
 	}
 }
 

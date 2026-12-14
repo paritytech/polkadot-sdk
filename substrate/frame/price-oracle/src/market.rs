@@ -116,7 +116,7 @@ mod tests {
 	use super::*;
 	use crate::{
 		error::{HealthError, ResponseError},
-		pricing::{price_market, Interval},
+		pricing::{market_interval, Interval},
 		request::StoredRequest,
 		response::{parse_decimal, LevelLayout, PathStep, TimeFormat},
 	};
@@ -179,7 +179,7 @@ mod tests {
 	) -> Result<Interval, MarketError> {
 		let responses: Vec<_> = responses.iter().map(|(tag, body)| (*tag, body.to_vec())).collect();
 		let (book, last_trade_ms) = market.parse(&responses)?;
-		price_market(&book, last_trade_ms, now_ms, market.impact_size, market.max_trade_age_ms)
+		market_interval(&book, last_trade_ms, now_ms, market.impact_size, market.max_trade_age_ms)
 			.map_err(MarketError::Unhealthy)
 	}
 
@@ -191,7 +191,7 @@ mod tests {
 		let book = OrderBook::from_raw(raw, p("1")).unwrap();
 		assert_eq!(
 			parse_market(&market(), &[(BOOK, BOOK_JSON), (TRADES, TRADES_JSON)], NOW_MS),
-			price_market(&book, NOW_MS, NOW_MS, p("10000"), 300_000)
+			market_interval(&book, NOW_MS, NOW_MS, p("10000"), 300_000)
 				.map_err(MarketError::Unhealthy),
 		);
 	}

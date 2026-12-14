@@ -873,7 +873,7 @@ mod tests {
 	use super::*;
 	use pallet_price_oracle::{
 		error::{HealthError, MarketError},
-		pricing::{price_market, Interval},
+		pricing::{market_interval, Interval},
 		response::parse_decimal,
 	};
 
@@ -908,7 +908,7 @@ mod tests {
 		now_ms: u64,
 	) -> Result<Interval, MarketError> {
 		let (book, last_trade_ms) = market.parse(responses)?;
-		price_market(&book, last_trade_ms, now_ms, market.impact_size, market.max_trade_age_ms)
+		market_interval(&book, last_trade_ms, now_ms, market.impact_size, market.max_trade_age_ms)
 			.map_err(MarketError::Unhealthy)
 	}
 
