@@ -23,7 +23,7 @@
 //!
 //! Lifecycle: block `N` stages its sends and consumption; at block end
 //! [`Pallet::commit_streams_root`] publishes pending ack registers and folds the [`StreamsRoot`];
-//! the first spec-msg action of `N+1` drains the sends and clears transient state.
+//! the first spec-msg action of `N+1` clears the previous block's payloads and transient state.
 //!
 //! Run this pallet last in `PreInherents` so it captures the remaining block weight for the
 //! messaging inherent.
@@ -187,19 +187,18 @@ pub mod pallet {
 		type ChannelManagementOrigin: EnsureOrigin<Self::RuntimeOrigin>;
 	}
 
-	/// Per-stream outbound MMR frontiers; reflects state as of the previous block.
+	/// Outbound MMR frontiers, updated with the stream commitment at finalization.
 	#[pallet::storage]
 	pub type OutboundFrontier<T: Config> =
 		StorageMap<_, Twox64Concat, StreamId, MmrFrontier, ValueQuery>;
 
-	/// Outbound sends of this block only, per stream; drained into the frontiers next block.
+	/// Outbound payloads stay readable in the block's post-state for the archive.
 	/// Enforce limits on append so upgrades can still decode the previous batch.
 	#[pallet::storage]
 	pub type OutboundMessages<T: Config> =
 		StorageMap<_, Twox64Concat, StreamId, Vec<Vec<u8>>, ValueQuery>;
 
-	/// Leaf hashes of [`OutboundMessages`], in the same order. A payload is hashed once, at send,
-	/// so the commit and the next block's drain read only hashes.
+	/// Pending leaf hashes let finalization commit a stream without reading its payloads.
 	#[pallet::storage]
 	pub type OutboundLeafHashes<T: Config> =
 		StorageMap<_, Twox64Concat, StreamId, Vec<Hash>, ValueQuery>;
@@ -222,7 +221,8 @@ pub mod pallet {
 	#[pallet::storage]
 	pub type TreeNodes<T: Config> = StorageMap<_, Twox64Concat, NodeKey, InnerNode, OptionQuery>;
 
-	/// The block whose roll-over has run, with the number of sends it drained.
+	/// The block whose roll-over has run and the number of streams cleared or pending leaves
+	/// folded.
 	#[pallet::storage]
 	pub type RolledOver<T: Config> = StorageValue<_, (BlockNumberFor<T>, u32), OptionQuery>;
 
@@ -1125,8 +1125,7 @@ struct AdmittedRegisterRead {
 }
 
 impl<T: Config> Pallet<T> {
-	/// Start this block's messaging state once: forget the previous block's root and consumption,
-	/// and drain its sends. Returns the number drained.
+	/// An earlier hook may send before our `on_initialize` charges for the cleanup.
 	fn roll_over() -> u32 {
 		let now = frame_system::Pallet::<T>::block_number();
 		if let Some((at, drained)) = RolledOver::<T>::get() {
@@ -1145,17 +1144,28 @@ impl<T: Config> Pallet<T> {
 
 	fn drain_outbound_messages() -> u32 {
 		SendsThisBlock::<T>::kill();
-		let _ = OutboundMessages::<T>::clear(u32::MAX, None);
-		let mut drained = 0u32;
+		// Count streams even when the previous block's writes are still in the overlay.
+		let streams = OutboundMessages::<T>::iter_keys().drain().count() as u32;
+		// A dry run or the last block of a runtime that deferred the fold can leave hashes.
+		let mut pending = 0u32;
 		for (stream, hashes) in OutboundLeafHashes::<T>::drain() {
-			let mut frontier = OutboundFrontier::<T>::get(stream);
-			for hash in hashes {
-				frontier.append(hash);
-				drained = drained.saturating_add(1);
-			}
-			OutboundFrontier::<T>::insert(stream, frontier);
+			pending = pending.saturating_add(hashes.len() as u32);
+			OutboundFrontier::<T>::insert(stream, Self::extended_frontier(stream, hashes));
 		}
-		drained
+		streams.max(pending)
+	}
+
+	fn pending_frontiers() -> impl Iterator<Item = (StreamId, MmrFrontier)> {
+		OutboundLeafHashes::<T>::iter()
+			.map(|(stream, hashes)| (stream, Self::extended_frontier(stream, hashes)))
+	}
+
+	fn extended_frontier(stream: StreamId, hashes: Vec<Hash>) -> MmrFrontier {
+		let mut frontier = OutboundFrontier::<T>::get(stream);
+		for hash in hashes {
+			frontier.append(hash);
+		}
+		frontier
 	}
 
 	/// Append an ordinary send and return its position.
@@ -1191,20 +1201,14 @@ impl<T: Config> Pallet<T> {
 
 		Self::publish_pending_registers();
 
-		let mut touched: BTreeMap<StreamId, Hash> = BTreeMap::new();
-		for (stream, hashes) in OutboundLeafHashes::<T>::iter() {
-			let mut frontier = OutboundFrontier::<T>::get(stream);
-			for hash in hashes {
-				frontier.append(hash);
-			}
-			touched.insert(stream, frontier.root().0);
-		}
+		let touched: BTreeMap<_, _> = Self::pending_frontiers().collect();
 		if touched.is_empty() {
 			BlockStreamsRoot::<T>::put(None::<StreamsRoot>);
 			return None;
 		}
 
-		let root = match Self::fold_into_tree(&touched) {
+		let roots = touched.iter().map(|(stream, frontier)| (*stream, frontier.root().0));
+		let root = match Self::fold_into_tree(roots) {
 			Ok(root) => root,
 			Err(error) => {
 				// Fail closed: a root from a corrupt cache would not commit the real stream roots.
@@ -1217,6 +1221,11 @@ impl<T: Config> Pallet<T> {
 				return None;
 			},
 		};
+		// Keep the stored frontiers and pending hashes intact until the trie update succeeds.
+		for (stream, frontier) in &touched {
+			OutboundFrontier::<T>::insert(stream, frontier);
+			OutboundLeafHashes::<T>::remove(stream);
+		}
 		BlockStreamsRoot::<T>::put(Some(root));
 		frame_system::Pallet::<T>::deposit_log(DigestItem::Consensus(
 			SPMS_ENGINE_ID,
@@ -1234,12 +1243,14 @@ impl<T: Config> Pallet<T> {
 
 	/// Fold the touched streams' roots into the node cache and return the new [`StreamsRoot`].
 	/// On error, nothing is written.
-	fn fold_into_tree(touched: &BTreeMap<StreamId, Hash>) -> Result<StreamsRoot, TreeError> {
+	fn fold_into_tree(
+		touched: impl Iterator<Item = (StreamId, Hash)>,
+	) -> Result<StreamsRoot, TreeError> {
 		let mut entry = TreeRoot::<T>::get();
 		let mut nodes = TreeNodeOverlay::<T>::default();
 		let mut root = None;
 		for (stream, stream_root) in touched {
-			root = Some(update_tree_leaf(&mut entry, *stream, *stream_root, &mut nodes)?);
+			root = Some(update_tree_leaf(&mut entry, stream, stream_root, &mut nodes)?);
 		}
 		nodes.flush();
 		TreeRoot::<T>::set(entry);
@@ -1278,12 +1289,10 @@ impl<T: Config> Pallet<T> {
 	/// once per block, so only the stream's first send of the block pays for the fold.
 	pub fn send_weight(channel: OutChannelId, data_len: u32) -> Weight {
 		let now = frame_system::Pallet::<T>::block_number();
-		// Before this block's roll-over, the stored hashes are the last block's.
 		let touched = RolledOver::<T>::get().is_some_and(|(at, _)| at == now) &&
 			OutboundLeafHashes::<T>::decode_len(channel.data_stream()).unwrap_or(0) > 0;
 		let commit = if touched {
-			// One more leaf appended to the stream's frontier, which the drain's slope covers: it
-			// makes the same append and reads and writes the frontier too.
+			// The worst-case roll-over benchmark includes one frontier append per stream.
 			T::WeightInfo::on_initialize(1).saturating_sub(T::WeightInfo::on_initialize(0))
 		} else {
 			commit_weight::<T>(1, 0)
@@ -1580,17 +1589,10 @@ impl<T: Config> Pallet<T> {
 		messages
 	}
 
-	/// Every outbound stream's frontier after this block's sends, in [`StreamId`] order. A stream
-	/// first sent in this block has no [`OutboundFrontier`] entry until the next roll-over.
+	/// Include pending sends for callers that inspect the block before finalization.
 	pub fn outbound_frontiers() -> Vec<(StreamId, MmrFrontier)> {
-		let mut frontiers: BTreeMap<StreamId, MmrFrontier> =
-			OutboundFrontier::<T>::iter().collect();
-		for (stream, hashes) in OutboundLeafHashes::<T>::iter() {
-			let frontier = frontiers.entry(stream).or_default();
-			for hash in hashes {
-				frontier.append(hash);
-			}
-		}
+		let mut frontiers: BTreeMap<_, _> = OutboundFrontier::<T>::iter().collect();
+		frontiers.extend(Self::pending_frontiers());
 		frontiers.into_iter().collect()
 	}
 

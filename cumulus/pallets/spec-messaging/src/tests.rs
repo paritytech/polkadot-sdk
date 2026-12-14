@@ -177,6 +177,34 @@ fn a_send_before_on_initialize_belongs_to_its_own_block() {
 }
 
 #[test]
+fn an_early_send_folds_a_deferred_batch_once_after_upgrade() {
+	new_test_ext().execute_with(|| {
+		let s = stream(0);
+		let leaves = [b"a".as_slice(), b"b"];
+		for payload in leaves {
+			assert_ok!(SpecMessaging::append_to_stream(s, payload.to_vec()));
+		}
+		let hashes = OutboundLeafHashes::<Test>::get(s);
+		SpecMessaging::on_finalize(1);
+		// The previous runtime committed the root but deferred the frontier write.
+		OutboundFrontier::<Test>::remove(s);
+		OutboundLeafHashes::<Test>::insert(s, hashes);
+		System::initialize(&2, &Default::default(), &Default::default());
+		SpecMessaging::on_runtime_upgrade();
+		assert_eq!(SpecMessaging::append_to_stream(s, b"c".to_vec()), Ok(MessagePosition(2)));
+		SpecMessaging::on_initialize(2);
+		assert_eq!(sent_on(s), vec![b"c".to_vec()]);
+		assert_eq!(RolledOver::<Test>::get(), Some((2, 2)));
+		SpecMessaging::on_finalize(2);
+		assert_eq!(
+			read_streams_root(&System::digest()),
+			Some(expected_root(&[(s, &[b"a", b"b", b"c"])]))
+		);
+		assert_eq!(OutboundFrontier::<Test>::get(s).leaf_count(), 3);
+	});
+}
+
+#[test]
 fn a_send_after_the_root_is_committed_is_rejected() {
 	new_test_ext().execute_with(|| {
 		let s = stream(0);
@@ -310,7 +338,11 @@ fn a_missing_tree_node_commits_no_root_and_writes_nothing() {
 			(TreeRoot::<Test>::get(), TreeNodes::<Test>::iter().collect::<Vec<_>>());
 
 		SpecMessaging::append_to_stream(stream(0), b"b".to_vec()).unwrap();
+		let before = OutboundFrontier::<Test>::get(stream(0));
+		let pending = OutboundLeafHashes::<Test>::get(stream(0));
 		assert_eq!(SpecMessaging::commit_streams_root(), None);
+		assert_eq!(OutboundFrontier::<Test>::get(stream(0)), before);
+		assert_eq!(OutboundLeafHashes::<Test>::get(stream(0)), pending);
 		assert_eq!(read_streams_root(&System::digest()), None);
 		assert_eq!(TreeRoot::<Test>::get(), entry);
 		assert_eq!(TreeNodes::<Test>::iter().collect::<Vec<_>>(), nodes);
@@ -354,7 +386,7 @@ fn outbound_messages_lists_this_blocks_sends_sorted() {
 }
 
 #[test]
-fn outbound_frontiers_are_what_the_next_roll_over_stores() {
+fn finalization_persists_frontiers_once_and_keeps_the_payloads() {
 	new_test_ext().execute_with(|| {
 		let (old, new) = (stream(0), stream(1));
 		SpecMessaging::append_to_stream(old, b"a".to_vec()).unwrap();
@@ -364,10 +396,19 @@ fn outbound_frontiers_are_what_the_next_roll_over_stores() {
 		assert!(!OutboundFrontier::<Test>::contains_key(new));
 
 		let frontiers = SpecMessaging::outbound_frontiers();
-		roll_one_block();
-		let stored: Vec<_> = [old, new].map(|s| (s, OutboundFrontier::<Test>::get(s))).into();
-		assert_eq!(frontiers, stored);
+		let messages = SpecMessaging::outbound_messages();
+		let stored = || [old, new].map(|s| (s, OutboundFrontier::<Test>::get(s)));
+		SpecMessaging::on_finalize(2);
+		assert_eq!(stored().as_slice(), frontiers);
 		assert_eq!(frontiers[0].1.leaf_count(), 2);
+		assert_eq!(frontiers[1].1.leaf_count(), 1);
+		assert!(OutboundLeafHashes::<Test>::iter_keys().next().is_none());
+		assert_eq!(SpecMessaging::outbound_frontiers(), frontiers);
+		assert_eq!(SpecMessaging::outbound_messages(), messages);
+
+		roll_one_block();
+		assert_eq!(stored().as_slice(), frontiers);
+		assert!(SpecMessaging::outbound_messages().is_empty());
 	});
 }
 
@@ -2446,9 +2487,13 @@ fn check_saturated_block(ordinary_first: bool) {
 			leaves.clone().into_iter().collect::<Vec<_>>()
 		);
 
+		assert!(OutboundLeafHashes::<Test>::iter_keys().next().is_none());
+		for (stream, payloads) in &leaves {
+			assert_eq!(OutboundFrontier::<Test>::get(stream).leaf_count(), payloads.len() as u64);
+		}
 		roll_one_block();
-		let drained: usize = leaves.values().map(Vec::len).sum();
-		assert_eq!(RolledOver::<Test>::get(), Some((System::block_number(), drained as u32)));
+		assert_eq!(RolledOver::<Test>::get(), Some((System::block_number(), leaves.len() as u32)));
+		assert!(SpecMessaging::outbound_messages().is_empty());
 		assert_eq!(SendsThisBlock::<Test>::get(), 0);
 		for (stream, payloads) in leaves {
 			let mut frontier = MmrFrontier::new();
