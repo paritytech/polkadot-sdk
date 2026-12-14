@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797255768637,
+  "lastUpdate": 1797263782480,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -287423,6 +287423,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 2459655698,
             "range": "± 12413821",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "adel.prokurov@parity.io",
+            "name": "playX18",
+            "username": "playX18"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "b99b4eb99c8cd4f8062fb2dea9ca1d52e80ca77e",
+          "message": "statement-store: add a short hash index and a walk by topic that returns hashes (#14161)\n\nAdd known_short_hashes and hashes_by_topic to StatementStore for initial\nset-reconciliation sync without reading statement bodies.\n\nCloses https://github.com/paritytech/polkadot-sdk/issues/14139.\n\nBased on https://github.com/paritytech/polkadot-sdk/pull/13984 (must\nmerge first).\n\n## Summary\n* `known_short_hashes`: Batch-checks up to 4096 12-byte short hashes\nunder a single lock against an in-memory index tracking counts of stored\nand banned statements. Reference counting handles short-hash collisions\nand ensures locally resubmitted banned statements are counted once.\n\n* `hashes_by_topic`: Walks topic-index keys from an opaque cursor,\nquerying the caller once per topic, skipping declined topics, and\nreturning deduplicated batch results up to a row limit alongside a\nresume cursor. Because\nhttps://github.com/paritytech/polkadot-sdk/pull/13904 rejects topicless\nstatements, this reaches all peer-accepted statements.\n\n## Cost & Concurrency\n* Memory & startup (full_store_memory, 1M statements, single run):\nPost-reopen heap grows from 10.2 MiB to 38.2 MiB (~112 MiB at 4M\nstatements) reopen time increases from 0.39 s to 0.66 s.\n\n* Locking: Purging expired bans now holds the submit-index read lock to\nprevent concurrent local resubmissions from skewing the ban count, which\ncan briefly block submits during large purges.\n\n---------\n\nCo-authored-by: Andrei Eres <eresav@me.com>",
+          "timestamp": "2026-12-14T14:38:35Z",
+          "tree_id": "51fe9aeeddc0829d7ae4be33623213f56594f010",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/b99b4eb99c8cd4f8062fb2dea9ca1d52e80ca77e"
+        },
+        "date": 1797263744777,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 3981049,
+            "range": "± 14624",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 298759,
+            "range": "± 31915",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 3800872,
+            "range": "± 33070",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 368713,
+            "range": "± 2111",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 4727384,
+            "range": "± 12244",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 865878,
+            "range": "± 4106",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 10225916,
+            "range": "± 36488",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 4866056,
+            "range": "± 50247",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 43455556,
+            "range": "± 483997",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 37251634,
+            "range": "± 299952",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 343536871,
+            "range": "± 3190278",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 291431191,
+            "range": "± 2274725",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 2536583937,
+            "range": "± 9225626",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 2289393153,
+            "range": "± 14105110",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 3430877,
+            "range": "± 37795",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 1897575,
+            "range": "± 38324",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 3521113,
+            "range": "± 17668",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 1981181,
+            "range": "± 5714",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 4271360,
+            "range": "± 28046",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2269222,
+            "range": "± 7106",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 7832652,
+            "range": "± 27725",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 5260193,
+            "range": "± 34047",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 38505442,
+            "range": "± 194613",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 36344344,
+            "range": "± 438260",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 312321823,
+            "range": "± 1349666",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 282612493,
+            "range": "± 1561554",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 2534132267,
+            "range": "± 45976686",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 2307389885,
+            "range": "± 10680907",
             "unit": "ns/iter"
           }
         ]
