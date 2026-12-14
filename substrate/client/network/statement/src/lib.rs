@@ -1214,8 +1214,7 @@ struct PendingInitialSync {
 struct AnnounceSync {
 	/// The request of the peer that this sync answers.
 	request_id: u64,
-	/// Position in the store's index by topic that the walk resumes from, `None` once it has
-	/// reached the end.
+	/// Where the walk of the index by topic resumes, `None` once it has ended.
 	next_row: Option<HashWalkCursor>,
 	/// Hashes that the walk collected for the next announce.
 	collected: Vec<Hash>,
