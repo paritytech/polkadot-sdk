@@ -8,6 +8,9 @@ description = "The health subsystem consumes observations from the node's compon
 homepage.workspace = true
 repository.workspace = true
 
+[package.metadata.polkadot-sdk]
+exclude-from-umbrella = true
+
 [lints]
 workspace = true
 

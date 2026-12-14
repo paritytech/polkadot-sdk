@@ -1231,7 +1231,7 @@ fn limited_reserve_transfer_assets_for_native_asset_to_asset_hub_rococo_works() 
 		bridging_to_asset_hub_rococo,
 		WeightLimit::Unlimited,
 		None,
-		Some(xcm_config::DapBufferAccount::get()),
+		Some(xcm_config::DapStagingAccount::get()),
 	)
 }
 
@@ -1857,6 +1857,7 @@ fn withdraw_and_deposit_erc20s() {
 	sp_tracing::init_for_tests();
 
 	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		put_revive_storage_version();
 		// Bring the revive account to life.
 		assert_ok!(Balances::mint_into(&revive_account, initial_wnd_amount));
 		// Fund all accounts involved.
@@ -1925,6 +1926,7 @@ fn non_existent_erc20_will_error() {
 	let non_existent_contract_address = [1u8; 20];
 
 	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		put_revive_storage_version();
 		// Bring the revive account to life.
 		assert_ok!(Balances::mint_into(&revive_account, initial_wnd_amount));
 		// Fund all accounts involved.
@@ -1963,6 +1965,7 @@ fn smart_contract_not_erc20_will_error() {
 	let initial_wnd_amount = 10_000_000_000_000u128;
 
 	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		put_revive_storage_version();
 		// Bring the revive account to life.
 		assert_ok!(Balances::mint_into(&revive_account, initial_wnd_amount));
 
@@ -2013,6 +2016,7 @@ fn smart_contract_does_not_return_bool_fails() {
 	let initial_wnd_amount = 10_000_000_000_000u128;
 
 	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		put_revive_storage_version();
 		// Bring the revive account to life.
 		assert_ok!(Balances::mint_into(&revive_account, initial_wnd_amount));
 
@@ -2068,6 +2072,7 @@ fn expensive_erc20_runs_out_of_gas() {
 	let initial_wnd_amount = 10_000_000_000_000u128;
 
 	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		put_revive_storage_version();
 		// Bring the revive account to life.
 		assert_ok!(Balances::mint_into(&revive_account, initial_wnd_amount));
 
@@ -2112,8 +2117,18 @@ fn expensive_erc20_runs_out_of_gas() {
 	});
 }
 
+/// Puts the in-code storage version of revive, as the genesis of a chain does.
+///
+/// `ExtBuilder` and the genesis configs these tests build storage from do not run the genesis
+/// hooks. That leaves the storage version of revive at 0, and revive refuses calls below its
+/// in-code storage version.
+fn put_revive_storage_version() {
+	use frame_support::traits::GetStorageVersion;
+	Revive::in_code_storage_version().put::<Revive>();
+}
+
 fn erc20_mirror_ext() -> sp_io::TestExternalities {
-	ExtBuilder::<Runtime>::default()
+	let mut ext = ExtBuilder::<Runtime>::default()
 		.with_collators(vec![AccountId::from(ALICE)])
 		.with_session_keys(vec![(
 			AccountId::from(ALICE),
@@ -2125,7 +2140,9 @@ fn erc20_mirror_ext() -> sp_io::TestExternalities {
 				),
 			},
 		)])
-		.build()
+		.build();
+	ext.execute_with(put_revive_storage_version);
+	ext
 }
 
 /// Assert the `Transfer` log mirrored for `from -> to` lands at an address that this instance's
@@ -2425,10 +2442,6 @@ fn mirrored_transfer_log_lands_on_the_ethereum_transaction() {
 // A mirrored transfer inside a `batch_all` that rolls back: the balance change and its event are
 // gone, and the receipt of the `eth_substrate_call` around it, which succeeds since `batch` returns
 // `Ok` on an interrupted inner call, must not keep the `Transfer` either.
-//
-// Benchmark builds deposit an `EthExtrinsicRevert` for every successful ethereum transaction, so
-// the success check only holds without them.
-#[cfg(not(feature = "runtime-benchmarks"))]
 #[test]
 fn rolled_back_batch_all_keeps_a_mirrored_transfer_off_the_receipt() {
 	erc20_mirror_ext().execute_with(|| {
@@ -3361,6 +3374,398 @@ fn pure_proxy_stash_can_delegate_to_staking_operator() {
 mod remote_test {
 	use super::*;
 
+	/// Runs the revive migrations v4, v5 and `native_to_pgas` on live Westend Asset Hub state,
+	/// after the runtime's `CreatePGASAsset` single-block migration, the way an upgrade runs them,
+	/// and then the pallet's `try_state` check.
+	///
+	/// - `CreatePGASAsset` creates the PGAS asset if the state lacks it, as the upgrade does before
+	///   the multi-block migrations start.
+	/// - v4, v5 and `native_to_pgas` run in that order as `pallet-migrations` runs them: in
+	///   transactional steps of at most `MbmServiceWeight` each, between their own `pre_upgrade`
+	///   and `post_upgrade` checks.
+	/// - The test prints the state the migrations find and leave, the blocks each migration takes
+	///   and the number of holders whose native deposit `native_to_pgas` swapped to PGAS.
+	/// - It runs the `try_state` check of `pallet_revive` on the migrated state.
+	/// - It then removes one code blob whose owner had no native row before the migrations and
+	///   checks the refund: the owner's row after `native_to_pgas` in native, the rest at
+	///   `PGasRefundPercent` in PGAS.
+	///
+	/// Only the pallets the migrations touch are scraped, without child tries. `SNAP` names a
+	/// snapshot file: it is written on the first run and read on later ones. `WS` overrides the
+	/// RPC endpoint of the first run.
+	///
+	/// ```bash
+	/// SNAP=<PATH> cargo test -r -p asset-hub-westend-runtime --features try-runtime \
+	///   --test tests revive_migrations_on_live_state -- --ignored --nocapture
+	/// ```
+	#[cfg(feature = "try-runtime")]
+	#[tokio::test]
+	#[ignore]
+	async fn revive_migrations_on_live_state() {
+		use asset_hub_westend_runtime::{
+			AssetsHolder, CreatePGASAsset, MbmServiceWeight, PGASAssetId, PGasRefundPercent,
+			RuntimeHoldReason,
+		};
+		use frame_support::{
+			migrations::SteppedMigration,
+			pallet_prelude::ValueQuery,
+			storage::{storage_prefix, PrefixIterator},
+			storage_alias,
+			traits::{
+				fungible::{Inspect as _, InspectHold as _},
+				fungibles, OnRuntimeUpgrade, TryState, TryStateSelect,
+			},
+			weights::{Weight, WeightMeter},
+			Blake2_128Concat, Identity,
+		};
+		use pallet_revive::{migrations::native_to_pgas, AddressMapper, HoldReason};
+		use remote_externalities::{Builder, Mode, OfflineConfig, OnlineConfig, SnapshotConfig};
+		use std::collections::{BTreeMap, BTreeSet};
+
+		/// Leading fields of `pallet_revive::CodeInfo`, which is not exported.
+		#[derive(Encode, Decode)]
+		struct CodeInfoHead {
+			owner: AccountId,
+			#[codec(compact)]
+			deposit: Balance,
+			#[codec(compact)]
+			refcount: u64,
+		}
+		#[storage_alias]
+		type CodeInfoOf = StorageMap<Revive, Identity, H256, CodeInfoHead>;
+		/// `NativeDepositOf` before v5.
+		mod before {
+			use frame_support::{pallet_prelude::ValueQuery, storage_alias, Identity};
+			use parachains_common::{AccountId, Balance};
+
+			#[storage_alias]
+			pub type NativeDepositOf = StorageDoubleMap<
+				Revive,
+				Identity,
+				AccountId,
+				Identity,
+				AccountId,
+				Balance,
+				ValueQuery,
+			>;
+		}
+		/// `NativeDepositOf` from v5 on.
+		#[storage_alias]
+		type NativeDepositOf = StorageDoubleMap<
+			Revive,
+			Blake2_128Concat,
+			AccountId,
+			Blake2_128Concat,
+			AccountId,
+			Balance,
+			ValueQuery,
+		>;
+
+		/// Every `(key suffix, value)` of a Revive storage map, undecoded.
+		fn raw_map(item: &[u8]) -> Vec<(Vec<u8>, Vec<u8>)> {
+			let prefix = storage_prefix(b"Revive", item).to_vec();
+			PrefixIterator::<(Vec<u8>, Vec<u8>)>::new(prefix.clone(), prefix, |k, v| {
+				Ok((k.to_vec(), v.to_vec()))
+			})
+			.collect()
+		}
+		fn native(reason: HoldReason, who: &AccountId) -> Balance {
+			Balances::balance_on_hold(&RuntimeHoldReason::from(reason), who)
+		}
+		fn pgas(reason: HoldReason, who: &AccountId) -> Balance {
+			<AssetsHolder as fungibles::InspectHold<AccountId>>::balance_on_hold(
+				PGASAssetId::get(),
+				&RuntimeHoldReason::from(reason),
+				who,
+			)
+		}
+		/// `(address, account, AccountType variant)` of every revive account before v5: 0 is a
+		/// contract, 1 a plain EOA and 2 an EIP-7702 delegated EOA.
+		fn revive_accounts() -> Vec<(H160, AccountId, u8)> {
+			raw_map(b"AccountInfoOf")
+				.into_iter()
+				.map(|(k, v)| {
+					let addr = H160::from_slice(&k[..20]);
+					(
+						addr,
+						<Runtime as pallet_revive::Config>::AddressMapper::to_account_id(&addr),
+						v[0],
+					)
+				})
+				.collect()
+		}
+		/// `(legacy, new)` counts of `DeletionQueue` slots: a legacy slot is a bare `TrieId`, a
+		/// new one is followed by a 32 byte account.
+		fn deletion_queue() -> (usize, usize) {
+			let mut counts = (0, 0);
+			for (_, v) in raw_map(b"DeletionQueue") {
+				let len = codec::Compact::<u32>::decode(&mut &v[..]).expect("trie id length").0;
+				let prefix = codec::Compact(len).encode().len();
+				match v.len() - prefix - len as usize {
+					0 => counts.0 += 1,
+					32 => counts.1 += 1,
+					other => panic!("DeletionQueue slot with {other} trailing bytes"),
+				}
+			}
+			counts
+		}
+		/// Holders whose native hold under `reason` differs from the sum of their rows, with
+		/// `(native held, rows)`.
+		fn mismatches(
+			reason: HoldReason,
+			holders: &[AccountId],
+			rows: &BTreeMap<AccountId, (u32, Balance)>,
+		) -> Vec<(AccountId, Balance, Balance)> {
+			holders
+				.iter()
+				.filter_map(|h| {
+					let held = native(reason, h);
+					let owed = rows.get(h).map_or(0, |r| r.1);
+					(held != owed).then(|| (h.clone(), held, owed))
+				})
+				.collect()
+		}
+		/// `(row count, sum)` per holder, from `(holder, payer, amount)` rows.
+		fn by_holder(
+			rows: impl Iterator<Item = (AccountId, AccountId, Balance)>,
+		) -> BTreeMap<AccountId, (u32, Balance)> {
+			let mut by_holder: BTreeMap<AccountId, (u32, Balance)> = BTreeMap::new();
+			for (holder, _payer, amount) in rows {
+				let entry = by_holder.entry(holder).or_default();
+				entry.0 += 1;
+				entry.1 += amount;
+			}
+			by_holder
+		}
+		/// Runs `M` as `pallet-migrations` does, between its `pre_upgrade` and `post_upgrade`,
+		/// and returns the result of `post_upgrade`. Prints the blocks it took, the heaviest
+		/// block and the cursor variants it passed through.
+		fn run<M: SteppedMigration>(name: &str) -> Result<(), sp_runtime::TryRuntimeError>
+		where
+			M::Cursor: core::fmt::Debug,
+		{
+			let state = M::pre_upgrade();
+			println!("== {name}\npre_upgrade: {:?}", state.as_ref().map(|_| ()));
+			let state = state.expect("pre_upgrade");
+			let limit = MbmServiceWeight::get();
+			let mut cursor = None;
+			let mut blocks = 0u32;
+			let mut heaviest = Weight::zero();
+			let mut phases = BTreeSet::new();
+			loop {
+				blocks += 1;
+				let mut meter = WeightMeter::with_limit(limit);
+				let next = M::transactional_step(cursor, &mut meter).expect("step");
+				heaviest = heaviest.max(meter.consumed());
+				match next {
+					Some(next) => {
+						let name = format!("{next:?}");
+						phases.insert(name.split('(').next().unwrap_or_default().to_string());
+						cursor = Some(next);
+					},
+					None => break,
+				}
+			}
+			println!("{blocks} blocks; cursor phases {phases:?}");
+			println!("heaviest block {heaviest:?} of limit {limit:?}");
+			let post = M::post_upgrade(state);
+			println!("post_upgrade: {post:?}");
+			post
+		}
+
+		sp_tracing::try_init_simple();
+		let snap = std::env::var("SNAP").expect("SNAP env var not set");
+		let mode = if std::path::Path::new(&snap).exists() {
+			Mode::Offline(OfflineConfig { state_snapshot: SnapshotConfig::new(snap) })
+		} else {
+			Mode::Online(OnlineConfig {
+				transport_uris: vec![std::env::var("WS")
+					.unwrap_or_else(|_| "wss://westend-asset-hub-rpc.polkadot.io:443".into())],
+				pallets: [
+					"System",
+					"Balances",
+					"Revive",
+					"Assets",
+					"AssetsHolder",
+					"AssetsFreezer",
+				]
+				.map(String::from)
+				.to_vec(),
+				child_trie: false,
+				disable_root_check: true,
+				state_snapshot: Some(SnapshotConfig::new(snap)),
+				..Default::default()
+			})
+		};
+		let mut ext = Builder::<Block>::new().mode(mode).build().await.expect("state");
+
+		ext.execute_with(|| {
+			let code = HoldReason::CodeUploadDepositReserve;
+			let storage = HoldReason::StorageDepositReserve;
+			let pallet_account = Revive::account_id();
+			let accounts = revive_accounts();
+			let of_kind = |kind: u8| -> Vec<AccountId> {
+				accounts.iter().filter(|a| a.2 == kind).map(|a| a.1.clone()).collect()
+			};
+			let (contracts, delegated) = (of_kind(0), of_kind(2));
+			let sum = |reason: HoldReason,
+			           f: fn(HoldReason, &AccountId) -> Balance,
+			           who: &[AccountId]|
+			 -> Balance { who.iter().map(|w| f(reason, w)).sum() };
+			let asset_exists =
+				|| <Assets as fungibles::Inspect<AccountId>>::asset_exists(PGASAssetId::get());
+			let pgas_issuance =
+				|| <Assets as fungibles::Inspect<AccountId>>::total_issuance(PGASAssetId::get());
+
+			println!("== CreatePGASAsset");
+			println!("PGAS asset registered: {}", asset_exists());
+			let created = CreatePGASAsset::on_runtime_upgrade();
+			let created_post = CreatePGASAsset::post_upgrade(Vec::new());
+			println!("weight {created:?}; post_upgrade: {created_post:?}");
+			created_post.expect("CreatePGASAsset post_upgrade");
+
+			let rows = by_holder(before::NativeDepositOf::iter());
+			let code_infos: Vec<(H256, CodeInfoHead)> = CodeInfoOf::iter().collect();
+			let issuance_before = Balances::total_issuance();
+			let pgas_issuance_before = pgas_issuance();
+			let code_native_before = native(code, &pallet_account);
+			let code_pgas_before = pgas(code, &pallet_account);
+			let holders: Vec<(HoldReason, AccountId)> =
+				core::iter::once((code, pallet_account.clone()))
+					.chain(contracts.iter().chain(&delegated).map(|who| (storage, who.clone())))
+					.collect();
+			let native_holds_before: Vec<Balance> =
+				holders.iter().map(|(reason, who)| native(*reason, who)).collect();
+			println!("== before the migrations");
+			println!("PGAS asset registered: {}", asset_exists());
+			println!(
+				"pallet account: code native {code_native_before}, code PGAS {code_pgas_before}, \
+				 rows {:?}; CodeInfoOf {} entries, deposits {}",
+				rows.get(&pallet_account),
+				code_infos.len(),
+				code_infos.iter().map(|c| c.1.deposit).sum::<Balance>(),
+			);
+			println!(
+				"accounts: {} contracts, {} plain EOAs, {} delegated EOAs",
+				contracts.len(),
+				of_kind(1).len(),
+				delegated.len(),
+			);
+			println!(
+				"contracts: native {} PGAS {}; {} with rows",
+				sum(storage, native, &contracts),
+				sum(storage, pgas, &contracts),
+				contracts.iter().filter(|c| rows.contains_key(*c)).count(),
+			);
+			println!(
+				"delegated EOAs: native {} PGAS {}; {} with a native hold, {} with rows",
+				sum(storage, native, &delegated),
+				sum(storage, pgas, &delegated),
+				delegated.iter().filter(|d| native(storage, d) > 0).count(),
+				delegated.iter().filter(|d| rows.contains_key(*d)).count(),
+			);
+			let max_rows = rows.iter().max_by_key(|r| r.1 .0);
+			println!(
+				"NativeDepositOf: {} rows over {} holders; most rows on one holder: {:?}",
+				rows.values().map(|r| r.0).sum::<u32>(),
+				rows.len(),
+				max_rows.map(|r| r.1 .0),
+			);
+			let over =
+				mismatches(storage, &contracts, &rows).into_iter().filter(|m| m.2 > m.1).count();
+			println!("contracts whose rows already exceed their native hold: {over}");
+			println!("DeletionQueue (legacy, new): {:?}", deletion_queue());
+
+			let legacy = code_infos
+				.iter()
+				.find(|(_, info)| {
+					info.refcount == 0 &&
+						info.deposit > 0 && before::NativeDepositOf::get(&pallet_account, &info.owner) ==
+						0
+				})
+				.map(|(hash, info)| (*hash, info.owner.clone(), info.deposit));
+
+			run::<pallet_revive::migrations::v4::Migration<Runtime>>("v4")
+				.expect("v4 post_upgrade");
+			println!("DeletionQueue (legacy, new): {:?}", deletion_queue());
+			run::<pallet_revive::migrations::v5::Migration<Runtime>>("v5")
+				.expect("v5 post_upgrade");
+			let post = run::<native_to_pgas::Migration<Runtime>>("native_to_pgas");
+
+			let rows_after = by_holder(NativeDepositOf::iter());
+			let swaps = holders
+				.iter()
+				.zip(&native_holds_before)
+				.filter(|((reason, who), before)| native(*reason, who) < **before)
+				.count();
+			println!("== after native_to_pgas");
+			println!("native deposits swapped to PGAS: {swaps} of {} holders", holders.len());
+			println!(
+				"native issuance {issuance_before} -> {} (burned {}); PGAS issuance {} -> {} \
+				 (minted {})",
+				Balances::total_issuance(),
+				issuance_before - Balances::total_issuance(),
+				pgas_issuance_before,
+				pgas_issuance(),
+				pgas_issuance() - pgas_issuance_before,
+			);
+			println!(
+				"pallet account: code native {code_native_before} -> {}, code PGAS \
+				 {code_pgas_before} -> {}, rows {:?} -> {:?}",
+				native(code, &pallet_account),
+				pgas(code, &pallet_account),
+				rows.get(&pallet_account),
+				rows_after.get(&pallet_account),
+			);
+			println!(
+				"contracts: native {} PGAS {}; native hold != rows on {}",
+				sum(storage, native, &contracts),
+				sum(storage, pgas, &contracts),
+				mismatches(storage, &contracts, &rows_after).len(),
+			);
+			let stranded = mismatches(storage, &delegated, &rows_after);
+			println!(
+				"delegated EOAs: native {} PGAS {}; native hold != rows on {} (unrecorded native {})",
+				sum(storage, native, &delegated),
+				sum(storage, pgas, &delegated),
+				stranded.len(),
+				stranded.iter().map(|m| m.1.saturating_sub(m.2)).sum::<Balance>(),
+			);
+			let try_state =
+				<Revive as TryState<_>>::try_state(System::block_number(), TryStateSelect::All);
+			println!("== try_state of Revive: {try_state:?}");
+			let legacy_row = legacy
+				.as_ref()
+				.map_or(0, |(_, owner, _)| NativeDepositOf::get(&pallet_account, owner));
+
+			let Some((hash, owner, deposit)) = legacy else {
+				println!("no unused code without a native row to remove");
+				post.expect("native_to_pgas post_upgrade");
+				try_state.expect("try_state");
+				return;
+			};
+			let pgas_free =
+				|| <Assets as fungibles::Inspect<AccountId>>::balance(PGASAssetId::get(), &owner);
+			let (native_before, pgas_before) = (Balances::balance(&owner), pgas_free());
+			let removed = Revive::remove_code(RuntimeOrigin::signed(owner.clone()), hash);
+			let refunded = (Balances::balance(&owner) - native_before, pgas_free() - pgas_before);
+			println!(
+				"remove_code {hash:?} (deposit {deposit}, owner's row after native_to_pgas \
+				 {legacy_row}): {removed:?}; owner refunded native {} PGAS {}",
+				refunded.0, refunded.1,
+			);
+			post.expect("native_to_pgas post_upgrade");
+			try_state.expect("try_state");
+			assert_ok!(removed);
+			let native_refund = deposit.min(legacy_row);
+			assert_eq!(
+				refunded,
+				(native_refund, PGasRefundPercent::get().mul_floor(deposit - native_refund)),
+				"the owner's row is refunded in native, the rest at `PGasRefundPercent` in PGAS",
+			);
+		});
+	}
+
 	/// Test claim_trapped_balance for all pool members using a state snapshot.
 	///
 	/// The test iterates through all pool members, computes trapped amounts, and calls
@@ -3475,6 +3880,7 @@ fn ah_treasury_creates_asset_reward_pool() {
 
 mod dap {
 	use super::*;
+	use xcm_executor::traits::{FeeManager, FeeReason};
 
 	#[test]
 	fn tx_fees_go_to_dap_buffer() {
@@ -3525,6 +3931,64 @@ mod dap {
 					buffer_before + fee_paid
 				);
 				assert_eq!(<Balances as Inspect<AccountId>>::total_issuance(), issuance_before);
+			});
+	}
+
+	#[test]
+	fn xcm_fees_go_to_dap_buffer() {
+		let alice = AccountId::from(ALICE);
+		let buffer = pallet_dap::Pallet::<Runtime>::buffer_account();
+		let staging = pallet_dap::Pallet::<Runtime>::staging_account();
+		let ed = ExistentialDeposit::get();
+		let fee = 10 * ed;
+
+		ExtBuilder::<Runtime>::default()
+			.with_collators(vec![alice.clone()])
+			.with_session_keys(collator_session_keys().session_keys())
+			.with_balances(vec![
+				(alice.clone(), 100 * ed),
+				(buffer.clone(), ed),
+				(staging.clone(), ed),
+			])
+			.build()
+			.execute_with(|| {
+				let buffer_before = <Balances as Inspect<AccountId>>::balance(&buffer);
+				let staging_before = <Balances as Inspect<AccountId>>::balance(&staging);
+				let inactive_before = Balances::inactive_issuance();
+
+				// GIVEN an XCM fee withdrawn from Alice.
+				let alice_location: Location =
+					Junction::AccountId32 { network: None, id: alice.into() }.into();
+				let fee_holding =
+					<XcmConfig as xcm_executor::Config>::AssetTransactor::withdraw_asset(
+						&(WestendLocation::get(), fee).into(),
+						&alice_location,
+						None,
+					)
+					.expect("Alice holds enough to pay the fee");
+
+				// WHEN the XCM fee manager handles the fee.
+				<XcmConfig as xcm_executor::Config>::FeeManager::handle_fee(
+					fee_holding,
+					None,
+					FeeReason::ChargeFees,
+				);
+
+				// THEN the fee lands in staging and stays active.
+				assert_eq!(
+					<Balances as Inspect<AccountId>>::balance(&staging),
+					staging_before + fee
+				);
+				assert_eq!(<Balances as Inspect<AccountId>>::balance(&buffer), buffer_before);
+				assert_eq!(Balances::inactive_issuance(), inactive_before);
+
+				// WHEN `on_idle` drains staging.
+				pallet_dap::Pallet::<Runtime>::on_idle(1, Weight::MAX);
+
+				// THEN the fee moves to the buffer and becomes inactive issuance.
+				assert_eq!(<Balances as Inspect<AccountId>>::balance(&staging), staging_before);
+				assert_eq!(<Balances as Inspect<AccountId>>::balance(&buffer), buffer_before + fee);
+				assert_eq!(Balances::inactive_issuance(), inactive_before + fee);
 			});
 	}
 
@@ -3618,7 +4082,10 @@ mod pgas_allowance {
 		.assimilate_storage(&mut t)
 		.unwrap();
 		let mut ext: sp_io::TestExternalities = t.into();
-		ext.execute_with(|| System::set_block_number(1));
+		ext.execute_with(|| {
+			System::set_block_number(1);
+			put_revive_storage_version();
+		});
 		ext
 	}
 
@@ -3710,6 +4177,246 @@ mod pgas_allowance {
 	}
 }
 
+/// `CreatePGASAsset` creates the PGAS asset as the genesis preset does, and leaves an existing
+/// asset unchanged.
+mod pgas_asset_migration {
+	use super::*;
+	use asset_hub_westend_runtime::{
+		CreatePGASAsset, PGASAssetId, PGASAssetIsSufficient, PGASAssetMinBalance, PGASAssetOwner,
+	};
+	use frame_support::{traits::OnRuntimeUpgrade, StorageNoopGuard};
+	use pallet_assets::{Asset, AssetDetails, AssetStatus, WeightInfo as _};
+	use sp_runtime::BuildStorage;
+
+	type PGASAsset = Asset<Runtime, TrustBackedAssetsInstance>;
+	type AssetsWeights = <Runtime as pallet_assets::Config<TrustBackedAssetsInstance>>::WeightInfo;
+
+	/// The genesis parameters of the PGAS asset: owner, sufficiency and minimum balance.
+	type Genesis = (AccountId, bool, Balance);
+
+	/// The genesis parameters the runtime's genesis preset uses.
+	fn preset() -> Genesis {
+		(PGASAssetOwner::get(), PGASAssetIsSufficient::get(), PGASAssetMinBalance::get())
+	}
+
+	/// Externalities with the PGAS asset created at genesis with `genesis`, or without it.
+	fn ext_with_asset(genesis: Option<Genesis>) -> sp_io::TestExternalities {
+		let mut storage =
+			frame_system::GenesisConfig::<Runtime>::default().build_storage().unwrap();
+		pallet_assets::GenesisConfig::<Runtime, TrustBackedAssetsInstance> {
+			assets: genesis
+				.into_iter()
+				.map(|(owner, is_sufficient, min_balance)| {
+					(PGASAssetId::get(), owner, is_sufficient, min_balance)
+				})
+				.collect(),
+			..Default::default()
+		}
+		.assimilate_storage(&mut storage)
+		.unwrap();
+		storage.into()
+	}
+
+	fn read() -> Weight {
+		<Runtime as frame_system::Config>::DbWeight::get().reads(1)
+	}
+
+	/// The details of the PGAS asset, which must exist.
+	fn details() -> AssetDetails<Balance, AccountId, Balance> {
+		PGASAsset::get(PGASAssetId::get()).expect("the PGAS asset exists")
+	}
+
+	/// Mints `amount` of the PGAS asset to `who`, signed by `issuer`.
+	fn mint(issuer: &AccountId, who: &AccountId, amount: Balance) {
+		assert_ok!(Assets::mint(
+			RuntimeOrigin::signed(issuer.clone()),
+			PGASAssetId::get().into(),
+			who.clone().into(),
+			amount,
+		));
+	}
+
+	/// Without the asset, the migration creates it with the details the genesis preset gives it
+	/// and returns the weight of the lookup and of `force_create`. A set `NextAssetId` below the
+	/// PGAS id moves to the id after it.
+	#[test]
+	fn creates_the_missing_asset_as_genesis_does() {
+		let at_genesis = ext_with_asset(Some(preset()))
+			.execute_with(|| PGASAsset::get(PGASAssetId::get()))
+			.expect("the genesis config creates the asset");
+		assert_eq!(
+			at_genesis,
+			AssetDetails {
+				owner: PGASAssetOwner::get(),
+				issuer: PGASAssetOwner::get(),
+				admin: PGASAssetOwner::get(),
+				freezer: PGASAssetOwner::get(),
+				supply: 0,
+				deposit: 0,
+				min_balance: 1,
+				is_sufficient: true,
+				accounts: 0,
+				sufficients: 0,
+				approvals: 0,
+				status: AssetStatus::Live,
+			},
+		);
+
+		ext_with_asset(None).execute_with(|| {
+			assert_eq!(PGASAsset::get(PGASAssetId::get()), None);
+			pallet_assets::NextAssetId::<Runtime, TrustBackedAssetsInstance>::put(1);
+
+			let weight = CreatePGASAsset::on_runtime_upgrade();
+
+			assert_eq!(PGASAsset::get(PGASAssetId::get()), Some(at_genesis));
+			assert_eq!(weight, read() + AssetsWeights::force_create());
+			assert_eq!(
+				pallet_assets::NextAssetId::<Runtime, TrustBackedAssetsInstance>::get(),
+				Some(80_716_584)
+			);
+			#[cfg(feature = "try-runtime")]
+			assert_ok!(CreatePGASAsset::post_upgrade(Vec::new()));
+		});
+	}
+
+	/// An asset an account created with the signed `create` call, with another minimum balance
+	/// and a minted balance, is left unchanged: the migration writes nothing, emits no event,
+	/// charges one read and logs the parameter that differs. Under `try-runtime`, `post_upgrade`
+	/// rejects the asset.
+	#[test]
+	fn leaves_an_asset_created_by_an_account_unchanged() {
+		ext_with_asset(None).execute_with(|| {
+			System::set_block_number(1);
+			let (creator, holder) = (AccountId::from(ALICE), AccountId::from(BOB));
+			let minted: Balance = 1_000;
+			assert_ok!(Balances::mint_into(&creator, 10 * UNITS));
+			assert_ok!(Balances::mint_into(&holder, 10 * UNITS));
+			assert_ok!(Assets::create(
+				RuntimeOrigin::signed(creator.clone()),
+				PGASAssetId::get().into(),
+				creator.clone().into(),
+				PGASAssetMinBalance::get() + 9,
+			));
+			mint(&creator, &holder, minted);
+			let before = details();
+			assert_eq!((before.owner.clone(), before.is_sufficient), (creator, false));
+			assert_eq!((before.accounts, before.supply), (1, minted));
+			let events = System::events().len();
+
+			let logs = capture_test_logs!({
+				let _guard = StorageNoopGuard::new();
+				assert_eq!(CreatePGASAsset::on_runtime_upgrade(), read());
+			});
+
+			assert!(logs.contains("the PGAS asset exists with other parameters"));
+			assert!(logs.contains("the PGAS asset has another owner"));
+			assert_eq!(details(), before);
+			assert_eq!(Assets::balance(PGASAssetId::get(), &holder), minted);
+			assert_eq!(System::events().len(), events);
+			#[cfg(feature = "try-runtime")]
+			assert_eq!(
+				CreatePGASAsset::post_upgrade(Vec::new()),
+				Err("the PGAS asset has another owner".into()),
+			);
+		});
+	}
+
+	/// With the asset present as the genesis preset creates it, with an account and supply, the
+	/// migration writes nothing, emits no event, logs nothing and charges one read. Under
+	/// `try-runtime`, `post_upgrade` accepts the asset.
+	#[test]
+	fn leaves_the_asset_the_preset_creates_unchanged() {
+		ext_with_asset(Some(preset())).execute_with(|| {
+			System::set_block_number(1);
+			let holder = AccountId::from(ALICE);
+			let minted: Balance = 1_000;
+			mint(&PGASAssetOwner::get(), &holder, minted);
+			let before = details();
+			assert_eq!((before.accounts, before.supply), (1, minted));
+			let events = System::events().len();
+
+			let logs = capture_test_logs!({
+				let _guard = StorageNoopGuard::new();
+				assert_eq!(CreatePGASAsset::on_runtime_upgrade(), read());
+			});
+
+			assert!(!logs.contains("PGAS asset"));
+			assert_eq!(details(), before);
+			assert_eq!(Assets::balance(PGASAssetId::get(), &holder), minted);
+			assert_eq!(System::events().len(), events);
+			#[cfg(feature = "try-runtime")]
+			assert_ok!(CreatePGASAsset::post_upgrade(Vec::new()));
+		});
+	}
+
+	/// `post_upgrade` rejects an existing asset whose owner, team, sufficiency or minimum
+	/// balance differs from the genesis parameters, or that is frozen or being destroyed. The
+	/// migration leaves each of them unchanged.
+	#[cfg(feature = "try-runtime")]
+	#[test]
+	fn post_upgrade_rejects_other_parameters() {
+		let check = |genesis: Genesis, setup: fn(), expected: &'static str| {
+			ext_with_asset(Some(genesis)).execute_with(|| {
+				setup();
+				let before = details();
+				assert_eq!(CreatePGASAsset::on_runtime_upgrade(), read());
+				assert_eq!(details(), before);
+				assert_eq!(CreatePGASAsset::post_upgrade(Vec::new()), Err(expected.into()));
+			});
+		};
+		let (owner, is_sufficient, min_balance) = preset();
+		check(
+			(AccountId::from(ALICE), is_sufficient, min_balance),
+			|| {},
+			"the PGAS asset has another owner",
+		);
+		check(
+			preset(),
+			|| {
+				let owner = PGASAssetOwner::get();
+				assert_ok!(Assets::set_team(
+					RuntimeOrigin::signed(owner.clone()),
+					PGASAssetId::get().into(),
+					owner.clone().into(),
+					owner.into(),
+					AccountId::from(ALICE).into(),
+				));
+			},
+			"the PGAS asset has another issuer, admin or freezer",
+		);
+		check(
+			(owner.clone(), !is_sufficient, min_balance),
+			|| {},
+			"the PGAS asset has another sufficiency",
+		);
+		check(
+			(owner, is_sufficient, min_balance + 1),
+			|| {},
+			"the PGAS asset has another minimum balance",
+		);
+		check(
+			preset(),
+			|| {
+				assert_ok!(Assets::freeze_asset(
+					RuntimeOrigin::signed(PGASAssetOwner::get()),
+					PGASAssetId::get().into(),
+				));
+			},
+			"the PGAS asset is not live",
+		);
+		check(
+			preset(),
+			|| {
+				assert_ok!(Assets::start_destroy(
+					RuntimeOrigin::signed(PGASAssetOwner::get()),
+					PGASAssetId::get().into(),
+				));
+			},
+			"the PGAS asset is not live",
+		);
+	}
+}
+
 // Regression tests for the revive trace-replay proof-size reclaim fix: replaying a block via
 // `trace_block`/`trace_tx` registers a proof recorder so the accumulated worst-case `proof_size` is
 // reclaimed instead of tripping `ExhaustsResources` and dropping the tail's traces.
@@ -3755,7 +4462,10 @@ mod revive_trace_reclaim {
 		.assimilate_storage(&mut t)
 		.unwrap();
 		let mut ext: sp_io::TestExternalities = t.into();
-		ext.execute_with(|| System::set_block_number(1));
+		ext.execute_with(|| {
+			System::set_block_number(1);
+			put_revive_storage_version();
+		});
 		ext
 	}
 
@@ -3855,6 +4565,61 @@ mod revive_trace_reclaim {
 		assert!(with_recorder.is_some(), "tail tx traced with a recorder");
 		assert!(without.is_none(), "tail tx trace dropped without a recorder");
 	}
+}
+
+/// `trace_call` with the prestate tracer is refused like any revive dry run while a multi-block
+/// migration runs and while the on-chain storage version of revive is below the in-code one,
+/// instead of returning the state of the accounts it watches.
+#[test]
+fn prestate_trace_call_is_refused_until_revive_storage_is_migrated() {
+	use frame_support::traits::{GetStorageVersion, StorageVersion};
+	use pallet_migrations::{ActiveCursor, MigrationCursor};
+	use pallet_revive::{
+		pallet_revive_types::runtime_api::{
+			GenericTransactionV1, TraceCallInputPayloadV1, TraceCallVersionedInputPayload,
+			TracerTypeV1,
+		},
+		runtime_decl_for_revive_api::ReviveApiV2,
+		EthTransactError,
+	};
+
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		let trace_call = || {
+			Runtime::trace_call_versioned(TraceCallVersionedInputPayload::V1(
+				TraceCallInputPayloadV1 {
+					tx: GenericTransactionV1 {
+						from: Some(H160::repeat_byte(0x11)),
+						to: Some(H160::repeat_byte(0x22)),
+						..Default::default()
+					},
+					config: TracerTypeV1::PrestateTracer(None),
+					state_overrides: None,
+				},
+			))
+		};
+		let assert_refused = |case: &str| match trace_call() {
+			Err(EthTransactError::Message(message)) => {
+				assert!(message.contains("MigrationsOngoing"), "{case}: {message}")
+			},
+			other => panic!("{case}: expected the trace to be refused, got {other:?}"),
+		};
+		let in_code = Revive::in_code_storage_version();
+		in_code.put::<Revive>();
+		assert_ok!(trace_call());
+
+		pallet_migrations::Cursor::<Runtime>::put(MigrationCursor::Active(ActiveCursor {
+			index: 0,
+			inner_cursor: None,
+			started_at: 0,
+		}));
+		assert_refused("migration cursor set");
+		pallet_migrations::Cursor::<Runtime>::kill();
+
+		StorageVersion::new(4).put::<Revive>();
+		assert_refused("storage version behind");
+		in_code.put::<Revive>();
+		assert_ok!(trace_call());
+	});
 }
 
 #[test]
@@ -3963,30 +4728,142 @@ fn own_blocks_are_credited_to_staking_under_this_chain_id() {
 }
 
 #[test]
-fn only_people_reports_blocks_and_only_as_itself() {
-	use asset_hub_westend_runtime::{staking::EnsureReportingSiblings, ReportingSiblings};
+fn only_listed_chains_report_blocks_and_only_as_themselves() {
+	use asset_hub_westend_runtime::{staking::EnsureReportingSiblings, ValidatorCollatorChains};
+	use cumulus_primitives_core::IsSystem;
 	use frame_support::traits::EnsureOrigin;
-	type EnsureReportingSibling = EnsureReportingSiblings<ReportingSiblings>;
-	use testnet_parachains_constants::westend::locations::{PeopleLocation, PeopleParaId};
+	type EnsureReportingSibling = EnsureReportingSiblings<ValidatorCollatorChains>;
+	use testnet_parachains_constants::westend::locations::{BulletinLocation, PeopleLocation};
 	let sibling =
 		|id: u32| RuntimeOrigin::from(cumulus_pallet_xcm::Origin::SiblingParachain(id.into()));
-	// GIVEN People as a sibling parachain origin
-	// WHEN it reports THEN it is accepted under People's id
-	assert_eq!(
-		EnsureReportingSibling::try_origin(sibling(PeopleParaId::get().into())).ok(),
-		Some(PeopleParaId::get())
-	);
-	// GIVEN another sibling, the relay chain, People's location as an XCM origin, or People's
-	// sovereign account through a `Transact` with another origin kind
-	let people_account = LocationToAccountId::convert_location(&PeopleLocation::get()).unwrap();
+	// GIVEN a listed chain as a sibling parachain origin
+	// WHEN it reports THEN it is accepted under its own id
+	// AND it is a system chain, since only system chains execute its unpaid report message
+	for id in ValidatorCollatorChains::get() {
+		assert_eq!(EnsureReportingSibling::try_origin(sibling(id.into())).ok(), Some(id));
+		assert!(id.is_system(), "{id:?} is not a system chain");
+	}
+	// GIVEN another sibling, the relay chain, People's or Bulletin's location as an XCM origin,
+	// or their sovereign accounts through a `Transact` with another origin kind
+	let account_of = |location| LocationToAccountId::convert_location(&location).unwrap();
 	for origin in [
 		sibling(2000),
 		RuntimeOrigin::from(cumulus_pallet_xcm::Origin::Relay),
 		RuntimeOrigin::from(pallet_xcm::Origin::Xcm(PeopleLocation::get())),
-		RuntimeOrigin::signed(people_account),
+		RuntimeOrigin::from(pallet_xcm::Origin::Xcm(BulletinLocation::get())),
+		RuntimeOrigin::signed(account_of(PeopleLocation::get())),
+		RuntimeOrigin::signed(account_of(BulletinLocation::get())),
 		RuntimeOrigin::root(),
 	] {
 		// WHEN it reports THEN it is rejected
 		assert!(EnsureReportingSibling::try_origin(origin).is_err());
 	}
+}
+
+#[test]
+fn bulletin_report_message_executes_unpaid_and_credits_points() {
+	use asset_hub_westend_runtime::StakingPointsConverter;
+	use testnet_parachains_constants::westend::locations::{BulletinLocation, BulletinParaId};
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		let alice = AccountId::from(ALICE);
+		let report = || {
+			RuntimeCall::StakingPointsConverter(
+				pallet_staking_async_points_converter::Call::report_authored_blocks {
+					blocks: vec![(alice.clone(), 3)],
+				},
+			)
+		};
+		// GIVEN era 1 is active with Alice exposed, and Bulletin's blocks earn 5 points
+		pallet_staking_async::ActiveEra::<Runtime>::put(pallet_staking_async::ActiveEraInfo {
+			index: 1,
+			start: Some(0),
+		});
+		pallet_staking_async::session_rotation::Eras::<Runtime>::upsert_exposure(
+			1,
+			&alice,
+			pallet_staking_async::Exposure { total: 1, own: 1, others: vec![] },
+		);
+		assert_ok!(StakingPointsConverter::set_points_per_service(
+			RuntimeOrigin::root(),
+			BulletinParaId::get(),
+			sp_staking::ServiceKind::Collation,
+			5
+		));
+
+		// WHEN another non-system sibling, or an account on Bulletin, sends the message Bulletin
+		// sends to report its blocks
+		// THEN the barrier rejects it, since only system chains may execute without paying
+		for origin in [
+			Location::new(1, Parachain(2000)),
+			Location::new(
+				1,
+				[Parachain(BulletinParaId::get().into()), AccountId32 { network: None, id: ALICE }],
+			),
+		] {
+			assert_eq!(
+				RuntimeHelper::execute_as_origin((origin, OriginKind::Native), report(), None)
+					.ensure_complete()
+					.map_err(|error| error.error),
+				Err(XcmError::Barrier)
+			);
+		}
+
+		// WHEN Bulletin sends it, an unpaid `Transact` with its native origin
+		// THEN it executes and Alice's blocks are credited as Bulletin's collation points
+		assert_ok!(RuntimeHelper::execute_as_origin(
+			(BulletinLocation::get(), OriginKind::Native),
+			report(),
+			None,
+		)
+		.ensure_complete());
+		assert_eq!(
+			pallet_staking_async::ErasRewardPointsByService::<Runtime>::get(
+				1,
+				sp_staking::ServiceKind::Collation
+			)
+			.individual
+			.into_iter()
+			.collect::<Vec<_>>(),
+			vec![(alice, 15)]
+		);
+	});
+}
+
+#[test]
+fn wnd_teleports_with_bulletin_as_a_system_chain() {
+	use cumulus_primitives_core::IsSystem;
+	use testnet_parachains_constants::westend::locations::{BulletinLocation, BulletinParaId};
+	use xcm_executor::traits::{TransferType, XcmAssetTransfers};
+	type IsTeleporter = <XcmConfig as xcm_executor::Config>::IsTeleporter;
+	type Executor = xcm_executor::XcmExecutor<XcmConfig>;
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		let wnd = Asset { id: AssetId(WestendLocation::get()), fun: Fungible(UNITS) };
+		// GIVEN Bulletin is a system chain, so the generic system rules apply to it
+		assert!(BulletinParaId::get().is_system());
+		// GIVEN WND from Bulletin Chain
+		// WHEN Asset Hub checks it as a teleport THEN it is trusted
+		assert!(IsTeleporter::contains(&wnd, &BulletinLocation::get()));
+		// GIVEN WND sent to Bulletin Chain
+		// WHEN `pallet-xcm` picks the transfer type THEN it is a teleport
+		assert_eq!(
+			Executor::determine_for(&wnd, &BulletinLocation::get()),
+			Ok(TransferType::Teleport)
+		);
+
+		// GIVEN WND from another non-system sibling, from Bulletin's former id 2487 or from an
+		// account on Bulletin, or another asset from Bulletin
+		let bulletin_account = BulletinLocation::get()
+			.appended_with(AccountId32 { network: None, id: ALICE })
+			.expect("a sibling location has room for one more junction");
+		let other_asset = Asset { id: AssetId(BulletinLocation::get()), fun: Fungible(UNITS) };
+		for (asset, origin) in [
+			(&wnd, Location::new(1, Parachain(2000))),
+			(&wnd, Location::new(1, Parachain(2487))),
+			(&wnd, bulletin_account),
+			(&other_asset, BulletinLocation::get()),
+		] {
+			// WHEN Asset Hub checks it as a teleport THEN it is not trusted
+			assert!(!IsTeleporter::contains(asset, &origin));
+		}
+	});
 }

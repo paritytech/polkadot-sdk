@@ -34,4 +34,6 @@ pub enum Observation {
 	},
 	/// A peer opened a connection to us.
 	InboundConnection { peer: PeerId },
+	/// A peer connection was closed.
+	InboundConnectionClosed { peer: PeerId },
 }

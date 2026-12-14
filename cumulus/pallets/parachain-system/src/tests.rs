@@ -1972,3 +1972,43 @@ fn ump_signals_are_sent_correctly() {
 			);
 	}
 }
+
+#[test]
+fn create_inherent_hashes_messages_when_no_proof_size_left() {
+	new_test_ext().execute_with(|| {
+		// Simulate a block whose `on_initialize` consumed the whole block weight
+		// (e.g. a `pallet_session` rotation block).
+		let max_block = <Test as frame_system::Config>::BlockWeights::get().max_block;
+		System::register_extra_weight_unchecked(max_block, DispatchClass::Mandatory);
+		assert_eq!(System::remaining_block_weight().remaining().proof_size(), 0);
+
+		let dmq_msgs = vec![mk_dmp(1, 100), mk_dmp(1, 100), mk_dmp(1, 100)];
+		let hrmp_msgs = vec![mk_hrmp(1, 100), mk_hrmp(1, 100)];
+		let data = ParachainInherentData {
+			validation_data: Default::default(),
+			relay_chain_state: StorageProof::empty(),
+			downward_messages: dmq_msgs.clone(),
+			horizontal_messages: BTreeMap::from([(ParaId::from(200), hrmp_msgs.clone())]),
+			relay_parent_descendants: Default::default(),
+			collator_peer_id: None,
+		};
+
+		let Call::set_validation_data { inbound_messages_data, .. } =
+			ParachainSystem::do_create_inherent(data)
+		else {
+			panic!("expected `set_validation_data`");
+		};
+
+		// Only the first message of each collection is kept in full.
+		let (full_dmq, hashed_dmq) = inbound_messages_data.downward_messages.messages();
+		assert_eq!(full_dmq, &dmq_msgs[..1]);
+		assert_eq!(hashed_dmq.len(), 2);
+		inbound_messages_data
+			.downward_messages
+			.check_enough_messages_included_basic("DMQ");
+
+		let (full_hrmp, hashed_hrmp) = inbound_messages_data.horizontal_messages.messages();
+		assert_eq!(full_hrmp.len(), 1);
+		assert_eq!(hashed_hrmp.len(), 1);
+	});
+}

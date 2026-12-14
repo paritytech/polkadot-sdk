@@ -52,6 +52,9 @@ impl Checks {
 			Observation::InboundConnection { peer } => {
 				self.reachability.on_inbound_connection(peer)
 			},
+			Observation::InboundConnectionClosed { peer } => {
+				self.reachability.on_inbound_connection_closed(peer)
+			},
 		}
 	}
 
