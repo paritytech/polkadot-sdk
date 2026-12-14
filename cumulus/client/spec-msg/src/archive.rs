@@ -15,16 +15,11 @@
 // You should have received a copy of the GNU General Public License
 // along with Cumulus. If not, see <https://www.gnu.org/licenses/>.
 
-//! The sender-side archive: the own chain's sends, keyed for the fetch protocol.
+//! The sender's archive serves messages and proofs under the requested `StreamsRoot`.
 //!
-//! - **Per stream:** every MMR node by position and every payload by leaf index, so `mmr_lib` can
-//!   build a proof at any historic size.
-//! - **Per block:** a `Boundary` with each stream's leaf count and root. The recomputed
-//!   `StreamsRoot` is indexed only if it equals the header digest, so a divergence shows as an
-//!   unknown root, never a wrong proof.
-//! - **Per root:** the retained blocks that committed it, to resolve a request's `under`.
-//!
-//! [`Archive::retain`] prunes channels below their watermark and the rest past the serving horizon.
+//! Each block's boundary points to its stream state. Idle blocks inherit their parent's state.
+//! Sibling forks can store different payloads at the same position until finality selects one.
+//! The root index tracks all retained occurrences of a root so it survives pruning one fork.
 
 use crate::{
 	metrics::{DeliveryMetrics, Metrics},
@@ -53,12 +48,10 @@ use std::{
 
 const PREFIX: &[u8] = b"spec-msg/archive/v2/";
 
-/// Maximum payloads served per response, whatever the byte budget: each costs a store read, so
-/// tiny leaves under a large budget would make a 1 KiB request cost many reads. The protocol's
-/// decode bound, so a requester never refuses a full response.
+/// Each payload costs a store read, so cap the count even when the payloads are tiny.
 pub const MAX_LEAVES_PER_RESPONSE: u64 = MAX_MESSAGES_PER_RESPONSE as u64;
 
-/// Errors of the archive's write paths. Serving refuses with a [`FetchError`] instead.
+/// Archive operations report these errors. Fetch requests use [`FetchError`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum ArchiveError {
 	/// The parent is outside the live archive.
@@ -69,7 +62,7 @@ pub enum ArchiveError {
 	UnknownBlock,
 	/// An MMR node the operation needs is missing.
 	MissingNode,
-	/// The store refused a write.
+	/// A store read, metadata decode or write failed.
 	Store(String),
 }
 
@@ -91,11 +84,12 @@ struct StreamState<H> {
 	root: Hash,
 }
 
-/// The stream states after a block with sends, and the root over them.
+/// Stream states at a checkpoint or after a block with sends.
 #[derive(Encode, Decode, Clone, Debug, PartialEq, Eq)]
 struct BlockState<H> {
-	/// The recomputed `StreamsRoot`, if it matched the header digest. `None` means the block is
-	/// archived but not served.
+	/// An imported block's recomputed root must match its header digest. A finalized checkpoint
+	/// without a digest uses the root recomputed from its frontiers.
+	/// `None` means the block is archived but not served.
 	root: Option<StreamsRoot>,
 	/// Every stream with at least one leaf, in `StreamId` order.
 	streams: Vec<(StreamId, StreamState<H>)>,
@@ -111,17 +105,14 @@ impl<H> BlockState<H> {
 	}
 }
 
-/// What the archive keeps per block. The [`BlockState`] itself is stored once, under the block
-/// that had the sends; a block without sends points at it, so the state at any block is two reads
-/// away.
+/// A direct link to the stream state avoids walking idle ancestors during a fetch.
 #[derive(Encode, Decode, Clone, Debug)]
 struct Boundary<H> {
 	number: u64,
 	parent: H,
 	/// Unix seconds at import; the serving horizon counts from it.
 	imported_at: u64,
-	/// The block whose [`BlockState`] holds this block's stream states: itself if it had sends,
-	/// else the nearest ancestor that had them. `None` before any send.
+	/// The most recent checkpoint or block with sends, if any.
 	state_at: Option<H>,
 }
 

@@ -155,8 +155,8 @@ impl Transport for NetworkTransport {
 pub enum RequestError {
 	/// No peer is known for the source.
 	NoPeers,
-	/// Every peer failed, sent a response that did not verify, or refused. `refusals` holds the
-	/// typed refusals, so the caller can tell a pruned range from an unknown root.
+	/// No peer supplied a usable response. Typed refusals distinguish a pruned range from
+	/// an unknown root.
 	Unserved {
 		/// The peers that answered with a [`FetchError`].
 		refusals: Vec<(PeerId, FetchError)>,
@@ -167,10 +167,11 @@ pub enum RequestError {
 	Diverged,
 }
 
-/// Send `request` to `source`'s peers until one reply verifies and fills its page. A verified page
-/// that stops before the head, under the payload count cap and with room left for the largest
-/// leaf, goes to the next peer. With `stored`, a proof from another frontier at the same leaf
-/// count ends the search with [`RequestError::Diverged`].
+/// Ask `source`'s peers in turn until one reply verifies and fills its page.
+///
+/// Try the next peer if a page stops before the head with room for another maximum-size leaf
+/// and the payload count is below the cap. A verified mismatch with `stored` at the same leaf
+/// count ends the search with [`RequestError::Diverged`], even on a short page.
 pub async fn fetch<T: Transport + ?Sized>(
 	transport: &T,
 	source: ParaId,

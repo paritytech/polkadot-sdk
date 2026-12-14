@@ -15,13 +15,13 @@
 // You should have received a copy of the GNU General Public License
 // along with Cumulus. If not, see <https://www.gnu.org/licenses/>.
 
-//! The receiver, inclusion tier only:
+//! The inclusion-tier receiver.
 //!
-//! - [`Receiver::on_root`]: under a source's newest included root, fetch channel data and `Ack`
-//!   heads, and rebind every unfinalized endpoint to it.
-//! - [`Receiver::inherent_data`]: consume within a [`Budget`], only items already liftable.
-//! - `Receiver::note_block`: note an imported block's record.
-//! - [`Receiver::assemble`]: one lift per recorded stream, checked with `build_requires_entry`.
+//! - [`Receiver::on_root`] fetches channel data and `Ack` heads under the newest included root and
+//!   tries to rebind unfinalized endpoints to it.
+//! - `Receiver::author_with_window` offers only locally provable items within the [`Budget`].
+//! - `Receiver::note_block` tracks unfinalized consumption for resubmission.
+//! - [`Receiver::assemble`] checks each source's lifts with `build_requires_entry`.
 
 use crate::{
 	fetch::{fetch_head, fetch_range, RequestError, Rotating, Transport},
@@ -56,8 +56,7 @@ pub const FETCH_MAX_BYTES: u32 = crate::protocol::MAX_PAYLOAD_BYTES;
 /// Payloads buffered per channel beyond its cursor before fetching pauses.
 pub const MAX_BUFFERED_PAYLOADS: usize = 4096;
 
-/// Payload bytes buffered per channel beyond its cursor before fetching pauses. A sender that
-/// ignores our grant could otherwise send faster than the budget consumes and fill memory.
+/// Limit buffered bytes per channel when fetching outpaces consumption.
 pub const MAX_BUFFERED_BYTES: u64 = 8 * 1024 * 1024;
 
 /// Limits what the collator offers per block. The runtime trims the offer to its own limits.
@@ -382,11 +381,8 @@ where
 		.await
 	}
 
-	/// How the payloads the pool holds of the channel `stream` from `stored` relate to the stream
-	/// under `root`, once the fetch from their end failed with `error`. Only a response that
-	/// verifies under `root` tells: one with another frontier where they end, or a head that ends
-	/// within them. A peer that refuses or lies proves nothing, so it cannot make the pool drop
-	/// payloads that are the stream's.
+	/// After a failed fetch, only a verified frontier or head can establish that buffered
+	/// payloads belong to another fork. A refusal alone leaves them in the pool.
 	async fn held_against(
 		&self,
 		source: ParaId,
