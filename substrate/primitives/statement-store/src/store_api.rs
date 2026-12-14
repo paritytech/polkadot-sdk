@@ -515,6 +515,16 @@ pub trait StatementStore: Send + Sync {
 	/// Submit a statement.
 	fn submit(&self, statement: Statement, source: StatementSource) -> SubmitResult;
 
+	/// Submit statements, returning their results in input order.
+	///
+	/// Stores may admit the batch more cheaply than one statement at a time.
+	fn submit_batch(&self, batch: Vec<(Statement, StatementSource)>) -> Vec<SubmitResult> {
+		batch
+			.into_iter()
+			.map(|(statement, source)| self.submit(statement, source))
+			.collect()
+	}
+
 	/// Remove a statement from the store.
 	fn remove(&self, hash: &Hash) -> Result<()>;
 

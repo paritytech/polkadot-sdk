@@ -65,6 +65,9 @@ pub const MAX_PROPAGATION_OUTBOX_LEN: usize = 64 * 1024;
 /// Maximum number of statement validation request we keep at any moment.
 pub const MAX_PENDING_STATEMENTS: usize = 2 * 1024 * 1024;
 
+/// Maximum number of queued statements a submission worker hands to the store in one batch.
+pub const MAX_SUBMIT_BATCH: usize = 128;
+
 /// Default maximum statements per second before rate limiting kicks in.
 pub const DEFAULT_STATEMENTS_PER_SECOND: u32 = 50_000;
 

@@ -383,6 +383,62 @@ fn bench_submit(c: &mut Criterion) {
 	});
 }
 
+fn bench_submit_batch(c: &mut Criterion) {
+	const BATCH_WORKERS: usize = 8;
+	const STATEMENTS: usize = 16 * 1024;
+	let shared = sp_core::ed25519::Pair::from_string("//Bench", None).unwrap();
+	let distinct: Vec<_> = (0..STATEMENTS)
+		.map(|i| {
+			let mut seed = [0u8; 32];
+			seed[0..8].copy_from_slice(&(i as u64).to_le_bytes());
+			let keypair = sp_core::ed25519::Pair::from_seed(&seed);
+			create_signed_statement(i as u64, &[topic(u64::MAX)], &keypair)
+		})
+		.collect();
+	let one_account: Vec<_> = (0..STATEMENTS)
+		.map(|i| create_signed_statement(i as u64, &[topic(u64::MAX)], &shared))
+		.collect();
+
+	let mut group = c.benchmark_group("submit_batch");
+	group.sample_size(10);
+	group.throughput(criterion::Throughput::Elements(STATEMENTS as u64));
+	let arms = [1, 16, 32, 64, 128, 256, 512, 1024]
+		.map(|size| ("distinct", size, &distinct))
+		.into_iter()
+		.chain([("one_account", 1, &one_account), ("one_account", 128, &one_account)]);
+	for (name, batch_size, statements) in arms {
+		group.bench_function(BenchmarkId::new(name, batch_size), |b| {
+			b.iter_batched(
+				empty_store,
+				|(store, temp)| {
+					std::thread::scope(|s| {
+						for share in statements.chunks(STATEMENTS / BATCH_WORKERS) {
+							let store = &store;
+							s.spawn(move || {
+								for batch in share.chunks(batch_size) {
+									let results = store.submit_batch(
+										batch
+											.iter()
+											.map(|statement| {
+												(statement.clone(), StatementSource::Network)
+											})
+											.collect(),
+									);
+									assert!(results.iter().all(|r| *r == SubmitResult::New));
+								}
+							});
+						}
+					});
+
+					(store, temp)
+				},
+				criterion::BatchSize::LargeInput,
+			)
+		});
+	}
+	group.finish();
+}
+
 /// Marginal cost of the on-disk index writes on the submit hot path. Every submitted statement
 /// writes one `INDEX_BY_DEC_KEY` entry plus one `INDEX_BY_TOPIC` entry per topic, all folded into
 /// the same commit under the `submit_index` write lock. Varying the topic count moves the index
@@ -787,6 +843,7 @@ fn bench_contention(c: &mut Criterion) {
 criterion_group!(
 	benches,
 	bench_submit,
+	bench_submit_batch,
 	bench_submit_index_cost,
 	bench_submit_with_eviction,
 	bench_maintain,
