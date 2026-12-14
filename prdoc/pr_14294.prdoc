@@ -2,7 +2,7 @@ title: 'fatxpool: measure mempool transactions left out of the view batch'
 doc:
 - audience: Node Dev
   description: |-
-    Adds the `substrate_sub_txpool_skipped_from_mempool_txs_total` and `substrate_sub_txpool_skipped_from_mempool_higher_priority_txs_total` counters, which show how many mempool transactions are left out of a new view's batch and how many of them outrank one that made it in.
+    Adds the `substrate_sub_txpool_skipped_from_mempool_txs_total` counter, which shows how many mempool transactions are not taken into a new view because the batch was full.
 crates:
 - name: sc-transaction-pool
   bump: patch
