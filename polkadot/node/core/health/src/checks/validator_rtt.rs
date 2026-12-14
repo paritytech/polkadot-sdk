@@ -21,7 +21,7 @@
 //! the median of its samples since the previous tick, and the check passes when the median of
 //! those values is within the limit. The 95th percentile is logged and not judged: a few distant
 //! validators raise it while our link is fine. It is not judged when we are not a validator of
-//! the session.
+//! the session, or when too few of the connected validator peers have samples.
 //!
 //! A failed ping is not observed: the network backend reports the successful ones only, so a
 //! peer that stopped answering keeps its last round-trip time until it is disconnected. Such a
@@ -64,6 +64,10 @@ const MAX_SAMPLES_PER_PEER: usize =
 /// The age above which the latest ping of a peer means the peer stopped answering. A live peer
 /// is measured more often than that: the ping interval plus the ping timeout of litep2p is 25 s.
 const MAX_PING_AGE: Duration = Duration::from_secs(60);
+
+/// The share of the connected validator peers that must have samples for the check to be judged.
+/// Below it, right after the start for example, a few peers would decide the outcome.
+const MIN_SAMPLED_PEERS: Percent = Percent::from_percent(50);
 
 /// The percentile the check is judged on.
 const MEDIAN: Percent = Percent::from_percent(50);
@@ -171,8 +175,9 @@ impl ValidatorRtt {
 
 		// One value per validator peer of the session current now: the samples may hold peers of
 		// the previous one.
-		let mut rtts: Vec<Sample> = self
-			.validator_peers()
+		let validator_peers = self.validator_peers();
+		let connected = validator_peers.len();
+		let mut rtts: Vec<Sample> = validator_peers
 			.into_iter()
 			.filter_map(|peer| {
 				// Under normal circumstances `make_contiguous` is free. Moves will be involved only
@@ -184,6 +189,17 @@ impl ValidatorRtt {
 			})
 			.collect();
 		rtts.sort_unstable();
+
+		if rtts.len() < MIN_SAMPLED_PEERS.mul_ceil(connected) {
+			self.outcome = None;
+			gum::debug!(
+				target: LOG_TARGET,
+				peers = rtts.len(),
+				connected,
+				"Too few validator peers with RTT samples: latency was not judged",
+			);
+			return;
+		}
 
 		let (Some(median), Some(p95)) = (percentile(&rtts, MEDIAN), percentile(&rtts, P95)) else {
 			// Not a validator, or no validator peer was pinged: nothing to judge.
@@ -324,6 +340,22 @@ mod tests {
 		check.on_peer_rtts(fresh([(peers[0], MAX_MEDIAN_RTT)]));
 		check.on_tick();
 		assert_eq!(check.outcome, Some(Outcome::NormalLatency));
+	}
+
+	#[test]
+	fn not_judged_when_too_few_peers_have_samples() {
+		let peers = peers(4);
+		let mut check = check_with(&peers);
+
+		// One of four connected validator peers: below `MIN_SAMPLED_PEERS`.
+		check.on_peer_rtts(fresh([(peers[0], ms(900))]));
+		check.on_tick();
+		assert_eq!(check.outcome, None);
+
+		// Two of four: judged.
+		check.on_peer_rtts(fresh([(peers[0], ms(900)), (peers[1], ms(900))]));
+		check.on_tick();
+		assert_eq!(check.outcome, Some(Outcome::HighLatency));
 	}
 
 	#[test]
