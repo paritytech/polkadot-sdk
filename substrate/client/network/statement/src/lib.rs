@@ -175,8 +175,8 @@ use sp_runtime::{
 	BoundedVec,
 };
 use sp_statement_store::{
-	AdmittedBatch, FilterDecision, Hash, ShortHash, Statement, StatementSource, StatementStore,
-	SubmitResult,
+	short_hash, AdmittedBatch, FilterDecision, Hash, HashWalkCursor, ShortHash, Statement,
+	StatementSource, StatementStore, SubmitResult, Topic,
 };
 use std::{
 	collections::{hash_map::Entry, HashMap, HashSet, VecDeque},
@@ -297,6 +297,11 @@ impl StatementMessage {
 	}
 }
 
+/// Whether the bitmap of a `Want` asks for the announced hash at `position`.
+fn is_wanted(bitmap: &[u8], position: usize) -> bool {
+	bitmap.get(position / 8).is_some_and(|byte| byte & (1 << (position % 8)) != 0)
+}
+
 /// Future resolving to statement import result.
 pub type StatementImportFuture = oneshot::Receiver<SubmitResult>;
 
@@ -321,6 +326,11 @@ mod rep {
 	pub const BAD_MESSAGE: Rep = Rep::new(-(1 << 12), "Bad statement message");
 	/// Reputation change when a peer sends topic affinity updates faster than the limit.
 	pub const AFFINITY_FLOODING: Rep = Rep::new(-(1 << 12), "Topic affinity flooding");
+	/// Reputation change when a peer sends announce requests faster than the limit.
+	pub const ANNOUNCE_REQUEST_FLOODING: Rep =
+		Rep::new(-(1 << 12), "Statement announce request flooding");
+	/// Reputation change when a peer answers an announce with a bitmap of the wrong length.
+	pub const BAD_ANNOUNCE_ANSWER: Rep = Rep::new(-(1 << 12), "Bad statement announce answer");
 }
 
 const LOG_TARGET: &str = "statement-gossip";
@@ -349,6 +359,8 @@ enum StallCause {
 	FailedSends,
 	/// Its outbox overflowed with a propagation chunk in flight.
 	OutboxOverflow,
+	/// It left an announce unanswered for [`ANNOUNCE_ANSWER_TIMEOUT`].
+	UnansweredAnnounce,
 }
 
 /// Interval for sending statement batches during initial sync to new peers.
@@ -359,6 +371,8 @@ const INITIAL_SYNC_BURST_INTERVAL: std::time::Duration = std::time::Duration::fr
 const INITIAL_SYNC_SCAN_LIMIT: usize = 4096;
 /// Most hashes one announce carries.
 const MAX_ANNOUNCED_HASHES: usize = 4096;
+/// How long a peer may leave an announce unanswered.
+const ANNOUNCE_ANSWER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2 * 60);
 /// Interval for processing pending topic affinity changes from peers.
 const PENDING_AFFINITIES_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
 /// Interval between sweeps that evict statement-store peers unseen for the staleness TTL, so the
@@ -459,6 +473,8 @@ mod sync_outcome {
 	pub const COMPLETED: &str = "completed";
 	/// The sync ended before its backlog was drained.
 	pub const ABANDONED: &str = "abandoned";
+	/// The peer left an announce unanswered and was disconnected.
+	pub const UNANSWERED: &str = "unanswered";
 }
 
 impl Metrics {
@@ -614,7 +630,7 @@ impl Metrics {
 				HistogramVec::new(
 					HistogramOpts::new(
 						"substrate_sync_initial_sync_duration_seconds",
-						"Per-peer duration of initial sync, by outcome: completed (backlog drained) or abandoned (ended with statements still queued)",
+						"Per-peer duration of initial sync, by outcome: completed (backlog drained), abandoned (ended with statements still queued) or unanswered (the peer did not answer an announce)",
 					)
 					.buckets(vec![0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0]),
 					&["outcome"],
@@ -1111,6 +1127,19 @@ impl PeerRateLimiter {
 		Self::new(config::AFFINITY_UPDATES_PER_SECOND, config::AFFINITY_UPDATES_BURST)
 	}
 
+	/// The quota for `AnnounceRequest` messages from one peer.
+	fn for_announce_requests() -> Self {
+		let quota = Quota::per_minute(config::ANNOUNCE_REQUESTS_PER_MINUTE);
+		Self { bucket: Box::new(RateLimiter::direct_with_clock(quota, &DefaultClock::default())) }
+	}
+
+	/// Quota of short hashes that this node announces to one peer, with a burst of one announce.
+	fn for_sent_announces() -> Self {
+		let one_announce = NonZeroU32::new(MAX_ANNOUNCED_HASHES as u32)
+			.expect("MAX_ANNOUNCED_HASHES is non-zero; qed");
+		Self::new(config::ANNOUNCED_HASHES_PER_SECOND, one_announce)
+	}
+
 	/// Check if receiving `count` more messages would exceed the rate limit.
 	fn is_flooding(&self, count: usize) -> bool {
 		if count > u32::MAX as usize {
@@ -1156,6 +1185,12 @@ pub struct Peer {
 	sync_watermark: u64,
 	/// Consecutive failed sends, see [`STALLED_PEER_FAILED_SENDS`].
 	failed_sends: u32,
+	/// Id of the peer's latest announce request that no initial sync serves yet.
+	announce_request: Option<u64>,
+	/// Rate limiter for `AnnounceRequest` messages.
+	announce_request_limiter: PeerRateLimiter,
+	/// Mirror of the peer's limit on announced hashes.
+	announce_budget: PeerRateLimiter,
 }
 
 /// Tracks pending initial sync state for a peer as a cursor over the store's admission
@@ -1171,6 +1206,46 @@ struct PendingInitialSync {
 	sync_id: u64,
 	/// The filter the peer advertised before the one this sync serves.
 	already_served: Option<AffinityFilter>,
+	/// Set when the sync announces short hashes ahead of the bodies. The cursor then stays unused.
+	announce: Option<AnnounceSync>,
+}
+
+/// Progress of an initial sync that announces short hashes ahead of the bodies.
+struct AnnounceSync {
+	/// The request of the peer that this sync answers.
+	request_id: u64,
+	/// Position in the store's index by topic that the walk resumes from, `None` once it has
+	/// reached the end.
+	next_row: Option<HashWalkCursor>,
+	/// Hashes that the walk collected for the next announce.
+	collected: Vec<Hash>,
+	/// Number of announces made so far.
+	announces: u64,
+	/// The announce the peer has yet to answer.
+	awaiting: Option<AwaitedAnnounce>,
+	/// Statements the peer asked for, sent before the next announce.
+	wanted: VecDeque<Hash>,
+}
+
+impl AnnounceSync {
+	fn new(request_id: u64) -> Self {
+		Self {
+			request_id,
+			next_row: Some(HashWalkCursor::default()),
+			collected: Vec::new(),
+			announces: 0,
+			awaiting: None,
+			wanted: VecDeque::new(),
+		}
+	}
+}
+
+struct AwaitedAnnounce {
+	id: u64,
+	/// The announced statements, in the order of their bits in the answer.
+	hashes: Vec<Hash>,
+	/// When the announce went out, `None` until its send is confirmed.
+	sent_at: Option<Instant>,
 }
 
 enum SendOutcome {
@@ -1189,13 +1264,27 @@ enum SendKind {
 		/// Cursor position the pending sync advances to once this chunk's send is confirmed.
 		next_cursor: u64,
 	},
+	/// An announce of an initial sync, the final one when `last` is set.
+	Announce {
+		sync_id: u64,
+		id: u64,
+		last: bool,
+	},
+	/// Statements that the peer asked for in answer to an announce.
+	Wanted {
+		sync_id: u64,
+		/// Number of wanted hashes the pending sync drops once this chunk's send is confirmed.
+		count: usize,
+	},
 }
 
 impl SendKind {
 	fn label(&self) -> &'static str {
 		match self {
 			Self::Propagation => "propagation",
-			Self::InitialSync { .. } => "initial_sync",
+			Self::InitialSync { .. } | Self::Announce { .. } | Self::Wanted { .. } => {
+				"initial_sync"
+			},
 		}
 	}
 }
@@ -1316,7 +1405,7 @@ struct FetchedChunk {
 /// `statements_by_hashes` callback so non-matching statements are never materialized.
 ///
 /// `filter_by_affinity` is off when the hashes were queued by the DHT orchestrator, whose
-/// choice of peer is final.
+/// choice of peer is final. With `within_send_budget` the chunk ends where the peer's quota does.
 fn fetch_statement_chunk(
 	store: &dyn StatementStore,
 	recently_received_statements: &HashMap<Hash, HashSet<PeerId>>,
@@ -1324,6 +1413,7 @@ fn fetch_statement_chunk(
 	who: &PeerId,
 	peer_data: &Peer,
 	filter_by_affinity: bool,
+	within_send_budget: bool,
 	hashes: &[Hash],
 	max_size: usize,
 ) -> sp_statement_store::Result<FetchedChunk> {
@@ -1340,6 +1430,9 @@ fn fetch_statement_chunk(
 			return FilterDecision::Skip;
 		}
 		if accumulated_size > 0 && accumulated_size + encoded_size > max_size {
+			return FilterDecision::Abort;
+		}
+		if within_send_budget && peer_data.send_budget.is_flooding(1) {
 			return FilterDecision::Abort;
 		}
 		accumulated_size += encoded_size;
@@ -1400,6 +1493,12 @@ impl Peer {
 		}
 	}
 
+	/// The peer gets an initial sync on request: announces of short hashes, then the bodies it
+	/// asks for.
+	fn syncs_by_announce(&self) -> bool {
+		self.protocol_version == PeerProtocolVersion::VStaging && !self.is_light
+	}
+
 	/// Create a new peer for testing/benchmarking purposes.
 	#[cfg(any(test, feature = "test-helpers"))]
 	pub fn new_for_testing(statements_per_second: NonZeroU32, burst: NonZeroU32) -> Self {
@@ -1415,6 +1514,9 @@ impl Peer {
 			full_replay_requested: false,
 			sync_watermark: 0,
 			failed_sends: 0,
+			announce_request: None,
+			announce_request_limiter: PeerRateLimiter::for_announce_requests(),
+			announce_budget: PeerRateLimiter::for_sent_announces(),
 		}
 	}
 
@@ -2049,6 +2151,9 @@ where
 						full_replay_requested: false,
 						sync_watermark: 0,
 						failed_sends: 0,
+						announce_request: None,
+						announce_request_limiter: PeerRateLimiter::for_announce_requests(),
+						announce_budget: PeerRateLimiter::for_sent_announces(),
 					},
 				);
 				debug_assert!(_was_in.is_none());
@@ -2215,10 +2320,14 @@ where
 									}
 								},
 								StatementMessage::AnnounceRequest { id } => {
-									log::trace!(
-										target: LOG_TARGET,
-										"Dropping announce request {id} from {peer}",
-									);
+									if dht_enabled() && peer_data.syncs_by_announce() {
+										self.on_announce_request(peer, id);
+									} else {
+										log::trace!(
+											target: LOG_TARGET,
+											"Dropping announce request {id} from {peer}",
+										);
+									}
 								},
 								StatementMessage::Announce { id, hashes, .. } => {
 									log::trace!(
@@ -2227,11 +2336,15 @@ where
 										hashes.len(),
 									);
 								},
-								StatementMessage::Want { announce_id, .. } => {
-									log::trace!(
-										target: LOG_TARGET,
-										"Dropping want for announce {announce_id} from {peer}",
-									);
+								StatementMessage::Want { announce_id, wanted } => {
+									if dht_enabled() && peer_data.syncs_by_announce() {
+										self.on_want(peer, announce_id, wanted.into_inner());
+									} else {
+										log::trace!(
+											target: LOG_TARGET,
+											"Dropping want for announce {announce_id} from {peer}",
+										);
+									}
 								},
 							}
 						} else {
@@ -2247,6 +2360,94 @@ where
 					},
 				}
 			},
+		}
+	}
+
+	/// Note the request of `who` for an initial sync. The pending-affinity tick starts the sync,
+	/// once the filter of the peer is known.
+	fn on_announce_request(&mut self, who: PeerId, id: u64) {
+		let Some(peer_data) = self.peers.get_mut(&who) else { return };
+		if peer_data.announce_request_limiter.is_flooding(1) {
+			log::debug!(target: LOG_TARGET, "Dropping rate-limited announce request from {who}");
+			self.network.report_peer(who, rep::ANNOUNCE_REQUEST_FLOODING);
+			if dht_enabled() {
+				self.dht.on_peer_misbehaved(who);
+			}
+			return;
+		}
+		log::debug!(target: LOG_TARGET, "Received announce request {id} from {who}");
+		peer_data.announce_request = Some(id);
+	}
+
+	/// Take the answer of `who` to the announce `id`: the statements it asks for go out before
+	/// the next announce.
+	fn on_want(&mut self, who: PeerId, id: u64, wanted: Vec<u8>) {
+		let awaited = self
+			.pending_initial_syncs
+			.get_mut(&who)
+			.and_then(|pending| pending.announce.as_mut())
+			.and_then(|announce| {
+				let awaited = announce.awaiting.take_if(|awaited| awaited.id == id)?;
+				Some((announce, awaited))
+			});
+		let Some((announce, awaited)) = awaited else {
+			// The answer to an announce of a replaced sync, or to one sent twice after a send
+			// timeout.
+			log::debug!(target: LOG_TARGET, "Ignoring the answer of {who} to announce {id}, not awaited");
+			return;
+		};
+		if wanted.len() != awaited.hashes.len().div_ceil(8) {
+			log::debug!(
+				target: LOG_TARGET,
+				"{who} answered announce {id} of {} hashes with {} bytes",
+				awaited.hashes.len(),
+				wanted.len(),
+			);
+			self.network.report_peer(who, rep::BAD_ANNOUNCE_ANSWER);
+			if dht_enabled() {
+				self.dht.on_peer_misbehaved(who);
+			}
+			self.end_initial_sync(who, sync_outcome::ABANDONED);
+			return;
+		}
+		let requested = awaited
+			.hashes
+			.into_iter()
+			.enumerate()
+			.filter(|(position, _)| is_wanted(&wanted, *position))
+			.map(|(_, hash)| hash);
+		announce.wanted.extend(requested);
+		// A failed send that still reached the peer has already queued it for the resend.
+		if !self.initial_sync_peer_queue.contains(&who) {
+			self.initial_sync_peer_queue.push_back(who);
+		}
+	}
+
+	fn end_initial_sync(&mut self, peer: PeerId, outcome: &str) {
+		if let Some(pending) = self.pending_initial_syncs.remove(&peer) {
+			self.record_initial_sync_completion(outcome, pending.started_at);
+		}
+		self.initial_sync_peer_queue.retain(|queued| *queued != peer);
+	}
+
+	/// Disconnect every peer that left an announce unanswered for [`ANNOUNCE_ANSWER_TIMEOUT`].
+	fn disconnect_unanswered_announces(&mut self) {
+		let unanswered: Vec<PeerId> = self
+			.pending_initial_syncs
+			.iter()
+			.filter(|(_, pending)| {
+				pending
+					.announce
+					.as_ref()
+					.and_then(|announce| announce.awaiting.as_ref())
+					.and_then(|awaited| awaited.sent_at)
+					.is_some_and(|sent_at| sent_at.elapsed() >= ANNOUNCE_ANSWER_TIMEOUT)
+			})
+			.map(|(peer, _)| *peer)
+			.collect();
+		for peer in unanswered {
+			self.end_initial_sync(peer, sync_outcome::UNANSWERED);
+			self.disconnect_stalled_peer(peer, StallCause::UnansweredAnnounce);
 		}
 	}
 
@@ -2641,6 +2842,7 @@ where
 		let cause = match cause {
 			StallCause::FailedSends => "failed consecutive statement sends",
 			StallCause::OutboxOverflow => "overflowed its outbox",
+			StallCause::UnansweredAnnounce => "left an announce unanswered",
 		};
 		log::warn!(
 			target: LOG_TARGET,
@@ -2721,6 +2923,7 @@ where
 				&who,
 				peer_data,
 				!dht_enabled(),
+				false,
 				outbox,
 				max_size,
 			) {
@@ -2840,7 +3043,7 @@ where
 				let in_flight = self.propagation_in_flight_bytes.saturating_sub(bytes_sent);
 				self.set_propagation_in_flight_bytes(in_flight);
 			},
-			SendKind::InitialSync { .. } => {
+			SendKind::InitialSync { .. } | SendKind::Announce { .. } | SendKind::Wanted { .. } => {
 				debug_assert!(
 					self.initial_sync_in_flight_bytes >= bytes_sent,
 					"initial-sync in-flight byte counter underflow"
@@ -2850,33 +3053,39 @@ where
 			},
 		}
 
+		let payload = match kind {
+			SendKind::Announce { id, .. } => format!("announce {id}"),
+			_ => format!("{statement_count} statements"),
+		};
 		let failure = match result {
 			SendOutcome::Sent => {
-				log::trace!(target: LOG_TARGET, "Sent {} statements to {}", statement_count, peer);
+				log::trace!(target: LOG_TARGET, "Sent {payload} to {peer}");
 				self.metrics.as_ref().map(|metrics| {
 					metrics
 						.propagated_statements
 						.with_label_values(&[route])
 						.inc_by(statement_count as u64);
 					metrics.bytes_sent_total.with_label_values(&[route]).inc_by(bytes_sent);
-					metrics
-						.propagated_statements_chunks
-						.with_label_values(&[kind_label])
-						.observe(statement_count as f64);
+					if !matches!(kind, SendKind::Announce { .. }) {
+						metrics
+							.propagated_statements_chunks
+							.with_label_values(&[kind_label])
+							.observe(statement_count as f64);
+					}
 				});
 				None
 			},
 			SendOutcome::NetworkError(error) => {
 				log::debug!(
 					target: LOG_TARGET,
-					"Failed to send {statement_count} statements ({bytes_sent} bytes) to {peer}: {error}",
+					"Failed to send {payload} ({bytes_sent} bytes) to {peer}: {error}",
 				);
 				Some(send_failure::NETWORK)
 			},
 			SendOutcome::TimedOut => {
 				log::warn!(
 					target: LOG_TARGET,
-					"Send of {statement_count} statements ({bytes_sent} bytes) to {peer} timed out after {SEND_TIMEOUT:?}",
+					"Send of {payload} ({bytes_sent} bytes) to {peer} timed out after {SEND_TIMEOUT:?}",
 				);
 				Some(send_failure::TIMEOUT)
 			},
@@ -2885,7 +3094,9 @@ where
 		if let Some(reason) = failure {
 			match kind {
 				SendKind::Propagation => self.record_abandoned_send(reason, statement_count),
-				SendKind::InitialSync { .. } => self.record_send_failure(reason),
+				SendKind::InitialSync { .. } |
+				SendKind::Announce { .. } |
+				SendKind::Wanted { .. } => self.record_send_failure(reason),
 			}
 		}
 
@@ -2907,22 +3118,57 @@ where
 			}
 		}
 
-		let SendKind::InitialSync { sync_id, next_cursor } = kind else { return slot_freed };
+		let sync_id = match kind {
+			SendKind::Propagation => return slot_freed,
+			SendKind::InitialSync { sync_id, .. } |
+			SendKind::Announce { sync_id, .. } |
+			SendKind::Wanted { sync_id, .. } => sync_id,
+		};
 
 		// A peer that reconnects inside the send timeout loses its sync on disconnect and gets a
 		// fresh one under the same `PeerId`; a stale result would advance or abort the wrong sync.
-		if self.pending_initial_syncs.get(&peer).map(|pending| pending.sync_id) != Some(sync_id) {
+		let Some(pending) = self
+			.pending_initial_syncs
+			.get_mut(&peer)
+			.filter(|pending| pending.sync_id == sync_id)
+		else {
 			return slot_freed;
-		}
+		};
 
 		if failure.is_some() {
-			// The cursor still points at the unconfirmed chunk, so a later burst resends it.
-			self.initial_sync_peer_queue.push_back(peer);
+			// The cursor still points at the unconfirmed chunk, so a later burst resends it. A sync
+			// that announces holds its awaited announce and wanted hashes the same way. An answer
+			// that outran this result has already put the peer back in the queue.
+			if !self.initial_sync_peer_queue.contains(&peer) {
+				self.initial_sync_peer_queue.push_back(peer);
+			}
 			return slot_freed;
 		}
 
-		if let Some(pending) = self.pending_initial_syncs.get_mut(&peer) {
-			pending.cursor = next_cursor;
+		match kind {
+			SendKind::InitialSync { next_cursor, .. } => pending.cursor = next_cursor,
+			SendKind::Wanted { count, .. } => {
+				if let Some(announce) = pending.announce.as_mut() {
+					let sent = count.min(announce.wanted.len());
+					announce.wanted.drain(..sent);
+				}
+			},
+			SendKind::Announce { last: true, .. } => {
+				self.end_initial_sync(peer, sync_outcome::COMPLETED);
+				return slot_freed;
+			},
+			SendKind::Announce { id, .. } => {
+				let awaited = pending
+					.announce
+					.as_mut()
+					.and_then(|announce| announce.awaiting.as_mut())
+					.filter(|awaited| awaited.id == id);
+				if let Some(awaited) = awaited {
+					awaited.sent_at = Some(Instant::now());
+				}
+				return slot_freed;
+			},
+			SendKind::Propagation => {},
 		}
 		self.metrics.as_ref().map(|metrics| {
 			metrics
@@ -3002,6 +3248,17 @@ where
 		peer: PeerId,
 		already_served: Option<AffinityFilter>,
 	) -> bool {
+		self.schedule_sync(peer, already_served, None)
+	}
+
+	/// With `request_id` the sync answers that request of the peer: it announces short hashes ahead
+	/// of the bodies and runs even over an empty store, because the peer awaits the final announce.
+	fn schedule_sync(
+		&mut self,
+		peer: PeerId,
+		already_served: Option<AffinityFilter>,
+		request_id: Option<u64>,
+	) -> bool {
 		// A peer absent from the map has no entry to mirror the sync's watermark into.
 		if !self.peers.contains_key(&peer) {
 			return true;
@@ -3024,7 +3281,7 @@ where
 			self.record_initial_sync_completion(sync_outcome::ABANDONED, pending.started_at);
 			self.initial_sync_peer_queue.retain(|p| *p != peer);
 		}
-		if watermark > 0 {
+		if watermark > 0 || request_id.is_some() {
 			// A sync after a filter change skips what the previous filter matched, so the outbox
 			// and the propagation watermark of the previous sync still have to deliver it.
 			if already_served.is_none() {
@@ -3045,6 +3302,7 @@ where
 					started_at: Instant::now(),
 					sync_id,
 					already_served,
+					announce: request_id.map(AnnounceSync::new),
 				},
 			);
 			self.initial_sync_peer_queue.push_back(peer);
@@ -3088,6 +3346,10 @@ where
 	/// `schedule_initial_sync_for_peer` call. This method applies the pending affinity
 	/// and schedules the sync once the peer's current sync (if any) has completed.
 	fn process_pending_affinities(&mut self) {
+		if dht_enabled() {
+			self.disconnect_unanswered_announces();
+			self.serve_announce_requests();
+		}
 		let ready_peers: Vec<PeerId> = self
 			.peers
 			.iter()
@@ -3108,6 +3370,11 @@ where
 			let full_replay = std::mem::take(&mut peer_data.full_replay_requested);
 			let already_served =
 				previous.clone().filter(|previous| !full_replay && *previous != filter);
+			// A peer that syncs by announce gets the full set on its request. Here it gets only the
+			// statements that a changed filter adds.
+			if dht_enabled() && peer_data.syncs_by_announce() && already_served.is_none() {
+				continue;
+			}
 			if !self.schedule_initial_sync_for_peer(peer_id, already_served) {
 				// A filter counts as served only once its sync is scheduled, so it waits for the
 				// next pass.
@@ -3115,6 +3382,38 @@ where
 					peer_data.full_replay_requested = full_replay;
 					peer_data.topic_affinity = previous;
 					peer_data.pending_topic_affinity = Some(filter);
+				}
+			}
+		}
+	}
+
+	/// Start the initial sync that a peer asked for. The sync replaces a running one.
+	fn serve_announce_requests(&mut self) {
+		let requests: Vec<(PeerId, u64)> = self
+			.peers
+			.iter()
+			.filter(|(_, peer_data)| {
+				peer_data.topic_affinity.is_some() || peer_data.pending_topic_affinity.is_some()
+			})
+			.filter_map(|(peer, peer_data)| Some((*peer, peer_data.announce_request?)))
+			.collect();
+		for (peer, request_id) in requests {
+			let Some(peer_data) = self.peers.get_mut(&peer) else { continue };
+			// The sync serves the latest filter and sends everything, so a replay request is met.
+			let pending_filter = peer_data.pending_topic_affinity.clone();
+			let previous_filter = peer_data.topic_affinity.clone();
+			let full_replay = std::mem::take(&mut peer_data.full_replay_requested);
+			if let Some(filter) = peer_data.pending_topic_affinity.take() {
+				peer_data.topic_affinity = Some(filter);
+			}
+			peer_data.announce_request = None;
+			if !self.schedule_sync(peer, None, Some(request_id)) {
+				// The request waits for the next pass, with the peer as it was.
+				if let Some(peer_data) = self.peers.get_mut(&peer) {
+					peer_data.announce_request = Some(request_id);
+					peer_data.full_replay_requested = full_replay;
+					peer_data.topic_affinity = previous_filter;
+					peer_data.pending_topic_affinity = pending_filter;
 				}
 			}
 		}
@@ -3238,6 +3537,11 @@ where
 			metrics.initial_sync_bursts_total.with_label_values(&[route]).inc();
 		});
 
+		if entry.get().announce.is_some() {
+			self.process_announce_sync_burst(peer_id, sync_id, route);
+			return;
+		}
+
 		if entry.get().cursor >= entry.get().watermark {
 			let started_at = entry.get().started_at;
 			entry.remove();
@@ -3338,6 +3642,228 @@ where
 				bytes_sent: bytes_to_send,
 				result,
 				kind: SendKind::InitialSync { sync_id, next_cursor },
+				route,
+				chunk_id,
+			}
+		}));
+	}
+
+	/// One step of a sync that announces. The final announce goes out once the walk has ended and
+	/// every collected hash is announced and answered.
+	fn process_announce_sync_burst(&mut self, peer_id: PeerId, sync_id: u64, route: &'static str) {
+		let Some(pending) = self.pending_initial_syncs.get_mut(&peer_id) else { return };
+		let Some(announce) = pending.announce.as_mut() else { return };
+		if let Some(awaited) = &announce.awaiting {
+			// The answer or the timeout continues the sync. Only an announce whose send failed
+			// goes out again.
+			if awaited.sent_at.is_none() {
+				self.send_announce(peer_id, sync_id, route);
+			}
+			return;
+		}
+		if !announce.wanted.is_empty() {
+			self.send_wanted_chunk(peer_id, sync_id, route);
+			return;
+		}
+		let Some(peer_data) = self.peers.get(&peer_id) else {
+			log::error!(target: LOG_TARGET, "Peer {peer_id} has pending initial sync but is not in peers map");
+			self.end_initial_sync(peer_id, sync_outcome::ABANDONED);
+			return;
+		};
+
+		if let Some(from) = announce
+			.next_row
+			.as_ref()
+			.filter(|_| announce.collected.len() < MAX_ANNOUNCED_HASHES)
+		{
+			let filter = peer_data.topic_affinity.as_ref();
+			let dht = &self.dht;
+			let mut is_due = |topic: &Topic| {
+				filter.is_none_or(|filter| filter.contains(&topic.0)) ||
+					dht.is_routing_target(*topic, &peer_id)
+			};
+			let batch =
+				match self.statement_store.hashes_by_topic(from, MAX_ANNOUNCED_HASHES, &mut is_due)
+				{
+					Ok(batch) => batch,
+					Err(e) => {
+						log::warn!(
+							target: LOG_TARGET,
+							"Failed to walk the topic index for initial sync of {peer_id}, will retry: {e:?}",
+						);
+						self.initial_sync_peer_queue.push_back(peer_id);
+						return;
+					},
+				};
+			// A later batch may repeat a statement under another due topic, and the peer has no use
+			// for a statement it supplied.
+			let mut seen: HashSet<Hash> = announce.collected.iter().copied().collect();
+			let fresh = batch.hashes.into_iter().filter(|hash| {
+				!has_received_from(
+					&self.recently_received_statements,
+					&self.pending_statements_peers,
+					hash,
+					&peer_id,
+				) && seen.insert(*hash)
+			});
+			announce.collected.extend(fresh);
+			announce.next_row = batch.next;
+		}
+
+		// A sparse walk fills an announce over several bursts, so the peer answers fewer announces.
+		if announce.next_row.is_some() && announce.collected.len() < MAX_ANNOUNCED_HASHES {
+			self.initial_sync_peer_queue.push_back(peer_id);
+			return;
+		}
+		// Sync ids are unique on this node, so no two of its announces share an id.
+		let id = (sync_id << 32) | announce.announces;
+		if announce.collected.is_empty() {
+			let encoded = StatementMessage::Announce {
+				id,
+				request_id: announce.request_id,
+				hashes: AnnouncedHashes::truncate_from(Vec::new()),
+			}
+			.encode();
+			let kind = SendKind::Announce { sync_id, id, last: true };
+			self.send_sync_notification(peer_id, encoded, 0, kind, route);
+			return;
+		}
+		let count = announce.collected.len().min(MAX_ANNOUNCED_HASHES);
+		// The hashes stay collected, so a later burst announces them once the quota has room.
+		if peer_data.announce_budget.is_flooding(count) {
+			self.initial_sync_peer_queue.push_back(peer_id);
+			return;
+		}
+		let hashes: Vec<Hash> = announce.collected.drain(..count).collect();
+		announce.announces += 1;
+		announce.awaiting = Some(AwaitedAnnounce { id, hashes, sent_at: None });
+		self.send_announce(peer_id, sync_id, route);
+	}
+
+	/// Send the announce that the sync of `peer_id` awaits the answer to.
+	fn send_announce(&mut self, peer_id: PeerId, sync_id: u64, route: &'static str) {
+		let Some(announce) = self
+			.pending_initial_syncs
+			.get(&peer_id)
+			.and_then(|pending| pending.announce.as_ref())
+		else {
+			return;
+		};
+		let Some(awaited) = announce.awaiting.as_ref() else { return };
+		let id = awaited.id;
+		let hashes: Vec<ShortHash> = awaited.hashes.iter().map(short_hash).collect();
+		let encoded = StatementMessage::Announce {
+			id,
+			request_id: announce.request_id,
+			hashes: AnnouncedHashes::truncate_from(hashes),
+		}
+		.encode();
+		let kind = SendKind::Announce { sync_id, id, last: false };
+		self.send_sync_notification(peer_id, encoded, 0, kind, route);
+	}
+
+	/// Send the next chunk of the statements that `peer_id` asked for.
+	fn send_wanted_chunk(&mut self, peer_id: PeerId, sync_id: u64, route: &'static str) {
+		let Some(peer_data) = self.peers.get(&peer_id) else {
+			log::error!(target: LOG_TARGET, "Peer {peer_id} has pending initial sync but is not in peers map");
+			self.end_initial_sync(peer_id, sync_outcome::ABANDONED);
+			return;
+		};
+		let Some(announce) = self
+			.pending_initial_syncs
+			.get_mut(&peer_id)
+			.and_then(|pending| pending.announce.as_mut())
+		else {
+			return;
+		};
+		let max_size = max_statement_payload_size(peer_data.protocol_version.envelope_overhead());
+		let chunk = match fetch_statement_chunk(
+			&*self.statement_store,
+			&self.recently_received_statements,
+			&self.pending_statements_peers,
+			&peer_id,
+			peer_data,
+			false,
+			true,
+			announce.wanted.make_contiguous(),
+			max_size,
+		) {
+			Ok(chunk) => chunk,
+			Err(e) => {
+				// The wanted hashes are retained, so a later burst fetches them again.
+				log::warn!(
+					target: LOG_TARGET,
+					"Failed to fetch statements for initial sync of {peer_id}, will retry: {e:?}",
+				);
+				self.initial_sync_peer_queue.push_back(peer_id);
+				return;
+			},
+		};
+		let FetchedChunk { statements, processed, missing, encoded_size } = chunk;
+
+		// A failed send must resend the same statements, so the wanted hashes are dropped only
+		// when a send is confirmed. Chunks that queue no send drop them here.
+		let oversized = encoded_size > max_size;
+		let queues_no_send = oversized || statements.is_empty();
+		if queues_no_send {
+			announce.wanted.drain(..processed);
+		}
+		if missing > 0 {
+			self.record_abandoned_send(send_failure::MISSING_FROM_STORE, missing);
+		}
+		if queues_no_send {
+			if oversized {
+				log::warn!(target: LOG_TARGET, "Statement too large, skipping");
+				self.metrics.as_ref().map(|metrics| {
+					metrics.skipped_oversized_statements.inc();
+				});
+			}
+			self.initial_sync_peer_queue.push_back(peer_id);
+			return;
+		}
+
+		let send_stmts: Vec<_> = statements.iter().map(|(_, stmt)| stmt).collect();
+		let encoded = StatementMessage::encode_statement_refs(&send_stmts);
+		let kind = SendKind::Wanted { sync_id, count: processed };
+		self.send_sync_notification(peer_id, encoded, statements.len(), kind, route);
+	}
+
+	/// Queue a notification of an announcing sync in the send slot of `peer_id`.
+	fn send_sync_notification(
+		&mut self,
+		peer_id: PeerId,
+		encoded: Vec<u8>,
+		statement_count: usize,
+		kind: SendKind,
+		route: &'static str,
+	) {
+		let Some(message_sink) = self.notification_service.message_sink(&peer_id) else {
+			// A missing sink usually means the peer is disconnecting, which removes the sync. Until
+			// then a later burst retries.
+			log::debug!(
+				target: LOG_TARGET,
+				"Failed to get message sink for peer {peer_id}, its initial sync will retry",
+			);
+			self.record_send_failure(send_failure::NO_SINK);
+			self.initial_sync_peer_queue.push_back(peer_id);
+			return;
+		};
+		let sent_latency =
+			self.metrics.as_ref().map(|metrics| metrics.sent_latency_seconds.clone());
+		let bytes_sent = encoded.len() as u64;
+		let in_flight = self.initial_sync_in_flight_bytes.saturating_add(bytes_sent);
+		self.set_initial_sync_in_flight_bytes(in_flight);
+		let chunk_id = self.occupy_send_slot(peer_id);
+		self.pending_sends.push(Box::pin(async move {
+			let sent_latency_timer = sent_latency.map(|metric| metric.start_timer());
+			let result = send_with_timeout(message_sink.send_async_notification(encoded)).await;
+			drop(sent_latency_timer);
+			PendingSendResult {
+				peer: peer_id,
+				statement_count,
+				bytes_sent,
+				result,
+				kind,
 				route,
 				chunk_id,
 			}
@@ -4056,6 +4582,9 @@ mod tests {
 					full_replay_requested: false,
 					sync_watermark: 0,
 					failed_sends: 0,
+					announce_request: None,
+					announce_request_limiter: PeerRateLimiter::for_announce_requests(),
+					announce_budget: PeerRateLimiter::for_sent_announces(),
 				},
 			);
 		}
@@ -5016,6 +5545,7 @@ mod tests {
 				started_at: Instant::now(),
 				sync_id: 0,
 				already_served: None,
+				announce: None,
 			},
 		);
 		handler.resolve_dead_ends();
@@ -8007,6 +8537,9 @@ mod tests {
 				full_replay_requested: false,
 				sync_watermark: 0,
 				failed_sends: 0,
+				announce_request: None,
+				announce_request_limiter: PeerRateLimiter::for_announce_requests(),
+				announce_budget: PeerRateLimiter::for_sent_announces(),
 			}
 		};
 
@@ -8290,6 +8823,9 @@ mod tests {
 				full_replay_requested: false,
 				sync_watermark: 0,
 				failed_sends: 0,
+				announce_request: None,
+				announce_request_limiter: PeerRateLimiter::for_announce_requests(),
+				announce_budget: PeerRateLimiter::for_sent_announces(),
 			},
 		);
 
@@ -8929,6 +9465,9 @@ mod tests {
 				full_replay_requested: false,
 				sync_watermark: 0,
 				failed_sends: 0,
+				announce_request: None,
+				announce_request_limiter: PeerRateLimiter::for_announce_requests(),
+				announce_budget: PeerRateLimiter::for_sent_announces(),
 			},
 		);
 
@@ -9050,6 +9589,9 @@ mod tests {
 			full_replay_requested: false,
 			sync_watermark: 0,
 			failed_sends: 0,
+			announce_request: None,
+			announce_request_limiter: PeerRateLimiter::for_announce_requests(),
+			announce_budget: PeerRateLimiter::for_sent_announces(),
 		};
 
 		let make_handler =
@@ -9163,6 +9705,9 @@ mod tests {
 			full_replay_requested: false,
 			sync_watermark: 0,
 			failed_sends: 0,
+			announce_request: None,
+			announce_request_limiter: PeerRateLimiter::for_announce_requests(),
+			announce_budget: PeerRateLimiter::for_sent_announces(),
 		};
 		let who = PeerId::random();
 		let received = HashMap::new();
@@ -9176,6 +9721,7 @@ mod tests {
 			&who,
 			&peer,
 			true,
+			false,
 			&[gone_hash, stale_hash, live_hash],
 			max_size,
 		)
@@ -9229,6 +9775,9 @@ mod tests {
 			full_replay_requested: false,
 			sync_watermark: 0,
 			failed_sends: 0,
+			announce_request: None,
+			announce_request_limiter: PeerRateLimiter::for_announce_requests(),
+			announce_budget: PeerRateLimiter::for_sent_announces(),
 		};
 		let who = PeerId::random();
 		let received = HashMap::new();
@@ -9299,6 +9848,9 @@ mod tests {
 			full_replay_requested: false,
 			sync_watermark: 0,
 			failed_sends: 0,
+			announce_request: None,
+			announce_request_limiter: PeerRateLimiter::for_announce_requests(),
+			announce_budget: PeerRateLimiter::for_sent_announces(),
 		};
 		let previous = filter_over(&[topic(7)]);
 		let is_dht_target = |stmt: &Statement| stmt.topics().contains(&topic(5));
@@ -9373,6 +9925,7 @@ mod tests {
 				&who,
 				&peer,
 				filter_by_affinity,
+				false,
 				&[hash],
 				max_size,
 			)
@@ -9415,5 +9968,387 @@ mod tests {
 		let peer_data = handler.peers.get(&peer).expect("the substream is open");
 		assert!(peer_data.pending_topic_affinity.is_none());
 		assert!(handler.dropped_statements_during_sync);
+	}
+
+	type TestHandler = StatementHandler<TestNetwork, TestSync>;
+
+	/// Turn `peer` into a full staging peer that advertised `filter`.
+	fn make_announce_peer(handler: &mut TestHandler, peer: PeerId, filter: Option<AffinityFilter>) {
+		let peer_data = handler.peers.get_mut(&peer).unwrap();
+		peer_data.protocol_version = PeerProtocolVersion::VStaging;
+		peer_data.topic_affinity = filter;
+	}
+
+	/// Store a live statement on `topic` and return its hash.
+	fn store_statement_on(store: &TestStatementStore, topic: Topic, data: &[u8]) -> Hash {
+		let mut statement = new_live_statement();
+		statement.set_plain_data(data.to_vec());
+		statement.set_topic(0, topic);
+		let hash = statement.hash();
+		store.insert(statement);
+		hash
+	}
+
+	/// Take the request `id` of `peer` and start the initial sync it asks for.
+	fn request_announces(handler: &mut TestHandler, peer: PeerId, id: u64) {
+		handler.on_announce_request(peer, id);
+		handler.serve_announce_requests();
+	}
+
+	async fn run_sync_burst(handler: &mut TestHandler) {
+		handler.process_initial_sync_burst();
+		handler.flush_pending_sends().await;
+	}
+
+	/// The announces sent so far: id, request id and hashes of each.
+	fn sent_announces(notifications: &TestNotificationService) -> Vec<(u64, u64, Vec<ShortHash>)> {
+		notifications
+			.get_sent_notifications()
+			.iter()
+			.filter_map(|(_, bytes)| match StatementMessage::decode(&mut &bytes[..]).unwrap() {
+				StatementMessage::Announce { id, request_id, hashes } => {
+					Some((id, request_id, hashes.into_inner()))
+				},
+				_ => None,
+			})
+			.collect()
+	}
+
+	/// The hashes of the statement bodies sent so far.
+	fn sent_bodies(notifications: &TestNotificationService) -> Vec<Hash> {
+		notifications
+			.get_sent_notifications()
+			.iter()
+			.filter_map(|(_, bytes)| match StatementMessage::decode(&mut &bytes[..]).unwrap() {
+				StatementMessage::Statements(statements) => Some(statements.into_inner()),
+				_ => None,
+			})
+			.flatten()
+			.map(|statement| statement.hash())
+			.collect()
+	}
+
+	/// The answer that asks for the announced hashes at `positions`.
+	fn want_bitmap(announced: usize, positions: &[usize]) -> Vec<u8> {
+		let mut bitmap = vec![0u8; announced.div_ceil(8)];
+		for position in positions {
+			bitmap[position / 8] |= 1 << (position % 8);
+		}
+		bitmap
+	}
+
+	#[tokio::test]
+	async fn an_announce_sync_sends_only_the_wanted_bodies() {
+		let (mut handler, store, _network, notifications, _, peer_ids) = build_handler(1);
+		let peer = peer_ids[0];
+		make_announce_peer(&mut handler, peer, Some(filter_over(&[topic(7)])));
+		let due: Vec<Hash> = [b"a", b"b", b"c"]
+			.iter()
+			.map(|data| store_statement_on(&store, topic(7), &data[..]))
+			.collect();
+		store_statement_on(&store, topic(9), b"outside the filter");
+
+		request_announces(&mut handler, peer, 5);
+		run_sync_burst(&mut handler).await;
+
+		let announces = sent_announces(&notifications);
+		assert_eq!(announces.len(), 1);
+		let (announce_id, request_id, announced) = announces[0].clone();
+		assert_eq!(request_id, 5);
+		let mut expected: Vec<ShortHash> = due.iter().map(short_hash).collect();
+		expected.sort_unstable();
+		assert_eq!(announced, expected, "the walk returns the due hashes in index order");
+
+		run_sync_burst(&mut handler).await;
+		assert!(sent_bodies(&notifications).is_empty(), "no body goes out before the answer");
+		assert_eq!(sent_announces(&notifications).len(), 1);
+
+		let wanted = due.iter().find(|hash| short_hash(hash) == announced[1]).unwrap();
+		// The lowest bit of a byte stands for the first announced hash.
+		handler.on_want(peer, announce_id, vec![0b0000_0010]);
+		run_sync_burst(&mut handler).await;
+		assert_eq!(sent_bodies(&notifications), vec![*wanted]);
+
+		run_sync_burst(&mut handler).await;
+		let announces = sent_announces(&notifications);
+		assert_eq!(announces.len(), 2);
+		assert_eq!((announces[1].1, announces[1].2.len()), (5, 0), "the final announce");
+		assert!(handler.pending_initial_syncs.is_empty());
+	}
+
+	#[tokio::test]
+	async fn an_announce_sync_with_nothing_due_sends_the_final_announce() {
+		let (mut handler, _store, _network, notifications, _, peer_ids) = build_handler(1);
+		let peer = peer_ids[0];
+		make_announce_peer(&mut handler, peer, Some(filter_over(&[topic(7)])));
+
+		request_announces(&mut handler, peer, 1);
+		run_sync_burst(&mut handler).await;
+
+		let announces = sent_announces(&notifications);
+		assert_eq!(announces.len(), 1);
+		assert_eq!((announces[0].1, announces[0].2.len()), (1, 0));
+		assert!(handler.pending_initial_syncs.is_empty());
+	}
+
+	#[tokio::test]
+	async fn an_announce_request_waits_for_the_filter() {
+		let (mut handler, store, _network, _notifications, _, peer_ids) = build_handler(1);
+		let peer = peer_ids[0];
+		make_announce_peer(&mut handler, peer, None);
+		store_statement_on(&store, topic(7), b"a");
+
+		request_announces(&mut handler, peer, 1);
+		assert!(handler.pending_initial_syncs.is_empty());
+
+		let filter = filter_over(&[topic(7)]);
+		handler.peers.get_mut(&peer).unwrap().pending_topic_affinity = Some(filter.clone());
+		handler.serve_announce_requests();
+
+		let peer_data = handler.peers.get(&peer).unwrap();
+		assert_eq!(peer_data.topic_affinity, Some(filter));
+		assert_eq!(peer_data.announce_request, None);
+		assert!(handler.pending_initial_syncs.get(&peer).unwrap().announce.is_some());
+	}
+
+	#[tokio::test]
+	async fn a_second_request_replaces_the_running_announce_sync() {
+		let (mut handler, store, network, notifications, _, peer_ids) = build_handler(1);
+		let peer = peer_ids[0];
+		make_announce_peer(&mut handler, peer, Some(filter_over(&[topic(7)])));
+		let hash = store_statement_on(&store, topic(7), b"a");
+
+		request_announces(&mut handler, peer, 1);
+		run_sync_burst(&mut handler).await;
+		let old_announce_id = sent_announces(&notifications)[0].0;
+
+		request_announces(&mut handler, peer, 2);
+		run_sync_burst(&mut handler).await;
+		let announces = sent_announces(&notifications);
+		assert_eq!(announces.len(), 2);
+		let (announce_id, request_id, _) = announces[1].clone();
+		assert_eq!(request_id, 2);
+		assert_ne!(announce_id, old_announce_id);
+
+		handler.on_want(peer, old_announce_id, want_bitmap(1, &[0]));
+		run_sync_burst(&mut handler).await;
+		assert!(sent_bodies(&notifications).is_empty(), "the old answer is ignored");
+		assert!(network.get_reports().is_empty());
+
+		handler.on_want(peer, announce_id, want_bitmap(1, &[0]));
+		run_sync_burst(&mut handler).await;
+		assert_eq!(sent_bodies(&notifications), vec![hash]);
+	}
+
+	#[tokio::test]
+	async fn an_answer_of_the_wrong_length_costs_reputation() {
+		let (mut handler, store, network, notifications, _, peer_ids) = build_handler(1);
+		let peer = peer_ids[0];
+		make_announce_peer(&mut handler, peer, Some(filter_over(&[topic(7)])));
+		store_statement_on(&store, topic(7), b"a");
+		request_announces(&mut handler, peer, 1);
+		run_sync_burst(&mut handler).await;
+		let announce_id = sent_announces(&notifications)[0].0;
+
+		handler.on_want(peer, announce_id, vec![1, 0]);
+
+		assert_eq!(network.get_reports(), vec![(peer, rep::BAD_ANNOUNCE_ANSWER)]);
+		assert!(handler.pending_initial_syncs.is_empty());
+	}
+
+	#[tokio::test]
+	async fn too_many_announce_requests_cost_reputation() {
+		let (mut handler, _store, network, _notifications, _, peer_ids) = build_handler(1);
+		let peer = peer_ids[0];
+		make_announce_peer(&mut handler, peer, None);
+
+		let allowed = config::ANNOUNCE_REQUESTS_PER_MINUTE.get() as u64;
+		for id in 0..allowed {
+			handler.on_announce_request(peer, id);
+		}
+		assert!(network.get_reports().is_empty());
+
+		handler.on_announce_request(peer, allowed);
+
+		assert_eq!(network.get_reports(), vec![(peer, rep::ANNOUNCE_REQUEST_FLOODING)]);
+		let peer_data = handler.peers.get(&peer).unwrap();
+		assert_eq!(
+			peer_data.announce_request,
+			Some(allowed - 1),
+			"the flooding request is dropped"
+		);
+	}
+
+	#[tokio::test]
+	async fn an_unanswered_announce_disconnects_the_peer() {
+		let (mut handler, store, network, _notifications, _, peer_ids) = build_handler(1);
+		let peer = peer_ids[0];
+		make_announce_peer(&mut handler, peer, Some(filter_over(&[topic(7)])));
+		store_statement_on(&store, topic(7), b"a");
+		request_announces(&mut handler, peer, 1);
+		run_sync_burst(&mut handler).await;
+
+		handler.disconnect_unanswered_announces();
+		assert!(network.get_disconnected_peers().is_empty(), "the peer still has time to answer");
+
+		let awaited = handler
+			.pending_initial_syncs
+			.get_mut(&peer)
+			.and_then(|pending| pending.announce.as_mut())
+			.and_then(|announce| announce.awaiting.as_mut())
+			.unwrap();
+		assert!(awaited.sent_at.is_some(), "the confirmed send starts the wait for the answer");
+		awaited.sent_at = Instant::now().checked_sub(ANNOUNCE_ANSWER_TIMEOUT);
+		assert!(awaited.sent_at.is_some());
+		handler.disconnect_unanswered_announces();
+
+		assert_eq!(network.get_disconnected_peers(), vec![peer]);
+		assert!(handler.pending_initial_syncs.is_empty());
+	}
+
+	#[tokio::test]
+	async fn a_failed_announce_goes_out_again() {
+		let (mut handler, store, _network, notifications, _, peer_ids) = build_handler(1);
+		let peer = peer_ids[0];
+		make_announce_peer(&mut handler, peer, Some(filter_over(&[topic(7)])));
+		store_statement_on(&store, topic(7), b"a");
+		request_announces(&mut handler, peer, 1);
+
+		notifications.fail_sends();
+		run_sync_burst(&mut handler).await;
+		assert!(sent_announces(&notifications).is_empty());
+
+		notifications.allow_sends();
+		run_sync_burst(&mut handler).await;
+		run_sync_burst(&mut handler).await;
+
+		let announces = sent_announces(&notifications);
+		assert_eq!(announces.len(), 1, "the announce goes out once the send works, and only once");
+		assert_eq!(announces[0].2.len(), 1);
+	}
+
+	#[tokio::test]
+	async fn wanted_bodies_stay_within_the_send_budget() {
+		let (mut handler, store, _network, notifications, _, peer_ids) = build_handler(1);
+		let peer = peer_ids[0];
+		make_announce_peer(&mut handler, peer, Some(filter_over(&[topic(7)])));
+		store_statement_on(&store, topic(7), b"a");
+		store_statement_on(&store, topic(7), b"b");
+		request_announces(&mut handler, peer, 1);
+		run_sync_burst(&mut handler).await;
+		let announce_id = sent_announces(&notifications)[0].0;
+
+		let one = NonZeroU32::new(1).unwrap();
+		let clock = FakeRelativeClock::default();
+		handler.peers.get_mut(&peer).unwrap().send_budget =
+			PeerRateLimiter::with_clock(one, one, &clock);
+		handler.on_want(peer, announce_id, want_bitmap(2, &[0, 1]));
+		run_sync_burst(&mut handler).await;
+		run_sync_burst(&mut handler).await;
+		assert_eq!(sent_bodies(&notifications).len(), 1, "the quota holds the second body back");
+		assert_eq!(sent_announces(&notifications).len(), 1, "no final announce before it");
+
+		clock.advance(std::time::Duration::from_secs(1));
+		run_sync_burst(&mut handler).await;
+		assert_eq!(sent_bodies(&notifications).len(), 2);
+	}
+
+	#[tokio::test]
+	async fn a_long_announce_sync_announces_in_parts_within_the_announce_budget() {
+		let (mut handler, store, _network, notifications, _, peer_ids) = build_handler(1);
+		let peer = peer_ids[0];
+		make_announce_peer(&mut handler, peer, Some(filter_over(&[topic(7)])));
+		let clock = FakeRelativeClock::default();
+		handler.peers.get_mut(&peer).unwrap().announce_budget = PeerRateLimiter::with_clock(
+			config::ANNOUNCED_HASHES_PER_SECOND,
+			NonZeroU32::new(MAX_ANNOUNCED_HASHES as u32).unwrap(),
+			&clock,
+		);
+		let total = MAX_ANNOUNCED_HASHES + 100;
+		let mut due: Vec<ShortHash> = (0..total as u32)
+			.map(|i| short_hash(&store_statement_on(&store, topic(7), &i.to_le_bytes())))
+			.collect();
+		due.sort_unstable();
+
+		request_announces(&mut handler, peer, 1);
+		run_sync_burst(&mut handler).await;
+		let announces = sent_announces(&notifications);
+		assert_eq!(announces.len(), 1);
+		assert_eq!(announces[0].2.len(), MAX_ANNOUNCED_HASHES);
+
+		handler.on_want(peer, announces[0].0, want_bitmap(MAX_ANNOUNCED_HASHES, &[]));
+		run_sync_burst(&mut handler).await;
+		run_sync_burst(&mut handler).await;
+		assert_eq!(
+			sent_announces(&notifications).len(),
+			1,
+			"the quota holds the next announce back"
+		);
+
+		clock.advance(std::time::Duration::from_secs(1));
+		run_sync_burst(&mut handler).await;
+		let announces = sent_announces(&notifications);
+		assert_eq!(announces.len(), 2);
+		assert_eq!(announces[1].2.len(), 100);
+		assert_ne!(announces[1].0, announces[0].0);
+		let mut announced = [announces[0].2.clone(), announces[1].2.clone()].concat();
+		announced.sort_unstable();
+		assert_eq!(announced, due, "the two announces carry every due hash once");
+
+		handler.on_want(peer, announces[1].0, want_bitmap(100, &[]));
+		run_sync_burst(&mut handler).await;
+		let announces = sent_announces(&notifications);
+		assert_eq!(announces.len(), 3);
+		assert!(announces[2].2.is_empty(), "the final announce comes last");
+		assert!(handler.pending_initial_syncs.is_empty());
+	}
+
+	#[tokio::test]
+	async fn a_walk_over_statements_not_due_takes_several_bursts() {
+		let (mut handler, store, _network, notifications, _, peer_ids) = build_handler(1);
+		let peer = peer_ids[0];
+		make_announce_peer(&mut handler, peer, Some(filter_over(&[topic(7)])));
+		for i in 0..MAX_ANNOUNCED_HASHES as u32 + 1 {
+			store_statement_on(&store, topic(1), &i.to_le_bytes());
+		}
+		let due = store_statement_on(&store, topic(7), b"a");
+
+		request_announces(&mut handler, peer, 1);
+		run_sync_burst(&mut handler).await;
+		assert!(
+			sent_announces(&notifications).is_empty(),
+			"the walk has not reached the due topic"
+		);
+		assert!(handler.pending_initial_syncs.contains_key(&peer));
+
+		run_sync_burst(&mut handler).await;
+		let announces = sent_announces(&notifications);
+		assert_eq!(announces.len(), 1);
+		assert_eq!(announces[0].2, vec![short_hash(&due)]);
+	}
+
+	#[tokio::test]
+	async fn wanted_bodies_go_out_again_after_a_failed_send() {
+		let (mut handler, store, _network, notifications, _, peer_ids) = build_handler(1);
+		let peer = peer_ids[0];
+		make_announce_peer(&mut handler, peer, Some(filter_over(&[topic(7)])));
+		store_statement_on(&store, topic(7), b"a");
+		store_statement_on(&store, topic(7), b"b");
+		request_announces(&mut handler, peer, 1);
+		run_sync_burst(&mut handler).await;
+		let announce_id = sent_announces(&notifications)[0].0;
+		handler.on_want(peer, announce_id, want_bitmap(2, &[0, 1]));
+
+		notifications.fail_sends();
+		run_sync_burst(&mut handler).await;
+		assert!(sent_bodies(&notifications).is_empty());
+
+		notifications.allow_sends();
+		run_sync_burst(&mut handler).await;
+		assert_eq!(sent_bodies(&notifications).len(), 2);
+		assert_eq!(sent_announces(&notifications).len(), 1, "no final announce before the bodies");
+
+		run_sync_burst(&mut handler).await;
+		assert_eq!(sent_announces(&notifications).len(), 2);
 	}
 }
