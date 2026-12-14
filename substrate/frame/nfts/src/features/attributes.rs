@@ -435,9 +435,15 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 				AttributeNamespace::Account(delegate.clone()),
 			)) {
 				attributes.saturating_inc();
+				ensure!(attributes <= witness.account_attributes, Error::<T, I>::BadWitness);
 				deposited = deposited.saturating_add(deposit.amount);
 			}
-			ensure!(attributes <= witness.account_attributes, Error::<T, I>::BadWitness);
+
+			Collection::<T, I>::mutate(collection, |maybe_details| {
+				if let Some(details) = maybe_details {
+					details.attributes.saturating_reduce(attributes);
+				}
+			});
 
 			if !deposited.is_zero() {
 				T::Currency::unreserve(&delegate, deposited);

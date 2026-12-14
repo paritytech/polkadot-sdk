@@ -894,23 +894,26 @@ pub mod pallet {
 							let pallet_attribute =
 								PalletAttributes::<T::CollectionId>::UsedToClaim(collection);
 
+							let attribute_key =
+								Self::construct_attribute_key(pallet_attribute.encode())?;
 							let key = (
 								&collection_id,
 								Some(owned_item),
 								AttributeNamespace::Pallet,
-								&Self::construct_attribute_key(pallet_attribute.encode())?,
+								&attribute_key,
 							);
 							let already_claimed = Attribute::<T, I>::contains_key(key.clone());
 							ensure!(!already_claimed, Error::<T, I>::AlreadyClaimed);
 
 							let attribute_value = Self::construct_attribute_value(vec![])?;
-							Attribute::<T, I>::insert(
-								key,
-								(
-									attribute_value.clone(),
-									AttributeDeposit { account: None, amount: Zero::zero() },
-								),
-							);
+							Self::do_force_set_attribute(
+								None,
+								collection_id,
+								Some(owned_item),
+								AttributeNamespace::Pallet,
+								attribute_key,
+								attribute_value.clone(),
+							)?;
 							Self::deposit_event(Event::PalletAttributeSet {
 								collection: collection_id,
 								item: Some(owned_item),
