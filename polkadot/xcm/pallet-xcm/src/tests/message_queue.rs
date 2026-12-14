@@ -86,7 +86,10 @@ fn execute_overweight_call() -> RuntimeCall {
 	})
 }
 
-/// An `XcmPallet::execute` call that `Transact`s `call` and, if given, expects that status.
+/// An `EncodedXcm::execute` call that `Transact`s `call` and, if given, expects that status.
+///
+/// The message is passed encoded, so every nesting level is decoded on its own and the nesting
+/// is not limited by `MAX_XCM_DECODE_DEPTH`.
 fn execute_transact(call: RuntimeCall, expected_status: Option<MaybeErrorCode>) -> RuntimeCall {
 	let mut message = Xcm(vec![Transact {
 		origin_kind: OriginKind::SovereignAccount,
@@ -97,8 +100,8 @@ fn execute_transact(call: RuntimeCall, expected_status: Option<MaybeErrorCode>) 
 	let max_weight =
 		<XcmConfig as xcm_executor::Config>::Weigher::weight(&mut message, Weight::MAX)
 			.expect("message can be weighed; qed");
-	RuntimeCall::XcmPallet(crate::Call::execute {
-		message: Box::new(VersionedXcm::from(message)),
+	RuntimeCall::EncodedXcm(pallet_encoded_xcm::Call::execute {
+		message: VersionedXcm::from(message).encode(),
 		max_weight,
 	})
 }
