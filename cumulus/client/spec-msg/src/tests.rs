@@ -1303,13 +1303,12 @@ fn a_pruned_state_still_serves_later_blocks_without_sends() {
 }
 
 #[test]
-fn retention_keeps_every_leaf_the_oldest_kept_block_sent() {
+fn retention_keeps_registers_from_the_oldest_kept_head() {
 	let mut archive = TestArchive::open(Arc::new(MemoryStore::default()));
 	let mut model = Model::default();
 	let (stream, other) = (ack(2000), ack(3000));
-	let (first, second) = (payloads(1, 2), payloads(2, 3));
-	// Block 1 sends two registers and is finalized: it is the first and oldest kept block, so both
-	// stay, not only the head.
+	let (first, second) = (payloads(1, 1), payloads(2, 1));
+	// Block 1 sends a register and is finalized: it is the first and oldest kept block.
 	let root1 = model.send(&[(stream, first.clone())]);
 	archive
 		.import_block(1, 0, 1, 10, vec![(stream, first.clone())], Some(root1))
@@ -1317,20 +1316,20 @@ fn retention_keeps_every_leaf_the_oldest_kept_block_sent() {
 	archive.retain(1, Some(&BTreeMap::new()), 50).unwrap();
 	assert_eq!(served(&archive, &messages(stream, 0, root1, u32::MAX)), Ok(first));
 
-	// Block 2 sends three more; block 1 passes the horizon. Block 2's registers all stay.
+	// Block 2 sends another; block 1 passes the horizon. Only block 2's register stays.
 	let root2 = model.send(&[(stream, second.clone())]);
 	archive
 		.import_block(2, 1, 2, 100, vec![(stream, second.clone())], Some(root2))
 		.unwrap();
 	archive.retain(2, Some(&BTreeMap::new()), 50).unwrap();
-	assert_eq!(served(&archive, &messages(stream, 2, root2, u32::MAX)), Ok(second.clone()));
+	assert_eq!(served(&archive, &messages(stream, 1, root2, u32::MAX)), Ok(second.clone()));
 	assert_eq!(
-		archive.serve_messages(&messages(stream, 1, root2, u32::MAX), u32::MAX),
-		Err(FetchError::OutsideHorizon { lowest: MessagePosition(2) })
+		archive.serve_messages(&messages(stream, 0, root2, u32::MAX), u32::MAX),
+		Err(FetchError::OutsideHorizon { lowest: MessagePosition(1) })
 	);
 	// Again, once block 1's boundary is gone: the floor stays.
 	archive.retain(2, Some(&BTreeMap::new()), 50).unwrap();
-	assert_eq!(served(&archive, &messages(stream, 2, root2, u32::MAX)), Ok(second.clone()));
+	assert_eq!(served(&archive, &messages(stream, 1, root2, u32::MAX)), Ok(second.clone()));
 
 	// Block 3 sends no registers; block 2 passes the horizon. The head stays, with the frontier
 	// before it.
@@ -1339,10 +1338,10 @@ fn retention_keeps_every_leaf_the_oldest_kept_block_sent() {
 		.import_block(3, 2, 3, 200, vec![(other, payloads(9, 1))], Some(root3))
 		.unwrap();
 	archive.retain(3, Some(&BTreeMap::new()), 150).unwrap();
-	assert_eq!(served(&archive, &head(stream, root3)), Ok(second[2..].to_vec()));
+	assert_eq!(served(&archive, &head(stream, root3)), Ok(second));
 	assert_eq!(
-		archive.serve_messages(&messages(stream, 3, root3, u32::MAX), u32::MAX),
-		Err(FetchError::OutsideHorizon { lowest: MessagePosition(4) })
+		archive.serve_messages(&messages(stream, 0, root3, u32::MAX), u32::MAX),
+		Err(FetchError::OutsideHorizon { lowest: MessagePosition(1) })
 	);
 }
 

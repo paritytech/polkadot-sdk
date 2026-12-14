@@ -21,8 +21,7 @@
 //! The model keeps every stream in full along the current chain and derives what the design says
 //! must stay servable:
 //! - a channel from its finalized watermark up;
-//! - any other stream from its first leaf sent in a kept block, and the head under every kept root
-//!   with the frontier before it;
+//! - any other stream from its head under the oldest kept root, with the frontier before it;
 //! - the roots of kept blocks, and the root the oldest kept block points at.
 //!
 //! After every step it serves head, range and proofs-only reads under every root it ever saw,
@@ -335,13 +334,9 @@ impl Sim {
 				}
 				self.oldest = Some(oldest);
 				let first_kept = &self.chain[oldest as usize];
-				let before_kept = &self.chain[oldest as usize - 1];
 				for (stream, count) in &self.chain[*to as usize].counts {
 					let target = if is_channel(stream) {
 						marks.get(stream).copied().unwrap_or(0).min(*count)
-					} else if first_kept.sent.contains(stream) {
-						// Every leaf the oldest kept block sent.
-						before_kept.counts.get(stream).copied().unwrap_or(0)
 					} else {
 						// The head under the oldest kept root and the frontier before it.
 						first_kept.counts.get(stream).map_or(0, |c| c.saturating_sub(1))
