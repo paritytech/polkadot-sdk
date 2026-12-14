@@ -1000,41 +1000,33 @@ where
 		for (h, b) in path.into_iter().rev() {
 			self.promote(h, b)?;
 		}
+		let canonical = |number| {
+			let hash = self.canon(number).ok_or(ArchiveError::UnknownBlock)?;
+			Ok((hash, self.boundary(&hash).ok_or(ArchiveError::UnknownBlock)?))
+		};
 		let mut oldest = self.load::<u64>(&oldest_key())?.ok_or(ArchiveError::UnknownBlock)?;
+		let (mut hash, mut boundary) = canonical(oldest)?;
 		let mut batch = Batch::default();
+		let mut removed = BTreeMap::<Hash, Vec<H>>::new();
 
 		// Drop boundaries past the horizon, oldest first.
-		let mut dropped_states = Vec::new();
-		while oldest < top {
-			let hash = self.canon(oldest).ok_or(ArchiveError::UnknownBlock)?;
-			let boundary = self.boundary(&hash).ok_or(ArchiveError::UnknownBlock)?;
-			if boundary.imported_at >= horizon_cutoff {
-				break;
-			}
-			batch.delete.push(boundary_key(&hash));
-			batch.delete.push(canon_key(oldest));
-			if let Some(at) = boundary.state_at.filter(|at| dropped_states.last() != Some(at)) {
-				dropped_states.push(at);
+		while oldest < top && boundary.imported_at < horizon_cutoff {
+			let next = canonical(oldest + 1)?;
+			batch.delete.extend([boundary_key(&hash), canon_key(oldest)]);
+			// An idle next block still needs this state and root.
+			if let Some(at) = boundary.state_at.filter(|at| next.1.state_at != Some(*at)) {
+				if let Some(root) = self.block_state(&at).ok_or(ArchiveError::UnknownBlock)?.root {
+					removed.entry(root.0).or_default().push(at);
+				}
+				batch.delete.push(state_key(&at));
 			}
 			oldest += 1;
-		}
-		// An idle block can still need the last expired block's state and root.
-		let oldest_hash = self.canon(oldest).ok_or(ArchiveError::UnknownBlock)?;
-		let oldest_boundary = self.boundary(&oldest_hash).ok_or(ArchiveError::UnknownBlock)?;
-		let mut removed = BTreeMap::<Hash, Vec<H>>::new();
-		for hash in dropped_states {
-			if Some(hash) == oldest_boundary.state_at {
-				continue;
-			}
-			if let Some(root) = self.block_state(&hash).ok_or(ArchiveError::UnknownBlock)?.root {
-				removed.entry(root.0).or_default().push(hash);
-			}
-			batch.delete.push(state_key(&hash));
+			(hash, boundary) = next;
 		}
 		batch.insert.push((oldest_key(), oldest.encode()));
 		self.remove_occurrences(&mut batch, removed)?;
 
-		if let Some(at) = oldest_boundary.state_at {
+		if let Some(at) = boundary.state_at {
 			let state = self.block_state(&at).ok_or(ArchiveError::UnknownBlock)?;
 			for (stream, state) in state.streams {
 				if let StreamId::Ack { .. } = stream {
