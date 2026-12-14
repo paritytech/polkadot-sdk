@@ -63,6 +63,18 @@ impl<'a, I: codec::Input> codec::Input for PrependBytesInput<'a, I> {
 			self.inner.read(into)
 		}
 	}
+
+	fn descend_ref(&mut self) -> Result<(), codec::Error> {
+		self.inner.descend_ref()
+	}
+
+	fn ascend_ref(&mut self) {
+		self.inner.ascend_ref()
+	}
+
+	fn on_before_alloc_mem(&mut self, size: usize) -> Result<(), codec::Error> {
+		self.inner.on_before_alloc_mem(size)
+	}
 }
 
 /// The parachain block that is created by a collator.
@@ -300,6 +312,37 @@ mod tests {
 
 	type TestExtrinsic = TestXt<MockCallU64, ()>;
 	type TestBlock = Block<TestExtrinsic>;
+
+	#[test]
+	fn decoding_v0_respects_resource_limits() {
+		use codec::{DecodeLimit, MemTrackingInput};
+
+		let v0 = ParachainBlockDataV0::<TestBlock> {
+			header: Header::new_from_number(10),
+			extrinsics: Vec::new(),
+			storage_proof: CompactProof { encoded_nodes: vec![vec![10u8; 200]] },
+		};
+		let encoded = v0.encode();
+
+		let mut input = &encoded[..];
+		assert!(ParachainBlockData::<TestBlock>::decode(&mut MemTrackingInput::new(
+			&mut input, 100
+		))
+		.is_err());
+		let mut input = &encoded[..];
+		assert!(ParachainBlockData::<TestBlock>::decode(&mut MemTrackingInput::new(
+			&mut input,
+			usize::MAX
+		))
+		.is_ok());
+
+		assert!(
+			ParachainBlockData::<TestBlock>::decode_with_depth_limit(0, &mut &encoded[..]).is_err()
+		);
+		assert!(
+			ParachainBlockData::<TestBlock>::decode_with_depth_limit(10, &mut &encoded[..]).is_ok()
+		);
+	}
 
 	#[test]
 	fn decoding_encoding_v0_works() {
