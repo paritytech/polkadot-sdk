@@ -98,8 +98,7 @@ pub trait OnSpecMsgData {
 	/// Upper bound of [`Self::on_data`] for a payload of `len` bytes.
 	fn on_data_weight(len: u32) -> Weight;
 
-	/// The longest `data` this handler accepts; `integrity_test` keeps
-	/// [`Config::MaxEncodedLeafSize`] within it, so no consumed payload is dropped for its size.
+	/// The longest payload this handler accepts.
 	fn max_len() -> u32 {
 		u32::MAX
 	}
@@ -121,6 +120,15 @@ impl OnSpecMsgData for () {
 	}
 }
 
+/// The receiver cannot advertise more than its queue or the fetch protocol accepts.
+struct MaxInboundLeafSize<T>(PhantomData<T>);
+
+impl<T: Config> Get<u32> for MaxInboundLeafSize<T> {
+	fn get() -> u32 {
+		MAX_SPECULATIVE_MESSAGE_LEN.min(T::DataHandler::max_len())
+	}
+}
+
 #[frame_support::pallet]
 pub mod pallet {
 	use super::*;
@@ -135,10 +143,6 @@ pub mod pallet {
 	pub trait Config: frame_system::Config<RuntimeEvent: From<Event<Self>>> {
 		/// This parachain's own id; consumed streams are addressed to it.
 		type SelfParaId: Get<ParaId>;
-
-		/// Maximum size in bytes of an encoded channel or register leaf.
-		#[pallet::constant]
-		type MaxEncodedLeafSize: Get<u32>;
 
 		/// Maximum unacknowledged `Data` leaves per lane. `Close` needs no credit.
 		#[pallet::constant]
@@ -391,8 +395,8 @@ pub mod pallet {
 			for (queue, _, state) in InChannels::<T>::iter() {
 				if state.is_watched() {
 					ensure!(
-						state.max_message_size <= T::MaxEncodedLeafSize::get(),
-						"spec-msg: MaxEncodedLeafSize is below the advertised inbound message size"
+						state.max_message_size <= MaxInboundLeafSize::<T>::get(),
+						"spec-msg: the inbound limit is below the advertised message size"
 					);
 					// An unhandled lane's payloads would be dropped and still acknowledged.
 					ensure!(
@@ -424,19 +428,6 @@ pub mod pallet {
 			assert!(
 				drain.all_lte(block),
 				"draining `MaxSendsPerBlock` sends ({drain:?}) must fit the block ({block:?})",
-			);
-			assert!(
-				Register::max_encoded_len() <= T::MaxEncodedLeafSize::get() as usize,
-				"`MaxEncodedLeafSize` must fit a channel register",
-			);
-			assert!(
-				T::MaxEncodedLeafSize::get() <= T::DataHandler::max_len(),
-				"`MaxEncodedLeafSize` must not exceed the data handler's `max_len`",
-			);
-			// Receivers refuse to fetch a longer leaf, which would stall its channel for good.
-			assert!(
-				T::MaxEncodedLeafSize::get() <= MAX_SPECULATIVE_MESSAGE_LEN,
-				"`MaxEncodedLeafSize` must not exceed `MAX_SPECULATIVE_MESSAGE_LEN`",
 			);
 		}
 	}
@@ -536,7 +527,7 @@ pub mod pallet {
 			T::ChannelManagementOrigin::ensure_origin(origin)?;
 			ensure!(sender != T::SelfParaId::get(), Error::<T>::ChannelToSelf);
 			ensure!(T::DataHandler::handles(domain), Error::<T>::UnsupportedLane);
-			ensure!(max_message_size <= T::MaxEncodedLeafSize::get(), Error::<T>::MessageTooBig);
+			ensure!(max_message_size <= MaxInboundLeafSize::<T>::get(), Error::<T>::MessageTooBig);
 			let channel = InChannelId { sender, domain, num };
 			let last = LastInboundLane::<T>::get((sender, domain));
 			ensure!(last.is_none_or(|n| num > n), Error::<T>::UnexpectedLaneNumber);
@@ -569,7 +560,7 @@ pub mod pallet {
 			max_message_size: u32,
 		) -> DispatchResult {
 			T::ChannelManagementOrigin::ensure_origin(origin)?;
-			ensure!(max_message_size <= T::MaxEncodedLeafSize::get(), Error::<T>::MessageTooBig);
+			ensure!(max_message_size <= MaxInboundLeafSize::<T>::get(), Error::<T>::MessageTooBig);
 			let channel = InChannelId { sender, domain, num };
 			let mut state = InChannels::<T>::get(channel.queue(), channel.num.to_be_bytes())
 				.ok_or(Error::<T>::UnknownChannel)?;
@@ -958,7 +949,7 @@ fn inherent_overhead<T: Config>() -> Weight {
 fn max_inherent_item_bytes<T: Config>(channels: u32, registers: u32) -> u64 {
 	let channel = <(
 		InChannelId,
-		BoundedVec<BoundedVec<u8, T::MaxEncodedLeafSize>, T::MaxInboundMessagesPerItem>,
+		BoundedVec<BoundedVec<u8, MaxInboundLeafSize<T>>, T::MaxInboundMessagesPerItem>,
 	)>::max_encoded_len();
 	let register = Register::max_encoded_len();
 	let read = OutChannelId::max_encoded_len() +
@@ -975,6 +966,7 @@ fn max_inherent_item_bytes<T: Config>(channels: u32, registers: u32) -> u64 {
 fn max_inherent_weight<T: Config>() -> Weight {
 	let streams = T::MaxTouchedStreams::get();
 	let per_item = T::MaxInboundMessagesPerItem::get();
+	let max_leaf = MaxInboundLeafSize::<T>::get();
 	let length = *<T as frame_system::Config>::BlockLength::get()
 		.max
 		.get(frame_support::dispatch::DispatchClass::Mandatory);
@@ -989,9 +981,8 @@ fn max_inherent_weight<T: Config>() -> Weight {
 		let tally = EnactTally {
 			channels,
 			payloads,
-			bytes: payloads.saturating_mul(T::MaxEncodedLeafSize::get()).min(length),
-			handler: T::DataHandler::on_data_weight(T::MaxEncodedLeafSize::get())
-				.saturating_mul(payloads.into()),
+			bytes: payloads.saturating_mul(max_leaf).min(length),
+			handler: T::DataHandler::on_data_weight(max_leaf).saturating_mul(payloads.into()),
 			registers,
 		};
 		let item_bytes = max_inherent_item_bytes::<T>(channels, registers).min(u64::from(length));
@@ -1181,7 +1172,7 @@ impl<T: Config> Pallet<T> {
 	}
 
 	fn append_leaf(stream: StreamId, payload: Vec<u8>) -> Result<MessagePosition, Error<T>> {
-		ensure!(payload.len() <= T::MaxEncodedLeafSize::get() as usize, Error::<T>::MessageTooBig);
+		ensure!(payload.len() <= MAX_SPECULATIVE_MESSAGE_LEN as usize, Error::<T>::MessageTooBig);
 		ensure!(!BlockStreamsRoot::<T>::exists(), Error::<T>::RootCommitted);
 		let hash = leaf_hash_with_version(LEAF_VERSION, &payload);
 		let index = OutboundMessages::<T>::decode_len(stream).unwrap_or(0) as u64;
@@ -1325,7 +1316,7 @@ impl<T: Config> Pallet<T> {
 		let leaf_len = (data_len as u64)
 			.saturating_add(1)
 			.saturating_add(Compact(len).encoded_size() as u64);
-		ensure!(leaf_len <= u64::from(T::MaxEncodedLeafSize::get()), Error::<T>::MessageTooBig);
+		ensure!(leaf_len <= u64::from(MAX_SPECULATIVE_MESSAGE_LEN), Error::<T>::MessageTooBig);
 
 		let state = OutChannels::<T>::get(channel).ok_or(Error::<T>::NotOpen)?;
 		let max_size = state.send_size_limit().ok_or(Error::<T>::NotOpen)?;
@@ -1431,11 +1422,12 @@ impl<T: Config> Pallet<T> {
 		let start_leaf_count = state.frontier.leaf_count();
 		let max_item_msgs = T::MaxInboundMessagesPerItem::get() as usize;
 
+		let max_size = state.max_message_size.min(MaxInboundLeafSize::<T>::get());
 		let mut accepted_len = 0;
 		let mut data_messages = Vec::new();
 
 		for payload in payloads.iter().take(max_item_msgs) {
-			if payload.len() > T::MaxEncodedLeafSize::get() as usize {
+			if payload.len() > MAX_SPECULATIVE_MESSAGE_LEN as usize {
 				break;
 			}
 			let Ok(msg) = ChannelMessage::decode_all(&mut &payload[..]) else {
@@ -1444,9 +1436,7 @@ impl<T: Config> Pallet<T> {
 
 			let pending_data = match msg {
 				ChannelMessage::Data(data) => {
-					if payload.len() > state.max_message_size as usize ||
-						data_messages.len() >= data_room
-					{
+					if payload.len() > max_size as usize || data_messages.len() >= data_room {
 						break;
 					}
 					Some(data)

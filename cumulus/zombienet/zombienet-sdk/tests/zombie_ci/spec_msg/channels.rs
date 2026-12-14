@@ -34,7 +34,7 @@ pub(super) async fn lane_retired(
 			.contains_key(&outbound))
 }
 
-/// Penpal's `MaxEncodedLeafSize`: the largest leaf a channel carries.
+/// Penpal accepts encoded leaves up to the protocol limit.
 pub(super) const MAX_LEAF: usize = 102_400;
 
 /// A call on the receiver's queue for `SENDER`'s domain-0 lanes.

@@ -373,7 +373,6 @@ impl cumulus_pallet_spec_messaging::Config for Runtime {
 	type SelfParaId = ParachainInfo;
 	type OtherInherentsWeight = TestInherentReserve;
 	type MigrationServiceWeight = ();
-	type MaxEncodedLeafSize = ConstU32<{ 100 * 1024 }>;
 	type MaxInFlight = ConstU32<128>;
 	type MaxSendsPerBlock = ConstU32<1024>;
 	type MaxTouchedStreams = ConstU32<14>;

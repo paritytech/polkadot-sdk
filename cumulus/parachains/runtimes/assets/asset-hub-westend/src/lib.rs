@@ -1160,7 +1160,6 @@ impl cumulus_pallet_spec_messaging::Config for Runtime {
 	type SelfParaId = ParachainInfo;
 	type OtherInherentsWeight = OtherInherentsWeight;
 	type MigrationServiceWeight = MbmServiceWeight;
-	type MaxEncodedLeafSize = ConstU32<102400>;
 	type MaxInFlight = ConstU32<128>;
 	// Bound the work from hook-driven sends, which can run without a block-room check.
 	type MaxSendsPerBlock = ConstU32<128>;
@@ -3373,12 +3372,13 @@ fn ensure_key_ss58() {
 
 #[test]
 fn spec_msg_delivery_fee_covers_a_streams_first_send() {
-	use cumulus_pallet_spec_messaging::{xcm_transport::delivery_weight, Config};
-	use frame_support::{traits::Get, weights::WeightToFee as _};
+	use cumulus_pallet_spec_messaging::xcm_transport::delivery_weight;
+	use cumulus_primitives_spec_messaging_protocol::MAX_SPECULATIVE_MESSAGE_LEN;
+	use frame_support::weights::WeightToFee as _;
 
 	sp_io::TestExternalities::default().execute_with(|| {
 		let lane = SpecMessaging::outbound_xcm_lane(2000.into());
-		for len in [0, <Runtime as Config>::MaxEncodedLeafSize::get()] {
+		for len in [0, MAX_SPECULATIVE_MESSAGE_LEN] {
 			let weight = delivery_weight::<Runtime>(lane, len);
 			let cost = WeightToFee::weight_to_fee(&weight);
 			let fee = BaseDeliveryFee::get() + Balance::from(len) * TransactionByteFee::get();

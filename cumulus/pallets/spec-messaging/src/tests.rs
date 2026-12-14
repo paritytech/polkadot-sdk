@@ -110,7 +110,8 @@ fn lowering_the_send_cap_preserves_the_committed_frontier() {
 	new_test_ext().execute_with(|| {
 		let stream = stream(0);
 		let mut messages: Vec<_> = (0u8..17).map(|i| vec![i]).collect();
-		messages[0] = vec![0; MaxEncodedLeafSize::get() as usize];
+		messages[0] = vec![0; MAX_SPECULATIVE_MESSAGE_LEN as usize];
+		messages[9] = messages[0].clone();
 		let payloads: Vec<_> = messages.iter().map(Vec::as_slice).collect();
 		for payload in &messages[..9] {
 			assert_ok!(SpecMessaging::append_to_stream(stream, payload.clone()));
@@ -123,16 +124,12 @@ fn lowering_the_send_cap_preserves_the_committed_frontier() {
 
 		let committed = SpecMessaging::outbound_frontiers();
 		MaxSendsPerBlock::set(8);
-		MaxEncodedLeafSize::set(512);
+		QueueMaxLen::set(512);
 		assert_eq!(sent_on(stream), messages[..9]);
 		assert_eq!(SpecMessaging::outbound_frontiers(), committed);
 		System::initialize(&2, &Default::default(), &Default::default());
 		SpecMessaging::on_runtime_upgrade();
 		SpecMessaging::on_initialize(2);
-		assert_err!(
-			SpecMessaging::append_to_stream(stream, messages[0].clone()),
-			Error::<Test>::MessageTooBig
-		);
 		for (i, payload) in messages.iter().enumerate().skip(9) {
 			assert_eq!(
 				SpecMessaging::append_to_stream(stream, payload.clone()),
@@ -154,7 +151,7 @@ fn early_credit_check_proof_is_independent_of_payload_size() {
 		let mut ext = new_test_ext();
 		let channel = out_channel();
 		ext.execute_with(|| {
-			opened(channel, MaxEncodedLeafSize::get());
+			opened(channel, MAX_SPECULATIVE_MESSAGE_LEN);
 			for _ in 0..MaxInFlight::get() {
 				assert_ok!(SpecMessaging::send(channel, vec![0; len]));
 			}
@@ -196,7 +193,7 @@ fn a_send_after_the_root_is_committed_is_rejected() {
 fn oversized_leaves_are_rejected() {
 	new_test_ext().execute_with(|| {
 		let s = stream(0);
-		let big = vec![0u8; MaxEncodedLeafSize::get() as usize + 1];
+		let big = vec![0u8; MAX_SPECULATIVE_MESSAGE_LEN as usize + 1];
 		assert_err!(SpecMessaging::append_to_stream(s, big), Error::<Test>::MessageTooBig);
 	});
 }
@@ -1061,13 +1058,7 @@ fn either_peer_can_resume_on_a_higher_lane_after_state_loss() {
 	let peer = src();
 	let open = |num| SpecMessaging::open_channel(RuntimeOrigin::root(), peer, 0, num);
 	let accept = |num| {
-		SpecMessaging::accept_open_channel(
-			RuntimeOrigin::root(),
-			peer,
-			0,
-			num,
-			MaxEncodedLeafSize::get(),
-		)
+		SpecMessaging::accept_open_channel(RuntimeOrigin::root(), peer, 0, num, QueueMaxLen::get())
 	};
 
 	for sender_reset in [true, false] {
@@ -1119,13 +1110,7 @@ fn lane_numbers_are_not_reused_after_force_close_or_exhaustion() {
 				LastOutboundLane::<Test>::insert((peer, 0), last);
 			}
 			assert_err!(
-				SpecMessaging::accept_open_channel(
-					root.clone(),
-					peer,
-					0,
-					0,
-					MaxEncodedLeafSize::get()
-				),
+				SpecMessaging::accept_open_channel(root.clone(), peer, 0, 0, QueueMaxLen::get()),
 				Error::<Test>::UnexpectedLaneNumber
 			);
 			assert_err!(
@@ -1167,7 +1152,7 @@ fn create_inherent_cuts_at_violation_and_drops_empty_items() {
 			ch.sender,
 			ch.domain,
 			ch.num,
-			MaxEncodedLeafSize::get()
+			QueueMaxLen::get()
 		));
 
 		// The close ends this lane even if the same item contains more data.
@@ -1596,10 +1581,8 @@ fn create_inherent_trims_to_the_remaining_block_length() {
 fn integrity_bound_covers_encoded_channel_and_register_items() {
 	use cumulus_primitives_spec_messaging::mmr::MAX_MMR_LEAF_COUNT;
 
-	let payloads = vec![
-		vec![0u8; MaxEncodedLeafSize::get() as usize];
-		MaxInboundMessagesPerItem::get() as usize
-	];
+	let payloads =
+		vec![vec![0u8; QueueMaxLen::get() as usize]; MaxInboundMessagesPerItem::get() as usize];
 	let channel = (in_channel(), payloads);
 	let leaves = MAX_MMR_LEAF_COUNT - 1;
 	let frontier =
@@ -1824,7 +1807,7 @@ fn enact_rejects_items_the_watching_rule_excludes() {
 			ch.sender,
 			ch.domain,
 			ch.num,
-			MaxEncodedLeafSize::get()
+			QueueMaxLen::get()
 		));
 		let first_leaf = MessagingInherentData {
 			channels: BTreeMap::from([(ch, vec![ChannelMessage::Data(vec![1]).encode()])]),
@@ -1860,7 +1843,7 @@ fn channel_item(ch: InChannelId, payloads: Vec<Vec<u8>>) -> MessagingInherentDat
 }
 
 fn accept(ch: InChannelId) {
-	accept_with_size(ch, MaxEncodedLeafSize::get());
+	accept_with_size(ch, QueueMaxLen::get());
 }
 
 fn accept_with_size(ch: InChannelId, max_message_size: u32) {
@@ -2021,9 +2004,8 @@ fn accept_and_raise_enforce_size_bounds_and_open_status() {
 	new_test_ext().execute_with(|| {
 		let ch = in_channel();
 		let root = RuntimeOrigin::root;
-		let leaf_cap = MaxEncodedLeafSize::get();
+		let leaf_cap = QueueMaxLen::get();
 
-		// Accept checks `MaxEncodedLeafSize`.
 		assert_noop!(
 			SpecMessaging::accept_open_channel(root(), ch.sender, ch.domain, ch.num, leaf_cap + 1),
 			Error::<Test>::MessageTooBig
@@ -2130,13 +2112,13 @@ fn a_send_over_the_peers_max_message_size_is_refused() {
 fn a_data_leaf_at_max_msg_len_is_the_largest_sendable() {
 	new_test_ext().execute_with(|| {
 		let ch = out_channel();
-		// A peer limit past `MaxEncodedLeafSize`, so the pallet's own bound decides.
-		opened(ch, 4 * MaxEncodedLeafSize::get());
-		// The bound is on the encoded leaf: at this size, a variant byte and a 2-byte compact
-		// length.
-		let max = MaxEncodedLeafSize::get() as usize;
-		assert_err!(SpecMessaging::send(ch, vec![0; max - 2]), Error::<Test>::MessageTooBig);
-		assert_ok!(SpecMessaging::send(ch, vec![0; max - 3]));
+		// The local inbound queue is smaller than the peer's advertised limit.
+		let max = MAX_SPECULATIVE_MESSAGE_LEN as usize;
+		opened(ch, MAX_SPECULATIVE_MESSAGE_LEN + 1);
+		let len = max - 1 - Compact(MAX_SPECULATIVE_MESSAGE_LEN).encoded_size();
+		assert_eq!(data(&vec![0; len]).len(), max);
+		assert_err!(SpecMessaging::send(ch, vec![0; len + 1]), Error::<Test>::MessageTooBig);
+		assert_ok!(SpecMessaging::send(ch, vec![0; len]));
 	});
 }
 
@@ -2152,7 +2134,7 @@ fn published_registers(ch: InChannelId) -> Vec<Register> {
 fn the_receiver_publishes_its_status_and_consumed_position_on_the_ack_stream() {
 	new_test_ext().execute_with(|| {
 		let ch = in_channel();
-		let open = RegisterStatus::Open { max_message_size: MaxEncodedLeafSize::get() };
+		let open = RegisterStatus::Open { max_message_size: QueueMaxLen::get() };
 		accept(ch);
 		assert_eq!(published_registers(ch), [Register { status: open, up_to: MessagePosition(0) }]);
 
@@ -2263,7 +2245,7 @@ fn a_closing_lane_rejects_an_open_register_and_still_accepts_its_final_ack() {
 			ch,
 			&mut frontier,
 			Register {
-				status: RegisterStatus::Open { max_message_size: MaxEncodedLeafSize::get() },
+				status: RegisterStatus::Open { max_message_size: MAX_SPECULATIVE_MESSAGE_LEN },
 				up_to: MessagePosition(0),
 			},
 		);
@@ -2408,7 +2390,7 @@ fn check_saturated_block(ordinary_first: bool) {
 	new_test_ext().execute_with(|| {
 		let mut inherent = MessagingInherentData::default();
 		let mut leaves = BTreeMap::<StreamId, Vec<Vec<u8>>>::new();
-		let open = RegisterStatus::Open { max_message_size: MaxEncodedLeafSize::get() };
+		let open = RegisterStatus::Open { max_message_size: QueueMaxLen::get() };
 		let closing = Register { up_to: MessagePosition(0), status: RegisterStatus::Closing };
 		for i in 0..MaxTouchedStreams::get() / 2 {
 			let out = OutChannelId { recipient: ParaId::from(4000 + i), ..out_channel() };
@@ -2561,7 +2543,7 @@ mod xcm_layer {
 						ch.sender,
 						domain,
 						num,
-						MaxEncodedLeafSize::get()
+						QueueMaxLen::get()
 					),
 					Error::<Test>::UnsupportedLane
 				);
@@ -2575,14 +2557,10 @@ mod xcm_layer {
 	#[cfg_attr(debug_assertions, should_panic(expected = "spec-msg XCM payload exceeds"))]
 	fn an_xcm_payload_over_the_queue_bound_is_dropped_defensively() {
 		new_test_ext().execute_with(|| {
-			let ch = xcm_in();
-			accept(ch);
-			// Within the pallet's `MaxEncodedLeafSize`, over the queue's `MaxMessageLen`.
-			QueueMaxLen::set(512);
-			assert_ok!(SpecMessaging::enact_messages(
-				RuntimeOrigin::none(),
-				channel_item(ch, vec![data(&[0u8; 600])]),
-			));
+			<Test as Config>::DataHandler::on_data(
+				xcm_in().queue(),
+				vec![0; QueueMaxLen::get() as usize + 1],
+			);
 			assert!(Enqueued::get().is_empty());
 		});
 	}
@@ -2624,19 +2602,38 @@ mod xcm_layer {
 	}
 
 	#[test]
-	fn integrity_rejects_a_data_handler_smaller_than_max_msg_len() {
+	fn a_large_queue_cannot_raise_the_protocol_limit() {
 		new_test_ext().execute_with(|| {
-			QueueMaxLen::set(MaxEncodedLeafSize::get());
-			<SpecMessaging as frame_support::traits::Hooks<u64>>::integrity_test();
+			QueueMaxLen::set(MAX_SPECULATIVE_MESSAGE_LEN + 1);
+			let ch = xcm_in();
+			assert_noop!(
+				SpecMessaging::accept_open_channel(
+					RuntimeOrigin::root(),
+					ch.sender,
+					ch.domain,
+					ch.num,
+					QueueMaxLen::get()
+				),
+				Error::<Test>::MessageTooBig
+			);
+			accept_with_size(ch, MAX_SPECULATIVE_MESSAGE_LEN);
 		});
 	}
 
 	#[test]
-	#[should_panic(expected = "data handler's `max_len`")]
-	fn integrity_fails_when_the_queue_cannot_hold_max_msg_len() {
+	fn shrinking_the_queue_cannot_acknowledge_an_undeliverable_message() {
 		new_test_ext().execute_with(|| {
-			QueueMaxLen::set(MaxEncodedLeafSize::get() - 1);
-			<SpecMessaging as frame_support::traits::Hooks<u64>>::integrity_test();
+			let ch = xcm_in();
+			accept(ch);
+			QueueMaxLen::set(512);
+			let offered = channel_item(ch, vec![data(&[0; 600])]);
+			assert_eq!(created(&offered), None);
+			assert_err!(
+				SpecMessaging::enact_messages(RuntimeOrigin::none(), offered),
+				Error::<Test>::NotAdmitted
+			);
+			assert!(Enqueued::get().is_empty());
+			assert_eq!(SpecMessaging::consumed_streams().channels[&ch].leaf_count(), 0);
 		});
 	}
 
@@ -3108,8 +3105,7 @@ mod xcm_layer {
 
 		new_test_ext().execute_with(|| {
 			let ch = xcm_out();
-			let max_message_size = 100 * 1024;
-			MaxEncodedLeafSize::set(max_message_size);
+			let max_message_size = MAX_SPECULATIVE_MESSAGE_LEN;
 			opened(ch, max_message_size);
 			let status = RegisterStatus::Open { max_message_size };
 			let mut frontier = MmrFrontier::new();
@@ -3304,11 +3300,11 @@ mod xcm_layer {
 fn upgrade_preserves_the_inbound_size_until_the_lane_drains() {
 	new_test_ext().execute_with(|| {
 		let ch = in_channel();
-		let promised = MaxEncodedLeafSize::get();
+		let promised = QueueMaxLen::get();
 		accept_with_size(ch, promised);
 		assert_ok!(SpecMessaging::pre_upgrade());
 
-		MaxEncodedLeafSize::set(promised - 1);
+		QueueMaxLen::set(promised - 1);
 		assert!(SpecMessaging::pre_upgrade().is_err());
 		assert_ok!(SpecMessaging::enact_messages(
 			RuntimeOrigin::none(),

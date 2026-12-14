@@ -78,7 +78,6 @@ parameter_types! {
 	pub static Migrating: bool = false;
 	pub static OtherInherentsWeight: Weight = Weight::zero();
 	pub static MigrationWeight: Weight = Weight::zero();
-	pub static MaxEncodedLeafSize: u32 = 1024;
 	pub const MaxInFlight: u32 = 4;
 	pub static MaxSendsPerBlock: u32 = 32;
 	pub const MaxTouchedStreams: u32 = 8;
@@ -91,7 +90,6 @@ impl cumulus_pallet_spec_messaging::Config for Test {
 	type SelfParaId = SelfParaId;
 	type OtherInherentsWeight = OtherInherentsWeight;
 	type MigrationServiceWeight = MigrationWeight;
-	type MaxEncodedLeafSize = MaxEncodedLeafSize;
 	type MaxInFlight = MaxInFlight;
 	type MaxSendsPerBlock = MaxSendsPerBlock;
 	type MaxTouchedStreams = MaxTouchedStreams;
@@ -105,9 +103,7 @@ impl cumulus_pallet_spec_messaging::Config for Test {
 parameter_types! {
 	/// Messages [`RecordingQueue`] received: `(queue, message)`.
 	pub static Enqueued: Vec<(InboundQueueId, Vec<u8>)> = Vec::new();
-	/// [`RecordingQueue`]'s `MaxMessageLen`: above the pallet's `MaxEncodedLeafSize` by default, so every
-	/// consumed payload fits. The oversize test lowers it.
-	pub static QueueMaxLen: u32 = 2048;
+	pub static QueueMaxLen: u32 = 1024;
 	pub static ReadyPages: u32 = 0;
 	pub QueryWeight: Weight = Weight::from_parts(25_000_000, 2536);
 	/// HRMP channel state [`MockHrmp`] reports for every sibling.

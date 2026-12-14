@@ -16,9 +16,10 @@ doc:
     The newest XCM lane starts at the base delivery fee and returns to it when fully
     acknowledged. ACKs for earlier lanes leave its fee unchanged.
 
-    Run try-runtime before lowering `MaxEncodedLeafSize` or changing `DataHandler` for live
-    lanes. If an upgrade lowers the size or count limit, `outbound_messages()` still returns
-    all sends from the upgrade block.
+    Run try-runtime before changing `DataHandler` or reducing queue capacity. Open and closing
+    lanes must still accept their advertised message sizes.
+    If an upgrade lowers `MaxSendsPerBlock`, `outbound_messages()` still returns all sends
+    from the upgrade block.
 - audience: Node Operator
   description: |-
     Use `--enable-spec-msg` to archive and serve outbound messages. Collators also discover

@@ -42,7 +42,7 @@ use cumulus_primitives_core::{
 };
 use cumulus_primitives_spec_messaging::{MessagePosition, SPMS_ENGINE_ID};
 use cumulus_primitives_spec_messaging_protocol::{
-	ChannelMessage, InChannelId, Register, RegisterStatus,
+	ChannelMessage, InChannelId, Register, RegisterStatus, MAX_SPECULATIVE_MESSAGE_LEN,
 };
 use frame_support::{
 	assert_ok,
@@ -290,9 +290,8 @@ fn a_closing_hrmp_channel_diverts_new_xcm_while_it_drains() {
 #[test]
 fn consumed_payloads_fit_the_message_queue() {
 	assert!(
-		pallet_message_queue::MaxMessageLenOf::<Runtime>::get() >=
-			<Runtime as cumulus_pallet_spec_messaging::Config>::MaxEncodedLeafSize::get(),
-		"the message queue's `HeapSize` is too small for the pallet's `MaxEncodedLeafSize`",
+		pallet_message_queue::MaxMessageLenOf::<Runtime>::get() >= MAX_SPECULATIVE_MESSAGE_LEN,
+		"Penpal must accept the largest spec-msg leaf",
 	);
 }
 
