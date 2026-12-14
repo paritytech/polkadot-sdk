@@ -105,12 +105,10 @@ fn longest_path<'a, T: Config>(streams: impl Iterator<Item = &'a StreamId>) -> u
 		.unwrap_or(0)
 }
 
-/// Queue one send on `stream` directly: payload, leaf hash and the block's send count.
+/// Queue one send on `stream` directly.
 fn queue_send<T: Config>(stream: StreamId) {
 	let payload = vec![0u8];
-	let hash = leaf_hash_with_version(LEAF_VERSION, &payload);
 	OutboundMessages::<T>::set(stream, vec![payload]);
-	OutboundLeafHashes::<T>::set(stream, vec![hash]);
 	SendsThisBlock::<T>::mutate(|sends| *sends = sends.saturating_add(1));
 }
 
@@ -192,7 +190,7 @@ mod benchmarks {
 		_(origin as T::RuntimeOrigin, channel.recipient, channel.domain, channel.num);
 
 		assert!(!OutChannels::<T>::get(prior).expect("prior lane remains; qed").want_open);
-		assert_eq!(OutboundLeafHashes::<T>::get(prior.data_stream()).len(), 1);
+		assert_eq!(OutboundMessages::<T>::get(prior.data_stream()).len(), 1);
 		assert!(OutChannels::<T>::get(channel).expect("successor opened; qed").want_open);
 		Ok(())
 	}
@@ -312,7 +310,7 @@ mod benchmarks {
 		#[extrinsic_call]
 		_(origin as T::RuntimeOrigin, channel.recipient, channel.domain, channel.num);
 
-		assert_eq!(OutboundLeafHashes::<T>::get(channel.data_stream()).len(), 1);
+		assert_eq!(OutboundMessages::<T>::get(channel.data_stream()).len(), 1);
 		Ok(())
 	}
 
@@ -323,6 +321,7 @@ mod benchmarks {
 		open_outbound::<T>(channel);
 		let stream = channel.data_stream();
 		set_outbound_frontier::<T>(stream);
+		mark_rolled_over::<T>();
 		queue_send::<T>(stream);
 		let sent = MessagePosition(OutboundFrontier::<T>::get(stream).leaf_count() + 1);
 
@@ -493,13 +492,11 @@ mod benchmarks {
 		}
 	}
 
-	/// Worst-case roll-over with pending hashes, one per stream with a wide frontier.
+	/// Clear one payload entry per stream without reading the payloads.
 	#[benchmark(pov_mode = Measured)]
 	fn on_initialize(d: Linear<0, { T::MaxSendsPerBlock::get() }>) {
 		for i in 0..d {
-			let stream = deep_stream(i);
-			set_outbound_frontier::<T>(stream);
-			queue_send::<T>(stream);
+			queue_send::<T>(deep_stream(i));
 		}
 		mark_rolled_over::<T>();
 
@@ -512,7 +509,6 @@ mod benchmarks {
 			Pallet::<T>::on_initialize(next);
 		}
 
-		assert!(OutboundLeafHashes::<T>::iter().next().is_none());
 		assert!(OutboundMessages::<T>::iter_keys().next().is_none());
 	}
 
@@ -534,7 +530,6 @@ mod benchmarks {
 		}
 
 		assert_eq!(Pallet::<T>::current_streams_root().is_some(), k > 0);
-		assert!(OutboundLeafHashes::<T>::iter_keys().next().is_none());
 	}
 
 	/// The end-of-block work for `p` register publishes, each on its own maximum-depth path.
@@ -578,7 +573,7 @@ mod benchmarks {
 		}
 	}
 
-	/// An XCM send without a topic on an open channel with a wide frontier.
+	/// Include the payload decode, hash and frontier append that finalization performs per send.
 	#[benchmark]
 	fn send(b: Linear<0, { MAX_SPECULATIVE_MESSAGE_LEN.saturating_sub(8) }>) {
 		let channel = OutChannelId { recipient: sibling::<T>(0), domain: 0, num: 0 };
@@ -601,9 +596,10 @@ mod benchmarks {
 		{
 			xcm_transport::send_xcm_leaf::<T>(channel, data, None)
 				.expect("the channel has credit; qed");
+			let _ = core::hint::black_box(Pallet::<T>::pending_frontiers().next());
 		}
 
-		assert_eq!(OutboundLeafHashes::<T>::get(channel.data_stream()).len(), 1);
+		assert_eq!(OutboundMessages::<T>::get(channel.data_stream()).len(), 1);
 		frame_system::Pallet::<T>::assert_last_event(
 			Event::<T>::XcmSent { channel, position, message_id }.into(),
 		);

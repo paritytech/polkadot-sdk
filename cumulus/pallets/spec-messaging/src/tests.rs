@@ -177,24 +177,19 @@ fn a_send_before_on_initialize_belongs_to_its_own_block() {
 }
 
 #[test]
-fn an_early_send_folds_a_deferred_batch_once_after_upgrade() {
+fn an_early_send_after_finalization_starts_at_the_committed_position() {
 	new_test_ext().execute_with(|| {
 		let s = stream(0);
 		let leaves = [b"a".as_slice(), b"b"];
 		for payload in leaves {
 			assert_ok!(SpecMessaging::append_to_stream(s, payload.to_vec()));
 		}
-		let hashes = OutboundLeafHashes::<Test>::get(s);
 		SpecMessaging::on_finalize(1);
-		// The previous runtime committed the root but deferred the frontier write.
-		OutboundFrontier::<Test>::remove(s);
-		OutboundLeafHashes::<Test>::insert(s, hashes);
 		System::initialize(&2, &Default::default(), &Default::default());
-		SpecMessaging::on_runtime_upgrade();
 		assert_eq!(SpecMessaging::append_to_stream(s, b"c".to_vec()), Ok(MessagePosition(2)));
 		SpecMessaging::on_initialize(2);
 		assert_eq!(sent_on(s), vec![b"c".to_vec()]);
-		assert_eq!(RolledOver::<Test>::get(), Some((2, 2)));
+		assert_eq!(RolledOver::<Test>::get(), Some((2, 1)));
 		SpecMessaging::on_finalize(2);
 		assert_eq!(
 			read_streams_root(&System::digest()),
@@ -339,10 +334,10 @@ fn a_missing_tree_node_commits_no_root_and_writes_nothing() {
 
 		SpecMessaging::append_to_stream(stream(0), b"b".to_vec()).unwrap();
 		let before = OutboundFrontier::<Test>::get(stream(0));
-		let pending = OutboundLeafHashes::<Test>::get(stream(0));
+		let pending = OutboundMessages::<Test>::get(stream(0));
 		assert_eq!(SpecMessaging::commit_streams_root(), None);
 		assert_eq!(OutboundFrontier::<Test>::get(stream(0)), before);
-		assert_eq!(OutboundLeafHashes::<Test>::get(stream(0)), pending);
+		assert_eq!(OutboundMessages::<Test>::get(stream(0)), pending);
 		assert_eq!(read_streams_root(&System::digest()), None);
 		assert_eq!(TreeRoot::<Test>::get(), entry);
 		assert_eq!(TreeNodes::<Test>::iter().collect::<Vec<_>>(), nodes);
@@ -402,7 +397,7 @@ fn finalization_persists_frontiers_once_and_keeps_the_payloads() {
 		assert_eq!(stored().as_slice(), frontiers);
 		assert_eq!(frontiers[0].1.leaf_count(), 2);
 		assert_eq!(frontiers[1].1.leaf_count(), 1);
-		assert!(OutboundLeafHashes::<Test>::iter_keys().next().is_none());
+		assert_eq!(SpecMessaging::sent_count(old), 2);
 		assert_eq!(SpecMessaging::outbound_frontiers(), frontiers);
 		assert_eq!(SpecMessaging::outbound_messages(), messages);
 
@@ -2487,7 +2482,6 @@ fn check_saturated_block(ordinary_first: bool) {
 			leaves.clone().into_iter().collect::<Vec<_>>()
 		);
 
-		assert!(OutboundLeafHashes::<Test>::iter_keys().next().is_none());
 		for (stream, payloads) in &leaves {
 			assert_eq!(OutboundFrontier::<Test>::get(stream).leaf_count(), payloads.len() as u64);
 		}
@@ -2893,6 +2887,7 @@ mod xcm_layer {
 			);
 			Router::clear_messages();
 			assert!(Router::get_messages().is_empty());
+			assert_eq!(SpecMessaging::sent_count(xcm_out().data_stream()), 1);
 		});
 	}
 

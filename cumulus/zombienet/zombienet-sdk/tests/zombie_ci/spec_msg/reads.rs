@@ -213,8 +213,7 @@ pub(super) async fn committed_since(
 	}
 }
 
-/// The stream roots a block's `StreamsRoot` commits: each stream's stored frontier, which is the
-/// parent's state, plus the leaves the block sent.
+/// The stream frontiers a block's `StreamsRoot` commits.
 pub(super) async fn committed_stream_roots(
 	block: &Block<PolkadotConfig, OnlineClient<PolkadotConfig>>,
 ) -> Result<BTreeMap<StreamId, MmrFrontier>, anyhow::Error> {
@@ -226,15 +225,6 @@ pub(super) async fn committed_stream_roots(
 		let entry = entry?;
 		let frontier = MmrFrontier::decode(&mut &entry.value.into_encoded()[..])?;
 		frontiers.insert(map_key(&entry.key_bytes)?, frontier);
-	}
-	let query = subxt::dynamic::storage("SpecMessaging", "OutboundLeafHashes", Vec::<Value>::new());
-	let mut entries = storage.iter(query).await?;
-	while let Some(entry) = entries.next().await {
-		let entry = entry?;
-		let frontier = frontiers.entry(map_key::<StreamId>(&entry.key_bytes)?).or_default();
-		for leaf in Vec::<[u8; 32]>::decode(&mut &entry.value.into_encoded()[..])? {
-			frontier.append(leaf.into());
-		}
 	}
 	Ok(frontiers)
 }
