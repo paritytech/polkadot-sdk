@@ -815,6 +815,7 @@ mod benches {
 		[cumulus_pallet_parachain_system, ParachainSystem]
 		[pallet_timestamp, Timestamp]
 		[pallet_balances, Balances]
+		[pallet_transaction_payment, TransactionPayment]
 		[pallet_collator_selection, CollatorSelection]
 		[pallet_validator_collators, ValidatorCollators]
 		[pallet_session, SessionBench::<Runtime>]
@@ -1229,6 +1230,8 @@ impl_runtime_apis! {
 					(keys.keys, keys.proof.encode())
 				}
 			}
+
+			impl pallet_transaction_payment::BenchmarkConfig for Runtime {}
 
 			use alloc::boxed::Box;
 			use xcm::latest::prelude::*;
