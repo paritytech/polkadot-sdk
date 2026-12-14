@@ -1,0 +1,79 @@
+title: Add `Weighed`, a call that remembers its dispatch info
+doc:
+- audience: Runtime Dev
+  description: |-
+    Adds `frame_support::dispatch::Weighed<Call>`, also in the `polkadot-sdk-frame` prelude. It wraps a call and stores its dispatch info the first time `get_dispatch_info` is asked, so a call nested in other calls is weighed once, however many of its parents ask. It encodes, decodes and is described in the metadata exactly as the call it wraps, so transactions, storage and clients are not affected. Only the `typeName` string of these fields in the metadata changes, to the new spelling of the type.
+
+    The dispatchables that take a call as an argument now take it wrapped, for example `call: Box<Weighed<<T as Config>::RuntimeCall>>` and `calls: Vec<Weighed<<T as Config>::RuntimeCall>>`. This applies to `pallet-utility`, `pallet-multisig`, `pallet-proxy`, `pallet-recovery`, `pallet-whitelist`, `pallet-collective`, `pallet-alliance`, `pallet-sudo`, `pallet-scheduler`, `pallet-lottery`, `pallet-meta-tx` and `pallet-revive`.
+
+    Rust code that builds one of these calls has to wrap the inner call, with `.into()` or `Weighed::new`:
+
+    ```rust
+    // Before
+    RuntimeCall::Utility(pallet_utility::Call::batch { calls: vec![call] })
+    // After
+    RuntimeCall::Utility(pallet_utility::Call::batch { calls: vec![call.into()] })
+    ```
+
+    Code that matches on one of these calls gets a `Weighed<RuntimeCall>`. It derefs to the call, and `into_inner` takes the call out.
+
+    `#[pallet::call]` emits a deprecation warning for an argument that holds a `RuntimeCall` that is not wrapped. Wrap the argument as above to remove it.
+crates:
+- name: frame-support
+  bump: minor
+- name: frame-support-procedural
+  bump: minor
+- name: polkadot-sdk-frame
+  bump: minor
+- name: pallet-utility
+  bump: major
+- name: pallet-multisig
+  bump: major
+- name: pallet-proxy
+  bump: major
+- name: pallet-recovery
+  bump: major
+- name: pallet-whitelist
+  bump: major
+- name: pallet-collective
+  bump: major
+- name: pallet-alliance
+  bump: major
+- name: pallet-sudo
+  bump: major
+- name: pallet-scheduler
+  bump: major
+- name: pallet-lottery
+  bump: major
+- name: pallet-meta-tx
+  bump: major
+- name: pallet-revive
+  bump: major
+- name: bp-relayers
+  bump: patch
+- name: pallet-bridge-relayers
+  bump: patch
+- name: bulletin-pallets-common
+  bump: patch
+- name: emulated-integration-tests-common
+  bump: patch
+- name: bridge-hub-test-utils
+  bump: patch
+- name: asset-hub-rococo-runtime
+  bump: patch
+- name: asset-hub-westend-runtime
+  bump: patch
+- name: bridge-hub-rococo-runtime
+  bump: patch
+- name: bridge-hub-westend-runtime
+  bump: patch
+- name: collectives-westend-runtime
+  bump: patch
+- name: coretime-westend-runtime
+  bump: patch
+- name: people-westend-runtime
+  bump: patch
+- name: rococo-runtime
+  bump: patch
+- name: westend-runtime
+  bump: patch
