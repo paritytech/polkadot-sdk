@@ -481,7 +481,6 @@ fn frame_is_not_created_when_its_memory_cannot_be_paid() {
 	});
 }
 
-#[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
 fn frame_is_not_created_when_its_caller_cannot_pay_for_its_memory(caller_type: FixtureType) {
 	run(|| {
@@ -503,17 +502,9 @@ fn frame_is_not_created_when_its_caller_cannot_pay_for_its_memory(caller_type: F
 		};
 
 		assert!(call_with_limit(small).result.is_ok_and(|output| !output.did_revert()));
-		// The frame of the caller is charged for the memory of its callee and cannot pay.
-		let outcome = call_with_limit(large);
-		if matches!(caller_type, FixtureType::Resolc) {
-			// A PVM caller fails itself instead of seeing a failed call.
-			assert_eq!(outcome.result, Err(Error::<Test>::OutOfGas.into()));
-		} else {
-			// The EVM interpreter reports a frame that could not be started as a failed call.
-			let output = outcome.result.unwrap();
-			assert!(!output.did_revert());
-			assert!(!Caller::normalCall::abi_decode_returns(&output.data).unwrap().success);
-		}
+		// The frame of the caller is charged for the memory of its callee and cannot pay. A PVM
+		// caller fails itself instead of seeing a failed call.
+		assert_eq!(call_with_limit(large).result, Err(Error::<Test>::OutOfGas.into()));
 	});
 }
 

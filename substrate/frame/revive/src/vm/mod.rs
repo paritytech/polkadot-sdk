@@ -208,8 +208,8 @@ impl<T: Config> Token<T> for CodeLoadToken {
 /// When a PVM frame starts, the interpreter is made to allocate the read-write data and the
 /// stack of the contract in full, see `PreparedCall::allocate_memory`. It allocates one
 /// buffer per region, copies the initial contents of the read-write data from the code and
-/// zeroes the rest of both regions. It charges no gas for this, and the contract cannot make it
-/// allocate, zero or copy more afterwards.
+/// zeroes the rest of both regions. The contract cannot make it allocate, zero or copy more
+/// afterwards.
 ///
 /// The charge is for the pages the code declares, which are the pages that are copied or
 /// zeroed. It is taken once, when the frame is created, from the caller: the calling frame, or

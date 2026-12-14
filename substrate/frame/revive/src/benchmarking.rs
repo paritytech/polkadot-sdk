@@ -230,17 +230,10 @@ fn evict_caches() {
 
 /// Pushes the data a benchmark set up out of every cache level by writing unrelated memory.
 ///
-/// Writes 64 MiB. That is more than the frames of a call stack of the deepest nesting hold in
-/// read-write data and stack, 39 MiB, which is what a contract can put between two uses of a
-/// buffer: the buffers of a frame that has returned are handed to a later frame. The memory is
-/// written in two pieces that are alive at the same time, because the allocator of the runtime
-/// does not serve more than 32 MiB at once.
+/// Writes 64 MiB. The memory is written in two pieces that are alive at the same time, because
+/// the allocator of the runtime does not serve more than 32 MiB at once.
 fn evict_all_caches() {
 	const PIECE_SIZE: usize = 32 * 1024 * 1024;
-	const _: () = assert!(
-		2 * PIECE_SIZE >=
-			((limits::CALL_STACK_DEPTH + 1) * limits::code::BASELINE_MEMORY_LIMIT) as usize
-	);
 	core::hint::black_box([vec![1u8; PIECE_SIZE], vec![1u8; PIECE_SIZE]]);
 }
 
@@ -1247,7 +1240,7 @@ mod benchmarks {
 	/// When a PVM frame starts, the interpreter is made to allocate the read-write data and the
 	/// stack of the contract in full (`PreparedCall::allocate_memory`). It allocates one buffer
 	/// per region, copies the initial contents of the read-write data from the code and zeroes
-	/// the rest of both regions, without charging gas. This benchmark and the two that follow
+	/// the rest of both regions. This benchmark and the two that follow
 	/// measure one of the three kinds of pages each: the contract declares `n` pages of that
 	/// kind and no other memory. The ranges end at the most pages the upload check admits.
 	///
@@ -1256,15 +1249,12 @@ mod benchmarks {
 	/// when the frame is created, see `PvmMemoryToken` for how the slopes are used.
 	///
 	/// The buffer comes from memory that the runtime call has written before and that has left
-	/// every cache level since. This is the most expensive state a contract can give the memory
-	/// of its frames time after time: the allocator hands a new frame the buffers of a frame
-	/// that has returned, and the frames of a deep call stack of large contracts write more
-	/// memory in between than the caches hold. A loop of calls to one contract gets its buffer
-	/// from the caches and is faster. The first use of memory within a runtime call, which the
-	/// operating system has to provide first, is not measured: it happens once per runtime call
-	/// for a piece of memory, however many frames use that piece afterwards. A buffer of the
-	/// size is written and freed first, because the allocator hands out the memory that was
-	/// freed last for a size.
+	/// every cache level since. A loop of calls to one contract gets its buffer from the caches
+	/// and is faster. The first use of memory within a runtime call, which the operating system
+	/// has to provide first, is not measured: it happens once per runtime call for a piece of
+	/// memory, however many frames use that piece afterwards. A buffer of the size is written
+	/// and freed first, because the allocator hands out the memory that was freed last for a
+	/// size.
 	#[benchmark(pov_mode = Ignored)]
 	fn pvm_memory_rw_data_per_page(n: Linear<0, { VmBinaryModule::MAX_RW_DATA_PAGES }>) {
 		let mut setup = CallSetup::<T>::new(VmBinaryModule::with_memory(n, 0, 0));

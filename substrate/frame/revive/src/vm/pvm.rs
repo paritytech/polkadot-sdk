@@ -907,7 +907,7 @@ impl<'a, E: Ext> PreparedCall<'a, E> {
 	/// The interpreter keeps each of the two regions in one buffer. A buffer starts empty, and
 	/// when the contract or a host function writes beyond it, the interpreter replaces it by
 	/// one of the next power of two of the size the write needs: it zeroes the new part and
-	/// copies the old buffer. It charges no gas for that work.
+	/// copies the old buffer.
 	///
 	/// A write to the far end of a region needs the whole region, so the interpreter allocates
 	/// the final buffer in that one step. There is no older buffer to copy, and no write
