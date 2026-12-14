@@ -63,6 +63,9 @@ struct Boundary {
 }
 
 /// The encoding of a call that isn't nested in another one, like the call of an extrinsic.
+///
+/// Besides the bytes, it holds where the runtime calls nested in the call are encoded, if that
+/// was recorded, see the [module documentation](self#recorded-calls).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EncodedCall {
 	bytes: Vec<u8>,

@@ -333,9 +333,6 @@ pub struct UncheckedExtrinsic<
 	/// [`Self::function`]. This is done to protect against decode implementations of `Call` that
 	/// are not bijective (encodes to the exact same bytes it was encoded from). If this `field`
 	/// is set, it is being used when re-encoding this transaction.
-	///
-	/// It also holds where the calls nested in [`Self::function`] are encoded, see
-	/// [`encoded_call`](crate::encoded_call).
 	#[codec(skip)]
 	pub encoded_call: Option<EncodedCall>,
 	/// The encoded length of this extrinsic.
