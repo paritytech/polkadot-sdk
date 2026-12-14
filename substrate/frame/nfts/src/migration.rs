@@ -203,6 +203,13 @@ pub mod recount_attributes {
 					None => {
 						if let Some(mut details) = Collection::<T, I>::get(collection) {
 							if details.attributes != count {
+								log::info!(
+									target: LOG_TARGET,
+									"collection {:?}: attribute count {} -> {}",
+									collection,
+									details.attributes,
+									count,
+								);
 								details.attributes = count;
 								Collection::<T, I>::insert(collection, details);
 							}
