@@ -273,6 +273,25 @@ const STATEMENTS_VARIANT_INDEX: u8 = 0;
 /// `#[codec(index)]`.
 const AFFINITY_VARIANT_INDEX: u8 = 1;
 
+/// Codec variant indexes of the messages that steer an initial sync and carry no statement:
+/// `AnnounceRequest`, `Announce` and `Want`, kept in sync with `#[codec(index)]`.
+const SYNC_CONTROL_VARIANT_INDEXES: std::ops::RangeInclusive<u8> = 2..=4;
+
+/// Whether a node in major sync takes `notification` from a peer of `version`. Statement data
+/// needs current chain state, so only the affinity filter and the messages that steer an initial
+/// sync pass. The SCALE variant tag is peeked, so a dropped batch is never decoded. A v1 payload
+/// carries no tag, its first byte belongs to the batch length.
+fn passes_major_sync(version: PeerProtocolVersion, notification: &[u8]) -> bool {
+	let Some(&variant) = notification.first() else { return false };
+	match version {
+		PeerProtocolVersion::V1 => false,
+		PeerProtocolVersion::V2 | PeerProtocolVersion::V3 => variant == AFFINITY_VARIANT_INDEX,
+		PeerProtocolVersion::VStaging => {
+			variant == AFFINITY_VARIANT_INDEX || SYNC_CONTROL_VARIANT_INDEXES.contains(&variant)
+		},
+	}
+}
+
 impl StatementMessage {
 	/// Encode a slice of statement references as a `StatementMessage::Statements`
 	/// without cloning the statements.
@@ -1251,8 +1270,8 @@ struct RunningRequest {
 	validating: HashSet<Hash>,
 	/// The final announce has arrived.
 	announced_all: bool,
-	/// The full validation queue dropped a wanted body.
-	dropped_body: bool,
+	/// The node refused a body of this sync or asked for none, so the sync has to run again.
+	incomplete: bool,
 }
 
 impl RequestedSync {
@@ -1281,7 +1300,7 @@ impl RequestedSync {
 			wanted: HashSet::new(),
 			validating: HashSet::new(),
 			announced_all: false,
-			dropped_body: false,
+			incomplete: false,
 		});
 	}
 
@@ -1300,7 +1319,14 @@ impl RequestedSync {
 			return;
 		};
 		if bodies.any(|body| running.wanted.contains(&short_hash(&body.hash()))) {
-			running.dropped_body = true;
+			running.incomplete = true;
+		}
+	}
+
+	/// Note that the node in major sync refused statements from the peer.
+	fn on_bodies_refused(&mut self) {
+		if let Some(running) = self.running.as_mut() {
+			running.incomplete = true;
 		}
 	}
 }
@@ -1831,6 +1857,9 @@ where
 
 						self.dht.on_pending_affinities();
 						self.dht.refresh_connections(&self.network);
+						if self.dht.take_major_sync_settled() {
+							self.request_initial_syncs_again();
+						}
 						self.send_due_announce_requests().await;
 					}
 					self.process_pending_affinities();
@@ -2168,15 +2197,12 @@ where
 		}
 	}
 
-	/// Whether a notification received while major-syncing may be processed. Statement data
-	/// needs current chain state, so only a v2 affinity control passes, and only with the DHT
-	/// path on. The SCALE variant tag is peeked, so a dropped batch is never decoded; a v1
-	/// payload carries no tag, its first byte belongs to the batch length.
+	/// Whether a notification received while major-syncing may be processed: one that
+	/// [`passes_major_sync`], and only with the DHT path on.
 	fn allowed_during_major_sync(&self, peer: &PeerId, notification: &[u8]) -> bool {
 		dht_enabled() &&
 			self.peers.get(peer).is_some_and(|peer_data| {
-				peer_data.protocol_version != PeerProtocolVersion::V1 &&
-					notification.starts_with(&[AFFINITY_VARIANT_INDEX])
+				passes_major_sync(peer_data.protocol_version, notification)
 			})
 	}
 
@@ -2360,6 +2386,11 @@ where
 						self.peers.get(&peer).is_some_and(|peer_data| peer_data.without_dht());
 					if !dht_enabled() || from_peer_without_dht {
 						self.dropped_statements_during_sync = true;
+					}
+					if dht_enabled() {
+						if let Some(peer_data) = self.peers.get_mut(&peer) {
+							peer_data.requested_sync.on_bodies_refused();
+						}
 					}
 					return;
 				}
@@ -2549,10 +2580,18 @@ where
 		}
 	}
 
+	/// Owe every peer that syncs by announce a request, for the statements that this node refused
+	/// during its major sync.
+	fn request_initial_syncs_again(&mut self) {
+		for peer_data in self.peers.values_mut().filter(|peer_data| peer_data.syncs_by_announce()) {
+			peer_data.requested_sync.request_due = true;
+		}
+	}
+
 	/// Send the request for an initial sync to every peer that is owed one. A node in major sync
-	/// drops the announces, so its requests wait for the end of the major sync.
+	/// refuses the bodies, so its requests wait until the major sync has settled.
 	async fn send_due_announce_requests(&mut self) {
-		if self.sync.is_major_syncing() {
+		if self.sync.is_major_syncing() || !self.dht.major_sync_settled() {
 			return;
 		}
 		let due: Vec<(PeerId, u64)> = self
@@ -2615,12 +2654,17 @@ where
 			self.end_requested_sync_if_done(who);
 			return;
 		}
-		let known = self.statement_store.known_short_hashes(&hashes);
 		let mut bitmap = vec![0u8; hashes.len().div_ceil(8)];
-		for (position, (short, known)) in hashes.iter().zip(known).enumerate() {
-			if !known && !self.validating_short_hashes.contains(short) {
-				set_wanted(&mut bitmap, position);
-				running.wanted.insert(*short);
+		// A node in major sync refuses the bodies, so it asks for none.
+		if self.sync.is_major_syncing() {
+			running.incomplete = true;
+		} else {
+			let known = self.statement_store.known_short_hashes(&hashes);
+			for (position, (short, known)) in hashes.iter().zip(known).enumerate() {
+				if !known && !self.validating_short_hashes.contains(short) {
+					set_wanted(&mut bitmap, position);
+					running.wanted.insert(*short);
+				}
 			}
 		}
 		let wanted = running.wanted.len();
@@ -2661,8 +2705,7 @@ where
 	}
 
 	/// End the initial sync requested from `who` once its final announce has arrived and none of
-	/// its bodies waits for validation. A sync that lost a wanted body to the full validation
-	/// queue is requested again.
+	/// its bodies waits for validation. An incomplete sync is requested again.
 	fn end_requested_sync_if_done(&mut self, who: PeerId) {
 		let Some(peer_data) = self.peers.get_mut(&who) else { return };
 		let sync = &mut peer_data.requested_sync;
@@ -2672,10 +2715,10 @@ where
 		else {
 			return;
 		};
-		if ended.dropped_body {
+		if ended.incomplete {
 			log::debug!(
 				target: LOG_TARGET,
-				"The initial sync from {who} lost a body to the full validation queue, requesting again",
+				"The initial sync from {who} was incomplete, requesting again",
 			);
 			sync.request_due = true;
 			return;
@@ -10866,9 +10909,9 @@ mod tests {
 
 		let sync = &mut handler.peers.get_mut(&peer).unwrap().requested_sync;
 		sync.on_bodies_dropped(iter::once(&unasked));
-		assert!(!sync.running.as_ref().unwrap().dropped_body);
+		assert!(!sync.running.as_ref().unwrap().incomplete);
 		sync.on_bodies_dropped(iter::once(&wanted));
-		assert!(sync.running.as_ref().unwrap().dropped_body);
+		assert!(sync.running.as_ref().unwrap().incomplete);
 
 		handler.on_announce(peer, 2, request_id, Vec::new()).await;
 		assert!(running_request(&handler, &peer).is_none());
@@ -10884,5 +10927,122 @@ mod tests {
 		assert!(sync.requested_at.is_some());
 		handler.send_due_announce_requests().await;
 		assert_eq!(sent_requests(&notifications), vec![request_id, request_id + 1]);
+	}
+
+	#[test]
+	fn a_node_in_major_sync_takes_the_messages_that_carry_no_statement() {
+		let filter = StatementMessage::ExplicitTopicAffinity(filter_over(&[topic(7)])).encode();
+		let request = StatementMessage::AnnounceRequest { id: 1 }.encode();
+		let announce = StatementMessage::Announce {
+			id: 1,
+			request_id: 1,
+			hashes: AnnouncedHashes::truncate_from(vec![ShortHash::default()]),
+		}
+		.encode();
+		let answer =
+			StatementMessage::Want { announce_id: 1, wanted: WantedBitmap::truncate_from(vec![1]) }
+				.encode();
+		let bodies = StatementMessage::encode_statement_refs(&[&statement_with(b"a")]);
+
+		for message in [&filter, &request, &announce, &answer] {
+			assert!(passes_major_sync(PeerProtocolVersion::VStaging, message));
+		}
+		assert!(!passes_major_sync(PeerProtocolVersion::VStaging, &bodies));
+		assert!(!passes_major_sync(PeerProtocolVersion::VStaging, &[]));
+
+		assert!(passes_major_sync(PeerProtocolVersion::V3, &filter));
+		for message in [&request, &announce, &answer, &bodies] {
+			assert!(!passes_major_sync(PeerProtocolVersion::V3, message));
+			assert!(!passes_major_sync(PeerProtocolVersion::V1, message));
+		}
+		assert!(!passes_major_sync(PeerProtocolVersion::V1, &filter));
+	}
+
+	#[tokio::test]
+	async fn a_node_in_major_sync_asks_for_no_body() {
+		let (mut handler, _store, network, notifications, _, peer_ids) = build_handler(1);
+		let peer = peer_ids[0];
+		let request_id = request_initial_sync(&mut handler, peer).await;
+		let hashes = vec![short_hash(&statement_with(b"lacking").hash())];
+
+		handler.sync.major_syncing.store(true, Ordering::Relaxed);
+		handler.on_announce(peer, 1, request_id, hashes).await;
+
+		assert_eq!(sent_answers(&notifications), vec![(1, vec![0])]);
+		assert!(network.get_reports().is_empty());
+
+		handler.on_announce(peer, 2, request_id, Vec::new()).await;
+		assert!(running_request(&handler, &peer).is_none());
+		assert!(
+			handler.peers.get(&peer).unwrap().requested_sync.request_due,
+			"the sync that asked for nothing runs again"
+		);
+	}
+
+	#[tokio::test]
+	async fn refused_bodies_lead_to_a_second_request() {
+		let (mut handler, _store, _network, _notifications, _, peer_ids) = build_handler(1);
+		let peer = peer_ids[0];
+		let request_id = request_initial_sync(&mut handler, peer).await;
+
+		handler.peers.get_mut(&peer).unwrap().requested_sync.on_bodies_refused();
+		handler.on_announce(peer, 1, request_id, Vec::new()).await;
+
+		assert!(handler.peers.get(&peer).unwrap().requested_sync.request_due);
+	}
+
+	#[tokio::test]
+	async fn a_settled_major_sync_owes_each_announce_peer_a_request() {
+		let (mut handler, _store, _network, notifications, _, peer_ids) = build_handler(2);
+		let (peer, legacy_peer) = (peer_ids[0], peer_ids[1]);
+		make_announce_peer(&mut handler, peer, None);
+
+		handler.request_initial_syncs_again();
+
+		assert!(handler.peers.get(&peer).unwrap().requested_sync.request_due);
+		assert!(!handler.peers.get(&legacy_peer).unwrap().requested_sync.request_due);
+
+		handler.dht.on_major_sync();
+		handler.send_due_announce_requests().await;
+		assert!(sent_requests(&notifications).is_empty(), "the major sync has not settled");
+	}
+
+	#[tokio::test]
+	async fn a_sender_in_major_sync_holds_the_wanted_bodies() {
+		let (mut handler, store, network, notifications, _, peer_ids) = build_handler(1);
+		let peer = peer_ids[0];
+		make_announce_peer(&mut handler, peer, Some(filter_over(&[topic(7)])));
+		let hash = store_statement_on(&store, topic(7), b"a");
+		request_announces(&mut handler, peer, 1);
+		run_sync_burst(&mut handler).await;
+		let announce_id = sent_announces(&notifications)[0].0;
+
+		handler.sync.major_syncing.store(true, Ordering::Relaxed);
+		handler.on_want(peer, announce_id, want_bitmap(1, &[0]));
+		run_sync_burst(&mut handler).await;
+		handler.disconnect_unanswered_announces();
+		assert!(sent_bodies(&notifications).is_empty());
+		assert!(network.get_disconnected_peers().is_empty());
+
+		handler.sync.major_syncing.store(false, Ordering::Relaxed);
+		run_sync_burst(&mut handler).await;
+		assert_eq!(sent_bodies(&notifications), vec![hash]);
+	}
+
+	#[tokio::test]
+	async fn a_sender_in_major_sync_keeps_the_request() {
+		let (mut handler, store, _network, notifications, _, peer_ids) = build_handler(1);
+		let peer = peer_ids[0];
+		make_announce_peer(&mut handler, peer, Some(filter_over(&[topic(7)])));
+		store_statement_on(&store, topic(7), b"a");
+
+		handler.sync.major_syncing.store(true, Ordering::Relaxed);
+		request_announces(&mut handler, peer, 1);
+		run_sync_burst(&mut handler).await;
+		assert!(sent_announces(&notifications).is_empty());
+
+		handler.sync.major_syncing.store(false, Ordering::Relaxed);
+		run_sync_burst(&mut handler).await;
+		assert_eq!(sent_announces(&notifications).len(), 1);
 	}
 }

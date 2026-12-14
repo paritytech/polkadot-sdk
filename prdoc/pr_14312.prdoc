@@ -1,0 +1,14 @@
+title: 'statement-store: the initial sync waits for the end of major sync'
+doc:
+- audience: Node Dev
+  description: |-
+    A node in major sync refuses statement bodies, and the initial sync on `statement/staging` now
+    waits for it. Such a node takes the announce request, the announce and its answer from a
+    staging peer, next to the affinity filter. As a receiver it answers each announce with no bit
+    set, and it sends a new request to every full staging peer once it has stayed out of major
+    sync for 5 seconds. As a sender it keeps the request and the answer of the peer, and sends the
+    wanted bodies and the next announces when the major sync ends. A node without the staging flag
+    does not change.
+crates:
+- name: sc-network-statement
+  bump: minor

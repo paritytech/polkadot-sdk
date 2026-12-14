@@ -502,6 +502,15 @@ impl DhtOrchestrator {
 		self.major_sync_seen_at
 			.is_none_or(|seen_at| seen_at.elapsed() >= MAJOR_SYNC_SETTLE_PERIOD)
 	}
+
+	/// Whether a major sync has settled since the last call.
+	pub(crate) fn take_major_sync_settled(&mut self) -> bool {
+		let settled = self.major_sync_seen_at.is_some() && self.major_sync_settled();
+		if settled {
+			self.major_sync_seen_at = None;
+		}
+		settled
+	}
 }
 #[cfg(test)]
 mod tests {
@@ -969,6 +978,21 @@ mod tests {
 		assert_eq!(filters[0], before_sync);
 		assert!(filters[1].contains(&topic(3)));
 		assert_eq!(orchestrator.advertised_filter(), filters[1]);
+	}
+
+	#[test]
+	fn a_settled_major_sync_is_reported_once() {
+		let mut orchestrator = orchestrator();
+		assert!(!orchestrator.take_major_sync_settled(), "no major sync was seen");
+
+		orchestrator.on_major_sync();
+		assert!(!orchestrator.take_major_sync_settled(), "the major sync has not settled");
+
+		orchestrator.major_sync_seen_at = Instant::now().checked_sub(MAJOR_SYNC_SETTLE_PERIOD);
+		assert!(orchestrator.major_sync_seen_at.is_some());
+		assert!(orchestrator.take_major_sync_settled());
+		assert!(!orchestrator.take_major_sync_settled());
+		assert!(orchestrator.major_sync_settled());
 	}
 
 	#[test]
