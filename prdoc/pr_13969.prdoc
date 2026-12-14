@@ -1,0 +1,22 @@
+title: Validator service monitoring - validator connections latency (networking check)
+doc:
+- audience: Node Dev
+  description: |-
+    This check measures the median latency of our link to the validators of the current session.
+
+    The PR modifies the network backends to keep the latest RTT time for each peer, delivered by the ping protocol with `DiscoveryEvent::Ping`. A new `PeerRtts` command is added which exports the RTT data. Note that the mapping is PeerId -> RTT.
+
+    The new command is issued from the polkadot service builder on each 60 seconds (RTT_POLL_INTERVAL) and the result is passed to the health subsystem. Since the latter knows nothing about PeerIDs the `ConnectedValidators` observation is modified to hold both `AuthorityDiscoveryId` and its corresponding `PeerId`.
+
+    The check uses the RTT information to calculate the median latency to all peers. The target value is 500ms.
+
+    The resolution of the check is determined by RTT_POLL_INTERVAL(60 secs) and TICK_INTERVAL (10 mins). With the currently selected parameters the median is calculated over approximately 10 samples per peer.
+crates:
+- name: polkadot-node-core-health
+  bump: patch
+- name: polkadot-gossip-support
+  bump: patch
+- name: polkadot-service
+  bump: patch
+- name: sc-network
+  bump: patch
