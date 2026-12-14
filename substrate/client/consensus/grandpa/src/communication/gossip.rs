@@ -1588,6 +1588,11 @@ impl<Block: BlockT> GossipValidator<Block> {
 		self.inner.write().note_catch_up_message_checked(who, round)
 	}
 
+	/// Whether we already reached `round`, e.g. through regular voting.
+	pub(super) fn round_reached(&self, round: Round) -> bool {
+		self.inner.read().local_view.as_ref().is_some_and(|view| view.round >= round)
+	}
+
 	/// Note that a catch up message from `who` failed the full check, or failed to be imported.
 	pub(super) fn note_catch_up_message_failed(&self, who: &PeerId) {
 		self.inner.write().note_catch_up_message_failed(who);

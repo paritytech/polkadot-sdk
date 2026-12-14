@@ -684,7 +684,11 @@ fn incoming_global<B: BlockT>(
 				gossip_validator.note_catch_up_message_processed(&who);
 			},
 			voter::CatchUpProcessingOutcome::Bad(_) => {
-				gossip_engine.lock().report(who, cost::INVALID_CATCH_UP);
+				// the voter also rejects a catch up to a round it reached while the catch up
+				// waited for its blocks to be imported.
+				if !gossip_validator.round_reached(round) {
+					gossip_engine.lock().report(who, cost::INVALID_CATCH_UP);
+				}
 				gossip_validator.note_catch_up_message_failed(&who);
 			},
 		};

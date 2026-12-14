@@ -1206,6 +1206,25 @@ fn stale_catch_up_reply_is_neither_imported_nor_penalized() {
 }
 
 #[test]
+fn catch_up_rejected_after_we_reached_its_round_is_not_penalized() {
+	let (peer, other) = (PeerId::random(), PeerId::random());
+	let mut tester = CatchUpTester::new(&[peer, other]);
+	assert_eq!(tester.announce_round(&peer, 10), vec![peer]);
+
+	tester.receive(&peer, catch_up_reply(9, false));
+	let mut callback = tester.next_catch_up().expect("valid reply is imported");
+
+	// while the reply waited for its blocks to be imported, we reached its round through regular
+	// voting, so the voter rejects it. The peer did nothing wrong.
+	tester.note_round(10);
+	callback.run(CatchUpOutcome::bad());
+	assert!(!reports_for(&tester.drive(), &peer).iter().any(is_penalty));
+
+	// the rejected reply doesn't hold up further catch up requests.
+	assert_eq!(tester.announce_round(&other, 30), vec![other]);
+}
+
+#[test]
 fn voter_rejecting_catch_up_frees_its_request_slot() {
 	let peers = (0..4).map(|_| PeerId::random()).collect::<Vec<_>>();
 	let (rejected, waiting) = (peers[0], peers[3]);
