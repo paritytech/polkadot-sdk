@@ -1194,6 +1194,10 @@ impl<T: Config> Pallet<T> {
 			return None;
 		}
 
+		// Archives keep these sends even if the trie update fails, so their positions stay used.
+		for (stream, frontier) in &touched {
+			OutboundFrontier::<T>::insert(stream, frontier);
+		}
 		let roots = touched.iter().map(|(stream, frontier)| (*stream, frontier.root().0));
 		let root = match Self::fold_into_tree(roots) {
 			Ok(root) => root,
@@ -1208,10 +1212,6 @@ impl<T: Config> Pallet<T> {
 				return None;
 			},
 		};
-		// Keep the stored frontiers intact until the trie update succeeds.
-		for (stream, frontier) in &touched {
-			OutboundFrontier::<T>::insert(stream, frontier);
-		}
 		BlockStreamsRoot::<T>::put(Some(root));
 		frame_system::Pallet::<T>::deposit_log(DigestItem::Consensus(
 			SPMS_ENGINE_ID,

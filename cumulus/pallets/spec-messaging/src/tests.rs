@@ -319,7 +319,7 @@ fn the_tree_cache_commits_the_from_scratch_root_across_blocks() {
 }
 
 #[test]
-fn a_missing_tree_node_commits_no_root_and_writes_nothing() {
+fn a_missing_tree_node_commits_no_root_and_keeps_the_sends() {
 	new_test_ext().execute_with(|| {
 		for num in 0..3 {
 			SpecMessaging::append_to_stream(stream(num), b"a".to_vec()).unwrap();
@@ -328,19 +328,32 @@ fn a_missing_tree_node_commits_no_root_and_writes_nothing() {
 		let Some(TreeRootEntry::Node { key, .. }) = TreeRoot::<Test>::get() else {
 			panic!("three streams have an inner root node");
 		};
-		TreeNodes::<Test>::remove(key);
+		let node = TreeNodes::<Test>::take(key);
 		let (entry, nodes) =
 			(TreeRoot::<Test>::get(), TreeNodes::<Test>::iter().collect::<Vec<_>>());
 
 		SpecMessaging::append_to_stream(stream(0), b"b".to_vec()).unwrap();
-		let before = OutboundFrontier::<Test>::get(stream(0));
-		let pending = OutboundMessages::<Test>::get(stream(0));
 		assert_eq!(SpecMessaging::commit_streams_root(), None);
-		assert_eq!(OutboundFrontier::<Test>::get(stream(0)), before);
-		assert_eq!(OutboundMessages::<Test>::get(stream(0)), pending);
+		assert_eq!(sent_on(stream(0)), vec![b"b".to_vec()]);
 		assert_eq!(read_streams_root(&System::digest()), None);
 		assert_eq!(TreeRoot::<Test>::get(), entry);
 		assert_eq!(TreeNodes::<Test>::iter().collect::<Vec<_>>(), nodes);
+
+		// Once the node is back, the stream's next commit covers the failed block's send.
+		TreeNodes::<Test>::set(key, node);
+		roll_one_block();
+		assert_eq!(
+			SpecMessaging::append_to_stream(stream(0), b"c".to_vec()),
+			Ok(MessagePosition(2))
+		);
+		assert_eq!(
+			SpecMessaging::commit_streams_root(),
+			Some(expected_root(&[
+				(stream(0), &[b"a", b"b", b"c"]),
+				(stream(1), &[b"a"]),
+				(stream(2), &[b"a"]),
+			]))
+		);
 	});
 }
 
