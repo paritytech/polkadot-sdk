@@ -302,6 +302,11 @@ fn is_wanted(bitmap: &[u8], position: usize) -> bool {
 	bitmap.get(position / 8).is_some_and(|byte| byte & (1 << (position % 8)) != 0)
 }
 
+/// Ask in the bitmap of a `Want` for the announced hash at `position`.
+fn set_wanted(bitmap: &mut [u8], position: usize) {
+	bitmap[position / 8] |= 1 << (position % 8);
+}
+
 /// Future resolving to statement import result.
 pub type StatementImportFuture = oneshot::Receiver<SubmitResult>;
 
@@ -2614,7 +2619,7 @@ where
 		let mut bitmap = vec![0u8; hashes.len().div_ceil(8)];
 		for (position, (short, known)) in hashes.iter().zip(known).enumerate() {
 			if !known && !self.validating_short_hashes.contains(short) {
-				bitmap[position / 8] |= 1 << (position % 8);
+				set_wanted(&mut bitmap, position);
 				running.wanted.insert(*short);
 			}
 		}
@@ -10328,7 +10333,7 @@ mod tests {
 	fn want_bitmap(announced: usize, positions: &[usize]) -> Vec<u8> {
 		let mut bitmap = vec![0u8; announced.div_ceil(8)];
 		for position in positions {
-			bitmap[position / 8] |= 1 << (position % 8);
+			set_wanted(&mut bitmap, *position);
 		}
 		bitmap
 	}

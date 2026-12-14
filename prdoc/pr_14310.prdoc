@@ -1,0 +1,17 @@
+title: 'statement-store: the receiver requests the initial sync and answers the announces'
+doc:
+- audience: Node Dev
+  description: |-
+    A full node on `statement/staging` requests an initial sync from each full staging peer after
+    connect, right after its filter of topics. It answers each announce with a set bit for each
+    statement that it lacks: one that the short hash index of the store does not know and that
+    does not wait for validation. The initial sync ends when the final announce has arrived and
+    the store has admitted or refused each body that came before it, and the histogram
+    `substrate_sync_statement_requested_sync_duration_seconds` records the time from the request.
+    When the full validation queue drops a wanted body, the node sends the request again. A peer
+    loses reputation for an announce with a request id that the node never sent and for more than
+    50 000 announced hashes in a second. A node in major sync holds its request until the major
+    sync ends, and a node without the staging flag does not change.
+crates:
+- name: sc-network-statement
+  bump: minor
