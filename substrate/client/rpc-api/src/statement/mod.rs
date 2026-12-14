@@ -23,7 +23,10 @@
 //! (submit a SCALE-encoded statement). See the `StatementApi` trait below for the wire-format
 //! examples.
 
-use jsonrpsee::{core::RpcResult, proc_macros::rpc};
+use jsonrpsee::{
+	core::{RpcResult, SubscriptionResult},
+	proc_macros::rpc,
+};
 use sp_core::Bytes;
 use sp_statement_store::{StatementEvent, SubmitResult, TopicFilter};
 
@@ -54,6 +57,9 @@ pub trait StatementApi {
 	///
 	///  If there are no statements in the store matching the filter, an empty batch of statements
 	/// is sent.
+	///
+	/// New statements wait in a bounded buffer while the client reads. When the buffer overflows,
+	/// the subscription ends with an error notification and the client has to subscribe again.
 	///
 	/// # Examples
 	///
@@ -97,7 +103,7 @@ pub trait StatementApi {
 		item = StatementEvent,
 		with_extensions,
 	)]
-	fn subscribe_statement(&self, topic_filter: TopicFilter);
+	async fn subscribe_statement(&self, topic_filter: TopicFilter) -> SubscriptionResult;
 
 	/// Submit a SCALE-encoded statement.
 	///

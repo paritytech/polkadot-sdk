@@ -74,7 +74,7 @@ use sp_statement_store::{
 	runtime_api::{StatementSource, StatementStoreExt},
 	AccountId, AdmittedBatch, BlockHash, Channel, DecryptionKey, FilterDecision, Hash,
 	InvalidReason, OptimizedTopicFilter, RejectionReason, Result, SignatureVerificationResult,
-	Statement, StatementAllowance, StatementEvent, SubmitResult,
+	Statement, StatementAllowance, SubmitResult,
 };
 pub use sp_statement_store::{Error, StatementStore, Topic, MAX_TOPICS};
 use std::{
@@ -1016,6 +1016,15 @@ impl Resubmission {
 enum IndexSet {
 	Topic(Topic),
 	DecKey(Option<DecryptionKey>),
+}
+
+/// Which statements a scan selects by their decryption key.
+#[derive(Clone, Copy)]
+enum KeyFilter {
+	/// Every statement, with or without a decryption key.
+	Any,
+	/// Statements with exactly this decryption key, `None` selecting those without one.
+	Exact(Option<DecryptionKey>),
 }
 
 impl IndexSet {
@@ -2093,7 +2102,7 @@ impl Store {
 	/// index for every filter kind. Used both for ad-hoc reads and for subscription snapshots.
 	fn iterate_with(
 		&self,
-		key: Option<DecryptionKey>,
+		key: KeyFilter,
 		topic_filter: &OptimizedTopicFilter,
 		f: impl FnMut(&Hash) -> Result<()>,
 	) -> Result<()> {
@@ -2107,9 +2116,12 @@ impl Store {
 	/// Streams every hash for a decryption key directly from disk.
 	fn iterate_with_any(
 		&self,
-		key: Option<DecryptionKey>,
+		key: KeyFilter,
 		mut f: impl FnMut(&Hash) -> Result<()>,
 	) -> Result<()> {
+		let KeyFilter::Exact(key) = key else {
+			return self.enumerate_hashes()?.iter().try_for_each(f);
+		};
 		let prefix = IndexSet::DecKey(key).prefix();
 		let mut iter = self.db.iter(col::INDEX_BY_DEC_KEY).map_err(|e| Error::Db(e.to_string()))?;
 		iter.seek(&prefix).map_err(|e| Error::Db(e.to_string()))?;
@@ -2129,11 +2141,14 @@ impl Store {
 	/// matching the in-memory behaviour callers already tolerate.
 	fn iterate_with_match_any(
 		&self,
-		key: Option<DecryptionKey>,
+		key: KeyFilter,
 		topics: &HashSet<Topic>,
 		mut f: impl FnMut(&Hash) -> Result<()>,
 	) -> Result<()> {
-		let key_set = IndexSet::DecKey(key);
+		let key_sets: Vec<IndexSet> = match key {
+			KeyFilter::Any => Vec::new(),
+			KeyFilter::Exact(key) => vec![IndexSet::DecKey(key)],
+		};
 		for topic in topics {
 			let prefix = topic[..].to_vec();
 			let mut iter =
@@ -2144,7 +2159,7 @@ impl Store {
 					break;
 				}
 				if let Some(hash) = hash_from_index_key(&k) {
-					if self.index_set_contains(&key_set, &hash)? {
+					if self.hash_in_all_sets(&hash, &key_sets)? {
 						f(&hash)?;
 					}
 				}
@@ -2160,15 +2175,20 @@ impl Store {
 	/// against disk then happen without holding the lock.
 	fn iterate_with_match_all(
 		&self,
-		key: Option<DecryptionKey>,
+		key: KeyFilter,
 		topics: &HashSet<Topic>,
 		mut f: impl FnMut(&Hash) -> Result<()>,
 	) -> Result<()> {
 		if topics.len() > MAX_TOPICS {
 			return Ok(());
 		}
+		if topics.is_empty() {
+			return self.iterate_with_any(key, f);
+		}
 		let mut sets = Vec::with_capacity(topics.len() + 1);
-		sets.push(IndexSet::DecKey(key));
+		if let KeyFilter::Exact(key) = key {
+			sets.push(IndexSet::DecKey(key));
+		}
 		for topic in topics {
 			sets.push(IndexSet::Topic(*topic));
 		}
@@ -2228,7 +2248,7 @@ impl Store {
 		mut f: impl FnMut(Statement) -> Option<R>,
 	) -> Result<Vec<R>> {
 		let mut result = Vec::new();
-		self.iterate_with(key, topic_filter, |hash| {
+		self.iterate_with(KeyFilter::Exact(key), topic_filter, |hash| {
 			if let Some(statement) = self.read_statement(hash)? {
 				if let Some(data) = f(statement) {
 					result.push(data);
@@ -3655,23 +3675,21 @@ impl StatementStoreSubscriptionApi for Store {
 	fn subscribe_statement(
 		&self,
 		topic_filter: OptimizedTopicFilter,
-	) -> Result<(Vec<Vec<u8>>, async_channel::Sender<StatementEvent>, SubscriptionStatementsStream)>
-	{
+	) -> Result<(Vec<Vec<u8>>, SubscriptionStatementsStream)> {
 		// Avoid overlap between the subscribe-time snapshot and live delivery using a
 		// sequence-number watermark. Under the submit-index write lock, atomically with respect
 		// to sequence assignment, capture the current boundary `W` and enqueue the subscription
 		// registration tagged with `W`.
-		let (subscription_sender, subscription_stream, watermark) = {
+		let (subscription_stream, watermark) = {
 			let mut submit_index = self.submit_index.write();
 			let watermark = submit_index.begin_scan();
-			let (sender, stream) =
-				self.subscription_manager.subscribe(topic_filter.clone(), watermark);
-			(sender, stream, watermark)
+			let (_, stream) = self.subscription_manager.subscribe(topic_filter.clone(), watermark);
+			(stream, watermark)
 		};
 		let _scan_guard = ScanGuard { store: self, watermark };
 
 		let mut hashes = HashSet::new();
-		self.iterate_with(None, &topic_filter, |hash| {
+		self.iterate_with(KeyFilter::Any, &topic_filter, |hash| {
 			hashes.insert(*hash);
 			Ok(())
 		})?;
@@ -3691,15 +3709,7 @@ impl StatementStoreSubscriptionApi for Store {
 			}
 		}
 
-		if existing_statements.is_empty() {
-			subscription_sender
-				.send_blocking(StatementEvent::NewStatements {
-					statements: vec![],
-					remaining: Some(0),
-				})
-				.ok();
-		}
-		Ok((existing_statements, subscription_sender, subscription_stream))
+		Ok((existing_statements, subscription_stream))
 	}
 }
 
@@ -7194,31 +7204,26 @@ mod tests {
 		}
 
 		// First subscribe → should get 3 existing statements
-		let (existing, sender, stream) =
-			store.subscribe_statement(OptimizedTopicFilter::Any).unwrap();
+		let (existing, stream) = store.subscribe_statement(OptimizedTopicFilter::Any).unwrap();
 		assert_eq!(existing.len(), 3, "First subscribe should return 3 existing statements");
 
 		// Drop stream
 		drop(stream);
-		drop(sender);
 
 		// Submit 2 more while disconnected
 		for i in 3..5u8 {
 			assert_eq!(store.submit(signed_statement(i), source), SubmitResult::New);
 		}
-		let (existing, sender, stream) =
-			store.subscribe_statement(OptimizedTopicFilter::Any).unwrap();
+		let (existing, stream) = store.subscribe_statement(OptimizedTopicFilter::Any).unwrap();
 		assert_eq!(existing.len(), 5, "Re-subscribe should return all 5 current statements");
 
 		// Drop and remove one statement
 		drop(stream);
-		drop(sender);
 		let hash_to_remove = signed_statement(0).hash();
 		store.remove(&hash_to_remove).unwrap();
 
 		// Re-subscribe → should get 4
-		let (existing, _sender, _stream) =
-			store.subscribe_statement(OptimizedTopicFilter::Any).unwrap();
+		let (existing, _stream) = store.subscribe_statement(OptimizedTopicFilter::Any).unwrap();
 		assert_eq!(existing.len(), 4, "Re-subscribe after removal should return 4 statements");
 	}
 
@@ -7245,23 +7250,21 @@ mod tests {
 
 		// Subscribe with MatchAll([A]) → s1, s3
 		let filter_a = OptimizedTopicFilter::MatchAll(std::collections::HashSet::from([topic_a]));
-		let (existing, sender, stream) = store.subscribe_statement(filter_a.clone()).unwrap();
+		let (existing, stream) = store.subscribe_statement(filter_a.clone()).unwrap();
 		assert_eq!(existing.len(), 2, "MatchAll([A]) should match s1 and s3");
 
 		// Drop and add s4 with topic A
-		drop(sender);
 		drop(stream);
 		let s4 = signed_statement_with_topics(4, &[topic_a], None);
 		assert_eq!(store.submit(s4, source), SubmitResult::New);
 		// Re-subscribe with same filter → s1, s3, s4
-		let (existing, sender, stream) = store.subscribe_statement(filter_a).unwrap();
+		let (existing, stream) = store.subscribe_statement(filter_a).unwrap();
 		assert_eq!(existing.len(), 3, "Re-subscribe MatchAll([A]) should return s1, s3, s4");
 
 		// Drop and re-subscribe with different filter MatchAll([B]) → s2, s3
-		drop(sender);
 		drop(stream);
 		let filter_b = OptimizedTopicFilter::MatchAll(std::collections::HashSet::from([topic_b]));
-		let (existing, _sender, _stream) = store.subscribe_statement(filter_b).unwrap();
+		let (existing, _stream) = store.subscribe_statement(filter_b).unwrap();
 		assert_eq!(existing.len(), 2, "Re-subscribe MatchAll([B]) should return s2 and s3");
 	}
 
@@ -7284,8 +7287,7 @@ mod tests {
 		assert_eq!(store.submit(b.clone(), source), SubmitResult::New);
 
 		// The snapshot must contain exactly the pre-existing statements.
-		let (existing, _sender, mut stream) =
-			store.subscribe_statement(OptimizedTopicFilter::Any).unwrap();
+		let (existing, mut stream) = store.subscribe_statement(OptimizedTopicFilter::Any).unwrap();
 		let mut snapshot: Vec<Statement> = existing
 			.iter()
 			.map(|bytes| Statement::decode(&mut &bytes[..]).unwrap())
@@ -7344,12 +7346,35 @@ mod tests {
 
 		let filter =
 			OptimizedTopicFilter::MatchAny(std::collections::HashSet::from([topic_a, topic_b]));
-		let (existing, _sender, _stream) = store.subscribe_statement(filter).unwrap();
+		let (existing, _stream) = store.subscribe_statement(filter).unwrap();
 		assert_eq!(
 			existing.len(),
 			1,
 			"MatchAny snapshot must not duplicate a multi-topic statement"
 		);
+	}
+
+	#[test]
+	fn subscription_snapshot_includes_statements_with_decryption_key() {
+		use crate::StatementStoreSubscriptionApi;
+		use sp_statement_store::OptimizedTopicFilter;
+
+		let (store, _temp) = test_store();
+		let t = topic(1);
+		let plain = signed_statement_with_topics(1, &[t], None);
+		let keyed = signed_statement_with_topics(2, &[t], Some(dec_key(7)));
+		assert_eq!(store.submit(plain, StatementSource::Local), SubmitResult::New);
+		assert_eq!(store.submit(keyed, StatementSource::Local), SubmitResult::New);
+
+		let topics = std::collections::HashSet::from([t]);
+		for filter in [
+			OptimizedTopicFilter::Any,
+			OptimizedTopicFilter::MatchAll(topics.clone()),
+			OptimizedTopicFilter::MatchAny(topics),
+		] {
+			let (existing, _stream) = store.subscribe_statement(filter.clone()).unwrap();
+			assert_eq!(existing.len(), 2, "{filter:?} snapshot must hold both statements");
+		}
 	}
 
 	#[tokio::test]
@@ -7373,7 +7398,7 @@ mod tests {
 		assert_eq!(store.submit(b, source), SubmitResult::New);
 
 		let filter = OptimizedTopicFilter::MatchAll(std::collections::HashSet::from([t]));
-		let (existing, _sender, mut stream) = store.subscribe_statement(filter).unwrap();
+		let (existing, mut stream) = store.subscribe_statement(filter).unwrap();
 		assert_eq!(
 			existing.len(),
 			2,
@@ -7446,7 +7471,7 @@ mod tests {
 		});
 
 		let filter = OptimizedTopicFilter::MatchAll(HashSet::from([t]));
-		let (existing, _sender, mut stream) = store.subscribe_statement(filter).unwrap();
+		let (existing, mut stream) = store.subscribe_statement(filter).unwrap();
 
 		submitter.join().unwrap();
 

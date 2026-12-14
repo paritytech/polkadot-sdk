@@ -1105,6 +1105,13 @@ mod test {
 	}
 
 	#[test]
+	fn empty_match_all_filter_matches_everything() {
+		let filter: crate::OptimizedTopicFilter =
+			crate::TopicFilter::MatchAll(Default::default()).into();
+		assert!(matches!(filter, crate::OptimizedTopicFilter::Any));
+	}
+
+	#[test]
 	fn statement_type_info_matches_encoding() {
 		// Statement has custom Encode/Decode that encodes as Vec<Field>.
 		// Verify that TypeInfo reflects this by containing a reference to Vec<Field>.

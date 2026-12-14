@@ -278,52 +278,143 @@ async fn subscribe_rejects_more_than_4_topics_in_match_all() {
 	);
 }
 
-#[tokio::test]
-async fn send_in_chunks_empty_input() {
-	let (sender, receiver) = async_channel::bounded(16);
-	send_in_chunks(vec![], sender).await;
-	assert!(receiver.try_recv().is_err(), "No messages should be sent for empty input");
+/// Builds the statement RPC over a store that lets the test account keep 1000 statements.
+fn test_rpc() -> (RpcModule<StatementStore>, tempfile::TempDir) {
+	let executor = test_executor();
+	let client = Arc::new(
+		TestClientBuilder::with_default_backend()
+			.add_extra_storage(
+				statement_allowance_key([0; 32]),
+				StatementAllowance { max_count: 1000, max_size: 10_000_000 }.encode(),
+			)
+			.build(),
+	);
+	let temp_dir = tempfile::tempdir().expect("Failed to create temp dir");
+	let store = Store::new_shared(
+		temp_dir.path(),
+		Default::default(),
+		Arc::clone(&client) as Arc<_>,
+		Arc::new(sc_keystore::LocalKeystore::in_memory()),
+		None,
+		Box::new(executor.as_ref().clone()),
+	)
+	.expect("Failed to create statement store");
+
+	let api = super::StatementStore::new(Arc::clone(&store) as Arc<_>, executor);
+	(api.into_rpc(), temp_dir)
 }
 
-#[tokio::test]
-async fn send_in_chunks_single_small_statement() {
-	let (sender, receiver) = async_channel::bounded(16);
+async fn submit(api_rpc: &RpcModule<StatementStore>, statement: &Statement) {
+	let encoded: Bytes = statement.encode().into();
+	let result: SubmitResult = api_rpc
+		.call("statement_submit", (encoded,))
+		.await
+		.expect("Failed to submit statement");
+	assert_eq!(result, SubmitResult::New);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 10)]
+async fn empty_match_all_receives_new_statements() {
+	let (api_rpc, _temp_dir) = test_rpc();
+	let mut subscription = api_rpc
+		.subscribe_unbounded(
+			"statement_subscribeStatement",
+			(TopicFilter::MatchAll(Default::default()),),
+		)
+		.await
+		.expect("Failed to subscribe");
+
+	let StatementEvent::NewStatements { statements: batch, .. } =
+		subscription.next::<StatementEvent>().await.expect("Bytes").expect("Success").0;
+	assert!(batch.is_empty(), "The store is empty at subscribe time");
+
+	let submitted = generate_statements();
+	for statement in &submitted {
+		submit(&api_rpc, statement).await;
+	}
+	check_submitted(submitted, None, subscription).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 10)]
+async fn subscription_ends_with_an_error_when_the_client_falls_behind() {
+	const SUBMITTED: u32 = 300;
+
+	let (api_rpc, _temp_dir) = test_rpc();
+	// A buffer of one message stands for a client that reads nothing.
+	let request =
+		r#"{"jsonrpc":"2.0","method":"statement_subscribeStatement","params":["any"],"id":1}"#;
+	let (response, mut notifications) =
+		api_rpc.raw_json_request(request, 1).await.expect("Failed to subscribe");
+	assert!(response.get().contains("\"result\""), "Failed to subscribe: {response}");
+
+	let mut statement = generate_statements().remove(0);
+	for sequence in 0..SUBMITTED {
+		statement.set_expiry_from_parts(u32::MAX, sequence);
+		submit(&api_rpc, &statement).await;
+	}
+	// Let the store match every statement before the client starts to read.
+	tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+
+	let mut received = 0;
+	let error = loop {
+		let notification =
+			notifications.recv().await.expect("An error notification ends the subscription");
+		if notification.get().contains("\"error\"") {
+			break notification;
+		}
+		received += 1;
+	};
+	assert!(error.get().contains(SUBSCRIPTION_LAGGED), "Unexpected error: {error}");
+	assert!(received < SUBMITTED, "The buffer should have overflowed");
+}
+
+#[test]
+fn split_in_chunks_empty_input() {
+	let events = split_in_chunks(vec![]);
+	assert_eq!(
+		events,
+		vec![StatementEvent::NewStatements { statements: vec![], remaining: Some(0) }],
+		"An empty batch should be sent for empty input"
+	);
+}
+
+#[test]
+fn split_in_chunks_single_small_statement() {
 	let statement = vec![1u8, 2, 3];
-	send_in_chunks(vec![statement.clone()], sender).await;
+	let mut events = split_in_chunks(vec![statement.clone()]).into_iter();
 
 	let StatementEvent::NewStatements { statements: bytes, .. } =
-		receiver.try_recv().expect("Should receive one chunk");
+		events.next().expect("Should receive one chunk");
 	assert_eq!(bytes.len(), 1);
 	assert_eq!(bytes[0].0, statement);
-	assert!(receiver.try_recv().is_err(), "No more messages expected");
+	assert!(events.next().is_none(), "No more messages expected");
 }
 
-#[tokio::test]
-async fn send_in_chunks_multiple_small_statements_fit_in_one_chunk() {
-	let (sender, receiver) = async_channel::bounded(16);
+#[test]
+fn split_in_chunks_multiple_small_statements_fit_in_one_chunk() {
 	let statements: Vec<Vec<u8>> = (0..10).map(|i| vec![i; 100]).collect();
-	send_in_chunks(statements.clone(), sender).await;
+	let mut events = split_in_chunks(statements.clone()).into_iter();
 
 	let StatementEvent::NewStatements { statements: bytes, .. } =
-		receiver.try_recv().expect("Should receive one chunk");
+		events.next().expect("Should receive one chunk");
 	assert_eq!(bytes.len(), 10);
 	for (i, b) in bytes.iter().enumerate() {
 		assert_eq!(b.0, statements[i]);
 	}
-	assert!(receiver.try_recv().is_err(), "No more messages expected");
+	assert!(events.next().is_none(), "No more messages expected");
 }
 
-#[tokio::test]
-async fn send_in_chunks_splits_large_statements() {
-	let (sender, receiver) = async_channel::bounded(16);
+#[test]
+fn split_in_chunks_splits_large_statements() {
 	// Each statement is 1 MB of SCALE bytes → 2 MB estimated JSON size.
 	// MAX_CHUNK_BYTES_LIMIT is 4 MB, so at most 2 statements per chunk.
 	let statement_size = 1024 * 1024;
 	let statements: Vec<Vec<u8>> = (0u8..5).map(|i| vec![i; statement_size]).collect();
-	send_in_chunks(statements.clone(), sender).await;
 
 	let mut all_received = Vec::new();
-	while let Ok(StatementEvent::NewStatements { statements: bytes, .. }) = receiver.try_recv() {
+	for StatementEvent::NewStatements { statements: bytes, .. } in
+		split_in_chunks(statements.clone())
+	{
 		// Each chunk's total JSON estimate must not exceed MAX_CHUNK_BYTES_LIMIT
 		let json_size: usize = bytes.iter().map(|b| b.0.len() * 2).sum();
 		assert!(
@@ -340,50 +431,50 @@ async fn send_in_chunks_splits_large_statements() {
 	}
 }
 
-#[tokio::test]
-async fn send_in_chunks_oversized_statement_is_skipped() {
-	let (sender, receiver) = async_channel::bounded(16);
+#[test]
+fn split_in_chunks_oversized_statement_is_skipped() {
 	// A single statement whose JSON estimate exceeds MAX_CHUNK_BYTES_LIMIT.
 	// The function skips it because the chunk is empty and the statement alone exceeds the limit.
 	let oversized = vec![0u8; MAX_CHUNK_BYTES_LIMIT];
-	send_in_chunks(vec![oversized], sender).await;
+	let events = split_in_chunks(vec![oversized]);
 
-	assert!(receiver.try_recv().is_err(), "Oversized statement should be silently dropped");
+	assert_eq!(
+		events,
+		vec![StatementEvent::NewStatements { statements: vec![], remaining: Some(0) }],
+		"Oversized statement should be silently dropped"
+	);
 }
 
-#[tokio::test]
-async fn send_in_chunks_oversized_statement_between_normal_ones() {
-	let (sender, receiver) = async_channel::bounded(16);
+#[test]
+fn split_in_chunks_oversized_statement_between_normal_ones() {
 	let small1 = vec![1u8; 100];
 	// JSON estimate = MAX_CHUNK_BYTES_LIMIT * 2, exceeds limit
 	let oversized = vec![0u8; MAX_CHUNK_BYTES_LIMIT];
 	let small2 = vec![2u8; 100];
-	send_in_chunks(vec![small1.clone(), oversized, small2.clone()], sender).await;
+	let mut events = split_in_chunks(vec![small1.clone(), oversized, small2.clone()]).into_iter();
 
 	// The oversized statement is skipped; small1 and small2 are sent together in one chunk.
 	let StatementEvent::NewStatements { statements: bytes, .. } =
-		receiver.try_recv().expect("Should receive chunk with both small statements");
+		events.next().expect("Should receive chunk with both small statements");
 	assert_eq!(bytes.len(), 2);
 	assert_eq!(bytes[0].0, small1);
 	assert_eq!(bytes[1].0, small2);
-	assert!(receiver.try_recv().is_err(), "No more messages expected");
+	assert!(events.next().is_none(), "No more messages expected");
 }
 
-#[tokio::test]
-async fn send_in_chunks_boundary_exact_fit() {
-	let (sender, receiver) = async_channel::bounded(16);
+#[test]
+fn split_in_chunks_boundary_exact_fit() {
 	// Create statements that exactly fill the limit: each is MAX_CHUNK_BYTES_LIMIT / 2 SCALE
 	// bytes → MAX_CHUNK_BYTES_LIMIT JSON bytes estimate per statement.
 	let half_limit = MAX_CHUNK_BYTES_LIMIT / 2;
 	let s1 = vec![1u8; half_limit];
 	let s2 = vec![2u8; half_limit];
 	let s3 = vec![3u8; half_limit];
-	send_in_chunks(vec![s1.clone(), s2.clone(), s3.clone()], sender).await;
 
-	let mut chunks = Vec::new();
-	while let Ok(StatementEvent::NewStatements { statements: bytes, .. }) = receiver.try_recv() {
-		chunks.push(bytes);
-	}
+	let chunks: Vec<_> = split_in_chunks(vec![s1.clone(), s2.clone(), s3.clone()])
+		.into_iter()
+		.map(|StatementEvent::NewStatements { statements, .. }| statements)
+		.collect();
 
 	assert_eq!(chunks.len(), 3, "Each statement should be its own chunk");
 	assert_eq!(chunks[0].len(), 1);
