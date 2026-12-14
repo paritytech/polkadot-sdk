@@ -48,7 +48,7 @@ fn set_outbound_frontier<T: Config>(stream: StreamId) {
 	OutboundFrontier::<T>::insert(stream, wide_frontier(peak));
 }
 
-/// The block's roll-over has run, as `on_initialize` does before anything else touches the block.
+/// Model a block whose messaging state has already rolled over.
 fn mark_rolled_over<T: Config>() {
 	let now = frame_system::Pallet::<T>::block_number().max(1u32.into());
 	frame_system::Pallet::<T>::set_block_number(now);
@@ -376,8 +376,7 @@ mod benchmarks {
 		}
 	}
 
-	/// `c` open inbound channels consumed, one message each. The `DataHandler` is not measured: its
-	/// weight is added per payload.
+	/// Consume one message on each of `c` open inbound channels.
 	#[benchmark(pov_mode = Measured)]
 	fn enact_channels(c: Linear<1, { T::MaxTouchedStreams::get() }>) {
 		let mut data = MessagingInherentData::default();

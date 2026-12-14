@@ -412,14 +412,11 @@ fn max_in_flight_gate_blocks_data_but_exempts_close() {
 		});
 		OutChannels::<Test>::insert(out_ch, out_st);
 
-		// Fill the in-flight gate:
 		for _ in 0..4 {
 			assert_ok!(SpecMessaging::send(out_ch, b"msg".to_vec()));
 		}
-		// The next send is rejected by the gate:
 		assert_err!(SpecMessaging::send(out_ch, b"5th".to_vec()), Error::<Test>::NoCredit);
 
-		// `CloseChannel` is exempt from the gate.
 		assert_ok!(SpecMessaging::close_channel(
 			RuntimeOrigin::root(),
 			out_ch.recipient,

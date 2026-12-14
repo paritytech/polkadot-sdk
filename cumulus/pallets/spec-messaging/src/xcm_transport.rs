@@ -14,9 +14,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! XCM over Speculative Messaging, on the peer's latest lane in domain 0, whose `Data` payload is
-//! the SCALE-encoded `VersionedXcm`. Inbound, [`EnqueueToXcmQueue`] uses one queue per sender and
-//! domain. Outbound, [`SpecMsgRouter`] sends to a sibling with no HRMP channel.
+//! XCM uses the newest outbound lane in domain 0 for each peer. Each `Data` leaf carries a
+//! SCALE-encoded `VersionedXcm`. [`EnqueueToXcmQueue`] uses one queue per sender and domain.
 
 use crate::{
 	BlockStreamsRoot, Config, DeliveryFeeFactor, Error, HrmpClosing, OnSpecMsgData,
