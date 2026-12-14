@@ -564,7 +564,13 @@ pub mod pallet {
 		#[pallet::call_index(0)]
 		#[pallet::weight({
 			let di = call.get_dispatch_info();
-			(T::WeightInfo::control_inherited_account().saturating_add(di.call_weight), di.class)
+			let call_len = call.encoded_size() as u32;
+			(
+				T::WeightInfo::control_inherited_account()
+					.saturating_add(T::WeightInfo::hash_call(call_len))
+					.saturating_add(di.call_weight),
+				di.class,
+			)
 		})]
 		pub fn control_inherited_account(
 			origin: OriginFor<T>,
@@ -587,7 +593,7 @@ pub mod pallet {
 				c.is_sub_type().is_none()
 			});
 
-			let call_hash = call.using_encoded(&T::Hashing::hash);
+			let call_hash = Self::hash_call(&call).1;
 			let call_result = call.dispatch(origin).map(|_| ()).map_err(|r| r.error);
 
 			Self::deposit_event(Event::<T>::RecoveredAccountControlled {
@@ -967,6 +973,11 @@ pub mod pallet {
 }
 
 impl<T: Config> Pallet<T> {
+	/// The encoded length of `call` and its hash.
+	pub(crate) fn hash_call(call: &<T as Config>::RuntimeCall) -> (u32, HashOf<T>) {
+		call.using_encoded(|encoded| (encoded.len() as u32, T::Hashing::hash(encoded)))
+	}
+
 	pub fn friend_group_footprint(friend_groups: &FriendGroupsOf<T>) -> Footprint {
 		if friend_groups.is_empty() {
 			defensive!("Do not call with empty friend groups");
