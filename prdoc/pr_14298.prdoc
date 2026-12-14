@@ -5,4 +5,8 @@ doc:
   - Runtime User
   description: 'Follow up to #12673: Always charge the caller the cold price for setting
     up the memory the callee frame declares.'
-crates: []
+crates:
+- name: pallet-revive
+  bump: major
+- name: asset-hub-westend-runtime
+  bump: patch
