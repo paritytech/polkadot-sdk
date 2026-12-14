@@ -1337,6 +1337,20 @@ impl<Block: BlockT> Inner<Block> {
 			return (Vec::new(), reports);
 		}
 
+		let pending = &mut self.pending_catch_up;
+		if pending.done {
+			pending.start_new_attempt();
+		}
+
+		// we don't ask anyone else while replies are on their way to the voter, as they likely
+		// catch us up, nor while all slots are taken. Either way requests are still open, so the
+		// attempt can't have ended.
+		let cannot_send = !pending.importing.is_empty() ||
+			(pending.free_slots() == 0 && !pending.open.is_empty());
+		if cannot_send {
+			return (Vec::new(), reports);
+		}
+
 		let ahead = self
 			.peers
 			.inner
@@ -1345,18 +1359,11 @@ impl<Block: BlockT> Inner<Block> {
 			.map(|(peer_id, peer)| (*peer_id, peer.view.round, peer.view.set_id))
 			.collect::<Vec<_>>();
 
-		let pending = &mut self.pending_catch_up;
 		let can_ask_more = pending.sent < MAX_CATCH_UP_REQUESTS_PER_ATTEMPT &&
 			ahead.iter().any(|(peer_id, ..)| !pending.asked.contains(peer_id));
 
-		if pending.done || (pending.open.is_empty() && !can_ask_more) {
+		if pending.open.is_empty() && !can_ask_more {
 			pending.start_new_attempt();
-		}
-
-		// the replies on their way to the voter likely catch us up, so we don't ask anyone else
-		// yet.
-		if !pending.importing.is_empty() {
-			return (Vec::new(), reports);
 		}
 
 		let free_slots = pending.free_slots();
