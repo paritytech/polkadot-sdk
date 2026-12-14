@@ -1148,7 +1148,7 @@ impl<Block: BlockT> Inner<Block> {
 		Action::ProcessAndDiscard(topic, benefit::BASIC_VALIDATED_CATCH_UP)
 	}
 
-	fn note_catch_up_message_checked(&mut self, who: &PeerId, round: Round) -> bool {
+	fn reserve_catch_up_import(&mut self, who: &PeerId, round: Round) -> bool {
 		let moves_us_forward = self.local_view.as_ref().is_some_and(|view| round > view.round);
 		let pending = &mut self.pending_catch_up;
 
@@ -1582,10 +1582,11 @@ impl<Block: BlockT> GossipValidator<Block> {
 		}
 	}
 
-	/// Note that a catch up message from `who` to `round` passed the full check. Returns whether it
-	/// should be imported: only if no other one is being imported, and it moves us forward.
-	pub(super) fn note_catch_up_message_checked(&self, who: &PeerId, round: Round) -> bool {
-		self.inner.write().note_catch_up_message_checked(who, round)
+	/// Reserves the import of a catch up message from `who` to `round`, before its signatures are
+	/// checked. Returns whether to check and import it: only if no other one is being imported, and
+	/// it moves us forward. If the check fails, `note_catch_up_message_failed` undoes this.
+	pub(super) fn reserve_catch_up_import(&self, who: &PeerId, round: Round) -> bool {
+		self.inner.write().reserve_catch_up_import(who, round)
 	}
 
 	/// Whether we already reached `round`, e.g. through regular voting.
@@ -3278,7 +3279,7 @@ mod tests {
 		assert_eq!(announce_round(&val, &far, 50), vec![far]);
 
 		assert_eq!(reply(&val, &near, 9), reply_accepted());
-		assert!(val.inner.write().note_catch_up_message_checked(&near, Round(9)));
+		assert!(val.inner.write().reserve_catch_up_import(&near, Round(9)));
 		val.inner.write().note_catch_up_message_processed(&near);
 		val.note_round(Round(10), |_, _| {});
 
@@ -3300,7 +3301,7 @@ mod tests {
 		assert_eq!(announce_round(&val, &peer, 11), vec![peer]);
 
 		// the old reply isn't imported, but the peer may still answer our new request.
-		assert!(!val.inner.write().note_catch_up_message_checked(&peer, Round(9)));
+		assert!(!val.inner.write().reserve_catch_up_import(&peer, Round(9)));
 		assert_eq!(reply(&val, &peer, 10), reply_accepted());
 	}
 

@@ -666,16 +666,16 @@ fn incoming_global<B: BlockT>(
 		let gossip_engine = gossip_engine.clone();
 		let who = notification.sender?;
 
+		let round = Round(msg.message.round_number);
+		if !gossip_validator.reserve_catch_up_import(&who, round) {
+			return None;
+		}
+
 		if let Err(cost) = check_catch_up::<B>(&msg.message, voters, msg.set_id, telemetry.clone())
 		{
 			gossip_engine.lock().report(who, cost);
 			gossip_validator.note_catch_up_message_failed(&who);
 
-			return None;
-		}
-
-		let round = Round(msg.message.round_number);
-		if !gossip_validator.note_catch_up_message_checked(&who, round) {
 			return None;
 		}
 

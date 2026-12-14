@@ -1050,6 +1050,41 @@ fn invalid_catch_up_reply_does_not_block_valid_one() {
 }
 
 #[test]
+fn invalid_catch_up_reply_does_not_block_lower_valid_one_in_same_batch() {
+	let (junk, honest) = (PeerId::random(), PeerId::random());
+	let mut tester = CatchUpTester::new(&[junk, honest]);
+	assert_eq!(tester.announce_round(&junk, 50), vec![junk]);
+	assert_eq!(tester.announce_round(&honest, 10), vec![honest]);
+
+	// replies are let through before their signatures are checked. The junk reply claims to move
+	// us further, but once its check fails it must not keep the honest reply from the voter.
+	tester.receive(&junk, catch_up_reply(49, true));
+	tester.receive(&honest, catch_up_reply(9, false));
+
+	assert!(tester.next_catch_up().is_some());
+	assert!(tester.next_catch_up().is_none());
+	assert!(reports_for(&tester.drive(), &junk).iter().any(is_penalty));
+}
+
+#[test]
+fn catch_up_reply_below_one_handed_to_voter_is_dropped_unchecked() {
+	let (far, near) = (PeerId::random(), PeerId::random());
+	let mut tester = CatchUpTester::new(&[far, near]);
+	assert_eq!(tester.announce_round(&far, 50), vec![far]);
+	assert_eq!(tester.announce_round(&near, 10), vec![near]);
+
+	tester.receive(&far, catch_up_reply(49, false));
+	let mut events = tester.receive(&near, catch_up_reply(9, true));
+	assert!(tester.next_catch_up().is_some());
+
+	// the near reply can't move us further than the far one, so checking its signatures would be
+	// wasted work. We observe that through the forged reply going unpunished.
+	assert!(tester.next_catch_up().is_none());
+	events.extend(tester.drive());
+	assert!(!reports_for(&events, &near).iter().any(is_penalty));
+}
+
+#[test]
 fn invalid_catch_up_reply_frees_its_request_slot() {
 	let peers = (0..4).map(|_| PeerId::random()).collect::<Vec<_>>();
 	let (junk, waiting) = (peers[0], peers[3]);
