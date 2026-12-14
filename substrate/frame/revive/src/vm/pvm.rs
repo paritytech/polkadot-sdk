@@ -961,17 +961,6 @@ impl<'a, E: Ext> PreparedCall<'a, E> {
 	}
 }
 
-#[cfg(test)]
-impl<'a, E: Ext> PreparedCall<'a, E> {
-	/// Makes every further allocation of memory for the contract fail.
-	///
-	/// A write that needs a buffer the interpreter does not have then traps the contract, or
-	/// fails the host function that makes it.
-	pub fn forbid_memory_allocation(&mut self) {
-		self.instance.set_interpreter_max_allocation_size(Some(0));
-	}
-}
-
 /// Access to the instance for the benchmarks.
 #[cfg(feature = "runtime-benchmarks")]
 impl<'a, E: Ext> PreparedCall<'a, E> {
@@ -1044,5 +1033,89 @@ mod tests {
 			Memory::<Test>::read(&mut Unreadable, 0, 1024 * 1024),
 			Err(Error::<Test>::OutOfBounds.into())
 		);
+	}
+
+	/// A contract that declares `rw_data_pages` and `stack_pages` of memory and writes to all
+	/// of it.
+	///
+	/// Its `call` export stores a byte in every page of the read-write data and of the stack,
+	/// from the near end of each region to its far end. Then it has `call_data_copy` write 32
+	/// bytes to the far end of each region. With 16 bytes of call data the host function
+	/// writes the first half of them and zeroes the second.
+	fn contract_using_all_memory(rw_data_pages: u32, stack_pages: u32) -> Vec<u8> {
+		use polkavm_common::{
+			abi::MemoryMapBuilder,
+			program::{Instruction, InstructionSetKind, Reg},
+			writer::ProgramBlobBuilder,
+		};
+
+		const COPIED: u32 = 32;
+		let page = limits::PAGE_SIZE;
+		let map = MemoryMapBuilder::new(page)
+			.rw_data_size(rw_data_pages * page)
+			.stack_size(stack_pages * page)
+			.build()
+			.unwrap();
+		let reg = |reg: Reg| reg.into();
+		let ret = Instruction::jump_indirect(reg(Reg::RA), 0);
+		let store = |address: u32| Instruction::store_imm_u8(address.cast_signed(), 1);
+		let call_data_copy = |out_ptr: u32| {
+			[
+				Instruction::load_imm64(reg(Reg::A0), out_ptr.into()),
+				Instruction::load_imm64(reg(Reg::A1), COPIED.into()),
+				Instruction::load_imm64(reg(Reg::A2), 0),
+				Instruction::ecalli(0),
+			]
+		};
+
+		// The `deploy` export is the first basic block, the `call` export the second.
+		let mut code = vec![ret];
+		// The read-write data grows upwards from its lowest address.
+		code.extend(
+			(1..=rw_data_pages).map(|pages| store(map.rw_data_address() + pages * page - 1)),
+		);
+		// The stack grows downwards from its highest address.
+		code.extend((1..=stack_pages).map(|pages| store(map.stack_address_high() - pages * page)));
+		if rw_data_pages > 0 {
+			code.extend(call_data_copy(map.rw_data_range().end - COPIED));
+		}
+		if stack_pages > 0 {
+			code.extend(call_data_copy(map.stack_address_low()));
+		}
+		code.push(ret);
+
+		let mut builder = ProgramBlobBuilder::new(InstructionSetKind::ReviveV1);
+		builder.set_rw_data_size(rw_data_pages * page);
+		builder.set_stack_size(stack_pages * page);
+		builder.add_import(b"call_data_copy");
+		builder.set_code(&code, &[]);
+		builder.add_export_by_basic_block(0, b"deploy");
+		builder.add_export_by_basic_block(1, b"call");
+		builder.into_vec().unwrap()
+	}
+
+	#[test]
+	fn memory_is_allocated_before_the_contract_runs() {
+		use crate::call_builder::{CallSetup, VmBinaryModule};
+
+		crate::tests::ExtBuilder::default().build().execute_with(|| {
+			// Pages of read-write data and of stack: little memory, what resolc declares by
+			// default, about the most the upload check admits, and each region alone.
+			for (rw_data_pages, stack_pages) in [(4, 4), (33, 32), (256, 120), (0, 2), (3, 0)] {
+				let code = contract_using_all_memory(rw_data_pages, stack_pages);
+				let hash = H256(sp_io::hashing::keccak_256(&code));
+				let mut setup = CallSetup::<Test>::new(VmBinaryModule { code, hash });
+				let (mut ext, module) = setup.ext();
+				let mut prepared = CallSetup::<Test>::prepare_call(&mut ext, module, vec![7; 16]);
+
+				// From here on the interpreter cannot allocate memory for the contract: a write
+				// that needs a buffer it does not have traps the contract, and fails the host
+				// function that makes it. The contract writes to every page it declares, and so
+				// do host functions on its behalf.
+				prepared.instance.set_interpreter_max_allocation_size(Some(0));
+				let result = prepared.call();
+				assert!(result.is_ok_and(|output| !output.did_revert()));
+			}
+		});
 	}
 }

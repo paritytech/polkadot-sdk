@@ -18,13 +18,15 @@
 //! Tests for the memory of a PVM frame: it is allocated in full when the frame starts, and the
 //! caller of the frame is charged for that.
 //!
-//! The contracts are PolkaVM programs built here. The fixture build compiles every Solidity
+//! The callees are PolkaVM programs built here. The fixture build compiles every Solidity
 //! contract with the same heap and stack size, so a fixture cannot choose the sizes of the
-//! read-write data and the stack that its code declares, which is what these tests vary.
+//! read-write data and the stack that its code declares, which is what these tests vary. Their
+//! callers are the Solidity fixtures `Caller` and `CallEach` on both backends. Only the caller
+//! that instantiates is built here too: it starts the constructor of code it gets by its hash.
 
 use crate::{
-	Code, Config, Error, H160, TransactionLimits, Weight,
-	call_builder::{CallSetup, VmBinaryModule},
+	BalanceOf, Code, Config, Error, H160, TransactionLimits, Weight,
+	evm::fees::InfoT,
 	limits,
 	metering::slope,
 	test_utils::{ALICE, deposit_limit},
@@ -32,14 +34,19 @@ use crate::{
 	vm::pvm_memory_weight,
 	weights::WeightInfo,
 };
+use alloy_core::sol_types::SolCall;
 use frame_support::traits::fungible::Mutate;
+use pallet_revive_fixtures::{CallEach, Caller, FixtureType, compile_module_with_type};
 use polkavm_common::{
 	abi::{MemoryMap, MemoryMapBuilder},
 	program::{Instruction, InstructionSetKind, Reg},
 	writer::ProgramBlobBuilder,
 };
+use revm::interpreter::gas::CALL_STIPEND;
 use sp_core::H256;
 use sp_io::hashing::keccak_256;
+use sp_runtime::SaturatedConversion;
+use test_case::test_case;
 
 /// Pages of read-write data and of stack that a contract declares.
 #[derive(Clone, Copy)]
@@ -114,47 +121,6 @@ impl Memory {
 			.unwrap()
 	}
 
-	/// A contract that declares this memory and writes to all of it.
-	///
-	/// Its `call` export stores a byte in every page of the read-write data and of the stack,
-	/// from the near end of each region to its far end. Then it has `call_data_copy` write 32
-	/// bytes to the far end of each region. With 16 bytes of call data the host function
-	/// writes the first half of them and zeroes the second.
-	fn contract_using_all_memory(self) -> Vec<u8> {
-		const COPIED: u32 = 32;
-		let map = self.map();
-		let reg = |reg: Reg| reg.into();
-		let store = |address: u32| Instruction::store_imm_u8(address.cast_signed(), 1);
-		let call_data_copy = |out_ptr: u32| {
-			[
-				Instruction::load_imm64(reg(Reg::A0), out_ptr.into()),
-				Instruction::load_imm64(reg(Reg::A1), COPIED.into()),
-				Instruction::load_imm64(reg(Reg::A2), 0),
-				Instruction::ecalli(0),
-			]
-		};
-
-		let mut call = Vec::new();
-		// The read-write data grows upwards from its lowest address.
-		call.extend(
-			(1..=self.rw_data_pages)
-				.map(|pages| store(map.rw_data_address() + pages * limits::PAGE_SIZE - 1)),
-		);
-		// The stack grows downwards from its highest address.
-		call.extend(
-			(1..=self.stack_pages)
-				.map(|pages| store(map.stack_address_high() - pages * limits::PAGE_SIZE)),
-		);
-		if self.rw_data_pages > 0 {
-			call.extend(call_data_copy(map.rw_data_range().end - COPIED));
-		}
-		if self.stack_pages > 0 {
-			call.extend(call_data_copy(map.stack_address_low()));
-		}
-		call.push(Instruction::jump_indirect(reg(Reg::RA), 0));
-		self.program(&[b"call_data_copy"], &call).into_vec().unwrap()
-	}
-
 	/// A contract that declares this memory and returns `len` bytes of it from `address`.
 	///
 	/// The code gives the read-write data the initial contents `rw_data`, and the read-write
@@ -184,24 +150,9 @@ impl Memory {
 	}
 }
 
-/// How a [`caller`] starts the frame of its callee.
-#[derive(Clone, Copy)]
-enum Start {
-	/// `call` with this ref time limit for the callee.
-	Call { ref_time_limit: u64 },
-	/// `delegate_call`.
-	DelegateCall,
-	/// `call_evm` with 2300 gas and no value, the shape of a Solidity `transfer` or `send`: the
-	/// callee gets the call stipend and nothing else.
-	CallWithStipend,
-	/// `instantiate`. The call data is a code hash instead of an address.
-	Instantiate,
-}
-
-/// A contract that starts a frame `count` times and traps unless every one succeeds.
-///
-/// The callee is the address in the call data, or the code hash for [`Start::Instantiate`].
-fn caller(start: Start, count: u32) -> Vec<u8> {
+/// A contract that instantiates the code with the hash in its call data `count` times, and traps
+/// unless every one succeeds.
+fn instantiator(count: u32) -> Vec<u8> {
 	// A deposit limit of `U256::MAX`, then a value of zero.
 	let mut ro_data = vec![0xff; 32];
 	ro_data.extend([0; 32]);
@@ -213,35 +164,16 @@ fn caller(start: Start, count: u32) -> Vec<u8> {
 	let deposit_ptr = u64::from(map.ro_data_address());
 	let value_ptr = deposit_ptr + 32;
 	// The call data is copied here.
-	let callee_ptr = u64::from(map.rw_data_address());
-	let (syscall, callee_len, args): (&[u8], u64, [u64; 6]) = match start {
-		Start::Call { ref_time_limit } => (
-			b"call",
-			20,
-			[callee_ptr, ref_time_limit, u64::MAX, (deposit_ptr << 32) | value_ptr, 0, u64::MAX],
-		),
-		Start::DelegateCall => {
-			(b"delegate_call", 20, [callee_ptr, u64::MAX, u64::MAX, deposit_ptr, 0, u64::MAX])
-		},
-		Start::CallWithStipend => (
-			b"call_evm",
-			20,
-			[0, callee_ptr, value_ptr, revm::interpreter::gas::CALL_STIPEND, 0, u64::MAX],
-		),
-		// The input is the code hash alone. Neither the address nor a salt is passed.
-		Start::Instantiate => (
-			b"instantiate",
-			32,
-			[
-				u64::MAX,
-				u64::MAX,
-				(deposit_ptr << 32) | value_ptr,
-				(32 << 32) | callee_ptr,
-				u64::MAX,
-				u64::MAX,
-			],
-		),
-	};
+	let code_hash_ptr = u64::from(map.rw_data_address());
+	// The input is the code hash alone. Neither the address nor a salt is passed.
+	let args = [
+		u64::MAX,
+		u64::MAX,
+		(deposit_ptr << 32) | value_ptr,
+		(32 << 32) | code_hash_ptr,
+		u64::MAX,
+		u64::MAX,
+	];
 
 	const LOOP: u32 = 2;
 	const TRAP: u32 = 5;
@@ -250,8 +182,8 @@ fn caller(start: Start, count: u32) -> Vec<u8> {
 		// Block 0, the `deploy` export.
 		Instruction::jump_indirect(reg(Reg::RA), 0),
 		// Block 1, the `call` export.
-		Instruction::load_imm64(reg(Reg::A0), callee_ptr),
-		Instruction::load_imm64(reg(Reg::A1), callee_len),
+		Instruction::load_imm64(reg(Reg::A0), code_hash_ptr),
+		Instruction::load_imm64(reg(Reg::A1), 32),
 		Instruction::load_imm64(reg(Reg::A2), 0),
 		Instruction::ecalli(0),
 		Instruction::load_imm64(reg(Reg::S0), count.into()),
@@ -281,11 +213,35 @@ fn caller(start: Start, count: u32) -> Vec<u8> {
 	builder.set_ro_data(ro_data);
 	builder.set_rw_data_size(32);
 	builder.add_import(b"call_data_copy");
-	builder.add_import(syscall);
+	builder.add_import(b"instantiate");
 	builder.set_code(&code, &[]);
 	builder.add_export_by_basic_block(0, b"deploy");
 	builder.add_export_by_basic_block(1, b"call");
 	builder.into_vec().unwrap()
+}
+
+/// The call data that has `Caller` call `callee` with no value, no data and the gas limit `gas`.
+fn call(callee: H160, gas: u64) -> Vec<u8> {
+	Caller::normalCall { _callee: callee.0.into(), _value: 0, _data: Vec::new().into(), _gas: gas }
+		.abi_encode()
+}
+
+/// The call data that has `Caller` delegate call `callee` with no data.
+fn delegate_call(callee: H160) -> Vec<u8> {
+	Caller::delegateCall { _callee: callee.0.into(), _data: Vec::new().into(), _gas: u64::MAX }
+		.abi_encode()
+}
+
+/// The call data that has `CallEach` call `target` with `data`, `count` times.
+fn each(target: H160, data: Vec<u8>, count: usize) -> Vec<u8> {
+	CallEach::callEachCall { targets: vec![target.0.into(); count], data: vec![data.into(); count] }
+		.abi_encode()
+}
+
+/// The Ethereum gas that pays for `weight`.
+fn gas_of(weight: Weight) -> u64 {
+	let gas_scale: BalanceOf<Test> = <Test as Config>::GasScale::get().into();
+	(<Test as Config>::FeeInfo::weight_to_fee(&weight) / gas_scale).saturated_into()
 }
 
 /// Instantiates `code` and returns the address of the contract.
@@ -296,6 +252,11 @@ fn deploy(code: Vec<u8>) -> H160 {
 		.salt(Some(salt))
 		.build_and_unwrap_contract()
 		.addr
+}
+
+/// Instantiates the Solidity fixture `name` compiled for `fixture_type`.
+fn deploy_fixture(name: &str, fixture_type: FixtureType) -> H160 {
+	deploy(compile_module_with_type(name, fixture_type).unwrap().0)
 }
 
 /// Instantiates a contract with [`Memory::SMALL`] and one with [`Memory::LARGE`].
@@ -313,11 +274,15 @@ fn call_weight(dest: H160, data: &[u8]) -> Weight {
 	outcome.weight_consumed
 }
 
-/// What `count` frames of the large contract cost more than `count` frames of the small one,
-/// when `start` starts them.
-fn large_over_small(start: Start, count: u32, small: &[u8], large: &[u8]) -> Weight {
-	let caller = deploy(caller(start, count));
-	call_weight(caller, large).saturating_sub(call_weight(caller, small))
+/// Has `caller`, a `Caller`, make the call in `data` and returns the weight the transaction
+/// consumed. The call that `Caller` makes must succeed.
+fn call_weight_through(caller: H160, data: &[u8]) -> Weight {
+	let outcome = builder::bare_call(caller).data(data.to_vec()).build();
+	let output = outcome.result.unwrap();
+	assert!(!output.did_revert());
+	// `normal` and `delegate` return the same types.
+	assert!(Caller::normalCall::abi_decode_returns(&output.data).unwrap().success);
+	outcome.weight_consumed
 }
 
 fn run(test: impl FnOnce()) {
@@ -327,33 +292,42 @@ fn run(test: impl FnOnce()) {
 	});
 }
 
-#[test]
-fn call_charges_the_caller_for_the_memory_of_the_callee() {
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn call_charges_the_caller_for_the_memory_of_the_callee(caller_type: FixtureType) {
 	run(|| {
 		let (small, large) = deploy_small_and_large();
-		let call = Start::Call { ref_time_limit: u64::MAX };
-		let (small, large) = (small.as_bytes(), large.as_bytes());
+		let caller = deploy_fixture("Caller", caller_type);
+		let call_each = deploy_fixture("CallEach", caller_type);
 
 		// The first call of a transaction to a contract is cold.
-		let cold = large_over_small(call, 1, small, large);
+		let cold = call_weight_through(caller, &call(large, u64::MAX))
+			.saturating_sub(call_weight_through(caller, &call(small, u64::MAX)));
 		assert_eq!(cold, Memory::large_over_small());
 
 		// Every further call is hot, and is charged for the memory again.
-		let cold_and_hot = large_over_small(call, 51, small, large);
+		let calls = |callee: H160| each(caller, call(callee, u64::MAX), 51);
+		let cold_and_hot = call_weight(call_each, &calls(large))
+			.saturating_sub(call_weight(call_each, &calls(small)));
 		assert_eq!(cold_and_hot, Memory::large_over_small().saturating_mul(51));
 	});
 }
 
-#[test]
-fn delegate_call_charges_the_caller_for_the_memory_of_the_callee() {
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn delegate_call_charges_the_caller_for_the_memory_of_the_callee(caller_type: FixtureType) {
 	run(|| {
 		let (small, large) = deploy_small_and_large();
-		let (small, large) = (small.as_bytes(), large.as_bytes());
+		let caller = deploy_fixture("Caller", caller_type);
+		let call_each = deploy_fixture("CallEach", caller_type);
 
-		let cold = large_over_small(Start::DelegateCall, 1, small, large);
+		let cold = call_weight_through(caller, &delegate_call(large))
+			.saturating_sub(call_weight_through(caller, &delegate_call(small)));
 		assert_eq!(cold, Memory::large_over_small());
 
-		let cold_and_hot = large_over_small(Start::DelegateCall, 51, small, large);
+		let calls = |callee: H160| each(caller, delegate_call(callee), 51);
+		let cold_and_hot = call_weight(call_each, &calls(large))
+			.saturating_sub(call_weight(call_each, &calls(small)));
 		assert_eq!(cold_and_hot, Memory::large_over_small().saturating_mul(51));
 	});
 }
@@ -366,11 +340,13 @@ fn instantiate_charges_the_caller_for_the_memory_of_the_constructor() {
 		deploy(small);
 		deploy(large);
 
-		let instantiated = large_over_small(Start::Instantiate, 1, &small_hash, &large_hash);
-		assert_eq!(instantiated, Memory::large_over_small());
-
-		let instantiated = large_over_small(Start::Instantiate, 3, &small_hash, &large_hash);
-		assert_eq!(instantiated, Memory::large_over_small().saturating_mul(3));
+		let large_over_small = |count: u32| {
+			let instantiator = deploy(instantiator(count));
+			call_weight(instantiator, &large_hash)
+				.saturating_sub(call_weight(instantiator, &small_hash))
+		};
+		assert_eq!(large_over_small(1), Memory::large_over_small());
+		assert_eq!(large_over_small(3), Memory::large_over_small().saturating_mul(3));
 	});
 }
 
@@ -505,69 +481,71 @@ fn frame_is_not_created_when_its_memory_cannot_be_paid() {
 	});
 }
 
-#[test]
-fn callee_with_less_gas_than_its_memory_costs_runs() {
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn frame_is_not_created_when_its_caller_cannot_pay_for_its_memory(caller_type: FixtureType) {
 	run(|| {
 		let (small, large) = deploy_small_and_large();
-		let (small, large) = (small.as_bytes(), large.as_bytes());
+		let caller = deploy_fixture("Caller", caller_type);
+
+		// The limit pays for the call of the small contract through the caller and, on top of
+		// it, for half of the memory of the large one.
+		let small_weight = call_weight_through(caller, &call(small, u64::MAX));
+		let weight_limit = small_weight.saturating_add(Memory::LARGE.weight().saturating_div(2));
+		let call_with_limit = |callee: H160| {
+			builder::bare_call(caller)
+				.data(call(callee, u64::MAX))
+				.transaction_limits(TransactionLimits::WeightAndDeposit {
+					weight_limit,
+					deposit_limit: deposit_limit::<Test>(),
+				})
+				.build()
+		};
+
+		assert!(call_with_limit(small).result.is_ok_and(|output| !output.did_revert()));
+		// The frame of the caller is charged for the memory of its callee and cannot pay.
+		let outcome = call_with_limit(large);
+		if matches!(caller_type, FixtureType::Resolc) {
+			// A PVM caller fails itself instead of seeing a failed call.
+			assert_eq!(outcome.result, Err(Error::<Test>::OutOfGas.into()));
+		} else {
+			// The EVM interpreter reports a frame that could not be started as a failed call.
+			let output = outcome.result.unwrap();
+			assert!(!output.did_revert());
+			assert!(!Caller::normalCall::abi_decode_returns(&output.data).unwrap().success);
+		}
+	});
+}
+
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn callee_with_less_gas_than_its_memory_costs_runs(caller_type: FixtureType) {
+	run(|| {
+		let (small, large) = deploy_small_and_large();
+		let caller = deploy_fixture("Caller", caller_type);
 
 		// The callee may use a fraction of what its memory costs. The charge does not come out
 		// of that limit, so the call succeeds and the caller pays for the memory.
-		let ref_time_limit = Memory::LARGE.weight().ref_time() / 8;
-		let limited = large_over_small(Start::Call { ref_time_limit }, 1, small, large);
+		let gas = gas_of(Memory::LARGE.weight().saturating_div(8));
+		assert!(gas > 0);
+		let limited = call_weight_through(caller, &call(large, gas))
+			.saturating_sub(call_weight_through(caller, &call(small, gas)));
 		assert_eq!(limited, Memory::large_over_small());
 	});
 }
 
-#[test]
-fn callee_with_only_the_call_stipend_runs() {
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn callee_with_only_the_call_stipend_runs(caller_type: FixtureType) {
 	run(|| {
 		let (small, large) = deploy_small_and_large();
-		let (small, large) = (small.as_bytes(), large.as_bytes());
+		let caller = deploy_fixture("Caller", caller_type);
 
-		let with_stipend = large_over_small(Start::CallWithStipend, 1, small, large);
+		// A call with 2300 gas and no value has the shape of a Solidity `transfer` or `send`:
+		// the callee gets the call stipend and nothing else.
+		let with_stipend = call_weight_through(caller, &call(large, CALL_STIPEND))
+			.saturating_sub(call_weight_through(caller, &call(small, CALL_STIPEND)));
 		assert_eq!(with_stipend, Memory::large_over_small());
-	});
-}
-
-#[test]
-fn contract_can_use_the_memory_it_declares() {
-	run(|| {
-		let caller = deploy(caller(Start::Call { ref_time_limit: u64::MAX }, 3));
-		for memory in [Memory::SMALL, Memory::RESOLC, Memory::LARGE] {
-			let contract = deploy(memory.contract_using_all_memory());
-			call_weight(contract, &[7; 16]);
-
-			// Called by another contract, the frame is charged to that contract.
-			call_weight(caller, contract.as_bytes());
-		}
-	});
-}
-
-#[test]
-fn memory_is_allocated_before_the_contract_runs() {
-	run(|| {
-		for memory in [
-			Memory::SMALL,
-			Memory::RESOLC,
-			Memory::LARGE,
-			Memory { rw_data_pages: 0, stack_pages: 2 },
-			Memory { rw_data_pages: 3, stack_pages: 0 },
-		] {
-			let code = memory.contract_using_all_memory();
-			let hash = H256(keccak_256(&code));
-			let mut setup = CallSetup::<Test>::new(VmBinaryModule { code, hash });
-			let (mut ext, module) = setup.ext();
-			let mut prepared = CallSetup::<Test>::prepare_call(&mut ext, module, vec![7; 16]);
-
-			// From here on the interpreter cannot allocate memory for the contract: a write
-			// that needs a buffer it does not have traps the contract, and fails the host
-			// function that makes it. The contract writes to every page it declares, and so
-			// do host functions on its behalf.
-			prepared.forbid_memory_allocation();
-			let result = prepared.call();
-			assert!(result.is_ok_and(|output| !output.did_revert()));
-		}
 	});
 }
 
