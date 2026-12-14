@@ -52,13 +52,13 @@ fn create_account_extrinsics(client: &Client, accounts: &[sr25519::Pair]) -> Vec
 				construct_extrinsic(
 					client,
 					SudoCall::sudo {
-						call: Box::new(
+						call: Box::new(frame_support::dispatch::Weighed::new(
 							BalancesCall::force_set_balance {
 								who: AccountId::from(a.public()).into(),
 								new_free: 0,
 							}
 							.into(),
-						),
+						)),
 					},
 					Alice.pair(),
 					Some(start_nonce + (i as u32) * 2),
@@ -67,13 +67,13 @@ fn create_account_extrinsics(client: &Client, accounts: &[sr25519::Pair]) -> Vec
 				construct_extrinsic(
 					client,
 					SudoCall::sudo {
-						call: Box::new(
+						call: Box::new(frame_support::dispatch::Weighed::new(
 							BalancesCall::force_set_balance {
 								who: AccountId::from(a.public()).into(),
 								new_free: 1_000_000_000_000 * ExistentialDeposit::get(),
 							}
 							.into(),
-						),
+						)),
 					},
 					Alice.pair(),
 					Some(start_nonce + (i as u32) * 2 + 1),

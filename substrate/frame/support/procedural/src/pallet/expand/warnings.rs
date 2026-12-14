@@ -77,6 +77,67 @@ pub(crate) fn weight_constant_warning(
 	warnings.push(warning);
 }
 
+/// Warn if a call argument holds a runtime call that is not wrapped in `Weighed`.
+///
+/// The check looks at how the type is written: it finds `RuntimeCall` directly or inside `Box`,
+/// `Vec`, `Option`, `BoundedVec` and tuples. A runtime call behind a type alias or under another
+/// name is not found.
+pub(crate) fn unweighed_call_warning(
+	method: &CallVariantDef,
+	dev_mode: bool,
+	warnings: &mut Vec<Warning>,
+) {
+	if dev_mode {
+		return;
+	}
+
+	for (_, _, arg_type) in method.args.iter() {
+		if !holds_bare_runtime_call(arg_type) {
+			continue;
+		}
+
+		let warning = Warning::new_deprecated("UnweighedCallArgument")
+			.index(warnings.len())
+			.old("take a `RuntimeCall` as a call argument without wrapping it")
+			.new(
+				"wrap it in `frame_support::dispatch::Weighed`, as in \
+				`Box<Weighed<<T as Config>::RuntimeCall>>`, so that it is weighed only once",
+			)
+			.span(arg_type.span())
+			.build_or_panic();
+
+		warnings.push(warning);
+	}
+}
+
+/// Returns whether `ty` is written as `RuntimeCall`, possibly inside common containers.
+fn holds_bare_runtime_call(ty: &syn::Type) -> bool {
+	const CONTAINERS: [&str; 4] = ["Box", "Vec", "Option", "BoundedVec"];
+
+	match ty {
+		syn::Type::Path(type_path) => {
+			let Some(last) = type_path.path.segments.last() else { return false };
+			if last.ident == "RuntimeCall" {
+				return true;
+			}
+			if !CONTAINERS.iter().any(|container| last.ident == container) {
+				return false;
+			}
+			let syn::PathArguments::AngleBracketed(arguments) = &last.arguments else {
+				return false;
+			};
+			arguments.args.iter().any(|argument| match argument {
+				syn::GenericArgument::Type(inner) => holds_bare_runtime_call(inner),
+				_ => false,
+			})
+		},
+		syn::Type::Tuple(tuple) => tuple.elems.iter().any(holds_bare_runtime_call),
+		syn::Type::Paren(paren) => holds_bare_runtime_call(&paren.elem),
+		syn::Type::Group(group) => holds_bare_runtime_call(&group.elem),
+		_ => false,
+	}
+}
+
 /// Returns whether `expr` contains `ident`.
 fn contains_ident(mut expr: syn::Expr, ident: &syn::Ident) -> bool {
 	struct ContainsIdent {

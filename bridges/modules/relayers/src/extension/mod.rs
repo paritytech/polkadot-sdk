@@ -704,8 +704,8 @@ mod tests {
 	) -> RuntimeCall {
 		RuntimeCall::Utility(UtilityCall::batch_all {
 			calls: vec![
-				submit_parachain_head_call(parachain_head_at_relay_header_number),
-				message_delivery_call(best_message),
+				submit_parachain_head_call(parachain_head_at_relay_header_number).into(),
+				message_delivery_call(best_message).into(),
 			],
 		})
 	}
@@ -716,8 +716,8 @@ mod tests {
 	) -> RuntimeCall {
 		RuntimeCall::Utility(UtilityCall::batch_all {
 			calls: vec![
-				submit_parachain_head_call(parachain_head_at_relay_header_number),
-				message_confirmation_call(best_message),
+				submit_parachain_head_call(parachain_head_at_relay_header_number).into(),
+				message_confirmation_call(best_message).into(),
 			],
 		})
 	}
@@ -728,8 +728,8 @@ mod tests {
 	) -> RuntimeCall {
 		RuntimeCall::Utility(UtilityCall::batch_all {
 			calls: vec![
-				submit_relay_header_call(relay_header_number),
-				message_delivery_call(best_message),
+				submit_relay_header_call(relay_header_number).into(),
+				message_delivery_call(best_message).into(),
 			],
 		})
 	}
@@ -740,8 +740,8 @@ mod tests {
 	) -> RuntimeCall {
 		RuntimeCall::Utility(UtilityCall::batch_all {
 			calls: vec![
-				submit_relay_header_call_ex(relay_header_number),
-				message_delivery_call(best_message),
+				submit_relay_header_call_ex(relay_header_number).into(),
+				message_delivery_call(best_message).into(),
 			],
 		})
 	}
@@ -752,8 +752,8 @@ mod tests {
 	) -> RuntimeCall {
 		RuntimeCall::Utility(UtilityCall::batch_all {
 			calls: vec![
-				submit_relay_header_call(relay_header_number),
-				message_confirmation_call(best_message),
+				submit_relay_header_call(relay_header_number).into(),
+				message_confirmation_call(best_message).into(),
 			],
 		})
 	}
@@ -764,8 +764,8 @@ mod tests {
 	) -> RuntimeCall {
 		RuntimeCall::Utility(UtilityCall::batch_all {
 			calls: vec![
-				submit_relay_header_call_ex(relay_header_number),
-				message_confirmation_call(best_message),
+				submit_relay_header_call_ex(relay_header_number).into(),
+				message_confirmation_call(best_message).into(),
 			],
 		})
 	}
@@ -777,9 +777,9 @@ mod tests {
 	) -> RuntimeCall {
 		RuntimeCall::Utility(UtilityCall::batch_all {
 			calls: vec![
-				submit_relay_header_call(relay_header_number),
-				submit_parachain_head_call(parachain_head_at_relay_header_number),
-				message_delivery_call(best_message),
+				submit_relay_header_call(relay_header_number).into(),
+				submit_parachain_head_call(parachain_head_at_relay_header_number).into(),
+				message_delivery_call(best_message).into(),
 			],
 		})
 	}
@@ -791,9 +791,9 @@ mod tests {
 	) -> RuntimeCall {
 		RuntimeCall::Utility(UtilityCall::batch_all {
 			calls: vec![
-				submit_relay_header_call_ex(relay_header_number),
-				submit_parachain_head_call_ex(parachain_head_at_relay_header_number),
-				message_delivery_call(best_message),
+				submit_relay_header_call_ex(relay_header_number).into(),
+				submit_parachain_head_call_ex(parachain_head_at_relay_header_number).into(),
+				message_delivery_call(best_message).into(),
 			],
 		})
 	}
@@ -805,9 +805,9 @@ mod tests {
 	) -> RuntimeCall {
 		RuntimeCall::Utility(UtilityCall::batch_all {
 			calls: vec![
-				submit_relay_header_call(relay_header_number),
-				submit_parachain_head_call(parachain_head_at_relay_header_number),
-				message_confirmation_call(best_message),
+				submit_relay_header_call(relay_header_number).into(),
+				submit_parachain_head_call(parachain_head_at_relay_header_number).into(),
+				message_confirmation_call(best_message).into(),
 			],
 		})
 	}
@@ -819,9 +819,9 @@ mod tests {
 	) -> RuntimeCall {
 		RuntimeCall::Utility(UtilityCall::batch_all {
 			calls: vec![
-				submit_relay_header_call_ex(relay_header_number),
-				submit_parachain_head_call_ex(parachain_head_at_relay_header_number),
-				message_confirmation_call(best_message),
+				submit_relay_header_call_ex(relay_header_number).into(),
+				submit_parachain_head_call_ex(parachain_head_at_relay_header_number).into(),
+				message_confirmation_call(best_message).into(),
 			],
 		})
 	}
@@ -1665,8 +1665,9 @@ mod tests {
 							(ParaId(TestParachain::get() + 1), [1u8; 32].into()),
 						],
 						parachain_heads_proof: ParaHeadsProof { storage_proof: Default::default() },
-					}),
-					message_delivery_call(200),
+					})
+					.into(),
+					message_delivery_call(200).into(),
 				],
 			});
 

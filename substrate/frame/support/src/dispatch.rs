@@ -33,6 +33,9 @@ use sp_runtime::{
 };
 use sp_weights::Weight;
 
+mod weighed;
+pub use weighed::Weighed;
+
 /// The return type of a `Dispatchable` in frame. When returned explicitly from
 /// a dispatchable function it allows overriding the default `PostDispatchInfo`
 /// returned from a dispatch.

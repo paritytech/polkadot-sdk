@@ -247,14 +247,14 @@ pub mod pallet {
 			origin: OriginFor<T>,
 			real: AccountIdLookupOf<T>,
 			force_proxy_type: Option<T::ProxyType>,
-			call: Box<<T as Config>::RuntimeCall>,
+			call: Box<Weighed<<T as Config>::RuntimeCall>>,
 		) -> DispatchResultWithPostInfo {
 			let who = ensure_signed(origin)?;
 			let real = T::Lookup::lookup(real)?;
 			let def = Self::find_proxy(&real, &who, force_proxy_type)?;
 			ensure!(def.delay.is_zero(), Error::<T>::Unannounced);
 
-			let result = Self::do_proxy(def, real, *call);
+			let result = Self::do_proxy(def, real, (*call).into_inner());
 
 			Ok(get_result_weight(result).map(T::WeightInfo::proxy_weight::<T>).into())
 		}
@@ -547,7 +547,7 @@ pub mod pallet {
 			delegate: AccountIdLookupOf<T>,
 			real: AccountIdLookupOf<T>,
 			force_proxy_type: Option<T::ProxyType>,
-			call: Box<<T as Config>::RuntimeCall>,
+			call: Box<Weighed<<T as Config>::RuntimeCall>>,
 		) -> DispatchResultWithPostInfo {
 			ensure_signed(origin)?;
 			let delegate = T::Lookup::lookup(delegate)?;
@@ -563,7 +563,7 @@ pub mod pallet {
 			})
 			.map_err(|_| Error::<T>::Unannounced)?;
 
-			let result = Self::do_proxy(def, real, *call);
+			let result = Self::do_proxy(def, real, (*call).into_inner());
 
 			Ok(get_result_weight(result)
 				.map(|call_weight| {
@@ -991,7 +991,7 @@ impl<T: Config> Pallet<T> {
 	}
 
 	/// The encoded length of `call` and its hash.
-	pub(crate) fn hash_call(call: &<T as Config>::RuntimeCall) -> (u32, CallHashOf<T>) {
+	pub(crate) fn hash_call(call: &impl Encode) -> (u32, CallHashOf<T>) {
 		call.using_encoded(|encoded| (encoded.len() as u32, T::CallHasher::hash(encoded)))
 	}
 

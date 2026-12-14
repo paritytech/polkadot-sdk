@@ -150,7 +150,7 @@ where
 	T::execute_with(|| {
 		let whitelist_call: T::RuntimeCall =
 			pallet_whitelist::Call::<T::Runtime>::dispatch_whitelisted_call_with_preimage {
-				call: Box::new(call.into()),
+				call: Box::new(frame_support::dispatch::Weighed::new(call.into())),
 			}
 			.into();
 		whitelist_call.dispatch(origin)
