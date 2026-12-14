@@ -15,8 +15,7 @@
 // You should have received a copy of the GNU General Public License
 // along with Cumulus. If not, see <https://www.gnu.org/licenses/>.
 
-//! The receiver's pool, per source: channel payloads by position, `Ack` head reads, bindings (lift
-//! material from a leaf count to a root). All of it verified, and all of it fetchable again.
+//! The receiver caches verified channel payloads, `Ack` heads and lift proofs per source.
 
 use cumulus_primitives_spec_messaging::{MmrExtensionProof, MmrFrontier, StreamId, StreamsRoot};
 use cumulus_primitives_spec_messaging_protocol::HeadResponse;
@@ -166,8 +165,7 @@ impl SourcePool {
 			.filter_map(move |((_, later), by_root)| Some((*later, by_root.get(&root)?)))
 	}
 
-	/// Store a head read, with its binding (the head is the stream's entry under its root, so the
-	/// extension is the identity at its end count) and its context's root.
+	/// The head is the last leaf under this root, so its lift needs no extension nodes.
 	pub fn insert_head(&mut self, stream: StreamId, under: StreamsRoot, response: HeadResponse) {
 		let head =
 			HeadRead { under, frontier: response.frontier, payload: response.payload.into_inner() };

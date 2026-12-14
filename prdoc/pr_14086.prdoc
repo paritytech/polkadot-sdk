@@ -2,27 +2,31 @@ title: 'spec-msg: Integrate message fetching and lift assembly into parachain no
 doc:
 - audience: Node Operator
   description: |
-    Archive and serve outgoing messages. Prune channel leaves below the last acknowledgement
-    applied by the finalized sender runtime. Backfill missing channel history from archive peers
-    until the finalized sender runtime confirms retirement. Keep the stream frontier and recover
-    the latest ACK. If finalized state was pruned while the archive lagged, resume at a
-    finalized checkpoint and backfill the missing history from peers.
-    Fetch a stream's latest leaf with a Head request. Use Range for ordered reads and proof-only lifts.
-    Authoring prefers the newest included sender root at the block’s relay parent. If it cannot
-    prove any ready item for that sender, use the newest eligible cached root that can.
-    Resubmission checks cached lifts against the window at that attempt’s relay context.
-    Supply the messaging inherent for the first block of each bundle, and its lifts, to the
-    collator, and recover unfinalized consumption after a restart.
+    Use `--enable-spec-msg` to archive and serve this parachain's outgoing messages.
+    Collators also fetch messages and ACKs from other parachains. Give peer chains
+    distinct chain-spec `protocolId` values.
+
+    Repeat `--spec-msg-peer <PARA_ID>=<MULTIADDR>` for each static peer. Use the para ID
+    of the chain serving the messages or ACKs and your own para ID for backfill peers.
+    Each address must end in `/p2p/<PEER_ID>`.
+
+    After warp sync or a gap in retained state, the node resumes at a finalized checkpoint
+    and fetches missing channel history and the latest ACK from peers on its own chain.
+    The archive prunes acknowledged messages at sender finality. When finalized state
+    confirms that a lane has retired, backfill stops for that lane and its frontier remains.
 - audience: Runtime Dev
   description: |
-    The collator reads outbound streams and consumption through `SpecMsgApi` in
-    `cumulus-primitives-spec-messaging-protocol`.
-    The API and messaging inherent use the single-use lane format with Channel and Ack streams.
+    Implement `SpecMsgApi` from `cumulus-primitives-spec-messaging-protocol` to expose
+    outbound streams and consumption records to the node.
+- audience: Node Dev
+  description: |
+    Pass the messaging provider to `CollatorService::with_spec_msg`. The collator offers
+    verified messages only in the first block of each bundle. It prefers the newest included
+    sender root at the relay parent. If that root cannot prove any ready item for the sender,
+    the collator uses the newest eligible cached root that can.
+    After a restart the collator replays unfinalized consumption records.
+    Each submission checks the lifts against the relay window for that attempt.
 crates:
-- name: cumulus-primitives-spec-messaging
-  bump: major
-- name: cumulus-primitives-spec-messaging-protocol
-  bump: minor
 - name: cumulus-client-consensus-aura
   bump: major
 - name: cumulus-client-collator

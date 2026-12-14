@@ -53,9 +53,8 @@ pub fn protocol_name(relay_genesis: PHash) -> ProtocolName {
 /// Maximum encoded request size. Both request variants fit this bound.
 pub const MAX_REQUEST_SIZE: u64 = 1024;
 
-/// Maximum payload bytes served per response, whatever the request's budget. The receiver asks for
-/// exactly this much ([`crate::receiver::FETCH_MAX_BYTES`]) and every other request for less, so a
-/// larger cap would only let peers that ask for more pin more of `MAX_IN_FLIGHT_BYTES`.
+/// The receiver and archive backfill use this payload limit for range requests.
+/// It bounds how much of the in-flight byte budget one response can occupy.
 pub const MAX_PAYLOAD_BYTES: u32 = 1024 * 1024;
 
 /// Room in a response for everything but the payload bytes: the result envelope, the frontier,
