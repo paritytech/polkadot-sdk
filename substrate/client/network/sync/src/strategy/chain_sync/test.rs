@@ -1043,13 +1043,61 @@ fn sync_restart_removes_block_but_not_justification_requests() {
 	assert_eq!(pending_responses.len(), 0);
 }
 
+/// A peer can switch to a known fork below its previous common block. Progress on our original
+/// chain must not make the peer appear to share blocks above the new fork point.
+#[rstest]
+#[case::normal(false)]
+#[case::major_sync(true)]
+fn peer_common_block_tracks_new_best_fork(#[case] major_sync: bool) {
+	let client = Arc::new(TestClientBuilder::new().build());
+	let canonical = (0..9).map(|_| build_block(&client, None, false)).collect::<Vec<_>>();
+	let source = TestClientBuilder::new().build();
+	for block in &canonical {
+		block_on(source.import(BlockOrigin::Own, block.clone())).unwrap();
+	}
+
+	let mut parent = canonical[4].hash();
+	let fork = (0..6)
+		.map(|_| {
+			let block = build_block(&source, Some(parent), true);
+			parent = block.hash();
+			block
+		})
+		.collect::<Vec<_>>();
+	let peer = PeerId::random();
+	let mut sync = new_test_sync(client.clone());
+	let previous_best = canonical.last().unwrap();
+	sync.add_peer(peer, previous_best.hash(), *previous_best.header().number());
+	assert_eq!(sync.peers[&peer].common_number, 9);
+	if major_sync {
+		for _ in 0..2 {
+			let peer_ahead = PeerId::random();
+			sync.add_peer(peer_ahead, previous_best.hash(), 1_000);
+			sync.peers.get_mut(&peer_ahead).unwrap().state =
+				PeerSyncState::DownloadingJustification(previous_best.hash());
+		}
+		assert!(sync.is_major_syncing());
+	}
+
+	// The peer switches to a fork that branches after known block 5 and extends to block 11.
+	for block in &fork {
+		send_block_announce(block.header().clone(), peer, &mut sync);
+	}
+	assert_eq!(sync.peers[&peer].best_hash, fork.last().unwrap().hash());
+	assert_eq!(sync.peers[&peer].common_number, 5);
+
+	// Queuing block 10 on our original chain must not overwrite the peer's fork point.
+	let canonical_10 = build_block(&client, None, false);
+	sync.update_chain_info(&canonical_10.hash(), *canonical_10.header().number());
+	assert_eq!(sync.peers[&peer].common_number, 5);
+
+	// The next request starts after block 5 and includes the missing fork blocks 6 and 7.
+	get_block_request(&mut sync, FromBlock::Number(7), 2, &peer);
+}
+
 /// The test demonstrates https://github.com/paritytech/polkadot-sdk/issues/2094.
-/// TODO: convert it into desired behavior test once the issue is fixed (see inline comments).
-/// The issue: we currently rely on block numbers instead of block hash
-/// to download blocks from peers. As a result, we can end up with blocks
-/// from different forks as shown by the test.
+/// Blocks from different forks must not be combined just because their numbers are adjacent.
 #[test]
-#[should_panic]
 fn request_across_forks() {
 	sp_tracing::try_init_simple();
 
@@ -1107,6 +1155,15 @@ fn request_across_forks() {
 	sync.add_peer(peer_id1, common_block.hash(), *common_block.header().number());
 	let peer_id2 = PeerId::random();
 	sync.add_peer(peer_id2, common_block.hash(), *common_block.header().number());
+	// Major sync keeps peers in the download pool instead of starting ancestry search for an
+	// unknown fork.
+	for _ in 0..2 {
+		let peer_ahead = PeerId::random();
+		sync.add_peer(peer_ahead, common_block.hash(), 1_000);
+		sync.peers.get_mut(&peer_ahead).unwrap().state =
+			PeerSyncState::DownloadingJustification(common_block.hash());
+	}
+	assert!(sync.is_major_syncing());
 
 	// Peer 1 announces 107 from fork 1, 100-107 get downloaded.
 	{
@@ -1149,18 +1206,12 @@ fn request_across_forks() {
 		assert_eq!(sync.best_queued_hash, prev_best_hash);
 	}
 
-	// Peer 2 undergoes reorg, announces 108 from fork 2, gets downloaded even though we
-	// don't have the parent from fork 2.
+	// Peer 2 undergoes reorg and announces 108 from fork 2.
 	{
 		let block = (&fork_b_blocks[107]).clone();
 		let peer = peer_id2;
 		log::trace!(target: LOG_TARGET, "<3> {peer} announces from fork 2");
 		send_block_announce(block.header().clone(), peer, &mut sync);
-		// TODO: when the issue is fixed, this test can be changed to test the
-		// expected behavior instead. The needed changes would be:
-		// 1. Remove the `#[should_panic]` directive
-		// 2. These should be changed to check that sync.block_requests().is_empty(), after the
-		//    block is announced.
 		let request = get_block_request(&mut sync, FromBlock::Hash(block.hash()), 1, &peer);
 		let response = create_block_response(vec![block.clone()]);
 
@@ -1168,13 +1219,15 @@ fn request_across_forks() {
 		let _ = sync.take_actions();
 
 		sync.on_block_data(&peer, Some(request), response).unwrap();
+		assert!(matches!(sync.peers[&peer].state, PeerSyncState::AncestorSearch { .. }));
 		let actions = sync.take_actions().collect::<Vec<_>>();
-		assert_eq!(actions.len(), 1);
-		assert!(matches!(
-			&actions[0],
-			SyncingAction::ImportBlocks{ origin: _, blocks } if blocks.len() == 1_usize
+		assert!(actions.iter().any(
+			|action| matches!(action, SyncingAction::StartRequest { peer_id, .. } if peer_id == &peer)
 		));
-		assert!(sync.is_known(&block.header.parent_hash()));
+		assert!(!actions.iter().any(
+			|action| matches!(action, SyncingAction::ImportBlocks { blocks, .. } if !blocks.is_empty())
+		));
+		assert!(!sync.is_known(&block.header.parent_hash()));
 	}
 }
 
@@ -2165,6 +2218,69 @@ fn ancestry_search_preserves_pending_fork_download() {
 	)
 	.unwrap();
 	get_block_request(&mut sync, FromBlock::Hash(fork_hash), 2, &peer);
+}
+
+#[rstest]
+#[case::parent_response(false)]
+#[case::parent_queued_elsewhere(true)]
+fn stale_fork_download_waits_for_a_known_parent(#[case] parent_queued_elsewhere: bool) {
+	let client = Arc::new(TestClientBuilder::new().build());
+	let canonical = (0..4).map(|_| build_block(&client, None, false)).collect::<Vec<_>>();
+	let source = TestClientBuilder::new().build();
+	block_on(source.import(BlockOrigin::Own, canonical[0].clone()))
+		.expect("the shared block has its parent");
+	let fork = (0..3).map(|_| build_block(&source, None, true)).collect::<Vec<_>>();
+
+	let peer = PeerId::random();
+	let mut sync = new_test_sync(client);
+	sync.add_peer(peer, canonical[3].hash(), 4);
+	sync.set_sync_fork_request(vec![peer], &fork[2].hash(), 4);
+
+	let request = get_block_request(&mut sync, FromBlock::Hash(fork[2].hash()), 4, &peer);
+	sync.on_block_data(
+		&peer,
+		Some(request),
+		create_block_response(vec![fork[2].clone(), fork[1].clone()]),
+	)
+	.expect("the partial fork response matches its request");
+	assert!(sync.take_actions().next().is_none());
+
+	let request = get_block_request(&mut sync, FromBlock::Hash(fork[0].hash()), 2, &peer);
+	if parent_queued_elsewhere {
+		let parent_peer = PeerId::random();
+		sync.add_peer(parent_peer, canonical[3].hash(), 4);
+		sync.set_sync_fork_request(vec![parent_peer], &fork[0].hash(), 2);
+		let parent_request =
+			get_block_request(&mut sync, FromBlock::Hash(fork[0].hash()), 2, &parent_peer);
+		sync.on_block_data(
+			&parent_peer,
+			Some(parent_request),
+			create_block_response(vec![fork[0].clone()]),
+		)
+		.expect("the parent response matches its request");
+		assert!(sync.block_requests().is_empty());
+	} else {
+		sync.on_block_data(&peer, Some(request), create_block_response(vec![fork[0].clone()]))
+			.expect("the missing parent response matches its request");
+	}
+
+	let actions = sync.take_actions().collect::<Vec<_>>();
+	let imported = actions
+		.into_iter()
+		.map(|action| match action {
+			SyncingAction::ImportBlocks { blocks, .. } => {
+				blocks.into_iter().map(|block| block.hash).collect::<Vec<_>>()
+			},
+			_ => panic!("expected only block import actions"),
+		})
+		.collect::<Vec<_>>();
+	let fork_hashes = fork.iter().map(|block| block.hash()).collect::<Vec<_>>();
+	let expected = if parent_queued_elsewhere {
+		vec![fork_hashes[..1].to_vec(), fork_hashes[1..].to_vec()]
+	} else {
+		vec![fork_hashes]
+	};
+	assert_eq!(imported, expected);
 }
 
 /// A restart must not keep gap sync state the database no longer knows about. This happens when
