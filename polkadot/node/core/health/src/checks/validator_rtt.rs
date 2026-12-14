@@ -327,6 +327,13 @@ mod tests {
 	}
 
 	#[test]
+	fn unresponsive_is_slower_than_any_rtt() {
+		// Guards the order of the `Sample` variants, which the derived `Ord` depends on.
+		assert!(Sample::Rtt(Duration::MAX) < Sample::Unresponsive);
+		assert!(Sample::Rtt(ms(20)) < Sample::Rtt(ms(900)));
+	}
+
+	#[test]
 	fn a_peer_that_stopped_answering_counts_as_slow() {
 		let peers = peers(3);
 		let mut check = check_with(&peers);
