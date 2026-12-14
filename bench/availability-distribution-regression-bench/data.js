@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797264961373,
+  "lastUpdate": 1797270264262,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "1728078+michalkucharczyk@users.noreply.github.com",
-            "name": "Michal Kucharczyk",
-            "username": "michalkucharczyk"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "90d5eef17615c4340e307f7f908c07435f63fd90",
-          "message": "fatxpool: invalid inblock event fixed (#11733)\n\n#### Problem\n\nWhen a user sends rapid replacement transactions (same sender+nonce,\nincreasing priority), an earlier version may get included in a block by\nanother node before the latest replacement propagates. The local node\nthen incorrectly reports the latest replacement as `InBlock` - even\nthough it was never included in any block.\n\n#### How it happens\n\n1. Tx A (nonce N) is in the pool. Tx B (nonce N, higher priority)\narrives and usurps A.\n2. A remote block producer includes A (broadcast before B reached it).\n3. Local node imports the block. During pruning, the pool collects tags\nfrom the block's extrinsics. B provides the same tag as A (same\nsender+nonce), so tag-based pruning removes B from the pool.\n4. B is re-verified at the new block and fails (e.g. `Stale` — nonce\nconsumed, or other error).\n5. `resubmit_pruned` treats \"pruned by tag + `InvalidTransaction` on\nresubmit\" as proof of block inclusion and fires `InBlock` for B.\n\nB was never in the block. The `InBlock` event is false.\n\n#### Why it was wrong\n\n`resubmit_pruned` in `validated_pool.rs` chained two sources into\n`fire_pruned`:\n\n- `known_imported_hashes` — hashes of actual block extrinsics (from\nblock body). Always correct.\n- Pruned transactions that failed resubmission with `InvalidTransaction`\n— assumed to be\n\"successfully included.\" Wrong after replacement: a replacement tx\nshares tags with the\n  block extrinsic but has a different hash.\n\n`known_imported_hashes` already contains the complete, unfiltered list\nof block extrinsic\nhashes. The second source only adds false positives.\n\n#### Fix\n\nRemove the \"pruned + invalid = in block\" inference from\n`resubmit_pruned`. Fire `InBlock`\nonly for `known_imported_hashes` — the block body is the ground truth\nfor inclusion.\n\nThe `submit(pruned_xts)` call is kept — it still serves its purpose of\nresubmitting\nstill-valid collateral transactions (pruned as part of the dependency\nsubtree) back to\nthe pool.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Iulian Barbu <14218860+iulianbarbu@users.noreply.github.com>",
-          "timestamp": "2026-06-25T10:21:07Z",
-          "tree_id": "0c95368030873b95c2ba3b210d91e383d572c9dd",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/90d5eef17615c4340e307f7f908c07435f63fd90"
-        },
-        "date": 1782394496807,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.024027871620000002,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14876101397333338,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.0077106479200000026,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010601026966666644,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-distribution",
             "value": 0.007511234033333335,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "49699333+dependabot[bot]@users.noreply.github.com",
+            "name": "dependabot[bot]",
+            "username": "dependabot[bot]"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "fcb3bbb7121a21e1006ddcf724d3fb68877dfbe7",
+          "message": "build(deps): bump rsa from 0.9.5 to 0.9.10 (#13975)\n\nBumps [rsa](https://github.com/RustCrypto/RSA) from 0.9.5 to 0.9.10.\n<details>\n<summary>Changelog</summary>\n<p><em>Sourced from <a\nhref=\"https://github.com/RustCrypto/RSA/blob/v0.9.10/CHANGELOG.md\">rsa's\nchangelog</a>.</em></p>\n<blockquote>\n<h2>0.9.10 (2026-01-06)</h2>\n<h3>Fixed</h3>\n<ul>\n<li>do not panic on a prime being 1 when loading a secret key (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/624\">#624</a>)</li>\n</ul>\n<p><a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/624\">#624</a>:\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/pull/624\">RustCrypto/RSA#624</a></p>\n<h2>0.9.9 (2025-11-13)</h2>\n<h3>Fixed</h3>\n<ul>\n<li>Support for cryptographic operations with larger keys (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/594\">#594</a>)</li>\n</ul>\n<p><a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/594\">#594</a>:\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/pull/594\">RustCrypto/RSA#594</a></p>\n<h2>0.9.8 (2025-03-12)</h2>\n<h3>Added</h3>\n<ul>\n<li>Doc comments to specify the <code>rand</code> version (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/473\">#473</a>)</li>\n</ul>\n<p><a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/473\">#473</a>:\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/pull/473\">RustCrypto/RSA#473</a></p>\n<h2>0.9.7 (2024-11-26)</h2>\n<h3>Fixed</h3>\n<ul>\n<li>always validate keys in from_components</li>\n<li>do not crash when handling tiny keys in PKCS1v15</li>\n</ul>\n<h2>0.9.6 (2023-12-01)</h2>\n<h3>Added</h3>\n<ul>\n<li>expose a <code>pss::get_default_pss_signature_algo_id</code> helper\n(<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/393\">#393</a>)</li>\n<li>expose <code>pkcs1v15::RsaSignatureAssociatedOid</code> (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/392\">#392</a>)</li>\n</ul>\n<p><a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/392\">#392</a>:\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/pull/392\">RustCrypto/RSA#392</a>\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/393\">#393</a>:\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/pull/393\">RustCrypto/RSA#393</a></p>\n</blockquote>\n</details>\n<details>\n<summary>Commits</summary>\n<ul>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/da2af9a0ff814762957c428460e4098720f394a6\"><code>da2af9a</code></a>\nchore: release v0.9.10</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/2926c91bef7cb14a7ccd42220a698cf4b1b692f7\"><code>2926c91</code></a>\nfix: do not panic on a prime being 1 when loading a secret key (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/624\">#624</a>)</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/488d2ad6090e54b5125dfeefeda53a1adb4b67c0\"><code>488d2ad</code></a>\nchore: release 0.9.9</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/c1f00a32c5ef97ca2bc121ee28b7ea907b6f936d\"><code>c1f00a3</code></a>\nSupport for cryptographic operations with larger keys (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/594\">#594</a>)</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/85f03b569b7771e6d9c270c0a938930ecc69e07c\"><code>85f03b5</code></a>\nRelease v0.9.8 (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/495\">#495</a>)</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/bd3575b67f404408e9a05367ce1bdad33d8e9439\"><code>bd3575b</code></a>\nAdd comment to specify the rand version (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/473\">#473</a>)</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/551f6e5dcbefa89c030a4fda5534782e6fb8bdb4\"><code>551f6e5</code></a>\nrelease: v0.9.7</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/2edd47929f7298bddde8f682ded330dbaf9c43a6\"><code>2edd479</code></a>\nfix: always validate keys in from_components</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/201ad812a0fdbd43808b1717a66936a0348cf1b1\"><code>201ad81</code></a>\nfix: handle tiny keys</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/a801f53a770456e71d2e7964c39ea4ddaf779765\"><code>a801f53</code></a>\nv0.9.6 (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/397\">#397</a>)</li>\n<li>Additional commits viewable in <a\nhref=\"https://github.com/RustCrypto/RSA/compare/v0.9.5...v0.9.10\">compare\nview</a></li>\n</ul>\n</details>\n<br />\n\nSigned-off-by: dependabot[bot] <support@github.com>\nCo-authored-by: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-14T15:55:03Z",
+          "tree_id": "bdafa594046e23e1670ebb562c50a37806845c78",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/fcb3bbb7121a21e1006ddcf724d3fb68877dfbe7"
+        },
+        "date": 1797270222351,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010016390946666636,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.1431742951866667,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007671940046666663,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.024084279400000002,
             "unit": "seconds"
           }
         ]
