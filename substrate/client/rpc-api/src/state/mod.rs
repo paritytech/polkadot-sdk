@@ -106,7 +106,7 @@ pub trait StateApi<Hash> {
 	/// Query storage entries (by key) at a block hash given as the second parameter.
 	/// NOTE: Each StorageChangeSet in the result corresponds to exactly one element --
 	/// the storage value under an input key at the input block hash.
-	#[method(name = "state_queryStorageAt", blocking)]
+	#[method(name = "state_queryStorageAt", blocking, with_extensions)]
 	fn query_storage_at(
 		&self,
 		keys: Vec<StorageKey>,

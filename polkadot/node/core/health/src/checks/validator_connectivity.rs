@@ -19,6 +19,9 @@
 //! The input for the check is the authorities we hold a validation peer set connection with. At
 //! every tick, the check passes when the share of the session's other validators among them is
 //! above the threshold. It is not judged when we are not a validator of the session.
+//!
+//! The first snapshot is not judged: the first leaf after a long sync can arrive right before a
+//! tick, when gossip support has only just requested the connections.
 
 use crate::LOG_TARGET;
 use polkadot_primitives::AuthorityDiscoveryId;
@@ -37,21 +40,33 @@ enum Outcome {
 	LowConnectivity,
 }
 
+/// What gossip support reported at a leaf.
+struct AuthoritySnapshot {
+	/// The authorities we are connected to.
+	connected: HashSet<AuthorityDiscoveryId>,
+	/// The authorities with a known address.
+	resolved: HashSet<AuthorityDiscoveryId>,
+}
+
 /// Checks if we are connected to enough validators of the current session.
 #[derive(Default)]
 pub struct ValidatorConnectivity {
 	/// The other validators of the current session. `None` when we are not one of them, or no
 	/// session was seen yet.
 	validators: Option<HashSet<AuthorityDiscoveryId>>,
-	/// The latest snapshot of connected authorities. `None` when none arrived since the last tick.
-	connected: Option<HashSet<AuthorityDiscoveryId>>,
+	/// The latest snapshot. `None` when none arrived since the last tick.
+	snapshot: Option<AuthoritySnapshot>,
 	/// The result from the last check. `None` when it was not judged.
 	outcome: Option<Outcome>,
+	/// The percent of the last judged check.
+	percent: Option<usize>,
+	/// Whether the first snapshot was already skipped.
+	warmed_up: bool,
 }
 
 impl ValidatorConnectivity {
-	/// Note the other validators of the new session.
-	pub fn on_new_session(&mut self, validators: Option<HashSet<AuthorityDiscoveryId>>) {
+	/// Note the other validators of the current session.
+	pub fn on_session_validators(&mut self, validators: Option<HashSet<AuthorityDiscoveryId>>) {
 		if validators.is_none() {
 			// Forget the outcome, so that the first check after we are a validator again logs.
 			self.outcome = None;
@@ -59,9 +74,14 @@ impl ValidatorConnectivity {
 		self.validators = validators;
 	}
 
-	/// Note the latest snapshot of connected authorities.
-	pub fn on_connected_validators(&mut self, authorities: HashSet<AuthorityDiscoveryId>) {
-		self.connected = Some(authorities);
+	/// Note the latest snapshot of connected authorities and of the authorities with a known
+	/// address.
+	pub fn on_connected_validators(
+		&mut self,
+		connected: HashSet<AuthorityDiscoveryId>,
+		resolved: HashSet<AuthorityDiscoveryId>,
+	) {
+		self.snapshot = Some(AuthoritySnapshot { connected, resolved });
 	}
 
 	/// Determine the check outcome.
@@ -69,7 +89,7 @@ impl ValidatorConnectivity {
 		// Make sure there are some validators so that we can safely use it as a denominator.
 		let Some(validators) = self.validators.as_ref().filter(|v| !v.is_empty()) else { return };
 		// Each snapshot is judged once.
-		let Some(snapshot) = self.connected.take() else {
+		let Some(snapshot) = self.snapshot.take() else {
 			// No data => clear the outcome
 			self.outcome = None;
 			gum::warn!(
@@ -78,9 +98,21 @@ impl ValidatorConnectivity {
 			);
 			return;
 		};
+		// The first snapshot may be taken before the connections had time to establish, so the
+		// first verdict comes at least one full tick after the first leaf.
+		if !self.warmed_up {
+			self.warmed_up = true;
+			return;
+		}
 
 		let total = validators.len();
-		let connected = validators.intersection(&snapshot).count();
+		let connected = validators.intersection(&snapshot.connected).count();
+		// The validators we are not connected to and have no address to dial: either they do not
+		// publish one or our lookups fail.
+		let unresolved = validators
+			.iter()
+			.filter(|v| !snapshot.connected.contains(v) && !snapshot.resolved.contains(v))
+			.count();
 		let Some(percent) = connected.saturating_mul(100).checked_div(total) else { return };
 		let outcome = if percent <= MIN_CONNECTED_PERCENT {
 			Outcome::LowConnectivity
@@ -93,14 +125,21 @@ impl ValidatorConnectivity {
 			percent,
 			connected,
 			total,
+			unresolved,
 			"Validator connectivity judged",
 		);
 
-		if self.outcome.replace(outcome) == Some(outcome) {
+		let same_outcome = self.outcome.replace(outcome) == Some(outcome);
+		let same_percent = self.percent.replace(percent) == Some(percent);
+		// Log when the outcome changes. While the connectivity is low, log also every time the
+		// percent changes: otherwise the operator keeps seeing the value from the first warning,
+		// even if the connectivity got much worse (or better) since then. This is at most one line
+		// per tick. While well connected the exact percent is not interesting, so we stay quiet.
+		if same_outcome && (same_percent || outcome == Outcome::WellConnected) {
 			return;
 		}
 
-		// Log only on state change
+		let not_connected = total - connected;
 		match outcome {
 			Outcome::WellConnected => gum::debug!(
 				target: LOG_TARGET,
@@ -110,11 +149,10 @@ impl ValidatorConnectivity {
 			),
 			Outcome::LowConnectivity => gum::warn!(
 				target: LOG_TARGET,
-				connected,
-				total,
-				"Connected to {percent}% of the validators of the session, at most \
-				 {MIN_CONNECTED_PERCENT}% means low connectivity. Check that the node publishes \
-				 its addresses, the firewall and that peers are able to reach the node",
+				min_percent = MIN_CONNECTED_PERCENT,
+				"Low connectivity: connected to {connected} out of {total} other validators of the \
+				 session ({percent}%). Of the {not_connected} validators we are not connected to, \
+				 {unresolved} have no known address.",
 			),
 		}
 	}
@@ -129,11 +167,16 @@ mod tests {
 		range.map(|i| AuthorityDiscoveryId::from_slice(&[i; 32]).unwrap()).collect()
 	}
 
+	/// A check which has already skipped its first snapshot.
+	fn warmed_up() -> ValidatorConnectivity {
+		ValidatorConnectivity { warmed_up: true, ..Default::default() }
+	}
+
 	/// The outcome at a tick in a session of `total` validators with `connected` of them connected.
 	fn outcome_with(connected: u8, total: u8) -> Option<Outcome> {
-		let mut check = ValidatorConnectivity::default();
-		check.on_new_session(Some(authorities(0..total)));
-		check.on_connected_validators(authorities(0..connected));
+		let mut check = warmed_up();
+		check.on_session_validators(Some(authorities(0..total)));
+		check.on_connected_validators(authorities(0..connected), HashSet::new());
 		check.on_tick();
 		check.outcome
 	}
@@ -156,28 +199,46 @@ mod tests {
 	}
 
 	#[test]
-	fn not_judged_without_validators() {
+	fn the_first_snapshot_is_not_judged() {
 		let mut check = ValidatorConnectivity::default();
-		check.on_connected_validators(authorities(0..20));
+		check.on_session_validators(Some(authorities(0..20)));
+
+		// A tick without a snapshot does not count as the warm up.
 		check.on_tick();
 		assert_eq!(check.outcome, None);
 
-		check.on_new_session(Some(HashSet::new()));
+		check.on_connected_validators(authorities(0..0), HashSet::new());
+		check.on_tick();
+		assert_eq!(check.outcome, None);
+
+		check.on_connected_validators(authorities(0..20), HashSet::new());
+		check.on_tick();
+		assert_eq!(check.outcome, Some(Outcome::WellConnected));
+	}
+
+	#[test]
+	fn not_judged_without_validators() {
+		let mut check = warmed_up();
+		check.on_connected_validators(authorities(0..20), HashSet::new());
+		check.on_tick();
+		assert_eq!(check.outcome, None);
+
+		check.on_session_validators(Some(HashSet::new()));
 		check.on_tick();
 		assert_eq!(check.outcome, None);
 	}
 
 	#[test]
 	fn not_judged_without_a_new_snapshot() {
-		let mut check = ValidatorConnectivity::default();
+		let mut check = warmed_up();
 
 		// New session, but no report
-		check.on_new_session(Some(authorities(0..20)));
+		check.on_session_validators(Some(authorities(0..20)));
 		check.on_tick();
 		assert_eq!(check.outcome, None);
 
 		// Once the report arrives there is an outcome
-		check.on_connected_validators(authorities(0..20));
+		check.on_connected_validators(authorities(0..20), HashSet::new());
 		check.on_tick();
 		assert_eq!(check.outcome, Some(Outcome::WellConnected));
 
@@ -186,37 +247,37 @@ mod tests {
 		assert_eq!(check.outcome, None);
 
 		// ... even after a new session
-		check.on_connected_validators(authorities(0..20));
+		check.on_connected_validators(authorities(0..20), HashSet::new());
 		check.on_tick();
-		check.on_new_session(Some(authorities(20..40)));
+		check.on_session_validators(Some(authorities(20..40)));
 		check.on_tick();
 		assert_eq!(check.outcome, None);
 	}
 
 	#[test]
 	fn the_outcome_follows_the_session_validators() {
-		let mut check = ValidatorConnectivity::default();
-		check.on_new_session(Some(authorities(0..20)));
-		check.on_connected_validators(authorities(0..20));
+		let mut check = warmed_up();
+		check.on_session_validators(Some(authorities(0..20)));
+		check.on_connected_validators(authorities(0..20), HashSet::new());
 		check.on_tick();
 		assert_eq!(check.outcome, Some(Outcome::WellConnected));
 
-		check.on_new_session(Some(authorities(20..40)));
-		check.on_connected_validators(authorities(0..20));
+		check.on_session_validators(Some(authorities(20..40)));
+		check.on_connected_validators(authorities(0..20), HashSet::new());
 		check.on_tick();
 		assert_eq!(check.outcome, Some(Outcome::LowConnectivity));
 
 		// The outcome is forgotten when we are not a validator.
-		check.on_new_session(None);
+		check.on_session_validators(None);
 		check.on_tick();
 		assert_eq!(check.outcome, None);
 	}
 
 	#[test]
 	fn authorities_outside_the_session_do_not_count() {
-		let mut check = ValidatorConnectivity::default();
-		check.on_new_session(Some(authorities(0..20)));
-		check.on_connected_validators(authorities(10..40));
+		let mut check = warmed_up();
+		check.on_session_validators(Some(authorities(0..20)));
+		check.on_connected_validators(authorities(10..40), HashSet::new());
 		check.on_tick();
 		assert_eq!(check.outcome, Some(Outcome::LowConnectivity));
 	}

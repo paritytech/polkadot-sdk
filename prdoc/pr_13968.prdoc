@@ -1,0 +1,18 @@
+title: Validator service monitoring - connectivity (networking check)
+doc:
+- audience: Node Dev
+  description: |-
+    The connectivity health check monitors if we are connected to at least 85% of the validators from the active set for the current session.
+
+    The PR touches gossip-support. On each new leaf the subsystem sends the `AuthorityDiscoveryId`s of the currently connected validators to the health subsystem.
+
+    The health subsystem checks the list and determines to how many validators from the active set (fetched on each new session) we are currently connected. The target is 85%.
+crates:
+- name: polkadot-node-core-health
+  bump: patch
+- name: polkadot-gossip-support
+  bump: patch
+- name: polkadot-overseer
+  bump: patch
+- name: polkadot-service
+  bump: patch

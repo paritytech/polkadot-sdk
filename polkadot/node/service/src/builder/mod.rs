@@ -103,6 +103,8 @@ pub struct NewFullParams<OverseerGenerator: OverseerGen> {
 	pub experimental_collator_protocol: bool,
 	/// Collator reputation persistence interval. If None, defaults to 600 seconds.
 	pub collator_reputation_persist_interval: Option<Duration>,
+	/// Enable logging for `PVFs`?
+	pub enable_pvf_logging: bool,
 }
 
 /// Completely built polkadot node service.
@@ -216,6 +218,7 @@ where
 					collator_protocol_hold_off,
 					experimental_collator_protocol,
 					collator_reputation_persist_interval,
+					enable_pvf_logging,
 				},
 			overseer_connector,
 			partial_components:
@@ -422,6 +425,7 @@ where
 					pvf_execute_workers_max_num: execute_workers_max_num.unwrap_or(4),
 					pvf_prepare_workers_soft_max_num: prepare_workers_soft_max_num.unwrap_or(1),
 					pvf_prepare_workers_hard_max_num: prepare_workers_hard_max_num.unwrap_or(2),
+					enable_pvf_logging,
 				})
 			} else {
 				None
@@ -502,9 +506,10 @@ where
 				gap_sync_body_policy: None,
 			})?;
 
-		// Listen for events from `sc-network` and report every inbound connection from a globally
-		// routable address (from any address with `--allow-private-ip`) to the health subsystem.
-		if ext_overseer_args.is_some() {
+		// Listen for events from `sc-network` and report every opening and closing of inbound
+		// connection from a globally routable address (from any address with `--allow-private-ip`),
+		// to the health subsystem.
+		if role.is_authority() && ext_overseer_args.is_some() {
 			use futures::StreamExt;
 			use polkadot_node_core_health::{Observation, RTT_POLL_INTERVAL};
 			use sc_network::{
@@ -520,11 +525,21 @@ where
 				Some("health"),
 				Box::pin(async move {
 					while let Some(event) = events.next().await {
-						if let Event::ConnectionEstablished { peer, inbound: true, address } = event
-						{
-							if count_private_peers || is_global_address(&address) {
-								handle.report(Observation::InboundConnection { peer });
-							}
+						let (peer, address, closed) = match event {
+							Event::ConnectionEstablished { peer, inbound: true, address } => {
+								(peer, address, false)
+							},
+							Event::ConnectionClosed { peer, inbound: true, address } => {
+								(peer, address, true)
+							},
+							_ => continue,
+						};
+						if count_private_peers || is_global_address(&address) {
+							handle.report(if closed {
+								Observation::InboundConnectionClosed { peer }
+							} else {
+								Observation::InboundConnection { peer }
+							});
 						}
 					}
 				}),
@@ -837,6 +852,9 @@ where
 				links: beefy_links,
 				on_demand_justifications_handler: beefy_on_demand_justifications_handler,
 				is_authority: role.is_authority(),
+				offchain_tx_pool_factory: OffchainTransactionPoolFactory::new(
+					transaction_pool.clone(),
+				),
 			};
 
 			let gadget = sc_consensus_beefy::start_beefy_gadget::<

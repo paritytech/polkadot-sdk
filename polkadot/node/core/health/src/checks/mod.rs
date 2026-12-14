@@ -25,19 +25,12 @@ mod validator_rtt;
 pub use validator_rtt::RTT_POLL_INTERVAL;
 
 use crate::{Observation, LOG_TARGET};
-use polkadot_primitives::AuthorityDiscoveryId;
 use reachability::Reachability;
-use std::collections::HashSet;
 use validator_connectivity::ValidatorConnectivity;
 use validator_rtt::ValidatorRtt;
 
 /// What the subsystem tells the checks.
 pub enum Event {
-	/// A new session started.
-	NewSession {
-		/// The other validators of the session. `None` when we are not one of them.
-		validators: Option<HashSet<AuthorityDiscoveryId>>,
-	},
 	/// The tick interval elapsed.
 	Tick,
 }
@@ -57,25 +50,28 @@ impl Checks {
 		gum::trace!(target: LOG_TARGET, ?observation, "Applying report");
 
 		match observation {
-			Observation::ConnectedValidators { authorities } => {
+			Observation::ConnectedValidators { validators, connected, resolved } => {
+				self.validator_connectivity.on_session_validators(validators.clone());
 				self.validator_connectivity
-					.on_connected_validators(authorities.keys().cloned().collect());
-				self.validator_rtt.on_connected_validators(authorities);
+					.on_connected_validators(connected.keys().cloned().collect(), resolved);
+				// The connected authorities first: a change of the session validators prunes the
+				// samples by them.
+				self.validator_rtt.on_connected_validators(connected);
+				self.validator_rtt.on_session_validators(validators);
 			},
 			Observation::PeerRtts { rtts } => self.validator_rtt.on_peer_rtts(rtts),
 			Observation::InboundConnection { peer } => {
 				self.reachability.on_inbound_connection(peer)
 			},
+			Observation::InboundConnectionClosed { peer } => {
+				self.reachability.on_inbound_connection_closed(peer)
+			},
 		}
 	}
 
-	/// The subsystem's clock or the chain moved on.
+	/// The subsystem's clock moved on.
 	pub fn on_event(&mut self, event: Event) {
 		match event {
-			Event::NewSession { validators } => {
-				self.validator_connectivity.on_new_session(validators.clone());
-				self.validator_rtt.on_new_session(validators);
-			},
 			Event::Tick => {
 				self.reachability.on_tick();
 				self.validator_connectivity.on_tick();

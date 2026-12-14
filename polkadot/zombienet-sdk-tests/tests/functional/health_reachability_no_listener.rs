@@ -6,15 +6,14 @@
 //! The nodes must be built with the `short-health-tick` feature, which makes the check judge
 //! every minute instead of every ten.
 //!
-//! In a static network on one host every connection is opened at startup, so a node sees inbound
-//! connections only in its first window and is judged unreachable from the second one on. The
-//! tests therefore assert on the presence or the absence of the reachable line, never on the
-//! absence of the warning.
+//! In a static network on one host every connection is opened at startup and stays open, so a
+//! node sees new inbound connections only in its first window. From the second window on it is
+//! judged on the inbound connections it still has open.
 //!
 //! The network has five validators. Alice is the bootnode: everybody dials it, so it is judged
 //! reachable. Dave is the node under test. A node which is not a bootnode is dialed by nobody at
 //! startup, so bob, charlie and eve get dave as an additional bootnode and start after it: dave
-//! sees three distinct inbound peers in its first window, unless it does not listen.
+//! gets three distinct inbound peers, unless it does not listen.
 
 use crate::utils::{
 	env_or_default, initialize_network, BLOCK_HEIGHT_FINALIZED_METRIC, INTEGRATION_IMAGE_ENV,
@@ -26,11 +25,15 @@ use zombienet_sdk::{Arg, NetworkConfig, NetworkConfigBuilder};
 
 const REACHABLE_PATTERN: &str = "*Peers connect to us: the node is reachable*";
 const UNREACHABLE_PATTERN: &str = "*the node may be unreachable*";
+// Logged at every tick, while the two above are logged only when the verdict changes.
+const JUDGED_REACHABLE_PATTERN: &str = "*Reachability judged*outcome=Reachable*";
 const NO_LISTENER_PATTERN: &str = "*litep2p started with no listen addresses*";
 
-/// Alice and dave are dialed by at least three nodes at startup, so each sees three distinct
-/// inbound peers in its first window and is judged reachable. Dave is the control of the
-/// no-listener test: the same node in the same topology, listening.
+/// Alice and dave are dialed by at least three nodes at startup and the connections stay open,
+/// so each is judged reachable window after window. Three reachable verdicts cannot come from
+/// the connections opened at startup alone, and a node which was dialed late only gets them one
+/// window later. Dave is the control of the no-listener test: the same node in the same
+/// topology, listening.
 #[tokio::test(flavor = "multi_thread")]
 async fn health_reachability_control_test() -> Result<(), anyhow::Error> {
 	let _ = env_logger::try_init_from_env(
@@ -44,12 +47,12 @@ async fn health_reachability_control_test() -> Result<(), anyhow::Error> {
 		let result = network
 			.get_node(name)?
 			.wait_log_line_count_with_timeout(
-				REACHABLE_PATTERN,
+				JUDGED_REACHABLE_PATTERN,
 				true,
-				LogLineCountOptions::new(|n| n >= 1, Duration::from_secs(180), false),
+				LogLineCountOptions::at_least(3, Duration::from_secs(300)),
 			)
 			.await?;
-		assert!(result.success(), "{name} was not judged reachable");
+		assert!(result.success(), "{name} was not judged reachable in three windows");
 	}
 
 	log::info!("Test finished successfully");
@@ -123,8 +126,11 @@ fn build_network_config(dave_listens: bool) -> Result<NetworkConfig, anyhow::Err
 	let polkadot_image = env_or_default(INTEGRATION_IMAGE_ENV, images.polkadot.as_str());
 
 	let args: Vec<Arg> = vec![
-		// The reachable line is logged at debug level.
-		"-lparachain::health=debug".into(),
+		// The reachable line is logged at debug level, the verdict of every tick at trace level.
+		"-lparachain::health=trace".into(),
+		// Only litep2p reports the connections to the check, and the no-listener test relies on
+		// how it handles a dns listen address.
+		("--network-backend", "litep2p").into(),
 		// All nodes are on 127.0.0.1; without the flag no inbound connection counts.
 		"--allow-private-ip".into(),
 		// With mDNS the nodes find each other on their own and who dials whom is a race: alice

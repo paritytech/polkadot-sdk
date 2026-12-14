@@ -60,7 +60,7 @@ pub trait ChildStateApi<Hash> {
 	) -> Result<Option<StorageData>, Error>;
 
 	/// Returns child storage entries for multiple keys at a specific block's state.
-	#[method(name = "childstate_getStorageEntries", blocking)]
+	#[method(name = "childstate_getStorageEntries", blocking, with_extensions)]
 	fn storage_entries(
 		&self,
 		child_storage_key: PrefixedStorageKey,

@@ -126,8 +126,14 @@ pub struct ValidatorRtt {
 }
 
 impl ValidatorRtt {
-	/// Note the other validators of the new session.
-	pub fn on_new_session(&mut self, validators: Option<HashSet<AuthorityDiscoveryId>>) {
+	/// Note the other validators of the current session, reported with every snapshot of connected
+	/// authorities. Call it after `on_connected_validators`, so that a change of the session
+	/// prunes the samples by the peers of the same snapshot.
+	pub fn on_session_validators(&mut self, validators: Option<HashSet<AuthorityDiscoveryId>>) {
+		if self.validators == validators {
+			return;
+		}
+
 		self.max_peers = 2 * validators.as_ref().map_or(0, |validators| validators.len());
 		self.validators = validators;
 
@@ -284,7 +290,7 @@ mod tests {
 		let connected: HashMap<_, _> =
 			peers.iter().enumerate().map(|(i, peer)| (authority(i as u8), *peer)).collect();
 		let mut check = ValidatorRtt::default();
-		check.on_new_session(Some(connected.keys().cloned().collect()));
+		check.on_session_validators(Some(connected.keys().cloned().collect()));
 		check.on_connected_validators(connected);
 		check
 	}
@@ -437,7 +443,7 @@ mod tests {
 
 		// Nothing is kept when we are not a validator of the session.
 		check.on_tick();
-		check.on_new_session(None);
+		check.on_session_validators(None);
 		check.on_peer_rtts(fresh([(peers[0], ms(20))]));
 		assert!(check.samples.is_empty());
 	}
@@ -446,7 +452,7 @@ mod tests {
 	fn the_peers_are_capped_at_twice_the_validators() {
 		let peers = peers(3);
 		let mut check = ValidatorRtt::default();
-		check.on_new_session(Some(HashSet::from([authority(0)])));
+		check.on_session_validators(Some(HashSet::from([authority(0)])));
 
 		// The only validator of the session changes its peer id twice within one window: the
 		// third peer is refused.
@@ -470,7 +476,7 @@ mod tests {
 		check.on_peer_rtts(fresh([(peers[0], ms(20)), (peers[1], ms(30))]));
 
 		// Only the first validator stays in the new session: its samples are kept.
-		check.on_new_session(Some(HashSet::from([authority(0)])));
+		check.on_session_validators(Some(HashSet::from([authority(0)])));
 		assert!(check.samples.contains_key(&peers[0]));
 		assert!(!check.samples.contains_key(&peers[1]));
 
@@ -481,7 +487,7 @@ mod tests {
 			(authority(1), peers[1]),
 			(authority(2), newcomer),
 		]));
-		check.on_new_session(Some(HashSet::from([authority(0), authority(2)])));
+		check.on_session_validators(Some(HashSet::from([authority(0), authority(2)])));
 		check.on_peer_rtts(fresh([(newcomer, ms(20))]));
 		assert!(check.samples.contains_key(&newcomer));
 	}
@@ -529,7 +535,7 @@ mod tests {
 			(authority(3), fast[0]),
 			(authority(4), fast[1]),
 		]);
-		check.on_new_session(Some(connected.keys().cloned().collect()));
+		check.on_session_validators(Some(connected.keys().cloned().collect()));
 		check.on_connected_validators(connected);
 
 		check.on_peer_rtts(fresh([(slow, ms(900)), (fast[0], ms(20)), (fast[1], ms(30))]));
@@ -545,7 +551,7 @@ mod tests {
 		check.on_tick();
 		assert_eq!(check.outcome, Some(Outcome::HighLatency));
 
-		check.on_new_session(None);
+		check.on_session_validators(None);
 		check.on_peer_rtts(fresh([(peers[0], ms(900))]));
 		check.on_tick();
 		assert_eq!(check.outcome, None);
