@@ -60,6 +60,15 @@ pub trait WeightInfo {
 	fn check_tx_version() -> Weight;
 	fn check_weight() -> Weight;
 	fn weight_reclaim() -> Weight;
+	/// The weight of handling an extrinsic of `l` bytes before and around its dispatch: decoding
+	/// it, encoding it, weighing it and dropping it.
+	///
+	/// `CheckWeight` books it for the length of every extrinsic, see
+	/// [`extrinsic_pre_dispatch_weight`](crate::extrinsic_pre_dispatch_weight). The default is no
+	/// weight.
+	fn extrinsic_length(_l: u32) -> Weight {
+		Weight::zero()
+	}
 }
 
 /// Weights for `frame_system_extensions` using the Substrate node and recommended hardware.

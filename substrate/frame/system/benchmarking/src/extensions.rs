@@ -19,29 +19,36 @@
 
 #![cfg(feature = "runtime-benchmarks")]
 
+use crate::Config as BenchmarkingConfig;
 use alloc::vec;
+use codec::{Decode, Encode};
+use core::hint::black_box;
 use frame_benchmarking::{account, v2::*, BenchmarkError};
 use frame_support::{
-	dispatch::{DispatchClass, DispatchInfo, PostDispatchInfo},
+	dispatch::{DispatchClass, DispatchInfo, GetDispatchInfo, PostDispatchInfo},
 	pallet_prelude::Zero,
+	traits::InherentBuilder,
 	weights::Weight,
 };
 use frame_system::{
-	pallet_prelude::*, CheckGenesis, CheckMortality, CheckNonZeroSender, CheckNonce,
+	pallet_prelude::*, ChainContext, CheckGenesis, CheckMortality, CheckNonZeroSender, CheckNonce,
 	CheckSpecVersion, CheckTxVersion, CheckWeight, Config, ExtensionsWeightInfo, Pallet as System,
 	RawOrigin, WeightReclaim,
 };
 use sp_runtime::{
 	generic::Era,
 	traits::{
-		AsSystemOriginSigner, AsTransactionAuthorizedOrigin, DispatchTransaction, Dispatchable, Get,
+		AsSystemOriginSigner, AsTransactionAuthorizedOrigin, BlakeTwo256, Checkable,
+		DispatchTransaction, Dispatchable, ExtrinsicCall, Get, Hash,
 	},
 };
 
 pub struct Pallet<T: Config>(System<T>);
 
 #[benchmarks(where
-	T: Send + Sync,
+	T: BenchmarkingConfig + Send + Sync,
+	ExtrinsicFor<T>: InherentBuilder<Call = T::RuntimeCall> + Checkable<ChainContext<T>>,
+	<ExtrinsicFor<T> as Checkable<ChainContext<T>>>::Checked: GetDispatchInfo,
     T::RuntimeCall: Dispatchable<Info = DispatchInfo, PostInfo = PostDispatchInfo>,
 	<T::RuntimeCall as Dispatchable>::RuntimeOrigin: AsSystemOriginSigner<T::AccountId> + AsTransactionAuthorizedOrigin + Clone,
 )]
@@ -295,6 +302,42 @@ mod benchmarks {
 				base_extrinsic +
 				post_info.actual_weight.unwrap().saturating_add(extension_weight),
 		);
+		Ok(())
+	}
+
+	/// What applying an extrinsic does to it apart from dispatching it, for a call of about `l`
+	/// bytes.
+	#[benchmark]
+	fn extrinsic_length(l: Linear<0, 100_000>) -> Result<(), BenchmarkError> {
+		let remark: T::RuntimeCall = frame_system::Call::remark { remark: vec![] }.into();
+		let remarks = l as usize / remark.encoded_size();
+		let call = T::batch_call(vec![remark; remarks]).unwrap_or_else(|| {
+			frame_system::Call::kill_storage { keys: vec![vec![]; l as usize] }.into()
+		});
+		let encoded = ExtrinsicFor::<T>::new_inherent(call).encode();
+
+		#[block]
+		{
+			// The extrinsic is decoded when it is passed to the runtime.
+			let extrinsic = ExtrinsicFor::<T>::decode(&mut &encoded[..])
+				.expect("it is the encoding of an extrinsic; qed");
+			// A signature is checked against the hash of what was signed. A bare extrinsic has
+			// no signature, so hashing its call stands in for that.
+			black_box(extrinsic.call().using_encoded(BlakeTwo256::hash));
+
+			// What the executive does to the extrinsic before it applies it.
+			let encoded = extrinsic.encode();
+			let checked = frame_system::check_and_weigh_extrinsic::<_, ChainContext<T>>(
+				&encoded,
+				ExtrinsicFor::<T>::check,
+			)
+			.expect("a bare extrinsic that was just encoded decodes and passes the check; qed");
+			System::<T>::note_extrinsic(encoded);
+
+			black_box(&checked);
+			// Both decoded extrinsics are dropped here.
+		}
+
 		Ok(())
 	}
 
