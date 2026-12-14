@@ -331,17 +331,27 @@ pub trait NetworkStatusProvider {
 	/// Returns an error if the `NetworkWorker` is no longer running.
 	async fn network_state(&self) -> Result<NetworkState, ()>;
 
-	/// The latest ping round-trip time of every connected peer that was pinged successfully.
+	/// The latest ping round-trip time of every connected peer that was pinged successfully, and
+	/// when it was measured.
+	///
+	/// A failed ping is not reported: a peer that stopped answering keeps its last round-trip
+	/// time, which only the time of the measurement tells apart from a fresh one.
 	///
 	/// Returns an error if the `NetworkWorker` is no longer running.
 	///
-	/// The default implementation reports no round-trip times.
-	//
+	/// NOTE: Implemented only by the litep2p backend. The default implementation reports no
+	/// round-trip times.
 	// Written without `async fn`: `async_trait` would bound a default body by `Self: Sync`, which
 	// the other methods don't require.
 	fn peer_rtts<'life0, 'async_trait>(
 		&'life0 self,
-	) -> Pin<Box<dyn Future<Output = Result<HashMap<PeerId, Duration>, ()>> + Send + 'async_trait>>
+	) -> Pin<
+		Box<
+			dyn Future<Output = Result<HashMap<PeerId, (Duration, Instant)>, ()>>
+				+ Send
+				+ 'async_trait,
+		>,
+	>
 	where
 		'life0: 'async_trait,
 		Self: 'async_trait,
@@ -378,7 +388,13 @@ where
 
 	fn peer_rtts<'life0, 'async_trait>(
 		&'life0 self,
-	) -> Pin<Box<dyn Future<Output = Result<HashMap<PeerId, Duration>, ()>> + Send + 'async_trait>>
+	) -> Pin<
+		Box<
+			dyn Future<Output = Result<HashMap<PeerId, (Duration, Instant)>, ()>>
+				+ Send
+				+ 'async_trait,
+		>,
+	>
 	where
 		'life0: 'async_trait,
 		Self: 'async_trait,

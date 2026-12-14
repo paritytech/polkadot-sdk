@@ -127,8 +127,8 @@ pub enum NetworkServiceCommand {
 
 	/// Query the latest ping round-trip time of the connected peers.
 	PeerRtts {
-		/// `oneshot::Sender` for sending the round-trip times.
-		tx: oneshot::Sender<HashMap<PeerId, Duration>>,
+		/// `oneshot::Sender` for sending the round-trip times and when they were measured.
+		tx: oneshot::Sender<HashMap<PeerId, (Duration, Instant)>>,
 	},
 
 	/// Add `peers` to `protocol`'s reserved set.
@@ -373,7 +373,7 @@ impl NetworkStatusProvider for Litep2pNetworkService {
 		})
 	}
 
-	async fn peer_rtts(&self) -> Result<HashMap<PeerId, Duration>, ()> {
+	async fn peer_rtts(&self) -> Result<HashMap<PeerId, (Duration, Instant)>, ()> {
 		let (tx, rx) = oneshot::channel();
 		self.cmd_tx
 			.unbounded_send(NetworkServiceCommand::PeerRtts { tx })

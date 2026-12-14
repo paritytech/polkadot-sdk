@@ -145,9 +145,9 @@ struct ConnectionContext {
 	/// after the peer was identified.
 	supported_protocols: Option<HashSet<ProtocolName>>,
 
-	/// Round-trip time of the latest successful ping. A failed ping leaves it unchanged: litep2p
-	/// does not report failures.
-	latest_ping: Option<Duration>,
+	/// Round-trip time of the latest successful ping and when it was measured. A failed ping
+	/// leaves it unchanged: litep2p does not report failures.
+	latest_ping: Option<(Duration, Instant)>,
 }
 
 /// Kademlia query we are tracking.
@@ -1210,7 +1210,7 @@ impl<B: BlockT + 'static, H: ExHashT> NetworkBackend<B, H> for Litep2pNetworkBac
 						);
 
 						if let Some(context) = self.peers.get_mut(&peer) {
-							context.latest_ping = Some(rtt);
+							context.latest_ping = Some((rtt, Instant::now()));
 						}
 					}
 					Some(DiscoveryEvent::IncomingRecord { record: Record { key, value, publisher, expires }} ) => {
