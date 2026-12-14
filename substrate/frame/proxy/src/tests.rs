@@ -1071,3 +1071,49 @@ fn poke_deposit_fails_for_unsigned_origin() {
 		assert_noop!(Proxy::poke_deposit(RuntimeOrigin::none()), DispatchError::BadOrigin,);
 	});
 }
+
+/// The weight of `proxy_announced` for a call of `call_len` bytes, excluding the weight of the call
+/// itself.
+fn proxy_announced_overhead(call_len: u32) -> Weight {
+	use frame::deps::frame_support::weights::RuntimeDbWeight;
+	let db_weight: RuntimeDbWeight = <Test as frame_system::Config>::DbWeight::get();
+	let inner_origin_account = db_weight.reads_writes(1, 1);
+	<() as WeightInfo>::proxy_announced(2, 4)
+		.saturating_add(<() as WeightInfo>::hash_call(call_len))
+		.saturating_add(inner_origin_account)
+}
+
+#[test]
+fn proxy_announced_weight_includes_hashing_the_call() {
+	new_test_ext().execute_with(|| {
+		assert!(<() as WeightInfo>::hash_call(1_000).ref_time() > 0);
+		for length in [0, 1_000] {
+			let inner = RuntimeCall::System(SystemCall::remark { remark: vec![0; length] });
+			let call_len = inner.encoded_size() as u32;
+			let inner_weight = inner.get_dispatch_info().call_weight;
+			let call = RuntimeCall::Proxy(ProxyCall::proxy_announced {
+				delegate: 2,
+				real: 1,
+				force_proxy_type: None,
+				call: Box::new(inner),
+			});
+			assert_eq!(
+				call.get_dispatch_info().call_weight,
+				proxy_announced_overhead(call_len) + inner_weight
+			);
+		}
+	});
+}
+
+#[test]
+fn proxy_announced_through_the_runtime_call_uses_the_hash_of_its_call() {
+	new_test_ext().execute_with(|| {
+		assert_ok!(Proxy::add_proxy(RuntimeOrigin::signed(1), 2, ProxyType::Any, 0));
+		let call = announce_call(2, 1, call_transfer(6, 1));
+
+		let _ = call.get_dispatch_info();
+		assert_ok!(call.dispatch(RuntimeOrigin::signed(0)));
+		System::assert_last_event(ProxyEvent::ProxyExecuted { result: Ok(()) }.into());
+		assert_eq!(Balances::free_balance(6), 1);
+	});
+}

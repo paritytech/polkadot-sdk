@@ -537,7 +537,8 @@ pub mod pallet {
 		#[pallet::call_index(9)]
 		#[pallet::weight({
 			let di = call.get_dispatch_info();
-			(Pallet::<T>::proxy_announced_weight(di.call_weight), di.class)
+			let call_len = call.encoded_size() as u32;
+			(Pallet::<T>::proxy_announced_weight(call_len, di.call_weight), di.class)
 		})]
 		pub fn proxy_announced(
 			origin: OriginFor<T>,
@@ -551,7 +552,7 @@ pub mod pallet {
 			let real = T::Lookup::lookup(real)?;
 			let def = Self::find_proxy(&real, &delegate, force_proxy_type)?;
 
-			let call_hash = T::CallHasher::hash_of(&call);
+			let (call_len, call_hash) = Self::hash_call(&call);
 			let now = T::BlockNumberProvider::current_block_number();
 			Self::edit_announcements(&delegate, |ann| {
 				ann.real != real ||
@@ -562,7 +563,9 @@ pub mod pallet {
 
 			let result = Self::do_proxy(def, real, *call);
 
-			Ok(get_result_weight(result).map(Self::proxy_announced_weight).into())
+			Ok(get_result_weight(result)
+				.map(|call_weight| Self::proxy_announced_weight(call_len, call_weight))
+				.into())
 		}
 
 		/// Poke / Adjust deposits made for proxies and announcements based on current values.
@@ -991,9 +994,16 @@ impl<T: Config> Pallet<T> {
 			.saturating_add(call_weight)
 	}
 
-	/// Weight of `proxy_announced` dispatching a call of the given weight.
-	fn proxy_announced_weight(call_weight: Weight) -> Weight {
+	/// The encoded length of `call` and its hash.
+	pub(crate) fn hash_call(call: &<T as Config>::RuntimeCall) -> (u32, CallHashOf<T>) {
+		call.using_encoded(|encoded| (encoded.len() as u32, T::CallHasher::hash(encoded)))
+	}
+
+	/// Weight of `proxy_announced` hashing a call of `call_len` bytes and dispatching a call of
+	/// the given weight.
+	fn proxy_announced_weight(call_len: u32, call_weight: Weight) -> Weight {
 		T::WeightInfo::proxy_announced(T::MaxPending::get(), T::MaxProxies::get())
+			.saturating_add(T::WeightInfo::hash_call(call_len))
 			// AccountData for inner call origin accountdata.
 			.saturating_add(T::DbWeight::get().reads_writes(1, 1))
 			.saturating_add(call_weight)
