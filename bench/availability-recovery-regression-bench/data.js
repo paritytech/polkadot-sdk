@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797264899826,
+  "lastUpdate": 1797270205180,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "marian@parity.io",
-            "name": "Marian Radu",
-            "username": "marian-radu"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "b339135883ffe5f7e7f02e265b0db55ab9f2bae7",
-          "message": "pallet-revive: per-transaction cold/hot storage access pricing (#12104)\n\n### Summary\nEIP-2929-style cold/hot(warm) pricing for persistent storage access in\npallet-revive. The first access to a (contract, slot)` pair within a\ntransaction is billed \"cold\" (higher weight); any later access to the\nsame slot is \"hot\" (cheaper).\n\n### Description\n#### Covered operations\nCold/hot pricing applies to persistent storage:\n- the EVM `SLOAD` / `SSTORE` opcodes,\n- the PVM storage host functions,\n- the storage precompile (`containsStorage` warms the slot like an\n`SLOAD`).\n\n#### Access list and rollback\nHot/cold state is tracked by a new per-transaction access list, whose\nlayout mirrors `TransientStorage`: a current-state set plus a journal\nand per-frame checkpoints.\n- Nested frames open a checkpoint, so a reverted frame drops the slots\nit warmed; the top-level frame is never rolled back.\n- A cold touch that journals inside a nested frame also pre-pays a small\nrollback weight, to cover the cost of a potential revert (which charges\nno gas).\n\n#### Memory bound\nThe access list is capped at a fixed number of entries per transaction;\nonce full, further new slots are billed cold without being tracked.\nShort slots are held inline (Fix at 32 bytes, VarInline up to\nMAX_INLINE_KEY_LEN); longer ones (VarLong, up to STORAGE_KEY_BYTES) use\na heap-allocated bounded vector.\n\n#### Benchmarks\nNew benchmarks cover the hot storage ops (`seal_set_storage_hot`,\n`clear_storage_hot`, `contains_storage_hot`, `seal_get_storage_hot`,\n`take_storage_hot`) and the access-list overhead\n(`access_list_touch_cold_*`, `access_list_touch_hot_*`,\n`access_list_rollback_amortization`)\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-06-25T14:01:59Z",
-          "tree_id": "8f41d342e1beba78282b2f13f32da68efbc7ea17",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/b339135883ffe5f7e7f02e265b0db55ab9f2bae7"
-        },
-        "date": 1782404992512,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.13848557816666668,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 10.859023327966666,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-recovery",
             "value": 11.7227601702,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "49699333+dependabot[bot]@users.noreply.github.com",
+            "name": "dependabot[bot]",
+            "username": "dependabot[bot]"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "fcb3bbb7121a21e1006ddcf724d3fb68877dfbe7",
+          "message": "build(deps): bump rsa from 0.9.5 to 0.9.10 (#13975)\n\nBumps [rsa](https://github.com/RustCrypto/RSA) from 0.9.5 to 0.9.10.\n<details>\n<summary>Changelog</summary>\n<p><em>Sourced from <a\nhref=\"https://github.com/RustCrypto/RSA/blob/v0.9.10/CHANGELOG.md\">rsa's\nchangelog</a>.</em></p>\n<blockquote>\n<h2>0.9.10 (2026-01-06)</h2>\n<h3>Fixed</h3>\n<ul>\n<li>do not panic on a prime being 1 when loading a secret key (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/624\">#624</a>)</li>\n</ul>\n<p><a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/624\">#624</a>:\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/pull/624\">RustCrypto/RSA#624</a></p>\n<h2>0.9.9 (2025-11-13)</h2>\n<h3>Fixed</h3>\n<ul>\n<li>Support for cryptographic operations with larger keys (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/594\">#594</a>)</li>\n</ul>\n<p><a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/594\">#594</a>:\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/pull/594\">RustCrypto/RSA#594</a></p>\n<h2>0.9.8 (2025-03-12)</h2>\n<h3>Added</h3>\n<ul>\n<li>Doc comments to specify the <code>rand</code> version (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/473\">#473</a>)</li>\n</ul>\n<p><a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/473\">#473</a>:\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/pull/473\">RustCrypto/RSA#473</a></p>\n<h2>0.9.7 (2024-11-26)</h2>\n<h3>Fixed</h3>\n<ul>\n<li>always validate keys in from_components</li>\n<li>do not crash when handling tiny keys in PKCS1v15</li>\n</ul>\n<h2>0.9.6 (2023-12-01)</h2>\n<h3>Added</h3>\n<ul>\n<li>expose a <code>pss::get_default_pss_signature_algo_id</code> helper\n(<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/393\">#393</a>)</li>\n<li>expose <code>pkcs1v15::RsaSignatureAssociatedOid</code> (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/392\">#392</a>)</li>\n</ul>\n<p><a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/392\">#392</a>:\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/pull/392\">RustCrypto/RSA#392</a>\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/393\">#393</a>:\n<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/pull/393\">RustCrypto/RSA#393</a></p>\n</blockquote>\n</details>\n<details>\n<summary>Commits</summary>\n<ul>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/da2af9a0ff814762957c428460e4098720f394a6\"><code>da2af9a</code></a>\nchore: release v0.9.10</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/2926c91bef7cb14a7ccd42220a698cf4b1b692f7\"><code>2926c91</code></a>\nfix: do not panic on a prime being 1 when loading a secret key (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/624\">#624</a>)</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/488d2ad6090e54b5125dfeefeda53a1adb4b67c0\"><code>488d2ad</code></a>\nchore: release 0.9.9</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/c1f00a32c5ef97ca2bc121ee28b7ea907b6f936d\"><code>c1f00a3</code></a>\nSupport for cryptographic operations with larger keys (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/594\">#594</a>)</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/85f03b569b7771e6d9c270c0a938930ecc69e07c\"><code>85f03b5</code></a>\nRelease v0.9.8 (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/495\">#495</a>)</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/bd3575b67f404408e9a05367ce1bdad33d8e9439\"><code>bd3575b</code></a>\nAdd comment to specify the rand version (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/473\">#473</a>)</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/551f6e5dcbefa89c030a4fda5534782e6fb8bdb4\"><code>551f6e5</code></a>\nrelease: v0.9.7</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/2edd47929f7298bddde8f682ded330dbaf9c43a6\"><code>2edd479</code></a>\nfix: always validate keys in from_components</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/201ad812a0fdbd43808b1717a66936a0348cf1b1\"><code>201ad81</code></a>\nfix: handle tiny keys</li>\n<li><a\nhref=\"https://github.com/RustCrypto/RSA/commit/a801f53a770456e71d2e7964c39ea4ddaf779765\"><code>a801f53</code></a>\nv0.9.6 (<a\nhref=\"https://redirect.github.com/RustCrypto/RSA/issues/397\">#397</a>)</li>\n<li>Additional commits viewable in <a\nhref=\"https://github.com/RustCrypto/RSA/compare/v0.9.5...v0.9.10\">compare\nview</a></li>\n</ul>\n</details>\n<br />\n\nSigned-off-by: dependabot[bot] <support@github.com>\nCo-authored-by: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-14T15:55:03Z",
+          "tree_id": "bdafa594046e23e1670ebb562c50a37806845c78",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/fcb3bbb7121a21e1006ddcf724d3fb68877dfbe7"
+        },
+        "date": 1797270162810,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 11.752403856300003,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.13287293993333335,
             "unit": "seconds"
           }
         ]
