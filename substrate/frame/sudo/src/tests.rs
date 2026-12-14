@@ -114,6 +114,8 @@ fn sudo_unchecked_weight_basics() {
 		};
 		let info = sudo_unchecked_weight_call.get_dispatch_info();
 		assert_eq!(info.call_weight, Weight::from_parts(1_000, 0));
+		// The class does not depend on the inner call.
+		assert_eq!(info.class, frame_support::dispatch::DispatchClass::Operational);
 	});
 }
 
