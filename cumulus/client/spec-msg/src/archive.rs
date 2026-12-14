@@ -594,7 +594,7 @@ where
 		Ok(())
 	}
 
-	/// Install the stream frontiers from a finalized block and queue missing history for backfill.
+	/// Install the stream frontiers from a finalized block and set the backfill ranges.
 	pub fn seed(
 		&mut self,
 		hash: H,

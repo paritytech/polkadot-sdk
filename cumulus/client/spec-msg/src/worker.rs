@@ -426,8 +426,7 @@ pub async fn run_backfill<Block, C, S, T>(
 }
 
 /// Fetch one batch per seeded stream under the finalized root, working backwards from the
-/// serving floor. Channels need history down to the retained floor. Other streams need only
-/// their head. A failed batch waits for the next round.
+/// serving floor to the retained floor. A failed batch waits for the next round.
 pub(crate) async fn backfill<H, S, T>(
 	archive: &RwLock<Archive<H, S>>,
 	finalized: &H,

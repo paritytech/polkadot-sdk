@@ -295,18 +295,24 @@ fn a_round_backfills_each_seeded_stream_from_own_peers() {
 }
 
 #[test]
-fn a_register_sent_after_the_seed_does_not_hide_the_seeded_head() {
+fn a_register_sent_after_the_seed_does_not_hide_the_seeded_head() -> Result<(), ArchiveError> {
 	let (mut seeded, full, mut model, root) = seeded_and_full();
-	let mut full = Arc::into_inner(full).unwrap();
-	let sends = || vec![(ack(2), payloads(4, 1))];
+	let mut full = Arc::into_inner(full).expect("only this test holds the peer; qed");
+	let stream = ack(2);
+	assert_eq!(seeded.backfill_range(&stream), 2..3);
+	let sends = || vec![(stream, payloads(4, 1))];
 	import(&mut full, &mut model.clone(), 2, sends());
-	import(&mut seeded, &mut model, 11, sends());
-	seeded.retain(11, None, 0).unwrap();
+	let next = import(&mut seeded, &mut model, 11, sends());
+	seeded.retain(11, None, 0)?;
 
 	let seeded = RwLock::new(seeded);
 	let transport = rotating(vec![honest(&Arc::new(full))]);
 	futures::executor::block_on(backfill(&seeded, &11, 2000.into(), &transport));
-	assert_eq!(served(&seeded.read(), &head(ack(2), root)), Ok(vec![payloads(2, 3)[2].clone()]));
+	let seeded = seeded.read();
+	assert_eq!(served(&seeded, &head(stream, root)), Ok(vec![model.0[&stream][2].clone()]));
+	assert_eq!(served(&seeded, &head(stream, next)), Ok(vec![model.0[&stream][3].clone()]));
+	assert!(seeded.backfill_range(&stream).is_empty());
+	Ok(())
 }
 
 #[test]
@@ -1309,46 +1315,27 @@ fn a_pruned_state_still_serves_later_blocks_without_sends() {
 }
 
 #[test]
-fn retention_keeps_registers_from_the_oldest_kept_head() {
+fn retention_keeps_registers_from_the_oldest_kept_head() -> Result<(), ArchiveError> {
 	let mut archive = TestArchive::open(Arc::new(MemoryStore::default()));
 	let mut model = Model::default();
-	let (stream, other) = (ack(2000), ack(3000));
-	let (first, second) = (payloads(1, 1), payloads(2, 1));
-	// Block 1 sends a register and is finalized: it is the first and oldest kept block.
-	let root1 = model.send(&[(stream, first.clone())]);
-	archive
-		.import_block(1, 0, 1, 10, vec![(stream, first.clone())], Some(root1))
-		.unwrap();
-	archive.retain(1, Some(&BTreeMap::new()), 50).unwrap();
-	assert_eq!(served(&archive, &messages(stream, 0, root1, u32::MAX)), Ok(first));
+	let stream = ack(2000);
+	// The runtime publishes once per lane, but the archive accepts batches.
+	let first = import(&mut archive, &mut model, 1, vec![(stream, payloads(1, 2))]);
+	let second = import(&mut archive, &mut model, 2, vec![(stream, payloads(2, 3))]);
+	let third = import(&mut archive, &mut model, 3, vec![(ack(3000), payloads(9, 1))]);
 
-	// Block 2 sends another; block 1 passes the horizon. Only block 2's register stays.
-	let root2 = model.send(&[(stream, second.clone())]);
-	archive
-		.import_block(2, 1, 2, 100, vec![(stream, second.clone())], Some(root2))
-		.unwrap();
-	archive.retain(2, Some(&BTreeMap::new()), 50).unwrap();
-	assert_eq!(served(&archive, &messages(stream, 1, root2, u32::MAX)), Ok(second.clone()));
-	assert_eq!(
-		archive.serve_messages(&messages(stream, 0, root2, u32::MAX), u32::MAX),
-		Err(FetchError::OutsideHorizon { lowest: MessagePosition(1) })
-	);
-	// Again, once block 1's boundary is gone: the floor stays.
-	archive.retain(2, Some(&BTreeMap::new()), 50).unwrap();
-	assert_eq!(served(&archive, &messages(stream, 1, root2, u32::MAX)), Ok(second.clone()));
-
-	// Block 3 sends no registers; block 2 passes the horizon. The head stays, with the frontier
-	// before it.
-	let root3 = model.send(&[(other, payloads(9, 1))]);
-	archive
-		.import_block(3, 2, 3, 200, vec![(other, payloads(9, 1))], Some(root3))
-		.unwrap();
-	archive.retain(3, Some(&BTreeMap::new()), 150).unwrap();
-	assert_eq!(served(&archive, &head(stream, root3)), Ok(second));
-	assert_eq!(
-		archive.serve_messages(&messages(stream, 0, root3, u32::MAX), u32::MAX),
-		Err(FetchError::OutsideHorizon { lowest: MessagePosition(1) })
-	);
+	// Repeating retention and advancing past the last writer must both preserve its head.
+	for (block, root, pos) in [(1, first, 1), (2, second, 4), (2, second, 4), (3, third, 4)] {
+		archive.retain(block, None, 1)?;
+		let expected = vec![model.0[&stream][pos as usize].clone()];
+		assert_eq!(served(&archive, &head(stream, root)), Ok(expected.clone()));
+		assert_eq!(served(&archive, &messages(stream, pos, root, u32::MAX)), Ok(expected));
+		assert_eq!(
+			served(&archive, &messages(stream, pos - 1, root, u32::MAX)),
+			Err(FetchError::OutsideHorizon { lowest: MessagePosition(pos) })
+		);
+	}
+	Ok(())
 }
 
 #[test]
