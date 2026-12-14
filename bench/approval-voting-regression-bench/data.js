@@ -1,107 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797257474644,
+  "lastUpdate": 1797265022487,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "approval-voting-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "mail@skunert.dev",
-            "name": "Sebastian Kunert",
-            "username": "skunert"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "2a3365c7f6d685c8e1cc8e72d80f1108886e0ffd",
-          "message": "CI: Get it green again (link-checker + check-macos-crates) (#12361)\n\nSince brew 6.0 llvm post-install step fails. But I think we can just\ndisable it for our purposes.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-06-23T20:46:20Z",
-          "tree_id": "3dbe12bd1faafb4cfa725c4dd6004fe056aa3bbf",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/2a3365c7f6d685c8e1cc8e72d80f1108886e0ffd"
-        },
-        "date": 1782254294585,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 52943,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 63604.920000000006,
-            "unit": "KiB"
-          },
-          {
-            "name": "approval-voting/test-environment",
-            "value": 0.00002378726,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-0",
-            "value": 2.7911363605400004,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution/test-environment",
-            "value": 0.000026792869999999997,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-1",
-            "value": 2.7201058546999985,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel",
-            "value": 14.254624001329898,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-3",
-            "value": 2.7446233693000006,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-db",
-            "value": 2.4029420523999967,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
-            "value": 0.7908309124799031,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 4.360889684052847,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-gather-signatures",
-            "value": 0.0066727453000000065,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-2",
-            "value": 2.798312706609999,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting",
-            "value": 0.00002378726,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution",
-            "value": 0.000026792869999999997,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -49499,6 +49400,105 @@ window.BENCHMARK_DATA = {
           {
             "name": "approval-voting-parallel/approval-voting-parallel-1",
             "value": 2.6763505168800004,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "adel.prokurov@parity.io",
+            "name": "playX18",
+            "username": "playX18"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "b99b4eb99c8cd4f8062fb2dea9ca1d52e80ca77e",
+          "message": "statement-store: add a short hash index and a walk by topic that returns hashes (#14161)\n\nAdd known_short_hashes and hashes_by_topic to StatementStore for initial\nset-reconciliation sync without reading statement bodies.\n\nCloses https://github.com/paritytech/polkadot-sdk/issues/14139.\n\nBased on https://github.com/paritytech/polkadot-sdk/pull/13984 (must\nmerge first).\n\n## Summary\n* `known_short_hashes`: Batch-checks up to 4096 12-byte short hashes\nunder a single lock against an in-memory index tracking counts of stored\nand banned statements. Reference counting handles short-hash collisions\nand ensures locally resubmitted banned statements are counted once.\n\n* `hashes_by_topic`: Walks topic-index keys from an opaque cursor,\nquerying the caller once per topic, skipping declined topics, and\nreturning deduplicated batch results up to a row limit alongside a\nresume cursor. Because\nhttps://github.com/paritytech/polkadot-sdk/pull/13904 rejects topicless\nstatements, this reaches all peer-accepted statements.\n\n## Cost & Concurrency\n* Memory & startup (full_store_memory, 1M statements, single run):\nPost-reopen heap grows from 10.2 MiB to 38.2 MiB (~112 MiB at 4M\nstatements) reopen time increases from 0.39 s to 0.66 s.\n\n* Locking: Purging expired bans now holds the submit-index read lock to\nprevent concurrent local resubmissions from skewing the ban count, which\ncan briefly block submits during large purges.\n\n---------\n\nCo-authored-by: Andrei Eres <eresav@me.com>",
+          "timestamp": "2026-12-14T14:38:35Z",
+          "tree_id": "51fe9aeeddc0829d7ae4be33623213f56594f010",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/b99b4eb99c8cd4f8062fb2dea9ca1d52e80ca77e"
+        },
+        "date": 1797264977821,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 63571.840000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 52942.90000000001,
+            "unit": "KiB"
+          },
+          {
+            "name": "approval-voting-parallel",
+            "value": 13.996403374549981,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution/test-environment",
+            "value": 0.000018616520000000002,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting",
+            "value": 0.00001858984,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution",
+            "value": 0.000018616520000000002,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-1",
+            "value": 2.688043302559998,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-2",
+            "value": 2.723607538609999,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-3",
+            "value": 2.677560180280001,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
+            "value": 0.896070824499992,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting/test-environment",
+            "value": 0.00001858984,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-db",
+            "value": 2.3043106063299907,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-0",
+            "value": 2.7013268492599996,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 4.581798297082796,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-gather-signatures",
+            "value": 0.0054840730099999955,
             "unit": "seconds"
           }
         ]
