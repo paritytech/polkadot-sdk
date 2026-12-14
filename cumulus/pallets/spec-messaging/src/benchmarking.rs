@@ -89,7 +89,8 @@ fn build_deep_tree<T: Config>(streams: &[StreamId]) {
 		}
 	}
 	if !touched.is_empty() {
-		Pallet::<T>::fold_into_tree(&touched).expect("an empty cache folds; qed");
+		Pallet::<T>::fold_into_tree(touched.iter().map(|(s, root)| (*s, *root)))
+			.expect("an empty cache folds; qed");
 		assert_eq!(longest_path::<T>(touched.keys()), depth);
 	}
 }
@@ -492,7 +493,7 @@ mod benchmarks {
 		}
 	}
 
-	/// `on_initialize` draining `d` leaf hashes, each in its own stream with a wide frontier.
+	/// Worst-case roll-over with pending hashes, one per stream with a wide frontier.
 	#[benchmark(pov_mode = Measured)]
 	fn on_initialize(d: Linear<0, { T::MaxSendsPerBlock::get() }>) {
 		for i in 0..d {
@@ -512,6 +513,7 @@ mod benchmarks {
 		}
 
 		assert!(OutboundLeafHashes::<T>::iter().next().is_none());
+		assert!(OutboundMessages::<T>::iter_keys().next().is_none());
 	}
 
 	/// The end-of-block work for `k` streams with one send each. Every frontier is wide, and every
@@ -532,6 +534,7 @@ mod benchmarks {
 		}
 
 		assert_eq!(Pallet::<T>::current_streams_root().is_some(), k > 0);
+		assert!(OutboundLeafHashes::<T>::iter_keys().next().is_none());
 	}
 
 	/// The end-of-block work for `p` register publishes, each on its own maximum-depth path.
