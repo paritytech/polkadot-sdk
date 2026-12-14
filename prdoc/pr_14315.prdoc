@@ -1,0 +1,26 @@
+title: 'statement-store: fix the legacy subscription that loses statements, ends silently and can hang'
+doc:
+- audience: Node Dev
+  description: |-
+    The legacy statement subscription sent the snapshot of existing statements and the new
+    statements through one channel of 128 events. The store now returns the snapshot and a stream
+    of new statements, and the RPC task sends the snapshot to the client first and the stream
+    after it. The snapshot includes statements with a decryption key. An empty `matchAll` filter
+    means "any". A full channel no longer hangs the subscribe call.
+    `StatementApiServer::subscribe_statement` is now async and returns `SubscriptionResult`.
+    `StatementStoreSubscriptionApi::subscribe_statement` returns the snapshot and the stream,
+    without the sender.
+- audience: Node Operator
+  description: |-
+    `statement_subscribeStatement` ends with an error notification when more than 128 new
+    statements queue up while the client reads. Before, the subscription ended with no message.
+    A client should handle the notification and subscribe again.
+crates:
+- name: sc-rpc-api
+  bump: major
+- name: sc-statement-store
+  bump: major
+- name: sc-rpc
+  bump: patch
+- name: sp-statement-store
+  bump: patch
