@@ -93,8 +93,6 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `SpecMessaging::BlockStreamsRoot` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundMessages` (r:1 w:1)
 	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundLeafHashes` (r:1 w:1)
-	/// Proof: `SpecMessaging::OutboundLeafHashes` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundFrontier` (r:1 w:0)
 	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `System::ExecutionPhase` (r:1 w:0)
@@ -107,10 +105,10 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `1782`
 		//  Estimated: `5247`
-		// Minimum execution time: 27_019_000 picoseconds.
-		Weight::from_parts(27_919_000, 5247)
-			.saturating_add(T::DbWeight::get().reads(13_u64))
-			.saturating_add(T::DbWeight::get().writes(8_u64))
+		// Minimum execution time: 25_109_000 picoseconds.
+		Weight::from_parts(26_079_000, 5247)
+			.saturating_add(T::DbWeight::get().reads(12_u64))
+			.saturating_add(T::DbWeight::get().writes(7_u64))
 	}
 	/// Storage: `SpecMessaging::LastOutboundLane` (r:1 w:0)
 	/// Proof: `SpecMessaging::LastOutboundLane` (`max_values`: None, `max_size`: None, mode: `Measured`)
@@ -122,8 +120,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `139`
 		//  Estimated: `3604`
-		// Minimum execution time: 7_530_000 picoseconds.
-		Weight::from_parts(7_780_000, 3604)
+		// Minimum execution time: 7_331_000 picoseconds.
+		Weight::from_parts(7_490_000, 3604)
 			.saturating_add(T::DbWeight::get().reads(2_u64))
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
@@ -133,8 +131,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_790_000 picoseconds.
-		Weight::from_parts(1_970_000, 0)
+		// Minimum execution time: 1_900_000 picoseconds.
+		Weight::from_parts(2_040_000, 0)
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
 	/// Storage: `SpecMessaging::PausedInbound` (r:0 w:1)
@@ -143,8 +141,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_020_000 picoseconds.
-		Weight::from_parts(2_150_000, 0)
+		// Minimum execution time: 2_010_000 picoseconds.
+		Weight::from_parts(2_110_000, 0)
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
 	/// Storage: `SpecMessaging::PausedInbound` (r:0 w:1)
@@ -153,8 +151,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_060_000 picoseconds.
-		Weight::from_parts(2_240_000, 0)
+		// Minimum execution time: 2_009_000 picoseconds.
+		Weight::from_parts(2_150_000, 0)
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
 	/// Storage: `ParachainInfo::ParachainId` (r:1 w:0)
@@ -177,8 +175,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `177`
 		//  Estimated: `3642`
-		// Minimum execution time: 12_650_000 picoseconds.
-		Weight::from_parts(13_080_000, 3642)
+		// Minimum execution time: 13_050_000 picoseconds.
+		Weight::from_parts(13_680_000, 3642)
 			.saturating_add(T::DbWeight::get().reads(7_u64))
 			.saturating_add(T::DbWeight::get().writes(5_u64))
 	}
@@ -198,8 +196,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `1632`
 		//  Estimated: `5097`
-		// Minimum execution time: 16_590_000 picoseconds.
-		Weight::from_parts(16_820_000, 5097)
+		// Minimum execution time: 16_760_000 picoseconds.
+		Weight::from_parts(17_200_000, 5097)
 			.saturating_add(T::DbWeight::get().reads(6_u64))
 			.saturating_add(T::DbWeight::get().writes(4_u64))
 	}
@@ -215,8 +213,6 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `SpecMessaging::BlockStreamsRoot` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundMessages` (r:1 w:1)
 	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundLeafHashes` (r:1 w:1)
-	/// Proof: `SpecMessaging::OutboundLeafHashes` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundFrontier` (r:1 w:0)
 	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `System::ExecutionPhase` (r:1 w:0)
@@ -227,21 +223,25 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `System::Events` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	fn close_channel() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `1750`
-		//  Estimated: `5215`
-		// Minimum execution time: 21_059_000 picoseconds.
-		Weight::from_parts(21_610_000, 5215)
-			.saturating_add(T::DbWeight::get().reads(11_u64))
-			.saturating_add(T::DbWeight::get().writes(6_u64))
+		//  Measured:  `1748`
+		//  Estimated: `5213`
+		// Minimum execution time: 16_739_000 picoseconds.
+		Weight::from_parts(17_540_000, 5213)
+			.saturating_add(T::DbWeight::get().reads(10_u64))
+			.saturating_add(T::DbWeight::get().writes(5_u64))
 	}
 	/// Storage: `SpecMessaging::OutChannels` (r:1 w:1)
 	/// Proof: `SpecMessaging::OutChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundFrontier` (r:1 w:0)
-	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundLeafHashes` (r:1 w:0)
-	/// Proof: `SpecMessaging::OutboundLeafHashes` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `System::Number` (r:1 w:0)
 	/// Proof: `System::Number` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `MaxEncodedLen`)
+	/// Storage: `SpecMessaging::RolledOver` (r:1 w:0)
+	/// Proof: `SpecMessaging::RolledOver` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::BlockStreamsRoot` (r:1 w:0)
+	/// Proof: `SpecMessaging::BlockStreamsRoot` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::OutboundMessages` (r:1 w:0)
+	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::OutboundFrontier` (r:1 w:0)
+	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `System::ExecutionPhase` (r:1 w:0)
 	/// Proof: `System::ExecutionPhase` (`max_values`: Some(1), `max_size`: Some(5), added: 500, mode: `MaxEncodedLen`)
 	/// Storage: `System::EventCount` (r:1 w:1)
@@ -250,11 +250,11 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `System::Events` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	fn force_close() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `1852`
-		//  Estimated: `5317`
-		// Minimum execution time: 14_800_000 picoseconds.
-		Weight::from_parts(15_230_000, 5317)
-			.saturating_add(T::DbWeight::get().reads(7_u64))
+		//  Measured:  `1813`
+		//  Estimated: `5278`
+		// Minimum execution time: 16_540_000 picoseconds.
+		Weight::from_parts(16_890_000, 5278)
+			.saturating_add(T::DbWeight::get().reads(9_u64))
 			.saturating_add(T::DbWeight::get().writes(3_u64))
 	}
 	/// Storage: `SpecMessaging::InChannels` (r:1 w:1)
@@ -273,8 +273,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `1632`
 		//  Estimated: `5097`
-		// Minimum execution time: 16_570_000 picoseconds.
-		Weight::from_parts(17_260_000, 5097)
+		// Minimum execution time: 16_610_000 picoseconds.
+		Weight::from_parts(17_070_000, 5097)
 			.saturating_add(T::DbWeight::get().reads(6_u64))
 			.saturating_add(T::DbWeight::get().writes(4_u64))
 	}
@@ -294,8 +294,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `1632`
 		//  Estimated: `5097`
-		// Minimum execution time: 16_300_000 picoseconds.
-		Weight::from_parts(16_730_000, 5097)
+		// Minimum execution time: 15_929_000 picoseconds.
+		Weight::from_parts(16_449_000, 5097)
 			.saturating_add(T::DbWeight::get().reads(6_u64))
 			.saturating_add(T::DbWeight::get().writes(4_u64))
 	}
@@ -305,8 +305,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `81`
 		//  Estimated: `3546`
-		// Minimum execution time: 3_420_000 picoseconds.
-		Weight::from_parts(3_620_000, 3546)
+		// Minimum execution time: 3_500_000 picoseconds.
+		Weight::from_parts(3_600_000, 3546)
 			.saturating_add(T::DbWeight::get().reads(1_u64))
 	}
 	/// Storage: `System::Number` (r:1 w:0)
@@ -336,10 +336,10 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `182 + c * (1579 ±0)`
 		//  Estimated: `1668 + c * (6529 ±0)`
-		// Minimum execution time: 44_939_000 picoseconds.
-		Weight::from_parts(8_352_130, 1668)
-			// Standard Error: 152_629
-			.saturating_add(Weight::from_parts(36_107_675, 0).saturating_mul(c.into()))
+		// Minimum execution time: 43_589_000 picoseconds.
+		Weight::from_parts(44_450_000, 1668)
+			// Standard Error: 195_176
+			.saturating_add(Weight::from_parts(31_653_369, 0).saturating_mul(c.into()))
 			.saturating_add(T::DbWeight::get().reads(10_u64))
 			.saturating_add(T::DbWeight::get().reads((2_u64).saturating_mul(c.into())))
 			.saturating_add(T::DbWeight::get().writes(6_u64))
@@ -369,14 +369,12 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Storage: `System::BlockWeight` (r:1 w:1)
 	/// Proof: `System::BlockWeight` (`max_values`: Some(1), `max_size`: Some(48), added: 543, mode: `Measured`)
 	/// The range of component `n` is `[0, 4]`.
-	fn enact_payloads(n: u32, ) -> Weight {
+	fn enact_payloads(_n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `1722`
 		//  Estimated: `7662`
-		// Minimum execution time: 43_060_000 picoseconds.
-		Weight::from_parts(45_359_263, 7662)
-			// Standard Error: 37_754
-			.saturating_add(Weight::from_parts(1_857_566, 0).saturating_mul(n.into()))
+		// Minimum execution time: 41_819_000 picoseconds.
+		Weight::from_parts(61_792_351, 7662)
 			.saturating_add(T::DbWeight::get().reads(12_u64))
 			.saturating_add(T::DbWeight::get().writes(7_u64))
 	}
@@ -407,10 +405,10 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `1722`
 		//  Estimated: `7662`
-		// Minimum execution time: 44_029_000 picoseconds.
-		Weight::from_parts(42_230_148, 7662)
-			// Standard Error: 16
-			.saturating_add(Weight::from_parts(1_799, 0).saturating_mul(b.into()))
+		// Minimum execution time: 43_749_000 picoseconds.
+		Weight::from_parts(58_597_053, 7662)
+			// Standard Error: 26
+			.saturating_add(Weight::from_parts(1_620, 0).saturating_mul(b.into()))
 			.saturating_add(T::DbWeight::get().reads(12_u64))
 			.saturating_add(T::DbWeight::get().writes(7_u64))
 	}
@@ -422,16 +420,14 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `SpecMessaging::InherentBudget` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutChannels` (r:14 w:14)
 	/// Proof: `SpecMessaging::OutChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundFrontier` (r:14 w:0)
-	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundLeafHashes` (r:14 w:14)
-	/// Proof: `SpecMessaging::OutboundLeafHashes` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::DeliveryFeeFactor` (r:14 w:14)
-	/// Proof: `SpecMessaging::DeliveryFeeFactor` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::BlockStreamsRoot` (r:1 w:0)
 	/// Proof: `SpecMessaging::BlockStreamsRoot` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundMessages` (r:14 w:14)
 	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::OutboundFrontier` (r:14 w:0)
+	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::DeliveryFeeFactor` (r:14 w:14)
+	/// Proof: `SpecMessaging::DeliveryFeeFactor` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `ParachainInfo::ParachainId` (r:1 w:0)
 	/// Proof: `ParachainInfo::ParachainId` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `Measured`)
 	/// Storage: `SpecMessaging::ConsumptionOutbox` (r:1 w:1)
@@ -443,14 +439,14 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `188 + r * (1611 ±0)`
 		//  Estimated: `1674 + r * (4087 ±0)`
-		// Minimum execution time: 6_400_000 picoseconds.
-		Weight::from_parts(5_718_976, 1674)
-			// Standard Error: 142_054
-			.saturating_add(Weight::from_parts(47_187_066, 0).saturating_mul(r.into()))
+		// Minimum execution time: 6_350_000 picoseconds.
+		Weight::from_parts(6_590_000, 1674)
+			// Standard Error: 399_186
+			.saturating_add(Weight::from_parts(48_597_916, 0).saturating_mul(r.into()))
 			.saturating_add(T::DbWeight::get().reads(6_u64))
-			.saturating_add(T::DbWeight::get().reads((5_u64).saturating_mul(r.into())))
+			.saturating_add(T::DbWeight::get().reads((4_u64).saturating_mul(r.into())))
 			.saturating_add(T::DbWeight::get().writes(3_u64))
-			.saturating_add(T::DbWeight::get().writes((4_u64).saturating_mul(r.into())))
+			.saturating_add(T::DbWeight::get().writes((3_u64).saturating_mul(r.into())))
 			.saturating_add(Weight::from_parts(0, 4087).saturating_mul(r.into()))
 	}
 	/// Storage: `System::Number` (r:1 w:0)
@@ -459,10 +455,6 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `SpecMessaging::RolledOver` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundMessages` (r:1025 w:1024)
 	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundLeafHashes` (r:1025 w:1024)
-	/// Proof: `SpecMessaging::OutboundLeafHashes` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundFrontier` (r:1024 w:1024)
-	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::BlockStreamsRoot` (r:0 w:1)
 	/// Proof: `SpecMessaging::BlockStreamsRoot` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::SendsThisBlock` (r:0 w:1)
@@ -472,17 +464,17 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// The range of component `d` is `[0, 1024]`.
 	fn on_initialize(d: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `354 + d * (1610 ±0)`
-		//  Estimated: `3826 + d * (4086 ±0)`
-		// Minimum execution time: 6_950_000 picoseconds.
-		Weight::from_parts(20_115_731, 3826)
-			// Standard Error: 45_788
-			.saturating_add(Weight::from_parts(19_118_910, 0).saturating_mul(d.into()))
-			.saturating_add(T::DbWeight::get().reads(4_u64))
-			.saturating_add(T::DbWeight::get().reads((3_u64).saturating_mul(d.into())))
+		//  Measured:  `180 + d * (22 ±0)`
+		//  Estimated: `3646 + d * (2498 ±0)`
+		// Minimum execution time: 5_250_000 picoseconds.
+		Weight::from_parts(1_569_153, 3646)
+			// Standard Error: 1_302
+			.saturating_add(Weight::from_parts(966_083, 0).saturating_mul(d.into()))
+			.saturating_add(T::DbWeight::get().reads(3_u64))
+			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(d.into())))
 			.saturating_add(T::DbWeight::get().writes(4_u64))
-			.saturating_add(T::DbWeight::get().writes((3_u64).saturating_mul(d.into())))
-			.saturating_add(Weight::from_parts(0, 4086).saturating_mul(d.into()))
+			.saturating_add(T::DbWeight::get().writes((1_u64).saturating_mul(d.into())))
+			.saturating_add(Weight::from_parts(0, 2498).saturating_mul(d.into()))
 	}
 	/// Storage: `System::Number` (r:1 w:0)
 	/// Proof: `System::Number` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `Measured`)
@@ -492,8 +484,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `SpecMessaging::BlockStreamsRoot` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::PendingRegisterPublishes` (r:1 w:0)
 	/// Proof: `SpecMessaging::PendingRegisterPublishes` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundLeafHashes` (r:17 w:16)
-	/// Proof: `SpecMessaging::OutboundLeafHashes` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::OutboundMessages` (r:17 w:0)
+	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundFrontier` (r:16 w:16)
 	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::TreeRoot` (r:1 w:1)
@@ -507,17 +499,17 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// The range of component `k` is `[0, 16]`.
 	fn commit_sends(k: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `1311 + k * (9044 ±0)`
-		//  Estimated: `23538 + k * (139300 ±9)`
-		// Minimum execution time: 6_160_000 picoseconds.
-		Weight::from_parts(6_320_000, 23538)
-			// Standard Error: 345_677
-			.saturating_add(Weight::from_parts(314_273_795, 0).saturating_mul(k.into()))
+		//  Measured:  `1273 + k * (9015 ±0)`
+		//  Estimated: `23500 + k * (139271 ±9)`
+		// Minimum execution time: 6_140_000 picoseconds.
+		Weight::from_parts(6_280_000, 23500)
+			// Standard Error: 381_275
+			.saturating_add(Weight::from_parts(320_334_437, 0).saturating_mul(k.into()))
 			.saturating_add(T::DbWeight::get().reads(15_u64))
 			.saturating_add(T::DbWeight::get().reads((55_u64).saturating_mul(k.into())))
 			.saturating_add(T::DbWeight::get().writes(11_u64))
-			.saturating_add(T::DbWeight::get().writes((55_u64).saturating_mul(k.into())))
-			.saturating_add(Weight::from_parts(0, 139300).saturating_mul(k.into()))
+			.saturating_add(T::DbWeight::get().writes((54_u64).saturating_mul(k.into())))
+			.saturating_add(Weight::from_parts(0, 139271).saturating_mul(k.into()))
 	}
 	/// Storage: `System::Number` (r:1 w:0)
 	/// Proof: `System::Number` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `Measured`)
@@ -529,10 +521,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `SpecMessaging::PendingRegisterPublishes` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::InChannels` (r:16 w:0)
 	/// Proof: `SpecMessaging::InChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundMessages` (r:16 w:16)
+	/// Storage: `SpecMessaging::OutboundMessages` (r:17 w:16)
 	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundLeafHashes` (r:17 w:16)
-	/// Proof: `SpecMessaging::OutboundLeafHashes` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundFrontier` (r:16 w:16)
 	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `System::ExecutionPhase` (r:1 w:0)
@@ -554,14 +544,14 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `1903 + p * (9688 ±0)`
 		//  Estimated: `43973 + p * (120146 ±7)`
-		// Minimum execution time: 6_131_000 picoseconds.
-		Weight::from_parts(24_745_976, 43973)
-			// Standard Error: 540_678
-			.saturating_add(Weight::from_parts(293_718_139, 0).saturating_mul(p.into()))
+		// Minimum execution time: 6_110_000 picoseconds.
+		Weight::from_parts(34_152_890, 43973)
+			// Standard Error: 564_151
+			.saturating_add(Weight::from_parts(292_652_347, 0).saturating_mul(p.into()))
 			.saturating_add(T::DbWeight::get().reads(24_u64))
-			.saturating_add(T::DbWeight::get().reads((49_u64).saturating_mul(p.into())))
+			.saturating_add(T::DbWeight::get().reads((48_u64).saturating_mul(p.into())))
 			.saturating_add(T::DbWeight::get().writes(20_u64))
-			.saturating_add(T::DbWeight::get().writes((48_u64).saturating_mul(p.into())))
+			.saturating_add(T::DbWeight::get().writes((47_u64).saturating_mul(p.into())))
 			.saturating_add(Weight::from_parts(0, 120146).saturating_mul(p.into()))
 	}
 	/// Storage: `System::Number` (r:1 w:0)
@@ -574,10 +564,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `SpecMessaging::PendingRegisterPublishes` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::InChannels` (r:16 w:16)
 	/// Proof: `SpecMessaging::InChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundMessages` (r:16 w:16)
+	/// Storage: `SpecMessaging::OutboundMessages` (r:17 w:16)
 	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundLeafHashes` (r:17 w:16)
-	/// Proof: `SpecMessaging::OutboundLeafHashes` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundFrontier` (r:16 w:16)
 	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `System::ExecutionPhase` (r:1 w:0)
@@ -598,15 +586,15 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	fn commit_retires(p: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `1903 + p * (9688 ±0)`
-		//  Estimated: `43973 + p * (120146 ±13)`
-		// Minimum execution time: 6_190_000 picoseconds.
-		Weight::from_parts(28_544_985, 43973)
-			// Standard Error: 494_155
-			.saturating_add(Weight::from_parts(292_884_759, 0).saturating_mul(p.into()))
+		//  Estimated: `43973 + p * (120146 ±7)`
+		// Minimum execution time: 6_050_000 picoseconds.
+		Weight::from_parts(36_571_025, 43973)
+			// Standard Error: 497_220
+			.saturating_add(Weight::from_parts(293_286_605, 0).saturating_mul(p.into()))
 			.saturating_add(T::DbWeight::get().reads(24_u64))
-			.saturating_add(T::DbWeight::get().reads((49_u64).saturating_mul(p.into())))
+			.saturating_add(T::DbWeight::get().reads((48_u64).saturating_mul(p.into())))
 			.saturating_add(T::DbWeight::get().writes(20_u64))
-			.saturating_add(T::DbWeight::get().writes((49_u64).saturating_mul(p.into())))
+			.saturating_add(T::DbWeight::get().writes((48_u64).saturating_mul(p.into())))
 			.saturating_add(Weight::from_parts(0, 120146).saturating_mul(p.into()))
 	}
 	/// Storage: `System::ExecutionPhase` (r:1 w:0)
@@ -619,14 +607,12 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `SpecMessaging::BlockStreamsRoot` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutChannels` (r:1 w:0)
 	/// Proof: `SpecMessaging::OutChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::OutboundMessages` (r:2 w:1)
+	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundFrontier` (r:1 w:0)
 	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundLeafHashes` (r:1 w:1)
-	/// Proof: `SpecMessaging::OutboundLeafHashes` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::SendsThisBlock` (r:1 w:1)
 	/// Proof: `SpecMessaging::SendsThisBlock` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundMessages` (r:1 w:1)
-	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `System::EventCount` (r:1 w:1)
 	/// Proof: `System::EventCount` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `MaxEncodedLen`)
 	/// Storage: `System::Events` (r:1 w:1)
@@ -634,14 +620,14 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// The range of component `b` is `[0, 102392]`.
 	fn send(b: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `1767`
-		//  Estimated: `5232`
-		// Minimum execution time: 22_309_000 picoseconds.
-		Weight::from_parts(10_768_568, 5232)
+		//  Measured:  `1765`
+		//  Estimated: `7705`
+		// Minimum execution time: 35_040_000 picoseconds.
+		Weight::from_parts(23_604_262, 7705)
 			// Standard Error: 16
-			.saturating_add(Weight::from_parts(2_980, 0).saturating_mul(b.into()))
+			.saturating_add(Weight::from_parts(3_500, 0).saturating_mul(b.into()))
 			.saturating_add(T::DbWeight::get().reads(11_u64))
-			.saturating_add(T::DbWeight::get().writes(5_u64))
+			.saturating_add(T::DbWeight::get().writes(4_u64))
 	}
 	/// Storage: `System::Number` (r:1 w:0)
 	/// Proof: `System::Number` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `MaxEncodedLen`)
@@ -651,14 +637,14 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `SpecMessaging::BlockStreamsRoot` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::PendingRegisterPublishes` (r:1 w:0)
 	/// Proof: `SpecMessaging::PendingRegisterPublishes` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundLeafHashes` (r:1 w:0)
-	/// Proof: `SpecMessaging::OutboundLeafHashes` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::OutboundMessages` (r:1 w:0)
+	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	fn idle_commit() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `74`
 		//  Estimated: `3539`
-		// Minimum execution time: 6_130_000 picoseconds.
-		Weight::from_parts(6_340_000, 3539)
+		// Minimum execution time: 6_140_000 picoseconds.
+		Weight::from_parts(6_390_000, 3539)
 			.saturating_add(T::DbWeight::get().reads(5_u64))
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
@@ -682,8 +668,6 @@ impl WeightInfo for () {
 	/// Proof: `SpecMessaging::BlockStreamsRoot` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundMessages` (r:1 w:1)
 	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundLeafHashes` (r:1 w:1)
-	/// Proof: `SpecMessaging::OutboundLeafHashes` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundFrontier` (r:1 w:0)
 	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `System::ExecutionPhase` (r:1 w:0)
@@ -696,10 +680,10 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `1782`
 		//  Estimated: `5247`
-		// Minimum execution time: 27_019_000 picoseconds.
-		Weight::from_parts(27_919_000, 5247)
-			.saturating_add(RocksDbWeight::get().reads(13_u64))
-			.saturating_add(RocksDbWeight::get().writes(8_u64))
+		// Minimum execution time: 25_109_000 picoseconds.
+		Weight::from_parts(26_079_000, 5247)
+			.saturating_add(RocksDbWeight::get().reads(12_u64))
+			.saturating_add(RocksDbWeight::get().writes(7_u64))
 	}
 	/// Storage: `SpecMessaging::LastOutboundLane` (r:1 w:0)
 	/// Proof: `SpecMessaging::LastOutboundLane` (`max_values`: None, `max_size`: None, mode: `Measured`)
@@ -711,8 +695,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `139`
 		//  Estimated: `3604`
-		// Minimum execution time: 7_530_000 picoseconds.
-		Weight::from_parts(7_780_000, 3604)
+		// Minimum execution time: 7_331_000 picoseconds.
+		Weight::from_parts(7_490_000, 3604)
 			.saturating_add(RocksDbWeight::get().reads(2_u64))
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
@@ -722,8 +706,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_790_000 picoseconds.
-		Weight::from_parts(1_970_000, 0)
+		// Minimum execution time: 1_900_000 picoseconds.
+		Weight::from_parts(2_040_000, 0)
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
 	/// Storage: `SpecMessaging::PausedInbound` (r:0 w:1)
@@ -732,8 +716,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_020_000 picoseconds.
-		Weight::from_parts(2_150_000, 0)
+		// Minimum execution time: 2_010_000 picoseconds.
+		Weight::from_parts(2_110_000, 0)
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
 	/// Storage: `SpecMessaging::PausedInbound` (r:0 w:1)
@@ -742,8 +726,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_060_000 picoseconds.
-		Weight::from_parts(2_240_000, 0)
+		// Minimum execution time: 2_009_000 picoseconds.
+		Weight::from_parts(2_150_000, 0)
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
 	/// Storage: `ParachainInfo::ParachainId` (r:1 w:0)
@@ -766,8 +750,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `177`
 		//  Estimated: `3642`
-		// Minimum execution time: 12_650_000 picoseconds.
-		Weight::from_parts(13_080_000, 3642)
+		// Minimum execution time: 13_050_000 picoseconds.
+		Weight::from_parts(13_680_000, 3642)
 			.saturating_add(RocksDbWeight::get().reads(7_u64))
 			.saturating_add(RocksDbWeight::get().writes(5_u64))
 	}
@@ -787,8 +771,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `1632`
 		//  Estimated: `5097`
-		// Minimum execution time: 16_590_000 picoseconds.
-		Weight::from_parts(16_820_000, 5097)
+		// Minimum execution time: 16_760_000 picoseconds.
+		Weight::from_parts(17_200_000, 5097)
 			.saturating_add(RocksDbWeight::get().reads(6_u64))
 			.saturating_add(RocksDbWeight::get().writes(4_u64))
 	}
@@ -804,8 +788,6 @@ impl WeightInfo for () {
 	/// Proof: `SpecMessaging::BlockStreamsRoot` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundMessages` (r:1 w:1)
 	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundLeafHashes` (r:1 w:1)
-	/// Proof: `SpecMessaging::OutboundLeafHashes` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundFrontier` (r:1 w:0)
 	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `System::ExecutionPhase` (r:1 w:0)
@@ -816,21 +798,25 @@ impl WeightInfo for () {
 	/// Proof: `System::Events` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	fn close_channel() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `1750`
-		//  Estimated: `5215`
-		// Minimum execution time: 21_059_000 picoseconds.
-		Weight::from_parts(21_610_000, 5215)
-			.saturating_add(RocksDbWeight::get().reads(11_u64))
-			.saturating_add(RocksDbWeight::get().writes(6_u64))
+		//  Measured:  `1748`
+		//  Estimated: `5213`
+		// Minimum execution time: 16_739_000 picoseconds.
+		Weight::from_parts(17_540_000, 5213)
+			.saturating_add(RocksDbWeight::get().reads(10_u64))
+			.saturating_add(RocksDbWeight::get().writes(5_u64))
 	}
 	/// Storage: `SpecMessaging::OutChannels` (r:1 w:1)
 	/// Proof: `SpecMessaging::OutChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundFrontier` (r:1 w:0)
-	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundLeafHashes` (r:1 w:0)
-	/// Proof: `SpecMessaging::OutboundLeafHashes` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `System::Number` (r:1 w:0)
 	/// Proof: `System::Number` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `MaxEncodedLen`)
+	/// Storage: `SpecMessaging::RolledOver` (r:1 w:0)
+	/// Proof: `SpecMessaging::RolledOver` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::BlockStreamsRoot` (r:1 w:0)
+	/// Proof: `SpecMessaging::BlockStreamsRoot` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::OutboundMessages` (r:1 w:0)
+	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::OutboundFrontier` (r:1 w:0)
+	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `System::ExecutionPhase` (r:1 w:0)
 	/// Proof: `System::ExecutionPhase` (`max_values`: Some(1), `max_size`: Some(5), added: 500, mode: `MaxEncodedLen`)
 	/// Storage: `System::EventCount` (r:1 w:1)
@@ -839,11 +825,11 @@ impl WeightInfo for () {
 	/// Proof: `System::Events` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	fn force_close() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `1852`
-		//  Estimated: `5317`
-		// Minimum execution time: 14_800_000 picoseconds.
-		Weight::from_parts(15_230_000, 5317)
-			.saturating_add(RocksDbWeight::get().reads(7_u64))
+		//  Measured:  `1813`
+		//  Estimated: `5278`
+		// Minimum execution time: 16_540_000 picoseconds.
+		Weight::from_parts(16_890_000, 5278)
+			.saturating_add(RocksDbWeight::get().reads(9_u64))
 			.saturating_add(RocksDbWeight::get().writes(3_u64))
 	}
 	/// Storage: `SpecMessaging::InChannels` (r:1 w:1)
@@ -862,8 +848,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `1632`
 		//  Estimated: `5097`
-		// Minimum execution time: 16_570_000 picoseconds.
-		Weight::from_parts(17_260_000, 5097)
+		// Minimum execution time: 16_610_000 picoseconds.
+		Weight::from_parts(17_070_000, 5097)
 			.saturating_add(RocksDbWeight::get().reads(6_u64))
 			.saturating_add(RocksDbWeight::get().writes(4_u64))
 	}
@@ -883,8 +869,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `1632`
 		//  Estimated: `5097`
-		// Minimum execution time: 16_300_000 picoseconds.
-		Weight::from_parts(16_730_000, 5097)
+		// Minimum execution time: 15_929_000 picoseconds.
+		Weight::from_parts(16_449_000, 5097)
 			.saturating_add(RocksDbWeight::get().reads(6_u64))
 			.saturating_add(RocksDbWeight::get().writes(4_u64))
 	}
@@ -894,8 +880,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `81`
 		//  Estimated: `3546`
-		// Minimum execution time: 3_420_000 picoseconds.
-		Weight::from_parts(3_620_000, 3546)
+		// Minimum execution time: 3_500_000 picoseconds.
+		Weight::from_parts(3_600_000, 3546)
 			.saturating_add(RocksDbWeight::get().reads(1_u64))
 	}
 	/// Storage: `System::Number` (r:1 w:0)
@@ -925,10 +911,10 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `182 + c * (1579 ±0)`
 		//  Estimated: `1668 + c * (6529 ±0)`
-		// Minimum execution time: 44_939_000 picoseconds.
-		Weight::from_parts(8_352_130, 1668)
-			// Standard Error: 152_629
-			.saturating_add(Weight::from_parts(36_107_675, 0).saturating_mul(c.into()))
+		// Minimum execution time: 43_589_000 picoseconds.
+		Weight::from_parts(44_450_000, 1668)
+			// Standard Error: 195_176
+			.saturating_add(Weight::from_parts(31_653_369, 0).saturating_mul(c.into()))
 			.saturating_add(RocksDbWeight::get().reads(10_u64))
 			.saturating_add(RocksDbWeight::get().reads((2_u64).saturating_mul(c.into())))
 			.saturating_add(RocksDbWeight::get().writes(6_u64))
@@ -958,14 +944,12 @@ impl WeightInfo for () {
 	/// Storage: `System::BlockWeight` (r:1 w:1)
 	/// Proof: `System::BlockWeight` (`max_values`: Some(1), `max_size`: Some(48), added: 543, mode: `Measured`)
 	/// The range of component `n` is `[0, 4]`.
-	fn enact_payloads(n: u32, ) -> Weight {
+	fn enact_payloads(_n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `1722`
 		//  Estimated: `7662`
-		// Minimum execution time: 43_060_000 picoseconds.
-		Weight::from_parts(45_359_263, 7662)
-			// Standard Error: 37_754
-			.saturating_add(Weight::from_parts(1_857_566, 0).saturating_mul(n.into()))
+		// Minimum execution time: 41_819_000 picoseconds.
+		Weight::from_parts(61_792_351, 7662)
 			.saturating_add(RocksDbWeight::get().reads(12_u64))
 			.saturating_add(RocksDbWeight::get().writes(7_u64))
 	}
@@ -996,10 +980,10 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `1722`
 		//  Estimated: `7662`
-		// Minimum execution time: 44_029_000 picoseconds.
-		Weight::from_parts(42_230_148, 7662)
-			// Standard Error: 16
-			.saturating_add(Weight::from_parts(1_799, 0).saturating_mul(b.into()))
+		// Minimum execution time: 43_749_000 picoseconds.
+		Weight::from_parts(58_597_053, 7662)
+			// Standard Error: 26
+			.saturating_add(Weight::from_parts(1_620, 0).saturating_mul(b.into()))
 			.saturating_add(RocksDbWeight::get().reads(12_u64))
 			.saturating_add(RocksDbWeight::get().writes(7_u64))
 	}
@@ -1011,16 +995,14 @@ impl WeightInfo for () {
 	/// Proof: `SpecMessaging::InherentBudget` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutChannels` (r:14 w:14)
 	/// Proof: `SpecMessaging::OutChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundFrontier` (r:14 w:0)
-	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundLeafHashes` (r:14 w:14)
-	/// Proof: `SpecMessaging::OutboundLeafHashes` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::DeliveryFeeFactor` (r:14 w:14)
-	/// Proof: `SpecMessaging::DeliveryFeeFactor` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::BlockStreamsRoot` (r:1 w:0)
 	/// Proof: `SpecMessaging::BlockStreamsRoot` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundMessages` (r:14 w:14)
 	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::OutboundFrontier` (r:14 w:0)
+	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::DeliveryFeeFactor` (r:14 w:14)
+	/// Proof: `SpecMessaging::DeliveryFeeFactor` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `ParachainInfo::ParachainId` (r:1 w:0)
 	/// Proof: `ParachainInfo::ParachainId` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `Measured`)
 	/// Storage: `SpecMessaging::ConsumptionOutbox` (r:1 w:1)
@@ -1032,14 +1014,14 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `188 + r * (1611 ±0)`
 		//  Estimated: `1674 + r * (4087 ±0)`
-		// Minimum execution time: 6_400_000 picoseconds.
-		Weight::from_parts(5_718_976, 1674)
-			// Standard Error: 142_054
-			.saturating_add(Weight::from_parts(47_187_066, 0).saturating_mul(r.into()))
+		// Minimum execution time: 6_350_000 picoseconds.
+		Weight::from_parts(6_590_000, 1674)
+			// Standard Error: 399_186
+			.saturating_add(Weight::from_parts(48_597_916, 0).saturating_mul(r.into()))
 			.saturating_add(RocksDbWeight::get().reads(6_u64))
-			.saturating_add(RocksDbWeight::get().reads((5_u64).saturating_mul(r.into())))
+			.saturating_add(RocksDbWeight::get().reads((4_u64).saturating_mul(r.into())))
 			.saturating_add(RocksDbWeight::get().writes(3_u64))
-			.saturating_add(RocksDbWeight::get().writes((4_u64).saturating_mul(r.into())))
+			.saturating_add(RocksDbWeight::get().writes((3_u64).saturating_mul(r.into())))
 			.saturating_add(Weight::from_parts(0, 4087).saturating_mul(r.into()))
 	}
 	/// Storage: `System::Number` (r:1 w:0)
@@ -1048,10 +1030,6 @@ impl WeightInfo for () {
 	/// Proof: `SpecMessaging::RolledOver` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundMessages` (r:1025 w:1024)
 	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundLeafHashes` (r:1025 w:1024)
-	/// Proof: `SpecMessaging::OutboundLeafHashes` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundFrontier` (r:1024 w:1024)
-	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::BlockStreamsRoot` (r:0 w:1)
 	/// Proof: `SpecMessaging::BlockStreamsRoot` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::SendsThisBlock` (r:0 w:1)
@@ -1061,17 +1039,17 @@ impl WeightInfo for () {
 	/// The range of component `d` is `[0, 1024]`.
 	fn on_initialize(d: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `354 + d * (1610 ±0)`
-		//  Estimated: `3826 + d * (4086 ±0)`
-		// Minimum execution time: 6_950_000 picoseconds.
-		Weight::from_parts(20_115_731, 3826)
-			// Standard Error: 45_788
-			.saturating_add(Weight::from_parts(19_118_910, 0).saturating_mul(d.into()))
-			.saturating_add(RocksDbWeight::get().reads(4_u64))
-			.saturating_add(RocksDbWeight::get().reads((3_u64).saturating_mul(d.into())))
+		//  Measured:  `180 + d * (22 ±0)`
+		//  Estimated: `3646 + d * (2498 ±0)`
+		// Minimum execution time: 5_250_000 picoseconds.
+		Weight::from_parts(1_569_153, 3646)
+			// Standard Error: 1_302
+			.saturating_add(Weight::from_parts(966_083, 0).saturating_mul(d.into()))
+			.saturating_add(RocksDbWeight::get().reads(3_u64))
+			.saturating_add(RocksDbWeight::get().reads((1_u64).saturating_mul(d.into())))
 			.saturating_add(RocksDbWeight::get().writes(4_u64))
-			.saturating_add(RocksDbWeight::get().writes((3_u64).saturating_mul(d.into())))
-			.saturating_add(Weight::from_parts(0, 4086).saturating_mul(d.into()))
+			.saturating_add(RocksDbWeight::get().writes((1_u64).saturating_mul(d.into())))
+			.saturating_add(Weight::from_parts(0, 2498).saturating_mul(d.into()))
 	}
 	/// Storage: `System::Number` (r:1 w:0)
 	/// Proof: `System::Number` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `Measured`)
@@ -1081,8 +1059,8 @@ impl WeightInfo for () {
 	/// Proof: `SpecMessaging::BlockStreamsRoot` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::PendingRegisterPublishes` (r:1 w:0)
 	/// Proof: `SpecMessaging::PendingRegisterPublishes` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundLeafHashes` (r:17 w:16)
-	/// Proof: `SpecMessaging::OutboundLeafHashes` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::OutboundMessages` (r:17 w:0)
+	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundFrontier` (r:16 w:16)
 	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::TreeRoot` (r:1 w:1)
@@ -1096,17 +1074,17 @@ impl WeightInfo for () {
 	/// The range of component `k` is `[0, 16]`.
 	fn commit_sends(k: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `1311 + k * (9044 ±0)`
-		//  Estimated: `23538 + k * (139300 ±9)`
-		// Minimum execution time: 6_160_000 picoseconds.
-		Weight::from_parts(6_320_000, 23538)
-			// Standard Error: 345_677
-			.saturating_add(Weight::from_parts(314_273_795, 0).saturating_mul(k.into()))
+		//  Measured:  `1273 + k * (9015 ±0)`
+		//  Estimated: `23500 + k * (139271 ±9)`
+		// Minimum execution time: 6_140_000 picoseconds.
+		Weight::from_parts(6_280_000, 23500)
+			// Standard Error: 381_275
+			.saturating_add(Weight::from_parts(320_334_437, 0).saturating_mul(k.into()))
 			.saturating_add(RocksDbWeight::get().reads(15_u64))
 			.saturating_add(RocksDbWeight::get().reads((55_u64).saturating_mul(k.into())))
 			.saturating_add(RocksDbWeight::get().writes(11_u64))
-			.saturating_add(RocksDbWeight::get().writes((55_u64).saturating_mul(k.into())))
-			.saturating_add(Weight::from_parts(0, 139300).saturating_mul(k.into()))
+			.saturating_add(RocksDbWeight::get().writes((54_u64).saturating_mul(k.into())))
+			.saturating_add(Weight::from_parts(0, 139271).saturating_mul(k.into()))
 	}
 	/// Storage: `System::Number` (r:1 w:0)
 	/// Proof: `System::Number` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `Measured`)
@@ -1118,10 +1096,8 @@ impl WeightInfo for () {
 	/// Proof: `SpecMessaging::PendingRegisterPublishes` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::InChannels` (r:16 w:0)
 	/// Proof: `SpecMessaging::InChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundMessages` (r:16 w:16)
+	/// Storage: `SpecMessaging::OutboundMessages` (r:17 w:16)
 	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundLeafHashes` (r:17 w:16)
-	/// Proof: `SpecMessaging::OutboundLeafHashes` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundFrontier` (r:16 w:16)
 	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `System::ExecutionPhase` (r:1 w:0)
@@ -1143,14 +1119,14 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `1903 + p * (9688 ±0)`
 		//  Estimated: `43973 + p * (120146 ±7)`
-		// Minimum execution time: 6_131_000 picoseconds.
-		Weight::from_parts(24_745_976, 43973)
-			// Standard Error: 540_678
-			.saturating_add(Weight::from_parts(293_718_139, 0).saturating_mul(p.into()))
+		// Minimum execution time: 6_110_000 picoseconds.
+		Weight::from_parts(34_152_890, 43973)
+			// Standard Error: 564_151
+			.saturating_add(Weight::from_parts(292_652_347, 0).saturating_mul(p.into()))
 			.saturating_add(RocksDbWeight::get().reads(24_u64))
-			.saturating_add(RocksDbWeight::get().reads((49_u64).saturating_mul(p.into())))
+			.saturating_add(RocksDbWeight::get().reads((48_u64).saturating_mul(p.into())))
 			.saturating_add(RocksDbWeight::get().writes(20_u64))
-			.saturating_add(RocksDbWeight::get().writes((48_u64).saturating_mul(p.into())))
+			.saturating_add(RocksDbWeight::get().writes((47_u64).saturating_mul(p.into())))
 			.saturating_add(Weight::from_parts(0, 120146).saturating_mul(p.into()))
 	}
 	/// Storage: `System::Number` (r:1 w:0)
@@ -1163,10 +1139,8 @@ impl WeightInfo for () {
 	/// Proof: `SpecMessaging::PendingRegisterPublishes` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::InChannels` (r:16 w:16)
 	/// Proof: `SpecMessaging::InChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundMessages` (r:16 w:16)
+	/// Storage: `SpecMessaging::OutboundMessages` (r:17 w:16)
 	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundLeafHashes` (r:17 w:16)
-	/// Proof: `SpecMessaging::OutboundLeafHashes` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundFrontier` (r:16 w:16)
 	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `System::ExecutionPhase` (r:1 w:0)
@@ -1187,15 +1161,15 @@ impl WeightInfo for () {
 	fn commit_retires(p: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `1903 + p * (9688 ±0)`
-		//  Estimated: `43973 + p * (120146 ±13)`
-		// Minimum execution time: 6_190_000 picoseconds.
-		Weight::from_parts(28_544_985, 43973)
-			// Standard Error: 494_155
-			.saturating_add(Weight::from_parts(292_884_759, 0).saturating_mul(p.into()))
+		//  Estimated: `43973 + p * (120146 ±7)`
+		// Minimum execution time: 6_050_000 picoseconds.
+		Weight::from_parts(36_571_025, 43973)
+			// Standard Error: 497_220
+			.saturating_add(Weight::from_parts(293_286_605, 0).saturating_mul(p.into()))
 			.saturating_add(RocksDbWeight::get().reads(24_u64))
-			.saturating_add(RocksDbWeight::get().reads((49_u64).saturating_mul(p.into())))
+			.saturating_add(RocksDbWeight::get().reads((48_u64).saturating_mul(p.into())))
 			.saturating_add(RocksDbWeight::get().writes(20_u64))
-			.saturating_add(RocksDbWeight::get().writes((49_u64).saturating_mul(p.into())))
+			.saturating_add(RocksDbWeight::get().writes((48_u64).saturating_mul(p.into())))
 			.saturating_add(Weight::from_parts(0, 120146).saturating_mul(p.into()))
 	}
 	/// Storage: `System::ExecutionPhase` (r:1 w:0)
@@ -1208,14 +1182,12 @@ impl WeightInfo for () {
 	/// Proof: `SpecMessaging::BlockStreamsRoot` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutChannels` (r:1 w:0)
 	/// Proof: `SpecMessaging::OutChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::OutboundMessages` (r:2 w:1)
+	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundFrontier` (r:1 w:0)
 	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundLeafHashes` (r:1 w:1)
-	/// Proof: `SpecMessaging::OutboundLeafHashes` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::SendsThisBlock` (r:1 w:1)
 	/// Proof: `SpecMessaging::SendsThisBlock` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundMessages` (r:1 w:1)
-	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `System::EventCount` (r:1 w:1)
 	/// Proof: `System::EventCount` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `MaxEncodedLen`)
 	/// Storage: `System::Events` (r:1 w:1)
@@ -1223,14 +1195,14 @@ impl WeightInfo for () {
 	/// The range of component `b` is `[0, 102392]`.
 	fn send(b: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `1767`
-		//  Estimated: `5232`
-		// Minimum execution time: 22_309_000 picoseconds.
-		Weight::from_parts(10_768_568, 5232)
+		//  Measured:  `1765`
+		//  Estimated: `7705`
+		// Minimum execution time: 35_040_000 picoseconds.
+		Weight::from_parts(23_604_262, 7705)
 			// Standard Error: 16
-			.saturating_add(Weight::from_parts(2_980, 0).saturating_mul(b.into()))
+			.saturating_add(Weight::from_parts(3_500, 0).saturating_mul(b.into()))
 			.saturating_add(RocksDbWeight::get().reads(11_u64))
-			.saturating_add(RocksDbWeight::get().writes(5_u64))
+			.saturating_add(RocksDbWeight::get().writes(4_u64))
 	}
 	/// Storage: `System::Number` (r:1 w:0)
 	/// Proof: `System::Number` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `MaxEncodedLen`)
@@ -1240,14 +1212,14 @@ impl WeightInfo for () {
 	/// Proof: `SpecMessaging::BlockStreamsRoot` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::PendingRegisterPublishes` (r:1 w:0)
 	/// Proof: `SpecMessaging::PendingRegisterPublishes` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundLeafHashes` (r:1 w:0)
-	/// Proof: `SpecMessaging::OutboundLeafHashes` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::OutboundMessages` (r:1 w:0)
+	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	fn idle_commit() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `74`
 		//  Estimated: `3539`
-		// Minimum execution time: 6_130_000 picoseconds.
-		Weight::from_parts(6_340_000, 3539)
+		// Minimum execution time: 6_140_000 picoseconds.
+		Weight::from_parts(6_390_000, 3539)
 			.saturating_add(RocksDbWeight::get().reads(5_u64))
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
