@@ -112,11 +112,15 @@ use std::{
 
 const REBROADCAST_AFTER: Duration = Duration::from_secs(60 * 5);
 const CATCH_UP_REQUEST_TIMEOUT: Duration = Duration::from_secs(45);
+/// Time after which a catch up request without a reply stops counting towards
+/// `MAX_OPEN_CATCH_UP_REQUESTS`. Its reply is still accepted until `CATCH_UP_REQUEST_TIMEOUT`.
+const CATCH_UP_REQUEST_SLOT_TIMEOUT: Duration = Duration::from_secs(5);
 const CATCH_UP_PROCESS_TIMEOUT: Duration = Duration::from_secs(30);
 /// Maximum number of rounds we are behind a peer before issuing a
 /// catch up request.
 const CATCH_UP_THRESHOLD: u64 = 2;
-/// Maximum number of catch up requests waiting for a reply at the same time.
+/// Maximum number of catch up requests waiting for a reply at the same time, see
+/// `CATCH_UP_REQUEST_SLOT_TIMEOUT`.
 const MAX_OPEN_CATCH_UP_REQUESTS: usize = 3;
 /// Maximum number of catch up requests sent during a single catch up attempt.
 const MAX_CATCH_UP_REQUESTS_PER_ATTEMPT: usize = 2 * MAX_OPEN_CATCH_UP_REQUESTS;
@@ -794,6 +798,8 @@ struct PendingCatchUp {
 	open: AHashMap<PeerId, OpenCatchUpRequest>,
 	/// The peers asked during this attempt.
 	asked: AHashSet<PeerId>,
+	/// The number of requests sent during this attempt.
+	sent: usize,
 	/// Replies on their way to the voter, by the round they catch us up to. Each one has to move
 	/// us further than those before it, since the voter rejects a catch up to a round it already
 	/// completed.
@@ -805,6 +811,7 @@ struct PendingCatchUp {
 impl PendingCatchUp {
 	fn note_request(&mut self, who: PeerId, request: CatchUpRequestMessage) {
 		self.asked.insert(who);
+		self.sent += 1;
 		self.open
 			.insert(who, OpenCatchUpRequest { request, instant: Instant::now(), answered: false });
 	}
@@ -813,7 +820,21 @@ impl PendingCatchUp {
 	/// the peers aren't asked again while we wait for or process their reply.
 	fn start_new_attempt(&mut self) {
 		self.asked = self.open.keys().copied().collect();
+		self.sent = 0;
 		self.done = false;
+	}
+
+	/// The number of requests we may send right now.
+	fn free_slots(&self) -> usize {
+		let busy = self
+			.open
+			.values()
+			.filter(|open| open.answered || open.instant.elapsed() < CATCH_UP_REQUEST_SLOT_TIMEOUT)
+			.count();
+
+		MAX_OPEN_CATCH_UP_REQUESTS
+			.saturating_sub(busy)
+			.min(MAX_CATCH_UP_REQUESTS_PER_ATTEMPT.saturating_sub(self.sent))
 	}
 
 	fn note_peer_disconnected(&mut self, who: &PeerId) {
@@ -1325,7 +1346,7 @@ impl<Block: BlockT> Inner<Block> {
 			.collect::<Vec<_>>();
 
 		let pending = &mut self.pending_catch_up;
-		let can_ask_more = pending.asked.len() < MAX_CATCH_UP_REQUESTS_PER_ATTEMPT &&
+		let can_ask_more = pending.sent < MAX_CATCH_UP_REQUESTS_PER_ATTEMPT &&
 			ahead.iter().any(|(peer_id, ..)| !pending.asked.contains(peer_id));
 
 		if pending.done || (pending.open.is_empty() && !can_ask_more) {
@@ -1338,9 +1359,7 @@ impl<Block: BlockT> Inner<Block> {
 			return (Vec::new(), reports);
 		}
 
-		let free_slots = MAX_OPEN_CATCH_UP_REQUESTS
-			.saturating_sub(pending.open.len())
-			.min(MAX_CATCH_UP_REQUESTS_PER_ATTEMPT.saturating_sub(pending.asked.len()));
+		let free_slots = pending.free_slots();
 		let unasked = ahead
 			.into_iter()
 			.filter(|(peer_id, ..)| !pending.asked.contains(peer_id))
@@ -3094,8 +3113,12 @@ mod tests {
 	}
 
 	fn expire_catch_up_request(val: &GossipValidator<Block>, peer: &PeerId) {
-		val.inner.write().pending_catch_up.open.get_mut(peer).unwrap().instant -=
-			CATCH_UP_REQUEST_TIMEOUT + Duration::from_secs(1);
+		age_catch_up_request(val, peer, CATCH_UP_REQUEST_TIMEOUT + Duration::from_secs(1));
+	}
+
+	// pretends the request to the peer was sent `age` ago.
+	fn age_catch_up_request(val: &GossipValidator<Block>, peer: &PeerId, age: Duration) {
+		val.inner.write().pending_catch_up.open.get_mut(peer).unwrap().instant -= age;
 	}
 
 	// a validator at round 1 of set `CATCH_UP_SET_ID`, connected to `count` authorities.
@@ -3379,6 +3402,71 @@ mod tests {
 		// many peers sending invalid replies can't make us ask everyone.
 		let failed = open.remove(0);
 		val.inner.write().note_catch_up_message_failed(&failed);
+		assert!(announce().is_empty());
+	}
+
+	#[test]
+	fn silent_peers_asked_while_in_sync_do_not_hold_request_slots() {
+		let (val, peers) = catch_up_validator(5);
+		let (silent, honest) = peers.split_at(MAX_OPEN_CATCH_UP_REQUESTS);
+		val.note_round(Round(10), |_, _| {});
+
+		// while we're in sync, peers claiming to be far ahead take all request slots, and never
+		// reply.
+		for peer in silent {
+			assert_eq!(announce_round(&val, peer, 20), vec![*peer]);
+		}
+
+		// once we really fall behind, honest peers are asked after a few seconds, long before the
+		// requests to the silent peers time out.
+		assert!(announce_round(&val, &honest[0], 13).is_empty());
+		for peer in silent {
+			age_catch_up_request(&val, peer, CATCH_UP_REQUEST_SLOT_TIMEOUT);
+		}
+		for peer in honest {
+			assert_eq!(announce_round(&val, peer, 14), vec![*peer]);
+		}
+
+		// a silent peer replying late still helps us catch up.
+		assert_eq!(reply(&val, &silent[0], 19), reply_accepted());
+	}
+
+	#[test]
+	fn requests_carried_over_do_not_count_towards_new_attempt_limit() {
+		let (val, peers) = catch_up_validator(11);
+		let (near, silent, honest) = (peers[0], &peers[1..3], &peers[3..]);
+		assert_eq!(announce_round(&val, &near, 10), vec![near]);
+		for peer in silent {
+			assert_eq!(announce_round(&val, peer, 50), vec![*peer]);
+		}
+
+		assert_eq!(reply(&val, &near, 9), reply_accepted());
+		assert!(val.inner.write().reserve_catch_up_import(&near, Round(9)));
+		val.inner.write().note_catch_up_message_processed(&near);
+		val.note_round(Round(10), |_, _| {});
+		for peer in silent {
+			age_catch_up_request(&val, peer, CATCH_UP_REQUEST_SLOT_TIMEOUT);
+		}
+		for peer in honest {
+			set_peer_round(&val, peer, 50);
+		}
+
+		// the limit bounds the requests we send in an attempt. The silent peers' requests were sent
+		// in the previous one: counting them again would let silent peers shrink our next attempt.
+		let mut round = 50;
+		let mut announce = || {
+			round += 1;
+			announce_round(&val, &honest[0], round)
+		};
+		let mut sent = 0;
+		while sent < MAX_CATCH_UP_REQUESTS_PER_ATTEMPT {
+			let requests = announce();
+			assert_eq!(requests.len(), MAX_OPEN_CATCH_UP_REQUESTS);
+			for peer in &requests {
+				val.inner.write().note_catch_up_message_failed(peer);
+			}
+			sent += requests.len();
+		}
 		assert!(announce().is_empty());
 	}
 
