@@ -1,10 +1,10 @@
-title: Reuse the extrinsic's encoding for nested calls
+title: Reuse the extrinsic's encoding for nested `RuntimeCall`s
 doc:
 - audience: Runtime Dev
   description: |-
-    Adds `sp_runtime::encoded_call`, re-exported as `frame_support::encoded_call`. It keeps the encoding of the call that is weighed or dispatched, so a call that wraps other calls can take their encoding from it instead of encoding them again.
+    Adds `sp_runtime::encoded_call`, re-exported as `frame_support::encoded_call`. It keeps the encoding of the `RuntimeCall` that is weighed or dispatched, so a `RuntimeCall` that wraps other calls can take their encoding from it instead of encoding them again.
 
-    `CheckedExtrinsic` has a new public field `encoded_call` with the bytes its call was decoded from. Code that builds a `CheckedExtrinsic` by hand has to set it; `None` is always valid. `encoded_call` of `UncheckedExtrinsic` is now an `Option<EncodedCall>`.
+    `CheckedExtrinsic` has a new public field `encoded_call` with the bytes its `RuntimeCall` was decoded from. Code that builds a `CheckedExtrinsic` by hand has to set it; `None` is always valid. `encoded_call` of `UncheckedExtrinsic` is now an `Option<EncodedCall>`.
 
     `pallet-multisig`, `pallet-utility` and `pallet-whitelist` use it for the length and the hash of their nested calls.
 crates:

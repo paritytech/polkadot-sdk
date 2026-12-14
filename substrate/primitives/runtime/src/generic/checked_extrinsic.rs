@@ -82,7 +82,7 @@ pub struct CheckedExtrinsic<AccountId, Call, ExtensionV0, ExtensionOtherVersions
 	/// The bytes `function` was decoded from, if known.
 	///
 	/// They are registered as the encoding of `function` while it is dispatched, see
-	/// [`encoded_call`](crate::encoded_call). They must be the encoding of `function`.
+	/// [`encoded_call`]. They must be the encoding of `function`.
 	pub encoded_call: Option<EncodedCall>,
 }
 

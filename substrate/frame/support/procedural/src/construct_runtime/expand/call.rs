@@ -97,9 +97,8 @@ pub fn expand_outer_dispatch(
 			#variant_defs
 		}
 
-		/// Encodes like the derived implementation and records where the call is encoded while
-		/// a call is encoded with its nested calls recorded, see
-		/// [`encoded_call`](#scrate::encoded_call).
+		/// Encodes like the derived implementation but also records the boundaries of all nested calls.
+		/// See [`encoded_call`](#scrate::encoded_call).
 		impl #scrate::__private::codec::Encode for RuntimeCall {
 			fn size_hint(&self) -> usize {
 				1usize.saturating_add(match *self {
@@ -112,7 +111,7 @@ pub fn expand_outer_dispatch(
 				&self,
 				dest: &mut O,
 			) {
-				#scrate::encoded_call::record_encoded_call(|| match *self {
+				#scrate::encoded_call::record_encoding_call(|| match *self {
 					#variant_encodes
 				})
 			}
@@ -120,13 +119,13 @@ pub fn expand_outer_dispatch(
 
 		impl #scrate::__private::codec::EncodeLike for RuntimeCall {}
 
-		/// Decodes like the derived implementation and records where the call is encoded while
-		/// the call of an extrinsic is decoded, see [`encoded_call`](#scrate::encoded_call).
+		/// Decodes like the derived implementation but also records the boundaries of all nested calls.
+		/// See [`encoded_call`](#scrate::encoded_call).
 		impl #scrate::__private::codec::Decode for RuntimeCall {
 			fn decode<I: #scrate::__private::codec::Input>(
 				input: &mut I,
 			) -> ::core::result::Result<Self, #scrate::__private::codec::Error> {
-				#scrate::encoded_call::record_call(input, |input| {
+				#scrate::encoded_call::record_decoding_call(input, |input| {
 					let index = input.read_byte().map_err(|error| {
 						error.chain("Could not decode `RuntimeCall`, failed to read variant byte")
 					})?;
