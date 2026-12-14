@@ -36,7 +36,7 @@ use frame_system::{
 	RawOrigin, WeightReclaim,
 };
 use sp_runtime::{
-	generic::Era,
+	generic::{Era, DEFAULT_MAX_CALL_SIZE},
 	traits::{
 		AsSystemOriginSigner, AsTransactionAuthorizedOrigin, BlakeTwo256, Checkable,
 		DispatchTransaction, Dispatchable, ExtrinsicCall, Get, Hash,
@@ -309,9 +309,21 @@ mod benchmarks {
 	/// bytes.
 	#[benchmark]
 	fn extrinsic_length(l: Linear<0, 100_000>) -> Result<(), BenchmarkError> {
+		let length = l as usize;
 		let remark: T::RuntimeCall = frame_system::Call::remark { remark: vec![] }.into();
-		let remarks = l as usize / remark.encoded_size();
-		let call = T::batch_call(vec![remark; remarks]).unwrap_or_else(|| {
+		let remark_size = remark.encoded_size();
+		// Decoding a call counts the memory of every decoded call against `DEFAULT_MAX_CALL_SIZE`,
+		// so a runtime with a large `RuntimeCall` cannot decode one empty remark per few bytes.
+		// Batch as many as decode, and put the bytes they leave out into the first one.
+		let max_remarks =
+			DEFAULT_MAX_CALL_SIZE.saturating_sub(length) / size_of::<T::RuntimeCall>().max(1);
+		let remarks = (length / remark_size).min(max_remarks);
+		let mut calls = vec![remark; remarks];
+		if let Some(first) = calls.first_mut() {
+			let padding = length.saturating_sub(remarks * remark_size);
+			*first = frame_system::Call::remark { remark: vec![0; padding] }.into();
+		}
+		let call = T::batch_call(calls).unwrap_or_else(|| {
 			frame_system::Call::kill_storage { keys: vec![vec![]; l as usize] }.into()
 		});
 		let encoded = ExtrinsicFor::<T>::new_inherent(call).encode();
