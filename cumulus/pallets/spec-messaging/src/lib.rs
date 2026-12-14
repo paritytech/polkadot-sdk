@@ -140,8 +140,7 @@ pub mod pallet {
 		#[pallet::constant]
 		type MaxEncodedLeafSize: Get<u32>;
 
-		/// The in-flight gate: at most `MaxInFlight` leaves sent and unconfirmed by the peer's
-		/// watermark.
+		/// Maximum unacknowledged `Data` leaves per lane. `Close` needs no credit.
 		#[pallet::constant]
 		type MaxInFlight: Get<u32>;
 
@@ -947,7 +946,7 @@ fn enact_weight<T: Config>(data: &MessagingInherentData) -> Weight {
 
 /// The mandatory base weight plus the bare extrinsic framing outside the encoded items.
 fn inherent_overhead<T: Config>() -> Weight {
-	// Length prefixes for the extrinsic and three maps, the version byte and the call indices.
+	// Reserve space for the extrinsic and map length prefixes, version byte and call indices.
 	let framing = 4 * Compact::<u32>::max_encoded_len() + 3;
 	T::BlockWeights::get()
 		.get(frame_support::dispatch::DispatchClass::Mandatory)
@@ -1301,11 +1300,8 @@ impl<T: Config> Pallet<T> {
 		T::WeightInfo::send(data_len).saturating_add(commit)
 	}
 
-	/// Whether `send` would accept `data_len` bytes on `channel` now: the block is
-	/// initialized and its root not committed, the encoded `Data` leaf fits
-	/// [`Config::MaxEncodedLeafSize`] and the lane's `max_message_size`, the channel is
-	/// open with credit left, and the block has room. Before roll-over, this check
-	/// ignores the previous block's root and sends without clearing them.
+	/// Whether `send` would accept `data_len` bytes on `channel` now.
+	/// Before roll-over, it ignores the previous block's root and sends without clearing them.
 	pub fn can_send(channel: OutChannelId, data_len: usize) -> Result<(), Error<T>> {
 		ensure!(frame_system::Pallet::<T>::execution_phase().is_some(), Error::<T>::NotInitialized);
 		let now = frame_system::Pallet::<T>::block_number();
