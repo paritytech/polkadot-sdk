@@ -448,6 +448,8 @@ mod tests {
 		Opaque(Box<OpaqueCall>),
 		/// Decodes elements in any order, and encodes them sorted.
 		Set(BTreeSet<u8>),
+		/// Decodes its inner call through an input at the same address as its own.
+		Flipped(Box<FlippedCall>),
 	}
 
 	impl GetDispatchInfo for Nested {
@@ -470,6 +472,7 @@ mod tests {
 					info
 				},
 				Self::Opaque(inner) => inner.0.get_dispatch_info(),
+				Self::Flipped(inner) => inner.0.get_dispatch_info(),
 				Self::Set(_) => DispatchInfo::default(),
 			}
 		}
@@ -510,6 +513,58 @@ mod tests {
 
 	impl DecodeWithMemTracking for OpaqueCall {}
 
+	/// An input that flips every bit it reads from the input it wraps. It has the same address as
+	/// that input, but another type.
+	#[repr(transparent)]
+	struct FlippingInput<I>(I);
+
+	impl<I: Input> Input for FlippingInput<I> {
+		fn remaining_len(&mut self) -> Result<Option<usize>, Error> {
+			self.0.remaining_len()
+		}
+
+		fn read(&mut self, into: &mut [u8]) -> Result<(), Error> {
+			self.0.read(into)?;
+			into.iter_mut().for_each(|byte| *byte = !*byte);
+			Ok(())
+		}
+
+		fn descend_ref(&mut self) -> Result<(), Error> {
+			self.0.descend_ref()
+		}
+
+		fn ascend_ref(&mut self) {
+			self.0.ascend_ref()
+		}
+
+		fn on_before_alloc_mem(&mut self, size: usize) -> Result<(), Error> {
+			self.0.on_before_alloc_mem(size)
+		}
+	}
+
+	/// A call written with every bit flipped. It holds a `Leaf`, so that decoding it doesn't wrap
+	/// a `FlippingInput` in another one without end.
+	#[derive(Clone, PartialEq, Eq, Debug, TypeInfo)]
+	struct FlippedCall(CachedCall<Leaf>);
+
+	impl Encode for FlippedCall {
+		fn encode_to<T: Output + ?Sized>(&self, dest: &mut T) {
+			let flipped: Vec<u8> = self.0.encode().iter().map(|byte| !byte).collect();
+			dest.write(&flipped);
+		}
+	}
+
+	impl Decode for FlippedCall {
+		fn decode<I: Input>(input: &mut I) -> Result<Self, Error> {
+			// SAFETY: `FlippingInput<I>` is `repr(transparent)` over `I`, so both have the same
+			// layout, and the new reference borrows `input` for as long as it is used.
+			let flipping = unsafe { &mut *(input as *mut I).cast::<FlippingInput<I>>() };
+			CachedCall::decode(flipping).map(Self)
+		}
+	}
+
+	impl DecodeWithMemTracking for FlippedCall {}
+
 	fn nested(depth: usize) -> Nested {
 		let mut call = Nested::Leaf(Leaf(7));
 		for _ in 0..depth {
@@ -543,6 +598,7 @@ mod tests {
 					found.push(&inner.0);
 					pending.push(&inner.0.call);
 				},
+				Nested::Flipped(_) => {},
 			}
 		}
 		found
@@ -654,6 +710,28 @@ mod tests {
 		let Nested::Opaque(opaque) = &all[0].call else { unreachable!() };
 		assert!(!Arc::ptr_eq(buffer(&opaque.0), buffer(&call)));
 		assert_eq!(opaque.0.encode(), nested(2).encode());
+		for wrapper in all {
+			assert_eq!(wrapper.cached_call_encoding(), Some(&wrapper.call.encode()[..]));
+		}
+	}
+
+	#[test]
+	fn a_call_decoded_from_an_input_at_the_same_address_of_another_type_gets_its_own_buffer() {
+		let original = Nested::Wrapper(Box::new(CachedCall::new(Nested::Flipped(Box::new(
+			FlippedCall(CachedCall::new(Leaf(7))),
+		)))));
+		let call = decode(&original);
+		assert_eq!(call.encode(), original.encode());
+
+		let all = wrappers(&call);
+		// The wrapper around `Flipped` shares the outer buffer, which holds the flipped bytes.
+		assert!(Arc::ptr_eq(buffer(all[0]), buffer(&call)));
+		// The call inside `Flipped` read the outer call's input through a `FlippingInput` at the
+		// same address. Sharing the outer buffer would give it the flipped bytes.
+		let Nested::Flipped(flipped) = &all[0].call else { unreachable!() };
+		let flipped_buffer = &flipped.0.encoding.as_ref().expect("decoded; qed").buffer;
+		assert!(!Arc::ptr_eq(flipped_buffer, buffer(&call)));
+		assert_eq!(flipped.0.cached_call_encoding(), Some(&Leaf(7).encode()[..]));
 		for wrapper in all {
 			assert_eq!(wrapper.cached_call_encoding(), Some(&wrapper.call.encode()[..]));
 		}
