@@ -592,6 +592,7 @@ fn bench_mixed_workload(c: &mut Criterion) {
 
 								// Read the subscription snapshot, the drop unsubscribes inside the
 								// timing
+								read_snapshot(&store, filter.clone());
 							}
 						});
 					}

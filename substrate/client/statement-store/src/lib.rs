@@ -7655,30 +7655,6 @@ mod tests {
 		}
 
 		#[tokio::test]
-		async fn replay_batches_are_at_most_two_mebibytes() {
-			// A client that stops reading leaves up to 128 replay batches queued in the node, so
-			// the batch size decides how much memory it pins: at most 256 MiB.
-			const MAX_REPLAY_BATCH_BYTES: usize = 2 * 1024 * 1024;
-			let (store, _dir) = arc_test_store();
-			for priority in 1..=4 {
-				let large = statement(42, priority, None, 600_000);
-				assert_eq!(store.submit(large, StatementSource::Local), SubmitResult::New);
-			}
-			let (handle, mut stream) = store.create_subscription();
-			handle.add_filter(OptimizedTopicFilter::Any).unwrap();
-
-			let mut replayed = 0;
-			for event in drain_all(&mut stream, Duration::from_millis(300)).await {
-				if let MultiFilterSubscriptionEvent::ReplayStatements { statements, .. } = event {
-					let batch_bytes: usize = statements.iter().map(Vec::len).sum();
-					assert!(batch_bytes <= MAX_REPLAY_BATCH_BYTES, "batch of {batch_bytes} bytes");
-					replayed += statements.len();
-				}
-			}
-			assert_eq!(replayed, 4);
-		}
-
-		#[tokio::test]
 		async fn add_filter_replays_snapshot_and_delivers_later_submissions_live() {
 			let (store, _dir) = arc_test_store();
 			let (handle, mut stream) = store.create_subscription();

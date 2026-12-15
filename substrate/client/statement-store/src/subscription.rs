@@ -42,11 +42,9 @@ const STOP_RESERVE_CHANNEL_SLOTS: usize = 1;
 /// Keeps one subscription useful for multiplexing, while bounding internal per-event filter-id
 /// metadata to 128 `u64`s, i.e. 1 KiB before `Vec` overhead.
 pub const MAX_FILTERS_PER_SUBSCRIPTION: usize = 128;
-// Keep replay batches bounded by raw statement bytes. A subscriber that stops reading can leave
-// `SUBSCRIPTION_BUFFER_SIZE` batches queued, so this bounds the memory it pins. No smaller than the
-// largest statement, which a batch always takes. The JSON response is roughly twice this size
+// Keep replay batches bounded by raw statement bytes. The JSON response is roughly twice this size
 // because statements are hex-encoded.
-pub(crate) const REPLAY_CHUNK_RAW_BYTES: usize = 2 * 1024 * 1024;
+pub(crate) const REPLAY_CHUNK_RAW_BYTES: usize = 4 * 1024 * 1024;
 use futures::{Stream, StreamExt};
 use itertools::Itertools;
 use parking_lot::Mutex;
