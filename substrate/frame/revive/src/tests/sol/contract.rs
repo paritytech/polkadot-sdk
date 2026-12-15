@@ -98,8 +98,6 @@ fn staticcall_works(caller_type: FixtureType, callee_type: FixtureType) {
 	});
 }
 
-<<<<<<< HEAD
-=======
 /// Returns the input of the modexp precompile: the three lengths, then the three values.
 fn modexp_input(base: &[u8], exponent: &[u8], modulus: &[u8]) -> Vec<u8> {
 	[base.len(), exponent.len(), modulus.len()]
@@ -248,7 +246,6 @@ fn modexp_is_charged_from_benchmarks(caller_type: FixtureType) {
 	});
 }
 
->>>>>>> b5c0834 ([pallet-revive] Charge the modexp precompile from benchmarks (#14177))
 #[test_case(FixtureType::Solc,   FixtureType::Solc;   "solc->solc")]
 #[test_case(FixtureType::Solc,   FixtureType::Resolc; "solc->resolc")]
 #[test_case(FixtureType::Resolc, FixtureType::Solc;   "resolc->solc")]
