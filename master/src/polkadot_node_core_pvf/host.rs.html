@@ -2075,7 +2075,62 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#1925 id=1925 data-nosnippet>1925</a>
 <a href=#1926 id=1926 data-nosnippet>1926</a>		test.poll_ensure_to_execute_queue_is_empty().<span class="kw">await</span>;
 <a href=#1927 id=1927 data-nosnippet>1927</a>	}
-<a href=#1928 id=1928 data-nosnippet>1928</a>}
+<a href=#1928 id=1928 data-nosnippet>1928</a>
+<a href=#1929 id=1929 data-nosnippet>1929</a>	<span class="attr">#[tokio::test]
+<a href=#1930 id=1930 data-nosnippet>1930</a>	</span><span class="kw">async fn </span>execute_queue_keeps_draining_host_requests_while_artifact_removal_is_pending() {
+<a href=#1931 id=1931 data-nosnippet>1931</a>		<span class="comment">// Far more than fit into the execute queue channel, so the host blocks while dispatching
+<a href=#1932 id=1932 data-nosnippet>1932</a>		// them.
+<a href=#1933 id=1933 data-nosnippet>1933</a>		</span><span class="kw">const </span>WAITING_EXECUTIONS: usize = <span class="number">30</span>;
+<a href=#1934 id=1934 data-nosnippet>1934</a>		<span class="kw">let </span><span class="kw-2">mut </span>test = Builder::default().build();
+<a href=#1935 id=1935 data-nosnippet>1935</a>		<span class="kw">let </span><span class="kw-2">mut </span>host = test.host_handle();
+<a href=#1936 id=1936 data-nosnippet>1936</a>		<span class="kw">let </span>pvd = Arc::new(PersistedValidationData::default());
+<a href=#1937 id=1937 data-nosnippet>1937</a>		<span class="kw">let </span>pov = Arc::new(PoV { block_data: BlockData(<span class="string">b"pov"</span>.to_vec()) });
+<a href=#1938 id=1938 data-nosnippet>1938</a>
+<a href=#1939 id=1939 data-nosnippet>1939</a>		<span class="kw">let </span><span class="kw-2">mut </span>waiting_result_rxs = Vec::new();
+<a href=#1940 id=1940 data-nosnippet>1940</a>		<span class="kw">for _ in </span><span class="number">0</span>..WAITING_EXECUTIONS {
+<a href=#1941 id=1941 data-nosnippet>1941</a>			<span class="kw">let </span>(result_tx, result_rx) = oneshot::channel();
+<a href=#1942 id=1942 data-nosnippet>1942</a>			run_until(
+<a href=#1943 id=1943 data-nosnippet>1943</a>				<span class="kw-2">&amp;mut </span>test.run,
+<a href=#1944 id=1944 data-nosnippet>1944</a>				host.execute_pvf(
+<a href=#1945 id=1945 data-nosnippet>1945</a>					PvfPrepData::from_discriminator(<span class="number">1</span>),
+<a href=#1946 id=1946 data-nosnippet>1946</a>					test_validation_context(pvd.clone(), pov.clone()),
+<a href=#1947 id=1947 data-nosnippet>1947</a>					Priority::Normal,
+<a href=#1948 id=1948 data-nosnippet>1948</a>					PvfExecKind::Approval,
+<a href=#1949 id=1949 data-nosnippet>1949</a>					result_tx,
+<a href=#1950 id=1950 data-nosnippet>1950</a>				)
+<a href=#1951 id=1951 data-nosnippet>1951</a>				.boxed(),
+<a href=#1952 id=1952 data-nosnippet>1952</a>			)
+<a href=#1953 id=1953 data-nosnippet>1953</a>			.<span class="kw">await
+<a href=#1954 id=1954 data-nosnippet>1954</a>			</span>.unwrap();
+<a href=#1955 id=1955 data-nosnippet>1955</a>			waiting_result_rxs.push(result_rx);
+<a href=#1956 id=1956 data-nosnippet>1956</a>		}
+<a href=#1957 id=1957 data-nosnippet>1957</a>		test.from_prepare_queue_tx
+<a href=#1958 id=1958 data-nosnippet>1958</a>			.send(prepare::FromQueue {
+<a href=#1959 id=1959 data-nosnippet>1959</a>				artifact_id: artifact_id(<span class="number">1</span>),
+<a href=#1960 id=1960 data-nosnippet>1960</a>				result: <span class="prelude-val">Ok</span>(PrepareSuccess::default()),
+<a href=#1961 id=1961 data-nosnippet>1961</a>			})
+<a href=#1962 id=1962 data-nosnippet>1962</a>			.<span class="kw">await
+<a href=#1963 id=1963 data-nosnippet>1963</a>			</span>.unwrap();
+<a href=#1964 id=1964 data-nosnippet>1964</a>		<span class="macro">assert!</span>(<span class="macro">futures::poll!</span>(<span class="kw-2">&amp;mut </span>test.run).is_pending());
+<a href=#1965 id=1965 data-nosnippet>1965</a>
+<a href=#1966 id=1966 data-nosnippet>1966</a>		<span class="kw">let </span>(result_tx, result_rx) = oneshot::channel();
+<a href=#1967 id=1967 data-nosnippet>1967</a>		<span class="kw">let </span><span class="kw-2">mut </span>run_queue = execute::run_queue_with_runtime_construction_error(
+<a href=#1968 id=1968 data-nosnippet>1968</a>			test.to_execute_queue_rx,
+<a href=#1969 id=1969 data-nosnippet>1969</a>			test.from_execute_queue_tx,
+<a href=#1970 id=1970 data-nosnippet>1970</a>			artifact_id(<span class="number">1</span>),
+<a href=#1971 id=1971 data-nosnippet>1971</a>			result_tx,
+<a href=#1972 id=1972 data-nosnippet>1972</a>		)
+<a href=#1973 id=1973 data-nosnippet>1973</a>		.<span class="kw">await
+<a href=#1974 id=1974 data-nosnippet>1974</a>		</span>.boxed();
+<a href=#1975 id=1975 data-nosnippet>1975</a>		<span class="macro">assert!</span>(<span class="macro">futures::poll!</span>(<span class="kw-2">&amp;mut </span>run_queue).is_pending());
+<a href=#1976 id=1976 data-nosnippet>1976</a>
+<a href=#1977 id=1977 data-nosnippet>1977</a>		<span class="kw">let </span><span class="kw-2">mut </span>host_and_queue = futures::future::select(test.run, run_queue).map(|<span class="kw">_</span>| ());
+<a href=#1978 id=1978 data-nosnippet>1978</a>		<span class="macro">assert_matches!</span>(
+<a href=#1979 id=1979 data-nosnippet>1979</a>			run_until(<span class="kw-2">&amp;mut </span>host_and_queue, result_rx).<span class="kw">await</span>,
+<a href=#1980 id=1980 data-nosnippet>1980</a>			<span class="prelude-val">Ok</span>(<span class="prelude-val">Err</span>(ValidationError::PossiblyInvalid(PossiblyInvalidError::RuntimeConstruction(<span class="kw">_</span>))))
+<a href=#1981 id=1981 data-nosnippet>1981</a>		);
+<a href=#1982 id=1982 data-nosnippet>1982</a>	}
+<a href=#1983 id=1983 data-nosnippet>1983</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

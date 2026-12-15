@@ -255,43 +255,45 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#105 id=105 data-nosnippet>105</a>								relay_chain_config,
 <a href=#106 id=106 data-nosnippet>106</a>								cli.disable_block_announcements.then(wrap_announce_block),
 <a href=#107 id=107 data-nosnippet>107</a>								cli.fail_pov_recovery,
-<a href=#108 id=108 data-nosnippet>108</a>								|<span class="kw">_</span>| <span class="prelude-val">Ok</span>(jsonrpsee::RpcModule::new(())),
-<a href=#109 id=109 data-nosnippet>109</a>								collator_options,
-<a href=#110 id=110 data-nosnippet>110</a>								<span class="bool-val">true</span>,
-<a href=#111 id=111 data-nosnippet>111</a>								use_slot_based_collator,
-<a href=#112 id=112 data-nosnippet>112</a>								collator_reserved_slots,
-<a href=#113 id=113 data-nosnippet>113</a>							)
-<a href=#114 id=114 data-nosnippet>114</a>							.<span class="kw">await
-<a href=#115 id=115 data-nosnippet>115</a>						</span>},
-<a href=#116 id=116 data-nosnippet>116</a>						sc_network::config::NetworkBackendType::Litep2p =&gt; {
-<a href=#117 id=117 data-nosnippet>117</a>							cumulus_test_service::start_node_impl::&lt;
-<a href=#118 id=118 data-nosnippet>118</a>								<span class="kw">_</span>,
-<a href=#119 id=119 data-nosnippet>119</a>								sc_network::Litep2pNetworkBackend,
-<a href=#120 id=120 data-nosnippet>120</a>							&gt;(
-<a href=#121 id=121 data-nosnippet>121</a>								parachain_config,
-<a href=#122 id=122 data-nosnippet>122</a>								collator_key,
-<a href=#123 id=123 data-nosnippet>123</a>								relay_chain_config,
-<a href=#124 id=124 data-nosnippet>124</a>								cli.disable_block_announcements.then(wrap_announce_block),
-<a href=#125 id=125 data-nosnippet>125</a>								cli.fail_pov_recovery,
-<a href=#126 id=126 data-nosnippet>126</a>								|<span class="kw">_</span>| <span class="prelude-val">Ok</span>(jsonrpsee::RpcModule::new(())),
-<a href=#127 id=127 data-nosnippet>127</a>								collator_options,
-<a href=#128 id=128 data-nosnippet>128</a>								<span class="bool-val">true</span>,
-<a href=#129 id=129 data-nosnippet>129</a>								use_slot_based_collator,
-<a href=#130 id=130 data-nosnippet>130</a>								collator_reserved_slots,
-<a href=#131 id=131 data-nosnippet>131</a>							)
-<a href=#132 id=132 data-nosnippet>132</a>							.<span class="kw">await
-<a href=#133 id=133 data-nosnippet>133</a>						</span>},
-<a href=#134 id=134 data-nosnippet>134</a>					}
-<a href=#135 id=135 data-nosnippet>135</a>				})
-<a href=#136 id=136 data-nosnippet>136</a>				.expect(<span class="string">"could not create Cumulus test service"</span>);
-<a href=#137 id=137 data-nosnippet>137</a>
-<a href=#138 id=138 data-nosnippet>138</a>			tokio_runtime
-<a href=#139 id=139 data-nosnippet>139</a>				.block_on(task_manager.future())
-<a href=#140 id=140 data-nosnippet>140</a>				.expect(<span class="string">"Could not run service to completion"</span>);
-<a href=#141 id=141 data-nosnippet>141</a>			<span class="prelude-val">Ok</span>(())
-<a href=#142 id=142 data-nosnippet>142</a>		},
-<a href=#143 id=143 data-nosnippet>143</a>	}
-<a href=#144 id=144 data-nosnippet>144</a>}
+<a href=#108 id=108 data-nosnippet>108</a>								cli.drop_first_runtime_upgrade_collation,
+<a href=#109 id=109 data-nosnippet>109</a>								|<span class="kw">_</span>| <span class="prelude-val">Ok</span>(jsonrpsee::RpcModule::new(())),
+<a href=#110 id=110 data-nosnippet>110</a>								collator_options,
+<a href=#111 id=111 data-nosnippet>111</a>								<span class="bool-val">true</span>,
+<a href=#112 id=112 data-nosnippet>112</a>								use_slot_based_collator,
+<a href=#113 id=113 data-nosnippet>113</a>								collator_reserved_slots,
+<a href=#114 id=114 data-nosnippet>114</a>							)
+<a href=#115 id=115 data-nosnippet>115</a>							.<span class="kw">await
+<a href=#116 id=116 data-nosnippet>116</a>						</span>},
+<a href=#117 id=117 data-nosnippet>117</a>						sc_network::config::NetworkBackendType::Litep2p =&gt; {
+<a href=#118 id=118 data-nosnippet>118</a>							cumulus_test_service::start_node_impl::&lt;
+<a href=#119 id=119 data-nosnippet>119</a>								<span class="kw">_</span>,
+<a href=#120 id=120 data-nosnippet>120</a>								sc_network::Litep2pNetworkBackend,
+<a href=#121 id=121 data-nosnippet>121</a>							&gt;(
+<a href=#122 id=122 data-nosnippet>122</a>								parachain_config,
+<a href=#123 id=123 data-nosnippet>123</a>								collator_key,
+<a href=#124 id=124 data-nosnippet>124</a>								relay_chain_config,
+<a href=#125 id=125 data-nosnippet>125</a>								cli.disable_block_announcements.then(wrap_announce_block),
+<a href=#126 id=126 data-nosnippet>126</a>								cli.fail_pov_recovery,
+<a href=#127 id=127 data-nosnippet>127</a>								cli.drop_first_runtime_upgrade_collation,
+<a href=#128 id=128 data-nosnippet>128</a>								|<span class="kw">_</span>| <span class="prelude-val">Ok</span>(jsonrpsee::RpcModule::new(())),
+<a href=#129 id=129 data-nosnippet>129</a>								collator_options,
+<a href=#130 id=130 data-nosnippet>130</a>								<span class="bool-val">true</span>,
+<a href=#131 id=131 data-nosnippet>131</a>								use_slot_based_collator,
+<a href=#132 id=132 data-nosnippet>132</a>								collator_reserved_slots,
+<a href=#133 id=133 data-nosnippet>133</a>							)
+<a href=#134 id=134 data-nosnippet>134</a>							.<span class="kw">await
+<a href=#135 id=135 data-nosnippet>135</a>						</span>},
+<a href=#136 id=136 data-nosnippet>136</a>					}
+<a href=#137 id=137 data-nosnippet>137</a>				})
+<a href=#138 id=138 data-nosnippet>138</a>				.expect(<span class="string">"could not create Cumulus test service"</span>);
+<a href=#139 id=139 data-nosnippet>139</a>
+<a href=#140 id=140 data-nosnippet>140</a>			tokio_runtime
+<a href=#141 id=141 data-nosnippet>141</a>				.block_on(task_manager.future())
+<a href=#142 id=142 data-nosnippet>142</a>				.expect(<span class="string">"Could not run service to completion"</span>);
+<a href=#143 id=143 data-nosnippet>143</a>			<span class="prelude-val">Ok</span>(())
+<a href=#144 id=144 data-nosnippet>144</a>		},
+<a href=#145 id=145 data-nosnippet>145</a>	}
+<a href=#146 id=146 data-nosnippet>146</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 
