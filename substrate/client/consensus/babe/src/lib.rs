@@ -1753,9 +1753,9 @@ where
 
 		let import_result = self.inner.import_block(block).await;
 
-		// revert to the original epoch changes in case there's an error
-		// importing the block
-		if import_result.is_err() {
+		// Revert to the original epoch changes unless the block was imported: the inner import can
+		// also return `Ok` without importing it (e.g. `MissingState`, `KnownBad`).
+		if !matches!(import_result, Ok(ImportResult::Imported(_))) {
 			if let (Some(mut epoch_changes), Some(old_epoch_changes)) =
 				(epoch_changes, old_epoch_changes)
 			{
