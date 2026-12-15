@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797290669951,
+  "lastUpdate": 1797295773780,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "73991674+Nathy-bajo@users.noreply.github.com",
-            "name": "Nathaniel Bajo",
-            "username": "Nathy-bajo"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "4d6533fed0dd4445f20ca6648b5bc0027b4fdd35",
-          "message": "[pallet-revive]: short-circuit eth_estimate_gas for simple ETH transfers (#11890)\n\ncloses https://github.com/paritytech/polkadot-sdk/issues/11888\n\nSkip the binary-search of dry-runs and return the fixed 21,000 gas cost\nwhen eth_estimate_gas is called for an EOA-to-EOA value transfer with\nempty calldata and no access list, EIP-7702 authorization list, EIP-4844\nblob payload, or state overrides.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-06-26T03:26:42Z",
-          "tree_id": "815efc1d48fe58433c03328ea915e620a3b15ebe",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/4d6533fed0dd4445f20ca6648b5bc0027b4fdd35"
-        },
-        "date": 1782450592169,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.00987087554666664,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007619033680000001,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.02368684117999999,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14797637615333342,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "bitfield-distribution",
             "value": 0.02414836759333334,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "alex.theissen@me.com",
+            "name": "Alexander Theißen",
+            "username": "athei"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "b5c08347a2f4e633791b592a747bda859f6e6c01",
+          "message": "[pallet-revive] Charge the modexp precompile from benchmarks (#14177)\n\nThe modexp precompile (`0x05`) takes its weight from ten new benchmarks,\nlike the other builtin precompiles.\n\n## Motivation\n\n- Modexp was the only builtin precompile whose weight did not come from\n`WeightInfo`.\n- A runtime that benchmarks `pallet_revive` on its own hardware and\nexecutor now gets its modexp weight from that run.\n- The weight follows the work the bigint library does for the input: per\nexponent limb for an odd modulus, per exponent bit for an even one, at\nthe given modulus length.\n\n## Changes\n\n- Ten benchmarks, `modexp_odd_{32,128,256,512,1024}` and\n`modexp_even_{32,128,256,512,1024}`, each with one component: the\nexponent limbs (odd) or bits (even) beyond the first. Odd and even\nmoduli take different num-bigint paths (`monty_modpow`, `plain_modpow`),\nso they are benchmarked separately.\n- `RuntimeCosts::Modexp { exp_bits, mod_len, mod_is_even }` replaces\n`Modexp(u64)`. A modulus of at most 32 bytes pays the 32-byte benchmark.\nA longer one is interpolated linearly in its length in 32-bit limbs\nbetween the two neighbouring benchmarks.\n- The benchmarks use a 1024-byte base, the longest the precompile\naccepts, so the weight does not depend on the base length.\n- The charge is computed from the input bytes only, so native and Wasm\nexecution charge the same.\n- `WEIGHT_PER_GAS` and `GAS_PER_SECOND` are removed. Nothing else used\nthem.\n- The `asset-hub-westend` weights file gets the ten new `WeightInfo`\nmethods.\n\n## Verification\n\nA local probe on the kitchensink Wasm runtime compared the charge with\nthe measured time for 324 input shapes, including modulus lengths\nbetween and below the benchmarked ones, moduli whose top limb has\nleading zeros, exponents up to 1024 bytes, and base lengths from 1 to\n1024 bytes. For every shape the charge was at least 0.999 times the\nfastest measured time, and at most 3.2 times it for a non-zero exponent.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: xermicus <cyrill@parity.io>",
+          "timestamp": "2026-12-14T23:13:43Z",
+          "tree_id": "e1adbe78d7762172f485bb5a45a2537cabb7af2d",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/b5c08347a2f4e633791b592a747bda859f6e6c01"
+        },
+        "date": 1797295733280,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007810834586666665,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14635037746666674,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.009725698739999986,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.024650662973333334,
             "unit": "seconds"
           }
         ]
