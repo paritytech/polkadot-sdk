@@ -1,0 +1,52 @@
+title: '[pallet-revive] Compute modexp with aurora-engine-modexp'
+doc:
+- audience: Runtime Dev
+  description: |-
+    The modexp precompile (address `0x05`) computes its result with `aurora-engine-modexp` for
+    every modulus. The output bytes are the same as before for every input. `pallet-revive` no
+    longer depends directly on `num-bigint` and `num-integer` outside its tests.
+
+    The modexp benchmarks change with the implementation. `pallet_revive::WeightInfo` loses
+    `modexp_odd_{32,128,256,512,1024}` and `modexp_even_{32,128,256,512,1024}`, which took one
+    component each, and gains these required methods:
+
+    - `modexp_{32,128,256,512,1024}(e)`, where `e` is the number of exponent bits beyond the
+      first.
+    - `modexp_even_{32,128,256,512,1024}()`, without a component.
+
+    Runtimes with their own `pallet_revive` weights file do not compile until they implement the
+    new methods: re-run the `pallet_revive` benchmarks for your runtime, or at least the ten
+    `modexp_*` benchmarks, and regenerate the weights file. Do not implement the methods by hand
+    as zero weight.
+
+    `RuntimeCosts::Modexp { exp_bits, mod_len, mod_is_even }` keeps its fields. Its weight is
+    computed from the bit length of the exponent value, the declared modulus length and the
+    parity of the modulus value:
+
+    - The weight is the `modexp_*` benchmark at `exp_bits - 1`. A zero exponent is charged as
+      one bit.
+    - An even modulus adds the amount by which `modexp_even_*` exceeds `modexp_*` at a one-bit
+      exponent, if any.
+    - The modulus length is counted in 64-bit words, rounded up. A modulus of at most 32 bytes
+      is charged at the 32-byte length: `modexp_32` for an odd or empty modulus, plus the
+      `modexp_even_32` difference for an even one. A longer modulus is interpolated linearly in
+      words between the two neighbouring benchmarked lengths.
+    - A modulus above 1024 bytes pays the 1024-byte benchmarks multiplied by `f * f`, where `f`
+      is its length in words divided by 128, rounded up. The precompile itself rejects such
+      lengths.
+    - The benchmarks use a 1024-byte base, the longest the precompile accepts, so the weight
+      covers every base length.
+
+    The charge depends only on the input bytes, so it is the same on every build target.
+- audience: Runtime User
+  description: |-
+    The gas used by calls to the modexp precompile (address `0x05`) changes. It follows the
+    weight measured for the modulus length, the exponent bit length and the parity of the
+    modulus; the base length does not change it. The returned bytes do not change. Contracts that
+    forward a fixed gas amount to `0x05` should re-estimate that amount. Transactions whose gas
+    limit comes from `eth_estimateGas` need no change.
+crates:
+- name: pallet-revive
+  bump: major
+- name: asset-hub-westend-runtime
+  bump: patch
