@@ -228,6 +228,7 @@ impl pallet_registrar_relay::Config for Runtime {
 	type CodeUpgradeValidPeriod = frame_support::traits::ConstU32<CODE_UPGRADE_VALID_PERIOD>;
 	type UnsignedPriority = RegistrarUnsignedPriority;
 	type RelayCallOrigin = polkadot_runtime_parachains::EnsureParachain<RuntimeOrigin>;
+	type MaxFailedReports = frame_support::traits::ConstU32<4>;
 	type WeightInfo = ();
 }
 
@@ -345,6 +346,7 @@ impl pallet_xcm::Config for Runtime {
 	type CurrencyMatcher = IsConcrete<TokenLocation>;
 	type TrustedLockers = ();
 	type SovereignAccountOf = LocationConverter;
+	type TrapAccountLocation = pallet_xcm::AccountId32TrapLocation;
 	type MaxLockers = frame_support::traits::ConstU32<8>;
 	type MaxRemoteLockConsumers = frame_support::traits::ConstU32<0>;
 	type RemoteLockConsumerIdentifier = ();
