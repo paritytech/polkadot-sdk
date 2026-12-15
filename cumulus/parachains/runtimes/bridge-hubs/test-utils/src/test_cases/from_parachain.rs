@@ -22,7 +22,6 @@ use crate::{
 	test_data,
 	test_data::XcmAsPlainPayload,
 };
-use frame_support::dispatch::CachedCall;
 
 use alloc::{boxed::Box, vec};
 use bp_header_chain::ChainWithGrandpa;
@@ -510,10 +509,7 @@ pub fn complex_relay_extrinsic_works<RuntimeHelper>(
 							messages_count: 1,
 							dispatch_weight: Weight::from_parts(1000000000, 0),
 						}.into(),
-					]
-						.into_iter()
-						.map(CachedCall::new)
-						.collect(),
+					],
 					}
 					.into(),
 					Box::new(

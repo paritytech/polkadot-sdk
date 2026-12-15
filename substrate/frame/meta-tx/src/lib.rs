@@ -68,7 +68,7 @@ pub use extension::MetaTxMarker;
 
 use alloc::boxed::Box;
 use frame_support::{
-	dispatch::{DispatchInfo, GetDispatchInfo, CachedCall, PostDispatchInfo},
+	dispatch::{CachedCall, DispatchInfo, GetDispatchInfo, PostDispatchInfo},
 	pallet_prelude::*,
 };
 use frame_system::{pallet_prelude::*, RawOrigin as SystemOrigin};
@@ -95,7 +95,7 @@ pub struct MetaTx<Call, Extension> {
 impl<Call, Extension> MetaTx<Call, Extension> {
 	/// Create a new meta transaction.
 	pub fn new(call: Call, extension_version: ExtensionVersion, extension: Extension) -> Self {
-		Self { call: call.into(), extension_version, extension }
+		Self { call: CachedCall::new(call), extension_version, extension }
 	}
 }
 

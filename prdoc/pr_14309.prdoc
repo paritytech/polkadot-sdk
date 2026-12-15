@@ -1,16 +1,18 @@
-title: Add `CachedCall`, a call that remembers its dispatch info and its encoding
+title: Add `CachedCall`, a call that caches its dispatch info and the bytes it was decoded from
 doc:
 - audience: Runtime Dev
   description: |-
     Adds `frame_support::dispatch::CachedCall<Call>`, also in the `polkadot-sdk-frame` prelude. It wraps a call and stores its dispatch info the first time `get_dispatch_info` is asked, so a call nested in other calls is weighed once, however many of its parents ask.
 
-    It also keeps the call's encoding, as produced by `Encode::encode`. The first time a `CachedCall` is weighed or encoded, it encodes its call into one buffer, and every `CachedCall` inside it keeps a reference to that buffer and the range of its own bytes in it, not a copy. Lengths and hashes of nested calls, like those of `multisig::as_multi`, `whitelist::dispatch_whitelisted_call_with_preimage` and `proxy::proxy_announced`, then cost no new encoding at each level, and a call is kept in memory once however deep its calls are nested.
+    A decoded `CachedCall` also keeps the bytes its call was decoded from, and encodes as exactly these bytes. The outermost `CachedCall` copies its bytes into one buffer while it is decoded, and every `CachedCall` decoded inside it keeps a reference to that buffer and the range of its own bytes, not a copy. Lengths and hashes of nested calls, like those of `multisig::as_multi`, `whitelist::dispatch_whitelisted_call_with_preimage` and `proxy::proxy_announced`, then cost no encoding at each level, and a call is kept in memory once however deep its calls are nested. A `CachedCall` built with `CachedCall::new` encodes its call.
 
-    It encodes, decodes and is described in the metadata exactly as the call it wraps, so transactions, storage and clients are not affected. Only the `typeName` string of these fields in the metadata changes, to the new spelling of the type.
+    For a call whose decoding accepts more than one encoding of the same value, such as a `BTreeSet` argument given with unsorted elements, the bytes that are kept, hashed and re-encoded are the ones it was decoded from, not those `Encode::encode` produces for the decoded value.
+
+    It decodes and is described in the metadata exactly as the call it wraps, so transactions, storage and clients are not affected. Only the `typeName` string of these fields in the metadata changes, to the new spelling of the type.
 
     The dispatchables that take a call as an argument now take it wrapped, for example `call: Box<CachedCall<<T as Config>::RuntimeCall>>` and `calls: Vec<CachedCall<<T as Config>::RuntimeCall>>`. This applies to `pallet-utility`, `pallet-multisig`, `pallet-proxy`, `pallet-recovery`, `pallet-whitelist`, `pallet-collective`, `pallet-alliance`, `pallet-sudo`, `pallet-scheduler`, `pallet-lottery`, `pallet-meta-tx` and `pallet-revive`.
 
-    Rust code that builds one of these calls has to wrap the inner call, with `.into()` or `CachedCall::new`:
+    Rust code that builds one of these calls has to wrap the inner call. `#[pallet::call]` implements `From<Call<T, I>> for CachedCall<<T as frame_system::Config>::RuntimeCall>`, and `construct_runtime!` implements `From<RuntimeCall> for CachedCall<RuntimeCall>` and `From<CachedCall<RuntimeCall>> for RuntimeCall`, so with a concrete runtime `.into()` works from a pallet call or a `RuntimeCall`:
 
     ```rust
     // Before
@@ -19,7 +21,7 @@ doc:
     RuntimeCall::Utility(pallet_utility::Call::batch { calls: vec![call.into()] })
     ```
 
-    Code that matches on one of these calls gets a `CachedCall<RuntimeCall>`. It derefs to the call, and `into_inner` takes the call out.
+    Code generic over a runtime, where neither impl applies, uses `CachedCall::new(call)`. Code that matches on one of these calls gets a `CachedCall<RuntimeCall>`. It derefs to the call, and `into_inner` takes the call out.
 
     `#[pallet::call]` emits a deprecation warning for an argument that holds a `RuntimeCall` that is not wrapped. Wrap the argument as above to remove it.
 crates:

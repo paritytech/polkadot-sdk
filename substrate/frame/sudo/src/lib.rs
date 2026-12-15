@@ -125,7 +125,7 @@ use alloc::boxed::Box;
 use sp_runtime::{traits::StaticLookup, DispatchResult};
 
 use frame_support::{
-	dispatch::{GetDispatchInfo, CachedCall},
+	dispatch::{CachedCall, GetDispatchInfo},
 	traits::UnfilteredDispatchable,
 };
 

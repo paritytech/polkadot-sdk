@@ -55,7 +55,7 @@ use sp_runtime::{
 
 use frame_support::{
 	dispatch::{
-		DispatchResult, DispatchResultWithPostInfo, GetDispatchInfo, CachedCall, Pays,
+		CachedCall, DispatchResult, DispatchResultWithPostInfo, GetDispatchInfo, Pays,
 		PostDispatchInfo,
 	},
 	ensure,

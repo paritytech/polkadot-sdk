@@ -81,6 +81,14 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 	let type_decl_bounded_gen = &def.type_decl_bounded_generics(span);
 	let type_use_gen = &def.type_use_generics(span);
 	let call_ident = syn::Ident::new("Call", span);
+	let cached_call_where_clause = {
+		let mut where_clause = where_clause.clone().unwrap_or_else(|| syn::parse_quote!(where));
+		where_clause.predicates.push(syn::parse_quote!(
+			<T as #frame_system::Config>::RuntimeCall:
+				::core::convert::From<#call_ident<#type_use_gen>>
+		));
+		where_clause
+	};
 	let pallet_ident = &def.pallet_struct.pallet;
 
 	let fn_name = methods.iter().map(|method| &method.name).collect::<Vec<_>>();
@@ -567,6 +575,15 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 			#where_clause
 		{
 			type RuntimeCall = #call_ident<#type_use_gen>;
+		}
+
+		impl<#type_impl_gen> ::core::convert::From<#call_ident<#type_use_gen>>
+			for #frame_support::dispatch::CachedCall<<T as #frame_system::Config>::RuntimeCall>
+			#cached_call_where_clause
+		{
+			fn from(call: #call_ident<#type_use_gen>) -> Self {
+				Self::new(call.into())
+			}
 		}
 
 		impl<#type_impl_gen> #pallet_ident<#type_use_gen> #where_clause {

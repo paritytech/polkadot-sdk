@@ -25,15 +25,3 @@ error: associated function `error_metadata` is never used
    |
    = note: `-D dead-code` implied by `-D warnings`
    = help: to override `-D warnings` add `#[allow(dead_code)]`
-
-error: associated functions `new_call_variant_foo` and `new_call_variant_bar` are never used
-  --> tests/pallet_ui/call_unwrapped_argument_warning.rs:33:10
-   |
-29 |     #[pallet::call]
-   |               ---- associated functions in this implementation
-...
-33 |         pub fn foo(
-   |                ^^^
-...
-42 |         pub fn bar(
-   |                ^^^

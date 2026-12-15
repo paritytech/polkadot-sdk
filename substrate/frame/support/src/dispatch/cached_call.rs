@@ -15,39 +15,19 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! A call that remembers its dispatch info and its encoding.
+//! A call that caches its dispatch info and the bytes it was decoded from.
 //!
-//! # Weight
+//! Calls that hold other calls, like `utility::batch` or `multisig::as_multi`, weigh, hash and
+//! measure the calls inside them. Without a cache, every level of nesting weighs and encodes
+//! everything below it again.
 //!
-//! The weight of a call that holds other calls is the sum over everything nested in it.
-//! [`CachedCall`] computes the dispatch info of its call once and returns the stored value
-//! afterwards.
+//! [`CachedCall`] computes the dispatch info of its call once. When decoded, it keeps the bytes
+//! its call was decoded from, and encoding it writes exactly these bytes. The outermost
+//! [`CachedCall`] copies its bytes into a buffer while decoding; every [`CachedCall`] decoded
+//! inside it only stores the range of its own bytes in that buffer. A call is kept in memory once,
+//! however deep it is nested.
 //!
-//! # Encoding
-//!
-//! Some calls need the encoding of the call they hold, e.g. `multisig::as_multi` hashes it and
-//! weighs it by its length. Encoding a call takes time proportional to its size, and every level
-//! of nesting would encode everything below it again.
-//!
-//! The first time a [`CachedCall`] is weighed or encoded, it encodes its call into a new buffer.
-//! Every [`CachedCall`] inside that call is reached by this encoding, and records where its own
-//! encoding starts and ends in the buffer. All of them then share the one buffer: each holds a
-//! reference to it and its range, not a copy of its bytes. A call of `n` bytes is kept in about
-//! `n` bytes, however deep its calls are nested.
-//!
-//! A call is weighed before the calls nested in it, since weighing it is what weighs them. So the
-//! outermost [`CachedCall`] builds the buffer, before any nested one is asked for its encoding.
-//! Calls held side by side, like the calls of a batch, each build their own buffer of their own
-//! bytes.
-//!
-//! The bytes are those of [`Encode::encode`], never those the call was decoded from. A
-//! [`CachedCall`] that is decoded, built with [`CachedCall::new`] or taken apart with
-//! [`CachedCall::into_inner`] has no encoding until it is asked for one. A clone shares the
-//! encoding of the original.
-//!
-//! An `Encode` implementation may encode a [`CachedCall`] into an output of its own, e.g. a
-//! temporary `Vec`, and write the result in another form. A [`CachedCall`] only records a range
-//! when it is encoded directly into the buffer, so it never gets a range that holds other bytes.
+//! A [`CachedCall`] built with [`CachedCall::new`] has no bytes and encodes its call.
 
 use super::{DispatchInfo, DispatchResultWithPostInfo, GetDispatchInfo};
 use crate::traits::UnfilteredDispatchable;
@@ -55,37 +35,36 @@ use alloc::{boxed::Box, rc::Rc, sync::Arc, vec::Vec};
 use codec::{
 	Decode, DecodeWithMemTracking, Encode, EncodeLike, Error, Input, MaxEncodedLen, Output,
 };
-use core::{cell::Cell, fmt, ops::Deref};
+use core::{any::type_name, cell::Cell, fmt, ops::Deref};
 use once_cell::race::OnceBox;
 use scale_info::TypeInfo;
 use sp_runtime::{traits::Dispatchable, DispatchResultWithInfo};
 use sp_weights::Weight;
 
-/// A call that is weighed and encoded at most once.
+/// A call that is weighed at most once and is encoded as the bytes it was decoded from.
 ///
 /// A dispatchable that takes a call as an argument should take it as `CachedCall`, for example
 /// `Box<CachedCall<<T as Config>::RuntimeCall>>`. The weight of the dispatchable can then use the
 /// weight and the encoding of the inner call, and the dispatchable can ask for them again when
-/// dispatching it, without the cost growing with how deep calls are nested. See the
-/// [module documentation](self) for how the encoding is shared.
+/// dispatching it, without the cost growing with how deep calls are nested.
 ///
-/// `CachedCall<Call>` encodes, decodes and is described in the metadata exactly as `Call`. The call
-/// is immutable while wrapped, so the stored values stay those of the call. The dispatch info
-/// reflects the state at the time it was first asked for.
-///
-/// The stored values are in `Sync` once-cells, since an extrinsic must be `Send + Sync`
-/// ([`sp_runtime::traits::Member`]) and it holds its call.
+/// `CachedCall<Call>` decodes and is described in the metadata exactly as `Call`. A decoded
+/// `CachedCall` encodes as the bytes it was decoded from. For a call whose decoding accepts more
+/// than one encoding of the same value, e.g. a `BTreeSet` given unsorted, these differ from what
+/// `Call::encode` returns. The call is immutable while wrapped. The dispatch info reflects the
+/// state at the time it was first asked for.
 pub struct CachedCall<Call> {
 	call: Call,
 	/// The dispatch info of the call, once it has been asked for.
 	info: OnceBox<DispatchInfo>,
-	encoding: OnceBox<Encoding>,
+	/// Where the bytes the call was decoded from are, if it was decoded.
+	encoding: Option<Encoding>,
 }
 
 impl<Call> CachedCall<Call> {
-	/// Wrap `call`. Nothing is computed until it is asked for.
+	/// Wrap `call`. It is weighed when first asked for, and encoded whenever it is encoded.
 	pub fn new(call: Call) -> Self {
-		Self { call, info: OnceBox::new(), encoding: OnceBox::new() }
+		Self { call, info: OnceBox::new(), encoding: None }
 	}
 
 	/// The wrapped call.
@@ -93,51 +72,9 @@ impl<Call> CachedCall<Call> {
 		self.call
 	}
 
-	/// The stored encoding, if the buffer it is in is complete.
-	fn stored_encoding(&self) -> Option<&[u8]> {
-		self.encoding.get().and_then(Encoding::bytes)
-	}
-}
-
-impl<Call: Encode> CachedCall<Call> {
-	/// The encoding of the call, encoding it into a new buffer if it has none.
-	///
-	/// `None` while another call is being encoded into a buffer, from which this call gets its
-	/// range if it is part of that call.
-	fn encoding(&self) -> Option<&[u8]> {
-		if let Some(encoded) = self.stored_encoding() {
-			return Some(encoded);
-		}
-		if recording::with(|_| ()).is_some() {
-			return None;
-		}
-		self.record();
-		self.stored_encoding()
-	}
-
-	/// Encode the call into a new buffer, recording the range of every `CachedCall` inside it.
-	fn record(&self) {
-		let position = Rc::new(Cell::new(0));
-		let buffer = Arc::new(OnceBox::new());
-		let mut output = RecordingOutput {
-			bytes: Vec::with_capacity(self.call.size_hint()),
-			position: position.clone(),
-		};
-		let mut recording = Recording {
-			output: (&output as *const RecordingOutput).cast(),
-			position,
-			buffer: buffer.clone(),
-		};
-		recording::using(&mut recording, || self.call.encode_to(&mut output));
-		let end = output.bytes.len();
-		let _ = buffer.set(Box::new(output.bytes));
-		let _ = self.encoding.set(Box::new(Encoding { buffer, start: 0, end }));
-	}
-}
-
-impl<Call> From<Call> for CachedCall<Call> {
-	fn from(call: Call) -> Self {
-		Self::new(call)
+	/// The bytes the call was decoded from, if it was decoded.
+	fn cached_call_encoding(&self) -> Option<&[u8]> {
+		self.encoding.as_ref().and_then(Encoding::bytes)
 	}
 }
 
@@ -157,21 +94,12 @@ impl<Call> AsRef<Call> for CachedCall<Call> {
 
 impl<Call: Clone> Clone for CachedCall<Call> {
 	fn clone(&self) -> Self {
-		Self {
-			call: self.call.clone(),
-			info: clone_once_box(&self.info),
-			encoding: clone_once_box(&self.encoding),
+		let info = OnceBox::new();
+		if let Some(value) = self.info.get() {
+			let _ = info.set(Box::new(*value));
 		}
+		Self { call: self.call.clone(), info, encoding: self.encoding.clone() }
 	}
-}
-
-/// A new cell holding a clone of the value in `cell`, if it holds one.
-fn clone_once_box<T: Clone>(cell: &OnceBox<T>) -> OnceBox<T> {
-	let cloned = OnceBox::new();
-	if let Some(value) = cell.get() {
-		let _ = cloned.set(Box::new(value.clone()));
-	}
-	cloned
 }
 
 impl<Call: PartialEq> PartialEq for CachedCall<Call> {
@@ -188,14 +116,11 @@ impl<Call: fmt::Debug> fmt::Debug for CachedCall<Call> {
 	}
 }
 
-impl<Call: GetDispatchInfo + Encode> GetDispatchInfo for CachedCall<Call> {
+impl<Call: GetDispatchInfo> GetDispatchInfo for CachedCall<Call> {
 	fn get_dispatch_info(&self) -> DispatchInfo {
 		if let Some(info) = self.info.get() {
 			return *info;
 		}
-		// Encoded before the nested calls are weighed, so that they find their range in this
-		// call's buffer when their weight asks for their encoding.
-		let _ = self.encoding();
 		let info = self.call.get_dispatch_info();
 		// An info with an extension weight is not stored: a call has none, only an extrinsic does.
 		if info.extension_weight == Weight::zero() {
@@ -226,57 +151,35 @@ impl<Call: UnfilteredDispatchable> UnfilteredDispatchable for CachedCall<Call> {
 
 impl<Call: Encode> Encode for CachedCall<Call> {
 	fn size_hint(&self) -> usize {
-		match self.encoding.get() {
+		match &self.encoding {
 			Some(encoding) => encoding.len(),
 			None => self.call.size_hint(),
 		}
 	}
 
 	fn encode_to<T: Output + ?Sized>(&self, dest: &mut T) {
-		if let Some(encoded) = self.stored_encoding() {
-			return dest.write(encoded);
-		}
-		let dest_address = (dest as *const T).cast::<()>();
-		let recorded = recording::with(|recording| {
-			(recording.output == dest_address)
-				.then(|| (recording.position.clone(), recording.buffer.clone()))
-		});
-		match recorded {
-			// Encoded into the buffer being recorded: remember where.
-			Some(Some((position, buffer))) => {
-				let start = position.get();
-				self.call.encode_to(dest);
-				let end = position.get();
-				let _ = self.encoding.set(Box::new(Encoding { buffer, start, end }));
-			},
-			// Encoded into another output while a buffer is recorded.
-			Some(None) => self.call.encode_to(dest),
-			None => match self.encoding() {
-				Some(encoded) => dest.write(encoded),
-				None => self.call.encode_to(dest),
-			},
+		match self.cached_call_encoding() {
+			Some(encoded) => dest.write(encoded),
+			None => self.call.encode_to(dest),
 		}
 	}
 
 	fn encode(&self) -> Vec<u8> {
-		match self.encoding() {
+		match self.cached_call_encoding() {
 			Some(encoded) => encoded.to_vec(),
 			None => self.call.encode(),
 		}
 	}
 
 	fn using_encoded<R, F: FnOnce(&[u8]) -> R>(&self, f: F) -> R {
-		match self.encoding() {
+		match self.cached_call_encoding() {
 			Some(encoded) => f(encoded),
 			None => self.call.using_encoded(f),
 		}
 	}
 
 	fn encoded_size(&self) -> usize {
-		if let Some(encoding) = self.encoding.get() {
-			return encoding.len();
-		}
-		match self.encoding() {
+		match self.cached_call_encoding() {
 			Some(encoded) => encoded.len(),
 			None => self.call.encoded_size(),
 		}
@@ -288,7 +191,35 @@ impl<Call: Encode> EncodeLike<Call> for CachedCall<Call> {}
 
 impl<Call: Decode> Decode for CachedCall<Call> {
 	fn decode<I: Input>(input: &mut I) -> Result<Self, Error> {
-		Call::decode(input).map(Self::new)
+		let address = (input as *const I).cast::<()>();
+		let shared = recording::with(|recording| {
+			(recording.input == address && recording.input_type == type_name::<I>())
+				.then(|| (recording.position.clone(), recording.buffer.clone()))
+		})
+		.flatten();
+
+		// Decoded from the input of an outer call: its bytes are part of the outer call's.
+		if let Some((position, buffer)) = shared {
+			let start = position.get();
+			let call = Call::decode(input)?;
+			let end = position.get();
+			return Ok(Self::decoded(call, Encoding { buffer, start, end }));
+		}
+
+		let position = Rc::new(Cell::new(0));
+		let buffer = Arc::new(OnceBox::new());
+		let mut recording_input =
+			RecordingInput { inner: input, bytes: Vec::new(), position: position.clone() };
+		let mut recording = Recording {
+			input: (&recording_input as *const RecordingInput).cast(),
+			input_type: type_name::<RecordingInput>(),
+			position,
+			buffer: buffer.clone(),
+		};
+		let call = recording::using(&mut recording, || Call::decode(&mut recording_input))?;
+		let end = recording_input.bytes.len();
+		let _ = buffer.set(Box::new(recording_input.bytes));
+		Ok(Self::decoded(call, Encoding { buffer, start: 0, end }))
 	}
 
 	fn skip<I: Input>(input: &mut I) -> Result<(), Error> {
@@ -297,6 +228,12 @@ impl<Call: Decode> Decode for CachedCall<Call> {
 
 	fn encoded_fixed_size() -> Option<usize> {
 		Call::encoded_fixed_size()
+	}
+}
+
+impl<Call> CachedCall<Call> {
+	fn decoded(call: Call, encoding: Encoding) -> Self {
+		Self { call, info: OnceBox::new(), encoding: Some(encoding) }
 	}
 }
 
@@ -316,10 +253,10 @@ impl<Call: TypeInfo + 'static> TypeInfo for CachedCall<Call> {
 	}
 }
 
-/// The range of a call's encoding in a buffer shared with the calls around it.
+/// The range of a call's bytes in a buffer shared with the calls around it.
 #[derive(Clone)]
 struct Encoding {
-	/// Set once the outermost call has been encoded into it.
+	/// Set once the outermost call has been decoded from it.
 	buffer: Arc<OnceBox<Vec<u8>>>,
 	start: usize,
 	end: usize,
@@ -335,32 +272,58 @@ impl Encoding {
 	}
 }
 
-/// The buffer being encoded into by [`CachedCall::record`].
+/// The input a [`CachedCall`] is being decoded from, while it copies the bytes it reads.
 struct Recording {
-	/// The address of the [`RecordingOutput`], to tell it from other outputs.
-	output: *const (),
-	/// The number of bytes written to the [`RecordingOutput`] so far.
+	/// The address of the [`RecordingInput`], to tell it from other inputs.
+	input: *const (),
+	/// The type of the [`RecordingInput`], to tell it from another input at the same address.
+	input_type: &'static str,
+	/// The number of bytes read from the [`RecordingInput`] so far.
 	position: Rc<Cell<usize>>,
 	buffer: Arc<OnceBox<Vec<u8>>>,
 }
 
 environmental::environmental!(recording: Recording);
 
-/// Collects the encoding of a call and counts the bytes written to it.
-struct RecordingOutput {
+/// Reads from `inner` and keeps a copy of every byte read.
+///
+/// The input is a trait object, so that a call decoded from a `RecordingInput` does not
+/// instantiate the decoding for a `RecordingInput` of a `RecordingInput`, and so on.
+struct RecordingInput<'a> {
+	inner: &'a mut dyn Input,
 	bytes: Vec<u8>,
 	position: Rc<Cell<usize>>,
 }
 
-impl Output for RecordingOutput {
-	fn write(&mut self, bytes: &[u8]) {
-		self.bytes.extend_from_slice(bytes);
-		self.position.set(self.bytes.len());
+impl Input for RecordingInput<'_> {
+	fn remaining_len(&mut self) -> Result<Option<usize>, Error> {
+		self.inner.remaining_len()
 	}
 
-	fn push_byte(&mut self, byte: u8) {
+	fn read(&mut self, into: &mut [u8]) -> Result<(), Error> {
+		self.inner.read(into)?;
+		self.bytes.extend_from_slice(into);
+		self.position.set(self.bytes.len());
+		Ok(())
+	}
+
+	fn read_byte(&mut self) -> Result<u8, Error> {
+		let byte = self.inner.read_byte()?;
 		self.bytes.push(byte);
 		self.position.set(self.bytes.len());
+		Ok(byte)
+	}
+
+	fn descend_ref(&mut self) -> Result<(), Error> {
+		self.inner.descend_ref()
+	}
+
+	fn ascend_ref(&mut self) {
+		self.inner.ascend_ref()
+	}
+
+	fn on_before_alloc_mem(&mut self, size: usize) -> Result<(), Error> {
+		self.inner.on_before_alloc_mem(size)
 	}
 }
 
@@ -368,8 +331,8 @@ impl Output for RecordingOutput {
 mod tests {
 	use super::*;
 	use crate::dispatch::{DispatchClass, Pays};
-	use alloc::boxed::Box;
-	use codec::DecodeLimit;
+	use alloc::{boxed::Box, collections::BTreeSet};
+	use codec::{DecodeLimit, DecodeWithMemLimit};
 
 	std::thread_local! {
 		/// How often a [`Leaf`] was weighed on this thread.
@@ -378,12 +341,8 @@ mod tests {
 		static ENCODED: Cell<usize> = const { Cell::new(0) };
 	}
 
-	fn weighed() -> usize {
-		WEIGHED.with(|weighed| weighed.get())
-	}
-
-	fn encoded() -> usize {
-		ENCODED.with(|encoded| encoded.get())
+	fn counters() -> (usize, usize) {
+		(WEIGHED.with(Cell::get), ENCODED.with(Cell::get))
 	}
 
 	fn reset_counters() {
@@ -426,8 +385,10 @@ mod tests {
 		Wrapper(Box<CachedCall<Nested>>),
 		/// Like `batch`.
 		Batch(Vec<CachedCall<Nested>>),
-		/// Encodes its inner call into a `Vec` and writes that, length prefixed.
+		/// Decodes its inner call from a `Vec` of its own.
 		Opaque(Box<OpaqueCall>),
+		/// Decodes elements in any order, and encodes them sorted.
+		Set(BTreeSet<u8>),
 	}
 
 	impl GetDispatchInfo for Nested {
@@ -450,30 +411,39 @@ mod tests {
 					info
 				},
 				Self::Opaque(inner) => inner.0.get_dispatch_info(),
+				Self::Set(_) => DispatchInfo::default(),
 			}
 		}
 	}
 
-	#[derive(Clone, PartialEq, Eq, Debug, Decode, DecodeWithMemTracking, TypeInfo)]
+	#[derive(Clone, PartialEq, Eq, Debug, TypeInfo)]
 	struct OpaqueCall(CachedCall<Nested>);
 
 	impl Encode for OpaqueCall {
 		fn encode_to<T: Output + ?Sized>(&self, dest: &mut T) {
-			let mut inner = Vec::new();
-			self.0.encode_to(&mut inner);
-			// Not the encoding of the inner call, so that a range in the outer buffer would be
-			// wrong.
-			inner.reverse();
-			inner.encode_to(dest);
+			self.0.encode().encode_to(dest);
 		}
 	}
+
+	impl Decode for OpaqueCall {
+		fn decode<I: Input>(input: &mut I) -> Result<Self, Error> {
+			let bytes = Vec::<u8>::decode(input)?;
+			CachedCall::decode(&mut &bytes[..]).map(Self)
+		}
+	}
+
+	impl DecodeWithMemTracking for OpaqueCall {}
 
 	fn nested(depth: usize) -> Nested {
 		let mut call = Nested::Leaf(Leaf(7));
 		for _ in 0..depth {
-			call = Nested::Wrapper(Box::new(call.into()));
+			call = Nested::Wrapper(Box::new(CachedCall::new(call)));
 		}
 		call
+	}
+
+	fn decode(call: &Nested) -> CachedCall<Nested> {
+		CachedCall::decode(&mut &call.encode()[..]).expect("encoded by `Nested`; qed")
 	}
 
 	/// Every `CachedCall` in `call`, outermost first.
@@ -482,7 +452,7 @@ mod tests {
 		let mut pending: Vec<&Nested> = alloc::vec![call];
 		while let Some(call) = pending.pop() {
 			match call {
-				Nested::Leaf(_) => {},
+				Nested::Leaf(_) | Nested::Set(_) => {},
 				Nested::Wrapper(inner) => {
 					found.push(&**inner);
 					pending.push(&inner.call);
@@ -502,16 +472,8 @@ mod tests {
 		found
 	}
 
-	fn assert_stored_encodings_are_canonical(call: &Nested) {
-		for wrapper in wrappers(call) {
-			if let Some(stored) = wrapper.stored_encoding() {
-				assert_eq!(stored, &wrapper.call.encode()[..]);
-			}
-		}
-	}
-
-	fn buffer(wrapper: &CachedCall<Nested>) -> &Arc<OnceBox<Vec<u8>>> {
-		&wrapper.encoding.get().expect("encoded; qed").buffer
+	fn buffer(call: &CachedCall<Nested>) -> &Arc<OnceBox<Vec<u8>>> {
+		&call.encoding.as_ref().expect("decoded; qed").buffer
 	}
 
 	#[test]
@@ -526,11 +488,10 @@ mod tests {
 		};
 		assert_eq!(call.get_dispatch_info(), expected);
 		assert_eq!(call.get_dispatch_info(), expected);
-		assert_eq!(weighed(), 1);
+		assert_eq!(counters().0, 1);
 	}
 
 	/// A call with an extension weight, which only an extrinsic has.
-	#[derive(Encode)]
 	struct WithExtensionWeight;
 
 	impl GetDispatchInfo for WithExtensionWeight {
@@ -549,143 +510,144 @@ mod tests {
 		assert_eq!(call.get_dispatch_info(), expected);
 		assert!(call.info.get().is_none());
 		assert_eq!(call.get_dispatch_info(), expected);
-		assert_eq!(weighed(), 2);
+		assert_eq!(counters().0, 2);
 	}
 
 	#[test]
-	fn nested_calls_are_weighed_and_encoded_once_at_any_depth() {
+	fn decoded_calls_are_weighed_once_and_never_encoded_at_any_depth() {
 		for depth in [1, 50] {
+			let call = decode(&nested(depth));
 			reset_counters();
-			let call = CachedCall::new(nested(depth));
 			let info = call.get_dispatch_info();
+			assert_eq!(counters(), (1, 0), "depth {depth}");
 			// Each level asks its inner call again, as a call does when it dispatches it.
 			for wrapper in wrappers(&call) {
-				assert_eq!(wrapper.get_dispatch_info(), wrapper.call.get_dispatch_info());
+				let _ = wrapper.get_dispatch_info();
 				let _ = wrapper.encoded_size();
+				let _ = wrapper.encode();
 				wrapper.using_encoded(|_| ());
 			}
 			assert_eq!(call.get_dispatch_info(), info);
-			// The calls above were computed again for the comparison, the stored ones only once.
-			reset_counters();
-			let _ = call.get_dispatch_info();
 			let _ = call.encode();
-			for wrapper in wrappers(&call) {
-				let _ = wrapper.get_dispatch_info();
-				let _ = wrapper.encode();
-			}
-			assert_eq!((weighed(), encoded()), (0, 0), "depth {depth}");
+			assert_eq!(counters(), (1, 0), "depth {depth}");
 		}
 	}
 
 	#[test]
-	fn nested_calls_share_one_buffer() {
-		reset_counters();
-		let call = CachedCall::new(nested(50));
-		let _ = call.get_dispatch_info();
-		// The leaf is encoded once for the whole call, and weighed once.
-		assert_eq!((weighed(), encoded()), (1, 1));
-
+	fn nested_calls_share_the_buffer_of_the_outermost() {
+		let original = nested(50);
+		let call = decode(&original);
 		let shared = buffer(&call);
-		assert_eq!(shared.get().map(Vec::len), Some(call.call.encoded_size()));
+		assert_eq!(shared.get(), Some(&original.encode()));
 		for wrapper in wrappers(&call) {
 			assert!(Arc::ptr_eq(buffer(wrapper), shared));
+			assert_eq!(wrapper.cached_call_encoding(), Some(&wrapper.call.encode()[..]));
 		}
-		assert_eq!(call.stored_encoding(), Some(&call.call.encode()[..]));
-		assert_stored_encodings_are_canonical(&call);
 	}
 
 	#[test]
 	fn calls_side_by_side_get_their_own_buffers() {
-		let call = Nested::Batch(alloc::vec![nested(2).into(), nested(3).into()]);
-		let _ = call.get_dispatch_info();
+		let original =
+			Nested::Batch(alloc::vec![CachedCall::new(nested(2)), CachedCall::new(nested(3))]);
+		let call = Nested::decode(&mut &original.encode()[..]).unwrap();
 		let Nested::Batch(calls) = &call else { unreachable!() };
 		assert!(!Arc::ptr_eq(buffer(&calls[0]), buffer(&calls[1])));
 		for inner in calls {
-			assert_eq!(buffer(inner).get().map(Vec::len), Some(inner.call.encoded_size()));
+			assert_eq!(buffer(inner).get(), Some(&inner.call.encode()));
 		}
-		assert_stored_encodings_are_canonical(&call);
 
 		// A batch in a wrapper shares the buffer of the wrapper.
-		let call = CachedCall::new(Nested::Batch(alloc::vec![nested(2).into(), nested(3).into()]));
-		let _ = call.get_dispatch_info();
+		let call = decode(&original);
 		for wrapper in wrappers(&call) {
 			assert!(Arc::ptr_eq(buffer(wrapper), buffer(&call)));
 		}
-		assert_stored_encodings_are_canonical(&call);
 	}
 
 	#[test]
-	fn a_call_encoded_before_the_one_around_it_keeps_correct_bytes() {
-		let call = CachedCall::new(nested(3));
-		let inner = wrappers(&call)[1];
-		let _ = inner.encode();
-		let _ = call.get_dispatch_info();
-		assert!(!Arc::ptr_eq(buffer(inner), buffer(&call)));
-		assert_eq!(call.encode(), call.call.encode());
-		assert_stored_encodings_are_canonical(&call);
-	}
-
-	#[test]
-	fn a_call_encoded_into_another_output_records_no_range() {
-		let opaque = Nested::Opaque(Box::new(OpaqueCall(nested(2).into())));
-		let call = CachedCall::new(Nested::Wrapper(Box::new(opaque.into())));
-		let _ = call.get_dispatch_info();
-		assert_eq!(call.encode(), call.call.encode());
+	fn a_call_decoded_from_another_input_gets_its_own_buffer() {
+		let original = Nested::Wrapper(Box::new(CachedCall::new(Nested::Opaque(Box::new(
+			OpaqueCall(CachedCall::new(nested(2))),
+		)))));
+		let call = decode(&original);
+		assert_eq!(call.encode(), original.encode());
 
 		let all = wrappers(&call);
 		// The wrapper around `Opaque` shares the outer buffer.
 		assert!(Arc::ptr_eq(buffer(all[0]), buffer(&call)));
-		// The call inside `Opaque` was encoded into a `Vec` of its own.
+		// The call inside `Opaque` was decoded from a `Vec` of its own.
 		let Nested::Opaque(opaque) = &all[0].call else { unreachable!() };
-		if let Some(encoding) = opaque.0.encoding.get() {
-			assert!(!Arc::ptr_eq(&encoding.buffer, buffer(&call)));
+		assert!(!Arc::ptr_eq(buffer(&opaque.0), buffer(&call)));
+		assert_eq!(opaque.0.encode(), nested(2).encode());
+		for wrapper in all {
+			assert_eq!(wrapper.cached_call_encoding(), Some(&wrapper.call.encode()[..]));
 		}
-		assert_stored_encodings_are_canonical(&call);
 	}
 
 	#[test]
-	fn values_built_decoded_or_unwrapped_have_no_encoding() {
-		let built = CachedCall::new(nested(2));
-		assert!(built.encoding.get().is_none());
-
-		let decoded = CachedCall::<Nested>::decode(&mut &nested(2).encode()[..]).unwrap();
-		assert!(decoded.encoding.get().is_none());
-
-		let _ = built.get_dispatch_info();
-		assert!(built.encoding.get().is_some());
-		let rewrapped = CachedCall::new(built.into_inner());
-		assert!(rewrapped.encoding.get().is_none());
-		// The nested calls keep their range in the buffer they were encoded into.
-		assert_stored_encodings_are_canonical(&rewrapped);
-		assert_eq!(rewrapped.encode(), rewrapped.call.encode());
+	fn decoded_bytes_are_kept_as_they_are() {
+		// `Wrapper(Set([2, 1]))`: the elements are not sorted.
+		let unsorted = [1, 4, 0x08, 2, 1];
+		let call = CachedCall::<Nested>::decode(&mut &unsorted[..]).unwrap();
+		assert_eq!(call.encode(), unsorted);
+		let Nested::Wrapper(inner) = &call.call else { unreachable!() };
+		assert_eq!(inner.encode(), unsorted[1..]);
+		// Encoding the decoded value instead sorts them.
+		assert_eq!(inner.call.encode(), [4, 0x08, 1, 2]);
 	}
 
 	#[test]
-	fn clone_shares_the_encoding_and_equality_ignores_stored_values() {
-		let weighed = CachedCall::new(nested(2));
-		let untouched = weighed.clone();
-		let info = weighed.get_dispatch_info();
-		assert_eq!(weighed, untouched);
+	fn a_built_call_encodes_its_call() {
+		let call = CachedCall::new(nested(2));
+		assert!(call.encoding.is_none());
+		let expected = nested(2).encode();
+		reset_counters();
+		assert_eq!(call.encode(), expected);
+		assert_eq!(call.encode(), expected);
+		// Its leaf is encoded every time.
+		assert_eq!(counters().1, 2);
 
-		let cloned = weighed.clone();
-		assert_eq!(cloned.info.get(), Some(&info));
-		assert!(Arc::ptr_eq(buffer(&cloned), buffer(&weighed)));
+		let decoded = decode(&nested(2));
+		let rebuilt = CachedCall::new(decoded.into_inner());
+		assert!(rebuilt.encoding.is_none());
+		assert_eq!(rebuilt.encode(), nested(2).encode());
+	}
+
+	#[test]
+	fn a_failed_decode_records_nothing() {
+		let mut encoded = nested(3).encode();
+		encoded.truncate(encoded.len() - 1);
+		assert!(CachedCall::<Nested>::decode(&mut &encoded[..]).is_err());
+		assert!(recording::with(|_| ()).is_none());
+	}
+
+	#[test]
+	fn clone_shares_the_bytes_and_equality_ignores_cached_values() {
+		let decoded = decode(&nested(2));
+		let untouched = decoded.clone();
+		let info = decoded.get_dispatch_info();
+		assert_eq!(decoded, untouched);
 		assert_eq!(untouched.info.get(), None);
-		assert!(untouched.encoding.get().is_none());
-		assert_eq!(alloc::format!("{weighed:?}"), alloc::format!("{:?}", nested(2)));
+
+		let cloned = decoded.clone();
+		assert_eq!(cloned.info.get(), Some(&info));
+		assert!(Arc::ptr_eq(buffer(&cloned), buffer(&decoded)));
+		assert_eq!(alloc::format!("{decoded:?}"), alloc::format!("{:?}", nested(2)));
 	}
 
 	#[test]
 	fn encodes_and_decodes_as_the_call() {
 		let call = nested(3);
-		let weighed = CachedCall::new(call.clone());
-		assert_eq!(weighed.size_hint(), call.size_hint());
-		assert_eq!(weighed.encode(), call.encode());
-		assert_eq!(weighed.size_hint(), call.encoded_size());
-		assert_eq!(weighed.encoded_size(), call.encoded_size());
-		let boxed = Box::new(weighed.clone());
+		let built = CachedCall::new(call.clone());
+		assert_eq!(built.size_hint(), call.size_hint());
+		assert_eq!(built.encode(), call.encode());
+		assert_eq!(built.encoded_size(), call.encoded_size());
+
+		let decoded = decode(&call);
+		assert_eq!(decoded, built);
+		assert_eq!(decoded.size_hint(), call.encoded_size());
+		assert_eq!(decoded.encoded_size(), call.encoded_size());
+		let boxed = Box::new(decoded);
 		assert_eq!(boxed.encoded_size(), call.encoded_size());
-		assert_eq!(CachedCall::<Nested>::decode(&mut &call.encode()[..]), Ok(weighed));
 		assert_eq!(CachedCall::<Leaf>::encoded_fixed_size(), Leaf::encoded_fixed_size());
 	}
 
@@ -697,6 +659,21 @@ mod tests {
 		assert!(Nested::decode_all_with_depth_limit(2, &mut &encoded[..]).is_err());
 		assert!(CachedCall::<Nested>::decode_all_with_depth_limit(3, &mut &encoded[..]).is_ok());
 		assert!(CachedCall::<Nested>::decode_all_with_depth_limit(2, &mut &encoded[..]).is_err());
+	}
+
+	#[test]
+	fn decoding_respects_the_memory_limit_of_the_call() {
+		let batch = Nested::Batch((0..20).map(|_| CachedCall::new(nested(1))).collect());
+		let encoded = batch.encode();
+		for limit in [0, 100, 1_000, 10_000, 100_000] {
+			assert_eq!(
+				Nested::decode_with_mem_limit(&mut &encoded[..], limit).is_ok(),
+				CachedCall::<Nested>::decode_with_mem_limit(&mut &encoded[..], limit).is_ok(),
+				"limit {limit}",
+			);
+		}
+		assert!(CachedCall::<Nested>::decode_with_mem_limit(&mut &encoded[..], 100).is_err());
+		assert!(CachedCall::<Nested>::decode_with_mem_limit(&mut &encoded[..], 100_000).is_ok());
 	}
 
 	#[test]

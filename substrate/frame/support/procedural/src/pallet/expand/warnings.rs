@@ -80,8 +80,8 @@ pub(crate) fn weight_constant_warning(
 /// Warn if a call argument holds a runtime call that is not wrapped in `CachedCall`.
 ///
 /// The check looks at how the type is written: it finds `RuntimeCall` directly or inside `Box`,
-/// `Vec`, `Option`, `BoundedVec` and tuples. A runtime call behind a type alias or under another
-/// name is not found.
+/// `Vec`, `Option`, `BoundedVec`, tuples, references and arrays. A runtime call inside any other
+/// type, e.g. an XCM message, behind a type alias or under another name is not found.
 pub(crate) fn unwrapped_call_warning(
 	method: &CallVariantDef,
 	dev_mode: bool,
@@ -112,30 +112,26 @@ pub(crate) fn unwrapped_call_warning(
 
 /// Returns whether `ty` is written as `RuntimeCall`, possibly inside common containers.
 fn holds_bare_runtime_call(ty: &syn::Type) -> bool {
-	const CONTAINERS: [&str; 4] = ["Box", "Vec", "Option", "BoundedVec"];
-
-	match ty {
-		syn::Type::Path(type_path) => {
-			let Some(last) = type_path.path.segments.last() else { return false };
-			if last.ident == "RuntimeCall" {
-				return true;
-			}
-			if !CONTAINERS.iter().any(|container| last.ident == container) {
-				return false;
-			}
-			let syn::PathArguments::AngleBracketed(arguments) = &last.arguments else {
-				return false;
-			};
-			arguments.args.iter().any(|argument| match argument {
-				syn::GenericArgument::Type(inner) => holds_bare_runtime_call(inner),
-				_ => false,
-			})
-		},
-		syn::Type::Tuple(tuple) => tuple.elems.iter().any(holds_bare_runtime_call),
-		syn::Type::Paren(paren) => holds_bare_runtime_call(&paren.elem),
-		syn::Type::Group(group) => holds_bare_runtime_call(&group.elem),
-		_ => false,
+	struct BareRuntimeCall {
+		found: bool,
 	}
+
+	impl<'a> Visit<'a> for BareRuntimeCall {
+		fn visit_path(&mut self, path: &'a syn::Path) {
+			const CONTAINERS: [&str; 4] = ["Box", "Vec", "Option", "BoundedVec"];
+
+			let Some(last) = path.segments.last() else { return };
+			if last.ident == "RuntimeCall" {
+				self.found = true;
+			} else if CONTAINERS.iter().any(|container| last.ident == container) {
+				visit::visit_path_arguments(self, &last.arguments);
+			}
+		}
+	}
+
+	let mut visitor = BareRuntimeCall { found: false };
+	visitor.visit_type(ty);
+	visitor.found
 }
 
 /// Returns whether `expr` contains `ident`.

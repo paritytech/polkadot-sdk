@@ -279,8 +279,10 @@ where
 	<R as pallet_utility::Config>::RuntimeCall: From<pallet_utility::Call<R>>,
 {
 	fn build_batch_call(calls: Vec<C::Call>) -> C::Call {
-		pallet_utility::Call::batch_all { calls: calls.into_iter().map(Into::into).collect() }
-			.into()
+		pallet_utility::Call::batch_all {
+			calls: calls.into_iter().map(frame_support::dispatch::CachedCall::new).collect(),
+		}
+		.into()
 	}
 }
 

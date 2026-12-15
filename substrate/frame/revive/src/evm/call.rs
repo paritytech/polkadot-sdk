@@ -211,24 +211,24 @@ impl GenericTransaction {
 				let mut encoded = &data[..];
 				let mut input =
 					MemTrackingInput::new(&mut encoded, DEFAULT_MAX_CALL_SIZE.saturating_add(1));
-				let call = CallOf::<T>::decode_with_depth_limit(MAX_EXTRINSIC_DEPTH, &mut input)
-					.ok()
-					.filter(|_| matches!(input.remaining_len(), Ok(Some(0))))
-					.ok_or_else(|| {
-						log::debug!(target: LOG_TARGET, "Failed to decode data as Call");
-						InvalidTransaction::Call
-					})?;
+				let call = CachedCall::<CallOf<T>>::decode_with_depth_limit(
+					MAX_EXTRINSIC_DEPTH,
+					&mut input,
+				)
+				.ok()
+				.filter(|_| matches!(input.remaining_len(), Ok(Some(0))))
+				.ok_or_else(|| {
+					log::debug!(target: LOG_TARGET, "Failed to decode data as Call");
+					InvalidTransaction::Call
+				})?;
 
 				if !value.is_zero() {
 					log::debug!(target: LOG_TARGET, "Runtime pallets address cannot be called with value");
 					return Err(InvalidTransaction::Call);
 				}
 
-				crate::Call::eth_substrate_call::<T> {
-					call: Box::new(CachedCall::new(call)),
-					transaction_encoded,
-				}
-				.into()
+				crate::Call::eth_substrate_call::<T> { call: Box::new(call), transaction_encoded }
+					.into()
 			} else {
 				crate::Call::eth_call::<T> {
 					dest,

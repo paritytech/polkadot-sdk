@@ -254,7 +254,7 @@ pub mod pallet {
 			let def = Self::find_proxy(&real, &who, force_proxy_type)?;
 			ensure!(def.delay.is_zero(), Error::<T>::Unannounced);
 
-			let result = Self::do_proxy(def, real, (*call).into_inner());
+			let result = Self::do_proxy(def, real, *call);
 
 			Ok(get_result_weight(result).map(T::WeightInfo::proxy_weight::<T>).into())
 		}
@@ -563,7 +563,7 @@ pub mod pallet {
 			})
 			.map_err(|_| Error::<T>::Unannounced)?;
 
-			let result = Self::do_proxy(def, real, (*call).into_inner());
+			let result = Self::do_proxy(def, real, *call);
 
 			Ok(get_result_weight(result)
 				.map(|call_weight| {
@@ -998,7 +998,7 @@ impl<T: Config> Pallet<T> {
 	fn do_proxy(
 		def: ProxyDefinition<T::AccountId, T::ProxyType, BlockNumberFor<T>>,
 		real: T::AccountId,
-		call: <T as Config>::RuntimeCall,
+		call: CachedCall<<T as Config>::RuntimeCall>,
 	) -> DispatchResultWithPostInfo {
 		use frame::traits::{InstanceFilter as _, OriginTrait as _};
 		// This is a freshly authenticated new account, the origin restrictions doesn't apply.
