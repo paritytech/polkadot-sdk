@@ -20,7 +20,7 @@
 use alloc::{format, string::String};
 use alloc::{vec, vec::Vec};
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
-use core::fmt::Debug;
+use core::{borrow::Borrow, fmt::Debug};
 use frame_support::{
 	ensure,
 	traits::{Currency, Get, IsSubType, VestingSchedule},
@@ -675,8 +675,10 @@ where
 	}
 }
 
-impl<T: Config> TransactionExtension<T::RuntimeCall> for PrevalidateAttests<T>
+impl<OuterCall, T: Config> TransactionExtension<OuterCall> for PrevalidateAttests<T>
 where
+	OuterCall: Dispatchable<RuntimeOrigin = <T as frame_system::Config>::RuntimeOrigin>
+		+ Borrow<T::RuntimeCall>,
 	<T as frame_system::Config>::RuntimeCall: IsSubType<Call<T>>,
 	<<T as frame_system::Config>::RuntimeCall as Dispatchable>::RuntimeOrigin:
 		AsSystemOriginSigner<T::AccountId> + AsTransactionAuthorizedOrigin + Clone,
@@ -686,7 +688,8 @@ where
 	type Pre = ();
 	type Val = ();
 
-	fn weight(&self, call: &T::RuntimeCall) -> Weight {
+	fn weight(&self, call: &OuterCall) -> Weight {
+		let call: &T::RuntimeCall = call.borrow();
 		if let Some(Call::attest { .. }) = call.is_sub_type() {
 			T::WeightInfo::prevalidate_attests()
 		} else {
@@ -697,8 +700,8 @@ where
 	fn validate(
 		&self,
 		origin: <T::RuntimeCall as Dispatchable>::RuntimeOrigin,
-		call: &T::RuntimeCall,
-		_info: &DispatchInfoOf<T::RuntimeCall>,
+		call: &OuterCall,
+		_info: &DispatchInfoOf<OuterCall>,
 		_len: usize,
 		_self_implicit: Self::Implicit,
 		_inherited_implication: &impl Encode,
@@ -707,6 +710,7 @@ where
 		(ValidTransaction, Self::Val, <T::RuntimeCall as Dispatchable>::RuntimeOrigin),
 		TransactionValidityError,
 	> {
+		let call: &T::RuntimeCall = call.borrow();
 		if let Some(Call::attest { statement: attested_statement }) = call.is_sub_type() {
 			let who = origin.as_system_origin_signer().ok_or(InvalidTransaction::BadSigner)?;
 			let signer = Preclaims::<T>::get(who)
@@ -719,7 +723,7 @@ where
 		Ok((ValidTransaction::default(), (), origin))
 	}
 
-	impl_tx_ext_default!(T::RuntimeCall; prepare);
+	impl_tx_ext_default!(OuterCall; prepare);
 }
 
 #[cfg(any(test, feature = "runtime-benchmarks"))]

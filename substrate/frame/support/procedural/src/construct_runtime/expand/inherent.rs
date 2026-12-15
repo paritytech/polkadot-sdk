@@ -140,7 +140,9 @@ pub fn expand_outer_inherent(
 					#(
 						#pallet_attrs
 						{
-							if let Some(call) = IsSubType::<_>::is_sub_type(call) {
+							if let Some(call) = IsSubType::<_>::is_sub_type(
+								::core::borrow::Borrow::<RuntimeCall>::borrow(call),
+							) {
 								if #pallet_names::is_inherent(call) {
 									is_inherent = true;
 									pallet_has_inherent[#pallet_positions] = true;
@@ -209,7 +211,9 @@ pub fn expand_outer_inherent(
 				#(
 					#pallet_attrs
 					{
-						if let Some(call) = IsSubType::<_>::is_sub_type(call) {
+						if let Some(call) = IsSubType::<_>::is_sub_type(
+								::core::borrow::Borrow::<RuntimeCall>::borrow(call),
+							) {
 							if <#pallet_names as ProvideInherent>::is_inherent(&call) {
 								return true;
 							}

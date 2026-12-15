@@ -23,7 +23,7 @@ use crate::{
 };
 use alloc::vec::Vec;
 use codec::{Decode, DecodeWithMemTracking, Encode};
-use core::{fmt, marker::PhantomData};
+use core::{borrow::Borrow, fmt, marker::PhantomData};
 use frame::{
 	deps::*,
 	prelude::*,
@@ -285,8 +285,9 @@ where
 	}
 }
 
-impl<T, I, L> TransactionExtension<RuntimeCallOf<T>> for ValidateAuthorizedCalls<T, I, L>
+impl<OuterCall, T, I, L> TransactionExtension<OuterCall> for ValidateAuthorizedCalls<T, I, L>
 where
+	OuterCall: Dispatchable<RuntimeOrigin = T::RuntimeOrigin> + Borrow<RuntimeCallOf<T>>,
 	T: Config + Send + Sync,
 	I: CallInspector<T> + Send + Sync + 'static,
 	L: LeafValidator<T> + Send + Sync + 'static,
@@ -306,20 +307,22 @@ where
 	type Val = Option<T::AccountId>;
 	type Pre = ();
 
-	fn weight(&self, call: &RuntimeCallOf<T>) -> Weight {
+	fn weight(&self, call: &OuterCall) -> Weight {
+		let call: &RuntimeCallOf<T> = call.borrow();
 		L::leaf_weight(call)
 	}
 
 	fn validate(
 		&self,
 		mut origin: T::RuntimeOrigin,
-		call: &RuntimeCallOf<T>,
-		_info: &DispatchInfoOf<RuntimeCallOf<T>>,
+		call: &OuterCall,
+		_info: &DispatchInfoOf<OuterCall>,
 		_len: usize,
 		_self_implicit: Self::Implicit,
 		_inherited_implication: &impl Implication,
 		_source: TransactionSource,
-	) -> ValidateResult<Self::Val, RuntimeCallOf<T>> {
+	) -> ValidateResult<Self::Val, OuterCall> {
+		let call: &RuntimeCallOf<T> = call.borrow();
 		// Unsigned + non-system origins pass through.
 		let who = match origin.as_system_origin_signer() {
 			Some(w) => w.clone(),
@@ -352,10 +355,11 @@ where
 		self,
 		val: Self::Val,
 		_origin: &T::RuntimeOrigin,
-		call: &RuntimeCallOf<T>,
-		_info: &DispatchInfoOf<RuntimeCallOf<T>>,
+		call: &OuterCall,
+		_info: &DispatchInfoOf<OuterCall>,
 		_len: usize,
 	) -> Result<Self::Pre, TransactionValidityError> {
+		let call: &RuntimeCallOf<T> = call.borrow();
 		let Some(who) = val else { return Ok(()) };
 		Self::walk(call, 0, &mut |leaf, depth| L::prepare_leaf(&who, leaf, depth))
 	}
@@ -450,9 +454,10 @@ impl<T: Config + Send + Sync, B: BoostStrategy> fmt::Debug for AllowanceBasedPri
 	}
 }
 
-impl<T: Config + Send + Sync, B: BoostStrategy + Send + Sync + 'static>
-	TransactionExtension<RuntimeCallOf<T>> for AllowanceBasedPriority<T, B>
+impl<OuterCall, T: Config + Send + Sync, B: BoostStrategy + Send + Sync + 'static>
+	TransactionExtension<OuterCall> for AllowanceBasedPriority<T, B>
 where
+	OuterCall: Dispatchable<RuntimeOrigin = T::RuntimeOrigin> + Borrow<RuntimeCallOf<T>>,
 	RuntimeCallOf<T>: IsSubType<Call<T>>,
 	T::RuntimeOrigin: OriginTrait,
 	<T::RuntimeOrigin as OriginTrait>::PalletsOrigin: Clone + TryInto<Origin<T>>,
@@ -467,20 +472,21 @@ where
 	type Val = ();
 	type Pre = ();
 
-	fn weight(&self, _call: &RuntimeCallOf<T>) -> Weight {
+	fn weight(&self, _call: &OuterCall) -> Weight {
 		<T as frame_system::Config>::DbWeight::get().reads(1)
 	}
 
 	fn validate(
 		&self,
 		origin: T::RuntimeOrigin,
-		call: &RuntimeCallOf<T>,
-		_info: &DispatchInfoOf<RuntimeCallOf<T>>,
+		call: &OuterCall,
+		_info: &DispatchInfoOf<OuterCall>,
 		_len: usize,
 		_self_implicit: Self::Implicit,
 		_inherited_implication: &impl Implication,
 		_source: TransactionSource,
-	) -> ValidateResult<Self::Val, RuntimeCallOf<T>> {
+	) -> ValidateResult<Self::Val, OuterCall> {
+		let call: &RuntimeCallOf<T> = call.borrow();
 		let Some(inner_call) = call.is_sub_type() else {
 			return Ok((ValidTransaction::default(), (), origin));
 		};
@@ -511,8 +517,8 @@ where
 		self,
 		_val: Self::Val,
 		_origin: &T::RuntimeOrigin,
-		_call: &RuntimeCallOf<T>,
-		_info: &DispatchInfoOf<RuntimeCallOf<T>>,
+		_call: &OuterCall,
+		_info: &DispatchInfoOf<OuterCall>,
 		_len: usize,
 	) -> Result<Self::Pre, TransactionValidityError> {
 		Ok(())

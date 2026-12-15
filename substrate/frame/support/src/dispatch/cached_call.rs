@@ -28,6 +28,17 @@
 //! however deep it is nested.
 //!
 //! A [`CachedCall`] built with [`CachedCall::new`] has no bytes and encodes its call.
+//!
+//! # Extrinsics
+//!
+//! A runtime can wrap the call of its extrinsics too, so that the dispatch info of the call at
+//! the top is computed once and the calls inside it share its buffer. Its extrinsic type is then
+//! `UncheckedExtrinsic<Address, CachedCall<RuntimeCall>, Signature, TxExtension>`, and it gives
+//! [`CachedCallValidator<Runtime>`](CachedCallValidator) to `frame_executive::Executive` as its
+//! unsigned validator. Each of its transaction extensions has to be implemented for the extrinsic
+//! call. The extensions of FRAME are implemented for any call that dispatches with the runtime's
+//! origin, and those that look into the call borrow the runtime call from it, which
+//! [`CachedCall`] allows through [`Borrow`].
 
 use super::{DispatchInfo, DispatchResultWithPostInfo, GetDispatchInfo};
 use crate::traits::UnfilteredDispatchable;
@@ -35,10 +46,14 @@ use alloc::{boxed::Box, rc::Rc, sync::Arc, vec::Vec};
 use codec::{
 	Decode, DecodeWithMemTracking, Encode, EncodeLike, Error, Input, MaxEncodedLen, Output,
 };
-use core::{any::type_name, cell::Cell, fmt, ops::Deref};
+use core::{any::type_name, borrow::Borrow, cell::Cell, fmt, marker::PhantomData, ops::Deref};
 use once_cell::race::OnceBox;
 use scale_info::TypeInfo;
-use sp_runtime::{traits::Dispatchable, DispatchResultWithInfo};
+use sp_runtime::{
+	traits::Dispatchable,
+	transaction_validity::{TransactionSource, TransactionValidity, TransactionValidityError},
+	DispatchResultWithInfo,
+};
 use sp_weights::Weight;
 
 /// A call that is weighed at most once and is encoded as the bytes it was decoded from.
@@ -88,6 +103,12 @@ impl<Call> Deref for CachedCall<Call> {
 
 impl<Call> AsRef<Call> for CachedCall<Call> {
 	fn as_ref(&self) -> &Call {
+		&self.call
+	}
+}
+
+impl<Call> Borrow<Call> for CachedCall<Call> {
+	fn borrow(&self) -> &Call {
 		&self.call
 	}
 }
@@ -250,6 +271,28 @@ impl<Call: TypeInfo + 'static> TypeInfo for CachedCall<Call> {
 
 	fn type_info() -> scale_info::Type {
 		Call::type_info()
+	}
+}
+
+/// Validates unsigned extrinsics whose call is a [`CachedCall`], by passing the call it wraps to
+/// `V`.
+///
+/// A runtime whose extrinsics hold a `CachedCall<RuntimeCall>` gives
+/// `CachedCallValidator<Runtime>` to `frame_executive::Executive` as its unsigned validator.
+pub struct CachedCallValidator<V>(PhantomData<V>);
+
+#[allow(deprecated)]
+impl<V: sp_runtime::traits::ValidateUnsigned> sp_runtime::traits::ValidateUnsigned
+	for CachedCallValidator<V>
+{
+	type Call = CachedCall<V::Call>;
+
+	fn pre_dispatch(call: &Self::Call) -> Result<(), TransactionValidityError> {
+		V::pre_dispatch(call)
+	}
+
+	fn validate_unsigned(source: TransactionSource, call: &Self::Call) -> TransactionValidity {
+		V::validate_unsigned(source, call)
 	}
 }
 
