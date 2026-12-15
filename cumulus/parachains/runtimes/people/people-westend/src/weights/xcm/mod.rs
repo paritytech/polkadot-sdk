@@ -143,8 +143,6 @@ impl<Call> XcmWeightInfo<Call> for PeopleWestendXcmWeight<Call> {
 		assets: &BoundedVec<AssetTransferFilter, MaxAssetTransferFilters>,
 		_xcm: &Xcm<()>,
 	) -> Weight {
-		// The base weight includes the (worst-case) delivery of the message, so it is charged once.
-		// Each transferred asset, including the remote fees, adds the cost of moving one asset.
 		let per_asset = XcmFungibleWeight::<Runtime>::transfer_asset();
 		let mut weight = XcmFungibleWeight::<Runtime>::initiate_transfer();
 		if let Some(remote_fees) = remote_fees {
