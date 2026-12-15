@@ -1,0 +1,54 @@
+title: 'pallet-revive: PVM performance: avoid code copies and fail oversized mem regs early'
+doc:
+- audience:
+  - Runtime Dev
+  - Runtime User
+  description: |-
+    Follow up to #14298.
+
+    PVM code is read from storage straight into its buffer instead of being decoded into a
+    second one.
+
+    The memory that PVM code declares is now limited. The stack and the read-write data of a
+    contract are each held in a buffer. The size of a buffer is the size the code declares,
+    rounded up to pages of 4 KiB and then to a power of two: 132 KiB of read-write data take a
+    buffer of 256 KiB. Code is accepted on upload when the larger of its two buffers is at most
+    512 KiB and the smaller one at most 128 KiB. Code over these limits is rejected with
+    `StaticMemoryTooLarge`, in `upload_code`, `instantiate_with_code` and every other way of
+    uploading PVM code.
+
+    Code that resolc produces with its default heap and stack sizes is within the limits and
+    needs no change. A contract that is built with larger sizes has to be rebuilt to fit before
+    it can be uploaded.
+
+    The call stack counts these buffers while it runs. Code within the limits has room at every
+    call depth, in any mix of contracts, so nothing changes for it and no migration is needed.
+    Code that was uploaded before this change and is over the limits runs only while the call
+    stack has room for its buffers. A frame with a buffer larger than 512 KiB is never created.
+    A frame with two buffers larger than 128 KiB is not created once the frames below it have
+    used up the room for buffers of that size. A call or an instantiation that would create
+    such a frame fails with `StaticMemoryTooLarge`, in the same way as one that exceeds the
+    call depth. The memory of an EVM frame is counted as it grows. It only runs out of room
+    below frames of PVM code that is over the limits, and the frame then halts as it does at
+    the memory limit.
+
+    For runtimes:
+
+    - `integrity_test` now requires 90% of `Config::RuntimeMemory` to hold the memory of a full
+      call stack and the Ethereum block builder. It was 50%. A `RuntimeMemory` of 128 MiB, which
+      is what nodes provide by default, passes. A runtime that configures less has to run its
+      integrity test.
+    - The benchmarks `pvm_memory_rw_data_per_page` and `pvm_memory_rw_data_init_per_page` now
+      measure up to 128 pages. Runtimes with their own `pallet_revive` weights run the pallet's
+      benchmarks again.
+
+    For code that uses the pallet's Rust interface:
+
+    - `check_pvm_code` returns the new `CodeRejection::MemoryRegionTooLarge { size, limit }` for
+      code over the limits. `CodeRejection` is non-exhaustive, so code that matches on it keeps
+      compiling.
+    - `Executable::charge_frame_memory`, added in #14298, now also returns the buffers of the
+      frame. An implementation that overrides it has to return them.
+crates:
+- name: pallet-revive
+  bump: major
