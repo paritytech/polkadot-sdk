@@ -975,6 +975,97 @@ mod tests {
 	}
 
 	#[test]
+	fn replayed_ack_recovers_after_relay_root_eviction() -> Result<(), crate::ArchiveError> {
+		use crate::tests::{ack, messages};
+		use codec::Encode;
+		use cumulus_primitives_spec_messaging::{build_requires, leaf_hash};
+		use cumulus_primitives_spec_messaging_protocol::{Register, RegisterStatus};
+		use futures::executor::block_on;
+		use sp_runtime::{generic::Block, testing::Header, OpaqueExtrinsic};
+
+		const WINDOW: u8 = 128;
+		let retry = WINDOW + 2;
+		let h = Harness::new();
+		let para = stalled();
+		let source = h.source(para);
+		let stream = ack(US);
+		let mut roots = Vec::new();
+		for n in 1..=retry {
+			let send = if n <= 3 {
+				let register = Register {
+					up_to: MessagePosition(0),
+					status: RegisterStatus::Open { max_message_size: 1024 + u32::from(n) },
+				};
+				(stream, vec![register.encode()])
+			} else {
+				(channel(US), payloads(n, 1))
+			};
+			roots.push(source.author(vec![send]));
+		}
+
+		// Keep the first lift cached across eviction from the relay window.
+		let fresh = || Receiver::new(US.into(), Budget::default(), h.peers.clone());
+		let warm = fresh();
+		let first = roots[0];
+		block_on(warm.on_root(para, first, h.wants(para)));
+		let data = warm.inherent_data(&h.chains.view, &[(para, first)].into());
+		let read = &data.registers[&OutChannelId { recipient: para, domain: 0, num: 0 }];
+		let start = read.frontier.root();
+		let mut end = read.frontier.clone();
+		end.append(leaf_hash(&read.payload));
+		assert_eq!(end.leaf_count(), 1);
+		let record =
+			ConsumptionRecord { entries: [(para, vec![(stream, Interval { start, end })])].into() };
+		let sealed = [Block::<Header, OpaqueExtrinsic> {
+			header: Header::new_from_number(1),
+			extrinsics: Vec::new(),
+		}];
+		let hash = sealed[0].header.hash();
+		let record_at = |at| {
+			assert_eq!(at, hash);
+			Ok(record.clone())
+		};
+		let submit = |receiver: &Receiver<PHash, Peers>, n: u8| {
+			let at = head(n);
+			let window = &roots[usize::from(n.saturating_sub(WINDOW))..usize::from(n)];
+			h.chains.roots.lock().insert((at, para), roots[usize::from(n - 1)]);
+			h.chains.windows.lock().insert((at, para), window.to_vec());
+			let inputs =
+				block_on(assemble_submission(&sealed, at, receiver, &*h.chains, &record_at))?;
+			assert_eq!(inputs.records, [record.clone()]);
+			let requires = build_requires(&inputs.records, &inputs.lifts)
+				.expect("the submitted lifts verify; qed")
+				.expect("the block reads a register; qed");
+			Ok::<_, String>(*requires.get(para).expect("the register source is required; qed"))
+		};
+		assert_eq!(submit(&warm, 1), Ok(first));
+		assert_eq!(submit(&warm, WINDOW), Ok(first));
+		assert!(submit(&warm, WINDOW + 1).is_err());
+		assert_eq!(h.chains.window_reads.lock().last(), Some(&(head(WINDOW + 1), para)));
+		drop(warm);
+
+		// The oldest eligible root now has an ACK head past the sealed endpoint.
+		source.archive.write().retain(u64::from(retry), None, crate::ARCHIVE_PRUNING)?;
+		let newest = roots[usize::from(retry - 1)];
+		let cold = fresh();
+		let replay = unfinalized_imports(
+			[hash],
+			0,
+			|at| (at == hash).then_some((sealed[0].header.parent_hash, 1)),
+			&record_at,
+		);
+		for item in replay {
+			cold.note_block(item.hash, item.number, item.record);
+		}
+		assert!(cold.is_live(&hash));
+		source.log.lock().clear();
+		block_on(cold.on_root(para, newest, &SourceWants::default()));
+		assert_eq!(source.log.lock().as_slice(), &[messages(stream, 1, newest, 0)]);
+		assert_eq!(submit(&cold, retry), Ok(newest));
+		Ok(())
+	}
+
+	#[test]
 	fn resubmission_recovers_a_source_missed_during_replay() {
 		use sp_runtime::{generic::Block, testing::Header, OpaqueExtrinsic};
 
