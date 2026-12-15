@@ -64,8 +64,6 @@ pub const MAX_BUFFERED_BYTES: u64 = 8 * 1024 * 1024;
 pub struct Budget {
 	/// Streams touched per block: channel items and register reads.
 	pub max_streams: u32,
-	/// Register reads per block.
-	pub max_reads: u32,
 	/// Payloads per block.
 	pub max_payloads: u32,
 	/// Payload bytes per block.
@@ -75,7 +73,7 @@ pub struct Budget {
 impl Default for Budget {
 	/// Sized against the benchmarked per-payload and enqueue weights.
 	fn default() -> Self {
-		Self { max_streams: 16, max_reads: 8, max_payloads: 256, max_bytes: 256 * 1024 }
+		Self { max_streams: 16, max_payloads: 256, max_bytes: 256 * 1024 }
 	}
 }
 
@@ -451,13 +449,13 @@ where
 		roots: &BTreeMap<ParaId, StreamsRoot>,
 		rotation: usize,
 	) -> MessagingInherentData {
-		let Budget { max_streams, max_reads, max_payloads, max_bytes } = self.budget;
+		let Budget { max_streams, max_payloads, max_bytes } = self.budget;
+		let max_streams = max_streams as usize;
 		let mut data = MessagingInherentData::default();
 		let source = |id| Some((state.sources.get(&id)?, roots.get(&id)?));
 		// Match the runtime's trim order: registers get half the slots first, then channels,
 		// then any registers that still fit. Rotate within each list between blocks.
 		let registers: Vec<_> = view.sources.values().flat_map(|w| &w.registers).collect();
-		let max_reads = max_reads.min(max_streams) as usize;
 		let ready: Vec<_> = rotated(&registers, rotation)
 			.filter_map(|&(id, cursor)| {
 				let (src, stream) = id.peer_ack_stream(self.us);
@@ -468,10 +466,10 @@ where
 					LossyRead { frontier: head.frontier.clone(), payload: head.payload.clone() },
 				))
 			})
-			.take(max_reads)
+			.take(max_streams)
 			.collect();
-		let reserved = ready.len().min(max_streams as usize / 2);
-		let mut slots = max_streams as usize - reserved;
+		let reserved = ready.len().min(max_streams / 2);
+		let mut slots = max_streams - reserved;
 		let mut payloads_left = max_payloads as usize;
 		let mut bytes_left = max_bytes;
 
@@ -514,10 +512,9 @@ where
 		roots
 			.filter(|r| pool.roots.contains(r))
 			.find(|root| {
-				(self.budget.max_reads > 0 &&
-					wants.registers.iter().any(|(id, cursor)| {
-						ready_head(pool, id.peer_ack_stream(self.us).1, *cursor, root).is_some()
-					})) || wants.channels.iter().any(|(id, stored)| {
+				wants.registers.iter().any(|(id, cursor)| {
+					ready_head(pool, id.peer_ack_stream(self.us).1, *cursor, root).is_some()
+				}) || wants.channels.iter().any(|(id, stored)| {
 					ready_prefix(
 						pool,
 						id.sender_data_stream(self.us).1,

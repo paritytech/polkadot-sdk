@@ -837,6 +837,27 @@ fn the_stream_budget_shares_slots_between_registers_and_channels() {
 }
 
 #[test]
+fn registers_fill_all_stream_slots_left_by_channels() {
+	let sender = Sender::new();
+	let budget = Budget::default();
+	let receiver = receiver(&sender, budget);
+	let mut wants = lanes(1, false);
+	let mut sends = vec![(lane(0), payloads(1, 1))];
+	for num in 0..=budget.max_streams as u16 {
+		let id = OutChannelId { num, ..out_id() };
+		wants.registers.insert(id, MessagePosition(0));
+		sends.push((id.peer_ack_stream(US.into()).1, vec![register(0).encode()]));
+	}
+	let root = sender.author(sends);
+	block_on(receiver.on_root(source(), root, &wants));
+	let slots = budget.max_streams as usize;
+	let mixed = offer(&receiver, &view_of(wants.clone()));
+	assert_eq!((mixed.channels.len(), mixed.registers.len()), (1, slots - 1));
+	wants.channels.clear();
+	assert_eq!(offer(&receiver, &view_of(wants)).registers.len(), slots);
+}
+
+#[test]
 fn authoring_uses_only_locally_bound_items() {
 	let sender = Sender::new();
 	let root = sender.author(vec![(lane(0), payloads(1, 5)), (lane(1), payloads(2, 5))]);
