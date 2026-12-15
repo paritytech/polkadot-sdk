@@ -1,107 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797290731742,
+  "lastUpdate": 1797295819971,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "approval-voting-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "serban@parity.io",
-            "name": "Serban Iorga",
-            "username": "serban300"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "4afa487d81d22a1dc823f6ac8705afb29a0ac5bf",
-          "message": "Cumulus v3 add more test cases + cosmetics (#12395)\n\nRelated to https://github.com/paritytech/polkadot-sdk/issues/11624\n\nCosmetics + implementing the test cases listed\n[here](https://github.com/paritytech/polkadot-sdk/issues/11624#issuecomment-4518148597)\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-06-25T12:58:25Z",
-          "tree_id": "dcc9844ee22d6574fa24b8f0717484cfd96aaefb",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/4afa487d81d22a1dc823f6ac8705afb29a0ac5bf"
-        },
-        "date": 1782399358894,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 52942.7,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 63594.409999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "approval-distribution/test-environment",
-            "value": 0.000022823230000000004,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting",
-            "value": 0.00001957777,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution",
-            "value": 0.000022823230000000004,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting/test-environment",
-            "value": 0.00001957777,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel",
-            "value": 14.07902753233993,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-gather-signatures",
-            "value": 0.004965509499999998,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 4.308941999652824,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-0",
-            "value": 2.7471298597400007,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
-            "value": 0.7040821107499329,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-2",
-            "value": 2.754111343389998,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-3",
-            "value": 2.7805496184399994,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-1",
-            "value": 2.7019712287300015,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-db",
-            "value": 2.386217861789997,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -49499,6 +49400,105 @@ window.BENCHMARK_DATA = {
           {
             "name": "approval-voting-parallel/approval-voting-gather-signatures",
             "value": 0.005184311870000001,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "alex.theissen@me.com",
+            "name": "Alexander Theißen",
+            "username": "athei"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "b5c08347a2f4e633791b592a747bda859f6e6c01",
+          "message": "[pallet-revive] Charge the modexp precompile from benchmarks (#14177)\n\nThe modexp precompile (`0x05`) takes its weight from ten new benchmarks,\nlike the other builtin precompiles.\n\n## Motivation\n\n- Modexp was the only builtin precompile whose weight did not come from\n`WeightInfo`.\n- A runtime that benchmarks `pallet_revive` on its own hardware and\nexecutor now gets its modexp weight from that run.\n- The weight follows the work the bigint library does for the input: per\nexponent limb for an odd modulus, per exponent bit for an even one, at\nthe given modulus length.\n\n## Changes\n\n- Ten benchmarks, `modexp_odd_{32,128,256,512,1024}` and\n`modexp_even_{32,128,256,512,1024}`, each with one component: the\nexponent limbs (odd) or bits (even) beyond the first. Odd and even\nmoduli take different num-bigint paths (`monty_modpow`, `plain_modpow`),\nso they are benchmarked separately.\n- `RuntimeCosts::Modexp { exp_bits, mod_len, mod_is_even }` replaces\n`Modexp(u64)`. A modulus of at most 32 bytes pays the 32-byte benchmark.\nA longer one is interpolated linearly in its length in 32-bit limbs\nbetween the two neighbouring benchmarks.\n- The benchmarks use a 1024-byte base, the longest the precompile\naccepts, so the weight does not depend on the base length.\n- The charge is computed from the input bytes only, so native and Wasm\nexecution charge the same.\n- `WEIGHT_PER_GAS` and `GAS_PER_SECOND` are removed. Nothing else used\nthem.\n- The `asset-hub-westend` weights file gets the ten new `WeightInfo`\nmethods.\n\n## Verification\n\nA local probe on the kitchensink Wasm runtime compared the charge with\nthe measured time for 324 input shapes, including modulus lengths\nbetween and below the benchmarked ones, moduli whose top limb has\nleading zeros, exponents up to 1024 bytes, and base lengths from 1 to\n1024 bytes. For every shape the charge was at least 0.999 times the\nfastest measured time, and at most 3.2 times it for a non-zero exponent.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: xermicus <cyrill@parity.io>",
+          "timestamp": "2026-12-14T23:13:43Z",
+          "tree_id": "e1adbe78d7762172f485bb5a45a2537cabb7af2d",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/b5c08347a2f4e633791b592a747bda859f6e6c01"
+        },
+        "date": 1797295779504,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 52937.7,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 63566.1,
+            "unit": "KiB"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-0",
+            "value": 2.7071369744900005,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
+            "value": 0.8445346769600028,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 4.563513160042935,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting/test-environment",
+            "value": 0.00001967644,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-1",
+            "value": 2.67471471782,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution",
+            "value": 0.00002323346,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting",
+            "value": 0.00001967644,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution/test-environment",
+            "value": 0.00002323346,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel",
+            "value": 13.985231905549995,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-gather-signatures",
+            "value": 0.005197200399999998,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-2",
+            "value": 2.7350813901200026,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-3",
+            "value": 2.6935356837699986,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-db",
+            "value": 2.3250312619899893,
             "unit": "seconds"
           }
         ]
