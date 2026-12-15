@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797353057499,
+  "lastUpdate": 1797356655097,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -289343,6 +289343,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 2336382572,
             "range": "± 10583304",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "11329616+Klapeyron@users.noreply.github.com",
+            "name": "Tomasz",
+            "username": "Klapeyron"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "29490f37af4f87c2c347e36c17a0d2ca53e0b555",
+          "message": "BABE: restore epoch changes when the inner import does not import the block (#14325)\n\n# Description\n\n`BabeBlockImport::import_block` adds a block's epoch change to the\nin-memory epoch tree before the inner import and restores the tree only\nif the inner import returns an error. When the inner import returns `Ok`\nwithout importing the block (e.g. `MissingState`), the entry stays.\nEpoch lookups that reach it fail with `UnknownBlock`, and the next\nepoch-change block writes it to disk with the rest of the tree, so a\nrestart does not clear it.\n\nThis restores the tree for every result other than\n`Ok(ImportResult::Imported(_))`. Together with #14305, the tree is only\nchanged when the block is imported.\n\n## Integration\n\nNo API changes. Node-side only.\n\n## Review Notes\n\n\n`epoch_changes_are_restored_when_the_inner_import_does_not_import_the_block`\nreturns `MissingState` for an epoch-change block and checks that the\ntree is unchanged and that epoch lookups on a sibling still work. It\nfails without the fix.\n\nThis PR was prepared with AI assistance.\n\n# Checklist\n\n* [x] My PR includes a detailed description as outlined in the\n\"Description\" and its two subsections above.\n* [ ] My PR follows the [labeling\nrequirements](https://github.com/paritytech/polkadot-sdk/blob/master/docs/contributor/CONTRIBUTING.md#Process)\nof this project (at minimum one label for `T` required)\n    * External contributors: Use `/cmd label <label-name>` to add labels\n* [ ] I have made corresponding changes to the documentation (if\napplicable)\n* [x] I have added tests that prove my fix is effective or that my\nfeature works (if applicable)\n\n---------\n\nSigned-off-by: Tomasz Bartos <tomasz.bartos@shielded.io>",
+          "timestamp": "2026-12-15T16:26:39Z",
+          "tree_id": "48d0e247a2a9ca9e7605b1cf46d93282199e90b8",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/29490f37af4f87c2c347e36c17a0d2ca53e0b555"
+        },
+        "date": 1797356618148,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 3971898,
+            "range": "± 25933",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 297736,
+            "range": "± 2941",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 3808444,
+            "range": "± 8124",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 366304,
+            "range": "± 1698",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 4744307,
+            "range": "± 40937",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 875035,
+            "range": "± 10964",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 10235405,
+            "range": "± 55367",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 4897799,
+            "range": "± 69194",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 43546872,
+            "range": "± 421728",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 37129736,
+            "range": "± 507926",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 351340437,
+            "range": "± 2637016",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 297542921,
+            "range": "± 2816244",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 2530004429,
+            "range": "± 31755951",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 2280322629,
+            "range": "± 21248189",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 3471379,
+            "range": "± 48928",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 1903435,
+            "range": "± 14799",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 3555527,
+            "range": "± 64582",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 1973188,
+            "range": "± 21584",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 4345984,
+            "range": "± 16039",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2300405,
+            "range": "± 13631",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 7887428,
+            "range": "± 23292",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 5396589,
+            "range": "± 87735",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 38344023,
+            "range": "± 424922",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 36588809,
+            "range": "± 520014",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 314286598,
+            "range": "± 1982714",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 284416487,
+            "range": "± 2103903",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 2625151199,
+            "range": "± 57013457",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 2313874522,
+            "range": "± 16961616",
             "unit": "ns/iter"
           }
         ]
