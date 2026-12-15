@@ -29,6 +29,7 @@ use crate::{
 };
 use chain_spec_builder::ChainSpecBuilder;
 use clap::{Command, CommandFactory, FromArgMatches, ValueEnum};
+use cumulus_client_spec_msg::ARCHIVE_PRUNING;
 use sc_chain_spec::ChainSpec;
 use sc_cli::{
 	CliConfiguration, DefaultConfigurationValues, ImportParams, KeystoreParams, NetworkParams,
@@ -373,6 +374,18 @@ pub struct Cli<Config: CliConfig> {
 	#[arg(long)]
 	pub enable_spec_msg: bool,
 
+	/// How many blocks behind the finalized one to keep spec-msg roots and register history for.
+	/// The default is also the minimum. Channel messages are not affected: they stay until a
+	/// finalized acknowledgement covers them.
+	#[arg(
+		long,
+		value_name = "BLOCKS",
+		requires = "enable_spec_msg",
+		default_value_t = ARCHIVE_PRUNING,
+		value_parser = clap::value_parser!(u64).range(ARCHIVE_PRUNING..),
+	)]
+	pub spec_msg_archive_pruning: u64,
+
 	/// A node to fetch speculative messages from, as `<PARA_ID>=<MULTIADDR>`: a collator of a
 	/// source chain, or with this chain's own id, a peer to backfill the archive from. The address
 	/// must end in `/p2p/<PEER_ID>`. Repeat it for more peers; peers of one chain are tried in
@@ -459,7 +472,10 @@ impl<Config: CliConfig> Cli<Config> {
 			collator_reserved_slots: self.collator_reserved_slots,
 			hop: self.hop.enabled.then(|| self.hop.clone()),
 			spec_msg: self.enable_spec_msg.then(|| {
-				let mut config = SpecMsgConfig::default();
+				let mut config = SpecMsgConfig {
+					archive_pruning: self.spec_msg_archive_pruning,
+					..Default::default()
+				};
 				for (para_id, address) in &self.spec_msg_peer {
 					config.peers.entry((*para_id).into()).or_default().push(address.clone());
 				}
@@ -783,6 +799,30 @@ mod tests {
 		assert_eq!(peers.len(), 2);
 		assert_eq!(addresses(2000), vec![a.to_string(), c.to_string()]);
 		assert_eq!(addresses(2001), vec![b.to_string()]);
+	}
+
+	#[test]
+	fn spec_msg_archive_pruning_defaults_to_the_minimum() {
+		let parse = |args: &[&str]| {
+			let matches = Cli::<TestCliConfig>::command()
+				.version("0.0.0")
+				.try_get_matches_from(std::iter::once("node").chain(args.iter().copied()))?;
+			let cli = Cli::<TestCliConfig>::from_arg_matches(&matches)?;
+			Ok::<_, clap::Error>(
+				cli.node_extra_args().spec_msg.map(|config| config.archive_pruning),
+			)
+		};
+		let enable = "--enable-spec-msg";
+		let flag = "--spec-msg-archive-pruning";
+		for (args, blocks) in [
+			(&[enable][..], 45_000),
+			(&[enable, flag, "45000"], 45_000),
+			(&[enable, flag, "100000"], 100_000),
+		] {
+			assert_eq!(parse(args).expect("valid pruning; qed"), Some(blocks));
+		}
+		assert!(parse(&[flag, "100000"]).is_err());
+		assert!(parse(&[enable, flag, "44999"]).is_err());
 	}
 
 	#[test]

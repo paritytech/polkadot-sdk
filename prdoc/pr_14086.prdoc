@@ -14,6 +14,10 @@ doc:
     and fetches missing channel history and the latest ACK from peers on its own chain.
     The archive prunes acknowledged messages at sender finality. When finalized state
     confirms that a lane has retired, backfill stops for that lane and its frontier remains.
+
+    By default, the archive keeps roots and register history for the latest finalized block
+    and up to 45,000 blocks behind it. Use `--spec-msg-archive-pruning <BLOCKS>` to keep more.
+    Increasing the window uses more disk space and cannot restore pruned history.
 - audience: Runtime Dev
   description: |
     Implement `SpecMsgApi` from `cumulus-primitives-spec-messaging-protocol` to expose

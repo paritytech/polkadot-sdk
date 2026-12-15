@@ -45,7 +45,7 @@ use std::{
 	collections::{btree_map::Entry, BTreeMap, BTreeSet},
 };
 
-const PREFIX: &[u8] = b"spec-msg/archive/v2/";
+const PREFIX: &[u8] = b"spec-msg/archive/v1/";
 
 /// Each payload costs a store read, so cap the count even when the payloads are tiny.
 pub const MAX_LEAVES_PER_RESPONSE: u64 = MAX_MESSAGES_PER_RESPONSE as u64;
@@ -109,8 +109,6 @@ impl<H> BlockState<H> {
 struct Boundary<H> {
 	number: u64,
 	parent: H,
-	/// Unix seconds at import; the serving horizon counts from it.
-	imported_at: u64,
 	/// The most recent checkpoint or block with sends, if any.
 	state_at: Option<H>,
 }
@@ -426,7 +424,6 @@ where
 		hash: H,
 		parent: H,
 		number: u64,
-		imported_at: u64,
 		sends: Vec<(StreamId, Vec<Vec<u8>>)>,
 		committed: Option<StreamsRoot>,
 	) -> Result<(), ArchiveError> {
@@ -541,7 +538,7 @@ where
 		let mut children = self.hashes(&children_key(&parent))?;
 		children.push(hash);
 		batch.insert.push((children_key(&parent), children.encode()));
-		let boundary = Boundary { number, parent, imported_at, state_at };
+		let boundary = Boundary { number, parent, state_at };
 		batch.insert.push((boundary_key(&hash), boundary.encode()));
 		self.store.commit(batch).map_err(ArchiveError::Store)
 	}
@@ -556,7 +553,7 @@ where
 				let boundary: Boundary<H> =
 					self.load(&boundary_key(&hash))?.ok_or(ArchiveError::UnknownBlock)?;
 				batch.delete.extend([canon_key(number), boundary_key(&hash)]);
-				// The oldest boundary can inherit a state from before the horizon.
+				// The oldest boundary can inherit the state of an expired block.
 				if let Some(at) = boundary.state_at.filter(|at| number == oldest || *at == hash) {
 					states.push((at, false));
 				}
@@ -600,7 +597,6 @@ where
 		hash: H,
 		parent: H,
 		number: u64,
-		imported_at: u64,
 		frontiers: Vec<(StreamId, MmrFrontier)>,
 		committed: Option<StreamsRoot>,
 	) -> Result<(), ArchiveError> {
@@ -682,7 +678,7 @@ where
 		}
 		let state = BlockState { root, streams: streams.into_iter().collect() };
 		batch.insert.push((state_key(&hash), state.encode()));
-		let boundary = Boundary { number, parent, imported_at, state_at: Some(hash) };
+		let boundary = Boundary { number, parent, state_at: Some(hash) };
 		batch.insert.push((boundary_key(&hash), boundary.encode()));
 		batch.insert.push((anchor_key(), Tip { hash, number }.encode()));
 		batch.insert.push((canon_key(number), hash.encode()));
@@ -966,16 +962,16 @@ where
 		})
 	}
 
-	/// Apply retention at `finalized`: drop boundaries imported before `horizon_cutoff` (never
-	/// `finalized` itself) with their roots, except the root the oldest kept boundary still points
-	/// at; prune each channel below its watermark (none: keep all); keep every other stream from
-	/// its head at the oldest kept boundary. `watermarks` must be read at `finalized`. A
-	/// channel missing from it is closed: it keeps what is stored and needs no more backfill.
+	/// Apply retention at `finalized`: drop all but the last `keep_blocks` boundaries behind it
+	/// with their roots, except the root the oldest kept boundary still points at; prune each
+	/// channel below its watermark (none: keep all); keep every other stream from its head at the
+	/// oldest kept boundary. `watermarks` must be read at `finalized`. A channel missing from it
+	/// is closed: it keeps what is stored and needs no more backfill.
 	pub fn retain(
 		&mut self,
 		finalized: H,
 		watermarks: Option<&BTreeMap<StreamId, u64>>,
-		horizon_cutoff: u64,
+		keep_blocks: u64,
 	) -> Result<(), ArchiveError> {
 		let anchor = self.anchor()?;
 		let top = self.boundary(&finalized).ok_or(ArchiveError::UnknownBlock)?.number;
@@ -1009,8 +1005,8 @@ where
 		let mut batch = Batch::default();
 		let mut removed = BTreeMap::<Hash, Vec<H>>::new();
 
-		// Drop boundaries past the horizon, oldest first.
-		while oldest < top && boundary.imported_at < horizon_cutoff {
+		// Oldest first.
+		while top.saturating_sub(oldest) > keep_blocks {
 			let next = canonical(oldest + 1)?;
 			batch.delete.extend([boundary_key(&hash), canon_key(oldest)]);
 			// An idle next block still needs this state and root.

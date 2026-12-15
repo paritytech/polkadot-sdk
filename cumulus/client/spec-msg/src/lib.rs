@@ -46,7 +46,7 @@ pub use receiver::{Budget, ChainView, Receiver, SourceWants};
 pub use relay::{relay_has_api, NEWEST_INCLUDED_PROVIDES, NEWEST_INCLUDED_PROVIDES_VERSION};
 pub use service::{provider, run_receiver};
 pub use store::{ArchiveStore, AuxArchiveStore, Batch, MemoryStore};
-pub use worker::{run_archiver, run_backfill, SERVING_HORIZON};
+pub use worker::{run_archiver, run_backfill, ARCHIVE_PRUNING};
 
 /// Log target of this crate.
 pub const LOG_TARGET: &str = "spec-msg";
