@@ -1732,7 +1732,8 @@ where
 	}
 
 	/// Advertise the affinity filters, in sending order, to every connected peer that reads one. A
-	/// peer without the DHT path is skipped: it floods, and a filter would narrow what it sends.
+	/// peer without the DHT path is skipped: it sends every statement, and a filter would narrow
+	/// that.
 	fn broadcast_local_filters(&mut self, filters: Vec<AffinityFilter>, replay: bool) {
 		let encoded: Vec<_> = filters
 			.into_iter()
