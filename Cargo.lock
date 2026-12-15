@@ -16393,6 +16393,7 @@ dependencies = [
  "pallet-xcm",
  "parachains-common-types",
  "parity-scale-codec",
+ "polkadot-parachain-primitives",
  "polkadot-primitives",
  "polkadot-runtime-common",
  "scale-info",
@@ -16404,6 +16405,7 @@ dependencies = [
  "sp-version 29.0.0",
  "staging-parachain-info",
  "staging-xcm",
+ "staging-xcm-builder",
  "staging-xcm-executor",
  "tracing",
 ]
