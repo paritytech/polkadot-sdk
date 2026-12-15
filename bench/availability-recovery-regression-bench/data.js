@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797363079209,
+  "lastUpdate": 1797370188124,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "41779041+alvicsam@users.noreply.github.com",
-            "name": "Alexander Samusev",
-            "username": "alvicsam"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "81c6db69432b41622d1054b4d3b53068f60bccde",
-          "message": "ci: add parity-default-persistent runners for mq (#12507)\n\ncc https://github.com/paritytech/devops/issues/5413",
-          "timestamp": "2026-06-29T16:07:05Z",
-          "tree_id": "bf6c4c1b01ca5ff85fbb8bd9cb2059da6fc86600",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/81c6db69432b41622d1054b4d3b53068f60bccde"
-        },
-        "date": 1782759823914,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.13903530666666666,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 10.793281700966665,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.1240846083333333,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "cyrill@parity.io",
+            "name": "xermicus",
+            "username": "xermicus"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "cba83f3d2a71a8c027eb2f317303350998952a16",
+          "message": "pallet-revive: charge caller for PVM callee frame memory (#14298)\n\nFollow up to #12673: the caller of a PVM contract pays for the memory\nthe callee's code declares. Each time a frame of PVM code starts (a\ncall, a delegate call, a constructor or the first frame of a\ntransaction), its caller is charged per page of read-write data and of\nstack that the code declares.\n\n---------\n\nSigned-off-by: Cyrill Leutwiler <bigcyrill@hotmail.com>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-15T19:50:15Z",
+          "tree_id": "97eeb63bd17bc04744fb5c86e6d7dcbccc4a271e",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/cba83f3d2a71a8c027eb2f317303350998952a16"
+        },
+        "date": 1797370147701,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.12394186993333337,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 11.777821688066663,
             "unit": "seconds"
           }
         ]
