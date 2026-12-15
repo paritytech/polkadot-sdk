@@ -28,6 +28,7 @@ use crate::common::{
 use cumulus_client_spec_msg::{
 	fetch_protocol_config, protocol_name, run_archiver, run_backfill, run_receiver,
 	run_request_handler, Archive, AuxArchiveStore, Budget, NetworkTransport, Receiver, Transport,
+	ARCHIVE_PRUNING,
 };
 use cumulus_primitives_core::ParaId;
 use cumulus_relay_chain_interface::RelayChainInterface;
@@ -42,10 +43,18 @@ use sp_runtime::generic::BlockId;
 use std::{collections::BTreeMap, sync::Arc};
 
 /// Speculative messaging configuration.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct SpecMsgConfig {
 	/// The collators to fetch each source chain's messages from, in the order to try them.
 	pub peers: BTreeMap<ParaId, Vec<MultiaddrWithPeerId>>,
+	/// How many blocks behind the finalized one to keep roots and register history for.
+	pub archive_pruning: u64,
+}
+
+impl Default for SpecMsgConfig {
+	fn default() -> Self {
+		Self { peers: BTreeMap::new(), archive_pruning: ARCHIVE_PRUNING }
+	}
 }
 
 /// The receiver a collator feeds its inherent and collations from.
@@ -102,7 +111,12 @@ where
 	spawner.spawn_blocking(
 		"spec-msg-archiver",
 		Some("spec-msg"),
-		run_archiver::<Block, _, _>(client.clone(), backend.clone(), archive.clone()),
+		run_archiver::<Block, _, _>(
+			client.clone(),
+			backend.clone(),
+			archive.clone(),
+			config.archive_pruning,
+		),
 	);
 	spawner.spawn(
 		"spec-msg-backfill",

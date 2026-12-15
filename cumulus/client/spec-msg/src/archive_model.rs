@@ -46,17 +46,17 @@ use std::{
 const STEPS: usize = 1500;
 const SEEDS: [u64; 2] = [0x5EC_3A55, 0xA4C_41BE];
 
-/// How often finality comes, in percent of steps, and the serving horizon in clock units (a block
-/// takes 1 to 8). Odd seeds lag finality behind a long horizon, so deep reorgs and many kept roots.
+/// How often finality comes, in percent of steps, and how many blocks to keep behind it. Odd seeds
+/// finalize rarely and keep more blocks, so deep reorgs and many kept roots.
 struct Profile {
 	finality: u64,
-	horizon: u64,
+	keep: u64,
 }
 
 fn profile(seed: u64) -> Profile {
 	match seed % 2 {
-		0 => Profile { finality: 25, horizon: 40 },
-		_ => Profile { finality: 6, horizon: 150 },
+		0 => Profile { finality: 25, keep: 6 },
+		_ => Profile { finality: 6, keep: 25 },
 	}
 }
 
@@ -98,22 +98,18 @@ fn is_channel(stream: &StreamId) -> bool {
 
 #[derive(Clone, Debug)]
 enum Op {
-	/// Archive a child of the tip, `dt` after the previous block. `bad`: the header commits
-	/// another root than the sends make.
-	Import { sends: Vec<(StreamId, Vec<Vec<u8>>)>, bad: bool, dt: u64 },
+	/// Archive a child of the tip. `bad`: the header commits another root than the sends make.
+	Import { sends: Vec<(StreamId, Vec<Vec<u8>>)>, bad: bool },
 	/// Reorg to the block at `to`.
 	Rewind { to: u64 },
-	/// Finalize the block at `to` and retain with `marks`, cutting `horizon` before now.
-	Finalize { to: u64, marks: BTreeMap<StreamId, u64>, horizon: u64 },
+	/// Finalize the block at `to` and retain with `marks` and `keep` blocks behind it.
+	Finalize { to: u64, marks: BTreeMap<StreamId, u64>, keep: u64 },
 	/// Reopen the archive on the same store.
 	Restart,
-	/// Let time pass without blocks.
-	Wait { dt: u64 },
 }
 
 struct Block {
 	hash: u64,
-	imported_at: u64,
 	/// Leaf count per stream after this block.
 	counts: BTreeMap<StreamId, u64>,
 	/// Streams this block sent on.
@@ -145,7 +141,6 @@ struct Sim {
 	leaves: BTreeMap<StreamId, Vec<Vec<u8>>>,
 	frontiers: BTreeMap<StreamId, MmrFrontier>,
 	next_hash: u64,
-	clock: u64,
 	finalized: u64,
 	/// The oldest block retention keeps, once it ran.
 	oldest: Option<u64>,
@@ -157,7 +152,6 @@ struct Sim {
 fn genesis() -> Block {
 	Block {
 		hash: 0,
-		imported_at: 0,
 		counts: BTreeMap::new(),
 		sent: BTreeSet::new(),
 		paged: BTreeSet::new(),
@@ -169,7 +163,7 @@ fn genesis() -> Block {
 
 /// The archive's key layout, rebuilt here so the store can be audited.
 fn key(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
-	let mut key = b"spec-msg/archive/v2/".to_vec();
+	let mut key = b"spec-msg/archive/v3/".to_vec();
 	key.push(kind);
 	for part in parts {
 		key.extend_from_slice(part);
@@ -195,7 +189,6 @@ impl Sim {
 			leaves: BTreeMap::new(),
 			frontiers: BTreeMap::new(),
 			next_hash: 1000,
-			clock: 1000,
 			finalized: 0,
 			oldest: None,
 			floors: BTreeMap::new(),
@@ -223,8 +216,7 @@ impl Sim {
 	/// Apply `op`; `Ok(false)` if it does not apply to this state (a shrunk sequence).
 	fn apply(&mut self, op: &Op) -> Result<bool, String> {
 		match op {
-			Op::Import { sends, bad, dt } => {
-				self.clock += dt;
+			Op::Import { sends, bad } => {
 				let number = self.chain.len() as u64;
 				let parent = self.chain.last().expect("genesis");
 				let (parent_hash, mut counts, parent_state) =
@@ -251,7 +243,7 @@ impl Sim {
 					root => root,
 				};
 				self.archive
-					.import_block(hash, parent_hash, number, self.clock, sends.clone(), committed)
+					.import_block(hash, parent_hash, number, sends.clone(), committed)
 					.map_err(|e| format!("[apply] import #{number}: {e:?}"))?;
 				let state_at = if sent.is_empty() { parent_state } else { Some(number) };
 				let paged = sent
@@ -272,7 +264,6 @@ impl Sim {
 					.collect();
 				self.chain.push(Block {
 					hash,
-					imported_at: self.clock,
 					counts,
 					sent,
 					paged,
@@ -312,13 +303,12 @@ impl Sim {
 					self.frontiers.insert(*stream, frontier_at(leaves, leaves.len()));
 				}
 			},
-			Op::Finalize { to, marks, horizon } => {
+			Op::Finalize { to, marks, keep } => {
 				if *to == 0 || *to < self.finalized || *to > self.tip() {
 					return Ok(false);
 				}
-				let cutoff = self.clock.saturating_sub(*horizon);
 				self.archive
-					.retain(self.chain[*to as usize].hash, Some(marks), cutoff)
+					.retain(self.chain[*to as usize].hash, Some(marks), *keep)
 					.map_err(|e| format!("[apply] retain at #{to}: {e:?}"))?;
 				self.side.retain(|side| {
 					if side.common >= *to {
@@ -328,10 +318,7 @@ impl Sim {
 					false
 				});
 				self.finalized = *to;
-				let mut oldest = self.oldest.unwrap_or(1);
-				while oldest < *to && self.chain[oldest as usize].imported_at < cutoff {
-					oldest += 1;
-				}
+				let oldest = self.oldest.unwrap_or(1).max(to.saturating_sub(*keep));
 				self.oldest = Some(oldest);
 				let first_kept = &self.chain[oldest as usize];
 				for (stream, count) in &self.chain[*to as usize].counts {
@@ -346,7 +333,6 @@ impl Sim {
 				}
 			},
 			Op::Restart => self.archive = TestArchive::open(self.store.clone()),
-			Op::Wait { dt } => self.clock += dt,
 		}
 		Ok(true)
 	}
@@ -639,13 +625,12 @@ fn generate(sim: &Sim, rng: &mut Rng, uniq: &mut u32, profile: &Profile) -> Op {
 		}
 		// A watermark for a channel the sender does not have.
 		marks.insert(channel(9999), rng.range(0, 50));
-		return Op::Finalize { to, marks, horizon: profile.horizon };
+		// Sometimes keep only the finalized block, so the window also shrinks and widens.
+		let keep = if rng.chance(20) { 0 } else { profile.keep };
+		return Op::Finalize { to, marks, keep };
 	}
 	if (finality..finality + 7).contains(&roll) {
 		return Op::Restart;
-	}
-	if (finality + 7..finality + 15).contains(&roll) {
-		return Op::Wait { dt: rng.range(20, 120) };
 	}
 	let mut sends = Vec::new();
 	if rng.chance(65) {
@@ -674,7 +659,7 @@ fn generate(sim: &Sim, rng: &mut Rng, uniq: &mut u32, profile: &Profile) -> Op {
 	if rng.chance(3) {
 		sends.push((streams()[rng.range(0, 5) as usize], vec![]));
 	}
-	Op::Import { sends, bad: rng.chance(3), dt: rng.range(1, 8) }
+	Op::Import { sends, bad: rng.chance(3) }
 }
 
 /// Run `ops` from scratch, checking after each; the failing step and why.
@@ -728,7 +713,6 @@ fn run(seed: u64, steps: usize) -> BTreeMap<&'static str, usize> {
 			Op::Rewind { .. } => "rewind",
 			Op::Finalize { .. } => "finalize",
 			Op::Restart => "restart",
-			Op::Wait { .. } => "wait",
 		};
 		*mix.entry(name).or_default() += 1;
 		ops.push(op);

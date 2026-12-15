@@ -47,19 +47,11 @@ use sp_runtime::{
 	traits::{Block as BlockT, Header as HeaderT, Zero},
 	SaturatedConversion,
 };
-use std::{
-	collections::BTreeMap,
-	sync::Arc,
-	time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use std::{collections::BTreeMap, sync::Arc};
 
-/// How long block boundaries, and the proof material of streams without a watermark, are kept.
-/// It mirrors relay-chain availability retention.
-pub const SERVING_HORIZON: Duration = Duration::from_secs(25 * 60 * 60);
-
-fn now() -> u64 {
-	SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
-}
+/// How many blocks behind the finalized one the archive keeps by default. The window must outlast
+/// the relay parent of any sealed block a collator may still resubmit.
+pub const ARCHIVE_PRUNING: u64 = 45_000;
 
 /// Keep `archive` in step with `client` until the client's notification streams end. Calls the
 /// runtime and the store synchronously; spawn it as a blocking task.
@@ -67,6 +59,7 @@ pub async fn run_archiver<Block, C, S>(
 	client: Arc<C>,
 	backend: Arc<impl Backend<Block>>,
 	archive: Arc<RwLock<Archive<Block::Hash, S>>>,
+	archive_pruning: u64,
 ) where
 	Block: BlockT,
 	C: ProvideRuntimeApi<Block> + BlockchainEvents<Block> + Send + Sync + 'static,
@@ -77,7 +70,7 @@ pub async fn run_archiver<Block, C, S>(
 	// until the notification is dropped or the pin cache evicts it.
 	let imports = client.every_import_notification_stream();
 	let finality = client.finality_notification_stream();
-	Archiver { client, chain: backend.blockchain(), archive, stuck_at: None }
+	Archiver { client, chain: backend.blockchain(), archive, archive_pruning, stuck_at: None }
 		.run(imports, finality)
 		.await;
 }
@@ -86,6 +79,7 @@ struct Archiver<'a, Block: BlockT, C, S> {
 	chain: &'a dyn BlockchainBackend<Block>,
 	client: Arc<C>,
 	archive: Arc<RwLock<Archive<Block::Hash, S>>>,
+	archive_pruning: u64,
 	/// The block whose unavailable state was last reported.
 	stuck_at: Option<Block::Hash>,
 }
@@ -262,7 +256,6 @@ where
 			hash,
 			*header.parent_hash(),
 			(*header.number()).saturated_into(),
-			now(),
 			frontiers,
 			read_streams_root(header.digest()),
 		);
@@ -312,7 +305,6 @@ where
 			hash,
 			*header.parent_hash(),
 			(*header.number()).saturated_into(),
-			now(),
 			sends,
 			committed,
 		);
@@ -376,8 +368,11 @@ where
 	/// Apply retention at `finalized`, if archived.
 	fn retain(&self, finalized: Block::Hash) -> bool {
 		let watermarks = self.watermarks(finalized);
-		let cutoff = now().saturating_sub(SERVING_HORIZON.as_secs());
-		if let Err(e) = self.archive.write().retain(finalized, watermarks.as_ref(), cutoff) {
+		let result =
+			self.archive
+				.write()
+				.retain(finalized, watermarks.as_ref(), self.archive_pruning);
+		if let Err(e) = result {
 			log::warn!(target: LOG_TARGET, "Archive retention failed: {e:?}");
 			return false;
 		}
@@ -611,6 +606,7 @@ mod tests {
 			chain: &chain,
 			client: runtime.clone(),
 			archive: archive.clone(),
+			archive_pruning: ARCHIVE_PRUNING,
 			stuck_at: None,
 		};
 		futures::executor::block_on(async {
@@ -677,8 +673,13 @@ mod tests {
 		let store = Arc::new(crate::MemoryStore::default());
 		let client = Arc::new(Runtime::default());
 		let archive = Arc::new(RwLock::new(Archive::open(store.clone())));
-		let mut worker =
-			Archiver { chain: &chain, client: client.clone(), archive, stuck_at: None };
+		let mut worker = Archiver {
+			chain: &chain,
+			client: client.clone(),
+			archive,
+			archive_pruning: ARCHIVE_PRUNING,
+			stuck_at: None,
+		};
 		assert!(worker.finalize(first));
 		*client.read_error.lock() = Some((missing, true));
 		assert!(matches!(worker.follow(missing), Err(ImportError::Pruned)));
@@ -707,7 +708,7 @@ mod tests {
 		let old_root = model.send(&sends);
 		first.digest.push(DigestItem::Consensus(SPMS_ENGINE_ID, old_root.encode()));
 		Archive::open(store.clone())
-			.import_block(first.hash(), first.parent_hash, 0, 0, sends, Some(old_root))
+			.import_block(first.hash(), first.parent_hash, 0, sends, Some(old_root))
 			.unwrap();
 		let mut gap = Header::new_from_number(1);
 		gap.parent_hash = first.hash();
@@ -729,7 +730,13 @@ mod tests {
 		});
 		*client.read_error.lock() = Some((missing, true));
 		let archive = Arc::new(RwLock::new(Archive::open(store)));
-		let worker = Archiver { chain: &chain, client, archive: archive.clone(), stuck_at: None };
+		let worker = Archiver {
+			chain: &chain,
+			client,
+			archive: archive.clone(),
+			archive_pruning: ARCHIVE_PRUNING,
+			stuck_at: None,
+		};
 		let (tx, imports) = tracing_unbounded("archive-imports", 8);
 		let (_final_tx, finality) = tracing_unbounded("archive-finality", 8);
 		drop(tx);
@@ -759,6 +766,7 @@ mod tests {
 			chain: &chain,
 			client: client.clone(),
 			archive: archive.clone(),
+			archive_pruning: ARCHIVE_PRUNING,
 			stuck_at: None,
 		};
 
@@ -780,6 +788,28 @@ mod tests {
 	}
 
 	#[test]
+	fn the_worker_applies_the_configured_archive_window() -> Result<(), crate::ArchiveError> {
+		let chain = Blockchain::<Block>::new();
+		let mut worker = Archiver {
+			chain: &chain,
+			client: Arc::new(Runtime::default()),
+			archive: Arc::new(RwLock::new(Archive::open(crate::MemoryStore::default()))),
+			archive_pruning: 1,
+			stuck_at: None,
+		};
+		let first = Hash::repeat_byte(1);
+		let second = Hash::repeat_byte(2);
+		worker.archive.write().import_block(first, Hash::zero(), 1, vec![], None)?;
+		worker.archive.write().import_block(second, first, 2, vec![], None)?;
+		assert!(worker.retain(second));
+		assert!(worker.archive.read().contains(&first));
+		worker.archive_pruning = 0;
+		assert!(worker.retain(second));
+		assert!(!worker.archive.read().contains(&first));
+		Ok(())
+	}
+
+	#[test]
 	fn retention_uses_only_the_ack_at_the_finalized_sender_block() {
 		let chain = Blockchain::<Block>::new();
 		let client = Arc::new(Runtime::default());
@@ -788,6 +818,7 @@ mod tests {
 			chain: &chain,
 			client: client.clone(),
 			archive: archive.clone(),
+			archive_pruning: ARCHIVE_PRUNING,
 			stuck_at: None,
 		};
 		let lane = OutChannelId { recipient: 2000.into(), domain: 0, num: 1 };
@@ -798,9 +829,9 @@ mod tests {
 		let root = Model::default().send(&sends);
 		archive
 			.write()
-			.import_block(finalized, Hash::zero(), 1, 0, sends, Some(root))
+			.import_block(finalized, Hash::zero(), 1, sends, Some(root))
 			.unwrap();
-		archive.write().import_block(best, finalized, 2, 0, vec![], None).unwrap();
+		archive.write().import_block(best, finalized, 2, vec![], None).unwrap();
 		client.acks.lock().insert(best, [(lane, MessagePosition(5))].into());
 
 		assert!(worker.retain(finalized));

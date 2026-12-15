@@ -337,7 +337,7 @@ impl World {
 		self.peers
 			.archive
 			.write()
-			.import_block(hash, parent, number, 0, sends, Some(root))
+			.import_block(hash, parent, number, sends, Some(root))
 			.unwrap();
 		self.every_root.push(root);
 		self.blocks.push(SourceBlock { hash, root, model, channel: payloads, acks });
@@ -458,7 +458,7 @@ impl World {
 			self.peers
 				.archive
 				.write()
-				.retain(self.blocks[n].hash, Some(&BTreeMap::new()), 0)
+				.retain(self.blocks[n].hash, Some(&BTreeMap::new()), u64::MAX)
 				.unwrap();
 		}
 		let last = self.unfinalized.iter().take_while(|b| b.root_block <= self.relay_final).count();
