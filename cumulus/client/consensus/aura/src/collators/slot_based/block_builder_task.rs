@@ -36,7 +36,7 @@ use codec::{Codec, Encode};
 use cumulus_client_collator::service::ServiceInterface as CollatorServiceInterface;
 use cumulus_client_consensus_common::{
 	self as consensus_common, fetch_included_from_relay_chain, get_relay_slot,
-	ParachainBlockImportMarker, ParentSearchParams,
+	has_runtime_upgrade_digest, ParachainBlockImportMarker, ParentSearchParams,
 };
 use cumulus_client_proof_size_recording::prepare_proof_size_recording_aux_data;
 use cumulus_client_resubmission_store::prepare_resubmission_aux_data;
@@ -165,13 +165,28 @@ impl SchedulingParams {
 		Client: ProvideRuntimeApi<Block>,
 		Client::Api: SchedulingV3EnabledApi<Block> + RelayParentOffsetApi<Block> + ApiExt<Block>,
 	{
-		let api = onchain_runtime_api(para_client);
-
 		Self {
-			v3_enabled: api.scheduling_v3_enabled(at).unwrap_or(false),
-			relay_parent_offset: api.relay_parent_offset(at).unwrap_or_default(),
+			v3_enabled: v3_enabled_at(para_client, at),
+			relay_parent_offset: onchain_runtime_api(para_client)
+				.relay_parent_offset(at)
+				.unwrap_or_default(),
 		}
 	}
+}
+
+/// Whether the runtime at `at` has scheduling V3 enabled, i.e. whether its children run under V3.
+fn v3_enabled_at<Block: BlockT, Client>(para_client: &Client, at: Block::Hash) -> bool
+where
+	Client: ProvideRuntimeApi<Block>,
+	Client::Api: SchedulingV3EnabledApi<Block> + ApiExt<Block>,
+{
+	onchain_runtime_api(para_client)
+		.scheduling_v3_enabled(at)
+		.unwrap_or_else(|error| {
+			tracing::debug!(target: LOG_TARGET, ?error, ?at, "Failed to read V3 status.");
+			// V2 is the conservative reading: the parent search never resubmits such blocks.
+			false
+		})
 }
 
 /// Everything the builder needs for one slot, all derived from a single [`SchedulingParams`].
@@ -451,6 +466,8 @@ where
 			&*self.para_backend,
 			self.para_id,
 			search_params,
+			// Per block from the para runtime: the relay enables the V3 node feature earlier.
+			|hash| v3_enabled_at(&*self.para_client, hash),
 			|parent| {
 				// Never build on a "middle block" that isn't the last block in a core. Without the
 				// digest we run in compatibility mode and all parents are valid.
@@ -500,15 +517,10 @@ where
 
 		let best_parent_header = parent_search_result.best_parent_header;
 		// The whole resubmittable prefix is adopted here and later resubmitted under the tip's
-		// claimed author, with no awareness of a boundary inside it. This is not yet correct in two
-		// cases.
+		// claimed author.
 		// TODO(https://github.com/paritytech/polkadot-sdk/issues/13631): across an aura authority-set
 		// change, a block built by the old set cannot be resubmitted by the new set, because its
 		// PVF checks the scheduling signature against the old authorities and the current slot.
-		// TODO(https://github.com/paritytech/polkadot-sdk/issues/13660): across a parachain runtime
-		// upgrade, a delayed upgrade block resubmitted in the new format is rejected by the old
-		// code, and blocks built on the upgrade block in the old format are rejected by the new
-		// code.
 		let resubmittable_headers = parent_search_result.resubmittable_segment;
 
 		// Building on a parent that already sits on our relay parent would put two blocks on the
@@ -722,34 +734,16 @@ where
 			})
 			.collect::<Vec<_>>();
 
+		let resubmittable_headers =
+			bucket_by_selector::<Block>(&cx.resubmittable_headers, cores.total_cores());
+		cores.visit_least_queued_first::<Block>(&resubmittable_headers);
+
 		tracing::debug!(
 			target: LOG_TARGET,
 			?blocks_per_cores,
-			core_indices = ?cores.core_indices(),
+			visiting_order = ?cores.visiting_order(),
 			"Core configuration",
 		);
-
-		// Core affinity serves two purposes: spread resubmission work over the assigned cores
-		// instead of piling it on one, and keep each resubmittable block on a single core so it is
-		// not refetched by another. The second holds only while the assigned cores keep their
-		// order across slots; when it shifts, a duplicate refetch is possible if the block is
-		// re-advertised within ~4s.
-		let total_cores = cores.total_cores();
-		let mut resubmittable_headers: PerSelectorResubmittableHeaders<Block> = HashMap::new();
-		if total_cores > 0 {
-			for header in &cx.resubmittable_headers {
-				let Some(core_info) = CumulusDigestItem::find_core_info(header.digest()) else {
-					tracing::warn!(
-						target: LOG_TARGET,
-						block_hash = ?header.hash(),
-						"Skipping resubmittable entry without CoreInfo digest.",
-					);
-					continue;
-				};
-				let target = (core_info.selector.0 as u32) % total_cores;
-				resubmittable_headers.entry(target).or_default().push(header.clone());
-			}
-		}
 
 		Ok(Some(CorePlan {
 			block_time: self.relay_chain_slot_duration / number_of_blocks,
@@ -759,6 +753,37 @@ where
 			resubmittable_headers,
 		}))
 	}
+}
+
+/// Group resubmittable headers by build selector, keyed `selector % total_cores`.
+///
+/// Core affinity serves two purposes: spread resubmission work over the assigned cores instead of
+/// piling it on one, and keep each resubmittable block on a single core so it is not refetched by
+/// another. The second holds only while the assigned cores keep their order across slots; when it
+/// shifts, a duplicate refetch is possible if the block is re-advertised within ~4s.
+pub(super) fn bucket_by_selector<Block: BlockT>(
+	headers: &[Block::Header],
+	total_cores: u32,
+) -> PerSelectorResubmittableHeaders<Block> {
+	let mut buckets: PerSelectorResubmittableHeaders<Block> = HashMap::new();
+	if total_cores == 0 {
+		return buckets;
+	}
+	for header in headers {
+		let Some(core_info) = CumulusDigestItem::find_core_info(header.digest()) else {
+			tracing::warn!(
+				target: LOG_TARGET,
+				block_hash = ?header.hash(),
+				"Skipping resubmittable entry without CoreInfo digest.",
+			);
+			continue;
+		};
+		buckets
+			.entry((core_info.selector.0 as u32) % total_cores)
+			.or_default()
+			.push(header.clone());
+	}
+	buckets
 }
 
 /// Run block-builder.
@@ -891,6 +916,7 @@ where
 			} = plan;
 			let total_cores = cores.total_cores();
 			let mut pov_parent_header = cx.initial_parent_header.clone();
+			let mut scheduling_changed = false;
 
 			for blocks_per_core in blocks_per_cores {
 				let core_info = cores.core_info();
@@ -907,35 +933,41 @@ where
 
 				// Time the core build so we can pace after submitting (send early, then sleep).
 				let core_start = Instant::now();
-				let maybe_parts = match build_collation_parts_for_core(BuildCollationParams {
-					pov_parent_header: pov_parent_header.clone(),
-					relay_parent_header: cx.relay_parent(),
-					max_pov_size: cx.max_pov_size,
-					para_id,
-					relay_client: &env.relay_client,
-					code_hash_provider: &code_hash_provider,
-					slot_claim: &cx.slot_claim,
-					collator: &mut collator,
-					allowed_pov_size: cx.allowed_pov_size,
-					core_info: core_info.clone(),
-					core_index: this_core_index,
-					block_time,
-					blocks_per_core,
-					time_for_core,
-					is_last_core_in_parachain_slot: cores.is_last_core() &&
-						slot_time.is_parachain_slot_ending(cx.para_slot_duration.as_duration()),
-					collator_peer_id,
-					relay_parent_data: rp_data,
-					total_number_of_blocks: number_of_blocks,
-					included_hash_at_execution: cx.included_header_at_execution.hash(),
-					relay_slot: cx.relay_slot,
-					para_slot: cx.para_slot.slot,
-					para_client: &*env.para_client,
-				})
-				.await
-				{
-					Ok(maybe_parts) => maybe_parts,
-					Err(()) => return,
+				// `cx` predates a scheduling-params change, so later cores only resubmit.
+				let maybe_parts = if scheduling_changed {
+					None
+				} else {
+					match build_collation_parts_for_core(BuildCollationParams {
+						pov_parent_header: pov_parent_header.clone(),
+						relay_parent_header: cx.relay_parent(),
+						max_pov_size: cx.max_pov_size,
+						para_id,
+						relay_client: &env.relay_client,
+						code_hash_provider: &code_hash_provider,
+						slot_claim: &cx.slot_claim,
+						collator: &mut collator,
+						allowed_pov_size: cx.allowed_pov_size,
+						core_info: core_info.clone(),
+						core_index: this_core_index,
+						block_time,
+						blocks_per_core,
+						time_for_core,
+						is_last_core_in_parachain_slot: cores.is_last_core() &&
+							slot_time
+								.is_parachain_slot_ending(cx.para_slot_duration.as_duration()),
+						collator_peer_id,
+						relay_parent_data: rp_data,
+						total_number_of_blocks: number_of_blocks,
+						included_hash_at_execution: cx.included_header_at_execution.hash(),
+						relay_slot: cx.relay_slot,
+						para_slot: cx.para_slot.slot,
+						para_client: &*env.para_client,
+					})
+					.await
+					{
+						Ok(maybe_parts) => maybe_parts,
+						Err(()) => return,
+					}
 				};
 
 				let has_fresh = maybe_parts.is_some();
@@ -953,6 +985,14 @@ where
 						break;
 					};
 					pov_parent_header = tip_header.clone();
+					// Bundle building stops after an upgrade, so only the tip can carry it. Only a
+					// change to the scheduling params invalidates `cx` for later cores.
+					scheduling_changed = has_runtime_upgrade_digest(tip_header) &&
+						SchedulingParams::at(&*env.para_client, tip_header.hash()) !=
+							SchedulingParams {
+								v3_enabled: cx.v3_enabled,
+								relay_parent_offset: cx.relay_parent_offset,
+							};
 				}
 
 				// Breaking here assumes the next cores will not be able to build a new block
@@ -1387,11 +1427,7 @@ where
 		proofs.push(Arc::unwrap_or_clone(proof));
 
 		let full_core_digest = CumulusDigestItem::contains_use_full_core(parent_header.digest());
-		let runtime_upgrade_digest = parent_header
-			.digest()
-			.logs
-			.iter()
-			.any(|it| matches!(it, sp_runtime::DigestItem::RuntimeEnvironmentUpdated));
+		let runtime_upgrade_digest = has_runtime_upgrade_digest(&parent_header);
 
 		if full_core_digest || runtime_upgrade_digest {
 			tracing::trace!(
@@ -1557,37 +1593,70 @@ where
 
 /// Return value of [`determine_cores`].
 pub struct Cores {
-	selector: CoreSelector,
+	order: Vec<u8>,
+	position: usize,
 	claim_queue_offset: ClaimQueueOffset,
 	core_indices: Vec<CoreIndex>,
 }
 
 impl Cores {
+	/// Visit `core_indices` in selector order.
+	pub(super) fn new(core_indices: Vec<CoreIndex>, claim_queue_offset: ClaimQueueOffset) -> Self {
+		let order = (0..core_indices.len()).map(|s| s as u8).collect();
+		Self { order, position: 0, claim_queue_offset, core_indices }
+	}
+
+	/// Visit the cores with the fewest queued candidates first, ties by selector.
+	///
+	/// Cores get room in the unincluded segment in visiting order. Always starting at selector 0
+	/// lets the first core keep extra queued candidates, which delay every later block for good.
+	/// Counting candidates (one per bundle) keeps the selector order while queues are level.
+	pub(super) fn visit_least_queued_first<Block: BlockT>(
+		&mut self,
+		queued: &PerSelectorResubmittableHeaders<Block>,
+	) {
+		let candidates = |selector: u8| {
+			queued.get(&(selector as u32)).map_or(0, |headers| {
+				headers
+					.iter()
+					.filter(|h| {
+						CumulusDigestItem::is_last_block_in_core(h.digest()).unwrap_or(true)
+					})
+					.count()
+			})
+		};
+		self.order.sort_by_key(|s| (candidates(*s), *s));
+	}
+
+	fn selector(&self) -> CoreSelector {
+		CoreSelector(self.order[self.position])
+	}
+
 	/// Returns the current [`CoreInfo`].
 	pub fn core_info(&self) -> CoreInfo {
 		CoreInfo {
-			selector: self.selector,
+			selector: self.selector(),
 			claim_queue_offset: self.claim_queue_offset,
 			number_of_cores: (self.core_indices.len() as u16).into(),
 		}
 	}
 
-	/// Returns the core indices.
-	fn core_indices(&self) -> &[CoreIndex] {
-		&self.core_indices
+	/// Core indices in visiting order.
+	fn visiting_order(&self) -> Vec<CoreIndex> {
+		self.order.iter().map(|s| self.core_indices[*s as usize]).collect()
 	}
 
 	/// Returns the current [`CoreIndex`].
 	pub fn core_index(&self) -> CoreIndex {
-		self.core_indices[self.selector.0 as usize]
+		self.core_indices[self.selector().0 as usize]
 	}
 
 	/// Advance to the next available core.
 	///
 	/// Returns `false` if there is no core left.
-	fn advance(&mut self) -> bool {
-		if self.selector.0 as usize + 1 < self.core_indices.len() {
-			self.selector.0 += 1;
+	pub(super) fn advance(&mut self) -> bool {
+		if self.position + 1 < self.order.len() {
+			self.position += 1;
 			true
 		} else {
 			false
@@ -1602,15 +1671,16 @@ impl Cores {
 	/// Truncate `cores` to `max_cores`.
 	pub fn truncate_cores(&mut self, max_cores: u32) {
 		self.core_indices.truncate(max_cores as usize);
+		self.order.retain(|s| (*s as usize) < self.core_indices.len());
 	}
 
 	/// Returns the number of cores left.
 	fn cores_left(&self) -> u32 {
-		self.total_cores() - self.selector.0 as u32
+		(self.order.len() - self.position) as u32
 	}
 
 	/// Returns if the current core is the last core.
-	fn is_last_core(&self) -> bool {
+	pub(super) fn is_last_core(&self) -> bool {
 		self.cores_left() == 1
 	}
 }
@@ -1763,15 +1833,8 @@ pub async fn determine_cores<RI: RelayChainInterface + 'static>(
 		.iter_claims_at_depth_for_para(relay_parent_offset as _, para_id)
 		.collect::<Vec<_>>();
 
-	Ok(if core_indices.is_empty() {
-		None
-	} else {
-		Some(Cores {
-			selector: CoreSelector(0),
-			claim_queue_offset: ClaimQueueOffset(relay_parent_offset as u8),
-			core_indices,
-		})
-	})
+	Ok((!core_indices.is_empty())
+		.then(|| Cores::new(core_indices, ClaimQueueOffset(relay_parent_offset as u8))))
 }
 
 #[cfg(test)]

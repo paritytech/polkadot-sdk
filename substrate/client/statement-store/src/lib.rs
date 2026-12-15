@@ -33,8 +33,8 @@
 //! * There may not be more than `MAX_TOTAL_STATEMENTS` total statements with `MAX_TOTAL_SIZE` size.
 //!   To satisfy this, statements are removed from the store starting with the lowest
 //!   `global_priority` until a constraint is satisfied.
-//! * On the v2 DHT path, the statements kept for DHT affinity and the transient ones each have
-//!   their own size limit. Statements kept only for explicit affinity have no limit of their own.
+//! * On the DHT path, the statements kept for DHT affinity and the transient ones each have their
+//!   own size limit. Statements kept only for explicit affinity have no limit of their own.
 //!
 //! When a new statement is inserted that would not satisfy constraints in the first place, no
 //! statements are deleted and a `Rejected` result is returned.
@@ -72,9 +72,10 @@ use sp_core::{crypto::UncheckedFrom, hexdisplay::HexDisplay, traits::SpawnNamed,
 use sp_runtime::traits::Block as BlockT;
 use sp_statement_store::{
 	runtime_api::{StatementSource, StatementStoreExt},
-	AccountId, AdmittedBatch, BlockHash, Channel, DecryptionKey, FilterDecision, Hash,
-	InvalidReason, OptimizedTopicFilter, RejectionReason, Result, SignatureVerificationResult,
-	Statement, StatementAllowance, StatementEvent, SubmitResult,
+	short_hash, AccountId, AdmittedBatch, BlockHash, Channel, DecryptionKey, FilterDecision, Hash,
+	HashWalkCursor, HashesBatch, InvalidReason, OptimizedTopicFilter, RejectionReason, Result,
+	ShortHash, SignatureVerificationResult, Statement, StatementAllowance, StatementEvent,
+	SubmitResult,
 };
 pub use sp_statement_store::{Error, StatementStore, Topic, MAX_TOPICS};
 use std::{
@@ -582,17 +583,17 @@ pub const DEFAULT_NETWORK_WORKERS: usize = 1;
 /// Default maximum statements per second per peer before rate limiting kicks in.
 pub use sc_network_statement::config::DEFAULT_STATEMENTS_PER_SECOND as DEFAULT_RATE_LIMIT;
 
-/// Default replication factor (K) for v2 DHT-affinity statement routing.
+/// Default replication factor (K) for DHT-affinity statement routing.
 pub use sc_network_statement::config::DEFAULT_REPLICATION_FACTOR;
 
-/// Default inbound slots for full peers on the v2 DHT statement path.
+/// Default inbound slots for full peers on the DHT statement path.
 pub use sc_network_statement::config::DEFAULT_IN_PEERS;
 
-/// Default gossip target for v2 DHT-affinity statement routing.
+/// Default gossip target for DHT-affinity statement routing.
 pub use sc_network_statement::config::DEFAULT_GOSSIP_TARGET;
 
-/// Parameters of the v2 DHT statement path.
-pub use sc_network_statement::{AffinityTopicsFile, V2DhtConfig};
+/// Parameters of the DHT statement path.
+pub use sc_network_statement::{AffinityTopicsFile, DhtConfig};
 
 /// Default and lowest accepted false-positive rate of the advertised topic-affinity bloom
 /// filter.
@@ -613,8 +614,8 @@ pub struct Config {
 	pub network_workers: usize,
 	/// Maximum statements per second per peer before rate limiting kicks in.
 	pub rate_limit: u32,
-	/// Parameters of the v2 DHT statement path, `None` when the legacy flood path is in use.
-	pub v2dht: Option<V2DhtConfig>,
+	/// Parameters of the DHT statement path, `None` when the legacy flood path is in use.
+	pub dht: Option<DhtConfig>,
 }
 
 impl Config {
@@ -631,7 +632,7 @@ impl Config {
 		if self.network_workers == 0 {
 			return Err(Error::InvalidConfig("network_workers must be greater than zero".into()));
 		}
-		if self.v2dht.as_ref().is_some_and(|cfg| {
+		if self.dht.as_ref().is_some_and(|cfg| {
 			!(cfg.bloom_false_pos_rate >= DEFAULT_BLOOM_FALSE_POS_RATE &&
 				cfg.bloom_false_pos_rate < 1.0)
 		}) {
@@ -656,7 +657,7 @@ impl Config {
 	/// the limit.
 	fn track_max_sizes(&self) -> [Option<usize>; RetentionTrack::COUNT] {
 		let mut max_sizes = [None; RetentionTrack::COUNT];
-		if let Some(cfg) = &self.v2dht {
+		if let Some(cfg) = &self.dht {
 			max_sizes[RetentionTrack::Transient as usize] = cfg.transient_max_size;
 			max_sizes[RetentionTrack::Persistent as usize] = cfg.dht_affinity_max_size;
 		}
@@ -689,7 +690,7 @@ impl Default for Config {
 			purge_after_sec: DEFAULT_PURGE_AFTER_SEC,
 			network_workers: DEFAULT_NETWORK_WORKERS,
 			rate_limit: DEFAULT_RATE_LIMIT,
-			v2dht: None,
+			dht: None,
 		}
 	}
 }
@@ -707,6 +708,10 @@ struct QueryIndex {
 	/// skips held statements. A removal keeps the count, as its holders release it even after a
 	/// re-admission.
 	held: HashMap<Hash, usize>,
+	/// Number of stored and banned statements per short hash, so that an announce is answered
+	/// without a database read. A count, as two statements may share a short hash: unlikely, but
+	/// the entry must stay until the last of them leaves.
+	known_short: HashMap<ShortHash, u8>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
@@ -773,6 +778,24 @@ impl QueryIndex {
 			recent: HashMap::new(),
 			retention_tracks: HashMap::new(),
 			held: HashMap::new(),
+			known_short: HashMap::new(),
+		}
+	}
+
+	/// Counts one more stored or banned statement under the short hash of `hash`.
+	fn note_known(&mut self, hash: &Hash) {
+		let count = self.known_short.entry(short_hash(hash)).or_insert(0);
+		*count = count.saturating_add(1);
+	}
+
+	/// Counts one less stored or banned statement under the short hash of `hash`.
+	fn note_forgotten(&mut self, hash: &Hash) {
+		let short = short_hash(hash);
+		if let Some(count) = self.known_short.get_mut(&short) {
+			*count = count.saturating_sub(1);
+			if *count == 0 {
+				self.known_short.remove(&short);
+			}
 		}
 	}
 
@@ -787,6 +810,7 @@ impl QueryIndex {
 		let dec_key = statement.decryption_key();
 		*self.dec_key_counts.entry(dec_key).or_insert(0) += 1;
 		self.recent.insert(hash, seq);
+		self.note_known(&hash);
 		if !track.is_persistent() {
 			self.retention_tracks.insert(hash, track);
 		}
@@ -794,6 +818,7 @@ impl QueryIndex {
 
 	/// Records a removed statement: decrements cardinalities and drops the hash from `recent`.
 	fn note_remove(&mut self, hash: &Hash, statement: &Statement) {
+		self.note_forgotten(hash);
 		let mut nt = 0;
 		while let Some(topic) = statement.topic(nt) {
 			if let Some(count) = self.topic_counts.get_mut(&topic) {
@@ -1698,12 +1723,25 @@ impl Store {
 
 			let mut evicted_count = 0usize;
 			self.db
-				.iter_column_while(col::EXPIRED, |_| {
+				.iter_column_while(col::EXPIRED, |item| {
 					evicted_count += 1;
+					match <(Hash, u64)>::decode(&mut item.value.as_slice()) {
+						Ok((hash, _)) => query_index.note_known(&hash),
+						Err(_) => log::error!(target: LOG_TARGET, "Corrupt evicted journal entry"),
+					}
 					true
 				})
 				.map_err(|e| Error::Db(e.to_string()))?;
 			submit_index.evicted_count = evicted_count;
+			// Every stored statement has one row in the index by decryption key.
+			let mut iter =
+				self.db.iter(col::INDEX_BY_DEC_KEY).map_err(|e| Error::Db(e.to_string()))?;
+			iter.seek_to_first().map_err(|e| Error::Db(e.to_string()))?;
+			while let Some((key, _)) = iter.next().map_err(|e| Error::Db(e.to_string()))? {
+				if let Some(hash) = hash_from_index_key(&key) {
+					query_index.note_known(&hash);
+				}
+			}
 
 			// Read-side cardinality counters, rebuilt from the index keys alone.
 			for (prefix, count) in self.count_index_prefixes(col::INDEX_BY_TOPIC)? {
@@ -1721,10 +1759,39 @@ impl Store {
 				let Some(dec_key) = parse_dec_key_index_prefix(&prefix) else { continue };
 				query_index.dec_key_counts.insert(dec_key, count);
 			}
+			if submit_index.config.dht.is_some() {
+				self.restore_retention_tracking(&mut query_index)?;
+			}
 		}
 
 		self.known_accounts_count.store(self.count_accounts()?, AtomicOrdering::Relaxed);
 		self.maintain();
+		Ok(())
+	}
+
+	/// Restores the track of every transient and explicit-only statement from the account index.
+	fn restore_retention_tracking(&self, query_index: &mut QueryIndex) -> Result<()> {
+		let mut iter = self.db.iter(col::INDEX_BY_ACCOUNT).map_err(|e| Error::Db(e.to_string()))?;
+		iter.seek_to_first().map_err(|e| Error::Db(e.to_string()))?;
+		while let Some((key, value)) = iter.next().map_err(|e| Error::Db(e.to_string()))? {
+			let Some((_, _, hash)) = parse_account_index_key(&key) else { continue };
+			let Ok(details) = EntryDetails::decode(&mut value.as_slice()) else {
+				log::error!(
+					target: LOG_TARGET,
+					"Corrupt account index entry for statement {:?}",
+					HexDisplay::from(&hash)
+				);
+				continue;
+			};
+			if details.track.is_persistent() {
+				continue;
+			}
+			query_index.retention_tracks.insert(hash, details.track);
+			// Nothing records which transient statements reached a peer, so all are sent again.
+			if details.track == RetentionTrack::Transient {
+				query_index.recent.insert(hash, details.admission_seq);
+			}
+		}
 		Ok(())
 	}
 
@@ -2485,7 +2552,9 @@ impl Store {
 	/// many entries were drained.
 	fn drain_due_evicted(&self, current_time: u64) -> Result<usize> {
 		let mut commit: Vec<(u8, Vec<u8>, Option<Vec<u8>>)> = Vec::new();
-		let mut drained = 0usize;
+		let mut drained = Vec::new();
+		// Blocks resubmissions, which lift a ban themselves, so a ban is not forgotten twice.
+		let _submit_index = self.submit_index.read();
 		{
 			let mut iter =
 				self.db.iter(col::INDEX_EVICTED).map_err(|e| Error::Db(e.to_string()))?;
@@ -2501,17 +2570,22 @@ impl Store {
 				}
 				commit.push((col::EXPIRED, hash.to_vec(), None));
 				commit.push((col::INDEX_EVICTED, key, None));
-				drained += 1;
+				drained.push(hash);
 			}
 		}
 		if !commit.is_empty() {
 			self.db.commit(commit).map_err(|e| Error::Db(e.to_string()))?;
+			let mut query_index = self.query_index.write();
+			for hash in &drained {
+				query_index.note_forgotten(hash);
+			}
 		}
-		Ok(drained)
+		Ok(drained.len())
 	}
 
 	/// Re-check the retention of the tracked statements once they are propagated: the
-	/// resolver's verdict becomes their track, and a statement no affinity covers is removed.
+	/// resolver's verdict becomes their track while that track has room, and a statement no
+	/// affinity covers is removed.
 	fn sweep_retention(&self) {
 		let Some(resolver) = self.retention_fn.get() else { return };
 		let candidates: Vec<(Hash, RetentionTrack)> = {
@@ -2563,7 +2637,7 @@ impl Store {
 								query_index.retention_tracks.insert(hash, verdict);
 							}
 						},
-						// Logged where found, left tracked so the next sweep reports it again.
+						// Logged where found, left tracked so the next sweep tries again.
 						Ok(false) => {},
 						Err(e) => log::warn!(
 							target: LOG_TARGET,
@@ -2999,6 +3073,61 @@ impl StatementStore for Store {
 		}
 
 		Ok((result, processed))
+	}
+
+	fn hashes_by_topic(
+		&self,
+		from: &HashWalkCursor,
+		scan_limit: usize,
+		wanted: &mut dyn FnMut(&Topic) -> bool,
+	) -> Result<HashesBatch> {
+		// A zero limit would never advance the walk.
+		let scan_limit = scan_limit.max(1);
+		let mut hashes = Vec::new();
+		let mut taken = HashSet::new();
+		let mut scanned = 0usize;
+		let mut wanted_topic = None;
+		let mut iter = self.db.iter(col::INDEX_BY_TOPIC).map_err(|e| Error::Db(e.to_string()))?;
+		iter.seek(from.as_bytes()).map_err(|e| Error::Db(e.to_string()))?;
+		while let Some((key, _)) = iter.next().map_err(|e| Error::Db(e.to_string()))? {
+			if scanned == scan_limit {
+				return Ok(HashesBatch { hashes, next: Some(HashWalkCursor::new(key)) });
+			}
+			scanned += 1;
+			let (Some(prefix), Some(hash)) =
+				(prefix_from_index_key(&key), hash_from_index_key(&key))
+			else {
+				continue;
+			};
+			let Ok(topic) = <[u8; 32]>::try_from(prefix).map(Topic::from) else {
+				log::error!(
+					target: LOG_TARGET,
+					"Corrupt topic index prefix: {:?}",
+					HexDisplay::from(&prefix)
+				);
+				continue;
+			};
+			if wanted_topic != Some(topic) {
+				if !wanted(&topic) {
+					let Some(next_topic) = next_account_id(topic.0) else { break };
+					iter.seek(&next_topic).map_err(|e| Error::Db(e.to_string()))?;
+					continue;
+				}
+				wanted_topic = Some(topic);
+			}
+			if taken.insert(hash) {
+				hashes.push(hash);
+			}
+		}
+		Ok(HashesBatch { hashes, next: None })
+	}
+
+	fn known_short_hashes(&self, short_hashes: &[ShortHash]) -> Vec<bool> {
+		let query_index = self.query_index.read();
+		short_hashes
+			.iter()
+			.map(|short| query_index.known_short.contains_key(short))
+			.collect()
 	}
 
 	/// Return the `data` of all statements matching all of `match_all_topics` that have no
@@ -3485,6 +3614,12 @@ impl StatementStore for Store {
 					query_index.note_remove(&evicted_statement.hash(), evicted_statement);
 				}
 				query_index.forget_retention_tracking(plan.evicted.iter().map(|(key, _)| key));
+				for (banned, _) in &plan.banned {
+					query_index.note_known(banned);
+				}
+				if stale_banned_at.is_some() {
+					query_index.note_forgotten(&hash);
+				}
 				query_index.note_insert(hash, &statement, plan.seq, track);
 			}
 			seq
@@ -3525,7 +3660,7 @@ impl StatementStore for Store {
 
 			let mut commit = Vec::new();
 			let mut removed_statements = Vec::new();
-			let mut banned_count = 0usize;
+			let mut banned = Vec::new();
 			for (key, details) in &entries {
 				commit.push((col::STATEMENTS, key.hash.to_vec(), None));
 				commit.push((
@@ -3549,7 +3684,7 @@ impl StatementStore for Store {
 						evicted_index_key(purge_at, &key.hash),
 						Some(INDEX_EMPTY_VALUE.to_vec()),
 					));
-					banned_count += 1;
+					banned.push(key.hash);
 				}
 				match self.db.get(col::STATEMENTS, &key.hash) {
 					Ok(Some(encoded)) => match Statement::decode(&mut encoded.as_slice()) {
@@ -3591,11 +3726,14 @@ impl StatementStore for Store {
 
 				Error::Db(e.to_string())
 			})?;
-			submit_index.apply_account_removal(&who, totals, banned_count);
+			submit_index.apply_account_removal(&who, totals, banned.len());
 			// Applied under the same lock that ordered the commit (#12624).
 			let mut query_index = self.query_index.write();
 			for (hash, statement) in &removed_statements {
 				query_index.note_remove(hash, statement);
+			}
+			for hash in &banned {
+				query_index.note_known(hash);
 			}
 			query_index.forget_retention_tracking(entries.iter().map(|(key, _)| key));
 		}
@@ -3776,14 +3914,21 @@ impl Store {
 				data_len,
 				banned,
 			);
-			self.query_index.write().note_remove(hash, &statement);
+			{
+				let mut query_index = self.query_index.write();
+				query_index.note_remove(hash, &statement);
+				if banned {
+					query_index.note_known(hash);
+				}
+			}
 			log::trace!(target: LOG_TARGET, "Expired statement {:?}", HexDisplay::from(hash));
 		}
 		Ok(true)
 	}
 
 	/// Moves a stored statement onto `track` by rewriting its account index row and the totals
-	/// under the submit-index write lock, `false` when the statement cannot be tied to its row.
+	/// under the submit-index write lock, `false` when the statement cannot be tied to its row or
+	/// `track` has no room for it.
 	fn retrack_statement_locked(
 		&self,
 		submit_index: &mut SubmitIndex,
@@ -3817,6 +3962,15 @@ impl Store {
 		let mut totals = submit_index.totals;
 		totals.sub(details.track, details.data_len);
 		totals.add(track, details.data_len);
+		if submit_index.exceeded_limit(&totals, track) == Some(RejectionReason::TrackFull) {
+			log::debug!(
+				target: LOG_TARGET,
+				"No room to move statement {:?} to {:?}",
+				HexDisplay::from(&hash),
+				track
+			);
+			return Ok(false);
+		}
 		self.db
 			.commit([
 				(
@@ -4010,16 +4164,16 @@ impl Store {
 mod tests {
 
 	use crate::{
-		col, evicted_index_key, parse_time_index_key, AllowanceBlock, Config, Error,
+		col, evicted_index_key, parse_time_index_key, AllowanceBlock, Config, DhtConfig, Error,
 		PrometheusMetrics, PrometheusRegistry, QueryIndex, Resubmission, RetentionReasonMask,
-		RetentionTrack, Store, StoreTotals, V2DhtConfig, INDEX_EMPTY_VALUE, KEY_VERSION,
+		RetentionTrack, Store, StoreTotals, INDEX_EMPTY_VALUE, KEY_VERSION,
 	};
 	use sc_keystore::Keystore;
 	use sp_core::{Decode, Encode, Pair};
 	use sp_statement_store::{
-		AccountId, Channel, DecryptionKey, FilterDecision, InvalidReason, OptimizedTopicFilter,
-		Proof, RejectionReason, Statement, StatementAllowance, StatementSource, StatementStore,
-		SubmitResult, Topic,
+		short_hash, AccountId, Channel, DecryptionKey, FilterDecision, HashWalkCursor,
+		InvalidReason, OptimizedTopicFilter, Proof, RejectionReason, Statement, StatementAllowance,
+		StatementSource, StatementStore, SubmitResult, Topic,
 	};
 	use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
@@ -4229,13 +4383,17 @@ mod tests {
 
 	/// Closes `store` and opens the database in `temp` again with the default config.
 	fn reopen(store: Store, temp: &tempfile::TempDir) -> Store {
+		reopen_with_config(store, temp, Default::default())
+	}
+
+	fn reopen_with_config(store: Store, temp: &tempfile::TempDir, config: Config) -> Store {
 		let keystore = store.keystore.clone();
 		drop(store);
 		let mut path: std::path::PathBuf = temp.path().into();
 		path.push("db");
 		Store::new::<Block, TestClient, TestBackend>(
 			&path,
-			Default::default(),
+			config,
 			std::sync::Arc::new(TestClient),
 			keystore,
 			None,
@@ -5244,6 +5402,41 @@ mod tests {
 		assert_eq!(store.submit_index.read().totals, StoreTotals::default());
 	}
 
+	#[test]
+	fn sweep_keeps_a_statement_on_its_track_while_the_new_track_is_full() {
+		let (store, _temp) = test_store_with_config(Config {
+			dht: Some(DhtConfig { dht_affinity_max_size: Some(15), ..Default::default() }),
+			..Default::default()
+		});
+		let (resolver, transient) =
+			switchable_resolver(RetentionReasonMask::TRANSIENT, RetentionReasonMask::DHT_AFFINITY);
+		store.set_retention_resolver(resolver);
+		let source = StatementSource::Network;
+		let moving = statement(5, 1, None, 10);
+		let hash = moving.hash();
+		assert_eq!(store.submit(moving, source), SubmitResult::New);
+		transient.store(false, Ordering::Relaxed);
+		let persistent = statement(5, 2, None, 10);
+		assert_eq!(store.submit(persistent.clone(), source), SubmitResult::New);
+		propagate(&store);
+
+		// Two statements of 10 bytes exceed the 15 of the persistent track.
+		store.maintain();
+		assert!(store.has_statement(&hash));
+		assert_eq!(
+			store.query_index.read().retention_tracks.get(&hash),
+			Some(&RetentionTrack::Transient)
+		);
+		assert_eq!(track_size(&store, RetentionTrack::Transient), 10);
+		assert_eq!(track_size(&store, RetentionTrack::Persistent), 10);
+
+		store.remove(&persistent.hash()).unwrap();
+		store.maintain();
+		assert!(store.query_index.read().retention_tracks.is_empty());
+		assert_eq!(track_size(&store, RetentionTrack::Transient), 0);
+		assert_eq!(track_size(&store, RetentionTrack::Persistent), 10);
+	}
+
 	fn submit_one_statement_per_track(store: &Store) -> Vec<Statement> {
 		let phase = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(0));
 		store.set_retention_resolver(Box::new({
@@ -5361,7 +5554,7 @@ mod tests {
 
 	fn transient_max_size(max_size: usize) -> Config {
 		Config {
-			v2dht: Some(V2DhtConfig { transient_max_size: Some(max_size), ..Default::default() }),
+			dht: Some(DhtConfig { transient_max_size: Some(max_size), ..Default::default() }),
 			..Default::default()
 		}
 	}
@@ -5412,7 +5605,7 @@ mod tests {
 	fn explicit_only_statements_take_the_room_the_limited_tracks_leave() {
 		let (store, _temp) = test_store_with_config(Config {
 			max_total_size: 300,
-			v2dht: Some(V2DhtConfig {
+			dht: Some(DhtConfig {
 				dht_affinity_max_size: Some(100),
 				transient_max_size: Some(100),
 				..Default::default()
@@ -5693,19 +5886,63 @@ mod tests {
 	}
 
 	#[test]
-	fn sweep_skips_statements_admitted_before_a_restart() {
-		let (store, temp) = test_store();
+	fn sweep_drops_a_lapsed_statement_admitted_before_a_restart() {
+		let (store, temp) = test_store_with_config(dht_config());
 		store.set_retention_resolver(Box::new(|_| RetentionReasonMask::EXPLICIT_AFFINITY));
 		let statement = signed_statement(0);
 		let hash = statement.hash();
 		assert_eq!(store.submit(statement, StatementSource::Network), SubmitResult::New);
-		let store = reopen(store, &temp);
+		let store = reopen_with_config(store, &temp, dht_config());
 		store.set_retention_resolver(Box::new(|_| RetentionReasonMask::TRANSIENT));
 
-		// Affinity tracking is in-memory: a statement admitted before a restart escapes the
-		// sweep and is kept until natural expiry.
 		store.maintain();
-		assert!(store.has_statement(&hash));
+		assert!(!store.has_statement(&hash));
+	}
+
+	fn dht_config() -> Config {
+		Config { dht: Some(Default::default()), ..Default::default() }
+	}
+
+	fn resolver_by_data_len() -> Box<dyn Fn(&Statement) -> RetentionReasonMask + Send + Sync> {
+		Box::new(|statement| match statement.data_len() {
+			1 => RetentionReasonMask::TRANSIENT,
+			2 => RetentionReasonMask::EXPLICIT_AFFINITY,
+			_ => RetentionReasonMask::persistent(),
+		})
+	}
+
+	#[test]
+	fn restart_restores_the_retention_tracks() {
+		let (store, temp) = test_store_with_config(dht_config());
+		store.set_retention_resolver(resolver_by_data_len());
+		let transient = statement(5, 1, None, 1).hash();
+		for data_len in 1..=3 {
+			let statement = statement(5, data_len as u32, None, data_len);
+			assert_eq!(store.submit(statement, StatementSource::Network), SubmitResult::New);
+		}
+		let transient_seq = store.query_index.read().recent[&transient];
+		propagate(&store);
+		let tracks = store.query_index.read().retention_tracks.clone();
+		assert_eq!(tracks.len(), 2);
+
+		let store = reopen_with_config(store, &temp, dht_config());
+		store.set_retention_resolver(resolver_by_data_len());
+		assert_eq!(store.query_index.read().retention_tracks, tracks);
+
+		// The transient statement waits for propagation again, so the sweep keeps it.
+		store.maintain();
+		let recent: Vec<_> = store
+			.take_recent_statements()
+			.unwrap()
+			.into_iter()
+			.map(|(seq, hash, _)| (seq, hash))
+			.collect();
+		assert_eq!(recent, vec![(transient_seq, transient)]);
+
+		// Without the DHT config nothing is tracked.
+		let store = reopen(store, &temp);
+		assert!(store.query_index.read().retention_tracks.is_empty());
+		assert!(store.take_recent_statements().unwrap().is_empty());
 	}
 
 	#[test]
@@ -7462,5 +7699,109 @@ mod tests {
 			assert_eq!(snapshot_hashes, expected_replayed);
 			assert_eq!(live_with_filter, expected_live);
 		}
+	}
+
+	#[test]
+	fn hashes_by_topic_walks_the_wanted_topics_and_resumes() {
+		let (store, _temp) = test_store();
+		let statements = [
+			signed_statement_with_topics(1, &[topic(1)], None),
+			signed_statement_with_topics(2, &[topic(1), topic(3)], None),
+			signed_statement_with_topics(3, &[topic(2)], None),
+			signed_statement_with_topics(4, &[topic(3)], None),
+		];
+		for statement in &statements {
+			assert_eq!(
+				store.submit(statement.clone(), StatementSource::Network),
+				SubmitResult::New
+			);
+		}
+		let hashes: Vec<[u8; 32]> = statements.iter().map(Statement::hash).collect();
+		let sorted = |mut hashes: Vec<[u8; 32]>| {
+			hashes.sort_unstable();
+			hashes
+		};
+		let under_topic_1 = sorted(vec![hashes[0], hashes[1]]);
+		let start = HashWalkCursor::default();
+
+		let mut asked = Vec::new();
+		let batch = store
+			.hashes_by_topic(&start, usize::MAX, &mut |asked_topic| {
+				asked.push(*asked_topic);
+				*asked_topic != topic(2)
+			})
+			.unwrap();
+		// The statement under both wanted topics appears once.
+		assert_eq!(batch.hashes, [under_topic_1.clone(), vec![hashes[3]]].concat());
+		assert_eq!(batch.next, None);
+		assert_eq!(asked, vec![topic(1), topic(2), topic(3)], "one question for each topic");
+
+		// A walk stopped by the limit resumes from the first row it left unvisited.
+		let batch = store.hashes_by_topic(&start, 2, &mut |_| true).unwrap();
+		assert_eq!(batch.hashes, under_topic_1);
+		let mut resumed = Vec::new();
+		let mut next = batch.next;
+		while let Some(from) = next {
+			let batch = store.hashes_by_topic(&from, 2, &mut |asked| *asked != topic(2)).unwrap();
+			resumed.extend(batch.hashes);
+			next = batch.next;
+		}
+		assert_eq!(resumed, sorted(vec![hashes[1], hashes[3]]));
+
+		// Declining the last possible topic ends the walk.
+		assert_eq!(store.submit(signed_statement(5), StatementSource::Network), SubmitResult::New);
+		let batch = store.hashes_by_topic(&start, usize::MAX, &mut |_| false).unwrap();
+		assert!(batch.hashes.is_empty());
+		assert_eq!(batch.next, None);
+	}
+
+	#[test]
+	fn known_short_hashes_cover_stored_and_banned_statements() {
+		use super::DEFAULT_PURGE_AFTER_SEC;
+		let (store, temp) = test_store();
+		let (stored, banned) = (signed_statement(1), signed_statement(2));
+		for statement in [&stored, &banned] {
+			assert_eq!(
+				store.submit(statement.clone(), StatementSource::Network),
+				SubmitResult::New
+			);
+		}
+		store.remove(&banned.hash()).unwrap();
+		let shorts = [
+			short_hash(&stored.hash()),
+			short_hash(&banned.hash()),
+			short_hash(&signed_statement(3).hash()),
+		];
+		assert_eq!(store.known_short_hashes(&shorts), [true, true, false]);
+
+		let mut store = reopen(store, &temp);
+		assert_eq!(store.known_short_hashes(&shorts), [true, true, false], "restored at startup");
+
+		// A local resubmission lifts the ban, and the statement stays known as stored.
+		assert_eq!(store.submit(banned.clone(), StatementSource::Local), SubmitResult::New);
+		assert_eq!(store.query_index.read().known_short[&shorts[1]], 1);
+		store.set_time(store.timestamp() + DEFAULT_PURGE_AFTER_SEC + 1);
+		store.maintain();
+		assert_eq!(store.known_short_hashes(&shorts), [true, true, false]);
+
+		store.remove(&banned.hash()).unwrap();
+		assert_eq!(store.known_short_hashes(&shorts), [true, true, false], "banned again");
+		store.set_time(store.timestamp() + DEFAULT_PURGE_AFTER_SEC + 1);
+		store.maintain();
+		assert_eq!(store.known_short_hashes(&shorts), [true, false, false], "the ban has ended");
+	}
+
+	#[test]
+	fn a_shared_short_hash_stays_known_until_its_last_statement_leaves() {
+		let mut query_index = QueryIndex::new();
+		let (first, mut second) = ([1u8; 32], [1u8; 32]);
+		second[31] = 2;
+		query_index.note_known(&first);
+		query_index.note_known(&second);
+
+		query_index.note_forgotten(&first);
+		assert!(query_index.known_short.contains_key(&short_hash(&second)));
+		query_index.note_forgotten(&second);
+		assert!(query_index.known_short.is_empty());
 	}
 }
