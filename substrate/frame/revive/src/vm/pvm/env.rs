@@ -42,11 +42,6 @@ use sp_runtime::{DispatchError, SaturatedConversion};
 impl<T: Config> ContractBlob<T> {
 	/// Compile and instantiate contract, and allocate its memory.
 	///
-	/// The call stack counts the buffers that back the stack and the read-write data of the
-	/// instance, see [`Ext::reserve_pvm_memory`]. When it has no room for the sizes the code
-	/// declares, the interpreter is limited to smaller buffers, and a write that needs a larger
-	/// one traps the contract.
-	///
 	/// With the interpreter backend the instance starts with the frame's gas plus a credit for
 	/// the first allocation of the interpreter's map of compiled blocks:
 	/// `ceil(code_section_bytes * per_code_byte_millis / 1000)`, the gas the interpreter charges
@@ -120,13 +115,6 @@ impl<T: Config> ContractBlob<T> {
 			Error::<T>::CodeRejected
 		})?;
 
-		let memory_map = module.memory_map();
-		if let Some(limit) = runtime
-			.ext()
-			.reserve_pvm_memory(memory_map.stack_size(), memory_map.rw_data_size())
-		{
-			instance.set_interpreter_max_allocation_size(Some(limit.saturated_into()));
-		}
 		instance.set_gas(gas_limit_polkavm.saturating_add(code_map_credit));
 		instance
 			.set_interpreter_cache_size_limit(Some(polkavm::SetCacheSizeLimitArgs {

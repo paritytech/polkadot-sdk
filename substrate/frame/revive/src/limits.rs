@@ -55,10 +55,10 @@ pub const CALL_STACK_DEPTH: u32 = 25;
 /// The size up to which every frame of a call stack can have a buffer for its memory.
 ///
 /// The stack and the read-write data of a PVM contract and the memory of an EVM contract are
-/// each backed by a buffer that grows in powers of two from [`PAGE_SIZE`] on. The call stack
-/// counts these buffers, see [`frame_memory_buffers`]. A frame whose code declares more than
-/// the call stack has room for runs with smaller buffers, and no buffer is larger than this
-/// size. Code that declares more is not accepted on upload.
+/// each backed by a buffer whose size is a power of two from [`PAGE_SIZE`] on. The call stack
+/// counts these buffers, see [`frame_memory_buffers`]. A frame of PVM code that declares more
+/// than the call stack has room for, or a buffer larger than this size, is not created. Code
+/// that declares more is not accepted on upload.
 pub const PVM_MEMORY_REGION_BYTES: u32 = 512 * 1024;
 
 /// The size up to which every frame of a call stack can have a second buffer for its memory.

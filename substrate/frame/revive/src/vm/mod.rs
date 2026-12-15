@@ -35,7 +35,7 @@ use crate::{
 		WarmthSummary,
 	},
 	deposit_payment,
-	exec::{ExecResult, Executable, ExportedFunction, Ext},
+	exec::{ExecResult, Executable, ExportedFunction, Ext, FrameMemory},
 	frame_support::ensure,
 	limits,
 	metering::{ChargedAmount, ResourceMeter, State, Token, slope},
@@ -493,20 +493,22 @@ impl<T: Config> Executable<T> for ContractBlob<T> {
 	}
 
 	/// Charges for the memory of PVM code only: the EVM interpreter charges for its memory as
-	/// it grows. PVM code that does not parse is not charged. It is rejected when its call is
-	/// prepared.
+	/// it grows, and the call stack counts its buffer then. PVM code that does not parse is not
+	/// charged and has no buffers. It is rejected when its call is prepared.
 	fn charge_frame_memory<S: State>(
 		&self,
 		meter: &mut ResourceMeter<T, S>,
-	) -> Result<(), DispatchError> {
-		let CodeBytes::Pvm(code) = &self.code else { return Ok(()) };
-		let Ok(program) = polkavm::ProgramBlob::parse(code.clone()) else { return Ok(()) };
+	) -> Result<FrameMemory, DispatchError> {
+		let CodeBytes::Pvm(code) = &self.code else { return Ok(Default::default()) };
+		let Ok(program) = polkavm::ProgramBlob::parse(code.clone()) else {
+			return Ok(Default::default());
+		};
 		meter.charge_weight_token(PvmMemoryToken::new(
 			program.rw_data_size(),
 			u32::try_from(program.rw_data().len()).unwrap_or(u32::MAX),
 			program.stack_size(),
 		))?;
-		Ok(())
+		Ok(FrameMemory::of_pvm_code(program.stack_size(), program.rw_data_size()))
 	}
 
 	fn from_evm_init_code(code: Vec<u8>, owner: AccountIdOf<T>) -> Result<Self, DispatchError> {

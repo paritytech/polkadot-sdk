@@ -3936,32 +3936,17 @@ fn pvm_memory_within_the_limits_is_usable() {
 }
 
 #[test]
-fn deployed_code_over_the_memory_limits_keeps_running() {
-	let first = limits::PVM_MEMORY_REGION_BYTES;
-	// A stack that is larger than the buffers a call stack counts, and read-write data that
-	// needs the largest of them. Both are within the baseline limit, which was the limit for
-	// the memory of code before `PVM_MEMORY_REGION_BYTES`.
-	let stack_size = 2 * first + limits::PAGE_SIZE;
-	let rw_data_size = first - 10 * limits::PAGE_SIZE;
-
-	// Such code is no longer accepted.
-	let code = memory_program(stack_size, rw_data_size, 0, 0);
-	assert_eq!(
-		crate::check_pvm_code(&code),
-		Err(CodeRejection::MemoryRegionTooLarge { size: 4 * first, limit: first })
-	);
+fn deployed_code_over_the_memory_limits_runs_when_the_call_stack_has_room() {
+	let (first, second) = (limits::PVM_MEMORY_REGION_BYTES, limits::PVM_MEMORY_SECOND_REGION_BYTES);
 
 	ExtBuilder::default().existential_deposit(100).build().execute_with(|| {
 		let _ = <Test as Config>::Currency::set_balance(&ALICE, 1_000_000);
-		assert_err!(
-			Contracts::upload_code(RuntimeOrigin::signed(ALICE), code, deposit_limit::<Test>()),
-			<Error<Test>>::StaticMemoryTooLarge
-		);
 
-		// Code that is on chain from before keeps running. Place it without the upload check.
+		// Code that is on chain from before the limits: placed without the upload check. The
+		// contract writes to all of the memory it declares.
 		let mut contracts = 0u8;
-		let mut call = |stack_used: u32, rw_data_used: u32| {
-			let code = memory_program(stack_size, rw_data_size, stack_used, rw_data_used);
+		let mut call = |stack_size: u32, rw_data_size: u32| {
+			let code = memory_program(stack_size, rw_data_size, stack_size, rw_data_size);
 			let code_hash = H256(sp_io::hashing::keccak_256(&code));
 			crate::PristineCode::<Test>::insert(code_hash, code);
 			contracts += 1;
@@ -3970,20 +3955,32 @@ fn deployed_code_over_the_memory_limits_keeps_running() {
 			place_contract(&AccountId32::new(account), code_hash);
 			builder::bare_call(H160([0x40 + contracts; 20])).build().result
 		};
-		let trapped: Result<crate::ExecReturnValue, DispatchError> =
-			Err(<Error<Test>>::ContractTrapped.into());
 
-		// It can use both of its regions up to the largest buffer a call stack counts, at the
-		// same time: a single frame is far from what a call stack has room for.
-		assert_ok!(call(first, 0));
-		assert_ok!(call(0, rw_data_size));
-		assert_ok!(call(first, rw_data_size));
+		// A stack that needs a larger buffer than a call stack counts. It is within the
+		// baseline limit, which was the limit for the memory of code before
+		// `PVM_MEMORY_REGION_BYTES`. Such code is no longer accepted, and no call stack has
+		// room for a frame of it.
+		let (stack_size, rw_data_size) =
+			(2 * first + limits::PAGE_SIZE, first - 10 * limits::PAGE_SIZE);
+		let code = memory_program(stack_size, rw_data_size, 0, 0);
+		assert_eq!(
+			crate::check_pvm_code(&code),
+			Err(CodeRejection::MemoryRegionTooLarge { size: 4 * first, limit: first })
+		);
+		assert_err!(
+			Contracts::upload_code(RuntimeOrigin::signed(ALICE), code, deposit_limit::<Test>()),
+			<Error<Test>>::StaticMemoryTooLarge
+		);
+		assert_eq!(call(stack_size, rw_data_size), Err(<Error<Test>>::StaticMemoryTooLarge.into()));
+		assert_eq!(call(first + 1, 0), Err(<Error<Test>>::StaticMemoryTooLarge.into()));
 
-		// No call stack has room for a larger buffer, so the rest of the stack it declares is
-		// not usable.
-		assert_eq!(call(first + 1, 0), trapped);
-		assert_eq!(call(stack_size, 0), trapped);
-		assert_eq!(call(first + 1, rw_data_size), trapped);
+		// Two buffers of the largest size a call stack counts. Such code is no longer accepted
+		// either, but a call stack has room for some frames of it.
+		assert_eq!(
+			crate::check_pvm_code(&memory_program(first, first, 0, 0)),
+			Err(CodeRejection::MemoryRegionTooLarge { size: first, limit: second })
+		);
+		assert_ok!(call(first, first));
 	});
 }
 
