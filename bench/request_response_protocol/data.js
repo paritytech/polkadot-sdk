@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797353127500,
+  "lastUpdate": 1797356716388,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -162107,6 +162107,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2732706282,
             "range": "± 31810085",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "11329616+Klapeyron@users.noreply.github.com",
+            "name": "Tomasz",
+            "username": "Klapeyron"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "29490f37af4f87c2c347e36c17a0d2ca53e0b555",
+          "message": "BABE: restore epoch changes when the inner import does not import the block (#14325)\n\n# Description\n\n`BabeBlockImport::import_block` adds a block's epoch change to the\nin-memory epoch tree before the inner import and restores the tree only\nif the inner import returns an error. When the inner import returns `Ok`\nwithout importing the block (e.g. `MissingState`), the entry stays.\nEpoch lookups that reach it fail with `UnknownBlock`, and the next\nepoch-change block writes it to disk with the rest of the tree, so a\nrestart does not clear it.\n\nThis restores the tree for every result other than\n`Ok(ImportResult::Imported(_))`. Together with #14305, the tree is only\nchanged when the block is imported.\n\n## Integration\n\nNo API changes. Node-side only.\n\n## Review Notes\n\n\n`epoch_changes_are_restored_when_the_inner_import_does_not_import_the_block`\nreturns `MissingState` for an epoch-change block and checks that the\ntree is unchanged and that epoch lookups on a sibling still work. It\nfails without the fix.\n\nThis PR was prepared with AI assistance.\n\n# Checklist\n\n* [x] My PR includes a detailed description as outlined in the\n\"Description\" and its two subsections above.\n* [ ] My PR follows the [labeling\nrequirements](https://github.com/paritytech/polkadot-sdk/blob/master/docs/contributor/CONTRIBUTING.md#Process)\nof this project (at minimum one label for `T` required)\n    * External contributors: Use `/cmd label <label-name>` to add labels\n* [ ] I have made corresponding changes to the documentation (if\napplicable)\n* [x] I have added tests that prove my fix is effective or that my\nfeature works (if applicable)\n\n---------\n\nSigned-off-by: Tomasz Bartos <tomasz.bartos@shielded.io>",
+          "timestamp": "2026-12-15T16:26:39Z",
+          "tree_id": "48d0e247a2a9ca9e7605b1cf46d93282199e90b8",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/29490f37af4f87c2c347e36c17a0d2ca53e0b555"
+        },
+        "date": 1797356679380,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19568924,
+            "range": "± 178439",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20178402,
+            "range": "± 153289",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21389509,
+            "range": "± 176496",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 25600955,
+            "range": "± 189747",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 56648970,
+            "range": "± 443239",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 336512576,
+            "range": "± 3136980",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2581436539,
+            "range": "± 131304733",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 16915826,
+            "range": "± 112865",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 16841779,
+            "range": "± 83286",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 17483097,
+            "range": "± 91590",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 21971676,
+            "range": "± 93816",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 58432508,
+            "range": "± 549866",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 341723929,
+            "range": "± 4150959",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2678297572,
+            "range": "± 14972949",
             "unit": "ns/iter"
           }
         ]
