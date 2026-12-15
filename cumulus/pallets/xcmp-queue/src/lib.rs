@@ -1440,8 +1440,8 @@ impl<T: Config> SendXcm for Pallet<T> {
 			max_page_size;
 		let padding_xcm = new_mock_message(max_page_size.saturating_sub(overhead));
 
-		// The padding xcm doesn't fit in a partially filled last page, so it gets a page of its own.
-		// The benchmarked send then reads that full page.
+		// The padding xcm doesn't fit in a partially filled last page, so it gets a page of its
+		// own. The benchmarked send then reads that full page.
 		Self::deliver((recipient, padding_xcm))
 			.expect("The channel is open and the filler fits in a page; qed");
 	}
