@@ -296,7 +296,7 @@ pub mod pallet {
 		})]
 		pub fn dispatch_whitelisted_call_with_preimage(
 			origin: OriginFor<T>,
-			call: Box<Weighed<<T as Config>::RuntimeCall>>,
+			call: Box<NestedCall<<T as Config>::RuntimeCall>>,
 		) -> DispatchResultWithPostInfo {
 			let call_hash = T::Hashing::hash_of(&call).into();
 			let call_len = call.encoded_size() as u32;
@@ -430,7 +430,7 @@ impl<T: Config> Pallet<T> {
 	/// [`pallet::authorize`] callback for [`Pallet::dispatch_whitelisted_call_with_preimage`].
 	fn authorize_dispatch_whitelisted_call_with_preimage(
 		_source: TransactionSource,
-		call: &Box<Weighed<<T as Config>::RuntimeCall>>,
+		call: &Box<NestedCall<<T as Config>::RuntimeCall>>,
 	) -> TransactionValidityWithRefund {
 		// Probe before hashing: non-opted-in runtimes reject without the wasted hash.
 		Self::ensure_authorized_origin()?;

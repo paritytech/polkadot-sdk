@@ -138,7 +138,7 @@ fn create_account_extrinsics(
 					client,
 					Sr25519Keyring::Alice.pair(),
 					SudoCall::sudo {
-						call: Box::new(frame_support::dispatch::Weighed::new(
+						call: Box::new(frame_support::dispatch::NestedCall::new(
 							BalancesCall::force_set_balance {
 								who: AccountId::from(a.public()).into(),
 								new_free: 0,
@@ -153,7 +153,7 @@ fn create_account_extrinsics(
 					client,
 					Sr25519Keyring::Alice.pair(),
 					SudoCall::sudo {
-						call: Box::new(frame_support::dispatch::Weighed::new(
+						call: Box::new(frame_support::dispatch::NestedCall::new(
 							BalancesCall::force_set_balance {
 								who: AccountId::from(a.public()).into(),
 								new_free: 1_000_000 * DOLLARS,

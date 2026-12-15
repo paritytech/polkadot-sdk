@@ -63,7 +63,7 @@ fn basic_flow_works() {
 		assert_ok!(Recovery::control_inherited_account(
 			signed(FERDIE),
 			ALICE,
-			Box::new(Weighed::new(
+			Box::new(NestedCall::new(
 				BalancesCall::transfer_all { dest: FERDIE, keep_alive: false }.into()
 			))
 		));
@@ -1396,7 +1396,7 @@ fn inheritor_can_slash_higher_priority_attempts_and_remove_friend_groups() {
 		assert_ok!(Recovery::control_inherited_account(
 			signed(FERDIE),
 			ALICE,
-			Box::new(Weighed::new(RecoveryCall::slash_attempt { friend_group_index: 0 }.into()))
+			Box::new(NestedCall::new(RecoveryCall::slash_attempt { friend_group_index: 0 }.into()))
 		));
 
 		// BOB's security deposit must NOT have been slashed
@@ -1415,7 +1415,7 @@ fn inheritor_can_slash_higher_priority_attempts_and_remove_friend_groups() {
 		assert_ok!(Recovery::control_inherited_account(
 			signed(FERDIE),
 			ALICE,
-			Box::new(Weighed::new(
+			Box::new(NestedCall::new(
 				RecoveryCall::set_friend_groups { friend_groups: vec![] }.into()
 			))
 		));

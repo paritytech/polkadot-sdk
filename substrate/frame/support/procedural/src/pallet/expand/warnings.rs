@@ -77,12 +77,12 @@ pub(crate) fn weight_constant_warning(
 	warnings.push(warning);
 }
 
-/// Warn if a call argument holds a runtime call that is not wrapped in `Weighed`.
+/// Warn if a call argument holds a runtime call that is not wrapped in `NestedCall`.
 ///
 /// The check looks at how the type is written: it finds `RuntimeCall` directly or inside `Box`,
 /// `Vec`, `Option`, `BoundedVec` and tuples. A runtime call behind a type alias or under another
 /// name is not found.
-pub(crate) fn unweighed_call_warning(
+pub(crate) fn unwrapped_call_warning(
 	method: &CallVariantDef,
 	dev_mode: bool,
 	warnings: &mut Vec<Warning>,
@@ -96,12 +96,12 @@ pub(crate) fn unweighed_call_warning(
 			continue;
 		}
 
-		let warning = Warning::new_deprecated("UnweighedCallArgument")
+		let warning = Warning::new_deprecated("UnwrappedCallArgument")
 			.index(warnings.len())
 			.old("take a `RuntimeCall` as a call argument without wrapping it")
 			.new(
-				"wrap it in `frame_support::dispatch::Weighed`, as in \
-				`Box<Weighed<<T as Config>::RuntimeCall>>`, so that it is weighed only once",
+				"wrap it in `frame_support::dispatch::NestedCall`, as in \
+				`Box<NestedCall<<T as Config>::RuntimeCall>>`, so that it is weighed and encoded only once",
 			)
 			.span(arg_type.span())
 			.build_or_panic();

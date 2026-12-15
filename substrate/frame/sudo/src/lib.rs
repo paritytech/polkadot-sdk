@@ -125,7 +125,7 @@ use alloc::boxed::Box;
 use sp_runtime::{traits::StaticLookup, DispatchResult};
 
 use frame_support::{
-	dispatch::{GetDispatchInfo, Weighed},
+	dispatch::{GetDispatchInfo, NestedCall},
 	traits::UnfilteredDispatchable,
 };
 
@@ -204,7 +204,7 @@ pub mod pallet {
 		})]
 		pub fn sudo(
 			origin: OriginFor<T>,
-			call: Box<Weighed<<T as Config>::RuntimeCall>>,
+			call: Box<NestedCall<<T as Config>::RuntimeCall>>,
 		) -> DispatchResultWithPostInfo {
 			Self::ensure_sudo(origin)?;
 
@@ -224,7 +224,7 @@ pub mod pallet {
 		#[pallet::weight((*weight, call.get_dispatch_info().class))]
 		pub fn sudo_unchecked_weight(
 			origin: OriginFor<T>,
-			call: Box<Weighed<<T as Config>::RuntimeCall>>,
+			call: Box<NestedCall<<T as Config>::RuntimeCall>>,
 			weight: Weight,
 		) -> DispatchResultWithPostInfo {
 			Self::ensure_sudo(origin)?;
@@ -270,7 +270,7 @@ pub mod pallet {
 		pub fn sudo_as(
 			origin: OriginFor<T>,
 			who: AccountIdLookupOf<T>,
-			call: Box<Weighed<<T as Config>::RuntimeCall>>,
+			call: Box<NestedCall<<T as Config>::RuntimeCall>>,
 		) -> DispatchResultWithPostInfo {
 			Self::ensure_sudo(origin)?;
 

@@ -1283,7 +1283,7 @@ fn eth_substrate_call_requires_eth_origin() {
 		assert_noop!(
 			Pallet::<Test>::eth_substrate_call(
 				RuntimeOrigin::signed(ALICE),
-				Box::new(frame_support::dispatch::Weighed::new(inner_call.into())),
+				Box::new(frame_support::dispatch::NestedCall::new(inner_call.into())),
 				vec![]
 			),
 			sp_runtime::traits::BadOrigin
@@ -1303,7 +1303,7 @@ fn eth_substrate_call_tracks_weight_correctly() {
 
 		let result = Pallet::<Test>::eth_substrate_call(
 			Origin::EthTransaction(ALICE).into(),
-			Box::new(frame_support::dispatch::Weighed::new(inner_call.clone().into())),
+			Box::new(frame_support::dispatch::NestedCall::new(inner_call.clone().into())),
 			transaction_encoded,
 		);
 
@@ -1341,7 +1341,7 @@ fn eth_substrate_call_charges_revert_event_on_failure() {
 
 		let post_info = Pallet::<Test>::eth_substrate_call(
 			Origin::EthTransaction(ALICE).into(),
-			Box::new(frame_support::dispatch::Weighed::new(inner_call.clone().into())),
+			Box::new(frame_support::dispatch::NestedCall::new(inner_call.clone().into())),
 			transaction_encoded,
 		)
 		.expect("a failed inner call is recorded as a failed transaction, not an error");

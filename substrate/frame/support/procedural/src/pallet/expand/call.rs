@@ -19,7 +19,7 @@ use crate::{
 	deprecation::extract_or_return_allow_attrs,
 	pallet::{
 		expand::warnings::{
-			unweighed_call_warning, weight_constant_warning, weight_witness_warning,
+			unwrapped_call_warning, weight_constant_warning, weight_witness_warning,
 		},
 		parse::{
 			call::{CallVariantDef, CallWeightDef},
@@ -131,7 +131,7 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 
 	let mut argument_warnings = Vec::new();
 	for method in &methods {
-		unweighed_call_warning(method, def.dev_mode, &mut argument_warnings);
+		unwrapped_call_warning(method, def.dev_mode, &mut argument_warnings);
 	}
 	debug_assert_eq!(fn_weight.len(), methods.len());
 

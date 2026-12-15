@@ -30,7 +30,7 @@ use crate::{
 };
 use alloc::{boxed::Box, vec::Vec};
 use codec::{DecodeLimit, Input, MemTrackingInput};
-use frame_support::{MAX_EXTRINSIC_DEPTH, dispatch::Weighed};
+use frame_support::{MAX_EXTRINSIC_DEPTH, dispatch::NestedCall};
 use sp_core::{Get, U256};
 use sp_runtime::{
 	SaturatedConversion, Saturating, generic::DEFAULT_MAX_CALL_SIZE,
@@ -225,7 +225,7 @@ impl GenericTransaction {
 				}
 
 				crate::Call::eth_substrate_call::<T> {
-					call: Box::new(Weighed::new(call)),
+					call: Box::new(NestedCall::new(call)),
 					transaction_encoded,
 				}
 				.into()

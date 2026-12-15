@@ -105,7 +105,7 @@ mod benchmarks {
 			RawOrigin::Signed(caller),
 			real_lookup,
 			Some(T::ProxyType::default()),
-			Box::new(Weighed::new(call)),
+			Box::new(NestedCall::new(call)),
 		);
 
 		assert_last_event::<T>(Event::ProxyExecuted { result: Ok(()) }.into());
@@ -159,7 +159,7 @@ mod benchmarks {
 			delegate_lookup,
 			real_lookup,
 			Some(T::ProxyType::default()),
-			Box::new(Weighed::new(call)),
+			Box::new(NestedCall::new(call)),
 		);
 
 		assert_last_event::<T>(Event::ProxyExecuted { result: Ok(()) }.into());

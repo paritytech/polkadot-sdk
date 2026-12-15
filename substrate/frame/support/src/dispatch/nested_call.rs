@@ -20,7 +20,7 @@
 //! # Weight
 //!
 //! The weight of a call that holds other calls is the sum over everything nested in it.
-//! [`Weighed`] computes the dispatch info of its call once and returns the stored value
+//! [`NestedCall`] computes the dispatch info of its call once and returns the stored value
 //! afterwards.
 //!
 //! # Encoding
@@ -29,24 +29,24 @@
 //! weighs it by its length. Encoding a call takes time proportional to its size, and every level
 //! of nesting would encode everything below it again.
 //!
-//! The first time a [`Weighed`] is weighed or encoded, it encodes its call into a new buffer.
-//! Every [`Weighed`] nested in that call is reached by this encoding, and records where its own
+//! The first time a [`NestedCall`] is weighed or encoded, it encodes its call into a new buffer.
+//! Every [`NestedCall`] inside that call is reached by this encoding, and records where its own
 //! encoding starts and ends in the buffer. All of them then share the one buffer: each holds a
 //! reference to it and its range, not a copy of its bytes. A call of `n` bytes is kept in about
 //! `n` bytes, however deep its calls are nested.
 //!
 //! A call is weighed before the calls nested in it, since weighing it is what weighs them. So the
-//! outermost [`Weighed`] builds the buffer, before any nested one is asked for its encoding.
+//! outermost [`NestedCall`] builds the buffer, before any nested one is asked for its encoding.
 //! Calls held side by side, like the calls of a batch, each build their own buffer of their own
 //! bytes.
 //!
 //! The bytes are those of [`Encode::encode`], never those the call was decoded from. A
-//! [`Weighed`] that is decoded, built with [`Weighed::new`] or taken apart with
-//! [`Weighed::into_inner`] has no encoding until it is asked for one. A clone shares the encoding
+//! [`NestedCall`] that is decoded, built with [`NestedCall::new`] or taken apart with
+//! [`NestedCall::into_inner`] has no encoding until it is asked for one. A clone shares the encoding
 //! of the original.
 //!
-//! An `Encode` implementation may encode a [`Weighed`] into an output of its own, e.g. a
-//! temporary `Vec`, and write the result in another form. A [`Weighed`] only records a range when
+//! An `Encode` implementation may encode a [`NestedCall`] into an output of its own, e.g. a
+//! temporary `Vec`, and write the result in another form. A [`NestedCall`] only records a range when
 //! it is encoded directly into the buffer, so it never gets a range that holds other bytes.
 
 use super::{DispatchClass, DispatchInfo, DispatchResultWithPostInfo, GetDispatchInfo, Pays};
@@ -68,22 +68,22 @@ use sp_weights::Weight;
 
 /// A call that is weighed and encoded at most once.
 ///
-/// A dispatchable that takes a call as an argument should take it as `Weighed`, for example
-/// `Box<Weighed<<T as Config>::RuntimeCall>>`. The weight of the dispatchable can then use the
+/// A dispatchable that takes a call as an argument should take it as `NestedCall`, for example
+/// `Box<NestedCall<<T as Config>::RuntimeCall>>`. The weight of the dispatchable can then use the
 /// weight and the encoding of the inner call, and the dispatchable can ask for them again when
 /// dispatching it, without the cost growing with how deep calls are nested. See the
 /// [module documentation](self) for how the encoding is shared.
 ///
-/// `Weighed<Call>` encodes, decodes and is described in the metadata exactly as `Call`. The call
+/// `NestedCall<Call>` encodes, decodes and is described in the metadata exactly as `Call`. The call
 /// is immutable while wrapped, so the stored values stay those of the call. The dispatch info
 /// reflects the state at the time it was first asked for.
-pub struct Weighed<Call> {
+pub struct NestedCall<Call> {
 	call: Call,
 	info: StoredInfo,
 	encoding: OnceBox<Encoding>,
 }
 
-impl<Call> Weighed<Call> {
+impl<Call> NestedCall<Call> {
 	/// Wrap `call`. Nothing is computed until it is asked for.
 	pub fn new(call: Call) -> Self {
 		Self { call, info: StoredInfo::empty(), encoding: OnceBox::new() }
@@ -100,7 +100,7 @@ impl<Call> Weighed<Call> {
 	}
 }
 
-impl<Call: Encode> Weighed<Call> {
+impl<Call: Encode> NestedCall<Call> {
 	/// The encoding of the call, encoding it into a new buffer if it has none.
 	///
 	/// `None` while another call is being encoded into a buffer, from which this call gets its
@@ -116,7 +116,7 @@ impl<Call: Encode> Weighed<Call> {
 		self.stored_encoding()
 	}
 
-	/// Encode the call into a new buffer, recording the range of every `Weighed` nested in it.
+	/// Encode the call into a new buffer, recording the range of every `NestedCall` inside it.
 	fn record(&self) {
 		let position = Rc::new(Cell::new(0));
 		let buffer = Arc::new(OnceBox::new());
@@ -136,13 +136,13 @@ impl<Call: Encode> Weighed<Call> {
 	}
 }
 
-impl<Call> From<Call> for Weighed<Call> {
+impl<Call> From<Call> for NestedCall<Call> {
 	fn from(call: Call) -> Self {
 		Self::new(call)
 	}
 }
 
-impl<Call> Deref for Weighed<Call> {
+impl<Call> Deref for NestedCall<Call> {
 	type Target = Call;
 
 	fn deref(&self) -> &Call {
@@ -150,13 +150,13 @@ impl<Call> Deref for Weighed<Call> {
 	}
 }
 
-impl<Call> AsRef<Call> for Weighed<Call> {
+impl<Call> AsRef<Call> for NestedCall<Call> {
 	fn as_ref(&self) -> &Call {
 		&self.call
 	}
 }
 
-impl<Call: Clone> Clone for Weighed<Call> {
+impl<Call: Clone> Clone for NestedCall<Call> {
 	fn clone(&self) -> Self {
 		let encoding = OnceBox::new();
 		if let Some(stored) = self.encoding.get() {
@@ -166,21 +166,21 @@ impl<Call: Clone> Clone for Weighed<Call> {
 	}
 }
 
-impl<Call: PartialEq> PartialEq for Weighed<Call> {
+impl<Call: PartialEq> PartialEq for NestedCall<Call> {
 	fn eq(&self, other: &Self) -> bool {
 		self.call == other.call
 	}
 }
 
-impl<Call: Eq> Eq for Weighed<Call> {}
+impl<Call: Eq> Eq for NestedCall<Call> {}
 
-impl<Call: fmt::Debug> fmt::Debug for Weighed<Call> {
+impl<Call: fmt::Debug> fmt::Debug for NestedCall<Call> {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		self.call.fmt(f)
 	}
 }
 
-impl<Call: GetDispatchInfo + Encode> GetDispatchInfo for Weighed<Call> {
+impl<Call: GetDispatchInfo + Encode> GetDispatchInfo for NestedCall<Call> {
 	fn get_dispatch_info(&self) -> DispatchInfo {
 		if let Some(info) = self.info.get() {
 			return info;
@@ -194,7 +194,7 @@ impl<Call: GetDispatchInfo + Encode> GetDispatchInfo for Weighed<Call> {
 	}
 }
 
-impl<Call: Dispatchable> Dispatchable for Weighed<Call> {
+impl<Call: Dispatchable> Dispatchable for NestedCall<Call> {
 	type RuntimeOrigin = Call::RuntimeOrigin;
 	type Config = Call::Config;
 	type Info = Call::Info;
@@ -205,7 +205,7 @@ impl<Call: Dispatchable> Dispatchable for Weighed<Call> {
 	}
 }
 
-impl<Call: UnfilteredDispatchable> UnfilteredDispatchable for Weighed<Call> {
+impl<Call: UnfilteredDispatchable> UnfilteredDispatchable for NestedCall<Call> {
 	type RuntimeOrigin = Call::RuntimeOrigin;
 
 	fn dispatch_bypass_filter(self, origin: Self::RuntimeOrigin) -> DispatchResultWithPostInfo {
@@ -213,7 +213,7 @@ impl<Call: UnfilteredDispatchable> UnfilteredDispatchable for Weighed<Call> {
 	}
 }
 
-impl<Call: Encode> Encode for Weighed<Call> {
+impl<Call: Encode> Encode for NestedCall<Call> {
 	fn size_hint(&self) -> usize {
 		match self.encoding.get() {
 			Some(encoding) => encoding.len(),
@@ -272,10 +272,10 @@ impl<Call: Encode> Encode for Weighed<Call> {
 	}
 }
 
-impl<Call: Encode> EncodeLike for Weighed<Call> {}
-impl<Call: Encode> EncodeLike<Call> for Weighed<Call> {}
+impl<Call: Encode> EncodeLike for NestedCall<Call> {}
+impl<Call: Encode> EncodeLike<Call> for NestedCall<Call> {}
 
-impl<Call: Decode> Decode for Weighed<Call> {
+impl<Call: Decode> Decode for NestedCall<Call> {
 	fn decode<I: Input>(input: &mut I) -> Result<Self, Error> {
 		Call::decode(input).map(Self::new)
 	}
@@ -289,15 +289,15 @@ impl<Call: Decode> Decode for Weighed<Call> {
 	}
 }
 
-impl<Call: DecodeWithMemTracking> DecodeWithMemTracking for Weighed<Call> {}
+impl<Call: DecodeWithMemTracking> DecodeWithMemTracking for NestedCall<Call> {}
 
-impl<Call: MaxEncodedLen> MaxEncodedLen for Weighed<Call> {
+impl<Call: MaxEncodedLen> MaxEncodedLen for NestedCall<Call> {
 	fn max_encoded_len() -> usize {
 		Call::max_encoded_len()
 	}
 }
 
-impl<Call: TypeInfo + 'static> TypeInfo for Weighed<Call> {
+impl<Call: TypeInfo + 'static> TypeInfo for NestedCall<Call> {
 	type Identity = Call::Identity;
 
 	fn type_info() -> scale_info::Type {
@@ -324,7 +324,7 @@ impl Encoding {
 	}
 }
 
-/// The buffer being encoded into by [`Weighed::record`].
+/// The buffer being encoded into by [`NestedCall::record`].
 struct Recording {
 	/// The address of the [`RecordingOutput`], to tell it from other outputs.
 	output: *const (),
@@ -493,9 +493,9 @@ mod tests {
 	enum Nested {
 		Leaf(Leaf),
 		/// Like `as_multi`: its weight includes the length of its inner call.
-		Wrapper(Box<Weighed<Nested>>),
+		Wrapper(Box<NestedCall<Nested>>),
 		/// Like `batch`.
-		Batch(Vec<Weighed<Nested>>),
+		Batch(Vec<NestedCall<Nested>>),
 		/// Encodes its inner call into a `Vec` and writes that, length prefixed.
 		Opaque(Box<OpaqueCall>),
 	}
@@ -525,7 +525,7 @@ mod tests {
 	}
 
 	#[derive(Clone, PartialEq, Eq, Debug, Decode, DecodeWithMemTracking, TypeInfo)]
-	struct OpaqueCall(Weighed<Nested>);
+	struct OpaqueCall(NestedCall<Nested>);
 
 	impl Encode for OpaqueCall {
 		fn encode_to<T: Output + ?Sized>(&self, dest: &mut T) {
@@ -546,8 +546,8 @@ mod tests {
 		call
 	}
 
-	/// Every `Weighed` in `call`, outermost first.
-	fn wrappers(call: &Nested) -> Vec<&Weighed<Nested>> {
+	/// Every `NestedCall` in `call`, outermost first.
+	fn wrappers(call: &Nested) -> Vec<&NestedCall<Nested>> {
 		let mut found = Vec::new();
 		let mut pending: Vec<&Nested> = alloc::vec![call];
 		while let Some(call) = pending.pop() {
@@ -580,14 +580,14 @@ mod tests {
 		}
 	}
 
-	fn buffer(wrapper: &Weighed<Nested>) -> &Arc<OnceBox<Vec<u8>>> {
+	fn buffer(wrapper: &NestedCall<Nested>) -> &Arc<OnceBox<Vec<u8>>> {
 		&wrapper.encoding.get().expect("encoded; qed").buffer
 	}
 
 	#[test]
 	fn dispatch_info_is_computed_once_and_matches_the_call() {
 		reset_counters();
-		let call = Weighed::new(Leaf(5));
+		let call = NestedCall::new(Leaf(5));
 		let expected = DispatchInfo {
 			call_weight: Weight::from_parts(5, 6),
 			extension_weight: Weight::zero(),
@@ -632,7 +632,7 @@ mod tests {
 	fn nested_calls_are_weighed_and_encoded_once_at_any_depth() {
 		for depth in [1, 50] {
 			reset_counters();
-			let call = Weighed::new(nested(depth));
+			let call = NestedCall::new(nested(depth));
 			let info = call.get_dispatch_info();
 			// Each level asks its inner call again, as a call does when it dispatches it.
 			for wrapper in wrappers(&call) {
@@ -656,7 +656,7 @@ mod tests {
 	#[test]
 	fn nested_calls_share_one_buffer() {
 		reset_counters();
-		let call = Weighed::new(nested(50));
+		let call = NestedCall::new(nested(50));
 		let _ = call.get_dispatch_info();
 		// The leaf is encoded once for the whole call, and weighed once.
 		assert_eq!((weighed(), encoded()), (1, 1));
@@ -682,7 +682,7 @@ mod tests {
 		assert_stored_encodings_are_canonical(&call);
 
 		// A batch in a wrapper shares the buffer of the wrapper.
-		let call = Weighed::new(Nested::Batch(alloc::vec![nested(2).into(), nested(3).into()]));
+		let call = NestedCall::new(Nested::Batch(alloc::vec![nested(2).into(), nested(3).into()]));
 		let _ = call.get_dispatch_info();
 		for wrapper in wrappers(&call) {
 			assert!(Arc::ptr_eq(buffer(wrapper), buffer(&call)));
@@ -692,7 +692,7 @@ mod tests {
 
 	#[test]
 	fn a_call_encoded_before_the_one_around_it_keeps_correct_bytes() {
-		let call = Weighed::new(nested(3));
+		let call = NestedCall::new(nested(3));
 		let inner = wrappers(&call)[1];
 		let _ = inner.encode();
 		let _ = call.get_dispatch_info();
@@ -704,7 +704,7 @@ mod tests {
 	#[test]
 	fn a_call_encoded_into_another_output_records_no_range() {
 		let opaque = Nested::Opaque(Box::new(OpaqueCall(nested(2).into())));
-		let call = Weighed::new(Nested::Wrapper(Box::new(opaque.into())));
+		let call = NestedCall::new(Nested::Wrapper(Box::new(opaque.into())));
 		let _ = call.get_dispatch_info();
 		assert_eq!(call.encode(), call.call.encode());
 
@@ -721,15 +721,15 @@ mod tests {
 
 	#[test]
 	fn values_built_decoded_or_unwrapped_have_no_encoding() {
-		let built = Weighed::new(nested(2));
+		let built = NestedCall::new(nested(2));
 		assert!(built.encoding.get().is_none());
 
-		let decoded = Weighed::<Nested>::decode(&mut &nested(2).encode()[..]).unwrap();
+		let decoded = NestedCall::<Nested>::decode(&mut &nested(2).encode()[..]).unwrap();
 		assert!(decoded.encoding.get().is_none());
 
 		let _ = built.get_dispatch_info();
 		assert!(built.encoding.get().is_some());
-		let rewrapped = Weighed::new(built.into_inner());
+		let rewrapped = NestedCall::new(built.into_inner());
 		assert!(rewrapped.encoding.get().is_none());
 		// The nested calls keep their range in the buffer they were encoded into.
 		assert_stored_encodings_are_canonical(&rewrapped);
@@ -738,7 +738,7 @@ mod tests {
 
 	#[test]
 	fn clone_shares_the_encoding_and_equality_ignores_stored_values() {
-		let weighed = Weighed::new(nested(2));
+		let weighed = NestedCall::new(nested(2));
 		let untouched = weighed.clone();
 		let info = weighed.get_dispatch_info();
 		assert_eq!(weighed, untouched);
@@ -754,15 +754,15 @@ mod tests {
 	#[test]
 	fn encodes_and_decodes_as_the_call() {
 		let call = nested(3);
-		let weighed = Weighed::new(call.clone());
+		let weighed = NestedCall::new(call.clone());
 		assert_eq!(weighed.size_hint(), call.size_hint());
 		assert_eq!(weighed.encode(), call.encode());
 		assert_eq!(weighed.size_hint(), call.encoded_size());
 		assert_eq!(weighed.encoded_size(), call.encoded_size());
 		let boxed = Box::new(weighed.clone());
 		assert_eq!(boxed.encoded_size(), call.encoded_size());
-		assert_eq!(Weighed::<Nested>::decode(&mut &call.encode()[..]), Ok(weighed));
-		assert_eq!(Weighed::<Leaf>::encoded_fixed_size(), Leaf::encoded_fixed_size());
+		assert_eq!(NestedCall::<Nested>::decode(&mut &call.encode()[..]), Ok(weighed));
+		assert_eq!(NestedCall::<Leaf>::encoded_fixed_size(), Leaf::encoded_fixed_size());
 	}
 
 	#[test]
@@ -771,19 +771,19 @@ mod tests {
 		let encoded = nested(3).encode();
 		assert!(Nested::decode_all_with_depth_limit(3, &mut &encoded[..]).is_ok());
 		assert!(Nested::decode_all_with_depth_limit(2, &mut &encoded[..]).is_err());
-		assert!(Weighed::<Nested>::decode_all_with_depth_limit(3, &mut &encoded[..]).is_ok());
-		assert!(Weighed::<Nested>::decode_all_with_depth_limit(2, &mut &encoded[..]).is_err());
+		assert!(NestedCall::<Nested>::decode_all_with_depth_limit(3, &mut &encoded[..]).is_ok());
+		assert!(NestedCall::<Nested>::decode_all_with_depth_limit(2, &mut &encoded[..]).is_err());
 	}
 
 	#[test]
 	fn metadata_is_the_one_of_the_call() {
-		assert_eq!(scale_info::meta_type::<Weighed<Nested>>(), scale_info::meta_type::<Nested>());
-		assert_eq!(Weighed::<Nested>::type_info(), Nested::type_info());
+		assert_eq!(scale_info::meta_type::<NestedCall<Nested>>(), scale_info::meta_type::<Nested>());
+		assert_eq!(NestedCall::<Nested>::type_info(), Nested::type_info());
 	}
 
 	#[test]
 	fn is_send_and_sync() {
 		fn assert_send_sync<T: Send + Sync>() {}
-		assert_send_sync::<Weighed<Nested>>();
+		assert_send_sync::<NestedCall<Nested>>();
 	}
 }

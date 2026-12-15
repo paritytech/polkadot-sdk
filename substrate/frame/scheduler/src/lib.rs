@@ -89,7 +89,7 @@ use alloc::{boxed::Box, vec::Vec};
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
 use core::{borrow::Borrow, cmp::Ordering, marker::PhantomData};
 use frame_support::{
-	dispatch::{DispatchResult, GetDispatchInfo, Parameter, RawOrigin, Weighed},
+	dispatch::{DispatchResult, GetDispatchInfo, Parameter, RawOrigin, NestedCall},
 	ensure,
 	traits::{
 		schedule::{self, DispatchTime, MaybeHashed},
@@ -460,7 +460,7 @@ pub mod pallet {
 			when: BlockNumberFor<T>,
 			maybe_periodic: Option<schedule::Period<BlockNumberFor<T>>>,
 			priority: schedule::Priority,
-			call: Box<Weighed<<T as Config>::RuntimeCall>>,
+			call: Box<NestedCall<<T as Config>::RuntimeCall>>,
 		) -> DispatchResult {
 			T::ScheduleOrigin::ensure_origin(origin.clone())?;
 			let origin = <T as Config>::RuntimeOrigin::from(origin);
@@ -496,7 +496,7 @@ pub mod pallet {
 			when: BlockNumberFor<T>,
 			maybe_periodic: Option<schedule::Period<BlockNumberFor<T>>>,
 			priority: schedule::Priority,
-			call: Box<Weighed<<T as Config>::RuntimeCall>>,
+			call: Box<NestedCall<<T as Config>::RuntimeCall>>,
 		) -> DispatchResult {
 			T::ScheduleOrigin::ensure_origin(origin.clone())?;
 			let origin = <T as Config>::RuntimeOrigin::from(origin);
@@ -529,7 +529,7 @@ pub mod pallet {
 			after: BlockNumberFor<T>,
 			maybe_periodic: Option<schedule::Period<BlockNumberFor<T>>>,
 			priority: schedule::Priority,
-			call: Box<Weighed<<T as Config>::RuntimeCall>>,
+			call: Box<NestedCall<<T as Config>::RuntimeCall>>,
 		) -> DispatchResult {
 			T::ScheduleOrigin::ensure_origin(origin.clone())?;
 			let origin = <T as Config>::RuntimeOrigin::from(origin);
@@ -552,7 +552,7 @@ pub mod pallet {
 			after: BlockNumberFor<T>,
 			maybe_periodic: Option<schedule::Period<BlockNumberFor<T>>>,
 			priority: schedule::Priority,
-			call: Box<Weighed<<T as Config>::RuntimeCall>>,
+			call: Box<NestedCall<<T as Config>::RuntimeCall>>,
 		) -> DispatchResult {
 			T::ScheduleOrigin::ensure_origin(origin.clone())?;
 			let origin = <T as Config>::RuntimeOrigin::from(origin);

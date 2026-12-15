@@ -997,7 +997,7 @@ impl TestNode {
 
 		self.send_extrinsic(
 			runtime::SudoCall::sudo_unchecked_weight {
-				call: Box::new(frame_support::dispatch::Weighed::new(call.into())),
+				call: Box::new(frame_support::dispatch::NestedCall::new(call.into())),
 				weight: Weight::from_parts(1_000, 0),
 			},
 			Sr25519Keyring::Alice,

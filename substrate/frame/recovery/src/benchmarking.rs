@@ -139,7 +139,7 @@ mod benchmarks {
 		let call_hash = call.using_encoded(&T::Hashing::hash);
 
 		#[extrinsic_call]
-		_(RawOrigin::Signed(inheritor.clone()), recovered_lookup, Box::new(Weighed::new(call)));
+		_(RawOrigin::Signed(inheritor.clone()), recovered_lookup, Box::new(NestedCall::new(call)));
 
 		assert_last_event::<T>(
 			Event::<T>::RecoveredAccountControlled {
