@@ -204,6 +204,53 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 		Ok(())
 	}
 
+	/// Sets the [`PalletAttributes::UsedToClaim`] attribute of an item.
+	///
+	/// The `depositor` pays the deposit. Fails if the attribute is already set.
+	///
+	/// - `collection`: The collection of the item.
+	/// - `item`: The item that gets the attribute.
+	/// - `claimed_in`: The collection where the new item is minted.
+	/// - `depositor`: The account that pays the deposit.
+	pub(crate) fn do_set_attribute_used_to_claim(
+		collection: T::CollectionId,
+		item: T::ItemId,
+		claimed_in: T::CollectionId,
+		depositor: T::AccountId,
+	) -> DispatchResult {
+		let attribute = PalletAttributes::<T::CollectionId>::UsedToClaim(claimed_in);
+		let namespace = AttributeNamespace::Pallet;
+		let key = Self::construct_attribute_key(attribute.encode())?;
+		let value = Self::construct_attribute_value(vec![])?;
+
+		let mut collection_details =
+			Collection::<T, I>::get(&collection).ok_or(Error::<T, I>::UnknownCollection)?;
+		ensure!(
+			!Attribute::<T, I>::contains_key((&collection, Some(item), &namespace, &key)),
+			Error::<T, I>::AlreadyClaimed
+		);
+		collection_details.attributes.saturating_inc();
+
+		let deposit = T::DepositPerByte::get()
+			.saturating_mul(((key.len() + value.len()) as u32).into())
+			.saturating_add(T::AttributeDepositBase::get());
+		T::Currency::reserve(&depositor, deposit)?;
+
+		Attribute::<T, I>::insert(
+			(&collection, Some(item), &namespace, &key),
+			(&value, AttributeDeposit { account: Some(depositor), amount: deposit }),
+		);
+		Collection::<T, I>::insert(collection, &collection_details);
+
+		Self::deposit_event(Event::PalletAttributeSet {
+			collection,
+			item: Some(item),
+			attribute,
+			value,
+		});
+		Ok(())
+	}
+
 	/// Sets multiple attributes for an item or a collection.
 	///
 	/// This function checks the pre-signed data is valid and updates the attributes of an item or
@@ -300,6 +347,20 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 					Self::is_valid_namespace(&check_origin, &namespace, &collection, &maybe_item)?,
 					Error::<T, I>::NoPermission
 				);
+			}
+
+			// can't clear `Pallet` type attributes, except for `UsedToClaim` when the item or the
+			// collection it was used to claim in no longer exists
+			if namespace == AttributeNamespace::Pallet {
+				let pallet_attribute = PalletAttributes::<T::CollectionId>::decode(&mut &key[..]);
+				let is_in_use = match (maybe_item, pallet_attribute) {
+					(Some(item), Ok(PalletAttributes::UsedToClaim(claimed_in))) => {
+						Item::<T, I>::contains_key(&collection, &item) &&
+							Collection::<T, I>::contains_key(&claimed_in)
+					},
+					_ => true,
+				};
+				ensure!(!is_in_use, Error::<T, I>::NoPermission);
 			}
 
 			// can't clear `CollectionOwner` type attributes if the collection/item is locked

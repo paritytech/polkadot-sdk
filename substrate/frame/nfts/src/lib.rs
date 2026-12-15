@@ -837,23 +837,26 @@ pub mod pallet {
 		///   the mint price is set, then it should be additionally confirmed in the `witness_data`.
 		///
 		/// Note: the deposit will be taken from the `origin` and not the `owner` of the `item`.
+		/// When the mint type is `HolderOf(collection_id)`, the `origin` also pays the deposit for
+		/// the `UsedToClaim` attribute of the owned item.
 		///
 		/// Emits `Issued` event when successful.
 		///
 		/// Weight: `O(1)`
 		#[pallet::call_index(3)]
-		#[pallet::weight(T::WeightInfo::mint())]
+		#[pallet::weight(T::WeightInfo::mint_holder_of().max(T::WeightInfo::mint()))]
 		pub fn mint(
 			origin: OriginFor<T>,
 			collection: T::CollectionId,
 			item: T::ItemId,
 			mint_to: AccountIdLookupOf<T>,
 			witness_data: Option<MintWitness<T::ItemId, DepositBalanceOf<T, I>>>,
-		) -> DispatchResult {
+		) -> DispatchResultWithPostInfo {
 			let caller = ensure_signed(origin)?;
 			let mint_to = T::Lookup::lookup(mint_to)?;
 			let item_config =
 				ItemConfig { settings: Self::get_default_item_settings(&collection)? };
+			let mut is_holder_of_mint = false;
 
 			Self::do_mint(
 				collection,
@@ -880,6 +883,7 @@ pub mod pallet {
 							);
 						},
 						MintType::HolderOf(collection_id) => {
+							is_holder_of_mint = true;
 							let MintWitness { owned_item, .. } =
 								witness_data.clone().ok_or(Error::<T, I>::WitnessRequired)?;
 							let owned_item = owned_item.ok_or(Error::<T, I>::BadWitness)?;
@@ -891,35 +895,12 @@ pub mod pallet {
 							));
 							ensure!(owns_item, Error::<T, I>::BadWitness);
 
-							let pallet_attribute =
-								PalletAttributes::<T::CollectionId>::UsedToClaim(collection);
-
-							let attribute_key =
-								Self::construct_attribute_key(pallet_attribute.encode())?;
-							let key = (
-								&collection_id,
-								Some(owned_item),
-								AttributeNamespace::Pallet,
-								&attribute_key,
-							);
-							let already_claimed = Attribute::<T, I>::contains_key(key.clone());
-							ensure!(!already_claimed, Error::<T, I>::AlreadyClaimed);
-
-							let attribute_value = Self::construct_attribute_value(vec![])?;
-							Self::do_force_set_attribute(
-								None,
+							Self::do_set_attribute_used_to_claim(
 								collection_id,
-								Some(owned_item),
-								AttributeNamespace::Pallet,
-								attribute_key,
-								attribute_value.clone(),
+								owned_item,
+								collection,
+								caller.clone(),
 							)?;
-							Self::deposit_event(Event::PalletAttributeSet {
-								collection: collection_id,
-								item: Some(owned_item),
-								attribute: pallet_attribute,
-								value: attribute_value,
-							});
 						},
 						_ => {},
 					}
@@ -939,7 +920,13 @@ pub mod pallet {
 
 					Ok(())
 				},
-			)
+			)?;
+
+			if is_holder_of_mint {
+				Ok(Some(T::WeightInfo::mint_holder_of()).into())
+			} else {
+				Ok(Some(T::WeightInfo::mint()).into())
+			}
 		}
 
 		/// Mint an item of a particular collection from a privileged origin.

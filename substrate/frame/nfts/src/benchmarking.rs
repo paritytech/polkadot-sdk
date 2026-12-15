@@ -273,9 +273,17 @@ benchmarks_instance_pallet! {
 		assert_last_event::<T, I>(Event::Destroyed { collection }.into());
 	}
 
-	// The worst case: the mint type is `HolderOf` another collection, and the mint has a price
-	// that goes to another account.
 	mint {
+		let (collection, caller, caller_lookup) = create_collection::<T, I>();
+		let item = T::Helper::item(0);
+	}: _(SystemOrigin::Signed(caller.clone()), collection, item, caller_lookup, None)
+	verify {
+		assert_last_event::<T, I>(Event::Issued { collection, item, owner: caller }.into());
+	}
+
+	// The worst case of `mint`: the mint type is `HolderOf` another collection, and the mint has
+	// a price that goes to another account.
+	mint_holder_of {
 		let (ticket_collection, caller, caller_lookup) = create_collection::<T, I>();
 		let (ticket, ..) = mint_item::<T, I>(0);
 
@@ -299,7 +307,7 @@ benchmarks_instance_pallet! {
 		));
 		let item = T::Helper::item(0);
 		let witness = MintWitness { owned_item: Some(ticket), mint_price: Some(price) };
-	}: _(SystemOrigin::Signed(caller.clone()), collection, item, caller_lookup, Some(witness))
+	}: mint(SystemOrigin::Signed(caller.clone()), collection, item, caller_lookup, Some(witness))
 	verify {
 		assert_last_event::<T, I>(Event::Issued { collection, item, owner: caller }.into());
 	}
