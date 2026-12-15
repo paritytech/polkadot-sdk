@@ -163,7 +163,7 @@ fn genesis() -> Block {
 
 /// The archive's key layout, rebuilt here so the store can be audited.
 fn key(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
-	let mut key = b"spec-msg/archive/v3/".to_vec();
+	let mut key = b"spec-msg/archive/v1/".to_vec();
 	key.push(kind);
 	for part in parts {
 		key.extend_from_slice(part);

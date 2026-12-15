@@ -254,7 +254,7 @@ fn an_unreadable_floor_keeps_a_seeded_stream_pending() {
 	let archive = RwLock::new(archive);
 	let transport = rotating(vec![honest(&full)]);
 	archive.write().retain(10, Some(&[(stream, 2)].into()), u64::MAX).unwrap();
-	let mut key = b"spec-msg/archive/v3/f".to_vec();
+	let mut key = b"spec-msg/archive/v1/f".to_vec();
 	key.extend(stream.encode());
 	let saved = store.get(&key).unwrap();
 	let set_floor = |bytes| {
@@ -689,7 +689,7 @@ fn a_missing_payload_above_the_floor_is_an_archive_fault() {
 	let a = channel(2000);
 	let root = import(&mut archive, &mut model, 1, vec![(a, payloads(1, 3))]);
 	let payload_key = {
-		let mut key = b"spec-msg/archive/v3/w".to_vec();
+		let mut key = b"spec-msg/archive/v1/w".to_vec();
 		key.extend(1u64.encode());
 		key.push(b'p');
 		key.extend(a.encode());
@@ -995,7 +995,7 @@ fn a_sibling_import_retries_without_losing_the_first_child() {
 	let sends = vec![(stream, payloads(3, 1))];
 	let sibling = parent.send(&sends);
 
-	let mut children = b"spec-msg/archive/v3/d".to_vec();
+	let mut children = b"spec-msg/archive/v1/d".to_vec();
 	children.extend(1u64.encode());
 	*store.unreadable_key.lock() = Some(children);
 	assert!(matches!(
@@ -1091,8 +1091,8 @@ fn doubling_writer_depth_keeps_metadata_growth_near_linear() {
 				.keys()
 				.iter()
 				.filter(|k| {
-					k.starts_with(b"spec-msg/archive/v3/s") ||
-						k.starts_with(b"spec-msg/archive/v3/W")
+					k.starts_with(b"spec-msg/archive/v1/s") ||
+						k.starts_with(b"spec-msg/archive/v1/W")
 				})
 				.map(|k| store.inner.get(k).unwrap().len())
 				.sum();
@@ -1167,7 +1167,7 @@ fn older_writer_pages_serve_both_forks_until_finality() {
 		served(&archive, &messages(active, 0, forks[1].root(), 3)),
 		Err(FetchError::OutsideHorizon { lowest: MessagePosition(2) })
 	);
-	assert!(!store.keys().iter().any(|k| k.starts_with(b"spec-msg/archive/v3/W")));
+	assert!(!store.keys().iter().any(|k| k.starts_with(b"spec-msg/archive/v1/W")));
 }
 
 #[test]

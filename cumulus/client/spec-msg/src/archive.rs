@@ -45,7 +45,7 @@ use std::{
 	collections::{btree_map::Entry, BTreeMap, BTreeSet},
 };
 
-const PREFIX: &[u8] = b"spec-msg/archive/v3/";
+const PREFIX: &[u8] = b"spec-msg/archive/v1/";
 
 /// Each payload costs a store read, so cap the count even when the payloads are tiny.
 pub const MAX_LEAVES_PER_RESPONSE: u64 = MAX_MESSAGES_PER_RESPONSE as u64;
