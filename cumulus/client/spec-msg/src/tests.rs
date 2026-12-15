@@ -275,6 +275,42 @@ fn an_unreadable_floor_keeps_a_seeded_stream_pending() {
 }
 
 #[test]
+fn backfill_recovers_an_idle_checkpoint_before_or_after_worker_start() {
+	use futures::FutureExt;
+
+	for seeded_at_start in [true, false] {
+		let (seeded, full, model, root) = seeded_and_full();
+		let archive = RwLock::new(TestArchive::open(Arc::new(MemoryStore::default())));
+		let transport = rotating(vec![honest(&full)]);
+		let (finalize, finality) = futures::channel::mpsc::unbounded();
+		let (tick, retry) = async_channel::bounded(1);
+		let mut worker = Box::pin(crate::worker::backfill_loop(
+			&archive,
+			2000.into(),
+			&transport,
+			finality,
+			|| retry.recv(),
+		));
+		if !seeded_at_start {
+			// Finality arrives before the archiver has installed the checkpoint.
+			finalize.unbounded_send(()).expect("worker is alive; qed");
+			assert!(worker.as_mut().now_or_never().is_none());
+		}
+		*archive.write() = seeded;
+		if !seeded_at_start {
+			tick.try_send(()).expect("first retry; qed");
+		}
+		assert!(worker.as_mut().now_or_never().is_none());
+		assert_eq!(
+			served(&archive.read(), &messages(channel(1), 0, root, u32::MAX)),
+			Ok(model.0[&channel(1)].clone())
+		);
+		drop(finalize);
+		assert_eq!(worker.now_or_never(), Some(()));
+	}
+}
+
+#[test]
 fn a_round_backfills_each_seeded_stream_from_own_peers() {
 	let (seeded, full, model, root) = seeded_and_full();
 	let seeded = RwLock::new(seeded);

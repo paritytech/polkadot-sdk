@@ -39,7 +39,8 @@ use cumulus_primitives_spec_messaging::{
 	streams_root::read_streams_root, MessagePosition, MmrFrontier, StreamId, StreamsRoot,
 };
 use cumulus_primitives_spec_messaging_protocol::{FetchError, SpecMsgApi};
-use futures::{select, FutureExt, StreamExt};
+use futures::{select, Future, FutureExt, Stream, StreamExt};
+use futures_timer::Delay;
 use parking_lot::RwLock;
 use sc_client_api::{Backend, BlockchainEvents, FinalityNotifications, ImportNotifications};
 use sp_api::{ApiExt, ProvideRuntimeApi};
@@ -48,7 +49,7 @@ use sp_runtime::{
 	traits::{Block as BlockT, Header as HeaderT, Zero},
 	SaturatedConversion,
 };
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 /// How many blocks behind the finalized one the archive keeps by default. The window must outlast
 /// the relay parent of any sealed block a collator may still resubmit.
@@ -411,13 +412,37 @@ pub async fn run_backfill<Block, C, S, T>(
 	S: ArchiveStore,
 	T: Transport + ?Sized,
 {
-	let transport = Rotating::new(transport);
-	let mut finality = client.finality_notification_stream().fuse();
-	while let Some(mut finalized) = finality.next().await {
-		while let Some(Some(newer)) = finality.next().now_or_never() {
-			finalized = newer;
+	let finality = client.finality_notification_stream();
+	backfill_loop(&archive, us, &Rotating::new(transport), finality, || {
+		Delay::new(Duration::from_secs(10))
+	})
+	.await
+}
+
+pub(crate) async fn backfill_loop<H, S, T, F>(
+	archive: &RwLock<Archive<H, S>>,
+	us: ParaId,
+	transport: &Rotating<T>,
+	finality: impl Stream + Unpin,
+	retry: impl Fn() -> F,
+) where
+	H: Encode + Decode + Copy + Eq + std::fmt::Debug,
+	S: ArchiveStore,
+	T: Transport + ?Sized,
+	F: Future,
+{
+	let mut finality = finality.fuse();
+	while !finality.is_done() {
+		// The archiver may install a checkpoint after the last finality notification.
+		let anchor = archive.read().anchor();
+		if let Ok(Some(at)) = anchor {
+			backfill(archive, &at.hash, us, transport).await;
 		}
-		backfill(&archive, &finalized.hash, us, &transport).await;
+		select! {
+			_ = finality.next() => {},
+			_ = retry().fuse() => {},
+		}
+		while let Some(Some(_)) = finality.next().now_or_never() {}
 	}
 }
 
