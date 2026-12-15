@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797318171706,
+  "lastUpdate": 1797325117768,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -161783,6 +161783,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 3002089592,
             "range": "± 34463795",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "marios@parity.io",
+            "name": "Marios",
+            "username": "mchristou"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "81c3f9d7c0a5b78976f30536fe4e8b7bb90deed0",
+          "message": "cumulus - resubmissions: visit cores least-queued first (#14115)\n\n## Problem\n\nThe slot-based collator resubmits each built but not yet backed block on\nthe core it was built for, and visits a para's cores in selector order\nevery slot. When the unincluded segment has room for only some cores,\nthe first core always gets it.\n\nThat makes a one-off imbalance permanent. If one core's candidate is\nbacked a relay block before the others, the first core takes the freed\nslot and queues one candidate more than the other cores. Each core backs\none candidate per relay block and the chain is backed in order, so that\nextra candidate delays every later block. With 3 cores and capacity 12,\nthroughput drops from 3 to 2.4 blocks per relay block, and it never\nrecovers: the first core gets one new and one backed block per relay\nblock, so its queue never shrinks.\n\nObserved on Westend para 1111 (3 cores, capacity 12): relay block\n#33931309 started a new session and backed nothing, #33931310 backed\ncore 14's candidate alone and #33931311 the other two. Backing then\nsettled at 1, 2, 3, 3, 3 candidates per relay block and was unchanged\n400 relay blocks later (#33931700).\n\n## Fix\n\nEach round, visit the cores with the fewest queued candidates first\n(blocks built, pinned to that core and not yet backed, one per bundle),\nties by selector. Each block still goes to the same core, only the order\nin which the cores build changes.\n\n- When room in the segment is short, it now goes to the cores that are\nbehind. The core with the extra candidate comes last, finds no room,\nonly resubmits, and drains.\n- Nobody is held back: with enough room every core builds, as before.\nWith level queues the order stays the selector order, so healthy\noperation is unchanged.\n- The relay chain chains a para's candidates by head data and only\nrequires distinct cores, so the order of cores along the chain doesn't\nmatter.\n- `cores_left` / `is_last_core` now refer to the last core visited,\nwhich is what the per-core timing and slot handover logic need. The\n\"Core configuration\" debug log shows the visiting order.\n- Collator-only, no runtime change.\n\nCloses #14163\n\n---------\n\nCo-authored-by: Iulian Barbu <14218860+iulianbarbu@users.noreply.github.com>",
+          "timestamp": "2026-12-15T07:28:57Z",
+          "tree_id": "bd54d2f054c100de249240b5afd1c51a6db92728",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/81c3f9d7c0a5b78976f30536fe4e8b7bb90deed0"
+        },
+        "date": 1797325079597,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19575149,
+            "range": "± 100533",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20189820,
+            "range": "± 140313",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21387518,
+            "range": "± 105709",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 25416845,
+            "range": "± 135177",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 57087081,
+            "range": "± 515457",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 317148822,
+            "range": "± 2885066",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2369487147,
+            "range": "± 134429900",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 16958216,
+            "range": "± 90822",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17128169,
+            "range": "± 67729",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 17875633,
+            "range": "± 265473",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22607568,
+            "range": "± 229835",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 59335648,
+            "range": "± 532278",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 352571043,
+            "range": "± 2758401",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2719146035,
+            "range": "± 21710238",
             "unit": "ns/iter"
           }
         ]
