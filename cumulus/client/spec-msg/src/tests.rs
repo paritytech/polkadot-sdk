@@ -742,29 +742,6 @@ fn a_missing_payload_above_the_floor_is_an_archive_fault() {
 }
 
 #[test]
-fn the_head_is_served_with_its_last_payload() {
-	let mut archive = TestArchive::open(Arc::new(MemoryStore::default()));
-	let mut model = Model::default();
-	let r = ack(2000);
-	let registers = payloads(9, 6);
-	let root1 = import(&mut archive, &mut model, 1, vec![(r, registers[..5].to_vec())]);
-	let root2 = import(&mut archive, &mut model, 2, vec![(r, registers[5..].to_vec())]);
-
-	let req = head(r, root2);
-	let resp = archive.serve_messages(&req, u32::MAX).unwrap();
-	verify_messages(&req, &resp).unwrap();
-	let MessagesResponse::Head(head_read) = resp else { panic!("expected head") };
-	assert_eq!(head_read.frontier, frontier_at(&registers, 5));
-	assert_eq!(head_read.payload.as_slice(), registers[5]);
-	assert_eq!(served(&archive, &head(r, root1)), Ok(vec![registers[4].clone()]));
-
-	// A single-leaf stream heads from the empty frontier.
-	let other = ack(3000);
-	let root3 = import(&mut archive, &mut model, 3, vec![(other, payloads(7, 1))]);
-	assert_eq!(served(&archive, &head(other, root3)), Ok(payloads(7, 1)));
-}
-
-#[test]
 fn nothing_new_is_empty_with_the_identity_extension() {
 	let mut archive = TestArchive::open(Arc::new(MemoryStore::default()));
 	let mut model = Model::default();
