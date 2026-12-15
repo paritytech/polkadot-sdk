@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797328558358,
+  "lastUpdate": 1797353906993,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "dev@jessechejieh.com",
-            "name": "jessechejieh",
-            "username": "jessechejieh"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "2808e5b127f77ef7b5423d0f0100404a0f53defd",
-          "message": "[FRAME] Auto-bound `RuntimeTask: From<Task<Self>>` (#12227)\n\nresolves #6462\n\n---------\n\nCo-authored-by: Oliver Tale-Yazdi <oliver.tale-yazdi@parity.io>\nCo-authored-by: Guillaume Thiolliere <gui.thiolliere@gmail.com>",
-          "timestamp": "2026-06-29T07:31:45Z",
-          "tree_id": "8aa8b909a3a9b07ee9dc33555cb209e50b4ab931",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/2808e5b127f77ef7b5423d0f0100404a0f53defd"
-        },
-        "date": 1782724557511,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.03054706043333,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.13890499866666667,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.1314600986666667,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "gui.thiolliere@gmail.com",
+            "name": "Guillaume Thiolliere",
+            "username": "gui1117"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "74422ece327452323fe418e50330d5a9cd2ed037",
+          "message": "AHMv2: HRMP: just warn when migrated deposit is short. (#14171)\n\nOn Polkadot some HRMP deposit are short. When testing e2e it triggered a\n`defensive`, which make the test fail. But we need to test real data and\ncurrently accept a short deposit. So the defensive is relaxed into a\nwarning.\n\n---------\n\nCo-authored-by: Andrzej Sulkowski <developer@andrzej-sulkowski.com>",
+          "timestamp": "2026-12-15T14:46:51Z",
+          "tree_id": "6fdf3cb1c7eb5159724839a7ef17f1f287877442",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/74422ece327452323fe418e50330d5a9cd2ed037"
+        },
+        "date": 1797353866551,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.12496404433333333,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 11.736368633433337,
             "unit": "seconds"
           }
         ]
