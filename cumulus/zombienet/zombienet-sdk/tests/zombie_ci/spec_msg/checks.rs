@@ -152,21 +152,51 @@ pub(super) async fn check_routed_block(
 	Ok(())
 }
 
-#[derive(Default)]
-pub(super) struct V3Receipts {
-	verified: BTreeSet<CandidateHash>,
-	included: BTreeSet<CandidateHash>,
+/// The test relay supports both versions. Penpal's scheduling verifier selects one.
+pub(super) async fn receiver_version(
+	receiver: &OnlineClient<PolkadotConfig>,
+) -> anyhow::Result<CandidateDescriptorVersion> {
+	let v3 = call_at(receiver, None, "SchedulingV3EnabledApi_scheduling_v3_enabled", &[]).await?;
+	Ok(if v3 { CandidateDescriptorVersion::V3 } else { CandidateDescriptorVersion::V2 })
 }
 
-impl V3Receipts {
-	pub(super) fn check_included(&self) -> anyhow::Result<()> {
-		let count = self.verified.intersection(&self.included).count();
+#[derive(Default)]
+pub(super) struct ReceiverReceipts {
+	verified: BTreeSet<CandidateHash>,
+	included: BTreeMap<CandidateHash, CandidateDescriptorVersion>,
+}
+
+impl ReceiverReceipts {
+	pub(super) fn check_included(
+		&self,
+		expected: CandidateDescriptorVersion,
+	) -> anyhow::Result<()> {
+		let count = self
+			.verified
+			.iter()
+			.filter(|hash| self.included.get(*hash) == Some(&expected))
+			.count();
 		anyhow::ensure!(
 			count > 0,
-			"no finalized inclusion of a V3 receiver candidate with verified Requires"
+			"no finalized inclusion of a {expected:?} receiver candidate with verified Requires"
 		);
-		log::info!("Verified Requires for {count} included V3 receiver candidates");
+		log::info!("Verified Requires for {count} included {expected:?} receiver candidates");
 		Ok(())
+	}
+}
+
+#[test]
+fn verified_receipt_must_match_the_included_hash_and_scheduling_version() {
+	use CandidateDescriptorVersion::{V2, V3};
+	for (expected, other) in [(V2, V3), (V3, V2)] {
+		let mut receipts = ReceiverReceipts::default();
+		let hash = CandidateHash(H256::repeat_byte(1));
+		receipts.verified.insert(hash);
+		receipts.included.insert(CandidateHash(H256::repeat_byte(2)), expected);
+		receipts.included.insert(hash, other);
+		assert!(receipts.check_included(expected).is_err());
+		receipts.included.insert(hash, expected);
+		assert!(receipts.check_included(expected).is_ok());
 	}
 }
 
@@ -199,8 +229,7 @@ pub(super) async fn backed_reads(
 				continue;
 			};
 			let mut at = candidate.descriptor.scheduling_parent();
-			if candidate.descriptor.version() == polkadot_primitives::CandidateDescriptorVersion::V3
-			{
+			if candidate.descriptor.version() == CandidateDescriptorVersion::V3 {
 				for _ in 0..relay_parent_offset {
 					at = relay.blocks().at(at).await?.header().parent_hash;
 				}
@@ -240,7 +269,7 @@ pub(super) async fn check_fork_requires(
 	relay: &OnlineClient<PolkadotConfig>,
 	checked_through: &mut u32,
 	relay_parent_offset: u32,
-	v3: &mut V3Receipts,
+	receipts: &mut ReceiverReceipts,
 ) -> anyhow::Result<(usize, usize)> {
 	let mut block = relay.blocks().at_latest().await?;
 	let finalized = block.number();
@@ -252,10 +281,8 @@ pub(super) async fn check_fork_requires(
 			if event.pallet_name() == "ParaInclusion" && event.variant_name() == "CandidateIncluded"
 			{
 				let receipt = CandidateReceiptV2::<H256>::decode(&mut event.field_bytes())?;
-				if receipt.descriptor.para_id() == RECEIVER.into() &&
-					receipt.descriptor.version() == CandidateDescriptorVersion::V3
-				{
-					v3.included.insert(receipt.hash());
+				if receipt.descriptor.para_id() == RECEIVER.into() {
+					receipts.included.insert(receipt.hash(), receipt.descriptor.version());
 				}
 			}
 		}
@@ -265,9 +292,7 @@ pub(super) async fn check_fork_requires(
 			} else {
 				older_count += 1;
 			}
-			if read.receipt.descriptor.version() == CandidateDescriptorVersion::V3 {
-				v3.verified.insert(read.receipt.hash());
-			}
+			receipts.verified.insert(read.receipt.hash());
 		}
 		block = relay.blocks().at(block.header().parent_hash).await?;
 	}

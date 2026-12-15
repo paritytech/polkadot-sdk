@@ -69,9 +69,9 @@ pub(super) async fn run_delivery_steps(steps: &str) -> Result<(), anyhow::Error>
 		send_and_follow(&relay, &sender, &receiver).await?;
 		let offset =
 			call_at(&receiver, None, "RelayParentOffsetApi_relay_parent_offset", &[]).await?;
-		let mut v3 = V3Receipts::default();
-		check_fork_requires(&relay, &mut from, offset, &mut v3).await?;
-		v3.check_included()?;
+		let mut receipts = ReceiverReceipts::default();
+		check_fork_requires(&relay, &mut from, offset, &mut receipts).await?;
+		receipts.check_included(receiver_version(&receiver).await?)?;
 	}
 	if step("batch") {
 		send_batch_and_follow(&sender, &receiver).await?;

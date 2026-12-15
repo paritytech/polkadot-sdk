@@ -350,7 +350,7 @@ impl ForkLog {
 /// is paused once the relay backed its block with the second send, before the relay includes it.
 /// So no node can serve the newer root the receiver then reads, and the retry needs no fetch.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "requires the malus binary"]
+#[ignore = "requires V3 scheduling and the malus binary"]
 async fn spec_msg_resubmits_a_sealed_head_under_an_older_root() -> anyhow::Result<()> {
 	init_logger();
 	let control = tempfile::tempdir()?;
@@ -359,6 +359,10 @@ async fn spec_msg_resubmits_a_sealed_head_under_an_older_root() -> anyhow::Resul
 		spawn_network(NetworkMode::Withhold { para: RECEIVER, gate: gate.clone() }).await?;
 	let test = async {
 		let (relay, sender, receiver) = clients(&network).await?;
+		anyhow::ensure!(
+			receiver_version(&receiver).await? == CandidateDescriptorVersion::V3,
+			"sealed-head resubmission requires V3 scheduling on the receiver"
+		);
 		open_spec_msg_channel(&sender, &receiver, SENDER, RECEIVER, 0).await?;
 		let offset =
 			call_at(&receiver, None, "RelayParentOffsetApi_relay_parent_offset", &[]).await?;
@@ -513,7 +517,8 @@ async fn spec_msg_survives_relay_forks() -> Result<(), anyhow::Error> {
 
 	let mut checked_through = finalized_number(&relay).await?;
 	let (mut newest, mut older) = (0, 0);
-	let mut v3 = V3Receipts::default();
+	let mut receipts = ReceiverReceipts::default();
+	let version = receiver_version(&receiver).await?;
 	let offset = call_at(&receiver, None, "RelayParentOffsetApi_relay_parent_offset", &[]).await?;
 	let log = std::sync::Arc::new(std::sync::Mutex::new(ForkLog::default()));
 	let mut all = relay.blocks().subscribe_all().await?;
@@ -591,7 +596,7 @@ async fn spec_msg_survives_relay_forks() -> Result<(), anyhow::Error> {
 	let mut batches = 0u32;
 	loop {
 		let (newest_in_batch, older_in_batch) =
-			check_fork_requires(&relay, &mut checked_through, offset, &mut v3).await?;
+			check_fork_requires(&relay, &mut checked_through, offset, &mut receipts).await?;
 		newest += newest_in_batch;
 		older += older_in_batch;
 		if log.lock().unwrap().counts().3 == 0 {
@@ -643,11 +648,11 @@ async fn spec_msg_survives_relay_forks() -> Result<(), anyhow::Error> {
 		})
 		.await?;
 		let (newest_in_batch, older_in_batch) =
-			check_fork_requires(&relay, &mut checked_through, offset, &mut v3).await?;
+			check_fork_requires(&relay, &mut checked_through, offset, &mut receipts).await?;
 		newest += newest_in_batch;
 		older += older_in_batch;
 		anyhow::ensure!(newest + older > 0, "observed no receiver Requires during the relay forks");
-		v3.check_included()?;
+		receipts.check_included(version)?;
 		let log = log.lock().unwrap();
 		if log.counts().3 == 0 {
 			log::info!("The final chain included every sender head. Resuming traffic.");
