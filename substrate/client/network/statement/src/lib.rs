@@ -3715,8 +3715,13 @@ where
 		}
 	}
 
-	/// Start the initial sync that a peer asked for. The sync replaces a running one.
+	/// Start the initial sync that a peer asked for. The sync replaces a running one. The requests
+	/// wait while the peer index fills: the sync would announce statements to peers that are no
+	/// replicas of them.
 	fn serve_announce_requests(&mut self) {
+		if !self.dht.index_settled() {
+			return;
+		}
 		let requests: Vec<(PeerId, u64)> = self
 			.peers
 			.iter()
@@ -10433,6 +10438,84 @@ mod tests {
 		assert_eq!(announces.len(), 1);
 		assert_eq!((announces[0].1, announces[0].2.len()), (1, 0));
 		assert!(handler.pending_initial_syncs.is_empty());
+	}
+
+	/// Issue 13983 on the shape of the Versi run: 80 nodes, replication factor 20, and a node that
+	/// restarted with its store. Its peers kept their index of the whole network.
+	#[tokio::test]
+	async fn an_announce_request_waits_for_the_peer_index_to_settle() {
+		let (mut handler, store, network, notifications, _, peer_ids) = build_handler(79);
+		let local = network.local_peer_id();
+		let orchestrator = |local_peer| {
+			DhtOrchestrator::new(
+				&[],
+				None,
+				crate::config::DEFAULT_BLOOM_FALSE_POS_RATE,
+				local_peer,
+				topology_config(20, 3),
+				"/statement/test".into(),
+				None,
+			)
+		};
+		// Before its restart the node indexed the whole network and stored what it is a replica of.
+		let mut before_restart = orchestrator(local);
+		for peer in &peer_ids {
+			before_restart.on_substream_opened(*peer);
+		}
+		let stored: HashMap<ShortHash, Statement> = (0..2000u32)
+			.map(|n| Topic(sp_crypto_hashing::blake2_256(&n.to_le_bytes())))
+			.filter(|topic| before_restart.is_replica_for(&[*topic]))
+			.map(|topic| {
+				let mut statement = new_live_statement();
+				statement.set_topic(0, topic);
+				store.insert(statement.clone());
+				(short_hash(&statement.hash()), statement)
+			})
+			.collect();
+		let farthest_first = before_restart.peers_farthest_first();
+
+		for peer in [farthest_first[0], farthest_first[78]] {
+			let mut receiver = orchestrator(peer);
+			receiver.set_retention_handle(RetentionHandle::new(peer, crate::test_helpers::nz(20)));
+			receiver.on_peer_identified(local, true);
+			for other in peer_ids.iter().filter(|other| **other != peer) {
+				receiver.on_peer_identified(*other, true);
+			}
+			let keeps = receiver.retention_resolver().unwrap();
+			let kept = stored.values().filter(|statement| keeps(statement).is_persistent()).count();
+
+			// After the restart the peer is the first to connect, and it asks at once.
+			handler.dht = orchestrator(local);
+			handler.dht.on_substream_opened(peer);
+			make_announce_peer(&mut handler, peer, Some(filter_over(&[])));
+			let earlier = sent_announces(&notifications).len();
+			request_announces(&mut handler, peer, 1);
+			run_sync_burst(&mut handler).await;
+			let transient = sent_announces(&notifications)[earlier..]
+				.iter()
+				.flat_map(|(_, _, hashes)| hashes)
+				.filter(|short| !keeps(&stored[*short]).is_persistent())
+				.count();
+			assert_eq!(
+				transient,
+				0,
+				"the peer keeps {kept} of the {} stored statements, and the rest only transiently",
+				stored.len(),
+			);
+			assert_eq!(sent_announces(&notifications).len(), earlier, "the request waits");
+
+			for other in &peer_ids {
+				handler.dht.on_peer_identified(*other, true);
+			}
+			handler.dht.settle_index();
+			handler.serve_announce_requests();
+			run_sync_burst(&mut handler).await;
+			let announces = &sent_announces(&notifications)[earlier..];
+			assert_eq!(announces.len(), 1);
+			let announced = &announces[0].2;
+			assert_eq!(announced.len(), kept);
+			assert!(announced.iter().all(|short| keeps(&stored[short]).is_persistent()));
+		}
 	}
 
 	#[tokio::test]

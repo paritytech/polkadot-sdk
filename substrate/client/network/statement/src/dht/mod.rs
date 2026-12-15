@@ -400,6 +400,16 @@ impl DhtOrchestrator {
 		PropagationPlan { targets: statements_by_peer.into_iter().collect(), dead_ends }
 	}
 
+	/// Whether the peer index has stopped growing, so `is_routing_target` can be trusted.
+	pub(crate) fn index_settled(&self) -> bool {
+		self.peers_topology.index_settled()
+	}
+
+	#[cfg(test)]
+	pub(crate) fn settle_index(&mut self) {
+		self.peers_topology.settle_index();
+	}
+
 	/// The DHT routing targets of a statement on `topics`.
 	pub(crate) fn routing_targets(&self, topics: &[Topic]) -> HashSet<PeerId> {
 		topics
