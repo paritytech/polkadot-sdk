@@ -1,0 +1,44 @@
+title: 'fix(babe): make BABE aware of duplicated authorities'
+doc:
+- audience: Node Dev
+  description: |-
+    BABE now treats an authority that is listed more than once in the authority set as one authority
+    with the summed weight of its entries, the way GRANDPA's `VoterSet` and BEEFY's `RoundTracker`
+    (https://github.com/paritytech/polkadot-sdk/pull/8964) already do.
+
+    The primary slot VRF output depends only on the authority key, the slot, the epoch index and the
+    epoch randomness, not on the authority's index. A key listed `k` times among `n` entries
+    therefore had a single draw per slot at the threshold of one entry, `1 - (1 - c)^(1/n)`. Its
+    threshold is now `1 - (1 - c)^(k/n)`, the same chance as `k` independent entries, and block
+    authoring asks the keystore for one VRF signature per key instead of one per entry.
+
+    Secondary slot assignment is unchanged, it already counts every entry.
+
+    Authority sets without duplicates are unaffected.
+- audience: Runtime Dev
+  description: |-
+    Two checks that worked per authority index now work per authority key, so that a key listed more
+    than once cannot get around them through another of its entries:
+
+    - `pallet-babe` refuses a block if any entry of its author's key is disabled, not only the entry
+      named in the pre-digest.
+    - `sp_consensus_babe::check_equivocation_proof` accepts two headers that carry different
+      authority indices. Both seals are still verified against the offender's key.
+
+    Runtimes without duplicated authorities behave as before.
+- audience: Node Operator
+  description: |-
+    This is a consensus-breaking change for chains whose BABE authority set contains duplicated keys.
+    It changes which primary blocks are valid and is not gated on a runtime version or an epoch:
+    nodes with this change accept primary blocks that nodes without it reject. All block producers
+    and importers of such a chain must upgrade together, and other BABE implementations, such as
+    light clients, have to apply the same rule.
+
+    Chains without duplicated BABE authorities need no coordination.
+crates:
+- name: sc-consensus-babe
+  bump: major
+- name: sp-consensus-babe
+  bump: patch
+- name: pallet-babe
+  bump: patch
