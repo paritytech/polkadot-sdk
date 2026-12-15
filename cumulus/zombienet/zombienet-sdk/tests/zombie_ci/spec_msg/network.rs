@@ -15,6 +15,8 @@ pub(super) const SENDER_COLLATOR: &str = "charlie";
 
 pub(super) const RECEIVER_COLLATOR: &str = "dave";
 
+pub(super) const SECOND_RECEIVER_COLLATOR: &str = "ferdie";
+
 pub(super) const SENDER_P2P_PORT: u16 = 30_500;
 
 pub(super) const RECEIVER_P2P_PORT: u16 = 30_501;
@@ -86,6 +88,7 @@ pub(super) async fn advanced(
 #[derive(PartialEq, Eq)]
 pub(super) enum NetworkMode {
 	Ordinary,
+	TwoAuthors,
 	RelayForks,
 	Restarts,
 	ThreeParachains,
@@ -230,6 +233,10 @@ pub(super) async fn spawn_network(
 				_ => p,
 			};
 			let p = p.with_collator(|n| n.with_name(name).with_p2p_port(p2p).with_rpc_port(rpc));
+			if mode == NetworkMode::TwoAuthors {
+				let second = if id == SENDER { "eve" } else { SECOND_RECEIVER_COLLATOR };
+				return p.with_collator(|n| n.with_name(second));
+			}
 			match hidden {
 				Some(args) => p.with_collator(|n| {
 					n.with_name(HIDDEN_NODE)

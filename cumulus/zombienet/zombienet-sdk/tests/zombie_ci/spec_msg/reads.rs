@@ -5,6 +5,38 @@
 
 use super::*;
 
+/// Other sends can share the finalized block. Match the batch's IDs in dispatch order.
+pub(super) async fn batch_positions(
+	sender: &OnlineClient<PolkadotConfig>,
+	hash: H256,
+	ids: &[Vec<u8>],
+) -> anyhow::Result<std::ops::Range<u64>> {
+	let mut positions = Vec::new();
+	for event in sender.blocks().at(hash).await?.events().await?.iter() {
+		let event = event?;
+		if event.pallet_name() == "SpecMessaging" && event.variant_name() == "XcmSent" {
+			let (channel, position, id) =
+				<(OutChannelId, u64, [u8; 32])>::decode_all(&mut event.field_bytes())?;
+			if channel == out_channel() &&
+				ids.get(positions.len()).is_some_and(|expected| expected.as_slice() == id)
+			{
+				positions.push(position);
+			}
+		}
+	}
+	anyhow::ensure!(
+		!ids.is_empty() && positions.len() == ids.len(),
+		"missing batch positions in {hash:#x}"
+	);
+	let start = positions[0];
+	let end = positions[positions.len() - 1] + 1;
+	anyhow::ensure!(
+		positions.into_iter().eq(start..end),
+		"noncontiguous batch positions in {hash:#x}"
+	);
+	Ok(start..end)
+}
+
 /// The ids among `ids` that `block` executed successfully from the sender's channel, in order.
 /// Any other outcome for a watched id is an error.
 pub(super) async fn delivered_ids(

@@ -46,22 +46,7 @@ pub(super) async fn outage_and_follow(
 	let (hash, ids) = sent?;
 	anyhow::ensure!(ids.len() as u64 == BACKLOG, "incomplete outage batch");
 
-	// Other XCMs can share the send block, so use the batch's own stream positions.
-	let mut positions = Vec::new();
-	for event in sender.blocks().at(hash).await?.events().await?.iter() {
-		let event = event?;
-		if event.pallet_name() == "SpecMessaging" && event.variant_name() == "XcmSent" {
-			let (channel, position, id) =
-				<(OutChannelId, u64, [u8; 32])>::decode_all(&mut event.field_bytes())?;
-			if channel == out_channel() && ids.contains(&id.to_vec()) {
-				positions.push(position);
-			}
-		}
-	}
-	anyhow::ensure!(positions.len() == ids.len(), "missing outage batch positions");
-	let start = positions[0];
-	let end = start + BACKLOG;
-	anyhow::ensure!(positions.into_iter().eq(start..end), "noncontiguous outage batch");
+	let std::ops::Range { start, end } = batch_positions(sender, hash, &ids).await?;
 	log::info!("{SENDER} finalized leaves {start}..{end} at {hash:#x}");
 
 	// Pause once the receiver's best block consumed some: its node fetched the whole backlog.

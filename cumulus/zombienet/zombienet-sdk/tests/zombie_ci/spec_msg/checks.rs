@@ -6,29 +6,27 @@
 use super::*;
 
 /// Send an XCM `SENDER -> RECEIVER` over the open channel and follow it to execution, logging
-/// checkpoints 2 to 6.
+/// checkpoints 2 to 6. Return the message ID for observers on other nodes.
 pub(super) async fn send_and_follow(
 	relay: &OnlineClient<PolkadotConfig>,
 	sender: &OnlineClient<PolkadotConfig>,
 	receiver: &OnlineClient<PolkadotConfig>,
-) -> Result<(), anyhow::Error> {
+) -> anyhow::Result<Vec<u8>> {
 	log::info!("Sending an XCM {SENDER} -> {RECEIVER}");
-	// Subscribe before sending and skip earlier blocks that may still be awaiting finality.
-	let before_send = receiver.blocks().at(best_hash(receiver).await?).await?.number();
+	// A competing fork can finalize the XCM below the pre-send best height.
+	let before_send = finalized_number(receiver).await?;
 	let receiver_blocks = receiver.blocks().subscribe_finalized().await?;
-	let sent = sender.blocks().at(sudo(sender, send_xcm_to(RECEIVER)).await?).await?;
+	let (hash, ids) = submit_sudo(sender, send_xcm_to(RECEIVER), true).await?;
+	let [id] = ids.as_slice() else { return Err(anyhow!("expected one XCM send")) };
+	anyhow::ensure!(id.len() == 32, "invalid sent XCM ID");
+	let sent = sender.blocks().at(hash).await?;
 	let root = committed_root(&sent)
 		.ok_or_else(|| anyhow!("send block #{} commits no `StreamsRoot`", sent.number()))?;
-	let id = event_field(&sent, "PolkadotXcm", "Sent", "message_id")
-		.await?
-		.map(|id| flatten(&id))
-		.filter(|id| id.len() == 32)
-		.map(|id| H256::from_slice(&id))
-		.ok_or_else(|| anyhow!("no `PolkadotXcm::Sent` message id in the send block"))?;
 	log::info!(
 		"Checkpoint 2/6, send: {SENDER} block #{} holds `PolkadotXcm::Sent` with message id \
-		 {id:?} and commits `StreamsRoot` {root:?} in its SPMS digest, its `Provides`",
+		 0x{} and commits `StreamsRoot` {root:?} in its SPMS digest, its `Provides`",
 		sent.number(),
+		hex::encode(id),
 	);
 	let committed = committed_stream_roots(&sent).await?;
 	let entries = committed.iter().map(|(stream, f)| (*stream, f.root().0)).collect();
@@ -62,8 +60,11 @@ pub(super) async fn send_and_follow(
 		relay.blocks().at_latest().await?.number(),
 	);
 
-	follow_delivery(receiver, receiver_blocks, before_send, id, root, &committed).await?;
-	Ok(())
+	let target = committed
+		.get(&out_channel().data_stream())
+		.ok_or_else(|| anyhow!("the send block has no stream to {RECEIVER}"))?;
+	follow_delivery(receiver, receiver_blocks, before_send, &ids, root, target).await?;
+	Ok(id.clone())
 }
 
 pub(super) async fn check_destination(
@@ -291,18 +292,15 @@ where
 	Err(anyhow!("timed out waiting for {what}"))
 }
 
-/// Follow the receiver's finalized blocks after `before_send` until the XCM executes, logging the
-/// block that consumed the sender's stream and the one that executed the XCM. The consumption must
-/// reach the stream entry that `root`, the send block's `StreamsRoot`, commits (`committed`), and
-/// the executed XCM must carry the sent message `id`.
-pub(super) async fn follow_delivery(
+/// Check consumption and execution separately because the queue can execute the XCM later.
+async fn follow_delivery(
 	receiver: &OnlineClient<PolkadotConfig>,
 	mut blocks: StreamOfResults<Block<PolkadotConfig, OnlineClient<PolkadotConfig>>>,
 	before_send: u32,
-	id: H256,
+	ids: &[Vec<u8>],
 	root: H256,
-	committed: &BTreeMap<StreamId, MmrFrontier>,
-) -> Result<(), anyhow::Error> {
+	target: &MmrFrontier,
+) -> anyhow::Result<()> {
 	log::info!("Following {RECEIVER}'s finalized blocks");
 	let mut consumed = false;
 	let follow = async {
@@ -315,64 +313,46 @@ pub(super) async fn follow_delivery(
 				let record: ConsumptionRecord =
 					call_at(receiver, Some(block.hash()), "SpecMsgApi_consumption_record", &[])
 						.await?;
-				if let Some(streams) = record.entries.get(&ParaId::from(SENDER)) {
-					for (stream, interval) in streams {
-						// The sender may send again before the receiver consumes: the block then
-						// reaches past the sent leaf, under a newer root.
-						let reaches = committed.get(stream).is_some_and(|sent| {
-							interval.end.leaf_count() > sent.leaf_count() ||
-								interval.end.root() == sent.root()
-						});
-						if !reaches {
-							return Err(anyhow!(
-								"{RECEIVER} block #{} consumed {stream:?} up to leaf {}, short of \
-								 the entry {root:?} commits",
-								block.number(),
-								interval.end.leaf_count(),
-							));
-						}
+				let stream = out_channel().data_stream();
+				if let Some((_, interval)) = record
+					.entries
+					.get(&ParaId::from(SENDER))
+					.and_then(|streams| streams.iter().find(|(s, _)| *s == stream))
+				{
+					// Earlier sends can still be awaiting finality when we subscribe.
+					let end = interval.end.leaf_count();
+					if end >= target.leaf_count() {
+						anyhow::ensure!(
+							end > target.leaf_count() || interval.end.root() == target.root(),
+							"{RECEIVER} block #{} consumed a different prefix of {stream:?}",
+							block.number()
+						);
 						log::info!(
 							"Checkpoint 4/6, consume: {RECEIVER} block #{} consumed {stream:?} up \
-							 to leaf {}, fetched from {SENDER}'s collator. It reaches the stream \
-							 root `StreamsRoot` {root:?} commits; its consumption record becomes \
-							 the candidate's `Requires`",
+							 to leaf {end}, reaching the entry that {root:?} commits",
 							block.number(),
-							interval.end.leaf_count(),
 						);
+						log::info!(
+							"Checkpoint 5/6: the consuming block finalized, so the relay matched \
+							 its candidate's `Requires` against the sender's provides window",
+						);
+						consumed = true;
 					}
-					log::info!(
-						"Checkpoint 5/6: {RECEIVER} block #{} consumed from {SENDER} \
-						 in checkpoint 4, so its candidate carried `Requires`. \
-						 The block finalized, so the relay matched that root \
-						 against the sender's provides window",
-						block.number(),
-					);
-					consumed = true;
 				}
 			}
-			for event in block.events().await?.iter() {
-				let event = event?;
-				if event.pallet_name() != "MessageQueue" || event.variant_name() != "Processed" {
-					continue;
-				}
-				let values = event.field_values()?;
-				if values.at("id").map(flatten) != Some(id.0.to_vec()) {
-					continue;
-				}
-				let fields = format!("{values:?}");
-				if !fields.contains("SpecMsg") || !fields.contains("Bool(true)") {
-					return Err(anyhow!("XCM {id:?} not executed over spec-msg: {fields}"));
-				}
-				if !consumed {
-					return Err(anyhow!("XCM executed before any block consumed it"));
-				}
-				let field = |name| values.at(name).map(ToString::to_string).unwrap_or_default();
+			let delivered = delivered_ids(&block, ids).await?;
+			if !delivered.is_empty() {
+				anyhow::ensure!(consumed, "XCM executed before its stream was consumed");
+				anyhow::ensure!(
+					delivered.len() == 1,
+					"XCM executed twice in block #{}",
+					block.number()
+				);
 				log::info!(
 					"Checkpoint 6/6, execute: {RECEIVER} block #{} `MessageQueue::Processed`: id \
-					 {id:?}, the sent message id; origin {}, success {}",
+					 0x{}, origin SpecMsg, success true",
 					block.number(),
-					field("origin"),
-					field("success"),
+					hex::encode(&delivered[0]),
 				);
 				return Ok(());
 			}

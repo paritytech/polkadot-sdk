@@ -17,6 +17,24 @@ async fn spec_msg_delivers_xcm_without_hrmp() -> Result<(), anyhow::Error> {
 	run_delivery_steps(&steps).await
 }
 
+/// Two collators author each parachain. Both receiver collators must finalize the same XCM.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_msg_delivers_with_two_authors_per_parachain() -> anyhow::Result<()> {
+	init_logger();
+	let network = spawn_network(NetworkMode::TwoAuthors).await?;
+	let (relay, sender, receiver) = clients(&network).await?;
+	anyhow::ensure!(!hrmp_channel_open(&relay, SENDER, RECEIVER).await?, "unexpected HRMP channel");
+	open_spec_msg_channel(&sender, &receiver, SENDER, RECEIVER, 0).await?;
+
+	let other = client(&network, SECOND_RECEIVER_COLLATOR).await?;
+	let blocks = other.blocks().subscribe_finalized().await?;
+	let id = send_and_follow(&relay, &sender, &receiver).await?;
+	let routes = BTreeMap::from([(id, (SENDER, RECEIVER))]);
+	tokio::time::timeout(Duration::from_secs(300), check_destination(blocks, RECEIVER, &routes))
+		.await
+		.map_err(|_| anyhow!("second receiver did not confirm delivery within 5 minutes"))?
+}
+
 /// XCMs in the batch: more than twice penpal's `MaxInboundMessagesPerItem`.
 const BATCH: u64 = 20;
 
@@ -30,39 +48,22 @@ pub(super) async fn send_batch_and_follow(
 ) -> Result<(), anyhow::Error> {
 	log::info!("Sending {BATCH} XCMs {SENDER} -> {RECEIVER} in one block");
 	let stream = in_channel().sender_data_stream(RECEIVER.into()).1;
-	let mut consumed = channel_map::<InChannelId, InChannelState>(receiver, "InChannels")
-		.await?
-		.get(&in_channel())
-		.map(|state| state.frontier.leaf_count())
-		.ok_or_else(|| anyhow!("{RECEIVER} has no inbound channel from {SENDER}"))?;
-	let end = consumed + BATCH;
-	let before_send = receiver.blocks().at(best_hash(receiver).await?).await?.number();
+	let before_send = receiver.blocks().at_latest().await?;
+	let mut consumed = inbound_count_at(receiver, before_send.hash()).await?;
 	let mut blocks = receiver.blocks().subscribe_finalized().await?;
 	let calls = (0..BATCH).map(|_| send_xcm_to(RECEIVER)).collect::<Vec<_>>();
 	let batch = batch_all(calls);
-	let sent = sender.blocks().at(sudo(sender, batch).await?).await?;
-	let mut ids = Vec::new();
-	for event in sent.events().await?.iter() {
-		let event = event?;
-		if event.pallet_name() == "PolkadotXcm" && event.variant_name() == "Sent" {
-			ids.extend(event.field_values()?.at("message_id").map(flatten));
-		}
-	}
-	if ids.len() as u64 != BATCH {
-		return Err(anyhow!(
-			"{SENDER} block #{} sent {} XCMs, not {BATCH}",
-			sent.number(),
-			ids.len()
-		));
-	}
-	log::info!("{SENDER} block #{} sent leaves {}..{end}", sent.number(), end - BATCH);
+	let (hash, ids) = submit_sudo(sender, batch, true).await?;
+	anyhow::ensure!(ids.len() as u64 == BATCH, "incomplete delivery batch");
+	let std::ops::Range { start, end } = batch_positions(sender, hash, &ids).await?;
+	log::info!("{SENDER} sent leaves {start}..{end} at {hash:#x}");
 
 	let mut cuts = 0;
 	let mut processed = Vec::new();
 	let follow = async {
 		while let Some(block) = blocks.next().await {
 			let block = block?;
-			if block.number() <= before_send {
+			if block.number() <= before_send.number() {
 				continue;
 			}
 			let record: ConsumptionRecord =
@@ -79,7 +80,7 @@ pub(super) async fn send_batch_and_follow(
 						block.number(),
 					));
 				}
-				if reached < end {
+				if reached > consumed && start < reached && reached < end {
 					cuts += 1;
 				}
 				log::info!(
@@ -151,9 +152,8 @@ pub(super) async fn largest_and_follow(
 	log::info!("{SENDER}'s router refused an XCM whose leaf is {} bytes", MAX_LEAF + 1);
 
 	let stream = in_channel().sender_data_stream(RECEIVER.into()).1;
-	let mut consumed = inbound_count(receiver).await?;
-	let end = consumed + LARGEST_COUNT;
-	let before_send = receiver.blocks().at(best_hash(receiver).await?).await?.number();
+	let before_send = receiver.blocks().at_latest().await?;
+	let mut consumed = inbound_count_at(receiver, before_send.hash()).await?;
 	let mut blocks = receiver.blocks().subscribe_finalized().await?;
 	let calls = (0..LARGEST_COUNT).map(|i| send_large_xcm_to(RECEIVER, i as u8, LARGEST_REMARK));
 	let batch = Value::unnamed_variant(
@@ -161,12 +161,17 @@ pub(super) async fn largest_and_follow(
 		[Value::named_variant("batch_all", [("calls", Value::unnamed_composite(calls))])],
 	);
 	let (hash, ids) = submit_sudo(sender, batch, true).await?;
+	let std::ops::Range { start, end } = batch_positions(sender, hash, &ids).await?;
 	let sends: Vec<(StreamId, Vec<Vec<u8>>)> =
 		call_at(sender, Some(hash), "SpecMsgApi_outbound_messages", &[]).await?;
 	let leaves = sends
 		.iter()
 		.find_map(|(s, leaves)| (*s == out_channel().data_stream()).then_some(leaves))
 		.ok_or_else(|| anyhow!("the send block holds no leaves on the channel"))?;
+	let block_end = sent_count_at(sender, 0, hash).await?;
+	let block_start = block_end - leaves.len() as u64;
+	anyhow::ensure!(block_start <= start && end <= block_end, "batch outside send block");
+	let leaves = &leaves[(start - block_start) as usize..(end - block_start) as usize];
 	if ids.len() as u64 != LARGEST_COUNT || leaves.iter().any(|leaf| leaf.len() != MAX_LEAF) {
 		return Err(anyhow!(
 			"sent {} XCMs with leaves of {:?} bytes, not {LARGEST_COUNT} of {MAX_LEAF}",
@@ -174,14 +179,14 @@ pub(super) async fn largest_and_follow(
 			leaves.iter().map(Vec::len).collect::<Vec<_>>(),
 		));
 	}
-	log::info!("{SENDER} sent leaves {}..{end} of exactly {MAX_LEAF} bytes", end - LARGEST_COUNT);
+	log::info!("{SENDER} sent leaves {start}..{end} of exactly {MAX_LEAF} bytes");
 
 	let per_block = (NODE_MAX_BYTES / MAX_LEAF) as u64;
 	let mut cuts = 0;
 	let follow = async {
 		while let Some(block) = blocks.next().await {
 			let block = block?;
-			if block.number() <= before_send {
+			if block.number() <= before_send.number() {
 				continue;
 			}
 			let record: ConsumptionRecord =
@@ -192,8 +197,8 @@ pub(super) async fn largest_and_follow(
 					.find_map(|(s, interval)| (*s == stream).then(|| interval.end.leaf_count()))
 			});
 			let Some(reached) = reached else { continue };
-			// Only the batch's leaves are the largest: `pallet-xcm` may add a small one after them.
-			let largest = reached.min(end) - consumed.min(end);
+			// Version discovery can add smaller leaves on either side of the batch.
+			let largest = reached.clamp(start, end) - consumed.clamp(start, end);
 			if largest > per_block {
 				return Err(anyhow!(
 					"{RECEIVER} block #{} consumed {largest} of the largest leaves, over the \
@@ -201,7 +206,7 @@ pub(super) async fn largest_and_follow(
 					block.number(),
 				));
 			}
-			if reached < end {
+			if largest > 0 && reached < end {
 				cuts += 1;
 			}
 			log::info!(
