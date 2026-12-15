@@ -605,6 +605,40 @@ mod benchmarks {
 		);
 	}
 
+	/// Setup persists the pending bytes, which normally live in the block overlay.
+	#[benchmark(pov_mode = Ignored)]
+	fn send_after_pending(
+		n: Linear<1, { T::MaxSendsPerBlock::get() }>,
+		p: Linear<0, { T::MaxSendsPerBlock::get() * (MAX_SPECULATIVE_MESSAGE_LEN - 8) }>,
+	) {
+		let channel = OutChannelId { recipient: sibling::<T>(0), domain: 0, num: 0 };
+		let stream = channel.data_stream();
+		open_outbound::<T>(channel);
+		set_outbound_frontier::<T>(stream);
+		frame_system::Pallet::<T>::note_finished_initialize();
+		mark_rolled_over::<T>();
+
+		// FRAME varies count and bytes independently, so some synthetic leaves exceed the limit.
+		let (len, extra) = (p / n, p % n);
+		let pending: Vec<_> =
+			(0..n).map(|i| vec![0u8; (len + u32::from(i < extra)) as usize]).collect();
+		OutboundMessages::<T>::insert(stream, pending);
+		let position = MessagePosition(Pallet::<T>::sent_count(stream));
+		OutChannels::<T>::mutate(channel, |state| {
+			let applied = state.as_mut().and_then(|s| s.register.as_mut());
+			applied.expect("open_outbound set the register; qed").register.up_to = position;
+		});
+		let data = vec![0u8; 64];
+
+		#[block]
+		{
+			xcm_transport::send_xcm_leaf::<T>(channel, data, None)
+				.expect("the channel has credit; qed");
+		}
+
+		assert_eq!(OutboundMessages::<T>::decode_len(stream), Some(n as usize + 1));
+	}
+
 	/// The end-of-block work of a block with nothing sent or published.
 	#[benchmark]
 	fn idle_commit() {

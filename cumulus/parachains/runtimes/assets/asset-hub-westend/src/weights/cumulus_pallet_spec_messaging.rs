@@ -513,6 +513,9 @@ impl<T: frame_system::Config> cumulus_pallet_spec_messaging::WeightInfo for Weig
 			.saturating_add(T::DbWeight::get().reads(7))
 			.saturating_add(T::DbWeight::get().writes(2))
 	}
+	fn send_after_pending(_n: u32, _p: u32, ) -> Weight {
+		Self::send(0)
+	}
 	/// Storage: `SpecMessaging::RolledOver` (r:1 w:0)
 	/// Proof: `SpecMessaging::RolledOver` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::BlockStreamsRoot` (r:1 w:1)
