@@ -1915,6 +1915,67 @@ fn withdraw_and_deposit_erc20s() {
 }
 
 #[test]
+fn erc20_withdrawal_before_paying_fees_is_denied_by_barrier() {
+	use xcm::latest::{prelude::Outcome, InstructionError};
+	use xcm_executor::XcmExecutor;
+
+	let erc20: Asset = (AccountKey20 { key: [1u8; 20], network: None }, 100u128).into();
+	let wnd: Asset = (Parent, 1_000_000_000_000u128).into();
+	// Inbound messages from a sibling, routed through `WithComputedOrigin`, carry no weight credit.
+	let origin = Location::new(1, [Parachain(2000)]);
+	let user = AccountId32 { network: None, id: [7u8; 32] };
+	let barrier_error = InstructionError { index: 0, error: XcmError::Barrier };
+
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		let execute = |message: Xcm<RuntimeCall>| {
+			XcmExecutor::<XcmConfig>::prepare_and_execute(
+				origin.clone(),
+				message,
+				&mut [0u8; 32],
+				Weight::MAX,
+				Weight::zero(),
+			)
+		};
+		let is_barrier_error = |outcome: &Outcome| {
+			matches!(outcome, Outcome::Incomplete { error, .. } if *error == barrier_error)
+		};
+
+		// ERC20 in the leading (unpaid) `WithdrawAsset` is denied, alone or next to a fee asset,
+		// and also behind computed-origin prefixes.
+		for message in [
+			Xcm::builder_unsafe()
+				.withdraw_asset(erc20.clone())
+				.buy_execution(erc20.clone(), Unlimited)
+				.build(),
+			Xcm::builder_unsafe()
+				.withdraw_asset(vec![wnd.clone(), erc20.clone()])
+				.clear_origin()
+				.buy_execution(wnd.clone(), Unlimited)
+				.build(),
+			Xcm::builder_unsafe()
+				.descend_origin(user.clone())
+				.withdraw_asset(erc20.clone())
+				.pay_fees(erc20.clone())
+				.build(),
+		] {
+			let outcome = execute(message.clone());
+			assert!(is_barrier_error(&outcome), "{message:?} not denied: {outcome:?}");
+		}
+
+		// Paying fees with another asset first passes the barrier (execution then fails later
+		// for lack of funds, which is irrelevant here).
+		let message = Xcm::builder_unsafe()
+			.descend_origin(user)
+			.withdraw_asset(wnd.clone())
+			.pay_fees(wnd)
+			.withdraw_asset(erc20)
+			.build();
+		let outcome = execute(message);
+		assert!(!is_barrier_error(&outcome), "fee-first message was denied: {outcome:?}");
+	});
+}
+
+#[test]
 fn non_existent_erc20_will_error() {
 	let sender: AccountId = ALICE.into();
 	let beneficiary: AccountId = BOB.into();

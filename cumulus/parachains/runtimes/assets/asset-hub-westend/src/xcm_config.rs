@@ -328,7 +328,12 @@ impl Contains<Location> for SystemChainAccumulationAccounts {
 
 pub type Barrier = TrailingSetTopicAsId<
 	DenyThenTry<
-		DenyRecursively<DenyReserveTransferToRelayChain>,
+		(
+			DenyRecursively<DenyReserveTransferToRelayChain>,
+			// ERC20 withdrawals call into arbitrary smart contracts, so they must not run before
+			// execution is paid for.
+			assets_common::DenyPreFeeWithdrawOf<assets_common::IsLocalAccountKey20>,
+		),
 		(
 			TakeWeightCredit,
 			// Expected responses are OK.
