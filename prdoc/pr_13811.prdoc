@@ -1,0 +1,36 @@
+title: 'Bridge Hub Westend and Rococo: derive XcmWeightInfo from the generated benchmark weights'
+doc:
+- audience: Runtime Dev
+  description: |-
+    Bridge Hub Westend and Bridge Hub Rococo now build their XCM weigher from `AutoXcmWeight`, the
+    weight-info framework in `pallet-xcm-benchmarks`, instead of a hand-written `XcmWeightInfo`
+    implementation.
+
+    In both runtimes `XcmConfig::Weigher` and `pallet_xcm::Config::Weigher` use
+    `WeightInfoBounds<..., RuntimeCall, MaxInstructions>`, where the weight info is now
+    `AutoXcmWeight<Call, <Runtime>XcmWeightConfig>` (`BridgeHubWestendXcmWeight` and
+    `BridgeHubRococoXcmWeight`). Each config uses `CountBasedAssetsAndFilterWeigher` with
+    `UniformAssetsWeigher` and a count weigher capped at 100 assets and `MaxAssetsIntoHolding`.
+
+    The configs override only what differs from the framework defaults:
+    - `universal_origin` returns `Weight::MAX` in both runtimes;
+    - `export_message` is weighed by the encoded length of the inner XCM through the generated
+      generic weights in both runtimes;
+    - `alias_origin` returns `Weight::MAX` on Bridge Hub Rococo only. Bridge Hub Westend keeps the
+      benchmarked generic weight.
+
+    All other instructions, including `exchange_asset`, the HRMP and asset-locking instructions and
+    `initiate_transfer`, keep their previous values through the defaults.
+
+    In each runtime the benchmark weight files `weights/xcm/pallet_xcm_benchmarks_generic.rs` and
+    `weights/xcm/pallet_xcm_benchmarks_fungible.rs` are merged into
+    `weights/pallet_xcm_benchmarks.rs`, and the hand-written `weights/xcm/mod.rs` is removed. All
+    benchmarked weight values are unchanged, so XCM weighing results are unchanged.
+
+    `pallet-xcm-benchmarks` is now a regular dependency of both runtimes rather than an optional one
+    enabled by `runtime-benchmarks`, because `xcm_config` uses it outside of benchmarking.
+crates:
+- name: bridge-hub-westend-runtime
+  bump: patch
+- name: bridge-hub-rococo-runtime
+  bump: patch
