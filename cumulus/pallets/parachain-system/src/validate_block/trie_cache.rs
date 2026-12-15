@@ -17,8 +17,9 @@
 
 use alloc::boxed::Box;
 
+use super::sharded_hash_map::ShardedHashMap;
 use core::cell::{RefCell, RefMut};
-use hashbrown::{hash_map::Entry, HashMap};
+use hashbrown::HashMap;
 use sp_state_machine::TrieCacheProvider;
 use sp_trie::{NodeCodec, RandomState};
 use trie_db::{node::NodeOwned, Bytes, Hasher};
@@ -27,8 +28,8 @@ use trie_db::{node::NodeOwned, Bytes, Hasher};
 /// of values. To be used in `validate_block` to serve values and nodes that
 /// have already been loaded and decoded from the storage proof.
 pub struct TrieCache<'a, H: Hasher> {
-	node_cache: RefMut<'a, HashMap<H::Out, NodeOwned<H::Out>, RandomState>>,
-	hashed_value_cache: RefMut<'a, HashMap<H::Out, Bytes, RandomState>>,
+	node_cache: RefMut<'a, ShardedHashMap<H::Out, NodeOwned<H::Out>, RandomState>>,
+	hashed_value_cache: RefMut<'a, ShardedHashMap<H::Out, Bytes, RandomState>>,
 	value_cache: Option<RefMut<'a, HashMap<Box<[u8]>, trie_db::CachedValue<H::Out>, RandomState>>>,
 }
 
@@ -49,11 +50,9 @@ impl<'a, H: Hasher> trie_db::TrieCache<NodeCodec<H>> for TrieCache<'a, H> {
 			H::Out,
 			<NodeCodec<H> as trie_db::NodeCodec>::Error,
 		>,
-	) -> trie_db::Result<&NodeOwned<H::Out>, H::Out, <NodeCodec<H> as trie_db::NodeCodec>::Error> {
-		match self.node_cache.entry(hash) {
-			Entry::Occupied(entry) => Ok(entry.into_mut()),
-			Entry::Vacant(entry) => Ok(entry.insert(fetch_node()?)),
-		}
+	) -> trie_db::Result<&NodeOwned<H::Out>, H::Out, <NodeCodec<H> as trie_db::NodeCodec>::Error>
+	{
+		self.node_cache.get_or_insert_with(hash, fetch_node)
 	}
 
 	fn get_node(
@@ -72,18 +71,15 @@ impl<'a, H: Hasher> trie_db::TrieCache<NodeCodec<H>> for TrieCache<'a, H> {
 			<NodeCodec<H> as trie_db::NodeCodec>::Error,
 		>,
 	) -> trie_db::Result<&Bytes, H::Out, <NodeCodec<H> as trie_db::NodeCodec>::Error> {
-		match self.hashed_value_cache.entry(hash) {
-			Entry::Occupied(entry) => Ok(entry.into_mut()),
-			Entry::Vacant(entry) => Ok(entry.insert(fetch_value()?)),
-		}
+		self.hashed_value_cache.get_or_insert_with(hash, fetch_value)
 	}
 }
 
 /// Provider of [`TrieCache`] instances.
 pub struct CacheProvider<H: Hasher> {
-	node_cache: RefCell<HashMap<H::Out, NodeOwned<H::Out>, RandomState>>,
+	node_cache: RefCell<ShardedHashMap<H::Out, NodeOwned<H::Out>, RandomState>>,
 	/// Cache: `hash` => `value`.
-	hashed_value_cache: RefCell<HashMap<H::Out, Bytes, RandomState>>,
+	hashed_value_cache: RefCell<ShardedHashMap<H::Out, Bytes, RandomState>>,
 	/// Cache: `storage_root` => `storage_key` => `value`.
 	///
 	/// One `block` can for example use multiple tries (child tries) and we need to distinguish the
