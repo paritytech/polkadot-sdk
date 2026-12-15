@@ -155,19 +155,16 @@ where
 		self.client.runtime_api().has_api::<dyn SpecMsgApi<Block>>(hash)
 	}
 
-	/// Walk back to archived state, then read the missing blocks parent first.
+	/// Walk back to archived state, then read the missing blocks parent first. On an empty archive
+	/// the same walk finds the first block with the API.
 	fn follow(&mut self, target: Block::Hash) -> Result<(), ImportError> {
-		match self.archive.read().has_boundary(&target) {
-			Ok(true) => return Ok(()),
-			Ok(false) => {},
-			Err(_) => return Err(ImportError::Retry),
+		if self.archive.read().has_boundary(&target).map_err(|_| ImportError::Retry)? {
+			return Ok(());
 		}
-		let empty = self.archive.read().is_empty().map_err(|_| ImportError::Retry)?;
-		let origin = if empty {
-			match self.has_api(target) {
-				Ok(true) => {},
-				Ok(false) => return Ok(()),
-				Err(_) => return Err(ImportError::Retry),
+		let mut checkpoint = None;
+		if self.archive.read().is_empty().map_err(|_| ImportError::Retry)? {
+			if !self.has_api(target).map_err(|_| ImportError::Retry)? {
+				return Ok(());
 			}
 			let finalized = self.chain.info().finalized_hash;
 			if target != finalized && matches!(self.has_api(finalized), Ok(false)) {
@@ -176,68 +173,53 @@ where
 				if !self.retain(finalized) {
 					return Err(ImportError::Retry);
 				}
-				None
 			} else {
-				match self.find_origin(target) {
-					Some(Origin::Start(hash)) => Some(hash),
-					Some(Origin::Pruned) if self.seed(finalized) => None,
-					_ => return Err(ImportError::Retry),
-				}
+				checkpoint = Some(finalized);
 			}
-		} else {
-			None
-		};
+		}
 		let Ok(anchor) = self.archive.read().anchor() else { return Err(ImportError::Retry) };
 		let mut path = Vec::new();
 		let mut hash = target;
 		loop {
-			match self.archive.read().has_boundary(&hash) {
-				Ok(true) => break,
-				Ok(false) => {},
-				Err(_) => return Err(ImportError::Retry),
-			}
 			let Ok(Some(header)) = self.chain.header(hash) else { return Err(ImportError::Retry) };
 			if anchor.is_some_and(|at| (*header.number()).saturated_into::<u64>() <= at.number) {
 				return Ok(());
 			}
 			path.push(hash);
-			if Some(hash) == origin || header.number().is_zero() {
+			if header.number().is_zero() {
 				break;
 			}
 			hash = *header.parent_hash();
-			if anchor.is_none() &&
-				self.archive.read().is_origin_parent(&hash, (*header.number()).saturated_into())
+			if let Some(finalized) = checkpoint {
+				match self.has_api(hash) {
+					Ok(true) => {},
+					Ok(false) => break,
+					Err(e) if state_unavailable(&e) => {
+						// Seeding establishes an anchor. Restart the walk against that boundary.
+						if !self.seed(finalized) {
+							return Err(ImportError::Retry);
+						}
+						return self.follow(target);
+					},
+					Err(e) => {
+						log::warn!(
+							target: LOG_TARGET,
+							"Cannot build the spec-msg archive: runtime version at {hash:?} \
+							 unavailable: {e}",
+						);
+						return Err(ImportError::Retry);
+					},
+				}
+			} else if self.archive.read().has_boundary(&hash).map_err(|_| ImportError::Retry)? ||
+				(anchor.is_none() &&
+					self.archive
+						.read()
+						.is_origin_parent(&hash, (*header.number()).saturated_into()))
 			{
 				break;
 			}
 		}
 		path.into_iter().rev().try_for_each(|hash| self.import(hash))
-	}
-
-	/// Where the run of API-bearing blocks that ends at `target` starts, or `None` if `target` has
-	/// no API or a runtime version cannot be read.
-	fn find_origin(&mut self, target: Block::Hash) -> Option<Origin<Block::Hash>> {
-		let mut origin = target;
-		loop {
-			let header = self.chain.header(origin).ok().flatten()?;
-			if header.number().is_zero() {
-				return Some(Origin::Start(origin));
-			}
-			let parent = *header.parent_hash();
-			match self.has_api(parent) {
-				Ok(true) => origin = parent,
-				Ok(false) => return Some(Origin::Start(origin)),
-				Err(e) if state_unavailable(&e) => return Some(Origin::Pruned),
-				Err(e) => {
-					log::warn!(
-						target: LOG_TARGET,
-						"Cannot build the spec-msg archive: runtime version at {parent:?} \
-						 unavailable: {e}",
-					);
-					return None;
-				},
-			}
-		}
 	}
 
 	/// Checkpoint at a finalized block whose state is available.
@@ -385,14 +367,6 @@ where
 enum ImportError {
 	Pruned,
 	Retry,
-}
-
-/// Where the archive starts on an empty store.
-enum Origin<H> {
-	/// The first block of the run of API-bearing blocks.
-	Start(H),
-	/// The run starts below the oldest block whose state is kept.
-	Pruned,
 }
 
 /// Whether a runtime call failed because the block's state is gone, e.g. pruned.
