@@ -377,7 +377,7 @@ pub mod recount_attributes {
 		#[test]
 		fn id_holds_the_pallet_name() {
 			// The mock runtime names the pallet `Nfts`. Another instance has another name.
-			assert_eq!(Migration::id().0,sp_io::hashing::twox_128(b"Nfts"));
+			assert_eq!(Migration::id().0, sp_io::hashing::twox_128(b"Nfts"));
 		}
 	}
 }
