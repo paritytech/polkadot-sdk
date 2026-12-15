@@ -1642,9 +1642,13 @@ where
 						let topics = self.statement_store.subscription_topics();
 						self.dht.set_rpc_subscription_topics(&topics);
 						if self.dht.major_sync_settled() {
+							// A broadcast that opens with the filter that the peers hold requests a
+							// full replay.
+							let held = self.dht.advertised_filter();
 							let filters = self.dht.take_filters_to_broadcast();
 							if !filters.is_empty() {
-								self.broadcast_local_filters(filters);
+								let replay = filters.first() == Some(&held);
+								self.broadcast_local_filters(filters, replay);
 							}
 						}
 
@@ -1729,7 +1733,7 @@ where
 
 	/// Advertise the affinity filters, in sending order, to every connected peer that reads one. A
 	/// peer without the DHT path is skipped: it floods, and a filter would narrow what it sends.
-	fn broadcast_local_filters(&mut self, filters: Vec<AffinityFilter>) {
+	fn broadcast_local_filters(&mut self, filters: Vec<AffinityFilter>, replay: bool) {
 		let encoded: Vec<_> = filters
 			.into_iter()
 			.map(|filter| Arc::new(StatementMessage::ExplicitTopicAffinity(filter).encode()))
@@ -1746,7 +1750,7 @@ where
 			peers.len(),
 		);
 		for peer in peers {
-			self.start_local_filter_send(peer, encoded.clone());
+			self.start_local_filter_send(peer, encoded.clone(), replay);
 		}
 	}
 
@@ -1757,19 +1761,18 @@ where
 		}
 		let encoded =
 			StatementMessage::ExplicitTopicAffinity(self.dht.advertised_filter()).encode();
-		self.start_local_filter_send(*peer, vec![Arc::new(encoded)]);
+		self.start_local_filter_send(*peer, vec![Arc::new(encoded)], false);
 	}
 
 	/// Send the encoded `filters` to `peer` in order. The send runs in `local_filter_sends`, so a
 	/// peer that stops reading cannot hold the event loop. A peer with a send in flight gets the
-	/// advertised filter once that send ends.
-	fn start_local_filter_send(&mut self, peer: PeerId, filters: Vec<Arc<Vec<u8>>>) {
+	/// advertised filter once that send ends, after a repeat of the sent one if `replay`.
+	fn start_local_filter_send(&mut self, peer: PeerId, filters: Vec<Arc<Vec<u8>>>, replay: bool) {
 		let Some(last) = filters.last().cloned() else { return };
 		let Some(peer_data) = self.peers.get_mut(&peer) else { return };
 		let send = &mut peer_data.local_filter_send;
 		if send.in_flight.is_some() {
-			// A repeated filter ahead of the changed one requests a full replay.
-			send.replay_owed |= filters.len() > 1;
+			send.replay_owed |= replay;
 			return;
 		}
 		let Some(message_sink) = self.notification_service.message_sink(&peer) else {
@@ -1827,7 +1830,7 @@ where
 			StatementMessage::ExplicitTopicAffinity(self.dht.advertised_filter()).encode();
 		let changed = (advertised != *filter).then(|| Arc::new(advertised));
 		let missed = replay_owed.then_some(filter).into_iter().chain(changed).collect();
-		self.start_local_filter_send(peer, missed);
+		self.start_local_filter_send(peer, missed, false);
 	}
 
 	#[cfg(test)]
@@ -7316,7 +7319,7 @@ mod tests {
 
 		handler.dht.set_rpc_subscription_topics(&HashSet::from([[0xAA; 32].into()]));
 		let filters = handler.dht.take_filters_to_broadcast();
-		handler.broadcast_local_filters(filters.clone());
+		handler.broadcast_local_filters(filters.clone(), false);
 		handler.flush_local_filter_sends().await;
 
 		let encoded = StatementMessage::ExplicitTopicAffinity(filters[0].clone()).encode();
@@ -7342,11 +7345,11 @@ mod tests {
 		// The peer accepts no notification, and each broadcast still returns at once.
 		notification_service.block_sends();
 		let first = advertise_topic(&mut handler, 1);
-		handler.start_local_filter_send(peer, vec![first.clone()]);
+		handler.start_local_filter_send(peer, vec![first.clone()], false);
 		let second = advertise_topic(&mut handler, 2);
-		handler.start_local_filter_send(peer, vec![second]);
+		handler.start_local_filter_send(peer, vec![second], false);
 		let third = advertise_topic(&mut handler, 3);
-		handler.start_local_filter_send(peer, vec![third.clone()]);
+		handler.start_local_filter_send(peer, vec![third.clone()], false);
 		assert_eq!(handler.local_filter_sends.len(), 1, "one send per peer is in flight");
 		assert!(notification_service.get_sent_notifications().is_empty());
 
@@ -7385,10 +7388,9 @@ mod tests {
 
 		notification_service.block_sends();
 		let first = advertise_topic(&mut handler, 1);
-		handler.start_local_filter_send(peer, vec![first.clone()]);
-		// A repeat of the advertised filter ahead of the changed one requests a full replay.
+		handler.start_local_filter_send(peer, vec![first.clone()], false);
 		let second = advertise_topic(&mut handler, 2);
-		handler.start_local_filter_send(peer, vec![first.clone(), second.clone()]);
+		handler.start_local_filter_send(peer, vec![first.clone(), second.clone()], true);
 
 		// The first filter reaches the peer, then its repeat and the changed filter follow.
 		notification_service.block_sends.store(false, Ordering::Relaxed);
