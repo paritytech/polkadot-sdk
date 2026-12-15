@@ -17,11 +17,12 @@
 use inflector::Inflector;
 use quote::format_ident;
 
-/// Name, reserved for, the generic parameter that the generated `GetWeight` impl uses for the
-/// weight provider.
+/// Avoids name conflicts with other generic parameters in the generated `GetWeight` impl
 const WEIGHT_INFO_PROVIDER: &str = "__XcmWeightInfoProvider";
 
-/// Path of the `xcm` crate as seen from the crate using the derive (`crate` inside `staging-xcm`).
+/// Path by which the crate using the derive refers to `staging-xcm`
+/// `crate` when the derive is used inside `staging-xcm` itself,
+/// otherwise the (possibly renamed) dependency name.
 fn xcm_crate() -> Result<proc_macro2::TokenStream, syn::Error> {
 	match proc_macro_crate::crate_name("staging-xcm") {
 		Ok(proc_macro_crate::FoundCrate::Itself) => Ok(quote::quote!(crate)),

@@ -1,11 +1,23 @@
-title: Autogenerate GetWeight impl for XCM Instruction
+title: Generate the `GetWeight` impl from the `XcmWeightInfoTrait` derive
 doc:
   - audience: Runtime Dev
     description: |
-      XCMWeightInfo impl block was redundant to update, included a macro to generate impl block alongside Trait definitions.
+      The `XcmWeightInfoTrait` derive (`xcm-procedural`), which already generated the
+      `XcmWeightInfo` trait for the XCM `Instruction` enum, now also generates the matching
+      `impl<Call, W: XcmWeightInfo<Call>> GetWeight<W> for Instruction<Call>`. The hand-written
+      impls in XCM versions v3, v4 and v5 (previously marked `TODO: Automate Generation`) are removed, so
+      adding or changing an instruction no longer requires a second, manual edit.
+      The generated impls are equivalent to the removed ones: no change is needed for runtimes
+      that implement `XcmWeightInfo`.
+      For direct users of the derive (if there are any):
+      - It no longer composes with a manual `GetWeight` impl for the same enum.
+      - `staging-xcm` must be resolvable from the crate using the derive.
+      - The generic parameter name `__XcmWeightInfoProvider` is reserved.
+      - Empty enums are addressed.
+
 
 crates:
   - name: xcm-procedural
     bump: minor
   - name: staging-xcm
-    bump: minor
+    bump: patch
