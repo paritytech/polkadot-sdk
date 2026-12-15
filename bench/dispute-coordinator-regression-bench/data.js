@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797328749032,
+  "lastUpdate": 1797354093129,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "49718502+alexggh@users.noreply.github.com",
-            "name": "Alexandru Gheorghe",
-            "username": "alexggh"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "64b05158dc6a20ca74a46db268d83c112ecedb61",
-          "message": "Fix duplicate statement notifications for multi-topic MatchAll subscriptions (#12453)\n\nA multi-topic `MatchAll` subscription is registered under each of its\ntopics, so the topic-combination loop in\n`notify_match_all_subscribers_best` could select it across several\ncombinations and deliver the same statement once per combination.\n\nTrack already-notified subscriptions per statement (mirroring the\n`MatchAny` path) so each statement is delivered at most once per\nsubscription, and add a regression test.\n\n---------\n\nSigned-off-by: Alexandru Gheorghe <alexandru.gheorghe@parity.io>",
-          "timestamp": "2026-06-25T09:23:51Z",
-          "tree_id": "3a323e27fbf2b1cffdce4ab0d295c73ce8239990",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/64b05158dc6a20ca74a46db268d83c112ecedb61"
-        },
-        "date": 1782391993856,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.00262765476,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.00958035261999998,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.011482873230000004,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-distribution",
             "value": 0.00935235835999999,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "gui.thiolliere@gmail.com",
+            "name": "Guillaume Thiolliere",
+            "username": "gui1117"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "74422ece327452323fe418e50330d5a9cd2ed037",
+          "message": "AHMv2: HRMP: just warn when migrated deposit is short. (#14171)\n\nOn Polkadot some HRMP deposit are short. When testing e2e it triggered a\n`defensive`, which make the test fail. But we need to test real data and\ncurrently accept a short deposit. So the defensive is relaxed into a\nwarning.\n\n---------\n\nCo-authored-by: Andrzej Sulkowski <developer@andrzej-sulkowski.com>",
+          "timestamp": "2026-12-15T14:46:51Z",
+          "tree_id": "6fdf3cb1c7eb5159724839a7ef17f1f287877442",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/74422ece327452323fe418e50330d5a9cd2ed037"
+        },
+        "date": 1797354053179,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.0025941078100000007,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009589066469999982,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.011129620040000001,
             "unit": "seconds"
           }
         ]
