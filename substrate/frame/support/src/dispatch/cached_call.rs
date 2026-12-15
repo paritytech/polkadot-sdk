@@ -104,7 +104,9 @@
 //! # Decoding through another input
 //!
 //! A [`CachedCall`] takes a range of the outer buffer only if it is decoded from the same input as
-//! the outermost [`CachedCall`], which it tells by the address and the type of the input. `Box`,
+//! the outermost [`CachedCall`]. It tells by the type of the input: only the outermost
+//! [`CachedCall`] creates an input of that type, and nothing else can reach it while the call
+//! inside is decoded from it. `Box`,
 //! `Vec`, `Option` and derived `Decode` implementations pass the input on, so in the example the
 //! second remark is decoded from the input of `as_derivative`.
 //!
@@ -158,7 +160,6 @@ use sp_runtime::{
 	transaction_validity::{TransactionSource, TransactionValidity, TransactionValidityError},
 	DispatchResultWithInfo,
 };
-use sp_weights::Weight;
 
 /// A call that is weighed at most once and is encoded as the bytes it was decoded from.
 ///
@@ -169,6 +170,7 @@ use sp_weights::Weight;
 ///
 /// `CachedCall<Call>` decodes and is described in the metadata exactly as `Call`. The call is
 /// immutable while wrapped, and its dispatch info is the one computed when it was first asked for.
+#[derive(Clone)]
 pub struct CachedCall<Call> {
 	call: Call,
 	/// The dispatch info of the call, once it has been asked for.
@@ -187,6 +189,11 @@ impl<Call> CachedCall<Call> {
 	/// The wrapped call.
 	pub fn into_inner(self) -> Call {
 		self.call
+	}
+
+	/// Wrap a decoded `call`, whose bytes are at `encoding`.
+	fn decoded(call: Call, encoding: Encoding) -> Self {
+		Self { call, info: OnceBox::new(), encoding: Some(encoding) }
 	}
 
 	/// The bytes the call was decoded from, if it was decoded.
@@ -229,16 +236,6 @@ impl<Call: CheckIfFeeless> CheckIfFeeless for CachedCall<Call> {
 	}
 }
 
-impl<Call: Clone> Clone for CachedCall<Call> {
-	fn clone(&self) -> Self {
-		let info = OnceBox::new();
-		if let Some(value) = self.info.get() {
-			let _ = info.set(Box::new(*value));
-		}
-		Self { call: self.call.clone(), info, encoding: self.encoding.clone() }
-	}
-}
-
 impl<Call: PartialEq> PartialEq for CachedCall<Call> {
 	fn eq(&self, other: &Self) -> bool {
 		self.call == other.call
@@ -259,10 +256,7 @@ impl<Call: GetDispatchInfo> GetDispatchInfo for CachedCall<Call> {
 			return *info;
 		}
 		let info = self.call.get_dispatch_info();
-		// An info with an extension weight is not stored: a call has none, only an extrinsic does.
-		if info.extension_weight == Weight::zero() {
-			let _ = self.info.set(Box::new(info));
-		}
+		let _ = self.info.set(Box::new(info));
 		info
 	}
 }
@@ -301,13 +295,6 @@ impl<Call: Encode> Encode for CachedCall<Call> {
 		}
 	}
 
-	fn encode(&self) -> Vec<u8> {
-		match self.cached_call_encoding() {
-			Some(encoded) => encoded.to_vec(),
-			None => self.call.encode(),
-		}
-	}
-
 	fn using_encoded<R, F: FnOnce(&[u8]) -> R>(&self, f: F) -> R {
 		match self.cached_call_encoding() {
 			Some(encoded) => f(encoded),
@@ -328,17 +315,17 @@ impl<Call: Encode> EncodeLike<Call> for CachedCall<Call> {}
 
 impl<Call: Decode> Decode for CachedCall<Call> {
 	fn decode<I: Input>(input: &mut I) -> Result<Self, Error> {
-		// Take a range of the outer buffer only when decoding from the input of the outermost
-		// `CachedCall`; any other input may give bytes that are not in that buffer. See "Decoding
-		// through another input" in the module documentation.
-		let address = (input as *const I).cast::<()>();
-		let shared = recording::with(|recording| {
-			(recording.input == address && recording.input_type == type_name::<I>())
-				.then(|| (recording.position.clone(), recording.buffer.clone()))
-		})
-		.flatten();
+		// Only the outermost `CachedCall` creates a `RecordingInput`, and other code can't reach it
+		// while it is in use, so decoding from one is decoding from the input of the outermost
+		// `CachedCall`, whose buffer then holds the bytes of this call. Any other input may give
+		// bytes that are not in that buffer. See "Decoding through another input" in the module
+		// documentation.
+		let shared = (type_name::<I>() == type_name::<RecordingInput>())
+			.then(|| {
+				recording::with(|recording| (recording.position.clone(), recording.buffer.clone()))
+			})
+			.flatten();
 
-		// The bytes of this call are part of the outer buffer.
 		if let Some((position, buffer)) = shared {
 			let start = position.get();
 			let call = Call::decode(input)?;
@@ -350,12 +337,7 @@ impl<Call: Decode> Decode for CachedCall<Call> {
 		let buffer = Arc::new(OnceBox::new());
 		let mut recording_input =
 			RecordingInput { inner: input, bytes: Vec::new(), position: position.clone() };
-		let mut recording = Recording {
-			input: (&recording_input as *const RecordingInput).cast(),
-			input_type: type_name::<RecordingInput>(),
-			position,
-			buffer: buffer.clone(),
-		};
+		let mut recording = Recording { position, buffer: buffer.clone() };
 		let call = recording::using(&mut recording, || Call::decode(&mut recording_input))?;
 		let end = recording_input.bytes.len();
 		let _ = buffer.set(Box::new(recording_input.bytes));
@@ -368,12 +350,6 @@ impl<Call: Decode> Decode for CachedCall<Call> {
 
 	fn encoded_fixed_size() -> Option<usize> {
 		Call::encoded_fixed_size()
-	}
-}
-
-impl<Call> CachedCall<Call> {
-	fn decoded(call: Call, encoding: Encoding) -> Self {
-		Self { call, info: OnceBox::new(), encoding: Some(encoding) }
 	}
 }
 
@@ -434,13 +410,8 @@ impl Encoding {
 	}
 }
 
-/// The input the outermost [`CachedCall`] is being decoded from, while it copies the bytes it
-/// reads into its buffer.
+/// The state of the outermost [`CachedCall`] while it is decoded from its [`RecordingInput`].
 struct Recording {
-	/// The address of the [`RecordingInput`], to tell it from other inputs.
-	input: *const (),
-	/// The type of the [`RecordingInput`], to tell it from another input at the same address.
-	input_type: &'static str,
 	/// The number of bytes read from the [`RecordingInput`] so far.
 	position: Rc<Cell<usize>>,
 	/// The buffer of the outermost [`CachedCall`].
@@ -498,6 +469,7 @@ mod tests {
 	use crate::dispatch::{DispatchClass, Pays};
 	use alloc::{boxed::Box, collections::BTreeSet};
 	use codec::{DecodeLimit, DecodeWithMemLimit};
+	use sp_weights::Weight;
 
 	std::thread_local! {
 		/// How often a [`Leaf`] was weighed on this thread.
@@ -554,7 +526,7 @@ mod tests {
 		Opaque(Box<OpaqueCall>),
 		/// Decodes elements in any order, and encodes them sorted.
 		Set(BTreeSet<u8>),
-		/// Decodes its inner call through an input at the same address as its own.
+		/// Decodes its inner call through a wrapper around its input.
 		Flipped(Box<FlippedCall>),
 	}
 
@@ -619,12 +591,10 @@ mod tests {
 
 	impl DecodeWithMemTracking for OpaqueCall {}
 
-	/// An input that flips every bit it reads from the input it wraps. It has the same address as
-	/// that input, but another type.
-	#[repr(transparent)]
-	struct FlippingInput<I>(I);
+	/// An input that flips every bit it reads from the input it wraps.
+	struct FlippingInput<'a, I>(&'a mut I);
 
-	impl<I: Input> Input for FlippingInput<I> {
+	impl<I: Input> Input for FlippingInput<'_, I> {
 		fn remaining_len(&mut self) -> Result<Option<usize>, Error> {
 			self.0.remaining_len()
 		}
@@ -662,10 +632,7 @@ mod tests {
 
 	impl Decode for FlippedCall {
 		fn decode<I: Input>(input: &mut I) -> Result<Self, Error> {
-			// SAFETY: `FlippingInput<I>` is `repr(transparent)` over `I`, so both have the same
-			// layout, and the new reference borrows `input` for as long as it is used.
-			let flipping = unsafe { &mut *(input as *mut I).cast::<FlippingInput<I>>() };
-			CachedCall::decode(flipping).map(Self)
+			CachedCall::decode(&mut FlippingInput(input)).map(Self)
 		}
 	}
 
@@ -689,7 +656,7 @@ mod tests {
 		let mut pending: Vec<&Nested> = alloc::vec![call];
 		while let Some(call) = pending.pop() {
 			match call {
-				Nested::Leaf(_) | Nested::Set(_) => {},
+				Nested::Leaf(_) | Nested::Set(_) | Nested::Flipped(_) => {},
 				Nested::Wrapper(inner) => {
 					found.push(&**inner);
 					pending.push(&inner.call);
@@ -704,13 +671,12 @@ mod tests {
 					found.push(&inner.0);
 					pending.push(&inner.0.call);
 				},
-				Nested::Flipped(_) => {},
 			}
 		}
 		found
 	}
 
-	fn buffer(call: &CachedCall<Nested>) -> &Arc<OnceBox<Vec<u8>>> {
+	fn buffer<C>(call: &CachedCall<C>) -> &Arc<OnceBox<Vec<u8>>> {
 		&call.encoding.as_ref().expect("decoded; qed").buffer
 	}
 
@@ -727,28 +693,6 @@ mod tests {
 		assert_eq!(call.get_dispatch_info(), expected);
 		assert_eq!(call.get_dispatch_info(), expected);
 		assert_eq!(counters().0, 1);
-	}
-
-	/// A call with an extension weight, which only an extrinsic has.
-	struct WithExtensionWeight;
-
-	impl GetDispatchInfo for WithExtensionWeight {
-		fn get_dispatch_info(&self) -> DispatchInfo {
-			WEIGHED.with(|weighed| weighed.set(weighed.get() + 1));
-			DispatchInfo { extension_weight: Weight::from_parts(1, 0), ..Default::default() }
-		}
-	}
-
-	#[test]
-	fn dispatch_info_with_an_extension_weight_is_not_stored() {
-		reset_counters();
-		let call = CachedCall::new(WithExtensionWeight);
-		let expected =
-			DispatchInfo { extension_weight: Weight::from_parts(1, 0), ..Default::default() };
-		assert_eq!(call.get_dispatch_info(), expected);
-		assert!(call.info.get().is_none());
-		assert_eq!(call.get_dispatch_info(), expected);
-		assert_eq!(counters().0, 2);
 	}
 
 	#[test]
@@ -822,7 +766,7 @@ mod tests {
 	}
 
 	#[test]
-	fn a_call_decoded_from_an_input_at_the_same_address_of_another_type_gets_its_own_buffer() {
+	fn a_call_decoded_through_a_wrapper_around_the_input_gets_its_own_buffer() {
 		let original = Nested::Wrapper(Box::new(CachedCall::new(Nested::Flipped(Box::new(
 			FlippedCall(CachedCall::new(Leaf(7))),
 		)))));
@@ -832,11 +776,10 @@ mod tests {
 		let all = wrappers(&call);
 		// The wrapper around `Flipped` shares the outer buffer, which holds the flipped bytes.
 		assert!(Arc::ptr_eq(buffer(all[0]), buffer(&call)));
-		// The call inside `Flipped` read the outer call's input through a `FlippingInput` at the
-		// same address. Sharing the outer buffer would give it the flipped bytes.
+		// The call inside `Flipped` read the outer call's input through a `FlippingInput`. Sharing
+		// the outer buffer would give it the flipped bytes.
 		let Nested::Flipped(flipped) = &all[0].call else { unreachable!() };
-		let flipped_buffer = &flipped.0.encoding.as_ref().expect("decoded; qed").buffer;
-		assert!(!Arc::ptr_eq(flipped_buffer, buffer(&call)));
+		assert!(!Arc::ptr_eq(buffer(&flipped.0), buffer(&call)));
 		assert_eq!(flipped.0.cached_call_encoding(), Some(&Leaf(7).encode()[..]));
 		for wrapper in all {
 			assert_eq!(wrapper.cached_call_encoding(), Some(&wrapper.call.encode()[..]));
