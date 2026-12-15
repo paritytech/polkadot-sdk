@@ -31,15 +31,6 @@ use frame_support::{defensive_assert, traits::Get, weights::Weight};
 /// Smallest init code length the `evm_instantiate*` benchmarks run at.
 pub const BENCH_MIN_EVM_INIT_CODE_LEN: u32 = 1;
 
-/// Width in bits of a `num_bigint` digit on the build target.
-///
-/// `num_bigint` stores numbers in `u64` digits on targets with 64-bit pointers and in `u32` digits
-/// otherwise; this constant follows the same selection. The modexp arithmetic works on whole
-/// digits, and its odd-modulus path does constant work per exponent digit, so
-/// [`RuntimeCosts::Modexp`] counts the odd-modulus exponent and the modulus length in these
-/// digits.
-pub const NUM_BIGINT_DIGIT_BITS: u32 = if cfg!(target_pointer_width = "64") { 64 } else { 32 };
-
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 #[derive(Copy, Clone)]
 pub enum RuntimeCosts {
@@ -201,23 +192,25 @@ pub enum RuntimeCosts {
 	/// Weight of calling the `Modexp` precompile.
 	///
 	/// `exp_bits` is the bit length of the exponent value, `mod_len` the declared modulus length
-	/// in bytes, and `mod_is_even` selects the `modexp_even_*` benchmarks over the `modexp_odd_*`
-	/// ones. The benchmarks run with a 1024-byte base, the longest the precompile accepts, so the
-	/// weight covers every base length.
+	/// in bytes, and `mod_is_even` the parity of the modulus value. The benchmarks run with a
+	/// 1024-byte base, the longest the precompile accepts, so the weight covers every base length.
 	///
-	/// An odd modulus is charged per exponent digit of `num_bigint` on the build target, 32 bits
-	/// on 32-bit targets such as wasm32 and 64 bits on targets with 64-bit pointers, an even one
-	/// per exponent bit. The benchmark component counts the digits or bits beyond the first, and
-	/// a zero exponent is charged as one digit or one bit. The benchmarks cover exponents up to 32
-	/// digits (odd) or 1024 bits (even); a longer exponent extends the same line, because both
-	/// modpow paths do constant work per digit or bit.
+	/// The `modexp_{32,128,256,512,1024}` benchmarks have one component: the exponent bits beyond
+	/// the first. A zero exponent is charged as one bit. The benchmarks cover exponents up to 1024
+	/// bits; a longer exponent extends the same line, because the computation does one squaring
+	/// per exponent bit and at most one multiplication per set bit. An odd modulus is charged this
+	/// line.
 	///
-	/// The benchmarks run at moduli of 32, 128, 256, 512 and 1024 bytes. A modulus of at most 32
-	/// bytes pays the 32-byte benchmark. A longer one is rounded up to whole digits and
-	/// interpolated linearly in digits between the two neighbouring benchmarks. Above 1024 bytes,
-	/// which the precompile rejects before charging, the 1024-byte benchmark is multiplied by
-	/// `f * f`, where `f` is the modulus length in digits divided by the 1024-byte length in
-	/// digits, rounded up.
+	/// An even modulus is charged the same line with its fixed part replaced by the
+	/// `modexp_even_*` benchmark of the same length when that is larger: the line plus the amount
+	/// by which `modexp_even_*` exceeds the line at a one-bit exponent.
+	///
+	/// Both sets of benchmarks run at moduli of 32, 128, 256, 512 and 1024 bytes. The modulus
+	/// length is counted in 64-bit words, rounded up. A modulus of at most 32 bytes pays the
+	/// 32-byte benchmarks. A longer one is interpolated linearly in words between the two
+	/// neighbouring benchmarks. Above 1024 bytes, which the precompile rejects before charging,
+	/// the 1024-byte benchmarks are multiplied by `f * f`, where `f` is the modulus length in words
+	/// divided by the 1024-byte length in words, rounded up.
 	Modexp { exp_bits: u32, mod_len: u32, mod_is_even: bool },
 	/// Weight of processing EIP-7702 authorization tuples.
 	///
@@ -634,51 +627,42 @@ impl<T: Config> Token<T> for RuntimeCosts {
 			Identity(len) => T::WeightInfo::identity(len),
 			Blake2F(rounds) => T::WeightInfo::blake2f(rounds),
 			Modexp { exp_bits, mod_len, mod_is_even } => {
-				let (anchors, e): ([(u32, fn(u32) -> Weight); 5], u32) = if mod_is_even {
-					(
-						[
-							(32, T::WeightInfo::modexp_even_32),
-							(128, T::WeightInfo::modexp_even_128),
-							(256, T::WeightInfo::modexp_even_256),
-							(512, T::WeightInfo::modexp_even_512),
-							(1024, T::WeightInfo::modexp_even_1024),
-						],
-						exp_bits.saturating_sub(1),
-					)
-				} else {
-					(
-						[
-							(32, T::WeightInfo::modexp_odd_32),
-							(128, T::WeightInfo::modexp_odd_128),
-							(256, T::WeightInfo::modexp_odd_256),
-							(512, T::WeightInfo::modexp_odd_512),
-							(1024, T::WeightInfo::modexp_odd_1024),
-						],
-						exp_bits.div_ceil(NUM_BIGINT_DIGIT_BITS).saturating_sub(1),
-					)
-				};
-				let digit_bytes = NUM_BIGINT_DIGIT_BITS / 8;
-				let anchors = anchors.map(|(bytes, weight)| (bytes / digit_bytes, weight));
-				let digits = mod_len.div_ceil(digit_bytes);
-				let (top, top_weight) = anchors[4];
-				match anchors.iter().zip(&anchors[1..]).find(|(_, (hi, _))| digits <= *hi) {
-					None => {
-						let factor = u64::from(digits.div_ceil(top));
-						top_weight(e).saturating_mul(factor.saturating_mul(factor))
-					},
-					Some((&(lo, lo_weight), &(hi, hi_weight))) => {
-						let lo_weight = lo_weight(e);
-						if digits <= lo {
-							lo_weight
-						} else {
-							let span = hi_weight(e).saturating_sub(lo_weight);
+				let benchmarks: [(u32, fn(u32) -> Weight, fn() -> Weight); 5] = [
+					(32, T::WeightInfo::modexp_32, T::WeightInfo::modexp_even_32),
+					(128, T::WeightInfo::modexp_128, T::WeightInfo::modexp_even_128),
+					(256, T::WeightInfo::modexp_256, T::WeightInfo::modexp_even_256),
+					(512, T::WeightInfo::modexp_512, T::WeightInfo::modexp_even_512),
+					(1024, T::WeightInfo::modexp_1024, T::WeightInfo::modexp_even_1024),
+				];
+				let words = mod_len.div_ceil(8);
+				let interpolate = |anchors: [(u32, Weight); 5]| {
+					let (top, top_weight) = anchors[4];
+					match anchors.iter().zip(&anchors[1..]).find(|(_, (hi, _))| words <= *hi) {
+						None => {
+							let factor = u64::from(words.div_ceil(top));
+							top_weight.saturating_mul(factor.saturating_mul(factor))
+						},
+						Some((&(lo, lo_weight), _)) if words <= lo => lo_weight,
+						Some((&(lo, lo_weight), &(hi, hi_weight))) => {
+							let span = hi_weight.saturating_sub(lo_weight);
 							lo_weight.saturating_add(
-								span.saturating_mul(digits.saturating_sub(lo).into())
+								span.saturating_mul(words.saturating_sub(lo).into())
 									.checked_div(hi.saturating_sub(lo).into())
 									.unwrap_or(span),
 							)
-						}
-					},
+						},
+					}
+				};
+				let e = exp_bits.saturating_sub(1);
+				let weight = interpolate(benchmarks.map(|(bytes, line, _)| (bytes / 8, line(e))));
+				if mod_is_even {
+					let even_fixed =
+						interpolate(benchmarks.map(|(bytes, _, even)| (bytes / 8, even())));
+					let fixed =
+						interpolate(benchmarks.map(|(bytes, line, _)| (bytes / 8, line(0))));
+					weight.saturating_add(even_fixed.saturating_sub(fixed))
+				} else {
+					weight
 				}
 			},
 			Delegations { new_accounts, existing_accounts, invalid_accounts } => {

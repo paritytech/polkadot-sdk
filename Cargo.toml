@@ -717,6 +717,7 @@ async-channel = { version = "1.8.0" }
 
 async-trait = { version = "0.1.88" }
 asynchronous-codec = { version = "0.6" }
+aurora-engine-modexp = { version = "1.2.0", default-features = false }
 backoff = { version = "0.4" }
 backtrace = { version = "0.3.71" }
 binary-merkle-tree = { path = "substrate/utils/binary-merkle-tree", default-features = false }
