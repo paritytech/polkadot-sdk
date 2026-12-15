@@ -71,7 +71,7 @@ pub enum HealthError {
 
 /// Why a pair has no price.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum PairError {
+pub enum PricingError {
 	/// The pair has fewer markets than its quorum.
 	BelowQuorum,
 	/// Half of the markets or fewer fill the bid side, or the ask side.
@@ -125,7 +125,7 @@ impl HealthError {
 	}
 }
 
-impl PairError {
+impl PricingError {
 	/// The identifier of this error, as the node logs it. A value may be added but not changed.
 	pub const fn as_str(&self) -> &'static str {
 		match self {
@@ -159,7 +159,7 @@ impl From<MarketError> for ParseError {
 /// price, the `band` if each side has a median edge, and how many of the `markets` fill the bid
 /// and the ask side, e.g. `crossed_band, L 1.2, U 1.1, bids 3/3, asks 3/3`.
 pub fn pair_note(
-	error: Option<PairError>,
+	error: Option<PricingError>,
 	band: Option<(Price, Price)>,
 	markets: u32,
 	bids: u32,

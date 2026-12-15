@@ -69,7 +69,7 @@
 //! [`StoredMarket::max_trade_age_ms`]: crate::StoredMarket::max_trade_age_ms
 
 use crate::{
-	error::{pair_note, HealthError, MarketError, PairError},
+	error::{pair_note, HealthError, MarketError, PricingError},
 	response::{RawLevel, RawOrderBook},
 };
 use alloc::{collections::BTreeMap, vec::Vec};
@@ -281,11 +281,11 @@ fn price_pair(
 	let band = median_edge(&lowers, intervals.len()).zip(median_edge(&uppers, intervals.len()));
 	let price = match band {
 		// Fewer markets than the quorum.
-		_ if markets < quorum => Err(PairError::BelowQuorum),
+		_ if markets < quorum => Err(PricingError::BelowQuorum),
 		// No band.
-		None => Err(PairError::SideUnfilled),
+		None => Err(PricingError::SideUnfilled),
 		// The band is upside down.
-		Some((lower, upper)) if lower > upper => Err(PairError::CrossedBand),
+		Some((lower, upper)) if lower > upper => Err(PricingError::CrossedBand),
 		// The previous price if it is inside the band, otherwise the nearest edge of the band.
 		// Without a previous price, the middle of the band.
 		Some((lower, upper)) => Ok(previous.map_or(mean(lower, upper), |p| p.clamp(lower, upper))),
