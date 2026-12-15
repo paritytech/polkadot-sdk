@@ -34,7 +34,7 @@ use crate::common::{
 use cumulus_client_spec_msg::{
 	fetch_protocol_config, protocol_name, run_archiver, run_backfill, run_receiver,
 	run_request_handler, Archive, AuxArchiveStore, Budget, Metrics as DeliveryMetrics,
-	NetworkTransport, Outcome, Receiver, Transport,
+	NetworkTransport, Outcome, Receiver, Transport, ARCHIVE_PRUNING,
 };
 use cumulus_primitives_core::{relay_chain::Hash as RelayHash, ParaId};
 use cumulus_primitives_spec_messaging_protocol::SpecMsgApi;
@@ -65,8 +65,17 @@ const OWN_PEERS_INTERVAL: Duration = Duration::from_secs(5);
 const NO_OWN_PEERS_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Speculative messaging configuration.
-#[derive(Clone, Debug, Default)]
-pub struct SpecMsgConfig {}
+#[derive(Clone, Debug)]
+pub struct SpecMsgConfig {
+	/// How many blocks behind the finalized one to keep roots and register history for.
+	pub archive_pruning: u64,
+}
+
+impl Default for SpecMsgConfig {
+	fn default() -> Self {
+		Self { archive_pruning: ARCHIVE_PRUNING }
+	}
+}
 
 /// What [`register_protocol`] set up before the network is built.
 pub(crate) struct SpecMsgProtocol {
@@ -120,7 +129,7 @@ pub(crate) async fn register_protocol<Block: NodeBlock, Net: NetworkBackend<Bloc
 
 /// Spawn the archiver and the request handler and, on a collator, the receiver.
 pub(crate) fn start<Block, RuntimeApi>(
-	_config: &SpecMsgConfig,
+	config: &SpecMsgConfig,
 	client: Arc<ParachainClient<Block, RuntimeApi>>,
 	backend: Arc<ParachainBackend<Block>>,
 	net: SpecMsgNetwork<Block>,
@@ -179,7 +188,12 @@ where
 	spawner.spawn_blocking(
 		"spec-msg-archiver",
 		Some("spec-msg"),
-		run_archiver::<Block, _, _>(client.clone(), backend.clone(), archive.clone()),
+		run_archiver::<Block, _, _>(
+			client.clone(),
+			backend.clone(),
+			archive.clone(),
+			config.archive_pruning,
+		),
 	);
 	spawner.spawn(
 		"spec-msg-backfill",
