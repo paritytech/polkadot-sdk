@@ -26,7 +26,8 @@ use crate::{
 	metering::EngineMeter,
 	primitives::ExecReturnValue,
 	vm::{
-		BytecodeType, ExportedFunction, RuntimeCosts, StipendAndProtections, calculate_code_deposit,
+		BytecodeType, CodeBytes, ExportedFunction, RuntimeCosts, StipendAndProtections,
+		calculate_code_deposit,
 	},
 };
 use alloc::vec::Vec;
@@ -39,7 +40,7 @@ use sp_io::hashing::keccak_256;
 use sp_runtime::{DispatchError, SaturatedConversion};
 
 impl<T: Config> ContractBlob<T> {
-	/// Compile and instantiate contract.
+	/// Compile and instantiate contract, and allocate its memory.
 	///
 	/// The call stack counts the buffers that back the stack and the read-write data of the
 	/// instance, see [`Ext::reserve_pvm_memory`]. When it has no room for the sizes the code
@@ -54,6 +55,9 @@ impl<T: Config> ContractBlob<T> {
 	/// transaction uploads. The frame's meter keeps accounting against the gas it handed over, so
 	/// the credit is not counted as the callee's consumption. Other backends do not charge for the
 	/// map and get no credit.
+	///
+	/// The read-write data and the stack of the instance are allocated in full before the
+	/// contract runs, see `PreparedCall::allocate_memory`.
 	pub fn prepare_call<E: Ext<T = T>>(
 		self,
 		mut runtime: Runtime<E, polkavm::RawInstance>,
@@ -83,7 +87,8 @@ impl<T: Config> ContractBlob<T> {
 		module_config.set_page_size(limits::PAGE_SIZE);
 		module_config.set_gas_metering(Some(polkavm::GasMeteringKind::Sync));
 		module_config.set_interpreter_compilation_cost(Some(compilation_cost));
-		let blob = polkavm::ProgramBlob::parse(self.code.into()).map_err(|err| {
+		let CodeBytes::Pvm(code) = self.code else { return Err(Error::<T>::CodeRejected.into()) };
+		let blob = polkavm::ProgramBlob::parse(code).map_err(|err| {
 			log::debug!(target: LOG_TARGET, "failed to parse polkavm blob: {err:?}");
 			Error::<T>::CodeRejected
 		})?;
@@ -133,7 +138,9 @@ impl<T: Config> ContractBlob<T> {
 			.map_err(|_| Error::<T>::CodeRejected)?;
 		instance.prepare_call_untyped(entry_program_counter, &[]);
 
-		Ok(PreparedCall { module, instance, runtime })
+		let mut prepared_call = PreparedCall { module, instance, runtime };
+		prepared_call.allocate_memory()?;
+		Ok(prepared_call)
 	}
 }
 
@@ -156,7 +163,7 @@ impl<T: Config> ContractBlob<T> {
 			behaviour_version: Default::default(),
 		};
 		let code_hash = H256(sp_io::hashing::keccak_256(&code));
-		Ok(ContractBlob { code, code_info, code_hash })
+		Ok(ContractBlob { code: CodeBytes::Pvm(code.into()), code_info, code_hash })
 	}
 }
 
