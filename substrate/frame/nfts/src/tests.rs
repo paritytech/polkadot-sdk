@@ -805,6 +805,16 @@ fn destroy_rejects_more_attributes_than_counted() {
 			Nfts::destroy(RuntimeOrigin::signed(account(1)), 0, witness),
 			Error::<Test>::BadWitness
 		);
+
+		// The witness can be more than the counter, and the weight is of the removed attributes.
+		let post_info = Nfts::destroy(
+			RuntimeOrigin::signed(account(1)),
+			0,
+			DestroyWitness { attributes: 5, ..witness },
+		)
+		.unwrap();
+		assert_eq!(post_info.actual_weight, Some(<Test as Config>::WeightInfo::destroy(0, 0, 1)));
+		assert_eq!(attributes_stored(0), 0);
 	});
 }
 
