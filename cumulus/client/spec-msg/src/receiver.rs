@@ -429,55 +429,35 @@ where
 	) -> MessagingInherentData {
 		let Budget { max_streams, max_reads, max_payloads, max_bytes } = self.budget;
 		let mut data = MessagingInherentData::default();
-		let sources: BTreeMap<_, _> = roots
-			.iter()
-			.filter_map(|(source, root)| Some((*source, (state.sources.get(source)?, root))))
-			.collect();
-
+		let source = |id| Some((state.sources.get(&id)?, roots.get(&id)?));
 		// Match the runtime's trim order: registers get half the slots first, then channels,
 		// then any registers that still fit. Rotate within each list between blocks.
-		let registers: Vec<_> = view
-			.sources
-			.iter()
-			.flat_map(|(source, wants)| {
-				wants.registers.iter().map(move |(id, cursor)| (*source, *id, *cursor))
-			})
-			.collect();
-		let (first, rest) = registers.split_at(rotation % registers.len().max(1));
+		let registers: Vec<_> = view.sources.values().flat_map(|w| &w.registers).collect();
 		let max_reads = max_reads.min(max_streams) as usize;
-		let mut ready = Vec::new();
-		for (source, id, cursor) in rest.iter().chain(first) {
-			if ready.len() >= max_reads {
-				break;
-			}
-			let stream = id.peer_ack_stream(self.us).1;
-			let Some(&(pool, root)) = sources.get(source) else { continue };
-			if let Some(head) = ready_head(pool, stream, *cursor, root) {
-				ready.push((
+		let ready: Vec<_> = rotated(&registers, rotation)
+			.filter_map(|&(id, cursor)| {
+				let (src, stream) = id.peer_ack_stream(self.us);
+				let (pool, root) = source(src)?;
+				let head = ready_head(pool, stream, *cursor, root)?;
+				Some((
 					*id,
 					LossyRead { frontier: head.frontier.clone(), payload: head.payload.clone() },
-				));
-			}
-		}
+				))
+			})
+			.take(max_reads)
+			.collect();
 		let reserved = ready.len().min(max_streams as usize / 2);
 		let mut slots = max_streams as usize - reserved;
 		let mut payloads_left = max_payloads as usize;
 		let mut bytes_left = max_bytes;
 
-		let channels: Vec<_> = view
-			.sources
-			.iter()
-			.flat_map(|(source, wants)| {
-				wants.channels.iter().map(move |(id, stored)| (*source, *id, stored))
-			})
-			.collect();
-		let (first, rest) = channels.split_at(rotation % channels.len().max(1));
-		for (source, id, stored) in rest.iter().chain(first) {
+		let channels: Vec<_> = view.sources.values().flat_map(|w| &w.channels).collect();
+		for &(id, stored) in rotated(&channels, rotation) {
 			if slots == 0 {
 				break;
 			}
-			let Some(&(pool, root)) = sources.get(source) else { continue };
-			let stream = id.sender_data_stream(self.us).1;
+			let (src, stream) = id.sender_data_stream(self.us);
+			let Some((pool, root)) = source(src) else { continue };
 			if let Some((count, bytes)) =
 				ready_prefix(pool, stream, stored, root, payloads_left, bytes_left)
 			{
@@ -746,6 +726,11 @@ enum Held {
 	EndsWithin(Binding),
 	/// Nothing verified tells.
 	Unknown,
+}
+
+fn rotated<T>(items: &[T], offset: usize) -> impl Iterator<Item = &T> {
+	let (first, rest) = items.split_at(offset % items.len().max(1));
+	rest.iter().chain(first)
 }
 
 fn buffer_full(count: u64, bytes: u64) -> bool {
