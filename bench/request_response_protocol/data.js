@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797289881728,
+  "lastUpdate": 1797294981727,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -161567,6 +161567,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2920882479,
             "range": "± 40068364",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "alex.theissen@me.com",
+            "name": "Alexander Theißen",
+            "username": "athei"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "b5c08347a2f4e633791b592a747bda859f6e6c01",
+          "message": "[pallet-revive] Charge the modexp precompile from benchmarks (#14177)\n\nThe modexp precompile (`0x05`) takes its weight from ten new benchmarks,\nlike the other builtin precompiles.\n\n## Motivation\n\n- Modexp was the only builtin precompile whose weight did not come from\n`WeightInfo`.\n- A runtime that benchmarks `pallet_revive` on its own hardware and\nexecutor now gets its modexp weight from that run.\n- The weight follows the work the bigint library does for the input: per\nexponent limb for an odd modulus, per exponent bit for an even one, at\nthe given modulus length.\n\n## Changes\n\n- Ten benchmarks, `modexp_odd_{32,128,256,512,1024}` and\n`modexp_even_{32,128,256,512,1024}`, each with one component: the\nexponent limbs (odd) or bits (even) beyond the first. Odd and even\nmoduli take different num-bigint paths (`monty_modpow`, `plain_modpow`),\nso they are benchmarked separately.\n- `RuntimeCosts::Modexp { exp_bits, mod_len, mod_is_even }` replaces\n`Modexp(u64)`. A modulus of at most 32 bytes pays the 32-byte benchmark.\nA longer one is interpolated linearly in its length in 32-bit limbs\nbetween the two neighbouring benchmarks.\n- The benchmarks use a 1024-byte base, the longest the precompile\naccepts, so the weight does not depend on the base length.\n- The charge is computed from the input bytes only, so native and Wasm\nexecution charge the same.\n- `WEIGHT_PER_GAS` and `GAS_PER_SECOND` are removed. Nothing else used\nthem.\n- The `asset-hub-westend` weights file gets the ten new `WeightInfo`\nmethods.\n\n## Verification\n\nA local probe on the kitchensink Wasm runtime compared the charge with\nthe measured time for 324 input shapes, including modulus lengths\nbetween and below the benchmarked ones, moduli whose top limb has\nleading zeros, exponents up to 1024 bytes, and base lengths from 1 to\n1024 bytes. For every shape the charge was at least 0.999 times the\nfastest measured time, and at most 3.2 times it for a non-zero exponent.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: xermicus <cyrill@parity.io>",
+          "timestamp": "2026-12-14T23:13:43Z",
+          "tree_id": "e1adbe78d7762172f485bb5a45a2537cabb7af2d",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/b5c08347a2f4e633791b592a747bda859f6e6c01"
+        },
+        "date": 1797294938570,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 20184683,
+            "range": "± 152070",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20652914,
+            "range": "± 87613",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 22143101,
+            "range": "± 139988",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 26102623,
+            "range": "± 134334",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 57983690,
+            "range": "± 445917",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 326114087,
+            "range": "± 2516239",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2356789564,
+            "range": "± 72322161",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 16689521,
+            "range": "± 112165",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 16803379,
+            "range": "± 77700",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 17454230,
+            "range": "± 76130",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 21815797,
+            "range": "± 79471",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 56984746,
+            "range": "± 408725",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 335853003,
+            "range": "± 1652566",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2580145969,
+            "range": "± 23095187",
             "unit": "ns/iter"
           }
         ]
