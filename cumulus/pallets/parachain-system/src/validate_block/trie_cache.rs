@@ -50,8 +50,7 @@ impl<'a, H: Hasher> trie_db::TrieCache<NodeCodec<H>> for TrieCache<'a, H> {
 			H::Out,
 			<NodeCodec<H> as trie_db::NodeCodec>::Error,
 		>,
-	) -> trie_db::Result<&NodeOwned<H::Out>, H::Out, <NodeCodec<H> as trie_db::NodeCodec>::Error>
-	{
+	) -> trie_db::Result<&NodeOwned<H::Out>, H::Out, <NodeCodec<H> as trie_db::NodeCodec>::Error> {
 		self.node_cache.get_or_insert_with(hash, fetch_node)
 	}
 
