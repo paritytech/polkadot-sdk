@@ -1568,70 +1568,97 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#1418 id=1418 data-nosnippet>1418</a>			},
 <a href=#1419 id=1419 data-nosnippet>1419</a>		}
 <a href=#1420 id=1420 data-nosnippet>1420</a>	}
-<a href=#1421 id=1421 data-nosnippet>1421</a>}
-<a href=#1422 id=1422 data-nosnippet>1422</a>
-<a href=#1423 id=1423 data-nosnippet>1423</a><span class="kw">impl</span>&lt;T: Config&gt; InspectMessageQueues <span class="kw">for </span>Pallet&lt;T&gt; {
-<a href=#1424 id=1424 data-nosnippet>1424</a>	<span class="kw">fn </span>clear_messages() {
-<a href=#1425 id=1425 data-nosnippet>1425</a>		<span class="comment">// Best effort.
-<a href=#1426 id=1426 data-nosnippet>1426</a>		</span><span class="kw">let _ </span>= OutboundXcmpMessages::&lt;T&gt;::clear(u32::MAX, <span class="prelude-val">None</span>);
-<a href=#1427 id=1427 data-nosnippet>1427</a>		OutboundXcmpStatus::&lt;T&gt;::mutate(|details_vec| {
-<a href=#1428 id=1428 data-nosnippet>1428</a>			<span class="kw">for </span>details <span class="kw">in </span>details_vec {
-<a href=#1429 id=1429 data-nosnippet>1429</a>				details.first_index = <span class="number">0</span>;
-<a href=#1430 id=1430 data-nosnippet>1430</a>				details.last_index = <span class="number">0</span>;
-<a href=#1431 id=1431 data-nosnippet>1431</a>				details.queued_bytes = <span class="number">0</span>;
-<a href=#1432 id=1432 data-nosnippet>1432</a>			}
-<a href=#1433 id=1433 data-nosnippet>1433</a>		});
-<a href=#1434 id=1434 data-nosnippet>1434</a>	}
-<a href=#1435 id=1435 data-nosnippet>1435</a>
-<a href=#1436 id=1436 data-nosnippet>1436</a>	<span class="kw">fn </span>get_messages() -&gt; Vec&lt;(VersionedLocation, Vec&lt;VersionedXcm&lt;()&gt;&gt;)&gt; {
-<a href=#1437 id=1437 data-nosnippet>1437</a>		<span class="kw">use </span>xcm::prelude::<span class="kw-2">*</span>;
-<a href=#1438 id=1438 data-nosnippet>1438</a>
-<a href=#1439 id=1439 data-nosnippet>1439</a>		OutboundXcmpMessages::&lt;T&gt;::iter()
-<a href=#1440 id=1440 data-nosnippet>1440</a>			.map(|(para_id, <span class="kw">_</span>, messages)| {
-<a href=#1441 id=1441 data-nosnippet>1441</a>				<span class="kw">let </span>data = <span class="kw-2">&amp;mut &amp;</span>messages[..];
+<a href=#1421 id=1421 data-nosnippet>1421</a>
+<a href=#1422 id=1422 data-nosnippet>1422</a>	<span class="doccomment">/// Given an open channel, sets up the most expensive delivery scenario for benchmarking.
+<a href=#1423 id=1423 data-nosnippet>1423</a>	</span><span class="attr">#[cfg(feature = <span class="string">"runtime-benchmarks"</span>)]
+<a href=#1424 id=1424 data-nosnippet>1424</a>	</span><span class="kw">fn </span>ensure_successful_delivery(destination: <span class="prelude-ty">Option</span>&lt;Location&gt;) {
+<a href=#1425 id=1425 data-nosnippet>1425</a>		<span class="kw">let </span><span class="prelude-val">Some</span>((<span class="number">1</span>, [Parachain(id)])) = destination.as_ref().map(|d| d.unpack()) <span class="kw">else </span>{ <span class="kw">return </span>};
+<a href=#1426 id=1426 data-nosnippet>1426</a>		<span class="kw">let </span>recipient = ParaId::from(<span class="kw-2">*</span>id);
+<a href=#1427 id=1427 data-nosnippet>1427</a>		<span class="kw">let </span><span class="prelude-val">Some</span>(channel_info) = T::ChannelInfo::get_channel_info(recipient) <span class="kw">else </span>{ <span class="kw">return </span>};
+<a href=#1428 id=1428 data-nosnippet>1428</a>		<span class="kw">let </span>max_page_size = channel_info.max_message_size.min(T::MaxPageSize::get()) <span class="kw">as </span>usize;
+<a href=#1429 id=1429 data-nosnippet>1429</a>
+<a href=#1430 id=1430 data-nosnippet>1430</a>		<span class="kw">let </span>new_mock_message = |len: usize| {
+<a href=#1431 id=1431 data-nosnippet>1431</a>			VersionedXcm::from(Xcm::&lt;()&gt;(<span class="macro">vec!</span>[Transact {
+<a href=#1432 id=1432 data-nosnippet>1432</a>				origin_kind: OriginKind::SovereignAccount,
+<a href=#1433 id=1433 data-nosnippet>1433</a>				fallback_max_weight: <span class="prelude-val">None</span>,
+<a href=#1434 id=1434 data-nosnippet>1434</a>				call: <span class="macro">vec!</span>[<span class="number">0u8</span>; len].into(),
+<a href=#1435 id=1435 data-nosnippet>1435</a>			}]))
+<a href=#1436 id=1436 data-nosnippet>1436</a>		};
+<a href=#1437 id=1437 data-nosnippet>1437</a>
+<a href=#1438 id=1438 data-nosnippet>1438</a>		<span class="kw">let </span>overhead = XcmpMessageFormat::max_encoded_len() +
+<a href=#1439 id=1439 data-nosnippet>1439</a>			new_mock_message(max_page_size).encode().encoded_size() -
+<a href=#1440 id=1440 data-nosnippet>1440</a>			max_page_size;
+<a href=#1441 id=1441 data-nosnippet>1441</a>		<span class="kw">let </span>padding_xcm = new_mock_message(max_page_size.saturating_sub(overhead));
 <a href=#1442 id=1442 data-nosnippet>1442</a>
-<a href=#1443 id=1443 data-nosnippet>1443</a>				<span class="kw">let </span>decoded_format = XcmpMessageFormat::decode(data).unwrap();
-<a href=#1444 id=1444 data-nosnippet>1444</a>				<span class="kw">let </span><span class="kw-2">mut </span>decoded_messages = Vec::new();
-<a href=#1445 id=1445 data-nosnippet>1445</a>				<span class="kw">while </span>!data.is_empty() {
-<a href=#1446 id=1446 data-nosnippet>1446</a>					<span class="kw">let </span>message_bytes = <span class="kw">match </span>decoded_format {
-<a href=#1447 id=1447 data-nosnippet>1447</a>						XcmpMessageFormat::ConcatenatedVersionedXcm =&gt; {
-<a href=#1448 id=1448 data-nosnippet>1448</a>							<span class="self">Self</span>::take_first_concatenated_xcm(data, <span class="kw-2">&amp;mut </span>WeightMeter::new())
-<a href=#1449 id=1449 data-nosnippet>1449</a>						},
-<a href=#1450 id=1450 data-nosnippet>1450</a>						XcmpMessageFormat::ConcatenatedOpaqueVersionedXcm =&gt; {
-<a href=#1451 id=1451 data-nosnippet>1451</a>							<span class="self">Self</span>::take_first_concatenated_opaque_xcm(data)
-<a href=#1452 id=1452 data-nosnippet>1452</a>						},
-<a href=#1453 id=1453 data-nosnippet>1453</a>						unexpected_format =&gt; {
-<a href=#1454 id=1454 data-nosnippet>1454</a>							<span class="macro">panic!</span>(<span class="string">"Unexpected XCMP format: {unexpected_format:?}!"</span>)
-<a href=#1455 id=1455 data-nosnippet>1455</a>						},
-<a href=#1456 id=1456 data-nosnippet>1456</a>					}
-<a href=#1457 id=1457 data-nosnippet>1457</a>					.unwrap();
-<a href=#1458 id=1458 data-nosnippet>1458</a>					<span class="kw">let </span>decoded_message = VersionedXcm::&lt;()&gt;::decode_all_with_mem_and_depth_limit(
-<a href=#1459 id=1459 data-nosnippet>1459</a>						<span class="kw-2">&amp;mut &amp;</span>message_bytes[..],
-<a href=#1460 id=1460 data-nosnippet>1460</a>					)
-<a href=#1461 id=1461 data-nosnippet>1461</a>					.unwrap();
-<a href=#1462 id=1462 data-nosnippet>1462</a>					decoded_messages.push(decoded_message);
-<a href=#1463 id=1463 data-nosnippet>1463</a>				}
-<a href=#1464 id=1464 data-nosnippet>1464</a>
-<a href=#1465 id=1465 data-nosnippet>1465</a>				(
-<a href=#1466 id=1466 data-nosnippet>1466</a>					VersionedLocation::from(Location::new(<span class="number">1</span>, Parachain(para_id.into()))),
-<a href=#1467 id=1467 data-nosnippet>1467</a>					decoded_messages,
-<a href=#1468 id=1468 data-nosnippet>1468</a>				)
-<a href=#1469 id=1469 data-nosnippet>1469</a>			})
-<a href=#1470 id=1470 data-nosnippet>1470</a>			.collect()
-<a href=#1471 id=1471 data-nosnippet>1471</a>	}
-<a href=#1472 id=1472 data-nosnippet>1472</a>}
-<a href=#1473 id=1473 data-nosnippet>1473</a>
-<a href=#1474 id=1474 data-nosnippet>1474</a><span class="kw">impl</span>&lt;T: Config&gt; FeeTracker <span class="kw">for </span>Pallet&lt;T&gt; {
-<a href=#1475 id=1475 data-nosnippet>1475</a>	<span class="kw">type </span>Id = ParaId;
-<a href=#1476 id=1476 data-nosnippet>1476</a>
-<a href=#1477 id=1477 data-nosnippet>1477</a>	<span class="kw">fn </span>get_fee_factor(id: <span class="self">Self</span>::Id) -&gt; FixedU128 {
-<a href=#1478 id=1478 data-nosnippet>1478</a>		&lt;DeliveryFeeFactor&lt;T&gt;&gt;::get(id)
-<a href=#1479 id=1479 data-nosnippet>1479</a>	}
-<a href=#1480 id=1480 data-nosnippet>1480</a>
-<a href=#1481 id=1481 data-nosnippet>1481</a>	<span class="kw">fn </span>set_fee_factor(id: <span class="self">Self</span>::Id, val: FixedU128) {
-<a href=#1482 id=1482 data-nosnippet>1482</a>		&lt;DeliveryFeeFactor&lt;T&gt;&gt;::set(id, val);
-<a href=#1483 id=1483 data-nosnippet>1483</a>	}
-<a href=#1484 id=1484 data-nosnippet>1484</a>}
+<a href=#1443 id=1443 data-nosnippet>1443</a>		<span class="comment">// The padding xcm doesn't fit in a partially filled last page, so it gets a page of its
+<a href=#1444 id=1444 data-nosnippet>1444</a>		// own. The benchmarked send then reads that full page.
+<a href=#1445 id=1445 data-nosnippet>1445</a>		</span><span class="self">Self</span>::deliver((recipient, padding_xcm))
+<a href=#1446 id=1446 data-nosnippet>1446</a>			.expect(<span class="string">"The channel is open and the filler fits in a page; qed"</span>);
+<a href=#1447 id=1447 data-nosnippet>1447</a>	}
+<a href=#1448 id=1448 data-nosnippet>1448</a>}
+<a href=#1449 id=1449 data-nosnippet>1449</a>
+<a href=#1450 id=1450 data-nosnippet>1450</a><span class="kw">impl</span>&lt;T: Config&gt; InspectMessageQueues <span class="kw">for </span>Pallet&lt;T&gt; {
+<a href=#1451 id=1451 data-nosnippet>1451</a>	<span class="kw">fn </span>clear_messages() {
+<a href=#1452 id=1452 data-nosnippet>1452</a>		<span class="comment">// Best effort.
+<a href=#1453 id=1453 data-nosnippet>1453</a>		</span><span class="kw">let _ </span>= OutboundXcmpMessages::&lt;T&gt;::clear(u32::MAX, <span class="prelude-val">None</span>);
+<a href=#1454 id=1454 data-nosnippet>1454</a>		OutboundXcmpStatus::&lt;T&gt;::mutate(|details_vec| {
+<a href=#1455 id=1455 data-nosnippet>1455</a>			<span class="kw">for </span>details <span class="kw">in </span>details_vec {
+<a href=#1456 id=1456 data-nosnippet>1456</a>				details.first_index = <span class="number">0</span>;
+<a href=#1457 id=1457 data-nosnippet>1457</a>				details.last_index = <span class="number">0</span>;
+<a href=#1458 id=1458 data-nosnippet>1458</a>				details.queued_bytes = <span class="number">0</span>;
+<a href=#1459 id=1459 data-nosnippet>1459</a>			}
+<a href=#1460 id=1460 data-nosnippet>1460</a>		});
+<a href=#1461 id=1461 data-nosnippet>1461</a>	}
+<a href=#1462 id=1462 data-nosnippet>1462</a>
+<a href=#1463 id=1463 data-nosnippet>1463</a>	<span class="kw">fn </span>get_messages() -&gt; Vec&lt;(VersionedLocation, Vec&lt;VersionedXcm&lt;()&gt;&gt;)&gt; {
+<a href=#1464 id=1464 data-nosnippet>1464</a>		<span class="kw">use </span>xcm::prelude::<span class="kw-2">*</span>;
+<a href=#1465 id=1465 data-nosnippet>1465</a>
+<a href=#1466 id=1466 data-nosnippet>1466</a>		OutboundXcmpMessages::&lt;T&gt;::iter()
+<a href=#1467 id=1467 data-nosnippet>1467</a>			.map(|(para_id, <span class="kw">_</span>, messages)| {
+<a href=#1468 id=1468 data-nosnippet>1468</a>				<span class="kw">let </span>data = <span class="kw-2">&amp;mut &amp;</span>messages[..];
+<a href=#1469 id=1469 data-nosnippet>1469</a>
+<a href=#1470 id=1470 data-nosnippet>1470</a>				<span class="kw">let </span>decoded_format = XcmpMessageFormat::decode(data).unwrap();
+<a href=#1471 id=1471 data-nosnippet>1471</a>				<span class="kw">let </span><span class="kw-2">mut </span>decoded_messages = Vec::new();
+<a href=#1472 id=1472 data-nosnippet>1472</a>				<span class="kw">while </span>!data.is_empty() {
+<a href=#1473 id=1473 data-nosnippet>1473</a>					<span class="kw">let </span>message_bytes = <span class="kw">match </span>decoded_format {
+<a href=#1474 id=1474 data-nosnippet>1474</a>						XcmpMessageFormat::ConcatenatedVersionedXcm =&gt; {
+<a href=#1475 id=1475 data-nosnippet>1475</a>							<span class="self">Self</span>::take_first_concatenated_xcm(data, <span class="kw-2">&amp;mut </span>WeightMeter::new())
+<a href=#1476 id=1476 data-nosnippet>1476</a>						},
+<a href=#1477 id=1477 data-nosnippet>1477</a>						XcmpMessageFormat::ConcatenatedOpaqueVersionedXcm =&gt; {
+<a href=#1478 id=1478 data-nosnippet>1478</a>							<span class="self">Self</span>::take_first_concatenated_opaque_xcm(data)
+<a href=#1479 id=1479 data-nosnippet>1479</a>						},
+<a href=#1480 id=1480 data-nosnippet>1480</a>						unexpected_format =&gt; {
+<a href=#1481 id=1481 data-nosnippet>1481</a>							<span class="macro">panic!</span>(<span class="string">"Unexpected XCMP format: {unexpected_format:?}!"</span>)
+<a href=#1482 id=1482 data-nosnippet>1482</a>						},
+<a href=#1483 id=1483 data-nosnippet>1483</a>					}
+<a href=#1484 id=1484 data-nosnippet>1484</a>					.unwrap();
+<a href=#1485 id=1485 data-nosnippet>1485</a>					<span class="kw">let </span>decoded_message = VersionedXcm::&lt;()&gt;::decode_all_with_mem_and_depth_limit(
+<a href=#1486 id=1486 data-nosnippet>1486</a>						<span class="kw-2">&amp;mut &amp;</span>message_bytes[..],
+<a href=#1487 id=1487 data-nosnippet>1487</a>					)
+<a href=#1488 id=1488 data-nosnippet>1488</a>					.unwrap();
+<a href=#1489 id=1489 data-nosnippet>1489</a>					decoded_messages.push(decoded_message);
+<a href=#1490 id=1490 data-nosnippet>1490</a>				}
+<a href=#1491 id=1491 data-nosnippet>1491</a>
+<a href=#1492 id=1492 data-nosnippet>1492</a>				(
+<a href=#1493 id=1493 data-nosnippet>1493</a>					VersionedLocation::from(Location::new(<span class="number">1</span>, Parachain(para_id.into()))),
+<a href=#1494 id=1494 data-nosnippet>1494</a>					decoded_messages,
+<a href=#1495 id=1495 data-nosnippet>1495</a>				)
+<a href=#1496 id=1496 data-nosnippet>1496</a>			})
+<a href=#1497 id=1497 data-nosnippet>1497</a>			.collect()
+<a href=#1498 id=1498 data-nosnippet>1498</a>	}
+<a href=#1499 id=1499 data-nosnippet>1499</a>}
+<a href=#1500 id=1500 data-nosnippet>1500</a>
+<a href=#1501 id=1501 data-nosnippet>1501</a><span class="kw">impl</span>&lt;T: Config&gt; FeeTracker <span class="kw">for </span>Pallet&lt;T&gt; {
+<a href=#1502 id=1502 data-nosnippet>1502</a>	<span class="kw">type </span>Id = ParaId;
+<a href=#1503 id=1503 data-nosnippet>1503</a>
+<a href=#1504 id=1504 data-nosnippet>1504</a>	<span class="kw">fn </span>get_fee_factor(id: <span class="self">Self</span>::Id) -&gt; FixedU128 {
+<a href=#1505 id=1505 data-nosnippet>1505</a>		&lt;DeliveryFeeFactor&lt;T&gt;&gt;::get(id)
+<a href=#1506 id=1506 data-nosnippet>1506</a>	}
+<a href=#1507 id=1507 data-nosnippet>1507</a>
+<a href=#1508 id=1508 data-nosnippet>1508</a>	<span class="kw">fn </span>set_fee_factor(id: <span class="self">Self</span>::Id, val: FixedU128) {
+<a href=#1509 id=1509 data-nosnippet>1509</a>		&lt;DeliveryFeeFactor&lt;T&gt;&gt;::set(id, val);
+<a href=#1510 id=1510 data-nosnippet>1510</a>	}
+<a href=#1511 id=1511 data-nosnippet>1511</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

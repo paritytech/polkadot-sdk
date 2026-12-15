@@ -170,7 +170,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#20 id=20 data-nosnippet>20</a>	debug::DebugSettings,
 <a href=#21 id=21 data-nosnippet>21</a>	precompiles::Token,
 <a href=#22 id=22 data-nosnippet>22</a>	tracing,
-<a href=#23 id=23 data-nosnippet>23</a>	vm::{BytecodeType, ExecResult, Ext, evm::instructions::exec_instruction},
+<a href=#23 id=23 data-nosnippet>23</a>	vm::{BytecodeType, CodeBytes, ExecResult, Ext, evm::instructions::exec_instruction},
 <a href=#24 id=24 data-nosnippet>24</a>	weights::WeightInfo,
 <a href=#25 id=25 data-nosnippet>25</a>};
 <a href=#26 id=26 data-nosnippet>26</a><span class="kw">use </span>alloc::vec::Vec;
@@ -506,7 +506,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#356 id=356 data-nosnippet>356</a>
 <a href=#357 id=357 data-nosnippet>357</a>		<span class="comment">// Code hash is not relevant for init code, since it is not stored on-chain.
 <a href=#358 id=358 data-nosnippet>358</a>		</span><span class="kw">let </span>code_hash = H256::default();
-<a href=#359 id=359 data-nosnippet>359</a>		<span class="prelude-val">Ok</span>(ContractBlob { code, code_info, code_hash })
+<a href=#359 id=359 data-nosnippet>359</a>		<span class="prelude-val">Ok</span>(ContractBlob { code: CodeBytes::Evm(code), code_info, code_hash })
 <a href=#360 id=360 data-nosnippet>360</a>	}
 <a href=#361 id=361 data-nosnippet>361</a>
 <a href=#362 id=362 data-nosnippet>362</a>	<span class="doccomment">/// Create a new contract from EVM runtime code.
@@ -563,7 +563,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#413 id=413 data-nosnippet>413</a>		})<span class="question-mark">?</span>;
 <a href=#414 id=414 data-nosnippet>414</a>
 <a href=#415 id=415 data-nosnippet>415</a>		<span class="kw">let </span>code_hash = H256(sp_io::hashing::keccak_256(<span class="kw-2">&amp;</span>code));
-<a href=#416 id=416 data-nosnippet>416</a>		<span class="prelude-val">Ok</span>(ContractBlob { code, code_info, code_hash })
+<a href=#416 id=416 data-nosnippet>416</a>		<span class="prelude-val">Ok</span>(ContractBlob { code: CodeBytes::Evm(code), code_info, code_hash })
 <a href=#417 id=417 data-nosnippet>417</a>	}
 <a href=#418 id=418 data-nosnippet>418</a>}
 <a href=#419 id=419 data-nosnippet>419</a>

@@ -579,330 +579,396 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#429 id=429 data-nosnippet>429</a>		<span class="kw">let </span>code = <span class="macro">vec!</span>[JUMPDEST; size <span class="kw">as </span>usize];
 <a href=#430 id=430 data-nosnippet>430</a>		<span class="self">Self</span>::new(code)
 <a href=#431 id=431 data-nosnippet>431</a>	}
-<a href=#432 id=432 data-nosnippet>432</a>}
-<a href=#433 id=433 data-nosnippet>433</a>
-<a href=#434 id=434 data-nosnippet>434</a><span class="attr">#[cfg(feature = <span class="string">"runtime-benchmarks"</span>)]
-<a href=#435 id=435 data-nosnippet>435</a></span><span class="kw">impl </span>VmBinaryModule {
-<a href=#436 id=436 data-nosnippet>436</a>	<span class="doccomment">/// Same as [`Self::dummy`] but uses `replace_with` to make the code unique.
-<a href=#437 id=437 data-nosnippet>437</a>	</span><span class="kw">pub fn </span>dummy_unique(replace_with: u32) -&gt; <span class="self">Self </span>{
-<a href=#438 id=438 data-nosnippet>438</a>		<span class="self">Self</span>::new(bench_fixtures::dummy_unique(replace_with))
-<a href=#439 id=439 data-nosnippet>439</a>	}
-<a href=#440 id=440 data-nosnippet>440</a>
-<a href=#441 id=441 data-nosnippet>441</a>	<span class="doccomment">/// Same as as `with_num_instructions` but based on the blob size.
+<a href=#432 id=432 data-nosnippet>432</a>
+<a href=#433 id=433 data-nosnippet>433</a>	<span class="doccomment">/// The most pages of read-write data without initial contents that the memory of a PVM frame
+<a href=#434 id=434 data-nosnippet>434</a>	/// is benchmarked with.
+<a href=#435 id=435 data-nosnippet>435</a>	///
+<a href=#436 id=436 data-nosnippet>436</a>	/// It is the most the upload check admits: code, read-write data and stack may take
+<a href=#437 id=437 data-nosnippet>437</a>	/// [`limits::code::BASELINE_MEMORY_LIMIT`] together, and one page is left for the code.
+<a href=#438 id=438 data-nosnippet>438</a>	</span><span class="kw">pub const </span>MAX_RW_DATA_PAGES: u32 = limits::code::BASELINE_MEMORY_LIMIT / limits::PAGE_SIZE - <span class="number">1</span>;
+<a href=#439 id=439 data-nosnippet>439</a>
+<a href=#440 id=440 data-nosnippet>440</a>	<span class="doccomment">/// The most pages of read-write data with initial contents that the memory of a PVM frame is
+<a href=#441 id=441 data-nosnippet>441</a>	/// benchmarked with.
 <a href=#442 id=442 data-nosnippet>442</a>	///
-<a href=#443 id=443 data-nosnippet>443</a>	/// This is needed when we weigh a blob without knowing how much instructions it
-<a href=#444 id=444 data-nosnippet>444</a>	/// contains.
-<a href=#445 id=445 data-nosnippet>445</a>	</span><span class="kw">pub fn </span>sized(size: u32) -&gt; <span class="self">Self </span>{
-<a href=#446 id=446 data-nosnippet>446</a>		<span class="comment">// Due to variable length encoding of instructions this is not precise. But we only
-<a href=#447 id=447 data-nosnippet>447</a>		// need rough numbers for our benchmarks.
-<a href=#448 id=448 data-nosnippet>448</a>		</span><span class="self">Self</span>::with_num_instructions(size / <span class="number">3</span>)
-<a href=#449 id=449 data-nosnippet>449</a>	}
+<a href=#443 id=443 data-nosnippet>443</a>	/// The initial contents are part of the code, which is limited to
+<a href=#444 id=444 data-nosnippet>444</a>	/// [`limits::code::BLOB_BYTES`]. Four pages are left for the rest of the code.
+<a href=#445 id=445 data-nosnippet>445</a>	</span><span class="kw">pub const </span>MAX_RW_DATA_INIT_PAGES: u32 = limits::code::BLOB_BYTES / limits::PAGE_SIZE - <span class="number">4</span>;
+<a href=#446 id=446 data-nosnippet>446</a>
+<a href=#447 id=447 data-nosnippet>447</a>	<span class="doccomment">/// The most pages of stack that the memory of a PVM frame is benchmarked with. As for
+<a href=#448 id=448 data-nosnippet>448</a>	/// [`Self::MAX_RW_DATA_PAGES`], it is the most the upload check admits.
+<a href=#449 id=449 data-nosnippet>449</a>	</span><span class="kw">pub const </span>MAX_STACK_PAGES: u32 = <span class="self">Self</span>::MAX_RW_DATA_PAGES;
 <a href=#450 id=450 data-nosnippet>450</a>
-<a href=#451 id=451 data-nosnippet>451</a>	<span class="doccomment">/// A contract code of specified number of instructions that uses all its bytes for instructions
-<a href=#452 id=452 data-nosnippet>452</a>	/// but will return immediately.
-<a href=#453 id=453 data-nosnippet>453</a>	///
-<a href=#454 id=454 data-nosnippet>454</a>	/// All the basic blocks are maximum sized (only the first is important though). This is to
-<a href=#455 id=455 data-nosnippet>455</a>	/// account for the fact that the interpreter will compile one basic block at a time even
-<a href=#456 id=456 data-nosnippet>456</a>	/// when no code is executed. Hence this contract will trigger the compilation of a maximum
-<a href=#457 id=457 data-nosnippet>457</a>	/// sized basic block and then return with its first instruction.
-<a href=#458 id=458 data-nosnippet>458</a>	///
-<a href=#459 id=459 data-nosnippet>459</a>	/// All the code will be put into the "call" export. Hence this code can be safely used for the
-<a href=#460 id=460 data-nosnippet>460</a>	/// `instantiate_with_code` benchmark where no compilation of any block should be measured.
-<a href=#461 id=461 data-nosnippet>461</a>	</span><span class="kw">pub fn </span>with_num_instructions(num_instructions: u32) -&gt; <span class="self">Self </span>{
-<a href=#462 id=462 data-nosnippet>462</a>		<span class="kw">use </span>alloc::{fmt::Write, string::ToString};
-<a href=#463 id=463 data-nosnippet>463</a>		<span class="kw">let </span><span class="kw-2">mut </span>text = <span class="string">"
-<a href=#464 id=464 data-nosnippet>464</a>		pub @deploy:
-<a href=#465 id=465 data-nosnippet>465</a>		ret
-<a href=#466 id=466 data-nosnippet>466</a>		pub @call:
-<a href=#467 id=467 data-nosnippet>467</a>		"
-<a href=#468 id=468 data-nosnippet>468</a>		</span>.to_string();
-<a href=#469 id=469 data-nosnippet>469</a>		<span class="kw">for </span>i <span class="kw">in </span><span class="number">0</span>..num_instructions {
-<a href=#470 id=470 data-nosnippet>470</a>			<span class="kw">match </span>i {
-<a href=#471 id=471 data-nosnippet>471</a>				<span class="comment">// return execution right away without breaking up basic block
-<a href=#472 id=472 data-nosnippet>472</a>				// SENTINEL is a hard coded syscall that terminates execution
-<a href=#473 id=473 data-nosnippet>473</a>				</span><span class="number">0 </span>=&gt; <span class="macro">writeln!</span>(text, <span class="string">"ecalli {}"</span>, <span class="kw">crate</span>::SENTINEL).unwrap(),
-<a href=#474 id=474 data-nosnippet>474</a>				i <span class="kw">if </span>i % (limits::code::BASIC_BLOCK_SIZE - <span class="number">1</span>) == <span class="number">0 </span>=&gt; {
-<a href=#475 id=475 data-nosnippet>475</a>					text.push_str(<span class="string">"fallthrough\n"</span>)
-<a href=#476 id=476 data-nosnippet>476</a>				},
-<a href=#477 id=477 data-nosnippet>477</a>				<span class="kw">_ </span>=&gt; text.push_str(<span class="string">"a0 = a1 + a2\n"</span>),
-<a href=#478 id=478 data-nosnippet>478</a>			}
-<a href=#479 id=479 data-nosnippet>479</a>		}
-<a href=#480 id=480 data-nosnippet>480</a>		text.push_str(<span class="string">"ret\n"</span>);
-<a href=#481 id=481 data-nosnippet>481</a>		<span class="self">Self</span>::from_assembly(<span class="kw-2">&amp;</span>text)
-<a href=#482 id=482 data-nosnippet>482</a>	}
-<a href=#483 id=483 data-nosnippet>483</a>
-<a href=#484 id=484 data-nosnippet>484</a>	<span class="doccomment">/// The number of branches in [`Self::with_branch_blocks`].
-<a href=#485 id=485 data-nosnippet>485</a>	///
-<a href=#486 id=486 data-nosnippet>486</a>	/// All blocks the contract enters must fit into the interpreter cache at the same time, or
-<a href=#487 id=487 data-nosnippet>487</a>	/// the interpreter would reset the cache and compile blocks again. The cache holds
-<a href=#488 id=488 data-nosnippet>488</a>	/// `INTERPRETER_CACHE_BYTES / 24` entries and keeps room for one block of
-<a href=#489 id=489 data-nosnippet>489</a>	/// `BASIC_BLOCK_SIZE` instructions. A block of one instruction takes two entries: its gas
-<a href=#490 id=490 data-nosnippet>490</a>	/// charge and the instruction. 16000 such blocks and the final block of two instructions
-<a href=#491 id=491 data-nosnippet>491</a>	/// take 32003 entries, below the 42689 usable.
-<a href=#492 id=492 data-nosnippet>492</a>	///
-<a href=#493 id=493 data-nosnippet>493</a>	/// The cache entries are kept in vectors that double their capacity as they grow, up to
-<a href=#494 id=494 data-nosnippet>494</a>	/// the cache limit. 32003 entries stay below a capacity of 32768. Above it the vectors would
-<a href=#495 id=495 data-nosnippet>495</a>	/// be reallocated once more, which adds a copy of the whole cache to the largest values of
-<a href=#496 id=496 data-nosnippet>496</a>	/// `b` and skews the linear fit.
-<a href=#497 id=497 data-nosnippet>497</a>	</span><span class="kw">pub const </span>BRANCH_BLOCKS: u32 = <span class="number">16_000</span>;
-<a href=#498 id=498 data-nosnippet>498</a>
-<a href=#499 id=499 data-nosnippet>499</a>	<span class="doccomment">/// A contract whose `call` export enters `b` basic blocks of one instruction and returns.
-<a href=#500 id=500 data-nosnippet>500</a>	///
-<a href=#501 id=501 data-nosnippet>501</a>	/// The code holds [`Self::BRANCH_BLOCKS`] branches, one `ecalli SENTINEL` and one `ret`.
-<a href=#502 id=502 data-nosnippet>502</a>	/// Each branch ends a basic block, so each forms a block of its own, and it is always taken
-<a href=#503 id=503 data-nosnippet>503</a>	/// to the next block. The `ecalli SENTINEL` comes after `b` of them: the call compiles and
-<a href=#504 id=504 data-nosnippet>504</a>	/// runs `b` blocks of one branch each, then compiles the block of the `ecalli SENTINEL` and
-<a href=#505 id=505 data-nosnippet>505</a>	/// the instruction after it, and stops at the `ecalli SENTINEL`. The code holds the same
-<a href=#506 id=506 data-nosnippet>506</a>	/// instructions for every `b`, so its size does not depend on `b`.
-<a href=#507 id=507 data-nosnippet>507</a>	///
-<a href=#508 id=508 data-nosnippet>508</a>	/// The branch is a `branch_eq` of two registers. Of the instructions that end a basic block
-<a href=#509 id=509 data-nosnippet>509</a>	/// and continue at another one, a register branch is the slowest to compile and run per
-<a href=#510 id=510 data-nosnippet>510</a>	/// block, so the slope is an upper bound for the other terminators.
-<a href=#511 id=511 data-nosnippet>511</a>	///
-<a href=#512 id=512 data-nosnippet>512</a>	/// `b` is within `0..=BRANCH_BLOCKS`.
-<a href=#513 id=513 data-nosnippet>513</a>	</span><span class="kw">pub fn </span>with_branch_blocks(b: u32) -&gt; <span class="self">Self </span>{
-<a href=#514 id=514 data-nosnippet>514</a>		<span class="kw">let </span><span class="kw-2">mut </span>text = alloc::string::String::from(<span class="string">"pub @deploy:\nret\npub @call:\n"</span>);
-<a href=#515 id=515 data-nosnippet>515</a>		<span class="kw">for </span>i <span class="kw">in </span><span class="number">0</span>..<span class="self">Self</span>::BRANCH_BLOCKS {
-<a href=#516 id=516 data-nosnippet>516</a>			<span class="kw">if </span>i == b {
-<a href=#517 id=517 data-nosnippet>517</a>				text.push_str(<span class="kw-2">&amp;</span><span class="macro">alloc::format!</span>(<span class="string">"ecalli {}\n"</span>, <span class="kw">crate</span>::SENTINEL));
-<a href=#518 id=518 data-nosnippet>518</a>			}
-<a href=#519 id=519 data-nosnippet>519</a>			text.push_str(<span class="kw-2">&amp;</span><span class="macro">alloc::format!</span>(<span class="string">"jump @next{i} if a0 == a0\n@next{i}:\n"</span>));
-<a href=#520 id=520 data-nosnippet>520</a>		}
-<a href=#521 id=521 data-nosnippet>521</a>		<span class="kw">if </span>b == <span class="self">Self</span>::BRANCH_BLOCKS {
-<a href=#522 id=522 data-nosnippet>522</a>			text.push_str(<span class="kw-2">&amp;</span><span class="macro">alloc::format!</span>(<span class="string">"ecalli {}\n"</span>, <span class="kw">crate</span>::SENTINEL));
-<a href=#523 id=523 data-nosnippet>523</a>		}
-<a href=#524 id=524 data-nosnippet>524</a>		text.push_str(<span class="string">"ret\n"</span>);
-<a href=#525 id=525 data-nosnippet>525</a>		<span class="self">Self</span>::from_assembly(<span class="kw-2">&amp;</span>text)
-<a href=#526 id=526 data-nosnippet>526</a>	}
-<a href=#527 id=527 data-nosnippet>527</a>
-<a href=#528 id=528 data-nosnippet>528</a>	<span class="doccomment">/// A contract whose `call` export compiles an entry block of `n` instructions and returns.
-<a href=#529 id=529 data-nosnippet>529</a>	///
-<a href=#530 id=530 data-nosnippet>530</a>	/// The entry block starts with an `ecalli SENTINEL`, which ends the execution but not the
-<a href=#531 id=531 data-nosnippet>531</a>	/// basic block, so the interpreter compiles the whole block before running it. `n - 2`
-<a href=#532 id=532 data-nosnippet>532</a>	/// fillers and a `fallthrough` follow. The remaining `BASIC_BLOCK_SIZE - n` fillers and a
-<a href=#533 id=533 data-nosnippet>533</a>	/// `ret` form a second block, which is never entered. The code holds the same instructions
-<a href=#534 id=534 data-nosnippet>534</a>	/// for every `n`, so its size does not depend on `n`.
-<a href=#535 id=535 data-nosnippet>535</a>	///
-<a href=#536 id=536 data-nosnippet>536</a>	/// The filler is a `store_imm_indirect_u64` with two 4 byte immediates. It never executes.
-<a href=#537 id=537 data-nosnippet>537</a>	/// Of the instructions that do not end a basic block, the `store_imm_indirect` kinds are the
-<a href=#538 id=538 data-nosnippet>538</a>	/// slowest to compile per instruction, with short immediates as well, so the slope is an
-<a href=#539 id=539 data-nosnippet>539</a>	/// upper bound for the others.
-<a href=#540 id=540 data-nosnippet>540</a>	///
-<a href=#541 id=541 data-nosnippet>541</a>	/// `n` is within `2..=BASIC_BLOCK_SIZE`.
-<a href=#542 id=542 data-nosnippet>542</a>	</span><span class="kw">pub fn </span>with_entry_block(n: u32) -&gt; <span class="self">Self </span>{
-<a href=#543 id=543 data-nosnippet>543</a>		<span class="kw">const </span>FILLER: <span class="kw-2">&amp;</span>str = <span class="string">"u64 [a0 + 0x12345678] = 0x12345678\n"</span>;
-<a href=#544 id=544 data-nosnippet>544</a>		<span class="kw">let </span><span class="kw-2">mut </span>text =
-<a href=#545 id=545 data-nosnippet>545</a>			<span class="macro">alloc::format!</span>(<span class="string">"pub @deploy:\nret\npub @call:\necalli {}\n"</span>, <span class="kw">crate</span>::SENTINEL);
-<a href=#546 id=546 data-nosnippet>546</a>		<span class="kw">for _ in </span><span class="number">2</span>..n {
-<a href=#547 id=547 data-nosnippet>547</a>			text.push_str(FILLER);
-<a href=#548 id=548 data-nosnippet>548</a>		}
-<a href=#549 id=549 data-nosnippet>549</a>		text.push_str(<span class="string">"fallthrough\n"</span>);
-<a href=#550 id=550 data-nosnippet>550</a>		<span class="kw">for _ in </span>n..limits::code::BASIC_BLOCK_SIZE {
-<a href=#551 id=551 data-nosnippet>551</a>			text.push_str(FILLER);
-<a href=#552 id=552 data-nosnippet>552</a>		}
-<a href=#553 id=553 data-nosnippet>553</a>		text.push_str(<span class="string">"ret\n"</span>);
-<a href=#554 id=554 data-nosnippet>554</a>		<span class="self">Self</span>::from_assembly(<span class="kw-2">&amp;</span>text)
-<a href=#555 id=555 data-nosnippet>555</a>	}
-<a href=#556 id=556 data-nosnippet>556</a>
-<a href=#557 id=557 data-nosnippet>557</a>	<span class="doccomment">/// The number of slots in the chain of addresses of [`Self::with_load_chain`].
+<a href=#451 id=451 data-nosnippet>451</a>	<span class="doccomment">/// The value of every byte of the initial read-write data of [`Self::with_memory`].
+<a href=#452 id=452 data-nosnippet>452</a>	</span><span class="kw">pub const </span>RW_DATA_INIT_BYTE: u8 = <span class="number">0xa5</span>;
+<a href=#453 id=453 data-nosnippet>453</a>
+<a href=#454 id=454 data-nosnippet>454</a>	<span class="doccomment">/// A contract that declares `rw_data_init_pages + rw_data_pages` of read-write data, of
+<a href=#455 id=455 data-nosnippet>455</a>	/// which the code gives the initial contents of the first `rw_data_init_pages`, and
+<a href=#456 id=456 data-nosnippet>456</a>	/// `stack_pages` of stack. Both of its exports return at once.
+<a href=#457 id=457 data-nosnippet>457</a>	///
+<a href=#458 id=458 data-nosnippet>458</a>	/// No byte of the initial contents is zero, so they differ from memory that was zeroed.
+<a href=#459 id=459 data-nosnippet>459</a>	/// They start at an odd offset in the code, see [`Self::rw_data_offset`]. The interpreter
+<a href=#460 id=460 data-nosnippet>460</a>	/// copies them into a buffer that starts at a multiple of the word size, and a copy between
+<a href=#461 id=461 data-nosnippet>461</a>	/// two addresses that differ in their alignment is the slower one. Read-only data, which
+<a href=#462 id=462 data-nosnippet>462</a>	/// comes before the read-write data in the code, moves them to that offset.
+<a href=#463 id=463 data-nosnippet>463</a>	</span><span class="kw">pub fn </span>with_memory(rw_data_pages: u32, stack_pages: u32, rw_data_init_pages: u32) -&gt; <span class="self">Self </span>{
+<a href=#464 id=464 data-nosnippet>464</a>		<span class="kw">use </span>polkavm_common::{
+<a href=#465 id=465 data-nosnippet>465</a>			program::{Instruction, InstructionSetKind, Reg},
+<a href=#466 id=466 data-nosnippet>466</a>			writer::ProgramBlobBuilder,
+<a href=#467 id=467 data-nosnippet>467</a>		};
+<a href=#468 id=468 data-nosnippet>468</a>
+<a href=#469 id=469 data-nosnippet>469</a>		<span class="kw">let </span>rw_data_init_size = rw_data_init_pages * limits::PAGE_SIZE;
+<a href=#470 id=470 data-nosnippet>470</a>		<span class="kw">let </span>ret = Instruction::jump_indirect(Reg::RA.into(), <span class="number">0</span>);
+<a href=#471 id=471 data-nosnippet>471</a>		(<span class="number">0</span>..limits::PAGE_SIZE)
+<a href=#472 id=472 data-nosnippet>472</a>			.map(|ro_data_size| {
+<a href=#473 id=473 data-nosnippet>473</a>				<span class="kw">let </span><span class="kw-2">mut </span>builder = ProgramBlobBuilder::new(InstructionSetKind::ReviveV1);
+<a href=#474 id=474 data-nosnippet>474</a>				builder.set_ro_data_size(ro_data_size);
+<a href=#475 id=475 data-nosnippet>475</a>				builder.set_ro_data(<span class="macro">vec!</span>[<span class="number">0</span>; ro_data_size <span class="kw">as </span>usize]);
+<a href=#476 id=476 data-nosnippet>476</a>				builder.set_rw_data_size(rw_data_init_size + rw_data_pages * limits::PAGE_SIZE);
+<a href=#477 id=477 data-nosnippet>477</a>				builder.set_rw_data(<span class="macro">vec!</span>[<span class="self">Self</span>::RW_DATA_INIT_BYTE; rw_data_init_size <span class="kw">as </span>usize]);
+<a href=#478 id=478 data-nosnippet>478</a>				builder.set_stack_size(stack_pages * limits::PAGE_SIZE);
+<a href=#479 id=479 data-nosnippet>479</a>				builder.set_code(<span class="kw-2">&amp;</span>[ret, ret], <span class="kw-2">&amp;</span>[]);
+<a href=#480 id=480 data-nosnippet>480</a>				builder.add_export_by_basic_block(<span class="number">0</span>, <span class="string">b"deploy"</span>);
+<a href=#481 id=481 data-nosnippet>481</a>				builder.add_export_by_basic_block(<span class="number">1</span>, <span class="string">b"call"</span>);
+<a href=#482 id=482 data-nosnippet>482</a>				<span class="self">Self</span>::new(builder.into_vec().expect(<span class="string">"the program built here is valid; qed"</span>))
+<a href=#483 id=483 data-nosnippet>483</a>			})
+<a href=#484 id=484 data-nosnippet>484</a>			.find(|module| module.rw_data_offset().is_none_or(|offset| offset % <span class="number">2 </span>== <span class="number">1</span>))
+<a href=#485 id=485 data-nosnippet>485</a>			.expect(<span class="string">"one more byte of read-only data moves the read-write data by one byte; qed"</span>)
+<a href=#486 id=486 data-nosnippet>486</a>	}
+<a href=#487 id=487 data-nosnippet>487</a>
+<a href=#488 id=488 data-nosnippet>488</a>	<span class="doccomment">/// The offset in the code at which the initial contents of the read-write data start, if
+<a href=#489 id=489 data-nosnippet>489</a>	/// the code is a PVM program that has any.
+<a href=#490 id=490 data-nosnippet>490</a>	</span><span class="kw">pub fn </span>rw_data_offset(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;usize&gt; {
+<a href=#491 id=491 data-nosnippet>491</a>		<span class="kw">let </span>code: polkavm::ArcBytes = <span class="self">self</span>.code[..].into();
+<a href=#492 id=492 data-nosnippet>492</a>		<span class="kw">let </span>program = polkavm::ProgramBlob::parse(code.clone()).ok()<span class="question-mark">?</span>;
+<a href=#493 id=493 data-nosnippet>493</a>		<span class="kw">let </span>rw_data = program.rw_data();
+<a href=#494 id=494 data-nosnippet>494</a>		(!rw_data.is_empty())
+<a href=#495 id=495 data-nosnippet>495</a>			.then(|| (rw_data.as_ptr() <span class="kw">as </span>usize).checked_sub(code.as_ptr() <span class="kw">as </span>usize))
+<a href=#496 id=496 data-nosnippet>496</a>			.flatten()
+<a href=#497 id=497 data-nosnippet>497</a>	}
+<a href=#498 id=498 data-nosnippet>498</a>}
+<a href=#499 id=499 data-nosnippet>499</a>
+<a href=#500 id=500 data-nosnippet>500</a><span class="attr">#[cfg(feature = <span class="string">"runtime-benchmarks"</span>)]
+<a href=#501 id=501 data-nosnippet>501</a></span><span class="kw">impl </span>VmBinaryModule {
+<a href=#502 id=502 data-nosnippet>502</a>	<span class="doccomment">/// Same as [`Self::dummy`] but uses `replace_with` to make the code unique.
+<a href=#503 id=503 data-nosnippet>503</a>	</span><span class="kw">pub fn </span>dummy_unique(replace_with: u32) -&gt; <span class="self">Self </span>{
+<a href=#504 id=504 data-nosnippet>504</a>		<span class="self">Self</span>::new(bench_fixtures::dummy_unique(replace_with))
+<a href=#505 id=505 data-nosnippet>505</a>	}
+<a href=#506 id=506 data-nosnippet>506</a>
+<a href=#507 id=507 data-nosnippet>507</a>	<span class="doccomment">/// Same as as `with_num_instructions` but based on the blob size.
+<a href=#508 id=508 data-nosnippet>508</a>	///
+<a href=#509 id=509 data-nosnippet>509</a>	/// This is needed when we weigh a blob without knowing how much instructions it
+<a href=#510 id=510 data-nosnippet>510</a>	/// contains.
+<a href=#511 id=511 data-nosnippet>511</a>	</span><span class="kw">pub fn </span>sized(size: u32) -&gt; <span class="self">Self </span>{
+<a href=#512 id=512 data-nosnippet>512</a>		<span class="comment">// Due to variable length encoding of instructions this is not precise. But we only
+<a href=#513 id=513 data-nosnippet>513</a>		// need rough numbers for our benchmarks.
+<a href=#514 id=514 data-nosnippet>514</a>		</span><span class="self">Self</span>::with_num_instructions(size / <span class="number">3</span>)
+<a href=#515 id=515 data-nosnippet>515</a>	}
+<a href=#516 id=516 data-nosnippet>516</a>
+<a href=#517 id=517 data-nosnippet>517</a>	<span class="doccomment">/// A contract code of specified number of instructions that uses all its bytes for instructions
+<a href=#518 id=518 data-nosnippet>518</a>	/// but will return immediately.
+<a href=#519 id=519 data-nosnippet>519</a>	///
+<a href=#520 id=520 data-nosnippet>520</a>	/// All the basic blocks are maximum sized (only the first is important though). This is to
+<a href=#521 id=521 data-nosnippet>521</a>	/// account for the fact that the interpreter will compile one basic block at a time even
+<a href=#522 id=522 data-nosnippet>522</a>	/// when no code is executed. Hence this contract will trigger the compilation of a maximum
+<a href=#523 id=523 data-nosnippet>523</a>	/// sized basic block and then return with its first instruction.
+<a href=#524 id=524 data-nosnippet>524</a>	///
+<a href=#525 id=525 data-nosnippet>525</a>	/// All the code will be put into the "call" export. Hence this code can be safely used for the
+<a href=#526 id=526 data-nosnippet>526</a>	/// `instantiate_with_code` benchmark where no compilation of any block should be measured.
+<a href=#527 id=527 data-nosnippet>527</a>	</span><span class="kw">pub fn </span>with_num_instructions(num_instructions: u32) -&gt; <span class="self">Self </span>{
+<a href=#528 id=528 data-nosnippet>528</a>		<span class="kw">use </span>alloc::{fmt::Write, string::ToString};
+<a href=#529 id=529 data-nosnippet>529</a>		<span class="kw">let </span><span class="kw-2">mut </span>text = <span class="string">"
+<a href=#530 id=530 data-nosnippet>530</a>		pub @deploy:
+<a href=#531 id=531 data-nosnippet>531</a>		ret
+<a href=#532 id=532 data-nosnippet>532</a>		pub @call:
+<a href=#533 id=533 data-nosnippet>533</a>		"
+<a href=#534 id=534 data-nosnippet>534</a>		</span>.to_string();
+<a href=#535 id=535 data-nosnippet>535</a>		<span class="kw">for </span>i <span class="kw">in </span><span class="number">0</span>..num_instructions {
+<a href=#536 id=536 data-nosnippet>536</a>			<span class="kw">match </span>i {
+<a href=#537 id=537 data-nosnippet>537</a>				<span class="comment">// return execution right away without breaking up basic block
+<a href=#538 id=538 data-nosnippet>538</a>				// SENTINEL is a hard coded syscall that terminates execution
+<a href=#539 id=539 data-nosnippet>539</a>				</span><span class="number">0 </span>=&gt; <span class="macro">writeln!</span>(text, <span class="string">"ecalli {}"</span>, <span class="kw">crate</span>::SENTINEL).unwrap(),
+<a href=#540 id=540 data-nosnippet>540</a>				i <span class="kw">if </span>i % (limits::code::BASIC_BLOCK_SIZE - <span class="number">1</span>) == <span class="number">0 </span>=&gt; {
+<a href=#541 id=541 data-nosnippet>541</a>					text.push_str(<span class="string">"fallthrough\n"</span>)
+<a href=#542 id=542 data-nosnippet>542</a>				},
+<a href=#543 id=543 data-nosnippet>543</a>				<span class="kw">_ </span>=&gt; text.push_str(<span class="string">"a0 = a1 + a2\n"</span>),
+<a href=#544 id=544 data-nosnippet>544</a>			}
+<a href=#545 id=545 data-nosnippet>545</a>		}
+<a href=#546 id=546 data-nosnippet>546</a>		text.push_str(<span class="string">"ret\n"</span>);
+<a href=#547 id=547 data-nosnippet>547</a>		<span class="self">Self</span>::from_assembly(<span class="kw-2">&amp;</span>text)
+<a href=#548 id=548 data-nosnippet>548</a>	}
+<a href=#549 id=549 data-nosnippet>549</a>
+<a href=#550 id=550 data-nosnippet>550</a>	<span class="doccomment">/// The number of branches in [`Self::with_branch_blocks`].
+<a href=#551 id=551 data-nosnippet>551</a>	///
+<a href=#552 id=552 data-nosnippet>552</a>	/// All blocks the contract enters must fit into the interpreter cache at the same time, or
+<a href=#553 id=553 data-nosnippet>553</a>	/// the interpreter would reset the cache and compile blocks again. The cache holds
+<a href=#554 id=554 data-nosnippet>554</a>	/// `INTERPRETER_CACHE_BYTES / 24` entries and keeps room for one block of
+<a href=#555 id=555 data-nosnippet>555</a>	/// `BASIC_BLOCK_SIZE` instructions. A block of one instruction takes two entries: its gas
+<a href=#556 id=556 data-nosnippet>556</a>	/// charge and the instruction. 16000 such blocks and the final block of two instructions
+<a href=#557 id=557 data-nosnippet>557</a>	/// take 32003 entries, below the 42689 usable.
 <a href=#558 id=558 data-nosnippet>558</a>	///
-<a href=#559 id=559 data-nosnippet>559</a>	/// With slots [`Self::LOAD_CHAIN_SLOT_BYTES`] apart, the chain stays in the L2 but not in the
-<a href=#560 id=560 data-nosnippet>560</a>	/// L1 data cache of the reference hardware: Intel Ice Lake (48 KiB L1D of 12 ways, 1.25 MiB
-<a href=#561 id=561 data-nosnippet>561</a>	/// L2 of 20 ways) and AMD Zen 3 (32 KiB L1D of 8 ways, 512 KiB L2 of 8 ways), all with 64
-<a href=#562 id=562 data-nosnippet>562</a>	/// byte lines, 64 L1D sets and 1024 L2 sets. A load touches one line, or two in the
-<a href=#563 id=563 data-nosnippet>563</a>	/// benchmark variant where every load spans two lines. With slots two lines apart, the 1024
-<a href=#564 id=564 data-nosnippet>564</a>	/// lines (64 KiB) of the other variants map to every other set and the 2048 lines (128 KiB)
-<a href=#565 id=565 data-nosnippet>565</a>	/// of the spanning variant to every set. Either way each L1D set in use receives 32 lines
-<a href=#566 id=566 data-nosnippet>566</a>	/// against at most 12 ways, and each L2 set 2 lines, a quarter of the Zen 3 ways. The L2 is
-<a href=#567 id=567 data-nosnippet>567</a>	/// physically indexed, so 2 lines per set is an average that depends on where the 32 4 KiB
-<a href=#568 id=568 data-nosnippet>568</a>	/// pages of the chain land. Every load also takes a DTLB lookup; the 32 pages fit the 64 entry
-<a href=#569 id=569 data-nosnippet>569</a>	/// L1 DTLB of both.
-<a href=#570 id=570 data-nosnippet>570</a>	</span><span class="kw">pub const </span>LOAD_CHAIN_SLOTS: u32 = <span class="number">1024</span>;
-<a href=#571 id=571 data-nosnippet>571</a>
-<a href=#572 id=572 data-nosnippet>572</a>	<span class="doccomment">/// The distance between two slots of [`Self::with_load_chain`] in bytes.
+<a href=#559 id=559 data-nosnippet>559</a>	/// The cache entries are kept in vectors that double their capacity as they grow, up to
+<a href=#560 id=560 data-nosnippet>560</a>	/// the cache limit. 32003 entries stay below a capacity of 32768. Above it the vectors would
+<a href=#561 id=561 data-nosnippet>561</a>	/// be reallocated once more, which adds a copy of the whole cache to the largest values of
+<a href=#562 id=562 data-nosnippet>562</a>	/// `b` and skews the linear fit.
+<a href=#563 id=563 data-nosnippet>563</a>	</span><span class="kw">pub const </span>BRANCH_BLOCKS: u32 = <span class="number">16_000</span>;
+<a href=#564 id=564 data-nosnippet>564</a>
+<a href=#565 id=565 data-nosnippet>565</a>	<span class="doccomment">/// A contract whose `call` export enters `b` basic blocks of one instruction and returns.
+<a href=#566 id=566 data-nosnippet>566</a>	///
+<a href=#567 id=567 data-nosnippet>567</a>	/// The code holds [`Self::BRANCH_BLOCKS`] branches, one `ecalli SENTINEL` and one `ret`.
+<a href=#568 id=568 data-nosnippet>568</a>	/// Each branch ends a basic block, so each forms a block of its own, and it is always taken
+<a href=#569 id=569 data-nosnippet>569</a>	/// to the next block. The `ecalli SENTINEL` comes after `b` of them: the call compiles and
+<a href=#570 id=570 data-nosnippet>570</a>	/// runs `b` blocks of one branch each, then compiles the block of the `ecalli SENTINEL` and
+<a href=#571 id=571 data-nosnippet>571</a>	/// the instruction after it, and stops at the `ecalli SENTINEL`. The code holds the same
+<a href=#572 id=572 data-nosnippet>572</a>	/// instructions for every `b`, so its size does not depend on `b`.
 <a href=#573 id=573 data-nosnippet>573</a>	///
-<a href=#574 id=574 data-nosnippet>574</a>	/// Two 64 byte cache lines; see [`Self::LOAD_CHAIN_SLOTS`].
-<a href=#575 id=575 data-nosnippet>575</a>	</span><span class="kw">pub const </span>LOAD_CHAIN_SLOT_BYTES: u32 = <span class="number">128</span>;
-<a href=#576 id=576 data-nosnippet>576</a>
-<a href=#577 id=577 data-nosnippet>577</a>	<span class="doccomment">/// A contract whose `call` export runs `a1` iterations of `LOAD_CHAIN_GAS - 3` dependent
-<a href=#578 id=578 data-nosnippet>578</a>	/// loads.
-<a href=#579 id=579 data-nosnippet>579</a>	///
-<a href=#580 id=580 data-nosnippet>580</a>	/// An iteration is the branch `jump @done if t0 == a1`, then one basic block of loads
-<a href=#581 id=581 data-nosnippet>581</a>	/// `a0 = u64 [a0]`, `t0 = t0 + 1` and `jump @loop`. Each load reads the address of the next
-<a href=#582 id=582 data-nosnippet>582</a>	/// one, so it cannot start before the previous load has finished. The contract declares
-<a href=#583 id=583 data-nosnippet>583</a>	/// [`Self::LOAD_CHAIN_SLOTS`] slots of [`Self::LOAD_CHAIN_SLOT_BYTES`] as read-write data.
-<a href=#584 id=584 data-nosnippet>584</a>	/// The caller writes the chain of addresses into it and sets `a0` to the first address.
-<a href=#585 id=585 data-nosnippet>585</a>	</span><span class="kw">pub fn </span>with_load_chain() -&gt; <span class="self">Self </span>{
-<a href=#586 id=586 data-nosnippet>586</a>		<span class="kw">let </span><span class="kw-2">mut </span>text = <span class="macro">alloc::format!</span>(
-<a href=#587 id=587 data-nosnippet>587</a>			<span class="string">"%rw_data_size = {}\npub @deploy:\nret\npub @call:\n@loop:\njump @done if t0 == a1\n"</span>,
-<a href=#588 id=588 data-nosnippet>588</a>			<span class="self">Self</span>::LOAD_CHAIN_SLOTS * <span class="self">Self</span>::LOAD_CHAIN_SLOT_BYTES,
-<a href=#589 id=589 data-nosnippet>589</a>		);
-<a href=#590 id=590 data-nosnippet>590</a>		<span class="kw">for _ in </span><span class="number">3</span>..<span class="kw">crate</span>::metering::LOAD_CHAIN_GAS {
-<a href=#591 id=591 data-nosnippet>591</a>			text.push_str(<span class="string">"a0 = u64 [a0]\n"</span>);
-<a href=#592 id=592 data-nosnippet>592</a>		}
-<a href=#593 id=593 data-nosnippet>593</a>		text.push_str(<span class="string">"t0 = t0 + 1\njump @loop\n@done:\nret\n"</span>);
-<a href=#594 id=594 data-nosnippet>594</a>		<span class="self">Self</span>::from_assembly(<span class="kw-2">&amp;</span>text)
-<a href=#595 id=595 data-nosnippet>595</a>	}
-<a href=#596 id=596 data-nosnippet>596</a>
-<a href=#597 id=597 data-nosnippet>597</a>	<span class="doccomment">/// A contract whose `call` export runs `a1` laps of a random cycle of indirect jumps.
-<a href=#598 id=598 data-nosnippet>598</a>	///
-<a href=#599 id=599 data-nosnippet>599</a>	/// The cycle has `INDIRECT_JUMP_GAS - 3` basic blocks of one instruction each. Every block
-<a href=#600 id=600 data-nosnippet>600</a>	/// is a `load_imm_and_jump_indirect` that jumps to the address in `a0` and loads the address
-<a href=#601 id=601 data-nosnippet>601</a>	/// of the block after the next one into `a0`. A lap starts and ends at a block with the
-<a href=#602 id=602 data-nosnippet>602</a>	/// branch `jump @done if t0 == a1`, followed by `t0 = t0 + 1` and the jump into the cycle.
-<a href=#603 id=603 data-nosnippet>603</a>	/// The order of the blocks in the cycle is a fixed random permutation, so consecutive
-<a href=#604 id=604 data-nosnippet>604</a>	/// jumps go to unrelated code addresses.
-<a href=#605 id=605 data-nosnippet>605</a>	///
-<a href=#606 id=606 data-nosnippet>606</a>	/// Before the first lap, a warm-up loop enters every cycle block once in code order, with
-<a href=#607 id=607 data-nosnippet>607</a>	/// `a0` holding the loop's own address so that the block jumps back to it. The interpreter
-<a href=#608 id=608 data-nosnippet>608</a>	/// compiles a block when execution first enters it and appends its handlers to its cache,
-<a href=#609 id=609 data-nosnippet>609</a>	/// so the cache holds the cycle blocks in code order. A lap visits them in the random order
-<a href=#610 id=610 data-nosnippet>610</a>	/// of the cycle, so its reads of handlers and arguments are as scattered as its reads of the
-<a href=#611 id=611 data-nosnippet>611</a>	/// jump table and the code map. The warm-up runs once per call whatever `a1` is.
-<a href=#612 id=612 data-nosnippet>612</a>	///
-<a href=#613 id=613 data-nosnippet>613</a>	/// The number of blocks keeps the interpreter data a lap reads in the L2 but not in the L1
-<a href=#614 id=614 data-nosnippet>614</a>	/// data cache of the reference hardware (see [`Self::LOAD_CHAIN_SLOTS`]). A jump into a
-<a href=#615 id=615 data-nosnippet>615</a>	/// block reads the block's 2 byte jump table entry, its 4 byte entry in the code map, and
-<a href=#616 id=616 data-nosnippet>616</a>	/// the 8 byte handler and 16 byte arguments of its two compiled instructions: the gas charge
-<a href=#617 id=617 data-nosnippet>617</a>	/// and the jump. The code map has one entry per code byte and a block is 5 bytes of code, so
-<a href=#618 id=618 data-nosnippet>618</a>	/// the entries of consecutive blocks are 20 bytes apart and a lap reads every cache line of
-<a href=#619 id=619 data-nosnippet>619</a>	/// the map: 20 bytes per block. Every block thus adds 2 + 20 + 2 * 24 = 70 bytes to the data
-<a href=#620 id=620 data-nosnippet>620</a>	/// of a lap. The code itself is read only when a block is compiled. The
-<a href=#621 id=621 data-nosnippet>621</a>	/// `INDIRECT_JUMP_GAS - 3 = 3000` blocks take 205 KiB, 4.3 times the Ice Lake L1D: each of
-<a href=#622 id=622 data-nosnippet>622</a>	/// the 64 L1D sets receives about 51 lines against at most 12 ways. Each of the 1024 L2 sets
-<a href=#623 id=623 data-nosnippet>623</a>	/// receives 3.2 lines, 40% of the Zen 3 ways. The L2 is physically indexed, so 3.2 lines per
-<a href=#624 id=624 data-nosnippet>624</a>	/// set is an average that depends on where the pages land. The data spans four arrays of
-<a href=#625 id=625 data-nosnippet>625</a>	/// 4 KiB pages, jump table 2 to 3, code map 15 to 16, handlers 12 to 13 and arguments 24 to
-<a href=#626 id=626 data-nosnippet>626</a>	/// 25, so 53 to 57 pages plus the interpreter's own state. They fit the fully associative 64
-<a href=#627 id=627 data-nosnippet>627</a>	/// entry L1 DTLB of Zen 3. The 64 entry L1 DTLB of Ice Lake is 4-way set associative, so some
-<a href=#628 id=628 data-nosnippet>628</a>	/// of them may miss it and hit the second level TLB.
-<a href=#629 id=629 data-nosnippet>629</a>	</span><span class="kw">pub fn </span>with_indirect_jump_cycle() -&gt; <span class="self">Self </span>{
-<a href=#630 id=630 data-nosnippet>630</a>		<span class="kw">use </span>polkavm_common::{
-<a href=#631 id=631 data-nosnippet>631</a>			abi::VM_CODE_ADDRESS_ALIGNMENT,
-<a href=#632 id=632 data-nosnippet>632</a>			program::{Instruction, Reg},
-<a href=#633 id=633 data-nosnippet>633</a>			writer::ProgramBlobBuilder,
-<a href=#634 id=634 data-nosnippet>634</a>		};
-<a href=#635 id=635 data-nosnippet>635</a>		<span class="kw">use </span>rand::{SeedableRng, seq::SliceRandom};
-<a href=#636 id=636 data-nosnippet>636</a>
-<a href=#637 id=637 data-nosnippet>637</a>		<span class="kw">const </span>DEPLOY: u32 = <span class="number">0</span>;
-<a href=#638 id=638 data-nosnippet>638</a>		<span class="kw">const </span>ENTRY: u32 = <span class="number">1</span>;
-<a href=#639 id=639 data-nosnippet>639</a>		<span class="kw">const </span>WARM_UP: u32 = <span class="number">2</span>;
-<a href=#640 id=640 data-nosnippet>640</a>		<span class="kw">const </span>WARM_UP_DONE: u32 = <span class="number">4</span>;
-<a href=#641 id=641 data-nosnippet>641</a>		<span class="kw">const </span>HEAD: u32 = <span class="number">5</span>;
-<a href=#642 id=642 data-nosnippet>642</a>		<span class="kw">const </span>DONE: u32 = <span class="number">7</span>;
-<a href=#643 id=643 data-nosnippet>643</a>		<span class="kw">const </span>CYCLE: u32 = <span class="number">8</span>;
-<a href=#644 id=644 data-nosnippet>644</a>
-<a href=#645 id=645 data-nosnippet>645</a>		<span class="kw">let </span>blocks = <span class="kw">crate</span>::metering::INDIRECT_JUMP_GAS - <span class="number">3</span>;
-<a href=#646 id=646 data-nosnippet>646</a>		<span class="comment">// Jump table entry 0 is `HEAD`, entry `1 + i` is cycle block `i` and entry `1 + blocks`
-<a href=#647 id=647 data-nosnippet>647</a>		// is `WARM_UP`. A jump table entry `k` has the code address
-<a href=#648 id=648 data-nosnippet>648</a>		// `(k + 1) * VM_CODE_ADDRESS_ALIGNMENT`.
-<a href=#649 id=649 data-nosnippet>649</a>		</span><span class="kw">let </span>address = |entry: u32| {
-<a href=#650 id=650 data-nosnippet>650</a>			i32::try_from((entry + <span class="number">1</span>) * VM_CODE_ADDRESS_ALIGNMENT)
-<a href=#651 id=651 data-nosnippet>651</a>				.expect(<span class="string">"the jump table has fewer than 2^30 entries; qed"</span>)
-<a href=#652 id=652 data-nosnippet>652</a>		};
-<a href=#653 id=653 data-nosnippet>653</a>		<span class="kw">let </span>head = address(<span class="number">0</span>);
-<a href=#654 id=654 data-nosnippet>654</a>		<span class="kw">let </span>block = |i: u32| address(<span class="number">1 </span>+ i);
-<a href=#655 id=655 data-nosnippet>655</a>		<span class="kw">let </span>warm_up = address(<span class="number">1 </span>+ blocks);
-<a href=#656 id=656 data-nosnippet>656</a>		<span class="kw">let </span>step = block(<span class="number">0</span>) - head;
-<a href=#657 id=657 data-nosnippet>657</a>
-<a href=#658 id=658 data-nosnippet>658</a>		<span class="kw">let </span><span class="kw-2">mut </span>order: Vec&lt;u32&gt; = (<span class="number">0</span>..blocks).collect();
-<a href=#659 id=659 data-nosnippet>659</a>		order.shuffle(<span class="kw-2">&amp;mut </span>rand_pcg::Pcg64::seed_from_u64(<span class="number">1337</span>));
-<a href=#660 id=660 data-nosnippet>660</a>		<span class="comment">// The lap visits `HEAD`, then the cycle blocks in `order`. Each block loads the address
-<a href=#661 id=661 data-nosnippet>661</a>		// of the block two steps ahead.
-<a href=#662 id=662 data-nosnippet>662</a>		</span><span class="kw">let </span>lap: Vec&lt;i32&gt; = core::iter::once(head).chain(order.iter().map(|<span class="kw-2">&amp;</span>i| block(i))).collect();
-<a href=#663 id=663 data-nosnippet>663</a>		<span class="kw">let </span>two_ahead = |position: usize| lap[(position + <span class="number">2</span>) % lap.len()];
-<a href=#664 id=664 data-nosnippet>664</a>
-<a href=#665 id=665 data-nosnippet>665</a>		<span class="kw">let </span>a0 = Reg::A0.into();
-<a href=#666 id=666 data-nosnippet>666</a>		<span class="kw">let </span>a1 = Reg::A1.into();
-<a href=#667 id=667 data-nosnippet>667</a>		<span class="kw">let </span>t0 = Reg::T0.into();
-<a href=#668 id=668 data-nosnippet>668</a>		<span class="kw">let </span>t1 = Reg::T1.into();
-<a href=#669 id=669 data-nosnippet>669</a>		<span class="kw">let </span>ra = Reg::RA.into();
-<a href=#670 id=670 data-nosnippet>670</a>		<span class="kw">let </span><span class="kw-2">mut </span>code = <span class="macro">vec!</span>[
-<a href=#671 id=671 data-nosnippet>671</a>			Instruction::jump_indirect(ra, <span class="number">0</span>),
-<a href=#672 id=672 data-nosnippet>672</a>			<span class="comment">// `t1` walks the addresses of the cycle blocks in code order. Each block is entered
-<a href=#673 id=673 data-nosnippet>673</a>			// with `a0` holding the address of `WARM_UP`, so it jumps back.
-<a href=#674 id=674 data-nosnippet>674</a>			</span>Instruction::load_imm(t1, head),
-<a href=#675 id=675 data-nosnippet>675</a>			Instruction::fallthrough,
-<a href=#676 id=676 data-nosnippet>676</a>			Instruction::add_imm_64(t1, t1, step),
-<a href=#677 id=677 data-nosnippet>677</a>			Instruction::branch_eq_imm(t1, warm_up, WARM_UP_DONE),
-<a href=#678 id=678 data-nosnippet>678</a>			Instruction::load_imm_and_jump_indirect(a0, t1, warm_up, <span class="number">0</span>),
-<a href=#679 id=679 data-nosnippet>679</a>			Instruction::load_imm(a0, lap[<span class="number">1</span>]),
-<a href=#680 id=680 data-nosnippet>680</a>			Instruction::fallthrough,
-<a href=#681 id=681 data-nosnippet>681</a>			Instruction::branch_eq(t0, a1, DONE),
-<a href=#682 id=682 data-nosnippet>682</a>			Instruction::add_imm_64(t0, t0, <span class="number">1</span>),
-<a href=#683 id=683 data-nosnippet>683</a>			Instruction::load_imm_and_jump_indirect(a0, a0, two_ahead(<span class="number">0</span>), <span class="number">0</span>),
-<a href=#684 id=684 data-nosnippet>684</a>			Instruction::jump_indirect(ra, <span class="number">0</span>),
-<a href=#685 id=685 data-nosnippet>685</a>		];
-<a href=#686 id=686 data-nosnippet>686</a>		<span class="kw">let </span><span class="kw-2">mut </span>cycle: Vec&lt;(u32, Instruction)&gt; = order
-<a href=#687 id=687 data-nosnippet>687</a>			.iter()
-<a href=#688 id=688 data-nosnippet>688</a>			.enumerate()
-<a href=#689 id=689 data-nosnippet>689</a>			.map(|(k, <span class="kw-2">&amp;</span>i)| {
-<a href=#690 id=690 data-nosnippet>690</a>				(i, Instruction::load_imm_and_jump_indirect(a0, a0, two_ahead(<span class="number">1 </span>+ k), <span class="number">0</span>))
-<a href=#691 id=691 data-nosnippet>691</a>			})
-<a href=#692 id=692 data-nosnippet>692</a>			.collect();
-<a href=#693 id=693 data-nosnippet>693</a>		cycle.sort_by_key(|(i, <span class="kw">_</span>)| <span class="kw-2">*</span>i);
-<a href=#694 id=694 data-nosnippet>694</a>		code.extend(cycle.into_iter().map(|(<span class="kw">_</span>, instruction)| instruction));
-<a href=#695 id=695 data-nosnippet>695</a>		<span class="kw">let </span>jump_table: Vec&lt;u32&gt; = core::iter::once(HEAD)
-<a href=#696 id=696 data-nosnippet>696</a>			.chain((<span class="number">0</span>..blocks).map(|i| CYCLE + i))
-<a href=#697 id=697 data-nosnippet>697</a>			.chain(core::iter::once(WARM_UP))
-<a href=#698 id=698 data-nosnippet>698</a>			.collect();
-<a href=#699 id=699 data-nosnippet>699</a>
-<a href=#700 id=700 data-nosnippet>700</a>		<span class="kw">let </span><span class="kw-2">mut </span>builder =
-<a href=#701 id=701 data-nosnippet>701</a>			ProgramBlobBuilder::new(polkavm_common::program::InstructionSetKind::ReviveV1);
-<a href=#702 id=702 data-nosnippet>702</a>		builder.set_code(<span class="kw-2">&amp;</span>code, <span class="kw-2">&amp;</span>jump_table);
-<a href=#703 id=703 data-nosnippet>703</a>		builder.add_export_by_basic_block(DEPLOY, <span class="string">b"deploy"</span>);
-<a href=#704 id=704 data-nosnippet>704</a>		builder.add_export_by_basic_block(ENTRY, <span class="string">b"call"</span>);
-<a href=#705 id=705 data-nosnippet>705</a>		<span class="self">Self</span>::new(builder.into_vec().expect(<span class="string">"the program built here is valid; qed"</span>))
-<a href=#706 id=706 data-nosnippet>706</a>	}
-<a href=#707 id=707 data-nosnippet>707</a>
-<a href=#708 id=708 data-nosnippet>708</a>	<span class="doccomment">/// The largest code section [`Self::with_code_bytes`] builds.
-<a href=#709 id=709 data-nosnippet>709</a>	///
-<a href=#710 id=710 data-nosnippet>710</a>	/// The interpreter keeps a map with one entry per byte of the code section. It counts
-<a href=#711 id=711 data-nosnippet>711</a>	/// towards [`limits::code::PURGABLE_MEMORY_LIMIT`] next to the interpreter cache, which a
-<a href=#712 id=712 data-nosnippet>712</a>	/// contract of this size fills. That allows at most 512 KiB of code. One page is left as a
-<a href=#713 id=713 data-nosnippet>713</a>	/// margin for the code that [`Self::with_code_bytes`] adds.
-<a href=#714 id=714 data-nosnippet>714</a>	</span><span class="kw">pub const </span>MAX_CODE_BYTES: u32 = (limits::code::PURGABLE_MEMORY_LIMIT -
-<a href=#715 id=715 data-nosnippet>715</a>		limits::code::INTERPRETER_CACHE_BYTES) /
-<a href=#716 id=716 data-nosnippet>716</a>		polkavm_common::program::INTERPRETER_FLATMAP_ENTRY_SIZE -
-<a href=#717 id=717 data-nosnippet>717</a>		limits::PAGE_SIZE;
-<a href=#718 id=718 data-nosnippet>718</a>
-<a href=#719 id=719 data-nosnippet>719</a>	<span class="doccomment">/// A contract with a code section of about `code_bytes` bytes whose `call` export returns
-<a href=#720 id=720 data-nosnippet>720</a>	/// at once.
-<a href=#721 id=721 data-nosnippet>721</a>	///
-<a href=#722 id=722 data-nosnippet>722</a>	/// The `call` export is a basic block of `ecalli SENTINEL` and `fallthrough`, which stops
-<a href=#723 id=723 data-nosnippet>723</a>	/// the call. Blocks of `a0 = a1 + a2`, 3 bytes each, fill the rest of the code section and
-<a href=#724 id=724 data-nosnippet>724</a>	/// never run. Only the size of the code section depends on `code_bytes`.
-<a href=#725 id=725 data-nosnippet>725</a>	</span><span class="kw">pub fn </span>with_code_bytes(code_bytes: u32) -&gt; <span class="self">Self </span>{
-<a href=#726 id=726 data-nosnippet>726</a>		<span class="kw">let </span><span class="kw-2">mut </span>text = <span class="macro">alloc::format!</span>(
-<a href=#727 id=727 data-nosnippet>727</a>			<span class="string">"pub @deploy:\nret\npub @call:\necalli {}\nfallthrough\n"</span>,
-<a href=#728 id=728 data-nosnippet>728</a>			<span class="kw">crate</span>::SENTINEL
-<a href=#729 id=729 data-nosnippet>729</a>		);
-<a href=#730 id=730 data-nosnippet>730</a>		<span class="kw">for </span>i <span class="kw">in </span><span class="number">0</span>..code_bytes / <span class="number">3 </span>{
-<a href=#731 id=731 data-nosnippet>731</a>			<span class="kw">if </span>i % limits::code::BASIC_BLOCK_SIZE == limits::code::BASIC_BLOCK_SIZE - <span class="number">1 </span>{
-<a href=#732 id=732 data-nosnippet>732</a>				text.push_str(<span class="string">"fallthrough\n"</span>);
-<a href=#733 id=733 data-nosnippet>733</a>			} <span class="kw">else </span>{
-<a href=#734 id=734 data-nosnippet>734</a>				text.push_str(<span class="string">"a0 = a1 + a2\n"</span>);
-<a href=#735 id=735 data-nosnippet>735</a>			}
-<a href=#736 id=736 data-nosnippet>736</a>		}
-<a href=#737 id=737 data-nosnippet>737</a>		text.push_str(<span class="string">"ret\n"</span>);
-<a href=#738 id=738 data-nosnippet>738</a>		<span class="self">Self</span>::from_assembly(<span class="kw-2">&amp;</span>text)
-<a href=#739 id=739 data-nosnippet>739</a>	}
-<a href=#740 id=740 data-nosnippet>740</a>
-<a href=#741 id=741 data-nosnippet>741</a>	<span class="doccomment">/// Assembles `text` into a contract for the instruction set contracts use.
-<a href=#742 id=742 data-nosnippet>742</a>	</span><span class="kw">fn </span>from_assembly(text: <span class="kw-2">&amp;</span>str) -&gt; <span class="self">Self </span>{
-<a href=#743 id=743 data-nosnippet>743</a>		<span class="kw">let </span>code = polkavm_common::assembler::assemble(
-<a href=#744 id=744 data-nosnippet>744</a>			<span class="prelude-val">Some</span>(polkavm_common::program::InstructionSetKind::ReviveV1),
-<a href=#745 id=745 data-nosnippet>745</a>			text,
-<a href=#746 id=746 data-nosnippet>746</a>		)
-<a href=#747 id=747 data-nosnippet>747</a>		.expect(<span class="string">"callers pass assembly text built in this module, which is valid; qed"</span>);
-<a href=#748 id=748 data-nosnippet>748</a>		<span class="self">Self</span>::new(code)
-<a href=#749 id=749 data-nosnippet>749</a>	}
-<a href=#750 id=750 data-nosnippet>750</a>
-<a href=#751 id=751 data-nosnippet>751</a>	<span class="doccomment">/// A contract code that calls the "noop" host function in a loop depending in the input.
-<a href=#752 id=752 data-nosnippet>752</a>	</span><span class="kw">pub fn </span>noop() -&gt; <span class="self">Self </span>{
-<a href=#753 id=753 data-nosnippet>753</a>		<span class="self">Self</span>::new(bench_fixtures::noop().to_vec())
-<a href=#754 id=754 data-nosnippet>754</a>	}
-<a href=#755 id=755 data-nosnippet>755</a>}
+<a href=#574 id=574 data-nosnippet>574</a>	/// The branch is a `branch_eq` of two registers. Of the instructions that end a basic block
+<a href=#575 id=575 data-nosnippet>575</a>	/// and continue at another one, a register branch is the slowest to compile and run per
+<a href=#576 id=576 data-nosnippet>576</a>	/// block, so the slope is an upper bound for the other terminators.
+<a href=#577 id=577 data-nosnippet>577</a>	///
+<a href=#578 id=578 data-nosnippet>578</a>	/// `b` is within `0..=BRANCH_BLOCKS`.
+<a href=#579 id=579 data-nosnippet>579</a>	</span><span class="kw">pub fn </span>with_branch_blocks(b: u32) -&gt; <span class="self">Self </span>{
+<a href=#580 id=580 data-nosnippet>580</a>		<span class="kw">let </span><span class="kw-2">mut </span>text = alloc::string::String::from(<span class="string">"pub @deploy:\nret\npub @call:\n"</span>);
+<a href=#581 id=581 data-nosnippet>581</a>		<span class="kw">for </span>i <span class="kw">in </span><span class="number">0</span>..<span class="self">Self</span>::BRANCH_BLOCKS {
+<a href=#582 id=582 data-nosnippet>582</a>			<span class="kw">if </span>i == b {
+<a href=#583 id=583 data-nosnippet>583</a>				text.push_str(<span class="kw-2">&amp;</span><span class="macro">alloc::format!</span>(<span class="string">"ecalli {}\n"</span>, <span class="kw">crate</span>::SENTINEL));
+<a href=#584 id=584 data-nosnippet>584</a>			}
+<a href=#585 id=585 data-nosnippet>585</a>			text.push_str(<span class="kw-2">&amp;</span><span class="macro">alloc::format!</span>(<span class="string">"jump @next{i} if a0 == a0\n@next{i}:\n"</span>));
+<a href=#586 id=586 data-nosnippet>586</a>		}
+<a href=#587 id=587 data-nosnippet>587</a>		<span class="kw">if </span>b == <span class="self">Self</span>::BRANCH_BLOCKS {
+<a href=#588 id=588 data-nosnippet>588</a>			text.push_str(<span class="kw-2">&amp;</span><span class="macro">alloc::format!</span>(<span class="string">"ecalli {}\n"</span>, <span class="kw">crate</span>::SENTINEL));
+<a href=#589 id=589 data-nosnippet>589</a>		}
+<a href=#590 id=590 data-nosnippet>590</a>		text.push_str(<span class="string">"ret\n"</span>);
+<a href=#591 id=591 data-nosnippet>591</a>		<span class="self">Self</span>::from_assembly(<span class="kw-2">&amp;</span>text)
+<a href=#592 id=592 data-nosnippet>592</a>	}
+<a href=#593 id=593 data-nosnippet>593</a>
+<a href=#594 id=594 data-nosnippet>594</a>	<span class="doccomment">/// A contract whose `call` export compiles an entry block of `n` instructions and returns.
+<a href=#595 id=595 data-nosnippet>595</a>	///
+<a href=#596 id=596 data-nosnippet>596</a>	/// The entry block starts with an `ecalli SENTINEL`, which ends the execution but not the
+<a href=#597 id=597 data-nosnippet>597</a>	/// basic block, so the interpreter compiles the whole block before running it. `n - 2`
+<a href=#598 id=598 data-nosnippet>598</a>	/// fillers and a `fallthrough` follow. The remaining `BASIC_BLOCK_SIZE - n` fillers and a
+<a href=#599 id=599 data-nosnippet>599</a>	/// `ret` form a second block, which is never entered. The code holds the same instructions
+<a href=#600 id=600 data-nosnippet>600</a>	/// for every `n`, so its size does not depend on `n`.
+<a href=#601 id=601 data-nosnippet>601</a>	///
+<a href=#602 id=602 data-nosnippet>602</a>	/// The filler is a `store_imm_indirect_u64` with two 4 byte immediates. It never executes.
+<a href=#603 id=603 data-nosnippet>603</a>	/// Of the instructions that do not end a basic block, the `store_imm_indirect` kinds are the
+<a href=#604 id=604 data-nosnippet>604</a>	/// slowest to compile per instruction, with short immediates as well, so the slope is an
+<a href=#605 id=605 data-nosnippet>605</a>	/// upper bound for the others.
+<a href=#606 id=606 data-nosnippet>606</a>	///
+<a href=#607 id=607 data-nosnippet>607</a>	/// `n` is within `2..=BASIC_BLOCK_SIZE`.
+<a href=#608 id=608 data-nosnippet>608</a>	</span><span class="kw">pub fn </span>with_entry_block(n: u32) -&gt; <span class="self">Self </span>{
+<a href=#609 id=609 data-nosnippet>609</a>		<span class="kw">const </span>FILLER: <span class="kw-2">&amp;</span>str = <span class="string">"u64 [a0 + 0x12345678] = 0x12345678\n"</span>;
+<a href=#610 id=610 data-nosnippet>610</a>		<span class="kw">let </span><span class="kw-2">mut </span>text =
+<a href=#611 id=611 data-nosnippet>611</a>			<span class="macro">alloc::format!</span>(<span class="string">"pub @deploy:\nret\npub @call:\necalli {}\n"</span>, <span class="kw">crate</span>::SENTINEL);
+<a href=#612 id=612 data-nosnippet>612</a>		<span class="kw">for _ in </span><span class="number">2</span>..n {
+<a href=#613 id=613 data-nosnippet>613</a>			text.push_str(FILLER);
+<a href=#614 id=614 data-nosnippet>614</a>		}
+<a href=#615 id=615 data-nosnippet>615</a>		text.push_str(<span class="string">"fallthrough\n"</span>);
+<a href=#616 id=616 data-nosnippet>616</a>		<span class="kw">for _ in </span>n..limits::code::BASIC_BLOCK_SIZE {
+<a href=#617 id=617 data-nosnippet>617</a>			text.push_str(FILLER);
+<a href=#618 id=618 data-nosnippet>618</a>		}
+<a href=#619 id=619 data-nosnippet>619</a>		text.push_str(<span class="string">"ret\n"</span>);
+<a href=#620 id=620 data-nosnippet>620</a>		<span class="self">Self</span>::from_assembly(<span class="kw-2">&amp;</span>text)
+<a href=#621 id=621 data-nosnippet>621</a>	}
+<a href=#622 id=622 data-nosnippet>622</a>
+<a href=#623 id=623 data-nosnippet>623</a>	<span class="doccomment">/// The number of slots in the chain of addresses of [`Self::with_load_chain`].
+<a href=#624 id=624 data-nosnippet>624</a>	///
+<a href=#625 id=625 data-nosnippet>625</a>	/// With slots [`Self::LOAD_CHAIN_SLOT_BYTES`] apart, the chain stays in the L2 but not in the
+<a href=#626 id=626 data-nosnippet>626</a>	/// L1 data cache of the reference hardware: Intel Ice Lake (48 KiB L1D of 12 ways, 1.25 MiB
+<a href=#627 id=627 data-nosnippet>627</a>	/// L2 of 20 ways) and AMD Zen 3 (32 KiB L1D of 8 ways, 512 KiB L2 of 8 ways), all with 64
+<a href=#628 id=628 data-nosnippet>628</a>	/// byte lines, 64 L1D sets and 1024 L2 sets. A load touches one line, or two in the
+<a href=#629 id=629 data-nosnippet>629</a>	/// benchmark variant where every load spans two lines. With slots two lines apart, the 1024
+<a href=#630 id=630 data-nosnippet>630</a>	/// lines (64 KiB) of the other variants map to every other set and the 2048 lines (128 KiB)
+<a href=#631 id=631 data-nosnippet>631</a>	/// of the spanning variant to every set. Either way each L1D set in use receives 32 lines
+<a href=#632 id=632 data-nosnippet>632</a>	/// against at most 12 ways, and each L2 set 2 lines, a quarter of the Zen 3 ways. The L2 is
+<a href=#633 id=633 data-nosnippet>633</a>	/// physically indexed, so 2 lines per set is an average that depends on where the 32 4 KiB
+<a href=#634 id=634 data-nosnippet>634</a>	/// pages of the chain land. Every load also takes a DTLB lookup; the 32 pages fit the 64 entry
+<a href=#635 id=635 data-nosnippet>635</a>	/// L1 DTLB of both.
+<a href=#636 id=636 data-nosnippet>636</a>	</span><span class="kw">pub const </span>LOAD_CHAIN_SLOTS: u32 = <span class="number">1024</span>;
+<a href=#637 id=637 data-nosnippet>637</a>
+<a href=#638 id=638 data-nosnippet>638</a>	<span class="doccomment">/// The distance between two slots of [`Self::with_load_chain`] in bytes.
+<a href=#639 id=639 data-nosnippet>639</a>	///
+<a href=#640 id=640 data-nosnippet>640</a>	/// Two 64 byte cache lines; see [`Self::LOAD_CHAIN_SLOTS`].
+<a href=#641 id=641 data-nosnippet>641</a>	</span><span class="kw">pub const </span>LOAD_CHAIN_SLOT_BYTES: u32 = <span class="number">128</span>;
+<a href=#642 id=642 data-nosnippet>642</a>
+<a href=#643 id=643 data-nosnippet>643</a>	<span class="doccomment">/// A contract whose `call` export runs `a1` iterations of `LOAD_CHAIN_GAS - 3` dependent
+<a href=#644 id=644 data-nosnippet>644</a>	/// loads.
+<a href=#645 id=645 data-nosnippet>645</a>	///
+<a href=#646 id=646 data-nosnippet>646</a>	/// An iteration is the branch `jump @done if t0 == a1`, then one basic block of loads
+<a href=#647 id=647 data-nosnippet>647</a>	/// `a0 = u64 [a0]`, `t0 = t0 + 1` and `jump @loop`. Each load reads the address of the next
+<a href=#648 id=648 data-nosnippet>648</a>	/// one, so it cannot start before the previous load has finished. The contract declares
+<a href=#649 id=649 data-nosnippet>649</a>	/// [`Self::LOAD_CHAIN_SLOTS`] slots of [`Self::LOAD_CHAIN_SLOT_BYTES`] as read-write data.
+<a href=#650 id=650 data-nosnippet>650</a>	/// The caller writes the chain of addresses into it and sets `a0` to the first address.
+<a href=#651 id=651 data-nosnippet>651</a>	</span><span class="kw">pub fn </span>with_load_chain() -&gt; <span class="self">Self </span>{
+<a href=#652 id=652 data-nosnippet>652</a>		<span class="kw">let </span><span class="kw-2">mut </span>text = <span class="macro">alloc::format!</span>(
+<a href=#653 id=653 data-nosnippet>653</a>			<span class="string">"%rw_data_size = {}\npub @deploy:\nret\npub @call:\n@loop:\njump @done if t0 == a1\n"</span>,
+<a href=#654 id=654 data-nosnippet>654</a>			<span class="self">Self</span>::LOAD_CHAIN_SLOTS * <span class="self">Self</span>::LOAD_CHAIN_SLOT_BYTES,
+<a href=#655 id=655 data-nosnippet>655</a>		);
+<a href=#656 id=656 data-nosnippet>656</a>		<span class="kw">for _ in </span><span class="number">3</span>..<span class="kw">crate</span>::metering::LOAD_CHAIN_GAS {
+<a href=#657 id=657 data-nosnippet>657</a>			text.push_str(<span class="string">"a0 = u64 [a0]\n"</span>);
+<a href=#658 id=658 data-nosnippet>658</a>		}
+<a href=#659 id=659 data-nosnippet>659</a>		text.push_str(<span class="string">"t0 = t0 + 1\njump @loop\n@done:\nret\n"</span>);
+<a href=#660 id=660 data-nosnippet>660</a>		<span class="self">Self</span>::from_assembly(<span class="kw-2">&amp;</span>text)
+<a href=#661 id=661 data-nosnippet>661</a>	}
+<a href=#662 id=662 data-nosnippet>662</a>
+<a href=#663 id=663 data-nosnippet>663</a>	<span class="doccomment">/// A contract whose `call` export runs `a1` laps of a random cycle of indirect jumps.
+<a href=#664 id=664 data-nosnippet>664</a>	///
+<a href=#665 id=665 data-nosnippet>665</a>	/// The cycle has `INDIRECT_JUMP_GAS - 3` basic blocks of one instruction each. Every block
+<a href=#666 id=666 data-nosnippet>666</a>	/// is a `load_imm_and_jump_indirect` that jumps to the address in `a0` and loads the address
+<a href=#667 id=667 data-nosnippet>667</a>	/// of the block after the next one into `a0`. A lap starts and ends at a block with the
+<a href=#668 id=668 data-nosnippet>668</a>	/// branch `jump @done if t0 == a1`, followed by `t0 = t0 + 1` and the jump into the cycle.
+<a href=#669 id=669 data-nosnippet>669</a>	/// The order of the blocks in the cycle is a fixed random permutation, so consecutive
+<a href=#670 id=670 data-nosnippet>670</a>	/// jumps go to unrelated code addresses.
+<a href=#671 id=671 data-nosnippet>671</a>	///
+<a href=#672 id=672 data-nosnippet>672</a>	/// Before the first lap, a warm-up loop enters every cycle block once in code order, with
+<a href=#673 id=673 data-nosnippet>673</a>	/// `a0` holding the loop's own address so that the block jumps back to it. The interpreter
+<a href=#674 id=674 data-nosnippet>674</a>	/// compiles a block when execution first enters it and appends its handlers to its cache,
+<a href=#675 id=675 data-nosnippet>675</a>	/// so the cache holds the cycle blocks in code order. A lap visits them in the random order
+<a href=#676 id=676 data-nosnippet>676</a>	/// of the cycle, so its reads of handlers and arguments are as scattered as its reads of the
+<a href=#677 id=677 data-nosnippet>677</a>	/// jump table and the code map. The warm-up runs once per call whatever `a1` is.
+<a href=#678 id=678 data-nosnippet>678</a>	///
+<a href=#679 id=679 data-nosnippet>679</a>	/// The number of blocks keeps the interpreter data a lap reads in the L2 but not in the L1
+<a href=#680 id=680 data-nosnippet>680</a>	/// data cache of the reference hardware (see [`Self::LOAD_CHAIN_SLOTS`]). A jump into a
+<a href=#681 id=681 data-nosnippet>681</a>	/// block reads the block's 2 byte jump table entry, its 4 byte entry in the code map, and
+<a href=#682 id=682 data-nosnippet>682</a>	/// the 8 byte handler and 16 byte arguments of its two compiled instructions: the gas charge
+<a href=#683 id=683 data-nosnippet>683</a>	/// and the jump. The code map has one entry per code byte and a block is 5 bytes of code, so
+<a href=#684 id=684 data-nosnippet>684</a>	/// the entries of consecutive blocks are 20 bytes apart and a lap reads every cache line of
+<a href=#685 id=685 data-nosnippet>685</a>	/// the map: 20 bytes per block. Every block thus adds 2 + 20 + 2 * 24 = 70 bytes to the data
+<a href=#686 id=686 data-nosnippet>686</a>	/// of a lap. The code itself is read only when a block is compiled. The
+<a href=#687 id=687 data-nosnippet>687</a>	/// `INDIRECT_JUMP_GAS - 3 = 3000` blocks take 205 KiB, 4.3 times the Ice Lake L1D: each of
+<a href=#688 id=688 data-nosnippet>688</a>	/// the 64 L1D sets receives about 51 lines against at most 12 ways. Each of the 1024 L2 sets
+<a href=#689 id=689 data-nosnippet>689</a>	/// receives 3.2 lines, 40% of the Zen 3 ways. The L2 is physically indexed, so 3.2 lines per
+<a href=#690 id=690 data-nosnippet>690</a>	/// set is an average that depends on where the pages land. The data spans four arrays of
+<a href=#691 id=691 data-nosnippet>691</a>	/// 4 KiB pages, jump table 2 to 3, code map 15 to 16, handlers 12 to 13 and arguments 24 to
+<a href=#692 id=692 data-nosnippet>692</a>	/// 25, so 53 to 57 pages plus the interpreter's own state. They fit the fully associative 64
+<a href=#693 id=693 data-nosnippet>693</a>	/// entry L1 DTLB of Zen 3. The 64 entry L1 DTLB of Ice Lake is 4-way set associative, so some
+<a href=#694 id=694 data-nosnippet>694</a>	/// of them may miss it and hit the second level TLB.
+<a href=#695 id=695 data-nosnippet>695</a>	</span><span class="kw">pub fn </span>with_indirect_jump_cycle() -&gt; <span class="self">Self </span>{
+<a href=#696 id=696 data-nosnippet>696</a>		<span class="kw">use </span>polkavm_common::{
+<a href=#697 id=697 data-nosnippet>697</a>			abi::VM_CODE_ADDRESS_ALIGNMENT,
+<a href=#698 id=698 data-nosnippet>698</a>			program::{Instruction, Reg},
+<a href=#699 id=699 data-nosnippet>699</a>			writer::ProgramBlobBuilder,
+<a href=#700 id=700 data-nosnippet>700</a>		};
+<a href=#701 id=701 data-nosnippet>701</a>		<span class="kw">use </span>rand::{SeedableRng, seq::SliceRandom};
+<a href=#702 id=702 data-nosnippet>702</a>
+<a href=#703 id=703 data-nosnippet>703</a>		<span class="kw">const </span>DEPLOY: u32 = <span class="number">0</span>;
+<a href=#704 id=704 data-nosnippet>704</a>		<span class="kw">const </span>ENTRY: u32 = <span class="number">1</span>;
+<a href=#705 id=705 data-nosnippet>705</a>		<span class="kw">const </span>WARM_UP: u32 = <span class="number">2</span>;
+<a href=#706 id=706 data-nosnippet>706</a>		<span class="kw">const </span>WARM_UP_DONE: u32 = <span class="number">4</span>;
+<a href=#707 id=707 data-nosnippet>707</a>		<span class="kw">const </span>HEAD: u32 = <span class="number">5</span>;
+<a href=#708 id=708 data-nosnippet>708</a>		<span class="kw">const </span>DONE: u32 = <span class="number">7</span>;
+<a href=#709 id=709 data-nosnippet>709</a>		<span class="kw">const </span>CYCLE: u32 = <span class="number">8</span>;
+<a href=#710 id=710 data-nosnippet>710</a>
+<a href=#711 id=711 data-nosnippet>711</a>		<span class="kw">let </span>blocks = <span class="kw">crate</span>::metering::INDIRECT_JUMP_GAS - <span class="number">3</span>;
+<a href=#712 id=712 data-nosnippet>712</a>		<span class="comment">// Jump table entry 0 is `HEAD`, entry `1 + i` is cycle block `i` and entry `1 + blocks`
+<a href=#713 id=713 data-nosnippet>713</a>		// is `WARM_UP`. A jump table entry `k` has the code address
+<a href=#714 id=714 data-nosnippet>714</a>		// `(k + 1) * VM_CODE_ADDRESS_ALIGNMENT`.
+<a href=#715 id=715 data-nosnippet>715</a>		</span><span class="kw">let </span>address = |entry: u32| {
+<a href=#716 id=716 data-nosnippet>716</a>			i32::try_from((entry + <span class="number">1</span>) * VM_CODE_ADDRESS_ALIGNMENT)
+<a href=#717 id=717 data-nosnippet>717</a>				.expect(<span class="string">"the jump table has fewer than 2^30 entries; qed"</span>)
+<a href=#718 id=718 data-nosnippet>718</a>		};
+<a href=#719 id=719 data-nosnippet>719</a>		<span class="kw">let </span>head = address(<span class="number">0</span>);
+<a href=#720 id=720 data-nosnippet>720</a>		<span class="kw">let </span>block = |i: u32| address(<span class="number">1 </span>+ i);
+<a href=#721 id=721 data-nosnippet>721</a>		<span class="kw">let </span>warm_up = address(<span class="number">1 </span>+ blocks);
+<a href=#722 id=722 data-nosnippet>722</a>		<span class="kw">let </span>step = block(<span class="number">0</span>) - head;
+<a href=#723 id=723 data-nosnippet>723</a>
+<a href=#724 id=724 data-nosnippet>724</a>		<span class="kw">let </span><span class="kw-2">mut </span>order: Vec&lt;u32&gt; = (<span class="number">0</span>..blocks).collect();
+<a href=#725 id=725 data-nosnippet>725</a>		order.shuffle(<span class="kw-2">&amp;mut </span>rand_pcg::Pcg64::seed_from_u64(<span class="number">1337</span>));
+<a href=#726 id=726 data-nosnippet>726</a>		<span class="comment">// The lap visits `HEAD`, then the cycle blocks in `order`. Each block loads the address
+<a href=#727 id=727 data-nosnippet>727</a>		// of the block two steps ahead.
+<a href=#728 id=728 data-nosnippet>728</a>		</span><span class="kw">let </span>lap: Vec&lt;i32&gt; = core::iter::once(head).chain(order.iter().map(|<span class="kw-2">&amp;</span>i| block(i))).collect();
+<a href=#729 id=729 data-nosnippet>729</a>		<span class="kw">let </span>two_ahead = |position: usize| lap[(position + <span class="number">2</span>) % lap.len()];
+<a href=#730 id=730 data-nosnippet>730</a>
+<a href=#731 id=731 data-nosnippet>731</a>		<span class="kw">let </span>a0 = Reg::A0.into();
+<a href=#732 id=732 data-nosnippet>732</a>		<span class="kw">let </span>a1 = Reg::A1.into();
+<a href=#733 id=733 data-nosnippet>733</a>		<span class="kw">let </span>t0 = Reg::T0.into();
+<a href=#734 id=734 data-nosnippet>734</a>		<span class="kw">let </span>t1 = Reg::T1.into();
+<a href=#735 id=735 data-nosnippet>735</a>		<span class="kw">let </span>ra = Reg::RA.into();
+<a href=#736 id=736 data-nosnippet>736</a>		<span class="kw">let </span><span class="kw-2">mut </span>code = <span class="macro">vec!</span>[
+<a href=#737 id=737 data-nosnippet>737</a>			Instruction::jump_indirect(ra, <span class="number">0</span>),
+<a href=#738 id=738 data-nosnippet>738</a>			<span class="comment">// `t1` walks the addresses of the cycle blocks in code order. Each block is entered
+<a href=#739 id=739 data-nosnippet>739</a>			// with `a0` holding the address of `WARM_UP`, so it jumps back.
+<a href=#740 id=740 data-nosnippet>740</a>			</span>Instruction::load_imm(t1, head),
+<a href=#741 id=741 data-nosnippet>741</a>			Instruction::fallthrough,
+<a href=#742 id=742 data-nosnippet>742</a>			Instruction::add_imm_64(t1, t1, step),
+<a href=#743 id=743 data-nosnippet>743</a>			Instruction::branch_eq_imm(t1, warm_up, WARM_UP_DONE),
+<a href=#744 id=744 data-nosnippet>744</a>			Instruction::load_imm_and_jump_indirect(a0, t1, warm_up, <span class="number">0</span>),
+<a href=#745 id=745 data-nosnippet>745</a>			Instruction::load_imm(a0, lap[<span class="number">1</span>]),
+<a href=#746 id=746 data-nosnippet>746</a>			Instruction::fallthrough,
+<a href=#747 id=747 data-nosnippet>747</a>			Instruction::branch_eq(t0, a1, DONE),
+<a href=#748 id=748 data-nosnippet>748</a>			Instruction::add_imm_64(t0, t0, <span class="number">1</span>),
+<a href=#749 id=749 data-nosnippet>749</a>			Instruction::load_imm_and_jump_indirect(a0, a0, two_ahead(<span class="number">0</span>), <span class="number">0</span>),
+<a href=#750 id=750 data-nosnippet>750</a>			Instruction::jump_indirect(ra, <span class="number">0</span>),
+<a href=#751 id=751 data-nosnippet>751</a>		];
+<a href=#752 id=752 data-nosnippet>752</a>		<span class="kw">let </span><span class="kw-2">mut </span>cycle: Vec&lt;(u32, Instruction)&gt; = order
+<a href=#753 id=753 data-nosnippet>753</a>			.iter()
+<a href=#754 id=754 data-nosnippet>754</a>			.enumerate()
+<a href=#755 id=755 data-nosnippet>755</a>			.map(|(k, <span class="kw-2">&amp;</span>i)| {
+<a href=#756 id=756 data-nosnippet>756</a>				(i, Instruction::load_imm_and_jump_indirect(a0, a0, two_ahead(<span class="number">1 </span>+ k), <span class="number">0</span>))
+<a href=#757 id=757 data-nosnippet>757</a>			})
+<a href=#758 id=758 data-nosnippet>758</a>			.collect();
+<a href=#759 id=759 data-nosnippet>759</a>		cycle.sort_by_key(|(i, <span class="kw">_</span>)| <span class="kw-2">*</span>i);
+<a href=#760 id=760 data-nosnippet>760</a>		code.extend(cycle.into_iter().map(|(<span class="kw">_</span>, instruction)| instruction));
+<a href=#761 id=761 data-nosnippet>761</a>		<span class="kw">let </span>jump_table: Vec&lt;u32&gt; = core::iter::once(HEAD)
+<a href=#762 id=762 data-nosnippet>762</a>			.chain((<span class="number">0</span>..blocks).map(|i| CYCLE + i))
+<a href=#763 id=763 data-nosnippet>763</a>			.chain(core::iter::once(WARM_UP))
+<a href=#764 id=764 data-nosnippet>764</a>			.collect();
+<a href=#765 id=765 data-nosnippet>765</a>
+<a href=#766 id=766 data-nosnippet>766</a>		<span class="kw">let </span><span class="kw-2">mut </span>builder =
+<a href=#767 id=767 data-nosnippet>767</a>			ProgramBlobBuilder::new(polkavm_common::program::InstructionSetKind::ReviveV1);
+<a href=#768 id=768 data-nosnippet>768</a>		builder.set_code(<span class="kw-2">&amp;</span>code, <span class="kw-2">&amp;</span>jump_table);
+<a href=#769 id=769 data-nosnippet>769</a>		builder.add_export_by_basic_block(DEPLOY, <span class="string">b"deploy"</span>);
+<a href=#770 id=770 data-nosnippet>770</a>		builder.add_export_by_basic_block(ENTRY, <span class="string">b"call"</span>);
+<a href=#771 id=771 data-nosnippet>771</a>		<span class="self">Self</span>::new(builder.into_vec().expect(<span class="string">"the program built here is valid; qed"</span>))
+<a href=#772 id=772 data-nosnippet>772</a>	}
+<a href=#773 id=773 data-nosnippet>773</a>
+<a href=#774 id=774 data-nosnippet>774</a>	<span class="doccomment">/// The largest code section [`Self::with_code_bytes`] builds.
+<a href=#775 id=775 data-nosnippet>775</a>	///
+<a href=#776 id=776 data-nosnippet>776</a>	/// The interpreter keeps a map with one entry per byte of the code section. It counts
+<a href=#777 id=777 data-nosnippet>777</a>	/// towards [`limits::code::PURGABLE_MEMORY_LIMIT`] next to the interpreter cache, which a
+<a href=#778 id=778 data-nosnippet>778</a>	/// contract of this size fills. That allows at most 512 KiB of code. One page is left as a
+<a href=#779 id=779 data-nosnippet>779</a>	/// margin for the code that [`Self::with_code_bytes`] adds.
+<a href=#780 id=780 data-nosnippet>780</a>	</span><span class="kw">pub const </span>MAX_CODE_BYTES: u32 = (limits::code::PURGABLE_MEMORY_LIMIT -
+<a href=#781 id=781 data-nosnippet>781</a>		limits::code::INTERPRETER_CACHE_BYTES) /
+<a href=#782 id=782 data-nosnippet>782</a>		polkavm_common::program::INTERPRETER_FLATMAP_ENTRY_SIZE -
+<a href=#783 id=783 data-nosnippet>783</a>		limits::PAGE_SIZE;
+<a href=#784 id=784 data-nosnippet>784</a>
+<a href=#785 id=785 data-nosnippet>785</a>	<span class="doccomment">/// A contract with a code section of about `code_bytes` bytes whose `call` export returns
+<a href=#786 id=786 data-nosnippet>786</a>	/// at once.
+<a href=#787 id=787 data-nosnippet>787</a>	///
+<a href=#788 id=788 data-nosnippet>788</a>	/// The `call` export is a basic block of `ecalli SENTINEL` and `fallthrough`, which stops
+<a href=#789 id=789 data-nosnippet>789</a>	/// the call. Blocks of `a0 = a1 + a2`, 3 bytes each, fill the rest of the code section and
+<a href=#790 id=790 data-nosnippet>790</a>	/// never run. Only the size of the code section depends on `code_bytes`.
+<a href=#791 id=791 data-nosnippet>791</a>	</span><span class="kw">pub fn </span>with_code_bytes(code_bytes: u32) -&gt; <span class="self">Self </span>{
+<a href=#792 id=792 data-nosnippet>792</a>		<span class="kw">let </span><span class="kw-2">mut </span>text = <span class="macro">alloc::format!</span>(
+<a href=#793 id=793 data-nosnippet>793</a>			<span class="string">"pub @deploy:\nret\npub @call:\necalli {}\nfallthrough\n"</span>,
+<a href=#794 id=794 data-nosnippet>794</a>			<span class="kw">crate</span>::SENTINEL
+<a href=#795 id=795 data-nosnippet>795</a>		);
+<a href=#796 id=796 data-nosnippet>796</a>		<span class="kw">for </span>i <span class="kw">in </span><span class="number">0</span>..code_bytes / <span class="number">3 </span>{
+<a href=#797 id=797 data-nosnippet>797</a>			<span class="kw">if </span>i % limits::code::BASIC_BLOCK_SIZE == limits::code::BASIC_BLOCK_SIZE - <span class="number">1 </span>{
+<a href=#798 id=798 data-nosnippet>798</a>				text.push_str(<span class="string">"fallthrough\n"</span>);
+<a href=#799 id=799 data-nosnippet>799</a>			} <span class="kw">else </span>{
+<a href=#800 id=800 data-nosnippet>800</a>				text.push_str(<span class="string">"a0 = a1 + a2\n"</span>);
+<a href=#801 id=801 data-nosnippet>801</a>			}
+<a href=#802 id=802 data-nosnippet>802</a>		}
+<a href=#803 id=803 data-nosnippet>803</a>		text.push_str(<span class="string">"ret\n"</span>);
+<a href=#804 id=804 data-nosnippet>804</a>		<span class="self">Self</span>::from_assembly(<span class="kw-2">&amp;</span>text)
+<a href=#805 id=805 data-nosnippet>805</a>	}
+<a href=#806 id=806 data-nosnippet>806</a>
+<a href=#807 id=807 data-nosnippet>807</a>	<span class="doccomment">/// Assembles `text` into a contract for the instruction set contracts use.
+<a href=#808 id=808 data-nosnippet>808</a>	</span><span class="kw">fn </span>from_assembly(text: <span class="kw-2">&amp;</span>str) -&gt; <span class="self">Self </span>{
+<a href=#809 id=809 data-nosnippet>809</a>		<span class="kw">let </span>code = polkavm_common::assembler::assemble(
+<a href=#810 id=810 data-nosnippet>810</a>			<span class="prelude-val">Some</span>(polkavm_common::program::InstructionSetKind::ReviveV1),
+<a href=#811 id=811 data-nosnippet>811</a>			text,
+<a href=#812 id=812 data-nosnippet>812</a>		)
+<a href=#813 id=813 data-nosnippet>813</a>		.expect(<span class="string">"callers pass assembly text built in this module, which is valid; qed"</span>);
+<a href=#814 id=814 data-nosnippet>814</a>		<span class="self">Self</span>::new(code)
+<a href=#815 id=815 data-nosnippet>815</a>	}
+<a href=#816 id=816 data-nosnippet>816</a>
+<a href=#817 id=817 data-nosnippet>817</a>	<span class="doccomment">/// A contract code that calls the "noop" host function in a loop depending in the input.
+<a href=#818 id=818 data-nosnippet>818</a>	</span><span class="kw">pub fn </span>noop() -&gt; <span class="self">Self </span>{
+<a href=#819 id=819 data-nosnippet>819</a>		<span class="self">Self</span>::new(bench_fixtures::noop().to_vec())
+<a href=#820 id=820 data-nosnippet>820</a>	}
+<a href=#821 id=821 data-nosnippet>821</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 
