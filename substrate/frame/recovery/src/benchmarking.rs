@@ -115,14 +115,12 @@ mod benchmarks {
 		// per byte for encoding a call.
 		let call: <T as Config>::RuntimeCall =
 			frame_system::Call::<T>::kill_storage { keys: vec![vec![]; z as usize] }.into();
-		let hashed;
+		assert!(call.encoded_size() as u32 >= z);
 
 		#[block]
 		{
-			hashed = Pallet::<T>::hash_call(&call);
+			core::hint::black_box(Pallet::<T>::hash_call(&call));
 		}
-
-		assert!(hashed.0 >= z);
 	}
 
 	#[benchmark]

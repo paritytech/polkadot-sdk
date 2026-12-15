@@ -590,7 +590,7 @@ pub mod pallet {
 				c.is_sub_type().is_none()
 			});
 
-			let call_hash = Self::hash_call(&call).1;
+			let call_hash = Self::hash_call(&call);
 			let call_result = call.dispatch(origin).map(|_| ()).map_err(|r| r.error);
 
 			Self::deposit_event(Event::<T>::RecoveredAccountControlled {
@@ -970,9 +970,9 @@ pub mod pallet {
 }
 
 impl<T: Config> Pallet<T> {
-	/// The encoded length of `call` and its hash.
-	pub(crate) fn hash_call(call: &<T as Config>::RuntimeCall) -> (u32, HashOf<T>) {
-		call.using_encoded(|encoded| (encoded.len() as u32, T::Hashing::hash(encoded)))
+	/// The hash of `call`.
+	pub(crate) fn hash_call(call: &<T as Config>::RuntimeCall) -> HashOf<T> {
+		call.using_encoded(T::Hashing::hash)
 	}
 
 	pub fn friend_group_footprint(friend_groups: &FriendGroupsOf<T>) -> Footprint {
