@@ -39,7 +39,6 @@
 extern crate alloc;
 
 use codec::{Decode, DecodeWithMemTracking, Encode};
-use core::borrow::Borrow;
 use frame_support::{
 	dispatch::{CheckIfFeeless, DispatchResult},
 	pallet_prelude::TransactionSource,
@@ -125,8 +124,7 @@ impl<Call, T: Config + Send + Sync, S: TransactionExtension<Call>> TransactionEx
 	for SkipCheckIfFeeless<T, S>
 where
 	Call: sp_runtime::traits::Dispatchable<RuntimeOrigin = frame_system::pallet_prelude::OriginFor<T>>
-		+ Borrow<T::RuntimeCall>,
-	T::RuntimeCall: CheckIfFeeless<Origin = frame_system::pallet_prelude::OriginFor<T>>,
+		+ CheckIfFeeless<Origin = frame_system::pallet_prelude::OriginFor<T>>,
 {
 	// From the outside this extension should be "invisible", because it just extends the wrapped
 	// extension with an extra check in `pre_dispatch` and `post_dispatch`. Thus, we should forward
@@ -159,7 +157,7 @@ where
 		inherited_implication: &impl Implication,
 		source: TransactionSource,
 	) -> ValidateResult<Self::Val, Call> {
-		if Borrow::<T::RuntimeCall>::borrow(call).is_feeless(&origin) {
+		if call.is_feeless(&origin) {
 			Ok((Default::default(), Skip(origin.caller().clone()), origin))
 		} else {
 			let (x, y, z) = self.0.validate(

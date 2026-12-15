@@ -37,11 +37,13 @@
 //! [`CachedCallValidator<Runtime>`](CachedCallValidator) to `frame_executive::Executive` as its
 //! unsigned validator. Each of its transaction extensions has to be implemented for the extrinsic
 //! call. The extensions of FRAME are implemented for any call that dispatches with the runtime's
-//! origin, and those that look into the call borrow the runtime call from it, which
-//! [`CachedCall`] allows through [`Borrow`].
+//! origin. A [`CachedCall`] implements [`IsSubType`] and [`CheckIfFeeless`] as its call does, so an
+//! extension that only matches on the call of a pallet needs nothing else. An extension that hands
+//! the runtime call to something else borrows it from the extrinsic call through [`Borrow`], which
+//! both the runtime call and [`CachedCall`] implement.
 
-use super::{DispatchInfo, DispatchResultWithPostInfo, GetDispatchInfo};
-use crate::traits::UnfilteredDispatchable;
+use super::{CheckIfFeeless, DispatchInfo, DispatchResultWithPostInfo, GetDispatchInfo};
+use crate::traits::{IsSubType, UnfilteredDispatchable};
 use alloc::{boxed::Box, rc::Rc, sync::Arc, vec::Vec};
 use codec::{
 	Decode, DecodeWithMemTracking, Encode, EncodeLike, Error, Input, MaxEncodedLen, Output,
@@ -110,6 +112,20 @@ impl<Call> AsRef<Call> for CachedCall<Call> {
 impl<Call> Borrow<Call> for CachedCall<Call> {
 	fn borrow(&self) -> &Call {
 		&self.call
+	}
+}
+
+impl<Call: IsSubType<T>, T> IsSubType<T> for CachedCall<Call> {
+	fn is_sub_type(&self) -> Option<&T> {
+		self.call.is_sub_type()
+	}
+}
+
+impl<Call: CheckIfFeeless> CheckIfFeeless for CachedCall<Call> {
+	type Origin = Call::Origin;
+
+	fn is_feeless(&self, origin: &Self::Origin) -> bool {
+		self.call.is_feeless(origin)
 	}
 }
 
@@ -459,6 +475,23 @@ mod tests {
 		}
 	}
 
+	impl IsSubType<Leaf> for Nested {
+		fn is_sub_type(&self) -> Option<&Leaf> {
+			match self {
+				Self::Leaf(leaf) => Some(leaf),
+				_ => None,
+			}
+		}
+	}
+
+	impl CheckIfFeeless for Nested {
+		type Origin = u64;
+
+		fn is_feeless(&self, origin: &u64) -> bool {
+			matches!(self, Self::Leaf(Leaf(weight)) if weight == origin)
+		}
+	}
+
 	#[derive(Clone, PartialEq, Eq, Debug, TypeInfo)]
 	struct OpaqueCall(CachedCall<Nested>);
 
@@ -675,6 +708,18 @@ mod tests {
 		assert_eq!(cloned.info.get(), Some(&info));
 		assert!(Arc::ptr_eq(buffer(&cloned), buffer(&decoded)));
 		assert_eq!(alloc::format!("{decoded:?}"), alloc::format!("{:?}", nested(2)));
+	}
+
+	#[test]
+	fn is_sub_type_and_is_feeless_are_the_ones_of_the_call() {
+		let leaf = CachedCall::new(Nested::Leaf(Leaf(7)));
+		assert_eq!(IsSubType::<Leaf>::is_sub_type(&leaf), Some(&Leaf(7)));
+		assert!(leaf.is_feeless(&7));
+		assert!(!leaf.is_feeless(&8));
+
+		let wrapper = CachedCall::new(nested(1));
+		assert_eq!(IsSubType::<Leaf>::is_sub_type(&wrapper), None);
+		assert!(!wrapper.is_feeless(&7));
 	}
 
 	#[test]
