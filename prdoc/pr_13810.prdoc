@@ -1,0 +1,28 @@
+title: 'Asset Hub Rococo and staking-async parachain: derive XcmWeightInfo from the generated benchmark weights'
+doc:
+- audience: Runtime Dev
+  description: |-
+    Asset Hub Rococo and the staking-async parachain runtime now build their XCM weigher from
+    `AutoXcmWeight`, the weight-info framework in `pallet-xcm-benchmarks`, instead of a hand-written
+    `XcmWeightInfo` implementation.
+
+    In both runtimes, The weight info is now `AutoXcmWeight<Call, <Runtime>XcmWeightConfig>` 
+    (`AssetHubRococoXcmWeight` and  `AssetHubNextWestendXcmWeight`). 
+    Each config uses `CountBasedAssetsAndFilterWeigher` with `UniformAssetsWeigher` and a 
+    count weigher capped at 100 assets and `MaxAssetsIntoHolding`. 
+    Asset Hub Rococo sets the minimum counted asset amount to 1, as before, and the staking-async
+    parachain keeps the default of 0. Each config overrides only `initiate_transfer`.
+    `exchange_asset` keeps its previous value of `Weight::MAX` through the default.
+
+    In each runtime the benchmark weight files `weights/xcm/pallet_xcm_benchmarks_generic.rs` and
+    `weights/xcm/pallet_xcm_benchmarks_fungible.rs` are merged into
+    `weights/pallet_xcm_benchmarks.rs`, and the hand-written `weights/xcm/mod.rs` is removed. All
+    benchmarked weight values are unchanged, so XCM weighing results are unchanged.
+
+    `pallet-xcm-benchmarks` is now a regular dependency of both runtimes rather than an optional one
+    enabled by `runtime-benchmarks`, because `xcm_config` uses it outside of benchmarking.
+crates:
+- name: asset-hub-rococo-runtime
+  bump: patch
+- name: pallet-staking-async-parachain-runtime
+  bump: patch
