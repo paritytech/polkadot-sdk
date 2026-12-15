@@ -33,7 +33,7 @@ use sp_runtime::{
 };
 use sp_weights::Weight;
 
-mod cached_call;
+pub mod cached_call;
 pub use cached_call::{CachedCall, CachedCallValidator};
 
 /// The return type of a `Dispatchable` in frame. When returned explicitly from

@@ -2,9 +2,9 @@ title: Add `CachedCall`, a call that caches its dispatch info and the bytes it w
 doc:
 - audience: Runtime Dev
   description: |-
-    Adds `frame_support::dispatch::CachedCall<Call>`, also in the `polkadot-sdk-frame` prelude. It wraps a call and stores its dispatch info the first time `get_dispatch_info` is asked, so a call nested in other calls is weighed once, however many of its parents ask.
+    Adds `frame_support::dispatch::CachedCall<Call>`, also in the `polkadot-sdk-frame` prelude. It wraps a call and stores its dispatch info the first time `get_dispatch_info` is asked, so a nested call is weighed once, however many of the calls around it ask.
 
-    A decoded `CachedCall` also keeps the bytes its call was decoded from, and encodes as exactly these bytes. The outermost `CachedCall` copies its bytes into one buffer while it is decoded, and every `CachedCall` decoded inside it keeps a reference to that buffer and the range of its own bytes, not a copy. Lengths and hashes of nested calls, like those of `multisig::as_multi`, `whitelist::dispatch_whitelisted_call_with_preimage` and `proxy::proxy_announced`, then cost no encoding at each level, and a call is kept in memory once however deep its calls are nested. A `CachedCall` built with `CachedCall::new` encodes its call.
+    A decoded `CachedCall` also keeps the bytes its call was decoded from, and encodes as exactly these bytes. The outermost `CachedCall`, one not decoded inside another, copies its bytes into one buffer while it is decoded, and every `CachedCall` decoded inside it keeps a reference to that buffer and the range of its own bytes, not a copy. The module documentation of `frame_support::dispatch::cached_call` walks through an example. Lengths and hashes of nested calls, like those of `multisig::as_multi`, `whitelist::dispatch_whitelisted_call_with_preimage` and `proxy::proxy_announced`, then cost no encoding at each level, and a call is kept in memory once however deep its calls are nested. A `CachedCall` built with `CachedCall::new` encodes its call.
 
     For a call whose decoding accepts more than one encoding of the same value, such as a `BTreeSet` argument given with unsorted elements, the bytes that are kept, hashed and re-encoded are the ones it was decoded from, not those `Encode::encode` produces for the decoded value.
 
@@ -23,7 +23,7 @@ doc:
 
     Code generic over a runtime, where neither impl applies, uses `CachedCall::new(call)`. Code that matches on one of these calls gets a `CachedCall<RuntimeCall>`. It derefs to the call, and `into_inner` takes the call out.
 
-    A runtime can also wrap the call of its extrinsics, which caches the dispatch info of the top-level call and lets the calls inside it share its buffer. Doing so is optional; a runtime that does not is unaffected. To opt in:
+    A runtime can also wrap the call of its extrinsics, which caches the dispatch info of the top-level call (the call of the extrinsic) and lets its nested calls share its buffer. Doing so is optional; a runtime that does not is unaffected. To opt in:
 
     ```rust
     // Before

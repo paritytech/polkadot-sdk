@@ -17,30 +17,132 @@
 
 //! A call that caches its dispatch info and the bytes it was decoded from.
 //!
-//! Calls that hold other calls, like `utility::batch` or `multisig::as_multi`, weigh, hash and
-//! measure the calls inside them. Without a cache, every level of nesting weighs and encodes
-//! everything below it again.
+//! # Example
 //!
-//! [`CachedCall`] computes the dispatch info of its call once. When decoded, it keeps the bytes
-//! its call was decoded from, and encoding it writes exactly these bytes. The outermost
-//! [`CachedCall`] copies its bytes into a buffer while decoding; every [`CachedCall`] decoded
-//! inside it only stores the range of its own bytes in that buffer. A call is kept in memory once,
-//! however deep it is nested.
+//! The sections below explain this module with the following call of an extrinsic:
 //!
-//! A [`CachedCall`] built with [`CachedCall::new`] has no bytes and encodes its call.
+//! ```text
+//! batch([remark, as_derivative(remark)])
+//! ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ top-level call
+//!        ------  ---------------------
+//!        |       |             ------ nested, but not direct: held by `as_derivative`
+//!        |       direct nested call
+//!        direct nested call
+//! ```
+//!
+//! `utility::batch` takes its calls as `Vec<CachedCall<RuntimeCall>>` and
+//! `utility::as_derivative` takes its call as `Box<CachedCall<RuntimeCall>>`, so each nested call
+//! is held in a [`CachedCall`].
+//!
+//! # Terminology
+//!
+//! - The *top-level call* is the `RuntimeCall` that isn't inside another one, i.e. the call of the
+//!   extrinsic: the batch. It is a [`CachedCall`] only in a runtime that opts in, see
+//!   [Extrinsics](#extrinsics).
+//! - The *nested calls* of a call are all the calls inside it, at any depth: the batch has three.
+//! - The *direct nested calls* of a call are the nested calls it holds itself, not through another
+//!   call: the batch has two, `as_derivative` has one.
+//! - An *outermost* [`CachedCall`] is one that is not decoded inside another [`CachedCall`]. It
+//!   owns a *buffer* with the bytes it was decoded from. Every [`CachedCall`] decoded inside it
+//!   only keeps the *range* of its own bytes in that buffer: their start (inclusive) and end
+//!   (exclusive) index.
+//!
+//! With `System` at pallet index 0, `Utility` at 1 and empty remarks, the batch is encoded in 13
+//! bytes:
+//!
+//! ```text
+//! index:  0  1  2  3  4  5  6  7  8  9 10 11 12
+//! bytes: 01 00 08 00 00 00 01 01 00 00 00 00 00
+//!        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ batch: 0..13
+//!                 ^^^^^^^^ first remark: 3..6
+//!                          ^^^^^^^^^^^^^^^^^^^^ as_derivative: 6..13
+//!                                      ^^^^^^^^ second remark: 10..13
+//! ```
+//!
+//! `01 00` is `Utility::batch`, followed by `08`, its number of calls as a compact. Each
+//! `00 00 00` is `System::remark` with an empty remark. `01 01` is `Utility::as_derivative`,
+//! followed by `00 00`, its `u16` index.
+//!
+//! # Why
+//!
+//! The weight of the batch is the sum of the weights of its direct nested calls, so weighing the
+//! batch weighs `as_derivative`, which weighs the second remark. Dispatching the batch weighs its
+//! calls again, and so does `as_derivative`. Some calls also need the encoding of their direct
+//! nested calls: `multisig::as_multi` hashes it, and others weigh it by its length. Encoding
+//! `as_derivative` encodes the second remark too. Without a cache, every level of nesting weighs
+//! and encodes everything below it again, so the cost grows with the depth of the nesting times
+//! the size of the calls.
+//!
+//! # Dispatch info
+//!
+//! A [`CachedCall`] computes the dispatch info of its call the first time it is asked for it, and
+//! returns the stored one afterwards. In the example, each remark and `as_derivative` are weighed
+//! once, however often the batch and `as_derivative` ask for their weight.
+//!
+//! # Bytes
+//!
+//! A decoded [`CachedCall`] keeps the bytes its call was decoded from, and encoding it writes
+//! exactly these bytes. The outermost [`CachedCall`] copies the bytes it reads into its buffer
+//! while its call is decoded, and every [`CachedCall`] decoded inside it notes where its call
+//! starts and ends in that buffer. A call is kept in memory once, however deep it is nested.
+//!
+//! In a runtime that doesn't opt in, the batch is a plain `RuntimeCall`, so both of its direct
+//! nested calls are outermost:
+//!
+//! - The first remark owns `00 00 00`, at `0..3`.
+//! - `as_derivative` owns `01 01 00 00 00 00 00`, at `0..7`. The second remark keeps `4..7` of that
+//!   buffer.
+//!
+//! In a runtime that opts in, the batch is the outermost [`CachedCall`] and owns all 13 bytes. The
+//! first remark keeps `3..6`, `as_derivative` keeps `6..13` and the second remark keeps `10..13`.
+//!
+//! The bytes are the ones the call was decoded from, not those `Call::encode` would write. They
+//! differ for a call whose decoding accepts more than one encoding of the same value, e.g. a
+//! `BTreeSet` given unsorted. A [`CachedCall`] built with [`CachedCall::new`] has no bytes and
+//! encodes its call.
+//!
+//! # Decoding through another input
+//!
+//! A [`CachedCall`] takes a range of the outer buffer only if it is decoded from the same input as
+//! the outermost [`CachedCall`], which it tells by the address and the type of the input. `Box`,
+//! `Vec`, `Option` and derived `Decode` implementations pass the input on, so in the example the
+//! second remark is decoded from the input of `as_derivative`.
+//!
+//! A `Decode` implementation may also decode a nested call from an input of its own, e.g. from a
+//! `Vec` it read first, like `WrapperOpaque`, or through a wrapper around the input. The
+//! [`CachedCall`] decoded from it is then outermost and owns a buffer with the bytes it read from
+//! that input. Its bytes are correct, and they are also in the buffer of the outer call.
 //!
 //! # Extrinsics
 //!
-//! A runtime can wrap the call of its extrinsics too, so that the dispatch info of the call at
-//! the top is computed once and the calls inside it share its buffer. Its extrinsic type is then
+//! A runtime can opt in to make the top-level call a [`CachedCall`] too, so that its dispatch info
+//! is computed once and its nested calls share its buffer. Its extrinsic type is then
 //! `UncheckedExtrinsic<Address, CachedCall<RuntimeCall>, Signature, TxExtension>`, and it gives
 //! [`CachedCallValidator<Runtime>`](CachedCallValidator) to `frame_executive::Executive` as its
-//! unsigned validator. Each of its transaction extensions has to be implemented for the extrinsic
-//! call. The extensions of FRAME are implemented for any call that dispatches with the runtime's
-//! origin. A [`CachedCall`] implements [`IsSubType`] and [`CheckIfFeeless`] as its call does, so an
-//! extension that only matches on the call of a pallet needs nothing else. An extension that hands
-//! the runtime call to something else borrows it from the extrinsic call through [`Borrow`], which
-//! both the runtime call and [`CachedCall`] implement.
+//! unsigned validator.
+//!
+//! Each transaction extension of the runtime has to be implemented for the top-level call. The
+//! extensions of FRAME are implemented for any call that dispatches with the runtime's origin. A
+//! [`CachedCall`] implements [`IsSubType`] and [`CheckIfFeeless`] as its call does, so an
+//! extension that only matches on the call of a pallet needs nothing else. An extension that
+//! passes the `RuntimeCall` on to something else borrows it from the top-level call through
+//! [`Borrow`], which both `RuntimeCall` and [`CachedCall`] implement.
+//!
+//! # Building calls
+//!
+//! `#[pallet::call]` and `construct_runtime!` implement `From` for `CachedCall<RuntimeCall>` from
+//! a pallet call and from a `RuntimeCall`, so with a concrete runtime the example is built
+//! with `.into()`:
+//!
+//! ```ignore
+//! let remark = || RuntimeCall::from(SystemCall::remark { remark: vec![] });
+//! let as_derivative = UtilityCall::as_derivative { index: 0, call: Box::new(remark().into()) };
+//! let as_derivative = RuntimeCall::from(as_derivative);
+//! let call = UtilityCall::batch { calls: vec![remark().into(), as_derivative.into()] };
+//! ```
+//!
+//! Code that is generic over the runtime uses [`CachedCall::new`]. A [`CachedCall`] derefs to its
+//! call, and [`CachedCall::into_inner`] takes the call out.
 
 use super::{CheckIfFeeless, DispatchInfo, DispatchResultWithPostInfo, GetDispatchInfo};
 use crate::traits::{IsSubType, UnfilteredDispatchable};
@@ -60,16 +162,13 @@ use sp_weights::Weight;
 
 /// A call that is weighed at most once and is encoded as the bytes it was decoded from.
 ///
-/// A dispatchable that takes a call as an argument should take it as `CachedCall`, for example
-/// `Box<CachedCall<<T as Config>::RuntimeCall>>`. The weight of the dispatchable can then use the
-/// weight and the encoding of the inner call, and the dispatchable can ask for them again when
-/// dispatching it, without the cost growing with how deep calls are nested.
+/// A dispatchable takes its direct nested calls as `CachedCall`s, e.g.
+/// `Box<CachedCall<<T as Config>::RuntimeCall>>`. It can then ask for their weight and encoding as
+/// often as it needs, without the cost growing with the depth of the nesting. See the
+/// [module documentation](self) for an example.
 ///
-/// `CachedCall<Call>` decodes and is described in the metadata exactly as `Call`. A decoded
-/// `CachedCall` encodes as the bytes it was decoded from. For a call whose decoding accepts more
-/// than one encoding of the same value, e.g. a `BTreeSet` given unsorted, these differ from what
-/// `Call::encode` returns. The call is immutable while wrapped. The dispatch info reflects the
-/// state at the time it was first asked for.
+/// `CachedCall<Call>` decodes and is described in the metadata exactly as `Call`. The call is
+/// immutable while wrapped, and its dispatch info is the one computed when it was first asked for.
 pub struct CachedCall<Call> {
 	call: Call,
 	/// The dispatch info of the call, once it has been asked for.
@@ -79,7 +178,8 @@ pub struct CachedCall<Call> {
 }
 
 impl<Call> CachedCall<Call> {
-	/// Wrap `call`. It is weighed when first asked for, and encoded whenever it is encoded.
+	/// Wrap `call`. It is weighed when first asked for. It has no bytes, so it is encoded whenever
+	/// it is encoded.
 	pub fn new(call: Call) -> Self {
 		Self { call, info: OnceBox::new(), encoding: None }
 	}
@@ -228,6 +328,9 @@ impl<Call: Encode> EncodeLike<Call> for CachedCall<Call> {}
 
 impl<Call: Decode> Decode for CachedCall<Call> {
 	fn decode<I: Input>(input: &mut I) -> Result<Self, Error> {
+		// Take a range of the outer buffer only when decoding from the input of the outermost
+		// `CachedCall`; any other input may give bytes that are not in that buffer. See "Decoding
+		// through another input" in the module documentation.
 		let address = (input as *const I).cast::<()>();
 		let shared = recording::with(|recording| {
 			(recording.input == address && recording.input_type == type_name::<I>())
@@ -235,7 +338,7 @@ impl<Call: Decode> Decode for CachedCall<Call> {
 		})
 		.flatten();
 
-		// Decoded from the input of an outer call: its bytes are part of the outer call's.
+		// The bytes of this call are part of the outer buffer.
 		if let Some((position, buffer)) = shared {
 			let start = position.get();
 			let call = Call::decode(input)?;
@@ -290,11 +393,11 @@ impl<Call: TypeInfo + 'static> TypeInfo for CachedCall<Call> {
 	}
 }
 
-/// Validates unsigned extrinsics whose call is a [`CachedCall`], by passing the call it wraps to
-/// `V`.
+/// Validates unsigned extrinsics whose top-level call is a [`CachedCall`], by passing the call it
+/// wraps to `V`.
 ///
-/// A runtime whose extrinsics hold a `CachedCall<RuntimeCall>` gives
-/// `CachedCallValidator<Runtime>` to `frame_executive::Executive` as its unsigned validator.
+/// A runtime that opts in gives `CachedCallValidator<Runtime>` to `frame_executive::Executive` as
+/// its unsigned validator, see [Extrinsics](self#extrinsics).
 pub struct CachedCallValidator<V>(PhantomData<V>);
 
 #[allow(deprecated)]
@@ -312,10 +415,10 @@ impl<V: sp_runtime::traits::ValidateUnsigned> sp_runtime::traits::ValidateUnsign
 	}
 }
 
-/// The range of a call's bytes in a buffer shared with the calls around it.
+/// The range of a call's bytes in the buffer of the outermost [`CachedCall`] it was decoded in.
 #[derive(Clone)]
 struct Encoding {
-	/// Set once the outermost call has been decoded from it.
+	/// Set once the call of the outermost [`CachedCall`] has been decoded.
 	buffer: Arc<OnceBox<Vec<u8>>>,
 	start: usize,
 	end: usize,
@@ -331,7 +434,8 @@ impl Encoding {
 	}
 }
 
-/// The input a [`CachedCall`] is being decoded from, while it copies the bytes it reads.
+/// The input the outermost [`CachedCall`] is being decoded from, while it copies the bytes it
+/// reads into its buffer.
 struct Recording {
 	/// The address of the [`RecordingInput`], to tell it from other inputs.
 	input: *const (),
@@ -339,12 +443,14 @@ struct Recording {
 	input_type: &'static str,
 	/// The number of bytes read from the [`RecordingInput`] so far.
 	position: Rc<Cell<usize>>,
+	/// The buffer of the outermost [`CachedCall`].
 	buffer: Arc<OnceBox<Vec<u8>>>,
 }
 
 environmental::environmental!(recording: Recording);
 
-/// Reads from `inner` and keeps a copy of every byte read.
+/// The input of the outermost [`CachedCall`]: reads from `inner` and keeps a copy of every byte
+/// read.
 ///
 /// The input is a trait object, so that a call decoded from a `RecordingInput` does not
 /// instantiate the decoding for a `RecordingInput` of a `RecordingInput`, and so on.
