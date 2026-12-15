@@ -1159,7 +1159,6 @@ pub struct Peer {
 	sync_watermark: u64,
 	/// Consecutive failed sends, see [`STALLED_PEER_FAILED_SENDS`].
 	failed_sends: u32,
-	/// Sends of this node's affinity filter to the peer.
 	local_filter_send: LocalFilterSend,
 }
 
@@ -1167,7 +1166,8 @@ pub struct Peer {
 /// filters reach the peer in order.
 #[derive(Debug, Default)]
 struct LocalFilterSend {
-	/// The last encoded filter of the send in flight.
+	/// The last encoded filter of the send in flight. A result that carries another allocation
+	/// comes from an earlier connection.
 	in_flight: Option<Arc<Vec<u8>>>,
 	/// A request for a full replay came while a send was in flight.
 	replay_owed: bool,
@@ -1642,14 +1642,7 @@ where
 						let topics = self.statement_store.subscription_topics();
 						self.dht.set_rpc_subscription_topics(&topics);
 						if self.dht.major_sync_settled() {
-							// A broadcast that opens with the filter that the peers hold requests a
-							// full replay.
-							let held = self.dht.advertised_filter();
-							let filters = self.dht.take_filters_to_broadcast();
-							if !filters.is_empty() {
-								let replay = filters.first() == Some(&held);
-								self.broadcast_local_filters(filters, replay);
-							}
+							self.broadcast_local_filters();
 						}
 
 						self.dht.on_pending_affinities();
@@ -1731,10 +1724,17 @@ where
 		});
 	}
 
-	/// Advertise the affinity filters, in sending order, to every connected peer that reads one. A
-	/// peer without the DHT path is skipped: it sends every statement, and a filter would narrow
-	/// that.
-	fn broadcast_local_filters(&mut self, filters: Vec<AffinityFilter>, replay: bool) {
+	/// Advertise the affinity filters due for a broadcast to every connected peer that reads one.
+	/// A peer without the DHT path is skipped: it sends every statement, and a filter would
+	/// narrow what it sends.
+	fn broadcast_local_filters(&mut self) {
+		let held = self.dht.advertised_filter();
+		let filters = self.dht.take_filters_to_broadcast();
+		if filters.is_empty() {
+			return;
+		}
+		// A broadcast that opens with the filter that the peers hold requests a full replay.
+		let replay = filters.first() == Some(&held);
 		let encoded: Vec<_> = filters
 			.into_iter()
 			.map(|filter| Arc::new(StatementMessage::ExplicitTopicAffinity(filter).encode()))
@@ -1782,7 +1782,6 @@ where
 				target: LOG_TARGET,
 				"Failed to get message sink for peer {peer}, its local affinity filter is dropped",
 			);
-			self.record_send_failure(send_failure::NO_SINK);
 			return;
 		};
 		send.in_flight = Some(last.clone());
@@ -1807,7 +1806,6 @@ where
 		let LocalFilterSendResult { peer, filter, bytes_sent, result } = send_result;
 		let Some(peer_data) = self.peers.get_mut(&peer) else { return };
 		let send = &mut peer_data.local_filter_send;
-		// Another filter in the slot means that the result comes from an earlier connection.
 		if !send.in_flight.as_ref().is_some_and(|in_flight| Arc::ptr_eq(in_flight, &filter)) {
 			return;
 		}
@@ -7287,14 +7285,45 @@ mod tests {
 		assert!(!filter.contains(&[0xBB; 32]));
 	}
 
-	/// Subscribe this node to `topic` alone and return the encoded filter that it advertises next.
+	async fn connect_v3_peer(handler: &mut StatementHandler<TestNetwork, TestSync>, peer: PeerId) {
+		handler
+			.handle_notification_event(NotificationEvent::NotificationStreamOpened {
+				peer,
+				direction: sc_network::service::traits::Direction::Inbound,
+				handshake: vec![],
+				negotiated_fallback: None,
+			})
+			.await;
+		handler.peers.get_mut(&peer).unwrap().protocol_version = PeerProtocolVersion::V3;
+	}
+
+	/// Subscribe this node to `topic` alone, broadcast the filter and return its encoding.
 	fn advertise_topic(
 		handler: &mut StatementHandler<TestNetwork, TestSync>,
 		topic: u8,
-	) -> Arc<Vec<u8>> {
+	) -> Vec<u8> {
 		handler.dht.set_rpc_subscription_topics(&HashSet::from([[topic; 32].into()]));
-		let filter = handler.dht.take_filters_to_broadcast().pop().expect("the topics changed");
-		Arc::new(StatementMessage::ExplicitTopicAffinity(filter).encode())
+		handler.broadcast_local_filters();
+		StatementMessage::ExplicitTopicAffinity(handler.dht.advertised_filter()).encode()
+	}
+
+	/// End the blocked filter send to `peer` with `result`, then let the sends that follow through.
+	async fn end_blocked_filter_send(
+		handler: &mut StatementHandler<TestNetwork, TestSync>,
+		notification_service: &TestNotificationService,
+		peer: PeerId,
+		result: SendOutcome,
+	) {
+		notification_service.block_sends.store(false, Ordering::Relaxed);
+		handler.local_filter_sends = FuturesUnordered::new();
+		let filter = handler.peers.get(&peer).unwrap().local_filter_send.in_flight.clone().unwrap();
+		handler.on_local_filter_send_result(LocalFilterSendResult {
+			peer,
+			filter,
+			bytes_sent: 0,
+			result,
+		});
+		handler.flush_local_filter_sends().await;
 	}
 
 	#[tokio::test]
@@ -7318,12 +7347,9 @@ mod tests {
 		handler.peers.get_mut(&light).unwrap().is_light = true;
 		notification_service.clear_sent_notifications();
 
-		handler.dht.set_rpc_subscription_topics(&HashSet::from([[0xAA; 32].into()]));
-		let filters = handler.dht.take_filters_to_broadcast();
-		handler.broadcast_local_filters(filters.clone(), false);
+		let encoded = advertise_topic(&mut handler, 0xAA);
 		handler.flush_local_filter_sends().await;
 
-		let encoded = StatementMessage::ExplicitTopicAffinity(filters[0].clone()).encode();
 		let sent: HashSet<_> = notification_service.get_sent_notifications().into_iter().collect();
 		assert_eq!(sent, HashSet::from([(with_dht, encoded.clone()), (light, encoded)]));
 	}
@@ -7333,43 +7359,20 @@ mod tests {
 		let (mut handler, _statement_store, _network, notification_service) =
 			build_handler_no_peers();
 		let peer = PeerId::random();
-		handler
-			.handle_notification_event(NotificationEvent::NotificationStreamOpened {
-				peer,
-				direction: sc_network::service::traits::Direction::Inbound,
-				handshake: vec![],
-				negotiated_fallback: None,
-			})
-			.await;
-		handler.peers.get_mut(&peer).unwrap().protocol_version = PeerProtocolVersion::V3;
+		connect_v3_peer(&mut handler, peer).await;
 
 		// The peer accepts no notification, and each broadcast still returns at once.
 		notification_service.block_sends();
-		let first = advertise_topic(&mut handler, 1);
-		handler.start_local_filter_send(peer, vec![first.clone()], false);
-		let second = advertise_topic(&mut handler, 2);
-		handler.start_local_filter_send(peer, vec![second], false);
-		let third = advertise_topic(&mut handler, 3);
-		handler.start_local_filter_send(peer, vec![third.clone()], false);
+		advertise_topic(&mut handler, 1);
+		advertise_topic(&mut handler, 2);
+		let newest = advertise_topic(&mut handler, 3);
 		assert_eq!(handler.local_filter_sends.len(), 1, "one send per peer is in flight");
 		assert!(notification_service.get_sent_notifications().is_empty());
 
-		// The send in flight times out, and the newest filter follows it.
-		notification_service.block_sends.store(false, Ordering::Relaxed);
-		handler.local_filter_sends = FuturesUnordered::new();
-		let in_flight = handler.peers.get(&peer).unwrap().local_filter_send.in_flight.clone();
-		handler.on_local_filter_send_result(LocalFilterSendResult {
-			peer,
-			filter: in_flight.unwrap(),
-			bytes_sent: 0,
-			result: SendOutcome::TimedOut,
-		});
-		handler.flush_local_filter_sends().await;
+		let timed_out = SendOutcome::TimedOut;
+		end_blocked_filter_send(&mut handler, &notification_service, peer, timed_out).await;
 
-		assert_eq!(
-			notification_service.get_sent_notifications(),
-			vec![(peer, third.as_ref().clone())]
-		);
+		assert_eq!(notification_service.get_sent_notifications(), vec![(peer, newest)]);
 	}
 
 	#[tokio::test]
@@ -7377,38 +7380,49 @@ mod tests {
 		let (mut handler, _statement_store, _network, notification_service) =
 			build_handler_no_peers();
 		let peer = PeerId::random();
-		handler
-			.handle_notification_event(NotificationEvent::NotificationStreamOpened {
-				peer,
-				direction: sc_network::service::traits::Direction::Inbound,
-				handshake: vec![],
-				negotiated_fallback: None,
-			})
-			.await;
-		handler.peers.get_mut(&peer).unwrap().protocol_version = PeerProtocolVersion::V3;
+		connect_v3_peer(&mut handler, peer).await;
 
 		notification_service.block_sends();
 		let first = advertise_topic(&mut handler, 1);
-		handler.start_local_filter_send(peer, vec![first.clone()], false);
+		// A major sync makes the next broadcast repeat the advertised filter.
+		handler.dht.on_major_sync();
+		handler.broadcast_local_filters();
 		let second = advertise_topic(&mut handler, 2);
-		handler.start_local_filter_send(peer, vec![first.clone(), second.clone()], true);
 
-		// The first filter reaches the peer, then its repeat and the changed filter follow.
-		notification_service.block_sends.store(false, Ordering::Relaxed);
-		handler.local_filter_sends = FuturesUnordered::new();
-		let in_flight = handler.peers.get(&peer).unwrap().local_filter_send.in_flight.clone();
-		handler.on_local_filter_send_result(LocalFilterSendResult {
-			peer,
-			filter: in_flight.unwrap(),
-			bytes_sent: 0,
-			result: SendOutcome::Sent,
-		});
-		handler.flush_local_filter_sends().await;
+		// The first send ends, then a repeat of the first filter and the changed filter follow.
+		end_blocked_filter_send(&mut handler, &notification_service, peer, SendOutcome::Sent).await;
 
 		assert_eq!(
 			notification_service.get_sent_notifications(),
-			vec![(peer, first.as_ref().clone()), (peer, second.as_ref().clone())]
+			vec![(peer, first), (peer, second)]
 		);
+	}
+
+	#[tokio::test]
+	async fn a_filter_send_result_of_an_earlier_connection_is_ignored() {
+		let (mut handler, _statement_store, _network, notification_service) =
+			build_handler_no_peers();
+		let peer = PeerId::random();
+		connect_v3_peer(&mut handler, peer).await;
+
+		notification_service.block_sends();
+		advertise_topic(&mut handler, 1);
+		let filter = handler.peers.get(&peer).unwrap().local_filter_send.in_flight.clone().unwrap();
+		handler
+			.handle_notification_event(NotificationEvent::NotificationStreamClosed { peer })
+			.await;
+		connect_v3_peer(&mut handler, peer).await;
+		advertise_topic(&mut handler, 2);
+		assert_eq!(handler.local_filter_sends.len(), 2);
+
+		handler.on_local_filter_send_result(LocalFilterSendResult {
+			peer,
+			filter,
+			bytes_sent: 0,
+			result: SendOutcome::Sent,
+		});
+
+		assert_eq!(handler.local_filter_sends.len(), 2, "the slot stays taken");
 	}
 
 	#[tokio::test]
