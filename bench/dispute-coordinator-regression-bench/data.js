@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797290853580,
+  "lastUpdate": 1797295912856,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "mail@skunert.dev",
-            "name": "Sebastian Kunert",
-            "username": "skunert"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "2a3365c7f6d685c8e1cc8e72d80f1108886e0ffd",
-          "message": "CI: Get it green again (link-checker + check-macos-crates) (#12361)\n\nSince brew 6.0 llvm post-install step fails. But I think we can just\ndisable it for our purposes.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-06-23T20:46:20Z",
-          "tree_id": "3dbe12bd1faafb4cfa725c4dd6004fe056aa3bbf",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/2a3365c7f6d685c8e1cc8e72d80f1108886e0ffd"
-        },
-        "date": 1782254368586,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.0026076132500000002,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010219541269999995,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009213251299999985,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-coordinator",
             "value": 0.0025717954700000003,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "alex.theissen@me.com",
+            "name": "Alexander Theißen",
+            "username": "athei"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "b5c08347a2f4e633791b592a747bda859f6e6c01",
+          "message": "[pallet-revive] Charge the modexp precompile from benchmarks (#14177)\n\nThe modexp precompile (`0x05`) takes its weight from ten new benchmarks,\nlike the other builtin precompiles.\n\n## Motivation\n\n- Modexp was the only builtin precompile whose weight did not come from\n`WeightInfo`.\n- A runtime that benchmarks `pallet_revive` on its own hardware and\nexecutor now gets its modexp weight from that run.\n- The weight follows the work the bigint library does for the input: per\nexponent limb for an odd modulus, per exponent bit for an even one, at\nthe given modulus length.\n\n## Changes\n\n- Ten benchmarks, `modexp_odd_{32,128,256,512,1024}` and\n`modexp_even_{32,128,256,512,1024}`, each with one component: the\nexponent limbs (odd) or bits (even) beyond the first. Odd and even\nmoduli take different num-bigint paths (`monty_modpow`, `plain_modpow`),\nso they are benchmarked separately.\n- `RuntimeCosts::Modexp { exp_bits, mod_len, mod_is_even }` replaces\n`Modexp(u64)`. A modulus of at most 32 bytes pays the 32-byte benchmark.\nA longer one is interpolated linearly in its length in 32-bit limbs\nbetween the two neighbouring benchmarks.\n- The benchmarks use a 1024-byte base, the longest the precompile\naccepts, so the weight does not depend on the base length.\n- The charge is computed from the input bytes only, so native and Wasm\nexecution charge the same.\n- `WEIGHT_PER_GAS` and `GAS_PER_SECOND` are removed. Nothing else used\nthem.\n- The `asset-hub-westend` weights file gets the ten new `WeightInfo`\nmethods.\n\n## Verification\n\nA local probe on the kitchensink Wasm runtime compared the charge with\nthe measured time for 324 input shapes, including modulus lengths\nbetween and below the benchmarked ones, moduli whose top limb has\nleading zeros, exponents up to 1024 bytes, and base lengths from 1 to\n1024 bytes. For every shape the charge was at least 0.999 times the\nfastest measured time, and at most 3.2 times it for a non-zero exponent.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: xermicus <cyrill@parity.io>",
+          "timestamp": "2026-12-14T23:13:43Z",
+          "tree_id": "e1adbe78d7762172f485bb5a45a2537cabb7af2d",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/b5c08347a2f4e633791b592a747bda859f6e6c01"
+        },
+        "date": 1797295872371,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.0025890652400000005,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009467489749999992,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010626415420000004,
             "unit": "seconds"
           }
         ]
