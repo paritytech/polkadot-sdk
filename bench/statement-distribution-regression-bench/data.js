@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797328700774,
+  "lastUpdate": 1797354046884,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "serban@parity.io",
-            "name": "Serban Iorga",
-            "username": "serban300"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "4afa487d81d22a1dc823f6ac8705afb29a0ac5bf",
-          "message": "Cumulus v3 add more test cases + cosmetics (#12395)\n\nRelated to https://github.com/paritytech/polkadot-sdk/issues/11624\n\nCosmetics + implementing the test cases listed\n[here](https://github.com/paritytech/polkadot-sdk/issues/11624#issuecomment-4518148597)\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-06-25T12:58:25Z",
-          "tree_id": "dcc9844ee22d6574fa24b8f0717484cfd96aaefb",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/4afa487d81d22a1dc823f6ac8705afb29a0ac5bf"
-        },
-        "date": 1782399397070,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.066,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.038229877690000004,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08189280931799996,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.07950922354199995,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "gui.thiolliere@gmail.com",
+            "name": "Guillaume Thiolliere",
+            "username": "gui1117"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "74422ece327452323fe418e50330d5a9cd2ed037",
+          "message": "AHMv2: HRMP: just warn when migrated deposit is short. (#14171)\n\nOn Polkadot some HRMP deposit are short. When testing e2e it triggered a\n`defensive`, which make the test fail. But we need to test real data and\ncurrently accept a short deposit. So the defensive is relaxed into a\nwarning.\n\n---------\n\nCo-authored-by: Andrzej Sulkowski <developer@andrzej-sulkowski.com>",
+          "timestamp": "2026-12-15T14:46:51Z",
+          "tree_id": "6fdf3cb1c7eb5159724839a7ef17f1f287877442",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/74422ece327452323fe418e50330d5a9cd2ed037"
+        },
+        "date": 1797354006420,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 128.106,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08109305605399993,
+            "unit": "seconds"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.038830158995999994,
             "unit": "seconds"
           }
         ]
