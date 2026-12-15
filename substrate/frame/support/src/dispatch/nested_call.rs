@@ -42,25 +42,20 @@
 //!
 //! The bytes are those of [`Encode::encode`], never those the call was decoded from. A
 //! [`NestedCall`] that is decoded, built with [`NestedCall::new`] or taken apart with
-//! [`NestedCall::into_inner`] has no encoding until it is asked for one. A clone shares the encoding
-//! of the original.
+//! [`NestedCall::into_inner`] has no encoding until it is asked for one. A clone shares the
+//! encoding of the original.
 //!
 //! An `Encode` implementation may encode a [`NestedCall`] into an output of its own, e.g. a
-//! temporary `Vec`, and write the result in another form. A [`NestedCall`] only records a range when
-//! it is encoded directly into the buffer, so it never gets a range that holds other bytes.
+//! temporary `Vec`, and write the result in another form. A [`NestedCall`] only records a range
+//! when it is encoded directly into the buffer, so it never gets a range that holds other bytes.
 
-use super::{DispatchClass, DispatchInfo, DispatchResultWithPostInfo, GetDispatchInfo, Pays};
+use super::{DispatchInfo, DispatchResultWithPostInfo, GetDispatchInfo};
 use crate::traits::UnfilteredDispatchable;
 use alloc::{boxed::Box, rc::Rc, sync::Arc, vec::Vec};
 use codec::{
 	Decode, DecodeWithMemTracking, Encode, EncodeLike, Error, Input, MaxEncodedLen, Output,
 };
-use core::{
-	cell::Cell,
-	fmt,
-	ops::Deref,
-	sync::atomic::{AtomicU64, Ordering},
-};
+use core::{cell::Cell, fmt, ops::Deref};
 use once_cell::race::OnceBox;
 use scale_info::TypeInfo;
 use sp_runtime::{traits::Dispatchable, DispatchResultWithInfo};
@@ -77,16 +72,20 @@ use sp_weights::Weight;
 /// `NestedCall<Call>` encodes, decodes and is described in the metadata exactly as `Call`. The call
 /// is immutable while wrapped, so the stored values stay those of the call. The dispatch info
 /// reflects the state at the time it was first asked for.
+///
+/// The stored values are in `Sync` once-cells, since an extrinsic must be `Send + Sync`
+/// ([`sp_runtime::traits::Member`]) and it holds its call.
 pub struct NestedCall<Call> {
 	call: Call,
-	info: StoredInfo,
+	/// The dispatch info of the call, once it has been asked for.
+	info: OnceBox<DispatchInfo>,
 	encoding: OnceBox<Encoding>,
 }
 
 impl<Call> NestedCall<Call> {
 	/// Wrap `call`. Nothing is computed until it is asked for.
 	pub fn new(call: Call) -> Self {
-		Self { call, info: StoredInfo::empty(), encoding: OnceBox::new() }
+		Self { call, info: OnceBox::new(), encoding: OnceBox::new() }
 	}
 
 	/// The wrapped call.
@@ -158,12 +157,21 @@ impl<Call> AsRef<Call> for NestedCall<Call> {
 
 impl<Call: Clone> Clone for NestedCall<Call> {
 	fn clone(&self) -> Self {
-		let encoding = OnceBox::new();
-		if let Some(stored) = self.encoding.get() {
-			let _ = encoding.set(Box::new(stored.clone()));
+		Self {
+			call: self.call.clone(),
+			info: clone_once_box(&self.info),
+			encoding: clone_once_box(&self.encoding),
 		}
-		Self { call: self.call.clone(), info: self.info.clone(), encoding }
 	}
+}
+
+/// A new cell holding a clone of the value in `cell`, if it holds one.
+fn clone_once_box<T: Clone>(cell: &OnceBox<T>) -> OnceBox<T> {
+	let cloned = OnceBox::new();
+	if let Some(value) = cell.get() {
+		let _ = cloned.set(Box::new(value.clone()));
+	}
+	cloned
 }
 
 impl<Call: PartialEq> PartialEq for NestedCall<Call> {
@@ -183,13 +191,16 @@ impl<Call: fmt::Debug> fmt::Debug for NestedCall<Call> {
 impl<Call: GetDispatchInfo + Encode> GetDispatchInfo for NestedCall<Call> {
 	fn get_dispatch_info(&self) -> DispatchInfo {
 		if let Some(info) = self.info.get() {
-			return info;
+			return *info;
 		}
 		// Encoded before the nested calls are weighed, so that they find their range in this
 		// call's buffer when their weight asks for their encoding.
 		let _ = self.encoding();
 		let info = self.call.get_dispatch_info();
-		self.info.set(&info);
+		// An info with an extension weight is not stored: a call has none, only an extrinsic does.
+		if info.extension_weight == Weight::zero() {
+			let _ = self.info.set(Box::new(info));
+		}
 		info
 	}
 }
@@ -353,91 +364,10 @@ impl Output for RecordingOutput {
 	}
 }
 
-/// The dispatch info of a call, written at most once per distinct value.
-///
-/// Atomics make the call that holds them `Sync` without locking. Two threads that fill them at
-/// the same time write the values of the same call.
-struct StoredInfo {
-	call_ref_time: AtomicU64,
-	call_proof_size: AtomicU64,
-	/// Zero while empty, otherwise the flags below.
-	state: AtomicU64,
-}
-
-impl StoredInfo {
-	/// The weight fields hold a value.
-	const FILLED: u64 = 1 << 63;
-	const PAYS_NO: u64 = 1 << 62;
-	const CLASS_SHIFT: u32 = 60;
-	const CLASS_MASK: u64 = 0b11;
-
-	fn empty() -> Self {
-		Self {
-			call_ref_time: AtomicU64::new(0),
-			call_proof_size: AtomicU64::new(0),
-			state: AtomicU64::new(0),
-		}
-	}
-
-	fn get(&self) -> Option<DispatchInfo> {
-		let state = self.state.load(Ordering::Acquire);
-		if state & Self::FILLED == 0 {
-			return None;
-		}
-		let class = match (state >> Self::CLASS_SHIFT) & Self::CLASS_MASK {
-			0 => DispatchClass::Normal,
-			1 => DispatchClass::Operational,
-			_ => DispatchClass::Mandatory,
-		};
-		let pays_fee = if state & Self::PAYS_NO == 0 { Pays::Yes } else { Pays::No };
-		Some(DispatchInfo {
-			call_weight: Weight::from_parts(
-				self.call_ref_time.load(Ordering::Relaxed),
-				self.call_proof_size.load(Ordering::Relaxed),
-			),
-			extension_weight: Weight::zero(),
-			class,
-			pays_fee,
-		})
-	}
-
-	/// Store `info`. An info with an extension weight is not stored: a call has none, only an
-	/// extrinsic does.
-	fn set(&self, info: &DispatchInfo) {
-		if info.extension_weight != Weight::zero() {
-			return;
-		}
-		let class = match info.class {
-			DispatchClass::Normal => 0,
-			DispatchClass::Operational => 1,
-			DispatchClass::Mandatory => 2,
-		};
-		let pays_no = match info.pays_fee {
-			Pays::Yes => 0,
-			Pays::No => Self::PAYS_NO,
-		};
-		self.call_ref_time.store(info.call_weight.ref_time(), Ordering::Relaxed);
-		self.call_proof_size.store(info.call_weight.proof_size(), Ordering::Relaxed);
-		self.state
-			.store(Self::FILLED | pays_no | (class << Self::CLASS_SHIFT), Ordering::Release);
-	}
-}
-
-impl Clone for StoredInfo {
-	fn clone(&self) -> Self {
-		// Loaded first: once it says that the weights are filled, they are.
-		let state = self.state.load(Ordering::Acquire);
-		Self {
-			call_ref_time: AtomicU64::new(self.call_ref_time.load(Ordering::Relaxed)),
-			call_proof_size: AtomicU64::new(self.call_proof_size.load(Ordering::Relaxed)),
-			state: AtomicU64::new(state),
-		}
-	}
-}
-
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use crate::dispatch::{DispatchClass, Pays};
 	use alloc::boxed::Box;
 	use codec::DecodeLimit;
 
@@ -599,33 +529,27 @@ mod tests {
 		assert_eq!(weighed(), 1);
 	}
 
-	#[test]
-	fn every_class_and_fee_payment_is_stored() {
-		for class in DispatchClass::all() {
-			for pays_fee in [Pays::Yes, Pays::No] {
-				let info = DispatchInfo {
-					call_weight: Weight::from_parts(u64::MAX, 1),
-					extension_weight: Weight::zero(),
-					class: *class,
-					pays_fee,
-				};
-				let stored = StoredInfo::empty();
-				assert_eq!(stored.get(), None);
-				stored.set(&info);
-				assert_eq!(stored.get(), Some(info));
-				assert_eq!(stored.clone().get(), Some(info));
-			}
+	/// A call with an extension weight, which only an extrinsic has.
+	#[derive(Encode)]
+	struct WithExtensionWeight;
+
+	impl GetDispatchInfo for WithExtensionWeight {
+		fn get_dispatch_info(&self) -> DispatchInfo {
+			WEIGHED.with(|weighed| weighed.set(weighed.get() + 1));
+			DispatchInfo { extension_weight: Weight::from_parts(1, 0), ..Default::default() }
 		}
 	}
 
 	#[test]
 	fn dispatch_info_with_an_extension_weight_is_not_stored() {
-		let stored = StoredInfo::empty();
-		stored.set(&DispatchInfo {
-			extension_weight: Weight::from_parts(1, 0),
-			..Default::default()
-		});
-		assert_eq!(stored.get(), None);
+		reset_counters();
+		let call = NestedCall::new(WithExtensionWeight);
+		let expected =
+			DispatchInfo { extension_weight: Weight::from_parts(1, 0), ..Default::default() };
+		assert_eq!(call.get_dispatch_info(), expected);
+		assert!(call.info.get().is_none());
+		assert_eq!(call.get_dispatch_info(), expected);
+		assert_eq!(weighed(), 2);
 	}
 
 	#[test]
@@ -744,7 +668,7 @@ mod tests {
 		assert_eq!(weighed, untouched);
 
 		let cloned = weighed.clone();
-		assert_eq!(cloned.info.get(), Some(info));
+		assert_eq!(cloned.info.get(), Some(&info));
 		assert!(Arc::ptr_eq(buffer(&cloned), buffer(&weighed)));
 		assert_eq!(untouched.info.get(), None);
 		assert!(untouched.encoding.get().is_none());
@@ -777,7 +701,10 @@ mod tests {
 
 	#[test]
 	fn metadata_is_the_one_of_the_call() {
-		assert_eq!(scale_info::meta_type::<NestedCall<Nested>>(), scale_info::meta_type::<Nested>());
+		assert_eq!(
+			scale_info::meta_type::<NestedCall<Nested>>(),
+			scale_info::meta_type::<Nested>()
+		);
 		assert_eq!(NestedCall::<Nested>::type_info(), Nested::type_info());
 	}
 
