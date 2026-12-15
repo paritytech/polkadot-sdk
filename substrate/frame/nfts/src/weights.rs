@@ -37,7 +37,7 @@
 //! THIS FILE WAS AUTO-GENERATED USING THE SUBSTRATE BENCHMARK CLI VERSION 32.0.0
 //! DATE: 2026-12-15, STEPS: `50`, REPEAT: `20`, LOW RANGE: `[]`, HIGH RANGE: `[]`
 //! WORST CASE MAP SIZE: `1000000`
-//! HOSTNAME: `e88a3dbed0bb`, CPU: `Intel(R) Xeon(R) CPU @ 2.60GHz`
+//! HOSTNAME: `c544a44bf300`, CPU: `Intel(R) Xeon(R) CPU @ 2.60GHz`
 //! WASM-EXECUTION: `Compiled`, CHAIN: `None`, DB CACHE: `1024`
 
 // Executed Command:
@@ -130,8 +130,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `109`
 		//  Estimated: `3549`
-		// Minimum execution time: 37_102_000 picoseconds.
-		Weight::from_parts(39_977_000, 3549)
+		// Minimum execution time: 37_617_000 picoseconds.
+		Weight::from_parts(40_198_000, 3549)
 			.saturating_add(T::DbWeight::get().reads(2_u64))
 			.saturating_add(T::DbWeight::get().writes(5_u64))
 	}
@@ -149,8 +149,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `109`
 		//  Estimated: `3549`
-		// Minimum execution time: 21_650_000 picoseconds.
-		Weight::from_parts(23_360_000, 3549)
+		// Minimum execution time: 21_721_000 picoseconds.
+		Weight::from_parts(23_522_000, 3549)
 			.saturating_add(T::DbWeight::get().reads(2_u64))
 			.saturating_add(T::DbWeight::get().writes(5_u64))
 	}
@@ -177,16 +177,18 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// The range of component `m` is `[0, 1000]`.
 	/// The range of component `c` is `[0, 1000]`.
 	/// The range of component `a` is `[0, 1000]`.
-	fn destroy(m: u32, _c: u32, a: u32, ) -> Weight {
+	fn destroy(m: u32, c: u32, a: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `32539 + a * (119 ±0)`
 		//  Estimated: `2523990 + a * (2954 ±0)`
-		// Minimum execution time: 1_498_637_000 picoseconds.
-		Weight::from_parts(1_429_720_148, 2523990)
-			// Standard Error: 11_002
-			.saturating_add(Weight::from_parts(17_017, 0).saturating_mul(m.into()))
-			// Standard Error: 11_002
-			.saturating_add(Weight::from_parts(7_845_041, 0).saturating_mul(a.into()))
+		// Minimum execution time: 1_401_195_000 picoseconds.
+		Weight::from_parts(1_308_475_241, 2523990)
+			// Standard Error: 4_703
+			.saturating_add(Weight::from_parts(52_427, 0).saturating_mul(m.into()))
+			// Standard Error: 4_703
+			.saturating_add(Weight::from_parts(33_800, 0).saturating_mul(c.into()))
+			// Standard Error: 4_703
+			.saturating_add(Weight::from_parts(7_173_339, 0).saturating_mul(a.into()))
 			.saturating_add(T::DbWeight::get().reads(1006_u64))
 			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(a.into())))
 			.saturating_add(T::DbWeight::get().writes(1005_u64))
@@ -207,10 +209,10 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `Nfts::Account` (`max_values`: None, `max_size`: Some(88), added: 2563, mode: `MaxEncodedLen`)
 	fn mint() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `362`
+		//  Measured:  `488`
 		//  Estimated: `4326`
-		// Minimum execution time: 48_441_000 picoseconds.
-		Weight::from_parts(49_363_000, 4326)
+		// Minimum execution time: 57_241_000 picoseconds.
+		Weight::from_parts(60_652_000, 4326)
 			.saturating_add(T::DbWeight::get().reads(5_u64))
 			.saturating_add(T::DbWeight::get().writes(4_u64))
 	}
@@ -232,8 +234,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `906`
 		//  Estimated: `6108`
-		// Minimum execution time: 129_538_000 picoseconds.
-		Weight::from_parts(137_220_000, 6108)
+		// Minimum execution time: 131_046_000 picoseconds.
+		Weight::from_parts(138_437_000, 6108)
 			.saturating_add(T::DbWeight::get().reads(8_u64))
 			.saturating_add(T::DbWeight::get().writes(7_u64))
 	}
@@ -253,8 +255,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `488`
 		//  Estimated: `4326`
-		// Minimum execution time: 55_777_000 picoseconds.
-		Weight::from_parts(58_780_000, 4326)
+		// Minimum execution time: 55_446_000 picoseconds.
+		Weight::from_parts(58_720_000, 4326)
 			.saturating_add(T::DbWeight::get().reads(5_u64))
 			.saturating_add(T::DbWeight::get().writes(4_u64))
 	}
@@ -284,8 +286,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `652`
 		//  Estimated: `4714`
-		// Minimum execution time: 70_700_000 picoseconds.
-		Weight::from_parts(74_709_000, 4714)
+		// Minimum execution time: 70_260_000 picoseconds.
+		Weight::from_parts(74_498_000, 4714)
 			.saturating_add(T::DbWeight::get().reads(7_u64))
 			.saturating_add(T::DbWeight::get().writes(7_u64))
 	}
@@ -309,8 +311,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `626`
 		//  Estimated: `4326`
-		// Minimum execution time: 48_085_000 picoseconds.
-		Weight::from_parts(51_279_000, 4326)
+		// Minimum execution time: 48_471_000 picoseconds.
+		Weight::from_parts(51_360_000, 4326)
 			.saturating_add(T::DbWeight::get().reads(5_u64))
 			.saturating_add(T::DbWeight::get().writes(5_u64))
 	}
@@ -329,10 +331,10 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `903 + i * (56 ±0)`
 		//  Estimated: `4714 + i * (3336 ±0)`
-		// Minimum execution time: 18_118_000 picoseconds.
-		Weight::from_parts(18_539_000, 4714)
-			// Standard Error: 27_602
-			.saturating_add(Weight::from_parts(25_199_962, 0).saturating_mul(i.into()))
+		// Minimum execution time: 18_091_000 picoseconds.
+		Weight::from_parts(18_825_000, 4714)
+			// Standard Error: 20_389
+			.saturating_add(Weight::from_parts(23_634_831, 0).saturating_mul(i.into()))
 			.saturating_add(T::DbWeight::get().reads(4_u64))
 			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(i.into())))
 			.saturating_add(T::DbWeight::get().writes((1_u64).saturating_mul(i.into())))
@@ -346,8 +348,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `468`
 		//  Estimated: `3534`
-		// Minimum execution time: 22_375_000 picoseconds.
-		Weight::from_parts(24_007_000, 3534)
+		// Minimum execution time: 22_512_000 picoseconds.
+		Weight::from_parts(24_062_000, 3534)
 			.saturating_add(T::DbWeight::get().reads(2_u64))
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
@@ -359,8 +361,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `468`
 		//  Estimated: `3534`
-		// Minimum execution time: 22_232_000 picoseconds.
-		Weight::from_parts(23_881_000, 3534)
+		// Minimum execution time: 22_078_000 picoseconds.
+		Weight::from_parts(23_751_000, 3534)
 			.saturating_add(T::DbWeight::get().reads(2_u64))
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
@@ -372,8 +374,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `373`
 		//  Estimated: `3549`
-		// Minimum execution time: 18_424_000 picoseconds.
-		Weight::from_parts(19_764_000, 3549)
+		// Minimum execution time: 18_425_000 picoseconds.
+		Weight::from_parts(19_865_000, 3549)
 			.saturating_add(T::DbWeight::get().reads(2_u64))
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
@@ -389,8 +391,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `595`
 		//  Estimated: `3593`
-		// Minimum execution time: 30_343_000 picoseconds.
-		Weight::from_parts(32_797_000, 3593)
+		// Minimum execution time: 30_812_000 picoseconds.
+		Weight::from_parts(32_932_000, 3593)
 			.saturating_add(T::DbWeight::get().reads(3_u64))
 			.saturating_add(T::DbWeight::get().writes(5_u64))
 	}
@@ -402,8 +404,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `402`
 		//  Estimated: `6078`
-		// Minimum execution time: 43_059_000 picoseconds.
-		Weight::from_parts(46_039_000, 6078)
+		// Minimum execution time: 43_081_000 picoseconds.
+		Weight::from_parts(45_851_000, 6078)
 			.saturating_add(T::DbWeight::get().reads(3_u64))
 			.saturating_add(T::DbWeight::get().writes(5_u64))
 	}
@@ -415,8 +417,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `344`
 		//  Estimated: `3549`
-		// Minimum execution time: 18_879_000 picoseconds.
-		Weight::from_parts(20_352_000, 3549)
+		// Minimum execution time: 18_866_000 picoseconds.
+		Weight::from_parts(20_319_000, 3549)
 			.saturating_add(T::DbWeight::get().reads(1_u64))
 			.saturating_add(T::DbWeight::get().writes(3_u64))
 	}
@@ -428,8 +430,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `309`
 		//  Estimated: `3549`
-		// Minimum execution time: 15_297_000 picoseconds.
-		Weight::from_parts(16_628_000, 3549)
+		// Minimum execution time: 15_343_000 picoseconds.
+		Weight::from_parts(16_620_000, 3549)
 			.saturating_add(T::DbWeight::get().reads(1_u64))
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
@@ -441,8 +443,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `468`
 		//  Estimated: `3534`
-		// Minimum execution time: 20_777_000 picoseconds.
-		Weight::from_parts(22_401_000, 3534)
+		// Minimum execution time: 20_924_000 picoseconds.
+		Weight::from_parts(22_453_000, 3534)
 			.saturating_add(T::DbWeight::get().reads(2_u64))
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
@@ -460,8 +462,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `572`
 		//  Estimated: `3944`
-		// Minimum execution time: 56_573_000 picoseconds.
-		Weight::from_parts(60_049_000, 3944)
+		// Minimum execution time: 57_230_000 picoseconds.
+		Weight::from_parts(60_272_000, 3944)
 			.saturating_add(T::DbWeight::get().reads(5_u64))
 			.saturating_add(T::DbWeight::get().writes(2_u64))
 	}
@@ -473,8 +475,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `377`
 		//  Estimated: `3944`
-		// Minimum execution time: 29_408_000 picoseconds.
-		Weight::from_parts(31_844_000, 3944)
+		// Minimum execution time: 29_590_000 picoseconds.
+		Weight::from_parts(31_833_000, 3944)
 			.saturating_add(T::DbWeight::get().reads(2_u64))
 			.saturating_add(T::DbWeight::get().writes(2_u64))
 	}
@@ -494,8 +496,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `1071`
 		//  Estimated: `4714`
-		// Minimum execution time: 60_790_000 picoseconds.
-		Weight::from_parts(64_369_000, 4714)
+		// Minimum execution time: 61_491_000 picoseconds.
+		Weight::from_parts(64_869_000, 4714)
 			.saturating_add(T::DbWeight::get().reads(6_u64))
 			.saturating_add(T::DbWeight::get().writes(2_u64))
 	}
@@ -507,8 +509,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `414`
 		//  Estimated: `4326`
-		// Minimum execution time: 19_187_000 picoseconds.
-		Weight::from_parts(20_796_000, 4326)
+		// Minimum execution time: 19_416_000 picoseconds.
+		Weight::from_parts(20_916_000, 4326)
 			.saturating_add(T::DbWeight::get().reads(2_u64))
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
@@ -531,10 +533,10 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `1233 + n * (119 ±0)`
 		//  Estimated: `4714 + n * (2954 ±0)`
-		// Minimum execution time: 34_702_000 picoseconds.
-		Weight::from_parts(35_727_000, 4714)
-			// Standard Error: 8_221
-			.saturating_add(Weight::from_parts(7_458_391, 0).saturating_mul(n.into()))
+		// Minimum execution time: 34_708_000 picoseconds.
+		Weight::from_parts(35_437_000, 4714)
+			// Standard Error: 3_824
+			.saturating_add(Weight::from_parts(7_071_063, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads(7_u64))
 			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(n.into())))
 			.saturating_add(T::DbWeight::get().writes(3_u64))
@@ -555,8 +557,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `572`
 		//  Estimated: `3812`
-		// Minimum execution time: 45_550_000 picoseconds.
-		Weight::from_parts(48_362_000, 3812)
+		// Minimum execution time: 45_987_000 picoseconds.
+		Weight::from_parts(48_705_000, 3812)
 			.saturating_add(T::DbWeight::get().reads(5_u64))
 			.saturating_add(T::DbWeight::get().writes(2_u64))
 	}
@@ -576,8 +578,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `937`
 		//  Estimated: `4714`
-		// Minimum execution time: 52_353_000 picoseconds.
-		Weight::from_parts(55_736_000, 4714)
+		// Minimum execution time: 52_798_000 picoseconds.
+		Weight::from_parts(55_766_000, 4714)
 			.saturating_add(T::DbWeight::get().reads(6_u64))
 			.saturating_add(T::DbWeight::get().writes(2_u64))
 	}
@@ -593,8 +595,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `431`
 		//  Estimated: `3759`
-		// Minimum execution time: 41_001_000 picoseconds.
-		Weight::from_parts(43_649_000, 3759)
+		// Minimum execution time: 41_560_000 picoseconds.
+		Weight::from_parts(44_033_000, 3759)
 			.saturating_add(T::DbWeight::get().reads(4_u64))
 			.saturating_add(T::DbWeight::get().writes(2_u64))
 	}
@@ -614,8 +616,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `804`
 		//  Estimated: `4714`
-		// Minimum execution time: 49_305_000 picoseconds.
-		Weight::from_parts(52_413_000, 4714)
+		// Minimum execution time: 49_825_000 picoseconds.
+		Weight::from_parts(52_561_000, 4714)
 			.saturating_add(T::DbWeight::get().reads(6_u64))
 			.saturating_add(T::DbWeight::get().writes(2_u64))
 	}
@@ -627,8 +629,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `443`
 		//  Estimated: `4326`
-		// Minimum execution time: 22_139_000 picoseconds.
-		Weight::from_parts(23_770_000, 4326)
+		// Minimum execution time: 22_356_000 picoseconds.
+		Weight::from_parts(23_833_000, 4326)
 			.saturating_add(T::DbWeight::get().reads(2_u64))
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
@@ -638,8 +640,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `451`
 		//  Estimated: `4326`
-		// Minimum execution time: 19_046_000 picoseconds.
-		Weight::from_parts(20_554_000, 4326)
+		// Minimum execution time: 18_821_000 picoseconds.
+		Weight::from_parts(20_394_000, 4326)
 			.saturating_add(T::DbWeight::get().reads(1_u64))
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
@@ -649,8 +651,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `451`
 		//  Estimated: `4326`
-		// Minimum execution time: 18_207_000 picoseconds.
-		Weight::from_parts(19_701_000, 4326)
+		// Minimum execution time: 18_103_000 picoseconds.
+		Weight::from_parts(19_556_000, 4326)
 			.saturating_add(T::DbWeight::get().reads(1_u64))
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
@@ -660,8 +662,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `109`
 		//  Estimated: `3517`
-		// Minimum execution time: 15_863_000 picoseconds.
-		Weight::from_parts(17_145_000, 3517)
+		// Minimum execution time: 15_765_000 picoseconds.
+		Weight::from_parts(17_080_000, 3517)
 			.saturating_add(T::DbWeight::get().reads(1_u64))
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
@@ -673,8 +675,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `373`
 		//  Estimated: `3549`
-		// Minimum execution time: 19_931_000 picoseconds.
-		Weight::from_parts(21_408_000, 3549)
+		// Minimum execution time: 20_108_000 picoseconds.
+		Weight::from_parts(21_501_000, 3549)
 			.saturating_add(T::DbWeight::get().reads(2_u64))
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
@@ -686,8 +688,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `356`
 		//  Estimated: `3538`
-		// Minimum execution time: 19_292_000 picoseconds.
-		Weight::from_parts(20_747_000, 3538)
+		// Minimum execution time: 19_618_000 picoseconds.
+		Weight::from_parts(20_989_000, 3538)
 			.saturating_add(T::DbWeight::get().reads(2_u64))
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
@@ -703,8 +705,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `551`
 		//  Estimated: `4326`
-		// Minimum execution time: 26_421_000 picoseconds.
-		Weight::from_parts(28_224_000, 4326)
+		// Minimum execution time: 26_518_000 picoseconds.
+		Weight::from_parts(28_195_000, 4326)
 			.saturating_add(T::DbWeight::get().reads(3_u64))
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
@@ -728,8 +730,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `738`
 		//  Estimated: `4326`
-		// Minimum execution time: 58_606_000 picoseconds.
-		Weight::from_parts(62_137_000, 4326)
+		// Minimum execution time: 58_377_000 picoseconds.
+		Weight::from_parts(62_258_000, 4326)
 			.saturating_add(T::DbWeight::get().reads(6_u64))
 			.saturating_add(T::DbWeight::get().writes(5_u64))
 	}
@@ -738,10 +740,10 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_605_000 picoseconds.
-		Weight::from_parts(4_354_623, 0)
-			// Standard Error: 1_315
-			.saturating_add(Weight::from_parts(2_019_904, 0).saturating_mul(n.into()))
+		// Minimum execution time: 2_633_000 picoseconds.
+		Weight::from_parts(4_337_521, 0)
+			// Standard Error: 1_266
+			.saturating_add(Weight::from_parts(2_011_716, 0).saturating_mul(n.into()))
 	}
 	/// Storage: `Nfts::Item` (r:2 w:0)
 	/// Proof: `Nfts::Item` (`max_values`: None, `max_size`: Some(861), added: 3336, mode: `MaxEncodedLen`)
@@ -751,8 +753,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `475`
 		//  Estimated: `7662`
-		// Minimum execution time: 23_120_000 picoseconds.
-		Weight::from_parts(25_020_000, 7662)
+		// Minimum execution time: 23_122_000 picoseconds.
+		Weight::from_parts(24_941_000, 7662)
 			.saturating_add(T::DbWeight::get().reads(2_u64))
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
@@ -764,8 +766,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `546`
 		//  Estimated: `4326`
-		// Minimum execution time: 21_729_000 picoseconds.
-		Weight::from_parts(23_290_000, 4326)
+		// Minimum execution time: 21_678_000 picoseconds.
+		Weight::from_parts(23_289_000, 4326)
 			.saturating_add(T::DbWeight::get().reads(2_u64))
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
@@ -789,8 +791,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `867`
 		//  Estimated: `7662`
-		// Minimum execution time: 92_929_000 picoseconds.
-		Weight::from_parts(98_339_000, 7662)
+		// Minimum execution time: 93_739_000 picoseconds.
+		Weight::from_parts(98_596_000, 7662)
 			.saturating_add(T::DbWeight::get().reads(9_u64))
 			.saturating_add(T::DbWeight::get().writes(10_u64))
 	}
@@ -817,10 +819,10 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `662`
 		//  Estimated: `6078 + n * (2954 ±0)`
-		// Minimum execution time: 147_563_000 picoseconds.
-		Weight::from_parts(157_767_542, 6078)
-			// Standard Error: 29_847
-			.saturating_add(Weight::from_parts(35_549_164, 0).saturating_mul(n.into()))
+		// Minimum execution time: 149_578_000 picoseconds.
+		Weight::from_parts(156_634_557, 6078)
+			// Standard Error: 27_716
+			.saturating_add(Weight::from_parts(36_535_896, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads(8_u64))
 			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(n.into())))
 			.saturating_add(T::DbWeight::get().writes(6_u64))
@@ -844,10 +846,10 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `692`
 		//  Estimated: `4326 + n * (2954 ±0)`
-		// Minimum execution time: 76_467_000 picoseconds.
-		Weight::from_parts(92_760_761, 4326)
-			// Standard Error: 51_872
-			.saturating_add(Weight::from_parts(35_081_957, 0).saturating_mul(n.into()))
+		// Minimum execution time: 77_393_000 picoseconds.
+		Weight::from_parts(91_635_666, 4326)
+			// Standard Error: 49_143
+			.saturating_add(Weight::from_parts(35_663_703, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads(4_u64))
 			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(n.into())))
 			.saturating_add(T::DbWeight::get().writes(2_u64))
@@ -872,8 +874,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `109`
 		//  Estimated: `3549`
-		// Minimum execution time: 37_102_000 picoseconds.
-		Weight::from_parts(39_977_000, 3549)
+		// Minimum execution time: 37_617_000 picoseconds.
+		Weight::from_parts(40_198_000, 3549)
 			.saturating_add(RocksDbWeight::get().reads(2_u64))
 			.saturating_add(RocksDbWeight::get().writes(5_u64))
 	}
@@ -891,8 +893,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `109`
 		//  Estimated: `3549`
-		// Minimum execution time: 21_650_000 picoseconds.
-		Weight::from_parts(23_360_000, 3549)
+		// Minimum execution time: 21_721_000 picoseconds.
+		Weight::from_parts(23_522_000, 3549)
 			.saturating_add(RocksDbWeight::get().reads(2_u64))
 			.saturating_add(RocksDbWeight::get().writes(5_u64))
 	}
@@ -919,16 +921,18 @@ impl WeightInfo for () {
 	/// The range of component `m` is `[0, 1000]`.
 	/// The range of component `c` is `[0, 1000]`.
 	/// The range of component `a` is `[0, 1000]`.
-	fn destroy(m: u32, _c: u32, a: u32, ) -> Weight {
+	fn destroy(m: u32, c: u32, a: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `32539 + a * (119 ±0)`
 		//  Estimated: `2523990 + a * (2954 ±0)`
-		// Minimum execution time: 1_498_637_000 picoseconds.
-		Weight::from_parts(1_429_720_148, 2523990)
-			// Standard Error: 11_002
-			.saturating_add(Weight::from_parts(17_017, 0).saturating_mul(m.into()))
-			// Standard Error: 11_002
-			.saturating_add(Weight::from_parts(7_845_041, 0).saturating_mul(a.into()))
+		// Minimum execution time: 1_401_195_000 picoseconds.
+		Weight::from_parts(1_308_475_241, 2523990)
+			// Standard Error: 4_703
+			.saturating_add(Weight::from_parts(52_427, 0).saturating_mul(m.into()))
+			// Standard Error: 4_703
+			.saturating_add(Weight::from_parts(33_800, 0).saturating_mul(c.into()))
+			// Standard Error: 4_703
+			.saturating_add(Weight::from_parts(7_173_339, 0).saturating_mul(a.into()))
 			.saturating_add(RocksDbWeight::get().reads(1006_u64))
 			.saturating_add(RocksDbWeight::get().reads((1_u64).saturating_mul(a.into())))
 			.saturating_add(RocksDbWeight::get().writes(1005_u64))
@@ -949,10 +953,10 @@ impl WeightInfo for () {
 	/// Proof: `Nfts::Account` (`max_values`: None, `max_size`: Some(88), added: 2563, mode: `MaxEncodedLen`)
 	fn mint() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `362`
+		//  Measured:  `488`
 		//  Estimated: `4326`
-		// Minimum execution time: 48_441_000 picoseconds.
-		Weight::from_parts(49_363_000, 4326)
+		// Minimum execution time: 57_241_000 picoseconds.
+		Weight::from_parts(60_652_000, 4326)
 			.saturating_add(RocksDbWeight::get().reads(5_u64))
 			.saturating_add(RocksDbWeight::get().writes(4_u64))
 	}
@@ -974,8 +978,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `906`
 		//  Estimated: `6108`
-		// Minimum execution time: 129_538_000 picoseconds.
-		Weight::from_parts(137_220_000, 6108)
+		// Minimum execution time: 131_046_000 picoseconds.
+		Weight::from_parts(138_437_000, 6108)
 			.saturating_add(RocksDbWeight::get().reads(8_u64))
 			.saturating_add(RocksDbWeight::get().writes(7_u64))
 	}
@@ -995,8 +999,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `488`
 		//  Estimated: `4326`
-		// Minimum execution time: 55_777_000 picoseconds.
-		Weight::from_parts(58_780_000, 4326)
+		// Minimum execution time: 55_446_000 picoseconds.
+		Weight::from_parts(58_720_000, 4326)
 			.saturating_add(RocksDbWeight::get().reads(5_u64))
 			.saturating_add(RocksDbWeight::get().writes(4_u64))
 	}
@@ -1026,8 +1030,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `652`
 		//  Estimated: `4714`
-		// Minimum execution time: 70_700_000 picoseconds.
-		Weight::from_parts(74_709_000, 4714)
+		// Minimum execution time: 70_260_000 picoseconds.
+		Weight::from_parts(74_498_000, 4714)
 			.saturating_add(RocksDbWeight::get().reads(7_u64))
 			.saturating_add(RocksDbWeight::get().writes(7_u64))
 	}
@@ -1051,8 +1055,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `626`
 		//  Estimated: `4326`
-		// Minimum execution time: 48_085_000 picoseconds.
-		Weight::from_parts(51_279_000, 4326)
+		// Minimum execution time: 48_471_000 picoseconds.
+		Weight::from_parts(51_360_000, 4326)
 			.saturating_add(RocksDbWeight::get().reads(5_u64))
 			.saturating_add(RocksDbWeight::get().writes(5_u64))
 	}
@@ -1071,10 +1075,10 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `903 + i * (56 ±0)`
 		//  Estimated: `4714 + i * (3336 ±0)`
-		// Minimum execution time: 18_118_000 picoseconds.
-		Weight::from_parts(18_539_000, 4714)
-			// Standard Error: 27_602
-			.saturating_add(Weight::from_parts(25_199_962, 0).saturating_mul(i.into()))
+		// Minimum execution time: 18_091_000 picoseconds.
+		Weight::from_parts(18_825_000, 4714)
+			// Standard Error: 20_389
+			.saturating_add(Weight::from_parts(23_634_831, 0).saturating_mul(i.into()))
 			.saturating_add(RocksDbWeight::get().reads(4_u64))
 			.saturating_add(RocksDbWeight::get().reads((1_u64).saturating_mul(i.into())))
 			.saturating_add(RocksDbWeight::get().writes((1_u64).saturating_mul(i.into())))
@@ -1088,8 +1092,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `468`
 		//  Estimated: `3534`
-		// Minimum execution time: 22_375_000 picoseconds.
-		Weight::from_parts(24_007_000, 3534)
+		// Minimum execution time: 22_512_000 picoseconds.
+		Weight::from_parts(24_062_000, 3534)
 			.saturating_add(RocksDbWeight::get().reads(2_u64))
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
@@ -1101,8 +1105,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `468`
 		//  Estimated: `3534`
-		// Minimum execution time: 22_232_000 picoseconds.
-		Weight::from_parts(23_881_000, 3534)
+		// Minimum execution time: 22_078_000 picoseconds.
+		Weight::from_parts(23_751_000, 3534)
 			.saturating_add(RocksDbWeight::get().reads(2_u64))
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
@@ -1114,8 +1118,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `373`
 		//  Estimated: `3549`
-		// Minimum execution time: 18_424_000 picoseconds.
-		Weight::from_parts(19_764_000, 3549)
+		// Minimum execution time: 18_425_000 picoseconds.
+		Weight::from_parts(19_865_000, 3549)
 			.saturating_add(RocksDbWeight::get().reads(2_u64))
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
@@ -1131,8 +1135,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `595`
 		//  Estimated: `3593`
-		// Minimum execution time: 30_343_000 picoseconds.
-		Weight::from_parts(32_797_000, 3593)
+		// Minimum execution time: 30_812_000 picoseconds.
+		Weight::from_parts(32_932_000, 3593)
 			.saturating_add(RocksDbWeight::get().reads(3_u64))
 			.saturating_add(RocksDbWeight::get().writes(5_u64))
 	}
@@ -1144,8 +1148,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `402`
 		//  Estimated: `6078`
-		// Minimum execution time: 43_059_000 picoseconds.
-		Weight::from_parts(46_039_000, 6078)
+		// Minimum execution time: 43_081_000 picoseconds.
+		Weight::from_parts(45_851_000, 6078)
 			.saturating_add(RocksDbWeight::get().reads(3_u64))
 			.saturating_add(RocksDbWeight::get().writes(5_u64))
 	}
@@ -1157,8 +1161,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `344`
 		//  Estimated: `3549`
-		// Minimum execution time: 18_879_000 picoseconds.
-		Weight::from_parts(20_352_000, 3549)
+		// Minimum execution time: 18_866_000 picoseconds.
+		Weight::from_parts(20_319_000, 3549)
 			.saturating_add(RocksDbWeight::get().reads(1_u64))
 			.saturating_add(RocksDbWeight::get().writes(3_u64))
 	}
@@ -1170,8 +1174,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `309`
 		//  Estimated: `3549`
-		// Minimum execution time: 15_297_000 picoseconds.
-		Weight::from_parts(16_628_000, 3549)
+		// Minimum execution time: 15_343_000 picoseconds.
+		Weight::from_parts(16_620_000, 3549)
 			.saturating_add(RocksDbWeight::get().reads(1_u64))
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
@@ -1183,8 +1187,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `468`
 		//  Estimated: `3534`
-		// Minimum execution time: 20_777_000 picoseconds.
-		Weight::from_parts(22_401_000, 3534)
+		// Minimum execution time: 20_924_000 picoseconds.
+		Weight::from_parts(22_453_000, 3534)
 			.saturating_add(RocksDbWeight::get().reads(2_u64))
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
@@ -1202,8 +1206,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `572`
 		//  Estimated: `3944`
-		// Minimum execution time: 56_573_000 picoseconds.
-		Weight::from_parts(60_049_000, 3944)
+		// Minimum execution time: 57_230_000 picoseconds.
+		Weight::from_parts(60_272_000, 3944)
 			.saturating_add(RocksDbWeight::get().reads(5_u64))
 			.saturating_add(RocksDbWeight::get().writes(2_u64))
 	}
@@ -1215,8 +1219,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `377`
 		//  Estimated: `3944`
-		// Minimum execution time: 29_408_000 picoseconds.
-		Weight::from_parts(31_844_000, 3944)
+		// Minimum execution time: 29_590_000 picoseconds.
+		Weight::from_parts(31_833_000, 3944)
 			.saturating_add(RocksDbWeight::get().reads(2_u64))
 			.saturating_add(RocksDbWeight::get().writes(2_u64))
 	}
@@ -1236,8 +1240,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `1071`
 		//  Estimated: `4714`
-		// Minimum execution time: 60_790_000 picoseconds.
-		Weight::from_parts(64_369_000, 4714)
+		// Minimum execution time: 61_491_000 picoseconds.
+		Weight::from_parts(64_869_000, 4714)
 			.saturating_add(RocksDbWeight::get().reads(6_u64))
 			.saturating_add(RocksDbWeight::get().writes(2_u64))
 	}
@@ -1249,8 +1253,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `414`
 		//  Estimated: `4326`
-		// Minimum execution time: 19_187_000 picoseconds.
-		Weight::from_parts(20_796_000, 4326)
+		// Minimum execution time: 19_416_000 picoseconds.
+		Weight::from_parts(20_916_000, 4326)
 			.saturating_add(RocksDbWeight::get().reads(2_u64))
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
@@ -1273,10 +1277,10 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `1233 + n * (119 ±0)`
 		//  Estimated: `4714 + n * (2954 ±0)`
-		// Minimum execution time: 34_702_000 picoseconds.
-		Weight::from_parts(35_727_000, 4714)
-			// Standard Error: 8_221
-			.saturating_add(Weight::from_parts(7_458_391, 0).saturating_mul(n.into()))
+		// Minimum execution time: 34_708_000 picoseconds.
+		Weight::from_parts(35_437_000, 4714)
+			// Standard Error: 3_824
+			.saturating_add(Weight::from_parts(7_071_063, 0).saturating_mul(n.into()))
 			.saturating_add(RocksDbWeight::get().reads(7_u64))
 			.saturating_add(RocksDbWeight::get().reads((1_u64).saturating_mul(n.into())))
 			.saturating_add(RocksDbWeight::get().writes(3_u64))
@@ -1297,8 +1301,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `572`
 		//  Estimated: `3812`
-		// Minimum execution time: 45_550_000 picoseconds.
-		Weight::from_parts(48_362_000, 3812)
+		// Minimum execution time: 45_987_000 picoseconds.
+		Weight::from_parts(48_705_000, 3812)
 			.saturating_add(RocksDbWeight::get().reads(5_u64))
 			.saturating_add(RocksDbWeight::get().writes(2_u64))
 	}
@@ -1318,8 +1322,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `937`
 		//  Estimated: `4714`
-		// Minimum execution time: 52_353_000 picoseconds.
-		Weight::from_parts(55_736_000, 4714)
+		// Minimum execution time: 52_798_000 picoseconds.
+		Weight::from_parts(55_766_000, 4714)
 			.saturating_add(RocksDbWeight::get().reads(6_u64))
 			.saturating_add(RocksDbWeight::get().writes(2_u64))
 	}
@@ -1335,8 +1339,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `431`
 		//  Estimated: `3759`
-		// Minimum execution time: 41_001_000 picoseconds.
-		Weight::from_parts(43_649_000, 3759)
+		// Minimum execution time: 41_560_000 picoseconds.
+		Weight::from_parts(44_033_000, 3759)
 			.saturating_add(RocksDbWeight::get().reads(4_u64))
 			.saturating_add(RocksDbWeight::get().writes(2_u64))
 	}
@@ -1356,8 +1360,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `804`
 		//  Estimated: `4714`
-		// Minimum execution time: 49_305_000 picoseconds.
-		Weight::from_parts(52_413_000, 4714)
+		// Minimum execution time: 49_825_000 picoseconds.
+		Weight::from_parts(52_561_000, 4714)
 			.saturating_add(RocksDbWeight::get().reads(6_u64))
 			.saturating_add(RocksDbWeight::get().writes(2_u64))
 	}
@@ -1369,8 +1373,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `443`
 		//  Estimated: `4326`
-		// Minimum execution time: 22_139_000 picoseconds.
-		Weight::from_parts(23_770_000, 4326)
+		// Minimum execution time: 22_356_000 picoseconds.
+		Weight::from_parts(23_833_000, 4326)
 			.saturating_add(RocksDbWeight::get().reads(2_u64))
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
@@ -1380,8 +1384,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `451`
 		//  Estimated: `4326`
-		// Minimum execution time: 19_046_000 picoseconds.
-		Weight::from_parts(20_554_000, 4326)
+		// Minimum execution time: 18_821_000 picoseconds.
+		Weight::from_parts(20_394_000, 4326)
 			.saturating_add(RocksDbWeight::get().reads(1_u64))
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
@@ -1391,8 +1395,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `451`
 		//  Estimated: `4326`
-		// Minimum execution time: 18_207_000 picoseconds.
-		Weight::from_parts(19_701_000, 4326)
+		// Minimum execution time: 18_103_000 picoseconds.
+		Weight::from_parts(19_556_000, 4326)
 			.saturating_add(RocksDbWeight::get().reads(1_u64))
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
@@ -1402,8 +1406,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `109`
 		//  Estimated: `3517`
-		// Minimum execution time: 15_863_000 picoseconds.
-		Weight::from_parts(17_145_000, 3517)
+		// Minimum execution time: 15_765_000 picoseconds.
+		Weight::from_parts(17_080_000, 3517)
 			.saturating_add(RocksDbWeight::get().reads(1_u64))
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
@@ -1415,8 +1419,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `373`
 		//  Estimated: `3549`
-		// Minimum execution time: 19_931_000 picoseconds.
-		Weight::from_parts(21_408_000, 3549)
+		// Minimum execution time: 20_108_000 picoseconds.
+		Weight::from_parts(21_501_000, 3549)
 			.saturating_add(RocksDbWeight::get().reads(2_u64))
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
@@ -1428,8 +1432,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `356`
 		//  Estimated: `3538`
-		// Minimum execution time: 19_292_000 picoseconds.
-		Weight::from_parts(20_747_000, 3538)
+		// Minimum execution time: 19_618_000 picoseconds.
+		Weight::from_parts(20_989_000, 3538)
 			.saturating_add(RocksDbWeight::get().reads(2_u64))
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
@@ -1445,8 +1449,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `551`
 		//  Estimated: `4326`
-		// Minimum execution time: 26_421_000 picoseconds.
-		Weight::from_parts(28_224_000, 4326)
+		// Minimum execution time: 26_518_000 picoseconds.
+		Weight::from_parts(28_195_000, 4326)
 			.saturating_add(RocksDbWeight::get().reads(3_u64))
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
@@ -1470,8 +1474,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `738`
 		//  Estimated: `4326`
-		// Minimum execution time: 58_606_000 picoseconds.
-		Weight::from_parts(62_137_000, 4326)
+		// Minimum execution time: 58_377_000 picoseconds.
+		Weight::from_parts(62_258_000, 4326)
 			.saturating_add(RocksDbWeight::get().reads(6_u64))
 			.saturating_add(RocksDbWeight::get().writes(5_u64))
 	}
@@ -1480,10 +1484,10 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_605_000 picoseconds.
-		Weight::from_parts(4_354_623, 0)
-			// Standard Error: 1_315
-			.saturating_add(Weight::from_parts(2_019_904, 0).saturating_mul(n.into()))
+		// Minimum execution time: 2_633_000 picoseconds.
+		Weight::from_parts(4_337_521, 0)
+			// Standard Error: 1_266
+			.saturating_add(Weight::from_parts(2_011_716, 0).saturating_mul(n.into()))
 	}
 	/// Storage: `Nfts::Item` (r:2 w:0)
 	/// Proof: `Nfts::Item` (`max_values`: None, `max_size`: Some(861), added: 3336, mode: `MaxEncodedLen`)
@@ -1493,8 +1497,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `475`
 		//  Estimated: `7662`
-		// Minimum execution time: 23_120_000 picoseconds.
-		Weight::from_parts(25_020_000, 7662)
+		// Minimum execution time: 23_122_000 picoseconds.
+		Weight::from_parts(24_941_000, 7662)
 			.saturating_add(RocksDbWeight::get().reads(2_u64))
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
@@ -1506,8 +1510,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `546`
 		//  Estimated: `4326`
-		// Minimum execution time: 21_729_000 picoseconds.
-		Weight::from_parts(23_290_000, 4326)
+		// Minimum execution time: 21_678_000 picoseconds.
+		Weight::from_parts(23_289_000, 4326)
 			.saturating_add(RocksDbWeight::get().reads(2_u64))
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
@@ -1531,8 +1535,8 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `867`
 		//  Estimated: `7662`
-		// Minimum execution time: 92_929_000 picoseconds.
-		Weight::from_parts(98_339_000, 7662)
+		// Minimum execution time: 93_739_000 picoseconds.
+		Weight::from_parts(98_596_000, 7662)
 			.saturating_add(RocksDbWeight::get().reads(9_u64))
 			.saturating_add(RocksDbWeight::get().writes(10_u64))
 	}
@@ -1559,10 +1563,10 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `662`
 		//  Estimated: `6078 + n * (2954 ±0)`
-		// Minimum execution time: 147_563_000 picoseconds.
-		Weight::from_parts(157_767_542, 6078)
-			// Standard Error: 29_847
-			.saturating_add(Weight::from_parts(35_549_164, 0).saturating_mul(n.into()))
+		// Minimum execution time: 149_578_000 picoseconds.
+		Weight::from_parts(156_634_557, 6078)
+			// Standard Error: 27_716
+			.saturating_add(Weight::from_parts(36_535_896, 0).saturating_mul(n.into()))
 			.saturating_add(RocksDbWeight::get().reads(8_u64))
 			.saturating_add(RocksDbWeight::get().reads((1_u64).saturating_mul(n.into())))
 			.saturating_add(RocksDbWeight::get().writes(6_u64))
@@ -1586,10 +1590,10 @@ impl WeightInfo for () {
 		// Proof Size summary in bytes:
 		//  Measured:  `692`
 		//  Estimated: `4326 + n * (2954 ±0)`
-		// Minimum execution time: 76_467_000 picoseconds.
-		Weight::from_parts(92_760_761, 4326)
-			// Standard Error: 51_872
-			.saturating_add(Weight::from_parts(35_081_957, 0).saturating_mul(n.into()))
+		// Minimum execution time: 77_393_000 picoseconds.
+		Weight::from_parts(91_635_666, 4326)
+			// Standard Error: 49_143
+			.saturating_add(Weight::from_parts(35_663_703, 0).saturating_mul(n.into()))
 			.saturating_add(RocksDbWeight::get().reads(4_u64))
 			.saturating_add(RocksDbWeight::get().reads((1_u64).saturating_mul(n.into())))
 			.saturating_add(RocksDbWeight::get().writes(2_u64))

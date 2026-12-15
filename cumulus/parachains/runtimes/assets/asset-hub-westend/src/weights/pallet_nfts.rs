@@ -18,7 +18,7 @@
 //! THIS FILE WAS AUTO-GENERATED USING THE SUBSTRATE BENCHMARK CLI VERSION 32.0.0
 //! DATE: 2026-12-15, STEPS: `50`, REPEAT: `20`, LOW RANGE: `[]`, HIGH RANGE: `[]`
 //! WORST CASE MAP SIZE: `1000000`
-//! HOSTNAME: `e88a3dbed0bb`, CPU: `Intel(R) Xeon(R) CPU @ 2.60GHz`
+//! HOSTNAME: `c544a44bf300`, CPU: `Intel(R) Xeon(R) CPU @ 2.60GHz`
 //! WASM-EXECUTION: `Compiled`, CHAIN: `None`, DB CACHE: 1024
 
 // Executed Command:
@@ -64,8 +64,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `4`
 		//  Estimated: `3549`
-		// Minimum execution time: 39_757_000 picoseconds.
-		Weight::from_parts(43_150_000, 0)
+		// Minimum execution time: 39_224_000 picoseconds.
+		Weight::from_parts(42_390_000, 0)
 			.saturating_add(Weight::from_parts(0, 3549))
 			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().writes(5))
@@ -84,8 +84,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `4`
 		//  Estimated: `3549`
-		// Minimum execution time: 22_371_000 picoseconds.
-		Weight::from_parts(24_287_000, 0)
+		// Minimum execution time: 22_297_000 picoseconds.
+		Weight::from_parts(24_159_000, 0)
 			.saturating_add(Weight::from_parts(0, 3549))
 			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().writes(5))
@@ -117,15 +117,15 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `34172 + a * (119 ±0)`
 		//  Estimated: `2523990 + a * (2954 ±0)`
-		// Minimum execution time: 1_591_658_000 picoseconds.
-		Weight::from_parts(1_457_242_841, 0)
+		// Minimum execution time: 1_483_229_000 picoseconds.
+		Weight::from_parts(1_360_022_734, 0)
 			.saturating_add(Weight::from_parts(0, 2523990))
-			// Standard Error: 11_491
-			.saturating_add(Weight::from_parts(38_483, 0).saturating_mul(m.into()))
-			// Standard Error: 11_491
-			.saturating_add(Weight::from_parts(15_257, 0).saturating_mul(c.into()))
-			// Standard Error: 11_491
-			.saturating_add(Weight::from_parts(8_326_915, 0).saturating_mul(a.into()))
+			// Standard Error: 4_502
+			.saturating_add(Weight::from_parts(100_703, 0).saturating_mul(m.into()))
+			// Standard Error: 4_502
+			.saturating_add(Weight::from_parts(36_139, 0).saturating_mul(c.into()))
+			// Standard Error: 4_502
+			.saturating_add(Weight::from_parts(7_350_630, 0).saturating_mul(a.into()))
 			.saturating_add(T::DbWeight::get().reads(1006))
 			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(a.into())))
 			.saturating_add(T::DbWeight::get().writes(1005))
@@ -152,8 +152,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `383`
 		//  Estimated: `4326`
-		// Minimum execution time: 59_519_000 picoseconds.
-		Weight::from_parts(63_107_000, 0)
+		// Minimum execution time: 61_678_000 picoseconds.
+		Weight::from_parts(65_818_000, 0)
 			.saturating_add(Weight::from_parts(0, 4326))
 			.saturating_add(T::DbWeight::get().reads(7))
 			.saturating_add(T::DbWeight::get().writes(4))
@@ -180,8 +180,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `1873`
 		//  Estimated: `6108`
-		// Minimum execution time: 141_472_000 picoseconds.
-		Weight::from_parts(148_383_000, 0)
+		// Minimum execution time: 140_136_000 picoseconds.
+		Weight::from_parts(147_038_000, 0)
 			.saturating_add(Weight::from_parts(0, 6108))
 			.saturating_add(T::DbWeight::get().reads(10))
 			.saturating_add(T::DbWeight::get().writes(7))
@@ -202,8 +202,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `383`
 		//  Estimated: `4326`
-		// Minimum execution time: 59_376_000 picoseconds.
-		Weight::from_parts(62_848_000, 0)
+		// Minimum execution time: 58_540_000 picoseconds.
+		Weight::from_parts(61_875_000, 0)
 			.saturating_add(Weight::from_parts(0, 4326))
 			.saturating_add(T::DbWeight::get().reads(5))
 			.saturating_add(T::DbWeight::get().writes(4))
@@ -234,8 +234,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `2285`
 		//  Estimated: `4714`
-		// Minimum execution time: 78_601_000 picoseconds.
-		Weight::from_parts(83_100_000, 0)
+		// Minimum execution time: 77_416_000 picoseconds.
+		Weight::from_parts(81_579_000, 0)
 			.saturating_add(Weight::from_parts(0, 4714))
 			.saturating_add(T::DbWeight::get().reads(7))
 			.saturating_add(T::DbWeight::get().writes(7))
@@ -260,8 +260,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `521`
 		//  Estimated: `4326`
-		// Minimum execution time: 52_196_000 picoseconds.
-		Weight::from_parts(55_126_000, 0)
+		// Minimum execution time: 51_295_000 picoseconds.
+		Weight::from_parts(54_405_000, 0)
 			.saturating_add(Weight::from_parts(0, 4326))
 			.saturating_add(T::DbWeight::get().reads(5))
 			.saturating_add(T::DbWeight::get().writes(5))
@@ -281,11 +281,11 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `2536 + i * (56 ±0)`
 		//  Estimated: `4714 + i * (3336 ±0)`
-		// Minimum execution time: 18_008_000 picoseconds.
-		Weight::from_parts(18_484_000, 0)
+		// Minimum execution time: 17_732_000 picoseconds.
+		Weight::from_parts(18_083_000, 0)
 			.saturating_add(Weight::from_parts(0, 4714))
-			// Standard Error: 32_040
-			.saturating_add(Weight::from_parts(26_167_329, 0).saturating_mul(i.into()))
+			// Standard Error: 27_891
+			.saturating_add(Weight::from_parts(24_124_759, 0).saturating_mul(i.into()))
 			.saturating_add(T::DbWeight::get().reads(4))
 			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(i.into())))
 			.saturating_add(T::DbWeight::get().writes((1_u64).saturating_mul(i.into())))
@@ -299,8 +299,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `363`
 		//  Estimated: `3534`
-		// Minimum execution time: 22_216_000 picoseconds.
-		Weight::from_parts(23_928_000, 0)
+		// Minimum execution time: 21_839_000 picoseconds.
+		Weight::from_parts(23_410_000, 0)
 			.saturating_add(Weight::from_parts(0, 3534))
 			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().writes(1))
@@ -313,8 +313,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `363`
 		//  Estimated: `3534`
-		// Minimum execution time: 22_031_000 picoseconds.
-		Weight::from_parts(23_828_000, 0)
+		// Minimum execution time: 21_726_000 picoseconds.
+		Weight::from_parts(23_295_000, 0)
 			.saturating_add(Weight::from_parts(0, 3534))
 			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().writes(1))
@@ -327,8 +327,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `268`
 		//  Estimated: `3549`
-		// Minimum execution time: 18_365_000 picoseconds.
-		Weight::from_parts(19_908_000, 0)
+		// Minimum execution time: 18_046_000 picoseconds.
+		Weight::from_parts(19_480_000, 0)
 			.saturating_add(Weight::from_parts(0, 3549))
 			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().writes(1))
@@ -345,8 +345,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `1727`
 		//  Estimated: `3593`
-		// Minimum execution time: 38_415_000 picoseconds.
-		Weight::from_parts(41_414_000, 0)
+		// Minimum execution time: 38_052_000 picoseconds.
+		Weight::from_parts(40_608_000, 0)
 			.saturating_add(Weight::from_parts(0, 3593))
 			.saturating_add(T::DbWeight::get().reads(3))
 			.saturating_add(T::DbWeight::get().writes(5))
@@ -359,8 +359,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `297`
 		//  Estimated: `6078`
-		// Minimum execution time: 45_899_000 picoseconds.
-		Weight::from_parts(49_334_000, 0)
+		// Minimum execution time: 45_690_000 picoseconds.
+		Weight::from_parts(48_807_000, 0)
 			.saturating_add(Weight::from_parts(0, 6078))
 			.saturating_add(T::DbWeight::get().reads(3))
 			.saturating_add(T::DbWeight::get().writes(5))
@@ -373,8 +373,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `239`
 		//  Estimated: `3549`
-		// Minimum execution time: 19_266_000 picoseconds.
-		Weight::from_parts(21_155_000, 0)
+		// Minimum execution time: 19_169_000 picoseconds.
+		Weight::from_parts(20_803_000, 0)
 			.saturating_add(Weight::from_parts(0, 3549))
 			.saturating_add(T::DbWeight::get().reads(1))
 			.saturating_add(T::DbWeight::get().writes(3))
@@ -387,8 +387,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `204`
 		//  Estimated: `3549`
-		// Minimum execution time: 14_619_000 picoseconds.
-		Weight::from_parts(16_086_000, 0)
+		// Minimum execution time: 14_355_000 picoseconds.
+		Weight::from_parts(15_703_000, 0)
 			.saturating_add(Weight::from_parts(0, 3549))
 			.saturating_add(T::DbWeight::get().reads(1))
 			.saturating_add(T::DbWeight::get().writes(1))
@@ -401,8 +401,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `363`
 		//  Estimated: `3534`
-		// Minimum execution time: 20_973_000 picoseconds.
-		Weight::from_parts(22_664_000, 0)
+		// Minimum execution time: 20_424_000 picoseconds.
+		Weight::from_parts(22_024_000, 0)
 			.saturating_add(Weight::from_parts(0, 3534))
 			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().writes(1))
@@ -421,8 +421,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `467`
 		//  Estimated: `3944`
-		// Minimum execution time: 60_984_000 picoseconds.
-		Weight::from_parts(64_936_000, 0)
+		// Minimum execution time: 59_305_000 picoseconds.
+		Weight::from_parts(63_120_000, 0)
 			.saturating_add(Weight::from_parts(0, 3944))
 			.saturating_add(T::DbWeight::get().reads(5))
 			.saturating_add(T::DbWeight::get().writes(2))
@@ -435,8 +435,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `272`
 		//  Estimated: `3944`
-		// Minimum execution time: 30_064_000 picoseconds.
-		Weight::from_parts(32_316_000, 0)
+		// Minimum execution time: 28_778_000 picoseconds.
+		Weight::from_parts(31_290_000, 0)
 			.saturating_add(Weight::from_parts(0, 3944))
 			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().writes(2))
@@ -457,8 +457,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `2704`
 		//  Estimated: `4714`
-		// Minimum execution time: 69_393_000 picoseconds.
-		Weight::from_parts(73_608_000, 0)
+		// Minimum execution time: 68_212_000 picoseconds.
+		Weight::from_parts(71_879_000, 0)
 			.saturating_add(Weight::from_parts(0, 4714))
 			.saturating_add(T::DbWeight::get().reads(6))
 			.saturating_add(T::DbWeight::get().writes(2))
@@ -471,8 +471,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `309`
 		//  Estimated: `4466`
-		// Minimum execution time: 19_237_000 picoseconds.
-		Weight::from_parts(21_125_000, 0)
+		// Minimum execution time: 18_681_000 picoseconds.
+		Weight::from_parts(20_485_000, 0)
 			.saturating_add(Weight::from_parts(0, 4466))
 			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().writes(1))
@@ -496,11 +496,11 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `4136 + n * (119 ±0)`
 		//  Estimated: `4714 + n * (2954 ±0)`
-		// Minimum execution time: 38_465_000 picoseconds.
-		Weight::from_parts(39_717_000, 0)
+		// Minimum execution time: 38_343_000 picoseconds.
+		Weight::from_parts(19_246_171, 0)
 			.saturating_add(Weight::from_parts(0, 4714))
-			// Standard Error: 6_984
-			.saturating_add(Weight::from_parts(7_894_121, 0).saturating_mul(n.into()))
+			// Standard Error: 6_520
+			.saturating_add(Weight::from_parts(7_341_007, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads(7))
 			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(n.into())))
 			.saturating_add(T::DbWeight::get().writes(3))
@@ -521,8 +521,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `467`
 		//  Estimated: `3812`
-		// Minimum execution time: 49_370_000 picoseconds.
-		Weight::from_parts(52_542_000, 0)
+		// Minimum execution time: 48_306_000 picoseconds.
+		Weight::from_parts(51_328_000, 0)
 			.saturating_add(Weight::from_parts(0, 3812))
 			.saturating_add(T::DbWeight::get().reads(5))
 			.saturating_add(T::DbWeight::get().writes(2))
@@ -543,8 +543,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `2570`
 		//  Estimated: `4714`
-		// Minimum execution time: 60_814_000 picoseconds.
-		Weight::from_parts(64_761_000, 0)
+		// Minimum execution time: 59_809_000 picoseconds.
+		Weight::from_parts(63_027_000, 0)
 			.saturating_add(Weight::from_parts(0, 4714))
 			.saturating_add(T::DbWeight::get().reads(6))
 			.saturating_add(T::DbWeight::get().writes(2))
@@ -561,8 +561,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `326`
 		//  Estimated: `3759`
-		// Minimum execution time: 44_060_000 picoseconds.
-		Weight::from_parts(47_377_000, 0)
+		// Minimum execution time: 43_904_000 picoseconds.
+		Weight::from_parts(46_654_000, 0)
 			.saturating_add(Weight::from_parts(0, 3759))
 			.saturating_add(T::DbWeight::get().reads(4))
 			.saturating_add(T::DbWeight::get().writes(2))
@@ -583,8 +583,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `2437`
 		//  Estimated: `4714`
-		// Minimum execution time: 57_525_000 picoseconds.
-		Weight::from_parts(60_830_000, 0)
+		// Minimum execution time: 56_288_000 picoseconds.
+		Weight::from_parts(59_460_000, 0)
 			.saturating_add(Weight::from_parts(0, 4714))
 			.saturating_add(T::DbWeight::get().reads(6))
 			.saturating_add(T::DbWeight::get().writes(2))
@@ -601,8 +601,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `338`
 		//  Estimated: `4326`
-		// Minimum execution time: 24_872_000 picoseconds.
-		Weight::from_parts(26_818_000, 0)
+		// Minimum execution time: 24_713_000 picoseconds.
+		Weight::from_parts(26_527_000, 0)
 			.saturating_add(Weight::from_parts(0, 4326))
 			.saturating_add(T::DbWeight::get().reads(4))
 			.saturating_add(T::DbWeight::get().writes(1))
@@ -617,8 +617,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `346`
 		//  Estimated: `4326`
-		// Minimum execution time: 21_662_000 picoseconds.
-		Weight::from_parts(23_425_000, 0)
+		// Minimum execution time: 21_540_000 picoseconds.
+		Weight::from_parts(23_097_000, 0)
 			.saturating_add(Weight::from_parts(0, 4326))
 			.saturating_add(T::DbWeight::get().reads(3))
 			.saturating_add(T::DbWeight::get().writes(1))
@@ -629,8 +629,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `346`
 		//  Estimated: `4326`
-		// Minimum execution time: 17_876_000 picoseconds.
-		Weight::from_parts(19_382_000, 0)
+		// Minimum execution time: 17_729_000 picoseconds.
+		Weight::from_parts(19_175_000, 0)
 			.saturating_add(Weight::from_parts(0, 4326))
 			.saturating_add(T::DbWeight::get().reads(1))
 			.saturating_add(T::DbWeight::get().writes(1))
@@ -641,8 +641,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `4`
 		//  Estimated: `3517`
-		// Minimum execution time: 15_155_000 picoseconds.
-		Weight::from_parts(16_776_000, 0)
+		// Minimum execution time: 14_917_000 picoseconds.
+		Weight::from_parts(16_445_000, 0)
 			.saturating_add(Weight::from_parts(0, 3517))
 			.saturating_add(T::DbWeight::get().reads(1))
 			.saturating_add(T::DbWeight::get().writes(1))
@@ -655,8 +655,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `268`
 		//  Estimated: `3549`
-		// Minimum execution time: 19_858_000 picoseconds.
-		Weight::from_parts(21_600_000, 0)
+		// Minimum execution time: 19_767_000 picoseconds.
+		Weight::from_parts(21_330_000, 0)
 			.saturating_add(Weight::from_parts(0, 3549))
 			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().writes(1))
@@ -669,8 +669,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `251`
 		//  Estimated: `3538`
-		// Minimum execution time: 19_259_000 picoseconds.
-		Weight::from_parts(20_840_000, 0)
+		// Minimum execution time: 19_221_000 picoseconds.
+		Weight::from_parts(20_740_000, 0)
 			.saturating_add(Weight::from_parts(0, 3538))
 			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().writes(1))
@@ -687,8 +687,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `446`
 		//  Estimated: `4326`
-		// Minimum execution time: 28_247_000 picoseconds.
-		Weight::from_parts(30_394_000, 0)
+		// Minimum execution time: 28_050_000 picoseconds.
+		Weight::from_parts(30_038_000, 0)
 			.saturating_add(Weight::from_parts(0, 4326))
 			.saturating_add(T::DbWeight::get().reads(3))
 			.saturating_add(T::DbWeight::get().writes(1))
@@ -713,8 +713,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `633`
 		//  Estimated: `4326`
-		// Minimum execution time: 61_203_000 picoseconds.
-		Weight::from_parts(64_627_000, 0)
+		// Minimum execution time: 61_161_000 picoseconds.
+		Weight::from_parts(64_220_000, 0)
 			.saturating_add(Weight::from_parts(0, 4326))
 			.saturating_add(T::DbWeight::get().reads(6))
 			.saturating_add(T::DbWeight::get().writes(5))
@@ -724,11 +724,11 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_697_000 picoseconds.
-		Weight::from_parts(4_482_762, 0)
+		// Minimum execution time: 2_658_000 picoseconds.
+		Weight::from_parts(4_382_903, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 1_472
-			.saturating_add(Weight::from_parts(2_374_041, 0).saturating_mul(n.into()))
+			// Standard Error: 1_399
+			.saturating_add(Weight::from_parts(2_308_445, 0).saturating_mul(n.into()))
 	}
 	/// Storage: `Nfts::Item` (r:2 w:0)
 	/// Proof: `Nfts::Item` (`max_values`: None, `max_size`: Some(861), added: 3336, mode: `MaxEncodedLen`)
@@ -740,8 +740,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `399`
 		//  Estimated: `7662`
-		// Minimum execution time: 27_199_000 picoseconds.
-		Weight::from_parts(29_503_000, 0)
+		// Minimum execution time: 27_026_000 picoseconds.
+		Weight::from_parts(29_044_000, 0)
 			.saturating_add(Weight::from_parts(0, 7662))
 			.saturating_add(T::DbWeight::get().reads(3))
 			.saturating_add(T::DbWeight::get().writes(1))
@@ -756,8 +756,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `470`
 		//  Estimated: `4326`
-		// Minimum execution time: 27_486_000 picoseconds.
-		Weight::from_parts(29_595_000, 0)
+		// Minimum execution time: 27_033_000 picoseconds.
+		Weight::from_parts(28_812_000, 0)
 			.saturating_add(Weight::from_parts(0, 4326))
 			.saturating_add(T::DbWeight::get().reads(3))
 			.saturating_add(T::DbWeight::get().writes(1))
@@ -784,8 +784,8 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `791`
 		//  Estimated: `7662`
-		// Minimum execution time: 101_238_000 picoseconds.
-		Weight::from_parts(106_830_000, 0)
+		// Minimum execution time: 100_863_000 picoseconds.
+		Weight::from_parts(106_101_000, 0)
 			.saturating_add(Weight::from_parts(0, 7662))
 			.saturating_add(T::DbWeight::get().reads(10))
 			.saturating_add(T::DbWeight::get().writes(10))
@@ -815,11 +815,11 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 		// Proof Size summary in bytes:
 		//  Measured:  `1823`
 		//  Estimated: `6078 + n * (2954 ±0)`
-		// Minimum execution time: 164_254_000 picoseconds.
-		Weight::from_parts(175_691_967, 0)
+		// Minimum execution time: 164_883_000 picoseconds.
+		Weight::from_parts(176_953_372, 0)
 			.saturating_add(Weight::from_parts(0, 6078))
-			// Standard Error: 39_670
-			.saturating_add(Weight::from_parts(39_611_286, 0).saturating_mul(n.into()))
+			// Standard Error: 40_208
+			.saturating_add(Weight::from_parts(36_960_468, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads(9))
 			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(n.into())))
 			.saturating_add(T::DbWeight::get().writes(6))
@@ -844,12 +844,12 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 	fn set_attributes_pre_signed(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `1650`
-		//  Estimated: `4466 + n * (2954 ±12)`
-		// Minimum execution time: 79_281_000 picoseconds.
-		Weight::from_parts(100_301_729, 0)
+		//  Estimated: `4466 + n * (2954 ±0)`
+		// Minimum execution time: 84_060_000 picoseconds.
+		Weight::from_parts(102_170_846, 0)
 			.saturating_add(Weight::from_parts(0, 4466))
-			// Standard Error: 65_747
-			.saturating_add(Weight::from_parts(38_270_687, 0).saturating_mul(n.into()))
+			// Standard Error: 62_423
+			.saturating_add(Weight::from_parts(36_480_298, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads(5))
 			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(n.into())))
 			.saturating_add(T::DbWeight::get().writes(2))
