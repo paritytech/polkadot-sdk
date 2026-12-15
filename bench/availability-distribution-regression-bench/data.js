@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797353953340,
+  "lastUpdate": 1797357784524,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "nasihudeen04@gmail.com",
-            "name": "Nasihudeen Jimoh",
-            "username": "Kanasjnr"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "8efd63e335c0419b540458e0721426ffcdc37f75",
-          "message": "Remove deprecated ConvertedConcreteAssetId type alias (#12472)\n\n## Summary\nRemoves the deprecated `ConvertedConcreteAssetId` type alias from\n`staging-xcm-builder`. All usages should use `ConvertedConcreteId`\ndirectly.\nPart of #11561\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>\nCo-authored-by: muharem <ismailov.m.h@gmail.com>",
-          "timestamp": "2026-06-28T19:32:58Z",
-          "tree_id": "b4a95b1ed817d2091d7d02c37615d7035a2abb0a",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/8efd63e335c0419b540458e0721426ffcdc37f75"
-        },
-        "date": 1782681337848,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010207748933333309,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007575089253333333,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.023774252660000005,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14774429739333336,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.010077779799999988,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "11329616+Klapeyron@users.noreply.github.com",
+            "name": "Tomasz",
+            "username": "Klapeyron"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "29490f37af4f87c2c347e36c17a0d2ca53e0b555",
+          "message": "BABE: restore epoch changes when the inner import does not import the block (#14325)\n\n# Description\n\n`BabeBlockImport::import_block` adds a block's epoch change to the\nin-memory epoch tree before the inner import and restores the tree only\nif the inner import returns an error. When the inner import returns `Ok`\nwithout importing the block (e.g. `MissingState`), the entry stays.\nEpoch lookups that reach it fail with `UnknownBlock`, and the next\nepoch-change block writes it to disk with the rest of the tree, so a\nrestart does not clear it.\n\nThis restores the tree for every result other than\n`Ok(ImportResult::Imported(_))`. Together with #14305, the tree is only\nchanged when the block is imported.\n\n## Integration\n\nNo API changes. Node-side only.\n\n## Review Notes\n\n\n`epoch_changes_are_restored_when_the_inner_import_does_not_import_the_block`\nreturns `MissingState` for an epoch-change block and checks that the\ntree is unchanged and that epoch lookups on a sibling still work. It\nfails without the fix.\n\nThis PR was prepared with AI assistance.\n\n# Checklist\n\n* [x] My PR includes a detailed description as outlined in the\n\"Description\" and its two subsections above.\n* [ ] My PR follows the [labeling\nrequirements](https://github.com/paritytech/polkadot-sdk/blob/master/docs/contributor/CONTRIBUTING.md#Process)\nof this project (at minimum one label for `T` required)\n    * External contributors: Use `/cmd label <label-name>` to add labels\n* [ ] I have made corresponding changes to the documentation (if\napplicable)\n* [x] I have added tests that prove my fix is effective or that my\nfeature works (if applicable)\n\n---------\n\nSigned-off-by: Tomasz Bartos <tomasz.bartos@shielded.io>",
+          "timestamp": "2026-12-15T16:26:39Z",
+          "tree_id": "48d0e247a2a9ca9e7605b1cf46d93282199e90b8",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/29490f37af4f87c2c347e36c17a0d2ca53e0b555"
+        },
+        "date": 1797357738143,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.01022164043999998,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007892544966666666,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14389142654666673,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.024134071453333336,
             "unit": "seconds"
           }
         ]
