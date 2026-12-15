@@ -634,6 +634,33 @@ fn cancel_item_attributes_approval_stops_at_witness() {
 }
 
 #[test]
+fn destroy_rejects_more_attributes_than_counted() {
+	new_test_ext().execute_with(|| {
+		assert_ok!(Nfts::force_create(
+			RuntimeOrigin::root(),
+			account(1),
+			default_collection_config()
+		));
+		// An attribute that the counter of the collection misses.
+		let key: BoundedVec<u8, <Test as Config>::KeyLimit> = bvec![0];
+		let value: BoundedVec<u8, <Test as Config>::ValueLimit> = bvec![0];
+		let deposit: AttributeDepositOf<Test, ()> = AttributeDeposit { account: None, amount: 0 };
+		Attribute::<Test>::insert(
+			(0, None::<u32>, AttributeNamespace::<AccountIdOf<Test>>::Pallet, key),
+			(value, deposit),
+		);
+		assert_eq!(attributes_stored(0), 1);
+		assert_eq!(attributes_counted(0), 0);
+
+		let witness = Collection::<Test>::get(0).unwrap().destroy_witness();
+		assert_noop!(
+			Nfts::destroy(RuntimeOrigin::signed(account(1)), 0, witness),
+			Error::<Test>::BadWitness
+		);
+	});
+}
+
+#[test]
 fn transfer_should_work() {
 	new_test_ext().execute_with(|| {
 		assert_ok!(Nfts::force_create(

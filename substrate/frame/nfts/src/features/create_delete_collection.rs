@@ -86,6 +86,9 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 	/// configurations for the collection are cleared. Finally, it emits the `Destroyed` event upon
 	/// successful destruction.
 	///
+	/// On error the storage may be left changed: attributes are removed before the witness check
+	/// fails. Use storage transaction.
+	///
 	/// # Errors
 	///
 	/// This function returns a dispatch error in the following cases:
@@ -128,7 +131,10 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 			CollectionMetadataOf::<T, I>::remove(&collection);
 			Self::clear_roles(&collection)?;
 
+			let mut attributes: u32 = 0;
 			for (_, (_, deposit)) in Attribute::<T, I>::drain_prefix((&collection,)) {
+				attributes.saturating_inc();
+				ensure!(attributes <= witness.attributes, Error::<T, I>::BadWitness);
 				if !deposit.amount.is_zero() {
 					if let Some(account) = deposit.account {
 						T::Currency::unreserve(&account, deposit.amount);
