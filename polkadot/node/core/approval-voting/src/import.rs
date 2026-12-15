@@ -66,7 +66,7 @@ use crate::{
 
 use polkadot_node_primitives::approval::time::slot_number_to_tick;
 
-use super::{BlockClock, State, LOG_TARGET};
+use super::{BlockTiming, State, LOG_TARGET};
 
 #[derive(Debug)]
 struct ImportedBlockInfo {
@@ -311,7 +311,7 @@ async fn imported_block_info<Sender: SubsystemSender<RuntimeApiMessage>>(
 pub struct BlockImportedCandidates {
 	pub block_hash: Hash,
 	pub block_number: BlockNumber,
-	pub clock: BlockClock,
+	pub timing: BlockTiming,
 	pub imported_candidates: Vec<(CandidateHash, CandidateEntry)>,
 }
 
@@ -456,16 +456,23 @@ pub(crate) async fn handle_new_head<
 				.await
 			{
 				Some(session_info) => session_info,
-				None => return Ok(Vec::new()),
+				None => {
+					gum::warn!(
+						target: LOG_TARGET,
+						?block_hash,
+						"Session info unavailable, skipping remaining blocks",
+					);
+					break;
+				},
 			};
 
 		let slot_tick = slot_number_to_tick(state.slot_duration_millis, slot);
-		let clock = BlockClock::new(slot_tick, Some(import_tick));
-		if clock.approval_floor_tick().is_some() {
+		let timing = BlockTiming::new(slot_tick, import_tick);
+		if matches!(timing, BlockTiming::Late(_)) {
 			gum::debug!(
 				target: LOG_TARGET,
 				?block_hash,
-				late_by_ticks = import_tick.saturating_sub(slot_tick),
+				?timing,
 				"Late block import, delaying approval",
 			);
 		}
@@ -586,7 +593,7 @@ pub(crate) async fn handle_new_head<
 		imported_candidates.push(BlockImportedCandidates {
 			block_hash,
 			block_number: block_header.number,
-			clock,
+			timing,
 			imported_candidates: candidate_entries
 				.into_iter()
 				.map(|(h, e)| (h, e.into()))
@@ -670,7 +677,7 @@ pub(crate) mod tests {
 				MAX_BLOCKS_WITH_ASSIGNMENT_TIMESTAMPS,
 			)),
 			no_show_stats: Default::default(),
-			block_clocks: Default::default(),
+			block_timings: Default::default(),
 		}
 	}
 

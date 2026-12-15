@@ -2411,34 +2411,36 @@ fn late_imported_block_triggers_own_assignment_from_import() {
 	});
 }
 
-// Lateness boundary, graded and capped floor, restart fallback and pruning on finality.
+// Lateness boundary and graded, capped approval floor.
 #[test]
-fn late_import_clock_and_pruning() {
+fn block_timing_classifies_late_imports() {
 	let slot = SLOT_1_TICK;
 	let late = slot + LATE_IMPORT_THRESHOLD + 1;
-	let on_time = BlockClock::OnTime { slot_tick: slot };
 	let very_late = slot + 100;
 	for (import_tick, expected) in [
-		(None, on_time),
-		(Some(slot + LATE_IMPORT_THRESHOLD), on_time),
+		(slot + LATE_IMPORT_THRESHOLD, BlockTiming::OnTime { slot_tick: slot }),
 		(
-			Some(late),
-			BlockClock::Late {
+			late,
+			BlockTiming::Late(LateImport {
 				import_tick: late,
 				approval_floor_tick: late + LATE_IMPORT_THRESHOLD + 1,
-			},
+			}),
 		),
 		(
-			Some(very_late),
-			BlockClock::Late {
+			very_late,
+			BlockTiming::Late(LateImport {
 				import_tick: very_late,
 				approval_floor_tick: very_late + LATE_BLOCK_APPROVAL_DELAY,
-			},
+			}),
 		),
 	] {
-		assert_eq!(BlockClock::new(slot, import_tick), expected, "import at {import_tick:?}");
+		assert_eq!(BlockTiming::new(slot, import_tick), expected, "import at {import_tick}");
 	}
+}
 
+#[test]
+fn block_timings_pruned_on_finality() {
+	let late = LateImport { import_tick: 10, approval_floor_tick: 20 };
 	let mut state = State {
 		keystore: Arc::new(LocalKeystore::in_memory()),
 		slot_duration_millis: SLOT_DURATION_MILLIS,
@@ -2448,13 +2450,13 @@ fn late_import_clock_and_pruning() {
 			MAX_BLOCKS_WITH_ASSIGNMENT_TIMESTAMPS,
 		)),
 		no_show_stats: NoShowStats::default(),
-		block_clocks: HashMap::new(),
+		block_timings: HashMap::new(),
 	};
 	for number in 1..=3 {
-		state.block_clocks.insert(Hash::repeat_byte(number as u8), (number, on_time));
+		state.block_timings.insert(Hash::repeat_byte(number as u8), (number, late));
 	}
-	state.prune_block_clocks(2);
-	assert_eq!(state.block_clocks.keys().collect::<Vec<_>>(), vec![&Hash::repeat_byte(3)]);
+	state.prune_block_timings(2);
+	assert_eq!(state.block_timings.keys().collect::<Vec<_>>(), vec![&Hash::repeat_byte(3)]);
 }
 
 /// Imports a block at `import_tick` with `needed_approvals` assignments in `tranche` from
@@ -5693,7 +5695,7 @@ fn test_gathering_assignments_statements() {
 			MAX_BLOCKS_WITH_ASSIGNMENT_TIMESTAMPS,
 		)),
 		no_show_stats: NoShowStats::default(),
-		block_clocks: HashMap::new(),
+		block_timings: HashMap::new(),
 	};
 
 	for i in 0..200i32 {
@@ -5788,7 +5790,7 @@ fn test_observe_assignment_gathering_status() {
 			MAX_BLOCKS_WITH_ASSIGNMENT_TIMESTAMPS,
 		)),
 		no_show_stats: NoShowStats::default(),
-		block_clocks: HashMap::new(),
+		block_timings: HashMap::new(),
 	};
 
 	let metrics_inner = MetricsInner {
