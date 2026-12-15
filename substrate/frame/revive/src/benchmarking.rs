@@ -656,8 +656,10 @@ fn modexp_input(exp_bits: u32, (base, modulus): (Vec<u8>, Vec<u8>)) -> Vec<u8> {
 		.collect()
 }
 
-/// Returns the base and the modulus of the `modexp_{32,128,256,512,1024}` benchmarks for a
-/// modulus of `len` bytes.
+/// Returns the base and the odd modulus of the `modexp_odd_*` benchmarks for a modulus of `len`
+/// bytes.
+///
+/// `modexp_per_bit_inputs` returns this input from 128 bytes.
 ///
 /// The modulus and the base make the reduction of the base and the Montgomery setup take their
 /// longest paths for this modulus length.
@@ -710,6 +712,26 @@ fn modexp_even_inputs(len: usize) -> (Vec<u8>, Vec<u8>) {
 		.chain([0x02])
 		.collect();
 	(base, modulus)
+}
+
+/// Returns the base and the modulus of the `modexp_{32,128,256,512,1024}` benchmarks for a
+/// modulus of `len` bytes.
+///
+/// These benchmarks supply the cost per exponent bit. That cost depends on the modulus value
+/// through the Montgomery reduction, and an even modulus with an even base adds a walk over the
+/// exponent modulo the power-of-two factor, one word wide for a modulus of twice an odd value.
+/// At 32 bytes the input is the modulus `2 * (2^255 - 1)` with the even base of
+/// `modexp_even_inputs`, which has the largest cost per exponent bit measured at that length. From
+/// 128 bytes the inputs measured differ by less than the noise between runs, and the input of
+/// `modexp_inputs` is used.
+fn modexp_per_bit_inputs(len: usize) -> (Vec<u8>, Vec<u8>) {
+	match len {
+		32 => {
+			let (base, _) = modexp_even_inputs(32);
+			(base, iter::repeat_n(0xffu8, 31).chain([0xfe]).collect())
+		},
+		_ => modexp_inputs(len),
+	}
 }
 
 /// # Subtraction Safety
@@ -4543,12 +4565,16 @@ mod benchmarks {
 
 	/// Benchmarks the modexp precompile with a modulus of 32 bytes.
 	///
-	/// The base and the modulus come from `modexp_inputs`.
+	/// The base and the modulus come from `modexp_per_bit_inputs`. The slope over `e` is the cost
+	/// per exponent bit. The fixed part comes from `modexp_odd_32` and `modexp_even_32`.
+	///
+	/// At this length the input is the even modulus `2 * (2^255 - 1)` with an even base, the
+	/// input with the largest cost per exponent bit measured at 32 bytes.
 	///
 	/// - `e`: exponent bits beyond the first. The exponent has `e + 1` bits, every bit set.
 	#[benchmark(pov_mode = Measured)]
 	fn modexp_32(e: Linear<0, 1023>) {
-		let input = modexp_input(e + 1, modexp_inputs(32));
+		let input = modexp_input(e + 1, modexp_per_bit_inputs(32));
 		let mut call_setup = CallSetup::<T>::default();
 		let (mut ext, _) = call_setup.ext();
 
@@ -4563,12 +4589,13 @@ mod benchmarks {
 
 	/// Benchmarks the modexp precompile with a modulus of 128 bytes.
 	///
-	/// The base and the modulus come from `modexp_inputs`.
+	/// The base and the modulus come from `modexp_per_bit_inputs`. The slope over `e` is the cost
+	/// per exponent bit. The fixed part comes from `modexp_odd_128` and `modexp_even_128`.
 	///
 	/// - `e`: exponent bits beyond the first. The exponent has `e + 1` bits, every bit set.
 	#[benchmark(pov_mode = Measured)]
 	fn modexp_128(e: Linear<0, 1023>) {
-		let input = modexp_input(e + 1, modexp_inputs(128));
+		let input = modexp_input(e + 1, modexp_per_bit_inputs(128));
 		let mut call_setup = CallSetup::<T>::default();
 		let (mut ext, _) = call_setup.ext();
 
@@ -4583,12 +4610,13 @@ mod benchmarks {
 
 	/// Benchmarks the modexp precompile with a modulus of 256 bytes.
 	///
-	/// The base and the modulus come from `modexp_inputs`.
+	/// The base and the modulus come from `modexp_per_bit_inputs`. The slope over `e` is the cost
+	/// per exponent bit. The fixed part comes from `modexp_odd_256` and `modexp_even_256`.
 	///
 	/// - `e`: exponent bits beyond the first. The exponent has `e + 1` bits, every bit set.
 	#[benchmark(pov_mode = Measured)]
 	fn modexp_256(e: Linear<0, 1023>) {
-		let input = modexp_input(e + 1, modexp_inputs(256));
+		let input = modexp_input(e + 1, modexp_per_bit_inputs(256));
 		let mut call_setup = CallSetup::<T>::default();
 		let (mut ext, _) = call_setup.ext();
 
@@ -4603,12 +4631,13 @@ mod benchmarks {
 
 	/// Benchmarks the modexp precompile with a modulus of 512 bytes.
 	///
-	/// The base and the modulus come from `modexp_inputs`.
+	/// The base and the modulus come from `modexp_per_bit_inputs`. The slope over `e` is the cost
+	/// per exponent bit. The fixed part comes from `modexp_odd_512` and `modexp_even_512`.
 	///
 	/// - `e`: exponent bits beyond the first. The exponent has `e + 1` bits, every bit set.
 	#[benchmark(pov_mode = Measured)]
 	fn modexp_512(e: Linear<0, 1023>) {
-		let input = modexp_input(e + 1, modexp_inputs(512));
+		let input = modexp_input(e + 1, modexp_per_bit_inputs(512));
 		let mut call_setup = CallSetup::<T>::default();
 		let (mut ext, _) = call_setup.ext();
 
@@ -4623,12 +4652,109 @@ mod benchmarks {
 
 	/// Benchmarks the modexp precompile with a modulus of 1024 bytes.
 	///
-	/// The base and the modulus come from `modexp_inputs`.
+	/// The base and the modulus come from `modexp_per_bit_inputs`. The slope over `e` is the cost
+	/// per exponent bit. The fixed part comes from `modexp_odd_1024` and `modexp_even_1024`.
 	///
 	/// - `e`: exponent bits beyond the first. The exponent has `e + 1` bits, every bit set.
 	#[benchmark(pov_mode = Measured)]
 	fn modexp_1024(e: Linear<0, 1023>) {
-		let input = modexp_input(e + 1, modexp_inputs(1024));
+		let input = modexp_input(e + 1, modexp_per_bit_inputs(1024));
+		let mut call_setup = CallSetup::<T>::default();
+		let (mut ext, _) = call_setup.ext();
+
+		let result;
+		#[block]
+		{
+			result =
+				run_builtin_precompile(&mut ext, H160::from_low_u64_be(5).as_fixed_bytes(), input);
+		}
+		assert_eq!(result.unwrap().data.len(), 1024);
+	}
+
+	/// Benchmarks the modexp precompile with an odd modulus of 32 bytes and a one-bit exponent.
+	///
+	/// The base and the modulus come from `modexp_inputs`. This is the fixed part of the weight
+	/// for an odd modulus. The per-bit benchmark `modexp_32` uses the input of
+	/// `modexp_per_bit_inputs`, which differs at this length.
+	#[benchmark(pov_mode = Measured)]
+	fn modexp_odd_32() {
+		let input = modexp_input(1, modexp_inputs(32));
+		let mut call_setup = CallSetup::<T>::default();
+		let (mut ext, _) = call_setup.ext();
+
+		let result;
+		#[block]
+		{
+			result =
+				run_builtin_precompile(&mut ext, H160::from_low_u64_be(5).as_fixed_bytes(), input);
+		}
+		assert_eq!(result.unwrap().data.len(), 32);
+	}
+
+	/// Benchmarks the modexp precompile with an odd modulus of 128 bytes and a one-bit exponent.
+	///
+	/// The input is that of `modexp_128` at `e = 0`. This is the fixed part of the weight
+	/// for an odd modulus.
+	#[benchmark(pov_mode = Measured)]
+	fn modexp_odd_128() {
+		let input = modexp_input(1, modexp_inputs(128));
+		let mut call_setup = CallSetup::<T>::default();
+		let (mut ext, _) = call_setup.ext();
+
+		let result;
+		#[block]
+		{
+			result =
+				run_builtin_precompile(&mut ext, H160::from_low_u64_be(5).as_fixed_bytes(), input);
+		}
+		assert_eq!(result.unwrap().data.len(), 128);
+	}
+
+	/// Benchmarks the modexp precompile with an odd modulus of 256 bytes and a one-bit exponent.
+	///
+	/// The input is that of `modexp_256` at `e = 0`. This is the fixed part of the weight
+	/// for an odd modulus.
+	#[benchmark(pov_mode = Measured)]
+	fn modexp_odd_256() {
+		let input = modexp_input(1, modexp_inputs(256));
+		let mut call_setup = CallSetup::<T>::default();
+		let (mut ext, _) = call_setup.ext();
+
+		let result;
+		#[block]
+		{
+			result =
+				run_builtin_precompile(&mut ext, H160::from_low_u64_be(5).as_fixed_bytes(), input);
+		}
+		assert_eq!(result.unwrap().data.len(), 256);
+	}
+
+	/// Benchmarks the modexp precompile with an odd modulus of 512 bytes and a one-bit exponent.
+	///
+	/// The input is that of `modexp_512` at `e = 0`. This is the fixed part of the weight
+	/// for an odd modulus.
+	#[benchmark(pov_mode = Measured)]
+	fn modexp_odd_512() {
+		let input = modexp_input(1, modexp_inputs(512));
+		let mut call_setup = CallSetup::<T>::default();
+		let (mut ext, _) = call_setup.ext();
+
+		let result;
+		#[block]
+		{
+			result =
+				run_builtin_precompile(&mut ext, H160::from_low_u64_be(5).as_fixed_bytes(), input);
+		}
+		assert_eq!(result.unwrap().data.len(), 512);
+	}
+
+	/// Benchmarks the modexp precompile with an odd modulus of 1024 bytes and a one-bit exponent.
+	///
+	/// The input is that of `modexp_1024` at `e = 0`. This is the fixed part of the weight
+	/// for an odd modulus.
+	#[benchmark(pov_mode = Measured)]
+	fn modexp_odd_1024() {
+		let input = modexp_input(1, modexp_inputs(1024));
 		let mut call_setup = CallSetup::<T>::default();
 		let (mut ext, _) = call_setup.ext();
 
@@ -4643,7 +4769,8 @@ mod benchmarks {
 
 	/// Benchmarks the modexp precompile with an even modulus of 32 bytes and a one-bit exponent.
 	///
-	/// The base and the modulus come from `modexp_even_inputs`.
+	/// The base and the modulus come from `modexp_even_inputs`. The fixed part of the weight for
+	/// an even modulus is the larger of this benchmark and `modexp_odd_32`.
 	#[benchmark(pov_mode = Measured)]
 	fn modexp_even_32() {
 		let input = modexp_input(1, modexp_even_inputs(32));
@@ -4661,7 +4788,8 @@ mod benchmarks {
 
 	/// Benchmarks the modexp precompile with an even modulus of 128 bytes and a one-bit exponent.
 	///
-	/// The base and the modulus come from `modexp_even_inputs`.
+	/// The base and the modulus come from `modexp_even_inputs`. The fixed part of the weight for
+	/// an even modulus is the larger of this benchmark and `modexp_odd_128`.
 	#[benchmark(pov_mode = Measured)]
 	fn modexp_even_128() {
 		let input = modexp_input(1, modexp_even_inputs(128));
@@ -4679,7 +4807,8 @@ mod benchmarks {
 
 	/// Benchmarks the modexp precompile with an even modulus of 256 bytes and a one-bit exponent.
 	///
-	/// The base and the modulus come from `modexp_even_inputs`.
+	/// The base and the modulus come from `modexp_even_inputs`. The fixed part of the weight for
+	/// an even modulus is the larger of this benchmark and `modexp_odd_256`.
 	#[benchmark(pov_mode = Measured)]
 	fn modexp_even_256() {
 		let input = modexp_input(1, modexp_even_inputs(256));
@@ -4697,7 +4826,8 @@ mod benchmarks {
 
 	/// Benchmarks the modexp precompile with an even modulus of 512 bytes and a one-bit exponent.
 	///
-	/// The base and the modulus come from `modexp_even_inputs`.
+	/// The base and the modulus come from `modexp_even_inputs`. The fixed part of the weight for
+	/// an even modulus is the larger of this benchmark and `modexp_odd_512`.
 	#[benchmark(pov_mode = Measured)]
 	fn modexp_even_512() {
 		let input = modexp_input(1, modexp_even_inputs(512));
@@ -4715,7 +4845,8 @@ mod benchmarks {
 
 	/// Benchmarks the modexp precompile with an even modulus of 1024 bytes and a one-bit exponent.
 	///
-	/// The base and the modulus come from `modexp_even_inputs`.
+	/// The base and the modulus come from `modexp_even_inputs`. The fixed part of the weight for
+	/// an even modulus is the larger of this benchmark and `modexp_odd_1024`.
 	#[benchmark(pov_mode = Measured)]
 	fn modexp_even_1024() {
 		let input = modexp_input(1, modexp_even_inputs(1024));

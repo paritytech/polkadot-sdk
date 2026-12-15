@@ -6,31 +6,42 @@ doc:
     every modulus. The output bytes are the same as before for every input. `pallet-revive` no
     longer depends directly on `num-bigint` and `num-integer` outside its tests.
 
-    The modexp benchmarks change with the implementation. `pallet_revive::WeightInfo` loses
-    `modexp_odd_{32,128,256,512,1024}` and `modexp_even_{32,128,256,512,1024}`, which took one
-    component each, and gains these required methods:
+    The modexp benchmarks change with the implementation. In `pallet_revive::WeightInfo`,
+    `modexp_odd_{32,128,256,512,1024}` and `modexp_even_{32,128,256,512,1024}` no longer take a
+    component, and `modexp_{32,128,256,512,1024}` is new. The trait has these fifteen required
+    modexp methods:
 
     - `modexp_{32,128,256,512,1024}(e)`, where `e` is the number of exponent bits beyond the
-      first.
-    - `modexp_even_{32,128,256,512,1024}()`, without a component.
+      first. They supply the cost per exponent bit.
+    - `modexp_odd_{32,128,256,512,1024}()`, without a component. They supply the fixed cost for
+      an odd modulus.
+    - `modexp_even_{32,128,256,512,1024}()`, without a component. They supply the fixed cost
+      for an even modulus, together with `modexp_odd_*`.
 
     Runtimes with their own `pallet_revive` weights file do not compile until they implement the
-    new methods: re-run the `pallet_revive` benchmarks for your runtime, or at least the ten
-    `modexp_*` benchmarks, and regenerate the weights file. Do not implement the methods by hand
-    as zero weight.
+    changed methods: re-run the `pallet_revive` benchmarks for your runtime, or at least the
+    fifteen `modexp_*` benchmarks, and regenerate the weights file. Do not implement the methods
+    by hand as zero weight.
 
     `RuntimeCosts::Modexp { exp_bits, mod_len, mod_is_even }` keeps its fields. Its weight is
     computed from the bit length of the exponent value, the declared modulus length and the
     parity of the modulus value:
 
-    - The weight is the `modexp_*` benchmark at `exp_bits - 1`. A zero exponent is charged as
-      one bit.
-    - An even modulus adds the amount by which `modexp_even_*` exceeds `modexp_*` at a one-bit
-      exponent, if any.
+    - The weight is a fixed part plus a part per exponent bit. A zero exponent is charged as one
+      bit.
+    - The fixed part is `modexp_odd_*` for an odd or empty modulus and the larger of
+      `modexp_even_*` and `modexp_odd_*` for an even one, all measured with a one-bit exponent.
+      An even modulus whose odd part is nearly as long as the modulus does the work of an odd
+      modulus of that length. The fixed part has its own benchmarks because the cost is a step
+      function of the exponent length.
+    - The per-bit part is `modexp_*` at `exp_bits - 1` minus `modexp_*` at zero, for both
+      parities.
     - The modulus length is counted in 64-bit words, rounded up. A modulus of at most 32 bytes
-      is charged at the 32-byte length: `modexp_32` for an odd or empty modulus, plus the
-      `modexp_even_32` difference for an even one. A longer modulus is interpolated linearly in
-      words between the two neighbouring benchmarked lengths.
+      is charged at the 32-byte length. A longer modulus is interpolated linearly in words
+      between the two neighbouring benchmarked lengths. The fixed part is taken at each
+      benchmarked length, the larger of `modexp_even_*` and `modexp_odd_*` for an even modulus,
+      and then interpolated. `modexp_*` at `exp_bits - 1` and at zero are interpolated
+      separately.
     - A modulus above 1024 bytes pays the 1024-byte benchmarks multiplied by `f * f`, where `f`
       is its length in words divided by 128, rounded up. The precompile itself rejects such
       lengths.

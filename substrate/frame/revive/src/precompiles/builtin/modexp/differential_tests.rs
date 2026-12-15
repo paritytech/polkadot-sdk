@@ -180,11 +180,12 @@ fn pseudo_random_inputs_match_num_bigint() {
 
 /// Tests the word patterns of the modexp benchmark inputs at every benchmarked length.
 ///
-/// The families are an odd modulus, an even modulus that is twice an odd value, and an even
-/// modulus of one odd word followed by a power-of-two factor, each with a base of 128 words. The
-/// odd and twice-odd families make the base reduction correct its quotient estimate at every step
-/// and add the modulus back at most steps up to 512 bytes. The third family is the even benchmark
-/// input above 128 bytes.
+/// The families are an odd modulus, an even modulus that is twice an odd value, an even modulus
+/// of all one bits but the last, and an even modulus of one odd word followed by a power-of-two
+/// factor, each with a base of 128 words. The odd and twice-odd families make the base reduction
+/// correct its quotient estimate at every step and add the modulus back at most steps up to 512
+/// bytes. The all-ones family with the twice-odd base is the `modexp_32` input at 32 bytes. The
+/// last family is the even benchmark input above 128 bytes.
 #[test]
 fn quotient_correcting_inputs_match_num_bigint() {
 	for len in [32, 128, 256, 512, 1024] {
@@ -224,9 +225,11 @@ fn quotient_correcting_inputs_match_num_bigint() {
 		let power_of_two_modulus = iter::repeat_n(0xff, 8)
 			.chain(iter::repeat_n(0x00, len - 8))
 			.collect::<Vec<u8>>();
+		let all_ones_but_last = iter::repeat_n(0xff, len - 1).chain([0xfe]).collect::<Vec<u8>>();
 		for (base, modulus) in [
 			(odd_base, modulus_ending_in(0x01)),
-			(twice_odd_base, modulus_ending_in(0x02)),
+			(twice_odd_base.clone(), modulus_ending_in(0x02)),
+			(twice_odd_base, all_ones_but_last),
 			(power_of_two_base, power_of_two_modulus),
 		] {
 			assert_eq!((base.len(), modulus.len()), (1024, len));

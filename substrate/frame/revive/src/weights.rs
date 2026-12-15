@@ -206,6 +206,11 @@ pub trait WeightInfo {
 	fn modexp_256(e: u32, ) -> Weight;
 	fn modexp_512(e: u32, ) -> Weight;
 	fn modexp_1024(e: u32, ) -> Weight;
+	fn modexp_odd_32() -> Weight;
+	fn modexp_odd_128() -> Weight;
+	fn modexp_odd_256() -> Weight;
+	fn modexp_odd_512() -> Weight;
+	fn modexp_odd_1024() -> Weight;
 	fn modexp_even_32() -> Weight;
 	fn modexp_even_128() -> Weight;
 	fn modexp_even_256() -> Weight;
@@ -2036,6 +2041,41 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		Weight::from_parts(1_958_585_610, 0)
 			// Standard Error: 448_376
 			.saturating_add(Weight::from_parts(411_118_255, 0).saturating_mul(e.into()))
+	}
+	fn modexp_odd_32() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 24_287_000 picoseconds.
+		Weight::from_parts(24_287_000, 0)
+	}
+	fn modexp_odd_128() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 72_659_000 picoseconds.
+		Weight::from_parts(72_659_000, 0)
+	}
+	fn modexp_odd_256() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 193_168_000 picoseconds.
+		Weight::from_parts(193_168_000, 0)
+	}
+	fn modexp_odd_512() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 633_747_000 picoseconds.
+		Weight::from_parts(633_747_000, 0)
+	}
+	fn modexp_odd_1024() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 2_282_758_000 picoseconds.
+		Weight::from_parts(2_282_758_000, 0)
 	}
 	fn modexp_even_32() -> Weight {
 		// Proof Size summary in bytes:
@@ -4969,6 +5009,41 @@ impl WeightInfo for () {
 		Weight::from_parts(1_958_585_610, 0)
 			// Standard Error: 448_376
 			.saturating_add(Weight::from_parts(411_118_255, 0).saturating_mul(e.into()))
+	}
+	fn modexp_odd_32() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 24_287_000 picoseconds.
+		Weight::from_parts(24_287_000, 0)
+	}
+	fn modexp_odd_128() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 72_659_000 picoseconds.
+		Weight::from_parts(72_659_000, 0)
+	}
+	fn modexp_odd_256() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 193_168_000 picoseconds.
+		Weight::from_parts(193_168_000, 0)
+	}
+	fn modexp_odd_512() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 633_747_000 picoseconds.
+		Weight::from_parts(633_747_000, 0)
+	}
+	fn modexp_odd_1024() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 2_282_758_000 picoseconds.
+		Weight::from_parts(2_282_758_000, 0)
 	}
 	fn modexp_even_32() -> Weight {
 		// Proof Size summary in bytes:

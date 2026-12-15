@@ -195,22 +195,31 @@ pub enum RuntimeCosts {
 	/// in bytes, and `mod_is_even` the parity of the modulus value. The benchmarks run with a
 	/// 1024-byte base, the longest the precompile accepts, so the weight covers every base length.
 	///
-	/// The `modexp_{32,128,256,512,1024}` benchmarks have one component: the exponent bits beyond
-	/// the first. A zero exponent is charged as one bit. The benchmarks cover exponents up to 1024
-	/// bits; a longer exponent extends the same line, because the computation does one squaring
-	/// per exponent bit and at most one multiplication per set bit. An odd modulus is charged this
-	/// line.
+	/// The weight is a fixed part plus a part per exponent bit. A zero exponent is charged as one
+	/// bit.
 	///
-	/// An even modulus is charged the same line with its fixed part replaced by the
-	/// `modexp_even_*` benchmark of the same length when that is larger: the line plus the amount
-	/// by which `modexp_even_*` exceeds the line at a one-bit exponent.
+	/// The fixed part is the `modexp_odd_*` benchmark for an odd modulus and the larger of the
+	/// `modexp_even_*` and `modexp_odd_*` benchmarks for an even one, all with a one-bit exponent.
+	/// An even modulus whose odd part is nearly as long as the modulus does the work of an odd
+	/// modulus of that length. For an odd modulus the computation squares eight times per exponent
+	/// byte and multiplies once per set bit. The cost is a step function of the exponent length,
+	/// so the fixed part is measured by its own benchmarks.
 	///
-	/// Both sets of benchmarks run at moduli of 32, 128, 256, 512 and 1024 bytes. The modulus
+	/// The per-bit part is the `modexp_{32,128,256,512,1024}` benchmark at `exp_bits - 1` minus the
+	/// same benchmark at zero. These benchmarks have one component, the exponent bits beyond the
+	/// first, with every bit set, and supply the cost per exponent bit. They cover exponents up to
+	/// 1024 bits; a longer exponent extends the same line, because the work per exponent byte does
+	/// not depend on the exponent length. Both parities use these benchmarks for the per-bit part.
+	///
+	/// All three sets of benchmarks run at moduli of 32, 128, 256, 512 and 1024 bytes. The modulus
 	/// length is counted in 64-bit words, rounded up. A modulus of at most 32 bytes pays the
 	/// 32-byte benchmarks. A longer one is interpolated linearly in words between the two
-	/// neighbouring benchmarks. Above 1024 bytes, which the precompile rejects before charging,
-	/// the 1024-byte benchmarks are multiplied by `f * f`, where `f` is the modulus length in words
-	/// divided by the 1024-byte length in words, rounded up.
+	/// neighbouring benchmarks. The fixed part is taken at each benchmarked length, the larger of
+	/// `modexp_even_*` and `modexp_odd_*` for an even modulus, and then interpolated. `modexp_*` at
+	/// `exp_bits - 1` and at zero are interpolated separately. Above 1024 bytes, which the
+	/// precompile rejects before charging, the 1024-byte benchmarks are multiplied by `f * f`,
+	/// where `f` is the modulus length in words divided by the 1024-byte length in words, rounded
+	/// up.
 	Modexp { exp_bits: u32, mod_len: u32, mod_is_even: bool },
 	/// Weight of processing EIP-7702 authorization tuples.
 	///
@@ -627,12 +636,37 @@ impl<T: Config> Token<T> for RuntimeCosts {
 			Identity(len) => T::WeightInfo::identity(len),
 			Blake2F(rounds) => T::WeightInfo::blake2f(rounds),
 			Modexp { exp_bits, mod_len, mod_is_even } => {
-				let benchmarks: [(u32, fn(u32) -> Weight, fn() -> Weight); 5] = [
-					(32, T::WeightInfo::modexp_32, T::WeightInfo::modexp_even_32),
-					(128, T::WeightInfo::modexp_128, T::WeightInfo::modexp_even_128),
-					(256, T::WeightInfo::modexp_256, T::WeightInfo::modexp_even_256),
-					(512, T::WeightInfo::modexp_512, T::WeightInfo::modexp_even_512),
-					(1024, T::WeightInfo::modexp_1024, T::WeightInfo::modexp_even_1024),
+				let benchmarks: [(u32, fn(u32) -> Weight, fn() -> Weight, fn() -> Weight); 5] = [
+					(
+						32,
+						T::WeightInfo::modexp_32,
+						T::WeightInfo::modexp_odd_32,
+						T::WeightInfo::modexp_even_32,
+					),
+					(
+						128,
+						T::WeightInfo::modexp_128,
+						T::WeightInfo::modexp_odd_128,
+						T::WeightInfo::modexp_even_128,
+					),
+					(
+						256,
+						T::WeightInfo::modexp_256,
+						T::WeightInfo::modexp_odd_256,
+						T::WeightInfo::modexp_even_256,
+					),
+					(
+						512,
+						T::WeightInfo::modexp_512,
+						T::WeightInfo::modexp_odd_512,
+						T::WeightInfo::modexp_even_512,
+					),
+					(
+						1024,
+						T::WeightInfo::modexp_1024,
+						T::WeightInfo::modexp_odd_1024,
+						T::WeightInfo::modexp_even_1024,
+					),
 				];
 				let words = mod_len.div_ceil(8);
 				let interpolate = |anchors: [(u32, Weight); 5]| {
@@ -654,16 +688,12 @@ impl<T: Config> Token<T> for RuntimeCosts {
 					}
 				};
 				let e = exp_bits.saturating_sub(1);
-				let weight = interpolate(benchmarks.map(|(bytes, line, _)| (bytes / 8, line(e))));
-				if mod_is_even {
-					let even_fixed =
-						interpolate(benchmarks.map(|(bytes, _, even)| (bytes / 8, even())));
-					let fixed =
-						interpolate(benchmarks.map(|(bytes, line, _)| (bytes / 8, line(0))));
-					weight.saturating_add(even_fixed.saturating_sub(fixed))
-				} else {
-					weight
-				}
+				let line_at =
+					|e| interpolate(benchmarks.map(|(bytes, line, ..)| (bytes / 8, line(e))));
+				let fixed = interpolate(benchmarks.map(|(bytes, _, odd, even)| {
+					(bytes / 8, if mod_is_even { even().max(odd()) } else { odd() })
+				}));
+				fixed.saturating_add(line_at(e).saturating_sub(line_at(0)))
 			},
 			Delegations { new_accounts, existing_accounts, invalid_accounts } => {
 				T::WeightInfo::process_new_account_authorization(new_accounts)

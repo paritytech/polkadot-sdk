@@ -1998,6 +1998,46 @@ impl<T: frame_system::Config> pallet_revive::WeightInfo for WeightInfo<T> {
 			// Standard Error: 248_042
 			.saturating_add(Weight::from_parts(410_643_474, 0).saturating_mul(e.into()))
 	}
+	fn modexp_odd_32() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 25_591_000 picoseconds.
+		Weight::from_parts(25_591_000, 0)
+			.saturating_add(Weight::from_parts(0, 0))
+	}
+	fn modexp_odd_128() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 73_885_000 picoseconds.
+		Weight::from_parts(73_885_000, 0)
+			.saturating_add(Weight::from_parts(0, 0))
+	}
+	fn modexp_odd_256() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 192_970_000 picoseconds.
+		Weight::from_parts(192_970_000, 0)
+			.saturating_add(Weight::from_parts(0, 0))
+	}
+	fn modexp_odd_512() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 629_376_000 picoseconds.
+		Weight::from_parts(629_376_000, 0)
+			.saturating_add(Weight::from_parts(0, 0))
+	}
+	fn modexp_odd_1024() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 2_356_077_000 picoseconds.
+		Weight::from_parts(2_356_077_000, 0)
+			.saturating_add(Weight::from_parts(0, 0))
+	}
 	fn modexp_even_32() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`

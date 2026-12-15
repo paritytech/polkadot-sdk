@@ -184,6 +184,10 @@ fn modexp_with_empty_modulus_is_charged(caller_type: FixtureType) {
 /// interpolated, a modulus up to 32 bytes pays the 32-byte benchmarks, an even modulus uses the
 /// even benchmarks, and the base length does not count. A gas limit of half the charge for a
 /// 1024-bit exponent lets the one-bit call through and stops the 1024-bit one.
+///
+/// The `assert_ne!` on the 1024-byte moduli needs `modexp_even_1024` strictly above
+/// `modexp_odd_1024`. The weights satisfy it because the even 1024-byte benchmark input also
+/// computes an inverse modulo a power of two of nearly the full modulus length.
 #[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
 fn modexp_is_charged_from_benchmarks(caller_type: FixtureType) {
