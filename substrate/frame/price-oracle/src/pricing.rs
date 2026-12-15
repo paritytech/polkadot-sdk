@@ -69,12 +69,12 @@
 //! [`StoredMarket::max_trade_age_ms`]: crate::StoredMarket::max_trade_age_ms
 
 use crate::{
-	error::{HealthError, MarketError},
+	error::{pair_note, HealthError, MarketError, PairError},
 	response::{RawLevel, RawOrderBook},
 };
-use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
+use alloc::{collections::BTreeMap, vec::Vec};
 use codec::{Decode, Encode};
-use sp_price_oracle::{decimal, PairAggregate, PairId, Price};
+use sp_price_oracle::{PairAggregate, PairId, Price};
 use sp_runtime::traits::{CheckedAdd, CheckedDiv, CheckedMul, CheckedSub, Zero};
 
 /// The prices at which a market fills [`StoredMarket::impact_size`] on each side of its book.
@@ -268,84 +268,71 @@ fn price_pair(
 	quorum: u32,
 	previous: Option<Price>,
 ) -> PairAggregate {
-	let markets = intervals.len();
-	// The filled edges, from the middle of the book outwards: the highest lower edge first, the
-	// lowest upper edge first. An unfilled edge is further out than any filled one, so it would
-	// come after them.
+	let markets = intervals.len() as u32;
+	// The fill prices of the markets: on the bid side (lower), and on the ask side (upper).
 	let mut lowers: Vec<Price> = intervals.iter().filter_map(|i| i.lower).collect();
 	let mut uppers: Vec<Price> = intervals.iter().filter_map(|i| i.upper).collect();
 	// Highest first.
 	lowers.sort_unstable_by(|a, b| b.cmp(a));
 	// Lowest first.
 	uppers.sort_unstable();
-	let filled = format!("bids {}/{markets}, asks {}/{markets}", lowers.len(), uppers.len());
-	let aggregate = |price: Option<Price>, note: String| PairAggregate {
+	// The band: the median of the lower and of the upper fill prices. `None` if a side has no
+	// median.
+	let band = median_edge(&lowers, intervals.len()).zip(median_edge(&uppers, intervals.len()));
+	let price = match band {
+		// Fewer markets than the quorum.
+		_ if markets < quorum => Err(PairError::BelowQuorum),
+		// No band.
+		None => Err(PairError::SideUnfilled),
+		// The band is upside down.
+		Some((lower, upper)) if lower > upper => Err(PairError::CrossedBand),
+		// The previous price if it is inside the band, otherwise the nearest edge of the band.
+		// Without a previous price, the middle of the band.
+		Some((lower, upper)) => Ok(previous.map_or(mean(lower, upper), |p| p.clamp(lower, upper))),
+	};
+	PairAggregate {
 		pair,
-		inputs: markets as u32,
+		inputs: markets,
 		quorum,
-		price,
-		note: note.into_bytes(),
-	};
-
-	if (markets as u32) < quorum {
-		return aggregate(None, format!("markets {markets}/{quorum}"));
+		price: price.ok(),
+		note: pair_note(price.err(), band, markets, lowers.len() as u32, uppers.len() as u32),
 	}
-	if lowers.len() * 2 <= markets || uppers.len() * 2 <= markets {
-		return aggregate(None, format!("{filled}, need over half"));
-	}
-	// More than half filled, so the middle edges are filled.
-	let (Some(lower), Some(upper)) = (median_edge(&lowers, markets), median_edge(&uppers, markets))
-	else {
-		return aggregate(None, format!("{filled}, no median"));
-	};
-	let band = format!("L {}, U {}, {filled}", decimal(lower), decimal(upper));
-	if lower > upper {
-		return aggregate(None, format!("{band}, crossed"));
-	}
-	let price = match previous {
-		Some(previous) => previous.clamp(lower, upper),
-		None => match median(&mut [lower, upper]) {
-			Some(middle) => middle,
-			None => return aggregate(None, band),
-		},
-	};
-	aggregate(Some(price), band)
 }
 
-/// The median of the given prices, or `None` if there are none.
+/// The median of `count` prices, where only the first part or all given in `filled`.
 ///
-/// For an even number of prices, the mean of the two middle ones. Sorts `prices` in place.
-pub fn median(prices: &mut [Price]) -> Option<Price> {
-	if prices.is_empty() {
-		return None;
-	}
-	// Equal prices are indistinguishable, so a stable sort would give the same result.
-	prices.sort_unstable();
-	let mid = prices.len() / 2;
-	if prices.len() % 2 == 1 {
-		return Some(prices[mid]);
-	}
-	let (a, b) = (prices[mid - 1].into_inner(), prices[mid].into_inner());
-	// Mean of two values that cannot overflow.
-	Some(Price::from_inner(a / 2 + b / 2 + (a % 2 + b % 2) / 2))
-}
-
-/// The median of `count` edges.
+/// The `filled` is sorted. The prices that are not given located after `filled`. The median is
+/// the price in the middle of all `count`, or the mean of the two if `count` is even. `None` if
+/// a price in the middle is not given.
 ///
-/// `filled` holds the filled ones: lower edges highest first, or upper edges lowest first. The
-/// other edges are unfilled: an unfilled lower edge is below every filled one, and an unfilled
-/// upper edge above, so they come after all of `filled`.
-///
-/// For an even count, the median is the mean of the two middle edges. `None` if a middle edge is
-/// unfilled.
+/// ```text
+/// filled = [14, 12, 10, 8], count = 5: the third of five is 10
+/// filled = [14, 12],        count = 5: the third of five is not given, `None`
+/// filled = [14, 12, 10],    count = 4: the second and the third are 12 and 10, the mean is 11
+/// filled = [14, 12],        count = 4: the third of four is not given, `None`
+/// ```
 fn median_edge(filled: &[Price], count: usize) -> Option<Price> {
-	// The positions of the two middle edges; the same one for an odd count.
+	// The positions of the two middle edges; the same for an odd count.
 	let first_middle = count.checked_sub(1)? / 2;
 	let second_middle = count / 2;
-	if first_middle == second_middle {
-		return filled.get(first_middle).copied();
-	}
-	median(&mut [*filled.get(first_middle)?, *filled.get(second_middle)?])
+	// The mean of an edge with itself is that edge.
+	Some(mean(*filled.get(first_middle)?, *filled.get(second_middle)?))
+}
+
+/// The mean of two prices, rounded down.
+fn mean(a: Price, b: Price) -> Price {
+	let (low, high) = (a.min(b).into_inner(), a.max(b).into_inner());
+	// From the lower one, half the way to the higher one. The sum of both could overflow.
+	Price::from_inner(low + (high - low) / 2)
+}
+
+/// The median of `prices`: the middle one, or the mean of the middle two. Returns `None` if
+/// `prices` is empty. Sorts `prices`.
+pub fn median(prices: &mut [Price]) -> Option<Price> {
+	// Equal prices are indistinguishable, so a stable sort would give the same result.
+	prices.sort_unstable();
+	// All prices are given, none is missing.
+	median_edge(prices, prices.len())
 }
 
 #[cfg(test)]
@@ -483,6 +470,14 @@ mod median_tests {
 			Some(Price::from_inner(u128::MAX))
 		);
 	}
+
+	#[test]
+	fn mean_of_a_price_with_itself_is_that_price() {
+		for inner in [0, 1, 2, 3, u128::MAX - 1, u128::MAX] {
+			let price = Price::from_inner(inner);
+			assert_eq!(mean(price, price), price);
+		}
+	}
 }
 
 #[cfg(test)]
@@ -585,14 +580,17 @@ mod band_tests {
 		let markets = [i("1.0", "1.2"), i("1.1", "1.3"), i("-", "1.4"), i("-", "1.5")];
 		let a = dot_usd(&markets, None);
 		assert_eq!(a.price, None);
-		assert_eq!(a.note, b"bids 2/4, asks 4/4, need over half".to_vec());
+		assert_eq!(a.note, b"side_unfilled, bids 2/4, asks 4/4".to_vec());
 	}
 
 	#[test]
 	fn quorum_counts_markets_that_fill_nothing() {
 		let markets = BTreeMap::from([(DOT_USD, vec![i("1.0", "1.2"), i("-", "-")])]);
 		let a = price_pairs(&[pair(DOT_USD, 3)], &markets, &Prices::new());
-		assert_eq!((a[0].price, a[0].note.clone()), (None, b"markets 2/3".to_vec()));
+		assert_eq!(
+			(a[0].price, a[0].note.clone()),
+			(None, b"below_quorum, bids 1/2, asks 1/2".to_vec())
+		);
 		let a = price_pairs(&[pair(DOT_USD, 2)], &markets, &Prices::new());
 		// Two markets pass the quorum, but one filled side of two is not more than half.
 		assert_eq!(a[0].price, None);
@@ -601,7 +599,7 @@ mod band_tests {
 	#[test]
 	fn no_markets_no_price() {
 		let a = dot_usd(&[], None);
-		assert_eq!((a.price, a.note), (None, b"markets 0/1".to_vec()));
+		assert_eq!((a.price, a.note), (None, b"below_quorum, bids 0/0, asks 0/0".to_vec()));
 	}
 
 	#[test]
@@ -655,7 +653,7 @@ mod band_tests {
 		// still caught.
 		let a = dot_usd(&[i("1.2", "1.1")], None);
 		assert_eq!(a.price, None);
-		assert!(a.note.ends_with(b"crossed"));
+		assert_eq!(a.note, b"crossed_band, L 1.2, U 1.1, bids 1/1, asks 1/1".to_vec());
 	}
 
 	#[test]

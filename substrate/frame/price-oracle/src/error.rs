@@ -15,12 +15,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The errors of pricing markets and parsing responses.
+//! The errors of pricing markets and pairs, and of parsing responses.
 //!
 //! Each error has a short string representation implemented by `as_str` method. The string used by
 //! the node service as metric labels and tags in logs messages.
 
-use sp_price_oracle::runtime_api::ParseError;
+use alloc::{format, string::String, vec::Vec};
+use sp_price_oracle::{decimal, runtime_api::ParseError, Price};
 
 /// Why a market could not be priced from the responses to its queries.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -68,6 +69,17 @@ pub enum HealthError {
 	Overflow,
 }
 
+/// Why a pair has no price.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PairError {
+	/// The pair has fewer markets than its quorum.
+	BelowQuorum,
+	/// Half of the markets or fewer fill the bid side, or the ask side.
+	SideUnfilled,
+	/// The lower edge of the band is above the upper one.
+	CrossedBand,
+}
+
 impl MarketError {
 	/// The identifier of this error, as the node logs it and uses it as a metric label. A value
 	/// may be added but not changed.
@@ -113,6 +125,17 @@ impl HealthError {
 	}
 }
 
+impl PairError {
+	/// The identifier of this error, as the node logs it. A value may be added but not changed.
+	pub const fn as_str(&self) -> &'static str {
+		match self {
+			Self::BelowQuorum => "below_quorum",
+			Self::SideUnfilled => "side_unfilled",
+			Self::CrossedBand => "crossed_band",
+		}
+	}
+}
+
 impl From<ResponseError> for MarketError {
 	fn from(e: ResponseError) -> Self {
 		Self::Response(e)
@@ -130,4 +153,31 @@ impl From<MarketError> for ParseError {
 	fn from(e: MarketError) -> Self {
 		ParseError(e.as_str().as_bytes().to_vec())
 	}
+}
+
+/// How a pair was priced, as text for the logs of the node: the `error` if the pair has no
+/// price, the `band` if each side has a median edge, and how many of the `markets` fill the bid
+/// and the ask side, e.g. `crossed_band, L 1.2, U 1.1, bids 3/3, asks 3/3`.
+pub fn pair_note(
+	error: Option<PairError>,
+	band: Option<(Price, Price)>,
+	markets: u32,
+	bids: u32,
+	asks: u32,
+) -> Vec<u8> {
+	// The parts of the note, joined with `, ` at the end.
+	let mut parts = Vec::<String>::new();
+	// The error, if the pair has no price.
+	if let Some(error) = error {
+		parts.push(error.as_str().into());
+	}
+	// The edges of the band, if there is one.
+	if let Some((lower, upper)) = band {
+		parts.push(format!("L {}", decimal(lower)));
+		parts.push(format!("U {}", decimal(upper)));
+	}
+	// The markets that fill each side, out of all markets.
+	parts.push(format!("bids {bids}/{markets}"));
+	parts.push(format!("asks {asks}/{markets}"));
+	parts.join(", ").into_bytes()
 }
