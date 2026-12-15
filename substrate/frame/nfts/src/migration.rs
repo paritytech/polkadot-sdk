@@ -160,14 +160,20 @@ pub mod recount_attributes {
 	{
 		/// The current collection, its last counted attribute, and the current attribute count.
 		type Cursor = (T::CollectionId, Option<AttributeKeyOf<T, I>>, u32);
-		type Identifier = MigrationId<30>;
+		type Identifier = ([u8; 16], MigrationId<30>);
 
 		fn id() -> Self::Identifier {
-			MigrationId {
-				pallet_id: *b"pallet-nfts-recount-attributes",
-				version_from: 1,
-				version_to: 1,
-			}
+			(
+				// The pallet name sets the instances apart.
+				sp_io::hashing::twox_128(
+					<Pallet<T, I> as frame_support::traits::PalletInfoAccess>::name().as_bytes(),
+				),
+				MigrationId {
+					pallet_id: *b"pallet-nfts-recount-attributes",
+					version_from: 1,
+					version_to: 1,
+				},
+			)
 		}
 
 		fn step(
@@ -366,6 +372,12 @@ pub mod recount_attributes {
 			new_test_ext().execute_with(|| {
 				assert_eq!(run(1), 1);
 			});
+		}
+
+		#[test]
+		fn id_holds_the_pallet_name() {
+			// The mock runtime names the pallet `Nfts`. Another instance has another name.
+			assert_eq!(Migration::id().0,sp_io::hashing::twox_128(b"Nfts"));
 		}
 	}
 }
