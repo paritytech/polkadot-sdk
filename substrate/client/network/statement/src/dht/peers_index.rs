@@ -33,11 +33,12 @@ pub(crate) struct PeersIndex {
 }
 
 impl PeersIndex {
-	pub(crate) fn insert(&mut self, key: Key, peer: PeerId) {
+	/// Returns whether the index gained `peer`.
+	pub(crate) fn insert(&mut self, key: Key, peer: PeerId) -> bool {
 		let peers = self.peers_by_key.entry(key).or_default();
-		if let Err(position) = peers.binary_search(&peer) {
-			peers.insert(position, peer);
-		}
+		let Err(position) = peers.binary_search(&peer) else { return false };
+		peers.insert(position, peer);
+		true
 	}
 
 	pub(crate) fn remove(&mut self, key: Key, peer: &PeerId) {

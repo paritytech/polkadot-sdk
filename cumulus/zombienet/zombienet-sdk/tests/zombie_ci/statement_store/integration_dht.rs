@@ -7,10 +7,14 @@
 //! every peer. The `--statement-dht` flag turns it on per node, and further flags set the
 //! replication factor `K` and the gossip target.
 
-use super::common::{
-	assert_late_joiner_receives_backlog, collator_args_dht, expect_statement_delivered,
-	spawn_network_with_injected_allowances_dht, stores_locally, submit_statement, subscribe_topic,
-	COLLATOR_TRACE_LOG_FILTER,
+use super::{
+	common::{
+		assert_late_joiner_receives_backlog, base_dir, collator_args_dht,
+		create_chain_spec_with_allowances, expect_statement_delivered,
+		launch_network_with_commands, spawn_network_with_injected_allowances_dht, stores_locally,
+		submit_statement, subscribe_topic, wait_for_first_block, COLLATOR_TRACE_LOG_FILTER,
+	},
+	dht_soak::{bring_online, take_offline, ELIGIBLE_PEERS_METRIC},
 };
 use codec::Encode;
 use sc_statement_store::test_utils::{create_test_statement, get_keypair};
@@ -411,4 +415,95 @@ async fn late_joiner_receives_backlog() -> Result<(), anyhow::Error> {
 		"Advertising the local affinity filter to",
 	)
 	.await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn peers_of_a_restarted_node_admit_nothing_transient() -> Result<(), anyhow::Error> {
+	const REPLICATION_FACTOR: u32 = 10;
+	const PARTICIPANTS: u32 = 100;
+	const STATEMENTS: u32 = 6000;
+	const LOG_FILTER: &str = "info,statement-store=debug,statement-gossip=debug";
+	const TRANSIENT_ADMISSIONS_METRIC: &str =
+		"substrate_sub_statement_store_submitted_statements{reason=\"transient\"}";
+	const RESTARTED: &str = "full-0";
+
+	let _ = env_logger::try_init_from_env(
+		env_logger::Env::default().filter_or(env_logger::DEFAULT_FILTER_ENV, "info"),
+	);
+
+	let collators = [("alice", None), ("bob", None), ("charlie", None), ("dave", None)];
+	let full_nodes: Vec<String> = (0..8).map(|i| format!("full-{i}")).collect();
+	let full_node_names: Vec<&str> = full_nodes.iter().map(String::as_str).collect();
+	let chain_spec_path = create_chain_spec_with_allowances(PARTICIPANTS, &base_dir()?)?;
+	let mut args =
+		collator_args_dht(PARTICIPANTS, LOG_FILTER, REPLICATION_FACTOR, TEST_GOSSIP_TARGET);
+	args.push("--statement-staging-protocol".into());
+	let network =
+		launch_network_with_commands(&collators, &full_node_names, &chain_spec_path, args).await?;
+
+	let names: Vec<&str> = collators
+		.iter()
+		.map(|(name, _)| *name)
+		.chain(full_node_names.iter().copied())
+		.collect();
+	let mut nodes = Vec::with_capacity(names.len());
+	for name in &names {
+		nodes.push(network.get_node(*name)?);
+	}
+	wait_for_first_block(&[nodes[0]], 300).await?;
+	let all_peers = (names.len() - 1) as f64;
+	for node in &nodes {
+		node.wait_metric_with_timeout(ELIGIBLE_PEERS_METRIC, |peers| peers >= all_peers, 360u64)
+			.await?;
+	}
+
+	// One topic per statement spreads the store over every replica set.
+	let mut rpcs = Vec::with_capacity(nodes.len());
+	for node in &nodes {
+		rpcs.push(node.rpc().await?);
+	}
+	for seq in 0..STATEMENTS {
+		let topic: Topic = sp_crypto_hashing::blake2_256(&seq.to_le_bytes()).into();
+		let statement = create_test_statement(
+			&get_keypair(seq % PARTICIPANTS),
+			&[topic],
+			None,
+			seq.to_le_bytes().to_vec(),
+			u32::MAX,
+			seq,
+		);
+		let rpc = &rpcs[seq as usize % rpcs.len()];
+		assert_eq!(submit_statement(rpc, &statement).await?, SubmitResult::New);
+	}
+	// Two maintenance sweeps remove what the submitting nodes hold without affinity.
+	tokio::time::sleep(Duration::from_secs(70)).await;
+
+	let peers: Vec<_> = nodes.iter().filter(|node| node.name() != RESTARTED).collect();
+	let mut before = Vec::with_capacity(peers.len());
+	for node in &peers {
+		before.push(node.reports(TRANSIENT_ADMISSIONS_METRIC).await.unwrap_or(0.0));
+	}
+
+	let restarted = network.get_node(RESTARTED)?;
+	take_offline(restarted).await?;
+	tokio::time::sleep(Duration::from_secs(10)).await;
+	bring_online(restarted, None).await?;
+	restarted
+		.wait_metric_with_timeout(ELIGIBLE_PEERS_METRIC, |peers| peers >= all_peers, 360u64)
+		.await?;
+	// The initial syncs of the restarted node end well within a minute on a store of this size.
+	tokio::time::sleep(Duration::from_secs(60)).await;
+
+	let mut wasted = Vec::new();
+	for (node, before) in peers.iter().zip(before) {
+		let admitted = node.reports(TRANSIENT_ADMISSIONS_METRIC).await.unwrap_or(0.0) - before;
+		if admitted > 0.0 {
+			wasted.push(format!("{}: {admitted}", node.name()));
+		}
+	}
+	assert!(
+		wasted.is_empty(),
+		"peers admitted transient statements after the restart of {RESTARTED}: {wasted:?}",
+	);
+	Ok(())
 }

@@ -67,6 +67,12 @@ impl PeerInfo {
 /// Evict a disconnected peer that gave no sign of life for this long.
 const PEER_STALENESS_TTL: Duration = Duration::from_secs(2 * 60 * 60);
 
+/// The DHT index counts as settled once it gained no peer for this long.
+const INDEX_SETTLE_PERIOD: Duration = Duration::from_secs(5);
+
+/// The DHT index counts as settled this long after the start, so new peers cannot hold it open.
+const INDEX_SETTLE_TIMEOUT: Duration = Duration::from_secs(60);
+
 /// Hard cap on `discovered`; bounds memory when discovery outruns staleness eviction.
 const MAX_KNOWN_PEERS: usize = 8192;
 
@@ -93,6 +99,9 @@ pub struct PeersTopology {
 	/// XOR-ordered index of the connected peers, i.e. those with an open statement notification
 	/// substream.
 	connected: PeersIndex,
+	created_at: Instant,
+	/// When `discovered_index` last gained a peer.
+	index_grew_at: Option<Instant>,
 }
 
 impl PeersTopology {
@@ -104,6 +113,8 @@ impl PeersTopology {
 			discovered: HashMap::new(),
 			discovered_index: PeersIndex::default(),
 			connected: PeersIndex::default(),
+			created_at: Instant::now(),
+			index_grew_at: None,
 		}
 	}
 
@@ -130,7 +141,9 @@ impl PeersTopology {
 		let key = info.key;
 		info.supports_protocol = supports_statement_protocol && info.can_join_dht();
 		if info.supports_protocol {
-			self.discovered_index.insert(key, peer);
+			if self.discovered_index.insert(key, peer) {
+				self.index_grew_at = Some(Instant::now());
+			}
 		} else {
 			self.discovered_index.remove(key, &peer);
 		}
@@ -145,7 +158,9 @@ impl PeersTopology {
 		info.supports_protocol = true;
 		info.without_dht = false;
 		info.connected = true;
-		self.discovered_index.insert(key, peer);
+		if self.discovered_index.insert(key, peer) {
+			self.index_grew_at = Some(Instant::now());
+		}
 		self.connected.insert(key, peer);
 	}
 
@@ -290,6 +305,18 @@ impl PeersTopology {
 		}
 
 		self.routing_targets_within(topic, last_replica).contains(peer)
+	}
+
+	/// Whether the DHT index has stopped growing. An index that still fills, as after a start,
+	/// lacks peers closer to a topic, so `is_routing_target` takes farther peers for replicas.
+	pub fn index_settled(&self) -> bool {
+		self.created_at.elapsed() >= INDEX_SETTLE_TIMEOUT ||
+			self.index_grew_at.is_none_or(|at| at.elapsed() >= INDEX_SETTLE_PERIOD)
+	}
+
+	#[cfg(test)]
+	pub fn settle_index(&mut self) {
+		self.index_grew_at = None;
 	}
 
 	/// The farthest replica of `topic` as `(distance, peer)`. `None` means every peer is a replica.
@@ -615,6 +642,23 @@ mod tests {
 		assert_eq!(topology.known_peers_count(), 0);
 		assert!(topology.routing_targets(topic(1)).is_empty());
 		assert!(!topology.is_connected(&peer(2)));
+	}
+
+	#[test]
+	fn only_a_new_peer_unsettles_the_index() {
+		let mut topology = topology(0);
+		assert!(topology.index_settled());
+
+		topology.on_peers_discovered([peer(1)]);
+		assert!(topology.index_settled(), "a peer outside the index changes no replica set");
+
+		topology.on_peer_identified(peer(1), true);
+		assert!(!topology.index_settled());
+
+		topology.settle_index();
+		topology.on_substream_closed(peer(1));
+		topology.on_substream_opened(peer(1));
+		assert!(topology.index_settled(), "a restarted peer keeps its place in the index");
 	}
 
 	#[test]
