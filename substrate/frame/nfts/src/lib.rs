@@ -1549,6 +1549,7 @@ pub mod pallet {
 		/// - `collection`: Collection that the item is contained within.
 		/// - `item`: The item that holds attributes.
 		/// - `delegate`: The previously approved account to remove.
+		/// - `witness`: The number of attributes of the `delegate` to remove.
 		///
 		/// Emits `ItemAttributesApprovalRemoved` on success.
 		#[pallet::call_index(23)]

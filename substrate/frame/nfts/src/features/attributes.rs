@@ -402,6 +402,9 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 	/// not exceed the `account_attributes` provided in the `witness`.
 	/// This function is used to prevent unintended or malicious cancellations.
 	///
+	/// On error the storage may be left changed: attributes are removed before the witness check
+	/// fails. Use storage transaction.
+	///
 	/// - `check_origin`: The account of the item's owner attempting to cancel the delegate's
 	///   approval.
 	/// - `collection`: The identifier of the collection to which the item belongs.
