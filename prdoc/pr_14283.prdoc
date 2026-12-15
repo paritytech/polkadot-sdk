@@ -12,10 +12,11 @@ doc:
     **Action required** for runtimes that pick up this change:
     - Regenerate the `pallet_xcm`, `pallet_xcm_benchmarks::fungible` and
       `pallet_xcm_benchmarks::generic` weights.
-    - Update the XCM weigher (`XcmWeightInfo::initiate_transfer`) to charge the `InitiateTransfer`
-      weight only once per instruction, plus the weight of `TransferAsset` for each transferred
-      asset (including the remote fees), instead of charging the full `InitiateTransfer` weight
-      for every asset. The runtimes in this repository were updated accordingly.
+    - Update the XCM weigher (`XcmWeightInfo`) for the instructions that send a message
+      (`InitiateTransfer`, `InitiateTeleport`, `InitiateReserveWithdraw`, `DepositReserveAsset`
+      and `TransferReserveAsset`) to charge the instruction's weight only once per instruction,
+      plus the weight of `TransferAsset` for each transferred asset, instead of charging the full
+      instruction weight for every asset. The runtimes in this repository were updated accordingly.
 crates:
 - name: polkadot-runtime-common
   bump: patch
