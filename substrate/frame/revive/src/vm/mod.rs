@@ -343,7 +343,7 @@ impl<T: Config> ContractBlob<T> {
 
 					meter.charge_deposit(&StorageDeposit::Charge(deposit))?;
 
-					<PristineCode<T>>::insert(code_hash, &self.code.as_slice().to_vec());
+					<PristineCode<T>>::insert(code_hash, self.code.as_slice());
 					*stored_code_info = Some(self.code_info.clone());
 					Ok(Some(deposit))
 				},
