@@ -116,6 +116,7 @@ use types::{Bitfield, IdentifiedConsideration};
 
 pub use pallet::*;
 pub use weights::WeightInfo;
+use weights_ext::WeightInfoExt;
 
 #[cfg(feature = "runtime-benchmarks")]
 mod benchmarking;
@@ -126,6 +127,7 @@ mod mock;
 mod tests;
 pub mod types;
 pub mod weights;
+mod weights_ext;
 
 /// Maximum number of friend groups that an account can have.
 pub const MAX_GROUPS_PER_ACCOUNT: u32 = 10;
@@ -565,12 +567,7 @@ pub mod pallet {
 		#[pallet::weight({
 			let di = call.get_dispatch_info();
 			let call_len = call.encoded_size() as u32;
-			(
-				T::WeightInfo::control_inherited_account()
-					.saturating_add(T::WeightInfo::hash_call(call_len))
-					.saturating_add(di.call_weight),
-				di.class,
-			)
+			(T::WeightInfo::control_inherited_account_weight(call_len, di.call_weight), di.class)
 		})]
 		pub fn control_inherited_account(
 			origin: OriginFor<T>,
