@@ -273,7 +273,8 @@ pub trait BlockImportOperation<Block: BlockT> {
 
 	/// Set the additional data of the block being imported.
 	///
-	/// The default implementation returns an error, because the backend cannot store the data.
+	/// Backends that can store additional data must override this. The default returns an error
+	/// so the data is not silently dropped.
 	fn set_additional_data(&mut self, _data: AdditionalData) -> sp_blockchain::Result<()> {
 		Err(sp_blockchain::Error::Backend("this backend cannot store additional data".into()))
 	}

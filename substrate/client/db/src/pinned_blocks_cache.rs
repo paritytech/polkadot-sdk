@@ -171,22 +171,7 @@ impl<Block: BlockT> PinnedBlocksCache<Block> {
 
 	/// Attach body to an existing cache item
 	pub fn insert_body(&mut self, hash: Block::Hash, extrinsics: Option<Vec<Block::Extrinsic>>) {
-		match self.cache.peek_mut(&hash) {
-			Some(entry) => {
-				entry.body = Some(extrinsics);
-				log::trace!(
-					target: LOG_TARGET,
-					"Cached body. hash = {}, num_entries = {}",
-					hash,
-					self.cache.len()
-				);
-			},
-			None => log::warn!(
-				target: LOG_TARGET,
-				"Unable to insert body for uncached item. hash = {}",
-				hash
-			),
-		}
+		self.update_entry(hash, "body", |entry| entry.body = Some(extrinsics));
 	}
 
 	/// Attach justification to an existing cache item
@@ -195,40 +180,35 @@ impl<Block: BlockT> PinnedBlocksCache<Block> {
 		hash: Block::Hash,
 		justifications: Option<Justifications>,
 	) {
-		match self.cache.peek_mut(&hash) {
-			Some(entry) => {
-				entry.justifications = Some(justifications);
-				log::trace!(
-					target: LOG_TARGET,
-					"Cached justification. hash = {}, num_entries = {}",
-					hash,
-					self.cache.len()
-				);
-			},
-			None => log::warn!(
-				target: LOG_TARGET,
-				"Unable to insert justifications for uncached item. hash = {}",
-				hash
-			),
-		}
+		self.update_entry(hash, "justifications", |entry| {
+			entry.justifications = Some(justifications)
+		});
 	}
 
 	/// Attach additional data to an existing cache item
 	pub fn insert_additional_data(&mut self, hash: Block::Hash, data: Option<AdditionalData>) {
+		self.update_entry(hash, "additional data", |entry| entry.additional_data = Some(data));
+	}
+
+	/// Update an existing cache item and log the result.
+	fn update_entry(
+		&mut self,
+		hash: Block::Hash,
+		item: &str,
+		update: impl FnOnce(&mut PinnedBlockCacheEntry<Block>),
+	) {
 		match self.cache.peek_mut(&hash) {
 			Some(entry) => {
-				entry.additional_data = Some(data);
+				update(entry);
 				log::trace!(
 					target: LOG_TARGET,
-					"Cached additional data. hash = {}, num_entries = {}",
-					hash,
+					"Cached {item}. hash = {hash}, num_entries = {}",
 					self.cache.len()
 				);
 			},
 			None => log::warn!(
 				target: LOG_TARGET,
-				"Unable to insert additional data for uncached item. hash = {}",
-				hash
+				"Unable to insert {item} for uncached item. hash = {hash}"
 			),
 		}
 	}

@@ -662,18 +662,20 @@ impl<Block: BlockT> BlockchainDb<Block> {
 	}
 
 	fn additional_data_uncached(&self, hash: Block::Hash) -> ClientResult<Option<AdditionalData>> {
-		read_db(
+		match read_db(
 			&*self.db,
 			columns::KEY_LOOKUP,
 			columns::ADDITIONAL_DATA,
 			BlockId::<Block>::Hash(hash),
-		)?
-		.map(|bytes| {
-			AdditionalData::decode(&mut &bytes[..]).map_err(|e| {
-				sp_blockchain::Error::Backend(format!("Failed to decode additional data: {e}"))
-			})
-		})
-		.transpose()
+		)? {
+			Some(data) => match Decode::decode(&mut &data[..]) {
+				Ok(data) => Ok(Some(data)),
+				Err(err) => Err(sp_blockchain::Error::Backend(format!(
+					"Failed to decode additional data: {err}"
+				))),
+			},
+			None => Ok(None),
+		}
 	}
 
 	/// Bump reference count for pinned item.
