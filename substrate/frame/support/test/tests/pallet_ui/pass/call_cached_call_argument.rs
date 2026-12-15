@@ -18,7 +18,7 @@
 #[frame_support::pallet]
 pub mod pallet {
 	use frame_support::{
-		dispatch::NestedCall,
+		dispatch::CachedCall,
 		pallet_prelude::{DispatchResult, Weight},
 	};
 	use frame_system::pallet_prelude::OriginFor;
@@ -35,8 +35,8 @@ pub mod pallet {
 		#[pallet::weight(Weight::zero())]
 		pub fn foo(
 			_: OriginFor<T>,
-			_call: Box<NestedCall<<T as frame_system::Config>::RuntimeCall>>,
-			_calls: Vec<NestedCall<<T as frame_system::Config>::RuntimeCall>>,
+			_call: Box<CachedCall<<T as frame_system::Config>::RuntimeCall>>,
+			_calls: Vec<CachedCall<<T as frame_system::Config>::RuntimeCall>>,
 		) -> DispatchResult {
 			Ok(())
 		}

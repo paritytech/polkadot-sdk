@@ -20,7 +20,7 @@ use super::{
 	from_grandpa_chain::make_complex_bridged_grandpa_header_proof, prepare_inbound_xcm,
 	XcmAsPlainPayload,
 };
-use frame_support::dispatch::NestedCall;
+use frame_support::dispatch::CachedCall;
 
 use bp_messages::{
 	source_chain::FromBridgedChainMessagesDeliveryProof,
@@ -100,7 +100,7 @@ where
 	pallet_utility::Call::<Runtime>::batch_all {
 		calls: vec![submit_grandpa.into(), submit_para_head.into(), submit_message.into()]
 			.into_iter()
-			.map(NestedCall::new)
+			.map(CachedCall::new)
 			.collect(),
 	}
 }
@@ -156,7 +156,7 @@ where
 			submit_message_delivery_proof.into(),
 		]
 		.into_iter()
-		.map(NestedCall::new)
+		.map(CachedCall::new)
 		.collect(),
 	}
 }

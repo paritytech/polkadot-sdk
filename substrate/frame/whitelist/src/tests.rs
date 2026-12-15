@@ -322,7 +322,7 @@ fn authorize_callback_admits_whitelisted_and_rejects_unknown() {
 		InvalidTransaction, TransactionSource, TransactionValidityError,
 	};
 	new_test_ext().execute_with(|| {
-		let call = Box::new(NestedCall::new(RuntimeCall::System(frame_system::Call::remark {
+		let call = Box::new(CachedCall::new(RuntimeCall::System(frame_system::Call::remark {
 			remark: vec![],
 		})));
 		let call_hash = <Test as frame_system::Config>::Hashing::hash_of(&call);
@@ -362,7 +362,7 @@ fn authorize_rejects_when_runtime_not_opted_in() {
 	};
 	no_auth::new_test_ext().execute_with(|| {
 		let call =
-			Box::new(NestedCall::new(no_auth::RuntimeCall::System(frame_system::Call::remark {
+			Box::new(CachedCall::new(no_auth::RuntimeCall::System(frame_system::Call::remark {
 				remark: vec![],
 			})));
 		let call_hash = <no_auth::Runtime as frame_system::Config>::Hashing::hash_of(&call);

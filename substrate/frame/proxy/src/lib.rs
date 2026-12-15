@@ -247,7 +247,7 @@ pub mod pallet {
 			origin: OriginFor<T>,
 			real: AccountIdLookupOf<T>,
 			force_proxy_type: Option<T::ProxyType>,
-			call: Box<NestedCall<<T as Config>::RuntimeCall>>,
+			call: Box<CachedCall<<T as Config>::RuntimeCall>>,
 		) -> DispatchResultWithPostInfo {
 			let who = ensure_signed(origin)?;
 			let real = T::Lookup::lookup(real)?;
@@ -547,7 +547,7 @@ pub mod pallet {
 			delegate: AccountIdLookupOf<T>,
 			real: AccountIdLookupOf<T>,
 			force_proxy_type: Option<T::ProxyType>,
-			call: Box<NestedCall<<T as Config>::RuntimeCall>>,
+			call: Box<CachedCall<<T as Config>::RuntimeCall>>,
 		) -> DispatchResultWithPostInfo {
 			ensure_signed(origin)?;
 			let delegate = T::Lookup::lookup(delegate)?;

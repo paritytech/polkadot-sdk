@@ -33,8 +33,8 @@ use sp_runtime::{
 };
 use sp_weights::Weight;
 
-mod nested_call;
-pub use nested_call::NestedCall;
+mod cached_call;
+pub use cached_call::CachedCall;
 
 /// The return type of a `Dispatchable` in frame. When returned explicitly from
 /// a dispatchable function it allows overriding the default `PostDispatchInfo`

@@ -68,7 +68,7 @@ pub use extension::MetaTxMarker;
 
 use alloc::boxed::Box;
 use frame_support::{
-	dispatch::{DispatchInfo, GetDispatchInfo, NestedCall, PostDispatchInfo},
+	dispatch::{DispatchInfo, GetDispatchInfo, CachedCall, PostDispatchInfo},
 	pallet_prelude::*,
 };
 use frame_system::{pallet_prelude::*, RawOrigin as SystemOrigin};
@@ -85,7 +85,7 @@ use sp_runtime::{
 #[derive(Encode, Decode, PartialEq, Eq, TypeInfo, Clone, Debug, DecodeWithMemTracking)]
 pub struct MetaTx<Call, Extension> {
 	/// The target call to be executed on behalf of the signer.
-	call: NestedCall<Call>,
+	call: CachedCall<Call>,
 	/// The extension version.
 	extension_version: ExtensionVersion,
 	/// The extension/s for the meta transaction.

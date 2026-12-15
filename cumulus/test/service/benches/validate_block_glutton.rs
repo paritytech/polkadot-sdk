@@ -170,7 +170,7 @@ fn set_glutton_parameters(
 			client,
 			Alice.into(),
 			SudoCall::sudo {
-				call: Box::new(frame_support::dispatch::NestedCall::new(
+				call: Box::new(frame_support::dispatch::CachedCall::new(
 					GluttonCall::initialize_pallet { new_count: 5000, witness_count: None }.into(),
 				)),
 			},
@@ -183,7 +183,7 @@ fn set_glutton_parameters(
 		client,
 		Alice.into(),
 		SudoCall::sudo {
-			call: Box::new(frame_support::dispatch::NestedCall::new(
+			call: Box::new(frame_support::dispatch::CachedCall::new(
 				GluttonCall::set_compute { compute: *compute_ratio }.into(),
 			)),
 		},
@@ -196,7 +196,7 @@ fn set_glutton_parameters(
 		client,
 		Alice.into(),
 		SudoCall::sudo {
-			call: Box::new(frame_support::dispatch::NestedCall::new(
+			call: Box::new(frame_support::dispatch::CachedCall::new(
 				GluttonCall::set_storage { storage: *storage_ratio }.into(),
 			)),
 		},

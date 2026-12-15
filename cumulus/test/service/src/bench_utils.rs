@@ -16,7 +16,7 @@
 // limitations under the License.
 
 use codec::Encode;
-use frame_support::dispatch::NestedCall;
+use frame_support::dispatch::CachedCall;
 use sc_block_builder::BlockBuilderBuilder;
 
 use crate::{construct_extrinsic, Client as TestClient};
@@ -240,7 +240,7 @@ pub fn set_glutton_parameters(
 		extrinsics.push(construct_extrinsic(
 			client,
 			SudoCall::sudo {
-				call: Box::new(NestedCall::new(
+				call: Box::new(CachedCall::new(
 					GluttonCall::initialize_pallet { new_count: 5000, witness_count: None }.into(),
 				)),
 			},
@@ -254,7 +254,7 @@ pub fn set_glutton_parameters(
 	let set_compute = construct_extrinsic(
 		client,
 		SudoCall::sudo {
-			call: Box::new(NestedCall::new(
+			call: Box::new(CachedCall::new(
 				GluttonCall::set_compute { compute: *compute_ratio }.into(),
 			)),
 		},
@@ -268,7 +268,7 @@ pub fn set_glutton_parameters(
 	let set_storage = construct_extrinsic(
 		client,
 		SudoCall::sudo {
-			call: Box::new(NestedCall::new(
+			call: Box::new(CachedCall::new(
 				GluttonCall::set_storage { storage: *storage_ratio }.into(),
 			)),
 		},

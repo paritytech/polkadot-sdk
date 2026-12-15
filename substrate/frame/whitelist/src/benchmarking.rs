@@ -75,7 +75,7 @@ mod benchmarks {
 		#[extrinsic_call]
 		dispatch_whitelisted_call_with_preimage(
 			origin as T::RuntimeOrigin,
-			Box::new(NestedCall::new(call)),
+			Box::new(CachedCall::new(call)),
 		);
 
 		ensure!(DeferredDispatch::<T>::contains_key(call_hash), "dispatch not deferred");
@@ -158,7 +158,7 @@ mod benchmarks {
 			.expect("whitelisting call must be successful");
 
 		#[extrinsic_call]
-		_(frame_system::RawOrigin::Signed(caller), Box::new(NestedCall::new(call)));
+		_(frame_system::RawOrigin::Signed(caller), Box::new(CachedCall::new(call)));
 
 		ensure!(!WhitelistedCall::<T>::contains_key(call_hash), "whitelist not removed");
 		ensure!(!DeferredDispatch::<T>::contains_key(call_hash), "deferred entry not removed");
@@ -240,7 +240,7 @@ mod benchmarks {
 
 		let call: <T as frame_system::Config>::RuntimeCall =
 			Call::<T>::dispatch_whitelisted_call_with_preimage {
-				call: Box::new(NestedCall::new(call)),
+				call: Box::new(CachedCall::new(call)),
 			}
 			.into();
 

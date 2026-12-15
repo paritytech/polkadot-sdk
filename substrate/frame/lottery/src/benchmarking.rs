@@ -41,11 +41,11 @@ fn setup_lottery<T: Config>(repeat: bool) -> Result<(), &'static str> {
 	let delay = 5u32.into();
 	// Calls will be maximum length...
 	let mut calls = vec![
-		NestedCall::new(frame_system::Call::<T>::set_code { code: vec![] }.into());
+		CachedCall::new(frame_system::Call::<T>::set_code { code: vec![] }.into());
 		T::MaxCalls::get().saturating_sub(1) as usize
 	];
 	// Last call will be the match for worst case scenario.
-	calls.push(NestedCall::new(frame_system::Call::<T>::remark { remark: vec![] }.into()));
+	calls.push(CachedCall::new(frame_system::Call::<T>::remark { remark: vec![] }.into()));
 	let origin = T::ManagerOrigin::try_successful_origin()
 		.expect("ManagerOrigin has no successful origin required for the benchmark");
 	Lottery::<T>::set_calls(origin.clone(), calls)?;
@@ -80,7 +80,7 @@ mod benchmarks {
 		let call = frame_system::Call::<T>::remark { remark: vec![] };
 
 		#[extrinsic_call]
-		_(RawOrigin::Signed(caller), Box::new(NestedCall::new(call.into())));
+		_(RawOrigin::Signed(caller), Box::new(CachedCall::new(call.into())));
 
 		assert_eq!(TicketsCount::<T>::get(), 1);
 
@@ -90,7 +90,7 @@ mod benchmarks {
 	#[benchmark]
 	fn set_calls(n: Linear<0, { T::MaxCalls::get() }>) -> Result<(), BenchmarkError> {
 		let calls = vec![
-			NestedCall::new(frame_system::Call::<T>::remark { remark: vec![] }.into());
+			CachedCall::new(frame_system::Call::<T>::remark { remark: vec![] }.into());
 			n as usize
 		];
 		let origin =
@@ -154,7 +154,7 @@ mod benchmarks {
 		let call = frame_system::Call::<T>::remark { remark: vec![] };
 		Lottery::<T>::buy_ticket(
 			RawOrigin::Signed(winner.clone()).into(),
-			Box::new(NestedCall::new(call.into())),
+			Box::new(CachedCall::new(call.into())),
 		)?;
 		// Kill user account for worst case
 		T::Currency::make_free_balance_be(&winner, 0u32.into());
@@ -196,7 +196,7 @@ mod benchmarks {
 		let call = frame_system::Call::<T>::remark { remark: vec![] };
 		Lottery::<T>::buy_ticket(
 			RawOrigin::Signed(winner.clone()).into(),
-			Box::new(NestedCall::new(call.into())),
+			Box::new(CachedCall::new(call.into())),
 		)?;
 		// Kill user account for worst case
 		T::Currency::make_free_balance_be(&winner, 0u32.into());

@@ -77,7 +77,7 @@ pub(crate) fn weight_constant_warning(
 	warnings.push(warning);
 }
 
-/// Warn if a call argument holds a runtime call that is not wrapped in `NestedCall`.
+/// Warn if a call argument holds a runtime call that is not wrapped in `CachedCall`.
 ///
 /// The check looks at how the type is written: it finds `RuntimeCall` directly or inside `Box`,
 /// `Vec`, `Option`, `BoundedVec` and tuples. A runtime call behind a type alias or under another
@@ -100,8 +100,8 @@ pub(crate) fn unwrapped_call_warning(
 			.index(warnings.len())
 			.old("take a `RuntimeCall` as a call argument without wrapping it")
 			.new(
-				"wrap it in `frame_support::dispatch::NestedCall`, as in \
-				`Box<NestedCall<<T as Config>::RuntimeCall>>`, so that it is weighed and encoded only once",
+				"wrap it in `frame_support::dispatch::CachedCall`, as in \
+				`Box<CachedCall<<T as Config>::RuntimeCall>>`, so that it is weighed and encoded only once",
 			)
 			.span(arg_type.span())
 			.build_or_panic();

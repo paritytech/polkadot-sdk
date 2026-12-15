@@ -1,16 +1,16 @@
-title: Add `NestedCall`, a call that remembers its dispatch info and its encoding
+title: Add `CachedCall`, a call that remembers its dispatch info and its encoding
 doc:
 - audience: Runtime Dev
   description: |-
-    Adds `frame_support::dispatch::NestedCall<Call>`, also in the `polkadot-sdk-frame` prelude. It wraps a call and stores its dispatch info the first time `get_dispatch_info` is asked, so a call nested in other calls is weighed once, however many of its parents ask.
+    Adds `frame_support::dispatch::CachedCall<Call>`, also in the `polkadot-sdk-frame` prelude. It wraps a call and stores its dispatch info the first time `get_dispatch_info` is asked, so a call nested in other calls is weighed once, however many of its parents ask.
 
-    It also keeps the call's encoding, as produced by `Encode::encode`. The first time a `NestedCall` is weighed or encoded, it encodes its call into one buffer, and every `NestedCall` inside it keeps a reference to that buffer and the range of its own bytes in it, not a copy. Lengths and hashes of nested calls, like those of `multisig::as_multi`, `whitelist::dispatch_whitelisted_call_with_preimage` and `proxy::proxy_announced`, then cost no new encoding at each level, and a call is kept in memory once however deep its calls are nested.
+    It also keeps the call's encoding, as produced by `Encode::encode`. The first time a `CachedCall` is weighed or encoded, it encodes its call into one buffer, and every `CachedCall` inside it keeps a reference to that buffer and the range of its own bytes in it, not a copy. Lengths and hashes of nested calls, like those of `multisig::as_multi`, `whitelist::dispatch_whitelisted_call_with_preimage` and `proxy::proxy_announced`, then cost no new encoding at each level, and a call is kept in memory once however deep its calls are nested.
 
     It encodes, decodes and is described in the metadata exactly as the call it wraps, so transactions, storage and clients are not affected. Only the `typeName` string of these fields in the metadata changes, to the new spelling of the type.
 
-    The dispatchables that take a call as an argument now take it wrapped, for example `call: Box<NestedCall<<T as Config>::RuntimeCall>>` and `calls: Vec<NestedCall<<T as Config>::RuntimeCall>>`. This applies to `pallet-utility`, `pallet-multisig`, `pallet-proxy`, `pallet-recovery`, `pallet-whitelist`, `pallet-collective`, `pallet-alliance`, `pallet-sudo`, `pallet-scheduler`, `pallet-lottery`, `pallet-meta-tx` and `pallet-revive`.
+    The dispatchables that take a call as an argument now take it wrapped, for example `call: Box<CachedCall<<T as Config>::RuntimeCall>>` and `calls: Vec<CachedCall<<T as Config>::RuntimeCall>>`. This applies to `pallet-utility`, `pallet-multisig`, `pallet-proxy`, `pallet-recovery`, `pallet-whitelist`, `pallet-collective`, `pallet-alliance`, `pallet-sudo`, `pallet-scheduler`, `pallet-lottery`, `pallet-meta-tx` and `pallet-revive`.
 
-    Rust code that builds one of these calls has to wrap the inner call, with `.into()` or `NestedCall::new`:
+    Rust code that builds one of these calls has to wrap the inner call, with `.into()` or `CachedCall::new`:
 
     ```rust
     // Before
@@ -19,7 +19,7 @@ doc:
     RuntimeCall::Utility(pallet_utility::Call::batch { calls: vec![call.into()] })
     ```
 
-    Code that matches on one of these calls gets a `NestedCall<RuntimeCall>`. It derefs to the call, and `into_inner` takes the call out.
+    Code that matches on one of these calls gets a `CachedCall<RuntimeCall>`. It derefs to the call, and `into_inner` takes the call out.
 
     `#[pallet::call]` emits a deprecation warning for an argument that holds a `RuntimeCall` that is not wrapped. Wrap the argument as above to remove it.
 crates:

@@ -77,7 +77,7 @@ use frame_support::{
 	BoundedVec,
 	dispatch::{
 		DispatchErrorWithPostInfo, DispatchResult, DispatchResultWithPostInfo, GetDispatchInfo,
-		NestedCall, Pays, PostDispatchInfo, RawOrigin,
+		CachedCall, Pays, PostDispatchInfo, RawOrigin,
 	},
 	ensure,
 	pallet_prelude::DispatchClass,
@@ -2022,7 +2022,7 @@ pub mod pallet {
 		)]
 		pub fn eth_substrate_call(
 			origin: OriginFor<T>,
-			call: Box<NestedCall<<T as Config>::RuntimeCall>>,
+			call: Box<CachedCall<<T as Config>::RuntimeCall>>,
 			transaction_encoded: Vec<u8>,
 		) -> DispatchResultWithPostInfo {
 			// Note that the inner dispatch uses `RawOrigin::Signed`, which cannot
@@ -2260,7 +2260,7 @@ pub mod pallet {
 		})]
 		pub fn dispatch_as_fallback_account(
 			mut origin: OriginFor<T>,
-			call: Box<NestedCall<<T as Config>::RuntimeCall>>,
+			call: Box<CachedCall<<T as Config>::RuntimeCall>>,
 		) -> DispatchResultWithPostInfo {
 			Self::ensure_non_contract_if_signed(&origin)?;
 			let account_id = origin.as_signer().ok_or(DispatchError::BadOrigin)?;

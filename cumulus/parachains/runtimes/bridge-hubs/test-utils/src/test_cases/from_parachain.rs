@@ -22,7 +22,7 @@ use crate::{
 	test_data,
 	test_data::XcmAsPlainPayload,
 };
-use frame_support::dispatch::NestedCall;
+use frame_support::dispatch::CachedCall;
 
 use alloc::{boxed::Box, vec};
 use bp_header_chain::ChainWithGrandpa;
@@ -512,7 +512,7 @@ pub fn complex_relay_extrinsic_works<RuntimeHelper>(
 						}.into(),
 					]
 						.into_iter()
-						.map(NestedCall::new)
+						.map(CachedCall::new)
 						.collect(),
 					}
 					.into(),
