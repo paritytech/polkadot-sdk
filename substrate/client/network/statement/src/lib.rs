@@ -175,7 +175,8 @@ use sp_runtime::{
 	BoundedVec,
 };
 use sp_statement_store::{
-	AdmittedBatch, FilterDecision, Hash, Statement, StatementSource, StatementStore, SubmitResult,
+	AdmittedBatch, FilterDecision, Hash, RejectionReason, Statement, StatementSource,
+	StatementStore, SubmitResult,
 };
 use std::{
 	collections::{hash_map::Entry, HashMap, HashSet, VecDeque},
@@ -317,6 +318,11 @@ mod rep {
 	pub const INVALID_STATEMENT: Rep = Rep::new(-(1 << 12), "Invalid statement");
 	/// Reputation change when a peer sends us a duplicate statement.
 	pub const DUPLICATE_STATEMENT: Rep = Rep::new(-(1 << 7), "Duplicate statement");
+	/// Reputation change when a peer sends us a statement from an account without allowance.
+	///
+	/// Smaller than `INVALID_STATEMENT`: an honest peer sends one when its best block grants an
+	/// allowance that ours lacks.
+	pub const NO_ALLOWANCE_STATEMENT: Rep = Rep::new(-(1 << 10), "Statement without allowance");
 	/// Reputation change when a peer floods us with statements.
 	pub const STATEMENT_FLOODING: Rep = Rep::new_fatal("Statement flooding");
 	/// Reputation change when a peer sends us a message we can't decode.
@@ -2411,8 +2417,10 @@ where
 	///   `rep::ANY_STATEMENT` charge (net zero) — valid but already in the store.
 	/// - `Invalid` → **decrease** by `rep::INVALID_STATEMENT`, a large penalty — the statement
 	///   failed validation.
-	/// - `KnownExpired`, `Rejected`, `InternalError` → no follow-up change, so the peer keeps the
-	///   initial `rep::ANY_STATEMENT` charge.
+	/// - `Rejected(NoAllowance)` → **decrease** by `rep::NO_ALLOWANCE_STATEMENT` — the statement
+	///   cost a signature check and a state read, and its account may store nothing.
+	/// - `KnownExpired`, other `Rejected`, `InternalError` → no follow-up change, so the peer keeps
+	///   the initial `rep::ANY_STATEMENT` charge.
 	fn on_handle_statement_import(&mut self, who: PeerId, import: &SubmitResult) {
 		if dht_enabled() {
 			self.dht.on_statement_imported(who, import);
@@ -2421,6 +2429,9 @@ where
 			SubmitResult::New => self.network.report_peer(who, rep::GOOD_STATEMENT),
 			SubmitResult::Known => self.network.report_peer(who, rep::ANY_STATEMENT_REFUND),
 			SubmitResult::KnownExpired => {},
+			SubmitResult::Rejected(RejectionReason::NoAllowance) => {
+				self.network.report_peer(who, rep::NO_ALLOWANCE_STATEMENT)
+			},
 			SubmitResult::Rejected(_) => {},
 			SubmitResult::Invalid(_) => self.network.report_peer(who, rep::INVALID_STATEMENT),
 			SubmitResult::InternalError(_) => {},
@@ -4798,6 +4809,35 @@ mod tests {
 			],
 			"Expected ANY_STATEMENT, ANY_STATEMENT_REFUND, DUPLICATE_STATEMENT reputation change, but got: {:?}",
 			reports
+		);
+	}
+
+	#[tokio::test]
+	async fn only_the_no_allowance_rejection_is_charged() {
+		let (mut handler, _statement_store, network, _notification_service, queue_receiver, _) =
+			build_handler(1);
+		let peer_id = *handler.peers.keys().next().unwrap();
+
+		for (data, reason) in [
+			(b"no allowance".to_vec(), RejectionReason::NoAllowance),
+			(b"store full".to_vec(), RejectionReason::StoreFull),
+		] {
+			let mut statement = new_live_statement();
+			statement.set_plain_data(data);
+			handler.on_statements(peer_id, vec![statement]);
+			let (_, completion) = queue_receiver.try_recv().unwrap();
+			completion.send(SubmitResult::Rejected(reason)).unwrap();
+			let (hash, result) = handler.pending_statements.next().await.unwrap();
+			handler.on_statement_submit_result(hash, result);
+		}
+
+		assert_eq!(
+			network.get_reports(),
+			vec![
+				(peer_id, rep::ANY_STATEMENT),
+				(peer_id, rep::NO_ALLOWANCE_STATEMENT),
+				(peer_id, rep::ANY_STATEMENT),
+			],
 		);
 	}
 
