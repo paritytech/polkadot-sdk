@@ -1,10 +1,10 @@
-title: 'Sync: Require downloaded blocks to connect by hash'
+title: 'Sync: Follow announced forks by hash during major sync'
 doc:
 - audience: [Node Dev, Node Operator]
   description: |-
-    Chain sync downloads normal block ranges by number. If a peer switches forks, adjacent ranges can contain blocks that do not share a parent. A capped stale-fork response can likewise stop before reaching a parent the node already knows. Passing either disconnected chain to the import queue fails with `UnknownParent` and can repeat work, incorrectly penalizing the node (or getting it banned on stable2603).
+    During major sync, a peer can announce a block from a different fork while preceding heights from the old fork are already queued. Chain sync may then request only the tip of the new, unimported fork. Its parent is missing, so import fails with `UnknownParent`. Repeated attempts can incorrectly penalize the node and get it banned on stable2603.
 
-    This pull request requires downloaded blocks to connect by hash to a known or queued parent before import. Disconnected normal ranges start a common-ancestor search. Stale-fork downloads request exact parent hashes and retain at most 1024 blocks while finding a known parent; targets exceeding that bound are abandoned, while retained blocks are queued if their parent becomes known through another request. A validated best-block announcement can also move a peer's common point backwards after it switches forks.
+    This pull request downloads the announced fork by hash and follows its parent hashes until they reach a known or queued block. Capped responses can require more than one request, so chain sync retains up to 1024 unanchored blocks per fork. Deeper targets fall back to a common-ancestor search without retaining more block bodies.
 crates:
 - name: sc-network-sync
   bump: patch
