@@ -177,17 +177,15 @@ impl<Call> XcmWeightInfo<Call> for AssetHubWestendXcmWeight<Call> {
 		assets: &BoundedVec<AssetTransferFilter, MaxAssetTransferFilters>,
 		_xcm: &Xcm<()>,
 	) -> Weight {
-		let base_weight = XcmFungibleWeight::<Runtime>::initiate_transfer();
-		let mut weight = if let Some(remote_fees) = remote_fees {
-			let fees = remote_fees.inner();
-			fees.weigh_assets(base_weight)
-		} else {
-			base_weight
-		};
+		// The base weight includes the (worst-case) delivery of the message, so it is charged once.
+		// Each transferred asset, including the remote fees, adds the cost of moving one asset.
+		let per_asset = XcmFungibleWeight::<Runtime>::transfer_asset();
+		let mut weight = XcmFungibleWeight::<Runtime>::initiate_transfer();
+		if let Some(remote_fees) = remote_fees {
+			weight = weight.saturating_add(remote_fees.inner().weigh_assets(per_asset));
+		}
 		for asset_filter in assets {
-			let assets = asset_filter.inner();
-			let extra = assets.weigh_assets(XcmFungibleWeight::<Runtime>::initiate_transfer());
-			weight = weight.saturating_add(extra);
+			weight = weight.saturating_add(asset_filter.inner().weigh_assets(per_asset));
 		}
 		weight
 	}
