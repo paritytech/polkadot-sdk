@@ -514,32 +514,6 @@ impl<T: frame_system::Config> cumulus_pallet_spec_messaging::WeightInfo for Weig
 			.saturating_add(T::DbWeight::get().writes(2))
 	}
 	/// Storage: `SpecMessaging::RolledOver` (r:1 w:0)
-	/// Proof: `SpecMessaging::RolledOver` (`max_values`: Some(1), `max_size`: None, mode: `Ignored`)
-	/// Storage: `SpecMessaging::BlockStreamsRoot` (r:1 w:0)
-	/// Proof: `SpecMessaging::BlockStreamsRoot` (`max_values`: Some(1), `max_size`: None, mode: `Ignored`)
-	/// Storage: `SpecMessaging::OutChannels` (r:1 w:0)
-	/// Proof: `SpecMessaging::OutChannels` (`max_values`: None, `max_size`: None, mode: `Ignored`)
-	/// Storage: `SpecMessaging::OutboundMessages` (r:1 w:1)
-	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Ignored`)
-	/// Storage: `SpecMessaging::OutboundFrontier` (r:1 w:0)
-	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Ignored`)
-	/// Storage: `SpecMessaging::SendsThisBlock` (r:1 w:1)
-	/// Proof: `SpecMessaging::SendsThisBlock` (`max_values`: Some(1), `max_size`: None, mode: `Ignored`)
-	/// The range of component `n` is `[1, 128]`.
-	/// The range of component `p` is `[0, 13106176]`.
-	fn send_after_pending(_n: u32, p: u32, ) -> Weight {
-		// Proof Size summary in bytes:
-		//  Measured:  `1723 + n * (4 ±0) + p * (1 ±0)`
-		//  Estimated: `0`
-		// Minimum execution time: 35_669_000 picoseconds.
-		Weight::from_parts(36_391_000, 0)
-			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 23
-			.saturating_add(Weight::from_parts(4_417, 0).saturating_mul(p.into()))
-			.saturating_add(T::DbWeight::get().reads(6))
-			.saturating_add(T::DbWeight::get().writes(2))
-	}
-	/// Storage: `SpecMessaging::RolledOver` (r:1 w:0)
 	/// Proof: `SpecMessaging::RolledOver` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::BlockStreamsRoot` (r:1 w:1)
 	/// Proof: `SpecMessaging::BlockStreamsRoot` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)

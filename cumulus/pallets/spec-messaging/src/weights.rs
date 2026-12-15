@@ -71,7 +71,6 @@ pub trait WeightInfo {
 	fn commit_publishes(p: u32, ) -> Weight;
 	fn commit_retires(p: u32, ) -> Weight;
 	fn send(b: u32, ) -> Weight;
-	fn send_after_pending(n: u32, p: u32, ) -> Weight;
 	fn idle_commit() -> Weight;
 }
 
@@ -631,9 +630,6 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 			.saturating_add(Weight::from_parts(3_561, 0).saturating_mul(b.into()))
 			.saturating_add(T::DbWeight::get().reads(11_u64))
 			.saturating_add(T::DbWeight::get().writes(4_u64))
-	}
-	fn send_after_pending(_n: u32, _p: u32, ) -> Weight {
-		Self::send(0)
 	}
 	/// Storage: `System::Number` (r:1 w:0)
 	/// Proof: `System::Number` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `MaxEncodedLen`)
@@ -1211,9 +1207,6 @@ impl WeightInfo for () {
 			.saturating_add(Weight::from_parts(3_561, 0).saturating_mul(b.into()))
 			.saturating_add(RocksDbWeight::get().reads(11_u64))
 			.saturating_add(RocksDbWeight::get().writes(4_u64))
-	}
-	fn send_after_pending(_n: u32, _p: u32, ) -> Weight {
-		Self::send(0)
 	}
 	/// Storage: `System::Number` (r:1 w:0)
 	/// Proof: `System::Number` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `MaxEncodedLen`)
