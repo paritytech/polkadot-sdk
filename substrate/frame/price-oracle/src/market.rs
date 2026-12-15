@@ -38,7 +38,6 @@ use sp_runtime::FixedU128;
 	Clone, PartialEq, Eq, Debug, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, TypeInfo,
 )]
 pub struct StoredMarket {
-	/// The venue of the market.
 	/// The pair of the market.
 	pub pair: PairId,
 	/// The queries to fetch.
