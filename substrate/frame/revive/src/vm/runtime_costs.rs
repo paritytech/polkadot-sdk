@@ -26,25 +26,19 @@ use crate::{
 	weightinfo_extension::OnFinalizeBlockParts,
 	weights::WeightInfo,
 };
-use frame_support::{
-	defensive_assert,
-	traits::Get,
-	weights::{Weight, constants::WEIGHT_REF_TIME_PER_SECOND},
-};
-
-/// Current approximation of the gas/s consumption considering
-/// EVM execution over compiled WASM (on 4.4Ghz CPU).
-/// Given the 2000ms Weight, from which 75% only are used for transactions,
-/// the total EVM execution gas limit is: GAS_PER_SECOND * 2 * 0.75 ~= 60_000_000.
-const GAS_PER_SECOND: u64 = 40_000_000;
-
-/// Approximate ratio of the amount of Weight per Gas.
-/// u64 works for approximations because Weight is a very small unit compared to
-/// gas.
-const WEIGHT_PER_GAS: u64 = WEIGHT_REF_TIME_PER_SECOND / GAS_PER_SECOND;
+use frame_support::{defensive_assert, traits::Get, weights::Weight};
 
 /// Smallest init code length the `evm_instantiate*` benchmarks run at.
 pub const BENCH_MIN_EVM_INIT_CODE_LEN: u32 = 1;
+
+/// Width in bits of a `num_bigint` digit on the build target.
+///
+/// `num_bigint` stores numbers in `u64` digits on targets with 64-bit pointers and in `u32` digits
+/// otherwise; this constant follows the same selection. The modexp arithmetic works on whole
+/// digits, and its odd-modulus path does constant work per exponent digit, so
+/// [`RuntimeCosts::Modexp`] counts the odd-modulus exponent and the modulus length in these
+/// digits.
+pub const NUM_BIGINT_DIGIT_BITS: u32 = if cfg!(target_pointer_width = "64") { 64 } else { 32 };
 
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 #[derive(Copy, Clone)]
@@ -104,6 +98,9 @@ pub enum RuntimeCosts {
 	ValueTransferred,
 	/// Weight of calling `minimumBalance` on the `System` pre-compile.
 	MinimumBalance,
+	/// Weight of calling `burn` on the `System` pre-compile.
+	/// parameter `dust` indicates whether the amount has a `dust` value.
+	Burn { dust: bool },
 	/// Weight of calling `seal_block_number`.
 	BlockNumber,
 	/// Weight of calling `seal_block_hash`.
@@ -153,6 +150,11 @@ pub enum RuntimeCosts {
 	PrecompileDecode(u32),
 	/// Weight of the transfer performed during a call.
 	CallTransferSurcharge(TransferAccessKind),
+	/// Weight of paying the existential deposit of the receiver of a value transfer in the first
+	/// frame. It is the difference between `seal_call_transfer` and
+	/// `seal_call_transfer_to_existing`. A nested call pays it as part of
+	/// [`Self::CallTransferSurcharge`].
+	ExistentialDepositTopUp { dust: bool },
 	/// Weight per byte that is cloned by supplying the `CLONE_INPUT` flag.
 	CallInputCloned(u32),
 	/// Weight of calling `seal_instantiate`.
@@ -196,8 +198,27 @@ pub enum RuntimeCosts {
 	Identity(u32),
 	/// Weight of calling `Blake2F` precompile for the given number of rounds.
 	Blake2F(u32),
-	/// Weight of calling `Modexp` precompile
-	Modexp(u64),
+	/// Weight of calling the `Modexp` precompile.
+	///
+	/// `exp_bits` is the bit length of the exponent value, `mod_len` the declared modulus length
+	/// in bytes, and `mod_is_even` selects the `modexp_even_*` benchmarks over the `modexp_odd_*`
+	/// ones. The benchmarks run with a 1024-byte base, the longest the precompile accepts, so the
+	/// weight covers every base length.
+	///
+	/// An odd modulus is charged per exponent digit of `num_bigint` on the build target, 32 bits
+	/// on 32-bit targets such as wasm32 and 64 bits on targets with 64-bit pointers, an even one
+	/// per exponent bit. The benchmark component counts the digits or bits beyond the first, and
+	/// a zero exponent is charged as one digit or one bit. The benchmarks cover exponents up to 32
+	/// digits (odd) or 1024 bits (even); a longer exponent extends the same line, because both
+	/// modpow paths do constant work per digit or bit.
+	///
+	/// The benchmarks run at moduli of 32, 128, 256, 512 and 1024 bytes. A modulus of at most 32
+	/// bytes pays the 32-byte benchmark. A longer one is rounded up to whole digits and
+	/// interpolated linearly in digits between the two neighbouring benchmarks. Above 1024 bytes,
+	/// which the precompile rejects before charging, the 1024-byte benchmark is multiplied by
+	/// `f * f`, where `f` is the modulus length in digits divided by the 1024-byte length in
+	/// digits, rounded up.
+	Modexp { exp_bits: u32, mod_len: u32, mod_is_even: bool },
 	/// Weight of processing EIP-7702 authorization tuples.
 	///
 	/// `invalid_accounts` covers every tuple that produced no state change: those that
@@ -396,18 +417,19 @@ pub enum TransferAccessKind {
 	/// A transfer the access list tracks, priced by the warmth of its entries.
 	Tracked {
 		warmth: Summarized<TransferWarmth>,
-		/// Whether the callee has an account, or `None` if unknown.
-		callee_exists: Option<bool>,
+		/// Whether the callee receives the value without an existential deposit from the origin,
+		/// or `None` if unknown. See [`crate::exec::Ext::transfer_needs_ed`].
+		callee_has_ed: Option<bool>,
 	},
 	/// A transfer the access list does not track, priced by its benchmark alone.
 	Untracked { dust: bool },
 }
 
 /// Computes what a cold value transfer adds to a call.
-fn cold_transfer_surcharge<T: Config>(dust: u32, callee_exists: Option<bool>) -> Weight {
+fn cold_transfer_surcharge<T: Config>(dust: u32, callee_has_ed: Option<bool>) -> Weight {
 	let to_missing_account = T::WeightInfo::seal_call_transfer(dust);
 	let to_existing_account = T::WeightInfo::seal_call_transfer_to_existing(dust);
-	let call_with_transfer = match callee_exists {
+	let call_with_transfer = match callee_has_ed {
 		Some(true) => to_existing_account,
 		Some(false) => to_missing_account,
 		// `Weight::max` is per dimension, so ref time and proof size can each be taken from either
@@ -415,6 +437,15 @@ fn cold_transfer_surcharge<T: Config>(dust: u32, callee_exists: Option<bool>) ->
 		None => to_missing_account.max(to_existing_account),
 	};
 	call_with_transfer.saturating_sub(T::WeightInfo::seal_call(0))
+}
+
+/// Computes what paying the existential deposit of the receiver adds to a value transfer.
+///
+/// It is the difference between a transfer to an account that needs the existential deposit
+/// from the origin and one to an account that holds it.
+fn ed_top_up<T: Config>(dust: u32) -> Weight {
+	T::WeightInfo::seal_call_transfer(dust)
+		.saturating_sub(T::WeightInfo::seal_call_transfer_to_existing(dust))
 }
 
 impl<T: Config> Token<T> for RuntimeCosts {
@@ -470,6 +501,7 @@ impl<T: Config> Token<T> for RuntimeCosts {
 			BalanceOf => T::WeightInfo::seal_balance_of(),
 			ValueTransferred => T::WeightInfo::seal_value_transferred(),
 			MinimumBalance => T::WeightInfo::minimum_balance(),
+			Burn { dust } => T::WeightInfo::burn(dust.into()),
 			BlockNumber => T::WeightInfo::seal_block_number(),
 			BlockHash => T::WeightInfo::seal_block_hash(),
 			BlockAuthor => T::WeightInfo::seal_block_author(),
@@ -547,26 +579,23 @@ impl<T: Config> Token<T> for RuntimeCosts {
 			CallTransferSurcharge(TransferAccessKind::Untracked { dust }) => {
 				cold_transfer_surcharge::<T>(dust.into(), None)
 			},
-			CallTransferSurcharge(TransferAccessKind::Tracked { warmth, callee_exists }) => {
+			CallTransferSurcharge(TransferAccessKind::Tracked { warmth, callee_has_ed }) => {
 				let dust = u32::from(warmth.entries().dust);
 				weight_from_warmth_summary::<T>(
 					warmth.summary(),
-					|| cold_transfer_surcharge::<T>(dust, callee_exists),
+					|| cold_transfer_surcharge::<T>(dust, callee_has_ed),
 					|| {
-						// Creating the account is priced by whether it exists, not by warmth.
-						let account_creation = match callee_exists {
+						let top_up = match callee_has_ed {
 							Some(true) => Weight::zero(),
-							Some(false) | None => T::WeightInfo::seal_call_transfer(dust)
-								.saturating_sub(T::WeightInfo::seal_call_transfer_to_existing(
-									dust,
-								)),
+							Some(false) | None => ed_top_up::<T>(dust),
 						};
 						T::WeightInfo::seal_call_transfer_hot(dust)
 							.saturating_sub(T::WeightInfo::seal_call_hot())
-							.saturating_add(account_creation)
+							.saturating_add(top_up)
 					},
 				)
 			},
+			ExistentialDepositTopUp { dust } => ed_top_up::<T>(dust.into()),
 			CallInputCloned(len) => cost_args!(seal_call, len),
 			Instantiate { input_data_len, balance_transfer, dust_transfer } => {
 				let transfer = if balance_transfer || dust_transfer {
@@ -604,7 +633,54 @@ impl<T: Config> Token<T> for RuntimeCosts {
 			Bn128Pairing(len) => T::WeightInfo::bn128_pairing(len),
 			Identity(len) => T::WeightInfo::identity(len),
 			Blake2F(rounds) => T::WeightInfo::blake2f(rounds),
-			Modexp(gas) => Weight::from_parts(gas.saturating_mul(WEIGHT_PER_GAS), 0),
+			Modexp { exp_bits, mod_len, mod_is_even } => {
+				let (anchors, e): ([(u32, fn(u32) -> Weight); 5], u32) = if mod_is_even {
+					(
+						[
+							(32, T::WeightInfo::modexp_even_32),
+							(128, T::WeightInfo::modexp_even_128),
+							(256, T::WeightInfo::modexp_even_256),
+							(512, T::WeightInfo::modexp_even_512),
+							(1024, T::WeightInfo::modexp_even_1024),
+						],
+						exp_bits.saturating_sub(1),
+					)
+				} else {
+					(
+						[
+							(32, T::WeightInfo::modexp_odd_32),
+							(128, T::WeightInfo::modexp_odd_128),
+							(256, T::WeightInfo::modexp_odd_256),
+							(512, T::WeightInfo::modexp_odd_512),
+							(1024, T::WeightInfo::modexp_odd_1024),
+						],
+						exp_bits.div_ceil(NUM_BIGINT_DIGIT_BITS).saturating_sub(1),
+					)
+				};
+				let digit_bytes = NUM_BIGINT_DIGIT_BITS / 8;
+				let anchors = anchors.map(|(bytes, weight)| (bytes / digit_bytes, weight));
+				let digits = mod_len.div_ceil(digit_bytes);
+				let (top, top_weight) = anchors[4];
+				match anchors.iter().zip(&anchors[1..]).find(|(_, (hi, _))| digits <= *hi) {
+					None => {
+						let factor = u64::from(digits.div_ceil(top));
+						top_weight(e).saturating_mul(factor.saturating_mul(factor))
+					},
+					Some((&(lo, lo_weight), &(hi, hi_weight))) => {
+						let lo_weight = lo_weight(e);
+						if digits <= lo {
+							lo_weight
+						} else {
+							let span = hi_weight(e).saturating_sub(lo_weight);
+							lo_weight.saturating_add(
+								span.saturating_mul(digits.saturating_sub(lo).into())
+									.checked_div(hi.saturating_sub(lo).into())
+									.unwrap_or(span),
+							)
+						}
+					},
+				}
+			},
 			Delegations { new_accounts, existing_accounts, invalid_accounts } => {
 				T::WeightInfo::process_new_account_authorization(new_accounts)
 					.saturating_add(T::WeightInfo::process_existing_account_authorization(
@@ -1064,14 +1140,14 @@ mod tests {
 	#[test]
 	fn a_value_call_prices_the_transfer_at_its_own_warmth() {
 		let write_paid = Warmth::new_write_paid();
-		let weight_of = |dust, warmth: Option<Warmth>, callee_exists| {
+		let weight_of = |dust, warmth: Option<Warmth>, callee_has_ed| {
 			weight(&RuntimeCosts::CallTransferSurcharge(match warmth {
 				Some(warmth) => TransferAccessKind::Tracked {
 					warmth: Summarized::from_warmths(
 						TransferItems { from: H160::zero(), to: H160::repeat_byte(2), dust },
 						[warmth, warmth, write_paid, warmth],
 					),
-					callee_exists,
+					callee_has_ed,
 				},
 				None => TransferAccessKind::Untracked { dust },
 			}))
@@ -1139,7 +1215,7 @@ mod tests {
 			let to_existing_account_bench =
 				<Test as Config>::WeightInfo::seal_call_transfer_to_existing(dust.into());
 			let cold = Warmth::new_cold_non_revertible();
-			for (case, warmth, callee_exists, bench) in [
+			for (case, warmth, callee_has_ed, bench) in [
 				("hot", Warmth::new_write_paid(), Some(true), hot_bench),
 				("cold, existing account", cold, Some(true), to_existing_account_bench),
 				("cold, missing account", cold, Some(false), to_missing_account_bench),
@@ -1158,7 +1234,7 @@ mod tests {
 				let charged = weight(&RuntimeCosts::CallBase(call)).saturating_add(weight(
 					&RuntimeCosts::CallTransferSurcharge(TransferAccessKind::Tracked {
 						warmth: transfer,
-						callee_exists,
+						callee_has_ed,
 					}),
 				));
 
@@ -1185,7 +1261,7 @@ mod tests {
 					transfer(dust),
 					[account_warmth, account_warmth, account_info_warmth, account_info_warmth],
 				),
-				callee_exists: Some(true),
+				callee_has_ed: Some(true),
 			}))
 		};
 

@@ -24,6 +24,8 @@ mod runtime_costs;
 
 #[cfg(feature = "runtime-benchmarks")]
 pub use runtime_costs::BENCH_MIN_EVM_INIT_CODE_LEN;
+#[cfg(any(test, feature = "runtime-benchmarks"))]
+pub use runtime_costs::NUM_BIGINT_DIGIT_BITS;
 pub use runtime_costs::{RuntimeCosts, StorageAccessKind, TransferAccessKind};
 
 use crate::{
@@ -479,15 +481,15 @@ pub fn charge_call_transfer<E: Ext>(
 		let warmth = ext.warm(TransferItems { from: ext.address(), to: callee, dust });
 		let charged =
 			ext.frame_meter_mut().charge_weight_token(RuntimeCosts::CallTransferSurcharge(
-				TransferAccessKind::Tracked { warmth, callee_exists: None },
+				TransferAccessKind::Tracked { warmth, callee_has_ed: None },
 			))?;
 		// Look the account up only after the charge has paid for reading it.
-		let callee_exists = Some(ext.has_system_account(&callee));
+		let callee_has_ed = Some(!ext.transfer_needs_ed(&callee));
 		ext.frame_meter_mut().adjust_weight(
 			charged,
 			RuntimeCosts::CallTransferSurcharge(TransferAccessKind::Tracked {
 				warmth,
-				callee_exists,
+				callee_has_ed,
 			}),
 		);
 	}

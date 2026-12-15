@@ -472,7 +472,7 @@ fn max_approvals_limited() {
 		Balances::make_free_balance_be(&Treasury::account_id(), u64::MAX);
 		Balances::make_free_balance_be(&0, u64::MAX);
 
-		for _ in 0..<Test as Config>::MaxApprovals::get() {
+		for _ in 0u32..<Test as Config>::MaxApprovals::get() {
 			assert_ok!(Treasury::spend_local(RuntimeOrigin::signed(14), 100, 3));
 		}
 
