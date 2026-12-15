@@ -345,12 +345,14 @@ impl ForkLog {
 }
 
 /// Keep the receiver's original candidate unavailable, and every node of the sender offline, until
-/// the relay includes the same sealed head under an older, still eligible sender root. Peers are
-/// discovered, so no single peer can be cut off: the sender collator, the only node of the sender,
-/// is paused once the relay backed its block with the second send, before the relay includes it.
-/// So no node can serve the newer root the receiver then reads, and the retry needs no fetch.
+/// the relay includes the first send's consumption under an older, still eligible sender root.
+/// Under V3 the retry is the same sealed head at another scheduling parent. Under V2 it is a
+/// rebuilt block, since the relay parent is part of the block. Peers are discovered, so no single
+/// peer can be cut off: the sender collator, the only node of the sender, is paused once the relay
+/// backed its block with the second send, before the relay includes it. So no node can serve the
+/// newer root the receiver then reads, and the retry needs no fetch.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "requires V3 scheduling and the malus binary"]
+#[ignore = "requires the malus binary"]
 async fn spec_msg_resubmits_a_sealed_head_under_an_older_root() -> anyhow::Result<()> {
 	init_logger();
 	let control = tempfile::tempdir()?;
@@ -359,10 +361,16 @@ async fn spec_msg_resubmits_a_sealed_head_under_an_older_root() -> anyhow::Resul
 		spawn_network(NetworkMode::Withhold { para: RECEIVER, gate: gate.clone() }).await?;
 	let test = async {
 		let (relay, sender, receiver) = clients(&network).await?;
-		anyhow::ensure!(
-			receiver_version(&receiver).await? == CandidateDescriptorVersion::V3,
-			"sealed-head resubmission requires V3 scheduling on the receiver"
-		);
+		let version = receiver_version(&receiver).await?;
+		let consumes = |head| {
+			let receiver = receiver.clone();
+			async move {
+				let lanes =
+					channel_map_at::<InChannelId, InChannelState>(&receiver, "InChannels", head)
+						.await?;
+				anyhow::Ok(lanes.get(&in_channel()).map_or(0, |lane| lane.frontier.leaf_count()))
+			}
+		};
 		open_spec_msg_channel(&sender, &receiver, SENDER, RECEIVER, 0).await?;
 		let offset =
 			call_at(&receiver, None, "RelayParentOffsetApi_relay_parent_offset", &[]).await?;
@@ -383,21 +391,12 @@ async fn spec_msg_resubmits_a_sealed_head_under_an_older_root() -> anyhow::Resul
 				.await
 				.ok_or_else(|| anyhow!("relay finality ended before backing"))??;
 			for read in backed_reads(&relay, &block, offset).await? {
-				if read.receipt.descriptor.version() != CandidateDescriptorVersion::V3 ||
+				if read.receipt.descriptor.version() != version ||
 					read.newest != Some(read.required)
 				{
 					continue;
 				}
-				let lanes = channel_map_at::<InChannelId, InChannelState>(
-					&receiver,
-					"InChannels",
-					read.receipt.descriptor.para_head(),
-				)
-				.await?;
-				if lanes
-					.get(&in_channel())
-					.is_some_and(|lane| lane.frontier.leaf_count() >= sent_end)
-				{
+				if consumes(read.receipt.descriptor.para_head()).await? >= sent_end {
 					break 'backed (read.receipt, read.required);
 				}
 			}
@@ -409,8 +408,9 @@ async fn spec_msg_resubmits_a_sealed_head_under_an_older_root() -> anyhow::Resul
 		let collator = network.get_node(SENDER_COLLATOR)?;
 		let mut best = relay.blocks().subscribe_best().await?;
 		let (sent, second_ids) = submit_sudo(&sender, send_xcm_to(RECEIVER), false).await?;
-		let second_root = committed_root(&sender.blocks().at(sent).await?)
-			.ok_or_else(|| anyhow!("second send had no root"))?;
+		let sent_block = sender.blocks().at(sent).await?;
+		let second_root =
+			committed_root(&sent_block).ok_or_else(|| anyhow!("second send had no root"))?;
 		anyhow::ensure!(first_root != second_root, "the sender root did not advance");
 		let backed_at = tokio::time::timeout(Duration::from_secs(120), async {
 			while let Some(block) = best.next().await {
@@ -423,9 +423,15 @@ async fn spec_msg_resubmits_a_sealed_head_under_an_older_root() -> anyhow::Resul
 						continue;
 					}
 					let receipt = CandidateReceiptV2::<H256>::decode(&mut event.field_bytes())?;
-					if receipt.descriptor.para_id() == SENDER.into() &&
-						receipt.descriptor.para_head() == sent
-					{
+					if receipt.descriptor.para_id() != SENDER.into() {
+						continue;
+					}
+					// A bundle's head is its last block, which can come after the send.
+					let mut head = sender.blocks().at(receipt.descriptor.para_head()).await?;
+					while head.number() > sent_block.number() {
+						head = sender.blocks().at(head.header().parent_hash).await?;
+					}
+					if head.hash() == sent {
 						return Ok(block.number());
 					}
 				}
@@ -448,22 +454,37 @@ async fn spec_msg_resubmits_a_sealed_head_under_an_older_root() -> anyhow::Resul
 				.ok_or_else(|| anyhow!("relay finality ended before retry"))??;
 			for read in backed_reads(&relay, &block, offset).await? {
 				let descriptor = &read.receipt.descriptor;
-				if descriptor.para_head() == head &&
-					descriptor.version() == CandidateDescriptorVersion::V3 &&
-					descriptor.scheduling_parent() != first.descriptor.scheduling_parent() &&
-					read.newest == Some(second_root)
-				{
-					anyhow::ensure!(read.required == first_root, "retry used an unexpected root");
+				if descriptor.version() != version || read.newest != Some(second_root) {
+					continue;
+				}
+				let retry = if version == CandidateDescriptorVersion::V3 {
+					descriptor.para_head() == head &&
+						descriptor.scheduling_parent() != first.descriptor.scheduling_parent()
+				} else {
+					descriptor.para_head() != head &&
+						consumes(descriptor.para_head()).await? >= sent_end
+				};
+				if !retry {
+					continue;
+				}
+				// Any cached root before the second send qualifies, not only the original's.
+				anyhow::ensure!(read.required != second_root, "retry used the unservable root");
+				if version == CandidateDescriptorVersion::V3 {
 					anyhow::ensure!(
 						descriptor.relay_parent() == first.descriptor.relay_parent(),
 						"execution parent changed"
 					);
-					if retries.is_empty() {
-						std::fs::remove_file(&gate)?;
-						log::info!("Retry of {head:?} used cached {first_root:?} with newest {second_root:?}");
-					}
-					retries.insert(read.receipt.hash());
 				}
+				if retries.is_empty() {
+					std::fs::remove_file(&gate)?;
+					log::info!(
+						"{version:?} retry {:?} of {head:?} used cached {:?} with newest \
+						 {second_root:?}",
+						descriptor.para_head(),
+						read.required
+					);
+				}
+				retries.insert(read.receipt.hash());
 			}
 			for event in block.events().await?.iter() {
 				let event = event?;
@@ -472,7 +493,8 @@ async fn spec_msg_resubmits_a_sealed_head_under_an_older_root() -> anyhow::Resul
 				{
 					let receipt = CandidateReceiptV2::<H256>::decode(&mut event.field_bytes())?;
 					if receipt.descriptor.para_id() == RECEIVER.into() &&
-						receipt.descriptor.para_head() == head
+						(receipt.descriptor.para_head() == head ||
+							retries.contains(&receipt.hash()))
 					{
 						anyhow::ensure!(
 							retries.contains(&receipt.hash()),
