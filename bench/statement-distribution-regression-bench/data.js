@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797363349044,
+  "lastUpdate": 1797370383840,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "73991674+Nathy-bajo@users.noreply.github.com",
-            "name": "Nathaniel Bajo",
-            "username": "Nathy-bajo"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "4d6533fed0dd4445f20ca6648b5bc0027b4fdd35",
-          "message": "[pallet-revive]: short-circuit eth_estimate_gas for simple ETH transfers (#11890)\n\ncloses https://github.com/paritytech/polkadot-sdk/issues/11888\n\nSkip the binary-search of dry-runs and return the fixed 21,000 gas cost\nwhen eth_estimate_gas is called for an EOA-to-EOA value transfer with\nempty calldata and no access list, EIP-7702 authorization list, EIP-4844\nblob payload, or state overrides.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-06-26T03:26:42Z",
-          "tree_id": "815efc1d48fe58433c03328ea915e620a3b15ebe",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/4d6533fed0dd4445f20ca6648b5bc0027b4fdd35"
-        },
-        "date": 1782450672988,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 128.136,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03793127657800001,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.080013217046,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.0829239676619999,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "cyrill@parity.io",
+            "name": "xermicus",
+            "username": "xermicus"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "cba83f3d2a71a8c027eb2f317303350998952a16",
+          "message": "pallet-revive: charge caller for PVM callee frame memory (#14298)\n\nFollow up to #12673: the caller of a PVM contract pays for the memory\nthe callee's code declares. Each time a frame of PVM code starts (a\ncall, a delegate call, a constructor or the first frame of a\ntransaction), its caller is charged per page of read-write data and of\nstack that the code declares.\n\n---------\n\nSigned-off-by: Cyrill Leutwiler <bigcyrill@hotmail.com>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-15T19:50:15Z",
+          "tree_id": "97eeb63bd17bc04744fb5c86e6d7dcbccc4a271e",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/cba83f3d2a71a8c027eb2f317303350998952a16"
+        },
+        "date": 1797370345105,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.15399999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08623308639599994,
+            "unit": "seconds"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.038811482572,
             "unit": "seconds"
           }
         ]
