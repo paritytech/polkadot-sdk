@@ -217,9 +217,6 @@ impl<T: Config> Token<T> for CodeLoadToken {
 /// zeroed. It is taken once, when the frame is created, from the caller: the calling frame, or
 /// the transaction for the first frame. The frame's own weight limit is not touched, so a
 /// callee that is given little gas starts as before.
-///
-/// The benchmarks behind the charge measure memory that has left the caches, which is what the
-/// frames of a deep call stack of large contracts get.
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
 struct PvmMemoryToken {
