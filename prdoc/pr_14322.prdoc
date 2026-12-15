@@ -1,0 +1,11 @@
+title: 'statement-store: charge reputation for statements without allowance'
+doc:
+- audience: Node Dev
+  description: |-
+    A peer that sends a statement from an account without allowance now loses 1024 reputation
+    points on top of the base charge of 16. Such a statement costs the receiver a signature check
+    and a state read, and before this change a peer could send them at the full quota without
+    ever reaching the ban threshold.
+crates:
+- name: sc-network-statement
+  bump: patch
