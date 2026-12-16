@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797369522747,
+  "lastUpdate": 1797413960144,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -162431,6 +162431,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2862250445,
             "range": "± 34229067",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "pisarevkir@gmail.com",
+            "name": "Kirill",
+            "username": "P1sar"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "872fb1a7f1db171294dae2f97f21375d9aa49f8c",
+          "message": "statement-store limit subscribtions per connections for statements subscribe (#14324)\n\n[Finding](https://intelligence.security.parity.io/paritytech/polkadot-sdk/packages/23/finding/10480?list=aexvkz)\nThe number of subscriptions per connection is limited to 2. A third\n`statement_unstable_subscribe` subscription on the same connection is\nrejected with error code `-32800`, as the JSON-RPC specification allows.",
+          "timestamp": "2026-12-16T08:01:40Z",
+          "tree_id": "674d2fef6d51be15f04405be3ca32c118fc0c0a2",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/872fb1a7f1db171294dae2f97f21375d9aa49f8c"
+        },
+        "date": 1797413927306,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19746717,
+            "range": "± 235005",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 19975346,
+            "range": "± 86477",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21522978,
+            "range": "± 183616",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 25800506,
+            "range": "± 180370",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 57732591,
+            "range": "± 475562",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 325310050,
+            "range": "± 4880495",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2427268922,
+            "range": "± 77245634",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 16667456,
+            "range": "± 73003",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17002321,
+            "range": "± 134679",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 17388580,
+            "range": "± 79025",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 21969656,
+            "range": "± 121223",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 58937920,
+            "range": "± 959809",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 346583578,
+            "range": "± 3611292",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2652473568,
+            "range": "± 24454007",
             "unit": "ns/iter"
           }
         ]
