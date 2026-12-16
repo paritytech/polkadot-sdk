@@ -9,7 +9,7 @@ doc:
     The SDK's transaction extensions are now generic over the call type, so calls to extension functions that don't mention it must name it, e.g. `<CheckWeight<Runtime> as TransactionExtension<RuntimeCall>>::post_dispatch_details(..)`. Runtimes can optionally wrap the call of their extrinsics too; see the `frame_support::dispatch::cached_call` docs.
 crates:
 - name: sc-offchain
-  bump: patch
+  bump: minor
 - name: frame-support
   bump: minor
 - name: frame-support-procedural
@@ -51,23 +51,23 @@ crates:
 - name: bridge-hub-test-utils
   bump: patch
 - name: asset-hub-rococo-runtime
-  bump: patch
+  bump: minor
 - name: asset-hub-westend-runtime
-  bump: patch
+  bump: minor
 - name: bridge-hub-rococo-runtime
-  bump: patch
+  bump: minor
 - name: bridge-hub-westend-runtime
-  bump: patch
+  bump: minor
 - name: collectives-westend-runtime
-  bump: patch
+  bump: major
 - name: coretime-westend-runtime
-  bump: patch
+  bump: minor
 - name: people-westend-runtime
-  bump: patch
+  bump: minor
 - name: rococo-runtime
-  bump: patch
+  bump: minor
 - name: westend-runtime
-  bump: patch
+  bump: minor
 - name: frame-system
   bump: major
 - name: pallet-transaction-payment
@@ -98,3 +98,15 @@ crates:
   bump: patch
 - name: sp-runtime
   bump: major
+- name: pallet-xcm
+  bump: none
+- name: pallet-treasury
+  bump: none
+- name: pallet-multi-asset-bounties
+  bump: none
+- name: pallet-assets-precompiles
+  bump: none
+- name: pallet-safe-mode
+  bump: none
+- name: pallet-tx-pause
+  bump: none
