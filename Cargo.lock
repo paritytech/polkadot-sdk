@@ -1206,6 +1206,7 @@ dependencies = [
  "educe",
  "num-bigint",
  "num-traits",
+ "rayon",
  "zeroize",
 ]
 
@@ -1380,6 +1381,7 @@ dependencies = [
  "educe",
  "fnv",
  "hashbrown 0.17.1",
+ "rayon",
 ]
 
 [[package]]
@@ -1686,6 +1688,8 @@ dependencies = [
  "ark-serialize 0.6.0",
  "ark-std 0.6.0",
  "digest 0.10.7",
+ "rand 0.8.8",
+ "rayon",
  "sha2 0.10.9",
  "w3f-ring-proof 0.0.11",
  "zeroize",
@@ -6226,7 +6230,7 @@ dependencies = [
  "tempfile",
  "thiserror 1.0.65",
  "tokio",
- "verifiable",
+ "verifiable 0.1.0",
  "zombienet-configuration",
  "zombienet-orchestrator",
  "zombienet-sdk",
@@ -9887,6 +9891,586 @@ dependencies = [
  "number_prefix",
  "portable-atomic",
  "unicode-width 0.1.10",
+]
+
+[[package]]
+name = "indiv-pallet-airdrop"
+version = "0.1.0"
+dependencies = [
+ "frame-benchmarking",
+ "frame-executive",
+ "frame-support",
+ "frame-system",
+ "indiv-support",
+ "log",
+ "merlin",
+ "pallet-assets",
+ "pallet-assets-holder",
+ "pallet-balances",
+ "parity-scale-codec",
+ "parking_lot 0.12.5",
+ "rand_core 0.6.4",
+ "scale-info",
+ "schnorrkel 0.11.4",
+ "sp-core 28.0.0",
+ "sp-crypto-hashing 0.1.0",
+ "sp-io 30.0.0",
+ "sp-keystore 0.34.0",
+ "sp-runtime 31.0.1",
+ "verifiable 0.4.1",
+]
+
+[[package]]
+name = "indiv-pallet-alias-accounts"
+version = "0.1.0"
+dependencies = [
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "indiv-support",
+ "log",
+ "pallet-assets",
+ "pallet-balances",
+ "parity-scale-codec",
+ "parking_lot 0.12.5",
+ "scale-info",
+ "sp-core 28.0.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "staging-xcm",
+ "verifiable 0.4.1",
+]
+
+[[package]]
+name = "indiv-pallet-chunks-manager"
+version = "0.1.0"
+dependencies = [
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "indiv-support",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "verifiable 0.4.1",
+]
+
+[[package]]
+name = "indiv-pallet-coinage"
+version = "0.1.0"
+dependencies = [
+ "frame-benchmarking",
+ "frame-executive",
+ "frame-support",
+ "frame-system",
+ "hex-literal",
+ "indiv-pallet-chunks-manager",
+ "indiv-pallet-members",
+ "indiv-support",
+ "log",
+ "pallet-asset-conversion",
+ "pallet-assets",
+ "pallet-assets-holder",
+ "pallet-balances",
+ "parity-scale-codec",
+ "parking_lot 0.12.5",
+ "scale-info",
+ "sp-core 28.0.0",
+ "sp-crypto-hashing 0.1.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "sp-trie 29.0.0",
+ "staging-xcm",
+ "verifiable 0.4.1",
+]
+
+[[package]]
+name = "indiv-pallet-dotns-gateway"
+version = "0.1.0"
+dependencies = [
+ "alloy-core",
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "indiv-pallet-members-subscriber",
+ "indiv-support",
+ "log",
+ "pallet-balances",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-core 28.0.0",
+ "sp-crypto-hashing 0.1.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "staging-xcm",
+ "verifiable 0.4.1",
+]
+
+[[package]]
+name = "indiv-pallet-dummy-dim"
+version = "0.1.0"
+dependencies = [
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "indiv-pallet-chunks-manager",
+ "indiv-pallet-members",
+ "indiv-pallet-people",
+ "indiv-support",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-core 28.0.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "verifiable 0.4.1",
+]
+
+[[package]]
+name = "indiv-pallet-game"
+version = "0.1.0"
+dependencies = [
+ "binary-merkle-tree 13.0.0",
+ "cumulus-pallet-parachain-system",
+ "cumulus-primitives-core",
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "indiv-pallet-airdrop",
+ "indiv-pallet-chunks-manager",
+ "indiv-pallet-members",
+ "indiv-pallet-people",
+ "indiv-pallet-people-lite",
+ "indiv-pallet-score",
+ "indiv-support",
+ "log",
+ "pallet-assets",
+ "pallet-assets-holder",
+ "pallet-balances",
+ "parity-scale-codec",
+ "parking_lot 0.12.5",
+ "scale-info",
+ "sp-api 26.0.0",
+ "sp-core 28.0.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "sp-state-machine 0.35.0",
+ "sp-statement-store",
+ "sp-trie 29.0.0",
+ "staging-xcm",
+ "verifiable 0.4.1",
+]
+
+[[package]]
+name = "indiv-pallet-honour"
+version = "0.1.0"
+dependencies = [
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "indiv-support",
+ "log",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-core 28.0.0",
+ "sp-crypto-hashing 0.1.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "verifiable 0.4.1",
+]
+
+[[package]]
+name = "indiv-pallet-members"
+version = "0.1.0"
+dependencies = [
+ "frame-benchmarking",
+ "frame-executive",
+ "frame-support",
+ "frame-system",
+ "indiv-pallet-chunks-manager",
+ "indiv-support",
+ "log",
+ "parity-scale-codec",
+ "parking_lot 0.12.5",
+ "scale-info",
+ "sp-core 28.0.0",
+ "sp-crypto-hashing 0.1.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "verifiable 0.4.1",
+]
+
+[[package]]
+name = "indiv-pallet-members-notifier"
+version = "0.1.0"
+dependencies = [
+ "cumulus-primitives-core",
+ "frame-benchmarking",
+ "frame-executive",
+ "frame-support",
+ "frame-system",
+ "indiv-pallet-people",
+ "indiv-support",
+ "log",
+ "pallet-balances",
+ "parity-scale-codec",
+ "parking_lot 0.12.5",
+ "scale-info",
+ "serde",
+ "sp-core 28.0.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "staging-xcm",
+ "staging-xcm-executor",
+ "verifiable 0.4.1",
+]
+
+[[package]]
+name = "indiv-pallet-members-subscriber"
+version = "0.1.0"
+dependencies = [
+ "frame-benchmarking",
+ "frame-executive",
+ "frame-support",
+ "frame-system",
+ "indiv-support",
+ "log",
+ "parity-scale-codec",
+ "parking_lot 0.12.5",
+ "scale-info",
+ "sp-core 28.0.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "staging-xcm",
+ "verifiable 0.4.1",
+]
+
+[[package]]
+name = "indiv-pallet-mob-rule"
+version = "0.1.0"
+dependencies = [
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "indiv-support",
+ "log",
+ "pallet-balances",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-api 26.0.0",
+ "sp-arithmetic 23.0.0",
+ "sp-core 28.0.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "staging-xcm",
+]
+
+[[package]]
+name = "indiv-pallet-network-suffix"
+version = "0.1.0"
+dependencies = [
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "indiv-support",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+]
+
+[[package]]
+name = "indiv-pallet-nft-claims"
+version = "0.1.0"
+dependencies = [
+ "binary-merkle-tree 13.0.0",
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "indiv-pallet-scarcity",
+ "indiv-support",
+ "log",
+ "parity-scale-codec",
+ "parking_lot 0.12.5",
+ "scale-info",
+ "sp-api 26.0.0",
+ "sp-core 28.0.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "staging-xcm",
+]
+
+[[package]]
+name = "indiv-pallet-nft-credits"
+version = "0.1.0"
+dependencies = [
+ "binary-merkle-tree 13.0.0",
+ "cumulus-primitives-core",
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "indiv-pallet-airdrop",
+ "indiv-pallet-chunks-manager",
+ "indiv-pallet-game",
+ "indiv-pallet-members",
+ "indiv-pallet-people",
+ "indiv-pallet-people-lite",
+ "indiv-pallet-score",
+ "indiv-support",
+ "log",
+ "pallet-assets",
+ "pallet-assets-holder",
+ "pallet-balances",
+ "parity-scale-codec",
+ "parking_lot 0.12.5",
+ "scale-info",
+ "sp-api 26.0.0",
+ "sp-core 28.0.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "sp-state-machine 0.35.0",
+ "sp-statement-store",
+ "sp-trie 29.0.0",
+ "staging-xcm",
+ "verifiable 0.4.1",
+]
+
+[[package]]
+name = "indiv-pallet-origin-restriction"
+version = "0.1.0"
+dependencies = [
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "pallet-transaction-payment",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-core 28.0.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+]
+
+[[package]]
+name = "indiv-pallet-people"
+version = "0.1.0"
+dependencies = [
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "indiv-pallet-chunks-manager",
+ "indiv-pallet-members",
+ "indiv-support",
+ "log",
+ "parity-scale-codec",
+ "parking_lot 0.12.5",
+ "scale-info",
+ "sp-core 28.0.0",
+ "sp-crypto-hashing 0.1.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "verifiable 0.4.1",
+]
+
+[[package]]
+name = "indiv-pallet-people-airdrops"
+version = "0.1.0"
+dependencies = [
+ "frame-benchmarking",
+ "frame-executive",
+ "frame-support",
+ "frame-system",
+ "indiv-pallet-airdrop",
+ "indiv-support",
+ "log",
+ "pallet-assets",
+ "pallet-assets-holder",
+ "pallet-balances",
+ "parity-scale-codec",
+ "parking_lot 0.12.5",
+ "scale-info",
+ "sp-core 28.0.0",
+ "sp-crypto-hashing 0.1.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "verifiable 0.4.1",
+]
+
+[[package]]
+name = "indiv-pallet-people-lite"
+version = "0.1.0"
+dependencies = [
+ "ed25519-zebra",
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "indiv-support",
+ "log",
+ "pallet-balances",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-core 28.0.0",
+ "sp-crypto-hashing 0.1.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "verifiable 0.4.1",
+]
+
+[[package]]
+name = "indiv-pallet-pgas"
+version = "0.1.0"
+dependencies = [
+ "frame-benchmarking",
+ "frame-executive",
+ "frame-support",
+ "frame-system",
+ "indiv-support",
+ "log",
+ "pallet-assets",
+ "pallet-balances",
+ "parity-scale-codec",
+ "parking_lot 0.12.5",
+ "scale-info",
+ "sp-core 28.0.0",
+ "sp-crypto-hashing 0.1.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "verifiable 0.4.1",
+]
+
+[[package]]
+name = "indiv-pallet-proof-of-ink"
+version = "0.1.0"
+dependencies = [
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "indiv-support",
+ "log",
+ "pallet-balances",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-api 26.0.0",
+ "sp-arithmetic 23.0.0",
+ "sp-core 28.0.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "sp-std 14.0.0",
+ "verifiable 0.4.1",
+]
+
+[[package]]
+name = "indiv-pallet-relay-randomness"
+version = "0.1.0"
+dependencies = [
+ "cumulus-pallet-parachain-system",
+ "cumulus-primitives-core",
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "indiv-support",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "sp-trie 29.0.0",
+]
+
+[[package]]
+name = "indiv-pallet-resources"
+version = "0.1.0"
+dependencies = [
+ "frame-benchmarking",
+ "frame-executive",
+ "frame-support",
+ "frame-system",
+ "indiv-pallet-chunks-manager",
+ "indiv-pallet-members",
+ "indiv-pallet-people",
+ "indiv-pallet-people-lite",
+ "indiv-support",
+ "log",
+ "pallet-balances",
+ "parity-scale-codec",
+ "parking_lot 0.12.5",
+ "scale-info",
+ "sp-core 28.0.0",
+ "sp-crypto-hashing 0.1.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "sp-statement-store",
+ "verifiable 0.4.1",
+]
+
+[[package]]
+name = "indiv-pallet-scarcity"
+version = "0.1.0"
+dependencies = [
+ "derive-where",
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "indiv-support",
+ "log",
+ "pallet-balances",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-api 26.0.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+]
+
+[[package]]
+name = "indiv-pallet-score"
+version = "0.1.0"
+dependencies = [
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "indiv-pallet-chunks-manager",
+ "indiv-pallet-members",
+ "indiv-pallet-people",
+ "indiv-support",
+ "log",
+ "pallet-balances",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-core 28.0.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "staging-xcm",
+ "verifiable 0.4.1",
+]
+
+[[package]]
+name = "indiv-support"
+version = "0.1.0"
+dependencies = [
+ "ark-bls12-381-ext",
+ "ark-ec 0.6.0",
+ "ark-ed-on-bls12-381-bandersnatch-ext",
+ "ark-ff 0.6.0",
+ "ark-scale 0.0.14",
+ "derive-where",
+ "frame-support",
+ "frame-system",
+ "getrandom 0.2.10",
+ "log",
+ "pallet-asset-conversion",
+ "pallet-asset-conversion-tx-payment",
+ "pallet-asset-tx-payment",
+ "pallet-assets",
+ "pallet-balances",
+ "pallet-transaction-payment",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-core 28.0.0",
+ "sp-crypto-ec-utils",
+ "sp-crypto-hashing 0.1.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "sp-statement-store",
+ "spin 0.9.8",
+ "verifiable 0.4.1",
 ]
 
 [[package]]
@@ -20092,7 +20676,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8650aabb6c35b860610e9cff5dc1af886c9e25073b7b1712a68972af4281302"
 dependencies = [
  "bytes",
- "heck 0.4.1",
+ "heck 0.5.0",
  "itertools 0.13.0",
  "log",
  "multimap",
@@ -20112,7 +20696,7 @@ version = "0.14.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "03da047801ff44bb6a4d407d4860c05fd70bb81714e6b2f3812603d5b145b042"
 dependencies = [
- "heck 0.4.1",
+ "heck 0.5.0",
  "itertools 0.14.0",
  "log",
  "multimap",
@@ -20381,7 +20965,7 @@ dependencies = [
  "libc",
  "socket2 0.6.5",
  "tracing",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -21623,7 +22207,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -21747,7 +22331,7 @@ dependencies = [
  "security-framework 3.5.1",
  "security-framework-sys",
  "webpki-root-certs 1.0.3",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -30497,6 +31081,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "verifiable"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3352091cc7dd44e64dc3e070850e7771be1559869251e84311155af296b2ae71"
+dependencies = [
+ "ark-scale 0.0.14",
+ "ark-serialize 0.6.0",
+ "ark-vrf 0.6.1",
+ "bounded-collections 0.3.3",
+ "getrandom 0.2.10",
+ "getrandom_or_panic",
+ "parity-scale-codec",
+ "scale-info",
+ "sha2 0.10.9",
+ "smallvec",
+ "spin 0.9.8",
+]
+
+[[package]]
 name = "version_check"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -30571,6 +31174,7 @@ dependencies = [
  "ark-serialize 0.6.0",
  "ark-std 0.6.0",
  "merlin",
+ "rayon",
 ]
 
 [[package]]
@@ -30636,6 +31240,7 @@ dependencies = [
  "ark-std 0.6.0",
  "getrandom_or_panic",
  "rand_core 0.6.4",
+ "rayon",
  "subtle 2.6.1",
  "w3f-pcs 0.0.7",
 ]
@@ -30701,6 +31306,7 @@ dependencies = [
  "ark-serialize 0.6.0",
  "ark-std 0.6.0",
  "ark-transcript 0.0.6",
+ "rayon",
  "w3f-pcs 0.0.7",
  "w3f-plonk-common 0.0.11",
 ]

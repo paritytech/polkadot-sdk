@@ -405,6 +405,32 @@ members = [
 	"substrate/frame/identity",
 	"substrate/frame/im-online",
 	"substrate/frame/indices",
+	"substrate/frame/individuality/pallets/airdrop",
+	"substrate/frame/individuality/pallets/alias-accounts",
+	"substrate/frame/individuality/pallets/chunks-manager",
+	"substrate/frame/individuality/pallets/coinage",
+	"substrate/frame/individuality/pallets/dotns-gateway",
+	"substrate/frame/individuality/pallets/dummy-dim",
+	"substrate/frame/individuality/pallets/game",
+	"substrate/frame/individuality/pallets/honour",
+	"substrate/frame/individuality/pallets/members",
+	"substrate/frame/individuality/pallets/members-notifier",
+	"substrate/frame/individuality/pallets/members-subscriber",
+	"substrate/frame/individuality/pallets/mob-rule",
+	"substrate/frame/individuality/pallets/network-suffix",
+	"substrate/frame/individuality/pallets/nft-claims",
+	"substrate/frame/individuality/pallets/nft-credits",
+	"substrate/frame/individuality/pallets/origin-restriction",
+	"substrate/frame/individuality/pallets/people-airdrops",
+	"substrate/frame/individuality/pallets/people-lite",
+	"substrate/frame/individuality/pallets/people-multi",
+	"substrate/frame/individuality/pallets/pgas",
+	"substrate/frame/individuality/pallets/proof-of-ink",
+	"substrate/frame/individuality/pallets/relay-randomness",
+	"substrate/frame/individuality/pallets/resources",
+	"substrate/frame/individuality/pallets/scarcity",
+	"substrate/frame/individuality/pallets/score",
+	"substrate/frame/individuality/support",
 	"substrate/frame/insecure-randomness-collective-flip",
 	"substrate/frame/lottery",
 	"substrate/frame/membership",
@@ -889,6 +915,7 @@ futures-timer = { version = "3.0.2" }
 futures-util = { version = "0.3.34", default-features = false }
 generate-bags = { path = "substrate/utils/frame/generate-bags", default-features = false }
 gethostname = { version = "0.2.3" }
+getrandom = { version = "0.2", default-features = false }
 git2 = { version = "0.20.0", default-features = false }
 glutton-westend-runtime = { path = "cumulus/parachains/runtimes/glutton/glutton-westend" }
 governor = { version = "0.6.0" }
@@ -921,6 +948,32 @@ impl-serde = { version = "0.5.0", default-features = false }
 impl-trait-for-tuples = { version = "0.2.2" }
 indexmap = { version = "2.7.1", default-features = false }
 indicatif = { version = "0.17.7" }
+indiv-pallet-airdrop = { path = "substrate/frame/individuality/pallets/airdrop", default-features = false }
+indiv-pallet-alias-accounts = { path = "substrate/frame/individuality/pallets/alias-accounts", default-features = false }
+indiv-pallet-chunks-manager = { path = "substrate/frame/individuality/pallets/chunks-manager", default-features = false }
+indiv-pallet-coinage = { path = "substrate/frame/individuality/pallets/coinage", default-features = false }
+indiv-pallet-dotns-gateway = { path = "substrate/frame/individuality/pallets/dotns-gateway", default-features = false }
+indiv-pallet-dummy-dim = { path = "substrate/frame/individuality/pallets/dummy-dim", default-features = false }
+indiv-pallet-game = { path = "substrate/frame/individuality/pallets/game", default-features = false }
+indiv-pallet-honour = { path = "substrate/frame/individuality/pallets/honour", default-features = false }
+indiv-pallet-members = { path = "substrate/frame/individuality/pallets/members", default-features = false }
+indiv-pallet-members-notifier = { path = "substrate/frame/individuality/pallets/members-notifier", default-features = false }
+indiv-pallet-members-subscriber = { path = "substrate/frame/individuality/pallets/members-subscriber", default-features = false }
+indiv-pallet-mob-rule = { path = "substrate/frame/individuality/pallets/mob-rule", default-features = false }
+indiv-pallet-network-suffix = { path = "substrate/frame/individuality/pallets/network-suffix", default-features = false }
+indiv-pallet-nft-claims = { path = "substrate/frame/individuality/pallets/nft-claims", default-features = false }
+indiv-pallet-nft-credits = { path = "substrate/frame/individuality/pallets/nft-credits", default-features = false }
+indiv-pallet-origin-restriction = { path = "substrate/frame/individuality/pallets/origin-restriction", default-features = false }
+indiv-pallet-people = { path = "substrate/frame/individuality/pallets/people-multi", default-features = false }
+indiv-pallet-people-airdrops = { path = "substrate/frame/individuality/pallets/people-airdrops", default-features = false }
+indiv-pallet-people-lite = { path = "substrate/frame/individuality/pallets/people-lite", default-features = false }
+indiv-pallet-pgas = { path = "substrate/frame/individuality/pallets/pgas", default-features = false }
+indiv-pallet-proof-of-ink = { path = "substrate/frame/individuality/pallets/proof-of-ink", default-features = false }
+indiv-pallet-relay-randomness = { path = "substrate/frame/individuality/pallets/relay-randomness", default-features = false }
+indiv-pallet-resources = { path = "substrate/frame/individuality/pallets/resources", default-features = false }
+indiv-pallet-scarcity = { path = "substrate/frame/individuality/pallets/scarcity", default-features = false }
+indiv-pallet-score = { path = "substrate/frame/individuality/pallets/score", default-features = false }
+indiv-support = { path = "substrate/frame/individuality/support", default-features = false }
 integer-sqrt = { version = "0.1.2" }
 ip_network = { version = "0.4.1" }
 is-terminal = { version = "0.4.9" }
@@ -1441,6 +1494,7 @@ sp-virtualization = { path = "substrate/primitives/virtualization", default-feat
 sp-virtualization-test-fixture = { path = "substrate/primitives/virtualization/test-fixture", default-features = false }
 sp-wasm-interface = { path = "substrate/primitives/wasm-interface", default-features = false }
 sp-weights = { path = "substrate/primitives/weights", default-features = false }
+spin = { version = "0.9", default-features = false, features = ["once"] }
 spinners = { version = "4.1.1" }
 sqlx = { version = "0.8.2" }
 ss58-registry = { version = "1.34.0", default-features = false }
@@ -1512,7 +1566,8 @@ txtesttool = { version = "0.7.0", package = "substrate-txtesttool" }
 typeid = { version = "1.0.3" }
 unsigned-varint = { version = "0.7.2" }
 url = { version = "2.5.4" }
-verifiable = { version = "0.1", default-features = false }
+verifiable = { version = "0.4.1", default-features = false }
+verifiable-legacy = { version = "0.1", default-features = false, package = "verifiable" }
 void = { version = "1.0.2" }
 w3f-bls = { version = "0.1.9", default-features = false }
 wait-timeout = { version = "0.2" }
