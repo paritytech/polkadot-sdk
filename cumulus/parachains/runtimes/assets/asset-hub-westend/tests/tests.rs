@@ -1861,6 +1861,40 @@ fn erc20_messages_get_a_metered_weight_reserve() {
 	);
 }
 
+/// Paying fees calls no contract: an ERC20 buys neither weight nor another asset. The
+/// executor only accounts for the transactor's contract calls.
+#[test]
+fn erc20s_are_not_accepted_as_fee_assets() {
+	use xcm_executor::{test_helpers::mock_asset_to_holding, traits::AssetExchange, Config};
+
+	let erc20: Asset =
+		(AccountKey20 { network: None, key: [1u8; 20] }, 1_000_000_000_000u128).into();
+	let weight = Weight::from_parts(1_000_000_000, 64 * 1024);
+	let context = XcmContext::with_message_id([0; 32]);
+
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		// No trader takes an ERC20, and the payment comes back untouched.
+		let mut trader = <XcmConfig as Config>::Trader::new();
+		assert!(trader.quote_weight(weight, erc20.id.clone(), &context).is_err());
+		match trader.buy_weight(weight, mock_asset_to_holding(erc20.clone()), &context) {
+			Ok(_) => panic!("an ERC20 bought weight"),
+			Err((payment, _)) => {
+				assert_eq!(payment.assets_iter().collect::<Vec<_>>(), vec![erc20.clone()])
+			},
+		}
+
+		// No pool swaps an ERC20, which paying delivery fees with one would need.
+		let give = xcm::latest::Assets::from(erc20.clone());
+		let want = xcm::latest::Assets::from((Parent, 1u128));
+		for maximal in [true, false] {
+			assert_eq!(
+				<XcmConfig as Config>::AssetExchanger::quote_exchange_price(&give, &want, maximal),
+				None
+			);
+		}
+	});
+}
+
 #[test]
 fn erc20_transfer_extrinsics_with_a_fixed_weight_are_rejected() {
 	let sender: AccountId = ALICE.into();
