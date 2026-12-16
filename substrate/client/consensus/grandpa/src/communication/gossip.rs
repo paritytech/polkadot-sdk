@@ -115,7 +115,7 @@ const CATCH_UP_REQUEST_TIMEOUT: Duration = Duration::from_secs(45);
 /// Time after which a catch up request without a reply stops counting towards
 /// `MAX_OPEN_CATCH_UP_REQUESTS`. Its reply is still accepted until `CATCH_UP_REQUEST_TIMEOUT`.
 const CATCH_UP_REQUEST_SLOT_TIMEOUT: Duration = Duration::from_secs(5);
-const CATCH_UP_PROCESS_TIMEOUT: Duration = Duration::from_secs(30);
+pub(super) const CATCH_UP_PROCESS_TIMEOUT: Duration = Duration::from_secs(30);
 /// Maximum number of rounds we are behind a peer before issuing a
 /// catch up request.
 const CATCH_UP_THRESHOLD: u64 = 2;
@@ -838,6 +838,19 @@ impl PendingCatchUp {
 			.min(MAX_CATCH_UP_REQUESTS_PER_ATTEMPT.saturating_sub(self.sent))
 	}
 
+	/// Forgets the reply of `who` to `round` on its way to the voter, if it still is. Returns
+	/// whether it was: an older reply, whose request expired meanwhile, must not touch a newer
+	/// request to the same peer.
+	fn finish_import(&mut self, who: &PeerId, round: Round) -> bool {
+		if self.importing.get(who) != Some(&round) {
+			return false;
+		}
+
+		self.importing.remove(who);
+		self.open.remove(who);
+		true
+	}
+
 	fn note_peer_disconnected(&mut self, who: &PeerId) {
 		// a reply which arrived before the peer disconnected is still processed.
 		if self.open.get(who).is_some_and(|open| !open.answered) {
@@ -1191,21 +1204,29 @@ impl<Block: BlockT> Inner<Block> {
 		}
 	}
 
-	fn note_catch_up_message_failed(&mut self, who: &PeerId) {
-		let pending = &mut self.pending_catch_up;
-		pending.open.remove(who);
-		pending.importing.remove(who);
+	fn note_catch_up_message_failed(&mut self, who: &PeerId, round: Round) {
+		if !self.pending_catch_up.finish_import(who, round) {
+			debug!(
+				target: LOG_TARGET,
+				"Noted failed catch up message from {} to round {} when state was: {:?}",
+				who,
+				round.0,
+				self.pending_catch_up,
+			);
+		}
 	}
 
-	fn note_catch_up_message_processed(&mut self, who: &PeerId) {
+	fn note_catch_up_message_processed(&mut self, who: &PeerId, round: Round) {
 		let pending = &mut self.pending_catch_up;
-		if pending.importing.remove(who).is_some() {
-			pending.open.remove(who);
+		if pending.finish_import(who, round) {
 			pending.done = true;
 		} else {
 			debug!(
 				target: LOG_TARGET,
-				"Noted processed catch up message from {} when state was: {:?}", who, pending,
+				"Noted processed catch up message from {} to round {} when state was: {:?}",
+				who,
+				round.0,
+				pending,
 			);
 		}
 	}
@@ -1623,14 +1644,15 @@ impl<Block: BlockT> GossipValidator<Block> {
 		self.inner.read().local_view.as_ref().is_some_and(|view| view.round >= round)
 	}
 
-	/// Note that a catch up message from `who` failed the full check, or failed to be imported.
-	pub(super) fn note_catch_up_message_failed(&self, who: &PeerId) {
-		self.inner.write().note_catch_up_message_failed(who);
+	/// Note that a catch up message from `who` to `round` failed the full check, or failed to be
+	/// imported.
+	pub(super) fn note_catch_up_message_failed(&self, who: &PeerId, round: Round) {
+		self.inner.write().note_catch_up_message_failed(who, round);
 	}
 
-	/// Note that we've imported a catch up message from `who`.
-	pub(super) fn note_catch_up_message_processed(&self, who: &PeerId) {
-		self.inner.write().note_catch_up_message_processed(who);
+	/// Note that we've imported a catch up message from `who` to `round`.
+	pub(super) fn note_catch_up_message_processed(&self, who: &PeerId, round: Round) {
+		self.inner.write().note_catch_up_message_processed(who, round);
 	}
 
 	fn report(&self, who: PeerId, cost_benefit: ReputationChange) {
@@ -1717,6 +1739,12 @@ impl<Block: BlockT> GossipValidator<Block> {
 	#[cfg(test)]
 	fn inner(&self) -> &parking_lot::RwLock<Inner<Block>> {
 		&self.inner
+	}
+
+	/// Pretends the catch up request to `who` was sent, or answered, `age` ago.
+	#[cfg(test)]
+	pub(super) fn age_catch_up_request(&self, who: &PeerId, age: Duration) {
+		self.inner.write().pending_catch_up.open.get_mut(who).unwrap().instant -= age;
 	}
 }
 
@@ -3125,9 +3153,16 @@ mod tests {
 		age_catch_up_request(val, peer, CATCH_UP_REQUEST_TIMEOUT + Duration::from_secs(1));
 	}
 
-	// pretends the request to the peer was sent `age` ago.
 	fn age_catch_up_request(val: &GossipValidator<Block>, peer: &PeerId, age: Duration) {
-		val.inner.write().pending_catch_up.open.get_mut(peer).unwrap().instant -= age;
+		val.age_catch_up_request(peer, age);
+	}
+
+	// the peer replies to our request, and its reply fails the signature check.
+	fn fail_catch_up_request(val: &GossipValidator<Block>, peer: &PeerId) {
+		let round = val.inner.read().pending_catch_up.open[peer].request.round;
+		assert_eq!(reply(val, peer, round.0), reply_accepted());
+		assert!(val.inner.write().reserve_catch_up_import(peer, round));
+		val.inner.write().note_catch_up_message_failed(peer, round);
 	}
 
 	// a validator at round 1 of set `CATCH_UP_SET_ID`, connected to `count` authorities.
@@ -3313,7 +3348,7 @@ mod tests {
 
 		assert_eq!(reply(&val, &near, 9), reply_accepted());
 		assert!(val.inner.write().reserve_catch_up_import(&near, Round(9)));
-		val.inner.write().note_catch_up_message_processed(&near);
+		val.inner.write().note_catch_up_message_processed(&near, Round(9));
 		val.note_round(Round(10), |_, _| {});
 
 		// the next attempt doesn't ask the far peer again while it's working on our request, and
@@ -3354,7 +3389,7 @@ mod tests {
 		assert!(announce_round(&val, &near, 60).is_empty());
 
 		// once the far reply is rejected, the middle one moves us further than any in flight.
-		val.inner.write().note_catch_up_message_failed(&far);
+		val.inner.write().note_catch_up_message_failed(&far, Round(49));
 		assert!(val.inner.write().reserve_catch_up_import(&middle, Round(29)));
 	}
 
@@ -3417,7 +3452,7 @@ mod tests {
 		// every failed request frees a slot for a peer we didn't ask yet.
 		while asked.len() < MAX_CATCH_UP_REQUESTS_PER_ATTEMPT {
 			let failed = open.remove(0);
-			val.inner.write().note_catch_up_message_failed(&failed);
+			fail_catch_up_request(&val, &failed);
 
 			let topped_up = announce();
 			assert_eq!(topped_up.len(), 1);
@@ -3427,7 +3462,7 @@ mod tests {
 
 		// many peers sending invalid replies can't make us ask everyone.
 		let failed = open.remove(0);
-		val.inner.write().note_catch_up_message_failed(&failed);
+		fail_catch_up_request(&val, &failed);
 		assert!(announce().is_empty());
 	}
 
@@ -3468,7 +3503,7 @@ mod tests {
 
 		assert_eq!(reply(&val, &near, 9), reply_accepted());
 		assert!(val.inner.write().reserve_catch_up_import(&near, Round(9)));
-		val.inner.write().note_catch_up_message_processed(&near);
+		val.inner.write().note_catch_up_message_processed(&near, Round(9));
 		val.note_round(Round(10), |_, _| {});
 		for peer in silent {
 			age_catch_up_request(&val, peer, CATCH_UP_REQUEST_SLOT_TIMEOUT);
@@ -3489,7 +3524,7 @@ mod tests {
 			let requests = announce();
 			assert_eq!(requests.len(), MAX_OPEN_CATCH_UP_REQUESTS);
 			for peer in &requests {
-				val.inner.write().note_catch_up_message_failed(peer);
+				fail_catch_up_request(&val, peer);
 			}
 			sent += requests.len();
 		}
@@ -3504,8 +3539,8 @@ mod tests {
 		}
 
 		// peers which failed aren't asked again while the attempt goes on.
-		val.inner.write().note_catch_up_message_failed(&peers[0]);
-		val.inner.write().note_catch_up_message_failed(&peers[1]);
+		fail_catch_up_request(&val, &peers[0]);
+		fail_catch_up_request(&val, &peers[1]);
 		assert!(announce_round(&val, &peers[0], 11).is_empty());
 
 		// once the last asked peer timed out, nobody is left to ask in this attempt, so a new

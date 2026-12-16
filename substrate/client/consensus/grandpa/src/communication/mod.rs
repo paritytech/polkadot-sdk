@@ -674,14 +674,14 @@ fn incoming_global<B: BlockT>(
 		if let Err(cost) = check_catch_up::<B>(&msg.message, voters, msg.set_id, telemetry.clone())
 		{
 			gossip_engine.lock().report(who, cost);
-			gossip_validator.note_catch_up_message_failed(&who);
+			gossip_validator.note_catch_up_message_failed(&who, round);
 
 			return None;
 		}
 
 		let cb = move |outcome| match outcome {
 			voter::CatchUpProcessingOutcome::Good(_) | voter::CatchUpProcessingOutcome::Useless => {
-				gossip_validator.note_catch_up_message_processed(&who);
+				gossip_validator.note_catch_up_message_processed(&who, round);
 			},
 			voter::CatchUpProcessingOutcome::Bad(_) => {
 				// the voter also rejects a catch up to a round it reached while the catch up
@@ -689,7 +689,7 @@ fn incoming_global<B: BlockT>(
 				if !gossip_validator.round_reached(round) {
 					gossip_engine.lock().report(who, cost::INVALID_CATCH_UP);
 				}
-				gossip_validator.note_catch_up_message_failed(&who);
+				gossip_validator.note_catch_up_message_failed(&who, round);
 			},
 		};
 

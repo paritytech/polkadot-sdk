@@ -942,6 +942,10 @@ impl CatchUpTester {
 		catch_up_requests(self.receive(peer, packet.into()))
 	}
 
+	fn age_catch_up_request(&mut self, peer: &PeerId, age: std::time::Duration) {
+		self.tester.gossip_validator.age_catch_up_request(peer, age);
+	}
+
 	// we start a new round, as the voter does after importing a catch up.
 	fn note_round(&mut self, round: u64) {
 		self.tester.gossip_validator.note_round(Round(round), |_, _| {});
@@ -1290,6 +1294,49 @@ fn catch_up_rejected_after_we_reached_its_round_is_not_penalized() {
 
 	// the rejected reply doesn't hold up further catch up requests.
 	assert_eq!(tester.announce_round(&other, 30), vec![other]);
+}
+
+#[test]
+fn old_catch_up_rejection_does_not_cancel_newer_request() {
+	let peer = PeerId::random();
+	let mut tester = CatchUpTester::new(&[peer]);
+	assert_eq!(tester.announce_round(&peer, 10), vec![peer]);
+	tester.receive(&peer, catch_up_reply(9, false));
+	let mut old_callback = tester.next_catch_up().expect("valid reply is imported");
+
+	// the reply waits for its blocks for longer than the processing timeout, so we ask the peer
+	// again.
+	tester.age_catch_up_request(&peer, gossip::CATCH_UP_PROCESS_TIMEOUT);
+	assert_eq!(tester.announce_round(&peer, 20), vec![peer]);
+
+	// the voter rejects the old reply only now. That must not cancel the newer request.
+	old_callback.run(CatchUpOutcome::bad());
+	let mut events = tester.receive(&peer, catch_up_reply(19, false));
+	assert!(tester.next_catch_up().is_some());
+	events.extend(tester.drive());
+	assert!(!reports_for(&events, &peer).contains(&super::cost::OUT_OF_SCOPE_MESSAGE));
+}
+
+#[test]
+fn old_catch_up_import_does_not_clear_newer_one_in_flight() {
+	let (peer, other) = (PeerId::random(), PeerId::random());
+	let mut tester = CatchUpTester::new(&[peer, other]);
+	assert_eq!(tester.announce_round(&peer, 10), vec![peer]);
+	tester.receive(&peer, catch_up_reply(9, false));
+	let mut old_callback = tester.next_catch_up().expect("valid reply is imported");
+
+	tester.age_catch_up_request(&peer, gossip::CATCH_UP_PROCESS_TIMEOUT);
+	assert_eq!(tester.announce_round(&peer, 20), vec![peer]);
+	tester.receive(&peer, catch_up_reply(19, false));
+	let mut new_callback = tester.next_catch_up().expect("newer reply is imported");
+
+	// the voter imports the old reply only now.
+	tester.note_round(10);
+	old_callback.run(CatchUpOutcome::good());
+
+	// the newer reply is still on its way to the voter, so we don't ask anyone else yet.
+	assert!(tester.announce_round(&other, 40).is_empty());
+	new_callback.run(CatchUpOutcome::good());
 }
 
 #[test]
