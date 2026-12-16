@@ -1531,7 +1531,10 @@ impl pallet_revive::Config for Runtime {
 		VestingPrecompile<Self>,
 	);
 	type AddressMapper = pallet_revive::AccountId32Mapper<Self>;
-	type RuntimeMemory = ConstU32<{ 128 * 1024 * 1024 }>;
+	// The block length of this runtime allows extrinsics of 14 MiB. The copies that the runtime
+	// holds of such an extrinsic do not fit the default heap of a node next to a call stack: a
+	// node that is to author them around contract calls needs 4096 heap pages.
+	type RuntimeMemory = ConstU32<{ 256 * 1024 * 1024 }>;
 	type PVFMemory = ConstU32<{ 512 * 1024 * 1024 }>;
 	type UploadOrigin = EnsureSigned<Self::AccountId>;
 	type InstantiateOrigin = EnsureSigned<Self::AccountId>;

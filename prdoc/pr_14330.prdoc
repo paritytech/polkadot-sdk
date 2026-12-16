@@ -41,10 +41,11 @@ doc:
     For runtimes:
 
     - `integrity_test` now requires `Config::RuntimeMemory` to hold the memory of a full call
-      stack, the Ethereum block builder and 16 MiB for what the rest of the runtime holds while
-      it applies a transaction. Before, the first two had to fit into half of it. A
-      `RuntimeMemory` of 128 MiB, which is what nodes provide by default, passes. A runtime
-      that configures less has to run its integrity test.
+      stack together with what the rest of the runtime and the Ethereum block builder hold
+      while the largest extrinsic of the normal dispatch class is applied. Before, the call
+      stack and the block builder had to fit into half of it. A `RuntimeMemory` of 128 MiB,
+      which is what nodes provide by default, passes with a block length of 5 MiB. A runtime
+      that configures less memory or a larger block length has to run its integrity test.
     - The benchmarks `pvm_memory_rw_data_per_page`, `pvm_memory_rw_data_init_per_page` and
       `pvm_memory_stack_per_page` now measure up to 128 pages. Runtimes with their own
       `pallet_revive` weights run the pallet's benchmarks again.
@@ -56,4 +57,4 @@ doc:
       compiling.
 crates:
 - name: pallet-revive
-  bump: minor
+  bump: major

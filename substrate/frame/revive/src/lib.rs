@@ -329,9 +329,9 @@ pub mod pallet {
 		///
 		/// This is used in [`Pallet::integrity_test`] to make sure that the runtime has enough
 		/// memory to support this pallet if set to the correct value: it has to hold
-		/// [`limits::MEMORY_REQUIRED`], the Ethereum block builder and
-		/// [`limits::TRANSACTION_MEMORY_BYTES`]. Nodes provide 2048 heap pages of 64 KiB unless
-		/// the chain sets the `:heappages` storage item.
+		/// [`limits::runtime_memory_required`] for the largest extrinsic of the runtime. Nodes
+		/// provide 2048 heap pages of 64 KiB unless the chain sets the `:heappages` storage
+		/// item.
 		type RuntimeMemory: Get<u32>;
 
 		/// The amount of memory in bytes that relay chain validators a lot to the PoV.
@@ -1549,12 +1549,11 @@ pub mod pallet {
 				max_eth_block_builder_bytes / 1024,
 			);
 
-			// Check that the configured memory limits fit into runtime memory, next to the
-			// Ethereum block builder and what the rest of the runtime holds for a transaction.
+			// Check that the configured memory limits fit into runtime memory, next to what the
+			// rest of the runtime and the Ethereum block builder hold for a transaction.
+			let max_extrinsic_len = *T::BlockLength::get().max.get(DispatchClass::Normal);
 			let memory_left = i128::from(max_runtime_mem)
-				.saturating_sub(limits::MEMORY_REQUIRED.into())
-				.saturating_sub(max_eth_block_builder_bytes.into())
-				.saturating_sub(limits::TRANSACTION_MEMORY_BYTES.into());
+				.saturating_sub(limits::runtime_memory_required(max_extrinsic_len).into());
 
 			log::debug!(target: LOG_TARGET, "Integrity check: memory_left={} KB", memory_left / 1024);
 

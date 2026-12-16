@@ -70,14 +70,78 @@ pub const PVM_MEMORY_REGION_BYTES: u32 = 512 * 1024;
 /// such code is created while the call stack holds fewer buffers of that size.
 pub const DEPLOYED_CODE_MEMORY_BUFFERS: u32 = 1;
 
-/// What the runtime holds outside this pallet while it applies a transaction of this pallet.
+/// The buffers of its own size class in which the runtime holds an extrinsic, encoded and
+/// decoded, when it checks the signature. The code that a transaction uploads is one of them.
+/// Measured on the Asset Hub Westend runtime.
+const EXTRINSIC_COPIES: u32 = 7;
+
+/// The buffers of [`EXTRINSIC_COPIES`] that the runtime still holds while it dispatches the
+/// call.
+const EXTRINSIC_COPIES_DISPATCHED: u32 = 4;
+
+/// The memory the runtime needs to apply an extrinsic that runs a call stack.
 ///
-/// The executive and `frame_system` hold the transaction, encoded and decoded, in buffers of its
-/// size class. Measured on the `revive-dev-runtime`, applying an extrinsic of the size of the
-/// largest transaction this pallet accepts holds seven such buffers at the same time and takes
-/// eight times the size class in total. The code that a transaction uploads is one of them.
-pub const TRANSACTION_MEMORY_BYTES: u32 =
-	8 * (size_class(MAX_TRANSACTION_PAYLOAD_SIZE) + ALLOCATION_HEADER_BYTES);
+/// It is [`MEMORY_REQUIRED`] plus what the rest of the runtime holds, counted per size class of
+/// the allocator like [`MEMORY_REQUIRED`]: a buffer that is freed before the call stack runs,
+/// or allocated after it returned, takes no room next to buffers of the same size that the
+/// call stack holds. `max_extrinsic_len` is the length of the largest extrinsic of the normal
+/// dispatch class, which can carry any amount of bytes around a call of this pallet.
+pub const fn runtime_memory_required(max_extrinsic_len: u32) -> u32 {
+	let extrinsic = transaction_memory(max_extrinsic_len, false);
+	let eth_transaction = transaction_memory(MAX_TRANSACTION_PAYLOAD_SIZE, true);
+	MEMORY_REQUIRED + if extrinsic > eth_transaction { extrinsic } else { eth_transaction }
+}
+
+/// What the rest of the runtime holds on top of the call stack while it applies a transaction
+/// of `transaction_len` bytes. `eth` is whether the transaction is an Ethereum transaction,
+/// which the Ethereum block builder adds to the block when the call stack returned.
+const fn transaction_memory(transaction_len: u32, eth: bool) -> u32 {
+	let transaction_class = size_class(transaction_len);
+	// The receipt is its logs and a few bytes more.
+	let receipt_class = size_class(MAX_RECEIPT_LOGS_BYTES + 1);
+	let mut total = 0;
+	let mut class = MIN_SIZE_CLASS;
+	while class <= sp_core::MAX_POSSIBLE_ALLOCATION {
+		let call_stack =
+			(CALL_STACK_DEPTH + 1) * frame_allocations(class) + stack_allocations(class);
+		// The buffers of `class` held before the call stack runs, while it runs and after it
+		// returned.
+		let (mut before, mut during, mut after) = (0, 0, 0);
+		if class == transaction_class {
+			before += EXTRINSIC_COPIES;
+			during += EXTRINSIC_COPIES_DISPATCHED;
+			after += EXTRINSIC_COPIES_DISPATCHED;
+		}
+		// The logs of the transaction, which are collected while the call stack runs.
+		if class == receipt_class {
+			during += 1;
+			after += 1;
+		}
+		if eth {
+			// The block builder holds the transaction, its receipt and the receipt before it,
+			// and one value that can grow to twice the size of a receipt.
+			if class == transaction_class {
+				after += 1;
+			}
+			if class == receipt_class {
+				after += 2;
+			}
+			if class == 2 * receipt_class {
+				after += 1;
+			}
+		}
+		let mut peak = during + call_stack;
+		if before > peak {
+			peak = before;
+		}
+		if after > peak {
+			peak = after;
+		}
+		total += (peak - call_stack) * (class + ALLOCATION_HEADER_BYTES);
+		class *= 2;
+	}
+	total
+}
 
 /// The size up to which every frame of a call stack can have a second buffer for its memory.
 ///
@@ -696,7 +760,30 @@ mod tests {
 	fn memory_required_is_as_documented() {
 		assert_eq!(MEMORY_REQUIRED, 106_777_056);
 		assert_eq!(memory_required(2) - memory_required(1), 3_158_704);
-		assert_eq!(TRANSACTION_MEMORY_BYTES, 16_777_280);
+	}
+
+	/// Pins what the integrity test requires for the block length of the runtimes in this
+	/// repository: 5 MiB, of which three quarters are for normal extrinsics.
+	#[test]
+	fn runtime_memory_required_is_as_documented() {
+		let max_extrinsic_len = 5 * 1024 * 1024 / 4 * 3;
+		// Seven copies of the extrinsic in the 4 MiB class, one of which the call stack has
+		// room for already.
+		assert_eq!(transaction_memory(max_extrinsic_len, false), 6 * (4 * 1024 * 1024 + 8));
+		// Four more buffers of the transaction's class than the call stack has, the receipt
+		// and the one before it, and one value of twice their class.
+		assert_eq!(
+			transaction_memory(MAX_TRANSACTION_PAYLOAD_SIZE, true),
+			4 * (2 * 1024 * 1024 + 8) + 2 * (4 * 1024 * 1024 + 8) + (8 * 1024 * 1024 + 8)
+		);
+		assert_eq!(runtime_memory_required(max_extrinsic_len), 131_942_936);
+		assert!(runtime_memory_required(max_extrinsic_len) <= 128 * 1024 * 1024);
+		// A small extrinsic takes no more than the call stack has room for, apart from the
+		// copies that stay while the call is dispatched.
+		assert_eq!(
+			transaction_memory(1024, false),
+			EXTRINSIC_COPIES_DISPATCHED * (1024 + 8) + (4 * 1024 * 1024 + 8)
+		);
 	}
 
 	#[test]
