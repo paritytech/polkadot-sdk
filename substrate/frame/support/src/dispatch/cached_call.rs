@@ -84,7 +84,9 @@
 //! A decoded [`CachedCall`] keeps the bytes its call was decoded from, and encoding it writes
 //! exactly these bytes. The outermost [`CachedCall`] copies the bytes it reads into its buffer
 //! while its call is decoded, and every [`CachedCall`] decoded inside it notes where its call
-//! starts and ends in that buffer. A call is kept in memory once, however deep it is nested.
+//! starts and ends in that buffer. A call is kept in memory once, however deep it is nested. The
+//! copied bytes count towards the memory limit the call is decoded with, like the allocations of
+//! the call itself.
 //!
 //! In a runtime that doesn't opt in, the batch is a plain `RuntimeCall`, so both of its direct
 //! nested calls are outermost:
@@ -198,12 +200,12 @@ impl<Call> CachedCall<Call> {
 	}
 
 	/// Wrap a decoded `call`, whose bytes are at `encoding`.
-	fn decoded(call: Call, encoding: Encoding) -> Self {
+	fn new_with_encoding(call: Call, encoding: Encoding) -> Self {
 		Self { call, info: OnceBox::new(), encoding: Some(encoding) }
 	}
 
 	/// The bytes the call was decoded from, if it was decoded.
-	fn cached_call_encoding(&self) -> Option<&[u8]> {
+	fn cached_encoding(&self) -> Option<&[u8]> {
 		self.encoding.as_ref().and_then(Encoding::bytes)
 	}
 }
@@ -252,18 +254,13 @@ impl<Call: Eq> Eq for CachedCall<Call> {}
 
 impl<Call: fmt::Debug> fmt::Debug for CachedCall<Call> {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-		self.call.fmt(f)
+		f.debug_struct("CachedCall").field("call", &self.call).finish()
 	}
 }
 
 impl<Call: GetDispatchInfo> GetDispatchInfo for CachedCall<Call> {
 	fn get_dispatch_info(&self) -> DispatchInfo {
-		if let Some(info) = self.info.get() {
-			return *info;
-		}
-		let info = self.call.get_dispatch_info();
-		let _ = self.info.set(Box::new(info));
-		info
+		*self.info.get_or_init(|| Box::new(self.call.get_dispatch_info()))
 	}
 }
 
@@ -296,21 +293,21 @@ impl<Call: Encode> Encode for CachedCall<Call> {
 	}
 
 	fn encode_to<T: Output + ?Sized>(&self, dest: &mut T) {
-		match self.cached_call_encoding() {
+		match self.cached_encoding() {
 			Some(encoded) => dest.write(encoded),
 			None => self.call.encode_to(dest),
 		}
 	}
 
 	fn using_encoded<R, F: FnOnce(&[u8]) -> R>(&self, f: F) -> R {
-		match self.cached_call_encoding() {
+		match self.cached_encoding() {
 			Some(encoded) => f(encoded),
 			None => self.call.using_encoded(f),
 		}
 	}
 
 	fn encoded_size(&self) -> usize {
-		match self.cached_call_encoding() {
+		match self.cached_encoding() {
 			Some(encoded) => encoded.len(),
 			None => self.call.encoded_size(),
 		}
@@ -337,7 +334,7 @@ impl<Call: Decode> Decode for CachedCall<Call> {
 			let start = position.get();
 			let call = Call::decode(input)?;
 			let end = position.get();
-			return Ok(Self::decoded(call, Encoding { buffer, start, end }));
+			return Ok(Self::new_with_encoding(call, Encoding { buffer, start, end }));
 		}
 
 		let position = Rc::new(Cell::new(0));
@@ -348,7 +345,7 @@ impl<Call: Decode> Decode for CachedCall<Call> {
 		let call = recording::using(&mut recording, || Call::decode(&mut recording_input))?;
 		let end = recording_input.bytes.len();
 		let _ = buffer.set(Box::new(recording_input.bytes));
-		Ok(Self::decoded(call, Encoding { buffer, start: 0, end }))
+		Ok(Self::new_with_encoding(call, Encoding { buffer, start: 0, end }))
 	}
 
 	fn skip<I: Input>(input: &mut I) -> Result<(), Error> {
@@ -445,6 +442,7 @@ impl Input for RecordingInput<'_> {
 
 	fn read(&mut self, into: &mut [u8]) -> Result<(), Error> {
 		self.inner.read(into)?;
+		self.on_before_alloc_mem(into.len())?;
 		self.bytes.extend_from_slice(into);
 		self.position.set(self.bytes.len());
 		Ok(())
@@ -452,6 +450,7 @@ impl Input for RecordingInput<'_> {
 
 	fn read_byte(&mut self) -> Result<u8, Error> {
 		let byte = self.inner.read_byte()?;
+		self.on_before_alloc_mem(1)?;
 		self.bytes.push(byte);
 		self.position.set(self.bytes.len());
 		Ok(byte)
@@ -730,7 +729,7 @@ mod tests {
 		assert_eq!(shared.get(), Some(&original.encode()));
 		for wrapper in wrappers(&call) {
 			assert!(Arc::ptr_eq(buffer(wrapper), shared));
-			assert_eq!(wrapper.cached_call_encoding(), Some(&wrapper.call.encode()[..]));
+			assert_eq!(wrapper.cached_encoding(), Some(&wrapper.call.encode()[..]));
 		}
 	}
 
@@ -768,7 +767,7 @@ mod tests {
 		assert!(!Arc::ptr_eq(buffer(&opaque.0), buffer(&call)));
 		assert_eq!(opaque.0.encode(), nested(2).encode());
 		for wrapper in all {
-			assert_eq!(wrapper.cached_call_encoding(), Some(&wrapper.call.encode()[..]));
+			assert_eq!(wrapper.cached_encoding(), Some(&wrapper.call.encode()[..]));
 		}
 	}
 
@@ -787,9 +786,9 @@ mod tests {
 		// the outer buffer would give it the flipped bytes.
 		let Nested::Flipped(flipped) = &all[0].call else { unreachable!() };
 		assert!(!Arc::ptr_eq(buffer(&flipped.0), buffer(&call)));
-		assert_eq!(flipped.0.cached_call_encoding(), Some(&Leaf(7).encode()[..]));
+		assert_eq!(flipped.0.cached_encoding(), Some(&Leaf(7).encode()[..]));
 		for wrapper in all {
-			assert_eq!(wrapper.cached_call_encoding(), Some(&wrapper.call.encode()[..]));
+			assert_eq!(wrapper.cached_encoding(), Some(&wrapper.call.encode()[..]));
 		}
 	}
 
@@ -841,7 +840,10 @@ mod tests {
 		let cloned = decoded.clone();
 		assert_eq!(cloned.info.get(), Some(&info));
 		assert!(Arc::ptr_eq(buffer(&cloned), buffer(&decoded)));
-		assert_eq!(alloc::format!("{decoded:?}"), alloc::format!("{:?}", nested(2)));
+		assert_eq!(
+			alloc::format!("{:?}", CachedCall::new(Leaf(7))),
+			"CachedCall { call: Leaf(7) }"
+		);
 	}
 
 	#[test]
@@ -896,6 +898,33 @@ mod tests {
 		}
 		assert!(CachedCall::<Nested>::decode_with_mem_limit(&mut &encoded[..], 100).is_err());
 		assert!(CachedCall::<Nested>::decode_with_mem_limit(&mut &encoded[..], 100_000).is_ok());
+	}
+
+	#[test]
+	fn recorded_bytes_count_towards_the_memory_limit() {
+		// A `Leaf` allocates nothing, so its 8 recorded bytes are all that is counted. Decoding
+		// fails when the counted memory reaches the limit.
+		let encoded = Leaf(7).encode();
+		assert!(Leaf::decode_with_mem_limit(&mut &encoded[..], 0).is_ok());
+		assert!(CachedCall::<Leaf>::decode_with_mem_limit(&mut &encoded[..], 8).is_err());
+		assert!(CachedCall::<Leaf>::decode_with_mem_limit(&mut &encoded[..], 9).is_ok());
+
+		// Decoded as a `Nested`, the `CachedCall` inside the first wrapper is the outermost and
+		// records every byte but the first. Decoded as a `CachedCall`, the outermost records that
+		// byte too, and the calls nested in it record nothing more.
+		let encoded = nested(3).encode();
+		let smallest_limit = |decodes: &dyn Fn(usize) -> bool| {
+			(0..10_000)
+				.find(|limit| decodes(*limit))
+				.expect("decodes below the highest limit")
+		};
+		let as_call = smallest_limit(&|limit| {
+			Nested::decode_with_mem_limit(&mut &encoded[..], limit).is_ok()
+		});
+		let as_cached_call = smallest_limit(&|limit| {
+			CachedCall::<Nested>::decode_with_mem_limit(&mut &encoded[..], limit).is_ok()
+		});
+		assert_eq!(as_cached_call, as_call + 1);
 	}
 
 	#[test]
