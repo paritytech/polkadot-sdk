@@ -191,7 +191,6 @@ impl PeersTopology {
 		self.discovered.get(peer).is_some_and(|info| info.without_dht)
 	}
 
-	#[cfg(test)]
 	fn is_connected(&self, peer: &PeerId) -> bool {
 		self.discovered.get(peer).is_some_and(|info| info.connected)
 	}
@@ -361,13 +360,10 @@ impl PeersTopology {
 				.fold((0usize, [u8::MAX; 32]), |(count, best), distance| {
 					(count + 1, best.min(distance))
 				});
-			let connected = self.discovered.get(&peer).is_some_and(|info| info.connected);
-			(covered_count > 0).then_some((
-				Reverse(connected),
-				Reverse(covered_count),
-				best_distance,
-				peer,
-			))
+			if covered_count == 0 {
+				return None;
+			}
+			Some((Reverse(self.is_connected(&peer)), Reverse(covered_count), best_distance, peer))
 		};
 
 		let mut heap = candidates
@@ -376,8 +372,7 @@ impl PeersTopology {
 			.map(Reverse)
 			.collect::<BinaryHeap<_>>();
 		let mut selected = Vec::new();
-		while let Some(Reverse(stale)) = heap.pop() {
-			let peer = stale.3;
+		while let Some(Reverse(stale @ (.., peer))) = heap.pop() {
 			let Some(fresh) = rank(peer, &covered) else { continue };
 			// Covering a topic only worsens the rank of a peer, so a top entry that is still
 			// accurate outranks every other candidate.
