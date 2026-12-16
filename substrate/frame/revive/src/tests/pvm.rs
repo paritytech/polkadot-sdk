@@ -152,7 +152,7 @@ fn deposit_limit_enforced_on_plain_transfer() {
 		let result = builder::bare_call(CHARLIE_ADDR)
 			.native_value(1)
 			.transaction_limits(TransactionLimits::WeightAndDeposit {
-				weight_limit: Default::default(),
+				weight_limit: WEIGHT_LIMIT,
 				deposit_limit: 190,
 			})
 			.build();
@@ -176,7 +176,7 @@ fn deposit_limit_enforced_on_plain_transfer() {
 		let result = builder::bare_call(CHARLIE_ADDR)
 			.native_value(1)
 			.transaction_limits(TransactionLimits::WeightAndDeposit {
-				weight_limit: Default::default(),
+				weight_limit: WEIGHT_LIMIT,
 				deposit_limit: 200,
 			})
 			.build();
@@ -230,22 +230,6 @@ fn instantiate_and_call_and_deposit_event() {
 				},
 				EventRecord {
 					phase: Phase::Initialization,
-					event: RuntimeEvent::Balances(pallet_balances::Event::Endowed {
-						account: account_id.clone(),
-						free_balance: min_balance,
-					}),
-					topics: vec![],
-				},
-				EventRecord {
-					phase: Phase::Initialization,
-					event: RuntimeEvent::Balances(pallet_balances::Event::Minted {
-						who: account_id.clone(),
-						amount: min_balance,
-					}),
-					topics: vec![],
-				},
-				EventRecord {
-					phase: Phase::Initialization,
 					event: RuntimeEvent::Assets(pallet_assets::Event::Issued {
 						asset_id: PGAS_ASSET_ID,
 						owner: account_id.clone(),
@@ -259,6 +243,23 @@ fn instantiate_and_call_and_deposit_event() {
 						who: account_id.clone(),
 						asset_id: PGAS_ASSET_ID,
 						amount: pgas_ed,
+					}),
+					topics: vec![],
+				},
+				EventRecord {
+					phase: Phase::Initialization,
+					event: RuntimeEvent::Balances(pallet_balances::Event::Endowed {
+						account: account_id.clone(),
+						free_balance: min_balance,
+					}),
+					topics: vec![],
+				},
+				EventRecord {
+					phase: Phase::Initialization,
+					event: RuntimeEvent::Balances(pallet_balances::Event::Transfer {
+						from: ALICE,
+						to: account_id.clone(),
+						amount: min_balance,
 					}),
 					topics: vec![],
 				},
@@ -941,7 +942,13 @@ fn transient_storage_limit_in_call() {
 fn deploy_and_call_other_contract() {
 	let (caller_binary, _caller_code_hash) = compile_module("caller_contract").unwrap();
 	let (callee_binary, callee_code_hash) = compile_module("return_with_data").unwrap();
-	let code_load_weight = crate::vm::code_load_weight(callee_binary.len() as u32);
+	let code_load_weight = crate::vm::code_load_weight(
+		callee_binary.len() as u32,
+		crate::vm::BytecodeType::Pvm,
+		crate::access_list::Summarized::new_all_cold(crate::access_list::CodeLoadItems::new(
+			callee_code_hash,
+		)),
+	);
 
 	ExtBuilder::default().existential_deposit(1).build().execute_with(|| {
 		let min_balance = Contracts::min_balance();
@@ -998,22 +1005,6 @@ fn deploy_and_call_other_contract() {
 				},
 				EventRecord {
 					phase: Phase::Initialization,
-					event: RuntimeEvent::Balances(pallet_balances::Event::Endowed {
-						account: callee_account.clone(),
-						free_balance: min_balance,
-					}),
-					topics: vec![],
-				},
-				EventRecord {
-					phase: Phase::Initialization,
-					event: RuntimeEvent::Balances(pallet_balances::Event::Minted {
-						who: callee_account.clone(),
-						amount: min_balance,
-					}),
-					topics: vec![],
-				},
-				EventRecord {
-					phase: Phase::Initialization,
 					event: RuntimeEvent::Assets(pallet_assets::Event::Issued {
 						asset_id: PGAS_ASSET_ID,
 						owner: callee_account.clone(),
@@ -1027,6 +1018,23 @@ fn deploy_and_call_other_contract() {
 						who: callee_account.clone(),
 						asset_id: PGAS_ASSET_ID,
 						amount: pgas_ed,
+					}),
+					topics: vec![],
+				},
+				EventRecord {
+					phase: Phase::Initialization,
+					event: RuntimeEvent::Balances(pallet_balances::Event::Endowed {
+						account: callee_account.clone(),
+						free_balance: min_balance,
+					}),
+					topics: vec![],
+				},
+				EventRecord {
+					phase: Phase::Initialization,
+					event: RuntimeEvent::Balances(pallet_balances::Event::Transfer {
+						from: ALICE,
+						to: callee_account.clone(),
+						amount: min_balance,
 					}),
 					topics: vec![],
 				},
@@ -1266,18 +1274,17 @@ fn cannot_self_destruct_through_storage_refund_after_price_change() {
 	let (binary, _code_hash) = compile_module("store_call").unwrap();
 	ExtBuilder::default().existential_deposit(200).build().execute_with(|| {
 		let _ = <Test as Config>::Currency::set_balance(&ALICE, 1_000_000);
-		let min_balance = Contracts::min_balance();
 
 		// Instantiate the BOB contract.
 		let contract = builder::bare_instantiate(Code::Upload(binary)).build_and_unwrap_contract();
 		let info_deposit = contract_base_deposit(&contract.addr);
 
-		// Check that the contract has been instantiated and has the minimum balance
 		assert_eq!(get_contract(&contract.addr).total_deposit(), info_deposit);
 		assert_eq!(get_contract(&contract.addr).extra_deposit(), 0);
 		assert_eq!(
 			<Test as Config>::Currency::total_balance(&contract.account_id),
-			info_deposit + min_balance
+			info_deposit,
+			"the contract holds nothing but its deposit",
 		);
 
 		// Create 100 (16 + 32 bytes for key for blake128 concat) bytes of storage with a
@@ -1294,7 +1301,7 @@ fn cannot_self_destruct_through_storage_refund_after_price_change() {
 		// Make sure the account wasn't removed by the refund
 		assert_eq!(
 			<Test as Config>::Currency::total_balance(&contract.account_id),
-			get_contract(&contract.addr).total_deposit() + min_balance,
+			get_contract(&contract.addr).total_deposit(),
 		);
 		assert_eq!(get_contract(&contract.addr).extra_deposit(), 16 + 32 + 2);
 	});
@@ -2419,7 +2426,6 @@ fn instantiate_with_zero_balance_works() {
 	let (binary, code_hash) = compile_module("dummy").unwrap();
 	ExtBuilder::default().existential_deposit(200).build().execute_with(|| {
 		let _ = <Test as Config>::Currency::set_balance(&ALICE, 1_000_000);
-		let min_balance = Contracts::min_balance();
 
 		// Drop previous events
 		initialize_block(2);
@@ -2432,10 +2438,11 @@ fn instantiate_with_zero_balance_works() {
 		expected_deposit(ensure_stored(code_hash));
 
 		// Make sure the account exists even though no free balance was send
-		assert_eq!(<Test as Config>::Currency::free_balance(&account_id), min_balance);
+		assert!(System::account_exists(&account_id));
+		assert_eq!(<Test as Config>::Currency::free_balance(&account_id), 0);
 		assert_eq!(
 			<Test as Config>::Currency::total_balance(&account_id),
-			min_balance + contract_base_deposit(&addr)
+			contract_base_deposit(&addr)
 		);
 
 		let pgas_ed =
@@ -2466,22 +2473,6 @@ fn instantiate_with_zero_balance_works() {
 				},
 				EventRecord {
 					phase: Phase::Initialization,
-					event: RuntimeEvent::Balances(pallet_balances::Event::Endowed {
-						account: account_id.clone(),
-						free_balance: min_balance,
-					}),
-					topics: vec![],
-				},
-				EventRecord {
-					phase: Phase::Initialization,
-					event: RuntimeEvent::Balances(pallet_balances::Event::Minted {
-						who: account_id.clone(),
-						amount: min_balance,
-					}),
-					topics: vec![],
-				},
-				EventRecord {
-					phase: Phase::Initialization,
 					event: RuntimeEvent::Assets(pallet_assets::Event::Issued {
 						asset_id: PGAS_ASSET_ID,
 						owner: account_id.clone(),
@@ -2503,6 +2494,14 @@ fn instantiate_with_zero_balance_works() {
 					event: RuntimeEvent::Contracts(crate::Event::Instantiated {
 						deployer: ALICE_ADDR,
 						contract: addr,
+					}),
+					topics: vec![],
+				},
+				EventRecord {
+					phase: Phase::Initialization,
+					event: RuntimeEvent::Balances(pallet_balances::Event::Endowed {
+						account: account_id.clone(),
+						free_balance: 0,
 					}),
 					topics: vec![],
 				},
@@ -2576,22 +2575,6 @@ fn instantiate_with_below_existential_deposit_works() {
 				},
 				EventRecord {
 					phase: Phase::Initialization,
-					event: RuntimeEvent::Balances(pallet_balances::Event::Endowed {
-						account: account_id.clone(),
-						free_balance: min_balance,
-					}),
-					topics: vec![],
-				},
-				EventRecord {
-					phase: Phase::Initialization,
-					event: RuntimeEvent::Balances(pallet_balances::Event::Minted {
-						who: account_id.clone(),
-						amount: min_balance,
-					}),
-					topics: vec![],
-				},
-				EventRecord {
-					phase: Phase::Initialization,
 					event: RuntimeEvent::Assets(pallet_assets::Event::Issued {
 						asset_id: PGAS_ASSET_ID,
 						owner: account_id.clone(),
@@ -2605,6 +2588,23 @@ fn instantiate_with_below_existential_deposit_works() {
 						who: account_id.clone(),
 						asset_id: PGAS_ASSET_ID,
 						amount: pgas_ed,
+					}),
+					topics: vec![],
+				},
+				EventRecord {
+					phase: Phase::Initialization,
+					event: RuntimeEvent::Balances(pallet_balances::Event::Endowed {
+						account: account_id.clone(),
+						free_balance: min_balance,
+					}),
+					topics: vec![],
+				},
+				EventRecord {
+					phase: Phase::Initialization,
+					event: RuntimeEvent::Balances(pallet_balances::Event::Transfer {
+						from: ALICE,
+						to: account_id.clone(),
+						amount: min_balance,
 					}),
 					topics: vec![],
 				},
@@ -2679,6 +2679,15 @@ fn storage_deposit_works() {
 		assert_eq!(
 			System::events(),
 			vec![
+				EventRecord {
+					phase: Phase::Initialization,
+					event: RuntimeEvent::Balances(pallet_balances::Event::Transfer {
+						from: ALICE,
+						to: account_id.clone(),
+						amount: Contracts::min_balance(),
+					}),
+					topics: vec![],
+				},
 				EventRecord {
 					phase: Phase::Initialization,
 					event: RuntimeEvent::Balances(pallet_balances::Event::Transfer {
@@ -2941,11 +2950,11 @@ fn storage_deposit_limit_is_enforced() {
 			builder::bare_instantiate(Code::Upload(binary)).build_and_unwrap_contract();
 
 		let info_deposit = contract_base_deposit(&addr);
-		// Check that the BOB contract has been instantiated and has the minimum balance
 		assert_eq!(get_contract(&addr).total_deposit(), info_deposit);
 		assert_eq!(
 			<Test as Config>::Currency::total_balance(&account_id),
-			info_deposit + min_balance
+			info_deposit,
+			"the contract holds nothing but its deposit",
 		);
 
 		// Create 1 byte of storage with a price of per byte,
@@ -3111,13 +3120,17 @@ fn deposit_limit_in_nested_instantiate() {
 		// - callee_info_len + 2 for storing the new contract info
 		// - the deposit for depending on a code hash
 		// - the empty storage item created in the callee constructor
-		//
-		// ED is not charged: `init_contract` mints it rather than taking it from the origin.
 		let callee_min_deposit = {
 			let callee_info_len =
 				AccountInfo::<Test>::load_contract(&addr).unwrap().encoded_size() as u128;
 			let code_deposit = lockup_deposit(&code_hash_callee);
-			callee_info_len + code_deposit + 2 + empty_item_deposit
+			let account_deposit = ContractInfo::<Test>::account_deposit();
+			let ed_paid_with_the_value = ED;
+			callee_info_len +
+				code_deposit + 2 +
+				account_deposit +
+				ed_paid_with_the_value +
+				empty_item_deposit
 		};
 
 		// The parent just stores an item of the passed size so at least
@@ -3259,11 +3272,11 @@ fn deposit_limit_honors_liquidity_restrictions() {
 			builder::bare_instantiate(Code::Upload(binary)).build_and_unwrap_contract();
 
 		let info_deposit = contract_base_deposit(&addr);
-		// Check that the contract has been instantiated and has the minimum balance
 		assert_eq!(get_contract(&addr).total_deposit(), info_deposit);
 		assert_eq!(
 			<Test as Config>::Currency::total_balance(&account_id),
-			info_deposit + min_balance
+			info_deposit,
+			"the contract holds nothing but its deposit",
 		);
 
 		assert_err_ignore_postinfo!(
@@ -3283,7 +3296,6 @@ fn deposit_limit_honors_existential_deposit() {
 	ExtBuilder::default().existential_deposit(200).build().execute_with(|| {
 		let _ = <Test as Config>::Currency::set_balance(&ALICE, 1_000_000);
 		let _ = <Test as Config>::Currency::set_balance(&BOB, 300);
-		let min_balance = Contracts::min_balance();
 
 		// Instantiate the BOB contract.
 		let Contract { addr, account_id } =
@@ -3291,11 +3303,11 @@ fn deposit_limit_honors_existential_deposit() {
 
 		let info_deposit = contract_base_deposit(&addr);
 
-		// Check that the contract has been instantiated and has the minimum balance
 		assert_eq!(get_contract(&addr).total_deposit(), info_deposit);
 		assert_eq!(
 			<Test as Config>::Currency::total_balance(&account_id),
-			min_balance + info_deposit
+			info_deposit,
+			"the contract holds nothing but its deposit",
 		);
 
 		// check that the deposit can't bring the account below the existential deposit
@@ -3596,7 +3608,10 @@ fn weight_consumed_is_linear_for_nested_calls() {
 			[0u32, 1u32, 2u32, limits::CALL_STACK_DEPTH]
 				.iter()
 				.map(|i| {
-					let result = builder::bare_call(addr).data(i.encode()).build();
+					let result = builder::bare_call(addr)
+						.data(i.encode())
+						.exec_config(crate::Pallet::<Test>::substrate_call_exec_config())
+						.build();
 					assert_eq!(
 						u32::from_le_bytes(result.result.unwrap().data.try_into().unwrap()),
 						0
@@ -3720,11 +3735,15 @@ fn create1_with_value_works() {
 		// Call the contract: Deploys itself using create1 and the expected value
 		assert_ok!(builder::call(addr).value(value).data(code_hash.encode()).build());
 
-		// We should see the expected balance at the expected account
+		// We should see the expected balance at the expected account, on top of the ED the
+		// origin paid into it.
 		let address = crate::address::create1(&addr, 1);
 		let account_id = <Test as Config>::AddressMapper::to_account_id(&address);
-		let usable_balance = <Test as Config>::Currency::usable_balance(&account_id);
-		assert_eq!(usable_balance, value);
+		assert_eq!(Contracts::evm_balance(&address), Pallet::<Test>::convert_native_to_evm(value));
+		assert_eq!(
+			<Test as Config>::Currency::free_balance(&account_id),
+			value + Contracts::min_balance()
+		);
 	});
 }
 
@@ -4327,7 +4346,11 @@ fn mapped_address_works() {
 		assert_eq!(<Test as Config>::Currency::total_balance(&EVE), 0);
 		let deposits =
 			get_code_deposit(&code_hash) + get_balance_on_hold(&storage_hold, &account_id);
-		assert_eq!(<Test as Config>::Currency::total_balance(&ALICE), 1_000_000 - 100 - deposits);
+		assert_eq!(
+			<Test as Config>::Currency::total_balance(&ALICE),
+			1_000_000 - 100 - deposits,
+			"ALICE paid the ED of EVE_FALLBACK",
+		);
 
 		// after mapping it will be sent to the real eve account
 		let Contract { addr, account_id } = builder::bare_instantiate(Code::Upload(code))
@@ -4340,7 +4363,11 @@ fn mapped_address_works() {
 		assert_eq!(<Test as Config>::Currency::total_balance(&EVE_FALLBACK), 200);
 		assert_eq!(<Test as Config>::Currency::total_balance(&EVE), 200);
 		let deposits = deposits + get_balance_on_hold(&storage_hold, &account_id);
-		assert_eq!(<Test as Config>::Currency::total_balance(&ALICE), 1_000_000 - 200 - deposits);
+		assert_eq!(
+			<Test as Config>::Currency::total_balance(&ALICE),
+			1_000_000 - 200 - deposits,
+			"ALICE also paid the ED of EVE",
+		);
 	});
 }
 
@@ -5550,11 +5577,11 @@ fn storage_deposit_from_hold_works() {
 			get_balance_on_hold(&HoldReason::StorageDepositReserve.into(), &account),
 			base_deposit,
 		);
-		// ED is minted into the contract (not withdrawn from the txfee pool) so only the base
-		// and code deposits are taken.
 		assert_eq!(
 			<Test as Config>::FeeInfo::remaining_txfee(),
-			hold_initial - base_deposit - code_deposit,
+			hold_initial - base_deposit - code_deposit - ed,
+			"the ED that the value brings into the contract account is withdrawn from the txfee \
+			 pool, like the base and code deposits",
 		);
 	});
 }
@@ -6156,5 +6183,34 @@ fn call_with_gas_limit() {
 				.data((callee_addr, 100_000_000_000u64).encode())
 				.build()
 		);
+	});
+}
+
+#[test]
+fn call_evm_reads_the_value_before_checking_the_flags() {
+	let (caller_binary, _caller_code_hash) = compile_module("call_evm_raw").unwrap();
+	let (callee_binary, _callee_code_hash) = compile_module("dummy").unwrap();
+
+	ExtBuilder::default().existential_deposit(500).build().execute_with(|| {
+		let _ = <Test as Config>::Currency::set_balance(&ALICE, 1_000_000);
+		let Contract { addr: caller_addr, .. } =
+			builder::bare_instantiate(Code::Upload(caller_binary)).build_and_unwrap_contract();
+		let Contract { addr: callee_addr, .. } =
+			builder::bare_instantiate(Code::Upload(callee_binary)).build_and_unwrap_contract();
+
+		let call = |flags: u32, gas: u64, value_out_of_bounds: bool| {
+			builder::bare_call(caller_addr)
+				.data((callee_addr, flags, gas, value_out_of_bounds as u32).encode())
+				.build()
+				.result
+		};
+		let unknown_flags = !pallet_revive_uapi::CallFlags::all().bits();
+		let gas = 100_000_000_000;
+
+		assert_ok!(call(0, gas, false));
+		assert_err!(call(unknown_flags, gas, false), Error::<Test>::InvalidCallFlags);
+		assert_err!(call(unknown_flags, u64::MAX, false), Error::<Test>::InvalidCallFlags);
+		assert_err!(call(0, gas, true), Error::<Test>::OutOfBounds);
+		assert_err!(call(unknown_flags, gas, true), Error::<Test>::OutOfBounds);
 	});
 }

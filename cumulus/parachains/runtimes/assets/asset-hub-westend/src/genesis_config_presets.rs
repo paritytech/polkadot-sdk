@@ -21,13 +21,12 @@ use crate::{
 };
 use alloc::{vec, vec::Vec};
 use cumulus_primitives_core::ParaId;
-use frame_support::{build_struct_json_patch, PalletId};
+use frame_support::build_struct_json_patch;
 use hex_literal::hex;
 use parachains_common::{AccountId, AuraId};
 use sp_core::crypto::UncheckedInto;
 use sp_genesis_builder::PresetId;
 use sp_keyring::Sr25519Keyring;
-use sp_runtime::traits::AccountIdConversion;
 use sp_staking::ServiceKind;
 use testnet_parachains_constants::westend::{
 	currency::UNITS as WND, xcm_version::SAFE_XCM_VERSION,
@@ -56,6 +55,12 @@ fn asset_hub_westend_genesis(
 		.push((Dap::buffer_account(), ASSET_HUB_WESTEND_ED + staking::RewardBase::get() * 1_000));
 	// Deposits below ED into a missing account fail, so staging starts with ED.
 	balances.push((Dap::staging_account(), ASSET_HUB_WESTEND_ED));
+	// The XCM trap account holds the existential deposit so that trapped amounts of any size
+	// can be received and claimed, see `pallet_xcm::Config::TrapAccountLocation`.
+	balances.push((
+		PolkadotXcm::trap_account().expect("the trap location converts to an account; qed"),
+		ASSET_HUB_WESTEND_ED,
+	));
 
 	build_struct_json_patch!(RuntimeGenesisConfig {
 		balances: BalancesConfig { balances },
@@ -104,9 +109,9 @@ fn asset_hub_westend_genesis(
 		assets: AssetsConfig {
 			assets: vec![(
 				PGASAssetId::get(),
-				PalletId(*b"py/pgasa").into_account_truncating(),
-				true,
-				1,
+				PGASAssetOwner::get(),
+				PGASAssetIsSufficient::get(),
+				PGASAssetMinBalance::get(),
 			)],
 			..Default::default()
 		},

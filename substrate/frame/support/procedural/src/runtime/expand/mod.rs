@@ -94,6 +94,17 @@ fn construct_runtime_implicit_to_explicit(
 		#[#frame_support::runtime #attr]
 		#input
 	);
+	// Makes the compiler name the missing `pub use pallet::*;` of a pallet crate instead of only
+	// failing to find `tt_default_parts_v2`.
+	let reexport_checks = definition.pallet_decls.iter().map(|pallet| {
+		let pallet_path = &pallet.path;
+		quote::quote!(
+			const _: () = {
+				#[allow(unused_imports)]
+				use #pallet_path::pallet_definition_exported_by_frame_macro_if_not_found_add_pub_use_pallet_glob as _;
+			};
+		)
+	});
 	for pallet in definition.pallet_decls.iter() {
 		let pallet_path = &pallet.path;
 		let pallet_name = &pallet.name;
@@ -116,7 +127,10 @@ fn construct_runtime_implicit_to_explicit(
 		);
 	}
 
-	Ok(expansion)
+	Ok(quote::quote!(
+		#( #reexport_checks )*
+		#expansion
+	))
 }
 
 fn construct_runtime_final_expansion(

@@ -116,6 +116,7 @@ use types::{Bitfield, IdentifiedConsideration};
 
 pub use pallet::*;
 pub use weights::WeightInfo;
+use weights_ext::WeightInfoExt;
 
 #[cfg(feature = "runtime-benchmarks")]
 mod benchmarking;
@@ -126,6 +127,7 @@ mod mock;
 mod tests;
 pub mod types;
 pub mod weights;
+mod weights_ext;
 
 /// Maximum number of friend groups that an account can have.
 pub const MAX_GROUPS_PER_ACCOUNT: u32 = 10;
@@ -564,7 +566,8 @@ pub mod pallet {
 		#[pallet::call_index(0)]
 		#[pallet::weight({
 			let di = call.get_dispatch_info();
-			(T::WeightInfo::control_inherited_account().saturating_add(di.call_weight), di.class)
+			let call_len = call.encoded_size() as u32;
+			(T::WeightInfo::control_inherited_account_weight(call_len, di.call_weight), di.class)
 		})]
 		pub fn control_inherited_account(
 			origin: OriginFor<T>,
@@ -587,7 +590,7 @@ pub mod pallet {
 				c.is_sub_type().is_none()
 			});
 
-			let call_hash = call.using_encoded(&T::Hashing::hash);
+			let call_hash = Self::hash_call(&call);
 			let call_result = call.dispatch(origin).map(|_| ()).map_err(|r| r.error);
 
 			Self::deposit_event(Event::<T>::RecoveredAccountControlled {
@@ -967,6 +970,11 @@ pub mod pallet {
 }
 
 impl<T: Config> Pallet<T> {
+	/// The hash of `call`.
+	pub(crate) fn hash_call(call: &<T as Config>::RuntimeCall) -> HashOf<T> {
+		call.using_encoded(T::Hashing::hash)
+	}
+
 	pub fn friend_group_footprint(friend_groups: &FriendGroupsOf<T>) -> Footprint {
 		if friend_groups.is_empty() {
 			defensive!("Do not call with empty friend groups");
@@ -1064,7 +1072,8 @@ impl<T: Config> Pallet<T> {
 	/// 8. `Inheritor[lost].1 != lost`. Surfaces an unenforced precondition in `set_friend_groups`.
 	#[cfg(any(feature = "try-runtime", test))]
 	pub(crate) fn do_try_state() -> Result<(), frame::deps::sp_runtime::TryRuntimeError> {
-		for (lost, friend_group_index, (attempt, ticket, _deposit)) in pallet::Attempt::<T>::iter()
+		for (lost, friend_group_index, (attempt, ticket, security_deposit)) in
+			pallet::Attempt::<T>::iter()
 		{
 			// 1. No orphan attempts.
 			let friend_groups_entry = FriendGroups::<T>::get(&lost)
@@ -1106,11 +1115,15 @@ impl<T: Config> Pallet<T> {
 					"Attempt ticket exists but depositor has zero AttemptStorage hold".into()
 				);
 			}
-			// 5b. Attempt initiator has a non-zero SecurityDeposit hold.
-			if T::Currency::balance_on_hold(&HoldReason::SecurityDeposit.into(), &attempt.initiator)
-				.is_zero()
+			// 5b. Attempt initiator holds at least the stored security deposit.
+			//
+			// A zero stored deposit is a valid state: `MigrateV0ToV1` falls back to zero when
+			// it cannot hold the deposit for the rescuer. `cancel_attempt` and `approve_attempt`
+			// release via `Precision::BestEffort`, so storage and holds are consistent.
+			if T::Currency::balance_on_hold(&HoldReason::SecurityDeposit.into(), &attempt.initiator) <
+				security_deposit
 			{
-				return Err("Attempt has zero SecurityDeposit hold on initiator".into());
+				return Err("Attempt initiator holds less than the stored security deposit".into());
 			}
 		}
 
