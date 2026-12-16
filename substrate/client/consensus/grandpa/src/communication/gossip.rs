@@ -792,7 +792,8 @@ struct OpenCatchUpRequest {
 }
 
 /// State of catch up request handling. A catch up attempt starts with the first request, and
-/// ends once a reply is imported, or once no request is open and nobody else can be asked.
+/// ends once our round moves forward (e.g. a reply was imported), or once no request is open and
+/// nobody else can be asked.
 #[derive(Debug, Default)]
 struct PendingCatchUp {
 	/// Requests which have not been answered yet, or whose reply is being processed.
@@ -805,8 +806,8 @@ struct PendingCatchUp {
 	/// us further than those before it, since the voter rejects a catch up to a round it already
 	/// completed.
 	importing: AHashMap<PeerId, Round>,
-	/// Whether a reply was imported.
-	done: bool,
+	/// Our round when this attempt started, if it did.
+	start_round: Option<Round>,
 }
 
 impl PendingCatchUp {
@@ -819,10 +820,10 @@ impl PendingCatchUp {
 
 	/// Starts a new attempt. Open requests stay open, so their replies can still be imported and
 	/// the peers aren't asked again while we wait for or process their reply.
-	fn start_new_attempt(&mut self) {
+	fn start_new_attempt(&mut self, round: Round) {
 		self.asked = self.open.keys().copied().collect();
 		self.sent = 0;
-		self.done = false;
+		self.start_round = Some(round);
 	}
 
 	/// The number of requests we may send right now.
@@ -1217,16 +1218,13 @@ impl<Block: BlockT> Inner<Block> {
 	}
 
 	fn note_catch_up_message_processed(&mut self, who: &PeerId, round: Round) {
-		let pending = &mut self.pending_catch_up;
-		if pending.finish_import(who, round) {
-			pending.done = true;
-		} else {
+		if !self.pending_catch_up.finish_import(who, round) {
 			debug!(
 				target: LOG_TARGET,
 				"Noted processed catch up message from {} to round {} when state was: {:?}",
 				who,
 				round.0,
-				pending,
+				self.pending_catch_up,
 			);
 		}
 	}
@@ -1360,9 +1358,11 @@ impl<Block: BlockT> Inner<Block> {
 			return (Vec::new(), reports);
 		}
 
+		// requests sent before our round moved forward, e.g. to peers falsely claiming to be ahead
+		// while we were in sync, don't count towards the limit of an attempt now.
 		let pending = &mut self.pending_catch_up;
-		if pending.done {
-			pending.start_new_attempt();
+		if pending.start_round.is_none_or(|start_round| local_view.round > start_round) {
+			pending.start_new_attempt(local_view.round);
 		}
 
 		// we don't ask anyone else while replies are on their way to the voter, as they likely
@@ -1386,7 +1386,7 @@ impl<Block: BlockT> Inner<Block> {
 			ahead.iter().any(|(peer_id, ..)| !pending.asked.contains(peer_id));
 
 		if pending.open.is_empty() && !can_ask_more {
-			pending.start_new_attempt();
+			pending.start_new_attempt(local_view.round);
 		}
 
 		let free_slots = pending.free_slots();
@@ -3490,6 +3490,37 @@ mod tests {
 
 		// a silent peer replying late still helps us catch up.
 		assert_eq!(reply(&val, &silent[0], 19), reply_accepted());
+	}
+
+	#[test]
+	fn requests_sent_while_in_sync_do_not_count_once_we_fall_behind() {
+		let (val, peers) = catch_up_validator(9);
+		let (fake, honest) = peers.split_at(MAX_CATCH_UP_REQUESTS_PER_ATTEMPT);
+		val.note_round(Round(10), |_, _| {});
+
+		// while we're in sync, peers claiming to be far ahead are asked, and never reply, until
+		// they used up all requests of the attempt.
+		for batch in fake.chunks(MAX_OPEN_CATCH_UP_REQUESTS) {
+			for peer in batch {
+				assert_eq!(announce_round(&val, peer, 20), vec![*peer]);
+			}
+			for peer in batch {
+				age_catch_up_request(&val, peer, CATCH_UP_REQUEST_SLOT_TIMEOUT);
+			}
+		}
+
+		// we keep up through regular voting, which no catch up could have helped with.
+		val.note_round(Round(11), |_, _| {});
+
+		// once we really fall behind, the honest peers are asked right away, rather than after
+		// the requests to the fake peers time out.
+		for peer in &honest[1..] {
+			set_peer_round(&val, peer, 14);
+		}
+		assert_eq!(
+			announce_round(&val, &honest[0], 14).into_iter().collect::<HashSet<_>>(),
+			honest.iter().copied().collect::<HashSet<_>>(),
+		);
 	}
 
 	#[test]
