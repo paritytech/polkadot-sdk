@@ -35,7 +35,8 @@ pub trait WeightBounds<RuntimeCall> {
 	/// such as contract calls by an asset transactor.
 	///
 	/// Unlike [`Self::weight`], it is not prepaid: it is set aside in the block, the message pays
-	/// for the used part, and the rest is reported unused. See [`crate::metered_weight`].
+	/// for the used part, and the rest is reported unused. See
+	/// [`TransactAsset::metered_weight_limit`](super::TransactAsset::metered_weight_limit).
 	///
 	/// The default is no reserve.
 	fn metered_weight_reserve(_message: &Xcm<RuntimeCall>) -> Weight {

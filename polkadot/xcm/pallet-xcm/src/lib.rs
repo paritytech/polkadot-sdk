@@ -4185,15 +4185,14 @@ impl<T: Config> DropAssets for Pallet<T> {
 			weight.saturating_accrue(Self::trap_deposit_weight(&assets, &trap_location));
 			let recorded = assets.len() as u64;
 			weight.saturating_accrue(db_weight.reads_writes(recorded, recorded));
-			let deposit =
-				<T::XcmExecutor as XcmAssetTransfers>::AssetTransactor::deposit_asset_with_surplus(
-					single,
-					&trap_location,
-					Some(context),
-				);
+			// No metered weight: an asset that needs some to move cannot be trapped.
+			let deposit = <T::XcmExecutor as XcmAssetTransfers>::AssetTransactor::deposit_asset(
+				single,
+				&trap_location,
+				Some(context),
+			);
 			match deposit {
-				Ok(surplus) => {
-					weight.saturating_reduce(surplus);
+				Ok(()) => {
 					assets.iter().for_each(|asset| Self::record_held_trap(origin, asset));
 					held.extend(assets);
 				},

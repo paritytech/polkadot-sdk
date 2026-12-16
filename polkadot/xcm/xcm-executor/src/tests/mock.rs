@@ -23,7 +23,7 @@ use frame_support::{
 	dispatch::{DispatchInfo, DispatchResultWithPostInfo, GetDispatchInfo, PostDispatchInfo},
 	parameter_types,
 	traits::{Everything, Nothing, ProcessMessageError},
-	weights::Weight,
+	weights::{Weight, WeightMeter},
 };
 use sp_runtime::traits::Dispatchable;
 use xcm::prelude::*;
@@ -113,7 +113,10 @@ impl<C> WeightBounds<C> for TestWeigher {
 
 thread_local! {
 	static METERED_WEIGHT_RESERVE: core::cell::Cell<Weight> = core::cell::Cell::new(Weight::zero());
+	static METERED_ASSET_LIMIT: core::cell::Cell<Weight> = core::cell::Cell::new(Weight::zero());
 	static METERED_ASSET_COST: core::cell::Cell<Weight> = core::cell::Cell::new(Weight::zero());
+	static FAIL_BUY_WEIGHT_AFTER_METERED_MOVE: core::cell::Cell<bool> =
+		core::cell::Cell::new(false);
 }
 
 /// Sets the metered weight reserve [`TestWeigher`] gives every message.
@@ -126,21 +129,28 @@ pub fn metered_asset_id() -> AssetId {
 	AssetId(Location::new(0, [GeneralIndex(42)]))
 }
 
-/// Sets the metered weight each move of [`metered_asset_id`] uses.
-pub fn set_metered_asset_cost(cost: Weight) {
+/// Sets the metered weight each move of [`metered_asset_id`] uses, and the max it may use.
+pub fn set_metered_asset_cost(cost: Weight, limit: Weight) {
 	METERED_ASSET_COST.with(|c| c.set(cost));
+	METERED_ASSET_LIMIT.with(|l| l.set(limit));
+}
+
+/// Makes [`TestTrader::buy_weight`] fail once [`metered_asset_id`] has moved.
+pub fn set_fail_buy_weight_after_metered_move() {
+	FAIL_BUY_WEIGHT_AFTER_METERED_MOVE.with(|f| f.set(true));
 }
 
 /// Uses the metered weight moving `asset` costs. If short, uses all that is left and fails.
-fn use_metered_weight(asset: &Asset) -> Result<(), XcmError> {
+fn use_metered_weight(asset: &Asset, meter: &mut WeightMeter) -> Result<(), XcmError> {
 	if asset.id != metered_asset_id() {
 		return Ok(());
 	}
 	let cost = METERED_ASSET_COST.with(|c| c.get());
-	let enough = crate::metered_weight::remaining().all_gte(cost);
-	crate::metered_weight::consume(cost);
-	if let Some(price) = WEIGHT_PRICE_AFTER_METERED_MOVE.with(|p| p.get()) {
-		WEIGHT_PRICE.with(|p| p.set(price));
+	let available = METERED_ASSET_LIMIT.with(|l| l.get()).min(meter.remaining());
+	let enough = available.all_gte(cost);
+	meter.consume(if enough { cost } else { available });
+	if FAIL_BUY_WEIGHT_AFTER_METERED_MOVE.with(|f| f.get()) {
+		set_fail_buy_weight(true);
 	}
 	if enough {
 		Ok(())
@@ -196,12 +206,23 @@ impl TransactAsset for TestAssetTransactor {
 	fn deposit_asset(
 		what: AssetsInHolding,
 		who: &Location,
+		context: Option<&XcmContext>,
+	) -> Result<(), (AssetsInHolding, XcmError)> {
+		// Without metered weight.
+		let mut meter = WeightMeter::with_limit(Weight::zero());
+		Self::deposit_asset_metered(what, who, context, &mut meter)
+	}
+
+	fn deposit_asset_metered(
+		what: AssetsInHolding,
+		who: &Location,
 		_context: Option<&XcmContext>,
+		meter: &mut WeightMeter,
 	) -> Result<(), (AssetsInHolding, XcmError)> {
 		// Collect assets first to avoid borrow/move conflict
 		let assets_vec: Vec<_> = what.assets_iter().collect();
 		for asset in &assets_vec {
-			if let Err(error) = use_metered_weight(asset) {
+			if let Err(error) = use_metered_weight(asset, meter) {
 				return Err((what, error));
 			}
 			if let Fungibility::Fungible(amount) = asset.fun {
@@ -225,9 +246,28 @@ impl TransactAsset for TestAssetTransactor {
 	fn withdraw_asset(
 		what: &Asset,
 		who: &Location,
-		_context: Option<&XcmContext>,
+		context: Option<&XcmContext>,
 	) -> Result<AssetsInHolding, XcmError> {
-		use_metered_weight(what)?;
+		// Without metered weight.
+		let mut meter = WeightMeter::with_limit(Weight::zero());
+		Self::withdraw_asset_metered(what, who, context, &mut meter)
+	}
+
+	fn metered_weight_limit(what: &Asset) -> Weight {
+		if what.id == metered_asset_id() {
+			METERED_ASSET_LIMIT.with(|l| l.get())
+		} else {
+			Weight::zero()
+		}
+	}
+
+	fn withdraw_asset_metered(
+		what: &Asset,
+		who: &Location,
+		_context: Option<&XcmContext>,
+		meter: &mut WeightMeter,
+	) -> Result<AssetsInHolding, XcmError> {
+		use_metered_weight(what, meter)?;
 		ASSETS.with(|a| {
 			a.borrow_mut()
 				.get_mut(who)
@@ -256,22 +296,24 @@ impl ShouldExecute for TestBarrier {
 }
 
 thread_local! {
-	static WEIGHT_PRICE: core::cell::Cell<u128> = core::cell::Cell::new(1);
-	static WEIGHT_PRICE_AFTER_METERED_MOVE: core::cell::Cell<Option<u128>> =
-		core::cell::Cell::new(None);
+	static LINEAR_WEIGHT_PRICE: core::cell::Cell<bool> = core::cell::Cell::new(false);
 }
 
-/// Makes every move of [`metered_asset_id`] multiply the weight price by `price`, like a
-/// contract trading on the trader's pool.
-pub fn set_weight_price_after_metered_move(price: u128) {
-	WEIGHT_PRICE_AFTER_METERED_MOVE.with(|p| p.set(Some(price)));
+/// Makes [`WeightToFee`] add `ref_time` and `proof_size`, so weight costs the same in parts.
+pub fn set_linear_weight_price() {
+	LINEAR_WEIGHT_PRICE.with(|l| l.set(true));
 }
 
 /// Test weight to fee that just multiplies `Weight.ref_time` and `Weight.proof_size`.
 pub struct WeightToFee;
 impl WeightToFee {
 	pub fn weight_to_fee(weight: &Weight) -> u128 {
-		weight.ref_time() as u128 * weight.proof_size() as u128 * WEIGHT_PRICE.with(|p| p.get())
+		let (ref_time, proof_size) = (weight.ref_time() as u128, weight.proof_size() as u128);
+		if LINEAR_WEIGHT_PRICE.with(|l| l.get()) {
+			ref_time + proof_size
+		} else {
+			ref_time * proof_size
+		}
 	}
 }
 

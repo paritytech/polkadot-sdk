@@ -14,10 +14,10 @@
 // You should have received a copy of the GNU General Public License
 // along with Polkadot.  If not, see <http://www.gnu.org/licenses/>.
 
-//! Metered weight tests, see [`crate::metered_weight`].
+//! Metered weight tests, see [`TransactAsset::metered_weight_limit`](crate::traits::TransactAsset).
 //!
-//! Every message weighs `(2, 2)`, costing `4` of `Here` (`ref_time * proof_size`). Each move of
-//! [`metered_asset_id`] uses [`COST`], costing `9`.
+//! Every message weighs `(2, 2)`, costing `4` of `Here` (`ref_time + proof_size`). Each move of
+//! [`metered_asset_id`] uses [`COST`], costing `6`, and may use up to [`LIMIT`], costing `8`.
 
 use xcm::prelude::*;
 
@@ -31,6 +31,8 @@ const RECIPIENT: [u8; 32] = [1; 32];
 const INSTRUCTIONS: Weight = Weight::from_parts(2, 2);
 /// Metered weight of one withdrawal or deposit of the metered asset.
 const COST: Weight = Weight::from_parts(3, 3);
+/// Max metered weight of one withdrawal or deposit of the metered asset.
+const LIMIT: Weight = Weight::from_parts(4, 4);
 /// Metered weight reserve of every message.
 const RESERVE: Weight = Weight::from_parts(10, 10);
 
@@ -40,8 +42,9 @@ fn metered_asset(amount: u128) -> Asset {
 
 /// Gives `SENDER` `1000` of `Here` and `10` of the metered asset.
 fn setup(reserve: Weight) {
+	set_linear_weight_price();
 	set_metered_weight_reserve(reserve);
-	set_metered_asset_cost(COST);
+	set_metered_asset_cost(COST, LIMIT);
 	add_asset(SENDER, (Here, 1000u128));
 	add_asset(SENDER, metered_asset(10));
 }
@@ -114,7 +117,7 @@ fn message_weight_includes_the_reserve() {
 }
 
 #[test]
-fn pay_fees_message_buys_the_metered_weight_it_uses() {
+fn pay_fees_message_pays_for_the_metered_weight_it_uses() {
 	setup(RESERVE);
 
 	let outcome = execute(paying_transfer(500));
@@ -123,18 +126,19 @@ fn pay_fees_message_buys_the_metered_weight_it_uses() {
 	assert_eq!(outcome, Outcome::Complete { used: INSTRUCTIONS + COST + COST });
 	assert_eq!(metered_balance(RECIPIENT), 10);
 	assert_eq!(here_balance(RECIPIENT), 500);
-	// `PayFees` paid `4`, each move `9` for its `COST`. The rest is left.
-	assert_eq!(here_balance(TRAPPED_ASSETS), 500 - 4 - 9 - 9);
+	// `PayFees` paid `4`. Each move bought `LIMIT` and got the unused part back, paying `6`.
+	assert_eq!(here_balance(TRAPPED_ASSETS), 500 - 4 - 6 - 6);
 }
 
 #[test]
 fn metered_weight_is_limited_by_what_the_fees_register_can_pay() {
 	setup(RESERVE);
 
-	// `25` is left after `PayFees`: it buys `(2, 2)` for `4`, less than `COST`.
+	// `5` is left after `PayFees`: 5/8 of the `LIMIT` price, rounded down to `(2, 2)` for `4`.
+	// Less than `COST`.
 	let xcm = Xcm::<TestCall>::builder()
 		.withdraw_asset((Here, 1000u128))
-		.pay_fees((Here, 4u128 + 25))
+		.pay_fees((Here, 4u128 + 5))
 		.withdraw_asset(metered_asset(10))
 		.build();
 	let outcome = execute(xcm);
@@ -149,10 +153,10 @@ fn metered_weight_is_limited_by_what_the_fees_register_can_pay() {
 }
 
 #[test]
-fn escrow_is_forfeited_if_it_no_longer_buys_the_metered_weight_used() {
+fn metered_weight_is_paid_for_before_it_is_used() {
 	setup(RESERVE);
-	// The withdrawal makes weight 100 times more expensive while it runs.
-	set_weight_price_after_metered_move(100);
+	// The withdrawal makes weight unaffordable: later purchases fail.
+	set_fail_buy_weight_after_metered_move();
 	let xcm = Xcm::<TestCall>::builder()
 		.withdraw_asset((Here, 1000u128))
 		.pay_fees((Here, 500u128))
@@ -161,11 +165,32 @@ fn escrow_is_forfeited_if_it_no_longer_buys_the_metered_weight_used() {
 
 	let outcome = execute(xcm);
 
-	// The withdrawal went through, and its weight counts.
 	assert_eq!(outcome, Outcome::Complete { used: INSTRUCTIONS + COST });
 	assert_eq!(metered_balance(TRAPPED_ASSETS), 10);
-	// `100`, the `RESERVE` price, was held. `COST` now costs `900`, so all of it is lost.
-	assert_eq!(here_balance(TRAPPED_ASSETS), 1000 - 4 - 100);
+	// The withdrawal bought its `LIMIT` first, so its `COST` is paid and the rest refunded.
+	assert_eq!(here_balance(TRAPPED_ASSETS), 1000 - 4 - 6);
+}
+
+#[test]
+fn one_move_uses_at_most_the_limit_of_its_asset() {
+	setup(RESERVE);
+	// More than `LIMIT`, within `RESERVE`.
+	set_metered_asset_cost(Weight::from_parts(5, 5), LIMIT);
+	let xcm = Xcm::<TestCall>::builder_unsafe().withdraw_asset(metered_asset(10)).build();
+
+	let outcome = execute(xcm);
+
+	assert_eq!(
+		outcome,
+		Outcome::Incomplete {
+			used: INSTRUCTIONS + LIMIT,
+			error: InstructionError {
+				index: 0,
+				error: XcmError::FailedToTransactAsset("out of metered weight"),
+			},
+		}
+	);
+	assert_eq!(metered_balance(SENDER), 10);
 }
 
 #[test]

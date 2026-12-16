@@ -50,7 +50,6 @@ pub use traits::RecordXcm;
 mod assets;
 pub use assets::AssetsInHolding;
 mod config;
-pub mod metered_weight;
 use crate::assets::BackupAssetsInHolding;
 pub use config::Config;
 
@@ -69,6 +68,11 @@ pub struct FeesMode {
 }
 
 environmental::environmental!(recursion_count: u8);
+
+/// Transactor calls per asset deposit: the executor retries a failed one once.
+const METERED_CALLS_PER_DEPOSIT: u64 = 2;
+/// Transactor calls per asset transfer: a withdrawal and a deposit.
+const METERED_CALLS_PER_TRANSFER: u64 = 2;
 
 /// The XCM executor.
 pub struct XcmExecutor<Config: config::Config> {
@@ -99,7 +103,8 @@ pub struct XcmExecutor<Config: config::Config> {
 	/// The weight of the current message paid up front: its instructions, without
 	/// [`Self::metered_weight_left`].
 	message_weight: Weight,
-	/// Metered weight reserve left for the message, see [`metered_weight`].
+	/// Metered weight reserve left for the message, see
+	/// [`WeightBounds::metered_weight_reserve`].
 	metered_weight_left: Weight,
 	/// Who pays for the message's metered weight.
 	metered_funding: MeteredFunding,
@@ -228,14 +233,14 @@ impl<Config: config::Config> XcmExecutor<Config> {
 	}
 }
 
-/// Who pays for a message's metered weight, see [`metered_weight`].
+/// Who pays for a message's metered weight, see [`WeightBounds::metered_weight_reserve`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MeteredFunding {
 	/// The message pays nothing itself (weight credit or unpaid execution). Its executor covers
 	/// all weight, reserve included.
 	Prepaid,
-	/// Paid with `PayFees`, which buys only instruction weight. Metered weight is bought from the
-	/// fees register as used; there is none before `PayFees`.
+	/// Paid with `PayFees`, which buys only instruction weight. Each instruction buys its metered
+	/// weight from the fees register first; there is none before `PayFees`.
 	FeesRegister,
 	/// Paid with `BuyExecution` only: no fees register, so no metered weight.
 	Unavailable,
@@ -819,9 +824,10 @@ impl<Config: config::Config> XcmExecutor<Config> {
 		dest: &Location,
 		remote_xcm: &mut Vec<Instruction<()>>,
 		context: Option<&XcmContext>,
+		meter: &mut WeightMeter,
 	) -> Result<Assets, XcmError> {
 		let reanchored_assets = Self::reanchored_assets(&assets, dest);
-		Self::deposit_assets_with_retry(assets, dest, context)?;
+		Self::deposit_assets_with_retry(assets, dest, context, meter)?;
 		remote_xcm.push(ReserveAssetDeposited(reanchored_assets.clone()));
 
 		Ok(reanchored_assets)
@@ -1025,125 +1031,126 @@ impl<Config: config::Config> XcmExecutor<Config> {
 		result
 	}
 
-	/// Like [`Self::process_instruction`], with a metered weight budget if the instruction moves
-	/// assets and the message has a reserve. Settled outside the instruction's transaction, so
-	/// used weight stays paid on rollback. See [`metered_weight`].
+	/// Like [`Self::process_instruction`], with the metered weight `instr` may use (see
+	/// [`TransactAsset::metered_weight_limit`]). It is bought before and the unused part refunded
+	/// after, outside the instruction's transaction, so used weight stays paid on rollback.
 	fn process_instruction_metered(
 		&mut self,
 		instr: Instruction<Config::RuntimeCall>,
 	) -> Result<(), XcmError> {
-		let moves_assets = matches!(
-			instr,
-			WithdrawAsset(..) |
-				TransferAsset { .. } |
-				TransferReserveAsset { .. } |
-				DepositAsset { .. } |
-				DepositReserveAsset { .. } |
-				InitiateTransfer { .. }
-		);
-		if !moves_assets || self.metered_weight_left == Weight::zero() {
-			return self.process_instruction(instr);
+		let wanted = self.metered_weight_wanted(&instr).min(self.metered_weight_left);
+		if wanted == Weight::zero() {
+			return self.process_instruction(instr, &mut WeightMeter::with_limit(Weight::zero()));
 		}
-		let (budget, escrow) = self.fund_metered_weight();
+		let (budget, bought) = match self.metered_funding {
+			MeteredFunding::Prepaid => (wanted, false),
+			MeteredFunding::FeesRegister if self.already_paid_fees => {
+				(self.buy_metered_weight(wanted), true)
+			},
+			MeteredFunding::FeesRegister | MeteredFunding::Unavailable => (Weight::zero(), false),
+		};
 		let mut meter = WeightMeter::with_limit(budget);
-		let result = metered_weight::using(&mut meter, || self.process_instruction(instr));
-		self.settle_metered_weight(meter.consumed(), escrow);
+		let result = self.process_instruction(instr, &mut meter);
+		let used = meter.consumed();
+		self.metered_weight_left.saturating_reduce(used);
+		if bought {
+			let unused = budget.saturating_sub(used);
+			if let Some(refund) = self.trader.refund_weight(unused, &self.context) {
+				self.fees.subsume_assets(refund);
+			}
+		}
 		result
 	}
 
-	/// The next instruction's metered weight, and the fees held for it (see
-	/// [`Self::settle_metered_weight`]).
-	fn fund_metered_weight(&mut self) -> (Weight, AssetsInHolding) {
-		let wanted = self.metered_weight_left;
-		let none = || (Weight::zero(), AssetsInHolding::new());
-		match self.metered_funding {
-			MeteredFunding::Prepaid => (wanted, AssetsInHolding::new()),
-			MeteredFunding::FeesRegister if self.already_paid_fees => {
-				self.escrow_fees_for_metered_weight(wanted).unwrap_or_else(none)
-			},
-			MeteredFunding::FeesRegister | MeteredFunding::Unavailable => none(),
-		}
-	}
-
-	/// Takes the price of `wanted` weight from the fees register, or all of it if short. Returns
-	/// the weight bought and the fees, held apart as the instruction may pay delivery fees too.
-	fn escrow_fees_for_metered_weight(
-		&mut self,
-		wanted: Weight,
-	) -> Option<(Weight, AssetsInHolding)> {
-		let Asset { id, fun: Fungible(held) } = self.fees.fungible_assets_iter().next()? else {
-			return None;
+	/// Max metered weight the asset transactor may use for `instr`, given the holding register.
+	fn metered_weight_wanted(&self, instr: &Instruction<Config::RuntimeCall>) -> Weight {
+		let limit_of = |assets: &Assets, calls: u64| {
+			assets.inner().iter().fold(Weight::zero(), |total, asset| {
+				let limit = Config::AssetTransactor::metered_weight_limit(asset);
+				total.saturating_add(limit.saturating_mul(calls))
+			})
 		};
-		let mut quote =
-			|weight: Weight| match self.trader.quote_weight(weight, id.clone(), &self.context) {
-				Ok(Asset { fun: Fungible(price), .. }) => Some(price),
-				_ => None,
-			};
-		let mut budget = wanted;
-		let mut price = quote(budget)?;
-		if price > held {
-			// The register cannot pay for all of it: scale the budget down.
-			let affordable = Perquintill::from_rational(held, price);
-			budget = Weight::from_parts(
-				affordable.mul_floor(wanted.ref_time()),
-				affordable.mul_floor(wanted.proof_size()),
-			);
-			price = quote(budget).filter(|price| *price <= held)?;
+		let deposit_limit_of =
+			|filter: &AssetFilter| limit_of(&self.holding.min(filter), METERED_CALLS_PER_DEPOSIT);
+		match instr {
+			WithdrawAsset(assets) => limit_of(assets, 1),
+			TransferAsset { assets, .. } | TransferReserveAsset { assets, .. } => {
+				limit_of(assets, METERED_CALLS_PER_TRANSFER)
+			},
+			DepositAsset { assets, .. } | DepositReserveAsset { assets, .. } => {
+				deposit_limit_of(assets)
+			},
+			InitiateTransfer { remote_fees, assets, .. } => remote_fees
+				.iter()
+				.chain(assets.iter())
+				.filter_map(|filter| match filter {
+					AssetTransferFilter::ReserveDeposit(assets) => Some(deposit_limit_of(assets)),
+					_ => None,
+				})
+				.fold(Weight::zero(), |total, limit| total.saturating_add(limit)),
+			_ => Weight::zero(),
 		}
-		if price == 0 {
-			return Some((budget, AssetsInHolding::new()));
-		}
-		let escrow = self.fees.try_take(Asset::from((id, price)).into()).ok()?;
-		Some((budget, escrow))
 	}
 
-	/// Buys the metered weight `used` with the `escrow` fees, if any. Returns the rest to the fees
-	/// register.
-	///
-	/// If the escrow no longer covers `used`, the called code raised the weight price, e.g. by
-	/// trading on the trader's pool. The message then loses the whole escrow, or the weight would
-	/// be free.
-	fn settle_metered_weight(&mut self, used: Weight, escrow: AssetsInHolding) {
-		self.metered_weight_left.saturating_reduce(used);
-		if escrow.is_empty() {
-			return;
+	/// Buys up to `wanted` metered weight from the fees register. Returns the weight bought.
+	fn buy_metered_weight(&mut self, wanted: Weight) -> Weight {
+		if self.try_buy_metered_weight(wanted) {
+			return wanted;
 		}
-		if used == Weight::zero() {
-			self.fees.subsume_assets(escrow);
-			return;
+		// The register cannot pay for all of it: scale it down.
+		let Some(affordable) = self.affordable_metered_weight(wanted) else {
+			return Weight::zero();
+		};
+		if self.try_buy_metered_weight(affordable) {
+			affordable
+		} else {
+			Weight::zero()
 		}
-		// A failed purchase rolls back and returns the payment.
-		let mut forfeited = None;
-		let result = Config::TransactionalProcessor::process(|| {
-			match self.trader.buy_weight(used, escrow, &self.context) {
+	}
+
+	/// Buys `weight` from the fees register, returning change to it. A failed purchase rolls
+	/// back.
+	fn try_buy_metered_weight(&mut self, weight: Weight) -> bool {
+		let payment = self.fees.saturating_take(Wild(All));
+		Config::TransactionalProcessor::process(|| {
+			match self.trader.buy_weight(weight, payment, &self.context) {
 				Ok(unspent) => {
 					self.fees.subsume_assets(unspent);
 					Ok(())
 				},
 				Err((payment, error)) => {
-					forfeited = Some(payment);
+					self.fees.subsume_assets(payment);
 					Err(error)
 				},
 			}
-		});
-		if let Err(error) = result {
-			tracing::debug!(
-				target: "xcm::metered_weight",
-				?error,
-				?used,
-				?forfeited,
-				"Escrow does not buy the metered weight that an instruction used, forfeiting it",
-			);
-			// Dropping burns the fees. Do it after the rollback, which would undo the burn and leave
-			// total issuance unbacked.
-			drop(forfeited);
-		}
+		})
+		.is_ok()
+	}
+
+	/// The part of `wanted` the first fees asset can pay for, by the trader's quote.
+	fn affordable_metered_weight(&mut self, wanted: Weight) -> Option<Weight> {
+		let Asset { id, fun: Fungible(held) } = self.fees.fungible_assets_iter().next()? else {
+			return None;
+		};
+		let Asset { fun: Fungible(price), .. } =
+			self.trader.quote_weight(wanted, id, &self.context).ok()?
+		else {
+			return None;
+		};
+		let affordable = Perquintill::from_rational(held, price.max(held).max(1));
+		Some(Weight::from_parts(
+			affordable.mul_floor(wanted.ref_time()),
+			affordable.mul_floor(wanted.proof_size()),
+		))
 	}
 
 	/// Process a single XCM instruction, mutating the state of the XCM virtual machine.
+	///
+	/// `meter` holds the metered weight the asset transactor may use for `instr`.
 	fn process_instruction(
 		&mut self,
 		instr: Instruction<Config::RuntimeCall>,
+		meter: &mut WeightMeter,
 	) -> Result<(), XcmError> {
 		tracing::trace!(
 			target: "xcm::process_instruction",
@@ -1156,23 +1163,19 @@ impl<Config: config::Config> XcmExecutor<Config> {
 				self.ensure_can_subsume_assets(assets.len())?;
 				Config::TransactionalProcessor::process(|| {
 					let origin = self.origin_ref().ok_or(XcmError::BadOrigin)?;
-					let mut total_surplus = Weight::zero();
 					let mut withdrawn = AssetsInHolding::new();
 					// Take `assets` from the origin account (on-chain)...
 					for asset in assets.inner() {
-						let (credit, surplus) = Config::AssetTransactor::withdraw_asset_with_surplus(
+						let credit = Config::AssetTransactor::withdraw_asset_metered(
 							asset,
 							origin,
 							Some(&self.context),
+							meter,
 						)?;
 						withdrawn.subsume_assets(credit);
-						// If we have some surplus, aggregate it.
-						total_surplus.saturating_accrue(surplus);
 					}
 					// ...and place into holding.
 					self.holding.subsume_assets(withdrawn);
-					// Credit the total surplus.
-					self.total_surplus.saturating_accrue(total_surplus);
 					Ok(())
 				})
 			},
@@ -1202,36 +1205,30 @@ impl<Config: config::Config> XcmExecutor<Config> {
 				Config::TransactionalProcessor::process(|| {
 					// Take `assets` from the origin account (on-chain) and place into dest account.
 					let origin = self.origin_ref().ok_or(XcmError::BadOrigin)?;
-					let mut total_surplus = Weight::zero();
 					for asset in assets.inner() {
-						let (_, surplus) = Config::AssetTransactor::transfer_asset_with_surplus(
+						Config::AssetTransactor::transfer_asset_metered(
 							&asset,
 							origin,
 							&beneficiary,
 							&self.context,
+							meter,
 						)?;
-						// If we have some surplus, aggregate it.
-						total_surplus.saturating_accrue(surplus);
 					}
-					// Credit the total surplus.
-					self.total_surplus.saturating_accrue(total_surplus);
 					Ok(())
 				})
 			},
 			TransferReserveAsset { mut assets, dest, xcm } => {
 				self.transactional_process(|self_ref| {
 					let origin = self_ref.origin_ref().ok_or(XcmError::BadOrigin)?;
-					let mut total_surplus = Weight::zero();
 					// Take `assets` from the origin account (on-chain) and place into dest account.
 					for asset in assets.inner() {
-						let (_, surplus) = Config::AssetTransactor::transfer_asset_with_surplus(
+						Config::AssetTransactor::transfer_asset_metered(
 							asset,
 							origin,
 							&dest,
 							&self_ref.context,
+							meter,
 						)?;
-						// If we have some surplus, aggregate it.
-						total_surplus.saturating_accrue(surplus);
 					}
 					let reanchor_context = Config::UniversalLocation::get();
 					assets
@@ -1249,8 +1246,6 @@ impl<Config: config::Config> XcmExecutor<Config> {
 					let mut message = vec![ReserveAssetDeposited(assets), ClearOrigin];
 					message.extend(xcm.0.into_iter());
 					self_ref.send(dest, Xcm(message), FeeReason::TransferReserveAsset)?;
-					// Credit the total surplus.
-					self_ref.total_surplus.saturating_accrue(total_surplus);
 					Ok(())
 				})
 			},
@@ -1403,13 +1398,12 @@ impl<Config: config::Config> XcmExecutor<Config> {
 			DepositAsset { assets, beneficiary } => {
 				self.transactional_process(|self_ref| {
 					let deposited = self_ref.holding.saturating_take(assets);
-					let surplus = Self::deposit_assets_with_retry(
+					Self::deposit_assets_with_retry(
 						deposited,
 						&beneficiary,
 						Some(&self_ref.context),
-					)?;
-					self_ref.total_surplus.saturating_accrue(surplus);
-					Ok(())
+						meter,
+					)
 				})
 			},
 			DepositReserveAsset { assets, dest, xcm } => {
@@ -1430,6 +1424,7 @@ impl<Config: config::Config> XcmExecutor<Config> {
 						&dest,
 						&mut message,
 						Some(&self_ref.context),
+						meter,
 					)?;
 					// clear origin for subsequent custom instructions
 					message.push(ClearOrigin);
@@ -1542,6 +1537,7 @@ impl<Config: config::Config> XcmExecutor<Config> {
 									&destination,
 									&mut message,
 									Some(&self_ref.context),
+									meter,
 								)?
 							},
 							AssetTransferFilter::ReserveWithdraw(fees_filter) => {
@@ -1589,6 +1585,7 @@ impl<Config: config::Config> XcmExecutor<Config> {
 									&destination,
 									&mut message,
 									Some(&self_ref.context),
+									meter,
 								)?,
 							AssetTransferFilter::ReserveWithdraw(assets) =>
 								Self::do_reserve_withdraw_assets(
@@ -2092,15 +2089,19 @@ impl<Config: config::Config> XcmExecutor<Config> {
 		to_deposit: AssetsInHolding,
 		beneficiary: &Location,
 		context: Option<&XcmContext>,
-	) -> Result<Weight, XcmError> {
-		let mut total_surplus = Weight::zero();
+		meter: &mut WeightMeter,
+	) -> Result<(), XcmError> {
 		let mut failed_deposits = AssetsInHolding::new();
 
 		// First pass: try to deposit each asset; failures go to retry.
 		for single in to_deposit.into_per_asset_holdings() {
-			match Config::AssetTransactor::deposit_asset_with_surplus(single, beneficiary, context)
-			{
-				Ok(surplus) => total_surplus.saturating_accrue(surplus),
+			match Config::AssetTransactor::deposit_asset_metered(
+				single,
+				beneficiary,
+				context,
+				meter,
+			) {
+				Ok(()) => {},
 				Err((unspent, _)) => {
 					// First-pass failure: keep for retry. A subsequent deposit in the same
 					// pass may create the destination account (by satisfying ED), allowing
@@ -2112,9 +2113,8 @@ impl<Config: config::Config> XcmExecutor<Config> {
 
 		// Retry previously failed deposits, this time short-circuiting on any error.
 		for single in failed_deposits.into_per_asset_holdings() {
-			let surplus =
-				Config::AssetTransactor::deposit_asset_with_surplus(single, beneficiary, context)
-					.map_err(|(unspent, error)| {
+			Config::AssetTransactor::deposit_asset_metered(single, beneficiary, context, meter)
+				.map_err(|(unspent, error)| {
 					tracing::debug!(
 						target: "xcm::deposit_assets_with_retry",
 						?error,
@@ -2123,10 +2123,9 @@ impl<Config: config::Config> XcmExecutor<Config> {
 					);
 					error
 				})?;
-			total_surplus.saturating_accrue(surplus);
 		}
 
-		Ok(total_surplus)
+		Ok(())
 	}
 
 	/// Take from transferred `assets` the delivery fee required to send an onward transfer message

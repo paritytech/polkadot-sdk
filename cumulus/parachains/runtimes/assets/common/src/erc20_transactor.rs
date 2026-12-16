@@ -28,6 +28,7 @@ use frame_support::{
 		},
 		OriginTrait,
 	},
+	weights::WeightMeter,
 };
 use frame_system::pallet_prelude::OriginFor;
 use pallet_revive::{
@@ -41,7 +42,6 @@ use sp_core::{Get, H160, H256, U256};
 use sp_runtime::Weight;
 use xcm::latest::prelude::*;
 use xcm_executor::{
-	metered_weight,
 	traits::{ConvertLocation, Error as MatchError, MatchesFungibles, TransactAsset},
 	AssetsInHolding,
 };
@@ -52,9 +52,10 @@ type BalanceOf<T> = <<T as pallet_revive::Config>::Currency as Inspect<
 
 /// An Asset Transactor that deals with ERC20 tokens.
 ///
-/// Each move calls the token's `transfer` with metered weight (see [`metered_weight`]), capped
-/// at `WeightLimit`. The message pays for what it uses. Without metered weight the call fails,
-/// so the weigher must reserve some, see `xcm_builder::WithMeteredWeightReserve`.
+/// Each move calls the token's `transfer` with metered weight from the executor's meter (see
+/// [`TransactAsset::metered_weight_limit`]), capped at `WeightLimit`. The message pays for what
+/// it uses. Without metered weight the call fails, so the weigher must reserve some, see
+/// `xcm_builder::WithMeteredWeightReserve`.
 pub struct ERC20Transactor<
 	T,
 	Matcher,
@@ -152,10 +153,29 @@ where
 		// We don't support teleports.
 	}
 
+	fn metered_weight_limit(what: &Asset) -> Weight {
+		if Matcher::matches_fungibles(what).is_ok() {
+			WeightLimit::get()
+		} else {
+			Weight::zero()
+		}
+	}
+
 	fn withdraw_asset(
 		what: &Asset,
 		who: &Location,
+		context: Option<&XcmContext>,
+	) -> Result<AssetsInHolding, XcmError> {
+		// Without metered weight, the contract call fails.
+		let mut meter = WeightMeter::with_limit(Weight::zero());
+		Self::withdraw_asset_metered(what, who, context, &mut meter)
+	}
+
+	fn withdraw_asset_metered(
+		what: &Asset,
+		who: &Location,
 		_context: Option<&XcmContext>,
+		meter: &mut WeightMeter,
 	) -> Result<AssetsInHolding, XcmError> {
 		tracing::trace!(
 			target: "xcm::transactor::erc20::withdraw",
@@ -167,7 +187,7 @@ where
 		// We need to map the 32 byte checking account to a 20 byte account.
 		let checking_account_eth = T::AddressMapper::to_address(&TransfersCheckingAccount::get());
 		let checking_address = Address::from(Into::<[u8; 20]>::into(checking_account_eth));
-		let weight_limit = WeightLimit::get().min(metered_weight::remaining());
+		let weight_limit = WeightLimit::get().min(meter.remaining());
 		// To withdraw, we actually transfer to the checking account.
 		// We do this using the solidity ERC20 interface.
 		let data =
@@ -185,7 +205,7 @@ where
 				&ExecConfig::new_substrate_tx(),
 			);
 		// The message pays for the weight the call used.
-		metered_weight::consume(weight_consumed);
+		meter.consume(weight_consumed.min(weight_limit));
 		tracing::trace!(target: "xcm::transactor::erc20::withdraw", ?weight_limit, ?weight_consumed, ?storage_deposit);
 		if let Ok(return_value) = result {
 			tracing::trace!(target: "xcm::transactor::erc20::withdraw", ?return_value, "Return value by withdraw_asset");
@@ -226,7 +246,21 @@ where
 	fn deposit_asset(
 		what: AssetsInHolding,
 		who: &Location,
+		context: Option<&XcmContext>,
+	) -> Result<(), (AssetsInHolding, XcmError)> {
+		// Without metered weight, the contract call fails.
+		let mut meter = WeightMeter::with_limit(Weight::zero());
+		Self::deposit_asset_metered(what, who, context, &mut meter)
+	}
+
+	/// Deposits assets from holding to a beneficiary account via ERC20 transfer.
+	///
+	/// See [`Self::deposit_asset`] for the assets this handles.
+	fn deposit_asset_metered(
+		what: AssetsInHolding,
+		who: &Location,
 		_context: Option<&XcmContext>,
+		meter: &mut WeightMeter,
 	) -> Result<(), (AssetsInHolding, XcmError)> {
 		tracing::trace!(
 			target: "xcm::transactor::erc20::deposit",
@@ -252,7 +286,7 @@ where
 		// To deposit, we actually transfer from the checking account to the beneficiary.
 		// We do this using the solidity ERC20 interface.
 		let data = IERC20::transferCall { to: address, value: EU256::from(amount) }.abi_encode();
-		let weight_limit = WeightLimit::get().min(metered_weight::remaining());
+		let weight_limit = WeightLimit::get().min(meter.remaining());
 		let ContractResult { result, weight_consumed, storage_deposit, .. } =
 			pallet_revive::Pallet::<T>::bare_call(
 				OriginFor::<T>::signed(TransfersCheckingAccount::get()),
@@ -266,7 +300,7 @@ where
 				&ExecConfig::new_substrate_tx(),
 			);
 		// The message pays for the weight the call used.
-		metered_weight::consume(weight_consumed);
+		meter.consume(weight_consumed.min(weight_limit));
 		tracing::trace!(target: "xcm::transactor::erc20::deposit", ?weight_limit, ?weight_consumed, ?storage_deposit);
 		if let Ok(return_value) = result {
 			tracing::trace!(target: "xcm::transactor::erc20::deposit", ?return_value, "Return value");

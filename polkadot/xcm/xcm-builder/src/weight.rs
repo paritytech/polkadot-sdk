@@ -22,7 +22,7 @@ use frame_support::{
 	traits::{
 		fungible::{Balanced, Credit, Imbalance, Inspect},
 		tokens::imbalance::{ImbalanceAccounting, UnsafeManualAccounting},
-		Contains, Get, Imbalance as ImbalanceT, OnUnbalanced as OnUnbalancedT,
+		Get, Imbalance as ImbalanceT, OnUnbalanced as OnUnbalancedT,
 	},
 	weights::{
 		constants::{WEIGHT_PROOF_SIZE_PER_MB, WEIGHT_REF_TIME_PER_SECOND},
@@ -35,7 +35,7 @@ use xcm::{
 	RECURSION_LIMIT,
 };
 use xcm_executor::{
-	traits::{WeightBounds, WeightTrader},
+	traits::{TransactAsset, WeightBounds, WeightTrader},
 	AssetsInHolding,
 };
 
@@ -240,21 +240,20 @@ impl TakeRevenue for () {
 }
 
 /// A [`WeightBounds`] that weighs like `Inner` and adds a metered weight `Reserve` to messages
-/// that name an asset matched by `Metered`: one whose transactor does metered work, such as
-/// contract calls (see [`xcm_executor::metered_weight`]).
+/// that name an asset with a [`TransactAsset::metered_weight_limit`] in `Transactor`, the
+/// executor's `AssetTransactor`.
 ///
 /// `Reserve` caps the metered weight of a message. Such an asset can only enter holding
 /// through an instruction that names it, as wildcards only match what is already there.
-/// Without this weigher, moving a metered asset fails.
-pub struct WithMeteredWeightReserve<Inner, Metered, Reserve>(
-	PhantomData<(Inner, Metered, Reserve)>,
+pub struct WithMeteredWeightReserve<Inner, Transactor, Reserve>(
+	PhantomData<(Inner, Transactor, Reserve)>,
 );
 
-impl<C, Inner, Metered, Reserve> WeightBounds<C>
-	for WithMeteredWeightReserve<Inner, Metered, Reserve>
+impl<C, Inner, Transactor, Reserve> WeightBounds<C>
+	for WithMeteredWeightReserve<Inner, Transactor, Reserve>
 where
 	Inner: WeightBounds<C>,
-	Metered: Contains<Location>,
+	Transactor: TransactAsset,
 	Reserve: Get<Weight>,
 {
 	fn weight(message: &mut Xcm<C>, weight_limit: Weight) -> Result<Weight, InstructionError> {
@@ -266,7 +265,7 @@ where
 	}
 
 	fn metered_weight_reserve(message: &Xcm<C>) -> Weight {
-		if names_asset_of::<Metered, C>(&message.0, 0) {
+		if names_metered_asset::<Transactor, C>(&message.0, 0) {
 			Reserve::get()
 		} else {
 			Weight::zero()
@@ -274,13 +273,21 @@ where
 	}
 }
 
-/// Whether `instructions`, or a nested program, name an asset matched by `Ids`.
-fn names_asset_of<Ids: Contains<Location>, C>(instructions: &[Instruction<C>], depth: u8) -> bool {
+/// Whether `instructions`, or a nested program, name an asset `Transactor` meters.
+fn names_metered_asset<Transactor: TransactAsset, C>(
+	instructions: &[Instruction<C>],
+	depth: u8,
+) -> bool {
 	// Too deep to execute. Counting it in is the safe answer.
 	if depth > RECURSION_LIMIT {
 		return true;
 	}
-	let any_of = |assets: &Assets| assets.inner().iter().any(|asset| Ids::contains(&asset.id.0));
+	let any_of = |assets: &Assets| {
+		assets
+			.inner()
+			.iter()
+			.any(|asset| Transactor::metered_weight_limit(asset) != Weight::zero())
+	};
 	instructions.iter().any(|instruction| match instruction {
 		WithdrawAsset(assets) |
 		ReserveAssetDeposited(assets) |
@@ -290,7 +297,7 @@ fn names_asset_of<Ids: Contains<Location>, C>(instructions: &[Instruction<C>], d
 		TransferReserveAsset { assets, .. } |
 		ExchangeAsset { want: assets, .. } => any_of(assets),
 		SetAppendix(xcm) | SetErrorHandler(xcm) | ExecuteWithOrigin { xcm, .. } => {
-			names_asset_of::<Ids, C>(&xcm.0, depth + 1)
+			names_metered_asset::<Transactor, C>(&xcm.0, depth + 1)
 		},
 		_ => false,
 	})
