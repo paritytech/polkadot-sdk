@@ -631,7 +631,7 @@ where
 
 	/// Removes transactions with given hashes from the memory pool.
 	///
-	/// Returns the hashes of the transactions that were actually removed.
+	/// Returns the hashes of the transactions that were removed.
 	pub(super) async fn remove_transactions(
 		&self,
 		tx_hashes: &[ExtrinsicHash<ChainApi>],

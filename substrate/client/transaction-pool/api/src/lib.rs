@@ -310,7 +310,7 @@ pub trait TransactionPool: Send + Sync {
 	/// The optional `at` parameter provides additional context regarding the block where the error
 	/// occurred.
 	///
-	/// Function returns the hashes of the transactions actually removed from the pool.
+	/// Function returns the hashes of the transactions removed from the pool.
 	async fn report_invalid(
 		&self,
 		at: Option<<Self::Block as BlockT>::Hash>,
