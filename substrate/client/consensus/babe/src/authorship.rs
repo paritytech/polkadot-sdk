@@ -53,7 +53,7 @@ pub(super) fn calculate_primary_threshold(
 
 	let c = c.0 as f64 / c.1 as f64;
 
-	// `plan_config_change` rejects `c >= 1`, but a genesis config or another runtime may not.
+	// `pallet_babe` rejects `c >= 1`, but `set_storage` or another runtime may not.
 	// Then `p == 1`, so saturate rather than panic below. The `f64` division can also round a
 	// valid `c` just below 1 up to 1.
 	if c >= 1.0 {

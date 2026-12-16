@@ -276,6 +276,17 @@ impl Default for BabeEpochConfiguration {
 	}
 }
 
+impl BabeEpochConfiguration {
+	/// Whether BABE can produce blocks with this configuration.
+	///
+	/// `c` must be in `[0, 1)`: block authors panic computing the primary slot threshold for
+	/// `c >= 1`. It must be non-zero when only primary slots are allowed, or no slot can be
+	/// claimed.
+	pub fn is_valid(&self) -> bool {
+		self.c.0 < self.c.1 && (self.c.0 != 0 || self.allowed_slots != AllowedSlots::PrimarySlots)
+	}
+}
+
 /// Verifies the equivocation proof by making sure that: both headers have
 /// different hashes, are targeting the same slot, and have valid signatures by
 /// the same authority.

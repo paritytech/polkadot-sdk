@@ -353,6 +353,21 @@ fn plan_config_change_rejects_invalid_primary_probability() {
 }
 
 #[test]
+#[should_panic(expected = "invalid BABE epoch configuration")]
+fn genesis_rejects_invalid_epoch_config() {
+	use sp_runtime::BuildStorage;
+
+	let _ = GenesisConfig::<Test> {
+		epoch_config: BabeEpochConfiguration {
+			c: (1, 1),
+			allowed_slots: AllowedSlots::PrimarySlots,
+		},
+		..Default::default()
+	}
+	.build_storage();
+}
+
+#[test]
 fn only_root_can_enact_config_change() {
 	use sp_runtime::DispatchError;
 

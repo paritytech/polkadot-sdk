@@ -35,9 +35,8 @@ use frame_support::{
 use frame_system::pallet_prelude::{BlockNumberFor, HeaderFor};
 use sp_consensus_babe::{
 	digests::{NextConfigDescriptor, NextEpochDescriptor, PreDigest},
-	AllowedSlots, BabeAuthorityWeight, BabeEpochConfiguration, ConsensusLog, Epoch,
-	EquivocationProof, Randomness as BabeRandomness, Slot, BABE_ENGINE_ID, RANDOMNESS_LENGTH,
-	RANDOMNESS_VRF_CONTEXT,
+	BabeAuthorityWeight, BabeEpochConfiguration, ConsensusLog, Epoch, EquivocationProof,
+	Randomness as BabeRandomness, Slot, BABE_ENGINE_ID, RANDOMNESS_LENGTH, RANDOMNESS_VRF_CONTEXT,
 };
 use sp_core::crypto::Wraps;
 use sp_runtime::{
@@ -325,6 +324,11 @@ pub mod pallet {
 		fn build(&self) {
 			SegmentIndex::<T>::put(0);
 			Pallet::<T>::initialize_genesis_authorities(&self.authorities);
+			assert!(
+				self.epoch_config.is_valid(),
+				"invalid BABE epoch configuration: {:?}",
+				self.epoch_config
+			);
 			EpochConfig::<T>::put(&self.epoch_config);
 		}
 	}
@@ -457,8 +461,8 @@ pub mod pallet {
 		/// Multiple calls to this method will replace any existing planned config change that had
 		/// not been enacted yet.
 		///
-		/// Fails with [`Error::InvalidConfiguration`] unless the primary slot probability `c` is
-		/// in `[0, 1)`, and non-zero when only primary slots are allowed.
+		/// Fails with [`Error::InvalidConfiguration`] unless the config passes
+		/// [`BabeEpochConfiguration::is_valid`].
 		#[pallet::call_index(2)]
 		#[pallet::weight(<T as Config>::WeightInfo::plan_config_change())]
 		pub fn plan_config_change(
@@ -466,15 +470,10 @@ pub mod pallet {
 			config: NextConfigDescriptor,
 		) -> DispatchResult {
 			ensure_root(origin)?;
-			match config {
-				NextConfigDescriptor::V1 { c, allowed_slots } => {
-					// `c >= 1` stops authoring on nodes that panic computing the primary threshold.
-					ensure!(
-						c.0 < c.1 && (c.0 != 0 || allowed_slots != AllowedSlots::PrimarySlots),
-						Error::<T>::InvalidConfiguration
-					);
-				},
-			}
+			ensure!(
+				BabeEpochConfiguration::from(config.clone()).is_valid(),
+				Error::<T>::InvalidConfiguration
+			);
 			PendingEpochConfigChange::<T>::put(config);
 			Ok(())
 		}
@@ -1141,6 +1140,11 @@ pub mod migrations {
 	pub fn add_epoch_configuration<T: BabePalletPrefix>(
 		epoch_config: BabeEpochConfiguration,
 	) -> Weight {
+		frame_support::defensive_assert!(
+			epoch_config.is_valid(),
+			"invalid BABE epoch configuration"
+		);
+
 		let mut writes = 0;
 		let mut reads = 0;
 
