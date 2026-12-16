@@ -19,12 +19,12 @@ codec = { workspace = true, features = ["derive"] }
 frame-benchmarking = { workspace = true, optional = true }
 frame-support = { workspace = true }
 frame-system = { workspace = true }
+indiv-support = { workspace = true }
 log = { workspace = true }
 scale-info = { workspace = true, features = ["derive"] }
-sp-runtime = { workspace = true }
-indiv-support = { workspace = true }
 sp-core = { workspace = true }
 sp-crypto-hashing = { workspace = true }
+sp-runtime = { workspace = true }
 verifiable = { workspace = true }
 
 [dev-dependencies]
