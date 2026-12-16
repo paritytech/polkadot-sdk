@@ -200,7 +200,38 @@ pub type Statements = Vec<Statement>;
 
 type StatementBatch = BoundedVec<Statement, ConstU32<{ MAX_STATEMENTS_PER_NOTIFICATION as u32 }>>;
 
-type AnnouncedHashes = BoundedVec<ShortHash, ConstU32<{ MAX_ANNOUNCED_HASHES as u32 }>>;
+/// The short hashes of an announce, grouped by the topic the sender found them under. The groups
+/// hold at most [`MAX_ANNOUNCED_HASHES`] hashes together, and each holds at least one.
+#[derive(Debug, Clone, PartialEq, Eq, Encode)]
+struct AnnouncedGroups(Vec<(Topic, Vec<ShortHash>)>);
+
+impl Decode for AnnouncedGroups {
+	fn decode<I: codec::Input>(input: &mut I) -> Result<Self, codec::Error> {
+		let count = Compact::<u32>::decode(input)?.0 as usize;
+		if count > MAX_ANNOUNCED_HASHES {
+			return Err("more groups than an announce holds hashes".into());
+		}
+		let mut groups = Vec::with_capacity(count);
+		let mut allowed = MAX_ANNOUNCED_HASHES;
+		for _ in 0..count {
+			let topic = Topic::decode(input)?;
+			let hashes = Compact::<u32>::decode(input)?.0 as usize;
+			if hashes == 0 {
+				return Err("an announced group without hashes".into());
+			}
+			if hashes > allowed {
+				return Err("more hashes than an announce holds".into());
+			}
+			allowed -= hashes;
+			let mut run = Vec::with_capacity(hashes);
+			for _ in 0..hashes {
+				run.push(ShortHash::decode(input)?);
+			}
+			groups.push((topic, run));
+		}
+		Ok(Self(groups))
+	}
+}
 
 /// One bit per announced hash, the lowest bit of a byte first.
 type WantedBitmap = BoundedVec<u8, ConstU32<{ MAX_ANNOUNCED_HASHES.div_ceil(8) as u32 }>>;
@@ -257,11 +288,12 @@ enum StatementMessage {
 	#[codec(index = 2)]
 	AnnounceRequest { id: u64 },
 	/// Short hashes of statements the sender holds for this peer, sent ahead of their bodies in
-	/// answer to the request `request_id`. An announce without hashes is the last one.
+	/// answer to the request `request_id`. The topic of a group lets the peer ask only for what it
+	/// keeps. An announce without groups is the last one.
 	#[codec(index = 3)]
-	Announce { id: u64, request_id: u64, hashes: AnnouncedHashes },
+	Announce { id: u64, request_id: u64, groups: AnnouncedGroups },
 	/// The answer to the announce `announce_id`: a set bit asks for the body of the hash at that
-	/// position.
+	/// position, counted across the groups in order.
 	#[codec(index = 4)]
 	Want { announce_id: u64, wanted: WantedBitmap },
 }
@@ -1354,8 +1386,9 @@ struct AnnounceSync {
 	request_id: u64,
 	/// Where the walk of the index by topic resumes, `None` once it has ended.
 	next_row: Option<HashWalkCursor>,
-	/// Hashes that the walk collected for the next announce.
-	collected: Vec<Hash>,
+	/// Hashes that the walk collected for the next announce, each with the topic it was found
+	/// under.
+	collected: Vec<(Topic, Hash)>,
 	/// Number of announces made so far.
 	announces: u64,
 	/// The announce the peer has yet to answer.
@@ -1379,8 +1412,8 @@ impl AnnounceSync {
 
 struct AwaitedAnnounce {
 	id: u64,
-	/// The announced statements, in the order of their bits in the answer.
-	hashes: Vec<Hash>,
+	/// The announced statements with their topics, in the order of their bits in the answer.
+	hashes: Vec<(Topic, Hash)>,
 	/// When the announce went out, `None` until its send is confirmed.
 	sent_at: Option<Instant>,
 }
@@ -2481,15 +2514,14 @@ where
 										);
 									}
 								},
-								StatementMessage::Announce { id, request_id, hashes } => {
+								StatementMessage::Announce { id, request_id, groups } => {
 									if dht_enabled() {
-										self.on_announce(peer, id, request_id, hashes.into_inner())
-											.await;
+										self.on_announce(peer, id, request_id, groups).await;
 									} else {
 										log::trace!(
 											target: LOG_TARGET,
-											"Dropping announce {id} of {} hashes from {peer}",
-											hashes.len(),
+											"Dropping announce {id} of {} groups from {peer}",
+											groups.0.len(),
 										);
 									}
 								},
@@ -2572,7 +2604,7 @@ where
 			.into_iter()
 			.enumerate()
 			.filter(|(position, _)| is_wanted(&wanted, *position))
-			.map(|(_, hash)| hash);
+			.map(|(_, (_, hash))| hash);
 		announce.wanted.extend(requested);
 		// A failed send that still reached the peer has already queued it for the resend.
 		if !self.initial_sync_peer_queue.contains(&who) {
@@ -2613,9 +2645,18 @@ where
 		}
 	}
 
-	/// Answer the announce `id` of `who` with a set bit for each hash that this node lacks: one
-	/// that the store does not know and that does not wait for validation.
-	async fn on_announce(&mut self, who: PeerId, id: u64, request_id: u64, hashes: Vec<ShortHash>) {
+	/// Answer the announce `id` of `who` with a set bit for each hash that this node lacks and
+	/// keeps: one that the store does not know, that does not wait for validation, and whose
+	/// topic the store retains.
+	async fn on_announce(
+		&mut self,
+		who: PeerId,
+		id: u64,
+		request_id: u64,
+		groups: AnnouncedGroups,
+	) {
+		let hashes: Vec<ShortHash> =
+			groups.0.iter().flat_map(|(_, hashes)| hashes.iter().copied()).collect();
 		let Some(peer_data) = self.peers.get_mut(&who) else { return };
 		let sync = &mut peer_data.requested_sync;
 		let misbehaviour = if request_id >= sync.next_request_id {
@@ -2660,8 +2701,12 @@ where
 			running.incomplete = true;
 		} else {
 			let known = self.statement_store.known_short_hashes(&hashes);
-			for (position, (short, known)) in hashes.iter().zip(known).enumerate() {
-				if !known && !self.validating_short_hashes.contains(short) {
+			let kept = groups.0.iter().flat_map(|(topic, hashes)| {
+				iter::repeat_n(self.dht.keeps_topic(topic), hashes.len())
+			});
+			for (position, ((short, known), kept)) in hashes.iter().zip(known).zip(kept).enumerate()
+			{
+				if kept && !known && !self.validating_short_hashes.contains(short) {
 					set_wanted(&mut bitmap, position);
 					running.wanted.insert(*short);
 				}
@@ -4025,15 +4070,20 @@ where
 				};
 			// A later batch may repeat a statement under another due topic, and the peer has no use
 			// for a statement it supplied.
-			let mut seen: HashSet<Hash> = announce.collected.iter().copied().collect();
-			let fresh = batch.hashes.into_iter().filter(|hash| {
-				!has_received_from(
-					&self.recently_received_statements,
-					&self.pending_statements_peers,
-					hash,
-					&peer_id,
-				) && seen.insert(*hash)
-			});
+			let mut seen: HashSet<Hash> =
+				announce.collected.iter().map(|(_, hash)| *hash).collect();
+			let fresh = batch
+				.groups
+				.into_iter()
+				.flat_map(|(topic, hashes)| hashes.into_iter().map(move |hash| (topic, hash)))
+				.filter(|(_, hash)| {
+					!has_received_from(
+						&self.recently_received_statements,
+						&self.pending_statements_peers,
+						hash,
+						&peer_id,
+					) && seen.insert(*hash)
+				});
 			announce.collected.extend(fresh);
 			announce.next_row = batch.next;
 		}
@@ -4049,7 +4099,7 @@ where
 			let encoded = StatementMessage::Announce {
 				id,
 				request_id: announce.request_id,
-				hashes: AnnouncedHashes::truncate_from(Vec::new()),
+				groups: AnnouncedGroups(Vec::new()),
 			}
 			.encode();
 			let kind = SendKind::Announce { sync_id, id, last: true };
@@ -4062,7 +4112,7 @@ where
 			self.initial_sync_peer_queue.push_back(peer_id);
 			return;
 		}
-		let hashes: Vec<Hash> = announce.collected.drain(..count).collect();
+		let hashes: Vec<(Topic, Hash)> = announce.collected.drain(..count).collect();
 		announce.announces += 1;
 		announce.awaiting = Some(AwaitedAnnounce { id, hashes, sent_at: None });
 		self.send_announce(peer_id, sync_id, route);
@@ -4079,11 +4129,19 @@ where
 		};
 		let Some(awaited) = announce.awaiting.as_ref() else { return };
 		let id = awaited.id;
-		let hashes: Vec<ShortHash> = awaited.hashes.iter().map(short_hash).collect();
+		let mut groups: Vec<(Topic, Vec<ShortHash>)> = Vec::new();
+
+		for (topic, hash) in &awaited.hashes {
+			match groups.last_mut() {
+				Some((last, run)) if last == topic => run.push(short_hash(hash)),
+				_ => groups.push((*topic, vec![short_hash(hash)])),
+			}
+		}
+
 		let encoded = StatementMessage::Announce {
 			id,
 			request_id: announce.request_id,
-			hashes: AnnouncedHashes::truncate_from(hashes),
+			groups: AnnouncedGroups(groups),
 		}
 		.encode();
 		let kind = SendKind::Announce { sync_id, id, last: false };
@@ -4849,22 +4907,26 @@ mod tests {
 				.filter(|row| row.as_slice() >= from.as_bytes())
 				.collect();
 			rows.sort_unstable();
-			let mut hashes = Vec::new();
+			let mut groups: Vec<(Topic, Vec<Hash>)> = Vec::new();
 			let mut verdict = None;
 			for (scanned, row) in rows.into_iter().enumerate() {
 				if scanned == scan_limit {
-					return Ok(HashesBatch { hashes, next: Some(HashWalkCursor::new(row)) });
+					return Ok(HashesBatch { groups, next: Some(HashWalkCursor::new(row)) });
 				}
 				let topic = Topic(row[..32].try_into().unwrap());
 				let hash: Hash = row[32..].try_into().unwrap();
 				if verdict.map(|(asked, _)| asked) != Some(topic) {
 					verdict = Some((topic, wanted(&topic)));
 				}
-				if verdict.is_some_and(|(_, wanted)| wanted) && !hashes.contains(&hash) {
-					hashes.push(hash);
+				let taken = groups.iter().any(|(_, hashes)| hashes.contains(&hash));
+				if verdict.is_some_and(|(_, wanted)| wanted) && !taken {
+					match groups.last_mut() {
+						Some((last, hashes)) if *last == topic => hashes.push(hash),
+						_ => groups.push((topic, vec![hash])),
+					}
 				}
 			}
-			Ok(HashesBatch { hashes, next: None })
+			Ok(HashesBatch { groups, next: None })
 		}
 
 		fn known_short_hashes(&self, short_hashes: &[ShortHash]) -> Vec<bool> {
@@ -8205,9 +8267,11 @@ mod tests {
 		let announce = StatementMessage::Announce {
 			id: 2,
 			request_id: 1,
-			hashes: vec![[0xAA; 12]].try_into().unwrap(),
+			groups: AnnouncedGroups(vec![(topic(7), vec![[0xAA; 12]])]),
 		};
 		let mut expected = vec![3, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 4];
+		expected.extend([7; 32]);
+		expected.push(4);
 		expected.extend([0xAA; 12]);
 		assert_eq!(announce.encode(), expected);
 
@@ -8234,7 +8298,7 @@ mod tests {
 		let announce = StatementMessage::Announce {
 			id: 1,
 			request_id: 1,
-			hashes: vec![[1; 12]].try_into().unwrap(),
+			groups: AnnouncedGroups(vec![(topic(7), vec![[1; 12]])]),
 		};
 		let want = StatementMessage::Want { announce_id: 1, wanted: vec![1].try_into().unwrap() };
 		let messages = [request.encode(), announce.encode(), want.encode()];
@@ -8268,14 +8332,34 @@ mod tests {
 			bytes.extend(vec![0; items * item_len]);
 			bytes
 		};
-		let announce = |hashes| message(3, 2, hashes, 12);
+		// An announce of `groups` groups with `hashes` hashes each.
+		let announce = |groups: usize, hashes: usize| {
+			let mut bytes = message(3, 2, 0, 0);
+			bytes.pop();
+			Compact(groups as u32).encode_to(&mut bytes);
+			for _ in 0..groups {
+				bytes.extend([0; 32]);
+				Compact(hashes as u32).encode_to(&mut bytes);
+				bytes.extend(vec![0; hashes * 12]);
+			}
+			bytes
+		};
 		let want = |bytes| message(4, 1, bytes, 1);
 		let decode =
 			|bytes: Vec<u8>| StatementMessage::decode_from(PeerProtocolVersion::VStaging, &bytes);
 
-		assert!(decode(announce(0)).is_some(), "the last announce carries no hashes");
-		assert!(decode(announce(MAX_ANNOUNCED_HASHES)).is_some());
-		assert!(decode(announce(MAX_ANNOUNCED_HASHES + 1)).is_none());
+		assert!(decode(announce(0, 0)).is_some(), "the last announce carries no groups");
+		assert!(decode(announce(1, MAX_ANNOUNCED_HASHES)).is_some());
+		assert!(decode(announce(MAX_ANNOUNCED_HASHES, 1)).is_some());
+		assert!(decode(announce(1, MAX_ANNOUNCED_HASHES + 1)).is_none());
+		assert!(decode(announce(2, MAX_ANNOUNCED_HASHES / 2 + 1)).is_none(), "the total counts");
+		assert!(decode(announce(MAX_ANNOUNCED_HASHES + 1, 1)).is_none());
+		assert!(decode(announce(1, 0)).is_none(), "a group holds a hash");
+		// The length prefixes are refused before the bodies they promise are read.
+		let mut promise = message(3, 2, 0, 0);
+		promise.pop();
+		Compact(u32::MAX).encode_to(&mut promise);
+		assert!(decode(promise).is_none());
 		assert!(decode(want(MAX_ANNOUNCED_HASHES / 8)).is_some());
 		assert!(decode(want(MAX_ANNOUNCED_HASHES / 8 + 1)).is_none());
 	}
@@ -10344,16 +10428,28 @@ mod tests {
 		handler.flush_pending_sends().await;
 	}
 
-	/// The announces sent so far: id, request id and hashes of each.
-	fn sent_announces(notifications: &TestNotificationService) -> Vec<(u64, u64, Vec<ShortHash>)> {
+	/// The announces sent so far: id, request id and groups of each.
+	fn sent_announce_groups(
+		notifications: &TestNotificationService,
+	) -> Vec<(u64, u64, AnnouncedGroups)> {
 		notifications
 			.get_sent_notifications()
 			.iter()
 			.filter_map(|(_, bytes)| match StatementMessage::decode(&mut &bytes[..]).unwrap() {
-				StatementMessage::Announce { id, request_id, hashes } => {
-					Some((id, request_id, hashes.into_inner()))
+				StatementMessage::Announce { id, request_id, groups } => {
+					Some((id, request_id, groups))
 				},
 				_ => None,
+			})
+			.collect()
+	}
+
+	/// The announces sent so far: id, request id and hashes of each, in the order of their bits.
+	fn sent_announces(notifications: &TestNotificationService) -> Vec<(u64, u64, Vec<ShortHash>)> {
+		sent_announce_groups(notifications)
+			.into_iter()
+			.map(|(id, request_id, groups)| {
+				(id, request_id, groups.0.into_iter().flat_map(|(_, hashes)| hashes).collect())
 			})
 			.collect()
 	}
@@ -10797,11 +10893,94 @@ mod tests {
 		let request_id = request_initial_sync(&mut handler, peer).await;
 
 		let hashes = [stored, validating, lacking].iter().map(short_hash).collect();
-		handler.on_announce(peer, 11, request_id, hashes).await;
+		handler
+			.on_announce(peer, 11, request_id, AnnouncedGroups(vec![(topic(7), hashes)]))
+			.await;
 
 		// The lowest bit of a byte stands for the first announced hash.
 		assert_eq!(sent_answers(&notifications), vec![(11, vec![0b0000_0100])]);
 		assert!(network.get_reports().is_empty());
+	}
+
+	/// The topic at the DHT key of `peer`.
+	fn topic_at(peer: &PeerId) -> Topic {
+		Topic(sp_crypto_hashing::blake2_256(&peer.to_bytes()))
+	}
+
+	fn orchestrator_knowing(
+		local: PeerId,
+		followed: &[Topic],
+		others: &[PeerId],
+	) -> DhtOrchestrator {
+		let mut dht = DhtOrchestrator::new(
+			followed,
+			None,
+			crate::config::DEFAULT_BLOOM_FALSE_POS_RATE,
+			local,
+			topology_config(1, 1),
+			"/statement/test".into(),
+			None,
+		);
+		for other in others {
+			dht.on_peer_identified(*other, true);
+		}
+		dht
+	}
+
+	#[tokio::test]
+	async fn the_answer_asks_only_for_the_topics_that_the_node_keeps() {
+		let (mut handler, _store, network, notifications, _, peer_ids) = build_handler(1);
+		let peer = peer_ids[0];
+		let local = network.local_peer_id();
+		let others = [PeerId::random(), PeerId::random(), PeerId::random()];
+		let (followed, foreign) =
+			(topic_at(&others[0]), [topic_at(&others[1]), topic_at(&others[2])]);
+		handler.dht = orchestrator_knowing(local, &[followed], &others);
+		let request_id = request_initial_sync(&mut handler, peer).await;
+
+		let lacking = |data: &[u8]| short_hash(&statement_with(data).hash());
+		let groups = AnnouncedGroups(vec![
+			(foreign[0], vec![lacking(b"a")]),
+			(topic_at(&local), vec![lacking(b"b"), lacking(b"c")]),
+			(foreign[1], vec![lacking(b"d"), lacking(b"e")]),
+			(followed, vec![lacking(b"f")]),
+		]);
+		handler.on_announce(peer, 11, request_id, groups).await;
+
+		// The replicated topic holds positions 1 and 2, the followed topic position 5.
+		assert_eq!(sent_answers(&notifications), vec![(11, vec![0b0010_0110])]);
+		assert!(network.get_reports().is_empty());
+	}
+
+	#[tokio::test]
+	async fn a_cold_sender_sends_only_the_bodies_that_the_receiver_keeps() {
+		let (mut sender, store, _network, sent, _, peer_ids) = build_handler(1);
+		let peer = peer_ids[0];
+		// The receiver advertises no topic, so only the DHT makes a statement due.
+		make_announce_peer(&mut sender, peer, Some(filter_over(&[])));
+		// A sender that knows one peer counts it a replica of every topic.
+		sender.dht.on_peer_identified(peer, true);
+		sender.dht.on_substream_opened(peer);
+		let others = [PeerId::random(), PeerId::random()];
+		let kept = store_statement_on(&store, topic_at(&peer), b"kept");
+		for other in &others {
+			store_statement_on(&store, topic_at(other), b"foreign");
+		}
+
+		let (mut receiver, _store, _network, answers, _, sender_ids) = build_handler(1);
+		receiver.dht = orchestrator_knowing(peer, &[], &others);
+		let request_id = request_initial_sync(&mut receiver, sender_ids[0]).await;
+		request_announces(&mut sender, peer, request_id);
+		run_sync_burst(&mut sender).await;
+		let (id, _, groups) = sent_announce_groups(&sent).remove(0);
+		assert_eq!(groups.0.len(), 3, "the cold sender announces every topic it holds");
+
+		receiver.on_announce(sender_ids[0], id, request_id, groups).await;
+		let (_, wanted) = sent_answers(&answers).remove(0);
+		sender.on_want(peer, id, wanted);
+		run_sync_burst(&mut sender).await;
+
+		assert_eq!(sent_bodies(&sent), vec![kept]);
 	}
 
 	#[tokio::test]
@@ -10813,11 +10992,15 @@ mod tests {
 		assert_ne!(old_request, request);
 		let hashes = vec![short_hash(&statement_with(b"a").hash())];
 
-		handler.on_announce(peer, 1, old_request, hashes.clone()).await;
+		handler
+			.on_announce(peer, 1, old_request, AnnouncedGroups(vec![(topic(7), hashes.clone())]))
+			.await;
 		assert!(sent_answers(&notifications).is_empty());
 		assert!(network.get_reports().is_empty());
 
-		handler.on_announce(peer, 2, request, hashes).await;
+		handler
+			.on_announce(peer, 2, request, AnnouncedGroups(vec![(topic(7), hashes)]))
+			.await;
 		assert_eq!(sent_answers(&notifications), vec![(2, vec![1])]);
 	}
 
@@ -10828,7 +11011,9 @@ mod tests {
 		let request_id = request_initial_sync(&mut handler, peer).await;
 		let hashes = vec![short_hash(&statement_with(b"a").hash())];
 
-		handler.on_announce(peer, 1, request_id + 1, hashes).await;
+		handler
+			.on_announce(peer, 1, request_id + 1, AnnouncedGroups(vec![(topic(7), hashes)]))
+			.await;
 
 		assert_eq!(network.get_reports(), vec![(peer, rep::UNREQUESTED_ANNOUNCE)]);
 		assert!(sent_answers(&notifications).is_empty());
@@ -10847,12 +11032,26 @@ mod tests {
 
 		let allowed = per_second.get() as usize / MAX_ANNOUNCED_HASHES;
 		for id in 0..allowed as u64 {
-			handler.on_announce(peer, id, request_id, hashes.clone()).await;
+			handler
+				.on_announce(
+					peer,
+					id,
+					request_id,
+					AnnouncedGroups(vec![(topic(7), hashes.clone())]),
+				)
+				.await;
 		}
 		assert!(network.get_reports().is_empty());
 		assert_eq!(sent_answers(&notifications).len(), allowed);
 
-		handler.on_announce(peer, allowed as u64, request_id, hashes).await;
+		handler
+			.on_announce(
+				peer,
+				allowed as u64,
+				request_id,
+				AnnouncedGroups(vec![(topic(7), hashes)]),
+			)
+			.await;
 
 		assert_eq!(network.get_reports(), vec![(peer, rep::ANNOUNCE_FLOODING)]);
 		assert_eq!(sent_answers(&notifications).len(), allowed, "the flooding announce is dropped");
@@ -10866,10 +11065,12 @@ mod tests {
 		let wanted = statement_with(b"wanted").hash();
 		let never_sent = statement_with(b"never sent").hash();
 		let hashes = [wanted, never_sent].iter().map(short_hash).collect();
-		handler.on_announce(peer, 1, request_id, hashes).await;
+		handler
+			.on_announce(peer, 1, request_id, AnnouncedGroups(vec![(topic(7), hashes)]))
+			.await;
 
 		handler.on_body_queued(&peer, wanted);
-		handler.on_announce(peer, 2, request_id, Vec::new()).await;
+		handler.on_announce(peer, 2, request_id, AnnouncedGroups(Vec::new())).await;
 		assert!(
 			running_request(&handler, &peer).is_some(),
 			"the sync waits for the validation of the body"
@@ -10892,7 +11093,7 @@ mod tests {
 		let peer = peer_ids[0];
 		let request_id = request_initial_sync(&mut handler, peer).await;
 
-		handler.on_announce(peer, 1, request_id, Vec::new()).await;
+		handler.on_announce(peer, 1, request_id, AnnouncedGroups(Vec::new())).await;
 
 		assert!(running_request(&handler, &peer).is_none());
 		assert!(sent_answers(&notifications).is_empty(), "the final announce needs no answer");
@@ -10905,7 +11106,14 @@ mod tests {
 		let request_id = request_initial_sync(&mut handler, peer).await;
 		let wanted = statement_with(b"wanted");
 		let unasked = statement_with(b"unasked");
-		handler.on_announce(peer, 1, request_id, vec![short_hash(&wanted.hash())]).await;
+		handler
+			.on_announce(
+				peer,
+				1,
+				request_id,
+				AnnouncedGroups(vec![(topic(7), vec![short_hash(&wanted.hash())])]),
+			)
+			.await;
 
 		let sync = &mut handler.peers.get_mut(&peer).unwrap().requested_sync;
 		sync.on_bodies_dropped(iter::once(&unasked));
@@ -10913,7 +11121,7 @@ mod tests {
 		sync.on_bodies_dropped(iter::once(&wanted));
 		assert!(sync.running.as_ref().unwrap().incomplete);
 
-		handler.on_announce(peer, 2, request_id, Vec::new()).await;
+		handler.on_announce(peer, 2, request_id, AnnouncedGroups(Vec::new())).await;
 		assert!(running_request(&handler, &peer).is_none());
 		handler.send_due_announce_requests().await;
 		assert_eq!(
@@ -10936,7 +11144,7 @@ mod tests {
 		let announce = StatementMessage::Announce {
 			id: 1,
 			request_id: 1,
-			hashes: AnnouncedHashes::truncate_from(vec![ShortHash::default()]),
+			groups: AnnouncedGroups(vec![(topic(7), vec![ShortHash::default()])]),
 		}
 		.encode();
 		let answer =
@@ -10966,12 +11174,14 @@ mod tests {
 		let hashes = vec![short_hash(&statement_with(b"lacking").hash())];
 
 		handler.sync.major_syncing.store(true, Ordering::Relaxed);
-		handler.on_announce(peer, 1, request_id, hashes).await;
+		handler
+			.on_announce(peer, 1, request_id, AnnouncedGroups(vec![(topic(7), hashes)]))
+			.await;
 
 		assert_eq!(sent_answers(&notifications), vec![(1, vec![0])]);
 		assert!(network.get_reports().is_empty());
 
-		handler.on_announce(peer, 2, request_id, Vec::new()).await;
+		handler.on_announce(peer, 2, request_id, AnnouncedGroups(Vec::new())).await;
 		assert!(running_request(&handler, &peer).is_none());
 		assert!(
 			handler.peers.get(&peer).unwrap().requested_sync.request_due,
@@ -10986,7 +11196,7 @@ mod tests {
 		let request_id = request_initial_sync(&mut handler, peer).await;
 
 		handler.peers.get_mut(&peer).unwrap().requested_sync.on_bodies_refused();
-		handler.on_announce(peer, 1, request_id, Vec::new()).await;
+		handler.on_announce(peer, 1, request_id, AnnouncedGroups(Vec::new())).await;
 
 		assert!(handler.peers.get(&peer).unwrap().requested_sync.request_due);
 	}

@@ -137,6 +137,11 @@ impl ExplicitAffinity {
 		self.local.keys().copied().collect()
 	}
 
+	/// Whether this node has affinity for `topic`.
+	pub(crate) fn has_topic(&self, topic: &Topic) -> bool {
+		self.local.contains_key(topic)
+	}
+
 	/// A standalone explicit-affinity oracle, answering topic membership off the handler thread.
 	pub(crate) fn topic_affinity(&self) -> TopicAffinity {
 		TopicAffinity { topics: self.local.keys().copied().collect() }

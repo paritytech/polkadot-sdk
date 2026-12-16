@@ -418,6 +418,12 @@ impl DhtOrchestrator {
 		topics.iter().any(|topic| self.peers_topology.is_replica_for(*topic))
 	}
 
+	/// Whether the store retains a statement on `topic`: the local node is a DHT replica for it or
+	/// has explicit affinity for it.
+	pub(crate) fn keeps_topic(&self, topic: &Topic) -> bool {
+		self.peers_topology.is_replica_for(*topic) || self.explicit_affinity.has_topic(topic)
+	}
+
 	/// Recompute the peers the node needs connected, those covering its topics, its routing peers
 	/// and the reserved peers without the DHT path, and hand them to peer steering.
 	pub(crate) fn on_pending_affinities(&mut self) {
