@@ -92,6 +92,7 @@ std = [
 	"cumulus-primitives-proof-size-hostfunction/std",
 	"cumulus-primitives-spec-messaging/std",
 	"environmental/std",
+	"foldhash/std",
 	"frame-benchmarking/std",
 	"frame-executive/std",
 	"frame-support/std",

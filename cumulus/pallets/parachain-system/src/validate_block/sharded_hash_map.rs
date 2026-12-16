@@ -68,7 +68,9 @@ impl<K: Eq + Hash, V, S: BuildHasher> ShardedHashMap<K, V, S> {
 		let tables = &mut self.shards[shard_index(hash)];
 
 		let found = tables.iter().enumerate().find_map(|(table_index, table)| {
-			table.find_bucket_index(hash, is_key).map(|bucket_index| (table_index, bucket_index))
+			table
+				.find_bucket_index(hash, is_key)
+				.map(|bucket_index| (table_index, bucket_index))
 		});
 		if let Some((table_index, bucket_index)) = found {
 			return Ok(&tables[table_index].get_bucket(bucket_index).expect("Found above; qed").1);
