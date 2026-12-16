@@ -586,6 +586,23 @@ fn kick_member_works() {
 }
 
 #[test]
+fn kick_retiring_member_clears_retirement() {
+	build_and_execute(|| {
+		assert_ok!(Alliance::give_retirement_notice(RuntimeOrigin::signed(3)));
+		assert_eq!(alliance::Members::<Test>::get(MemberRole::Retiring), vec![3]);
+		assert!(alliance::RetiringMembers::<Test>::contains_key(3));
+
+		assert_ok!(Alliance::kick_member(RuntimeOrigin::signed(2), 3));
+		assert!(alliance::Members::<Test>::get(MemberRole::Retiring).is_empty());
+		assert!(!alliance::RetiringMembers::<Test>::contains_key(3));
+		System::assert_last_event(mock::RuntimeEvent::Alliance(crate::Event::MemberKicked {
+			member: (3),
+			slashed: None,
+		}));
+	});
+}
+
+#[test]
 fn add_unscrupulous_items_works() {
 	build_and_execute(|| {
 		assert_noop!(Alliance::add_unscrupulous_items(RuntimeOrigin::signed(2), vec![]), BadOrigin);

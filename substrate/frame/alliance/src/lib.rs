@@ -815,6 +815,7 @@ pub mod pallet {
 
 			let role = Self::member_role_of(&member).ok_or(Error::<T, I>::NotMember)?;
 			Self::remove_member(&member, role)?;
+			<RetiringMembers<T, I>>::remove(&member);
 			let deposit = DepositOf::<T, I>::take(member.clone());
 			if let Some(deposit) = deposit {
 				T::Slashed::on_unbalanced(T::Currency::slash_reserved(&member, deposit).0);
