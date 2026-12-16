@@ -1591,37 +1591,37 @@ where
 		let included_xts = self.txs_included_since_finalized(&view.at).await;
 
 		let view_hash = view.at.hash;
-		let (mempool_len, batch) = self
+		let (batch, skipped_count) = self
 			.mempool
 			.with_transactions(|iter| {
-				let mempool_len = iter.len();
-				let batch = iter
-					.filter(|(hash, _)| {
-						match view.imported_status(hash) {
-							ImportedStatus::Banned => {
-								trace!(
-									target: LOG_TARGET,
-									?hash,
-									?view_hash,
-									"update_view_with_mempool: skipped (temporarily banned)"
-								);
-								return false;
-							},
-							ImportedStatus::Imported => return false,
-							ImportedStatus::NotImported => {},
-						}
-						!included_xts.contains(hash)
-					})
+				let mut eligible = iter.filter(|(hash, _)| {
+					match view.imported_status(hash) {
+						ImportedStatus::Banned => {
+							trace!(
+								target: LOG_TARGET,
+								?hash,
+								?view_hash,
+								"update_view_with_mempool: skipped (temporarily banned)"
+							);
+							return false;
+						},
+						ImportedStatus::Imported => return false,
+						ImportedStatus::NotImported => {},
+					}
+					!included_xts.contains(hash)
+				});
+				let batch = eligible
+					.by_ref()
 					.map(|(k, v)| (*k, v.clone()))
 					// todo [#8835]: better approach is needed - maybe time-budget approach?
 					.take(MEMPOOL_TO_VIEW_BATCH_SIZE)
 					.collect::<HashMap<_, _>>();
-				(mempool_len, batch)
+				// only walks the rest of the mempool when the batch is full
+				let skipped_count =
+					if batch.len() == MEMPOOL_TO_VIEW_BATCH_SIZE { eligible.count() } else { 0 };
+				(batch, skipped_count)
 			})
 			.await;
-
-		let skipped_count =
-			if batch.len() == MEMPOOL_TO_VIEW_BATCH_SIZE { mempool_len - batch.len() } else { 0 };
 
 		let (hashes, xts_filtered): (Vec<_>, Vec<_>) =
 			batch.into_iter().map(|(tx_hash, tx)| (tx_hash, (tx.source(), tx.tx()))).unzip();
