@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["INVALID_SUBSCRIPTION"]};
+window.SIDEBAR_ITEMS = {"constant":["INVALID_SUBSCRIPTION","REACHED_LIMITS"]};

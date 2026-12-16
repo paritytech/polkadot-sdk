@@ -201,7 +201,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#51 id=51 data-nosnippet>51</a>
 <a href=#52 id=52 data-nosnippet>52</a>	<span class="doccomment">/// `z`: Transaction Length
 <a href=#53 id=53 data-nosnippet>53</a>	</span><span class="attr">#[benchmark]
-<a href=#54 id=54 data-nosnippet>54</a>	</span><span class="kw">fn </span>as_multi_threshold_1(z: Linear&lt;<span class="number">0</span>, <span class="number">10_000</span>&gt;) -&gt; <span class="prelude-ty">Result</span>&lt;(), BenchmarkError&gt; {
+<a href=#54 id=54 data-nosnippet>54</a>	</span><span class="kw">fn </span>as_multi_threshold_1(z: Linear&lt;<span class="number">0</span>, <span class="number">100_000</span>&gt;) -&gt; <span class="prelude-ty">Result</span>&lt;(), BenchmarkError&gt; {
 <a href=#55 id=55 data-nosnippet>55</a>		<span class="kw">let </span>max_signatories = T::MaxSignatories::get().into();
 <a href=#56 id=56 data-nosnippet>56</a>		<span class="kw">let </span>(<span class="kw-2">mut </span>signatories, <span class="kw">_</span>) = setup_multi::&lt;T&gt;(max_signatories, z)<span class="question-mark">?</span>;
 <a href=#57 id=57 data-nosnippet>57</a>		<span class="kw">let </span>call: &lt;T <span class="kw">as </span>Config&gt;::RuntimeCall =
@@ -223,7 +223,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#73 id=73 data-nosnippet>73</a>	</span><span class="attr">#[benchmark]
 <a href=#74 id=74 data-nosnippet>74</a>	</span><span class="kw">fn </span>as_multi_create(
 <a href=#75 id=75 data-nosnippet>75</a>		s: Linear&lt;<span class="number">2</span>, { T::MaxSignatories::get() }&gt;,
-<a href=#76 id=76 data-nosnippet>76</a>		z: Linear&lt;<span class="number">0</span>, <span class="number">10_000</span>&gt;,
+<a href=#76 id=76 data-nosnippet>76</a>		z: Linear&lt;<span class="number">0</span>, <span class="number">100_000</span>&gt;,
 <a href=#77 id=77 data-nosnippet>77</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;(), BenchmarkError&gt; {
 <a href=#78 id=78 data-nosnippet>78</a>		<span class="kw">let </span>(<span class="kw-2">mut </span>signatories, call) = setup_multi::&lt;T&gt;(s, z)<span class="question-mark">?</span>;
 <a href=#79 id=79 data-nosnippet>79</a>		<span class="kw">let </span>call_hash = call.using_encoded(blake2_256);
@@ -246,7 +246,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#96 id=96 data-nosnippet>96</a>	</span><span class="attr">#[benchmark]
 <a href=#97 id=97 data-nosnippet>97</a>	</span><span class="kw">fn </span>as_multi_approve(
 <a href=#98 id=98 data-nosnippet>98</a>		s: Linear&lt;<span class="number">3</span>, { T::MaxSignatories::get() }&gt;,
-<a href=#99 id=99 data-nosnippet>99</a>		z: Linear&lt;<span class="number">0</span>, <span class="number">10_000</span>&gt;,
+<a href=#99 id=99 data-nosnippet>99</a>		z: Linear&lt;<span class="number">0</span>, <span class="number">100_000</span>&gt;,
 <a href=#100 id=100 data-nosnippet>100</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;(), BenchmarkError&gt; {
 <a href=#101 id=101 data-nosnippet>101</a>		<span class="kw">let </span>(<span class="kw-2">mut </span>signatories, call) = setup_multi::&lt;T&gt;(s, z)<span class="question-mark">?</span>;
 <a href=#102 id=102 data-nosnippet>102</a>		<span class="kw">let </span>call_hash = call.using_encoded(blake2_256);
@@ -291,7 +291,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#141 id=141 data-nosnippet>141</a>	</span><span class="attr">#[benchmark]
 <a href=#142 id=142 data-nosnippet>142</a>	</span><span class="kw">fn </span>as_multi_complete(
 <a href=#143 id=143 data-nosnippet>143</a>		s: Linear&lt;<span class="number">2</span>, { T::MaxSignatories::get() }&gt;,
-<a href=#144 id=144 data-nosnippet>144</a>		z: Linear&lt;<span class="number">0</span>, <span class="number">10_000</span>&gt;,
+<a href=#144 id=144 data-nosnippet>144</a>		z: Linear&lt;<span class="number">0</span>, <span class="number">100_000</span>&gt;,
 <a href=#145 id=145 data-nosnippet>145</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;(), BenchmarkError&gt; {
 <a href=#146 id=146 data-nosnippet>146</a>		<span class="kw">let </span>(<span class="kw-2">mut </span>signatories, call) = setup_multi::&lt;T&gt;(s, z)<span class="question-mark">?</span>;
 <a href=#147 id=147 data-nosnippet>147</a>		<span class="kw">let </span>call_hash = call.using_encoded(blake2_256);

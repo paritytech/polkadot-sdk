@@ -7812,7 +7812,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#7662 id=7662 data-nosnippet>7662</a>				<span class="macro">assert_eq!</span>(store.submit(stmt, StatementSource::Local), SubmitResult::New);
 <a href=#7663 id=7663 data-nosnippet>7663</a>			}
 <a href=#7664 id=7664 data-nosnippet>7664</a>
-<a href=#7665 id=7665 data-nosnippet>7665</a>			<span class="kw">let </span>filter_id = handle.add_filter(OptimizedTopicFilter::Any).unwrap();
+<a href=#7665 id=7665 data-nosnippet>7665</a>			<span class="kw">let </span>filter_id = handle.add_filter(OptimizedTopicFilter::Any).<span class="kw">await</span>.unwrap();
 <a href=#7666 id=7666 data-nosnippet>7666</a>
 <a href=#7667 id=7667 data-nosnippet>7667</a>			<span class="comment">// The watermark is captured atomically with the filter registration, so statements
 <a href=#7668 id=7668 data-nosnippet>7668</a>			// submitted after `add_filter` returns sit above it and arrive as live events only.
