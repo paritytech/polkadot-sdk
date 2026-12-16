@@ -374,6 +374,12 @@ impl<T: Config> CodeInfo<T> {
 		}
 	}
 
+	/// Override the recorded code length. Test-only: for code a test stores itself.
+	#[cfg(test)]
+	pub fn set_code_len(&mut self, code_len: u32) {
+		self.code_len = code_len;
+	}
+
 	/// Override the refcount. Test-only — used to engineer overflow scenarios on
 	/// `increment_refcount`.
 	#[cfg(test)]
@@ -550,19 +556,16 @@ impl<T: Config> Executable<T> for ContractBlob<T> {
 
 /// Reads the PVM code stored under `code_hash` into a buffer with room for the largest blob, so
 /// that the code buffer of every frame comes from the same allocator size class, see
-/// [`limits::MEMORY_REQUIRED`]. `code_len` is the length the code info records.
+/// [`limits::MEMORY_REQUIRED`]. `code_len` is the length the code info records. Returns `None`
+/// when no code of that length is stored under `code_hash`.
 fn read_pvm_code<T: Config>(code_hash: &H256, code_len: u32) -> Option<Vec<u8>> {
 	let key = <PristineCode<T>>::hashed_key_for(code_hash);
 	// The stored value is the encoded code: its compact length followed by its bytes.
 	let prefix_len: u32 = Compact::<u32>::compact_len(&code_len).saturated_into();
 	let mut code = Vec::with_capacity(code_len.max(limits::code::BLOB_BYTES) as usize);
 	code.resize(code_len as usize, 0);
-	match sp_io::storage::read(&key, &mut code, prefix_len) {
-		Some(stored_len) if stored_len == code_len => Some(code),
-		// The code info does not match the stored code: decode the value instead.
-		Some(_) => <PristineCode<T>>::get(code_hash),
-		None => None,
-	}
+	let stored_len = sp_io::storage::read(&key, &mut code, prefix_len)?;
+	(stored_len == code_len).then_some(code)
 }
 
 /// Fallible conversion of a `ExecError` to `ReturnErrorCode`.
@@ -828,27 +831,30 @@ mod tests {
 				));
 				<CodeInfoOf<Test>>::insert(hash, code_info);
 				<PristineCode<Test>>::insert(hash, code.clone());
-				let loaded = ContractBlob::<Test>::from_storage(hash, &mut meter)
-					.expect("the code is stored and the meter is unlimited");
+				let loaded = ContractBlob::<Test>::from_storage(hash, &mut meter)?;
 				assert_eq!(loaded.code.as_slice(), code, "code_len={code_len}");
-				match loaded.code {
+				Ok::<_, DispatchError>(match loaded.code {
 					CodeBytes::Evm(code) => code.capacity(),
 					// The buffer is not visible once PolkaVM holds it. Read it the same way.
 					CodeBytes::Pvm(_) => read_pvm_code::<Test>(&hash, recorded_len as u32)
 						.map_or(0, |code| code.capacity()),
-				}
+				})
 			};
 			let largest = limits::code::BLOB_BYTES as usize;
 
 			// The lengths around the steps of the compact length prefix, and the limits.
 			for code_len in [1, 63, 64, (1 << 14) - 1, 1 << 14, largest - 1, largest] {
-				assert_eq!(store(code_len, code_len, BytecodeType::Pvm), largest);
+				assert_eq!(store(code_len, code_len, BytecodeType::Pvm), Ok(largest));
 			}
-			// A code info that records another length than the code has does not lose the code.
-			assert!(store(1024, 0, BytecodeType::Pvm) < largest);
-			assert!(store(1024, 2048, BytecodeType::Pvm) < largest);
+			// No code is loaded for a code info that records another length than the code has.
+			for recorded_len in [0, 1023, 2048] {
+				assert_eq!(
+					store(1024, recorded_len, BytecodeType::Pvm),
+					Err(Error::<Test>::CodeNotFound.into())
+				);
+			}
 			// EVM code is small. Its buffer is sized for the code.
-			assert!(store(1024, 1024, BytecodeType::Evm) < largest);
+			assert!(store(1024, 1024, BytecodeType::Evm).is_ok_and(|capacity| capacity < largest));
 		});
 	}
 

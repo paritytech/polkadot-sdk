@@ -285,9 +285,7 @@ pub trait Ext: PrecompileWithInfoExt + BuiltinPrecompileExt {
 	///
 	/// Returns `false` when the call stack has no room for a buffer of this size. The memory
 	/// must not grow then.
-	fn grow_evm_memory(&mut self, _capacity: u32) -> bool {
-		true
-	}
+	fn grow_evm_memory(&mut self, capacity: u32) -> bool;
 
 	/// Execute code in the current frame.
 	///
@@ -760,7 +758,8 @@ pub struct Stack<'a, T: Config, E> {
 ///
 /// A PVM frame has the buffers of its stack and its read-write data, an EVM frame the buffer of
 /// its memory. The sizes are powers of two.
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Default)]
 pub struct FrameMemory([u32; 2]);
 
 impl FrameMemory {

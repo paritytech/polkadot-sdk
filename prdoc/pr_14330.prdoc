@@ -18,8 +18,10 @@ doc:
     uploading PVM code.
 
     Code that resolc produces with its default heap and stack sizes is within the limits and
-    needs no change. A contract that is built with larger sizes has to be rebuilt to fit before
-    it can be uploaded.
+    needs no change. The default heap already takes the buffer of 256 KiB, so a build with a
+    `--stack-size` above 128 KiB is rejected unless `--heap-size` is lowered until the
+    read-write data fits a buffer of 128 KiB. Code built with ink! v6 declares a heap of 1 MiB
+    and cannot be uploaded until ink! ships a smaller heap.
 
     The call stack counts these buffers while it runs. Code within the limits has room at every
     call depth, in any mix of contracts, so nothing changes for it and no migration is needed.
@@ -38,17 +40,15 @@ doc:
       call stack and the Ethereum block builder. It was 50%. A `RuntimeMemory` of 128 MiB, which
       is what nodes provide by default, passes. A runtime that configures less has to run its
       integrity test.
-    - The benchmarks `pvm_memory_rw_data_per_page` and `pvm_memory_rw_data_init_per_page` now
-      measure up to 128 pages. Runtimes with their own `pallet_revive` weights run the pallet's
-      benchmarks again.
+    - The benchmarks `pvm_memory_rw_data_per_page`, `pvm_memory_rw_data_init_per_page` and
+      `pvm_memory_stack_per_page` now measure up to 128 pages. Runtimes with their own
+      `pallet_revive` weights run the pallet's benchmarks again.
 
     For code that uses the pallet's Rust interface:
 
     - `check_pvm_code` returns the new `CodeRejection::MemoryRegionTooLarge { size, limit }` for
       code over the limits. `CodeRejection` is non-exhaustive, so code that matches on it keeps
       compiling.
-    - `Executable::charge_frame_memory`, added in #14298, now also returns the buffers of the
-      frame. An implementation that overrides it has to return them.
 crates:
 - name: pallet-revive
-  bump: major
+  bump: minor

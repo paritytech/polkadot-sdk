@@ -748,9 +748,10 @@ fn frame_memory_over_the_counted_sizes_fits_while_there_is_room() {
 
 	// Two buffers of the first size, where one is counted for every frame: half of the frames
 	// of a call stack can have them.
+	let frames = limits::CALL_STACK_DEPTH + 1;
 	let mut meter = FrameMemoryMeter::default();
 	let wanted = FrameMemory([first, first]);
-	for _ in 0..(limits::CALL_STACK_DEPTH + 1) / 2 {
+	for _ in 0..frames / 2 {
 		assert!(meter.fits(wanted));
 		meter.add(wanted);
 	}
@@ -760,7 +761,7 @@ fn frame_memory_over_the_counted_sizes_fits_while_there_is_room() {
 
 	// The other half can have two of the second size, which are counted for every frame.
 	let smaller = FrameMemory([second, second]);
-	for _ in 0..(limits::CALL_STACK_DEPTH + 1) / 2 {
+	for _ in 0..frames / 2 {
 		assert!(meter.fits(smaller));
 		meter.add(smaller);
 	}

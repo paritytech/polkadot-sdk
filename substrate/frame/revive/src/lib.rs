@@ -1553,9 +1553,6 @@ pub mod pallet {
 			);
 
 			// Check that the configured memory limits fit into runtime memory.
-			//
-			// Dynamic allocations are not available, yet. Hence they are not taken into
-			// consideration here.
 			let memory_left = i128::from(max_runtime_mem)
 				.saturating_mul(USABLE_MEMORY_PERCENT.into())
 				.saturating_div(100)
