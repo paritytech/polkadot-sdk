@@ -342,6 +342,7 @@ fn plan_config_change_rejects_invalid_primary_probability() {
 
 		for (c, allowed_slots) in [
 			((1, 4), AllowedSlots::PrimarySlots),
+			((u64::MAX - 1, u64::MAX), AllowedSlots::PrimarySlots),
 			((0, 4), AllowedSlots::PrimaryAndSecondaryPlainSlots),
 		] {
 			let config = NextConfigDescriptor::V1 { c, allowed_slots };

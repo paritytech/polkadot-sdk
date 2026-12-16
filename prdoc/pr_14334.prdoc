@@ -7,10 +7,16 @@ doc:
     that `c.1` is non-zero, so a value such as `(1, 1)` or `(2, 1)` was accepted. Once such a
     config was enacted, BABE authors could no longer compute the primary slot threshold and
     block production stopped. The docs of `c` now say it must be in `[0, 1)`.
+- audience: Node Dev
+  description: |-
+    `sc-consensus-babe` no longer panics computing the primary slot threshold for `c >= 1`.
+    `pallet_babe` does not validate `c` in its genesis config or in `add_epoch_configuration`,
+    and other runtimes may not validate it at all. The threshold saturates to `u128::MAX`
+    instead, as every slot is a primary slot when `c == 1`.
 crates:
 - name: pallet-babe
   bump: patch
 - name: sc-consensus-babe
-  bump: none
+  bump: patch
 - name: sp-consensus-babe
   bump: none
