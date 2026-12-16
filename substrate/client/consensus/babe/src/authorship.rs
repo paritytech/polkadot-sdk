@@ -53,10 +53,8 @@ pub(super) fn calculate_primary_threshold(
 
 	let c = c.0 as f64 / c.1 as f64;
 
-	// `c` must be below 1, which `pallet_babe` enforces, but other implementations may not.
-	// With `c >= 1` every slot is a primary slot (`p == 1`), so the threshold saturates instead
-	// of failing the conversions below. The `f64` division can also round a valid `c` just
-	// below 1 up to 1, which is handled here too.
+	// `pallet_babe` rejects `c >= 1`, other runtimes may not. Then `p == 1`, so saturate rather
+	// than panic below. The `f64` division can also round a valid `c` just below 1 up to 1.
 	if c >= 1.0 {
 		return u128::MAX;
 	}
