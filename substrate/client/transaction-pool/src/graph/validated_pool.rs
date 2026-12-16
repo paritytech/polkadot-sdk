@@ -275,6 +275,11 @@ impl<B: ChainApi, L: EventHandler<B>> ValidatedPool<B, L> {
 		self.rotator.is_banned(hash)
 	}
 
+	/// Returns true if transaction with given hash is currently banned with the given reason.
+	pub fn is_banned_with(&self, hash: &ExtrinsicHash<B>, reason: BanReason) -> bool {
+		self.rotator.is_banned_with(hash, reason)
+	}
+
 	/// Removes the ban for a transaction, but only if it was banned for
 	/// [`BanReason::Validation`].
 	///

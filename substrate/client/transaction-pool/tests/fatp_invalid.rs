@@ -945,6 +945,36 @@ fn fatp_explicit_removal_ban_survives_resend_and_reorg() {
 	assert_pool_status!(header02b.hash(), &pool, 0, 0);
 }
 
+/// An explicit removal must hold even when another author includes the transaction in a block
+/// that is later retracted, otherwise the reorg brings the removed transaction back.
+#[test]
+fn fatp_explicit_removal_ban_survives_resubmission_from_retracted_block() {
+	sp_tracing::try_init_simple();
+
+	let (pool, api, _) = pool();
+
+	let header01 = api.push_block(1, vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, None, header01.hash())));
+
+	let xt = uxt(Alice, 200);
+	block_on(pool.submit_one(header01.hash(), SOURCE, xt.clone())).unwrap();
+
+	let explicit_removal = [(pool.api().hash_and_length(&xt).0, None)].into();
+	block_on(pool.report_invalid(None, explicit_removal));
+
+	let header02a = api.push_block_with_parent(header01.hash(), vec![xt.clone()], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header01.hash()), header02a.hash())));
+
+	let header03a = api.push_block_with_parent(header02a.hash(), vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header02a.hash()), header03a.hash())));
+
+	let header02b = api.push_block_with_parent(header01.hash(), vec![], true);
+	block_on(pool.maintain(new_best_block_event(&pool, Some(header03a.hash()), header02b.hash())));
+
+	assert_pool_status!(header02b.hash(), &pool, 0, 0);
+	assert_eq!(block_on(pool.mempool_len()), (0, 0));
+}
+
 /// An explicit removal applies to the whole pool. A fork whose view never saw the transaction
 /// must reject a resend too, otherwise the removed transaction comes back through that fork.
 #[test]

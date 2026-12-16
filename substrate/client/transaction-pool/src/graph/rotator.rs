@@ -108,6 +108,11 @@ impl<Hash: hash::Hash + Eq + Clone> PoolRotator<Hash> {
 		self.banned_until.read().contains_key(hash)
 	}
 
+	/// Returns `true` if extrinsic hash is currently banned with the given reason.
+	pub fn is_banned_with(&self, hash: &Hash, reason: BanReason) -> bool {
+		self.banned_until.read().get(hash).is_some_and(|(_, banned_with)| *banned_with == reason)
+	}
+
 	/// Bans given set of hashes with the specified reason.
 	pub fn ban(&self, now: &Instant, hashes: impl IntoIterator<Item = Hash>, reason: BanReason) {
 		let mut banned = self.banned_until.write();
@@ -394,6 +399,25 @@ mod tests {
 		rotator.clear_validation_bans();
 
 		assert!(rotator.is_banned(&1u64));
+	}
+
+	/// Resubmission from retracted blocks skips only explicitly removed transactions, so the
+	/// reason must be told apart from other bans.
+	#[test]
+	fn is_banned_with_matches_only_the_current_reason() {
+		let rotator = rotator();
+		let now = Instant::now();
+		rotator.ban(&now, iter::once(1u64), BanReason::Validation);
+		rotator.ban(&now, iter::once(2u64), BanReason::LimitsEnforced);
+		rotator.ban(&now, iter::once(3u64), BanReason::Removed);
+
+		assert!(!rotator.is_banned_with(&1u64, BanReason::Removed));
+		assert!(!rotator.is_banned_with(&2u64, BanReason::Removed));
+		assert!(rotator.is_banned_with(&3u64, BanReason::Removed));
+		assert!(!rotator.is_banned_with(&4u64, BanReason::Removed));
+
+		rotator.ban(&now, iter::once(1u64), BanReason::Removed);
+		assert!(rotator.is_banned_with(&1u64, BanReason::Removed));
 	}
 
 	#[test]

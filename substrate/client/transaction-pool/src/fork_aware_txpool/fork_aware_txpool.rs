@@ -1862,6 +1862,9 @@ where
 					!contains
 				},
 			);
+			let txs = txs.filter(|(tx_hash, _)| {
+				!view.pool.validated_pool().is_banned_with(tx_hash, BanReason::Removed)
+			});
 			for (tx_hash, tx) in txs {
 				let resubmitted = match self.mempool.get_by_hash(tx_hash).await {
 					Some(tx) => (tx.source(), tx.tx()),
