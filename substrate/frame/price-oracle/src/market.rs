@@ -86,7 +86,7 @@ impl StoredMarket {
 	///
 	/// Needs an order book and a trades response. Rejects a response that belongs to none of the
 	/// queries, and a response larger than its query allows.
-	pub fn parse(
+	pub fn parse_responses(
 		&self,
 		responses: &[(QueryTag, Vec<u8>)],
 	) -> Result<(OrderBook, u64), MarketError> {
@@ -177,7 +177,7 @@ mod tests {
 		now_ms: u64,
 	) -> Result<Interval, MarketError> {
 		let responses: Vec<_> = responses.iter().map(|(tag, body)| (*tag, body.to_vec())).collect();
-		let (book, last_trade_ms) = market.parse(&responses)?;
+		let (book, last_trade_ms) = market.parse_responses(&responses)?;
 		market_interval(&book, last_trade_ms, now_ms, market.impact_size, market.max_trade_age_ms)
 			.map_err(MarketError::Unhealthy)
 	}

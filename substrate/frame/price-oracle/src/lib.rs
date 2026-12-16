@@ -886,8 +886,8 @@ impl<T: Config> Pallet<T> {
 
 	/// Price one market from the responses to its queries, at the node's time `now_ms`.
 	///
-	/// Reads the order book and the latest trade with [`StoredMarket::parse`], then prices
-	/// the market with [`market_interval`].
+	/// Reads the order book and the latest trade with [`StoredMarket::parse_responses`], then
+	/// prices the market with [`market_interval`].
 	///
 	/// Backs [`PriceOracleApi::parse`](sp_price_oracle::runtime_api::PriceOracleApi::parse).
 	pub fn parse_market(
@@ -898,7 +898,7 @@ impl<T: Config> Pallet<T> {
 		let market = Markets::<T>::get(id).ok_or(MarketError::UnknownMarket)?;
 		// parse the responses from the market queries. obtains the order book and the time of the
 		// latest trade.
-		let (book, last_trade_ms) = market.parse(&responses)?;
+		let (book, last_trade_ms) = market.parse_responses(&responses)?;
 		// The fill prices of `impact_size` on both sides of the book. Fails if the market is
 		// unhealthy.
 		let interval = market_interval(
