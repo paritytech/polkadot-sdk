@@ -96,3 +96,5 @@ crates:
   bump: patch
 - name: frame-executive
   bump: patch
+- name: sp-runtime
+  bump: major

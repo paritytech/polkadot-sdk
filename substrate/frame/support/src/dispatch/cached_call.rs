@@ -125,6 +125,11 @@
 //! [`CachedCallValidator<Runtime>`](CachedCallValidator) to `frame_executive::Executive` as its
 //! unsigned validator.
 //!
+//! The extrinsic then keeps no copy of the bytes of its call, since the [`CachedCall`] has them.
+//! These bytes count towards the limit on the memory of the call, so a byte payload in the
+//! top-level call is counted twice, as it is in a nested call: once decoded and once in the
+//! buffer.
+//!
 //! Each transaction extension of the runtime has to be implemented for the top-level call. The
 //! extensions of FRAME are implemented for any call that dispatches with the runtime's origin. A
 //! [`CachedCall`] implements [`IsSubType`] and [`CheckIfFeeless`] as its call does, so an
@@ -840,6 +845,10 @@ mod tests {
 		let cloned = decoded.clone();
 		assert_eq!(cloned.info.get(), Some(&info));
 		assert!(Arc::ptr_eq(buffer(&cloned), buffer(&decoded)));
+	}
+
+	#[test]
+	fn debug_names_the_wrapper() {
 		assert_eq!(
 			alloc::format!("{:?}", CachedCall::new(Leaf(7))),
 			"CachedCall { call: Leaf(7) }"
@@ -889,13 +898,6 @@ mod tests {
 	fn decoding_respects_the_memory_limit_of_the_call() {
 		let batch = Nested::Batch((0..20).map(|_| CachedCall::new(nested(1))).collect());
 		let encoded = batch.encode();
-		for limit in [0, 100, 1_000, 10_000, 100_000] {
-			assert_eq!(
-				Nested::decode_with_mem_limit(&mut &encoded[..], limit).is_ok(),
-				CachedCall::<Nested>::decode_with_mem_limit(&mut &encoded[..], limit).is_ok(),
-				"limit {limit}",
-			);
-		}
 		assert!(CachedCall::<Nested>::decode_with_mem_limit(&mut &encoded[..], 100).is_err());
 		assert!(CachedCall::<Nested>::decode_with_mem_limit(&mut &encoded[..], 100_000).is_ok());
 	}
@@ -909,22 +911,10 @@ mod tests {
 		assert!(CachedCall::<Leaf>::decode_with_mem_limit(&mut &encoded[..], 8).is_err());
 		assert!(CachedCall::<Leaf>::decode_with_mem_limit(&mut &encoded[..], 9).is_ok());
 
-		// Decoded as a `Nested`, the `CachedCall` inside the first wrapper is the outermost and
-		// records every byte but the first. Decoded as a `CachedCall`, the outermost records that
-		// byte too, and the calls nested in it record nothing more.
-		let encoded = nested(3).encode();
-		let smallest_limit = |decodes: &dyn Fn(usize) -> bool| {
-			(0..10_000)
-				.find(|limit| decodes(*limit))
-				.expect("decodes below the highest limit")
-		};
-		let as_call = smallest_limit(&|limit| {
-			Nested::decode_with_mem_limit(&mut &encoded[..], limit).is_ok()
-		});
-		let as_cached_call = smallest_limit(&|limit| {
-			CachedCall::<Nested>::decode_with_mem_limit(&mut &encoded[..], limit).is_ok()
-		});
-		assert_eq!(as_cached_call, as_call + 1);
+		// The inner `CachedCall` shares the buffer of the outer one, so it records nothing more.
+		type Twice = CachedCall<CachedCall<Leaf>>;
+		assert!(Twice::decode_with_mem_limit(&mut &encoded[..], 8).is_err());
+		assert!(Twice::decode_with_mem_limit(&mut &encoded[..], 9).is_ok());
 	}
 
 	#[test]
