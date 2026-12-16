@@ -311,7 +311,7 @@ mod benchmarks {
 		let remark: T::RuntimeCall = frame_system::Call::remark { remark: vec![] }.into();
 		let remark_size = remark.encoded_size();
 		// Decoding counts the memory of every call against `DEFAULT_MAX_CALL_SIZE`, so batch only
-		// as many empty remarks as decode and pad the first one up to the length.
+		// as many empty remarks as fit that limit and pad the first one up to the length.
 		let max_remarks =
 			DEFAULT_MAX_CALL_SIZE.saturating_sub(length) / size_of::<T::RuntimeCall>().max(1);
 		let remarks = (length / remark_size).min(max_remarks);

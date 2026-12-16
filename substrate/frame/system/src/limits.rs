@@ -155,11 +155,14 @@ const DEFAULT_NORMAL_RATIO: Perbill = Perbill::from_percent(75);
 /// `DispatchClass`-specific weight configuration.
 #[derive(Debug, Clone, codec::Encode, codec::Decode, TypeInfo)]
 pub struct WeightsPerClass {
-	/// Base weight of single extrinsic of given class.
+	/// Base weight of single extrinsic of given class, without the weight of decoding it.
 	pub base_extrinsic: Weight,
-	/// Maximal weight of single extrinsic, including its base weight.
+	/// Maximal weight of single extrinsic before dispatch, as
+	/// [`extrinsic_pre_dispatch_weight`] returns it.
 	///
 	/// `None` indicates that this class of extrinsics doesn't have a limit.
+	///
+	/// [`extrinsic_pre_dispatch_weight`]: crate::extrinsic_pre_dispatch_weight
 	pub max_extrinsic: Option<Weight>,
 	/// Block maximal total weight for all extrinsics of given class.
 	///

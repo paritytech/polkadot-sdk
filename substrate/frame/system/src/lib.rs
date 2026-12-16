@@ -322,9 +322,8 @@ pub mod pallet {
 			}
 		}
 
-		/// The extension weights of [`TestDefaultConfig`]: those of `()`, without a weight for
-		/// decoding an extrinsic, so that its length does not change the fees and weights that
-		/// tests expect.
+		/// The weights of `()` without a decode weight, so the length of an extrinsic does not
+		/// change the fees and weights tests expect.
 		pub struct TestExtensionsWeight;
 		impl crate::ExtensionsWeightInfo for TestExtensionsWeight {
 			fn check_genesis() -> Weight {

@@ -52,8 +52,8 @@ impl<T: Config + Send + Sync> CheckWeight<T>
 where
 	T::RuntimeCall: Dispatchable<Info = DispatchInfo, PostInfo = PostDispatchInfo>,
 {
-	/// Checks if the current extrinsic does not exceed the maximum weight a single extrinsic
-	/// with given `DispatchClass` can have.
+	/// Checks that the pre-dispatch weight of the extrinsic does not exceed the `max_extrinsic` of
+	/// its class.
 	fn check_extrinsic_weight(
 		info: &DispatchInfoOf<T::RuntimeCall>,
 		len: usize,
@@ -153,7 +153,8 @@ where
 	}
 }
 
-/// Returns the weight that `CheckWeight` books for an extrinsic before dispatch.
+/// Returns the weight that `CheckWeight` books for an extrinsic before dispatch: its call and
+/// extensions, its base weight, the weight of decoding it, and its length as proof size.
 pub fn extrinsic_pre_dispatch_weight<T: Config>(
 	maximum_weight: &BlockWeights,
 	info: &DispatchInfo,
@@ -795,8 +796,7 @@ mod tests {
 			for class in DispatchClass::non_mandatory() {
 				let weights = block_weights();
 				let weights = weights.get(*class);
-				// What the limit leaves for the call: without the base weight, 2 for each of the
-				// 20 bytes, and the length as proof size.
+				// The limit minus the base weight, 2 per byte and the length as proof size.
 				let call_weight = weights.max_extrinsic.unwrap() -
 					weights.base_extrinsic -
 					Weight::from_parts(40, 20);
