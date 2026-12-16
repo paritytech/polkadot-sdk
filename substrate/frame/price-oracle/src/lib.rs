@@ -552,7 +552,7 @@ pub mod pallet {
 		}
 
 		/// Add or update a market. Its pair must be registered.
-		#[pallet::call_index(5)]
+		#[pallet::call_index(3)]
 		#[pallet::weight(T::WeightInfo::set_market())]
 		pub fn set_market(
 			origin: OriginFor<T>,
@@ -570,21 +570,8 @@ pub mod pallet {
 			Ok(())
 		}
 
-		/// Add or update a pair.
-		///
-		/// `market_quorum` must be non-zero.
-		#[pallet::call_index(7)]
-		#[pallet::weight(T::WeightInfo::set_pair())]
-		pub fn set_pair(origin: OriginFor<T>, pair: PairId, config: PairConfig) -> DispatchResult {
-			T::AdminOrigin::ensure_origin(origin)?;
-			ensure!(config.market_quorum >= 1, Error::<T>::InvalidParameters);
-			Pairs::<T>::insert(pair, config);
-			Self::deposit_event(Event::PairSet { pair });
-			Ok(())
-		}
-
 		/// Remove a market.
-		#[pallet::call_index(6)]
+		#[pallet::call_index(4)]
 		#[pallet::weight(T::WeightInfo::remove_market())]
 		pub fn remove_market(origin: OriginFor<T>, id: MarketId) -> DispatchResult {
 			T::AdminOrigin::ensure_origin(origin)?;
@@ -594,11 +581,24 @@ pub mod pallet {
 			Ok(())
 		}
 
+		/// Add or update a pair.
+		///
+		/// `market_quorum` must be non-zero.
+		#[pallet::call_index(5)]
+		#[pallet::weight(T::WeightInfo::set_pair())]
+		pub fn set_pair(origin: OriginFor<T>, pair: PairId, config: PairConfig) -> DispatchResult {
+			T::AdminOrigin::ensure_origin(origin)?;
+			ensure!(config.market_quorum >= 1, Error::<T>::InvalidParameters);
+			Pairs::<T>::insert(pair, config);
+			Self::deposit_event(Event::PairSet { pair });
+			Ok(())
+		}
+
 		/// Set the cross rates of a pair. An empty list removes them.
 		///
 		/// All pairs involved must be registered. A pair used as a `rate` cannot have cross rates
 		/// of its own, since such a `rate` is not used when pricing.
-		#[pallet::call_index(8)]
+		#[pallet::call_index(6)]
 		#[pallet::weight(T::WeightInfo::set_cross_rates())]
 		pub fn set_cross_rates(
 			origin: OriginFor<T>,
@@ -630,7 +630,7 @@ pub mod pallet {
 		/// Remove a pair, along with its cross rates, votes and price.
 		///
 		/// The pair must have no markets and not be used in the cross rates of another pair.
-		#[pallet::call_index(9)]
+		#[pallet::call_index(7)]
 		#[pallet::weight(T::WeightInfo::remove_pair())]
 		pub fn remove_pair(origin: OriginFor<T>, pair: PairId) -> DispatchResult {
 			T::AdminOrigin::ensure_origin(origin)?;

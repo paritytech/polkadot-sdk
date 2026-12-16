@@ -33,6 +33,9 @@ use sp_price_oracle::{
 };
 use sp_runtime::FixedU128;
 
+/// The maximum number of queries a market can have.
+pub type MaxQueries = ConstU32<4>;
+
 /// Represents a market and it's parameters stored on-chain as a pair pricing configuration.
 #[derive(
 	Clone, PartialEq, Eq, Debug, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, TypeInfo,
@@ -53,28 +56,6 @@ pub struct StoredMarket {
 	pub max_trade_age_ms: u32,
 	/// Inactive markets are kept in storage but not served to the nodes.
 	pub active: bool,
-}
-
-/// The maximum number of queries a market can have.
-pub type MaxQueries = ConstU32<4>;
-
-/// A query of a market: a request with the schema to read its response.
-#[derive(
-	Clone, PartialEq, Eq, Debug, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, TypeInfo,
-)]
-pub struct StoredQuery {
-	/// Tells which response belongs to this query.
-	pub tag: QueryTag,
-	/// What the node requests.
-	pub request: StoredRequest,
-	/// How the response is read.
-	pub response: ResponseSchema,
-}
-
-impl From<StoredQuery> for Query {
-	fn from(q: StoredQuery) -> Self {
-		Query { tag: q.tag, request: q.request.into() }
-	}
 }
 
 impl StoredMarket {
@@ -107,6 +88,25 @@ impl StoredMarket {
 			}
 		}
 		Ok((book.ok_or(MarketError::NoOrderBook)?, latest_trade_ms.ok_or(MarketError::NoTrades)?))
+	}
+}
+
+/// A query of a market: a request with the schema to read its response.
+#[derive(
+	Clone, PartialEq, Eq, Debug, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, TypeInfo,
+)]
+pub struct StoredQuery {
+	/// Tells which response belongs to this query.
+	pub tag: QueryTag,
+	/// What the node requests.
+	pub request: StoredRequest,
+	/// How the response is read.
+	pub response: ResponseSchema,
+}
+
+impl From<StoredQuery> for Query {
+	fn from(q: StoredQuery) -> Self {
+		Query { tag: q.tag, request: q.request.into() }
 	}
 }
 

@@ -495,6 +495,47 @@ pub fn gate_perp(
 	)
 }
 
+/// The Bitget spot market of `symbol`.
+///
+/// The book is `{"data": {"bids": [[price, size], ..], "asks": [..]}}` and the trades are
+/// `{"data": [{"ts": "ms", ..}, ..]}`.
+pub fn bitget_spot(
+	pair: PairId,
+	symbol: &str,
+	impact_size: Price,
+	max_trade_age_ms: u32,
+) -> Option<StoredMarket> {
+	const HOST: &str = "api.bitget.com";
+	market(
+		pair,
+		Price::one(),
+		impact_size,
+		max_trade_age_ms,
+		book(
+			request(
+				HOST,
+				"/api/v2/spot/market/orderbook",
+				&[("symbol", symbol), ("type", "step0"), ("limit", DEPTH)],
+				MAX_BOOK_BYTES,
+			)?,
+			&[PathStep::key("data")?, PathStep::key("bids")?],
+			&[PathStep::key("data")?, PathStep::key("asks")?],
+			ARRAY,
+		)?,
+		trades(
+			request(
+				HOST,
+				"/api/v2/spot/market/fills",
+				&[("symbol", symbol), ("limit", TRADES_LIMIT)],
+				MAX_TRADES_BYTES,
+			)?,
+			&[PathStep::key("data")?],
+			&[PathStep::key("ts")?],
+			TimestampFormat::Milliseconds,
+		)?,
+	)
+}
+
 /// The Bitget USDT perpetual of `symbol`. Sizes are in the base asset.
 ///
 /// The book is `{"data": {"bids": [[price, size], ..], "asks": [..]}}` and the trades are
@@ -579,48 +620,6 @@ pub fn coinbase_spot(
 	)
 }
 
-/// The Kraken Futures perpetual of `symbol`. Sizes are in the base asset.
-///
-/// The book is `{"orderBook": {"bids": [[price, size], ..], "asks": [..]}}` and the ticker,
-/// with the last trade, is `{"ticker": {"lastTime": iso8601, ..}}`.
-pub fn kraken_perp(
-	pair: PairId,
-	symbol: &str,
-	impact_size: Price,
-	max_trade_age_ms: u32,
-) -> Option<StoredMarket> {
-	const HOST: &str = "futures.kraken.com";
-	market(
-		pair,
-		Price::one(),
-		impact_size,
-		max_trade_age_ms,
-		book(
-			request(
-				HOST,
-				"/derivatives/api/v3/orderbook",
-				&[("symbol", symbol)],
-				MAX_FULL_BOOK_BYTES,
-			)?,
-			&[PathStep::key("orderBook")?, PathStep::key("bids")?],
-			&[PathStep::key("orderBook")?, PathStep::key("asks")?],
-			ARRAY,
-		)?,
-		trades(
-			request(
-				HOST,
-				&format!("/derivatives/api/v3/tickers/{symbol}"),
-				&[],
-				// The ticker carries the day's statistics as well.
-				MAX_TRADES_BYTES,
-			)?,
-			&[PathStep::key("ticker")?],
-			&[PathStep::key("lastTime")?],
-			TimestampFormat::Iso8601,
-		)?,
-	)
-}
-
 /// The Kraken spot market queried as `pair_name`. The response is keyed by `key`, Kraken's own
 /// name of the pair, which can differ from the queried one: USDT/USD is queried as `USDTUSD`
 /// and keyed `USDTZUSD`.
@@ -665,17 +664,17 @@ pub fn kraken_spot(
 	)
 }
 
-/// The Bitget spot market of `symbol`.
+/// The Kraken Futures perpetual of `symbol`. Sizes are in the base asset.
 ///
-/// The book is `{"data": {"bids": [[price, size], ..], "asks": [..]}}` and the trades are
-/// `{"data": [{"ts": "ms", ..}, ..]}`.
-pub fn bitget_spot(
+/// The book is `{"orderBook": {"bids": [[price, size], ..], "asks": [..]}}` and the ticker,
+/// with the last trade, is `{"ticker": {"lastTime": iso8601, ..}}`.
+pub fn kraken_perp(
 	pair: PairId,
 	symbol: &str,
 	impact_size: Price,
 	max_trade_age_ms: u32,
 ) -> Option<StoredMarket> {
-	const HOST: &str = "api.bitget.com";
+	const HOST: &str = "futures.kraken.com";
 	market(
 		pair,
 		Price::one(),
@@ -684,24 +683,25 @@ pub fn bitget_spot(
 		book(
 			request(
 				HOST,
-				"/api/v2/spot/market/orderbook",
-				&[("symbol", symbol), ("type", "step0"), ("limit", DEPTH)],
-				MAX_BOOK_BYTES,
+				"/derivatives/api/v3/orderbook",
+				&[("symbol", symbol)],
+				MAX_FULL_BOOK_BYTES,
 			)?,
-			&[PathStep::key("data")?, PathStep::key("bids")?],
-			&[PathStep::key("data")?, PathStep::key("asks")?],
+			&[PathStep::key("orderBook")?, PathStep::key("bids")?],
+			&[PathStep::key("orderBook")?, PathStep::key("asks")?],
 			ARRAY,
 		)?,
 		trades(
 			request(
 				HOST,
-				"/api/v2/spot/market/fills",
-				&[("symbol", symbol), ("limit", TRADES_LIMIT)],
+				&format!("/derivatives/api/v3/tickers/{symbol}"),
+				&[],
+				// The ticker carries the day's statistics as well.
 				MAX_TRADES_BYTES,
 			)?,
-			&[PathStep::key("data")?],
-			&[PathStep::key("ts")?],
-			TimestampFormat::Milliseconds,
+			&[PathStep::key("ticker")?],
+			&[PathStep::key("lastTime")?],
+			TimestampFormat::Iso8601,
 		)?,
 	)
 }
@@ -1003,6 +1003,13 @@ mod tests {
 	}
 
 	#[test]
+	fn bitget_spot_fixture() {
+		let market = bitget_spot(PAIR, "USDTUSD", impact_size(), MAX_TRADE_AGE_MS).unwrap();
+		let (book, trades) = (fixture!("bitget_spot_book"), fixture!("bitget_spot_trades"));
+		assert_prices_at(&market, book, trades, NOW_USDT_MS);
+	}
+
+	#[test]
 	fn bitget_perp_fixture() {
 		let market = bitget_perp(PAIR, "DOTUSDT", impact_size(), MAX_TRADE_AGE_MS).unwrap();
 		assert_prices(&market, fixture!("bitget_perp_book"), fixture!("bitget_perp_trades"));
@@ -1015,12 +1022,6 @@ mod tests {
 	}
 
 	#[test]
-	fn kraken_perp_fixture() {
-		let market = kraken_perp(PAIR, "PF_DOTUSD", impact_size(), MAX_TRADE_AGE_MS).unwrap();
-		assert_prices(&market, fixture!("kraken_perp_book"), fixture!("kraken_perp_trades"));
-	}
-
-	#[test]
 	fn kraken_spot_fixture() {
 		let market =
 			kraken_spot(PAIR, "USDTUSD", "USDTZUSD", impact_size(), MAX_TRADE_AGE_MS).unwrap();
@@ -1029,10 +1030,9 @@ mod tests {
 	}
 
 	#[test]
-	fn bitget_spot_fixture() {
-		let market = bitget_spot(PAIR, "USDTUSD", impact_size(), MAX_TRADE_AGE_MS).unwrap();
-		let (book, trades) = (fixture!("bitget_spot_book"), fixture!("bitget_spot_trades"));
-		assert_prices_at(&market, book, trades, NOW_USDT_MS);
+	fn kraken_perp_fixture() {
+		let market = kraken_perp(PAIR, "PF_DOTUSD", impact_size(), MAX_TRADE_AGE_MS).unwrap();
+		assert_prices(&market, fixture!("kraken_perp_book"), fixture!("kraken_perp_trades"));
 	}
 
 	#[test]

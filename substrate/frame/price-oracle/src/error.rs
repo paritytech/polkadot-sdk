@@ -44,42 +44,6 @@ pub enum MarketError {
 	Unhealthy(HealthError),
 }
 
-/// Why a response could not be read.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ResponseError {
-	NotJson,
-	PathNotFound,
-	NotAnArray,
-	MalformedLevel,
-	MalformedTime,
-	NoTrades,
-}
-
-/// Why a market failed a health check.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum HealthError {
-	/// The book has no level on either side.
-	EmptyBook,
-	/// The best bid is not below the best ask.
-	CrossedBook,
-	/// The latest trade is older than
-	/// [`StoredMarket::max_trade_age_ms`](crate::StoredMarket::max_trade_age_ms).
-	StaleTrades,
-	/// Arithmetic overflow.
-	Overflow,
-}
-
-/// Why a pair has no price.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum PricingError {
-	/// The pair has fewer markets than its quorum.
-	BelowQuorum,
-	/// Half of the markets or fewer fill the bid side, or the ask side.
-	SideUnfilled,
-	/// The lower edge of the band is above the upper one.
-	CrossedBand,
-}
-
 impl MarketError {
 	/// The identifier of this error, as the node logs it and uses it as a metric label. A value
 	/// may be added but not changed.
@@ -93,45 +57,6 @@ impl MarketError {
 			Self::NoOrderBook => "no_book_response",
 			Self::NoTrades => "no_trades_response",
 			Self::Unhealthy(e) => e.as_str(),
-		}
-	}
-}
-
-impl ResponseError {
-	/// The identifier of this error, as the node logs it and uses it as a metric label. A value
-	/// may be added but not changed.
-	pub const fn as_str(&self) -> &'static str {
-		match self {
-			Self::NotJson => "not_json",
-			Self::PathNotFound => "path_not_found",
-			Self::NotAnArray => "not_an_array",
-			Self::MalformedLevel => "malformed_level",
-			Self::MalformedTime => "malformed_time",
-			Self::NoTrades => "no_trades",
-		}
-	}
-}
-
-impl HealthError {
-	/// The identifier of this error, as the node logs it and uses it as a metric label. A value
-	/// may be added but not changed.
-	pub const fn as_str(&self) -> &'static str {
-		match self {
-			Self::EmptyBook => "empty_book",
-			Self::CrossedBook => "crossed_book",
-			Self::StaleTrades => "stale_trades",
-			Self::Overflow => "fill_overflow",
-		}
-	}
-}
-
-impl PricingError {
-	/// The identifier of this error, as the node logs it. A value may be added but not changed.
-	pub const fn as_str(&self) -> &'static str {
-		match self {
-			Self::BelowQuorum => "below_quorum",
-			Self::SideUnfilled => "side_unfilled",
-			Self::CrossedBand => "crossed_band",
 		}
 	}
 }
@@ -155,10 +80,85 @@ impl From<MarketError> for ParseError {
 	}
 }
 
+/// Why a response could not be read.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ResponseError {
+	NotJson,
+	PathNotFound,
+	NotAnArray,
+	MalformedLevel,
+	MalformedTime,
+	NoTrades,
+}
+
+impl ResponseError {
+	/// The identifier of this error, as the node logs it and uses it as a metric label. A value
+	/// may be added but not changed.
+	pub const fn as_str(&self) -> &'static str {
+		match self {
+			Self::NotJson => "not_json",
+			Self::PathNotFound => "path_not_found",
+			Self::NotAnArray => "not_an_array",
+			Self::MalformedLevel => "malformed_level",
+			Self::MalformedTime => "malformed_time",
+			Self::NoTrades => "no_trades",
+		}
+	}
+}
+
+/// Why a market failed a health check.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum HealthError {
+	/// The book has no level on either side.
+	EmptyBook,
+	/// The best bid is not below the best ask.
+	CrossedBook,
+	/// The latest trade is older than
+	/// [`StoredMarket::max_trade_age_ms`](crate::StoredMarket::max_trade_age_ms).
+	StaleTrades,
+	/// Arithmetic overflow.
+	Overflow,
+}
+
+impl HealthError {
+	/// The identifier of this error, as the node logs it and uses it as a metric label. A value
+	/// may be added but not changed.
+	pub const fn as_str(&self) -> &'static str {
+		match self {
+			Self::EmptyBook => "empty_book",
+			Self::CrossedBook => "crossed_book",
+			Self::StaleTrades => "stale_trades",
+			Self::Overflow => "fill_overflow",
+		}
+	}
+}
+
+/// Why a pair has no price.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PricingError {
+	/// The pair has fewer markets than its quorum.
+	BelowQuorum,
+	/// Half of the markets or fewer fill the bid side, or the ask side.
+	SideUnfilled,
+	/// The lower edge of the band is above the upper one.
+	CrossedBand,
+}
+
+impl PricingError {
+	/// The identifier of this error, as the node logs it. A value may be added but not changed.
+	pub const fn as_str(&self) -> &'static str {
+		match self {
+			Self::BelowQuorum => "below_quorum",
+			Self::SideUnfilled => "side_unfilled",
+			Self::CrossedBand => "crossed_band",
+		}
+	}
+}
+
 /// How a pair was priced, as text for the logs of the node: the `error` if the pair has no
 /// price, the `band` if each side has a median edge, and how many of the `markets` fill the bid
 /// and the ask side, e.g. `crossed_band, L 1.2, U 1.1, bids 3/3, asks 3/3`.
-pub fn pair_note(
+pub fn pricing_note(
 	error: Option<PricingError>,
 	band: Option<(Price, Price)>,
 	markets: u32,

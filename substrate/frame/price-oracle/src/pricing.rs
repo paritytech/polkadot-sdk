@@ -66,7 +66,7 @@
 //! [`StoredMarket::max_trade_age_ms`]: crate::StoredMarket::max_trade_age_ms
 
 use crate::{
-	error::{pair_note, HealthError, MarketError, PricingError},
+	error::{pricing_note, HealthError, MarketError, PricingError},
 	response::{RawLevel, RawOrderBook},
 	StoredMarket,
 };
@@ -312,8 +312,17 @@ fn price_pair(
 		inputs: markets,
 		quorum: market_quorum,
 		price: price.ok(),
-		note: pair_note(price.err(), band, markets, lowers.len() as u32, uppers.len() as u32),
+		note: pricing_note(price.err(), band, markets, lowers.len() as u32, uppers.len() as u32),
 	}
+}
+
+/// The median of `prices`: the middle one, or the mean of the middle two. Returns `None` if
+/// `prices` is empty. Sorts `prices`.
+pub fn median(prices: &mut [Price]) -> Option<Price> {
+	// Equal prices are indistinguishable, so a stable sort would give the same result.
+	prices.sort_unstable();
+	// All prices are given, none is missing.
+	median_edge(prices, prices.len())
 }
 
 /// The median of `count` prices, where only the first part or all given in `filled`.
@@ -341,15 +350,6 @@ fn mean(a: Price, b: Price) -> Price {
 	let (low, high) = (a.min(b).into_inner(), a.max(b).into_inner());
 	// From the lower one, half the way to the higher one. The sum of both could overflow.
 	Price::from_inner(low + (high - low) / 2)
-}
-
-/// The median of `prices`: the middle one, or the mean of the middle two. Returns `None` if
-/// `prices` is empty. Sorts `prices`.
-pub fn median(prices: &mut [Price]) -> Option<Price> {
-	// Equal prices are indistinguishable, so a stable sort would give the same result.
-	prices.sort_unstable();
-	// All prices are given, none is missing.
-	median_edge(prices, prices.len())
 }
 
 #[cfg(test)]
@@ -444,56 +444,6 @@ mod market_interval_tests {
 			market_interval(&book(), now, now + 300_001, impact_size(), MAX_TRADE_AGE_MS),
 			Err(HealthError::StaleTrades)
 		);
-	}
-}
-
-#[cfg(test)]
-mod median_tests {
-	use super::*;
-
-	fn p(units: u128, thousandths: u128) -> Price {
-		Price::from_rational(units * 1_000 + thousandths, 1_000)
-	}
-
-	#[test]
-	fn median_of_nothing_is_none() {
-		assert_eq!(median(&mut []), None);
-	}
-
-	#[test]
-	fn median_of_one_is_that_one() {
-		assert_eq!(median(&mut [p(4, 200)]), Some(p(4, 200)));
-	}
-
-	#[test]
-	fn median_of_odd_count_is_the_middle_one() {
-		let mut prices = [p(4, 300), p(4, 100), p(9, 0), p(4, 200), p(0, 1)];
-		assert_eq!(median(&mut prices), Some(p(4, 200)));
-	}
-
-	#[test]
-	fn median_of_even_count_is_the_mean_of_the_middle_two() {
-		let mut prices = [p(4, 400), p(4, 100), p(4, 200), p(9, 0)];
-		assert_eq!(median(&mut prices), Some(p(4, 300)));
-	}
-
-	#[test]
-	fn mean_of_two_rounds_down_on_odd_inner_sum() {
-		let a = Price::from_inner(3);
-		let b = Price::from_inner(4);
-		assert_eq!(median(&mut [a, b]), Some(Price::from_inner(3)));
-		assert_eq!(
-			median(&mut [Price::from_inner(u128::MAX), Price::from_inner(u128::MAX)]),
-			Some(Price::from_inner(u128::MAX))
-		);
-	}
-
-	#[test]
-	fn mean_of_a_price_with_itself_is_that_price() {
-		for inner in [0, 1, 2, 3, u128::MAX - 1, u128::MAX] {
-			let price = Price::from_inner(inner);
-			assert_eq!(mean(price, price), price);
-		}
 	}
 }
 
@@ -710,6 +660,56 @@ mod band_tests {
 				"{} filled of {count}",
 				filled.len()
 			);
+		}
+	}
+}
+
+#[cfg(test)]
+mod median_tests {
+	use super::*;
+
+	fn p(units: u128, thousandths: u128) -> Price {
+		Price::from_rational(units * 1_000 + thousandths, 1_000)
+	}
+
+	#[test]
+	fn median_of_nothing_is_none() {
+		assert_eq!(median(&mut []), None);
+	}
+
+	#[test]
+	fn median_of_one_is_that_one() {
+		assert_eq!(median(&mut [p(4, 200)]), Some(p(4, 200)));
+	}
+
+	#[test]
+	fn median_of_odd_count_is_the_middle_one() {
+		let mut prices = [p(4, 300), p(4, 100), p(9, 0), p(4, 200), p(0, 1)];
+		assert_eq!(median(&mut prices), Some(p(4, 200)));
+	}
+
+	#[test]
+	fn median_of_even_count_is_the_mean_of_the_middle_two() {
+		let mut prices = [p(4, 400), p(4, 100), p(4, 200), p(9, 0)];
+		assert_eq!(median(&mut prices), Some(p(4, 300)));
+	}
+
+	#[test]
+	fn mean_of_two_rounds_down_on_odd_inner_sum() {
+		let a = Price::from_inner(3);
+		let b = Price::from_inner(4);
+		assert_eq!(median(&mut [a, b]), Some(Price::from_inner(3)));
+		assert_eq!(
+			median(&mut [Price::from_inner(u128::MAX), Price::from_inner(u128::MAX)]),
+			Some(Price::from_inner(u128::MAX))
+		);
+	}
+
+	#[test]
+	fn mean_of_a_price_with_itself_is_that_price() {
+		for inner in [0, 1, 2, 3, u128::MAX - 1, u128::MAX] {
+			let price = Price::from_inner(inner);
+			assert_eq!(mean(price, price), price);
 		}
 	}
 }

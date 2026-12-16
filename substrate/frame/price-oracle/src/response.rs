@@ -58,6 +58,45 @@ pub enum ResponseSchema {
 	},
 }
 
+/// Market data extracted from a single query response.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum ParsedResponse {
+	OrderBook(RawOrderBook),
+	/// Unix time of the latest trade, in milliseconds.
+	LatestTradeMs(u64),
+}
+
+impl ResponseSchema {
+	/// Parse `body` according to this schema.
+	pub fn parse(&self, body: &[u8]) -> Result<ParsedResponse, ResponseError> {
+		let doc: Value = serde_json::from_slice(body).map_err(|_| ResponseError::NotJson)?;
+		let select = |path: &Path| value_at(&doc, path).ok_or(ResponseError::PathNotFound);
+		match self {
+			Self::OrderBook { bids, asks, layout } => {
+				let bids = layout.parse_side(select(bids)?)?;
+				let asks = layout.parse_side(select(asks)?)?;
+				Ok(ParsedResponse::OrderBook(RawOrderBook::from_sides(bids, asks)))
+			},
+			Self::Trades { trades, time, format } => {
+				let value = select(trades)?;
+				let rows = match value {
+					Value::Array(rows) => rows.as_slice(),
+					Value::Object(_) => core::slice::from_ref(value),
+					_ => return Err(ResponseError::NotAnArray),
+				};
+				let mut latest = None;
+				for row in rows {
+					let ms = value_at(row, time)
+						.and_then(|value| format.parse_unix_ms(value))
+						.ok_or(ResponseError::MalformedTime)?;
+					latest = Some(latest.map_or(ms, |n: u64| n.max(ms)));
+				}
+				latest.map(ParsedResponse::LatestTradeMs).ok_or(ResponseError::NoTrades)
+			},
+		}
+	}
+}
+
 /// A sequence of steps relative to a JSON value. An empty path selects that value.
 pub type Path = BoundedVec<PathStep, MaxPathDepth>;
 
@@ -182,45 +221,6 @@ impl RawOrderBook {
 		bids.sort_unstable_by_key(|level| core::cmp::Reverse(level.price));
 		asks.sort_unstable_by_key(|level| level.price);
 		Self { bids, asks }
-	}
-}
-
-/// Market data extracted from a single query response.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub enum ParsedResponse {
-	OrderBook(RawOrderBook),
-	/// Unix time of the latest trade, in milliseconds.
-	LatestTradeMs(u64),
-}
-
-impl ResponseSchema {
-	/// Parse `body` according to this schema.
-	pub fn parse(&self, body: &[u8]) -> Result<ParsedResponse, ResponseError> {
-		let doc: Value = serde_json::from_slice(body).map_err(|_| ResponseError::NotJson)?;
-		let select = |path: &Path| value_at(&doc, path).ok_or(ResponseError::PathNotFound);
-		match self {
-			Self::OrderBook { bids, asks, layout } => {
-				let bids = layout.parse_side(select(bids)?)?;
-				let asks = layout.parse_side(select(asks)?)?;
-				Ok(ParsedResponse::OrderBook(RawOrderBook::from_sides(bids, asks)))
-			},
-			Self::Trades { trades, time, format } => {
-				let value = select(trades)?;
-				let rows = match value {
-					Value::Array(rows) => rows.as_slice(),
-					Value::Object(_) => core::slice::from_ref(value),
-					_ => return Err(ResponseError::NotAnArray),
-				};
-				let mut latest = None;
-				for row in rows {
-					let ms = value_at(row, time)
-						.and_then(|value| format.parse_unix_ms(value))
-						.ok_or(ResponseError::MalformedTime)?;
-					latest = Some(latest.map_or(ms, |n: u64| n.max(ms)));
-				}
-				latest.map(ParsedResponse::LatestTradeMs).ok_or(ResponseError::NoTrades)
-			},
-		}
 	}
 }
 
