@@ -114,6 +114,20 @@ mod benchmarks {
 			T::UpdateOrigin::try_successful_origin().map_err(|_| BenchmarkError::Weightless)?;
 
 		let new_invulnerables = register_validators::<T>(b);
+
+		// `set_invulnerables` refuses to leave fewer than `MinEligibleCollators` eligible
+		// collators, so top up with candidates when `b` alone is below the minimum.
+		let missing = T::MinEligibleCollators::get().saturating_sub(b);
+		let deposit = CandidacyBond::<T>::get();
+		for i in 0..missing {
+			let (who, _, _) = validator::<T>(b + i);
+			CandidateList::<T>::try_mutate(|list| {
+				list.try_push(CandidateInfo { who, deposit }).unwrap();
+				Ok::<(), BenchmarkError>(())
+			})
+			.unwrap();
+		}
+
 		let mut sorted_new_invulnerables = new_invulnerables.clone();
 		sorted_new_invulnerables.sort();
 

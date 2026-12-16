@@ -99,6 +99,84 @@ fn set_invulnerables_cannot_wipe_collators_via_unregistered_keys() {
 }
 
 #[test]
+fn set_invulnerables_respects_min_eligible_collators() {
+	new_test_ext().execute_with(|| {
+		MinEligible::set(4);
+		assert_eq!(Invulnerables::<Test>::get(), vec![1, 2]);
+		assert_eq!(CandidateList::<Test>::get().iter().count(), 0);
+
+		// Fewer valid invulnerables than the minimum, and no candidates to make up the difference.
+		for too_few in [vec![], vec![1], vec![1, 2, 3]] {
+			assert_noop!(
+				CollatorSelection::set_invulnerables(
+					RuntimeOrigin::signed(RootAccount::get()),
+					too_few
+				),
+				Error::<Test>::TooFewEligibleCollators,
+			);
+			assert_eq!(Invulnerables::<Test>::get(), vec![1, 2]);
+		}
+
+		// Exactly the minimum is fine.
+		assert_ok!(CollatorSelection::set_invulnerables(
+			RuntimeOrigin::signed(RootAccount::get()),
+			vec![4, 3, 2, 1]
+		));
+		assert_eq!(Invulnerables::<Test>::get(), vec![1, 2, 3, 4]);
+	});
+}
+
+#[test]
+fn set_invulnerables_min_eligible_collators_counts_only_valid_accounts() {
+	new_test_ext().execute_with(|| {
+		MinEligible::set(4);
+
+		// 42 has no registered keys and is dropped, which leaves 3 < 4.
+		assert_noop!(
+			CollatorSelection::set_invulnerables(
+				RuntimeOrigin::signed(RootAccount::get()),
+				vec![1, 2, 3, 42]
+			),
+			Error::<Test>::TooFewEligibleCollators,
+		);
+		assert_eq!(Invulnerables::<Test>::get(), vec![1, 2]);
+
+		// Same list with one more valid account reaches the minimum after filtering.
+		assert_ok!(CollatorSelection::set_invulnerables(
+			RuntimeOrigin::signed(RootAccount::get()),
+			vec![1, 2, 3, 4, 42]
+		));
+		assert_eq!(Invulnerables::<Test>::get(), vec![1, 2, 3, 4]);
+	});
+}
+
+#[test]
+fn set_invulnerables_min_eligible_collators_counts_candidates() {
+	new_test_ext().execute_with(|| {
+		MinEligible::set(4);
+		assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(3)));
+		assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(4)));
+
+		// 2 candidates + 1 invulnerable < 4.
+		assert_noop!(
+			CollatorSelection::set_invulnerables(
+				RuntimeOrigin::signed(RootAccount::get()),
+				vec![1]
+			),
+			Error::<Test>::TooFewEligibleCollators,
+		);
+		assert_eq!(Invulnerables::<Test>::get(), vec![1, 2]);
+
+		// 2 candidates + 2 invulnerables == 4.
+		assert_ok!(CollatorSelection::set_invulnerables(
+			RuntimeOrigin::signed(RootAccount::get()),
+			vec![2, 1]
+		));
+		assert_eq!(Invulnerables::<Test>::get(), vec![1, 2]);
+	});
+}
+
+#[test]
 fn add_invulnerable_works() {
 	new_test_ext().execute_with(|| {
 		initialize_to_block(1);
