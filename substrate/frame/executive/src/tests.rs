@@ -606,6 +606,15 @@ fn call_transfer(dest: u64, value: u64) -> RuntimeCall {
 }
 
 #[test]
+fn decoding_an_extrinsic_with_cached_call_does_not_copy_the_call_bytes() {
+	let xt = UncheckedXt::new_signed(call_transfer(2, 69).into(), 1, 1.into(), tx_ext(0, 0));
+	let encoded = xt.encode();
+	let decoded = UncheckedXt::decode(&mut &encoded[..]).unwrap();
+	assert!(decoded.encoded_call.is_none());
+	assert_eq!(decoded.encode(), encoded);
+}
+
+#[test]
 fn balance_transfer_dispatch_works() {
 	let mut t = frame_system::GenesisConfig::<Runtime>::default().build_storage().unwrap();
 	pallet_balances::GenesisConfig::<Runtime> { balances: vec![(1, 211)], ..Default::default() }

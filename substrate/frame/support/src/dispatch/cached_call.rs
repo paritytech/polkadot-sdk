@@ -268,6 +268,7 @@ impl<Call: GetDispatchInfo> GetDispatchInfo for CachedCall<Call> {
 }
 
 impl<Call: Dispatchable> Dispatchable for CachedCall<Call> {
+	const PRESERVES_ENCODED_BYTES: bool = true;
 	type RuntimeOrigin = Call::RuntimeOrigin;
 	type Config = Call::Config;
 	type Info = Call::Info;
