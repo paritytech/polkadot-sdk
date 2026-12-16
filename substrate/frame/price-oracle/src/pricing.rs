@@ -17,11 +17,10 @@
 
 //! Order book pricing: the execution band.
 //!
-//! **Inputs:** the active order books of a pair's markets, sorted best-first with amounts in base
-//! asset units; latest trade times; this tick's prices of the cross rates; and each node's
-//! previous price `p`, initially unset. Convert contract amounts to base asset units with
-//! `contract_size` before calculating fill prices. Each configured spot or perpetual market
-//! contributes one equally weighted [`Interval`].
+//! [`price_market`] reads the order book and latest trade time from a market's query responses.
+//! It converts contract amounts to base asset units using `contract_size` and computes one
+//! [`Interval`] per healthy market. [`price_pairs`] combines these intervals with equal weight,
+//! using this tick's cross rates and the node's previous price `p`, initially unset.
 //!
 //! 1. **Select books.** Exclude missing books, books with no level on either side, invalid levels
 //!    (zero price), stale trades (age > [`StoredMarket::max_trade_age_ms`]), markets of a cross
@@ -63,18 +62,17 @@
 //! this tick's price of a `rate` to convert the `source` markets, even if the price is unchanged.
 //! If the `rate` has no price, skip the `source` markets for that tick.
 //!
-//! The steps are in [`market_interval`] (1 and 2) and [`price_pairs`] (3 to 5).
-//!
 //! [`StoredMarket::impact_size`]: crate::StoredMarket::impact_size
 //! [`StoredMarket::max_trade_age_ms`]: crate::StoredMarket::max_trade_age_ms
 
 use crate::{
 	error::{pair_note, HealthError, MarketError, PricingError},
 	response::{RawLevel, RawOrderBook},
+	StoredMarket,
 };
 use alloc::{collections::BTreeMap, vec::Vec};
 use codec::{Decode, Encode};
-use sp_price_oracle::{PairAggregate, PairId, Price};
+use sp_price_oracle::{market::QueryTag, PairAggregate, PairId, Price};
 use sp_runtime::traits::{CheckedAdd, CheckedDiv, CheckedMul, CheckedSub, Zero};
 
 /// The prices at which a market fills [`StoredMarket::impact_size`] on each side of its book.
@@ -135,12 +133,31 @@ impl OrderBook {
 	}
 }
 
+/// Price a market from its query responses at the node's time `now_ms`.
+///
+/// Reject malformed responses, empty or crossed books, and stale trades. A side that cannot
+/// fill the market's impact size contributes no edge to the interval.
+pub fn price_market(
+	market: &StoredMarket,
+	responses: &[(QueryTag, Vec<u8>)],
+	now_ms: u64,
+) -> Result<Interval, MarketError> {
+	let (book, latest_trade_ms) = market.parse_responses(responses)?;
+	Ok(market_interval(
+		&book,
+		latest_trade_ms,
+		now_ms,
+		market.impact_size,
+		market.max_trade_age_ms,
+	)?)
+}
+
 /// The interval of a market from its order book, if the market is healthy: its book is not empty
 /// or crossed, and its latest trade is at most `max_trade_age_ms` old.
 ///
 /// One side may be empty or too thin to fill `impact_size`; its edge is then `None`. A book with
 /// no level on either side is rejected.
-pub fn market_interval(
+fn market_interval(
 	book: &OrderBook,
 	latest_trade_ms: u64,
 	now_ms: u64,
@@ -200,7 +217,7 @@ pub struct Pair {
 	/// The id of the pair.
 	pub id: PairId,
 	/// The fewest markets needed for a band.
-	pub quorum: u32,
+	pub market_quorum: u32,
 	/// Other ways to price the pair, as `(source, rate)` such that `pair = source * rate`.
 	pub cross_rates: Vec<(PairId, PairId)>,
 }
@@ -214,7 +231,7 @@ pub struct Pair {
 /// rates are priced first, so they can be rates, and their aggregates come first. If a rate has
 /// no price in this tick, its `source` markets are left out.
 ///
-/// A pair has a band if it has at least `quorum` markets, more than half of them fill each
+/// A pair has a band if it has at least `market_quorum` markets, more than half of them fill each
 /// side, and the median lower edge is not above the median upper edge. The price is the previous
 /// price if it is inside the band, otherwise the nearest edge of the band. Without a previous
 /// price, it is the middle of the band. A pair without a band has no price.
@@ -251,7 +268,7 @@ pub fn price_pairs(
 
 		// Price the pair, given its price from the previous state.
 		let previous_price = previous_prices.get(&pair.id).copied();
-		let aggregate = price_pair(pair.id, &pair_intervals, pair.quorum, previous_price);
+		let aggregate = price_pair(pair.id, &pair_intervals, pair.market_quorum, previous_price);
 		// Remember the price for the pairs that use it as a `rate`, e.g. USDT/USD for DOT/USD.
 		if let Some(price) = aggregate.price {
 			prices.insert(pair.id, price);
@@ -265,7 +282,7 @@ pub fn price_pairs(
 fn price_pair(
 	pair: PairId,
 	intervals: &[Interval],
-	quorum: u32,
+	market_quorum: u32,
 	previous: Option<Price>,
 ) -> PairAggregate {
 	let markets = intervals.len() as u32;
@@ -281,7 +298,7 @@ fn price_pair(
 	let band = median_edge(&lowers, intervals.len()).zip(median_edge(&uppers, intervals.len()));
 	let price = match band {
 		// Fewer markets than the quorum.
-		_ if markets < quorum => Err(PricingError::BelowQuorum),
+		_ if markets < market_quorum => Err(PricingError::BelowQuorum),
 		// No band.
 		None => Err(PricingError::SideUnfilled),
 		// The band is upside down.
@@ -293,7 +310,7 @@ fn price_pair(
 	PairAggregate {
 		pair,
 		inputs: markets,
-		quorum,
+		quorum: market_quorum,
 		price: price.ok(),
 		note: pair_note(price.err(), band, markets, lowers.len() as u32, uppers.len() as u32),
 	}
@@ -490,12 +507,13 @@ mod band_tests {
 	const USDT_USD: PairId = PairId(3);
 
 	/// A pair without cross rates.
-	fn pair(id: PairId, quorum: u32) -> Pair {
-		Pair { id, quorum, cross_rates: vec![] }
+	fn pair(id: PairId, market_quorum: u32) -> Pair {
+		Pair { id, market_quorum, cross_rates: vec![] }
 	}
 	/// The three pairs with quorum 1; DOT/USD is also priced from DOT/USDT.
 	fn pairs() -> Vec<Pair> {
-		let dot_usd = Pair { id: DOT_USD, quorum: 1, cross_rates: vec![(DOT_USDT, USDT_USD)] };
+		let dot_usd =
+			Pair { id: DOT_USD, market_quorum: 1, cross_rates: vec![(DOT_USDT, USDT_USD)] };
 		vec![pair(DOT_USDT, 1), dot_usd, pair(USDT_USD, 1)]
 	}
 
@@ -584,7 +602,7 @@ mod band_tests {
 	}
 
 	#[test]
-	fn quorum_counts_markets_that_fill_nothing() {
+	fn market_quorum_counts_markets_that_fill_nothing() {
 		let markets = BTreeMap::from([(DOT_USD, vec![i("1.0", "1.2"), i("-", "-")])]);
 		let a = price_pairs(&[pair(DOT_USD, 3)], &markets, &Prices::new());
 		assert_eq!(

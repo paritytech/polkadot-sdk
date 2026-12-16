@@ -54,11 +54,11 @@ pub enum ResponseSchema {
 		/// Path from one trade to its timestamp.
 		time: Path,
 		/// Encoding of the timestamp.
-		format: TimeFormat,
+		format: TimestampFormat,
 	},
 }
 
-/// A path into a JSON document, from the root.
+/// A sequence of steps relative to a JSON value. An empty path selects that value.
 pub type Path = BoundedVec<PathStep, MaxPathDepth>;
 
 /// One step into a JSON document.
@@ -92,12 +92,12 @@ pub enum LevelLayout {
 
 impl LevelLayout {
 	/// Parse all levels of one side. A side may be empty. Any malformed level fails the side.
-	fn parse_levels(&self, side: &Value) -> Result<Vec<RawLevel>, ResponseError> {
+	fn parse_side(&self, side: &Value) -> Result<Vec<RawLevel>, ResponseError> {
 		let rows = side.as_array().ok_or(ResponseError::NotAnArray)?;
 		rows.iter().filter_map(|row| self.parse_level(row).transpose()).collect()
 	}
 
-	/// Parse one level, `None` if it has no amount. A level without a price is malformed.
+	/// Both fields are required. Reject zero prices and skip levels with zero amount.
 	fn parse_level(&self, row: &Value) -> Result<Option<RawLevel>, ResponseError> {
 		let (price, amount) = match self {
 			LevelLayout::Array { price, amount } => {
@@ -108,8 +108,8 @@ impl LevelLayout {
 				core::str::from_utf8(amount).ok().and_then(|k| row.get(k)),
 			),
 		};
-		let price = parse_number(price.ok_or(ResponseError::MalformedLevel)?)?;
-		let amount = parse_number(amount.ok_or(ResponseError::MalformedLevel)?)?;
+		let price = price.and_then(decimal_of).ok_or(ResponseError::MalformedLevel)?;
+		let amount = amount.and_then(decimal_of).ok_or(ResponseError::MalformedLevel)?;
 		if price.is_zero() {
 			return Err(ResponseError::MalformedLevel);
 		}
@@ -130,35 +130,33 @@ impl LevelLayout {
 	MaxEncodedLen,
 	TypeInfo,
 )]
-pub enum TimeFormat {
+pub enum TimestampFormat {
 	/// Unix time in seconds, possibly fractional.
 	Seconds,
 	/// Unix time in milliseconds.
-	Millis,
+	Milliseconds,
 	/// Unix time in nanoseconds.
-	Nanos,
+	Nanoseconds,
 	/// ISO 8601 UTC, e.g. `2026-08-14T12:34:56.789Z`.
 	Iso8601,
 }
 
-impl TimeFormat {
+impl TimestampFormat {
 	/// Parse a timestamp in this format, as Unix milliseconds.
-	fn parse(&self, value: &Value) -> Result<u64, ResponseError> {
-		let text = str_of(value).ok_or(ResponseError::MalformedTime)?;
+	fn parse_unix_ms(self, value: &Value) -> Option<u64> {
+		let text = str_of(value)?;
 		const ONE: u128 = 1_000_000_000_000_000_000;
 		// Numeric formats: scale to milliseconds through the decimal parser (18 places of
 		// precision). The divisor turns the parsed value, which has 18 decimal places, into
 		// milliseconds.
 		let divisor = match self {
-			TimeFormat::Iso8601 => {
-				return parse_iso8601_ms(text).ok_or(ResponseError::MalformedTime)
-			},
-			TimeFormat::Seconds => ONE / 1_000,
-			TimeFormat::Millis => ONE,
-			TimeFormat::Nanos => ONE * 1_000_000,
+			Self::Iso8601 => return parse_iso8601_ms(text),
+			Self::Seconds => ONE / 1_000,
+			Self::Milliseconds => ONE,
+			Self::Nanoseconds => ONE * 1_000_000,
 		};
-		let value = parse_decimal(text).ok_or(ResponseError::MalformedTime)?.into_inner();
-		u64::try_from(value / divisor).map_err(|_| ResponseError::MalformedTime)
+		let value = parse_decimal(text)?.into_inner();
+		u64::try_from(value / divisor).ok()
 	}
 }
 
@@ -178,9 +176,18 @@ pub struct RawOrderBook {
 	pub asks: Vec<RawLevel>,
 }
 
-/// What a response was parsed into.
+impl RawOrderBook {
+	/// Put the best price first on each side, regardless of the exchange's ordering.
+	fn from_sides(mut bids: Vec<RawLevel>, mut asks: Vec<RawLevel>) -> Self {
+		bids.sort_unstable_by_key(|level| core::cmp::Reverse(level.price));
+		asks.sort_unstable_by_key(|level| level.price);
+		Self { bids, asks }
+	}
+}
+
+/// Market data extracted from a single query response.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Parsed {
+pub enum ParsedResponse {
 	OrderBook(RawOrderBook),
 	/// Unix time of the latest trade, in milliseconds.
 	LatestTradeMs(u64),
@@ -188,18 +195,17 @@ pub enum Parsed {
 
 impl ResponseSchema {
 	/// Parse `body` according to this schema.
-	pub fn parse(&self, body: &[u8]) -> Result<Parsed, ResponseError> {
+	pub fn parse(&self, body: &[u8]) -> Result<ParsedResponse, ResponseError> {
 		let doc: Value = serde_json::from_slice(body).map_err(|_| ResponseError::NotJson)?;
+		let select = |path: &Path| value_at(&doc, path).ok_or(ResponseError::PathNotFound);
 		match self {
-			ResponseSchema::OrderBook { bids, asks, layout } => {
-				let mut bids = layout.parse_levels(value_at(&doc, bids)?)?;
-				let mut asks = layout.parse_levels(value_at(&doc, asks)?)?;
-				bids.sort_unstable_by_key(|level| core::cmp::Reverse(level.price));
-				asks.sort_unstable_by_key(|level| level.price);
-				Ok(Parsed::OrderBook(RawOrderBook { bids, asks }))
+			Self::OrderBook { bids, asks, layout } => {
+				let bids = layout.parse_side(select(bids)?)?;
+				let asks = layout.parse_side(select(asks)?)?;
+				Ok(ParsedResponse::OrderBook(RawOrderBook::from_sides(bids, asks)))
 			},
-			ResponseSchema::Trades { trades, time, format } => {
-				let value = value_at(&doc, trades)?;
+			Self::Trades { trades, time, format } => {
+				let value = select(trades)?;
 				let rows = match value {
 					Value::Array(rows) => rows.as_slice(),
 					Value::Object(_) => core::slice::from_ref(value),
@@ -207,29 +213,26 @@ impl ResponseSchema {
 				};
 				let mut latest = None;
 				for row in rows {
-					let ms = format
-						.parse(value_at(row, time).map_err(|_| ResponseError::MalformedTime)?)?;
+					let ms = value_at(row, time)
+						.and_then(|value| format.parse_unix_ms(value))
+						.ok_or(ResponseError::MalformedTime)?;
 					latest = Some(latest.map_or(ms, |n: u64| n.max(ms)));
 				}
-				latest.map(Parsed::LatestTradeMs).ok_or(ResponseError::NoTrades)
+				latest.map(ParsedResponse::LatestTradeMs).ok_or(ResponseError::NoTrades)
 			},
 		}
 	}
 }
 
-/// The value at `path`, starting from `value`.
-fn value_at<'a>(mut value: &'a Value, path: &Path) -> Result<&'a Value, ResponseError> {
-	for step in path.iter() {
+/// Follow `path` from the document root or from an individual trade.
+fn value_at<'a>(mut value: &'a Value, path: &Path) -> Option<&'a Value> {
+	for step in path {
 		value = match step {
-			PathStep::Key(key) => {
-				let key = core::str::from_utf8(key).map_err(|_| ResponseError::PathNotFound)?;
-				value.get(key)
-			},
+			PathStep::Key(key) => value.get(core::str::from_utf8(key).ok()?),
 			PathStep::Index(i) => value.get(*i as usize),
-		}
-		.ok_or(ResponseError::PathNotFound)?;
+		}?;
 	}
-	Ok(value)
+	Some(value)
 }
 
 /// The text of a JSON number or of a JSON string. `None` for any other value.
@@ -246,8 +249,8 @@ fn str_of(value: &Value) -> Option<&str> {
 }
 
 /// A non-negative decimal given as a JSON number or as a string.
-fn parse_number(value: &Value) -> Result<Price, ResponseError> {
-	str_of(value).and_then(parse_decimal).ok_or(ResponseError::MalformedLevel)
+fn decimal_of(value: &Value) -> Option<Price> {
+	str_of(value).and_then(parse_decimal)
 }
 
 /// Unix milliseconds of an ISO 8601 UTC timestamp `YYYY-MM-DDThh:mm:ss[.fff...]Z`.
@@ -364,7 +367,7 @@ mod tests {
 	#[test]
 	fn reads_and_sorts_an_order_book() {
 		let body = br#"{"bids":[["3.99","25"],["4.00","10"]],"asks":[["4.02","35"],["4.01",8]]}"#;
-		let Parsed::OrderBook(book) = binance_book().parse(body).unwrap() else { panic!() };
+		let Ok(ParsedResponse::OrderBook(book)) = binance_book().parse(body) else { panic!() };
 		assert_eq!(book.bids[0], RawLevel { price: p("4.00"), amount: p("10") });
 		assert_eq!(book.bids[1].price, p("3.99"));
 		assert_eq!(book.asks[0], RawLevel { price: p("4.01"), amount: p("8") });
@@ -375,7 +378,7 @@ mod tests {
 		// 18 decimal places and 19 significant digits: more than a float holds.
 		let body =
 			br#"{"bids":[[4.123456789012345678,1e-18]],"asks":[[4.2e0,12345678901234567.5]]}"#;
-		let Parsed::OrderBook(book) = binance_book().parse(body).unwrap() else { panic!() };
+		let Ok(ParsedResponse::OrderBook(book)) = binance_book().parse(body) else { panic!() };
 		assert_eq!(book.bids[0].price.into_inner(), 4_123_456_789_012_345_678);
 		assert_eq!(book.bids[0].amount.into_inner(), 1);
 		assert_eq!(book.asks[0].price, p("4.2"));
@@ -397,7 +400,7 @@ mod tests {
 		};
 		let body =
 			br#"{"result":{"XDOTUSD":{"bids":[{"p":"4","q":"1","t":1}],"asks":[{"p":"5","q":"2"}]}}}"#;
-		let Parsed::OrderBook(book) = schema.parse(body).unwrap() else { panic!() };
+		let Ok(ParsedResponse::OrderBook(book)) = schema.parse(body) else { panic!() };
 		assert_eq!(book.bids[0].price, p("4"));
 		assert_eq!(book.asks[0].amount, p("2"));
 	}
@@ -412,20 +415,24 @@ mod tests {
 			binance_book().parse(br#"{"bids":[["0","10"]],"asks":[["4.01","1"]]}"#),
 			Err(ResponseError::MalformedLevel)
 		);
+		assert_eq!(
+			binance_book().parse(br#"{"bids":[["4.00"]],"asks":[]}"#),
+			Err(ResponseError::MalformedLevel)
+		);
 		assert_eq!(binance_book().parse(br#"{"asks":[]}"#), Err(ResponseError::PathNotFound));
 	}
 
 	#[test]
-	fn empty_sides_and_levels_without_amount() {
+	fn empty_sides_and_zero_amounts() {
 		let parse = |body: &[u8]| {
-			let Parsed::OrderBook(book) = binance_book().parse(body).unwrap() else { panic!() };
+			let Ok(ParsedResponse::OrderBook(book)) = binance_book().parse(body) else { panic!() };
 			book
 		};
 		// An empty side is read as empty.
 		let book = parse(br#"{"bids":[],"asks":[["4.01","1"]]}"#);
 		assert!(book.bids.is_empty());
 		assert_eq!(book.asks, vec![RawLevel { price: p("4.01"), amount: p("1") }]);
-		// A level with no amount is left out, even the best one.
+		// A level with zero amount is left out, even the best one.
 		let book = parse(br#"{"bids":[["4.00","0"],["3.99","2"]],"asks":[["4.01","0"]]}"#);
 		assert_eq!(book.bids, vec![RawLevel { price: p("3.99"), amount: p("2") }]);
 		assert!(book.asks.is_empty());
@@ -433,40 +440,44 @@ mod tests {
 	}
 
 	#[test]
-	fn latest_trade_in_each_time_format() {
+	fn latest_trade_in_each_timestamp_format() {
 		let parse = |format, body: &[u8], time: Vec<PathStep>| {
 			ResponseSchema::Trades { trades: path(vec![]), time: path(time), format }.parse(body)
 		};
 		assert_eq!(
 			parse(
-				TimeFormat::Millis,
+				TimestampFormat::Milliseconds,
 				br#"[{"time":100},{"time":300},{"time":200}]"#,
 				vec![key("time")]
 			),
-			Ok(Parsed::LatestTradeMs(300))
+			Ok(ParsedResponse::LatestTradeMs(300))
 		);
 		assert_eq!(
-			parse(TimeFormat::Seconds, br#"[{"t":"1786708800.5"}]"#, vec![key("t")]),
-			Ok(Parsed::LatestTradeMs(1_786_708_800_500))
-		);
-		assert_eq!(
-			parse(TimeFormat::Nanos, br#"[["DOT",1786708800500000000]]"#, vec![PathStep::Index(1)]),
-			Ok(Parsed::LatestTradeMs(1_786_708_800_500))
+			parse(TimestampFormat::Seconds, br#"[{"t":"1786708800.5"}]"#, vec![key("t")]),
+			Ok(ParsedResponse::LatestTradeMs(1_786_708_800_500))
 		);
 		assert_eq!(
 			parse(
-				TimeFormat::Iso8601,
+				TimestampFormat::Nanoseconds,
+				br#"[["DOT",1786708800500000000]]"#,
+				vec![PathStep::Index(1)]
+			),
+			Ok(ParsedResponse::LatestTradeMs(1_786_708_800_500))
+		);
+		assert_eq!(
+			parse(
+				TimestampFormat::Iso8601,
 				br#"[{"time":"2026-08-14T12:00:00.500Z"}]"#,
 				vec![key("time")]
 			),
-			Ok(Parsed::LatestTradeMs(1_786_708_800_500))
+			Ok(ParsedResponse::LatestTradeMs(1_786_708_800_500))
 		);
 		assert_eq!(
-			parse(TimeFormat::Millis, br#"[]"#, vec![key("time")]),
+			parse(TimestampFormat::Milliseconds, br#"[]"#, vec![key("time")]),
 			Err(ResponseError::NoTrades)
 		);
 		assert_eq!(
-			parse(TimeFormat::Millis, br#"[{"time":1},{"x":2}]"#, vec![key("time")]),
+			parse(TimestampFormat::Milliseconds, br#"[{"time":1},{"x":2}]"#, vec![key("time")]),
 			Err(ResponseError::MalformedTime)
 		);
 	}
@@ -476,13 +487,15 @@ mod tests {
 		let schema = ResponseSchema::Trades {
 			trades: path(vec![key("ticker")]),
 			time: path(vec![key("lastTime")]),
-			format: TimeFormat::Iso8601,
+			format: TimestampFormat::Iso8601,
 		};
 		assert_eq!(
 			schema.parse(br#"{"ticker":{"last":1.01,"lastTime":"2026-08-14T12:00:00.5Z"}}"#),
-			Ok(Parsed::LatestTradeMs(1_786_708_800_500))
+			Ok(ParsedResponse::LatestTradeMs(1_786_708_800_500))
 		);
 		assert_eq!(schema.parse(br#"{"ticker":"1.01"}"#), Err(ResponseError::NotAnArray));
+		assert_eq!(schema.parse(br#"{}"#), Err(ResponseError::PathNotFound));
+		assert_eq!(schema.parse(br#"{"ticker":{}}"#), Err(ResponseError::MalformedTime));
 	}
 
 	#[test]

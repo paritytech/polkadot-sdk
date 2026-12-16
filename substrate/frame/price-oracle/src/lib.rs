@@ -181,8 +181,8 @@
 //! be ahead of it, and `FutureTolerance` has to cover that lag.
 //!
 //! Each quote of an accepted report becomes the signer's vote for that pair, replacing a vote with
-//! an older or equal anchor. Votes that are no longer live are dropped. A pair with at least the
-//! signer `quorum` of `Params` gets the median as its price, stored with the number of votes and
+//! an older or equal anchor. Votes that are no longer live are dropped. A pair with at least
+//! `signer_quorum` votes gets the median as its price, stored with the number of votes and
 //! `reported_at`, the time the price was reported at. When the price differs from the stored one,
 //! `PriceUpdated` is emitted, unless publishing is paused. The inherent fails only if it carries
 //! more reports than `MaxSigners` or comes twice in a block; the block stays valid either way.
@@ -221,7 +221,7 @@ use frame_support::{
 	traits::{PricePoint, PriceProvider, UnixTime},
 };
 use frame_system::pallet_prelude::*;
-use pricing::{market_interval, Interval};
+use pricing::Interval;
 use sp_inherents::{InherentData, InherentIdentifier, MakeFatalError};
 use sp_price_oracle::{
 	inherents::{PriceOracleInherentDataExt, INHERENT_IDENTIFIER},
@@ -263,7 +263,7 @@ pub struct Parameters {
 	pub max_report_age_ms: u64,
 	/// Minimum number of live votes, one per signer, for a pair to have a price. A vote is live
 	/// while the age of its anchor is at most `max_report_age_ms`.
-	pub quorum: u32,
+	pub signer_quorum: u32,
 	/// Time between two ticks of an oracle node, in milliseconds.
 	pub tick_interval_ms: u32,
 }
@@ -527,13 +527,13 @@ pub mod pallet {
 
 		/// Set the parameters. Reports are processed once they are set.
 		///
-		/// `max_report_age_ms` and `quorum` must be at least one.
+		/// `max_report_age_ms` and `signer_quorum` must be at least one.
 		#[pallet::call_index(1)]
 		#[pallet::weight(T::WeightInfo::set_parameters())]
 		pub fn set_parameters(origin: OriginFor<T>, params: Parameters) -> DispatchResult {
 			T::AdminOrigin::ensure_origin(origin)?;
 			ensure!(
-				params.max_report_age_ms >= 1 && params.quorum >= 1,
+				params.max_report_age_ms >= 1 && params.signer_quorum >= 1,
 				Error::<T>::InvalidParameters
 			);
 			Params::<T>::put(&params);
@@ -797,12 +797,12 @@ impl<T: Config> Pallet<T> {
 			if pair_votes.is_empty() {
 				continue;
 			}
-			if (pair_votes.len() as u32) < params.quorum {
+			if (pair_votes.len() as u32) < params.signer_quorum {
 				log::debug!(
 					target: LOG_TARGET,
 					"{pair:?} has {} of {} votes, not priced",
 					pair_votes.len(),
-					params.quorum,
+					params.signer_quorum,
 				);
 				continue;
 			}
@@ -886,8 +886,7 @@ impl<T: Config> Pallet<T> {
 
 	/// Price one market from the responses to its queries, at the node's time `now_ms`.
 	///
-	/// Reads the order book and the latest trade with [`StoredMarket::parse_responses`], then
-	/// prices the market with [`market_interval`].
+	/// Returns the encoded interval from [`pricing::price_market`].
 	///
 	/// Backs [`PriceOracleApi::parse`](sp_price_oracle::runtime_api::PriceOracleApi::parse).
 	pub fn parse_market(
@@ -896,19 +895,7 @@ impl<T: Config> Pallet<T> {
 		now_ms: u64,
 	) -> Result<MarketOutput, ParseError> {
 		let market = Markets::<T>::get(id).ok_or(MarketError::UnknownMarket)?;
-		// parse the responses from the market queries. obtains the order book and the time of the
-		// latest trade.
-		let (book, last_trade_ms) = market.parse_responses(&responses)?;
-		// The fill prices of `impact_size` on both sides of the book. Fails if the market is
-		// unhealthy.
-		let interval = market_interval(
-			&book,
-			last_trade_ms,
-			now_ms,
-			market.impact_size,
-			market.max_trade_age_ms,
-		)
-		.map_err(MarketError::from)?;
+		let interval = pricing::price_market(&market, &responses, now_ms)?;
 		Ok(MarketOutput(interval.encode()))
 	}
 
@@ -937,7 +924,7 @@ impl<T: Config> Pallet<T> {
 		let pairs: Vec<_> = Pairs::<T>::iter()
 			.map(|(id, config)| pricing::Pair {
 				id,
-				quorum: config.market_quorum,
+				market_quorum: config.market_quorum,
 				cross_rates: CrossRates::<T>::get(id).into_inner(),
 			})
 			.collect();

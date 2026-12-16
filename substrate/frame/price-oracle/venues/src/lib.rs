@@ -35,7 +35,7 @@ use alloc::{format, vec::Vec};
 use pallet_price_oracle::{
 	market::StoredQuery,
 	request::{MaxParamName, MaxParamValue, StoredRequest},
-	response::{LevelLayout, Path, PathStep, ResponseSchema, TimeFormat},
+	response::{LevelLayout, Path, PathStep, ResponseSchema, TimestampFormat},
 	StoredMarket,
 };
 use sp_price_oracle::{market::QueryTag, PairId, Price};
@@ -126,7 +126,7 @@ fn binance(
 			)?,
 			&[],
 			&[PathStep::key("time")?],
-			TimeFormat::Millis,
+			TimestampFormat::Milliseconds,
 		)?,
 	)
 }
@@ -188,7 +188,7 @@ fn okx(
 			)?,
 			&[PathStep::key("data")?],
 			&[PathStep::key("ts")?],
-			TimeFormat::Millis,
+			TimestampFormat::Milliseconds,
 		)?,
 	)
 }
@@ -248,7 +248,7 @@ fn bybit(
 			)?,
 			&[PathStep::key("result")?, PathStep::key("list")?],
 			&[PathStep::key("time")?],
-			TimeFormat::Millis,
+			TimestampFormat::Milliseconds,
 		)?,
 	)
 }
@@ -289,7 +289,7 @@ pub fn mexc_spot(
 			)?,
 			&[],
 			&[PathStep::key("time")?],
-			TimeFormat::Millis,
+			TimestampFormat::Milliseconds,
 		)?,
 	)
 }
@@ -332,7 +332,7 @@ pub fn mexc_perp(
 			)?,
 			&[PathStep::key("data")?],
 			&[PathStep::key("t")?],
-			TimeFormat::Millis,
+			TimestampFormat::Milliseconds,
 		)?,
 	)
 }
@@ -373,7 +373,7 @@ pub fn kucoin_spot(
 			)?,
 			&[PathStep::key("data")?],
 			&[PathStep::key("time")?],
-			TimeFormat::Millis,
+			TimestampFormat::Milliseconds,
 		)?,
 	)
 }
@@ -406,7 +406,7 @@ pub fn kucoin_perp(
 			request(HOST, "/api/v1/ticker", &[("symbol", symbol)], MAX_TRADES_BYTES)?,
 			&[PathStep::key("data")?],
 			&[PathStep::key("ts")?],
-			TimeFormat::Nanos,
+			TimestampFormat::Nanoseconds,
 		)?,
 	)
 }
@@ -447,7 +447,7 @@ pub fn gate_spot(
 			)?,
 			&[],
 			&[PathStep::key("create_time_ms")?],
-			TimeFormat::Millis,
+			TimestampFormat::Milliseconds,
 		)?,
 	)
 }
@@ -490,7 +490,7 @@ pub fn gate_perp(
 			)?,
 			&[],
 			&[PathStep::key("create_time")?],
-			TimeFormat::Seconds,
+			TimestampFormat::Seconds,
 		)?,
 	)
 }
@@ -532,7 +532,7 @@ pub fn bitget_perp(
 			)?,
 			&[PathStep::key("data")?],
 			&[PathStep::key("ts")?],
-			TimeFormat::Millis,
+			TimestampFormat::Milliseconds,
 		)?,
 	)
 }
@@ -574,7 +574,7 @@ pub fn coinbase_spot(
 			)?,
 			&[PathStep::key("trades")?],
 			&[PathStep::key("time")?],
-			TimeFormat::Iso8601,
+			TimestampFormat::Iso8601,
 		)?,
 	)
 }
@@ -616,7 +616,7 @@ pub fn kraken_perp(
 			)?,
 			&[PathStep::key("ticker")?],
 			&[PathStep::key("lastTime")?],
-			TimeFormat::Iso8601,
+			TimestampFormat::Iso8601,
 		)?,
 	)
 }
@@ -660,7 +660,7 @@ pub fn kraken_spot(
 			)?,
 			&[PathStep::key("result")?, PathStep::key(key)?],
 			&[PathStep::Index(2)],
-			TimeFormat::Seconds,
+			TimestampFormat::Seconds,
 		)?,
 	)
 }
@@ -701,7 +701,7 @@ pub fn bitget_spot(
 			)?,
 			&[PathStep::key("data")?],
 			&[PathStep::key("ts")?],
-			TimeFormat::Millis,
+			TimestampFormat::Milliseconds,
 		)?,
 	)
 }
@@ -746,7 +746,7 @@ pub fn bitfinex_spot(
 			)?,
 			&[],
 			&[PathStep::Index(1)],
-			TimeFormat::Millis,
+			TimestampFormat::Milliseconds,
 		)?,
 	)
 }
@@ -789,7 +789,7 @@ pub fn bitstamp_spot(
 			)?,
 			&[],
 			&[PathStep::key("date")?],
-			TimeFormat::Seconds,
+			TimestampFormat::Seconds,
 		)?,
 	)
 }
@@ -845,7 +845,7 @@ fn trades(
 	request: StoredRequest,
 	rows: &[PathStep],
 	time: &[PathStep],
-	format: TimeFormat,
+	format: TimestampFormat,
 ) -> Option<(StoredRequest, ResponseSchema)> {
 	Some((request, ResponseSchema::Trades { trades: path(rows)?, time: path(time)?, format }))
 }
@@ -873,7 +873,7 @@ mod tests {
 	use super::*;
 	use pallet_price_oracle::{
 		error::{HealthError, MarketError},
-		pricing::{market_interval, Interval},
+		pricing::{price_market, Interval},
 		response::parse_decimal,
 	};
 
@@ -901,18 +901,7 @@ mod tests {
 		p("5000")
 	}
 
-	/// Parse and price `market`, as `Pallet::parse_market` does.
-	fn parse_market(
-		market: &StoredMarket,
-		responses: &[(QueryTag, Vec<u8>)],
-		now_ms: u64,
-	) -> Result<Interval, MarketError> {
-		let (book, last_trade_ms) = market.parse(responses)?;
-		market_interval(&book, last_trade_ms, now_ms, market.impact_size, market.max_trade_age_ms)
-			.map_err(MarketError::Unhealthy)
-	}
-
-	/// The recorded responses of a market, tagged for [`StoredMarket::parse`].
+	/// The recorded responses of a market, tagged for [`StoredMarket::parse_responses`].
 	fn responses(book: &[u8], trades: &[u8]) -> Vec<(QueryTag, Vec<u8>)> {
 		vec![(BOOK, book.to_vec()), (TRADES, trades.to_vec())]
 	}
@@ -925,7 +914,8 @@ mod tests {
 
 	/// [`assert_prices`] for responses recorded shortly before `now_ms`.
 	fn assert_prices_at(market: &StoredMarket, book: &[u8], trades: &[u8], now_ms: u64) {
-		let interval = parse_market(market, &responses(book, trades), now_ms).unwrap();
+		let responses = responses(book, trades);
+		let interval = price_market(market, &responses, now_ms).expect("fixture should price");
 		let (Some(lower), Some(upper)) = (interval.lower, interval.upper) else {
 			panic!("a side does not fill: {interval:?}");
 		};
@@ -933,7 +923,7 @@ mod tests {
 		assert!(lower > p("0.95") && upper < p("1.05"), "unexpected interval {interval:?}");
 
 		let later = now_ms + MAX_TRADE_AGE_MS as u64 + 1;
-		let stale = parse_market(market, &responses(book, trades), later);
+		let stale = price_market(market, &responses, later);
 		assert_eq!(stale, Err(MarketError::Unhealthy(HealthError::StaleTrades)));
 	}
 
@@ -1065,7 +1055,7 @@ mod tests {
 		let mut market = binance_spot(PAIR, "DOTUSDT", impact_size(), MAX_TRADE_AGE_MS).unwrap();
 		market.queries[0].request.max_response_bytes = 16;
 		let responses = responses(fixture!("binance_spot_book"), fixture!("binance_spot_trades"));
-		let rejected = parse_market(&market, &responses, NOW_MS);
+		let rejected = price_market(&market, &responses, NOW_MS);
 		assert_eq!(rejected, Err(MarketError::TooLarge));
 	}
 
@@ -1076,7 +1066,7 @@ mod tests {
 		let mut market = binance_spot(PAIR, "DOTUSDT", impact_size(), MAX_TRADE_AGE_MS).unwrap();
 		market.contract_size = p("0.001");
 		let responses = responses(fixture!("binance_spot_book"), fixture!("binance_spot_trades"));
-		let thin = parse_market(&market, &responses, NOW_MS);
+		let thin = price_market(&market, &responses, NOW_MS);
 		assert_eq!(thin, Ok(Interval { lower: None, upper: None }));
 	}
 }

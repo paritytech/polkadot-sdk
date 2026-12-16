@@ -100,7 +100,7 @@ parameter_types! {
 	pub const FutureTolerance: Duration = Duration::from_millis(FUTURE_TOLERANCE_MS);
 }
 const PARAMS: Parameters =
-	Parameters { max_report_age_ms: 30_000, quorum: 1, tick_interval_ms: 2_000 };
+	Parameters { max_report_age_ms: 30_000, signer_quorum: 1, tick_interval_ms: 2_000 };
 
 fn new_test_ext() -> sp_io::TestExternalities {
 	let storage = frame_system::GenesisConfig::<Test>::default().build_storage().unwrap();
@@ -148,7 +148,7 @@ fn report(signer: u64, anchor: Anchor, price: u128) -> SignedPriceReportOf<Test>
 fn market(pair: PairId) -> StoredMarket {
 	use market::StoredQuery;
 	use request::StoredRequest;
-	use response::{LevelLayout, PathStep, ResponseSchema, TimeFormat};
+	use response::{LevelLayout, PathStep, ResponseSchema, TimestampFormat};
 
 	let query = |tag, response| StoredQuery {
 		tag,
@@ -171,7 +171,7 @@ fn market(pair: PairId) -> StoredMarket {
 	let trades = ResponseSchema::Trades {
 		trades: Default::default(),
 		time: vec![key("time")].try_into().unwrap(),
-		format: TimeFormat::Millis,
+		format: TimestampFormat::Milliseconds,
 	};
 	StoredMarket {
 		pair,
@@ -324,11 +324,11 @@ fn price_is_the_median_of_the_votes() {
 }
 
 #[test]
-fn no_price_below_quorum() {
+fn no_price_below_signer_quorum() {
 	new_test_ext().execute_with(|| {
 		assert_ok!(PriceOracle::set_parameters(
 			RuntimeOrigin::root(),
-			Parameters { quorum: 2, ..PARAMS }
+			Parameters { signer_quorum: 2, ..PARAMS }
 		));
 		// One vote of the two needed: the vote is kept, the pair is not priced.
 		process(vec![report(1, START_MS, 5)]);
@@ -349,7 +349,7 @@ fn signer_counts_once_towards_quorum() {
 	new_test_ext().execute_with(|| {
 		assert_ok!(PriceOracle::set_parameters(
 			RuntimeOrigin::root(),
-			Parameters { quorum: 2, ..PARAMS }
+			Parameters { signer_quorum: 2, ..PARAMS }
 		));
 		process(vec![report(1, START_MS, 5)]);
 		// A second report of the same signer replaces its vote instead of adding one.
@@ -421,7 +421,7 @@ fn pairs_are_priced_independently() {
 	new_test_ext().execute_with(|| {
 		assert_ok!(PriceOracle::set_parameters(
 			RuntimeOrigin::root(),
-			Parameters { quorum: 2, ..PARAMS }
+			Parameters { signer_quorum: 2, ..PARAMS }
 		));
 		assert_ok!(PriceOracle::set_pair(
 			RuntimeOrigin::root(),
@@ -491,11 +491,11 @@ fn expired_votes_drop_out_of_the_median() {
 }
 
 #[test]
-fn price_stays_stored_after_quorum_is_lost() {
+fn price_stays_stored_after_signer_quorum_is_lost() {
 	new_test_ext().execute_with(|| {
 		assert_ok!(PriceOracle::set_parameters(
 			RuntimeOrigin::root(),
-			Parameters { quorum: 2, ..PARAMS }
+			Parameters { signer_quorum: 2, ..PARAMS }
 		));
 		// The vote of signer 1 is signed 15 s before the vote of signer 2.
 		process(vec![report(1, START_MS - 15_000, 4), report(2, START_MS, 6)]);
@@ -914,7 +914,7 @@ fn only_admin_can_configure() {
 }
 
 #[test]
-fn max_report_age_and_quorum_must_be_set() {
+fn max_report_age_and_signer_quorum_must_be_set() {
 	new_test_ext().execute_with(|| {
 		assert_noop!(
 			PriceOracle::set_parameters(
@@ -924,7 +924,10 @@ fn max_report_age_and_quorum_must_be_set() {
 			Error::<Test>::InvalidParameters
 		);
 		assert_noop!(
-			PriceOracle::set_parameters(RuntimeOrigin::root(), Parameters { quorum: 0, ..PARAMS }),
+			PriceOracle::set_parameters(
+				RuntimeOrigin::root(),
+				Parameters { signer_quorum: 0, ..PARAMS }
+			),
 			Error::<Test>::InvalidParameters
 		);
 	});

@@ -21,7 +21,7 @@ use crate::{
 	error::MarketError,
 	pricing::OrderBook,
 	request::StoredRequest,
-	response::{Parsed, ResponseSchema},
+	response::{ParsedResponse, ResponseSchema},
 };
 use alloc::vec::Vec;
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
@@ -100,10 +100,10 @@ impl StoredMarket {
 				return Err(MarketError::TooLarge);
 			}
 			match query.response.parse(body)? {
-				Parsed::OrderBook(raw) => {
+				ParsedResponse::OrderBook(raw) => {
 					book = Some(OrderBook::from_raw(raw, self.contract_size)?)
 				},
-				Parsed::LatestTradeMs(t) => latest_trade_ms = Some(t),
+				ParsedResponse::LatestTradeMs(ms) => latest_trade_ms = Some(ms),
 			}
 		}
 		Ok((book.ok_or(MarketError::NoOrderBook)?, latest_trade_ms.ok_or(MarketError::NoTrades)?))
@@ -115,9 +115,9 @@ mod tests {
 	use super::*;
 	use crate::{
 		error::{HealthError, ResponseError},
-		pricing::{market_interval, Interval},
+		pricing::{price_market, Interval},
 		request::StoredRequest,
-		response::{parse_decimal, LevelLayout, PathStep, TimeFormat},
+		response::{parse_decimal, LevelLayout, PathStep, TimestampFormat},
 	};
 
 	const BOOK: QueryTag = QueryTag(0);
@@ -158,7 +158,7 @@ mod tests {
 		let trades = ResponseSchema::Trades {
 			trades: Default::default(),
 			time: vec![key("time")].try_into().unwrap(),
-			format: TimeFormat::Millis,
+			format: TimestampFormat::Milliseconds,
 		};
 		StoredMarket {
 			pair: PairId(0),
@@ -170,39 +170,28 @@ mod tests {
 		}
 	}
 
-	/// Parse and price `market`, as [`Pallet::parse_market`](crate::Pallet::parse_market) does.
-	fn parse_market(
-		market: &StoredMarket,
-		responses: &[(QueryTag, &[u8])],
-		now_ms: u64,
-	) -> Result<Interval, MarketError> {
-		let responses: Vec<_> = responses.iter().map(|(tag, body)| (*tag, body.to_vec())).collect();
-		let (book, last_trade_ms) = market.parse_responses(&responses)?;
-		market_interval(&book, last_trade_ms, now_ms, market.impact_size, market.max_trade_age_ms)
-			.map_err(MarketError::Unhealthy)
+	fn responses(book: &[u8]) -> [(QueryTag, Vec<u8>); 2] {
+		[(BOOK, book.to_vec()), (TRADES, TRADES_JSON.to_vec())]
 	}
 
 	#[test]
 	fn prices_the_interval_of_the_book() {
-		let Ok(Parsed::OrderBook(raw)) = market().queries[0].response.parse(BOOK_JSON) else {
-			panic!("the book fixture is readable")
-		};
-		let book = OrderBook::from_raw(raw, p("1")).unwrap();
+		// Both sides can fill 402 quote units at their best price.
+		let market = StoredMarket { impact_size: p("402"), ..market() };
 		assert_eq!(
-			parse_market(&market(), &[(BOOK, BOOK_JSON), (TRADES, TRADES_JSON)], NOW_MS),
-			market_interval(&book, NOW_MS, NOW_MS, p("10000"), 300_000)
-				.map_err(MarketError::Unhealthy),
+			price_market(&market, &responses(BOOK_JSON), NOW_MS),
+			Ok(Interval { lower: Some(p("4.00")), upper: Some(p("4.02")) }),
 		);
 	}
 
 	#[test]
 	fn needs_a_book_and_trades() {
 		assert_eq!(
-			parse_market(&market(), &[(TRADES, TRADES_JSON)], NOW_MS),
+			price_market(&market(), &[(TRADES, TRADES_JSON.to_vec())], NOW_MS),
 			Err(MarketError::NoOrderBook)
 		);
 		assert_eq!(
-			parse_market(&market(), &[(BOOK, BOOK_JSON)], NOW_MS),
+			price_market(&market(), &[(BOOK, BOOK_JSON.to_vec())], NOW_MS),
 			Err(MarketError::NoTrades)
 		);
 	}
@@ -210,11 +199,11 @@ mod tests {
 	#[test]
 	fn rejects_responses_it_cannot_read() {
 		assert_eq!(
-			parse_market(&market(), &[(QueryTag(9), BOOK_JSON)], NOW_MS),
+			price_market(&market(), &[(QueryTag(9), BOOK_JSON.to_vec())], NOW_MS),
 			Err(MarketError::UnknownQuery)
 		);
 		assert_eq!(
-			parse_market(&market(), &[(BOOK, b"not json")], NOW_MS),
+			price_market(&market(), &[(BOOK, b"not json".to_vec())], NOW_MS),
 			Err(MarketError::Response(ResponseError::NotJson)),
 		);
 	}
@@ -225,7 +214,7 @@ mod tests {
 		let mut market = market();
 		market.contract_size = p("0.001");
 		assert_eq!(
-			parse_market(&market, &[(BOOK, BOOK_JSON), (TRADES, TRADES_JSON)], NOW_MS),
+			price_market(&market, &responses(BOOK_JSON), NOW_MS),
 			Ok(Interval { lower: None, upper: None }),
 		);
 	}
@@ -239,7 +228,7 @@ mod tests {
 		}"#;
 		let mut market = market();
 		market.contract_size = p("0.1");
-		let interval = parse_market(&market, &[(BOOK, book), (TRADES, TRADES_JSON)], NOW_MS);
+		let interval = price_market(&market, &responses(book), NOW_MS);
 		assert!(interval.is_ok(), "{interval:?}");
 	}
 
@@ -247,7 +236,7 @@ mod tests {
 	fn a_book_of_levels_without_amount_is_empty() {
 		let book = br#"{"bids": [["4.00", "0"]], "asks": [["4.02", "0"]]}"#;
 		assert_eq!(
-			parse_market(&market(), &[(BOOK, book), (TRADES, TRADES_JSON)], NOW_MS),
+			price_market(&market(), &responses(book), NOW_MS),
 			Err(MarketError::Unhealthy(HealthError::EmptyBook)),
 		);
 	}
@@ -256,7 +245,7 @@ mod tests {
 	fn applies_the_health_limits() {
 		let later = NOW_MS + 300_001;
 		assert_eq!(
-			parse_market(&market(), &[(BOOK, BOOK_JSON), (TRADES, TRADES_JSON)], later),
+			price_market(&market(), &responses(BOOK_JSON), later),
 			Err(MarketError::Unhealthy(HealthError::StaleTrades)),
 		);
 	}

@@ -23,15 +23,14 @@
 
 use futures::{channel::mpsc, StreamExt};
 use pallet_price_oracle::{
-	error::MarketError,
-	pricing::{market_interval, price_pairs, Interval, Intervals, Pair},
+	pricing::{price_market, price_pairs, Intervals, Pair},
 	response::parse_decimal,
 	StoredMarket,
 };
 use pallet_price_oracle_venues as venues;
 use sc_price_oracle::fetcher::{Fetcher, MarketFailure};
 use sp_price_oracle::{
-	market::{Market, MarketId, QueryTag},
+	market::{Market, MarketId},
 	PairId, Price,
 };
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -47,17 +46,6 @@ const TIMEOUT_MS: u32 = 5_000;
 /// Current Unix time in milliseconds.
 fn now_ms() -> u64 {
 	SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
-}
-
-/// Parse and price `market`, as `Pallet::parse_market` does.
-fn parse_market(
-	market: &StoredMarket,
-	responses: &[(QueryTag, Vec<u8>)],
-	now_ms: u64,
-) -> Result<Interval, MarketError> {
-	let (book, last_trade_ms) = market.parse(responses)?;
-	market_interval(&book, last_trade_ms, now_ms, market.impact_size, market.max_trade_age_ms)
-		.map_err(MarketError::Unhealthy)
 }
 
 fn p(s: &str) -> Price {
@@ -157,7 +145,7 @@ async fn venues_are_fetched_and_priced() {
 	let mut missing = Vec::new();
 	fetched.into_iter().for_each(|r| {
 		let (name, market) = &stored[r.market.0 as usize];
-		match parse_market(market, &r.responses, now) {
+		match price_market(market, &r.responses, now) {
 			Ok(interval) => intervals.entry(market.pair).or_default().push(interval),
 			Err(e) => missing.push((*name, e.as_str().to_string())),
 		}
@@ -168,7 +156,7 @@ async fn venues_are_fetched_and_priced() {
 
 	let n: usize = intervals.values().map(Vec::len).sum();
 	let m = stored.len();
-	let pairs = [PAIR, USDT_PAIR].map(|id| Pair { id, quorum: 1, cross_rates: Vec::new() });
+	let pairs = [PAIR, USDT_PAIR].map(|id| Pair { id, market_quorum: 1, cross_rates: Vec::new() });
 	let aggregates = price_pairs(&pairs, &intervals, &Default::default());
 	println!("{n}/{m} priced");
 	aggregates.iter().for_each(|a| match a.price {
