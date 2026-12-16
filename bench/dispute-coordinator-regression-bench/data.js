@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797370446915,
+  "lastUpdate": 1797415358138,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "marian@parity.io",
-            "name": "Marian Radu",
-            "username": "marian-radu"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "cd33d702d9da16e5d3d9e11c61d2b76b9e2a1a30",
-          "message": "[pallet-revive] storage precompile error-handling refactor and accounting refinements (#12434)\n\nThis PR bundles three self-contained changes in pallet-revive:\n\n1. Storage precompile: refactor argument-error handling behind a small\nStorageArgError enum, replacing the repeated inline map_errs.\n2. Weight charges: adjust two operations so their charge tracks the\nmeasured cost more closely.\n3. Existential deposit: charge the ED storage deposit only when the\naccount-creating transfer actually succeeds, instead of also counting it\nfor transfers that roll back.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-06-25T19:37:10Z",
-          "tree_id": "9348055268f2ebb01a1356ff9c0f47bb8ac18e4d",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/cd33d702d9da16e5d3d9e11c61d2b76b9e2a1a30"
-        },
-        "date": 1782422295890,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009208230809999971,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.0024937114399999996,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.009847384989999998,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-distribution",
             "value": 0.00934242283999998,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "pisarevkir@gmail.com",
+            "name": "Kirill",
+            "username": "P1sar"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "872fb1a7f1db171294dae2f97f21375d9aa49f8c",
+          "message": "statement-store limit subscribtions per connections for statements subscribe (#14324)\n\n[Finding](https://intelligence.security.parity.io/paritytech/polkadot-sdk/packages/23/finding/10480?list=aexvkz)\nThe number of subscriptions per connection is limited to 2. A third\n`statement_unstable_subscribe` subscription on the same connection is\nrejected with error code `-32800`, as the JSON-RPC specification allows.",
+          "timestamp": "2026-12-16T08:01:40Z",
+          "tree_id": "674d2fef6d51be15f04405be3ca32c118fc0c0a2",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/872fb1a7f1db171294dae2f97f21375d9aa49f8c"
+        },
+        "date": 1797415308569,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009513412379999996,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.0025098948800000003,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.011415962160000005,
             "unit": "seconds"
           }
         ]
