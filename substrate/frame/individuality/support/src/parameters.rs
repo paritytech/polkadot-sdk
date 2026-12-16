@@ -1,5 +1,5 @@
 // Copyright (C) Parity Technologies (UK) Ltd.
-// This file is part of Individuality.
+// This file is part of Substrate.
 // SPDX-License-Identifier: Apache-2.0
 
 //! Reusable adapters for runtime-configured parameters.
