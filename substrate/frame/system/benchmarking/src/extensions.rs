@@ -25,7 +25,7 @@ use codec::Encode;
 use frame_benchmarking::{account, v2::*, BenchmarkError};
 use frame_support::{
 	decode_depth::decode_all_with_depth_limit,
-	dispatch::{DispatchClass, DispatchInfo, PostDispatchInfo},
+	dispatch::{CachedCall, DispatchClass, DispatchInfo, PostDispatchInfo},
 	pallet_prelude::Zero,
 	traits::InherentBuilder,
 	weights::Weight,
@@ -310,10 +310,11 @@ mod benchmarks {
 		let length = l as usize;
 		let remark: T::RuntimeCall = frame_system::Call::remark { remark: vec![] }.into();
 		let remark_size = remark.encoded_size();
-		// Decoding counts the memory of every call against `DEFAULT_MAX_CALL_SIZE`, so batch only
-		// as many empty remarks as fit that limit and pad the first one up to the length.
-		let max_remarks =
-			DEFAULT_MAX_CALL_SIZE.saturating_sub(length) / size_of::<T::RuntimeCall>().max(1);
+		// Decoding counts the memory of every call, and of the bytes a `CachedCall` keeps, against
+		// `DEFAULT_MAX_CALL_SIZE`, so batch only as many empty remarks as fit that limit and pad
+		// the first one up to the length.
+		let max_remarks = DEFAULT_MAX_CALL_SIZE.saturating_sub(2 * length) /
+			size_of::<CachedCall<T::RuntimeCall>>();
 		let remarks = (length / remark_size).min(max_remarks);
 		let mut calls = vec![remark; remarks];
 		if let Some(first) = calls.first_mut() {
