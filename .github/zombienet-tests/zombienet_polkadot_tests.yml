@@ -144,6 +144,7 @@
   runner-type: "default"
   cumulus-image: "test-parachain"
 
+# TODO: Disabled, fails in about 1 of 5 runs since 14 Dec 2026
 - job-name: "zombienet-polkadot-functional-async-backing-6-seconds-rate"
   test-filter: "functional::async_backing_6_seconds_rate::async_backing_6_seconds_rate_test"
 
