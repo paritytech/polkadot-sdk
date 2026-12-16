@@ -2,40 +2,39 @@ title: Make the base extrinsic weight depend on the length of the extrinsic
 doc:
 - audience: Runtime Dev
   description: |-
-    `frame_system::limits::WeightsPerClass` has a new field, `base_extrinsic_per_byte`: the weight added to `base_extrinsic` for every byte of the encoded extrinsic. `WeightsPerClass::base_extrinsic_weight` returns the base weight of an extrinsic of a given length. `CheckWeight` books it for every extrinsic, in every dispatch class. The part for the length is reference time only, it counts towards `max_extrinsic`, and the weight a call reports after its dispatch does not reduce it. The `System.BlockWeights` constant has the new field.
+    The base weight of an extrinsic depends on its encoded length. `frame_system::Pallet::base_extrinsic_weight(class, len)` returns the base extrinsic weight of the class plus `frame_system::Pallet::extrinsic_length_weight(len)`, which is the new `ExtensionsWeightInfo::extrinsic_length` weight for that length: the weight of decoding the extrinsic. `CheckWeight` books it for every extrinsic, in every dispatch class. The part for the length counts towards `max_extrinsic`, and the weight a call reports after its dispatch does not reduce it.
 
-    The base fee follows the base weight: `pallet-transaction-payment` computes `InclusionFee::base_fee` from `base_extrinsic_weight` for the length of the transaction, and `pallet-revive` does the same for the fixed part of the fee of an Ethereum transaction. With `base_extrinsic_per_byte` at zero, fees are the same as before. No migration is needed.
+    The base fee follows the base weight: `pallet-transaction-payment` computes `InclusionFee::base_fee` from `base_extrinsic_weight` for the length of the transaction, and `pallet-revive` does the same for the fixed part of the fee of an Ethereum transaction. No migration is needed.
 
-    `BlockWeights::builder()` sets `base_extrinsic_per_byte` to zero. A runtime sets it in its block weights from the new `ExtensionsWeightInfo::extrinsic_length` weight, with `frame_system::extrinsic_per_byte_weight`:
+    `ExtensionsWeightInfo::extrinsic_length` has no default, so implementations of `ExtensionsWeightInfo` must add it. Runtimes should benchmark `frame_system_extensions` again to get it. The weight files in this repository carry one figure for all runtimes until they are benchmarked.
+
+    `frame_system::extrinsic_pre_dispatch_weight` returns everything `CheckWeight` books for an extrinsic before its dispatch. `frame_system::calculate_consumed_extrinsic_weight` leaves out the weight for the length and is deprecated; replace
 
     ```rust
-    .for_class(DispatchClass::all(), |weights| {
-        weights.base_extrinsic = ExtrinsicBaseWeight::get();
-        weights.base_extrinsic_per_byte = frame_system::extrinsic_per_byte_weight::<
-            weights::frame_system_extensions::WeightInfo<Runtime>,
-        >();
-    })
+    frame_system::calculate_consumed_extrinsic_weight::<RuntimeCall>(&block_weights, &info, len)
     ```
 
-    `ExtensionsWeightInfo::extrinsic_length` has no default, so implementations of `ExtensionsWeightInfo` must add it. Runtimes should benchmark `frame_system_extensions` again to get it. `polkadot_runtime_common::impl_runtime_weights!` takes the weight per byte as an optional second argument.
+    with
+
+    ```rust
+    frame_system::extrinsic_pre_dispatch_weight::<Runtime>(&block_weights, &info, len)
+    ```
 
     `frame_system_benchmarking::Config` has a new `batch_call` function with a default. A runtime that has a call holding a list of calls, such as `utility.batch`, should implement it for the `extrinsic_length` benchmark.
 - audience: Runtime User
   description: |-
-    On a runtime that sets `base_extrinsic_per_byte`, the base fee of a transaction grows with its encoded length. `TransactionPaymentApi::query_info` and `query_fee_details` return the new fees.
+    The base fee of a transaction grows with its encoded length. `TransactionPaymentApi::query_info` and `query_fee_details` return the new fees.
 crates:
 - name: frame-system
   bump: major
 - name: frame-system-benchmarking
   bump: minor
 - name: frame-executive
-  bump: patch
+  bump: none
 - name: pallet-transaction-payment
   bump: patch
 - name: pallet-revive
   bump: patch
-- name: polkadot-runtime-common
-  bump: minor
 - name: pallet-bulletin-transaction-storage
   bump: patch
 - name: cumulus-pallet-weight-reclaim

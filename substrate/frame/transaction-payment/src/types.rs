@@ -33,8 +33,7 @@ use frame_support::dispatch::DispatchClass;
 #[cfg_attr(feature = "std", serde(rename_all = "camelCase"))]
 pub struct InclusionFee<Balance> {
 	/// This is the minimum amount a user pays for a transaction. It is declared
-	/// as a base _weight_ in the runtime and converted to a fee using `WeightToFee`. The base
-	/// weight is the one for the encoded length of the transaction.
+	/// as a base _weight_ in the runtime and converted to a fee using `WeightToFee`.
 	pub base_fee: Balance,
 	/// The length fee, the amount paid for the encoded length (in bytes) of the transaction.
 	pub len_fee: Balance,

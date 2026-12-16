@@ -116,15 +116,9 @@ pub type SlowAdjustingFeeUpdate<R> = TargetedFeeAdjustment<
 /// It expects the passed runtime constants to contain a `weights` module.
 /// The generated weight types were formerly part of the common
 /// runtime but are now runtime dependant.
-///
-/// An optional second argument is the weight of every byte of an extrinsic, for
-/// `WeightsPerClass::base_extrinsic_per_byte` of all dispatch classes. Without it, it is zero.
 #[macro_export]
 macro_rules! impl_runtime_weights {
 	($runtime:ident) => {
-		$crate::impl_runtime_weights!($runtime, frame_support::weights::Weight::zero());
-	};
-	($runtime:ident, $base_extrinsic_per_byte:expr) => {
 		use frame_support::{dispatch::DispatchClass, weights::Weight};
 		use frame_system::limits;
 		use pallet_transaction_payment::{Multiplier, TargetedFeeAdjustment};
@@ -148,7 +142,6 @@ macro_rules! impl_runtime_weights {
 				.base_block($runtime::weights::BlockExecutionWeight::get())
 				.for_class(DispatchClass::all(), |weights| {
 					weights.base_extrinsic = $runtime::weights::ExtrinsicBaseWeight::get();
-					weights.base_extrinsic_per_byte = $base_extrinsic_per_byte;
 				})
 				.for_class(DispatchClass::Normal, |weights| {
 					weights.max_total = Some(NORMAL_DISPATCH_RATIO * MAXIMUM_BLOCK_WEIGHT);

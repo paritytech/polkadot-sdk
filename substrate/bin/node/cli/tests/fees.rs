@@ -19,7 +19,7 @@
 use codec::{Encode, Joiner};
 use frame_support::{
 	dispatch::{DispatchClass, GetDispatchInfo},
-	traits::{Currency, Get},
+	traits::Currency,
 	weights::{IdentityFee, WeightToFee},
 };
 use kitchensink_runtime::{
@@ -170,9 +170,8 @@ fn transaction_fee_is_correct() {
 		let mut balance_alice = (100 - 69) * DOLLARS;
 
 		let length = xt.clone().encode().len();
-		let base_weight = <Runtime as frame_system::Config>::BlockWeights::get()
-			.get(DispatchClass::Normal)
-			.base_extrinsic_weight(length);
+		let base_weight =
+			frame_system::Pallet::<Runtime>::base_extrinsic_weight(DispatchClass::Normal, length);
 		let base_fee = IdentityFee::<Balance>::weight_to_fee(&base_weight);
 
 		let length_fee = TransactionByteFee::get() * (length as Balance);

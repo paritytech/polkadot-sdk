@@ -141,12 +141,12 @@ use frame_support::{
 		OnKilledAccount, OnNewAccount, OnRuntimeUpgrade, OriginTrait, PalletInfo, SortedMembers,
 		StoredMap, TypedGet,
 	},
-	Parameter, MAX_EXTRINSIC_DEPTH,
+	Parameter,
 };
 use scale_info::TypeInfo;
 use sp_core::storage::well_known_keys;
 use sp_runtime::{
-	traits::{Checkable, DispatchInfoOf, PostDispatchInfoOf},
+	traits::{DispatchInfoOf, PostDispatchInfoOf},
 	transaction_validity::TransactionValidityError,
 };
 use sp_weights::{RuntimeDbWeight, Weight, WeightMeter};
@@ -169,6 +169,8 @@ pub mod weights;
 
 pub mod migrations;
 
+#[allow(deprecated)]
+pub use extensions::check_weight::calculate_consumed_extrinsic_weight;
 pub use extensions::{
 	authorize_call::AuthorizeCall,
 	check_genesis::CheckGenesis,
@@ -177,7 +179,7 @@ pub use extensions::{
 	check_nonce::{CheckNonce, ValidNonceInfo},
 	check_spec_version::CheckSpecVersion,
 	check_tx_version::CheckTxVersion,
-	check_weight::{calculate_consumed_extrinsic_weight, CheckWeight},
+	check_weight::{extrinsic_pre_dispatch_weight, CheckWeight},
 	weight_reclaim::WeightReclaim,
 	weights::SubstrateWeight as SubstrateExtensionsWeight,
 	WeightInfo as ExtensionsWeightInfo,
@@ -208,44 +210,6 @@ pub fn extrinsics_root<H: Hash, E: codec::Encode>(
 /// `state_version` 0 or 1.
 pub fn extrinsics_data_root<H: Hash>(xts: Vec<Vec<u8>>, state_version: StateVersion) -> H::Output {
 	H::ordered_trie_root(xts, state_version)
-}
-
-/// Decodes an extrinsic within [`MAX_EXTRINSIC_DEPTH`], checks it and weighs it: what the
-/// executive does to every extrinsic before it applies it.
-///
-/// The `extrinsic_length` benchmark of the system extensions runs it as well, so that the base
-/// extrinsic weight for the length of an extrinsic covers these steps.
-pub fn check_and_weigh_extrinsic<Extrinsic, Context>(
-	encoded: &[u8],
-	check: impl FnOnce(Extrinsic, &Context) -> Result<Extrinsic::Checked, TransactionValidityError>,
-) -> Result<(Extrinsic::Checked, DispatchInfo), TransactionValidityError>
-where
-	Extrinsic: Checkable<Context> + Decode,
-	Extrinsic::Checked: GetDispatchInfo,
-	Context: Default,
-{
-	let extrinsic = frame_support::decode_depth::decode_all_with_depth_limit::<Extrinsic>(
-		MAX_EXTRINSIC_DEPTH,
-		&mut &encoded[..],
-	)
-	.map_err(|_| InvalidTransaction::Call)?;
-
-	// Verify that the signature is good.
-	let checked = check(extrinsic, &Context::default())?;
-
-	let dispatch_info = checked.get_dispatch_info();
-	Ok((checked, dispatch_info))
-}
-
-/// The weight of every byte of an extrinsic according to `W`, for
-/// [`WeightsPerClass::base_extrinsic_per_byte`](limits::WeightsPerClass::base_extrinsic_per_byte).
-///
-/// An extrinsic is decoded, encoded, weighed and dropped whatever its call does. This is what
-/// [`ExtensionsWeightInfo::extrinsic_length`] adds for one byte, without its part for a length of
-/// zero, which the base extrinsic weight covers. It is reference time only.
-pub fn extrinsic_per_byte_weight<W: ExtensionsWeightInfo>() -> Weight {
-	let ref_time = |length: u32| W::extrinsic_length(length).ref_time();
-	Weight::from_parts(ref_time(1).saturating_sub(ref_time(0)), 0)
 }
 
 /// An object to track the currently used extrinsic weight in a block.
@@ -2388,6 +2352,20 @@ impl<T: Config> Pallet<T> {
 	/// Increment a particular account's nonce by 1.
 	pub fn inc_account_nonce(who: impl EncodeLike<T::AccountId>) {
 		Account::<T>::mutate(who, |a| a.nonce += T::Nonce::one());
+	}
+
+	/// The base weight of an extrinsic of `class` with an encoded length of `len` bytes: the base
+	/// extrinsic weight of the class and [`Self::extrinsic_length_weight`].
+	pub fn base_extrinsic_weight(class: DispatchClass, len: usize) -> Weight {
+		T::BlockWeights::get()
+			.get(class)
+			.base_extrinsic
+			.saturating_add(Self::extrinsic_length_weight(len))
+	}
+
+	/// The weight of decoding an extrinsic with an encoded length of `len` bytes.
+	pub fn extrinsic_length_weight(len: usize) -> Weight {
+		T::ExtensionsWeightInfo::extrinsic_length(u32::try_from(len).unwrap_or(u32::MAX))
 	}
 
 	/// Note what the extrinsic data of the current extrinsic index is.

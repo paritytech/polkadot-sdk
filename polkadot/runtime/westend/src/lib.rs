@@ -138,12 +138,7 @@ use xcm_config::XcmConfig;
 #[cfg(test)]
 mod tests;
 
-impl_runtime_weights!(
-	westend_runtime_constants,
-	frame_system::extrinsic_per_byte_weight::<
-		crate::weights::frame_system_extensions::WeightInfo<Runtime>,
-	>()
-);
+impl_runtime_weights!(westend_runtime_constants);
 
 // Make the WASM binary available.
 #[cfg(feature = "std")]

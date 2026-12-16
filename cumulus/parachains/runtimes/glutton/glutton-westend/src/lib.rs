@@ -129,9 +129,6 @@ parameter_types! {
 		.base_block(BlockExecutionWeight::get())
 		.for_class(DispatchClass::all(), |weights| {
 			weights.base_extrinsic = ExtrinsicBaseWeight::get();
-			weights.base_extrinsic_per_byte = frame_system::extrinsic_per_byte_weight::<
-				<Runtime as frame_system::Config>::ExtensionsWeightInfo,
-			>();
 		})
 		.for_class(DispatchClass::Normal, |weights| {
 			weights.max_total = Some(NORMAL_DISPATCH_RATIO * MAXIMUM_BLOCK_WEIGHT);

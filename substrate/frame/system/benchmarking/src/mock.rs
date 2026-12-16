@@ -23,9 +23,7 @@ use codec::Encode;
 use frame_support::{derive_impl, weights::Weight};
 use sp_runtime::BuildStorage;
 
-// The `extrinsic_length` benchmark checks an extrinsic, which needs a signature type that can be
-// verified.
-type Block = frame_system::mocking::MockBlock<Test, sp_runtime::testing::UintAuthorityId>;
+type Block = frame_system::mocking::MockBlock<Test>;
 
 frame_support::construct_runtime!(
 	pub enum Test

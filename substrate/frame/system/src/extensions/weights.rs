@@ -60,12 +60,6 @@ pub trait WeightInfo {
 	fn check_tx_version() -> Weight;
 	fn check_weight() -> Weight;
 	fn weight_reclaim() -> Weight;
-	/// The weight of handling an extrinsic of `l` bytes before and around its dispatch: decoding
-	/// it, encoding it, weighing it and dropping it.
-	///
-	/// No extension books it. A runtime turns it into the weight of every byte of an extrinsic
-	/// with [`extrinsic_per_byte_weight`](crate::extrinsic_per_byte_weight) and sets it as
-	/// [`WeightsPerClass::base_extrinsic_per_byte`](crate::limits::WeightsPerClass::base_extrinsic_per_byte).
 	fn extrinsic_length(l: u32, ) -> Weight;
 }
 
@@ -152,19 +146,11 @@ impl<T: crate::Config> WeightInfo for SubstrateWeight<T> {
 			.saturating_add(T::DbWeight::get().reads(1_u64))
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
-	// Measured on asset-hub-westend; there is no measurement of its own.
-	/// Storage: `System::ExtrinsicData` (r:0 w:1)
-	/// Proof: `System::ExtrinsicData` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	// Not measured: this is the weight per byte that asset-hub-westend measured for decoding,
+	// encoding, checking and storing an extrinsic, which is more than decoding it.
 	/// The range of component `l` is `[0, 100000]`.
 	fn extrinsic_length(l: u32, ) -> Weight {
-		// Proof Size summary in bytes:
-		//  Measured:  `0`
-		//  Estimated: `0`
-		// Minimum execution time: 6_840_000 picoseconds.
-		Weight::from_parts(6_980_000, 0)
-			// Standard Error: 231
-			.saturating_add(Weight::from_parts(124_515, 0).saturating_mul(l.into()))
-			.saturating_add(T::DbWeight::get().writes(1_u64))
+		Weight::from_parts(124_515, 0).saturating_mul(l.into())
 	}
 }
 
@@ -250,18 +236,10 @@ impl WeightInfo for () {
 			.saturating_add(RocksDbWeight::get().reads(1_u64))
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
-	// Measured on asset-hub-westend; there is no measurement of its own.
-	/// Storage: `System::ExtrinsicData` (r:0 w:1)
-	/// Proof: `System::ExtrinsicData` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	// Not measured: this is the weight per byte that asset-hub-westend measured for decoding,
+	// encoding, checking and storing an extrinsic, which is more than decoding it.
 	/// The range of component `l` is `[0, 100000]`.
 	fn extrinsic_length(l: u32, ) -> Weight {
-		// Proof Size summary in bytes:
-		//  Measured:  `0`
-		//  Estimated: `0`
-		// Minimum execution time: 6_840_000 picoseconds.
-		Weight::from_parts(6_980_000, 0)
-			// Standard Error: 231
-			.saturating_add(Weight::from_parts(124_515, 0).saturating_mul(l.into()))
-			.saturating_add(RocksDbWeight::get().writes(1_u64))
+		Weight::from_parts(124_515, 0).saturating_mul(l.into())
 	}
 }

@@ -43,7 +43,39 @@ pub(crate) const CALL: &<Runtime as frame_system::Config>::RuntimeCall =
 
 parameter_types! {
 	pub(crate) static ExtrinsicBaseWeight: Weight = Weight::zero();
-	pub(crate) static ExtrinsicBasePerByteWeight: Weight = Weight::zero();
+	/// The weight that [`SystemExtensionsWeight`] gives to every byte of an extrinsic.
+	pub(crate) static ExtrinsicByteWeight: Weight = Weight::zero();
+}
+
+/// Implements the named weight functions with the weights of `()`.
+macro_rules! weights_of_unit {
+	($($name:ident),* $(,)?) => {
+		$(
+			fn $name() -> Weight {
+				<() as frame_system::ExtensionsWeightInfo>::$name()
+			}
+		)*
+	};
+}
+
+/// The weights of `()`, with a weight for the length of an extrinsic that tests can set.
+pub struct SystemExtensionsWeight;
+impl frame_system::ExtensionsWeightInfo for SystemExtensionsWeight {
+	weights_of_unit!(
+		check_genesis,
+		check_mortality_mortal_transaction,
+		check_mortality_immortal_transaction,
+		check_non_zero_sender,
+		check_nonce,
+		check_spec_version,
+		check_tx_version,
+		check_weight,
+		weight_reclaim,
+	);
+
+	fn extrinsic_length(l: u32) -> Weight {
+		ExtrinsicByteWeight::get().saturating_mul(l.into())
+	}
 }
 
 pub struct BlockWeights;
@@ -53,7 +85,6 @@ impl Get<frame_system::limits::BlockWeights> for BlockWeights {
 			.base_block(Weight::zero())
 			.for_class(DispatchClass::all(), |weights| {
 				weights.base_extrinsic = ExtrinsicBaseWeight::get().into();
-				weights.base_extrinsic_per_byte = ExtrinsicBasePerByteWeight::get();
 			})
 			.for_class(DispatchClass::non_mandatory(), |weights| {
 				weights.max_total = Weight::from_parts(1024, u64::MAX).into();
@@ -70,6 +101,7 @@ parameter_types! {
 
 #[derive_impl(frame_system::config_preludes::TestDefaultConfig)]
 impl frame_system::Config for Runtime {
+	type ExtensionsWeightInfo = SystemExtensionsWeight;
 	type BlockWeights = BlockWeights;
 	type Block = Block;
 	type AccountData = pallet_balances::AccountData<Self::AccountId>;
