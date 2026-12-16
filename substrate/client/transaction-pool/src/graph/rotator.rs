@@ -110,7 +110,10 @@ impl<Hash: hash::Hash + Eq + Clone> PoolRotator<Hash> {
 
 	/// Returns `true` if extrinsic hash is currently banned with the given reason.
 	pub fn is_banned_with(&self, hash: &Hash, reason: BanReason) -> bool {
-		self.banned_until.read().get(hash).is_some_and(|(_, banned_with)| *banned_with == reason)
+		self.banned_until
+			.read()
+			.get(hash)
+			.is_some_and(|(_, banned_with)| *banned_with == reason)
 	}
 
 	/// Bans given set of hashes with the specified reason.
