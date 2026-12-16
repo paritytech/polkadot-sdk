@@ -24,6 +24,8 @@ mod pallet_dummy;
 mod precompiles;
 pub use precompiles::{INoInfo, IWithInfo, NoInfo, WithInfo};
 mod pvm;
+mod pvm_memory;
+mod root_storage_deposit;
 mod sol;
 mod stipends;
 mod storage_layout;
