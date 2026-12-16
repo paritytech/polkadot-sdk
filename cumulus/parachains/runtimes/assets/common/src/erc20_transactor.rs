@@ -41,6 +41,7 @@ use sp_core::{Get, H160, H256, U256};
 use sp_runtime::Weight;
 use xcm::latest::prelude::*;
 use xcm_executor::{
+	metered_weight,
 	traits::{ConvertLocation, Error as MatchError, MatchesFungibles, TransactAsset},
 	AssetsInHolding,
 };
@@ -50,6 +51,10 @@ type BalanceOf<T> = <<T as pallet_revive::Config>::Currency as Inspect<
 >>::Balance;
 
 /// An Asset Transactor that deals with ERC20 tokens.
+///
+/// Each move calls the token's `transfer` with metered weight (see [`metered_weight`]), capped
+/// at `WeightLimit`. The message pays for what it uses. Without metered weight the call fails,
+/// so the weigher must reserve some, see `xcm_builder::WithMeteredWeightReserve`.
 pub struct ERC20Transactor<
 	T,
 	Matcher,
@@ -147,11 +152,11 @@ where
 		// We don't support teleports.
 	}
 
-	fn withdraw_asset_with_surplus(
+	fn withdraw_asset(
 		what: &Asset,
 		who: &Location,
 		_context: Option<&XcmContext>,
-	) -> Result<(AssetsInHolding, Weight), XcmError> {
+	) -> Result<AssetsInHolding, XcmError> {
 		tracing::trace!(
 			target: "xcm::transactor::erc20::withdraw",
 			?what, ?who,
@@ -162,7 +167,7 @@ where
 		// We need to map the 32 byte checking account to a 20 byte account.
 		let checking_account_eth = T::AddressMapper::to_address(&TransfersCheckingAccount::get());
 		let checking_address = Address::from(Into::<[u8; 20]>::into(checking_account_eth));
-		let weight_limit = WeightLimit::get();
+		let weight_limit = WeightLimit::get().min(metered_weight::remaining());
 		// To withdraw, we actually transfer to the checking account.
 		// We do this using the solidity ERC20 interface.
 		let data =
@@ -179,9 +184,9 @@ where
 				data,
 				&ExecConfig::new_substrate_tx(),
 			);
-		// We need to return this surplus for the executor to allow refunding it.
-		let surplus = weight_limit.saturating_sub(weight_consumed);
-		tracing::trace!(target: "xcm::transactor::erc20::withdraw", ?weight_consumed, ?surplus, ?storage_deposit);
+		// The message pays for the weight the call used.
+		metered_weight::consume(weight_consumed);
+		tracing::trace!(target: "xcm::transactor::erc20::withdraw", ?weight_limit, ?weight_consumed, ?storage_deposit);
 		if let Ok(return_value) = result {
 			tracing::trace!(target: "xcm::transactor::erc20::withdraw", ?return_value, "Return value by withdraw_asset");
 			if return_value.did_revert() {
@@ -194,12 +199,9 @@ where
 				})?;
 				if is_success {
 					tracing::trace!(target: "xcm::transactor::erc20::withdraw", "ERC20 contract was successful");
-					Ok((
-						AssetsInHolding::new_from_fungible_credit(
-							what.id.clone(),
-							Box::new(Erc20Credit(amount)),
-						),
-						surplus,
+					Ok(AssetsInHolding::new_from_fungible_credit(
+						what.id.clone(),
+						Box::new(Erc20Credit(amount)),
 					))
 				} else {
 					tracing::debug!(target: "xcm::transactor::erc20::withdraw", "contract transfer failed");
@@ -209,8 +211,7 @@ where
 		} else {
 			tracing::debug!(target: "xcm::transactor::erc20::withdraw", ?result, "Error");
 			// This error could've been duplicate smart contract, out of gas, etc.
-			// If the issue is gas, there's nothing the user can change in the XCM
-			// that will make this work since there's a hardcoded gas limit.
+			// If out of gas, more fees help, unless the call exceeds `WeightLimit` or the reserve.
 			Err(XcmError::FailedToTransactAsset("ERC20 contract execution errored"))
 		}
 	}
@@ -222,11 +223,11 @@ where
 	/// should ensure only one asset is passed. If multiple assets are present, only the
 	/// first fungible asset will be deposited and the rest will be silently ignored.
 	/// The `defensive_assert!` helps catch misuse during development.
-	fn deposit_asset_with_surplus(
+	fn deposit_asset(
 		what: AssetsInHolding,
 		who: &Location,
 		_context: Option<&XcmContext>,
-	) -> Result<Weight, (AssetsInHolding, XcmError)> {
+	) -> Result<(), (AssetsInHolding, XcmError)> {
 		tracing::trace!(
 			target: "xcm::transactor::erc20::deposit",
 			?what, ?who,
@@ -251,7 +252,7 @@ where
 		// To deposit, we actually transfer from the checking account to the beneficiary.
 		// We do this using the solidity ERC20 interface.
 		let data = IERC20::transferCall { to: address, value: EU256::from(amount) }.abi_encode();
-		let weight_limit = WeightLimit::get();
+		let weight_limit = WeightLimit::get().min(metered_weight::remaining());
 		let ContractResult { result, weight_consumed, storage_deposit, .. } =
 			pallet_revive::Pallet::<T>::bare_call(
 				OriginFor::<T>::signed(TransfersCheckingAccount::get()),
@@ -264,9 +265,9 @@ where
 				data,
 				&ExecConfig::new_substrate_tx(),
 			);
-		// We need to return this surplus for the executor to allow refunding it.
-		let surplus = weight_limit.saturating_sub(weight_consumed);
-		tracing::trace!(target: "xcm::transactor::erc20::deposit", ?weight_consumed, ?surplus, ?storage_deposit);
+		// The message pays for the weight the call used.
+		metered_weight::consume(weight_consumed);
+		tracing::trace!(target: "xcm::transactor::erc20::deposit", ?weight_limit, ?weight_consumed, ?storage_deposit);
 		if let Ok(return_value) = result {
 			tracing::trace!(target: "xcm::transactor::erc20::deposit", ?return_value, "Return value");
 			if return_value.did_revert() {
@@ -276,7 +277,7 @@ where
 				match IERC20::transferCall::abi_decode_returns_validate(&return_value.data) {
 					Ok(true) => {
 						tracing::trace!(target: "xcm::transactor::erc20::deposit", "ERC20 contract was successful");
-						Ok(surplus)
+						Ok(())
 					},
 					Ok(false) => {
 						tracing::debug!(target: "xcm::transactor::erc20::deposit", "contract transfer failed");
@@ -299,8 +300,7 @@ where
 		} else {
 			tracing::debug!(target: "xcm::transactor::erc20::deposit", ?result, "Error");
 			// This error could've been duplicate smart contract, out of gas, etc.
-			// If the issue is gas, there's nothing the user can change in the XCM
-			// that will make this work since there's a hardcoded gas limit.
+			// If out of gas, more fees help, unless the call exceeds `WeightLimit` or the reserve.
 			Err((what, XcmError::FailedToTransactAsset("ERC20 contract execution errored")))
 		}
 	}

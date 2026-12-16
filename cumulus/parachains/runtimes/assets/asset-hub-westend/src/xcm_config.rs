@@ -67,7 +67,8 @@ use xcm_builder::{
 	SignedAccountId32AsNative, SignedToAccountId32, SingleAssetExchangeAdapter,
 	SovereignSignedViaLocation, StartsWith, StartsWithExplicitGlobalConsensus, TakeWeightCredit,
 	TrailingSetTopicAsId, UnpaidRemoteExporter, UsingComponents, WeightInfoBounds,
-	WithComputedOrigin, WithLatestLocationConverter, WithUniqueTopic, XcmFeeManagerFromComponents,
+	WithComputedOrigin, WithLatestLocationConverter, WithMeteredWeightReserve, WithUniqueTopic,
+	XcmFeeManagerFromComponents,
 };
 use xcm_executor::XcmExecutor;
 
@@ -211,8 +212,11 @@ pub type PoolFungiblesTransactor = FungiblesAdapter<
 >;
 
 parameter_types! {
-	/// Taken from the real gas and deposits of a standard ERC20 transfer call.
-	pub const ERC20TransferGasLimit: Weight = Weight::from_parts(500_000_000_000, 10 * 1024 * 1024);
+	/// Max weight of one ERC20 call. An OpenZeppelin `transfer` measured
+	/// `ref_time: 568_430_060, proof_size: 44_228`. The message pays only what the call uses.
+	pub const ERC20TransferGasLimit: Weight = Weight::from_parts(1_500_000_000, 128 * 1024);
+	/// Max metered weight of one XCM's ERC20 calls: four at `ERC20TransferGasLimit`.
+	pub const XcmMeteredWeightReserve: Weight = Weight::from_parts(6_000_000_000, 512 * 1024);
 	pub const ERC20TransferStorageDepositLimit: Balance = 10_200_000_000;
 	pub ERC20TransfersCheckingAccount: AccountId = PalletId(*b"py/revch").into_account_truncating();
 	pub DapStagingAccount: AccountId = pallet_dap::Pallet::<Runtime>::staging_account();
@@ -437,6 +441,17 @@ pub type PoolAssetsExchanger = SingleAssetExchangeAdapter<
 	AccountId,
 >;
 
+/// Benchmarked weigher, plus a metered weight reserve for messages that name an ERC20.
+pub type Weigher = WithMeteredWeightReserve<
+	WeightInfoBounds<
+		crate::weights::xcm::AssetHubWestendXcmWeight<RuntimeCall>,
+		RuntimeCall,
+		MaxInstructions,
+	>,
+	assets_common::IsLocalAccountKey20,
+	XcmMeteredWeightReserve,
+>;
+
 pub struct XcmConfig;
 impl xcm_executor::Config for XcmConfig {
 	type RuntimeCall = RuntimeCall;
@@ -448,11 +463,7 @@ impl xcm_executor::Config for XcmConfig {
 	type IsTeleporter = TrustedTeleporters;
 	type UniversalLocation = UniversalLocation;
 	type Barrier = Barrier;
-	type Weigher = WeightInfoBounds<
-		crate::weights::xcm::AssetHubWestendXcmWeight<RuntimeCall>,
-		RuntimeCall,
-		MaxInstructions,
-	>;
+	type Weigher = Weigher;
 	// TODO: once DAP allocates collator budgets, redirect XCM execution fees to DAP
 	// instead of StakingPot (use crate::Dap as the OnUnbalanced handler).
 	type Trader = (
@@ -566,11 +577,7 @@ impl pallet_xcm::Config for Runtime {
 	type XcmExecutor = XcmExecutor<XcmConfig>;
 	type XcmTeleportFilter = Everything;
 	type XcmReserveTransferFilter = Everything;
-	type Weigher = WeightInfoBounds<
-		crate::weights::xcm::AssetHubWestendXcmWeight<RuntimeCall>,
-		RuntimeCall,
-		MaxInstructions,
-	>;
+	type Weigher = Weigher;
 	type UniversalLocation = UniversalLocation;
 	type RuntimeOrigin = RuntimeOrigin;
 	type RuntimeCall = RuntimeCall;

@@ -1826,24 +1826,68 @@ fn governance_authorize_upgrade_works() {
 }
 
 #[test]
-fn weight_of_message_increases_when_dealing_with_erc20s() {
-	use xcm::VersionedXcm;
+fn erc20_messages_get_a_metered_weight_reserve() {
+	use xcm::{latest::PreparedMessage, VersionedXcm};
+	use xcm_executor::XcmExecutor;
 	use xcm_runtime_apis::fees::runtime_decl_for_xcm_payment_api::XcmPaymentApiV2;
-	let message = Xcm::<()>::builder_unsafe().withdraw_asset((Parent, 100u128)).build();
-	let versioned = VersionedXcm::<()>::V5(message);
-	let regular_asset_weight = Runtime::query_xcm_weight(versioned).unwrap();
 
-	let message = Xcm::<()>::builder_unsafe()
-		.withdraw_asset((AccountKey20 { network: None, key: [1u8; 20] }, 100u128))
-		.build();
-	let versioned = VersionedXcm::<()>::V5(message);
-	let weight = Runtime::query_xcm_weight(versioned).unwrap();
-	assert!(
-		weight.ref_time() > regular_asset_weight.ref_time()
-			// The proof size really blows up.
-			&& weight.proof_size() > 10 * regular_asset_weight.proof_size()
+	let erc20: Asset = (AccountKey20 { network: None, key: [1u8; 20] }, 100u128).into();
+	let weight_of_instructions = |message: Xcm<RuntimeCall>| {
+		let message = Xcm::<()>::from(message);
+		Runtime::query_xcm_weight(VersionedXcm::V5(message)).unwrap()
+	};
+	let weight_of = |message: Xcm<RuntimeCall>| {
+		XcmExecutor::<XcmConfig>::prepare(message, Weight::MAX).unwrap().weight_of()
+	};
+	let reserve = crate::xcm_config::XcmMeteredWeightReserve::get();
+
+	let regular = || Xcm::<RuntimeCall>::builder_unsafe().withdraw_asset((Parent, 100u128)).build();
+	let withdraws_erc20 =
+		|| Xcm::<RuntimeCall>::builder_unsafe().withdraw_asset(erc20.clone()).build();
+	let withdraws_erc20_in_appendix = || {
+		Xcm::<RuntimeCall>::builder_unsafe()
+			.set_appendix(Xcm(vec![WithdrawAsset(erc20.clone().into())]))
+			.build()
+	};
+
+	// ERC20 instructions weigh like others; contract calls use metered weight.
+	assert_eq!(weight_of_instructions(withdraws_erc20()), weight_of_instructions(regular()));
+	// The reserve is set aside for those calls.
+	assert_eq!(weight_of(regular()), weight_of_instructions(regular()));
+	assert_eq!(weight_of(withdraws_erc20()), weight_of_instructions(withdraws_erc20()) + reserve);
+	assert_eq!(
+		weight_of(withdraws_erc20_in_appendix()),
+		weight_of_instructions(withdraws_erc20_in_appendix()) + reserve
 	);
-	assert_eq!(weight, crate::xcm_config::ERC20TransferGasLimit::get());
+}
+
+#[test]
+fn erc20_transfer_extrinsics_with_a_fixed_weight_are_rejected() {
+	let sender: AccountId = ALICE.into();
+	let erc20: Asset = (AccountKey20 { network: None, key: [1u8; 20] }, 100u128).into();
+
+	ExtBuilder::<Runtime>::default()
+		.with_safe_xcm_version(xcm::latest::VERSION)
+		.build()
+		.execute_with(|| {
+			// The extrinsic's weight has no room for the reserve: the message does not run.
+			let result = PolkadotXcm::limited_reserve_transfer_assets(
+				RuntimeOrigin::signed(sender.clone()),
+				Box::new(Location::new(1, [Parachain(2000)]).into()),
+				Box::new(Location::new(0, [AccountId32 { network: None, id: [2u8; 32] }]).into()),
+				Box::new(xcm::latest::Assets::from(erc20).into()),
+				0,
+				Unlimited,
+			);
+			assert_eq!(
+				result,
+				Err(pallet_xcm::Error::<Runtime>::LocalExecutionIncompleteWithError {
+					index: 0,
+					error: pallet_xcm::ExecutionError::WeightLimitReached,
+				}
+				.into())
+			);
+		});
 }
 
 #[test]
@@ -1945,13 +1989,12 @@ fn non_existent_erc20_will_error() {
 			))
 			.deposit_asset(AllCounted(1), beneficiary.clone())
 			.build();
-		// Execution fails but doesn't panic.
-		assert!(PolkadotXcm::execute(
+		// Enough weight: the ERC20 withdrawal itself fails.
+		assert_fails_at_erc20_withdrawal(PolkadotXcm::execute(
 			RuntimeOrigin::signed(sender.clone()),
 			Box::new(VersionedXcm::V5(message)),
-			Weight::from_parts(2_500_000_000, 120_000),
-		)
-		.is_err());
+			Weight::from_parts(600_000_000_000, 15 * 1024 * 1024),
+		));
 	});
 }
 
@@ -1994,13 +2037,12 @@ fn smart_contract_not_erc20_will_error() {
 			))
 			.deposit_asset(AllCounted(1), beneficiary.clone())
 			.build();
-		// Execution fails but doesn't panic.
-		assert!(PolkadotXcm::execute(
+		// Enough weight: the ERC20 withdrawal itself fails.
+		assert_fails_at_erc20_withdrawal(PolkadotXcm::execute(
 			RuntimeOrigin::signed(sender.clone()),
 			Box::new(VersionedXcm::V5(message)),
-			Weight::from_parts(2_500_000_000, 120_000),
-		)
-		.is_err());
+			Weight::from_parts(600_000_000_000, 15 * 1024 * 1024),
+		));
 	});
 }
 
@@ -2052,13 +2094,12 @@ fn smart_contract_does_not_return_bool_fails() {
 			))
 			.deposit_asset(AllCounted(1), beneficiary.clone())
 			.build();
-		// Execution fails but doesn't panic.
-		assert!(PolkadotXcm::execute(
+		// Enough weight: the ERC20 withdrawal itself fails.
+		assert_fails_at_erc20_withdrawal(PolkadotXcm::execute(
 			RuntimeOrigin::signed(sender.clone()),
 			Box::new(VersionedXcm::V5(message)),
-			Weight::from_parts(2_500_000_000, 220_000),
-		)
-		.is_err());
+			Weight::from_parts(600_000_000_000, 15 * 1024 * 1024),
+		));
 	});
 }
 
@@ -2107,14 +2148,25 @@ fn expensive_erc20_runs_out_of_gas() {
 			))
 			.deposit_asset(AllCounted(1), beneficiary.clone())
 			.build();
-		// Execution fails but doesn't panic.
-		assert!(PolkadotXcm::execute(
+		// Enough weight: the ERC20 withdrawal itself fails.
+		assert_fails_at_erc20_withdrawal(PolkadotXcm::execute(
 			RuntimeOrigin::signed(sender.clone()),
 			Box::new(VersionedXcm::V5(message)),
-			Weight::from_parts(2_500_000_000, 120_000),
-		)
-		.is_err());
+			Weight::from_parts(600_000_000_000, 15 * 1024 * 1024),
+		));
 	});
+}
+
+/// Asserts that `withdraw WND, pay fees, withdraw ERC20, ..` failed at the ERC20 withdrawal.
+fn assert_fails_at_erc20_withdrawal(result: frame_support::dispatch::DispatchResultWithPostInfo) {
+	assert_eq!(
+		result.map_err(|e| e.error),
+		Err(pallet_xcm::Error::<Runtime>::LocalExecutionIncompleteWithError {
+			index: 2,
+			error: pallet_xcm::ExecutionError::FailedToTransactAsset,
+		}
+		.into())
+	);
 }
 
 /// Puts the in-code storage version of revive, as the genesis of a chain does.

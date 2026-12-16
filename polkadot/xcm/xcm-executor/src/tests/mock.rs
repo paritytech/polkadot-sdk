@@ -94,12 +94,55 @@ impl GetDispatchInfo for TestCall {
 /// Test weigher that just returns a fixed weight for every program.
 pub struct TestWeigher;
 impl<C> WeightBounds<C> for TestWeigher {
-	fn weight(_message: &mut Xcm<C>, _weight_limit: Weight) -> Result<Weight, InstructionError> {
-		Ok(Weight::from_parts(2, 2))
+	fn weight(_message: &mut Xcm<C>, weight_limit: Weight) -> Result<Weight, InstructionError> {
+		let weight = Weight::from_parts(2, 2);
+		if weight.any_gt(weight_limit) {
+			return Err(InstructionError { index: 0, error: XcmError::WeightLimitReached(weight) });
+		}
+		Ok(weight)
 	}
 
 	fn instr_weight(_instruction: &mut Instruction<C>) -> Result<Weight, XcmError> {
 		Ok(Weight::from_parts(2, 2))
+	}
+
+	fn metered_weight_reserve(_message: &Xcm<C>) -> Weight {
+		METERED_WEIGHT_RESERVE.with(|reserve| reserve.get())
+	}
+}
+
+thread_local! {
+	static METERED_WEIGHT_RESERVE: core::cell::Cell<Weight> = core::cell::Cell::new(Weight::zero());
+	static METERED_ASSET_COST: core::cell::Cell<Weight> = core::cell::Cell::new(Weight::zero());
+}
+
+/// Sets the metered weight reserve [`TestWeigher`] gives every message.
+pub fn set_metered_weight_reserve(reserve: Weight) {
+	METERED_WEIGHT_RESERVE.with(|r| r.set(reserve));
+}
+
+/// Id of the asset that costs [`TestAssetTransactor`] metered weight to move.
+pub fn metered_asset_id() -> AssetId {
+	AssetId(Location::new(0, [GeneralIndex(42)]))
+}
+
+/// Sets the metered weight each move of [`metered_asset_id`] uses.
+pub fn set_metered_asset_cost(cost: Weight) {
+	METERED_ASSET_COST.with(|c| c.set(cost));
+}
+
+/// Uses the metered weight moving `asset` costs. If short, uses all that is left and fails.
+fn use_metered_weight(asset: &Asset) -> Result<(), XcmError> {
+	if asset.id != metered_asset_id() {
+		return Ok(());
+	}
+	let cost = METERED_ASSET_COST.with(|c| c.get());
+	let enough = crate::metered_weight::remaining().all_gte(cost);
+	crate::metered_weight::consume(cost);
+	if enough {
+		Ok(())
+	} else {
+		Err(XcmError::FailedToTransactAsset("out of metered weight"))
 	}
 }
 
@@ -155,6 +198,9 @@ impl TransactAsset for TestAssetTransactor {
 		// Collect assets first to avoid borrow/move conflict
 		let assets_vec: Vec<_> = what.assets_iter().collect();
 		for asset in &assets_vec {
+			if let Err(error) = use_metered_weight(asset) {
+				return Err((what, error));
+			}
 			if let Fungibility::Fungible(amount) = asset.fun {
 				// fail if below the configured existential deposit
 				if amount < ExistentialDeposit::get() {
@@ -178,6 +224,7 @@ impl TransactAsset for TestAssetTransactor {
 		who: &Location,
 		_context: Option<&XcmContext>,
 	) -> Result<AssetsInHolding, XcmError> {
+		use_metered_weight(what)?;
 		ASSETS.with(|a| {
 			a.borrow_mut()
 				.get_mut(who)
@@ -252,6 +299,18 @@ impl WeightTrader for TestTrader {
 			},
 			Err(_) => Err((payment, XcmError::TooExpensive)),
 		}
+	}
+
+	fn quote_weight(
+		&mut self,
+		weight: Weight,
+		given: AssetId,
+		_context: &XcmContext,
+	) -> Result<Asset, XcmError> {
+		if given != AssetId(Here.into()) {
+			return Err(XcmError::AssetNotFound);
+		}
+		Ok((Here, WeightToFee::weight_to_fee(&weight)).into())
 	}
 
 	fn refund_weight(&mut self, weight: Weight, _context: &XcmContext) -> Option<AssetsInHolding> {

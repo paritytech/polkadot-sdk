@@ -30,6 +30,17 @@ pub trait WeightBounds<RuntimeCall> {
 	/// Return the maximum amount of weight that an attempted execution of this instruction could
 	/// consume.
 	fn instr_weight(instruction: &mut Instruction<RuntimeCall>) -> Result<Weight, XcmError>;
+
+	/// Max weight `message` may use beyond [`Self::weight`], for work only metered as it runs,
+	/// such as contract calls by an asset transactor.
+	///
+	/// Unlike [`Self::weight`], it is not prepaid: it is set aside in the block, the message pays
+	/// for the used part, and the rest is reported unused. See [`crate::metered_weight`].
+	///
+	/// The default is no reserve.
+	fn metered_weight_reserve(_message: &Xcm<RuntimeCall>) -> Weight {
+		Weight::zero()
+	}
 }
 
 /// Charge for weight in order to execute XCM.

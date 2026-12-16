@@ -27,9 +27,10 @@ use frame_support::{
 	ensure,
 	traits::{Contains, ContainsPair, Get, PalletsInfoAccess},
 };
+use sp_arithmetic::Perquintill;
 use sp_core::defer;
 use sp_io::hashing::blake2_128;
-use sp_weights::Weight;
+use sp_weights::{Weight, WeightMeter};
 use xcm::{
 	latest::{prelude::*, AssetTransferFilter},
 	RECURSION_LIMIT,
@@ -49,6 +50,7 @@ pub use traits::RecordXcm;
 mod assets;
 pub use assets::AssetsInHolding;
 mod config;
+pub mod metered_weight;
 use crate::assets::BackupAssetsInHolding;
 pub use config::Config;
 
@@ -94,8 +96,13 @@ pub struct XcmExecutor<Config: config::Config> {
 	/// Asset provided in last `BuyExecution` instruction (if any) in current XCM program. Same
 	/// asset type will be used for paying any potential delivery fees incurred by the program.
 	asset_used_in_buy_execution: Option<AssetId>,
-	/// Stores the current message's weight.
+	/// The weight of the current message paid up front: its instructions, without
+	/// [`Self::metered_weight_left`].
 	message_weight: Weight,
+	/// Metered weight reserve left for the message, see [`metered_weight`].
+	metered_weight_left: Weight,
+	/// Who pays for the message's metered weight.
+	metered_funding: MeteredFunding,
 	asset_claimer: Option<Location>,
 	already_paid_fees: bool,
 	/// A failed delivery recorded by [`Self::send`] during the current instruction, as
@@ -221,6 +228,32 @@ impl<Config: config::Config> XcmExecutor<Config> {
 	}
 }
 
+/// Who pays for a message's metered weight, see [`metered_weight`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MeteredFunding {
+	/// The message pays nothing itself (weight credit or unpaid execution). Its executor covers
+	/// all weight, reserve included.
+	Prepaid,
+	/// Paid with `PayFees`, which buys only instruction weight. Metered weight is bought from the
+	/// fees register as used; there is none before `PayFees`.
+	FeesRegister,
+	/// Paid with `BuyExecution` only: no fees register, so no metered weight.
+	Unavailable,
+}
+
+impl MeteredFunding {
+	fn of<Call>(message: &Xcm<Call>) -> Self {
+		if message.0.iter().any(|instr| matches!(instr, PayFees { .. })) {
+			Self::FeesRegister
+		} else if message.0.iter().any(|instr| matches!(instr, BuyExecution { .. })) {
+			Self::Unavailable
+		} else {
+			Self::Prepaid
+		}
+	}
+}
+
+/// A message and its weight: instruction weight plus metered weight reserve.
 pub struct WeighedMessage<Call>(Weight, Xcm<Call>);
 impl<C> PreparedMessage for WeighedMessage<C> {
 	fn weight_of(&self) -> Weight {
@@ -241,8 +274,22 @@ impl<Config: config::Config> ExecuteXcm<Config::RuntimeCall> for XcmExecutor<Con
 		mut message: Xcm<Config::RuntimeCall>,
 		weight_limit: Weight,
 	) -> Result<Self::Prepared, InstructionError> {
-		match Config::Weigher::weight(&mut message, weight_limit) {
-			Ok(weight) => Ok(WeighedMessage(weight, message)),
+		// Instruction weight and reserve must both fit in `weight_limit`.
+		let metered_reserve = Config::Weigher::metered_weight_reserve(&message);
+		let Some(instructions_limit) = weight_limit.checked_sub(&metered_reserve) else {
+			tracing::debug!(
+				target: "xcm::prepare",
+				?weight_limit,
+				?metered_reserve,
+				"Metered weight reserve of XCM message exceeds the weight limit; execution aborted"
+			);
+			return Err(InstructionError {
+				index: 0,
+				error: XcmError::WeightLimitReached(metered_reserve),
+			});
+		};
+		match Config::Weigher::weight(&mut message, instructions_limit) {
+			Ok(weight) => Ok(WeighedMessage(weight.saturating_add(metered_reserve), message)),
 			Err(error) => {
 				tracing::debug!(
 					target: "xcm::prepare",
@@ -270,6 +317,11 @@ impl<Config: config::Config> ExecuteXcm<Config::RuntimeCall> for XcmExecutor<Con
 			"Executing message",
 		);
 		let mut properties = Properties { weight_credit, message_id: None };
+		// `xcm_weight` is the total the message may use. It prepays, and the barrier checks, only
+		// the instruction weight.
+		let metered_reserve = Config::Weigher::metered_weight_reserve(&message);
+		let upfront_weight = xcm_weight.saturating_sub(metered_reserve);
+		let metered_funding = MeteredFunding::of(&message);
 
 		// We only want to record under certain conditions (mainly only during dry-running),
 		// so as to not degrade regular performance.
@@ -280,7 +332,7 @@ impl<Config: config::Config> ExecuteXcm<Config::RuntimeCall> for XcmExecutor<Con
 		if let Err(e) = Config::Barrier::should_execute(
 			&origin,
 			message.inner_mut(),
-			xcm_weight,
+			upfront_weight,
 			&mut properties,
 		) {
 			tracing::trace!(
@@ -293,7 +345,7 @@ impl<Config: config::Config> ExecuteXcm<Config::RuntimeCall> for XcmExecutor<Con
 			);
 
 			return Outcome::Incomplete {
-				used: xcm_weight, // Weight consumed before the error
+				used: upfront_weight, // Weight consumed before the error
 				error: InstructionError { index: 0, error: XcmError::Barrier }, // The error that occurred
 			};
 		}
@@ -301,7 +353,9 @@ impl<Config: config::Config> ExecuteXcm<Config::RuntimeCall> for XcmExecutor<Con
 		*id = properties.message_id.unwrap_or(*id);
 
 		let mut vm = Self::new(origin, *id);
-		vm.message_weight = xcm_weight;
+		vm.message_weight = upfront_weight;
+		vm.metered_weight_left = metered_reserve;
+		vm.metered_funding = metered_funding;
 
 		while !message.0.is_empty() {
 			let result = vm.process(message);
@@ -393,6 +447,8 @@ impl<Config: config::Config> XcmExecutor<Config> {
 			fees: AssetsInHolding::new(),
 			asset_used_in_buy_execution: None,
 			message_weight: Weight::zero(),
+			metered_weight_left: Weight::zero(),
+			metered_funding: MeteredFunding::Prepaid,
 			asset_claimer: None,
 			already_paid_fees: false,
 			pending_send_failure: None,
@@ -409,7 +465,10 @@ impl<Config: config::Config> XcmExecutor<Config> {
 		self.refund_surplus();
 		drop(self.trader);
 
-		let mut weight_used = xcm_weight.saturating_sub(self.total_surplus);
+		// Of the reserve in `xcm_weight`, only the used part counts.
+		let mut weight_used = xcm_weight
+			.saturating_sub(self.total_surplus)
+			.saturating_sub(self.metered_weight_left);
 		let claimer = self
 			.asset_claimer
 			.as_ref()
@@ -880,7 +939,7 @@ impl<Config: config::Config> XcmExecutor<Config> {
 							});
 						}
 
-						self.process_instruction(instr)
+						self.process_instruction_metered(instr)
 					});
 					// Emit any send failure of the instruction now that its transactional scope
 					// is closed, so that the event survives the rollback of the instruction.
@@ -964,6 +1023,112 @@ impl<Config: config::Config> XcmExecutor<Config> {
 			on_rollback(self);
 		}
 		result
+	}
+
+	/// Like [`Self::process_instruction`], with a metered weight budget if the instruction moves
+	/// assets and the message has a reserve. Settled outside the instruction's transaction, so
+	/// used weight stays paid on rollback. See [`metered_weight`].
+	fn process_instruction_metered(
+		&mut self,
+		instr: Instruction<Config::RuntimeCall>,
+	) -> Result<(), XcmError> {
+		let moves_assets = matches!(
+			instr,
+			WithdrawAsset(..) |
+				TransferAsset { .. } |
+				TransferReserveAsset { .. } |
+				DepositAsset { .. } |
+				DepositReserveAsset { .. } |
+				InitiateTransfer { .. }
+		);
+		if !moves_assets || self.metered_weight_left == Weight::zero() {
+			return self.process_instruction(instr);
+		}
+		let (budget, escrow) = self.fund_metered_weight();
+		let mut meter = WeightMeter::with_limit(budget);
+		let result = metered_weight::using(&mut meter, || self.process_instruction(instr));
+		self.settle_metered_weight(meter.consumed(), escrow);
+		result
+	}
+
+	/// The next instruction's metered weight, and the fees held for it (see
+	/// [`Self::settle_metered_weight`]).
+	fn fund_metered_weight(&mut self) -> (Weight, AssetsInHolding) {
+		let wanted = self.metered_weight_left;
+		let none = || (Weight::zero(), AssetsInHolding::new());
+		match self.metered_funding {
+			MeteredFunding::Prepaid => (wanted, AssetsInHolding::new()),
+			MeteredFunding::FeesRegister if self.already_paid_fees => {
+				self.escrow_fees_for_metered_weight(wanted).unwrap_or_else(none)
+			},
+			MeteredFunding::FeesRegister | MeteredFunding::Unavailable => none(),
+		}
+	}
+
+	/// Takes the price of `wanted` weight from the fees register, or all of it if short. Returns
+	/// the weight bought and the fees, held apart as the instruction may pay delivery fees too.
+	fn escrow_fees_for_metered_weight(
+		&mut self,
+		wanted: Weight,
+	) -> Option<(Weight, AssetsInHolding)> {
+		let Asset { id, fun: Fungible(held) } = self.fees.fungible_assets_iter().next()? else {
+			return None;
+		};
+		let mut quote =
+			|weight: Weight| match self.trader.quote_weight(weight, id.clone(), &self.context) {
+				Ok(Asset { fun: Fungible(price), .. }) => Some(price),
+				_ => None,
+			};
+		let mut budget = wanted;
+		let mut price = quote(budget)?;
+		if price > held {
+			// The register cannot pay for all of it: scale the budget down.
+			let affordable = Perquintill::from_rational(held, price);
+			budget = Weight::from_parts(
+				affordable.mul_floor(wanted.ref_time()),
+				affordable.mul_floor(wanted.proof_size()),
+			);
+			price = quote(budget).filter(|price| *price <= held)?;
+		}
+		if price == 0 {
+			return Some((budget, AssetsInHolding::new()));
+		}
+		let escrow = self.fees.try_take(Asset::from((id, price)).into()).ok()?;
+		Some((budget, escrow))
+	}
+
+	/// Buys the metered weight `used` with the `escrow` fees, if any. Returns the rest to the fees
+	/// register.
+	fn settle_metered_weight(&mut self, used: Weight, escrow: AssetsInHolding) {
+		self.metered_weight_left.saturating_reduce(used);
+		if escrow.is_empty() {
+			return;
+		}
+		if used == Weight::zero() {
+			self.fees.subsume_assets(escrow);
+			return;
+		}
+		// The escrow covers `used`: this only fails if the trader prices less weight higher.
+		let result = Config::TransactionalProcessor::process(|| {
+			match self.trader.buy_weight(used, escrow, &self.context) {
+				Ok(unspent) => {
+					self.fees.subsume_assets(unspent);
+					Ok(())
+				},
+				Err((payment, error)) => {
+					self.fees.subsume_assets(payment);
+					Err(error)
+				},
+			}
+		});
+		if let Err(error) = result {
+			tracing::error!(
+				target: "xcm::metered_weight",
+				?error,
+				?used,
+				"Failed to buy the metered weight that an instruction used",
+			);
+		}
 	}
 
 	/// Process a single XCM instruction, mutating the state of the XCM virtual machine.
