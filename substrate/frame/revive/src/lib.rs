@@ -76,8 +76,8 @@ use environmental::*;
 use frame_support::{
 	BoundedVec,
 	dispatch::{
-		DispatchErrorWithPostInfo, DispatchResult, DispatchResultWithPostInfo, GetDispatchInfo,
-		Pays, PostDispatchInfo, RawOrigin,
+		CachedCall, DispatchErrorWithPostInfo, DispatchResult, DispatchResultWithPostInfo,
+		GetDispatchInfo, Pays, PostDispatchInfo, RawOrigin,
 	},
 	ensure,
 	pallet_prelude::DispatchClass,
@@ -1381,6 +1381,18 @@ pub mod pallet {
 					ref_time_slope(T::WeightInfo::interpreter_code_map_per_byte),
 				"The hot PVM code load weight per byte must cover the code map weight per byte"
 			);
+			assert!(
+				ref_time_slope(T::WeightInfo::pvm_memory_rw_data_per_page) > 0,
+				"The weight per page of zeroed PVM read-write data must not be 0"
+			);
+			assert!(
+				ref_time_slope(T::WeightInfo::pvm_memory_rw_data_init_per_page) > 0,
+				"The weight per page of initialized PVM read-write data must not be 0"
+			);
+			assert!(
+				ref_time_slope(T::WeightInfo::pvm_memory_stack_per_page) > 0,
+				"The weight per page of PVM stack must not be 0"
+			);
 
 			T::FeeInfo::integrity_test();
 
@@ -2010,7 +2022,7 @@ pub mod pallet {
 		)]
 		pub fn eth_substrate_call(
 			origin: OriginFor<T>,
-			call: Box<<T as Config>::RuntimeCall>,
+			call: Box<CachedCall<<T as Config>::RuntimeCall>>,
 			transaction_encoded: Vec<u8>,
 		) -> DispatchResultWithPostInfo {
 			// Note that the inner dispatch uses `RawOrigin::Signed`, which cannot
@@ -2248,7 +2260,7 @@ pub mod pallet {
 		})]
 		pub fn dispatch_as_fallback_account(
 			mut origin: OriginFor<T>,
-			call: Box<<T as Config>::RuntimeCall>,
+			call: Box<CachedCall<<T as Config>::RuntimeCall>>,
 		) -> DispatchResultWithPostInfo {
 			Self::ensure_non_contract_if_signed(&origin)?;
 			let account_id = origin.as_signer().ok_or(DispatchError::BadOrigin)?;
