@@ -4,10 +4,13 @@ doc:
   description: |-
     `CheckWeight` books the weight of decoding an extrinsic, which grows with its length, so the block weight covers that time. `frame_system::Pallet::base_extrinsic_weight(class, len)` is the base extrinsic weight plus the new `ExtensionsWeightInfo::decode_extrinsic(len)`. The base fee of `pallet-transaction-payment` and `pallet-revive` uses it as well.
 
+    `WeightsPerClass::max_extrinsic` now bounds everything `CheckWeight` books for one extrinsic before dispatch, base weight included. The builder no longer subtracts `base_extrinsic` when it derives it, so the same extrinsics are valid as before.
+
     What to do:
     - Add `decode_extrinsic` to your `ExtensionsWeightInfo` by benchmarking `frame_system_extensions` again. It has no default.
     - If the runtime has a call that holds a list of calls, such as `utility.batch`, return it from `frame_system_benchmarking::Config::batch_call`.
     - Replace the deprecated `frame_system::calculate_consumed_extrinsic_weight::<RuntimeCall>` with `frame_system::extrinsic_pre_dispatch_weight::<Runtime>`.
+    - If you set `max_extrinsic` by hand, add `base_extrinsic` to it. If you read it as the most a call may declare, subtract `frame_system::Pallet::base_extrinsic_weight(class, len)`.
 
     Tests on `frame_system::config_preludes::TestDefaultConfig` are not affected: its `TestExtensionsWeight` has no decoding weight.
 - audience: Runtime User

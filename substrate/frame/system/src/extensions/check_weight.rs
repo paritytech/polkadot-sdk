@@ -58,11 +58,10 @@ where
 		info: &DispatchInfoOf<T::RuntimeCall>,
 		len: usize,
 	) -> Result<(), TransactionValidityError> {
-		let max = T::BlockWeights::get().get(info.class).max_extrinsic;
-		let total_weight_including_length = info
-			.total_weight()
-			.saturating_add(Pallet::<T>::decode_extrinsic_weight(len))
-			.saturating_add_proof_size(len as u64);
+		let block_weights = T::BlockWeights::get();
+		let max = block_weights.get(info.class).max_extrinsic;
+		let total_weight_including_length =
+			extrinsic_pre_dispatch_weight::<T>(&block_weights, info, len);
 		match max {
 			Some(max) if total_weight_including_length.any_gt(max) => {
 				log::debug!(
@@ -787,13 +786,39 @@ mod tests {
 	}
 
 	#[test]
+	fn base_extrinsic_counts_towards_the_maximum_extrinsic_weight() {
+		new_test_ext().execute_with(|| {
+			for class in DispatchClass::non_mandatory() {
+				let weights = block_weights();
+				let weights = weights.get(*class);
+				let call_weight = weights.max_extrinsic.unwrap() - weights.base_extrinsic;
+
+				let fits = DispatchInfo { call_weight, class: *class, ..Default::default() };
+				assert_ok!(CheckWeight::<Test>::do_validate(&fits, 0));
+
+				let too_heavy = DispatchInfo {
+					call_weight: call_weight + Weight::from_parts(1, 0),
+					class: *class,
+					..Default::default()
+				};
+				assert_err!(
+					CheckWeight::<Test>::do_validate(&too_heavy, 0),
+					InvalidTransaction::ExhaustsResources
+				);
+			}
+		})
+	}
+
+	#[test]
 	fn extrinsic_too_long_for_the_maximum_extrinsic_weight_is_rejected() {
 		new_test_ext().execute_with(|| {
-			let max_extrinsic = block_weights().get(DispatchClass::Normal).max_extrinsic.unwrap();
+			let weights = block_weights();
+			let weights = weights.get(DispatchClass::Normal);
+			let max_call_weight = weights.max_extrinsic.unwrap() - weights.base_extrinsic;
 			let len = 20_usize;
 			// Fits on its own, but not with 2 more for each of the 20 bytes.
 			let info = DispatchInfo {
-				call_weight: max_extrinsic.set_proof_size(0) - Weight::from_parts(39, 0),
+				call_weight: max_call_weight.set_proof_size(0) - Weight::from_parts(39, 0),
 				..Default::default()
 			};
 
@@ -1075,7 +1100,9 @@ mod tests {
 		new_test_ext().execute_with(|| {
 			// Test that check_extrinsic_weight properly includes length in proof size check
 			let weights = block_weights();
-			let max_extrinsic = weights.get(DispatchClass::Normal).max_extrinsic.unwrap();
+			let weights = weights.get(DispatchClass::Normal);
+			// The most the call may weigh: the limit without the base weight.
+			let max_extrinsic = weights.max_extrinsic.unwrap() - weights.base_extrinsic;
 
 			let max_proof_size = max_extrinsic.proof_size() as usize;
 			// Extrinsic weight that fits without length

@@ -2036,9 +2036,7 @@ pub fn effective_normal_budget<T: Config>(
 	let normal_max_total = normal.max_total.expect("Normal class must have a max_total weight");
 	let max_extrinsic =
 		normal.max_extrinsic.expect("Normal class must have a max_extrinsic weight");
-	let init_weight = normal_max_total
-		.saturating_sub(max_extrinsic)
-		.saturating_sub(normal.base_extrinsic);
+	let init_weight = normal_max_total.saturating_sub(max_extrinsic);
 
 	let after_init = normal_max_total.saturating_sub(init_weight);
 	match collator_pov_percent {
@@ -2072,9 +2070,9 @@ pub fn ensure_weight_sanity<T: Config>(
 	let max_extrinsic =
 		normal.max_extrinsic.expect("Normal class must have a max_extrinsic weight");
 
-	// init_weight = max_total - max_extrinsic - base_extrinsic (the avg_block_initialization
-	// reservation that FRAME sets aside for on_initialize hooks).
-	let init_weight = normal_max_total.saturating_sub(max_extrinsic).saturating_sub(base_extrinsic);
+	// init_weight = max_total - max_extrinsic (the avg_block_initialization reservation that FRAME
+	// sets aside for on_initialize hooks).
+	let init_weight = normal_max_total.saturating_sub(max_extrinsic);
 
 	let effective_normal = effective_normal_budget::<T>(collator_pov_percent);
 
@@ -2085,13 +2083,17 @@ pub fn ensure_weight_sanity<T: Config>(
 		 a single max-size store extrinsic wouldn't fit by length",
 	);
 
-	// 2. A single store(MaxTransactionSize) must fit within max_extrinsic, with its decode weight.
-	let max_store_dispatch = T::WeightInfo::store(max_tx_size)
-		.saturating_add(frame_system::Pallet::<T>::decode_extrinsic_weight(max_tx_size as usize));
+	// 2. A single store(MaxTransactionSize) must fit within max_extrinsic, with its base weight.
+	let max_store_dispatch = T::WeightInfo::store(max_tx_size).saturating_add(
+		frame_system::Pallet::<T>::base_extrinsic_weight(
+			DispatchClass::Normal,
+			max_tx_size as usize,
+		),
+	);
 	assert!(
 		max_store_dispatch.all_lte(max_extrinsic),
-		"store({max_tx_size}) dispatch weight {max_store_dispatch:?} exceeds \
-		 max_extrinsic {max_extrinsic:?} (which accounts for init overhead + base)",
+		"store({max_tx_size}) weight with its base weight {max_store_dispatch:?} exceeds \
+		 max_extrinsic {max_extrinsic:?} (which accounts for init overhead)",
 	);
 
 	// 3. MaxBlockTransactions store calls at an evenly-split size must fit in the effective normal
