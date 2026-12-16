@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797436436877,
+  "lastUpdate": 1797464862081,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -162647,6 +162647,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2741394240,
             "range": "± 23546383",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "paolo@parity.io",
+            "name": "Paolo La Camera",
+            "username": "sigurpol"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8465c30840dffff6ab980626f3c4b956337e32ba",
+          "message": " staking-async: candidate unbonding duration and active era slashes on withdraw (#14338)\n\n`unbond` now uses the full `BondingDuration` for validator candidates,\nnot only for stashes with a recent `LastValidatorEra`.\n\nValidator candidates, elected or not, and stashes that were candidates\nin the last `BondingDuration` eras now unbond with `BondingDuration`.\nNominators that were never validator candidates still use\n`NominatorFastUnbondDuration`.\n\n`withdraw_unbonded` now also waits until the slashes of the active era\nare applied, as it already did for the previous era. Until then it fails\nwith the new `UnappliedSlashesInActiveEra` error. Anyone can apply\npending slashes with `apply_slash`. This applies to all stakers and to\ncalls that withdraw through staking, such as nomination pools.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-16T22:18:18Z",
+          "tree_id": "86350e34d958bbd354f3950a9282f3bd56f7dd58",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/8465c30840dffff6ab980626f3c4b956337e32ba"
+        },
+        "date": 1797464820638,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 21074056,
+            "range": "± 186871",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 22589387,
+            "range": "± 713368",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 24646300,
+            "range": "± 796680",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 28773313,
+            "range": "± 583648",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 63209703,
+            "range": "± 2334897",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 443026051,
+            "range": "± 8527701",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2958199174,
+            "range": "± 127816331",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 18225929,
+            "range": "± 203979",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 18405410,
+            "range": "± 220138",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 18792241,
+            "range": "± 143872",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 23465300,
+            "range": "± 252441",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 62871290,
+            "range": "± 778804",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 379853393,
+            "range": "± 5044586",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2895285902,
+            "range": "± 17254405",
             "unit": "ns/iter"
           }
         ]
