@@ -206,7 +206,7 @@ struct Nodes<'a, S, H> {
 	base: u64,
 	store: &'a S,
 	stream: StreamId,
-	pending: RefCell<BTreeMap<u64, Hash>>,
+	pending: BTreeMap<u64, Hash>,
 }
 
 impl<'a, S: ArchiveStore, H: Encode + Decode + Copy> Nodes<'a, S, H> {
@@ -259,7 +259,7 @@ impl<'a, S: ArchiveStore, H: Encode + Decode + Copy> Nodes<'a, S, H> {
 	}
 
 	fn get(&self, pos: u64) -> Option<Hash> {
-		if let Some(hash) = self.pending.borrow().get(&pos) {
+		if let Some(hash) = self.pending.get(&pos) {
 			return Some(*hash);
 		}
 		self.row(pos, true).and_then(|v| Hash::decode(&mut &v[..]).ok())
@@ -270,23 +270,20 @@ impl<'a, S: ArchiveStore, H: Encode + Decode + Copy> Nodes<'a, S, H> {
 		get_peaks(mmr_size(leaf_count)).into_iter().map(|pos| self.get(pos)).collect()
 	}
 
-	fn mmr(&self, leaf_count: u64) -> MMR<Hash, SpecMerge, &Self> {
+	fn mmr(self, leaf_count: u64) -> MMR<Hash, SpecMerge, Self> {
 		MMR::new(mmr_size(leaf_count), self)
 	}
 }
 
-impl<S: ArchiveStore, H: Encode + Decode + Copy> MMRStoreReadOps<Hash> for &Nodes<'_, S, H> {
+impl<S: ArchiveStore, H: Encode + Decode + Copy> MMRStoreReadOps<Hash> for Nodes<'_, S, H> {
 	fn get_elem(&self, pos: u64) -> mmr_lib::Result<Option<Hash>> {
 		Ok(self.get(pos))
 	}
 }
 
-impl<S: ArchiveStore, H: Encode + Decode + Copy> MMRStoreWriteOps<Hash> for &Nodes<'_, S, H> {
+impl<S: ArchiveStore, H: Encode + Decode + Copy> MMRStoreWriteOps<Hash> for Nodes<'_, S, H> {
 	fn append(&mut self, pos: u64, elems: Vec<Hash>) -> mmr_lib::Result<()> {
-		let mut pending = self.pending.borrow_mut();
-		for (i, elem) in elems.into_iter().enumerate() {
-			pending.insert(pos + i as u64, elem);
-		}
+		self.pending.extend((pos..).zip(elems));
 		Ok(())
 	}
 }
@@ -492,7 +489,7 @@ where
 			let bag = mmr.get_root().map_err(|_| ArchiveError::MissingNode)?;
 			let root = MmrRoot::from_bag(leaf_count, bag).0;
 			mmr.commit().map_err(|_| ArchiveError::MissingNode)?;
-			for (pos, node) in nodes.pending.take() {
+			for (&pos, node) in &mmr.store().pending {
 				batch.insert.push((owned_key(&hash, &node_key(&stream, pos)), node.encode()));
 			}
 			if owners.len() >= WRITERS_PER_PAGE {
@@ -723,20 +720,17 @@ where
 		}
 
 		let mut batch = Batch::default();
-		let nodes = Nodes::<_, H>::new(&self.store, stream, &[], floors.available_from);
-		{
-			let mut pending = nodes.pending.borrow_mut();
-			for (pos, peak) in get_peaks(mmr_size(start)).into_iter().zip(frontier.peaks()) {
-				pending.insert(pos, *peak);
-			}
-		}
+		let mut nodes = Nodes::<_, H>::new(&self.store, stream, &[], floors.available_from);
+		nodes
+			.pending
+			.extend(get_peaks(mmr_size(start)).into_iter().zip(frontier.peaks().iter().copied()));
 		let mut mmr = nodes.mmr(start);
 		for (i, payload) in payloads.iter().enumerate() {
 			mmr.push(leaf_hash(payload)).map_err(|_| ArchiveError::MissingNode)?;
 			batch.insert.push((payload_key(&stream, start + i as u64), payload.clone()));
 		}
 		mmr.commit().map_err(|_| ArchiveError::MissingNode)?;
-		let built = nodes.pending.take();
+		let built = &mmr.store().pending;
 		let stored = Nodes::<_, H>::new(&self.store, stream, &[], floors.available_from);
 		let linked = get_peaks(mmr_size(floors.available_from))
 			.into_iter()
@@ -744,7 +738,7 @@ where
 		if !linked {
 			return Err(ArchiveError::Diverged);
 		}
-		for (pos, node) in built {
+		for (&pos, node) in built {
 			batch.insert.push((node_key(&stream, pos), node.encode()));
 		}
 		batch
@@ -915,7 +909,7 @@ where
 		}
 		let end = start + payloads.len() as u64;
 		let payloads = payloads.try_into().map_err(|_| self.fault(req, "payload count"))?;
-		let extension = Self::extension(&nodes, end, leaf_count)
+		let extension = Self::extension(nodes, end, leaf_count)
 			.ok_or_else(|| self.fault(req, "extension nodes"))?;
 		Ok(MessagesResponse::Range(RangeResponse {
 			frontier,
@@ -934,7 +928,7 @@ where
 	}
 
 	/// The extension proof from `from` to `to` leaves.
-	fn extension(nodes: &Nodes<'_, S, H>, from: u64, to: u64) -> Option<MmrExtensionProof> {
+	fn extension(nodes: Nodes<'_, S, H>, from: u64, to: u64) -> Option<MmrExtensionProof> {
 		if from == to {
 			return Some(MmrExtensionProof {
 				leaf_count: to,
