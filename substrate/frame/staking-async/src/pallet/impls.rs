@@ -1124,8 +1124,7 @@ impl<T: Config> Pallet<T> {
 
 	/// This function will remove a validator from the `Validators` storage map.
 	///
-	/// Returns true if `who` was removed from `Validators`, otherwise false. On removal,
-	/// [`LastValidatorEra`] is set to the planned era.
+	/// Returns true if `who` was removed from `Validators`, otherwise false.
 	///
 	/// NOTE: you must ALWAYS use this function to remove a validator from the system. Any access to
 	/// `Validators` or `VoterList` outside of this function is almost certainly
@@ -1933,9 +1932,9 @@ impl<T: Config> StakingInterface for Pallet<T> {
 	///
 	/// **Important**: The actual unbonding duration for a specific account is determined in
 	/// `unbond()` based on validator history (see [`LastValidatorEra`]):
-	/// - Validator candidates always use full [`Config::BondingDuration`]
-	/// - Accounts that were validators or validator candidates in recent eras (within
-	///   [`Config::BondingDuration`]) use full [`Config::BondingDuration`]
+	/// - Validators always use full [`Config::BondingDuration`]
+	/// - Nominators who were validators in recent eras (within [`Config::BondingDuration`]) use
+	///   full [`Config::BondingDuration`] to ensure they can be slashed for past offences
 	/// - Pure nominators use the value returned by this function
 	fn nominator_bonding_duration() -> EraIndex {
 		if AreNominatorsSlashable::<T>::get() {
