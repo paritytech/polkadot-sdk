@@ -775,13 +775,9 @@ mod tests {
 					info.total_weight() + without_call
 				);
 
-				assert_ok!(CheckWeight::<Test>::post_dispatch_details(
-					pre,
-					&info,
-					&post_info,
-					len,
-					&Ok(())
-				));
+				assert_ok!(<CheckWeight<Test> as TransactionExtension<
+					<Test as Config>::RuntimeCall,
+				>>::post_dispatch_details(pre, &info, &post_info, len, &Ok(())));
 				assert_eq!(*BlockWeight::<Test>::get().get(*class), without_call);
 			});
 		}
