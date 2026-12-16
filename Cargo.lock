@@ -8175,6 +8175,7 @@ dependencies = [
  "sp-trie 29.0.0",
  "sp-weights 27.0.0",
  "tt-call",
+ "typeid",
 ]
 
 [[package]]

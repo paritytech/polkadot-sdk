@@ -51,6 +51,7 @@ sp-tracing = { workspace = true }
 sp-trie = { workspace = true }
 sp-weights = { workspace = true }
 tt-call = { workspace = true }
+typeid = { workspace = true }
 
 aquamarine = { workspace = true }
 

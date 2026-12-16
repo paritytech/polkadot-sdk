@@ -152,7 +152,7 @@ use alloc::{boxed::Box, rc::Rc, sync::Arc, vec::Vec};
 use codec::{
 	Decode, DecodeWithMemTracking, Encode, EncodeLike, Error, Input, MaxEncodedLen, Output,
 };
-use core::{any::type_name, borrow::Borrow, cell::Cell, fmt, marker::PhantomData, ops::Deref};
+use core::{borrow::Borrow, cell::Cell, fmt, marker::PhantomData, ops::Deref};
 use once_cell::race::OnceBox;
 use scale_info::TypeInfo;
 use sp_runtime::{
@@ -320,7 +320,7 @@ impl<Call: Decode> Decode for CachedCall<Call> {
 		// `CachedCall`, whose buffer then holds the bytes of this call. Any other input may give
 		// bytes that are not in that buffer. See "Decoding through another input" in the module
 		// documentation.
-		let shared = (type_name::<I>() == type_name::<RecordingInput>())
+		let shared = (typeid::of::<I>() == typeid::of::<RecordingInput>())
 			.then(|| {
 				recording::with(|recording| (recording.position.clone(), recording.buffer.clone()))
 			})
