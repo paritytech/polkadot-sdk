@@ -133,6 +133,9 @@ impl frame_system::ExtensionsWeightInfo for MockWeightInfo {
 	fn weight_reclaim() -> Weight {
 		Default::default()
 	}
+	fn extrinsic_length(_l: u32) -> Weight {
+		Default::default()
+	}
 }
 
 impl frame_system::WeightInfo for MockWeightInfo {

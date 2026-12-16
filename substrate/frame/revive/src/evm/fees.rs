@@ -263,7 +263,7 @@ where
 		Self::weight_to_fee(
 			&<E::Config as frame_system::Config>::BlockWeights::get()
 				.get(DispatchClass::Normal)
-				.base_extrinsic,
+				.base_extrinsic_weight(encoded_len as usize),
 		)
 		.saturating_add(Self::length_to_fee(encoded_len))
 	}

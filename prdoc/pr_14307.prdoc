@@ -1,12 +1,28 @@
-title: Add an extrinsic_length weight to CheckWeight
+title: Make the base extrinsic weight depend on the length of the extrinsic
 doc:
 - audience: Runtime Dev
   description: |-
-    `CheckWeight` books the new `ExtensionsWeightInfo::extrinsic_length` weight for the length of every extrinsic, in every dispatch class. It is reference time only, it counts towards the maximum extrinsic weight, and the weight a call reports after its dispatch does not reduce it. The weight has a default of zero, so existing weight files keep compiling. Runtimes should benchmark `frame_system_extensions` again to set it.
+    `frame_system::limits::WeightsPerClass` has a new field, `base_extrinsic_per_byte`: the weight added to `base_extrinsic` for every byte of the encoded extrinsic. `WeightsPerClass::base_extrinsic_weight` returns the base weight of an extrinsic of a given length. `CheckWeight` books it for every extrinsic, in every dispatch class. The part for the length is reference time only, it counts towards `max_extrinsic`, and the weight a call reports after its dispatch does not reduce it. The `System.BlockWeights` constant has the new field.
 
-    `frame_system::extrinsic_pre_dispatch_weight` returns everything that is booked before dispatch. `calculate_consumed_weight` takes the runtime instead of the call type as its generic parameter.
+    The base fee follows the base weight: `pallet-transaction-payment` computes `InclusionFee::base_fee` from `base_extrinsic_weight` for the length of the transaction, and `pallet-revive` does the same for the fixed part of the fee of an Ethereum transaction. With `base_extrinsic_per_byte` at zero, fees are the same as before. No migration is needed.
+
+    `BlockWeights::builder()` sets `base_extrinsic_per_byte` to zero. A runtime sets it in its block weights from the new `ExtensionsWeightInfo::extrinsic_length` weight, with `frame_system::extrinsic_per_byte_weight`:
+
+    ```rust
+    .for_class(DispatchClass::all(), |weights| {
+        weights.base_extrinsic = ExtrinsicBaseWeight::get();
+        weights.base_extrinsic_per_byte = frame_system::extrinsic_per_byte_weight::<
+            weights::frame_system_extensions::WeightInfo<Runtime>,
+        >();
+    })
+    ```
+
+    `ExtensionsWeightInfo::extrinsic_length` has no default, so implementations of `ExtensionsWeightInfo` must add it. Runtimes should benchmark `frame_system_extensions` again to get it. `polkadot_runtime_common::impl_runtime_weights!` takes the weight per byte as an optional second argument.
 
     `frame_system_benchmarking::Config` has a new `batch_call` function with a default. A runtime that has a call holding a list of calls, such as `utility.batch`, should implement it for the `extrinsic_length` benchmark.
+- audience: Runtime User
+  description: |-
+    On a runtime that sets `base_extrinsic_per_byte`, the base fee of a transaction grows with its encoded length. `TransactionPaymentApi::query_info` and `query_fee_details` return the new fees.
 crates:
 - name: frame-system
   bump: major
@@ -14,8 +30,16 @@ crates:
   bump: minor
 - name: frame-executive
   bump: patch
+- name: pallet-transaction-payment
+  bump: patch
 - name: pallet-revive
   bump: patch
+- name: polkadot-runtime-common
+  bump: minor
+- name: pallet-bulletin-transaction-storage
+  bump: patch
+- name: cumulus-pallet-weight-reclaim
+  bump: none
 - name: asset-hub-rococo-runtime
   bump: patch
 - name: asset-hub-westend-runtime
@@ -27,6 +51,8 @@ crates:
 - name: collectives-westend-runtime
   bump: patch
 - name: coretime-westend-runtime
+  bump: patch
+- name: glutton-westend-runtime
   bump: patch
 - name: people-westend-runtime
   bump: patch

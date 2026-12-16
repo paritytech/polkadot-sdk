@@ -160,7 +160,12 @@ mod tests;
 mod genesis_config_presets;
 mod validator_manager;
 
-impl_runtime_weights!(rococo_runtime_constants);
+impl_runtime_weights!(
+	rococo_runtime_constants,
+	frame_system::extrinsic_per_byte_weight::<
+		crate::weights::frame_system_extensions::WeightInfo<Runtime>,
+	>()
+);
 
 // Make the WASM binary available.
 #[cfg(feature = "std")]

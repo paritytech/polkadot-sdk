@@ -677,7 +677,10 @@ impl<T: Config> Pallet<T> {
 			// length fee. this is adjusted via `LengthToFee`.
 			let len_fee = Self::length_to_fee(len);
 
-			let base_fee = Self::weight_to_fee(T::BlockWeights::get().get(class).base_extrinsic);
+			// The base weight of an extrinsic depends on its length.
+			let base_fee = Self::weight_to_fee(
+				T::BlockWeights::get().get(class).base_extrinsic_weight(len as usize),
+			);
 			FeeDetails {
 				inclusion_fee: Some(InclusionFee { base_fee, len_fee, adjusted_weight_fee }),
 				tip,

@@ -63,12 +63,10 @@ pub trait WeightInfo {
 	/// The weight of handling an extrinsic of `l` bytes before and around its dispatch: decoding
 	/// it, encoding it, weighing it and dropping it.
 	///
-	/// `CheckWeight` books it for the length of every extrinsic, see
-	/// [`extrinsic_pre_dispatch_weight`](crate::extrinsic_pre_dispatch_weight). The default is no
-	/// weight.
-	fn extrinsic_length(_l: u32) -> Weight {
-		Weight::zero()
-	}
+	/// No extension books it. A runtime turns it into the weight of every byte of an extrinsic
+	/// with [`extrinsic_per_byte_weight`](crate::extrinsic_per_byte_weight) and sets it as
+	/// [`WeightsPerClass::base_extrinsic_per_byte`](crate::limits::WeightsPerClass::base_extrinsic_per_byte).
+	fn extrinsic_length(l: u32, ) -> Weight;
 }
 
 /// Weights for `frame_system_extensions` using the Substrate node and recommended hardware.
@@ -154,6 +152,20 @@ impl<T: crate::Config> WeightInfo for SubstrateWeight<T> {
 			.saturating_add(T::DbWeight::get().reads(1_u64))
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
+	// Measured on asset-hub-westend; there is no measurement of its own.
+	/// Storage: `System::ExtrinsicData` (r:0 w:1)
+	/// Proof: `System::ExtrinsicData` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// The range of component `l` is `[0, 100000]`.
+	fn extrinsic_length(l: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 6_840_000 picoseconds.
+		Weight::from_parts(6_980_000, 0)
+			// Standard Error: 231
+			.saturating_add(Weight::from_parts(124_515, 0).saturating_mul(l.into()))
+			.saturating_add(T::DbWeight::get().writes(1_u64))
+	}
 }
 
 // For backwards compatibility and tests.
@@ -236,6 +248,20 @@ impl WeightInfo for () {
 		// Minimum execution time: 4_375_000 picoseconds.
 		Weight::from_parts(4_747_000, 1489)
 			.saturating_add(RocksDbWeight::get().reads(1_u64))
+			.saturating_add(RocksDbWeight::get().writes(1_u64))
+	}
+	// Measured on asset-hub-westend; there is no measurement of its own.
+	/// Storage: `System::ExtrinsicData` (r:0 w:1)
+	/// Proof: `System::ExtrinsicData` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// The range of component `l` is `[0, 100000]`.
+	fn extrinsic_length(l: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 6_840_000 picoseconds.
+		Weight::from_parts(6_980_000, 0)
+			// Standard Error: 231
+			.saturating_add(Weight::from_parts(124_515, 0).saturating_mul(l.into()))
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
 }

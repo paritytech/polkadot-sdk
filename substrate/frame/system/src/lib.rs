@@ -177,9 +177,7 @@ pub use extensions::{
 	check_nonce::{CheckNonce, ValidNonceInfo},
 	check_spec_version::CheckSpecVersion,
 	check_tx_version::CheckTxVersion,
-	check_weight::{
-		calculate_consumed_extrinsic_weight, extrinsic_pre_dispatch_weight, CheckWeight,
-	},
+	check_weight::{calculate_consumed_extrinsic_weight, CheckWeight},
 	weight_reclaim::WeightReclaim,
 	weights::SubstrateWeight as SubstrateExtensionsWeight,
 	WeightInfo as ExtensionsWeightInfo,
@@ -215,8 +213,8 @@ pub fn extrinsics_data_root<H: Hash>(xts: Vec<Vec<u8>>, state_version: StateVers
 /// Decodes an extrinsic within [`MAX_EXTRINSIC_DEPTH`], checks it and weighs it: what the
 /// executive does to every extrinsic before it applies it.
 ///
-/// The `extrinsic_length` benchmark of the system extensions runs it as well, so that the weight
-/// booked for the length of an extrinsic covers these steps.
+/// The `extrinsic_length` benchmark of the system extensions runs it as well, so that the base
+/// extrinsic weight for the length of an extrinsic covers these steps.
 pub fn check_and_weigh_extrinsic<Extrinsic, Context>(
 	encoded: &[u8],
 	check: impl FnOnce(Extrinsic, &Context) -> Result<Extrinsic::Checked, TransactionValidityError>,
@@ -237,6 +235,17 @@ where
 
 	let dispatch_info = checked.get_dispatch_info();
 	Ok((checked, dispatch_info))
+}
+
+/// The weight of every byte of an extrinsic according to `W`, for
+/// [`WeightsPerClass::base_extrinsic_per_byte`](limits::WeightsPerClass::base_extrinsic_per_byte).
+///
+/// An extrinsic is decoded, encoded, weighed and dropped whatever its call does. This is what
+/// [`ExtensionsWeightInfo::extrinsic_length`] adds for one byte, without its part for a length of
+/// zero, which the base extrinsic weight covers. It is reference time only.
+pub fn extrinsic_per_byte_weight<W: ExtensionsWeightInfo>() -> Weight {
+	let ref_time = |length: u32| W::extrinsic_length(length).ref_time();
+	Weight::from_parts(ref_time(1).saturating_sub(ref_time(0)), 0)
 }
 
 /// An object to track the currently used extrinsic weight in a block.

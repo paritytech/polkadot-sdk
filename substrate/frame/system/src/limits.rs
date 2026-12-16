@@ -157,7 +157,14 @@ const DEFAULT_NORMAL_RATIO: Perbill = Perbill::from_percent(75);
 pub struct WeightsPerClass {
 	/// Base weight of single extrinsic of given class.
 	pub base_extrinsic: Weight,
+	/// Weight added to `base_extrinsic` for every byte of the encoded extrinsic.
+	///
+	/// Reference time only: the length of an extrinsic is booked as proof size separately.
+	pub base_extrinsic_per_byte: Weight,
 	/// Maximal weight of single extrinsic. Should NOT include `base_extrinsic` cost.
+	///
+	/// The weight that `base_extrinsic_per_byte` adds for the length of an extrinsic counts
+	/// towards this limit.
 	///
 	/// `None` indicates that this class of extrinsics doesn't have a limit.
 	pub max_extrinsic: Option<Weight>,
@@ -177,6 +184,19 @@ pub struct WeightsPerClass {
 	/// Setting to `Some(x)` guarantees that at least `x` weight of particular class
 	/// is processed in every block.
 	pub reserved: Option<Weight>,
+}
+
+impl WeightsPerClass {
+	/// The base weight of an extrinsic of `length` bytes: `base_extrinsic`, and
+	/// `base_extrinsic_per_byte` for every byte.
+	pub fn base_extrinsic_weight(&self, length: usize) -> Weight {
+		self.base_extrinsic.saturating_add(self.extrinsic_length_weight(length))
+	}
+
+	/// The part of [`Self::base_extrinsic_weight`] that depends on the length of the extrinsic.
+	pub fn extrinsic_length_weight(&self, length: usize) -> Weight {
+		self.base_extrinsic_per_byte.saturating_mul(length as u64)
+	}
 }
 
 /// Block weight limits & base values configuration.
@@ -406,6 +426,7 @@ impl BlockWeights {
 						if class == DispatchClass::Mandatory { None } else { Some(Weight::zero()) };
 					WeightsPerClass {
 						base_extrinsic: constants::ExtrinsicBaseWeight::get(),
+						base_extrinsic_per_byte: Weight::zero(),
 						max_extrinsic: None,
 						max_total: initial,
 						reserved: initial,
@@ -513,5 +534,35 @@ mod tests {
 		assert_eq!(*length.max.get(DispatchClass::Operational), 1_000);
 		assert_eq!(*length.max.get(DispatchClass::Mandatory), 1_000);
 		assert!(length.max_header_size.is_none());
+	}
+
+	#[test]
+	fn base_extrinsic_per_byte_is_zero_unless_set() {
+		let weights = BlockWeights::default();
+		for class in DispatchClass::all() {
+			let per_class = weights.get(*class);
+			assert_eq!(per_class.base_extrinsic_per_byte, Weight::zero());
+			assert_eq!(per_class.base_extrinsic_weight(1_000), per_class.base_extrinsic);
+		}
+	}
+
+	#[test]
+	fn base_extrinsic_weight_grows_with_the_length() {
+		let weights = BlockWeights::builder()
+			.base_block(Weight::zero())
+			.for_class(DispatchClass::all(), |weights| {
+				weights.base_extrinsic = Weight::from_parts(5, 0);
+				weights.base_extrinsic_per_byte = Weight::from_parts(3, 0);
+			})
+			.for_class(DispatchClass::non_mandatory(), |weights| {
+				weights.max_total = Weight::from_parts(1024, u64::MAX).into();
+			})
+			.build_or_panic();
+		let per_class = weights.get(DispatchClass::Normal);
+
+		assert_eq!(per_class.base_extrinsic_weight(0), Weight::from_parts(5, 0));
+		assert_eq!(per_class.base_extrinsic_weight(10), Weight::from_parts(35, 0));
+		assert_eq!(per_class.extrinsic_length_weight(10), Weight::from_parts(30, 0));
+		assert_eq!(per_class.base_extrinsic_weight(usize::MAX), Weight::from_parts(u64::MAX, 0));
 	}
 }

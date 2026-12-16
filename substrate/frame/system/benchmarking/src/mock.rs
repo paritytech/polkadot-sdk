@@ -71,6 +71,10 @@ impl frame_system::ExtensionsWeightInfo for MockWeights {
 	fn weight_reclaim() -> Weight {
 		Weight::from_parts(10, 0)
 	}
+
+	fn extrinsic_length(_l: u32) -> Weight {
+		Weight::from_parts(10, 0)
+	}
 }
 
 #[derive_impl(frame_system::config_preludes::TestDefaultConfig)]

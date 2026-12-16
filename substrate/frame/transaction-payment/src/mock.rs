@@ -43,6 +43,7 @@ pub(crate) const CALL: &<Runtime as frame_system::Config>::RuntimeCall =
 
 parameter_types! {
 	pub(crate) static ExtrinsicBaseWeight: Weight = Weight::zero();
+	pub(crate) static ExtrinsicBasePerByteWeight: Weight = Weight::zero();
 }
 
 pub struct BlockWeights;
@@ -52,6 +53,7 @@ impl Get<frame_system::limits::BlockWeights> for BlockWeights {
 			.base_block(Weight::zero())
 			.for_class(DispatchClass::all(), |weights| {
 				weights.base_extrinsic = ExtrinsicBaseWeight::get().into();
+				weights.base_extrinsic_per_byte = ExtrinsicBasePerByteWeight::get();
 			})
 			.for_class(DispatchClass::non_mandatory(), |weights| {
 				weights.max_total = Weight::from_parts(1024, u64::MAX).into();

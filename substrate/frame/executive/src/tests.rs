@@ -346,6 +346,9 @@ impl frame_system::ExtensionsWeightInfo for MockExtensionsWeights {
 	fn weight_reclaim() -> Weight {
 		Weight::zero()
 	}
+	fn extrinsic_length(_l: u32) -> Weight {
+		Weight::zero()
+	}
 }
 
 #[derive_impl(frame_system::config_preludes::TestDefaultConfig)]

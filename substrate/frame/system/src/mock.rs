@@ -51,6 +51,8 @@ parameter_types! {
 		.base_block(Weight::from_parts(10, 0))
 		.for_class(DispatchClass::all(), |weights| {
 			weights.base_extrinsic = Weight::from_parts(5, 0);
+			weights.base_extrinsic_per_byte =
+				crate::extrinsic_per_byte_weight::<MockExtensionsWeight>();
 		})
 		.for_class(DispatchClass::Normal, |weights| {
 			weights.max_total = Some(NORMAL_DISPATCH_RATIO * MAX_BLOCK_WEIGHT);
@@ -107,7 +109,8 @@ macro_rules! weights_of_unit {
 	};
 }
 
-/// The weights of `()`, with a weight for the length of an extrinsic that tests can set.
+/// The weights of `()`, with a weight for the length of an extrinsic that tests can set. The
+/// block weights of the mock take their weight per byte of an extrinsic from it.
 pub struct MockExtensionsWeight;
 impl ExtensionsWeightInfo for MockExtensionsWeight {
 	weights_of_unit!(
@@ -131,7 +134,6 @@ impl ExtensionsWeightInfo for MockExtensionsWeight {
 
 #[derive_impl(frame_system::config_preludes::TestDefaultConfig)]
 impl Config for Test {
-	type ExtensionsWeightInfo = MockExtensionsWeight;
 	type BlockWeights = RuntimeBlockWeights;
 	type BlockLength = RuntimeBlockLength;
 	type Block = Block;
