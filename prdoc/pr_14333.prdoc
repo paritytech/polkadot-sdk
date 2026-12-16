@@ -2,11 +2,9 @@ title: 'pallet-alliance: clear RetiringMembers when kicking a member'
 doc:
 - audience: Runtime Dev
   description: |-
-    `kick_member` removes the member from their role and slashes the deposit, but never removes their `RetiringMembers` entry. So if governance kicks a member who already gave retirement notice, the entry is left behind and `RetiringMembers` no longer matches `Members<Retiring>`. The pallet's own `try_state` fails on that.
-
-    This removes the entry in `kick_member` and adds a test that kicks a retiring member. `build_and_execute` already runs `do_try_state()` after every test, so the test fails without the fix.
-
-    `kick_member` now always does one more write, so the weights need rerunning.
-
-    Found while reviewing the invariant checks in https://github.com/xlc/agent-fellow/issues/5
-crates: []
+    `kick_member` now removes the member's `RetiringMembers` entry. Before, kicking a member who had
+    already given retirement notice left the entry behind, so `RetiringMembers` no longer matched
+    `Members<Retiring>` and the pallet's `try_state` failed.
+crates:
+- name: pallet-alliance
+  bump: patch
