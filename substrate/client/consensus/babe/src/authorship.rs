@@ -53,6 +53,14 @@ pub(super) fn calculate_primary_threshold(
 
 	let c = c.0 as f64 / c.1 as f64;
 
+	// `c` must be below 1, which `pallet_babe` enforces, but other implementations may not.
+	// With `c >= 1` every slot is a primary slot (`p == 1`), so the threshold saturates instead
+	// of failing the conversions below. The `f64` division can also round a valid `c` just
+	// below 1 up to 1, which is handled here too.
+	if c >= 1.0 {
+		return u128::MAX;
+	}
+
 	let theta = authorities[authority_index].1 as f64 /
 		authorities.iter().map(|(_, weight)| weight).sum::<u64>() as f64;
 
@@ -65,7 +73,7 @@ pub(super) fn calculate_primary_threshold(
 
 	let p = BigRational::from_float(1f64 - (1f64 - c).powf(theta)).expect(
 		"returns None when the given value is not finite; \
-		 c is a configuration parameter defined in (0, 1]; \
+		 c is a configuration parameter defined in [0, 1); \
 		 theta must be > 0 if the given authority's weight is > 0; \
 		 theta represents the validator's relative weight defined in (0, 1]; \
 		 powf will always return values in (0, 1] given both the \
@@ -307,6 +315,23 @@ mod tests {
 
 		epoch.authorities.push((valid_public_key.into(), 10));
 		assert_eq!(claim_slot(10.into(), &epoch, &keystore).unwrap().1, valid_public_key.into());
+	}
+
+	#[test]
+	fn primary_threshold_saturates_when_c_is_at_least_one() {
+		let authorities = vec![
+			(AuthorityId::from(Pair::generate().0.public()), 1),
+			(AuthorityId::from(Pair::generate().0.public()), 3),
+		];
+
+		for c in [(1, 1), (2, 1), (u64::MAX, 1), (u64::MAX - 1, u64::MAX)] {
+			for index in 0..authorities.len() {
+				assert_eq!(calculate_primary_threshold(c, &authorities, index), u128::MAX);
+			}
+		}
+
+		let threshold = calculate_primary_threshold((1, 4), &authorities, 1);
+		assert!(threshold > 0 && threshold < u128::MAX);
 	}
 
 	#[test]

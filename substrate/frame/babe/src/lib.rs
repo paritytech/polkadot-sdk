@@ -456,6 +456,9 @@ pub mod pallet {
 		/// the next call to `enact_epoch_change`. The config will be activated one epoch after.
 		/// Multiple calls to this method will replace any existing planned config change that had
 		/// not been enacted yet.
+		///
+		/// Fails with [`Error::InvalidConfiguration`] unless the primary slot probability `c` is
+		/// in `[0, 1)`, and non-zero when only primary slots are allowed.
 		#[pallet::call_index(2)]
 		#[pallet::weight(<T as Config>::WeightInfo::plan_config_change())]
 		pub fn plan_config_change(
@@ -465,8 +468,10 @@ pub mod pallet {
 			ensure_root(origin)?;
 			match config {
 				NextConfigDescriptor::V1 { c, allowed_slots } => {
+					// `c` must be in `[0, 1)`: with `c >= 1` the primary slot threshold cannot be
+					// computed and authoring stops. `c == 0` needs secondary slots.
 					ensure!(
-						(c.0 != 0 || allowed_slots != AllowedSlots::PrimarySlots) && c.1 != 0,
+						c.0 < c.1 && (c.0 != 0 || allowed_slots != AllowedSlots::PrimarySlots),
 						Error::<T>::InvalidConfiguration
 					);
 				},
