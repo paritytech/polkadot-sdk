@@ -261,10 +261,15 @@ impl<T: Config> Pallet<T> {
 		let (stash, old_total) = (ledger.stash.clone(), ledger.total);
 		let active_era = Rotator::<T>::active_era();
 
-		// Ensure last era slashes are applied. Else we block the withdrawals.
+		// Ensure slashes of the last and the active era are applied. Else we block the
+		// withdrawals.
 		if active_era > 1 {
 			Self::ensure_era_slashes_applied(active_era.saturating_sub(1))?;
 		}
+		ensure!(
+			!UnappliedSlashes::<T>::contains_prefix(active_era),
+			Error::<T>::UnappliedSlashesInActiveEra
+		);
 
 		let earliest_era_to_withdraw = Self::calculate_earliest_withdrawal_era(active_era);
 
@@ -1119,7 +1124,8 @@ impl<T: Config> Pallet<T> {
 
 	/// This function will remove a validator from the `Validators` storage map.
 	///
-	/// Returns true if `who` was removed from `Validators`, otherwise false.
+	/// Returns true if `who` was removed from `Validators`, otherwise false. On removal,
+	/// [`LastValidatorEra`] is set to the planned era.
 	///
 	/// NOTE: you must ALWAYS use this function to remove a validator from the system. Any access to
 	/// `Validators` or `VoterList` outside of this function is almost certainly
@@ -1128,6 +1134,7 @@ impl<T: Config> Pallet<T> {
 		let outcome = if Validators::<T>::contains_key(who) {
 			Validators::<T>::remove(who);
 			let _ = T::VoterList::on_remove(who);
+			LastValidatorEra::<T>::insert(who, Rotator::<T>::planned_era());
 			true
 		} else {
 			false
@@ -1926,9 +1933,9 @@ impl<T: Config> StakingInterface for Pallet<T> {
 	///
 	/// **Important**: The actual unbonding duration for a specific account is determined in
 	/// `unbond()` based on validator history (see [`LastValidatorEra`]):
-	/// - Validators always use full [`Config::BondingDuration`]
-	/// - Nominators who were validators in recent eras (within [`Config::BondingDuration`]) use
-	///   full [`Config::BondingDuration`] to ensure they can be slashed for past offences
+	/// - Validator candidates always use full [`Config::BondingDuration`]
+	/// - Accounts that were validators or validator candidates in recent eras (within
+	///   [`Config::BondingDuration`]) use full [`Config::BondingDuration`]
 	/// - Pure nominators use the value returned by this function
 	fn nominator_bonding_duration() -> EraIndex {
 		if AreNominatorsSlashable::<T>::get() {

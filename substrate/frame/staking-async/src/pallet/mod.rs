@@ -681,7 +681,7 @@ pub mod pallet {
 	pub type MaxValidatorsCount<T> = StorageValue<_, u32, OptionQuery>;
 
 	/// Tracks the last era in which an account was active as a validator (included in the era's
-	/// exposure/snapshot).
+	/// exposure/snapshot) or a validator candidate.
 	///
 	/// This is used to enforce that accounts who were recently validators must wait the full
 	/// [`Config::BondingDuration`] before their funds can be withdrawn, even if they switch to
@@ -690,7 +690,8 @@ pub mod pallet {
 	/// 2. Switching to nominator role
 	/// 3. Using the shorter nominator unbonding duration to withdraw funds before being slashed
 	///
-	/// Updated when era snapshots are created (in `ErasStakersPaged`/`ErasStakersOverview`).
+	/// Set to the planned era when an era's exposures are stored (in
+	/// `ErasStakersPaged`/`ErasStakersOverview`) and when the stash is removed from `Validators`.
 	/// Cleaned up when the stash is killed (fully withdrawn/reaped).
 	#[pallet::storage]
 	pub type LastValidatorEra<T: Config> = StorageMap<_, Twox64Concat, T::AccountId, EraIndex>;
@@ -1634,6 +1635,9 @@ pub mod pallet {
 		InvalidChillInactiveThreshold,
 		/// `chill_inactive` is disabled, as [`ChillInactiveThreshold`] is not set.
 		ChillInactiveDisabled,
+		/// Unapplied slashes in the active era are blocking this operation.
+		/// See `Call::apply_slash` to apply them.
+		UnappliedSlashesInActiveEra,
 	}
 
 	#[derive(Encode, Decode, DecodeWithMemTracking, PartialEq, Eq, TypeInfo, PalletError)]
@@ -2010,6 +2014,7 @@ pub mod pallet {
 			let mut ledger = Self::ledger(Controller(controller))?;
 			let mut value = value.min(ledger.active);
 			let stash = ledger.stash.clone();
+			let is_validator = Validators::<T>::contains_key(&stash);
 
 			// If unbonding all active stake, chill the stash first to avoid `InsufficientBond`
 			// errors. This matches the behavior of pallet-staking.
@@ -2049,18 +2054,15 @@ pub mod pallet {
 				// If a user runs into this error, they should chill first.
 				ensure!(ledger.active >= min_active_bond, Error::<T>::InsufficientBond);
 
-				// Determine unbonding duration based on validator history.
-				// If the account was a validator in recent eras (within BondingDuration), they must
-				// wait the full BondingDuration even if they've switched to nominator role.
-				// This prevents validators from avoiding slashing by switching roles and using the
-				// shorter nominator unbonding period.
+				// Validator candidates, and accounts that were validators or validator candidates
+				// within the last `BondingDuration` eras (see `LastValidatorEra`), wait the full
+				// `BondingDuration`. Everyone else uses the nominator bonding duration.
 				let active_era = session_rotation::Rotator::<T>::active_era();
 				let was_recent_validator = LastValidatorEra::<T>::get(&stash)
 					.map(|last_era| active_era.saturating_sub(last_era) < T::BondingDuration::get())
 					.unwrap_or(false);
 
-				let unbond_duration = if was_recent_validator {
-					// Use full bonding duration for recent validators
+				let unbond_duration = if is_validator || was_recent_validator {
 					T::BondingDuration::get()
 				} else {
 					// Use nominator bonding duration for pure nominators
