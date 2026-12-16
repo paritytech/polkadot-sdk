@@ -139,6 +139,9 @@ fn use_metered_weight(asset: &Asset) -> Result<(), XcmError> {
 	let cost = METERED_ASSET_COST.with(|c| c.get());
 	let enough = crate::metered_weight::remaining().all_gte(cost);
 	crate::metered_weight::consume(cost);
+	if let Some(price) = WEIGHT_PRICE_AFTER_METERED_MOVE.with(|p| p.get()) {
+		WEIGHT_PRICE.with(|p| p.set(price));
+	}
 	if enough {
 		Ok(())
 	} else {
@@ -252,11 +255,23 @@ impl ShouldExecute for TestBarrier {
 	}
 }
 
+thread_local! {
+	static WEIGHT_PRICE: core::cell::Cell<u128> = core::cell::Cell::new(1);
+	static WEIGHT_PRICE_AFTER_METERED_MOVE: core::cell::Cell<Option<u128>> =
+		core::cell::Cell::new(None);
+}
+
+/// Makes every move of [`metered_asset_id`] multiply the weight price by `price`, like a
+/// contract trading on the trader's pool.
+pub fn set_weight_price_after_metered_move(price: u128) {
+	WEIGHT_PRICE_AFTER_METERED_MOVE.with(|p| p.set(Some(price)));
+}
+
 /// Test weight to fee that just multiplies `Weight.ref_time` and `Weight.proof_size`.
 pub struct WeightToFee;
 impl WeightToFee {
 	pub fn weight_to_fee(weight: &Weight) -> u128 {
-		weight.ref_time() as u128 * weight.proof_size() as u128
+		weight.ref_time() as u128 * weight.proof_size() as u128 * WEIGHT_PRICE.with(|p| p.get())
 	}
 }
 

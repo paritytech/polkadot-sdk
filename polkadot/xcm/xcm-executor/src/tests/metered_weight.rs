@@ -149,6 +149,26 @@ fn metered_weight_is_limited_by_what_the_fees_register_can_pay() {
 }
 
 #[test]
+fn escrow_is_forfeited_if_it_no_longer_buys_the_metered_weight_used() {
+	setup(RESERVE);
+	// The withdrawal makes weight 100 times more expensive while it runs.
+	set_weight_price_after_metered_move(100);
+	let xcm = Xcm::<TestCall>::builder()
+		.withdraw_asset((Here, 1000u128))
+		.pay_fees((Here, 500u128))
+		.withdraw_asset(metered_asset(10))
+		.build();
+
+	let outcome = execute(xcm);
+
+	// The withdrawal went through, and its weight counts.
+	assert_eq!(outcome, Outcome::Complete { used: INSTRUCTIONS + COST });
+	assert_eq!(metered_balance(TRAPPED_ASSETS), 10);
+	// `100`, the `RESERVE` price, was held. `COST` now costs `900`, so all of it is lost.
+	assert_eq!(here_balance(TRAPPED_ASSETS), 1000 - 4 - 100);
+}
+
+#[test]
 fn pay_fees_message_has_no_metered_weight_before_paying() {
 	setup(RESERVE);
 	let xcm = Xcm::<TestCall>::builder_unsafe()

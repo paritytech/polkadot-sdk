@@ -1099,6 +1099,10 @@ impl<Config: config::Config> XcmExecutor<Config> {
 
 	/// Buys the metered weight `used` with the `escrow` fees, if any. Returns the rest to the fees
 	/// register.
+	///
+	/// If the escrow no longer covers `used`, the called code raised the weight price, e.g. by
+	/// trading on the trader's pool. The message then loses the whole escrow, or the weight would
+	/// be free.
 	fn settle_metered_weight(&mut self, used: Weight, escrow: AssetsInHolding) {
 		self.metered_weight_left.saturating_reduce(used);
 		if escrow.is_empty() {
@@ -1108,7 +1112,8 @@ impl<Config: config::Config> XcmExecutor<Config> {
 			self.fees.subsume_assets(escrow);
 			return;
 		}
-		// The escrow covers `used`: this only fails if the trader prices less weight higher.
+		// A failed purchase rolls back and returns the payment.
+		let mut forfeited = None;
 		let result = Config::TransactionalProcessor::process(|| {
 			match self.trader.buy_weight(used, escrow, &self.context) {
 				Ok(unspent) => {
@@ -1116,18 +1121,22 @@ impl<Config: config::Config> XcmExecutor<Config> {
 					Ok(())
 				},
 				Err((payment, error)) => {
-					self.fees.subsume_assets(payment);
+					forfeited = Some(payment);
 					Err(error)
 				},
 			}
 		});
 		if let Err(error) = result {
-			tracing::error!(
+			tracing::debug!(
 				target: "xcm::metered_weight",
 				?error,
 				?used,
-				"Failed to buy the metered weight that an instruction used",
+				?forfeited,
+				"Escrow does not buy the metered weight that an instruction used, forfeiting it",
 			);
+			// Dropping burns the fees. Do it after the rollback, which would undo the burn and leave
+			// total issuance unbacked.
+			drop(forfeited);
 		}
 	}
 
