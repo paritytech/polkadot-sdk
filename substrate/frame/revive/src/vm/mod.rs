@@ -568,6 +568,27 @@ fn read_pvm_code<T: Config>(code_hash: &H256, code_len: u32) -> Option<Vec<u8>> 
 	(stored_len == code_len).then_some(code)
 }
 
+/// Copies the code stored under `code_hash`, from `code_offset` on, into `buf` and returns the
+/// number of bytes it copied. The bytes are read from storage straight into `buf`: no copy of
+/// the code is held.
+pub fn read_code_slice<T: Config>(code_hash: &H256, buf: &mut [u8], code_offset: usize) -> usize {
+	let key = <PristineCode<T>>::hashed_key_for(code_hash);
+	// The stored value is the encoded code: its compact length followed by its bytes.
+	let mut prefix = [0u8; 5];
+	if sp_io::storage::read(&key, &mut prefix, 0).is_none() {
+		return 0;
+	}
+	let Ok(Compact(code_len)) = Compact::<u32>::decode(&mut &prefix[..]) else { return 0 };
+	let Some(offset) = Compact::<u32>::compact_len(&code_len)
+		.checked_add(code_offset)
+		.and_then(|offset| u32::try_from(offset).ok())
+	else {
+		return 0;
+	};
+	let stored: usize = sp_io::storage::read(&key, buf, offset).unwrap_or(0).saturated_into();
+	stored.min(buf.len())
+}
+
 /// Fallible conversion of a `ExecError` to `ReturnErrorCode`.
 ///
 /// This is used when converting the error returned from a subcall in order to decide
@@ -855,6 +876,45 @@ mod tests {
 			}
 			// EVM code is small. Its buffer is sized for the code.
 			assert!(store(1024, 1024, BytecodeType::Evm).is_ok_and(|capacity| capacity < largest));
+		});
+	}
+
+	#[test]
+	fn code_slices_are_read_at_their_offset() {
+		ExtBuilder::default().build().execute_with(|| {
+			// The lengths around the steps of the compact length prefix.
+			for code_len in [0usize, 1, 63, 64, (1 << 14) - 1, 1 << 14, 100_000] {
+				let code: Vec<u8> = (0..code_len).map(|i| (i % 251) as u8).collect();
+				let hash = H256(sp_io::hashing::keccak_256(&(code_len as u64).encode()));
+				<PristineCode<Test>>::insert(hash, code.clone());
+				let offsets = [
+					0,
+					1,
+					code_len / 2,
+					code_len.saturating_sub(1),
+					code_len,
+					code_len + 1,
+					usize::MAX,
+				];
+				for (offset, len) in
+					offsets.into_iter().zip([0usize, 1, 32, code_len + 7].into_iter().cycle())
+				{
+					let mut buf = vec![0xffu8; len];
+					let copied = read_code_slice::<Test>(&hash, &mut buf, offset);
+					let expected = code.get(offset..).unwrap_or_default();
+					let expected = &expected[..expected.len().min(len)];
+					assert_eq!(copied, expected.len(), "code_len={code_len} offset={offset}");
+					assert_eq!(&buf[..copied], expected, "code_len={code_len} offset={offset}");
+					// What is not copied is left as it was.
+					assert!(buf[copied..].iter().all(|byte| *byte == 0xff));
+				}
+				// The whole code and more.
+				let mut buf = vec![0xffu8; code_len + 7];
+				assert_eq!(read_code_slice::<Test>(&hash, &mut buf, 0), code_len);
+				assert_eq!(&buf[..code_len], code);
+			}
+			// No code is stored under the hash.
+			assert_eq!(read_code_slice::<Test>(&H256::repeat_byte(7), &mut [0u8; 8], 0), 0);
 		});
 	}
 

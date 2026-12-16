@@ -31,7 +31,9 @@ use alloy_core::{
 	sol_types::{SolCall, SolInterface},
 };
 use frame_support::traits::fungible::Mutate;
-use pallet_revive_fixtures::{FixtureType, Memory, MemoryEvmOnly, compile_module_with_type};
+use pallet_revive_fixtures::{
+	FixtureType, FrameMemory, Memory, MemoryEvmOnly, compile_module_with_type,
+};
 use pallet_revive_uapi::ReturnFlags;
 use pretty_assertions::assert_eq;
 use revm::bytecode::opcode::{CALLDATACOPY, CODECOPY, MCOPY, PUSH0, RETURNDATACOPY, STOP};
@@ -256,4 +258,265 @@ fn zero_length_copies_pay_their_fixed_charge(opcode: u8, fixed_weight: fn(u32) -
 		<EvmDispatch as Token<Test>>::weight(&EvmDispatch).saturating_add(slope(fixed_weight));
 
 	assert_eq!(with_copy, baseline.saturating_add(expected));
+}
+
+/// Calls `FrameMemory::recurse` and returns the number of frames that ran.
+fn frames_run(addr: sp_core::H160, calls_left: u32, memory_size: u32) -> u32 {
+	let result = builder::bare_call(addr)
+		.data(
+			FrameMemory::recurseCall { callsLeft: calls_left, memorySize: memory_size.into() }
+				.abi_encode(),
+		)
+		.build_and_unwrap_result();
+	assert!(!result.did_revert());
+	FrameMemory::recurseCall::abi_decode_returns(&result.data).unwrap()
+}
+
+/// What a call stack counts for the memory of its frames leaves room for a call stack of the
+/// full depth of the code that solc and resolc produce by default.
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn call_stack_of_the_full_depth_has_room_for_the_memory_of_its_frames(fixture_type: FixtureType) {
+	use crate::limits::CALL_STACK_DEPTH;
+	let (code, _) = compile_module_with_type("FrameMemory", fixture_type).unwrap();
+
+	ExtBuilder::default().build().execute_with(|| {
+		<Test as Config>::Currency::set_balance(&ALICE, 100_000_000_000);
+		let Contract { addr, .. } =
+			builder::bare_instantiate(Code::Upload(code)).build_and_unwrap_contract();
+
+		// PVM code has the memory it declares from the start of its frame. EVM code starts
+		// without memory.
+		assert_eq!(frames_run(addr, CALL_STACK_DEPTH, 0), CALL_STACK_DEPTH + 1);
+		// Memory within the heap that resolc declares by default, in every frame.
+		assert_eq!(frames_run(addr, CALL_STACK_DEPTH, 64 * 1024), CALL_STACK_DEPTH + 1);
+		// The call stack counts anew for the next call stack.
+		assert_eq!(frames_run(addr, CALL_STACK_DEPTH, 64 * 1024), CALL_STACK_DEPTH + 1);
+	});
+}
+
+/// The memory of EVM code grows to its limit in every frame of a call stack of the full depth.
+/// PVM code cannot grow its memory.
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn memory_grows_to_its_limit_at_the_full_call_depth(fixture_type: FixtureType) {
+	use crate::limits::CALL_STACK_DEPTH;
+	let (code, _) = compile_module_with_type("FrameMemory", fixture_type).unwrap();
+
+	ExtBuilder::default().build().execute_with(|| {
+		<Test as Config>::Currency::set_balance(&ALICE, 100_000_000_000);
+		let Contract { addr, .. } =
+			builder::bare_instantiate(Code::Upload(code)).build_and_unwrap_contract();
+
+		match fixture_type {
+			FixtureType::Solc => {
+				assert_eq!(
+					frames_run(addr, CALL_STACK_DEPTH, EVM_MEMORY_BYTES),
+					CALL_STACK_DEPTH + 1
+				);
+				// A byte more is over the limit in the first frame already.
+				let result = builder::bare_call(addr)
+					.data(
+						FrameMemory::recurseCall {
+							callsLeft: 0,
+							memorySize: u64::from(EVM_MEMORY_BYTES) + 1,
+						}
+						.abi_encode(),
+					)
+					.build()
+					.result;
+				assert_eq!(result, Err(Error::<Test>::OutOfGas.into()));
+			},
+			// The heap that resolc declares by default is smaller than the limit of the EVM
+			// memory. A write past it fails the frame.
+			_ => {
+				let result = builder::bare_call(addr)
+					.data(
+						FrameMemory::recurseCall {
+							callsLeft: 0,
+							memorySize: EVM_MEMORY_BYTES.into(),
+						}
+						.abi_encode(),
+					)
+					.build()
+					.result;
+				assert_eq!(result, Err(Error::<Test>::ContractTrapped.into()));
+			},
+		}
+	});
+}
+
+/// PVM code that declares a stack of `stack_size` and read-write data of `rw_data_size` bytes.
+/// Its `call` export runs `body`.
+fn pvm_program_with_memory(stack_size: u32, rw_data_size: u32, body: &str) -> Vec<u8> {
+	polkavm_common::assembler::assemble(
+		Some(polkavm_common::program::InstructionSetKind::ReviveV1),
+		&format!(
+			"%rw_data_size = {rw_data_size}\n%stack_size = {stack_size}\n\
+			pub @deploy:\nret\npub @call:\n{body}\n"
+		),
+	)
+	.unwrap()
+}
+
+/// PVM code that declares a stack of `stack_size` bytes. Its `call` export calls `callee` with
+/// the input it got, ignores the result and returns.
+fn pvm_program_calling(stack_size: u32, callee: sp_core::H160) -> Vec<u8> {
+	use pallet_revive_uapi::CallFlags;
+	use polkavm_common::{
+		abi::MemoryMapBuilder,
+		program::{Instruction, InstructionSetKind, Reg},
+		writer::ProgramBlobBuilder,
+	};
+
+	// The callee address padded to 32 bytes, the deposit limit and the value.
+	let mut ro_data = vec![0u8; 32];
+	ro_data[..20].copy_from_slice(callee.as_bytes());
+	ro_data.extend([u8::MAX; 32]);
+	ro_data.extend([0u8; 32]);
+	// A page of read-write data for the length of the output, which the call writes when it
+	// fails.
+	let memory_map = MemoryMapBuilder::new(crate::limits::PAGE_SIZE)
+		.ro_data_size(ro_data.len() as u32)
+		.rw_data_size(crate::limits::PAGE_SIZE)
+		.stack_size(stack_size)
+		.build()
+		.unwrap();
+	let ro_data_address = u64::from(memory_map.ro_data_address());
+	let output_len_address = u64::from(memory_map.rw_data_address());
+	let pack_hi_lo = |hi: u64, lo: u64| (hi << 32) | lo;
+
+	let mut blob = ProgramBlobBuilder::new(InstructionSetKind::ReviveV1);
+	blob.set_stack_size(stack_size);
+	blob.set_rw_data_size(crate::limits::PAGE_SIZE);
+	blob.set_ro_data_size(ro_data.len() as u32);
+	blob.set_ro_data(ro_data);
+	blob.add_import(b"call");
+	blob.add_export_by_basic_block(0, b"deploy");
+	blob.add_export_by_basic_block(1, b"call");
+	blob.set_code(
+		&[
+			// deploy: return
+			Instruction::jump_indirect(Reg::RA.into(), 0),
+			// call: call the callee with the forwarded input and without output, then return
+			Instruction::load_imm64(
+				Reg::A0.into(),
+				pack_hi_lo(CallFlags::FORWARD_INPUT.bits().into(), ro_data_address),
+			),
+			Instruction::load_imm64(Reg::A1.into(), u64::MAX),
+			Instruction::load_imm64(Reg::A2.into(), u64::MAX),
+			Instruction::load_imm64(
+				Reg::A3.into(),
+				pack_hi_lo(ro_data_address + 32, ro_data_address + 64),
+			),
+			Instruction::load_imm64(Reg::A4.into(), 0),
+			Instruction::load_imm64(
+				Reg::A5.into(),
+				pack_hi_lo(output_len_address, u32::MAX.into()),
+			),
+			Instruction::ecalli(0),
+			Instruction::jump_indirect(Reg::RA.into(), 0),
+		],
+		&[],
+	);
+	blob.to_vec().unwrap()
+}
+
+/// Code that is on chain from before the upload limits can need a memory buffer that a call
+/// stack has room for only [`crate::limits::DEPLOYED_CODE_MEMORY_BUFFERS`] times. A contract
+/// that calls such code sees the call fail when there is no room, and a frame of such code
+/// gives its buffers back when it returns or traps.
+///
+/// The Solidity contract is the caller. Only the code over the limits is assembled here, since
+/// neither compiler produces it.
+#[test_case(FixtureType::Solc)]
+#[test_case(FixtureType::Resolc)]
+fn calls_to_code_over_the_memory_limits_need_room_in_the_call_stack(fixture_type: FixtureType) {
+	use crate::{PristineCode, limits, tests::test_utils::place_contract};
+	use sp_core::{H160, H256};
+	use sp_runtime::AccountId32;
+
+	let (code, _) = compile_module_with_type("FrameMemory", fixture_type).unwrap();
+	// A stack whose buffer is twice the largest that code can declare now.
+	let large = limits::PVM_MEMORY_REGION_BYTES + limits::PAGE_SIZE;
+	let room = limits::DEPLOYED_CODE_MEMORY_BUFFERS;
+
+	ExtBuilder::default().build().execute_with(|| {
+		<Test as Config>::Currency::set_balance(&ALICE, 100_000_000_000);
+		let instantiate = |salt: u8| {
+			builder::bare_instantiate(Code::Upload(code.clone()))
+				.salt(Some([salt; 32]))
+				.build_and_unwrap_contract()
+				.addr
+		};
+
+		// Places code without the upload check, which rejects it.
+		let mut placed = 0u8;
+		let mut place = |code: Vec<u8>| {
+			assert!(crate::check_pvm_code(&code).is_err());
+			placed += 1;
+			let code_hash = H256(sp_io::hashing::keccak_256(&code));
+			PristineCode::<Test>::insert(code_hash, code);
+			let mut account = [0x50 + placed; 32];
+			account[20..].fill(0xee);
+			place_contract(&AccountId32::new(account), code_hash);
+			H160([0x50 + placed; 20])
+		};
+		let returns = place(pvm_program_with_memory(large, 0, "ret"));
+		let traps = place(pvm_program_with_memory(large, 0, "trap"));
+		// Two buffers of that size in one frame are more than a call stack has room for.
+		let fits_no_call_stack = place(pvm_program_with_memory(large, large, "ret"));
+
+		let caller = instantiate(1);
+		let call_repeatedly = |callee: H160, target: H160, calls: u32| {
+			builder::bare_call(callee)
+				.data(
+					FrameMemory::callRepeatedlyCall { target: target.0.into(), calls }.abi_encode(),
+				)
+				.build_and_unwrap_result()
+		};
+		let succeeded = |target: H160, calls: u32| {
+			let result = call_repeatedly(caller, target, calls);
+			assert!(!result.did_revert());
+			FrameMemory::callRepeatedlyCall::abi_decode_returns(&result.data).unwrap()
+		};
+
+		// One call after the other: a frame gives its buffers back when it returns or traps,
+		// so every call gets a frame.
+		assert_eq!(succeeded(returns, room + 2), room + 2);
+		assert_eq!(succeeded(traps, room + 2), 0);
+		assert_eq!(succeeded(returns, room + 2), room + 2);
+
+		// Code that fits no call stack gets no frame. Its caller keeps running, whether it is
+		// EVM or PVM code.
+		assert_eq!(succeeded(fits_no_call_stack, 3), 0);
+		assert_eq!(succeeded(returns, 1), 1);
+
+		// Frames of such code below the Solidity contract hold the buffers of that size, so
+		// the calls of the contract to code that needs one get no frame.
+		let caller = instantiate(2);
+		let mut outermost = caller;
+		for _ in 0..room {
+			outermost = place(pvm_program_calling(large, outermost));
+		}
+		assert!(!call_repeatedly(outermost, returns, 3).did_revert());
+		let state = |data: Vec<u8>| builder::bare_call(caller).data(data).build_and_unwrap_result();
+		let finished = FrameMemory::finishedCall::abi_decode_returns(
+			&state(FrameMemory::finishedCall {}.abi_encode()).data,
+		)
+		.unwrap();
+		let succeeded = FrameMemory::succeededCall::abi_decode_returns(
+			&state(FrameMemory::succeededCall {}.abi_encode()).data,
+		)
+		.unwrap();
+		match fixture_type {
+			// EVM code sees a failed call and keeps running.
+			FixtureType::Solc => assert_eq!((finished, succeeded), (true, 0)),
+			// PVM code traps, as it does when the call stack is at its full depth. What the
+			// frame wrote is rolled back.
+			_ => assert_eq!((finished, succeeded), (false, 0)),
+		}
+		// The same call from the top of a call stack finds room again.
+		assert!(!call_repeatedly(caller, returns, 1).did_revert());
+	});
 }

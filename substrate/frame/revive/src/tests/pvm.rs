@@ -3956,23 +3956,24 @@ fn deployed_code_over_the_memory_limits_runs_when_the_call_stack_has_room() {
 			builder::bare_call(H160([0x40 + contracts; 20])).build().result
 		};
 
-		// A stack that needs a larger buffer than a call stack counts. It is within the
-		// baseline limit, which was the limit for the memory of code before
-		// `PVM_MEMORY_REGION_BYTES`. Such code is no longer accepted, and no call stack has
-		// room for a frame of it.
-		let (stack_size, rw_data_size) =
-			(2 * first + limits::PAGE_SIZE, first - 10 * limits::PAGE_SIZE);
-		let code = memory_program(stack_size, rw_data_size, 0, 0);
-		assert_eq!(
-			crate::check_pvm_code(&code),
-			Err(CodeRejection::MemoryRegionTooLarge { size: 4 * first, limit: first })
-		);
-		assert_err!(
-			Contracts::upload_code(RuntimeOrigin::signed(ALICE), code, deposit_limit::<Test>()),
-			<Error<Test>>::StaticMemoryTooLarge
-		);
-		assert_eq!(call(stack_size, rw_data_size), Err(<Error<Test>>::StaticMemoryTooLarge.into()));
-		assert_eq!(call(first + 1, 0), Err(<Error<Test>>::StaticMemoryTooLarge.into()));
+		// Memory that needs the largest buffer code could have before
+		// `PVM_MEMORY_REGION_BYTES`: it is within the baseline limit, which was the limit for
+		// the memory of code then. Such code is no longer accepted. A call stack has room for
+		// a frame of it, and the contract can use all of its memory.
+		let (large, small) = (2 * first + limits::PAGE_SIZE, first - 10 * limits::PAGE_SIZE);
+		for (stack_size, rw_data_size) in [(large, small), (small, large), (first + 1, 0)] {
+			let code = memory_program(stack_size, rw_data_size, 0, 0);
+			let buffer = limits::memory_buffer_bytes(stack_size.max(rw_data_size));
+			assert_eq!(
+				crate::check_pvm_code(&code),
+				Err(CodeRejection::MemoryRegionTooLarge { size: buffer, limit: first })
+			);
+			assert_err!(
+				Contracts::upload_code(RuntimeOrigin::signed(ALICE), code, deposit_limit::<Test>()),
+				<Error<Test>>::StaticMemoryTooLarge
+			);
+			assert_ok!(call(stack_size, rw_data_size));
+		}
 
 		// Two buffers of the largest size a call stack counts. Such code is no longer accepted
 		// either, but a call stack has room for some frames of it.

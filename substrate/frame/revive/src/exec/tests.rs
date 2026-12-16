@@ -742,8 +742,25 @@ fn frame_memory_over_the_counted_sizes_fits_while_there_is_room() {
 	let (first, second) = (limits::PVM_MEMORY_REGION_BYTES, limits::PVM_MEMORY_SECOND_REGION_BYTES);
 	let none = FrameMemory::default();
 
-	// A buffer above the first size never fits.
-	assert!(!FrameMemoryMeter::default().fits(FrameMemory([2 * first, 0])));
+	// A buffer above the first size is counted at its own size only. A call stack has room for
+	// `DEPLOYED_CODE_MEMORY_BUFFERS` of each such size, next to what its frames hold otherwise.
+	for wanted in [[2 * first, second], [4 * first, first], [4 * first, 2 * first]] {
+		let mut meter = FrameMemoryMeter::default();
+		let wanted = FrameMemory(wanted);
+		for _ in 0..limits::DEPLOYED_CODE_MEMORY_BUFFERS {
+			assert!(meter.fits(wanted));
+			meter.add(wanted);
+		}
+		assert!(!meter.fits(wanted));
+		// The other frames still have room for what code within the limits declares.
+		for _ in limits::DEPLOYED_CODE_MEMORY_BUFFERS..=limits::CALL_STACK_DEPTH {
+			let within = FrameMemory([first, second]);
+			assert!(meter.fits(within));
+			meter.add(within);
+		}
+	}
+	// No call stack has room for a buffer above those sizes.
+	assert!(!FrameMemoryMeter::default().fits(FrameMemory([8 * first, 0])));
 	assert!(!FrameMemoryMeter::default().fits(FrameMemory([u32::MAX, limits::PAGE_SIZE])));
 
 	// Two buffers of the first size, where one is counted for every frame: half of the frames
@@ -879,9 +896,25 @@ fn call_stack_counts_the_memory_of_its_frames() {
 		assert_eq!(FailedCalls::get(), vec![too_large]);
 	}
 
-	// Code that declares a buffer above the first size does not run, not even in the first
-	// frame.
-	for declared in [(first + 1, 0), (0, 2 * first + limits::PAGE_SIZE), (u32::MAX, u32::MAX)] {
+	// Code that declares a buffer above the first size, as code from before the upload limit
+	// can: as many frames as the call stack has room for such a buffer are created, and the
+	// call that would create the next one fails.
+	let large_frames = limits::DEPLOYED_CODE_MEMORY_BUFFERS as usize;
+	for declared in [(first + 1, 0), (0, 2 * first + limits::PAGE_SIZE), (2 * first + 1, first)] {
+		for _ in 0..2 {
+			assert_ok!(run(vec![declared; frames]));
+			assert_eq!(Frames::get(), large_frames, "{declared:?}");
+			assert_eq!(FailedCalls::get(), vec![too_large], "{declared:?}");
+		}
+	}
+	// Frames of both such sizes fit the same call stack, above and below other frames.
+	assert_ok!(run(vec![(first, second), (first + 1, 0), (0, 2 * first + 1), (first, second)]));
+	assert_eq!(Frames::get(), frames);
+	assert_eq!(FailedCalls::get(), vec![]);
+
+	// Code that declares more than any call stack has room for does not run, not even in the
+	// first frame.
+	for declared in [(4 * first + 1, 0), (u32::MAX, u32::MAX)] {
 		assert_eq!(run(vec![declared]), Err(too_large), "{declared:?}");
 		assert_eq!(Frames::get(), 0, "{declared:?}");
 	}

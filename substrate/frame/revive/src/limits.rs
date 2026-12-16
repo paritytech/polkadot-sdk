@@ -57,9 +57,27 @@ pub const CALL_STACK_DEPTH: u32 = 25;
 /// The stack and the read-write data of a PVM contract and the memory of an EVM contract are
 /// each backed by a buffer whose size is a power of two from [`PAGE_SIZE`] on. The call stack
 /// counts these buffers, see [`frame_memory_buffers`]. A frame of PVM code that declares more
-/// than the call stack has room for, or a buffer larger than this size, is not created. Code
-/// that declares more is not accepted on upload.
+/// than the call stack has room for is not created. Code that declares a buffer larger than
+/// this size is not accepted on upload. Code that was uploaded before this limit can declare
+/// one: the call stack has room for [`DEPLOYED_CODE_MEMORY_BUFFERS`] of each larger size.
 pub const PVM_MEMORY_REGION_BYTES: u32 = 512 * 1024;
+
+/// The number of memory buffers of each size above [`PVM_MEMORY_REGION_BYTES`] that the frames
+/// of a call stack can hold at the same time.
+///
+/// These are the sizes up to the buffer of the largest memory region that code could declare
+/// before [`PVM_MEMORY_REGION_BYTES`] applied, see [`code::BASELINE_MEMORY_LIMIT`]. A frame of
+/// such code is created while the call stack holds fewer buffers of that size.
+pub const DEPLOYED_CODE_MEMORY_BUFFERS: u32 = 1;
+
+/// What the runtime holds outside this pallet while it applies a transaction of this pallet.
+///
+/// The executive and `frame_system` hold the transaction, encoded and decoded, in buffers of its
+/// size class. Measured on the `revive-dev-runtime`, applying an extrinsic of the size of the
+/// largest transaction this pallet accepts holds seven such buffers at the same time and takes
+/// eight times the size class in total. The code that a transaction uploads is one of them.
+pub const TRANSACTION_MEMORY_BYTES: u32 =
+	8 * (size_class(MAX_TRANSACTION_PAYLOAD_SIZE) + ALLOCATION_HEADER_BYTES);
 
 /// The size up to which every frame of a call stack can have a second buffer for its memory.
 ///
@@ -556,7 +574,17 @@ pub const fn memory_buffer_bytes(size: u32) -> u32 {
 /// The number of memory buffers of `size` bytes, a power of two, that the frames of a call
 /// stack can hold at the same time. A buffer that can grow to `size` counts.
 pub const fn frame_memory_buffers(size: u32) -> u32 {
-	(CALL_STACK_DEPTH + 1) * frame_memory_allocations(size)
+	(CALL_STACK_DEPTH + 1) * frame_memory_allocations(size) + deployed_code_memory_buffers(size)
+}
+
+/// The memory buffers of `class` that are counted for the call stack as a whole, see
+/// [`DEPLOYED_CODE_MEMORY_BUFFERS`].
+const fn deployed_code_memory_buffers(class: u32) -> u32 {
+	if class > PVM_MEMORY_REGION_BYTES && class <= size_class(code::BASELINE_MEMORY_LIMIT) {
+		DEPLOYED_CODE_MEMORY_BUFFERS
+	} else {
+		0
+	}
 }
 
 /// The smallest size class of the runtime's allocator.
@@ -641,14 +669,12 @@ const fn stack_allocations(class: u32) -> u32 {
 	// The two vectors of the interpreter cache.
 	let cache = up_to(code::INTERPRETER_CACHE_BYTES, class, 1) +
 		up_to(code::INTERPRETER_CACHE_BYTES / 2, class, 1);
-	// The code an extrinsic uploads.
-	let uploaded_code = up_to(code::BLOB_BYTES, class, 1);
-	// Code that a host function reads as a storage value, encoded and decoded.
-	let large_buffers = up_to(code::BASELINE_MEMORY_LIMIT, class, 2);
+	// The encoded copy of the code that an upload writes to storage.
+	let large_buffers = up_to(code::BASELINE_MEMORY_LIMIT, class, 1);
 	// Keys, values, events and their encodings in host functions and pre-compiles.
 	let small_buffers = up_to(CALLDATA_BYTES, class, 4);
 
-	code_map + cache + uploaded_code + large_buffers + small_buffers
+	code_map + cache + large_buffers + small_buffers + deployed_code_memory_buffers(class)
 }
 
 // `frame_allocations` counts the largest buffer of the EVM memory with the PVM code buffer.
@@ -668,7 +694,26 @@ mod tests {
 	/// Pins the count, so that a change of it shows up in review.
 	#[test]
 	fn memory_required_is_as_documented() {
-		assert_eq!(MEMORY_REQUIRED, 109_923_048);
+		assert_eq!(MEMORY_REQUIRED, 106_777_056);
 		assert_eq!(memory_required(2) - memory_required(1), 3_158_704);
+		assert_eq!(TRANSACTION_MEMORY_BYTES, 16_777_280);
+	}
+
+	#[test]
+	fn every_memory_buffer_size_has_room() {
+		let (first, second) = (PVM_MEMORY_REGION_BYTES, PVM_MEMORY_SECOND_REGION_BYTES);
+		let frames = CALL_STACK_DEPTH + 1;
+		// The sizes code can declare now: every frame of a call stack has room for them.
+		assert_eq!(frame_memory_buffers(PAGE_SIZE), 2 * frames);
+		assert_eq!(frame_memory_buffers(second), 2 * frames);
+		assert_eq!(frame_memory_buffers(2 * second), frames);
+		assert_eq!(frame_memory_buffers(first), frames);
+		// The larger sizes that code from before the upload limit can declare, up to the buffer
+		// of the largest memory region it could have.
+		assert_eq!(memory_buffer_bytes(code::BASELINE_MEMORY_LIMIT), 4 * first);
+		assert_eq!(frame_memory_buffers(2 * first), DEPLOYED_CODE_MEMORY_BUFFERS);
+		assert_eq!(frame_memory_buffers(4 * first), DEPLOYED_CODE_MEMORY_BUFFERS);
+		assert!(DEPLOYED_CODE_MEMORY_BUFFERS > 0);
+		assert_eq!(frame_memory_buffers(8 * first), 0);
 	}
 }

@@ -774,9 +774,20 @@ impl FrameMemory {
 		self.0[0].max(self.0[1])
 	}
 
-	/// The buffers that can have `size`.
+	/// The buffers that are counted at `size`. A buffer up to
+	/// [`limits::PVM_MEMORY_REGION_BYTES`] is counted at every size it can have. A larger one
+	/// belongs to PVM code, which never grows it: it is counted at its own size only.
 	fn buffers_of(&self, size: u32) -> u32 {
-		self.0.iter().filter(|largest| **largest >= size).count() as u32
+		self.0
+			.iter()
+			.filter(|largest| {
+				if **largest > limits::PVM_MEMORY_REGION_BYTES {
+					**largest == size
+				} else {
+					**largest >= size
+				}
+			})
+			.count() as u32
 	}
 }
 
@@ -784,10 +795,12 @@ impl FrameMemory {
 ///
 /// The memory of a contract is in buffers whose sizes are powers of two from
 /// [`limits::PAGE_SIZE`] on. A buffer is counted at the size it can reach and at every smaller
-/// one, because the memory of EVM code grows by doubling. The meter keeps the count of every size
-/// within [`limits::frame_memory_buffers`], which is what [`limits::MEMORY_REQUIRED`] has room
-/// for: a frame whose buffers do not fit is not created, and memory that does not fit does not
-/// grow. The count depends on the frames of the call stack only.
+/// one, because the memory of EVM code grows by doubling. A buffer larger than
+/// [`limits::PVM_MEMORY_REGION_BYTES`], which only PVM code from before that limit has, is
+/// counted at its own size only. The meter keeps the count of every size within
+/// [`limits::frame_memory_buffers`], which is what [`limits::MEMORY_REQUIRED`] has room for: a
+/// frame whose buffers do not fit is not created, and memory that does not fit does not grow.
+/// The count depends on the frames of the call stack only.
 #[derive(Default)]
 struct FrameMemoryMeter {
 	/// The number of buffers of the size `PAGE_SIZE << index`.
@@ -1533,7 +1546,14 @@ where
 			None => Default::default(),
 		};
 		if !frame_memory.fits(memory) {
-			return Err(Error::<T>::StaticMemoryTooLarge.into());
+			// Code that fits no call stack is at fault itself. Otherwise the frames that are
+			// already there leave no room, as when the call stack is at its full depth.
+			let origin = if FrameMemoryMeter::default().fits(memory) {
+				ErrorOrigin::Caller
+			} else {
+				ErrorOrigin::Callee
+			};
+			return Err(ExecError { error: Error::<T>::StaticMemoryTooLarge.into(), origin });
 		}
 
 		// Compute the code_address: the address where the code (and immutable data) comes from.
@@ -3285,11 +3305,10 @@ where
 		match self.code_source(address) {
 			Some(CodeSource::Virtual(code)) => copy_padded(buf, code, code_offset),
 			Some(CodeSource::Indicator(indicator)) => copy_padded(buf, &indicator, code_offset),
-			Some(CodeSource::Contract(code_hash)) => copy_padded(
-				buf,
-				&crate::PristineCode::<T>::get(&code_hash).unwrap_or_default(),
-				code_offset,
-			),
+			Some(CodeSource::Contract(code_hash)) => {
+				let copied = crate::vm::read_code_slice::<T>(&code_hash, buf, code_offset);
+				buf[copied..].fill(0);
+			},
 			None => buf.fill(0),
 		}
 	}
