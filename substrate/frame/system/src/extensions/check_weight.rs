@@ -786,23 +786,33 @@ mod tests {
 	}
 
 	#[test]
-	fn base_extrinsic_counts_towards_the_maximum_extrinsic_weight() {
+	fn base_and_decode_weight_count_towards_the_maximum_extrinsic_weight() {
 		new_test_ext().execute_with(|| {
+			ExtrinsicByteWeight::set(2);
+			let len = 20_usize;
+
 			for class in DispatchClass::non_mandatory() {
 				let weights = block_weights();
 				let weights = weights.get(*class);
-				let call_weight = weights.max_extrinsic.unwrap() - weights.base_extrinsic;
+				// What the limit leaves for the call: without the base weight, 2 for each of the
+				// 20 bytes, and the length as proof size.
+				let call_weight = weights.max_extrinsic.unwrap() -
+					weights.base_extrinsic -
+					Weight::from_parts(40, 20);
+				let info =
+					|call_weight| DispatchInfo { call_weight, class: *class, ..Default::default() };
 
-				let fits = DispatchInfo { call_weight, class: *class, ..Default::default() };
-				assert_ok!(CheckWeight::<Test>::do_validate(&fits, 0));
-
-				let too_heavy = DispatchInfo {
-					call_weight: call_weight + Weight::from_parts(1, 0),
-					class: *class,
-					..Default::default()
-				};
+				assert_ok!(CheckWeight::<Test>::do_validate(&info(call_weight), len));
 				assert_err!(
-					CheckWeight::<Test>::do_validate(&too_heavy, 0),
+					CheckWeight::<Test>::do_validate(
+						&info(call_weight + Weight::from_parts(1, 0)),
+						len
+					),
+					InvalidTransaction::ExhaustsResources
+				);
+				// One more byte adds its decode weight.
+				assert_err!(
+					CheckWeight::<Test>::do_validate(&info(call_weight), len + 1),
 					InvalidTransaction::ExhaustsResources
 				);
 			}
