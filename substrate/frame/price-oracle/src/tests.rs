@@ -27,7 +27,7 @@ use frame_support::{
 	parameter_types,
 	traits::{ConstU32, Hooks},
 };
-use sp_price_oracle::{PriceReport, Quote};
+use sp_price_oracle::{PriceReport, Quote, SignedPriceReport};
 use sp_runtime::{testing::UintAuthorityId, BuildStorage};
 
 type Block = frame_system::mocking::MockBlock<Test>;

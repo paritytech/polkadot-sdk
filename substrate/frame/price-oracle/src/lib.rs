@@ -211,6 +211,7 @@ pub mod request;
 pub mod response;
 #[cfg(test)]
 mod tests;
+mod types;
 pub mod weights;
 
 use alloc::{collections::BTreeMap, vec::Vec};
@@ -227,91 +228,17 @@ use sp_price_oracle::{
 	inherents::{PriceOracleInherentDataExt, INHERENT_IDENTIFIER},
 	market::{Market, MarketId, QueryTag},
 	runtime_api::{MarketOutput, ParseError, PricingState},
-	Anchor, PairAggregate, PairId, Price, ReportWindow, SignedPriceReport,
+	Anchor, PairAggregate, PairId, Price, ReportWindow,
 };
 use sp_runtime::{traits::SaturatedConversion, RuntimeAppPublic};
 
 use error::MarketError;
 pub use market::StoredMarket;
 pub use pallet::*;
+pub use types::{PairConfig, Parameters, Pause, SignedPriceReportOf, Vote};
 pub use weights::WeightInfo;
 
 const LOG_TARGET: &str = "runtime::price-oracle";
-
-/// A signed report as accepted by the pallet.
-pub type SignedPriceReportOf<T> =
-	SignedPriceReport<<T as Config>::SignerId, <T as Config>::SignerSignature>;
-
-/// The latest price one signer reported for a pair.
-#[derive(Clone, PartialEq, Eq, Debug, Encode, Decode, MaxEncodedLen, TypeInfo)]
-pub struct Vote<Id> {
-	/// The signer.
-	pub signer: Id,
-	/// The time mark when the report was built and signed.
-	pub anchor: Anchor,
-	/// The reported price.
-	pub price: Price,
-}
-
-/// Tunable parameters of the pallet.
-#[derive(
-	Clone, PartialEq, Eq, Debug, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, TypeInfo,
-)]
-pub struct Parameters {
-	/// The maximum age of an anchor, in milliseconds, measured against [`Config::ChainTime`].
-	/// Reports with an older anchor are rejected, and votes with an older anchor are dropped.
-	pub max_report_age_ms: u64,
-	/// Minimum number of live votes, one per signer, for a pair to have a price. A vote is live
-	/// while the age of its anchor is at most `max_report_age_ms`.
-	pub signer_quorum: u32,
-	/// Time between two ticks of an oracle node, in milliseconds.
-	pub tick_interval_ms: u32,
-}
-
-/// Settings of a registered pair.
-#[derive(
-	Clone, PartialEq, Eq, Debug, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, TypeInfo,
-)]
-pub struct PairConfig {
-	/// The fewest markets an oracle node needs to quote the pair. What counts as one is up to
-	/// the [`pricing`]. Used by the nodes, not by the on-chain vote.
-	pub market_quorum: u32,
-}
-
-/// What is paused.
-#[derive(
-	Clone,
-	Copy,
-	PartialEq,
-	Eq,
-	Debug,
-	Encode,
-	Decode,
-	DecodeWithMemTracking,
-	MaxEncodedLen,
-	TypeInfo,
-)]
-pub enum Pause {
-	/// Nothing is processed or published.
-	Full,
-	/// Prices are computed, but not exposed to consumers.
-	Publishing,
-	/// Reports are ignored, so votes and prices do not change. Consumers keep reading the last
-	/// prices.
-	Processing,
-}
-
-impl Pause {
-	/// Whether reports are ignored.
-	pub fn stops_processing(&self) -> bool {
-		matches!(self, Pause::Full | Pause::Processing)
-	}
-
-	/// Whether prices are withheld from consumers.
-	pub fn stops_publishing(&self) -> bool {
-		matches!(self, Pause::Full | Pause::Publishing)
-	}
-}
 
 #[frame_support::pallet]
 pub mod pallet {
