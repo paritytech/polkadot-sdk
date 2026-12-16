@@ -468,7 +468,7 @@ pub mod pallet {
 			ensure_root(origin)?;
 			match config {
 				NextConfigDescriptor::V1 { c, allowed_slots } => {
-					// `c >= 1` stops authoring on nodes that panic computing the primary threshold.
+					// Block authors panic computing the primary threshold for `c >= 1`.
 					ensure!(
 						c.0 < c.1 && (c.0 != 0 || allowed_slots != AllowedSlots::PrimarySlots),
 						Error::<T>::InvalidConfiguration
