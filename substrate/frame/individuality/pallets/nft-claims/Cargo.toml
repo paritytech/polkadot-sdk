@@ -4,7 +4,7 @@ description = "NFT Claims Pallet - Holds the game's NFT claim credit Merkle root
 version = "0.1.0"
 authors.workspace = true
 edition.workspace = true
-license.workspace = true
+license = "Apache-2.0"
 homepage.workspace = true
 repository.workspace = true
 
