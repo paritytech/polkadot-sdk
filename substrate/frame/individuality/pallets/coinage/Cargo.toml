@@ -17,30 +17,30 @@ targets = ["x86_64-unknown-linux-gnu"]
 
 [dependencies]
 codec = { workspace = true, features = ["derive"] }
-log = { workspace = true }
-scale-info = { workspace = true, features = ["derive"] }
 frame-benchmarking = { workspace = true, optional = true }
-hex-literal = { workspace = true, optional = true }
 frame-support = { workspace = true }
 frame-system = { workspace = true }
+hex-literal = { workspace = true, optional = true }
+indiv-support = { workspace = true }
+log = { workspace = true }
 pallet-asset-conversion = { workspace = true }
+scale-info = { workspace = true, features = ["derive"] }
 sp-core = { workspace = true }
 sp-crypto-hashing = { workspace = true }
 sp-runtime = { workspace = true }
 sp-trie = { workspace = true }
 verifiable = { workspace = true }
 xcm = { workspace = true }
-indiv-support = { workspace = true }
 
 [dev-dependencies]
-pallet-balances = { workspace = true }
+frame-executive = { workspace = true }
+indiv-pallet-chunks-manager = { workspace = true }
+indiv-pallet-members = { workspace = true }
 pallet-assets = { workspace = true }
 pallet-assets-holder = { workspace = true }
-sp-io = { workspace = true }
+pallet-balances = { workspace = true }
 parking_lot = { workspace = true }
-frame-executive = { workspace = true }
-indiv-pallet-members = { workspace = true }
-indiv-pallet-chunks-manager = { workspace = true }
+sp-io = { workspace = true }
 
 [features]
 default = ["std"]
