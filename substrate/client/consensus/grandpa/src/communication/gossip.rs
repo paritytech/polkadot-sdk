@@ -785,6 +785,7 @@ pub(super) enum Action<H> {
 #[derive(Debug)]
 struct OpenCatchUpRequest {
 	request: CatchUpRequestMessage,
+	/// When the request was sent, or once answered, when the reply came in.
 	instant: Instant,
 	/// Whether the peer replied and the reply is being processed.
 	answered: bool,
@@ -1162,8 +1163,9 @@ impl<Block: BlockT> Inner<Block> {
 		}
 
 		// the request keeps its slot until we import the reply (either with a success or
-		// failure).
+		// failure). The processing timeout counts from the reply's arrival.
 		open.answered = true;
+		open.instant = Instant::now();
 
 		// always discard catch up messages, they're point-to-point
 		let topic = super::global_topic::<Block>(full.set_id.0);
@@ -3354,6 +3356,23 @@ mod tests {
 		// once the far reply is rejected, the middle one moves us further than any in flight.
 		val.inner.write().note_catch_up_message_failed(&far);
 		assert!(val.inner.write().reserve_catch_up_import(&middle, Round(29)));
+	}
+
+	#[test]
+	fn catch_up_reply_gets_full_processing_time_from_its_arrival() {
+		let (val, peers) = catch_up_validator(2);
+		let (late, other) = (peers[0], peers[1]);
+		assert_eq!(announce_round(&val, &late, 10), vec![late]);
+
+		// the reply comes in shortly before the request would time out.
+		age_catch_up_request(&val, &late, CATCH_UP_REQUEST_TIMEOUT - Duration::from_secs(5));
+		assert_eq!(reply(&val, &late, 9), reply_accepted());
+		assert!(val.inner.write().reserve_catch_up_import(&late, Round(9)));
+
+		// it may wait a while for its blocks to be imported, without losing its place.
+		age_catch_up_request(&val, &late, CATCH_UP_PROCESS_TIMEOUT - Duration::from_secs(5));
+		assert!(announce_round(&val, &other, 30).is_empty());
+		assert!(val.inner.read().pending_catch_up.importing.contains_key(&late));
 	}
 
 	#[test]
