@@ -38,8 +38,9 @@ use frame_support::{
 	dispatch::WithPostDispatchInfo,
 	pallet_prelude::*,
 	traits::{
-		fungible::Mutate as FunMutate, tokens::Preservation, Defensive, DefensiveSaturating, Get,
-		Imbalance, InspectLockableCurrency, LockableCurrency, OnUnbalanced,
+		fungible::Mutate as FunMutate, tokens::Preservation, Contains, Defensive,
+		DefensiveSaturating, Get, Imbalance, InspectLockableCurrency, LockableCurrency,
+		OnUnbalanced,
 	},
 	weights::Weight,
 	StorageDoubleMap,
@@ -222,6 +223,86 @@ impl<T: Config> Pallet<T> {
 		}
 
 		Self::deposit_event(Event::<T>::Bonded { stash: stash.clone(), amount: extra });
+
+		Ok(())
+	}
+
+	/// Returns true while moving this stash could evade a future slash.
+	fn has_merge_slashing_risk(stash: &T::AccountId) -> bool {
+		let active_era = Rotator::<T>::active_era();
+		let oldest_slashable_era =
+			active_era.saturating_sub(T::BondingDuration::get().saturating_sub(One::one()));
+		let oldest_config_era = oldest_slashable_era.max(One::one());
+
+		LastValidatorEra::<T>::get(stash).is_some_and(|era| era >= oldest_slashable_era) ||
+			AreNominatorsSlashable::<T>::get() ||
+			(oldest_config_era..=active_era)
+				.any(|era| ErasNominatorsSlashable::<T>::get(era).unwrap_or(true)) ||
+			OffenceQueueEras::<T>::get()
+				.is_some_and(|eras| eras.iter().any(|era| *era >= oldest_slashable_era))
+	}
+
+	/// Transfer part of the active stake from `source_stash` to `target`.
+	///
+	/// Both accounts must be nominators. The source must not have pending unlocks; the target may.
+	/// The underlying stake hold is released from the source, transferred as free balance, and
+	/// re-held on the target.
+	pub(super) fn do_merge_staked(
+		source_stash: &T::AccountId,
+		target: &T::AccountId,
+		amount: BalanceOf<T>,
+	) -> DispatchResult {
+		ensure!(source_stash != target, Error::<T>::MergeIdentical);
+		ensure!(!Self::is_virtual_staker(source_stash), Error::<T>::VirtualStakerNotAllowed);
+		ensure!(!Self::is_virtual_staker(target), Error::<T>::VirtualStakerNotAllowed);
+		ensure!(!T::Filter::contains(source_stash), Error::<T>::Restricted);
+		ensure!(!T::Filter::contains(target), Error::<T>::Restricted);
+
+		let mut source_ledger = Self::ledger(StakingAccount::Stash(source_stash.clone()))?;
+
+		ensure!(!amount.is_zero() && amount < source_ledger.active, Error::<T>::InvalidMergeAmount);
+		ensure!(source_ledger.unlocking.is_empty(), Error::<T>::HasPendingUnlock);
+
+		// Keep the source bonded so recorded exposures still have a payee at payout time.
+		let from_rest = source_ledger.active.saturating_sub(amount);
+		ensure!(from_rest >= Self::min_nominator_bond(), Error::<T>::InsufficientBond);
+		ensure!(Nominators::<T>::contains_key(source_stash), Error::<T>::NotANominator);
+		ensure!(Nominators::<T>::contains_key(target), Error::<T>::NotANominator);
+		// Even a voter list with a no-op lock must not move stake between snapshot pages.
+		ensure!(
+			!matches!(VoterSnapshotStatus::<T>::get(), SnapshotStatus::Ongoing(_)),
+			Error::<T>::VoterListUnavailable
+		);
+		ensure!(!Self::has_merge_slashing_risk(source_stash), Error::<T>::SlashingRisk);
+
+		let mut target_ledger = Self::ledger(StakingAccount::Stash(target.clone()))?;
+
+		source_ledger.active = from_rest;
+		source_ledger.total = source_ledger.total.saturating_sub(amount);
+		source_ledger.update()?;
+
+		T::Currency::transfer(source_stash, target, amount, Preservation::Preserve)
+			.map_err(|_| Error::<T>::NotEnoughFunds)?;
+
+		target_ledger.active =
+			target_ledger.active.checked_add(&amount).ok_or(ArithmeticError::Overflow)?;
+		target_ledger.total =
+			target_ledger.total.checked_add(&amount).ok_or(ArithmeticError::Overflow)?;
+		ensure!(target_ledger.active >= Self::min_chilled_bond(), Error::<T>::InsufficientBond);
+		target_ledger.update()?;
+
+		// Both nominators must have their new weights recorded or the whole call rolls back.
+		for stash in [source_stash, target] {
+			T::VoterList::on_update(stash, Self::weight_of(stash))
+				.map_err(|_| Error::<T>::VoterListUnavailable)?;
+		}
+
+		Self::deposit_event(Event::<T>::StakeMerged {
+			from: source_stash.clone(),
+			to: target.clone(),
+			amount,
+			from_rest,
+		});
 
 		Ok(())
 	}

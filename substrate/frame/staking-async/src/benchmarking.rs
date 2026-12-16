@@ -164,6 +164,8 @@ struct ListScenario<T: Config> {
 	origin_stash1: T::AccountId,
 	/// Controller of the Stash that is expected to be moved.
 	origin_controller1: T::AccountId,
+	/// Stash in the destination bag of the voter list.
+	dest_stash1: T::AccountId,
 	dest_weight: BalanceOf<T>,
 }
 
@@ -235,7 +237,7 @@ impl<T: Config> ListScenario<T> {
 			T::CurrencyToVote::to_currency(dest_weight_as_vote as u128, total_issuance);
 
 		// create an account with the worst case destination weight
-		let (_dest_stash1, dest_controller1) = create_stash_controller_with_balance::<T>(
+		let (dest_stash1, dest_controller1) = create_stash_controller_with_balance::<T>(
 			USER_SEED + 1,
 			dest_weight,
 			RewardDestination::Staked,
@@ -245,7 +247,7 @@ impl<T: Config> ListScenario<T> {
 			vec![T::Lookup::unlookup(validator_account)],
 		)?;
 
-		Ok(ListScenario { origin_stash1, origin_controller1, dest_weight })
+		Ok(ListScenario { origin_stash1, origin_controller1, dest_stash1, dest_weight })
 	}
 }
 
@@ -1747,6 +1749,61 @@ mod benchmarks {
 		_(RawOrigin::Signed(caller), stash.clone(), proof);
 
 		assert!(!Validators::<T>::contains_key(&stash));
+
+		Ok(())
+	}
+
+	#[benchmark]
+	fn merge_staked() -> Result<(), BenchmarkError> {
+		clear_validators_and_nominators::<T>();
+		AreNominatorsSlashable::<T>::put(false);
+		// Exercise the entire slashability lookback even on a fresh benchmark chain.
+		let active_era = T::BondingDuration::get().max(1);
+		set_active_era::<T>(active_era);
+		for era in 1..=active_era {
+			ErasNominatorsSlashable::<T>::insert(era, false);
+		}
+
+		// Move the target up from the first bag to the second. ListScenario supplies a
+		// neighbour in each bag, so both removal and insertion update another node.
+		let minimum = Staking::<T>::min_nominator_bond();
+		let scenario = ListScenario::<T>::new(minimum, true)?;
+		let target_stash = scenario.origin_stash1;
+		let amount = scenario.dest_weight.saturating_sub(minimum);
+
+		// Move the source down between two other populated bags. Swapping scores with
+		// the target would reuse the same two bag records and undercount storage accesses.
+		let next_score = T::VoterList::score_update_worst_case(&scenario.dest_stash1, true);
+		let remaining =
+			T::CurrencyToVote::to_currency(next_score.into(), asset::total_issuance::<T>());
+		let initial = remaining.saturating_add(amount);
+		let validator = Validators::<T>::iter_keys().next().ok_or("missing validator")?;
+		let add_voter = |seed, balance| -> Result<T::AccountId, &'static str> {
+			let (stash, controller) = create_stash_controller_with_balance::<T>(
+				seed,
+				balance,
+				RewardDestination::Staked,
+			)?;
+			Staking::<T>::nominate(
+				RawOrigin::Signed(controller).into(),
+				vec![T::Lookup::unlookup(validator.clone())],
+			)?;
+			Ok(stash)
+		};
+		let source_stash = add_voter(USER_SEED + 4, initial)?;
+		add_voter(USER_SEED + 5, initial)?;
+		add_voter(USER_SEED + 6, remaining)?;
+		whitelist_account!(source_stash);
+
+		#[extrinsic_call]
+		merge_staked(RawOrigin::Signed(source_stash.clone()), target_stash.clone(), amount);
+
+		for (stash, expected) in [(source_stash, remaining), (target_stash, scenario.dest_weight)] {
+			let ledger = Ledger::<T>::get(&stash).ok_or("missing ledger after merge")?;
+			assert_eq!(ledger.active, expected);
+			assert_eq!(asset::staked::<T>(&stash), expected);
+			assert_eq!(T::VoterList::get_score(&stash).ok(), Some(Staking::<T>::weight_of(&stash)));
+		}
 
 		Ok(())
 	}

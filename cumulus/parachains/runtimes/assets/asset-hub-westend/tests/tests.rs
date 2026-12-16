@@ -2890,6 +2890,27 @@ fn all_proxy_types() -> Vec<asset_hub_westend_runtime::ProxyType> {
 	all
 }
 
+fn merge_staked_call() -> RuntimeCall {
+	RuntimeCall::Staking(pallet_staking_async::Call::merge_staked {
+		target: AccountId::from(BOB),
+		amount: 1,
+	})
+}
+
+#[test]
+fn staking_proxy_excludes_stake_transfers() {
+	use asset_hub_westend_runtime::ProxyType;
+	use frame_support::traits::InstanceFilter;
+
+	let merge = merge_staked_call();
+	let chill = RuntimeCall::Staking(pallet_staking_async::Call::chill {});
+	for proxy in [ProxyType::Staking, ProxyType::NonTransfer, ProxyType::StakingOperator] {
+		assert!(!proxy.filter(&merge));
+		assert!(proxy.filter(&chill));
+	}
+	assert!(ProxyType::Any.filter(&merge));
+}
+
 /// At least one call from every pallet family referenced by the `InstanceFilter<RuntimeCall>`
 /// implementation for `ProxyType`, so that the lattice check below actually exercises the
 /// boundaries the filters draw.
@@ -2971,6 +2992,7 @@ fn representative_proxy_calls() -> Vec<RuntimeCall> {
 		RuntimeCall::Session(pallet_session::Call::purge_keys {}),
 		RuntimeCall::Staking(pallet_staking_async::Call::chill {}),
 		RuntimeCall::Staking(pallet_staking_async::Call::nominate { targets: vec![] }),
+		merge_staked_call(),
 		RuntimeCall::StakingRcClient(pallet_staking_async_rc_client::Call::purge_keys {
 			max_delivery_and_remote_execution_fee: None,
 		}),
@@ -3067,6 +3089,7 @@ fn some_asset_location() -> xcm::v5::Location {
 /// proxy. Each is labelled so a failure names the call that slipped through.
 fn value_moving_calls() -> Vec<(&'static str, RuntimeCall)> {
 	vec![
+		("Staking::merge_staked", merge_staked_call()),
 		(
 			"ForeignAssets::transfer",
 			RuntimeCall::ForeignAssets(

@@ -812,7 +812,7 @@ pub enum ProxyType {
 	/// Contains pallets `Treasury`, `Bounties`, `Utility`, `ChildBounties`, `ConvictionVoting`,
 	/// `Referenda` and `Whitelist`.
 	Governance,
-	/// Allows access to staking related calls.
+	/// Allows staking operations except transferring stake with `merge_staked`.
 	///
 	/// Contains the `Staking`, `StakingRcClient`, `Session`, `Utility`, `VoterList`,
 	/// `NominationPools` pallets.
@@ -869,6 +869,8 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					RuntimeCall::Uniques { .. } |
 					RuntimeCall::Scheduler(..) |
 					RuntimeCall::Treasury(..) |
+					// Merging stake transfers ownership of the bonded funds.
+					RuntimeCall::Staking(pallet_staking_async::Call::merge_staked { .. }) |
 					// Swaps and liquidity provision move the caller's assets.
 					RuntimeCall::AssetConversion(..) |
 					// Minting and redeeming swap the caller's stablecoins.
@@ -986,6 +988,12 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					RuntimeCall::Whitelist(..)
 			),
 			ProxyType::Staking => {
+				if matches!(
+					c,
+					RuntimeCall::Staking(pallet_staking_async::Call::merge_staked { .. })
+				) {
+					return false;
+				}
 				matches!(
 					c,
 					RuntimeCall::Staking(..) |

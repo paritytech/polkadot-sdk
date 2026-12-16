@@ -1518,6 +1518,13 @@ pub mod pallet {
 			credited: u32,
 			dropped: u32,
 		},
+		/// A stash's active stake was merged into another nominator stash.
+		StakeMerged {
+			from: T::AccountId,
+			to: T::AccountId,
+			amount: BalanceOf<T>,
+			from_rest: BalanceOf<T>,
+		},
 	}
 
 	/// Represents unexpected or invariant-breaking conditions encountered during execution.
@@ -1634,6 +1641,18 @@ pub mod pallet {
 		InvalidChillInactiveThreshold,
 		/// `chill_inactive` is disabled, as [`ChillInactiveThreshold`] is not set.
 		ChillInactiveDisabled,
+		/// Cannot merge a stash into itself.
+		MergeIdentical,
+		/// Cannot merge while the source has pending unlocks.
+		HasPendingUnlock,
+		/// Both accounts in a merge must be nominators.
+		NotANominator,
+		/// The amount must be positive and strictly less than the source's active stake.
+		InvalidMergeAmount,
+		/// Cannot merge while the source may still be subject to slashing.
+		SlashingRisk,
+		/// A voter snapshot is in progress or the voter list could not update both scores.
+		VoterListUnavailable,
 	}
 
 	#[derive(Encode, Decode, DecodeWithMemTracking, PartialEq, Eq, TypeInfo, PalletError)]
@@ -3338,6 +3357,25 @@ pub mod pallet {
 			} else {
 				Err(Error::<T>::BadTarget.into())
 			}
+		}
+
+		/// Transfer part of the signing stash's active stake to another nominator.
+		///
+		/// Both stashes must be unrestricted, non-virtual nominators. The source must have no
+		/// pending unlocks or slashing risk and must retain at least the minimum nominator bond.
+		/// The target keeps its existing nominations, reward destination and unlocking chunks.
+		///
+		/// Existing exposures remain unchanged. The new stakes apply to future elections.
+		/// Merging is unavailable during a multi-page voter snapshot.
+		#[pallet::call_index(36)]
+		#[pallet::weight(T::WeightInfo::merge_staked())]
+		pub fn merge_staked(
+			origin: OriginFor<T>,
+			target: T::AccountId,
+			#[pallet::compact] amount: BalanceOf<T>,
+		) -> DispatchResult {
+			let source_stash = ensure_signed(origin)?;
+			Self::do_merge_staked(&source_stash, &target, amount)
 		}
 	}
 

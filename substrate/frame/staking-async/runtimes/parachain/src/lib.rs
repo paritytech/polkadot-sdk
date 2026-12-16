@@ -670,6 +670,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 			ProxyType::NonTransfer => !matches!(
 				c,
 				RuntimeCall::Balances { .. } |
+					RuntimeCall::Staking(pallet_staking_async::Call::merge_staked { .. }) |
 					RuntimeCall::Assets { .. } |
 					// The other `pallet-assets` instances transfer value just like `Assets` does.
 					RuntimeCall::ForeignAssets { .. } |
@@ -2348,6 +2349,18 @@ fn ensure_key_ss58() {
 	let acc =
 		AccountId::from_ss58check("5F4EbSkZz18X36xhbsjvDNs6NuZ82HyYtq5UiJ1h9SBHJXZD").unwrap();
 	assert_eq!(acc, RootMigController::sorted_members()[0]);
+}
+
+#[test]
+fn non_transfer_proxy_denies_stake_transfers() {
+	use frame_support::traits::InstanceFilter;
+
+	let merge = RuntimeCall::Staking(pallet_staking_async::Call::merge_staked {
+		target: AccountId::from([0u8; 32]),
+		amount: 1,
+	});
+	assert!(!ProxyType::NonTransfer.filter(&merge));
+	assert!(ProxyType::Any.filter(&merge));
 }
 
 #[test]
