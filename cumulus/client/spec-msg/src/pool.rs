@@ -80,13 +80,16 @@ impl SourcePool {
 		self.roots.back().copied()
 	}
 
-	/// Note `root` as the newest. Bindings under roots that fall out are dropped.
-	pub fn push_root(&mut self, root: StreamsRoot) {
+	/// Make `root` the newest and report whether it was already cached.
+	pub fn push_root(&mut self, root: StreamsRoot) -> bool {
 		self.forgotten = false;
 		if self.newest_root() == Some(root) {
-			return;
+			return true;
 		}
-		self.roots.retain(|r| *r != root);
+		let previous = self.roots.iter().position(|r| *r == root);
+		if let Some(index) = previous {
+			self.roots.remove(index);
+		}
 		self.roots.push_back(root);
 		self.reach.clear();
 		while self.roots.len() > ROOTS_KEPT {
@@ -98,6 +101,7 @@ impl SourcePool {
 			}
 		}
 		self.bindings.retain(|_, by_root| !by_root.is_empty());
+		previous.is_some()
 	}
 
 	pub fn insert_payloads(&mut self, stream: StreamId, start: u64, payloads: Vec<Vec<u8>>) {

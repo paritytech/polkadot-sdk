@@ -232,14 +232,15 @@ where
 			return;
 		}
 		self.transport.next_round(source);
-		self.state.lock().sources.entry(source).or_default().push_root(root);
+		let cached = self.state.lock().sources.entry(source).or_default().push_root(root);
 		log::debug!(target: LOG_TARGET, "New root {root:?} of {source:?}: fetching");
 		let started = std::time::Instant::now();
 
 		for (id, stored) in &wants.channels {
 			let stream = id.sender_data_stream(self.us).1;
 			let cursor = stored.leaf_count();
-			let Some((frontier, mut buffered_bytes)) = self.channel_start(source, &stream, stored)
+			let Some((frontier, mut buffered_bytes)) =
+				self.channel_start(source, &stream, stored, cached.then_some(root))
 			else {
 				continue;
 			};
@@ -336,20 +337,38 @@ where
 		);
 	}
 
-	/// The frontier and buffered byte count after the contiguous payloads held from the cursor.
+	/// Skip a returning root only if the buffered payloads still prove its full channel head.
 	fn channel_start(
 		&self,
 		source: ParaId,
 		stream: &StreamId,
 		stored: &MmrFrontier,
+		cached: Option<StreamsRoot>,
 	) -> Option<(MmrFrontier, u64)> {
-		let state = self.state.lock();
+		let mut state = self.state.lock();
 		let cursor = stored.leaf_count();
-		let Some(pool) = state.sources.get(&source) else {
+		let Some(pool) = state.sources.get_mut(&source) else {
 			return Some((stored.clone(), 0));
 		};
-		let (_, bytes) = pool.buffered(stream, cursor);
-		Some((extended(stored, pool.contiguous_from(stream, cursor))?, bytes))
+		let head = cached.and_then(|root| {
+			pool.bindings_above(stream, cursor, &root)
+				.find_map(|(at, b)| (at == b.extension.leaf_count).then_some((root, at)))
+		});
+		let mut frontier = stored.clone();
+		let mut bytes = 0;
+		let mut held = pool.contiguous_from(stream, cursor);
+		for payload in held.by_ref() {
+			frontier.try_append(leaf_hash(payload)).ok()?;
+			bytes += payload.len() as u64;
+			if let Some((root, end)) = head {
+				if frontier.leaf_count() == end && lifts_to(pool, stream, &frontier, &root) {
+					drop(held);
+					pool.reach.insert(*stream, cursor..end);
+					return None;
+				}
+			}
+		}
+		Some((frontier, bytes))
 	}
 
 	async fn fetch_from_frontier(

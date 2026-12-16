@@ -1107,7 +1107,7 @@ fn payloads_ahead_of_an_older_root_are_kept() {
 			_ => None,
 		})
 		.collect();
-	assert_eq!(starts, [0, 3, 3].map(MessagePosition));
+	assert_eq!(starts, [0, 3].map(MessagePosition));
 	let consumed = offer(&receiver, &chain.view());
 	assert_eq!(consumed.channels[&in_id(0)], data);
 }
@@ -1404,16 +1404,40 @@ fn an_older_root_after_a_relay_reorg_consumes_what_it_commits() {
 	let wants = chain.wants();
 	block_on(receiver.on_root(source(), root1, &wants));
 	block_on(receiver.on_root(source(), root2, &wants));
+	let requests = sender.requests(channel(US)).len();
 	// The relay chain reorgs to a fork where only root1 is included.
 	block_on(receiver.on_root(source(), root1, &wants));
+	assert_eq!(sender.requests(channel(US)).len(), requests);
 	let record = chain.block(&receiver);
 	assert_eq!(chain.frontier.leaf_count(), 5);
 	assert_requires(&receiver, &[record], root1);
 
 	// Root2 is included again: the payloads past root1 were kept.
 	block_on(receiver.on_root(source(), root2, &chain.wants()));
+	assert_eq!(sender.requests(channel(US)).len(), requests);
 	chain.block(&receiver);
 	assert_eq!(chain.frontier.leaf_count(), 10);
+}
+
+#[test]
+fn a_returning_root_refetches_payloads_replaced_by_a_sibling_fork() {
+	let sender = Sender::new();
+	let receiver = receiver(&sender, Budget::default());
+	let wants = lanes(1, false);
+	let original = payloads(1, 2);
+	let first = sender.author(vec![(lane(0), original.clone())]);
+	block_on(receiver.on_root(source(), first, &wants));
+
+	sender.fork_at(0, Model::default());
+	let other = payloads(2, 2);
+	let second = sender.author(vec![(lane(0), other.clone())]);
+	block_on(receiver.on_root(source(), second, &wants));
+	assert_eq!(offer(&receiver, &view_of(wants.clone())).channels[&in_id(0)], other);
+
+	let requests = sender.requests(lane(0)).len();
+	block_on(receiver.on_root(source(), first, &wants));
+	assert!(sender.requests(lane(0)).len() > requests);
+	assert_eq!(offer(&receiver, &view_of(wants)).channels[&in_id(0)], original);
 }
 
 #[test]
