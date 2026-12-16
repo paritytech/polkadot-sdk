@@ -6,7 +6,7 @@ doc:
       The statement handler picks, once a second, the peers that cover the followed topics. The
       pick scanned every candidate peer against every uncovered topic at each step, so many
       topics from RPC subscriptions stalled the handler. It now keeps the candidates in a
-      priority queue and selects the same peers in near-linear time.
+      priority queue and selects the same peers without a scan of every candidate at each step.
 
 crates:
   - name: sc-network-statement

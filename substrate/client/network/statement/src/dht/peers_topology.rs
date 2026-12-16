@@ -483,7 +483,7 @@ impl PeersTopology {
 /// Order of the candidates of [`PeersTopology::peers_for_topics`], the smallest first.
 ///
 /// A connected peer before any other, then the peer covering the most uncovered topics, breaking
-/// ties by the smallest distance to a covered topic, then by the smallest peer id.
+/// ties by the smallest distance to one of them, then by the smallest peer id.
 type CandidateRank = (Reverse<bool>, Reverse<usize>, Distance, PeerId);
 
 /// Map a peer id into the 32-byte topic key space.
