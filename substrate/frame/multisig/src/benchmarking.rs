@@ -62,7 +62,7 @@ mod benchmarks {
 		add_to_whitelist(caller_key.into());
 
 		#[extrinsic_call]
-		_(RawOrigin::Signed(caller.clone()), signatories, Box::new(CachedCall::new(call)));
+		_(RawOrigin::Signed(caller.clone()), signatories, Box::new(call.into()));
 
 		// If the benchmark resolves, then the call was dispatched successfully.
 		Ok(())
@@ -89,7 +89,7 @@ mod benchmarks {
 			s as u16,
 			signatories,
 			None,
-			Box::new(CachedCall::new(*call)),
+			Box::new((*call).into()),
 			Weight::zero(),
 		);
 
@@ -118,7 +118,7 @@ mod benchmarks {
 			s as u16,
 			signatories,
 			None,
-			Box::new(CachedCall::new(*call.clone())),
+			Box::new((*call.clone()).into()),
 			Weight::zero(),
 		)?;
 		let caller2 = signatories2.remove(0);
@@ -132,7 +132,7 @@ mod benchmarks {
 			s as u16,
 			signatories2,
 			Some(timepoint),
-			Box::new(CachedCall::new(*call)),
+			Box::new((*call).into()),
 			Weight::zero(),
 		);
 
@@ -163,7 +163,7 @@ mod benchmarks {
 			s as u16,
 			signatories,
 			None,
-			Box::new(CachedCall::new(*call.clone())),
+			Box::new((*call.clone()).into()),
 			Weight::zero(),
 		)?;
 		// Everyone except the first person approves
@@ -176,7 +176,7 @@ mod benchmarks {
 				s as u16,
 				signatories_loop,
 				Some(timepoint),
-				Box::new(CachedCall::new(*call.clone())),
+				Box::new((*call.clone()).into()),
 				Weight::zero(),
 			)?;
 		}
@@ -192,7 +192,7 @@ mod benchmarks {
 			s as u16,
 			signatories2,
 			Some(timepoint),
-			Box::new(CachedCall::new(*call)),
+			Box::new((*call).into()),
 			Weight::MAX,
 		);
 
@@ -252,7 +252,7 @@ mod benchmarks {
 			s as u16,
 			signatories,
 			None,
-			Box::new(CachedCall::new(*call)),
+			Box::new((*call).into()),
 			Weight::zero(),
 		)?;
 		let caller2 = signatories2.remove(0);
@@ -294,7 +294,7 @@ mod benchmarks {
 			s as u16,
 			signatories.clone(),
 			None,
-			Box::new(CachedCall::new(*call)),
+			Box::new((*call).into()),
 			Weight::zero(),
 		)?;
 		assert!(Multisigs::<T>::contains_key(&multi_account_id, call_hash));
@@ -325,7 +325,7 @@ mod benchmarks {
 			s as u16,
 			signatories.clone(),
 			None,
-			Box::new(CachedCall::new(*call)),
+			Box::new((*call).into()),
 			Weight::zero(),
 		)?;
 

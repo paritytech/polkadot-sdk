@@ -132,9 +132,9 @@
 //!
 //! # Building calls
 //!
-//! `#[pallet::call]` and `construct_runtime!` implement `From` for `CachedCall<RuntimeCall>` from
-//! a pallet call and from a `RuntimeCall`, so with a concrete runtime the example is built
-//! with `.into()`:
+//! `CachedCall` implements `From<Call>` for calls that implement `Dispatchable`, and
+//! `#[pallet::call]` implements `From` for `CachedCall<RuntimeCall>` from each pallet call, so
+//! the example is built with `.into()`:
 //!
 //! ```ignore
 //! let remark = || RuntimeCall::from(SystemCall::remark { remark: vec![] });
@@ -143,8 +143,8 @@
 //! let call = UtilityCall::batch { calls: vec![remark().into(), as_derivative.into()] };
 //! ```
 //!
-//! Code that is generic over the runtime uses [`CachedCall::new`]. A [`CachedCall`] derefs to its
-//! call, and [`CachedCall::into_inner`] takes the call out.
+//! Code that is generic over the runtime uses `.into()` or [`CachedCall::new`]. A [`CachedCall`]
+//! derefs to its call, and [`CachedCall::into_inner`] takes the call out.
 
 use super::{CheckIfFeeless, DispatchInfo, DispatchResultWithPostInfo, GetDispatchInfo};
 use crate::traits::{IsSubType, UnfilteredDispatchable};
@@ -177,6 +177,12 @@ pub struct CachedCall<Call> {
 	info: OnceBox<DispatchInfo>,
 	/// Where the bytes the call was decoded from are, if it was decoded.
 	encoding: Option<Encoding>,
+}
+
+impl<Call: Dispatchable> From<Call> for CachedCall<Call> {
+	fn from(call: Call) -> Self {
+		Self::new(call)
+	}
 }
 
 impl<Call> CachedCall<Call> {

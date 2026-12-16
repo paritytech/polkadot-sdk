@@ -34,7 +34,6 @@ use cumulus_client_consensus_aura::{
 	},
 	ImportQueueParams,
 };
-use frame_support::dispatch::CachedCall;
 use prometheus::Registry;
 use runtime::AccountId;
 use sc_executor::{HeapAllocStrategy, WasmExecutor, DEFAULT_HEAP_ALLOC_STRATEGY};
@@ -994,11 +993,11 @@ impl TestNode {
 
 	/// Register a parachain at this relay chain.
 	pub async fn schedule_upgrade(&self, validation: Vec<u8>) -> Result<(), RpcTransactionError> {
-		let call = frame_system::Call::set_code { code: validation };
+		let call = frame_system::Call::<runtime::Runtime>::set_code { code: validation };
 
 		self.send_extrinsic(
 			runtime::SudoCall::sudo_unchecked_weight {
-				call: Box::new(CachedCall::new(call.into())),
+				call: Box::new(call.into()),
 				weight: Weight::from_parts(1_000, 0),
 			},
 			Sr25519Keyring::Alice,

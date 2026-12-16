@@ -40,12 +40,13 @@ fn setup_lottery<T: Config>(repeat: bool) -> Result<(), &'static str> {
 	let length = 10u32.into();
 	let delay = 5u32.into();
 	// Calls will be maximum length...
-	let mut calls = vec![
-		CachedCall::new(frame_system::Call::<T>::set_code { code: vec![] }.into());
-		T::MaxCalls::get().saturating_sub(1) as usize
-	];
+	let call: <T as Config>::RuntimeCall =
+		frame_system::Call::<T>::set_code { code: vec![] }.into();
+	let mut calls = vec![call.into(); T::MaxCalls::get().saturating_sub(1) as usize];
 	// Last call will be the match for worst case scenario.
-	calls.push(CachedCall::new(frame_system::Call::<T>::remark { remark: vec![] }.into()));
+	let call: <T as Config>::RuntimeCall =
+		frame_system::Call::<T>::remark { remark: vec![] }.into();
+	calls.push(call.into());
 	let origin = T::ManagerOrigin::try_successful_origin()
 		.expect("ManagerOrigin has no successful origin required for the benchmark");
 	Lottery::<T>::set_calls(origin.clone(), calls)?;
@@ -77,10 +78,11 @@ mod benchmarks {
 		);
 		Participants::<T>::insert(&caller, already_called);
 
-		let call = frame_system::Call::<T>::remark { remark: vec![] };
+		let call: <T as Config>::RuntimeCall =
+			frame_system::Call::<T>::remark { remark: vec![] }.into();
 
 		#[extrinsic_call]
-		_(RawOrigin::Signed(caller), Box::new(CachedCall::new(call.into())));
+		_(RawOrigin::Signed(caller), Box::new(call.into()));
 
 		assert_eq!(TicketsCount::<T>::get(), 1);
 
@@ -89,10 +91,9 @@ mod benchmarks {
 
 	#[benchmark]
 	fn set_calls(n: Linear<0, { T::MaxCalls::get() }>) -> Result<(), BenchmarkError> {
-		let calls = vec![
-			CachedCall::new(frame_system::Call::<T>::remark { remark: vec![] }.into());
-			n as usize
-		];
+		let call: <T as Config>::RuntimeCall =
+			frame_system::Call::<T>::remark { remark: vec![] }.into();
+		let calls = vec![call.into(); n as usize];
 		let origin =
 			T::ManagerOrigin::try_successful_origin().map_err(|_| BenchmarkError::Weightless)?;
 		assert!(CallIndices::<T>::get().is_empty());
@@ -151,11 +152,9 @@ mod benchmarks {
 			T::Currency::minimum_balance() * 10u32.into(),
 		);
 		// Buy a ticket
-		let call = frame_system::Call::<T>::remark { remark: vec![] };
-		Lottery::<T>::buy_ticket(
-			RawOrigin::Signed(winner.clone()).into(),
-			Box::new(CachedCall::new(call.into())),
-		)?;
+		let call: <T as Config>::RuntimeCall =
+			frame_system::Call::<T>::remark { remark: vec![] }.into();
+		Lottery::<T>::buy_ticket(RawOrigin::Signed(winner.clone()).into(), Box::new(call.into()))?;
 		// Kill user account for worst case
 		T::Currency::make_free_balance_be(&winner, 0u32.into());
 		// Assert that lotto is set up for winner
@@ -193,11 +192,9 @@ mod benchmarks {
 			T::Currency::minimum_balance() * 10u32.into(),
 		);
 		// Buy a ticket
-		let call = frame_system::Call::<T>::remark { remark: vec![] };
-		Lottery::<T>::buy_ticket(
-			RawOrigin::Signed(winner.clone()).into(),
-			Box::new(CachedCall::new(call.into())),
-		)?;
+		let call: <T as Config>::RuntimeCall =
+			frame_system::Call::<T>::remark { remark: vec![] }.into();
+		Lottery::<T>::buy_ticket(RawOrigin::Signed(winner.clone()).into(), Box::new(call.into()))?;
 		// Kill user account for worst case
 		T::Currency::make_free_balance_be(&winner, 0u32.into());
 		// Assert that lotto is set up for winner

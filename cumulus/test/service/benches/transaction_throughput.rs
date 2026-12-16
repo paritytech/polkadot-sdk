@@ -18,8 +18,7 @@
 
 use criterion::{criterion_group, criterion_main, BatchSize, Criterion, Throughput};
 use cumulus_client_cli::get_raw_genesis_header;
-use cumulus_test_runtime::{AccountId, BalancesCall, ExistentialDeposit, SudoCall};
-use frame_support::dispatch::CachedCall;
+use cumulus_test_runtime::{AccountId, BalancesCall, ExistentialDeposit, Runtime, SudoCall};
 use futures::{future, StreamExt};
 use sc_transaction_pool_api::{TransactionSource, TransactionStatus};
 use sp_core::{crypto::Pair, sr25519};
@@ -53,13 +52,13 @@ fn create_account_extrinsics(client: &Client, accounts: &[sr25519::Pair]) -> Vec
 				construct_extrinsic(
 					client,
 					SudoCall::sudo {
-						call: Box::new(CachedCall::new(
-							BalancesCall::force_set_balance {
+						call: Box::new(
+							BalancesCall::<Runtime>::force_set_balance {
 								who: AccountId::from(a.public()).into(),
 								new_free: 0,
 							}
 							.into(),
-						)),
+						),
 					},
 					Alice.pair(),
 					Some(start_nonce + (i as u32) * 2),
@@ -68,13 +67,13 @@ fn create_account_extrinsics(client: &Client, accounts: &[sr25519::Pair]) -> Vec
 				construct_extrinsic(
 					client,
 					SudoCall::sudo {
-						call: Box::new(CachedCall::new(
-							BalancesCall::force_set_balance {
+						call: Box::new(
+							BalancesCall::<Runtime>::force_set_balance {
 								who: AccountId::from(a.public()).into(),
 								new_free: 1_000_000_000_000 * ExistentialDeposit::get(),
 							}
 							.into(),
-						)),
+						),
 					},
 					Alice.pair(),
 					Some(start_nonce + (i as u32) * 2 + 1),

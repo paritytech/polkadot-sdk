@@ -225,7 +225,7 @@ where
 			tracing::trace!(
 				target: LOG_TARGET,
 				error=?e,
-				id_provider=%<Self as TransactionExtension<R::RuntimeCall>>::IDENTIFIER,
+				id_provider=%C::IdProvider::STR,
 				?lane_id,
 				?relayer,
 				"Relayer has submitted invalid messages transaction",
@@ -281,9 +281,9 @@ where
 	}
 }
 
-impl<OuterCall, R, C> TransactionExtension<OuterCall> for BridgeRelayersTransactionExtension<R, C>
+impl<Call, R, C> TransactionExtension<Call> for BridgeRelayersTransactionExtension<R, C>
 where
-	OuterCall: Dispatchable<
+	Call: Dispatchable<
 			RuntimeOrigin = <R as frame_system::Config>::RuntimeOrigin,
 			Info = DispatchInfo,
 			PostInfo = PostDispatchInfo,
@@ -308,20 +308,20 @@ where
 	type Pre = Option<PreDispatchData<R::AccountId, C::RemoteGrandpaChainBlockNumber, C::LaneId>>;
 	type Val = Self::Pre;
 
-	fn weight(&self, _call: &OuterCall) -> Weight {
+	fn weight(&self, _call: &Call) -> Weight {
 		Weight::zero()
 	}
 
 	fn validate(
 		&self,
 		origin: <R::RuntimeCall as Dispatchable>::RuntimeOrigin,
-		call: &OuterCall,
-		_info: &DispatchInfoOf<OuterCall>,
+		call: &Call,
+		_info: &DispatchInfoOf<Call>,
 		_len: usize,
 		_self_implicit: Self::Implicit,
 		_inherited_implication: &impl Encode,
 		_source: TransactionSource,
-	) -> ValidateResult<Self::Val, OuterCall> {
+	) -> ValidateResult<Self::Val, Call> {
 		let call: &R::RuntimeCall = call.borrow();
 		// Prepare relevant data for `prepare`
 		let parsed_call = match C::parse_and_check_for_obsolete_call(call)? {
@@ -355,7 +355,7 @@ where
 
 		tracing::trace!(
 			target: LOG_TARGET,
-			id_provider=%<Self as TransactionExtension<R::RuntimeCall>>::IDENTIFIER,
+			id_provider=%C::IdProvider::STR,
 			lane_id=?data.call_info.messages_call_info().lane_id(),
 			relayer=?data.relayer,
 			%bundled_messages,
@@ -371,14 +371,14 @@ where
 		self,
 		val: Self::Val,
 		_origin: &<R::RuntimeCall as Dispatchable>::RuntimeOrigin,
-		_call: &OuterCall,
-		_info: &DispatchInfoOf<OuterCall>,
+		_call: &Call,
+		_info: &DispatchInfoOf<Call>,
 		_len: usize,
 	) -> Result<Self::Pre, TransactionValidityError> {
 		Ok(val.inspect(|data| {
 			tracing::trace!(
 				target: LOG_TARGET,
-				id_provider=%<Self as TransactionExtension<R::RuntimeCall>>::IDENTIFIER,
+				id_provider=%C::IdProvider::STR,
 				lane_id=?data.call_info.messages_call_info().lane_id(),
 				call_info=?data.call_info,
 				"Parsed bridge transaction in prepare"
@@ -388,8 +388,8 @@ where
 
 	fn post_dispatch_details(
 		pre: Self::Pre,
-		info: &DispatchInfoOf<OuterCall>,
-		post_info: &PostDispatchInfoOf<OuterCall>,
+		info: &DispatchInfoOf<Call>,
+		post_info: &PostDispatchInfoOf<Call>,
 		len: usize,
 		result: &DispatchResult,
 	) -> Result<Weight, TransactionValidityError> {
@@ -407,7 +407,7 @@ where
 
 				tracing::trace!(
 					target: LOG_TARGET,
-					id_provider=%<Self as TransactionExtension<R::RuntimeCall>>::IDENTIFIER,
+					id_provider=%C::IdProvider::STR,
 					?lane_id,
 					?relayer,
 					?reward,

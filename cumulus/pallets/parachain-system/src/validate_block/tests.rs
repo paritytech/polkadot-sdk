@@ -34,7 +34,6 @@ use cumulus_test_client::{
 	TestClientBuilder, TestClientBuilderExt, ValidationParams,
 };
 use cumulus_test_relay_sproof_builder::RelayStateSproofBuilder;
-use frame_support::dispatch::CachedCall;
 use polkadot_parachain_primitives::primitives::ValidationResult;
 use sc_consensus::{BlockImport, BlockImportParams, ForkChoiceStrategy};
 use sp_api::{ApiExt, Core, ProofRecorder, ProvideRuntimeApi, StorageProof};
@@ -763,9 +762,10 @@ fn rejects_blocks_in_bundle_after_block_marked_as_last() {
 				&client,
 				Alice.into(),
 				SudoCall::sudo {
-					call: Box::new(CachedCall::new(
-						SystemCall::set_code_without_checks { code }.into(),
-					)),
+					call: Box::new(
+						SystemCall::<test_runtime::Runtime>::set_code_without_checks { code }
+							.into(),
+					),
 				},
 				Some(0),
 			)],

@@ -130,7 +130,7 @@ where
 	T::RuntimeCall: Dispatchable<Info = DispatchInfo, PostInfo = PostDispatchInfo>,
 {
 	fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
-		write!(f, "{}", <Self as TransactionExtension<T::RuntimeCall>>::IDENTIFIER)
+		write!(f, "WeightReclaim")
 	}
 }
 

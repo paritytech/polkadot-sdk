@@ -31,9 +31,7 @@ use crate::{
 };
 use alloy_core::sol_types::{SolCall, SolInterface};
 use frame_support::{
-	assert_err, assert_noop, assert_ok,
-	dispatch::{CachedCall, GetDispatchInfo},
-	traits::fungible::Mutate,
+	assert_err, assert_noop, assert_ok, dispatch::GetDispatchInfo, traits::fungible::Mutate,
 };
 use pallet_revive_fixtures::{
 	ConstructorRevertAfterAction, Fibonacci, FixtureType, NestedCounter, compile_module_with_type,
@@ -1279,13 +1277,13 @@ fn eth_substrate_call_dispatches_successfully() {
 #[test]
 fn eth_substrate_call_requires_eth_origin() {
 	ExtBuilder::default().build().execute_with(|| {
-		let inner_call = frame_system::Call::remark { remark: vec![] };
+		let inner_call = frame_system::Call::<Test>::remark { remark: vec![] };
 
 		// Should fail with non-EthTransaction origin
 		assert_noop!(
 			Pallet::<Test>::eth_substrate_call(
 				RuntimeOrigin::signed(ALICE),
-				Box::new(CachedCall::new(inner_call.into())),
+				Box::new(inner_call.into()),
 				vec![]
 			),
 			sp_runtime::traits::BadOrigin
@@ -1299,13 +1297,13 @@ fn eth_substrate_call_tracks_weight_correctly() {
 	ExtBuilder::default().build().execute_with(|| {
 		let _ = <Test as Config>::Currency::set_balance(&ALICE, 1000);
 
-		let inner_call = frame_system::Call::remark { remark: vec![0u8; 100] };
+		let inner_call = frame_system::Call::<Test>::remark { remark: vec![0u8; 100] };
 		let transaction_encoded = vec![0u8; 200];
 		let transaction_encoded_len = transaction_encoded.len() as u32;
 
 		let result = Pallet::<Test>::eth_substrate_call(
 			Origin::EthTransaction(ALICE).into(),
-			Box::new(CachedCall::new(inner_call.clone().into())),
+			Box::new(inner_call.clone().into()),
 			transaction_encoded,
 		);
 
@@ -1337,13 +1335,13 @@ fn eth_substrate_call_charges_revert_event_on_failure() {
 	ExtBuilder::default().build().execute_with(|| {
 		let _ = <Test as Config>::Currency::set_balance(&ALICE, 1000);
 
-		let inner_call = frame_system::Call::set_heap_pages { pages: 1 };
+		let inner_call = frame_system::Call::<Test>::set_heap_pages { pages: 1 };
 		let transaction_encoded = vec![0u8; 200];
 		let transaction_encoded_len = u32::try_from(transaction_encoded.len()).unwrap();
 
 		let post_info = Pallet::<Test>::eth_substrate_call(
 			Origin::EthTransaction(ALICE).into(),
-			Box::new(CachedCall::new(inner_call.clone().into())),
+			Box::new(inner_call.clone().into()),
 			transaction_encoded,
 		)
 		.expect("a failed inner call is recorded as a failed transaction, not an error");

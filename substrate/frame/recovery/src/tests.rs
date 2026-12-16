@@ -63,9 +63,7 @@ fn basic_flow_works() {
 		assert_ok!(Recovery::control_inherited_account(
 			signed(FERDIE),
 			ALICE,
-			Box::new(CachedCall::new(
-				BalancesCall::transfer_all { dest: FERDIE, keep_alive: false }.into()
-			))
+			Box::new(BalancesCall::<Test>::transfer_all { dest: FERDIE, keep_alive: false }.into())
 		));
 
 		// Alice will still have the friend group deposit
@@ -1396,7 +1394,7 @@ fn inheritor_can_slash_higher_priority_attempts_and_remove_friend_groups() {
 		assert_ok!(Recovery::control_inherited_account(
 			signed(FERDIE),
 			ALICE,
-			Box::new(CachedCall::new(RecoveryCall::slash_attempt { friend_group_index: 0 }.into()))
+			Box::new(RecoveryCall::<Test>::slash_attempt { friend_group_index: 0 }.into())
 		));
 
 		// BOB's security deposit must NOT have been slashed
@@ -1415,9 +1413,7 @@ fn inheritor_can_slash_higher_priority_attempts_and_remove_friend_groups() {
 		assert_ok!(Recovery::control_inherited_account(
 			signed(FERDIE),
 			ALICE,
-			Box::new(CachedCall::new(
-				RecoveryCall::set_friend_groups { friend_groups: vec![] }.into()
-			))
+			Box::new(RecoveryCall::<Test>::set_friend_groups { friend_groups: vec![] }.into())
 		));
 
 		// Friend groups must still be intact

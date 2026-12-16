@@ -4,7 +4,7 @@ doc:
   description: |-
     Adds `frame_support::dispatch::CachedCall`, which wraps a call, caches its dispatch info and keeps the bytes it was decoded from. Calls nested in other calls are now weighed, encoded and hashed once instead of once per level of nesting, so deep nesting no longer costs quadratic time.
 
-    The dispatchables of these pallets now take their call arguments as `CachedCall`, e.g. `Box<CachedCall<RuntimeCall>>`. The encoding and the metadata are unchanged, so clients are not affected. Rust code that builds these calls must wrap the inner call: `.into()` with a concrete runtime, `CachedCall::new` in generic code. `#[pallet::call]` warns about call arguments that hold an unwrapped `RuntimeCall`.
+    The dispatchables of these pallets now take their call arguments as `CachedCall`, e.g. `Box<CachedCall<RuntimeCall>>`. The encoding and the metadata are unchanged, so clients are not affected. Rust code that builds these calls must wrap the inner call, e.g. with `.into()` or `CachedCall::new`. `#[pallet::call]` warns about call arguments that hold an unwrapped `RuntimeCall`.
 
     The SDK's transaction extensions are now generic over the call type, so calls to extension functions that don't mention it must name it, e.g. `<CheckWeight<Runtime> as TransactionExtension<RuntimeCall>>::post_dispatch_details(..)`. Runtimes can optionally wrap the call of their extrinsics too; see the `frame_support::dispatch::cached_call` docs.
 crates:
