@@ -1058,7 +1058,7 @@ fn withdraw_waits_for_slashes_of_active_era() {
 			vec![Event::Unbonded { stash: 21, amount: 100, era: 4 }]
 		);
 
-		// AND a slash of 11 in era 2 is due in era 2 + SlashDeferDuration 2.
+		// GIVEN a slash of 11 in era 2 is due in era 2 + SlashDeferDuration 2.
 		Session::roll_until_active_era(2);
 		let _ = staking_events_since_last_call();
 		add_slash(11);
