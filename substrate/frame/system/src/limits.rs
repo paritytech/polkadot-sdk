@@ -159,7 +159,7 @@ pub struct WeightsPerClass {
 	pub base_extrinsic: Weight,
 	/// Maximal weight of single extrinsic. Should NOT include `base_extrinsic` cost.
 	///
-	/// `CheckWeight` counts the weight for the length of an extrinsic towards this limit.
+	/// The weight of decoding an extrinsic counts towards this limit.
 	///
 	/// `None` indicates that this class of extrinsics doesn't have a limit.
 	pub max_extrinsic: Option<Weight>,

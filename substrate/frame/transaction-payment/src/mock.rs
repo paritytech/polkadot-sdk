@@ -43,7 +43,7 @@ pub(crate) const CALL: &<Runtime as frame_system::Config>::RuntimeCall =
 
 parameter_types! {
 	pub(crate) static ExtrinsicBaseWeight: Weight = Weight::zero();
-	/// The weight that [`SystemExtensionsWeight`] gives to every byte of an extrinsic.
+	/// Weight per byte of an extrinsic in [`SystemExtensionsWeight`].
 	pub(crate) static ExtrinsicByteWeight: Weight = Weight::zero();
 }
 
@@ -58,7 +58,7 @@ macro_rules! weights_of_unit {
 	};
 }
 
-/// The weights of `()`, with a weight for the length of an extrinsic that tests can set.
+/// The weights of `()`, with a settable weight per byte of an extrinsic.
 pub struct SystemExtensionsWeight;
 impl frame_system::ExtensionsWeightInfo for SystemExtensionsWeight {
 	weights_of_unit!(
@@ -73,7 +73,7 @@ impl frame_system::ExtensionsWeightInfo for SystemExtensionsWeight {
 		weight_reclaim,
 	);
 
-	fn extrinsic_length(l: u32) -> Weight {
+	fn decode_extrinsic(l: u32) -> Weight {
 		ExtrinsicByteWeight::get().saturating_mul(l.into())
 	}
 }

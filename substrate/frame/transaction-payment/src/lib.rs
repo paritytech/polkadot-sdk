@@ -677,7 +677,6 @@ impl<T: Config> Pallet<T> {
 			// length fee. this is adjusted via `LengthToFee`.
 			let len_fee = Self::length_to_fee(len);
 
-			// The base weight of an extrinsic depends on its length.
 			let base_fee = Self::weight_to_fee(frame_system::Pallet::<T>::base_extrinsic_weight(
 				class,
 				len as usize,

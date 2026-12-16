@@ -126,10 +126,9 @@ impl<T: frame_system::Config> frame_system::ExtensionsWeightInfo for WeightInfo<
 		Weight::from_parts(2_402_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
-	// Not measured: this is the weight per byte that asset-hub-westend measured for decoding,
-	// encoding, checking and storing an extrinsic, which is more than decoding it.
+	// Not benchmarked: an upper bound per byte, measured on asset-hub-westend.
 	/// The range of component `l` is `[0, 100000]`.
-	fn extrinsic_length(l: u32, ) -> Weight {
+	fn decode_extrinsic(l: u32, ) -> Weight {
 		Weight::from_parts(124_515, 0).saturating_mul(l.into())
 	}
 }

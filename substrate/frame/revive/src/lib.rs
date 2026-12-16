@@ -2682,7 +2682,7 @@ impl<T: Config> Pallet<T> {
 	/// - the revive call's total dispatch weight, including extension weight,
 	/// - the dispatch class base extrinsic weight,
 	/// - the extrinsic-length proof-size charge,
-	/// - and the weight booked for the length of the extrinsic.
+	/// - and the weight of decoding the extrinsic.
 	pub fn eth_pre_dispatch_weight(transaction_encoded: Vec<u8>) -> Result<Weight, EthTransactError>
 	where
 		CallOf<T>: SetWeightLimit,

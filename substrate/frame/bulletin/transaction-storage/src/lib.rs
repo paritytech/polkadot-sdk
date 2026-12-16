@@ -2085,10 +2085,9 @@ pub fn ensure_weight_sanity<T: Config>(
 		 a single max-size store extrinsic wouldn't fit by length",
 	);
 
-	// 2. A single store(MaxTransactionSize) must fit within max_extrinsic, with the weight for its
-	//    length.
+	// 2. A single store(MaxTransactionSize) must fit within max_extrinsic, with its decode weight.
 	let max_store_dispatch = T::WeightInfo::store(max_tx_size)
-		.saturating_add(frame_system::Pallet::<T>::extrinsic_length_weight(max_tx_size as usize));
+		.saturating_add(frame_system::Pallet::<T>::decode_extrinsic_weight(max_tx_size as usize));
 	assert!(
 		max_store_dispatch.all_lte(max_extrinsic),
 		"store({max_tx_size}) dispatch weight {max_store_dispatch:?} exceeds \
@@ -2096,11 +2095,11 @@ pub fn ensure_weight_sanity<T: Config>(
 	);
 
 	// 3. MaxBlockTransactions store calls at an evenly-split size must fit in the effective normal
-	//    budget (ref_time). Each extrinsic costs dispatch + base for its length.
+	//    budget (ref_time). Each extrinsic costs dispatch + base + decode weight.
 	let per_tx_size = normal_length / max_block_txs;
 	let store_weight = T::WeightInfo::store(per_tx_size)
 		.saturating_add(base_extrinsic)
-		.saturating_add(frame_system::Pallet::<T>::extrinsic_length_weight(per_tx_size as usize));
+		.saturating_add(frame_system::Pallet::<T>::decode_extrinsic_weight(per_tx_size as usize));
 	let total_store_ref_time = store_weight.ref_time().saturating_mul(max_block_txs as u64);
 	assert!(
 		total_store_ref_time <= effective_normal.ref_time(),

@@ -1,29 +1,18 @@
-title: Make the base extrinsic weight depend on the length of the extrinsic
+title: Account for the weight of decoding an extrinsic
 doc:
 - audience: Runtime Dev
   description: |-
-    The base weight of an extrinsic depends on its encoded length. `frame_system::Pallet::base_extrinsic_weight(class, len)` returns the base extrinsic weight of the class plus `frame_system::Pallet::extrinsic_length_weight(len)`, which is the new `ExtensionsWeightInfo::extrinsic_length` weight for that length: the weight of decoding the extrinsic. `CheckWeight` books it for every extrinsic, in every dispatch class. The part for the length counts towards `max_extrinsic`, and the weight a call reports after its dispatch does not reduce it.
+    `CheckWeight` books the weight of decoding an extrinsic, which grows with its length, so the block weight covers that time. `frame_system::Pallet::base_extrinsic_weight(class, len)` is the base extrinsic weight plus the new `ExtensionsWeightInfo::decode_extrinsic(len)`. The base fee of `pallet-transaction-payment` and `pallet-revive` uses it as well.
 
-    The base fee follows the base weight: `pallet-transaction-payment` computes `InclusionFee::base_fee` from `base_extrinsic_weight` for the length of the transaction, and `pallet-revive` does the same for the fixed part of the fee of an Ethereum transaction. No migration is needed.
+    What to do:
+    - Add `decode_extrinsic` to your `ExtensionsWeightInfo` by benchmarking `frame_system_extensions` again. It has no default.
+    - If the runtime has a call that holds a list of calls, such as `utility.batch`, return it from `frame_system_benchmarking::Config::batch_call`.
+    - Replace the deprecated `frame_system::calculate_consumed_extrinsic_weight::<RuntimeCall>` with `frame_system::extrinsic_pre_dispatch_weight::<Runtime>`.
 
-    `ExtensionsWeightInfo::extrinsic_length` has no default, so implementations of `ExtensionsWeightInfo` must add it. Runtimes should benchmark `frame_system_extensions` again to get it. The weight files in this repository carry one figure for all runtimes until they are benchmarked.
-
-    `frame_system::extrinsic_pre_dispatch_weight` returns everything `CheckWeight` books for an extrinsic before its dispatch. `frame_system::calculate_consumed_extrinsic_weight` leaves out the weight for the length and is deprecated; replace
-
-    ```rust
-    frame_system::calculate_consumed_extrinsic_weight::<RuntimeCall>(&block_weights, &info, len)
-    ```
-
-    with
-
-    ```rust
-    frame_system::extrinsic_pre_dispatch_weight::<Runtime>(&block_weights, &info, len)
-    ```
-
-    `frame_system_benchmarking::Config` has a new `batch_call` function with a default. A runtime that has a call holding a list of calls, such as `utility.batch`, should implement it for the `extrinsic_length` benchmark.
+    Tests on `frame_system::config_preludes::TestDefaultConfig` are not affected: its `TestExtensionsWeight` has no decoding weight.
 - audience: Runtime User
   description: |-
-    The base fee of a transaction grows with its encoded length. `TransactionPaymentApi::query_info` and `query_fee_details` return the new fees.
+    The base fee of a transaction grows with its encoded length.
 crates:
 - name: frame-system
   bump: major
@@ -46,6 +35,8 @@ crates:
 - name: bridge-hub-rococo-runtime
   bump: patch
 - name: bridge-hub-westend-runtime
+  bump: patch
+- name: bp-bridge-hub-westend
   bump: patch
 - name: collectives-westend-runtime
   bump: patch

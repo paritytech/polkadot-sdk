@@ -60,7 +60,7 @@ pub trait WeightInfo {
 	fn check_tx_version() -> Weight;
 	fn check_weight() -> Weight;
 	fn weight_reclaim() -> Weight;
-	fn extrinsic_length(l: u32, ) -> Weight;
+	fn decode_extrinsic(l: u32, ) -> Weight;
 }
 
 /// Weights for `frame_system_extensions` using the Substrate node and recommended hardware.
@@ -146,10 +146,9 @@ impl<T: crate::Config> WeightInfo for SubstrateWeight<T> {
 			.saturating_add(T::DbWeight::get().reads(1_u64))
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
-	// Not measured: this is the weight per byte that asset-hub-westend measured for decoding,
-	// encoding, checking and storing an extrinsic, which is more than decoding it.
+	// Not benchmarked: an upper bound per byte, measured on asset-hub-westend.
 	/// The range of component `l` is `[0, 100000]`.
-	fn extrinsic_length(l: u32, ) -> Weight {
+	fn decode_extrinsic(l: u32, ) -> Weight {
 		Weight::from_parts(124_515, 0).saturating_mul(l.into())
 	}
 }
@@ -236,10 +235,9 @@ impl WeightInfo for () {
 			.saturating_add(RocksDbWeight::get().reads(1_u64))
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
-	// Not measured: this is the weight per byte that asset-hub-westend measured for decoding,
-	// encoding, checking and storing an extrinsic, which is more than decoding it.
+	// Not benchmarked: an upper bound per byte, measured on asset-hub-westend.
 	/// The range of component `l` is `[0, 100000]`.
-	fn extrinsic_length(l: u32, ) -> Weight {
+	fn decode_extrinsic(l: u32, ) -> Weight {
 		Weight::from_parts(124_515, 0).saturating_mul(l.into())
 	}
 }

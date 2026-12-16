@@ -441,10 +441,10 @@ fn base_fee_is_charged_for_the_length() {
 				pays_fee: Pays::Yes,
 			};
 
-			// Without a length, the base fee is the fee of the base weight alone.
+			// No length: the base fee is the fee of the base weight.
 			assert_eq!(Pallet::<Runtime>::compute_fee(0, &dispatch_info, 0), 1100);
 
-			// With 42 bytes, the base weight has 3 more for each of them.
+			// 42 bytes add 3 each to the base weight.
 			let inclusion_fee = Pallet::<Runtime>::compute_fee_details(42, &dispatch_info, 0)
 				.inclusion_fee
 				.unwrap();

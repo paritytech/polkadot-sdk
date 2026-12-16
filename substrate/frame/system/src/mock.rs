@@ -92,7 +92,7 @@ impl Get<u64> for DefaultNonceProvider {
 }
 
 parameter_types! {
-	/// The reference time that [`MockExtensionsWeight`] gives to every byte of an extrinsic.
+	/// Reference time per byte of an extrinsic in [`MockExtensionsWeight`].
 	pub static ExtrinsicByteWeight: u64 = 0;
 }
 
@@ -107,7 +107,7 @@ macro_rules! weights_of_unit {
 	};
 }
 
-/// The weights of `()`, with a weight for the length of an extrinsic that tests can set.
+/// The weights of `()`, with a settable weight per byte of an extrinsic.
 pub struct MockExtensionsWeight;
 impl ExtensionsWeightInfo for MockExtensionsWeight {
 	weights_of_unit!(
@@ -122,7 +122,7 @@ impl ExtensionsWeightInfo for MockExtensionsWeight {
 		weight_reclaim,
 	);
 
-	fn extrinsic_length(l: u32) -> Weight {
+	fn decode_extrinsic(l: u32) -> Weight {
 		Weight::from_parts(ExtrinsicByteWeight::get() * l as u64, 0)
 	}
 }

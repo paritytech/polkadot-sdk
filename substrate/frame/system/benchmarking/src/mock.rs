@@ -70,7 +70,7 @@ impl frame_system::ExtensionsWeightInfo for MockWeights {
 		Weight::from_parts(10, 0)
 	}
 
-	fn extrinsic_length(_l: u32) -> Weight {
+	fn decode_extrinsic(_l: u32) -> Weight {
 		Weight::from_parts(10, 0)
 	}
 }

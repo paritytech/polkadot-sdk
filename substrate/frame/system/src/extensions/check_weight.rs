@@ -61,7 +61,7 @@ where
 		let max = T::BlockWeights::get().get(info.class).max_extrinsic;
 		let total_weight_including_length = info
 			.total_weight()
-			.saturating_add(Pallet::<T>::extrinsic_length_weight(len))
+			.saturating_add(Pallet::<T>::decode_extrinsic_weight(len))
 			.saturating_add_proof_size(len as u64);
 		match max {
 			Some(max) if total_weight_including_length.any_gt(max) => {
@@ -154,12 +154,7 @@ where
 	}
 }
 
-/// Returns the weight that `CheckWeight` books for an extrinsic before dispatch: the weight of
-/// its call and extensions, the base extrinsic weight of its class, the weight for its length, and
-/// its length as proof size.
-///
-/// The weight for the length is not part of the weight of the call, so the weight a call reports
-/// after its dispatch does not reduce it.
+/// Returns the weight that `CheckWeight` books for an extrinsic before dispatch.
 pub fn extrinsic_pre_dispatch_weight<T: Config>(
 	maximum_weight: &BlockWeights,
 	info: &DispatchInfo,
@@ -167,15 +162,12 @@ pub fn extrinsic_pre_dispatch_weight<T: Config>(
 ) -> Weight {
 	info.total_weight()
 		.saturating_add(maximum_weight.get(info.class).base_extrinsic)
-		.saturating_add(Pallet::<T>::extrinsic_length_weight(len))
+		.saturating_add(Pallet::<T>::decode_extrinsic_weight(len))
 		.saturating_add_proof_size(len as u64)
 }
 
-/// Returns the weight that `CheckWeight` books for an extrinsic before dispatch, without the
-/// weight for the length of the extrinsic.
-#[deprecated(
-	note = "Use `extrinsic_pre_dispatch_weight`, which includes the weight for the length"
-)]
+/// Like [`extrinsic_pre_dispatch_weight`], without the weight of decoding the extrinsic.
+#[deprecated(note = "Use `extrinsic_pre_dispatch_weight`, which includes the decoding weight")]
 pub fn calculate_consumed_extrinsic_weight<Call>(
 	maximum_weight: &BlockWeights,
 	info: &DispatchInfoOf<Call>,
@@ -742,17 +734,17 @@ mod tests {
 					base_extrinsic + Weight::from_parts(30, 0)
 				);
 			}
-			assert_eq!(System::extrinsic_length_weight(10), Weight::from_parts(30, 0));
-			// A length that does not fit the component of the weight function is capped.
+			assert_eq!(System::decode_extrinsic_weight(10), Weight::from_parts(30, 0));
+			// The length is capped at `u32::MAX`.
 			assert_eq!(
-				System::extrinsic_length_weight(usize::MAX),
+				System::decode_extrinsic_weight(usize::MAX),
 				Weight::from_parts(3 * u32::MAX as u64, 0)
 			);
 		})
 	}
 
 	#[test]
-	fn weight_for_the_length_is_booked_for_every_class_and_not_refunded() {
+	fn decode_weight_is_booked_for_every_class_and_not_refunded() {
 		for class in DispatchClass::all() {
 			new_test_ext().execute_with(|| {
 				ExtrinsicByteWeight::set(2);
@@ -763,13 +755,13 @@ mod tests {
 					class: *class,
 					..Default::default()
 				};
-				// The call reports that it used no weight at all.
+				// The call reports no weight used.
 				let post_info = PostDispatchInfo {
 					actual_weight: Some(Weight::zero()),
 					pays_fee: Default::default(),
 				};
 				let len = 20_usize;
-				// The base weight, two for each of the twenty bytes, and the length as proof size.
+				// The base weight, 2 per byte, and the length as proof size.
 				let without_call =
 					block_weights().get(*class).base_extrinsic + Weight::from_parts(40, 20);
 
@@ -799,7 +791,7 @@ mod tests {
 		new_test_ext().execute_with(|| {
 			let max_extrinsic = block_weights().get(DispatchClass::Normal).max_extrinsic.unwrap();
 			let len = 20_usize;
-			// Fits on its own, and no longer with two for each of the twenty bytes.
+			// Fits on its own, but not with 2 more for each of the 20 bytes.
 			let info = DispatchInfo {
 				call_weight: max_extrinsic.set_proof_size(0) - Weight::from_parts(39, 0),
 				..Default::default()

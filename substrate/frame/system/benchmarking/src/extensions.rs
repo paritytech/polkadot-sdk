@@ -304,15 +304,14 @@ mod benchmarks {
 		Ok(())
 	}
 
-	/// Decoding an extrinsic with a call of about `l` bytes.
+	/// Decodes an extrinsic with a call of about `l` bytes.
 	#[benchmark]
-	fn extrinsic_length(l: Linear<0, 100_000>) -> Result<(), BenchmarkError> {
+	fn decode_extrinsic(l: Linear<0, 100_000>) -> Result<(), BenchmarkError> {
 		let length = l as usize;
 		let remark: T::RuntimeCall = frame_system::Call::remark { remark: vec![] }.into();
 		let remark_size = remark.encoded_size();
-		// Decoding a call counts the memory of every decoded call against `DEFAULT_MAX_CALL_SIZE`,
-		// so a runtime with a large `RuntimeCall` cannot decode one empty remark per few bytes.
-		// Batch as many as decode, and put the bytes they leave out into the first one.
+		// Decoding counts the memory of every call against `DEFAULT_MAX_CALL_SIZE`, so batch only
+		// as many empty remarks as decode and pad the first one up to the length.
 		let max_remarks =
 			DEFAULT_MAX_CALL_SIZE.saturating_sub(length) / size_of::<T::RuntimeCall>().max(1);
 		let remarks = (length / remark_size).min(max_remarks);
