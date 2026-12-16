@@ -16,11 +16,14 @@ ark-ff = { workspace = true }
 ark-scale = { workspace = true, features = ["ec"] }
 codec = { workspace = true, features = ["derive"] }
 derive-where = { workspace = true }
-log = { workspace = true }
-scale-info = { workspace = true, features = ["derive"] }
 frame-support = { workspace = true }
 frame-system = { workspace = true }
 getrandom = { workspace = true, optional = true }
+log = { workspace = true }
+pallet-asset-conversion-tx-payment = { workspace = true }
+pallet-asset-tx-payment = { workspace = true }
+pallet-transaction-payment = { workspace = true }
+scale-info = { workspace = true, features = ["derive"] }
 sp-core = { workspace = true }
 sp-crypto-ec-utils = { workspace = true, features = ["bls12-381", "ed-on-bls12-381-bandersnatch"] }
 sp-crypto-hashing = { workspace = true }
@@ -29,14 +32,11 @@ sp-runtime = { workspace = true }
 sp-statement-store = { workspace = true }
 spin = { workspace = true }
 verifiable = { workspace = true }
-pallet-asset-tx-payment = { workspace = true }
-pallet-asset-conversion-tx-payment = { workspace = true }
-pallet-transaction-payment = { workspace = true }
 
 [dev-dependencies]
-pallet-balances = { workspace = true }
-pallet-assets = { workspace = true }
 pallet-asset-conversion = { workspace = true }
+pallet-assets = { workspace = true }
+pallet-balances = { workspace = true }
 
 [features]
 default = ["std"]

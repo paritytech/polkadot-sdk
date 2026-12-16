@@ -10,14 +10,14 @@ repository.workspace = true
 readme.workspace = true
 
 [dependencies]
+codec = { workspace = true, features = ["derive"] }
+frame-benchmarking = { workspace = true, optional = true }
 frame-support = { workspace = true }
 frame-system = { workspace = true }
-codec = { workspace = true, features = ["derive"] }
+indiv-support = { workspace = true }
 scale-info = { workspace = true, features = ["derive"] }
 sp-io = { workspace = true }
 sp-runtime = { workspace = true }
-frame-benchmarking = { workspace = true, optional = true }
-indiv-support = { workspace = true }
 verifiable = { workspace = true }
 
 [features]

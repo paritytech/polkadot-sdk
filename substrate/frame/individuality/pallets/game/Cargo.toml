@@ -17,13 +17,13 @@ targets = ["x86_64-unknown-linux-gnu"]
 [dependencies]
 binary-merkle-tree = { workspace = true }
 codec = { workspace = true, features = ["derive"] }
-log = { workspace = true }
-scale-info = { workspace = true, features = ["derive"] }
 cumulus-pallet-parachain-system = { workspace = true }
 cumulus-primitives-core = { workspace = true }
 frame-benchmarking = { workspace = true, optional = true }
 frame-support = { workspace = true }
 frame-system = { workspace = true }
+log = { workspace = true }
+scale-info = { workspace = true, features = ["derive"] }
 sp-api = { workspace = true }
 sp-core = { workspace = true }
 sp-io = { workspace = true }
@@ -41,13 +41,13 @@ verifiable = { workspace = true }
 
 [dev-dependencies]
 indiv-pallet-chunks-manager = { workspace = true }
-parking_lot = { workspace = true }
 indiv-pallet-members = { workspace = true }
 indiv-pallet-people-lite = { workspace = true }
-verifiable = { workspace = true, features = ["mock"] }
 pallet-assets = { workspace = true }
 pallet-assets-holder = { workspace = true }
 pallet-balances = { workspace = true }
+parking_lot = { workspace = true }
+verifiable = { workspace = true, features = ["mock"] }
 
 [features]
 default = ["std"]
