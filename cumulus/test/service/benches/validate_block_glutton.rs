@@ -25,6 +25,7 @@ use cumulus_test_client::{
 };
 use cumulus_test_relay_sproof_builder::RelayStateSproofBuilder;
 use cumulus_test_runtime::{Block, GluttonCall, Header, SudoCall};
+use frame_support::dispatch::CachedCall;
 use polkadot_primitives::HeadData;
 use sc_client_api::UsageProvider;
 use sc_consensus::{BlockImport, BlockImportParams, ForkChoiceStrategy, ImportResult, StateAction};
@@ -170,7 +171,7 @@ fn set_glutton_parameters(
 			client,
 			Alice.into(),
 			SudoCall::sudo {
-				call: Box::new(frame_support::dispatch::CachedCall::new(
+				call: Box::new(CachedCall::new(
 					GluttonCall::initialize_pallet { new_count: 5000, witness_count: None }.into(),
 				)),
 			},
@@ -183,7 +184,7 @@ fn set_glutton_parameters(
 		client,
 		Alice.into(),
 		SudoCall::sudo {
-			call: Box::new(frame_support::dispatch::CachedCall::new(
+			call: Box::new(CachedCall::new(
 				GluttonCall::set_compute { compute: *compute_ratio }.into(),
 			)),
 		},
@@ -196,7 +197,7 @@ fn set_glutton_parameters(
 		client,
 		Alice.into(),
 		SudoCall::sudo {
-			call: Box::new(frame_support::dispatch::CachedCall::new(
+			call: Box::new(CachedCall::new(
 				GluttonCall::set_storage { storage: *storage_ratio }.into(),
 			)),
 		},

@@ -317,7 +317,7 @@ enum SubCall {
 	/// As `Call`, while an outer `SubCaller` of the same type waits on this one.
 	///
 	/// The outer `SubCaller` calls this one once, with the input of `Call`.
-	CachedCall,
+	NestedCall,
 	/// Calls a contract that reverts.
 	RevertingCall,
 	/// Delegate calls a contract that accepts the call.
@@ -341,7 +341,7 @@ impl SubCall {
 			},
 			Self::PrecompileCallingContract |
 			Self::Call |
-			Self::CachedCall |
+			Self::NestedCall |
 			Self::RevertingCall |
 			Self::DelegateCall |
 			Self::Create |
@@ -356,7 +356,7 @@ impl SubCall {
 /// sub-call succeeds or not. The suspended PVM caller's interpreter cache is reset when a PVM
 /// frame starts: a call, delegate call or creation of a PVM contract, also when a pre-compile or
 /// an EVM contract in between makes it. Of several waiting PVM frames, the innermost one is
-/// reset, which [`SubCall::CachedCall`] checks. Pre-compiles that call no contract, transfers to
+/// reset, which [`SubCall::NestedCall`] checks. Pre-compiles that call no contract, transfers to
 /// accounts without code and EVM contracts that start no PVM frame leave the cache alone. The
 /// interpreter charges the rebuild as gas through the `per_code_byte_millis` compilation cost.
 /// An EVM caller keeps no code map.
@@ -371,7 +371,7 @@ impl SubCall {
 #[test_case(FixtureType::Solc, SubCall::ExternalPrecompile)]
 #[test_case(FixtureType::Solc, SubCall::PrecompileCallingContract)]
 #[test_case(FixtureType::Solc, SubCall::Call)]
-#[test_case(FixtureType::Solc, SubCall::CachedCall)]
+#[test_case(FixtureType::Solc, SubCall::NestedCall)]
 #[test_case(FixtureType::Solc, SubCall::RevertingCall)]
 #[test_case(FixtureType::Solc, SubCall::DelegateCall)]
 #[test_case(FixtureType::Solc, SubCall::Create)]
@@ -382,7 +382,7 @@ impl SubCall {
 #[test_case(FixtureType::Resolc, SubCall::ExternalPrecompile)]
 #[test_case(FixtureType::Resolc, SubCall::PrecompileCallingContract)]
 #[test_case(FixtureType::Resolc, SubCall::Call)]
-#[test_case(FixtureType::Resolc, SubCall::CachedCall)]
+#[test_case(FixtureType::Resolc, SubCall::NestedCall)]
 #[test_case(FixtureType::Resolc, SubCall::RevertingCall)]
 #[test_case(FixtureType::Resolc, SubCall::DelegateCall)]
 #[test_case(FixtureType::Resolc, SubCall::Create)]
@@ -442,7 +442,7 @@ fn sub_call_charges_caller_code_map(fixture_type: FixtureType, sub_call: SubCall
 					SubCaller::callWithInputNCall { target: no_info, input: input.into(), n }
 						.abi_encode()
 				},
-				SubCall::Call | SubCall::CachedCall => {
+				SubCall::Call | SubCall::NestedCall => {
 					SubCaller::callNCall { target: sink.0.into(), n }.abi_encode()
 				},
 				SubCall::RevertingCall => {
@@ -478,7 +478,7 @@ fn sub_call_charges_caller_code_map(fixture_type: FixtureType, sub_call: SubCall
 			let _ = <Test as Config>::Currency::set_balance(&account_id, 100_000_000_000);
 			let weight = |n: u64| {
 				let (target, data) = match sub_call {
-					SubCall::CachedCall => {
+					SubCall::NestedCall => {
 						let input = call_data(n).into();
 						let once = U256::from(1);
 						let data =

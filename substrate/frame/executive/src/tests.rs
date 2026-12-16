@@ -21,6 +21,7 @@ use super::*;
 
 use frame_support::{
 	assert_err, assert_ok, derive_impl,
+	dispatch::{CachedCall, CachedCallValidator},
 	migrations::MultiStepMigrator,
 	pallet_prelude::*,
 	parameter_types,
@@ -478,7 +479,7 @@ type TxExtension = (
 );
 type UncheckedXt = sp_runtime::generic::UncheckedExtrinsic<
 	u64,
-	frame_support::dispatch::CachedCall<RuntimeCall>,
+	CachedCall<RuntimeCall>,
 	sp_runtime::testing::UintAuthorityId,
 	TxExtension,
 >;
@@ -515,7 +516,7 @@ type Executive = super::Executive<
 	Runtime,
 	Block<UncheckedXt>,
 	ChainContext<Runtime>,
-	frame_support::dispatch::CachedCallValidator<Runtime>,
+	CachedCallValidator<Runtime>,
 	AllPalletsWithSystem,
 	CustomOnRuntimeUpgrade,
 >;
@@ -1351,7 +1352,7 @@ fn try_runtime_upgrade_works() {
 		Runtime,
 		Block<UncheckedXt>,
 		ChainContext<Runtime>,
-		frame_support::dispatch::CachedCallValidator<Runtime>,
+		CachedCallValidator<Runtime>,
 		AllPalletsWithSystem,
 	>;
 

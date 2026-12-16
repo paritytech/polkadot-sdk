@@ -17,6 +17,7 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 use criterion::{criterion_group, criterion_main, BatchSize, Criterion, Throughput};
+use frame_support::dispatch::CachedCall;
 use futures::{future, StreamExt};
 use kitchensink_runtime::{constants::currency::*, BalancesCall, SudoCall};
 use node_cli::service::{create_extrinsic, fetch_nonce, FullClient, TransactionPool};
@@ -138,7 +139,7 @@ fn create_account_extrinsics(
 					client,
 					Sr25519Keyring::Alice.pair(),
 					SudoCall::sudo {
-						call: Box::new(frame_support::dispatch::CachedCall::new(
+						call: Box::new(CachedCall::new(
 							BalancesCall::force_set_balance {
 								who: AccountId::from(a.public()).into(),
 								new_free: 0,
@@ -153,7 +154,7 @@ fn create_account_extrinsics(
 					client,
 					Sr25519Keyring::Alice.pair(),
 					SudoCall::sudo {
-						call: Box::new(frame_support::dispatch::CachedCall::new(
+						call: Box::new(CachedCall::new(
 							BalancesCall::force_set_balance {
 								who: AccountId::from(a.public()).into(),
 								new_free: 1_000_000 * DOLLARS,
