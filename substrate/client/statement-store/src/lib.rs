@@ -3083,7 +3083,7 @@ impl StatementStore for Store {
 	) -> Result<HashesBatch> {
 		// A zero limit would never advance the walk.
 		let scan_limit = scan_limit.max(1);
-		let mut hashes = Vec::new();
+		let mut groups: Vec<(Topic, Vec<Hash>)> = Vec::new();
 		let mut taken = HashSet::new();
 		let mut scanned = 0usize;
 		let mut wanted_topic = None;
@@ -3091,7 +3091,7 @@ impl StatementStore for Store {
 		iter.seek(from.as_bytes()).map_err(|e| Error::Db(e.to_string()))?;
 		while let Some((key, _)) = iter.next().map_err(|e| Error::Db(e.to_string()))? {
 			if scanned == scan_limit {
-				return Ok(HashesBatch { hashes, next: Some(HashWalkCursor::new(key)) });
+				return Ok(HashesBatch { groups, next: Some(HashWalkCursor::new(key)) });
 			}
 			scanned += 1;
 			let (Some(prefix), Some(hash)) =
@@ -3116,10 +3116,13 @@ impl StatementStore for Store {
 				wanted_topic = Some(topic);
 			}
 			if taken.insert(hash) {
-				hashes.push(hash);
+				match groups.last_mut() {
+					Some((last, hashes)) if *last == topic => hashes.push(hash),
+					_ => groups.push((topic, vec![hash])),
+				}
 			}
 		}
-		Ok(HashesBatch { hashes, next: None })
+		Ok(HashesBatch { groups, next: None })
 	}
 
 	fn known_short_hashes(&self, short_hashes: &[ShortHash]) -> Vec<bool> {
@@ -3428,9 +3431,13 @@ impl StatementStore for Store {
 				submit_index.summaries.peek(&account_id).is_some_and(|summary| {
 					summary.count < validation.max_count as usize &&
 						summary.data_size + statement_len <= validation.max_size as usize
-				}) && submit_index
-				.exceeded_limit(&submit_index.totals_after_insert(track, statement_len, []), track)
-				.is_none();
+				}) &&
+				submit_index
+					.exceeded_limit(
+						&submit_index.totals_after_insert(track, statement_len, []),
+						track,
+					)
+					.is_none();
 			let loaded_record = if cached || summary_admits || oversize {
 				None
 			} else {
@@ -7731,27 +7738,35 @@ mod tests {
 				*asked_topic != topic(2)
 			})
 			.unwrap();
-		// The statement under both wanted topics appears once.
-		assert_eq!(batch.hashes, [under_topic_1.clone(), vec![hashes[3]]].concat());
+		// The statement under both wanted topics appears once, under the first.
+		assert_eq!(
+			batch.groups,
+			vec![(topic(1), under_topic_1.clone()), (topic(3), vec![hashes[3]])]
+		);
 		assert_eq!(batch.next, None);
 		assert_eq!(asked, vec![topic(1), topic(2), topic(3)], "one question for each topic");
 
 		// A walk stopped by the limit resumes from the first row it left unvisited.
 		let batch = store.hashes_by_topic(&start, 2, &mut |_| true).unwrap();
-		assert_eq!(batch.hashes, under_topic_1);
+		assert_eq!(batch.groups, vec![(topic(1), under_topic_1)]);
 		let mut resumed = Vec::new();
 		let mut next = batch.next;
 		while let Some(from) = next {
 			let batch = store.hashes_by_topic(&from, 2, &mut |asked| *asked != topic(2)).unwrap();
-			resumed.extend(batch.hashes);
+			resumed.extend(batch.groups);
 			next = batch.next;
 		}
-		assert_eq!(resumed, sorted(vec![hashes[1], hashes[3]]));
+		// A later batch repeats the statement under its second topic.
+		let under_topic_3 = sorted(vec![hashes[1], hashes[3]]);
+		assert_eq!(
+			resumed,
+			vec![(topic(3), vec![under_topic_3[0]]), (topic(3), vec![under_topic_3[1]])]
+		);
 
 		// Declining the last possible topic ends the walk.
 		assert_eq!(store.submit(signed_statement(5), StatementSource::Network), SubmitResult::New);
 		let batch = store.hashes_by_topic(&start, usize::MAX, &mut |_| false).unwrap();
-		assert!(batch.hashes.is_empty());
+		assert!(batch.groups.is_empty());
 		assert_eq!(batch.next, None);
 	}
 

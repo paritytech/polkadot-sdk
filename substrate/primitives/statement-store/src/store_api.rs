@@ -435,8 +435,9 @@ impl HashWalkCursor {
 /// A batch of hashes from [`StatementStore::hashes_by_topic`].
 #[derive(Debug)]
 pub struct HashesBatch {
-	/// The hashes in walk order, each at most once.
-	pub hashes: Vec<Hash>,
+	/// The hashes in walk order, grouped by the topic the walk found them under. A hash appears
+	/// once, under the first of its wanted topics.
+	pub groups: Vec<(Topic, Vec<Hash>)>,
 	/// The position to resume from, `None` once the walk has reached its end.
 	pub next: Option<HashWalkCursor>,
 }
@@ -525,9 +526,9 @@ pub trait StatementStore: Send + Sync {
 	/// the rows of a topic it declines. A call visits at most `scan_limit` rows, a jump counting
 	/// as one, so its cost stays bounded. `scan_limit` must be positive.
 	///
-	/// A statement under several wanted topics appears once in a batch, but may appear again in a
-	/// later one. The walk follows no snapshot: it may return a statement admitted after the walk
-	/// began and a statement removed since.
+	/// A statement under several wanted topics appears once in a batch, under the first of them,
+	/// but may appear again in a later one. The walk follows no snapshot: it may return a statement
+	/// admitted after the walk began and a statement removed since.
 	fn hashes_by_topic(
 		&self,
 		from: &HashWalkCursor,
