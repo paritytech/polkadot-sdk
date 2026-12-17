@@ -1,0 +1,15 @@
+title: 'pallet-nfts: improve benchmarks'
+
+doc:
+  - audience: Runtime Dev
+    description: |-
+      The benchmark of `pay_tips` now covers the worst case, where every tip is paid to a distinct
+      account that the transfer creates.
+
+      Runtimes should regenerate the weights of `pallet_nfts` to get the new weight of `pay_tips`.
+
+crates:
+  - name: pallet-nfts
+    bump: patch
+  - name: asset-hub-westend-runtime
+    bump: patch
