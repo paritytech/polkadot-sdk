@@ -132,8 +132,7 @@ impl<T: frame_system::Config> frame_system::ExtensionsWeightInfo for WeightInfo<
 		//  Measured:  `0`
 		//  Estimated: `0`
 		// Minimum execution time: 1_392_000 picoseconds.
-		// TODO: regenerate, the constant term is about 1.6 ms while the minimum execution time is
-		// about 1.4 µs.
+		// TODO: regenerate
 		Weight::from_parts(1_625_113_851, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			// Standard Error: 2_909
