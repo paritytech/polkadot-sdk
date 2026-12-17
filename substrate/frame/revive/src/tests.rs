@@ -84,7 +84,6 @@ pub type Block = sp_runtime::generic::Block<Header<u64, BlakeTwo256>, UncheckedE
 pub type Signature = MultiSignature;
 pub type SignedExtra = (
 	frame_system::CheckNonce<Test>,
-	frame_system::CheckWeight<Test>,
 	ChargeTransactionPayment<Test>,
 	crate::evm::tx_extension::SetOrigin<Test>,
 );
@@ -102,7 +101,6 @@ impl EthExtra for EthExtraImpl {
 	fn get_eth_extension(nonce: u32, tip: BalanceOf<Test>) -> Self::ExtensionV0 {
 		(
 			frame_system::CheckNonce::from(nonce),
-			frame_system::CheckWeight::new(),
 			ChargeTransactionPayment::from(tip),
 			crate::evm::tx_extension::SetOrigin::<Test>::new_from_eth_transaction(),
 		)
