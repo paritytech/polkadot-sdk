@@ -59,7 +59,10 @@
 //!
 //! Candidates will not be allowed to get kicked or `leave_intent` if the total number of collators
 //! would fall below `MinEligibleCollators`. This is to ensure that some collators will always
-//! exist, i.e. someone is eligible to produce a block.
+//! exist, i.e. someone is eligible to produce a block. The same holds for `remove_invulnerable`,
+//! `set_invulnerables` and `set_desired_candidates`. Only the collators that are assembled for the
+//! session are counted: the invulnerables and the best `DesiredCandidates` candidates. An account
+//! that is both invulnerable and candidate is counted once.
 //!
 //! When a new session starts, candidates with the highest deposits will be selected in order until
 //! the desired number of collators is reached. Candidates can increase or decrease their deposits
@@ -161,8 +164,8 @@ pub mod pallet {
 		type MaxCandidates: Get<u32>;
 
 		/// Minimum number eligible collators. Should always be greater than zero. This includes
-		/// Invulnerable collators. This ensures that there will always be one collator who can
-		/// produce a block.
+		/// Invulnerable collators and the candidates that are selected (see `DesiredCandidates`).
+		/// This ensures that there will always be one collator who can produce a block.
 		#[pallet::constant]
 		type MinEligibleCollators: Get<u32>;
 
@@ -215,8 +218,8 @@ pub mod pallet {
 	pub type Invulnerables<T: Config> =
 		StorageValue<_, BoundedVec<T::AccountId, T::MaxInvulnerables>, ValueQuery>;
 
-	/// The (community, limited) collation candidates. `Candidates` and `Invulnerables` should be
-	/// mutually exclusive.
+	/// The (community, limited) collation candidates. `Candidates` and `Invulnerables` are
+	/// mutually exclusive, candidates that become invulnerable are removed from this list.
 	///
 	/// This list is sorted in ascending order by deposit and when the deposits are equal, the least
 	/// recently updated is considered greater.
@@ -310,7 +313,7 @@ pub mod pallet {
 	pub enum Error<T> {
 		/// The pallet has too many candidates.
 		TooManyCandidates,
-		/// Leaving would result in too few candidates.
+		/// Updating would result in too few collators.
 		TooFewEligibleCollators,
 		/// Account is already a candidate.
 		AlreadyCandidate,
@@ -366,18 +369,31 @@ pub mod pallet {
 		/// Set the list of invulnerable (fixed) collators. These collators must do some
 		/// preparation, namely to have registered session keys.
 		///
-		/// The call will remove any accounts that have not registered keys from the set. That is,
-		/// it is non-atomic; the caller accepts all `AccountId`s passed in `new` _individually_ as
-		/// acceptable Invulnerables, and is not proposing a _set_ of new Invulnerables.
+		/// The call will remove any accounts that have not registered keys from the set, and
+		/// ignore repeated accounts. That is, it is non-atomic; the caller accepts all
+		/// `AccountId`s passed in `new` _individually_ as acceptable Invulnerables, and is not
+		/// proposing a _set_ of new Invulnerables.
 		///
-		/// This call does not maintain mutual exclusivity of `Invulnerables` and `Candidates`. It
-		/// is recommended to use a batch of `add_invulnerable` and `remove_invulnerable` instead. A
-		/// `batch_all` can also be used to enforce atomicity. If any candidates are included in
-		/// `new`, they should be removed with `remove_invulnerable_candidate` after execution.
+		/// Accounts in `new` that are currently candidates are promoted: they are removed from
+		/// the candidate list and their deposit is unreserved, like in `add_invulnerable`.
+		///
+		/// The call fails with `TooFewEligibleCollators` if, after removing the accounts without
+		/// keys and the repeated accounts, the remaining invulnerables plus the candidates that
+		/// will be selected (see `DesiredCandidates`) are fewer than `MinEligibleCollators`.
 		///
 		/// Must be called by the `UpdateOrigin`.
 		#[pallet::call_index(0)]
-		#[pallet::weight(T::WeightInfo::set_invulnerables(new.len() as u32))]
+		// The benchmark of `set_invulnerables` promotes all the accounts, but the weights that
+		// were generated before that are not including it. Until they are generated again, it is
+		// bounded by the weight of one `leave_intent` for each account in `new` that can be a
+		// candidate.
+		#[pallet::weight(
+			T::WeightInfo::set_invulnerables(new.len() as u32).saturating_add(
+				T::WeightInfo::leave_intent(T::MaxCandidates::get()).saturating_mul(
+					new.len().min(T::MaxCandidates::get() as usize) as u64
+				)
+			)
+		)]
 		pub fn set_invulnerables(origin: OriginFor<T>, new: Vec<T::AccountId>) -> DispatchResult {
 			T::UpdateOrigin::ensure_origin(origin)?;
 
@@ -417,24 +433,32 @@ pub mod pallet {
 				new_with_keys.push(account_id.clone());
 			}
 
-			// Don't wipe out the collator set. This must be checked after filtering, since
-			// accounts without registered keys are skipped above.
-			if new_with_keys.is_empty() {
-				// Casting `u32` to `usize` should be safe on all machines running this.
-				ensure!(
-					CandidateList::<T>::decode_len().unwrap_or_default() >=
-						T::MinEligibleCollators::get() as usize,
-					Error::<T>::TooFewEligibleCollators
-				);
-			}
+			// Invulnerables must be sorted for removal, and an account can only be there once.
+			new_with_keys.sort();
+			new_with_keys.dedup();
+
+			// Don't leave the chain with too few collators. This must be checked after filtering,
+			// since accounts without registered keys are skipped above, and it must count the
+			// collators that will actually be assembled, like `remove_invulnerable` and
+			// `leave_intent` do. Candidates that are in `new_with_keys` are promoted below, so
+			// they count as invulnerables.
+			ensure!(
+				Self::count_collators(&new_with_keys, None, DesiredCandidates::<T>::get()) >=
+					T::MinEligibleCollators::get(),
+				Error::<T>::TooFewEligibleCollators
+			);
 
 			// should never fail since `new_with_keys` must be equal to or shorter than `new`
-			let mut bounded_invulnerables =
+			let bounded_invulnerables =
 				BoundedVec::<_, T::MaxInvulnerables>::try_from(new_with_keys)
 					.map_err(|_| Error::<T>::TooManyInvulnerables)?;
 
-			// Invulnerables must be sorted for removal.
-			bounded_invulnerables.sort();
+			// Promote the candidates that become invulnerable, so they are not collators twice.
+			// Error just means that the account was not a candidate, which is fine. Don't remove
+			// their last authored block, as they are still collators.
+			for who in bounded_invulnerables.iter() {
+				let _ = Self::try_remove_candidate(who, false);
+			}
 
 			Invulnerables::<T>::put(&bounded_invulnerables);
 			Self::deposit_event(Event::NewInvulnerables {
@@ -460,6 +484,12 @@ pub mod pallet {
 			if max > T::MaxCandidates::get() {
 				log::warn!("max > T::MaxCandidates; you might need to run benchmarks again");
 			}
+			// Don't let the number of selected collators drop below the minimum.
+			let invulnerables = Invulnerables::<T>::get();
+			Self::ensure_min_collators(
+				Self::count_collators(&invulnerables, None, DesiredCandidates::<T>::get()),
+				Self::count_collators(&invulnerables, None, max),
+			)?;
 			DesiredCandidates::<T>::put(max);
 			Self::deposit_event(Event::NewDesiredCandidates { desired_candidates: max });
 			Ok(().into())
@@ -566,16 +596,19 @@ pub mod pallet {
 		/// Deregister `origin` as a collator candidate. Note that the collator can only leave on
 		/// session change. The `CandidacyBond` will be unreserved immediately.
 		///
-		/// This call will fail if the total number of candidates would drop below
-		/// `MinEligibleCollators`.
+		/// This call will fail if the number of collators would drop below
+		/// `MinEligibleCollators`. Only invulnerables and the candidates that are selected (see
+		/// `DesiredCandidates`) are counted.
 		#[pallet::call_index(4)]
 		#[pallet::weight(T::WeightInfo::leave_intent(T::MaxCandidates::get()))]
 		pub fn leave_intent(origin: OriginFor<T>) -> DispatchResultWithPostInfo {
 			let who = ensure_signed(origin)?;
-			ensure!(
-				Self::eligible_collators() > T::MinEligibleCollators::get(),
-				Error::<T>::TooFewEligibleCollators
-			);
+			let invulnerables = Invulnerables::<T>::get();
+			let desired = DesiredCandidates::<T>::get();
+			Self::ensure_min_collators(
+				Self::count_collators(&invulnerables, None, desired),
+				Self::count_collators(&invulnerables, Some(&who), desired),
+			)?;
 			let length = CandidateList::<T>::decode_len().unwrap_or_default();
 			// Do remove their last authored block.
 			Self::try_remove_candidate(&who, true)?;
@@ -645,10 +678,17 @@ pub mod pallet {
 		pub fn remove_invulnerable(origin: OriginFor<T>, who: T::AccountId) -> DispatchResult {
 			T::UpdateOrigin::ensure_origin(origin)?;
 
-			ensure!(
-				Self::eligible_collators() > T::MinEligibleCollators::get(),
-				Error::<T>::TooFewEligibleCollators
-			);
+			let desired = DesiredCandidates::<T>::get();
+			let invulnerables = Invulnerables::<T>::get();
+			let remaining = invulnerables
+				.iter()
+				.filter(|account| **account != who)
+				.cloned()
+				.collect::<Vec<_>>();
+			Self::ensure_min_collators(
+				Self::count_collators(&invulnerables, None, desired),
+				Self::count_collators(&remaining, None, desired),
+			)?;
 
 			Invulnerables::<T>::try_mutate(|invulnerables| -> DispatchResult {
 				let pos =
@@ -816,14 +856,52 @@ pub mod pallet {
 			T::PotId::get().into_account_truncating()
 		}
 
-		/// Return the total number of accounts that are eligible collators (candidates and
-		/// invulnerables).
-		fn eligible_collators() -> u32 {
-			CandidateList::<T>::decode_len()
-				.unwrap_or_default()
-				.saturating_add(Invulnerables::<T>::decode_len().unwrap_or_default())
+		/// The candidates that [`Self::assemble_collators`] selects: the last `desired` entries of
+		/// the candidate list, skipping `excluding` and the accounts that are invulnerable.
+		fn selected_candidates(
+			invulnerables: &[T::AccountId],
+			excluding: Option<&T::AccountId>,
+			desired: u32,
+		) -> Vec<T::AccountId> {
+			CandidateList::<T>::get()
+				.iter()
+				.rev()
+				.map(|candidate_info| &candidate_info.who)
+				.filter(|who| Some(*who) != excluding && !invulnerables.contains(who))
+				.take(desired as usize)
+				.cloned()
+				.collect()
+		}
+
+		/// Return the number of distinct accounts that [`Self::assemble_collators`] returns for
+		/// the given `invulnerables` and `desired` candidates, without `excluding` as a candidate.
+		///
+		/// This is what `MinEligibleCollators` is compared against: candidates that are not
+		/// selected, and accounts that are both candidate and invulnerable, are not counted.
+		fn count_collators(
+			invulnerables: &[T::AccountId],
+			excluding: Option<&T::AccountId>,
+			desired: u32,
+		) -> u32 {
+			invulnerables
+				.len()
+				.saturating_add(Self::selected_candidates(invulnerables, excluding, desired).len())
 				.try_into()
 				.unwrap_or(u32::MAX)
+		}
+
+		/// Fail with `TooFewEligibleCollators` if a change reduced the number of collators
+		/// from `before` to `after`, and `after` is below `MinEligibleCollators`.
+		///
+		/// A change that does not reduce the number of collators is always allowed, so a chain
+		/// that is currently below the minimum is not locked out of changes that do not make it
+		/// worse.
+		fn ensure_min_collators(before: u32, after: u32) -> DispatchResult {
+			ensure!(
+				after >= T::MinEligibleCollators::get() || after >= before,
+				Error::<T>::TooFewEligibleCollators
+			);
+			Ok(())
 		}
 
 		/// Removes a candidate if they exist and sends them back their deposit.
@@ -852,17 +930,13 @@ pub mod pallet {
 		///
 		/// This is done on the fly, as frequent as we are told to do so, as the session manager.
 		pub fn assemble_collators() -> Vec<T::AccountId> {
-			// Casting `u32` to `usize` should be safe on all machines running this.
-			let desired_candidates = DesiredCandidates::<T>::get() as usize;
 			let mut collators = Invulnerables::<T>::get().to_vec();
-			collators.extend(
-				CandidateList::<T>::get()
-					.iter()
-					.rev()
-					.cloned()
-					.take(desired_candidates)
-					.map(|candidate_info| candidate_info.who),
-			);
+			// Accounts that are also invulnerable are not collators twice.
+			collators.extend(Self::selected_candidates(
+				&collators,
+				None,
+				DesiredCandidates::<T>::get(),
+			));
 			collators
 		}
 
@@ -873,26 +947,33 @@ pub mod pallet {
 		pub fn kick_stale_candidates(candidates: impl IntoIterator<Item = T::AccountId>) -> u32 {
 			let now = frame_system::Pallet::<T>::block_number();
 			let kick_threshold = T::KickThreshold::get();
-			let min_collators = T::MinEligibleCollators::get();
+			let invulnerables = Invulnerables::<T>::get();
+			let desired = DesiredCandidates::<T>::get();
 			candidates
 				.into_iter()
 				.filter_map(|c| {
 					let last_block = LastAuthoredBlock::<T>::get(c.clone());
 					let since_last = now.saturating_sub(last_block);
 
-					let is_invulnerable = Invulnerables::<T>::get().contains(&c);
+					let is_invulnerable = invulnerables.contains(&c);
 					let is_lazy = since_last >= kick_threshold;
 
 					if is_invulnerable {
 						// They are invulnerable. No reason for them to be in `CandidateList` also.
-						// We don't even care about the min collators here, because an Account
-						// should not be a collator twice.
+						// Accounts that are invulnerable are not counted as selected candidates,
+						// so removing them does not change the number of collators.
 						let _ = Self::try_remove_candidate(&c, false);
 						None
 					} else {
-						if Self::eligible_collators() <= min_collators || !is_lazy {
-							// Either this is a good collator (not lazy) or we are at the minimum
-							// that the system needs. They get to stay.
+						// Either this is a good collator (not lazy) or kicking them would leave
+						// the system below the minimum that it needs. They get to stay.
+						let stays = !is_lazy ||
+							Self::ensure_min_collators(
+								Self::count_collators(&invulnerables, None, desired),
+								Self::count_collators(&invulnerables, Some(&c), desired),
+							)
+							.is_err();
+						if stays {
 							Some(c)
 						} else {
 							// This collator has not produced a block recently enough. Bye bye.
@@ -915,11 +996,16 @@ pub mod pallet {
 		/// ## `DesiredCandidates`
 		///
 		/// * The current desired candidate count should not exceed the candidate list capacity.
-		/// * The number of selected candidates together with the invulnerables must be greater than
-		///   or equal to the minimum number of eligible collators.
+		/// * The number of collators that are assembled (the invulnerables and the selected
+		///   candidates) must be greater than or equal to the minimum number of eligible collators.
+		///
+		/// ## `Invulnerables`
+		///
+		/// * The invulnerables are sorted and an account is not there twice.
 		#[cfg(any(test, feature = "try-runtime"))]
 		pub fn do_try_state() -> Result<(), sp_runtime::TryRuntimeError> {
 			let desired_candidates = DesiredCandidates::<T>::get();
+			let invulnerables = Invulnerables::<T>::get();
 
 			frame_support::ensure!(
 				desired_candidates <= T::MaxCandidates::get(),
@@ -927,9 +1013,14 @@ pub mod pallet {
 			);
 
 			frame_support::ensure!(
-				desired_candidates.saturating_add(T::MaxInvulnerables::get()) >=
+				invulnerables.windows(2).all(|pair| pair[0] < pair[1]),
+				"Invulnerables must be sorted and without duplicates."
+			);
+
+			frame_support::ensure!(
+				Self::count_collators(&invulnerables, None, desired_candidates) >=
 					T::MinEligibleCollators::get(),
-				"Invulnerable set together with desired candidates should be able to meet the collator quota."
+				"Invulnerables together with the selected candidates should meet the collator quota."
 			);
 
 			Ok(())

@@ -114,6 +114,37 @@ mod benchmarks {
 			T::UpdateOrigin::try_successful_origin().map_err(|_| BenchmarkError::Weightless)?;
 
 		let new_invulnerables = register_validators::<T>(b);
+
+		CandidacyBond::<T>::put(<T as pallet::Config>::Currency::minimum_balance());
+		let deposit = CandidacyBond::<T>::get();
+		let register_candidate = |who: T::AccountId| -> Result<(), BenchmarkError> {
+			CandidateList::<T>::try_mutate(|list| {
+				list.try_push(CandidateInfo { who: who.clone(), deposit }).unwrap();
+				Ok::<(), BenchmarkError>(())
+			})?;
+			<T as pallet::Config>::Currency::reserve(&who, deposit)?;
+			LastAuthoredBlock::<T>::insert(
+				who,
+				frame_system::Pallet::<T>::block_number() + T::KickThreshold::get(),
+			);
+			Ok(())
+		};
+
+		// Worst case: all of the new invulnerables are candidates, so they are all promoted.
+		for who in new_invulnerables.iter() {
+			register_candidate(who.clone())?;
+		}
+
+		// `set_invulnerables` refuses to leave fewer than `MinEligibleCollators` collators, so top
+		// up with selected candidates when `b` alone is below the minimum.
+		let missing = T::MinEligibleCollators::get().saturating_sub(b);
+		DesiredCandidates::<T>::put(missing);
+		for i in 0..missing {
+			let (who, _, _) = validator::<T>(b + i);
+			<T as pallet::Config>::Currency::make_free_balance_be(&who, deposit * 1000_u32.into());
+			register_candidate(who)?;
+		}
+
 		let mut sorted_new_invulnerables = new_invulnerables.clone();
 		sorted_new_invulnerables.sort();
 
@@ -124,6 +155,8 @@ mod benchmarks {
 		assert_last_event::<T>(
 			Event::NewInvulnerables { invulnerables: sorted_new_invulnerables }.into(),
 		);
+		// the candidates that became invulnerable were promoted
+		assert_eq!(CandidateList::<T>::decode_len().unwrap_or_default() as u32, missing);
 		Ok(())
 	}
 
