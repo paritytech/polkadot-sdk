@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797503236704,
+  "lastUpdate": 1797509595736,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "dharjeezy@gmail.com",
-            "name": "dharjeezy",
-            "username": "dharjeezy"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "0610b27079652623b0f95b16c99b4fa7e394d44f",
-          "message": "Membership pallet try state (#5850)\n\nThis PR introduces try state hook into the Membership Pallet.\nIt also defines the invariants that holds for the pallet.\n\nPart of: https://github.com/paritytech/polkadot-sdk/issues/239\n\n---------\n\nCo-authored-by: Bastian Köcher <git@kchr.de>\nCo-authored-by: Guillaume Thiolliere <gui.thiolliere@gmail.com>\nCo-authored-by: muharem <ismailov.m.h@gmail.com>",
-          "timestamp": "2026-06-28T18:16:11Z",
-          "tree_id": "dbaa7598d8eec31ce31ed2c95bfd29f4ff1bd56d",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/0610b27079652623b0f95b16c99b4fa7e394d44f"
-        },
-        "date": 1782676682957,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010029660939999997,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.00261994711,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009291276689999985,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.010870845090000004,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "25483142+joepetrowski@users.noreply.github.com",
+            "name": "joe petrowski",
+            "username": "joepetrowski"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "b853c3ebdaafa88c99f329c78a32215b05001be8",
+          "message": "Disable flaky `async-backing-6-seconds-rate` zombienet test (#14342)\n\nDisables `zombienet-polkadot-functional-async-backing-6-seconds-rate`\nand its\n`-legacy-collator-protocol` variant until #14341 is fixed. Since 14 Dec\n2026, 17 of 50\nmerge-queue runs lost at least one of the two.\n\nAlso excludes `web.archive.org` from the link checker. The one such\nlink, in\n`substrate/frame/asset-rewards/src/lib.rs`, refused or timed out in two\nmerge-queue runs on\n16 Dec 2026.\n\nCo-authored-by: Javier Viola <363911+pepoviola@users.noreply.github.com>",
+          "timestamp": "2026-12-17T10:35:34Z",
+          "tree_id": "5b84688fa58677f84d1d4a137413b0b45375ed31",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/b853c3ebdaafa88c99f329c78a32215b05001be8"
+        },
+        "date": 1797509554014,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.00256804785,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009298781949999972,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010042816139999997,
             "unit": "seconds"
           }
         ]
