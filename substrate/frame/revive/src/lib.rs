@@ -329,9 +329,17 @@ pub mod pallet {
 		///
 		/// This is used in [`Pallet::integrity_test`] to make sure that the runtime has enough
 		/// memory to support this pallet if set to the correct value: it has to hold
-		/// [`limits::runtime_memory_required`] for the largest extrinsic of the runtime. Nodes
-		/// provide 2048 heap pages of 64 KiB unless the chain sets the `:heappages` storage
-		/// item.
+		/// [`limits::runtime_memory_required`] for the largest extrinsic of the normal dispatch
+		/// class. Nodes provide 2048 heap pages of 64 KiB unless the chain sets the `:heappages`
+		/// storage item.
+		///
+		/// What it holds on top of that is room for the memory of code that was uploaded
+		/// before the limits of [`limits::PVM_MEMORY_REGION_BYTES`], see
+		/// [`limits::frame_memory_buffers`]. Two rules follow:
+		///
+		/// - It must not be above what the nodes provide. A call stack can use all of it.
+		/// - It must not be lowered later. Contracts that are deployed can rely on the room it
+		///   gives them. A larger block length takes from that room as well.
 		type RuntimeMemory: Get<u32>;
 
 		/// The amount of memory in bytes that relay chain validators a lot to the PoV.

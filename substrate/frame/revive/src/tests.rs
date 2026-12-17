@@ -579,6 +579,7 @@ parameter_types! {
 	pub static MaxOutsideFrameLogsFlag: u32 = 1024;
 	pub static MirrorAssetTransfers: bool = false;
 	pub static MigrationOngoing: bool = false;
+	pub static RuntimeMemory: u32 = 128 * 1024 * 1024;
 }
 
 impl FindAuthor<<Test as frame_system::Config>::AccountId> for Test {
@@ -614,6 +615,7 @@ impl Config for Test {
 	type AutoMap = AutoMapFlag;
 	type OnBurn = ResolveTo<BurnDestination, Balances>;
 	type MaxOutsideFrameLogs = MaxOutsideFrameLogsFlag;
+	type RuntimeMemory = RuntimeMemory;
 }
 
 impl TryFrom<RuntimeCall> for Call<Test> {

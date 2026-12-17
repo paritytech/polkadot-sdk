@@ -31,7 +31,7 @@ use crate::{
 	metering::TransactionMeter,
 	test_utils::*,
 	tests::{
-		ExtBuilder, RuntimeEvent as MetaEvent, Test,
+		ExtBuilder, RuntimeEvent as MetaEvent, RuntimeMemory, Test,
 		test_utils::{get_balance, place_contract, set_balance},
 	},
 };
@@ -729,11 +729,11 @@ fn frame_memory_within_the_counted_sizes_always_fits() {
 		let mut meter = FrameMemoryMeter::default();
 		let wanted = FrameMemory(wanted);
 		for _ in 0..=limits::CALL_STACK_DEPTH {
-			assert!(meter.fits(wanted));
+			assert!(meter.fits::<Test>(wanted));
 			meter.add(wanted);
 		}
 		// One more frame than a call stack can have would not fit.
-		assert!(!meter.fits(wanted));
+		assert!(!meter.fits::<Test>(wanted));
 	}
 }
 
@@ -743,58 +743,86 @@ fn frame_memory_over_the_counted_sizes_fits_while_there_is_room() {
 	let none = FrameMemory::default();
 
 	// A buffer above the first size is counted at its own size only. A call stack has room for
-	// `DEPLOYED_CODE_MEMORY_BUFFERS` of each such size, next to what its frames hold otherwise.
-	for wanted in [[2 * first, second], [4 * first, first], [4 * first, 2 * first]] {
-		let mut meter = FrameMemoryMeter::default();
-		let wanted = FrameMemory(wanted);
-		for _ in 0..limits::DEPLOYED_CODE_MEMORY_BUFFERS {
-			assert!(meter.fits(wanted));
-			meter.add(wanted);
+	// the buffers of one frame of code that could be uploaded before the limits, two of twice
+	// the first size and one of four times, next to what its frames hold otherwise. The memory
+	// of the runtime decides how many more of each it has room for.
+	let frames = limits::CALL_STACK_DEPTH + 1;
+	let block_length: frame_system::limits::BlockLength =
+		<<Test as frame_system::Config>::BlockLength as Get<_>>::get();
+	let max_extrinsic_len = *block_length.max.get(DispatchClass::Normal);
+	let required = limits::runtime_memory_required(max_extrinsic_len);
+	let mib = 1024 * 1024;
+	for (runtime_memory, additional) in
+		[(required, 0), (128 * mib, 0), (required + 5 * (3 * mib + 16), 5), (256 * mib, frames)]
+	{
+		RuntimeMemory::set(runtime_memory);
+		assert_eq!(
+			limits::additional_memory_buffers(runtime_memory, max_extrinsic_len),
+			additional
+		);
+		for (wanted, room) in [
+			([2 * first, second], 2 + additional),
+			([2 * first, 2 * first], (2 + additional) / 2),
+			([4 * first, second], 1 + additional),
+			([4 * first, 2 * first], 1 + additional),
+			// One buffer of the first size is counted for every frame.
+			([4 * first, first], (1 + additional).min(frames)),
+		] {
+			let mut meter = FrameMemoryMeter::default();
+			let wanted = FrameMemory(wanted);
+			for _ in 0..room {
+				assert!(meter.fits::<Test>(wanted), "{runtime_memory} {wanted:?}");
+				meter.add(wanted);
+			}
+			assert!(!meter.fits::<Test>(wanted), "{runtime_memory} {wanted:?}");
+			// The other frames still have room for what code within the limits declares.
+			for _ in room..frames {
+				let within = FrameMemory([first, second]);
+				assert!(meter.fits::<Test>(within), "{runtime_memory} {wanted:?}");
+				meter.add(within);
+			}
 		}
-		assert!(!meter.fits(wanted));
-		// The other frames still have room for what code within the limits declares.
-		for _ in limits::DEPLOYED_CODE_MEMORY_BUFFERS..=limits::CALL_STACK_DEPTH {
-			let within = FrameMemory([first, second]);
-			assert!(meter.fits(within));
-			meter.add(within);
-		}
+		// No call stack has room for a buffer above those sizes.
+		assert!(!FrameMemoryMeter::default().fits::<Test>(FrameMemory([8 * first, 0])));
+		assert!(
+			!FrameMemoryMeter::default().fits::<Test>(FrameMemory([u32::MAX, limits::PAGE_SIZE]))
+		);
 	}
-	// No call stack has room for a buffer above those sizes.
-	assert!(!FrameMemoryMeter::default().fits(FrameMemory([8 * first, 0])));
-	assert!(!FrameMemoryMeter::default().fits(FrameMemory([u32::MAX, limits::PAGE_SIZE])));
+	RuntimeMemory::set(128 * mib);
 
 	// Two buffers of the first size, where one is counted for every frame: half of the frames
 	// of a call stack can have them.
-	let frames = limits::CALL_STACK_DEPTH + 1;
 	let mut meter = FrameMemoryMeter::default();
 	let wanted = FrameMemory([first, first]);
 	for _ in 0..frames / 2 {
-		assert!(meter.fits(wanted));
+		assert!(meter.fits::<Test>(wanted));
 		meter.add(wanted);
 	}
-	assert!(!meter.fits(wanted));
-	assert!(!meter.fits(FrameMemory([first, 0])));
-	assert!(!meter.fits(FrameMemory([2 * second, 0])));
+	assert!(!meter.fits::<Test>(wanted));
+	assert!(!meter.fits::<Test>(FrameMemory([first, 0])));
+	assert!(!meter.fits::<Test>(FrameMemory([2 * second, 0])));
 
 	// The other half can have two of the second size, which are counted for every frame.
 	let smaller = FrameMemory([second, second]);
 	for _ in 0..frames / 2 {
-		assert!(meter.fits(smaller));
+		assert!(meter.fits::<Test>(smaller));
 		meter.add(smaller);
 	}
-	assert!(!meter.fits(FrameMemory([limits::PAGE_SIZE, 0])));
+	assert!(!meter.fits::<Test>(FrameMemory([limits::PAGE_SIZE, 0])));
 
 	// A frame that grows its one buffer keeps what it has when the next size does not fit.
-	assert_eq!(meter.grow(none, FrameMemory([2 * second, 0])), None);
-	assert_eq!(meter.grow(none, FrameMemory([limits::PAGE_SIZE, 0])), None);
+	assert_eq!(meter.grow::<Test>(none, FrameMemory([2 * second, 0])), None);
+	assert_eq!(meter.grow::<Test>(none, FrameMemory([limits::PAGE_SIZE, 0])), None);
+	// A buffer above the first size still fits: it is counted at its own size only.
+	assert!(meter.fits::<Test>(FrameMemory([2 * first, 0])));
 
 	// Frames that return make room again.
 	meter.release(wanted);
 	meter.release(wanted);
 	let held = FrameMemory([second, 0]);
-	assert_eq!(meter.grow(none, held), Some(held));
-	assert_eq!(meter.grow(held, FrameMemory([first, 0])), Some(FrameMemory([first, 0])));
-	assert!(meter.fits(wanted));
+	assert_eq!(meter.grow::<Test>(none, held), Some(held));
+	assert_eq!(meter.grow::<Test>(held, FrameMemory([first, 0])), Some(FrameMemory([first, 0])));
+	assert!(meter.fits::<Test>(wanted));
 
 	// Nothing is counted once all frames returned.
 	let mut meter = FrameMemoryMeter::default();
@@ -898,15 +926,28 @@ fn call_stack_counts_the_memory_of_its_frames() {
 
 	// Code that declares a buffer above the first size, as code from before the upload limit
 	// can: as many frames as the call stack has room for such a buffer are created, and the
-	// call that would create the next one fails.
-	let large_frames = limits::DEPLOYED_CODE_MEMORY_BUFFERS as usize;
-	for declared in [(first + 1, 0), (0, 2 * first + limits::PAGE_SIZE), (2 * first + 1, first)] {
+	// call that would create the next one fails. With the 128 MiB of the test runtime that is
+	// two buffers of twice the first size and one of four times.
+	for (declared, large_frames) in [
+		((first + 1, 0), 2),
+		((first + 1, first + 1), 1),
+		((0, 2 * first + limits::PAGE_SIZE), 1),
+		((2 * first + 1, first), 1),
+	] {
 		for _ in 0..2 {
 			assert_ok!(run(vec![declared; frames]));
 			assert_eq!(Frames::get(), large_frames, "{declared:?}");
 			assert_eq!(FailedCalls::get(), vec![too_large], "{declared:?}");
 		}
 	}
+	// A runtime with twice the memory has room for such a buffer in every frame.
+	RuntimeMemory::set(256 * 1024 * 1024);
+	for declared in [(first + 1, 0), (0, 2 * first + limits::PAGE_SIZE)] {
+		assert_ok!(run(vec![declared; frames]));
+		assert_eq!(Frames::get(), frames, "{declared:?}");
+		assert_eq!(FailedCalls::get(), vec![], "{declared:?}");
+	}
+	RuntimeMemory::set(128 * 1024 * 1024);
 	// Frames of both such sizes fit the same call stack, above and below other frames.
 	assert_ok!(run(vec![(first, second), (first + 1, 0), (0, 2 * first + 1), (first, second)]));
 	assert_eq!(Frames::get(), frames);

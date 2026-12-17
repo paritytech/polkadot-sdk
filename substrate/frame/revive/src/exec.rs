@@ -43,7 +43,7 @@ use frame_support::{
 	Blake2_128Concat, BoundedVec, DebugNoBound, StorageHasher,
 	crypto::ecdsa::ECDSAExt,
 	defensive, defensive_assert,
-	dispatch::DispatchResult,
+	dispatch::{DispatchClass, DispatchResult},
 	ensure,
 	storage::{TransactionOutcome, with_transaction},
 	traits::{
@@ -798,7 +798,7 @@ impl FrameMemory {
 /// one, because the memory of EVM code grows by doubling. A buffer larger than
 /// [`limits::PVM_MEMORY_REGION_BYTES`], which only PVM code from before that limit has, is
 /// counted at its own size only. The meter keeps the count of every size within
-/// [`limits::frame_memory_buffers`], which is what [`limits::MEMORY_REQUIRED`] has room for: a
+/// [`limits::frame_memory_buffers`], which is what the memory of the runtime has room for: a
 /// frame whose buffers do not fit is not created, and memory that does not fit does not grow.
 /// The count depends on the frames of the call stack only.
 #[derive(Default)]
@@ -821,12 +821,27 @@ impl FrameMemoryMeter {
 	}
 
 	/// Whether the buffers of `memory` fit next to the ones that are held.
-	fn fits(&self, memory: FrameMemory) -> bool {
-		memory.largest() <= limits::PAGE_SIZE << (Self::SIZES - 1) &&
-			Self::sizes().all(|(index, size)| {
-				self.held[index].saturating_add(memory.buffers_of(size)) <=
-					limits::frame_memory_buffers(size)
-			})
+	fn fits<T: Config>(&self, memory: FrameMemory) -> bool {
+		let largest = memory.largest();
+		if largest > limits::PAGE_SIZE << (Self::SIZES - 1) {
+			return false;
+		}
+		// Only code from before the upload limits has a buffer above the first size. How many
+		// of those a call stack has room for depends on the memory of the runtime.
+		let additional = if largest > limits::PVM_MEMORY_REGION_BYTES {
+			limits::additional_memory_buffers(
+				T::RuntimeMemory::get(),
+				*T::BlockLength::get().max.get(DispatchClass::Normal),
+			)
+		} else {
+			0
+		};
+		Self::sizes().all(|(index, size)| {
+			let wanted = memory.buffers_of(size);
+			wanted == 0 ||
+				self.held[index].saturating_add(wanted) <=
+					limits::frame_memory_buffers(size, additional)
+		})
 	}
 
 	fn add(&mut self, memory: FrameMemory) {
@@ -844,9 +859,9 @@ impl FrameMemoryMeter {
 
 	/// Replaces the buffers `held` of a frame by the buffers `wanted` if they fit. Otherwise it
 	/// keeps counting `held` and returns `None`.
-	fn grow(&mut self, held: FrameMemory, wanted: FrameMemory) -> Option<FrameMemory> {
+	fn grow<T: Config>(&mut self, held: FrameMemory, wanted: FrameMemory) -> Option<FrameMemory> {
 		self.release(held);
-		if self.fits(wanted) {
+		if self.fits::<T>(wanted) {
 			self.add(wanted);
 			Some(wanted)
 		} else {
@@ -1545,10 +1560,10 @@ where
 			Some(executable) => executable.charge_frame_memory(meter)?,
 			None => Default::default(),
 		};
-		if !frame_memory.fits(memory) {
+		if !frame_memory.fits::<T>(memory) {
 			// Code that fits no call stack is at fault itself. Otherwise the frames that are
 			// already there leave no room, as when the call stack is at its full depth.
-			let origin = if FrameMemoryMeter::default().fits(memory) {
+			let origin = if FrameMemoryMeter::default().fits::<T>(memory) {
 				ErrorOrigin::Caller
 			} else {
 				ErrorOrigin::Callee
@@ -2711,7 +2726,7 @@ where
 		// counts: `limits::MEMORY_REQUIRED` has room for it in every frame.
 		let wanted = FrameMemory([capacity.min(limits::PVM_MEMORY_REGION_BYTES), 0]);
 		let held = self.top_frame().memory;
-		let Some(granted) = self.frame_memory.grow(held, wanted) else { return false };
+		let Some(granted) = self.frame_memory.grow::<T>(held, wanted) else { return false };
 		self.top_frame_mut().memory = granted;
 		true
 	}

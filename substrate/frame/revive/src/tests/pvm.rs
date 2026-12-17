@@ -3961,7 +3961,9 @@ fn deployed_code_over_the_memory_limits_runs_when_the_call_stack_has_room() {
 		// the memory of code then. Such code is no longer accepted. A call stack has room for
 		// a frame of it, and the contract can use all of its memory.
 		let (large, small) = (2 * first + limits::PAGE_SIZE, first - 10 * limits::PAGE_SIZE);
-		for (stack_size, rw_data_size) in [(large, small), (small, large), (first + 1, 0)] {
+		for (stack_size, rw_data_size) in
+			[(large, small), (small, large), (first + 1, 0), (first + 1, first + 1)]
+		{
 			let code = memory_program(stack_size, rw_data_size, 0, 0);
 			let buffer = limits::memory_buffer_bytes(stack_size.max(rw_data_size));
 			assert_eq!(

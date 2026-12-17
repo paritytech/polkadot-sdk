@@ -8,7 +8,9 @@ doc:
 
     PVM code is read from storage straight into its buffer instead of being decoded into a
     second one. `EXTCODECOPY` reads the bytes it copies straight from storage instead of
-    loading the whole code.
+    loading the whole code. `frame-executive` frees the decoded extrinsic it is given before
+    it decodes it again from its encoding, so it holds one decoded copy while it applies an
+    extrinsic instead of two.
 
     The memory that PVM code declares is now limited. The stack and the read-write data of a
     contract are each held in a buffer. The size of a buffer is the size the code declares,
@@ -25,18 +27,22 @@ doc:
     and cannot be uploaded until ink! ships a smaller heap.
 
     The call stack counts these buffers while it runs. Code within the limits has room at every
-    call depth, in any mix of contracts, so nothing changes for it and no migration is needed.
-    Code that was uploaded before this change and is over the limits runs only while the call
-    stack has room for its buffers. A call stack has room for one buffer of 1 MiB and one of
-    2 MiB. One frame of code that needs such a buffer runs, as for code built with ink! v6, and
-    it cannot call code that needs a buffer of the same size. A frame with two buffers larger
-    than 128 KiB is not created once the frames below it have used up the room for buffers of
-    that size. A call or an instantiation that would create such a frame fails with
-    `StaticMemoryTooLarge`, in the same way as one that exceeds the call depth. A call to code
-    that declares more than any call stack has room for fails with the same error, and a
-    contract that makes it sees a callee that trapped. The memory of an EVM frame is counted
-    as it grows. It only runs out of room below frames of PVM code that is over the limits,
-    and the frame then halts as it does at the memory limit.
+    call depth, in any mix of contracts within the limits, so nothing changes for it and no
+    migration is needed. Code that was uploaded before this change and is over the limits runs
+    only while the call stack has room for its buffers. A call stack always has room for the
+    buffers of one frame of such code: two of 1 MiB and one of 2 MiB. It has room for one more
+    of each for every 3 MiB that `Config::RuntimeMemory` holds on top of what `integrity_test`
+    requires, up to one for every frame. With 128 MiB and a block length of 5 MiB that is
+    none: one frame of code built with ink! v6, which needs a buffer of 2 MiB, runs in a call
+    stack, and it cannot call code that needs a buffer of the same size. With 256 MiB such
+    code runs in every frame. A frame with two buffers larger than 128 KiB is not created once
+    the frames below it have used up the room for buffers of that size. A call or an
+    instantiation that would create such a frame fails with `StaticMemoryTooLarge`, in the
+    same way as one that exceeds the call depth. A call to code that declares more than any
+    call stack has room for fails with the same error, and a contract that makes it sees a
+    callee that trapped. The memory of an EVM frame is counted as it grows. It only runs out
+    of room below frames of PVM code that is over the limits, and the frame then halts as it
+    does at the memory limit.
 
     For runtimes:
 
@@ -44,8 +50,14 @@ doc:
       stack together with what the rest of the runtime and the Ethereum block builder hold
       while the largest extrinsic of the normal dispatch class is applied. Before, the call
       stack and the block builder had to fit into half of it. A `RuntimeMemory` of 128 MiB,
-      which is what nodes provide by default, passes with a block length of 5 MiB. A runtime
-      that configures less memory or a larger block length has to run its integrity test.
+      which is what nodes provide by default, passes while the largest extrinsic of the normal
+      dispatch class has at most 4 MiB: a block length of 5 MiB passes with up to 80% of it
+      for normal extrinsics. A runtime whose test fails lowers the length of its normal
+      extrinsics, or raises `RuntimeMemory` together with the heap pages that its nodes
+      provide.
+    - `RuntimeMemory` now also decides how many frames of code from before the limits a call
+      stack has room for, see above. Do not set it above what the nodes provide, and do not
+      lower it later: contracts that are deployed can rely on the room it gives them.
     - The benchmarks `pvm_memory_rw_data_per_page`, `pvm_memory_rw_data_init_per_page` and
       `pvm_memory_stack_per_page` now measure up to 128 pages. Runtimes with their own
       `pallet_revive` weights run the pallet's benchmarks again.
@@ -58,3 +70,7 @@ doc:
 crates:
 - name: pallet-revive
   bump: major
+- name: pallet-revive-fixtures
+  bump: minor
+- name: frame-executive
+  bump: patch
