@@ -105,6 +105,14 @@ fn longest_path<'a, T: Config>(streams: impl Iterator<Item = &'a StreamId>) -> u
 		.unwrap_or(0)
 }
 
+/// Queue one send on `stream` directly. The stream's frontier, if set, stands for it, so a wide
+/// one stays wide.
+fn queue_send<T: Config>(stream: StreamId) {
+	let payload = vec![0u8];
+	OutboundMessages::<T>::set(stream, vec![payload]);
+	ThisBlock::<T>::mutate_extant(|state| state.sends = state.sends.saturating_add(1));
+}
+
 /// An inbound channel that is open and consuming, with a wide frontier.
 fn open_inbound<T: Config>(channel: InChannelId) {
 	let peak = sp_io::hashing::blake2_256(&channel.ack_stream().to_bytes()).into();
@@ -287,8 +295,8 @@ mod benchmarks {
 		let stream = channel.data_stream();
 		set_outbound_frontier::<T>(stream);
 		mark_rolled_over::<T>();
-		Pallet::<T>::append_to_stream(stream, vec![0]).expect("one send fits; qed");
-		let sent = MessagePosition(OutboundFrontier::<T>::get(stream).leaf_count() + 1);
+		queue_send::<T>(stream);
+		let sent = MessagePosition(OutboundFrontier::<T>::get(stream).leaf_count());
 
 		#[extrinsic_call]
 		_(origin as T::RuntimeOrigin, channel.recipient, channel.domain, channel.num);
@@ -454,7 +462,7 @@ mod benchmarks {
 	#[benchmark(pov_mode = Measured)]
 	fn on_initialize(d: Linear<0, { T::MaxSendsPerBlock::get() }>) {
 		for i in 0..d {
-			OutboundMessages::<T>::set(deep_stream(i), vec![vec![0u8]]);
+			queue_send::<T>(deep_stream(i));
 		}
 		mark_rolled_over::<T>();
 		// A block that sent committed a root, which the roll-over reads with the state.
@@ -481,11 +489,11 @@ mod benchmarks {
 	fn commit_sends(k: Linear<0, 16>) {
 		let sends: Vec<StreamId> = (0..k).map(deep_stream).collect();
 		build_deep_tree::<T>(&sends);
-		mark_rolled_over::<T>();
 		for stream in &sends {
 			set_outbound_frontier::<T>(*stream);
-			Pallet::<T>::append_to_stream(*stream, vec![0]).expect("the batch fits; qed");
+			queue_send::<T>(*stream);
 		}
+		mark_rolled_over::<T>();
 
 		#[block]
 		{
@@ -536,7 +544,7 @@ mod benchmarks {
 		}
 	}
 
-	/// Include the payload decode, hash and frontier append that finalization performs per send.
+	/// A send onto a wide frontier, whose append merges every peak.
 	#[benchmark]
 	fn send(b: Linear<0, { MAX_SPECULATIVE_MESSAGE_LEN.saturating_sub(8) }>) {
 		let channel = OutChannelId { recipient: sibling::<T>(0), domain: 0, num: 0 };
@@ -559,7 +567,6 @@ mod benchmarks {
 		{
 			xcm_transport::send_xcm_leaf::<T>(channel, data, None)
 				.expect("the channel has credit; qed");
-			let _ = core::hint::black_box(Pallet::<T>::pending_frontiers().next());
 		}
 
 		assert_eq!(OutboundMessages::<T>::get(channel.data_stream()).len(), 1);
